@@ -46,6 +46,7 @@
     <EmbeddedResource Include="multi/commands.js" LogicalName="SitkaP1.Ui.multi.commands.js" />
     <EmbeddedResource Include="multi/dialogs/execute-confirm.js" LogicalName="SitkaP1.Ui.multi.dialogs.execute-confirm.js" />
     <EmbeddedResource Include="multi/dialogs/saves.js" LogicalName="SitkaP1.Ui.multi.dialogs.saves.js" />
+    <EmbeddedResource Include="multi/forestry-quotes.js" LogicalName="SitkaP1.Ui.multi.forestry-quotes.js" />
     <EmbeddedResource Include="multi/dialogs/woodland.js" LogicalName="SitkaP1.Ui.multi.dialogs.woodland.js" />
     <EmbeddedResource Include="multi/dialogs/woodland-inspection.js" LogicalName="SitkaP1.Ui.multi.dialogs.woodland-inspection.js" />
     <EmbeddedResource Include="multi/dom.js" LogicalName="SitkaP1.Ui.multi.dom.js" />

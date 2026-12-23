@@ -10,12 +10,14 @@ internal sealed partial class PlayerApi
     // Access only under multiHost.SyncLock. A plain lock has no registered rack.
     private Walk? walk;
     // walkKind, mode and objective are the optional contract-2 members. A request without all three is a legacy walk.
+    // preferences is optional on any walk (MultiApi.UnityBridge.Live.cs WalkPreferences); omitted or null means the defaults.
     private sealed record WalkRequest(int RackIndex, MultiAreaFence Fence, string? WalkKind = null, string? Mode = null,
-        JsonElement Objective = default);
+        JsonElement Objective = default, JsonElement Preferences = default);
     private sealed record CancelWalkRequest(Guid WalkId);
     private sealed record MarkChange(string TreeId, string? Before, string? After);
 
-    private sealed class Walk(int? rackIndex, MultiAreaFence? fence = null, LiveWalkSettings? live = null)
+    private sealed class Walk(int? rackIndex, MultiAreaFence? fence = null, LiveWalkSettings? live = null,
+        WalkPreferences? preferences = null)
     {
         public MultiAreaFence? Fence { get; } = fence;
         public Guid Id { get; } = Guid.NewGuid();
@@ -23,6 +25,8 @@ internal sealed partial class PlayerApi
         public int? RackIndex { get; } = rackIndex;
         // Null for a legacy walk (contract 1). A live walk always has a mode of "mark" or "observe".
         public LiveWalkSettings? Live { get; } = live;
+        // The player's 3D preferences for this walk. A walk the page did not register (or registered without them) has the defaults.
+        public WalkPreferences Preferences { get; } = preferences ?? WalkPreferences.Default;
         public LiveRequestCache Requests { get; } = new();
         private readonly Dictionary<string, MarkChange> changes = new(StringComparer.Ordinal);
 
@@ -54,6 +58,8 @@ internal sealed partial class PlayerApi
             if (Live.Notice is not null) reply["notice"] = Live.Notice;
             reply["changes"] = changes.Values.ToArray();
             reply["progress"] = Progress();
+            // Added after every older member, so a reader that knows only the older fields sees them unchanged.
+            reply["preferences"] = Preferences.Wire();
             return reply;
         }
     }
@@ -82,7 +88,7 @@ internal sealed partial class PlayerApi
     {
         var request = await ReadMultiRequestAsync<WalkRequest>(context, [.. MultiFenceMembers, "rackIndex"]);
         if (request is null) return;
-        if (LiveWalkRequestProblem(request) is { } problem)
+        if ((LiveWalkRequestProblem(request) ?? WalkPreferencesProblem(request.Preferences)) is { } problem)
         {
             await WriteErrorAsync(context, 400, "BadRequest", problem + "; nothing changed");
             return;
@@ -100,7 +106,7 @@ internal sealed partial class PlayerApi
                 return new Notice("UnknownRack", "Choose a rack in the current woodland.");
             var live = LiveWalkSettingsFor(request, view.Approved is not null);
             if (live is Notice intro) return intro;
-            walk = new Walk(request.RackIndex, request.Fence, (LiveWalkSettings?)live);
+            walk = new Walk(request.RackIndex, request.Fence, (LiveWalkSettings?)live, WalkPreferences.From(request.Preferences));
             return walk.Reply();
         });
     }

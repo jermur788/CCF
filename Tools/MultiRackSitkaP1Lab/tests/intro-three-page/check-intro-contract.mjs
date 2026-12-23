@@ -148,19 +148,22 @@ check('page 2 block found', page2.length > 0);
 check('page 2 has no loop overlay: no <svg>, dashed <path> or <polygon> arrow head',
   !/<svg/i.test(page2) && !/<path/i.test(page2) && !/<polygon/i.test(page2) && !page2.includes('stroke-dasharray'));
 check('the intro markup has no class="over" overlay anywhere', !dialog.includes('class="over"'));
-check('page 2 keeps its painting, five steps and Back/Next',
+// Playtest R3 (2026-12-23): the Scenario 1 briefing (page 3) moved out of the opening to after Start Scenario 1, so page 2
+// is the last opening page and ends at the Starting Menu.
+check('page 2 keeps its painting, five steps and Back/Starting Menu',
   page2.includes('<img class="art" data-intro-art="2" alt="" width="2560" height="1440" decoding="async">') &&
-  count(page2, /<li><span class="n">[1-5]<\/span><strong>/g) === 5 && page2.includes('data-intro-back>Back</button>') && page2.includes('data-intro-next>Next</button>'));
+  count(page2, /<li><span class="n">[1-5]<\/span><strong>/g) === 5 && page2.includes('data-intro-back>Back</button>') && page2.includes('data-intro-begin>Starting Menu</button>'));
 check('intro.css has no dead .over rule', !/\.over\b/.test(css));
 check('page 3 has .ln, plan3 and mid3 markers', dialog.includes('class="mid3"') && dialog.includes('<div class="ln"></div>') && dialog.includes('class="soil plan3"'));
-check('pips: page 1/2/3 each have the matching dot on',
-  dialog.includes('<span class="pips" aria-hidden="true"><i class="on"></i><i></i><i></i></span>') &&
-  dialog.includes('<span class="pips" aria-hidden="true"><i></i><i class="on"></i><i></i></span>') &&
-  dialog.includes('<span class="pips" aria-hidden="true"><i></i><i></i><i class="on"></i></span>'));
-check('loading screen, three pages, then the Starting Menu',
+check('pips: opening pages 1/2 each have the matching dot on; the briefing has none',
+  dialog.includes('<span class="pips" aria-hidden="true"><i class="on"></i><i></i></span>') &&
+  dialog.includes('<span class="pips" aria-hidden="true"><i></i><i class="on"></i></span>') &&
+  count(dialog, /class="pips"/g) === 2);
+check('loading screen, two pages, then the Starting Menu; the briefing has Back and Begin Scenario 1',
   count(dialog, /data-intro-next>Continue<\/button>/g) === 1 &&
-  count(dialog, /data-intro-next>Next<\/button>/g) === 2 && count(dialog, /data-intro-back>Back<\/button>/g) === 2 &&
-  count(dialog, /data-intro-begin>Starting Menu<\/button>/g) === 1 && count(dialog, /data-intro-next/g) === 3);
+  count(dialog, /data-intro-next>Next<\/button>/g) === 1 && count(dialog, /data-intro-back>Back<\/button>/g) === 1 &&
+  count(dialog, /data-intro-begin>Starting Menu<\/button>/g) === 1 && count(dialog, /data-intro-next/g) === 2 &&
+  count(dialog, /data-briefing-back>Back<\/button>/g) === 1 && count(dialog, /data-briefing-begin>Begin Scenario 1<\/button>/g) === 1);
 
 // ---- stylesheet: wrapper and the verbatim positions ----
 check('.stages top is 46.5cqw', css.includes('.pv .stages{top:46.5cqw;'));

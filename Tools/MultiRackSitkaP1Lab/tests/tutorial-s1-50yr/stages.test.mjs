@@ -102,7 +102,8 @@ for (const stage of STAGES) {
 assert.deepEqual(READ_STEPS, {
   // S1 final behaviour fixes (2026-12-22): Stage 1's History card completes through its saved Continue, not while the
   // History drawer happens to be open (that screen state is not kept across a reload or a Load).
-  '01-reading-releasing': ['stand-metrics', 'draft-review', 'historyOpen', 'growthResponse'],
+  // Playtest R3 (2026-12-23): the Overhead scan of Rack 1 after the second 3D walk is a Continue-only read step.
+  '01-reading-releasing': ['stand-metrics', 'overhead-scan', 'draft-review', 'historyOpen', 'growthResponse'],
   // Playtest UI pass 2026-12-12: Stage 2 reviews the growth of the Crop Trees the player already has ('review') instead of
   // stepping through new candidates.
   's1-02-second-thinning': ['review'],
@@ -710,6 +711,12 @@ async function startRunner(label, stored) {
   assert.match(textOf(card), /this half · 4 of 4.*First half of Rack 1 · 3 of 4 Crop Trees.*Restore/);
   ctx.viewOver.areas = areasWith(crops);
   ctx.render(0);
+  ctx.flush();
+  // Playtest R3: the Overhead scan of Rack 1 comes first, then the draft review.
+  assert.equal(ctx.stepOnCard(), 'overhead-scan');
+  const scanned = findAll(card, (node) => node.getAttribute('id') === 'tutorial-continue');
+  assert.equal(scanned.length, 1);
+  scanned[0].listeners.get('click')[0]();
   ctx.flush();
   assert.equal(ctx.stepOnCard(), 'draft-review');
   document.body.setAttribute('data-plan-overlay', 'open');

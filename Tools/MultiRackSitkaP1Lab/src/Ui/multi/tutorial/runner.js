@@ -1,7 +1,7 @@
 // Tutorial runner (SPEC-multi-2d-tutorial-part1-v1 §5.1, §5.2, TUT-P1-R03, R06, R08–R14, R22).
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
-import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
+import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, marksToCheck, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
 import { CHROME, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneReplayReady, scenarioOneRestartPlan, staleScenarioOneProgress } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
@@ -35,6 +35,7 @@ const ui = {
   inspectionVisit: null,
   exampleRead: null,
   confirmable: null, // step key of a confirmWhenReady step whose check passes now, so its finish button is enabled
+  markCheck: null, // "Check my marks" done on this page: { key: step key, sessionId, text } (a reload asks again)
 };
 
 // ---- small helpers -------------------------------------------------------------------------------------------------
@@ -431,7 +432,51 @@ function completeStep(lesson, entry, step, snapshot) {
 
 function readReady(step) {
   if (step?.id === 'draft-review') return isPlanOverlayOpen();
+  if (step?.checkMarks) return markCheckDone(activeLesson(), step);
   return true;
+}
+
+// ---- Scenario 1 "Check my marks" (playtest R3, 2026-12-23) --------------------------------------------------------------
+// A read step with checkMarks shows its continueLabel ("Check my marks") until the player uses it on this page, in this
+// woodland session. The check pins the marks on the map (state.markCheck, drawn by the 2.5D view), pans and zooms the map
+// to them (main.js hooks.focusMarkCheck) and says in the card which trees and marks it looked at. Only then does the same
+// button become Continue. Every case ends with Continue, so nobody is held here: no marks came back, no 3D walk (the browser
+// fallback), marks undone since, a reload, or another woodland. Presentation only: it never marks or unmarks a tree.
+function markCheckDone(lesson, step) {
+  return Boolean(step?.checkMarks && ui.markCheck && ui.markCheck.key === stepKey(lesson, step) &&
+    ui.markCheck.sessionId === state.view?.sessionId);
+}
+
+const MARK_CHECK_NAMES_SHOWN = 6;
+function markCheckText(result) {
+  if (!result) return CHROME.markCheckNone;
+  const shown = result.marks.slice(0, MARK_CHECK_NAMES_SHOWN).map((mark) => treeLabel(mark.treeId) + ' (' + CHROME.markCheckName[mark.mark] + ')');
+  if (result.marks.length > shown.length) shown.push(CHROME.markCheckMore(result.marks.length - shown.length));
+  const names = shown.join(', ');
+  if (result.source === 'walk') {
+    if (!result.arrived) return CHROME.markCheckNoneFromWalk;
+    if (!result.marks.length) return CHROME.markCheckAllUndone(result.arrived);
+    return CHROME.markCheckWalk(result.marks.length, names) + (result.undone ? ' ' + CHROME.markCheckUndone(result.undone) : '');
+  }
+  return result.marks.length ? CHROME.markCheckRack(result.marks.length, names) : CHROME.markCheckNone;
+}
+
+function onCheckMarks(lessonId, stepId) {
+  const lesson = activeLesson();
+  if (!lesson || lesson.lessonId !== lessonId || !state.view) return;
+  const step = currentStep(lesson, lessonEntry(progress, lesson.lessonId));
+  if (!step || step.id !== stepId || !step.checkMarks) return;
+  const lastWalk = typeof hooks.lastWalkReturn === 'function' ? hooks.lastWalkReturn() : null;
+  const result = marksToCheck(state.view, lastWalk);
+  const text = markCheckText(result);
+  const marks = result ? result.marks : [];
+  ui.markCheck = { key: stepKey(lesson, step), sessionId: state.view.sessionId, text };
+  state.markCheck = marks.length ? { sessionId: state.view.sessionId, marks: marks.map((mark) => ({ ...mark,
+    label: treeLabel(mark.treeId) + ' · ' + CHROME.markCheckName[mark.mark] })) } : null;
+  if (state.markCheck && typeof hooks.focusMarkCheck === 'function') hooks.focusMarkCheck(state.markCheck.marks);
+  announce(text);
+  ui.renderKey = null;
+  queueRender();
 }
 
 function onContinue(lessonId, stepId) {
@@ -987,7 +1032,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
     parts.push(el('p', { class: 'tutorial-complete', 'data-tutorial-state': 'complete' }, CHROME.lessonComplete));
   } else {
     const index = lesson.steps.indexOf(step);
-    step = walkCard(step, snapshot.view);
+    step = stepCard(entry, step, snapshot.view);
     const key = stepKey(lesson, step);
     parts.push(el('p', { class: 'small-note tutorial-progress', 'data-step-index': String(index + 1),
       'data-step-total': String(lesson.steps.length) }, CHROME.stepOf(index + 1, lesson.steps.length)));
@@ -1008,6 +1053,10 @@ function renderStepCard(lesson, entry, step, snapshot) {
       const summary = snapshot.view.woodlandSummary;
       card.append(el('p', { class: 'tutorial-rank-key' },
         'Average DBH · ' + fmt(summary.averageDbhCm, 1, 'cm') + '   /   Basal Area · ' + fmt(summary.basalAreaM2PerHa, 1, 'm²/ha')));
+    }
+    if (step.firstHalfRecap && !rack1SecondHalfOpen(entry, step, snapshot.view)) {
+      const recap = firstHalfRecap(snapshot.view);
+      if (recap) card.append(el('p', { class: 'tutorial-rank-key', 'data-tutorial-recap': 'first-half' }, CHROME.firstHalfRecap(recap)));
     }
     if (step.progress?.kind === 'rackHalf' && stepStatus(lesson, step, snapshot) === 'waiting') {
       const counter = renderProgress(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
@@ -1064,9 +1113,16 @@ function renderStepCard(lesson, entry, step, snapshot) {
       : ui.starterTransportLost ? el('p', { class: 'small-note', role: 'alert', 'data-tutorial-starter-error': 'transport' }, CHROME.starterTransport)
         : ui.starterWaitExpired ? starterWaitNote() : null;
     if (step.kind === 'read') {
-      const cont = el('button', { type: 'button', class: 'primary small', id: 'tutorial-continue', 'data-focus-key': 'tutorial-continue' }, step.continueLabel || CHROME.continue);
-      cont.disabled = !readReady(step);
-      cont.addEventListener('click', () => onContinue(lesson.lessonId, step.id));
+      // "Check my marks": the button checks first, then the same button continues (see markCheckDone).
+      const checking = Boolean(step.checkMarks) && !markCheckDone(lesson, step);
+      const label = step.checkMarks ? (checking ? step.continueLabel : CHROME.continue) : step.continueLabel || CHROME.continue;
+      const cont = el('button', { type: 'button', class: 'primary small', id: 'tutorial-continue', 'data-focus-key': 'tutorial-continue' }, label);
+      cont.disabled = !checking && !readReady(step);
+      if (checking) cont.setAttribute('data-tutorial-check-marks', '');
+      cont.addEventListener('click', () => (checking ? onCheckMarks : onContinue)(lesson.lessonId, step.id));
+      if (step.checkMarks && !checking) {
+        card.append(el('p', { class: 'tutorial-mark-check', 'data-tutorial-mark-check': '' }, ui.markCheck.text));
+      }
       if (needsStarter) {
         card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': 'starter', role: 'status' }, CHROME.starterNeeded));
         if (transportNote) card.append(transportNote);
@@ -1223,6 +1279,15 @@ export function tutorialRack1Half() {
   if (step.confirmWhenReady && step.progress?.kind === 'rackHalf') return 'first';
   if (step.secondHalfAfterWalk) return rack1SecondHalfOpen(entry, step, state.view) ? 'second' : 'none';
   return null;
+}
+
+// The card actually shown for a step: walkCard's browser-only variant first; otherwise, on the walk step once the second
+// half of Rack 1 is open (after a 3D walk or "Mark it on the Woodland Map instead"), its `afterWalk` copy. Before that the
+// walk step shows its short wrap-up of the first half, so no 3D-only instructions appear before the walk starts.
+function stepCard(entry, step, view) {
+  const card = walkCard(step, view);
+  if (card === step && step?.afterWalk && rack1SecondHalfOpen(entry, step, view)) return { ...step, ...step.afterWalk };
+  return card;
 }
 
 export function walkCard(step, view) {
@@ -1968,7 +2033,7 @@ export function tutorialAfterRender(st) {
       dirty = true;
     }
     if (lesson.tracksRackReleases) {
-      const readRivals = ['mark', 'rack1-framework', 'walk-mark', 'draft-review', 'rack2-thinning', 'thinning-execute'].includes(step.id);
+      const readRivals = ['mark', 'rack1-framework', 'walk-mark', 'overhead-scan', 'draft-review', 'rack2-thinning', 'thinning-execute'].includes(step.id);
       const rivals = readRivals ? rackRivals(st.view, step) : null;
       if (updateRack1ReleaseLinks(st.view, entry.baselines.crop, st.batch || finishedBatch, rivals)) dirty = true;
     }
@@ -2012,7 +2077,7 @@ export function tutorialAfterRender(st) {
   recordScenarioOneUnlock();
 
   // Chrome follows the active step.
-  const card = walkCard(step, st.view);
+  const card = stepCard(entry, step, st.view);
   renderPrompt(card);
   renderLearnTab();
   const simplify = Boolean(lesson && lesson.simplify && entry && !entry.completed && !progress.simplifyOverride);
@@ -2029,6 +2094,10 @@ export function tutorialAfterRender(st) {
     renderThenNow(lesson, entry);
     renderMenu();
   }
+  // The "Check my marks" pins stay only while their step is on screen in the woodland they were checked in.
+  const keepPins = Boolean(state.markCheck && markCheckDone(lesson, step) && state.markCheck.sessionId === st.view.sessionId);
+  const pinsCleared = Boolean(state.markCheck) && !keepPins;
+  if (pinsCleared) state.markCheck = null;
   const halo = applySpotlight(lesson, entry, card);
   const ring = Boolean(step && step.ringWhileSelecting);
   const half = tutorialRack1Half();
@@ -2036,7 +2105,7 @@ export function tutorialAfterRender(st) {
   ui.mapHalf = half;
   state.tutorialRingWhileSelecting = ring;
   state.tutorialHalo = halo;
-  if (mapChanged || lensLimitChanged) queueRender();
+  if (mapChanged || lensLimitChanged || pinsCleared) queueRender();
 }
 
 // Escape layer 3 (TUT-P1-R14): hide a visible spotlight. Progress, the step and the pane do not change.

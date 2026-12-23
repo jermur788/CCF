@@ -38,8 +38,9 @@ static class LiveMarkingTests
 
         // --- status and a snapshot with no walk
         var status = await h.Call(Status);
-        Check(Keys(status).SequenceEqual(["locked", "remainingSeconds", "liveMarking", "contract"]) &&
-            (bool)status["liveMarking"]! && (int)status["contract"]! == 2 && !(bool)status["locked"]!, "status reports contract 2");
+        Check(Keys(status).SequenceEqual(["locked", "remainingSeconds", "liveMarking", "contract", "walkPreferences"]) &&
+            (bool)status["liveMarking"]! && (int)status["contract"]! == 2 && !(bool)status["locked"]! &&
+            (bool)status["walkPreferences"]!, "status reports contract 2 and walk preferences");
         var frame = await h.Call("multi/view");
         var speciesMap = frame["ecology"]!["speciesByTreeId"]!;
         var fence = Fence(frame["view"]!);
@@ -75,6 +76,10 @@ static class LiveMarkingTests
             Reg(new { objective = new { id = "x", title = "x", completeAt = new { CropTree = 1.5 } } }),
             Reg(new { objective = new { id = "x", title = "x", completeAt = new { Prune = 1 } } }),
             Reg(new { objective = new { id = "x", title = "x", targets = 3 } }),
+            Reg(new { preferences = true }), Reg(new { preferences = new[] { true } }),
+            Reg(new { preferences = new { autoSwitchToFellAfterCropMark = "yes" } }),
+            Reg(new { preferences = new { autoSwitchToFellAfterCropMark = 1 } }),
+            Reg(new { preferences = new { autoSwitchToFellAfterCropMark = true, sound = false } }),
         };
         foreach (var body in badRegistrations) await h.Call(WalkPath, body, 400);
         var padded = JsonSerializer.Serialize(Reg(new { objective = new { id = "x", title = "x" } }))
@@ -140,9 +145,11 @@ static class LiveMarkingTests
              "targets":{"CropTree":1,"HabitatTree":1,"PendingFell":2},"completeAt":{"CropTree":1,"HabitatTree":1,"PendingFell":2}}
             """)!;
         var opening = await h.Call(WalkPath, new { rackIndex = 0, fence, walkKind = "rack", mode = "mark", objective });
-        Check(Keys(opening).SequenceEqual(["walkId", "state", "rackIndex", "bufferM", "walkKind", "mode", "objective", "changes", "progress"]) &&
+        Check(Keys(opening).SequenceEqual(["walkId", "state", "rackIndex", "bufferM", "walkKind", "mode", "objective", "changes", "progress", "preferences"]) &&
             (string?)opening["mode"] == "mark" && (string?)opening["walkKind"] == "rack" &&
             JsonNode.DeepEquals(opening["objective"], objective), "mark walk registered, objective echoed");
+        Check(JsonNode.DeepEquals(opening["preferences"], JsonNode.Parse("""{"autoSwitchToFellAfterCropMark":true}""")),
+            "a registration without preferences reports the default (auto-switch on)");
         Check(ProgressIs(opening["progress"]!, 0, 0, 0, false), "zero progress at registration");
         var openingSnapshot = await h.Call(Snapshot + "0");
         Check(!(bool)openingSnapshot["observeOnly"]! && JsonNode.DeepEquals(openingSnapshot["walk"]!["walkId"], opening["walkId"]) &&
@@ -328,12 +335,18 @@ static class LiveMarkingTests
         // --- an approved plan downgrades a mark walk to observe; the bridge never approves or executes
         var approved = (await h.Call("multi/plan/approve", new { fence }))["view"]!;
         fence = Fence(approved);
-        var downgraded = await h.Call(WalkPath, new { rackIndex = 0, fence, walkKind = "rack", mode = "mark", objective });
+        var downgraded = await h.Call(WalkPath, new { rackIndex = 0, fence, walkKind = "rack", mode = "mark", objective,
+            preferences = new { autoSwitchToFellAfterCropMark = false } });
         Check((string?)downgraded["mode"] == "observe" && downgraded["notice"]!.ToString().Contains("approved") &&
-            Keys(downgraded).SequenceEqual(["walkId", "state", "rackIndex", "bufferM", "walkKind", "mode", "objective", "notice", "changes", "progress"]),
+            Keys(downgraded).SequenceEqual(["walkId", "state", "rackIndex", "bufferM", "walkKind", "mode", "objective", "notice", "changes", "progress", "preferences"]),
             "approved plan downgrades mark to observe with a notice");
+        Check((bool?)downgraded["preferences"]!["autoSwitchToFellAfterCropMark"] == false, "preferences off echoed in the walk reply");
         leaseId = await Lock();
-        Check((bool)(await h.Call(Snapshot + "0"))["observeOnly"]!, "downgraded snapshot is observe-only");
+        var downgradedSnapshot = await h.Call(Snapshot + "0");
+        Check((bool)downgradedSnapshot["observeOnly"]!, "downgraded snapshot is observe-only");
+        Check(Keys(downgradedSnapshot["walk"]!).SequenceEqual(["walkId", "mode", "walkKind", "preferences"]) &&
+            (bool?)downgradedSnapshot["walk"]!["preferences"]!["autoSwitchToFellAfterCropMark"] == false,
+            "preferences off reach the 3D view in rack-snapshot walk.preferences");
         Check(Code(await h.Call(Submit, new { requestId = "approved", walkId = downgraded["walkId"], leaseId, fence,
             proposals = new[] { Mark(rival, "ClearMark") } }, 409)) == "WalkObserveOnly", "downgraded walk refuses marks");
         var stillApproved = await View();

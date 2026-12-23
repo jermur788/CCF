@@ -72,6 +72,7 @@ internal sealed partial class PlayerApi
         ("multi/dialogs/woodland.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.dialogs.woodland.js")),
         ("multi/dialogs/woodland-inspection.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.dialogs.woodland-inspection.js")),
         ("multi/dom.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.dom.js")),
+        ("multi/forestry-quotes.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.forestry-quotes.js")),
         ("multi/main.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.main.js")),
         ("multi/walk.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.walk.js")),
         ("multi/map/contract.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.contract.js")),

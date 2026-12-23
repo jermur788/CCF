@@ -1,7 +1,7 @@
 import { announce, currentFence } from './api.js';
 import { POCKET_OBJECTIVE, WALK_OBJECTIVE } from './tutorial/lessons/01-reading-releasing.js';
 import { reread } from './commands.js';
-import { byId, hooks, rackIndex, rackName, rootKey, state, treeLabel, whenIdle } from './store.js';
+import { byId, hooks, rackIndex, rackName, readAutoSwitchToFell, rootKey, state, treeLabel, whenIdle } from './store.js';
 import { loadingScreenShown, setLoadingScreenStatus } from './intro/intro.js';
 
 const markNames = { CropTree: 'Crop Tree', HabitatTree: 'Habitat Tree', PendingFell: 'Pending Fell' };
@@ -15,6 +15,13 @@ export function walkSettings(capabilities, walkKind, approved, rackIndex, stepId
   return { walkKind, mode: marking ? 'mark' : 'observe', objective };
 }
 
+// The player's 3D preferences, sent with the walk registration only to a server that says it reads them (status
+// walkPreferences), because the bridge refuses request members it does not know. Never part of the desktop message.
+export function walkPreferences(capabilities, autoSwitchToFell) {
+  if (capabilities?.walkPreferences !== true) return {};
+  return { preferences: { autoSwitchToFellAfterCropMark: autoSwitchToFell !== false } };
+}
+
 export function walkMessage(bridgeUrl, rackIndex, walkKind, settings, walk, stage) {
   const marking = walkKind === 'rack' && settings.mode === 'mark' && walk.mode === 'mark' && walk.walkKind === 'rack';
   if (stage && (!marking || walk.state !== 'opening' || walk.rackIndex !== rackIndex ||
@@ -22,17 +29,39 @@ export function walkMessage(bridgeUrl, rackIndex, walkKind, settings, walk, stag
   return { type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex, observeOnly: !marking, walkKind, ...(stage ? { tutorialStage: stage } : {}) };
 }
 
-export function returnReceipt(walk) {
+// The calm toast after a returned walk (playtest R3, 2026-12-23: it replaces the manual-dismiss "Draft Return Receipt"). It
+// says how many draft marks arrived, by net resulting mark; the Work Plan's "Draft changes" list keeps the tree-by-tree detail.
+// A cancelled or expired walk never comes here: that stays a notice the player dismisses (walkSummary).
+export function returnToast(walk) {
   if (walk.mode !== 'mark' || walk.walkKind !== 'rack' || walk.state !== 'returned') return walkSummary(walk);
-  const count = mark => walk.changes.filter(change => change.after === mark).length;
-  const removed = count(null);
+  const rack = 'Rack ' + (walk.rackIndex + 1);
+  const removed = walk.changes.filter(change => change.after === null || change.after === undefined).length;
   const staged = walk.changes.length - removed;
-  const source = walk.mapOnly ? '2.5D Draft Return Receipt' : '3D Draft Return Receipt';
-  const heading = source + ' · Rack ' + (walk.rackIndex + 1) + ' — ' + staged + (staged === 1 ? ' mark staged' : ' marks staged');
-  const totals = 'Crop Trees: ' + count('CropTree') + ' · Habitat Trees: ' + count('HabitatTree') +
-    ' · Pending Fell proposals: ' + count('PendingFell') + (removed ? ' · Removed: ' + removed : '');
-  const review = staged ? 'Your draft Work Plan is awaiting your approval. ' : '';
-  return heading + '\n' + totals + '\n' + review + 'Nothing was automatically approved or felled.';
+  const marks = n => n + (n === 1 ? ' draft mark' : ' draft marks');
+  const less = removed ? ' ' + removed + (removed === 1 ? ' mark was' : ' marks were') + ' removed.' : '';
+  if (walk.mapOnly) return marks(staged) + ' added in 2.5D to ' + rack + '.' + less + ' Nothing was approved or felled.';
+  if (!walk.changes.length) return 'Back from your 3D walk of ' + rack + '. No draft marks came back.';
+  return marks(staged) + ' arrived from your 3D walk of ' + rack + '.' + less +
+    ' Nothing was approved or felled.';
+}
+
+// How long the return toast stays before it fades by itself, and the fade. It never takes focus or blocks a click.
+export const TOAST_SHOW_MS = 3400;
+export const TOAST_FADE_MS = 450;
+// The last finished walk's returned marks, for Scenario 1's "Check my marks" (tutorial/runner.js), kept per tab so a reload
+// between the return and the check still knows them. Blocked or corrupt storage simply leaves only this page's copy.
+export const WALK_RETURN_STORAGE_KEY = 'ccf.multi.walk-return.v1';
+export function walkReturnRecord(result, sessionId) {
+  if (!result || !Array.isArray(result.changes) || typeof sessionId !== 'string') return null;
+  return { sessionId, rackIndex: result.rackIndex, outcome: result.state, mapOnly: Boolean(result.mapOnly),
+    changes: result.changes.filter(change => change && typeof change.treeId === 'string')
+      .map(({ treeId, before, after }) => ({ treeId, before: before ?? null, after: after ?? null })) };
+}
+export function readWalkReturn(storage) {
+  try {
+    const value = JSON.parse(storage?.getItem(WALK_RETURN_STORAGE_KEY) ?? 'null');
+    return value && typeof value.sessionId === 'string' && Number.isInteger(value.rackIndex) && Array.isArray(value.changes) ? value : null;
+  } catch { return null; }
 }
 
 export function walkSummary({ state: outcome, changes }) {
@@ -110,11 +139,76 @@ export function initWalk(resumeWoodland, tutorialStage) {
     throw Error('Unreadable walk status');
   }
 
+  // A notice the player may need to act on (cancelled, stopped responding, ended, could not start): it stays until dismissed.
   function notice(text) {
+    hideToast();
     byId('walk-result').textContent = text;
     banner.hidden = false;
     announce(text);
   }
+
+  // A calm, non-blocking toast for a normal return: shown at once, faded out by itself (no fade under reduced motion), never
+  // focused and never in the way of a click (CSS pointer-events: none). Screen readers hear it through its own polite live
+  // region (#walk-toast-live, always in the page), so a later page announcement cannot cut it off; the toast is aria-hidden.
+  const toastNode = byId('walk-toast');
+  const toastLive = byId('walk-toast-live');
+  let liveTimer = 0;
+  let toastTimer = 0;
+  let toastWait = 0;
+  function hideToast() {
+    clearTimeout(toastTimer);
+    clearInterval(toastWait);
+    toastTimer = 0;
+    toastWait = 0;
+    if (!toastNode) return;
+    toastNode.hidden = true;
+    delete toastNode.dataset.leaving;
+  }
+  function toast(text) {
+    if (!toastNode) { notice(text); return; }
+    banner.hidden = true;
+    hideToast();
+    // Scenario 1's opening walk returns while the loading screen still covers the woodland: the toast (and its timer) waits
+    // until the woodland is in view, so the player really sees it.
+    if (loadingScreenShown()) {
+      toastWait = setInterval(() => {
+        if (loadingScreenShown()) return;
+        clearInterval(toastWait);
+        toastWait = 0;
+        showToast(text);
+      }, 150);
+      return;
+    }
+    showToast(text);
+  }
+  function showToast(text) {
+    toastNode.textContent = text;
+    delete toastNode.dataset.leaving;
+    toastNode.hidden = false;
+    if (toastLive) {
+      // Cleared first, then filled a moment later, so the same words twice in a row are still read out.
+      toastLive.textContent = '';
+      clearTimeout(liveTimer);
+      liveTimer = setTimeout(() => { toastLive.textContent = text; }, 60);
+    } else announce(text);
+    const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    toastTimer = setTimeout(() => {
+      if (reduced) { hideToast(); return; }
+      toastNode.dataset.leaving = 'true';
+      toastTimer = setTimeout(hideToast, TOAST_FADE_MS);
+    }, reduced ? TOAST_SHOW_MS + TOAST_FADE_MS : TOAST_SHOW_MS);
+  }
+
+  // The last finished walk's returned marks, in this page and in this tab's sessionStorage (see WALK_RETURN_STORAGE_KEY).
+  let lastReturn = null;
+  function tabStorage() {
+    try { return window.sessionStorage || null; } catch { return null; }
+  }
+  function rememberReturn(result) {
+    lastReturn = walkReturnRecord(result, state.view?.sessionId);
+    try { tabStorage()?.setItem(WALK_RETURN_STORAGE_KEY, JSON.stringify(lastReturn)); } catch { /* storage blocked: this page keeps it */ }
+  }
+  hooks.lastWalkReturn = () => lastReturn || readWalkReturn(tabStorage());
 
   // main.js keeps Scenario 1's opening veil up while a walk is starting, opening or open.
   hooks.walkActive = () => starting || Boolean(current) || dialog.open;
@@ -127,17 +221,19 @@ export function initWalk(resumeWoodland, tutorialStage) {
       receiptKey = null;
       byId('walk-changes').hidden = true;
       banner.hidden = true;
+      hideToast();
     }
   };
 
-  // The competition read can finish after the dialog closes. Never overwrite a receipt for the same draft.
+  // The second half of Rack 1 marked in 2.5D instead of 3D (tutorial walk step). The competition read can finish after the
+  // dialog closes. Never overwrite the list for the same draft.
   hooks.mapReceipt = changes => {
     if (dialog.open || receiptKey === rootKey() || !changes?.length) return;
-    showChanges(changes, '2.5D Draft Return Receipt');
-    notice(returnReceipt({ rackIndex: 0, mode: 'mark', walkKind: 'rack', state: 'returned', changes, mapOnly: true }));
+    showChanges(changes, 'Draft changes from marking in 2.5D');
+    toast(returnToast({ rackIndex: 0, mode: 'mark', walkKind: 'rack', state: 'returned', changes, mapOnly: true }));
   };
 
-  function showChanges(changes, heading = '3D Draft Return Receipt · Draft changes') {
+  function showChanges(changes, heading = 'Draft changes from your 3D walk') {
     byId('walk-changes').querySelector('h3').textContent = heading;
     const rows = changes.map(({ treeId, before, after }) => {
       const row = document.createElement('li');
@@ -177,7 +273,10 @@ export function initWalk(resumeWoodland, tutorialStage) {
       if (result.state !== 'returned') setFallback(true);
       if (state.view !== before && state.view?.sessionId === before?.sessionId) {
         showChanges(result.changes);
-        notice(returnReceipt(result));
+        rememberReturn(result);
+        // A normal return is a calm toast; a cancelled or expired walk keeps the notice the player dismisses.
+        if (result.state === 'returned') toast(returnToast(result));
+        else notice(returnToast(result));
       } else {
         notice('Walk ended. Re-read the woodland to check the current Work Plan.');
       }
@@ -276,6 +375,7 @@ export function initWalk(resumeWoodland, tutorialStage) {
     starting = true;
     opening = intro;
     banner.hidden = true;
+    hideToast();
     try {
       await pageIdle();
       const host = window.chrome?.webview;
@@ -325,7 +425,7 @@ export function initWalk(resumeWoodland, tutorialStage) {
         notice('Live marking is unavailable. Continue in 2.5D.');
         return;
       }
-      const walk = await request('walk', { rackIndex: index, fence, ...settings });
+      const walk = await request('walk', { rackIndex: index, fence, ...settings, ...walkPreferences(capabilities, readAutoSwitchToFell()) });
       const message = walkMessage(bridgeUrl, index, walkKind, settings, walk, stage);
       show(walk);
       if (!message || sessionId !== state.view?.sessionId) {

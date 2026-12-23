@@ -28,6 +28,8 @@
           <progress id="opening-progress"></progress>
           <noscript><p class="loading-noscript">This page needs JavaScript to talk to the local session process.</p></noscript>
         </div>
+        <!-- A forestry quote from multi/forestry-quotes.js (intro/intro.js fills it as soon as the page script runs). -->
+        <figure class="forestry-quote" data-forestry-quote hidden><blockquote data-quote-text></blockquote><figcaption data-quote-attribution></figcaption></figure>
       </div>
     </div>
   </div>
@@ -609,6 +611,10 @@
           <span id="walk-result"></span>
           <button type="button" id="walk-dismiss" aria-label="Dismiss walk notice">×</button>
         </div>
+        <!-- The calm return toast after a 3D walk (walk.js toast): fades by itself, takes no clicks or focus. Screen readers hear
+             the same words through the page's live region, so the toast itself is hidden from them. -->
+        <p id="walk-toast" class="ov-pill walk-toast" aria-hidden="true" hidden></p>
+        <p id="walk-toast-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
         <p id="map-status" class="map-status ov-pill" hidden></p>
       </div>
 
@@ -1353,6 +1359,12 @@
         </span>
         <p id="inspect-contrast-note" class="small-note">How strongly a rival fades when you tick it for felling in Stand Inspection.</p>
       </div>
+      <!-- 3D walk preference (saved in this browser only; store.js AUTO_FELL_STORAGE_KEY, wired in main.js). The page sends it
+           with each 3D walk it registers (walk.js); the 3D view reads it from the walk. -->
+      <div class="start-setting start-setting-toggle">
+        <label class="setting-toggle" for="auto-fell-toggle"><input type="checkbox" id="auto-fell-toggle" role="switch" checked aria-describedby="auto-fell-note"><span>Auto-switch to Fell after marking a Crop Tree</span></label>
+        <p id="auto-fell-note" class="small-note">Automatically switches your 3D spray canister to Fell (Orange) after marking a Crop Tree so you can release its rivals right away.</p>
+      </div>
       <!-- Slice 3: Keyboard shortcuts (also the ? key) and, while a woodland is open, Money On / Off. The Money button opens the
            same confirmation as Woodland details: switching starts a fresh Year-0 session, and the player is asked first. -->
       <div class="start-setting start-setting-row">
@@ -1814,16 +1826,18 @@
   <p class="actions"><button type="button" id="shortcuts-close" class="secondary">Close</button></p>
 </dialog>
 
-<!-- Opening introduction (the opening title screen, page 0, then three painted pages, multi/intro/intro.js). The page policy
-     blocks inline styles and scripts, so the paintings get their src from intro.js (data: URLs) and every style lives in
-     multi/intro/intro.css. Exactly one page is visible at a time; the dialog only shows and hides itself and never calls the
-     simulation. -->
+<!-- Opening introduction (the opening title screen, page 0, then two painted pages, multi/intro/intro.js) and the Scenario 1
+     briefing (page 3), which shows only after the player chooses Start Scenario 1 (or Restart Scenario 1) on the Starting
+     Menu. The page policy blocks inline styles and scripts, so the paintings get their src from intro.js (data: URLs) and
+     every style lives in multi/intro/intro.css. Exactly one page is visible at a time; the dialog only shows and hides itself
+     and never calls the simulation. -->
 <dialog id="intro-screen" class="pv intro-dialog" aria-label="Introduction">
   <div class="intro-shell">
     <div class="intro-stage">
       <div class="scr title-screen" data-intro-page="0">
         <img class="art" data-intro-art="0" alt="" width="2560" height="1440" decoding="async">
         <h2 class="title0"><span class="t-kick">The </span><span class="t-main">Continuous Cover </span><span class="t-sub">Forester</span></h2>
+        <figure class="forestry-quote" data-forestry-quote hidden><blockquote data-quote-text></blockquote><figcaption data-quote-attribution></figcaption></figure>
         <div class="foot foot0">
           <button class="btn" type="button" data-intro-next>Continue</button>
         </div>
@@ -1837,7 +1851,7 @@
         <ol class="soil stages"><li><b>BEFORE</b><span>Even-aged Sitka plantation</span></li><li><b>SELECTIVE TRANSFORMATION</b><span>Mature trees retained; openings allow regeneration</span></li><li><b>DEVELOPED CCF STRUCTURE</b><span>Productive trees, broadleaf diversity and new generations</span></li></ol>
         <div class="foot">
           <p>CCF is a long-term process of repeated decisions, observation and adaptation.</p>
-          <span class="pips" aria-hidden="true"><i class="on"></i><i></i><i></i></span>
+          <span class="pips" aria-hidden="true"><i class="on"></i><i></i></span>
           <button class="btn" type="button" data-intro-next>Next</button>
         </div>
       </div>
@@ -1854,9 +1868,9 @@
         </ol>
         <div class="foot">
           <p>Retained trees, regeneration and varied ages and sizes build a continuously covered forest over time.</p>
-          <span class="pips" aria-hidden="true"><i></i><i class="on"></i><i></i></span>
+          <span class="pips" aria-hidden="true"><i></i><i class="on"></i></span>
           <button class="btn ghost" type="button" data-intro-back>Back</button>
-          <button class="btn" type="button" data-intro-next>Next</button>
+          <button class="btn" type="button" data-intro-begin>Starting Menu</button>
         </div>
       </div>
       <div class="scr" data-intro-page="3" hidden>
@@ -1870,9 +1884,8 @@
           <div><h4>Target state</h4><ul><li>Productive Sitka retained</li><li>Both Oak and Beech established</li><li>Varied ages and sizes</li><li>Regeneration beneath and between trees</li><li>Continuous cover and varied structure</li></ul></div></div>
         <div class="foot">
           <p>Establish and retain all three species while maintaining a productive, continuously covered forest.</p>
-          <span class="pips" aria-hidden="true"><i></i><i></i><i class="on"></i></span>
-          <button class="btn ghost" type="button" data-intro-back>Back</button>
-          <button class="btn" type="button" data-intro-begin>Starting Menu</button>
+          <button class="btn ghost" type="button" data-briefing-back>Back</button>
+          <button class="btn" type="button" data-briefing-begin>Begin Scenario 1</button>
         </div>
       </div>
     </div>

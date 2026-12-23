@@ -1,4 +1,6 @@
-// Page 0 shows loading progress. The three painted pages always end at the Starting Menu.
+// Page 0 shows loading progress. The two painted pages after it always end at the Starting Menu. Page 3 is the Scenario 1
+// briefing: it is never part of the opening, and shows only when main.js sends 'intro-briefing' after the player has chosen
+// Start (or Restart) Scenario 1 on the Starting Menu. It ends with 'briefing-begin' or 'briefing-back'.
 // This module only shows and hides #intro-screen and the loading screen (#opening-veil, see "The loading screen" below). It
 // never calls an api/multi/* route and never reads or writes simulation state, so closing it leaves the simulator exactly as
 // it would have loaded without an introduction.
@@ -114,6 +116,8 @@ const LOADING_SCREEN_ID = 'opening-veil';
 export function showLoadingScreen(status, reason) {
   const veil = document.getElementById(LOADING_SCREEN_ID);
   if (!veil) return;
+  // A screen that is already up keeps its quote; a screen coming up picks the next one.
+  if (veil.hidden || !currentQuote) showNextQuote();
   veil.dataset.loadingReason = reason || 'loading';
   const bar = document.getElementById('opening-progress');
   if (bar && reason !== 'startup') bar.removeAttribute('value');
@@ -139,6 +143,100 @@ export function hideLoadingScreen() {
 export function loadingScreenShown() {
   const veil = document.getElementById(LOADING_SCREEN_ID);
   return Boolean(veil && !veil.hidden);
+}
+
+// ---- Forestry quotes ---------------------------------------------------------------------------------------------------
+// One quote per loading or 3D transition screen, from the data-only bank in ../forestry-quotes.js. The first launch ever
+// always shows the Morozov entry; after that each new screen picks at random, never the same quote twice in a row when the
+// bank has two or more. The choice is remembered in localStorage (QUOTE_STORAGE_KEY); if storage is blocked or holds
+// anything unexpected the page still works, and treats the launch as a first one. A screen never swaps its quote while it is
+// showing: only showLoadingScreen on a hidden screen, the start-up and a replayed introduction pick a new one.
+export const QUOTE_STORAGE_KEY = 'ccf.multi.forestry-quotes.v1';
+const FIRST_QUOTE_AUTHOR = 'Morozov';
+
+function usableQuotes(quotes) {
+  return (Array.isArray(quotes) ? quotes : []).filter((quote) => quote && typeof quote.text === 'string' &&
+    quote.text.trim() !== '' && typeof quote.attribution === 'string');
+}
+
+// Reads what the last launch remembered. Anything unreadable counts as "never shown".
+export function readQuoteMemory(storage) {
+  try {
+    const raw = storage ? storage.getItem(QUOTE_STORAGE_KEY) : null;
+    const value = raw ? JSON.parse(raw) : null;
+    if (value && value.firstShown === true && (value.last === null || typeof value.last === 'string')) {
+      return { firstShown: true, last: value.last };
+    }
+  } catch { /* blocked or corrupt storage: fall through */ }
+  return { firstShown: false, last: null };
+}
+
+export function writeQuoteMemory(storage, quote) {
+  const memory = { firstShown: true, last: quote ? quote.text : null };
+  try { if (storage) storage.setItem(QUOTE_STORAGE_KEY, JSON.stringify(memory)); } catch { /* storage blocked */ }
+  return memory;
+}
+
+// Pure choice (unit-tested): the Morozov entry on a first launch, otherwise any quote except the one shown last. A last
+// quote that has since been removed from the bank simply rules nothing out. Returns null for an empty bank.
+export function chooseQuote(quotes, memory, random = Math.random) {
+  const pool = usableQuotes(quotes);
+  if (!pool.length) return null;
+  if (!memory || memory.firstShown !== true) return pool.find((quote) => quote.attribution.includes(FIRST_QUOTE_AUTHOR)) || pool[0];
+  if (pool.length === 1) return pool[0];
+  const others = pool.filter((quote) => quote.text !== memory.last);
+  const choices = others.length ? others : pool;
+  const index = Math.min(choices.length - 1, Math.max(0, Math.floor(Number(random()) * choices.length) || 0));
+  return choices[index];
+}
+
+function quoteStorage() {
+  try { return globalThis.localStorage || null; } catch { return null; }
+}
+
+let quoteMemory = null; // this page's copy, so rotation still works when storage is blocked
+let quoteBank = []; // handed over by main.js (useQuoteBank), so this module stays free of imports
+let currentQuote = null;
+
+function renderQuote(quote) {
+  if (typeof globalThis.document?.querySelectorAll !== 'function') return;
+  for (const block of document.querySelectorAll('[data-forestry-quote]')) {
+    const text = block.querySelector('[data-quote-text]');
+    const by = block.querySelector('[data-quote-attribution]');
+    if (text && text.textContent !== (quote ? quote.text : '')) text.textContent = quote ? quote.text : '';
+    if (by && by.textContent !== (quote ? quote.attribution : '')) by.textContent = quote ? quote.attribution : '';
+    block.hidden = !quote;
+    if (quote) block.dataset.quoteAuthor = quote.attribution; else delete block.dataset.quoteAuthor;
+  }
+}
+
+// Picks the next quote for a screen that is about to show, remembers it and draws it on every quote block.
+export function showNextQuote() {
+  const storage = quoteStorage();
+  if (!quoteMemory) quoteMemory = readQuoteMemory(storage);
+  const quote = chooseQuote(quoteBank, quoteMemory);
+  if (quote) quoteMemory = writeQuoteMemory(storage, quote);
+  currentQuote = quote;
+  renderQuote(quote);
+  return quote;
+}
+
+// The quote now on screen (both the loading screen and page 0 show the same one), or null.
+export function shownQuote() {
+  return currentQuote;
+}
+
+// main.js hands over the bank (../forestry-quotes.js) as its very first statement, well before the simulator has finished
+// loading, and the start-up screen gets its quote at once.
+export function useQuoteBank(quotes) {
+  quoteBank = usableQuotes(quotes);
+  showStartupQuote();
+}
+
+function showStartupQuote() {
+  if (typeof globalThis.document?.getElementById !== 'function' || currentQuote) return;
+  const veil = document.getElementById(LOADING_SCREEN_ID);
+  if (veil && !veil.hidden) showNextQuote();
 }
 
 function make(tag, className, text) {
@@ -176,9 +274,9 @@ function prepareMarkup(dialog) {
     veilLoad.before(page(0).querySelector('.title0').cloneNode(true));
   }
 
-  for (const number of [1, 2, 3]) {
+  for (const number of [1, 2]) {
     const dots = page(number).querySelector('.pips');
-    dots.before(make('span', 'page-count', number + ' of 3'));
+    dots.before(make('span', 'page-count', number + ' of 2'));
   }
 }
 
@@ -187,17 +285,26 @@ export function initIntro() {
   if (!dialog || typeof dialog.showModal !== 'function') return;
   prepareMarkup(dialog);
   const pages = Array.from(dialog.querySelectorAll('[data-intro-page]'));
+  const briefing = pages[3];
   let current = pages[0];
 
   function showPage(page) {
     current = page;
     for (const other of pages) other.hidden = other !== page;
-    dialog.setAttribute('aria-label', page === pages[0] ? 'Loading the simulator' : 'CCF Introduction');
-    page.querySelector('[data-intro-next], [data-intro-begin]').focus();
+    dialog.setAttribute('aria-label', page === pages[0] ? 'Loading the simulator' : page === briefing ? 'Scenario 1 briefing' : 'CCF Introduction');
+    page.querySelector('[data-intro-next], [data-intro-begin], [data-briefing-begin]').focus();
   }
 
   function goBack() {
-    if (current !== pages[0]) showPage(pages[pages.indexOf(current) - 1]);
+    if (current === briefing) leaveBriefing('briefing-back');
+    else if (current !== pages[0]) showPage(pages[pages.indexOf(current) - 1]);
+  }
+
+  // Neither way out of the briefing changes anything here: main.js starts Scenario 1 or returns to the Starting Menu, which
+  // stays open underneath.
+  function leaveBriefing(outcome) {
+    dialog.close();
+    dialog.dispatchEvent(new CustomEvent(outcome));
   }
 
   // The end of the opening closes the introduction and tells the page (main.js opens the Starting Menu). It sends no request.
@@ -212,9 +319,17 @@ export function initIntro() {
   // "Replay the introduction" (Starting Menu): the opening again from the title. It ends at the Starting Menu as before.
   dialog.addEventListener('intro-replay', () => {
     if (dialog.open) return;
+    if (!loadingScreenShown()) showNextQuote();
     dialog.dataset.introActive = 'true';
     dialog.showModal();
     showPage(pages[0]);
+  });
+
+  // Start or Restart Scenario 1 (main.js): the briefing over the Starting Menu, before anything about Scenario 1 starts.
+  dialog.addEventListener('intro-briefing', () => {
+    if (dialog.open) return;
+    dialog.showModal();
+    showPage(briefing);
   });
 
   dialog.addEventListener('click', (event) => {
@@ -223,6 +338,8 @@ export function initIntro() {
     if (button.hasAttribute('data-intro-next')) showPage(pages[pages.indexOf(current) + 1]);
     else if (button.hasAttribute('data-intro-back')) goBack();
     else if (button.hasAttribute('data-intro-begin')) begin();
+    else if (button.hasAttribute('data-briefing-back')) leaveBriefing('briefing-back');
+    else if (button.hasAttribute('data-briefing-begin')) leaveBriefing('briefing-begin');
   });
 
   // Escape is handled here rather than left to the dialog: on the opening title it must do nothing, and elsewhere it goes

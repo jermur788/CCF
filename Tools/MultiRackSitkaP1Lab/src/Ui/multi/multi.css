@@ -1942,6 +1942,11 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 /* Settings: the two display sliders (range, live value, Reset to default on one row). */
 .start-setting-slider { margin-bottom: .8rem; }
 .start-setting-slider .small-note { margin: .2rem 0 0; }
+/* 3D walk preference: one switch with its helper text under it (Settings & Controls). */
+.start-setting-toggle .small-note { margin: .25rem 0 0 2.15rem; }
+.start-setting .setting-toggle { display: flex; align-items: center; gap: .65rem; min-height: 44px; margin: 0; color: #E4ECDD; font-size: .9rem; font-weight: 700; cursor: pointer; }
+.setting-toggle input { flex: none; width: 1.5rem; height: 1.5rem; margin: 0; accent-color: var(--s2-butter); cursor: pointer; }
+.setting-toggle input:focus-visible { outline: 3px solid var(--s2-butter); outline-offset: 3px; }
 .setting-slider-row { display: flex; align-items: center; gap: .7rem; }
 .setting-range { flex: 1 1 auto; min-width: 0; accent-color: var(--gold); }
 .setting-value { flex: none; min-width: 3.2em; color: var(--s2-cream); font-variant-numeric: tabular-nums; font-weight: 700; text-align: right; }
@@ -2809,6 +2814,32 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #walk-result { white-space: pre-line; line-height: 1.45; font-size: .92rem; font-weight: 500; }
 #walk-result::first-line { color: var(--s2-butter); font-weight: 750; font-size: 1rem; }
 #walk-dismiss { flex: none; min-width: 2rem; padding: 0; border-radius: 50%; font-size: 1.2rem; }
+/* Playtest R3: the calm return toast. Never takes a click (the map under it stays usable) and fades by itself (walk.js). */
+.map-overlay > #walk-toast { pointer-events: none; }
+#walk-toast {
+  width: max-content; max-width: 100%; margin: 0; padding: .6rem 1rem .6rem .9rem; border-radius: 1rem;
+  border-left: 3px solid var(--s2-butter); background: var(--panel); font-size: .92rem; font-weight: 600; line-height: 1.4;
+  animation: walk-toast-in .25s ease-out; transition: opacity .45s ease-in;
+}
+#walk-toast[hidden] { display: none; }
+#walk-toast[data-leaving] { opacity: 0; }
+@keyframes walk-toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { #walk-toast { animation: none; transition: none; } }
+/* Scenario 1 "Check my marks": a labelled pin over each checked tree in the 2.5D view (map/view25d/adapter.js placeMarkCheck). */
+.mark-check-pin {
+  position: absolute; transform: translate(-50%, -50%); pointer-events: none; z-index: 2;
+  width: 30px; height: 30px; border: 3px solid #ffe29a; border-radius: 50%; box-shadow: 0 0 0 2px #10231fcc, 0 0 14px #ffe29a99;
+  animation: mark-check-pulse 1.1s ease-out 3;
+}
+.mark-check-pin[data-mark="PendingFell"] { border-color: #ffb36b; box-shadow: 0 0 0 2px #10231fcc, 0 0 14px #ffb36b99; }
+.mark-check-pin[data-mark="HabitatTree"] { border-color: #f4f7ef; box-shadow: 0 0 0 2px #10231fcc, 0 0 14px #f4f7ef88; }
+.mark-check-pin > span {
+  position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  padding: 3px 8px; border-radius: 6px; background: #10231fe6; color: #ffe29a; white-space: nowrap; font-size: 12px; font-weight: 700;
+}
+@keyframes mark-check-pulse { from { box-shadow: 0 0 0 2px #10231fcc, 0 0 0 0 #ffe29acc; } to { box-shadow: 0 0 0 2px #10231fcc, 0 0 0 16px #ffe29a00; } }
+@media (prefers-reduced-motion: reduce) { .mark-check-pin { animation: none; } }
+.tutorial-mark-check { margin: .5rem 0 .2rem; padding: .45rem .65rem; border-left: 3px solid var(--s2-butter); background: #f5d57a12; font-size: .9rem; line-height: 1.45; }
 #walk-changes { padding: .65rem .85rem; border-left: 3px solid var(--s2-butter); background: var(--panel-2); }
 #walk-changes h3 { margin: 0; font-size: .95rem; }
 #walk-marks { margin: .4rem 0 0; padding-left: 1.2rem; max-height: 9rem; overflow: auto; font-size: .86rem; }

@@ -126,3 +126,18 @@ body:has(#opening-veil:not([hidden])) #walk-dialog {
 }
 body:has(#opening-veil:not([hidden])) #walk-dialog::backdrop { background: transparent; }
 body:has(#opening-veil:not([hidden])) #walk-title { display: none; }
+
+/* ---------- forestry quote (loading screen and page 0; text from multi/forestry-quotes.js) ----------
+   Top right, clear of the title lockup and loading bar (bottom left), page 0's Continue button and the walk dialog (both
+   bottom right). Understated: a small italic serif with a soft shade behind it, never a panel. */
+.pv .forestry-quote{position:absolute;z-index:2;top:3.4cqw;right:4.4cqw;width:31cqw;text-align:right;color:#F7EFD9;
+  text-shadow:0 .06cqw .18cqw rgba(0,0,0,.8),0 0 .8cqw rgba(0,0,0,.55);pointer-events:none}
+.pv .forestry-quote[hidden]{display:none}
+/* The shade is a soft vignette anchored on the stage's top-right corner, so it reads as evening light, not a box. */
+.pv .forestry-quote::before{content:"";position:absolute;z-index:-1;top:-3.4cqw;right:-4.4cqw;width:52cqw;height:24cqw;
+  background:radial-gradient(ellipse 100% 100% at 100% 0%,rgba(5,14,10,.66),rgba(5,14,10,.5) 38%,rgba(5,14,10,.2) 72%,rgba(5,14,10,0))}
+.pv .forestry-quote blockquote{margin:0;font-family:var(--news);font-style:italic;font-weight:400;font-size:1.32cqw;line-height:1.42;text-wrap:pretty}
+.pv .forestry-quote blockquote::before{content:"\201C"}
+.pv .forestry-quote blockquote::after{content:"\201D"}
+.pv .forestry-quote figcaption{margin-top:.6cqw;font-family:var(--fig);font-size:.95cqw;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--acc)}
+.pv .forestry-quote figcaption::before{content:"\2014\00a0"}
