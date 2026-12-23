@@ -33,6 +33,7 @@ internal sealed class FeatureBlockRegistry
         registry.Register(new StemFormDamageFeatureBlockCodec());
         registry.Register(new HabitatTreesFeatureBlockCodec());
         registry.Register(new BuiltInStandBlockCodec());
+        registry.Register(new TerrainFeatureBlockCodec());
         return registry;
     }
 

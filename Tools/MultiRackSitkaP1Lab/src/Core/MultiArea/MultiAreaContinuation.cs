@@ -1530,9 +1530,26 @@ internal sealed partial class MultiAreaContinuation
             Array.AsReadOnly(current.Events.ToArray()), Array.AsReadOnly(current.AnnualHistory.ToArray()))
         {
             StandRecords = current.StandRecords,
+            Terrain = TerrainFor(current),
             StartingForms = definition.StartingForms,
             TreeSpecies = current.Phase2 is { } p2 ? new Dictionary<string, string>(p2.TreeSpecies, StringComparer.Ordinal).AsReadOnly() : null,
         };
+    }
+
+    // The woodland's terrain surface, built once per terrain choice from the rack outlines. A load replaces the root, so
+    // the choice is read from the root each time and the cache follows it. One reference holds key and surface together.
+    private sealed record TerrainCacheEntry(WoodlandTerrainChoice Choice, WoodlandTerrainSurface Surface);
+    private TerrainCacheEntry? terrainCache;
+
+    private WoodlandTerrainSurface? TerrainFor(MultiAreaRoot current)
+    {
+        var choice = current.GenesisRecipe?.Recipe.Terrain;
+        if (choice is null || choice.IsFlat) return null;
+        var cached = Volatile.Read(ref terrainCache);
+        if (cached is not null && Equals(cached.Choice, choice)) return cached.Surface;
+        var surface = WoodlandTerrainSurface.Build(choice, areas.Select(a => a.Polygon))!;
+        Volatile.Write(ref terrainCache, new TerrainCacheEntry(choice, surface));
+        return surface;
     }
 
     private static IReadOnlyList<MultiAreaAreaState> Replace(IReadOnlyList<MultiAreaAreaState> list, int index,

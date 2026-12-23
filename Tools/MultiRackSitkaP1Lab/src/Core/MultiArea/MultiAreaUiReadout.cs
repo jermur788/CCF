@@ -68,6 +68,9 @@ internal sealed record MultiAreaUiDeadwood(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MultiAreaUiDeadwoodLife? Life { get; init; }
+    /// <summary>Ground height (metres) at the stem's base on a hilly woodland; 0.0 and omitted on flat ground.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double ElevationM { get; init; }
 }
 
 /// <summary>
@@ -420,7 +423,7 @@ internal static class MultiAreaUiReadouts
     internal static IReadOnlyList<MultiAreaGroundCell> ApplyElevation(IReadOnlyList<MultiAreaGroundCell> ground,
         GroundElevationProfile? elevation)
     {
-        if (elevation is null || elevation.IsFlat) return ground;
+        if (elevation is null || !elevation.CellsCarryElevation) return ground;
         var elevated = new MultiAreaGroundCell[ground.Count];
         for (int i = 0; i < ground.Count; i++)
         {
@@ -448,7 +451,12 @@ internal static class MultiAreaUiReadouts
         for (int i = 0; i < readout.Areas.Count; i++)
         {
             var area = readout.Areas[i];
-            areas[i] = area with { Ground = ApplyElevation(area.Ground, elevation) };
+            var logs = area.Canopy.FallenDeadwood.Select(d => d with { ElevationM = elevation.SampleM(d.XM, d.ZM) }).ToArray();
+            areas[i] = area with
+            {
+                Ground = ApplyElevation(area.Ground, elevation),
+                Canopy = area.Canopy with { FallenDeadwood = Array.AsReadOnly(logs) },
+            };
         }
         return readout with { Areas = Array.AsReadOnly(areas) };
     }

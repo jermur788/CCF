@@ -103,6 +103,13 @@ internal sealed record ForestMakerRecipe(
     internal JayWindstormsOptions? JayWindstorms { get; init; }
 
     /// <summary>
+    /// The woodland's ground shape (presentation only), or null for flat ground. Like <see cref="JayWindstorms"/> it is not
+    /// part of the canonical recipe bytes or hash, so the generated stand is the same on any terrain; it is saved in its own
+    /// Save v3 <c>terrain</c> block, written only when this is set.
+    /// </summary>
+    internal WoodlandTerrainChoice? Terrain { get; init; }
+
+    /// <summary>
     /// A custom builder recipe when this is a custom woodland; null on every preset and rectangular recipe, so every
     /// existing canonical recipe byte and hash is unchanged. Only the custom shape is appended to the canonical object.
     /// </summary>

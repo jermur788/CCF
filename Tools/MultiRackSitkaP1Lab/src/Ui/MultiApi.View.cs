@@ -182,6 +182,8 @@ internal sealed partial class PlayerApi
         var projEco = ProjectEcologyForView(fullEcology, fullView);
         int ecoBytes = projEco is null ? 0 : JsonSerializer.SerializeToUtf8Bytes(projEco, ResponseJson).Length;
         var extras = WoodlandExtrasOf(fullView);
+        // The one elevation source for this view (the woodland's terrain; flat ground for every flat woodland).
+        var elevation = GroundElevationProfile.ForView(fullView);
 
         int minEvents = fullView.Events.Count > 0 ? 1 : 0;
         int minAnnual = fullView.AnnualHistory.Count > 0 ? 1 : 0;
@@ -286,7 +288,6 @@ internal sealed partial class PlayerApi
         }
 
         // Tier 0: full uncompacted view/scenes/stage4 with full history when within budget.
-        var elevation = GroundElevationProfile.FromEnvironment();
         if (ecoBytes <= maxEcoBytes)
         {
             var tier0View = DecorateFullView(fullView, extras, elevation);
@@ -301,11 +302,12 @@ internal sealed partial class PlayerApi
             }
         }
 
-        // Tier 1: non-living/display-precision compaction keeping full stage4.ground.
-        var projScenes = ProjectScenesForBudget(fullScenes);
+        // Tier 1: non-living/display-precision compaction keeping full stage4.ground. On a hilly woodland every tree record
+        // carries its engine height, so the compacted scene items leave out the duplicate (the page reads the tree's).
+        var projScenes = ProjectScenesForBudget(fullScenes, omitElevation: elevation.Terrain is not null);
         if (TryFitTier(projectView: true, projScenes, projCompact: true, s4Compact: false,
             pruneCap => fullStage4 is null ? null
-                : ProjectStage4ForBudget(fullStage4, hasEcology: projEco is not null, compactGround: false, pruneLogCap: pruneCap),
+                : ProjectStage4ForBudget(fullStage4, hasEcology: projEco is not null, compactGround: false, pruneLogCap: pruneCap, elevation: elevation),
             out var tier1Fit, out var tier1Bytes))
         {
             finalBytes = tier1Bytes!;
@@ -315,7 +317,7 @@ internal sealed partial class PlayerApi
         // Tier 2: stage4.ground compaction.
         if (TryFitTier(projectView: true, projScenes, projCompact: true, s4Compact: true,
             pruneCap => fullStage4 is null ? null
-                : ProjectStage4ForBudget(fullStage4, hasEcology: projEco is not null, compactGround: true, pruneLogCap: pruneCap),
+                : ProjectStage4ForBudget(fullStage4, hasEcology: projEco is not null, compactGround: true, pruneLogCap: pruneCap, elevation: elevation),
             out var tier2Fit, out var tier2Bytes))
         {
             finalBytes = tier2Bytes!;
@@ -324,7 +326,7 @@ internal sealed partial class PlayerApi
 
         // Tier 3: keep the smallest projection when the soft target cannot be met.
         object? fallbackStage4 = fullStage4 is null ? null
-            : ProjectStage4ForBudget(fullStage4, hasEcology: projEco is not null, compactGround: true, pruneLogCap: 0);
+            : ProjectStage4ForBudget(fullStage4, hasEcology: projEco is not null, compactGround: true, pruneLogCap: 0, elevation: elevation);
         var fallbackView = ProjectViewForBudget(TailRaw(minEvents, minAnnual), extras);
         bool historyTruncated = minEvents < fullView.Events.Count || minAnnual < fullView.AnnualHistory.Count;
         bool pruneLogTruncated = (fullStage4?.PruneLog.Count ?? 0) > 0;
@@ -397,7 +399,7 @@ internal sealed partial class PlayerApi
     private static MultiFullSessionViewDto DecorateFullView(MultiAreaSessionView view, WoodlandViewExtras extras,
         GroundElevationProfile? elevation = null)
     {
-        elevation ??= GroundElevationProfile.FromEnvironment();
+        elevation ??= GroundElevationProfile.ForView(view);
         var areas = new MultiFullAreaViewDto[view.Areas.Count];
         for (int a = 0; a < view.Areas.Count; a++)
         {
@@ -414,7 +416,7 @@ internal sealed partial class PlayerApi
         }
         return new MultiFullSessionViewDto(view.SessionId, view.PlanStateRevision, view.Source, view.Experiment,
             Array.AsReadOnly(areas), view.Pending, view.Approved, view.Events, view.AnnualHistory, extras.Summary,
-            extras.ThinningCount);
+            extras.ThinningCount, TerrainDtoOf(view));
     }
 
     // Honest projection of MultiAreaSessionView: keeps every area, living tree, stump and dead tree with exact field names;
@@ -425,7 +427,7 @@ internal sealed partial class PlayerApi
         GroundElevationProfile? elevation = null)
     {
         extras ??= WoodlandExtrasOf(view);
-        elevation ??= GroundElevationProfile.FromEnvironment();
+        elevation ??= GroundElevationProfile.ForView(view);
         var areas = new MultiProjectedAreaViewDto[view.Areas.Count];
         for (int a = 0; a < view.Areas.Count; a++)
         {
@@ -460,13 +462,13 @@ internal sealed partial class PlayerApi
         }
         return new MultiProjectedSessionViewDto(view.SessionId, view.PlanStateRevision, view.Source, view.Experiment,
             Array.AsReadOnly(areas), view.Pending, view.Approved, view.Events, view.AnnualHistory, extras.Summary,
-            extras.ThinningCount);
+            extras.ThinningCount, TerrainDtoOf(view));
     }
 
     // Honest projection of scenes: keeps every living tree, stump and dead tree with exact map position, radius, paint order,
     // status, deathYear (when dead) and isCrop (when Crop); rounds display coords to 3 decimals and omits unused fields.
     private static IReadOnlyDictionary<string, IReadOnlyList<MultiProjectedMapItemDto>> ProjectScenesForBudget(
-        IReadOnlyDictionary<string, IReadOnlyList<PlayerMapItem>> scenes)
+        IReadOnlyDictionary<string, IReadOnlyList<PlayerMapItem>> scenes, bool omitElevation = false)
     {
         var result = new Dictionary<string, IReadOnlyList<MultiProjectedMapItemDto>>(scenes.Count, StringComparer.Ordinal);
         foreach (var (areaId, items) in scenes)
@@ -475,7 +477,7 @@ internal sealed partial class PlayerApi
             for (int i = 0; i < items.Count; i++)
             {
                 var item = items[i];
-                double elevM = item.ElevationM == 0.0 ? 0.0 : R3(item.ElevationM);
+                double elevM = omitElevation || item.ElevationM == 0.0 ? 0.0 : R3(item.ElevationM);
                 arr[i] = new MultiProjectedMapItemDto(item.TreeId, item.PaintOrder, R3(item.U), R3(item.V), R3(item.RadiusM),
                     item.Status, item.DeathYear, item.IsCrop, elevM);
             }
@@ -488,9 +490,9 @@ internal sealed partial class PlayerApi
     // trees are omitted; UI reads Core's exact LifeState from tree.death.lifeState), rounds deadwood floats to 3 decimals,
     // and when compactGround is true omits contributingTreeIds via null omission (NEVER fake []) while preserving { xm, zm, u, v }.
     private static MultiProjectedStage4Dto ProjectStage4ForBudget(
-        MultiAreaUiReadout stage4, bool hasEcology, bool compactGround, int pruneLogCap)
+        MultiAreaUiReadout stage4, bool hasEcology, bool compactGround, int pruneLogCap, GroundElevationProfile? elevation = null)
     {
-        var elevation = GroundElevationProfile.FromEnvironment();
+        elevation ??= GroundElevationProfile.FromEnvironment();
         var compactAreas = new MultiProjectedStage4AreaDto[stage4.Areas.Count];
         for (int a = 0; a < stage4.Areas.Count; a++)
         {
@@ -498,7 +500,7 @@ internal sealed partial class PlayerApi
             var dwList = area.Canopy.FallenDeadwood;
             var dwProj = new MultiProjectedDeadwoodDto[dwList.Count];
             for (int d = 0; d < dwList.Count; d++)
-                dwProj[d] = ProjectDeadwood(dwList[d]);
+                dwProj[d] = ProjectDeadwood(dwList[d], elevation);
             var canopyProj = new MultiProjectedCanopySummaryDto(
                 area.Canopy.PolygonAreaM2, area.Canopy.GeometricCoverFraction, area.Canopy.GeometricCoveredM2,
                 area.Canopy.GeometricUncoveredM2, area.Canopy.OpeningCount, area.Canopy.LargestOpeningAreaM2,
@@ -533,10 +535,10 @@ internal sealed partial class PlayerApi
                     for (int p = 0; p < cell.Polygon.Count; p++)
                     {
                         var v = cell.Polygon[p];
-                        double vElev = elevation.IsFlat ? 0.0 : R3(elevation.SampleM(v.XM, v.ZM));
+                        double vElev = !elevation.CellsCarryElevation ? 0.0 : R3(elevation.SampleM(v.XM, v.ZM));
                         poly[p] = new MultiProjectedGroundVertexDto(R3(v.XM), R3(v.ZM), R3(v.U), R3(v.V), vElev);
                     }
-                    double cElev = elevation.IsFlat ? 0.0 : R3(elevation.SampleM(cell.CentreXM, cell.CentreZM));
+                    double cElev = !elevation.CellsCarryElevation ? 0.0 : R3(elevation.SampleM(cell.CentreXM, cell.CentreZM));
                     ground[g] = new MultiProjectedGroundCellDto(
                         cell.Column, cell.Row, R3f(cell.CentreXM), R3f(cell.CentreZM),
                         R3(cell.CentreU), R3(cell.CentreV), R3(cell.ClippedAreaM2),
@@ -1266,13 +1268,15 @@ internal sealed partial class PlayerApi
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<MultiAreaMoistureCell>? MoistureCells,
         string? DisplayLabel, IReadOnlyList<string> HabitatTreeIds);
 
+    // Terrain (last, omitted for flat ground): the woodland's engine terrain grid and contours (MultiApi.Terrain.cs).
     private sealed record MultiProjectedSessionViewDto(
         string SessionId, int PlanStateRevision, MultiAreaSourceToken Source,
         MultiAreaExperimentInfo Experiment, IReadOnlyList<MultiProjectedAreaViewDto> Areas,
         IReadOnlyList<MultiAreaWorkOrder> Pending, MultiAreaApprovedPlan? Approved,
         IReadOnlyList<MultiAreaWorkEvent> Events, IReadOnlyList<MultiAreaYearRecord> AnnualHistory,
         WoodlandStandSummary WoodlandSummary,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ThinningCount = 0);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ThinningCount = 0,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiTerrainDto? Terrain = null);
 
     // Field-for-field mirrors of Core's MultiAreaAreaView / MultiAreaSessionView, plus the trailing display fields.
     // MoistureCells mirrors Core's custom-builder 2.5 m cells (null and omitted on every other woodland).
@@ -1283,13 +1287,15 @@ internal sealed partial class PlayerApi
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<MultiAreaMoistureCell>? MoistureCells,
         string? DisplayLabel, IReadOnlyList<string> HabitatTreeIds);
 
+    // Terrain (last, omitted for flat ground): the woodland's engine terrain grid and contours (MultiApi.Terrain.cs).
     private sealed record MultiFullSessionViewDto(
         string SessionId, int PlanStateRevision, MultiAreaSourceToken Source,
         MultiAreaExperimentInfo Experiment, IReadOnlyList<MultiFullAreaViewDto> Areas,
         IReadOnlyList<MultiAreaWorkOrder> Pending, MultiAreaApprovedPlan? Approved,
         IReadOnlyList<MultiAreaWorkEvent> Events, IReadOnlyList<MultiAreaYearRecord> AnnualHistory,
         WoodlandStandSummary WoodlandSummary,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ThinningCount = 0);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ThinningCount = 0,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiTerrainDto? Terrain = null);
 
     private sealed record MultiProjectedMapItemDto(
         string TreeId,
@@ -1306,16 +1312,18 @@ internal sealed partial class PlayerApi
         string DeadwoodId, string TreeId, float XM, float ZM, double U, double V,
         int DeathYear, string Cause, float DbhCm, float HeightM, float EstimatedVolumeM3,
         // Standing deadwood & decay only (null and omitted on every other woodland, so those payloads are unchanged).
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiAreaUiDeadwoodLife? Life = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiAreaUiDeadwoodLife? Life = null,
+        // Ground height at the stem base on a hilly woodland (omitted on flat ground, so those payloads are unchanged).
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double ElevationM = 0.0);
 
     // The display projection of one record's lifecycle: posture, stage and years exactly; volumes at 3 decimals, like the
     // other deadwood floats of the compacted read-out.
     private static MultiAreaUiDeadwoodLife? ProjectDeadwoodLife(MultiAreaUiDeadwoodLife? life) => life is null ? null
         : life with { RemainingVolumeM3 = R3(life.RemainingVolumeM3), ReturnedToFloorVolumeM3 = R3(life.ReturnedToFloorVolumeM3) };
 
-    private static MultiProjectedDeadwoodDto ProjectDeadwood(MultiAreaUiDeadwood dw) => new(dw.DeadwoodId, dw.TreeId, R3f(dw.XM),
-        R3f(dw.ZM), R3(dw.U), R3(dw.V), dw.DeathYear, dw.Cause, R3f(dw.DbhCm), R3f(dw.HeightM), R3f(dw.EstimatedVolumeM3),
-        ProjectDeadwoodLife(dw.Life));
+    private static MultiProjectedDeadwoodDto ProjectDeadwood(MultiAreaUiDeadwood dw, GroundElevationProfile elevation) => new(dw.DeadwoodId,
+        dw.TreeId, R3f(dw.XM), R3f(dw.ZM), R3(dw.U), R3(dw.V), dw.DeathYear, dw.Cause, R3f(dw.DbhCm), R3f(dw.HeightM),
+        R3f(dw.EstimatedVolumeM3), ProjectDeadwoodLife(dw.Life), elevation.IsFlat ? 0.0 : R3(elevation.SampleM(dw.XM, dw.ZM)));
 
     private sealed record MultiProjectedCanopySummaryDto(
         double PolygonAreaM2, double GeometricCoverFraction, double GeometricCoveredM2, double GeometricUncoveredM2,

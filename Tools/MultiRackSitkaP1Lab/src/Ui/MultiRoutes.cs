@@ -332,7 +332,7 @@ internal sealed partial class PlayerApi
 
     private static IReadOnlyDictionary<string, IReadOnlyList<PlayerMapItem>> ScenesOf(MultiAreaSessionView view)
     {
-        var elevation = GroundElevationProfile.FromEnvironment();
+        var elevation = GroundElevationProfile.ForView(view);
         return view.Areas.ToDictionary(area => area.AreaId, area => MultiAreaProjection.Scene(view, area, elevation),
             StringComparer.Ordinal);
     }
