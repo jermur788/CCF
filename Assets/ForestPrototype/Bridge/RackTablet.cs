@@ -351,6 +351,15 @@ internal sealed class RackTablet
             RackInk.Stroke(p, here ? gold : new Color32(150, 160, 150, 255), here ? 3 : 2,
                 a, new Vector2(a.x, b.y), b, new Vector2(b.x, a.y), a);
         }
+        // The section the guide is asking about, as on the Field Frame map.
+        if (state.Guide.HasSection)
+        {
+            var a = Project(state.Guide.Section.min);
+            var b = Project(state.Guide.Section.max);
+            var box = Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
+            RackInk.Stroke(p, new Color(1, .84f, .48f, .12f), 0, box.min, new Vector2(box.xMin, box.yMax), box.max, new Vector2(box.xMax, box.yMin));
+            RackInk.Dashed(p, gold, 3, box, 12, 8);
+        }
         // Markers on top: the same ring patterns as on the forest floor, then the paint symbol.
         float ring = Mathf.Clamp(scale * .9f, 9, 22);
         foreach (var map in visible)

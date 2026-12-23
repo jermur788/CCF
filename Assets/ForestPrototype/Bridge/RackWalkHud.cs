@@ -305,9 +305,9 @@ internal sealed class RackWalkHud : IRackHudView
                 s.TabletWalk ? "Read only   ·   WASD to walk   ·   Tab for the map" : "Read only   ·   Tab to walk") :
             s.Free ? "Tab to resume looking" :
             s.Step is RackStep.Review or RackStep.Tablet ? "Draft only   ·   No trees cut" :
-            s.Step is RackStep.Habitat or RackStep.HalfHabitat ? "Green rings suggest trees to check." :
-            s.Step is RackStep.HalfRival or RackStep.Competitors ? "Red rings show its ranked competitors." :
-            s.Marking ? "Amber rings suggest trees to check." : "Tab   Free cursor";
+            s.Step is RackStep.Habitat or RackStep.HalfHabitat ? "Green dotted rings suggest trees to check." :
+            s.Step is RackStep.HalfRival or RackStep.Competitors ? "Ticked rings show its competitors: red is the strongest." :
+            s.Marking ? "Amber dashed rings suggest trees to check." : "Tab   Free cursor";
     }
 
     void Illustration(bool band)

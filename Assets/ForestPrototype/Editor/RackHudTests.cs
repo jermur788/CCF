@@ -346,12 +346,13 @@ public sealed class RackHudTests
     [Test]
     public void CandidateColoursRemainDistinctAsProgressDimsThem()
     {
-        var crop = RackStand.RingColour(RackStep.Crop, "", default);
-        var habitat = RackStand.RingColour(RackStep.Habitat, "", new RackCounts(1, 0, 2));
-        Assert.That((crop.r, crop.g, crop.b), Is.EqualTo(((byte)245, (byte)213, (byte)122)));
-        Assert.That((habitat.r, habitat.g, habitat.b), Is.EqualTo(((byte)88, (byte)183, (byte)124)));
+        // The rings now use RackRings' kinds: the 2D map's candidate amber and green, each with its own pattern.
+        UnityEngine.Color32 crop = RackStand.RingTint(RingKind.CropCandidate, 0, false, default);
+        UnityEngine.Color32 habitat = RackStand.RingTint(RingKind.HabitatCandidate, 0, false, new RackCounts(1, 0, 2));
+        Assert.That((crop.r, crop.g, crop.b), Is.EqualTo(((byte)255, (byte)194, (byte)61)));
+        Assert.That((habitat.r, habitat.g, habitat.b), Is.EqualTo(((byte)123, (byte)232, (byte)154)));
         Assert.That(habitat.a, Is.LessThan(crop.a));
-        Assert.That(RackStand.RingColour(RackStep.Review, "HabitatTree", default).a, Is.LessThan(habitat.a));
+        Assert.That(((UnityEngine.Color32)RackStand.RingTint(RingKind.Habitat, 0, true, default)).a, Is.LessThan(habitat.a));
     }
 
     [Test]

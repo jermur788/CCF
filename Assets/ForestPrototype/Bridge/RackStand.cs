@@ -157,7 +157,12 @@ internal sealed class RackStand
     }
 
     // These are wayfinding hints, never forestry assessments or aim colliders.
-    readonly LineRenderer[] rings = new LineRenderer[5];
+    // Floor rings round nearby trees, drawn as one mesh of flat quads (see RackRings).
+    const int RingLimit = 8;
+    MeshFilter ringMesh;
+    readonly List<Vector3> ringVertices = new();
+    readonly List<Color> ringColours = new();
+    readonly List<int> ringTriangles = new();
     readonly Dictionary<string, JObject> candidates = new();
     RackGround surface;
     Vector3 ringPosition;
@@ -174,18 +179,53 @@ internal sealed class RackStand
         ink.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.LessEqual);
         ink.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
         ink.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-        for (int i = 0; i < rings.Length; i++)
+        ink.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+        var holder = new GameObject("Tutorial base rings");
+        ringMesh = holder.AddComponent<MeshFilter>();
+        ringMesh.sharedMesh = new Mesh { name = "Tutorial base rings" };
+        var renderer = holder.AddComponent<MeshRenderer>();
+        renderer.sharedMaterial = ink;
+        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        renderer.enabled = false;
+    }
+
+    // Which ring a tree gets, if any. Marks always show their own ring; an unmarked tree shows one
+    // only as the engine's candidate for this step or as a ranked rival of the Crop Tree in view.
+    // focusRank is the tree's rank among that Crop Tree's rivals, bestRank its best rank for any
+    // Crop Tree; 0 means unranked. The engine gives ranks only, so nothing else is shown.
+    internal static (RingKind Kind, int Rank)? RingFor(RackStep step, string mark, bool cropCandidate,
+        bool habitatCandidate, int focusRank, int bestRank)
+    {
+        switch (mark)
         {
-            var line = new GameObject("Tutorial base ring").AddComponent<LineRenderer>();
-            line.enabled = false;
-            line.sharedMaterial = ink;
-            line.loop = true;
-            line.positionCount = 32;
-            line.startWidth = line.endWidth = .032f;
-            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            line.receiveShadows = false;
-            rings[i] = line;
+            case "CropTree": return (RingKind.Crop, 0);
+            case "HabitatTree": return (RingKind.Habitat, 0);
+            case "PendingFell" or "ApprovedFell": return (RingKind.Pending, focusRank > 0 ? focusRank : bestRank);
+            case "": break;
+            default: return null;
         }
+        switch (step)
+        {
+            case RackStep.Competitors or RackStep.HalfRival:
+                return focusRank > 0 ? (RingKind.Competitor, focusRank) : null;
+            case RackStep.Crop or RackStep.HalfCrop:
+                return cropCandidate ? (RingKind.CropCandidate, 0) : null;
+            case RackStep.Habitat or RackStep.HalfHabitat:
+                return habitatCandidate ? (RingKind.HabitatCandidate, 0) : null;
+            case RackStep.Explore or RackStep.Inspect or RackStep.Return:
+                return cropCandidate ? (RingKind.CropCandidate, 0) : habitatCandidate ? (RingKind.HabitatCandidate, 0) : null;
+            default:
+                return null;
+        }
+    }
+
+    // Suggestions stay bright and dim a little once marking has begun; existing marks stay quieter.
+    internal static Color RingTint(RingKind kind, int rank, bool marked, RackCounts progress)
+    {
+        Color colour = RackRings.Colour(kind, rank);
+        colour.a = marked ? .6f : progress.Crop + progress.Habitat + progress.Fell > 0 ? .8f : .92f;
+        return colour;
     }
 
     void UpdateRings(RackStep step, Vector3 pos, bool hide)
@@ -193,7 +233,7 @@ internal sealed class RackStand
         if (surface == null) return;
         if (hide)
         {
-            if (ringStep.HasValue) foreach (var ring in rings) ring.enabled = false;
+            if (ringStep.HasValue) ringMesh.GetComponent<MeshRenderer>().enabled = false;
             ringStep = null;
             return;
         }
@@ -209,42 +249,50 @@ internal sealed class RackStand
             crop = named;
         var ranked = crop != null && session.Rivals.TryGetValue(crop.id, out var list) ? list : null;
         bool inHalf(Stem t) => halfStart == null || t.root.position.z < middle;
-        bool Suggested(Stem t) => step switch {
-            RackStep.Crop or RackStep.HalfCrop => candidates.TryGetValue(t.id, out var c) && (bool?)c["crop"] == true && inHalf(t),
-            RackStep.Habitat or RackStep.HalfHabitat => candidates.TryGetValue(t.id, out var h) && (bool?)h["habitat"] == true && inHalf(t),
-            RackStep.Competitors or RackStep.HalfRival => ranked != null && ranked.Contains(t.id),
-            _ => false
-        };
-        var options = nearby.Where(t => t.mark == "");
-        if (step is RackStep.Review or RackStep.Tablet or RackStep.TabletInspect or RackStep.Free or RackStep.HalfFix)
-            options = Enumerable.Empty<Stem>();
-        else if (options.Any(Suggested)) options = options.Where(Suggested);
-        var focus = step is RackStep.Competitors or RackStep.HalfRival && crop != null ? crop.root.position : pos;
-        var hints = options.OrderBy(t => (t.root.position - focus).sqrMagnitude).Take(3)
-            .Concat(nearby.Where(t => t.mark != "").OrderBy(t => (t.root.position - pos).sqrMagnitude)).Take(rings.Length);
-        int index = 0;
-        foreach (var tree in hints)
+        bool Candidate(Stem t, string key) =>
+            candidates.TryGetValue(t.id, out var c) && (bool?)c[key] == true && inHalf(t);
+        int Best(string id)
         {
-            var line = rings[index++];
-            line.enabled = true;
-            line.startColor = line.endColor = RingColour(step, tree.mark, session.Progress);
-            for (int i = 0; i < line.positionCount; i++)
+            int best = 0;
+            foreach (var rivals in session.Rivals.Values)
             {
-                float angle = 2 * Mathf.PI * i / line.positionCount;
-                var point = tree.root.position + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * (.32f + tree.dbh / 200);
-                point.y = surface.SurfaceHeight(point.x, point.z) + .065f;
-                line.SetPosition(i, point);
+                int rank = IndexOf(rivals, id) + 1;
+                if (rank > 0 && (best == 0 || rank < best)) best = rank;
             }
+            return best;
         }
-        while (index < rings.Length) rings[index++].enabled = false;
+        (Stem Tree, RingKind Kind, int Rank)? Ring(Stem t)
+        {
+            int focus = ranked == null ? 0 : IndexOf(ranked, t.id) + 1;
+            var ring = RingFor(step, t.mark, Candidate(t, "crop"), Candidate(t, "habitat"), focus,
+                t.mark is "PendingFell" or "ApprovedFell" ? Best(t.id) : 0);
+            return ring.HasValue ? (t, ring.Value.Kind, ring.Value.Rank) : null;
+        }
+        var focusAt = step is RackStep.Competitors or RackStep.HalfRival && crop != null ? crop.root.position : pos;
+        var suggested = nearby.Where(t => t.mark == "").Select(Ring).Where(r => r.HasValue).Select(r => r.Value)
+            .OrderBy(r => (r.Tree.root.position - focusAt).sqrMagnitude).Take(3);
+        var marked = nearby.Where(t => t.mark != "").OrderBy(t => (t.root.position - pos).sqrMagnitude)
+            .Select(Ring).Where(r => r.HasValue).Select(r => r.Value);
+        ringVertices.Clear();
+        ringColours.Clear();
+        ringTriangles.Clear();
+        foreach (var (tree, kind, rank) in suggested.Concat(marked).Take(RingLimit))
+            RackRings.Append(ringVertices, ringColours, ringTriangles, tree.root.position, .32f + tree.dbh / 200, kind,
+                RingTint(kind, rank, tree.mark != "", session.Progress), surface.SurfaceHeight);
+        var mesh = ringMesh.sharedMesh;
+        mesh.Clear();
+        mesh.SetVertices(ringVertices);
+        mesh.SetColors(ringColours);
+        mesh.SetTriangles(ringTriangles, 0);
+        mesh.RecalculateBounds();
+        ringMesh.GetComponent<MeshRenderer>().enabled = ringTriangles.Count > 0;
     }
 
-    internal static Color32 RingColour(RackStep step, string mark, RackCounts progress)
+    static int IndexOf(IReadOnlyList<string> list, string id)
     {
-        bool habitat = mark == "HabitatTree" || mark == "" && step is RackStep.Habitat or RackStep.HalfHabitat;
-        byte opacity = mark != "" ? (byte)60 :
-            progress.Crop + progress.Habitat + progress.Fell > 0 ? (byte)170 : (byte)220;
-        return habitat ? new Color32(88, 183, 124, opacity) : new Color32(245, 213, 122, opacity);
+        for (int i = 0; i < list.Count; i++)
+            if (list[i] == id) return i;
+        return -1;
     }
 
     string Forms(Func<Stem, bool> include)

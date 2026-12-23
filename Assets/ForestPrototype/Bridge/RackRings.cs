@@ -8,8 +8,8 @@ using UnityEngine;
 //   Crop Candidate     amber, long dashes
 //   Habitat Tree       white, a solid ring inside a ring of dots
 //   Habitat Candidate  green, dots only
-//   Competitor         red by rank, a solid ring crossed by four ticks
-//   Pending removal    red by rank (or orange when it rivals no Crop Tree in view), short dashes and four ticks
+//   Competitor         the 2D competitor scale by rank, a solid ring crossed by four ticks
+//   Pending removal    the same scale by rank (orange paint when it rivals no Crop Tree), short dashes and four ticks
 // These are wayfinding hints. The candidates and the ranks are the engine's.
 internal enum RingKind { Crop, CropCandidate, Habitat, HabitatCandidate, Competitor, Pending }
 
@@ -25,12 +25,12 @@ internal readonly struct RingShape
 
 internal static class RackRings
 {
-    // The 2D map's competitor scale runs by rank from red (#d94848) to yellow. Yellow would read as a
-    // Crop Candidate here, so the 3D rings keep the rank order on one red scale: the engine's rank 1
-    // (strongest) is the deepest, most saturated red and rank 5 a light coral. The snapshot gives
-    // ranks only, so no strength figure is shown or invented.
+    // The 2D map's competitor scale (contract.js COMPETITOR_COLOURS), by the engine's rank: rank 1,
+    // the strongest rival, is red #d94848, through orange to rank 5, pale yellow #eed268. The
+    // snapshot gives ranks only, so no crowding figure is shown or invented. A rank 4 or 5 ring is
+    // close in colour to a Crop Candidate's amber; its solid ring and four ticks tell them apart.
     static readonly Color32[] Rival = {
-        new(200, 16, 46, 255), new(224, 48, 58, 255), new(238, 90, 85, 255), new(247, 133, 122, 255), new(255, 175, 163, 255)
+        new(0xd9, 0x48, 0x48, 255), new(0xe6, 0x6c, 0x37, 255), new(0xf0, 0x93, 0x36, 255), new(0xf2, 0xb8, 0x4b, 255), new(0xee, 0xd2, 0x68, 255)
     };
 
     public static Color32 RivalColour(int rank) => Rival[Mathf.Clamp(rank, 1, Rival.Length) - 1];

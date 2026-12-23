@@ -111,7 +111,7 @@ internal static class RackCoach
                 return ($"Give {crop} room to grow",
                     $"{crop} is a Crop Tree, but none of the trees crowding it is marked yet. " +
                     (waiting ? "The Woodland Map is still ranking its competitors. " :
-                        "Look up at its crown: red rings with cross ticks show its ranked competitors, deepest red for the strongest. ") +
+                        "Look up at its crown: rings crossed by four ticks show its ranked competitors, red for the strongest through orange to yellow. ") +
                     "Press X for orange and spray one of them. Removing it lets more light reach your tree's crown, so its trunk can thicken." + notes);
             }
             case RackStep.HalfFix:
@@ -162,7 +162,7 @@ internal static class RackCoach
             string crop = name(half.OldUnpaired[0]);
             return ($"{crop} needs a rival again",
                 $"{crop} was marked as a Crop Tree before this walk, and none of its ranked competitors is marked to fell now. " +
-                "Mark one of the red-ringed trees beside it with X so it keeps its release." + notes);
+                "Mark one of the tick-ringed trees beside it with X so it keeps its release." + notes);
         }
         return ("The first half needs its Crop Trees",
             $"The Woodland Map counts {half.Target} Crop Trees in the first half of this rack, and it now has {half.FirstCount}. " +

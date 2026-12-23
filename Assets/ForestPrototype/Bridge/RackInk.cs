@@ -86,6 +86,13 @@ internal static class RackInk
         }
         foreach (var tree in map.Crowns)
             Crown(p, Project(tree.Point), Mathf.Max(1.5f, tree.Radius * scale), tree.Species);
+        // The part of the rack the guide is asking about (the second half of Rack 1), north up like
+        // the rest of the map. Nothing is drawn when no section is active.
+        if (SectionOnMap(area, s) is { } section)
+        {
+            Stroke(p, new Color(1, .84f, .48f, .16f), 0, section.min, new(section.xMin, section.yMax), section.max, new(section.xMax, section.yMin));
+            Dashed(p, Gold, 2.5f, section);
+        }
         if (s.Occupied == map.Rack)
         {
             var c = Project(s.Position);
@@ -137,6 +144,38 @@ internal static class RackInk
         }
         Pass(new Color(.05f, .07f, .06f, .85f), 2.2f);
         Pass(colour, 0);
+    }
+
+    // Where the guide's section lies on the map drawn in area, in panel units, or null when there is
+    // none or the map shows another rack. World z runs up the map, so a low z is low on screen.
+    internal static Rect? SectionOnMap(Rect area, RackHudState s)
+    {
+        var map = s.Map;
+        if (map == null || !s.Guide.HasSection || map.Rack != s.Occupied) return null;
+        float scale = Scale(area, map.Bounds);
+        if (scale <= 0) return null;
+        var clipped = Rect.MinMaxRect(Mathf.Max(s.Guide.Section.xMin, map.Bounds.xMin), Mathf.Max(s.Guide.Section.yMin, map.Bounds.yMin),
+            Mathf.Min(s.Guide.Section.xMax, map.Bounds.xMax), Mathf.Min(s.Guide.Section.yMax, map.Bounds.yMax));
+        if (clipped.width <= 0 || clipped.height <= 0) return null;
+        Vector2 Project(Vector2 point) => area.center + Vector2.Scale(point - map.Bounds.center, new Vector2(scale, -scale));
+        var a = Project(clipped.min);
+        var b = Project(clipped.max);
+        return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
+    }
+
+    internal static void Dashed(Painter2D p, Color colour, float width, Rect box, float dash = 7, float gap = 5)
+    {
+        var corners = new[] { box.min, new Vector2(box.xMax, box.yMin), box.max, new Vector2(box.xMin, box.yMax), box.min };
+        for (int i = 0; i < 4; i++)
+        {
+            var from = corners[i];
+            var along = corners[i + 1] - from;
+            float length = along.magnitude;
+            if (length <= 0) continue;
+            var step = along / length;
+            for (float t = 0; t < length; t += dash + gap)
+                Stroke(p, colour, width, from + step * t, from + step * Mathf.Min(length, t + dash));
+        }
     }
 
     // Spruce has radiating points, oak a lobed edge and beech a rounded canopy.
