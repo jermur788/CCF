@@ -1388,6 +1388,7 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
 .stand-display-btn { min-width: 0; min-height: 32px; padding: .15rem .75rem; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: .9rem; font-weight: 650; white-space: nowrap; }
 .stand-display-btn:hover { background: rgba(145, 198, 250, .14); color: var(--text); }
 .stand-display-btn[aria-pressed="true"] { background: var(--blue); color: #fff; }
+.stand-display-btn:disabled { opacity: .45; cursor: not-allowed; background: transparent; color: var(--muted); }
 /* The WebGL canvas fills the full-screen map pane edge to edge, under every floating pill (z-index 5) and the inspector
    toggle (9). The canvas CSS box always tracks the pane; the adapter sets the drawing buffer and camera aspect on render(),
    which main.js calls from its #map-pane ResizeObserver whenever the right-hand panel collapses or expands. */
@@ -2493,6 +2494,9 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .demo1-builder .d1-stat strong { color: var(--text); font-family: var(--font-display); font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .demo1-builder .d1-age { margin-left: auto; }
 .demo1-builder .d1-mix { display: grid; gap: 2px; }
+.demo1-builder .d1-terrain { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .3rem .6rem; color: var(--text); font-size: .82rem; }
+.demo1-builder .d1-terrain select { min-height: 0; padding: .2rem .4rem; font-size: .82rem; }
+.demo1-builder .d1-terrain .d1-hint { grid-column: 1 / -1; }
 .demo1-builder .d1-check { display: flex; align-items: center; justify-content: flex-start; gap: .5rem; color: var(--text); font-size: .82rem; }
 .demo1-builder .d1-check input[type="checkbox"] { flex: none; width: 1.05rem; height: 1.05rem; min-width: 0; min-height: 0; margin: 0; padding: 0; accent-color: var(--s2-butter); }
 .demo1-builder .d1-seed { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; color: var(--muted); font-size: .8rem; }

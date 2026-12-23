@@ -14,8 +14,12 @@ import { BANK_DRAW_OPTIONS, SURROUND_MIST, SURROUND_PALETTE, buildSurroundLayer,
 import { fieldTag } from '../map-key.js';
 import { competitorToggleFor } from './competitor-badges.js';
 import { overlaySceneKey } from './overlays/registry.js';
+import { TERRAIN_CONTOURS_FLAT_TITLE } from './terrain.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, applyCameraStep, blockingTreeIds, cameraKeyStep, createInspectionLayer, createMaterialFader, createStandTreeHider, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs, shortestAngleDelta } from './turntable.js';
 import { DEFAULT_BLOW_UP, DEFAULT_LIGHT_MODE, DEFAULT_TAG_MODE, LIGHT_MODES, TAG_LAYOUT, TAG_MODES, createBadgeShifter, createInspectStandOverlay, inspectStandInputsOf, inspectStandKeyAction, nearestTreeAt } from './turntable.js';
+
+// A tree hit counts as hidden by the terrain only when the ground is clearly in front of it (trunk bases sit on the ground).
+const TERRAIN_PICK_OCCLUSION_M = 0.05;
 
 const DEFAULT_POLAR_RAD = (40 * Math.PI) / 180; // ~40 deg off vertical (within 35-45 deg requirement)
 const DEFAULT_AZIMUTH_RAD = (22 * Math.PI) / 180;
@@ -437,6 +441,12 @@ export function createView25dRenderer() {
   // MG-06: display-only crown opacity (opaque by default; reset on every mount).
   let crownOpacityReduced = false;
   let onCrownToggle = null;
+  // Custom woodland terrain: display-only contour lines, shown by default whenever the ground has relief. The choice lasts
+  // for this mount (rebuilds keep it) and never touches the camera, the selection, drafts or the simulation.
+  let contoursShown = true;
+  let onContoursToggle = null;
+  // Read-only evidence of tree picks refused because the ground in front hides the tree (terrain only).
+  const terrainPickInfo = { occluded: 0 };
 
   let onPointerDown = null;
   let onPointerUp = null;
@@ -954,6 +964,7 @@ export function createView25dRenderer() {
     currentBuild = buildStandScene(frame, primitives);
     styleStandMarks(currentBuild);
     scene.add(currentBuild.rootGroup);
+    applyContours();
     updateSurround(frame);
     fitSunToBounds(currentBuild.bounds);
     if (renderer) renderer.shadowMap.needsUpdate = true;
@@ -1147,7 +1158,16 @@ export function createView25dRenderer() {
       if (hits.length > 0) {
         const hit = hits[0];
         const lookup = hit.object && hit.object.userData ? hit.object.userData.lookup : null;
-        const pick = lookup && hit.instanceId !== undefined ? lookup[hit.instanceId] : null;
+        let pick = lookup && hit.instanceId !== undefined ? lookup[hit.instanceId] : null;
+        // Custom woodland terrain: a tree behind a rise is hidden by the ground in front of it, so a click on that hillside
+        // must not pick it (the engine-height pick ground is the occluder). Flat ground never runs this.
+        if (pick && currentBuild.terrain && currentBuild.terrain.present && currentBuild.pickableGroundMeshes.length > 0) {
+          const ground = raycaster.intersectObjects(currentBuild.pickableGroundMeshes, false);
+          if (ground.length > 0 && ground[0].distance < hit.distance - TERRAIN_PICK_OCCLUSION_M) {
+            pick = null;
+            terrainPickInfo.occluded += 1;
+          }
+        }
         if (pick) {
           result = Object.freeze({
             areaId: pick.areaId,
@@ -1342,6 +1362,30 @@ export function createView25dRenderer() {
     if (btn) btn.setAttribute('aria-pressed', String(crownOpacityReduced));
     drawNow();
     return crownOpacityReduced;
+  }
+
+  // ---- Terrain contours toggle -----------------------------------------------------------------------------------------
+  // Shows or hides the current build's contour group (display only; nothing is rebuilt and the camera stays put). On flat
+  // ground there are no contours: the button is disabled and says why.
+  function applyContours() {
+    const group = currentBuild ? currentBuild.terrainContours : null;
+    if (group) group.visible = contoursShown;
+    const btn = byId('view25d-contours');
+    if (!btn) return;
+    const available = Boolean(group);
+    // Flat ground: hidden as well as disabled, so a flat stand's display controls look exactly as before.
+    btn.hidden = !available;
+    btn.disabled = !available;
+    btn.setAttribute('aria-pressed', String(available && contoursShown));
+    btn.title = available ? (contoursShown ? 'Hide the ground contour lines' : 'Show the ground contour lines') : TERRAIN_CONTOURS_FLAT_TITLE;
+  }
+
+  function setContoursShown(shown) {
+    if (!currentBuild || !currentBuild.terrainContours) { applyContours(); return false; }
+    contoursShown = Boolean(shown);
+    applyContours();
+    drawNow();
+    return contoursShown;
   }
 
   // ---- Quick mark: a stationary right click acts on the already-selected tree ------------------------------------------
@@ -2821,6 +2865,14 @@ export function createView25dRenderer() {
       onCrownToggle = () => setCrownOpacityReduced(!crownOpacityReduced);
       crownBtn.addEventListener('click', onCrownToggle);
     }
+    // Terrain contours control: shown by default with relief, disabled on flat ground (applyContours sets its state per build).
+    contoursShown = true;
+    const contoursBtn = byId('view25d-contours');
+    if (contoursBtn) {
+      onContoursToggle = () => setContoursShown(!contoursShown);
+      contoursBtn.addEventListener('click', onContoursToggle);
+      applyContours();
+    }
     onPointerUp = (event) => {
       if (event.button === 1) {
         const start = middleDown;
@@ -3067,6 +3119,16 @@ export function createView25dRenderer() {
     if (crownTools) crownTools.hidden = true;
     onCrownToggle = null;
     crownOpacityReduced = false;
+    const contoursBtn = byId('view25d-contours');
+    if (contoursBtn) {
+      if (onContoursToggle) contoursBtn.removeEventListener('click', onContoursToggle);
+      contoursBtn.setAttribute('aria-pressed', 'false');
+      contoursBtn.disabled = true;
+      contoursBtn.hidden = true;
+      contoursBtn.title = TERRAIN_CONTOURS_FLAT_TITLE;
+    }
+    onContoursToggle = null;
+    contoursShown = true;
     onPointerMove = null;
     onPointerLeave = null;
     lastOverlay = null;
@@ -3221,6 +3283,15 @@ export function createView25dRenderer() {
         sceneChildren: scene ? scene.children.length : null,
         // Picture shift that centres the Crop Tree in the free area ([x, y] px), or null when none is applied.
         viewOffset: camera && camera.view && camera.view.enabled ? [Number(camera.view.offsetX.toFixed(2)), Number(camera.view.offsetY.toFixed(2))] : null,
+      },
+      // Custom woodland terrain: the Contours toggle and what the current build drew (read-only).
+      contours: {
+        shown: contoursShown,
+        available: Boolean(currentBuild && currentBuild.terrainContours),
+        pickOccluded: terrainPickInfo.occluded,
+        labelHeightM: currentBuild && currentBuild.terrainLabelHeightM ? currentBuild.terrainLabelHeightM() : null,
+        groupVisible: currentBuild && currentBuild.terrainContours ? currentBuild.terrainContours.visible : null,
+        terrain: currentBuild ? currentBuild.terrain : null,
       },
       crownOpacity: primitives ? {
         reduced: crownOpacityReduced,

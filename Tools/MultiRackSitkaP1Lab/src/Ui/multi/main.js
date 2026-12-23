@@ -997,7 +997,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       ? { areaId: state.cellDetail.areaId, polygon: state.cellDetail.polygon }
       : null;
 
-    const frame = createMapFrame({
+    const contractFrame = createMapFrame({
       sceneRevision,
       ecologicalYear: state.view && state.view.source ? state.view.source.ecologicalYear : null,
       totalAreaCount: areasAll.length,
@@ -1030,6 +1030,9 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       tutorialHalo: state.tutorialHalo ? { areaId: state.tutorialHalo.areaId, treeId: state.tutorialHalo.treeId } : null,
       candidateHalos: candidateHaloLists(),
     }, options);
+    // Custom woodland terrain: the engine's ground grid, contour lines and labels ride on the frame for the 2.5D view, which
+    // only draws them. Absent on flat ground, so a flat woodland's frame is exactly the contract's frame.
+    const frame = state.view && state.view.terrain ? Object.freeze({ ...contractFrame, terrain: state.view.terrain }) : contractFrame;
     // Extend Treatment: while a current preview is open, its proposed trees ride on the frame for the 2.5D view's read-only
     // highlight rings (geometry.js frame.extendPreview). The map contract itself is unchanged; without a preview the frame
     // is exactly the contract's frame.

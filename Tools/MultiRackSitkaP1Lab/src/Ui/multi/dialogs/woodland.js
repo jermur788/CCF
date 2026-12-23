@@ -210,7 +210,19 @@ function readCustomRecipeInput() {
     edgeSeedTreeCount: intValue('cwb-edge'),
     seed: intValue('cwb-seed'),
   };
+  // Ground shape: sent only when the player picked a non-default shape, so a Flat woodland's request is exactly as before.
+  const terrain = selectedTerrainValue();
+  if (terrain) values.terrain = terrain;
   return values;
+}
+
+// The chosen terrain preset value, or null for the default (Flat ground) or when Core offers no terrain choice.
+function selectedTerrainValue() {
+  const select = byId('cwb-terrain');
+  const presets = (builderOptions && builderOptions.terrain && builderOptions.terrain.presets) || [];
+  if (!select || presets.length === 0) return null;
+  const chosen = presets.find((p) => p.value === select.value);
+  return chosen && !chosen.isDefault ? chosen.value : null;
 }
 
 function renderPatternVisibility() {
@@ -525,6 +537,18 @@ function populateBuilderUi(builder) {
   }
   byId('cwb-deer').replaceChildren(...deerRows);
   byId('cwb-deer-note').textContent = builder.deerNote || '';
+
+  // Ground shape (Core's presets and plain-English names; Flat ground is the default). Display only: the note says so.
+  const terrainPresets = (builder.terrain && builder.terrain.presets) || [];
+  const terrainSelect = byId('cwb-terrain');
+  if (terrainSelect) {
+    terrainSelect.replaceChildren(...terrainPresets.map((option) => el('option', { value: option.value }, option.label)));
+    const def = terrainPresets.find((option) => option.isDefault) || terrainPresets[0];
+    if (def) terrainSelect.value = def.value;
+    terrainSelect.onchange = onWoodlandFieldChanged;
+    byId('cwb-terrain-note').textContent = (builder.terrain && builder.terrain.note) || '';
+    byId('cwb-terrain-fields').hidden = terrainPresets.length === 0;
+  }
 
   const mixHost = byId('cwb-mix');
   mixHost.replaceChildren(...(builder.species || []).map((species) => {
@@ -849,7 +873,7 @@ function setDemo1Pair(baseId, value) {
 // POST api/multi/woodland/preview { scenarioOneReplica: true } and Create posts choice 'scenario-1-replica'. No tutorial runs.
 export const SCENARIO_ONE_REPLICA_ID = 'scenario-1-replica';
 const DEMO1_FIXED_CONTROL_IDS = ['demo1-width', 'demo1-width-range', 'demo1-length', 'demo1-length-range', 'demo1-racks',
-  'demo1-racks-range', 'demo1-edge', 'demo1-seed', 'demo1-randomise'];
+  'demo1-racks-range', 'demo1-edge', 'demo1-seed', 'demo1-randomise', 'demo1-terrain'];
 function demo1Replica() {
   return demo1.options && demo1.options.scenarioOneReplica ? demo1.options.scenarioOneReplica : null;
 }
@@ -965,8 +989,27 @@ function renderDemo1Controls() {
   byId('demo1-seed').min = String(o.minSeed);
   byId('demo1-seed').max = String(o.maxSeed);
   byId('demo1-seed').value = String(demo1.form.seed);
+  renderDemo1Terrain();
   renderDemo1Mix();
   renderDemo1Presets();
+}
+
+// Ground shape (Core's presets, Flat ground first and default; the engine's note says it changes only how the ground looks).
+// form.terrain holds a non-default preset value, or null for Flat ground.
+function renderDemo1Terrain() {
+  const t = demo1.options && demo1.options.terrain;
+  const presets = (t && t.presets) || [];
+  const row = byId('demo1-terrain-row');
+  if (!row) return;
+  row.hidden = presets.length === 0;
+  const select = byId('demo1-terrain');
+  if (select.options.length !== presets.length) {
+    select.replaceChildren(...presets.map((option) => el('option', { value: option.value }, option.label)));
+  }
+  const def = presets.find((option) => option.isDefault) || presets[0];
+  const chosen = presets.find((option) => option.value === demo1.form.terrain);
+  select.value = chosen ? chosen.value : (def ? def.value : '');
+  byId('demo1-terrain-note').textContent = (t && t.note) || '';
 }
 
 function svgNode(tag, attrs, text) {
@@ -1316,6 +1359,13 @@ function onDemo1Input(event) {
   } else if (t.id === 'demo1-seed') {
     const seed = d1Number('demo1-seed');
     demo1.form.seed = Number.isFinite(seed) ? seed : t.value;
+  } else if (t.id === 'demo1-terrain') {
+    const presets = (demo1.options && demo1.options.terrain && demo1.options.terrain.presets) || [];
+    const chosen = presets.find((option) => option.value === t.value);
+    demo1.form.terrain = chosen && !chosen.isDefault ? chosen.value : null;
+    // The ground shape is not part of a preset: the chosen preset card stays chosen.
+    scheduleDemo1Preview();
+    return;
   } else {
     return;
   }
@@ -1350,14 +1400,17 @@ function onDemo1PresetClick(event) {
   const id = card.getAttribute('data-d1-preset');
   const replica = demo1Replica();
   if (replica && id === replica.presetId) {
-    demo1.form = { ...demo1FormFromPreset(replica), replica: true };
+    // The Scenario 1 Replica is always the flat Scenario 1 stand.
+    demo1.form = { ...demo1FormFromPreset(replica), replica: true, terrain: null };
     renderDemo1Controls();
     scheduleDemo1Preview();
     return;
   }
   const preset = demo1.options.presets.find((p) => p.presetId === id);
   if (!preset) return;
-  demo1.form = demo1FormFromPreset(preset);
+  // A preset sets the woodland's size, racks and mix; the ground shape the player chose stays (the replica resets it).
+  const terrain = demo1.form && !demo1IsReplica() ? demo1.form.terrain || null : null;
+  demo1.form = { ...demo1FormFromPreset(preset), terrain };
   renderDemo1Controls();
   scheduleDemo1Preview();
 }
