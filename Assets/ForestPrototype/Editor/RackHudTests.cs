@@ -51,7 +51,8 @@ public sealed class RackHudTests
         Assert.That(guide.Step(true, new RackCounts(1, 0, 0)), Is.EqualTo(RackStep.Competitors));
         Assert.That(guide.Step(true, new RackCounts(1, 1, 1)), Is.EqualTo(RackStep.Competitors));
         Assert.That(guide.Step(true, new RackCounts(1, 0, 2)), Is.EqualTo(RackStep.Habitat));
-        Assert.That(guide.Step(true, new RackCounts(1, 1, 2)), Is.EqualTo(RackStep.Review));
+        // Deliberate change: finished marks now lead to the Field Tablet check, then Review.
+        Assert.That(guide.Step(true, new RackCounts(1, 1, 2)), Is.EqualTo(RackStep.Tablet));
         Assert.That(guide.Step(true, new RackCounts(0, 1, 2)), Is.EqualTo(RackStep.Crop));
     }
 

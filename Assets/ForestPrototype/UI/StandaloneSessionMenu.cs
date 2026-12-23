@@ -78,7 +78,7 @@ public sealed partial class StandaloneSessionMenu : MonoBehaviour
         // the older screens use Esc to step back, so there it stays theirs.
         Keyboard keyboard = Keyboard.current;
         if (!startupScreen && keyboard != null && (keyboard.f10Key.wasPressedThisFrame
-            || (WalkTheStand.Active && keyboard.escapeKey.wasPressedThisFrame)))
+            || (WalkTheStand.Active && keyboard.escapeKey.wasPressedThisFrame && !EscapeHandled)))
         {
             if (IsOpen) Close(); else Open();
         }

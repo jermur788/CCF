@@ -3,7 +3,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
 // This part of the existing pause menu owns the walk's lifetime. Window close
-// and Return to Management use the same path, including during startup.
+// and Return to Woodland Map use the same path, including during startup.
 public sealed partial class StandaloneSessionMenu
 {
     RackSession bridge;
@@ -17,6 +17,9 @@ public sealed partial class StandaloneSessionMenu
     bool noticeShown;
     float quitStarted;
     bool windowClose;
+    // Set on the frame Esc closed a walk note, so the same press does not also pause.
+    int escapeHandledFrame = -1;
+    bool EscapeHandled => escapeHandledFrame == Time.frameCount;
 
     void ReturnToManagement()
     {
@@ -83,7 +86,12 @@ public sealed partial class StandaloneSessionMenu
     {
         var keyboard = Keyboard.current;
         var mouse = Mouse.current;
-        if (keyboard?.escapeKey.wasPressedThisFrame == true) return;
+        if (keyboard?.escapeKey.wasPressedThisFrame == true)
+        {
+            // An open note or inspection closes first. Only the next Esc pauses.
+            if (Application.isFocused && rackStand.Escape(display)) escapeHandledFrame = Time.frameCount;
+            return;
+        }
         // Disabling the walker uses its normal cursor release and recapture
         // hooks, including the two frames of warp protection on re-enable.
         if (Application.isFocused && keyboard != null)
@@ -91,6 +99,7 @@ public sealed partial class StandaloneSessionMenu
             if (keyboard.rKey.wasPressedThisFrame) display.CycleHud();
             if (keyboard.gKey.wasPressedThisFrame) display.CycleHold();
             if (keyboard.bKey.wasPressedThisFrame) display.ToggleSize();
+            if (keyboard.mKey.wasPressedThisFrame) RackKeys.ToggleNote(display, rackStand.Teaching);
             if (keyboard.tKey.wasPressedThisFrame)
             {
                 display.Toggle();
@@ -165,7 +174,7 @@ public sealed partial class StandaloneSessionMenu
         RemoveWelcome();
         ShowRackHud(false);
         card.Clear();
-        Text("Return to Management", 30);
+        Text(RackCoach.ReturnLabel, 30);
         UiKit.Add(card, message, "body", "session-copy").enableRichText = false;
         FocusWhenReady(ActionButton("Exit", () =>
         {
@@ -181,16 +190,17 @@ public sealed partial class StandaloneSessionMenu
             WalkControls[0], WalkControls[1], WalkControls[2],
             new[] { "T", "Raise or lower the read-only tablet. WASD still walks. Lower to look and mark." },
             new[] { "G / B / R", "Change hold / resize the raised tablet / cycle Field Frame, Minimal Sight or Hidden." },
-            new[] { "Tab", "Free the cursor for buttons or return to looking. A click in the woodland also returns." }
+            new[] { "Tab", "Free the cursor for buttons or return to looking. A click in the woodland also returns." },
+            new[] { "M", "Show or hide the extra Crop Tree note. The cursor stays where it is." }
         };
         if (bridge.CanMark)
         {
             rows.Add(new[] { "C / H / X", "Equip Crop (blue), Habitat (white) or Fell (orange). Press the same key to stow." });
             rows.Add(new[] { "Left-click", "Spray the selected colour on a trunk within 4 m." });
             rows.Add(new[] { "Right-click", "Clear the aimed mark. Backspace or U undoes the last confirmed change." });
-            rows.Add(new[] { "Draft", "Confirmed marks go to Management. Habitat marks are session-only and disappear on reload." });
+            rows.Add(new[] { "Draft", "Confirmed marks go to the Woodland Map. Habitat marks are session-only and disappear on reload." });
         }
-        rows.Add(new[] { "Esc / F10", "Pause with Esc. F10 returns directly to Management." });
+        rows.Add(new[] { "Esc / F10", "Esc closes an open note, then pauses. F10 returns directly to the Woodland Map." });
         ShowControls(rows, PauseCard);
     }
 }

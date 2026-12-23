@@ -11,14 +11,14 @@ public sealed partial class StandaloneSessionMenu
     private const string IntroBody = "Walk the plantation at eye level and notice how dark and crowded it is. "
         + "Look at the stems: most are straight, a few fork or carry heavy side branches. This walk is for looking. "
         + "Later in Stage 1 you'll come back to Rack 1 with a spray can and mark trees yourself. "
-        + "Press Esc and choose Continue to Management when you're ready.";
+        + "Press Esc and choose Continue to Woodland Map when you're ready.";
     private const string RackTitle = "Walking This Rack (Look Only)";
     private const string RackBody = "Explore the woodland at eye level. Press E to inspect a tree. "
-        + "Press Esc and choose Return to Management when you're ready.";
+        + "Press Esc and choose Return to Woodland Map when you're ready.";
 
     private VisualElement welcome;
 
-    // The visit can be made view-only by the launch flag or by Management's snapshot.
+    // The visit can be made view-only by the launch flag or by the Woodland Map's snapshot.
     private bool Observing => bridge?.ObserveOnly ?? WalkTheStand.ObserveOnly;
 
     private IEnumerator WelcomeCard()

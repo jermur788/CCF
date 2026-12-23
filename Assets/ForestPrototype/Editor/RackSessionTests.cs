@@ -55,6 +55,9 @@ public sealed class RackSessionTests
         public readonly List<string> Calls = new();
         public readonly List<JObject> Proposals = new();
         public readonly JObject Data = Snapshot();
+        // Rack snapshots after the first one, when set (a later read of the same walk).
+        public JObject Later;
+        int snapshots;
         public bool EmptyAfterLock, Retry, Stale, RestrictAfterLock, Echo;
         public bool Locked, ValidUnlock;
         public readonly TaskCompletionSource<bool> Release = new();
@@ -85,7 +88,7 @@ public sealed class RackSessionTests
                     reply = new { locked = false };
                     break;
                 case "rack-snapshot":
-                    reply = Data;
+                    reply = snapshots++ > 0 && Later != null ? Later : Data;
                     break;
                 case "proposals":
                     Proposals.Add(body);
@@ -305,6 +308,39 @@ public sealed class RackSessionTests
         Assert.That(JToken.DeepEquals(bridge.Proposals[0], bridge.Proposals[1]), Is.True);
         Assert.That(Guid.TryParse((string)bridge.Proposals[0]["requestId"], out _), Is.True);
         Assert.That((string)bridge.Proposals[2]["requestId"], Is.Not.EqualTo((string)bridge.Proposals[0]["requestId"]));
+    }
+
+    // A new Crop Tree's ranked rivals come from a second read of the same rack snapshot.
+    // The read never changes marks, and a snapshot from another fence is ignored.
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ANewCropTreeRereadsItsRankedRivals(bool sameFence)
+    {
+        var bridge = new Bridge { Echo = true };
+        bridge.Data["rivalsOf"] = new JObject();
+        bridge.Data["objective"] = JObject.Parse("{id:'s1-replicate',targets:{CropTree:4,PendingFell:4},completeAt:{CropTree:4,PendingFell:4}}");
+        bridge.Later = (JObject)bridge.Data.DeepClone();
+        bridge.Later["rivalsOf"] = JObject.Parse("{A:[{treeId:'short',rank:2},{treeId:'B',rank:1}]}");
+        if (!sameFence) bridge.Later["fence"]["planStateRevision"] = 9;
+        bridge.Release.SetResult(true);
+        var refreshed = new List<string>();
+        IReadOnlyList<string> rivals = null;
+        RackCounts? targets = null;
+        Run(bridge, async session =>
+        {
+            targets = session.Targets;
+            session.Refreshed += (id, mark) => refreshed.Add(id);
+            Assert.That(session.Rivals, Is.Empty);
+            Assert.That(session.StartMarks["B"], Is.EqualTo("HabitatTree"));
+            session.Propose("A", "CropTree");
+            await WaitFor(() => !session.Sending && bridge.Calls.Count(c => c == "GET rack-snapshot") == 2);
+            await Task.Delay(50);
+            session.Rivals.TryGetValue("A", out rivals);
+        });
+        Assert.That(targets, Is.EqualTo(new RackCounts(4, 0, 4)));
+        Assert.That(refreshed, Is.Empty);
+        if (sameFence) Assert.That(rivals, Is.EqualTo(new[] { "B", "short" }), "rank order");
+        else Assert.That(rivals, Is.Null);
     }
 
     [Test]

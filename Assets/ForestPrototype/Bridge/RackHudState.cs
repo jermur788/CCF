@@ -46,11 +46,18 @@ internal readonly struct RackCounts
     public RackCounts(int crop, int habitat, int fell) => (Crop, Habitat, Fell) = (crop, habitat, fell);
 }
 
-internal enum RackStep { Explore, Inspect, Return, Crop, Competitors, Habitat, Review }
+// Review is the last step: return to the Woodland Map. Tablet and TabletInspect lead to it.
+internal enum RackStep { Explore, Inspect, Return, Crop, Competitors, Habitat, Review, Tablet, TabletInspect, Free, HalfCrop, HalfRival, HalfFix, HalfHabitat }
 
 internal sealed class RackTutorial
 {
     bool moved, looked, inspected;
+    // The tablet check starts only once the marks are done. Raising it earlier does not count,
+    // and lowering it part-way keeps the time already spent.
+    internal const float TabletSeconds = 2.5f;
+    float tabletTime;
+    public bool TabletOpened { get; private set; }
+    public bool TabletChecked { get; private set; }
 
     public void Observe(bool walked, bool turned, bool inspectedTrunk)
     {
@@ -59,15 +66,62 @@ internal sealed class RackTutorial
         inspected |= moved && looked && inspectedTrunk;
     }
 
+    public void ObserveTablet(bool marksDone, bool raised, float seconds, bool usedMap)
+    {
+        if (!marksDone || !raised) return;
+        TabletOpened = true;
+        tabletTime += seconds;
+        TabletChecked |= usedMap || tabletTime >= TabletSeconds;
+    }
+
+    RackStep Finish(bool raised) => TabletChecked ? RackStep.Review : raised ? RackStep.TabletInspect : RackStep.Tablet;
+
     // Only net changes reported by Management advance the marking guide.
-    // Clearing a mark can move the prompt back at any time.
-    public RackStep Step(bool marking, RackCounts progress)
+    // Clearing a mark can move the prompt back at any time. Without targets the
+    // walk has no tutorial goal and the guide offers free marking.
+    public RackStep Step(bool marking, RackCounts progress) => Step(marking, progress, new RackCounts(1, 1, 2), false);
+
+    public RackStep Step(bool marking, RackCounts progress, RackCounts? targets, bool raised)
     {
         if (!marking) return inspected ? RackStep.Return : moved && looked ? RackStep.Inspect : RackStep.Explore;
-        if (progress.Crop < 1) return RackStep.Crop;
-        if (progress.Fell < 2) return RackStep.Competitors;
-        return progress.Habitat < 1 ? RackStep.Habitat : RackStep.Review;
+        if (!(targets is RackCounts t)) return RackStep.Free;
+        if (progress.Crop < t.Crop) return RackStep.Crop;
+        if (progress.Fell < t.Fell) return RackStep.Competitors;
+        return progress.Habitat < t.Habitat ? RackStep.Habitat : Finish(raised);
     }
+
+    // The second half of Rack 1: the Woodland Map's rule decides, never the counts alone.
+    public RackStep Step(RackHalfReport half, bool raised)
+    {
+        if (half.ClearedHabitat.Count > 0 || half.HabitatUnknown || half.DeadCrop) return RackStep.HalfFix;
+        if (half.Unpaired.Count > 0) return RackStep.HalfRival;
+        if (half.Marked < half.Target) return RackStep.HalfCrop;
+        if (!half.Complete) return RackStep.HalfFix;
+        // Asked for once, never required: opening the tablet moves on to finishing.
+        if (!half.HalfHabitat && half.HabitatAvailable && !TabletOpened && !raised) return RackStep.HalfHabitat;
+        return Finish(raised);
+    }
+}
+
+// Esc closes what is open in the walk before it opens the pause menu.
+internal enum RackEscape { Pause, CloseInspection, CloseNote }
+
+internal static class RackKeys
+{
+    public static RackEscape Escape(bool inspecting, bool noteOpen) =>
+        inspecting ? RackEscape.CloseInspection : noteOpen ? RackEscape.CloseNote : RackEscape.Pause;
+
+    // M shows or hides the "Show me more" note. It never touches the cursor.
+    public static bool ToggleNote(RackDisplay display, bool teaching)
+    {
+        if (!teaching) return false;
+        display.TreeTips = !display.TreeTips;
+        return true;
+    }
+
+    // The note is on screen only on foot, during a lesson, and never over an inspection.
+    public static bool NoteOpen(RackDisplay display, bool teaching, bool inspecting) =>
+        display.TreeTips && teaching && !display.Raised && !inspecting;
 }
 
 internal readonly struct RackHudState
@@ -88,6 +142,7 @@ internal readonly struct RackHudState
     // Strokes sprayed on this walk, and where the latest one lands.
     public readonly int Strokes;
     public readonly Vector3 Aimed;
+    public readonly RackGuide Guide;
 
     public RackHudState(int occupied, int available, int rackCount, bool marking, bool teaching, bool complete,
         bool free, bool inReach, bool sending, string name, string species, string details, string form,
@@ -95,8 +150,9 @@ internal readonly struct RackHudState
         RackCounts progress, RackCounts draft, RackMapSummary map, Vector2 position, Vector2 heading,
         RackDisplay display, System.Collections.Generic.IReadOnlyList<RackMapSummary> summaries,
         RackStep step, bool replicate, string readOnlyReason, string eligibility, string inspection,
-        int strokes, Vector3 aimed)
+        int strokes, Vector3 aimed, RackGuide guide = default)
     {
+        Guide = guide;
         Strokes = strokes;
         Aimed = aimed;
         Step = step;

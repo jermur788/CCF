@@ -214,7 +214,7 @@ public sealed partial class StandaloneSessionMenu
         Button resume = StartupButton(column, "Resume", Close, true);
         bool observe = Observing;
         StartupButton(column, "Controls", bridge != null ? RackControls : observe ? ObserveControls : WalkControlsCard, false);
-        string exit = observe && WalkTheStand.IntroWalk ? "Continue to Management" : !observe && bridge == null ? "Quit" : "Return to Management";
+        string exit = observe && WalkTheStand.IntroWalk ? "Continue to Woodland Map" : !observe && bridge == null ? "Quit" : RackCoach.ReturnLabel;
         StartupButton(column, exit, observe ? ContinueToManagement : bridge == null ? Quit : ReturnToManagement, false);
         StartupLabel(column, identity.buildId, 15, false, 0);
         FocusWhenReady(resume);

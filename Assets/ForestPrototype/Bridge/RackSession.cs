@@ -41,6 +41,15 @@ internal sealed class RackSession : IDisposable
     public RackCounts Progress { get; private set; }
     public bool Complete { get; private set; }
     public bool Teaching { get; private set; }
+    // The page's objective counts (targets), or null when the walk has none.
+    public RackCounts? Targets { get; private set; }
+    public string ObjectiveId { get; private set; }
+    // Marks of the occupied rack's markable trees when the walk opened.
+    public IReadOnlyDictionary<string, string> StartMarks { get; private set; } = new Dictionary<string, string>();
+    // The engine's ranked rivals (rank 1 first) per living Crop Tree, from the latest matching snapshot.
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> Rivals { get; private set; } = new Dictionary<string, IReadOnlyList<string>>();
+    // Identifies this woodland session, rack and objective, so a returning walk can find its first walk's start.
+    public string StepIdentity { get; private set; }
     public event Action<string, string> Confirmed;
     public event Action<string, string> Refreshed;
     public event Action<string> Notice;
@@ -67,7 +76,7 @@ internal sealed class RackSession : IDisposable
     bool windowClose;
     readonly System.Diagnostics.Stopwatch sinceLock = new();
     readonly System.Diagnostics.Stopwatch closingTime = new();
-    const string Registration = "This walk is no longer available. Start it again from Management.";
+    const string Registration = "This walk is no longer available. Start it again from the Woodland Map.";
 
     public void BeginClose(bool fromWindow = false)
     {
@@ -83,7 +92,7 @@ internal sealed class RackSession : IDisposable
 
     JObject fence;
 
-    const string Invalid = "Management returned incomplete woodland data. Please reopen the walk from Management.";
+    const string Invalid = "The Woodland Map sent incomplete woodland data. Please reopen the walk from the Woodland Map.";
 
     static void Check(bool valid)
     {
@@ -102,7 +111,7 @@ internal sealed class RackSession : IDisposable
                 if (kindSeen || arg is not ("--ccf-walk-kind=rack" or "--ccf-walk-kind=live-marking"
                     or "--ccf-walk-kind=intro" or "--ccf-walk-kind=observe"))
                 {
-                    Problem = "Missing, duplicate or unknown walk kind. Reopen this walk from Management.";
+                    Problem = "Missing, duplicate or unknown walk kind. Reopen this walk from the Woodland Map.";
                     return false;
                 }
                 kindSeen = true;
@@ -177,10 +186,10 @@ internal sealed class RackSession : IDisposable
                 (route == "lock" || route == "unlock"))
             {
                 invalidLease = true;
-                Problem ??= "Management cancelled the walk or the edit lock expired.";
+                Problem ??= "The Woodland Map cancelled the walk or the edit lock expired.";
             }
             else if (route != "unlock")
-                Problem ??= route == "walk" ? Registration : "Management could not open this walk. Please try again.";
+                Problem ??= route == "walk" ? Registration : "The Woodland Map could not open this walk. Please try again.";
             throw new HttpRequestException();
         }
         return JObject.Parse(await response.Content.ReadAsStringAsync(),
@@ -201,9 +210,9 @@ internal sealed class RackSession : IDisposable
     {
         if (ObserveOnly) return;
         if ((string)walk["mode"] != "mark" || (string)walk["walkKind"] != "rack")
-            Restrict("Management did not authorise live marking");
+            Restrict("The Woodland Map did not allow marking on this walk");
         else if (walk.ContainsKey("observeOnly") && RackStand.Flag(walk, "observeOnly"))
-            Restrict("Management requested observe-only");
+            Restrict("The Woodland Map opened this walk for looking only");
     }
 
     async Task<Guid> ReadWalk(string state)
@@ -233,7 +242,7 @@ internal sealed class RackSession : IDisposable
             if (sinceLock.Elapsed.TotalSeconds >= 60)
             {
                 invalidLease = true;
-                Problem = "The edit lock expired. Reopen this walk from Management.";
+                Problem = "The edit lock expired. Reopen this walk from the Woodland Map.";
                 throw new TimeoutException();
             }
             try
@@ -279,15 +288,15 @@ internal sealed class RackSession : IDisposable
         "HabitatTreeRetained" => "Habitat Trees are protected. Clear the white triangle first.",
         "CropTreeRetained" => "This is a Crop Tree. Clear the blue ring before marking it to fell.",
         "CropAlreadyPlannedForFell" or "HabitatAlreadyPlannedForFell" => "Clear the orange slashes first.",
-        "HabitatAlreadyPlannedForPrune" => "Remove the pruning order in Management first.",
+        "HabitatAlreadyPlannedForPrune" => "Remove the pruning order on the Woodland Map first.",
         "WorkDuplicateTreeId" => "This tree already has a Fell or Prune order.",
         "UnknownTreeId" or "WorkTreeNotLive" => "Only living trees in this rack can be marked.",
         "NothingToClear" => "No mark to clear.",
-        "WorkPlanAlreadyApproved" => "The Work Plan is approved. Change it in Management.",
+        "WorkPlanAlreadyApproved" => "The Work Plan is approved. Change it on the Woodland Map.",
         "WalkObserveOnly" => "This walk is for looking only.",
         "UnityBridgeLeaseInvalid" or "WalkChanged" or "PlayerSessionMismatch" =>
-            "Management ended this walk. Confirmed marks stay in the draft.",
-        _ => "Management declined the change. Check the draft Work Plan."
+            "The Woodland Map ended this walk. Confirmed marks stay in the draft.",
+        _ => "The Woodland Map declined the change. Check the draft Work Plan."
     };
 
     internal static string Mark(JToken tree) =>
@@ -318,10 +327,12 @@ internal sealed class RackSession : IDisposable
         Approved = RackStand.Flag(data, "workPlanApproved");
         if (Approved) { ObserveOnly = true; ReadOnlyReason = "Work Plan already approved"; }
         else if (!ObserveOnly && data.ContainsKey("observeOnly") && RackStand.Flag(data, "observeOnly"))
-            Restrict("Management requested observe-only");
+            Restrict("The Woodland Map opened this walk for looking only");
         Teaching = !ObserveOnly && (Guided || data["objective"] is JObject);
+        ReadObjective(data["objective"] as JObject);
         fence = next;
         ReadProgress(data);
+        ReadRivalsOf(data);
         var marks = new Dictionary<string, string>();
         foreach (var tree in (JArray)data["trees"])
         {
@@ -331,6 +342,11 @@ internal sealed class RackSession : IDisposable
             marks.Add(RackStand.Text(tree, "treeId"), Mark(tree));
         }
         if (refresh) Check(marks.Count == confirmed.Count && marks.Keys.All(confirmed.ContainsKey));
+        else
+        {
+            StartMarks = new Dictionary<string, string>(marks);
+            StepIdentity = $"{(string)fence["sessionId"]}|{(string)data["rack"]["areaId"]}|{ObjectiveId}";
+        }
         foreach (var pair in marks)
         {
             bool changed = refresh && confirmed[pair.Key] != pair.Value;
@@ -344,13 +360,57 @@ internal sealed class RackSession : IDisposable
         return data;
     }
 
+    void ReadObjective(JObject objective)
+    {
+        ObjectiveId = (string)objective?["id"];
+        if (objective?["targets"] is not JObject counts) { Targets = null; return; }
+        int Count(string mark) => counts[mark]?.Type == JTokenType.Integer ? (int)counts[mark] : 0;
+        Targets = new RackCounts(Count("CropTree"), Count("HabitatTree"), Count("PendingFell"));
+    }
+
+    // rivalsOf is display data: the engine's top-five competitors for each living Crop Tree.
+    void ReadRivalsOf(JObject data)
+    {
+        if (data["rivalsOf"] is not JObject rivals) return;
+        var next = new Dictionary<string, IReadOnlyList<string>>();
+        foreach (var pair in rivals)
+            if (pair.Value is JArray ranked)
+                next[pair.Key] = ranked.OfType<JObject>().Where(r => r["treeId"]?.Type == JTokenType.String)
+                    .OrderBy(r => r["rank"]?.Type == JTokenType.Integer ? (int)r["rank"] : int.MaxValue)
+                    .Select(r => (string)r["treeId"]).ToList();
+        Rivals = next;
+    }
+
+    // A new Crop Tree has no rivals in the snapshot the walk opened with. Read the same rack
+    // snapshot again, as the Woodland Map does, and keep its rivals only when the fence still
+    // matches, so marks, fence and undo history are never touched by this read.
+    bool rivalsWanted;
+
+    async Task ReadRivals()
+    {
+        rivalsWanted = false;
+        string before = Problem;
+        try
+        {
+            var data = await Request($"rack-snapshot?rack={Rack}&bufferM=25");
+            if (JToken.DeepEquals(data["fence"], fence)) ReadRivalsOf(data);
+            else rivalsWanted = true;
+        }
+        catch (Exception)
+        {
+            // A missed read only delays the rival hints. It never ends or troubles the walk.
+            if (before == null && !invalidLease) Problem = null;
+            rivalsWanted = !Closing;
+        }
+    }
+
     public string Intended(string id, string fallback) =>
         queue.TryGetValue(id, out var intent) ? intent : currentId == id ? currentMark : fallback;
 
     public void Undo()
     {
         if (!CanMark) return;
-        if (Sending) { Notice?.Invoke("Wait for Management before undoing."); return; }
+        if (Sending) { Notice?.Invoke("Wait for the Woodland Map to answer before undoing."); return; }
         if (history.Count == 0) { Notice?.Invoke("No change to undo in this walk."); return; }
         var last = history.Peek();
         undoing = true;
@@ -381,10 +441,11 @@ internal sealed class RackSession : IDisposable
                 undoing = false;
                 currentId = null;
             }
+            if (rivalsWanted && !Closing && Problem == null) await ReadRivals();
         }
         catch (Exception)
         {
-            Problem ??= "A change could not be confirmed. Check the draft in Management.";
+            Problem ??= "A change could not be confirmed. Check the draft on the Woodland Map.";
             BeginClose();
         }
         finally { currentId = null; }
@@ -429,6 +490,7 @@ internal sealed class RackSession : IDisposable
                 else if (actual != confirmed[id] && confirmed[id] != "ApprovedFell")
                     history.Push((id, confirmed[id]));
                 confirmed[id] = actual;
+                rivalsWanted |= actual == "CropTree";
                 Confirmed?.Invoke(id, actual);
             }
             else Notice?.Invoke(Refusal((string)result["code"]));
@@ -442,7 +504,7 @@ internal sealed class RackSession : IDisposable
         {
             if (!Configure())
             {
-                Problem ??= "Open this rack from the local Management app with its walk link and rack number.";
+                Problem ??= "Open this rack from the Woodland Map with its walk link and rack number.";
                 return;
             }
             registration = await ReadWalk("opening");
@@ -493,7 +555,7 @@ internal sealed class RackSession : IDisposable
             Diagnostic?.Invoke("CCF_BRIDGE_STOP " + error.GetType().Name);
             // HTTP and JSON exceptions may contain credentials. Never print them.
             Problem ??= error is JsonException || error is FormatException ? Invalid :
-                "The connection to Management was lost. Check that it is running and reopen the woodland.";
+                "The connection to the Woodland Map was lost. Check that it is running and reopen the woodland.";
         }
         finally
         {
@@ -510,7 +572,7 @@ internal sealed class RackSession : IDisposable
                 }
                 catch
                 {
-                    if (!invalidLease) Problem += "\nRelease was not confirmed. Management expires inactive locks within a minute.";
+                    if (!invalidLease) Problem += "\nRelease was not confirmed. The Woodland Map expires inactive locks within a minute.";
                 }
             }
             Dispose();
