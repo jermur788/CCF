@@ -110,4 +110,44 @@ class Extra { public string TerrainPreset => "Flat"; }
 - Six files in the delta, all within scope. No fenced edits or new terrain calculations in JS. Diff whitespace, added text and three commit messages checked for machine paths, personal names and terminology. No hygiene issue found there.
 - I did not rerun Core.Tests, Phase1.Save, CustomWoodlandBuilder, Unity, the gate selftest, legacy browser suites, Windows checks or the full baseline archive. No physical GPU, exhaustive camera paths, other terrain presets or dense-stand performance testing.
 
-INTEGRATION DECISION: NEEDS CHANGES
+Decision for 69a2c090 (superseded) — NEEDS CHANGES
+
+## Delta re-review of a9173197
+
+Reviewed `69a2c09059c67ecee4acc5e2171210a8c9dd4e45..a9173197256f07bdaaf38e5df5e75c5bef8a93f5` from a clean detached checkout of the latter. Last code commit `eea416e09b8003fc5b21fda8ff105763db820e87`. Both blockers are resolved. No new blocking findings or observed map or engine regressions in this delta.
+
+### B3 · Resolved · Independent visibility
+
+Unmodified Chromium runs passed **68/68 at 1920×1080** and **68/68 at 1280×720**. Each pair below gives changed line pixels / changed label pixels against OFF. I ran each mutation separately with `TERRAIN_MUTATE` at 1280×720.
+
+| Run | Angled | Toggle ON | Overhead | Passed / failed |
+| --- | ---: | ---: | ---: | ---: |
+| 1920 intact | 2,960 / 214 | 1,640 / 257 | 36,104 / 1,263 | 68 / 0 |
+| 1280 intact | 2,554 / 442 | 997 / 232 | 16,444 / 1,338 | 68 / 0 |
+| `lines-layer-off` via `mesh.layers.disableAll()` | 0 / 442 | 0 / 232 | 0 / 1,338 | 62 / 6 |
+| `labels-material-hidden` via `made.sprite.material.visible = false` | 2,554 / 0 | 997 / 0 | 16,444 / 0 | 60 / 8 |
+
+Each mutation failed its own three pixel checks and the combined live checks. Missing labels also failed two layout checks. The surviving layer matched its control exactly. Both intact OFF comparisons and repeat reads had zero residual pixels.
+
+**Note · Diagnostic limits.** In a scratch driver at 1280×720, set each layer's materials separately to `colorWrite = false` or `alphaTest = 2` and flag the materials for update. All four angled probes failed only the intended layer's pixel predicate. Colour writes off also changed live counts. Alpha rejection left two meshes and five labels reported, so the diagnostic alone cannot prove visible pixels. The independent pixel checks caught both cases. This focused driver passed **21/21** expected outcomes. Across all four cases and the restored control, pre/post RGBA buffers matched byte for byte, as did material identity, visibility and object layer masks. The final live readout matched the initial one.
+
+### B2 · Resolved · Exact terrain consumers
+
+In a scratch copy of the Release suite and source tree, I varied `src/Core/Extra.cs` one case at a time. The earlier `public string TerrainPreset => "Flat";` property and a positional record reading `TerrainPreset.Length` each passed **72/72**. Six references each scored **71/72**, failing H-03 alone and naming the extra file.
+
+- The original `Terrain.TerrainContourIntervals.ForRelief(12).MinorIntervalM` from inside `SitkaP1.Core`, a relative preset alias and a globally qualified preset.
+- An interpolated preset expression, a string property alongside a real relative preset type and a `TerrainPreset TerrainPreset` declaration.
+
+Moving either `src/Core/MultiArea/WoodlandTerrain.cs` or `src/Ui/MultiApi.Terrain.cs` to the extra path independently also failed H-03 alone (**71/72** each). The allow-list checks both exact paths. The scanner remains token-based. I did not verify every legal C# spelling.
+
+### Tree-click timing · Resolved
+
+The driver waits for the new session, quiet frames, a faded veil and a stable projected hit over two frames. After Crop it waits for the ring and clears selection before the next pick. Both intact runs marked the intended tree and put the next intended tree in the Work Plan. With `wrong-tree-click` at 1280×720 I got **59 passed / 14 failed**, including seven explicit ID mismatches and one selection timeout. A slope click requested `MA-A-0040` and got `MA-A-0041`. Trying another camera angle preserves the earlier failure.
+
+### Scope and limits
+
+- Four files across three commits. Only `HANDOFF.md`, `HygieneTests.cs`, the terrain browser driver and `adapter.js` changed. The adapter changes are confined to live diagnostics and a test hook with no player control. No drawing, picking, camera, server C#, engine, save or Unity changes. No whitespace errors, personal names, machine-specific home or media paths, or rack terminology issues found in the diff or commit messages.
+- SDK 8.0.133, Node 22.22.1 and system headless Chromium. Reference DLL SHA-256 matched the first review before and after testing. Release solution and UI builds each had 0 warnings and 0 errors. Terrain **72/72** in 9 suites. Module graph **52/52** reachable and acyclic. Both intact browser runs covered flat and sloped picking, toggles, Work Plan, save/load, rack change and year advance with no reported browser errors.
+- I did not repeat the full baseline comparisons, deliberate CPU stress, physical GPU tests, unrelated mutations, Core, Save, CustomWoodlandBuilder, Unity, gate selftest, legacy browser suites or Windows verification.
+
+INTEGRATION DECISION: APPROVED
