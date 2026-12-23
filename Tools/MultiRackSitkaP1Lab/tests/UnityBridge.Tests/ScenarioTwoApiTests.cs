@@ -119,9 +119,9 @@ internal static class ScenarioTwoApiTests
             payload = await h.Call("multi/economy/disposition", new { fence = Fence(payload["view"]!), areaId = "MA-A", treeId = id, disposition = "KeepForUse" });
         async Task<JsonNode> Post(string route, string treeId) => await h.Call(route, new { fence = Fence(payload["view"]!), areaId = "MA-A", treeId });
 
-        // N9, known this session: the rollback keeps Keep for Own Use known.
+        // N9 / R4-1, known this session: the rollback after an attempted Sell & Extract puts back the Keep for Own Use it had.
         payload = await Post("multi/pending/remove", knownTree);
-        h.ExtendRollbackOfFell("MA-A", knownTree, "Thinning");
+        h.ExtendRollbackOfFell("MA-A", knownTree, "Thinning", "SellAndExtract");
         payload = await h.Call("multi/view");
         h.Check((string?)Returnable(payload, knownTree)?["knownDisposition"] == "KeepForUse", "Extend rollback: a known destination stays known");
         payload = await h.Call("multi/extraction-rack/return-orders", new { fence = Fence(payload["view"]!), orders = new[] { new { areaId = "MA-A", treeId = knownTree } } });
@@ -138,8 +138,8 @@ internal static class ScenarioTwoApiTests
         h.Check(payload["view"]!["pending"]!.AsArray().Count == n - 2 && Returnable(payload, fellTree) is { } r && r["knownDisposition"] is null &&
             Held(payload, habTree) is { } hd && hd["knownDisposition"] is null, "after Load: both destinations are unknown, so the page must ask");
 
-        // N9, unknown after Load: the rollback must not turn it into a known Sell & Extract.
-        h.ExtendRollbackOfFell("MA-A", fellTree, "Thinning");
+        // N9 / R4-1, unknown after Load: the rollback must not turn it into a known destination, attempted or default.
+        h.ExtendRollbackOfFell("MA-A", fellTree, "Thinning", "SellAndExtract");
         payload = await h.Call("multi/view");
         h.Check(payload["view"]!["pending"]!.AsArray().Count == n - 2 && Returnable(payload, fellTree) is { } ru && ru["knownDisposition"] is null,
             "Extend rollback: an unknown destination stays unknown");
@@ -178,6 +178,76 @@ internal static class ScenarioTwoApiTests
         h.Check(cut.Length == 1 && (int)cut[0]["fellCount"]! == n && Living(executed) == livingBefore - n &&
             (long)executed["economy"]!["retainedTimber"]!["retainedTimberCm3"]! - retainedBefore == keepVolume,
             "Execute records the rack, fells all " + n + " trees and retains exactly the confirmed Keep volume");
+    }
+
+    // Review round 4 (R4-1): Extend Treatment's accept checks every rackDispositions entry before its first write. On a real
+    // preview that puts staged extraction rack trees back, a request naming Sell & Extract for a tree whose Keep for Own Use
+    // is remembered plus a destination for an ordinary proposed removal is refused with nothing changed: the same view and
+    // fence (so the preview stays valid), and the Keep still remembered and returned. Conflicting duplicates and a custom
+    // woodland are refused the same way; a valid request and an ordinary Accept still work.
+    private static async Task ExtendAcceptAtomic(Harness h, JsonNode view)
+    {
+        var created = await h.Call("multi/woodland/new", new { fence = Fence(view), choice = "scenario-2", economyEnabled = false, confirmDiscardUnsaved = true });
+        var payload = await h.Call("multi/extraction-rack/stage", new { fence = Fence(created["view"]!), centreXM = 10 });
+        var rackIds = payload["view"]!["pending"]!.AsArray().OfType<JsonNode>().Select(o => (string)o["treeId"]!).ToHashSet();
+        foreach (var id in rackIds.Skip(1))
+            payload = await h.Call("multi/pending/remove", new { fence = Fence(payload["view"]!), areaId = "MA-A", treeId = id });
+        var sample = payload["view"]!["areas"]!.AsArray()[1]!["trees"]!.AsArray().OfType<JsonNode>().Where(t => (bool?)t["isLiving"] == true).Take(35);
+        foreach (var t in sample)
+            payload = await h.Call("multi/pending/add", new { fence = Fence(payload["view"]!), areaId = "MA-B", treeId = (string)t["treeId"]!, reason = "Thinning" });
+        async Task<JsonNode> Preview() => await h.Call("multi/extend-treatment/preview", new { fence = Fence(payload["view"]!), sourceRackId = "MA-B", targetRackIds = new[] { "MA-A" } });
+        var proposed = (await Preview())["targets"]![0]!["removals"]!.AsArray().OfType<JsonNode>().Select(r => (string)r["treeId"]!).ToArray();
+        // The rack tree comes before the ordinary removal in the proposal's step order, so an Accept that checked entries only
+        // as it wrote would already have put the rack tree back when the ordinary entry is refused (the reviewer's case).
+        string keepTree = proposed.First(id => rackIds.Contains(id) && Returnable(payload, id) is not null);
+        string ordinary = proposed.Last(id => !rackIds.Contains(id));
+        h.Check(Array.IndexOf(proposed, keepTree) < Array.IndexOf(proposed, ordinary), "Extend set-up: the rack tree is felled before the ordinary removal");
+        // Remember Keep for Own Use for the rack tree: back with Keep, then out again.
+        payload = await h.Call("multi/extraction-rack/return-orders", new { fence = Fence(payload["view"]!), orders = new[] { new { areaId = "MA-A", treeId = keepTree, disposition = "KeepForUse" } } });
+        payload = await h.Call("multi/pending/remove", new { fence = Fence(payload["view"]!), areaId = "MA-A", treeId = keepTree });
+        payload = await h.Call("multi/view");
+        h.Check((string?)Returnable(payload, keepTree)?["knownDisposition"] == "KeepForUse", "Extend set-up: the rack tree's Keep for Own Use is remembered");
+        var preview = await Preview();
+        h.Check(preview["targets"]![0]!["removals"]!.AsArray().Any(r => (string)r!["treeId"]! == keepTree), "Extend set-up: the preview fells that rack tree again");
+        string before = payload.ToJsonString();
+        async Task<string?> Refused(object[] items) => Code(await h.Call("multi/extend-treatment/accept", new { fence = Fence(payload["view"]!), sourceRackId = "MA-B",
+            targetRackIds = new[] { "MA-A" }, previewKey = (string)preview["previewKey"]!, rackDispositions = items }, 409));
+        bool Unchanged(JsonNode now) => now.ToJsonString() == before;
+
+        string? code = await Refused([new { areaId = "MA-A", treeId = keepTree, disposition = "SellAndExtract" }, new { areaId = "MA-A", treeId = ordinary, disposition = "KeepForUse" }]);
+        var after = await h.Call("multi/view");
+        h.Check(code == "RackOrderNotFromRack", "Extend accept: a destination for an ordinary proposed removal is refused before anything is written (" + code + ")");
+        h.Check(Unchanged(after) && JsonNode.DeepEquals(Fence(after["view"]!), Fence(payload["view"]!)), "Extend accept refusal: identical view and fence");
+        h.Check((string?)Returnable(after, keepTree)?["knownDisposition"] == "KeepForUse", "Extend accept refusal: the Keep for Own Use is still remembered");
+        code = await Refused([new { areaId = "MA-A", treeId = keepTree, disposition = "KeepForUse" }, new { areaId = "MA-A", treeId = keepTree, disposition = "LeaveAsDeadwood" }]);
+        h.Check(code == "RackDispositionConflict" && Unchanged(await h.Call("multi/view")), "Extend accept: two different destinations for one tree are refused, nothing changed (" + code + ")");
+        // The preview is still valid: a correct request with a destination for the rack tree is applied in one Accept.
+        var accepted = await h.Call("multi/extend-treatment/accept", new { fence = Fence(payload["view"]!), sourceRackId = "MA-B", targetRackIds = new[] { "MA-A" },
+            previewKey = (string)preview["previewKey"]!, rackDispositions = new[] { new { areaId = "MA-A", treeId = keepTree, disposition = "LeaveAsDeadwood" } } });
+        h.Check(Choices(accepted).GetValueOrDefault(keepTree) == "LeaveAsDeadwood" && ReasonOf(accepted, keepTree) == ReasonOf(payload, rackIds.First()) &&
+            ReasonOf(accepted, ordinary) is not null, "Extend accept with a valid destination after the refusals: applied as sent, in the rack");
+        // The remembered Keep returns as Keep when no destination is sent (a fresh copy of the same set-up: undo the Accept by hand).
+        payload = await h.Call("multi/pending/remove", new { fence = Fence(accepted["view"]!), areaId = "MA-A", treeId = keepTree });
+        payload = await h.Call("multi/extraction-rack/return-orders", new { fence = Fence(payload["view"]!), orders = new[] { new { areaId = "MA-A", treeId = keepTree, disposition = "KeepForUse" } } });
+        payload = await h.Call("multi/pending/remove", new { fence = Fence(payload["view"]!), areaId = "MA-A", treeId = keepTree });
+        payload = await h.Call("multi/extraction-rack/return-orders", new { fence = Fence(payload["view"]!), orders = new[] { new { areaId = "MA-A", treeId = keepTree } } });
+        var line = payload["economy"]!["activeQuote"]!["harvestJob"]!["stemDispositions"]!.AsArray().OfType<JsonNode>().SingleOrDefault(d => (string)d["treeId"]! == keepTree);
+        h.Check((string?)line?["disposition"] == "KeepForUse", "the remembered Keep for Own Use returns as Keep in the quote");
+
+        // A custom woodland: any rackDispositions entry is refused with nothing changed; an ordinary Accept works as before.
+        object Recipe() => new { widthM = 40, lengthM = 40, laneCount = 2, startAgeYears = 25, stemsPerHa = 1800, seed = 7, speciesMix = "PureSitka", oakPercent = 0, beechPercent = 0 };
+        payload = await h.Call("multi/woodland/new", new { fence = Fence(payload["view"]!), choice = "custom", recipe = Recipe(), economyEnabled = true, confirmDiscardUnsaved = true });
+        foreach (var t in payload["view"]!["areas"]!.AsArray()[1]!["trees"]!.AsArray().OfType<JsonNode>().Where(t => (bool?)t["isLiving"] == true).Take(8))
+            payload = await h.Call("multi/pending/add", new { fence = Fence(payload["view"]!), areaId = "MA-B", treeId = (string)t["treeId"]!, reason = "Thinning" });
+        preview = await Preview();
+        var last = (string)preview["targets"]![0]!["removals"]!.AsArray().Last()!["treeId"]!;
+        payload = await h.Call("multi/view");
+        before = payload.ToJsonString();
+        code = await Refused([new { areaId = "MA-A", treeId = last, disposition = "KeepForUse" }]);
+        h.Check(code == "ExtractionRackScenarioOnly" && Unchanged(await h.Call("multi/view")), "custom woodland: Extend accept with a destination is refused, nothing changed (" + code + ")");
+        var ordinaryAccept = await h.Call("multi/extend-treatment/accept", new { fence = Fence(payload["view"]!), sourceRackId = "MA-B", targetRackIds = new[] { "MA-A" },
+            previewKey = (string)preview["previewKey"]! });
+        h.Check(ordinaryAccept["view"]!["pending"]!.AsArray().Count == 8 + preview["targets"]![0]!["removals"]!.AsArray().Count, "custom woodland: an ordinary Extend accept works as before");
     }
 
     private static JsonNode? Returnable(JsonNode payload, string treeId) =>
@@ -398,6 +468,8 @@ internal static class ScenarioTwoApiTests
         await PutBackRoutes(h, view, swap: true);
         view = (await h.Call("multi/view"))["view"]!;
         await UnknownAfterLoadReAdd(h, view);
+        view = (await h.Call("multi/view"))["view"]!;
+        await ExtendAcceptAtomic(h, view);
         Console.WriteLine($"PASS Scenario 2 launch, extraction rack options, stage, return routes and refusals ({h.Checks} checks)");
     }
 }

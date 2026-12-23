@@ -119,21 +119,38 @@ internal sealed partial class PlayerApi
         if (FirstConflict(view, steps) is { } conflict)
             return Refuse("ExtendTreatmentPreviewStale", conflict);
 
+        // Review R4-1: every felling destination is checked before the first write, so a refused request changes nothing at
+        // all (orders, marks, remembered destinations and the fence, so the preview stays valid). A destination may be sent
+        // only in Scenario 2, once per tree (or the same one again), with an exact name, for a tree this proposal fells that
+        // the staged extraction rack would take back.
         var session = active.Session;
-        var unknownRackTrees = UnknownRackTrees(session);
+        // What each tree the staged extraction rack would take back remembers before Accept (known or unknown). Its keys are
+        // exactly the trees the Scenario 2 choke point treats as returnable; a rollback puts these entries back, never the
+        // destination this request tried.
+        var rememberedBefore = session.RememberedReturnableChoices();
+        var requested = request.RackDispositions ?? [];
         var confirmed = new Dictionary<(string AreaId, string TreeId), FellingDisposition>();
-        try
+        foreach (var item in requested)
         {
-            foreach (var item in request.RackDispositions ?? [])
-            {
-                if (item is null || string.IsNullOrWhiteSpace(item.AreaId) || string.IsNullOrWhiteSpace(item.TreeId) || item.Disposition is null)
-                    return Refuse("UnknownTreeId", "each felling destination needs its area, tree and destination; nothing was added.");
-                confirmed[(item.AreaId, item.TreeId)] = ExactRackDisposition(item.Disposition)!.Value;
-            }
+            if (item is null || string.IsNullOrWhiteSpace(item.AreaId) || string.IsNullOrWhiteSpace(item.TreeId) || item.Disposition is null)
+                return Refuse("UnknownTreeId", "Each felling destination needs its rack, tree and destination, so nothing was added.");
+            FellingDisposition chosen;
+            try { chosen = ExactRackDisposition(item.Disposition)!.Value; }
+            catch (P1Refusal refusal) { return Refuse(refusal.Code, refusal.Message + "; nothing was added."); }
+            var key = (item.AreaId, item.TreeId);
+            if (confirmed.TryGetValue(key, out var earlier) && earlier != chosen)
+                return Refuse("RackDispositionConflict", "Two different felling destinations were sent for one tree, so nothing was added.");
+            if (!steps.Any(st => st.Kind == ExtendStepKind.Fell && st.AreaId == key.AreaId && st.TreeId == key.TreeId))
+                return Refuse("RackOrderNotFromRack", "A felling destination names a tree this proposal does not fell, so nothing was added. Preview again.");
+            if (!session.IsWorkingMixedForest)
+                return Refuse("ExtractionRackScenarioOnly",
+                    "Felling destinations can be sent only for trees going back into a Scenario 2 extraction rack, so nothing was added.");
+            if (!rememberedBefore.ContainsKey(key))
+                return Refuse("RackOrderNotFromRack",
+                    "A felling destination names a tree that is not going back into the staged extraction rack, so nothing was added.");
+            confirmed[key] = chosen;
         }
-        catch (P1Refusal refusal) { return Refuse(refusal.Code, refusal.Message + "; nothing was added."); }
-        if (confirmed.Keys.Any(k => !steps.Any(st => st.Kind == ExtendStepKind.Fell && st.AreaId == k.AreaId && st.TreeId == k.TreeId)))
-            return Refuse("RackOrderNotFromRack", "A felling destination names a tree this proposal does not fell, so nothing was added. Preview again.");
+
         var done = new List<ExtendStep>();
         MultiAreaCommandResult? last = null;
         try
@@ -154,7 +171,7 @@ internal sealed partial class PlayerApi
         }
         catch (P1Refusal refusal)
         {
-            UndoSteps(session, done, unknownRackTrees);
+            UndoSteps(session, done, rememberedBefore);
             return Refuse("ExtendTreatmentNotApplied",
                 "One proposed change was refused (" + refusal.Message + "), so none of the proposals were added. Preview again.");
         }
@@ -166,27 +183,29 @@ internal sealed partial class PlayerApi
 
     // Undo in reverse order with the session's own inverse commands. Each inverse is the exact opposite of a command that
     // just succeeded under the same host lock, so it cannot be refused; the marks and orders end as they were before Accept.
-    // Scenario 2 (review N9): staged-rack trees whose earlier destination is NOT known before Accept. Undoing their add must
-    // leave it unknown, so it is undone with the engine's own RemovePending, which remembers nothing.
-    private static HashSet<(string AreaId, string TreeId)> UnknownRackTrees(MultiAreaContinuation session) =>
-        session.IsWorkingMixedForest && session.ReadStagedExtractionRack() is { } rack
-            ? rack.ReturnableTrees.Select(t => (t.AreaId, t.TreeId)).Where(k => !rack.KnownReturnChoices.ContainsKey(k)).ToHashSet()
-            : new HashSet<(string AreaId, string TreeId)>();
-
-    // unknownRackTrees: rack trees whose destination was unknown before Accept; their Fell is undone without remembering one.
-    private static void UndoSteps(MultiAreaContinuation session, List<ExtendStep> done, IReadOnlySet<(string AreaId, string TreeId)> unknownRackTrees)
+    // Scenario 2 (review N9, R4-1): a Fell step that put a staged rack's tree back is undone with the engine's own
+    // RemovePending, and that tree's remembered destination is then put back exactly as it was before Accept (known or
+    // unknown), never the one this Accept tried.
+    private static void UndoSteps(MultiAreaContinuation session, List<ExtendStep> done,
+        IReadOnlyDictionary<(string AreaId, string TreeId), (string Reason, FellingDisposition Disposition)?> rememberedBefore)
     {
         for (int i = done.Count - 1; i >= 0; i--)
         {
             var step = done[i];
             var fence = FenceOf(session.ReadView());
-            _ = step.Kind switch
+            switch (step.Kind)
             {
-                ExtendStepKind.Crop => session.UnmarkCrop(fence, step.AreaId, step.TreeId),
-                ExtendStepKind.Habitat => session.UnmarkHabitat(fence, step.AreaId, step.TreeId),
-                _ when unknownRackTrees.Contains((step.AreaId, step.TreeId)) => session.RemovePending(fence, step.AreaId, step.TreeId),
-                _ => session.RemoveFellOrder(fence, step.AreaId, step.TreeId),
-            };
+                case ExtendStepKind.Crop: session.UnmarkCrop(fence, step.AreaId, step.TreeId); break;
+                case ExtendStepKind.Habitat: session.UnmarkHabitat(fence, step.AreaId, step.TreeId); break;
+                default:
+                    if (rememberedBefore.TryGetValue((step.AreaId, step.TreeId), out var before))
+                    {
+                        session.RemovePending(fence, step.AreaId, step.TreeId);
+                        session.RestoreRememberedChoice(step.AreaId, step.TreeId, before);
+                    }
+                    else session.RemoveFellOrder(fence, step.AreaId, step.TreeId);
+                    break;
+            }
         }
     }
 

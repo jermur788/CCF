@@ -56,6 +56,34 @@ internal sealed partial class MultiAreaContinuation
 
     private void ForgetRackChoice(string areaId, string treeId) => rackOrderChoicesOut.Remove((areaId, treeId));
 
+    /// <summary>Extend Treatment rollback (review R4-1): what is remembered now for every tree the staged draft extraction rack
+    /// would take back (null = unknown). Read before Accept writes anything, and given back by <see cref="RestoreRememberedChoice"/>
+    /// so a refused Accept leaves each tree's remembered destination exactly as it was.</summary>
+    internal Dictionary<(string AreaId, string TreeId), (string Reason, FellingDisposition Disposition)?> RememberedReturnableChoices()
+    {
+        lock (sync)
+        {
+            var result = new Dictionary<(string AreaId, string TreeId), (string Reason, FellingDisposition Disposition)?>();
+            // The same conditions as IsReturnableRackTree, so the keys are exactly the trees the choke point would take back.
+            if (IsWorkingMixedForest && root.Approved is null && root.Economy is not null && ReadStagedExtractionRack() is { } staged)
+            {
+                foreach (var t in staged.ReturnableTrees)
+                    result[(t.AreaId, t.TreeId)] = rackOrderChoicesOut.TryGetValue((t.AreaId, t.TreeId), out var entry) ? entry : null;
+            }
+            return result;
+        }
+    }
+
+    /// <summary>Puts back one remembered destination exactly as <see cref="RememberedReturnableChoices"/> read it.</summary>
+    internal void RestoreRememberedChoice(string areaId, string treeId, (string Reason, FellingDisposition Disposition)? entry)
+    {
+        lock (sync)
+        {
+            if (entry is { } known) rackOrderChoicesOut[(areaId, treeId)] = known;
+            else rackOrderChoicesOut.Remove((areaId, treeId));
+        }
+    }
+
     // Caller holds sync. True only on Scenario 2, before approval, for a tree the staged rack would take straight back.
     private bool IsReturnableRackTree(string areaId, string treeId) =>
         IsWorkingMixedForest && root.Approved is null && root.Economy is not null &&
