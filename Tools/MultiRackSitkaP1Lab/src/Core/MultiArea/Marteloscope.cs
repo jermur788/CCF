@@ -7,6 +7,8 @@ namespace SitkaP1.Core;
 // Before checking for close release rivals, CropCandidateSpacing drops stems queued
 // for felling or inside a designated Crop Tree's hard spacing floor, caps tight pockets of candidates, and then promotes the
 // best eligible stem of any patch left uncovered (still pure and read-only).
+// Habitat candidates are a short, spaced shortlist of the strongest habitat features (HabitatCandidateSelection). The Crop rules
+// still exclude every stem with a habitat structure, so a stem that leaves the Habitat shortlist never becomes a Crop candidate.
 
 /// <summary>Timber quality class of one living stem (marteloscope grading, simplified).</summary>
 public enum TimberQualityClass
@@ -115,12 +117,14 @@ internal sealed record MarteloscopeOverride(TimberQualityClass? Quality = null, 
 
 /// <summary>
 /// One area's input to the assessment: its roster, its Crop and Habitat marks and (optionally) the tree IDs in its pending or
-/// approved Fell plan, which are never offered as Crop candidates.
+/// approved Fell plan, which are never offered as Crop or Habitat candidates. <paramref name="TreeSpecies"/> (optional; a
+/// missing tree is Sitka spruce) only lets the Habitat shortlist recognise broadleaves.
 /// </summary>
 internal sealed record MarteloscopeAreaInput(string AreaId, float AreaHa, IReadOnlyList<AnnualTree> Trees,
     IReadOnlyCollection<string> CropTreeIds, IReadOnlyCollection<string> HabitatTreeIds,
     IReadOnlyCollection<string>? FellQueuedTreeIds = null,
-    IReadOnlyDictionary<string, string>? StartingForms = null);
+    IReadOnlyDictionary<string, string>? StartingForms = null,
+    IReadOnlyDictionary<string, string>? TreeSpecies = null);
 
 /// <summary>The derived marteloscope read-out of one living stem, with the measures the rules used.</summary>
 internal sealed record MarteloscopeTreeAssessment(
@@ -165,7 +169,7 @@ internal sealed record MarteloscopeStandAssessment(
     internal IReadOnlyList<MarteloscopeTreeAssessment> CropCandidates =>
         Array.AsReadOnly(Trees.Where(row => row.IsCropCandidate).ToArray());
 
-    /// <summary>R3 habitat candidates (ordinal by tree ID).</summary>
+    /// <summary>Habitat candidates: designated Habitat Trees with a habitat structure plus the automatic shortlist (ordinal by tree ID).</summary>
     internal IReadOnlyList<MarteloscopeTreeAssessment> HabitatCandidates =>
         Array.AsReadOnly(Trees.Where(row => row.IsHabitatCandidate).ToArray());
 }
@@ -192,7 +196,10 @@ internal static class MarteloscopeRules
     /// <item>Crop candidate, base eligibility: DBH ≥ the DBH of the ceil(0.20·n)-th largest stem (inclusive), vigor Dominant
     /// or CoDominant and ClassA. The final flag then goes through <see cref="CropCandidateSpacing.Select"/>: a designated Crop
     /// Tree keeps its base flag. Exclude Fell and Habitat stems, protect marked spacing and prefer stronger local stems.
-    /// Cap the best pockets, then cover radial gaps and empty runs along each rack. Habitat candidate: ClassC or structural defect, except close release rivals.</item>
+    /// Cap the best pockets, then cover radial gaps and empty runs along each rack.</item>
+    /// <item>Habitat candidate: a designated Habitat Tree with ClassC or a structural defect (unchanged), or a stem on the
+    /// automatic shortlist of <see cref="HabitatCandidateSelection.Select"/>: strong habitat features, not a close release
+    /// rival, at most three per rack (designated Habitat Trees included) and at least 10 m apart across all racks.</item>
     /// </list>
     /// All thresholds are [GAMEPLAY CALIBRATION] (see <see cref="MarteloscopeCalibration"/> and
     /// <see cref="CropCandidateSpacingCalibration"/>). Medians are of the living stems (mean of the two middle values for an
@@ -211,7 +218,7 @@ internal static class MarteloscopeRules
     {
         ArgumentNullException.ThrowIfNull(areas);
         double areaHa = 0.0;
-        var rows = new List<(string AreaId, AnnualTree Tree, bool Crop, bool Habitat, string? Form)>();
+        var rows = new List<(string AreaId, AnnualTree Tree, bool Crop, bool Habitat, string? Form, bool Broadleaf)>();
         var fellQueued = new HashSet<string>(StringComparer.Ordinal);
         foreach (var area in areas)
         {
@@ -222,7 +229,8 @@ internal static class MarteloscopeRules
             {
                 if (!tree.IsLiving) continue;
                 rows.Add((area.AreaId, tree, crop.Contains(tree.TreeId), habitat.Contains(tree.TreeId),
-                    area.StartingForms?.GetValueOrDefault(tree.TreeId)));
+                    area.StartingForms?.GetValueOrDefault(tree.TreeId),
+                    HabitatCandidateSelection.IsBroadleafSpecies(area.TreeSpecies?.GetValueOrDefault(tree.TreeId))));
             }
             if (area.FellQueuedTreeIds is not null) fellQueued.UnionWith(area.FellQueuedTreeIds);
         }
@@ -263,9 +271,10 @@ internal static class MarteloscopeRules
 
         var result = new MarteloscopeTreeAssessment[n];
         var cropStems = new CropCandidateStem[n];
+        var habitatStructure = new bool[n];
         for (int i = 0; i < n; i++)
         {
-            var (areaId, tree, isCrop, isHabitat, startingForm) = rows[i];
+            var (areaId, tree, isCrop, isHabitat, startingForm, _) = rows[i];
             double relH = topHeight > 0.0 ? tree.HeightM / topHeight : 0.0;
             double ciRatio = medianCi > 0.0 ? ci[i] / medianCi : 0.0;
             double slenderRatio = medianSlender > 0.0 ? slender[i] / medianSlender : 0.0;
@@ -287,11 +296,13 @@ internal static class MarteloscopeRules
             }
             bool cropEligible = tree.DbhCm >= cropMinDbh &&
                 (vigor == CrownVigor.Dominant || vigor == CrownVigor.CoDominant) && quality == TimberQualityClass.ClassA;
-            bool habitatCandidate = quality == TimberQualityClass.ClassC || DefectNotes.IsHabitatStructure(note);
+            // A habitat structure keeps a stem out of Crop advice whether or not it makes the shortlist below.
+            habitatStructure[i] = quality == TimberQualityClass.ClassC || DefectNotes.IsHabitatStructure(note);
             result[i] = new MarteloscopeTreeAssessment(areaId, tree.TreeId, tree.DbhCm, tree.HeightM, tree.AgeYears, relH,
-                spread[i], slender[i], ci[i], rank[i] + 1, vigor, quality, note, isCrop, isHabitat, cropEligible, habitatCandidate);
+                spread[i], slender[i], ci[i], rank[i] + 1, vigor, quality, note, isCrop, isHabitat, cropEligible,
+                isHabitat && habitatStructure[i]);
             cropStems[i] = new CropCandidateStem(tree.TreeId, tree.XM, tree.ZM, tree.DbhCm, vigor, cropEligible, isCrop,
-                quality, fellQueued.Contains(tree.TreeId), isHabitat || habitatCandidate, areaId);
+                quality, fellQueued.Contains(tree.TreeId), isHabitat || habitatStructure[i], areaId);
         }
 
         // Store the final Core advice on each row. The Working Mixed Forest guide also filters for display.
@@ -302,7 +313,14 @@ internal static class MarteloscopeRules
             if (result[i].IsCropCandidate != isCandidate)
                 result[i] = result[i] with { IsCropCandidate = isCandidate };
         }
-        ClearReleaseRivals(result, cropStems);
+        var rivals = ReleaseRivals(result, cropStems);
+        var shortlist = HabitatCandidateSelection.Select(Enumerable.Range(0, n).Select(i => new HabitatCandidateStem(
+            result[i].TreeId, result[i].AreaId, rows[i].Tree.XM, rows[i].Tree.ZM, result[i].DefectNote, result[i].DbhRank, n,
+            rows[i].Broadleaf, result[i].IsHabitatTree, result[i].IsCropTree, cropStems[i].IsQueuedForFell,
+            rivals.Contains(i))).ToArray()).ToHashSet(StringComparer.Ordinal);
+        for (int i = 0; i < n; i++)
+            if (shortlist.Contains(result[i].TreeId))
+                result[i] = result[i] with { IsHabitatCandidate = true };
         return (new MarteloscopeStandAssessment(n, topHeight, topCount, medianCi, medianSlender, medianSpread, cropMinDbh,
             Array.AsReadOnly(result)), selection);
     }
@@ -310,9 +328,10 @@ internal static class MarteloscopeRules
     internal const double HabitatClearanceM = 3.5;
 
     // [GAMEPLAY CALIBRATION] Match the inspector's rack-local 8 m report and its float Hegyi ranking.
-    // Only the automatic recommendation changes. A player designation always takes precedence.
-    private static void ClearReleaseRivals(MarteloscopeTreeAssessment[] rows, CropCandidateStem[] stems)
+    // Only the automatic recommendation changes: a rival is never shortlisted. A player designation always takes precedence.
+    private static HashSet<int> ReleaseRivals(MarteloscopeTreeAssessment[] rows, CropCandidateStem[] stems)
     {
+        var cleared = new HashSet<int>();
         foreach (var rack in Enumerable.Range(0, rows.Length).GroupBy(i => rows[i].AreaId))
         {
             var rivals = rack.Where(i => rows[i] is
@@ -342,10 +361,11 @@ internal static class MarteloscopeRules
                 {
                     int j = n.Index; // rows are ordinal by tree ID
                     if (rivals.Contains(j) && n.Distance <= HabitatClearanceM && rows[j].HeightM >= focal.HeightM - 1f)
-                        rows[j] = rows[j] with { IsHabitatCandidate = false };
+                        cleared.Add(j);
                 }
             }
         }
+        return cleared;
     }
 
     /// <summary>The R1 vigor rule (see <see cref="Assess"/>).</summary>
