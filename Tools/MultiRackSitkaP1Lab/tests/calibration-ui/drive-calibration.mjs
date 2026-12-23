@@ -8,7 +8,8 @@
 //
 // Usage (after `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release`):
 //   TMPDIR=<short dir> node tests/calibration-ui/drive-calibration.mjs [--out <dir>] [--shots <dir>] [--sizes 1920x1080,1280x720]
-// --shots receives only the three hand-off screenshots; --out receives every step screenshot.
+// --shots receives only the Phase 2 hand-off screenshots (What-If on Scenario 1, the mixed stand's inspector and Compare, the
+// Crop → Habitat replacement banner) at every size; --out receives every step screenshot.
 'use strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
@@ -101,7 +102,8 @@ async function launchChromium(width, height) {
 const MUST_FIT = ['#stand-select', '#mode-crop', '#mode-habitat', '#mode-extend', '#reset-stand', '#save-casebook', '#map',
   '#zoom-in', '#zoom-out', '#zoom-fit', '[data-mark="crop"]', '[data-mark="habitat"]', '[data-mark="fell"]', '[data-mark="clear"]',
   '#compare-with', '[data-tag="should-be-crop"]', '[data-tag="should-not-be-crop"]', '[data-tag="should-be-habitat"]', '#tag-note',
-  '#map-key', '.inspector-tabs', '#chat-model', '#chat-badge', '#live-context', '#chat-input', '#chat-send', '#copy-bundle', '#clear-chat'];
+  '#map-key', '.inspector-tabs', '#chat-model', '#chat-badge', '#live-context', '#chat-input', '#chat-send', '#copy-bundle', '#clear-chat',
+  '#whatif-toggle', '#whatif-reset', '#species-key'];
 
 async function runSize(width, height) {
   label = `${width}x${height}`;
@@ -205,11 +207,13 @@ async function runSize(width, height) {
         const counts = await evaluate(`({ crowns: document.querySelectorAll('circle.crown').length, racks: document.querySelectorAll('.rack-shape').length,
           strips: document.querySelectorAll('.strip-shape').length, crop: document.querySelectorAll('#map .ring-crop-cand').length,
           habitat: document.querySelectorAll('#map .ring-habitat-cand').length, key: document.querySelectorAll('#map-key .key-item').length })`);
-        check(counts.crowns === 246 && counts.racks === 2 && counts.strips >= 1 && counts.crop === 56 && counts.habitat === 0 && counts.key === 6,
-          'map: 246 crowns, 2 racks, the extraction rack, 56 Crop candidate rings, a six-entry key', counts);
+        check(counts.crowns === 246 && counts.racks === 2 && counts.strips >= 1 && counts.crop === 56 && counts.habitat === 0 && counts.key === 7,
+          'map: 246 crowns, 2 racks, the extraction rack, 56 Crop candidate rings, a seven-entry key', counts);
         const keyText = await text('#map-key');
-        check(['Retained Crop', 'Retained Habitat', 'Pending Fell', 'Crop Candidates', 'Habitat Candidates', 'Extend Proposals'].every((k) => keyText.includes(k)),
-          'key names all six ring types', keyText);
+        check(['Retained Crop', 'Retained Habitat', 'Pending Fell', 'Crop Candidates', 'Habitat Candidates', 'Extend Proposals', 'What-If entered'].every((k) => keyText.includes(k)),
+          'key names all seven ring types', keyText);
+        check(/Species:\s*Sitka spruce \(246\)/.test(await text('#species-key')) && (await evaluate(`document.getElementById('sandbox-banner').hidden`)),
+          'species legend: Sitka spruce (246); no sandbox banner at the live rules');
         const badge = await text('#chat-badge');
         check(badge === 'MOCK' && (await evaluate(`[...document.querySelectorAll('#chat-model option:not([disabled])')].map((o) => o.value).join()`)) === 'mock|mock-echo',
           'chat: only the server allow-list is offered (test mock here)', badge);
@@ -229,7 +233,7 @@ async function runSize(width, height) {
         const cropVerdict = await text('#panel-compare [data-mode="Crop"]');
         check(/No winner \(main difference: dbh\)/.test(cropVerdict) && /2\.33 m apart/.test(await text('#panel-compare')),
           'compare: fresh R1-78 vs R1-85 — no winner, main difference dbh, 2.33 m apart', cropVerdict);
-        await shot('compare', width === 1280);
+        await shot('compare');
 
         // Select R1-85 and Mark Crop → What just changed.
         await clickTree('MA-A-0085');
@@ -242,7 +246,7 @@ async function runSize(width, height) {
         check((await evaluate(`document.querySelectorAll('#map .ring-crop-mark').length`)) === 1 && (await evaluate(`document.querySelectorAll('#map .ring-crop-cand').length`)) === 55,
           'map: one Retained Crop ring, 55 Crop candidate rings');
         await fits('after Mark Crop (banner open)');
-        await shot('crop-mark-delta', width === 1920);
+        await shot('crop-mark-delta');
 
         // Compare with… R1-78 (button flow) → floor.
         await clickTree('MA-A-0078');
@@ -310,7 +314,7 @@ async function runSize(width, height) {
           'chat: the reply proves the live context (selected R1-84) and the honesty instruction arrived; secret scrubbed', thread.slice(0, 300));
         check(/selected R1-84/.test(await text('#live-text')) && /comparing R1-78 vs R1-85/.test(await text('#live-text')), 'live context indicator current');
         await fits('extend mode with a chat reply');
-        await shot('extend-chat', width === 1920);
+        await shot('extend-chat');
 
         // Copy Context Bundle (clipboard or the copy dialog), then Clear Chat.
         await cdp.send('Browser.grantPermissions', { origin: new URL(baseUrl).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => {});
@@ -343,6 +347,8 @@ async function runSize(width, height) {
         check(leftover.length === 0, 'Reset Stand clears every mark on the map', { leftover, banner: await text('#banner-headline') });
         await fits('after reset');
 
+        await phaseTwo({ evaluate, waitFor, click, clickTree, text, shot, fits, mouse, cdp, type, errors });
+
         check(errors.length === 0, 'zero console / CSP / 404 / 5xx / network errors', errors);
       } finally {
         await stop();
@@ -363,6 +369,160 @@ async function runSize(width, height) {
     rmSync(casebook, { recursive: true, force: true });
     rmSync(emptyBin, { recursive: true, force: true });
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------- Phase 2
+async function phaseTwo({ evaluate, waitFor, click, clickTree, text, shot, fits, cdp, type, errors }) {
+  const visible = (sel) => evaluate(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return Boolean(e) && !e.hidden && e.getClientRects().length > 0; })()`);
+  const count = (sel) => evaluate(`document.querySelectorAll(${JSON.stringify(sel)}).length`);
+  const inspected = (labelText) => waitFor(`/^${labelText} — /.test((document.getElementById('inspect-title') || {}).textContent || '')`, labelText + ' inspected');
+  const serverContext = () => evaluate(`fetch('api/calibration/context', { headers: { Accept: 'application/json' } }).then((r) => r.json())`);
+
+  // Parked limit 1: Habitat replacing a Crop mark is said in the status, the change banner and What changed.
+  await click('#mode-crop');
+  await clickTree('MA-A-0085');
+  await inspected('R1-85');
+  await click('[data-mark="crop"]');
+  await waitFor(`/Marked R1-85 as a Crop Tree/.test(document.getElementById('banner-title').textContent)`, 'Crop mark banner');
+  await click('[data-mark="habitat"]');
+  const replaced = 'Marked R1-85 as a Habitat Tree (replaced its Crop Tree mark)';
+  await waitFor(`document.getElementById('banner-title').textContent.includes(${JSON.stringify(replaced)})`, 'replacement banner');
+  await click('.inspector-tab[data-panel="log"]');
+  check((await text('#status')).includes(replaced) && (await text('#log-latest')).includes(replaced) &&
+    (await count('#map .ring-crop-mark')) === 0 && (await count('#map .ring-habitat-mark')) === 1,
+  'replace: status, change banner and What changed all say Habitat replaced the Crop mark', await text('#status'));
+  await fits('Crop → Habitat replacement banner');
+  await shot('p2-crop-to-habitat-banner', true);
+  await click('[data-mark="crop"]');
+  await waitFor(`document.getElementById('banner-title').textContent.includes('Marked R1-85 as a Crop Tree (replaced its Habitat Tree mark)')`, 'reverse replacement banner');
+  check(true, 'replace: Crop replacing a Habitat mark is said too');
+  await click('[data-mark="fell"]');
+  await waitFor(`document.getElementById('status').classList.contains('error')`, 'Fell on a Crop Tree refused');
+  check(/retained|Crop Tree/i.test(await text('#status')) && (await count('#map .fell-cross')) === 0,
+    'replace: Pending Fell on a retained Crop Tree is refused with a message, no silent replacement', await text('#status'));
+  // That refusal is the one expected HTTP 409 of this run (its network log lines); any other error still fails the run.
+  const expected = errors.filter((e) => /^http 409 .*\/api\/calibration\/mark$/.test(e) || /^log network Failed to load resource: the server responded with a status of 409/.test(e));
+  check(expected.length === 2, 'replace: exactly one refused request (409) was logged for it', expected);
+  for (const e of expected) errors.splice(errors.indexOf(e), 1);
+  await click('#reset-stand');
+  await waitFor(`/Reset Stand/.test(document.getElementById('banner-headline').textContent)`, 'reset before reload');
+
+  // Parked limit 2: after a reload the page, the toolbar and the chat context name the same selected tree.
+  await clickTree('MA-A-0078');
+  await inspected('R1-78');
+  await clickTree('MA-A-0085', 8);
+  await waitFor(`(document.getElementById('compare-title') || {}).textContent === 'R1-78 vs R1-85'`, 'pair before reload');
+  await cdp.send('Page.reload', { ignoreCache: true });
+  await waitFor(`document.body.getAttribute('data-ready') === 'true'`, 'page ready after reload');
+  await waitFor(`(document.getElementById('toolbar-tree') || {}).textContent === 'R1-78'`, 'selection restored after reload');
+  const ctxAfterReload = await serverContext();
+  check((await text('#inspect-title')).startsWith('R1-78') && /selected R1-78/.test(await text('#live-text')) &&
+    /comparing R1-78 vs R1-85/.test(await text('#live-text')) && (await text('#compare-title')) === 'R1-78 vs R1-85' &&
+    ctxAfterReload.context.includes('## Selected tree R1-78'),
+  'reload: inspector, toolbar, live indicator and the server chat context all name R1-78 (pair kept)');
+  await clickTree('MA-A-0079');
+  await inspected('R1-79');
+  await type('#chat-input', 'Which tree am I looking at?');
+  await click('#chat-send');
+  await waitFor(`/MOCK REPLY/.test(document.getElementById('chat-thread').textContent)`, 'mock reply after reload');
+  check(/## Selected tree R1-79/.test(await text('#chat-thread')) && !/## Selected tree R1-78/.test(await text('#chat-thread')),
+    'reload: the chat context follows the selection made after the reload (no stale tree)');
+  await click('#clear-chat');
+
+  // What-If sliders: server-defined, debounced, out-of-order replies discarded, map/counts/explanations/vs-live updated.
+  await click('#whatif-toggle');
+  await waitFor(`!document.getElementById('panel-whatif').hidden`, 'What-If tab open');
+  const sliders = await evaluate(`[...document.querySelectorAll('#whatif-sliders input[type=range]')].map((e) => [e.dataset.key, e.min, e.max, e.step, e.value])`);
+  check(sliders.length === 4 && JSON.stringify(sliders[0]) === JSON.stringify(['coverageRadiusM', '4', '10', '0.5', '7']),
+    'what-if: four sliders with the server ranges, steps and live values', sliders);
+  const requests = [];
+  cdp.on((m) => { if (m.method === 'Network.requestWillBeSent' && /api\/calibration\/tuning/.test(m.params.request.url)) requests.push(m.params.request.postData); });
+  // A drag: six quick input events inside the debounce window → one request.
+  await evaluate(`(async () => { const e = document.getElementById('whatif-coverageRadiusM');
+    for (const v of [6.5, 6, 5.5, 5, 4.5, 4]) { e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((r) => setTimeout(r, 25)); } })()`);
+  await waitFor(`/Crop candidates 66 vs 56/.test((document.getElementById('whatif-vs-headline') || {}).textContent || '')`, 'vs-live headline for 4 m');
+  check(requests.length === 1 && JSON.parse(requests[0]).values.coverageRadiusM === 4, 'what-if: a quick drag sends one debounced request', requests);
+  check((await visible('#sandbox-banner')) && (await text('#sandbox-banner')) === 'What-If Sandbox active — live game rules are unchanged' &&
+    (await count('#map .ring-crop-cand')) === 66 && (await count('#map [data-whatif="entered"]')) === 16 && (await count('#map [data-whatif="left"]')) === 6 &&
+    (await text('#whatif-coverageRadiusM-value')) === '4.0 m' && /Live rule: 7\.0 m/.test(await text('#whatif-coverageRadiusM-live')),
+  'what-if: banner, 66 Crop candidate rings, 16 entered and 6 left rings, active and live values shown',
+    { rings: await count('#map .ring-crop-cand'), in: await count('#map [data-whatif="entered"]'), out: await count('#map [data-whatif="left"]') });
+  check(/R1-79/.test(await text('#inspect-title')) && /fallback radius 4\.0 m \(live rule 7\.0 m\)/.test(await text('#panel-tree [data-gate="what-if"]')),
+    'what-if: the open explanation was re-read under the active values');
+  // Click the first tree in the "entered" list: its explanation states the active radius.
+  await evaluate(`(() => { const d = document.querySelector('.vs-in'); d.open = true; d.querySelector('button.link').click(); })()`);
+  await waitFor(`Boolean(document.querySelector('#panel-tree [data-gate="radial"]'))`, 'entered tree inspected');
+  const radial = await text('#panel-tree [data-gate="radial"]');
+  check(/4 m/.test(radial) && !/within 7 m/.test(radial), 'what-if: an entered tree’s radial gate cites the 4 m radius, never 7 m', radial);
+  const ctxTuned = await serverContext();
+  check(ctxTuned.context.includes('radial fallback radius 4.0 m (live rule 7.0 m)') && ctxTuned.live.whatIf === true,
+    'what-if: the chat context carries the active value and its live value');
+  // Out of order: the first reply is held back by the page's fetch, the second answers first; the late reply is discarded.
+  await evaluate(`(() => { const real = window.fetch; let held = false; window.fetch = (url, init) => {
+    const p = real(url, init); if (!held && String(url).includes('api/calibration/tuning')) { held = true; return p.then((r) => new Promise((ok) => setTimeout(() => ok(r), 1500))); }
+    return p; }; })()`);
+  await evaluate(`(() => { const e = document.getElementById('whatif-coverageRadiusM'); e.value = '5'; e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await new Promise((r) => setTimeout(r, 450));
+  await evaluate(`(() => { const e = document.getElementById('whatif-coverageRadiusM'); e.value = '9'; e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await new Promise((r) => setTimeout(r, 2500));
+  const finalVs = await serverContext();
+  check((await text('#whatif-coverageRadiusM-value')) === '9.0 m' && (await evaluate(`document.getElementById('whatif-coverageRadiusM').value`)) === '9' &&
+    finalVs.context.includes('fallback radius 9.0 m (live rule 7.0 m)'),
+  'what-if: a late reply for 5 m arriving after the 9 m reply is discarded; page and server agree on 9 m', await text('#whatif-coverageRadiusM-value'));
+  await evaluate(`(() => { const e = document.getElementById('whatif-coverageRadiusM'); e.value = '4'; e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await waitFor(`/Crop candidates 66 vs 56/.test((document.getElementById('whatif-vs-headline') || {}).textContent || '')`, 'back to 4 m');
+  await click('.inspector-tab[data-panel="whatif"]');
+  await evaluate(`(() => { for (const d of document.querySelectorAll('.vs-list')) d.open = true; })()`);
+  check((await visible('#whatif-sliders')) && (await text('#whatif-state')).includes('vs live: Crop 66 vs 56 (+16 −6)'),
+    'what-if: the What-If tab shows the sliders; the header above the map shows the vs-live counts', await text('#whatif-state'));
+  await fits('What-If active on Scenario 1');
+  await shot('p2-whatif-scenario1', true);
+  await click('#whatif-reset');
+  await waitFor(`document.getElementById('sandbox-banner').hidden`, 'Reset to Live Rules');
+  check((await count('#map .ring-crop-cand')) === 56 && (await count('#map [data-whatif]')) === 0 &&
+    (await evaluate(`document.getElementById('whatif-coverageRadiusM').value`)) === '7' && (await evaluate(`document.getElementById('whatif-reset').disabled`)),
+  'what-if: Reset to Live Rules restores 56 rings, removes the vs-live rings and the banner, slider back at 7 m');
+
+  // Stand switch (Scenario 2) with a slider moved: marks/selection/compare reset, What-If values kept, species shown.
+  await evaluate(`(() => { const e = document.getElementById('whatif-habitatMaxPerRack'); e.value = '2'; e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await waitFor(`!document.getElementById('sandbox-banner').hidden`, 'habitat cap moved');
+  await evaluate(`(() => { const s = document.getElementById('stand-select'); s.value = 'scenario2-working-mixed-forest'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await waitFor(`document.querySelectorAll('circle.crown').length === 720`, 'Scenario 2 drawn');
+  const species = await evaluate(`[...document.querySelectorAll('#species-key .species-item')].map((e) => e.textContent)`);
+  const crownSpecies = await evaluate(`[...new Set([...document.querySelectorAll('circle.crown')].map((c) => c.getAttribute('data-species')))].sort()`);
+  const fills = await evaluate(`[...new Set(['sitka-spruce','scots-pine','sessile-oak','beech'].map((s) => getComputedStyle(document.querySelector('circle.crown[data-species="' + s + '"]')).fill))].length`);
+  check(species.join('|') === 'Sitka spruce (356)|Scots pine (139)|European beech (113)|Sessile oak (112)' &&
+    crownSpecies.join() === 'beech,scots-pine,sessile-oak,sitka-spruce' && fills === 4 && (await count('.rack-shape')) === 3,
+  'stand switch: 720 crowns in 3 racks, four species in four distinct crown colours with a counted legend', { species, crownSpecies, fills });
+  check((await text('#toolbar-tree')) === 'No tree selected' && /Compare two trees/.test(await text('#panel-compare')) &&
+    (await visible('#sandbox-banner')) && /Live context: Scenario 2/.test(await text('#live-text')) && /no tree selected/.test(await text('#live-text')),
+  'stand switch: selection and comparison reset, What-If values kept (banner), live context follows the stand');
+  const pickable = (speciesId) => evaluate(`(() => {
+    for (const c of document.querySelectorAll('circle.crown[data-species="${speciesId}"]')) {
+      const r = c.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      if (document.elementFromPoint(x, y) === c) return c.getAttribute('data-tree');
+    } return null; })()`);
+  const oak = await pickable('sessile-oak');
+  const pine = await pickable('scots-pine');
+  await clickTree(oak);
+  await waitFor(`/Sessile oak/.test((document.querySelector('#panel-tree table.facts') || {}).textContent || '')`, 'oak inspected');
+  check(/Sessile oak: /.test(await text('#panel-tree [data-gate="form"]')),
+  'mixed stand: the inspector shows the species in the facts and the form gate', await text('#panel-tree [data-gate="form"]'));
+  await fits('Scenario 2 with the inspector');
+  await shot('p2-mixed-stand-inspector', true);
+  await clickTree(pine, 8);
+  await waitFor(`/ vs /.test((document.getElementById('compare-title') || {}).textContent || '')`, 'oak vs pine compared');
+  const speciesRow = await evaluate(`[...document.querySelectorAll('#panel-compare tr')].map((r) => r.textContent).find((t) => t.startsWith('Species')) || ''`);
+  check(speciesRow === 'SpeciesSessile oakScots pine', 'mixed stand: Compare shows both species', speciesRow);
+  const ctx2 = await serverContext();
+  const oakLabel = (await text('#compare-title')).split(' vs ')[0];
+  check(ctx2.context.includes('Stand: scenario2-working-mixed-forest') && ctx2.context.includes('## Selected tree ' + oakLabel) &&
+    ctx2.context.includes('species Sessile oak') && ctx2.context.includes('Habitat strictness: per-rack cap 2 trees (live rule 3 trees)'),
+  'mixed stand: the chat context names the stand, the selected oak and the kept What-If value');
+  await fits('Scenario 2 with Compare');
+  await shot('p2-mixed-stand-compare', true);
+  await click('#whatif-reset');
+  await waitFor(`document.getElementById('sandbox-banner').hidden`, 'Reset to Live Rules on Scenario 2');
 }
 
 const started = Date.now();

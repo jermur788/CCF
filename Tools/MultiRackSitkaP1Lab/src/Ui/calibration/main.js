@@ -97,7 +97,8 @@ function showPanel(name) {
   for (const tab of document.querySelectorAll('.inspector-tab')) {
     tab.setAttribute('aria-selected', String(tab.getAttribute('data-panel') === name));
   }
-  for (const id of ['tree', 'compare', 'extend', 'log', 'tags']) byId('panel-' + id).hidden = id !== name;
+  for (const id of ['tree', 'compare', 'extend', 'log', 'tags', 'whatif']) byId('panel-' + id).hidden = id !== name;
+  byId('whatif-toggle').setAttribute('aria-expanded', String(name === 'whatif'));
 }
 
 function renderTreePanel() {
@@ -312,7 +313,10 @@ async function applyTuning(state) {
 
 async function start() {
   wire();
-  initWhatIf({ onState: applyTuning, onError: fail, onPick: (id) => void pick(id, false) });
+  initWhatIf({
+    onState: applyTuning, onError: fail, onPick: (id) => void pick(id, false),
+    onToggle: () => showPanel(ui.panel === 'whatif' ? (ui.mode === 'extend' ? 'extend' : 'tree') : 'whatif'),
+  });
   renderKey();
   renderTreeEmpty(byId('panel-tree'));
   renderCompareEmpty(byId('panel-compare'));

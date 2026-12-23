@@ -119,7 +119,8 @@ internal sealed record RulesComparison(
     int CropCandidatesLive,
     int HabitatCandidatesWhatIf,
     int HabitatCandidatesLive,
-    IReadOnlyList<DeltaEntry> Entries);
+    IReadOnlyList<DeltaEntry> Entries,
+    string Short = "");
 
 /// <summary>One species of the stand for the map legend.</summary>
 internal sealed record CalibrationSpeciesCount(string SpeciesId, string Name, int LivingCount);

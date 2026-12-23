@@ -189,7 +189,7 @@ details > summary { cursor: pointer; color: var(--accent); margin: 8px 0 4px; }
   flex: 0 0 auto; margin: 0; padding: 4px 10px; background: #4a3a12; color: #ffe39a; border-bottom: 1px solid #b08a2e;
   font-weight: 600; text-align: center;
 }
-.whatif { flex: 0 0 auto; background: var(--panel); border-bottom: 1px solid var(--line); padding: 4px 8px; max-height: 46%; overflow-y: auto; overflow-x: hidden; }
+.whatif { flex: 0 0 auto; background: var(--panel); border-bottom: 1px solid var(--line); padding: 4px 8px; }
 .whatif.active { background: #2a2614; }
 .whatif-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .whatif-toggle::before { content: "▸ "; }
@@ -199,17 +199,18 @@ details > summary { cursor: pointer; color: var(--accent); margin: 8px 0 4px; }
 .btn-reset-live { background: #5a4214; border-color: #c89a3a; font-weight: 600; }
 .btn-reset-live:disabled { background: var(--panel-2); border-color: var(--line); font-weight: normal; }
 .whatif[data-busy="true"] .whatif-state::after { content: " · recalculating…"; }
-.whatif-intro, .whatif-extend { margin: 4px 0; font-size: 12px; }
-.whatif-sliders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; }
-@media (max-width: 1400px) { .whatif-sliders { grid-template-columns: minmax(0, 1fr); } }
+.whatif-intro, .whatif-extend { margin: 3px 0; font-size: 12px; }
+
+.whatif-sliders { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .slider { min-width: 0; border-left: 3px solid transparent; padding-left: 6px; }
 .slider.moved { border-left-color: #ffe39a; }
-.slider-label { display: block; font-size: 12px; font-weight: 600; }
+.slider-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.slider-label { flex: 1 1 auto; min-width: 0; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
 .slider-row { display: flex; align-items: center; gap: 8px; }
-.slider-row input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }
-.slider-value { flex: 0 0 auto; min-width: 72px; text-align: right; font-variant-numeric: tabular-nums; }
+.slider-row input[type="range"] { flex: 1 1 auto; min-width: 0; margin: 1px 0 3px; accent-color: var(--accent); }
+.slider-value { flex: 0 0 auto; text-align: right; font-variant-numeric: tabular-nums; }
 .slider.moved .slider-value { color: #ffe39a; font-weight: 600; }
-.slider-live, .slider-effect { font-size: 11px; overflow-wrap: anywhere; }
+.slider-live { flex: 0 0 auto; font-size: 11px; white-space: nowrap; }
 .whatif-vs h3 { margin: 6px 0 2px; font-size: 13px; }
 .whatif-vs p { margin: 2px 0; overflow-wrap: anywhere; }
 .vs-list summary { cursor: pointer; }

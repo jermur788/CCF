@@ -177,8 +177,8 @@ async function phaseTwo(http, fenceOf, casebookDir) {
   await http('api/calibration/mark', { action: 'fell', treeId: 'R1-84' });
   const ctx = (await http('api/calibration/context')).payload;
   ok(ctx.context.includes('What-If Sandbox active — live game rules are unchanged') &&
-    ctx.context.includes('Crop Tree spacing: radial fallback coverage radius 4.0 m (live rule 7.0 m)') &&
-    ctx.context.includes('Habitat Tree strictness: per-rack cap 2 trees (live rule 3 trees)') &&
+    ctx.context.includes('Crop Tree spacing: radial fallback radius 4.0 m (live rule 7.0 m)') &&
+    ctx.context.includes('Habitat strictness: per-rack cap 2 trees (live rule 3 trees)') &&
     ctx.context.includes('where no Crop Tree or candidate is within 4.0 m') && ctx.context.includes('already holds 2 (checked first)') &&
     ctx.context.includes('What-If rules vs live rules at the same marks') && ctx.live.whatIf === true && ctx.bundle.includes(ctx.context),
   'what-if: the chat context and the bundle carry the active values with their live values and the vs-live comparison');
@@ -188,7 +188,7 @@ async function phaseTwo(http, fenceOf, casebookDir) {
   const savedMd = await readFile(join(casebookDir, cb.markdownFile), 'utf8');
   ok(saved.whatIf.active === true && saved.whatIf.moved.length === 2 && saved.whatIf.vsLiveRules.active === true &&
     saved.whatIf.sliders.find((x) => x.key === 'coverageRadiusM').value === 4 && savedMd.includes('## What-If sandbox') &&
-    savedMd.includes('radial fallback coverage radius 4.0 m (live rule 7.0 m)'),
+    savedMd.includes('radial fallback radius 4.0 m (live rule 7.0 m)'),
   'what-if: the casebook JSON and Markdown record the active values, live values and the vs-live comparison');
   await tuning({}, ++seq, 'api-test');
   const liveExtend = JSON.stringify((await http('api/calibration/extend')).payload);

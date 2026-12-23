@@ -82,7 +82,7 @@ internal sealed class CalibrationWorkbench
         if (LiveRules is not { } live)
             return new RulesComparison(false, moved, "Live rules: every What-If slider is at its live value.",
                 Current.CropCandidateIds.Count, Current.CropCandidateIds.Count, Current.HabitatCandidateIds.Count,
-                Current.HabitatCandidateIds.Count, Array.Empty<DeltaEntry>());
+                Current.HabitatCandidateIds.Count, Array.Empty<DeltaEntry>(), "live rules");
         var whatIf = Current;
         var entries = new List<DeltaEntry>();
         void Sets(string set, string kind, IReadOnlyList<string> tuned, IReadOnlyList<string> liveIds, Func<CalibrationEvaluation, string, string> reason)
@@ -106,8 +106,12 @@ internal sealed class CalibrationWorkbench
             F($"Habitat candidates {whatIf.HabitatCandidateIds.Count} vs {live.HabitatCandidateIds.Count} ") +
             F($"({entries.Count(e => e.Set == "Habitat candidates" && e.Change == "entered")} entered, {entries.Count(e => e.Set == "Habitat candidates" && e.Change == "left")} left).") +
             (crop + habitat == 0 ? " The moved values change no candidate on this stand at these marks." : "");
+        int In(string set) => entries.Count(e => e.Set == set && e.Change == "entered");
+        int Out(string set) => entries.Count(e => e.Set == set && e.Change == "left");
+        string shortText = F($"vs live: Crop {whatIf.CropCandidateIds.Count} vs {live.CropCandidateIds.Count} (+{In("Crop candidates")} −{Out("Crop candidates")}), ") +
+            F($"Habitat {whatIf.HabitatCandidateIds.Count} vs {live.HabitatCandidateIds.Count} (+{In("Habitat candidates")} −{Out("Habitat candidates")})");
         return new RulesComparison(true, moved, headline, whatIf.CropCandidateIds.Count, live.CropCandidateIds.Count,
-            whatIf.HabitatCandidateIds.Count, live.HabitatCandidateIds.Count, Array.AsReadOnly(entries.ToArray()));
+            whatIf.HabitatCandidateIds.Count, live.HabitatCandidateIds.Count, Array.AsReadOnly(entries.ToArray()), shortText);
     }
 
     // ------------------------------------------------------------------------------------------------ reads

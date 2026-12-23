@@ -36,12 +36,12 @@ internal static class CalibrationTuningCatalog
     // on that: a stem's stronger neighbour then always lies inside the stem's own coverage radius, as it does with 3.2 m and 7 m.
     internal static readonly IReadOnlyList<CalibrationSliderSpec> Specs = Array.AsReadOnly(new[]
     {
-        new CalibrationSliderSpec(CoverageRadiusM, "Crop Tree spacing: radial fallback coverage radius", "m",
+        new CalibrationSliderSpec(CoverageRadiusM, "Crop Tree spacing: radial fallback radius", "m",
             CropCandidateSpacingCalibration.CoverageRadiusM, 4.0, 10.0, 0.5,
             "CropCandidateSpacingCalibration.CoverageRadiusM",
             "A stem with no Crop Tree or candidate within this distance gets one from the radial fallback (and the unsafe-stem step " +
             "uses the same reach). Smaller means more fallback candidates.", false),
-        new CalibrationSliderSpec(CropTopDbhPercent, "Crop Tree minimum trunk size: base rule DBH cut-off (top % of stems)", "%",
+        new CalibrationSliderSpec(CropTopDbhPercent, "Crop Tree min. trunk size: top % by DBH", "%",
             MarteloscopeCalibration.CropCandidateTopDbhFraction * 100.0, 5.0, 50.0, 1.0,
             "MarteloscopeCalibration.CropCandidateTopDbhFraction",
             "Only stems in this top share by DBH pass the base rule's size check. A larger share lowers the DBH cut.", false),
@@ -50,7 +50,7 @@ internal static class CalibrationTuningCatalog
             "CropCandidateSpacingCalibration.LocalRadiusM",
             "A stem with a clean, vigorous neighbour at least 15% thicker within this distance is out-competed: it is never offered " +
             "itself. A larger reach removes more stems from the pockets and the fallback.", false),
-        new CalibrationSliderSpec(HabitatMaxPerRack, "Habitat Tree strictness: per-rack cap", "trees",
+        new CalibrationSliderSpec(HabitatMaxPerRack, "Habitat strictness: per-rack cap", "trees",
             HabitatCandidateCalibration.MaxPerRack, 1.0, 6.0, 1.0,
             "HabitatCandidateCalibration.MaxPerRack",
             "The Habitat shortlist stops adding candidates to a rack once it holds this many (designated Habitat Trees count). " +
@@ -129,7 +129,7 @@ internal static class CalibrationTuningCatalog
             tuning.IsLive ? "" : Banner, ExtendNote);
     }
 
-    /// <summary>One line per moved slider: "Crop Tree spacing: radial fallback coverage radius 5.5 m (live rule 7.0 m)".</summary>
+    /// <summary>One line per moved slider: "Crop Tree spacing: radial fallback radius 5.5 m (live rule 7.0 m)".</summary>
     internal static IReadOnlyList<string> MovedTexts(CandidateRuleTuning tuning) =>
         Array.AsReadOnly(Specs.Where(s => Math.Abs(ValueOf(tuning, s.Key) - s.Live) > 1e-9)
             .Select(s => s.Label + " " + Text(s.Key, ValueOf(tuning, s.Key)) + " (live rule " + Text(s.Key, s.Live) + ")").ToArray());
