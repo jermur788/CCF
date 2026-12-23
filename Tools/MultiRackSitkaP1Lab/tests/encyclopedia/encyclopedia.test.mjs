@@ -201,10 +201,11 @@ assert.deepEqual(ch1Order, ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-f
 const stepOf = id => CHAPTER1.steps.find(s => s.id === id);
 const cropStep = stepOf('crop');
 assert.doesNotMatch(JSON.stringify(cropStep), /\b(G|Tab)\b|[Hh]alo|[Oo]verlay/);
-assert.match(cropStep.note, /highlighted R1-99.*Tree tab.*Retain as Crop Tree/);
-assert.match(stepOf('habitat').note, /R1-122.*Show Habitat Candidates/);
+// Track B 2026-12-23 (owner): no raw tree IDs in these prompts, and no eye-level cue on a 2D card.
+assert.match(cropStep.note, /highlighted tree.*Tree tab.*Retain as Crop Tree/);
+assert.match(stepOf('habitat').note, /Show Habitat Candidates.*light green ring/);
 assert.match(stepOf('rack1-framework').note, /Show Crop Candidates/);
-assert.match(stepOf('rack2-thinning').note, /Inspect R2-13.*leaders.*side branches/);
+assert.match(stepOf('rack2-thinning').note, /Inspect R2-13.*close up.*two leaders.*can’t judge from above/);
 ok('six focused beats lead into the same combined thinning and review');
 assert.ok(!/10.12 m|10 to 12 m|largest fifth/.test(CHAPTER1.intro + ' ' + CHAPTER1.steps.map((s) => [s.note, s.how, s.why].join(' ')).join(' ')),
   'no 10–12 m spacing or "largest fifth" wording survives in Stage 1');

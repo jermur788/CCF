@@ -77,7 +77,8 @@ await check('I5 Begin Scenario 1 raises the opening veil before the Starting Men
   const main = src('main.js');
   const begin = main.slice(main.indexOf('function onBriefingBegin'), main.indexOf('function onBriefingBegin') + 900);
   assert.ok(begin.indexOf('showOpeningVeil()') > -1 && begin.indexOf('showOpeningVeil()') < begin.indexOf('closeStartMenu'), begin);
-  assert.match(src('multi.html'), /<div id="opening-veil" class="pv opening-veil" hidden>/);
+  // Track B 2026-12-23: the same element is now the page's one loading screen and is visible from the first paint.
+  assert.match(src('multi.html'), /<div id="opening-veil" class="pv opening-veil" data-loading-reason="first-paint" aria-busy="true">/);
 });
 
 await check('I6 Scenario 1 copy: a uniform, even-aged plantation competing for space and light; no "dark" or "closed canopy"', () => {
