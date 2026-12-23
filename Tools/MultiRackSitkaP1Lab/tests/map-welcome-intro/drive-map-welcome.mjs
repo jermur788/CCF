@@ -13,9 +13,15 @@
 //     Restart Scenario 1.
 //   Both: no clipping and no inner scrolling of the card, nothing else on top of its button, and zero console errors,
 //     exceptions, CSP violations, 404s or 5xx.
+//   Refused Restart ("refuse", repair round): desktop app simulated, opening walk returned with no marks. A tree marked on the
+//     map while the welcome is up is not credited to the 3D walk (N-1); the New Woodland question closed after a redraw
+//     leaves the welcome on screen (N-2); a Restart refused by the real server (409, stale fence) and Restarts whose create
+//     gets a server error, a view-too-large reply or no connection (replies made in the page) all leave a usable card
+//     (B-1); a slow but real Restart never shows the welcome before its new walk, and the new walk's welcome follows. The one
+//     409 this route provokes on purpose is the only page problem it allows.
 //
 // Usage (after the Release UI build, from the lab):
-//   CHROMIUM=<chromium> DOTNET=<dotnet> node tests/map-welcome-intro/drive-map-welcome.mjs <evidence-dir> [WxH ...]
+//   CHROMIUM=<chromium> DOTNET=<dotnet> node tests/map-welcome-intro/drive-map-welcome.mjs <evidence-dir> [WxH ...] [--only=refuse]
 //   ... --mutant=broken   the page is served with the welcome never drawn (expected: FAIL)
 //   ... --mutant=twice    the page is served with the button not clearing the stored flag (expected: FAIL)
 // Mutants patch runner.js in flight (CDP Fetch) and run the no-3D route at 1280x720 only. Exit code 0 only when every check
@@ -30,6 +36,7 @@ const args = process.argv.slice(2);
 const output = resolve(args.find((a) => !a.startsWith('--') && !/^\d+x\d+$/.test(a)) || '.');
 const mutant = (args.find((a) => a.startsWith('--mutant=')) || '').slice('--mutant='.length) || null;
 assert.ok([null, 'broken', 'twice'].includes(mutant), 'unknown mutant');
+const only = (args.find((a) => a.startsWith('--only=')) || '').slice('--only='.length) || null; // one route, for a quick re-run
 const sizes = args.filter((a) => /^\d+x\d+$/.test(a));
 const viewports = (mutant ? ['1280x720'] : sizes.length ? sizes : ['1920x1080', '1280x720']).map((v) => v.split('x').map(Number));
 const FORBIDDEN_PORTS = ['33767', '43649', '46593', '34567'];
@@ -360,10 +367,141 @@ async function browserRoute(scratch, width, height, tag) {
   }, (ok, label, detail) => check(ok, label, detail));
 }
 
+// Repair round (B-1, N-1, N-2). Only woodland/new is touched, and only while window.__new is set: 'slow' delays the real request,
+// '500' / 'budget' / 'transport' answer in the page without reaching the server. window.__newLog records each create.
+const NEW_WOODLAND = `(() => { const real = window.fetch; window.__newLog = []; window.fetch = async (u, o) => {
+  if (!String(u).includes('api/multi/woodland/new')) return real(u, o);
+  const mode = window.__new || 'real';
+  try {
+    if (mode === 'transport') throw new TypeError('Failed to fetch');
+    if (mode === '500') return new Response(JSON.stringify({ error: { code: 'ServerError', message: 'test' } }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+    if (mode === 'budget') return new Response(JSON.stringify({ code: 'MultiViewPayloadBudgetExceeded' }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+    if (mode === 'slow') await new Promise((done) => setTimeout(done, 3000));
+    const response = await real(u, o);
+    window.__newLog.push(mode + ':' + response.status);
+    return response;
+  } catch (error) { window.__newLog.push(mode + ':error'); throw error; }
+  finally { if (mode !== 'slow' && mode !== 'real') window.__newLog.push(mode + ':answered'); } }; })();`;
+const REFUSED_409 = /^log: Failed to load resource: the server responded with a status of 409/;
+
+async function refuseRoute(scratch, width, height, tag) {
+  return withServer(scratch, tag, async (url) => {
+    const baseUrl = url.replace(/multi$/, '');
+    assert.ok(!FORBIDDEN_PORTS.includes(new URL(url).port));
+    return withPage(scratch, width, height, tag, url, async (p) => {
+      const t = pageTools(p, baseUrl, url);
+      const seen = async (expr, ms) => { try { await p.wait(expr, expr, ms); return true; } catch { return false; } };
+      const WELCOME = `Boolean(document.getElementById('tutorial-map-welcome')?.checkVisibility())`;
+      const line1 = () => p.js(`document.querySelector('#tutorial-map-welcome .tutorial-step-note')?.textContent || null`);
+      const card = () => p.js(`(() => { const b = document.getElementById('tutorial-map-welcome-start'); const r = b?.getBoundingClientRect();
+        const hit = r ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null;
+        const n = document.querySelector('#learn-step [data-tutorial-step-id]');
+        return { welcome: Boolean(document.getElementById('tutorial-map-welcome')?.checkVisibility()), buttonOnTop: Boolean(b && (hit === b || b.contains(hit))),
+          step: n && n.checkVisibility() ? n.getAttribute('data-tutorial-step-id') : null,
+          text: document.getElementById('learn-step').innerText.replace(/\s+/g, ' ').slice(0, 160) }; })()`);
+      const usable = (c) => (c.welcome && c.buttonOnTop) || c.step === 'stand-metrics';
+      const mark = async (treeId) => {
+        await p.js(`window.__cmd.sendCropMark(window.__store.state.areaId, ${S(treeId)}, true, false).then(() => 1)`);
+        await p.idle(); await pause(700);
+      };
+      const walkBackEmpty = async () => {
+        const { leaseId } = await t.bridge('lock', {});
+        await t.bridge('rack-snapshot?rack=0');
+        await t.bridge('unlock', { leaseId });
+        await p.wait(`!document.getElementById('walk-dialog').open`, 'walk dialog closed', 60000);
+        await t.veilDown();
+      };
+      const restart = async () => { await p.click('#menu-open'); await pause(200); await p.click('#start-restart'); await p.click('#app-confirm-do'); };
+      const creates = () => p.js('window.__newLog.length');
+
+      await t.passIntro();
+      await p.js(`(async () => { window.__store = await import('./multi/store.js'); window.__cmd = await import('./multi/commands.js'); return 1; })()`);
+      await p.click('#start-guided');
+      await p.wait('window.messages.length === 1', 'desktop walk message', 60000);
+      await walkBackEmpty();
+      await p.wait(WELCOME, 'welcome after an opening walk with no marks', 20000);
+      if (await p.js(`!document.getElementById('walk-banner').hidden`)) await p.click('#walk-dismiss');
+      await pause(800);
+      check(S((await t.copy()).notes) === S([WHAT_NONE, DO, PAIR_DESKTOP]), 'opening walk with no marks: no marks claimed', (await t.copy()).notes);
+
+      // N-1: a tree marked on the map while the welcome is up is not described as marked on the 3D walk.
+      await mark('MA-A-0099');
+      const afterMark = await line1();
+      check(await p.js(WELCOME), 'map mark: welcome stays');
+      check(afterMark !== null && !afterMark.includes('3D walk'), 'map mark is not credited to the 3D walk (N-1)', afterMark);
+      check(stage1(await t.stored()).completedStepIds.length === 0, 'map mark: nothing completed behind the welcome');
+
+      // N-2: the New Woodland question open during a redraw, then closed: the welcome is back with no further render.
+      await p.js(`document.getElementById('woodland-dialog').showModal()`);
+      await p.js('window.__store.hooks.renderAll()');
+      await pause(600);
+      check(!(await p.js(WELCOME)), 'welcome waits while the New Woodland question is open');
+      await p.click('#woodland-cancel');
+      check(await seen(WELCOME, 4000), 'New Woodland question closed: the welcome is back (N-2)', await card());
+
+      // B-1: Restart refused by the real server. Another tab changes the woodland, so this page's fence is out of date.
+      const outside = await p.js(`import('./multi/api.js').then((a) => fetch('api/multi/crop/mark', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fence: a.currentFence(), areaId: window.__store.state.areaId, treeId: 'MA-A-0101' }) })).then((r) => r.status)`);
+      check(outside === 200, 'outside change accepted', outside);
+      let n = await creates();
+      await restart();
+      await p.wait(`window.__newLog.length > ${n}`, 'Restart create answered', 30000);
+      await p.idle(); await t.veilDown(); await pause(1200);
+      const refusedStatus = (await p.js('window.__newLog.slice(-1)[0]'));
+      check(refusedStatus === 'real:409', 'Restart refused by the real server (409)', refusedStatus);
+      let c = await card();
+      check(c.welcome && c.buttonOnTop, 'Restart refused (409): the welcome is on screen and usable (B-1)', c);
+      check((await t.stored())?.mapWelcomePending === true, 'Restart refused: the welcome is still armed');
+      await p.shot(join(output, tag + '-1-refused-409.png'));
+      await mark('MA-A-0110');
+      check(usable(await card()), 'Restart refused: still usable after another mark', await card());
+      // The same with replies made in the page: server error, view too large, lost connection.
+      for (const mode of ['500', 'budget', 'transport']) {
+        await p.js(`window.__new = ${S(mode)}`);
+        n = await creates();
+        await restart();
+        await p.wait(`window.__newLog.length > ${n}`, mode + ' create answered', 30000);
+        await p.idle(); await t.veilDown(); await pause(1200);
+        c = await card();
+        check(usable(c), `Restart create ${mode}: a usable card (welcome or Step 1) is on screen`, c);
+        await p.shot(join(output, tag + '-2-failed-' + mode + '.png'));
+      }
+
+      // A slow Restart that succeeds: the welcome never shows before its new walk, then follows the walk.
+      await p.js(`window.__new = 'slow'`);
+      const from = (await t.timeline()).length;
+      await restart();
+      await p.wait('window.messages.length === 2', 'Restart walk message', 60000);
+      const during = (await t.timeline()).slice(from);
+      const untilWalk = during.slice(0, Math.max(0, during.findIndex((e) => e[2] === 'W')));
+      check(untilWalk.every((e) => e[3] !== 'M'), 'real Restart in progress: no welcome before the new walk', untilWalk.slice(0, 12));
+      await p.js('window.__new = null');
+      await walkBackEmpty();
+      check(await seen(WELCOME, 20000), 'real Restart: the welcome after the new walk');
+      await pause(800);
+      const restarted = await t.stored();
+      check(restarted?.mapWelcomePending === true && stage1(restarted).completedStepIds.length === 0, 'real Restart: fresh Stage 1 with the welcome armed');
+      check((await line1()) === WHAT_NONE, 'real Restart: no marks claimed', await line1());
+      await p.shot(join(output, tag + '-3-restart-welcome.png'));
+      await p.click('#tutorial-map-welcome-start');
+      await p.wait(`document.querySelector('#learn-step .tutorial-progress')?.textContent === 'Step 1 of 12'`, 'Step 1 after the button', 10000);
+      check(!(await t.welcomeVisible()), 'button: Step 1 of 12');
+      timelineChecks(await t.timeline(), 'whole refused-Restart run', { untilPress: false });
+      const problems = p.problems();
+      const provoked = problems.filter((x) => REFUSED_409.test(x));
+      check(provoked.length === 1 && problems.length === 1, 'zero page problems except the one 409 provoked on purpose', problems);
+    }, output, { webgl: true, beforeNavigate: async (cdp) => {
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: TIMELINE });
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: WEBVIEW });
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: NEW_WOODLAND });
+    } });
+  }, (ok, label, detail) => check(ok, label, detail));
+}
+
 await mkdir(output, { recursive: true });
 const scratch = await makeScratch();
 for (const [width, height] of viewports) {
-  const routes = mutant ? [['browser', browserRoute]] : [['bridge', bridgeRoute], ['browser', browserRoute]];
+  const routes = mutant ? [['browser', browserRoute]] : [['bridge', bridgeRoute], ['browser', browserRoute], ['refuse', refuseRoute]].filter(([name]) => !only || name === only);
   for (const [name, route] of routes) {
     const tag = (mutant ? 'mutant-' + mutant + '-' : '') + width + 'x' + height + '-' + name;
     run = results.runs[tag] = { tag, checks: { pass: 0, fail: 0 }, failed: [] };
