@@ -1,9 +1,107 @@
-# Independent review: Silviculture Calibration Workbench, Phase 1
+# Independent review: Silviculture Calibration Workbench, Phase 1 (final delta re-review)
+
+- Commit reviewed: `10af2f20575f1bbad0f88e5c64f9f6126b67c682` (round 1: `5a622e0d`; base: `53f2fb5e238ef94b7656f586c4f6b4f72a8ee091`)
+- Reviewer: Claude Opus 5.6 (medium). Did not write the work or the round 1 review. Headless Chromium only; Unity not opened.
+
+INTEGRATION DECISION: NEEDS CHANGES
+
+**Zero selection change: confirmed.** The recording hooks do not alter which trees the live game offers. F1-F4 are fixed as
+reported. One new blocking finding remains, in the workbench's explanation text only: many reasons name a tree that was not
+yet a candidate when the step ran. The one repair and one re-review allowed are now used, so the next step is the owner's decision.
+
+## Blocking finding
+
+**D1. "Covered within 7 m by X, so the radial fallback passed it over" often names the wrong tree.**
+`src/Core/MultiArea/Calibration/CalibrationExplainer.cs:247-248` (under `Tools/MultiRackSitkaP1Lab/`).
+
+The radial fallback runs before the rack-gap step. The explainer picks the nearest tree from the *final* candidate set, so it
+can name one the rack-gap step added later. That tree cannot be why the radial fallback passed the stem over.
+
+- Reproduce: fresh stand, inspect R1-78, or compare R1-78 with R1-85. It says "Covered within 7 m by Crop candidate R1-79
+  (3.0 m away), so the radial fallback passed it over." R1-79 is a rack-gap pick. The committed `1280x720-compare.png` shows this text.
+- Two reasons contradict each other: fresh stand, R2-121 says R2-115 covered it, so the fallback passed it over. R2-115 says
+  it was promoted because R2-121 "had no Crop Tree or candidate within 7 m".
+- Extent on the fresh stand: 159 reasons use this sentence. 46 name a later rack-gap pick, and one more is R2-121. In all 46,
+  making the named tree ineligible for the rack-gap step and re-running production `Select` still gave no radial promotion.
+- Comparisons: "What stops" the loser names a later rack-gap pick in 384 of the 10,640 fresh pairs with a winner (e.g. R1-1 vs R1-2).
+- What changed: 90 of the 246 single Crop marks give at least one such exit line (129 of 1,077 exits).
+- The chat receives the same text as authoritative context.
+- The builder's sweep passes because `CalibrationReasonTests.cs:401` accepts any final candidate within 7 m as "real cover".
+- Needed: name a tree that was already cover at that stem's turn (retained, kept by a pocket, or promoted earlier in the radial
+  step). When the stem itself triggered a promotion, say its stronger neighbour was offered in its place. Make the test check
+  the order, and regenerate the compare screenshot.
+
+Verdicts, candidate sets and delta sets are correct. No live game file needs to change for this.
+
+## Zero selection change
+
+I compared the three Core files line by line, then ran one probe program against the base Core and the final Core and compared
+everything the base returns, in order: flags, notes, ranks, medians, pockets, promotion order and the display filter.
+
+| Inputs | Cases | Different |
+|---|---|---|
+| Crop `Select`, random stands with DBH ties and exact boundary distances, each also shuffled | 80,000 calls | 0 |
+| Habitat `Select`, the same way, with rank ties | 80,000 calls | 0 |
+| Full Marteloscope result: Scenario 1, four 0.64 ha five-rack presets, both Scenario 2 stands, two Demo 1 stands (3 and 4 racks), with random Crop/Habitat/Fell marks, forced defects and rounded positions | 4,500 | 0 |
+| Live mark, unmark and pending-Fell commands on Scenario 1 | 300 steps | 0 |
+| `ReleaseRivals` called directly (214,795 rivals found) | 60,000 | 0 |
+| Null, empty, single, duplicate-ID, not-a-number and no-area inputs | 7 lines | 0 |
+
+- **The comparison can fail.** Six deliberate one-token changes were each detected: 5.5 m floor made exclusive (64 of 6,900
+  cases), Habitat 8 m made inclusive (450 of 6,900), and in `ReleaseRivals` the height margin, 5% advantage, three strongest
+  and 8 m radius (12,798, 1,066, 23,853 and 263 of 60,000). The height change was not seen by the stand-level cases, which is
+  why I added the direct rival test.
+- **Side effects:** none. Inputs were unchanged and results did not depend on input order.
+- **Cost:** full assessment, base to final: 4.9 to 5.6 ms (246 trees), about 22 to 23.5 ms (1,344 trees). Not meaningful.
+
+## Round 1 findings
+
+| Finding | Status |
+|---|---|
+| F1 rack-gap exits blamed on 7 m coverage | Fixed. R1-15 leads with R1-2 inside the 8 m rack-gap clearance. In 2,101 exits none led with old cover. D1 is a separate fault in the secondary radial line. |
+| F2 deciding factor favours the loser | Fixed. R2-56 vs R1-111 names the rack-gap pick and the pocket drop. 0 wrong in 102,916 comparisons with a winner (text truth: see D1). |
+| F3 "offers it instead" | Fixed. 0 wrong in 47,996. |
+| F4 hidden full rack, "several" | Fixed. 0 wrong in 7,889 eligible-stem decisions, checked with my own re-run of the shortlist order. |
+
+**Are the builder's reason tests circular?** Mostly not: they check text against production records, and distances, counts and
+named trees can fail. The radial line is the gap (D1).
+
+My own probe covered 618 stand states and used none of the test helpers. It also found no error in rack-gap run lengths, split
+trees and clearances, 1,304 radial promotions, delta sets, or 554 Extend proposal checks.
+
+## Other checks
+
+- **B-01:** the diff adds the one Casebook file, raises the count from 2 to 3 and updates the name and comment. The banned list
+  and scan are unchanged. `CalibrationFileSeam.cs` is the only new source file that writes files.
+- **Scope, base to final:** only allowed files changed.
+- **N1-N4:** fixed; the API test exercises N1-N3 and I read N4. N5 and N6 remain, as agreed.
+- **Page:** I viewed the three committed screenshots and two fresh captures (one per size). Layout is usable at both sizes.
+
+| Check | Result |
+|---|---|
+| Solution and UI builds, Release, SDK 8.0.133 | `0 Warning(s)`, `0 Error(s)` each |
+| Core.Tests | `560/560 passed, 0 failed` |
+| Frozen anchors | `9/9 frozen SHA-256 anchors verified` |
+| Calibration engine tests | `CALIBRATION-SUMMARY checks=20 passed=20 failed=0` |
+| API test | `CALIBRATION-API passed=65 failed=0` |
+| UI driver, both sizes | `CALIBRATION-UI passed=62 failed=0` |
+| Module graph | `MODULE-GRAPH PASS: 52 modules` |
+| `.p0ref` DLL sha256 | `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` |
+
+## Not tested
+
+- Real model services and real CLI messages, the full 120 s timeout, Windows and Unity.
+- Custom-builder woodlands and stands grown past their starting year (the random inputs cover the rules, not those stands).
+- The wording of chat replies. I read the context builder but did not judge a model's use of it.
+
+---
+
+# Round 1 review (history)
 
 - Commit reviewed: `5a622e0dabf5180ff6d315a213105e17c2ebc97d` (base `53f2fb5e238ef94b7656f586c4f6b4f72a8ee091`)
 - Reviewer: Claude Opus 5.6 (medium). Did not write the work. Headless Chromium only; Unity not opened.
 
-INTEGRATION DECISION: NEEDS CHANGES
+Round 1 result: needs changes
 
 The verdicts are right: every explained verdict I checked matches production. Some of the **reasons** are wrong, on the
 fresh stand and after a single mark. Reasons are the purpose of this tool, and the chat receives the same text as
