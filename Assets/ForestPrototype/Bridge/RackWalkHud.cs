@@ -365,9 +365,7 @@ internal sealed class RackWalkHud : IRackHudView
         guideCopy.text = g.Copy ?? "";
         guideHow.text = g.How ?? "";
         Visible(guideHow, !string.IsNullOrEmpty(g.How));
-        // A mark that landed on the lesson tree with the wrong colour says how to put it right.
-        string feedback = s.Page == RackPage.Correct && s.LessonTree != null && s.Step == RackStep.Crop
-            ? RecoveryText(s.LessonTree, s.LessonMark) : null;
+        string feedback = Feedback(s);
         guideFeedback.text = feedback ?? "";
         Visible(guideFeedback, feedback != null);
         guideHint.text = s.Raised ? (s.Step == RackStep.TabletInspect ? "T   Lower the tablet when you have found the half" :
@@ -376,6 +374,12 @@ internal sealed class RackWalkHud : IRackHudView
             s.Step is RackStep.Review ? "Draft only   ·   No trees cut" :
             s.Marking ? "Draft only   ·   Nothing is cut until the plan is approved" : "Tab   Free cursor";
     }
+
+    // The panel's feedback line. A mark that landed on the lesson tree with the wrong colour says
+    // how to put it right.
+    internal static string Feedback(in RackHudState s) =>
+        s.Page == RackPage.Correct && s.LessonTree != null && s.Step == RackStep.Crop
+            ? RecoveryText(s.LessonTree, s.LessonMark) : null;
 
     internal static string RecoveryText(string tree, string badge)
     {

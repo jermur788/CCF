@@ -58,13 +58,15 @@ public sealed class RackGuidePanelTests
         Assert.That(Enum.GetNames(typeof(RackEscape)), Is.EquivalentTo(new[] { "Pause", "CloseInspection" }));
     }
 
-    static RackHudState State(RackStep step, RackDisplay display, bool raised = false)
+    static RackHudState State(RackStep step, RackDisplay display, bool raised = false, bool teaching = true, bool marking = true,
+        string notice = null, RackGuide? guide = null)
     {
         var map = new RackMapSummary(0, Rect.MinMaxRect(0, 0, 20, 40), new[] { new RackCrown("A", "sitka-spruce", "", new Vector2(10, 10), 2) });
         if (raised != display.Raised) display.Toggle();
-        return new RackHudState(0, 1, 2, true, true, false, false, false, false, null, null, null, null, null, null, null, null, null,
+        return new RackHudState(0, 1, 2, marking, teaching, false, false, false, false, null, null, null, null, null, notice, null, null, null,
             RackPage.Hidden, default, default, map, new Vector2(10, 30), Vector2.up, display, new[] { map },
-            step, step is RackStep.HalfCrop or RackStep.HalfRival or RackStep.Tablet or RackStep.TabletInspect, null, null, null, 0, Vector3.zero, GuideFor(step));
+            step, step is RackStep.HalfCrop or RackStep.HalfRival or RackStep.Tablet or RackStep.TabletInspect, null, null, null, 0, Vector3.zero,
+            guide ?? GuideFor(step));
     }
 
     static bool Shown(VisualElement element)
@@ -205,7 +207,8 @@ public sealed class RackGuidePanelTests
     public void TheSecondHalfWalkNeedsAnActiveTabletCheckBeforeItCompletes()
     {
         var fresh = Half();
-        var done = Half(r => { r.Marked = 4; r.FirstCount = 4; r.Complete = true; r.Changed = 9; });
+        // Repair round (N-3): this half already has its own Habitat Tree, so the only thing left is the tablet job.
+        var done = Half(r => { r.Marked = 4; r.FirstCount = 4; r.Complete = true; r.Changed = 9; r.HalfHabitat = true; });
         var tutorial = new RackTutorial();
         Assert.That(tutorial.Step(fresh, false), Is.EqualTo(RackStep.Tablet));
         Assert.That(tutorial.Step(fresh, true), Is.EqualTo(RackStep.TabletInspect));
@@ -221,6 +224,106 @@ public sealed class RackGuidePanelTests
         Assert.That(GuideFor(RackStep.Tablet).Diagram, Is.EqualTo(RackDiagram.HalfMap));
         Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.Tablet, true), Does.Contain("Press T"));
         Assert.That(RackWalkHud.Captions(RackDiagram.HalfMap).right, Does.Contain("still to mark"));
+    }
+
+    // Repair round, B-1: on a walk without a lesson (free marking in an ordinary woodland, or a
+    // look-only walk) the guide panel still folds to the [M] pill and opens again, with M or with its
+    // own button. Hiding the HUD with R takes such a panel away too, open or folded.
+    [Test]
+    public void WithoutALessonThePanelStillFoldsAndTheHiddenHudTakesItAway()
+    {
+        foreach (bool marking in new[] { true, false })
+        {
+            string walk = marking ? "free marking" : "look-only";
+            var root = new VisualElement();
+            var hud = new RackWalkHud(root);
+            var display = new RackDisplay();
+            var guide = root.Q("walk-guide");
+            var step = marking ? RackStep.Free : RackStep.Explore;
+            RackHudState Now() => State(step, display, teaching: false, marking: marking);
+            display.FollowStep(step);
+            hud.Render(Now());
+            Assert.That(Shown(guide), Is.True, walk);
+            var fold = guide.Q<Button>();
+            Assert.That(Shown(fold), Is.True, $"{walk}: the panel has its own button");
+            Assert.That(fold.text, Is.EqualTo(RackWalkHud.HideGuide), walk);
+
+            Assert.That(RackKeys.TogglePanel(display, teaching: false), Is.True, $"{walk}: M folds the panel");
+            hud.Render(Now());
+            Assert.That(Shown(guide) && guide.ClassListContains("guide-collapsed"), Is.True, $"{walk}: the pill");
+            Assert.That(Shown(fold) && fold.text == RackWalkHud.ShowGuide, Is.True, walk);
+            Assert.That(Shown(guide.Q(className: "guide-body")), Is.False, walk);
+            Assert.That(RackKeys.TogglePanel(display, teaching: false), Is.True);
+            hud.Render(Now());
+            Assert.That(guide.ClassListContains("guide-collapsed"), Is.False, $"{walk}: M opens it again");
+            Assert.That(fold.text, Is.EqualTo(RackWalkHud.HideGuide));
+
+            // R to Hidden: nothing of the panel is left behind, open or folded.
+            display.CycleHud();
+            display.CycleHud();
+            Assert.That(display.Hud, Is.EqualTo(FootHud.Hidden));
+            foreach (bool folded in new[] { false, true })
+            {
+                display.Collapsed = folded;
+                hud.Render(Now());
+                Assert.That(Shown(guide), Is.False, $"{walk}: Hidden HUD, folded {folded}");
+            }
+            Assert.That(RackKeys.TogglePanel(display, teaching: false), Is.False, $"{walk}: nothing on screen to fold");
+            display.CycleHud();
+            display.Collapsed = false;
+            hud.Render(Now());
+            Assert.That(Shown(guide), Is.True, $"{walk}: the panel comes back with the HUD");
+        }
+
+        // A lesson walk keeps what it did before: the guide stays up when the HUD is Hidden, and M still folds it.
+        var lessonRoot = new VisualElement();
+        var lessonHud = new RackWalkHud(lessonRoot);
+        var lesson = new RackDisplay();
+        lesson.CycleHud();
+        lesson.CycleHud();
+        lesson.FollowStep(RackStep.Crop);
+        lessonHud.Render(State(RackStep.Crop, lesson));
+        Assert.That(Shown(lessonRoot.Q("walk-guide")), Is.True);
+        Assert.That(RackKeys.TogglePanel(lesson, teaching: true), Is.True);
+        lessonHud.Render(State(RackStep.Crop, lesson));
+        Assert.That(lessonRoot.Q("walk-guide").ClassListContains("guide-collapsed"), Is.True);
+    }
+
+    // Repair round, N-1: the floating notice is hidden while the tablet is up (it would sit behind
+    // the tablet), so a notice that arrives then, such as a click outside the dashed outline, is
+    // written in the guide panel, which the tablet always stays clear of.
+    [Test]
+    public void ANoticeWhileTheTabletIsRaisedIsWrittenInTheGuidePanel()
+    {
+        const string outside = "That tree is outside the dashed outline. Click one inside it, in the half still to mark.";
+        var display = new RackDisplay();
+        Assert.That(RackWalkHud.Feedback(State(RackStep.TabletInspect, display, raised: true, notice: outside)), Is.EqualTo(outside));
+        Assert.That(RackWalkHud.Feedback(State(RackStep.TabletInspect, display, raised: true)), Is.Null);
+        // On foot the ordinary notice box shows it, so the panel does not repeat it.
+        Assert.That(RackWalkHud.Feedback(State(RackStep.HalfCrop, display, raised: false, notice: outside)), Is.Null);
+    }
+
+    // Repair round, N-2: a player who finished marking first meets the tablet as a final check, so
+    // nothing on the panel talks about the half "still to mark" or planning where to walk.
+    [Test]
+    public void AFinisherMeetsTheTabletAsAFinalCheck()
+    {
+        var done = Half(r => { r.Marked = 4; r.FirstCount = 4; r.Complete = true; r.Changed = 9; r.HalfHabitat = true; });
+        foreach (var step in new[] { RackStep.Tablet, RackStep.TabletInspect })
+        {
+            var guide = RackCoach.Build(step, default, new RackCounts(4, 0, 4), done, true, Name, _ => "", Rect.MinMaxRect(0, 0, 20, 20));
+            Assert.That(guide.Ready, Is.True);
+            foreach (var text in new[] { guide.Title, guide.Copy, guide.How })
+                Assert.That(text, Does.Not.Contain("still to mark").And.Not.Contain("plan where to walk").And.Not.Contain("Before you mark"), $"{step}");
+            // The drawing's captions, as the panel shows them on foot.
+            var root = new VisualElement();
+            var hud = new RackWalkHud(root);
+            hud.Render(State(step, new RackDisplay(), guide: guide));
+            var captions = root.Q(className: "guide-captions").Query<Label>().ToList().Select(l => l.text).ToList();
+            Assert.That(captions, Has.None.Contains("still to mark"), $"{step}");
+            Assert.That(string.Join(" ", captions), Does.Contain("finished"), $"{step}");
+        }
+        Assert.That(GuideFor(RackStep.TabletInspect).Title, Is.EqualTo("Find the half still to mark"), "before marking, unchanged");
     }
 
     // The floor rings read as a quiet halo: no crosshair ticks and no bullseye inner ring on any kind,
