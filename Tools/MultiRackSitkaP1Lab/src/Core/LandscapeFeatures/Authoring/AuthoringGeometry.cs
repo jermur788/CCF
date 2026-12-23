@@ -285,6 +285,41 @@ internal static class AuthoringGeometry
         return true;
     }
 
+    /// <summary>
+    /// Stations (distance along the polyline from its first point) where the straight line from p to q passes from
+    /// one side of the polyline to the other, strictly between p and q. A polyline vertex lying exactly on the line
+    /// counts as being on the left of it. That tie-break makes a line that only touches a bend corner give no
+    /// crossing, while a line through the vertex of a gentle bend (one reach on each side) gives exactly one.
+    /// </summary>
+    public static List<double> SideChangeStations(LandPoint p, LandPoint q, IReadOnlyList<LandPoint> line)
+    {
+        var stations = new List<double>();
+        double dx = q.X - p.X;
+        double dz = q.Z - p.Z;
+        double lengthSquared = dx * dx + dz * dz;
+        double before = 0.0;
+        for (int i = 0; i + 1 < line.Count; i++)
+        {
+            LandPoint a = line[i];
+            LandPoint b = line[i + 1];
+            double sideA = LandMath.Cross(p, q, a);
+            double sideB = LandMath.Cross(p, q, b);
+            double segmentLength = LandMath.Distance(a, b);
+            if ((sideA >= 0.0) != (sideB >= 0.0))
+            {
+                double u = sideA / (sideA - sideB);
+                LandPoint x = LandMath.Lerp(a, b, u);
+                double t = ((x.X - p.X) * dx + (x.Z - p.Z) * dz) / lengthSquared;
+                if (t > 0.0 && t < 1.0)
+                {
+                    stations.Add(before + u * segmentLength);
+                }
+            }
+            before += segmentLength;
+        }
+        return stations;
+    }
+
     /// <summary>Crossing points of two polylines with each one's segment index, parameter and direction there.</summary>
     public static List<(LandPoint Point, int SegA, double TA, int SegB, double TB)> Crossings(IReadOnlyList<LandPoint> a, IReadOnlyList<LandPoint> b)
     {

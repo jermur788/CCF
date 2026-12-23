@@ -8,6 +8,7 @@ AuthoringPlannerTests.Register();
 AuthoringFenceTests.Register();
 AuthoringQueryTests.Register();
 AuthoringSerializerTests.Register();
+AuthoringRepair1Tests.Register();
 int exitCode = TestRunner.RunAll(Fixtures.DeterminismDigest);
 
 // The P1 digest above stays as it was; the authoring layer reports its own digest on a separate line.

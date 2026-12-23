@@ -50,6 +50,12 @@ public static class AuthoringRules
     /// <summary>Largest angle between the deck axis and square-on (perpendicular) to the local stream direction.</summary>
     public const double BridgeMaxSkewDegrees = 35.0;
 
+    /// <summary>
+    /// Where the stream passes under the deck it must be at least this far (half the deck width) along the stream from
+    /// either end of the stream, so a bridge never sits on, or past, the last few centimetres of a stream (gameplay choice).
+    /// </summary>
+    public const double BridgeStreamEndClearanceM = BridgeDeckWidthM / 2.0;
+
     // Fences, gates and stiles ---------------------------------------------------------------------------------
 
     /// <summary>Stock fence height: the locked art-pack value already in P1 (brief: about 1.1 m).</summary>
@@ -91,6 +97,12 @@ public static class AuthoringRules
 
     /// <summary>Sampling step along boundary and fence lines for the perimeter-following test.</summary>
     public const double EnclosureSampleStepM = 0.25;
+
+    /// <summary>
+    /// A deer loop must also contain every woodland point further than the perimeter tolerance plus this small
+    /// margin from the boundary, so it truly goes around the woodland instead of doubling back along the edge.
+    /// </summary>
+    public const double EnclosureCoreMarginM = 0.05;
 
     // Numeric tolerances ---------------------------------------------------------------------------------------
 

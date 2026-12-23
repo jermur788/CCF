@@ -36,6 +36,7 @@ public enum PlacementReasonCode
     BridgesOverlap = 34,
     BridgePathMismatch = 35,
     BridgeAbutmentOnRack = 36,
+    BridgeNotAcrossStream = 37,
 
     // Fences, gate openings and stiles.
     NotOnFence = 40,

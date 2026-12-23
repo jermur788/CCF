@@ -36,6 +36,12 @@ public sealed record DeerEnclosureResult(
 /// sampled every <see cref="AuthoringRules.EnclosureSampleStepM"/> plus at every vertex. An inner closed ring is
 /// therefore only partial fencing.
 /// </para>
+/// <para>
+/// Running along the edge is not enough on its own: a thin fence that doubles back along the edge (a "C" shape)
+/// stays near every boundary point yet leaves a gap into the woodland. So the loop must also go around the
+/// woodland's core: every woodland point further than the perimeter tolerance from the boundary must be inside the
+/// loop. For a woodland too narrow or small to have such points, the points furthest from the boundary are used.
+/// </para>
 /// </summary>
 public static class LandscapeDeerEnclosure
 {
@@ -67,6 +73,13 @@ public static class LandscapeDeerEnclosure
         {
             return Result(DeerEnclosureStatus.PartiallyFenced,
                 "Deer fence does not form a closed loop around the whole woodland perimeter, so deer can still get in.");
+        }
+        List<LandPoint> core = CorePoints(boundary);
+        covering = covering.Where(loop => GoesAround(RingOf(loop), core)).ToList();
+        if (covering.Count == 0)
+        {
+            return Result(DeerEnclosureStatus.PartiallyFenced,
+                "Deer fence runs along the whole woodland edge but doubles back on itself instead of going around the woodland, leaving a way in, so deer can still get in.");
         }
 
         List<string>? firstProblems = null;
@@ -147,6 +160,70 @@ public static class LandscapeDeerEnclosure
         }
         return samples;
     }
+
+    /// <summary>
+    /// The loop as one ring of points: a closed fence's own points, or open runs joined end to end in loop order
+    /// (each run reversed when needed so its start meets the previous run's end).
+    /// </summary>
+    private static List<LandPoint> RingOf(List<FenceFeature> loop)
+    {
+        var ring = new List<LandPoint>(loop[0].Points);
+        var remaining = loop.Skip(1).ToList();
+        while (remaining.Count > 0)
+        {
+            LandPoint end = ring[^1];
+            FenceFeature next = remaining
+                .OrderBy(f => Math.Min(LandMath.Distance(end, f.Points[0]), LandMath.Distance(end, f.Points[^1])))
+                .First();
+            remaining.Remove(next);
+            bool forwards = LandMath.Distance(end, next.Points[0]) <= LandMath.Distance(end, next.Points[^1]);
+            ring.AddRange(forwards ? next.Points : next.Points.Reverse());
+        }
+        return ring;
+    }
+
+    /// <summary>
+    /// Grid points inside the woodland that are further than the perimeter tolerance from its boundary (the part a
+    /// loop must go around). The grid step is at most 1 m, finer for small or narrow woodlands and coarser only when
+    /// the woodland is so big that it would need more than 40,000 points. When no point is that far in, the points
+    /// furthest from the boundary are returned instead, so even a thin strip of woodland must be inside the loop.
+    /// </summary>
+    private static List<LandPoint> CorePoints(LandscapeBoundary boundary)
+    {
+        double width = boundary.MaxX - boundary.MinX;
+        double depth = boundary.MaxZ - boundary.MinZ;
+        double step = Math.Min(1.0, Math.Min(width, depth) / 20.0);
+        step = Math.Max(step, Math.Sqrt(width * depth / MaxCorePoints));
+        var inside = new List<(LandPoint Point, double Depth)>();
+        for (double x = boundary.MinX + step / 2.0; x < boundary.MaxX; x += step)
+        {
+            for (double z = boundary.MinZ + step / 2.0; z < boundary.MaxZ; z += step)
+            {
+                var p = new LandPoint(x, z);
+                if (boundary.Contains(p))
+                {
+                    inside.Add((p, AuthoringGeometry.DistanceToPolyline(p, boundary.Vertices, true)));
+                }
+            }
+        }
+        if (inside.Count == 0)
+        {
+            return new List<LandPoint>();
+        }
+        double band = AuthoringRules.EnclosurePerimeterToleranceM + AuthoringRules.EnclosureCoreMarginM;
+        List<LandPoint> core = inside.Where(s => s.Depth > band).Select(s => s.Point).ToList();
+        if (core.Count > 0)
+        {
+            return core;
+        }
+        double deepest = inside.Max(s => s.Depth);
+        return inside.Where(s => s.Depth >= deepest - step).Select(s => s.Point).ToList();
+    }
+
+    private const double MaxCorePoints = 40000.0;
+
+    private static bool GoesAround(List<LandPoint> ring, List<LandPoint> core) =>
+        core.All(p => LandMath.RingContains(ring, p));
 
     /// <summary>Closed perimeter fences on their own, then loops of open runs joined end to end, in fence order.</summary>
     private static List<List<FenceFeature>> CandidateLoops(List<FenceFeature> perimeter)

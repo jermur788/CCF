@@ -664,6 +664,27 @@ public sealed class LandscapeFeaturePlanner
         return found.AsReadOnly();
     }
 
+    /// <summary>
+    /// The pieces of a stream's or walking path's centreline that lie inside the woodland, in order along it. The
+    /// layout keeps the full centreline as drawn (it may run past the boundary); this read-only query is what a
+    /// renderer or a length report should use. Empty for any other feature kind, a null feature, a centreline that
+    /// is not a valid shape, or when the planner has no boundary.
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<LandPoint>> GetClippedCentrelinePieces(AuthoredFeature? feature)
+    {
+        IReadOnlyList<LandPoint>? centreline = feature switch
+        {
+            StreamFeature s => s.Centreline,
+            WalkingPathFeature p => p.Centreline,
+            _ => null,
+        };
+        if (centreline is null || Boundary is null || StripGeometry.ValidateCentreline(centreline) != StripGeometryProblem.None)
+        {
+            return Array.Empty<IReadOnlyList<LandPoint>>();
+        }
+        return StripGeometry.ClipPolyline(centreline, Boundary).ToList().AsReadOnly();
+    }
+
     /// <summary>Deer protection of the whole woodland. See <see cref="LandscapeDeerEnclosure"/>.</summary>
     public DeerEnclosureResult EvaluateDeerEnclosure(LandscapeFeatureLayout? layout) => LandscapeDeerEnclosure.Evaluate(layout, Boundary);
 
@@ -705,9 +726,49 @@ public sealed class LandscapeFeaturePlanner
         LandscapePlacementResult trial = AddFootbridge(layout, new FootbridgeRequest(stream.Id, point, bearing, null, path.Id));
         string note = trial.Accepted
             ? oblique + "A default footbridge fits here."
-            : oblique + "A default footbridge would be refused: " + trial.Message;
+            : oblique + "A default footbridge would be refused: " + trial.Message + " " + DescribeAlternative(layout, stream, path, point, bearing);
         return new StreamPathCrossing(stream.Id, path.Id, point, tangent, crossingAngle, bearing, followsPath, false, null, trial.Accepted, note);
     }
+
+    /// <summary>
+    /// When the suggested footbridge is refused, looks for any footbridge centred on the same point that would be
+    /// accepted (bearings every 5 degrees, the three standard spans), preferring the bearing nearest the suggestion,
+    /// and says honestly when there is none (for example on a sharp bend, where no straight deck has one abutment
+    /// on each bank).
+    /// </summary>
+    private string DescribeAlternative(LandscapeFeatureLayout layout, StreamFeature stream, WalkingPathFeature path, LandPoint point, double suggestedBearing)
+    {
+        double[] spans = { AuthoringRules.BridgeDefaultSpanM, AuthoringRules.BridgeMinSpanM, AuthoringRules.BridgeMaxSpanM };
+        double? bestBearing = null;
+        double bestSpan = 0.0;
+        double bestTurn = double.PositiveInfinity;
+        for (int bearing = 0; bearing < 180; bearing += AlternativeBearingStepDeg)
+        {
+            double turn = Math.Abs(AuthoringGeometry.Fold180(bearing - suggestedBearing));
+            turn = Math.Min(turn, 180.0 - turn);
+            if (turn >= bestTurn)
+            {
+                continue;
+            }
+            foreach (double span in spans)
+            {
+                if (AddFootbridge(layout, new FootbridgeRequest(stream.Id, point, bearing, span, path.Id)).Accepted)
+                {
+                    bestBearing = bearing;
+                    bestSpan = span;
+                    bestTurn = turn;
+                    break;
+                }
+            }
+        }
+        if (bestBearing is null)
+        {
+            return $"No footbridge centred on this point fits at any bearing (checked every {AlternativeBearingStepDeg} degrees with spans of {LandscapeLayoutRules.F(AuthoringRules.BridgeMinSpanM)} to {LandscapeLayoutRules.F(AuthoringRules.BridgeMaxSpanM)} m); move the path crossing away from the bend or the stream end.";
+        }
+        return $"A footbridge at bearing {bestBearing.Value} degrees with a {LandscapeLayoutRules.F(bestSpan)} m span would fit at this point instead.";
+    }
+
+    private const int AlternativeBearingStepDeg = 5;
 
     private static double StationAlong(IReadOnlyList<LandPoint> line, int segment, double t)
     {

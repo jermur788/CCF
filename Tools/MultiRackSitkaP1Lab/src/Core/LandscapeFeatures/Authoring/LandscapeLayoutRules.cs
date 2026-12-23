@@ -338,6 +338,11 @@ internal sealed class LandscapeLayoutRules
                     $"{label} would put an abutment in the {F(channel)} m channel of stream {stream.Id}; use a longer span, centre it on the stream or turn it closer to square.", b.Id, stream.Id);
             }
         }
+        LayoutIssue? banks = CheckOppositeBanks(b, stream, label);
+        if (banks is not null)
+        {
+            return banks;
+        }
         if (path is not null)
         {
             IReadOnlyList<LandPoint> deck = b.DeckFootprint;
@@ -356,6 +361,39 @@ internal sealed class LandscapeLayoutRules
                 return new LayoutIssue(PlacementReasonCode.BridgeAbutmentOnRack,
                     $"{label} would put an abutment on extraction rack {rack.RackId}; abutments must stay off racks.", b.Id, rack.RackId);
             }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The two abutments must stand on opposite banks: the straight line from one abutment centre to the other must
+    /// pass from one side of the stream centreline to the other exactly once, and that crossing must not be at (or
+    /// within half a deck width of) either end of the stream. Merely touching a bend corner is not a crossing, so a
+    /// deck laid across the outside of a sharp bend, with both abutments on the same bank, is refused.
+    /// </summary>
+    private static LayoutIssue? CheckOppositeBanks(FootbridgeFeature b, StreamFeature stream, string label)
+    {
+        double reach = b.SpanM / 2.0 + AuthoringRules.BridgeAbutmentLengthM / 2.0;
+        LandPoint axis = b.Axis;
+        var minus = new LandPoint(b.Centre.X - axis.X * reach, b.Centre.Z - axis.Z * reach);
+        var plus = new LandPoint(b.Centre.X + axis.X * reach, b.Centre.Z + axis.Z * reach);
+        List<double> stations = AuthoringGeometry.SideChangeStations(minus, plus, stream.Centreline);
+        if (stations.Count == 0)
+        {
+            return new LayoutIssue(PlacementReasonCode.BridgeNotAcrossStream,
+                $"{label} does not cross stream {stream.Id} from one bank to the other: both abutments would be on the same side of it (this happens at a sharp bend or at the end of the stream).", b.Id, stream.Id);
+        }
+        if (stations.Count > 1)
+        {
+            return new LayoutIssue(PlacementReasonCode.BridgeNotAcrossStream,
+                $"{label} would cross stream {stream.Id} {stations.Count} times; a footbridge must cross it once, with one abutment on each bank.", b.Id, stream.Id);
+        }
+        double length = LandMath.PolylineLength(stream.Centreline);
+        double fromEnd = Math.Min(stations[0], length - stations[0]);
+        if (fromEnd < AuthoringRules.BridgeStreamEndClearanceM - LandscapeTolerances.LengthToleranceM)
+        {
+            return new LayoutIssue(PlacementReasonCode.BridgeNotAcrossStream,
+                $"{label} is too close to the end of stream {stream.Id}: the stream passes under it {F(fromEnd)} m from its end (at least {F(AuthoringRules.BridgeStreamEndClearanceM)} m is needed).", b.Id, stream.Id);
         }
         return null;
     }

@@ -159,6 +159,11 @@ public static class LandscapeLayoutSerializer
         {
             return Fail(LayoutLoadErrorCode.MalformedJson, "The layout file is not valid JSON: " + ex.Message);
         }
+        catch (ArgumentException)
+        {
+            // A raw lone surrogate in the text cannot even be turned into UTF-8 for the parser.
+            return Fail(LayoutLoadErrorCode.MalformedJson, "The layout file is not valid JSON: it contains text that is not valid Unicode.");
+        }
         using (document)
         {
             var reader = new Reader();
@@ -207,9 +212,20 @@ public static class LandscapeLayoutSerializer
                 Fail(LayoutLoadErrorCode.WrongType, "The layout must be a JSON object.");
                 return null;
             }
+            foreach (JsonProperty p in root.EnumerateObject())
+            {
+                if (!Text(p, "The layout", out _))
+                {
+                    return null;
+                }
+            }
             if (!root.TryGetProperty("format", out JsonElement format))
             {
                 Fail(LayoutLoadErrorCode.MissingField, "The layout has no \"format\" field.");
+                return null;
+            }
+            if (format.ValueKind == JsonValueKind.String && !Text(format, "format", out _))
+            {
                 return null;
             }
             if (format.ValueKind != JsonValueKind.String || format.GetString() != FormatName)
@@ -362,6 +378,10 @@ public static class LandscapeLayoutSerializer
             }
             foreach (JsonProperty p in e.EnumerateObject())
             {
+                if (!Text(p, where, out _))
+                {
+                    return false;
+                }
                 if (!expected.Contains(p.Name, StringComparer.Ordinal))
                 {
                     return Fail(LayoutLoadErrorCode.UnknownField, $"{where} has an unknown field \"{p.Name}\".");
@@ -438,6 +458,39 @@ public static class LandscapeLayoutSerializer
             return true;
         }
 
+        /// <summary>
+        /// Reads a JSON text value. Escaped text such as "\ud800" is valid JSON syntax but decodes to a lone surrogate,
+        /// which is not valid Unicode; .NET refuses to turn it into a string, and that is reported as malformed JSON.
+        /// </summary>
+        private bool Text(JsonElement e, string where, out string text)
+        {
+            text = string.Empty;
+            try
+            {
+                text = e.GetString() ?? string.Empty;
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+                return Fail(LayoutLoadErrorCode.MalformedJson, $"{where} contains text that is not valid Unicode (a lone surrogate).");
+            }
+        }
+
+        /// <summary>Reads a field name, refusing one that is not valid Unicode (see the text-value overload).</summary>
+        private bool Text(JsonProperty p, string where, out string name)
+        {
+            name = string.Empty;
+            try
+            {
+                name = p.Name;
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+                return Fail(LayoutLoadErrorCode.MalformedJson, $"{where} has a field name that is not valid Unicode (a lone surrogate).");
+            }
+        }
+
         private bool Enum<T>(JsonElement e, string where, out T value) where T : struct, System.Enum
         {
             value = default;
@@ -445,7 +498,10 @@ public static class LandscapeLayoutSerializer
             {
                 return Fail(LayoutLoadErrorCode.WrongType, $"{where} must be a text value.");
             }
-            string text = e.GetString()!;
+            if (!Text(e, where, out string text))
+            {
+                return false;
+            }
             foreach (T candidate in System.Enum.GetValues<T>())
             {
                 if (candidate.ToString() == text)
@@ -464,7 +520,10 @@ public static class LandscapeLayoutSerializer
             {
                 return Fail(LayoutLoadErrorCode.WrongType, $"{where}.id must be a text value.");
             }
-            id = e.GetString()!;
+            if (!Text(e, where, out id))
+            {
+                return false;
+            }
             return AuthoringIds.IsValid(id, prefix, out _)
                 || Fail(LayoutLoadErrorCode.InvalidId, $"{where}.id \"{id}\" is not a valid {prefix}-### id.", PlacementReasonCode.InvalidId, id);
         }
@@ -480,7 +539,10 @@ public static class LandscapeLayoutSerializer
             {
                 return Fail(LayoutLoadErrorCode.WrongType, $"{where} must be {(allowNull ? "null or " : string.Empty)}a {prefix}-### id.");
             }
-            id = e.GetString()!;
+            if (!Text(e, where, out id))
+            {
+                return false;
+            }
             return AuthoringIds.IsValid(id, prefix, out _)
                 || Fail(LayoutLoadErrorCode.InvalidId, $"{where} \"{id}\" is not a valid {prefix}-### id.", PlacementReasonCode.InvalidId, id);
         }
