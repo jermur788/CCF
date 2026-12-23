@@ -90,6 +90,13 @@ internal sealed record CropCandidateSelection(
     /// <summary>Stems promoted by the coverage fallback, in the order they were promoted.</summary>
     internal IReadOnlyList<string> CoveragePromotedIds { get; init; } = Array.Empty<string>();
 
+    /// <summary>
+    /// Read-only diagnostic (Calibration Workbench): each available stem that has a stronger, clean, vigorous neighbour
+    /// within the local radius, mapped to that neighbour's ID (the map <see cref="CropCandidateSpacing.Select"/> used).
+    /// </summary>
+    internal IReadOnlyDictionary<string, string> StrongerNeighbourIds { get; init; } =
+        new Dictionary<string, string>(StringComparer.Ordinal);
+
     /// <summary>True when <paramref name="treeId"/> is a final crop candidate.</summary>
     internal bool IsCandidate(string treeId)
     {
@@ -211,6 +218,7 @@ internal static class CropCandidateSpacing
         {
             FellQueuedIds = Ordinal(queued),
             CoveragePromotedIds = promoted.AsReadOnly(),
+            StrongerNeighbourIds = stronger.ToDictionary(pair => pair.Key, pair => pair.Value.TreeId, StringComparer.Ordinal),
         };
     }
 

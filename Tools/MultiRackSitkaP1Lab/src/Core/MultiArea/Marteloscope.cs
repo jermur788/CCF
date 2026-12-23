@@ -329,7 +329,8 @@ internal static class MarteloscopeRules
 
     // [GAMEPLAY CALIBRATION] Match the inspector's rack-local 8 m report and its float Hegyi ranking.
     // Only the automatic recommendation changes: a rival is never shortlisted. A player designation always takes precedence.
-    private static HashSet<int> ReleaseRivals(MarteloscopeTreeAssessment[] rows, CropCandidateStem[] stems)
+    // Internal (not private) only so the Calibration Workbench can call this exact rule; behaviour is unchanged.
+    internal static HashSet<int> ReleaseRivals(MarteloscopeTreeAssessment[] rows, CropCandidateStem[] stems)
     {
         var cleared = new HashSet<int>();
         foreach (var rack in Enumerable.Range(0, rows.Length).GroupBy(i => rows[i].AreaId))
