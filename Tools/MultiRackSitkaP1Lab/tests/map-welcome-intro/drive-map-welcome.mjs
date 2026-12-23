@@ -82,7 +82,7 @@ const WEBVIEW = `(() => { window.messages = []; (window.chrome ??= {}).webview =
 
 // The two mutants: exact source edits of runner.js, applied to the served module in flight.
 const MUTATIONS = {
-  broken: ['if (welcome) renderMapWelcome(lesson, welcome, st.view);', 'if (false) renderMapWelcome(lesson, welcome, st.view);'],
+  broken: ['if (welcome) renderMapWelcome(lesson, welcome, marks);', 'if (false) renderMapWelcome(lesson, welcome, marks);'],
   twice: ['delete progress.mapWelcomePending;\n  ui.renderKey = null;\n  persist();',
     'delete progress.mapWelcomePending;\n  ui.renderKey = null;\n  save({ ...progress, mapWelcomePending: true });'],
 };
@@ -400,6 +400,10 @@ async function refuseRoute(scratch, width, height, tag) {
           step: n && n.checkVisibility() ? n.getAttribute('data-tutorial-step-id') : null,
           text: document.getElementById('learn-step').innerText.replace(/\s+/g, ' ').slice(0, 160) }; })()`);
       const usable = (c) => (c.welcome && c.buttonOnTop) || c.step === 'stand-metrics';
+      // Frames can be slow here (software WebGL), and the card is redrawn on the next frame: wait for it, up to 20 s.
+      const USABLE = `(() => { const b = document.getElementById('tutorial-map-welcome-start'); const n = document.querySelector('#learn-step [data-tutorial-step-id="stand-metrics"]');
+        if (n && n.checkVisibility()) return true; if (!b || !b.checkVisibility()) return false;
+        const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return hit === b || b.contains(hit); })()`;
       const mark = async (treeId) => {
         await p.js(`window.__cmd.sendCropMark(window.__store.state.areaId, ${S(treeId)}, true, false).then(() => 1)`);
         await p.idle(); await pause(700);
@@ -437,7 +441,7 @@ async function refuseRoute(scratch, width, height, tag) {
       await pause(600);
       check(!(await p.js(WELCOME)), 'welcome waits while the New Woodland question is open');
       await p.click('#woodland-cancel');
-      check(await seen(WELCOME, 4000), 'New Woodland question closed: the welcome is back (N-2)', await card());
+      check(await seen(WELCOME, 20000), 'New Woodland question closed: the welcome is back (N-2)', await card());
 
       // B-1: Restart refused by the real server. Another tab changes the woodland, so this page's fence is out of date.
       const outside = await p.js(`import('./multi/api.js').then((a) => fetch('api/multi/crop/mark', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -446,14 +450,16 @@ async function refuseRoute(scratch, width, height, tag) {
       let n = await creates();
       await restart();
       await p.wait(`window.__newLog.length > ${n}`, 'Restart create answered', 30000);
-      await p.idle(); await t.veilDown(); await pause(1200);
+      await p.idle(); await t.veilDown();
       const refusedStatus = (await p.js('window.__newLog.slice(-1)[0]'));
       check(refusedStatus === 'real:409', 'Restart refused by the real server (409)', refusedStatus);
+      await seen(WELCOME, 20000);
       let c = await card();
       check(c.welcome && c.buttonOnTop, 'Restart refused (409): the welcome is on screen and usable (B-1)', c);
       check((await t.stored())?.mapWelcomePending === true, 'Restart refused: the welcome is still armed');
       await p.shot(join(output, tag + '-1-refused-409.png'));
       await mark('MA-A-0110');
+      await seen(USABLE, 20000);
       check(usable(await card()), 'Restart refused: still usable after another mark', await card());
       // The same with replies made in the page: server error, view too large, lost connection.
       for (const mode of ['500', 'budget', 'transport']) {
@@ -461,7 +467,8 @@ async function refuseRoute(scratch, width, height, tag) {
         n = await creates();
         await restart();
         await p.wait(`window.__newLog.length > ${n}`, mode + ' create answered', 30000);
-        await p.idle(); await t.veilDown(); await pause(1200);
+        await p.idle(); await t.veilDown();
+        await seen(USABLE, 20000);
         c = await card();
         check(usable(c), `Restart create ${mode}: a usable card (welcome or Step 1) is on screen`, c);
         await p.shot(join(output, tag + '-2-failed-' + mode + '.png'));
@@ -477,7 +484,7 @@ async function refuseRoute(scratch, width, height, tag) {
       check(untilWalk.every((e) => e[3] !== 'M'), 'real Restart in progress: no welcome before the new walk', untilWalk.slice(0, 12));
       await p.js('window.__new = null');
       await walkBackEmpty();
-      check(await seen(WELCOME, 20000), 'real Restart: the welcome after the new walk');
+      check(await seen(WELCOME, 30000), 'real Restart: the welcome after the new walk');
       await pause(800);
       const restarted = await t.stored();
       check(restarted?.mapWelcomePending === true && stage1(restarted).completedStepIds.length === 0, 'real Restart: fresh Stage 1 with the welcome armed');
