@@ -879,8 +879,9 @@ function updateReleaseExample(step, snapshot) {
 }
 
 function exampleGuide(example, showRival) {
-  const focus = el('button', { type: 'button', class: 'link-button', id: 'tutorial-example' },
-    'Good first example · ' + treeLabel(example.treeId));
+  // Track B 20261223: the example is the highlighted tree, so the button names no tree label. The rival line below keeps its
+  // label because the player matches it against the same label in the Competitors list.
+  const focus = el('button', { type: 'button', class: 'link-button', id: 'tutorial-example' }, 'Show the good first example');
   focus.addEventListener('click', () => {
     if (ui.exampleRead?.key === rootKey() && !state.busy && !state.batch) hooks.focusTutorialExample(example);
   });
