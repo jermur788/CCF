@@ -98,4 +98,82 @@ the same bank, and a woodland reported as deer-protected while a gap is open int
 - Builder: Core.Tests 560/560. The coordinator's rerun was in progress and I have not seen its result.
 - Not run: Unity, browser or desktop checks. This layer is not wired into any of them.
 
-INTEGRATION DECISION: NEEDS CHANGES
+First-round decision: NEEDS CHANGES
+
+# Repair 1 re-review
+
+- Commit reviewed: `1d1c659d7e97dee20c4f572ef2ca49cdfc694ccd` (tested code `876bb3169`), delta from
+  `27ee9842d55938859da418f1044b755e774101e1`
+- Reviewer: claude-opus-5-6 (effort medium), a fresh reviewer who wrote none of the code. Only this file was changed.
+
+## Outcome
+
+Both blocking findings are fixed. No new blocking findings. Four new notes, none of which needs another repair.
+
+## Earlier findings
+
+| ID | Status | Evidence |
+|---|---|---|
+| F-01 | Fixed | Both first-review cases are refused with `BridgeNotAcrossStream`. In 342,720 attempts around bends, 96,192 bridges were accepted and none had both abutments on one bank. The old code wrongly accepted 43 of the same attempts; the new code refuses exactly those 43 and nothing else. |
+| F-02 | Fixed | The first-review ring reads `PartiallyFenced` at gaps of 1, 2, 3, 3.9 and 4.5 m. Of 2,500 doubled-back fences on random woodlands, none read as protected. All 521 genuine rings, and the same rings split into two runs, still read as `EnclosedProtected`. |
+| N-01 | Fixed | 16,716 edits putting lone surrogates, valid pairs and null characters at every position of a full layout file: no exception, every refusal structured. |
+| N-02 | Fixed | A stream drawn from x = -500 to 600 across a U-shaped woodland returns two pieces, 0 to 30 and 70 to 100. A null feature returns none. |
+| N-03 | Fixed | On a stream ending at x = 50, bridges at 50.4, 50, 49.5 and 49.31 are refused; 49.3 and 49 are accepted. |
+| N-04 | Left as agreed | Safe side; stated in the handoff. |
+
+## New notes (not blocking)
+
+- **R-01, a side arm about 4 m wide or less is not checked on its own.** `Authoring/LandscapeDeerEnclosure.cs:191`
+  (`CorePoints`). When the main woodland has points deeper than 2.05 m, only those are tested. Reproduce: a 100 x 100 m
+  woodland with a 40 m long side arm 4.0 or 4.2 m wide, a proper fence round the main part, and in the arm a fence
+  doubled back 1 m inside with a 2 m gap. Result: `EnclosedProtected`, although deer can enter the arm. At 4.5 m wide
+  and above it is correctly `PartiallyFenced`, also on a 1,000 x 1,000 m woodland. The main woodland is still closed off.
+  This needs both an arm no wider than an extraction rack and a doubled fence inside it, so it is not a realistic
+  layout. The handoff's stated limit covers slivers between grid points but not a whole narrow arm; add a line there.
+- **R-02, very narrow angled strips can be denied protection.** Same method, the fallback for woodlands with no deep
+  grid points. In a strip 1.5 to 4.15 m wide, lying at an angle to the grid, a sound ring set 0.2 to 1.2 m inside the
+  edge can read `PartiallyFenced` with the "doubles back on itself" sentence. Reproduce: strip 80 x 3 m turned 28
+  degrees, ring 0.9 m inside. Rings on the edge itself were never denied. This errs on the safe side and only affects
+  woodlands about as wide as one extraction rack. The fallback accepts points up to one grid step shallower than the
+  deepest; on such strips that step is up to 1 m.
+- **R-03, the skew limit uses the reach nearest the bridge centre, not the reach the deck crosses.**
+  `Authoring/LandscapeLayoutRules.cs:314` and `:327`. Near close bends an accepted deck crossed its reach up to 55 degrees off
+  square. Both abutments were on opposite banks and clear of the channel. This is the documented rule and was the same
+  before the repair.
+- **R-04, enclosure check time.** One check took 53 to 144 ms on woodlands 100 to 1,000 m across with up to 8 corners,
+  0.7 s at 500 m with 200 corners, and 3.5 s at 1,000 m with 1,000 corners (before the repair: 20 to 50 ms, 0.15 s and
+  1.0 s). First calls include start-up time. Acceptable for an on-demand check; the UI task should not run it every frame.
+
+## Effect on layouts that were accepted before
+
+1,500 random layouts were built and saved with the old code, then loaded with the new code. 1,442 loaded and saved back
+byte for byte the same. The other 58 were all refused because a bridge stood within 0.70 m of a stream's end, which is
+the intended N-03 change. Nothing uses this layer yet, so no player save is affected.
+
+## What I ran
+
+Scratch console project outside the repository compiling `src/Core/LandscapeFeatures/**`, SDK 8.0.133, 0 warnings, run
+under the `de-DE` culture, built once against `27ee9842` and once against the commit under review. No single probe run
+took longer than 40 s.
+
+| Probe | Result |
+|---|---|
+| First-review reproductions on old and new code | Faults present on old, gone on new |
+| Streams with up to five bends 0.6 to 6.6 m apart, half on whole-metre points so corners fall exactly on the deck line; corridors 2 to 6 m; checked by counting crossings along random detours, not by the rule's own method | See F-01 |
+| Doubled-back and genuine deer rings on random concave woodlands about 6 to 60 m in radius; single rings and two runs in mixed directions | See F-02 |
+| Strips 1.5 to 6 m wide, 8, 30 and 80 m long, at 13 angles: 3,568 doubled-back fences and 2,340 genuine rings | No false protection; 267 denials, all as R-02 |
+| Side arms 4 to 8 m wide | R-01 |
+| 663 stream and path crossings | Every suggestion marked accepted could be placed with abutments on both banks; all 258 "would fit instead" bridges could be placed; none of the 88 "no footbridge fits" notes was disproved; slowest 32 ms |
+| 1,500 random sequences of up to 14 operations, each run twice | No exception, input never changed, every accepted layout valid, same result both times, JSON identical after reload |
+
+Scope: the delta and the whole branch change only the allowed folders; no P1 source file changed; all five commits carry
+`Executed-By`; no personal name or absolute home or media path in the diff.
+
+## What I relied on and did not run
+
+- Coordinator, on this commit: Release solution build (0 warnings, 0 errors), landscape suite 100/100, P1 digest unchanged.
+- Builder, on `876bb3169`: Core.Tests 560/560. The coordinator's rerun was in progress and I have not seen its result.
+- Not run: Unity, browser or desktop checks. This layer is not wired into any of them. The first review's rack, gate and
+  tree-exclusion sweeps were not repeated because the repair does not touch that code.
+
+INTEGRATION DECISION: APPROVED
