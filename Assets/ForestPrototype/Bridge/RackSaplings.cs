@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -12,9 +13,20 @@ internal static class RackSaplings
     // in the litter. Management promotes a juvenile to an adult tree at 3.5 m.
     const float LowestShownM = .4f;
     const float TallestShownM = 3.5f;
-    const float SinkM = .016f;       // Seat the stem base in the litter.
+    internal const float SinkM = .016f;  // Seat the stem base in the litter.
     const float TubeHeightM = 1.2f;  // The shelter is a fixed product size.
     const float TubeRadiusM = .05f;  // Just inside the 0.11 m tube wall.
+    const float ShelterFootM = .102f;  // How far the tube and its stake reach from the stem.
+
+    // Where the floor must be level, so a sapling and its shelter stand in it evenly.
+    public static List<(Vector3 position, float radius)> Feet(JToken list)
+    {
+        var feet = new List<(Vector3, float)>();
+        if (list is JArray saplings)
+            foreach (JToken item in saplings)
+                feet.Add((new Vector3(RackStand.Number(item, "xM"), 0, RackStand.Number(item, "zM")), ShelterFootM));
+        return feet;
+    }
 
     public static void Plant(JToken list, RackRelief relief)
     {
@@ -68,8 +80,7 @@ internal static class RackSaplings
                 // The active tube is buried by 25 mm and its offset stake by 30 mm.
                 // The split, weathered one is buried by 16 mm. Keep 2 mm covered
                 // even at the downhill edge.
-                const float footprint = .102f;
-                float fall = footprint * relief.SteepestSlope(x, z, footprint);
+                float fall = ShelterFootM * relief.SteepestSlope(x, z, ShelterFootM);
                 float seat = ground - Mathf.Max(0, fall - (shelterActive ? .023f : .014f));
                 tube.transform.SetPositionAndRotation(new Vector3(x, seat, z), Quaternion.Euler(0, yaw + 90f, 0));
                 RemoveColliders(tube);

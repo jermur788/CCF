@@ -93,9 +93,15 @@ internal sealed class RackStand
         var trunks = new List<(Vector3, float)>();
         foreach (var stem in stems.Values) trunks.Add((stem.root.position, stem.dbh));
         var area = new Rect(Number(bounds, "minXM"), Number(bounds, "minZM"), width, depth);
-        var ground = new RackGround(area, trunks, view);
+        var feet = RackSaplings.Feet(snapshot["plantedSaplings"]);
         foreach (var stem in stems.Values)
-            if (stem.burial > 0) stem.root.position += Vector3.up * ground.Relief.Lift(stem.root.position, stem.dbh, stem.burial);
+            if (stem.burial > 0) feet.Add((stem.root.position, RackRelief.FootRadius(stem.dbh)));
+        var ground = new RackGround(area, trunks, feet, view);
+        foreach (var stem in stems.Values)
+            if (stem.burial > 0) stem.root.position += Vector3.up * ground.Relief.Lift(stem.root.position, stem.burial);
+        float steepest = 0;
+        foreach (var (p, radius) in feet) steepest = Mathf.Max(steepest, ground.Relief.SteepestSlope(p.x, p.z, radius));
+        Debug.Log(FormattableString.Invariant($"CCF_RACK_FEET count={feet.Count} steepest={steepest:F4} covered={RackRelief.CoveredM:F3}"));
         // Planted saplings are scenery: not stems, so they take no marks and do not block walking.
         RackSaplings.Plant(snapshot["plantedSaplings"], ground.Relief);
         RackStumps.Plant(snapshot, ground);

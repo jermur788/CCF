@@ -99,11 +99,14 @@ internal static class RackUndergrowthSites
     const float RackEdge = 1.4f;
     const float BankClear = 1.5f;  // The banks reach 1.08 m in from the boundary.
     const float CellM = .65f, PieceCellM = 1.2f;
-    // The most gap plants in one walk, by ground area and in total. A thinned gap
-    // stays under both. They stop an open or nearly empty stand, where every cell
-    // has full light, from filling with thousands of clumps.
+    // The safety limit on gap plants in one walk, by ground area and in total. It
+    // guards the frame time, so no stand should ever come near it.
     internal const float MostPerSquareMetre = .4f;
     internal const int MostPlants = 1000;
+    // What an open or nearly empty stand grows to, as a share of that limit. Every
+    // cell there has full light, so without a target it would fill to the limit.
+    // A thinned gap in a standing wood needs far fewer. Gameplay calibration.
+    internal const float OpenStandShare = .7f;
     // Keep this much of every base under the drawn floor.
     internal const float Cover = .004f;
 
@@ -162,11 +165,13 @@ internal static class RackUndergrowthSites
             sites.Add(Seat(relief, kind, x, z, yaw, scale, .5f, style));
             claims.Add(thick + .3f * dice.Next());
         }
-        return Thin(sites, claims, MostAllowed(area));
+        return Thin(sites, claims, OpenStandTarget(area));
     }
 
     internal static int MostAllowed(Rect area) =>
         Mathf.Min(MostPlants, Mathf.FloorToInt(area.width * area.height * MostPerSquareMetre));
+
+    internal static int OpenStandTarget(Rect area) => Mathf.FloorToInt(MostAllowed(area) * OpenStandShare);
 
     // Keep the plants with the strongest claim. Claims follow the broad drifts, so
     // an open stand keeps whole patches with bare glades between them rather than

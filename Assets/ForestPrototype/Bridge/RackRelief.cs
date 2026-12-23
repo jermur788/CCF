@@ -20,7 +20,9 @@ internal sealed class RackRelief
     // Whether the delivered stems leave a rack this floor could find and wear down.
     public bool HasRacks => across.Count + along.Count > 0;
 
-    public RackRelief(Transform ground, List<(Vector3 position, float dbh)> trunks, Texture2D relief)
+    // `feet` are the shallow bases that need level ground: where each stands and how far its foot spreads.
+    public RackRelief(Transform ground, List<(Vector3 position, float dbh)> trunks, Texture2D relief,
+        List<(Vector3 position, float radius)> feet = null)
     {
         corner = ground.position - ground.lossyScale * .5f;
         columns = Mathf.RoundToInt(ground.lossyScale.x * Steps);
@@ -61,6 +63,7 @@ internal sealed class RackRelief
         }
 
         foreach (var stem in trunks) Root(stem.position, stem.dbh);
+        if (feet != null) Level(feet);
         if (System.Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1")
         {
             float minContact = float.PositiveInfinity;
@@ -118,6 +121,44 @@ internal sealed class RackRelief
         }
     }
 
+    // Young trees, snags and tree shelters have a flat foot, 16 mm deep. The
+    // drawn floor is made of 33 cm triangles that can fall by several centimetres
+    // across one foot, which would bury one side and all but bare the other. So
+    // level the few triangles each foot touches: it is then covered alike on every
+    // side, whichever way it is turned. Raise to the highest corner and never lower
+    // one, so the roots of a mature tree close by stay covered. Feet close enough
+    // to share a corner share one level.
+    void Level(List<(Vector3 position, float radius)> feet)
+    {
+        var joined = new int[feet.Count];         // Another foot on the same level, or itself.
+        var owners = new Dictionary<int, int>();  // Grid corner to a foot that stands on it.
+        int Group(int foot)
+        {
+            while (joined[foot] != foot) foot = joined[foot];
+            return foot;
+        }
+        for (int f = 0; f < feet.Count; f++)
+        {
+            joined[f] = f;
+            var (p, radius) = feet[f];
+            int left = Mathf.Clamp(Mathf.FloorToInt((p.x - corner.x - radius) * Steps), 0, columns - 1);
+            int right = Mathf.Clamp(Mathf.FloorToInt((p.x - corner.x + radius) * Steps), 0, columns - 1);
+            int bottom = Mathf.Clamp(Mathf.FloorToInt((p.z - corner.z - radius) * Steps), 0, rows - 1);
+            int top = Mathf.Clamp(Mathf.FloorToInt((p.z - corner.z + radius) * Steps), 0, rows - 1);
+            for (int j = bottom; j <= top + 1; j++)
+            for (int i = left; i <= right + 1; i++)
+            {
+                int k = Index(i, j);
+                if (owners.TryGetValue(k, out int other)) joined[Group(f)] = Group(other);
+                else owners.Add(k, f);
+            }
+        }
+        var level = new float[feet.Count];
+        System.Array.Fill(level, float.NegativeInfinity);
+        foreach (var (k, foot) in owners) level[Group(foot)] = Mathf.Max(level[Group(foot)], heights[k]);
+        foreach (var (k, foot) in owners) heights[k] = level[Group(foot)];
+    }
+
     public bool Contains(float x, float z) =>
         x >= corner.x && z >= corner.z && x <= corner.x + columns / (float)Steps && z <= corner.z + rows / (float)Steps;
 
@@ -171,17 +212,17 @@ internal sealed class RackRelief
     }
 
     // How far the snag and young models reach below their own pivot, and how far
-    // their lowest side should sit under the drawn floor.
+    // their foot should sit under the drawn floor.
     internal const float BurialM = .016f, CoveredM = .017f;
+
+    // The furthest any root of the snag and young models spreads from the pivot,
+    // once fitted to a girth at breast height. A thin young stem spreads furthest.
+    internal static float FootRadius(float dbhCm) => 2.8f * dbhCm * .005f;
 
     // The floor climbs 10 to 17 cm up a stem, to cover the deep roots of the
     // mature models. A model with a shallow foot would lose its flare in that,
-    // so raise it until only 17 mm is covered at the lowest side.
-    public float Lift(Vector3 pivot, float dbhCm, float burial)
-    {
-        float foot = 1.8f * dbhCm * .005f;  // The widest flare of the snag and young models.
-        return Height(pivot.x, pivot.z) - Rest(pivot.x, pivot.z, foot, 0).drop + burial - CoveredM - pivot.y;
-    }
+    // so raise it until only 17 mm is covered. Its ground is already level (Level).
+    public float Lift(Vector3 pivot, float burial) => Height(pivot.x, pivot.z) + burial - CoveredM - pivot.y;
 
     internal static float CellSlope(float sw, float se, float nw, float ne)
     {

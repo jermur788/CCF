@@ -39,12 +39,12 @@ public sealed class RackModelTests
         return (all.Where(t => !Gap(t)).ToList(), all.Where(Gap).Select(t => new Cut(t.position, t.dbh, years)).ToList());
     }
 
-    RackRelief Relief(List<Trunk> trunks)
+    RackRelief Relief(List<Trunk> trunks, List<(Vector3 position, float radius)> feet = null)
     {
         ground.transform.position = new Vector3(Area.center.x, -.5f, Area.center.y);
         ground.transform.localScale = new Vector3(Area.width, 1, Area.height);
         var floor = Resources.Load<GameObject>("Woodland/ForestFloor").GetComponent<WoodlandFloor>();
-        return new RackRelief(ground.transform, trunks.Select(t => (t.position, t.dbh)).ToList(), floor.relief);
+        return new RackRelief(ground.transform, trunks.Select(t => (t.position, t.dbh)).ToList(), floor.relief, feet);
     }
 
     static (Vector3[] points, int[] indices) Read(Mesh mesh, int part = -1)
@@ -214,21 +214,111 @@ public sealed class RackModelTests
         Assert.That(fitted.Max(p => p.y), Is.EqualTo(heightM).Within(.02f * heightM));
         Assert.That(Girth(fitted, indices, 1.3f), Is.EqualTo(dbhCm * .01f).Within(.0012f * dbhCm + .004f));
 
-        var trunks = Stand(dbhCm);
-        var relief = Relief(trunks);
-        StandsInTheFloor(relief, trunks, dbhCm, fitted.Where(p => p.y < -.5f * RackHedge.Skirt * scale.y).ToArray(), RackRelief.BurialM * scale.y, model);
+        StandsInTheFloor(fitted, indices, dbhCm, RackRelief.BurialM * scale.y, model);
     }
 
-    // The whole foot is covered by at least 14 mm. The aim is 17 mm under the widest
-    // flare; between the root lobes and on bumps the floor may cover a little more.
-    static void StandsInTheFloor(RackRelief relief, List<Trunk> trunks, float dbh, Vector3[] foot, float burial, string model)
+    // Small models among mature trees on the shipped relief: spread over the whole
+    // stand, some of them close enough to a neighbour to share its floor triangles.
+    static List<Vector3> Scattered(List<Trunk> mature)
     {
-        Assert.That(foot.Length, Is.GreaterThan(5), model);
-        foreach (var trunk in trunks)
+        var random = new System.Random(7);
+        var places = new List<Vector3>();
+        while (places.Count < 120)
         {
-            float lift = relief.Lift(trunk.position, dbh, burial);
-            float shallowest = foot.Min(p => relief.Height(trunk.position.x + p.x, trunk.position.z + p.z) - lift - p.y);
-            Assert.That(shallowest, Is.InRange(.014f, .04f), $"{model} at {trunk.position}");
+            var p = new Vector3(Mathf.Lerp(2.5f, 45.5f, (float)random.NextDouble()), 0, Mathf.Lerp(2.5f, 41.5f, (float)random.NextDouble()));
+            if (mature.Any(t => (t.position - p).magnitude < .7f)) continue;
+            places.Add(p);
+            if (places.Count % 5 == 0) places.Add(p + Quaternion.Euler(0, places.Count * 50, 0) * new Vector3(.55f, 0, 0));
+        }
+        return places;
+    }
+
+    // The edge where the bark enters the floor is the model's own flat bottom rim.
+    // Every part of it, fitted and turned as in the walk, is covered by 14 to 18 mm
+    // of the very triangles that are drawn, on level ground and on slopes.
+    void StandsInTheFloor(Vector3[] fitted, int[] faces, float dbh, float burial, string model)
+    {
+        float bottom = fitted.Min(p => p.y);
+        bool Low(int index) => fitted[index].y < bottom + .0005f;
+        var rim = new List<(Vector3 a, Vector3 b)>();
+        for (int i = 0; i < faces.Length; i += 3)
+        for (int j = 0; j < 3; j++)
+            if (Low(faces[i + j]) && Low(faces[i + (j + 1) % 3])) rim.Add((fitted[faces[i + j]], fitted[faces[i + (j + 1) % 3]]));
+        Assert.That(rim.Count, Is.GreaterThan(10), model + " has a rim to stand on");
+        Assert.That(rim.Max(e => new Vector2(e.a.x, e.a.z).magnitude), Is.LessThan(RackRelief.FootRadius(dbh)), "all of the foot is on level ground");
+        for (int turn = 0; turn < 360; turn += 30)
+            Assert.That(rim.Any(e => Vector3.Angle(new Vector3(e.a.x, 0, e.a.z), Quaternion.Euler(0, turn, 0) * Vector3.forward) < 30), "the rim goes all the way round");
+
+        var mature = Stand();
+        var places = Scattered(mature);
+        var trunks = mature.Concat(places.Select(p => new Trunk(p, dbh, 1, true, true))).ToList();
+        var sloping = Relief(trunks);
+        var relief = Relief(trunks, places.Select(p => (p, RackRelief.FootRadius(dbh))).ToList());
+        float least = float.PositiveInfinity, most = float.NegativeInfinity, unlevelled = 0, slope = 0;
+        for (int n = 0; n < places.Count; n++)
+        {
+            var place = places[n];
+            var turn = Quaternion.Euler(0, n * 137.5f, 0);
+            float lift = relief.Lift(place, burial), before = sloping.Lift(place, burial);
+            slope = Mathf.Max(slope, relief.SteepestSlope(place.x, place.z, .8f));
+            foreach (var (a, b) in rim)
+            for (int k = 0; k < 8; k++)
+            {
+                var p = place + turn * Vector3.Lerp(a, b, k / 8f);
+                float depth = relief.Height(p.x, p.z) - lift - p.y;
+                least = Mathf.Min(least, depth);
+                most = Mathf.Max(most, depth);
+                unlevelled = Mathf.Max(unlevelled, sloping.Height(p.x, p.z) - before - p.y);
+                // Nothing floats: no daylight under the rim, nor anywhere inside it.
+                for (int inside = 1; inside < 4; inside++)
+                {
+                    var q = Vector3.Lerp(place + Vector3.up * p.y, p, inside / 4f);
+                    Assert.That(relief.Height(q.x, q.z) - lift - q.y, Is.GreaterThan(.002f), $"{model} is open underneath at {q}");
+                }
+            }
+        }
+        TestContext.WriteLine(FormattableString.Invariant($"BURIAL {model} dbh {dbh}: {least * 1000:F2} to {most * 1000:F2} mm over {places.Count} trees; {unlevelled * 1000:F1} mm without level ground"));
+        Assert.That(least, Is.GreaterThanOrEqualTo(.014f), model + " is too shallow");
+        Assert.That(most, Is.LessThanOrEqualTo(.018f), model + " is too deep");
+        Assert.That(slope, Is.GreaterThan(.2f), "the floor round the trees really slopes");
+        Assert.That(unlevelled, Is.GreaterThan(.018f), "and would bury the foot unevenly");
+        // Levelling must not bare the deep roots of the mature trees beside them.
+        foreach (var tree in mature)
+            Assert.That(relief.Height(tree.position.x, tree.position.z), Is.GreaterThanOrEqualTo(sloping.Height(tree.position.x, tree.position.z) - .0001f));
+    }
+
+    [Test]
+    public void PlantedSaplingsAndTheirSheltersStandInTheFloor()
+    {
+        var mature = Stand();
+        var places = Scattered(mature);
+        var list = new Newtonsoft.Json.Linq.JArray(places.Select(p => new Newtonsoft.Json.Linq.JObject { ["xM"] = p.x, ["zM"] = p.z }));
+        var feet = RackSaplings.Feet(list);
+        Assert.That(feet.Count, Is.EqualTo(places.Count));
+        Assert.That(RackSaplings.Feet(null), Is.Empty);
+        var relief = Relief(mature, feet);
+        // On level ground a sapling sinks by SinkM and the weathered shelter by its own depth.
+        foreach (var (p, radius) in feet) Assert.That(relief.SteepestSlope(p.x, p.z, radius), Is.LessThan(.0001f), "sloping at " + p);
+        Assert.That(RackSaplings.SinkM, Is.InRange(.014f, .018f));
+        foreach (string part in new[] { "Shelter", "Stake" })
+        {
+            var points = Read(MeshOf("YoungTrees/ShelterWeathered", part)).points;
+            Assert.That(-points.Min(p => p.y), Is.InRange(.014f, .018f), part);
+            Assert.That(points.Where(p => p.y < 0).Max(p => new Vector2(p.x, p.z).magnitude), Is.LessThan(feet[0].radius), part);
+        }
+    }
+
+    [Test]
+    public void EveryImportedModelAndTextureIsUsed()
+    {
+        foreach (string folder in new[] { "AgedWoodAndHedge", "YoungTrees", "HeroTools" })
+        {
+            string root = "Assets/ForestPrototype/Art/" + folder;
+            string[] Files(string filter) => AssetDatabase.FindAssets(filter, new[] { root }).Select(AssetDatabase.GUIDToAssetPath).Distinct().ToArray();
+            var used = new HashSet<string>(AssetDatabase.GetDependencies(Files("t:Object").Where(f => f.Contains("/Resources/")).ToArray(), true));
+            var imported = Files("t:Texture").Concat(Files("t:Model")).Distinct().ToList();
+            Assert.That(imported.Count, Is.GreaterThan(10), folder);
+            Assert.That(imported.Where(f => !used.Contains(f)), Is.Empty, folder);
         }
     }
 
@@ -342,11 +432,7 @@ public sealed class RackModelTests
         Assert.That(Mathf.Max(stem.Max(p => p.y), leaves.Max(p => p.y)), Is.EqualTo(height).Within(.01f * height));
         Assert.That(leaves.Max(p => new Vector2(p.x, p.z).magnitude), Is.InRange(.75f * crown, 1.35f * crown), "crown reach");
 
-        Assert.That(points.Min(p => p.y) * 2.0085f / tree.sourceHeight, Is.LessThan(0));
-        var trunks = Stand(dbh, crown);
-        var relief = Relief(trunks);
-        float deepest = stem.Min(p => p.y);
-        StandsInTheFloor(relief, trunks, dbh, stem.Where(p => p.y < .5f * deepest).ToArray(), RackYoungForms.Burial(tree, form, height), form);
+        StandsInTheFloor(stem, indices, dbh, RackYoungForms.Burial(tree, form, height), form);
     }
 
     [Test]
@@ -443,10 +529,12 @@ public sealed class RackModelTests
 
     // ---- Plant limit, fingerprint and paint on a small wolf tree ----
 
+    // The numbers are written out here, not read from the code under test. The safety
+    // limit for 48 by 44 m is 844. An open stand must stop at least a quarter below it.
     [TestCase(0)]
     [TestCase(1)]
     [TestCase(6)]
-    public void AnAlmostEmptyStandNeverFillsWithThousandsOfPlants(int trees)
+    public void AnAlmostEmptyStandStaysWellBelowThePlantLimit(int trees)
     {
         var trunks = Stand().Where((_, i) => i % 37 == 5).Take(trees).ToList();
         Assert.That(trunks.Count, Is.EqualTo(trees));
@@ -454,12 +542,20 @@ public sealed class RackModelTests
         var canopy = new RackCanopy(Area, trunks.Select(t => (t.position, t.crown)));
         List<Site> Grow() => RackUndergrowthSites.Understorey("MA-A", Area, relief, canopy, trunks, new List<Cut>());
         var plants = Grow();
-        int most = RackUndergrowthSites.MostAllowed(Area);
-        Assert.That(most, Is.LessThanOrEqualTo(RackUndergrowthSites.MostPlants));
-        Assert.That(plants.Count, Is.InRange(most / 2, most));
+        Assert.That(RackUndergrowthSites.MostAllowed(Area), Is.EqualTo(844), "the safety limit itself");
+        TestContext.WriteLine($"PLANTS trees={trees} count={plants.Count} limit=844");
+        Assert.That(plants.Count, Is.LessThan(633), "a quarter of the limit stays free");
+        Assert.That(plants.Count, Is.GreaterThan(400), "still an overgrown clearing");
         Assert.That(RackUndergrowth.Layout(Grow()), Is.EqualTo(RackUndergrowth.Layout(plants)));
         Assert.That(plants.Select(p => p.kind).Distinct().Count(), Is.EqualTo(RackUndergrowthSites.Plants), "still a mixture");
-        Assert.That(RackUndergrowthSites.MostAllowed(new Rect(0, 0, 400, 400)), Is.EqualTo(RackUndergrowthSites.MostPlants));
+    }
+
+    [Test]
+    public void AVeryLargeOpenStandStaysWellBelowTheTotalLimit()
+    {
+        var large = new Rect(0, 0, 400, 400);
+        Assert.That(RackUndergrowthSites.MostAllowed(large), Is.EqualTo(1000));
+        Assert.That(RackUndergrowthSites.OpenStandTarget(large), Is.InRange(400, 750));
     }
 
     [Test]
@@ -467,7 +563,7 @@ public sealed class RackModelTests
     {
         var (trunks, cuts) = Thinned(5);
         var plants = RackUndergrowthSites.Understorey("MA-A", Area, Relief(trunks), new RackCanopy(Area, trunks.Select(t => (t.position, t.crown))), trunks, cuts);
-        Assert.That(plants.Count, Is.InRange(60, RackUndergrowthSites.MostAllowed(Area) - 1));
+        Assert.That(plants.Count, Is.InRange(60, 500));
     }
 
     [Test]

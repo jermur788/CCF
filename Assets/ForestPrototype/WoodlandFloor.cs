@@ -58,12 +58,13 @@ public sealed class WoodlandFloor : MonoBehaviour
 
     // The same floor for a rectangular stand described by its ground box
     // alone. RackHedge draws the bank that closes it all the way round.
-    internal static WoodlandFloor Enclose(Transform ground, IEnumerable<(Vector3 position, float dbh)> trunks)
+    internal static WoodlandFloor Enclose(Transform ground, IEnumerable<(Vector3 position, float dbh)> trunks,
+        List<(Vector3 position, float radius)> feet)
     {
         var floor = Create(null, ground);
         if (!floor) return null;
         floor.stems.AddRange(trunks);
-        floor.Rack = new RackRelief(ground, floor.stems, floor.relief);
+        floor.Rack = new RackRelief(ground, floor.stems, floor.relief, feet);
         return floor;
     }
 
