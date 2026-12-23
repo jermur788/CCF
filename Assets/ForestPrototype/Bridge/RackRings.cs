@@ -65,8 +65,9 @@ internal static class RackRings
     // Main band width for the crisp kinds, and the narrower core of the haloed kinds, in metres.
     public const float Band = .05f, HaloCore = .035f, Lift = .06f;
     // The Crop halo after the 2.5D map's HALO_RINGS (0.62, 0.84, 0.97, 1.12 of the radius): fade in,
-    // full, full, fade out. Here as a core about the ring radius and a fade either side.
-    public const float CropCore = .11f, CropFeather = .13f, RivalFeather = .05f;
+    // full, full, fade out. Here as a core about the ring radius and a fade either side, kept narrow
+    // so it reads as a quiet glow on the ground rather than a painted band.
+    public const float CropCore = .06f, CropFeather = .09f, RivalFeather = .05f;
 
     public static RingShape Shape(RingKind kind) => kind switch {
         RingKind.Crop => new RingShape(Whole, null, 0, 0, CropCore, CropFeather),

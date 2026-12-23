@@ -10,6 +10,7 @@ internal sealed class RackWalkHud : IRackHudView
     readonly VisualElement layer, top, bottom, notes, map, selectors, reticle, drawing, scale;
     readonly Label rack, objective, draft, species, identity, detail, controls, notice, location, you;
     readonly VisualElement guide, guideBody, checklist, guideArt, artCaptions, ringKey;
+    RackDiagram? drawnDiagram;
     readonly Label guideHeading, guideTitle, guideCopy, guideHow, guideFeedback, guideHint, captionLeft, captionRight;
     readonly Button fold;
     readonly Label[] checks = new Label[3];
@@ -106,8 +107,8 @@ internal sealed class RackWalkHud : IRackHudView
         foreach (var colour in KeyColours)
         {
             var swatch = Box(ringKey, "guide-swatch");
-            swatch.generateVisualContent += ctx => RackInk.Ring(ctx.painter2D, swatch.contentRect.center,
-                Mathf.Min(swatch.contentRect.width, swatch.contentRect.height) * .3f, RingKind.Competitor, colour);
+            swatch.generateVisualContent += ctx => RackInk.Swatch(ctx.painter2D, swatch.contentRect.center,
+                Mathf.Min(swatch.contentRect.width, swatch.contentRect.height) * .32f, colour);
         }
         Text(ringKey, RackCoach.RingKeyWeak, "guide-caption");
         guideCopy = Text(guideBody, "", "field-copy", "guide-copy");
@@ -349,7 +350,9 @@ internal sealed class RackWalkHud : IRackHudView
                 checks[i].EnableInClassList("guide-done", g.Done[i]);
             }
         }
-        if (state.Guide.Diagram != g.Diagram || guideArt.contentRect.width <= 0) guideArt.MarkDirtyRepaint();
+        // state already holds s here, so the drawing remembers which diagram it last asked for.
+        if (drawnDiagram != g.Diagram || guideArt.contentRect.width <= 0) guideArt.MarkDirtyRepaint();
+        drawnDiagram = g.Diagram;
         // Raised, the tablet needs the room: the drawing steps aside and the words stay.
         bool art = g.Diagram != RackDiagram.None && !s.Raised;
         Visible(guideArt, art);

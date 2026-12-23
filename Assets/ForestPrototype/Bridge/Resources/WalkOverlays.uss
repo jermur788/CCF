@@ -166,7 +166,8 @@
 .guide-title { font-size: 23px; color: #fff5dc; margin: 3px 0 6px; white-space: normal; }
 .guide-art { height: 128px; margin-bottom: 4px; border-radius: 8px; }
 .guide-captions { margin-bottom: 7px; align-items: flex-start; }
-.guide-caption { font-size: 13px; color: #cfe0d5; white-space: normal; max-width: 50%; }
+.guide-caption { font-size: 13px; color: #cfe0d5; white-space: normal; }
+.guide-captions > .guide-caption { width: 49%; }
 .guide-caption-right { -unity-text-align: upper-right; }
 .guide-key { margin: 2px 0 8px; }
 .guide-swatch { width: 30px; height: 26px; }

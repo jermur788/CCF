@@ -154,8 +154,25 @@ internal static class RackInk
                 var soft = new Color(colour.r, colour.g, colour.b, colour.a * a);
                 foreach (var (from, to) in shape.Arcs) Arc(from, to, r, soft, width * glow);
             }
-        Pass(new Color(.05f, .07f, .06f, shape.Halo ? .6f : .85f), shape.Halo ? 1.4f : 2.2f);
+        // The Crop halo has no dark outline: a dark line inside the glow would read as a bullseye.
+        if (kind != RingKind.Crop) Pass(new Color(.05f, .07f, .06f, shape.Halo ? .6f : .85f), shape.Halo ? 1.4f : 2.2f);
         Pass(colour, 0);
+    }
+
+    // One colour of the guide's ring key: the floor competitor ring's four soft arcs, thick and without
+    // the dark map outline, so the panel shows the colour itself rather than a target.
+    internal static void Swatch(Painter2D p, Vector2 c, float r, Color colour)
+    {
+        foreach (var (width, alpha) in new[] { (r * 1.1f, .28f), (r * .55f, 1f) })
+            foreach (var (from, to) in RackRings.Shape(RingKind.Competitor).Arcs)
+            {
+                p.BeginPath();
+                p.Arc(c, r, Angle.Turns(from), Angle.Turns(to));
+                p.lineWidth = width;
+                p.strokeColor = new Color(colour.r, colour.g, colour.b, colour.a * alpha);
+                p.lineCap = LineCap.Butt;
+                p.Stroke();
+            }
     }
 
     // Where the guide's section lies on the map drawn in area, in panel units, or null when there is

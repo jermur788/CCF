@@ -268,5 +268,11 @@ public sealed class RackGuidePanelTests
         Assert.That(RackStand.RingTint(RingKind.Competitor, 1, false, default).a,
             Is.GreaterThan(RackStand.RingTint(RingKind.Competitor, 5, false, default).a + .15f));
         Assert.That(RackStand.RingTint(RingKind.Crop, 0, true, default).a, Is.LessThan(RackStand.RingTint(RingKind.Crop, 0, false, default).a));
+        // A marked Crop Tree's halo is about as opaque as the 2.5D halo (0.85 x 0.42), and narrow.
+        Assert.That(RackStand.RingTint(RingKind.Crop, 0, true, default).a, Is.InRange(.3f, .4f));
+        Assert.That(crop.Core + 2 * crop.Feather, Is.LessThanOrEqualTo(.25f), "a band no wider than 25 cm");
+        // On the tablet the halo ring is the Crop Tree's whole marker: no dark chip inside it.
+        Assert.That(RackTablet.Chipped("CropTree"), Is.False);
+        Assert.That(RackTablet.Chipped("HabitatTree") && RackTablet.Chipped("PendingFell"), Is.True);
     }
 }

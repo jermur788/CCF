@@ -509,6 +509,7 @@ internal sealed class RackTablet
     // a size that reads at 1280x720, and never swamp a crown when zoomed in.
     internal static float RingRadius(float scale) => Mathf.Clamp(scale * .95f, 11, 26);
     internal static float SymbolSize(float scale) => Mathf.Clamp(scale * .48f, 6.5f, 12);
+    internal static bool Chipped(string mark) => !string.IsNullOrEmpty(mark) && mark != "CropTree";
 
     static int Seed(string id)
     {
@@ -579,13 +580,15 @@ internal sealed class RackTablet
                 else if (rank > 0) RackInk.Ring(p, c, ring * .85f, RingKind.Competitor, RackRings.Colour(RingKind.Competitor, rank));
             }
         }
+        // A Crop Tree's halo ring is its whole marker, as on the floor; a chip and symbol inside it would
+        // make a bullseye. The other marks keep their paint symbol on a dark chip.
         float size = SymbolSize(scale);
         foreach (var map in visible)
             foreach (var tree in map.Crowns)
-                if (!string.IsNullOrEmpty(tree.Mark)) RackInk.Disc(p, Project(tree.Point), size + 3.5f, new Color32(23, 19, 15, 240));
+                if (Chipped(tree.Mark)) RackInk.Disc(p, Project(tree.Point), size + 3.5f, new Color32(23, 19, 15, 240));
         foreach (var map in visible)
             foreach (var tree in map.Crowns)
-                if (!string.IsNullOrEmpty(tree.Mark)) RackInk.Symbol(p, Project(tree.Point), tree.Mark, size);
+                if (Chipped(tree.Mark)) RackInk.Symbol(p, Project(tree.Point), tree.Mark, size);
         // The player: a gold arrow on a dark chip, with the way they face and a soft view cone.
         var at = Project(state.Position);
         var d = new Vector2(state.Heading.x, -state.Heading.y);

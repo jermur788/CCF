@@ -228,6 +228,8 @@ internal sealed class RackStand
     // Suggestions dim a little once marking has begun, and existing marks stay quieter still. A
     // rival also fades with its rank, so a stronger competitor reads deeper and more solid.
     internal const float SuggestAlpha = .74f, MarkingAlpha = .64f, MarkedAlpha = .5f, WeakestRival = .7f;
+    // The Crop halo is quieter still: marked, it comes to about 0.36, the 2.5D halo's 0.85 x 0.42.
+    internal const float CropGlow = .72f;
 
     internal static Color RingTint(RingKind kind, int rank, bool marked, RackCounts progress)
     {
@@ -235,6 +237,7 @@ internal sealed class RackStand
         colour.a = marked ? MarkedAlpha : progress.Crop + progress.Habitat + progress.Fell > 0 ? MarkingAlpha : SuggestAlpha;
         if (kind is RingKind.Competitor || kind is RingKind.Pending && rank > 0)
             colour.a *= Mathf.Lerp(1, WeakestRival, (Mathf.Clamp(rank, 1, 5) - 1) / 4f);
+        if (kind is RingKind.Crop) colour.a *= CropGlow;
         return colour;
     }
 
