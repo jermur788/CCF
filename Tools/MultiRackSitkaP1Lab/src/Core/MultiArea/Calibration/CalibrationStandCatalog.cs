@@ -42,8 +42,9 @@ internal sealed class CalibrationStandCatalog : ICalibrationStandCatalog
     public CalibrationStandDescriptor? Find(string id) =>
         stands.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.Ordinal));
 
-    /// <summary>Phase 1: only the Scenario 1 two-rack starter.</summary>
-    internal static CalibrationStandCatalog Default() => new(new[] { ScenarioOneCalibrationStand.Descriptor });
+    /// <summary>Phase 2: the Scenario 1 two-rack starter and the Scenario 2 mixed-species stand.</summary>
+    internal static CalibrationStandCatalog Default() =>
+        new(new[] { ScenarioOneCalibrationStand.Descriptor, ScenarioTwoCalibrationStand.Descriptor });
 }
 
 /// <summary>
@@ -79,6 +80,33 @@ internal static class ScenarioOneCalibrationStand
             siteMoisture: null, deadwoodModel: NaturalProcesses.Deadwood.DeadwoodModelVersion.Disabled);
         // The live Extend preview passes the woodland's cleared extraction-rack read-out (null here: the starter strip is
         // read by the adapter itself from the genesis recipe).
+        var corridors = ExtractionCorridorReadouts.For(session.GenesisRecipe?.Recipe) ?? Array.Empty<MultiAreaExtractionCorridor>();
+        return new CalibrationStandBuild(session, session.GenesisRecipe?.Recipe, corridors);
+    }
+}
+
+/// <summary>
+/// Scenario 2 — Working Mixed Forest at Year 0, built by the same call the live Starting Menu makes for it
+/// (MultiApi.Woodland.cs ScenarioTwoChoice → MultiSessionHost.BuildForestMaker): the preset recipe with its feature switches,
+/// <see cref="ForestMakerGenerator.CreateSession"/> with the Phase 2 models and Money on (default economy options), no site
+/// override and standing deadwood with gradual decay. 60 × 80 m in three 20 m racks: a Sitka spruce matrix with Scots pine,
+/// sessile oak and European beech pockets. The preset makes no cleared extraction rack, so none is drawn or passed to Extend.
+/// </summary>
+internal static class ScenarioTwoCalibrationStand
+{
+    internal const string Id = "scenario2-working-mixed-forest";
+    internal const string Title = "Scenario 2 — Working Mixed Forest (720 living stems, 4 species)";
+
+    internal static readonly CalibrationStandDescriptor Descriptor = new(Id, Title,
+        "The Scenario 2 start: 60 × 80 m of 30-year-old mixed woodland in three racks — a Sitka spruce matrix with Scots pine, " +
+        "sessile oak and European beech pockets.",
+        Build);
+
+    private static CalibrationStandBuild Build()
+    {
+        var (_, session) = ForestMakerGenerator.CreateSession(WorkingMixedForestPreset.RecipeWithFeatureSwitches,
+            MultiAreaModelSelection.Phase2WithEconomy, economy: EconomyOptions.Default, siteMoisture: null,
+            deadwoodModel: NaturalProcesses.Deadwood.DeadwoodModelVersion.SnagDecayV1);
         var corridors = ExtractionCorridorReadouts.For(session.GenesisRecipe?.Recipe) ?? Array.Empty<MultiAreaExtractionCorridor>();
         return new CalibrationStandBuild(session, session.GenesisRecipe?.Recipe, corridors);
     }

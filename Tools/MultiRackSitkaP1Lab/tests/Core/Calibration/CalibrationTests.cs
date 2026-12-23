@@ -244,8 +244,9 @@ internal static class CalibrationTests
         T.Add("Catalog: pluggable descriptors; a second stand works with no workbench change", () =>
         {
             var catalog = CalibrationStandCatalog.Default();
-            T.Eq(1, catalog.Stands.Count, "phase 1 registers one stand");
+            T.Eq(2, catalog.Stands.Count, "phase 2 registers two stands");
             T.Eq(ScenarioOneCalibrationStand.Id, catalog.Stands[0].Id, "id");
+            T.Eq(ScenarioTwoCalibrationStand.Id, catalog.Stands[1].Id, "second stand id");
             T.Eq(null, catalog.Find("nope"), "unknown");
             T.Refuses("CalibrationStandDuplicate", () => _ = new CalibrationStandCatalog(new[] { ScenarioOneCalibrationStand.Descriptor, ScenarioOneCalibrationStand.Descriptor }));
             var other = new CalibrationStandDescriptor("test-ma1", "MA-1 test stand", "Built-in MA-1", () =>

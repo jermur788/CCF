@@ -17,14 +17,27 @@ internal sealed class CalibrationEvaluation
     private readonly Dictionary<string, PlayerCompetitionReport> reports = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PlayerSessionView> frames = new(StringComparer.Ordinal);
 
-    private CalibrationEvaluation(MultiAreaSessionView view, ForestMakerRecipe? recipe)
+    private readonly CandidateRuleTuning? tuningOrNull;
+
+    private CalibrationEvaluation(MultiAreaSessionView view, ForestMakerRecipe? recipe, CandidateRuleTuning? tuning)
     {
         View = view;
         Recipe = recipe;
+        // The live rules are read with no tuning at all, exactly as the live game calls them.
+        tuningOrNull = tuning is null || tuning.IsLive ? null : tuning;
     }
 
     internal MultiAreaSessionView View { get; }
     internal ForestMakerRecipe? Recipe { get; }
+
+    /// <summary>
+    /// The candidate-rule values this read used: <see cref="CandidateRuleTuning.Live"/> unless the What-If sliders moved. The
+    /// explanations read every tunable threshold from here, never from the constants, so their text states the active value.
+    /// </summary>
+    internal CandidateRuleTuning Tuning => tuningOrNull ?? CandidateRuleTuning.Live;
+
+    /// <summary>True when What-If values (not the live rules) produced this read.</summary>
+    internal bool IsWhatIf => tuningOrNull is not null;
 
     /// <summary>The assessment before the display filter (the rows the Habitat shortlist and release-rival rules saw).</summary>
     internal MarteloscopeStandAssessment Raw { get; private set; } = null!;
@@ -33,6 +46,9 @@ internal sealed class CalibrationEvaluation
     internal MarteloscopeStandAssessment Display { get; private set; } = null!;
 
     internal CropCandidateSelection CropSelection { get; private set; } = null!;
+
+    /// <summary>Every stem a Stage A pocket kept (production's pockets, as a set for fast lookups).</summary>
+    internal HashSet<string> PocketKept { get; private set; } = new(StringComparer.Ordinal);
 
     /// <summary>Crop spacing input stems, aligned with <see cref="MarteloscopeStandAssessment.Trees"/> of <see cref="Raw"/>.</summary>
     internal CropCandidateStem[] CropStems { get; private set; } = Array.Empty<CropCandidateStem>();
@@ -64,11 +80,12 @@ internal sealed class CalibrationEvaluation
     internal string ExtendStatusText { get; private set; } = "";
 
     internal static CalibrationEvaluation Read(MultiAreaContinuation session, ForestMakerRecipe? recipe,
-        IReadOnlyList<MultiAreaExtractionCorridor> corridors, string? extendSource = null, string? extendTarget = null)
+        IReadOnlyList<MultiAreaExtractionCorridor> corridors, string? extendSource = null, string? extendTarget = null,
+        CandidateRuleTuning? tuning = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         var view = session.ReadView();
-        var eval = new CalibrationEvaluation(view, recipe);
+        var eval = new CalibrationEvaluation(view, recipe, tuning);
         eval.ReadCandidates();
         eval.ReadExtend(session, corridors, extendSource, extendTarget);
         return eval;
@@ -77,10 +94,11 @@ internal sealed class CalibrationEvaluation
     private void ReadCandidates()
     {
         var inputs = MultiAreaContinuation.MarteloscopeInputsOf(View);
-        var (raw, selection) = MarteloscopeRules.AssessWithCropSelection(inputs);
+        var (raw, selection) = MarteloscopeRules.AssessWithCropSelection(inputs, overrides: null, tuning: tuningOrNull);
         Raw = raw;
         Display = CropCandidateDisplay.Filter(View, raw);
         CropSelection = selection;
+        PocketKept = selection.Pockets.SelectMany(p => p.KeptIds).ToHashSet(StringComparer.Ordinal);
 
         var living = new Dictionary<string, AnnualTree>(StringComparer.Ordinal);
         var areaOf = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -113,7 +131,7 @@ internal sealed class CalibrationEvaluation
                 baseEligible.Contains(row.TreeId), row.IsCropTree, row.Quality, PendingFells.Contains(row.TreeId),
                 row.IsHabitatTree || structure, row.AreaId);
         }
-        var rerun = CropCandidateSpacing.Select(CropStems);
+        var rerun = CropCandidateSpacing.Select(CropStems, tuningOrNull);
         if (!rerun.CandidateIds.SequenceEqual(selection.CandidateIds, StringComparer.Ordinal))
             throw new InvalidOperationException("calibration drift: the rebuilt Crop spacing input does not reproduce production");
 
@@ -128,8 +146,8 @@ internal sealed class CalibrationEvaluation
                 rows.Count, HabitatCandidateSelection.IsBroadleafSpecies(View.TreeSpecies?.GetValueOrDefault(row.TreeId)),
                 row.IsHabitatTree, row.IsCropTree, PendingFells.Contains(row.TreeId), Rivals.Contains(i));
         }
-        Shortlist = HabitatCandidateSelection.Select(HabitatStems).ToHashSet(StringComparer.Ordinal);
-        HabitatDecisions = HabitatCandidateSelection.Decide(HabitatStems);
+        Shortlist = HabitatCandidateSelection.Select(HabitatStems, tuningOrNull).ToHashSet(StringComparer.Ordinal);
+        HabitatDecisions = HabitatCandidateSelection.Decide(HabitatStems, tuningOrNull);
         var production = rows.Where(r => r.IsHabitatCandidate && !r.IsHabitatTree).Select(r => r.TreeId);
         if (!Shortlist.SetEquals(production))
             throw new InvalidOperationException("calibration drift: the rebuilt Habitat shortlist input does not reproduce production");
@@ -148,7 +166,8 @@ internal sealed class CalibrationEvaluation
         }
         try
         {
-            // The same call the live Extend preview makes (MultiApi.ExtendTreatment.cs RunExtendEngine).
+            // The same call the live Extend preview makes (MultiApi.ExtendTreatment.cs RunExtendEngine). It always runs the live
+            // rules: the What-If tuning is never passed to the Extrapolation engine.
             ExtendInput = ExtrapolationSessionAdapter.FromSession(session, ExtendSourceAreaId, new[] { ExtendTargetAreaId },
                 extractionCorridors: corridors);
             Extend = ExtrapolationEngine.Build(ExtendInput);
@@ -161,6 +180,21 @@ internal sealed class CalibrationEvaluation
     }
 
     // ------------------------------------------------------------------------------------------------ lookups
+
+    /// <summary>The species ID of a living tree (a tree missing from the species map is Sitka spruce, as in the engine).</summary>
+    internal string SpeciesOf(string treeId) => View.TreeSpecies?.GetValueOrDefault(treeId) ?? Phase2Species.SitkaId;
+
+    /// <summary>The species name shown on the page ("Sitka spruce", "Scots pine", …); an unknown ID is shown as itself.</summary>
+    internal static string SpeciesName(string speciesId) => speciesId switch
+    {
+        Phase2Species.SitkaId => "Sitka spruce",
+        Phase2Species.OakId => "Sessile oak",
+        Phase2Species.BeechId or "european-beech" => "European beech",
+        "scots-pine" => "Scots pine",
+        "downy-birch" => "Downy birch",
+        "common-alder" => "Common alder",
+        _ => speciesId,
+    };
 
     internal bool IsLiving(string treeId) => indexOf.ContainsKey(treeId);
 

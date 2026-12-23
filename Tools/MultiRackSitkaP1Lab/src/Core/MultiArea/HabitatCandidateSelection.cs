@@ -108,17 +108,21 @@ internal static class HabitatCandidateSelection
     /// accepted candidate or designated Habitat Tree (in any rack) is closer than 8 m.</item>
     /// </list>
     /// </summary>
-    internal static IReadOnlyList<string> Select(IReadOnlyList<HabitatCandidateStem> stems) =>
-        Array.AsReadOnly(Decide(stems).Where(d => d.Kind == HabitatDecisionKind.Accepted).Select(d => d.TreeId)
+    internal static IReadOnlyList<string> Select(IReadOnlyList<HabitatCandidateStem> stems, CandidateRuleTuning? tuning = null) =>
+        Array.AsReadOnly(Decide(stems, tuning).Where(d => d.Kind == HabitatDecisionKind.Accepted).Select(d => d.TreeId)
             .Order(StringComparer.Ordinal).ToArray());
 
     /// <summary>
     /// The decisions behind <see cref="Select"/>, one per eligible stem in the order the rule takes them (read-only
     /// diagnostic for the Calibration Workbench; <see cref="Select"/> is exactly the accepted IDs of this list).
+    /// <paramref name="tuning"/> is for the Calibration Workbench only: the live game passes none, and null (or
+    /// <see cref="CandidateRuleTuning.Live"/>) uses <see cref="HabitatCandidateCalibration.MaxPerRack"/> unchanged.
     /// </summary>
-    internal static IReadOnlyList<HabitatCandidateDecision> Decide(IReadOnlyList<HabitatCandidateStem> stems)
+    internal static IReadOnlyList<HabitatCandidateDecision> Decide(IReadOnlyList<HabitatCandidateStem> stems,
+        CandidateRuleTuning? tuning = null)
     {
         ArgumentNullException.ThrowIfNull(stems);
+        int maxPerRack = (tuning ?? CandidateRuleTuning.Live).HabitatMaxPerRack;
         var anchors = stems.Where(s => s.IsDesignatedHabitat).ToList();
         var perRack = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var designated in anchors)
@@ -134,7 +138,7 @@ internal static class HabitatCandidateSelection
             var members = anchors.Where(a => a.AreaId == stem.AreaId).Select(a => a.TreeId).ToArray();
             var near = anchors.Where(a => DistanceM(a, stem) < HabitatCandidateCalibration.MinSeparationM)
                 .OrderBy(a => DistanceM(a, stem)).ThenBy(a => a.TreeId, StringComparer.Ordinal).Select(a => a.TreeId).ToArray();
-            var kind = perRack.GetValueOrDefault(stem.AreaId) >= HabitatCandidateCalibration.MaxPerRack ? HabitatDecisionKind.RackFull
+            var kind = perRack.GetValueOrDefault(stem.AreaId) >= maxPerRack ? HabitatDecisionKind.RackFull
                 : anchors.Any(a => DistanceM(a, stem) < HabitatCandidateCalibration.MinSeparationM) ? HabitatDecisionKind.TooClose
                 : HabitatDecisionKind.Accepted;
             decisions.Add(new HabitatCandidateDecision(stem.TreeId, stem.AreaId, kind, members, near));

@@ -34,8 +34,9 @@ internal static class CalibrationExplainer
     {
         var row = eval.RawRow(id);
         var tree = eval.Living[id];
-        string species = eval.View.TreeSpecies?.GetValueOrDefault(id) ?? Phase2Species.SitkaId;
-        return new CalibrationTreeFacts(id, eval.Label(id), row.AreaId, eval.RackLabel(row.AreaId), species, tree.XM, tree.ZM,
+        string species = eval.SpeciesOf(id);
+        return new CalibrationTreeFacts(id, eval.Label(id), row.AreaId, eval.RackLabel(row.AreaId), species,
+            CalibrationEvaluation.SpeciesName(species), tree.XM, tree.ZM,
             tree.DbhCm, tree.HeightM, tree.CrownRadiusM, tree.IsLiving, row.DefectNote, QualityText(row.Quality),
             VigorText(row.Vigor), row.DbhRank, eval.Raw.LivingCount, row.RelativeHeight, eval.CropMarks.Contains(id),
             eval.HabitatMarks.Contains(id), eval.PendingFells.Contains(id));
@@ -69,18 +70,21 @@ internal static class CalibrationExplainer
         var gates = new List<CalibrationGate>();
         var why = new List<string>();
         string label = eval.Label(id);
+        var rules = eval.Tuning;
+        if (WhatIfGate(eval) is { } whatIf) gates.Add(whatIf);
 
-        // 1-3. The base rule: straight Class A bole, Dominant or Co-dominant crown, DBH in the top fifth.
+        // 1-3. The base rule: straight Class A bole, Dominant or Co-dominant crown, DBH in the top share (the live rule: a fifth).
         bool formOk = row.Quality == TimberQualityClass.ClassA;
         gates.Add(new("form", "Stem form", formOk ? GateOutcome.Pass : GateOutcome.Fail,
-            row.DefectNote + " → " + QualityText(row.Quality) + (formOk ? "." : "; a Crop Tree needs a Class A bole.")));
+            CalibrationEvaluation.SpeciesName(eval.SpeciesOf(id)) + ": " + row.DefectNote + " → " + QualityText(row.Quality) +
+            (formOk ? "." : "; a Crop Tree needs a Class A bole.")));
         bool vigorOk = row.Vigor is CrownVigor.Dominant or CrownVigor.CoDominant;
         gates.Add(new("vigour", "Crown vigour", vigorOk ? GateOutcome.Pass : GateOutcome.Fail, F(
             $"{VigorText(row.Vigor)}: {row.HeightM:0.0} m tall, {row.RelativeHeight * 100:0}% of the {eval.Raw.TopHeightM:0.0} m top height{(vigorOk ? "." : "; a Crop Tree needs a Dominant or Co-dominant crown.")}")));
         int n = eval.Raw.LivingCount;
         bool dbhOk = row.DbhCm >= eval.Raw.CropCandidateMinDbhCm;
         gates.Add(new("dbh", "DBH threshold", dbhOk ? GateOutcome.Pass : GateOutcome.Fail, F(
-            $"DBH {row.DbhCm:0.0} cm, rank {row.DbhRank} of {n}. The top {MarteloscopeCalibration.CropCandidateTopDbhFraction * 100:0}% of stems by DBH sets the cut at {eval.Raw.CropCandidateMinDbhCm:0.0} cm{(dbhOk ? "." : "; this stem is below it.")}")));
+            $"DBH {row.DbhCm:0.0} cm, rank {row.DbhRank} of {n}. The top {rules.CropTopDbhFraction * 100:0}% of stems by DBH sets the cut at {eval.Raw.CropCandidateMinDbhCm:0.0} cm{(dbhOk ? "." : "; this stem is below it.")}")));
         bool baseEligible = sel.BaseEligibleIds.Contains(id, StringComparer.Ordinal);
         if (baseEligible != (formOk && vigorOk && dbhOk))
             throw new InvalidOperationException("calibration drift: the base-rule checklist disagrees with production for " + id);
@@ -134,14 +138,16 @@ internal static class CalibrationExplainer
             var strong = eval.CropStem(strongerId!);
             string sl = eval.Label(strongerId!);
             string text = F($"{sl} (DBH {strong.DbhCm:0.0} cm, {CropCandidateSpacing.DistanceM(stem, strong):0.0} m away) is a clean, vigorous neighbour at least ") +
-                F($"{(1 - CropCandidateSpacingCalibration.WeakerDbhRatio) * 100:0}% thicker within {CropCandidateSpacingCalibration.LocalRadiusM:0.0} m, so this stem is never offered itself; ") +
-                (eval.DisplayRow(strongerId!).IsCropCandidate ? sl + " is a Crop candidate." : sl + " is not a Crop candidate either.");
+                F($"{(1 - CropCandidateSpacingCalibration.WeakerDbhRatio) * 100:0}% thicker within {rules.StrongerNeighbourRadiusM:0.0} m, so this stem is never offered itself; ") +
+                (eval.DisplayRow(strongerId!).IsCropCandidate ? sl + " is a Crop candidate."
+                    : sel.IsCandidate(strongerId!) ? sl + " is an engine Crop candidate that the display guide hides on the map."
+                    : sl + " is not a Crop candidate either.");
             gates.Add(new("stronger", "Stronger-neighbour rule", GateOutcome.Fail, text));
             why.Add(text);
         }
         else
             gates.Add(new("stronger", "Stronger-neighbour rule", available ? GateOutcome.Pass : GateOutcome.NotApplicable, available
-                ? F($"No clean, vigorous neighbour at least {(1 - CropCandidateSpacingCalibration.WeakerDbhRatio) * 100:0}% thicker within {CropCandidateSpacingCalibration.LocalRadiusM:0.0} m.")
+                ? F($"No clean, vigorous neighbour at least {(1 - CropCandidateSpacingCalibration.WeakerDbhRatio) * 100:0}% thicker within {rules.StrongerNeighbourRadiusM:0.0} m.")
                 : "Not compared: only stems that could be offered are compared with their neighbours."));
 
         // 8. Pocket capping (production's pockets and its own drop reasons).
@@ -191,10 +197,10 @@ internal static class CalibrationExplainer
         bool production = sel.IsCandidate(id);
         var promotion = sel.Promotions.FirstOrDefault(p => p.TreeId == id);
         bool promoted = promotion is not null;
-        double coverM = CropCandidateSpacingCalibration.CoverageRadiusM;
+        double coverM = rules.CoverageRadiusM;
         double clearM = CropCandidateSpacingCalibration.RackGapClearanceM;
         int runLength = CropCandidateSpacingCalibration.EmptyRunLength;
-        string radialTitle = F($"Radial fallback ({coverM:0} m coverage)");
+        string radialTitle = F($"Radial fallback ({coverM:0.#} m coverage)");
         string gapTitle = F($"Rack-gap step (runs of {runLength}+ stems, {clearM:0} m from Crop Trees)");
         string? radialWhy = null, gapWhy = null;
         if (promotion is { Stage: not CropPromotionStage.RackGap })
@@ -204,11 +210,12 @@ internal static class CalibrationExplainer
                 ? F($"{eval.Label(t)} ({eval.Distance(id, t):0.0} m away)") : "";
             gates.Add(new("radial", radialTitle, GateOutcome.Pass, promotion.Stage switch
             {
-                CropPromotionStage.RadialCover => F($"Promoted by the radial fallback ({step}): no Crop Tree or candidate stood within {coverM:0} m of it when its turn came."),
-                CropPromotionStage.RadialStrongerNeighbour => F($"Promoted by the radial fallback ({step}): its weaker neighbour {trigger} had no Crop Tree or candidate within {coverM:0} m, and this stem is that neighbour's stronger neighbour, so it was offered in its place."),
-                _ => F($"Promoted by the radial fallback ({step}): {trigger} cannot be offered itself and had no Crop Tree or candidate within {coverM:0} m; this was the best eligible stem within {coverM:0} m clear of the {floorM:0.0} m floor of every chosen stem."),
+                CropPromotionStage.RadialCover => F($"Promoted by the radial fallback ({step}): no Crop Tree or candidate stood within {coverM:0.#} m of it when its turn came."),
+                CropPromotionStage.RadialStrongerNeighbour => F($"Promoted by the radial fallback ({step}): its weaker neighbour {trigger} had no Crop Tree or candidate within {coverM:0.#} m, and this stem is that neighbour's stronger neighbour, so it was offered in its place."),
+                _ => F($"Promoted by the unsafe-stem step that follows the radial fallback ({step}): {trigger} cannot be offered itself and still had no Crop Tree or candidate within {coverM:0.#} m after the radial fallback; this was the best eligible stem within {coverM:0.#} m of it, clear of the {floorM:0.0} m floor of every chosen stem."),
             }));
-            gates.Add(new("rack-gap", gapTitle, GateOutcome.NotApplicable, "Not used: the radial fallback already chose it."));
+            gates.Add(new("rack-gap", gapTitle, GateOutcome.NotApplicable, promotion.Stage == CropPromotionStage.UnsafeStemCover
+                ? "Not used: the unsafe-stem step already chose it." : "Not used: the radial fallback already chose it."));
         }
         else if (promotion is not null)
         {
@@ -244,13 +251,13 @@ internal static class CalibrationExplainer
             // from production's records: retained Crop Trees and pocket-kept stems (cover before the fallback began), and
             // radial promotions whose trigger came earlier in the radial step's walk (production's own FallbackOrder comparer).
             // Rack-gap and unsafe-stem promotions come from later steps and are never cited here.
-            var turnCover = eval.CropStems.Where(c => c.TreeId != id && (c.IsDesignated || sel.Pockets.Any(p => p.KeptIds.Contains(c.TreeId))))
+            var turnCover = eval.CropStems.Where(c => c.TreeId != id && (c.IsDesignated || eval.PocketKept.Contains(c.TreeId)))
                 .Select(c => (Stem: c, Earlier: false))
                 .Concat(sel.Promotions.Where(p => p.Stage is CropPromotionStage.RadialCover or CropPromotionStage.RadialStrongerNeighbour &&
                         p.TriggerId is { } t && t != id && CropCandidateSpacing.FallbackOrder.Compare(eval.CropStem(t), stem) < 0)
                     .Select(p => (Stem: eval.CropStem(p.TreeId), Earlier: true)))
                 .ToArray();
-            var covering = turnCover.Where(c => CropCandidateSpacing.IsCovered(stem, new[] { c.Stem }))
+            var covering = turnCover.Where(c => CropCandidateSpacing.IsCovered(stem, new[] { c.Stem }, coverM))
                 .OrderBy(c => CropCandidateSpacing.DistanceM(stem, c.Stem)).ThenBy(c => c.Stem.TreeId, StringComparer.Ordinal).ToArray();
             var ownGap = sel.Promotions.FirstOrDefault(p => p.TriggerId == id && p.Stage == CropPromotionStage.RadialStrongerNeighbour);
             var unsafeStep = sel.Promotions.FirstOrDefault(p => p.TriggerId == id && p.Stage == CropPromotionStage.UnsafeStemCover);
@@ -259,16 +266,16 @@ internal static class CalibrationExplainer
             {
                 var c = covering[0];
                 radialWhy = c.Stem.IsDesignated
-                    ? F($"Covered within {coverM:0} m by retained Crop Tree {Away(c.Stem.TreeId)} when its turn came, so the radial fallback passed it over.")
+                    ? F($"Covered within {coverM:0.#} m by retained Crop Tree {Away(c.Stem.TreeId)} when its turn came, so the radial fallback passed it over.")
                     : c.Earlier
-                        ? F($"Covered within {coverM:0} m by Crop candidate {Away(c.Stem.TreeId)}, which the radial fallback had promoted earlier in the same step, so it passed this stem over.")
-                        : F($"Covered within {coverM:0} m by Crop candidate {Away(c.Stem.TreeId)}, kept by its pocket before the fallback began, so the radial fallback passed it over.");
+                        ? F($"Covered within {coverM:0.#} m by Crop candidate {Away(c.Stem.TreeId)}, which the radial fallback had promoted earlier in the same step, so it passed this stem over.") + Hidden(eval, c.Stem.TreeId)
+                        : F($"Covered within {coverM:0.#} m by Crop candidate {Away(c.Stem.TreeId)}, kept by its pocket before the fallback began, so the radial fallback passed it over.") + Hidden(eval, c.Stem.TreeId);
             }
             else if (ownGap is not null)
-                radialWhy = F($"When its turn came no Crop Tree or candidate stood within {coverM:0} m, so the radial fallback offered its stronger neighbour {Away(ownGap.TreeId)} in its place.");
+                radialWhy = F($"When its turn came no Crop Tree or candidate stood within {coverM:0.#} m, so the radial fallback offered its stronger neighbour {Away(ownGap.TreeId)} in its place.") + Hidden(eval, ownGap.TreeId);
             else if (hasStronger && sel.StrongerNeighbourIds.ContainsKey(strongerId!))
-                radialWhy = F($"When its turn came no Crop Tree or candidate stood within {coverM:0} m, but its stronger neighbour {Away(strongerId!)} has a stronger neighbour of its own, so the radial fallback could offer neither and offered nothing for it.") +
-                    (unsafeStep is not null ? F($" The unsafe-stem step that follows then offered {Away(unsafeStep.TreeId)} for it.") : "");
+                radialWhy = F($"When its turn came no Crop Tree or candidate stood within {coverM:0.#} m, but its stronger neighbour {Away(strongerId!)} has a stronger neighbour of its own, so the radial fallback could offer neither and offered nothing for it.") +
+                    (unsafeStep is not null ? F($" The unsafe-stem step that follows then offered {Away(unsafeStep.TreeId)} for it.") + Hidden(eval, unsafeStep.TreeId) : "");
             else
                 throw new InvalidOperationException("calibration drift: the radial-step explanation disagrees with production for " + id);
             gates.Add(new("radial", radialTitle, GateOutcome.Fail, radialWhy));
@@ -311,7 +318,11 @@ internal static class CalibrationExplainer
         bool shown = eval.DisplayRow(id).IsCropCandidate;
         if (production && !shown)
         {
-            string text = F($"Hidden by the Working Mixed Forest display guide: a clean stem at least {(CropCandidateDisplay.DbhFactor - 1) * 100:0}% thicker stands within {CropCandidateDisplay.RadiusM:0} m.");
+            var over = DisplayOvershadowers(eval, id);
+            if (over.Count == 0)
+                throw new InvalidOperationException("calibration drift: the display guide hid " + id + " but no clean thicker stem was found");
+            string text = F($"Hidden by the Working Mixed Forest display guide: clean stem {eval.Label(over[0])} (DBH {eval.Living[over[0]].DbhCm:0.0} cm, {eval.Distance(id, over[0]):0.0} m away) is at least {(CropCandidateDisplay.DbhFactor - 1) * 100:0}% thicker within {CropCandidateDisplay.RadiusM:0} m") +
+                (over.Count > 1 ? F($" (and {over.Count - 1} more)") : "") + ". The engine still counts it as a candidate (it covers its neighbours), but the game does not show it.";
             gates.Add(new("display", "Display guide", GateOutcome.Fail, text));
             why.Add(text);
         }
@@ -354,13 +365,15 @@ internal static class CalibrationExplainer
         var gates = new List<CalibrationGate>();
         int points = HabitatCandidateSelection.FeaturePoints(hs);
         bool structure = row.Quality == TimberQualityClass.ClassC || DefectNotes.IsHabitatStructure(row.DefectNote);
+        if (WhatIfGate(eval) is { } whatIf) gates.Add(whatIf);
+        string speciesName = CalibrationEvaluation.SpeciesName(eval.SpeciesOf(id));
 
         gates.Add(new("features", "Ecological features", points > 0 ? GateOutcome.Pass : GateOutcome.Fail, points > 0
             ? F($"{row.DefectNote}: {points} feature point{(points == 1 ? "" : "s")} (cavity {HabitatCandidateCalibration.CavityPoints}, fork or coarse branching {HabitatCandidateCalibration.ForkOrCoarsePoints}).")
             : row.DefectNote + ": no habitat structure (0 feature points)."));
         gates.Add(new("broadleaf", "Broadleaf / defect signal", GateOutcome.Info, hs.IsBroadleaf
-            ? F($"A broadleaf: +{HabitatCandidateCalibration.BroadleafPoints} point when it has a feature.")
-            : "A conifer: no broadleaf bonus." + (structure ? " Its defect (" + row.DefectNote + ") is the habitat signal." : "")));
+            ? F($"{speciesName}, a broadleaf: +{HabitatCandidateCalibration.BroadleafPoints} point when it has a feature.")
+            : speciesName + ", a conifer: no broadleaf bonus." + (structure ? " Its defect (" + row.DefectNote + ") is the habitat signal." : "")));
         bool strong = HabitatCandidateSelection.HasStrongFeatures(hs);
         double rankFraction = (double)(hs.DbhRank - 1) / Math.Max(1, hs.LivingCount);
         if (points <= 0)
@@ -395,7 +408,7 @@ internal static class CalibrationExplainer
         // The shortlist's own decisions (HabitatCandidateSelection.Decide): the cap is checked before the spacing, and the
         // rack members and near trees are the ones production saw when this stem's turn came.
         double sepM = HabitatCandidateCalibration.MinSeparationM;
-        int cap = HabitatCandidateCalibration.MaxPerRack;
+        int cap = eval.Tuning.HabitatMaxPerRack;
         var decision = eval.HabitatDecisions.FirstOrDefault(d => d.TreeId == id);
         int rank = RankInRack(eval, id);
         bool selected = decision?.Kind == HabitatDecisionKind.Accepted;
@@ -519,6 +532,7 @@ internal static class CalibrationExplainer
         {
             new("Tree", fa.Label, fb.Label),
             new("Rack", fa.RackLabel, fb.RackLabel),
+            new("Species", fa.SpeciesName, fb.SpeciesName),
             new("DBH", F($"{fa.DbhCm:0.0} cm (rank {fa.DbhRank} of {fa.LivingCount})"), F($"{fb.DbhCm:0.0} cm (rank {fb.DbhRank} of {fb.LivingCount})")),
             new("Height", F($"{fa.HeightM:0.0} m ({fa.RelativeHeight * 100:0}% of top height)"), F($"{fb.HeightM:0.0} m ({fb.RelativeHeight * 100:0}% of top height)")),
             new("Crown radius", F($"{fa.CrownRadiusM:0.00} m"), F($"{fb.CrownRadiusM:0.00} m")),
@@ -540,7 +554,7 @@ internal static class CalibrationExplainer
         bool ca = ea.ProductionCropCandidate, cb = eb.ProductionCropCandidate;
         var sel = eval.CropSelection;
         string floorText = F($"{CropCandidateSpacingCalibration.MarkedCropExclusionRadiusM:0.0} m");
-        string strongerText = F($"within {CropCandidateSpacingCalibration.LocalRadiusM:0.0} m and at least {(1 - CropCandidateSpacingCalibration.WeakerDbhRatio) * 100:0}% thicker");
+        string strongerText = F($"within {eval.Tuning.StrongerNeighbourRadiusM:0.0} m and at least {(1 - CropCandidateSpacingCalibration.WeakerDbhRatio) * 100:0}% thicker");
 
         // A direct relation between the two stems that works against the second one: the floor, the stronger-neighbour
         // rule, or a shared pocket that kept the first and dropped the second.
@@ -647,6 +661,35 @@ internal static class CalibrationExplainer
     }
 
     // ------------------------------------------------------------------------------------------------ helpers
+
+    // The first checklist line whenever What-If values produced this read: which values moved and from what live value.
+    private static CalibrationGate? WhatIfGate(CalibrationEvaluation eval) => eval.IsWhatIf
+        ? new CalibrationGate("what-if", "What-If rules", GateOutcome.Info, "What-If Sandbox values (the live game rules are unchanged): " +
+            string.Join("; ", CalibrationTuningCatalog.MovedTexts(eval.Tuning)) + ".")
+        : null;
+
+    // A production candidate that the Working Mixed Forest display guide hides still counts as cover; say so where it is named.
+    private static string Hidden(CalibrationEvaluation eval, string id) =>
+        eval.CropSelection.IsCandidate(id) && !eval.DisplayRow(id).IsCropCandidate
+            ? " (" + eval.Label(id) + " is an engine candidate that the display guide hides on the map; it still counts as cover.)"
+            : "";
+
+    /// <summary>
+    /// The clean stems that make the Working Mixed Forest display guide hide a candidate, nearest first: the guide's own test
+    /// (CropCandidateDisplay.Filter: not Class C, a straight bole, not a Habitat Tree or candidate, DBH at least the factor times
+    /// this stem's, within its radius). Empty on every other stand.
+    /// </summary>
+    internal static IReadOnlyList<string> DisplayOvershadowers(CalibrationEvaluation eval, string id)
+    {
+        if (eval.View.Experiment.ExperimentId != WorkingMixedForestPreset.ExperimentId) return Array.Empty<string>();
+        var tree = eval.Living[id];
+        return eval.Raw.Trees.Where(r => r.TreeId != id && r.Quality != TimberQualityClass.ClassC &&
+                r.DefectNote == DefectNotes.StraightBole && !r.IsHabitatCandidate && !r.IsHabitatTree)
+            .Select(r => eval.Living[r.TreeId])
+            .Where(n => n.DbhCm >= CropCandidateDisplay.DbhFactor * tree.DbhCm &&
+                Math.Pow(n.XM - tree.XM, 2) + Math.Pow(n.ZM - tree.ZM, 2) <= CropCandidateDisplay.RadiusM * CropCandidateDisplay.RadiusM)
+            .OrderBy(n => eval.Distance(id, n.TreeId)).ThenBy(n => n.TreeId, StringComparer.Ordinal).Select(n => n.TreeId).ToArray();
+    }
 
     private static string Labels(CalibrationEvaluation eval, IEnumerable<string> ids) => string.Join(", ", ids.Select(eval.Label));
 

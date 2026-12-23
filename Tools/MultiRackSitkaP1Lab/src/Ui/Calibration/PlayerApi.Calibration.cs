@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using SitkaP1.Core;
+using SitkaP1.Core.Calibration;
 using SitkaP1.Ui.Calibration;
 
 namespace SitkaP1.Ui;
@@ -39,6 +40,7 @@ internal sealed partial class PlayerApi
             WriteJsonAsync(context, StatusCodes.Status200OK, Calibration.State()))));
         routes.Add("api/calibration/session", new("POST", CalibrationSessionAsync));
         routes.Add("api/calibration/mark", new("POST", CalibrationMarkAsync));
+        routes.Add("api/calibration/tuning", new("POST", CalibrationTuningAsync));
         routes.Add("api/calibration/explain", new("GET", context => Calibrated(context, () =>
         {
             string? tree = CalibrationQuery(context, "tree");
@@ -83,6 +85,32 @@ internal sealed partial class PlayerApi
         {
             var (delta, state) = Calibration.Mark(request.Action ?? "", request.TreeId);
             return WriteJsonAsync(context, StatusCodes.Status200OK, new { delta, state });
+        });
+    }
+
+    /// <summary>
+    /// The What-If sliders: <c>{"values":{...},"client":"…","seq":n}</c>. Only the four listed slider names are accepted (any
+    /// other member is a 400); the values are validated by the Core catalog (out of range, off step → 409, nothing changed).
+    /// An empty <c>values</c> object is Reset to Live Rules. Only this workbench's stand is re-read; the live game never sees it.
+    /// </summary>
+    private async Task CalibrationTuningAsync(HttpContext context)
+    {
+        var request = await ReadMultiRequestAsync<CalibrationTuningRequest>(context, ["values"]);
+        if (request is null) return;
+        await Calibrated(context, () =>
+        {
+            if (request.Values is not { } v)
+                return CalibrationBadRequest(context, "values must be an object of What-If slider values");
+            if (request.Client is { } client && (client.Length is 0 or > MaxCalibrationTextLength || client.Any(char.IsControl)))
+                return CalibrationBadRequest(context, "client must be 1-64 characters");
+            if (request.Seq is < 0)
+                return CalibrationBadRequest(context, "seq must not be negative");
+            var values = new Dictionary<string, double>(StringComparer.Ordinal);
+            if (v.CropTopDbhPercent is { } a) values[CalibrationTuningCatalog.CropTopDbhPercent] = a;
+            if (v.CoverageRadiusM is { } b) values[CalibrationTuningCatalog.CoverageRadiusM] = b;
+            if (v.StrongerNeighbourRadiusM is { } c) values[CalibrationTuningCatalog.StrongerNeighbourRadiusM] = c;
+            if (v.HabitatMaxPerRack is { } d) values[CalibrationTuningCatalog.HabitatMaxPerRack] = d;
+            return WriteJsonAsync(context, StatusCodes.Status200OK, Calibration.SetTuning(values, request.Client, request.Seq));
         });
     }
 
@@ -160,6 +188,11 @@ internal sealed partial class PlayerApi
     private sealed record CalibrationSessionRequest(string? StandId);
 
     private sealed record CalibrationMarkRequest(string? Action, string? TreeId);
+
+    private sealed record CalibrationTuningRequest(CalibrationTuningValues? Values, string? Client, long? Seq);
+
+    private sealed record CalibrationTuningValues(double? CropTopDbhPercent, double? CoverageRadiusM,
+        double? StrongerNeighbourRadiusM, double? HabitatMaxPerRack);
 
     private sealed record CalibrationTagRequest(string? TreeId, string? Tag, string? Note);
 
