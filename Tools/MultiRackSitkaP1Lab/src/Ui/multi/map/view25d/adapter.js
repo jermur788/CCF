@@ -3291,6 +3291,12 @@ export function createView25dRenderer() {
         pickOccluded: terrainPickInfo.occluded,
         labelHeightM: currentBuild && currentBuild.terrainLabelHeightM ? currentBuild.terrainLabelHeightM() : null,
         groupVisible: currentBuild && currentBuild.terrainContours ? currentBuild.terrainContours.visible : null,
+        // True only when the contour group and every parent are visible and the chain reaches the live scene.
+        drawnInScene: (() => {
+          const group = currentBuild && currentBuild.terrainContours;
+          for (let o = group; o && scene; o = o.parent) { if (!o.visible) return false; if (o === scene) return true; }
+          return false;
+        })(),
         terrain: currentBuild ? currentBuild.terrain : null,
       },
       crownOpacity: primitives ? {

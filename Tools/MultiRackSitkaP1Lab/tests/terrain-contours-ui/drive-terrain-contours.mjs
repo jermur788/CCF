@@ -155,7 +155,7 @@ async function runSize(width, height) {
           if (m.method !== 'Fetch.requestPaused') return;
           const body = await cdp.send('Fetch.getResponseBody', { requestId: m.params.requestId });
           const text = body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body;
-          if (!text.includes(from)) console.log('MUTATION TEXT NOT FOUND in ' + mod);
+          console.log(text.includes(from) ? 'MUTATION applied to ' + mod : 'MUTATION TEXT NOT FOUND in ' + mod);
           await cdp.send('Fetch.fulfillRequest', { requestId: m.params.requestId, responseCode: 200,
             responseHeaders: m.params.responseHeaders.filter((h) => !/content-length|etag/i.test(h.name)),
             body: Buffer.from(text.replace(from, to), 'utf8').toString('base64') });
@@ -295,7 +295,7 @@ async function runSize(width, height) {
       check(hilly.terrain && hilly.terrain.preset === HILLY && hilly.recipe === HILLY, 'hilly: the engine sends the Rolling hills terrain', { preset: hilly.terrain && hilly.terrain.preset, recipe: hilly.recipe });
       const savedTerrain = JSON.stringify(hilly.terrain);
       c = await contoursState();
-      check(c.available && c.groupVisible === true && c.hidden === false && c.disabled === false && c.pressed === 'true', 'hilly: contours drawn and the Contours button is on', c);
+      check(c.available && c.drawnInScene === true && c.hidden === false && c.disabled === false && c.pressed === 'true', 'hilly: contours drawn and the Contours button is on', c);
       const ct = c.terrain && c.terrain.contours;
       check(ct && ct.minorLines + ct.majorLines > 0 && ct.labels.length > 0 && ct.contourIntervalM === hilly.terrain.contourIntervalM, 'hilly: engine contour lines and labels are drawn', ct && { minor: ct.minorLines, major: ct.majorLines, labels: ct.labels.length });
       check(ct && ct.labels.every((l) => hilly.terrain.labels.some((e) => e.text === l.text && e.xm === l.xM && e.zm === l.zM)), 'hilly: every drawn label is an engine label at its engine position');
@@ -358,14 +358,14 @@ async function runSize(width, height) {
       await click('#view25d-contours');
       await sleep(300);
       const off = await contoursState();
-      check(off.groupVisible === false && off.pressed === 'false' && off.shown === false, 'toggle: Contours OFF hides the lines', off);
+      check(off.drawnInScene === false && off.groupVisible === false && off.pressed === 'false' && off.shown === false, 'toggle: Contours OFF hides the lines', off);
       check(JSON.stringify(off.camera) === JSON.stringify(before.camera), 'toggle: the camera does not move', { before: before.camera, after: off.camera });
       check(off.selected === before.selected && off.selected === (target && target.treeId) && off.drafts === before.drafts && off.areaId === before.areaId, 'toggle: selection, rack and drafts are kept', { before: before.selected, after: off.selected });
       if (width === 1280) await shot('contours-toggled-off');
       await click('#view25d-contours');
       await sleep(300);
       const on = await contoursState();
-      check(on.groupVisible === true && on.pressed === 'true' && JSON.stringify(on.camera) === JSON.stringify(before.camera) && on.selected === before.selected, 'toggle: Contours ON shows them again, camera and selection unchanged', on);
+      check(on.drawnInScene === true && on.pressed === 'true' && JSON.stringify(on.camera) === JSON.stringify(before.camera) && on.selected === before.selected, 'toggle: Contours ON shows them again, camera and selection unchanged', on);
 
       // Overhead snap of the whole stand (no tree selected), with the existing "Reduce crown opacity" aid so the ground under
       // the canopy shows: crisp contours and labels seen from straight above.
@@ -377,7 +377,7 @@ async function runSize(width, height) {
       const over = await js(`const c = d.contours; const labels = (c.terrain.contours ? c.terrain.contours.labels : []);
         const canvas = document.querySelector('#view25d-host canvas').getBoundingClientRect();
         const onScreen = labels.filter((l) => { const p = d.projectWorldToClient(l.xM, l.groundY, l.zM); return p && p.clientX >= canvas.left && p.clientX <= canvas.right && p.clientY >= canvas.top && p.clientY <= canvas.bottom; });
-        return { visible: c.groupVisible, labels: labels.length, onScreen: onScreen.length, labelHeightM: c.labelHeightM,
+        return { visible: c.drawnInScene, labels: labels.length, onScreen: onScreen.length, labelHeightM: c.labelHeightM,
           pressed: document.getElementById('view25d-overhead').getAttribute('aria-pressed') };`);
       check(over.visible && over.pressed === 'true' && over.onScreen > 0, 'overhead: contours and at least one label are on screen', over);
       check(over.labelHeightM > 0.3 && over.labelHeightM < 20, 'overhead: labels are sized for the screen (world height from the zoom)', over);
@@ -440,6 +440,7 @@ async function runSize(width, height) {
       check(flat.hit === null || Math.abs(flat.hit) < 1e-9, 'flat custom: the ground is flat again under the pointer', flat.hit);
       const flatPick = await clickTree('t.isLiving');
       check(Boolean(flatPick), 'flat custom: a real click selects a tree', flatPick);
+      const flatSessionId = await js('return st.view.sessionId;');
 
       await click('#menu-open');
       await waitFor("return !document.getElementById('start-menu').hidden;", 'Starting Menu');
@@ -451,10 +452,12 @@ async function runSize(width, height) {
       await waitFor("return !document.getElementById('saves-dialog').open && !st.busy;", 'loaded', 60000);
       if (await evaluate("!document.getElementById('start-menu').hidden")) await click('#start-resume');
       await settle('loaded hilly woodland');
-      const loaded = await js('return { terrain: JSON.stringify(st.view.terrain), recipe: st.recipe && st.recipe.terrain };');
-      check(loaded.terrain === savedTerrainNow && loaded.terrain === savedTerrain && loaded.recipe === HILLY, 'load: the saved terrain comes back exactly', { recipe: loaded.recipe });
+      const loaded = await js('return { terrain: JSON.stringify(st.view.terrain), recipe: st.recipe && st.recipe.terrain, sessionId: st.view.sessionId };');
+      // The flat woodland must really have been replaced by the load (a new session), not left in place with stale state.
+      check(!flat.view && loaded.sessionId !== flatSessionId && loaded.terrain === savedTerrainNow && loaded.terrain === savedTerrain &&
+        loaded.recipe === HILLY, 'load: the saved terrain comes back exactly', { recipe: loaded.recipe, replacedFlat: loaded.sessionId !== flatSessionId });
       c = await contoursState();
-      check(c.available && c.groupVisible && c.hidden === false, 'load: contours drawn again', c);
+      check(c.available && c.drawnInScene === true && c.hidden === false, 'load: contours drawn again', c);
 
       // Camera framing, minimap, rack switching and a year advance with terrain.
       const framing = await js(`const canvas = document.querySelector('#view25d-host canvas').getBoundingClientRect();
@@ -472,14 +475,15 @@ async function runSize(width, height) {
       await waitFor(`return st.areaId !== ${JSON.stringify(rackBefore)};`, 'next rack', 15000);
       await settle('rack switch');
       c = await contoursState();
-      check(c.areaId !== rackBefore && c.available && c.groupVisible, 'racks: switching rack keeps the contours', { from: rackBefore, to: c.areaId });
+      check(c.areaId !== rackBefore && c.available && c.drawnInScene === true, 'racks: switching rack keeps the contours', { from: rackBefore, to: c.areaId });
       const yearBefore = await js('return st.stage4 ? st.stage4.ecologicalYear : null;');
       await click('#advance');
       await waitFor(`return !st.busy && !st.batch && st.stage4 && st.stage4.ecologicalYear !== ${JSON.stringify(yearBefore)};`, 'year advance', 120000);
       await settle('after advance');
       const after = await js('return JSON.stringify(st.view.terrain);');
+      const yearAfter = await js('return st.stage4 ? st.stage4.ecologicalYear : null;');
       c = await contoursState();
-      check(after === savedTerrain && c.available && c.groupVisible, 'advance: a year passes with the same terrain and contours', { yearBefore });
+      check(yearAfter === yearBefore + 1 && after === savedTerrain && c.available && c.drawnInScene === true, 'advance: a year passes with the same terrain and contours', { yearBefore, yearAfter });
       check(errors.length === 0, 'whole run: zero console, WebGL, CSP and HTTP errors', errors.slice(0, 8));
     } finally {
       await stop();
