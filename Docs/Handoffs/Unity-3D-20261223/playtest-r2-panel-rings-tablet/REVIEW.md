@@ -1,5 +1,9 @@
 # Independent review: Playtest Round 2, Phase 1 (Unity 3D)
 
+**Current decision: APPROVED for `5ad54f2b0ee4b6bca8e065a76cd1f3366a353893`.** See "Delta re-review" at the end. The first review below is kept as history; its NEEDS CHANGES decision on `074474b7` is superseded.
+
+## First review (history, superseded)
+
 - Reviewed commit: `074474b7c7f738280fb0544ea02dc03c9827feb3` (handoff on top of final code commit `5f40a7d211a81b69bd4026b9ff11483859f9e916`).
 - Base: `c92d4619cc5d70769de49220ea6c6c08a1960049`.
 - Reviewer: Claude Opus 5.6. The reviewer did not write this work and changed nothing in it. This file is the only addition.
@@ -85,4 +89,67 @@ Player: the existing L13 Linux build of `5f40a7d2`, on a private virtual display
 - Windows, real-desktop frame rate, and the laptop hand.
 - The current 2D engine code (see the limit above).
 
-INTEGRATION DECISION: NEEDS CHANGES
+Decision of the first review, on `074474b7`: NEEDS CHANGES. **Superseded by the delta re-review below.**
+
+## Delta re-review
+
+- Reviewed commit: `5ad54f2b0ee4b6bca8e065a76cd1f3366a353893` (handoff on top of final code commit `1bf839103dd7150190379d7e9fffb7963e4c54ae`).
+- Delta base: `074474b7c7f738280fb0544ea02dc03c9827feb3`. Original base: `c92d4619cc5d70769de49220ea6c6c08a1960049`.
+- Reviewer: Claude Opus 5.6, a different session from the first reviewer and the builders. Nothing in the work was changed.
+- Checkout tested: merge commit `38e1579102ecc3e71c7176bf2dcf8654a147c49c`. It differs from the reviewed commit only by this file, and its `Assets/`, `Packages/` and `ProjectSettings/` are identical to `1bf83910`.
+
+**Outcome: all four findings are fixed, and no blocking finding remains.**
+
+| Finding | Result | What was seen in Player L14 at 1280x720 |
+|---|---|---|
+| B-1 (was blocking) | Fixed | The first review's steps no longer fail. On a free-marking walk, `M` folds the panel to the pill and reopens it, and `R` to Hidden removes the panel or pill. On a look-only walk, `M` and the button both do the same. |
+| N-1 | Fixed | The outside-click message shows in the panel and, when folded, in the pill. It is clear of the tablet in both. This was a player who had marked first, the case the builder had not captured. |
+| N-2 | Fixed | "Check the half you finished"; the caption reads "Dashed: the half you finished". |
+| N-3 | Fixed | The Habitat Tree request comes before the tablet check. Pressing T skips it and it does not come back. The walk returned without that tree, and the Woodland Map moved on to `draft-review`. |
+
+### EditMode on the final code
+
+The recorded 205/205 run names `14a01eec`, the parent of the final code commit, so the full suite was run again on the merged checkout.
+
+- **205 total, 205 passed, 0 failed, 0 skipped.**
+- 0 C# errors, and no warnings from any file changed in the repair. The compiler warnings missing from the builder's base list are in five untouched Editor setup scripts.
+- Unity rewrote no tracked file.
+- Two earlier attempts stopped before importing because the isolated configuration had no Unity licence. They ran no tests and are not evidence about the build.
+
+### Combinations tried
+
+- Free marking: fold, `R` through every HUD state, tablet raised and lowered while Hidden, `M` while Hidden (no effect), then back. The folded state was kept. The panel also folds with the tablet raised. Esc pauses at once when folded.
+- Look-only: Esc with the tablet raised pauses at once.
+- Lesson walk with the HUD Hidden: the panel stays, and `M` folds and reopens it, as on base.
+- `M` while a notice shows: on foot the notice stays in its own box; with the tablet raised it moves to the pill.
+- Marked first, then undo and redo at three points: at the Habitat request, during the final check, and after the pick. The guide went back to the missing competitor each time, then forward to the right step. The Habitat request returned only before the tablet had been raised.
+- Four Player runs, no exceptions. Every Player closed after Return.
+
+### Tests
+
+- The builder's run on the unfixed code fails six tests, covering B-1, N-1, N-2 and N-3 with the expected messages.
+- Reading the tests against the fixes: they would fail if folding, hiding, the finisher wording or the request order were undone.
+
+### Fence
+
+- Only `Assets/ForestPrototype/**` and the handoff folder differ from the original base.
+- No owner name or absolute home or media path in the lines the repair added. All seven commits have an `Executed-By` trailer.
+
+### Notes (not blocking)
+
+- **D-1. The folded pill's notice has no automated test.** The N-1 test checks `RackWalkHud.Feedback` only. If the pill stopped carrying the notice, the suite would still pass. It works in the Player.
+- **D-2. On a look-only walk, `R` to Hidden still leaves the top bar with "Read only".** The guide panel does go. The rule (`frame || !s.Marking`) is the same on the original base and the repair did not touch it. Decide separately whether Hidden should remove this bar too.
+
+### Not tested
+
+- 1920x1080 in this re-review; the builder's screenshots cover it.
+- The opening walk (Walk 1), and accepting the second-half Habitat Tree, were not replayed.
+- The normal Walk 2 outside-click message was not re-shot; my keys arrived before that walk had loaded. The builder's screenshot of it, with the panel folded, was inspected.
+- On the free-marking walk only `M` was used, not the button. The button was used on the look-only walk.
+- The mutation runs and the build were not repeated.
+- Windows, real-desktop frame rate, and the laptop hand.
+- The current 2D engine: the page files were current, but the compiled 2D server was the older one, as in the first review.
+
+Evidence: `~/ccf-scratch/rereview-playtest-r2-20261223/` (`logs/rr3.xml`, `play/runs/`, `evidence/`).
+
+INTEGRATION DECISION: APPROVED
