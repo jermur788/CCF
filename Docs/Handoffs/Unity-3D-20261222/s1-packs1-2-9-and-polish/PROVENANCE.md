@@ -1,6 +1,6 @@
 # Where the new models and textures came from
 
-Files are byte-for-byte copies from the asset workshop. The workshop was only read. Nothing from Packs 3 to 7 was used.
+Files are byte-for-byte copies from the asset workshop. Each pack is identified below by its name and the hash of its manifest. The workshop was only read. Nothing from Packs 3 to 7 was used.
 
 The three pack reports record the same origin: scripted geometry and scripted textures made for this project. No scans, photographs, stock images, downloaded models or AI-made images. The canister and tablet lettering uses DejaVu Sans, as pixels only; its font licence allows that. The project owner has not chosen an outgoing licence.
 
@@ -49,7 +49,7 @@ Only the models that are wired in were copied: FBX plus the textures they use. N
 
 ## `YoungTrees` from `pack2-s1-young-pole-trees`
 
-19 files, 34,583,853 bytes. Pack manifest `reports/SHA256SUMS` has SHA-256 `664277457082ae83cebbb1f805e95270926dd19460c648e40e8f98b4361d914f`.
+18 files, 33,585,612 bytes. Pack manifest `reports/SHA256SUMS` has SHA-256 `664277457082ae83cebbb1f805e95270926dd19460c648e40e8f98b4361d914f`.
 
 | File | Source in the pack | Bytes | SHA-256 |
 |---|---|---|---|
@@ -71,7 +71,6 @@ Only the models that are wired in were copied: FBX plus the textures they use. N
 | `ccf_sitka_young_roughness.jpg` | `exports/textures/ccf_sitka_young_roughness.jpg` | 903,007 | `3da345fcd4c4d4e977260184646cbec3beaa12692cde7c44a872f26c4178319a` |
 | `ccf_tree_shelter_albedo.png` | `exports/textures/ccf_tree_shelter_albedo.png` | 8,618,730 | `acec2380d9b6a54e84f48864f4d14edf43b85a58ef5e431ed5e208c4f6660761` |
 | `ccf_tree_shelter_normal.jpg` | `exports/textures/ccf_tree_shelter_normal.jpg` | 2,390,626 | `d5b417ff0a78e051538f5037b5f5a2f1dbc3ee30c39903ab502c0d81bc1ebc42` |
-| `ccf_tree_shelter_roughness.jpg` | `exports/textures/ccf_tree_shelter_roughness.jpg` | 998,241 | `4e4b94fe2d82d72336f230d6ed33adc4dc4b3d829b64d96d3c0c09685574d55e` |
 
 ## `HeroTools` from `pack9-hero-first-person-tools`
 
@@ -92,4 +91,6 @@ Only the models that are wired in were copied: FBX plus the textures they use. N
 | `ccf_spray_canister_orange_albedo.png` | `exports/textures/ccf_spray_canister_orange_albedo.png` | 1,717,015 | `0ea265cafbdae942b14214306f5ccef715f05a6d169b51556c5e8fab9b487648` |
 | `ccf_spray_canister_white_albedo.png` | `exports/textures/ccf_spray_canister_white_albedo.png` | 1,960,563 | `93f509e8954ff565445b7ea7bd03d14d122844406a0d5ced539d18765b9c64aa` |
 
-Total: 85,241,019 bytes before Unity metadata, materials and prefabs.
+The pack's `ccf_tree_shelter_roughness.jpg` is not imported. The shelter's shader has no slot for a separate roughness map, and the material's constant roughness of 0.91 equals the map's average.
+
+Total: 62 files, 84,242,778 bytes before Unity metadata, materials and prefabs.

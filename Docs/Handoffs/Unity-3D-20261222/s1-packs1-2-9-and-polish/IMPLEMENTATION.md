@@ -18,20 +18,35 @@ Everything here is display only. Nothing reads or changes growth, regeneration, 
 - Sitka, oak and beech under 12 m now use the sapling model (under 4 m) or the pole model (4 to 12 m) instead of a shrunken mature tree. Trees of 12 m or more are unchanged.
 - A fault Management reports on a Sitka (coarse, forked, broken top, Habitat) outranks its age. Those trees keep the model that shows the fault.
 - Trunk and crown are fitted separately, to reported girth and crown radius. Aiming, walking and paint use the visible trunk.
-- The floor rises 10 to 17 cm up each stem to cover the deep roots of the mature models. Snags and young trees would lose their root flare in that, so they are lifted until their lowest side is about 17 mm under the floor. Between root lobes and on bumps the cover ranges from 14 to 40 mm.
+- The floor rises 10 to 17 cm up each stem to cover the deep roots of the mature models. Snags and young trees would lose their root flare in that, so they are lifted until 17 mm is covered. The drawn floor is made of 33 cm triangles that can fall by several centimetres across one foot, so the few triangles under each young tree, snag, planted sapling and shelter are levelled first. The whole foot is then covered alike, whichever way the tree is turned. Levelling only ever raises the floor, so mature roots close by stay covered.
 - Planted oak and beech saplings also use the new models. The weathered, split shelter appears only where Management marks a planted sapling's shelter as expired. Active shelters keep the existing tube.
 
 ### Hand tools (Pack 9)
 
-- **Can.** A real model held in front of the camera, blue for Crop, white for Habitat, orange for Fell. The colour follows the armed mark. Mist leaves the nozzle and lands where the mark is made. Refused marks spray nothing.
+- **Can.** A real model held in front of the camera, blue for Crop, white for Habitat, orange for Fell. The colour follows the armed mark. Mist leaves the nozzle and lands where the mark is made. A click on a tree that cannot be marked from there (none in reach, too short, or view only) sprays nothing. When Management refuses a mark after the click, for example Fell on a Habitat tree, the mist can already have started; no paint is left on the bark.
 - **Tablet.** The live Work Plan and Inspect pages are drawn on the model's screen at twice the screen's own pixel density, at one scale in both directions, in portrait and in all three landscape holds. Map taps still work.
 - Both tools are drawn in the nearest 2% of the depth range, so trunks and leaves never cut into them.
 
 ### Carry-over fixes
 
-1. **Plant limit.** Gap plants stop at 0.4 per m² and never more than 1,000. When a stand has too many places, whole drifts are kept or dropped, so clumps stay clumps. The same stand always gives the same plants.
+1. **Plant limit.** The safety limit is 0.4 gap plants per m², and never more than 1,000. An open or nearly empty stand grows to 70% of that limit and no further. When a stand has more places than that, whole drifts are kept or dropped, so clumps stay clumps. The same stand always gives the same plants.
 2. **Short coarse Sitka.** The stroke now goes on clear bark below the lowest leaves, down to 0.4 m, instead of staying at 0.9 m among the needles. A model study put visible bark at 75 to 94% there, against 35 to 41% before. Forked trees still take the mark below the crotch. The same rule covers young trees.
 3. **Layout fingerprint.** It now includes the kind and look of every plant and loose piece.
+
+## Repair 1
+
+An independent review of `920ce9ad7` asked for three changes. Each fault was measured on the old code first.
+
+| Finding | Before | After |
+|---|---|---|
+| Plants in an open stand of 2,112 m² (limit 844) | 844 with 0, 1 and 6 trees | 590 with 0, 1 and 6 trees |
+| Burial round the whole foot, young trees | 14.8 to 73.1 mm | 17.0 mm everywhere |
+| Burial round the whole foot, snags | 18.2 to 120.8 mm | 17.0 mm everywhere |
+| Unused imported files | 1 (998,241 bytes) | 0 |
+
+- The burial test now follows the model's real bottom rim, fitted and turned, against the drawn triangles, for 121 places on the shipped floor. It demands 14 to 18 mm at every point. A separate check looks for gaps under the foot. The earlier test looked only at the shallowest point and allowed 40 mm.
+- The plant test states its numbers itself: fewer than 633, a quarter below the limit, with 0, 1 and 6 trees.
+- A new test fails if any model or texture imported for this work is used by nothing.
 
 ## Assumptions
 
@@ -44,16 +59,17 @@ None of these is an ecological fact. They are display choices that need research
 | Tall or short snag | 12 m | Management reports height and girth but no decay class |
 | Where logs lie, and how many | see above | Management reports no fallen deadwood. Amounts are not a deadwood target |
 | Plant limit | 0.4 per m², 1,000 in all | Frame time and a readable floor |
+| Open stand | 70% of the plant limit | Keeps clear of the limit, and leaves bare glades between clumps |
 | Lowest paint height | 0.4 m | Keeps paint in view on small trees. Real marks go higher |
 
 ## Size
 
-Added art: **85,241,019 bytes** (81.3 MiB) in 63 files, before Unity metadata, materials and prefabs. No Git LFS. [PROVENANCE.md](PROVENANCE.md) lists every file, its source and its hash.
+Added art: **84,242,778 bytes** (80.3 MiB) in 62 files, before Unity metadata, materials and prefabs. No Git LFS. [PROVENANCE.md](PROVENANCE.md) lists every file, its source and its hash.
 
 | Folder under `Assets/ForestPrototype/Art/` | Bytes |
 |---|---|
 | `AgedWoodAndHedge` | 33,554,039 |
-| `YoungTrees` | 34,583,853 |
+| `YoungTrees` | 33,585,612 |
 | `HeroTools` | 17,103,127 |
 
 ## Checks
@@ -62,41 +78,40 @@ Counts for the final commit are in the evidence folder's `INDEX.md`. That folder
 
 | Check | Untouched base | This work |
 |---|---|---|
-| Edit Mode NUnit | 90 of 90 | 147 of 147, none skipped (57 new) |
+| Edit Mode NUnit | 90 of 90 | 150 of 150, none skipped (60 new) |
 | Compiler and shader warnings | see `INDEX.md` | see `INDEX.md` |
 
-The new tests cover the hedge's joins, corners and burial on slopes; stump age, snag size and log placement; stage choice, size, girth and burial of young trees; matte two-sided materials; can colours, nozzle and tablet screen; the plant limit with 0, 1 and 6 trees; paint height on small Sitkas; and the fingerprint. Twenty-one deliberate breaks of these rules were each caught by the matching test.
+The new tests cover the hedge's joins, corners and burial on slopes; stump age, snag size and log placement; stage choice, size, girth and burial of young trees; matte two-sided materials; can colours, nozzle and tablet screen; the plant limit with 0, 1 and 6 trees; paint height on small Sitkas; and the fingerprint. Thirty deliberate breaks of these rules were each caught by the matching test.
 
-In the player, an open stand with no trees holds 844 gap plants, which is exactly the limit for its 2,112 m².
+An open stand of 2,112 m² holds 590 gap plants with 0, 1 or 6 trees. Its safety limit is 844.
 
 ### Frame times
 
-NVIDIA GTX 980M, driver 580.178.04, Vulkan, private X display. Same constructed fixture, standing point and three views for both players. Two runs each with the order swapped, 7 seconds per view. Each figure is the middle of the two runs.
+NVIDIA GTX 980M, driver 580.178.04, Vulkan, private X display. Same constructed fixture, standing point and views for both players. Two runs each with the order swapped, 7 seconds per view. Each figure is the middle of the two runs.
+
+These are the figures for commit `920ce9ad7`, before Repair 1. The matched pass after the repair is in the evidence folder's `INDEX.md`, because it can only be measured once the last commit exists.
 
 | Size | Year | View | Base median / p95 (ms) | New median / p95 (ms) | Change in median | Run spread base, new |
 |---|---|---|---|---|---|---|
-| 1280x720 | 0 | gap | 39.6 / 43.9 | 40.1 / 44.3 | +0.5 (+1%) | 39.0–40.2, 39.4–40.7 |
-| 1280x720 | 0 | rack | 37.6 / 42.2 | 38.7 / 44.3 | +1.1 (+3%) | 37.3–37.9, 38.7–38.7 |
-| 1280x720 | 0 | floor | 39.8 / 44.1 | 39.7 / 44.8 | -0.1 (-0%) | 39.1–40.5, 39.0–40.3 |
-| 1280x720 | 20 | gap | 42.4 / 49.8 | 40.8 / 46.8 | -1.7 (-4%) | 40.3–44.5, 40.2–41.3 |
-| 1280x720 | 20 | rack | 38.6 / 43.5 | 39.6 / 44.4 | +1.0 (+3%) | 38.2–39.0, 39.3–40.0 |
-| 1280x720 | 20 | floor | 40.3 / 44.6 | 40.6 / 44.6 | +0.3 (+1%) | 40.3–40.3, 40.2–40.9 |
-| 1920x1080 | 0 | gap | 70.6 / 80.6 | 69.3 / 74.8 | -1.3 (-2%) | 69.6–71.5, 68.7–69.9 |
-| 1920x1080 | 0 | rack | 68.9 / 74.9 | 67.6 / 72.2 | -1.4 (-2%) | 68.2–69.7, 66.8–68.3 |
-| 1920x1080 | 0 | floor | 67.9 / 72.8 | 68.3 / 73.6 | +0.4 (+1%) | 67.9–68.0, 67.9–68.8 |
-| 1920x1080 | 20 | gap | 71.0 / 77.9 | 71.2 / 77.0 | +0.2 (+0%) | 70.7–71.2, 70.9–71.4 |
-| 1920x1080 | 20 | rack | 68.7 / 73.4 | 68.3 / 72.3 | -0.4 (-1%) | 68.3–69.1, 68.0–68.6 |
-| 1920x1080 | 20 | floor | 70.1 / 80.4 | 69.5 / 76.1 | -0.6 (-1%) | 69.3–70.8, 69.3–69.7 |
+| 1280x720 | 0 | gap | 35.9 / 37.7 | 36.2 / 38.8 | +0.3 (+1%) | 35.8–35.9, 36.2–36.2 |
+| 1280x720 | 0 | rack | 34.7 / 37.8 | 33.9 / 35.7 | -0.7 (-2%) | 34.5–34.9, 33.9–34.0 |
+| 1280x720 | 0 | floor | 35.6 / 37.2 | 36.2 / 38.4 | +0.6 (+2%) | 35.6–35.6, 36.1–36.2 |
+| 1280x720 | 20 | gap | 36.7 / 38.2 | 36.6 / 38.7 | -0.1 (-0%) | 36.7–36.7, 36.6–36.6 |
+| 1280x720 | 20 | rack | 34.9 / 38.0 | 35.1 / 37.7 | +0.1 (+0%) | 34.9–35.0, 35.1–35.1 |
+| 1280x720 | 20 | floor | 36.8 / 38.5 | 36.6 / 38.2 | -0.1 (-0%) | 36.8–36.8, 36.6–36.7 |
+| 1920x1080 | 0 | gap | 63.1 / 65.3 | 62.9 / 64.2 | -0.2 (-0%) | 63.0–63.1, 62.8–63.0 |
+| 1920x1080 | 0 | rack | 61.0 / 64.2 | 61.3 / 62.9 | +0.3 (+0%) | 60.9–61.0, 60.8–61.7 |
+| 1920x1080 | 0 | floor | 61.9 / 63.6 | 61.9 / 63.5 | -0.1 (-0%) | 61.8–62.1, 61.7–62.0 |
+| 1920x1080 | 20 | gap | 64.4 / 67.5 | 64.4 / 66.4 | -0.1 (-0%) | 64.3–64.6, 64.3–64.5 |
+| 1920x1080 | 20 | rack | 62.5 / 65.3 | 62.6 / 65.5 | +0.2 (+0%) | 62.3–62.6, 62.5–62.8 |
+| 1920x1080 | 20 | floor | 63.6 / 65.7 | 63.3 / 65.5 | -0.3 (-0%) | 63.6–63.6, 63.3–63.4 |
 
-- **No clear regression.** Differences run from -1.7 to +1.1 ms and are about as large as the difference between two runs of the same player.
-- The largest rise is about 1 ms (3%), looking along the rack at 1280x720, in both years. It may be a small real cost of the hedge.
+- **No measurable cost.** Medians changed by -0.7 to +0.6 ms.
 - These are laptop discrete-GPU figures. Do not compare them with the Wave 4 integrated-GPU numbers. The private display copies every frame, which adds to all of them.
-
-These figures come from commit `f65e651ad`. Only documents and trailing spaces in Unity text files changed afterwards.
 
 ## Try it
 
-1. Run the tests: Unity 6000.6.0f1, `-batchmode -nographics -projectPath <worktree> -runTests -testPlatform EditMode -testResults results.xml` (no `-quit`). Expect 147 passed.
+1. Run the tests: Unity 6000.6.0f1, `-batchmode -nographics -projectPath <worktree> -runTests -testPlatform EditMode -testResults results.xml` (no `-quit`). Expect 150 passed.
 2. Build from a clean tree: `python3 -B Tools/Build/S1B/build_linux.py --unity <Editor> --license-dir <licences> --output-root <folder> --sequence L01`.
 3. Open a rack walk from Management, or run the evidence folder's `tools/scene <player folder> <name> <scene>`. Scenes: `aged`, `hedge`, `young`, `tools`, `empty0`, `small`, `smallmarks`, `marks`, `gap`, `trees`, `year0`.
 4. Walk to the edge of the stand. Expect one unbroken stone and hedge bank with closed corners. Expect to stop just short of the leaves.
@@ -105,7 +120,7 @@ These figures come from commit `f65e651ad`. Only documents and trailing spaces i
 7. Press `T`, then `G` a few times. Expect the tablet to turn, with sharp text inside the bezel each time.
 8. Mark a 5 m coarse Sitka from 2 to 3 m away. Expect the paint low on clear bark, in view.
 
-The player logs `CCF_RACK_HEDGE`, `CCF_RACK_LOGS`, `CCF_RACK_UNDERGROWTH` (with the plant count) and `CCF_BRIDGE_STUMPS` once per walk.
+The player logs `CCF_RACK_HEDGE`, `CCF_RACK_LOGS`, `CCF_RACK_UNDERGROWTH` (with the plant count), `CCF_RACK_FEET` (shallow feet, and the steepest floor left under any of them: 0) and `CCF_BRIDGE_STUMPS` once per walk.
 
 ## Known limits
 
