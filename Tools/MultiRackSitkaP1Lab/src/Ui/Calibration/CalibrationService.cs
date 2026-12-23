@@ -98,8 +98,10 @@ internal sealed class CalibrationService
     {
         string? Env(string name) => Environment.GetEnvironmentVariable(name);
         bool testMode = string.Equals(Env(TestModeVariable), MockMode, StringComparison.Ordinal);
-        string? anthropicKey = Env("ANTHROPIC_API_KEY");
-        string? openAiKey = Env("OPENAI_API_KEY");
+        // Trimmed once, so the providers and the scrubber see exactly the same key.
+        string? Key(string name) => Env(name)?.Trim() is { Length: > 0 } key ? key : null;
+        string? anthropicKey = Key("ANTHROPIC_API_KEY");
+        string? openAiKey = Key("OPENAI_API_KEY");
         var anthropicUrl = new Uri("https://api.anthropic.com/");
         var openAiUrl = new Uri("https://api.openai.com/");
         string? cliPath = Env("PATH");

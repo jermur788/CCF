@@ -27,7 +27,8 @@ internal sealed class CalibrationCasebook
         problem = "";
         if (!string.IsNullOrWhiteSpace(configuredFolder))
         {
-            if (Path.IsPathFullyQualified(configuredFolder)) folder = Path.GetFullPath(configuredFolder);
+            // Without the trailing separator, so the symbolic-link check sees the link itself, not its target.
+            if (Path.IsPathFullyQualified(configuredFolder)) folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(configuredFolder));
             else problem = FolderVariable + " must be a full path; the casebook is unavailable.";
         }
         else if (home is not null) folder = Path.Combine(home, DefaultFolderName);

@@ -5,10 +5,13 @@
 //          allow-listed models, the casebook rules, the reused guards, that the player's /multi session and saves are
 //          untouched, and that the workbench stand equals the /multi Scenario 1 Replica tree for tree.
 //   Run 2: normal mode, no keys, no claude/codex on PATH. Proves the unconfigured fallback and that the mock is unreachable.
+//   Runs 3-5 (Repair 1): a casebook folder that is a file, that cannot be created, or a symbolic link given with a trailing
+//          slash is a plain refusal with no path and nothing on stderr; a key with a trailing newline that is not
+//          sk-shaped is still scrubbed when the upstream echoes it.
 // Usage: node tests/calibration-ui/calibration-api.mjs   (needs the Release build of src/Ui)
 'use strict';
 import { createServer } from 'node:http';
-import { mkdtemp, mkdir, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, delimiter, dirname } from 'node:path';
@@ -339,6 +342,52 @@ try {
     },
   });
   ok(true, 'server 2: exit 0 with empty stderr');
+
+  // ------------------------------------------------------------------------------------------------ runs 3-5 (Repair 1)
+  const UNSHAPED_KEY = 'PLANTED-UNSHAPED-calibration-key-0123456789';
+  const fileAsFolder = join(scratch, 'casebook-is-a-file');
+  await writeFile(fileAsFolder, 'not a folder');
+  const linkTarget = join(scratch, 'link-target');
+  await mkdir(linkTarget);
+  const linkFolder = join(scratch, 'casebook-link');
+  await symlink(linkTarget, linkFolder);
+  const folderCases = [
+    { label: 'calib-api-3', dir: fileAsFolder, expect: 'is an existing file', name: 'N1: a casebook folder that is an existing file' },
+    { label: 'calib-api-4', dir: join(fileAsFolder, 'sub'), expect: 'could not be created', name: 'N1: a casebook folder that cannot be created' },
+    { label: 'calib-api-5', dir: linkFolder + '/', expect: 'symbolic link', name: 'N2: a symbolic-link casebook folder given with a trailing slash' },
+  ];
+  for (const c of folderCases) {
+    const bodies3 = [];
+    try {
+    await withFreshServer(async ({ baseUrl }) => {
+      const http = client(baseUrl, bodies3);
+      const r = await http('api/calibration/casebook', {});
+      ok(r.status === 409 && r.payload?.error?.code === 'CasebookFolderRefused' && String(r.payload.error.message).includes(c.expect) &&
+        !r.text.includes(scratch) && !(HOME && r.text.includes(HOME)), c.name + ' is a plain refusal without a path', r.status + ' ' + r.text);
+      if (c.label === 'calib-api-3') {
+        const chat = await http('api/calibration/chat', { provider: 'anthropic-api', model: 'claude-haiku-5-5', message: 'Hello?' });
+        const call = fake.seen[fake.seen.length - 1];
+        const reply = chat.status === 200 ? chat.payload.chat[chat.payload.chat.length - 1].text : chat.text;
+        ok(chat.status === 200 && call.key === UNSHAPED_KEY && reply.includes('[redacted]') && !reply.includes(UNSHAPED_KEY),
+          'N3: a key with a trailing newline is trimmed for the upstream and for the scrubber', reply);
+      }
+    }, {
+      label: c.label,
+      env: {
+        SITKAP1_CALIBRATION_TEST_MODE: 'mock-chat-provider',
+        SITKAP1_CALIBRATION_TEST_ANTHROPIC_URL: fake.url,
+        SITKAP1_CALIBRATION_TEST_CLI_PATH: emptyBin,
+        ANTHROPIC_API_KEY: c.label === 'calib-api-3' ? UNSHAPED_KEY + '\n' : '',
+        OPENAI_API_KEY: '',
+        CCF_CALIBRATION_CASEBOOK_DIR: c.dir,
+      },
+    });
+    ok(true, c.label + ': exit 0 with empty stderr (no path or trace logged)');
+    } catch (error) {
+      ok(false, c.label + ': exit 0 with empty stderr (no path or trace logged)', String(error && error.message).replaceAll(scratch, '<scratch>'));
+    }
+  }
+  ok((await readdir(linkTarget)).length === 0, 'N2: nothing was written through the trailing-slash symbolic link');
 } catch (error) {
   failed += 1;
   console.log('FAIL harness :: ' + (error && error.stack ? error.stack : error));

@@ -11,7 +11,7 @@
 // --shots receives only the three hand-off screenshots; --out receives every step screenshot.
 'use strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,11 +68,19 @@ async function freePort() {
   }
 }
 
+// CHROMIUM (or CHROME / EDGE) wins when set; otherwise the shared default, else the usual Linux install paths, so the driver
+// runs without a hand-set variable on machines where Chromium is installed as chromium-browser.
+function chromiumExecutable() {
+  const preferred = defaultChromiumExecutable();
+  if (process.env.CHROMIUM || process.env.CHROME || process.env.EDGE || existsSync(preferred)) return preferred;
+  return ['/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/snap/bin/chromium'].find((path) => existsSync(path)) || preferred;
+}
+
 async function launchChromium(width, height) {
   const port = await freePort();
   const profile = join(tmpdir(), 'ccf-calib-chromium-' + process.pid + '-' + Date.now());
   mkdirSync(profile, { recursive: true });
-  const child = spawn(defaultChromiumExecutable(), [...chromiumLaunchArgs(width, height, { noWebgl: true }), '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
+  const child = spawn(chromiumExecutable(), [...chromiumLaunchArgs(width, height, { noWebgl: true }), '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
   let target = null;
   for (let i = 0; i < 200 && !target; i++) {
     await sleep(100);

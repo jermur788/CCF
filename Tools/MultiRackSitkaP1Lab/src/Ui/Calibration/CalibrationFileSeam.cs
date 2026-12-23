@@ -16,15 +16,28 @@ internal static class CalibrationFileSeam
     private const UnixFileMode OwnerFolder = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     private const UnixFileMode OwnerFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
-    /// <summary>Creates the casebook folder if it is missing; refuses it if it is a symbolic link.</summary>
+    /// <summary>
+    /// Creates the casebook folder if it is missing. A symbolic link (even a dangling one, and however the setting ends), an
+    /// existing file, or a folder that cannot be created is a plain refusal: the message never contains the path.
+    /// </summary>
     internal static void EnsureCasebookFolder(string folder)
     {
+        folder = Path.TrimEndingDirectorySeparator(folder);
         var info = new DirectoryInfo(folder);
-        if (info.Exists && info.LinkTarget is not null)
+        if (info.LinkTarget is not null)
             throw new P1Refusal("CasebookFolderRefused", "the casebook folder is a symbolic link; nothing was written");
+        if (File.Exists(folder))
+            throw new P1Refusal("CasebookFolderRefused", "the casebook folder setting is an existing file, not a folder; nothing was written");
         if (info.Exists) return;
-        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(folder);
-        else Directory.CreateDirectory(folder, OwnerFolder);
+        try
+        {
+            if (OperatingSystem.IsWindows()) Directory.CreateDirectory(folder);
+            else Directory.CreateDirectory(folder, OwnerFolder);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new P1Refusal("CasebookFolderRefused", "the casebook folder could not be created; nothing was written");
+        }
     }
 
     /// <summary>Writes a brand-new file. If a file of that name exists, nothing is overwritten and the write is refused.</summary>

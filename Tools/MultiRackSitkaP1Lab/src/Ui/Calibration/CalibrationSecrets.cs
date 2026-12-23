@@ -11,7 +11,7 @@ internal sealed partial class CalibrationSecrets
     private readonly string[] values;
 
     internal CalibrationSecrets(IEnumerable<string?> secrets) =>
-        values = secrets.Where(s => !string.IsNullOrEmpty(s) && s!.Length >= 8).Select(s => s!).Distinct().ToArray();
+        values = secrets.Select(s => s?.Trim()).Where(s => !string.IsNullOrEmpty(s) && s!.Length >= 8).Select(s => s!).Distinct().ToArray();
 
     internal string Scrub(string? text)
     {
