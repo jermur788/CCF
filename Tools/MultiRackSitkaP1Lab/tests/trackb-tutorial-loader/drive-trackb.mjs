@@ -362,7 +362,12 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       .filter(id => store.treeIn(store.state.areaId, id).zm >= 20).length);
     assert.equal(await crops(), 1, 'R1-99 is the first Crop Tree');
     // The finish button is new in Track B; --step5-only (run on the base commit) checks only the behaviour.
-    if (!step5Only) assert.ok(await page.locator('#tutorial-half-done').isDisabled());
+    if (!step5Only) {
+      assert.ok(await page.locator('#tutorial-half-done').isDisabled());
+      // It must also look unavailable: not the filled butter colour of an enabled primary button.
+      const look = await page.locator('#tutorial-half-done').evaluate(b => getComputedStyle(b).borderStyle + ' ' + getComputedStyle(b).backgroundColor);
+      assert.match(look, /^dashed /, 'the disabled finish button looks disabled: ' + look);
+    }
     let remaining = start;
     while (await crops() < 4) {
       assert.ok(remaining.length >= 1, 'a candidate left for mark ' + (marked.length + 1));
