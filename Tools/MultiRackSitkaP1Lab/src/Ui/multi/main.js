@@ -1043,7 +1043,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     // what it is waiting for in words that are true with and without the desktop app.
     const rack1Half = rackIndex(state.areaId) === 0 ? tutorialRack1Half() : null;
     if (rack1Half === 'first' || rack1Half === 'none') {
-      const reservedHalfLabel = rack1Half === 'first' ? 'Saved for the second half' : 'Opens after your 3D walk';
+      const reservedHalfLabel = rack1Half === 'none' ? 'Opens after your 3D walk'
+        : desktopHost() ? 'Saved for your 3D walk' : 'Saved for the second half';
       return Object.freeze({ ...frame, reservedHalf: RACK_MIDPOINT, reservedHalfLabel });
     }
     // Scenario 2: the cut, staged and previewed extraction racks for the 2.5D overlay (null, and absent, on other woodlands).
