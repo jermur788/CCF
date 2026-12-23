@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Silviculture Calibration Workbench, Phase 1: standalone, offline console runner for the Core diagnostic layer
+    (src/Core/MultiArea/Calibration). Prints PASS/FAIL per check and exits 0 only when every check passes.
+    Run the built dll with dotnet; never with dotnet test. Not part of MultiRackSitkaP1Lab.sln, like the other tests/Core runners.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>SitkaP1.Calibration.Tests</AssemblyName>
+    <RootNamespace>SitkaP1.Core.Calibration.Tests</RootNamespace>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Core/SitkaP1.Core.csproj" />
+  </ItemGroup>
+</Project>

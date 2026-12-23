@@ -49,6 +49,25 @@ internal sealed record HabitatCandidateStem(string TreeId, string AreaId, float 
     int DbhRank, int LivingCount, bool IsBroadleaf, bool IsDesignatedHabitat = false, bool IsDesignatedCrop = false,
     bool IsQueuedForFell = false, bool IsReleaseRival = false);
 
+/// <summary>Read-only diagnostic (Calibration Workbench): what the shortlist did with one eligible stem on its turn.</summary>
+internal enum HabitatDecisionKind
+{
+    Accepted,
+    /// <summary>Its rack already held the per-rack maximum (checked first).</summary>
+    RackFull,
+    /// <summary>An accepted candidate or designated Habitat Tree was closer than the minimum separation.</summary>
+    TooClose,
+}
+
+/// <summary>
+/// Read-only diagnostic: one eligible stem's turn, in the shortlist's own order. <paramref name="RackMemberIds"/> are the
+/// designated Habitat Trees and accepted candidates of its rack at that moment; <paramref name="NearAnchorIds"/> are the
+/// accepted candidates and designated Habitat Trees (any rack) closer than the minimum separation at that moment, nearest
+/// first. Both are reported whatever the decision, so a full rack and a near tree can be told apart.
+/// </summary>
+internal sealed record HabitatCandidateDecision(string TreeId, string AreaId, HabitatDecisionKind Kind,
+    IReadOnlyList<string> RackMemberIds, IReadOnlyList<string> NearAnchorIds);
+
 /// <summary>The Habitat shortlist rules (see the file header).</summary>
 internal static class HabitatCandidateSelection
 {
@@ -89,7 +108,15 @@ internal static class HabitatCandidateSelection
     /// accepted candidate or designated Habitat Tree (in any rack) is closer than 8 m.</item>
     /// </list>
     /// </summary>
-    internal static IReadOnlyList<string> Select(IReadOnlyList<HabitatCandidateStem> stems)
+    internal static IReadOnlyList<string> Select(IReadOnlyList<HabitatCandidateStem> stems) =>
+        Array.AsReadOnly(Decide(stems).Where(d => d.Kind == HabitatDecisionKind.Accepted).Select(d => d.TreeId)
+            .Order(StringComparer.Ordinal).ToArray());
+
+    /// <summary>
+    /// The decisions behind <see cref="Select"/>, one per eligible stem in the order the rule takes them (read-only
+    /// diagnostic for the Calibration Workbench; <see cref="Select"/> is exactly the accepted IDs of this list).
+    /// </summary>
+    internal static IReadOnlyList<HabitatCandidateDecision> Decide(IReadOnlyList<HabitatCandidateStem> stems)
     {
         ArgumentNullException.ThrowIfNull(stems);
         var anchors = stems.Where(s => s.IsDesignatedHabitat).ToList();
@@ -101,16 +128,21 @@ internal static class HabitatCandidateSelection
             .Where(s => !s.IsDesignatedHabitat && !s.IsDesignatedCrop && !s.IsQueuedForFell && !s.IsReleaseRival &&
                 HasStrongFeatures(s))
             .OrderByDescending(FeaturePoints).ThenBy(s => s.DbhRank).ThenBy(s => s.TreeId, StringComparer.Ordinal);
-        var selected = new List<string>();
+        var decisions = new List<HabitatCandidateDecision>();
         foreach (var stem in ordered)
         {
-            if (perRack.GetValueOrDefault(stem.AreaId) >= HabitatCandidateCalibration.MaxPerRack) continue;
-            if (anchors.Any(a => DistanceM(a, stem) < HabitatCandidateCalibration.MinSeparationM)) continue;
-            selected.Add(stem.TreeId);
+            var members = anchors.Where(a => a.AreaId == stem.AreaId).Select(a => a.TreeId).ToArray();
+            var near = anchors.Where(a => DistanceM(a, stem) < HabitatCandidateCalibration.MinSeparationM)
+                .OrderBy(a => DistanceM(a, stem)).ThenBy(a => a.TreeId, StringComparer.Ordinal).Select(a => a.TreeId).ToArray();
+            var kind = perRack.GetValueOrDefault(stem.AreaId) >= HabitatCandidateCalibration.MaxPerRack ? HabitatDecisionKind.RackFull
+                : anchors.Any(a => DistanceM(a, stem) < HabitatCandidateCalibration.MinSeparationM) ? HabitatDecisionKind.TooClose
+                : HabitatDecisionKind.Accepted;
+            decisions.Add(new HabitatCandidateDecision(stem.TreeId, stem.AreaId, kind, members, near));
+            if (kind != HabitatDecisionKind.Accepted) continue;
             anchors.Add(stem);
             perRack[stem.AreaId] = perRack.GetValueOrDefault(stem.AreaId) + 1;
         }
-        return Array.AsReadOnly(selected.Order(StringComparer.Ordinal).ToArray());
+        return decisions.AsReadOnly();
     }
 
     /// <summary>True for the broadleaf species IDs (sessile oak, beech, downy birch, common alder).</summary>

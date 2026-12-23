@@ -13,6 +13,8 @@ using SitkaP1.Ui;
 // two-area page (/multi) keeps only the named saves the player writes into its own server-managed slot folder, which is
 // the only file this process writes. Process exit ends both sessions. Exit codes follow the CLI: 0 ok, 2 refused (code
 // printed), 3 listener check failed, 64 usage.
+// The Calibration Workbench (/calibration, src/Ui/Calibration) is the one addition: it may write new casebook files to its
+// own folder (CalibrationFileSeam.cs) and, only when ANTHROPIC_API_KEY or OPENAI_API_KEY is set, call that provider's API.
 return await UiProcess.RunAsync(args);
 
 internal static class UiProcess
@@ -65,6 +67,7 @@ internal static class UiProcess
 
         await using var app = builder.Build();
         var api = new PlayerApi(player, multiArea, multiSession, saveSlots, capability);
+        app.Use(SitkaP1.Ui.Calibration.CalibrationPathRewrite.InvokeAsync); // path-only rewrite of explain/{treeId}
         app.Run(api.HandleAsync); // one terminal handler: every request passes the same guards (PlayerApi)
         await app.StartAsync();
 

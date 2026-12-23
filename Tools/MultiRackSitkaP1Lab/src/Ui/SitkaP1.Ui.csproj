@@ -29,6 +29,14 @@
     <EmbeddedResource Include="wwwroot/app.js" LogicalName="SitkaP1.Ui.wwwroot.app.js" />
   </ItemGroup>
 
+  <!-- Calibration Workbench page (src/Ui/calibration/); its C# server code lives in src/Ui/Calibration/. -->
+  <ItemGroup>
+    <None Remove="calibration/**" />
+    <EmbeddedResource Include="calibration/calibration.html" LogicalName="SitkaP1.Ui.calibration.calibration.html" />
+    <EmbeddedResource Include="calibration/calibration.css" LogicalName="SitkaP1.Ui.calibration.calibration.css" />
+    <EmbeddedResource Include="calibration/*.js" LogicalName="SitkaP1.Ui.calibration.%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Remove="multi/**" />
     <EmbeddedResource Include="multi/multi.html" LogicalName="SitkaP1.Ui.multi.multi.html" />

@@ -1,0 +1,164 @@
+// Chat pane: the model picker (the server's allow-list only), the thread, the live-context indicator, Copy Context
+// Bundle and Clear Chat. The server builds the context for every turn; the page sends only the typed message.
+
+import { api } from './api.js';
+import { byId, el, clear, setStatus } from './dom.js';
+
+let options = []; // { value, provider, model, kind }
+let fallback = '';
+let busy = false;
+
+export async function initChat() {
+  byId('chat-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    void send();
+  });
+  byId('chat-input').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      void send();
+    }
+  });
+  byId('chat-model').addEventListener('change', updateBadge);
+  byId('clear-chat').addEventListener('click', () => void clearChat());
+  byId('copy-bundle').addEventListener('click', () => void copyBundle());
+  byId('bundle-close').addEventListener('click', () => byId('bundle-dialog').close());
+  await loadProviders();
+}
+
+async function loadProviders() {
+  const select = byId('chat-model');
+  clear(select);
+  options = [];
+  let payload;
+  try {
+    payload = await api.providers();
+  } catch (error) {
+    setStatus('Could not list chat models: ' + error.message, true);
+    payload = { providers: [], anyAvailable: false, fallback: '' };
+  }
+  fallback = payload.fallback;
+  for (const p of payload.providers) {
+    const group = el('optgroup', { label: p.label + ' [' + p.kind.toUpperCase() + ']' + (p.available ? '' : ' — unavailable') });
+    if (p.available) {
+      for (const m of p.models) {
+        const value = p.id + '|' + m.id;
+        options.push({ value, provider: p.id, model: m.id, kind: p.kind });
+        group.append(el('option', { value, text: m.label, title: m.label + ' via ' + p.label }));
+      }
+    } else {
+      group.append(el('option', { value: '', disabled: true, text: p.status }));
+    }
+    select.append(group);
+  }
+  if (options.length > 0) select.value = options[0].value;
+  updateBadge();
+  const send = byId('chat-send');
+  send.disabled = options.length === 0;
+  if (options.length === 0) {
+    showSystem(fallback);
+  }
+}
+
+function selected() {
+  const value = byId('chat-model').value;
+  return options.find((o) => o.value === value) || null;
+}
+
+function updateBadge() {
+  const badge = byId('chat-badge');
+  const pick = selected();
+  badge.className = 'badge' + (pick ? ' ' + pick.kind : '');
+  badge.textContent = pick ? pick.kind.toUpperCase() : 'NONE';
+  badge.title = pick ? (pick.kind === 'cli' ? 'Runs through the local CLI with no tools' : pick.kind === 'api' ? 'Calls the provider API with the server key' : 'Test mock') : 'No chat model available';
+}
+
+function showSystem(text) {
+  const thread = byId('chat-thread');
+  thread.append(el('div', { className: 'turn system', id: 'chat-fallback', text }));
+}
+
+export function renderThread(turns) {
+  const thread = byId('chat-thread');
+  clear(thread);
+  if (turns.length === 0) {
+    thread.append(el('div', { className: 'turn system', text: options.length === 0 ? fallback : 'Ask about any tree, comparison or rule. The server sends the live engine context with every message.' }));
+  }
+  for (const t of turns) {
+    thread.append(el('div', { className: 'turn ' + (t.role === 'user' ? 'user' : 'assistant') },
+      el('span', { className: 'turn-who', text: t.role === 'user' ? 'You' : 'Assistant' }), t.text));
+  }
+  thread.scrollTop = thread.scrollHeight;
+}
+
+export function renderLive(live) {
+  const parts = ['Live context: ' + live.standTitle.split(' (')[0]];
+  parts.push(live.selectedLabel ? 'selected ' + live.selectedLabel : 'no tree selected');
+  if (live.compareLabel) parts.push('comparing ' + live.compareLabel);
+  parts.push(live.cropMarks + ' Crop / ' + live.habitatMarks + ' Habitat / ' + live.pendingFells + ' Fell marks');
+  parts.push(live.tagCount + (live.tagCount === 1 ? ' tag' : ' tags'));
+  parts.push('Extend: ' + live.extendStatus);
+  if (live.latestChange) parts.push('latest: ' + live.latestChange);
+  byId('live-text').textContent = parts.join(' · ');
+}
+
+async function send() {
+  if (busy) return;
+  const pick = selected();
+  const input = byId('chat-input');
+  const message = input.value.trim();
+  if (!pick || message.length === 0) return;
+  busy = true;
+  const sendButton = byId('chat-send');
+  sendButton.disabled = true;
+  const thread = byId('chat-thread');
+  thread.append(el('div', { className: 'turn user' }, el('span', { className: 'turn-who', text: 'You' }), message));
+  const waiting = el('div', { className: 'turn system', id: 'chat-waiting', text: 'Waiting for ' + pick.model + '…' });
+  thread.append(waiting);
+  thread.scrollTop = thread.scrollHeight;
+  try {
+    const result = await api.chat(pick.provider, pick.model, message);
+    input.value = '';
+    renderThread(result.chat);
+    setStatus('Reply received from ' + pick.model + '.');
+  } catch (error) {
+    waiting.remove();
+    thread.append(el('div', { className: 'turn error', text: 'Not sent: ' + error.message }));
+    thread.scrollTop = thread.scrollHeight;
+  } finally {
+    busy = false;
+    sendButton.disabled = options.length === 0;
+  }
+}
+
+async function clearChat() {
+  try {
+    const result = await api.clearChat();
+    renderThread(result.chat);
+    setStatus('Chat cleared.');
+  } catch (error) {
+    setStatus('Could not clear the chat: ' + error.message, true);
+  }
+}
+
+async function copyBundle() {
+  let bundle;
+  try {
+    bundle = (await api.context()).bundle;
+  } catch (error) {
+    setStatus('Could not build the context bundle: ' + error.message, true);
+    return;
+  }
+  try {
+    if (!navigator.clipboard) throw new Error('no clipboard');
+    await navigator.clipboard.writeText(bundle);
+    setStatus('Context bundle copied (' + bundle.length + ' characters). Paste it into any assistant.');
+  } catch {
+    const text = byId('bundle-text');
+    text.value = bundle;
+    byId('bundle-dialog').showModal();
+    text.focus();
+    text.select();
+    setStatus('Clipboard unavailable: the context bundle is shown for copying (' + bundle.length + ' characters).');
+  }
+}

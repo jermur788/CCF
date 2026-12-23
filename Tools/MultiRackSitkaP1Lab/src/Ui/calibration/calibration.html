@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Silviculture Calibration Workbench — CCF</title>
+  <link rel="stylesheet" href="calibration/calibration.css">
+  <script type="module" src="calibration/main.js"></script>
+</head>
+<body>
+  <header class="topbar" id="topbar">
+    <h1 class="brand">Calibration Workbench</h1>
+    <label class="stand-picker">
+      <span class="sr-only">Calibration stand</span>
+      <select id="stand-select" aria-label="Calibration stand"></select>
+    </label>
+    <nav class="mode-tabs" role="tablist" aria-label="Mode">
+      <button type="button" role="tab" class="mode-tab" data-mode="crop" id="mode-crop" aria-selected="true">Crop Candidates</button>
+      <button type="button" role="tab" class="mode-tab" data-mode="habitat" id="mode-habitat" aria-selected="false">Habitat Candidates</button>
+      <button type="button" role="tab" class="mode-tab" data-mode="extend" id="mode-extend" aria-selected="false">Extend Treatment</button>
+    </nav>
+    <div class="topbar-actions">
+      <button type="button" id="reset-stand" class="btn">Reset Stand</button>
+      <button type="button" id="save-casebook" class="btn btn-primary">Save to Casebook</button>
+    </div>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+  </header>
+
+  <main class="workbench">
+    <section class="map-pane" aria-label="Overhead stand map">
+      <div class="banner" id="change-banner" hidden>
+        <div class="banner-head">
+          <strong class="banner-title">What just changed</strong>
+          <span class="banner-headline" id="banner-headline"></span>
+          <button type="button" class="btn btn-small" id="banner-close" aria-label="Close the change banner">Close</button>
+        </div>
+        <ul class="banner-entries" id="banner-entries"></ul>
+      </div>
+      <div class="map-frame" id="map-frame">
+        <svg id="map" class="map" role="img" aria-label="Overhead map of the racks and trees" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div class="map-zoom">
+          <button type="button" class="btn btn-small" id="zoom-in" aria-label="Zoom in">+</button>
+          <button type="button" class="btn btn-small" id="zoom-out" aria-label="Zoom out">−</button>
+          <button type="button" class="btn btn-small" id="zoom-fit">Fit</button>
+        </div>
+        <p class="map-hint" id="map-hint">Click a tree to inspect it. Shift+Click a second tree to compare.</p>
+      </div>
+      <div class="tree-toolbar" id="tree-toolbar">
+        <div class="toolbar-row">
+          <strong class="toolbar-tree" id="toolbar-tree">No tree selected</strong>
+          <button type="button" class="btn btn-small" data-mark="crop" disabled>Mark Crop</button>
+          <button type="button" class="btn btn-small" data-mark="habitat" disabled>Mark Habitat</button>
+          <button type="button" class="btn btn-small" data-mark="fell" disabled>Pending Fell</button>
+          <button type="button" class="btn btn-small" data-mark="clear" disabled>Clear</button>
+          <button type="button" class="btn btn-small" id="compare-with" disabled>Compare with…</button>
+        </div>
+        <div class="toolbar-row">
+          <button type="button" class="btn btn-small btn-tag" data-tag="should-be-crop" disabled>Should be Crop</button>
+          <button type="button" class="btn btn-small btn-tag" data-tag="should-not-be-crop" disabled>Should not be Crop</button>
+          <button type="button" class="btn btn-small btn-tag" data-tag="should-be-habitat" disabled>Should be Habitat</button>
+          <input type="text" id="tag-note" class="tag-note" maxlength="200" placeholder="One-line note for the tag (optional)" aria-label="Tag note" disabled>
+        </div>
+      </div>
+      <ul class="map-key" id="map-key" aria-label="Map key"></ul>
+    </section>
+
+    <section class="inspector" aria-label="Inspector">
+      <nav class="inspector-tabs" role="tablist" aria-label="Inspector">
+        <button type="button" role="tab" class="inspector-tab" data-panel="tree" aria-selected="true">Tree</button>
+        <button type="button" role="tab" class="inspector-tab" data-panel="compare" aria-selected="false">A vs B</button>
+        <button type="button" role="tab" class="inspector-tab" data-panel="extend" aria-selected="false">Extend recipe</button>
+        <button type="button" role="tab" class="inspector-tab" data-panel="log" aria-selected="false">What changed</button>
+        <button type="button" role="tab" class="inspector-tab" data-panel="tags" aria-selected="false">Tags</button>
+      </nav>
+      <div class="inspector-body">
+        <div class="panel" id="panel-tree"></div>
+        <div class="panel" id="panel-compare" hidden></div>
+        <div class="panel" id="panel-extend" hidden></div>
+        <div class="panel" id="panel-log" hidden></div>
+        <div class="panel" id="panel-tags" hidden></div>
+      </div>
+    </section>
+
+    <section class="chat" aria-label="Calibration chat">
+      <div class="chat-head">
+        <label class="chat-model">
+          <span class="chat-label">Model</span>
+          <select id="chat-model" aria-label="Chat model"></select>
+        </label>
+        <span class="badge" id="chat-badge">—</span>
+      </div>
+      <p class="live-context" id="live-context"><span class="live-dot" aria-hidden="true"></span><span id="live-text">Live context: loading…</span></p>
+      <div class="chat-thread" id="chat-thread" aria-live="polite"></div>
+      <form class="chat-form" id="chat-form">
+        <textarea id="chat-input" rows="3" maxlength="2000" placeholder="Ask why a tree passed or failed, or propose a rule change…" aria-label="Message"></textarea>
+        <div class="chat-actions">
+          <button type="submit" class="btn btn-primary" id="chat-send">Send</button>
+          <button type="button" class="btn" id="copy-bundle">Copy Context Bundle</button>
+          <button type="button" class="btn" id="clear-chat">Clear Chat</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <dialog id="casebook-dialog" class="dialog" aria-label="Save to Casebook">
+    <form method="dialog" class="dialog-form" id="casebook-form">
+      <h2>Save to Casebook</h2>
+      <p id="casebook-where"></p>
+      <label class="dialog-field">Optional note
+        <input type="text" id="casebook-note" maxlength="500">
+      </label>
+      <div class="dialog-actions">
+        <button type="submit" class="btn btn-primary" id="casebook-confirm" value="save">Save</button>
+        <button type="button" class="btn" id="casebook-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="bundle-dialog" class="dialog" aria-label="Context bundle">
+    <div class="dialog-form">
+      <h2>Context bundle</h2>
+      <p>The clipboard was not available. Select the text below and copy it.</p>
+      <textarea id="bundle-text" class="bundle-text" readonly aria-label="Context bundle text"></textarea>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="bundle-close">Close</button>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>

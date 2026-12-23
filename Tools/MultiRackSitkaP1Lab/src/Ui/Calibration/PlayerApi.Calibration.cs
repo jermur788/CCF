@@ -1,0 +1,173 @@
+using Microsoft.AspNetCore.Http;
+using SitkaP1.Core;
+using SitkaP1.Ui.Calibration;
+
+namespace SitkaP1.Ui;
+
+/// <summary>
+/// The Silviculture Calibration Workbench (<c>/s/&lt;capability&gt;/calibration</c>): its page and JSON routes on the same
+/// listener, behind the same unchanged guards of <see cref="HandleAsync"/> (Host, capability, route and method, Origin).
+/// It reads and changes only its own in-memory workbench stand (<see cref="CalibrationService"/>), never the player's
+/// /multi session or save slots, so its routes are registered after the Unity lease wrapper and need no fence.
+/// </summary>
+internal sealed partial class PlayerApi
+{
+    private const int MaxCalibrationTextLength = 64;
+
+    private static readonly byte[] CalibrationPageHtml = MultiEmbeddedAsset("SitkaP1.Ui.calibration.calibration.html");
+    private static readonly byte[] CalibrationPageCss = MultiEmbeddedAsset("SitkaP1.Ui.calibration.calibration.css");
+    private static readonly string[] CalibrationModules =
+        { "api.js", "dom.js", "map.js", "inspector.js", "chat.js", "main.js" };
+
+    private CalibrationService? calibration;
+
+    private CalibrationService Calibration => calibration ??= CalibrationService.FromEnvironment();
+
+    private void AddCalibrationRoutes()
+    {
+        calibration = CalibrationService.FromEnvironment();
+        routes.Add("calibration", new("GET", context => WriteAssetAsync(context, CalibrationPageHtml, "text/html; charset=utf-8")));
+        routes.Add("calibration/calibration.css", new("GET", context => WriteAssetAsync(context, CalibrationPageCss, "text/css; charset=utf-8")));
+        foreach (string module in CalibrationModules)
+        {
+            byte[] asset = MultiEmbeddedAsset("SitkaP1.Ui.calibration." + module);
+            routes.Add("calibration/" + module, new("GET", context => WriteAssetAsync(context, asset, "text/javascript; charset=utf-8")));
+        }
+        routes.Add("api/calibration/stands", new("GET", context => Calibrated(context, () =>
+            WriteJsonAsync(context, StatusCodes.Status200OK, new { stands = Calibration.Stands() }))));
+        routes.Add("api/calibration/state", new("GET", context => Calibrated(context, () =>
+            WriteJsonAsync(context, StatusCodes.Status200OK, Calibration.State()))));
+        routes.Add("api/calibration/session", new("POST", CalibrationSessionAsync));
+        routes.Add("api/calibration/mark", new("POST", CalibrationMarkAsync));
+        routes.Add("api/calibration/explain", new("GET", context => Calibrated(context, () =>
+        {
+            string? tree = CalibrationQuery(context, "tree");
+            return tree is null
+                ? CalibrationBadRequest(context, "explain needs ?tree= (a tree ID or label of 1-64 characters)")
+                : WriteJsonAsync(context, StatusCodes.Status200OK, Calibration.Explain(tree));
+        })));
+        routes.Add("api/calibration/compare", new("GET", context => Calibrated(context, () =>
+        {
+            string? a = CalibrationQuery(context, "a"), b = CalibrationQuery(context, "b");
+            return a is null || b is null
+                ? CalibrationBadRequest(context, "compare needs ?a= and ?b= (tree IDs or labels of 1-64 characters)")
+                : WriteJsonAsync(context, StatusCodes.Status200OK, Calibration.Compare(a, b));
+        })));
+        routes.Add("api/calibration/extend", new("GET", context => Calibrated(context, () =>
+            WriteJsonAsync(context, StatusCodes.Status200OK, Calibration.Extend()))));
+        routes.Add("api/calibration/tag", new("POST", CalibrationTagAsync));
+        routes.Add("api/calibration/tag/remove", new("POST", CalibrationTagRemoveAsync));
+        routes.Add("api/calibration/casebook", new("POST", CalibrationCasebookAsync));
+        routes.Add("api/calibration/providers", new("GET", context => Calibrated(context, () =>
+            WriteJsonAsync(context, StatusCodes.Status200OK, Calibration.Providers()))));
+        routes.Add("api/calibration/chat", new("POST", CalibrationChatAsync));
+        routes.Add("api/calibration/chat/clear", new("POST", CalibrationChatClearAsync));
+        routes.Add("api/calibration/context", new("GET", context => Calibrated(context, () =>
+            WriteJsonAsync(context, StatusCodes.Status200OK, Calibration.ContextBundle()))));
+    }
+
+    private async Task CalibrationSessionAsync(HttpContext context)
+    {
+        var request = await ReadMultiRequestAsync<CalibrationSessionRequest>(context, ["standId"]);
+        if (request is null) return;
+        await Calibrated(context, () => request.StandId is not { Length: > 0 and <= MaxCalibrationTextLength } stand
+            ? CalibrationBadRequest(context, "standId must be one of the listed stand IDs")
+            : WriteJsonAsync(context, StatusCodes.Status200OK, Calibration.StartSession(stand)));
+    }
+
+    private async Task CalibrationMarkAsync(HttpContext context)
+    {
+        var request = await ReadMultiRequestAsync<CalibrationMarkRequest>(context, ["action"]);
+        if (request is null) return;
+        await Calibrated(context, () =>
+        {
+            var (delta, state) = Calibration.Mark(request.Action ?? "", request.TreeId);
+            return WriteJsonAsync(context, StatusCodes.Status200OK, new { delta, state });
+        });
+    }
+
+    private async Task CalibrationTagAsync(HttpContext context)
+    {
+        var request = await ReadMultiRequestAsync<CalibrationTagRequest>(context, ["treeId", "tag"]);
+        if (request is null) return;
+        await Calibrated(context, () => WriteJsonAsync(context, StatusCodes.Status200OK,
+            new { tags = Calibration.AddTag(request.TreeId!, request.Tag ?? "", request.Note) }));
+    }
+
+    private async Task CalibrationTagRemoveAsync(HttpContext context)
+    {
+        var request = await ReadMultiRequestAsync<CalibrationTagRemoveRequest>(context, ["number"]);
+        if (request is null) return;
+        await Calibrated(context, () => WriteJsonAsync(context, StatusCodes.Status200OK,
+            new { tags = Calibration.RemoveTag(request.Number ?? 0) }));
+    }
+
+    private async Task CalibrationCasebookAsync(HttpContext context)
+    {
+        var request = await ReadMultiRequestAsync<CalibrationCasebookRequest>(context, []);
+        if (request is null) return;
+        await Calibrated(context, () => WriteJsonAsync(context, StatusCodes.Status200OK, Calibration.SaveCasebook(request.Note)));
+    }
+
+    private async Task CalibrationChatAsync(HttpContext context)
+    {
+        var request = await ReadMultiRequestAsync<CalibrationChatRequest>(context, ["provider", "model", "message"]);
+        if (request is null) return;
+        await Calibrated(context, async () =>
+        {
+            var chat = await Calibration.ChatAsync(request.Provider ?? "", request.Model ?? "", request.Message ?? "", context.RequestAborted);
+            await WriteJsonAsync(context, StatusCodes.Status200OK, new { chat });
+        });
+    }
+
+    private async Task CalibrationChatClearAsync(HttpContext context)
+    {
+        var request = await ReadMultiRequestAsync<CalibrationEmptyRequest>(context, []);
+        if (request is null) return;
+        await Calibrated(context, () =>
+        {
+            Calibration.ClearChat();
+            return WriteJsonAsync(context, StatusCodes.Status200OK, new { chat = Array.Empty<CalibrationChatTurn>() });
+        });
+    }
+
+    /// <summary>Runs one calibration handler; an engine or chat refusal becomes a typed JSON error and nothing changed.</summary>
+    private static async Task Calibrated(HttpContext context, Func<Task> handler)
+    {
+        try
+        {
+            await handler();
+        }
+        catch (P1Refusal refusal) when (!context.Response.HasStarted)
+        {
+            int status = refusal.Code == "ChatFailed" ? StatusCodes.Status502BadGateway : StatusCodes.Status409Conflict;
+            await WriteErrorAsync(context, status, refusal.Code, refusal.Message);
+        }
+    }
+
+    private static Task CalibrationBadRequest(HttpContext context, string message) =>
+        WriteErrorAsync(context, StatusCodes.Status400BadRequest, "BadRequest", message + "; nothing changed");
+
+    private static string? CalibrationQuery(HttpContext context, string name)
+    {
+        var values = context.Request.Query[name];
+        if (values.Count != 1) return null;
+        string text = values[0] ?? "";
+        return text.Length is > 0 and <= MaxCalibrationTextLength && !text.Any(ch => char.IsWhiteSpace(ch) || char.IsControl(ch))
+            ? text : null;
+    }
+
+    private sealed record CalibrationSessionRequest(string? StandId);
+
+    private sealed record CalibrationMarkRequest(string? Action, string? TreeId);
+
+    private sealed record CalibrationTagRequest(string? TreeId, string? Tag, string? Note);
+
+    private sealed record CalibrationTagRemoveRequest(int? Number);
+
+    private sealed record CalibrationCasebookRequest(string? Note);
+
+    private sealed record CalibrationChatRequest(string? Provider, string? Model, string? Message);
+
+    private sealed record CalibrationEmptyRequest();
+}
