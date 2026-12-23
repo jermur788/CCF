@@ -43,6 +43,9 @@ internal sealed class CalibrationEvaluation
     /// <summary>Row indices the production release-rival rule cleared from the Habitat shortlist.</summary>
     internal HashSet<int> Rivals { get; private set; } = new();
 
+    /// <summary>The production shortlist's decision for each eligible stem, in the order it took them.</summary>
+    internal IReadOnlyList<HabitatCandidateDecision> HabitatDecisions { get; private set; } = Array.Empty<HabitatCandidateDecision>();
+
     /// <summary>The Habitat shortlist re-run from <see cref="HabitatStems"/> (equals the production shortlist).</summary>
     internal HashSet<string> Shortlist { get; private set; } = new(StringComparer.Ordinal);
 
@@ -126,6 +129,7 @@ internal sealed class CalibrationEvaluation
                 row.IsHabitatTree, row.IsCropTree, PendingFells.Contains(row.TreeId), Rivals.Contains(i));
         }
         Shortlist = HabitatCandidateSelection.Select(HabitatStems).ToHashSet(StringComparer.Ordinal);
+        HabitatDecisions = HabitatCandidateSelection.Decide(HabitatStems);
         var production = rows.Where(r => r.IsHabitatCandidate && !r.IsHabitatTree).Select(r => r.TreeId);
         if (!Shortlist.SetEquals(production))
             throw new InvalidOperationException("calibration drift: the rebuilt Habitat shortlist input does not reproduce production");

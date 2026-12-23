@@ -78,9 +78,14 @@ internal static class CalibrationExtendExplainer
                 lines.Add(new("Crop", crop.TreeId, eval.Label(crop.TreeId), F(
                     $"Proposed Crop Tree: DBH {crop.DbhCm:0.0} cm at the {crop.DbhPercentile * 100:0}th percentile of {targetLabel} (needs at least {minPercentile * 100:0}%), ") +
                     F($"and at least {minSpacing:0.0} m from every other Crop Tree ({ExtrapolationCalibration.CropSpacingMinimumFactor:0.00} × the sample's {profile.MeanCropSpacingM:0.0} m spacing).")));
-            foreach (var habitat in p.HabitatTrees)
+            double habitatClearance = Math.Max(MarteloscopeRules.HabitatClearanceM, profile.ReleaseRadiusM);
+            for (int k = 0; k < p.HabitatTrees.Count; k++)
+            {
+                var habitat = p.HabitatTrees[k];
                 lines.Add(new("Habitat", habitat.TreeId, eval.Label(habitat.TreeId), F(
-                    $"Proposed Habitat Tree: {habitat.Reason}, DBH percentile {habitat.DbhPercentile * 100:0}% is closest to the sample's retained-habitat mean ({profile.MeanHabitatDbhPercentile * 100:0}%), outside every Crop Tree's release radius.")));
+                    $"Proposed Habitat Tree {k + 1} of {p.HabitatTrees.Count}: {habitat.Reason}, DBH percentile {habitat.DbhPercentile * 100:0}%. Habitat Trees are taken in order of closeness to the sample's retained-habitat mean ({profile.MeanHabitatDbhPercentile * 100:0}%), ") +
+                    F($"more than {habitatClearance:0.0} m from every Crop Tree (the larger of the {profile.ReleaseRadiusM:0.0} m release radius and the {MarteloscopeRules.HabitatClearanceM:0.0} m habitat clearance) and at least {minSpacing:0.0} m apart.")));
+            }
             foreach (var removal in p.Removals)
             {
                 string why = removal.Kind == RemovalKind.CompetitorRelease
@@ -119,6 +124,19 @@ internal static class CalibrationExtendExplainer
             Array.AsReadOnly(c.Warnings.Select(w => w.Message).ToArray()), Array.AsReadOnly(c.Reasons.Select(r => r.Message).ToArray()),
             Array.AsReadOnly(lines.ToArray()), Array.AsReadOnly(shortfalls.ToArray()), Array.AsReadOnly(summaryRows.ToArray()));
     }
+
+    /// <summary>The engine's protection reason in words (why the proposal may not touch a stem).</summary>
+    internal static string ProtectionText(ProtectedReason reason) => reason switch
+    {
+        ProtectedReason.PlayerCropMark => "protected: the player marked it as a Crop Tree",
+        ProtectedReason.PlayerHabitatMark => "protected: the player marked it as a Habitat Tree",
+        ProtectedReason.PendingFell => "protected: it is in the pending Fell plan",
+        ProtectedReason.ApprovedFell => "protected: it is in the approved Fell plan",
+        ProtectedReason.FelledThisYear => "protected: it was felled this year",
+        ProtectedReason.ExtractionCorridor => "protected: it stands in an extraction corridor",
+        ProtectedReason.PendingPrune => "protected: it has a pending Prune order",
+        _ => "protected: it has an approved Prune order",
+    };
 
     private static string Ratio(double target, double source) =>
         source > 0 ? ((target / source - 1.0) * 100).ToString("+0;-0;0", Inv) + "%" : "n/a";

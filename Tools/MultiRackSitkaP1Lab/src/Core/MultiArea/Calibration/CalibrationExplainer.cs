@@ -5,10 +5,12 @@ namespace SitkaP1.Core.Calibration;
 /// <summary>
 /// Plain-English explanations of the production Crop, Habitat and competitor rules for one tree (<see cref="Explain"/>) or a
 /// pair (<see cref="Compare"/>). Every verdict comes from the production rules through <see cref="CalibrationEvaluation"/>:
-/// the checklist lines read the diagnostics production returned (base-eligible IDs, zone exclusions, pockets, stronger
-/// neighbours, coverage promotions, release rivals), call production predicates (WithinMarkedFloor, IsCloseMatch,
-/// IsFallbackEligible, IsCovered, FeaturePoints, HasStrongFeatures) or re-run the real Select on a counterfactual input.
-/// Thresholds are read from the production calibration classes, never retyped. Distances are for display only.
+/// the checklist lines read the diagnostics production returned (base-eligible IDs, zone exclusions, pockets and their drop
+/// reasons, stronger neighbours, each promotion's step, the rack-gap runs, choices and clearance blockers, the Habitat
+/// shortlist's own decisions, release rivals), call production predicates (WithinMarkedFloor, IsFallbackEligible,
+/// IsCovered, FeaturePoints, HasStrongFeatures) or re-run the real ReleaseRivals on a counterfactual input. The radial
+/// fallback and the rack-gap step are explained separately: 7 m coverage never stops a rack-gap pick. Thresholds are read
+/// from the production calibration classes, never retyped. Distances are for display only.
 /// </summary>
 internal static class CalibrationExplainer
 {
@@ -76,10 +78,9 @@ internal static class CalibrationExplainer
         gates.Add(new("vigour", "Crown vigour", vigorOk ? GateOutcome.Pass : GateOutcome.Fail, F(
             $"{VigorText(row.Vigor)}: {row.HeightM:0.0} m tall, {row.RelativeHeight * 100:0}% of the {eval.Raw.TopHeightM:0.0} m top height{(vigorOk ? "." : "; a Crop Tree needs a Dominant or Co-dominant crown.")}")));
         int n = eval.Raw.LivingCount;
-        int cutRank = Math.Max(1, (int)Math.Ceiling(MarteloscopeCalibration.CropCandidateTopDbhFraction * n));
         bool dbhOk = row.DbhCm >= eval.Raw.CropCandidateMinDbhCm;
         gates.Add(new("dbh", "DBH threshold", dbhOk ? GateOutcome.Pass : GateOutcome.Fail, F(
-            $"DBH {row.DbhCm:0.0} cm, rank {row.DbhRank} of {n}. The top {MarteloscopeCalibration.CropCandidateTopDbhFraction * 100:0}% (rank {cutRank} and above) sets the cut at {eval.Raw.CropCandidateMinDbhCm:0.0} cm{(dbhOk ? "." : "; this stem is below it.")}")));
+            $"DBH {row.DbhCm:0.0} cm, rank {row.DbhRank} of {n}. The top {MarteloscopeCalibration.CropCandidateTopDbhFraction * 100:0}% of stems by DBH sets the cut at {eval.Raw.CropCandidateMinDbhCm:0.0} cm{(dbhOk ? "." : "; this stem is below it.")}")));
         bool baseEligible = sel.BaseEligibleIds.Contains(id, StringComparer.Ordinal);
         if (baseEligible != (formOk && vigorOk && dbhOk))
             throw new InvalidOperationException("calibration drift: the base-rule checklist disagrees with production for " + id);
@@ -124,13 +125,17 @@ internal static class CalibrationExplainer
 
         int hardReasons = why.Count;
 
-        // 7. The stronger-neighbour rule (production's own map).
+        // 7. The stronger-neighbour rule (production's own map). A stem with a stronger neighbour is never offered itself;
+        //    whether the neighbour is offered depends on its own checks, so its real status is stated, not assumed.
         bool available = CropCandidateSpacing.IsFallbackEligible(stem) && floorBlockers.Length == 0;
-        if (sel.StrongerNeighbourIds.TryGetValue(id, out var strongerId))
+        bool hasStronger = sel.StrongerNeighbourIds.TryGetValue(id, out var strongerId);
+        if (hasStronger)
         {
-            var strong = eval.CropStem(strongerId);
-            string text = F($"{eval.Label(strongerId)} (DBH {strong.DbhCm:0.0} cm, {CropCandidateSpacing.DistanceM(stem, strong):0.0} m away) is a clean, vigorous neighbour at least ") +
-                F($"{(1 - CropCandidateSpacingCalibration.WeakerDbhRatio) * 100:0}% thicker within {CropCandidateSpacingCalibration.LocalRadiusM:0.0} m, so the engine offers it instead.");
+            var strong = eval.CropStem(strongerId!);
+            string sl = eval.Label(strongerId!);
+            string text = F($"{sl} (DBH {strong.DbhCm:0.0} cm, {CropCandidateSpacing.DistanceM(stem, strong):0.0} m away) is a clean, vigorous neighbour at least ") +
+                F($"{(1 - CropCandidateSpacingCalibration.WeakerDbhRatio) * 100:0}% thicker within {CropCandidateSpacingCalibration.LocalRadiusM:0.0} m, so this stem is never offered itself; ") +
+                (eval.DisplayRow(strongerId!).IsCropCandidate ? sl + " is a Crop candidate." : sl + " is not a Crop candidate either.");
             gates.Add(new("stronger", "Stronger-neighbour rule", GateOutcome.Fail, text));
             why.Add(text);
         }
@@ -139,7 +144,7 @@ internal static class CalibrationExplainer
                 ? F($"No clean, vigorous neighbour at least {(1 - CropCandidateSpacingCalibration.WeakerDbhRatio) * 100:0}% thicker within {CropCandidateSpacingCalibration.LocalRadiusM:0.0} m.")
                 : "Not compared: only stems that could be offered are compared with their neighbours."));
 
-        // 8. Pocket capping (production's pockets).
+        // 8. Pocket capping (production's pockets and its own drop reasons).
         var pocket = sel.Pockets.FirstOrDefault(p => p.KeptIds.Contains(id) || p.DroppedIds.Contains(id));
         bool kept = pocket is not null && pocket.KeptIds.Contains(id);
         bool zoneExcluded = sel.ZoneExcludedIds.Contains(id, StringComparer.Ordinal);
@@ -158,16 +163,18 @@ internal static class CalibrationExplainer
                     $"Kept as a closely matched contender of {eval.Label(pocket.LeaderId)} ({d:0.0} m away): DBH at least {CropCandidateSpacingCalibration.CloseMatchMinDbhRatio * 100:0}% of {leader.DbhCm:0.0} cm and vigour no worse.")));
             else
             {
-                int keptBefore = pocket.KeptIds.Select(eval.CropStem)
-                    .Count(k => k.DbhCm > stem.DbhCm || (k.DbhCm == stem.DbhCm && string.CompareOrdinal(k.TreeId, id) < 0));
-                string dropReason = sel.StrongerNeighbourIds.ContainsKey(id) ? "it has a stronger neighbour"
-                    : keptBefore >= CropCandidateSpacingCalibration.MaxContendersPerPocket
-                        ? F($"the pocket had already kept {CropCandidateSpacingCalibration.MaxContendersPerPocket} stronger stems")
-                    : !CropCandidateSpacing.IsCloseMatch(stem, leader)
-                        ? (stem.DbhCm < CropCandidateSpacingCalibration.CloseMatchMinDbhRatio * leader.DbhCm
-                            ? F($"it is not closely matched: DBH {stem.DbhCm:0.0} cm is {100.0 * stem.DbhCm / leader.DbhCm:0}% of the leader's {leader.DbhCm:0.0} cm (needs at least {CropCandidateSpacingCalibration.CloseMatchMinDbhRatio * 100:0}%)")
-                            : "it is not closely matched: its crown (" + VigorText(stem.Vigor) + ") is weaker than the leader's (" + VigorText(leader.Vigor) + ")")
-                    : "the pocket rule dropped it";
+                bool dbhShort = stem.DbhCm < CropCandidateSpacingCalibration.CloseMatchMinDbhRatio * leader.DbhCm;
+                bool crownWeaker = stem.Vigor > leader.Vigor;
+                string dropReason = sel.PocketDropReasons[id] switch
+                {
+                    CropPocketDropReason.StrongerNeighbour => "it has a stronger neighbour",
+                    CropPocketDropReason.PocketFull => F($"the pocket had already kept {pocket.KeptIds.Count} stronger stems ({Labels(eval, pocket.KeptIds)}), its maximum"),
+                    _ => "it is not closely matched: " + string.Join(" and ", new[]
+                    {
+                        dbhShort ? F($"DBH {stem.DbhCm:0.0} cm is {100.0 * stem.DbhCm / leader.DbhCm:0}% of the leader's {leader.DbhCm:0.0} cm (needs at least {CropCandidateSpacingCalibration.CloseMatchMinDbhRatio * 100:0}%)") : null,
+                        crownWeaker ? "its crown (" + VigorText(stem.Vigor) + ") is weaker than the leader's (" + VigorText(leader.Vigor) + ")" : null,
+                    }.Where(p => p is not null)),
+                };
                 string text = F($"Dropped from the pocket led by {eval.Label(pocket.LeaderId)} (DBH {leader.DbhCm:0.0} cm, {d:0.0} m away): {dropReason}.");
                 gates.Add(new("pocket", pocketTitle, GateOutcome.Fail, text));
                 why.Add(text);
@@ -178,45 +185,108 @@ internal static class CalibrationExplainer
                 ? "Not a pocket leader or contender (it has a stronger neighbour)."
                 : designated ? "Retained Crop Trees are not capped." : "Not in the candidate pool."));
 
-        // 9. Stage B: the gap/coverage fallback (production's promotion list and IsCovered predicate).
-        bool promoted = sel.CoveragePromotedIds.Contains(id, StringComparer.Ordinal);
+        // 9-10. Stage B has two separate steps, read from production's own promotion record:
+        //   the radial fallback (7 m coverage) and the rack-gap step (long unrepresented runs along a rack, 8 m from marks).
+        //   Radial coverage never stops a rack-gap pick, so each step is explained on its own.
         bool production = sel.IsCandidate(id);
+        var promotion = sel.Promotions.FirstOrDefault(p => p.TreeId == id);
+        bool promoted = promotion is not null;
         double coverM = CropCandidateSpacingCalibration.CoverageRadiusM;
-        if (promoted)
+        double clearM = CropCandidateSpacingCalibration.RackGapClearanceM;
+        int runLength = CropCandidateSpacingCalibration.EmptyRunLength;
+        string radialTitle = F($"Radial fallback ({coverM:0} m coverage)");
+        string gapTitle = F($"Rack-gap step (runs of {runLength}+ stems, {clearM:0} m from Crop Trees)");
+        string? radialWhy = null, gapWhy = null;
+        if (promotion is { Stage: not CropPromotionStage.RackGap })
         {
-            int step = sel.CoveragePromotedIds.ToList().IndexOf(id) + 1;
-            gates.Add(new("fallback", "Gap/coverage fallback", GateOutcome.Pass, F(
-                $"Promoted by the fallback (promotion {step} of {sel.CoveragePromotedIds.Count}): its patch had no Crop Tree or candidate within {coverM:0} m, ") +
-                F($"or a run of {CropCandidateSpacingCalibration.EmptyRunLength}+ unrepresented stems along the rack needed a choice.")));
+            string step = F($"promotion {sel.CoveragePromotedIds.ToList().IndexOf(id) + 1} of {sel.CoveragePromotedIds.Count}");
+            string trigger = promotion.TriggerId is { } t && t != id
+                ? F($"{eval.Label(t)} ({eval.Distance(id, t):0.0} m away)") : "";
+            gates.Add(new("radial", radialTitle, GateOutcome.Pass, promotion.Stage switch
+            {
+                CropPromotionStage.RadialCover => F($"Promoted by the radial fallback ({step}): no Crop Tree or candidate stood within {coverM:0} m of it when its turn came."),
+                CropPromotionStage.RadialStrongerNeighbour => F($"Promoted by the radial fallback ({step}): its weaker neighbour {trigger} had no Crop Tree or candidate within {coverM:0} m, and this stem is that neighbour's stronger neighbour, so it was offered in its place."),
+                _ => F($"Promoted by the radial fallback ({step}): {trigger} cannot be offered itself and had no Crop Tree or candidate within {coverM:0} m; this was the best eligible stem within {coverM:0} m clear of the {floorM:0.0} m floor of every chosen stem."),
+            }));
+            gates.Add(new("rack-gap", gapTitle, GateOutcome.NotApplicable, "Not used: the radial fallback already chose it."));
         }
-        else if (!production && available)
+        else if (promotion is not null)
         {
+            var run = sel.RackGapRuns.First(r => r.PickedId == id);
+            int position = run.StemIds.ToList().IndexOf(id) + 1;
+            gates.Add(new("radial", radialTitle, GateOutcome.NotApplicable, "Not used: the rack-gap step chose it."));
+            gates.Add(new("rack-gap", gapTitle, GateOutcome.Pass, F(
+                $"Picked by the rack-gap step: it split a run of {run.StemIds.Count} unrepresented stems along {eval.RackLabel(stem.RackId)} (position {position}; a run of {runLength} or more needs a choice), ") +
+                F($"and no retained Crop Tree is within {clearM:0} m.")));
+        }
+        else if (production)
+        {
+            gates.Add(new("radial", radialTitle, GateOutcome.NotApplicable, "Not needed: it is already a candidate."));
+            gates.Add(new("rack-gap", gapTitle, GateOutcome.NotApplicable, "Not needed: it is already a candidate."));
+        }
+        else if (!available)
+        {
+            var not = new List<string>();
+            if (designated) not.Add("marked as a Crop Tree, which counts only if it passes the base rule");
+            if (stem.Quality == TimberQualityClass.ClassC) not.Add("Class C");
+            if (stem.Vigor == CrownVigor.Suppressed) not.Add("suppressed");
+            if (stem.IsHabitat) not.Add("reserved for habitat");
+            if (stem.IsQueuedForFell) not.Add("in the Fell plan");
+            if (floorBlockers.Length > 0) not.Add("inside a retained Crop Tree's floor");
+            // A Fail, not n/a: this is what keeps it out of both steps (a comparison may need to name it).
+            string text = "Not eligible for either fallback step (" + string.Join(", ", not) + ").";
+            gates.Add(new("radial", radialTitle, GateOutcome.Fail, text));
+            gates.Add(new("rack-gap", gapTitle, GateOutcome.Fail, text));
+        }
+        else
+        {
+            // Radial step: production's IsCovered over the final cover (a stem uncovered on its turn would have been promoted).
             var cover = eval.CropStems.Where(c => c.IsDesignated || sel.IsCandidate(c.TreeId)).ToArray();
             var nearest = cover.Where(c => c.TreeId != id).OrderBy(c => CropCandidateSpacing.DistanceM(stem, c))
                 .ThenBy(c => c.TreeId, StringComparer.Ordinal).FirstOrDefault();
             if (CropCandidateSpacing.IsCovered(stem, cover) && nearest is not null)
+                radialWhy = F($"Covered within {coverM:0} m by {(nearest.IsDesignated ? "retained Crop Tree" : "Crop candidate")} {eval.Label(nearest.TreeId)} ({CropCandidateSpacing.DistanceM(stem, nearest):0.0} m away), so the radial fallback passed it over.");
+            else
+                radialWhy = hasStronger
+                    ? F($"No Crop Tree or candidate within {coverM:0} m, but the radial fallback cannot offer this stem itself (it has a stronger neighbour) and found no eligible stem to offer for it.")
+                    : F($"No Crop Tree or candidate within {coverM:0} m.");
+            gates.Add(new("radial", radialTitle, GateOutcome.Fail, radialWhy));
+
+            // Rack-gap step: production's choices, clearance blockers and the runs it examined.
+            string rack = eval.RackLabel(stem.RackId);
+            if (sel.RackGapClearanceBlockers.TryGetValue(id, out var blockers) && blockers.Count > 0)
             {
-                string kind = nearest.IsDesignated ? "retained Crop Tree" : "Crop candidate";
-                string text = F($"Not needed by the fallback: {kind} {eval.Label(nearest.TreeId)} is {CropCandidateSpacing.DistanceM(stem, nearest):0.0} m away, inside the {coverM:0} m coverage radius.");
-                gates.Add(new("fallback", "Gap/coverage fallback", GateOutcome.Info, text));
-                why.Add(text);
+                gapWhy = F($"The rack-gap step may not pick it: retained Crop Tree {eval.Label(blockers[0])} ({eval.Distance(id, blockers[0]):0.0} m away) is within the {clearM:0} m rack-gap clearance") +
+                    (blockers.Count > 1 ? F($" (and {blockers.Count - 1} more)") : "") + ".";
+                gates.Add(new("rack-gap", gapTitle, GateOutcome.Fail, gapWhy));
+            }
+            else if (sel.RackGapChoiceIds.Contains(id, StringComparer.Ordinal))
+            {
+                var runs = sel.RackGapRuns.Where(r => r.StemIds.Contains(id, StringComparer.Ordinal)).ToArray();
+                var deepest = runs[^1];
+                var split = runs.LastOrDefault(r => r.PickedId is not null);
+                string left = F($"{deepest.StemIds.Count} unrepresented stem{(deepest.StemIds.Count == 1 ? "" : "s")} along {rack} (a run needs {runLength})");
+                gapWhy = split is not null
+                    ? F($"Not picked by the rack-gap step: its run of {split.StemIds.Count} unrepresented stems was split at {eval.Label(split.PickedId!)} instead, leaving a stretch of only ") + left + "."
+                    : "Not picked by the rack-gap step: it sits in a stretch of only " + left + ".";
+                gates.Add(new("rack-gap", gapTitle, GateOutcome.Fail, gapWhy));
             }
             else
-            {
-                gates.Add(new("fallback", "Gap/coverage fallback", GateOutcome.Info, "Not chosen by the gap fill (a better or more central stem was chosen)."));
-                why.Add("Not chosen by the gap fill.");
-            }
+                gates.Add(new("rack-gap", gapTitle, GateOutcome.NotApplicable, hasStronger
+                    ? "Not a rack-gap choice: it has a stronger neighbour."
+                    : stem.Quality != TimberQualityClass.ClassA ? "Not a rack-gap choice: the rack-gap step only picks Class A stems."
+                    : "Not a rack-gap choice."));
         }
-        else
-            gates.Add(new("fallback", "Gap/coverage fallback", GateOutcome.NotApplicable, production
-                ? "Not needed: it is already a candidate."
-                : "Not eligible for the fallback (Class C, suppressed, marked, queued for felling or inside a Crop Tree's floor)."));
+        // The rack-gap clearance is the one Stage B rule a new mark can trip directly, so it leads when it applies.
+        bool clearanceLeads = gapWhy is not null && sel.RackGapClearanceBlockers.ContainsKey(id);
+        foreach (var text in clearanceLeads ? new[] { gapWhy, radialWhy } : new[] { radialWhy, gapWhy })
+            if (text is not null) why.Add(text);
 
         bool explained = (designated && baseEligible) || kept || promoted;
         if (explained != production)
             throw new InvalidOperationException("calibration drift: the Crop explanation disagrees with production for " + id);
 
-        // 10. The display guide (Working Mixed Forest only; it changes nothing on other stands).
+        // 11. The display guide (Working Mixed Forest only; it changes nothing on other stands).
         bool shown = eval.DisplayRow(id).IsCropCandidate;
         if (production && !shown)
         {
@@ -231,11 +301,13 @@ internal static class CalibrationExplainer
         string verdict = designated
             ? baseEligible ? "Retained Crop Tree (counted as a candidate)" : "Retained Crop Tree (mark only: it fails the base rule)"
             : final ? "Crop candidate" : "Not a Crop candidate";
-        string reason = designated ? (baseEligible ? "The player marked it and it passes the base rule." : "The player marked it, but it fails the base rule.")
-            : final ? (promoted ? "Promoted by the gap/coverage fallback."
+        string reason = designated
+            ? (baseEligible ? "The player marked it as a retained Crop Tree and it passes the base rule."
+                : "The player marked it as a retained Crop Tree, but it fails the base rule, so the engine does not count it as a candidate.")
+            : final ? (promoted ? gates.First(g => g.Outcome == GateOutcome.Pass && g.Key is "radial" or "rack-gap").Detail
                 : pocket?.LeaderId == id ? "It passes the base rule and leads its pocket."
                 : "It passes the base rule and is kept as a close contender in its pocket.")
-            : string.Join(" ", why.Distinct().Take(3));
+            : string.Join(" ", why.Distinct().Take(4));
         gates.Add(new("verdict", "Final verdict (production)", final || (designated && baseEligible) ? GateOutcome.Pass : GateOutcome.Fail, verdict + "."));
         return new CropOutcome(gates, verdict, reason.Length > 0 ? reason : verdict + ".", final, shown);
     }
@@ -279,7 +351,7 @@ internal static class CalibrationExplainer
                 $"Only {points} points, so it must not be among the smallest {(1 - HabitatCandidateCalibration.SmallStemRankFraction) * 100:0}% by DBH: ") +
                 F($"rank {hs.DbhRank} of {hs.LivingCount} is {rankFraction * 100:0}% down the list (must be below {HabitatCandidateCalibration.SmallStemRankFraction * 100:0}%).")));
 
-        string marks = hs.IsDesignatedHabitat ? "Retained Habitat Tree (player mark)."
+        string marks = hs.IsDesignatedHabitat ? "The player marked it as a retained Habitat Tree."
             : hs.IsDesignatedCrop ? "Retained Crop Tree: never on the Habitat shortlist."
             : hs.IsQueuedForFell ? "In the Fell plan: never on the Habitat shortlist."
             : "No mark that rules it out.";
@@ -291,50 +363,50 @@ internal static class CalibrationExplainer
         {
             var focals = RivalFocals(eval, id);
             string focalText = focals.Count == 0 ? "a Crop Tree or candidate"
-                : string.Join(", ", focals.Select(f => F($"{eval.Label(f)} ({eval.Distance(id, f):0.0} m)")));
+                : string.Join(", ", focals.Select(f => F($"{eval.Label(f)} ({eval.Distance(id, f):0.0} m away)")));
             gates.Add(new("rival", "Release-rival rule", GateOutcome.Fail, F(
                 $"A level {row.DefectNote.ToLowerInvariant()} rival of {focalText}: within {MarteloscopeRules.HabitatClearanceM:0.0} m, ") +
-                "no more than 1 m shorter and among its three strongest neighbours, so it is left as a competitor to release, not shortlisted."));
+                F($"no more than {MarteloscopeRules.ReleaseRivalMaxHeightDeficitM:0} m shorter and among its {MarteloscopeRules.ReleaseRivalStrongestNeighbours} strongest neighbours, so it is left as a competitor to release, not shortlisted.")));
         }
         else
             gates.Add(new("rival", "Release-rival rule", GateOutcome.Pass, "Not a level fork or wolf-tree rival right beside a Crop Tree or candidate."));
 
-        bool eligible = !hs.IsDesignatedHabitat && !hs.IsDesignatedCrop && !hs.IsQueuedForFell && !hs.IsReleaseRival && strong;
-        bool selected = eval.Shortlist.Contains(id);
+        // The shortlist's own decisions (HabitatCandidateSelection.Decide): the cap is checked before the spacing, and the
+        // rack members and near trees are the ones production saw when this stem's turn came.
         double sepM = HabitatCandidateCalibration.MinSeparationM;
         int cap = HabitatCandidateCalibration.MaxPerRack;
-        var accepted = eval.HabitatStems.Where(s => s.IsDesignatedHabitat || eval.Shortlist.Contains(s.TreeId)).ToArray();
-        var rackAccepted = accepted.Where(s => s.AreaId == hs.AreaId).ToArray();
-        int rank = RankInRack(eval, hs);
-        if (!eligible)
+        var decision = eval.HabitatDecisions.FirstOrDefault(d => d.TreeId == id);
+        int rank = RankInRack(eval, id);
+        bool selected = decision?.Kind == HabitatDecisionKind.Accepted;
+        string rackLabel = eval.RackLabel(hs.AreaId);
+        string NearList(IEnumerable<string> ids) => string.Join(", ", ids.Select(a => F($"{eval.Label(a)} ({eval.Distance(id, a):0.0} m away)")));
+        if (decision is null)
         {
             gates.Add(new("spacing", F($"{sepM:0} m spacing"), GateOutcome.NotApplicable, "Not reached: the stem is not eligible."));
             gates.Add(new("cap", F($"Per-rack cap ({cap})"), GateOutcome.NotApplicable, "Not reached: the stem is not eligible."));
         }
-        else if (selected)
+        else if (decision.Kind == HabitatDecisionKind.RackFull)
         {
-            gates.Add(new("spacing", F($"{sepM:0} m spacing"), GateOutcome.Pass, F($"No accepted Habitat candidate or Habitat Tree was within {sepM:0} m when its turn came.")));
+            gates.Add(new("spacing", F($"{sepM:0} m spacing"), decision.NearAnchorIds.Count > 0 ? GateOutcome.Info : GateOutcome.NotApplicable,
+                decision.NearAnchorIds.Count > 0
+                    ? F($"Not checked, because the per-rack cap comes first. For reference, within {sepM:0} m of ") + NearList(decision.NearAnchorIds) + "."
+                    : "Not checked, because the per-rack cap comes first."));
+            gates.Add(new("cap", F($"Per-rack cap ({cap})"), GateOutcome.Fail, F(
+                $"Ranked {rank} among eligible stems in {rackLabel} (feature points, then DBH rank); the rack already held {decision.RackMemberIds.Count} of {cap} ") +
+                "(" + Labels(eval, decision.RackMemberIds) + ") when its turn came."));
+        }
+        else if (decision.Kind == HabitatDecisionKind.TooClose)
+        {
+            gates.Add(new("spacing", F($"{sepM:0} m spacing"), GateOutcome.Fail, F($"Within {sepM:0} m of ") + NearList(decision.NearAnchorIds) +
+                F($", accepted ahead of it; candidates must be at least {sepM:0} m apart.")));
             gates.Add(new("cap", F($"Per-rack cap ({cap})"), GateOutcome.Pass, F(
-                $"Ranked {rank} among eligible stems in {eval.RackLabel(hs.AreaId)} (feature points, then DBH rank); the rack now holds {rackAccepted.Length} of {cap}.")));
+                $"Ranked {rank} among eligible stems in {rackLabel} (feature points, then DBH rank); the rack held {decision.RackMemberIds.Count} of {cap} when its turn came, so it had room.")));
         }
         else
         {
-            var blockers = SpacingBlockers(eval, hs, accepted);
-            var near = accepted.Where(a => a.TreeId != id && eval.Distance(id, a.TreeId) < sepM)
-                .OrderBy(a => eval.Distance(id, a.TreeId)).ToArray();
-            if (blockers.Count > 0)
-                gates.Add(new("spacing", F($"{sepM:0} m spacing"), GateOutcome.Fail, F(
-                    $"Blocked by {string.Join(", ", blockers.Select(b => F($"{eval.Label(b)} ({eval.Distance(id, b):0.0} m away)")))}, accepted ahead of it; candidates must be at least {sepM:0} m apart.")));
-            else if (near.Length > 0)
-                gates.Add(new("spacing", F($"{sepM:0} m spacing"), GateOutcome.Fail, F(
-                    $"Within {sepM:0} m of several accepted trees ({string.Join(", ", near.Select(a => F($"{eval.Label(a.TreeId)} {eval.Distance(id, a.TreeId):0.0} m")))}); removing any one alone would not let it in.")));
-            else
-                gates.Add(new("spacing", F($"{sepM:0} m spacing"), GateOutcome.Pass, F($"No accepted tree within {sepM:0} m.")));
-            bool capped = blockers.Count == 0 && near.Length == 0 && rackAccepted.Length >= cap;
-            gates.Add(new("cap", F($"Per-rack cap ({cap})"), capped ? GateOutcome.Fail : GateOutcome.Info, F(
-                $"Ranked {rank} among eligible stems in {eval.RackLabel(hs.AreaId)}; the rack holds {rackAccepted.Length} of {cap}") +
-                (rackAccepted.Length > 0 ? " (" + Labels(eval, rackAccepted.Select(a => a.TreeId)) + ")" : "") +
-                (capped ? "; the rack was full when its turn came." : ".")));
+            gates.Add(new("spacing", F($"{sepM:0} m spacing"), GateOutcome.Pass, F($"No accepted Habitat candidate or Habitat Tree was within {sepM:0} m when its turn came.")));
+            gates.Add(new("cap", F($"Per-rack cap ({cap})"), GateOutcome.Pass, F(
+                $"Ranked {rank} among eligible stems in {rackLabel} (feature points, then DBH rank); the rack held {decision.RackMemberIds.Count} of {cap} when its turn came.")));
         }
 
         bool production = eval.DisplayRow(id).IsHabitatCandidate;
@@ -347,39 +419,18 @@ internal static class CalibrationExplainer
             : production ? "Habitat candidate" : "Not a Habitat candidate";
         var firstFail = gates.FirstOrDefault(g => g.Outcome == GateOutcome.Fail);
         string reason = hs.IsDesignatedHabitat ? marks
-            : production ? F($"{row.DefectNote} with {points} feature points, ranked {rank} in its rack and spaced at least {sepM:0} m from other choices.")
+            : production ? F($"Accepted by the shortlist: {row.DefectNote} with {points} feature points, ranked {rank} in its rack and at least {sepM:0} m from every other choice.")
             : firstFail?.Detail ?? "Not selected.";
         gates.Add(new("verdict", "Final verdict (production)", production ? GateOutcome.Pass : GateOutcome.Fail, verdict + "."));
         return new HabitatOutcome(gates, verdict, reason, explained, production);
     }
 
-    // 1-based rank of a stem among the eligible stems of its rack, in the shortlist's documented order (feature points
-    // descending, then DBH rank, then ordinal ID). Display only: the verdict comes from the production Select.
-    private static int RankInRack(CalibrationEvaluation eval, HabitatCandidateStem stem)
+    // 1-based place of a stem among its rack's eligible stems, in the order the production shortlist took them.
+    private static int RankInRack(CalibrationEvaluation eval, string id)
     {
-        var order = eval.HabitatStems
-            .Where(s => s.AreaId == stem.AreaId && !s.IsDesignatedHabitat && !s.IsDesignatedCrop && !s.IsQueuedForFell &&
-                !s.IsReleaseRival && HabitatCandidateSelection.HasStrongFeatures(s))
-            .OrderByDescending(HabitatCandidateSelection.FeaturePoints).ThenBy(s => s.DbhRank)
-            .ThenBy(s => s.TreeId, StringComparer.Ordinal).Select(s => s.TreeId).ToList();
-        int index = order.IndexOf(stem.TreeId);
-        return index < 0 ? 0 : index + 1;
-    }
-
-    // An accepted anchor is a blocker when removing it alone from the production Select input lets the stem in.
-    private static IReadOnlyList<string> SpacingBlockers(CalibrationEvaluation eval, HabitatCandidateStem stem,
-        IReadOnlyList<HabitatCandidateStem> accepted)
-    {
-        var blockers = new List<string>();
-        foreach (var anchor in accepted.Where(a => a.TreeId != stem.TreeId &&
-                     eval.Distance(stem.TreeId, a.TreeId) < HabitatCandidateCalibration.MinSeparationM)
-                     .OrderBy(a => eval.Distance(stem.TreeId, a.TreeId)))
-        {
-            var without = eval.HabitatStems.Where(s => s.TreeId != anchor.TreeId).ToArray();
-            if (HabitatCandidateSelection.Select(without).Contains(stem.TreeId, StringComparer.Ordinal))
-                blockers.Add(anchor.TreeId);
-        }
-        return blockers;
+        var decision = eval.HabitatDecisions.FirstOrDefault(d => d.TreeId == id);
+        if (decision is null) return 0;
+        return eval.HabitatDecisions.Where(d => d.AreaId == decision.AreaId).Select(d => d.TreeId).ToList().IndexOf(id) + 1;
     }
 
     // The Crop Trees or candidates that make a stem a release rival: production's ReleaseRivals re-run with only one focal.
@@ -393,7 +444,7 @@ internal static class CalibrationExplainer
         {
             var focal = rows[i];
             if (i == target || focal.AreaId != area || !(focal.IsCropTree || focal.IsCropCandidate)) continue;
-            if (eval.Distance(id, focal.TreeId) > 8.0) continue;
+            if (eval.Distance(id, focal.TreeId) > MarteloscopeRules.ReleaseRivalNeighbourRadiusM) continue;
             var only = rows.Select((r, j) => j == i || r.AreaId != area || !(r.IsCropTree || r.IsCropCandidate)
                 ? r : r with { IsCropTree = false, IsCropCandidate = false }).ToArray();
             if (MarteloscopeRules.ReleaseRivals(only, eval.CropStems).Contains(target)) focals.Add(focal.TreeId);
@@ -411,7 +462,6 @@ internal static class CalibrationExplainer
         foreach (var focal in eval.Raw.Trees.Where(r => r.AreaId == area && r.TreeId != id &&
                      (eval.CropMarks.Contains(r.TreeId) || shownCrop.Contains(r.TreeId))))
         {
-            if (eval.Distance(id, focal.TreeId) > 8.0) continue;
             var report = eval.Competition(focal.TreeId);
             var ranked = report.Neighbours.OrderByDescending(n => n.Contribution).ThenBy(n => n.TreeId, StringComparer.Ordinal).ToList();
             int index = ranked.FindIndex(n => n.TreeId == id);
@@ -422,7 +472,7 @@ internal static class CalibrationExplainer
         }
         var ordered = links.OrderByDescending(l => l.SharePercent).ThenBy(l => l.CropTreeId, StringComparer.Ordinal).ToArray();
         string summary = ordered.Length == 0
-            ? "It crowds no Crop Tree or Crop candidate within 8 m in its rack."
+            ? F($"It crowds no Crop Tree or Crop candidate within {eval.Competition(id).CutoffM:0} m in its rack.")
             : "Crowds " + string.Join("; ", ordered.Select(l => F(
                 $"{(l.CropIsRetained ? "Crop Tree" : "candidate")} {l.CropTreeLabel} at {l.DistanceM:0.0} m ({l.SharePercent:0.0}% of its crowding, {l.Strength}, rank {l.Rank} of {l.NeighbourCount})"))) + ".";
         return (ordered, summary);
@@ -434,8 +484,13 @@ internal static class CalibrationExplainer
     {
         string ia = eval.Resolve(a), ib = eval.Resolve(b);
         if (ia == ib) throw new P1Refusal("CalibrationCompareSame", "choose two different trees to compare");
-        var ea = Explain(eval, ia);
-        var eb = Explain(eval, ib);
+        return Compare(eval, Explain(eval, ia), Explain(eval, ib));
+    }
+
+    /// <summary>The comparison of two trees already explained on <paramref name="eval"/> (tests reuse explanations).</summary>
+    internal static TreeComparison Compare(CalibrationEvaluation eval, TreeExplanation ea, TreeExplanation eb)
+    {
+        string ia = ea.Facts.TreeId, ib = eb.Facts.TreeId;
         double distance = eval.Distance(ia, ib);
         var fa = ea.Facts;
         var fb = eb.Facts;
@@ -461,48 +516,77 @@ internal static class CalibrationExplainer
     private static ComparisonVerdict CompareCrop(CalibrationEvaluation eval, TreeExplanation ea, TreeExplanation eb, double distance)
     {
         string la = ea.Facts.Label, lb = eb.Facts.Label;
-        bool ca = ea.ExplainedCropCandidate || (ea.Facts.IsCropMark && ea.ProductionCropCandidate);
-        bool cb = eb.ExplainedCropCandidate || (eb.Facts.IsCropMark && eb.ProductionCropCandidate);
-        var sa = eval.CropStem(ea.Facts.TreeId);
-        var sb = eval.CropStem(eb.Facts.TreeId);
+        bool ca = ea.ProductionCropCandidate, cb = eb.ProductionCropCandidate;
         var sel = eval.CropSelection;
+        string floorText = F($"{CropCandidateSpacingCalibration.MarkedCropExclusionRadiusM:0.0} m");
+        string strongerText = F($"within {CropCandidateSpacingCalibration.LocalRadiusM:0.0} m and at least {(1 - CropCandidateSpacingCalibration.WeakerDbhRatio) * 100:0}% thicker");
 
-        // Direct relations between the two stems first: the floor, the stronger-neighbour rule, a shared pocket.
-        string? relation = null, key = null;
-        if (sa.IsDesignated && !sb.IsDesignated && CropCandidateSpacing.WithinMarkedFloor(sb.XM, sb.ZM, sa.XM, sa.ZM))
-            (key, relation) = ("floor", F($"{lb} is {distance:0.0} m from retained Crop Tree {la}, inside the {CropCandidateSpacingCalibration.MarkedCropExclusionRadiusM:0.0} m spacing floor."));
-        else if (sb.IsDesignated && !sa.IsDesignated && CropCandidateSpacing.WithinMarkedFloor(sa.XM, sa.ZM, sb.XM, sb.ZM))
-            (key, relation) = ("floor", F($"{la} is {distance:0.0} m from retained Crop Tree {lb}, inside the {CropCandidateSpacingCalibration.MarkedCropExclusionRadiusM:0.0} m spacing floor."));
-        else if (sel.StrongerNeighbourIds.TryGetValue(sb.TreeId, out var sbStronger) && sbStronger == sa.TreeId)
-            (key, relation) = ("stronger", F($"{la} is the stronger neighbour of {lb}: DBH {sa.DbhCm:0.0} vs {sb.DbhCm:0.0} cm, {distance:0.0} m apart (within {CropCandidateSpacingCalibration.LocalRadiusM:0.0} m and at least {(1 - CropCandidateSpacingCalibration.WeakerDbhRatio) * 100:0}% thicker)."));
-        else if (sel.StrongerNeighbourIds.TryGetValue(sa.TreeId, out var saStronger) && saStronger == sb.TreeId)
-            (key, relation) = ("stronger", F($"{lb} is the stronger neighbour of {la}: DBH {sb.DbhCm:0.0} vs {sa.DbhCm:0.0} cm, {distance:0.0} m apart (within {CropCandidateSpacingCalibration.LocalRadiusM:0.0} m and at least {(1 - CropCandidateSpacingCalibration.WeakerDbhRatio) * 100:0}% thicker)."));
-        else if (sel.Pockets.FirstOrDefault(p => (p.KeptIds.Contains(sa.TreeId) || p.DroppedIds.Contains(sa.TreeId)) &&
-                     (p.KeptIds.Contains(sb.TreeId) || p.DroppedIds.Contains(sb.TreeId))) is { } shared)
+        // A direct relation between the two stems that works against the second one: the floor, the stronger-neighbour
+        // rule, or a shared pocket that kept the first and dropped the second.
+        string? Relation(TreeExplanation first, TreeExplanation second)
         {
-            string Gate(TreeExplanation e) => e.CropGates.First(g => g.Key == "pocket").Detail;
-            (key, relation) = ("pocket", F($"Both are in the pocket led by {eval.Label(shared.LeaderId)}. {la}: {Gate(ea)} {lb}: {Gate(eb)}"));
+            var s1 = eval.CropStem(first.Facts.TreeId);
+            var s2 = eval.CropStem(second.Facts.TreeId);
+            string l1 = first.Facts.Label, l2 = second.Facts.Label;
+            if (s1.IsDesignated && !s2.IsDesignated && CropCandidateSpacing.WithinMarkedFloor(s2.XM, s2.ZM, s1.XM, s1.ZM))
+                return "floor|" + F($"{l2} is {distance:0.0} m from retained Crop Tree {l1}, inside the {floorText} spacing floor.");
+            if (sel.StrongerNeighbourIds.GetValueOrDefault(s2.TreeId) == s1.TreeId)
+                return "stronger|" + F($"{l1} is the stronger neighbour of {l2}: DBH {s1.DbhCm:0.0} vs {s2.DbhCm:0.0} cm, {distance:0.0} m apart ({strongerText}), so {l2} is never offered itself.");
+            if (sel.Pockets.FirstOrDefault(p => p.KeptIds.Contains(s1.TreeId) && p.DroppedIds.Contains(s2.TreeId)) is { } shared)
+                return "pocket|" + F($"Both are in the pocket led by {eval.Label(shared.LeaderId)}, which kept {l1} and dropped {l2}: ") +
+                    second.CropGates.First(g => g.Key == "pocket").Detail;
+            return null;
         }
 
-        // Otherwise the first checklist line where they differ, else the ranking metric (DBH rank).
-        string order = "form vigour dbh habitat-reserved fell floor stronger pocket fallback display";
-        if (key is null)
-            foreach (string gate in order.Split(' '))
-            {
-                var ga = ea.CropGates.FirstOrDefault(g => g.Key == gate);
-                var gb = eb.CropGates.FirstOrDefault(g => g.Key == gate);
-                if (ga is null || gb is null || ga.Outcome == gb.Outcome) continue;
-                (key, relation) = (gate, ga.Title + " — " + la + ": " + ga.Detail + " " + lb + ": " + gb.Detail);
-                break;
-            }
-        if (key is null)
-            (key, relation) = ("dbh-rank", F($"Every checklist line agrees; the ranking metric is DBH rank: {la} is rank {ea.Facts.DbhRank}, {lb} is rank {eb.Facts.DbhRank}."));
-
+        string order = "habitat-reserved fell floor form vigour dbh stronger pocket radial rack-gap display";
         string? winner = ca == cb ? null : ca ? ea.Facts.TreeId : eb.Facts.TreeId;
-        string summary = winner is null
-            ? (ca ? $"Both are Crop candidates. " : $"Neither is a Crop candidate. {la}: {ea.CropReason} {lb}: {eb.CropReason} ") +
-              "Deciding difference: " + relation
-            : $"{(winner == ea.Facts.TreeId ? la : lb)} is a Crop candidate and {(winner == ea.Facts.TreeId ? lb : la)} is not. Deciding factor: " + relation;
+        string key, summary;
+        if (winner is not null)
+        {
+            // What admitted the winner, and the first check that stopped the loser but not the winner.
+            var (w, l) = ca ? (ea, eb) : (eb, ea);
+            string? relation = Relation(w, l);
+            string because;
+            if (relation is not null)
+            {
+                key = relation[..relation.IndexOf('|')];
+                because = relation[(relation.IndexOf('|') + 1)..];
+            }
+            else
+            {
+                var stop = order.Split(' ').Select(k => (W: w.CropGates.FirstOrDefault(g => g.Key == k), L: l.CropGates.FirstOrDefault(g => g.Key == k)))
+                    .FirstOrDefault(p => p.W is not null && p.L is not null && p.L.Outcome == GateOutcome.Fail && p.W.Outcome != GateOutcome.Fail).L
+                    ?? l.CropGates.First(g => g.Outcome == GateOutcome.Fail);
+                key = stop.Key;
+                because = stop.Title + " — " + stop.Detail;
+            }
+            summary = $"{w.Facts.Label} is a Crop candidate and {l.Facts.Label} is not. What admits {w.Facts.Label}: {w.CropReason} " +
+                $"What stops {l.Facts.Label}: {because}";
+        }
+        else
+        {
+            // No winner: the main difference between them, relations first, then the first differing checklist line.
+            string? relation = Relation(ea, eb) ?? Relation(eb, ea);
+            string? difference = null;
+            key = "dbh-rank";
+            if (relation is not null)
+            {
+                key = relation[..relation.IndexOf('|')];
+                difference = relation[(relation.IndexOf('|') + 1)..];
+            }
+            else
+                foreach (string gate in ("form vigour dbh " + order).Split(' ').Distinct())
+                {
+                    var ga = ea.CropGates.FirstOrDefault(g => g.Key == gate);
+                    var gb = eb.CropGates.FirstOrDefault(g => g.Key == gate);
+                    if (ga is null || gb is null || ga.Outcome == gb.Outcome) continue;
+                    (key, difference) = (gate, ga.Title + " — " + la + ": " + ga.Detail + " " + lb + ": " + gb.Detail);
+                    break;
+                }
+            difference ??= F($"Every checklist line agrees; the ranking metric is DBH rank: {la} is rank {ea.Facts.DbhRank}, {lb} is rank {eb.Facts.DbhRank}.");
+            summary = (ca ? "Both are Crop candidates. " : $"Neither is a Crop candidate. {la}: {ea.CropReason} {lb}: {eb.CropReason} ") +
+                "Main difference: " + difference;
+        }
         return new ComparisonVerdict("Crop", winner, key, summary);
     }
 
@@ -510,21 +594,34 @@ internal static class CalibrationExplainer
     {
         string la = ea.Facts.Label, lb = eb.Facts.Label;
         bool ha = ea.ProductionHabitatCandidate, hb = eb.ProductionHabitatCandidate;
-        string? key = null, relation = null;
-        foreach (string gate in "features size marks rival spacing cap".Split(' '))
-        {
-            var ga = ea.HabitatGates.FirstOrDefault(g => g.Key == gate);
-            var gb = eb.HabitatGates.FirstOrDefault(g => g.Key == gate);
-            if (ga is null || gb is null || ga.Outcome == gb.Outcome) continue;
-            (key, relation) = (gate, ga.Title + " — " + la + ": " + ga.Detail + " " + lb + ": " + gb.Detail);
-            break;
-        }
-        key ??= "none";
-        relation ??= "Every Habitat checklist line agrees.";
+        string order = "marks rival features size spacing cap";
         string? winner = ha == hb ? null : ha ? ea.Facts.TreeId : eb.Facts.TreeId;
-        string summary = winner is null
-            ? (ha ? "Both are Habitat candidates. " : "Neither is a Habitat candidate. ") + relation
-            : $"{(ha ? la : lb)} is a Habitat candidate and {(ha ? lb : la)} is not. Deciding factor: " + relation;
+        string key, summary;
+        if (winner is not null)
+        {
+            var (w, l) = ha ? (ea, eb) : (eb, ea);
+            var stop = order.Split(' ').Select(k => (W: w.HabitatGates.FirstOrDefault(g => g.Key == k), L: l.HabitatGates.FirstOrDefault(g => g.Key == k)))
+                .FirstOrDefault(p => p.W is not null && p.L is not null && p.L.Outcome == GateOutcome.Fail && p.W.Outcome != GateOutcome.Fail).L
+                ?? l.HabitatGates.First(g => g.Outcome == GateOutcome.Fail);
+            key = stop.Key;
+            summary = $"{w.Facts.Label} is a Habitat candidate and {l.Facts.Label} is not. What admits {w.Facts.Label}: {w.HabitatReason} " +
+                $"What stops {l.Facts.Label}: {stop.Title} — {stop.Detail}";
+        }
+        else
+        {
+            string? difference = null;
+            key = "none";
+            foreach (string gate in "features size marks rival spacing cap".Split(' '))
+            {
+                var ga = ea.HabitatGates.FirstOrDefault(g => g.Key == gate);
+                var gb = eb.HabitatGates.FirstOrDefault(g => g.Key == gate);
+                if (ga is null || gb is null || ga.Outcome == gb.Outcome) continue;
+                (key, difference) = (gate, ga.Title + " — " + la + ": " + ga.Detail + " " + lb + ": " + gb.Detail);
+                break;
+            }
+            summary = (ha ? "Both are Habitat candidates. " : "Neither is a Habitat candidate. ") +
+                (difference is null ? "Every Habitat checklist line agrees." : "Main difference: " + difference);
+        }
         return new ComparisonVerdict("Habitat", winner, key, summary);
     }
 

@@ -159,7 +159,8 @@ internal sealed class CalibrationWorkbench
     private static DeltaSummary Delta(CalibrationEvaluation before, CalibrationEvaluation after, string action)
     {
         var entries = new List<DeltaEntry>();
-        void Sets(string set, IReadOnlyList<string> was, IReadOnlyList<string> now, Func<CalibrationEvaluation, string, string> reason)
+        // An entry gives the true reason now; a tree that left also names the route that admitted it before the change.
+        void Sets(string set, string kind, IReadOnlyList<string> was, IReadOnlyList<string> now, Func<CalibrationEvaluation, string, string> reason)
         {
             var oldSet = was.ToHashSet(StringComparer.Ordinal);
             var newSet = now.ToHashSet(StringComparer.Ordinal);
@@ -167,11 +168,12 @@ internal sealed class CalibrationWorkbench
                 entries.Add(new DeltaEntry(set, "entered", id, after.Label(id), reason(after, id)));
             foreach (string id in was.Where(id => !newSet.Contains(id)))
                 entries.Add(new DeltaEntry(set, "left", id, before.Label(id),
-                    after.IsLiving(id) ? reason(after, id) : "It is no longer a living tree of this stand."));
+                    (after.IsLiving(id) ? reason(after, id) : "It is no longer a living tree of this stand.") +
+                    " Before the change it was a " + kind + ": " + reason(before, id)));
         }
-        Sets("Crop candidates", before.CropCandidateIds, after.CropCandidateIds,
+        Sets("Crop candidates", "Crop candidate", before.CropCandidateIds, after.CropCandidateIds,
             (e, id) => CalibrationExplainer.ExplainCrop(e, id).Reason);
-        Sets("Habitat candidates", before.HabitatCandidateIds, after.HabitatCandidateIds,
+        Sets("Habitat candidates", "Habitat candidate", before.HabitatCandidateIds, after.HabitatCandidateIds,
             (e, id) => CalibrationExplainer.ExplainHabitat(e, id).Reason);
 
         var oldExtend = ExtendLines(before);
@@ -182,6 +184,10 @@ internal sealed class CalibrationWorkbench
             entries.Add(new DeltaEntry("Extend proposal", "left", line.TreeId, line.Label, line.Kind + ": " +
                 (newExtend.Values.FirstOrDefault(l => l.TreeId == line.TreeId) is { } moved
                     ? "now " + moved.Kind + " (" + moved.Reason + ")"
+                    : ProtectionNow(after, line.TreeId) is { } protection
+                        ? "now " + CalibrationExtendExplainer.ProtectionText(protection) + ", so the proposal may not touch it."
+                    : line.Kind == "Crop" && CropMarkTooClose(after, line.TreeId) is { } close
+                        ? close
                     : after.Extend is null || after.Extend.Profile is null
                         ? "the Extend preview has no current-year sample treatment now."
                         : "no longer chosen by the Extrapolation engine for this sample.")));
@@ -195,6 +201,30 @@ internal sealed class CalibrationWorkbench
         return new DeltaSummary(action, headline, Array.AsReadOnly(entries.ToArray()), before.CropCandidateIds.Count,
             after.CropCandidateIds.Count, before.HabitatCandidateIds.Count, after.HabitatCandidateIds.Count,
             before.ExtendStatusText, after.ExtendStatusText);
+    }
+
+    // The Extrapolation engine's own protection reason for a target-rack stem in this read, if any.
+    private static Extrapolation.ProtectedReason? ProtectionNow(CalibrationEvaluation eval, string treeId)
+    {
+        if (eval.ExtendInput is null || eval.ExtendTargetAreaId.Length == 0) return null;
+        var stem = eval.ExtendInput.AreaOf(eval.ExtendTargetAreaId).Stems.FirstOrDefault(s => s.TreeId == treeId);
+        return stem is null ? null : Extrapolation.ProposalGenerator.ProtectionOf(stem);
+    }
+
+    // A retained Crop Tree in the target rack now closer than the proposal's Crop spacing (the engine never proposes a Crop
+    // Tree closer than that to an existing one), or null.
+    private static string? CropMarkTooClose(CalibrationEvaluation eval, string treeId)
+    {
+        if (eval.ExtendInput is null || eval.Extend?.Profile is not { } profile) return null;
+        var stems = eval.ExtendInput.AreaOf(eval.ExtendTargetAreaId).Stems;
+        var stem = stems.FirstOrDefault(s => s.TreeId == treeId);
+        if (stem is null) return null;
+        double minSpacing = profile.MeanCropSpacingM * Extrapolation.ExtrapolationCalibration.CropSpacingMinimumFactor;
+        var mark = stems.Where(s => s.IsCropMark && s.IsStanding && s.TreeId != treeId)
+            .Select(s => (s.TreeId, Distance: Extrapolation.RackMeasures.Distance(s, stem))).Where(p => p.Distance < minSpacing)
+            .OrderBy(p => p.Distance).ThenBy(p => p.TreeId, StringComparer.Ordinal).FirstOrDefault();
+        return mark.TreeId is null ? null
+            : F($"now closer than the proposal's {minSpacing:0.0} m Crop spacing to retained Crop Tree {eval.Label(mark.TreeId)} ({mark.Distance:0.0} m away).");
     }
 
     private static Dictionary<string, ExtendProposalLine> ExtendLines(CalibrationEvaluation eval) =>

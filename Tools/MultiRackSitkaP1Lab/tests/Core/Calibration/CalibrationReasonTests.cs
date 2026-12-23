@@ -1,0 +1,642 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using SitkaP1.Core.Extrapolation;
+
+namespace SitkaP1.Core.Calibration.Tests;
+
+/// <summary>
+/// Repair 1: the REASONS must be true, not only the verdicts. Every check reads production's own result (the Crop spacing
+/// selection and its read-only diagnostics, the Habitat shortlist decisions, the inspector's competition report and the
+/// Extrapolation proposal) and tests what the explanation text claims against it: named trees, distances, stages, counts.
+/// The four review examples (F1-F4) are pinned first; the sweeps then cover the fresh stand, all 246 single Crop marks
+/// and a mixed Habitat / Pending Fell / Clear sequence.
+/// </summary>
+internal static class CalibrationReasonTests
+{
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    private static readonly Regex Away = new(@"(R\d+-P?\d+) \([^()]*?(\d+\.\d+) m away\)", RegexOptions.Compiled);
+
+    internal static void Register()
+    {
+        T.Add("Diagnostics: the new read-only production records agree with production's own results", () =>
+        {
+            var wb = Load();
+            foreach (var step in new CalibrationMutation?[] { null, new(CalibrationMutationKind.Crop, "R1-2"), new(CalibrationMutationKind.PendingFell, "R2-31"),
+                         new(CalibrationMutationKind.Habitat, "R1-96") })
+            {
+                if (step is not null) wb.EvaluateWithDelta(step);
+                var e = wb.Current;
+                var sel = e.CropSelection;
+                T.True(sel.Promotions.Select(p => p.TreeId).SequenceEqual(sel.CoveragePromotedIds), "promotion records equal the promotion list");
+                T.True(sel.Promotions.Where(p => p.Stage == CropPromotionStage.RackGap).Select(p => p.TreeId)
+                    .SequenceEqual(sel.RackGapRuns.Where(r => r.PickedId is not null).Select(r => r.PickedId!)), "every rack-gap pick has its run");
+                T.True(sel.RackGapRuns.Where(r => r.PickedId is not null).All(r => r.StemIds.Count >= CropCandidateSpacingCalibration.EmptyRunLength &&
+                    sel.RackGapChoiceIds.Contains(r.PickedId!)), "picks come from long runs and the choice set");
+                T.True(sel.RackGapChoiceIds.All(c => !sel.RackGapClearanceBlockers.ContainsKey(c)), "choices and clearance blockers are disjoint");
+                var dropped = sel.Pockets.SelectMany(p => p.DroppedIds).ToHashSet(StringComparer.Ordinal);
+                T.True(dropped.SetEquals(sel.PocketDropReasons.Keys), "every dropped contender has a reason");
+                var decided = HabitatCandidateSelection.Decide(e.HabitatStems);
+                T.True(decided.Where(d => d.Kind == HabitatDecisionKind.Accepted).Select(d => d.TreeId).Order(StringComparer.Ordinal)
+                    .SequenceEqual(HabitatCandidateSelection.Select(e.HabitatStems)), "Select is exactly the accepted decisions");
+                T.True(decided.Where(d => d.Kind == HabitatDecisionKind.RackFull).All(d => d.RackMemberIds.Count == HabitatCandidateCalibration.MaxPerRack),
+                    "a full rack holds the cap");
+                T.True(decided.Where(d => d.Kind == HabitatDecisionKind.TooClose).All(d => d.NearAnchorIds.Count > 0 &&
+                    d.RackMemberIds.Count < HabitatCandidateCalibration.MaxPerRack), "too close means a near tree and room in the rack");
+            }
+        });
+
+        T.Add("F1: marking R1-2 Crop, R1-15 leaves because of the 8 m rack-gap clearance, not 7 m coverage", () =>
+        {
+            var wb = Load();
+            var before = wb.Current;
+            string r15 = before.Resolve("R1-15");
+            var promo = before.CropSelection.Promotions.Single(p => p.TreeId == r15);
+            T.Eq(CropPromotionStage.RackGap, promo.Stage, "production: R1-15 is a rack-gap pick on the fresh stand");
+            var fresh = wb.ExplainTree("R1-15");
+            T.Eq(GateOutcome.Pass, Gate(fresh.CropGates, "rack-gap").Outcome, "the rack-gap gate admits it");
+            T.True(fresh.CropReason.Contains("rack-gap step", StringComparison.Ordinal), "the promotion names the rack-gap step: " + fresh.CropReason);
+            T.True(!fresh.CropReason.Contains("radial", StringComparison.Ordinal), "and not the radial step: " + fresh.CropReason);
+
+            var d = wb.EvaluateWithDelta(new(CalibrationMutationKind.Crop, "R1-2"));
+            var left = d.Entries.Single(e => e.Set == "Crop candidates" && e.Label == "R1-15");
+            T.Eq("left", left.Change, "R1-15 leaves");
+            T.True(left.Reason.Contains("rack-gap", StringComparison.Ordinal) && left.Reason.Contains("R1-2 (6.6 m away)", StringComparison.Ordinal),
+                "the exit names the rack-gap clearance and R1-2 at 6.6 m: " + left.Reason);
+            int clearance = left.Reason.IndexOf("rack-gap clearance", StringComparison.Ordinal);
+            int coverage = left.Reason.IndexOf("R1-24", StringComparison.Ordinal);
+            T.True(clearance >= 0 && (coverage < 0 || clearance < coverage) && !left.Reason.Contains("coverage radius", StringComparison.Ordinal),
+                "the exit leads with the clearance; R1-24's coverage is only the radial step's own line: " + left.Reason);
+            T.True(left.Reason.Contains("Before the change", StringComparison.Ordinal) && left.Reason.Contains("rack-gap step", StringComparison.Ordinal),
+                "the exit names the route that admitted it before: " + left.Reason);
+            var after = wb.ExplainTree("R1-15");
+            T.Eq(GateOutcome.Fail, Gate(after.CropGates, "rack-gap").Outcome, "the rack-gap gate now fails");
+        });
+
+        T.Add("F2: R2-56 vs R1-111 names what admitted R2-56 and what stopped R1-111, never a gate that favours R1-111", () =>
+        {
+            var wb = Load();
+            var c = wb.CompareTrees("R2-56", "R1-111");
+            T.Eq(wb.Current.Resolve("R2-56"), c.Crop.WinnerTreeId, "R2-56 wins");
+            T.True(c.Crop.DecidingKey != "dbh", "DBH favours the loser, so it cannot decide: " + c.Crop.Summary);
+            CheckCompareCrop(wb.Current, c.A, c.B, c.Crop);
+        });
+
+        T.Add("F3: a stronger-neighbour reason never claims the neighbour is offered when it is not", () =>
+        {
+            var wb = Load();
+            foreach (var (weak, strong) in new[] { ("R1-3", "R1-8"), ("R1-51", "R1-45"), ("R1-68", "R1-65"), ("R1-77", "R1-78") })
+            {
+                var x = wb.ExplainTree(weak);
+                var gate = Gate(x.CropGates, "stronger");
+                T.Eq(GateOutcome.Fail, gate.Outcome, weak + " has a stronger neighbour");
+                T.True(gate.Detail.Contains(strong + " is not a Crop candidate", StringComparison.Ordinal), weak + ": " + gate.Detail);
+                T.True(!(gate.Detail + x.CropReason).Contains("offers it instead", StringComparison.Ordinal), weak + ": " + gate.Detail);
+            }
+        });
+
+        T.Add("F4: Habitat reasons show a full rack as the cap and never say 'several' for one tree", () =>
+        {
+            var wb = Load();
+            var e = wb.Current;
+            var decisions = HabitatCandidateSelection.Decide(e.HabitatStems);
+            foreach (string label in new[] { "R1-83", "R1-101", "R2-62", "R2-125" })
+            {
+                string id = e.Resolve(label);
+                var dec = decisions.Single(d => d.TreeId == id);
+                T.Eq(HabitatDecisionKind.RackFull, dec.Kind, label + ": production found its rack full");
+                var x = wb.ExplainTree(label);
+                var cap = Gate(x.HabitatGates, "cap");
+                T.Eq(GateOutcome.Fail, cap.Outcome, label + " cap gate: " + cap.Detail);
+                foreach (var m in dec.RackMemberIds)
+                    T.True(cap.Detail.Contains(e.Label(m), StringComparison.Ordinal), label + " cap names " + e.Label(m) + ": " + cap.Detail);
+                T.True(!(Text(x.HabitatGates) + x.HabitatReason).Contains("several", StringComparison.Ordinal), label + ": " + x.HabitatReason);
+                T.True(x.HabitatReason.Contains("already held", StringComparison.Ordinal), label + " reason names the full rack: " + x.HabitatReason);
+            }
+            var r101 = wb.ExplainTree("R1-101");
+            T.True(Gate(r101.HabitatGates, "spacing").Detail.Contains("R1-96 (2.0 m away)", StringComparison.Ordinal),
+                "R1-101's one near tree is named exactly: " + Gate(r101.HabitatGates, "spacing").Detail);
+        });
+
+        T.Add("Truth sweep: fresh stand — every Crop, Habitat and competitor reason, and every Crop/Habitat pair comparison", () =>
+        {
+            var wb = Load();
+            var counts = new Counts();
+            CheckAllTrees(wb, counts, habitat: true, competitor: true);
+            var e = wb.Current;
+            var all = e.Raw.Trees.Select(r => CalibrationExplainer.Explain(e, r.TreeId)).ToArray();
+            for (int i = 0; i < all.Length; i++)
+                for (int j = i + 1; j < all.Length; j++)
+                {
+                    var c = CalibrationExplainer.Compare(e, all[i], all[j]);
+                    CheckCompareCrop(e, all[i], all[j], c.Crop);
+                    CheckCompareHabitat(e, all[i], all[j], c.Habitat);
+                    counts.Pairs++;
+                    if (c.Crop.WinnerTreeId is not null) counts.CropWinnerPairs++;
+                    if (c.Habitat.WinnerTreeId is not null) counts.HabitatWinnerPairs++;
+                }
+            CheckExtend(e, counts);
+            Console.WriteLine("REASON-TRUTH fresh " + counts);
+        });
+
+        T.Add("Truth sweep: all 246 single Crop marks — every Crop reason after the mark, every delta reason, then Clear", () =>
+        {
+            var wb = Load();
+            var counts = new Counts();
+            foreach (var id in wb.Current.Raw.Trees.Select(r => r.TreeId).ToArray())
+            {
+                if (!Apply(wb, new(CalibrationMutationKind.Crop, id), counts)) continue;
+                counts.Marks++;
+                CheckAllTrees(wb, counts, habitat: false, competitor: false);
+                Apply(wb, new(CalibrationMutationKind.Clear, id), counts);
+            }
+            T.Eq(246, counts.Marks + counts.Refused, "every tree tried");
+            T.True(counts.Marks >= 200, "most single Crop marks are accepted (" + counts.Marks + ")");
+            Console.WriteLine("REASON-TRUTH single-crop-marks " + counts);
+        });
+
+        T.Add("Truth sweep: Extend deltas — with a sample treatment, mark every Rack 2 tree Crop, Habitat or Pending Fell, then Clear", () =>
+        {
+            var wb = Load();
+            var counts = new Counts();
+            // A fuller sample in Rack 1: one Crop Tree, its two strongest competitors felled, one Habitat Tree.
+            T.True(Apply(wb, new(CalibrationMutationKind.Crop, "R1-85"), counts), "sample Crop Tree");
+            foreach (var n in wb.Current.Competition(wb.Current.Resolve("R1-85")).Neighbours.OrderByDescending(n => n.Contribution)
+                         .ThenBy(n => n.TreeId, StringComparer.Ordinal).Take(2).ToArray())
+                T.True(Apply(wb, new(CalibrationMutationKind.PendingFell, n.TreeId), counts), "sample competitor felled");
+            T.True(Apply(wb, new(CalibrationMutationKind.Habitat, "R1-96"), counts), "sample Habitat Tree");
+            T.Eq("Ready", wb.Current.ExtendStatusText, "Extend preview ready");
+            var kinds = new[] { CalibrationMutationKind.Crop, CalibrationMutationKind.Habitat, CalibrationMutationKind.PendingFell };
+            var rack2 = wb.Current.Raw.Trees.Where(r => r.AreaId == wb.Current.ExtendTargetAreaId).Select(r => r.TreeId).ToArray();
+            for (int i = 0; i < rack2.Length; i++)
+            {
+                if (!Apply(wb, new(kinds[i % 3], rack2[i]), counts)) continue;
+                counts.Marks++;
+                CheckExtend(wb.Current, counts);
+                Apply(wb, new(CalibrationMutationKind.Clear, rack2[i]), counts);
+            }
+            T.True(counts.DeltaExtend > 0 && counts.ExtendProtectedLeft > 0, "Extend proposal changes and protected exits were reached");
+            Console.WriteLine("REASON-TRUTH extend-deltas " + counts);
+        });
+
+        T.Add("Truth sweep: mixed Habitat / Pending Fell / Crop / Clear states — all reasons, deltas, Extend and comparisons", () =>
+        {
+            var wb = Load();
+            var counts = new Counts();
+            var rows = wb.Current.Raw.Trees;
+            var habitatTrees = rows.Where(r => DefectNotes.IsHabitatStructure(r.DefectNote)).Select(r => r.TreeId).ToArray();
+            var steps = new List<CalibrationMutation>
+            {
+                new(CalibrationMutationKind.PendingFell, "R1-84"),   // the first sample treatment: Extend becomes Ready
+                new(CalibrationMutationKind.Crop, "R1-85"),
+                new(CalibrationMutationKind.Habitat, habitatTrees[0]),
+                new(CalibrationMutationKind.PendingFell, "R1-15"),
+                new(CalibrationMutationKind.Habitat, "R1-96"),
+                new(CalibrationMutationKind.Crop, "R1-2"),
+                new(CalibrationMutationKind.Habitat, habitatTrees[^1]),
+                new(CalibrationMutationKind.Crop, "R2-56"),
+                new(CalibrationMutationKind.PendingFell, "R2-60"),
+                new(CalibrationMutationKind.Habitat, "R1-78"),
+                new(CalibrationMutationKind.Clear, "R1-96"),
+                new(CalibrationMutationKind.Clear, "R1-84"),
+                new(CalibrationMutationKind.Crop, "R1-92"),
+                new(CalibrationMutationKind.Clear, "R1-85"),
+                new(CalibrationMutationKind.Habitat, "R1-101"),
+                new(CalibrationMutationKind.PendingFell, "R1-111"),
+                new(CalibrationMutationKind.Clear, "R1-2"),
+            };
+            // A few habitat-structure trees in each rack, so a rack can fill with player marks.
+            steps.AddRange(habitatTrees.Where((_, i) => i % 9 == 4).Take(4).Select(t => new CalibrationMutation(CalibrationMutationKind.Habitat, t)));
+            var rng = new Random(20261223);
+            foreach (var step in steps)
+            {
+                if (!Apply(wb, step, counts)) continue;
+                counts.Marks++;
+                CheckAllTrees(wb, counts, habitat: true, competitor: true);
+                CheckExtend(wb.Current, counts);
+                var e = wb.Current;
+                var all = e.Raw.Trees.Select(r => CalibrationExplainer.Explain(e, r.TreeId)).ToArray();
+                for (int k = 0; k < 400; k++)
+                {
+                    int i = rng.Next(all.Length), j = rng.Next(all.Length);
+                    if (i == j) continue;
+                    var c = CalibrationExplainer.Compare(e, all[i], all[j]);
+                    CheckCompareCrop(e, all[i], all[j], c.Crop);
+                    CheckCompareHabitat(e, all[i], all[j], c.Habitat);
+                    counts.Pairs++;
+                    if (c.Crop.WinnerTreeId is not null) counts.CropWinnerPairs++;
+                    if (c.Habitat.WinnerTreeId is not null) counts.HabitatWinnerPairs++;
+                }
+            }
+            T.True(counts.ExtendLines > 0, "the Extend preview proposed trees in some states");
+            T.True(counts.Designated > 0 && counts.HabitatRackFull > 0 && counts.HabitatTooClose > 0, "designated, rack-full and too-close cases were reached");
+            Console.WriteLine("REASON-TRUTH mixed " + counts);
+        });
+    }
+
+    // ------------------------------------------------------------------------------------------------ sweeps
+
+    private sealed class Counts
+    {
+        internal int Marks, Refused, Crop, Habitat, Competitor, Pairs, CropWinnerPairs, HabitatWinnerPairs, Deltas, DeltaCrop,
+            DeltaHabitat, DeltaExtend, ExtendLines, Designated, Stronger, RackGapPromoted, RadialPromoted, RackGapClearance,
+            RackGapShortRun, PocketDropped, HabitatRackFull, HabitatTooClose, CompetitorLinks, ExtendProtectedLeft;
+
+        public override string ToString() => string.Create(CultureInfo.InvariantCulture,
+            $"states={Marks} refused={Refused} crop={Crop} habitat={Habitat} competitor={Competitor} links={CompetitorLinks} pairs={Pairs} cropWinnerPairs={CropWinnerPairs} habitatWinnerPairs={HabitatWinnerPairs} deltas={Deltas} deltaCrop={DeltaCrop} deltaHabitat={DeltaHabitat} deltaExtend={DeltaExtend} extendLines={ExtendLines} designated={Designated} stronger={Stronger} rackGapPromoted={RackGapPromoted} radialPromoted={RadialPromoted} rackGapClearance={RackGapClearance} rackGapShortRun={RackGapShortRun} pocketDropped={PocketDropped} habitatRackFull={HabitatRackFull} habitatTooClose={HabitatTooClose} extendProtectedLeft={ExtendProtectedLeft}");
+    }
+
+    private static CalibrationWorkbench Load() => CalibrationWorkbench.Load(ScenarioOneCalibrationStand.Descriptor);
+
+    // Applies one change, checks every delta reason against before/after production, and returns false on a refusal.
+    private static bool Apply(CalibrationWorkbench wb, CalibrationMutation m, Counts counts)
+    {
+        var before = wb.Current;
+        DeltaSummary d;
+        try { d = wb.EvaluateWithDelta(m); }
+        catch (P1Refusal) { counts.Refused++; return false; }
+        CheckDelta(before, wb.Current, d, counts);
+        return true;
+    }
+
+    private static void CheckAllTrees(CalibrationWorkbench wb, Counts counts, bool habitat, bool competitor)
+    {
+        var e = wb.Current;
+        foreach (var row in e.Raw.Trees)
+        {
+            var crop = CalibrationExplainer.ExplainCrop(e, row.TreeId);
+            CheckCrop(e, row.TreeId, crop.Gates, crop.Reason, crop.Production, counts);
+            counts.Crop++;
+            if (habitat)
+            {
+                var h = CalibrationExplainer.ExplainHabitat(e, row.TreeId);
+                CheckHabitat(e, row.TreeId, h.Gates, h.Reason, h.Production, counts);
+                counts.Habitat++;
+            }
+            if (competitor)
+            {
+                CheckCompetitor(e, row.TreeId, counts);
+                counts.Competitor++;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ Crop
+
+    private static void CheckCrop(CalibrationEvaluation e, string id, IReadOnlyList<CalibrationGate> gates, string reason,
+        bool production, Counts counts)
+    {
+        var sel = e.CropSelection;
+        string label = e.Label(id);
+        string all = Text(gates) + " " + reason;
+        string where = label + ": ";
+        CheckDistances(e, id, all, where);
+        T.True(!all.Contains("offers it instead", StringComparison.Ordinal), where + "no 'offers it instead' claim");
+        T.True(!all.Contains("Not needed by the fallback", StringComparison.Ordinal), where + "radial and rack-gap are told apart");
+        var stem = e.CropStem(id);
+
+        // Designated trees: the mark leads, and the spacing floor is not applied to the tree itself.
+        if (stem.IsDesignated)
+        {
+            counts.Designated++;
+            T.Eq(GateOutcome.NotApplicable, Gate(gates, "floor").Outcome, where + "floor n/a on a retained tree");
+            T.True(reason.Contains("marked it", StringComparison.Ordinal), where + reason);
+        }
+
+        // The stronger-neighbour rule: production's own map, and the neighbour's real status.
+        var strongerGate = Gate(gates, "stronger");
+        if (sel.StrongerNeighbourIds.TryGetValue(id, out var strongId))
+        {
+            counts.Stronger++;
+            T.Eq(GateOutcome.Fail, strongerGate.Outcome, where + "stronger gate fails");
+            string sl = e.Label(strongId);
+            bool offered = e.DisplayRow(strongId).IsCropCandidate;
+            T.True(strongerGate.Detail.Contains(sl + " (", StringComparison.Ordinal), where + "names " + sl);
+            T.Eq(offered, strongerGate.Detail.Contains(sl + " is a Crop candidate", StringComparison.Ordinal), where + "says " + sl + " is offered only when it is");
+            T.Eq(!offered, strongerGate.Detail.Contains(sl + " is not a Crop candidate", StringComparison.Ordinal), where + "says " + sl + " is not offered only when it is not");
+        }
+        else
+            T.True(strongerGate.Outcome != GateOutcome.Fail, where + "no stronger neighbour in production");
+
+        // The spacing floor: production's predicate.
+        if (!stem.IsDesignated)
+        {
+            var floor = e.CropStems.Where(d => d.IsDesignated && d.TreeId != id && CropCandidateSpacing.WithinMarkedFloor(stem.XM, stem.ZM, d.XM, d.ZM))
+                .OrderBy(d => CropCandidateSpacing.DistanceM(stem, d)).ToArray();
+            T.Eq(floor.Length > 0, Gate(gates, "floor").Outcome == GateOutcome.Fail, where + "floor gate matches production");
+            if (floor.Length > 0)
+                T.True(Gate(gates, "floor").Detail.Contains(e.Label(floor[0].TreeId) + " (", StringComparison.Ordinal), where + "floor names the nearest retained tree");
+        }
+
+        // Pocket drops: production's own reason.
+        if (sel.PocketDropReasons.TryGetValue(id, out var drop))
+        {
+            counts.PocketDropped++;
+            var pocket = Gate(gates, "pocket");
+            T.Eq(GateOutcome.Fail, pocket.Outcome, where + "pocket gate fails");
+            string expect = drop switch
+            {
+                CropPocketDropReason.StrongerNeighbour => "stronger neighbour",
+                CropPocketDropReason.PocketFull => "already kept",
+                _ => "not closely matched",
+            };
+            T.True(pocket.Detail.Contains(expect, StringComparison.Ordinal), where + "pocket says '" + expect + "': " + pocket.Detail);
+        }
+
+        // Stage B: the step that promoted it, or why neither step did.
+        var radial = Gate(gates, "radial");
+        var rackGap = Gate(gates, "rack-gap");
+        var promo = sel.Promotions.FirstOrDefault(p => p.TreeId == id);
+        if (promo is not null)
+        {
+            bool isGap = promo.Stage == CropPromotionStage.RackGap;
+            if (isGap) counts.RackGapPromoted++; else counts.RadialPromoted++;
+            T.Eq(GateOutcome.Pass, (isGap ? rackGap : radial).Outcome, where + "the promoting step passes");
+            T.True((isGap ? radial : rackGap).Outcome != GateOutcome.Pass, where + "the other step does not claim it");
+            if (production)
+                T.True(reason.Contains(isGap ? "rack-gap step" : "radial fallback", StringComparison.Ordinal), where + "reason names the step: " + reason);
+            if (promo.TriggerId is { } trigger && trigger != id)
+                T.True(radial.Detail.Contains(e.Label(trigger) + " (", StringComparison.Ordinal), where + "names the uncovered stem " + e.Label(trigger));
+            if (isGap)
+            {
+                var run = sel.RackGapRuns.Single(r => r.PickedId == id);
+                T.True(rackGap.Detail.Contains(F($"run of {run.StemIds.Count} unrepresented stems")), where + "states the run length: " + rackGap.Detail);
+            }
+        }
+        else
+            T.True(radial.Outcome != GateOutcome.Pass && rackGap.Outcome != GateOutcome.Pass, where + "no step claims an unpromoted stem");
+
+        if (!production && !stem.IsDesignated)
+        {
+            if (sel.RackGapClearanceBlockers.TryGetValue(id, out var blockers) && blockers.Count > 0)
+            {
+                counts.RackGapClearance++;
+                T.Eq(GateOutcome.Fail, rackGap.Outcome, where + "rack-gap gate fails on clearance");
+                string bl = e.Label(blockers[0]);
+                T.True(rackGap.Detail.Contains(bl + " (", StringComparison.Ordinal) &&
+                    rackGap.Detail.Contains(F($"{CropCandidateSpacingCalibration.RackGapClearanceM:0} m")), where + "names the clearance and " + bl + ": " + rackGap.Detail);
+                T.True(reason.Contains("rack-gap", StringComparison.Ordinal) && reason.Contains(bl, StringComparison.Ordinal), where + "the reason gives the clearance: " + reason);
+            }
+            else if (sel.RackGapChoiceIds.Contains(id, StringComparer.Ordinal))
+            {
+                counts.RackGapShortRun++;
+                var deepest = sel.RackGapRuns.Last(r => r.StemIds.Contains(id, StringComparer.Ordinal));
+                T.True(deepest.PickedId is null && deepest.StemIds.Count < CropCandidateSpacingCalibration.EmptyRunLength, where + "production: its last run was short");
+                T.Eq(GateOutcome.Fail, rackGap.Outcome, where + "rack-gap gate fails on a short run");
+                T.True(rackGap.Detail.Contains(F($"{deepest.StemIds.Count} unrepresented stem")), where + "states the run length: " + rackGap.Detail);
+                T.True(reason.Contains("rack-gap", StringComparison.Ordinal), where + "the reason covers the rack-gap step: " + reason);
+            }
+            // A radial claim "covered by X (d m away)" must name real cover within 7 m.
+            if (radial.Outcome == GateOutcome.Fail && Away.Match(radial.Detail) is { Success: true } m)
+            {
+                string cover = e.Resolve(m.Groups[1].Value);
+                var cs = e.CropStem(cover);
+                bool isCover = cs.IsDesignated || sel.IsCandidate(cover);
+                bool namesTrigger = sel.Promotions.Any(p => p.TriggerId == cover);
+                T.True(isCover || namesTrigger, where + "the radial line names real cover: " + radial.Detail);
+                if (isCover) T.True(CropCandidateSpacing.DistanceM(stem, cs) <= CropCandidateSpacingCalibration.CoverageRadiusM, where + "cover within 7 m");
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ Habitat
+
+    private static void CheckHabitat(CalibrationEvaluation e, string id, IReadOnlyList<CalibrationGate> gates, string reason,
+        bool production, Counts counts)
+    {
+        string label = e.Label(id), where = label + " (habitat): ";
+        string all = Text(gates) + " " + reason;
+        CheckDistances(e, id, all, where);
+        T.True(!all.Contains("several", StringComparison.Ordinal), where + "no 'several'");
+        var decisions = HabitatCandidateSelection.Decide(e.HabitatStems);
+        var dec = decisions.FirstOrDefault(d => d.TreeId == id);
+        var spacing = Gate(gates, "spacing");
+        var cap = Gate(gates, "cap");
+        if (dec is null)
+        {
+            T.Eq(GateOutcome.NotApplicable, spacing.Outcome, where + "spacing not reached");
+            T.Eq(GateOutcome.NotApplicable, cap.Outcome, where + "cap not reached");
+            return;
+        }
+        int rank = decisions.Where(d => d.AreaId == dec.AreaId).Select(d => d.TreeId).ToList().IndexOf(id) + 1;
+        T.True(cap.Detail.Contains(F($"Ranked {rank} "), StringComparison.Ordinal), where + "rank from production order: " + cap.Detail);
+        var nearLabels = Away.Matches(spacing.Detail).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        switch (dec.Kind)
+        {
+            case HabitatDecisionKind.Accepted:
+                T.Eq(GateOutcome.Pass, spacing.Outcome, where + "spacing pass");
+                T.Eq(GateOutcome.Pass, cap.Outcome, where + "cap pass");
+                T.True(reason.Contains(F($"ranked {rank} "), StringComparison.Ordinal), where + reason);
+                break;
+            case HabitatDecisionKind.RackFull:
+                counts.HabitatRackFull++;
+                T.Eq(GateOutcome.Fail, cap.Outcome, where + "cap fails: " + cap.Detail);
+                T.True(spacing.Outcome != GateOutcome.Fail, where + "spacing is not the deciding check");
+                foreach (var m in dec.RackMemberIds) T.True(cap.Detail.Contains(e.Label(m), StringComparison.Ordinal), where + "cap names " + e.Label(m));
+                T.True(nearLabels.SetEquals(dec.NearAnchorIds.Select(e.Label)), where + "near trees exact: " + spacing.Detail);
+                T.True(reason.Contains("already held", StringComparison.Ordinal), where + reason);
+                break;
+            case HabitatDecisionKind.TooClose:
+                counts.HabitatTooClose++;
+                T.Eq(GateOutcome.Fail, spacing.Outcome, where + "spacing fails");
+                T.Eq(GateOutcome.Pass, cap.Outcome, where + "the rack had room");
+                T.True(nearLabels.SetEquals(dec.NearAnchorIds.Select(e.Label)), where + "near trees exact: " + spacing.Detail);
+                T.True(reason.Contains(e.Label(dec.NearAnchorIds[0]), StringComparison.Ordinal), where + reason);
+                break;
+        }
+        T.Eq(dec.Kind == HabitatDecisionKind.Accepted, production, where + "decision equals the production flag");
+    }
+
+    // ------------------------------------------------------------------------------------------------ competitor role
+
+    private static void CheckCompetitor(CalibrationEvaluation e, string id, Counts counts)
+    {
+        var (links, summary) = CalibrationExplainer.CompetitorRole(e, id);
+        string area = e.AreaOfTree[id];
+        var shown = e.CropCandidateIds.ToHashSet(StringComparer.Ordinal);
+        var expected = e.Raw.Trees.Where(r => r.AreaId == area && r.TreeId != id && (e.CropMarks.Contains(r.TreeId) || shown.Contains(r.TreeId)))
+            .Select(r => r.TreeId).Where(f => e.Competition(f).Neighbours.Any(n => n.TreeId == id)).ToHashSet(StringComparer.Ordinal);
+        T.True(expected.SetEquals(links.Select(l => l.CropTreeId)), e.Label(id) + ": competitor links equal the inspector reports");
+        foreach (var link in links)
+        {
+            var n = e.Competition(link.CropTreeId).Neighbours.Single(x => x.TreeId == id);
+            T.True(Math.Abs(n.DistanceM - link.DistanceM) < 1e-6 && n.SharePercent == link.SharePercent && n.Strength == link.Strength, "link values");
+            counts.CompetitorLinks++;
+        }
+        if (links.Count == 0)
+            T.True(summary.Contains(F($"within {e.Competition(id).CutoffM:0} m")), "radius read from the report: " + summary);
+    }
+
+    // ------------------------------------------------------------------------------------------------ comparisons
+
+    private static void CheckCompareCrop(CalibrationEvaluation e, TreeExplanation a, TreeExplanation b, ComparisonVerdict v)
+    {
+        bool ca = a.ProductionCropCandidate, cb = b.ProductionCropCandidate;
+        string pair = a.Facts.Label + " vs " + b.Facts.Label + ": ";
+        T.Eq(ca == cb ? null : ca ? a.Facts.TreeId : b.Facts.TreeId, v.WinnerTreeId, pair + "winner from production");
+        if (v.WinnerTreeId is null) return;
+        var (w, l) = ca ? (a, b) : (b, a);
+        var sel = e.CropSelection;
+        var ws = e.CropStem(w.Facts.TreeId);
+        var ls = e.CropStem(l.Facts.TreeId);
+        switch (v.DecidingKey)
+        {
+            case "floor" when ws.IsDesignated && CropCandidateSpacing.WithinMarkedFloor(ls.XM, ls.ZM, ws.XM, ws.ZM):
+                break;
+            case "stronger" when sel.StrongerNeighbourIds.GetValueOrDefault(l.Facts.TreeId) == w.Facts.TreeId:
+                break;
+            case "pocket" when sel.Pockets.Any(p => p.KeptIds.Contains(w.Facts.TreeId) && p.DroppedIds.Contains(l.Facts.TreeId)):
+                break;
+            default:
+                var gw = w.CropGates.FirstOrDefault(g => g.Key == v.DecidingKey);
+                var gl = l.CropGates.FirstOrDefault(g => g.Key == v.DecidingKey);
+                T.True(gw is not null && gl is not null, pair + "deciding gate exists: " + v.DecidingKey);
+                T.True(gl!.Outcome == GateOutcome.Fail && gw!.Outcome != GateOutcome.Fail,
+                    pair + "the deciding gate stops the loser and not the winner: " + v.DecidingKey + " — " + v.Summary);
+                break;
+        }
+        var promo = sel.Promotions.FirstOrDefault(p => p.TreeId == w.Facts.TreeId);
+        var pocket = sel.Pockets.FirstOrDefault(p => p.KeptIds.Contains(w.Facts.TreeId));
+        string route = ws.IsDesignated ? "retained Crop Tree"
+            : promo is not null ? promo.Stage == CropPromotionStage.RackGap ? "rack-gap step" : "radial fallback"
+            : pocket?.LeaderId == w.Facts.TreeId ? "leads its pocket" : "close contender";
+        T.True(v.Summary.Contains(route, StringComparison.Ordinal), pair + "the summary names the winner's route '" + route + "': " + v.Summary);
+    }
+
+    private static void CheckCompareHabitat(CalibrationEvaluation e, TreeExplanation a, TreeExplanation b, ComparisonVerdict v)
+    {
+        bool ha = a.ProductionHabitatCandidate, hb = b.ProductionHabitatCandidate;
+        string pair = a.Facts.Label + " vs " + b.Facts.Label + " (habitat): ";
+        T.Eq(ha == hb ? null : ha ? a.Facts.TreeId : b.Facts.TreeId, v.WinnerTreeId, pair + "winner from production");
+        T.True(!v.Summary.Contains("several", StringComparison.Ordinal), pair + "no 'several'");
+        if (v.WinnerTreeId is null) return;
+        var (w, l) = ha ? (a, b) : (b, a);
+        var gw = w.HabitatGates.FirstOrDefault(g => g.Key == v.DecidingKey);
+        var gl = l.HabitatGates.FirstOrDefault(g => g.Key == v.DecidingKey);
+        T.True(gw is not null && gl is not null && gl.Outcome == GateOutcome.Fail && gw.Outcome != GateOutcome.Fail,
+            pair + "the deciding gate stops the loser and not the winner: " + v.DecidingKey + " — " + v.Summary);
+        string route = e.HabitatMarks.Contains(w.Facts.TreeId) ? "retained Habitat Tree" : "shortlist";
+        T.True(v.Summary.Contains(route, StringComparison.Ordinal), pair + "names the winner's route: " + v.Summary);
+    }
+
+    // ------------------------------------------------------------------------------------------------ deltas
+
+    private static void CheckDelta(CalibrationEvaluation before, CalibrationEvaluation after, DeltaSummary d, Counts counts)
+    {
+        counts.Deltas++;
+        foreach (var entry in d.Entries)
+        {
+            string where = "delta " + entry.Set + " " + entry.Change + " " + entry.Label + ": ";
+            if (entry.Set == "Crop candidates")
+            {
+                counts.DeltaCrop++;
+                T.Eq(entry.Change == "entered", after.DisplayRow(entry.TreeId)?.IsCropCandidate == true, where + "set change from production");
+                if (!after.IsLiving(entry.TreeId)) continue;
+                var now = CalibrationExplainer.ExplainCrop(after, entry.TreeId);
+                CheckCrop(after, entry.TreeId, now.Gates, now.Reason, now.Production, new Counts());
+                CheckDistances(after, entry.TreeId, entry.Reason, where);
+                T.True(entry.Reason.StartsWith(now.Reason, StringComparison.Ordinal), where + "leads with the true reason now: " + entry.Reason);
+                if (entry.Change == "left")
+                {
+                    var sel = before.CropSelection;
+                    var promo = sel.Promotions.FirstOrDefault(p => p.TreeId == entry.TreeId);
+                    var pocket = sel.Pockets.FirstOrDefault(p => p.KeptIds.Contains(entry.TreeId));
+                    string route = promo is not null ? promo.Stage == CropPromotionStage.RackGap ? "rack-gap step" : "radial fallback"
+                        : before.CropStem(entry.TreeId).IsDesignated ? "retained Crop Tree" : pocket?.LeaderId == entry.TreeId ? "leads its pocket" : "close contender";
+                    T.True(entry.Reason.Contains("Before the change", StringComparison.Ordinal) && entry.Reason.Contains(route, StringComparison.Ordinal),
+                        where + "names the route before ('" + route + "'): " + entry.Reason);
+                }
+            }
+            else if (entry.Set == "Habitat candidates")
+            {
+                counts.DeltaHabitat++;
+                T.Eq(entry.Change == "entered", after.DisplayRow(entry.TreeId)?.IsHabitatCandidate == true, where + "set change from production");
+                if (!after.IsLiving(entry.TreeId)) continue;
+                var now = CalibrationExplainer.ExplainHabitat(after, entry.TreeId);
+                CheckHabitat(after, entry.TreeId, now.Gates, now.Reason, now.Production, new Counts());
+                CheckDistances(after, entry.TreeId, entry.Reason, where);
+                T.True(entry.Reason.StartsWith(now.Reason, StringComparison.Ordinal), where + "leads with the true reason now: " + entry.Reason);
+                if (entry.Change == "left" && !before.HabitatMarks.Contains(entry.TreeId))
+                    T.True(entry.Reason.Contains("Before the change", StringComparison.Ordinal) && entry.Reason.Contains("shortlist", StringComparison.Ordinal),
+                        where + "names the shortlist route before: " + entry.Reason);
+            }
+            else
+            {
+                counts.DeltaExtend++;
+                if (after.IsLiving(entry.TreeId)) CheckDistances(after, entry.TreeId, entry.Reason, where);
+                if (entry.Change != "left" || after.ExtendInput is null) continue;
+                var stem = after.ExtendInput.AreaOf(after.ExtendTargetAreaId).Stems.FirstOrDefault(s => s.TreeId == entry.TreeId);
+                if (stem is not null && ProposalGenerator.ProtectionOf(stem) is { } protection && after.ExtendProposal is not null &&
+                    !after.ExtendProposalKinds().ContainsKey(entry.TreeId))
+                {
+                    counts.ExtendProtectedLeft++;
+                    T.True(entry.Reason.Contains(CalibrationExtendExplainer.ProtectionText(protection), StringComparison.Ordinal),
+                        where + "names the protection now: " + entry.Reason);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ Extend
+
+    private static void CheckExtend(CalibrationEvaluation e, Counts counts)
+    {
+        var x = CalibrationExtendExplainer.Explain(e);
+        if (e.ExtendProposal is not { } p || e.Extend?.Profile is not { } profile || e.ExtendInput is not { } input) return;
+        var area = input.AreaOf(e.ExtendTargetAreaId);
+        var byId = area.Stems.ToDictionary(s => s.TreeId, StringComparer.Ordinal);
+        var percentiles = RackMeasures.DbhPercentiles(area.Stems);
+        double minSpacing = profile.MeanCropSpacingM * ExtrapolationCalibration.CropSpacingMinimumFactor;
+        double minPercentile = profile.WeakestCropDbhPercentile - ExtrapolationCalibration.CropPercentileTolerance;
+        var crops = area.Stems.Where(s => s.IsCropMark && s.IsStanding).Select(s => s.TreeId).Concat(p.CropTrees.Select(c => c.TreeId)).ToArray();
+        foreach (var line in x.Proposals)
+        {
+            counts.ExtendLines++;
+            string where = "extend " + line.Kind + " " + line.Label + ": ";
+            switch (line.Kind)
+            {
+                case "Crop":
+                    T.True(percentiles[line.TreeId] >= minPercentile, where + "percentile claim");
+                    T.True(crops.Where(c => c != line.TreeId).All(c => RackMeasures.Distance(byId[c], byId[line.TreeId]) >= minSpacing), where + "spacing claim");
+                    break;
+                case "Habitat":
+                    int k = p.HabitatTrees.Select(h => h.TreeId).ToList().IndexOf(line.TreeId);
+                    T.True(k == 0 || !line.Reason.Contains("is closest", StringComparison.Ordinal), where + "only the first is 'closest': " + line.Reason);
+                    T.True(line.Reason.Contains(F($"{k + 1} of {p.HabitatTrees.Count}")), where + "states its place in the order: " + line.Reason);
+                    double gap = Math.Abs(percentiles[line.TreeId] - profile.MeanHabitatDbhPercentile);
+                    if (k > 0) T.True(gap >= Math.Abs(percentiles[p.HabitatTrees[k - 1].TreeId] - profile.MeanHabitatDbhPercentile), where + "order claim");
+                    double clearance = Math.Max(MarteloscopeRules.HabitatClearanceM, profile.ReleaseRadiusM);
+                    T.True(crops.All(c => RackMeasures.Distance(byId[c], byId[line.TreeId]) > clearance), where + "clearance claim");
+                    break;
+                case "Removal":
+                    var r = p.Removals.Single(rm => rm.TreeId == line.TreeId);
+                    if (r.Kind == RemovalKind.CompetitorRelease)
+                    {
+                        T.True(r.DistanceM <= profile.ReleaseRadiusM, where + "inside the release radius");
+                        T.True(line.Reason.Contains(e.Label(r.ReleasedCropTreeId!), StringComparison.Ordinal), where + "names the Crop Tree");
+                    }
+                    break;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ helpers
+
+    // Every "R1-24 (… 2.2 m away)" claim in a tree's text is the true distance from that tree.
+    private static void CheckDistances(CalibrationEvaluation e, string subjectId, string text, string where)
+    {
+        foreach (Match m in Away.Matches(text))
+        {
+            string other = e.Resolve(m.Groups[1].Value);
+            double stated = double.Parse(m.Groups[2].Value, Inv);
+            double actual = e.Distance(subjectId, other);
+            T.True(Math.Abs(actual - stated) <= 0.051, where + F($"{m.Value} but the true distance is {actual:0.00} m"));
+        }
+    }
+
+    private static CalibrationGate Gate(IReadOnlyList<CalibrationGate> gates, string key) =>
+        gates.FirstOrDefault(g => g.Key == key) ?? throw new Exception("no gate '" + key + "' (keys: " + string.Join(",", gates.Select(g => g.Key)) + ")");
+
+    private static string Text(IReadOnlyList<CalibrationGate> gates) => string.Join(" ", gates.Select(g => g.Detail));
+
+    private static string F(FormattableString text) => text.ToString(Inv);
+}
