@@ -681,6 +681,7 @@
     // Tutorial (TUT-P1): presentation flags the runner sets and the map renderer reads (the renderer never imports it).
     tutorialRingWhileSelecting: false,
     tutorialHalo: null, // { areaId, treeId } of the focal Crop Tree while its spotlight shows, or null
+    markCheck: null, // Scenario 1 "Check my marks": { sessionId, marks: [{ areaId, treeId, mark, label }] } pinned on the map, or null
     // UI & map controls: candidate filters (map halos per rack; Tab steps through them), the engine candidate
     // lists keyed by the root they were read from, the inspector's growth-history cache, the batch-prune quote cache and the 2.5D overhead snap.
     // All presentation state: every list, figure and eligibility comes from the engine.
@@ -883,6 +884,7 @@
     state.replacedSessionId = state.view?.sessionId;
     // The next view will initialise focus from its first rack, even if it reuses the old rack IDs.
     state.candidateFilter = { crop: false, habitat: false };
+    state.markCheck = null;
     state.activeRackId = null;
     state.selected = {};
     state.selectedJuvenile = null;
@@ -1239,6 +1241,8 @@
     walkUnavailable: null,
     renderWalk: null,
     mapReceipt: null,
+    lastWalkReturn: null, // walk.js: the last finished walk's returned marks for this tab ({ sessionId, rackIndex, changes, ... }) or null
+    focusMarkCheck: null, // main.js: pan and zoom the stand view onto the trees "Check my marks" pinned
     askRackChoice: null, // commands.js askRackChoice, for panels/work-plan.js (Extend Treatment accept)
     afterInspectionExit: null, // UI Redesign Slice 3: main.js returns to the Starting Menu after a survey opened from it
     clearCompetition: null,
@@ -1364,6 +1368,27 @@
     return valid;
   }
   applyBrightness(displaySettings.brightness);
+
+  // ---- 3D walk preference: auto-switch the spray canister to Fell after a Crop Tree mark (Settings & Controls) ---------------
+  // One saved switch, default ON. The page sends it with every 3D walk it registers (walk.js, bridge member
+  // preferences.autoSwitchToFellAfterCropMark), so the 3D view can read it; nothing in the 2D page changes with it. Stored as
+  // 'on' or 'off'; anything else (a hand edit, an older build) or blocked storage gives the default.
+  export const AUTO_FELL_STORAGE_KEY = 'ccf-auto-fell-after-crop';
+  export const AUTO_FELL_DEFAULT = true;
+  function settingsStorage(storage) {
+    try { return storage === undefined ? globalThis.localStorage || null : storage; } catch { return null; }
+  }
+  export function readAutoSwitchToFell(storage) {
+    try {
+      const value = settingsStorage(storage)?.getItem(AUTO_FELL_STORAGE_KEY) ?? null;
+      return value === 'on' ? true : value === 'off' ? false : AUTO_FELL_DEFAULT;
+    } catch { return AUTO_FELL_DEFAULT; }
+  }
+  export function saveAutoSwitchToFell(value, storage) {
+    const on = value === true;
+    try { settingsStorage(storage)?.setItem(AUTO_FELL_STORAGE_KEY, on ? 'on' : 'off'); } catch { /* storage blocked: applies this session only */ }
+    return on;
+  }
 
   // ---- Demo 1 Woodland Builder: unlock and pure form helpers (packet multi-2d-demo1-builder-unified-woodland-v1) ---------
   // Everything below is presentation: the page posts the chosen values and Core answers with the area, tree count, racks and

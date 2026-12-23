@@ -379,6 +379,43 @@ function rackMarks(view, rack) {
     rivals: view.pending.filter(order => order.areaId === areaId).map(order => order.treeId) };
 }
 
+// Scenario 1 "Check my marks" (Stage 1, first step): which Rack 1 marks to show. walkReturn is the last finished walk's
+// record for this tab (walk.js): when it belongs to this woodland session and Rack 1, the check covers the marks that walk
+// brought back and that are still on those trees now (an undo or a later change drops one). Otherwise (no 3D walk, the
+// desktop app missing, another woodland) it covers every draft mark in Rack 1 now. Engine facts only; null without a view.
+// Returns { source: 'walk' | 'rack', marks: [{ areaId, treeId, mark }], arrived, undone }.
+export function marksToCheck(view, walkReturn) {
+  const now = rackMarks(view, 1);
+  if (!now) return null;
+  const markOf = (treeId) => now.crop.includes(treeId) ? 'CropTree' : now.habitat.includes(treeId) ? 'HabitatTree' :
+    now.rivals.includes(treeId) ? 'PendingFell' : null;
+  const fromWalk = walkReturn && walkReturn.sessionId === view.sessionId && walkReturn.rackIndex === 0 &&
+    Array.isArray(walkReturn.changes) ? walkReturn.changes.filter((change) => change && typeof change.treeId === 'string' && change.after) : null;
+  if (fromWalk) {
+    const kept = fromWalk.filter((change) => markOf(change.treeId) === change.after);
+    return { source: 'walk', marks: kept.map((change) => ({ areaId: now.areaId, treeId: change.treeId, mark: change.after })),
+      arrived: fromWalk.length, undone: fromWalk.length - kept.length };
+  }
+  const marks = [];
+  for (const [key, mark] of [['crop', 'CropTree'], ['rivals', 'PendingFell'], ['habitat', 'HabitatTree']]) {
+    for (const treeId of new Set(now[key])) marks.push({ areaId: now.areaId, treeId, mark });
+  }
+  return { source: 'rack', marks, arrived: marks.length, undone: 0 };
+}
+
+// Scenario 1 walk-step wrap-up: what the player has marked so far in the first half of Rack 1 (rack1HalfOf), counted from
+// engine IDs only. Null without a view or without tree positions, so nothing misleading is shown.
+// Returns { crop, rivals, habitat } where habitat is true while the starter Habitat Tree is still protected.
+export function firstHalfRecap(view) {
+  const marks = rackMarks(view, 1);
+  const rack = view?.areas?.find(area => area.areaId === marks?.areaId);
+  if (!marks || !Array.isArray(rack?.trees)) return null;
+  const inFirst = new Set(rack.trees.filter(tree => tree.isLiving && rack1HalfOf(tree.zm) === 'first').map(tree => tree.treeId));
+  return { crop: new Set(marks.crop.filter(id => inFirst.has(id))).size,
+    rivals: new Set(marks.rivals.filter(id => inFirst.has(id))).size,
+    habitat: rack1Habitat({ view }) };
+}
+
 // Keep the receipt and step counter on the same Rack 1 baseline, even after an undo.
 export function newRackMarks(view, baseline, rack) {
   const before = baseline?.rackMarks;

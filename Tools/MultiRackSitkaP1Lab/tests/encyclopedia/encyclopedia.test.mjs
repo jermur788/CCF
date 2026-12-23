@@ -196,7 +196,8 @@ ok('every "Why does this matter?" link points at a topic already open at that st
 
 // Six opening beats followed by the combined Work Plan and Year 4 review.
 const ch1Order = CHAPTER1.steps.map(s => s.id);
-assert.deepEqual(ch1Order, ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
+// Playtest R3 (2026-12-23): 'overhead-scan' (the Overhead look along Rack 1 after the second 3D walk) before draft-review.
+assert.deepEqual(ch1Order, ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark', 'overhead-scan',
   'draft-review', 'rack2-thinning', 'thinning-execute', 'advance1', 'historyOpen', 'growthResponse']);
 const stepOf = id => CHAPTER1.steps.find(s => s.id === id);
 const cropStep = stepOf('crop');

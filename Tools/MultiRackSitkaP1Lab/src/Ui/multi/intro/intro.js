@@ -1,4 +1,6 @@
-// Page 0 shows loading progress. The three painted pages always end at the Starting Menu.
+// Page 0 shows loading progress. The two painted pages after it always end at the Starting Menu. Page 3 is the Scenario 1
+// briefing: it is never part of the opening, and shows only when main.js sends 'intro-briefing' after the player has chosen
+// Start (or Restart) Scenario 1 on the Starting Menu. It ends with 'briefing-begin' or 'briefing-back'.
 // This module only shows and hides #intro-screen and the loading screen (#opening-veil, see "The loading screen" below). It
 // never calls an api/multi/* route and never reads or writes simulation state, so closing it leaves the simulator exactly as
 // it would have loaded without an introduction.
@@ -6,7 +8,6 @@
 // The document policy is img-src data:, no font-src and no inline code, so both kinds of asset are fetched from the
 // same origin and handed to the page as bytes: each painting becomes a data: URL, each font a FontFace built from an
 // ArrayBuffer (no font URL is ever requested by CSS).
-import { FORESTRY_QUOTES } from '../forestry-quotes.js';
 
 // Each painting is matched to its <img data-intro-art="N"> by page number: 0 is the opening title, 1–3 the introduction.
 const ART = [
@@ -194,10 +195,11 @@ function quoteStorage() {
 }
 
 let quoteMemory = null; // this page's copy, so rotation still works when storage is blocked
+let quoteBank = []; // handed over by main.js (useQuoteBank), so this module stays free of imports
 let currentQuote = null;
 
 function renderQuote(quote) {
-  if (typeof document === 'undefined') return;
+  if (typeof globalThis.document?.querySelectorAll !== 'function') return;
   for (const block of document.querySelectorAll('[data-forestry-quote]')) {
     const text = block.querySelector('[data-quote-text]');
     const by = block.querySelector('[data-quote-attribution]');
@@ -212,7 +214,7 @@ function renderQuote(quote) {
 export function showNextQuote() {
   const storage = quoteStorage();
   if (!quoteMemory) quoteMemory = readQuoteMemory(storage);
-  const quote = chooseQuote(FORESTRY_QUOTES, quoteMemory);
+  const quote = chooseQuote(quoteBank, quoteMemory);
   if (quote) quoteMemory = writeQuoteMemory(storage, quote);
   currentQuote = quote;
   renderQuote(quote);
@@ -224,9 +226,15 @@ export function shownQuote() {
   return currentQuote;
 }
 
-// As soon as this module runs, well before the simulator has finished loading, the start-up screen gets its quote.
+// main.js hands over the bank (../forestry-quotes.js) as its very first statement, well before the simulator has finished
+// loading, and the start-up screen gets its quote at once.
+export function useQuoteBank(quotes) {
+  quoteBank = usableQuotes(quotes);
+  showStartupQuote();
+}
+
 function showStartupQuote() {
-  if (typeof document === 'undefined' || currentQuote) return;
+  if (typeof globalThis.document?.getElementById !== 'function' || currentQuote) return;
   const veil = document.getElementById(LOADING_SCREEN_ID);
   if (veil && !veil.hidden) showNextQuote();
 }
@@ -266,9 +274,9 @@ function prepareMarkup(dialog) {
     veilLoad.before(page(0).querySelector('.title0').cloneNode(true));
   }
 
-  for (const number of [1, 2, 3]) {
+  for (const number of [1, 2]) {
     const dots = page(number).querySelector('.pips');
-    dots.before(make('span', 'page-count', number + ' of 3'));
+    dots.before(make('span', 'page-count', number + ' of 2'));
   }
 }
 
@@ -277,17 +285,26 @@ export function initIntro() {
   if (!dialog || typeof dialog.showModal !== 'function') return;
   prepareMarkup(dialog);
   const pages = Array.from(dialog.querySelectorAll('[data-intro-page]'));
+  const briefing = pages[3];
   let current = pages[0];
 
   function showPage(page) {
     current = page;
     for (const other of pages) other.hidden = other !== page;
-    dialog.setAttribute('aria-label', page === pages[0] ? 'Loading the simulator' : 'CCF Introduction');
-    page.querySelector('[data-intro-next], [data-intro-begin]').focus();
+    dialog.setAttribute('aria-label', page === pages[0] ? 'Loading the simulator' : page === briefing ? 'Scenario 1 briefing' : 'CCF Introduction');
+    page.querySelector('[data-intro-next], [data-intro-begin], [data-briefing-begin]').focus();
   }
 
   function goBack() {
-    if (current !== pages[0]) showPage(pages[pages.indexOf(current) - 1]);
+    if (current === briefing) leaveBriefing('briefing-back');
+    else if (current !== pages[0]) showPage(pages[pages.indexOf(current) - 1]);
+  }
+
+  // Neither way out of the briefing changes anything here: main.js starts Scenario 1 or returns to the Starting Menu, which
+  // stays open underneath.
+  function leaveBriefing(outcome) {
+    dialog.close();
+    dialog.dispatchEvent(new CustomEvent(outcome));
   }
 
   // The end of the opening closes the introduction and tells the page (main.js opens the Starting Menu). It sends no request.
@@ -308,12 +325,21 @@ export function initIntro() {
     showPage(pages[0]);
   });
 
+  // Start or Restart Scenario 1 (main.js): the briefing over the Starting Menu, before anything about Scenario 1 starts.
+  dialog.addEventListener('intro-briefing', () => {
+    if (dialog.open) return;
+    dialog.showModal();
+    showPage(briefing);
+  });
+
   dialog.addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (!button) return;
     if (button.hasAttribute('data-intro-next')) showPage(pages[pages.indexOf(current) + 1]);
     else if (button.hasAttribute('data-intro-back')) goBack();
     else if (button.hasAttribute('data-intro-begin')) begin();
+    else if (button.hasAttribute('data-briefing-back')) leaveBriefing('briefing-back');
+    else if (button.hasAttribute('data-briefing-begin')) leaveBriefing('briefing-begin');
   });
 
   // Escape is handled here rather than left to the dialog: on the opening title it must do nothing, and elsewhere it goes
@@ -339,5 +365,3 @@ export function initIntro() {
   dialog.dataset.introShown = 'true';
   showPage(pages[0]);
 }
-
-showStartupQuote();

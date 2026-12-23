@@ -152,6 +152,22 @@ export const CHROME = Object.freeze({
   lessonComplete: 'Lesson complete. Well done.',
   showMeHow: 'Show me how',
   whyMatters: 'Why does this matter?',
+  // Scenario 1 "Check my marks" (runner.js renderMarkCheck): what the check looked at, in plain words. names is a short list
+  // such as "R1-99 (Crop Tree), R1-93 (rival to fell)".
+  markCheckName: { CropTree: 'Crop Tree', PendingFell: 'rival to fell', HabitatTree: 'Habitat Tree' },
+  markCheckWalk: (count, names) => 'Checked the ' + (count === 1 ? 'mark' : count + ' marks') + ' that came back from your 3D walk: ' +
+    names + '. ' + (count === 1 ? 'It is' : 'They are') + ' pinned on the map, and still only a draft.',
+  markCheckRack: (count, names) => 'No 3D walk came back in this woodland, so these are the draft marks in Rack 1 now: ' + names +
+    '. ' + (count === 1 ? 'It is' : 'They are') + ' pinned on the map.',
+  markCheckUndone: (count) => (count === 1 ? 'One mark from the walk has' : count + ' marks from the walk have') + ' been undone or changed since.',
+  markCheckAllUndone: (count) => (count === 1 ? 'The mark' : 'All ' + count + ' marks') + ' from your 3D walk ' + (count === 1 ? 'has' : 'have') +
+    ' been undone or changed since, so there is nothing to check. You can mark trees in the next steps.',
+  markCheckNoneFromWalk: 'No draft marks came back from your 3D walk, so there is nothing to check. That’s fine: the next steps show you how to mark from the map.',
+  markCheckNone: 'No 3D walk came back in this woodland and Rack 1 has no draft marks yet, so there is nothing to check. You’ll mark your first Crop Tree in the next step.',
+  markCheckMore: (count) => 'and ' + count + ' more',
+  // Scenario 1 walk step (runner.js, before the 3D walk): a short recap of the first half of Rack 1 from engine counts.
+  firstHalfRecap: ({ crop, rivals, habitat }) => 'Your first half of Rack 1 · ' + crop + (crop === 1 ? ' Crop Tree' : ' Crop Trees') + ' · ' +
+    rivals + (rivals === 1 ? ' rival' : ' rivals') + ' to fell · Habitat Tree ' + (habitat ? 'protected' : 'not protected'),
   explainMore: 'More about this',
   // UI Redesign Slice 4: the "Why does this matter?" deep link into the In-Game Encyclopedia (topic from encyclopedia/links.js).
   encyclopediaLink: (title) => 'Read “' + title + '” in the Encyclopedia',

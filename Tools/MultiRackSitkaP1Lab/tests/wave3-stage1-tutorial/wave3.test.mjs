@@ -16,8 +16,9 @@ const step = id => LESSON.steps.find(s => s.id === id);
 // lives in the shortcuts guide and the key map. Whether a History card belongs between advance1 and growthResponse is the
 // separate "Snapshot replaces the History gate" behaviour test below (left failing by owner decision), so this structure test
 // pins every other card in exact order and only allows that one card, in that one place.
+// Playtest R3 (2026-12-23): the Overhead scan of Rack 1 after the second 3D walk ('overhead-scan') comes before draft-review.
 const CARDS_WITHOUT_HISTORY = Object.freeze(['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
-  'draft-review', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse']);
+  'overhead-scan', 'draft-review', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse']);
 test('Stage 1 cards in order, merged Rack 1 guidance and separate Habitat explanation', () => {
   const ids = LESSON.steps.map(s => s.id);
   assert.deepEqual(ids.filter(id => id !== 'historyOpen'), CARDS_WITHOUT_HISTORY);
@@ -28,7 +29,8 @@ test('Stage 1 cards in order, merged Rack 1 guidance and separate Habitat explan
   assert.equal(new Set(ids).size, ids.length, 'card ids are unique');
   // Track B 2026-12-23 (owner): player prompts point at the highlighted example tree instead of printing its raw tree ID.
   assert.equal(step('crop').note, 'A Crop Tree is one you keep to grow for timber. Click the highlighted tree in Rack 1. In the Tree tab on the right, read its diameter, stem form and crown. Choose Retain as Crop Tree.');
-  assert.equal(step('crop').why, 'A straight trunk can yield long logs. Giving a strong crown room helps the trunk grow thicker.');
+  // Playtest R3 (2026-12-23): the Crop Tree "why" names the forester's three signs and frames the choice as judgement.
+  assert.equal(step('crop').why, 'Foresters often look for three signs in a Crop Tree: a straight stem, a place among the tallest trees around it (dominant height) and a full, balanced crown. A straight trunk can yield long logs. Giving a strong crown room helps the trunk grow thicker.\n\nThere is rarely one right tree. Weigh these signs against each other: choosing is a forester’s judgement.');
   assert.doesNotMatch(step('crop').note, /Habitat/);
   assert.doesNotMatch(step('crop').note, /Overlays|Candidates/, 'the opening Crop card leaves the candidate overlays off');
   assert.ok(step('rack1-framework').note.startsWith('Open Overlays and turn on Show Crop Candidates.'), 'the merged Rack 1 card opens Crop Candidates');
@@ -135,9 +137,10 @@ const art = new Map(controls(LESSONS.flatMap(l => [l.intro, ...(l.steps || []).f
 // pinned, so a lost or an extra control both fail.
 const CONTROL_ICONS = Object.freeze(['1', '2', '3', '4', '5', 'a', 'advance-year', 'arrow-down', 'arrow-left', 'arrow-right',
   'arrow-up', 'c', 'd', 'e', 'extend-treatment', 'g', 'h', 'minus', 'overlays', 'plus', 'q', 'retain-as-crop-tree',
-  'right-click', 's', 'spacebar', 'tab', 'w', 'wheel', 'work-plan']);
-test('all lessons share 29 styled controls without treating ordinary letters and years as keys', () => {
-  assert.equal(art.size, 29);
+  'right-click', 's', 'spacebar', 't', 'tab', 'w', 'wheel', 'work-plan']);
+// Playtest R3 (2026-12-23): the Overhead scan step names its key, T (30 controls).
+test('all lessons share 30 styled controls without treating ordinary letters and years as keys', () => {
+  assert.equal(art.size, 30);
   assert.deepEqual([...art.keys()].sort(), [...CONTROL_ICONS]);
   for (const name of ['plus', 'minus', 'arrow-up', 'arrow-left', 'arrow-down', 'arrow-right']) assert.ok(art.has(name), name);
   assert.equal(controls('Class C • Year 1 • A crop • Rack 2 • 5 metres').length, 0);

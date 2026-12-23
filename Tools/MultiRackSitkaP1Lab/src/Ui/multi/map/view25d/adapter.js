@@ -402,6 +402,7 @@ export function createView25dRenderer() {
   // MG-04: one reusable hover pill (species-first short label), owned by this renderer and removed with it.
   let hoverEl = null;
   let exampleMarker = null, reservedTint = null, reservedLabel = null;
+  const markCheckPins = new Map(); // treeId -> pin, for the tutorial's "Check my marks" (frame.markCheck)
   let tagLayer = null;
   let tagFrame = null;
   let hoverPending = null;
@@ -735,6 +736,39 @@ export function createView25dRenderer() {
     exampleMarker.style.top = (1 - tip.y) * 50 + '%';
   }
 
+  // Scenario 1's "Check my marks" (tutorial/runner.js): a labelled pin over each tree it checked, following the crowns through
+  // camera moves like the example pointer above. Display only: outside picking, gone during Stand Inspection and as soon as
+  // the page stops sending frame.markCheck.
+  function placeMarkCheck() {
+    const wanted = !inspection && Array.isArray(lastFrame?.markCheck) ? lastFrame.markCheck : [];
+    const seen = new Set();
+    for (const mark of wanted) {
+      const tree = lastFrame.visibleAreas.find(a => a.areaId === mark.areaId)?.items.find(t => t.treeId === mark.treeId);
+      if (!tree) continue;
+      seen.add(mark.treeId);
+      let pin = markCheckPins.get(mark.treeId);
+      if (!pin) {
+        pin = document.createElement('span');
+        pin.className = 'mark-check-pin';
+        pin.setAttribute('aria-hidden', 'true');
+        pin.append(document.createElement('span'));
+        containerEl.append(pin);
+        markCheckPins.set(mark.treeId, pin);
+      }
+      pin.dataset.mark = mark.mark;
+      pin.dataset.treeId = mark.treeId;
+      if (pin.firstChild.textContent !== mark.label) pin.firstChild.textContent = mark.label;
+      const tip = new Vector3(tree.xM, (tree.elevationM || 0) + tree.heightM, sceneZFromWorldZ(tree.zM)).project(camera);
+      pin.style.left = (tip.x + 1) * 50 + '%';
+      pin.style.top = (1 - tip.y) * 50 + '%';
+    }
+    for (const [treeId, pin] of markCheckPins) {
+      if (seen.has(treeId)) continue;
+      pin.remove();
+      markCheckPins.delete(treeId);
+    }
+  }
+
   // The kit and boundary trees are instanced by model across the entire countryside. Three's default
   // culling sees only the aggregate bounds. Keep the original transforms and tints, and submit just the
   // visible instances in the same order. No lower-detail meshes or opaque cut at the edge of the view.
@@ -790,6 +824,7 @@ export function createView25dRenderer() {
     updateOverlayPlacement();
     placeReservedHalf();
     placeExample();
+    placeMarkCheck();
     placeFieldTags();
     if (inspection && inspection.layer && typeof inspection.layer.renderOffscreen === 'function') {
       inspection.layer.renderOffscreen(renderer, camera);
@@ -1741,7 +1776,28 @@ export function createView25dRenderer() {
   function focusPoint(cmd) {
     if (!camera || !controls || !Number.isFinite(cmd.xM) || !Number.isFinite(cmd.zM)) return;
     const y = Number.isFinite(cmd.elevationM) ? cmd.elevationM : controls.target.y;
-    centreOnScenePoint(cmd.xM, y, sceneZFromWorldZ(cmd.zM));
+    let x = cmd.xM;
+    let z = sceneZFromWorldZ(cmd.zM);
+    // Optional aimAboveM (the tutorial's "Check my marks", whose pins sit on the tree tops): centre on a point that high above
+    // the ground. The aim itself stays on the ground (the pan limits snap it there): it slides down the line of sight instead,
+    // so the raised point lands in the middle of the tilted view and nothing jumps on the next pan.
+    if (Number.isFinite(cmd.aimAboveM) && cmd.aimAboveM > 0) {
+      const look = camera.getWorldDirection(new Vector3());
+      if (look.y < -1e-3) {
+        const t = cmd.aimAboveM / -look.y;
+        x += look.x * t;
+        z += look.z * t;
+      }
+    }
+    centreOnScenePoint(x, y, z);
+    // Optional spanM (the tutorial's "Check my marks"): zoom so a group of trees that far apart fits, with room for their crowns
+    // and labels. Never closer than the default framing would allow nor further out than the whole rack.
+    if (Number.isFinite(cmd.spanM) && cmd.spanM >= 0) {
+      camera.zoom = Math.min(controls.maxZoom, Math.max(1, baseHalfHeight / (cmd.spanM / 2 + 9)));
+      camera.updateProjectionMatrix();
+      followCameraMoveWithHover();
+      refreshCursorSoon();
+    }
   }
 
   // Moves the orbit target (and the camera with it) to a scene point: a pure pan, so zoom and view angles are unchanged.
@@ -3223,6 +3279,7 @@ export function createView25dRenderer() {
     hoverPick = null;
     hideHover('destroyed');
     exampleMarker = reservedTint = reservedLabel = null;
+    markCheckPins.clear();
     tagLayer = tagFrame = null;
     hoverEl = null; // removed with the host's children below
     const crownBtn = byId('view25d-crown-opacity');

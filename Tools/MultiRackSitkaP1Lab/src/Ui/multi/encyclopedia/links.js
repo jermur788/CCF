@@ -11,6 +11,7 @@ export const TUTORIAL_TOPICS = Object.freeze({
   '01-reading-releasing/historyOpen': 'average-dbh',
   '01-reading-releasing/crop': 'crop-trees',
   '01-reading-releasing/walk-mark': 'crown-thinning',
+  '01-reading-releasing/overhead-scan': 'crop-trees',
   '01-reading-releasing/mark': 'crown-thinning',
   '01-reading-releasing/habitat': 'habitat-trees',
   '01-reading-releasing/rack1-framework': 'crop-trees',

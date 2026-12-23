@@ -27,13 +27,17 @@ import { renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dis
 import { decorateControls, lessonById } from './tutorial/curriculum.js';
 import { extractionRackFrame, onExtractionRackPaneChange, renderExtractionRack, startScenarioTwo, wireExtractionRack } from './panels/extraction-rack.js';
 import { initIntro } from './intro/intro.js';
+import { useQuoteBank } from './intro/intro.js';
+import { FORESTRY_QUOTES } from './forestry-quotes.js';
 import { ensureBundledFonts } from './intro/intro.js';
 import { openingReadSettled } from './intro/intro.js';
 import { hideLoadingScreen, loadingScreenShown, showLoadingScreen } from './intro/intro.js';
 import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, scenarioWalkStage, openingWalkPending, restartScenarioOne, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape, tutorialRack1Half } from './tutorial/runner.js';
-import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, saveSetting } from './store.js';
+import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, readAutoSwitchToFell, saveAutoSwitchToFell, saveSetting } from './store.js';
 import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, isScenarioTwoWoodland, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
 
+  // The loading screen's forestry quote, before anything else (intro/intro.js).
+  useQuoteBank(FORESTRY_QUOTES);
   const mapRenderer = assertMapRenderer(createView25dRenderer());
   let standViewStarted = false;
   let standViewAvailable = false;
@@ -1034,7 +1038,11 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     }, options);
     // Custom woodland terrain: the engine's ground grid, contour lines and labels ride on the frame for the 2.5D view, which
     // only draws them. Absent on flat ground, so a flat woodland's frame is exactly the contract's frame.
-    const frame = state.view && state.view.terrain ? Object.freeze({ ...contractFrame, terrain: state.view.terrain }) : contractFrame;
+    const terrainFrame = state.view && state.view.terrain ? Object.freeze({ ...contractFrame, terrain: state.view.terrain }) : contractFrame;
+    // Scenario 1 "Check my marks" (tutorial/runner.js): the checked trees ride on the frame for the 2.5D view's labelled pins
+    // (adapter.js placeMarkCheck). Like terrain, outside the map contract; absent when nothing is being checked.
+    const markCheck = state.markCheck && state.view && state.markCheck.sessionId === state.view.sessionId ? state.markCheck.marks : null;
+    const frame = markCheck ? Object.freeze({ ...terrainFrame, markCheck }) : terrainFrame;
     // Extend Treatment: while a current preview is open, its proposed trees ride on the frame for the 2.5D view's read-only
     // highlight rings (geometry.js frame.extendPreview). The map contract itself is unchanged; without a preview the frame
     // is exactly the contract's frame.
@@ -1820,10 +1828,34 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (lessonId) revealForLesson(lessonId);
   }
   // The introduction never starts a walk. Only an explicit start or confirmed restart can do that.
-  function onScenarioOneClick() {
-    if (scenarioOneMenuState().mode !== 'continue') startGuidedScenario(false);
-    else if (scenarioOneNeedsLoad()) openSaves();
-    else onStartChoice('guided');
+  // Playtest R3 (2026-12-23): the Scenario 1 briefing (intro page 3) shows only here, after the player has chosen Start (or
+  // Replay) Scenario 1, never during the opening. Over unsaved Scenario 1 progress the discard question comes first, so the
+  // briefing's Begin leads straight into Scenario 1. Continue goes straight back to the running stage, with no briefing.
+  let briefingPlan = null;
+  function openBriefing(plan) {
+    briefingPlan = plan;
+    byId('intro-screen').dispatchEvent(new CustomEvent('intro-briefing'));
+  }
+  async function onScenarioOneClick() {
+    if (scenarioOneMenuState().mode === 'continue') {
+      if (scenarioOneNeedsLoad()) openSaves();
+      else onStartChoice('guided');
+      return;
+    }
+    const discard = scenarioOneBeginDiscard();
+    if (discard && !(await askToConfirm(scenarioOneDiscardQuestion(discard.year)))) return;
+    openBriefing({ restart: false, discardConfirmed: Boolean(discard) });
+  }
+  // Begin Scenario 1 on the briefing: the loading screen covers the woodland until the opening 3D walk has opened and closed
+  // again, so the 2D map never flashes up first. Back leaves the Starting Menu exactly as it was.
+  function onBriefingBegin() {
+    const plan = briefingPlan;
+    briefingPlan = null;
+    if (plan) startGuidedScenario(plan);
+  }
+  function onBriefingBack() {
+    briefingPlan = null;
+    if (isStartMenuOpen()) showStartPage('main');
   }
 
   // Scenario 2 — Working Mixed Forest: no briefing, tutorial or Builder unlock. The open woodland's unsaved progress gets
@@ -1832,13 +1864,11 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (await startScenarioTwo(askToConfirm)) closeStartMenu(false);
   }
 
-  async function startGuidedScenario(restart) {
-    const discard = restart ? null : scenarioOneBeginDiscard();
-    if (discard && !(await askToConfirm(scenarioOneDiscardQuestion(discard.year)))) return;
+  function startGuidedScenario({ restart, discardConfirmed }) {
     closeStartMenu(false);
     showOpeningVeil();
     if (restart) restartScenarioOne(startOpeningWalk);
-    else beginScenarioOne(startOpeningWalk, { discardConfirmed: Boolean(discard) });
+    else beginScenarioOne(startOpeningWalk, { discardConfirmed: Boolean(discardConfirmed) });
   }
   function scenarioOneDiscardQuestion(year) {
     return { title: 'Restart Scenario 1?', text: 'Your unsaved progress (Year ' + year + ') will be lost.', confirm: 'Restart Scenario 1' };
@@ -1934,7 +1964,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       text: 'Scenario 1 starts again from Stage 1 on a fresh woodland. Saved games are not changed.',
       confirm: 'Restart Scenario 1',
     });
-    if (restart) startGuidedScenario(true);
+    if (restart) openBriefing({ restart: true, discardConfirmed: true });
   }
 
   // No phantom Continue: checked once, on the page's first woodland read (updateWoodlandChosen). Only the saved games list
@@ -2501,6 +2531,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     'inspect-gap': inspectGapControl,
     'rack1-framework': draftingWaveControl,
     'walk-mark': () => desktopHost() && !hooks.walkUnavailable() ? null : draftingWaveControl(),
+    // Playtest R3: after the second 3D walk, the Overhead (T) button for one scan of the whole rack.
+    'overhead-scan': () => action(onScreen(byId('view25d-overhead')) ? byId('view25d-overhead') : null),
     'rack2-thinning': extendTabControl,
     'thinning-execute': planControl,
     advance1: advanceControl,
@@ -4128,6 +4160,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   function wireSlice2() {
     // The Starting Menu: after the introduction's Begin, from Menu, and from Learn's "Choose how to start" (hooks.openStartMenu).
     byId('intro-screen').addEventListener('intro-begin', openStartMenu);
+    byId('intro-screen').addEventListener('briefing-begin', onBriefingBegin);
+    byId('intro-screen').addEventListener('briefing-back', onBriefingBack);
     hooks.openStartMenu = openStartMenu;
     // Demo 1: the runner stores the Woodland Builder unlock when Scenario 1 is finished; the menu card follows at once.
     hooks.onBuilderUnlockChanged = renderStartDemo1;
@@ -4298,6 +4332,12 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     byId('overlay-inspect-section').hidden = !STAND_INSPECTION_ENABLED;
     wireDisplaySlider('inspect-contrast-range', 'inspect-contrast-value', 'inspect-contrast-reset', INSPECT_CONTRAST_STORAGE_KEY, INSPECT_CONTRAST,
       inspectContrastText, applyInspectContrast);
+    // The 3D walk preference: a saved switch only; walk.js reads it again each time it registers a walk.
+    const autoFell = byId('auto-fell-toggle');
+    if (autoFell) {
+      autoFell.checked = readAutoSwitchToFell();
+      autoFell.addEventListener('change', () => { autoFell.checked = saveAutoSwitchToFell(autoFell.checked); });
+    }
   }
 
   function wire() {
@@ -4693,6 +4733,23 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (!tree || !standViewAvailable) return;
     renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.FOCUS, areaId, xM: tree.xm, zM: tree.zm,
       elevationM: elevationOf(tree) }));
+  };
+  // "Check my marks": make the checked trees' rack the active one without a jump, then centre the view on them and zoom so
+  // they all fit. Camera only: no tree is selected and nothing is marked.
+  hooks.focusMarkCheck = async (marks) => {
+    if (!standViewAvailable || !Array.isArray(marks) || !marks.length) return;
+    const areaId = marks[0].areaId;
+    if (state.areaId !== areaId) await showArea(areaId, { keepCamera: true });
+    const trees = marks.map((mark) => treeIn(mark.areaId, mark.treeId)).filter(Boolean);
+    if (!trees.length) return;
+    const xs = trees.map((tree) => tree.xm), zs = trees.map((tree) => tree.zm);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
+    // The pins sit on the tree tops, so the view centres on their average height above the ground (aimAboveM): in the
+    // tilted 2.5D view a ground-level centre would leave them near the top edge.
+    const heights = trees.map((tree) => (Number.isFinite(tree.heightM) ? tree.heightM : 0));
+    closeCropInspection({ quiet: true });
+    renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.FOCUS, areaId, xM: (minX + maxX) / 2, zM: (minZ + maxZ) / 2,
+      aimAboveM: heights.reduce((sum, h) => sum + h, 0) / heights.length, spanM: Math.max(maxX - minX, maxZ - minZ) }));
   };
   hooks.focusTutorialExample = (tree) => {
     if (selectAndCentreTree(tree)) showOverheadView();

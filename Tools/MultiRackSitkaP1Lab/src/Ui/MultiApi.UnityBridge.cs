@@ -100,6 +100,9 @@ internal sealed partial class PlayerApi
         return WriteJsonAsync(context, 200, new
         {
             locked = remainingSeconds > 0, remainingSeconds, liveMarking = true, contract = BridgeContract,
+            // The walk registration accepts "preferences" (MultiApi.UnityBridge.Live.cs WalkPreferences). Last, so older readers
+            // see the same leading fields.
+            walkPreferences = true,
         });
     }
 

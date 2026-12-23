@@ -4,7 +4,7 @@ import { captureBaseline, evaluateCheck, newRackMarks, progressFigures, updateRa
 import { LESSON, POCKET_OBJECTIVE, WALK_OBJECTIVE } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { freshState, lessonEntry, load, STORAGE_KEY } from '../../src/Ui/multi/tutorial/persistence.js';
 import { migrateLessonEntry, walkCard } from '../../src/Ui/multi/tutorial/runner.js';
-import { returnReceipt, walkMessage, walkSettings } from '../../src/Ui/multi/walk.js';
+import { returnToast, walkMessage, walkSettings } from '../../src/Ui/multi/walk.js';
 
 const practice = LESSON.steps.find(s => s.id === 'walk-mark');
 const targets = { CropTree: 4, PendingFell: 4 };
@@ -61,15 +61,17 @@ test('legacy, unknown, disabled, approved and downgraded walks fail closed', () 
   assert.ok(walkMessage('', 0, 'rack', granted, {}).observeOnly);
 });
 
-test('receipt reports net staged marks separately from removals and never promises execution', () => {
+// Playtest R3 (2026-12-23): the manual-dismiss receipt became a toast that fades by itself (walk.js returnToast). It still
+// counts net staged marks separately from removals and never promises execution; the tree-by-tree list stays in the Work Plan.
+test('return toast reports net staged marks separately from removals and never promises execution', () => {
   const walk = { walkKind: 'rack', rackIndex: 0, mode: 'mark', state: 'returned',
     changes: ['CropTree', 'HabitatTree', 'PendingFell', 'PendingFell', null].map(after => ({ after })) };
-  const text = returnReceipt(walk);
-  assert.match(text, /Rack 1 — 4 marks staged/);
-  assert.match(text, /Crop Trees: 1 · Habitat Trees: 1 · Pending Fell proposals: 2 · Removed: 1/);
-  assert.match(text, /draft Work Plan is awaiting your approval.*Nothing was automatically approved or felled/);
-  assert.doesNotMatch(returnReceipt({ ...walk, changes: [] }), /awaiting/);
-  assert.doesNotMatch(returnReceipt({ ...walk, mode: 'observe', changes: [] }), /staged/);
+  const text = returnToast(walk);
+  assert.match(text, /^4 draft marks arrived from your 3D walk of Rack 1\. 1 mark was removed\./);
+  assert.match(text, /Nothing was approved or felled/);
+  assert.doesNotMatch(text, /awaiting|executed/);
+  assert.equal(returnToast({ ...walk, changes: [] }), 'Back from your 3D walk of Rack 1. No draft marks came back.');
+  assert.doesNotMatch(returnToast({ ...walk, mode: 'observe', changes: [] }), /arrived/);
 });
 
 test('Overhead fallback keeps the same check, with no walk requirement or 3D-only review instructions', () => {

@@ -93,6 +93,39 @@ internal sealed partial class PlayerApi
         return new LiveWalkSettings(request.WalkKind, "mark", objective, null);
     }
 
+    // The player's 3D preferences, sent by the page with a walk registration and read by the 3D view from the walk (the walk
+    // reply's "preferences" and rack-snapshot's walk.preferences). The page owns the setting (Settings & Controls); the server
+    // only checks the shape and passes it on. A registration that omits preferences, or sends null, gets the defaults:
+    // autoSwitchToFellAfterCropMark is true, the setting's own default. Additive: older pages never send the member, older 3D
+    // builds never read it, and the desktop launcher's ccf-walk-rack-3d message does not carry it.
+    private sealed record WalkPreferences(bool AutoSwitchToFellAfterCropMark)
+    {
+        public static readonly WalkPreferences Default = new(true);
+
+        public static WalkPreferences From(JsonElement preferences) =>
+            preferences.ValueKind == JsonValueKind.Object &&
+            preferences.TryGetProperty("autoSwitchToFellAfterCropMark", out var value)
+                ? new(value.ValueKind == JsonValueKind.True)
+                : Default;
+
+        // A dictionary keeps the wire spelling exact.
+        public Dictionary<string, object> Wire() => new() { ["autoSwitchToFellAfterCropMark"] = AutoSwitchToFellAfterCropMark };
+    }
+
+    // Shape checks only (400): an object whose only member is a boolean autoSwitchToFellAfterCropMark (which may be left out).
+    private static string? WalkPreferencesProblem(JsonElement preferences)
+    {
+        if (preferences.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return null;
+        if (preferences.ValueKind != JsonValueKind.Object) return "preferences must be a JSON object";
+        foreach (var member in preferences.EnumerateObject())
+        {
+            if (member.Name != "autoSwitchToFellAfterCropMark") return "preferences has an unknown member: " + member.Name;
+            if (member.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                return "preferences.autoSwitchToFellAfterCropMark must be true or false";
+        }
+        return null;
+    }
+
     // Counts the walk's NET changes by resulting mark, so marking a tree and then clearing it counts 0.
     private static object LiveProgress(IEnumerable<MarkChange> changes, JsonElement? objective)
     {
@@ -249,7 +282,7 @@ internal sealed partial class PlayerApi
         CheckOpeningLocked();
         if (walk is not { State: "opening" or "walking" } current) return (false, null, null, null);
         return (current.Live?.Mode == "observe",
-            new { walkId = current.Id, mode = current.Live?.Mode, walkKind = current.Live?.WalkKind },
+            new { walkId = current.Id, mode = current.Live?.Mode, walkKind = current.Live?.WalkKind, preferences = current.Preferences.Wire() },
             current.Live?.Objective, current.Progress());
     }
 }
