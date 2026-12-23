@@ -159,20 +159,18 @@ internal static class RackInk
         Pass(colour, 0);
     }
 
-    // One colour of the guide's ring key: the floor competitor ring's four soft arcs, thick and without
-    // the dark map outline, so the panel shows the colour itself rather than a target.
+    // One colour of the guide's ring key: a plain unbroken ring with a soft rim, so the panel shows the
+    // colour itself. Gaps or a dark outline at this size read as a crosshair.
     internal static void Swatch(Painter2D p, Vector2 c, float r, Color colour)
     {
-        foreach (var (width, alpha) in new[] { (r * 1.1f, .28f), (r * .55f, 1f) })
-            foreach (var (from, to) in RackRings.Shape(RingKind.Competitor).Arcs)
-            {
-                p.BeginPath();
-                p.Arc(c, r, Angle.Turns(from), Angle.Turns(to));
-                p.lineWidth = width;
-                p.strokeColor = new Color(colour.r, colour.g, colour.b, colour.a * alpha);
-                p.lineCap = LineCap.Butt;
-                p.Stroke();
-            }
+        foreach (var (width, alpha) in new[] { (r * .7f, .3f), (r * .42f, 1f) })
+        {
+            p.BeginPath();
+            p.Arc(c, r, Angle.Turns(0), Angle.Turns(1));
+            p.lineWidth = width;
+            p.strokeColor = new Color(colour.r, colour.g, colour.b, colour.a * alpha);
+            p.Stroke();
+        }
     }
 
     // Where the guide's section lies on the map drawn in area, in panel units, or null when there is
