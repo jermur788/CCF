@@ -65,6 +65,7 @@ internal static class UiProcess
 
         await using var app = builder.Build();
         var api = new PlayerApi(player, multiArea, multiSession, saveSlots, capability);
+        app.Use(SitkaP1.Ui.Calibration.CalibrationPathRewrite.InvokeAsync); // path-only rewrite of explain/{treeId}
         app.Run(api.HandleAsync); // one terminal handler: every request passes the same guards (PlayerApi)
         await app.StartAsync();
 

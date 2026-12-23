@@ -1,0 +1,300 @@
+// Calibration Workbench page: wires the top bar, the map, the inspector and the chat to the server routes.
+
+import { api } from './api.js';
+import { byId, el, clear, setStatus } from './dom.js';
+import { createMap, defaultLayers, LAYERS, keySwatch } from './map.js';
+import {
+  renderTree, renderTreeEmpty, renderCompare, renderCompareEmpty, renderExtend, renderLog, renderTags, deltaLines,
+} from './inspector.js';
+import { initChat, renderThread, renderLive } from './chat.js';
+
+const ui = {
+  mode: 'crop',
+  layers: defaultLayers('crop'),
+  state: null,
+  selected: null,
+  compareB: null,
+  picking: false,
+  panel: 'tree',
+  changed: [],
+  explanation: null,
+  comparison: null,
+};
+
+const map = createMap(byId('map'), { onPick: (treeId, shift) => void pick(treeId, shift) });
+
+function fail(error) {
+  setStatus(error && error.message ? error.message : String(error), true);
+}
+
+function treeOf(id) {
+  return ui.state ? ui.state.snapshot.trees.find((t) => t.treeId === id) || null : null;
+}
+
+// ------------------------------------------------------------------ rendering
+
+function renderMap() {
+  if (!ui.state) return;
+  map.render(ui.state.snapshot, { layers: ui.layers, selected: ui.selected, compareB: ui.compareB, changed: ui.changed });
+}
+
+function renderKey() {
+  const key = clear(byId('map-key'));
+  for (const layer of LAYERS) {
+    const button = el('button', {
+      type: 'button', className: 'key-item', 'aria-pressed': String(Boolean(ui.layers[layer.key])), 'data-layer': layer.key,
+      title: 'Show or hide ' + layer.label,
+      onclick: () => {
+        ui.layers[layer.key] = !ui.layers[layer.key];
+        renderKey();
+        renderMap();
+      },
+    }, keySwatch(layer.className), layer.label);
+    key.append(el('li', null, button));
+  }
+}
+
+function renderToolbar() {
+  const tree = treeOf(ui.selected);
+  byId('toolbar-tree').textContent = tree ? tree.label : 'No tree selected';
+  for (const button of document.querySelectorAll('[data-mark]')) {
+    const action = button.getAttribute('data-mark');
+    button.disabled = !tree || (action === 'clear' && !(tree.cropMark || tree.habitatMark || tree.pendingFell));
+  }
+  for (const button of document.querySelectorAll('[data-tag]')) button.disabled = !tree;
+  byId('tag-note').disabled = !tree;
+  const compare = byId('compare-with');
+  compare.disabled = !tree;
+  compare.setAttribute('aria-pressed', String(ui.picking));
+  const hint = byId('map-hint');
+  hint.textContent = ui.picking
+    ? 'Click the tree to compare with ' + (tree ? tree.label : 'the selected tree') + ' (Esc to cancel).'
+    : 'Click a tree to inspect it. Shift+Click a second tree to compare. Drag to pan, wheel to zoom.';
+  hint.classList.toggle('picking', ui.picking);
+}
+
+function showPanel(name) {
+  ui.panel = name;
+  for (const tab of document.querySelectorAll('.inspector-tab')) {
+    tab.setAttribute('aria-selected', String(tab.getAttribute('data-panel') === name));
+  }
+  for (const id of ['tree', 'compare', 'extend', 'log', 'tags']) byId('panel-' + id).hidden = id !== name;
+}
+
+function renderTreePanel() {
+  if (ui.explanation && ui.explanation.facts.treeId === ui.selected) renderTree(byId('panel-tree'), ui.explanation, ui.mode);
+  else renderTreeEmpty(byId('panel-tree'));
+}
+
+function renderSidePanels() {
+  const s = ui.state;
+  renderExtend(byId('panel-extend'), s.extend);
+  renderLog(byId('panel-log'), s.log, s.latestDelta);
+  renderTags(byId('panel-tags'), s.tags, (n) => void removeTag(n));
+  renderLive(s.live);
+}
+
+function showBanner(delta) {
+  byId('banner-headline').textContent = delta.action + '. ' + delta.headline;
+  const list = clear(byId('banner-entries'));
+  const lines = deltaLines(delta);
+  for (const line of lines.slice(0, 6)) list.append(el('li', { text: line }));
+  if (lines.length > 6) list.append(el('li', { className: 'muted', text: '…and ' + (lines.length - 6) + ' more in the What changed tab.' }));
+  if (lines.length === 0) list.append(el('li', { className: 'muted', text: 'No candidate entered or left any set.' }));
+  byId('change-banner').hidden = false;
+}
+
+// ------------------------------------------------------------------ state
+
+async function applyState(state) {
+  ui.state = state;
+  if (ui.selected && !treeOf(ui.selected)) ui.selected = null;
+  if (ui.compareB && !treeOf(ui.compareB)) ui.compareB = null;
+  renderMap();
+  renderToolbar();
+  renderSidePanels();
+  // Refresh the open explanations so every gate reflects the stand after the change.
+  if (ui.selected) {
+    ui.explanation = await api.explain(ui.selected);
+  } else ui.explanation = null;
+  renderTreePanel();
+  if (ui.selected && ui.compareB) {
+    ui.comparison = await api.compare(ui.selected, ui.compareB);
+    renderCompare(byId('panel-compare'), ui.comparison);
+  } else if (!ui.comparison) renderCompareEmpty(byId('panel-compare'));
+}
+
+async function pick(treeId, shift) {
+  try {
+    if ((shift || ui.picking) && ui.selected && treeId !== ui.selected) {
+      ui.picking = false;
+      ui.compareB = treeId;
+      ui.comparison = await api.compare(ui.selected, treeId);
+      renderCompare(byId('panel-compare'), ui.comparison);
+      ui.state.live.compareLabel = ui.comparison.a.facts.label + ' vs ' + ui.comparison.b.facts.label;
+      showPanel('compare');
+      setStatus('Comparing ' + ui.state.live.compareLabel + '.');
+    } else {
+      ui.picking = false;
+      ui.selected = treeId;
+      ui.explanation = await api.explain(treeId);
+      renderTreePanel();
+      ui.state.live.selectedLabel = ui.explanation.facts.label;
+      if (ui.panel !== 'tree' && ui.panel !== 'extend') showPanel('tree');
+      setStatus('Inspecting ' + ui.explanation.facts.label + '.');
+    }
+    renderLive(ui.state.live);
+    renderMap();
+    renderToolbar();
+  } catch (error) {
+    fail(error);
+  }
+}
+
+async function mark(action) {
+  try {
+    const result = await api.mark(action, action === 'reset' ? undefined : ui.selected);
+    ui.changed = result.delta.entries.map((e) => e.treeId);
+    showBanner(result.delta);
+    await applyState(result.state);
+    setStatus(result.delta.action + '.');
+  } catch (error) {
+    fail(error);
+  }
+}
+
+async function tag(kind) {
+  if (!ui.selected) return;
+  const note = byId('tag-note');
+  try {
+    const result = await api.tag(ui.selected, kind, note.value);
+    ui.state.tags = result.tags;
+    ui.state.live.tagCount = result.tags.length;
+    note.value = '';
+    renderTags(byId('panel-tags'), result.tags, (n) => void removeTag(n));
+    renderLive(ui.state.live);
+    const last = result.tags[result.tags.length - 1];
+    setStatus('Tagged ' + last.label + ': ' + last.tagText + '.');
+  } catch (error) {
+    fail(error);
+  }
+}
+
+async function removeTag(number) {
+  try {
+    const result = await api.removeTag(number);
+    ui.state.tags = result.tags;
+    ui.state.live.tagCount = result.tags.length;
+    renderTags(byId('panel-tags'), result.tags, (n) => void removeTag(n));
+    renderLive(ui.state.live);
+    setStatus('Tag #' + number + ' removed.');
+  } catch (error) {
+    fail(error);
+  }
+}
+
+function setMode(mode) {
+  ui.mode = mode;
+  ui.layers = defaultLayers(mode);
+  for (const tab of document.querySelectorAll('.mode-tab')) {
+    tab.setAttribute('aria-selected', String(tab.getAttribute('data-mode') === mode));
+  }
+  renderKey();
+  renderMap();
+  renderTreePanel();
+  if (mode === 'extend') showPanel('extend');
+  else if (ui.panel === 'extend') showPanel('tree');
+}
+
+// ------------------------------------------------------------------ casebook
+
+function openCasebook() {
+  const dialog = byId('casebook-dialog');
+  byId('casebook-where').textContent = 'A new JSON file and a Markdown file will be written to ' + (ui.state ? ui.state.casebookFolder : 'the casebook folder') + '. Existing files are never overwritten.';
+  dialog.returnValue = '';
+  dialog.showModal();
+}
+
+async function saveCasebook() {
+  const note = byId('casebook-note');
+  try {
+    const result = await api.casebook(note.value.trim());
+    note.value = '';
+    setStatus('Saved ' + result.jsonFile + ' and ' + result.markdownFile + ' in ' + result.displayFolder + '.');
+  } catch (error) {
+    fail(error);
+  }
+}
+
+// ------------------------------------------------------------------ start
+
+async function loadStands() {
+  const select = clear(byId('stand-select'));
+  const { stands } = await api.stands();
+  for (const s of stands) select.append(el('option', { value: s.id, text: s.title, title: s.description }));
+  const active = stands.find((s) => s.active);
+  if (active) select.value = active.id;
+}
+
+function wire() {
+  for (const tab of document.querySelectorAll('.mode-tab')) tab.addEventListener('click', () => setMode(tab.getAttribute('data-mode')));
+  for (const tab of document.querySelectorAll('.inspector-tab')) tab.addEventListener('click', () => showPanel(tab.getAttribute('data-panel')));
+  for (const button of document.querySelectorAll('[data-mark]')) button.addEventListener('click', () => void mark(button.getAttribute('data-mark')));
+  for (const button of document.querySelectorAll('[data-tag]')) button.addEventListener('click', () => void tag(button.getAttribute('data-tag')));
+  byId('compare-with').addEventListener('click', () => {
+    ui.picking = !ui.picking;
+    renderToolbar();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && ui.picking) {
+      ui.picking = false;
+      renderToolbar();
+    }
+  });
+  byId('reset-stand').addEventListener('click', () => void mark('reset'));
+  byId('banner-close').addEventListener('click', () => {
+    byId('change-banner').hidden = true;
+  });
+  byId('zoom-in').addEventListener('click', () => map.zoom(0.75));
+  byId('zoom-out').addEventListener('click', () => map.zoom(1 / 0.75));
+  byId('zoom-fit').addEventListener('click', () => map.fit());
+  byId('save-casebook').addEventListener('click', openCasebook);
+  byId('casebook-cancel').addEventListener('click', () => byId('casebook-dialog').close('cancel'));
+  byId('casebook-dialog').addEventListener('close', () => {
+    if (byId('casebook-dialog').returnValue === 'save') void saveCasebook();
+  });
+  byId('stand-select').addEventListener('change', async (event) => {
+    try {
+      ui.selected = ui.compareB = null;
+      ui.explanation = ui.comparison = null;
+      ui.changed = [];
+      byId('change-banner').hidden = true;
+      await applyState(await api.session(event.target.value));
+      renderCompareEmpty(byId('panel-compare'));
+      setStatus('Loaded ' + ui.state.snapshot.title + '.');
+    } catch (error) {
+      fail(error);
+    }
+  });
+}
+
+async function start() {
+  wire();
+  renderKey();
+  renderTreeEmpty(byId('panel-tree'));
+  renderCompareEmpty(byId('panel-compare'));
+  setStatus('Loading the calibration stand…');
+  try {
+    const state = await api.state();
+    await loadStands();
+    await applyState(state);
+    await initChat();
+    renderThread(state.chat);
+    document.body.setAttribute('data-ready', 'true');
+    setStatus(state.snapshot.title + ': ' + state.snapshot.livingCount + ' living stems, ' + state.snapshot.cropCandidateCount + ' Crop candidates, ' + state.snapshot.habitatCandidateCount + ' Habitat candidates.');
+  } catch (error) {
+    fail(error);
+  }
+}
+
+void start();

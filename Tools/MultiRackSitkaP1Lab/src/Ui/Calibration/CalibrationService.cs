@@ -1,0 +1,474 @@
+using System.Globalization;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using SitkaP1.Core;
+using SitkaP1.Core.Calibration;
+
+namespace SitkaP1.Ui.Calibration;
+
+/// <summary>One step of the "What just changed" log.</summary>
+internal sealed record CalibrationLogEntry(int Number, string Action, string Headline, int CropCandidatesBefore,
+    int CropCandidatesAfter, int HabitatCandidatesBefore, int HabitatCandidatesAfter, string ExtendStatusBefore,
+    string ExtendStatusAfter, int EntryCount);
+
+/// <summary>The small summary behind the page's live-context indicator.</summary>
+internal sealed record CalibrationLiveContext(string StandId, string StandTitle, string? SelectedLabel, string? CompareLabel,
+    string? LatestChange, int TagCount, int CropMarks, int HabitatMarks, int PendingFells, int ChatTurns, string ExtendStatus);
+
+/// <summary>Everything the page needs after a load or change.</summary>
+internal sealed record CalibrationStatePayload(CalibrationSnapshot Snapshot, ExtendExplanation Extend, DeltaSummary? LatestDelta,
+    IReadOnlyList<CalibrationLogEntry> Log, IReadOnlyList<CalibrationTag> Tags, string? SelectedTreeId, string? CompareA,
+    string? CompareB, CalibrationLiveContext Live, string CasebookFolder, IReadOnlyList<CalibrationChatTurn> Chat);
+
+internal sealed record CalibrationStandInfo(string Id, string Title, string Description, bool Active);
+
+internal sealed record CalibrationProvidersPayload(IReadOnlyList<CalibrationProviderInfo> Providers, bool AnyAvailable,
+    string Fallback);
+
+internal sealed record CalibrationContextPayload(string Instructions, string Context, string Conversation, string Bundle,
+    CalibrationLiveContext Live);
+
+/// <summary>
+/// The Calibration Workbench's own state, held entirely apart from the player's /multi session and saves: one in-memory
+/// workbench stand (built fresh from its catalog recipe), the owner's tags, the change log and the chat thread. Every
+/// stand read and change runs under one lock; chat model calls run outside it, one at a time.
+/// </summary>
+internal sealed class CalibrationService
+{
+    internal const string TestModeVariable = "SITKAP1_CALIBRATION_TEST_MODE";
+    internal const string MockMode = "mock-chat-provider";
+    internal const int MaxTags = 200;
+    internal const int MaxNoteChars = 200;
+    internal const int MaxMessageChars = 2000;
+    internal const int MaxChatTurns = 24;
+    internal const int MaxLog = 40;
+    internal const string Fallback =
+        "No chat model is available. Set ANTHROPIC_API_KEY / OPENAI_API_KEY for the server, or sign in to the local claude CLI. " +
+        "Copy Context Bundle always works: paste it into any assistant.";
+
+    internal static readonly IReadOnlyDictionary<string, string> TagTexts = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["should-be-crop"] = "Should be Crop",
+        ["should-not-be-crop"] = "Should not be Crop",
+        ["should-be-habitat"] = "Should be Habitat",
+    };
+
+    private static readonly JsonSerializerOptions CasebookJson = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    private readonly object sync = new();
+    private readonly SemaphoreSlim chatGate = new(1, 1);
+    private readonly ICalibrationStandCatalog catalog;
+    private readonly IReadOnlyList<ICalibrationChatProvider> providers;
+    private readonly CalibrationSecrets secrets;
+    private readonly CalibrationCasebook casebook;
+
+    private CalibrationWorkbench? workbench;
+    private readonly List<CalibrationTag> tags = new();
+    private readonly List<CalibrationLogEntry> log = new();
+    private readonly List<CalibrationChatTurn> chat = new();
+    private DeltaSummary? latest;
+    private string? selected;
+    private string? compareA;
+    private string? compareB;
+    private int nextTag = 1;
+    private int nextLog = 1;
+
+    internal CalibrationService(ICalibrationStandCatalog catalog, IReadOnlyList<ICalibrationChatProvider> providers,
+        CalibrationSecrets secrets, CalibrationCasebook casebook)
+    {
+        this.catalog = catalog;
+        this.providers = providers;
+        this.secrets = secrets;
+        this.casebook = casebook;
+    }
+
+    /// <summary>
+    /// The real configuration: keys and the casebook folder from the server's own environment. The mock provider and the
+    /// loopback-only endpoint overrides exist only when <see cref="TestModeVariable"/> is set to <see cref="MockMode"/>.
+    /// </summary>
+    internal static CalibrationService FromEnvironment()
+    {
+        string? Env(string name) => Environment.GetEnvironmentVariable(name);
+        bool testMode = string.Equals(Env(TestModeVariable), MockMode, StringComparison.Ordinal);
+        string? anthropicKey = Env("ANTHROPIC_API_KEY");
+        string? openAiKey = Env("OPENAI_API_KEY");
+        var anthropicUrl = new Uri("https://api.anthropic.com/");
+        var openAiUrl = new Uri("https://api.openai.com/");
+        string? cliPath = Env("PATH");
+        if (testMode)
+        {
+            anthropicUrl = LoopbackOverride(Env("SITKAP1_CALIBRATION_TEST_ANTHROPIC_URL")) ?? anthropicUrl;
+            openAiUrl = LoopbackOverride(Env("SITKAP1_CALIBRATION_TEST_OPENAI_URL")) ?? openAiUrl;
+            if (Env("SITKAP1_CALIBRATION_TEST_CLI_PATH") is { } testPath) cliPath = testPath;
+        }
+        var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = !testMode })
+        {
+            Timeout = CalibrationChatLimits.Timeout,
+        };
+        var list = new List<ICalibrationChatProvider>
+        {
+            new AnthropicChatProvider(anthropicKey, anthropicUrl, http),
+            new OpenAiChatProvider(openAiKey, openAiUrl, http),
+            new ClaudeCliChatProvider(CalibrationExecutables.Find("claude", cliPath)),
+            new CodexCliChatProvider(CalibrationExecutables.Find("codex", cliPath)),
+        };
+        string? planted = testMode ? Env("SITKAP1_CALIBRATION_TEST_PLANTED_SECRET") : null;
+        if (testMode) list.Add(new MockChatProvider(planted));
+        var secrets = new CalibrationSecrets(new[] { anthropicKey, openAiKey, planted });
+        var casebook = new CalibrationCasebook(Env(CalibrationCasebook.FolderVariable), Env("HOME") ?? Env("USERPROFILE"));
+        return new CalibrationService(CalibrationStandCatalog.Default(), list.AsReadOnly(), secrets, casebook);
+    }
+
+    private static Uri? LoopbackOverride(string? text) =>
+        Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttp &&
+        IPAddress.TryParse(uri.Host, out var ip) && IPAddress.IsLoopback(ip) ? uri : null;
+
+    // ------------------------------------------------------------------------------------------------ stand
+
+    internal IReadOnlyList<CalibrationStandInfo> Stands()
+    {
+        lock (sync)
+            return catalog.Stands.Select(s => new CalibrationStandInfo(s.Id, s.Title, s.Description,
+                workbench?.Descriptor.Id == s.Id)).ToArray();
+    }
+
+    /// <summary>Loads a stand fresh (every mark cleared). Tags are kept only when the same stand is reloaded.</summary>
+    internal CalibrationStatePayload StartSession(string standId)
+    {
+        lock (sync)
+        {
+            var descriptor = catalog.Find(standId)
+                ?? throw new P1Refusal("CalibrationUnknownStand", "choose one of the listed calibration stands");
+            bool sameStand = workbench?.Descriptor.Id == descriptor.Id;
+            workbench = CalibrationWorkbench.Load(descriptor);
+            if (!sameStand)
+            {
+                tags.Clear();
+                nextTag = 1;
+            }
+            log.Clear();
+            latest = null;
+            selected = compareA = compareB = null;
+            return StateLocked();
+        }
+    }
+
+    internal CalibrationStatePayload State()
+    {
+        lock (sync) return StateLocked();
+    }
+
+    internal (DeltaSummary Delta, CalibrationStatePayload State) Mark(string action, string? treeId)
+    {
+        lock (sync)
+        {
+            var wb = Workbench();
+            var kind = action switch
+            {
+                "crop" => CalibrationMutationKind.Crop,
+                "habitat" => CalibrationMutationKind.Habitat,
+                "fell" => CalibrationMutationKind.PendingFell,
+                "clear" => CalibrationMutationKind.Clear,
+                "reset" => CalibrationMutationKind.Reset,
+                _ => throw new P1Refusal("CalibrationActionUnknown", "action must be crop, habitat, fell, clear or reset"),
+            };
+            if (kind != CalibrationMutationKind.Reset && string.IsNullOrEmpty(treeId))
+                throw new P1Refusal("CalibrationTreeRequired", "choose a tree first");
+            var delta = wb.EvaluateWithDelta(new CalibrationMutation(kind, kind == CalibrationMutationKind.Reset ? null : treeId));
+            latest = delta;
+            log.Insert(0, new CalibrationLogEntry(nextLog++, delta.Action, delta.Headline, delta.CropCandidatesBefore,
+                delta.CropCandidatesAfter, delta.HabitatCandidatesBefore, delta.HabitatCandidatesAfter, delta.ExtendStatusBefore,
+                delta.ExtendStatusAfter, delta.Entries.Count));
+            if (log.Count > MaxLog) log.RemoveRange(MaxLog, log.Count - MaxLog);
+            if (kind != CalibrationMutationKind.Reset) selected = wb.Current.Resolve(treeId!);
+            return (delta, StateLocked());
+        }
+    }
+
+    internal TreeExplanation Explain(string tree)
+    {
+        lock (sync)
+        {
+            var wb = Workbench();
+            var e = wb.ExplainTree(wb.Current.Resolve(tree));
+            selected = e.Facts.TreeId;
+            return e;
+        }
+    }
+
+    internal TreeComparison Compare(string a, string b)
+    {
+        lock (sync)
+        {
+            var wb = Workbench();
+            var c = wb.CompareTrees(wb.Current.Resolve(a), wb.Current.Resolve(b));
+            compareA = c.A.Facts.TreeId;
+            compareB = c.B.Facts.TreeId;
+            return c;
+        }
+    }
+
+    internal ExtendExplanation Extend()
+    {
+        lock (sync) return Workbench().ExplainExtendTreatment();
+    }
+
+    internal IReadOnlyList<CalibrationTag> AddTag(string treeId, string tag, string? note)
+    {
+        lock (sync)
+        {
+            var wb = Workbench();
+            if (!TagTexts.TryGetValue(tag, out string? text))
+                throw new P1Refusal("CalibrationTagUnknown", "tag must be should-be-crop, should-not-be-crop or should-be-habitat");
+            if (tags.Count >= MaxTags) throw new P1Refusal("CalibrationTagLimit", "this session already holds the maximum of 200 tags");
+            string id = wb.Current.Resolve(treeId);
+            string clean = CleanLine(note ?? "", MaxNoteChars);
+            tags.Add(new CalibrationTag(nextTag++, id, wb.Current.Label(id), tag, text, clean,
+                DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)));
+            return tags.ToArray();
+        }
+    }
+
+    internal IReadOnlyList<CalibrationTag> RemoveTag(int number)
+    {
+        lock (sync)
+        {
+            if (tags.RemoveAll(t => t.Number == number) == 0)
+                throw new P1Refusal("CalibrationTagMissing", "no tag has that number");
+            return tags.ToArray();
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ context and chat
+
+    internal CalibrationContextPayload ContextBundle()
+    {
+        lock (sync)
+        {
+            string context = ContextLocked();
+            string conversation = ConversationText(chat);
+            string bundle = "# CCF Silviculture Calibration Workbench — context bundle\n\n## Instructions for the assistant\n" +
+                CalibrationContext.Instructions + "\n\n" + context + "\n## Conversation so far\n" +
+                (conversation.Length == 0 ? "(none)\n" : conversation);
+            return new CalibrationContextPayload(CalibrationContext.Instructions, context, conversation, secrets.Scrub(bundle), LiveLocked());
+        }
+    }
+
+    internal CalibrationProvidersPayload Providers()
+    {
+        var infos = providers.Select(p => p.Describe()).ToArray();
+        return new CalibrationProvidersPayload(infos, infos.Any(i => i.Available), Fallback);
+    }
+
+    /// <summary>One chat turn: validated against the server's allow-list, the live context rebuilt, the reply scrubbed.</summary>
+    internal async Task<IReadOnlyList<CalibrationChatTurn>> ChatAsync(string providerId, string modelId, string message,
+        CancellationToken cancel)
+    {
+        var provider = providers.FirstOrDefault(p => p.Id == providerId)
+            ?? throw new P1Refusal("ChatProviderRefused", "choose one of the listed chat routes");
+        var info = provider.Describe();
+        if (!info.Available) throw new P1Refusal("ChatProviderUnavailable", info.Status);
+        if (!info.Models.Any(m => m.Id == modelId)) throw new P1Refusal("ChatModelRefused", "choose one of the listed models for this route");
+        string text = message.Trim();
+        if (text.Length == 0 || text.Length > MaxMessageChars)
+            throw new P1Refusal("ChatMessageInvalid", "a message must be 1-2000 characters");
+        if (!await chatGate.WaitAsync(0, cancel))
+            throw new P1Refusal("ChatBusy", "the assistant is still answering the previous message");
+        try
+        {
+            string context;
+            List<CalibrationChatTurn> turns;
+            lock (sync)
+            {
+                Workbench();
+                context = ContextLocked();
+                turns = chat.Append(new CalibrationChatTurn("user", text)).ToList();
+            }
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            timeout.CancelAfter(CalibrationChatLimits.Timeout);
+            string reply;
+            try
+            {
+                reply = await provider.SendAsync(modelId, CalibrationContext.Instructions, context, turns, timeout.Token);
+            }
+            catch (CalibrationChatException failure)
+            {
+                throw new P1Refusal("ChatFailed", secrets.Scrub(failure.Message));
+            }
+            catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
+            {
+                throw new P1Refusal("ChatFailed", "The model did not answer in time.");
+            }
+            catch (Exception fault) when (fault is HttpRequestException or IOException or JsonException or InvalidOperationException)
+            {
+                // Never pass a provider's own message through: it may quote the request.
+                throw new P1Refusal("ChatFailed", "The chat route could not be reached (" + fault.GetType().Name + ").");
+            }
+            reply = secrets.Scrub(reply);
+            if (reply.Length > CalibrationChatLimits.MaxReplyChars) reply = reply[..CalibrationChatLimits.MaxReplyChars] + " …";
+            lock (sync)
+            {
+                chat.Add(new CalibrationChatTurn("user", text));
+                chat.Add(new CalibrationChatTurn("assistant", reply));
+                if (chat.Count > MaxChatTurns) chat.RemoveRange(0, chat.Count - MaxChatTurns);
+                return chat.ToArray();
+            }
+        }
+        finally
+        {
+            chatGate.Release();
+        }
+    }
+
+    internal void ClearChat()
+    {
+        lock (sync) chat.Clear();
+    }
+
+    // ------------------------------------------------------------------------------------------------ casebook
+
+    internal CalibrationCasebookResult SaveCasebook(string? note)
+    {
+        string json, markdown;
+        DateTime now = DateTime.UtcNow;
+        lock (sync)
+        {
+            var wb = Workbench();
+            var eval = wb.Current;
+            string clean = CleanLine(note ?? "", 500);
+            TreeExplanation? sel = selected is not null && eval.IsLiving(selected) ? wb.ExplainTree(selected) : null;
+            TreeComparison? cmp = compareA is not null && compareB is not null && eval.IsLiving(compareA) && eval.IsLiving(compareB)
+                ? wb.CompareTrees(compareA, compareB) : null;
+            var extend = wb.ExplainExtendTreatment();
+            string Labels(IEnumerable<string> ids) => string.Join(", ", ids.Order(StringComparer.Ordinal).Select(eval.Label));
+            var record = new
+            {
+                schema = "ccf-calibration-casebook-v1",
+                savedUtc = now.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
+                stand = new { id = wb.Descriptor.Id, title = wb.Descriptor.Title, livingStems = eval.Raw.LivingCount },
+                note = clean,
+                marks = new
+                {
+                    crop = eval.CropMarks.Order(StringComparer.Ordinal).Select(id => new { treeId = id, name = eval.Label(id) }),
+                    habitat = eval.HabitatMarks.Order(StringComparer.Ordinal).Select(id => new { treeId = id, name = eval.Label(id) }),
+                    pendingFell = eval.PendingFells.Order(StringComparer.Ordinal).Select(id => new { treeId = id, name = eval.Label(id) }),
+                },
+                candidates = new
+                {
+                    crop = eval.CropCandidateIds.Select(eval.Label),
+                    habitat = eval.HabitatCandidateIds.Select(eval.Label),
+                },
+                tags,
+                changeLog = log,
+                latestChange = latest,
+                selectedTree = sel,
+                comparison = cmp,
+                extendTreatment = extend,
+                chat,
+            };
+            json = secrets.Scrub(JsonSerializer.Serialize(record, CasebookJson));
+
+            var md = new StringBuilder();
+            md.AppendLine("# Calibration casebook — " + wb.Descriptor.Title);
+            md.AppendLine();
+            md.AppendLine("Saved " + record.savedUtc + " by the CCF Silviculture Calibration Workbench (in-memory test stand; the game and saves were not changed).");
+            md.AppendLine();
+            if (clean.Length > 0) md.AppendLine("> Note: " + clean).AppendLine();
+            md.AppendLine("## Marks");
+            md.AppendLine("- Crop Trees: " + Or(Labels(eval.CropMarks)));
+            md.AppendLine("- Habitat Trees: " + Or(Labels(eval.HabitatMarks)));
+            md.AppendLine("- Pending Fell: " + Or(Labels(eval.PendingFells)));
+            md.AppendLine(F($"- Crop candidates now: {eval.CropCandidateIds.Count}; Habitat candidates now: {eval.HabitatCandidateIds.Count}"));
+            md.AppendLine();
+            md.AppendLine("## Owner tags");
+            if (tags.Count == 0) md.AppendLine("(none)");
+            foreach (var t in tags) md.AppendLine(F($"- #{t.Number} {t.Label}: {t.TagText}") + (t.Note.Length > 0 ? " — " + t.Note : ""));
+            md.AppendLine();
+            md.AppendLine("## What changed (newest first)");
+            if (log.Count == 0) md.AppendLine("(no changes)");
+            foreach (var l in log) md.AppendLine(F($"- {l.Number}. {l.Action}: {l.Headline}"));
+            if (sel is not null)
+            {
+                md.AppendLine().AppendLine("## Selected tree " + sel.Facts.Label);
+                var block = new StringBuilder();
+                CalibrationContext.AppendTree(block, sel);
+                md.Append(block);
+            }
+            if (cmp is not null)
+            {
+                md.AppendLine().AppendLine("## Comparison " + cmp.A.Facts.Label + " vs " + cmp.B.Facts.Label);
+                md.AppendLine("| Metric | " + cmp.A.Facts.Label + " | " + cmp.B.Facts.Label + " |").AppendLine("|---|---|---|");
+                foreach (var r in cmp.Rows) md.AppendLine("| " + Cell(r.Metric) + " | " + Cell(r.A) + " | " + Cell(r.B) + " |");
+                md.AppendLine().AppendLine("- Crop: " + cmp.Crop.Summary).AppendLine("- Habitat: " + cmp.Habitat.Summary);
+            }
+            md.AppendLine().AppendLine("## Extend Treatment (" + extend.SourceLabel + " to " + extend.TargetLabel + ")");
+            md.AppendLine(extend.Status + ": " + extend.StatusMessage);
+            foreach (var p in extend.Proposals) md.AppendLine("- " + p.Kind + " " + p.Label + ": " + p.Reason);
+            if (chat.Count > 0)
+            {
+                md.AppendLine().AppendLine("## Chat");
+                foreach (var turn in chat) md.AppendLine("**" + (turn.Role == "user" ? "Owner" : "Assistant") + ":** " + turn.Text).AppendLine();
+            }
+            markdown = secrets.Scrub(md.ToString());
+        }
+        return casebook.Write(json, markdown, now);
+    }
+
+    // ------------------------------------------------------------------------------------------------ helpers
+
+    private CalibrationWorkbench Workbench()
+    {
+        workbench ??= CalibrationWorkbench.Load(catalog.Stands[0]);
+        return workbench;
+    }
+
+    private CalibrationStatePayload StateLocked()
+    {
+        var wb = Workbench();
+        if (selected is not null && !wb.Current.IsLiving(selected)) selected = null;
+        return new CalibrationStatePayload(wb.Snapshot(), wb.ExplainExtendTreatment(), latest, log.ToArray(), tags.ToArray(),
+            selected, compareA, compareB, LiveLocked(), casebook.DisplayFolder, chat.ToArray());
+    }
+
+    private string ContextLocked() =>
+        secrets.Scrub(CalibrationContext.Build(Workbench(), tags, latest, selected, compareA, compareB));
+
+    private CalibrationLiveContext LiveLocked()
+    {
+        var wb = Workbench();
+        var eval = wb.Current;
+        string? Name(string? id) => id is not null && eval.IsLiving(id) ? eval.Label(id) : null;
+        string? compare = Name(compareA) is { } a && Name(compareB) is { } b ? a + " vs " + b : null;
+        return new CalibrationLiveContext(wb.Descriptor.Id, wb.Descriptor.Title, Name(selected), compare, latest?.Headline,
+            tags.Count, eval.CropMarks.Count, eval.HabitatMarks.Count, eval.PendingFells.Count, chat.Count, eval.ExtendStatusText);
+    }
+
+    private static string ConversationText(IEnumerable<CalibrationChatTurn> turns)
+    {
+        var text = new StringBuilder();
+        foreach (var t in turns) text.Append(t.Role == "user" ? "Owner: " : "Assistant: ").Append(t.Text).Append("\n\n");
+        return text.ToString();
+    }
+
+    /// <summary>One line of plain text: control characters and line breaks become spaces, then the length is capped.</summary>
+    internal static string CleanLine(string text, int max)
+    {
+        var chars = text.Select(ch => char.IsControl(ch) ? ' ' : ch).ToArray();
+        string clean = new string(chars).Trim();
+        return clean.Length <= max ? clean : clean[..max];
+    }
+
+    private static string Or(string text) => text.Length == 0 ? "(none)" : text;
+
+    private static string Cell(string text) => text.Replace("|", "/", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal);
+
+    private static string F(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
+}
