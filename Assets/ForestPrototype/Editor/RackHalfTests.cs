@@ -322,6 +322,11 @@ public sealed class RackHalfTests
         for (int i = 1; i <= 4; i++) rack.Release("S" + i);
         var report = rack.Report();
         Assert.That(report.Complete, Is.True);
+        // Repair round (N-3): the optional second-half Habitat Tree is asked for first, once.
+        Assert.That(Guide(tutorial, rack).Step, Is.EqualTo(RackStep.HalfHabitat));
+        rack.Mark("X1", "HabitatTree");
+        report = rack.Report();
+        Assert.That(report.Complete && report.HalfHabitat, Is.True);
         var guide = Guide(tutorial, rack);
         Assert.That(guide.Step, Is.EqualTo(RackStep.Tablet));
         Assert.That(guide.Ready, Is.True, "the guide and the Woodland Map agree the half is done");
@@ -331,9 +336,32 @@ public sealed class RackHalfTests
         tutorial.ObserveTablet(report.Complete, raised: true);
         Assert.That(tutorial.Step(report, raised: false), Is.EqualTo(RackStep.Tablet), "raising alone is not the job");
         tutorial.ObserveTabletPick(raised: true, insideSection: true);
-        // The tablet was raised with the marks done, so the extra Habitat Tree request is skipped.
         Assert.That(tutorial.Step(report, raised: false), Is.EqualTo(RackStep.Review));
         Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.Review, true, true), Does.Contain(RackCoach.ReturnLabel));
+    }
+
+    // Repair round (N-3): a player who marks the whole half before the tablet job is still asked once
+    // for a second-half Habitat Tree, before the tablet check, as on the walk before this round. It
+    // stays optional: raising the tablet moves on, and it never comes back to block the return.
+    [Test]
+    public void AFinisherIsAskedOnceForTheHalfHabitatTreeBeforeTheTabletCheck()
+    {
+        var rack = new Rack();
+        var tutorial = new RackTutorial();
+        for (int i = 1; i <= 4; i++) rack.Release("S" + i);
+        var report = rack.Report();
+        Assert.That(report.Complete && report.HabitatAvailable && !report.HalfHabitat && report.Changed > 0, Is.True);
+        var guide = Guide(tutorial, rack);
+        Assert.That(guide.Step, Is.EqualTo(RackStep.HalfHabitat), "asked for before the tablet check");
+        Assert.That(guide.Copy, Does.Contain("press T"), "and told how to go on without it");
+        Assert.That(RackWalkHud.ObjectiveLine(true, guide.Step, true, guide.Ready), Does.Not.Contain("Return").And.Not.Contain("Esc"));
+        // Raising the tablet skips the request and goes to the check; the return follows the pick.
+        tutorial.ObserveTablet(report.Complete, raised: true);
+        Assert.That(tutorial.Step(report, raised: true), Is.EqualTo(RackStep.TabletInspect));
+        Assert.That(tutorial.Step(report, raised: false), Is.EqualTo(RackStep.Tablet), "lowered without a pick: the check, never the request again");
+        tutorial.ObserveTabletPick(raised: true, insideSection: true);
+        Assert.That(tutorial.Step(report, raised: true), Is.EqualTo(RackStep.Review));
+        Assert.That(tutorial.Step(report, raised: false), Is.EqualTo(RackStep.Review));
     }
 
     [Test]
@@ -355,13 +383,16 @@ public sealed class RackHalfTests
 
     // Deliberate change (round 3): the "[M] Show me more" note is gone. M now folds and opens the
     // guide panel, and the panel never takes an Esc. This replaces MTogglesTheNoteAndEscClosesItBeforePausing.
+    // Repair round (B-1): M works on walks without a lesson too; it used to do nothing there.
     [Test]
     public void MTogglesThePanelAndEscNeverStopsAtIt()
     {
         var display = new RackDisplay();
         Assert.That(display.Collapsed, Is.False, "open by default");
-        Assert.That(RackKeys.TogglePanel(display, teaching: false), Is.False);
-        Assert.That(display.Collapsed, Is.False, "no lesson, nothing to fold");
+        Assert.That(RackKeys.TogglePanel(display, teaching: false), Is.True);
+        Assert.That(display.Collapsed, Is.True, "no lesson: M still folds the panel");
+        Assert.That(RackKeys.TogglePanel(display, teaching: false), Is.True);
+        Assert.That(display.Collapsed, Is.False, "and opens it again");
         Assert.That(RackKeys.TogglePanel(display, teaching: true), Is.True);
         Assert.That(display.Collapsed, Is.True);
         Assert.That(RackKeys.TogglePanel(display, teaching: true), Is.True);

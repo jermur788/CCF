@@ -315,25 +315,29 @@ internal sealed class RackWalkHud : IRackHudView
         };
 
     // The drawing's captions; the competitor drawing has the ring key instead.
-    internal static (string left, string right) Captions(RackDiagram diagram) => diagram switch {
+    // ready: the half already passes, so the tablet is a final check rather than a plan.
+    internal static (string left, string right) Captions(RackDiagram diagram, bool ready = false) => diagram switch {
         RackDiagram.CropForm => ("Keep: straight stem, full crown", "Pass over: forked, poor stem"),
         RackDiagram.Habitat => ("Holes, cracks, dead limbs", "Heavy side branches"),
-        RackDiagram.HalfMap => ("North: first half, marked", "Dashed: still to mark"),
+        RackDiagram.HalfMap => ("North: first half, marked", ready ? "Dashed: the half you finished" : "Dashed: still to mark"),
         _ => ("", "")
     };
 
     void Guide(in RackHudState s)
     {
         bool inspecting = s.Page == RackPage.Inspect && !s.Raised;
-        Visible(guide, !inspecting);
+        Visible(guide, !inspecting && RackKeys.GuideShown(s.Hud, s.Teaching));
         guide.EnableInClassList("guide-raised", s.Raised);
-        // Folded, the panel is a slim pill at the top left that says how to open it again.
-        bool folded = s.Collapsed && s.Teaching;
+        // Folded, the panel is a slim pill at the top left that says how to open it again. Every
+        // walk can fold it, with or without a lesson.
+        bool folded = s.Collapsed;
         guide.EnableInClassList("guide-collapsed", folded);
-        guideHeading.text = !s.Marking ? "READ ONLY" : s.Step == RackStep.Free ? "FREE MARKING" :
+        // The floating notice is hidden while the tablet is up, so the folded pill carries it then.
+        string raisedNotice = s.Raised ? s.Notice : null;
+        guideHeading.text = folded ? raisedNotice ?? "" : !s.Marking ? "READ ONLY" : s.Step == RackStep.Free ? "FREE MARKING" :
             s.Replicate ? $"FINISH RACK {s.Occupied + 1}" : "YOUR FIRST TREES";
-        Visible(guideHeading, !folded);
-        Visible(fold, s.Teaching);
+        guideHeading.EnableInClassList("guide-pill-notice", folded && raisedNotice != null);
+        Visible(guideHeading, !folded || raisedNotice != null);
         fold.text = folded ? ShowGuide : HideGuide;
         Visible(guideBody, !folded);
         Visible(checklist, s.Marking);
@@ -356,7 +360,7 @@ internal sealed class RackWalkHud : IRackHudView
         // Raised, the tablet needs the room: the drawing steps aside and the words stay.
         bool art = g.Diagram != RackDiagram.None && !s.Raised;
         Visible(guideArt, art);
-        var (left, right) = Captions(g.Diagram);
+        var (left, right) = Captions(g.Diagram, g.Ready);
         Visible(artCaptions, art && left != "");
         captionLeft.text = left;
         captionRight.text = right;
@@ -365,9 +369,7 @@ internal sealed class RackWalkHud : IRackHudView
         guideCopy.text = g.Copy ?? "";
         guideHow.text = g.How ?? "";
         Visible(guideHow, !string.IsNullOrEmpty(g.How));
-        // A mark that landed on the lesson tree with the wrong colour says how to put it right.
-        string feedback = s.Page == RackPage.Correct && s.LessonTree != null && s.Step == RackStep.Crop
-            ? RecoveryText(s.LessonTree, s.LessonMark) : null;
+        string feedback = Feedback(s);
         guideFeedback.text = feedback ?? "";
         Visible(guideFeedback, feedback != null);
         guideHint.text = s.Raised ? (s.Step == RackStep.TabletInspect ? "T   Lower the tablet when you have found the half" :
@@ -376,6 +378,15 @@ internal sealed class RackWalkHud : IRackHudView
             s.Step is RackStep.Review ? "Draft only   ·   No trees cut" :
             s.Marking ? "Draft only   ·   Nothing is cut until the plan is approved" : "Tab   Free cursor";
     }
+
+    // The panel's feedback line. While the tablet is up the floating notice box is hidden behind
+    // it, so a notice then (such as a tablet click outside the dashed outline) is written here, where
+    // the tablet never reaches. A mark that landed on the lesson tree with the wrong colour says how
+    // to put it right.
+    internal static string Feedback(in RackHudState s) =>
+        s.Raised ? s.Notice :
+        s.Page == RackPage.Correct && s.LessonTree != null && s.Step == RackStep.Crop
+            ? RecoveryText(s.LessonTree, s.LessonMark) : null;
 
     internal static string RecoveryText(string tree, string badge)
     {

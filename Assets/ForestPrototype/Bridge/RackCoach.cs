@@ -154,6 +154,11 @@ internal static class RackCoach
                         "Before you mark, get your bearings in Rack 1. The Field Tablet shows the rack from above: the first half " +
                         "already carries your Woodland Map marks, and the half still to finish is outlined in dashed gold." + notes);
             case RackStep.TabletInspect:
+                if (ready)
+                    return ("Check the half you finished",
+                        "North is up and the gold arrow is you. Blue halos are Crop Trees, white triangles Habitat Trees and orange slashes " +
+                        "the planned removals. The dashed gold outline is the half you have just marked. Click a tree inside it to check " +
+                        "its marks before you go back. Nothing is cut until you approve the plan.");
                 return ("Find the half still to mark",
                     "North is up and the gold arrow is you. Blue halos are Crop Trees, white triangles Habitat Trees and orange slashes " +
                     "the planned removals. The dashed gold outline is the second half. Click a tree inside it to check its status, " +
