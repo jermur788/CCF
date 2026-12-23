@@ -6,9 +6,80 @@
 | --- | --- |
 | Base | `1eb21b82617ad2838fe07c381aa5549f7c756dc4` (`origin/integration/2d-sim`, Terrain Elevation Grid Engine Part 1) |
 | Feature branch | `feat/multi-2d-terrain-contours-v1` |
-| Gates | every check below was run at the last code commit `c813223ad3038aed8c167abd6552099ca85722d2` (this file was committed after it) |
+| Gates | first round: every check below was run at `c813223ad3038aed8c167abd6552099ca85722d2`. Repair 1: every check was rerun at its last code commit `d77bf6cfd` (see Repair 1; this file was committed after it) |
 | Toolchain | .NET SDK 8.0.133 (lab `global.json`), Node 22 (`NODE_OPTIONS=--no-warnings`), system Chromium headless through raw CDP |
 | `.p0ref` | `SitkaLab.Core.dll` sha256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3`, unchanged, not committed |
+
+## Repair 1 (review on `612e327b`: NEEDS CHANGES, three blocking findings)
+
+Each finding was reproduced first, then the same reproduction was run again after the fix. All runs below are at 1280x720 unless stated.
+
+| Finding | Before | After |
+| --- | --- | --- |
+| **B1** contour labels overlap on screen | Old placement code, measured with the new driver: at the review's camera settings (target (30, 6, 40), zoom 0.45; polar 76° azimuth 180°, polar 76° azimuth 112°, polar 55° azimuth 22°, and overhead) the drawn labels overlap each other (up to 5 pairs) and cover rack distance badges (up to 10 hits at azimuth 112°). 5 checks FAIL | Same camera settings: 0 label pairs, 0 badge hits, nothing cut by the view edge; 15 labels hidden for collision across the four settings. Ordinary angled and overhead framing still show all 5 labels. Hidden labels return when there is room. No label flips during a slow orbit. Contours OFF stays off as the camera moves |
+| **B2** H-03 misses a relative third consumer | Old H-03 with the review's `src/Core/Extra.cs` (`Terrain.TerrainContourIntervals.ForRelief(12)`, compiles in Core): H-03 PASS, terrain 71/71 | New H-03 with the same file: H-03 FAIL naming `src/Core/Extra.cs`, terrain 71/72. File removed: 72/72 |
+| **B3** browser gate passes with every contour removed | The first-round driver with the review's mutation (`rootGroup.add(terrainContours.group); terrainContours.group.clear();`): PASS 41/41 | New driver, `empty-group` mutation: FAIL 50 passed / 7 failed (live layer, pixel change, toggle, overhead and label checks) |
+
+What changed:
+- **B1, display only (`map/view25d/terrain.js`, `geometry.js`).**
+  - After the badges are placed on every camera change, each contour label is shown only when its whole screen rectangle is inside the view and at least 3 px clear of every badge shown that frame. Badges always win; they include the rack distance ruler and tree marks.
+  - Labels already showing are placed first, and a hidden label needs 6 px more room before it returns. This stops flicker.
+  - The Contours toggle still hides the whole group.
+- **B2 (`tests/Core/Terrain/HygieneTests.cs`).**
+  - H-03 now blanks comments and string text, keeping code in interpolation holes. It then flags:
+    - any identifier naming a terrain module type, with the list read from the compiled module so new types are covered;
+    - the namespace as `[global::][SitkaP1.]Core.Terrain`;
+    - relative `using Terrain` directives.
+  - The exact two-file allow-list is unchanged. H-03b keeps the review's example and other forms that must be caught (using, static using, aliases, global using, relative and global qualification, bare and generic types, interpolation holes, verbatim identifiers). It also keeps comments, doc `cref`s, regular, verbatim, raw and interpolated string text, and look-alike names (`WoodlandTerrainChoice`, `view.Terrain`, `TerrainBlockKey`), which must not be flagged.
+- **B3 (`map/view25d/adapter.js` diagnostics, read-only; driver).**
+  - `contours.live` walks the real contour group. It reports line meshes (drawable triangles, opacity, drawn, in view) and label sprites (texture, drawn, in view, and a screen rectangle measured from the sprite itself).
+  - `probeTerrainSeating` ray-casts the drawn floor (visible ground and relief-skin meshes) under up to 160 live trunk instances.
+  - The angled, toggle and overhead checks now require live line meshes, drawn textured labels and a rendered-pixel change between Contours OFF and ON (canvas read right after each synchronous redraw).
+  - The same weakness was in the seating checks: they used build-time reports, and one passed vacuously when no relief-skin rack existed. They are replaced by live checks: trunks on the drawn floor (worst 4.2 mm), trunks at engine heights (worst 0 mm), and varied drawn heights.
+- **New driver check:** toggling Contours OFF and ON while the Work Plan holds an unapproved, non-empty draft leaves that draft, the approval state, plan revision, competitor drafts and selection unchanged.
+- **New mutations:**
+  - `empty-group`, `no-lines`, `no-labels` (next to the detached-group `no-contours`);
+  - `sunk-ground` (drawn floor lowered 0.5 m);
+  - `no-declutter` and `badges-ignored` (B1).
+
+  `TERRAIN_VERBOSE=1` prints the measured detail of passing checks.
+
+Repair 1 checks, all at `d77bf6cfd`:
+
+| Check | Result |
+| --- | --- |
+| `dotnet build MultiRackSitkaP1Lab.sln` | 0 warnings, 0 errors |
+| `dotnet build src/Ui/SitkaP1.Ui.csproj` | 0 warnings, 0 errors |
+| Terrain tests | 72/72 (H-03 rewritten, H-03b added) |
+| Core.Tests | 543/543, 0 failed, zero drift |
+| Phase1.Save.Tests | 130/130 |
+| CustomWoodlandBuilder suite | 46/46 |
+| `node build/2d-gate/module-graph.mjs` | PASS, 52 modules |
+| `drive-terrain-contours.mjs --sizes 1920x1080` | PASS, 57 passed / 0 failed |
+| `drive-terrain-contours.mjs --sizes 1280x720` | PASS, 57 passed / 0 failed |
+| `.p0ref` SHA-256 | `9a99f781…34b3`, unchanged |
+
+Mutations, each run against `d77bf6cfd` with its patch logged as applied:
+
+| Mutation | Result |
+| --- | --- |
+| `no-contours` (detached group) | FAIL, 43 passed / 23 failed |
+| `empty-group` (group attached, empty) | FAIL, 50 / 7 |
+| `no-lines` | FAIL, 54 / 3 |
+| `no-labels` | FAIL, 52 / 5 |
+| `flat-ground` | FAIL, 17 / 20 |
+| `sunk-ground` | FAIL, 56 / 1 (live floor seating) |
+| `toggle-moves-camera` | FAIL, 55 / 2 |
+| `no-selector` | FAIL, 55 / 2 |
+| `pick-through-hills` | FAIL, 54 / 2 |
+| `no-declutter` | FAIL, 52 / 5; at 1920x1080 FAIL, 54 / 3 |
+| `badges-ignored` | FAIL, 53 / 4 |
+
+Repair 1 limits:
+- At the very smallest zoom the whole woodland is only a few badge-widths across. Labels then give way entirely, for example 0 labels at polar 76° azimuth 112°, where five ruler badges fill the stand. They return as soon as the player zooms in.
+- Labels avoid each other and the WebGL badges. They do not avoid HTML panels over the map (minimap, tool pills); a label under a panel is covered by it, as before.
+- Competitor rank badges expose no screen rectangles, so labels do not give way to them. They float above crowns, well above ground labels.
+- The flicker check covers a slow orbit (8 one-degree steps, at most one change per label); fast camera flights were not measured.
 
 ## What the player can do
 
@@ -137,6 +208,7 @@ In `/tmp/ccf-terrain-contours-verify/`:
 - `1280x720-contours-toggled-off.png`
 
 Also produced:
+- `1920x1080-labels-zoomed-out-low.png` and `1280x720-labels-zoomed-out-low.png` (Repair 1: the review's low orbit at azimuth 180°, zoom 0.45, labels clear of each other and the ruler)
 - `1920x1080-angled-default-crowns.png`
 - `1920x1080-low-angle-slope.png`
 
