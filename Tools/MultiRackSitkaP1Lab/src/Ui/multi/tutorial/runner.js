@@ -1012,6 +1012,8 @@ function renderStepCard(lesson, entry, step, snapshot) {
     if (step.progress?.kind === 'rackHalf' && stepStatus(lesson, step, snapshot) === 'waiting') {
       const counter = renderProgress(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
       if (counter) card.append(counter);
+      // Step 5's finish button sits right under its counter so it is in view without scrolling the card.
+      if (step.confirmWhenReady) card.append(...confirmRow(lesson, step));
     }
     if (step.fastRhythm) card.append(renderFastRhythm(step.fastRhythm));
     if (step.releaseExample && ui.exampleRead?.key === rootKey() && ui.exampleRead?.example) card.append(exampleGuide(ui.exampleRead.example, step.id === 'mark'));
@@ -1077,7 +1079,6 @@ function renderStepCard(lesson, entry, step, snapshot) {
       const status = stepStatus(lesson, step, snapshot);
       const text = status === 'starter' ? CHROME.starterNeeded : status === 'uncheckable' ? CHROME.cannotCheck : CHROME.waiting;
       if (!step.holdInspection || !ui.inspectionVisit) card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': status, role: 'status' }, text));
-      if (step.confirmWhenReady && status === 'waiting') card.append(...confirmRow(lesson, step));
       if (step.secondHalfAfterWalk && status === 'waiting' && !rack1SecondHalfOpen(entry, step, snapshot.view)) {
         const instead = el('button', { type: 'button', class: 'link-button small-link', id: 'tutorial-map-instead',
           'data-focus-key': 'tutorial-map-instead' }, step.mapInsteadLabel);
