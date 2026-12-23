@@ -17,7 +17,7 @@ Executed by Claude Opus 5.5 (high) as Primary Builder. Unity stays a display and
   - every marked Crop Tree living.
 
   The guide names what is missing: an unpaired Crop Tree, a mark in the wrong half, a fell that frees no tree, or a cleared Habitat Tree.
-- **Returning walks.** A returning walk in the same step keeps the first walk's starting marks: one PlayerPrefs record of tree IDs, keyed by session, area and objective. This matches the map's baseline.
+- **Returning walks.** A returning walk in the same step keeps the first walk's starting marks: one PlayerPrefs record of tree IDs, keyed by session, area and objective. This matches the map's baseline only when nothing was marked on the Woodland Map between the start of the step and the first 3D walk (see N-1 under known limits).
 - **Rival re-reads.** A new Crop Tree's ranked rivals are read again through the existing rack-snapshot route. They are kept only while the fence still matches.
 - **Second-half Habitat Tree.** Asked for once, never required (2D does not require it either).
 - **Tablet sequence.**
@@ -143,11 +143,75 @@ After the coordinator's check of `c3f2762db`:
 
 ## Assumptions and known limits
 
-- 2D marks made between the start of the walk-mark step and the first 3D walk are not in the 3D baseline: the 3D walk can only record the marks it sees at its own start. The 2D page keeps its own baseline, so the Woodland Map is still right; only the 3D guide could count such a mark as old.
+- **N-1 (independent review), not fixed.** Marks made on the Woodland Map between the start of the walk-mark step and the first 3D walk are not counted as new in 3D. The 3D start is recorded at the step's first walk, and the map's start when the step begins.
+  - The review reproduced it: one Crop Tree and its rival marked on the 2D page showed "1 of 4" there and "0/4" in 3D.
+  - The player is over-asked, never trapped: the map accepts the work and advances on return.
+  - A full fix needs the step's starting marks from the 2D side, which is a bridge change.
 - The 2D page's own text still says "Return to Management" (2D was out of scope).
 - The tablet map shows marks and ranked rivals, but not the Woodland Map's Crop or Habitat Candidates: `RackMapSummary` carries no candidate field, and adding one would change the bridge contract. The floor rings still show the candidates.
 - Pan is clamped by the rack bounds at the current zoom, as at base. When the map is wider than the rack (for example sideways at ×4), up to a few metres of dark margin can show beside the rack.
-- **Observation, not changed.** A 3D walk opened while the Woodland Map is already at draft review gets `tutorialStage=replicate` but no objective targets. The 3D guide then falls back to its own counts and asks for "another Crop Tree". This is the same in the base build. The map itself is not blocked.
+- **N-2 (independent review), fixed in the repair round.** A 3D walk opened after the second-half step has passed gets `tutorialStage=replicate` but no objective. It used to fall back to one Crop, one Habitat and two Competitors under "FINISH RACK 1 · Choose another Crop Tree". It now shows the free-marking guide, with no targets and no section outline (`RackStand.GuideTargets`).
+- **N-3 (independent review), not fixed.** If a rival re-read misses because the fence moved, it is retried only after the next mark (`RackSession.cs`). Until then the guide says the Woodland Map is still ranking. Found by reading, not seen in play.
+- **N-4 (independent review), not fixed.** `M` always opens the Crop Tree note, even when the guide is about rivals or Habitat Trees. Pressed while the tablet is raised, it changes the note unseen, and the note is open when the tablet is lowered.
+
+## Repair round (independent review of `94f74aed7`)
+
+- **B-1, fixed.** The top bar said "Draft ready · Esc → Return to Woodland Map" as soon as the marks were done. That offered "tablet or return" while the card said "Press [T] to open your Field Tablet", during prompt B, and in the second half while the card still asked for a Habitat Tree.
+  - The bar now follows the guide's step (`RackWalkHud.ObjectiveLine`):
+
+    | Step | Bar |
+    |---|---|
+    | HalfHabitat | "Draft ready · Keep a Habitat Tree in this half too" |
+    | Tablet | "Draft ready · Press T to open your Field Tablet" |
+    | TabletInspect | "Draft ready · Check your marks on the tablet" |
+    | Review | "Draft ready · Esc → Return to Woodland Map" |
+    | Free marking | "Mark trees · Draft only" |
+
+    Unfinished steps keep "Finish the second half" or "Mark trees".
+  - Other walk text was searched for any invitation to return before Review: the cards, hints, notices, the minimal-sight HUD, the raised-tablet text, the `R` HUD modes and the collapsed guide. Only the permanent key legends mention Esc ("Esc Return to Woodland Map" in the controls, the minimal-sight keys and the pause menu), and they stay, so the player can always leave. The look-only welcome card ("Press Esc and choose Return to Woodland Map when you're ready") only appears on look-only walks, which have no marking sequence.
+- **N-2, fixed** (see known limits).
+- **Reproduced first.** The new tests `TheTopBarOffersTheReturnOnlyAfterTheTabletCheck` (opening and second-half walks) and `AWalkAfterTheStepHasPassedIsFreeMarking` failed on the old behaviour (commit `6d77ba868`, 190/193):
+  - the bar at HalfHabitat read "Draft ready · Esc → Return to Woodland Map";
+  - a replicate walk without an objective got targets: "Expected null but was RackCounts".
+
+  They pass after the fix (`ce2c56867`, 193/193, 0 new compiler warnings).
+- **Each new rule has a failing mutant.** Each line was broken in the built code, the suite was run, and the file was restored. Runs F and G each carried two mutants in different files:
+  - the bar test reads only `ObjectiveLine`;
+  - the free-walk test reads `GuideTargets` and checks only the bar at the Free step.
+
+  So each failure below belongs to one mutant. No other test failed.
+
+  | Mutant | Rule broken | Failed |
+  |---|---|---|
+  | R1 (run F) | Tablet step offers "Esc → Return to Woodland Map" | `TheTopBarOffersTheReturnOnlyAfterTheTabletCheck` (both cases) |
+  | R2 (run G) | Review loses the return offer | `TheTopBarOffersTheReturnOnlyAfterTheTabletCheck` (both cases) |
+  | R3 (run H) | HalfHabitat offers the return | `TheTopBarOffersTheReturnOnlyAfterTheTabletCheck` (both cases) |
+  | N1 (run F) | the old (1, 1, 2) fallback for every walk without an objective | `AWalkAfterTheStepHasPassedIsFreeMarking` |
+  | N2 (run G) | no fallback, even for a pocket walk | `AWalkAfterTheStepHasPassedIsFreeMarking` |
+
+- **Build L10** (`ce2c568`, clean detached checkout): exit 0, 0 C# errors, 52 warning files, none new against base L01.
+- **Linux Player, L10, 0 exceptions and 0 fatal in all 9 runs.** For each sequence below, the step's first walk recorded the half baseline (`w1920r`, `w1280r`, `w1920s`). The next walk reused that configuration, and the controller left Tree 21 without a rival and no Habitat Tree in the second half.
+  1. Prompt B "Give Rack 1 · Tree 21 room to grow", with the bar "Finish the second half · Draft only".
+  2. X on Tree 26 (rank 1). The half passed. The card and bar both read "Keep a Habitat Tree in this half too", with no return offer.
+  3. H on Tree 36 (the only free Habitat Candidate, reached via a waypoint). Each step's bar agreed with its card:
+     - A: "Press T to open your Field Tablet";
+     - T, then B: "Check your marks on the tablet";
+     - C: "Esc → Return to Woodland Map", with the tablet raised and lowered.
+  4. Esc → Return to Woodland Map. The real 2D page advanced to **draft-review**.
+  5. **N-2.** One more walk with the same configuration. The guide showed FREE MARKING, "Mark as you choose", Crop 0 / Habitat 0 / Fell 0. There was no second-half outline on the minimap, and the bar read "Mark trees · Draft only". The 2D page stayed at draft-review.
+
+  The first 1920 sequence (`c1920`, controller cJ) passed B but captured it too late: by the screenshot the tablet had been raised 4.5 s and showed C. The 1280 run (`c1280`) used a shorter wait and captured B. A second 1920 sequence (`c1920s`, fresh controller cL) then captured the full A, B and C set. The shots listed below come from `c1920s` and `c1280`.
+- **Screenshots (repair round, inspected).** In `evidence/final/`, at 1920 and at 1280:
+  - `{1920,1280}-repair-half-rival-bar`, `-half-habitat-bar`, `-half-habitat-target-in-reach`;
+  - `-repair-prompt-A`, `-prompt-B-tablet`, `-prompt-C-tablet`, `-prompt-C`, `-return-menu`;
+  - `-repair-later-walk-free-marking`, `-later-walk-free-marking-tablet`.
+
+  Ten older shots showed the old bar or are replaced by these. They are kept, not deleted, in `evidence/final-repair1-superseded/` (and their JPEGs in `final-jpg-repair1-superseded/`):
+  - `-prompt-A-after-mark` (Tablet step under the old "Esc → Return" bar);
+  - `-tablet-prompt-B-straight` and `-upright` (B under the old "Finish the second half" bar);
+  - `-tablet-prompt-C` and `-return-menu`.
+
+  The round-2 tablet, drag and first-raise shots were taken during HalfCrop, whose bar did not change, so they stay current.
 
 ## Deliberate changes to base tests
 
@@ -178,6 +242,8 @@ All of it ran locally: Unity 6000.6.0f1 on Fedora, Linux Player under a nested v
 | Round 2 opening frame | `1ea90d25a` | 190/190 | 0 |
 | Round 2 final code | `3300365a2` | **190/190** | **0** (266 unique, all in the base set) |
 | Round 2 handoff commits (documents only, `0f17a876b` and after) | `0f17a876b` | 190/190 | — (nothing to recompile) |
+| Repair: tests before the fix | `6d77ba868` | 190/193 (the 3 new cases fail, as intended) | 0 |
+| **Repair final code** | `ce2c56867` | **193/193** | **0** |
 
 Round 1 added 30 new test methods (32 cases) across `RackHalfTests` (15), `RackRingTests` (7), `RackTabletTests` (6) and `RackSessionTests` (2). Round 2 replaced the 2D-scale rival test with `RivalRingsRunFromDeepRedToLightCoralByRank`, and added seven methods (nine cases) to `RackHudTests`:
 - `TheTabletStopsShortOfTheGuideCard`;
@@ -278,7 +344,8 @@ Driven with real XTest button press, pointer moves and release (`play/x.py` `dow
   | L03 | `40cb461` | 0 | 0 | 52 |
   | L04 | `c4cc63c` | 0 | 0 | 52 |
   | L05 to L08 (round 2 iterations) | `60214d3` to `e0e9f91` | 0 | 0 | — |
-  | **L09 (round 2 final code)** | `3300365` | **0** | **0** | 47 |
+  | L09 (round 2 final code) | `3300365` | 0 | 0 | 47 |
+  | **L10 (repair final code)** | `ce2c568` | **0** | **0** | 52 (none new) |
 
   The warning files are the same set as base in every round-1 build. L09's 47 warning files are all in the base list, and none are new. The five fewer are editor-only setup scripts whose warnings did not appear in this build log.
 - **Player.log.** 0 exceptions in all 15 runs (base, L02, L03, L04).
@@ -321,7 +388,7 @@ Full size: `~/ccf-scratch/playtest-fixes-20261223/evidence/final/`. Small JPEG c
 - **2D against tablet (round 2):** `compare-1920-first-raise`, `compare-1920-zoomed`, `compare-1280-first-raise`, `compare-1280-zoomed`. The same stand state, the 2D overhead (Overhead T, then + three times) beside the tablet at first raise, upright and straight on, and zoomed.
 - **Every hold at first raise (round 2):** `{1920,1280}-tablet-first-raise-{portrait,straight,towards,away}-{expanded,compact}`.
 - **Tablet use (round 2):** `-tablet-zoom-in`, `-tablet-drag-0-before`, `-1-held`, `-2-released-no-pick`, `-3-clamped`, `-4-released`, `-tablet-click-picks`, `-tablet-work-plan-tab`, `-tablet-inspect-tab`, `-tablet-wider-view`, `-tablet-this-rack-again`.
-- **Second half (round 2):** `-prompt-B-walk`, `-tablet-prompt-B-upright`, `-tablet-prompt-B-straight`, `-rings-rival-red-to-coral`, `-prompt-A-after-mark`, `-tablet-prompt-C`, `-return-menu`.
+- **Second half (round 2):** `-prompt-B-walk`, `-rings-rival-red-to-coral`. The round-2 prompt A, B and C and return-menu shots were replaced in the repair round by the `-repair-*` shots (see the repair section).
 - **Frame-time frames:** `-tablet-raised-fps-base-L01`, `-tablet-raised-fps-head-L09`.
 - **Round 1, still current:** the M note (`1920-M-note-open/closed`, `1280-M-note-open/closed`), `1920-rings-crop-and-fell`, `1920-rings-candidates`, the minimap outline (`1920-first-minimap-outline`, `1280-rings-candidates-minimap-outline`), loading (`1920-loading`, `1280-loading`), and the three `before-fix-*`.
 
@@ -345,7 +412,8 @@ Full size: `~/ccf-scratch/playtest-fixes-20261223/evidence/final/`. Small JPEG c
    - "Wider view" shows all the racks, and "This rack" comes back;
    - pointing at a crown shows its details;
    - Tab lets WASD walk.
-6. Finish the half rule. The guide then shows A, T shows B, and after 2.5 s or any map use C. Return to the Woodland Map; it moves on to the draft review.
+6. Finish the half rule. The guide then shows A, T shows B, and after 2.5 s or any map use C. The top bar follows each step and offers "Esc → Return to Woodland Map" only at C. Return to the Woodland Map; it moves on to the draft review.
+7. Open the 3D walk once more from the Woodland Map. The guide says "Mark as you choose" (free marking), with no targets and no second-half outline.
 
 ## Not met or not verified
 
@@ -354,3 +422,5 @@ Full size: `~/ccf-scratch/playtest-fixes-20261223/evidence/final/`. Small JPEG c
 - Round 1 did not drive a drag pan in the Player. Round 2 did, with a real XTest press, moves and release (above).
 - The tablet map does not show Crop or Habitat Candidates (no field in `RackMapSummary`; a bridge change was out of scope).
 - Turning the tablet between upright and sideways reframes the map. That was checked in the player, not by an EditMode test: it depends on the laid-out map size.
+- Independent-review notes N-1, N-3 and N-4 are known limits and were not fixed in the repair round, as instructed (see known limits).
+- No new frame-time run in the repair round (not required; the repair changes only text and the fallback targets).
