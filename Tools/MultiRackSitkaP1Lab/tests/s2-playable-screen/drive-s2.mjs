@@ -63,7 +63,7 @@ const OVERLAY_MUTATIONS = {
   'cut-narrow': ['extraction-rack-overlay.js', 'rectOf(rack, CUT.floor', 'rectOf({ ...rack, eastXM: rack.eastXM - 1 }, CUT.floor'],
   'cut-shift': ['extraction-rack-overlay.js', 'rectOf(rack, CUT.floor', 'rectOf({ ...rack, westXM: rack.westXM + 2, eastXM: rack.eastXM + 2 }, CUT.floor'],
   // Repair round 3: the rack-choice question bypassed (no tree is ever treated as unknown), the N6 rule and the N8 count undone.
-  'rack-choice-bypassed': ['store.js', 'return items.filter((i) => listed.some(', 'return [] && items.filter((i) => listed.some('],
+  'rack-choice-bypassed': ['store.js', 'return items.filter((i) => listed.some(', 'return [] || items.filter((i) => listed.some('],
   'n6-note-returns': ['saves.js', 'if (r.loaded.size === 0) {', 'if (false) {'],
   'n8-all-racks': ['commands.js', "'all ' + n + ' racks'", "'all racks'"],
 };
@@ -82,10 +82,13 @@ const applyValueMutation = ([name, selector]) => {
   if (name === 'display-none') n.style.display = 'none';
   if (name === 'collapse-transform') n.style.transform = 'scale(0.01)';
   if (name === 'covered') {
+    // The cover is placed in the value's own parent, so it scrolls with the value inside the Work Plan panel.
+    const parent = n.parentElement;
+    if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
     const cover = document.createElement('div');
     cover.style.cssText = 'position:absolute;background:#1b1f1b;z-index:5;pointer-events:none;left:' + n.offsetLeft + 'px;top:' + n.offsetTop +
       'px;width:' + n.offsetWidth + 'px;height:' + n.offsetHeight + 'px';
-    n.offsetParent.appendChild(cover);
+    parent.appendChild(cover);
   }
 };
 // Page mutations hiding chooser amounts (review R2-4): the data attribute's element is display:none, its text still present.
