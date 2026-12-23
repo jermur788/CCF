@@ -211,9 +211,9 @@ internal static class RackInk
         Layer(c - new Vector2(.13f, .16f) * radius, radius * .76f, light);
     }
 
-    // A crown for the tablet's stand map, after the 2.5D overhead: the species shape in shade and
-    // light with a small top highlight, a dark rim so touching crowns stay separate, and a little
-    // tone and lobe variety from the tree's id so a stand does not look stamped.
+    // A crown for the tablet's stand map, after the 2.5D overhead's dark, layered canopy: three
+    // tiers of the species shape from shade to light, a dark rim so touching crowns stay separate,
+    // and a little tone and turn from the tree's id so a stand does not look stamped.
     internal static void TabletCrown(Painter2D p, Vector2 c, float radius, string species, int seed)
     {
         bool spruce = species == "sitka-spruce";
@@ -221,41 +221,50 @@ internal static class RackInk
         float tone = .9f + (seed % 23) / 22f * .2f;
         float turn = (seed / 23 % 360) * Mathf.Deg2Rad;
         Color Tone(Color32 c32) => new(c32.r / 255f * tone, c32.g / 255f * tone, c32.b / 255f * tone, 1);
-        Color rim = new Color32(8, 20, 14, 255);
-        Color shade = Tone(spruce ? new Color32(36, 84, 70, 255) : oak ? new Color32(92, 120, 54, 255) : new Color32(146, 106, 50, 255));
-        Color light = Tone(spruce ? new Color32(96, 156, 120, 255) : oak ? new Color32(170, 186, 88, 255) : new Color32(212, 166, 86, 255));
-        Color glint = Tone(spruce ? new Color32(150, 202, 160, 255) : oak ? new Color32(214, 222, 130, 255) : new Color32(242, 204, 128, 255));
-        void Outline(Vector2 centre, float r)
+        Color rim = new Color32(6, 14, 9, 255);
+        Color[] tiers = spruce
+            ? new[] { Tone(new Color32(30, 58, 42, 255)), Tone(new Color32(52, 90, 60, 255)), Tone(new Color32(88, 128, 84, 255)), Tone(new Color32(136, 168, 116, 255)) }
+            : oak
+                ? new[] { Tone(new Color32(62, 82, 38, 255)), Tone(new Color32(96, 118, 54, 255)), Tone(new Color32(138, 156, 76, 255)), Tone(new Color32(184, 196, 112, 255)) }
+                : new[] { Tone(new Color32(104, 74, 36, 255)), Tone(new Color32(146, 106, 52, 255)), Tone(new Color32(190, 146, 74, 255)), Tone(new Color32(228, 190, 116, 255)) };
+        int lobes = spruce ? 11 : oak ? 7 : 0;
+        void Outline(Vector2 centre, float r, float spin)
         {
-            int lobes = spruce ? 9 : oak ? 6 : 0;
             p.BeginPath();
             if (lobes == 0) { p.Arc(centre, r, Angle.Degrees(0), Angle.Degrees(360)); return; }
             Vector2 Point(int i, float length)
             {
-                float a = turn + i * Mathf.PI / lobes;
+                float a = turn + spin + i * Mathf.PI / lobes;
                 return centre + new Vector2(Mathf.Sin(a), -Mathf.Cos(a)) * length;
             }
-            p.MoveTo(Point(0, r * .7f));
+            p.MoveTo(Point(0, r * .76f));
             for (int i = 1; i < lobes * 2; i += 2)
             {
-                if (oak) p.QuadraticCurveTo(Point(i, r * 1.3f), Point(i + 1, r * .7f));
-                else { p.LineTo(Point(i, r)); p.LineTo(Point(i + 1, r * .7f)); }
+                if (oak) p.QuadraticCurveTo(Point(i, r * 1.24f), Point(i + 1, r * .76f));
+                else { p.LineTo(Point(i, r)); p.LineTo(Point(i + 1, r * .76f)); }
             }
             p.ClosePath();
         }
-        Outline(c, radius);
-        p.fillColor = shade;
+        Outline(c, radius, 0);
+        p.fillColor = tiers[0];
         p.Fill();
         if (radius >= 4)
         {
-            p.lineWidth = Mathf.Clamp(radius * .08f, 1, 2.2f);
+            p.lineWidth = Mathf.Clamp(radius * .07f, 1, 2.4f);
             p.strokeColor = rim;
             p.Stroke();
         }
-        Outline(c - new Vector2(.12f, .15f) * radius, radius * .72f);
-        p.fillColor = light;
+        // Lit from the upper left, as the overhead's sun.
+        var light = new Vector2(-.1f, -.13f) * radius;
+        float half = lobes == 0 ? 0 : Mathf.PI / lobes;
+        Outline(c + light * .6f, radius * .74f, half);
+        p.fillColor = tiers[1];
         p.Fill();
-        if (radius >= 7) Disc(p, c - new Vector2(.3f, .34f) * radius, radius * .22f, glint);
+        if (radius < 5) return;
+        Outline(c + light * 1.2f, radius * .48f, 0);
+        p.fillColor = tiers[2];
+        p.Fill();
+        Disc(p, c + light * 2.1f, radius * .17f, tiers[3]);
     }
 
     public static void Portrait(Painter2D p, Rect area, bool band)

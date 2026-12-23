@@ -83,8 +83,11 @@ internal sealed class RackTablet
     string picked, hovered;
     TabletScope framing = OpeningScope;
     MapGesture gesture;
-    // Set when the racks shown change: the opening frame needs the map's laid-out size.
+    // Set when the racks shown change or the tablet turns between upright and sideways: the
+    // opening frame needs the map's new laid-out size, which arrives a frame or two later.
     bool frameOnLayout;
+    bool? framedUpright;
+    float widthBeforeTurn;
     // The engine's best (lowest) rank for each rival of a Crop Tree in this rack.
     object rankedFrom;
     readonly Dictionary<string, (int Rank, string Crop)> rivalRank = new();
@@ -225,6 +228,7 @@ internal sealed class RackTablet
         {
             view = RackTabletView.Fit(next);
             frameOnLayout = true;
+            widthBeforeTurn = float.NaN;
         }
         bounds = next;
         view = view.Clamped(bounds);
@@ -247,7 +251,16 @@ internal sealed class RackTablet
         body.Present(state.Hold, state.Expanded, GuideLeft);
         if (changed || visible == null) Fit();
         if (!ReferenceEquals(rankedFrom, state.Rivals)) Rank();
-        if (frameOnLayout && canvas.contentRect.width > 0 && canvas.contentRect.height > 0)
+        bool upright = state.Hold == TabletHold.Portrait;
+        if (framedUpright.HasValue && framedUpright != upright)
+        {
+            frameOnLayout = true;
+            widthBeforeTurn = canvas.contentRect.width;
+        }
+        framedUpright = upright;
+        // Upright and sideways maps differ in width by hundreds of panel units; wait for the new one.
+        bool laidOutAfresh = !(Mathf.Abs(canvas.contentRect.width - widthBeforeTurn) < 50);
+        if (frameOnLayout && laidOutAfresh && canvas.contentRect.width > 0 && canvas.contentRect.height > 0)
         {
             view = Opening(framing, canvas.contentRect, bounds, state.Position);
             frameOnLayout = false;
@@ -289,7 +302,6 @@ internal sealed class RackTablet
         var d = state.Draft;
         draft.text = $"Draft Work Plan · Rack {state.Occupied + 1}   ·   Crop {d.Crop}   ·   Habitat {d.Habitat}   ·   Fell {d.Fell}";
         headDraft.text = $"Draft  Crop {d.Crop} · Habitat {d.Habitat} · Fell {d.Fell}";
-        bool upright = state.Hold == TabletHold.Portrait;
         draft.style.display = upright ? DisplayStyle.Flex : DisplayStyle.None;
         headDraft.style.display = upright ? DisplayStyle.None : DisplayStyle.Flex;
         content.style.display = showPlan ? DisplayStyle.None : DisplayStyle.Flex;
@@ -523,7 +535,8 @@ internal sealed class RackTablet
             var a = Project(map.Bounds.min);
             var b = Project(map.Bounds.max);
             bool here = map.Rack == state.Occupied;
-            RackInk.Stroke(p, here ? new Color32(44, 52, 34, 255) : new Color32(30, 38, 28, 255), 0,
+            // Earth between the crowns, as the overhead shows it.
+            RackInk.Stroke(p, here ? new Color32(46, 36, 24, 255) : new Color32(32, 28, 21, 255), 0,
                 a, new Vector2(a.x, b.y), b, new Vector2(b.x, a.y));
         }
         // Crowns at their real size, shaded by species with a little variety, each with a dark rim and
