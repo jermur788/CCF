@@ -297,7 +297,8 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     await step('rack1-framework');
     assert.deepEqual((await view()).areas[0].habitatTreeIds, [await id('R1-122')]);
     await page.locator('.tutorial-reserved-label').waitFor();
-    assert.equal(await page.locator('.tutorial-reserved-label').innerText(), 'Saved for your 3D walk');
+    // Track B 20261223: without the desktop app the second half is marked on the map, not on a 3D walk.
+    assert.equal(await page.locator('.tutorial-reserved-label').innerText(), live ? 'Saved for your 3D walk' : 'Saved for the second half');
     if (continueScenario) {
       await page.mouse.move(width / 2, height * .6);
       await page.mouse.down({ button: 'right' });
@@ -343,13 +344,27 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       }
     }
     await markHalf(false, 3);
-    await step('walk-mark');
-    assert.equal(await page.locator('.tutorial-reserved-label').count(), 0);
-    assert.equal(await page.locator('#walk-rack.tutorial-spotlight').count(), live ? 1 : 0);
-    await page.waitForFunction(() => {
+    // Track B 20261223: four marks no longer finish Step 5. The first half's rings stay and the player says when they're done.
+    await page.locator('#tutorial-half-done:enabled').waitFor();
+    assert.equal(await page.locator('[data-tutorial-step-id="rack1-framework"]').count(), 1);
+    assert.ok(await page.evaluate(() => {
       const shown = diag().management.candidates.crop;
-      return shown.length && shown.every(t => store.treeIn(store.state.areaId, t.treeId).zm < 20);
-    });
+      return shown.length > 0 && shown.every(t => store.treeIn(store.state.areaId, t.treeId).zm >= 20);
+    }));
+    await click('#tutorial-half-done');
+    await step('walk-mark');
+    assert.equal(await page.locator('#walk-rack.tutorial-spotlight').count(), live ? 1 : 0);
+    if (live) {
+      // The second half's rings wait for the 3D walk of Rack 1.
+      assert.equal(await page.locator('.tutorial-reserved-label').innerText(), 'Opens after your 3D walk');
+      await page.waitForFunction(() => diag().management.candidates.crop.length === 0);
+    } else {
+      assert.equal(await page.locator('.tutorial-reserved-label').count(), 0);
+      await page.waitForFunction(() => {
+        const shown = diag().management.candidates.crop;
+        return shown.length && shown.every(t => store.treeIn(store.state.areaId, t.treeId).zm < 20);
+      });
+    }
     await shot('05-practice');
     const before = await view();
     assert.equal(before.areas[0].cropTreeIds.length, 4);
