@@ -59,12 +59,8 @@
     color: #e2ede5; font-size: 15px;
 }
 .field-gold { color: #f7d983; font-size: 13px; -unity-font-style: bold; letter-spacing: 1px; }
-.field-progress { margin: 7px 0 13px; }
-.field-segment { height: 3px; margin-right: 4px; flex-grow: 1; background-color: #537465; }
-.field-segment.filled { background-color: #f7d983; }
 .field-heading { font-size: 26px; color: #fff5dc; margin-bottom: 10px; white-space: normal; }
-.field-copy, .field-result { margin-bottom: 12px; white-space: normal; color: #e2ede5; }
-.field-result { background-color: #214739; padding: 10px; border-radius: 8px; }
+.field-copy { margin-bottom: 12px; white-space: normal; color: #e2ede5; }
 .field-notes .field-button { font-size: 12px; border-radius: 20px; margin-right: 5px; padding: 5px 8px; }
 .field-primary { background-color: #f7d983; color: #182a1c; border-color: #f7d983; }
 .field-primary:hover { background-color: #ffe9ac; }
@@ -72,12 +68,6 @@
 .field-fold { border-width: 0; min-height: 24px; }
 .field-secondary:hover, .field-fold:hover { background-color: #29483b; }
 .field-art { height: 132px; border-radius: 6px; margin-bottom: 13px; overflow: hidden; background-color: #f3eed9; }
-.field-art.band-art { height: 85px; }
-.art-label { position: absolute; left: 56%; color: #203c30; font-size: 14px; -unity-font-style: bold; }
-.art-upper { top: 19%; }
-.art-lower { top: 65%; }
-.band-art .art-label { left: 42%; }
-.band-art .art-lower { top: 44%; }
 
 /* Compact panel units are 0.8 physical pixels at 720p. */
 .compact .rack-hud { font-size: 17px; }
@@ -99,9 +89,6 @@
 .compact .field-heading { font-size: 31px; }
 .compact .field-notes .field-button { font-size: 15px; min-height: 40px; }
 .compact .field-gold { font-size: 16px; }
-.compact .field-art { height: 166px; }
-.compact .field-art.band-art { height: 106px; }
-.compact .art-label { font-size: 17px; }
 
 /* The notice an observe-only walk opens with, standalone or live. */
 .walk-welcome { position: absolute; left: 0; right: 0; top: 0; bottom: 0; align-items: center; justify-content: center; }
@@ -168,17 +155,41 @@
 .sight-tool { bottom: 76px; color: #f7d983; }
 .sight-keys { bottom: 24px; }
 
-/* The guide trades sides with the tablet. The map is down while it is raised. */
-.walk-guide { width: 350px; font-size: 17px; }
+/* The guide panel: a tall card at the left, open on every new step, with the whole explanation,
+   a drawing and the keys in one layout. It trades sides with the tablet, and never reaches the
+   aim point in the middle, the Woodland minimap on the right or the bands at the top and bottom.
+   M folds it to a slim pill. */
+.walk-guide { width: 372px; font-size: 16px; max-height: 738px; overflow: hidden; padding: 10px 16px 12px; }
 .walk-guide.guide-raised { left: auto; right: 18px; }
-.guide-title { font-size: 24px; color: #fff5dc; margin: 4px 0 7px; white-space: normal; }
-.guide-checks { border-top-width: 1px; border-top-color: #537465; padding-top: 9px; font-size: 15px; }
+.walk-guide.guide-collapsed { width: auto; padding: 3px 8px; border-radius: 18px; }
+.walk-guide .field-fold { font-size: 14px; }
+.guide-title { font-size: 23px; color: #fff5dc; margin: 3px 0 6px; white-space: normal; }
+.guide-art { height: 128px; margin-bottom: 4px; border-radius: 8px; }
+.guide-captions { margin-bottom: 7px; align-items: flex-start; }
+.guide-caption { font-size: 13px; color: #cfe0d5; white-space: normal; max-width: 50%; }
+.guide-caption-right { -unity-text-align: upper-right; }
+.guide-key { margin: 2px 0 8px; }
+.guide-swatch { width: 30px; height: 26px; }
+.guide-copy { margin-bottom: 8px; }
+.guide-how {
+    background-color: #214739; border-left-width: 3px; border-left-color: #f7d983; border-radius: 4px;
+    padding: 6px 9px; margin-bottom: 8px; white-space: normal; color: #fff5dc; font-size: 14px; -unity-font-style: bold;
+}
+.guide-feedback { color: #ffd4a8; white-space: normal; margin-bottom: 8px; }
+.guide-checks { border-top-width: 1px; border-top-color: #537465; padding-top: 8px; font-size: 15px; }
 .guide-stack { flex-direction: column; align-items: flex-start; }
-.guide-stack > * { margin-bottom: 4px; }
+.guide-stack > * { margin-bottom: 3px; }
 .guide-tick { width: 17px; height: 15px; margin-right: 3px; }
 .guide-done { color: #9ee8ae; }
-.guide-hint { color: #f7d983; margin: 7px 0; font-size: 15px; white-space: normal; }
-.compact .guide-title { font-size: 27px; }
-.compact .guide-hint, .compact .guide-checks { font-size: 17px; }
+.guide-hint { color: #f7d983; margin: 6px 0 0; font-size: 14px; white-space: normal; }
+.compact .walk-guide { width: 440px; font-size: 18px; max-height: 716px; padding: 10px 17px 12px; }
+.compact .walk-guide.guide-collapsed { width: auto; padding: 3px 8px; }
+.compact .walk-guide .field-fold { font-size: 16px; }
+.compact .guide-title { font-size: 26px; }
+.compact .guide-art { height: 132px; }
+.compact .guide-caption { font-size: 15px; }
+.compact .guide-swatch { width: 34px; height: 28px; }
+.compact .guide-how { font-size: 16px; }
+.compact .guide-hint, .compact .guide-checks { font-size: 16px; }
 
 .tablet-action.tablet-selected { color: #fff5dc; background-color: #102921; }

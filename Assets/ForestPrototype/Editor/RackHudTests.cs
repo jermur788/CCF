@@ -51,8 +51,9 @@ public sealed class RackHudTests
         Assert.That(guide.Step(true, new RackCounts(1, 0, 0)), Is.EqualTo(RackStep.Competitors));
         Assert.That(guide.Step(true, new RackCounts(1, 1, 1)), Is.EqualTo(RackStep.Competitors));
         Assert.That(guide.Step(true, new RackCounts(1, 0, 2)), Is.EqualTo(RackStep.Habitat));
-        // Deliberate change: finished marks now lead to the Field Tablet check, then Review.
-        Assert.That(guide.Step(true, new RackCounts(1, 1, 2)), Is.EqualTo(RackStep.Tablet));
+        // Deliberate change (round 3): the opening walk has no Field Tablet lesson, so finished
+        // marks lead straight to Review (the tablet lesson moved to the second-half walk).
+        Assert.That(guide.Step(true, new RackCounts(1, 1, 2)), Is.EqualTo(RackStep.Review));
         Assert.That(guide.Step(true, new RackCounts(0, 1, 2)), Is.EqualTo(RackStep.Crop));
     }
 
@@ -207,6 +208,12 @@ public sealed class RackHudTests
         Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.Tablet, secondHalf), Does.Contain("T"));
         Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.Tablet, secondHalf), Does.Contain("Field Tablet"));
         Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.TabletInspect, secondHalf), Does.Contain("tablet"));
+        // The tablet job also comes after finished marks on the second-half walk: still no way back offered.
+        foreach (var step in new[] { RackStep.Tablet, RackStep.TabletInspect })
+        {
+            Assert.That(RackWalkHud.ObjectiveLine(true, step, secondHalf, ready: true), Does.Contain("Draft ready").And.Not.Contain("Esc").And.Not.Contain("Return"));
+            Assert.That(RackWalkHud.ObjectiveLine(true, step, secondHalf, ready: false), Does.Not.Contain("ready").And.Not.Contain("Return"));
+        }
         Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.HalfHabitat, secondHalf), Does.Contain("Habitat Tree"));
         // Unfinished marking steps never say the draft is ready.
         foreach (var step in new[] { RackStep.Crop, RackStep.HalfCrop, RackStep.HalfRival, RackStep.HalfFix })

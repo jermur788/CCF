@@ -3,14 +3,14 @@ using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 
-// Floor rings: each kind has its own colour and pattern, rivals follow a deep-red-to-coral scale by
-// rank, and the Field Frame map outlines only the section the guide is asking about.
+// Floor rings: each kind has its own colour and pattern, rivals follow a muted crimson-to-warm-tint
+// scale by rank, and the Field Frame map outlines only the section the guide is asking about.
 public sealed class RackRingTests
 {
-    static (int, bool, int, int) Pattern(RingKind kind)
+    static (int, bool, int, int, bool) Pattern(RingKind kind)
     {
         var shape = RackRings.Shape(kind);
-        return (shape.Arcs.Length, shape.InnerArcs != null, shape.Dots, shape.Ticks);
+        return (shape.Arcs.Length, shape.InnerArcs != null, shape.Dots, shape.Ticks, shape.Halo);
     }
 
     [Test]
@@ -34,8 +34,9 @@ public sealed class RackRingTests
 
     static float HueGap(float a, float b) => Mathf.Abs(Mathf.DeltaAngle(a, b));
 
-    // The owner's rule: stronger rivals deeper, more saturated red; weaker ones lighter red or coral.
-    // Deliberately not the 2D map's red-to-yellow scale: no step may read as orange or yellow.
+    // The owner's rule: stronger rivals a deeper red, weaker ones lighter and softer. Round 3 muted the
+    // scale (deep crimson to a light warm tint) and relaxed "rank 1 saturation above 0.85" to a muted
+    // crimson; the rest of the rule is unchanged. Deliberately not the 2D map's red-to-yellow scale.
     [Test]
     public void RivalRingsRunFromDeepRedToLightCoralByRank()
     {
@@ -47,7 +48,9 @@ public sealed class RackRingTests
             Assert.That(HueGap(Hsv(scale[rank - 1]).H, 0), Is.LessThan(10), $"rank {rank} stays red, not orange or yellow");
         }
         Assert.That(RackRings.RivalColour(9), Is.EqualTo(scale[4]), "ranks past five use the last colour");
-        Assert.That(Hsv(scale[0]).S, Is.GreaterThan(.85f), "rank 1 is a deep, saturated red");
+        Assert.That(Hsv(scale[0]).S, Is.InRange(.75f, .9f), "rank 1 is a deep crimson, muted rather than pure");
+        Assert.That(Hsv(scale[0]).V, Is.LessThan(.75f), "rank 1 is deep, not bright");
+        Assert.That(Hsv(scale[4]).S, Is.LessThan(.3f), "rank 5 is a light warm tint");
         for (int rank = 1; rank < 5; rank++)
         {
             var (strong, weak) = (Hsv(scale[rank - 1]), Hsv(scale[rank]));
@@ -94,11 +97,14 @@ public sealed class RackRingTests
         Assert.That(vertices.Count, Is.GreaterThan(0));
         Assert.That(colours.Count, Is.EqualTo(vertices.Count));
         Assert.That(triangles.Count % 6, Is.Zero);
+        // Deliberate change (round 3): the Crop ring is one soft halo band, no longer a ring with an
+        // inner partner, so every vertex lies within the halo's reach of the radius.
+        float reach = RackRings.Reach(RingKind.Crop);
         foreach (var v in vertices)
         {
             Assert.That(v.y, Is.EqualTo(.25f * v.x + RackRings.Lift).Within(1e-4f), "follows the floor");
             float r = new Vector2(v.x - centre.x, v.z - centre.z).magnitude;
-            Assert.That(r, Is.InRange(.5f * .78f - RackRings.Band, .5f + RackRings.Band), "the outer ring and its inner partner");
+            Assert.That(r, Is.InRange(.5f - reach - 1e-4f, .5f + reach + 1e-4f), "within the halo band");
         }
     }
 

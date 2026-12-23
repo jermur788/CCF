@@ -5,7 +5,9 @@ using UnityEngine;
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Assembly-CSharp-Editor")]
 #endif
 
-internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Previous, Next, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize, ToggleGuide, TreeTips, TabletUsed }
+// TabletPickInSection / TabletPickElsewhere: a tree was clicked on the tablet map, inside or outside
+// the section the guide is asking about.
+internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Previous, Next, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize, ToggleGuide, TabletPickInSection, TabletPickElsewhere }
 internal enum RackPage { Hidden, Folded, Recognise, Why, Mark, Correct, Check, Inspect }
 
 internal enum FootHud { FieldFrame, MinimalSight, Hidden }
@@ -17,8 +19,10 @@ internal sealed class RackDisplay
     public FootHud Hud { get; private set; }
     public TabletHold Hold { get; private set; }
     public bool Raised { get; private set; }
+    // The guide panel is folded to its slim "[M] Show guide" pill. It opens again whenever a new
+    // guide step starts (FollowStep), so every step's explanation is seen at least once.
     public bool Collapsed { get; set; }
-    public bool TreeTips { get; set; }
+    RackStep? shownStep;
     // Raised tablet only: true while Tab has locked the cursor so WASD walks; false while the
     // cursor is free to use the map (WASD and the arrow keys pan it).
     public bool TabletWalk { get; set; }
@@ -36,6 +40,14 @@ internal sealed class RackDisplay
         TabletWalk = false;
     }
     public void CycleHud() => Hud = (FootHud)(((int)Hud + 1) % 3);
+
+    // A new step opens the panel even if the last one was folded. Counts or wording that change
+    // inside the same step leave it as the player set it.
+    public void FollowStep(RackStep step)
+    {
+        if (shownStep != step) Collapsed = false;
+        shownStep = step;
+    }
     public void CycleHold() => Hold = (TabletHold)(((int)Hold + 1) % 4);
 }
 
@@ -53,18 +65,18 @@ internal readonly struct RackCounts
     public RackCounts(int crop, int habitat, int fell) => (Crop, Habitat, Fell) = (crop, habitat, fell);
 }
 
-// Review is the last step: return to the Woodland Map. Tablet and TabletInspect lead to it.
+// Review is the last step: return to the Woodland Map. Tablet and TabletInspect are the Field
+// Tablet lesson, which belongs to the second-half walk only (see RackTutorial).
 internal enum RackStep { Explore, Inspect, Return, Crop, Competitors, Habitat, Review, Tablet, TabletInspect, Free, HalfCrop, HalfRival, HalfFix, HalfHabitat }
 
 internal sealed class RackTutorial
 {
     bool moved, looked, inspected;
-    // The tablet check starts only once the marks are done. Raising it earlier does not count,
-    // and lowering it part-way keeps the time already spent.
-    internal const float TabletSeconds = 2.5f;
-    float tabletTime;
+    // Raising the tablet once the second half already passes skips the extra Habitat Tree request.
     public bool TabletOpened { get; private set; }
-    public bool TabletChecked { get; private set; }
+    // The second-half walk's tablet job: a tree clicked inside the half still to mark. A timer or
+    // merely pointing never counts, so the player has really found the half on the map.
+    public bool Oriented { get; private set; }
 
     public void Observe(bool walked, bool turned, bool inspectedTrunk)
     {
@@ -73,62 +85,68 @@ internal sealed class RackTutorial
         inspected |= moved && looked && inspectedTrunk;
     }
 
-    public void ObserveTablet(bool marksDone, bool raised, float seconds, bool usedMap)
+    public void ObserveTablet(bool marksDone, bool raised)
     {
-        if (!marksDone || !raised) return;
-        TabletOpened = true;
-        tabletTime += seconds;
-        TabletChecked |= usedMap || tabletTime >= TabletSeconds;
+        if (marksDone && raised) TabletOpened = true;
     }
 
-    RackStep Finish(bool raised) => TabletChecked ? RackStep.Review : raised ? RackStep.TabletInspect : RackStep.Tablet;
+    // A click on a tree of the tablet map, while it is raised.
+    public void ObserveTabletPick(bool raised, bool insideSection)
+    {
+        if (raised && insideSection) Oriented = true;
+    }
 
     // Only net changes reported by Management advance the marking guide.
     // Clearing a mark can move the prompt back at any time. Without targets the
     // walk has no tutorial goal and the guide offers free marking.
     public RackStep Step(bool marking, RackCounts progress) => Step(marking, progress, new RackCounts(1, 1, 2), false);
 
+    // The opening walk: read crowns and stems, mark the Crop Tree, its competitors and a Habitat
+    // Tree, then go back to the Woodland Map. The Field Tablet is not part of this walk's lesson.
     public RackStep Step(bool marking, RackCounts progress, RackCounts? targets, bool raised)
     {
         if (!marking) return inspected ? RackStep.Return : moved && looked ? RackStep.Inspect : RackStep.Explore;
         if (!(targets is RackCounts t)) return RackStep.Free;
         if (progress.Crop < t.Crop) return RackStep.Crop;
         if (progress.Fell < t.Fell) return RackStep.Competitors;
-        return progress.Habitat < t.Habitat ? RackStep.Habitat : Finish(raised);
+        return progress.Habitat < t.Habitat ? RackStep.Habitat : RackStep.Review;
     }
 
-    // The second half of Rack 1: the Woodland Map's rule decides, never the counts alone.
+    // The second half of Rack 1: the Woodland Map's rule decides, never the counts alone. The walk
+    // opens with the Field Tablet job (find the half still to mark). Marking is never blocked: once
+    // the player marks something the guide follows the marks, and a player who finishes first is
+    // asked for the tablet job before the way back is offered.
     public RackStep Step(RackHalfReport half, bool raised)
     {
+        RackStep Tablet() => raised ? RackStep.TabletInspect : RackStep.Tablet;
+        if (!Oriented && half.Changed == 0) return Tablet();
         if (half.ClearedHabitat.Count > 0 || half.HabitatUnknown || half.DeadCrop) return RackStep.HalfFix;
         if (half.Unpaired.Count > 0) return RackStep.HalfRival;
         if (half.Marked < half.Target) return RackStep.HalfCrop;
         if (!half.Complete) return RackStep.HalfFix;
-        // Asked for once, never required: opening the tablet moves on to finishing.
+        if (!Oriented) return Tablet();
+        // Asked for once, never required: raising the tablet again moves on to finishing.
         if (!half.HalfHabitat && half.HabitatAvailable && !TabletOpened && !raised) return RackStep.HalfHabitat;
-        return Finish(raised);
+        return RackStep.Review;
     }
 }
 
-// Esc closes what is open in the walk before it opens the pause menu.
-internal enum RackEscape { Pause, CloseInspection, CloseNote }
+// Esc closes an open inspection first; otherwise it pauses at once. The guide panel never takes
+// an Esc: it is open by default, and the way back must never need an extra press because of it.
+internal enum RackEscape { Pause, CloseInspection }
 
 internal static class RackKeys
 {
-    public static RackEscape Escape(bool inspecting, bool noteOpen) =>
-        inspecting ? RackEscape.CloseInspection : noteOpen ? RackEscape.CloseNote : RackEscape.Pause;
+    public static RackEscape Escape(bool inspecting) => inspecting ? RackEscape.CloseInspection : RackEscape.Pause;
 
-    // M shows or hides the "Show me more" note. It never touches the cursor.
-    public static bool ToggleNote(RackDisplay display, bool teaching)
+    // M is the panel's single toggle: fold it to the "[M] Show guide" pill or open it again. It
+    // never touches the cursor. Without a lesson there is nothing to fold.
+    public static bool TogglePanel(RackDisplay display, bool teaching)
     {
         if (!teaching) return false;
-        display.TreeTips = !display.TreeTips;
+        display.Collapsed = !display.Collapsed;
         return true;
     }
-
-    // The note is on screen only on foot, during a lesson, and never over an inspection.
-    public static bool NoteOpen(RackDisplay display, bool teaching, bool inspecting) =>
-        display.TreeTips && teaching && !display.Raised && !inspecting;
 
     // Tab with the tablet raised swaps between using the map (cursor free) and walking (cursor locked).
     public static void ToggleTabletWalk(RackDisplay display)
@@ -144,7 +162,7 @@ internal readonly struct RackHudState
 {
     public readonly FootHud Hud;
     public readonly TabletHold Hold;
-    public readonly bool Raised, Expanded, Reticle, Collapsed, TreeTips, TabletWalk;
+    public readonly bool Raised, Expanded, Reticle, Collapsed, TabletWalk;
     public readonly RackStep Step;
     public readonly string ReadOnlyReason, Eligibility, Inspection;
     public readonly System.Collections.Generic.IReadOnlyList<RackMapSummary> Summaries;
@@ -182,7 +200,6 @@ internal readonly struct RackHudState
         Inspection = inspection;
         Reticle = display.ShowReticle(free);
         Collapsed = display.Collapsed;
-        TreeTips = display.TreeTips;
         Hud = display.Hud;
         Hold = display.Hold;
         Raised = display.Raised;

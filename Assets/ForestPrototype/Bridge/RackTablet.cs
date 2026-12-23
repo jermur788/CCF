@@ -94,8 +94,9 @@ internal sealed class RackTablet
     object drawn;
     string laidOut;
 
-    // Any zoom, pan or pointing at a tree. The tutorial counts it as checking the map.
-    public event Action Used;
+    // A click that picked a tree on the map, with the tree's position in metres (x, z). The
+    // second-half walk's tablet job asks for one inside the half still to mark.
+    public event Action<Vector2> Picked;
 
     // The left edge of the guide card as a fraction of the window width; the tablet stays left of it.
     public float GuideLeft { get; set; } = 1;
@@ -241,7 +242,6 @@ internal sealed class RackTablet
         if (next == framing) return;
         framing = next;
         Fit();
-        Used?.Invoke();
     }
 
     public void Render(in RackHudState next)
@@ -352,7 +352,7 @@ internal sealed class RackTablet
             if (gesture.Release() && pointer && over)
             {
                 picked = Nearest(local, area);
-                Used?.Invoke();
+                if (picked != null && Find(picked) is { } hit) Picked?.Invoke(hit.Tree.Point);
             }
         }
         if (over)
@@ -360,7 +360,6 @@ internal sealed class RackTablet
             float wheel = mouse.scroll.ReadValue().y;
             if (wheel != 0) ZoomBy(wheel > 0 ? RackTabletView.WheelStep : 1 / RackTabletView.WheelStep, local);
             string next = gesture.Dragging ? hovered : Nearest(local, area);
-            if (next != null && next != hovered) Used?.Invoke();
             hovered = next;
         }
         else hovered = null;
@@ -383,7 +382,6 @@ internal sealed class RackTablet
 
     void Move(RackTabletView next)
     {
-        if (next.Centre != view.Centre) Used?.Invoke();
         view = next;
     }
 
@@ -393,7 +391,6 @@ internal sealed class RackTablet
         Rect area = canvas.contentRect;
         var anchor = local.HasValue ? view.Unproject(local.Value, area, bounds) : view.Centre;
         var next = view.ZoomAt(factor, anchor, bounds);
-        if (next.Zoom != view.Zoom) Used?.Invoke();
         view = next;
     }
 

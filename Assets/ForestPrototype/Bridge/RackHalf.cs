@@ -45,6 +45,10 @@ internal sealed class RackHalfBaseline
 internal sealed class RackHalfReport
 {
     public int Target, Marked, FirstCount;
+    // Marks changed since the step began, anywhere in this rack: a Crop Tree, Habitat Tree or fell
+    // that was not marked that way at the start, or a starting mark since cleared or changed.
+    // The walk's tablet job leads the guide only while this is 0.
+    public int Changed;
     public bool Approved;
     // New Crop Trees in the active half that still need a new marked rival, nearest first in rack order.
     public readonly List<string> Unpaired = new();
@@ -114,6 +118,10 @@ internal static class RackHalf
         report.ClearedHabitat.AddRange(required.Where(id => byId[id].Mark != "HabitatTree"));
         report.HabitatUnknown = required.Length == 0;
 
+        int Gone(HashSet<string> before, string mark) => before.Count(id => byId.TryGetValue(id, out var t) && t.Mark != mark);
+        report.Changed = trees.Count(t => t.Mark == "CropTree" && !baseline.Crop.Contains(t.Id) ||
+                t.Mark == "HabitatTree" && !baseline.Habitat.Contains(t.Id) || t.Mark == "PendingFell" && !baseline.Fell.Contains(t.Id)) +
+            Gone(baseline.Crop, "CropTree") + Gone(baseline.Habitat, "HabitatTree") + Gone(baseline.Fell, "PendingFell");
         report.HalfHabitat = trees.Any(t => t.Mark == "HabitatTree" && t.Z < middle);
         report.HabitatAvailable = trees.Any(t => t.Living && t.Markable && t.Mark == "" && t.Z < middle);
         report.Complete = !approved && !report.HabitatUnknown && report.ClearedHabitat.Count == 0 && !report.DeadCrop &&

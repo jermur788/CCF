@@ -17,7 +17,7 @@ public sealed partial class StandaloneSessionMenu
     bool noticeShown;
     float quitStarted;
     bool windowClose;
-    // Set on the frame Esc closed a walk note, so the same press does not also pause.
+    // Set on the frame Esc closed an inspection, so the same press does not also pause.
     int escapeHandledFrame = -1;
     bool EscapeHandled => escapeHandledFrame == Time.frameCount;
 
@@ -65,8 +65,8 @@ public sealed partial class StandaloneSessionMenu
             else if (command == RackCommand.CycleHold) display.CycleHold();
             else if (command == RackCommand.ToggleSize) display.ToggleSize();
             else if (command == RackCommand.ToggleGuide) display.Collapsed = !display.Collapsed;
-            else if (command == RackCommand.TreeTips) display.TreeTips = !display.TreeTips;
-            else if (command == RackCommand.TabletUsed) rackStand.TabletUsed();
+            else if (command is RackCommand.TabletPickInSection or RackCommand.TabletPickElsewhere)
+                rackStand.TabletPicked(command == RackCommand.TabletPickInSection, display);
             else if (!display.Raised) rackStand.Command(command);
         };
         ShowRackHud(true);
@@ -89,7 +89,7 @@ public sealed partial class StandaloneSessionMenu
         var mouse = Mouse.current;
         if (keyboard?.escapeKey.wasPressedThisFrame == true)
         {
-            // An open note or inspection closes first. Only the next Esc pauses.
+            // An open inspection closes first. Otherwise Esc pauses at once; the guide panel never takes it.
             if (Application.isFocused && rackStand.Escape(display)) escapeHandledFrame = Time.frameCount;
             return;
         }
@@ -100,7 +100,7 @@ public sealed partial class StandaloneSessionMenu
             if (keyboard.rKey.wasPressedThisFrame) display.CycleHud();
             if (keyboard.gKey.wasPressedThisFrame) display.CycleHold();
             if (keyboard.bKey.wasPressedThisFrame) display.ToggleSize();
-            if (keyboard.mKey.wasPressedThisFrame) RackKeys.ToggleNote(display, rackStand.Teaching);
+            if (keyboard.mKey.wasPressedThisFrame) RackKeys.TogglePanel(display, rackStand.Teaching);
             if (keyboard.tKey.wasPressedThisFrame)
             {
                 display.Toggle();
@@ -202,7 +202,7 @@ public sealed partial class StandaloneSessionMenu
             new[] { "Tablet map", "Wheel zooms, drag or WASD/arrows pan, point at a tree for its details. Tab locks the cursor so WASD walks." },
             new[] { "G / B / R", "Change hold / resize the raised tablet / cycle Field Frame, Minimal Sight or Hidden." },
             new[] { "Tab", "On foot: free the cursor for buttons or return to looking. A click in the woodland also returns." },
-            new[] { "M", "Show or hide the extra Crop Tree note. The cursor stays where it is." }
+            new[] { "M", "Fold the guide panel to a slim pill, or open it again. A new step opens it. The cursor stays where it is." }
         };
         if (bridge.CanMark)
         {
@@ -211,7 +211,7 @@ public sealed partial class StandaloneSessionMenu
             rows.Add(new[] { "Right-click", "Clear the aimed mark. Backspace or U undoes the last confirmed change." });
             rows.Add(new[] { "Draft", "Confirmed marks go to the Woodland Map. Habitat marks are session-only and disappear on reload." });
         }
-        rows.Add(new[] { "Esc / F10", "Esc closes an open note, then pauses. F10 returns directly to the Woodland Map." });
+        rows.Add(new[] { "Esc / F10", "Esc closes an open inspection, otherwise pauses. F10 returns directly to the Woodland Map." });
         ShowControls(rows, PauseCard);
     }
 }

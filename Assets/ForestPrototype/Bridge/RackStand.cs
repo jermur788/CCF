@@ -57,7 +57,6 @@ internal sealed class RackStand
     RackHalfReport half;
     object halfRivals;
     bool halfDirty = true;
-    bool tabletUsed;
     bool HalfMode => halfStart != null && session.CanMark;
 
     // Whether this walk follows the Woodland Map's second-half rule. Planting runs before the
@@ -225,11 +224,17 @@ internal sealed class RackStand
         }
     }
 
-    // Suggestions stay bright and dim a little once marking has begun; existing marks stay quieter.
+    // Softer than before the 3D playtest, so the rings sit on the floor as a translucent halo.
+    // Suggestions dim a little once marking has begun, and existing marks stay quieter still. A
+    // rival also fades with its rank, so a stronger competitor reads deeper and more solid.
+    internal const float SuggestAlpha = .74f, MarkingAlpha = .64f, MarkedAlpha = .5f, WeakestRival = .7f;
+
     internal static Color RingTint(RingKind kind, int rank, bool marked, RackCounts progress)
     {
         Color colour = RackRings.Colour(kind, rank);
-        colour.a = marked ? .6f : progress.Crop + progress.Habitat + progress.Fell > 0 ? .8f : .92f;
+        colour.a = marked ? MarkedAlpha : progress.Crop + progress.Habitat + progress.Fell > 0 ? MarkingAlpha : SuggestAlpha;
+        if (kind is RingKind.Competitor || kind is RingKind.Pending && rank > 0)
+            colour.a *= Mathf.Lerp(1, WeakestRival, (Mathf.Clamp(rank, 1, 5) - 1) / 4f);
         return colour;
     }
 
@@ -239,7 +244,7 @@ internal sealed class RackStand
     internal static Color VertexColour(Color colour, ColorSpace space) => space == ColorSpace.Linear ? colour.linear : colour;
 
     // How many unmarked trees get a ring. A rival step rings all five of the engine's ranked
-    // competitors, so the whole deep-red-to-coral scale can be seen; other steps suggest three.
+    // competitors, so the whole crimson-to-light scale can be seen; other steps suggest three.
     internal static int Suggestions(RackStep step) => step is RackStep.Competitors or RackStep.HalfRival ? 5 : 3;
 
     void UpdateRings(RackStep step, Vector3 pos, bool hide)
@@ -604,19 +609,22 @@ internal sealed class RackStand
         !teaching ? null : objective ?? (replicate ? null : new RackCounts(1, 1, 2));
     public bool Inspecting => inspection != null;
 
-    // Esc closes an open inspection or note first. Returns true when it did.
+    // Esc closes an open inspection first. Returns true when it did. The guide panel never takes Esc.
     public bool Escape(RackDisplay display)
     {
-        switch (RackKeys.Escape(inspection != null && !display.Raised, RackKeys.NoteOpen(display, session.Teaching, inspection != null)))
-        {
-            case RackEscape.CloseInspection: inspection = null; return true;
-            case RackEscape.CloseNote: display.TreeTips = false; return true;
-            default: return false;
-        }
+        if (RackKeys.Escape(inspection != null && !display.Raised) != RackEscape.CloseInspection) return false;
+        inspection = null;
+        return true;
     }
 
-    // A use of the tablet's map (zoom, pan or pointing at a tree) counts as checking it.
-    public void TabletUsed() => tabletUsed = true;
+    // A tree clicked on the raised tablet's map: inside the half still to mark, that is the
+    // second-half walk's tablet job. Elsewhere it only says where to look.
+    public void TabletPicked(bool insideSection, RackDisplay display)
+    {
+        tutorial.ObserveTabletPick(display.Raised, insideSection);
+        if (HalfMode && !insideSection && !tutorial.Oriented)
+            Notify("That tree is outside the dashed outline. Click one inside it, in the half still to mark.");
+    }
 
     RackHalfReport HalfReport()
     {
@@ -668,14 +676,16 @@ internal sealed class RackStand
         var progress = session.Progress;
         bool marksDone = report?.Complete ?? (targets is RackCounts goal && progress.Crop >= goal.Crop &&
             progress.Habitat >= goal.Habitat && progress.Fell >= goal.Fell);
-        tutorial.ObserveTablet(session.CanMark && marksDone, display.Raised, Time.unscaledDeltaTime, tabletUsed);
-        tabletUsed = false;
+        tutorial.ObserveTablet(session.CanMark && marksDone, display.Raised);
         var step = !session.CanMark ? tutorial.Step(false, progress) :
             report != null ? tutorial.Step(report, display.Raised) : tutorial.Step(true, progress, targets, display.Raised);
         var section = report == null ? default : Rect.MinMaxRect(rackArea.xMin, rackArea.yMin, rackArea.xMax, middle);
         var guide = RackCoach.Build(step, progress, session.CanMark ? targets : null, report, session.Replicate,
             id => byId.TryGetValue(id, out var t) ? t.name : id, id => byId.TryGetValue(id, out var t) ? t.mark : "", section);
-        UpdateRings(step, pos, display.Collapsed || display.Raised || inspection != null || !session.CanMark);
+        // A new step opens the guide panel again, before the state below reads it.
+        display.FollowStep(step);
+        // Folding the panel keeps the rings: they are on the forest floor, not over the view.
+        UpdateRings(step, pos, display.Raised || inspection != null || !session.CanMark);
         bool reachable = target != null && Blocked(target) == null;
         if (session.Teaching && inspection == null)
             lesson.Follow(reachable ? target.id : null, target?.mark);

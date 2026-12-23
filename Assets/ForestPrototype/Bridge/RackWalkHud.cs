@@ -9,9 +9,9 @@ internal sealed class RackWalkHud : IRackHudView
     public event Action<RackCommand> Command;
     readonly VisualElement layer, top, bottom, notes, map, selectors, reticle, drawing, scale;
     readonly Label rack, objective, draft, species, identity, detail, controls, notice, location, you;
-    readonly VisualElement guide, guideBody, checklist;
-    readonly Label guideHeading, guideTitle, guideCopy, guideHint;
-    readonly Button fold, treeTips;
+    readonly VisualElement guide, guideBody, checklist, guideArt, artCaptions, ringKey;
+    readonly Label guideHeading, guideTitle, guideCopy, guideHow, guideFeedback, guideHint, captionLeft, captionRight;
+    readonly Button fold;
     readonly Label[] checks = new Label[3];
     readonly VisualElement[] ticks = new VisualElement[3];
     readonly Label[] counts = new Label[3];
@@ -28,8 +28,12 @@ internal sealed class RackWalkHud : IRackHudView
     RackHudState state;
     string noteKey;
     readonly bool logFrames = Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
-    // The extra Crop Tree note. M opens and closes it without freeing the cursor.
-    internal const string ShowMore = "[M] Show me more", ShowLess = "[M] Show less";
+    // The guide panel's one toggle. M or a click folds it to the slim pill and opens it again;
+    // neither frees the cursor, and nothing in the panel needs the cursor to be read.
+    internal const string HideGuide = "[M] Hide guide", ShowGuide = "[M] Show guide";
+    // The competitor ring key, strongest first: the very constants the floor rings use.
+    internal static readonly Color32[] KeyColours = { RackRings.RivalColour(1), RackRings.RivalColour(2),
+        RackRings.RivalColour(3), RackRings.RivalColour(4), RackRings.RivalColour(5) };
 
     static VisualElement Box(VisualElement parent, params string[] classes)
     {
@@ -84,13 +88,31 @@ internal sealed class RackWalkHud : IRackHudView
 
         reticle = Box(layer, "field-reticle");
         reticle.generateVisualContent += ctx => RackInk.Reticle(ctx.painter2D, state.InReach, state.Spray);
+        // The guide panel: open by default on every new step, everything readable at once.
         guide = Box(layer, "field-notes", "walk-guide");
+        guide.name = "walk-guide";
         var heading = Box(guide, "field-row", "field-spread");
         guideHeading = Text(heading, "", "field-gold");
-        fold = Action(heading, "Hide", RackCommand.ToggleGuide, "field-fold");
+        fold = Action(heading, HideGuide, RackCommand.ToggleGuide, "field-fold");
         guideBody = Box(guide, "guide-body");
         guideTitle = Text(guideBody, "", "title", "guide-title");
-        guideCopy = Text(guideBody, "", "field-copy");
+        guideArt = Box(guideBody, "field-art", "guide-art");
+        guideArt.generateVisualContent += ctx => RackInk.Diagram(ctx.painter2D, guideArt.contentRect, state.Guide.Diagram);
+        artCaptions = Box(guideBody, "field-row", "field-spread", "guide-captions");
+        captionLeft = Text(artCaptions, "", "guide-caption");
+        captionRight = Text(artCaptions, "", "guide-caption", "guide-caption-right");
+        ringKey = Box(guideBody, "field-row", "guide-key");
+        Text(ringKey, RackCoach.RingKeyStrong, "guide-caption");
+        foreach (var colour in KeyColours)
+        {
+            var swatch = Box(ringKey, "guide-swatch");
+            swatch.generateVisualContent += ctx => RackInk.Ring(ctx.painter2D, swatch.contentRect.center,
+                Mathf.Min(swatch.contentRect.width, swatch.contentRect.height) * .3f, RingKind.Competitor, colour);
+        }
+        Text(ringKey, RackCoach.RingKeyWeak, "guide-caption");
+        guideCopy = Text(guideBody, "", "field-copy", "guide-copy");
+        guideHow = Text(guideBody, "", "guide-how");
+        guideFeedback = Text(guideBody, "", "guide-feedback");
         checklist = Box(guideBody, "field-row", "field-spread", "guide-checks");
         for (int i = 0; i < checks.Length; i++)
         {
@@ -101,7 +123,6 @@ internal sealed class RackWalkHud : IRackHudView
             checks[i] = Text(item, "");
         }
         guideHint = Text(guideBody, "", "guide-hint");
-        treeTips = Action(guideBody, ShowMore, RackCommand.TreeTips, "field-secondary");
         notice = Text(layer, "", "field-notice");
         notes = Box(layer, "field-notes");
         map = Box(layer, "field-map");
@@ -188,7 +209,8 @@ internal sealed class RackWalkHud : IRackHudView
             if (tablet == null)
             {
                 tablet = new RackTablet();
-                tablet.Used += () => Command?.Invoke(RackCommand.TabletUsed);
+                tablet.Picked += point => Command?.Invoke(state.Guide.HasSection && state.Guide.Section.Contains(point)
+                    ? RackCommand.TabletPickInSection : RackCommand.TabletPickElsewhere);
             }
             // Keep the tablet left of the guide card, which sits on the right while the tablet is up.
             float width = layer.worldBound.width;
@@ -232,7 +254,7 @@ internal sealed class RackWalkHud : IRackHudView
         sightKeys.text = (s.Marking ? "Left   Spray    Right   Clear    U / Backspace   Undo    ·    " : "") +
             "E   Inspect    T   Tablet    Tab   Cursor    R   HUD    Esc   " + RackCoach.ReturnLabel;
         rack.text = $"Rack {s.Occupied + 1}";
-        objective.text = ObjectiveLine(s.Marking, s.Step, s.Replicate);
+        objective.text = ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready);
         draft.text = s.Marking ? $"DRAFT WORK PLAN     Crop {s.Draft.Crop}    Habitat {s.Draft.Habitat}    Fell {s.Draft.Fell}" :
             s.ReadOnlyReason ?? "E   Inspect   ·   T   Tablet";
         species.text = s.Species;
@@ -267,43 +289,54 @@ internal sealed class RackWalkHud : IRackHudView
         counts[0].text = s.Map.Counts.Crop.ToString();
         counts[1].text = s.Map.Counts.Habitat.ToString();
         counts[2].text = s.Map.Counts.Fell.ToString();
-        bool showNotes = !s.Raised && (s.Page == RackPage.Inspect || s.TreeTips && s.Teaching);
+        // The note box now holds only the Tree Inspector; every lesson is in the guide panel.
+        bool showNotes = !s.Raised && s.Page == RackPage.Inspect;
         Visible(notes, showNotes);
         if (!showNotes) return;
-        string key = $"{s.Page}|{s.LessonTree}|{s.LessonMark}|{s.Draft.Crop}|{s.Free}";
-        if (s.Page == RackPage.Inspect) key += s.Inspection;
+        string key = s.Inspection;
         if (noteKey == key) return;
         noteKey = key;
         Notes(s);
     }
 
-    // The top bar's line agrees with the guide's step. The tablet is a sequence, never "tablet or
-    // return": the way back is offered only at Review, after the tablet check. The key legends still
-    // say what Esc does, so the player can always leave.
-    internal static string ObjectiveLine(bool marking, RackStep step, bool replicate) =>
+    // The top bar's line agrees with the guide's step. The way back is offered only at Review, after
+    // the marks (and on the second-half walk, the tablet job) are done. The key legends still say
+    // what Esc does, so the player can always leave.
+    internal static string ObjectiveLine(bool marking, RackStep step, bool replicate, bool ready = false) =>
         !marking ? "Read only   ·   Check the Work Plan on the Woodland Map" : step switch {
             RackStep.Review => "Draft ready   ·   Esc → " + RackCoach.ReturnLabel,
-            RackStep.Tablet => "Draft ready   ·   Press T to open your Field Tablet",
-            RackStep.TabletInspect => "Draft ready   ·   Check your marks on the tablet",
+            RackStep.Tablet => ready ? "Draft ready   ·   Press T to check the half on your Field Tablet"
+                : "Second half   ·   Press T to raise your Field Tablet",
+            RackStep.TabletInspect => (ready ? "Draft ready" : "Second half") + "   ·   Click a tree in the tablet's dashed outline",
             RackStep.HalfHabitat => "Draft ready   ·   Keep a Habitat Tree in this half too",
             RackStep.Free => "Mark trees   ·   Draft only",
             _ => replicate ? "Finish the second half   ·   Draft only" : "Mark trees   ·   Draft only"
         };
 
+    // The drawing's captions; the competitor drawing has the ring key instead.
+    internal static (string left, string right) Captions(RackDiagram diagram) => diagram switch {
+        RackDiagram.CropForm => ("Keep: straight stem, full crown", "Pass over: forked, poor stem"),
+        RackDiagram.Habitat => ("Holes, cracks, dead limbs", "Heavy side branches"),
+        RackDiagram.HalfMap => ("North: first half, marked", "Dashed: still to mark"),
+        _ => ("", "")
+    };
+
     void Guide(in RackHudState s)
     {
         bool inspecting = s.Page == RackPage.Inspect && !s.Raised;
-        bool tips = s.TreeTips && s.Teaching && !s.Raised && !inspecting;
-        Visible(guide, !inspecting && !tips);
+        Visible(guide, !inspecting);
         guide.EnableInClassList("guide-raised", s.Raised);
+        // Folded, the panel is a slim pill at the top left that says how to open it again.
+        bool folded = s.Collapsed && s.Teaching;
+        guide.EnableInClassList("guide-collapsed", folded);
         guideHeading.text = !s.Marking ? "READ ONLY" : s.Step == RackStep.Free ? "FREE MARKING" :
             s.Replicate ? $"FINISH RACK {s.Occupied + 1}" : "YOUR FIRST TREES";
-        fold.text = s.Collapsed ? "Show guide" : "Hide";
-        Visible(guideBody, !s.Collapsed);
-        Visible(treeTips, s.Teaching && !s.Raised);
-        treeTips.text = s.TreeTips ? ShowLess : ShowMore;
+        Visible(guideHeading, !folded);
+        Visible(fold, s.Teaching);
+        fold.text = folded ? ShowGuide : HideGuide;
+        Visible(guideBody, !folded);
         Visible(checklist, s.Marking);
-        if (s.Collapsed || inspecting || tips) return;
+        if (folded || inspecting) return;
         var g = s.Guide;
         if (s.Marking && g.Checks != null)
         {
@@ -316,24 +349,29 @@ internal sealed class RackWalkHud : IRackHudView
                 checks[i].EnableInClassList("guide-done", g.Done[i]);
             }
         }
+        if (state.Guide.Diagram != g.Diagram || guideArt.contentRect.width <= 0) guideArt.MarkDirtyRepaint();
+        // Raised, the tablet needs the room: the drawing steps aside and the words stay.
+        bool art = g.Diagram != RackDiagram.None && !s.Raised;
+        Visible(guideArt, art);
+        var (left, right) = Captions(g.Diagram);
+        Visible(artCaptions, art && left != "");
+        captionLeft.text = left;
+        captionRight.text = right;
+        Visible(ringKey, g.Diagram == RackDiagram.Competitors);
         guideTitle.text = g.Title ?? "";
         guideCopy.text = g.Copy ?? "";
-        guideHint.text = s.Raised ? (s.Step == RackStep.TabletInspect ? "T   Lower the tablet" :
+        guideHow.text = g.How ?? "";
+        Visible(guideHow, !string.IsNullOrEmpty(g.How));
+        // A mark that landed on the lesson tree with the wrong colour says how to put it right.
+        string feedback = s.Page == RackPage.Correct && s.LessonTree != null && s.Step == RackStep.Crop
+            ? RecoveryText(s.LessonTree, s.LessonMark) : null;
+        guideFeedback.text = feedback ?? "";
+        Visible(guideFeedback, feedback != null);
+        guideHint.text = s.Raised ? (s.Step == RackStep.TabletInspect ? "T   Lower the tablet when you have found the half" :
                 s.TabletWalk ? "Read only   ·   WASD to walk   ·   Tab for the map" : "Read only   ·   Tab to walk") :
             s.Free ? "Tab to resume looking" :
-            s.Step is RackStep.Review or RackStep.Tablet ? "Draft only   ·   No trees cut" :
-            s.Step is RackStep.Habitat or RackStep.HalfHabitat ? "Green dotted rings suggest trees to check." :
-            s.Step is RackStep.HalfRival or RackStep.Competitors ? "Ticked rings show its competitors: the deepest red is the strongest." :
-            s.Marking ? "Amber dashed rings suggest trees to check." : "Tab   Free cursor";
-    }
-
-    void Illustration(bool band)
-    {
-        var art = Box(notes, "field-art");
-        art.EnableInClassList("band-art", band);
-        art.generateVisualContent += ctx => RackInk.Portrait(ctx.painter2D, art.contentRect, band);
-        Text(art, band ? "Blue ring" : "Full crown", "art-label", "art-upper");
-        Text(art, band ? "All around the stem,\nabout 2 m up" : "Straight stem", "art-label", "art-lower");
+            s.Step is RackStep.Review ? "Draft only   ·   No trees cut" :
+            s.Marking ? "Draft only   ·   Nothing is cut until the plan is approved" : "Tab   Free cursor";
     }
 
     internal static string RecoveryText(string tree, string badge)
@@ -350,58 +388,8 @@ internal sealed class RackWalkHud : IRackHudView
     void Notes(in RackHudState s)
     {
         notes.Clear();
-        Visible(notes, s.Page != RackPage.Hidden);
-        if (s.Page == RackPage.Hidden) return;
-        if (s.Page == RackPage.Inspect)
-        {
-            Text(notes, "Tree Inspector", "title", "field-heading");
-            Text(notes, s.Inspection, "field-copy");
-            Action(notes, "E   Close inspection", RackCommand.CloseInspect, "field-primary");
-            return;
-        }
-        var header = Box(notes, "field-row", "field-spread");
-        int step = s.Page == RackPage.Check ? 3 : s.Page is RackPage.Mark or RackPage.Correct ? 2 : 1;
-        Text(header, "FIELD NOTES    " + step + " of 3", "field-gold");
-        Action(header, ShowLess, RackCommand.TreeTips, "field-fold");
-        if (s.Page == RackPage.Folded) return;
-        var progress = Box(notes, "field-row", "field-progress");
-        for (int i = 0; i < 3; i++) Box(progress, "field-segment").EnableInClassList("filled", i < step);
-        if (s.Page == RackPage.Check)
-        {
-            Text(notes, "Check your mark", "title", "field-heading");
-            Text(notes, $"Check the blue ring on the bark of {s.LessonTree}. Find the same ring on its rack map.", "field-copy");
-            Text(notes, $"Crop Trees in the draft     {s.Draft.Crop}", "field-result");
-            Text(notes, "Nothing has been cut. Look for neighbours crowding its crown. Right-click the trunk to clear its mark.", "field-copy");
-            var row = Box(notes, "field-row");
-            Action(row, "Back to the walk", RackCommand.TreeTips, "field-primary");
-            Action(row, "Try again", RackCommand.Retry, "field-secondary");
-        }
-        else if (s.Page is RackPage.Correct or RackPage.Mark)
-        {
-            Text(notes, "Mark your Crop Tree", "title", "field-heading");
-            Illustration(true);
-            if (s.Page == RackPage.Correct)
-                Text(notes, RecoveryText(s.LessonTree, s.LessonMark), "field-copy");
-            else Text(notes, s.LessonTree == null ? "1    Aim at a living trunk within 4 m." :
-                "1    In your sights    " + s.LessonTree, "field-copy");
-            if (s.Free) Text(notes, "Press Tab to look and mark again.", "field-gold");
-            Text(notes, "2    Press C to hold the blue can. Left-click the trunk to spray a ring.", "field-copy");
-            Text(notes, "Right-click to clear the ring. Press C again to put the can away.", "field-copy");
-            if (s.Page == RackPage.Correct)
-                Action(notes, "Choose another tree", RackCommand.Retry, "field-primary");
-            else Action(notes, "Back to the tree guide", RackCommand.Guide, "field-primary");
-        }
-        else
-        {
-            Text(notes, "What is a Crop Tree?", "title", "field-heading");
-            Text(notes, "Choose a tree to keep for high-quality timber. Look for a vigorous tree with a straight stem and a full crown.", "field-copy");
-            if (s.Page == RackPage.Why)
-                Text(notes, "Nearby crowns compete for light. Marking records your choice. The tree gets more room only when competing trees are removed.", "field-result");
-            else Illustration(false);
-            Text(notes, (s.LessonTree ?? "Aim at a tree") + "   ·   Press E to inspect it.", "field-copy");
-            var row = Box(notes, "field-row");
-            Action(row, "Show me how", RackCommand.ShowHow, "field-primary");
-            Action(row, s.Page == RackPage.Why ? "Show tree guide" : "Why does this matter?", RackCommand.Explain, "field-secondary");
-        }
+        Text(notes, "Tree Inspector", "title", "field-heading");
+        Text(notes, s.Inspection, "field-copy");
+        Action(notes, "E   Close inspection", RackCommand.CloseInspect, "field-primary");
     }
 }

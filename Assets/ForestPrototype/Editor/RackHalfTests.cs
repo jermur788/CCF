@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
 
-// The second half of Rack 1, the tablet order, M and Esc, and the Woodland Map wording.
+// The second half of Rack 1, the second-half walk's tablet job, M and Esc, and the Woodland Map wording.
 public sealed class RackHalfTests
 {
     const float Middle = 20;
@@ -62,6 +62,14 @@ public sealed class RackHalfTests
 
     static string Name(string id) => "Rack 1 · Tree " + id;
 
+    // A tutorial whose second-half tablet job is already done, so the guide follows the marks.
+    static RackTutorial Oriented()
+    {
+        var tutorial = new RackTutorial();
+        tutorial.ObserveTabletPick(raised: true, insideSection: true);
+        return tutorial;
+    }
+
     static RackGuide Guide(RackTutorial tutorial, Rack rack, bool raised = false)
     {
         var report = rack.Report();
@@ -73,7 +81,7 @@ public sealed class RackHalfTests
     public void FourNewReleasedCropTreesInTheSecondHalfPass()
     {
         var rack = new Rack();
-        var tutorial = new RackTutorial();
+        var tutorial = Oriented();
         Assert.That(rack.Report().Complete, Is.False);
         Assert.That(tutorial.Step(rack.Report(), false), Is.EqualTo(RackStep.HalfCrop));
         for (int i = 1; i <= 3; i++) rack.Release("S" + i);
@@ -206,17 +214,18 @@ public sealed class RackHalfTests
     {
         var rack = new Rack();
         for (int i = 1; i <= 4; i++) rack.Release("S" + i);
-        var tutorial = new RackTutorial();
+        var tutorial = Oriented();
         var report = rack.Report();
         Assert.That(report.Complete && report.HabitatAvailable && !report.HalfHabitat, Is.True);
         var guide = Guide(tutorial, rack);
         Assert.That(guide.Step, Is.EqualTo(RackStep.HalfHabitat));
         Assert.That(guide.Ready, Is.True, "the Woodland Map check already passes");
         Assert.That(guide.Copy, Does.Contain("already passes").And.Contain("press T"));
-        // Raising the tablet moves on to finishing, with or without the extra Habitat Tree.
-        Assert.That(tutorial.Step(report, raised: true), Is.EqualTo(RackStep.TabletInspect));
-        tutorial.ObserveTablet(true, true, .1f, false);
-        Assert.That(tutorial.Step(report, raised: false), Is.EqualTo(RackStep.Tablet));
+        // Deliberate change (round 3): the tablet job is already done on this walk, so raising the
+        // tablet again moves straight on to finishing, with or without the extra Habitat Tree.
+        Assert.That(tutorial.Step(report, raised: true), Is.EqualTo(RackStep.Review));
+        tutorial.ObserveTablet(true, true);
+        Assert.That(tutorial.Step(report, raised: false), Is.EqualTo(RackStep.Review));
 
         // With no unmarked living tree left in the half, the request is dropped and explained.
         var full = new Rack();
@@ -226,14 +235,17 @@ public sealed class RackHalfTests
         report = full.Report();
         Assert.That(report.Complete, Is.True);
         Assert.That(report.HabitatAvailable, Is.False);
+        guide = Guide(Oriented(), full);
+        Assert.That(guide.Step, Is.EqualTo(RackStep.Review));
+        Assert.That(guide.Done[2], Is.True);
+        // A player who finished before the tablet job is asked for it, and told no Habitat Tree is left.
         guide = Guide(new RackTutorial(), full);
         Assert.That(guide.Step, Is.EqualTo(RackStep.Tablet));
         Assert.That(guide.Copy, Does.Contain("finish without one"));
-        Assert.That(guide.Done[2], Is.True);
 
         rack.Mark("X1", "HabitatTree");
         Assert.That(rack.Report().HalfHabitat, Is.True);
-        Assert.That(Guide(new RackTutorial(), rack).Step, Is.EqualTo(RackStep.Tablet));
+        Assert.That(Guide(Oriented(), rack).Step, Is.EqualTo(RackStep.Review));
     }
 
     [Test]
@@ -254,40 +266,74 @@ public sealed class RackHalfTests
         Assert.That(report.Complete, Is.False, "the Woodland Map counts every marked Crop Tree, and a dead one never passes");
     }
 
+    // Deliberate change (round 3): the Field Tablet lesson moved from the opening walk to the start
+    // of the second-half walk, and it needs an active use (a tree clicked inside the half still to
+    // mark), never a timer. This replaces TabletOrderIsOpenThenInspectThenReturn.
     [Test]
-    public void TabletOrderIsOpenThenInspectThenReturn()
+    public void TheSecondHalfWalkOpensWithTheTabletJob()
     {
+        var rack = new Rack();
         var tutorial = new RackTutorial();
-        var done = new RackCounts(1, 1, 2);
-        var goal = new RackCounts(1, 1, 2);
-        // Raising the tablet before the marks are done does not count.
-        tutorial.ObserveTablet(false, true, 30, true);
-        Assert.That(tutorial.TabletChecked, Is.False);
-        Assert.That(tutorial.Step(true, new RackCounts(1, 0, 2), goal, true), Is.EqualTo(RackStep.Habitat));
-        Assert.That(tutorial.Step(true, done, goal, false), Is.EqualTo(RackStep.Tablet));
-        Assert.That(tutorial.Step(true, done, goal, true), Is.EqualTo(RackStep.TabletInspect));
-        tutorial.ObserveTablet(true, true, 1, false);
-        // Lowering part-way returns to the prompt to open it, keeping the time spent.
-        Assert.That(tutorial.Step(true, done, goal, false), Is.EqualTo(RackStep.Tablet));
-        tutorial.ObserveTablet(true, true, RackTutorial.TabletSeconds - 1, false);
-        Assert.That(tutorial.TabletChecked, Is.True);
-        Assert.That(tutorial.Step(true, done, goal, true), Is.EqualTo(RackStep.Review));
-        Assert.That(tutorial.Step(true, done, goal, false), Is.EqualTo(RackStep.Review));
-        // Using the map counts at once.
-        var quick = new RackTutorial();
-        quick.ObserveTablet(true, true, .02f, true);
-        Assert.That(quick.Step(true, done, goal, false), Is.EqualTo(RackStep.Review));
-        // Clearing a mark goes back to marking, and the finished check is kept.
-        Assert.That(tutorial.Step(true, new RackCounts(0, 1, 2), goal, false), Is.EqualTo(RackStep.Crop));
+        Assert.That(rack.Report().Changed, Is.Zero);
+        Assert.That(tutorial.Step(rack.Report(), raised: false), Is.EqualTo(RackStep.Tablet));
+        Assert.That(tutorial.Step(rack.Report(), raised: true), Is.EqualTo(RackStep.TabletInspect));
+        // Holding the tablet up, pointing, or clicking outside the half does not count.
+        tutorial.ObserveTablet(marksDone: false, raised: true);
+        tutorial.ObserveTabletPick(raised: true, insideSection: false);
+        Assert.That(tutorial.Oriented, Is.False);
+        Assert.That(tutorial.Step(rack.Report(), raised: true), Is.EqualTo(RackStep.TabletInspect));
+        // A click that arrives once the tablet is down does not count either.
+        tutorial.ObserveTabletPick(raised: false, insideSection: true);
+        Assert.That(tutorial.Oriented, Is.False);
+        tutorial.ObserveTabletPick(raised: true, insideSection: true);
+        Assert.That(tutorial.Oriented, Is.True);
+        Assert.That(tutorial.Step(rack.Report(), raised: true), Is.EqualTo(RackStep.HalfCrop));
+        Assert.That(tutorial.Step(rack.Report(), raised: false), Is.EqualTo(RackStep.HalfCrop));
 
-        var (openTitle, _) = RackCoach.Text(RackStep.Tablet, null, false, Name, _ => "");
-        var (inspectTitle, inspectCopy) = RackCoach.Text(RackStep.TabletInspect, null, false, Name, _ => "");
-        var (returnTitle, returnCopy) = RackCoach.Text(RackStep.Review, null, false, Name, _ => "");
-        Assert.That(openTitle, Is.EqualTo("Press [T] to open your Field Tablet"));
-        Assert.That(inspectCopy, Does.Contain("Crop Trees").And.Contain("Habitat Trees").And.Contain("pending removals").And.Contain("Work Plan"));
+        var (openTitle, openCopy) = RackCoach.Text(RackStep.Tablet, rack.Report(), true, Name, _ => "");
+        var (inspectTitle, inspectCopy) = RackCoach.Text(RackStep.TabletInspect, rack.Report(), true, Name, _ => "");
+        var (returnTitle, returnCopy) = RackCoach.Text(RackStep.Review, rack.Report(), true, Name, _ => "");
+        Assert.That(openTitle, Is.EqualTo("Raise your Field Tablet [T]"));
+        Assert.That(openCopy, Does.Contain("first half").And.Contain("dashed gold"));
+        Assert.That(inspectCopy, Does.Contain("Crop Trees").And.Contain("Habitat Trees").And.Contain("planned removals").And.Contain("Click a tree inside it"));
         Assert.That(returnCopy, Does.Contain("Esc, then choose Return to Woodland Map"));
-        foreach (var text in new[] { openTitle, inspectTitle, inspectCopy, returnTitle, returnCopy })
+        foreach (var text in new[] { openTitle, openCopy, inspectTitle, inspectCopy, returnTitle, returnCopy })
             Assert.That(text, Does.Not.Contain(" or press Esc"));
+    }
+
+    // Marking is never locked behind the tablet job, and a player who finishes the marks first is
+    // asked for it before the way back is offered.
+    [Test]
+    public void TheTabletJobNeverLocksMarkingAndComesBeforeTheReturn()
+    {
+        var rack = new Rack();
+        var tutorial = new RackTutorial();
+        rack.Mark("S1", "CropTree");
+        rack.RankRivals("S1");
+        Assert.That(rack.Report().Changed, Is.EqualTo(1));
+        Assert.That(tutorial.Step(rack.Report(), false), Is.EqualTo(RackStep.HalfRival), "a mark before the tablet job is followed");
+        rack.Mark("S1", "");
+        Assert.That(tutorial.Step(rack.Report(), false), Is.EqualTo(RackStep.Tablet), "back to the start, the job leads again");
+        // Clearing a starting mark is a change too, so the guide follows the marks rather than the tablet.
+        rack.Mark("FR2", "");
+        Assert.That(rack.Report().OldUnpaired, Is.EqualTo(new[] { "F2" }));
+        Assert.That(tutorial.Step(rack.Report(), false), Is.EqualTo(RackStep.HalfCrop));
+        rack.Mark("FR2", "PendingFell");
+        for (int i = 1; i <= 4; i++) rack.Release("S" + i);
+        var report = rack.Report();
+        Assert.That(report.Complete, Is.True);
+        var guide = Guide(tutorial, rack);
+        Assert.That(guide.Step, Is.EqualTo(RackStep.Tablet));
+        Assert.That(guide.Ready, Is.True, "the guide and the Woodland Map agree the half is done");
+        Assert.That(guide.Title, Is.EqualTo("Check the half on your Field Tablet"));
+        Assert.That(RackWalkHud.ObjectiveLine(true, guide.Step, true, guide.Ready), Does.Not.Contain("Return").And.Not.Contain("Esc"));
+        Assert.That(tutorial.Step(report, raised: true), Is.EqualTo(RackStep.TabletInspect));
+        tutorial.ObserveTablet(report.Complete, raised: true);
+        Assert.That(tutorial.Step(report, raised: false), Is.EqualTo(RackStep.Tablet), "raising alone is not the job");
+        tutorial.ObserveTabletPick(raised: true, insideSection: true);
+        // The tablet was raised with the marks done, so the extra Habitat Tree request is skipped.
+        Assert.That(tutorial.Step(report, raised: false), Is.EqualTo(RackStep.Review));
+        Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.Review, true, true), Does.Contain(RackCoach.ReturnLabel));
     }
 
     [Test]
@@ -303,34 +349,35 @@ public sealed class RackHalfTests
         var pocket = RackCoach.Build(RackStep.Review, new RackCounts(1, 1, 1), new RackCounts(1, 1, 1), null, false, Name, _ => "", default);
         Assert.That(pocket.Ready, Is.True);
         Assert.That(pocket.Checks[2], Is.EqualTo("Competitors  1/1"));
-        Assert.That(tutorial.Step(true, new RackCounts(1, 1, 1), new RackCounts(1, 1, 1), false), Is.EqualTo(RackStep.Tablet));
+        // Deliberate change (round 3): no tablet step on the opening walk.
+        Assert.That(tutorial.Step(true, new RackCounts(1, 1, 1), new RackCounts(1, 1, 1), false), Is.EqualTo(RackStep.Review));
     }
 
+    // Deliberate change (round 3): the "[M] Show me more" note is gone. M now folds and opens the
+    // guide panel, and the panel never takes an Esc. This replaces MTogglesTheNoteAndEscClosesItBeforePausing.
     [Test]
-    public void MTogglesTheNoteAndEscClosesItBeforePausing()
+    public void MTogglesThePanelAndEscNeverStopsAtIt()
     {
         var display = new RackDisplay();
-        Assert.That(RackWalkHud.ShowMore, Is.EqualTo("[M] Show me more"));
-        Assert.That(RackKeys.ToggleNote(display, teaching: false), Is.False);
-        Assert.That(display.TreeTips, Is.False, "no lesson, no note");
-        Assert.That(RackKeys.ToggleNote(display, teaching: true), Is.True);
-        Assert.That(RackKeys.NoteOpen(display, true, false), Is.True);
-        Assert.That(display.Raised, Is.False);
-        Assert.That(RackKeys.ToggleNote(display, teaching: true), Is.True);
-        Assert.That(display.TreeTips, Is.False, "M closes it again");
-        // Toggling the note keeps a locked, sprayable walk exactly as it was.
+        Assert.That(display.Collapsed, Is.False, "open by default");
+        Assert.That(RackKeys.TogglePanel(display, teaching: false), Is.False);
+        Assert.That(display.Collapsed, Is.False, "no lesson, nothing to fold");
+        Assert.That(RackKeys.TogglePanel(display, teaching: true), Is.True);
+        Assert.That(display.Collapsed, Is.True);
+        Assert.That(RackKeys.TogglePanel(display, teaching: true), Is.True);
+        Assert.That(display.Collapsed, Is.False, "M opens it again");
+        // Toggling the panel keeps a locked, sprayable walk exactly as it was.
         Assert.That(RackGestures.CanSpray(true, true, true, false, false, display.Raised), Is.True);
 
-        RackKeys.ToggleNote(display, true);
-        var first = RackKeys.Escape(false, RackKeys.NoteOpen(display, true, false));
-        Assert.That(first, Is.EqualTo(RackEscape.CloseNote));
-        display.TreeTips = false;
-        Assert.That(RackKeys.Escape(false, RackKeys.NoteOpen(display, true, false)), Is.EqualTo(RackEscape.Pause));
-        Assert.That(RackKeys.Escape(true, true), Is.EqualTo(RackEscape.CloseInspection));
-        // A raised tablet hides the note, so Esc pauses.
-        RackKeys.ToggleNote(display, true);
+        // Open or folded, on foot or with the tablet up, Esc pauses at once. Only an inspection closes first.
+        foreach (bool folded in new[] { false, true })
+        {
+            display.Collapsed = folded;
+            Assert.That(RackKeys.Escape(false), Is.EqualTo(RackEscape.Pause), $"folded {folded}");
+        }
+        Assert.That(RackKeys.Escape(true), Is.EqualTo(RackEscape.CloseInspection));
         display.Toggle();
-        Assert.That(RackKeys.Escape(false, RackKeys.NoteOpen(display, true, false)), Is.EqualTo(RackEscape.Pause));
+        Assert.That(RackKeys.Escape(false), Is.EqualTo(RackEscape.Pause));
     }
 
     [Test]

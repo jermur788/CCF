@@ -7,7 +7,7 @@ internal static class RackInk
     static readonly Color Ink = new Color32(23, 19, 15, 255);
     static readonly Color Gold = new Color32(247, 217, 131, 255);
     static readonly Color Cream = new Color32(255, 245, 220, 255);
-    static readonly Color Blue = new Color32(116, 183, 255, 255);
+    static readonly Color Blue = RackRings.CropHalo;
     static readonly Color Orange = new Color32(255, 154, 78, 255);
 
     internal static void Disc(Painter2D p, Vector2 c, float r, Color colour, float width = 0)
@@ -29,7 +29,12 @@ internal static class RackInk
 
     public static void Symbol(Painter2D p, Vector2 c, string kind, float r)
     {
-        if (kind == "CropTree") Disc(p, c, r, Blue, 2.5f);
+        // The Crop Tree halo: a soft glow round a thin bright line, as on the forest floor.
+        if (kind == "CropTree")
+        {
+            Disc(p, c, r, new Color(Blue.r, Blue.g, Blue.b, .38f), 5f);
+            Disc(p, c, r, Blue, 1.8f);
+        }
         else if (kind == "HabitatTree")
         {
             var tip = c - Vector2.up * r;
@@ -142,7 +147,14 @@ internal static class RackInk
                 Stroke(p, ink, width + extra, c + dir * (r - width * 1.6f), c + dir * (r + width * 2.2f));
             }
         }
-        Pass(new Color(.05f, .07f, .06f, .85f), 2.2f);
+        // A haloed kind (the Crop Tree, a competitor) glows softly about its line, like the floor halo.
+        if (shape.Halo)
+            foreach (var (glow, a) in new[] { (3.6f, .2f), (2.2f, .36f) })
+            {
+                var soft = new Color(colour.r, colour.g, colour.b, colour.a * a);
+                foreach (var (from, to) in shape.Arcs) Arc(from, to, r, soft, width * glow);
+            }
+        Pass(new Color(.05f, .07f, .06f, shape.Halo ? .6f : .85f), shape.Halo ? 1.4f : 2.2f);
         Pass(colour, 0);
     }
 
@@ -267,41 +279,104 @@ internal static class RackInk
         Disc(p, c + light * 2.1f, radius * .17f, tiers[3]);
     }
 
-    public static void Portrait(Painter2D p, Rect area, bool band)
+    // The guide panel's drawings, one per key idea, on a pale card. Text sits in labels beside them.
+    public static void Diagram(Painter2D p, Rect area, RackDiagram kind)
     {
-        Vector2 At(float x, float y) => new(x * area.width / 320, y * area.height / 146);
-        Color wood = new Color32(104, 76, 48, 255);
-        Color pine = new Color32(33, 75, 58, 255);
-        Disc(p, At(50, 46), area.width * .067f, new Color32(236, 195, 120, 255));
-        for (int i = 0; i < 3; i++)
-            Stroke(p, Color.Lerp(new Color32(197, 200, 169, 255), pine, i * .29f), 0,
-                At(0, 94 + i * 18), At(44, 80 + i * 20), At(135, 105 + i * 17), At(200, 146), At(0, 146));
-        if (band)
+        if (kind == RackDiagram.None || area.width <= 0 || area.height <= 0) return;
+        float k = Mathf.Min(area.width / 320, area.height / 140);
+        var origin = area.center - new Vector2(160, 70) * k;
+        Vector2 At(float x, float y) => origin + new Vector2(x, y) * k;
+        Color bark = new Color32(104, 76, 48, 255), barkDark = new Color32(70, 50, 32, 255);
+        Color leaf = new Color32(76, 128, 70, 255), leafLight = new Color32(120, 166, 94, 255), leafDark = new Color32(46, 86, 52, 255);
+        Color ground = new Color32(196, 182, 146, 255), faint = new Color32(150, 140, 112, 255);
+        Color good = new Color32(46, 132, 76, 255), poor = new Color32(150, 70, 60, 255);
+        void Crown(float x, float y, float r, Color dark, Color light)
         {
-            Stroke(p, wood, 0, At(33, 0), At(99, 0), At(105, 146), At(28, 146));
-            for (int i = 0; i < 23; i++)
+            Disc(p, At(x, y), r * k, dark);
+            Disc(p, At(x - r * .28f, y - r * .3f), r * .62f * k, light);
+        }
+        switch (kind)
+        {
+            case RackDiagram.CropForm:
             {
-                int x = 35 + i * 23 % 63, y = i * 39 % 140;
-                Stroke(p, i % 2 == 0 ? Ink : new Color32(178, 139, 102, 255), 1.5f,
-                    At(x, y), At(x - 2, y + 11), At(x + 2, y + 23));
+                Stroke(p, ground, 0, At(0, 126), At(320, 126), At(320, 140), At(0, 140));
+                // Keep: one straight, tall stem and a full, balanced crown.
+                Stroke(p, bark, 0, At(72, 127), At(76, 40), At(84, 40), At(88, 127));
+                foreach (var (x, y, r) in new[] { (80f, 30f, 26f), (60f, 44f, 17f), (100f, 44f, 17f), (80f, 14f, 15f) })
+                    Crown(x, y, r, leaf, leafLight);
+                Disc(p, At(132, 22), 11 * k, good);
+                Stroke(p, Color.white, 2.4f * k, At(126, 22), At(130.5f, 27), At(138, 17));
+                // Pass over: a stem that forks low, leans and carries a thin, one-sided crown.
+                Stroke(p, bark, 0, At(226, 127), At(230, 84), At(236, 84), At(240, 127));
+                Stroke(p, barkDark, 6 * k, At(232, 86), At(214, 52), At(206, 34));
+                Stroke(p, barkDark, 6 * k, At(234, 86), At(252, 58), At(262, 44));
+                foreach (var (x, y, r) in new[] { (204f, 30f, 12f), (264f, 40f, 13f), (276f, 50f, 8f) })
+                    Crown(x, y, r, leafDark, leaf);
+                Disc(p, At(296, 22), 11 * k, poor);
+                Stroke(p, Color.white, 2.4f * k, At(291, 17), At(301, 27));
+                Stroke(p, Color.white, 2.4f * k, At(301, 17), At(291, 27));
+                break;
             }
-            Stroke(p, new Color32(48, 111, 209, 255), 0, At(30, 55), At(102, 55), At(104, 85), At(29, 85));
-            Stroke(p, Cream, 2, At(80, 68), At(112, 68), At(128, 40));
-            return;
-        }
-        Stroke(p, wood, 0, At(79, 135), At(84, 127), At(87, 22), At(91, 127), At(96, 135));
-        for (int j = 0; j < 46; j++)
-        {
-            float y = 104 - j * 1.92f, span = (j % 2 == 0 ? 1 : -1) * (y * .42f + j * 13 % 7);
-            Stroke(p, Color.Lerp(pine, new Color32(110, 142, 83, 255), (j * 17 % 11) * .056f), 0,
-                At(87, y - 10), At(87 + span, y + 6), At(87 + span * .74f, y + 3),
-                At(87 + span * .66f, y + 7), At(87 + span * .42f, y + 2), At(87, y + 6));
-        }
-        foreach (int y in new[] { 53, 119 })
-        {
-            Stroke(p, pine, 1.3f, At(88, y), At(140, y), At(158, y - 14), At(174, y - 14));
-            Disc(p, At(88, y), 4, pine);
-            Disc(p, At(88, y), 3, Gold);
+            case RackDiagram.Competitors:
+            {
+                // From above: the Crop Tree's crown in the middle, neighbours pressing into it, and the
+                // ground rings by rank, deepest red for the strongest competitor.
+                Disc(p, At(36, 26), 10 * k, new Color32(236, 195, 120, 255));
+                foreach (var a in new[] { 20f, 45f, 70f })
+                {
+                    var d = new Vector2(Mathf.Cos(a * Mathf.Deg2Rad), Mathf.Sin(a * Mathf.Deg2Rad));
+                    Stroke(p, new Color32(222, 180, 104, 255), 2 * k, At(36, 26) + d * 14 * k, At(36, 26) + d * 24 * k);
+                }
+                var spots = new[] { (124f, 58f, 30f, 1), (204f, 52f, 28f, 2), (196f, 112f, 24f, 3), (126f, 114f, 22f, 4), (254f, 96f, 20f, 5) };
+                foreach (var (x, y, r, _) in spots) Crown(x, y, r, leafDark, leaf);
+                Crown(164, 84, 32, new Color32(92, 150, 82, 255), new Color32(150, 196, 116, 255));
+                Disc(p, At(164, 84), 40 * k, new Color(Blue.r, Blue.g, Blue.b, .35f), 6 * k);
+                Disc(p, At(164, 84), 40 * k, Blue, 1.8f * k);
+                foreach (var (x, y, r, rank) in spots)
+                    Disc(p, At(x, y), Mathf.Max(6, r * .42f) * k, RackRings.RivalColour(rank), 3.2f * k);
+                break;
+            }
+            case RackDiagram.Habitat:
+            {
+                Stroke(p, ground, 0, At(0, 126), At(320, 126), At(320, 140), At(0, 140));
+                // An older tree: a broad trunk, a hollow, a crack, a dead limb and a heavy side branch.
+                Stroke(p, bark, 0, At(132, 127), At(142, 52), At(178, 52), At(190, 127));
+                Stroke(p, bark, 9 * k, At(176, 64), At(214, 52), At(240, 56));
+                Stroke(p, faint, 4 * k, At(146, 60), At(116, 38), At(98, 34));
+                Stroke(p, faint, 2.5f * k, At(116, 38), At(108, 24));
+                foreach (var (x, y, r) in new[] { (160f, 34f, 30f), (128f, 44f, 16f), (196f, 34f, 22f), (238f, 46f, 15f) })
+                    Crown(x, y, r, leaf, leafLight);
+                Disc(p, At(160, 92), 8 * k, new Color32(32, 22, 14, 255));
+                Stroke(p, barkDark, 1.8f * k, At(172, 106), At(168, 116), At(171, 124));
+                // A bird at the hollow.
+                Stroke(p, new Color32(40, 40, 46, 255), 2.2f * k, At(184, 84), At(190, 80), At(196, 84), At(202, 80), At(208, 84));
+                break;
+            }
+            case RackDiagram.HalfMap:
+            {
+                // From above, north up: the first half marked, the second half outlined still to mark.
+                var lo = At(70, 4);
+                var hi = At(250, 136);
+                Stroke(p, new Color32(28, 52, 40, 255), 0, lo, new(hi.x, lo.y), hi, new(lo.x, hi.y));
+                float mid = (lo.y + hi.y) / 2;
+                for (int i = 0; i < 24; i++)
+                {
+                    float x = 82 + i * 37 % 160, y = 14 + i * 53 % 116;
+                    Disc(p, At(x, y), 9 * k, i % 3 == 0 ? new Color32(52, 90, 60, 255) : new Color32(70, 112, 72, 255));
+                }
+                foreach (var (x, y, mark) in new[] { (100f, 20f, "CropTree"), (180f, 28f, "CropTree"), (140f, 52f, "CropTree"), (220f, 50f, "CropTree"),
+                    (118f, 34f, "PendingFell"), (196f, 18f, "PendingFell"), (160f, 60f, "PendingFell"), (234f, 30f, "HabitatTree") })
+                {
+                    Disc(p, At(x, y), 8 * k, Ink);
+                    Symbol(p, At(x, y), mark, 5.5f * k);
+                }
+                var section = Rect.MinMaxRect(lo.x + 3 * k, mid, hi.x - 3 * k, hi.y - 3 * k);
+                Stroke(p, new Color(1, .84f, .48f, .16f), 0, section.min, new(section.xMax, section.yMin), section.max, new(section.xMin, section.yMax));
+                Dashed(p, Gold, 2.2f * k, section, 7 * k, 5 * k);
+                var me = At(160, 112);
+                Stroke(p, Gold, 0, me + new Vector2(0, -11) * k, me + new Vector2(7, 6) * k, me + new Vector2(0, 2) * k, me + new Vector2(-7, 6) * k);
+                break;
+            }
         }
     }
 }
