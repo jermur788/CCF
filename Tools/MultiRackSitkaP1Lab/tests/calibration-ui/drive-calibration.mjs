@@ -227,8 +227,8 @@ async function runSize(width, height) {
         await clickTree('MA-A-0085', 8);
         await waitFor(`(document.getElementById('compare-title') || {}).textContent === 'R1-78 vs R1-85'`, 'R1-78 vs R1-85 compared');
         const cropVerdict = await text('#panel-compare [data-mode="Crop"]');
-        check(/No winner \(deciding: dbh\)/.test(cropVerdict) && /2\.33 m apart/.test(await text('#panel-compare')),
-          'compare: fresh R1-78 vs R1-85 — no winner, deciding gate dbh, 2.33 m apart', cropVerdict);
+        check(/No winner \(main difference: dbh\)/.test(cropVerdict) && /2\.33 m apart/.test(await text('#panel-compare')),
+          'compare: fresh R1-78 vs R1-85 — no winner, main difference dbh, 2.33 m apart', cropVerdict);
         await shot('compare', width === 1280);
 
         // Select R1-85 and Mark Crop → What just changed.

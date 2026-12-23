@@ -138,7 +138,7 @@ internal static class CalibrationReasonTests
             Console.WriteLine("REASON-TRUTH fresh " + counts);
         });
 
-        T.Add("Truth sweep: all 246 single Crop marks — every Crop reason after the mark, every delta reason, then Clear", () =>
+        T.Add("Truth sweep: all 246 single Crop marks — every Crop, Habitat and competitor reason, the marked tree against every other, every delta, then Clear", () =>
         {
             var wb = Load();
             var counts = new Counts();
@@ -146,7 +146,20 @@ internal static class CalibrationReasonTests
             {
                 if (!Apply(wb, new(CalibrationMutationKind.Crop, id), counts)) continue;
                 counts.Marks++;
-                CheckAllTrees(wb, counts, habitat: false, competitor: false);
+                CheckAllTrees(wb, counts, habitat: true, competitor: true);
+                // The marked tree against every other tree: the comparisons a player makes right after a mark.
+                var e = wb.Current;
+                var all = e.Raw.Trees.Select(r => CalibrationExplainer.Explain(e, r.TreeId)).ToArray();
+                var marked = all.Single(x => x.Facts.TreeId == id);
+                foreach (var other in all.Where(x => x.Facts.TreeId != id))
+                {
+                    var c = CalibrationExplainer.Compare(e, marked, other);
+                    CheckCompareCrop(e, marked, other, c.Crop);
+                    CheckCompareHabitat(e, marked, other, c.Habitat);
+                    counts.Pairs++;
+                    if (c.Crop.WinnerTreeId is not null) counts.CropWinnerPairs++;
+                    if (c.Habitat.WinnerTreeId is not null) counts.HabitatWinnerPairs++;
+                }
                 Apply(wb, new(CalibrationMutationKind.Clear, id), counts);
             }
             T.Eq(246, counts.Marks + counts.Refused, "every tree tried");

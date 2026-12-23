@@ -90,7 +90,7 @@ export function renderCompare(panel, c) {
     const winner = v.winnerTreeId === c.a.facts.treeId ? c.a.facts.label
       : v.winnerTreeId === c.b.facts.treeId ? c.b.facts.label : 'No winner';
     panel.append(el('div', { className: 'verdict-box', 'data-mode': v.mode },
-      el('strong', { text: v.mode + ': ' + winner + ' (deciding: ' + v.decidingKey + ')' }), el('br'), v.summary));
+      el('strong', { text: v.mode + ': ' + winner + (v.winnerTreeId ? ' (deciding: ' : ' (main difference: ') + v.decidingKey + ')' }), el('br'), v.summary));
   }
   panel.append(table('compare-table', c.rows.map((r) => [r.metric, r.a, r.b]), ['', c.a.facts.label, c.b.facts.label]));
 }
