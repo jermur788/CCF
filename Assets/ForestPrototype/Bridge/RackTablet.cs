@@ -294,9 +294,9 @@ internal sealed class RackTablet
             else if (plot.worldBound.Contains(point)) gesture.Press(point);
         }
         if (!showPlan) MapInput(pointer, mouse, point);
-        scope.text = framing == TabletScope.Rack ? "Wider view" : $"Rack {state.Occupied + 1} only";
+        scope.text = framing == TabletScope.Rack ? "Wider view" : "This rack";
         coverage.text = (framing == TabletScope.Rack ? $"Rack {state.Occupied + 1}" :
-                visible.Length == state.RackCount && visible.Length > 1 ? "Whole plantation" :
+                visible.Length == state.RackCount && visible.Length > 1 ? "All racks" :
                 "Racks " + string.Join(" and ", visible.Select(m => m.Rack + 1)))
             + $"  ·  ×{view.Zoom:0.0}";
         var d = state.Draft;
@@ -472,7 +472,7 @@ internal sealed class RackTablet
         if (shown != null && Find(shown) is { } found)
         {
             var (map, tree) = found;
-            selection.text = shown == picked && hovered == null ? "MAP PICK" : "ON THE MAP";
+            selection.text = shown == picked ? "MAP PICK" : "ON THE MAP";
             facts.text = RackStand.Species(tree.Species);
             var lines = new List<string> { RackStand.Name(map.Rack + 1, tree.Id) + "   ·   " + (RackStand.Label(tree.Mark) ?? "No mark") };
             var more = new List<string>();

@@ -145,7 +145,7 @@
 }
 .tablet-card { flex-direction: row; align-items: center; padding: 3px 10px; margin: 4px 6px 0; background-color: #19382e; min-height: 58px; }
 .tablet-back { margin-left: 8px; flex-shrink: 0; }
-.portrait .tablet-back { position: absolute; right: 8px; bottom: 6px; }
+.portrait .tablet-back { align-self: flex-end; margin: 0 0 3px; }
 .tablet-head-draft { font-size: 20px; color: #fff5dc; }
 .tablet-card-name { width: 230px; flex-shrink: 0; margin-right: 10px; }
 .portrait .tablet-card { flex-direction: column; align-items: stretch; min-height: 116px; }
