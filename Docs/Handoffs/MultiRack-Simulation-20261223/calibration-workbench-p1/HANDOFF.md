@@ -83,8 +83,9 @@ Proof of zero behaviour change: Core.Tests stayed 559/560 with only B-01 failing
 On the fresh Scenario 1 stand, **neither tree is a Crop candidate**, and they are 2.33 m apart.
 
 - **R1-78** (MA-A-0078) has DBH 20.1 cm, ranked 128 of 246. It is Co-dominant with a straight bole (Class A). It **fails
-  the base DBH rule**: the top 20% of stems by DBH sets the cut at 22.8 cm. It is covered by candidate R1-79, 3.0 m away,
-  and the rack-gap step split its run at R1-79, leaving a stretch of only 6 unrepresented stems.
+  the base DBH rule**: the top 20% of stems by DBH sets the cut at 22.8 cm. The radial fallback passed it over because
+  candidate R1-92, 5.3 m away, kept by its pocket before the fallback began, already covered it. The rack-gap step split
+  its run at R1-79, leaving a stretch of only 6 unrepresented stems.
 - **R1-85** (MA-A-0085) has DBH 23.2 cm, ranked 42. It is Co-dominant and Class A. It passes the base rule but is
   **dropped from the 5 m pocket** led by R1-92 (24.1 cm, Dominant, 3.6 m away), because Co-dominant is weaker than the
   leader's Dominant crown. The pocket keeps R1-92 and R1-110.
@@ -104,7 +105,7 @@ On the fresh Scenario 1 stand, **neither tree is a Crop candidate**, and they ar
 | UI build, Release | 0 warnings, 0 errors |
 | Core.Tests | **560/560** (B-01 allowlist approved, see Status) |
 | Frozen anchors | 9/9 verified, 0 drift; `.p0ref` sha256 unchanged |
-| Calibration engine tests | 20/20 (11 before Repair 1) |
+| Calibration engine tests | 21/21 (after the D1 repair) |
 | Calibration API test | 65/65 (57 before Repair 1) |
 | module-graph | PASS |
 | Headless Chromium, 1920x1080 and 1280x720 | 62/62, zero console/CSP/404/5xx errors |
@@ -175,7 +176,7 @@ production's own records:
 - the promotion step, its trigger and the run length;
 - the clearance tree;
 - short-run lengths;
-- named radial cover within 7 m;
+- named radial cover within 7 m, which must already have existed when that stem's turn came;
 - the Habitat decision, rank, rack members and near trees;
 - competitor links against the inspector report;
 - the comparison rules above;
