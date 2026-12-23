@@ -79,12 +79,14 @@ const MUTATIONS = {
   twice: ['delete progress.mapWelcomePending;\n  ui.renderKey = null;\n  persist();',
     'delete progress.mapWelcomePending;\n  ui.renderKey = null;\n  save({ ...progress, mapWelcomePending: true });'],
 };
+let intercepting = false; // the in-flight patch loop runs only while its page is open
 async function interceptRunner(cdp) {
   const [from, to] = MUTATIONS[mutant];
+  intercepting = true;
   await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/multi/tutorial/runner.js*', requestStage: 'Response' }] });
   let seen = 0;
   (async function serve() {
-    for (;;) {
+    while (intercepting) {
       const events = cdp.events;
       for (; seen < events.length; seen++) {
         const event = events[seen];
@@ -369,6 +371,8 @@ for (const [width, height] of viewports) {
       await route(scratch, width, height, tag);
     } catch (error) {
       check(false, 'run completed (' + maskUrl(error.message).slice(0, 300) + ')');
+    } finally {
+      intercepting = false;
     }
   }
 }
