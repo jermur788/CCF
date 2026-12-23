@@ -273,7 +273,8 @@ internal sealed record ForestMakerRecipe(
         {
             var canonicalPreset = ForestMakerPresets.FindByPresetId(PresetId)
                 ?? throw new P1Refusal("ForestMakerPresetUnknown", "unknown forest-maker presetId: " + PresetId);
-            if (this with { JayWindstorms = null, ClearYear0RackCorridor = false } != canonicalPreset)
+            // Simulation options and the (presentation-only) ground shape are not preset fields.
+            if (this with { JayWindstorms = null, ClearYear0RackCorridor = false, Terrain = null } != canonicalPreset)
                 throw new P1Refusal("ForestMakerPresetMismatch", "recipe fields do not match canonical preset " + PresetId);
         }
 

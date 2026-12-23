@@ -479,6 +479,7 @@ Phase1TimeHistoryTests.Register();
 MultiCycleSkipTests.Register();
 RngSaltsTests.Register();
 ForestMakerTests.Register();
+TerrainWoodlandTests.Register();
 ScotsPinePart2Tests.Register();
 BirchAlderPart2Tests.Register();
 JayWindstormsPart2Tests.Register();
