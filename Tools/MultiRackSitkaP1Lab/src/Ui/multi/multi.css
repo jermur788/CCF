@@ -2636,6 +2636,7 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 /* The title beside a portrait: a three-digit tree fits on one line, and a longer title wraps instead of being cut off. The
    line height stays 1.85rem x 1.1, so nothing below the title moves. Smaller screens already use a smaller title. */
 #tree-panel .tree-portrait ~ .ref-id .ref-title h2 { flex: 0 1 auto; min-width: 0; }
+#tree-panel .tree-portrait ~ .ref-id #insp-id { white-space: normal; }
 @media (min-width: 1600px) and (min-height: 821px) {
   .workspace.fullscreen #tree-panel .tree-portrait ~ .ref-id .ref-title h2 { font-size: 1.75rem; line-height: 2.035rem; }
 }
