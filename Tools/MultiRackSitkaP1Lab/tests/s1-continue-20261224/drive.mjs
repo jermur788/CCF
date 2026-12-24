@@ -129,18 +129,38 @@ async function contrast(page) {
   for (const pressed of [false, true]) {
     if (pressed) await page.click('#mode-cell');
     await page.waitForSelector('#mode-cell[data-next-action][aria-pressed="' + pressed + '"]');
-    const ratios = await page.evaluate(pressed => {
-      function luminance(css) {
-        const rgb = css.match(/[\d.]+/g).map(Number);
-        if (rgb.length !== 3) throw Error('Expected an opaque tool colour, got ' + css);
+    const ratios = await page.evaluate(async pressed => {
+      function luminance(rgb) {
         const [r, g, b] = rgb.map(n => n / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
         return .2126 * r + .7152 * g + .0722 * b;
       }
-      function ratio(fg, bg) {
-        const a = luminance(fg), b = luminance(bg);
+      function colour(css) {
+        if (!css.startsWith('rgb(')) throw Error('Expected an opaque tool colour, got ' + css);
+        return luminance(css.match(/[\d.]+/g).map(Number));
+      }
+      function ratio(a, b) {
         return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
       }
-      const result = [];
+      // Plant and Spot Clear are full-colour PNG badges, not foreground strokes. Sample their own
+      // light and dark detail at displayed size, excluding transparent edges and isolated extremes.
+      async function badgeContrast(svg, use) {
+        const image = new Image();
+        image.src = document.querySelector(use.getAttribute('href') + ' image').getAttribute('href');
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = svg.clientWidth;
+        canvas.height = svg.clientHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        const values = [];
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i + 3] === 255) values.push(luminance([pixels[i], pixels[i + 1], pixels[i + 2]]));
+        }
+        values.sort((a, b) => a - b);
+        return ratio(values[Math.floor(.95 * values.length)], values[Math.floor(.05 * values.length)]);
+      }
+      const result = { ink: [], badges: [] };
       const original = document.documentElement.dataset.theme;
       for (const option of document.querySelectorAll('#theme-select option')) {
         document.documentElement.dataset.theme = option.value;
@@ -155,15 +175,12 @@ async function contrast(page) {
           button.setAttribute('data-next-action', 'action');
           const css = getComputedStyle(button);
           if (before !== bounds() || css.outlineWidth !== '3px') throw Error(button.id + ' moved or lost its ring');
-          result.push(ratio(getComputedStyle(button.querySelector('.btn-label')).color, css.backgroundColor));
+          const background = colour(css.backgroundColor);
+          result.ink.push(ratio(colour(getComputedStyle(button.querySelector('.btn-label')).color), background));
           const svg = button.querySelector('svg');
           const use = svg.querySelector('use');
-          if (use) {
-            // Plant and Spot Clear have their own coloured badge. Measure the symbol against its own field.
-            const symbol = document.querySelector(use.getAttribute('href'));
-            const field = getComputedStyle(symbol.firstElementChild).fill;
-            result.push(ratio(getComputedStyle(symbol.firstElementChild).stroke, field));
-          } else result.push(ratio(getComputedStyle(svg).stroke, css.backgroundColor));
+          if (use) result.badges.push(await badgeContrast(svg, use));
+          else result.ink.push(ratio(colour(getComputedStyle(svg).stroke), background));
           button.hidden = hidden;
           button.setAttribute('aria-pressed', selected);
           if (!highlighted) button.removeAttribute('data-next-action');
@@ -172,9 +189,12 @@ async function contrast(page) {
       document.documentElement.dataset.theme = original;
       return result;
     }, pressed);
-    assert.equal(ratios.length, 32);
-    console.log('rail minimum', pressed ? 'pressed' : 'unpressed', Math.min(...ratios).toFixed(2));
-    assert.ok(Math.min(...ratios) >= 4.5);
+    assert.equal(ratios.ink.length, 24);
+    assert.equal(ratios.badges.length, 8);
+    for (const [part, values] of Object.entries(ratios)) {
+      console.log('rail minimum', pressed ? 'pressed' : 'unpressed', part, Math.min(...values).toFixed(2));
+      assert.ok(Math.min(...values) >= 4.5);
+    }
   }
 }
 
