@@ -246,11 +246,13 @@ All ten runs (five drivers, both sizes) failed, and so did a repeat of `drive-fl
 
 - The laptop was out of memory: about 1 GB of 14 GB was left to allocate, with over 6 GB held by a Windows kernel pool that no
   process owns. It grew by 10 to 50 MB per run. A restart should clear it.
-- Seven of the twelve runs name it: `GL_OUT_OF_MEMORY`, .NET `OutOfMemoryException`, images that could not be allocated, or Node's own
-  "process out of memory". The other five ended in timeouts, a failed screenshot, WebGL shader errors or a launcher that did not
-  answer. Memory is the likely cause of those too, but that is not proven.
-- None got as far as photographing a toast. One, `drive-final-behaviour` at 1280x720, stopped because its first toast had not appeared
-  within 20 s. None reported an HTTP 409.
+- Ten of the twelve runs report it: `GL_OUT_OF_MEMORY`, .NET `OutOfMemoryException`, images that could not be allocated,
+  `ERR_INSUFFICIENT_RESOURCES`, or Node's own "process out of memory". The other two are `drive-flow-a` at 1920x1080 (a screenshot
+  failed on the introduction) and `drive-walk` at 1280x720 (WebGL shader errors). Memory is the likely cause there too, not proven.
+- `drive-walk` at 1280x720 passed the repaired check on all four of its return toasts, then failed its final console check on those
+  shader errors.
+- `drive-final-behaviour` at 1280x720 stopped because its first toast had not appeared within 20 s. No run reported a toast that
+  could not be read, or an HTTP 409.
 - Both runs with the old check stopped later at `drive-flow-a.mjs:379`, a one-shot check on the candidate rings that the reviewer
   also saw fail once. It is outside this repair and was left alone.
 
