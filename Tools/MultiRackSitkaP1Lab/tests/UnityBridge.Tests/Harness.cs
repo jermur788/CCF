@@ -106,24 +106,50 @@ sealed class Harness : IDisposable
 
     // Put a copy of a planted juvenile into the engine under another species. No command can plant Sitka spruce or a species
     // the bridge has never heard of, and the snapshot must still not drop one.
-    public void CopyPlantedAs(string juvenileId, string newId, string speciesId)
+    public void CopyPlantedAs(string juvenileId, string newId, string speciesId) => EditRoot("Phase2", phase2 =>
     {
-        static object With(object record, params (string Name, object Value)[] changes)
-        {
-            var copy = record.GetType().GetMethod("<Clone>$")!.Invoke(record, null)!;
-            foreach (var (name, value) in changes) copy.GetType().GetProperty(name)!.SetValue(copy, value);
-            return copy;
-        }
+        var juveniles = Listed(phase2, "Juveniles");
+        var original = juveniles.Single(j => (string)Property(j, "JuvenileId") == juvenileId);
+        return With(phase2, ("Juveniles", ArrayOf([.. juveniles, With(original, ("JuvenileId", newId), ("SpeciesId", speciesId))])));
+    });
+
+    // Give one ground cell different bramble and bracken. The engine's own rules move the two covers together, so only this
+    // shows whether the snapshot mixes them up.
+    public void SetCover(int rack, int cell, float bramble, float bracken) => EditRoot("Stage5", stage5 =>
+    {
+        var areas = Listed(stage5, "Areas");
+        var cells = Listed(areas[rack], "Cells");
+        cells[cell] = With(cells[cell], ("Bramble", bramble), ("Bracken", bracken));
+        areas[rack] = With(areas[rack], ("Cells", ArrayOf(cells)));
+        return With(stage5, ("Areas", ArrayOf(areas)));
+    });
+
+    private void EditRoot(string part, Func<object, object> edit)
+    {
         var session = LiveSession();
         var field = session.GetType().GetField("root", Hidden)!;
         var root = field.GetValue(session)!;
-        var phase2 = root.GetType().GetProperty("Phase2")!.GetValue(root)!;
-        var juveniles = ((IEnumerable)phase2.GetType().GetProperty("Juveniles")!.GetValue(phase2)!).Cast<object>().ToList();
-        var original = juveniles.Single(j => (string)j.GetType().GetProperty("JuvenileId")!.GetValue(j)! == juvenileId);
-        juveniles.Add(With(original, ("JuvenileId", newId), ("SpeciesId", speciesId)));
-        var next = Array.CreateInstance(original.GetType(), juveniles.Count);
-        for (int i = 0; i < juveniles.Count; i++) next.SetValue(juveniles[i], i);
-        field.SetValue(session, With(root, ("Phase2", With(phase2, ("Juveniles", next)))));
+        field.SetValue(session, With(root, (part, edit(Property(root, part)))));
+    }
+
+    private static object Property(object owner, string name) => owner.GetType().GetProperty(name)!.GetValue(owner)!;
+
+    private static List<object> Listed(object owner, string name) => ((IEnumerable)Property(owner, name)).Cast<object>().ToList();
+
+    // The engine's lists are typed, so an object[] would not fit.
+    private static Array ArrayOf(List<object> items)
+    {
+        var array = Array.CreateInstance(items[0].GetType(), items.Count);
+        for (int i = 0; i < items.Count; i++) array.SetValue(items[i], i);
+        return array;
+    }
+
+    // What "record with { ... }" does, for records this assembly cannot name.
+    private static object With(object record, params (string Name, object Value)[] changes)
+    {
+        var copy = record.GetType().GetMethod("<Clone>$")!.Invoke(record, null)!;
+        foreach (var (name, value) in changes) copy.GetType().GetProperty(name)!.SetValue(copy, value);
+        return copy;
     }
 
     // The Save route always writes Save v3 for this built-in stand. Write the live session as frozen Save v2 directly into

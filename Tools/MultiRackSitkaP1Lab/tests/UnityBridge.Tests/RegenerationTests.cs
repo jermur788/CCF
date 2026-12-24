@@ -76,6 +76,9 @@ static class RegenerationTests
         stand.Seen.Remove("light differs from last yearly step");
         await CheckRack(h, stand, 1);
         h.Check(stand.Seen.Contains("light differs from last yearly step"), "light is the current canopy, not the last yearly step");
+        h.SetCover(1, 0, .3f, .1f);
+        var cover = (await CheckRack(h, stand, 1))["regeneration"]!["cells"]![0]!;
+        h.Check(Number(cover, "bramble") == .3f && Number(cover, "bracken") == .1f, "bramble and bracken are not mixed up");
         foreach (string kind in new[] { "light", "bramble", "bracken" }.Concat(new[] { "sitka-spruce", "sessile-oak", "beech" }
                      .SelectMany(s => new[] { "represented", "remainder", "assessed", "not yet assessed", "browsed" }.Select(k => s + " " + k))))
             h.Check(stand.Seen.Contains(kind), "exercised: " + kind);
