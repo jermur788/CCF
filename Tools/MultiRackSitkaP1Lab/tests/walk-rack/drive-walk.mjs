@@ -89,6 +89,7 @@ async function play({ url, baseUrl }, width, height) {
     for (let i = 0; i < 3; i++) await click('[data-intro-page="' + i + '"] [data-intro-next]');
     await click('[data-intro-begin]');
     await click('#start-guided');
+    await click('#tutorial-map-welcome-start'); // Playtest Round 2 Phase 2: the one-time Woodland Map welcome comes before Step 1
     await page.locator('#learn-step [data-tutorial-step-id="stand-metrics"]').waitFor();
     await page.locator('#view25d-host canvas').waitFor();
     await page.evaluate(async () => { window.store = await import('./multi/store.js'); });

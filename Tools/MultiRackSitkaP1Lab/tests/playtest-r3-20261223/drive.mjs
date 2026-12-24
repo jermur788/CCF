@@ -199,6 +199,9 @@ async function runViewport(width, height) {
       ok(live.text === toast.text && live.polite === 'polite' && live.role === 'status', width + ' toast is announced to screen readers (its own polite live region)', live);
 
       // ---- 6. Check my marks, while the toast is still up --------------------------------------------------------------
+      // Playtest Round 2 Phase 2: the one-time Woodland Map welcome comes before Step 1.
+      await p.wait("document.getElementById('tutorial-map-welcome')?.checkVisibility() && document.getElementById('opening-veil').hidden", 'Woodland Map welcome', 30000);
+      await p.click('#tutorial-map-welcome-start');
       await p.wait("document.querySelector('#learn-step [data-tutorial-step-id=\"stand-metrics\"]') && document.getElementById('opening-veil').hidden", 'stand-metrics card', 30000);
       const checkBtn = await p.js("(() => { const b = document.querySelector('#learn-step [data-tutorial-check-marks]'); return b ? { text: b.textContent.trim(), pins: document.querySelectorAll('.mark-check-pin').length, nav: ['zoom-in', 'zoom-out', 'pan-north', 'pan-south', 'pan-west', 'pan-east'].map(id => document.getElementById(id).disabled) } : null; })()");
       ok(checkBtn && checkBtn.text === 'Check my marks' && checkBtn.pins === 0, width + ' stand-metrics offers Check my marks, nothing pinned yet', checkBtn);

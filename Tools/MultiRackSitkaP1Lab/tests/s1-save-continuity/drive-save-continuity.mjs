@@ -364,6 +364,7 @@ export async function run(output, width = 1280, height = 720) {
     check(/3 marks staged/.test(await page.locator('#walk-result').textContent()), 'pocket Draft Return Receipt');
     await click('#walk-dismiss');
     await page.locator('#opening-veil').waitFor({ state: 'hidden' });
+    await click('#tutorial-map-welcome-start'); // Playtest Round 2 Phase 2: the one-time Woodland Map welcome comes before Step 1
     await step('stand-metrics');
     await click('#tutorial-continue');
     await step('rack1-framework');
