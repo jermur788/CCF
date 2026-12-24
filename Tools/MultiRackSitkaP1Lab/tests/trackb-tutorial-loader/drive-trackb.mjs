@@ -10,6 +10,8 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromiumLaunchArgs, defaultChromiumExecutable, withFreshServer } from '../shared/chromium-boot.mjs';
+import { applyOpeningMutant, beginFromBriefing, checkMarksAndContinue, noSidewaysOverflow, passMapWelcome, returnToast,
+  throughIntroduction } from '../shared/opening-flow.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const here = dirname(fileURLToPath(import.meta.url));
@@ -33,11 +35,16 @@ export async function play({ url, baseUrl }, width, height, live, output, option
     if (m.type() === 'error' || /Content.Security.Policy|Refused to/i.test(m.text()) ||
         /WebGL.*(INVALID_|CONTEXT_LOST|error)/i.test(m.text())) errors.push(m.type() + ': ' + m.text());
   });
-  const shot = async label => page.screenshot({ path: join(output, name + '-' + label + '.png') });
+  await applyOpeningMutant(page);
+  const shot = async label => {
+    await page.screenshot({ path: join(output, name + '-' + label + '.png') });
+    if (label !== 'failure') await noSidewaysOverflow(page, width, label);
+  };
   const click = selector => page.locator(selector).click();
   async function step(id) {
     await page.locator('[data-tutorial-step-id="' + id + '"]').waitFor();
     console.log(name, 'step', id);
+    await noSidewaysOverflow(page, width, id);
   }
   const stepId = () => page.locator('[data-tutorial-step-id]').first().getAttribute('data-tutorial-step-id');
   async function api(path, body) {
@@ -87,13 +94,7 @@ export async function play({ url, baseUrl }, width, height, live, output, option
     await page.locator('#intro-progress').waitFor();
     await page.waitForFunction(() => document.querySelector('#intro-progress').position === 1);
     assert.ok((await page.evaluate(() => window.veilLog.slice())).some(e => /^shown:startup/.test(e)), 'start-up screen after a reload');
-    for (let n = 0; n <= 3; n++) {
-      const current = page.locator('[data-intro-page="' + n + '"]');
-      await current.waitFor();
-      if (n === 3) await current.locator('[data-intro-begin]').click();
-      else await current.locator('[data-intro-next]').click();
-    }
-    await page.locator('#start-menu').waitFor();
+    await throughIntroduction(page);
     await click('#start-resume');
     await page.locator('#start-menu').waitFor({ state: 'hidden' });
     await page.locator('#opening-veil').waitFor({ state: 'hidden', timeout: 60000 });
@@ -206,14 +207,9 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       await shot('loading-1-startup-title');
       console.log(name, 'start-up timeline', startup.join(' / '));
     }
-    for (let n = 0; n <= 3; n++) {
-      const current = page.locator('[data-intro-page="' + n + '"]');
-      await current.waitFor();
-      if (n === 3) await current.locator('[data-intro-begin]').click();
-      else await current.locator('[data-intro-next]').click();
-    }
-    await page.locator('#start-menu').waitFor();
+    await throughIntroduction(page);
     await click('#start-guided');
+    await beginFromBriefing(page);
     let pocketVeil = null;
     if (live) {
       await page.waitForFunction(() => window.messages.length === 1);
@@ -230,14 +226,16 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       }
       await api('unlock', { leaseId });
       await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
-      await click('#walk-dismiss');
+      await returnToast(page, '3 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.');
     }
-    await page.locator('#opening-veil').waitFor({ state: 'hidden' });
-    await click('#tutorial-map-welcome-start'); // Playtest Round 2 Phase 2: the one-time Woodland Map welcome comes before Step 1
+    await passMapWelcome(page, { onWelcome: async () => {
+      if (!step5Only) await noForbiddenCopy('map welcome');
+    } });
     await step('stand-metrics');
     await modules();
     if (!step5Only) await noForbiddenCopy('stand-metrics');
-    await click('#tutorial-continue');
+    // The check names the trees it looked at, R1-99 included: that is the player's own mark, not a spoiler.
+    await checkMarksAndContinue(page, live ? /^Checked the 3 marks that came back from your 3D walk: / : /^No 3D walk came back/);
     await page.locator('#view25d-host canvas').waitFor();
     await page.waitForFunction(() => diag()?.sitka?.displaySample?.length === 246, null, { timeout: 60000 });
     await page.locator('#opening-veil').waitFor({ state: 'hidden' });
@@ -440,7 +438,10 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       await page.waitForFunction(() => diag().management.candidates.crop.length === 0);
       await sleep(500);
       assert.equal((await shown()).length, 0, 'no second-half ring before the walk');
-      assert.match(await page.locator('#learn-step').innerText(), /return to the Woodland Map/);
+      const card = await page.locator('#learn-step').innerText();
+      assert.match(card, /step into 3D to see your marks at eye level and work the second half of Rack 1/);
+      assert.match(card, new RegExp('Your first half of Rack 1 · ' + await crops() + ' Crop Trees'));
+      assert.match(card, /Mark it on the Woodland Map instead/);
       await click('#walk-rack');
       await page.waitForFunction(() => window.messages.length === 2);
       await loadingScreen('3D entry', /^walk$/, /Rack 1|3D/);
@@ -470,7 +471,11 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       }
       await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
       await page.locator('#opening-veil').waitFor({ state: 'hidden' });
-      if (await page.locator('#walk-dismiss').isVisible()) await click('#walk-dismiss');
+      // A cancelled walk leaves a notice to dismiss. A normal return shows a toast that fades by itself.
+      if (walkOutcome === 'cancel') {
+        await page.locator('#walk-result').filter({ hasText: /^3D walk cancelled/ }).waitFor();
+        await click('#walk-dismiss');
+      } else await returnToast(page, '2 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.');
       await step('walk-mark');
       await secondHalfRings();
       console.log(name, 'second-half rings after the walk (' + walkOutcome + ')', (await shown()).length);
@@ -500,16 +505,19 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       await add(1);
       await sleep(300);
     }
+    const toast = await returnToast(page, /^\d+ draft marks added in 2\.5D to Rack 1\. Nothing was approved or felled\.$/);
+    assert.doesNotMatch(toast, FORBIDDEN);
+    await step('overhead-scan');
+    await noForbiddenCopy('overhead-scan');
+    await click('#tutorial-continue');
     await step('draft-review');
-    const receipt = await page.locator('#walk-result').textContent().catch(() => '');
-    assert.doesNotMatch(receipt, FORBIDDEN);
     await noForbiddenCopy('draft-review');
     const log = [...timeline, ...await page.evaluate(() => window.veilLog.slice())];
     console.log(name, 'loading-screen timeline', log.join(' / '));
     if (live) assert.ok(log.some(e => /^shown:walk/.test(e)), 'the 3D walk used the shared screen');
     assert.ok(!log.at(-1).startsWith('shown'), 'no loading screen left up at the end');
     assert.deepEqual(errors, []);
-    console.log('PASS', name, 'Stage 1 to Step 7, zero console/page/HTTP/CSP errors');
+    console.log('PASS', name, 'Stage 1 to the draft review, zero console/page/HTTP/CSP errors, zero horizontal overflow');
   } catch (e) {
     await shot('failure').catch(() => {});
     console.error(name, await stepId().catch(() => null), errors);
