@@ -1,25 +1,20 @@
 # Tutorial driver sweep: build handoff
 
-**Status: four of the five drivers pass at both window sizes. `drive-walk` still fails one check, because it found a real product
-defect outside this task's files (D-1 below).** The tutorial unit suites have 0 failures. Needs independent review.
+**Status: the toast check no longer repairs unreadable text (repair round 3), and every deliberate break is caught. The five
+drivers have NOT passed on this commit yet: the test laptop ran out of memory.** They must be rerun before approval. They passed at
+both sizes on `09133abc3`.
 
 - Branch: `feat/multi-2d-tutorial-driver-sweep-20261224`, from `ed600e95eef4aabe5f19d19e53cbd8db8a68bf4e`
-- Final code commit after the repair round: `09c630a63` (full SHA in `routing-ledger.jsonl`). First round: `9e77607bf`.
-- Counts in "Results" are from the first round. The repair round changed test files only; its reruns are in "Repair round" below.
+- Final code commit: `963ff6385` (repair round 3). Repair round 2: `09133abc3`. Repair round 1: `09c630a63`. First round: `9e77607bf`. Full SHAs are in
+  `routing-ledger.jsonl`.
+- Current state is in "Repair round 3". "Results", "Repair round" and "Repair round 2" are the record of the earlier rounds.
 - Paths are relative to `Tools/MultiRackSitkaP1Lab`.
 
-## D-1: a product defect for the owner or coordinator
+## D-1: keyboard focus after a 3D walk (fixed, `c1acad6e5`)
 
-After a 3D walk ends, keyboard focus should return to "Walk This Rack in 3D". It lands on the map heading instead, after normal,
-cancelled and expired walks (8 of 8 returns, both sizes). A keyboard player has to tab back to the button.
-
-- **Cause:** `walk.js` `close()` focuses the button while the page behind the loading screen is still inert, so nothing happens.
-  When the screen comes down, `main.js` `hideOpeningVeil` finds no focus and uses the map heading. Its own comment says a walk
-  should keep its return focus. It started with the shared loading screen, `303bed0c1`.
-- **Likely fix, one line in `main.js` `settleOpeningVeil`:**
-  `hideOpeningVeil(loadingReasons.has('walk') ? 'walk-rack' : undefined)`. I patched this into the served page in a throwaway
-  copy of the driver: `drive-walk` then passed completely. In the repair round it passed at both sizes. Nothing of it is committed.
-- **In the driver:** the check is as strict as before. Misses are collected and fail the run at the end, so the later checks run.
+After a 3D walk, keyboard focus landed on the map heading instead of "Walk This Rack in 3D" (8 of 8 returns, both sizes).
+`walk.js` focuses the button while the loading screen still blocks it, so nothing happened, and `main.js` then used the heading. It
+started with the shared loading screen, `303bed0c1`. The owner approved the `main.js` fix. See "Repair round 2".
 
 ## The five drivers
 
@@ -93,7 +88,7 @@ To repeat a break: `CCF_OPENING_MUTANT=no-welcome|no-briefing|no-check` with any
 ## Repair round (`09c630a63`)
 
 The independent review found two checks that had become weaker than the ones they replaced. Test files only, no product change.
-D-1 (review blocker 1) is untouched and still open for the owner.
+D-1 (review blocker 1) was left for the owner then. Repair round 2 fixes it.
 
 | Review point | Change |
 | --- | --- |
@@ -131,6 +126,138 @@ Two one-off failures, not hidden and not loosened:
 - **F-2:** one `drive-walk` run at 1280x720, with the old driver and two temporary patches in place, saw one HTTP 409 in its last
   section. It did not come back in later runs and the cause is unknown. The driver now names the address in such an error.
 
+## Repair round 2 (`09133abc3`)
+
+### A. Focus (review blocker 1)
+
+Two lines in the focus logic of `src/Ui/multi/main.js`: when the loading screen comes down after a walk, focus goes to the walk
+button, and if the chosen button cannot take focus, to the heading. The focus check in `drive-walk` is unchanged. The new driver
+`tests/walk-rack/drive-walk-focus.mjs [1280|1920]` checks each case:
+
+| Case | Focus |
+| --- | --- |
+| Scenario 1's opening walk, map welcome due | map heading, as before (`walk.js` puts it there itself) |
+| Opening walk found after a reload, welcome due | map heading, for the same reason |
+| Walk from the button while the welcome is up, on Step 1, or later | walk button |
+| Walk found after a reload, later in Scenario 1 | walk button |
+| Button disabled or hidden when the walk ends | map heading |
+| Woodland loaded without a walk (Scenario 2) | map heading |
+| Briefing or any other dialog open | not moved (existing rule, read in the code, no check of its own) |
+
+**Known limit, not changed:** after a reload during a walk, `walk.js` treats the walk as the opening one whenever no Scenario 1 step
+is finished. Focus then goes to the heading. This was seen on Step 1. By the code it also applies to a free woodland when Scenario 1
+was never started. Changing that needs `walk.js` or the reload logic.
+
+### B. Covered toast (review blocker 2)
+
+`returnToast` keeps its hit tests and now also looks at the picture. It takes three screenshots of the toast: with its letters,
+without them (only their colour goes, so nothing moves) and with them again. Every character needs pixels that change and come back
+exactly alike. A moving map does not do that, and under a cover nothing changes. In the clean 1280x720 runs the smallest character,
+a full stop, had 6 pixels against the 2 required.
+
+The toast normally stays 3.4 s. On a starved machine that was too short, so the check holds it once it has faded in and lets it go
+when the pictures are taken. With 2 s of extra delay before each picture the clean run still passed 2 of 2 and `cover-through`
+still failed. For the same reason `drive-trackb` now starts watching for its last toast before the marks that cause it.
+
+| `drive-flow-a` 1280x720 with | Before | After |
+| --- | --- | --- |
+| `CCF_OPENING_MUTANT=cover-through` (lets clicks through) | passes, 2 of 2 | fails: no character can be read |
+| `CCF_OPENING_MUTANT=cover-click` (takes the clicks) | fails: `uncovered: false` | fails: `uncovered: false` and no character can be read |
+
+### C. HTTP 409 on `api/multi/competition` (F-2): cause found, nothing changed
+
+On the tutorial steps with an example tree, `updateReleaseExample` in `tutorial/runner.js` reads competition for each candidate, one
+after another, with the plan revision it had at the start. If the plan changes on the server meanwhile, the next read is refused as
+out of date. The page stops that search and starts again with the new plan, so no edit is lost. The player sees nothing. Only the
+browser console shows an error.
+
+- **3D marks arrive during the search.** This is the `drive-walk` case. With each read slowed by 120 ms the first set of marks caused
+  it: `PlayerPlanStateStale`, page at revision 1, server at 4. So a slow machine makes it more likely.
+- **A new woodland is started during the search.** Seen once while writing the focus driver, on starting Scenario 2 from the menu.
+  Unlike other commands, `jsonCall` in `dialogs/saves.js` does not wait for reads under way. The focus driver now waits for them
+  first.
+
+Every unexpected 409 still fails the drivers. `drive-walk` at 1280x720 failed this way in one of its three undisturbed runs in this
+round, so it can fail now and then until the product changes.
+
+### Checks on `09133abc3`
+
+| Check | 1920x1080 | 1280x720 |
+| --- | --- | --- |
+| `drive-walk`, focus check unchanged | passes everything | passes everything |
+| `drive-walk-focus` (new) | 9 pass, 0 fail | 9 pass, 0 fail |
+| `drive-flow-a` | 2 pass, 0 fail | 2 pass, 0 fail |
+| `drive-trackb` | 2 pass, 0 fail | 2 pass, 0 fail |
+| `drive-final-behaviour` | 53 pass, 0 fail | 53 pass, 0 fail |
+| `drive-save-continuity` | 83 pass, 0 fail | 83 pass, 0 fail |
+| `map-welcome-intro/drive-map-welcome` | 70 pass, 0 fail | 70 pass, 0 fail |
+| `playtest-r3-20261223/drive --no-shots` | 43 pass, 0 fail | 43 pass, 0 fail |
+
+UI and LauncherHost Release builds: 0 warnings, 0 errors each. Module graph PASS, 53 modules. 24 tutorial unit files: 114 tests,
+113 pass, 0 fail, 1 skipped. `tests/shared`: 5 pass, 0 fail. Both covers fail `drive-flow-a` at 1280x720.
+
+On the code just before the last commit, `drive-walk` 1280x720 failed once on the 409 in C. `drive-trackb` failed twice and
+`drive-save-continuity` once because the toast had left before the driver could check it. The two timing changes in B fix that.
+
+## Repair round 3 (`963ff6385`)
+
+The second delta re-review found that the check cleared the toast's own inline colour before its first and third pictures, so it made
+transparent text readable and passed. One file changed, `tests/shared/opening-flow.mjs`:
+
+- The first and third pictures show the toast with its own colour, untouched.
+- Only the middle picture hides the letters. It sets `color` and `-webkit-text-fill-color` to transparent, inline and
+  `!important`, which also beats an `!important` stylesheet colour.
+- The saved values and priorities are put back, or removed if there were none, even if a picture fails. The hold on the toast is
+  also released then.
+
+The fill colour is the close neighbour of this fault: it overrides `color` for the letters. A transparent fill was never reset by
+the old check. Hiding both means text that is readable only through its fill colour is judged correctly too.
+
+Each row is one `drive-flow-a` bridge route up to its first return toast, 1280x720, Edge with D3D11. The breaks were served to the
+page only and are not in the repository, except the two covers (`CCF_OPENING_MUTANT`).
+
+| Toast | Wanted | Result |
+| --- | --- | --- |
+| inline `color: transparent`, **old check** | fail | **passes** (2 of 2 runs), the defect |
+| inline `color: transparent` | fail | fails, no character can be read |
+| inline `color: transparent !important` | fail | fails, no character can be read |
+| stylesheet `color: transparent`, and with `!important` | fail | both fail, no character can be read |
+| `-webkit-text-fill-color: transparent !important`, inline and stylesheet | fail | both fail, no character can be read |
+| `cover-click` | fail | fails: `uncovered: false` and no character can be read |
+| `cover-through` | fail | fails: no character can be read |
+| unmodified | pass | passes |
+| readable inline colour, with and without `!important` | pass | both pass |
+| readable `!important` stylesheet colour | pass | passes |
+| transparent `color` with a readable fill colour | pass | passes |
+| readable inline `!important` colour, second picture made to fail | error, colour back | error reported, colour back, hold released |
+
+In every row on the new check the inline colour, fill colour and both priorities after the check equal those before it.
+
+| Other check | Result |
+| --- | --- |
+| UI and LauncherHost Release builds | 0 warnings, 0 errors each |
+| Module graph | PASS, 53 modules |
+| `tests/shared` | 5 pass, 0 fail |
+
+### Not passed yet: the five unmodified drivers
+
+All ten runs (five drivers, both sizes) failed, and so did a repeat of `drive-flow-a` at 1280x720 and a short clean-toast run at
+1920x1080. So **the repaired check has not passed on a clean toast at 1920x1080**, nor in any complete driver run.
+
+- The laptop was out of memory: about 1 GB of 14 GB was left to allocate, with over 6 GB held by a Windows kernel pool that no
+  process owns. It grew by 10 to 50 MB per run. A restart should clear it.
+- Ten of the twelve runs report it: `GL_OUT_OF_MEMORY`, .NET `OutOfMemoryException`, images that could not be allocated,
+  `ERR_INSUFFICIENT_RESOURCES`, or Node's own "process out of memory". The other two are `drive-flow-a` at 1920x1080 (a screenshot
+  failed on the introduction) and `drive-walk` at 1280x720 (WebGL shader errors). Memory is the likely cause there too, not proven.
+- `drive-walk` at 1280x720 passed the repaired check on all four of its return toasts, then failed its final console check on those
+  shader errors.
+- `drive-final-behaviour` at 1280x720 stopped because its first toast had not appeared within 20 s. No run reported a toast that
+  could not be read, or an HTTP 409.
+- Both runs with the old check stopped later at `drive-flow-a.mjs:379`, a one-shot check on the candidate rings that the reviewer
+  also saw fail once. It is outside this repair and was left alone.
+
+After a restart, run `drive-flow-a`, `drive-trackb`, `drive-walk`, `drive-final-behaviour` and `drive-save-continuity` at both sizes.
+
 ## Windows
 
 - **Server stop:** Windows cannot send SIGINT to one child, so Node ends the server and reports no exit code. There,
@@ -146,6 +273,7 @@ Two one-off failures, not hidden and not loosened:
   driver that reuses `drive-flow-a`'s `play`.
 - `drive-save-continuity` and `drive-final-behaviour` could not run on Windows before, so their base failures were read from the
   code, not observed.
+- Repair round 2 did not repeat the `no-welcome`, `no-briefing` and `no-check` breaks or the welcome driver's mutants.
 - Six raw-CDP drivers still wait for retired step ids and were left alone:
   - `floating-tutorial-ux/drive-floating-tutorial.mjs`
   - `stage1-playtest-polish/drive-stage1-polish.mjs`
