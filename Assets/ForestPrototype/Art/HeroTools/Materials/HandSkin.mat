@@ -41,10 +41,10 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _BumpScale: 1
-    - _OcclusionStrength: 1
-    - _Smoothness: 1
+    - _BumpScale: 1.35
+    - _OcclusionStrength: 0.9
+    - _Smoothness: 0.84
     m_Colors:
-    - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
+    - _BaseColor: {r: 1, g: 0.905, b: 0.86, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
