@@ -44,7 +44,7 @@ internal static class RackYoungForms
         "sitka-spruce" => (RackUndergrowthSites.Kind.SitkaSapling, "SitkaSapling", false, 1, 0),
         "sessile-oak" => (RackUndergrowthSites.Kind.OakSapling, "OakSapling", false, 1, 0),
         "beech" => (RackUndergrowthSites.Kind.BeechSapling, "BeechSapling", false, 1, 0),
-        "scots-pine" => (RackUndergrowthSites.Kind.SitkaSapling, "SitkaSapling", true, 1.12f, .12f),
+        "scots-pine" => (RackUndergrowthSites.Kind.SitkaSapling, "SitkaSapling", true, 1.18f, .3f),
         "downy-birch" => (RackUndergrowthSites.Kind.BeechSapling, "BeechSapling", true, 1.2f, .08f),
         "common-alder" => (RackUndergrowthSites.Kind.BeechSapling, "BeechSapling", true, .72f, -.05f),
         _ => null

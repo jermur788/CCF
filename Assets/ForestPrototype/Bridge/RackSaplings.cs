@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -54,7 +53,8 @@ internal static class RackSaplings
         if (!activeShelter || !expiredShelter) throw new InvalidOperationException("Sapling art is missing");
 
         var parent = new GameObject("Planted saplings").transform;
-        var shownOf = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var shownOf = new Dictionary<string, int>();
+        int Count(string species) => shownOf.TryGetValue(species, out int count) ? count : 0;
         int active = 0, expired = 0, skipped = 0;
         foreach (JToken token in saplings)
         {
@@ -81,7 +81,7 @@ internal static class RackSaplings
             float sink = Mathf.Max(SinkM, drop + .002f);
             Fit(sapling, new Vector3(x, ground - sink, z), yaw, shown, shelterActive);
             relief.SaplingBases.Add((sapling.transform.position, hasShelter));
-            shownOf[species] = shownOf.TryGetValue(species, out int count) ? count + 1 : 1;
+            shownOf[species] = Count(species) + 1;
             if (look.standIn)
                 foreach (var part in sapling.GetComponentsInChildren<Renderer>())
                     RackYoungForms.Tone(part, look.light, look.warmth);
@@ -104,7 +104,8 @@ internal static class RackSaplings
             Debug.Log(FormattableString.Invariant(
                 $"CCF_RACK_SAPLING id={id} species={species} x={x:F3} z={z:F3} ground={ground:F4} heightM={height:F3} shownM={shown:F3} shelter={shelter} standIn={look.standIn}"));
         }
-        Debug.Log($"CCF_BRIDGE_SAPLINGS {string.Join(" ", shownOf.Select(p => p.Key + "=" + p.Value))} active={active} expired={expired} skipped={skipped}");
+        Debug.Log($"CCF_BRIDGE_SAPLINGS oak={Count("SessileOak")} beech={Count("EuropeanBeech")} active={active} expired={expired} skipped={skipped} " +
+            $"sitka={Count("SitkaSpruce")} pine={Count("ScotsPine")} birch={Count("DownyBirch")} alder={Count("CommonAlder")}");
     }
 
     // Scale the model to its height and stand its lowest point on the floor.

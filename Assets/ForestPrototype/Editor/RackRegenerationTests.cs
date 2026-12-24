@@ -465,7 +465,7 @@ public sealed class RackRegenerationTests
         ((JArray)data["plantedSaplings"]).Add(JObject.Parse("{id:'PJ9',species:'rowan',xM:8,zM:8,heightM:1,hasShelter:false,shelterActive:false}"));
         var s = Grow(data);
         s.relief.SaplingBases.Clear();
-        LogAssert.Expect(LogType.Log, new Regex("CCF_BRIDGE_SAPLINGS CommonAlder=1 DownyBirch=1 EuropeanBeech=1 ScotsPine=1 SessileOak=1 SitkaSpruce=1 active=4 expired=1 skipped=1"));
+        LogAssert.Expect(LogType.Log, new Regex("CCF_BRIDGE_SAPLINGS oak=1 beech=1 active=4 expired=1 skipped=1 sitka=1 pine=1 birch=1 alder=1"));
         RackSaplings.Plant(data["plantedSaplings"], s.relief);
         var parent = GameObject.Find("Planted saplings").transform;
         Assert.That(s.relief.SaplingBases.Count, Is.EqualTo(6));
