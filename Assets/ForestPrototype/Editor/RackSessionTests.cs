@@ -382,4 +382,113 @@ public sealed class RackSessionTests
         Assert.That(bridge.Proposals.Count, Is.EqualTo(2));
         Assert.That((int)bridge.Proposals[1]["fence"]["planStateRevision"], Is.EqualTo(2));
     }
+
+    // The player's Woodland Map setting rides in the rack snapshot. Only a real false turns it off:
+    // a server that leaves it out, or sends something odd, keeps the default and never stops the walk.
+    [TestCase("{autoSwitchToFellAfterCropMark:true}", true)]
+    [TestCase("{autoSwitchToFellAfterCropMark:false}", false)]
+    [TestCase("{autoSwitchToFellAfterCropMark:null}", true)]
+    [TestCase("{autoSwitchToFellAfterCropMark:'false'}", true)]
+    [TestCase("{autoSwitchToFellAfterCropMark:0}", true)]
+    [TestCase("{autoSwitchToFellAfterCropMark:{off:true}}", true)]
+    [TestCase("{}", true)]
+    [TestCase("[]", true)]
+    [TestCase("'none'", true)]
+    [TestCase("null", true)]
+    [TestCase(null, true)]
+    public void AConfirmedCropTreeHandsOverTheFellCanOnlyWhenThePlayerWantsIt(string preferences, bool expected)
+    {
+        var bridge = new Bridge { Echo = true };
+        if (preferences != null) bridge.Data["walk"]["preferences"] = JToken.Parse(preferences);
+        bridge.Release.SetResult(true);
+        string can = "CropTree";
+        bool? read = null;
+        Run(bridge, async session =>
+        {
+            read = session.AutoFell;
+            session.Confirmed += (id, mark) => can = RackGestures.AfterConfirm(can, mark, session.UndoConfirmed, session.AutoFell);
+            session.Propose("A", "CropTree");
+            await WaitFor(() => !session.Sending);
+        });
+        Assert.That(read, Is.EqualTo(expected));
+        Assert.That(can, Is.EqualTo(expected ? "PendingFell" : "CropTree"));
+    }
+
+    [Test]
+    public void NothingButANewCropTreeSwitchesTheCan()
+    {
+        // The bridge refuses every tree but A, so B's mark is never confirmed.
+        var bridge = new Bridge { Echo = true };
+        bridge.Release.SetResult(true);
+        string can = "CropTree", refusal = null;
+        int confirmed = 0;
+        Run(bridge, async session =>
+        {
+            session.Notice += text => refusal = text;
+            session.Confirmed += (id, mark) =>
+            {
+                confirmed++;
+                can = RackGestures.AfterConfirm(can, mark, session.UndoConfirmed, session.AutoFell);
+            };
+            session.Propose("B", "CropTree");
+            await WaitFor(() => !session.Sending);
+            Assert.That((can, confirmed), Is.EqualTo(("CropTree", 0)), "a refused mark");
+            session.Propose("A", "HabitatTree");
+            await WaitFor(() => !session.Sending);
+            Assert.That(can, Is.EqualTo("CropTree"), "another kind of mark");
+            session.Propose("A", "");
+            await WaitFor(() => !session.Sending);
+            Assert.That(can, Is.EqualTo("CropTree"), "a cleared mark");
+            session.Propose("A", "CropTree");
+            await WaitFor(() => !session.Sending);
+            Assert.That(can, Is.EqualTo("PendingFell"), "a new Crop Tree does");
+            session.Propose("A", "");
+            await WaitFor(() => !session.Sending);
+            can = "CropTree";
+            session.Undo();
+            await WaitFor(() => !session.Sending);
+        });
+        Assert.That(refusal, Does.Contain("protected"));
+        Assert.That(confirmed, Is.EqualTo(5));
+        Assert.That(can, Is.EqualTo("CropTree"), "undo brings the Crop Tree back without changing cans");
+        // A can put away, or swapped, while the answer travelled stays as the player left it.
+        Assert.That(RackGestures.AfterConfirm(null, "CropTree", false, true), Is.Null);
+        Assert.That(RackGestures.AfterConfirm("HabitatTree", "CropTree", false, true), Is.EqualTo("HabitatTree"));
+    }
+
+    static JObject WithCandidates(JObject data, string crop, string rivals)
+    {
+        data = (JObject)data.DeepClone();
+        foreach (var tree in data["trees"]) tree["candidate"] = JObject.FromObject(new { crop = (string)tree["treeId"] == crop, habitat = false });
+        data["rivalsOf"] = JObject.Parse(rivals);
+        return data;
+    }
+
+    // The engine's candidates change as marks are confirmed, so any confirmed mark reads them again,
+    // with the ranks exactly as sent. A Crop Tree still without a list can be asked for again.
+    [Test]
+    public void CandidatesAndRanksAreReadAgainAfterEveryConfirmedMark()
+    {
+        var bridge = new Bridge { Echo = true };
+        bridge.Data.Merge(WithCandidates(bridge.Data, "A", "{}"), new JsonMergeSettings { MergeArrayHandling = MergeArrayHandling.Replace });
+        bridge.Later = WithCandidates(bridge.Data, "B", "{A:[{treeId:'short',rank:4},{treeId:'B',rank:2}]}");
+        bridge.Release.SetResult(true);
+        Run(bridge, async session =>
+        {
+            var first = session.Candidates;
+            Assert.That(first.Crop("A") && !first.Crop("B") && !first.Habitat("A"), Is.True);
+            session.Propose("A", "HabitatTree");
+            await WaitFor(() => !ReferenceEquals(session.Candidates, first));
+            Assert.That(session.Candidates.Crop("B") && !session.Candidates.Crop("A"), Is.True, "a habitat mark counts too");
+            Assert.That(session.Ranks["A"].Select(r => (r.Id, r.Rank)), Is.EqualTo(new[] { ("B", 2), ("short", 4) }), "ranks as sent, not renumbered");
+            await WaitFor(() => !session.ReadingOwed && !session.Sending);
+            int reads = bridge.Calls.Count(c => c == "GET rack-snapshot");
+            bridge.Later = WithCandidates(bridge.Data, "B", "{}");
+            await Task.Delay(30);
+            session.RequestRivals();
+            await WaitFor(() => bridge.Calls.Count(c => c == "GET rack-snapshot") == reads + 1 && session.Rivals.Count == 0);
+            Assert.That(session.KnownRivals["A"], Is.EqualTo(new[] { "B", "short" }), "a list once seen is remembered");
+        });
+        Assert.That(bridge.Proposals.Count, Is.EqualTo(1), "reading again never sends a mark");
+    }
 }

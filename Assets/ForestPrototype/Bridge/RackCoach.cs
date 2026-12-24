@@ -50,7 +50,7 @@ internal static class RackCoach
 
     // targets: the objective's counts, or null for free marking. half: the second-half report, or null.
     internal static RackGuide Build(RackStep step, RackCounts progress, RackCounts? targets, RackHalfReport half,
-        bool replicate, Func<string, string> name, Func<string, string> markOf, Rect section)
+        bool replicate, Func<string, string> name, Func<string, string> markOf, Rect section, string spray = null)
     {
         string[] checks;
         bool[] done;
@@ -59,11 +59,12 @@ internal static class RackCoach
         {
             bool kept = half.ClearedHabitat.Count == 0 && !half.HabitatUnknown;
             checks = new[] {
-                $"Crop Trees with room to grow  {Math.Min(half.Marked, half.Target)}/{half.Target}",
+                $"Crop Trees with room to grow  {half.Marked}/{half.Full}" +
+                    (half.Full == half.Target ? "" : half.Marked >= half.Target ? "  (map needs " + half.Target + ": met)" : "  (map needs " + half.Target + ")"),
                 "First Habitat Tree kept",
                 half.HalfHabitat || half.HabitatAvailable ? "Habitat Tree in this half" : "Habitat Tree here: none left to choose"
             };
-            done = new[] { half.Marked >= half.Target, kept, half.HalfHabitat || !half.HabitatAvailable };
+            done = new[] { half.Marked >= half.Full, kept, half.HalfHabitat || !half.HabitatAvailable };
             ready = half.Complete;
         }
         else if (targets is RackCounts t)
@@ -80,8 +81,12 @@ internal static class RackCoach
         }
         var (title, copy) = Text(step, half, replicate, name, markOf, ready);
         return new RackGuide(step, title, copy, checks, done, ready, half != null ? section : default,
-            How(step, half, ready), Diagram(step, half));
+            How(step, half, ready, spray), Diagram(step, half));
     }
+
+    // The tablet map uses the Woodland Map's own colours, not the colours of the paint.
+    const string MapWords = "North is up and the gold arrow is you. As on the Woodland Map, gold halos with a C are Crop Trees, " +
+        "green rings Habitat Trees and dashed amber rings the planned removals. ";
 
     static string List(System.Collections.Generic.IEnumerable<string> ids, Func<string, string> name) =>
         string.Join(", ", ids.Take(3).Select(name));
@@ -89,7 +94,7 @@ internal static class RackCoach
     // How the competitor rings read, said the same way on every step that shows them.
     internal const string RingWords =
         "Coloured rings on the ground mark its ranked competitors. The deeper the red, the stronger the competitor crowding " +
-        "its crown; a lighter, softer red marks a weaker rival.";
+        "its crown; a lighter, softer red marks a weaker rival. Left-click the Crop Tree itself to list and number them.";
 
     internal static (string title, string copy) Text(RackStep step, RackHalfReport half, bool replicate,
         Func<string, string> name, Func<string, string> markOf, bool ready = false)
@@ -105,11 +110,12 @@ internal static class RackCoach
         switch (step)
         {
             case RackStep.Explore: return ("Walk and look around", "Move with WASD. Turn with the mouse and look along the stems.");
-            case RackStep.Inspect: return ("Inspect a tree", "Aim at a trunk within 4 m. Press E to read its measurements and form.");
+            case RackStep.Inspect: return ("Inspect a tree", "Aim at a trunk within 4 m. Press E to read its measurements and form. " +
+                "Left-click a Crop Tree, painted with a blue ring, to see its ranked competitors.");
             case RackStep.Return: return ("Walk complete", ReturnHow);
             case RackStep.Free:
                 return ("Mark as you choose", "There is no tutorial goal on this walk. Press C for a Crop Tree, H for a Habitat Tree " +
-                    "or X for a tree to fell, then left-click its trunk. Marks only change the draft Work Plan. " + ReturnHow);
+                    "or X for a tree to fell, then left-click its trunk. Left-click a Crop Tree to see its ranked competitors. Marks only change the draft Work Plan. " + ReturnHow);
             case RackStep.Crop:
                 return (replicate ? "Choose another Crop Tree" : "Keep a Crop Tree",
                     "A Crop Tree is one you keep to grow on for good timber. Read the trees around you: look up for a full, " +
@@ -125,13 +131,15 @@ internal static class RackCoach
                     "heavy side limbs, which can give wildlife food or shelter. Green dotted rings on the ground show trees " +
                     "the Woodland Map suggests you check.");
             case RackStep.HalfCrop:
-                return ($"Crop Trees with room to grow  {half.Marked}/{half.Target}",
-                    "In this half of the rack, choose a vigorous tree with a straight stem and a full crown, about 5 to 7 m from your other Crop Trees. " +
-                    "Amber dashed rings show the Woodland Map's Crop Candidates. Mark it, then mark one of its competitors." + notes);
+                return ($"Crop Trees with room to grow  {half.Marked}/{half.Full}", HalfCrop(half, name) + notes);
             case RackStep.HalfRival:
             {
                 string crop = name(half.Unpaired[0]);
                 bool waiting = half.AwaitingRivals.Contains(half.Unpaired[0]);
+                if (half.NoRival.Contains(half.Unpaired[0]))
+                    return ($"{crop} has no competitor to mark",
+                        $"{crop} is a Crop Tree, but none of the trees the Woodland Map ranks against it can be marked to fell here. " +
+                        "The Woodland Map only counts a Crop Tree with a marked competitor. Right-click it to clear its mark, then choose another tree." + notes);
                 return ($"Give {crop} room to grow",
                     $"{crop} is a Crop Tree, but none of the trees crowding it is marked yet. " +
                     (waiting ? "The Woodland Map is still ranking its competitors. " : "Look up at its crown, then at the ground. " + RingWords + " ") +
@@ -156,12 +164,10 @@ internal static class RackCoach
             case RackStep.TabletInspect:
                 if (ready)
                     return ("Check the half you finished",
-                        "North is up and the gold arrow is you. Blue halos are Crop Trees, white triangles Habitat Trees and orange slashes " +
-                        "the planned removals. The dashed gold outline is the half you have just marked. Click a tree inside it to check " +
+                        MapWords + "The dashed gold outline is the half you have just marked. Click a tree inside it to check " +
                         "its marks before you go back. Nothing is cut until you approve the plan.");
                 return ("Find the half still to mark",
-                    "North is up and the gold arrow is you. Blue halos are Crop Trees, white triangles Habitat Trees and orange slashes " +
-                    "the planned removals. The dashed gold outline is the second half. Click a tree inside it to check its status, " +
+                    MapWords + "The dashed gold outline is the second half. Click a tree inside it to check its status, " +
                     "then plan where to walk. Nothing is cut until you approve the plan.");
             default:
                 return ("Return to the Woodland Map",
@@ -170,11 +176,46 @@ internal static class RackCoach
         }
     }
 
-    // The keys for the step, on one line.
-    internal static string How(RackStep step, RackHalfReport half, bool ready = false) => step switch {
+    // Three states: the map's check still needs more, it passes with candidates left, or the engine
+    // has run out of suggestions before the check passes. The count to reach is never Unity's own.
+    static string HalfCrop(RackHalfReport half, Func<string, string> name)
+    {
+        const string look = "a vigorous tree with a straight stem and a full crown";
+        int left = half.Remaining.Count;
+        if (half.Complete)
+            return $"Your draft already passes the Woodland Map check, so you can return whenever you like. To finish the whole half, look at the " +
+                $"{(left == 1 ? "last Crop Candidate" : left + " Crop Candidates")} still ringed in amber: {List(half.Remaining, name)}{(left > 3 ? " and more" : "")}. " +
+                "Keep each one that has a straight stem and a full crown, then mark one of its competitors.";
+        if (left == 0)
+            return $"The Woodland Map suggests no more Crop Candidates in this half, but its check needs {half.Target}. " +
+                $"Choose {look} yourself, well spaced from your other Crop Trees, then mark one of its competitors.";
+        return $"In this half of the rack, choose {look}. Amber dashed rings show every tree the Woodland Map suggests here, its Crop Candidates. " +
+            "Mark one, then mark one of its competitors. " +
+            $"The Woodland Map needs {half.Target}; carry on until no amber rings are left. Rings near your new Crop Trees go out as you mark, so the total can fall.";
+    }
+
+    // The keys for the step, on one line. held: the can in the player's hand. Pressing that can's key
+    // again would put it away, so the line then says it is ready instead of asking for the key.
+    internal static string How(RackStep step, RackHalfReport half, bool ready = false, string held = null)
+    {
+        string kind = Kind(step, half);
+        if (held != null && held == kind)
+        {
+            string can = kind switch { "CropTree" => "Blue", "HabitatTree" => "White", _ => "Orange" };
+            return $"{can} can in hand   ·   Aim at {(kind == "PendingFell" ? "a ringed" : "the")} trunk   ·   Left-click  Spray" + Leave(step, half, ready);
+        }
+        return Keys(step, half, ready) + Leave(step, half, ready);
+    }
+
+    // Once the map's check passes, the way back is always on the panel.
+    static string Leave(RackStep step, RackHalfReport half, bool ready) =>
+        ready && half != null && step is RackStep.HalfCrop ? "\nEsc   " + ReturnLabel + " now, if you prefer" : "";
+
+    static string Keys(RackStep step, RackHalfReport half, bool ready) => step switch {
         RackStep.Explore => "WASD  Move   ·   Mouse  Look",
-        RackStep.Inspect => "Aim at a trunk within 4 m   ·   E  Inspect",
+        RackStep.Inspect => "Aim at a trunk within 4 m   ·   E  Inspect   ·   Left-click a Crop Tree  Its competitors",
         RackStep.Crop or RackStep.HalfCrop => "Aim at the trunk   ·   C  Blue can   ·   Left-click  Spray",
+        RackStep.HalfRival when Kind(step, half) == null => "Aim at the Crop Tree   ·   Right-click  Clear its mark",
         RackStep.Competitors or RackStep.HalfRival => "Aim at a ringed trunk   ·   X  Orange can   ·   Left-click  Spray",
         RackStep.Habitat or RackStep.HalfHabitat => "Aim at the trunk   ·   H  White can   ·   Left-click  Spray",
         RackStep.HalfFix => Kind(step, half) switch {
@@ -238,6 +279,8 @@ internal static class RackCoach
     internal static string Kind(RackStep step, RackHalfReport half) => step switch {
         RackStep.Crop or RackStep.HalfCrop => "CropTree",
         RackStep.Habitat or RackStep.HalfHabitat => "HabitatTree",
+        // A Crop Tree with nothing to fell beside it needs its own mark cleared, not another can.
+        RackStep.HalfRival when half != null && half.Unpaired.Count > 0 && half.NoRival.Contains(half.Unpaired[0]) => null,
         RackStep.Competitors or RackStep.HalfRival => "PendingFell",
         RackStep.HalfFix when half != null && (half.ClearedHabitat.Count > 0 || half.HabitatUnknown) => "HabitatTree",
         RackStep.HalfFix when half != null && half.OldUnpaired.Count > 0 => "PendingFell",

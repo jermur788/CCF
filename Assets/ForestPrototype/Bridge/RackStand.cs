@@ -48,14 +48,17 @@ internal sealed class RackStand
     public string Spray => spray switch {
         "CropTree" => "Crop (blue)", "HabitatTree" => "Habitat (white)", "PendingFell" => "Fell (orange)", _ => "none"
     };
-    string message;
-    float until;
+    // Transient messages, on a clock that runs only while the walk is on screen.
+    readonly RackNotices notices = new();
+    // The Crop Tree whose competitor list is open, and what the list says.
+    Stem listed;
+    CompetitorCard card;
     // The second half of Rack 1: rack edges, the middle line and the marks the step began with.
     Rect rackArea;
     float middle;
     RackHalfBaseline halfStart;
     RackHalfReport half;
-    object halfRivals;
+    object halfRivals, halfCandidates;
     bool halfDirty = true;
     bool HalfMode => halfStart != null && session.CanMark;
 
@@ -80,7 +83,8 @@ internal sealed class RackStand
         middle = rackArea.center.y;
         session.Confirmed += Confirm;
         session.Refreshed += Refresh;
-        session.Notice += Notify;
+        session.Notice += text => notices.Post(text, NoticeLevel.Error);
+        session.Hint += text => notices.Post(text, NoticeLevel.Hint);
         var bounds = snapshot["stand"]["bounds"];
         var rack = snapshot["rack"]["bounds"];
         var centre = Centre(rack);
@@ -154,29 +158,25 @@ internal sealed class RackStand
         else if (nearest != null) player.LookToward(nearest.root.position + Vector3.up * 1.4f);
         startPosition = start;
         startDirection = view.transform.forward;
-        if (!session.ObserveOnly) GuideRings(snapshot, ground);
+        GuideRings(ground);
         if (TracksHalf(session))
             halfStart = RackHalfMemory.Recall(session.StepIdentity, session.StartMarks);
         Debug.Log($"CCF_BRIDGE_STAND rack={session.Rack} stems={stems.Count} buffer={buffer} approved={session.Approved}");
     }
 
     // These are wayfinding hints, never forestry assessments or aim colliders.
-    // Floor rings round nearby trees, drawn as one mesh of flat quads (see RackRings).
-    const int RingLimit = 8;
+    // Floor rings, drawn as one mesh of flat quads (see RackRings). RackRingPlan chooses the trees.
     MeshFilter ringMesh;
     readonly List<Vector3> ringVertices = new();
     readonly List<Color> ringColours = new();
     readonly List<int> ringTriangles = new();
-    readonly Dictionary<string, JObject> candidates = new();
     RackGround surface;
-    Vector3 ringPosition;
-    RackStep? ringStep;
-    object ringRivals;
+    // What the mesh was last built from. Walking about changes none of it, so the mesh stays as it is.
+    (RackStep Step, string Focus, string Listed, object Rivals, object Candidates, int Marks)? ringsFor;
+    int markChanges;
 
-    void GuideRings(JObject data, RackGround ground)
+    void GuideRings(RackGround ground)
     {
-        foreach (var t in data["trees"])
-            if (t["candidate"] is JObject candidate) candidates[Text(t, "treeId")] = candidate;
         surface = ground;
         var ink = new Material(Shader.Find("Hidden/Internal-Colored")) { renderQueue = 3100 };
         ink.SetInt("_ZWrite", 0);
@@ -186,7 +186,7 @@ internal sealed class RackStand
         ink.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
         var holder = new GameObject("Tutorial base rings");
         ringMesh = holder.AddComponent<MeshFilter>();
-        ringMesh.sharedMesh = new Mesh { name = "Tutorial base rings" };
+        ringMesh.sharedMesh = new Mesh { name = "Tutorial base rings", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
         var renderer = holder.AddComponent<MeshRenderer>();
         renderer.sharedMaterial = ink;
         renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -246,33 +246,47 @@ internal sealed class RackStand
     // were converted by Unity.) Without this, red rival rings show as tan and blue as pale blue.
     internal static Color VertexColour(Color colour, ColorSpace space) => space == ColorSpace.Linear ? colour.linear : colour;
 
-    // How many unmarked trees get a ring. A rival step rings all five of the engine's ranked
-    // competitors, so the whole crimson-to-light scale can be seen; other steps suggest three.
-    internal static int Suggestions(RackStep step) => step is RackStep.Competitors or RackStep.HalfRival ? 5 : 3;
+    // The Crop Tree whose rivals the rings and the tablet show: the one whose list is open, the one
+    // the guide names, or else the lesson's or the nearest one, however far away it stands.
+    Stem FocusCrop(RackStep step, Vector3 pos)
+    {
+        if (listed != null) return listed;
+        if (step == RackStep.HalfRival && half?.Unpaired.Count > 0 && byId.TryGetValue(half.Unpaired[0], out var named)) return named;
+        if (step != RackStep.Competitors) return null;
+        if (lesson.Tree != null && byId[lesson.Tree].mark == "CropTree") return byId[lesson.Tree];
+        Stem nearest = null;
+        float best = float.MaxValue;
+        foreach (var tree in byId.Values)
+        {
+            float distance = (tree.root.position - pos).sqrMagnitude;
+            if (tree.mark != "CropTree" || Blocked(tree) != null || distance >= best) continue;
+            best = distance;
+            nearest = tree;
+        }
+        return nearest;
+    }
 
     void UpdateRings(RackStep step, Vector3 pos, bool hide)
     {
         if (surface == null) return;
+        var renderer = ringMesh.GetComponent<MeshRenderer>();
         if (hide)
         {
-            if (ringStep.HasValue) ringMesh.GetComponent<MeshRenderer>().enabled = false;
-            ringStep = null;
+            renderer.enabled = false;
             return;
         }
-        if (step == ringStep && (ringPosition - pos).sqrMagnitude < 1f && ReferenceEquals(ringRivals, session.Rivals)) return;
-        ringPosition = pos;
-        ringStep = step;
-        ringRivals = session.Rivals;
-        var nearby = byId.Values.Where(t => Blocked(t) == null && (t.root.position - pos).sqrMagnitude < 64f);
-        var crop = nearby.FirstOrDefault(t => t.mark == "CropTree" && t.id == lesson.Tree)
-            ?? nearby.FirstOrDefault(t => t.mark == "CropTree");
-        // In the second half, the guide names the Crop Tree that still needs a rival.
-        if (step == RackStep.HalfRival && half?.Unpaired.Count > 0 && byId.TryGetValue(half.Unpaired[0], out var named))
-            crop = named;
-        var ranked = crop != null && session.Rivals.TryGetValue(crop.id, out var list) ? list : null;
-        bool inHalf(Stem t) => halfStart == null || t.root.position.z < middle;
-        bool Candidate(Stem t, string key) =>
-            candidates.TryGetValue(t.id, out var c) && (bool?)c[key] == true && inHalf(t);
+        var crop = FocusCrop(step, pos);
+        var now = (step, crop?.id, listed?.id, (object)session.Rivals, (object)session.Candidates, markChanges);
+        if (!ringsFor.Equals(now))
+        {
+            ringsFor = now;
+            BuildRings(step, crop);
+        }
+        renderer.enabled = ringTriangles.Count > 0;
+    }
+
+    void BuildRings(RackStep step, Stem crop)
+    {
         int Best(string id)
         {
             int best = 0;
@@ -283,32 +297,25 @@ internal sealed class RackStand
             }
             return best;
         }
-        (Stem Tree, RingKind Kind, int Rank)? Ring(Stem t)
-        {
-            int focus = ranked == null ? 0 : IndexOf(ranked, t.id) + 1;
-            var ring = RingFor(step, t.mark, Candidate(t, "crop"), Candidate(t, "habitat"), focus,
-                t.mark is "PendingFell" or "ApprovedFell" ? Best(t.id) : 0);
-            return ring.HasValue ? (t, ring.Value.Kind, ring.Value.Rank) : null;
-        }
-        var focusAt = step is RackStep.Competitors or RackStep.HalfRival && crop != null ? crop.root.position : pos;
-        var suggested = nearby.Where(t => t.mark == "").Select(Ring).Where(r => r.HasValue).Select(r => r.Value)
-            .OrderBy(r => (r.Tree.root.position - focusAt).sqrMagnitude).Take(Suggestions(step));
-        var marked = nearby.Where(t => t.mark != "").OrderBy(t => (t.root.position - pos).sqrMagnitude)
-            .Select(Ring).Where(r => r.HasValue).Select(r => r.Value);
+        var trees = byId.Values.Select(t => new RingTree(t.id, t.mark, t.root.position, t.radius, t.dbh, t.buffer, Blocked(t) == null,
+            halfStart == null || t.root.position.z < middle, session.Candidates.Crop(t.id), session.Candidates.Habitat(t.id)));
+        var ranked = crop != null && session.Ranks.TryGetValue(crop.id, out var list) ? list : null;
         ringVertices.Clear();
         ringColours.Clear();
         ringTriangles.Clear();
-        foreach (var (tree, kind, rank) in suggested.Concat(marked).Take(RingLimit))
-            RackRings.Append(ringVertices, ringColours, ringTriangles, tree.root.position, .32f + tree.dbh / 200, kind,
-                VertexColour(RingTint(kind, rank, tree.mark != "", session.Progress), QualitySettings.activeColorSpace),
-                surface.SurfaceHeight);
+        foreach (var ring in RackRingPlan.Rings(trees, step, ranked, Best, listed?.id, session.CanMark))
+        {
+            var tint = RingTint(ring.Kind, ring.Rank, ring.Tree.Mark != "", session.Progress);
+            if (ring.Dim) tint.a *= RackRingPlan.OtherDim;
+            RackRings.Append(ringVertices, ringColours, ringTriangles, ring.Tree.Base, ring.Radius, ring.Kind,
+                VertexColour(tint, QualitySettings.activeColorSpace), surface.SurfaceHeight);
+        }
         var mesh = ringMesh.sharedMesh;
         mesh.Clear();
         mesh.SetVertices(ringVertices);
         mesh.SetColors(ringColours);
         mesh.SetTriangles(ringTriangles, 0);
         mesh.RecalculateBounds();
-        ringMesh.GetComponent<MeshRenderer>().enabled = ringTriangles.Count > 0;
     }
 
     static int IndexOf(IReadOnlyList<string> list, string id)
@@ -509,16 +516,13 @@ internal sealed class RackStand
         "ApprovedFell" => "Approved Fell", "ClearMark" => "Mark Removed", _ => null
     };
 
-    void Notify(string text)
-    {
-        message = text;
-        until = Time.unscaledTime + 3.5f;
-    }
+    // Local feedback about the last key or click.
+    void Notify(string text) => notices.Post(text, NoticeLevel.Hint);
 
     void ApplyMark(string id, string actual)
     {
         var stem = byId[id];
-        ringPosition = Vector3.positiveInfinity;
+        markChanges++;
         stem.mark = actual;
         halfDirty = true;
         maps.Confirm(id, actual);
@@ -536,7 +540,10 @@ internal sealed class RackStand
     {
         ApplyMark(id, actual);
         if (session.Teaching) lesson.Confirm(id, actual);
-        Notify(actual == "" ? "Mark cleared." : Label(actual) + " recorded in the draft.");
+        string before = spray;
+        spray = RackGestures.AfterConfirm(spray, actual, session.UndoConfirmed, session.AutoFell);
+        notices.Post(actual == "" ? "Mark cleared." : Label(actual) + " recorded in the draft." +
+            (spray != before ? " Your orange Fell can is ready for its competitors." : ""));
     }
 
     static string Blocked(Stem tree) =>
@@ -546,7 +553,7 @@ internal sealed class RackStand
 
     public void Command(RackCommand command)
     {
-        if (command == RackCommand.CloseInspect) inspection = null;
+        if (command == RackCommand.CloseInspect) CloseInspection();
         else if (command == RackCommand.Next || command == RackCommand.Previous)
             displayed = maps.Browse(displayed, command == RackCommand.Next ? 1 : -1);
         else if (session.CanMark)
@@ -612,12 +619,83 @@ internal sealed class RackStand
         !teaching ? null : objective ?? (replicate ? null : new RackCounts(1, 1, 2));
     public bool Inspecting => inspection != null;
 
-    // Esc closes an open inspection first. Returns true when it did. The guide panel never takes Esc.
+    // The Tree Inspector lies over an open competitor list, so it closes first.
+    void CloseInspection()
+    {
+        if (inspection != null) inspection = null;
+        else listed = null;
+    }
+
+    // Esc closes an open inspection first, then an open competitor list. Returns true when it closed
+    // one. The guide panel never takes Esc.
     public bool Escape(RackDisplay display)
     {
-        if (RackKeys.Escape(inspection != null && !display.Raised) != RackEscape.CloseInspection) return false;
-        inspection = null;
+        if (RackKeys.Escape((inspection != null || listed != null) && !display.Raised) != RackEscape.CloseInspection) return false;
+        CloseInspection();
         return true;
+    }
+
+    // A left click on a Crop Tree opens its competitor list, or closes it again. True when the click
+    // was used, so it can never spray as well. It works from further off than spraying does: the
+    // player picks out a painted trunk down the rack without walking to it.
+    bool ClickedCrop(Mouse mouse)
+    {
+        if (mouse?.leftButton.wasPressedThisFrame != true) return false;
+        var tree = target ?? Sighted(RackCompetitors.Reach);
+        if (tree == null || !RackCompetitors.Inspects(tree.mark, session.Intended(tree.id, tree.mark), tree.buffer)) return false;
+        listed = listed == tree ? null : tree;
+        return true;
+    }
+
+    Stem Sighted(float reach)
+    {
+        if (!Physics.Raycast(view.transform.position, view.transform.forward, out var hit, reach)) return null;
+        return stems.TryGetValue(hit.collider, out var stem) || branches.TryGetValue(hit.collider, out stem) ? stem : null;
+    }
+
+    CompetitorTree? Competitor(string id) => byId.TryGetValue(id, out var t)
+        ? new CompetitorTree(t.name, Species(t.species) + "  ·  " + Measurements(t), t.mark, t.living, t.buffer,
+            t.height >= RackPaintMarks.MinimumMarkableStem) : null;
+
+    // Keep the open list true: it closes when its tree is no longer a Crop Tree.
+    void UpdateCard()
+    {
+        if (listed != null && listed.mark != "CropTree") listed = null;
+        card = listed == null ? null : RackCompetitors.Build(listed.id, Competitor(listed.id).Value,
+            session.Ranks.TryGetValue(listed.id, out var ranked) ? ranked : null, Competitor, session.CanMark);
+    }
+
+    // Rank numbers over the listed competitors' trunks, at a height that stays in view from close by
+    // and does not cover the bark.
+    const float BadgeHeight = 2.4f;
+    readonly List<RankBadge> badges = new();
+
+    void UpdateBadges()
+    {
+        badges.Clear();
+        if (card == null || card.State != CompetitorList.Ranked) return;
+        foreach (var row in card.Rows)
+        {
+            if (!byId.TryGetValue(row.Id, out var tree)) continue;
+            var at = view.WorldToViewportPoint(tree.root.position + Vector3.up * Mathf.Min(BadgeHeight, tree.height));
+            if (at.z > .2f && at.x is > 0 and < 1 && at.y is > 0 and < 1) badges.Add(new RankBadge(row.Rank, at));
+        }
+    }
+
+    // A Crop Tree whose list has not arrived, or a reading a newer mark overtook, is asked for again
+    // while the walk is idle: soon at first, then less often, so a bridge without lists is not nagged.
+    float nextReading, readingWait = FirstReading;
+    const float FirstReading = 2, LongestReading = 30;
+
+    void KeepReading(float seconds)
+    {
+        bool owed = session.ReadingOwed || byId.Values.Any(t => t.mark == "CropTree" && t.living && !t.buffer && !session.Rivals.ContainsKey(t.id));
+        if (!owed) { readingWait = nextReading = FirstReading; return; }
+        nextReading -= seconds;
+        if (nextReading > 0) return;
+        readingWait = Mathf.Min(readingWait * 2, LongestReading);
+        nextReading = readingWait;
+        session.RequestRivals();
     }
 
     // A tree clicked on the raised tablet's map: inside the half still to mark, that is the
@@ -631,12 +709,13 @@ internal sealed class RackStand
 
     RackHalfReport HalfReport()
     {
-        if (!halfDirty && ReferenceEquals(halfRivals, session.Rivals)) return half;
+        if (!halfDirty && ReferenceEquals(halfRivals, session.Rivals) && ReferenceEquals(halfCandidates, session.Candidates)) return half;
         halfDirty = false;
         halfRivals = session.Rivals;
+        halfCandidates = session.Candidates;
         var trees = byId.Values.Where(t => !t.buffer).Select(t => new RackHalfTree(t.id, t.root.position.z, t.living, t.mark,
-            t.living && t.height >= RackPaintMarks.MinimumMarkableStem)).ToList();
-        return half = RackHalf.Evaluate(trees, halfStart, session.Rivals, middle, session.Targets?.Crop ?? 0, session.Approved);
+            t.living && t.height >= RackPaintMarks.MinimumMarkableStem, session.Candidates.Crop(t.id))).ToList();
+        return half = RackHalf.Evaluate(trees, halfStart, session.Rivals, middle, session.Targets?.Crop ?? 0, session.Approved, session.KnownRivals);
     }
 
     static string Measurements(Stem tree) =>
@@ -664,8 +743,12 @@ internal sealed class RackStand
         }
         bool inspect = keys?.eKey.wasPressedThisFrame == true;
         if (locked && Application.isFocused && !menu && inspect) inspection = inspection == null ? target : null;
-        if (session.CanMark && RackGestures.CanSpray(Application.isFocused, locked, lockedLastFrame, inspection != null, menu || inspect, display.Raised))
+        if (RackGestures.CanSpray(Application.isFocused, locked, lockedLastFrame, inspection != null, menu || inspect, display.Raised) &&
+            !ClickedCrop(Mouse.current) && session.CanMark)
             Gesture(keys, Mouse.current);
+        notices.Advance(Time.unscaledDeltaTime, session.Sending);
+        KeepReading(Mathf.Min(Time.unscaledDeltaTime, RackNotices.LongestFrame));
+        UpdateCard();
         lockedLastFrame = locked && Application.isFocused && !menu;
 
         var tree = target;
@@ -677,18 +760,19 @@ internal sealed class RackStand
         RackCounts? targets = GuideTargets(session.Teaching, session.Replicate, session.Targets);
         var report = HalfMode ? HalfReport() : null;
         var progress = session.Progress;
-        bool marksDone = report?.Complete ?? (targets is RackCounts goal && progress.Crop >= goal.Crop &&
+        bool marksDone = report?.Finished ?? (targets is RackCounts goal && progress.Crop >= goal.Crop &&
             progress.Habitat >= goal.Habitat && progress.Fell >= goal.Fell);
         tutorial.ObserveTablet(session.CanMark && marksDone, display.Raised);
         var step = !session.CanMark ? tutorial.Step(false, progress) :
             report != null ? tutorial.Step(report, display.Raised) : tutorial.Step(true, progress, targets, display.Raised);
         var section = report == null ? default : Rect.MinMaxRect(rackArea.xMin, rackArea.yMin, rackArea.xMax, middle);
         var guide = RackCoach.Build(step, progress, session.CanMark ? targets : null, report, session.Replicate,
-            id => byId.TryGetValue(id, out var t) ? t.name : id, id => byId.TryGetValue(id, out var t) ? t.mark : "", section);
+            id => byId.TryGetValue(id, out var t) ? t.name : id, id => byId.TryGetValue(id, out var t) ? t.mark : "", section, session.CanMark ? spray : null);
         // A new step opens the guide panel again, before the state below reads it.
         display.FollowStep(step);
         // Folding the panel keeps the rings: they are on the forest floor, not over the view.
-        UpdateRings(step, pos, display.Raised || inspection != null || !session.CanMark);
+        UpdateRings(step, pos, display.Raised || inspection != null || !session.CanMark && listed == null);
+        UpdateBadges();
         bool reachable = target != null && Blocked(target) == null;
         if (session.Teaching && inspection == null)
             lesson.Follow(reachable ? target.id : null, target?.mark);
@@ -699,16 +783,18 @@ internal sealed class RackStand
         else if (tree != null && tree.height < RackPaintMarks.MinimumMarkableStem) detail += " · Below 0.8 m";
         if (tree?.fallback == true) detail += " · Stand-in model";
         string eligibility = tree == null ? "" : tree.buffer ? "Buffer" : !tree.living ? "Standing dead" :
-            !reachable ? "Too short" : !session.CanMark ? "View only" :
+            !reachable ? "Too short" : tree.mark == "CropTree" && inspection == null ? "Left-click for its competitors" :
+            !session.CanMark ? "View only" :
             tree.mark == "HabitatTree" ? "Protected" : inspection != null ? "Inspecting" : "In reach";
         string inspected = inspection == null ? null : inspection.name + "   ·   " + Species(inspection.species)
             + "\n" + inspection.assessment + "\n" + Measurements(inspection) + "\n" + (Label(inspection.mark) ?? "No mark");
         hud.Render(new RackHudState(session.Rack, maps.Count, maps.RackCount, session.CanMark, session.Teaching,
             report?.Complete ?? session.Complete,
             !locked, reachable, session.Sending, tree?.name, tree == null ? "No tree in reach" : Species(tree.species),
-            detail, tree?.assessment, Label(tree?.mark), Time.unscaledTime < until ? message : null, session.CanMark ? spray : null,
+            detail, tree?.assessment, Label(tree?.mark), notices.Current, session.CanMark ? spray : null,
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),
             session.Progress, maps.Get(session.Rack).Counts, maps.Get(displayed),
-            new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, inspected, strokes, aimed, guide, session.Rivals));
+            new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, inspected, strokes, aimed, guide, session.Rivals,
+            card, badges, report?.Remaining));
     }
 }

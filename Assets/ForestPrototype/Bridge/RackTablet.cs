@@ -74,7 +74,8 @@ internal sealed class RackTablet
     int page;
     const int PageSize = 5;
     readonly Label scope, coverage, selection, facts, badge, back, draft, headDraft, zoomOut, zoomIn;
-    readonly Label[] rankBadges = new Label[5];
+    readonly Label[] rankBadges = new Label[5], distances = new Label[12];
+    readonly VisualElement suggestedKey;
     RackHudState state;
     RackMapSummary[] visible;
     RackCrown[] drawOrder = Array.Empty<RackCrown>();
@@ -129,13 +130,30 @@ internal sealed class RackTablet
         canvas.style.position = Position.Absolute;
         canvas.style.left = canvas.style.top = canvas.style.right = canvas.style.bottom = 0;
         plot.Add(canvas);
-        canvas.generateVisualContent += ctx => Draw(ctx.painter2D);
+        canvas.generateVisualContent += Draw;
         for (int i = 0; i < rankBadges.Length; i++)
         {
             rankBadges[i] = UiKit.Add(plot, (i + 1).ToString(), "tablet-rank");
             rankBadges[i].pickingMode = PickingMode.Ignore;
-            rankBadges[i].style.backgroundColor = (Color)RackRings.RivalColour(i + 1);
-            rankBadges[i].style.color = i < 2 ? (Color)new Color32(255, 245, 235, 255) : (Color)new Color32(40, 10, 14, 255);
+            rankBadges[i].style.backgroundColor = (Color)RackMapInk.CompetitorColour(i + 1);
+            rankBadges[i].style.color = i == 0 ? (Color)new Color32(255, 250, 244, 255) : (Color)RackMapInk.Rim;
+        }
+        // Distance along the rack, as the Woodland Map's edge tags show it.
+        for (int i = 0; i < distances.Length; i++)
+        {
+            distances[i] = UiKit.Add(plot, "", "tablet-distance");
+            distances[i].pickingMode = PickingMode.Ignore;
+        }
+        // What each marker means, in the map's own drawing. One slim row, so no crown is covered.
+        var key = Row(map, "tablet-key");
+        foreach (var (kind, text) in new[] { ("Crop", "Crop Tree"), ("Competitor", "Competitor"), ("Fell", "Fell"), ("Habitat", "Habitat"), ("Candidate", "Suggested") })
+        {
+            var entry = Row(key, "tablet-key-entry");
+            var icon = UiKit.Box("tablet-key-icon");
+            entry.Add(icon);
+            icon.generateVisualContent += ctx => RackMapInk.Key(ctx.painter2D, icon.contentRect, kind);
+            UiKit.Add(entry, text, "tablet-key-text");
+            if (kind == "Candidate") suggestedKey = entry;
         }
         // Tree details: a compact strip under the map.
         var card = UiKit.Box("tablet-card");
@@ -322,10 +340,12 @@ internal sealed class RackTablet
         zoomOut.style.opacity = view.Zoom > RackTabletView.MinZoom || framing == TabletScope.Rack ? 1 : .4f;
         Inspect();
         PlaceRankBadges();
+        PlaceDistances();
+        suggestedKey.style.display = state.Suggested?.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
         LogLayout();
         // Redraw only when something on the map changed; the canopy is many paths.
         var key = (view.Zoom, view.Centre, canvas.contentRect, state.Position, state.Heading, hovered, picked,
-            state.Summaries, state.Rivals, state.Guide.Section, visible);
+            state.Summaries, state.Rivals, state.Guide.Section, visible, FocusCrop(), state.Suggested);
         if (!key.Equals(drawn))
         {
             drawn = key;
@@ -413,14 +433,15 @@ internal sealed class RackTablet
         return null;
     }
 
-    // The Crop Tree whose ranked rivals get number badges: the one pointed at or picked, otherwise
-    // the one nearest the player in this rack.
+    // The Crop Tree whose ranked rivals get number badges: the one pointed at or picked, then the one
+    // whose list is open on the walk, otherwise the one nearest the player in this rack.
     string FocusCrop()
     {
         if (state.Rivals == null) return null;
         foreach (var id in new[] { hovered, picked })
             if (id != null && Find(id) is { } f && f.Tree.Mark == "CropTree" && f.Map.Rack == state.Occupied && state.Rivals.ContainsKey(id))
                 return id;
+        if (state.Competitors != null && state.Rivals.ContainsKey(state.Competitors.CropId)) return state.Competitors.CropId;
         var here = visible.FirstOrDefault(m => m.Rack == state.Occupied);
         return here?.Crowns.Where(t => t.Mark == "CropTree" && state.Rivals.ContainsKey(t.Id))
             .OrderBy(t => (t.Point - state.Position).sqrMagnitude).Select(t => t.Id).FirstOrDefault();
@@ -431,7 +452,6 @@ internal sealed class RackTablet
         Rect area = canvas.contentRect;
         string crop = FocusCrop();
         var rivals = crop == null ? null : state.Rivals[crop];
-        float ring = RingRadius(view.Scale(area, bounds));
         for (int i = 0; i < rankBadges.Length; i++)
         {
             var label = rankBadges[i];
@@ -441,11 +461,29 @@ internal sealed class RackTablet
                 label.style.display = DisplayStyle.None;
                 continue;
             }
-            var at = view.Project(found.Value.Tree.Point, area, bounds) + canvas.layout.position + new Vector2(ring * .55f, -ring * 1.3f);
+            var at = view.Project(found.Value.Tree.Point, area, bounds) + canvas.layout.position +
+                new Vector2(.71f, -.71f) * RackMapInk.OnGlass(found.Value.Tree.Radius, RackMapInk.CompetitorScale, view.Scale(area, bounds)) - Vector2.one * 14;
             bool inside = area.Contains(at - canvas.layout.position);
             label.style.display = inside ? DisplayStyle.Flex : DisplayStyle.None;
             label.style.left = at.x;
             label.style.top = at.y;
+        }
+    }
+
+    // A tag every 10 m up the left edge, held inside the glass when the map is zoomed in.
+    void PlaceDistances()
+    {
+        Rect area = canvas.contentRect;
+        for (int i = 0; i < distances.Length; i++)
+        {
+            float metres = i * 10;
+            var at = view.Project(new Vector2(bounds.xMin, bounds.yMin + metres), area, bounds);
+            bool shown = area.width > 0 && metres <= bounds.height + .01f && at.y > 14 && at.y < area.height - 14;
+            distances[i].style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!shown) continue;
+            distances[i].text = FormattableString.Invariant($"{metres:0} m");
+            distances[i].style.left = Mathf.Max(2, at.x - 58) + canvas.layout.x;
+            distances[i].style.top = at.y - 13 + canvas.layout.y;
         }
     }
 
@@ -521,22 +559,26 @@ internal sealed class RackTablet
         }
     }
 
-    void Draw(Painter2D p)
+    // Drawn from the ground up in the Woodland Map's order: floor, crowns, rack edges, then marks,
+    // with the tree in question on top. RackMapInk holds the colours and where they come from.
+    void Draw(MeshGenerationContext ctx)
     {
+        var p = ctx.painter2D;
         Rect area = canvas.contentRect;
         if (visible == null || view.Scale(area, bounds) <= 0) return;
         float scale = view.Scale(area, bounds);
         Vector2 Project(Vector2 point) => view.Project(point, area, bounds);
         Color gold = new Color32(247, 217, 131, 255);
-        foreach (var map in visible)
+        Vector2[] Corners(Rect r)
         {
-            var a = Project(map.Bounds.min);
-            var b = Project(map.Bounds.max);
-            bool here = map.Rack == state.Occupied;
-            // Earth between the crowns, as the overhead shows it.
-            RackInk.Stroke(p, here ? new Color32(46, 36, 24, 255) : new Color32(32, 28, 21, 255), 0,
-                a, new Vector2(a.x, b.y), b, new Vector2(b.x, a.y));
+            var a = Project(r.min);
+            var b = Project(r.max);
+            return new[] { a, new Vector2(a.x, b.y), b, new Vector2(b.x, a.y), a };
         }
+        // Bare brown earth between the crowns, darker in a rack the player is not in.
+        foreach (var map in visible)
+            RackInk.Stroke(p, map.Rack == state.Occupied ? new Color32(58, 43, 29, 255) : new Color32(38, 31, 23, 255), 0,
+                Corners(map.Bounds).Take(4).ToArray());
         // Crowns at their real size, shaded by species with a little variety, each with a dark rim and
         // a soft shadow so neighbours stay separate where they overlap.
         foreach (var tree in drawOrder)
@@ -545,15 +587,27 @@ internal sealed class RackTablet
             RackInk.Disc(p, Project(tree.Point) + new Vector2(.2f, .26f) * r, r, new Color32(3, 12, 8, 150));
         }
         foreach (var tree in drawOrder)
-            RackInk.TabletCrown(p, Project(tree.Point), Mathf.Max(2.5f, tree.Radius * scale), tree.Species, Seed(tree.Id));
-        foreach (var map in visible)
         {
-            var a = Project(map.Bounds.min);
-            var b = Project(map.Bounds.max);
+            float r = Mathf.Max(2.5f, tree.Radius * scale);
+            RackInk.TabletCrown(p, Project(tree.Point), r, tree.Species, Seed(tree.Id));
+            // A tree to be felled turns golden, as its crown does on the Woodland Map.
+            if (tree.Mark is "PendingFell") RackInk.Disc(p, Project(tree.Point), r * .9f, new Color(.93f, .78f, .3f, .3f));
+        }
+        // Rack edges: thin and pale. The rack in use is clear, the others step back.
+        foreach (var map in visible.OrderBy(m => m.Rack == state.Occupied))
+        {
             bool here = map.Rack == state.Occupied;
-            RackInk.Stroke(p, new Color32(10, 14, 10, 230), here ? 7 : 5, a, new Vector2(a.x, b.y), b, new Vector2(b.x, a.y), a);
-            RackInk.Stroke(p, here ? gold : new Color32(170, 178, 166, 255), here ? 3.5f : 2.5f,
-                a, new Vector2(a.x, b.y), b, new Vector2(b.x, a.y), a);
+            var line = Corners(map.Bounds);
+            RackInk.Stroke(p, new Color32(8, 14, 12, 170), here ? 6 : 4, line);
+            Color edge = here ? RackMapInk.ActiveRack : RackMapInk.OtherRack;
+            edge.a = here ? .95f : .55f;
+            RackInk.Stroke(p, edge, here ? 2.6f : 1.8f, line);
+            if (!here) continue;
+            for (float z = 10; z < map.Bounds.height; z += 10)
+            {
+                var tick = Project(new Vector2(map.Bounds.xMin, map.Bounds.yMin + z));
+                RackInk.Stroke(p, edge, 2.6f, tick, tick + Vector2.right * 12);
+            }
         }
         // The section the guide is asking about, as on the Field Frame map.
         if (state.Guide.HasSection)
@@ -564,31 +618,48 @@ internal sealed class RackTablet
             RackInk.Stroke(p, new Color(1, .84f, .48f, .05f), 0, box.min, new Vector2(box.xMin, box.yMax), box.max, new Vector2(box.xMax, box.yMin));
             RackInk.Dashed(p, gold, 3, box, 12, 8);
         }
-        // Markers on top: the same ring patterns as on the forest floor, then the paint symbol on a dark chip.
-        float ring = RingRadius(scale);
-        foreach (var map in visible)
+        // The engine's Crop Candidates still to look at in that section, quieter than any mark.
+        if (state.Suggested != null)
+            foreach (var id in state.Suggested)
+                if (Find(id) is { } hint)
+                    RackMapInk.Solid(p, Project(hint.Tree.Point),
+                        RackMapInk.OnGlass(hint.Tree.Radius, RackMapInk.CandidateScale, scale), RackMapInk.CandidateAmber, 2.4f);
+        // Marks at the size of their own crowns. Removals first and Crop Trees last, so the trees that stay stand out.
+        var marked = visible.SelectMany(m => m.Crowns).Where(t => !string.IsNullOrEmpty(t.Mark))
+            .OrderBy(t => t.Mark switch { "CropTree" => 2, "HabitatTree" => 1, _ => 0 }).ToArray();
+        foreach (var tree in marked)
         {
-            bool here = map.Rack == state.Occupied;
-            foreach (var tree in map.Crowns)
+            var c = Project(tree.Point);
+            float Size(float factor) => RackMapInk.OnGlass(tree.Radius, factor, scale);
+            switch (tree.Mark)
             {
-                var c = Project(tree.Point);
-                int rank = here && rivalRank.TryGetValue(tree.Id, out var r) ? r.Rank : 0;
-                if (tree.Mark == "CropTree") RackInk.Ring(p, c, ring, RingKind.Crop, RackRings.Colour(RingKind.Crop));
-                else if (tree.Mark == "HabitatTree") RackInk.Ring(p, c, ring, RingKind.Habitat, RackRings.Colour(RingKind.Habitat));
-                else if (tree.Mark is "PendingFell" or "ApprovedFell")
-                    RackInk.Ring(p, c, ring, RingKind.Pending, RackRings.Colour(RingKind.Pending, rank));
-                else if (rank > 0) RackInk.Ring(p, c, ring * .85f, RingKind.Competitor, RackRings.Colour(RingKind.Competitor, rank));
+                case "CropTree": RackMapInk.Crop(p, c, Size(RackMapInk.CropScale)); break;
+                case "HabitatTree": RackMapInk.Solid(p, c, Size(RackMapInk.HabitatScale), RackMapInk.HabitatGreen); break;
+                case "ApprovedFell": RackMapInk.Solid(p, c, Size(RackMapInk.FellScale), RackMapInk.ApprovedBlue); break;
+                default: RackMapInk.Dashed(p, c, Size(RackMapInk.FellScale), RackMapInk.PendingAmber); break;
             }
         }
-        // A Crop Tree's halo ring is its whole marker, as on the floor; a chip and symbol inside it would
-        // make a bullseye. The other marks keep their paint symbol on a dark chip.
+        // The competitors of the Crop Tree in question; their numbers are labels over the drawing.
+        string focus = FocusCrop();
+        if (focus != null)
+            foreach (var id in state.Rivals[focus])
+                if (Find(id) is { } rival && string.IsNullOrEmpty(rival.Tree.Mark))
+                    RackMapInk.Dotted(p, Project(rival.Tree.Point),
+                        RackMapInk.OnGlass(rival.Tree.Radius, RackMapInk.CompetitorScale, scale), RackMapInk.Neutral);
+        // The paint symbol on the trunk ties a Habitat or Fell ring to what is on the bark. A Crop Tree
+        // keeps its halo clear and carries the map's "C" at its rim instead.
         float size = SymbolSize(scale);
-        foreach (var map in visible)
-            foreach (var tree in map.Crowns)
-                if (Chipped(tree.Mark)) RackInk.Disc(p, Project(tree.Point), size + 3.5f, new Color32(23, 19, 15, 240));
-        foreach (var map in visible)
-            foreach (var tree in map.Crowns)
-                if (Chipped(tree.Mark)) RackInk.Symbol(p, Project(tree.Point), tree.Mark, size);
+        foreach (var tree in marked)
+        {
+            var c = Project(tree.Point);
+            if (Chipped(tree.Mark))
+            {
+                RackInk.Disc(p, c, size + 3.5f, RackMapInk.Tag);
+                RackInk.Symbol(p, c, tree.Mark, size);
+            }
+            else RackMapInk.Letter(ctx, c + Vector2.left * RackMapInk.OnGlass(tree.Radius, RackMapInk.CropScale, scale),
+                size + 2.5f, "C", RackMapInk.CropGold);
+        }
         // The player: a gold arrow on a dark chip, with the way they face and a soft view cone.
         var at = Project(state.Position);
         var d = new Vector2(state.Heading.x, -state.Heading.y);
@@ -602,6 +673,7 @@ internal sealed class RackTablet
         RackInk.Stroke(p, gold, 0, at + d * 20, at - d * 13 + side * 14, at - d * 5, at - d * 13 - side * 14);
         foreach (var (id, width) in new[] { (picked, 4f), (hovered, 2.5f) })
             if (id != null && Find(id) is { } found)
-                RackInk.Disc(p, Project(found.Tree.Point), Mathf.Max(18, found.Tree.Radius * scale + 5), gold, width);
+                RackMapInk.Brackets(p, Project(found.Tree.Point),
+                    RackMapInk.OnGlass(found.Tree.Radius, RackMapInk.BracketScale, scale), width);
     }
 }

@@ -17,9 +17,10 @@ internal readonly struct RackHalfTree
 {
     public readonly string Id, Mark;
     public readonly float Z;
-    public readonly bool Living, Markable;
-    public RackHalfTree(string id, float z, bool living, string mark, bool markable = true) =>
-        (Id, Z, Living, Mark, Markable) = (id, z, living, mark ?? "", markable);
+    // Candidate: the engine suggests this tree as a Crop Tree at the latest reading.
+    public readonly bool Living, Markable, Candidate;
+    public RackHalfTree(string id, float z, bool living, string mark, bool markable = true, bool candidate = false) =>
+        (Id, Z, Living, Mark, Markable, Candidate) = (id, z, living, mark ?? "", markable, candidate);
 }
 
 // The marks in the rack when this step's walk began.
@@ -67,7 +68,22 @@ internal sealed class RackHalfReport
     public bool DeadCrop;
     // Second-half Habitat Tree: never required by the Woodland Map, asked for by the owner.
     public bool HalfHabitat, HabitatAvailable;
+    // The Woodland Map's own check passes. Returning is worthwhile from here on.
     public bool Complete;
+
+    // The FULL half, for guidance only. The engine's Crop Candidates in the active half that are
+    // still unmarked, in the payload's order. The engine takes a tree off this list as marks are
+    // confirmed near it, so the list shrinks to nothing as the half fills up. There is no Unity rule
+    // about how many trees make a half: this is the Woodland Map's own list and nothing else.
+    public readonly List<string> Remaining = new();
+    // New Crop Trees in the active half, paired or not.
+    public int New;
+    // New Crop Trees whose ranked list holds no tree that could still be marked to fell.
+    public readonly List<string> NoRival = new();
+    // How many Crop Trees the half holds if every remaining candidate is marked.
+    public int Full => System.Math.Max(Target, New + Remaining.Count);
+    // The half is finished: the map's check passes and the engine suggests no further Crop Tree here.
+    public bool Finished => Complete && Remaining.Count == 0;
 }
 
 internal static class RackHalf
@@ -76,8 +92,10 @@ internal static class RackHalf
     internal const string LessonHabitatTree = "MA-A-0122";
 
     internal static RackHalfReport Evaluate(IReadOnlyList<RackHalfTree> trees, RackHalfBaseline baseline,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> rivalsOf, float middle, int target, bool approved)
+        IReadOnlyDictionary<string, IReadOnlyList<string>> rivalsOf, float middle, int target, bool approved,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> known = null)
     {
+        known ??= rivalsOf;
         var report = new RackHalfReport { Target = target, Approved = approved };
         var byId = trees.ToDictionary(t => t.Id);
         var crops = trees.Where(t => t.Mark == "CropTree").ToList();
@@ -92,6 +110,15 @@ internal static class RackHalf
         var second = living.Where(t => t.Z < middle).ToList();
         report.FirstCount = first.Count;
         var group = second.Where(t => Fresh(t.Id, "CropTree", baseline.Crop)).ToList();
+        report.New = group.Count;
+        // A rival that is, or could still be, a new Pending Fell. Trees outside the rack are not in byId.
+        bool Usable(string id) => byId.TryGetValue(id, out var t) && t.Living && t.Markable &&
+            (t.Mark == "" || Fresh(id, "PendingFell", baseline.Fell));
+        // True until a list has arrived: the guide never writes a tree off on missing data.
+        bool Pairable(string crop) => known == null || !known.TryGetValue(crop, out var list) || list == null || list.Any(Usable);
+        report.NoRival.AddRange(group.Select(t => t.Id).Where(id => !Pairable(id)));
+        report.Remaining.AddRange(trees.Where(t => t.Candidate && t.Living && t.Markable && t.Mark == "" && t.Z < middle && Pairable(t.Id))
+            .Select(t => t.Id));
         foreach (var crop in group)
         {
             var rivals = RivalsOf(crop.Id).ToList();

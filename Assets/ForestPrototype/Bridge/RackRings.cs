@@ -78,11 +78,31 @@ internal static class RackRings
         _ => new RingShape(Dashes(16, .45f), null, 0, 0, HaloCore)
     };
 
+    // The widths above suit a ring close round a trunk (about half a metre). A ring the size of a
+    // crown is seen from much further off, so its band widens with the radius, up to a limit: at 2 m
+    // the solid core is about 10 to 16 cm, which still reads some 20 m down the rack.
+    public const float StemRing = .5f, WidestBand = 2.6f;
+    public static float Spread(float radius) => Mathf.Clamp(radius / StemRing, 1, WidestBand);
+
+    // The gap between a solid ring and its outer dots (Habitat), and the longest straight piece of a
+    // ring. The floor is drawn as triangles about 33 cm across, so pieces must be shorter than that
+    // or a big ring would cut through a rise.
+    const float DotGap = .16f, LongestPiece = .16f;
+
     // How far a ring reaches from its radius, solid core and fade together, in metres.
-    public static float Reach(RingKind kind)
+    public static float Reach(RingKind kind, float radius = StemRing)
     {
         var shape = Shape(kind);
-        return shape.Core / 2 + shape.Feather;
+        return (shape.Core / 2 + shape.Feather) * Spread(radius);
+    }
+
+    // The ring round a tree follows its own crown: the crown radius the bridge sends, seen from
+    // above. A payload can leave that out or send 0 (a standing dead tree has no crown): the ring
+    // then falls back to one just clear of the trunk, which is also the least any ring may be.
+    public static float Footprint(float crownRadiusM, float dbhCm)
+    {
+        float stem = .32f + Mathf.Max(0, dbhCm) / 200;
+        return float.IsFinite(crownRadiusM) && crownRadiusM > stem ? crownRadiusM : stem;
     }
 
     // Adds one ring as flat quads that follow the floor. height(x, z) gives the floor height.
@@ -91,6 +111,7 @@ internal static class RackRings
         float radius, RingKind kind, Color colour, Func<float, float, float> height)
     {
         var shape = Shape(kind);
+        float spread = Spread(radius);
         var clear = new Color(colour.r, colour.g, colour.b, 0);
         Vector3 At(float turn, float r)
         {
@@ -109,7 +130,7 @@ internal static class RackRings
         }
         void Strip(float from, float to, float r0, float r1, Color c0, Color c1)
         {
-            int steps = Mathf.Max(2, Mathf.CeilToInt((to - from) * 64));
+            int steps = Mathf.Max(2, Mathf.CeilToInt((to - from) * Mathf.Max(64, 2 * Mathf.PI * radius / LongestPiece)));
             for (int i = 0; i < steps; i++)
             {
                 float a = Mathf.Lerp(from, to, (float)i / steps), b = Mathf.Lerp(from, to, (float)(i + 1) / steps);
@@ -118,20 +139,22 @@ internal static class RackRings
         }
         void Arc(float from, float to, float r)
         {
-            float half = shape.Core / 2;
+            float half = shape.Core / 2 * spread, feather = shape.Feather * spread;
             Strip(from, to, r - half, r + half, colour, colour);
             if (!shape.Halo) return;
-            Strip(from, to, r - half - shape.Feather, r - half, clear, colour);
-            Strip(from, to, r + half, r + half + shape.Feather, colour, clear);
+            Strip(from, to, r - half - feather, r - half, clear, colour);
+            Strip(from, to, r + half, r + half + feather, colour, clear);
         }
         foreach (var (from, to) in shape.Arcs) Arc(from, to, radius);
         if (shape.InnerArcs != null) foreach (var (from, to) in shape.InnerArcs) Arc(from, to, radius * .78f);
-        float dotRadius = shape.Arcs.Length > 0 ? radius + .16f : radius;
-        for (int i = 0; i < shape.Dots; i++)
+        float dotRadius = shape.Arcs.Length > 0 ? radius + DotGap * spread : radius, dot = .04f * spread;
+        // Big rings carry more dots, so the row still reads as a dotted ring and not as stray spots.
+        int dots = shape.Dots == 0 ? 0 : Mathf.Max(shape.Dots, Mathf.RoundToInt(2 * Mathf.PI * dotRadius / .42f));
+        for (int i = 0; i < dots; i++)
         {
-            float turn = (float)i / shape.Dots, half = .04f / (2 * Mathf.PI * dotRadius);
-            Quad(At(turn - half, dotRadius - .04f), At(turn - half, dotRadius + .04f),
-                At(turn + half, dotRadius + .04f), At(turn + half, dotRadius - .04f), colour, colour);
+            float turn = (float)i / dots, half = dot / (2 * Mathf.PI * dotRadius);
+            Quad(At(turn - half, dotRadius - dot), At(turn - half, dotRadius + dot),
+                At(turn + half, dotRadius + dot), At(turn + half, dotRadius - dot), colour, colour);
         }
         for (int i = 0; i < shape.Ticks; i++)
         {

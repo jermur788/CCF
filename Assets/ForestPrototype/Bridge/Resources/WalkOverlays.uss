@@ -200,3 +200,41 @@
 .compact .guide-hint, .compact .guide-checks { font-size: 16px; }
 
 .tablet-action.tablet-selected { color: #fff5dc; background-color: #102921; }
+
+/* The competitor list, where the guide panel lies, and the rank numbers over the listed trunks. */
+.field-card {
+    position: absolute; top: 62px; left: 17px; width: 372px; padding: 10px 16px 14px; font-size: 16px;
+    background-color: #102921; border-width: 1px; border-color: #789187; border-radius: 14px; color: #e2ede5;
+}
+.field-card .field-primary { margin: 2px 0 0; align-self: flex-start; padding: 5px 14px; border-radius: 20px; }
+.card-rows { margin-bottom: 8px; }
+.card-row { border-top-width: 1px; border-top-color: #35574a; padding: 6px 0; }
+.card-words { flex-grow: 1; flex-shrink: 1; }
+.card-rank, .rank-badge {
+    width: 28px; height: 28px; border-radius: 14px; border-width: 2px; border-color: #10171a; margin: 0 10px 0 0; padding: 0;
+    font-size: 16px; -unity-font-style: bold; -unity-text-align: middle-center; flex-shrink: 0;
+}
+.card-name { font-size: 16px; color: #fff5dc; -unity-font-style: bold; }
+.card-status { font-size: 14px; color: #a9c4b6; }
+.card-open { color: #f7d983; }
+.card-facts { font-size: 14px; color: #cfe0d5; white-space: normal; }
+.rank-layer { position: absolute; left: 0; right: 0; top: 0; bottom: 0; overflow: hidden; }
+.rank-badge { position: absolute; width: 34px; height: 34px; border-radius: 17px; border-width: 3px; margin: 0 0 -17px -17px; font-size: 19px; }
+.compact .field-card { top: 70px; left: 15px; width: 440px; padding: 10px 17px 14px; font-size: 18px; }
+.compact .card-name { font-size: 18px; }
+.compact .card-status, .compact .card-facts { font-size: 16px; }
+.compact .card-rank { width: 32px; height: 32px; border-radius: 16px; font-size: 18px; }
+.compact .rank-badge { width: 40px; height: 40px; border-radius: 20px; margin: 0 0 -20px -20px; font-size: 22px; }
+
+/* The tablet map's key and its distance tags, after the Woodland Map's map key. */
+.tablet-key { flex-direction: row; justify-content: center; align-items: center; padding: 3px 0 0; }
+.tablet-key-entry { flex-direction: row; align-items: center; margin: 0 7px; }
+.tablet-key-icon { width: 26px; height: 26px; margin-right: 4px; }
+.tablet-key-text { font-size: 21px; color: #eef3e6; }
+.portrait .tablet-key-entry { margin: 0 3px; }
+.portrait .tablet-key-icon { width: 22px; height: 24px; margin-right: 2px; }
+.portrait .tablet-key { flex-wrap: wrap; }
+.tablet-distance {
+    position: absolute; padding: 0 5px; font-size: 17px; color: #eef3e6; background-color: rgba(8, 23, 18, 0.88);
+    border-radius: 5px; -unity-font-style: bold; height: 26px; -unity-text-align: middle-center;
+}
