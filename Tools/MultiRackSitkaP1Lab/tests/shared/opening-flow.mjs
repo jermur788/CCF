@@ -146,11 +146,6 @@ async function unreadCharacters(page, { box, letters }) {
     await page.evaluate(color => { document.querySelector('#walk-toast').style.color = color; }, color);
     pictures.push((await page.screenshot({ clip, animations: 'allow', caret: 'initial' })).toString('base64'));
   }
-  // The toast stays 3.4 seconds. A comparison that outlived it says nothing about what the player saw.
-  assert.ok(await page.evaluate(() => {
-    const toast = document.querySelector('#walk-toast');
-    return !toast.hidden && getComputedStyle(toast).opacity === '1';
-  }), 'the return toast left before its text could be compared');
   return page.evaluate(async ({ pictures, clip, letters, contrast, enough }) => {
     const [shown, blank, again] = await Promise.all(pictures.map(async picture => {
       const image = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), c => c.charCodeAt(0))], { type: 'image/png' }));
@@ -174,6 +169,7 @@ async function unreadCharacters(page, { box, letters }) {
 
 // A normal return shows a toast that fades by itself, never the notice the player has to dismiss.
 // The text and the layout are read in one go, once the toast is fully faded in, so a slow machine cannot read it half gone.
+// From that moment the toast is held: its own hiding and fading wait until its pictures are taken, then they happen.
 export async function returnToast(page, text, timeout = 20000) {
   const seen = await page.waitForFunction(expected => {
     const toast = document.querySelector('#walk-toast');
@@ -207,6 +203,14 @@ export async function returnToast(page, text, timeout = 20000) {
       const { left, right, top, bottom } = range.getBoundingClientRect();
       letters.push({ character: shown[i], left, right, top, bottom });
     }
+    toast.style.setProperty('opacity', '1', 'important');
+    let hide = false;
+    Object.defineProperty(toast, 'hidden', { configurable: true, get: () => false, set: value => { hide = value; } });
+    window.releaseReturnToast = () => {
+      delete toast.hidden;
+      toast.style.removeProperty('opacity');
+      if (hide) toast.hidden = true;
+    };
     return { shown, letters, box: { left: box.left, right: box.right, top: box.top, bottom: box.bottom }, layout: {
       visible: style.visibility === 'visible' && lines.length > 0 && lines.every(r =>
         r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom),
@@ -222,7 +226,9 @@ export async function returnToast(page, text, timeout = 20000) {
   }, typeof text === 'string' ? { exact: text } : { source: text.source }, { timeout }).then(handle => handle.jsonValue(), async () =>
     assert.fail('return toast "' + text + '"; last shown: ' + await page.locator('#walk-toast').textContent()));
   const { shown, layout } = seen;
-  assert.deepEqual({ ...layout, unread: await unreadCharacters(page, seen) },
+  const unread = await unreadCharacters(page, seen);
+  await page.evaluate(() => window.releaseReturnToast());
+  assert.deepEqual({ ...layout, unread },
     { visible: true, uncovered: true, clicksPassThrough: true, clear: true, fits: true, unread: '' }, 'return toast layout');
   assert.equal(await page.locator('#walk-banner').isVisible(), false, 'a normal return leaves no notice to dismiss');
   await page.waitForFunction(expected => document.querySelector('#walk-toast-live').textContent === expected, shown);

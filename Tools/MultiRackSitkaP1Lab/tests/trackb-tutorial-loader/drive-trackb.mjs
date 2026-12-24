@@ -491,6 +491,9 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       console.log(name, 'browser-only: second half open at once', (await shown()).length);
     }
     await shot('step6-second-half');
+    // Watch for the toast from here: on a slow machine it can be gone again before this loop has noticed that the step is done.
+    const returned = returnToast(page, /^\d+ draft marks added in 2\.5D to Rack 1\. Nothing was approved or felled\.$/, 180000);
+    returned.catch(() => {}); // reported below, where it is awaited
     // Finish the second half on the map: Retain each ring's tree and add its strongest free rival until the step moves on.
     for (let i = 0; i < 8 && await stepId() === 'walk-mark'; i++) {
       const snap = await rack();
@@ -505,7 +508,7 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       await add(1);
       await sleep(300);
     }
-    const toast = await returnToast(page, /^\d+ draft marks added in 2\.5D to Rack 1\. Nothing was approved or felled\.$/);
+    const toast = await returned;
     assert.doesNotMatch(toast, FORBIDDEN);
     await step('overhead-scan');
     await noForbiddenCopy('overhead-scan');
