@@ -47,6 +47,7 @@ internal sealed class RackTabletBody
     internal const string AnchorName = "TabletHandAnchor";
     // The delivered case and its 16:10 glass, in metres.
     internal static readonly Vector2 Case = new(.27f, .185f), Glass = new(.216f, .135f);
+    const float HalfThickness = .009f;  // Includes the rubber bumpers.
     const float GlassDepth = .0062f;  // The glass sits this far in front of the case centre.
     // Panel units along the glass. Text sizes in WalkOverlays.uss are in these.
     internal const int LongSide = 800, ShortSide = 500;
@@ -133,8 +134,17 @@ internal sealed class RackTabletBody
         float scale = Mathf.Min(across.magnitude / size.x,
             viewHeight * (1 - Mathf.Abs(dock.DepthOffset)) * dock.Height / size.y);
         var middle = left + across.normalized * (scale * size.x / 2);
+        var forward = Vector3.Cross(across.normalized, up);
+        // The dock is measured halfway through the case. Slide left just enough
+        // to keep both faces of the right bumper behind the same sight line.
+        var rim = middle + across.normalized * (scale * size.x / 2);
+        float slope = (dock.Right - .5f) * viewHeight * eye.aspect / depth;
+        var normal = eye.transform.right - slope * eye.transform.forward;
+        float overhang = Vector3.Dot(rim - eye.transform.position, normal)
+            + Mathf.Abs(Vector3.Dot(forward, normal)) * scale * HalfThickness;
+        middle -= eye.transform.right * Mathf.Max(0, overhang);
         anchor.transform.SetPositionAndRotation(middle - up * (lift * viewHeight),
-            Quaternion.LookRotation(Vector3.Cross(across, up), up) * Quaternion.Euler(0, 0, portrait ? 90 : 0));
+            Quaternion.LookRotation(forward, up) * Quaternion.Euler(0, 0, portrait ? 90 : 0));
         anchor.transform.localScale = Vector3.one * scale;
         float pixels = Glass.x * scale / viewHeight * Screen.height;
         GlassPixels = portrait ? new Vector2(pixels * Glass.y / Glass.x, pixels) : new Vector2(pixels, pixels * Glass.y / Glass.x);

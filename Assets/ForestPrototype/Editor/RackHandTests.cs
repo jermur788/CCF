@@ -126,6 +126,26 @@ public sealed class RackHandTests
     }
 
     [Test]
+    public void BothFacesOfTheBumperStayInsideTheDock()
+    {
+        var tablet = new RackTabletBody();
+        anchor = eye.transform.Find(RackTabletBody.AnchorName);
+        foreach (TabletHold hold in System.Enum.GetValues(typeof(TabletHold)))
+        foreach (bool expanded in new[] { false, true })
+        foreach (float guide in new[] { .6f, .72f, .82f, 1f })
+        {
+            tablet.Present(hold, expanded, guide);
+            var dock = new TabletDock(hold, expanded, guide);
+            foreach (float z in new[] { -.009f, .009f })
+            {
+                var rim = hold == TabletHold.Portrait ? new Vector3(0, -.0925f, z) : new Vector3(.135f, 0, z);
+                float right = eye.WorldToViewportPoint(anchor.TransformPoint(rim)).x;
+                Assert.That(right, Is.LessThanOrEqualTo(dock.Right + .00001f), hold.ToString());
+            }
+        }
+    }
+
+    [Test]
     public void MovedGlassMapsAllFourCornersToThePage()
     {
         var tablet = new RackTabletBody();
