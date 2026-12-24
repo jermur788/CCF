@@ -6,7 +6,7 @@
 // CCF_OPENING_MUTANT=<name> serves the page with that stop removed. The run must then FAIL at the matching check:
 //   no-briefing  Start goes straight into Scenario 1
 //   no-welcome   the Woodland Map welcome is never due
-//   no-check     Step 1 opens with Continue, without checking the marks first
+//   no-check     the first press on Step 1 moves straight on, without checking the marks
 import assert from 'node:assert/strict';
 import { noOverflowExpr } from './chromium-boot.mjs';
 
@@ -14,7 +14,7 @@ const MUTANTS = {
   'no-briefing': ['/multi/main.js', 'openBriefing({ restart: false, discardConfirmed: Boolean(discard) });',
     'startGuidedScenario({ restart: false, discardConfirmed: Boolean(discard) });'],
   'no-welcome': ['/multi/tutorial/runner.js', 'progress.mapWelcomePending = true;\n    forgetWelcomeWording();', 'forgetWelcomeWording();'],
-  'no-check': ['/multi/tutorial/runner.js', 'const checking = Boolean(step.checkMarks) && !markCheckDone(lesson, step);', 'const checking = false;'],
+  'no-check': ['/multi/tutorial/lessons/01-reading-releasing.js', 'checkMarks: true,', ''],
 };
 const MUTANT = process.env.CCF_OPENING_MUTANT || '';
 assert.ok(!MUTANT || Object.hasOwn(MUTANTS, MUTANT), 'unknown opening mutant ' + MUTANT);
@@ -84,6 +84,7 @@ export async function checkMarksAndContinue(page, expected, { onChecked } = {}) 
   const button = page.locator('#tutorial-continue');
   const result = page.locator('[data-tutorial-mark-check]');
   assert.equal(await button.innerText(), 'Check my marks');
+  assert.notEqual(await button.getAttribute('data-tutorial-check-marks'), null, 'the first press on Step 1 checks the marks');
   assert.equal(await result.count(), 0, 'nothing is checked yet');
   await button.click();
   await result.waitFor();

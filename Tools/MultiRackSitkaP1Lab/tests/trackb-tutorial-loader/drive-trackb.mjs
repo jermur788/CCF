@@ -177,7 +177,7 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       // First paint, before any script runs: hold the page module back and look at the page that the HTML alone draws.
       let release;
       const held = new Promise(resolve => { release = resolve; });
-      await page.route(/\/multi\/main\.js(\?|$)/, async route => { await held; await route.continue(); }, { times: 1 });
+      await page.route(/\/multi\/main\.js(\?|$)/, async route => { await held; await route.fallback(); }, { times: 1 });
       await page.goto(url, { waitUntil: 'commit' });
       await page.locator('#opening-veil').waitFor({ state: 'attached' });
       await page.waitForFunction(() => document.readyState !== 'loading');
