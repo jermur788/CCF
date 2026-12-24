@@ -1,0 +1,33 @@
+# Independent review of deer stem-form damage
+
+The forecast agrees with the existing browse rules. One timber statement needs correction before integration. A forked oak can still yield second-quality planking. The evaluator says it cannot be sold as planking, and a new test requires that wording.
+
+Reviewed `aeb9abd8d4d5561a581dbb49c9315774d8fcc6ce` against `8efd819e0a4e6de43d538d29664739598506adef`. Only handoff files changed after code and test commit `d7f734669e5fcf29ad4f8a1409e68f9fc1078cf6`. All paths below are relative to the P1 lab unless they begin with Docs.
+
+## Findings
+
+**BLOCKING B1 — The oak explanation rules out a product the grader sells.** In `src/Core/NaturalProcesses/DeerBrowsing/StemFormTimberOutlook.cs` line 66, the name “veneer or planking” turns the loss of one grade into a claim about all planking. The structured result correctly excludes only `VeneerPlanking`. The two grades have separate specifications in `src/Core/MultiArea/Economy/D062TimberAssortment.cs` lines 171 and 183. The UI also distinguishes “Veneer planking” and “Second planking”.
+
+Reproduce with `StemFormTimberOutlook.For("sessile-oak", 0.6f)`. Pass its flags to `D062TimberAssortmentEngine.GradeStem` with `new AnnualTree("a", 0, 0, 80, 50, 28, 4)`, species `"sessile-oak"`, `new TreePruningState(1, 6f, 0)` and `woodlandCi: 1f`. I got seven Beam logs, one SecondPlanking and two Fencing. At 28 cm diameter the first two logs were SecondPlanking with or without the fork. A player relying on the explanation would rule out a real sale.
+
+Name the lost grade “veneer planking” and clarify that second-quality planking remains possible. Adjust the **new** DSF-10 assertion at `tests/Core.Tests/DeerStemFormEvaluatorTests.cs` line 262, which currently requires the false sentence. Include the 50 cm case in DSF-11. Correct the worked example in BUILD-HANDOFF.md line 77 and qualify line 7. A fork can reduce value, depending on species, size and pruning. No grading rule needs changing.
+
+**NOTE N1 — A high fork is described as absent.** Compare `StemFormTimberOutlook.For("sitka-spruce", 4.9f)` and the same call at 4.95 m. The former loses three grades and the latter correctly loses none, but the latter says no lasting damage is recorded. Say the fork is above the grading zone. No juvenile bite in these rules can create such a high fork. The juvenile history validator rejects it.
+
+**NOTE N2 — Qualify the evidence and frequency summaries.** At 0.6 m and pressure 1, call `DeerExposure.BiteChance` for oak and beech. The cap gives 0.95 and 0.5. The two-to-one statement in BUILD-HANDOFF.md line 53 holds at the example pressure of 0.2. Also narrow “no evidence” in the profiles and handoff to evidence for a kink after browsing. For example, Docs/Research/Regeneration-Germination-Floor-Cues-20261223/REPORT.md line 246 records pine leader observations under different light conditions. I found no measured kink rates for these species in the project material checked.
+
+**NOTE N3 — Impossible input can pass validation.** Forecast year 2 from `new JuvenileBrowseHistory(2, 2, 1, StemFormDamage.PersistentFork, 0.4f)` for oak. This accepts two annual bites by year 1. Substituting int.MaxValue for the total and evaluating a further exposed bite in EvaluateYear throws OverflowException from the checked live increment. There is no silent wrap. A check that total bites cannot exceed last bite year would catch both artificial inputs.
+
+**NOTE N4 — Long forecasts retain old histories.** Forecast one exposed oak at 0.4 m and pressure 0.2 for 100, 400, 800 and 1,600 consecutive years. In one Release run I measured about 2.6, 38, 148 and 600 MB of cumulative thread allocations respectively, with 745 ms elapsed at 1,600 years. These are allocations over the call, not peak memory. Forked histories remain distinct by year even after their outcome is fixed. If long forecasts become common, accumulate their probability together. No live performance impact today.
+
+## Verification
+
+- I inspected the base diff, the annual paths, enclosure statuses, shelter access, history transitions, save validation, grading flags, price book and grader. The nine changed files are in scope. Program.cs adds one registration. No existing expectations changed. I found no calls from simulation, saves or UI, no changed save format and no new random draws.
+- I ran a separate Release probe against the clean review assembly using SDK 8.0.133. It calculated bite chances independently from the height curves, palatability, cap and binary access, then enumerated seven future years of bite paths through `BrowseFormDamageRules.Advance`. Six species × 22 pressures (0 through 1 by 0.05 plus float.Epsilon) × 11 five-year starting histories × five height and protection schedules gave 7,260 cases. Reversing years preserved results. Annual chances matched exactly. Maximum absolute error across straight, kinked, forked and grade-loss probabilities was 3.22 × 10⁻¹⁵.
+- Cases included recovery, two consecutive and three separated bites, existing forks, shelter expiry, later protection, all four fence states, just below escape and crossing escape. An unknown fence value even under shelter and duplicate int.MaxValue years were refused. Pine, birch and alder use the deterministic positive-pressure rule. Sitka uses a band fraction as an individual forecast assumption. Oak and beech use the existing probability once. The proposal in Docs/BrowseHistoryFormDamageV16Proposal.md concerns persistent damage. The transfer to temporary kinks is disclosed and 0.7 and 0.4 are labelled calibration. A recoverable kink has no fork height and closes no grade.
+- I graded clean and forked 28 m stems at diameters 28, 30, 50 and 70 cm for all six species. Sitka lost sawlog, pallet and stake. Oak lost eligibility for veneer planking. Beech excluded no grade for the flag. Pine, birch and alder bypass that flag. Their log assortments were unchanged.
+- In scratch I filtered Core.Tests to DSF-01 through DSF-14 with an external temporary directory. All 14 passed, including live shelter expiry, tree order, invalid inputs and the save and ecology probe. Five separate mutations failed as expected. Ignoring forecast fences failed DSF-09/10, squaring bite weight failed DSF-09, treating high forks as low failed DSF-11, halving deterministic bite chance failed DSF-06/10 and dropping the annual timber flag failed DSF-08.
+
+I did not repeat the coordinator's solution build, full suite or nine anchor checks. I did not run browser tests, Phase1.Save.Tests, selftest.sh or Unity. I checked evidence against repository records only. No live integration or field validation is claimed.
+
+INTEGRATION DECISION: NEEDS CHANGES
