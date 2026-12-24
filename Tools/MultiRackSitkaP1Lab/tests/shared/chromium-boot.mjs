@@ -5,6 +5,7 @@ import { cp, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { serverStoppedCleanly } from './server-stop.mjs';
 export const LAB_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const DEFAULT_DOTNET = process.env.DOTNET || 'dotnet';
 export const DEFAULT_UI_DLL = process.env.UI_DLL || (
@@ -97,7 +98,8 @@ export async function findVisibleStandTree(cdp, areaId, predicateSource = 't.isL
 }
 
 // Starts a fresh isolated sitkap1-ui server on a scratch fixture copy with its own XDG_DATA_HOME, invokes work({ url, baseUrl, scratch }),
-// then stops the server cleanly on SIGINT and verifies exit 0 + empty stderr.
+// then stops the server on SIGINT and verifies exit 0 + empty stderr (Windows: see server-stop.mjs). A failure in work wins
+// over an unclean stop, so the real reason is the one reported.
 export async function withFreshServer(work, { extraArgs = [], env = {}, label = 'server', fixture = 'derived' } = {}) {
   const scratch = await mkdtemp(join(tmpdir(), `ccf-drv-${label}-`));
   const fxDir = join(scratch, 'fixture');
@@ -117,6 +119,7 @@ export async function withFreshServer(work, { extraArgs = [], env = {}, label = 
     child.once('exit', (code, signal) => resolve({ code, signal }));
     child.once('error', (error) => resolve({ error }));
   });
+  let failed = false;
   try {
     const deadline = Date.now() + 30000;
     let baseUrl = null;
@@ -127,6 +130,9 @@ export async function withFreshServer(work, { extraArgs = [], env = {}, label = 
     }
     if (!baseUrl) throw new Error(`${label} printed no launch URL: ${err.slice(0, 300)}`);
     return await work({ baseUrl, url: baseUrl + 'multi', scratch, xdg, fxDir });
+  } catch (error) {
+    failed = true;
+    throw error;
   } finally {
     child.kill('SIGINT');
     const exit = await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 8000, null).unref())]);
@@ -135,8 +141,10 @@ export async function withFreshServer(work, { extraArgs = [], env = {}, label = 
       await exited;
     }
     await rm(scratch, { recursive: true, force: true }).catch(() => {});
-    if (!exit || exit.code !== 0 || err.trim()) {
-      throw new Error(`${label} unclean shutdown: exit=${JSON.stringify(exit)} stderr=${err.replace(/\/s\/[0-9a-f]{64}\//g, '/s/<cap>/').slice(0, 400)}`);
+    if (!serverStoppedCleanly(exit, err)) {
+      const problem = `${label} unclean shutdown: exit=${JSON.stringify(exit)} stderr=${err.replace(/\/s\/[0-9a-f]{64}\//g, '/s/<cap>/').slice(0, 400)}`;
+      if (failed) console.error(problem);
+      else throw new Error(problem);
     }
   }
 }

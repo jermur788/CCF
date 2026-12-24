@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { boundedCdpCall } from '../shared/cdp-evaluate-timeout.mjs';
+import { STOP_LABEL, serverStoppedCleanly } from '../shared/server-stop.mjs';
 
 export const lab = fileURLToPath(new URL('../../', import.meta.url));
 export const dotnet = process.env.DOTNET || '/usr/bin/dotnet';
@@ -70,7 +71,7 @@ export async function withServer(scratch, tag, work, report) {
     return await work(url + 'multi');
   } finally {
     const exit = await stop(server, 'SIGINT');
-    if (report) report(exit.code === 0 && !server.err.trim(), tag + ' server stopped cleanly on SIGINT with empty stderr',
+    if (report) report(serverStoppedCleanly(exit, server.err), tag + ' ' + STOP_LABEL,
       { exit, err: maskUrl(server.err).slice(0, 400) });
   }
 }
