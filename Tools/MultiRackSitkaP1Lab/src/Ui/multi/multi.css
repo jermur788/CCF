@@ -1240,6 +1240,9 @@ button.tutorial-dock-toggle { flex: none; min-width: 0; min-height: 26px; paddin
 /* Stage 1 playtest polish: the right-hand panel clips anything outside its box (overflow: hidden) and its tab row sits on
    its top edge, so a highlighted tab there draws its ring just inside its own box instead of around it. */
 .workspace.fullscreen .side .view-tabs > [data-next-action] { outline-offset: -3px; }
+/* Keep the rail's solid tool colours under the lesson ring, including when pressed. */
+.tools-rail .mode-btn[data-next-action] { background-color: var(--panel-2) !important; }
+.tools-rail .mode-btn[data-next-action][aria-pressed="true"] { background-color: var(--s2-butter) !important; }
 #add-button[data-next-action] { background-color: var(--gold) !important; color: var(--gold-text); }
 /* Review R4: Approve stays blue and Execute brown while they carry the next-action highlight (gold ring and glow only), so the cue
    never replaces either button's status colour. */
