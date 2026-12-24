@@ -90,7 +90,11 @@ async function play({ url, baseUrl }, width, height) {
     // lock stays, and with it the walk button stays disabled.
     await page.locator('#walk-rack').click();
     await page.locator('#walk-dialog').waitFor();
-    await page.evaluate(async () => { (await import('./multi/store.js')).state.lock = { title: 'Editing locked', detail: 'Test' }; });
+    await page.evaluate(async () => {
+      const { state, hooks } = await import('./multi/store.js');
+      state.lock = { title: 'Editing locked', detail: 'Test' };
+      hooks.renderAll();
+    });
     refusing = true;
     await page.route(/\/api\/multi\/(view|stand)/, route => route.fulfill({ status: 500, body: '' }));
     await walkAndReturn();
