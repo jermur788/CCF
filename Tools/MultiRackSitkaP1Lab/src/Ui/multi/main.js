@@ -1677,7 +1677,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (!state.woodlandChosen && !resumeChecked) {
       resumeChecked = true;
       if (state.recipe || state.hasUnsavedProgress === true || state.view.source.ecologicalYear > 0) state.woodlandChosen = true;
-      checkStaleScenarioOne(!state.woodlandChosen);
+      if (state.woodlandChosen) queueMicrotask(finishContinue);
+      else checkStaleScenarioOne();
     }
     if (state.inspection) noteWhatIsBehindSurvey();
   }
@@ -1809,7 +1810,11 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   function renderStartDemo1() {
     const s1 = scenarioOneMenuState();
     const title = byId('start-guided-title'), sub = byId('start-guided-sub');
-    const subText = s1.mode === 'continue' && scenarioOneNeedsLoad() ? s1.sub.replace(/ · .*$/, '') + ' · Load your saved woodland to continue' : s1.sub;
+    let subText = s1.sub;
+    if (s1.mode === 'continue' && !state.woodlandChosen) {
+      if (continueMessage) subText = continueMessage;
+      else if (staleNeedsLoad) subText = s1.sub.replace(/ · .*$/, '') + ' · Load your saved woodland to continue';
+    }
     if (title && title.textContent !== s1.title) title.textContent = s1.title;
     if (sub && sub.textContent !== subText) sub.textContent = subText;
     byId('start-guided').setAttribute('data-scenario-one', s1.mode);
@@ -1840,6 +1845,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const menu = byId('start-menu');
     if (menu.hidden) return false;
     cancelQuitCheck();
+    cancelContinue();
     menu.hidden = true;
     setStartMenuCovered(false);
     const opener = startMenuOpener;
@@ -1869,8 +1875,16 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   }
   async function onScenarioOneClick() {
     if (scenarioOneMenuState().mode === 'continue') {
-      if (scenarioOneNeedsLoad()) openSaves();
-      else onStartChoice('guided');
+      if (state.woodlandChosen) onStartChoice('guided');
+      else if (staleNeedsLoad) openSaves();
+      else if (continueTimer === null) {
+        // The first woodland read may still be outstanding. One press covers both reads.
+        continueTimer = window.setTimeout(continueFailed, 10000);
+        continueMessage = 'Checking for saved woodlands…';
+        renderStartDemo1();
+        announce(continueMessage);
+        if (resumeChecked) checkStaleScenarioOne();
+      }
       return;
     }
     const discard = scenarioOneBeginDiscard();
@@ -1998,26 +2012,50 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (restart) openBriefing({ restart: true, discardConfirmed: true });
   }
 
-  // No phantom Continue: checked once, on the page's first woodland read (updateWoodlandChosen). Only the saved games list
-  // is read; an unreadable list leaves the progress alone.
-  let staleChecked = false;
+  // The startup check updates the menu even if the player changes their mind. Only a pending
+  // Continue can navigate, and only while the same menu is still open.
+  let continueTimer = null;
+  let continueMessage = '';
+  let savesCheck = null;
   let staleNeedsLoad = false;
-  function scenarioOneNeedsLoad() {
-    return staleNeedsLoad && !state.woodlandChosen && scenarioOneMenuState().mode === 'continue';
+  function cancelContinue() {
+    if (!continueMessage) return;
+    window.clearTimeout(continueTimer);
+    continueTimer = null;
+    continueMessage = '';
+    renderStartDemo1();
   }
-  async function checkStaleScenarioOne(startedFresh) {
-    if (staleChecked) return;
-    staleChecked = true;
-    if (!startedFresh || scenarioOneMenuState().mode !== 'continue') return;
-    const outcome = await jsonCall('api/multi/saves', 'GET');
-    const slots = outcome.kind === 'ok' && outcome.payload && Array.isArray(outcome.payload.slots) ? outcome.payload.slots : null;
+  function finishContinue() {
+    if (continueTimer === null) return;
+    cancelContinue();
+    if (isStartMenuOpen()) onScenarioOneClick(); // no saves may have changed Continue to Start
+  }
+  function continueFailed() {
+    savesCheck = null; // a retry owns a new request, even if the previous one eventually answers
+    if (continueTimer === null) return;
+    window.clearTimeout(continueTimer);
+    continueTimer = null;
+    continueMessage = 'Could not check saved woodlands. Try Continue again or choose Load / Continue Save.';
+    renderStartDemo1();
+    announce(continueMessage);
+  }
+  async function checkStaleScenarioOne() {
+    if (savesCheck || scenarioOneMenuState().mode !== 'continue') return;
+    const request = jsonCall('api/multi/saves', 'GET');
+    savesCheck = request;
+    const outcome = await request;
+    if (savesCheck !== request) return;
+    savesCheck = null;
+    const slots = outcome.kind === 'ok' && !outcome.payload.refusal && outcome.payload.slots;
+    if (!Array.isArray(slots)) { continueFailed(); return; }
     // Repair round 1 (N2): only a save that can be loaded (or recovered from its backup) can continue anything, so corrupt,
     // incompatible and missing entries do not count. The list does not say which woodland a save holds, so a loadable
     // Woodland Builder save still counts; Continue then opens the saved games and the player chooses.
-    const usable = slots ? slots.filter((slot) => slot && (slot.canLoad === true || slot.recoverable === true)).length : NaN;
+    const usable = slots.filter((slot) => slot && (slot.canLoad === true || slot.recoverable === true)).length;
     const verdict = settleStaleScenarioOne({ startedFresh: !state.woodlandChosen, savedGameCount: usable });
     staleNeedsLoad = verdict === 'load';
     renderStartDemo1();
+    finishContinue();
   }
 
   // ---- The loading screen (#opening-veil, drawn by intro/intro.js) ------------------------------------------------------
@@ -3698,6 +3736,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   }
 
   function openShortcutsDialog() {
+    cancelContinue();
     const dlg = byId('shortcuts-dialog');
     if (!dlg) return;
     if (dlg.open) {
@@ -4199,6 +4238,10 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     hooks.onBuilderUnlockChanged = renderStartDemo1;
     if (document.body) document.body.setAttribute('data-scope', isDemo1Scope() ? 'demo1' : 'scenario-2');
     byId('menu-open').addEventListener('click', openStartMenu);
+    byId('start-menu').addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (button && button.id !== 'start-guided') cancelContinue();
+    }, true);
     byId('start-guided').addEventListener('click', onScenarioOneClick);
     byId('start-scenario-two').addEventListener('click', onScenarioTwoClick);
     wireExtractionRack();
