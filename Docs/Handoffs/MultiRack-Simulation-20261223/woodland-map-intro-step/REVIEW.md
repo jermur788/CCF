@@ -1,5 +1,8 @@
 # Independent review: "Welcome to the Woodland Map" (Playtest Round 2, Phase 2)
 
+> **Current decision: APPROVED** for `c0116094d5a2e7f1a159a7cbee803c2f8a83bbc4`. See "Delta re-review" at the end. Everything
+> before that section is the first review of `d63b093a`, kept as history.
+
 - **Reviewed commit:** `d63b093a344e28a77c0e049d83112406911ebc14` (docs only on top of code commit `479e36310f66dc268ecc7f4b62f8a33cc703bac5`)
 - **Base:** `824805ff75c5b3596425d32d7a94bce9d05b01fd`
 - **Evidence:** `~/ccf-scratch/review-map-intro-20261223/evidence/` (outside the repo). My scenario driver is `~/ccf-scratch/review-map-intro-20261223/adv.mjs`.
@@ -96,4 +99,89 @@ only that scenario on the changed copy, so the full driver must be re-run after 
 - A screen reader.
 - My own scenarios at 1920x1080, apart from B-1.
 
-INTEGRATION DECISION: NEEDS CHANGES
+**Superseded first decision (for `d63b093a` only): needs changes.** Replaced by the delta re-review below.
+
+---
+
+# Delta re-review of the repair
+
+- **Reviewed commit:** `c0116094d5a2e7f1a159a7cbee803c2f8a83bbc4` (docs only on top of code commit
+  `a7499215bf17e3674df85e566ce0f5fd582a7c65`)
+- **Delta base:** `d63b093a344e28a77c0e049d83112406911ebc14`. **Original base:** `824805ff75c5b3596425d32d7a94bce9d05b01fd`.
+- **Reviewer:** a second independent reviewer, who wrote none of the work and was not the first reviewer.
+- **Evidence:** `~/ccf-scratch/rereview-map-intro-20261223/evidence/`. My scenarios are in `adv3.mjs` in the folder above it.
+
+The blocking defect is fixed. After every refused or failed Restart I tried, the player had a usable card. I found no blocking
+problem and two small new notes.
+
+## First-review findings
+
+| Item | Result |
+|---|---|
+| **B-1** refused or failed Restart | **Fixed.** The first review's steps, with a real 409 from the server, leave the welcome on screen at both sizes. It is still there after another mark and a year. Server error and view too large also show the welcome. A lost connection shows Step 1. |
+| **N-1** map mark credited to the 3D walk | **Fixed** for the reported case. See N-5 for a leftover. |
+| **N-2** New Woodland question closed | **Fixed.** The welcome returns after a forced redraw and Cancel. Two natural cancel routes also leave a usable card. |
+| **N-3** Playwright drivers | **Correct by reading; not run.** All six clicks (five files, two in `drive-flow-a.mjs`) come after a fresh Start or Restart and before the first Step 1 wait, where the welcome is due. The later Scenario 1 opens in those drivers continue or load existing progress, so they need no click. |
+| **N-4** driver sensitive to load | **Still true.** See N-6. |
+
+## New notes (not blocking)
+
+- **N-5. The welcome can mention marks on a woodland that has none.** The first line is now fixed when the card first shows, and
+  it is only reset by a Start, a Restart or the button. Creating the starter woodland from the step card does not reset it.
+  To reproduce: Start Scenario 1, mark a tree and reload, so the card says "the marks you have made". Without pressing its
+  button, open Scenario 2, start Stage 1 from Learn, then press "Create the starter woodland". The new woodland has no marks,
+  but the card still says "the marks you have made". From the code, the 3D-walk wording could be left over in the same way; I
+  did not run that. Only the sentence is wrong, and the route is unusual. Resetting the wording when the woodland session
+  changes would fix it.
+- **N-6. The welcome driver can fail on a busy machine with software rendering.** My first runs used SwiftShader while another
+  session's browser was using over two cores. The "Restart create 500" check failed at both sizes, showing an empty card. I
+  treated that as a possible B-1 until I had measured it:
+  - The screenshot taken just after the failed check at 1280x720 shows the welcome on screen.
+  - I repeated the failed Restarts seven times with software rendering. The welcome was due in six of them, and it returned each
+    time, 4 to 13 s after the loading screen lifted. Each gap matched one stalled animation frame.
+  - The same seven Restarts on the graphics card had a usable card about 50 ms or less after the loading screen lifted.
+
+  So the driver gave a false failure; the card was not stuck. Use `CCF_ANGLE=gl` where a graphics card is available.
+
+## What I ran
+
+| Check | Result |
+|---|---|
+| Merge result | Differs from `c0116094` only by this file |
+| Files and trailers | All 11 files changed since the original base are inside the fence. In the delta, `runner.js` is the only file under `src`. `Executed-By` is on all 8 commits. No owner name or absolute home/media path. |
+| `.p0ref` DLL sha256 | `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` |
+| Release build, SDK 8.0.133, `--no-incremental` | 0 warnings, 0 errors |
+| `module-graph.mjs` | PASS, 52 modules |
+| `map-welcome.test.mjs` | 4 pass, 0 fail |
+| **Full welcome driver, graphics card, one size at a time** | **70 pass, 0 fail at 1280x720. 70 pass, 0 fail at 1920x1080.** |
+| Full welcome driver, software rendering, busy machine | 1280x720: 69 pass, 1 fail (N-6). 1920x1080: 40 pass, 2 fail, then stopped by my 590 s limit, so incomplete. Its other failure was a browser call that timed out while waiting for the first welcome. |
+| Both deliberate breakages | Caught, exit code 1 (1 pass, 1 fail; 15 pass, 2 fail) |
+| My scenarios and the first reviewer's, 1280x720 | 66 pass, 2 fail. One failure is N-5. The other is an old expectation that the wording changes after a map mark, which the N-1 fix deliberately stopped. |
+| B-1 and "welcome not pending" scenarios, 1920x1080 | 8 pass, 0 fail |
+
+**Orderings tried** (real page and server, headless Chromium; failures other than the 409 are simulated in the page):
+
+| Ordering | Result |
+|---|---|
+| Refused Restart, then a successful one | Fresh woodland and welcome |
+| Failed Restart, then Scenario 2, then Scenario 1 again | No card on Scenario 2; the welcome returns with Scenario 1 |
+| Second Restart sent while the first is in flight (called directly, because the loading screen blocks the menu) | Covered while in flight, usable after failure, welcome after success |
+| Restart cancelled; Restart failing while the card is minimised | Welcome stays; welcome there on reopening |
+| Woodland created but the reply lost | Step 1 at once, also after the new woodland arrives, and it can be finished |
+| Reload after a failed Restart; reload during a Restart | Welcome each time |
+| Slow Restart that succeeds | Covered until done, then the welcome |
+| Failed Restart when the welcome was not pending | Step 1 or the later step stays, with progress unchanged |
+| Save and Load, Pause then Start, keyboard only, later 3D walk, cancelled or failed walk, older progress | As in the first review |
+
+By reading, the step list, IDs, numbering and completion rules are untouched by the delta. I found no other wait that is left set
+when its work ends.
+
+## Not tested
+
+- The real desktop app, Unity, Windows, or a Windows package. The desktop app was simulated.
+- The five Playwright drivers. I only read them and checked their syntax.
+- A failed Restart with the tutorial paused, or a failed Restart followed by Load. I traced both in the code but did not run them.
+- `Core.Tests`, `Phase1.Save.Tests` and `selftest.sh`, skipped as instructed. I also did not re-run the wider tutorial unit tests.
+- A screen reader.
+
+INTEGRATION DECISION: APPROVED
