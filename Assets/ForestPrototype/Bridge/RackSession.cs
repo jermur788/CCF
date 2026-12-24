@@ -96,7 +96,9 @@ internal sealed class RackSession : IDisposable
     bool undoing;
     Guid registration;
     string currentId, currentMark;
-    Task delivery = Task.CompletedTask;
+    // Two jobs run side by side and never touch each other's state. delivery sends marks and alone
+    // owns currentId, the fence and the undo history. reading refreshes rivals and candidates.
+    Task delivery = Task.CompletedTask, reading = Task.CompletedTask;
     public string Problem { get; private set; }
     public bool Closing { get; private set; }
     public bool Finished { get; private set; }
@@ -176,7 +178,8 @@ internal sealed class RackSession : IDisposable
         return true;
     }
 
-    async Task<JObject> Request(string route, JObject body = null)
+    // quiet: a refusal is the caller's own affair and never becomes the walk's Problem.
+    async Task<JObject> Request(string route, JObject body = null, bool quiet = false)
     {
         using var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, route);
         if (body != null)
@@ -204,6 +207,7 @@ internal sealed class RackSession : IDisposable
         using var response = await client.SendAsync(request, deadline.Token);
         if ((int)response.StatusCode != 200)
         {
+            if (quiet) throw new HttpRequestException();
             if (route == "proposals" && (int)response.StatusCode == 409)
             {
                 var error = JObject.Parse(await response.Content.ReadAsStringAsync());
@@ -449,39 +453,49 @@ internal sealed class RackSession : IDisposable
     // A new Crop Tree has no rivals in the snapshot the walk opened with, and every confirmed mark
     // can change the engine's candidates. Read the same rack snapshot again, as the Woodland Map
     // does, and keep its rivals and candidates only when the fence still matches, so marks, fence
-    // and undo history are never touched by this read.
+    // and undo history are never touched by this read. The player can go on marking while it
+    // travels, and it may come back before or after the answer to the next mark.
     bool rivalsWanted;
-    // A read is owed but could not be used (it failed, or a newer mark overtook it).
+    // The rivals and candidates on screen are older than the last confirmed mark.
     public bool ReadingOwed => rivalsWanted;
 
     // Ask again while the walk is idle. Never ends or troubles the walk.
     public void RequestRivals()
     {
-        if (!Ready || Closing || Problem != null || Sending || !delivery.IsCompleted) return;
+        if (!Ready) return;
         rivalsWanted = true;
-        delivery = Deliver();
+        StartReading();
+    }
+
+    // One reading at a time, and none begins while a mark travels: the mark would only make it old.
+    void StartReading()
+    {
+        if (rivalsWanted && !Closing && Problem == null && !Sending && reading.IsCompleted) reading = ReadRivals();
     }
 
     async Task ReadRivals()
     {
-        rivalsWanted = false;
-        string before = Problem;
-        try
+        JObject asked;
+        do
         {
-            var data = await Request($"rack-snapshot?rack={Rack}&bufferM=25");
-            if (JToken.DeepEquals(data["fence"], fence))
+            asked = fence;
+            try
             {
-                ReadRivalsOf(data);
-                ReadCandidates(data);
+                var data = await Request($"rack-snapshot?rack={Rack}&bufferM=25", quiet: true);
+                if (JToken.DeepEquals(data["fence"], fence))
+                {
+                    ReadRivalsOf(data);
+                    ReadCandidates(data);
+                    rivalsWanted = false;
+                }
             }
-            else rivalsWanted = true;
-        }
-        catch (Exception)
-        {
-            // A missed read only delays the rival hints. It never ends or troubles the walk.
-            if (before == null && !invalidLease) Problem = null;
-            rivalsWanted = !Closing;
-        }
+            catch (Exception)
+            {
+                // A missed read only delays the rival hints. It never ends or troubles the walk.
+            }
+            // Overtaken by a mark of this walk: ask again now. Any other miss waits for RequestRivals,
+            // so a bridge that cannot answer is not asked in a loop.
+        } while (rivalsWanted && !Closing && Problem == null && !Sending && !JToken.DeepEquals(asked, fence));
     }
 
     public string Intended(string id, string fallback) =>
@@ -521,7 +535,6 @@ internal sealed class RackSession : IDisposable
                 undoing = false;
                 currentId = null;
             }
-            if (rivalsWanted && !Closing && Problem == null) await ReadRivals();
         }
         catch (Exception)
         {
@@ -529,6 +542,7 @@ internal sealed class RackSession : IDisposable
             BeginClose();
         }
         finally { currentId = null; }
+        StartReading();
     }
 
     async Task SendGesture(string id, string intent)
@@ -643,6 +657,7 @@ internal sealed class RackSession : IDisposable
             Ready = false;
             if (!delivery.IsCompleted && !Closing) BeginClose();
             await delivery;
+            await reading;
             if (queue.Count > 0) Problem += $" {queue.Count} changes were not sent.";
             if (lease != null && !invalidLease)
             {

@@ -128,6 +128,18 @@ public sealed class RackCompetitorTests
             Assert.That(numbers.Select(n => n.ClassListContains("rank-behind")), Is.EqualTo(new[] { false, true }),
                 "a number whose trunk is hidden steps back, so it is not read as the front trunk's");
         }
+        // How to mark a listed tree is said only while one of them can be marked.
+        foreach (string can in new[] { null, "PendingFell" })
+            foreach (bool open in new[] { true, false })
+            {
+                hud.Render(State(Card(open ? Ranks(("2", 1), ("1", 2)) : Ranks(("2", 1), ("3", 2), ("4", 3), ("5", 4), ("8", 5))), badges, spray: can));
+                var said = box.Query<Label>().ToList().Where(Shown).Select(l => l.text).ToList();
+                Assert.That(said.Any(w => w.Contains("listed trunk")), Is.EqualTo(open), $"can {can}, one free to mark: {open}");
+                Assert.That(said.Any(w => w.Contains("press Esc to go back")), Is.True);
+            }
+        // Holding a can builds the real one under the camera, so take that away for the other tests.
+        var held = Camera.main ? Camera.main.transform.Find(RackCanister.AnchorName) : null;
+        if (held) Object.DestroyImmediate(held.gameObject);
         // The Tree Inspector and the raised tablet both lie over it; it comes back after them.
         hud.Render(State(Card(Ranks(("1", 1))), badges, page: RackPage.Inspect));
         Assert.That(Shown(box), Is.False);

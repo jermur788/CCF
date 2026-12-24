@@ -144,12 +144,13 @@ public sealed class RackRingTests
         Assert.That(RackStand.VertexColour(red, ColorSpace.Gamma), Is.EqualTo(red));
     }
 
-    static RingTree Tree(string id, float z, string mark = "", bool crop = false, bool habitat = false, float crown = 2, float dbh = 20,
+    static RingTree Tree(string id, float z, string mark = "", bool habitat = false, float crown = 2, float dbh = 20,
         bool buffer = false, bool markable = true, float middle = 20) =>
-        new(id, mark, new Vector3(10, 0, z), crown, dbh, buffer, markable, z < middle, crop, habitat);
+        new(id, mark, new Vector3(10, 0, z), crown, dbh, buffer, markable, z < middle, habitat);
 
     static List<PlannedRing> Plan(IEnumerable<RingTree> trees, RackStep step, IReadOnlyList<RackRank> focus = null,
-        string inspected = null, bool marking = true) => RackRingPlan.Rings(trees, step, focus, _ => 0, inspected, marking);
+        string inspected = null, bool marking = true, params string[] suggested) =>
+        RackRingPlan.Rings(trees, step, suggested, focus, _ => 0, inspected, marking);
 
     static RackRank[] Ranked(params string[] ids) => ids.Select((id, i) => new RackRank(id, i + 1)).ToArray();
 
@@ -174,32 +175,34 @@ public sealed class RackRingTests
     public void EveryCandidateDownTheWholeHalfHasARing()
     {
         var trees = new List<RingTree>();
-        for (int i = 0; i < 17; i++) trees.Add(Tree("S" + i, i * 1.17f, crop: true, habitat: i % 4 == 0));
-        for (int i = 0; i < 11; i++) trees.Add(Tree("F" + i, 21 + i, crop: true, habitat: true));
+        for (int i = 0; i < 17; i++) trees.Add(Tree("S" + i, i * 1.17f, habitat: i % 4 == 0));
+        for (int i = 0; i < 11; i++) trees.Add(Tree("F" + i, 21 + i, habitat: true));
         for (int i = 0; i < 12; i++) trees.Add(Tree("M" + i, 5 + 2.5f * i, "PendingFell"));
-        trees.Add(Tree("buffer", 6, crop: true, buffer: true));
-        trees.Add(Tree("dead", 7, crop: true, markable: false));
-        var crop = Plan(trees, RackStep.HalfCrop);
+        trees.Add(Tree("buffer", 6, buffer: true));
+        trees.Add(Tree("dead", 7, markable: false));
+        // The half's list, with two that a ring must refuse whatever the list says.
+        var half = Enumerable.Range(0, 17).Select(i => "S" + i).Concat(new[] { "buffer", "dead" }).ToArray();
+        var crop = Plan(trees, RackStep.HalfCrop, suggested: half);
         Assert.That(crop.Where(r => r.Kind == RingKind.CropCandidate).Select(r => r.Tree.Id),
             Is.EquivalentTo(Enumerable.Range(0, 17).Select(i => "S" + i)), "every candidate of the half, near and far, and no other");
         Assert.That(crop.Count(r => r.Kind == RingKind.Pending), Is.EqualTo(12), "and no mark is crowded out by them");
-        var habitat = Plan(trees, RackStep.HalfHabitat);
+        var habitat = Plan(trees, RackStep.HalfHabitat, suggested: half);
         Assert.That(habitat.Count(r => r.Kind == RingKind.HabitatCandidate), Is.EqualTo(5));
         Assert.That(habitat.Any(r => r.Kind == RingKind.CropCandidate), Is.False, "only this step's candidates");
         // A walk without a half to finish rings the candidates of the whole rack.
-        var whole = trees.Select(t => new RingTree(t.Id, t.Mark, t.Base, t.CrownRadius, t.Dbh, t.Buffer, t.Markable, true, t.Crop, t.Habitat));
-        Assert.That(Plan(whole, RackStep.Crop).Count(r => r.Kind == RingKind.CropCandidate), Is.EqualTo(28));
+        var whole = trees.Select(t => new RingTree(t.Id, t.Mark, t.Base, t.CrownRadius, t.Dbh, t.Buffer, t.Markable, true, t.Habitat));
+        Assert.That(Plan(whole, RackStep.Crop, suggested: trees.Select(t => t.Id).ToArray()).Count(r => r.Kind == RingKind.CropCandidate), Is.EqualTo(28));
     }
 
     [Test]
     public void ARingIsTheSizeOfItsOwnTreesCrown()
     {
-        var rings = Plan(new[] { Tree("wide", 3, crop: true, crown: 2.45f), Tree("slim", 6, crop: true, crown: 1.07f),
-            Tree("none", 9, "CropTree", crown: 0, dbh: 24), Tree("thick", 12, "HabitatTree", crown: .3f, dbh: 60) }, RackStep.HalfCrop)
+        var rings = Plan(new[] { Tree("wide", 3, crown: 2.45f), Tree("slim", 6, crown: 1.07f),
+            Tree("none", 9, "CropTree", crown: 0, dbh: 24), Tree("thick", 12, "HabitatTree", crown: .3f, dbh: 60) }, RackStep.HalfCrop, suggested: new[] { "wide", "slim" })
             .ToDictionary(r => r.Tree.Id);
         Assert.That(rings["wide"].Radius, Is.EqualTo(2.45f), "the bridge's crown radius, as it is");
         Assert.That(rings["slim"].Radius, Is.EqualTo(1.07f));
-        // No crown radius in the payload (a standing dead tree sends 0): a ring just clear of the trunk.
+        // A standing dead tree arrives with a crown radius of 0: a ring just clear of the trunk.
         Assert.That(rings["none"].Radius, Is.EqualTo(.32f + .12f).Within(1e-5f));
         Assert.That(rings["thick"].Radius, Is.EqualTo(.32f + .3f).Within(1e-5f), "and never inside the trunk");
         Assert.That(RackRings.Footprint(float.NaN, 20), Is.EqualTo(.42f).Within(1e-5f));
@@ -224,11 +227,11 @@ public sealed class RackRingTests
     public void AnOpenCompetitorListRingsItsTreesAndDimsTheRest()
     {
         var trees = new[] { Tree("C", 9, "CropTree"), Tree("D", 30, "CropTree"), Tree("R1", 8), Tree("R2", 10, "PendingFell"),
-            Tree("R3", 11, markable: false, crown: 0), Tree("R4", 12, buffer: true), Tree("R5", 13, "HabitatTree"), Tree("X", 5, crop: true), Tree("P", 6, "PendingFell") };
+            Tree("R3", 11, markable: false, crown: 0), Tree("R4", 12, buffer: true), Tree("R5", 13, "HabitatTree"), Tree("X", 5), Tree("P", 6, "PendingFell") };
         var ranks = new[] { new RackRank("R1", 1), new RackRank("R2", 2), new RackRank("R3", 3), new RackRank("R4", 4), new RackRank("R5", 5) };
         foreach (bool marking in new[] { true, false })
         {
-            var rings = Plan(trees, marking ? RackStep.HalfCrop : RackStep.Inspect, ranks, "C", marking).ToDictionary(r => r.Tree.Id);
+            var rings = Plan(trees, marking ? RackStep.HalfCrop : RackStep.Inspect, ranks, "C", marking, "X").ToDictionary(r => r.Tree.Id);
             Assert.That(rings["C"].Kind, Is.EqualTo(RingKind.Crop));
             Assert.That((rings["R1"].Kind, rings["R1"].Rank), Is.EqualTo((RingKind.Competitor, 1)));
             Assert.That((rings["R2"].Kind, rings["R2"].Rank), Is.EqualTo((RingKind.Pending, 2)), "already marked: its own ring, its own rank");
@@ -241,6 +244,6 @@ public sealed class RackRingTests
             if (marking) Assert.That(rings["D"].Dim && rings["P"].Dim, Is.True);
             else Assert.That(rings.Keys, Is.EquivalentTo(new[] { "C", "R1", "R2", "R3", "R4", "R5" }));
         }
-        Assert.That(Plan(trees, RackStep.Inspect, null, null, marking: false), Is.Empty, "a look-only walk shows no rings by itself");
+        Assert.That(Plan(trees, RackStep.Inspect, null, null, false, "X"), Is.Empty, "a look-only walk shows no rings by itself");
     }
 }

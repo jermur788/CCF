@@ -13,11 +13,11 @@ internal readonly struct RingTree
     public readonly float CrownRadius, Dbh;
     // Markable: living, in this rack and tall enough for paint. InSection: in the part of the rack
     // the guide is asking about.
-    public readonly bool Buffer, Markable, InSection, Crop, Habitat;
+    public readonly bool Buffer, Markable, InSection, Habitat;
     public RingTree(string id, string mark, Vector3 at, float crownRadius, float dbh, bool buffer, bool markable,
-        bool inSection, bool cropCandidate, bool habitatCandidate) =>
-        (Id, Mark, Base, CrownRadius, Dbh, Buffer, Markable, InSection, Crop, Habitat) =
-            (id, mark ?? "", at, crownRadius, dbh, buffer, markable, inSection, cropCandidate, habitatCandidate);
+        bool inSection, bool habitatCandidate) =>
+        (Id, Mark, Base, CrownRadius, Dbh, Buffer, Markable, InSection, Habitat) =
+            (id, mark ?? "", at, crownRadius, dbh, buffer, markable, inSection, habitatCandidate);
 }
 
 internal readonly struct PlannedRing
@@ -38,14 +38,16 @@ internal static class RackRingPlan
     // (adapter.js SELECTION_OTHER_DIM).
     internal const float OtherDim = .52f;
 
-    // focus: the ranked rivals of the Crop Tree in question. best: a tree's best rank for any Crop
+    // suggested: the trees to ring as Crop Candidates, the same list the checklist and the tablet use
+    // (RackHalf.Suggested). focus: the ranked rivals of the Crop Tree in question. best: a tree's best rank for any Crop
     // Tree, 0 when unranked. inspected: the Crop Tree whose list is open, or null. marking: false on
     // a walk for looking only, which shows rings for an open list and nothing else.
-    internal static List<PlannedRing> Rings(IEnumerable<RingTree> trees, RackStep step, IReadOnlyList<RackRank> focus,
+    internal static List<PlannedRing> Rings(IEnumerable<RingTree> trees, RackStep step, IReadOnlyCollection<string> suggested, IReadOnlyList<RackRank> focus,
         Func<string, int> best, string inspected, bool marking)
     {
         var rings = new List<PlannedRing>();
         var ranks = new Dictionary<string, int>();
+        var crop = new HashSet<string>(suggested);
         if (focus != null) foreach (var r in focus) ranks[r.Id] = r.Rank;
         foreach (var tree in trees)
         {
@@ -64,7 +66,7 @@ internal static class RackRingPlan
             }
             if (!marking || tree.Buffer) continue;
             if (tree.Mark == "" && (inspected != null || !tree.Markable)) continue;
-            var ring = RackStand.RingFor(step, tree.Mark, tree.Crop && tree.InSection, tree.Habitat && tree.InSection, rank,
+            var ring = RackStand.RingFor(step, tree.Mark, crop.Contains(tree.Id), tree.Habitat && tree.InSection, rank,
                 tree.Mark is "PendingFell" or "ApprovedFell" ? best(tree.Id) : 0);
             if (ring is { } r2) rings.Add(new PlannedRing(tree, r2.Kind, r2.Rank, inspected != null));
         }

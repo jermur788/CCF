@@ -371,7 +371,7 @@ internal sealed class RackWalkHud : IRackHudView
         }
         if (!show) return;
         var list = s.Competitors;
-        cardHow.text = (!s.Marking ? "" : s.Spray == "PendingFell" ? "Orange can in hand   ·   Left-click a listed trunk to mark it to fell\n" :
+        cardHow.text = (!s.Marking || !System.Linq.Enumerable.Any(list.Rows, r => r.Open) ? "" : s.Spray == "PendingFell" ? "Orange can in hand   ·   Left-click a listed trunk to mark it to fell\n" :
                 "X  Orange can, then left-click a listed trunk to mark it to fell\n") +
             "Click the Crop Tree again or press Esc to go back to the guide";
         if (cardKey == list.Key) return;
