@@ -128,7 +128,8 @@ internal static class DeerStemFormEvaluatorTests
             }
             T.True(StemFormSensitivity.For(Alder).EvidenceNote.StartsWith("Evidence gap", StringComparison.Ordinal), "alder is a stated gap");
             foreach (string species in new[] { Pine, Birch })
-                T.True(StemFormSensitivity.For(species).EvidenceNote.Contains("No ", StringComparison.Ordinal), species + ": no evidence claimed");
+                T.True(StemFormSensitivity.For(species).EvidenceNote.StartsWith("No measured kink rate after browsing", StringComparison.Ordinal),
+                    species + ": no measured rate is claimed");
             T.True(ReferenceEquals(StemFormSensitivity.For(Beech), StemFormSensitivity.For(SpeciesMoistureTable.EuropeanBeech)), "both beech IDs");
         });
 
@@ -145,8 +146,12 @@ internal static class DeerStemFormEvaluatorTests
                     double live = pressure > 0f && h < LiveLoopGlue.BrowseEscapeHeightM ? 1.0 : 0.0;
                     foreach (string species in new[] { Pine, Birch, Alder }) T.Eq(live, DeerExposure.BiteChance(species, h, pressure), species + at);
                 }
-            // Oak is bitten twice as often as beech, but one bite does the same to both.
-            T.Eq(2.0, DeerExposure.BiteChance(Oak, 0.6f, 0.2f) / DeerExposure.BiteChance(Beech, 0.6f, 0.2f), "palatability differs");
+            // Oak is bitten more often than beech (0.2 against 0.1 at the standard pressure; 0.95, the cap, against 0.5 at full
+            // pressure), but one bite does the same to both.
+            Near(0.2, DeerExposure.BiteChance(Oak, 0.6f, 0.2f), "oak at 0.2");
+            Near(0.1, DeerExposure.BiteChance(Beech, 0.6f, 0.2f), "beech at 0.2");
+            Near(0.95, DeerExposure.BiteChance(Oak, 0.6f, 1f), "oak at 1");
+            Near(0.5, DeerExposure.BiteChance(Beech, 0.6f, 1f), "beech at 1");
             T.Eq(Repeat(Oak, 1, NoFence, false).Chances, Repeat(Beech, 1, NoFence, false).Chances, "form sensitivity does not");
         });
 
@@ -258,8 +263,9 @@ internal static class DeerStemFormEvaluatorTests
             T.Eq(1.0, Fork(Pine, 0.1f, NoFence), "Scots pine: the live rule bites every exposed year, so the fork is certain");
 
             var openOak = Forecast(Oak, 0.2f, Years(NoFence));
-            T.Eq("Deer can bite the leading shoot in 5 of 5 years. Repeated bites can leave a permanent fork. If that happens: The fork is in the " +
-                "butt log. This stem can no longer be sold as veneer or planking. The best grade left is beam.", openOak.Explanation, "open oak");
+            // What the timber sentence itself says is checked against the live grader in DSF-15.
+            T.Eq("Deer can bite the leading shoot in 5 of 5 years. Repeated bites can leave a permanent fork. If that happens: " +
+                StemFormTimberOutlook.For(Oak, 0.5f).Explanation, openOak.Explanation, "open oak");
             T.Eq("Deer cannot bite the leading shoot in any of these years, so no new damage is expected.",
                 Forecast(Oak, 0.2f, Years(Enclosed)).Explanation, "enclosed oak");
             T.Eq("Deer can bite the leading shoot in 1 of 1 years. That is not enough to leave a permanent fork, but the leading shoot may be " +
@@ -310,7 +316,13 @@ internal static class DeerStemFormEvaluatorTests
                 }
                 Console.WriteLine("  DSF-11 " + species + ": " + forked.Explanation);
             }
-            T.Eq(TimberGradeEffect.NoRecordedDamage, StemFormTimberOutlook.For(Sitka, 4.95f).Effect, "a fork above the butt log closes nothing");
+            foreach (string species in AllSpecies)
+            {
+                var high = StemFormTimberOutlook.For(species, 4.95f);
+                T.True(high.Flags == StemQualityFlags.None && high.LostGrades.Count == 0, species + ": a fork above the butt log closes nothing");
+                T.True(high.Explanation.Contains("fork is above the butt log", StringComparison.Ordinal), species + ": but the fork is not denied: " + high.Explanation);
+                T.True(!high.Explanation.Contains("No lasting", StringComparison.Ordinal), species + ": a high fork is lasting damage");
+            }
         });
 
         T.Add("deer stem form DSF-12: the same input gives the same output in any order, and later edits to the caller's list change nothing", () =>
@@ -371,8 +383,13 @@ internal static class DeerStemFormEvaluatorTests
                 ("run longer than the total", new(1, 2, 9, StemFormDamage.PersistentFork, 0.6f)),
                 ("damage without bites", new(0, 0, null, StemFormDamage.MinorRecoverable, null)),
                 ("unknown damage", new(1, 1, 9, (StemFormDamage)7, null)),
+                ("more bitten years than years", new(10, 1, 9, StemFormDamage.PersistentFork, 0.6f)),
+                ("a bite count at the integer limit", new(int.MaxValue, 1, 9, StemFormDamage.PersistentFork, 0.6f)),
             };
             foreach (var (why, history) in impossible) Throws(why, () => One(Oak, 10, 0.6f, false, false, history, NoFence));
+            Throws("two bites by year 1", () => DeerStemFormEvaluator.Forecast(new StemFormForecastRequest(Oak,
+                new(2, 2, 1, StemFormDamage.PersistentFork, 0.4f), 0.2f, new[] { Open(2, 0.6f) })));
+            T.True(One(Oak, 10, 0.6f, false, true, new(9, 9, 9, StemFormDamage.PersistentFork, 0.6f), NoFence).BiteCounted, "bitten every year since year 1 is possible");
             T.True(One(Oak, 10, 0.6f, false, false, new(1, 1, 9, StemFormDamage.MinorRecoverable, null), NoFence).Chances.Kinked > 0.0, "a possible history is accepted");
         });
 
@@ -406,6 +423,62 @@ internal static class DeerStemFormEvaluatorTests
                 string text = File.ReadAllText(file);
                 foreach (string name in names) T.True(!text.Contains(name, StringComparison.Ordinal), Path.GetFileName(file) + " must not use " + name);
             }
+        });
+
+        T.Add("deer stem form DSF-15: what each timber sentence closes and leaves open is exactly what the live grader sells, over many stem sizes", () =>
+        {
+            // The test's own words for each grade, so a wrong name in the evaluator cannot agree with itself.
+            var words = new (TimberAssortmentKind Grade, string Word)[]
+            {
+                (TimberAssortmentKind.Sawlog, "sawlog"), (TimberAssortmentKind.Pallet, "pallet"), (TimberAssortmentKind.Stake, "stake"),
+                (TimberAssortmentKind.Pulp, "pulp"), (TimberAssortmentKind.VeneerPlanking, "veneer planking"), (TimberAssortmentKind.Beam, "beam"),
+                (TimberAssortmentKind.Fencing, "fencing"), (TimberAssortmentKind.SecondPlanking, "second-quality planking"), (TimberAssortmentKind.Firewood, "firewood"),
+            };
+            string Words(Func<TimberAssortmentKind, bool> include) => string.Join(", ", words.Where(w => include(w.Grade)).Select(w => w.Word));
+            var any = AnyAdult();
+            D062AllocatedLog[] Logs(string species, float dbh, float height, bool pruned, float? fork) => D062TimberAssortmentEngine.GradeStem(
+                any with { DbhCm = dbh, HeightM = height, AgeYears = 80 }, species, pruned ? new TreePruningState(1, 6f, 0) : TreePruningState.Unpruned,
+                BrowseFormDamageRules.GradingFlags(fork), woodlandCi: 1f).Logs.ToArray();
+
+            foreach (string species in AllSpecies)
+            {
+                var soldClean = new HashSet<TimberAssortmentKind>();
+                var soldForked = new HashSet<TimberAssortmentKind>();
+                bool anyStemChanged = false;
+                for (float dbh = 8f; dbh <= 90f; dbh += 2f)
+                    foreach (float height in new[] { 10f, 18f, 28f })
+                        foreach (bool pruned in new[] { false, true })
+                        {
+                            var clean = Logs(species, dbh, height, pruned, null);
+                            var forked = Logs(species, dbh, height, pruned, 0.6f);
+                            soldClean.UnionWith(clean.Select(l => l.Assortment));
+                            soldForked.UnionWith(forked.Select(l => l.Assortment));
+                            anyStemChanged |= !clean.Select(l => l.Assortment).SequenceEqual(forked.Select(l => l.Assortment));
+                        }
+
+                string cleanSentence = StemFormTimberOutlook.For(species, null).Explanation;
+                string forkedSentence = StemFormTimberOutlook.For(species, 0.6f).Explanation;
+                T.Eq("No lasting deer damage is recorded, so the timber grade is not affected.", cleanSentence, species + " unforked");
+                if (soldClean.SetEquals(soldForked))
+                {
+                    T.True(!anyStemChanged && forkedSentence.EndsWith("The grade does not change.", StringComparison.Ordinal), species + ": " + forkedSentence);
+                    continue;
+                }
+                T.Eq("The fork is in the butt log. No log from this stem can be sold as: " + Words(g => soldClean.Contains(g) && !soldForked.Contains(g)) +
+                    ". Still possible, depending on the size of each log: " + Words(soldForked.Contains) + ".", forkedSentence, species + " forked");
+            }
+            T.Eq(2, AllSpecies.Count(s => StemFormTimberOutlook.For(s, 0.6f).Effect == TimberGradeEffect.GradesLost), "only Sitka spruce and oak lose a grade");
+
+            // The reviewer's 50 cm pruned oak: veneer planking is lost, second-quality planking is still sold.
+            string Count(D062AllocatedLog[] logs) => string.Join(", ", logs.GroupBy(l => l.Assortment).Select(g => g.Count() + " " + g.Key));
+            var oakClean = Logs(Oak, 50f, 28f, true, null);
+            var oakForked = Logs(Oak, 50f, 28f, true, 0.6f);
+            T.True(oakClean.Any(l => l.Assortment == TimberAssortmentKind.VeneerPlanking), "50 cm oak, no fork: veneer planking");
+            T.Eq("7 Beam, 1 SecondPlanking, 2 Fencing", Count(oakForked), "50 cm oak, forked");
+            // A 28 cm oak is too thin for beam: both forms start with second-quality planking.
+            T.Eq(TimberAssortmentKind.SecondPlanking, Logs(Oak, 28f, 28f, true, 0.6f)[0].Assortment, "28 cm oak, forked");
+            T.Eq(Count(Logs(Oak, 28f, 28f, true, null)), Count(Logs(Oak, 28f, 28f, true, 0.6f)), "28 cm oak: the fork changes nothing");
+            Console.WriteLine("  DSF-15 50 cm oak clean: " + Count(oakClean) + " | forked: " + Count(oakForked));
         });
     }
 

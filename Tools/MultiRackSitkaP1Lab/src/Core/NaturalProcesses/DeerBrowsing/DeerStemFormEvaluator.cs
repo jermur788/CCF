@@ -149,6 +149,8 @@ internal static class DeerStemFormEvaluator
         Require(history.YearsBrowsed >= 1 && history.LastBrowseYear is >= 1, "a damaged or bitten tree needs its bite count and last bite year");
         Require(history.ConsecutiveBrowseYears >= 0 && history.ConsecutiveBrowseYears <= history.YearsBrowsed,
             "the run of bitten years must be between 0 and the total");
+        // Simulation years are counted from 0 and the first yearly step ends in year 1, with at most one counted bite a year.
+        Require(history.YearsBrowsed <= history.LastBrowseYear, "it has more bitten years than years up to the last bite");
         if (history.HasPersistentFork)
         {
             Require(history.YearsBrowsed >= BrowseFormDamageRules.ForkConsecutiveBrowseYears, "a fork needs repeated bites");

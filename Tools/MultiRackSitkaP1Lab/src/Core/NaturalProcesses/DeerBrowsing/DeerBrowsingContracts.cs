@@ -80,7 +80,8 @@ internal sealed record ForecastYearExposure(int Year, LeaderExposure Exposure, d
 
 /// <summary>The stem form expected at the end of the forecast years.</summary>
 /// <param name="TimberIfForked">What the existing grader would do with this species if the fork happens.</param>
-/// <param name="GradeLossChance">The chance of a fork that closes at least one timber grade in the existing price book.</param>
+/// <param name="GradeLossChance">The chance of a fork that closes at least one timber grade in the existing price book. Whether the
+/// stem would have reached that grade still depends on its size and pruning.</param>
 /// <param name="Explanation">The result in plain English.</param>
 internal sealed record StemFormForecast(string SpeciesId, IReadOnlyList<ForecastYearExposure> Years, StemFormChances Chances,
     StemFormTimberOutlook TimberIfForked, double GradeLossChance, string Explanation)
