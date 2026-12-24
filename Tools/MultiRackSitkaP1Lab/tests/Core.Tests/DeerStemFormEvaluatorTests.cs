@@ -31,6 +31,27 @@ internal static class DeerStemFormEvaluatorTests
     private static readonly StemFormChances StraightForSure = new(1.0, 0.0, 0.0);
     private static readonly StemFormChances ForkedForSure = new(0.0, 0.0, 1.0);
 
+    // Every timber sentence a player can read, written out here in full and never taken from the evaluator. A part of a sentence
+    // is not enough: the rest could be false. DSF-15 checks against the live grader that each species has the right one.
+    private const string UnforkedSentence = "No lasting deer damage is recorded, so the timber grade is not affected.";
+    private const string HighForkSentence =
+        "The fork is above the butt log. The timber grading does not count a fork that high, so the grade does not change.";
+    private const string NoGradeExcludesForkSentence =
+        "The fork is in the butt log, but no timber grade of this species excludes it. The grade does not change.";
+    private const string GradingIgnoresForksSentence =
+        "The fork is in the butt log, but the timber grading of this species does not look at forks yet. The grade does not change.";
+    private static readonly Dictionary<string, string> ForkedSentences = new()
+    {
+        [Sitka] = "The fork is in the butt log. No log from this stem can be sold as: sawlog, pallet, stake. " +
+            "Still possible, depending on the size of each log: pulp.",
+        [Oak] = "The fork is in the butt log. No log from this stem can be sold as: veneer planking. " +
+            "Still possible, depending on the size of each log: beam, fencing, second-quality planking, firewood.",
+        [Beech] = NoGradeExcludesForkSentence,
+        [Pine] = GradingIgnoresForksSentence,
+        [Birch] = GradingIgnoresForksSentence,
+        [Alder] = GradingIgnoresForksSentence,
+    };
+
     internal static void Register()
     {
         T.Add("deer stem form DSF-01: an intact enclosure or an effective shelter stops every bite; partial, open or breached fencing stops none", () =>
@@ -100,7 +121,9 @@ internal static class DeerStemFormEvaluatorTests
                 var one = Repeat(species, bites: 1, NoFence, sheltered: false);
                 T.Eq(new StemFormChances(1.0 - kink, kink, 0.0), one.Chances, species + " after one bite");
                 T.Eq(TimberGradeEffect.NoRecordedDamage, one.Timber.Effect, species + ": a kink closes no grade");
+                T.Eq(UnforkedSentence, one.Timber.Explanation, species + ": what one bite is said to do");
                 T.Eq(ForkedForSure, Repeat(species, bites: 2, NoFence, sheltered: false).Chances, species + " after two bites in a row");
+                T.Eq(ForkedSentences[species], Repeat(species, bites: 2, NoFence, sheltered: false).Timber.Explanation, species + ": what two bites are said to do");
 
                 // Bitten in years 1, 3 and 5 only.
                 var history = NeverBitten;
@@ -130,6 +153,19 @@ internal static class DeerStemFormEvaluatorTests
             foreach (string species in new[] { Pine, Birch })
                 T.True(StemFormSensitivity.For(species).EvidenceNote.StartsWith("No measured kink rate after browsing", StringComparison.Ordinal),
                     species + ": no measured rate is claimed");
+            // The whole note, because a false claim could follow a true opening.
+            var notes = new Dictionary<string, string>
+            {
+                [Sitka] = "The project records multiple leaders and forks after repeated leader loss in Sitka spruce, transferred from outside Ireland. " +
+                    "It records no measured kink rate after browsing.",
+                [Oak] = "The project's proposal rates oak as moderate. It records no measured kink rate after browsing.",
+                [Beech] = "The project's proposal rates beech as moderate. It records no measured kink rate after browsing.",
+                [Pine] = "No measured kink rate after browsing is recorded for Scots pine. It borrows the conifer value from Sitka spruce.",
+                [Birch] = "No measured kink rate after browsing is recorded for Downy birch. It borrows the broadleaf value from oak and beech.",
+                [Alder] = "Evidence gap: no measured kink rate after browsing and no alder-specific browse palatability are recorded for Common alder. " +
+                    "It borrows the broadleaf value from oak and beech.",
+            };
+            foreach (string species in AllSpecies) T.Eq(notes[species], StemFormSensitivity.For(species).EvidenceNote, species + " evidence note");
             T.True(ReferenceEquals(StemFormSensitivity.For(Beech), StemFormSensitivity.For(SpeciesMoistureTable.EuropeanBeech)), "both beech IDs");
         });
 
@@ -272,6 +308,17 @@ internal static class DeerStemFormEvaluatorTests
                 "kinked until it grows out.", Forecast(Oak, 0.2f, Open(1, 0.6f)).Explanation, "one open year");
             foreach (string species in AllSpecies)
             {
+                // Two of these four years are sheltered, so the two counts in the sentence must differ.
+                T.Eq("Deer can bite the leading shoot in 2 of 4 years. Repeated bites can leave a permanent fork. If that happens: " + ForkedSentences[species],
+                    Forecast(species, 0.2f, Open(1, 0.5f), Open(2, 0.5f), new ForecastYear(3, 0.5f, true, NoFence), new ForecastYear(4, 0.5f, true, NoFence)).Explanation,
+                    species + ", two of four years open");
+                var fork = Repeat(species, bites: 2, NoFence, sheltered: false).History;
+                T.Eq("This tree already has a permanent fork. Protection stops new bites but cannot heal it. " + ForkedSentences[species],
+                    DeerStemFormEvaluator.Forecast(new StemFormForecastRequest(species, fork, 0.2f, new[] { new ForecastYear(3, 0.6f, false, Enclosed) })).Explanation,
+                    species + ", already forked");
+            }
+            foreach (string species in AllSpecies)
+            {
                 var f = Forecast(species, 0.2f, Years(NoFence));
                 Console.WriteLine("  DSF-10 " + species + " 5 open years, pressure 0.2: straight " + Text(f.Chances.Straight) + ", kinked " +
                     Text(f.Chances.Kinked) + ", forked " + Text(f.Chances.Forked) + ", grade loss " + Text(f.GradeLossChance));
@@ -322,6 +369,7 @@ internal static class DeerStemFormEvaluatorTests
                 T.True(high.Flags == StemQualityFlags.None && high.LostGrades.Count == 0, species + ": a fork above the butt log closes nothing");
                 T.True(high.Explanation.Contains("fork is above the butt log", StringComparison.Ordinal), species + ": but the fork is not denied: " + high.Explanation);
                 T.True(!high.Explanation.Contains("No lasting", StringComparison.Ordinal), species + ": a high fork is lasting damage");
+                T.Eq(HighForkSentence, high.Explanation, species + ": the whole high-fork sentence");
             }
         });
 
@@ -436,15 +484,19 @@ internal static class DeerStemFormEvaluatorTests
             };
             string Words(Func<TimberAssortmentKind, bool> include) => string.Join(", ", words.Where(w => include(w.Grade)).Select(w => w.Word));
             var any = AnyAdult();
-            D062AllocatedLog[] Logs(string species, float dbh, float height, bool pruned, float? fork) => D062TimberAssortmentEngine.GradeStem(
+            D062AllocatedLog[] Graded(string species, float dbh, float height, bool pruned, StemQualityFlags quality) => D062TimberAssortmentEngine.GradeStem(
                 any with { DbhCm = dbh, HeightM = height, AgeYears = 80 }, species, pruned ? new TreePruningState(1, 6f, 0) : TreePruningState.Unpruned,
-                BrowseFormDamageRules.GradingFlags(fork), woodlandCi: 1f).Logs.ToArray();
+                quality, woodlandCi: 1f).Logs.ToArray();
+            D062AllocatedLog[] Logs(string species, float dbh, float height, bool pruned, float? fork) =>
+                Graded(species, dbh, height, pruned, BrowseFormDamageRules.GradingFlags(fork));
+            // Every other fault the grader can be told about. A grader that sells the same logs in spite of all of them reads no stem quality.
+            const StemQualityFlags otherFaults = StemQualityFlags.PoorForm | StemQualityFlags.StemDefect | StemQualityFlags.WindDamage | StemQualityFlags.Unusable;
 
             foreach (string species in AllSpecies)
             {
                 var soldClean = new HashSet<TimberAssortmentKind>();
                 var soldForked = new HashSet<TimberAssortmentKind>();
-                bool anyStemChanged = false;
+                bool anyStemChanged = false, readsStemQuality = false;
                 for (float dbh = 8f; dbh <= 90f; dbh += 2f)
                     foreach (float height in new[] { 10f, 18f, 28f })
                         foreach (bool pruned in new[] { false, true })
@@ -454,14 +506,20 @@ internal static class DeerStemFormEvaluatorTests
                             soldClean.UnionWith(clean.Select(l => l.Assortment));
                             soldForked.UnionWith(forked.Select(l => l.Assortment));
                             anyStemChanged |= !clean.Select(l => l.Assortment).SequenceEqual(forked.Select(l => l.Assortment));
+                            readsStemQuality |= !clean.Select(l => l.Assortment).SequenceEqual(
+                                Graded(species, dbh, height, pruned, otherFaults).Select(l => l.Assortment));
                         }
 
                 string cleanSentence = StemFormTimberOutlook.For(species, null).Explanation;
                 string forkedSentence = StemFormTimberOutlook.For(species, 0.6f).Explanation;
-                T.Eq("No lasting deer damage is recorded, so the timber grade is not affected.", cleanSentence, species + " unforked");
+                T.Eq(UnforkedSentence, cleanSentence, species + " unforked");
+                T.Eq(ForkedSentences[species], forkedSentence, species + " forked, whole sentence");
                 if (soldClean.SetEquals(soldForked))
                 {
                     T.True(!anyStemChanged && forkedSentence.EndsWith("The grade does not change.", StringComparison.Ordinal), species + ": " + forkedSentence);
+                    // Which sentence is true comes from the live grader: it reacts to other faults (beech), or to none at all (pine, birch, alder).
+                    T.Eq(species == Beech, readsStemQuality, species + ": the live grader reads stem quality");
+                    T.Eq(readsStemQuality ? NoGradeExcludesForkSentence : GradingIgnoresForksSentence, forkedSentence, species + " forked, by the grader's behaviour");
                     continue;
                 }
                 T.Eq("The fork is in the butt log. No log from this stem can be sold as: " + Words(g => soldClean.Contains(g) && !soldForked.Contains(g)) +
