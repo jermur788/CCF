@@ -171,9 +171,14 @@ public sealed partial class StandaloneSessionMenu
         else if (!noticeShown) BridgeNotice(bridge.Problem);
         else if (Keyboard.current?.escapeKey.wasPressedThisFrame == true ||
             Keyboard.current?.f10Key.wasPressedThisFrame == true ||
-            Time.realtimeSinceStartup - quitStarted > 3.5f) Application.Quit(0);
+            Time.realtimeSinceStartup - quitStarted > NoticeTime(bridge.Problem, windowClose)) Application.Quit(0);
         return true;
     }
+
+    // How long a closing message stays before the walk quits by itself. It is the last thing the
+    // player reads here, so it has time to be read; a window already being closed must not linger.
+    internal static float NoticeTime(string message, bool windowClose) =>
+        windowClose ? 3.5f : Mathf.Max(3.5f, RackNotices.ShowTime(message));
 
     void BridgeNotice(string message)
     {
@@ -204,14 +209,15 @@ public sealed partial class StandaloneSessionMenu
             new[] { "Tab", "On foot: free the cursor for buttons or return to looking. A click in the woodland also returns." },
             new[] { "M", "Fold the guide panel to a slim pill, or open it again. A new step opens it. The cursor stays where it is." }
         };
+        rows.Add(new[] { "Left on Crop Tree", "On a Crop Tree's trunk: list its ranked competitors and number them. It never sprays. Click again or Esc to close." });
         if (bridge.CanMark)
         {
             rows.Add(new[] { "C / H / X", "Equip Crop (blue), Habitat (white) or Fell (orange). Press the same key to stow." });
             rows.Add(new[] { "Left-click", "Spray the selected colour on a trunk within 4 m." });
-            rows.Add(new[] { "Right-click", "Clear the aimed mark. Backspace or U undoes the last confirmed change." });
+            rows.Add(new[] { "Right-click", "Clear the aimed mark; a Crop Tree too, before giving it another. Backspace or U undoes the last confirmed change." });
             rows.Add(new[] { "Draft", "Confirmed marks go to the Woodland Map. Habitat marks are session-only and disappear on reload." });
         }
-        rows.Add(new[] { "Esc / F10", "Esc closes an open inspection, otherwise pauses. F10 returns directly to the Woodland Map." });
+        rows.Add(new[] { "Esc / F10", "Esc closes an open inspection or competitor list, otherwise pauses. F10 returns directly to the Woodland Map." });
         ShowControls(rows, PauseCard);
     }
 }

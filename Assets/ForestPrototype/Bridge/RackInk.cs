@@ -114,51 +114,6 @@ internal static class RackInk
             if (!string.IsNullOrEmpty(tree.Mark)) Symbol(p, Project(tree.Point), tree.Mark, size);
     }
 
-    // The floor ring patterns of RackRings, flat on a map: the same arcs, inner ring, dots and ticks,
-    // so a marker reads the same on the tablet as round the trunk. Each ring sits on a dark outline.
-    internal static void Ring(Painter2D p, Vector2 c, float r, RingKind kind, Color colour)
-    {
-        var shape = RackRings.Shape(kind);
-        float width = Mathf.Clamp(r * .16f, 2, 3.5f);
-        void Arc(float from, float to, float radius, Color ink, float w)
-        {
-            p.BeginPath();
-            // Painter2D measures angles clockwise from +x on screen; a whole turn is drawn as one arc.
-            p.Arc(c, radius, Angle.Turns(from), Angle.Turns(to));
-            p.lineWidth = w;
-            p.strokeColor = ink;
-            p.lineCap = LineCap.Butt;
-            p.Stroke();
-        }
-        void Pass(Color ink, float extra)
-        {
-            foreach (var (from, to) in shape.Arcs) Arc(from, to, r, ink, width + extra);
-            if (shape.InnerArcs != null) foreach (var (from, to) in shape.InnerArcs) Arc(from, to, r * .78f, ink, width + extra);
-            float dots = shape.Arcs.Length > 0 ? r + width * 1.8f : r;
-            for (int i = 0; i < shape.Dots; i++)
-            {
-                float a = i * 2 * Mathf.PI / shape.Dots;
-                Disc(p, c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * dots, width * .62f + extra / 2, ink);
-            }
-            for (int i = 0; i < shape.Ticks; i++)
-            {
-                float a = (.125f + (float)i / shape.Ticks) * 2 * Mathf.PI;
-                var dir = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
-                Stroke(p, ink, width + extra, c + dir * (r - width * 1.6f), c + dir * (r + width * 2.2f));
-            }
-        }
-        // A haloed kind (the Crop Tree, a competitor) glows softly about its line, like the floor halo.
-        if (shape.Halo)
-            foreach (var (glow, a) in new[] { (3.6f, .2f), (2.2f, .36f) })
-            {
-                var soft = new Color(colour.r, colour.g, colour.b, colour.a * a);
-                foreach (var (from, to) in shape.Arcs) Arc(from, to, r, soft, width * glow);
-            }
-        // The Crop halo has no dark outline: a dark line inside the glow would read as a bullseye.
-        if (kind != RingKind.Crop) Pass(new Color(.05f, .07f, .06f, shape.Halo ? .6f : .85f), shape.Halo ? 1.4f : 2.2f);
-        Pass(colour, 0);
-    }
-
     // One colour of the guide's ring key: a plain unbroken ring with a soft rim, so the panel shows the
     // colour itself. Gaps or a dark outline at this size read as a crosshair.
     internal static void Swatch(Painter2D p, Vector2 c, float r, Color colour)
@@ -382,8 +337,18 @@ internal static class RackInk
                 foreach (var (x, y, mark) in new[] { (100f, 20f, "CropTree"), (180f, 28f, "CropTree"), (140f, 52f, "CropTree"), (220f, 50f, "CropTree"),
                     (118f, 34f, "PendingFell"), (196f, 18f, "PendingFell"), (160f, 60f, "PendingFell"), (234f, 30f, "HabitatTree") })
                 {
-                    Disc(p, At(x, y), 8 * k, Ink);
-                    Symbol(p, At(x, y), mark, 5.5f * k);
+                    // Small copies of the tablet map's own markers.
+                    if (mark == "CropTree") RackMapInk.Crop(p, At(x, y), 11 * k);
+                    else if (mark == "HabitatTree") RackMapInk.Solid(p, At(x, y), 9 * k, RackMapInk.HabitatGreen, 2.6f * k);
+                    else
+                        for (int i = 0; i < 6; i++)
+                        {
+                            p.BeginPath();
+                            p.Arc(At(x, y), 9 * k, Angle.Turns(i / 6f), Angle.Turns((i + .6f) / 6));
+                            p.lineWidth = 2.8f * k;
+                            p.strokeColor = RackMapInk.PendingAmber;
+                            p.Stroke();
+                        }
                 }
                 var section = Rect.MinMaxRect(lo.x + 3 * k, mid, hi.x - 3 * k, hi.y - 3 * k);
                 Stroke(p, new Color(1, .84f, .48f, .16f), 0, section.min, new(section.xMax, section.yMin), section.max, new(section.xMin, section.yMax));

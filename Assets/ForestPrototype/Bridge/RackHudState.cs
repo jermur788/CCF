@@ -86,6 +86,7 @@ internal sealed class RackTutorial
         inspected |= moved && looked && inspectedTrunk;
     }
 
+    // marksDone: the whole half is finished, not merely enough for the Woodland Map.
     public void ObserveTablet(bool marksDone, bool raised)
     {
         if (marksDone && raised) TabletOpened = true;
@@ -125,6 +126,9 @@ internal sealed class RackTutorial
         if (half.Unpaired.Count > 0) return RackStep.HalfRival;
         if (half.Marked < half.Target) return RackStep.HalfCrop;
         if (!half.Complete) return RackStep.HalfFix;
+        // The Woodland Map's check passes from here on, so the player may return at any time. The
+        // guide goes on through every Crop Candidate the engine still suggests in this half.
+        if (half.Remaining.Count > 0) return RackStep.HalfCrop;
         // Asked for once, never required, and before a finisher's tablet check: raising the tablet
         // with the marks done moves on (to the check if it is still owed, otherwise to finishing).
         if (!half.HalfHabitat && half.HabitatAvailable && !TabletOpened && !raised) return RackStep.HalfHabitat;
@@ -164,6 +168,16 @@ internal static class RackKeys
     public static bool TabletPans(RackDisplay display) => display.Raised && !display.TabletWalk;
 }
 
+// A rank number over a competitor's trunk, as fractions of the screen from the bottom left.
+internal readonly struct RankBadge
+{
+    public readonly int Rank;
+    public readonly Vector2 At;
+    // Another trunk stands between the player and this tree.
+    public readonly bool Behind;
+    public RankBadge(int rank, Vector2 at, bool behind = false) => (Rank, At, Behind) = (rank, at, behind);
+}
+
 internal readonly struct RackHudState
 {
     public readonly FootHud Hud;
@@ -185,6 +199,11 @@ internal readonly struct RackHudState
     public readonly RackGuide Guide;
     // The engine's ranked rivals (rank 1 first) for each Crop Tree in the rack, for the tablet map.
     public readonly System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Generic.IReadOnlyList<string>> Rivals;
+    // The clicked Crop Tree's competitor list, or null, and where its rank numbers stand on screen.
+    public readonly CompetitorCard Competitors;
+    public readonly System.Collections.Generic.IReadOnlyList<RankBadge> Badges;
+    // Crop Candidates still to look at in the guide's section, for the tablet map.
+    public readonly System.Collections.Generic.IReadOnlyList<string> Suggested;
 
     public RackHudState(int occupied, int available, int rackCount, bool marking, bool teaching, bool complete,
         bool free, bool inReach, bool sending, string name, string species, string details, string form,
@@ -193,8 +212,13 @@ internal readonly struct RackHudState
         RackDisplay display, System.Collections.Generic.IReadOnlyList<RackMapSummary> summaries,
         RackStep step, bool replicate, string readOnlyReason, string eligibility, string inspection,
         int strokes, Vector3 aimed, RackGuide guide = default,
-        System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Generic.IReadOnlyList<string>> rivals = null)
+        System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Generic.IReadOnlyList<string>> rivals = null,
+        CompetitorCard competitors = null, System.Collections.Generic.IReadOnlyList<RankBadge> badges = null,
+        System.Collections.Generic.IReadOnlyList<string> suggested = null)
     {
+        Competitors = competitors;
+        Badges = badges;
+        Suggested = suggested;
         Guide = guide;
         Rivals = rivals;
         Strokes = strokes;
@@ -311,6 +335,13 @@ internal static class RackGestures
         !tabletRaised && focused && locked && lockedLastFrame && !inspecting && !menuKey;
 
     public static string Equip(string spray, string key) => key == spray ? null : key;
+
+    // The can in hand after the Woodland Map confirms a mark. With the player's setting on, a new
+    // Crop Tree hands over the Fell can, ready for its competitors. Nothing else switches: not a
+    // refusal (it never gets here), a cleared or other mark, an undo, or a can the player has
+    // already put away or swapped while the answer travelled.
+    public static string AfterConfirm(string spray, string actual, bool undo, bool autoFell) =>
+        autoFell && !undo && actual == "CropTree" && spray == "CropTree" ? "PendingFell" : spray;
 
     public static string Intent(string current, string spray, bool left, bool right)
     {

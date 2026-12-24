@@ -20,6 +20,10 @@ public sealed class RackHalfTests
         public readonly Dictionary<string, (float z, string mark, bool living)> Trees = new();
         public readonly Dictionary<string, IReadOnlyList<string>> Rivals = new();
         public RackHalfBaseline Start;
+        // The engine's Crop Candidates now. As on the Woodland Map, marking changes the list.
+        public readonly HashSet<string> Candidates = new();
+        public readonly HashSet<string> Unmarkable = new();
+        public Dictionary<string, IReadOnlyList<string>> Known;
 
         public Rack()
         {
@@ -43,7 +47,8 @@ public sealed class RackHalfTests
         public RackHalfBaseline Begin() => RackHalfBaseline.Of(List());
 
         public List<RackHalfTree> List() =>
-            Trees.Select(p => new RackHalfTree(p.Key, p.Value.z, p.Value.living, p.Value.mark)).ToList();
+            Trees.Select(p => new RackHalfTree(p.Key, p.Value.z, p.Value.living, p.Value.mark,
+                p.Value.living && !Unmarkable.Contains(p.Key), Candidates.Contains(p.Key))).ToList();
 
         public void Mark(string id, string mark) => Trees[id] = (Trees[id].z, mark, Trees[id].living);
 
@@ -57,7 +62,7 @@ public sealed class RackHalfTests
             Mark("SR" + crop.Substring(1), "PendingFell");
         }
 
-        public RackHalfReport Report(bool approved = false) => RackHalf.Evaluate(List(), Start, Rivals, Middle, Target, approved);
+        public RackHalfReport Report(bool approved = false) => RackHalf.Evaluate(List(), Start, Rivals, Middle, Target, approved, Known);
     }
 
     static string Name(string id) => "Rack 1 · Tree " + id;
@@ -483,5 +488,217 @@ public sealed class RackHalfTests
             else PlayerPrefs.SetString(RackHalfMemory.Key, saved);
             PlayerPrefs.Save();
         }
+    }
+
+    static Rack Suggesting(int candidates)
+    {
+        var rack = new Rack();
+        for (int i = 1; i <= candidates; i++) rack.Candidates.Add("S" + i);
+        rack.Trees["X1"] = (15, "HabitatTree", true);
+        rack.Start = rack.Begin();
+        return rack;
+    }
+
+    // 2026-12-24: the guide used to stop at the Woodland Map's minimum of four. It now goes on through
+    // every Crop Candidate the engine suggests in the half, and says "finished" only after the last.
+    [Test]
+    public void TheGuideGoesOnPastFourToTheWholeHalf()
+    {
+        var rack = Suggesting(6);
+        // A first-half candidate, and one in the buffer or another rack, never count towards this half.
+        rack.Trees["F9"] = (34, "", true);
+        rack.Candidates.Add("F9");
+        var tutorial = Oriented();
+        for (int done = 0; done < 6; done++)
+        {
+            var report = rack.Report();
+            Assert.That((report.Marked, report.Full, report.Remaining.Count), Is.EqualTo((done, 6, 6 - done)));
+            Assert.That(report.Complete, Is.EqualTo(done >= Target), "the Woodland Map's own check is unchanged");
+            Assert.That(report.Finished, Is.False);
+            var guide = Guide(tutorial, rack);
+            Assert.That(guide.Step, Is.EqualTo(RackStep.HalfCrop), $"after {done}");
+            Assert.That(guide.Title, Does.EndWith($"{done}/6"));
+            Assert.That(guide.Checks[0], Does.Contain($"{done}/6").And.Contain("map needs 4"));
+            Assert.That(guide.Done[0], Is.False, "not ticked off before the whole half is");
+            string line = RackWalkHud.ObjectiveLine(true, guide.Step, true, guide.Ready);
+            foreach (var text in new[] { guide.Title, guide.Copy, line }) Assert.That(text, Does.Not.Contain("done").And.Not.Contain("finished"));
+            if (done >= Target)
+            {
+                // Never a trap: from the map's minimum on, every line says the player may go.
+                Assert.That(guide.Copy, Does.Contain("already passes the Woodland Map check").And.Contain("return whenever you like"));
+                Assert.That(guide.How, Does.Contain("Esc").And.Contain(RackCoach.ReturnLabel));
+                Assert.That(line, Does.Contain("Map check passed").And.Contain("Esc → " + RackCoach.ReturnLabel));
+            }
+            else foreach (var text in new[] { guide.Copy, guide.How, line })
+                Assert.That(text, Does.Not.Contain("passes").And.Not.Contain("passed").And.Not.Contain(RackCoach.ReturnLabel), "no promise the map would refuse");
+            rack.Mark("S" + (done + 1), "CropTree");
+            rack.RankRivals("S" + (done + 1));
+            Assert.That(Guide(tutorial, rack).Step, Is.EqualTo(RackStep.HalfRival), "each one needs its competitor");
+            rack.Mark("SR" + (done + 1), "PendingFell");
+        }
+        Assert.That(rack.Report().Finished, Is.True);
+        var last = Guide(tutorial, rack);
+        Assert.That(last.Step, Is.EqualTo(RackStep.Review));
+        Assert.That(last.Done.All(d => d), Is.True);
+        Assert.That(last.Checks[0], Does.Contain("6/6"));
+    }
+
+    // The engine takes candidates near a new Crop Tree off its list, so the total falls as the half
+    // fills. The guide follows the list and never holds the player to an earlier, larger number.
+    [Test]
+    public void TheTotalFollowsTheEnginesOwnShrinkingList()
+    {
+        var rack = Suggesting(6);
+        rack.Release("S1");
+        rack.Candidates.Remove("S2");
+        rack.Candidates.Remove("S3");
+        Assert.That(rack.Report().Full, Is.EqualTo(4), "one marked and three left");
+        rack.Candidates.Add("X2");
+        Assert.That(rack.Report().Full, Is.EqualTo(5), "a tree newly suggested counts as well");
+        rack.Candidates.Clear();
+        var report = rack.Report();
+        Assert.That((report.Full, report.Finished), Is.EqualTo((Target, false)), "never below the map's own minimum");
+    }
+
+    [Test]
+    public void TreesThatCannotOrShouldNotBeCropTreesAreSetAside()
+    {
+        var rack = Suggesting(6);
+        for (int i = 1; i <= 2; i++) rack.Release("S" + i);
+        rack.Mark("S3", "HabitatTree");      // the player chose something else for these two
+        rack.Mark("S4", "PendingFell");
+        Assert.That(rack.Report().Remaining, Is.EqualTo(new[] { "S5", "S6" }));
+        rack.Trees["S5"] = (rack.Trees["S5"].z, "", false);     // died
+        rack.Unmarkable.Add("S6");                               // too short for paint
+        var report = rack.Report();
+        Assert.That(report.Remaining, Is.Empty);
+        // Too few candidates for the minimum: the guide says so and asks for the player's own choice.
+        var guide = Guide(Oriented(), rack);
+        Assert.That(guide.Step, Is.EqualTo(RackStep.HalfCrop));
+        Assert.That(guide.Ready, Is.False);
+        Assert.That(guide.Copy, Does.Contain("no more Crop Candidates").And.Contain("needs 4").And.Contain("yourself"));
+        rack.Release("X2");
+        rack.Rivals["X2"] = new[] { "SR3" };
+        rack.Mark("SR3", "PendingFell");
+        rack.Trees["Y"] = (14, "CropTree", true);
+        rack.Trees["YR"] = (14.5f, "PendingFell", true);
+        rack.Rivals["Y"] = new[] { "YR" };
+        Assert.That(rack.Report().Finished, Is.True, "the player's own choices finish the half");
+    }
+
+    // A candidate the engine ranks no usable competitor for can never satisfy the map's check. Asking
+    // for it again after the player clears it would go round in circles.
+    [Test]
+    public void ACropTreeWithNoCompetitorToMarkIsClearedAndNotAskedForAgain()
+    {
+        var rack = Suggesting(6);
+        rack.Mark("S1", "CropTree");
+        foreach (var list in new[] { new string[0], new[] { "F1", RackHalf.LessonHabitatTree, "elsewhere" } })
+        {
+            rack.Rivals["S1"] = list;
+            var report = rack.Report();
+            Assert.That(report.NoRival, Is.EqualTo(new[] { "S1" }));
+            var guide = Guide(Oriented(), rack);
+            Assert.That(guide.Step, Is.EqualTo(RackStep.HalfRival));
+            Assert.That(guide.Title, Does.Contain("no competitor to mark"));
+            Assert.That(guide.How, Does.Contain("Right-click").And.Not.Contain("Orange"));
+        }
+        rack.Mark("S1", "");
+        rack.Known = new Dictionary<string, IReadOnlyList<string>>(rack.Rivals);
+        rack.Rivals.Remove("S1");
+        Assert.That(rack.Report().Remaining, Is.EqualTo(new[] { "S2", "S3", "S4", "S5", "S6" }), "remembered from the list seen earlier");
+        // A list with one free tree left keeps the candidate.
+        rack.Known["S1"] = new[] { "F1", "SR1" };
+        Assert.That(rack.Report().Remaining, Has.Member("S1"));
+    }
+
+    // The amber floor rings. They, the tablet map and the checklist are given the one list.
+    static string[] Amber(Rack rack) => RackRingPlan.Rings(rack.List().Select(t => new RingTree(t.Id, t.Mark, new Vector3(10, 0, t.Z), 2, 20,
+            false, t.Markable, t.Z < Middle, false)), RackStep.HalfCrop, rack.Report().Remaining, null, _ => 0, null, true)
+        .Where(r => r.Kind == RingKind.CropCandidate).Select(r => r.Tree.Id).ToArray();
+
+    // The review's sequence (2026-12-24): every ranked competitor of S1 is a Habitat Tree, the player
+    // marks S1, is told to clear it, and must not be sent back to it by a ring the checklist does not count.
+    [Test]
+    public void AClearedTreeWithNoCompetitorToMarkLosesItsRingUntilOneIsFree()
+    {
+        var rack = Suggesting(3);
+        rack.Known = new Dictionary<string, IReadOnlyList<string>> { ["S1"] = new[] { "X1", "SR1" } };
+        rack.Mark("SR1", "HabitatTree");
+        Assert.That(rack.Candidates, Has.Member("S1"), "the engine itself still suggests it");
+        Assert.That(rack.Report().Remaining, Is.EqualTo(new[] { "S2", "S3" }));
+        Assert.That(Amber(rack), Is.EqualTo(rack.Report().Remaining), "rings and checklist agree");
+        rack.Mark("SR1", "");
+        Assert.That(Amber(rack), Is.EqualTo(new[] { "S1", "S2", "S3" }), "a competitor is free again");
+        Assert.That(Amber(rack), Is.EqualTo(rack.Report().Remaining));
+        // Carry on until no amber ring is left: with four released, that is exactly when the half is done.
+        rack.Mark("SR1", "HabitatTree");
+        foreach (var id in new[] { "S2", "S3", "S4", "S5" }) rack.Release(id);
+        Assert.That((Amber(rack).Length, rack.Report().Finished), Is.EqualTo((0, true)));
+    }
+
+    // The opening walk has no half, so it suggests over the whole rack, by the same rule.
+    [Test]
+    public void AWalkWithoutAHalfSuggestsByTheSameRule()
+    {
+        var rack = Suggesting(2);
+        rack.Trees["F9"] = (33, "", true);
+        rack.Candidates.Add("F9");
+        var known = new Dictionary<string, IReadOnlyList<string>> { ["S1"] = new[] { "X1" }, ["S2"] = new[] { "X1", "FR1" } };
+        List<string> Whole() => RackHalf.Suggested(rack.List(), new string[0], known, float.PositiveInfinity);
+        Assert.That(Whole(), Is.EquivalentTo(new[] { "S2", "F9" }), "a competitor already marked to fell counts as one");
+        rack.Mark("X1", "");
+        Assert.That(Whole(), Is.EquivalentTo(new[] { "S1", "S2", "F9" }));
+    }
+
+    [Test]
+    public void AReturningWalkPicksUpTheHalfWhereItWasLeft()
+    {
+        var rack = Suggesting(6);
+        for (int i = 1; i <= 4; i++) rack.Release("S" + i);
+        // The step's first start is remembered (RackHalfMemory), so the second walk counts all four as new.
+        var again = Guide(new RackTutorial(), rack);
+        Assert.That(again.Step, Is.EqualTo(RackStep.HalfCrop), "marks exist, so the tablet job does not lead");
+        Assert.That(again.Title, Does.EndWith("4/6"));
+        Assert.That(again.Ready, Is.True);
+        rack.Release("S5");
+        rack.Release("S6");
+        Assert.That(Guide(new RackTutorial(), rack).Step, Is.EqualTo(RackStep.Tablet), "and only then the tablet check, still owed");
+    }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(6)]
+    public void OtherTargetsFromTheWoodlandMapAreFollowed(int target)
+    {
+        var rack = Suggesting(3);
+        for (int i = 5; i <= target; i++)
+        {
+            rack.Trees["F" + i] = (25 + i, "CropTree", true);
+            rack.Trees["FR" + i] = (25 + i, "PendingFell", true);
+            rack.Rivals["F" + i] = new[] { "FR" + i };
+        }
+        rack.Start = rack.Begin();
+        RackHalfReport Report() => RackHalf.Evaluate(rack.List(), rack.Start, rack.Rivals, Middle, target, false);
+        Assert.That(Report().Full, Is.EqualTo(Math.Max(3, target)));
+        for (int i = 1; i <= 3; i++) rack.Release("S" + i);
+        Assert.That(Report().Complete, Is.EqualTo(target <= 3));
+        Assert.That(Report().Finished, Is.EqualTo(target <= 3));
+        for (int i = 4; i <= target; i++) rack.Release("S" + i);
+        Assert.That(Report().Finished, Is.True);
+    }
+
+    // Pressing the key of the can already in hand would put it away, so the guide stops asking for it.
+    [Test]
+    public void TheKeyLineKnowsWhichCanIsInHand()
+    {
+        var rack = Suggesting(6);
+        rack.Mark("S1", "CropTree");
+        rack.RankRivals("S1");
+        var report = rack.Report();
+        Assert.That(RackCoach.How(RackStep.HalfRival, report), Does.Contain("X  Orange can"));
+        Assert.That(RackCoach.How(RackStep.HalfRival, report, false, "CropTree"), Does.Contain("X  Orange can"));
+        Assert.That(RackCoach.How(RackStep.HalfRival, report, false, "PendingFell"), Does.StartWith("Orange can in hand").And.Not.Contain("X  "));
+        Assert.That(RackCoach.How(RackStep.HalfCrop, report, false, "CropTree"), Does.StartWith("Blue can in hand"));
     }
 }

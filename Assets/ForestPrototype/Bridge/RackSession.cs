@@ -8,6 +8,24 @@ using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
+// One ranked rival of a Crop Tree, as the bridge sent it.
+internal readonly struct RackRank
+{
+    public readonly string Id;
+    public readonly int Rank;
+    public RackRank(string id, int rank) => (Id, Rank) = (id, rank);
+}
+
+// The engine's candidates in the walk's rack at one reading, by tree ID.
+internal sealed class RackCandidates
+{
+    public static readonly RackCandidates None = new(new HashSet<string>(), new HashSet<string>());
+    readonly HashSet<string> crop, habitat;
+    public RackCandidates(HashSet<string> crop, HashSet<string> habitat) => (this.crop, this.habitat) = (crop, habitat);
+    public bool Crop(string id) => crop.Contains(id);
+    public bool Habitat(string id) => habitat.Contains(id);
+}
+
 // One session per opt-in walk. Never carry a fence or a proposal to a new lease.
 internal sealed class RackSession : IDisposable
 {
@@ -48,11 +66,40 @@ internal sealed class RackSession : IDisposable
     public IReadOnlyDictionary<string, string> StartMarks { get; private set; } = new Dictionary<string, string>();
     // The engine's ranked rivals (rank 1 first) per living Crop Tree, from the latest matching snapshot.
     public IReadOnlyDictionary<string, IReadOnlyList<string>> Rivals { get; private set; } = new Dictionary<string, IReadOnlyList<string>>();
+    // The same lists with the rank the bridge sent for each rival, for the competitor card.
+    public IReadOnlyDictionary<string, IReadOnlyList<RackRank>> Ranks { get; private set; } = new Dictionary<string, IReadOnlyList<RackRank>>();
+    // Every list seen on this walk, newest per tree. A Crop Tree whose mark was cleared drops out of
+    // Rivals, but the guide must remember that the engine ranked nothing usable beside it.
+    // A returning walk of the same step starts with the lists its earlier walks saw (RackRankMemory).
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> KnownRivals => knownRivals;
+    readonly Dictionary<string, IReadOnlyList<string>> knownRivals = new();
+    // The engine's Crop and Habitat Candidates in this rack. They change as marks are confirmed, so
+    // they are read again with the rivals; a new object means a new reading.
+    public RackCandidates Candidates { get; private set; } = RackCandidates.None;
+    // The player's Woodland Map setting: a confirmed Crop Tree hands over the Fell can.
+    public bool AutoFell { get; private set; } = true;
     // Identifies this woodland session, rack and objective, so a returning walk can find its first walk's start.
     public string StepIdentity { get; private set; }
+    // The same, with the engine's whole source token: the woodland's content, its clocks and work count,
+    // and the model versions. The engine ranks by the living trees' places and girths alone, and none of
+    // those can change without a new session or a new token. Marks move only planStateRevision, which is
+    // left out because it says nothing about the ranking. Null while there is nothing to be sure of.
+    public string RankIdentity => string.IsNullOrEmpty(StepIdentity) || fence == null ? null :
+        StepIdentity + "|" + fence["source"].ToString(Formatting.None);
+
+    // Lists an earlier walk saw under this RankIdentity. One the engine has sent on this walk stays.
+    public void Remember(IReadOnlyDictionary<string, IReadOnlyList<string>> earlier)
+    {
+        foreach (var pair in earlier)
+            if (!knownRivals.ContainsKey(pair.Key)) knownRivals[pair.Key] = pair.Value;
+    }
     public event Action<string, string> Confirmed;
     public event Action<string, string> Refreshed;
-    public event Action<string> Notice;
+    // Notice: the Woodland Map declined a mark. Hint: why a key did nothing here. They are kept
+    // apart so a refusal is never held back behind small talk.
+    public event Action<string> Notice, Hint;
+    // Whether the change now being confirmed came from Undo rather than from a spray.
+    public bool UndoConfirmed { get; private set; }
     public event Action<string> Diagnostic;
     public bool Sending => currentId != null;
     readonly Dictionary<string, string> queue = new();
@@ -63,7 +110,9 @@ internal sealed class RackSession : IDisposable
     bool undoing;
     Guid registration;
     string currentId, currentMark;
-    Task delivery = Task.CompletedTask;
+    // Two jobs run side by side and never touch each other's state. delivery sends marks and alone
+    // owns currentId, the fence and the undo history. reading refreshes rivals and candidates.
+    Task delivery = Task.CompletedTask, reading = Task.CompletedTask;
     public string Problem { get; private set; }
     public bool Closing { get; private set; }
     public bool Finished { get; private set; }
@@ -143,7 +192,8 @@ internal sealed class RackSession : IDisposable
         return true;
     }
 
-    async Task<JObject> Request(string route, JObject body = null)
+    // quiet: a refusal is the caller's own affair and never becomes the walk's Problem.
+    async Task<JObject> Request(string route, JObject body = null, bool quiet = false)
     {
         using var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, route);
         if (body != null)
@@ -171,6 +221,7 @@ internal sealed class RackSession : IDisposable
         using var response = await client.SendAsync(request, deadline.Token);
         if ((int)response.StatusCode != 200)
         {
+            if (quiet) throw new HttpRequestException();
             if (route == "proposals" && (int)response.StatusCode == 409)
             {
                 var error = JObject.Parse(await response.Content.ReadAsStringAsync());
@@ -284,6 +335,13 @@ internal sealed class RackSession : IDisposable
         return (JObject)value.DeepClone();
     }
 
+    void Follow(JObject next)
+    {
+        // The stand itself changed, so a list ranked before that proves nothing now.
+        if (fence != null && !JToken.DeepEquals(next["source"], fence["source"])) knownRivals.Clear();
+        fence = next;
+    }
+
     static string Refusal(string code) => code switch {
         "HabitatTreeRetained" => "Habitat Trees are protected. Clear the white triangle first.",
         "CropTreeRetained" => "This is a Crop Tree. Clear the blue ring before marking it to fell.",
@@ -324,15 +382,17 @@ internal sealed class RackSession : IDisposable
             CheckMode(walk);
         }
         else Check(ObserveOnly && !data.ContainsKey("walk"));
+        AutoFell = ReadAutoFell(data["walk"]);
         Approved = RackStand.Flag(data, "workPlanApproved");
         if (Approved) { ObserveOnly = true; ReadOnlyReason = "Work Plan already approved"; }
         else if (!ObserveOnly && data.ContainsKey("observeOnly") && RackStand.Flag(data, "observeOnly"))
             Restrict("The Woodland Map opened this walk for looking only");
         Teaching = !ObserveOnly && (Guided || data["objective"] is JObject);
         ReadObjective(data["objective"] as JObject);
-        fence = next;
+        Follow(next);
         ReadProgress(data);
         ReadRivalsOf(data);
+        ReadCandidates(data);
         var marks = new Dictionary<string, string>();
         foreach (var tree in (JArray)data["trees"])
         {
@@ -373,35 +433,90 @@ internal sealed class RackSession : IDisposable
     {
         if (data["rivalsOf"] is not JObject rivals) return;
         var next = new Dictionary<string, IReadOnlyList<string>>();
+        var ranks = new Dictionary<string, IReadOnlyList<RackRank>>();
         foreach (var pair in rivals)
             if (pair.Value is JArray ranked)
-                next[pair.Key] = ranked.OfType<JObject>().Where(r => r["treeId"]?.Type == JTokenType.String)
+            {
+                var list = ranked.OfType<JObject>().Where(r => r["treeId"]?.Type == JTokenType.String)
                     .OrderBy(r => r["rank"]?.Type == JTokenType.Integer ? (int)r["rank"] : int.MaxValue)
-                    .Select(r => (string)r["treeId"]).ToList();
+                    .Select((r, i) => new RackRank((string)r["treeId"], r["rank"]?.Type == JTokenType.Integer ? (int)r["rank"] : i + 1))
+                    .ToList();
+                ranks[pair.Key] = list;
+                knownRivals[pair.Key] = next[pair.Key] = list.Select(r => r.Id).ToList();
+            }
         Rivals = next;
+        Ranks = ranks;
     }
 
-    // A new Crop Tree has no rivals in the snapshot the walk opened with. Read the same rack
-    // snapshot again, as the Woodland Map does, and keep its rivals only when the fence still
-    // matches, so marks, fence and undo history are never touched by this read.
+    // Candidate flags are display data too, so an odd one is only a missing hint.
+    void ReadCandidates(JObject data)
+    {
+        if (data["trees"] is not JArray trees) return;
+        var crop = new HashSet<string>();
+        var habitat = new HashSet<string>();
+        foreach (var tree in trees.OfType<JObject>())
+        {
+            if (tree["treeId"]?.Type != JTokenType.String || tree["candidate"] is not JObject candidate) continue;
+            if (IsTrue(candidate["crop"])) crop.Add((string)tree["treeId"]);
+            if (IsTrue(candidate["habitat"])) habitat.Add((string)tree["treeId"]);
+        }
+        Candidates = new RackCandidates(crop, habitat);
+    }
+
+    static bool IsTrue(JToken value) => value?.Type == JTokenType.Boolean && (bool)value;
+
+    // Only a real "false" turns the hand-over off. Missing, null or malformed settings keep the
+    // default, as the Woodland Map does, and never stop the walk.
+    internal static bool ReadAutoFell(JToken walk) =>
+        !(walk is JObject w && w["preferences"] is JObject preferences &&
+            preferences["autoSwitchToFellAfterCropMark"] is { Type: JTokenType.Boolean } value && !(bool)value);
+
+    // A new Crop Tree has no rivals in the snapshot the walk opened with, and every confirmed mark
+    // can change the engine's candidates. Read the same rack snapshot again, as the Woodland Map
+    // does, and keep its rivals and candidates only when the fence still matches, so marks, fence
+    // and undo history are never touched by this read. The player can go on marking while it
+    // travels, and it may come back before or after the answer to the next mark.
     bool rivalsWanted;
+    // The rivals and candidates on screen are older than the last confirmed mark.
+    public bool ReadingOwed => rivalsWanted;
+
+    // Ask again while the walk is idle. Never ends or troubles the walk.
+    public void RequestRivals()
+    {
+        if (!Ready) return;
+        rivalsWanted = true;
+        StartReading();
+    }
+
+    // One reading at a time, and none begins while a mark travels: the mark would only make it old.
+    void StartReading()
+    {
+        if (rivalsWanted && !Closing && Problem == null && !Sending && reading.IsCompleted) reading = ReadRivals();
+    }
 
     async Task ReadRivals()
     {
-        rivalsWanted = false;
-        string before = Problem;
-        try
+        JObject asked;
+        do
         {
-            var data = await Request($"rack-snapshot?rack={Rack}&bufferM=25");
-            if (JToken.DeepEquals(data["fence"], fence)) ReadRivalsOf(data);
-            else rivalsWanted = true;
-        }
-        catch (Exception)
-        {
-            // A missed read only delays the rival hints. It never ends or troubles the walk.
-            if (before == null && !invalidLease) Problem = null;
-            rivalsWanted = !Closing;
-        }
+            asked = fence;
+            try
+            {
+                var data = await Request($"rack-snapshot?rack={Rack}&bufferM=25", quiet: true);
+                if (JToken.DeepEquals(data["fence"], fence))
+                {
+                    ReadRivalsOf(data);
+                    ReadCandidates(data);
+                    rivalsWanted = false;
+                }
+            }
+            catch (Exception)
+            {
+                // A missed read only delays the rival hints. It never ends or troubles the walk.
+            }
+            // Overtaken by a mark of this walk: ask again now. Any other miss waits for RequestRivals,
+            // so a bridge that cannot answer is not asked in a loop.
+        } while (rivalsWanted && !Closing && Problem == null && !Sending && !JToken.DeepEquals(asked, fence));
     }
 
     public string Intended(string id, string fallback) =>
@@ -410,8 +525,8 @@ internal sealed class RackSession : IDisposable
     public void Undo()
     {
         if (!CanMark) return;
-        if (Sending) { Notice?.Invoke("Wait for the Woodland Map to answer before undoing."); return; }
-        if (history.Count == 0) { Notice?.Invoke("No change to undo in this walk."); return; }
+        if (Sending) { Hint?.Invoke("Wait for the Woodland Map to answer before undoing."); return; }
+        if (history.Count == 0) { Hint?.Invoke("No change to undo in this walk."); return; }
         var last = history.Peek();
         undoing = true;
         Propose(last.Id, last.Before);
@@ -441,7 +556,6 @@ internal sealed class RackSession : IDisposable
                 undoing = false;
                 currentId = null;
             }
-            if (rivalsWanted && !Closing && Problem == null) await ReadRivals();
         }
         catch (Exception)
         {
@@ -449,6 +563,7 @@ internal sealed class RackSession : IDisposable
             BeginClose();
         }
         finally { currentId = null; }
+        StartReading();
     }
 
     async Task SendGesture(string id, string intent)
@@ -481,7 +596,7 @@ internal sealed class RackSession : IDisposable
                 (int)reply["accepted"] == (accepted ? 1 : 0) && (int)reply["rejected"] == (accepted ? 0 : 1));
             var next = ReadFence(reply);
             Check(JToken.DeepEquals(next["sessionId"], fence["sessionId"]));
-            fence = next;
+            Follow(next);
             if (accepted)
             {
                 string actual = Mark(result["tree"]);
@@ -490,7 +605,8 @@ internal sealed class RackSession : IDisposable
                 else if (actual != confirmed[id] && confirmed[id] != "ApprovedFell")
                     history.Push((id, confirmed[id]));
                 confirmed[id] = actual;
-                rivalsWanted |= actual == "CropTree";
+                rivalsWanted = true;
+                UndoConfirmed = undoing;
                 Confirmed?.Invoke(id, actual);
             }
             else Notice?.Invoke(Refusal((string)result["code"]));
@@ -562,6 +678,7 @@ internal sealed class RackSession : IDisposable
             Ready = false;
             if (!delivery.IsCompleted && !Closing) BeginClose();
             await delivery;
+            await reading;
             if (queue.Count > 0) Problem += $" {queue.Count} changes were not sent.";
             if (lease != null && !invalidLease)
             {

@@ -18,6 +18,11 @@ internal sealed class RackWalkHud : IRackHudView
     readonly Label[] counts = new Label[3];
     readonly Button[] colours = new Button[3];
     readonly Button previous, next;
+    // The clicked Crop Tree's competitor list, in the guide's place, and the rank numbers over the trunks.
+    readonly VisualElement card, cardRows, badgeLayer;
+    readonly Label cardTitle, cardLead, cardHow;
+    readonly System.Collections.Generic.List<Label> badgeLabels = new();
+    string cardKey;
     static readonly string[] Kinds = { "CropTree", "HabitatTree", "PendingFell" };
     static readonly string[] Names = { "Crop", "Habitat", "Fell" };
     readonly VisualElement tabletBar;
@@ -66,6 +71,9 @@ internal sealed class RackWalkHud : IRackHudView
     {
         root.styleSheets.Add(Resources.Load<StyleSheet>("WalkOverlays"));
         layer = Box(root, "rack-hud");
+        // Under everything else, so a number never covers a panel.
+        badgeLayer = Box(layer, "rank-layer");
+        badgeLayer.pickingMode = PickingMode.Ignore;
         top = Box(layer, "field-row", "field-band", "field-top");
         rack = Text(top, "", "title", "field-name");
         objective = Text(top, "", "field-objective");
@@ -124,6 +132,15 @@ internal sealed class RackWalkHud : IRackHudView
             checks[i] = Text(item, "");
         }
         guideHint = Text(guideBody, "", "guide-hint");
+        card = Box(layer, "field-card");
+        card.name = "competitor-card";
+        Text(card, "RANKED COMPETITORS", "field-gold");
+        cardTitle = Text(card, "", "title", "guide-title");
+        cardLead = Text(card, "", "field-copy", "guide-copy");
+        cardRows = Box(card, "card-rows");
+        cardHow = Text(card, "", "guide-how");
+        Action(card, "Esc   Close the list", RackCommand.CloseInspect, "field-primary");
+        Visible(card, false);
         notice = Text(layer, "", "field-notice");
         notes = Box(layer, "field-notes");
         map = Box(layer, "field-map");
@@ -194,7 +211,7 @@ internal sealed class RackWalkHud : IRackHudView
         var point = RuntimePanelUtils.ScreenToPanel(layer.panel,
             new Vector2(screenPosition.x, Screen.height - screenPosition.y));
         bool Over(VisualElement item) => item.resolvedStyle.display != DisplayStyle.None && item.worldBound.Contains(point);
-        return Over(top) || Over(bottom) || Over(map) || Over(notes) || Over(guide) || Over(notice) ||
+        return Over(top) || Over(bottom) || Over(map) || Over(notes) || Over(guide) || Over(card) || Over(notice) ||
             Over(sight) || Over(sightTool) || Over(sightKeys);
     }
 
@@ -253,9 +270,11 @@ internal sealed class RackWalkHud : IRackHudView
         sight.text = s.Species + "   ·   " + s.Name + "\n" + s.Details + "\n" + status;
         sightTool.text = "C   Crop     H   Habitat     X   Fell" + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray));
         sightKeys.text = (s.Marking ? "Left   Spray    Right   Clear    U / Backspace   Undo    ·    " : "") +
-            "E   Inspect    T   Tablet    Tab   Cursor    R   HUD    Esc   " + RackCoach.ReturnLabel;
+            "Left on a Crop Tree   Competitors    E   Inspect    T   Tablet    Tab   Cursor    R   HUD    Esc   " +
+            (s.Competitors != null ? "Close list" : RackCoach.ReturnLabel);
         rack.text = $"Rack {s.Occupied + 1}";
         objective.text = ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready);
+        Competitors(s);
         draft.text = s.Marking ? $"DRAFT WORK PLAN     Crop {s.Draft.Crop}    Habitat {s.Draft.Habitat}    Fell {s.Draft.Fell}" :
             s.ReadOnlyReason ?? "E   Inspect   ·   T   Tablet";
         species.text = s.Species;
@@ -278,9 +297,11 @@ internal sealed class RackWalkHud : IRackHudView
             "PendingFell" => "X stow · Left spray", _ => "C / H / X equip or stow"
         };
         controls.text = (offer ? spray + " · Right clear\n" : "") +
-            (s.Free ? "Tab Resume look" : "Tab Free cursor") + " · E Inspect\nT Tablet · R HUD · Esc " + RackCoach.ReturnLabel;
-        Visible(notice, !s.Raised && (s.Notice != null || s.Sending));
-        notice.text = s.Sending ? "Checking with the Woodland Map…" : s.Notice ?? "";
+            "Left on a Crop Tree: its competitors\n" +
+            (s.Free ? "Tab Resume look" : "Tab Free cursor") + " · E Inspect · T Tablet · R HUD\nEsc " +
+            (s.Competitors != null ? "Close the list" : RackCoach.ReturnLabel);
+        Visible(notice, !s.Raised && s.Notice != null);
+        notice.text = s.Notice ?? "";
         location.text = $"Rack {s.Map.Rack + 1} of {s.RackCount}";
         previous.SetEnabled(s.Available > 1);
         next.SetEnabled(s.Available > 1);
@@ -309,6 +330,8 @@ internal sealed class RackWalkHud : IRackHudView
             RackStep.Tablet => ready ? "Draft ready   ·   Press T to check the half on your Field Tablet"
                 : "Second half   ·   Press T to raise your Field Tablet",
             RackStep.TabletInspect => (ready ? "Draft ready" : "Second half") + "   ·   Click a tree in the tablet's dashed outline",
+            // The Woodland Map's check passes, but the half still has Crop Candidates to look at.
+            RackStep.HalfCrop when ready => "Map check passed   ·   Finish the half, or Esc → " + RackCoach.ReturnLabel,
             RackStep.HalfHabitat => "Draft ready   ·   Keep a Habitat Tree in this half too",
             RackStep.Free => "Mark trees   ·   Draft only",
             _ => replicate ? "Finish the second half   ·   Draft only" : "Mark trees   ·   Draft only"
@@ -323,9 +346,63 @@ internal sealed class RackWalkHud : IRackHudView
         _ => ("", "")
     };
 
+    // The open list takes the guide's place at the left; closing it brings the guide back. It never
+    // takes the cursor or the keys, so the player can walk to a listed tree and spray it.
+    void Competitors(in RackHudState s)
+    {
+        bool show = s.Competitors != null && !s.Raised && s.Page != RackPage.Inspect;
+        Visible(card, show);
+        int used = show && s.Badges != null ? s.Badges.Count : 0;
+        while (badgeLabels.Count < used)
+        {
+            var label = Text(badgeLayer, "", "rank-badge");
+            label.pickingMode = PickingMode.Ignore;
+            badgeLabels.Add(label);
+        }
+        for (int i = 0; i < badgeLabels.Count; i++)
+        {
+            Visible(badgeLabels[i], i < used);
+            if (i >= used) continue;
+            var badge = s.Badges[i];
+            RankStyle(badgeLabels[i], badge.Rank);
+            badgeLabels[i].EnableInClassList("rank-behind", badge.Behind);
+            badgeLabels[i].style.left = Length.Percent(badge.At.x * 100);
+            badgeLabels[i].style.bottom = Length.Percent(badge.At.y * 100);
+        }
+        if (!show) return;
+        var list = s.Competitors;
+        cardHow.text = (!s.Marking || !System.Linq.Enumerable.Any(list.Rows, r => r.Open) ? "" : s.Spray == "PendingFell" ? "Orange can in hand   ·   Left-click a listed trunk to mark it to fell\n" :
+                "X  Orange can, then left-click a listed trunk to mark it to fell\n") +
+            "Click the Crop Tree again or press Esc to go back to the guide";
+        if (cardKey == list.Key) return;
+        cardKey = list.Key;
+        cardTitle.text = list.Title;
+        cardLead.text = list.Lead;
+        cardRows.Clear();
+        foreach (var row in list.Rows)
+        {
+            var line = Box(cardRows, "field-row", "card-row");
+            RankStyle(Text(line, "", "card-rank"), row.Rank);
+            var words = Box(line, "card-words");
+            var head = Box(words, "field-row", "field-spread");
+            Text(head, row.Name, "card-name");
+            Text(head, row.Status, "card-status").EnableInClassList("card-open", row.Open);
+            if (row.Facts != "") Text(words, row.Facts, "card-facts");
+        }
+    }
+
+    // A rank number on the very colour of that rank's floor ring.
+    static void RankStyle(Label label, int rank)
+    {
+        label.text = rank.ToString();
+        label.style.backgroundColor = (Color)RackRings.RivalColour(rank);
+        label.style.color = rank <= 2 ? (Color)new Color32(255, 245, 235, 255) : (Color)new Color32(40, 10, 14, 255);
+    }
+
     void Guide(in RackHudState s)
     {
-        bool inspecting = s.Page == RackPage.Inspect && !s.Raised;
+        // An open competitor list or Tree Inspector lies where the guide does.
+        bool inspecting = (s.Page == RackPage.Inspect || s.Competitors != null) && !s.Raised;
         Visible(guide, !inspecting && RackKeys.GuideShown(s.Hud, s.Teaching));
         guide.EnableInClassList("guide-raised", s.Raised);
         // Folded, the panel is a slim pill at the top left that says how to open it again. Every
@@ -367,8 +444,9 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(ringKey, g.Diagram == RackDiagram.Competitors);
         guideTitle.text = g.Title ?? "";
         guideCopy.text = g.Copy ?? "";
-        guideHow.text = g.How ?? "";
-        Visible(guideHow, !string.IsNullOrEmpty(g.How));
+        // With no lesson to follow, a walk for looking only still says what a click can do.
+        guideHow.text = g.How + (!s.Marking && !s.Raised ? "\nLeft-click a Crop Tree  Its competitors" : "");
+        Visible(guideHow, guideHow.text != "");
         string feedback = Feedback(s);
         guideFeedback.text = feedback ?? "";
         Visible(guideFeedback, feedback != null);
