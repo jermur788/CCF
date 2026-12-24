@@ -27,7 +27,7 @@ const LOAD = '/api/multi/woodland/inspection/load';
 const MUTATIONS = {
   'stale-reply': ['dialogs/survey-upload.js', "if (mine !== request) return; // the player has already chosen another file or closed the window", '',
     'if (checking) checking.abort();', ''],
-  'no-zoom': ['dialogs/survey-map.js', 'map.zoom = clamp(map.zoom * factor, 1, MAX_ZOOM);', ''],
+  'no-zoom': ['dialogs/survey-map.js', 'map.zoom = clamp(map.zoom * factor, 1, map.maxZoom);', ''],
   'no-pan': ['dialogs/survey-map.js', 'panBy(-dx, -dy);', ''],
   'lens-stuck': ['dialogs/survey-map.js', 'map.lens = button.dataset.surveyLens;', ''],
   'no-estimate-badge': ['dialogs/woodland-inspection.js', 'plot.estimates.length > 0 ? badge(', 'false ? badge('],
