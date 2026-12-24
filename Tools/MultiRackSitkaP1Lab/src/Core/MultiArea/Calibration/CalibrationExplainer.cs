@@ -316,6 +316,7 @@ internal static class CalibrationExplainer
 
         // 11. The display guide (Working Mixed Forest only; it changes nothing on other stands).
         bool shown = eval.DisplayRow(id).IsCropCandidate;
+        string? displayText = null;
         if (production && !shown)
         {
             var over = DisplayOvershadowers(eval, id);
@@ -324,21 +325,27 @@ internal static class CalibrationExplainer
             string text = F($"Hidden by the Working Mixed Forest display guide: clean stem {eval.Label(over[0])} (DBH {eval.Living[over[0]].DbhCm:0.0} cm, {eval.Distance(id, over[0]):0.0} m away) is at least {(CropCandidateDisplay.DbhFactor - 1) * 100:0}% thicker within {CropCandidateDisplay.RadiusM:0} m") +
                 (over.Count > 1 ? F($" (and {over.Count - 1} more)") : "") + ". The engine still counts it as a candidate (it covers its neighbours), but the game does not show it.";
             gates.Add(new("display", "Display guide", GateOutcome.Fail, text));
-            why.Add(text);
+            displayText = text;
         }
         bool final = explained && shown;
         // Hard exclusions (habitat, Fell plan, a retained Crop Tree's floor) lead the reason, then the base rule, then the rest.
         if (!baseEligible && !promoted && !designated) why.Insert(hardReasons, DbhOrFormReason(eval, row, formOk, vigorOk, dbhOk));
 
+        // How the engine admitted it: a shown candidate's reason, and what a hidden one still has behind the display guide.
+        string engineRoute = promoted ? gates.First(g => g.Outcome == GateOutcome.Pass && g.Key is "radial" or "rack-gap").Detail
+            : pocket?.LeaderId == id ? "It passes the base rule and leads its pocket."
+            : "It passes the base rule and is kept as a close contender in its pocket.";
         string verdict = designated
-            ? baseEligible ? "Retained Crop Tree (counted as a candidate)" : "Retained Crop Tree (mark only: it fails the base rule)"
+            ? baseEligible
+                ? displayText is null ? "Retained Crop Tree (counted as a candidate)" : "Retained Crop Tree (counted as a candidate; the display guide does not show it as one)"
+                : "Retained Crop Tree (mark only: it fails the base rule)"
             : final ? "Crop candidate" : "Not a Crop candidate";
+        // A hidden engine candidate: the display guide is the only thing that keeps it off the map, so it leads.
         string reason = designated
-            ? (baseEligible ? "The player marked it as a retained Crop Tree and it passes the base rule."
+            ? (baseEligible ? "The player marked it as a retained Crop Tree and it passes the base rule." + (displayText is null ? "" : " " + displayText)
                 : "The player marked it as a retained Crop Tree, but it fails the base rule, so the engine does not count it as a candidate.")
-            : final ? (promoted ? gates.First(g => g.Outcome == GateOutcome.Pass && g.Key is "radial" or "rack-gap").Detail
-                : pocket?.LeaderId == id ? "It passes the base rule and leads its pocket."
-                : "It passes the base rule and is kept as a close contender in its pocket.")
+            : final ? engineRoute
+            : displayText is not null ? displayText + " How the engine chose it: " + engineRoute
             : string.Join(" ", why.Distinct().Take(4));
         gates.Add(new("verdict", "Final verdict (production)", final || (designated && baseEligible) ? GateOutcome.Pass : GateOutcome.Fail, verdict + "."));
         return new CropOutcome(gates, verdict, reason.Length > 0 ? reason : verdict + ".", final, shown);
@@ -556,13 +563,20 @@ internal static class CalibrationExplainer
         string floorText = F($"{CropCandidateSpacingCalibration.MarkedCropExclusionRadiusM:0.0} m");
         string strongerText = F($"within {eval.Tuning.StrongerNeighbourRadiusM:0.0} m and at least {(1 - CropCandidateSpacingCalibration.WeakerDbhRatio) * 100:0}% thicker");
 
+        // A Working Mixed Forest engine candidate that the display guide hides: production selected it, so the display guide
+        // is the only thing that keeps it off the map and no earlier check may be named against it.
+        bool HiddenByGuide(TreeExplanation x) => sel.IsCandidate(x.Facts.TreeId) && !x.ProductionCropCandidate;
+        CalibrationGate DisplayGate(TreeExplanation x) => x.CropGates.First(g => g.Key == "display");
+
         // A direct relation between the two stems that works against the second one: the floor, the stronger-neighbour
-        // rule, or a shared pocket that kept the first and dropped the second.
+        // rule, or a shared pocket that kept the first and dropped the second. None applies when production selected the
+        // second stem anyway (a pocket-dropped stem can still be promoted by a fallback step).
         string? Relation(TreeExplanation first, TreeExplanation second)
         {
             var s1 = eval.CropStem(first.Facts.TreeId);
             var s2 = eval.CropStem(second.Facts.TreeId);
             string l1 = first.Facts.Label, l2 = second.Facts.Label;
+            if (sel.IsCandidate(s2.TreeId)) return null;
             if (s1.IsDesignated && !s2.IsDesignated && CropCandidateSpacing.WithinMarkedFloor(s2.XM, s2.ZM, s1.XM, s1.ZM))
                 return "floor|" + F($"{l2} is {distance:0.0} m from retained Crop Tree {l1}, inside the {floorText} spacing floor.");
             if (sel.StrongerNeighbourIds.GetValueOrDefault(s2.TreeId) == s1.TreeId)
@@ -582,7 +596,12 @@ internal static class CalibrationExplainer
             var (w, l) = ca ? (ea, eb) : (eb, ea);
             string? relation = Relation(w, l);
             string because;
-            if (relation is not null)
+            if (HiddenByGuide(l))
+            {
+                key = "display";
+                because = DisplayGate(l).Title + " — " + DisplayGate(l).Detail;
+            }
+            else if (relation is not null)
             {
                 key = relation[..relation.IndexOf('|')];
                 because = relation[(relation.IndexOf('|') + 1)..];
@@ -604,7 +623,15 @@ internal static class CalibrationExplainer
             string? relation = Relation(ea, eb) ?? Relation(eb, ea);
             string? difference = null;
             key = "dbh-rank";
-            if (relation is not null)
+            if (!ca && (HiddenByGuide(ea) || HiddenByGuide(eb)))
+            {
+                key = "display";
+                difference = HiddenByGuide(ea) && HiddenByGuide(eb)
+                    ? $"both are engine Crop candidates that the Working Mixed Forest display guide does not show ({la}: {DisplayGate(ea).Detail} {lb}: {DisplayGate(eb).Detail})"
+                    : HiddenByGuide(ea) ? $"{la} is an engine Crop candidate that the Working Mixed Forest display guide does not show; {lb} is not an engine candidate. {DisplayGate(ea).Detail}"
+                    : $"{lb} is an engine Crop candidate that the Working Mixed Forest display guide does not show; {la} is not an engine candidate. {DisplayGate(eb).Detail}";
+            }
+            else if (relation is not null)
             {
                 key = relation[..relation.IndexOf('|')];
                 difference = relation[(relation.IndexOf('|') + 1)..];

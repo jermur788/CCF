@@ -437,6 +437,15 @@ internal static class CalibrationReasonTests
             var named = System.Text.RegularExpressions.Regex.Match(displayGate!.Detail, @"clean stem (R\d+-P?\d+) \(");
             T.True(named.Success && over.Contains(e.Resolve(named.Groups[1].Value)), where + "the display gate names a real overshadowing stem: " + displayGate.Detail);
             T.Eq(over.Count > 1, displayGate.Detail.Contains(F($"(and {over.Count - 1} more)")), where + "the display gate's count is true: " + displayGate.Detail);
+            // The display guide is the only thing that keeps it off the map, so the headline leads with it (a retained Crop
+            // Tree keeps its mark, so its verdict and reason say it is hidden).
+            if (stem.IsDesignated)
+            {
+                T.True(Gate(gates, "verdict").Detail.Contains("display guide", StringComparison.Ordinal), where + "a hidden retained Crop Tree's verdict names the display guide: " + Gate(gates, "verdict").Detail);
+                T.True(reason.Contains("display guide", StringComparison.Ordinal), where + "a hidden retained Crop Tree's reason names the display guide: " + reason);
+            }
+            else
+                T.True(reason.StartsWith(displayGate.Detail, StringComparison.Ordinal), where + "the headline leads with the display guide: " + reason);
         }
         else
             T.True(displayGate is null, where + "no display gate unless the display guide hid an engine candidate");
@@ -543,26 +552,69 @@ internal static class CalibrationReasonTests
         bool ca = a.ProductionCropCandidate, cb = b.ProductionCropCandidate;
         string pair = a.Facts.Label + " vs " + b.Facts.Label + ": ";
         T.Eq(ca == cb ? null : ca ? a.Facts.TreeId : b.Facts.TreeId, v.WinnerTreeId, pair + "winner from production");
-        if (v.WinnerTreeId is null) return;
-        var (w, l) = ca ? (a, b) : (b, a);
         var sel = e.CropSelection;
-        var ws = e.CropStem(w.Facts.TreeId);
-        var ls = e.CropStem(l.Facts.TreeId);
-        switch (v.DecidingKey)
+        // Production's own answer: an engine candidate (CandidateIds) that is not shown was hidden by the display guide and
+        // by nothing else, so no earlier check may be named against it.
+        bool Hidden(TreeExplanation x) => sel.IsCandidate(x.Facts.TreeId) && !x.ProductionCropCandidate;
+        // A relation claim (floor, stronger neighbour, shared pocket) is true only if production records it AND the tree it
+        // works against is not an engine candidate after all.
+        bool RelationTrue(string key, TreeExplanation x, TreeExplanation y)
         {
-            case "floor" when ws.IsDesignated && CropCandidateSpacing.WithinMarkedFloor(ls.XM, ls.ZM, ws.XM, ws.ZM):
-                break;
-            case "stronger" when sel.StrongerNeighbourIds.GetValueOrDefault(l.Facts.TreeId) == w.Facts.TreeId:
-                break;
-            case "pocket" when sel.Pockets.Any(p => p.KeptIds.Contains(w.Facts.TreeId) && p.DroppedIds.Contains(l.Facts.TreeId)):
-                break;
-            default:
-                var gw = w.CropGates.FirstOrDefault(g => g.Key == v.DecidingKey);
-                var gl = l.CropGates.FirstOrDefault(g => g.Key == v.DecidingKey);
-                T.True(gw is not null && gl is not null, pair + "deciding gate exists: " + v.DecidingKey);
-                T.True(gl!.Outcome == GateOutcome.Fail && gw!.Outcome != GateOutcome.Fail,
-                    pair + "the deciding gate stops the loser and not the winner: " + v.DecidingKey + " — " + v.Summary);
-                break;
+            string xi = x.Facts.TreeId, yi = y.Facts.TreeId;
+            var xs = e.CropStem(xi);
+            var ys = e.CropStem(yi);
+            if (sel.IsCandidate(yi)) return false;
+            return key switch
+            {
+                "floor" => xs.IsDesignated && !ys.IsDesignated && CropCandidateSpacing.WithinMarkedFloor(ys.XM, ys.ZM, xs.XM, xs.ZM),
+                "stronger" => sel.StrongerNeighbourIds.GetValueOrDefault(yi) == xi,
+                "pocket" => sel.Pockets.Any(p => p.KeptIds.Contains(xi) && p.DroppedIds.Contains(yi)),
+                _ => false,
+            };
+        }
+        bool isRelation = v.DecidingKey is "floor" or "stronger" or "pocket";
+        if (v.WinnerTreeId is null)
+        {
+            // No winner: when either tree is a hidden engine candidate, the display guide is the main difference.
+            if (!ca && !cb && (Hidden(a) || Hidden(b)))
+            {
+                T.Eq("display", v.DecidingKey, pair + "a hidden engine candidate makes the display guide the main difference: " + v.Summary);
+                T.True(v.Summary.Contains("display guide", StringComparison.Ordinal), pair + "the summary names the display guide: " + v.Summary);
+            }
+            else
+                T.True(v.DecidingKey != "display", pair + "no display key without a hidden engine candidate: " + v.Summary);
+            // A relation key may also come from the checklist walk (a third tree's floor, say): then the two lines differ.
+            if (isRelation && !RelationTrue(v.DecidingKey, a, b) && !RelationTrue(v.DecidingKey, b, a))
+            {
+                var ga = a.CropGates.FirstOrDefault(g => g.Key == v.DecidingKey);
+                var gb = b.CropGates.FirstOrDefault(g => g.Key == v.DecidingKey);
+                T.True(ga is not null && gb is not null && ga.Outcome != gb.Outcome,
+                    pair + "the relation is true and works against a tree the engine did not select, or the checklist lines differ: " + v.DecidingKey + " — " + v.Summary);
+            }
+            return;
+        }
+        var (w, l) = ca ? (a, b) : (b, a);
+        var ws = e.CropStem(w.Facts.TreeId);
+        string stops = "What stops " + l.Facts.Label + ": ";
+        if (Hidden(l))
+        {
+            var display = l.CropGates.FirstOrDefault(g => g.Key == "display");
+            T.True(display is { Outcome: GateOutcome.Fail }, pair + "the hidden loser has a failing display gate");
+            T.Eq("display", v.DecidingKey, pair + "production selected the loser, so only the display guide stops it: " + v.Summary);
+            T.True(v.Summary.Contains(stops + display!.Title + " — " + display.Detail, StringComparison.Ordinal),
+                pair + "the summary names the display guide as what stops the loser: " + v.Summary);
+        }
+        else if (isRelation && RelationTrue(v.DecidingKey, w, l))
+        {
+        }
+        else
+        {
+            T.True(v.DecidingKey != "display", pair + "no display key for a loser the engine did not select: " + v.Summary);
+            var gw = w.CropGates.FirstOrDefault(g => g.Key == v.DecidingKey);
+            var gl = l.CropGates.FirstOrDefault(g => g.Key == v.DecidingKey);
+            T.True(gw is not null && gl is not null, pair + "deciding gate exists: " + v.DecidingKey);
+            T.True(gl!.Outcome == GateOutcome.Fail && gw!.Outcome != GateOutcome.Fail,
+                pair + "the deciding gate stops the loser and not the winner: " + v.DecidingKey + " — " + v.Summary);
         }
         var promo = sel.Promotions.FirstOrDefault(p => p.TreeId == w.Facts.TreeId);
         var pocket = sel.Pockets.FirstOrDefault(p => p.KeptIds.Contains(w.Facts.TreeId));
