@@ -220,6 +220,7 @@
 .card-facts { font-size: 14px; color: #cfe0d5; white-space: normal; }
 .rank-layer { position: absolute; left: 0; right: 0; top: 0; bottom: 0; overflow: hidden; }
 .rank-badge { position: absolute; width: 34px; height: 34px; border-radius: 17px; border-width: 3px; margin: 0 0 -17px -17px; font-size: 19px; }
+.rank-behind { opacity: .4; scale: .75 .75; }
 .compact .field-card { top: 70px; left: 15px; width: 440px; padding: 10px 17px 14px; font-size: 18px; }
 .compact .card-name { font-size: 18px; }
 .compact .card-status, .compact .card-facts { font-size: 16px; }

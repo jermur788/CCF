@@ -173,7 +173,9 @@ internal readonly struct RankBadge
 {
     public readonly int Rank;
     public readonly Vector2 At;
-    public RankBadge(int rank, Vector2 at) => (Rank, At) = (rank, at);
+    // Another trunk stands between the player and this tree.
+    public readonly bool Behind;
+    public RankBadge(int rank, Vector2 at, bool behind = false) => (Rank, At, Behind) = (rank, at, behind);
 }
 
 internal readonly struct RackHudState

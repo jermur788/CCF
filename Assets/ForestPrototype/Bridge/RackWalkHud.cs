@@ -365,6 +365,7 @@ internal sealed class RackWalkHud : IRackHudView
             if (i >= used) continue;
             var badge = s.Badges[i];
             RankStyle(badgeLabels[i], badge.Rank);
+            badgeLabels[i].EnableInClassList("rank-behind", badge.Behind);
             badgeLabels[i].style.left = Length.Percent(badge.At.x * 100);
             badgeLabels[i].style.bottom = Length.Percent(badge.At.y * 100);
         }

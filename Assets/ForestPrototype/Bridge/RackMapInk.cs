@@ -112,13 +112,13 @@ internal static class RackMapInk
         }
     }
 
-    // A round, dark badge with a coloured rim and one letter, like the 2.5D view's "C". Text is drawn
-    // by the caller's mesh context, so it keeps its place in the drawing order.
-    internal static void Letter(MeshGenerationContext ctx, Vector2 c, float r, string letter, Color colour)
+    // The 2.5D view's round, dark "C" badge with a gold rim. The letter is an open arc rather than
+    // text, so it stays centred at every zoom and keeps its place in the drawing order.
+    internal static void CropBadge(Painter2D p, Vector2 c, float r)
     {
-        RackInk.Disc(ctx.painter2D, c, r, Tag);
-        RackInk.Disc(ctx.painter2D, c, r, colour, Mathf.Max(1.8f, r * .16f));
-        ctx.DrawText(letter, c - new Vector2(r * .42f, r * .78f), r * 1.3f, TagText);
+        RackInk.Disc(p, c, r, Tag);
+        RackInk.Disc(p, c, r, CropGold, Mathf.Max(1.8f, r * .16f));
+        Arc(p, c, r * .42f, .13f, .87f, Mathf.Max(2, r * .2f), TagText);
     }
 
     // One entry of the tablet's key: the marker itself, small.

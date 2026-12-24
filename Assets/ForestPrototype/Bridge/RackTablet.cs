@@ -657,8 +657,7 @@ internal sealed class RackTablet
                 RackInk.Disc(p, c, size + 3.5f, RackMapInk.Tag);
                 RackInk.Symbol(p, c, tree.Mark, size);
             }
-            else RackMapInk.Letter(ctx, c + Vector2.left * RackMapInk.OnGlass(tree.Radius, RackMapInk.CropScale, scale),
-                size + 2.5f, "C", RackMapInk.CropGold);
+            else RackMapInk.CropBadge(p, c + Vector2.left * RackMapInk.OnGlass(tree.Radius, RackMapInk.CropScale, scale), size + 2.5f);
         }
         // The player: a gold arrow on a dark chip, with the way they face and a soft view cone.
         var at = Project(state.Position);

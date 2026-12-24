@@ -68,10 +68,12 @@ internal static class RackRings
     // full, full, fade out. Here as a core about the ring radius and a fade either side, kept narrow
     // so it reads as a quiet glow on the ground rather than a painted band.
     public const float CropCore = .06f, CropFeather = .09f, RivalFeather = .05f;
+    // A Crop Candidate is looked for from the far end of the rack, so its band is wider than a mark's.
+    public const float CandidateCore = .07f;
 
     public static RingShape Shape(RingKind kind) => kind switch {
         RingKind.Crop => new RingShape(Whole, null, 0, 0, CropCore, CropFeather),
-        RingKind.CropCandidate => new RingShape(Dashes(10, .62f), null, 0, 0),
+        RingKind.CropCandidate => new RingShape(Dashes(10, .62f), null, 0, 0, CandidateCore),
         RingKind.Habitat => new RingShape(Whole, null, 18, 0),
         RingKind.HabitatCandidate => new RingShape(Array.Empty<(float, float)>(), null, 18, 0),
         RingKind.Competitor => new RingShape(Dashes(4, .86f, .07f), null, 0, 0, HaloCore, RivalFeather),

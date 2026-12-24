@@ -108,7 +108,7 @@ public sealed class RackCompetitorTests
         var box = root.Q("competitor-card");
         hud.Render(State(null, null));
         Assert.That(Shown(guide) && !Shown(box), Is.True);
-        var badges = new[] { new RankBadge(1, new Vector2(.4f, .6f)), new RankBadge(2, new Vector2(.7f, .5f)) };
+        var badges = new[] { new RankBadge(1, new Vector2(.4f, .6f)), new RankBadge(2, new Vector2(.7f, .5f), true) };
         foreach (bool marking in new[] { true, false })
         {
             hud.Render(State(Card(Ranks(("1", 1), ("2", 2)), marking), badges, marking: marking));
@@ -121,6 +121,8 @@ public sealed class RackCompetitorTests
             Assert.That(numbers.Select(n => n.text), Is.EqualTo(new[] { "1", "2" }));
             Assert.That(numbers[0].style.backgroundColor.value, Is.EqualTo((Color)RackRings.RivalColour(1)), "the floor ring's own colour");
             Assert.That(numbers[0].style.left.value, Is.EqualTo(Length.Percent(40)));
+            Assert.That(numbers.Select(n => n.ClassListContains("rank-behind")), Is.EqualTo(new[] { false, true }),
+                "a number whose trunk is hidden steps back, so it is not read as the front trunk's");
         }
         // The Tree Inspector and the raised tablet both lie over it; it comes back after them.
         hud.Render(State(Card(Ranks(("1", 1))), badges, page: RackPage.Inspect));

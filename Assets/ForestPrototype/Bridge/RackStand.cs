@@ -657,17 +657,23 @@ internal sealed class RackStand
         ? new CompetitorTree(t.name, Species(t.species) + "  ·  " + Measurements(t), t.mark, t.living, t.buffer,
             t.height >= RackPaintMarks.MinimumMarkableStem) : null;
 
-    // Keep the open list true: it closes when its tree is no longer a Crop Tree.
+    // Keep the open list true: it closes when its tree is no longer a Crop Tree. It is written again
+    // only when the tree, a mark or the engine's lists have changed.
+    (Stem Tree, object Ranks, int Marks) cardFor;
+
     void UpdateCard()
     {
         if (listed != null && listed.mark != "CropTree") listed = null;
+        var now = (listed, (object)session.Ranks, markChanges);
+        if (cardFor.Equals(now)) return;
+        cardFor = now;
         card = listed == null ? null : RackCompetitors.Build(listed.id, Competitor(listed.id).Value,
             session.Ranks.TryGetValue(listed.id, out var ranked) ? ranked : null, Competitor, session.CanMark);
     }
 
     // Rank numbers over the listed competitors' trunks, at a height that stays in view from close by
     // and does not cover the bark.
-    const float BadgeHeight = 2.4f;
+    const float BadgeHeight = 2.4f, LeastBadgeHeight = 1.2f, BadgeCeiling = .88f;
     readonly List<RankBadge> badges = new();
 
     void UpdateBadges()
@@ -677,25 +683,41 @@ internal sealed class RackStand
         foreach (var row in card.Rows)
         {
             if (!byId.TryGetValue(row.Id, out var tree)) continue;
-            var at = view.WorldToViewportPoint(tree.root.position + Vector3.up * Mathf.Min(BadgeHeight, tree.height));
-            if (at.z > .2f && at.x is > 0 and < 1 && at.y is > 0 and < 1) badges.Add(new RankBadge(row.Rank, at));
+            // Close to a tree its usual height is under the title bar, so the number slides down the trunk.
+            Vector3 point, at;
+            float height = Mathf.Min(BadgeHeight, tree.height);
+            do
+            {
+                point = tree.root.position + Vector3.up * height;
+                at = view.WorldToViewportPoint(point);
+                height -= .1f;
+            } while (at.z > .2f && at.y > BadgeCeiling && height >= LeastBadgeHeight);
+            if (at.z > .2f && at.x is > 0 and < 1 && at.y is > 0 and < 1) badges.Add(new RankBadge(row.Rank, at, Hidden(tree, point)));
         }
+        // Numbers in plain sight go on top of the ones behind a trunk.
+        badges.Sort((a, b) => a.Behind != b.Behind ? (a.Behind ? -1 : 1) : a.Rank.CompareTo(b.Rank));
+    }
+
+    // Whether another trunk is in the way, so its number must not look like that trunk's own.
+    bool Hidden(Stem tree, Vector3 point)
+    {
+        var from = view.transform.position;
+        return Physics.Linecast(from, point, out var hit) && stems.TryGetValue(hit.collider, out var stem) && stem != tree;
     }
 
     // A Crop Tree whose list has not arrived, or a reading a newer mark overtook, is asked for again
     // while the walk is idle: soon at first, then less often, so a bridge without lists is not nagged.
-    float nextReading, readingWait = FirstReading;
+    float nextReading = FirstReading, readingWait = FirstReading;
     const float FirstReading = 2, LongestReading = 30;
 
     void KeepReading(float seconds)
     {
-        bool owed = session.ReadingOwed || byId.Values.Any(t => t.mark == "CropTree" && t.living && !t.buffer && !session.Rivals.ContainsKey(t.id));
-        if (!owed) { readingWait = nextReading = FirstReading; return; }
         nextReading -= seconds;
         if (nextReading > 0) return;
-        readingWait = Mathf.Min(readingWait * 2, LongestReading);
+        bool owed = session.ReadingOwed || byId.Values.Any(t => t.mark == "CropTree" && t.living && !t.buffer && !session.Rivals.ContainsKey(t.id));
+        readingWait = owed ? Mathf.Min(readingWait * 2, LongestReading) : FirstReading;
         nextReading = readingWait;
-        session.RequestRivals();
+        if (owed) session.RequestRivals();
     }
 
     // A tree clicked on the raised tablet's map: inside the half still to mark, that is the
