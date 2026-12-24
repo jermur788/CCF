@@ -140,11 +140,12 @@ public class SmokeWalk {
         $launcher = Start-Process (Join-Path $stage 'CCFSimulator.exe') -PassThru
         Wait-ForCondition { $launcher.Refresh(); $launcher.MainWindowTitle -eq 'The Continuous Cover Forester' } 'opening window'
         $window = $launcher.MainWindowHandle
-        $main = [System.Windows.Automation.AutomationElement]::FromHandle($window)
         # The launcher shows the browser, its only child window, once the map has loaded. Wait for that. Before then the
         # page can still be blank under the map's address, and a walk request sent to it would be lost.
-        # The button only appears after a failure.
+        # The button only appears after a failure. Look at the window afresh each time: an element taken just as the
+        # window appears can stay empty for good, and would hide the button.
         Wait-ForCondition {
+            $main = [System.Windows.Automation.AutomationElement]::FromHandle($window)
             if (Find-Control $main 'RestartButton') { throw "The map did not open: $((Find-Control $main 'Status').Current.Name)" }
             $browser = [CcfSmoke]::FindWindowExW($window, [IntPtr]::Zero, [IntPtr]::Zero, [IntPtr]::Zero)
             [CcfSmoke]::IsWindowVisible($browser) -and (Get-MapPage)
