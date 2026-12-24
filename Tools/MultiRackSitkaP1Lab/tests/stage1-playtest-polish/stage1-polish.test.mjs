@@ -31,59 +31,69 @@ function check(name, body) {
   }
 }
 
-check('P01 Stage 1 proceeds from hand release to Habitat Tree, Rack 1 and Rack 2 drafts, pruning, one execution, then Year 4', () => {
+// Stage 1 was rewritten after this pass, so the checks below follow the live 13 steps: e1c8f8ccd (six early steps became three,
+// numbered-ring icons), 4b2fdf2f2 (stand-metrics, draft-review and History cards, no pruning card), 7ae5b06a1 (Rack 1 in a map
+// half and a walk half), 303bed0c1 (Woodland Map wording) and 852f60af6 (Check my marks and the Overhead scan).
+check('P01 Stage 1 proceeds from hand release to Habitat Tree, Rack 1 halves, Overhead scan and Rack 2 drafts, one execution, then Year 4', () => {
   // Playtest controls pass (2026-12-14): the first thinning is drafted and then approved and executed once in its own step.
-  // The pruning card now comes just before execution.
-  assert.deepEqual(STAGE_1.steps.map((s) => s.id), ['camera', 'observe', 'trees', 'crop', 'competitors', 'mark', 'habitat',
-    'rack1-framework', 'rack2-thinning', 'prune', 'thinning-execute', 'advance1', 'growthResponse']);
+  assert.deepEqual(STAGE_1.steps.map((s) => s.id), ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
+    'overhead-scan', 'draft-review', 'rack2-thinning', 'thinning-execute', 'advance1', 'historyOpen', 'growthResponse']);
   const crop = stepOf(STAGE_1, 'crop');
   assert.equal(crop.kind, 'action');
-  assert.equal(crop.spotlight, 'overlays');
-  for (const id of ['rack1-framework', 'rack2-thinning', 'thinning-execute']) {
+  assert.equal(crop.releaseExample, true, 'the highlighted example tree replaces the Overlays spotlight');
+  assert.equal(crop.spotlight, undefined);
+  for (const id of ['rack1-framework', 'walk-mark', 'rack2-thinning', 'thinning-execute']) {
     assert.equal(stepOf(STAGE_1, id).baselineFrom, 'crop');
   }
   const main = src('main.js');
   const cues = main.slice(main.indexOf('const NEXT_ACTION_BY_STEP'));
-  for (const id of ['crop', 'mark', 'habitat', "'rack1-framework'", "'rack2-thinning'", "'thinning-execute'"]) {
+  for (const id of ["'stand-metrics'", 'crop', 'mark', 'habitat', "'rack1-framework'", "'walk-mark'", "'overhead-scan'", "'rack2-thinning'",
+    "'thinning-execute'"]) {
     assert.ok(cues.split('\n').some((line) => line.trimStart().startsWith(id + ':')), 'next-action cue for ' + id);
   }
 });
 
-check('P02 Step 2 is three paragraphs (zoom & pan, the lens view, the top status bar) with + / - and no Woodland-lens reminder', () => {
-  const observe = stepOf(STAGE_1, 'observe');
-  const parts = paragraphs(observe.note);
-  assert.equal(parts.length, 3);
-  assert.ok(/zoom/i.test(parts[0]) && /pan pad/.test(parts[0]) && !/status bar/.test(parts[0]), '(a) zooming and panning');
-  assert.ok(/Woodland lens is the stand overview/.test(parts[1]), '(b) the lens view');
-  assert.ok(/status bar at the top/.test(parts[2]) && /Basal area/.test(parts[2]), '(c) the top status bar');
-  assert.ok(/\+ to zoom in/.test(observe.note) && /- to zoom out/.test(observe.note) && /\+ to zoom in/.test(observe.how) && /- to zoom out/.test(observe.how),
-    'Step 2 says "+ to zoom in" and "- to zoom out"');
-  assert.ok(!/Make sure the Woodland lens is active/.test(observe.how + observe.note));
+check('P02 Step 1 is two paragraphs (the marks on the map, the two stand figures); zoom and pan come with the first tree; no Woodland-lens reminder', () => {
+  const metrics = stepOf(STAGE_1, 'stand-metrics');
+  const parts = paragraphs(metrics.note);
+  assert.equal(parts.length, 2);
+  assert.ok(/shows your woodland from above/.test(parts[0]) && /Choose Check my marks/.test(parts[0]) && !/Basal Area/.test(parts[0]), '(a) the map and its marks');
+  assert.ok(/^Average DBH is the average width of the trunks at breast height\. Basal Area adds up their cross sections/.test(parts[1]), '(b) the two figures');
+  assert.match(metrics.how, /^Look for Avg diameter and Basal area at the top of the map\./, 'where the figures are');
+  assert.match(stepOf(STAGE_1, 'crop').how, /Roll the mouse wheel to zoom and drag with the left button to pan\./);
+  assert.match(stepOf(STAGE_1, 'overhead-scan').how, /^Drag to pan along the rack and roll the mouse wheel to zoom\. Press R to reset the view\.$/);
+  assert.match(stepOf(CONTROLS, 'select-rack').how, /zoom with its/, 'the zoom buttons are taught by the controls lesson');
+  assert.ok(!/Make sure the Woodland lens is active/.test(copyOf(STAGE_1)));
 });
 
-check('P03 Step 3 is about inspecting a tree and names its competitors 1–5 on the map and in the right-hand panel', () => {
-  const trees = stepOf(STAGE_1, 'trees');
-  assert.equal(trees.prompt, 'Inspect a tree up close.');
-  assert.ok(/numbered 1 to 5 around it on the map/.test(trees.note) && /right-hand panel/.test(trees.note));
-  assert.ok(!/Overlays|candidate halos|press G/.test(trees.note + trees.how), 'the Overlays passage moved out');
+check('P03 Steps 2 and 3 read a tree in the Tree tab, then name its numbered competitors on the map and in the panel', () => {
   const crop = stepOf(STAGE_1, 'crop');
-  assert.match(crop.how, /G cycles candidate halos/);
-  assert.match(crop.how, /Esc, × or a click outside/);
-  assert.ok(trees.note.length < 200);
+  assert.equal(crop.prompt, 'Choose your first Crop Tree in Rack 1.');
+  assert.match(crop.note, /In the Tree tab on the right, read its diameter, stem form and crown\./);
+  assert.ok(!/Overlays|candidate halos|press G/.test(crop.note + crop.how), 'no Overlays passage before Step 4');
+  const mark = stepOf(STAGE_1, 'mark');
+  assert.equal(mark.prompt, 'Give your Crop Tree room.');
+  assert.ok(/On the Woodland Map, your Crop Tree’s rivals get numbered rings/.test(mark.note) && /Tick #1 in Competitors/.test(mark.note));
+  assert.match(mark.how, /Match each numbered tag to its row\./);
+  assert.match(stepOf(CONTROLS, 'lenses-tools').how, /G cycles the candidate rings/);
+  assert.ok(crop.note.length < 200);
 });
 
 check('P04 Stage 1 asks for one Habitat Tree (no "1–2" / "one or two" form) and notes Tab whenever more than one candidate is shown', () => {
   const s1 = copyOf(STAGE_1);
   assert.ok(!/1[–-]2 Habitat|one or two (trees|Habitat)|Habitat Tree or two|tree or two|Mark one or two/i.test(s1), 'no 1–2 Habitat Tree form left');
-  assert.equal(stepOf(STAGE_1, 'habitat').prompt, 'Keep one tree as a Habitat Tree.');
-  assert.ok(/keep one Habitat Tree/.test(stepOf(STAGE_1, 'habitat').note));
+  assert.equal(stepOf(STAGE_1, 'habitat').prompt, 'Protect the suggested Habitat Tree for wildlife.');
+  assert.ok(/One tree in Rack 1 gets a light green ring/.test(stepOf(STAGE_1, 'habitat').note));
   assert.ok(/protect a Habitat Tree/.test(STAGE_1.blurb) && !/look inside the stand/.test(STAGE_1.intro), 'Wave 4: no inspection visit');
-  for (const id of ['crop', 'habitat']) {
-    const step = stepOf(STAGE_1, id);
-    assert.match(step.note + ' ' + step.how, /press Tab/i, id + ' teaches Tab candidate navigation');
+  // Step 2 shows one example tree and Step 4 one ringed candidate. Every later marking card shows several, so each names Tab.
+  assert.match(stepOf(STAGE_1, 'habitat').how, /Tab centres the highlighted candidate/);
+  const walk = stepOf(STAGE_1, 'walk-mark');
+  for (const [id, card] of [['rack1-framework', stepOf(STAGE_1, 'rack1-framework')], ['walk-mark on the map', walk.overhead], ['walk-mark after the walk', walk.afterWalk]]) {
+    assert.match(card.how, /Click a candidate or press Tab to step through them|click each tree or use Tab/i, id + ' teaches Tab candidate navigation');
   }
   assert.deepEqual(stepOf(STAGE_1, 'rack1-framework').fastRhythm.rows[0].keys, ['Tab'], 'the fast rhythm starts with Tab');
-  assert.equal(stepOf(STAGE_1, 'habitat').check.all[1].params.min, 1, 'the check still asks for at least one');
+  assert.deepEqual(stepOf(STAGE_1, 'habitat').check.all.map((c) => ({ ...c })), [{ id: 'woodlandIsStarter' }, { id: 'rack1Habitat' }],
+    'the check asks for the one suggested tree');
 });
 
 check('P05 Finish Rack 1 follows the Habitat Tree step in Overhead, names Show Crop Candidates and only drafts', () => {
@@ -92,7 +102,7 @@ check('P05 Finish Rack 1 follows the Habitat Tree step in Overhead, names Show C
   const fast = stepOf(STAGE_1, 'rack1-framework');
   // Tab steps only through unmarked candidates while Show Crop Candidates is on (otherwise through the rack's Crop Trees),
   // so the step names the switch; the rhythm itself is the Option 1 block.
-  assert.match(fast.note, /Overhead/);
+  assert.match(fast.how, /^Choose Overhead to see the strip\./);
   assert.match(fast.note, /Show Crop Candidates/);
   assert.equal(fast.fastRhythm.back.keys, 'Shift+Tab');
   assert.equal('openPlanAfterRelease' in fast, false, 'the Work Plan never opens by itself');
@@ -145,7 +155,7 @@ check('P09 no Prev / Next candidate stepper in any tutorial copy; Stage 1 teache
   }
   // Playtest UI pass 2026-12-12: the candidate walk-through moved from Stage 2 into Stage 1 (Overlays step and quick keys);
   // Stage 2 uses Tab to step through the Crop Trees already marked.
-  assert.ok(/press Tab to step through them/.test(stepOf(STAGE_1, 'crop').how));
+  assert.ok(/press Tab to step through them/.test(stepOf(STAGE_1, 'rack1-framework').how));
   assert.equal(stepOf(STAGE_1, 'rack1-framework').fastRhythm.rows[0].action, 'Step to next candidate');
   assert.ok(/press Tab to step through your Crop Trees/.test(stepOf(STAGE_2, 'review').how));
 });

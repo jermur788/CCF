@@ -73,17 +73,21 @@ await check('I4 Restart Scenario 1 replays from Stage 1 with a fresh starter and
   assert.match(html, /<dialog id="app-confirm-dialog"/);
 });
 
-await check('I5 Begin Scenario 1 raises the opening veil before the Starting Menu closes', () => {
+await check('I5 Begin Scenario 1 swaps the Starting Menu for the opening veil in one go, before any woodland work', () => {
   const main = src('main.js');
-  const begin = main.slice(main.indexOf('function onBriefingBegin'), main.indexOf('function onBriefingBegin') + 900);
-  assert.ok(begin.indexOf('showOpeningVeil()') > -1 && begin.indexOf('showOpeningVeil()') < begin.indexOf('closeStartMenu'), begin);
+  // 852f60af6: Begin on the briefing hands its plan to startGuidedScenario. 4b2fdf2f2: the menu closes first, because closing
+  // it lifts the inert flags the veil then sets again. Nothing may run between the two, or the 2D map could flash up.
+  assert.match(main, /function onBriefingBegin\(\) \{\n {4}const plan = briefingPlan;\n {4}briefingPlan = null;\n {4}if \(plan\) startGuidedScenario\(plan\);\n {2}\}/);
+  assert.match(main, /\n {2}function startGuidedScenario\(\{ restart, discardConfirmed \}\) \{\n {4}closeStartMenu\(false\);\n {4}showOpeningVeil\(\);\n {4}if \(restart\) restartScenarioOne\(startOpeningWalk\);/);
   // Track B 2026-12-23: the same element is now the page's one loading screen and is visible from the first paint.
   assert.match(src('multi.html'), /<div id="opening-veil" class="pv opening-veil" data-loading-reason="first-paint" aria-busy="true">/);
 });
 
 await check('I6 Scenario 1 copy: a uniform, even-aged plantation competing for space and light; no "dark" or "closed canopy"', () => {
   const html = src('multi.html');
-  assert.match(html, /uniform, even-aged Sitka spruce plantation whose trees compete for space and light/);
+  // 7ae5b06a1 gave the briefing's opening paragraph to the Rack 1 task; its "Initial state" panel describes the plantation.
+  assert.match(html, /<div><b>INITIAL STATE<\/b><span class="sub">Even-aged Sitka plantation<\/span><\/div>/);
+  assert.match(html, /<h4>Initial state<\/h4><ul><li>Largely one species<\/li><li>Similar ages and sizes<\/li><li>Regular plantation spacing<\/li><\/ul>/);
   assert.match(lessons.LESSON.intro, /uniform, even-aged plantation whose trees compete for space and light/);
   for (const text of [html, src('tutorial/lessons/01-reading-releasing.js')]) assert.doesNotMatch(text, /closed canopy|dark (plantation|stand|forest)/i);
 });
@@ -134,7 +138,8 @@ await check('I10 Skip to Review: one short line, no small print', () => {
 await check('I11 the review steps say the review panel opens on the right by itself', () => {
   const steps = Object.fromEntries([...lessons.LESSON.steps, ...lessons.STAGE_2.steps].map((s) => [s.id, s]));
   assert.match(steps.advance1.note, /review panel opens automatically on the right/);
-  assert.match(steps.growthResponse.note, /^The review panel has opened automatically on the right/);
+  // 4b2fdf2f2: History (now its own card, before this one) is closed first, then the review panel's Results are read.
+  assert.match(steps.growthResponse.note, /^Close History after comparing Then vs\. Now\. Check the Review Snapshot for each rack in Results\./);
   assert.match(steps.growthResponse.how, /^If you closed the panel, choose More, then Results/);
   assert.match(steps.advance2.note, /review panel opens automatically on the right/);
 });
@@ -254,9 +259,10 @@ await check('F2 a Year-0 starter is fresh only when untouched: an edited (even s
   assert.equal(fresh(untouched({ view: { events: [{}] } })), false, 'history');
   const main = src('main.js');
   assert.match(main, /return \{ title: 'Restart Scenario 1\?', text: 'Your unsaved progress \(Year ' \+ year \+ '\) will be lost\.', confirm: 'Restart Scenario 1' \};/);
-  assert.match(main, /const discard = restart \? null : scenarioOneBeginDiscard\(\);\n {4}if \(discard && !\(await askToConfirm\(scenarioOneDiscardQuestion\(discard\.year\)\)\)\) return;\n {4}showOpeningVeil\(\);/,
-    'asked before the veil goes up; Cancel changes nothing');
-  assert.match(main, /beginScenarioOne\(startOpeningWalk, \{ discardConfirmed: Boolean\(discard\) \}\)/);
+  // 852f60af6: the question comes on Start, before the briefing; the answer travels with the briefing's plan to Begin.
+  assert.match(main, /const discard = scenarioOneBeginDiscard\(\);\n {4}if \(discard && !\(await askToConfirm\(scenarioOneDiscardQuestion\(discard\.year\)\)\)\) return;\n {4}openBriefing\(\{ restart: false, discardConfirmed: Boolean\(discard\) \}\);/,
+    'asked before the briefing and the veil; Cancel changes nothing');
+  assert.match(main, /beginScenarioOne\(startOpeningWalk, \{ discardConfirmed: Boolean\(discardConfirmed\) \}\)/);
   assert.match(main, /askToConfirm\(unsaved \? scenarioOneDiscardQuestion\(state\.view\.source\.ecologicalYear\) :/, 'Restart uses the same words');
 });
 

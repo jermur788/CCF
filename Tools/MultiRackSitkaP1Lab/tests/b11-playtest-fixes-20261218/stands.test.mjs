@@ -112,7 +112,7 @@ test('Year 4 walk snapshot keeps a harvested stump and the retained crop, with n
     assert.ok(snapshot.trees.some(t => t.treeId === kept.treeId && t.cropTree));
     assert.ok(!snapshot.trees.some(t => t.treeId === cut.treeId));
     const stump = { treeId: cut.treeId, areaId, rackIndex: 0, inBuffer: false, xM: cut.xm, yM: 0, zM: cut.zm,
-      dbhCm: cut.dbhCm, fellYear: 0 };
+      dbhCm: cut.dbhCm, fellYear: 0, speciesId: 'sitka-spruce' }; // speciesId on stumps: dcc84475b
     assert.deepEqual(snapshot.stumps, [stump]);
     assert.deepEqual((await read(1)).stumps, [{ ...stump, inBuffer: true }]);
   }));

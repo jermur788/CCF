@@ -10,6 +10,7 @@ import { onPlantQueue, returnApprovedPlanToDraft } from '../../src/Ui/multi/comm
 import { addSequence } from '../../src/Ui/multi/panels/fell-draft.js';
 import { coalescedTask, extendNeedsRead } from '../../src/Ui/multi/panels/work-plan.js';
 import { competitionRaceRig } from '../wave4-followup/competition-rig.mjs';
+import { fieldTagData, iconDescription, STEM_PATHS } from '../../src/Ui/multi/map/map-key.js';
 import { SHORTCUTS } from '../../src/Ui/multi/store.js';
 import { freshState, isStorageAvailable, load, save, STORAGE_KEY } from '../../src/Ui/multi/tutorial/persistence.js';
 import { LESSON as STAGE_1, STAGE_2 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
@@ -221,14 +222,25 @@ test('CSP: zero inline style attributes and exactly one module script tag in mul
 });
 
 test('owner decision: Step 6 stem form key matches engine timber classes A, B and C variants with no D', () => {
-  const runner = src('tutorial/runner.js');
-  const stemsBlock = runner.slice(runner.indexOf('const FIELD_TAG_STEMS'), runner.indexOf('const FIELD_TAG_CROWNS'));
-  for (const label of ['A · straight', 'B · sweep', 'C · coarse wolf', 'C · forked', 'C · cavity', 'C · other defect']) {
-    assert.ok(stemsBlock.includes(label), 'stem form key lists ' + label);
+  // e1c8f8ccd: the key is no longer a fixed list in runner.js. The step shows the icons on screen, each drawn and described by
+  // map-key.js, so the check follows the engine's class and defect note to the icon and its words.
+  const stemOf = (timberQualityClass, defectNote) => fieldTagData(null, { timberQualityClass, defectNote }).stem;
+  for (const [quality, note, stem, words] of [
+    ['ClassA', 'None', 'straight', 'Straight bole · A straight trunk can yield long boards.'],
+    ['ClassB', 'Minor sweep', 'sweep', 'Minor sweep · A bend limits straight log length.'],
+    ['ClassC', 'Coarse branching', 'coarse', 'Coarse branching · Thick branches leave large knots.'],
+    ['ClassC', 'Forked stem', 'forked', 'Forked stem · A split limits the length of a single log.'],
+    ['ClassC', 'Trunk cavity', 'cavity', 'Trunk cavity · A hollow can shelter wildlife.'],
+    ['ClassC', 'Something else', 'defect', 'Other defect · Check the stem notes for timber quality.'],
+    ['ClassD', 'None', 'unrecorded', 'Stem form unrecorded · Timber quality is unknown.'],
+  ]) {
+    assert.equal(stemOf(quality, note), stem, quality + ' ' + note);
+    assert.equal(iconDescription(stem), words);
   }
-  assert.doesNotMatch(stemsBlock, /\bD\s*·|Class D/i, 'no invented Class D in stem form key');
+  assert.deepEqual(Object.keys(STEM_PATHS).sort(), ['cavity', 'coarse', 'defect', 'forked', 'straight', 'sweep', 'unrecorded']);
+  assert.doesNotMatch(src('map/map-key.js') + src('tutorial/runner.js'), /\bD\s*· |Class ?D/i, 'no invented Class D in stem form key');
   const step6 = STAGE_1.steps.find((s) => s.id === 'mark');
-  assert.equal(step6.fieldTagKey, true, 'Step 6 displays the inline field tag key');
+  assert.equal(step6.iconKey, 'release', 'Step 6 displays the icon key');
   assert.doesNotMatch(step6.prompt + ' ' + step6.note + ' ' + step6.how, /Class D|A–D|A-D/, 'Step 6 copy has no Class D');
 });
 

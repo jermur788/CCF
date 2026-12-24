@@ -229,7 +229,7 @@ await check('U04 Starting Menu: locked Woodland Builder card + lock overlay, ada
   assert.match(main, /tile\.setAttribute\('data-locked', String\(!unlock\.unlocked\)\);\n    byId\('woodland-open-lock'\)\.hidden = unlock\.unlocked;/);
   assert.match(main, /if \(isDemo1Scope\(\)\) openDemo1Builder\(currentBuilderUnlock\(\)\);/);
   const start = curriculum.scenarioOneButton({ lessons: {} });
-  assert.deepEqual([start.mode, start.title], ['start', 'Start Guided Tutorial']);
+  assert.deepEqual([start.mode, start.title], ['start', 'Start Scenario 1 (Guided Tutorial)']); // renamed in 4b2fdf2f2
   const cont = curriculum.scenarioOneButton({ activeLessonId: 's1-02-second-thinning', lessons: { '01-reading-releasing': { completed: true, completedStepIds: ['a'] }, 's1-02-second-thinning': { completed: false, completedStepIds: ['b'] } } });
   assert.deepEqual([cont.mode, cont.title, cont.sub], ['continue', 'Continue Scenario 1', 'Stage 2 of 5 · Transforming a Sitka Plantation']);
   const all = Object.fromEntries(curriculum.scenarioOneLessonIds().map((id) => [id, { completed: true, completedStepIds: ['z'] }]));
@@ -336,7 +336,8 @@ await check('S04 the API passes Core\'s RectangularSurroundAnchors through read-
   assert.match(csharp, /anchors = RectangularSurroundAnchors\.CreateForRecipe\(recipe,\s*\n\s*RectangularSurroundAnchors\.DefaultSetbackMetres, gatewayWidth\);/);
   assert.ok(!/RectangularSurroundAnchors\.Create\(/.test(csharp), 'the rack-centre overload is no longer used');
   assert.match(csharp, /if \(!recipe\.RectangularBoundaryCellOwnership && !recipe\.ClearExtractionRackCorridors\) return null;/);
-  assert.match(uiSrc('MultiApi.Woodland.cs'), /SurroundAnchorsFor\(r\)\);/, 'eligible rectangles carry the anchors');
+  assert.match(uiSrc('MultiApi.Woodland.cs'), /SurroundAnchorsFor\(r\), r\.StartingStandVersion, r\.Terrain\?\.Wire\);/,
+    'eligible rectangles carry the anchors (then the stand version, a401c57be, and the terrain block, 0baabb702)');
   assert.match(uiSrc('MultiApi.Woodland.cs'), /"demo1" => MultiSessionHost\.BuildForestMaker\(\s*\n\s*BuildDemo1Recipe\(/);
   // geometry.js packed asset blocks are untouched by this packet (their bytes are pinned by pack-trees.py --check).
   assert.ok(!srcOf('map/view25d/geometry.js').includes('surroundAnchors'));
@@ -441,9 +442,11 @@ await check('W04 Scenario 1, "Just show me the controls" and the encyclopedia: z
   assert.ok(!/Trees lens|Choose Trees|lens:trees|switch briefly to the Trees|Woodland and Trees/.test(lessons), 'no Trees lens prompt in any lesson');
   assert.ok(!curriculum.LESSONS.some((l) => Array.isArray(l.lenses) && l.lenses.includes('trees')), 'no lesson lens limit names trees');
   const stage1 = curriculum.LESSONS.find((l) => l.lessonId === '01-reading-releasing');
-  const inspect = stage1.steps.find((s) => s.id === 'trees');
-  assert.equal(inspect.spotlight, 'tree-tab');
-  assert.deepEqual({ ...inspect.showMe }, { pane: 'tree' });
+  // e1c8f8ccd: the separate "trees" step is gone; the first Crop Tree step reads the tree in the Tree tab instead.
+  assert.equal(stage1.steps.find((s) => s.id === 'trees'), undefined);
+  const inspect = stage1.steps.find((s) => s.id === 'crop');
+  assert.match(inspect.note, /In the Tree tab on the right, read its diameter, stem form and crown\./);
+  assert.deepEqual({ ...inspect.showMe }, { pane: 'tree', focusId: 'crop-button' });
   assert.deepEqual([...stage1.lenses], ['woodland']);
   const controls = curriculum.LESSONS.find((l) => l.lessonId === 'controls');
   assert.match(controls.steps.find((s) => s.id === 'lenses-tools').how, /Shift \+ 1 Woodland, Shift \+ 2 Regeneration/);
@@ -662,7 +665,8 @@ await check('R7 Demo 1 text sweep: no money, quote or currency wording on the ga
     discovery.setTopicScope(null);
   }
   assert.equal(discovery.topicById('work-plans').title, 'Work Plans (Mark → Quote → Approve → Execute)', 'Scenario 2+ topic unchanged');
-  assert.ok(/€2,500 minimum job fee/.test(textOf(discovery.topicById('work-plans'))) && discovery.allTopicIds().length === 18, 'nothing deleted');
+  assert.ok(/€2,500 minimum job fee/.test(textOf(discovery.topicById('work-plans'))) && discovery.allTopicIds().length === 19, 'nothing deleted');
+  assert.ok(discovery.allTopicIds().includes('stem-form-icons'), 'the 19th topic is the icon guide (e1c8f8ccd)');
   assert.ok(topicsMod.TOPICS.some((t) => t.id === 'harvesting-lens'), 'Harvesting topic kept for Scenario 2+');
   assert.match(srcOf('encyclopedia/panel.js'), /setTopicScope\(isDemo1Scope\(\) \? 'demo1' : null\);/);
   // Scenario 1, controls and the Scenario 1 curriculum note.
