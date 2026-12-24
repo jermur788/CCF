@@ -167,7 +167,7 @@ public sealed class RackRegenerationTests
     [TestCase("bands", "{speciesId:'beech',heightM:1,establishYear:1,originYear:1,abundance:.1,represented:null}")]
     [TestCase("bands", "{speciesId:'beech',heightM:1,establishYear:1,originYear:1,abundance:.1}")]
     [TestCase("naturalPlants", "{id:'x',speciesId:'scots-pine',xM:1,zM:null,heightM:1}")]
-    [TestCase("naturalPlants", "{id:'SP-0001',speciesId:'scots-pine',xM:1,zM:1,heightM:1}")]                 // the same plant twice
+    [TestCase("naturalPlants", "{id:'SP-0001',speciesId:'scots-pine',xM:9.2,zM:14.6,heightM:.74}")]          // the same plant twice
     [TestCase("naturalPlants", "{id:' ',speciesId:'scots-pine',xM:1,zM:1,heightM:1}")]
     public void AnOddItemIsLeftOutAndTheRestStays(string list, string item)
     {
@@ -195,6 +195,165 @@ public sealed class RackRegenerationTests
         Assert.That((cell.Light == null, cell.Bramble == null, cell.Bracken == null, cell.Bands.Count == 0),
             Is.EqualTo((name == "light", name == "bramble", name == "bracken", name == "bands")));
     }
+
+    // ---- One grid for all cells ----
+
+    // One cell in a closed corner, with everything a cell can have, whose centre or index is wrong.
+    static JToken Spoil(JObject data, string where, string name, float by)
+    {
+        var cells = (JArray)data["regeneration"]["cells"];
+        var cell = CellOf(data, 0, 0);
+        cell.Remove();
+        cell["light"] = 1.0;
+        cell["bramble"] = cell["bracken"] = .8;
+        cell["bands"] = CellOf(data, 3, 3)["bands"].DeepClone();
+        cell[name] = name is "column" or "row" ? new JValue((long)cell[name] + (long)by) : new JValue((double)cell[name] + by);
+        cells.Insert(where == "first" ? 0 : where == "last" ? cells.Count : cells.Count / 2, cell);
+        return cell;
+    }
+
+    // Every untouched cell keeps its place, light and cover, and the bad cell shows nothing anywhere.
+    [Test]
+    public void OneMisplacedCellMovesNothingElse([Values("first", "middle", "last")] string where, [Values] bool stated,
+        [Values("centreXM 25", "centreZM 25", "centreXM 2.5", "centreZM -1", "centreXM -.02", "column 3", "row 9", "column 40")] string change)
+    {
+        // The same floor without that cell at all is what must remain.
+        var without = Floor();
+        CellOf(without, 0, 0).Remove();
+        // No cover reported in the open end, so that any decoration there would show.
+        void Bare(JObject d) { foreach (var c in d["regeneration"]["cells"]) c["bramble"] = c["bracken"] = 0; }
+        Bare(without);
+        var data = Floor();
+        Bare(data);
+        if (!stated) data["regeneration"]["gridCellM"] = without["regeneration"]["gridCellM"] = null;
+        Spoil(data, where, change.Split(' ')[0], float.Parse(change.Split(' ')[1], System.Globalization.CultureInfo.InvariantCulture));
+
+        var expected = Grow(without);
+        var s = Grow(data);
+        Assert.That((s.report.Odd, s.report.CellM, s.report.Cells.Count), Is.EqualTo((1, 2.5f, 127)));
+        foreach (var cell in s.report.Cells)
+        {
+            var same = At(expected.report, cell.Column, cell.Row);
+            Assert.That(s.report.At(cell.Centre.x, cell.Centre.y), Is.SameAs(cell));
+            Assert.That((cell.Centre, cell.Light, cell.Bramble, cell.Bracken, cell.Bands.Count),
+                Is.EqualTo((same.Centre, same.Light, same.Bramble, same.Bracken, same.Bands.Count)));
+        }
+        for (float x = -1; x < 32; x += .7f)
+        for (float z = -1; z < 45; z += .7f)
+            Assert.That(s.report.Brightness(x, z), Is.EqualTo(expected.report.Brightness(x, z)));
+        var decoration = RackUndergrowthSites.Understorey("MA-A", s.area, s.relief,
+            new RackCanopy(s.area, s.trunks.Select(t => (t.position, t.crown))), s.trunks, s.cuts);
+        Assert.That(decoration.Where(p => RackFloorCues.Contradicts(p, s.report)), Is.EqualTo(decoration.Where(p => RackFloorCues.Contradicts(p, expected.report))));
+        Assert.That(decoration.Count(p => RackFloorCues.Contradicts(p, s.report)), Is.GreaterThan(3));
+        Assert.That(s.undergrowth, Is.Empty);
+        Assert.That(s.seedlings, Is.EqualTo(expected.seedlings));
+        Assert.That(Layout(s), Is.EqualTo(Layout(expected)));
+    }
+
+    [Test]
+    public void SeveralMisplacedCellsAreLeftOutAndTheRestStays([Values] bool stated)
+    {
+        var data = Floor();
+        var cells = (JArray)data["regeneration"]["cells"];
+        if (!stated) data["regeneration"]["gridCellM"] = null;
+        for (int i = 0; i < 50; i++) cells[i]["centreXM"] = (double)cells[i]["centreXM"] + 1 + i;
+        var report = Read(data);
+        Assert.That((report.Odd, report.CellM, report.Cells.Count), Is.EqualTo((50, 2.5f, 78)));
+        foreach (var cell in report.Cells) Assert.That(report.At(cell.Centre.x, cell.Centre.y), Is.SameAs(cell));
+    }
+
+    // Two of three witnesses are enough: the stated size and one cell, or two cells.
+    [Test]
+    public void AShortListStillFindsItsBadCell([Values] bool stated, [Values] bool badFirst)
+    {
+        var data = Floor();
+        var good = new[] { CellOf(data, 3, 3), CellOf(data, 4, 9) }.Take(stated ? 1 : 2);
+        var bad = CellOf(data, 5, 5);
+        bad["centreXM"] = 60;
+        data["regeneration"]["cells"] = new JArray(badFirst ? good.Prepend(bad) : good.Append(bad));
+        if (!stated) data["regeneration"]["gridCellM"] = null;
+        var report = Read(data);
+        Assert.That((report.Odd, report.CellM, report.Cells.Count), Is.EqualTo((1, 2.5f, stated ? 1 : 2)));
+        Assert.That(report.At(8.75f, 8.75f).Row, Is.EqualTo(3));
+    }
+
+    // The engine's rule: (index + 0.5) * size as a float, from the world's origin, only for cells inside the rack.
+    [Test]
+    public void EveryGridTheEngineCanSendIsRead([Values(2.5f, 5f, 1.7f)] float size, [Values(0, -7, 1990, 3980, -3980)] int offset, [Values] bool stated)
+    {
+        var cells = new JArray();
+        for (int row = 0; row < 14; row++)
+        for (int column = 0; column < 9; column++)
+        {
+            if ((column - 4) * (column - 4) + (row - 7) * (row - 7) > 30) continue;   // A rack that is not a rectangle.
+            float x = (float)((column + offset + .5) * (double)size), z = (float)((row - offset + .5) * (double)size);
+            cells.Add(JObject.Parse(FormattableString.Invariant($"{{column:{column + offset},row:{row - offset},centreXM:{x:R},centreZM:{z:R},light:.5}}")));
+        }
+        var data = new JObject { ["gridCellM"] = stated ? new JValue((double)size) : null, ["cells"] = cells };
+        var report = RackRegeneration.Read(JToken.Parse(data.ToString()));
+        Assert.That((report.Odd, report.Cells.Count), Is.EqualTo((0, cells.Count)));
+        Assert.That(report.CellM, Is.EqualTo(size).Within(1e-5f));
+        foreach (var cell in report.Cells) Assert.That(report.At(cell.Centre.x, cell.Centre.y), Is.SameAs(cell));
+    }
+
+    static IEnumerable<TestCaseData> NoCommonGrid()
+    {
+        TestCaseData Case(string name, Action<JObject> change) => new TestCaseData(change).SetName("CellsWithoutOneGridAreIgnored(" + name + ")");
+        void Each(JObject d, Action<JToken, int> change)
+        {
+            int i = 0;
+            foreach (var cell in d["regeneration"]["cells"]) change(cell, i++);
+        }
+        foreach (double size in new[] { 5, 2.4, 2.501, 1.25, 19 }) yield return Case("size " + size, d => d["regeneration"]["gridCellM"] = size);
+        foreach (bool stated in new[] { true, false })
+        {
+            string with = stated ? " with a size" : " without a size";
+            Action<JObject> And(Action<JObject> change) => d => { if (!stated) d["regeneration"]["gridCellM"] = null; change(d); };
+            yield return Case("another origin" + with, And(d => Each(d, (c, i) => c["centreXM"] = (double)c["centreXM"] + 1)));
+            yield return Case("scattered" + with, And(d => Each(d, (c, i) => c["centreZM"] = 3 + i * 7 % 31)));
+            yield return Case("most cells wrong" + with, And(d => Each(d, (c, i) => { if (i < 70) c["centreXM"] = 100 + i; })));
+            yield return Case("all in one place" + with, And(d => Each(d, (c, i) => c["centreXM"] = c["centreZM"] = 0)));
+            yield return Case("no readable cell" + with, And(d => Each(d, (c, i) => c["row"] = null)));
+        }
+    }
+
+    // As with a member that cannot be read: one line, and the walk keeps the floor it has without a report.
+    [TestCaseSource(nameof(NoCommonGrid))]
+    public void CellsWithoutOneGridAreIgnored(Action<JObject> change)
+    {
+        var data = Floor();
+        change(data);
+        LogAssert.Expect(LogType.Log, new Regex("^CCF_RACK_REGENERATION ignored: its cells do not stand on one grid$"));
+        Assert.That(Read(data), Is.Null);
+        LogAssert.NoUnexpectedReceived();
+    }
+
+    [Test]
+    public void ACellWithAnothersIndexDoesNotTakeItsPlace()
+    {
+        var data = Floor();
+        var wrong = CellOf(data, 0, 0);
+        (wrong["column"], wrong["row"], wrong["light"]) = (3, 3, 0);   // Before the real one in the list.
+        var report = Read(data);
+        Assert.That((report.Odd, report.Cells.Count), Is.EqualTo((1, 127)));
+        Assert.That(At(report, 3, 3).Centre, Is.EqualTo(new Vector2(8.75f, 8.75f)));
+        Assert.That(At(report, 3, 3).Light, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void APlantWithAnothersIdDoesNotPushItOut([Values] bool first)
+    {
+        var data = Floor();
+        var plants = (JArray)data["regeneration"]["naturalPlants"];
+        plants[first ? 0 : plants.Count - 1]["id"] = (string)plants[1]["id"];
+        var report = Read(data);
+        Assert.That(report.Odd, Is.EqualTo(1));
+        Assert.That(report.Plants.Select(p => (p.X, p.Z)), Is.EqualTo(Read(Floor()).Plants.Select(p => (p.X, p.Z))));
+    }
+
+    // The floor drawn from good data, as it was before cells were checked against their grid.
+    [Test]
+    public void TheFixturesFloorIsUnchanged() => Assert.That(Layout(Grow(Floor())).ToString("X8"), Is.EqualTo("3567FD05"));
 
     [Test]
     public void LaterFieldsAndSpeciesAreTolerated()

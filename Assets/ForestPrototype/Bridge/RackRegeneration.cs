@@ -8,7 +8,8 @@ using UnityEngine;
 // lights or judges anything. A value the engine does not have is null here too, never zero.
 //
 // The floor is scenery, so odd data must never stop the walk: an odd item is left out and counted,
-// and only a member that cannot be read at all is ignored as a whole.
+// and moves nothing else. The member is ignored as a whole only if it cannot be read at all, or if
+// its cells do not agree on one grid.
 internal sealed class RackRegeneration
 {
     // One natural Sitka spruce, oak or beech band of a cell. Abundance is an abstract amount, not a
@@ -44,14 +45,18 @@ internal sealed class RackRegeneration
 
     public readonly List<Cell> Cells = new();
     public readonly List<NaturalPlant> Plants = new();
-    // The side of a cell in metres: the engine's own, or else the spacing of the cells. 0 if neither is known.
+    // The side of a cell in metres: the engine's own, or else the one the cells agree on. 0 without cells.
     public float CellM { get; private set; }
-    // Items of a species this build has no model for, and items that could not be read.
+    // Items of a species this build has no model for, and items that could not be read or contradict the rest.
     public int Unknown { get; private set; }
     public int Odd { get; private set; }
 
+    // The farthest coordinate to accept. The engine's own limit is 10 km from its origin.
+    const float Farthest = 20000;
+    // How far a centre may be from its place on the grid. Rounding at 20 km is below 1 mm.
+    const float CentreSlackM = .005f;
+
     readonly Dictionary<(int column, int row), Cell> lattice = new();
-    Vector2 corner;
 
     // Null when an older Management sends nothing: the walk then looks as it always has.
     public static RackRegeneration Read(JToken token)
@@ -63,28 +68,69 @@ internal sealed class RackRegeneration
             return null;
         }
         var read = new RackRegeneration();
-        foreach (var item in cells) read.AddCell(item);
-        read.Lay(read.Optional(data["gridCellM"], .5f, 20));
-        if (data["naturalPlants"] is JArray plants)
+        if (!read.Lay(cells, read.Optional(data["gridCellM"], .5f, 20)))
         {
-            var ids = new HashSet<string>();
-            foreach (var item in plants) read.AddPlant(item, ids);
+            Debug.Log("CCF_RACK_REGENERATION ignored: its cells do not stand on one grid");
+            return null;
         }
+        if (data["naturalPlants"] is JArray plants) foreach (var item in plants) read.AddPlant(item);
         else if (data["naturalPlants"] is { Type: not JTokenType.Null }) read.Odd++;
         return read;
     }
 
-    void AddCell(JToken item)
+    // The engine lays every rack on one grid from the world's origin: the centre of a cell is its
+    // column and row, plus a half, times the cell's size. A cell that says otherwise is wrong in its
+    // centre or its index, and nothing tells which, so it is left out before it can take another
+    // cell's place. False if most cells disagree with each other or with the size the engine states.
+    bool Lay(JArray items, float? stated)
     {
-        if (item is not JObject || !Whole(item["column"], out int column) || !Whole(item["row"], out int row) ||
-            !Number(item["centreXM"], -5000, 5000, out float x) || !Number(item["centreZM"], -5000, 5000, out float z) ||
-            lattice.ContainsKey((column, row)))
+        if (items.Count == 0) return true;
+        var found = new List<(JToken item, int column, int row, float x, float z)>();
+        var sizes = new List<float>();
+        foreach (var item in items)
+        {
+            if (item is not JObject || !Whole(item["column"], out int column) || !Whole(item["row"], out int row) ||
+                !Number(item["centreXM"], -Farthest, Farthest, out float x) || !Number(item["centreZM"], -Farthest, Farthest, out float z))
+            {
+                Odd++;
+                continue;
+            }
+            found.Add((item, column, row, x, z));
+            // The size this cell speaks for, from the axis on which it is farther out.
+            sizes.Add(Mathf.Abs(column + .5f) > Mathf.Abs(row + .5f) ? x / (column + .5f) : z / (row + .5f));
+        }
+        if (found.Count == 0) return false;
+        // The middle one of all sizes is right as long as most of them are. The stated size counts as one more.
+        if (stated is float own) sizes.Add(own);
+        sizes.Sort();
+        float size = sizes[sizes.Count / 2];
+        if (size is < .5f or > 20 || stated is float said && Mathf.Abs(said - size) > 1e-6f * size) return false;
+        CellM = stated ?? size;
+
+        bool Fits(int index, float centre) => Math.Abs((index + .5) * CellM - centre) <= CentreSlackM;
+        int agree = stated == null ? 0 : 1;
+        foreach (var (item, column, row, x, z) in found)
+        {
+            if (!Fits(column, x) || !Fits(row, z))
+            {
+                Odd++;
+                continue;
+            }
+            agree++;
+            AddCell(item, column, row, new Vector2(x, z));
+        }
+        return 2 * agree > sizes.Count;
+    }
+
+    void AddCell(JToken item, int column, int row, Vector2 centre)
+    {
+        if (lattice.ContainsKey((column, row)))
         {
             Odd++;
             return;
         }
         var cell = new Cell {
-            Column = column, Row = row, Centre = new Vector2(x, z), Light = Optional(item["light"], 0, 1),
+            Column = column, Row = row, Centre = centre, Light = Optional(item["light"], 0, 1),
             Bramble = Optional(item["bramble"], 0, 1), Bracken = Optional(item["bracken"], 0, 1)
         };
         lattice.Add((column, row), cell);
@@ -102,43 +148,30 @@ internal sealed class RackRegeneration
         else cell.Bands.Add(new Band(species, height, established, origin, abundance, (bool)item["represented"]));
     }
 
-    void AddPlant(JToken item, HashSet<string> ids)
+    void AddPlant(JToken item)
     {
         if (item is not JObject || !Named(item["id"], out string id) || !Named(item["speciesId"], out string species) ||
-            !Number(item["xM"], -5000, 5000, out float x) || !Number(item["zM"], -5000, 5000, out float z) ||
-            !Number(item["heightM"], .001f, 100, out float height) || !ids.Add(id)) Odd++;
+            !Number(item["xM"], -Farthest, Farthest, out float x) || !Number(item["zM"], -Farthest, Farthest, out float z) ||
+            !Number(item["heightM"], .001f, 100, out float height)) Odd++;
         else if (RackYoungForms.Sapling(species) == null) Unknown++;
-        else Plants.Add(new NaturalPlant(id, species, x, z, height));
-    }
-
-    // Find the grid the cells stand on, so that a point on the ground finds its cell.
-    void Lay(float? size)
-    {
-        if (Cells.Count == 0) return;
-        var first = Cells[0];
-        if (size == null)
-            foreach (var cell in Cells)
-            {
-                float spacing = cell.Column != first.Column ? (cell.Centre.x - first.Centre.x) / (cell.Column - first.Column) :
-                    cell.Row != first.Row ? (cell.Centre.y - first.Centre.y) / (cell.Row - first.Row) : 0;
-                if (spacing is < .5f or > 20) continue;
-                size = spacing;
-                break;
-            }
-        if (size == null) return;
-        CellM = size.Value;
-        corner = first.Centre - new Vector2(first.Column + .5f, first.Row + .5f) * CellM;
+        else
+        {
+            // One id in one place is the same plant twice. In two places one id is wrong, but both plants are real.
+            var same = Plants.FindAll(plant => plant.Id == id);
+            if (same.Count > 0) Odd++;
+            if (!same.Exists(plant => plant.X == x && plant.Z == z)) Plants.Add(new NaturalPlant(id, species, x, z, height));
+        }
     }
 
     public Cell At(float x, float z) => CellM > 0 && lattice.TryGetValue(
-        (Mathf.FloorToInt((x - corner.x) / CellM), Mathf.FloorToInt((z - corner.y) / CellM)), out var cell) ? cell : null;
+        (Mathf.FloorToInt(x / CellM), Mathf.FloorToInt(z / CellM)), out var cell) ? cell : null;
 
     // How bright to draw the floor at a point, from 0 to 1, and how far that is known. Blends the
     // four nearest cells, and fades out over the last half cell where the reported ground ends.
     public (float tone, float known) Brightness(float x, float z)
     {
         if (CellM <= 0) return (0, 0);
-        float u = (x - corner.x) / CellM - .5f, v = (z - corner.y) / CellM - .5f;
+        float u = x / CellM - .5f, v = z / CellM - .5f;
         int column = Mathf.FloorToInt(u), row = Mathf.FloorToInt(v);
         float tone = 0, known = 0;
         for (int j = 0; j <= 1; j++)
