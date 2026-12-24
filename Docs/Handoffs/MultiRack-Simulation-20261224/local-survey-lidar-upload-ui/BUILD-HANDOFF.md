@@ -1,7 +1,7 @@
 # Import Local Survey / Drone-LiDAR Woodland: build handoff
 
 Base `8efd819e0a4e6de43d538d29664739598506adef`. First build: `85140aa350614ed3b9bd44ca74037d6ac9270d2e`.
-Repair 1, now the last code and test commit: `7c8044312c69028f3d11ea346e51c6e43f4b72f6`.
+Repair 1: `7c8044312c69028f3d11ea346e51c6e43f4b72f6`. Last test commit: `52b3728278fd2a9c8fe0e8b2a7c5aa7447271c2d` (browser test only, no product change).
 Built and tested locally. The first review asked for changes; Repair 1 below answers them and awaits a fresh review.
 Not pushed, not merged. No Unity work.
 
@@ -33,6 +33,7 @@ Review: `REVIEW.md` in commit `9696d0a3dae50fefe592bb760309c4e80c0d3010`. Each p
 
 **Do the tests notice?** Against the unfixed build the new API test fails 21 of 143 checks, and the browser test fails at its first damaged file.
 Ten new deliberate page faults (`SURVEY_MUTATE=<name>`), covering all three problems, each made the browser test fail. So did the seven older ones.
+The browser test sometimes read the keyboard focus before the closing window had returned it. It now waits for that, with a limit (`52b37282`: three runs in a row, 248 passed, 0 failed each).
 
 **Not covered:** the position limits were tested with synthetic files only. In a second browser tab, a Year-0 woodland that the server shows no sign of
 returns to the Starting Menu, as an ordinary reload already does. The menu then offers no way back to it.
@@ -92,7 +93,7 @@ The built-in real woodlands use the same improved map.
 
 **POST routes added: none**, so the "registered POST inventory" list in `tests/UnityBridge.Tests` needs no entry for this work.
 
-## Checks, all run on `7c804431`
+## Checks, run on `7c804431` (the browser test on `52b37282`)
 
 Run from `Tools/MultiRackSitkaP1Lab`. Set `DOTNET`, `CHROMIUM`, `PLAYWRIGHT_MODULE`, `CCF_ANGLE=gl` and a short `TMPDIR` outside the repository.
 
@@ -105,7 +106,7 @@ Run from `Tools/MultiRackSitkaP1Lab`. Set `DOTNET`, `CHROMIUM`, `PLAYWRIGHT_MODU
 | `bash tests/woodland-inspection-part2-api.sh` (after a Debug build) | 139 passed, 0 failed |
 
 - **The browser test** allows only the refusals it causes on purpose, and checks each one. Otherwise it needs 0 console, page and HTTP errors.
-- **The browser test** runs both sizes side by side in one browser and took 94 seconds on a busy computer. `--sizes` and `--parts import,return` run less of it.
+- **The browser test** runs both sizes side by side in one browser and took 66 to 94 seconds on a busy computer. `--sizes` and `--parts import,return` run less of it.
 - **Do the tests notice breakage?** Yes, for what was tried; see Repair 1 for the page faults. A server copy that stayed unlocked for complete files and wrote the upload to disk failed 4 API checks (run on an earlier commit).
 - **Not proven that way:** removing this screen's own folder-stripping of file names went unnoticed, because the engine strips folders too.
 - **Older tests:** 26 scripts that read the changed page files were run on the base and on `0f792900`. Ten do not pass in this setup on either; none newly fails.
