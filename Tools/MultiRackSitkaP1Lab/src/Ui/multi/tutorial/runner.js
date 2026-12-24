@@ -2182,7 +2182,8 @@ export function tutorialAfterRender(st) {
   if (wait) {
     pauseLesson();
     // Load announces its own success after publishing the woodland. Keep the year instruction audible.
-    queueMicrotask(() => announce(wait));
+    if (st.inspection) announce(wait); // let the survey's own introduction follow
+    else queueMicrotask(() => announce(wait));
   }
   const snapshot = snapshotOf(st);
   let dirty = false;
