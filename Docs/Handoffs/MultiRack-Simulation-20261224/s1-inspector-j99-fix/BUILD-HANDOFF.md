@@ -1,7 +1,24 @@
 # Tree Inspector titles and the J99 page check
 
-**State:** built and tested on `feat/multi-2d-s1-inspector-j99-fix-20261224`, from `fdb5702b`. The final code commit is
-`0533772a0`; only this handoff follows it. Not reviewed, not pushed, not merged. Unity was not run.
+**State:** built and tested on `feat/multi-2d-s1-inspector-j99-fix-20261224`, from `fdb5702b`. The independent
+review of `837330303` asked for one change (B1, below). It is repaired in `18dbd802e`, the final code commit; only this
+handoff follows it. The repair has not been re-reviewed. Not pushed, not merged. Unity was not run.
+
+## Repair of B1: a title that cut its own text still passed
+
+The clipping check looked only at the elements around the title. With the reviewer's change, which cuts the title at 140 px,
+the old check gave 46 passed, 0 failed.
+
+- The check now starts at the title itself and tests width and height separately. It also reports `clip-path`, `clip`, masks
+  and paint containment.
+- The title's own box is compared with the height of its letters, because the font's line box can be taller than the title's
+  box without any letter being cut. Elements around the title must still hold the whole line box, as before.
+- Once per size and species group, the check now cuts the title on purpose in six ways: its own width, width with an
+  ellipsis, its own height, first line only, a `clip-path`, and a cut by the element around it. Each cut must be reported by
+  the same code the real checks use, and the title must then be whole and its styles unchanged. A seventh case hides overflow
+  without cutting anything and must stay silent.
+
+Only `live-check.mjs` changed. No existing assertion was removed or loosened. The new cases add 14 checks to each run.
 
 ## What changed
 
@@ -32,15 +49,15 @@ readings arrive, and some test clicks landed on the neighbouring control. The ch
 `0a33c3733`, before this base. The script already uses the live rack buttons and the short tree labels (`R2-…`). Once the page
 could start, no stale assertion was left.
 
-## Results on `0533772a0`
+## Results on `18dbd802e`
 
 | Check | Result |
 |---|---|
-| Release and Debug builds | 0 warnings, 0 errors |
+| Release and Debug builds | 0 warnings, 0 errors on `0533772a0`; not rebuilt, because no built file changed |
 | `module-graph.mjs` | PASS, 55 modules |
 | `inspector-portraits.test.mjs` | 29 passed, 0 failed |
-| `live-check.mjs` 1920x1080 | 104 passed, 0 failed (birch and alder 58, pine and Sitka 46) |
-| `live-check.mjs` 1280x720 | 104 passed, 0 failed (58 and 46) |
+| `live-check.mjs` 1920x1080 | 132 passed, 0 failed (birch and alder 72, pine and Sitka 60) |
+| `live-check.mjs` 1280x720 | 132 passed, 0 failed (72 and 60) |
 | `ui-smoke-multiarea.sh` | OVERALL PASS, 385 passed, 0 failed, J99 green. Before: 308 passed, 1 failed |
 
 The live check ran as two `--species` groups per size, which together cover all four species.
@@ -50,11 +67,13 @@ in the panel moved by more than 0.02 px at 1920x1080, and nothing changed at all
 
 ## Proof that the checks fail when they should
 
-These used temporary builds outside the repository. None of it was committed.
+These used temporary builds outside the repository. None of it was committed. The first two were run on `18dbd802e`. The
+1280x720 run on the old CSS and the page witness proofs are from `0533772a0` and were not repeated.
 
-- **Old CSS, new live check, 1920x1080:** 45 failures. All 16 three-digit title checks fail: four species, four roles each,
-  Sitka included. At 1280x720 the old CSS passes (run for pine and
-  Sitka), because the title was never cut there.
+- **The reviewer's change from B1, 1920x1080, pine and Sitka:** exit 1, 24 passed, 36 failed. All eight three-digit title
+  checks fail, naming the title itself (`insp-id horizontal`).
+- **Old CSS, new live check, 1920x1080:** 71 failures (pine and Sitka 34, birch and alder 37). All 16 three-digit title checks fail: four species, four roles each,
+  Sitka included. At 1280x720 the old CSS passes (run for pine and Sitka), because the title was never cut there.
 - **Page witness, raw engine IDs shown instead of short labels:** fails J07.
 - **Page witness, rack buttons ignored:** 13 failures, starting with the rack switch. Stopped at a time limit.
 - **Page witness, late structure answer accepted:** fails S2o. This needed both of the page's guards removed; with one left the
