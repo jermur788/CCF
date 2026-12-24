@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 static class LiveMarkingTests
 {
     // Appended after every contract-1 field, in this order. Program.cs checks the full key order with these.
-    public static readonly string[] AddedRackKeys = ["observeOnly", "walk", "objective", "progress", "rivalsOf"];
+    public static readonly string[] AddedRackKeys = ["observeOnly", "walk", "objective", "progress", "rivalsOf", "regeneration"];
     public static readonly string[] AddedTreeKeys = ["form", "candidate"];
 
     private const string Bridge = "unity-bridge/";

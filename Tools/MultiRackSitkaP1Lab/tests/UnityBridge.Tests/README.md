@@ -49,7 +49,7 @@ async function bridge(page) {
   and `approvedFell`. Approving a plan moves its orders from `pendingFell` to `approvedFell`. While
   `workPlanApproved` is true every proposal is refused, so show the marks read-only. Core supplies initial
   posture when decay is off and active standing records when on. Stumps and fallen stems are excluded.
-  Natural regeneration and pending Prune orders are not in the snapshot.
+  Pending Prune orders are not in the snapshot. Natural regeneration is in `regeneration` (below).
 - **stumps** is an optional array after `plantedSaplings` for harvested stems in the same rack and buffer.
   Each entry carries `treeId`, `areaId`, `rackIndex`, `inBuffer`, `xM/yM/zM`, `dbhCm`, `fellYear` and
   `speciesId`. `speciesId` (appended last) comes from the same Core species map as `trees`, so it uses the same
@@ -58,11 +58,13 @@ async function bridge(page) {
   Treat a missing array as empty, and a missing `speciesId` (older servers) as Sitka spruce. These markers
   cannot be selected or marked.
 - **plantedSaplings** (additive, after `trees`; empty when nothing is planted) lists each living planted
-  Sessile oak or European beech juvenile not yet promoted to an adult tree, in the selected rack and the same
-  edge buffer as `trees`. Each item has `id` (Core juvenile ID), `species` (`SessileOak` or `EuropeanBeech`),
+  juvenile not yet promoted to an adult tree, in the selected rack and the same edge buffer as `trees`.
+  Each item has `id` (Core juvenile ID), `species` (`SessileOak`, `EuropeanBeech`, `ScotsPine`, `DownyBirch`
+  or `CommonAlder`; `SitkaSpruce` is reserved, because the engine refuses to plant Sitka spruce),
   `xM`, `zM`, `heightM`, `hasShelter` and `shelterActive`. Core sets the 8-year shelter expiry; an expired
-  shelter keeps `hasShelter` true with `shelterActive` false. Pending planting orders and other planted species
-  are not listed. Every earlier field keeps its name, order and value.
+  shelter keeps `hasShelter` true with `shelterActive` false. Pending planting orders
+  are not listed. A reader must skip a `species` it does not know: a species added to the engine later arrives
+  under its engine ID rather than being left out. Every earlier field keeps its name, order and value.
 - **POST lock** returns a random 256-bit `leaseId`, `expiresAtUtc`, `expiresInSeconds` (60) and
   `heartbeatSeconds` (15). Renew every 15 seconds. The server measures elapsed time monotonically.
   **GET status** exposes only lock state and seconds left. **POST unlock** requires the current ID.
@@ -80,6 +82,25 @@ async function bridge(page) {
 - The limit is **16,384 UTF-8 bytes** (413 above it). A compact 150-item request with 64-digit IDs and
   HabitatTree marks took 15,509 bytes on MA-1 mixed. Measure the encoded body including the fence.
   Split larger sets under one lease and use each reply's fence for the next batch.
+
+- **regeneration** (additive, last member of `rack-snapshot`) is a copy of what the engine holds about young
+  trees and the forest floor. It changes no rule and estimates nothing.
+  - `gridCellM`: ground cell size (2.5).
+  - `cells`: every ground cell of the walked rack only, no buffer. A cell belongs to the rack that contains its
+    centre. Each has `column`, `row`, `centreXM`, `centreZM`, `light` (the engine's Modelled Light Index of the
+    canopy as it is now, not a measured light percentage), `bramble` and `bracken` (cover 0 to 1) and `bands`.
+  - `bands`: each natural Sitka spruce, Sessile oak and European beech band separately, never merged or summed:
+    `speciesId` (engine IDs, as in `trees`), `heightM`, `establishYear`, `originYear`, `abundance` (an abstract
+    amount, not a stem count), `represented` (false for the species' tiny remainder band), and
+    `expectedBrowsedFraction` with `browseAssessmentYear`, both null until the engine has assessed the band.
+  - `naturalPlants`: living natural Scots pine, Downy birch and Common alder, in the rack and the same edge buffer
+    as `trees`: `id`, `speciesId`, `rackIndex`, `inBuffer`, `xM`, `zM`, `heightM`, `establishYear`. None of them is
+    in `plantedSaplings`. Null on the built-in stands, where the engine has no such plants to report; an empty list
+    elsewhere means there are none.
+  - Null always means "the engine has no value", never zero.
+  - **Limits.** One snapshot has no recent height gain, so it cannot show that a band is growing or stalled.
+    Merged bands blur age. **A band or plant missing from a later snapshot has not necessarily died**: becoming a
+    tree also removes it, and one new tree takes matching bands of neighbouring cells with it.
 
 ## Contract 2: live 3D marking (additive)
 
@@ -126,6 +147,12 @@ dotnet build tests/UnityBridge.Tests/UnityBridge.Tests.csproj -c Release
 dotnet run --no-build -c Release --project tests/UnityBridge.Tests
 node tests/quick-mark/quick-mark-api.mjs
 ```
+
+The numbers below are from the first bridge delivery. The suite has grown since; each run prints its own counts.
+`dotnet run ... -- --regeneration` runs only the regeneration and planted species group (`RegenerationTests.cs`).
+The seven Calibration Workbench POSTs are writes, but to the workbench's own stand and casebook. They are registered
+outside the walk lock on purpose, and the suite checks that session, mark, tag, tag/remove and chat/clear leave the
+walked woodland and its lock alone.
 
 - Both Release builds had 0 warnings and 0 errors. Bridge passed 587 checks and Quick-Mark passed 12/12.
   A separate loopback HTTP smoke test exercised all five endpoints and a heartbeat.

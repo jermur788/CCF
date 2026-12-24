@@ -200,6 +200,8 @@ internal sealed partial class PlayerApi
             // Contract 2 members follow every older field, so a contract-1 reader sees the same fields in the same order.
             observeOnly = live.ObserveOnly, walk = live.Walk, objective = live.Objective, progress = live.Progress,
             rivalsOf = RivalsOf(view, index),
+            // Additive and last (MultiApi.UnityBridge.Regeneration.cs): readers that do not know it ignore it.
+            regeneration = RegenerationOf(snapshot, index, bufferM),
         });
     }
 
@@ -324,32 +326,27 @@ internal sealed partial class PlayerApi
         }
     }
 
-    // Living planted Sessile oak and European beech juveniles (not yet promoted to adult trees) in the selected rack
-    // and its edge buffer, with the shelter state Core already derived. The 3D view only draws them.
+    // Living planted juveniles of every species (not yet promoted to adult trees) in the selected rack and its edge buffer,
+    // with the shelter state Core already derived. Core keeps all planted species in this one list and natural plants
+    // elsewhere (see NaturalPlants). The 3D view only draws them.
     private static IEnumerable<object> PlantedSaplings(MultiAreaCompositeUiSnapshot snapshot, int index, double bufferM)
     {
         var ecology = snapshot.Ecology;
         if (ecology is null) yield break;
         var areas = snapshot.View.Areas;
-        var rackOf = areas.Select((area, i) => (area.AreaId, i)).ToDictionary(p => p.AreaId, p => p.i, StringComparer.Ordinal);
+        var rackOf = RackIndexByAreaId(areas);
         // A juvenile can be sheltered again after a shelter expires; any effective shelter wins.
         var shelters = ecology.Shelters.GroupBy(s => s.JuvenileId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Any(s => s.IsEffective), StringComparer.Ordinal);
         foreach (var juvenile in ecology.Planted.OrderBy(j => j.JuvenileId, StringComparer.Ordinal))
         {
             if (!juvenile.Alive || !juvenile.IsActive) continue;
-            string? species = juvenile.SpeciesId switch
-            {
-                Phase2Species.OakId => "SessileOak",
-                Phase2Species.BeechId => "EuropeanBeech",
-                _ => null,
-            };
-            if (species is null || !rackOf.TryGetValue(juvenile.AreaId, out int rack)) continue;
+            int rack = rackOf[juvenile.AreaId];
             if (rack != index && !WithinBuffer(juvenile.XM, juvenile.ZM, areas[index].Polygon, bufferM)) continue;
             bool hasShelter = shelters.TryGetValue(juvenile.JuvenileId, out bool active);
             yield return new
             {
-                id = juvenile.JuvenileId, species, xM = juvenile.XM, zM = juvenile.ZM, heightM = juvenile.HeightM,
+                id = juvenile.JuvenileId, species = PlantedSpeciesName(juvenile.SpeciesId), xM = juvenile.XM, zM = juvenile.ZM, heightM = juvenile.HeightM,
                 hasShelter, shelterActive = hasShelter && active,
             };
         }

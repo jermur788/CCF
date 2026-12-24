@@ -79,6 +79,53 @@ sealed class Harness : IDisposable
         }
     }
 
+    private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    private object LiveSession()
+    {
+        var host = typeof(PlayerApi).GetField("multiHost", Hidden)!.GetValue(api)!;
+        var current = host.GetType().GetProperty("Current", Hidden)!.GetValue(host)!;
+        return current.GetType().GetProperty("Session")!.GetValue(current)!;
+    }
+
+    // The engine's own committed state, read past every bridge and page DTO, so a test compares the wire with the source.
+    // Light is the canopy report of the current trees. Recruits include dead and promoted plants.
+    public JsonNode EngineRegeneration()
+    {
+        var session = LiveSession();
+        var root = session.GetType().GetField("root", Hidden)!.GetValue(session)!;
+        object? Of(object? owner, string name) => owner?.GetType().GetProperty(name)!.GetValue(owner);
+        var canopy = session.GetType().GetMethod("ReadCanopyLight", Hidden | BindingFlags.Public, [typeof(double)])!.Invoke(session, [2.5]);
+        return JsonSerializer.SerializeToNode(new
+        {
+            canopy = Of(canopy, "Areas"), sitka = Of(Of(root, "Stage5"), "Areas"), broadleaf = Of(Of(root, "Phase2"), "Areas"),
+            planted = Of(Of(root, "Phase2"), "Juveniles"),
+            pine = Of(Of(root, "ScotsPine"), "Recruits"), birchAlder = Of(Of(root, "BirchAlder"), "Recruits"),
+        }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })!;
+    }
+
+    // Put a copy of a planted juvenile into the engine under another species. No command can plant Sitka spruce or a species
+    // the bridge has never heard of, and the snapshot must still not drop one.
+    public void CopyPlantedAs(string juvenileId, string newId, string speciesId)
+    {
+        static object With(object record, params (string Name, object Value)[] changes)
+        {
+            var copy = record.GetType().GetMethod("<Clone>$")!.Invoke(record, null)!;
+            foreach (var (name, value) in changes) copy.GetType().GetProperty(name)!.SetValue(copy, value);
+            return copy;
+        }
+        var session = LiveSession();
+        var field = session.GetType().GetField("root", Hidden)!;
+        var root = field.GetValue(session)!;
+        var phase2 = root.GetType().GetProperty("Phase2")!.GetValue(root)!;
+        var juveniles = ((IEnumerable)phase2.GetType().GetProperty("Juveniles")!.GetValue(phase2)!).Cast<object>().ToList();
+        var original = juveniles.Single(j => (string)j.GetType().GetProperty("JuvenileId")!.GetValue(j)! == juvenileId);
+        juveniles.Add(With(original, ("JuvenileId", newId), ("SpeciesId", speciesId)));
+        var next = Array.CreateInstance(original.GetType(), juveniles.Count);
+        for (int i = 0; i < juveniles.Count; i++) next.SetValue(juveniles[i], i);
+        field.SetValue(session, With(root, ("Phase2", With(phase2, ("Juveniles", next)))));
+    }
+
     // The Save route always writes Save v3 for this built-in stand. Write the live session as frozen Save v2 directly into
     // a slot, exactly as an older build left it, so the ordinary Load route can restore it.
     public void WriteSaveV2(string slot, string label)

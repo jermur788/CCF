@@ -1,8 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-using (var standHarness = new Harness()) await ScenarioOneApiTests.Run(standHarness);
+if (args is not ["--regeneration"])
+    using (var standHarness = new Harness()) await ScenarioOneApiTests.Run(standHarness);
 if (args is ["--stand"]) return;
+using (var regenerationHarness = new Harness()) await RegenerationTests.Run(regenerationHarness);
+if (args is ["--regeneration"]) return;
 using (var mapHarness = new Harness()) await RackMapSummaryTests.Run(mapHarness);
 using (var stumpHarness = new Harness()) await StumpSpeciesTests.Run(stumpHarness);
 using (var saveHarness = new Harness()) await SaveSlotGuardTests.Run(saveHarness);
@@ -147,18 +150,36 @@ var writes = shared.Concat(shared.Concat(new[] { "save", "load", "saves/recover"
     "economy/disposition", "woodland/new", "woodland/inspection/load", "woodland/inspection/exit",
     "extend-treatment/accept", "quick-mark/stage", "extraction-rack/stage", "extraction-rack/return-to-draft",
     "extraction-rack/return-orders" }).Select(p => "multi/" + p)).ToArray();
-Check(h.Posts().Order().SequenceEqual(reads.Concat(writes).Concat([acquire, release, submit, walk, cancel]).Order()), "registered POST inventory");
+// The Calibration Workbench POSTs do write, but only to the workbench's own in-memory stand and casebook. PlayerApi
+// registers them after the walk lock wrapper on purpose, so the lock does not refuse them. The check after
+// the guard loop proves that they leave the walked woodland alone.
+var workbench = new[] { "session", "mark", "tag", "tag/remove", "casebook", "chat", "chat/clear" }
+    .Select(p => "calibration/" + p).ToArray();
+string[] inventory = [.. reads, .. writes, .. workbench, acquire, release, submit, walk, cancel];
+Check(h.Posts().Order().SequenceEqual(inventory.Order()), "registered POST inventory: not listed here [" +
+    string.Join(", ", h.Posts().Except(inventory)) + "], listed but not registered [" + string.Join(", ", inventory.Except(h.Posts())) + "]");
 foreach (string path in writes)
 {
     var refusal = await h.Call(path, "{", 409);
     Check(Code(refusal) == "UnityBridgeLocked" && JsonNode.DeepEquals(refusal["error"], refusal["refusal"]) &&
         refusal["error"]!["message"]!.ToString().Contains("3D view"), "guard " + path);
 }
-foreach (string path in reads) await h.Call(path, "{", 400);
+foreach (string path in reads.Concat(workbench)) await h.Call(path, "{", 400);
+var walkedWoodland = await h.Call("multi/view");
+var walkedRack = await h.Call(snapshot + "0");
+await h.Call("calibration/session", new { standId = (await h.Call("calibration/stands"))["stands"]![0]!["id"] });
+var benchTree = (await h.Call("calibration/state"))["snapshot"]!["trees"]!.AsArray()[0]!["treeId"];
+await h.Call("calibration/mark", new { action = "crop", treeId = benchTree });
+await h.Call("calibration/tag", new { treeId = benchTree, tag = "should-be-crop" });
+await h.Call("calibration/tag/remove", new { number = 1 });
+await h.Call("calibration/chat/clear", new { });
+Check((int)(await h.Call("calibration/state"))["snapshot"]!["cropMarkCount"]! == 1 &&
+    JsonNode.DeepEquals(walkedWoodland, await h.Call("multi/view")) && JsonNode.DeepEquals(walkedRack, await h.Call(snapshot + "0")) &&
+    (bool)(await h.Call(status))["locked"]!, "workbench writes during a walk change neither the walked woodland nor its lock");
 await h.Call(release, new { leaseId });
 Check((string?)(await h.Call(cancel, new { walkId = opening["walkId"] }))["state"] == "returned", "unlock wins");
 foreach (string path in writes) await h.Call(path, "{", 400);
-Console.WriteLine($"PASS {writes.Length} writer guards, {reads.Length} read POSTs and {h.Posts().Count()} registered POSTs");
+Console.WriteLine($"PASS {writes.Length} writer guards, {reads.Length} read POSTs, {workbench.Length} separate workbench POSTs and {h.Posts().Count()} registered POSTs");
 
 var writer = new PausedBody(new { fence, areaId = "MA-A", treeId = d });
 var writing = h.Call("multi/crop/mark", writer);
