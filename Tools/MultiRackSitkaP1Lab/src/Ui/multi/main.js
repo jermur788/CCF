@@ -8,6 +8,7 @@ import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, isPaneSwitchKey, keepsTabForTyping, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
 import { advanceYearLabel, askRackChoice, returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, returnRackOrders, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
 import { CHOICES_RESET_BY_LOAD_TEXT, askLoad, askRecover, choicesResetByLoad, endChoicesResetByLoad, jsonCall, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
+import { openSurveyUpload, wireSurveyUpload } from './dialogs/survey-upload.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
 import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openDemo1Builder, openWoodlandDialog } from './dialogs/woodland.js';
 import { closeExplain, el, explainTriggerNode, fill, fixed, initExplainPopover, isExplainOpen, label, pair, plural, svg } from './dom.js';
@@ -2090,6 +2091,10 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   function onStartInspect() {
     inspectionFromBlankStart = !state.woodlandChosen;
     openInspectionDialog();
+  }
+  function onStartSurveyUpload() {
+    inspectionFromBlankStart = !state.woodlandChosen;
+    openSurveyUpload();
   }
   function afterInspectionExit() {
     if (!inspectionFromBlankStart) return false;
@@ -4176,8 +4181,11 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     byId('start-settings-back').addEventListener('click', () => showStartPage('main'));
     byId('start-shortcuts').addEventListener('click', openShortcutsDialog);
     byId('start-inspect').addEventListener('click', onStartInspect);
+    byId('start-survey-upload').addEventListener('click', onStartSurveyUpload);
     byId('start-economy').addEventListener('click', openEconomyToggleDialog);
-    byId('inspect-dialog').addEventListener('close', () => { if (!state.inspection) inspectionFromBlankStart = false; });
+    for (const id of ['inspect-dialog', 'survey-upload-dialog']) {
+      byId(id).addEventListener('close', () => { if (!state.inspection) inspectionFromBlankStart = false; });
+    }
     hooks.afterInspectionExit = afterInspectionExit;
     byId('start-resume').addEventListener('click', () => closeStartMenu(true));
     byId('start-quit').addEventListener('click', onQuitClick);
@@ -4457,6 +4465,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     byId('woodland-confirm-cancel').addEventListener('click', onWoodlandCancelDiscard);
     wireInspection();
     byId('inspect-dialog').addEventListener('close', returnFocus);
+    wireSurveyUpload();
+    byId('survey-upload-dialog').addEventListener('close', returnFocus);
     byId('mode-tree').addEventListener('click', () => setMapMode('tree', true));
     byId('mode-cell').addEventListener('click', () => setMapMode('cell', true));
     byId('mode-plant').addEventListener('click', () => setMapMode('plant', true));
