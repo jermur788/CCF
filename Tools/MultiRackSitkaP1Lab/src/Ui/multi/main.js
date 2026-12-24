@@ -7,7 +7,7 @@ import { initWalk } from './walk.js';
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, isPaneSwitchKey, keepsTabForTyping, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
 import { advanceYearLabel, askRackChoice, returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, returnRackOrders, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
-import { CHOICES_RESET_BY_LOAD_TEXT, askLoad, askRecover, choicesResetByLoad, endChoicesResetByLoad, jsonCall, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
+import { CHOICES_RESET_BY_LOAD_TEXT, askLoad, askRecover, choicesResetByLoad, endChoicesResetByLoad, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { forgetSurveyFile, openSurveyUpload, wireSurveyUpload } from './dialogs/survey-upload.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
 import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openDemo1Builder, openWoodlandDialog } from './dialogs/woodland.js';
@@ -33,7 +33,7 @@ import { openingReadSettled } from './intro/intro.js';
 import { hideLoadingScreen, loadingScreenShown, showLoadingScreen } from './intro/intro.js';
 import { useQuoteBank } from './intro/intro.js';
 import { FORESTRY_QUOTES } from './forestry-quotes.js';
-import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, scenarioWalkStage, openingWalkPending, restartScenarioOne, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape, tutorialRack1Half } from './tutorial/runner.js';
+import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, scenarioWalkStage, openingWalkPending, restartScenarioOne, resumePausedStageFour, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape, tutorialRack1Half } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, readAutoSwitchToFell, saveAutoSwitchToFell, saveSetting } from './store.js';
 import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, isScenarioTwoWoodland, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
 
@@ -1677,7 +1677,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (!state.woodlandChosen && !resumeChecked) {
       resumeChecked = true;
       if (state.recipe || state.hasUnsavedProgress === true || state.view.source.ecologicalYear > 0) state.woodlandChosen = true;
-      checkStaleScenarioOne(!state.woodlandChosen);
+      if (state.woodlandChosen || menuWait?.button === 'saves-open') queueMicrotask(finishMenuWait);
+      if (!state.woodlandChosen) checkStaleScenarioOne();
     }
     if (state.inspection) noteWhatIsBehindSurvey();
   }
@@ -1809,7 +1810,14 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   function renderStartDemo1() {
     const s1 = scenarioOneMenuState();
     const title = byId('start-guided-title'), sub = byId('start-guided-sub');
-    const subText = s1.mode === 'continue' && scenarioOneNeedsLoad() ? s1.sub.replace(/ · .*$/, '') + ' · Load your saved woodland to continue' : s1.sub;
+    let subText = s1.sub;
+    if (s1.mode === 'continue' && !state.woodlandChosen) {
+      if (menuWait?.button === 'start-guided') subText = menuWait.message;
+      else if (staleNeedsLoad) subText = s1.sub.replace(/ · .*$/, '') + ' · Load your saved woodland to continue';
+    }
+    const loadSub = byId('saves-open').querySelector('.start-tile-sub');
+    const loadText = menuWait?.button === 'saves-open' ? menuWait.message : 'Open or save your woodlands';
+    if (loadSub && loadSub.textContent !== loadText) loadSub.textContent = loadText;
     if (title && title.textContent !== s1.title) title.textContent = s1.title;
     if (sub && sub.textContent !== subText) sub.textContent = subText;
     byId('start-guided').setAttribute('data-scenario-one', s1.mode);
@@ -1840,6 +1848,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const menu = byId('start-menu');
     if (menu.hidden) return false;
     cancelQuitCheck();
+    cancelMenuWait();
     menu.hidden = true;
     setStartMenuCovered(false);
     const opener = startMenuOpener;
@@ -1869,8 +1878,16 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   }
   async function onScenarioOneClick() {
     if (scenarioOneMenuState().mode === 'continue') {
-      if (scenarioOneNeedsLoad()) openSaves();
-      else onStartChoice('guided');
+      if (!state.view) waitForMenuRead('start-guided');
+      else if (state.woodlandChosen) onStartChoice('guided');
+      else if (staleNeedsLoad) {
+        const resets = state.sessionResets;
+        // Only Continue followed by a successful Load asks to resume a paused lesson.
+        byId('saves-dialog').addEventListener('close', () => {
+          if (state.sessionResets !== resets && state.scenarioOneWoodland) resumePausedStageFour();
+        }, { once: true });
+        openSaveList();
+      } else waitForMenuRead('start-guided');
       return;
     }
     const discard = scenarioOneBeginDiscard();
@@ -1998,26 +2015,88 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (restart) openBriefing({ restart: true, discardConfirmed: true });
   }
 
-  // No phantom Continue: checked once, on the page's first woodland read (updateWoodlandChosen). Only the saved games list
-  // is read; an unreadable list leaves the progress alone.
-  let staleChecked = false;
+  // The press expires separately from the read. A late reply can refresh the menu, but
+  // only a current press may open anything (and a different menu choice cancels it).
+  let menuWait = null;
+  let savesCheck = null;
   let staleNeedsLoad = false;
-  function scenarioOneNeedsLoad() {
-    return staleNeedsLoad && !state.woodlandChosen && scenarioOneMenuState().mode === 'continue';
+  function cancelMenuWait() {
+    if (!menuWait) return;
+    window.clearTimeout(menuWait.timer);
+    menuWait = null;
+    renderStartDemo1();
   }
-  async function checkStaleScenarioOne(startedFresh) {
-    if (staleChecked) return;
-    staleChecked = true;
-    if (!startedFresh || scenarioOneMenuState().mode !== 'continue') return;
-    const outcome = await jsonCall('api/multi/saves', 'GET');
-    const slots = outcome.kind === 'ok' && outcome.payload && Array.isArray(outcome.payload.slots) ? outcome.payload.slots : null;
+  function finishMenuWait() {
+    const button = menuWait?.timer ? menuWait.button : null;
+    cancelMenuWait();
+    if (!button || !isStartMenuOpen()) return;
+    if (button === 'saves-open') openSaveList();
+    else onScenarioOneClick(); // no saves may have changed Continue to Start
+  }
+  function stopWaiting(message) {
+    if (!menuWait) return;
+    window.clearTimeout(menuWait.timer);
+    menuWait.timer = null;
+    menuWait.message = message;
+    renderStartDemo1();
+    announce(message);
+  }
+  function waitForMenuRead(button) {
+    if (menuWait?.timer) return;
+    const message = state.view ? 'Checking for saved woodlands…' : 'Checking the woodland…';
+    const timer = window.setTimeout(() => stopWaiting(state.view
+      ? 'Still checking saved woodlands. Press Continue to keep waiting.'
+      : 'Still reading the woodland. Try again or reload the page.'), 10000);
+    menuWait = { button, timer, message };
+    renderStartDemo1();
+    announce(message);
+    if (state.view) checkStaleScenarioOne();
+    else if (!state.busy) readOpeningWoodland();
+  }
+  async function readOpeningWoodland() {
+    await reread(false);
+    if (!state.view) stopWaiting('Could not read the woodland. Try again.');
+  }
+  async function openSaveList() {
+    // Without a view Load has no command fence, so recover the woodland first.
+    if (!state.view) { waitForMenuRead('saves-open'); return; }
+    const opening = openSaves();
+    const status = byId('saves-status');
+    const message = 'Checking saved woodlands…';
+    status.textContent = message;
+    await opening;
+    if (status.textContent === message) status.textContent = '';
+  }
+  async function checkStaleScenarioOne() {
+    if (scenarioOneMenuState().mode !== 'continue') return;
+    // Join a slow check across successive presses. Only an explicit retry after a minute
+    // replaces an unanswered request. Abort it so retries cannot accumulate open reads.
+    if (savesCheck && performance.now() - savesCheck.started < 60000) return;
+    savesCheck?.controller.abort();
+    const request = { controller: new AbortController(), started: performance.now() };
+    savesCheck = request;
+    let slots = null;
+    try {
+      const response = await fetch('api/multi/saves', { cache: 'no-store', credentials: 'omit',
+        redirect: 'error', signal: request.controller.signal });
+      const payload = await response.json();
+      if (payload?.refusal?.code === 'UnityBridgeLocked') hooks.checkWalk?.();
+      if (response.ok && !payload?.refusal) slots = payload?.slots;
+    } catch { /* An unreadable list must never clear progress. */ }
+    if (savesCheck !== request) return;
+    savesCheck = null;
+    if (!Array.isArray(slots)) {
+      stopWaiting('Could not check saved woodlands. Try Continue again or choose Load / Continue Save.');
+      return;
+    }
     // Repair round 1 (N2): only a save that can be loaded (or recovered from its backup) can continue anything, so corrupt,
     // incompatible and missing entries do not count. The list does not say which woodland a save holds, so a loadable
     // Woodland Builder save still counts; Continue then opens the saved games and the player chooses.
-    const usable = slots ? slots.filter((slot) => slot && (slot.canLoad === true || slot.recoverable === true)).length : NaN;
+    const usable = slots.filter((slot) => slot && (slot.canLoad === true || slot.recoverable === true)).length;
     const verdict = settleStaleScenarioOne({ startedFresh: !state.woodlandChosen, savedGameCount: usable });
     staleNeedsLoad = verdict === 'load';
     renderStartDemo1();
+    finishMenuWait();
   }
 
   // ---- The loading screen (#opening-veil, drawn by intro/intro.js) ------------------------------------------------------
@@ -3698,6 +3777,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   }
 
   function openShortcutsDialog() {
+    cancelMenuWait();
     const dlg = byId('shortcuts-dialog');
     if (!dlg) return;
     if (dlg.open) {
@@ -4199,6 +4279,10 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     hooks.onBuilderUnlockChanged = renderStartDemo1;
     if (document.body) document.body.setAttribute('data-scope', isDemo1Scope() ? 'demo1' : 'scenario-2');
     byId('menu-open').addEventListener('click', openStartMenu);
+    byId('start-menu').addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (button && button.id !== menuWait?.button) cancelMenuWait();
+    }, true);
     byId('start-guided').addEventListener('click', onScenarioOneClick);
     byId('start-scenario-two').addEventListener('click', onScenarioTwoClick);
     wireExtractionRack();
@@ -4575,7 +4659,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       refreshStructure();
       byId('structure-heading').focus();
     });
-    byId('saves-open').addEventListener('click', openSaves);
+    byId('saves-open').addEventListener('click', openSaveList);
     byId('saves-close').addEventListener('click', () => byId('saves-dialog').close());
     byId('saves-dialog').addEventListener('close', () => {
       byId('load-confirm').hidden = true;
@@ -4824,5 +4908,5 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   // the fallback system fonts at once, and stays so if a face fails to load.
   ensureBundledFonts();
   // Ask whether a survey inspection is open only after the boot read, so the stand/view boot order is unchanged.
-  reread(false).finally(() => { startupPending = false; openingReadSettled(); }).then(restoreInspection)
+  readOpeningWoodland().finally(() => { startupPending = false; openingReadSettled(); }).then(restoreInspection)
     .finally(() => { woodlandBeforeReload = null; }).then(() => hooks.checkWalk());
