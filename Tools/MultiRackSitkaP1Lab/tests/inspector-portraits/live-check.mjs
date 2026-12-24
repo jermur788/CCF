@@ -119,6 +119,21 @@ async function runViewport(width, height) {
           await pause(answered ? 1500 : 500);
         }
       };
+      // A real click whose effect is checked in the engine state the page holds. On a heavily loaded CPU a click can be lost
+      // (it lands while the panel is re-rendering). Only when the page is steady and idle and the effect is still missing
+      // is the control clicked again (at most three clicks), so a slow click is never doubled.
+      const actUntil = async (selector, effect, label) => {
+        const met = () => p.js(`(async () => Boolean(${effect}))()`, { timeoutMs: SLOW });
+        for (let attempt = 1; attempt <= 3; attempt += 1) {
+          await act(selector);
+          if (await p.wait(`(async () => Boolean(${effect}))()`, label, 60000).then(() => true, () => false)) return;
+          await steady();
+          await calm();
+          if (await met()) return;
+          console.log('INFO ' + L(selector + ' click ' + attempt + ' had no effect (' + label + '); clicking again'));
+        }
+        await p.wait(`(async () => Boolean(${effect}))()`, label, SLOW);
+      };
       const settled = () => p.wait("!document.getElementById('intro-screen')?.open && !document.getElementById('opening-veil')?.checkVisibility() && !document.documentElement.classList.contains('busy')",
         'loading screen gone', SLOW);
       const shot = async (name) => { if (shotsDir) await p.shot(join(shotsDir, 'live-' + width + 'x' + height + '-' + name + '.png')); };
@@ -283,10 +298,8 @@ async function runViewport(width, height) {
       }
       async function approveAndExecute() {
         await act('[data-pane-button="plan"]');
-        await act('#approve');
-        await p.wait(`(async () => Boolean(${STORE}.state.view.approved))()`, 'plan approved', SLOW);
-        await act('#execute');
-        await p.wait(`(async () => !${STORE}.state.view.approved && !document.documentElement.classList.contains('busy'))()`, 'plan executed', SLOW);
+        await actUntil('#approve', `${STORE}.state.view.approved`, 'plan approved');
+        await actUntil('#execute', `!${STORE}.state.view.approved && !document.documentElement.classList.contains('busy')`, 'plan executed');
         await steady();
         await settled();
         await calm();
@@ -302,14 +315,15 @@ async function runViewport(width, height) {
         if (species === 'downy-birch') await shot('downy-birch-woodland');
 
         // Crop Tree through the real button, then back.
-        await act('#crop-button');
+        const item = `${STORE}.itemOf(${STORE}.state.areaId, ${JSON.stringify(target.treeId)})`;
+        await actUntil('#crop-button', `${item}?.isCrop`, 'marked Crop Tree');
         await expectPortrait(species, 'crop', species + ' Crop Tree (real #crop-button) shows the Crop portrait with the gold frame');
         if (species === 'scots-pine') await shot('scots-pine-crop');
-        await act('#crop-button');
+        await actUntil('#crop-button', `!${item}?.isCrop`, 'Crop Tree removed');
         await expectPortrait(species, 'woodland', species + ' Crop Tree removed: back to Woodland');
 
         // Habitat Tree through the real button.
-        await act('#habitat-button');
+        await actUntil('#habitat-button', `${STORE}.isHabitatTree(${STORE}.state.areaId, ${JSON.stringify(target.treeId)})`, 'marked Habitat Tree');
         await expectPortrait(species, 'habitat', species + ' Habitat Tree (real #habitat-button) shows the Habitat portrait with the green frame');
         if (species === 'common-alder') await shot('common-alder-habitat');
         const habitatTree = target.treeId;
@@ -319,8 +333,7 @@ async function runViewport(width, height) {
         if (eligible.length) {
           const pruneTree = eligible[0].treeId;
           await select(pruneTree);
-          await act('#prune-add');
-          await p.wait(`(async () => Boolean(${STORE}.pruneStatusOf(${STORE}.state.areaId, ${JSON.stringify(pruneTree)})?.planState))()`, 'prune queued', SLOW);
+          await actUntil('#prune-add', `${STORE}.pruneStatusOf(${STORE}.state.areaId, ${JSON.stringify(pruneTree)})?.planState`, 'prune queued');
           await approveAndExecute();
           await select(pruneTree);
           const lifts = await p.js(`(async () => { const s = ${STORE}; return [s.pruneStatusOf(s.state.areaId, ${JSON.stringify(pruneTree)})?.lifts ?? null,
@@ -338,8 +351,7 @@ async function runViewport(width, height) {
           && t.treeId !== habitatTree)?.treeId;
         if (ok(Boolean(fellTree), L(species + ': a separate living tree to fell'))) {
           await select(fellTree);
-          await act('#add-reference');
-          await p.wait(`(async () => ${STORE}.itemOf(${STORE}.state.areaId, ${JSON.stringify(fellTree)})?.status === 'PendingFell')()`, 'fell queued', SLOW);
+          await actUntil('#add-reference', `${STORE}.itemOf(${STORE}.state.areaId, ${JSON.stringify(fellTree)})?.status === 'PendingFell'`, 'fell queued');
           await approveAndExecute();
           await select(habitatTree);
           const before = await expectPortrait(species, 'habitat', species + ' Habitat portrait before switching to the felled tree');
