@@ -87,9 +87,10 @@ test('item 5: overhead field tags have one compact size and no collision displac
 });
 
 test('item 6: Stand Inspection removed from Stage 1; Rack 1 continues in the walk or 2.5D', () => {
-  assert.equal(LESSON.steps.length, 11);
+  // 7ae5b06a1 brought back rack1-framework (the map half); 852f60af6 added overhead-scan after the walk half.
+  assert.equal(LESSON.steps.length, 13);
   assert.deepEqual(LESSON.steps.map((s) => s.id), ['stand-metrics', 'crop', 'mark', 'habitat',
-    'walk-mark', 'draft-review', 'rack2-thinning', 'thinning-execute', 'advance1', 'historyOpen', 'growthResponse']);
+    'rack1-framework', 'walk-mark', 'overhead-scan', 'draft-review', 'rack2-thinning', 'thinning-execute', 'advance1', 'historyOpen', 'growthResponse']);
   assert.ok(LESSON.steps.every((s) => !s.holdInspection && !s.ringLegend && !JSON.stringify(s.check || {}).includes('standInspectionOpened')));
   assert.doesNotMatch(JSON.stringify(LESSON), /Visit your Habitat Tree|Return to Overhead|visit it in Stand Inspection/);
   assert.match(step('walk-mark').overhead.how, /Overhead/);
@@ -97,8 +98,9 @@ test('item 6: Stand Inspection removed from Stage 1; Rack 1 continues in the wal
 });
 
 test('item 7 + amendment: one Option 1 fast-rhythm block, actions first, single 1–5 pill, no inline styles', () => {
-  assert.equal(LESSON.steps.filter((s) => s.fastRhythm || s.overhead?.fastRhythm).length, 1);
-  assert.equal(step('walk-mark').overhead.fastRhythm, FAST_RHYTHM);
+  // 7ae5b06a1 moved the block from the walk step's map fallback to the map half of Rack 1.
+  assert.equal(LESSON.steps.flatMap((s) => [s, s.overhead, s.afterWalk]).filter((card) => card?.fastRhythm).length, 1);
+  assert.equal(step('rack1-framework').fastRhythm, FAST_RHYTHM);
   assert.deepEqual(FAST_RHYTHM.rows.map((r) => [r.action, r.keys]), [
     ['Step to next candidate', ['Tab']], ['Retain as Crop Tree', ['C', 'or', 'right-click']],
     ['Pick rivals to fell', ['1–5']], ['Add rivals to draft Work Plan', ['Spacebar']]]);

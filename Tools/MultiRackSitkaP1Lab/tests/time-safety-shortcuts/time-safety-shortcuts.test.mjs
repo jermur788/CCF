@@ -353,7 +353,11 @@ check('T02 Scenario 1 teaches 1-5 as ticks only, Shift + 1-5 as lenses, Q / E fo
   assert.match(rows.get('Shift + 1 – 2'), /Switch lens/);
   assert.doesNotMatch(fast.how, /otherwise they switch lens/);
   assert.equal(step(STAGE_2, 'mark'), undefined, 'Stage 2 has no separate marking step');
-  assert.match(step(STAGE_1, 'camera').how, /Press Q or E \(or \[ and \]\)/);
+  // e1c8f8ccd removed Stage 1's camera step. Q / E is taught by the controls lesson, the ? card and Stage 2's marking step.
+  assert.equal(step(STAGE_1, 'camera'), undefined);
+  assert.match(step(CONTROLS, 'select-rack').how, /press Q and E to step between racks/);
+  assert.equal(rows.get('Q / E'), 'Focus the previous / next rack ([ and ] do the same).');
+  assert.match(step(STAGE_2, 'wave2').how, /Press Q or E to switch racks\./);
   const s1 = curriculum.LESSONS.filter((lesson) => lesson.scenarioId === 'scenario-1');
   assert.deepEqual(s1.map((lesson) => lesson.stage), [1, 2, 3, 4, 5], 'the 5-stage Scenario 1 arc is intact');
   assert.equal(curriculum.SCENARIOS[0].scenarioId, 'scenario-1');
@@ -388,7 +392,9 @@ check('T03 "Just show me the controls" names the locked keys and the right-click
 check('T04 no player-facing tutorial copy keeps a stale key (H History, W Work Plan, E pan, bare-number lens, flat 2D)', () => {
   const lessonText = curriculum.LESSONS.flatMap((lesson) => [lesson.title, lesson.blurb, lesson.intro,
     ...(lesson.steps || []).flatMap((s) => [s.prompt, s.note, s.how, s.why])]).filter(Boolean).join('\n');
-  const stale = [/press H\b(?! or click Designate as Habitat Tree)/i, /\bH\b (opens|toggles|for) (the )?(Woodland )?History/i, /History \(H\)/, /press W\b/i, /\bW\b (opens|for) (the )?Work Plan/i,
+  // 303bed0c1 reworded the one Habitat instruction, so H is allowed only straight after the Designate button's name.
+  assert.match(step(STAGE_1, 'habitat').note, /choose Designate as Habitat Tree or press H\./);
+  const stale = [/(?<!Designate as Habitat Tree or )press H\b/i, /\bH\b (opens|toggles|for) (the )?(Woodland )?History/i, /History \(H\)/, /press W\b/i, /\bW\b (opens|for) (the )?Work Plan/i,
     /Work Plan \(W\)/, /W, N, S and E/, /\bE\b (pans|for) east/i, /or press [1-5]\b(?! to 5)/, /press [1-5] while/, /otherwise they switch lens/,
     /flat 2D|2D map|switch to 2D/i, /\[ or \]/];
   for (const pattern of stale) assert.ok(!pattern.test(lessonText), 'stale copy matches ' + pattern);

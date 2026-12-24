@@ -764,6 +764,64 @@ async function startRunner(label, stored) {
 }
 
 {
+  // Round 3 review notes R-01 and R-03: after "Check my marks", the card text and the pins follow marks that are undone or
+  // changed later, the map is not moved again, and the text never promises pins when the stand view cannot be drawn.
+  const lessonId = STAGE_1.lessonId;
+  const stored = { ...oldShape, activeLessonId: lessonId, lessons: {
+    [lessonId]: { completedStepIds: [], activeStepId: 'stand-metrics', completed: false, baselines: {}, thenSnapshot: null } } };
+  const ctx = await startRunner('mark-check-follows-marks', stored);
+  const tree = (treeId, zm) => ({ treeId, isLiving: true, xm: 1, zm });
+  const rack1 = ({ crop = [], rivals = [] }) => ({
+    areas: [{ areaId: 'MA-A', cropTreeIds: crop, habitatTreeIds: [], trees: [tree('MA-A-0099', 30), tree('MA-A-0093', 31)] },
+      { areaId: 'MA-B', cropTreeIds: [], trees: [] }],
+    pending: rivals.map((treeId) => ({ areaId: 'MA-A', treeId, kind: 'Fell' })),
+  });
+  const focused = [];
+  const before = { lastWalkReturn: hooks.lastWalkReturn, focusMarkCheck: hooks.focusMarkCheck };
+  hooks.lastWalkReturn = () => ({ sessionId: 's-now', rackIndex: 0, outcome: 'returned', changes: [
+    { treeId: 'MA-A-0099', before: null, after: 'CropTree' }, { treeId: 'MA-A-0093', before: null, after: 'PendingFell' }] });
+  hooks.focusMarkCheck = (marks) => focused.push(marks.map((mark) => mark.treeId));
+  const card = () => ctx.nodes.get('learn-step');
+  const checkText = () => findAll(card(), (node) => node.hasAttribute('data-tutorial-mark-check')).map(textOf).join('|');
+  const pins = () => (state.markCheck ? state.markCheck.marks.map((mark) => mark.treeId + ':' + mark.mark) : null);
+  const redraw = (marks) => { ctx.viewOver = rack1(marks); ctx.render(0); ctx.flush(); };
+  state.markCheck = null;
+  redraw({ crop: ['MA-A-0099'], rivals: ['MA-A-0093'] });
+  assert.equal(ctx.stepOnCard(), 'stand-metrics');
+  const button = findAll(card(), (node) => node.getAttribute('id') === 'tutorial-continue')[0];
+  assert.ok(button.hasAttribute('data-tutorial-check-marks'));
+  button.listeners.get('click').forEach((click) => click());
+  ctx.render(0);
+  ctx.flush();
+  const both = CHROME.markCheckWalk(2, 'R1-99 (Crop Tree), R1-93 (rival to fell)');
+  assert.match(both, /They are pinned on the map, and still only a draft\.$/);
+  assert.equal(checkText(), both);
+  assert.deepEqual(pins(), ['MA-A-0099:CropTree', 'MA-A-0093:PendingFell']);
+  assert.deepEqual(focused, [['MA-A-0099', 'MA-A-0093']]);
+
+  redraw({ crop: ['MA-A-0099'] });
+  assert.equal(checkText(), CHROME.markCheckWalk(1, 'R1-99 (Crop Tree)') + ' ' + CHROME.markCheckUndone(1), 'R-01: the card follows an undone mark');
+  assert.deepEqual(pins(), ['MA-A-0099:CropTree'], 'R-01: the pin of an undone mark goes');
+  redraw({});
+  assert.equal(checkText(), CHROME.markCheckAllUndone(2));
+  assert.equal(pins(), null, 'R-01: no pin is left when every mark is gone');
+  redraw({ crop: ['MA-A-0099'], rivals: ['MA-A-0093'] });
+  assert.equal(checkText(), both);
+  assert.deepEqual(pins(), ['MA-A-0099:CropTree', 'MA-A-0093:PendingFell']);
+  assert.equal(focused.length, 1, 'R-01: following the marks never moves the map again');
+
+  document.querySelector = (selector) => (selector === '#view25d-notice:not([hidden])' ? new FakeNode('div') : null);
+  redraw({ crop: ['MA-A-0099'], rivals: ['MA-A-0093'] });
+  assert.equal(checkText(), 'Checked the 2 marks that came back from your 3D walk: R1-99 (Crop Tree), R1-93 (rival to fell). ' +
+    'They are still only a draft. The map can’t be shown here, so nothing is pinned.', 'R-03: no pins are promised without a map');
+  assert.equal(CHROME.markCheckRack(1, 'R1-99 (Crop Tree)', false), 'No 3D walk came back in this woodland, so these are the draft marks ' +
+    'in Rack 1 now: R1-99 (Crop Tree). The map can’t be shown here, so nothing is pinned.');
+  Object.assign(hooks, before);
+  state.markCheck = null;
+  ok('Check my marks: the card and pins follow later changes (R-01) and promise no pins without a map (R-03)');
+}
+
+{
   // A player mid-way through the OLD Chapter 1 (removed step ids, stale active step) opens the new build.
   const ctx = await startRunner('stale', oldShape);
   ctx.render(0);

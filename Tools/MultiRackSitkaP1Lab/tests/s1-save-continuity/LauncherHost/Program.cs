@@ -6,10 +6,16 @@ using System.Text.Json.Nodes;
 
 // Desktop stand-in for the save continuity driver. Arguments: <install folder> <data folder>.
 // The driver prepares install/Server (a copy of the Release UI output and fixtures/derived) and install/UnityPlayer/CCF.exe
-// (a scripted player). Each stdin line is one JSON request {id, op, ...}; each reply is one stdout line {id, ok, ...}.
+// (a scripted player: a small script on Linux, and on Windows a copy of this program, see PlayWalk). Each stdin line is one JSON request {id, op, ...}; each reply is one stdout line {id, ok, ...}.
 // Walk lifecycle events are stdout lines {event, ...}. The host never prints a session address except in the start reply,
 // which only the driver reads.
-if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
+if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+if (OperatingSystem.IsWindows())
+{
+    if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "CCF") return PlayWalk(args);
+    // Leave the driver's console, so that a Ctrl+C meant for the server can never reach the driver.
+    FreeConsole();
+}
 if (args.Length != 2) throw new ArgumentException("usage: <install> <data>");
 
 var output = new object();
@@ -32,6 +38,8 @@ while (Console.In.ReadLine() is string line)
         switch (request["op"]!.GetValue<string>())
         {
             case "start":
+                // Interrupt makes this process ignore Ctrl+C, and a new server would inherit that (WindowsLifetime.cs).
+                if (OperatingSystem.IsWindows()) SetConsoleCtrlHandler(0, false);
                 var (started, error) = await children.StartServerAsync();
                 address = started;
                 if (started is null) { reply["ok"] = false; reply["error"] = error; }
@@ -89,8 +97,51 @@ return 0;
 
 static void Interrupt(int pid)
 {
+    if (OperatingSystem.IsWindows())
+    {
+        // The desktop shell's own stop (Tools/CcfUnifiedLauncher/Desktop/WindowsLifetime.cs): Ctrl+C in the server's private
+        // console, and nowhere else.
+        if (!AttachConsole((uint)pid)) return;
+        try
+        {
+            if (SetConsoleCtrlHandler(0, true)) GenerateConsoleCtrlEvent(0, 0);
+        }
+        finally { FreeConsole(); }
+        return;
+    }
     if (kill(pid, 2) != 0) throw new InvalidOperationException();
+}
+
+// Windows only: the scripted player. Windows cannot start a script named CCF.exe, so the driver copies this program there.
+// The same contract as the Linux script in drive-save-continuity.mjs: record our arguments in "walk", wait for the driver's
+// "finish" file, then exit with the code it holds.
+static int PlayWalk(string[] arguments)
+{
+    File.WriteAllText("walk.tmp", JsonSerializer.Serialize(new { pid = Environment.ProcessId, args = arguments }));
+    File.Move("walk.tmp", "walk", overwrite: true);
+    while (true)
+    {
+        Thread.Sleep(20);
+        if (!File.Exists("finish")) continue;
+        try
+        {
+            string code = File.ReadAllText("finish");
+            if (code.Length == 0) continue; // the driver is still writing it
+            File.Delete("finish");
+            File.Delete("walk");
+            return int.Parse(code);
+        }
+        catch (IOException) { } // the driver still has the file open
+    }
 }
 
 [DllImport("libc")]
 static extern int kill(int pid, int signal);
+[DllImport("kernel32")]
+static extern bool AttachConsole(uint pid);
+[DllImport("kernel32")]
+static extern bool FreeConsole();
+[DllImport("kernel32")]
+static extern bool SetConsoleCtrlHandler(nint handler, bool add);
+[DllImport("kernel32")]
+static extern bool GenerateConsoleCtrlEvent(uint signal, uint group);

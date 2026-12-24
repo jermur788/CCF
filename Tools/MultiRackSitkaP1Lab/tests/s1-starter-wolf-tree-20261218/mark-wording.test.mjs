@@ -4,25 +4,25 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { LESSON } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 
-const first = '1. Read the field tags around your Rack 1 Crop Tree. Do not just take the top-ranked rival: look for a wolf tree (the big bad wolf), a coarse, aggressive rival with a poor stem and a broad crown level with (●) or above (▲) its neighbours. Wolf trees are rare here; most rivals are straight neighbours near its size. Check shields and stem form, then choose the rival whose crown crowds your Crop Tree’s crown the most.';
-const second = '2. Spare shielded Crop and Habitat candidates and suppressed stems. A slightly shorter rival (▼) can still crowd the crown. Tick a rival and choose Add 1 to Fell plan.';
+// e1c8f8ccd and 7ae5b06a1 replaced the two numbered wolf-tree paragraphs with one shorter paragraph about the numbered rings;
+// the choice between rivals and the shield guidance moved to "Show me how".
+const note = 'A Competitor is a rival for space and light. On the Woodland Map, your Crop Tree’s rivals get numbered rings: red for the strongest, then orange and yellow. Look for a crown that touches or overlaps yours. Here the strongest rival, number 1, is the one to start with. Tick #1 in Competitors and choose Add 1 to Fell plan.';
+const how = 'Choose one rival for a lighter release or two for a stronger one. If you chose a different Crop Tree, compare its own unshielded rivals. Match each numbered tag to its row. The trunk icon shows stem form. The symbol beside it compares crown height with your selected tree.';
 
 test('mark gives a choice when no wolf is present and keeps the shield guidance', () => {
   const mark = LESSON.steps.find(step => step.id === 'mark');
-  assert.deepEqual(mark.note.split('\n\n'), [first, second]);
+  assert.deepEqual(mark.note.split('\n\n'), [note]);
+  assert.equal(mark.how, how);
 });
 
-test('only the first mark paragraph differs from the Stage 1 base', async () => {
-  // The lesson has no imports, so load the pinned Git blob in memory without a second checkout.
-  const base = '300d6796ea990a0dd991292db33662d88b618711';
+test('the Stage 1 and Stage 2 lesson file is exactly the last approved wording (playtest Round 3)', async () => {
+  // The lesson has no imports, so load the pinned Git blob in memory without a second checkout. A deliberate copy change
+  // moves this pin to its own commit.
+  const base = '852f60af600524d43ea215974d992e56ae071bb9';
   const path = 'Tools/MultiRackSitkaP1Lab/src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
   const source = execFileSync('git', ['show', base + ':' + path], { cwd: import.meta.dirname });
-  const { LESSON: original } = await import('data:text/javascript;base64,' + source.toString('base64'));
-  const before = original.steps.find(step => step.id === 'mark').note.split('\n\n')[0];
   assert.equal(readFileSync(new URL('../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js', import.meta.url), 'utf8'),
-    source.toString().replace(before, first));
-  const expected = structuredClone(original.steps);
-  const mark = expected.find(step => step.id === 'mark');
-  mark.note = mark.note.replace(/^[^\n]+/, first);
-  assert.deepEqual(LESSON.steps, expected);
+    source.toString());
+  const { LESSON: approved } = await import('data:text/javascript;base64,' + source.toString('base64'));
+  assert.deepEqual(LESSON.steps, approved.steps);
 });

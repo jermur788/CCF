@@ -23,7 +23,7 @@ import { LESSON } from '../../src/Ui/multi/tutorial/lessons/02-next-generation.j
 import { LESSON as CHAPTER1, STAGE_2 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { LESSONS, isStartable, lessonById } from '../../src/Ui/multi/tutorial/curriculum.js';
 import * as checksModule from '../../src/Ui/multi/tutorial/checks.js';
-import { hooks, state } from '../../src/Ui/multi/store.js';
+import { hooks, SHORTCUTS, state } from '../../src/Ui/multi/store.js';
 
 const { CHECKS, captureBaseline, evaluateCheck, isCheckable, progressFigures } = checksModule;
 // Added by the whole-woodland repair (R2) and by R3; absent (undefined) on an older checkout, where only the replay cases run.
@@ -423,28 +423,28 @@ function staticSuite() {
   const ch1Text = JSON.stringify(CHAPTER1);
   assert.ok(!/walk the plot/i.test(ch1Text) && !/walk the plot/i.test(runner) && !/walk the plot/i.test(curriculum),
     'no "walk the plot" in Chapter 1, runner or curriculum');
-  const observe = ch1('observe');
-  assert.equal(observe.title, 'Observe Your Woodland & Read Stand Numbers');
-  assert.equal(observe.prompt, 'Check the stand numbers and select a tree.');
-  // Stage 1 playtest polish 2026-12-11: Step 2 is three paragraphs (zoom and pan, the lens, the status bar), names the + / -
-  // zoom keys and no longer asks the player to make sure the Woodland lens is active.
-  assert.ok(observe.note.includes('Look across the woodland from above to see how crowded the canopy is.'));
-  assert.ok(observe.note.includes('The status bar at the top left holds your baseline. Avg diameter (cm) is the average trunk width'));
-  assert.ok(observe.how.includes('Check the baseline numbers in the top bar, then click any tree on the map.'));
-  assert.ok(!/Make sure the Woodland lens is active/.test(observe.how + observe.note), 'Step 2 no longer asks for the Woodland lens');
-  assert.ok(/Press \+ to zoom in and - to zoom out \(or roll the scroll wheel\), and use the pan pad/.test(observe.note), 'Step 2 names the zoom keys, the wheel and the pan pad');
-  assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id),
-    ['observe', 'rack1-framework', 'rack2-thinning', 'thinning-execute'],
-    'Observe and the three ladder steps have titles (Wave 4 removed the inspection visit and the Return to Overhead step)');
-  ok('Chapter 1 Step 1 copy: title, prompt, zoom and pan instructions; no "walk the plot"');
+  // e1c8f8ccd and 4b2fdf2f2 replaced the camera, observe, trees and competitors steps: Step 1 reads the stand figures and
+  // Step 2 opens on a highlighted tree. 303bed0c1 and 852f60af6 gave both their present Woodland Map wording.
+  assert.deepEqual(['camera', 'observe', 'trees', 'competitors'].filter((id) => ch1(id)), [], 'the four retired steps stay retired');
+  const metrics = ch1('stand-metrics');
+  assert.equal(metrics.prompt, 'Read the stand on the Woodland Map.');
+  assert.ok(metrics.note.includes('The Woodland Map shows your woodland from above.'));
+  assert.ok(metrics.note.includes('Average DBH is the average width of the trunks at breast height. Basal Area adds up their cross sections at that height per hectare.'));
+  assert.equal(metrics.how, 'Look for Avg diameter and Basal area at the top of the map. Compare these readings again after thinning.');
+  assert.ok(!/Make sure the Woodland lens is active/.test(ch1Text), 'no step asks for the Woodland lens');
+  assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id), ['rack2-thinning', 'thinning-execute'],
+    'only the two shared-plan steps have their own titles');
+  ok('Chapter 1 Step 1 copy: prompt and the two stand figures; no "walk the plot"');
 
-  const camera = ch1('camera').note;
-  assert.ok(/left mouse button to pan/.test(camera) && /right button to orbit/.test(camera) && /scroll wheel to zoom/.test(camera),
-    'camera copy: left-drag pans, right-drag rotates, wheel zooms');
-  assert.ok(!/left mouse button to turn/.test(camera) && !/right button to slide/.test(camera), 'the inverted wording is gone');
-  ok('Chapter 1 camera step names pan, orbit and zoom controls');
+  assert.equal(ch1('crop').how, 'Click the example link to centre the tree. Roll the mouse wheel to zoom and drag with the left button to pan.',
+    'left-drag pans, wheel zooms');
+  assert.match(new Map(SHORTCUTS).get('Right-drag'), /^Rotate \(orbit\) the 2\.5D stand view\./, 'the ? card names right-drag');
+  assert.ok(!/left (mouse )?button to turn/.test(ch1Text) && !/right button to slide/.test(ch1Text), 'the inverted wording is gone');
+  ok('Chapter 1 names pan and zoom with the first tree');
 
-  assert.equal(ch1('crop').spotlight, 'overlays', 'the Crop Tree step spotlights Overlays');
+  assert.equal(ch1('crop').spotlight, undefined, 'the Crop Tree step no longer spotlights Overlays');
+  assert.equal(ch1('crop').releaseExample, true, 'it highlights the example tree instead');
+  assert.equal(ch1('habitat').spotlight, 'overlays', 'the Habitat Tree step spotlights Overlays');
   assert.equal(ch1('mark').releaseExample, true, 'the first release carries the optional example');
   // The guided control follows the player from the closed panel to the correct switch.
   assert.match(runner, /spot === 'overlays' && !state\.candidateFilter\?\.\[step\.id\][\s\S]{0,80}byId\('overlays-panel'\)\.hidden \? 'overlays-toggle' : 'cand-' \+ step\.id \+ '-toggle'/);
@@ -457,23 +457,18 @@ function staticSuite() {
   assert.ok(escapeSrc && escapeSrc[1].includes('clearSpotlights();'), 'tutorialEscape uses the shared clear path');
   ok('Overlays spotlight tracks the guided control and Escape clears it');
 
-  // Locked key map 2026-12-10: E is "next rack" now, so the copy names the pan pad and W A S D instead of a W/N/S/E key list.
-  assert.ok(/use the pan pad \(or W A S D\) to look around both racks\./i.test(observe.how),
-    'observe how names the pan controls and both racks');
-  // Stage 1 playtest polish 2026-12-11: the Overlays (G) and candidate-halo passage moved out of the inspect step into its own
-  // step right after it; the inspect step now says the competitors 1–5 show on the map and in the right-hand panel.
-  const treesNote = ch1('trees').note;
-  assert.ok(/numbered 1 to 5 around it on the map/.test(treesNote) && /right-hand panel/.test(treesNote),
-    'trees note says the competitors 1–5 show around the tree on the map and in the right-hand panel');
-  assert.ok(!/candidate halos|Show Crop Candidates/.test(treesNote), 'the Overlays passage is no longer in the inspect step');
-  assert.ok(/Woodland view/.test(treesNote) && !/Trees lens|Trees is the/.test(treesNote), 'trees note keeps every mark in the one Woodland view');
-  assert.ok(!/lens bar/.test(ch1('trees').how) && ch1('trees').spotlight === 'tree-tab', 'inspect step has no lens switch and points at the Tree tab');
+  // Step 2 reads one tree in the Tree tab. Step 3 names the numbered rivals on the map and in the panel. Show Crop Candidates
+  // and Tab wait for Step 5, where there are several candidates to step through.
   const cropStep = ch1('crop');
-  assert.equal(CHAPTER1.steps.indexOf(cropStep), CHAPTER1.steps.indexOf(ch1('trees')) + 1);
-  assert.match(cropStep.note, /Rack 1 is already active.*press Q to return.*Overlays.*Show Crop Candidates/);
-  assert.match(cropStep.how, /G cycles candidate halos.*press Tab.*Shift\+Tab.*Esc, × or a click outside/);
+  assert.equal(CHAPTER1.steps.indexOf(cropStep), CHAPTER1.steps.indexOf(metrics) + 1);
+  assert.match(cropStep.note, /Click the highlighted tree in Rack 1\. In the Tree tab on the right, read its diameter, stem form and crown\./);
+  assert.ok(!/candidate halos|Show Crop Candidates|lens/.test(cropStep.note + cropStep.how), 'no Overlays passage or lens switch in the first Crop Tree step');
+  assert.deepEqual({ ...cropStep.showMe }, { pane: 'tree', focusId: 'crop-button' });
   assert.equal(cropStep.kind, 'action');
-  ok('Step 4 covers Rack focus, candidate halos, G, Esc, ×, outside click and Tab');
+  assert.match(ch1('mark').note, /rivals get numbered rings: red for the strongest, then orange and yellow\..*Tick #1 in Competitors/);
+  assert.match(ch1('rack1-framework').note, /Open Overlays and turn on Show Crop Candidates\./);
+  assert.match(ch1('rack1-framework').how, /Click a candidate or press Tab to step through them and Shift\+Tab to go back, even inside Overlays\./);
+  ok('Steps 2, 3 and 5 cover the Tree tab, the numbered rivals, Show Crop Candidates and Tab');
 
   assert.ok(runner.includes("{ id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step))"), 'card headline uses stepHeadline');
   assert.ok(/const text = step \? step\.prompt : ''/.test(runner), 'top-bar prompt keeps rendering step.prompt');
@@ -486,8 +481,9 @@ function staticSuite() {
   ok('optional step title is the Learn-card headline, falling back to the prompt');
 
   const habitatStep = ch1('habitat');
-  assert.ok(/do not thin competitors around it/.test(habitatStep.how) && /competitor selection stays locked/.test(habitatStep.how));
-  assert.ok(/cannot also be a Crop Tree/.test(habitatStep.how) && /removed from the Work Plan first/.test(habitatStep.how));
+  assert.match(habitatStep.why, /^While marked, the game will not fell it or prune it for timber\. For either action, remove the mark first\./);
+  assert.match(habitatStep.how, /To undo a mark, choose Remove Habitat Designation\.$/);
+  assert.match(habitatStep.note, /^A Habitat Tree is kept for wildlife, not for timber\./);
   // Wave 4: the fast rhythm is one data block (Option 1 numbered rows) on Finish Rack 1: Tab, C or right-click, 1–5, Spacebar.
   const fastRhythm = ch1('rack1-framework').fastRhythm;
   assert.deepEqual(fastRhythm.rows.map((row) => row.keys), [['Tab'], ['C', 'or', 'right-click'], ['1–5'], ['Spacebar']]);
@@ -495,8 +491,8 @@ function staticSuite() {
   assert.ok(!/right-click/i.test(ch1('mark').how + ch1('mark').note), 'the first, hand release stays on the panel route');
   assert.equal(STAGE_2.steps.find((s) => s.id === 'crop'), undefined, 'Stage 2 has no new-Crop-Tree step');
   assert.match(ch1('rack1-framework').note, /Show Crop Candidates/);
-  assert.ok(/stand overview/.test(observe.note) && /Tree tab/.test(ch1('trees').note), 'overview first, then a tree read in the Tree tab (one Woodland view)');
-  ok('Stage 1 Habitat Tree context, fast-rhythm right-click and panel route, no Stage 2 marking step, and lens purposes are present');
+  assert.ok(/woodland from above/.test(metrics.note) && /Tree tab/.test(cropStep.note), 'overview first, then a tree read in the Tree tab (one Woodland view)');
+  ok('Stage 1 Habitat Tree context, fast-rhythm right-click and panel route, no Stage 2 marking step, and the overview-first order are present');
 }
 
 // ---- 5. rack-switch regressions through the real runner ------------------------------------------------------------------
