@@ -507,6 +507,7 @@ ExtrapolationTests.Register();
 ExtrapolationCorridorPassThroughTests.Register();
 PlantingSpotLightTests.Register();
 BrowseFormDamageTests.Register();
+DeerStemFormEvaluatorTests.Register();
 Demo1ExtractionCorridorTests.Register();
 HabitatCandidateSelectionTests.Register();
 HabitatCandidateBarTests.Register();
