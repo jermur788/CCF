@@ -1,0 +1,136 @@
+# Build handoff: deer stem-form damage evaluator
+
+Written by the builder. This is not an independent review. Nothing is pushed or merged.
+
+## In short
+
+When deer bite the leading shoot of a young tree again and again, the stem forks and the future log is worth less. The simulation already recorded that. This task adds a separate evaluator that answers three questions:
+
+1. **Can deer reach this tree?** It now respects a deer fence around the whole woodland, as well as tree shelters and height.
+2. **What does the stem look like?** Straight, kinked or forked, with a chance for each.
+3. **What does it mean for the timber?** Which grades the stem can no longer reach, in plain English.
+
+Nothing uses it yet. The yearly run, the saves and the screens are unchanged.
+
+| Item | Value |
+|---|---|
+| Base | `8efd819e0a4e6de43d538d29664739598506adef` |
+| Branch | `feat/engine-deer-stem-form-damage-20261224` |
+| Last code and test commit | `d7f734669e5fcf29ad4f8a1409e68f9fc1078cf6` |
+| New code | `Tools/MultiRackSitkaP1Lab/src/Core/NaturalProcesses/DeerBrowsing/` (5 files) |
+| New tests | `tests/Core.Tests/DeerStemFormEvaluatorTests.cs`, plus one line in `Program.cs` |
+
+## What already existed, and what is new
+
+| Part | Before | Now |
+|---|---|---|
+| Browse history of each tree | Existed and live | Reused, unchanged |
+| Fork rule: 2 bitten years in a row, or 3 in total | Existed and live | Reused, unchanged. It is still the only fork rule |
+| Chance of a bite, escape heights, shelters | Existed and live | Reused, unchanged |
+| Timber grades and prices | Existed and live | Read only. No new grade or price |
+| Deer fence check | Existed, but browsing ignored it | The evaluator respects it |
+| Species difference in what a bite does | Missing | New: chance of a kinked leader |
+| Forecast of the fork chance | Missing | New: exact, with no random draw |
+| Plain statement of lost timber grades | Missing | New |
+
+## The rules
+
+| Rule | Value | Evidence label |
+|---|---|---|
+| Whole-woodland protection | Only `EnclosedProtected`. Partial, open or breached fencing protects nothing | Meaning of the existing check. `Docs/BrowsingProtectionV1.md` records that one breach admits deer [G] |
+| Tree shelter | An effective shelter stops every bite | Existing rule; its 8-year life is a working assumption |
+| Escape height | Sitka spruce 0.8 m; oak and beech 1.8 m; Scots pine, birch and alder 1.5 m | Existing values, read from the code. At exactly this height the tree has escaped |
+| Fork | Existing rule, the same for all species. Never heals | Existing Calibration |
+| Kink after a bite, conifers | 0.7 until the leader grows out | **Calibration** |
+| Kink after a bite, broadleaves | 0.4 until the leader grows out | **Calibration** |
+| Growing out | Two clean years | Existing Calibration |
+
+**What the evidence supports.** The project records only an order: Sitka spruce "high", oak and beech "moderate" (`Docs/BrowseHistoryFormDamageV16Proposal.md`). That order was written for lasting damage after repeated leader loss. Using it for the kink after a bite is an inference. The proposal gives no measured numbers, so 0.7 and 0.4 are calibration.
+
+- **Scots pine** and **Downy birch** have no evidence recorded in the project. They borrow their group's value.
+- **Common alder** is a stated evidence gap for both browsing and stem form. It also borrows its group's value.
+
+**No double counting.** How often a species is bitten stays in the existing browse rules. The new numbers only say what a bite does. Oak is bitten twice as often as beech, but one bite has the same effect on both.
+
+## How it fits with the live fork rule
+
+The two cannot disagree, because the evaluator passes every year through the live rule.
+
+| Live state | Evaluator says |
+|---|---|
+| `PersistentFork` | Forked, chance 1, for every species |
+| `MinorRecoverable` | Never forked. Kinked with the species' chance, otherwise straight |
+| `None` | Straight, chance 1 |
+
+**Consequence to know about:** species sensitivity changes the kink, not the fork. Two bites in a row fork an alder and a Sitka spruce alike. Fork chances still differ between species in a forecast, because bite chance and escape height differ. A species-specific fork would mean changing the live rule in `BrowseFormDamage.cs`, which this task was told not to do.
+
+A kink closes no timber grade, because the live grader gives it no flag. The existing `PoorForm` flag was not used for it: that flag also closes oak beam, so a kink would have cost more than a fork.
+
+## Worked example
+
+A 0.6 m Sessile oak at the standard browse pressure of 0.2 is bitten with a chance of 0.2 a year. After two unprotected years:
+
+- **Forked:** 0.2 × 0.2 = **0.04**
+- **Kinked:** one bite in either year is 0.32, times 0.4 = **0.128**
+- **Straight:** the rest, **0.832**
+
+If the fork happens, the stem can no longer be sold as veneer or planking, and the best grade left is beam. Inside an intact deer fence the chance of new damage is 0.
+
+Five unprotected years at pressure 0.2, growing from 0.45 m to 0.65 m:
+
+| Species | Straight | Kinked | Forked | Grades a fork closes |
+|---|---|---|---|---|
+| Sitka spruce | 0.974 | 0.024 | 0.002 | Sawlog, pallet, stake. Pulp is left |
+| Sessile oak | 0.754 | 0.106 | 0.140 | Veneer or planking. Beam is left |
+| European beech | 0.895 | 0.067 | 0.038 | None: no beech grade excludes a fork |
+| Scots pine, Downy birch, Common alder | 0 | 0 | 1 | None: their grading does not look at forks yet |
+
+The last row follows from the existing live rule, which bites every exposed tree of these three species every year whenever there is any browse pressure.
+
+## How a later task could wire it in
+
+None of this was done.
+
+1. **Show it on screen (no effect on the simulation).** Call `DeerStemFormEvaluator.ChancesOf(speciesId, juvenile.BrowseHistory)` and `StemFormTimberOutlook.For(speciesId, forkHeight)` where the session view is built. For a forecast, call `Forecast` with the expected heights.
+2. **Make deer fences work in the live run (changes results).** Run `LandscapeDeerEnclosure.Evaluate` once at the start of the year. When it returns `EnclosedProtected`, use a browse pressure of 0 for that year. One change then covers planted trees, natural recruits and regeneration bands. It needs its own opt-in setting, saved with the woodland, so existing runs stay the same.
+3. **Do not feed the evaluator's history back beside the live one.** The live step already calls the same rule, so the bite would be counted twice.
+
+DSF-14 checks that no other source file uses the evaluator. The wiring task must update that check on purpose.
+
+## Checks
+
+Run from `Tools/MultiRackSitkaP1Lab` with SDK 8.0.133 and `TMPDIR` outside the repository, on commit `d7f734669e5fcf29ad4f8a1409e68f9fc1078cf6`. Later commits only add this folder.
+
+| Command | Result |
+|---|---|
+| `dotnet build MultiRackSitkaP1Lab.sln -c Release` | `0 Warning(s)`, `0 Error(s)` |
+| `dotnet run -c Release --no-build --project tests/Core.Tests` | `574/574 passed, 0 failed` (560 before, 14 new) |
+| Anchor check: the G3 script inside `build/2d-gate.sh`, run alone on that test log | `9/9 frozen SHA-256 anchors verified` |
+
+**Do the tests catch mistakes?** Fourteen deliberate mistakes were made one at a time in a throwaway copy: fence ignored, open gate protects, shelter ignored, escape height off by one step, protected bite counted, species order swapped, palatability mixed in, forecast ignoring protection, input order leaking, history gap accepted, NaN accepted, grade loss claimed for every species, wrong grades lost, and pressure ignored. All 14 made at least one new test fail.
+
+### Frozen anchors
+
+| # | Anchor | SHA-256 | Result |
+|---|---|---|---|
+| 1 | Single-area Model 0 | `7e3a2a869ec1662458b74875cadee1e4b16cf2b87b0aaa05df2d9a0061311ece` | exact |
+| 2 | Multi-area 0/0/0/0 | `a692a6d5bc374dd0225153b3bf0e0b0e9467d3c041b0a6b03414f42d3c02233d` | exact |
+| 3 | Multi-area 0/0/1/0 (Crown C2) | `814e81650b62428510fe60c3142b51d9055537d6014303074f08733bf8d46287` | exact |
+| 4 | Stage 4 1/1/1/0 | `8a926776ffa3ca3dd1611c2e4d462f8c82b4d78f29ad5e83e5a8f8ce1d2b87fb` | exact |
+| 5 | Stage 5 1/1/1/1 | `c4b670ede36ef133fb7ab9b43992319b340f27827ce85025ae68444c63d2dc35` | exact |
+| 6 | Stage 5 5.0 m purity | `c67edc6b7a8b1633b1b48d4016c3e89022fbd00393121bb9b60d083a16f653d8` | exact |
+| 7 | Phase 2 Q6, both runs | `776a68df048a640c849801e743db3372d9d6d76808828d0e0623222ae35ce22d` | exact |
+| 8 | P0 Core binary | `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` | exact |
+| 9 | MA-1-MIXED 30-year fingerprint | `93e9abda0670cb7a7f56fda91cc1e96e8bc931b330f57d99ec1b588600b9251f` | exact |
+
+For anchors 1 to 6 the script compares the value pinned in the test source. The passing tests that hold those pins are what recompute the hashes.
+
+## Limits
+
+- **No random outcome.** The evaluator returns chances and never picks one. A picked result was not needed, and a new random stream would need registering in `RngSalts.cs`, which was outside this task.
+- **Heights are supplied, not grown.** A forecast uses the heights the caller gives. It does not slow growth after a bite, so it can understate how long a bitten tree stays within reach.
+- **Sitka spruce is one imagined stem.** The live run tracks young natural Sitka as groups, with no browse history for each tree.
+- **Only the leading shoot counts.** Side browsing, fraying and bark stripping are not covered.
+- **Strict history.** A browse history with missing years is refused, because the live rule would read two distant bites as two in a row.
+- **Needs research:** kink and fork rates for each species, any alder evidence, and whether a fork should lower beech, pine, birch and alder grades.
+- **Not run:** browser tests, `Phase1.Save.Tests`, Unity and the full `2d-gate.sh`.
