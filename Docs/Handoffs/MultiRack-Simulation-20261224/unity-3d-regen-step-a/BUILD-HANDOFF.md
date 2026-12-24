@@ -2,9 +2,71 @@
 
 **Base (Task 2): `7bcdf472e01327f76621044b1a6e985bbff8f9fa`**, the approved Task 1 commit. Branch: `feat/unity-3d-regen-step-a-floor-cues-20261224`. Local only: not pushed, not merged, no pull request, no Windows package.
 
-**Sender: `fdb5702bbb44ce74dc2ee677932dd3209c042ce0`** (`integration/2d-sim`), read only. **Final code commit (tested): `e8407ca4f3cbaad47063b337833f51e1cbd4e280`.** The commit after it only changes this folder.
+**Sender: `fdb5702bbb44ce74dc2ee677932dd3209c042ce0`** (`integration/2d-sim`), read only. **Final code commit (tested): `5043d1307ce0149fa2979a4e46a314fd491d19af`**, which includes Repair 1. The commit after it only changes this folder.
 
-Builder: Claude Opus 5.6 (high). Awaiting independent review.
+Builder: Claude Opus 5.6 (high). The first review (on `d25b9a08b`) asked for one change. Repair 1 makes it and awaits a re-check.
+
+## Repair 1: one wrong cell no longer moves the others
+
+**The fault.** The reader worked out where the grid starts from the first cell in the list. One wrong centre there moved every lookup, so decoration came back on ground with zero cover, and the light shifted.
+
+**The rule now.** The engine creates cells in one place only (`CanopyLightEvaluator.Light`): centre = (index + 0.5) x cell size, from the world's origin. This holds for every rack it supports: rectangular, other convex shapes, custom lanes and slopes. Cells at the edge keep their full-grid centre. The reader checks each cell against that rule, to within 5 mm. Rounding at 20 km is below 1 mm.
+
+| What arrives | What happens |
+|---|---|
+| A cell whose centre does not match its column and row, anywhere in the list | Left out and counted in `odd=`. Its light, cover and seedlings are never read. Nothing else moves |
+| `gridCellM` is null | The cells vote for the size, and the middle vote wins. A few wrong cells cannot change it |
+| `gridCellM` disagrees with the cells, half or more of the cells disagree with the rest, or no cell can be read | All floor cues are ignored, natural plants included. One log line; today's floor; marking works |
+
+With `gridCellM` given, it counts as one more vote. On the ground of a cell that was left out, the light fades and today's decoration may stand, as where the engine sends no cell.
+
+**The same kind of fault elsewhere in this reader:**
+
+| Checked | Result |
+|---|---|
+| A cell with another cell's column and row, listed first, pushed the real cell out | **Fixed** by the same check |
+| A natural plant with another plant's `id`, listed first, pushed the real plant out | **Fixed.** Both are drawn at their own places, and it is counted. The same id in the same place is still one plant |
+| Coordinates beyond 5 km were refused, but the engine allows 10 km | **Fixed**, now 20 km |
+| Light, bramble, bracken | Affect their own cell only, and light the half cell round it, where it blends |
+| Band height, abundance, years | Affect their own cell only. Two bands with the same species and years may swap places inside it |
+| Height and place of a natural plant | Affect that plant, and bushes and floor shading right beside it |
+| The limits of 1,000 | One band can take at most 5 places |
+| Two sound copies of one cell | The first is kept, as before |
+
+**Results on the final code**
+
+- Whole EditMode suite: **429 of 429 passed** (325 + 104 new). 0 compiler errors, no new warning.
+- The final tests on the old reader: 82 fail. The new ones that pass there are good grids it could already read, the pin on the fixture's layout, and 6 of the 48 wrong-cell cases, where the wrong index belonged to a cell earlier in the list and the old reader dropped it as a repeat.
+- 11 of 11 new deliberate breaks caught. The earlier 18 were not repeated.
+- Linux player L16, built from the final code. 11 walks at 1280x720, all exit 0 with **0 exceptions**:
+
+| Walk | Result |
+|---|---|
+| Reviewer's zero-cover input against the same input with the first cell moved 25 m | the same 402 plant sites; `odd=1` |
+| The same, with `gridCellM` null; and with the bad cell last and `gridCellM` null | the same 402 sites; `odd=1` |
+| Full fixture against the fixture with its first cell moved and `gridCellM` null | the same 603 sites and layout hashes; `odd=1` |
+| `gridCellM` 5 on 2.5 m cells, with a mark | one "ignored" line, the legacy payload's layout, marking works |
+| Fixture and legacy payload, each with a mark | passed |
+| Real host: starter, mixed and pine woodland, each with a mark and undo | passed |
+
+**Good data looks exactly as before.** Layout hashes on L14 (before) and L16 (after) are equal:
+
+| Payload | Reported floor | All undergrowth | Drawn instances |
+|---|---|---|---|
+| Fixture | `7C480220` | `76623DA2` | `CBAD8391` |
+| Legacy | none | `17ED6341` | `40238332` |
+| Real starter woodland with a gap | `27941CBC` | `16CFDA00` | `B4C4A5B9` |
+| Real mixed woodland | `517A7029` | `D25FCA29` | `53593232` |
+| Real pine woodland | `5E88CCE9` | `95125912` | `947CC9B1` |
+
+Drawing did not change, so frame times were not measured again.
+
+**Good to know.**
+
+- The engine always lays these cells at 2.5 m, but reports `gridCellM` from the woodland's own options. A save file with that option set to 5 would send 5 with 2.5 m cells, and the floor cues would be ignored. No screen offers that option today. The fix for that would belong in the sender.
+- One focused test run ended with the Editor crashing as it closed, after all its results were written. It did not happen again in later runs.
+
+The rest of this page is the original handoff, updated only where Repair 1 changed a fact. Its test counts, walks and frame times are from `e8407ca4f`.
 
 ## What the player sees
 
@@ -21,7 +83,7 @@ A snapshot without `regeneration` gives today's floor.
 | Field | Read as | What the player sees |
 |---|---|---|
 | `regeneration` missing or null | no report | Today's floor, unchanged |
-| `gridCellM` | cell side, 0.5 to 20 m. Null: the spacing of the cell centres is used | Nothing by itself |
+| `gridCellM` | cell side, 0.5 to 20 m. Null: worked out from the cells | Nothing by itself |
 | `cells[].column`, `row`, `centreXM`, `centreZM` | which ground a cell covers | Nothing by itself |
 | `cells[].light` | 0 to 1, or no value | Floor brightness, and the brightness of the plants on it |
 | `cells[].bramble`, `bracken` | cover 0 to 1, or no value | Bramble and bracken clumps |
@@ -36,7 +98,7 @@ A snapshot without `regeneration` gives today's floor.
 
 Also logged, for testers only: one `CCF_RACK_REGENERATION` line per walk with the cells, bands, items skipped and a hash of the layout.
 
-**Missing and bad data.** A null is kept as "no value" and never becomes zero. An unknown species is skipped and counted (`unknown=`), and a bad item is skipped and counted (`odd=`). If the whole member cannot be read, one line is logged and the floor is today's. Marking is not touched in any of these cases.
+**Missing and bad data.** A null is kept as "no value" and never becomes zero. An unknown species is skipped and counted (`unknown=`), and a bad item is skipped and counted (`odd=`) without moving any other. If the whole member cannot be read, or its cells do not agree on one grid, one line is logged and the floor is today's. Marking is not touched in any of these cases.
 
 ## From the engine, and chosen for display
 
@@ -91,7 +153,7 @@ The log line `CCF_BRIDGE_SAPLINGS` keeps its first fields and gains `sitka= pine
 | Run | Commit | Result |
 |---|---|---|
 | Whole EditMode suite, untouched base | `7bcdf472e` | 271 of 271 passed |
-| Whole EditMode suite, final code | `e8407ca4f` | **325 of 325 passed**, none skipped (271 + 54 new) |
+| Whole EditMode suite, before Repair 1 | `e8407ca4f` | **325 of 325 passed**, none skipped (271 + 54 new) |
 
 0 compiler errors. No new warning: the player build log names the same files and warning codes as the base's.
 
