@@ -27,7 +27,7 @@ internal static class RackFloorCues
     }
 
     // Most plants that stand for one band, for all bands of one cell, and for a whole walk.
-    internal const int MostPerBand = 5, MostPerCell = 9, MostSeedlings = 1400;
+    internal const int MostPerBand = 5, MostPerCell = 9, MostSeedlings = 1000;
     // Abundance per square metre at which a band shows MostPerBand plants. Gameplay calibration.
     const float FullAbundance = .045f;
     // The tallest plant of a band has the engine's height. The others are up to this much shorter.

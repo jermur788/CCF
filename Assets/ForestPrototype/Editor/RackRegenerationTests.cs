@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
@@ -508,6 +509,37 @@ public sealed class RackRegenerationTests
         var view = Object.FindObjectsByType<RackUndergrowth>().Single();
         Assert.That(view.transform.childCount, Is.Zero);
         Assert.That(view.GetComponentsInChildren<Collider>(true), Is.Empty);
+    }
+
+    // Plants and saplings are batched by patches of ground, so those behind the player are not drawn. However often
+    // the player's place is taken again, each one nearby is in exactly one batch.
+    [Test]
+    public void EveryPlantNearbyIsDrawnOnceAndItsBatchCoversOnePatch()
+    {
+        var data = Floor();
+        var s = Grow(data);
+        RackUndergrowth.Plant(data, s.area, s.relief, s.trunks, false, s.report);
+        var view = Object.FindObjectsByType<RackUndergrowth>().Single();
+        const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+        object Of(object owner, string field) => owner.GetType().GetField(field, hidden | BindingFlags.Public).GetValue(owner);
+        var planted = ((System.Collections.IDictionary)Of(view, "rooted")).Values.Cast<List<Site>>().SelectMany(patch => patch).ToList();
+        var centre = new Vector3(10, 1.6f, 9);
+        for (int visit = 0; visit < 2; visit++)
+        {
+            typeof(RackUndergrowth).GetMethod("Refresh", hidden).Invoke(view, new object[] { centre });
+            var drawn = new List<Vector2>();
+            foreach (object batch in ((System.Collections.IList)Of(view, "batches")).Cast<object>().Take((int)Of(view, "used")))
+            {
+                if ((int)Of(batch, "kind") is >= RackUndergrowthSites.Plants and < RackUndergrowthSites.Kinds) continue;
+                var places = ((Matrix4x4[])Of(batch, "matrices")).Take((int)Of(batch, "count")).Select(m => new Vector2(m.m03, m.m23)).ToList();
+                Assert.That(places.Select(p => (Mathf.FloorToInt(p.x / 10), Mathf.FloorToInt(p.y / 10))).Distinct().Count(), Is.EqualTo(1));
+                drawn.AddRange(places);
+            }
+            Assert.That(drawn, Is.Unique);
+            var near = planted.Where(site => (site.position - centre).magnitude < 14).ToList();
+            Assert.That(near, Is.Not.Empty);
+            foreach (var site in near) Assert.That(drawn.Count(p => (p - new Vector2(site.position.x, site.position.z)).magnitude < .001f), Is.EqualTo(1));
+        }
     }
 
     [Test]

@@ -22,6 +22,8 @@ public sealed class RackUndergrowth : MonoBehaviour
     const float SaplingView = 14, SaplingViewPerReach = 110, FurthestSapling = 40, ShadedReach = .09f;
     // Height from which a natural young tree darkens the litter at its foot. Smaller ones are too thin.
     const float ContactFrom = .6f;
+    // Plants and saplings are batched by patches of ground this wide, so Unity can skip those outside the view.
+    const float PatchM = 10;
     const int BatchSize = 256;
 
     sealed class Batch
@@ -34,7 +36,8 @@ public sealed class RackUndergrowth : MonoBehaviour
     }
 
     static readonly int TreeData = Shader.PropertyToID("_TreeData");
-    readonly List<Site>[] sites = new List<Site>[RackUndergrowthSites.Kinds + RackUndergrowthSites.Saplings];
+    readonly List<Site>[] loose = new List<Site>[RackUndergrowthSites.Kinds];
+    readonly Dictionary<(int kind, int x, int z), List<Site>> rooted = new();
     // The bark and leaves of the sapling models, loaded when the walk shows natural young trees.
     readonly (Mesh mesh, Material material)[][] saplings = new (Mesh, Material)[RackUndergrowthSites.Saplings][];
     readonly List<Batch> batches = new();
@@ -106,7 +109,14 @@ public sealed class RackUndergrowth : MonoBehaviour
         foreach (var site in added)
         {
             int kind = (int)site.kind, sapling = kind - RackUndergrowthSites.Kinds;
-            (sites[kind] ??= new List<Site>()).Add(site);
+            if (kind >= RackUndergrowthSites.Plants && sapling < 0)
+            {
+                (loose[kind] ??= new List<Site>()).Add(site);
+                continue;
+            }
+            var patch = (kind, Mathf.FloorToInt(site.position.x / PatchM), Mathf.FloorToInt(site.position.z / PatchM));
+            if (!rooted.TryGetValue(patch, out var group)) rooted.Add(patch, group = new List<Site>());
+            group.Add(site);
             if (sapling >= 0) saplings[sapling] ??= Array.ConvertAll(RackYoungForms.Prefab(site.kind.ToString()).parts,
                 part => (part.GetComponent<MeshFilter>().sharedMesh, part.sharedMaterial));
         }
@@ -116,7 +126,8 @@ public sealed class RackUndergrowth : MonoBehaviour
     string Counts()
     {
         var counts = new List<string>();
-        for (int i = 0; i < RackUndergrowthSites.Kinds; i++) counts.Add((RackUndergrowthSites.Kind)i + ":" + (sites[i]?.Count ?? 0));
+        for (int i = 0; i < RackUndergrowthSites.Kinds; i++) counts.Add((RackUndergrowthSites.Kind)i + ":" +
+            (loose[i]?.Count ?? rooted.Where(patch => patch.Key.kind == i).Sum(patch => patch.Value.Count)));
         return string.Join(",", counts);
     }
 
@@ -143,36 +154,36 @@ public sealed class RackUndergrowth : MonoBehaviour
     void Refresh(Vector3 centre)
     {
         used = 0;
-        for (int kind = 0; kind < sites.Length; kind++)
+        for (int kind = 0; kind < loose.Length; kind++)
         {
-            if (sites[kind] == null) continue;
-            bool plant = kind < RackUndergrowthSites.Plants;
-            bool sapling = kind >= RackUndergrowthSites.Kinds;
-            bool small = !plant && kind <= (int)RackUndergrowthSites.Kind.BarkFlakes;
-            float view = plant ? PlantView : small ? SmallView : PieceView;
-            float shade = plant ? PlantShadow : small ? 0 : PieceShadow;
-            Batch near = null, far = null;
-            foreach (var site in sites[kind])
-            {
-                float distance = (site.position - centre).sqrMagnitude;
-                if (sapling)
-                {
-                    view = Mathf.Min(FurthestSapling, SaplingView + SaplingViewPerReach * site.Reach);
-                    shade = site.Reach > ShadedReach ? PlantShadow : 0;
-                }
-                if (distance > view * view) continue;
-                bool shadow = distance < shade * shade;
-                Batch batch = shadow ? near : far;
-                if (batch == null || batch.count == BatchSize)
-                {
-                    batch = Next(kind, shadow);
-                    if (shadow) near = batch; else far = batch;
-                }
-                batch.matrices[batch.count] = site.Matrix;
-                batch.styles[batch.count++] = site.style;
-            }
+            if (loose[kind] == null) continue;
+            bool small = kind <= (int)RackUndergrowthSites.Kind.BarkFlakes;
+            Fill(kind, loose[kind], centre, _ => small ? (SmallView, 0) : (PieceView, PieceShadow));
         }
+        foreach (var patch in rooted)
+            Fill(patch.Key.kind, patch.Value, centre, site => patch.Key.kind < RackUndergrowthSites.Plants ? (PlantView, PlantShadow) :
+                (Mathf.Min(FurthestSapling, SaplingView + SaplingViewPerReach * site.Reach), site.Reach > ShadedReach ? PlantShadow : 0));
         for (int i = 0; i < used; i++) batches[i].block.SetVectorArray(TreeData, batches[i].styles);
+    }
+
+    void Fill(int kind, List<Site> group, Vector3 centre, Func<Site, (float view, float shade)> reach)
+    {
+        Batch near = null, far = null;
+        foreach (var site in group)
+        {
+            float distance = (site.position - centre).sqrMagnitude;
+            var (view, shade) = reach(site);
+            if (distance > view * view) continue;
+            bool shadow = distance < shade * shade;
+            Batch batch = shadow ? near : far;
+            if (batch == null || batch.count == BatchSize)
+            {
+                batch = Next(kind, shadow);
+                if (shadow) near = batch; else far = batch;
+            }
+            batch.matrices[batch.count] = site.Matrix;
+            batch.styles[batch.count++] = site.style;
+        }
     }
 
     Batch Next(int kind, bool shadow)
