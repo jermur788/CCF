@@ -41,7 +41,7 @@ internal readonly struct TabletDock
 //           scale shrinks it to fit the chosen hold, so a hand modelled at real size beside a
 //           0.27 m case and parented here stays in proportion.
 // The upright hold turns the anchor a quarter turn about +Z. The tablet model sits at the
-// anchor with an identity local pose.
+// anchor with an identity local pose. The grip counter-rotates to stay on the left.
 internal sealed class RackTabletBody
 {
     internal const string AnchorName = "TabletHandAnchor";
@@ -55,6 +55,7 @@ internal sealed class RackTabletBody
     readonly Camera eye = Camera.main;
     readonly GameObject anchor = new(AnchorName);
     readonly GameObject body;
+    readonly Transform grip;
     readonly Material display;
     readonly PanelSettings panel = ScriptableObject.CreateInstance<PanelSettings>();
     readonly GameObject surface = new("Tablet display");
@@ -73,7 +74,7 @@ internal sealed class RackTabletBody
         body.name = "Field tablet";
         body.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
         body.transform.localScale = Vector3.one;
-        if (hand) Object.Instantiate(hand, anchor.transform, false);
+        if (hand) grip = Object.Instantiate(hand, anchor.transform, false).transform;
         var glass = body.transform.Find("TabletScreen").GetComponent<MeshRenderer>();
         display = new Material(glass.sharedMaterial);
         glass.sharedMaterial = display;
@@ -102,6 +103,16 @@ internal sealed class RackTabletBody
     public void Present(TabletHold hold, bool expanded, float guideLeft = 1)
     {
         bool portrait = hold == TabletHold.Portrait;
+        if (grip)
+        {
+            // Keep the lower left corner under the palm as the case turns. The
+            // rear shell needs 0.15 mm of depth adjustment along the new edge.
+            float inset = (Case.x - Case.y) / 2;
+            if (portrait)
+                grip.SetLocalPositionAndRotation(new Vector3(-inset, -inset, .00015f), Quaternion.Euler(0, 0, -90));
+            else
+                grip.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+        }
         anchor.SetActive(true);
         Root.style.display = DisplayStyle.Flex;
         Root.EnableInClassList("portrait", portrait);

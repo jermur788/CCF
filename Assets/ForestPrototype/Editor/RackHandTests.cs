@@ -44,19 +44,21 @@ public sealed class RackHandTests
         if (made) Object.DestroyImmediate(made);
     }
 
-    MeshRenderer CheckGrip(string tool, string meshName)
+    MeshRenderer CheckGrip(string tool, string meshName, bool portrait = false)
     {
         Assert.That(anchor.childCount, Is.EqualTo(2));
         var mesh = anchor.GetChild(0).Find(tool);
         var hand = anchor.GetChild(1);
-        Assert.That(hand.localPosition, Is.EqualTo(Vector3.zero));
+        var offset = portrait ? new Vector3(-.0425f, -.0425f, .00015f) : Vector3.zero;
+        var turn = portrait ? Quaternion.Euler(0, 0, -90) : Quaternion.identity;
+        Assert.That(Vector3.Distance(offset, hand.localPosition), Is.LessThan(.000001f));
         Assert.That(hand.localScale, Is.EqualTo(Vector3.one));
         Assert.That(hand.GetComponentsInChildren<Collider>(true), Is.Empty);
         Assert.That(hand.GetComponentsInChildren<SkinnedMeshRenderer>(true), Is.Empty);
         var grip = hand.GetComponentInChildren<MeshRenderer>();
         Assert.That(grip.GetComponent<MeshFilter>().sharedMesh.name, Is.EqualTo(meshName));
-        Assert.That(Vector3.Distance(mesh.position, grip.transform.position), Is.LessThan(.0001f));
-        Assert.That(Quaternion.Angle(mesh.rotation, grip.transform.rotation), Is.LessThan(.1f),
+        Assert.That(Vector3.Distance(anchor.TransformPoint(offset), grip.transform.position), Is.LessThan(.0001f));
+        Assert.That(Quaternion.Angle(anchor.rotation * turn * mesh.localRotation, grip.transform.rotation), Is.LessThan(.1f),
             "The hand must match the rotated tool mesh exactly once");
         Assert.That(grip.shadowCastingMode, Is.EqualTo(ShadowCastingMode.Off));
         Assert.That(grip.sharedMaterials.Length, Is.EqualTo(2));
@@ -98,9 +100,28 @@ public sealed class RackHandTests
         foreach (bool expanded in new[] { false, true })
         {
             tablet.Present(hold, expanded);
-            var grip = CheckGrip("Body", "fp_hand_L_tablet");
+            var grip = CheckGrip("Body", "fp_hand_L_tablet", hold == TabletHold.Portrait);
             tablet.Hide();
             Assert.That(grip.gameObject.activeInHierarchy, Is.False);
+        }
+    }
+
+    [Test]
+    public void GripStaysOnTheLeftOnTheFirstFrameOfEachTurn()
+    {
+        var tablet = new RackTabletBody();
+        anchor = eye.transform.Find(RackTabletBody.AnchorName);
+        var hand = anchor.GetChild(1);
+        foreach (var hold in new[] { TabletHold.Portrait, TabletHold.Straight, TabletHold.Portrait })
+        {
+            tablet.Present(hold, true);
+            var point = hand.TransformPoint(new Vector3(-.135f, 0, 0));
+            var relative = eye.transform.InverseTransformDirection(point - anchor.position) / anchor.localScale.x;
+            var expected = hold == TabletHold.Portrait
+                ? new Vector3(-.0925f, -.0425f, .00015f)
+                : new Vector3(-.135f, 0, 0);
+            Assert.That(Vector3.Distance(relative, expected), Is.LessThan(.00001f));
+            Assert.That(Vector3.Dot(hand.up, eye.transform.up), Is.GreaterThan(.9999f));
         }
     }
 
