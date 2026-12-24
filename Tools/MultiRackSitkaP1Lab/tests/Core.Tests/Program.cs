@@ -486,6 +486,7 @@ ForestMakerTests.Register();
 TerrainWoodlandTests.Register();
 ScotsPinePart2Tests.Register();
 BirchAlderPart2Tests.Register();
+AlderSpotClearCellTests.Register();
 JayWindstormsPart2Tests.Register();
 Phase2A2Tests.Register(scratch);
 SenescencePart2Tests.Register();

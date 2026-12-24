@@ -34,7 +34,8 @@ internal static class BirchAlderLive
 
     /// <summary>
     /// [Calibration] Bare/exposed mineral ground for the alder gate: a cell counts as exposed where the ground is effectively
-    /// bare, or where a SpotClear patch covers the cell centre. Part 1 takes this flag from the caller and models no soil.
+    /// bare, or where a SpotClear patch overlaps the cell (<see cref="PatchOverlapsCell"/>). Part 1 takes this flag from the
+    /// caller and models no soil.
     /// </summary>
     public const float BareGroundExposureThreshold = 0.10f;
 
@@ -81,6 +82,23 @@ internal static class BirchAlderLive
     /// <summary>The bare-ground flag the alder regeneration gate needs at one cell.</summary>
     public static bool ExposedMineralGround(bool hasSpotPatch, float exposure) =>
         hasSpotPatch || exposure < BareGroundExposureThreshold;
+
+    /// <summary>
+    /// [Calibration] True when a spot-cleared circle shares some area with one square ground cell. Any shared area counts, however
+    /// small: this is a simple game rule, not a measured amount of seedbed. Touching an edge or corner at a single point shares no
+    /// area, so it does not count. The whole square is used, even where a lane line or the woodland edge cuts through the cell,
+    /// because light and undergrowth are also stored for the whole cell. The patch's lane does not matter: a lane line is no
+    /// barrier on the ground. A patch on a shared edge or corner therefore counts for every cell it reaches into.
+    /// </summary>
+    public static bool PatchOverlapsCell(SpotPatch patch, int cellColumn, int cellRow, double cellSizeM)
+    {
+        // The point of the cell nearest to the circle's centre (the centre itself when it lies inside the cell).
+        double nearestX = Math.Clamp((double)patch.XM, cellColumn * cellSizeM, (cellColumn + 1) * cellSizeM);
+        double nearestZ = Math.Clamp((double)patch.ZM, cellRow * cellSizeM, (cellRow + 1) * cellSizeM);
+        double dx = patch.XM - nearestX, dz = patch.ZM - nearestZ;
+        double radius = patch.RadiusM;
+        return dx * dx + dz * dz < radius * radius;
+    }
 }
 
 /// <summary>One natural local-seed recruit of either species (an individual, like a planted juvenile). Dead or promoted ones stay listed.</summary>
@@ -451,7 +469,8 @@ internal static class BirchAlderAnnual
                     }
                     if (oldest is null) continue;
                     float exposure = Phase2Annual.ExposureAt(phase2.Patches, cell.CentreXM, cell.CentreZM, (cell.Bramble, cell.Bracken));
-                    bool hasPatch = phase2.Patches.Any(patch => patch.Contains(cell.CentreXM, cell.CentreZM));
+                    bool hasPatch = phase2.Patches.Any(patch =>
+                        BirchAlderLive.PatchOverlapsCell(patch, cell.Column, cell.Row, stage5.Options.GridCellM));
                     var gate = BirchAlderEngine.EvaluateRegeneration(new BirchAlderRegenerationRequest(speciesId, woodlandSeed, year,
                         oldest, Math.Clamp((double)cell.Light, 0.0, 1.0), Math.Clamp((double)MathF.Max(cell.Bramble, cell.Bracken), 0.0, 1.0),
                         field.At(cell.CentreXM, cell.CentreZM), BirchAlderLive.ExposedMineralGround(hasPatch, exposure)));
