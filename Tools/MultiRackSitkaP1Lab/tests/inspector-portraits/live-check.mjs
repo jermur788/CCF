@@ -8,7 +8,8 @@
 // a real Fell order, and a tree the engine killed after real engine years (api/multi/year/advance), and goes back. It checks the frame size and accents, aria-hidden, local ids, no clipping and no horizontal
 // scroll, and that the page logged no console, CSP, 404 or 5xx problems. It also parses all 24 module SVGs with DOMParser.
 // The tree title must show completely in every one of these views. Sitka spruce, pine, birch and alder are each checked with
-// a three-digit title ("Rack 1 · Tree 182") as Woodland, Crop Tree, Habitat Tree and Pending Fell.
+// a three-digit title ("Rack 1 · Tree 182") as Woodland, Crop Tree, Habitat Tree and Pending Fell. Once per viewport the
+// title is also cut on purpose in several ways, to prove that the same measurement reports it, and then put back.
 //
 // Run from Tools/MultiRackSitkaP1Lab after a Release build of src/Ui:
 //   CHROMIUM=/usr/bin/chromium-browser DOTNET=$(command -v dotnet) NODE_OPTIONS=--no-warnings \
@@ -57,8 +58,65 @@ function ok(pass, label, detail) {
 }
 function note(text) { notes.push(text); console.log('NOTE ' + text); }
 
+// Page code: the title's own drawn text (one rectangle per line) and everything in the panel that cuts it, from the title
+// element itself up to the pane. Each entry names the element and the way it cuts, for example "insp-id horizontal". The
+// real checks (SNAPSHOT) and the deliberate cuts (proveTitleCheck) both use this one function.
+const MEASURE_TITLE = `function measureTitle() {
+  const heading = document.getElementById('insp-id');
+  const text = document.createRange();
+  text.selectNodeContents(heading);
+  const titleLines = [...text.getClientRects()].map((line) => line.toJSON());
+  // A line's rectangle is as tall as the font allows, which can be taller than the title's own box although no letter is cut.
+  // So the title's own box is compared with the height of the letters. Ancestors must hold the whole rectangle.
+  const pen = document.createElement('canvas').getContext('2d');
+  pen.font = getComputedStyle(heading).font;
+  const ink = pen.measureText(heading.textContent);
+  const above = Math.max(0, ink.fontBoundingBoxAscent - ink.actualBoundingBoxAscent);
+  const below = Math.max(0, ink.fontBoundingBoxDescent - ink.actualBoundingBoxDescent);
+  const titleCutBy = [];
+  for (let el = heading; el && el.id !== 'pane-tree'; el = el.parentElement) {
+    const own = el === heading;
+    const style = getComputedStyle(el);
+    const report = (how) => titleCutBy.push((el.id || el.className) + ' ' + how);
+    // Overflow and paint containment cut at the inside of the border, separately for each axis.
+    const b = el.getBoundingClientRect();
+    const left = b.left + parseFloat(style.borderLeftWidth), right = b.right - parseFloat(style.borderRightWidth);
+    const top = b.top + parseFloat(style.borderTopWidth), bottom = b.bottom - parseFloat(style.borderBottomWidth);
+    const paint = /paint|strict|content/.test(style.contain);
+    if ((paint || style.overflowX !== 'visible') && titleLines.some((line) => line.left < left - 0.05 || line.right > right + 0.05)) report('horizontal');
+    if ((paint || style.overflowY !== 'visible') && titleLines.some((line) => own
+      ? line.top + above < top - 0.5 || line.bottom - below > bottom + 0.5
+      : line.top < top - 0.05 || line.bottom > bottom + 0.05)) report('vertical');
+    // These can cut any shape, and nothing around the title needs them, so using one at all is reported.
+    if (style.clipPath !== 'none') report('clip-path');
+    if (style.clip !== 'auto') report('clip');
+    if (style.maskImage !== 'none') report('mask');
+  }
+  return { titleText: heading.textContent, titleLines, titleCutBy, close: document.getElementById('inspect-close').getBoundingClientRect().toJSON() };
+}`;
+
+// Deliberate cuts for proveTitleCheck: inline styles by element id, and the only thing the measurement must report (null:
+// nothing is cut, so it must stay silent). The margins give the cut text room, so that no ancestor cuts it as well.
+const TITLE_BREAKS = [
+  { name: 'the title cuts its own width', reports: 'insp-id horizontal',
+    styles: { 'insp-id': 'display: block; width: 140px; white-space: nowrap; overflow: hidden' } },
+  { name: 'the title cuts its own width with an ellipsis', reports: 'insp-id horizontal',
+    styles: { 'insp-id': 'display: block; width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis' } },
+  { name: 'the title cuts its own height only', reports: 'insp-id vertical',
+    styles: { 'insp-id': 'display: block; height: 12px; margin-bottom: 40px; white-space: nowrap; overflow-x: visible; overflow-y: clip' } },
+  { name: 'the title keeps only its first line', reports: 'insp-id vertical',
+    styles: { 'insp-id': 'display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; width: 140px; margin-bottom: 40px; white-space: normal; overflow: hidden' } },
+  { name: 'the title has a clip-path', reports: 'insp-id clip-path',
+    styles: { 'insp-id': 'display: block; clip-path: inset(0 40px 0 0)' } },
+  { name: 'the element around the title cuts it', reports: 'inspector-heading horizontal',
+    styles: { 'insp-id': 'white-space: nowrap', 'inspector-heading': 'flex: none; width: 140px; overflow: hidden' } },
+  { name: 'a title box that hides overflow but holds every letter', reports: null,
+    styles: { 'insp-id': 'display: block; white-space: nowrap; overflow: hidden' } },
+];
+
 // Everything the checks need about the inspector and its portrait, measured in the page.
 const SNAPSHOT = `(async () => {
+  ${MEASURE_TITLE}
   const s = ${STORE};
   await Promise.race([document.fonts.ready, new Promise((done) => setTimeout(done, 1000))]);
   await new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); setTimeout(done, 400); });
@@ -70,17 +128,6 @@ const SNAPSHOT = `(async () => {
   const head = document.querySelector('#inspector-body .ref-head');
   const title = document.querySelector('#inspector-body .ref-id');
   const r = (el) => el ? el.getBoundingClientRect().toJSON() : null;
-  // The title's own drawn text, one rectangle per line, and every ancestor in the panel that would cut it off.
-  const heading = document.getElementById('insp-id');
-  const text = document.createRange();
-  text.selectNodeContents(heading);
-  const titleLines = [...text.getClientRects()].map((line) => line.toJSON());
-  const titleCutBy = [];
-  for (let el = heading.parentElement; el && el.id !== 'pane-tree'; el = el.parentElement) {
-    const b = el.getBoundingClientRect();
-    if (getComputedStyle(el).overflowX !== 'visible' && titleLines.some((line) => line.left < b.left - 0.05 || line.right > b.right + 0.05 ||
-      line.top < b.top - 0.05 || line.bottom > b.bottom + 0.05)) titleCutBy.push(el.id || el.className);
-  }
   const st = box && getComputedStyle(box);
   const defs = svg ? [...svg.querySelectorAll('[id]')].map((el) => el.id) : [];
   const refs = svg ? [...svg.querySelectorAll('*'), svg].flatMap((el) => [...el.attributes].flatMap(({ name, value }) => {
@@ -94,7 +141,7 @@ const SNAPSHOT = `(async () => {
     id, species: id ? s.speciesOf(id) : null, living: tree?.isLiving ?? null, status: item?.status ?? null, crop: Boolean(item?.isCrop),
     habitat: id ? s.isHabitatTree(s.state.areaId, id) : null, slot: Boolean(box), key: box?.dataset.portrait ?? null,
     state: box?.dataset.portraitState ?? null, count: head ? head.querySelectorAll('.tree-portrait svg').length : -1,
-    titleText: heading.textContent, titleLines, titleCutBy, close: r(document.getElementById('inspect-close')),
+    ...measureTitle(),
     page: [innerWidth, innerHeight, document.documentElement.scrollWidth, document.documentElement.clientWidth], overflow,
     head: r(head), title: r(title), frame: r(box), svgRect: r(svg), radius: st?.borderRadius ?? null,
     color: st?.borderTopColor ?? null, outline: st?.outlineColor ?? null, outlineWidth: st?.outlineWidth ?? null,
@@ -109,6 +156,7 @@ const SNAPSHOT = `(async () => {
 async function runViewport(width, height) {
   let deadSeen = false;
   let lastHabitat = null;
+  let titleCheckProven = false;
   const tag = 'portraits-' + width;
   const frameSize = width === 1920 ? [64, 76] : [56, 66];
   const L = (text) => width + 'x' + height + ' ' + text;
@@ -280,7 +328,7 @@ async function runViewport(width, height) {
         await calm();
         await pause(150);
       }
-      // The whole title is drawn: no ancestor cuts it, it stays on one line, and it is clear of the Close button.
+      // The whole title is drawn: neither its own box nor an ancestor cuts it, it stays on one line, and it is clear of the Close button.
       function titleOk(v) {
         const [line] = v.titleLines;
         const underClose = line && line.right > v.close.left && line.left < v.close.right && line.bottom > v.close.top && line.top < v.close.bottom;
@@ -312,6 +360,34 @@ async function runViewport(width, height) {
         ok(THREE_DIGITS.test(v.titleText) && titleOk(v), L(species + ' "' + v.titleText + '" (' + role + ') shows its whole three-digit title on one line'),
           { text: v.titleText, lines: v.titleLines, cutBy: v.titleCutBy, title: v.title, close: v.close });
       }
+      // Proves that the title check can fail: cuts the title on purpose, measures it with the code the real checks use, and
+      // puts it back. Each cut is applied, measured and undone in one uninterrupted step, so the page cannot redraw in
+      // between and no later check sees it.
+      async function proveTitleCheck() {
+        if (titleCheckProven) return;
+        titleCheckProven = true;
+        for (const { name, styles, reports } of TITLE_BREAKS) {
+          const { broken, restored, unchanged } = await p.js(`(() => {
+            ${MEASURE_TITLE}
+            const styles = ${JSON.stringify(styles)};
+            const saved = Object.keys(styles).map((id) => [document.getElementById(id), document.getElementById(id).getAttribute('style')]);
+            const before = JSON.stringify(measureTitle());
+            let broken;
+            try {
+              for (const [el] of saved) el.style.cssText += '; ' + styles[el.id];
+              broken = measureTitle();
+            } finally {
+              // The page's CSP blocks setAttribute('style'). Chromium only removes the attribute completely once it was read.
+              for (const [el, style] of saved) { el.style.cssText = style ?? ''; if (style === null && el.hasAttribute('style')) el.removeAttribute('style'); }
+            }
+            const restored = measureTitle();
+            return { broken, restored, unchanged: JSON.stringify(restored) === before && saved.every(([el, style]) => el.getAttribute('style') === style) };
+          })()`, { timeoutMs: SLOW });
+          if (reports) ok(!titleOk(broken) && broken.titleCutBy.length === 1 && broken.titleCutBy[0] === reports, L('title check fails when ' + name + ' (' + reports + ')'), broken);
+          else ok(titleOk(broken), L('title check stays silent for ' + name), broken);
+          ok(titleOk(restored) && unchanged, L('title is whole again after: ' + name), { restored, unchanged });
+        }
+      }
       async function expectBlank(label) {
         const v = await snap();
         ok(!v.slot && v.count === 0 && layoutOk(v), L(label), v);
@@ -339,6 +415,7 @@ async function runViewport(width, height) {
         const isHabitat = `${STORE}.isHabitatTree(${STORE}.state.areaId, ${JSON.stringify(tree.treeId)})`;
         await select(tree.treeId);
         expectThreeDigits(await expectPortrait(species, 'woodland', species + ' ' + tree.treeId + ' shows the Woodland portrait'), species, 'Woodland');
+        await proveTitleCheck();
         await actUntil('#crop-button', `${item}?.isCrop`, 'marked Crop Tree');
         expectThreeDigits(await expectPortrait(species, 'crop', species + ' Crop Tree shows the Crop portrait'), species, 'Crop Tree');
         await actUntil('#crop-button', `!${item}?.isCrop`, 'Crop Tree removed');
@@ -358,6 +435,7 @@ async function runViewport(width, height) {
         await select(target.treeId);
         expectThreeDigits(await expectPortrait(species, 'woodland', species + ' ' + target.treeId + ' shows the Woodland portrait'), species, 'Woodland');
         if (species === 'downy-birch') await shot('downy-birch-woodland');
+        await proveTitleCheck();
 
         // Crop Tree through the real button, then back.
         const item = `${STORE}.itemOf(${STORE}.state.areaId, ${JSON.stringify(target.treeId)})`;
