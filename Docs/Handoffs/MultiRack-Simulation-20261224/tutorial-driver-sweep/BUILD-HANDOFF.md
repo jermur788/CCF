@@ -1,12 +1,13 @@
 # Tutorial driver sweep: build handoff
 
-**Status: all five drivers pass at both window sizes. The keyboard focus defect D-1 is fixed.** The tutorial unit suites have 0
-failures. Needs a delta re-review.
+**Status: the toast check no longer repairs unreadable text (repair round 3), and every deliberate break is caught. The five
+drivers have NOT passed on this commit yet: the test laptop ran out of memory.** They must be rerun before approval. They passed at
+both sizes on `09133abc3`.
 
 - Branch: `feat/multi-2d-tutorial-driver-sweep-20261224`, from `ed600e95eef4aabe5f19d19e53cbd8db8a68bf4e`
-- Final code commit: `09133abc3` (repair round 2). Repair round 1: `09c630a63`. First round: `9e77607bf`. Full SHAs are in
+- Final code commit: `963ff6385` (repair round 3). Repair round 2: `09133abc3`. Repair round 1: `09c630a63`. First round: `9e77607bf`. Full SHAs are in
   `routing-ledger.jsonl`.
-- Current counts are in "Repair round 2". "Results" and "Repair round" are the record of the earlier rounds.
+- Current state is in "Repair round 3". "Results", "Repair round" and "Repair round 2" are the record of the earlier rounds.
 - Paths are relative to `Tools/MultiRackSitkaP1Lab`.
 
 ## D-1: keyboard focus after a 3D walk (fixed, `c1acad6e5`)
@@ -197,6 +198,63 @@ UI and LauncherHost Release builds: 0 warnings, 0 errors each. Module graph PASS
 
 On the code just before the last commit, `drive-walk` 1280x720 failed once on the 409 in C. `drive-trackb` failed twice and
 `drive-save-continuity` once because the toast had left before the driver could check it. The two timing changes in B fix that.
+
+## Repair round 3 (`963ff6385`)
+
+The second delta re-review found that the check cleared the toast's own inline colour before its first and third pictures, so it made
+transparent text readable and passed. One file changed, `tests/shared/opening-flow.mjs`:
+
+- The first and third pictures show the toast with its own colour, untouched.
+- Only the middle picture hides the letters. It sets `color` and `-webkit-text-fill-color` to transparent, inline and
+  `!important`, which also beats an `!important` stylesheet colour.
+- The saved values and priorities are put back, or removed if there were none, even if a picture fails. The hold on the toast is
+  also released then.
+
+The fill colour is the close neighbour of this fault: it overrides `color` for the letters. A transparent fill was never reset by
+the old check. Hiding both means text that is readable only through its fill colour is judged correctly too.
+
+Each row is one `drive-flow-a` bridge route up to its first return toast, 1280x720, Edge with D3D11. The breaks were served to the
+page only and are not in the repository, except the two covers (`CCF_OPENING_MUTANT`).
+
+| Toast | Wanted | Result |
+| --- | --- | --- |
+| inline `color: transparent`, **old check** | fail | **passes** (2 of 2 runs), the defect |
+| inline `color: transparent` | fail | fails, no character can be read |
+| inline `color: transparent !important` | fail | fails, no character can be read |
+| stylesheet `color: transparent`, and with `!important` | fail | both fail, no character can be read |
+| `-webkit-text-fill-color: transparent !important`, inline and stylesheet | fail | both fail, no character can be read |
+| `cover-click` | fail | fails: `uncovered: false` and no character can be read |
+| `cover-through` | fail | fails: no character can be read |
+| unmodified | pass | passes |
+| readable inline colour, with and without `!important` | pass | both pass |
+| readable `!important` stylesheet colour | pass | passes |
+| transparent `color` with a readable fill colour | pass | passes |
+| readable inline `!important` colour, second picture made to fail | error, colour back | error reported, colour back, hold released |
+
+In every row on the new check the inline colour, fill colour and both priorities after the check equal those before it.
+
+| Other check | Result |
+| --- | --- |
+| UI and LauncherHost Release builds | 0 warnings, 0 errors each |
+| Module graph | PASS, 53 modules |
+| `tests/shared` | 5 pass, 0 fail |
+
+### Not passed yet: the five unmodified drivers
+
+All ten runs (five drivers, both sizes) failed, and so did a repeat of `drive-flow-a` at 1280x720 and a short clean-toast run at
+1920x1080. So **the repaired check has not passed on a clean toast at 1920x1080**, nor in any complete driver run.
+
+- The laptop was out of memory: about 1 GB of 14 GB was left to allocate, with over 6 GB held by a Windows kernel pool that no
+  process owns. It grew by 10 to 50 MB per run. A restart should clear it.
+- Seven of the twelve runs name it: `GL_OUT_OF_MEMORY`, .NET `OutOfMemoryException`, images that could not be allocated, or Node's own
+  "process out of memory". The other five ended in timeouts, a failed screenshot, WebGL shader errors or a launcher that did not
+  answer. Memory is the likely cause of those too, but that is not proven.
+- None got as far as photographing a toast. One, `drive-final-behaviour` at 1280x720, stopped because its first toast had not appeared
+  within 20 s. None reported an HTTP 409.
+- Both runs with the old check stopped later at `drive-flow-a.mjs:379`, a one-shot check on the candidate rings that the reviewer
+  also saw fail once. It is outside this repair and was left alone.
+
+After a restart, run `drive-flow-a`, `drive-trackb`, `drive-walk`, `drive-final-behaviour` and `drive-save-continuity` at both sizes.
 
 ## Windows
 
