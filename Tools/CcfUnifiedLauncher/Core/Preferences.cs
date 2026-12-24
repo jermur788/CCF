@@ -9,7 +9,8 @@ public sealed class Preferences(string directory)
     private static readonly string[] Keys =
     [
         "ccf.multi.tutorial.v1", "ccf.multi.demo1.builder-unlock.v1",
-        "ccf-theme", "ccf-view-brightness", "ccf-inspect-contrast", "ccf-encyclopedia-depth", "ccf-encyclopedia-seen"
+        "ccf-theme", "ccf-view-brightness", "ccf-inspect-contrast", "ccf-auto-fell-after-crop",
+        "ccf-encyclopedia-depth", "ccf-encyclopedia-seen"
     ];
 
     private static Dictionary<string, string>? Decode(string json)

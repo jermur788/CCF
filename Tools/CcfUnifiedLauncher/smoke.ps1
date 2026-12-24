@@ -51,11 +51,7 @@ $arguments = Join-Path $player 'arguments'
 $launcher = $null
 $owned = @{}
 $oldBrowserArguments = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
-# Ask Windows for a free port, so this can't reach somebody else's browser.
-$listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
-$listener.Start()
-$port = $listener.LocalEndpoint.Port
-$listener.Stop()
+$port = 0
 
 function Wait-ForCondition([scriptblock]$Test, [string]$Description, [int]$Seconds = 120) {
     $end = (Get-Date).AddSeconds($Seconds)
@@ -127,12 +123,18 @@ public class SmokeWalk {
     }
 }
 '@
-    # Lets this script post the page's own walk request. The shipped app never opens this port.
-    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port"
     # The crash check comes first, so a problem with the close dialog cannot hide its result.
     foreach ($mode in 'kill','close','return') {
         $owned = @{}
         foreach ($file in $marker,$arguments) { if (Test-Path $file) { Remove-Item -LiteralPath $file } }
+        # Ask Windows for a free port, so this can't reach somebody else's browser. Each launch needs its own:
+        # Windows can hold the last one for a while after the browser closes, and the next browser can't open it.
+        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $listener.Start()
+        $port = $listener.LocalEndpoint.Port
+        $listener.Stop()
+        # Lets this script post the page's own walk request. The shipped app never opens this port.
+        $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port"
         $launcher = Start-Process (Join-Path $stage 'CCFSimulator.exe') -PassThru
         Wait-ForCondition { $launcher.Refresh(); $launcher.MainWindowTitle -eq 'The Continuous Cover Forester' } 'opening window'
         $window = $launcher.MainWindowHandle

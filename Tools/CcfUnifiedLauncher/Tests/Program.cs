@@ -46,6 +46,15 @@ foreach (string bad in new[] { "multi/other", "multiX", "multi?unlock=builder", 
     Check(!address.IsPage(root + bad), $"blocked page {++n}");
 Check(SessionAddress.Failure(2, false).Contains("saved games") && SessionAddress.Failure(3, false).Contains("connection")
     && SessionAddress.Failure(64, false).Contains("match"), "distinct exit messages");
+// Needs no server, so it runs on Windows too, where the simulator reads this file.
+string settings = Directory.CreateTempSubdirectory("launcher settings ").FullName;
+try
+{
+    Check(new Preferences(settings).Store(address, address.Page, """{"ccf-auto-fell-after-crop":"off"}""") &&
+          new Preferences(settings).Load().GetValueOrDefault("ccf-auto-fell-after-crop") == "off",
+          "auto-switch to Fell setting survives closing the simulator");
+}
+finally { Directory.Delete(settings, true); }
 WalkChecks.Messages(address, Check);
 WalkChecks.Arguments(address, Check);
 
