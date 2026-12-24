@@ -384,6 +384,15 @@ function stageFourWait(lesson) {
   return state.view?.source?.ecologicalYear >= year ? '' : 'Advance to Year ' + year + ' to start Stage 4.';
 }
 
+// Older launches paused Stage 4 on the blank startup woodland. Only restore a step already begun.
+export function resumePausedStageFour() {
+  if (progress?.activeLessonId !== null) return;
+  const lesson = lessonById(scenarioOnePlan(progress).lessonId);
+  if (lesson?.stage === 4 && progress.lessons[lesson.lessonId]?.activeStepId && !stageFourWait(lesson)) {
+    startLesson(lesson.lessonId);
+  }
+}
+
 function startLesson(lessonId) {
   const lesson = lessonById(lessonId);
   if (!progress || !isStartable(lesson)) return;
@@ -2167,8 +2176,14 @@ export function tutorialAfterRender(st) {
   ui.seenSessionId = st.view.sessionId;
   if (sessionChanged && !ui.starterLoading && !ui.pendingReplay && isFreePlayBuilderStand(st)) exitScenarioOneStage();
   else if (sessionChanged && !ui.starterLoading && !ui.pendingReplay && isScenarioTwoStand(st)) exitScenarioOneStage();
+  // The unchosen Year 0 view supplies the menu's commands, not a year or baseline for Stage 4.
+  if (!st.woodlandChosen && activeLesson()?.stage === 4) return;
   const wait = stageFourWait(activeLesson());
-  if (wait) { pauseLesson(); announce(wait); }
+  if (wait) {
+    pauseLesson();
+    // Load announces its own success after publishing the woodland. Keep the year instruction audible.
+    queueMicrotask(() => announce(wait));
+  }
   const snapshot = snapshotOf(st);
   let dirty = false;
   const lesson = activeLesson();
