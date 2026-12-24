@@ -59,6 +59,9 @@ internal sealed class RackGround
     public RackRelief Relief => floor.Rack;
     public float SurfaceHeight(float x, float z) => floor.SurfaceHeight(x, z);
 
+    // The engine's light on the floor, or null for the look without a report. Call before Show.
+    public void Lighten(RackRegeneration report) => floor.Report = report;
+
     // Builds the floor and its cover in the component's next LateUpdate.
     public void Show() => floor.enabled = true;
 
@@ -150,7 +153,7 @@ internal sealed class RackGround
             vertices.Add(new Vector3(x, -.03f + swell * Mathf.SmoothStep(0, 1, (beyond - 3) / 45)
                 + hill * Mathf.SmoothStep(0, 1, (beyond - 90) / 330), z));
             float shade = .55f * Mathf.PerlinNoise(x * .047f + 19, z * .047f + 7);
-            colours.Add(new Color(0, shade, 0, 1));
+            colours.Add(new Color(0, shade, 0, 0));
             uv.Add(new Vector2(100, 0));
             tangents.Add(new Vector4(1, 0, 0, -1));
             if (col == 0 || row == 0) continue;

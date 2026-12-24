@@ -133,13 +133,13 @@ Shader "CCF/Woodland/Forest Floor"
                 }
             }
 
-            Varyings FloorVertex(Attributes input, half4 colours : COLOR, out half2 cover : TEXCOORD9)
+            Varyings FloorVertex(Attributes input, half4 colours : COLOR, out half4 cover : TEXCOORD9)
             {
-                cover = colours.rg;
+                cover = colours;
                 return LitPassVertex(input);
             }
 
-            half4 FloorFragment(Varyings input, half2 cover : TEXCOORD9,
+            half4 FloorFragment(Varyings input, half4 cover : TEXCOORD9,
                 FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(input);
@@ -156,6 +156,10 @@ Shader "CCF/Woodland/Forest Floor"
                     Litter(input.positionWS.xz, input.positionWS.y, float2(input.uv.x, cover.x), input.uv.y > .5, surface);
                     surface.albedo *= 1 - .63h * cover.y * cover.y;
                     surface.occlusion *= 1 - .2h * cover.y;
+                    // The rack walk's reported light: blue holds the tone times how far it is known, and
+                    // alpha how far. A floor without a report has zero in both and keeps its colours.
+                    half tone = saturate(cover.b / max(cover.a, .004h));
+                    surface.albedo *= lerp(half3(1,1,1), lerp(half3(.70h,.76h,.80h), half3(1.42h,1.32h,1.08h), tone), cover.a);
                 #endif
                 surface.smoothness = clamp(surface.smoothness, .04h, .15h);
                 InputData lighting;

@@ -26,8 +26,11 @@ public sealed class WoodlandFloor : MonoBehaviour
     // The rack bridge has no ForestTree objects or gateway of its own.
     readonly List<(Vector3 position, float diameter)> stems = new List<(Vector3, float)>();
     internal RackRelief Rack { get; private set; }
+    // The rack walk's reported light, if Management sent any.
+    internal RackRegeneration Report;
     bool refreshCover;
-    // The red and green vertex channels hold moss and shade at tree bases.
+    // The red and green vertex channels hold moss and shade at tree bases. Blue and alpha hold the
+    // reported light: its tone times how far it is known, and how far. Both are zero without a report.
     Color32[] cover;
 
     public void ClearMoss()
@@ -131,8 +134,23 @@ public sealed class WoodlandFloor : MonoBehaviour
                 foreach (var (position, sheltered) in Rack.SaplingBases)
                     Stamp(position, sheltered ? .4f : .34f, root: true, strength: sheltered ? .78f : .6f);
             }
+            if (Rack != null && Report != null) Lighten();
             surface.colors32 = cover;
             refreshCover = false;
+        }
+    }
+
+    void Lighten()
+    {
+        int last = Mathf.RoundToInt(width * StepsPerMetre), lastRow = Mathf.RoundToInt(ground.lossyScale.z * StepsPerMetre);
+        Vector3 corner = ground.position - ground.lossyScale * .5f;
+        for (int row = 0; row <= lastRow; row++)
+        for (int col = 0; col <= last; col++)
+        {
+            var (tone, known) = Report.Brightness(corner.x + col / (float)StepsPerMetre, corner.z + row / (float)StepsPerMetre);
+            int index = row * (last + 1) + col;
+            cover[index].b = (byte)Mathf.RoundToInt(255 * tone * known);
+            cover[index].a = (byte)Mathf.RoundToInt(255 * known);
         }
     }
 

@@ -131,10 +131,14 @@ internal sealed class RackStand
         // Planted saplings are scenery: not stems, so they take no marks and do not block walking.
         RackSaplings.Plant(snapshot["plantedSaplings"], ground.Relief);
         RackStumps.Plant(snapshot, ground);
+        // The engine's young trees, bramble, bracken and light on the floor, if it sent any. Drawn once:
+        // a year cannot pass during a walk, and a later reading only brings marks, ranks and candidates.
+        var report = RackRegeneration.Read(snapshot["regeneration"]);
+        ground.Lighten(report);
         // Gap plants and loose floor pieces are scenery too, and follow the crowns, stumps and saplings above.
         RackUndergrowth.Plant(snapshot, area, ground.Relief, stems.Values.Select(stem => new RackUndergrowthSites.Trunk(
             stem.root.position, stem.dbh, stem.radius, stem.living, stem.species == "sitka-spruce")).ToList(),
-            OldStand(stems.Values.Where(stem => stem.living).Select(stem => stem.height)));
+            OldStand(stems.Values.Where(stem => stem.living).Select(stem => stem.height)), report);
         yield return .95f;
         ground.Show();
         yield return 1f;
