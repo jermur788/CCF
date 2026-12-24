@@ -67,13 +67,14 @@ public sealed class RackHudTests
         {
             var small = new TabletDock(hold, false);
             var large = new TabletDock(hold, true);
-            Assert.That(TabletDock.Left, Is.InRange(.01f, .04f));
+            Assert.That(small.Left, Is.GreaterThanOrEqualTo(.07f));
+            Assert.That(large.Left, Is.GreaterThanOrEqualTo(.22f));
             Assert.That(small.Right, Is.LessThanOrEqualTo(.47f), $"{hold} compact keeps the aim clear");
             Assert.That(small.Height, Is.GreaterThanOrEqualTo(.75f), $"{hold} compact is a large map");
-            Assert.That(large.Right, Is.LessThanOrEqualTo(.75f));
+            Assert.That(large.Right, Is.LessThanOrEqualTo(.95f));
             Assert.That(large.Height, Is.LessThanOrEqualTo(.9f), "room is left for the tablet bar");
             Assert.That(large.Height, Is.GreaterThan(1.08f * small.Height));
-            Assert.That(large.Right - TabletDock.Left, Is.GreaterThan(1.1f * (small.Right - TabletDock.Left)));
+            Assert.That(large.Right - large.Left, Is.GreaterThan(1.1f * (small.Right - small.Left)));
             Assert.That(small.DepthOffset, Is.EqualTo(large.DepthOffset));
             Assert.That(Math.Abs(large.DepthOffset), Is.LessThan(.13f));
         }

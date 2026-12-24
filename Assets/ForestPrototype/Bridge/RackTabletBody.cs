@@ -6,16 +6,22 @@ using UnityEngine.UIElements;
 // card on the right: `guideLeft` is that card's left edge as a fraction of the window width.
 internal readonly struct TabletDock
 {
-    public const float Left = .02f;
     // The gap kept before the guide card, and the narrowest the tablet becomes beside a wide guide.
     public const float GuideGap = .015f, Narrowest = .25f;
-    public readonly float Right, Height, DepthOffset;
+    public readonly float Left, Right, Height, DepthOffset;
 
     public TabletDock(TabletHold hold, bool expanded, float guideLeft = 1)
     {
         bool portrait = hold == TabletHold.Portrait;
-        float right = portrait ? (expanded ? .42f : .36f) : (expanded ? .74f : .47f);
+        float right = expanded ? (portrait ? .62f : .95f) : .47f;
         Right = Mathf.Max(Narrowest, Mathf.Min(right, guideLeft - GuideGap));
+        // Move right first. When the guide or the aim limits travel, give up at most
+        // 11.5% of the old span for the grip, preserving the narrowest dock.
+        float oldRight = portrait ? (expanded ? .42f : .36f) : (expanded ? .74f : .47f);
+        float oldWidth = Mathf.Min(oldRight, Right) - .02f;
+        float minWidth = Mathf.Max(Narrowest - .02f, oldWidth * .885f);
+        float gripSpace = portrait ? (expanded ? .22f : .165f) : (expanded ? .25f : .072f);
+        Left = Mathf.Min(gripSpace, Right - minWidth);
         Height = expanded ? .86f : .78f;
         DepthOffset = hold == TabletHold.Towards ? .11f : hold == TabletHold.Away ? -.11f : 0;
     }
@@ -107,7 +113,7 @@ internal sealed class RackTabletBody
         // centred mesh after translating it would skew the off-axis face.
         Vector3 Edge(float x, float offset) =>
             eye.ViewportToWorldPoint(new Vector3(x, .5f, depth * (1 + offset)));
-        var left = Edge(TabletDock.Left, -dock.DepthOffset);
+        var left = Edge(dock.Left, -dock.DepthOffset);
         var across = Edge(dock.Right, dock.DepthOffset) - left;
         var up = eye.transform.up;
         float viewHeight = 2 * depth * Mathf.Tan(eye.fieldOfView * Mathf.Deg2Rad / 2);

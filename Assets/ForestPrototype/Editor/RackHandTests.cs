@@ -105,6 +105,29 @@ public sealed class RackHandTests
     }
 
     [Test]
+    public void MovedGlassMapsAllFourCornersToThePage()
+    {
+        var tablet = new RackTabletBody();
+        anchor = eye.transform.Find(RackTabletBody.AnchorName);
+        foreach (TabletHold hold in System.Enum.GetValues(typeof(TabletHold)))
+        foreach (bool expanded in new[] { false, true })
+        foreach (float guide in new[] { .6f, 1f })
+        {
+            tablet.Present(hold, expanded, guide);
+            foreach (float x in new[] { .05f, .95f })
+            foreach (float y in new[] { .05f, .95f })
+            {
+                var point = new Vector3((x - .5f) * .216f, (y - .5f) * .135f, -.0062f);
+                var pointer = eye.WorldToScreenPoint(anchor.TransformPoint(point));
+                var expected = hold == TabletHold.Portrait
+                    ? new Vector2((1 - y) * 500, (1 - x) * 800)
+                    : new Vector2(x * 800, (1 - y) * 500);
+                Assert.That(Vector2.Distance(tablet.Hit(pointer), expected), Is.LessThan(.1f), hold.ToString());
+            }
+        }
+    }
+
+    [Test]
     public void MissingGripStillAllowsTabletHits()
     {
         var tablet = new RackTabletBody(null);
