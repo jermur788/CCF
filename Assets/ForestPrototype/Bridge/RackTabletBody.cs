@@ -25,8 +25,8 @@ internal readonly struct TabletDock
 // part. No physics layer or collider is needed. A pointer is read from the actual
 // plane of the glass.
 //
-// The tablet hangs from an empty pivot named TabletHandAnchor, a child of the camera, so a
-// hand model can be added later without touching this placement code. Its axes:
+// The tablet and optional hand are siblings under TabletHandAnchor on the camera.
+// Each prefab matches the mesh axes inside an identity root. The anchor axes are:
 //   origin  the centre of the case;
 //   +X      along the case's long edge, to the player's right when held straight;
 //   +Y      along the short edge, towards the top of the case;
@@ -58,13 +58,16 @@ internal sealed class RackTabletBody
     float rise;
     public VisualElement Root => document.rootVisualElement;
 
-    public RackTabletBody()
+    public RackTabletBody() : this(Resources.Load<GameObject>("HeroTools/TabletHand")) { }
+
+    internal RackTabletBody(GameObject hand)
     {
         anchor.transform.SetParent(eye.transform, false);
         body = Object.Instantiate(Resources.Load<GameObject>("HeroTools/FieldTablet"), anchor.transform, false);
         body.name = "Field tablet";
         body.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
         body.transform.localScale = Vector3.one;
+        if (hand) Object.Instantiate(hand, anchor.transform, false);
         var glass = body.transform.Find("TabletScreen").GetComponent<MeshRenderer>();
         display = new Material(glass.sharedMaterial);
         glass.sharedMaterial = display;

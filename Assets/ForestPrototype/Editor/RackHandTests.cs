@@ -1,0 +1,132 @@
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.UIElements;
+
+public sealed class RackHandTests
+{
+    Camera eye;
+    GameObject made;
+    Transform anchor;
+
+    [SetUp]
+    public void SetUp()
+    {
+        if (!Camera.main) made = new GameObject("Eye", typeof(Camera)) { tag = "MainCamera" };
+        eye = Camera.main;
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        // Runtime Dispose uses deferred destruction, unavailable in EditMode.
+        if (anchor)
+        {
+            var mist = anchor.GetComponentInChildren<ParticleSystemRenderer>(true);
+            if (mist)
+            {
+                Object.DestroyImmediate(mist.sharedMaterial.mainTexture);
+                Object.DestroyImmediate(mist.sharedMaterial);
+            }
+            var glass = anchor.Find("Field tablet/TabletScreen");
+            if (glass)
+            {
+                var display = glass.GetComponent<MeshRenderer>().sharedMaterial;
+                var surface = eye.transform.Find("Tablet display");
+                var panel = surface.GetComponent<UIDocument>().panelSettings;
+                Object.DestroyImmediate(surface.gameObject);
+                Object.DestroyImmediate(panel);
+                Object.DestroyImmediate(display.mainTexture);
+                Object.DestroyImmediate(display);
+            }
+            Object.DestroyImmediate(anchor.gameObject);
+        }
+        if (made) Object.DestroyImmediate(made);
+    }
+
+    MeshRenderer CheckGrip(string tool, string meshName)
+    {
+        Assert.That(anchor.childCount, Is.EqualTo(2));
+        var mesh = anchor.GetChild(0).Find(tool);
+        var hand = anchor.GetChild(1);
+        Assert.That(hand.localPosition, Is.EqualTo(Vector3.zero));
+        Assert.That(hand.localScale, Is.EqualTo(Vector3.one));
+        Assert.That(hand.GetComponentsInChildren<Collider>(true), Is.Empty);
+        Assert.That(hand.GetComponentsInChildren<SkinnedMeshRenderer>(true), Is.Empty);
+        var grip = hand.GetComponentInChildren<MeshRenderer>();
+        Assert.That(grip.GetComponent<MeshFilter>().sharedMesh.name, Is.EqualTo(meshName));
+        Assert.That(Vector3.Distance(mesh.position, grip.transform.position), Is.LessThan(.0001f));
+        Assert.That(Quaternion.Angle(mesh.rotation, grip.transform.rotation), Is.LessThan(.1f),
+            "The hand must match the rotated tool mesh exactly once");
+        Assert.That(grip.shadowCastingMode, Is.EqualTo(ShadowCastingMode.Off));
+        Assert.That(grip.sharedMaterials.Length, Is.EqualTo(2));
+        foreach (var material in grip.sharedMaterials)
+        {
+            Assert.That(material.shader.name, Is.EqualTo("CCF/Held Tool"));
+            Assert.That(material.renderQueue, Is.EqualTo(2501));
+            foreach (var map in new[] { "_BaseMap", "_BumpMap", "_MetallicGlossMap", "_OcclusionMap" })
+                Assert.That(material.GetTexture(map), Is.Not.Null, map);
+        }
+        return grip;
+    }
+
+    [Test]
+    public void SprayGripMatchesTheCanMeshAndKeepsItsMaterials()
+    {
+        var can = new RackCanister();
+        anchor = eye.transform.Find(RackCanister.AnchorName);
+        can.Hold("CropTree", false);
+        var hand = CheckGrip("Can", "fp_hand_R_spray");
+        var materials = hand.sharedMaterials;
+        var canMesh = anchor.GetChild(0).GetComponentInChildren<MeshRenderer>();
+        foreach (var spray in new[] { "HabitatTree", "PendingFell", "CropTree" })
+        {
+            can.Hold(spray, true);
+            Assert.That(canMesh.sharedMaterial.name, Is.EqualTo(RackCanister.Model(spray)));
+            Assert.That(hand.sharedMaterials, Is.EqualTo(materials));
+        }
+        can.Hide();
+        Assert.That(hand.gameObject.activeInHierarchy, Is.False);
+    }
+
+    [Test]
+    public void TabletGripMatchesTheCaseMeshThroughEveryHold()
+    {
+        var tablet = new RackTabletBody();
+        anchor = eye.transform.Find(RackTabletBody.AnchorName);
+        foreach (TabletHold hold in System.Enum.GetValues(typeof(TabletHold)))
+        foreach (bool expanded in new[] { false, true })
+        {
+            tablet.Present(hold, expanded);
+            var grip = CheckGrip("Body", "fp_hand_L_tablet");
+            tablet.Hide();
+            Assert.That(grip.gameObject.activeInHierarchy, Is.False);
+        }
+    }
+
+    [Test]
+    public void MissingGripStillAllowsTabletHits()
+    {
+        var tablet = new RackTabletBody(null);
+        anchor = eye.transform.Find(RackTabletBody.AnchorName);
+        Assert.That(anchor.childCount, Is.EqualTo(1));
+        foreach (var hold in new[] { TabletHold.Straight, TabletHold.Portrait })
+        {
+            tablet.Present(hold, true);
+            var centre = eye.WorldToScreenPoint(anchor.TransformPoint(new Vector3(0, 0, -.0062f)));
+            var expected = hold == TabletHold.Portrait ? new Vector2(250, 400) : new Vector2(400, 250);
+            Assert.That(Vector2.Distance(tablet.Hit(centre), expected), Is.LessThan(.1f));
+        }
+    }
+
+    [Test]
+    public void MissingGripStillAllowsChangingPaint()
+    {
+        var can = new RackCanister(null);
+        anchor = eye.transform.Find(RackCanister.AnchorName);
+        Assert.That(anchor.childCount, Is.EqualTo(1));
+        can.Hold("CropTree", false);
+        can.Hold("PendingFell", false);
+        Assert.That(anchor.GetComponentInChildren<MeshRenderer>().sharedMaterial.name, Is.EqualTo("CanisterOrange"));
+    }
+}
