@@ -277,6 +277,65 @@ public sealed class RackRegenerationTests
         Assert.That(report.At(8.75f, 8.75f).Row, Is.EqualTo(3));
     }
 
+    // A report of two cells and no size. One centre asks for one size across and another along, so it
+    // is wrong on any grid and cannot outvote its sound neighbour, which reports no cover at all.
+    [Test]
+    public void AContradictoryCellDoesNotTakeItsOnlyNeighbourWithIt([Values] bool badFirst, [Values("centreXM", "centreZM")] string axis)
+    {
+        JObject Pair(bool both)
+        {
+            var data = Floor();
+            JToken bad = CellOf(data, 4, 0), sound = CellOf(data, 4, 1);
+            foreach (var cell in new[] { bad, sound }) cell["bramble"] = cell["bracken"] = 0;
+            bad[axis] = (double)bad[axis] + 25;   // 36.25 across, or 26.25 along.
+            data["regeneration"]["gridCellM"] = null;
+            data["regeneration"]["cells"] = !both ? new JArray(sound) : badFirst ? new JArray(bad, sound) : new JArray(sound, bad);
+            return data;
+        }
+        var alone = Grow(Pair(false));
+        var s = Grow(Pair(true));
+        Assert.That(s.report, Is.Not.Null, "the whole report was dropped");
+        Assert.That((s.report.Odd, s.report.CellM, s.report.Cells.Count), Is.EqualTo((1, 2.5f, 1)));
+        var kept = At(s.report, 4, 1);
+        Assert.That((kept.Centre, kept.Bramble, kept.Bracken), Is.EqualTo((new Vector2(11.25f, 3.75f), (float?)0f, (float?)0f)));
+        Assert.That(s.report.At(11.25f, 1.25f), Is.Null);
+
+        // Decoration stays out of the sound cell, bramble arches included, just as if it had been sent alone.
+        var decoration = RackUndergrowthSites.Understorey("MA-A", s.area, s.relief,
+            new RackCanopy(s.area, s.trunks.Select(t => (t.position, t.crown))), s.trunks, s.cuts);
+        var inside = decoration.Where(p => kept == s.report.At(p.position.x, p.position.z)).ToList();
+        Assert.That(inside.Count(p => p.kind == Kind.BrambleArch), Is.GreaterThan(0));
+        var removed = decoration.Where(p => RackFloorCues.Contradicts(p, s.report)).ToList();
+        Assert.That(removed, Is.SupersetOf(inside));
+        Assert.That(removed, Is.EqualTo(decoration.Where(p => RackFloorCues.Contradicts(p, alone.report))));
+        Assert.That(Layout(s), Is.EqualTo(Layout(alone)));
+    }
+
+    // Two cells that each make sense, but on different grids, still say nothing together. A third
+    // that contradicts itself does not settle it. Nor is a report used when most of its cells are wrong.
+    [TestCase("4 1 2.5 2.5", "3 3 5 5")]
+    [TestCase("4 1 2.5 2.5", "3 3 5 5", "5 5 9 2.5")]
+    [TestCase("4 1 2.5 2.5", "4 0 8 2.5", "5 5 9 2.5")]
+    [TestCase("4 1 2.5 2.5", "3 3 2.5 2.5", "4 0 8 2.5", "5 5 2.5 9", "6 6 5 5")]
+    [TestCase("4 0 8 2.5")]
+    public void ShortListsWithoutOneGridAreIgnored(params string[] cells)
+    {
+        foreach (var order in new[] { cells, cells.Reverse() })
+        {
+            var data = Floor();
+            data["regeneration"]["gridCellM"] = null;
+            data["regeneration"]["cells"] = new JArray(order.Select(text =>
+            {
+                var part = text.Split(' ').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                return new JObject { ["column"] = (int)part[0], ["row"] = (int)part[1], ["centreXM"] = (part[0] + .5) * part[2],
+                    ["centreZM"] = (part[1] + .5) * part[3], ["light"] = .5, ["bramble"] = 0.0, ["bracken"] = 0.0 };
+            }));
+            LogAssert.Expect(LogType.Log, new Regex("^CCF_RACK_REGENERATION ignored: its cells do not stand on one grid$"));
+            Assert.That(Read(data), Is.Null);
+        }
+        LogAssert.NoUnexpectedReceived();
+    }
+
     // The engine's rule: (index + 0.5) * size as a float, from the world's origin, only for cells inside the rack.
     [Test]
     public void EveryGridTheEngineCanSendIsRead([Values(2.5f, 5f, 1.7f)] float size, [Values(0, -7, 1990, 3980, -3980)] int offset, [Values] bool stated)
@@ -698,6 +757,69 @@ public sealed class RackRegenerationTests
             var near = planted.Where(site => (site.position - centre).magnitude < 14).ToList();
             Assert.That(near, Is.Not.Empty);
             foreach (var site in near) Assert.That(drawn.Count(p => (p - new Vector2(site.position.x, site.position.z)).magnitude < .001f), Is.EqualTo(1));
+        }
+    }
+
+    // Turning on the spot only changes which nearby plants are sent to be drawn: each one in view exactly once,
+    // unchanged, and every shadow that can reach the picture. A full turn shows them all.
+    [Test]
+    public void ATurningPlayerIsShownEveryNearbyPlantInView()
+    {
+        var data = Floor();
+        var s = Grow(data);
+        RackUndergrowth.Plant(data, s.area, s.relief, s.trunks, false, s.report);
+        var view = Object.FindObjectsByType<RackUndergrowth>().Single();
+        const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+        object Of(object owner, string field) => owner.GetType().GetField(field, hidden | BindingFlags.Public).GetValue(owner);
+        List<(int kind, Matrix4x4 place, Vector4 style, bool shadow)> Read(object owner) =>
+            ((System.Collections.IList)Of(owner, "batches")).Cast<object>().Take((int)Of(owner, "used")).SelectMany(batch =>
+                Enumerable.Range(0, (int)Of(batch, "count")).Select(k => ((int)Of(batch, "kind"),
+                    ((Matrix4x4[])Of(batch, "matrices"))[k], ((Vector4[])Of(batch, "styles"))[k], (bool)Of(batch, "shadow")))).ToList();
+
+        var holder = new GameObject("Turning eye", typeof(Camera), typeof(Light));
+        var sunBefore = RenderSettings.sun;
+        try
+        {
+            var eye = holder.GetComponent<Camera>();
+            (eye.fieldOfView, eye.aspect, eye.nearClipPlane, eye.farClipPlane) = (75, 16 / 9f, .05f, 120);
+            var sun = new GameObject("Sun", typeof(Light)).GetComponent<Light>();
+            sun.transform.SetParent(holder.transform, false);
+            sun.type = LightType.Directional;
+            RenderSettings.sun = sun;
+            holder.transform.position = new Vector3(10, 1.6f, 9);
+            typeof(RackUndergrowth).GetMethod("Refresh", hidden).Invoke(view, new object[] { holder.transform.position });
+            var near = Read(view);
+            var ever = new HashSet<(int, Matrix4x4)>();
+            for (int yaw = 0; yaw < 360; yaw += 20)
+            {
+                holder.transform.rotation = Quaternion.Euler(20, yaw, 0);
+                sun.transform.rotation = Quaternion.Euler(50, -30, 0);
+                typeof(RackUndergrowth).GetMethod("Choose", hidden).Invoke(view, new object[] { eye });
+                var seen = Read(Of(view, "seen"));
+                var shading = Read(Of(view, "shading"));
+                foreach (var (sent, from) in new[] { (seen, near), (shading, near.Where(p => p.shadow).ToList()) })
+                {
+                    Assert.That(sent.Select(p => (p.kind, p.place)), Is.Unique);
+                    Assert.That(sent.Select(p => (p.kind, p.place, p.style)), Is.SubsetOf(from.Select(p => (p.kind, p.place, p.style))));
+                    Assert.That(sent.Count, Is.LessThan(from.Count));
+                }
+                var sentPlaces = seen.Select(p => (p.kind, p.place)).ToHashSet();
+                var shadePlaces = shading.Select(p => (p.kind, p.place)).ToHashSet();
+                foreach (var plant in near)
+                {
+                    var p = eye.WorldToViewportPoint(plant.place.GetPosition());
+                    if (p.z < .05f || p.x is < 0 or > 1 || p.y is < 0 or > 1) continue;
+                    Assert.That(sentPlaces, Does.Contain((plant.kind, plant.place)));
+                    if (plant.shadow) Assert.That(shadePlaces, Does.Contain((plant.kind, plant.place)));
+                }
+                ever.UnionWith(sentPlaces);
+            }
+            Assert.That(ever.Count, Is.EqualTo(near.Count));
+        }
+        finally
+        {
+            RenderSettings.sun = sunBefore;
+            Object.DestroyImmediate(holder);
         }
     }
 

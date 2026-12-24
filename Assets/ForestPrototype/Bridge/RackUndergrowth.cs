@@ -22,7 +22,9 @@ public sealed class RackUndergrowth : MonoBehaviour
     const float SaplingView = 14, SaplingViewPerReach = 110, FurthestSapling = 40, ShadedReach = .09f;
     // Height from which a natural young tree darkens the litter at its foot. Smaller ones are too thin.
     const float ContactFrom = .6f;
-    // Plants and saplings are batched by patches of ground this wide, so Unity can skip those outside the view.
+    // Plants and saplings are grouped by patches of ground this wide. Those that cast a shadow are sent to Unity
+    // patch by patch, so it can keep each patch out of the shadow maps it does not reach. On the bench, smaller
+    // patches cost more in extra batches than they saved, and larger ones drew more shadows.
     const float PatchM = 10;
     const int BatchSize = 256;
 
@@ -30,9 +32,31 @@ public sealed class RackUndergrowth : MonoBehaviour
     {
         public readonly Matrix4x4[] matrices = new Matrix4x4[BatchSize];
         public readonly Vector4[] styles = new Vector4[BatchSize];
+        public readonly Vector4[] rooms = new Vector4[BatchSize];   // A ball round each plant: middle and radius.
         public readonly MaterialPropertyBlock block = new();
         public int count, kind;
         public bool shadow;
+    }
+
+    // Batches kept from frame to frame, so that filling them again allocates nothing.
+    sealed class Pool
+    {
+        public readonly List<Batch> batches = new();
+        public int used;
+
+        public Batch Next(int kind)
+        {
+            if (used == batches.Count) batches.Add(new Batch());
+            var batch = batches[used++];
+            batch.kind = kind;
+            batch.count = 0;
+            return batch;
+        }
+
+        public void Ready()
+        {
+            for (int i = 0; i < used; i++) batches[i].block.SetVectorArray(TreeData, batches[i].styles);
+        }
     }
 
     static readonly int TreeData = Shader.PropertyToID("_TreeData");
@@ -40,8 +64,12 @@ public sealed class RackUndergrowth : MonoBehaviour
     readonly Dictionary<(int kind, int x, int z), List<Site>> rooted = new();
     // The bark and leaves of the sapling models, loaded when the walk shows natural young trees.
     readonly (Mesh mesh, Material material)[][] saplings = new (Mesh, Material)[RackUndergrowthSites.Saplings][];
+    // Everything near enough to draw, whichever way the player looks.
     readonly List<Batch> batches = new();
     int used;
+    // What the last view needed of it: the plants in the picture, and those whose shadow can fall into it.
+    readonly Pool seen = new(), shading = new();
+    Matrix4x4 lastView;
     Vector3 lastCentre = Vector3.positiveInfinity;
 
     internal static void Plant(JObject snapshot, Rect area, RackRelief relief, List<RackUndergrowthSites.Trunk> trunks,
@@ -163,12 +191,51 @@ public sealed class RackUndergrowth : MonoBehaviour
         foreach (var patch in rooted)
             Fill(patch.Key.kind, patch.Value, centre, site => patch.Key.kind < RackUndergrowthSites.Plants ? (PlantView, PlantShadow) :
                 (Mathf.Min(FurthestSapling, SaplingView + SaplingViewPerReach * site.Reach), site.Reach > ShadedReach ? PlantShadow : 0));
-        for (int i = 0; i < used; i++) batches[i].block.SetVectorArray(TreeData, batches[i].styles);
+    }
+
+    // The ball that holds the whole model, wherever the plant leans or turns.
+    Bounds Room(int kind)
+    {
+        if (kind < RackUndergrowthSites.Kinds) return meshes[kind].bounds;
+        var parts = saplings[kind - RackUndergrowthSites.Kinds];
+        var room = parts[0].mesh.bounds;
+        foreach (var (mesh, _) in parts) room.Encapsulate(mesh.bounds);
+        return room;
+    }
+
+    // Unity draws a batch whole or not at all, and most plants near the player are behind them or off to
+    // the side. Pass on only the plants in view, and separately those whose shadow can fall into it.
+    void Choose(Camera eye)
+    {
+        var sight = new RackSight(eye, RenderSettings.sun);
+        seen.used = shading.used = 0;
+        Batch view = null;
+        for (int i = 0; i < used; i++)
+        {
+            var batch = batches[i];
+            Batch shade = null;
+            for (int k = 0; k < batch.count; k++)
+            {
+                Vector4 room = batch.rooms[k];
+                if (sight.Sees(room, room.w)) Pass(batch, k, seen, ref view);
+                if (batch.shadow && sight.SeesShadow(room, room.w)) Pass(batch, k, shading, ref shade);
+            }
+        }
+        seen.Ready();
+        shading.Ready();
+    }
+
+    static void Pass(Batch from, int k, Pool pool, ref Batch to)
+    {
+        if (to == null || to.kind != from.kind || to.count == BatchSize) to = pool.Next(from.kind);
+        to.matrices[to.count] = from.matrices[k];
+        to.styles[to.count++] = from.styles[k];
     }
 
     void Fill(int kind, List<Site> group, Vector3 centre, Func<Site, (float view, float shade)> reach)
     {
         Batch near = null, far = null;
+        var room = Room(kind);
         foreach (var site in group)
         {
             float distance = (site.position - centre).sqrMagnitude;
@@ -181,7 +248,11 @@ public sealed class RackUndergrowth : MonoBehaviour
                 batch = Next(kind, shadow);
                 if (shadow) near = batch; else far = batch;
             }
-            batch.matrices[batch.count] = site.Matrix;
+            var matrix = site.Matrix;
+            Vector4 ball = matrix.MultiplyPoint3x4(room.center);
+            ball.w = room.extents.magnitude * site.scale * Mathf.Max(1, site.style.x);
+            batch.matrices[batch.count] = matrix;
+            batch.rooms[batch.count] = ball;
             batch.styles[batch.count++] = site.style;
         }
     }
@@ -204,29 +275,42 @@ public sealed class RackUndergrowth : MonoBehaviour
         {
             Refresh(centre);
             lastCentre = centre;
+            lastView = default;
         }
-        for (int i = 0; i < used; i++)
+        var view = eye.projectionMatrix * eye.worldToCameraMatrix;
+        if (view != lastView)
         {
-            var batch = batches[i];
+            Choose(eye);
+            lastView = view;
+        }
+        Draw(eye, seen, ShadowCastingMode.Off);
+        Draw(eye, shading, ShadowCastingMode.ShadowsOnly);
+    }
+
+    void Draw(Camera eye, Pool pool, ShadowCastingMode shadows)
+    {
+        for (int i = 0; i < pool.used; i++)
+        {
+            var batch = pool.batches[i];
             if (batch.kind < RackUndergrowthSites.Plants)
             {
-                Draw(eye, batch, meshes[batch.kind], stems, 0);
-                Draw(eye, batch, meshes[batch.kind], leaves, 1);
+                Draw(eye, batch, meshes[batch.kind], stems, 0, shadows);
+                Draw(eye, batch, meshes[batch.kind], leaves, 1, shadows);
             }
             else if (batch.kind >= RackUndergrowthSites.Kinds)
-                foreach (var (mesh, material) in saplings[batch.kind - RackUndergrowthSites.Kinds]) Draw(eye, batch, mesh, material, 0);
-            else Draw(eye, batch, meshes[batch.kind], batch.kind >= (int)RackUndergrowthSites.Kind.MossBanked ? moss : pieces, 0);
+                foreach (var (mesh, material) in saplings[batch.kind - RackUndergrowthSites.Kinds]) Draw(eye, batch, mesh, material, 0, shadows);
+            else Draw(eye, batch, meshes[batch.kind], batch.kind >= (int)RackUndergrowthSites.Kind.MossBanked ? moss : pieces, 0, shadows);
         }
     }
 
-    void Draw(Camera eye, Batch batch, Mesh mesh, Material material, int part)
+    void Draw(Camera eye, Batch batch, Mesh mesh, Material material, int part, ShadowCastingMode shadows)
     {
         var draw = new RenderParams(material)
         {
             camera = eye,
             matProps = batch.block,
             receiveShadows = true,
-            shadowCastingMode = batch.shadow ? ShadowCastingMode.On : ShadowCastingMode.Off,
+            shadowCastingMode = shadows,
             lightProbeUsage = LightProbeUsage.Off,
             motionVectorMode = MotionVectorGenerationMode.Camera
         };
