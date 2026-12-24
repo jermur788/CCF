@@ -29,6 +29,7 @@ public sealed class RackCompetitorTests
         foreach (var mark in new[] { "", "HabitatTree", "PendingFell", "ApprovedFell" })
             Assert.That(RackCompetitors.Inspects(mark, mark, false), Is.False, mark);
         Assert.That(RackCompetitors.Inspects("", "CropTree", false), Is.False, "not until the Woodland Map has confirmed it");
+        Assert.That(RackCompetitors.Inspects("HabitatTree", "CropTree", false), Is.False, "nor while it changes from another mark");
         Assert.That(RackCompetitors.Inspects("CropTree", "", false), Is.False, "nor while its mark is being cleared");
         Assert.That(RackCompetitors.Inspects("CropTree", "CropTree", buffer: true), Is.False, "the bridge ranks this rack only");
         // The same gate as spraying: no click counts on the first captured frame, in a menu or with the tablet up.
