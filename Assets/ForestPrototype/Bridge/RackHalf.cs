@@ -215,3 +215,58 @@ internal static class RackHalfMemory
         return now;
     }
 }
+
+// The engine's ranked competitor lists for this step, kept for a returning walk. The opening snapshot
+// ranks only the trees that are Crop Trees at that moment, so without this a walk would forget why a
+// tree it has cleared was no use, and send the player back to it. Only what the engine sent is kept,
+// in the engine's order; whether a competitor can be marked is always read from the current marks.
+//
+// A record counts only under exactly the same RackSession.RankIdentity: the same session, rack, step
+// and engine source token. Anything else, or anything odd in it, is forgotten: at worst a tree is then
+// suggested once more, never wrongly hidden.
+internal static class RackRankMemory
+{
+    internal const string Key = "CCF.RackWalk.RankedLists";
+
+    internal static string Encode(string identity, IReadOnlyDictionary<string, IReadOnlyList<string>> lists)
+    {
+        var ranked = new Newtonsoft.Json.Linq.JObject();
+        foreach (var pair in lists.OrderBy(p => p.Key, System.StringComparer.Ordinal)) ranked[pair.Key] = new Newtonsoft.Json.Linq.JArray(pair.Value);
+        return new Newtonsoft.Json.Linq.JObject { ["identity"] = identity, ["ranked"] = ranked }.ToString(Newtonsoft.Json.Formatting.None);
+    }
+
+    // standing: whether this walk's snapshot has the tree. The engine ranks standing trees only.
+    internal static Dictionary<string, IReadOnlyList<string>> Decode(string identity, string text, System.Func<string, bool> standing)
+    {
+        var lists = new Dictionary<string, IReadOnlyList<string>>();
+        if (string.IsNullOrEmpty(identity) || string.IsNullOrEmpty(text)) return lists;
+        try
+        {
+            var data = Newtonsoft.Json.Linq.JObject.Parse(text);
+            if (data["identity"]?.Type != Newtonsoft.Json.Linq.JTokenType.String || (string)data["identity"] != identity ||
+                data["ranked"] is not Newtonsoft.Json.Linq.JObject ranked) return lists;
+            foreach (var pair in ranked)
+            {
+                if (!standing(pair.Key) || pair.Value is not Newtonsoft.Json.Linq.JArray list ||
+                    list.Any(id => id.Type != Newtonsoft.Json.Linq.JTokenType.String)) continue;
+                var ids = list.Select(id => (string)id).ToList();
+                if (ids.All(id => id != pair.Key && standing(id)) && ids.Distinct().Count() == ids.Count) lists[pair.Key] = ids;
+            }
+            return lists;
+        }
+        catch (System.Exception) { return new Dictionary<string, IReadOnlyList<string>>(); }
+    }
+
+    internal static void Recall(RackSession session, System.Func<string, bool> standing) =>
+        session.Remember(Decode(session.RankIdentity, UnityEngine.PlayerPrefs.GetString(Key, ""), standing));
+
+    // Writes only when something new was learned, so an ordinary frame or mark costs no disk access.
+    internal static void Keep(RackSession session)
+    {
+        if (string.IsNullOrEmpty(session.RankIdentity) || session.KnownRivals.Count == 0) return;
+        string text = Encode(session.RankIdentity, session.KnownRivals);
+        if (UnityEngine.PlayerPrefs.GetString(Key, "") == text) return;
+        UnityEngine.PlayerPrefs.SetString(Key, text);
+        UnityEngine.PlayerPrefs.Save();
+    }
+}

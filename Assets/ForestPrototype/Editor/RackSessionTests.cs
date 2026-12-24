@@ -66,6 +66,14 @@ public sealed class RackSessionTests
         public bool Live;
         public string RefuseTree, FailProposals;
         public int FailReading;
+        // The engine's ranking of every tree. A snapshot sends it for the current Crop Trees only.
+        public JObject Ranking;
+
+        void Rank()
+        {
+            if (Ranking == null) return;
+            Data["rivalsOf"] = new JObject(Ranking.Properties().Where(p => MarkOf(p.Name) == "CropTree"));
+        }
         // Holds back the reply to the nth call of a route (from 1), after the server has acted on it.
         public readonly Dictionary<string, TaskCompletionSource<bool>> Held = new();
         readonly Dictionary<string, int> counts = new();
@@ -124,6 +132,7 @@ public sealed class RackSessionTests
             var body = request.Content == null ? null : JObject.Parse(await request.Content.ReadAsStringAsync());
             if (Live && (route is "proposals" or "rack-snapshot"))
             {
+                Rank();
                 HttpResponseMessage answer;
                 if (route == "proposals")
                 {
@@ -787,4 +796,192 @@ public sealed class RackSessionTests
         }, problem: true);
         Assert.That(session.Problem, Does.Contain("approved"));
     }
+
+    // A rack in the second-half step. A is a Crop Candidate whose only competitor in reach, B, is a Habitat Tree.
+    static Bridge SecondHalf()
+    {
+        var bridge = new Bridge { Live = true, Ranking = JObject.Parse("{A:[{treeId:'B',rank:1},{treeId:'dead',rank:2}]}") };
+        bridge.Data["rack"]["areaId"] = "MA-A";
+        bridge.Data["objective"] = JObject.Parse("{id:'s1-replicate',targets:{CropTree:4,PendingFell:4}}");
+        bridge.Data["trees"][0]["candidate"] = JObject.Parse("{crop:true,habitat:false}");
+        return bridge;
+    }
+
+    static bool Stands(string id) => id is "A" or "B" or "buffer" or "short" or "dead";
+
+    // The one list behind the count, the guide, the floor rings and the tablet.
+    static List<string> Suggested(Bridge bridge, RackSession session) => RackHalf.Suggested(bridge.Data["trees"]
+        .Where(t => !(bool)t["inBuffer"]).Select(t => new RackHalfTree((string)t["treeId"], (float)t["zM"], (bool)t["isLiving"], RackSession.Mark(t),
+            (bool)t["isLiving"] && (float)t["heightM"] >= .8f, session.Candidates.Crop((string)t["treeId"]))).ToList(),
+        new string[0], session.KnownRivals, 20);
+
+    static Task Look(RackSession session) => Task.CompletedTask;
+
+    static async Task Spray(RackSession session, string id, string mark)
+    {
+        session.Propose(id, mark);
+        await WaitFor(() => !session.Sending && !session.ReadingOwed);
+    }
+
+    // Marks A, learns that nothing beside it can be marked, and clears it again.
+    static RackSession FirstWalk(Bridge bridge) => Run(bridge, async session =>
+    {
+        Assert.That(Suggested(bridge, session), Is.EqualTo(new[] { "A" }), "nothing is known against it yet");
+        await Spray(session, "A", "CropTree");
+        await Spray(session, "A", "");
+        Assert.That(Suggested(bridge, session), Is.Empty);
+    }, "replicate");
+
+    static void WithSavedRanks(Action test)
+    {
+        string saved = UnityEngine.PlayerPrefs.HasKey(RackRankMemory.Key) ? UnityEngine.PlayerPrefs.GetString(RackRankMemory.Key) : null;
+        try
+        {
+            UnityEngine.PlayerPrefs.DeleteKey(RackRankMemory.Key);
+            test();
+        }
+        finally
+        {
+            if (saved == null) UnityEngine.PlayerPrefs.DeleteKey(RackRankMemory.Key);
+            else UnityEngine.PlayerPrefs.SetString(RackRankMemory.Key, saved);
+            UnityEngine.PlayerPrefs.Save();
+        }
+    }
+
+    // The second review's sequence (2026-12-24): go back to the Woodland Map, change nothing, walk again.
+    [Test]
+    public void AnUnchangedReturnDoesNotSuggestTheClearedTreeAgain() => WithSavedRanks(() =>
+    {
+        var bridge = SecondHalf();
+        RackRankMemory.Keep(FirstWalk(bridge));
+        var again = Run(bridge, Look, "replicate");
+        Assert.That(again.Rivals, Is.Empty, "the opening snapshot does not rank a cleared tree");
+        Assert.That(again.Candidates.Crop("A"), Is.True, "and the engine still calls it a candidate");
+        RackRankMemory.Recall(again, Stands);
+        Assert.That(Suggested(bridge, again), Is.Empty);
+        // A walk that learns nothing leaves the record for the one after it.
+        RackRankMemory.Keep(Run(bridge, Look, "replicate"));
+        var third = Run(bridge, Look, "replicate");
+        RackRankMemory.Recall(third, Stands);
+        Assert.That(Suggested(bridge, third), Is.Empty);
+    });
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void AReturnWithACompetitorFreeSuggestsTheTreeAgain(bool onTheMap) => WithSavedRanks(() =>
+    {
+        var bridge = SecondHalf();
+        var first = FirstWalk(bridge);
+        RackRankMemory.Keep(first);
+        if (onTheMap) bridge.Apply("B", "ClearMark");
+        else
+        {
+            var freeing = Run(bridge, session => Spray(session, "B", ""), "replicate");
+            RackRankMemory.Keep(freeing);
+        }
+        var again = Run(bridge, Look, "replicate");
+        Assert.That(again.RankIdentity, Is.EqualTo(first.RankIdentity), "a mark does not make a ranking old");
+        RackRankMemory.Recall(again, Stands);
+        Assert.That(again.KnownRivals["A"], Is.EqualTo(new[] { "B", "dead" }));
+        Assert.That(Suggested(bridge, again), Is.EqualTo(new[] { "A", "B" }));
+        bridge.Apply("B", "HabitatTree");
+        Assert.That(Suggested(bridge, again), Is.Empty, "and not once it is protected again");
+    });
+
+    [TestCase("fence.sessionId", "'another'")]
+    [TestCase("fence.source.manifestContentHash", "'another'")]
+    [TestCase("fence.source.experimentId", "'another'")]
+    [TestCase("fence.source.p1AlgorithmVersion", "'another'")]
+    [TestCase("fence.source.growthModelVersion", "2")]
+    [TestCase("fence.source.ecologicalYear", "1")]
+    [TestCase("fence.source.annualRevision", "2")]
+    [TestCase("fence.source.workRevision", "2")]
+    [TestCase("rack.areaId", "'MA-B'")]
+    [TestCase("objective.id", "'another-step'")]
+    public void AListFromAnyOtherStandOrStepIsForgotten(string path, string value) => WithSavedRanks(() =>
+    {
+        var bridge = SecondHalf();
+        RackRankMemory.Keep(FirstWalk(bridge));
+        bridge.Data.SelectToken(path).Replace(JToken.Parse(value));
+        var again = Run(bridge, Look, "replicate");
+        RackRankMemory.Recall(again, Stands);
+        Assert.That(again.KnownRivals, Is.Empty);
+        Assert.That(Suggested(bridge, again), Is.EqualTo(new[] { "A" }), "suggested rather than wrongly hidden");
+    });
+
+    [Test]
+    public void ANewerListFromTheEngineReplacesARememberedOne() => WithSavedRanks(() =>
+    {
+        var bridge = SecondHalf();
+        var remembered = new Dictionary<string, IReadOnlyList<string>> { ["A"] = new[] { "short" }, ["B"] = new[] { "A" } };
+        var walk = Run(bridge, async session =>
+        {
+            session.Remember(remembered);
+            Assert.That(session.KnownRivals["A"], Is.EqualTo(new[] { "short" }));
+            await Spray(session, "A", "CropTree");
+            Assert.That(session.KnownRivals["A"], Is.EqualTo(new[] { "B", "dead" }));
+            session.Remember(remembered);
+            Assert.That(session.KnownRivals["A"], Is.EqualTo(new[] { "B", "dead" }), "whichever comes first");
+            Assert.That(session.Rivals.ContainsKey("B"), Is.False, "a remembered list is never shown as the engine's current one");
+        }, "replicate");
+        RackRankMemory.Keep(walk);
+        var again = Run(bridge, Look, "replicate");
+        RackRankMemory.Recall(again, Stands);
+        Assert.That(again.KnownRivals["A"], Is.EqualTo(new[] { "B", "dead" }), "and the newer one is what is kept");
+    });
+
+    // The stand changes under an open walk: the walk catches up, and forgets what was ranked before.
+    [Test]
+    public void AStandThatChangesDuringTheWalkMakesOldListsForgotten()
+    {
+        var bridge = SecondHalf();
+        string before = null, after = null;
+        Run(bridge, async session =>
+        {
+            session.Remember(new Dictionary<string, IReadOnlyList<string>> { ["short"] = new[] { "B" } });
+            before = session.RankIdentity;
+            bridge.Apply("B", "ClearMark");
+            await Spray(session, "A", "CropTree");
+            Assert.That(session.KnownRivals.Keys, Is.EquivalentTo(new[] { "short", "A" }), "a mark on the map changes nothing");
+            bridge.Data["fence"]["source"]["workRevision"] = 2;
+            await Spray(session, "A", "");
+            Assert.That(session.KnownRivals.Keys, Is.EquivalentTo(new[] { "A" }), "only what the engine has ranked since");
+            after = session.RankIdentity;
+        }, "replicate");
+        Assert.That(after, Is.Not.EqualTo(before));
+    }
+
+    [Test]
+    public void OddOrOldSavedListsAreHarmless() => WithSavedRanks(() =>
+    {
+        const string id = "session|MA-A|step|{}";
+        string With(string ranked) => new JObject { ["identity"] = id }.ToString(Newtonsoft.Json.Formatting.None).TrimEnd('}') + ranked + "}";
+        foreach (string text in new[] { null, "", "   ", "not json", "[]", "null", "7", "{", "{}", With(""), With(",\"ranked\":null"), With(",\"ranked\":[]"),
+            With(",\"ranked\":\"A\""), With(",\"ranked\":{\"A\":null}"), With(",\"ranked\":{\"A\":\"B\"}"), With(",\"ranked\":{\"A\":[1]}"),
+            With(",\"ranked\":{\"A\":[null]}"), With(",\"ranked\":{\"A\":[[\"B\"]]}"), With(",\"ranked\":{\"A\":[\"gone\"]}"),
+            With(",\"ranked\":{\"A\":[\"A\"]}"), With(",\"ranked\":{\"A\":[\"B\",\"B\"]}"), With(",\"ranked\":{\"gone\":[\"B\"]}"),
+            "{\"identity\":7,\"ranked\":{\"A\":[\"B\"]}}", "{\"ranked\":{\"A\":[\"B\"]}}",
+            // The record the build before this one wrote, for a step's starting marks.
+            RackHalfMemory.Encode(id, new RackHalfBaseline(new[] { "A" }, new string[0], new string[0])) })
+            Assert.That(RackRankMemory.Decode(id, text, Stands), Is.Empty, text);
+        Assert.That(RackRankMemory.Decode(null, With(",\"ranked\":{\"A\":[\"B\"]}"), Stands), Is.Empty);
+        // One odd list does not cost the sound ones, and an empty list is the engine's own answer.
+        var kept = RackRankMemory.Decode(id, With(",\"ranked\":{\"A\":[\"B\"],\"B\":[3],\"dead\":[]}"), Stands);
+        Assert.That(kept.Keys, Is.EquivalentTo(new[] { "A", "dead" }));
+
+        // Through a real walk: no record, nonsense, and a number where the text should be.
+        var bridge = SecondHalf();
+        foreach (var save in new Action[] { () => { }, () => UnityEngine.PlayerPrefs.SetString(RackRankMemory.Key, "{\"identity\":"),
+            () => UnityEngine.PlayerPrefs.SetInt(RackRankMemory.Key, 5) })
+        {
+            save();
+            var walk = Run(bridge, Look, "replicate");
+            RackRankMemory.Recall(walk, Stands);
+            Assert.That(Suggested(bridge, walk), Is.EqualTo(new[] { "A" }));
+        }
+        RackRankMemory.Keep(FirstWalk(bridge));
+        var after = Run(bridge, Look, "replicate");
+        RackRankMemory.Recall(after, Stands);
+        Assert.That(Suggested(bridge, after), Is.Empty, "and the next walk writes a sound one over it");
+    });
 }
