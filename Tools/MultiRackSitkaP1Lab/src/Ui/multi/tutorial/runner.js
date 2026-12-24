@@ -35,7 +35,7 @@ const ui = {
   inspectionVisit: null,
   exampleRead: null,
   confirmable: null, // step key of a confirmWhenReady step whose check passes now, so its finish button is enabled
-  markCheck: null, // "Check my marks" done on this page: { key: step key, sessionId, text } (a reload asks again)
+  markCheck: null, // "Check my marks" done on this page: { key: step key, sessionId, walk, text } (a reload asks again)
   coverWatch: null, // MutationObserver that re-renders when the loading screen or introduction stops covering the map welcome
   failedReplay: null, // the pendingReplay whose starter create ended with no new woodland on screen (it no longer covers the map welcome)
   openingWalkRan: false, // the opening walk of this Scenario 1 start was launched in this page, so marks on arrival came from it
@@ -451,8 +451,13 @@ function markCheckDone(lesson, step) {
     ui.markCheck.sessionId === state.view?.sessionId);
 }
 
+// main.js shows this notice instead of the stand when the 2.5D view cannot be drawn (no WebGL2, or the graphics were lost).
+function mapMissing() {
+  return document.querySelector('#view25d-notice:not([hidden])') !== null;
+}
+
 const MARK_CHECK_NAMES_SHOWN = 6;
-function markCheckText(result) {
+function markCheckText(result, onMap) {
   if (!result) return CHROME.markCheckNone;
   const shown = result.marks.slice(0, MARK_CHECK_NAMES_SHOWN).map((mark) => treeLabel(mark.treeId) + ' (' + CHROME.markCheckName[mark.mark] + ')');
   if (result.marks.length > shown.length) shown.push(CHROME.markCheckMore(result.marks.length - shown.length));
@@ -460,9 +465,26 @@ function markCheckText(result) {
   if (result.source === 'walk') {
     if (!result.arrived) return CHROME.markCheckNoneFromWalk;
     if (!result.marks.length) return CHROME.markCheckAllUndone(result.arrived);
-    return CHROME.markCheckWalk(result.marks.length, names) + (result.undone ? ' ' + CHROME.markCheckUndone(result.undone) : '');
+    return CHROME.markCheckWalk(result.marks.length, names, onMap) + (result.undone ? ' ' + CHROME.markCheckUndone(result.undone) : '');
   }
-  return result.marks.length ? CHROME.markCheckRack(result.marks.length, names) : CHROME.markCheckNone;
+  return result.marks.length ? CHROME.markCheckRack(result.marks.length, names, onMap) : CHROME.markCheckNone;
+}
+// The card text and the pins for the marks as they are now. walk is the walk record the player checked.
+function readMarkCheck(walk) {
+  const result = marksToCheck(state.view, walk);
+  const marks = result ? result.marks : [];
+  return { text: markCheckText(result, !mapMissing()), pins: marks.length ? { sessionId: state.view.sessionId,
+    marks: marks.map((mark) => ({ ...mark, label: treeLabel(mark.treeId) + ' · ' + CHROME.markCheckName[mark.mark] })) } : null };
+}
+// A mark removed or changed after the check (review note R-01): the card and pins follow it, without moving the map again.
+// Returns true when the pins changed, so the map needs one more render.
+function refreshMarkCheck(lesson, step) {
+  if (!markCheckDone(lesson, step)) return false;
+  const { text, pins } = readMarkCheck(ui.markCheck.walk);
+  ui.markCheck.text = text;
+  if (JSON.stringify(pins) === JSON.stringify(state.markCheck)) return false;
+  state.markCheck = pins;
+  return true;
 }
 
 function onCheckMarks(lessonId, stepId) {
@@ -471,12 +493,9 @@ function onCheckMarks(lessonId, stepId) {
   const step = currentStep(lesson, lessonEntry(progress, lesson.lessonId));
   if (!step || step.id !== stepId || !step.checkMarks) return;
   const lastWalk = typeof hooks.lastWalkReturn === 'function' ? hooks.lastWalkReturn() : null;
-  const result = marksToCheck(state.view, lastWalk);
-  const text = markCheckText(result);
-  const marks = result ? result.marks : [];
-  ui.markCheck = { key: stepKey(lesson, step), sessionId: state.view.sessionId, text };
-  state.markCheck = marks.length ? { sessionId: state.view.sessionId, marks: marks.map((mark) => ({ ...mark,
-    label: treeLabel(mark.treeId) + ' · ' + CHROME.markCheckName[mark.mark] })) } : null;
+  const { text, pins } = readMarkCheck(lastWalk);
+  ui.markCheck = { key: stepKey(lesson, step), sessionId: state.view.sessionId, walk: lastWalk, text };
+  state.markCheck = pins;
   if (state.markCheck && typeof hooks.focusMarkCheck === 'function') hooks.focusMarkCheck(state.markCheck.marks);
   announce(text);
   ui.renderKey = null;
@@ -2255,8 +2274,9 @@ export function tutorialAfterRender(st) {
   const lensLimitChanged = applyLensLimit(lensLimitOf(lesson, entry));
   if (!step?.holdInspection || (sessionChanged && !snapshot.standInspection)) ui.inspectionVisit = null;
   updateReleaseExample(step, snapshot);
+  const pinsChanged = refreshMarkCheck(lesson, step);
   const marks = welcome === 'shown' ? shownWelcomeMarks(st.view) : welcome ? welcomeMarks(st.view) : null;
-  const key = JSON.stringify([progress, welcome, marks, card?.prompt, readReady(step), ui.confirmable, step?.iconKey ? selectedId() : null, ui.inspectionVisit, ui.exampleRead?.example, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
+  const key = JSON.stringify([progress, welcome, marks, card?.prompt, readReady(step), markCheckDone(lesson, step) ? ui.markCheck.text : null, ui.confirmable, step?.iconKey ? selectedId() : null, ui.inspectionVisit, ui.exampleRead?.example, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
     step?.progress?.kind === 'planExecution' ? snapshot.planProjection : null, st.view.woodlandSummary, st.recipe, st.economyEnabled, Boolean(st.economy && st.economy.activeQuote), st.competition && st.competition.report ? st.competition.report.targetTreeId : null]);
   if (key !== ui.renderKey) {
     ui.renderKey = key;
@@ -2277,7 +2297,7 @@ export function tutorialAfterRender(st) {
   ui.mapHalf = half;
   state.tutorialRingWhileSelecting = ring;
   state.tutorialHalo = halo;
-  if (mapChanged || lensLimitChanged || pinsCleared) queueRender();
+  if (mapChanged || lensLimitChanged || pinsCleared || pinsChanged) queueRender();
 }
 
 // Escape layer 3 (TUT-P1-R14): hide a visible spotlight. Progress, the step and the pane do not change.

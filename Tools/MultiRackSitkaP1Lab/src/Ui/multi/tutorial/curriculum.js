@@ -153,12 +153,13 @@ export const CHROME = Object.freeze({
   showMeHow: 'Show me how',
   whyMatters: 'Why does this matter?',
   // Scenario 1 "Check my marks" (runner.js renderMarkCheck): what the check looked at, in plain words. names is a short list
-  // such as "R1-99 (Crop Tree), R1-93 (rival to fell)".
+  // such as "R1-99 (Crop Tree), R1-93 (rival to fell)". onMap is false when the 2.5D view cannot be drawn, so no pins exist.
+  markCheckNoMap: 'The map can’t be shown here, so nothing is pinned.',
   markCheckName: { CropTree: 'Crop Tree', PendingFell: 'rival to fell', HabitatTree: 'Habitat Tree' },
-  markCheckWalk: (count, names) => 'Checked the ' + (count === 1 ? 'mark' : count + ' marks') + ' that came back from your 3D walk: ' +
-    names + '. ' + (count === 1 ? 'It is' : 'They are') + ' pinned on the map, and still only a draft.',
-  markCheckRack: (count, names) => 'No 3D walk came back in this woodland, so these are the draft marks in Rack 1 now: ' + names +
-    '. ' + (count === 1 ? 'It is' : 'They are') + ' pinned on the map.',
+  markCheckWalk: (count, names, onMap = true) => 'Checked the ' + (count === 1 ? 'mark' : count + ' marks') + ' that came back from your 3D walk: ' +
+    names + '. ' + (count === 1 ? 'It is' : 'They are') + (onMap ? ' pinned on the map, and still only a draft.' : ' still only a draft. ' + CHROME.markCheckNoMap),
+  markCheckRack: (count, names, onMap = true) => 'No 3D walk came back in this woodland, so these are the draft marks in Rack 1 now: ' + names +
+    '. ' + (onMap ? (count === 1 ? 'It is' : 'They are') + ' pinned on the map.' : CHROME.markCheckNoMap),
   markCheckUndone: (count) => (count === 1 ? 'One mark from the walk has' : count + ' marks from the walk have') + ' been undone or changed since.',
   markCheckAllUndone: (count) => (count === 1 ? 'The mark' : 'All ' + count + ' marks') + ' from your 3D walk ' + (count === 1 ? 'has' : 'have') +
     ' been undone or changed since, so there is nothing to check. You can mark trees in the next steps.',
