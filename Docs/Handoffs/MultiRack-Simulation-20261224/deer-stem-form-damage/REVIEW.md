@@ -56,4 +56,27 @@ With SDK 8.0.133 in scratch, I compared five-year forecasts at pressures 0, 0.2 
 
 I did not repeat the solution build, full suite or anchor checks, run browser tests, Phase1.Save.Tests, selftest.sh or Unity, or load historical save files end to end. Evidence review was limited to repository records. This is a local review, with no integration or push.
 
-INTEGRATION DECISION: NEEDS CHANGES
+## Delta re-review 2
+
+The previous decision was NEEDS CHANGES at `a5920e8b`. I reviewed the repair through `7c27bdefc18ddbe543978e307ab3f3444f3546e9`. Only DeerStemFormEvaluatorTests.cs, BUILD-HANDOFF.md and the ledger changed. The last test change was `42d0da69`. No product code or live caller changed. I found no removed or weakened assertion.
+
+**B2 closed.** In scratch with SDK 8.0.133, I ran DSF-01 through DSF-15 using each version of the tests. Both passed 15/15 with unchanged wording. I then changed only the returned explanation, one case per run, keeping the final grade statement. All six false versions passed 15/15 before the repair.
+
+| Change to the explanation | Failures after repair |
+|---|---|
+| Beech says “the grader ignores all stem quality for this species” as in B2 | DSF-04, 10, 15 |
+| Beech says the fork rules out firewood | DSF-04, 10, 15 |
+| Scots pine says grading rejects all forked logs | DSF-04, 10, 15 |
+| Downy birch says grading always awards the best grade | DSF-04, 10, 15 |
+| Common alder says grading counts forks twice | DSF-04, 10, 15 |
+| A high fork supposedly excludes every sawlog at that height | DSF-11 |
+
+The new expectations are independent literals. DSF-10 still uses the evaluator's words in its older five-year oak example, but the new mixed protection and existing fork cases independently check the full text for all six species. DSF-15 also compares actual assortments across 252 size and pruning combinations per species. I checked the grader itself. Beech second-quality planking excludes stem defects but allows browse forks, and firewood allows both. The pine, birch and alder branches receive no stem quality flags. The exclusions match the Sitka and oak lists, including oak's remaining second-quality planking. Above 4.9 m the grading hook supplies no fork flag.
+
+The evidence notes agree with BrowsingProtectionV1.md, BrowseHistoryFormDamageV16Proposal.md, the December 11 engine handoff and the sensitivity profiles. The proposal's ranking concerns lasting damage. The kink rates and borrowed values are game calibration. I found no contrary measured rates in the project records checked. Changing oak to “high” failed DSF-05 and counting four exposed years instead of two failed DSF-10. Repair 2 accurately describes the changes and the results I reproduced.
+
+**NOTE — wording changes require review.** Replacing “no timber grade of this species excludes it” with the equivalent “none of this species' grades exclude it” also failed DSF-04, 10 and 15. This is the expected cost of checking exact text. Likewise, unchanged assortments under combined faults alone cannot prove a grader ignores every flag. The current grader's branches confirm the distinction. No new blocker.
+
+I did not repeat the full solution build, full suite, nine anchors, every handoff mutation, browser checks, Phase1.Save.Tests, selftest.sh or Unity. I checked project evidence only. This local review does not establish integration.
+
+INTEGRATION DECISION: APPROVED
