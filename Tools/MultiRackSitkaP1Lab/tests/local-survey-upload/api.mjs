@@ -142,6 +142,47 @@ await withFreshServer(async ({ baseUrl, scratch }) => {
   }
   check(JSON.stringify(await current()) === settled, 'after all those refusals the open survey is exactly as it was');
 
+  // ---- positions that no map can show are refused with the two places to check; everything a real survey can hold still opens
+  const csv = files.positionsCsv;
+  const corners = (far) => [[0, 0], [far, 0], [far, 50], [0, 50]];
+  for (const [title, name, bytes, words, detail] of [
+    ['a damaged large exponent', 'damaged.csv', csv('a,1,1', 'b,1e24,2'), /too far apart/, /^Tree b, recorded at 1e24,2$/],
+    ['a damaged negative exponent value', 'damaged.csv', csv('a,1,1', 'b,-1e24,2'), /too far apart/, /^Tree b, recorded at -1e24,2$/],
+    ['a damaged north value', 'damaged.csv', csv('a,1,1', 'b,2,1e24', 'c,3,3'), /too far apart/, /^Tree b, recorded at 2,1e24$/],
+    ['a finite but far too wide plot', 'wide.csv', csv('a,1,1', 'b,1e9,2'), /too far apart/, /^Tree b, recorded at 1e9,2$/],
+    ['1,100 km', 'wide.csv', csv('a,0,0', 'b,1100000,2'), /too far apart/, /^Tree b/],
+    ['one zero position among projected ones', 'zero.csv', csv('a,600123,5900456', 'b,0,0', 'c,600125,5900460'), /too far apart/, /^Tree b, recorded at 0,0$/],
+    ['a damaged boundary corner', 'corner.geojson', files.boundaryGeoJson(corners(1e24), [5, 5]), /too far apart/, /^A corner of the plot boundary$/],
+    ['positions too large to be metres', 'large.csv', csv('a,5e15,5e15', 'b,5e15,5e15'), /too large to be metres/, /^Tree a, recorded at 5e15,5e15$/]]) {
+    for (const step of ['check', 'open']) {
+      const reply = await upload(step, name, bytes);
+      const refusal = reply.json?.refusal;
+      check(reply.status === 409 && words.test(refusal?.title) && refusal.details.length <= 2 && refusal.details.some((d) => detail.test(d)) && !LEAK.test(JSON.stringify(refusal)),
+        `${title} (${step}) is refused and says where to look`, reply.json ?? reply.text.slice(0, 200));
+    }
+  }
+  check(JSON.stringify(await current()) === settled, 'a refused position leaves the open survey exactly as it was');
+  const oneBad = await upload('check', 'one-bad.zip', files.ONE_DAMAGED_PLOT_ZIP);
+  same(oneBad.json?.plots?.map((p) => [p.label, p.canOpen]), [['IPlus_Alderwood', true], ['IPlus_Birchfield', false]], 'in an archive only the damaged plot is closed');
+  check(/too far apart.*recorded at 12000000000, 10/.test(oneBad.json?.plots?.[1].cannotOpenReason), 'and its line says why', oneBad.json?.plots?.[1]);
+  for (const [title, name, bytes, trees] of [
+    ['projected metres', 'grid.csv', csv('a,612345.67,5987654.32', 'b,612360.1,5987670.9'), 2],
+    ['projected metres with a zone number in front', 'zone.csv', csv('a,32612345.6,5987654.3', 'b,32612360.1,5987670.9'), 2],
+    ['positions far below zero', 'minus.csv', csv('a,-2500000,-4100000', 'b,-2499980,-4099990'), 2],
+    ['a survey 900 km across', 'region.csv', csv('a,0,0', 'b,900000,2'), 2],
+    ['every tree at one point', 'point.csv', csv('a,5,5', 'b,5,5'), 2],
+    ['trees a tenth of a millimetre apart', 'tiny.csv', csv('a,5,5', 'b,5.0001,5'), 2],
+    ['no positions at all', 'none.csv', csv('a,,', 'b,,'), 2]]) {
+    const opened = await upload('open', name, bytes);
+    check(opened.status === 200 && opened.json.current.view.observedYear0.trees.length === trees, `${title}: opens with every tree`, opened.text.slice(0, 300));
+  }
+  for (const [side, words] of [[0.5, /^Less than 1 m²,/], [2, /^4 m²,/], [50, /^0\.25 ha \(2,500 m²\),/]]) {
+    const plot = plot0(await upload('check', 'size.geojson', files.boundaryGeoJson([[0, 0], [side, 0], [side, side], [0, side]], [side / 2, side / 2])));
+    check(words.test(plot?.sizeText), `a plot ${side} m wide never shows as 0 ha`, plot?.sizeText);
+  }
+  await upload('open', 'two.zip', files.TWO_PLOT_ZIP, 'IPlus_Alderwood');
+  check(JSON.stringify(await current()) === settled, 'the earlier survey is open again for the next checks');
+
   // ---- size limits
   const big = Buffer.alloc(LIMIT + 1, 65);
   // The server answers before the request ends, so the request is left unfinished until the answer is in. Sending on

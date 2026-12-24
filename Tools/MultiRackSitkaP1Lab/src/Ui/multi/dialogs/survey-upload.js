@@ -256,6 +256,12 @@ function openWindow(file) {
   renderPlots();
 }
 
+/** Lets go of the file once its survey is no longer on screen, so a large file does not stay in memory. */
+export function forgetSurveyFile() {
+  onScreen = null;
+  byId('survey-upload-switch').hidden = true;
+}
+
 export function openSurveyUpload() {
   openWindow(null);
 }
@@ -279,6 +285,7 @@ export function wireSurveyUpload() {
   dialog.addEventListener('close', () => {
     stopChecking();
     chosen = null;
-    if (!state.inspection) onScreen = null;
+    byId('survey-upload-file').value = '';
+    if (!state.inspection) forgetSurveyFile();
   });
 }

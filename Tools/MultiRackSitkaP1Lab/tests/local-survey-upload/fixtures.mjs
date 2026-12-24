@@ -63,6 +63,13 @@ export const HOSTILE_CSV = Buffer.from([
   'H2,9,9,"""><svg onload=window.__pwned=1>",x',
 ].join('\n') + '\n');
 
+// rows: "id,x,y" lines. Used for damaged, very wide, very small and very large positions.
+export const positionsCsv = (...rows) => Buffer.from('tree_id,x_m,z_m\n' + rows.join('\n') + '\n');
+export const boundaryGeoJson = (corners, ...trees) => collection([
+  { type: 'Feature', properties: { feature_role: 'boundary' }, geometry: { type: 'Polygon', coordinates: [[...corners, corners[0]]] } },
+  ...trees.map(([x, y], i) => point('P' + (i + 1), x, y, { height_m: 10 })),
+]);
+
 export function manyTreesCsv(count) {
   const rows = ['tree_id,x_m,z_m,species,dbh_cm,height_m,status'];
   const species = ['Picea sitchensis', 'Fagus sylvatica', 'Betula pendula', 'Quercus petraea'];
@@ -127,6 +134,13 @@ export const TWO_PLOT_ZIP = surveyArchive([
   ['103_IPlus_Alderwood', 'Betula pubescens', '15, 12', 14, 9, '0'],
   ['201_IPlus_Birchfield', 'Betula pubescens', '3, 4', 16, 11, '1'],
   ['202_IPlus_Birchfield', 'Picea sitchensis', '12, 10', 33, 24, '1'],
+]);
+
+export const ONE_DAMAGED_PLOT_ZIP = surveyArchive([
+  ['101_IPlus_Alderwood', 'Alnus glutinosa', '1, 1', 22, 14, '1'],
+  ['102_IPlus_Alderwood', 'Alnus glutinosa', '9, 6', 25, null, '1'],
+  ['201_IPlus_Birchfield', 'Betula pubescens', '3, 4', 16, 11, '1'],
+  ['202_IPlus_Birchfield', 'Picea sitchensis', '12000000000, 10', 33, 24, '1'],
 ]);
 
 export const manyPlotsArchive = (plots, treesPerPlot) => surveyArchive(Array.from({ length: plots * treesPerPlot }, (_, i) => {
