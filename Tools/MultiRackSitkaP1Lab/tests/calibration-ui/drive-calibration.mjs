@@ -523,6 +523,55 @@ async function phaseTwo({ evaluate, waitFor, click, clickTree, text, shot, fits,
   await shot('p2-mixed-stand-compare', true);
   await click('#whatif-reset');
   await waitFor(`document.getElementById('sandbox-banner').hidden`, 'Reset to Live Rules on Scenario 2');
+
+  // Repair 1 (review N1): one reply of each kind is held back past a newer request of another kind. The page must end on the
+  // server's state: the same stand in the selector and on the map, the same slider value, candidate rings and mark rings.
+  const hold = (part) => evaluate(`(() => { const real = window.fetch; let held = false; window.fetch = (url, init) => {
+    const p = real(url, init); if (!held && String(url).includes(${JSON.stringify(part)})) { held = true; return p.then((r) => new Promise((ok) => setTimeout(() => ok(r), 1500))); }
+    return p; }; })()`);
+  const slide = (key, v) => evaluate(`(() => { const e = document.getElementById('whatif-${key}'); e.value = '${v}'; e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const switchStand = (id) => evaluate(`(() => { const s = document.getElementById('stand-select'); s.value = '${id}'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const agrees = async (what, stand, coverage, marks) => {
+    const s = await evaluate(`fetch('api/calibration/state', { headers: { Accept: 'application/json' } }).then((r) => r.json())`);
+    const serverCoverage = String(s.tuning.sliders.find((x) => x.key === 'coverageRadiusM').value);
+    const page = await evaluate(`({ stand: document.getElementById('stand-select').value, crowns: document.querySelectorAll('circle.crown').length,
+      coverage: document.getElementById('whatif-coverageRadiusM').value, rings: document.querySelectorAll('#map .ring-crop-cand').length,
+      marks: document.querySelectorAll('#map .ring-crop-mark').length })`);
+    const server = { stand: s.snapshot.standId, crowns: s.snapshot.trees.length, coverage: serverCoverage, rings: s.snapshot.cropCandidateCount, marks: s.snapshot.cropMarkCount };
+    check(JSON.stringify(page) === JSON.stringify(server) && server.stand === stand && server.coverage === coverage && server.marks === marks,
+      'out of order (' + what + '): page and server agree on the stand, slider value, candidate and mark rings', { page, server });
+  };
+  // A slider reply held past a stand switch.
+  await hold('api/calibration/tuning');
+  await slide('coverageRadiusM', 5);
+  await sleep(450);
+  await switchStand('scenario1-two-rack');
+  await sleep(3000);
+  await agrees('slider reply held past a stand switch', 'scenario1-two-rack', '5', 0);
+  // A stand-switch reply held past a slider.
+  await hold('api/calibration/session');
+  await switchStand('scenario2-working-mixed-forest');
+  await sleep(300);
+  await slide('coverageRadiusM', 9);
+  await sleep(3000);
+  await agrees('stand switch reply held past a slider', 'scenario2-working-mixed-forest', '9', 0);
+  // A mark reply held past a slider.
+  await clickTree(await pickable('sitka-spruce'));
+  await waitFor(`/Sitka spruce/.test((document.querySelector('#panel-tree table.facts') || {}).textContent || '')`, 'Sitka inspected');
+  await hold('api/calibration/mark');
+  await click('[data-mark="crop"]');
+  await sleep(300);
+  await slide('coverageRadiusM', 6);
+  await sleep(3000);
+  await agrees('mark reply held past a slider', 'scenario2-working-mixed-forest', '6', 1);
+  // A Reset to Live Rules reply held past a Reset Stand.
+  await hold('api/calibration/tuning');
+  await click('#whatif-reset');
+  await sleep(300);
+  await click('#reset-stand');
+  await sleep(3000);
+  await agrees('Reset to Live Rules reply held past Reset Stand', 'scenario2-working-mixed-forest', '7', 0);
 }
 
 const started = Date.now();

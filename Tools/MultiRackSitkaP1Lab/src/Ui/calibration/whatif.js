@@ -12,7 +12,9 @@ const client = 'page-' + Math.random().toString(36).slice(2, 10) + Date.now().to
 let seq = 0;
 let timer = null;
 let built = '';
-let handlers = { onState: () => {}, onError: () => {}, onPick: () => {}, onToggle: () => {} };
+// stateCall is the page's shared "newest request" check (main.js): it answers null when a newer slider, stand switch,
+// mark or reset request was sent after this one.
+let handlers = { onState: () => {}, onError: () => {}, onPick: () => {}, onToggle: () => {}, stateCall: (request) => request() };
 
 function sliderInputs() {
   return [...document.querySelectorAll('#whatif-sliders input[type="range"]')];
@@ -35,8 +37,8 @@ async function send(values) {
   const mine = ++seq;
   byId('whatif-panel').setAttribute('data-busy', 'true');
   try {
-    const state = await api.tuning(values, client, mine);
-    if (mine !== seq || state.stale) return; // a newer request is on its way or already applied
+    const state = await handlers.stateCall(() => api.tuning(values, client, mine));
+    if (!state || mine !== seq || state.stale) return; // a newer request is on its way or already applied
     await handlers.onState(state, mine);
   } catch (error) {
     if (mine === seq) handlers.onError(error);

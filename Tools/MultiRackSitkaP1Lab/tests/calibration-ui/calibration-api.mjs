@@ -243,6 +243,22 @@ async function phaseTwo(http, fenceOf, casebookDir) {
   'stand switch: species in the inspector facts, the form gate, Compare and the chat context, which follows the active stand');
   await tuning({}, ++seq, 'api-test');
 
+  // Repair 1 (review F1): an engine candidate the display guide hides loses Compare to the display guide alone, and its own
+  // headline leads with the guide; the chat context carries the same comparison.
+  const f1 = [];
+  for (const [loser, winner] of [['R1-102', 'R1-93'], ['R1-42', 'R1-36'], ['R1-220', 'R1-227']]) {
+    const c = (await http('api/calibration/compare?a=' + loser + '&b=' + winner)).payload;
+    const x = (await http('api/calibration/explain/' + loser)).payload;
+    const good = c.crop.decidingKey === 'display' && c.crop.winnerTreeId === c.b.facts.treeId &&
+      c.crop.summary.includes('What stops ' + loser + ': Display guide — Hidden by the Working Mixed Forest display guide') &&
+      x.cropReason.startsWith('Hidden by the Working Mixed Forest display guide') && x.cropGates.some((g) => g.key === 'display');
+    if (!good) f1.push(loser + ' ' + JSON.stringify({ key: c.crop.decidingKey, s: c.crop.summary.slice(0, 160), r: x.cropReason.slice(0, 80) }));
+  }
+  const f1ctx = (await http('api/calibration/context')).payload;
+  ok(f1.length === 0 && f1ctx.context.includes('## Active comparison R1-220 vs R1-227') &&
+    f1ctx.context.includes('What stops R1-220: Display guide — Hidden by'),
+  'compare (F1): R1-102/R1-42/R1-220 lose to the display guide alone on the fresh Scenario 2 stand, and the chat context says so', f1.join(' | '));
+
   // Default parity on Scenario 2: the workbench equals the live Starting Menu build tree for tree (positions, DBH, species and
   // the Crop and Habitat candidate flags the live game shows).
   const s2live = (await http('api/calibration/state')).payload;

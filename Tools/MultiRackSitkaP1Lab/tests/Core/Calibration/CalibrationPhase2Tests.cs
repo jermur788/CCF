@@ -29,6 +29,7 @@ internal static class CalibrationPhase2Tests
 
     internal static void Register()
     {
+        RegisterHiddenCompare();
         T.Add("P2 parity: sliders at their live values = the untouched live rules on both stands (fresh and marked), field for field", () =>
         {
             foreach (var d in Stands)
@@ -324,6 +325,73 @@ internal static class CalibrationPhase2Tests
                 T.Eq(0, total.Violations, "wrong radial texts; first: " + total.First);
                 Console.WriteLine($"P2-GUARD {d.Id} states={states} unsafePromotions={unsafePromotions} rackGapPromotions={rackGapPromotions} {total} | {counts}");
             });
+    }
+
+    /// <summary>
+    /// Repair 1 (review F1): Compare with a display-hidden engine candidate on purpose. Every hidden tree is compared with every
+    /// shown candidate (it loses), with every other hidden tree and with a sample of non-candidates (no winner), on the fresh,
+    /// marked and tweaked Scenario 2 stand. Production's CandidateIds decide what may be named: only the display guide.
+    /// </summary>
+    private static void RegisterHiddenCompare()
+    {
+        T.Add("P2 compare guard: display-hidden trees on the losing side (Scenario 2 fresh, marked and What-If) are stopped only by the display guide", () =>
+        {
+            var d = ScenarioTwoCalibrationStand.Descriptor;
+            var fresh = CalibrationWorkbench.Load(d).Current;
+            var markSets = new (string Name, List<CalibrationMutation>? Marks)[]
+            {
+                ("fresh", null),
+                ("mixed marks", MarkSample(fresh, new Random(41), 0.05, 0.05, 0.05)),
+                ("Crop-heavy marks", MarkSample(fresh, new Random(59), 0.20, 0.03, 0.03)),
+                ("heavy marks", MarkSample(fresh, new Random(43), 0.03, 0.45, 0.12)),
+            };
+            int states = 0, hiddenTrees = 0, hiddenRetained = 0, losing = 0, noWinner = 0, wrong = 0, wrongLosing = 0, wrongNoWinner = 0,
+                freshLiveLosing = 0, freshLiveWrong = 0;
+            string? first = null;
+            var rng = new Random(2024);
+            foreach (var values in new IReadOnlyDictionary<string, double>?[] { null }.Concat(TunedSets))
+            {
+                var tuning = values is null ? null : CalibrationTuningCatalog.FromValues(values);
+                foreach (var (name, marks) in markSets)
+                {
+                    var w = CalibrationWorkbench.Load(d, tuning);
+                    if (marks is not null) w.ApplyAll(marks);
+                    var e = w.Current;
+                    states++;
+                    var sel = e.CropSelection;
+                    var hidden = e.Raw.Trees.Select(r => r.TreeId).Where(id => sel.IsCandidate(id) && !e.DisplayRow(id).IsCropCandidate).ToArray();
+                    var shown = e.CropCandidateIds.ToArray();
+                    var others = e.Raw.Trees.Select(r => r.TreeId).Where(id => !sel.IsCandidate(id)).OrderBy(_ => rng.Next()).Take(25).ToArray();
+                    hiddenTrees += hidden.Length;
+                    hiddenRetained += hidden.Count(id => e.CropStem(id).IsDesignated);
+                    var x = hidden.Concat(shown).Concat(others).Distinct().ToDictionary(id => id, id => CalibrationExplainer.Explain(e, id));
+                    bool freshLive = marks is null && values is null;
+                    void Pair(string a, string b, bool hasWinner)
+                    {
+                        if (hasWinner) losing++; else noWinner++;
+                        if (freshLive && hasWinner) freshLiveLosing++;
+                        // Both orders: the loser on either side. A pair is wrong if either order is.
+                        bool bad = false;
+                        foreach (var (p, q) in new[] { (a, b), (b, a) })
+                            try { CheckCompareCrop(e, x[p], x[q], CalibrationExplainer.Compare(e, x[p], x[q]).Crop); }
+                            catch (Exception ex) { bad = true; first ??= name + " " + (values is null ? "live" : "What-If") + ": " + ex.Message; }
+                        if (!bad) return;
+                        wrong++;
+                        if (hasWinner) wrongLosing++; else wrongNoWinner++;
+                        if (freshLive && hasWinner) freshLiveWrong++;
+                    }
+                    for (int i = 0; i < hidden.Length; i++)
+                    {
+                        foreach (var s in shown) Pair(hidden[i], s, true);
+                        for (int j = i + 1; j < hidden.Length; j++) Pair(hidden[i], hidden[j], false);
+                        foreach (var o in others) Pair(hidden[i], o, false);
+                    }
+                }
+            }
+            Console.WriteLine($"P2-HIDDEN-COMPARE states={states} hiddenTrees={hiddenTrees} hiddenRetained={hiddenRetained} losingPairs={losing} noWinnerPairs={noWinner} wrongPairs={wrong} (losing {wrongLosing}, no winner {wrongNoWinner}) freshLive: {freshLiveWrong} of {freshLiveLosing} losing pairs wrong");
+            T.True(hiddenTrees > 0 && hiddenRetained > 0 && losing > 0 && noWinner > 0, "the sweep reached hidden trees, hidden retained Crop Trees and both pair kinds");
+            T.Eq(0, wrong, "wrong comparisons; first: " + first);
+        });
     }
 
     // ------------------------------------------------------------------------------------------------ helpers
