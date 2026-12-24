@@ -4,11 +4,11 @@ Written by the builder. This is not an independent review. Nothing is pushed or 
 
 ## In short
 
-When deer bite the leading shoot of a young tree again and again, the stem forks and the future log is worth less. The simulation already recorded that. This task adds a separate evaluator that answers three questions:
+When deer bite the leading shoot of a young tree again and again, the stem forks and the future log can be worth less. How much depends on the species, the size of the stem and pruning. The simulation already recorded that. This task adds a separate evaluator that answers three questions:
 
 1. **Can deer reach this tree?** It now respects a deer fence around the whole woodland, as well as tree shelters and height.
 2. **What does the stem look like?** Straight, kinked or forked, with a chance for each.
-3. **What does it mean for the timber?** Which grades the stem can no longer reach, in plain English.
+3. **What does it mean for the timber?** Which grades a fork closes and which stay possible, in plain English.
 
 Nothing uses it yet. The yearly run, the saves and the screens are unchanged.
 
@@ -16,7 +16,7 @@ Nothing uses it yet. The yearly run, the saves and the screens are unchanged.
 |---|---|
 | Base | `8efd819e0a4e6de43d538d29664739598506adef` |
 | Branch | `feat/engine-deer-stem-form-damage-20261224` |
-| Last code and test commit | `d7f734669e5fcf29ad4f8a1409e68f9fc1078cf6` |
+| Last code and test commit | `4fd38e24e514c00909ff6166906de2c7a2a9204c` (first build `d7f734669e5fcf29ad4f8a1409e68f9fc1078cf6`, then Repair 1) |
 | New code | `Tools/MultiRackSitkaP1Lab/src/Core/NaturalProcesses/DeerBrowsing/` (5 files) |
 | New tests | `tests/Core.Tests/DeerStemFormEvaluatorTests.cs`, plus one line in `Program.cs` |
 
@@ -45,12 +45,12 @@ Nothing uses it yet. The yearly run, the saves and the screens are unchanged.
 | Kink after a bite, broadleaves | 0.4 until the leader grows out | **Calibration** |
 | Growing out | Two clean years | Existing Calibration |
 
-**What the evidence supports.** The project records only an order: Sitka spruce "high", oak and beech "moderate" (`Docs/BrowseHistoryFormDamageV16Proposal.md`). That order was written for lasting damage after repeated leader loss. Using it for the kink after a bite is an inference. The proposal gives no measured numbers, so 0.7 and 0.4 are calibration.
+**What the evidence supports.** The project records only an order: Sitka spruce "high", oak and beech "moderate" (`Docs/BrowseHistoryFormDamageV16Proposal.md`). That order was written for lasting damage after repeated leader loss. Using it for the kink after a bite is an inference. The project records no measured rate of kinks after browsing for any species, so 0.7 and 0.4 are calibration.
 
-- **Scots pine** and **Downy birch** have no evidence recorded in the project. They borrow their group's value.
-- **Common alder** is a stated evidence gap for both browsing and stem form. It also borrows its group's value.
+- **Scots pine** and **Downy birch** are not in that order either. They borrow their group's value.
+- **Common alder** is a stated evidence gap: it also has no alder-specific browse palatability. It borrows its group's value.
 
-**No double counting.** How often a species is bitten stays in the existing browse rules. The new numbers only say what a bite does. Oak is bitten twice as often as beech, but one bite has the same effect on both.
+**No double counting.** How often a species is bitten stays in the existing browse rules. The new numbers only say what a bite does. At 0.6 m and the standard pressure of 0.2, oak is bitten twice as often as beech (0.2 against 0.1 a year). At full pressure the existing cap makes it 0.95 against 0.5. One bite has the same effect on both.
 
 ## How it fits with the live fork rule
 
@@ -74,14 +74,23 @@ A 0.6 m Sessile oak at the standard browse pressure of 0.2 is bitten with a chan
 - **Kinked:** one bite in either year is 0.32, times 0.4 = **0.128**
 - **Straight:** the rest, **0.832**
 
-If the fork happens, the stem can no longer be sold as veneer or planking, and the best grade left is beam. Inside an intact deer fence the chance of new damage is 0.
+If the fork happens, no log from the stem can be sold as veneer planking. Beam, fencing, second-quality planking and firewood are still possible, depending on the size of each log. For example, the live grader cuts a pruned oak of 50 cm diameter and 28 m height like this:
+
+| Stem | Logs |
+|---|---|
+| No fork | 2 veneer planking, 5 beam, 3 fencing |
+| Forked | 7 beam, 1 second-quality planking, 2 fencing |
+
+A pruned oak of 28 cm and the same height is too thin for veneer planking, so the fork changes nothing there.
+
+Inside an intact deer fence the chance of new damage is 0.
 
 Five unprotected years at pressure 0.2, growing from 0.45 m to 0.65 m:
 
-| Species | Straight | Kinked | Forked | Grades a fork closes |
+| Species | Straight | Kinked | Forked | Grades a fork closes, and what stays possible |
 |---|---|---|---|---|
-| Sitka spruce | 0.974 | 0.024 | 0.002 | Sawlog, pallet, stake. Pulp is left |
-| Sessile oak | 0.754 | 0.106 | 0.140 | Veneer or planking. Beam is left |
+| Sitka spruce | 0.974 | 0.024 | 0.002 | Closes sawlog, pallet and stake. Pulp stays possible |
+| Sessile oak | 0.754 | 0.106 | 0.140 | Closes veneer planking. Beam, fencing, second-quality planking and firewood stay possible |
 | European beech | 0.895 | 0.067 | 0.038 | None: no beech grade excludes a fork |
 | Scots pine, Downy birch, Common alder | 0 | 0 | 1 | None: their grading does not look at forks yet |
 
@@ -99,15 +108,15 @@ DSF-14 checks that no other source file uses the evaluator. The wiring task must
 
 ## Checks
 
-Run from `Tools/MultiRackSitkaP1Lab` with SDK 8.0.133 and `TMPDIR` outside the repository, on commit `d7f734669e5fcf29ad4f8a1409e68f9fc1078cf6`. Later commits only add this folder.
+Run from `Tools/MultiRackSitkaP1Lab` with SDK 8.0.133 and `TMPDIR` outside the repository, on commit `4fd38e24e514c00909ff6166906de2c7a2a9204c`. Later commits only change this folder.
 
 | Command | Result |
 |---|---|
 | `dotnet build MultiRackSitkaP1Lab.sln -c Release` | `0 Warning(s)`, `0 Error(s)` |
-| `dotnet run -c Release --no-build --project tests/Core.Tests` | `574/574 passed, 0 failed` (560 before, 14 new) |
+| `dotnet run -c Release --no-build --project tests/Core.Tests` | `575/575 passed, 0 failed` (560 before, 15 new) |
 | Anchor check: the G3 script inside `build/2d-gate.sh`, run alone on that test log | `9/9 frozen SHA-256 anchors verified` |
 
-**Do the tests catch mistakes?** Fourteen deliberate mistakes were made one at a time in a throwaway copy: fence ignored, open gate protects, shelter ignored, escape height off by one step, protected bite counted, species order swapped, palatability mixed in, forecast ignoring protection, input order leaking, history gap accepted, NaN accepted, grade loss claimed for every species, wrong grades lost, and pressure ignored. All 14 made at least one new test fail.
+**Do the tests catch mistakes?** In the first build, fourteen deliberate mistakes were made one at a time in a throwaway copy: fence ignored, open gate protects, shelter ignored, escape height off by one step, protected bite counted, species order swapped, palatability mixed in, forecast ignoring protection, input order leaking, history gap accepted, NaN accepted, grade loss claimed for every species, wrong grades lost, and pressure ignored. All 14 made at least one new test fail. Repair 1 added four more, listed below.
 
 ### Frozen anchors
 
@@ -132,5 +141,30 @@ For anchors 1 to 6 the script compares the value pinned in the test source. The 
 - **Sitka spruce is one imagined stem.** The live run tracks young natural Sitka as groups, with no browse history for each tree.
 - **Only the leading shoot counts.** Side browsing, fraying and bark stripping are not covered.
 - **Strict history.** A browse history with missing years is refused, because the live rule would read two distant bites as two in a row.
+- **Very long forecasts use much memory.** The reviewer measured about 38 MB allocated over a 400-year forecast and 600 MB over 1,600 years. Normal forecasts cover a few years, so this was left as it is (review note N4).
 - **Needs research:** kink and fork rates for each species, any alder evidence, and whether a fork should lower beech, pine, birch and alder grades.
 - **Not run:** browser tests, `Phase1.Save.Tests`, Unity and the full `2d-gate.sh`.
+
+## Repair 1
+
+The independent review asked for one correction (B1) and listed four notes. The review is in commit `31882a3897e01294e4702e16b8439e361efc7ae4`, file `REVIEW.md` in this folder.
+
+| Item | Before | After |
+|---|---|---|
+| **B1** Oak wording | "This stem can no longer be sold as veneer or planking. The best grade left is beam." The live grader still sold second-quality planking from it | "No log from this stem can be sold as: veneer planking. Still possible, depending on the size of each log: beam, fencing, second-quality planking, firewood." |
+| **N1** Fork above 4.9 m | "No lasting deer damage is recorded" | "The fork is above the butt log. The timber grading does not count a fork that high, so the grade does not change." |
+| **N2** Evidence and frequency | "No evidence"; oak bitten twice as often as beech | "No measured kink rate after browsing"; the two-to-one ratio is given only at the standard pressure |
+| **N3** Impossible bite counts | Two bites by year 1 were accepted | Refused |
+| **N4** Very long forecasts | | Not changed. See Limits |
+
+**Other wording checked.** "The best grade left" was also too strong for thin stems, so every grade that stays possible is now named. Sitka spruce uses the same sentence. The sentences for beech, Scots pine, birch and alder were already true and did not change.
+
+**Why N3 is safe.** Simulation years start at 0 and saves refuse a negative year. The first yearly step ends in year 1, and each step adds at most one bite. So no live run or genuine save can have more bitten years than its last bite year.
+
+**New test, DSF-15.** It runs the live grader on every species for 42 diameters from 8 to 90 cm, three heights, pruned and unpruned, with and without a fork. It then builds the expected sentence from what the grader really sold, using its own grade names, and requires an exact match. It also checks the 50 cm and 28 cm oaks above.
+
+**Evidence.**
+
+- With the new checks on the old code, DSF-11, DSF-13 and DSF-15 failed (`12/15 passed, 3 failed`). After the fix: `15/15 passed, 0 failed`.
+- Four mistakes were put back one at a time, and each was caught: "veneer or planking" (DSF-15), naming only the best grade left (DSF-15), denying a high fork (DSF-11) and dropping the bite count check (DSF-13).
+- The DSF-10 check that required the false wording was corrected. Only tests added by this branch were changed.

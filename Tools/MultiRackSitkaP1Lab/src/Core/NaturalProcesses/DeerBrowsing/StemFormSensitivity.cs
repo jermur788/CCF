@@ -19,7 +19,7 @@ internal sealed record StemFormSensitivityProfile(string SpeciesId, StemFormGrou
 /// Form sensitivity: what a bite DOES to the stem. It says nothing about how often a species is bitten. That is browse
 /// palatability, which stays in the existing browse rules and must never be multiplied in here, or it would count twice.
 ///
-/// Both numbers are Calibration. Only the order "Sitka spruce high, oak and beech moderate" is recorded in the project
+/// Both numbers are Calibration: the project records no measured rate of kinks after browsing for any species. Only the order "Sitka spruce high, oak and beech moderate" is recorded in the project
 /// (Docs/BrowseHistoryFormDamageV16Proposal.md, "Candidate rule"). It was recorded for lasting damage after repeated leader
 /// loss; using it for the kink after a bite is an inference. The other three species borrow the value of their group,
 /// so no difference inside a group is claimed.
@@ -36,17 +36,17 @@ internal static class StemFormSensitivity
     public static IReadOnlyList<StemFormSensitivityProfile> Profiles { get; } = Array.AsReadOnly(new[]
     {
         Conifer(Phase2Species.SitkaId,
-            "The project records multiple leaders and forks after repeated leader loss in Sitka spruce, transferred from outside Ireland. The number is calibration."),
+            "The project records multiple leaders and forks after repeated leader loss in Sitka spruce, transferred from outside Ireland. It records no measured kink rate after browsing."),
         Broadleaf(Phase2Species.OakId,
-            "The project's proposal rates oak as moderate. No measured value is recorded."),
+            "The project's proposal rates oak as moderate. It records no measured kink rate after browsing."),
         Broadleaf(Phase2Species.BeechId,
-            "The project's proposal rates beech as moderate. No measured value is recorded."),
+            "The project's proposal rates beech as moderate. It records no measured kink rate after browsing."),
         Conifer(SpeciesMoistureTable.ScotsPine,
-            "No Scots pine evidence is recorded. It borrows the conifer value from Sitka spruce."),
+            "No measured kink rate after browsing is recorded for Scots pine. It borrows the conifer value from Sitka spruce."),
         Broadleaf(SpeciesMoistureTable.DownyBirch,
-            "No Downy birch evidence is recorded. It borrows the broadleaf value from oak and beech."),
+            "No measured kink rate after browsing is recorded for Downy birch. It borrows the broadleaf value from oak and beech."),
         Broadleaf(SpeciesMoistureTable.CommonAlder,
-            "Evidence gap: the project has no Common alder evidence on browsing or stem form. It borrows the broadleaf value from oak and beech."),
+            "Evidence gap: no measured kink rate after browsing and no alder-specific browse palatability are recorded for Common alder. It borrows the broadleaf value from oak and beech."),
     });
 
     /// <summary>The profile of a species. Beech is accepted under both IDs the project uses for it.</summary>
