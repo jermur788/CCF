@@ -20,9 +20,10 @@ const SHOTS = opt('shots', '');
 const SIZES = opt('sizes', '1920x1080,1280x720').split(',').map((s) => s.split('x').map(Number));
 const LOAD = '/api/multi/woodland/inspection/load';
 
-// [served module, exact text, replacement]: each undoes one promise this feature makes.
+// [served module, exact text, replacement, …more text and replacements]: each undoes one promise this feature makes.
 const MUTATIONS = {
-  'stale-reply': ['dialogs/survey-upload.js', "if (mine !== request) return; // the player has already chosen another file or closed the window", ''],
+  'stale-reply': ['dialogs/survey-upload.js', "if (mine !== request) return; // the player has already chosen another file or closed the window", '',
+    'if (checking) checking.abort();', ''],
   'no-zoom': ['dialogs/survey-map.js', 'map.zoom = clamp(map.zoom * factor, 1, MAX_ZOOM);', ''],
   'no-pan': ['dialogs/survey-map.js', 'panBy(-dx, -dy);', ''],
   'lens-stuck': ['dialogs/survey-map.js', 'map.lens = button.dataset.surveyLens;', ''],
@@ -55,12 +56,15 @@ async function run(width, height, baseUrl) {
     page.on('response', (r) => { if (r.status() >= 400) httpErrors.push(r.status() + ' ' + new URL(r.url()).pathname.split('/').slice(3).join('/')); });
     page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
     if (MUTATE) {
-      const [module, from, to] = MUTATIONS[MUTATE];
+      const [module, ...edits] = MUTATIONS[MUTATE];
       await page.route('**/multi/' + module, async (route) => {
         const response = await route.fetch();
-        const body = await response.text();
-        if (!body.includes(from)) throw new Error('mutation text not found: ' + MUTATE);
-        await route.fulfill({ response, body: body.replace(from, to) });
+        let body = await response.text();
+        for (let i = 0; i < edits.length; i += 2) {
+          if (!body.includes(edits[i])) throw new Error('mutation text not found: ' + MUTATE);
+          body = body.replace(edits[i], edits[i + 1]);
+        }
+        await route.fulfill({ response, body });
       });
     }
 
@@ -138,13 +142,14 @@ async function run(width, height, baseUrl) {
     let release;
     const held = new Promise((resolve) => { release = resolve; });
     await page.route('**' + LOAD + '*first.csv*', async (route) => { const response = await route.fetch(); await held; await route.fulfill({ response }).catch(() => {}); });
-    await give('first.csv', files.TREE_LIST_TSV.toString().includes('\t') ? Buffer.from('tree_id,x_m,z_m\nONLY-FIRST,1,1\n') : files.TREE_LIST_CSV);
+    await give('first.csv', Buffer.from('tree_id,x_m,z_m\nONLY-FIRST,1,1\n'));
     await give('second.zip', files.TWO_PLOT_ZIP);
     await plots().first().waitFor();
     release();
     await page.waitForTimeout(300);
     check((await $('survey-upload-file-summary').innerText()).startsWith('second.zip') && await plots().count() === 2,
       'the newest file wins when two overlap', await $('survey-upload-file-summary').innerText());
+    check(!(await $('survey-upload-problem').isVisible()), 'the replaced upload leaves no error message behind');
     await page.unroute('**' + LOAD + '*first.csv*');
 
     // ---- the plot list

@@ -145,9 +145,10 @@ internal sealed partial class PlayerApi
     private static async Task<byte[]?> ReadSurveyFileAsync(HttpContext context)
     {
         if (context.Request.ContentLength > MaxSurveyFileBytes) return null;
-        // One byte above our own limit, so this method (not the web server) notices and explains an oversized file.
+        // Above our own limit, so this method (not the web server) notices and explains an oversized file. The extra megabyte is
+        // for uploads sent in chunks: the web server also counts the bytes that mark each chunk.
         var limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
-        if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = MaxSurveyFileBytes + 1;
+        if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = MaxSurveyFileBytes + 1024 * 1024;
 
         using var file = new MemoryStream();
         var chunk = new byte[64 * 1024];
