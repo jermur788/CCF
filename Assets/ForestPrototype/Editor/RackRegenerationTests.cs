@@ -277,6 +277,65 @@ public sealed class RackRegenerationTests
         Assert.That(report.At(8.75f, 8.75f).Row, Is.EqualTo(3));
     }
 
+    // A report of two cells and no size. One centre asks for one size across and another along, so it
+    // is wrong on any grid and cannot outvote its sound neighbour, which reports no cover at all.
+    [Test]
+    public void AContradictoryCellDoesNotTakeItsOnlyNeighbourWithIt([Values] bool badFirst, [Values("centreXM", "centreZM")] string axis)
+    {
+        JObject Pair(bool both)
+        {
+            var data = Floor();
+            JToken bad = CellOf(data, 4, 0), sound = CellOf(data, 4, 1);
+            foreach (var cell in new[] { bad, sound }) cell["bramble"] = cell["bracken"] = 0;
+            bad[axis] = (double)bad[axis] + 25;   // 36.25 across, or 26.25 along.
+            data["regeneration"]["gridCellM"] = null;
+            data["regeneration"]["cells"] = !both ? new JArray(sound) : badFirst ? new JArray(bad, sound) : new JArray(sound, bad);
+            return data;
+        }
+        var alone = Grow(Pair(false));
+        var s = Grow(Pair(true));
+        Assert.That(s.report, Is.Not.Null, "the whole report was dropped");
+        Assert.That((s.report.Odd, s.report.CellM, s.report.Cells.Count), Is.EqualTo((1, 2.5f, 1)));
+        var kept = At(s.report, 4, 1);
+        Assert.That((kept.Centre, kept.Bramble, kept.Bracken), Is.EqualTo((new Vector2(11.25f, 3.75f), (float?)0f, (float?)0f)));
+        Assert.That(s.report.At(11.25f, 1.25f), Is.Null);
+
+        // Decoration stays out of the sound cell, bramble arches included, just as if it had been sent alone.
+        var decoration = RackUndergrowthSites.Understorey("MA-A", s.area, s.relief,
+            new RackCanopy(s.area, s.trunks.Select(t => (t.position, t.crown))), s.trunks, s.cuts);
+        var inside = decoration.Where(p => kept == s.report.At(p.position.x, p.position.z)).ToList();
+        Assert.That(inside.Count(p => p.kind == Kind.BrambleArch), Is.GreaterThan(0));
+        var removed = decoration.Where(p => RackFloorCues.Contradicts(p, s.report)).ToList();
+        Assert.That(removed, Is.SupersetOf(inside));
+        Assert.That(removed, Is.EqualTo(decoration.Where(p => RackFloorCues.Contradicts(p, alone.report))));
+        Assert.That(Layout(s), Is.EqualTo(Layout(alone)));
+    }
+
+    // Two cells that each make sense, but on different grids, still say nothing together. A third
+    // that contradicts itself does not settle it. Nor is a report used when most of its cells are wrong.
+    [TestCase("4 1 2.5 2.5", "3 3 5 5")]
+    [TestCase("4 1 2.5 2.5", "3 3 5 5", "5 5 9 2.5")]
+    [TestCase("4 1 2.5 2.5", "4 0 8 2.5", "5 5 9 2.5")]
+    [TestCase("4 1 2.5 2.5", "3 3 2.5 2.5", "4 0 8 2.5", "5 5 2.5 9", "6 6 5 5")]
+    [TestCase("4 0 8 2.5")]
+    public void ShortListsWithoutOneGridAreIgnored(params string[] cells)
+    {
+        foreach (var order in new[] { cells, cells.Reverse() })
+        {
+            var data = Floor();
+            data["regeneration"]["gridCellM"] = null;
+            data["regeneration"]["cells"] = new JArray(order.Select(text =>
+            {
+                var part = text.Split(' ').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                return new JObject { ["column"] = (int)part[0], ["row"] = (int)part[1], ["centreXM"] = (part[0] + .5) * part[2],
+                    ["centreZM"] = (part[1] + .5) * part[3], ["light"] = .5, ["bramble"] = 0.0, ["bracken"] = 0.0 };
+            }));
+            LogAssert.Expect(LogType.Log, new Regex("^CCF_RACK_REGENERATION ignored: its cells do not stand on one grid$"));
+            Assert.That(Read(data), Is.Null);
+        }
+        LogAssert.NoUnexpectedReceived();
+    }
+
     // The engine's rule: (index + 0.5) * size as a float, from the world's origin, only for cells inside the rack.
     [Test]
     public void EveryGridTheEngineCanSendIsRead([Values(2.5f, 5f, 1.7f)] float size, [Values(0, -7, 1990, 3980, -3980)] int offset, [Values] bool stated)

@@ -81,12 +81,15 @@ internal sealed class RackRegeneration
     // The engine lays every rack on one grid from the world's origin: the centre of a cell is its
     // column and row, plus a half, times the cell's size. A cell that says otherwise is wrong in its
     // centre or its index, and nothing tells which, so it is left out before it can take another
-    // cell's place. False if most cells disagree with each other or with the size the engine states.
+    // cell's place. A cell whose own column and row ask for different sizes is wrong on any grid, so
+    // it has no say in the size either. False if the cells speak for more than one grid with none
+    // ahead, if they disagree with the size the engine states, or if more cells are wrong than right.
     bool Lay(JArray items, float? stated)
     {
         if (items.Count == 0) return true;
         var found = new List<(JToken item, int column, int row, float x, float z)>();
         var sizes = new List<float>();
+        int readable = 0;
         foreach (var item in items)
         {
             if (item is not JObject || !Whole(item["column"], out int column) || !Whole(item["row"], out int row) ||
@@ -95,8 +98,14 @@ internal sealed class RackRegeneration
                 Odd++;
                 continue;
             }
+            readable++;
+            if (!OneSize(column, x, row, z))
+            {
+                Odd++;
+                continue;
+            }
             found.Add((item, column, row, x, z));
-            sizes.Add(x / (column + .5f));   // The size this cell speaks for. Its row is checked below.
+            sizes.Add(x / (column + .5f));   // The size this cell speaks for.
         }
         if (found.Count == 0) return false;
         // The middle one of all sizes is right as long as most of them are. The stated size counts as one more.
@@ -107,7 +116,7 @@ internal sealed class RackRegeneration
         CellM = stated ?? size;
 
         bool Fits(int index, float centre) => Math.Abs((index + .5) * CellM - centre) <= CentreSlackM;
-        int agree = stated == null ? 0 : 1;
+        int right = 0;
         foreach (var (item, column, row, x, z) in found)
         {
             if (!Fits(column, x) || !Fits(row, z))
@@ -115,10 +124,23 @@ internal sealed class RackRegeneration
                 Odd++;
                 continue;
             }
-            agree++;
+            right++;
             AddCell(item, column, row, new Vector2(x, z));
         }
-        return 2 * agree > sizes.Count;
+        int agree = stated == null ? right : right + 1;
+        return 2 * agree > sizes.Count && 2 * right >= readable;
+    }
+
+    // Whether some size of cell puts both coordinates where the column and the row say.
+    static bool OneSize(int column, float x, int row, float z)
+    {
+        (double least, double most) Sizes(int index, float centre)
+        {
+            double half = index + .5, size = centre / half, slack = CentreSlackM / Math.Abs(half);
+            return (size - slack, size + slack);
+        }
+        var (a, b) = (Sizes(column, x), Sizes(row, z));
+        return a.least <= b.most && b.least <= a.most;
     }
 
     void AddCell(JToken item, int column, int row, Vector2 centre)
