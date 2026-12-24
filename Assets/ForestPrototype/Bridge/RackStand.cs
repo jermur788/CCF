@@ -167,7 +167,10 @@ internal sealed class RackStand
         startDirection = view.transform.forward;
         GuideRings(ground);
         if (TracksHalf(session))
+        {
             halfStart = RackHalfMemory.Recall(session.StepIdentity, session.StartMarks);
+            RackRankMemory.Recall(session, byId.ContainsKey);
+        }
         Debug.Log($"CCF_BRIDGE_STAND rack={session.Rack} stems={stems.Count} buffer={buffer} approved={session.Approved}");
     }
 
@@ -758,6 +761,7 @@ internal sealed class RackStand
         }
         half = RackHalf.Evaluate(trees, halfStart, session.Rivals, middle, session.Targets?.Crop ?? 0, session.Approved, session.KnownRivals);
         suggested = half.Remaining;
+        RackRankMemory.Keep(session);
         return half;
     }
 

@@ -70,6 +70,7 @@ internal sealed class RackSession : IDisposable
     public IReadOnlyDictionary<string, IReadOnlyList<RackRank>> Ranks { get; private set; } = new Dictionary<string, IReadOnlyList<RackRank>>();
     // Every list seen on this walk, newest per tree. A Crop Tree whose mark was cleared drops out of
     // Rivals, but the guide must remember that the engine ranked nothing usable beside it.
+    // A returning walk of the same step starts with the lists its earlier walks saw (RackRankMemory).
     public IReadOnlyDictionary<string, IReadOnlyList<string>> KnownRivals => knownRivals;
     readonly Dictionary<string, IReadOnlyList<string>> knownRivals = new();
     // The engine's Crop and Habitat Candidates in this rack. They change as marks are confirmed, so
@@ -79,6 +80,19 @@ internal sealed class RackSession : IDisposable
     public bool AutoFell { get; private set; } = true;
     // Identifies this woodland session, rack and objective, so a returning walk can find its first walk's start.
     public string StepIdentity { get; private set; }
+    // The same, with the engine's whole source token: the woodland's content, its clocks and work count,
+    // and the model versions. The engine ranks by the living trees' places and girths alone, and none of
+    // those can change without a new session or a new token. Marks move only planStateRevision, which is
+    // left out because it says nothing about the ranking. Null while there is nothing to be sure of.
+    public string RankIdentity => string.IsNullOrEmpty(StepIdentity) || fence == null ? null :
+        StepIdentity + "|" + fence["source"].ToString(Formatting.None);
+
+    // Lists an earlier walk saw under this RankIdentity. One the engine has sent on this walk stays.
+    public void Remember(IReadOnlyDictionary<string, IReadOnlyList<string>> earlier)
+    {
+        foreach (var pair in earlier)
+            if (!knownRivals.ContainsKey(pair.Key)) knownRivals[pair.Key] = pair.Value;
+    }
     public event Action<string, string> Confirmed;
     public event Action<string, string> Refreshed;
     // Notice: the Woodland Map declined a mark. Hint: why a key did nothing here. They are kept
@@ -321,6 +335,13 @@ internal sealed class RackSession : IDisposable
         return (JObject)value.DeepClone();
     }
 
+    void Follow(JObject next)
+    {
+        // The stand itself changed, so a list ranked before that proves nothing now.
+        if (fence != null && !JToken.DeepEquals(next["source"], fence["source"])) knownRivals.Clear();
+        fence = next;
+    }
+
     static string Refusal(string code) => code switch {
         "HabitatTreeRetained" => "Habitat Trees are protected. Clear the white triangle first.",
         "CropTreeRetained" => "This is a Crop Tree. Clear the blue ring before marking it to fell.",
@@ -368,7 +389,7 @@ internal sealed class RackSession : IDisposable
             Restrict("The Woodland Map opened this walk for looking only");
         Teaching = !ObserveOnly && (Guided || data["objective"] is JObject);
         ReadObjective(data["objective"] as JObject);
-        fence = next;
+        Follow(next);
         ReadProgress(data);
         ReadRivalsOf(data);
         ReadCandidates(data);
@@ -575,7 +596,7 @@ internal sealed class RackSession : IDisposable
                 (int)reply["accepted"] == (accepted ? 1 : 0) && (int)reply["rejected"] == (accepted ? 0 : 1));
             var next = ReadFence(reply);
             Check(JToken.DeepEquals(next["sessionId"], fence["sessionId"]));
-            fence = next;
+            Follow(next);
             if (accepted)
             {
                 string actual = Mark(result["tree"]);
