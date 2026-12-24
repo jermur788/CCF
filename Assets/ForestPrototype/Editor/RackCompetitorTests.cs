@@ -108,6 +108,9 @@ public sealed class RackCompetitorTests
         var box = root.Q("competitor-card");
         hud.Render(State(null, null));
         Assert.That(Shown(guide) && !Shown(box), Is.True);
+        hud.Render(State(null, null, marking: false));
+        Assert.That(guide.Query<Label>().ToList().Where(Shown).Any(l => l.text.Contains("Left-click a Crop Tree  Its competitors")), Is.True,
+            "a walk for looking only names the click too");
         var badges = new[] { new RankBadge(1, new Vector2(.4f, .6f)), new RankBadge(2, new Vector2(.7f, .5f), true) };
         foreach (bool marking in new[] { true, false })
         {

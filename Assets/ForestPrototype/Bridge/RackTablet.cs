@@ -318,7 +318,7 @@ internal sealed class RackTablet
                 "Racks " + string.Join(" and ", visible.Select(m => m.Rack + 1)))
             + $"  ·  ×{view.Zoom:0.0}";
         var d = state.Draft;
-        draft.text = $"Draft Work Plan · Rack {state.Occupied + 1}   ·   Crop {d.Crop}   ·   Habitat {d.Habitat}   ·   Fell {d.Fell}";
+        draft.text = $"Draft · Rack {state.Occupied + 1}   ·   Crop {d.Crop}   ·   Habitat {d.Habitat}   ·   Fell {d.Fell}";
         headDraft.text = $"Draft  Crop {d.Crop} · Habitat {d.Habitat} · Fell {d.Fell}";
         draft.style.display = upright ? DisplayStyle.Flex : DisplayStyle.None;
         headDraft.style.display = upright ? DisplayStyle.None : DisplayStyle.Flex;
@@ -618,6 +618,13 @@ internal sealed class RackTablet
             RackInk.Stroke(p, new Color(1, .84f, .48f, .05f), 0, box.min, new Vector2(box.xMin, box.yMax), box.max, new Vector2(box.xMax, box.yMin));
             RackInk.Dashed(p, gold, 3, box, 12, 8);
         }
+        // The way the player faces, as a soft cone under every mark so it washes none of them out.
+        var at = Project(state.Position);
+        var d = new Vector2(state.Heading.x, -state.Heading.y);
+        if (d.sqrMagnitude < 1e-6f) d = Vector2.down;
+        d.Normalize();
+        var side = new Vector2(-d.y, d.x);
+        RackInk.Stroke(p, new Color(1, .84f, .48f, .3f), 0, at, at + d * 90 + side * 56, at + d * 90 - side * 56);
         // The engine's Crop Candidates still to look at in that section, quieter than any mark.
         if (state.Suggested != null)
             foreach (var id in state.Suggested)
@@ -659,13 +666,7 @@ internal sealed class RackTablet
             }
             else RackMapInk.CropBadge(p, c + Vector2.left * RackMapInk.OnGlass(tree.Radius, RackMapInk.CropScale, scale), size + 2.5f);
         }
-        // The player: a gold arrow on a dark chip, with the way they face and a soft view cone.
-        var at = Project(state.Position);
-        var d = new Vector2(state.Heading.x, -state.Heading.y);
-        if (d.sqrMagnitude < 1e-6f) d = Vector2.down;
-        d.Normalize();
-        var side = new Vector2(-d.y, d.x);
-        RackInk.Stroke(p, new Color(1, .84f, .48f, .3f), 0, at, at + d * 90 + side * 56, at + d * 90 - side * 56);
+        // The player: a gold arrow on a dark chip, pointing the way they face.
         RackInk.Disc(p, at, 24, new Color32(23, 19, 15, 235));
         RackInk.Disc(p, at, 24, gold, 2.5f);
         RackInk.Stroke(p, new Color32(23, 19, 15, 255), 0, at + d * 25, at - d * 17 + side * 18, at - d * 8, at - d * 17 - side * 18);

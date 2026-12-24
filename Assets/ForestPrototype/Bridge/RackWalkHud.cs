@@ -444,8 +444,9 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(ringKey, g.Diagram == RackDiagram.Competitors);
         guideTitle.text = g.Title ?? "";
         guideCopy.text = g.Copy ?? "";
-        guideHow.text = g.How ?? "";
-        Visible(guideHow, !string.IsNullOrEmpty(g.How));
+        // With no lesson to follow, a walk for looking only still says what a click can do.
+        guideHow.text = g.How + (!s.Marking && !s.Raised ? "\nLeft-click a Crop Tree  Its competitors" : "");
+        Visible(guideHow, guideHow.text != "");
         string feedback = Feedback(s);
         guideFeedback.text = feedback ?? "";
         Visible(guideFeedback, feedback != null);
