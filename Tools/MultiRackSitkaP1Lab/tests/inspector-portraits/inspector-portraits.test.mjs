@@ -88,13 +88,13 @@ const EXACT_HASHES = {
     woodland: 'f98ee4ad7f7e238dbccf3c742efefee5aa9b02bc3d3216388fe97936ba893ece',
     crop: 'f7388125beb758265ab1a6faa6586d5567578a7c81454064b01f74e30e51e39f',
     pruned: 'db980ef3d707046a45271cbf47776f0b5f22eb8ff881a1d770faa0d9976890a5',
-    habitat: '0b13bf6dfb7f669b2c93794429175ae1cc853c98ac118190f434876d6a57ec40',
+    habitat: 'cd2c318fe23cdddcedf7f5709b230c9d69b406bc0fa11586cc9e1d17fd517f46',
   },
   'common-alder': {
     woodland: 'bca6ecf630423c5db5cfe7ab13ea743b1e767b9931db555244b363b82159114e',
     crop: '0677d7dd1a7cd42ce6337a1017a47cea1ea0bf75ac03ff3b9b1948d1c89baa0b',
     pruned: 'f413484a49f7a8306ad7e8084b3bb5769a429c658dc6036bdcfcec9074c35f58',
-    habitat: '292d0399a287f3c1af2cf789b524d184cf033f44a6b6c436d7b6a1421dcf2a20',
+    habitat: '6da805f85be0350252442714ea14368a6a07672a401e474224c505520532c1dc',
   },
 };
 // Byte size window for each SVG string (the original set runs 4,627 to 9,329 bytes).

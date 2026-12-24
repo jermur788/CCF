@@ -1,0 +1,301 @@
+// Live Tree Inspector portrait check for Scots pine, Downy birch and Common alder (native Chromium over CDP, no Playwright).
+// One fresh sitkap1-ui process on an ephemeral loopback port and one fresh browser profile per viewport, through the shared
+// harness in tests/tutorial-flow-fix/harness.mjs. Zero Unity launches.
+//
+// For each viewport (1920x1080 and 1280x720) it opens the real wet-valley birch/alder preset, then the Scots pine preset, and
+// for a living tree of each new species shows Woodland, Crop Tree and Habitat Tree through the real inspector buttons, and
+// Pruned through the real engine (Prune order, approve, execute) when the engine allows it. It also selects a felled and a
+// dead tree and goes back. It checks the frame size and accents, aria-hidden, local ids, no clipping and no horizontal
+// scroll, and that the page logged no console, CSP, 404 or 5xx problems. It also parses all 24 module SVGs with DOMParser.
+//
+// Run from Tools/MultiRackSitkaP1Lab after a Release build of src/Ui:
+//   CHROMIUM=/usr/bin/chromium-browser DOTNET=$(command -v dotnet) NODE_OPTIONS=--no-warnings \
+//     node tests/inspector-portraits/live-check.mjs [--shots <dir>] [--only=1920|1280]
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { makeScratch, pause, until, withPage, withServer } from '../tutorial-flow-fix/harness.mjs';
+import { dismissIntroOpening } from '../shared/intro-opening.mjs';
+import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
+import { revealFor } from '../shared/start-menu.mjs';
+
+const args = process.argv.slice(2);
+const shotsAt = args.indexOf('--shots');
+const shotsDir = shotsAt >= 0 ? args[shotsAt + 1] : null;
+const only = args.find((a) => a.startsWith('--only='))?.slice(7);
+const webgl = !args.includes('--no-webgl');
+const RESERVED_PORTS = [5187, 33767, 34567, 43649, 46593];
+const PRESETS = [
+  { presetId: 'fm-064-wet-valley-birch-alder-v1', species: ['downy-birch', 'common-alder'] },
+  { presetId: 'fm-064-scots-pine-sitka-two-zone-v1', species: ['scots-pine'] },
+];
+const ACCENTS = { crop: ['rgb(228, 195, 132)', 'rgba(165, 137, 85, 0.667)'], habitat: ['rgb(63, 155, 84)', 'rgb(111, 191, 115)'] };
+const VIEWBOX = { woodland: '0 0 96 120', pruned: '0 0 96 120', crop: '0 0 112 132', habitat: '0 0 112 132' };
+const STORE = "(await import(new URL('multi/store.js', location.href)))";
+
+const scratch = await makeScratch();
+const output = join(scratch, 'out');
+await mkdir(output, { recursive: true });
+if (shotsDir) await mkdir(shotsDir, { recursive: true });
+
+let passed = 0;
+let failed = 0;
+const notes = [];
+function ok(pass, label, detail) {
+  if (pass) passed += 1; else failed += 1;
+  console.log((pass ? 'PASS ' : 'FAIL ') + label + (pass || detail === undefined ? '' : ' :: ' + JSON.stringify(detail).slice(0, 600)));
+  return pass;
+}
+function note(text) { notes.push(text); console.log('NOTE ' + text); }
+
+// Everything the checks need about the inspector and its portrait, measured in the page.
+const SNAPSHOT = `(async () => {
+  const s = ${STORE};
+  await Promise.race([document.fonts.ready, new Promise((done) => setTimeout(done, 1000))]);
+  await new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); setTimeout(done, 400); });
+  const id = s.selectedId();
+  const tree = id ? s.treeIn(s.state.areaId, id) : null;
+  const item = id ? s.itemOf(s.state.areaId, id) : null;
+  const box = document.getElementById('insp-portrait');
+  const svg = box?.querySelector('svg');
+  const head = document.querySelector('#inspector-body .ref-head');
+  const title = document.querySelector('#inspector-body .ref-id');
+  const r = (el) => el ? el.getBoundingClientRect().toJSON() : null;
+  const st = box && getComputedStyle(box);
+  const defs = svg ? [...svg.querySelectorAll('[id]')].map((el) => el.id) : [];
+  const refs = svg ? [...svg.querySelectorAll('*'), svg].flatMap((el) => [...el.attributes].flatMap(({ name, value }) => {
+    if (name === 'aria-labelledby') return value.split(/\\s+/);
+    if (name === 'href' || name === 'xlink:href') return [value.slice(1)];
+    return [...value.matchAll(/url\\(#([^)]+)\\)/g)].map((m) => m[1]);
+  })) : [];
+  const overflow = ['#pane-tree', '#tree-panel', '#inspector-body .ref-card', '#inspector-body .ref-head', '#inspector-body .ref-id']
+    .map((sel) => { const el = document.querySelector(sel); return el && el.scrollWidth > el.clientWidth + 0.5 ? sel : null; }).filter(Boolean);
+  return {
+    id, species: id ? s.speciesOf(id) : null, living: tree?.isLiving ?? null, status: item?.status ?? null, crop: Boolean(item?.isCrop),
+    habitat: id ? s.isHabitatTree(s.state.areaId, id) : null, slot: Boolean(box), key: box?.dataset.portrait ?? null,
+    state: box?.dataset.portraitState ?? null, count: head ? head.querySelectorAll('.tree-portrait svg').length : -1,
+    page: [innerWidth, innerHeight, document.documentElement.scrollWidth, document.documentElement.clientWidth], overflow,
+    head: r(head), title: r(title), frame: r(box), svgRect: r(svg), radius: st?.borderRadius ?? null,
+    color: st?.borderTopColor ?? null, outline: st?.outlineColor ?? null, outlineWidth: st?.outlineWidth ?? null,
+    viewBox: svg?.getAttribute('viewBox') ?? null, hidden: box ? [box.getAttribute('aria-hidden'), svg?.getAttribute('aria-hidden')] : null,
+    focusable: svg?.getAttribute('focusable') ?? null, defs: defs.length, refs: refs.length,
+    local: refs.every((ref) => svg.contains(document.getElementById(ref))),
+    unique: defs.every((d) => document.querySelectorAll('[id="' + d + '"]').length === 1),
+    markup: svg ? svg.outerHTML.length : 0,
+  };
+})()`;
+
+async function runViewport(width, height) {
+  const tag = 'portraits-' + width;
+  const frameSize = width === 1920 ? [64, 76] : [56, 66];
+  const L = (text) => width + 'x' + height + ' ' + text;
+  await withServer(scratch, tag, async (url) => {
+    const port = Number(new URL(url).port);
+    ok(port > 0 && !RESERVED_PORTS.includes(port), L('server is on an ephemeral loopback port that is not reserved'), port);
+    await withPage(scratch, width, height, tag, url, async (p) => {
+      // Software WebGL (SwiftShader) can block the page's main thread for tens of seconds after a stand redraw, so every
+      // evaluation and wait here allows up to two minutes.
+      const SLOW = 120000;
+      const snap = () => p.js(SNAPSHOT, { timeoutMs: SLOW });
+      const calm = () => p.wait("!document.documentElement.classList.contains('busy')", 'UI idle', SLOW);
+      // A real click on a control, first opening the closed container that holds it with its own toggle (shared helper).
+      const act = async (selector) => { await calm(); await revealFor(p.cdp, selector); await calm(); await p.click(selector); };
+      // The "Preparing the woodland" loading screen (the intro dialog) and the opening veil cover the workspace until the
+      // stand is drawn; software WebGL makes that slow.
+      const settled = () => p.wait("!document.getElementById('intro-screen')?.open && !document.getElementById('opening-veil')?.checkVisibility() && !document.documentElement.classList.contains('busy')",
+        'loading screen gone', 180000);
+      const shot = async (name) => { if (shotsDir) await p.shot(join(shotsDir, 'live-' + width + 'x' + height + '-' + name + '.png')); };
+      const api = (path, body) => p.js(`(async () => { const r = await fetch(${JSON.stringify(path)}, ${body === undefined
+        ? "{ cache: 'no-store', credentials: 'omit' }"
+        : `{ method: 'POST', cache: 'no-store', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }`});
+        let payload = null; try { payload = await r.json(); } catch {} return { status: r.status, payload }; })()`, { timeoutMs: 120000 });
+
+      await dismissIntroOpening(p.cdp);
+      // The same player path as tests/shared/start-menu.mjs enterDefaultWoodland ("Just Show Me the Controls", then pause the
+      // controls lesson from the Lessons List), using the harness click, which waits for each control to be visible and usable.
+      await p.wait("!document.getElementById('start-menu').hidden && document.getElementById('start-controls')?.checkVisibility()", 'Starting Menu', 30000);
+      await pause(800);
+      await p.click('#start-controls');
+      await p.wait("document.getElementById('start-menu').hidden && Boolean(document.querySelector('#view25d-host canvas'))", 'the default woodland', 120000);
+      await settled();
+      await p.click('#learn-open');
+      await p.click('#tutorial-menu-pause');
+      await p.wait("!document.getElementById('tutorial-menu-pause')", 'controls lesson paused', 20000);
+      await p.wait(`(async () => Boolean(${STORE}.state.view))()`, 'store has a view', 60000);
+
+      // ---- 24 module SVGs under the browser's strict XML parser --------------------------------------------------------
+      const parsed = await p.js(`(async () => {
+        const { TREE_ILLUSTRATIONS } = await import(new URL('multi/panels/tree-illustrations.js', location.href));
+        const out = [];
+        for (const [sp, set] of Object.entries(TREE_ILLUSTRATIONS)) for (const [st, svg] of Object.entries(set)) {
+          const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+          out.push([sp + ' ' + st, doc.documentElement.nodeName, doc.getElementsByTagName('parsererror').length]);
+        }
+        return out;
+      })()`);
+      ok(parsed.length === 24 && parsed.every(([, root, errors]) => root === 'svg' && errors === 0),
+        L('all 24 portrait SVGs parse cleanly with DOMParser image/svg+xml'), parsed.filter(([, root, e]) => root !== 'svg' || e));
+
+      for (const preset of PRESETS) {
+        // ---- Open the preset woodland through the supported woodland API, then re-read the live UI ----------------------
+        const view = (await api('api/multi/view')).payload.view;
+        const made = await api('api/multi/woodland/new', { choice: 'preset', presetId: preset.presetId, economyEnabled: true,
+          fence: { sessionId: view.sessionId, source: view.source, planStateRevision: view.planStateRevision }, confirmDiscardUnsaved: true });
+        ok(made.status === 200, L('opened preset ' + preset.presetId), made.status);
+        await act('#reread');
+        await calm();
+        if (await p.js("Boolean(document.getElementById('details-dialog')?.open)", { timeoutMs: SLOW })) await act('#details-close');
+        await p.wait(`(async () => { const s = ${STORE}; return Boolean(s.state.ecology?.speciesByTreeId) && s.state.view.areas.length >= 2
+          && Object.values(s.state.ecology.speciesByTreeId).some((v) => ${JSON.stringify(preset.species)}.includes(v)); })()`,
+          'preset ecology loaded', 2 * SLOW);
+        await p.wait("Boolean(document.querySelector('#view25d-host canvas'))", '2.5D stand canvas', SLOW);
+        await settled();
+
+        const runtimeKeys = await p.js(`(async () => [...new Set(Object.values(${STORE}.state.ecology.speciesByTreeId))].sort())()`, { timeoutMs: SLOW });
+        ok(preset.species.every((sp) => runtimeKeys.includes(sp)), L('ecology.speciesByTreeId emits ' + preset.species.join(' and ') + ' at runtime'), runtimeKeys);
+
+        for (const species of preset.species) await speciesJourney(species);
+      }
+      // ---- Page health -------------------------------------------------------------------------------------------------
+      const problems = p.problems();
+      ok(problems.length === 0, L('zero console errors, exceptions, CSP reports, failed loads, 404s and 5xx'), problems.slice(0, 8));
+
+      async function trees() {
+        return p.js(`(async () => { const s = ${STORE};
+          const area = s.state.view.areas.find((a) => a.areaId === s.state.areaId);
+          return area.trees.map((t) => ({ treeId: t.treeId, isLiving: t.isLiving, species: s.speciesOf(t.treeId),
+            status: s.itemOf(area.areaId, t.treeId)?.status ?? null, crop: Boolean(s.itemOf(area.areaId, t.treeId)?.isCrop),
+            habitat: s.isHabitatTree(area.areaId, t.treeId), prune: s.pruneStatusOf(area.areaId, t.treeId) || null }));
+        })()`, { timeoutMs: SLOW });
+      }
+      async function select(treeId) {
+        await calm();
+        if (!await p.js("Boolean(document.getElementById('quick-id')?.checkVisibility())", { timeoutMs: SLOW })) await act('[data-pane-button="tree"]');
+        await p.js(`(() => { const el = document.getElementById('quick-id'); el.value = ${JSON.stringify(treeId)};
+          el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`, { timeoutMs: SLOW });
+        await p.wait(`(async () => ${STORE}.selectedId() === ${JSON.stringify(treeId)} && !document.getElementById('inspector-body').hidden)()`, 'select ' + treeId, SLOW);
+        await calm();
+        await pause(150);
+      }
+      function layoutOk(v) {
+        const pageOk = v.page[2] <= v.page[0] && v.overflow.length === 0;
+        if (!v.slot) return pageOk && v.count === 0 && v.title && v.head && Math.abs(v.title.x - v.head.x) < 0.5;
+        const f = v.frame, g = v.svgRect;
+        return pageOk && f.width === frameSize[0] && f.height === frameSize[1] && v.radius === '12px' &&
+          f.x >= v.head.x - 0.5 && f.right < v.title.x && f.y >= v.head.y - 0.5 && f.bottom <= v.head.bottom + 0.5 &&
+          f.right <= width && f.bottom <= height && f.x >= 0 && f.y >= 0 &&
+          Math.abs(g.x - f.x - 1) < 0.01 && Math.abs(g.y - f.y - 1) < 0.01 && Math.abs(f.right - g.right - 1) < 0.01 && Math.abs(f.bottom - g.bottom - 1) < 0.01;
+      }
+      function portraitOk(v, species, role) {
+        const accentOk = role in ACCENTS ? v.color === ACCENTS[role][0] && v.outline === ACCENTS[role][1] && v.outlineWidth === '1px' : true;
+        return v.slot && v.key === species + '|' + role && v.state === role && v.count === 1 && v.viewBox === VIEWBOX[role] &&
+          v.hidden?.[0] === 'true' && v.hidden?.[1] === 'true' && v.focusable === 'false' && v.unique && v.local && v.defs > 0 && v.refs > 0 &&
+          accentOk && layoutOk(v);
+      }
+      async function expectPortrait(species, role, label) {
+        await p.wait(`document.getElementById('insp-portrait')?.dataset.portraitState === ${JSON.stringify(role)}`, label, 60000).catch(() => {});
+        const v = await snap();
+        ok(portraitOk(v, species, role), L(label), v);
+        return v;
+      }
+      async function expectBlank(label) {
+        const v = await snap();
+        ok(!v.slot && v.count === 0 && layoutOk(v), L(label), v);
+        return v;
+      }
+      async function approveAndExecute() {
+        await act('[data-pane-button="plan"]');
+        await act('#approve');
+        await p.wait(`(async () => Boolean(${STORE}.state.view.approved))()`, 'plan approved', SLOW);
+        await act('#execute');
+        await p.wait(`(async () => !${STORE}.state.view.approved && !document.documentElement.classList.contains('busy'))()`, 'plan executed', 2 * SLOW);
+        await settled();
+        await calm();
+      }
+
+      async function speciesJourney(species) {
+        const list = await trees();
+        const living = list.filter((t) => t.isLiving && t.status === 'Living' && t.species === species && !t.crop && !t.habitat);
+        if (!ok(living.length >= 3, L(species + ': the active rack has living trees of the species'), living.length)) return;
+        const target = living[Math.floor(living.length / 2)];
+        await select(target.treeId);
+        await expectPortrait(species, 'woodland', species + ' ' + target.treeId + ' shows the Woodland portrait');
+        if (species === 'downy-birch') await shot('downy-birch-woodland');
+
+        // Crop Tree through the real button, then back.
+        await act('#crop-button');
+        await expectPortrait(species, 'crop', species + ' Crop Tree (real #crop-button) shows the Crop portrait with the gold frame');
+        if (species === 'scots-pine') await shot('scots-pine-crop');
+        await act('#crop-button');
+        await expectPortrait(species, 'woodland', species + ' Crop Tree removed: back to Woodland');
+
+        // Habitat Tree through the real button.
+        await act('#habitat-button');
+        await expectPortrait(species, 'habitat', species + ' Habitat Tree (real #habitat-button) shows the Habitat portrait with the green frame');
+        if (species === 'common-alder') await shot('common-alder-habitat');
+        const habitatTree = target.treeId;
+
+        // Pruned through the real engine where it allows it: a Prune order, approved and executed.
+        const eligible = (await trees()).filter((t) => t.isLiving && t.status === 'Living' && t.species === species && !t.crop && !t.habitat && t.prune?.eligible);
+        if (eligible.length) {
+          const pruneTree = eligible[0].treeId;
+          await select(pruneTree);
+          await act('#prune-add');
+          await p.wait(`(async () => Boolean(${STORE}.pruneStatusOf(${STORE}.state.areaId, ${JSON.stringify(pruneTree)})?.planState))()`, 'prune queued', SLOW);
+          await approveAndExecute();
+          await select(pruneTree);
+          const lifts = await p.js(`(async () => { const s = ${STORE}; return [s.pruneStatusOf(s.state.areaId, ${JSON.stringify(pruneTree)})?.lifts ?? null,
+            s.s4Tree(s.state.areaId, ${JSON.stringify(pruneTree)})?.pruningLifts ?? null]; })()`, { timeoutMs: SLOW });
+          ok(Math.max(...lifts.map((n) => n || 0)) > 0, L(species + ' ' + pruneTree + ': the engine recorded a pruning lift after the executed Prune order'), lifts);
+          await expectPortrait(species, 'pruned', species + ' pruned through the real engine shows the Pruned portrait');
+          if (species === 'downy-birch') await shot('downy-birch-pruned');
+        } else {
+          const reasons = [...new Set((await trees()).filter((t) => t.species === species && t.isLiving).map((t) => t.prune?.refusalReason).filter(Boolean))];
+          note(width + 'x' + height + ' ' + species + ': the engine offers no eligible Prune (' + reasons.join('; ') + '); Pruned is covered by unit-test state only');
+        }
+
+        // Felled: a real Fell order, approved and executed, then select it and go back to the Habitat tree.
+        const fellTree = (await trees()).find((t) => t.isLiving && t.status === 'Living' && t.species === species && !t.crop && !t.habitat && !t.prune?.planState
+          && t.treeId !== habitatTree)?.treeId;
+        if (ok(Boolean(fellTree), L(species + ': a separate living tree to fell'))) {
+          await select(fellTree);
+          await act('#add-reference');
+          await p.wait(`(async () => ${STORE}.itemOf(${STORE}.state.areaId, ${JSON.stringify(fellTree)})?.status === 'PendingFell')()`, 'fell queued', SLOW);
+          await approveAndExecute();
+          await select(habitatTree);
+          const before = await expectPortrait(species, 'habitat', species + ' Habitat portrait before switching to the felled tree');
+          await select(fellTree);
+          const felledView = await expectBlank(species + ' ' + fellTree + ' (executed Felled) shows no portrait and no gap');
+          ok(felledView.status === 'Felled', L(species + ' the selected tree really is Felled in the engine'), felledView.status);
+          if (species === 'scots-pine') await shot('scots-pine-felled-no-portrait');
+          await select(habitatTree);
+          const after = await expectPortrait(species, 'habitat', species + ' back from the felled tree: the Habitat portrait returns');
+          ok(after.markup > 0 && before.markup > 0, L(species + ' the portrait remounts after the felled tree'));
+        }
+
+        // Dead: any standing or fallen dead tree in the rack (the engine's own records), then back.
+        const dead = (await trees()).find((t) => !t.isLiving && t.status !== 'Felled');
+        if (dead) {
+          await select(dead.treeId);
+          const deadView = await expectBlank(species + ' -> dead tree ' + dead.treeId + ' (' + dead.status + ', ' + dead.species + ') shows no portrait and no gap');
+          ok(deadView.living === false, L('the selected dead tree is not living in the engine'), deadView);
+          await select(habitatTree);
+          await expectPortrait(species, 'habitat', species + ' back from the dead tree: the Habitat portrait returns');
+        } else {
+          note(width + 'x' + height + ' ' + species + ': no dead tree in the active rack at this point');
+        }
+      }
+    }, output, { webgl, beforeNavigate: seedTutorialOpeningNone });
+  }, (pass, label, detail) => ok(pass, L(label), detail));
+}
+
+try {
+  for (const [w, h] of [[1920, 1080], [1280, 720]]) {
+    if (only && String(w) !== only) continue;
+    await runViewport(w, h);
+  }
+} catch (error) {
+  ok(false, 'driver ran to completion', String(error?.stack || error).replace(/\/s\/[0-9a-f]{64}\//gi, '/s/<capability>/').slice(0, 900));
+}
+for (const text of notes) console.log('NOTE ' + text);
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
