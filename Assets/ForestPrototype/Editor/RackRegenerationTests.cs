@@ -760,6 +760,69 @@ public sealed class RackRegenerationTests
         }
     }
 
+    // Turning on the spot only changes which nearby plants are sent to be drawn: each one in view exactly once,
+    // unchanged, and every shadow that can reach the picture. A full turn shows them all.
+    [Test]
+    public void ATurningPlayerIsShownEveryNearbyPlantInView()
+    {
+        var data = Floor();
+        var s = Grow(data);
+        RackUndergrowth.Plant(data, s.area, s.relief, s.trunks, false, s.report);
+        var view = Object.FindObjectsByType<RackUndergrowth>().Single();
+        const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+        object Of(object owner, string field) => owner.GetType().GetField(field, hidden | BindingFlags.Public).GetValue(owner);
+        List<(int kind, Matrix4x4 place, Vector4 style, bool shadow)> Read(object owner) =>
+            ((System.Collections.IList)Of(owner, "batches")).Cast<object>().Take((int)Of(owner, "used")).SelectMany(batch =>
+                Enumerable.Range(0, (int)Of(batch, "count")).Select(k => ((int)Of(batch, "kind"),
+                    ((Matrix4x4[])Of(batch, "matrices"))[k], ((Vector4[])Of(batch, "styles"))[k], (bool)Of(batch, "shadow")))).ToList();
+
+        var holder = new GameObject("Turning eye", typeof(Camera), typeof(Light));
+        var sunBefore = RenderSettings.sun;
+        try
+        {
+            var eye = holder.GetComponent<Camera>();
+            (eye.fieldOfView, eye.aspect, eye.nearClipPlane, eye.farClipPlane) = (75, 16 / 9f, .05f, 120);
+            var sun = new GameObject("Sun", typeof(Light)).GetComponent<Light>();
+            sun.transform.SetParent(holder.transform, false);
+            sun.type = LightType.Directional;
+            RenderSettings.sun = sun;
+            holder.transform.position = new Vector3(10, 1.6f, 9);
+            typeof(RackUndergrowth).GetMethod("Refresh", hidden).Invoke(view, new object[] { holder.transform.position });
+            var near = Read(view);
+            var ever = new HashSet<(int, Matrix4x4)>();
+            for (int yaw = 0; yaw < 360; yaw += 20)
+            {
+                holder.transform.rotation = Quaternion.Euler(20, yaw, 0);
+                sun.transform.rotation = Quaternion.Euler(50, -30, 0);
+                typeof(RackUndergrowth).GetMethod("Choose", hidden).Invoke(view, new object[] { eye });
+                var seen = Read(Of(view, "seen"));
+                var shading = Read(Of(view, "shading"));
+                foreach (var (sent, from) in new[] { (seen, near), (shading, near.Where(p => p.shadow).ToList()) })
+                {
+                    Assert.That(sent.Select(p => (p.kind, p.place)), Is.Unique);
+                    Assert.That(sent.Select(p => (p.kind, p.place, p.style)), Is.SubsetOf(from.Select(p => (p.kind, p.place, p.style))));
+                    Assert.That(sent.Count, Is.LessThan(from.Count));
+                }
+                var sentPlaces = seen.Select(p => (p.kind, p.place)).ToHashSet();
+                var shadePlaces = shading.Select(p => (p.kind, p.place)).ToHashSet();
+                foreach (var plant in near)
+                {
+                    var p = eye.WorldToViewportPoint(plant.place.GetPosition());
+                    if (p.z < .05f || p.x is < 0 or > 1 || p.y is < 0 or > 1) continue;
+                    Assert.That(sentPlaces, Does.Contain((plant.kind, plant.place)));
+                    if (plant.shadow) Assert.That(shadePlaces, Does.Contain((plant.kind, plant.place)));
+                }
+                ever.UnionWith(sentPlaces);
+            }
+            Assert.That(ever.Count, Is.EqualTo(near.Count));
+        }
+        finally
+        {
+            RenderSettings.sun = sunBefore;
+            Object.DestroyImmediate(holder);
+        }
+    }
+
     [Test]
     public void SaplingModelsMatchTheirMeasuredShapeAndCanBeInstanced()
     {
