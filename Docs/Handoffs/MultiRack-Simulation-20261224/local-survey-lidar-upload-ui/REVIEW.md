@@ -66,4 +66,14 @@ The first review's decision was NEEDS CHANGES at `a624cdf4`. I reviewed the repa
 
 I tested Linux Chromium with disposable loopback servers. My first probes tried to click the hidden built-in button and assumed an ordinary game reload skipped the menu. I repeated those paths using the built-in API and the visible Resume button. I did not exercise other browsers, blocked tab storage, historical save formats, Windows, Unity, the excluded suites or the coordinator's full gate runs. I found no new blocker. This review covers the named commit only.
 
+## Addendum
+
+Reviewed `22979cb67ef94061e560d91d18ce3c1c47ceffb6` against `c918af38`. Only the browser test changed at `52b3728278fd2a9c8fe0e8b2a7c5aa7447271c2d`, followed by the build handoff. No product changes or new blockers.
+
+The earlier focus timing note is resolved. The test waits for the dialog to close and its event handlers to run (15-second Playwright limit), then polls actual keyboard focus for up to five seconds. No assertion was removed or its expected result weakened. The map and file checks allow more settling time. The map wait gives up after five seconds and the original measurements still decide the result. The ten-second large-file check remains.
+
+In Chromium, removing focus return at 1280×720 failed only the More button check. In a scratch copy at 1920×1080 I delayed close events by 400 ms and disabled the map's 0 key. Focus passed and only the whole-plot reset failed. Both import runs exited 1 with 83 passes and one failure each. I did not repeat the full coordinator gate.
+
+**NOTE — One wait has no local timeout.** In `e2e.mjs` lines 259–267, delay the file read for `first.csv` by 500 ms before choosing `second.zip` in the overlap test. The page correctly abandons the first read when the second file wins. I counted zero first-file requests, so the route handler that resolves `answeredLate` never runs. A three-second scratch watchdog caught the pending wait. The documented 180-second outer timeout bounds the suite. This can cause a false failure. Wait with a deadline for the first request to reach the route before choosing the second file, and bound the reply wait too.
+
 INTEGRATION DECISION: APPROVED
