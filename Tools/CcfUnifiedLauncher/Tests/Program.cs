@@ -46,13 +46,14 @@ foreach (string bad in new[] { "multi/other", "multiX", "multi?unlock=builder", 
     Check(!address.IsPage(root + bad), $"blocked page {++n}");
 Check(SessionAddress.Failure(2, false).Contains("saved games") && SessionAddress.Failure(3, false).Contains("connection")
     && SessionAddress.Failure(64, false).Contains("match"), "distinct exit messages");
+PreferenceChecks.Run(address, Check); // Needs no server, so it runs on Windows too, where the simulator reads these files.
 WalkChecks.Messages(address, Check);
 WalkChecks.Arguments(address, Check);
 
 if (!OperatingSystem.IsLinux())
 {
     Console.WriteLine($"{passed} message, argument and address checks passed");
-    Console.WriteLine("WARNING: SKIPPED, NOT PASSED: every player, server, preference-file and shutdown check. They need Linux. Run test.sh there.");
+    Console.WriteLine("WARNING: SKIPPED, NOT PASSED: every player, server, page-storage script and shutdown check. They need Linux. Run test.sh there.");
     return 0;
 }
 
