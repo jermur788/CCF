@@ -7,6 +7,8 @@
 // Pruned through the real engine (Prune order, approve, execute) when the engine allows it. It also selects a tree felled by
 // a real Fell order, and a tree the engine killed after real engine years (api/multi/year/advance), and goes back. It checks the frame size and accents, aria-hidden, local ids, no clipping and no horizontal
 // scroll, and that the page logged no console, CSP, 404 or 5xx problems. It also parses all 24 module SVGs with DOMParser.
+// The tree title must show completely in every one of these views. Sitka spruce, pine, birch and alder are each checked with
+// a three-digit title ("Rack 1 · Tree 182") as Woodland, Crop Tree, Habitat Tree and Pending Fell.
 //
 // Run from Tools/MultiRackSitkaP1Lab after a Release build of src/Ui:
 //   CHROMIUM=/usr/bin/chromium-browser DOTNET=$(command -v dotnet) NODE_OPTIONS=--no-warnings \
@@ -32,6 +34,7 @@ const PRESETS = [
 ].map((preset) => ({ ...preset, species: preset.species.filter((sp) => !onlySpecies || onlySpecies.includes(sp)) })).filter((preset) => preset.species.length);
 const ACCENTS = { crop: ['rgb(228, 195, 132)', 'rgba(165, 137, 85, 0.667)'], habitat: ['rgb(63, 155, 84)', 'rgb(111, 191, 115)'] };
 const VIEWBOX = { woodland: '0 0 96 120', pruned: '0 0 96 120', crop: '0 0 112 132', habitat: '0 0 112 132' };
+const THREE_DIGITS = /· Tree \d{3}$/;
 const STORE = "(await import(new URL('multi/store.js', location.href)))";
 // Software WebGL (SwiftShader) on a busy CPU can freeze the page for several minutes after a woodland re-read or an executed
 // plan. Every wait and evaluation here, and in the shared helpers (revealFor and friends, through the default CDP limit),
@@ -67,6 +70,17 @@ const SNAPSHOT = `(async () => {
   const head = document.querySelector('#inspector-body .ref-head');
   const title = document.querySelector('#inspector-body .ref-id');
   const r = (el) => el ? el.getBoundingClientRect().toJSON() : null;
+  // The title's own drawn text, one rectangle per line, and every ancestor in the panel that would cut it off.
+  const heading = document.getElementById('insp-id');
+  const text = document.createRange();
+  text.selectNodeContents(heading);
+  const titleLines = [...text.getClientRects()].map((line) => line.toJSON());
+  const titleCutBy = [];
+  for (let el = heading.parentElement; el && el.id !== 'pane-tree'; el = el.parentElement) {
+    const b = el.getBoundingClientRect();
+    if (getComputedStyle(el).overflowX !== 'visible' && titleLines.some((line) => line.left < b.left - 0.05 || line.right > b.right + 0.05 ||
+      line.top < b.top - 0.05 || line.bottom > b.bottom + 0.05)) titleCutBy.push(el.id || el.className);
+  }
   const st = box && getComputedStyle(box);
   const defs = svg ? [...svg.querySelectorAll('[id]')].map((el) => el.id) : [];
   const refs = svg ? [...svg.querySelectorAll('*'), svg].flatMap((el) => [...el.attributes].flatMap(({ name, value }) => {
@@ -80,6 +94,7 @@ const SNAPSHOT = `(async () => {
     id, species: id ? s.speciesOf(id) : null, living: tree?.isLiving ?? null, status: item?.status ?? null, crop: Boolean(item?.isCrop),
     habitat: id ? s.isHabitatTree(s.state.areaId, id) : null, slot: Boolean(box), key: box?.dataset.portrait ?? null,
     state: box?.dataset.portraitState ?? null, count: head ? head.querySelectorAll('.tree-portrait svg').length : -1,
+    titleText: heading.textContent, titleLines, titleCutBy, close: r(document.getElementById('inspect-close')),
     page: [innerWidth, innerHeight, document.documentElement.scrollWidth, document.documentElement.clientWidth], overflow,
     head: r(head), title: r(title), frame: r(box), svgRect: r(svg), radius: st?.borderRadius ?? null,
     color: st?.borderTopColor ?? null, outline: st?.outlineColor ?? null, outlineWidth: st?.outlineWidth ?? null,
@@ -92,7 +107,6 @@ const SNAPSHOT = `(async () => {
 })()`;
 
 async function runViewport(width, height) {
-  const titleClips = [];
   let deadSeen = false;
   let lastHabitat = null;
   const tag = 'portraits-' + width;
@@ -232,19 +246,8 @@ async function runViewport(width, height) {
           await expectPortrait(lastHabitat.species, role, lastHabitat.species + ' back from the dead tree: the ' + role + ' portrait returns');
         }
       }
-      // ---- Title clipping control: the same layout with an unchanged species --------------------------------------------
-      const uniqueClips = [...new Set(titleClips)];
-      if (uniqueClips.length) {
-        const sitka = (await trees()).find((t) => t.isLiving && t.status === 'Living' && t.species === 'sitka-spruce' && /-\d*[1-9]\d\d$/.test(t.treeId));
-        let control = null;
-        if (sitka) { await select(sitka.treeId); control = await snap(); }
-        const sitkaClips = Boolean(control?.overflow.includes('#inspector-body .ref-id'));
-        ok(sitkaClips, L('a clipped tree title also happens with an unchanged species (Sitka spruce ' + (sitka?.treeId ?? 'none') + '), so it is not caused by the new portraits'), { uniqueClips, control: control && { id: control.id, overflow: control.overflow, state: control.state } });
-        note(L('tree title text clipped by the .ref-id box (multi.css, outside this task) for: ' + uniqueClips.join(', ') + (sitkaClips ? '; the same happens for Sitka spruce ' + sitka.treeId : '')));
-        if (sitkaClips) await shot('sitka-spruce-title-clip-control');
-      } else {
-        ok(true, L('no tree title was clipped'));
-      }
+      // ---- Sitka spruce: the same three-digit title check in every role ------------------------------------------------
+      if (!onlySpecies || onlySpecies.includes('sitka-spruce')) await sitkaTitles();
       // ---- Page health -------------------------------------------------------------------------------------------------
       const problems = p.problems();
       ok(problems.length === 0, L('zero console errors, exceptions, CSP reports, failed loads, 404s and 5xx'), problems.slice(0, 8));
@@ -267,11 +270,14 @@ async function runViewport(width, height) {
         await calm();
         await pause(150);
       }
-      // The tree title (".ref-id", for example "Rack 1 · Tree 182") is laid out by multi.css, not by the portraits. A clipped
-      // title is recorded here and judged once against an unchanged species (Sitka spruce) at the end.
+      // The whole title is drawn: no ancestor cuts it, it stays on one line, and it is clear of the Close button.
+      function titleOk(v) {
+        const [line] = v.titleLines;
+        const underClose = line && line.right > v.close.left && line.left < v.close.right && line.bottom > v.close.top && line.top < v.close.bottom;
+        return v.titleLines.length === 1 && line.width > 0 && v.titleCutBy.length === 0 && !underClose;
+      }
       function layoutOk(v) {
-        if (v.overflow.includes('#inspector-body .ref-id')) titleClips.push(v.id + ' (' + v.species + ', ' + (v.state || 'no portrait') + ')');
-        const pageOk = v.page[2] <= v.page[0] && v.overflow.filter((sel) => sel !== '#inspector-body .ref-id').length === 0;
+        const pageOk = v.page[2] <= v.page[0] && v.overflow.length === 0 && titleOk(v);
         if (!v.slot) return pageOk && v.count === 0 && v.title && v.head && Math.abs(v.title.x - v.head.x) < 0.5;
         const f = v.frame, g = v.svgRect;
         return pageOk && f.width === frameSize[0] && f.height === frameSize[1] && v.radius === '12px' &&
@@ -291,6 +297,11 @@ async function runViewport(width, height) {
         ok(portraitOk(v, species, role), L(label), v);
         return v;
       }
+      // The state checks above also cover the title; this one makes sure it really was a three-digit title.
+      function expectThreeDigits(v, species, role) {
+        ok(THREE_DIGITS.test(v.titleText) && titleOk(v), L(species + ' "' + v.titleText + '" (' + role + ') shows its whole three-digit title on one line'),
+          { text: v.titleText, lines: v.titleLines, cutBy: v.titleCutBy, title: v.title, close: v.close });
+      }
       async function expectBlank(label) {
         const v = await snap();
         ok(!v.slot && v.count === 0 && layoutOk(v), L(label), v);
@@ -305,26 +316,50 @@ async function runViewport(width, height) {
         await calm();
       }
 
+      function threeDigits(treeId) { return /-0*[1-9]\d\d$/.test(treeId); }
+      async function queueFell(species, treeId) {
+        await actUntil('#add-reference', `${STORE}.itemOf(${STORE}.state.areaId, ${JSON.stringify(treeId)})?.status === 'PendingFell'`, 'fell queued');
+        expectThreeDigits(await expectPortrait(species, 'woodland', species + ' ' + treeId + ' keeps its portrait while Pending Fell'), species, 'Pending Fell');
+      }
+      async function sitkaTitles() {
+        const species = 'sitka-spruce';
+        const tree = (await trees()).find((t) => t.isLiving && t.status === 'Living' && t.species === species && !t.crop && !t.habitat && threeDigits(t.treeId));
+        if (!ok(Boolean(tree), L(species + ': the active rack has a living tree with a three-digit title'))) return;
+        const item = `${STORE}.itemOf(${STORE}.state.areaId, ${JSON.stringify(tree.treeId)})`;
+        const isHabitat = `${STORE}.isHabitatTree(${STORE}.state.areaId, ${JSON.stringify(tree.treeId)})`;
+        await select(tree.treeId);
+        expectThreeDigits(await expectPortrait(species, 'woodland', species + ' ' + tree.treeId + ' shows the Woodland portrait'), species, 'Woodland');
+        await actUntil('#crop-button', `${item}?.isCrop`, 'marked Crop Tree');
+        expectThreeDigits(await expectPortrait(species, 'crop', species + ' Crop Tree shows the Crop portrait'), species, 'Crop Tree');
+        await actUntil('#crop-button', `!${item}?.isCrop`, 'Crop Tree removed');
+        await actUntil('#habitat-button', isHabitat, 'marked Habitat Tree');
+        expectThreeDigits(await expectPortrait(species, 'habitat', species + ' Habitat Tree shows the Habitat portrait'), species, 'Habitat Tree');
+        await actUntil('#habitat-button', '!' + isHabitat, 'Habitat Tree removed');
+        await queueFell(species, tree.treeId);
+      }
+
       async function speciesJourney(species) {
         const list = await trees();
         const living = list.filter((t) => t.isLiving && t.status === 'Living' && t.species === species && !t.crop && !t.habitat);
         if (!ok(living.length >= 3, L(species + ': the active rack has living trees of the species'), living.length)) return null;
-        const target = living[Math.floor(living.length / 2)];
+        const wide = living.filter((t) => threeDigits(t.treeId));
+        if (!ok(wide.length >= 2, L(species + ': the active rack has living trees with three-digit titles'), living.map((t) => t.treeId))) return null;
+        const target = wide[Math.floor(wide.length / 2)];
         await select(target.treeId);
-        await expectPortrait(species, 'woodland', species + ' ' + target.treeId + ' shows the Woodland portrait');
+        expectThreeDigits(await expectPortrait(species, 'woodland', species + ' ' + target.treeId + ' shows the Woodland portrait'), species, 'Woodland');
         if (species === 'downy-birch') await shot('downy-birch-woodland');
 
         // Crop Tree through the real button, then back.
         const item = `${STORE}.itemOf(${STORE}.state.areaId, ${JSON.stringify(target.treeId)})`;
         await actUntil('#crop-button', `${item}?.isCrop`, 'marked Crop Tree');
-        await expectPortrait(species, 'crop', species + ' Crop Tree (real #crop-button) shows the Crop portrait with the gold frame');
+        expectThreeDigits(await expectPortrait(species, 'crop', species + ' Crop Tree (real #crop-button) shows the Crop portrait with the gold frame'), species, 'Crop Tree');
         if (species === 'scots-pine') await shot('scots-pine-crop');
         await actUntil('#crop-button', `!${item}?.isCrop`, 'Crop Tree removed');
         await expectPortrait(species, 'woodland', species + ' Crop Tree removed: back to Woodland');
 
         // Habitat Tree through the real button.
         await actUntil('#habitat-button', `${STORE}.isHabitatTree(${STORE}.state.areaId, ${JSON.stringify(target.treeId)})`, 'marked Habitat Tree');
-        await expectPortrait(species, 'habitat', species + ' Habitat Tree (real #habitat-button) shows the Habitat portrait with the green frame');
+        expectThreeDigits(await expectPortrait(species, 'habitat', species + ' Habitat Tree (real #habitat-button) shows the Habitat portrait with the green frame'), species, 'Habitat Tree');
         if (species === 'common-alder') await shot('common-alder-habitat');
         const habitatTree = target.treeId;
 
@@ -348,10 +383,10 @@ async function runViewport(width, height) {
 
         // Felled: a real Fell order, approved and executed, then select it and go back to the Habitat tree.
         const fellTree = (await trees()).find((t) => t.isLiving && t.status === 'Living' && t.species === species && !t.crop && !t.habitat && !t.prune?.planState
-          && t.treeId !== habitatTree)?.treeId;
+          && t.treeId !== habitatTree && threeDigits(t.treeId))?.treeId;
         if (ok(Boolean(fellTree), L(species + ': a separate living tree to fell'))) {
           await select(fellTree);
-          await actUntil('#add-reference', `${STORE}.itemOf(${STORE}.state.areaId, ${JSON.stringify(fellTree)})?.status === 'PendingFell'`, 'fell queued');
+          await queueFell(species, fellTree);
           await approveAndExecute();
           await select(habitatTree);
           const before = await expectPortrait(species, 'habitat', species + ' Habitat portrait before switching to the felled tree');
