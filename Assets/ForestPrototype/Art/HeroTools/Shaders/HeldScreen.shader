@@ -1,6 +1,7 @@
 Shader "CCF/Held Tool Screen"
 {
     // The tablet's live display. It glows by itself, so forest shade never dims it.
+    // Drawn with the tablet round it: see HeldTool.shader for the queue.
     Properties
     {
         [MainTexture] _MainTex ("Display", 2D) = "black" {}
@@ -8,7 +9,7 @@ Shader "CCF/Held Tool Screen"
     }
     SubShader
     {
-        Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" "Queue"="Geometry" }
+        Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" "Queue"="Geometry+501" }
         Pass
         {
             Tags { "LightMode"="UniversalForwardOnly" }

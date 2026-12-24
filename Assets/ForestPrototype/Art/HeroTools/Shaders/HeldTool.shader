@@ -5,6 +5,8 @@ Shader "CCF/Held Tool"
     // player walks up to never cuts through the tool, while the tool still
     // sorts against itself. It casts no shadow and stays out of the depth
     // prepass, so ambient occlusion from the wood behind never prints on it.
+    // It is drawn just after the solid world (queue above 2500), because the
+    // rack walk draws only what is already in that prepass before then.
     Properties
     {
         [MainTexture] _BaseMap("Colour", 2D) = "white" {}
@@ -18,7 +20,7 @@ Shader "CCF/Held Tool"
     }
     SubShader
     {
-        Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" "Queue"="Geometry" "UniversalMaterialType"="Lit" }
+        Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" "Queue"="Geometry+501" "UniversalMaterialType"="Lit" }
         Pass
         {
             Name "ForwardLit"

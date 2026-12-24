@@ -51,6 +51,7 @@ internal sealed class RackGround
         floor.GetComponent<MeshRenderer>().material.renderQueue = GroundQueue;
         RackHedge.Enclose(area, floor.Rack);
         Moss(area);
+        ground.gameObject.AddComponent<RackDepthFirst>();
         view.farClipPlane = Mathf.Max(view.farClipPlane, FogReach * 1.5f);
         Debug.Log(FormattableString.Invariant($"CCF_RACK_GROUND x={area.xMin:F2}..{area.xMax:F2} z={area.yMin:F2}..{area.yMax:F2}"));
     }

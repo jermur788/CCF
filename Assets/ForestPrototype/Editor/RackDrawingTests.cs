@@ -1,7 +1,11 @@
+using System.Linq;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 
-// The rack walk leaves out what a camera cannot see. That may never take anything out of the picture.
+// The rack walk leaves out what a camera cannot see and shades only what the depth drawing found in front.
+// Neither may ever take anything out of the picture.
 public sealed class RackDrawingTests
 {
     static readonly Matrix4x4 Lens = Matrix4x4.Perspective(75, 16 / 9f, .05f, 120);
@@ -54,5 +58,33 @@ public sealed class RackDrawingTests
         var view = Look(Vector3.up, Quaternion.identity);
         Assert.That(new RackSight(view, Vector3.zero).SeesShadow(new Vector3(0, 0, -30), .1f), Is.True);
         Assert.That(new RackSight(view, new Vector3(.3f, -.9f, 0)).SeesShadow(new Vector3(0, 0, -30), .1f), Is.False);
+    }
+
+    // With depth priming a solid material without a depth pass is not drawn at all.
+    [Test]
+    public void EverySolidMaterialOfTheWalkHasADepthPass()
+    {
+        // Everything the walk's scene or a Resources folder can bring into it.
+        var roots = AssetDatabase.FindAssets("", new[] { "Assets/ForestPrototype" }).Select(AssetDatabase.GUIDToAssetPath)
+            .Where(path => path.Contains("/Resources/") && !AssetDatabase.IsValidFolder(path)).Append("Assets/Scenes/ForestTest.unity");
+        var materials = AssetDatabase.GetDependencies(roots.ToArray()).Where(path => path.EndsWith(".mat"))
+            .Select(AssetDatabase.LoadAssetAtPath<Material>).ToList();
+        Assert.That(materials.Count, Is.GreaterThan(30));
+        // The sky, in a lower queue, has a pass of its own.
+        foreach (var material in materials.Where(m => m.renderQueue is >= (int)RenderQueue.Geometry and <= (int)RenderQueue.GeometryLast))
+            // The first subshader is the one a real graphics card uses. This test may run without one.
+            Assert.That(Enumerable.Range(0, material.shader.GetPassCountInSubshader(0))
+                .Select(i => material.shader.FindPassTagValue(0, i, new ShaderTagId("LightMode")).name), Has.Some.EqualTo("DepthNormals").Or.Some.EqualTo("DepthNormalsOnly"), material.name);
+    }
+
+    // The tools in the hand stay out of the depth drawing on purpose, so they must come after the solid world.
+    [Test]
+    public void HeldToolsAreDrawnAfterTheSolidWorld()
+    {
+        foreach (string tool in new[] { "SprayCanister", "FieldTablet" })
+        foreach (var material in Resources.Load<GameObject>("HeroTools/" + tool).GetComponentsInChildren<Renderer>(true).SelectMany(r => r.sharedMaterials))
+            Assert.That(material.renderQueue, Is.InRange(2501, 2999), material.name);
+        foreach (string shader in new[] { "CCF/Held Tool", "CCF/Held Tool Screen" })
+            Assert.That(Shader.Find(shader).renderQueue, Is.EqualTo(2501));
     }
 }
