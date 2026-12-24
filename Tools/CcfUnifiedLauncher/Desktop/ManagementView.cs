@@ -9,6 +9,7 @@ internal sealed class ManagementView : WebView2
 {
     private static bool loaderConfigured;
     private readonly TaskCompletionSource loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly CancellationTokenSource removed = new();
 
     public ManagementView(string data)
     {
@@ -54,6 +55,7 @@ internal sealed class ManagementView : WebView2
 
     protected override void Dispose(bool disposing)
     {
+        removed.Cancel();
         loaded.TrySetCanceled();
         base.Dispose(disposing);
     }
@@ -61,7 +63,7 @@ internal sealed class ManagementView : WebView2
     private async Task NavigateAsync(SessionAddress address, Preferences preferences,
         Action<RackWalk> launch, Action failed, Action storageWarning, Action quit)
     {
-        await EnsureCoreWebView2Async();
+        await BrowserStart.CreateAsync(() => EnsureCoreWebView2Async(), TimeSpan.FromSeconds(10), removed.Token);
         var web = CoreWebView2;
         var settings = web.Settings;
         settings.AreDevToolsEnabled = false;
