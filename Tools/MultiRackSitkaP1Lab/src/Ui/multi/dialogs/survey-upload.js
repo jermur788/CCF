@@ -262,7 +262,11 @@ export function openSurveyUpload() {
 
 export function wireSurveyUpload() {
   const dialog = byId('survey-upload-dialog');
-  byId('survey-upload-menu').addEventListener('click', openSurveyUpload);
+  byId('survey-upload-menu').addEventListener('click', () => {
+    openSurveyUpload();
+    // Woodland details closes as this window opens, so its own button cannot take the keyboard back; the More button led there.
+    state.opener = byId('side-more');
+  });
   byId('survey-upload-another').addEventListener('click', openSurveyUpload);
   // The page has the file only until it is reloaded, so this button stays hidden until a file with several plots is opened.
   byId('survey-upload-switch').addEventListener('click', () => openWindow(onScreen));

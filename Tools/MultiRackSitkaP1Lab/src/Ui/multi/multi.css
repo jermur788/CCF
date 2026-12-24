@@ -1000,12 +1000,17 @@ button.link-like[aria-pressed="true"] { color: #ffffff; font-weight: 700; }
 .insp-swatch[class*="lens-"] { background: var(--lens); }
 .insp-swatch[class*="lens-"].dead { border-color: var(--lens); background: none; }
 .insp-swatch.estimated { border: 2px dashed #ffffff; background: none; }
+.start-survey-upload { display: block; min-height: 24px; margin: .5rem 0 0 auto; padding: 0 .2rem; color: var(--s2-cream); font-size: .84rem; }
 .survey-upload-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 0 auto; }
 .survey-badges { display: inline-flex; flex-wrap: wrap; gap: .3rem; }
 .survey-badge { border-color: var(--line); font-weight: 600; }
 .survey-badge.air { border-color: var(--blue-edge); color: var(--blue-edge); }
 .survey-badge.estimated { border-color: var(--pending); background: #3a3018; color: var(--pending); }
-.insp-field-table .survey-badge { margin-left: .4rem; }
+.insp-field-table { table-layout: fixed; }
+.insp-field-table th:nth-child(1) { width: 5.8rem; }
+.insp-field-table th:nth-child(2) { width: 5.4rem; }
+.insp-field-table td { overflow-wrap: anywhere; }
+.insp-field-table .survey-badge { margin-left: 0; }
 .survey-upload-dialog { width: min(94vw, 48rem); max-width: 48rem; }
 .survey-upload-pick { display: grid; gap: .3rem; margin: .6rem 0 .4rem; }
 .survey-upload-pick label { font-weight: 650; }

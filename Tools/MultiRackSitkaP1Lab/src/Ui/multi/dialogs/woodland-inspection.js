@@ -190,6 +190,13 @@ export function surveyBadges(plot) {
     plot.estimates.length > 0 ? badge('Some values are estimated', 'estimated') : null);
 }
 
+// Names as the file wrote them. Trees with no name are in the count already, and a long list would push the map off the screen.
+function affectedNames(names) {
+  const named = names.filter((name) => name.trim() !== '');
+  if (named.length === 0) return '';
+  return ': ' + named.slice(0, 12).join(', ') + (named.length > 12 ? ' and ' + (named.length - 12) + ' more' : '');
+}
+
 function renderBanner() {
   const { entry, view, upload } = state.inspection;
   const labels = labelsOf();
@@ -205,7 +212,7 @@ function renderBanner() {
     el('span', { class: 'inspection-blocker-text' }, ' ' + item.explanation),
     item.affectedTreeCount > 0
       ? el('span', { class: 'small-note' }, ' Affects ' + plural(item.affectedTreeCount, 'tree', 'trees') +
-        (item.affectedRawSpeciesNames.length > 0 ? ': ' + item.affectedRawSpeciesNames.join(', ') : '') + '.')
+        affectedNames(item.affectedRawSpeciesNames) + '.')
       : null));
   byId('inspection-blockers').replaceChildren(...(items.length > 0 ? items : [el('li', null, entry.advanceTimeStatement)]));
   if (upload) {
