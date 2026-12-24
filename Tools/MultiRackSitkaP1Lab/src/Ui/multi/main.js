@@ -2050,6 +2050,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (document.querySelector('dialog[open]') || (active && active !== document.body && !veil.contains(active))) return;
     const focusTarget = byId(focusId) || byId('map-heading');
     if (focusTarget) focusTarget.focus();
+    // A disabled or hidden button takes no focus: use the heading, never nothing.
+    if (document.activeElement !== focusTarget) byId('map-heading').focus();
   }
   function settleOpeningVeil() {
     // A slow start-up read keeps the page busy past the tutorial's 30 s starter wait: its step card then asks the player to
@@ -2058,7 +2060,9 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const busy = [...loadingReasons].some(loadingReasonActive) || (standPreparing && !standLoadingCovered());
     veilQuietTicks = busy ? 0 : veilQuietTicks + 1;
     // Two quiet checks in a row: the walk's start runs one task after the woodland appears.
-    if (veilQuietTicks >= 2) hideOpeningVeil();
+    // walk.js cannot focus its button while this screen covers it. The heading is never covered, so Scenario 1's opening walk
+    // has already focused that, and hideOpeningVeil leaves it there.
+    if (veilQuietTicks >= 2) hideOpeningVeil(loadingReasons.has('walk') ? 'walk-rack' : undefined);
   }
   // walk.js raises the same screen for every Walk This Rack in 3D (and a walk found live after a reload).
   hooks.showLoadingScreen = (status) => showLoadingFor('walk', status);
