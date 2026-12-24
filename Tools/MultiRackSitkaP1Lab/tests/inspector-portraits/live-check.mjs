@@ -119,7 +119,17 @@ async function runViewport(width, height) {
       const snap = () => p.js(SNAPSHOT, { timeoutMs: SLOW });
       const calm = () => p.wait("!document.documentElement.classList.contains('busy')", 'UI idle', SLOW);
       // A real click on a control, first opening the closed container that holds it with its own toggle (shared helper).
-      const act = async (selector) => { await calm(); await revealFor(p.cdp, selector); await calm(); await p.click(selector); };
+      const act = async (selector) => { await calm(); await revealFor(p.cdp, selector); await calm(); await still(selector); await p.click(selector); };
+      // The panel moves while a tree's readings arrive, and a click aimed just before that lands on the control next to the
+      // intended one. So wait until the control stays in place.
+      const still = (selector) => p.wait(`(async () => {
+        const control = document.querySelector(${JSON.stringify(selector)});
+        if (!control) return true; // the click reports a missing control
+        control.scrollIntoView({ block: 'center', inline: 'nearest' });
+        const top = control.getBoundingClientRect().top;
+        await new Promise((done) => setTimeout(done, 300));
+        return control.isConnected && control.getBoundingClientRect().top === top;
+      })()`, selector + ' to stay in place', SLOW);
       // The "Preparing the woodland" loading screen (the intro dialog) and the opening veil cover the workspace until the
       // stand is drawn; software WebGL makes that slow.
       // After an executed plan or a re-read woodland the stand redraw can freeze the page for one to several minutes
