@@ -1,6 +1,9 @@
-// Inspector tree portraits (Botanical Ink & Wash): the 12 offline SVGs and the state mapping read from engine records.
+// Inspector tree portraits (Botanical Ink & Wash): the 24 offline SVGs and the state mapping read from engine records.
 // Runs under plain Linux node with no packages: node tests/inspector-portraits/inspector-portraits.test.mjs
+// The strict XML check runs each SVG through python3's standard-library expat parser (xml.dom.minidom), so python3 must be on
+// PATH; the Chromium driver (live-check.mjs) repeats the check with DOMParser('image/svg+xml').
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
@@ -23,10 +26,16 @@ function check(name, body) {
   }
 }
 
-const SPECIES = ['sitka-spruce', 'sessile-oak', 'beech'];
+// The first three species keep their original pinned art; the last three were added together (Scots pine, Downy birch, Common alder).
+const ORIGINAL_SPECIES = ['sitka-spruce', 'sessile-oak', 'beech'];
+const NEW_SPECIES = ['scots-pine', 'downy-birch', 'common-alder'];
+const SPECIES = [...ORIGINAL_SPECIES, ...NEW_SPECIES];
 const STATES = ['woodland', 'crop', 'pruned', 'habitat'];
-// Id namespace of each species' drawings (Sitka spruce and Sessile oak were renamed on extraction; beech arrived namespaced).
-const ID_PREFIX = { 'sitka-spruce': 'ccf-ti-sitka-a-', 'sessile-oak': 'ccf-ti-oak-a-', beech: 'ccf-beech-a-' };
+// Id namespace of each species' drawings (Sitka spruce and Sessile oak were renamed on extraction; the others arrived namespaced).
+const ID_PREFIX = { 'sitka-spruce': 'ccf-ti-sitka-a-', 'sessile-oak': 'ccf-ti-oak-a-', beech: 'ccf-beech-a-',
+  'scots-pine': 'ccf-pine-a-', 'downy-birch': 'ccf-birch-a-', 'common-alder': 'ccf-alder-a-' };
+// A real species id with no pictures, for the "unsupported species" cases.
+const UNSUPPORTED = 'rowan';
 // Original Woodland and Pruned strings, and approved Crop and Habitat source files before inline sizing and namespacing.
 const ART_HASHES = {
   'sitka-spruce': {
@@ -49,6 +58,49 @@ const ART_HASHES = {
   },
 };
 
+// sha256 of every exact module string, all 24 (the 12 original strings must stay byte-identical; the 12 new ones are pinned too).
+const EXACT_HASHES = {
+  'sitka-spruce': {
+    woodland: 'ca493743360c66b6ad7e304b964ccb148a568e3242fa4688fa71709b64a5d156',
+    crop: 'd95c8015b5fd7d808e73168431116df198fd63b67f5d5b2525eb3206e25759cd',
+    pruned: '5718f8cd0d9bdfc7b4ebed560bb6df43bd3f8ea0539359c7e0241bdb17912739',
+    habitat: 'f3ea96db444a151e4e0976f91f51759fd2e3be25a148411e504d81e1deccd9b1',
+  },
+  'sessile-oak': {
+    woodland: '91ea1a530dbbce0a8c1bbbc3667406aeb6e7ee61430b6908d01526f579b17842',
+    crop: '41b9aa71fc4ad9af214f886fbaadf3c2339c5cfdcf0676afaf879b3448f12157',
+    pruned: '8b819cf41b0ec21b89ef2371a81b264a425f134b43df2c47d2d8c7d9985225a3',
+    habitat: '1341be1057bf602b0a8d378c7cc59687fa9188c186a54aa27503b86df47dcf78',
+  },
+  beech: {
+    woodland: 'b432fca95e2cfdd97d7942f2d08b3435fb771691cd4e3c71b9f1feb47c7b30c1',
+    crop: 'fe5220c6f0507db32916f3d9e0c5d096f38134d83851fc97154c47d03436b5ff',
+    pruned: '3437921931ac0e16a571c6f125881ad475920eb14daca0a94205870e75a1a8be',
+    habitat: 'beea4cf0b0e77709b680ae6808bd664d55ca12e4159f547ac0a1e332ab4fcc9c',
+  },
+  'scots-pine': {
+    woodland: '6e31f1563bad9dcb945e1b716862fb15c557e51e7a8810a8f5e73a624c52955c',
+    crop: 'ca0cc06fa31a1cfc81c7cfcd7dca61c92fbb0a2b75ada9c0e5533e2bdd50dcd3',
+    pruned: '3c4365510fa4105456a23a7fee650477b9cbc70ae69783423c4e60e0070723e2',
+    habitat: '546387c66979fcb410cfe98ceaca9cf0b9dd1895f635c839de87ca6a8be6d03d',
+  },
+  'downy-birch': {
+    woodland: 'f98ee4ad7f7e238dbccf3c742efefee5aa9b02bc3d3216388fe97936ba893ece',
+    crop: 'f7388125beb758265ab1a6faa6586d5567578a7c81454064b01f74e30e51e39f',
+    pruned: 'db980ef3d707046a45271cbf47776f0b5f22eb8ff881a1d770faa0d9976890a5',
+    habitat: 'cd2c318fe23cdddcedf7f5709b230c9d69b406bc0fa11586cc9e1d17fd517f46',
+  },
+  'common-alder': {
+    woodland: 'bca6ecf630423c5db5cfe7ab13ea743b1e767b9931db555244b363b82159114e',
+    crop: '0677d7dd1a7cd42ce6337a1017a47cea1ea0bf75ac03ff3b9b1948d1c89baa0b',
+    pruned: 'f413484a49f7a8306ad7e8084b3bb5769a429c658dc6036bdcfcec9074c35f58',
+    habitat: '6da805f85be0350252442714ea14368a6a07672a401e474224c505520532c1dc',
+  },
+};
+// Byte size window for each SVG string (the original set runs 4,627 to 9,329 bytes).
+const MIN_BYTES = 4000;
+const MAX_BYTES = 10240;
+
 const isRevised = (role) => role === 'crop' || role === 'habitat';
 const idsOf = (svg) => [...svg.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
 
@@ -61,7 +113,7 @@ function assertLocalReferences(svg, ids, label) {
   assert.doesNotMatch(svg, /href="(?!#)/, label + ': no external href');
 }
 
-check('exactly 12 portraits: Sitka spruce, Sessile oak and European beech, four states each', () => {
+check('exactly 24 portraits: six species, four states each', () => {
   assert.deepEqual([...ILLUSTRATION_STATES], STATES);
   assert.deepEqual(Object.keys(TREE_ILLUSTRATIONS).sort(), [...SPECIES].sort());
   let count = 0;
@@ -76,10 +128,10 @@ check('exactly 12 portraits: Sitka spruce, Sessile oak and European beech, four 
       count += 1;
     }
   }
-  assert.equal(count, 12);
+  assert.equal(count, 24);
 });
 
-for (const sp of SPECIES) {
+for (const sp of ORIGINAL_SPECIES) {
   for (const st of STATES) {
     check(sp + ' ' + st + ' matches its pinned vector content', () => {
       let markup = TREE_ILLUSTRATIONS[sp][st];
@@ -92,7 +144,57 @@ for (const sp of SPECIES) {
   }
 }
 
-check('ids are unique across all 12 SVGs and every url(#...) / href="#..." resolves inside its own SVG', () => {
+check('every one of the 24 exact module strings matches its pinned sha256 (original 12 byte-identical, new 12 pinned)', () => {
+  for (const sp of SPECIES) {
+    for (const st of STATES) {
+      assert.equal(createHash('sha256').update(TREE_ILLUSTRATIONS[sp][st]).digest('hex'), EXACT_HASHES[sp][st], sp + ' ' + st);
+    }
+  }
+});
+
+check('every SVG is between 4,000 and 10,240 bytes', () => {
+  for (const sp of SPECIES) {
+    for (const st of STATES) {
+      const bytes = Buffer.byteLength(TREE_ILLUSTRATIONS[sp][st], 'utf8');
+      assert.ok(bytes >= MIN_BYTES && bytes <= MAX_BYTES, sp + ' ' + st + ' is ' + bytes + ' bytes');
+    }
+  }
+});
+
+check('every SVG is well-formed XML under a strict parser (python3 stdlib expat via xml.dom.minidom) with an <svg> root', () => {
+  const list = [];
+  for (const sp of SPECIES) for (const st of STATES) list.push({ name: sp + ' ' + st, svg: TREE_ILLUSTRATIONS[sp][st] });
+  const script = [
+    'import json, sys, xml.dom.minidom',
+    'out = []',
+    'for item in json.load(sys.stdin):',
+    '    try:',
+    '        doc = xml.dom.minidom.parseString(item["svg"].encode("utf-8"))',
+    '        root = doc.documentElement',
+    '        out.append([item["name"], root.tagName, root.getAttribute("xmlns")])',
+    '    except Exception as error:',
+    '        out.append([item["name"], "ERROR", str(error)])',
+    'print(json.dumps(out))',
+  ].join('\n');
+  const result = JSON.parse(execFileSync('python3', ['-I', '-c', script], { input: JSON.stringify(list), encoding: 'utf8' }));
+  assert.equal(result.length, 24);
+  for (const [name, tag, ns] of result) {
+    assert.equal(tag, 'svg', name + ': ' + ns);
+    assert.equal(ns, 'http://www.w3.org/2000/svg', name);
+  }
+});
+
+check('no blur filters, external URLs, fonts or text in any SVG', () => {
+  for (const sp of SPECIES) {
+    for (const st of STATES) {
+      const svg = TREE_ILLUSTRATIONS[sp][st];
+      assert.doesNotMatch(svg, /<filter|feGaussianBlur|<fe[A-Z]|filter=/, sp + ' ' + st + ': filter');
+      assert.doesNotMatch(svg, /https?:\/\/(?!www\.w3\.org\/2000\/svg")|url\((?!#)|@import|@font-face|<text|font-family|<image|<foreignObject/i, sp + ' ' + st + ': external or text');
+    }
+  }
+});
+
+check('ids are unique across all 24 SVGs and every url(#...) / href="#..." resolves inside its own SVG', () => {
   const seen = new Set();
   for (const sp of SPECIES) {
     for (const st of STATES) {
@@ -142,9 +244,9 @@ check('state priority: Habitat Tree > Crop Tree > recorded pruning lift > standa
   assert.equal(portraitState({ isHabitat: false, isCrop: true, prunedLifts: 2 }), 'crop');
   assert.equal(portraitState({ isHabitat: false, isCrop: false, prunedLifts: 1 }), 'pruned');
   assert.equal(portraitState({ isHabitat: false, isCrop: false, prunedLifts: 0 }), 'woodland');
-  assert.equal(portraitSvg('scots-pine', 'woodland'), null);
+  assert.equal(portraitSvg(UNSUPPORTED, 'woodland'), null);
   assert.equal(portraitSvg('toString', 'woodland'), null);
-  assert.equal(typeof portraitSvg('beech', 'woodland'), 'string');
+  for (const sp of SPECIES) for (const st of STATES) assert.equal(portraitSvg(sp, st), TREE_ILLUSTRATIONS[sp][st], sp + ' ' + st);
 });
 
 // A small engine-shaped fixture: species, Habitat designations, pruning lifts. Like the engine, the species map lists
@@ -156,16 +258,24 @@ const ECOLOGY = {
     'O-felled': 'sessile-oak',
     'B-plain': 'beech', 'B-crop': 'beech', 'B-pruned': 'beech', 'B-hab': 'beech', 'B-hab-crop': 'beech', 'B-dead': 'beech',
     'B-felled': 'beech',
-    'P-plain': 'scots-pine', 'X-empty': '',
+    'P-plain': 'scots-pine', 'P-crop': 'scots-pine', 'P-pruned': 'scots-pine', 'P-hab': 'scots-pine', 'P-hab-crop': 'scots-pine',
+    'P-dead': 'scots-pine', 'P-felled': 'scots-pine',
+    'D-plain': 'downy-birch', 'D-crop': 'downy-birch', 'D-pruned': 'downy-birch', 'D-hab': 'downy-birch', 'D-hab-crop': 'downy-birch',
+    'D-dead': 'downy-birch', 'D-felled': 'downy-birch',
+    'A-plain': 'common-alder', 'A-crop': 'common-alder', 'A-pruned': 'common-alder', 'A-hab': 'common-alder', 'A-hab-crop': 'common-alder',
+    'A-dead': 'common-alder', 'A-felled': 'common-alder',
+    'R-plain': UNSUPPORTED, 'X-empty': '',
   },
-  pruneStatusByTreeId: { 'S-pruned': { lifts: 1 }, 'O-pruned': { lifts: 2 }, 'S-crop': { lifts: 1 }, 'B-pruned': { lifts: 1 }, 'B-crop': { lifts: 2 } },
+  pruneStatusByTreeId: { 'S-pruned': { lifts: 1 }, 'O-pruned': { lifts: 2 }, 'S-crop': { lifts: 1 }, 'B-pruned': { lifts: 1 }, 'B-crop': { lifts: 2 },
+    'P-pruned': { lifts: 1 }, 'P-crop': { lifts: 1 }, 'P-hab-crop': { lifts: 2 }, 'D-pruned': { lifts: 2 }, 'A-pruned': { lifts: 1 }, 'A-hab': { lifts: 1 } },
 };
-state.view = { sessionId: 's', areas: [{ areaId: AREA, habitatTreeIds: ['S-hab', 'O-hab', 'O-hab-crop', 'B-hab', 'B-hab-crop'] }] };
+state.view = { sessionId: 's', areas: [{ areaId: AREA, habitatTreeIds: ['S-hab', 'O-hab', 'O-hab-crop', 'B-hab', 'B-hab-crop',
+  'P-hab', 'P-hab-crop', 'D-hab', 'D-hab-crop', 'A-hab', 'A-hab-crop'] }] };
 state.ecology = ECOLOGY;
 const tree = (treeId, isLiving = true) => ({ treeId, isLiving });
 const item = (isCrop = false, status = 'Living') => ({ isCrop, status });
 
-check('all four states resolve for Sitka spruce, Sessile oak and European beech from engine records', () => {
+check('all four states resolve for all six species from engine records, in Habitat > Crop > Pruned > Woodland order', () => {
   const cases = [
     ['S-plain', item(), 'sitka-spruce', 'woodland'], ['S-crop', item(true), 'sitka-spruce', 'crop'],
     ['S-pruned', item(), 'sitka-spruce', 'pruned'], ['S-hab', item(), 'sitka-spruce', 'habitat'],
@@ -176,6 +286,12 @@ check('all four states resolve for Sitka spruce, Sessile oak and European beech 
     ['B-pruned', item(), 'beech', 'pruned'], ['B-hab', item(), 'beech', 'habitat'],
     ['B-hab-crop', item(true), 'beech', 'habitat'],
   ];
+  // Scots pine (P), Downy birch (D), Common alder (A): plain, Crop Tree (one also pruned), pruned, Habitat (one also pruned),
+  // and Habitat + Crop Tree.
+  for (const [initial, sp] of [['P', 'scots-pine'], ['D', 'downy-birch'], ['A', 'common-alder']]) {
+    cases.push([initial + '-plain', item(), sp, 'woodland'], [initial + '-crop', item(true), sp, 'crop'],
+      [initial + '-pruned', item(), sp, 'pruned'], [initial + '-hab', item(), sp, 'habitat'], [initial + '-hab-crop', item(true), sp, 'habitat']);
+  }
   for (const [id, it, sp, st] of cases) {
     const p = portraitFor(AREA, tree(id), it);
     assert.ok(p, id + ' has a portrait');
@@ -186,7 +302,12 @@ check('all four states resolve for Sitka spruce, Sessile oak and European beech 
 });
 
 check('other species, dead and felled trees get no portrait (and no error)', () => {
-  assert.equal(portraitFor(AREA, tree('P-plain'), item()), null);
+  assert.equal(portraitFor(AREA, tree('R-plain'), item()), null, 'unsupported species');
+  for (const initial of ['P', 'D', 'A']) {
+    assert.equal(portraitFor(AREA, tree(initial + '-dead', false), item(false, 'Dead')), null, initial + ' dead');
+    assert.equal(portraitFor(AREA, tree(initial + '-felled', false), item(false, 'Felled')), null, initial + ' felled');
+    assert.equal(portraitFor(AREA, tree(initial + '-felled'), item(false, 'Felled')), null, initial + ' felled, living flag');
+  }
   assert.equal(portraitFor(AREA, tree('B-dead', false), item(false, 'Dead')), null);
   assert.equal(portraitFor(AREA, tree('B-felled', false), item(false, 'Felled')), null);
   assert.equal(portraitFor(AREA, tree('B-felled'), item(false, 'Felled')), null);
@@ -198,7 +319,7 @@ check('species not known yet: no portrait, never a Sitka spruce stand-in', () =>
   try {
     for (const eco of [null, undefined, {}, { speciesByTreeId: null }]) {
       state.ecology = eco;
-      for (const id of ['B-plain', 'O-plain', 'S-plain']) assert.equal(portraitFor(AREA, tree(id), item()), null, id + ' with ' + JSON.stringify(eco));
+      for (const id of ['B-plain', 'O-plain', 'S-plain', 'P-plain', 'D-plain', 'A-plain']) assert.equal(portraitFor(AREA, tree(id), item()), null, id + ' with ' + JSON.stringify(eco));
     }
     state.ecology = ECOLOGY;
     assert.equal(portraitFor(AREA, tree('X-empty'), item()), null, 'listed with an empty species');
@@ -271,7 +392,7 @@ check('rendered portrait is decorative: aria-hidden="true" on the box and the SV
 check('repeated mounts of every SVG use disjoint IDs and keep all fragment references local', () => {
   const seen = new Set();
   withFakeDom((head, boxOf) => {
-    for (const [sp, initial] of [['sitka-spruce', 'S'], ['sessile-oak', 'O'], ['beech', 'B']]) {
+    for (const [sp, initial] of [['sitka-spruce', 'S'], ['sessile-oak', 'O'], ['beech', 'B'], ['scots-pine', 'P'], ['downy-birch', 'D'], ['common-alder', 'A']]) {
       for (const [st, suffix] of [['woodland', 'plain'], ['crop', 'crop'], ['pruned', 'pruned'], ['habitat', 'hab']]) {
         for (let mount = 0; mount < 2; mount += 1) {
           renderTreePortrait(AREA, tree(initial + '-' + suffix), item(st === 'crop'));
@@ -295,14 +416,23 @@ check('repeated mounts of every SVG use disjoint IDs and keep all fragment refer
   });
 });
 
-check('switching from a living Sitka spruce, Sessile oak or beech to Scots pine, a dead, a felled or an unknown-species tree clears the slot', () => {
+check('switching from any living portrait to an unsupported species, a dead, a felled, an unloaded or no tree clears the slot', () => {
   const living = [['S-crop', item(true), 'sitka-spruce', 'crop'], ['O-pruned', item(), 'sessile-oak', 'pruned'],
     ['B-plain', item(), 'beech', 'woodland'], ['B-crop', item(true), 'beech', 'crop'], ['B-pruned', item(), 'beech', 'pruned'],
-    ['B-hab', item(), 'beech', 'habitat']];
+    ['B-hab', item(), 'beech', 'habitat'],
+    ['P-plain', item(), 'scots-pine', 'woodland'], ['P-crop', item(true), 'scots-pine', 'crop'], ['P-pruned', item(), 'scots-pine', 'pruned'],
+    ['P-hab', item(), 'scots-pine', 'habitat'],
+    ['D-plain', item(), 'downy-birch', 'woodland'], ['D-crop', item(true), 'downy-birch', 'crop'], ['D-pruned', item(), 'downy-birch', 'pruned'],
+    ['D-hab', item(), 'downy-birch', 'habitat'],
+    ['A-plain', item(), 'common-alder', 'woodland'], ['A-crop', item(true), 'common-alder', 'crop'], ['A-pruned', item(), 'common-alder', 'pruned'],
+    ['A-hab', item(), 'common-alder', 'habitat']];
   const blanks = [
-    ['Scots pine', () => renderTreePortrait(AREA, tree('P-plain'), item())],
+    ['unsupported species', () => renderTreePortrait(AREA, tree('R-plain'), item())],
     ['dead tree', () => renderTreePortrait(AREA, tree('B-dead', false), item(false, 'Dead'))],
     ['felled tree', () => renderTreePortrait(AREA, tree('B-felled', false), item(false, 'Felled'))],
+    ['dead pine', () => renderTreePortrait(AREA, tree('P-dead', false), item(false, 'Dead'))],
+    ['felled birch', () => renderTreePortrait(AREA, tree('D-felled', false), item(false, 'Felled'))],
+    ['dead alder', () => renderTreePortrait(AREA, tree('A-dead', false), item(false, 'Dead'))],
     ['no selection', () => renderTreePortrait(AREA, null, null)],
     ['species not loaded', () => { state.ecology = null; try { renderTreePortrait(AREA, tree('B-plain'), item()); } finally { state.ecology = ECOLOGY; } }],
   ];
@@ -325,6 +455,14 @@ check('switching from a living Sitka spruce, Sessile oak or beech to Scots pine,
     assertShown(boxOf(), 'sitka-spruce', 'woodland');
     renderTreePortrait(AREA, tree('O-hab'), item());
     assertShown(boxOf(), 'sessile-oak', 'habitat');
+    renderTreePortrait(AREA, tree('P-crop'), item(true));
+    assertShown(boxOf(), 'scots-pine', 'crop');
+    renderTreePortrait(AREA, tree('D-hab'), item());
+    assertShown(boxOf(), 'downy-birch', 'habitat');
+    renderTreePortrait(AREA, tree('A-pruned'), item());
+    assertShown(boxOf(), 'common-alder', 'pruned');
+    renderTreePortrait(AREA, tree('A-plain'), item());
+    assertShown(boxOf(), 'common-alder', 'woodland');
     assert.equal(head.children.filter((c) => c.id === 'insp-portrait').length, 1, 'one portrait box only');
   });
 });

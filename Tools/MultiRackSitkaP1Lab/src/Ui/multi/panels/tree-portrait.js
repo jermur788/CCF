@@ -15,7 +15,7 @@ export function portraitState(facts) {
   return 'woodland';
 }
 
-// The SVG text for a species and state, or null when there is no picture (for example Scots pine).
+// The SVG text for a species and state, or null when the species has no pictures (any species not in TREE_ILLUSTRATIONS).
 export function portraitSvg(speciesId, stateName) {
   const set = Object.prototype.hasOwnProperty.call(TREE_ILLUSTRATIONS, speciesId) ? TREE_ILLUSTRATIONS[speciesId] : null;
   return set && typeof set[stateName] === 'string' ? set[stateName] : null;
@@ -42,7 +42,7 @@ function recordedLifts(areaId, treeId) {
 }
 
 // The portrait for a tree, or null when it gets none: no tree, a dead or felled tree, a species not known yet, or a species
-// without pictures (every species apart from Sitka spruce, Sessile oak and European beech).
+// without pictures (every species apart from Sitka spruce, Sessile oak, European beech, Scots pine, Downy birch and Common alder).
 export function portraitFor(areaId, tree, item) {
   if (!tree || !item || !tree.isLiving || item.status === 'Felled') return null;
   const speciesId = knownSpeciesOf(tree.treeId);
