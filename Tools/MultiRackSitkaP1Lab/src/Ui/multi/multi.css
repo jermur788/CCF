@@ -2633,6 +2633,12 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #tree-panel .tree-portrait svg { display: block; width: 100%; height: 100%; }
 #tree-panel .tree-portrait ~ .ref-id { flex: 1 1 0; min-width: 0; }
 #tree-panel .ref-id #insp-role { white-space: normal; overflow-wrap: anywhere; }
+/* The title beside a portrait: a three-digit tree fits on one line, and a longer title wraps instead of being cut off. The
+   line height stays 1.85rem x 1.1, so nothing below the title moves. Smaller screens already use a smaller title. */
+#tree-panel .tree-portrait ~ .ref-id .ref-title h2 { flex: 0 1 auto; min-width: 0; }
+@media (min-width: 1600px) and (min-height: 821px) {
+  .workspace.fullscreen #tree-panel .tree-portrait ~ .ref-id .ref-title h2 { font-size: 1.75rem; line-height: 2.035rem; }
+}
 @media (min-width: 1024px) and (max-height: 820px) {
   #tree-panel .tree-portrait { width: 56px; height: 66px; }
 }
