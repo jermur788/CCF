@@ -30,4 +30,30 @@ Name the lost grade “veneer planking” and clarify that second-quality planki
 
 I did not repeat the coordinator's solution build, full suite or nine anchor checks. I did not run browser tests, Phase1.Save.Tests, selftest.sh or Unity. I checked evidence against repository records only. No live integration or field validation is claimed.
 
+## Delta re-review
+
+The first review's decision was NEEDS CHANGES at `aeb9abd8`. I reviewed the repair through `a5920e8b0bd829d37b03ed499c0f5718c14439df`. Only the handoff and ledger changed after `4fd38e24e514c00909ff6166906de2c7a2a9204c`. The current timber sentences agree with the grader. One required check still passes with a false explanation.
+
+### New finding
+
+**BLOCKING B2 — DSF-15 misses false statements about four species.** In `tests/Core.Tests/DeerStemFormEvaluatorTests.cs` lines 462–465, when clean and forked stems yield the same set of grades, the test compares actual log assortments but checks only the last sentence of the explanation. This affects beech, Scots pine, downy birch and common alder. The handoff says DSF-15 requires an exact match for every species.
+
+In a scratch copy, replace “no timber grade of this species excludes it” in `StemFormTimberOutlook.cs` with “the grader ignores all stem quality for this species”. Leave “The grade does not change.” intact. Run DSF-01 through DSF-15. **15/15 passed**, and DSF-11 printed the false beech sentence. Grade an unpruned 50 cm, 28 m beech with the first review's tree and woodland settings. With no flag or with BrowseFormDamage it gave eight SecondPlanking logs and three Firewood. With StemDefect it gave only Firewood. A player could wrongly dismiss other defects.
+
+Require the full explanation independently for beech and for the three species whose grading bypasses the flag. Keep the actual log comparisons. The Sitka and oak checks already build their expectations from live sales and independent names. Replacing “second-quality planking” with “low-grade fencing” in the evaluator alone failed DSF-15 on oak as expected.
+
+### Earlier findings
+
+- **B1 fixed.** I repeated the exact pruned oak example. At 50 cm the clean stem gave two veneer planking, five beam and three fencing logs. The 0.6 m fork gave seven beam, one second-quality planking and two fencing. At 28 cm both started with two second-quality planking logs. The new wording and worked example distinguish the grades and explain that size matters.
+- **N1 fixed.** I compared 8,424 cases using six species, 13 diameters from 7 to 95 cm, six heights from 5 to 35 m, no pruning or a 3 or 6 m lift, and six fork conditions. These were no fork, 0.6 m, the adjacent floats below and above 4.9 m, exactly 4.9 m and 6 m. At and just below the cutoff Sitka lost sawlog, pallet and stake eligibility, leaving pulp. Oak lost only veneer planking. Beech excluded no grade for browsing. Pine, birch and alder bypassed the flag. Above the cutoff the text acknowledged the fork and every assortment and log revenue matched the clean control.
+- **N2 fixed.** The proposal records the Sitka versus oak and beech ordering for lasting damage. The transfer to kinks and the two rates are labelled as assumptions and calibration. I found no measured kink rates in the repository evidence checked. The earlier engine handoff records the alder palatability gap. The corrected oak and beech examples respect the pressure cap.
+- **N3 fixed for genuine histories.** The live annual step counts from year 1, at most once per year. Year 0 is an initial state. Older saves without a damage block default to unbrowsed. I checked every eight-year bite pattern through the live rule, the save validator for non-default histories and the evaluator. A bite in year 1 followed by 9,999 clean years recovered and was accepted for year 10,001. The save block's own `RequireValid` also accepts artificial histories such as two bites by year 1. The repaired evaluator rejects that case, which the old evaluator accepted. No live path creates it and save loading is unchanged.
+- **N4 deferred as requested.** The allocation limit remains documented. I did not repeat the memory measurements.
+
+### Scope and limits
+
+With SDK 8.0.133 in scratch, I compared five-year forecasts at pressures 0, 0.2 and 1 for all 256 eight-year bite patterns and six species. All 4,608 form and grade-loss probability results matched the first build exactly. The repair stayed within the permitted folders. Relative to the task base, the only edit to an existing test file was one registration. No live caller, save logic or baseline expectation changed.
+
+I did not repeat the solution build, full suite or anchor checks, run browser tests, Phase1.Save.Tests, selftest.sh or Unity, or load historical save files end to end. Evidence review was limited to repository records. This is a local review, with no integration or push.
+
 INTEGRATION DECISION: NEEDS CHANGES
