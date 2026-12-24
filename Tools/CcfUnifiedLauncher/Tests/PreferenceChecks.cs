@@ -84,7 +84,63 @@ static class PreferenceChecks
                 using (File.Open(autoFell, FileMode.Open, FileAccess.Read, FileShare.None))
                     check(Loads(seven) && !Store(new(newer) { [AutoFell] = "off" }) && Loads(newer), "locked auto-fell file is reported and the rest is saved");
                 check(Loads(new(newer) { [AutoFell] = "on" }), "locked auto-fell file is left whole");
+
+                // Another program holds one file only while the page starts. The page then plays on without its settings.
+                var changes = new Dictionary<string, string> { ["ccf-theme"] = "paper", [AutoFell] = "off" };
+                foreach (var (held, left) in new[] { (shared, new Dictionary<string, string>(seven) { [AutoFell] = "off" }),
+                    (autoFell, new(seven) { ["ccf-theme"] = "paper", [AutoFell] = "on" }) })
+                {
+                    string name = Path.GetFileName(held);
+                    check(Store(With("on")), $"settings saved before a short lock on {name}");
+                    var page = new Preferences(folder);
+                    Dictionary<string, string> snapshot;
+                    using (File.Open(held, FileMode.Open, FileAccess.Read, FileShare.None))
+                    {
+                        page.Bootstrap(address);
+                        snapshot = page.Load();
+                    }
+                    bool reported = true;
+                    foreach (var (key, value) in changes)
+                    {
+                        snapshot[key] = value;
+                        reported &= !page.Store(address, address.Page, JsonSerializer.Serialize(snapshot, Page));
+                    }
+                    check(reported, $"every save is reported after a short lock on {name}");
+                    check(Loads(left), $"short lock on {name} loses nothing in it and the other file is saved");
+                    check(Store(Load()) && Loads(left), $"reopening after a short lock on {name} saves again");
+                }
+
+                // The one-file format again, when the old separate value can't be deleted.
+                check(Store(With("on")), "separate value saved before a failed removal");
+                File.WriteAllText(shared, JsonSerializer.Serialize(With("off")));
+                using (File.Open(autoFell, FileMode.Open, FileAccess.Read, FileShare.None))
+                    check(!Store(newer), "failed removal is reported");
+                check(Loads(new(newer) { [AutoFell] = "off" }), "failed removal can't bring back an older value");
             }
+
+            // The one-file format again, when the setting can't move to its own file.
+            check(Store(With("on")), "separate value saved before a failed move");
+            File.WriteAllText(shared, JsonSerializer.Serialize(With("off")));
+            string blocker = Directory.CreateDirectory(autoFell + ".tmp").FullName;
+            var moving = new Dictionary<string, string>(newer) { [AutoFell] = "off" };
+            check(!Store(moving) && Loads(moving), "failed move is reported and can't bring back an older value");
+            Directory.Delete(blocker);
+            check(Store(Load()) && SharedIs(newer) && Loads(moving), "next save finishes the move");
+
+            // Each file may be as large as the next launch will read, however the page's message spells the characters.
+            foreach (char letter in new[] { 'x', '<' }) // The second is sent as six characters.
+            {
+                var full = new Dictionary<string, string> { ["ccf.multi.tutorial.v1"] = "" };
+                full["ccf.multi.tutorial.v1"] = new(letter, 1024 * 1024 - JsonSerializer.Serialize(full).Length);
+                check(Store(new(full) { [AutoFell] = "off" }) && new FileInfo(shared).Length == 1024 * 1024 &&
+                      new Preferences(folder).Store(address, address.Page, JsonSerializer.Serialize(new Dictionary<string, string>(full) { [AutoFell] = "on" })) &&
+                      Loads(new(full) { [AutoFell] = "on" }), $"a full preferences.json doesn't stop auto-switch to Fell being saved ({letter})");
+                var over = new Dictionary<string, string>(full) { [AutoFell] = "off" };
+                over["ccf.multi.tutorial.v1"] += letter;
+                check(!Store(over) && Loads(new(full) { [AutoFell] = "off" }), $"one character more is refused in preferences.json only ({letter})");
+            }
+            check(!new Preferences(folder).Store(address, address.Page, "{" + new string(' ', 12 * 1024 * 1024) + "}") && Load().Count == 2,
+                "a message larger than both files could need is refused");
 
             // Quotes and accents must not grow a file past the size the next launch will read.
             var large = With("off");
