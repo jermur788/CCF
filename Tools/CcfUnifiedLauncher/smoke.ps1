@@ -23,6 +23,8 @@ public static class CcfSmoke {
     public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll", ExactSpelling = true)]
     public static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll", ExactSpelling = true)]
+    public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, IntPtr className, IntPtr title);
 
     // Sends one DevTools request and returns the first reply.
     public static string Ask(string address, string request) {
@@ -139,10 +141,13 @@ public class SmokeWalk {
         Wait-ForCondition { $launcher.Refresh(); $launcher.MainWindowTitle -eq 'The Continuous Cover Forester' } 'opening window'
         $window = $launcher.MainWindowHandle
         $main = [System.Windows.Automation.AutomationElement]::FromHandle($window)
-        # The map replaces the opening message. The button only appears after a failure.
+        # The launcher shows the browser, its only child window, once the map has loaded. Wait for that. Before then the
+        # page can still be blank under the map's address, and a walk request sent to it would be lost.
+        # The button only appears after a failure.
         Wait-ForCondition {
             if (Find-Control $main 'RestartButton') { throw "The map did not open: $((Find-Control $main 'Status').Current.Name)" }
-            (Get-MapPage) -and !(Find-Control $main 'Status')
+            $browser = [CcfSmoke]::FindWindowExW($window, [IntPtr]::Zero, [IntPtr]::Zero, [IntPtr]::Zero)
+            [CcfSmoke]::IsWindowVisible($browser) -and (Get-MapPage)
         } 'map'
 
         # The same message the page sends for rack 1, without registering a walk or touching the woodland.
@@ -194,7 +199,8 @@ public class SmokeWalk {
             } 'close confirmation' 45
         }
         if (!$launcher.WaitForExit(20000)) { throw "$mode did not exit" }
-        Wait-ForCondition { @($owned.Values | Where-Object { !$_.HasExited }).Count -eq 0 } 'zero surviving descendants' 45
+        # HasExited can be true while Windows is still ending a process, which then still holds its files. WaitForExit can't.
+        Wait-ForCondition { @($owned.Values | Where-Object { !$_.WaitForExit(0) }).Count -eq 0 } 'zero surviving descendants' 45
         if (($mode -ne 'kill') -ne (Test-Path $marker)) { throw 'Unexpected graceful close marker' }
         Write-Output "PASS $mode - $($owned.Count) descendants observed (map server, browser, walk and its child), zero left"
     }

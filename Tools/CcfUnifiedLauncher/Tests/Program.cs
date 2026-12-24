@@ -49,6 +49,7 @@ Check(SessionAddress.Failure(2, false).Contains("saved games") && SessionAddress
 PreferenceChecks.Run(address, Check); // Needs no server, so it runs on Windows too, where the simulator reads these files.
 WalkChecks.Messages(address, Check);
 WalkChecks.Arguments(address, Check);
+await BrowserChecks.Run(Check);
 
 if (!OperatingSystem.IsLinux())
 {
