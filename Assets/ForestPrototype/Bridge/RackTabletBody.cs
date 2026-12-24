@@ -16,10 +16,10 @@ internal readonly struct TabletDock
         float right = expanded ? (portrait ? .62f : .95f) : .47f;
         Right = Mathf.Max(Narrowest, Mathf.Min(right, guideLeft - GuideGap));
         // Move right first. When the guide or the aim limits travel, give up at most
-        // 11.5% of the old span for the grip, preserving the narrowest dock.
+        // 11.2% of the old span for the grip, preserving the narrowest dock.
         float oldRight = portrait ? (expanded ? .42f : .36f) : (expanded ? .74f : .47f);
         float oldWidth = Mathf.Min(oldRight, Right) - .02f;
-        float minWidth = Mathf.Max(Narrowest - .02f, oldWidth * .885f);
+        float minWidth = Mathf.Max(Narrowest - .02f, oldWidth * .888f);
         float gripSpace = portrait ? (expanded ? .22f : .165f) : (expanded ? .25f : .072f);
         Left = Mathf.Min(gripSpace, Right - minWidth);
         Height = expanded ? .86f : .78f;
@@ -125,8 +125,18 @@ internal sealed class RackTabletBody
         // centred mesh after translating it would skew the off-axis face.
         Vector3 Edge(float x, float offset) =>
             eye.ViewportToWorldPoint(new Vector3(x, .5f, depth * (1 + offset)));
-        var left = Edge(dock.Left, -dock.DepthOffset);
-        var across = Edge(dock.Right, dock.DepthOffset) - left;
+        // Keep the fitted span. Leave a walking sightline beside the upright case,
+        // and keep the landscape map near its position with a notification showing.
+        // Shift both ends before projecting so the tilt still fits the guide.
+        float shift = 0;
+        if (expanded)
+        {
+            float excess = portrait ? dock.Left - .145f : (dock.Left + dock.Right) / 2 - .405f;
+            shift = Mathf.Max(0, excess);
+        }
+        float right = dock.Right - shift;
+        var left = Edge(dock.Left - shift, -dock.DepthOffset);
+        var across = Edge(right, dock.DepthOffset) - left;
         var up = eye.transform.up;
         float viewHeight = 2 * depth * Mathf.Tan(eye.fieldOfView * Mathf.Deg2Rad / 2);
         Vector2 size = portrait ? new Vector2(Case.y, Case.x) : Case;
@@ -138,7 +148,7 @@ internal sealed class RackTabletBody
         // The dock is measured halfway through the case. Slide left just enough
         // to keep both faces of the right bumper behind the same sight line.
         var rim = middle + across.normalized * (scale * size.x / 2);
-        float slope = (dock.Right - .5f) * viewHeight * eye.aspect / depth;
+        float slope = (right - .5f) * viewHeight * eye.aspect / depth;
         var normal = eye.transform.right - slope * eye.transform.forward;
         float overhang = Vector3.Dot(rim - eye.transform.position, normal)
             + Mathf.Abs(Vector3.Dot(forward, normal)) * scale * HalfThickness;

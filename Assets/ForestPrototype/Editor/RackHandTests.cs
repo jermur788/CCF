@@ -8,12 +8,15 @@ public sealed class RackHandTests
     Camera eye;
     GameObject made;
     Transform anchor;
+    float originalAspect, originalFov;
 
     [SetUp]
     public void SetUp()
     {
         if (!Camera.main) made = new GameObject("Eye", typeof(Camera)) { tag = "MainCamera" };
         eye = Camera.main;
+        originalAspect = eye.aspect;
+        originalFov = eye.fieldOfView;
     }
 
     [TearDown]
@@ -42,6 +45,11 @@ public sealed class RackHandTests
             Object.DestroyImmediate(anchor.gameObject);
         }
         if (made) Object.DestroyImmediate(made);
+        else
+        {
+            eye.aspect = originalAspect;
+            eye.fieldOfView = originalFov;
+        }
     }
 
     MeshRenderer CheckGrip(string tool, string meshName, bool portrait = false)
@@ -142,6 +150,78 @@ public sealed class RackHandTests
                 float right = eye.WorldToViewportPoint(anchor.TransformPoint(rim)).x;
                 Assert.That(right, Is.LessThanOrEqualTo(dock.Right + .00001f), hold.ToString());
             }
+        }
+    }
+
+    // Left edge of the folded guide with and without the spray notice at 1280 x 720.
+    const float Notice = 867f / 1280, Folded = 1140f / 1280;
+
+    float ViewX(float x, float y, float z) =>
+        eye.WorldToViewportPoint(anchor.TransformPoint(new Vector3(x, y, z))).x;
+
+    RackTabletBody TabletAtAspect(float aspect)
+    {
+        eye.aspect = aspect;
+        eye.fieldOfView = 75;
+        var tablet = new RackTabletBody();
+        anchor = eye.transform.Find(RackTabletBody.AnchorName);
+        return tablet;
+    }
+
+    [Test]
+    public void ExpandedUprightLeavesWalkingSightlineClearAtWidescreen()
+    {
+        var tablet = TabletAtAspect(16f / 9);
+        foreach (float guide in new[] { Notice, Folded, .71375f, 1f })
+        {
+            tablet.Present(TabletHold.Portrait, true, guide);
+            foreach (float z in new[] { -.009f, .009f })
+                Assert.That(ViewX(0, -.0925f, z), Is.LessThan(.49f));
+            Assert.That(ViewX(0, -.0675f, -.0062f) - ViewX(0, .0675f, -.0062f),
+                Is.GreaterThanOrEqualTo(319f / 1280), "Keep the enlarged glass at its original width");
+        }
+    }
+
+    [Test]
+    public void ExpandedMapMovesAtMost42PixelsWhenTheNoticeChanges()
+    {
+        var tablet = TabletAtAspect(16f / 9);
+        foreach (var hold in new[] { TabletHold.Straight, TabletHold.Towards, TabletHold.Away })
+        {
+            tablet.Present(hold, true, Folded);
+            float centre = ViewX(0, 0, -.0062f);
+            tablet.Present(hold, true, Notice);
+            float withNotice = ViewX(0, 0, -.0062f);
+            Assert.That(Mathf.Abs(centre - withNotice) * 1280, Is.LessThanOrEqualTo(42f), hold.ToString());
+            tablet.Present(hold, true, Folded);
+            Assert.That(ViewX(0, 0, -.0062f), Is.EqualTo(centre).Within(.00001f));
+        }
+    }
+
+    // Projected glass widths in pixels on the pre-hand dock at 75 degrees, compact
+    // then expanded for each hold. Check actual corners since the two tilts differ.
+    [TestCase(1280, 720, Folded, 289, 319, 474, 756, 471, 703, 471, 613)]
+    [TestCase(1280, 720, Notice, 289, 319, 474, 685, 471, 682, 471, 614)]
+    [TestCase(1280, 720, .71375f, 289, 319, 474, 726, 471, 700, 471, 614)]
+    [TestCase(1024, 768, Folded, 260, 307, 377, 610, 374, 607, 374, 607)]
+    [TestCase(1024, 768, .71375f, 260, 307, 377, 574, 374, 571, 374, 571)]
+    public void NormalWindowsKeepTheCaseVisibleAndMostOfTheGlass(int width, int height, float guide, params int[] original)
+    {
+        var tablet = TabletAtAspect((float)width / height);
+        int i = 0;
+        foreach (var hold in new[] { TabletHold.Portrait, TabletHold.Straight, TabletHold.Towards, TabletHold.Away })
+        foreach (bool expanded in new[] { false, true })
+        {
+            tablet.Present(hold, expanded, guide);
+            bool portrait = hold == TabletHold.Portrait;
+            foreach (float z in new[] { -.009f, .009f })
+            {
+                float left = portrait ? ViewX(0, .0925f, z) : ViewX(-.135f, 0, z);
+                Assert.That(left, Is.GreaterThanOrEqualTo(0), hold.ToString());
+            }
+            float span = portrait ? ViewX(0, -.0675f, -.0062f) - ViewX(0, .0675f, -.0062f)
+                : ViewX(.108f, 0, -.0062f) - ViewX(-.108f, 0, -.0062f);
+            Assert.That(span * width, Is.GreaterThanOrEqualTo(original[i++] * .88f), hold.ToString());
         }
     }
 
