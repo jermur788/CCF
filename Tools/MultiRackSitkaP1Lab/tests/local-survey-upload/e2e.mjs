@@ -7,6 +7,7 @@
 //     timeout 180s node tests/local-survey-upload/e2e.mjs [--shots <dir>] [--sizes 1920x1080,1280x720] [--parts import,return]
 //
 // Mutation self-test: SURVEY_MUTATE=<name> breaks one thing in the served page, from this driver only; the run must then fail.
+// Timing self-test: SURVEY_LATE_CLOSE=<ms> makes the import window's close event arrive that much later; the run must still pass.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -43,10 +44,12 @@ const MUTATIONS = {
   'edge-tree-moves-map': ['dialogs/survey-map.js', 'Math.min(24 * scale, map.pad / 2)', '24 * scale'],
   'file-kept': ['dialogs/survey-upload.js', "  onScreen = null;\n  byId('survey-upload-switch').hidden = true;", ''],
   'input-kept': ['dialogs/survey-upload.js', "chosen = null;\n    byId('survey-upload-file').value = '';", 'chosen = null;'],
+  'focus-not-returned': ['main.js', "byId('survey-upload-dialog').addEventListener('close', returnFocus);", ''],
   'html-names': ['dom.js', 'node.append(child instanceof Node ? child : String(child));',
     "if (child instanceof Node) node.append(child); else node.insertAdjacentHTML('beforeend', String(child));"],
 };
 const MUTATE = process.env.SURVEY_MUTATE || '';
+const LATE_CLOSE_MS = Number(process.env.SURVEY_LATE_CLOSE || 0);
 if (MUTATE && !MUTATIONS[MUTATE]) throw new Error('unknown SURVEY_MUTATE ' + MUTATE);
 
 let passes = 0;
@@ -102,7 +105,44 @@ async function run(browser, steps, width, height, baseUrl) {
       Blob.prototype.arrayBuffer = async function () { const bytes = await read.call(this); window.__fileBytes.push(new WeakRef(bytes)); return bytes; };
     });
 
+    // A window is hidden first and tells the page so a moment later, in its close event. That event empties the import window and
+    // gives the keyboard back, so closed() below waits for it: __awaitingClose holds each window until the page has handled it.
+    await page.addInitScript((lateMs) => {
+      if (lateMs > 0) window.addEventListener('close', (event) => {
+        if (!event.isTrusted || event.target.id !== 'survey-upload-dialog') return;
+        event.stopImmediatePropagation();
+        setTimeout(() => event.target.dispatchEvent(new Event('close')), lateMs);
+      }, true);
+      window.__awaitingClose = new Set();
+      const show = HTMLDialogElement.prototype.showModal;
+      HTMLDialogElement.prototype.showModal = function () { show.call(this); window.__awaitingClose.add(this.id); };
+      document.addEventListener('close', (event) => setTimeout(() => window.__awaitingClose.delete(event.target.id), 0), true);
+    }, LATE_CLOSE_MS);
+
     const $ = (id) => page.locator('#' + id);
+    // Reads until the value is the wanted one, for at most five seconds, and returns the last value read for the check to judge.
+    const eventually = async (read, wanted) => {
+      const until = Date.now() + 5000;
+      let value = await read();
+      while (!wanted(value) && Date.now() < until) { await page.waitForTimeout(50); value = await read(); }
+      return value;
+    };
+    const closed = () => page.waitForFunction(() => !document.getElementById('survey-upload-dialog').open && !window.__awaitingClose.has('survey-upload-dialog'));
+    const openImport = async (buttonId) => { await $(buttonId).click(); await $('survey-upload-dialog').waitFor(); };
+    // While the page waits for the server it ignores the buttons that open a window. This only reads the page's own flag.
+    const pageFree = () => page.waitForFunction(async (store) => {
+      const { state } = await import(store);
+      return Boolean(state.view) && !state.busy && !state.batch && !state.queueRunning;
+    }, baseUrl + 'multi/store.js');
+    // The map is framed again one frame after its panel changes size. It is settled when its frame has the panel's shape and has
+    // stayed the same for two frames. If it never settles, the check that reads it next judges what is there.
+    const mapSettled = () => page.waitForFunction(() => {
+      const node = document.getElementById('inspection-map'), box = node.getBoundingClientRect(), frame = node.getAttribute('viewBox') || '';
+      const [, , w, h] = frame.split(' ').map(Number);
+      const now = [frame, box.width, box.height].join('|'), same = window.__mapBefore === now;
+      window.__mapBefore = now;
+      return same && Math.abs((w / h) / (box.width / box.height) - 1) < 0.02;
+    }, null, { timeout: 5000 }).catch(() => {});
     const shot = async (name) => { if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}-${width}x${height}.png`) }); };
     const noOverflow = async (where) => {
       const o = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, body: document.body.scrollWidth, inner: innerWidth,
@@ -117,17 +157,19 @@ async function run(browser, steps, width, height, baseUrl) {
     const serverSays = () => page.evaluate(async () => (await fetch('api/multi/woodland/inspection/current')).json());
     const woodland = () => page.evaluate(async () => (await fetch('api/multi/view')).text());
     const saves = () => page.evaluate(async () => (await fetch('api/multi/saves')).text());
-    const open = async () => { await $('survey-upload-open').click(); await $('survey-upload-dialog').waitFor({ state: 'hidden' }); };
-    const viewBox = async () => (await $('inspection-map').getAttribute('viewBox')).split(' ').map(Number);
+    const open = async () => { await $('survey-upload-open').click(); await closed(); };
+    const viewBox = async () => { await mapSettled(); return (await $('inspection-map').getAttribute('viewBox')).split(' ').map(Number); };
     const mapCentre = async () => { const b = await $('inspection-map').boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
     const enter = async () => {
       await page.waitForFunction(() => { const v = document.getElementById('opening-veil'); return !v || v.hidden || v.getAttribute('aria-busy') !== 'true'; });
       await dismissIntroOpening(await page.context().newCDPSession(page));
+      await pageFree();
     };
 
     const lens = (id) => page.locator(`[data-survey-lens="${id}"]`);
     const importFile = async (name, bytes) => { await give(name, bytes); await plots().first().waitFor(); await open(); };
     const openFromDetails = async () => {
+      await pageFree();
       await $('side-more').click();
       await $('details-open').click();
       await $('survey-upload-menu').focus();
@@ -146,15 +188,14 @@ async function run(browser, steps, width, height, baseUrl) {
       return !menu && !blank && shown('workspace') && !pane.inert ? 'woodland' : JSON.stringify({ menu, blank, inert: pane.inert, resume: shown('start-resume') });
     });
     const arrivesAt = async (where, title) => {
-      const until = Date.now() + 5000;
-      while (await place() !== where && Date.now() < until) await page.waitForTimeout(100);
-      check(await place() === where, title, await place());
+      const at = await eventually(place, (now) => now === where);
+      check(at === where, title, at);
     };
 
     await page.goto(baseUrl + 'multi');
     await enter();
     await steps({ page, width, height, expected, $, shot, noOverflow, give, problem, answered, plots, serverSays, woodland, saves, open, viewBox, mapCentre,
-      lens, importFile, openFromDetails, enter, reloadPage, reloadDuringSurvey, leave, arrivesAt });
+      lens, importFile, openFromDetails, enter, reloadPage, reloadDuringSurvey, leave, arrivesAt, eventually, closed, openImport, mapSettled });
 
     check(pageErrors.length === 0, 'no page errors', pageErrors);
     check(httpErrors.length === expected.http && httpErrors.every((e) => e.startsWith('409 ')), 'no unexpected HTTP errors', { httpErrors, expected });
@@ -169,7 +210,7 @@ async function run(browser, steps, width, height, baseUrl) {
 
 // Choosing a file, its plots, the map, and the read-only rule.
 async function importSteps({ page, width, height, expected, $, shot, noOverflow, give, problem, answered, plots, serverSays, woodland, saves, open, viewBox, mapCentre,
-  lens, openFromDetails, reloadPage, leave, arrivesAt }) {
+  lens, openFromDetails, reloadPage, leave, arrivesAt, eventually, closed, openImport }) {
   const woodlandBefore = await woodland();
   const savesBefore = await saves();
 
@@ -178,8 +219,7 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   const menu = await page.locator('.start-menu-panel').boundingBox();
   check(menu.y >= 0 && menu.y + menu.height <= height, 'the Starting Menu still fits the screen', menu);
   await shot('0-starting-menu');
-  await $('start-survey-upload').click();
-  await $('survey-upload-dialog').waitFor();
+  await openImport('start-survey-upload');
   check(/up to 16 MB/.test(await $('survey-upload-dialog').innerText()), 'the window states the size limit up front');
   for (const ending of ['.csv', '.tsv', '.geojson', '.zip']) check((await $('survey-upload-types').innerText()).includes(ending), 'the window names ' + ending + ' files up front');
   check(await $('survey-upload-open').isDisabled(), 'nothing can be opened before a file is chosen');
@@ -216,13 +256,15 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   check((await serverSays()).inspection.active === false, 'no refused file opened anything');
 
   // ---- two overlapping uploads: the slow first answer must not appear under the second name
-  let release;
+  let release, delivered;
+  const answeredLate = new Promise((resolve) => { delivered = resolve; });
   const held = new Promise((resolve) => { release = resolve; });
-  await page.route('**' + LOAD + '*first.csv*', async (route) => { const response = await route.fetch(); await held; await route.fulfill({ response }).catch(() => {}); });
+  await page.route('**' + LOAD + '*first.csv*', async (route) => { const response = await route.fetch(); await held; await route.fulfill({ response }).catch(() => {}); delivered(); });
   await give('first.csv', Buffer.from('tree_id,x_m,z_m\nONLY-FIRST,1,1\n'));
   await give('second.zip', files.TWO_PLOT_ZIP);
   await plots().first().waitFor();
   release();
+  await answeredLate; // the page has had the slow answer, or had already given it up
   await page.waitForTimeout(300);
   check((await $('survey-upload-file-summary').innerText()).startsWith('second.zip') && await plots().count() === 2,
     'the newest file wins when two overlap', await $('survey-upload-file-summary').innerText());
@@ -244,7 +286,7 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   check((await $('inspection-banner-plot').innerText()).includes('IPlus_Birchfield — second.zip'), 'the banner names the plot and its file');
   check(await page.locator('#inspection-map .insp-tree').count() === 2, 'the chosen plot’s two trees are drawn');
   check(!(await $('start-menu').isVisible()), 'the Starting Menu steps aside');
-  await $('survey-upload-switch').click();
+  await openImport('survey-upload-switch');
   check((await $('survey-upload-plots').innerText()).includes('IPlus_Birchfield (on screen now)'), 'the open plot is marked in the list');
   await plots().nth(0).click();
   await open();
@@ -252,17 +294,18 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
 
   // ---- a refused second file leaves the survey as it was
   const before = JSON.stringify(await serverSays());
-  await $('survey-upload-another').click();
+  await openImport('survey-upload-another');
   let reply = answered();
   await give('degrees.geojson', files.GEOJSON_DEGREES);
   check((await reply).status() === 409, 'EXPECTED refusal: degrees');
   expected.http++;
   check(/still open/.test(await problem()), 'the player is told the open survey stays');
   await page.keyboard.press('Escape');
+  await closed();
   check(JSON.stringify(await serverSays()) === before && await page.locator('#inspection-map .insp-tree').count() === 3, 'a refused second file changes nothing');
 
   // ---- looking around a drone file with estimated values
-  await $('survey-upload-another').click();
+  await openImport('survey-upload-another');
   await give('drone.geojson', files.DRONE_GEOJSON);
   await plots().first().waitFor();
   const drone = await $('survey-upload-plots').innerText();
@@ -317,7 +360,7 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   check(advance[0] === 409 && advance[1] === 'WoodlandInspectionReadOnly', 'EXPECTED refusal: time cannot advance while looking', advance);
 
   // ---- a complete file, which the engine itself could simulate
-  await $('survey-upload-another').click();
+  await openImport('survey-upload-another');
   await give('complete.geojson', files.COMPLETE_CSV_AS_GEOJSON);
   await plots().first().waitFor();
   await open();
@@ -326,7 +369,7 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   await shot('8-complete-file');
 
   // ---- untrusted text
-  await $('survey-upload-another').click();
+  await openImport('survey-upload-another');
   await give('<img src=x onerror=window.__pwned=1>.csv', files.HOSTILE_CSV);
   await plots().first().waitFor();
   await open();
@@ -337,7 +380,7 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   await $('inspection-exit').click();
   await $('start-menu').waitFor();
   check(!(await $('inspection-view').isVisible()) && (await serverSays()).inspection.active === false, 'leaving returns to the Starting Menu');
-  await $('start-survey-upload').click();
+  await openImport('start-survey-upload');
   await give('my survey.csv', files.TREE_LIST_CSV);
   await plots().first().waitFor();
   await open();
@@ -375,9 +418,9 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   check(played !== woodlandBefore, 'a woodland is open for the next checks');
   await openFromDetails();
   await page.keyboard.press('Escape');
-  await $('survey-upload-dialog').waitFor({ state: 'hidden' });
-  check(await page.evaluate(() => document.activeElement.id) === 'side-more', 'closing the window gives the keyboard back to the More button that led there',
-    await page.evaluate(() => document.activeElement.id));
+  await closed();
+  const keyboardAt = await eventually(() => page.evaluate(() => document.activeElement.id), (id) => id === 'side-more');
+  check(keyboardAt === 'side-more', 'closing the window gives the keyboard back to the More button that led there', keyboardAt);
   await openFromDetails();
   await give('large.csv', files.manyTreesCsv(3000));
   await plots().first().waitFor();
@@ -396,23 +439,18 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
 
 // Leaving a survey after a reload, positions that are hard to draw, and letting go of the file.
 async function returnSteps({ page, expected, $, shot, noOverflow, give, problem, answered, plots, serverSays, woodland, viewBox, lens, open,
-  importFile, openFromDetails, enter, reloadDuringSurvey, leave, arrivesAt }) {
+  importFile, openFromDetails, enter, reloadDuringSurvey, leave, arrivesAt, eventually, closed, openImport, mapSettled }) {
   const { TREE_LIST_CSV, TWO_PLOT_ZIP, positionsCsv } = files;
   const lines = () => page.locator('#inspection-map .insp-grid').count();
-  const map = () => page.evaluate(() => {
+  const map = async () => { await mapSettled(); return page.evaluate(() => {
     const box = document.getElementById('inspection-map').getBoundingClientRect();
     return { box: [box.x, box.y, box.right, box.bottom], trees: [...document.querySelectorAll('#inspection-map .insp-marker')].map((m) => {
       const b = m.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; }) };
-  });
+  }); };
   const inside = ({ box }, [x, y]) => x > box[0] && x < box[2] && y > box[1] && y < box[3];
-  // The map is framed again just after the panel gets its final height, so wait for that before measuring.
   const wholePlotShown = async () => {
-    for (let i = 0; i < 30; i++) {
-      const now = await map();
-      if (now.trees.length === 3 && now.trees.every((tree) => inside(now, tree))) return true;
-      await page.waitForTimeout(100);
-    }
-    return false;
+    const all = (now) => now.trees.length === 3 && now.trees.every((tree) => inside(now, tree));
+    return all(await eventually(map, all));
   };
   const filesHeld = async () => {
     const cdp = await page.context().newCDPSession(page);
@@ -421,7 +459,7 @@ async function returnSteps({ page, expected, $, shot, noOverflow, give, problem,
   };
 
   // ---- damaged positions are refused before anything opens, and the menu is still there
-  await $('start-survey-upload').click();
+  await openImport('start-survey-upload');
   for (const [title, at] of [['a damaged exponent', '1e24'], ['a finite range far too wide to draw', '1e9']]) {
     const reply = answered();
     await give('damaged.csv', positionsCsv('a,1,1', `b,${at},2`));
@@ -439,7 +477,7 @@ async function returnSteps({ page, expected, $, shot, noOverflow, give, problem,
     ['large projected coordinates', ['a,32612345.67,5987654.32', 'b,32612360.1,5987670.9', 'c,32612350,5987660']],
     ['every tree at one point', ['a,5,5', 'b,5,5', 'c,5,5']],
     ['trees less than a millimetre apart', ['a,5,5', 'b,5.0004,5', 'c,5,5.0004']]]) {
-    if (await $('inspection-view').isVisible()) await $('survey-upload-another').click();
+    if (await $('inspection-view').isVisible()) await openImport('survey-upload-another');
     await importFile('odd.csv', positionsCsv(...rows));
     check(await wholePlotShown() && await lines() > 2 && await lines() < 60, title + ': all three trees and a normal grid are drawn', [await map(), await lines()]);
     await $('inspection-map').focus();
@@ -448,7 +486,7 @@ async function returnSteps({ page, expected, $, shot, noOverflow, give, problem,
   }
 
   // ---- 700 km across: drawn, explained, and the neighbours can be told apart by zooming in
-  await $('survey-upload-another').click();
+  await openImport('survey-upload-another');
   await importFile('wide.csv', positionsCsv('a,0,0', 'c,6,8', 'b,700000,2'));
   check(await wholePlotShown() && await lines() > 2 && await lines() < 60, '700 km across: every tree is drawn with a normal grid', [await map(), await lines()]);
   check(/very wide area/.test(await $('inspection-unplotted').innerText()), '700 km across: the player is told to zoom in', await $('inspection-unplotted').innerText());
@@ -488,13 +526,13 @@ async function returnSteps({ page, expected, $, shot, noOverflow, give, problem,
 
   // ---- where leaving goes after a reload, when no woodland was chosen
   const startUp = await woodland();
-  await $('start-survey-upload').click();
+  await openImport('start-survey-upload');
   await importFile('first.csv', TREE_LIST_CSV);
   await reloadDuringSurvey();
-  await $('survey-upload-another').click();
+  await openImport('survey-upload-another');
   await page.keyboard.press('Escape');
-  await $('survey-upload-dialog').waitFor({ state: 'hidden' });
-  await $('survey-upload-another').click();
+  await closed();
+  await openImport('survey-upload-another');
   await importFile('second.zip.csv', positionsCsv('n,1,1', 'm,4,5'));
   // If the page asked for the woodland first, a slow answer must not show the start-up woodland meanwhile.
   let letThrough;
@@ -510,15 +548,16 @@ async function returnSteps({ page, expected, $, shot, noOverflow, give, problem,
   check(await page.evaluate(() => document.activeElement.id) === 'start-guided', 'the keyboard is on the menu’s first button', await page.evaluate(() => document.activeElement.id));
 
   // ---- the file is let go when its survey closes
-  await $('start-survey-upload').click();
+  await openImport('start-survey-upload');
   await give('two.zip', TWO_PLOT_ZIP);
   await plots().nth(1).click();
   await open();
-  const during = await filesHeld();
+  // The browser may need more than one clean-up before it lets go of bytes nobody uses.
+  const during = await eventually(filesHeld, ([held]) => held === 1);
   check(during[0] === 1 && during[2] === 0, 'while a survey is open the page holds its file once, for choosing another plot', during);
   await leave();
   await arrivesAt('menu', 'leaving without a reload returns to the Starting Menu');
-  const after = await filesHeld();
+  const after = await eventually(filesHeld, ([held]) => held === 0);
   check(after[0] === 0 && after[1] > 0 && after[2] === 0, 'after leaving the page holds no file', after);
 
   // ---- a woodland the server cannot show was chosen: the controls lesson uses the start-up woodland at Year 0
@@ -551,7 +590,7 @@ async function returnSteps({ page, expected, $, shot, noOverflow, give, problem,
   await importFile('during game.csv', TREE_LIST_CSV);
   await page.evaluate(() => sessionStorage.clear()); // as in a second tab, which has no note
   await reloadDuringSurvey();
-  await $('survey-upload-another').click();
+  await openImport('survey-upload-another');
   await importFile('second during game.csv', positionsCsv('n,1,1', 'm,4,5'));
   await leave();
   await arrivesAt('woodland', 'with a game in progress, leaving after a reload returns to the game');
