@@ -16,7 +16,8 @@ Nothing uses it yet. The yearly run, the saves and the screens are unchanged.
 |---|---|
 | Base | `8efd819e0a4e6de43d538d29664739598506adef` |
 | Branch | `feat/engine-deer-stem-form-damage-20261224` |
-| Last code and test commit | `4fd38e24e514c00909ff6166906de2c7a2a9204c` (first build `d7f734669e5fcf29ad4f8a1409e68f9fc1078cf6`, then Repair 1) |
+| Last product code commit | `4fd38e24e514c00909ff6166906de2c7a2a9204c` (first build `d7f734669e5fcf29ad4f8a1409e68f9fc1078cf6`, then Repair 1) |
+| Last test commit | `42d0da69843a34f8928008a13a98cfbbdf068fb9` (Repair 2, tests only) |
 | New code | `Tools/MultiRackSitkaP1Lab/src/Core/NaturalProcesses/DeerBrowsing/` (5 files) |
 | New tests | `tests/Core.Tests/DeerStemFormEvaluatorTests.cs`, plus one line in `Program.cs` |
 
@@ -108,7 +109,7 @@ DSF-14 checks that no other source file uses the evaluator. The wiring task must
 
 ## Checks
 
-Run from `Tools/MultiRackSitkaP1Lab` with SDK 8.0.133 and `TMPDIR` outside the repository, on commit `4fd38e24e514c00909ff6166906de2c7a2a9204c`. Later commits only change this folder.
+Run from `Tools/MultiRackSitkaP1Lab` with SDK 8.0.133 and `TMPDIR` outside the repository, on commit `4fd38e24e514c00909ff6166906de2c7a2a9204c`. Repair 2 later changed one test file; its own results are in that section.
 
 | Command | Result |
 |---|---|
@@ -161,10 +162,47 @@ The independent review asked for one correction (B1) and listed four notes. The 
 
 **Why N3 is safe.** Simulation years start at 0 and saves refuse a negative year. The first yearly step ends in year 1, and each step adds at most one bite. So no live run or genuine save can have more bitten years than its last bite year.
 
-**New test, DSF-15.** It runs the live grader on every species for 42 diameters from 8 to 90 cm, three heights, pruned and unpruned, with and without a fork. It then builds the expected sentence from what the grader really sold, using its own grade names, and requires an exact match. It also checks the 50 cm and 28 cm oaks above.
+**New test, DSF-15.** It runs the live grader on every species for 42 diameters from 8 to 90 cm, three heights, pruned and unpruned, with and without a fork. It then builds the expected sentence from what the grader really sold, using its own grade names, and requires an exact match for Sitka spruce and oak. For beech, Scots pine, birch and alder it checked only the last sentence, so a false explanation could pass. (Corrected in Repair 2: this paragraph first said the match was exact for every species.) It also checks the 50 cm and 28 cm oaks above.
 
 **Evidence.**
 
 - With the new checks on the old code, DSF-11, DSF-13 and DSF-15 failed (`12/15 passed, 3 failed`). After the fix: `15/15 passed, 0 failed`.
 - Four mistakes were put back one at a time, and each was caught: "veneer or planking" (DSF-15), naming only the best grade left (DSF-15), denying a high fork (DSF-11) and dropping the bite count check (DSF-13).
 - The DSF-10 check that required the false wording was corrected. Only tests added by this branch were changed.
+
+## Repair 2
+
+The second review found one gap in the tests (B2). The review is in commit `a6a41c88df2a4c5843191e6105f241ef58137820`, file `REVIEW.md` in this folder. The wording players see was already correct, so **only the test file changed**. No product file changed.
+
+**The gap.** For beech, Scots pine, birch and alder, DSF-15 checked only "The grade does not change." The rest of the explanation could be false.
+
+**The fix.** The test now holds every timber sentence in full, in its own words, with the right one named for each species. DSF-15 also works out which sentence is true from the live grader. It tells the grader about every other stem fault. Beech then sells different logs, so its grading does read stem quality. Scots pine, birch and alder sell the same logs, so theirs does not. All earlier checks remain.
+
+**The same gap elsewhere.** Four more texts were checked only in part or not at all. All are now matched in full:
+
+- the sentence for a fork above the butt log (DSF-11)
+- the evidence note of each species (DSF-05)
+- the forecast for a tree that is already forked, which no test covered (DSF-10)
+- the count of years at risk in a forecast, which was only tested when every year was at risk (DSF-10)
+
+DSF-04 now also checks the timber sentence in the yearly result.
+
+**Evidence.** Each false statement was put into a throwaway copy of the code, one at a time, and all 15 deer tests were run with the old and the new test file. With the correct code both give `15/15 passed, 0 failed`.
+
+| False statement | Old tests | New tests |
+|---|---|---|
+| Beech: "the grader ignores all stem quality for this species" (the reviewer's example) | `15/15 passed, 0 failed` | `12/15 passed, 3 failed` (DSF-04, 10, 15) |
+| Pine, birch, alder: "though every other stem fault lowers it" | `15/15 passed, 0 failed` | `12/15 passed, 3 failed` (DSF-04, 10, 15) |
+| High fork: "and will grow out" | `15/15 passed, 0 failed` | `14/15 passed, 1 failed` (DSF-11) |
+| Oak evidence note: rated "high" | `15/15 passed, 0 failed` | `14/15 passed, 1 failed` (DSF-05) |
+| Birch evidence note: borrows the "conifer" value | `15/15 passed, 0 failed` | `14/15 passed, 1 failed` (DSF-05) |
+| Already forked: protection "heals it" | `15/15 passed, 0 failed` | `14/15 passed, 1 failed` (DSF-10) |
+| Forecast says 4 of 4 years at risk when it is 2 of 4 | `15/15 passed, 0 failed` | `14/15 passed, 1 failed` (DSF-10) |
+| Yearly result says no damage for a forked tree | `14/15 passed, 1 failed` (DSF-08) | `13/15 passed, 2 failed` (DSF-04, 08) |
+
+**Checks** on commit `42d0da69843a34f8928008a13a98cfbbdf068fb9`, SDK 8.0.133:
+
+- `dotnet build MultiRackSitkaP1Lab.sln -c Release --no-incremental`: `0 Warning(s)`, `0 Error(s)`
+- `dotnet run -c Release --no-build --project tests/Core.Tests`: `575/575 passed, 0 failed`
+
+The separate anchor script was not run again.
