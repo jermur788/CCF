@@ -42,3 +42,31 @@ Use the same eligible IDs for the half's Crop rings, tablet and checklist. Verif
 
 ## INTEGRATION DECISION
 NEEDS CHANGES
+
+## Delta re-review of Repair 1
+
+Reviewed `96409696ec371e6ea5a377e2884f2f344c51b387` against `b459d893ff0a53a486326a182292c5ec12e2e879`. The final decision below supersedes the first review’s decision. All three original sequences passed within a single walk. One blocker remains when returning to the same step.
+
+### BLOCKING — Returning to the unchanged half brings back an unusable Crop Candidate
+
+`RackSession.cs:71–74, 411–428`, `RackHalf.cs:98–112, 179–216` and `RackStand.cs:170, 749–761`. The walk remembers its starting marks across launches. It forgets the engine’s ranked lists for cleared trees. The opening snapshot ranks only current Crop Trees, so the shared suggestion list treats the cleared tree as eligible again.
+
+1. In the starter woodland, finish the first half and protect Trees 45, 39, 35, 29 and 46 as Habitat. Orient with the tablet in the second half, mark Tree 42 as Crop, wait for the guide to say it has no competitor to mark, then right-click to clear it. The checklist shows 0/12 and the amber ring disappears.
+2. Return with F10. Reopen the same step with the same player preferences and no intervening edits. Orient again and walk to Tree 42. The checklist now shows 0/13 and the amber ring is back. The host reported the same session and plan revision 16 on both sides of the return. All five competitors were still protected.
+3. Follow the ring. The guide again says Tree 42 has no competitor to mark. Clearing it restores 0/12. The second ranking contained the same five IDs in the same order.
+
+Expected Tree 42 to stay out of the suggestions on this unchanged step until a competitor becomes usable. Verify both the unchanged return and the return after freeing Tree 45. This affects guidance and repeats a dead end. The marks themselves survived. Evidence in `logs/same.log`, `runs/same1/cleared.png`, `runs/same2/before.png` and `runs/same2/blocked.png`.
+
+### Checks and limits
+
+- Ran the complete Unity 6000.6.0f1 EditMode suite from an empty Library at the exact reviewed SHA. **255 passed out of 255**, no skips or inconclusive results. The controlled tests covered refreshes overlapping Undo, new and refused marks, stale-fence recovery, closing and preservation of the reason for ending a walk.
+- Ran the supplied L06 Linux player at 1280×720 against a private copy of the real host, once through the delayed-reply relay and twice for the same-step return above. All three exited 0 with one unlock each and zero exceptions. The stripped post-processing shader warnings remained. Evidence and adapted scripts are under `Unity3D-R3-20261224/task1-rereview` in verification storage.
+- In `logs/order.log`, the older snapshot arrived while the accepted clear reply was held for 1.15 seconds. U during the delay sent nothing. U after the reply restored Habitat on the host. Three proposals, no 409. Later, a real HabitatTreeRetained refusal interrupted the confirmation, left the tree protected and let U undo the preceding Habitat mark.
+- The rapid second click left the confirmation visible before the hint. Looking away discarded the waiting hint. Checked the screenshots and the frame-by-frame notice tests. With auto-switch false the blue can stayed. Omitting registration preferences produced true on the host and the orange can appeared. The suite also exercised true, false and absent snapshot fields.
+- In one walk, the guide, floor and tablet shared the filtered list. Clearing Tree 42 left 12 suggestions despite the engine candidate flag. Freeing Tree 45 restored 13 and the ring. The protected card omitted the spray instruction and still offered a way back. The revised radius explanation agrees with snapshot validation and the footprint helper. Both original notes are closed.
+- Compared the Woodland Map check with the host source and reran its release-link and progress functions on copies of the builder’s two full-walk datasets. With the other conditions intact, zero through three new pairs failed and four through six passed. Removing the lesson Habitat Tree, a required first-half tree or all Fell orders, or setting approval, each failed. Checked continuation past four and active-half ring coverage in source, tests and builder evidence.
+- Checked all commits from `5ad54f2b0ee4b6bca8e065a76cd1f3366a353893`. Only Assets and this handoff folder changed. The last commit after `794db42e69be6c7a9f377ba70901d86fb83780c5` changed only handoff material. No scene, prefab, settings, package, save-format, first-person hand or forestry calculation changes found. No personal names or absolute home or media paths found in changed content or commit messages. Whitespace checks passed.
+- Relied on the supplied build, mutant results and full-half and wider-resolution walks. I did not rebuild the player, repeat the performance or look-only runs, inject malformed radii, test Windows or controllers, or investigate the earlier native crash.
+
+## INTEGRATION DECISION
+NEEDS CHANGES
