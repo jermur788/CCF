@@ -7,8 +7,8 @@
 // fresh private browser context per opened view, as ManagementView uses IsInPrivateModeEnabled) and Unity itself (this
 // driver calls the bridge routes the 3D player calls, and a small script stands in for CCF.exe).
 //
-// Flow: Scenario 1 opening walk → Rack 1 map half → Save before the walk → live-marking 3D walk → Draft Return Receipt →
-// Save → Rack 2 by Extend → Save → reopen the view on the same server (Reload) → Continue → stop the server, start a fresh
+// Flow: Scenario 1 briefing → opening walk → Woodland Map welcome → Rack 1 map half → Save before the walk → live-marking 3D
+// walk → return toast → Save → Rack 2 by Extend → Save → reopen the view on the same server (Reload) → Continue → stop the server, start a fresh
 // one on the same data folder (Fresh Session) → Load → Continue → cancelled and expired walk leases → approve and execute →
 // the tutorial advances. Checks Rack 1 and Rack 2 draft marks and the Scenario 1 tutorial progression at every hop, no
 // phantom unsaved resume, and that cancelled and expired leases keep every save slot and the authoritative state: the draft,
@@ -19,23 +19,28 @@
 //   dotnet build tests/s1-save-continuity/LauncherHost/LauncherHost.csproj -c Release
 //   PLAYWRIGHT_MODULE=<path to a playwright package> node tests/s1-save-continuity/drive-save-continuity.mjs <output dir>
 // CCF_CONTINUITY_MUTANT=<name> deliberately breaks one preserved/unchanged condition; the run must then fail at the matching
-// check (see MUTANTS). Linux only.
+// check (see MUTANTS). CCF_OPENING_MUTANT breaks the way into Scenario 1 instead (tests/shared/opening-flow.mjs).
+// An optional width (1920 or 1280) after the output directory plays one window size only. Linux or Windows.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile, chmod, appendFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile, chmod, appendFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { chromiumLaunchArgs, defaultChromiumExecutable, DEFAULT_DOTNET, LAB_ROOT } from '../shared/chromium-boot.mjs';
+import { applyOpeningMutant, beginFromBriefing, checkMarksAndContinue, noSidewaysOverflow, passMapWelcome, returnToast,
+  throughIntroduction } from '../shared/opening-flow.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const PROTECTED_PORTS = ['34567', '33767', '43649', '46593'];
 const HOST_DLL = join(LAB_ROOT, 'tests/s1-save-continuity/LauncherHost/bin/Release/net8.0/s1-continuity-launcher-host.dll');
+const HOST_OUT = dirname(HOST_DLL);
 const UI_OUT = join(LAB_ROOT, 'src/Ui/bin/Release/net8.0');
+const WINDOWS = process.platform === 'win32';
 const LEASE_SECONDS = 60;
 // Each mutant breaks exactly one preserved/unchanged condition. The run must fail with the named check.
 export const MUTANTS = Object.freeze({
@@ -79,7 +84,12 @@ export async function startHost(install, data) {
     waiting.delete(message.id);
     resolve?.(message);
   });
-  const exited = new Promise(resolve => child.once('exit', code => resolve(code)));
+  const exited = new Promise(resolve => child.once('exit', code => {
+    // Answer whoever is waiting, so a host that stops early fails the run at once instead of leaving it hanging.
+    for (const reply of waiting.values()) reply({ ok: false, error: 'launcher host exited with ' + code + ' ' + redact(stderr).slice(0, 300) });
+    waiting.clear();
+    resolve(code);
+  }));
   function request(op, fields = {}) {
     const id = next++;
     const reply = new Promise(resolve => waiting.set(id, resolve));
@@ -129,6 +139,12 @@ export async function prepareInstall(root) {
     if ((await stat(join(UI_OUT, name))).isFile()) await cp(join(UI_OUT, name), join(install, 'Server', name));
   }
   await cp(join(LAB_ROOT, 'fixtures', 'derived'), join(install, 'Server', 'fixtures', 'derived'), { recursive: true });
+  if (WINDOWS) {
+    // Windows cannot start a script under that name: the launcher host's own program plays the same part (Program.cs PlayWalk).
+    await cp(HOST_OUT, join(install, 'UnityPlayer'), { recursive: true });
+    await rename(join(install, 'UnityPlayer', 's1-continuity-launcher-host.exe'), join(install, 'UnityPlayer', 'CCF.exe'));
+    return { install, data };
+  }
   await writeFile(join(install, 'UnityPlayer', 'CCF.exe'), PLAYER);
   await chmod(join(install, 'UnityPlayer', 'CCF.exe'), 0o755);
   return { install, data };
@@ -192,6 +208,7 @@ export async function run(output, width = 1280, height = 720) {
       window.chrome.webview = { postMessage: value => { window.__ccfHostMessage(JSON.stringify(value)); } };
     });
     await context.addInitScript(script);
+    await applyOpeningMutant(context);
     page = await context.newPage();
     page.setDefaultTimeout(45000);
     page.on('response', r => { if (r.status() >= 400) errors.push(label + ' HTTP ' + r.status() + ' ' + redact(r.url())); });
@@ -202,7 +219,10 @@ export async function run(output, width = 1280, height = 720) {
     await page.goto(address.page);
     console.log(label, 'view opened with the launcher bootstrap');
   }
-  const shot = name => page.screenshot({ path: join(output, width + '-' + name + '.png') });
+  const shot = async name => {
+    await page.screenshot({ path: join(output, width + '-' + name + '.png') });
+    if (name !== 'failure') await noSidewaysOverflow(page, width, name);
+  };
   const click = selector => page.locator(selector).click();
 
   async function api(path, body, expectStatus = 200) {
@@ -265,6 +285,7 @@ export async function run(output, width = 1280, height = 720) {
   async function step(id) {
     await page.locator('[data-tutorial-step-id="' + id + '"]').waitFor();
     console.log('step', id);
+    await noSidewaysOverflow(page, width, id);
   }
   async function loadHelpers() {
     await page.evaluate(async () => {
@@ -276,14 +297,7 @@ export async function run(output, width = 1280, height = 720) {
 
   async function throughIntroToMenu() {
     await page.locator('#intro-progress, #start-menu:not([hidden])').first().waitFor();
-    if (await page.locator('#intro-progress').isVisible().catch(() => false)) {
-      for (let n = 0; n <= 3; n++) {
-        const current = page.locator('[data-intro-page="' + n + '"]');
-        await current.waitFor();
-        if (n === 3) await current.locator('[data-intro-begin]').click();
-        else await current.locator('[data-intro-next]').click();
-      }
-    }
+    if (await page.locator('#intro-progress').isVisible().catch(() => false)) await throughIntroduction(page);
     await page.locator('#start-menu').waitFor();
   }
 
@@ -348,6 +362,7 @@ export async function run(output, width = 1280, height = 720) {
     await shot('a1-menu');
     await click('#start-guided');
     let mark = host.events.length;
+    await beginFromBriefing(page, { onBriefing: () => same(walkMessages.length, 0, 'the briefing starts no walk') });
     {
       const unity = await unityWalk(mark);
       same(walkMessages.at(-1).json.tutorialStage, 'pocket', 'opening walk is the pocket stage');
@@ -361,12 +376,11 @@ export async function run(output, width = 1280, height = 720) {
       await walkFinished(mark, 'Returned');
     }
     await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
-    check(/3 marks staged/.test(await page.locator('#walk-result').textContent()), 'pocket Draft Return Receipt');
-    await click('#walk-dismiss');
-    await page.locator('#opening-veil').waitFor({ state: 'hidden' });
-    await click('#tutorial-map-welcome-start'); // Playtest Round 2 Phase 2: the one-time Woodland Map welcome comes before Step 1
+    same(await returnToast(page, '3 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.'),
+      '3 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.', 'opening walk return toast');
+    await passMapWelcome(page);
     await step('stand-metrics');
-    await click('#tutorial-continue');
+    check(await checkMarksAndContinue(page, /^Checked the 3 marks that came back from your 3D walk: /), 'Check my marks covers the opening walk');
     await step('rack1-framework');
     await page.locator('#view25d-host canvas').waitFor();
     await page.locator('.view25d-veil').waitFor({ state: 'hidden', timeout: 60000 });
@@ -392,13 +406,17 @@ export async function run(output, width = 1280, height = 720) {
       await page.waitForFunction(n => window.store.state.view.pending.length === n, total);
       await idle();
     }
+    // Four marked Crop Trees do not finish the step by themselves: the player says so (303bed0c1).
+    await page.locator('#tutorial-half-done:enabled').waitFor();
+    await step('rack1-framework');
+    await click('#tutorial-half-done');
     await step('walk-mark');
     await saveSlot('s1-before-walk');
     const beforeWalk = await draftOf();
     same([beforeWalk.racks[0].crop.length, beforeWalk.pending.length, beforeWalk.racks[0].habitat.length], [4, 4, 1],
       'saved before the walk: 4 Crop Trees, 4 rivals, R1-122 protected');
 
-    // ---- the live-marking walk, Draft Return Receipt, Save, Rack 2 by Extend, Save ------------------------------------------
+    // ---- the live-marking walk, return toast, Save, Rack 2 by Extend, Save ------------------------------------------
     mark = host.events.length;
     await click('#walk-rack');
     {
@@ -419,14 +437,16 @@ export async function run(output, width = 1280, height = 720) {
       await unity.exitPlayer(0);
       await walkFinished(mark, 'Returned');
     }
+    same(await returnToast(page, '8 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.'),
+      '8 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.', 'return toast after live marking');
+    await shot('a1-toast');
+    // What the old receipt counted, tree by tree, is the list in the Work Plan.
+    const listed = await page.locator('#walk-marks li').allTextContents();
+    same(['Crop Tree', 'Pending Fell', 'Habitat Tree'].map(kind => listed.filter(row => row.endsWith(' · ' + kind)).length), [4, 4, 0],
+      'the Work Plan lists 4 Crop Trees, 4 rivals and no Habitat Tree from the walk');
+    await step('overhead-scan');
+    await click('#tutorial-continue');
     await step('draft-review');
-    await page.locator('#walk-banner').waitFor();
-    const receipt = await page.locator('#walk-result').textContent();
-    check(receipt.startsWith('3D Draft Return Receipt') &&
-      /8 marks staged.*Crop Trees: 4 · Habitat Trees: 0 · Pending Fell proposals: 4.*Nothing was automatically approved or felled/s.test(receipt),
-      '3D Draft Return Receipt after live marking');
-    await shot('a1-receipt');
-    await click('#walk-dismiss');
     await saveSlot('s1-draft-receipt');
     const afterWalk = await draftOf();
     same([afterWalk.racks[0].crop.length, afterWalk.pending.length], [8, 8], 'walk added 4 Crop Trees and 4 rivals to the draft');
@@ -450,7 +470,7 @@ export async function run(output, width = 1280, height = 720) {
     const savedProgress = stageOne(await tutorialProgress());
     same(savedProgress.activeStepId, 'thinning-execute', 'launcher preferences hold the active Scenario 1 step');
     const savedCompleted = [...savedProgress.completedStepIds];
-    for (const id of ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark', 'draft-review', 'rack2-thinning'])
+    for (const id of ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark', 'overhead-scan', 'draft-review', 'rack2-thinning'])
       check(savedCompleted.includes(id), 'completed before saving: ' + id);
     const slotsAfterSaves = await slotHashes(data);
     check(Object.keys(slotsAfterSaves).filter(k => /s1-/.test(k)).length >= 3, 'three slot files on disk');
@@ -608,6 +628,7 @@ export async function run(output, width = 1280, height = 720) {
     check(stageOne(await tutorialProgress()).completedStepIds.includes('thinning-execute'), 'tutorial advanced past thinning-execute');
     await shot('b1-advance');
 
+    await noSidewaysOverflow(page, width, 'end');
     same(errors, [], 'zero console, page and HTTP errors');
     console.log('PASS', counts.checks, 'checks');
     return counts.checks;
@@ -620,8 +641,15 @@ export async function run(output, width = 1280, height = 720) {
     if (context) await context.close().catch(() => {});
     if (browser) await browser.close().catch(() => {});
     await host.close();
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // Windows frees a program's files a moment after it ends
   }
+}
+
+// The window sizes to play: both, or the one width given after the output directory.
+export function chosenSizes(width) {
+  const sizes = [[1920, 1080], [1280, 720]].filter(([w]) => !width || w === Number(width));
+  assert.ok(sizes.length, 'optional width must be 1920 or 1280');
+  return sizes;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -629,8 +657,10 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   assert.ok(output, 'provide an external screenshot directory');
   await mkdir(output, { recursive: true });
   try {
-    const checks = await run(output);
-    console.log('s1-save-continuity: ' + checks + ' passed, 0 failed' + (MUTANT ? ' (mutant ' + MUTANT + ' SURVIVED)' : ''));
+    for (const [width, height] of chosenSizes(process.argv[3])) {
+      const checks = await run(output, width, height);
+      console.log('s1-save-continuity ' + width + 'x' + height + ': ' + checks + ' passed, 0 failed' + (MUTANT ? ' (mutant ' + MUTANT + ' SURVIVED)' : ''));
+    }
   } catch (error) {
     console.error('s1-save-continuity: FAILED' + (MUTANT ? ' (mutant ' + MUTANT + ')' : '') + ': ' + redact(error.message).split('\n')[0]);
     process.exitCode = 1;

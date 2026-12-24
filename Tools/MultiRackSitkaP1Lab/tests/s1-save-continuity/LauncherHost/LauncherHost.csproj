@@ -3,7 +3,7 @@
     Test-only stand-in for the Windows desktop shell. It drives the real launcher contracts (Children, Preferences, RackWalk
     and SessionAddress from Tools/CcfUnifiedLauncher/Core) over JSON lines, so the browser continuity driver
     (drive-save-continuity.mjs) exercises the same server start, preference bootstrap/store and walk lifecycle code the
-    desktop uses. Linux only. Not part of the lab solution or any shipped build.
+    desktop uses. Runs on Linux and Windows. Not part of the lab solution or any shipped build.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>

@@ -14,7 +14,9 @@
 //   dotnet build src/Ui/SitkaP1.Ui.csproj -c Release
 //   dotnet build tests/s1-save-continuity/LauncherHost/LauncherHost.csproj -c Release
 //   PLAYWRIGHT_MODULE=<path to a playwright package> node tests/s1-final-behaviour/drive-final-behaviour.mjs <output dir>
-// Linux only. Chromium needs a short TMPDIR for its sockets.
+// An optional width (1920 or 1280) after the output directory plays one window size only. CCF_OPENING_MUTANT breaks the way
+// into Scenario 1 (tests/shared/opening-flow.mjs); the run must then fail. Linux or Windows. On Linux Chromium needs a short
+// TMPDIR for its sockets.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -23,7 +25,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromiumLaunchArgs, defaultChromiumExecutable } from '../shared/chromium-boot.mjs';
-import { prepareInstall, startHost } from '../s1-save-continuity/drive-save-continuity.mjs';
+import { chosenSizes, prepareInstall, startHost } from '../s1-save-continuity/drive-save-continuity.mjs';
+import { applyOpeningMutant, beginFromBriefing, checkMarksAndContinue, noSidewaysOverflow, passMapWelcome, returnToast,
+  throughIntroduction } from '../shared/opening-flow.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const PROTECTED_PORTS = ['34567', '33767', '43649', '46593'];
@@ -70,6 +74,7 @@ export async function run(output, width = 1280, height = 720) {
       window.chrome.webview = { postMessage: value => { window.__ccfHostMessage(JSON.stringify(value)); } };
     });
     await context.addInitScript(script);
+    await applyOpeningMutant(context);
     page = await context.newPage();
     page.setDefaultTimeout(45000);
     page.on('response', r => { if (r.status() >= 400) errors.push(label + ' HTTP ' + r.status() + ' ' + redact(r.url())); });
@@ -80,7 +85,10 @@ export async function run(output, width = 1280, height = 720) {
     await page.goto(address.page);
     console.log(label, 'view opened with the launcher bootstrap');
   }
-  const shot = name => page.screenshot({ path: join(output, width + '-' + name + '.png') });
+  const shot = async name => {
+    await page.screenshot({ path: join(output, width + '-' + name + '.png') });
+    if (name !== 'failure') await noSidewaysOverflow(page, width, name);
+  };
   const click = selector => page.locator(selector).click();
 
   async function api(path, body) {
@@ -94,7 +102,7 @@ export async function run(output, width = 1280, height = 720) {
   const view = async () => (await api('../multi/view')).view;
   const free = t => !t.inBuffer && t.isLiving && !t.cropTree && !t.habitatTree && !t.pendingFell;
   const stepNow = () => page.evaluate(() => document.querySelector('[data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') ?? null);
-  const step = async id => { await page.locator('[data-tutorial-step-id="' + id + '"]').waitFor(); console.log('step', id); };
+  const step = async id => { await page.locator('[data-tutorial-step-id="' + id + '"]').waitFor(); console.log('step', id); await noSidewaysOverflow(page, width, id); };
   // Settles on one of the given cards (or null after the timeout) instead of throwing, so a wrong card is a recorded failure.
   async function settleOn(ids, timeout = 15000) {
     const selector = ids.map(id => '[data-tutorial-step-id="' + id + '"]').join(', ');
@@ -134,14 +142,7 @@ export async function run(output, width = 1280, height = 720) {
 
   async function throughIntroToMenu() {
     await page.locator('#intro-progress, #start-menu:not([hidden])').first().waitFor();
-    if (await page.locator('#intro-progress').isVisible().catch(() => false)) {
-      for (let n = 0; n <= 3; n++) {
-        const current = page.locator('[data-intro-page="' + n + '"]');
-        await current.waitFor();
-        if (n === 3) await current.locator('[data-intro-begin]').click();
-        else await current.locator('[data-intro-next]').click();
-      }
-    }
+    if (await page.locator('#intro-progress').isVisible().catch(() => false)) await throughIntroduction(page);
     await page.locator('#start-menu').waitFor();
   }
   // Reopen the view and press Continue on Scenario 1, as a returning player does.
@@ -324,6 +325,7 @@ export async function run(output, width = 1280, height = 720) {
     await throughIntroToMenu();
     let mark = host.events.length;
     await click('#start-guided');
+    await beginFromBriefing(page);
     {
       await host.event('hide', mark);
       for (let i = 0; i < 250 && !existsSync(join(data, 'walk')); i++) await sleep(20);
@@ -342,17 +344,18 @@ export async function run(output, width = 1280, height = 720) {
       await host.event('restore', mark);
     }
     await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
-    await click('#walk-dismiss');
-    await page.locator('#opening-veil').waitFor({ state: 'hidden' });
-    await click('#tutorial-map-welcome-start'); // Playtest Round 2 Phase 2: the one-time Woodland Map welcome comes before Step 1
+    await returnToast(page, '3 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.');
+    await passMapWelcome(page);
     await step('stand-metrics');
-    await click('#tutorial-continue');
+    await checkMarksAndContinue(page, /^Checked the 3 marks that came back from your 3D walk: /);
     await step('rack1-framework');
     await page.locator('#view25d-host canvas').waitFor();
     await page.locator('.view25d-veil').waitFor({ state: 'hidden', timeout: 60000 });
     await loadHelpers();
     const habitatId = (await view()).areas[0].habitatTreeIds[0];
     assert.equal(habitatId, 'MA-A-0122');
+    // "Check my marks" zoomed the map onto the three marks; zoom back out so every tree of Rack 1 can be right-clicked.
+    await click('#zoom-fit');
     await showCandidates('crop', true);
     await click('#view25d-overhead');
     await page.waitForFunction(() => window.diag().management.candidates.crop.length > 0);
@@ -365,9 +368,18 @@ export async function run(output, width = 1280, height = 720) {
       await retainWithC(crop);
       await addOneRival(crop);
     }
-    check(await settleOn(['walk-mark']) === 'walk-mark', 'four map-half Crop Trees with rivals finish rack1-framework');
+    // Since 303bed0c1 the player ends this step: four marks only enable the button.
+    check(await page.locator('#tutorial-half-done:enabled').waitFor({ timeout: 15000 }).then(() => true, () => false),
+      'four map-half Crop Trees with rivals enable "done" on rack1-framework');
+    await sleep(800);
+    check(await stepNow() === 'rack1-framework', 'four marks do not finish rack1-framework by themselves');
+    await click('#tutorial-half-done');
+    check(await settleOn(['walk-mark']) === 'walk-mark', 'the player finishes rack1-framework');
 
     // ---- 2. retain-only on the walk half (walk-mark), marked in 2.5D --------------------------------------------------------
+    // In the desktop app the second half opens after a 3D walk of Rack 1, or when the player chooses the map instead.
+    check(await page.evaluate(() => window.diag().management.candidates.crop.length) === 0, 'the walk half waits for the walk or the map choice');
+    await click('#tutorial-map-instead');
     await showCandidates('crop', true);
     await page.waitForFunction(() => window.diag().management.candidates.crop.length > 0);
     await retainOnlyOn('walk-mark', true, habitatId);
@@ -377,8 +389,10 @@ export async function run(output, width = 1280, height = 720) {
       await retainWithC(crop);
       await addOneRival(crop);
     }
-    check(await settleOn(['draft-review']) === 'draft-review', 'four walk-half Crop Trees with rivals finish walk-mark');
-    if (await page.locator('#walk-banner').isVisible()) await click('#walk-dismiss');
+    await returnToast(page, '8 draft marks added in 2.5D to Rack 1. Nothing was approved or felled.');
+    check(await settleOn(['overhead-scan']) === 'overhead-scan', 'four walk-half Crop Trees with rivals finish walk-mark');
+    await click('#tutorial-continue');
+    check(await settleOn(['draft-review']) === 'draft-review', 'the overhead scan leads to the draft review');
     {
       const v = await view();
       check(v.areas[0].cropTreeIds.length === 8 && v.areas[0].habitatTreeIds.length === 1 && v.pending.length === 8 && v.approved === null,
@@ -536,6 +550,7 @@ export async function run(output, width = 1280, height = 720) {
     check((await view()).source.ecologicalYear === 4, 'Stage 2 starts at Year 4');
     await shot('stage-2');
 
+    await noSidewaysOverflow(page, width, 'end');
     check(errors.length === 0, 'zero console, page and HTTP errors');
     if (errors.length) console.error('errors seen:', errors.map(redact).slice(0, 10));
   } catch (error) {
@@ -547,7 +562,7 @@ export async function run(output, width = 1280, height = 720) {
     if (context) await context.close().catch(() => {});
     if (browser) await browser.close().catch(() => {});
     await host.close();
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // Windows frees a program's files a moment after it ends
   }
   return results;
 }
@@ -556,8 +571,10 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const output = process.argv[2];
   assert.ok(output, 'provide an external screenshot directory');
   await mkdir(output, { recursive: true });
-  const { passed, failed } = await run(output);
-  console.log('s1-final-behaviour: ' + passed + ' passed, ' + failed.length + ' failed');
-  for (const label of failed) console.log('  failed: ' + label);
-  if (failed.length) process.exitCode = 1;
+  for (const [width, height] of chosenSizes(process.argv[3])) {
+    const { passed, failed } = await run(output, width, height);
+    console.log('s1-final-behaviour ' + width + 'x' + height + ': ' + passed + ' passed, ' + failed.length + ' failed');
+    for (const label of failed) console.log('  failed: ' + label);
+    if (failed.length) process.exitCode = 1;
+  }
 }
