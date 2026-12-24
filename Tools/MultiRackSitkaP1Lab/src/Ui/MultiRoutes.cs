@@ -69,6 +69,8 @@ internal sealed partial class PlayerApi
         ("multi/commands.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.commands.js")),
         ("multi/dialogs/execute-confirm.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.dialogs.execute-confirm.js")),
         ("multi/dialogs/saves.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.dialogs.saves.js")),
+        ("multi/dialogs/survey-map.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.dialogs.survey-map.js")),
+        ("multi/dialogs/survey-upload.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.dialogs.survey-upload.js")),
         ("multi/dialogs/woodland.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.dialogs.woodland.js")),
         ("multi/dialogs/woodland-inspection.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.dialogs.woodland-inspection.js")),
         ("multi/dom.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.dom.js")),
@@ -315,6 +317,8 @@ internal sealed partial class PlayerApi
         routes.Add("api/multi/woodland/new", new("POST", NewMultiWoodlandAsync));
         // Woodland Inspection Part 2: offline built-in real-woodland catalogue and read-only Year-0 survey inspection.
         AddWoodlandInspectionRoutes();
+        // Import Local Survey / Drone-LiDAR Woodland (MultiApi.SurveyUpload.cs): the same load route also accepts a survey file.
+        ExtendInspectionRoutesForUploads();
         // Extend Treatment (extrapolation Part 2): read-only preview and one atomic Accept into Work Plan (MultiApi.ExtendTreatment.cs).
         AddExtendTreatmentRoutes();
         AddQuickMarkRoutes();

@@ -49,6 +49,10 @@
       <h2 id="inspection-banner-title">Survey inspection mode — Year 0</h2>
       <p id="inspection-banner-plot" class="inspection-banner-plot"></p>
     </div>
+    <p id="survey-upload-actions" class="survey-upload-actions" hidden>
+      <button type="button" id="survey-upload-switch" class="secondary small" aria-haspopup="dialog" hidden>Choose another plot</button>
+      <button type="button" id="survey-upload-another" class="secondary small" aria-haspopup="dialog">Import another file</button>
+    </p>
     <button type="button" id="inspection-exit" class="primary inspection-exit">Return to normal woodland</button>
   </div>
   <p id="inspection-banner-lead" class="inspection-banner-lead"></p>
@@ -79,9 +83,21 @@
   <section class="inspection-map-card" aria-labelledby="inspection-map-heading">
     <h2 id="inspection-map-heading" tabindex="-1">Year-0 survey map</h2>
     <p id="inspection-map-note" class="small-note"></p>
-    <div class="inspection-map-wrap">
-      <svg id="inspection-map" class="inspection-map" role="img" aria-labelledby="inspection-map-heading inspection-map-note"></svg>
+    <!-- One recorded value colours the trees at a time (dialogs/survey-map.js). A value the survey does not hold is switched off. -->
+    <div class="inspection-map-tools">
+      <span id="inspection-lenses-label" class="small-note">Colour trees by</span>
+      <div id="inspection-lenses" class="inspection-lenses" role="group" aria-labelledby="inspection-lenses-label"></div>
     </div>
+    <div class="inspection-map-wrap">
+      <svg id="inspection-map" class="inspection-map" role="group" tabindex="0" aria-labelledby="inspection-map-heading" aria-describedby="inspection-map-note inspection-map-help"></svg>
+      <div class="inspection-zoom" role="group" aria-label="Zoom the survey map">
+        <button type="button" id="inspection-zoom-out" class="small" aria-label="Zoom out" title="Zoom out (−)">−</button>
+        <output id="inspection-zoom-level" class="inspection-zoom-level" aria-label="Zoom">100%</output>
+        <button type="button" id="inspection-zoom-in" class="small" aria-label="Zoom in" title="Zoom in (+)">+</button>
+        <button type="button" id="inspection-zoom-all" class="small" title="Show the whole plot (0)">Whole plot</button>
+      </div>
+    </div>
+    <p id="inspection-map-help" class="small-note">Drag to move and scroll to zoom. With the keyboard, use the arrow keys, + and −, and 0 for the whole plot.</p>
     <ul id="inspection-legend" class="inspection-legend"></ul>
     <p id="inspection-unplotted" class="small-note"></p>
   </section>
@@ -1331,6 +1347,7 @@
           <button type="button" id="start-replay-intro" class="link-button small-link">↺ Replay the introduction</button>
         </span>
       </div>
+      <button type="button" id="start-survey-upload" class="link-button small-link start-survey-upload" aria-haspopup="dialog">⇪ Import Local Survey / Drone-LiDAR Woodland</button>
     </div>
     <div id="start-menu-settings" class="start-menu-page" hidden>
       <p class="start-eyebrow">Settings &amp; Controls</p>
@@ -1462,6 +1479,10 @@
     <button type="button" id="inspect-open" class="woodland-open inspect-open" aria-haspopup="dialog" data-scope-hide="demo1">
       <span aria-hidden="true">⌖</span>
       <span class="btn-title">Inspect real woodland</span>
+    </button>
+    <button type="button" id="survey-upload-menu" class="woodland-open inspect-open" aria-haspopup="dialog">
+      <span aria-hidden="true">⇪</span>
+      <span class="btn-title">Import Local Survey / Drone-LiDAR Woodland</span>
     </button>
     <button type="button" id="reread" class="reread" aria-label="Re-read current state"><span aria-hidden="true">↻</span> Re-read</button>
   </div>
@@ -1797,6 +1818,33 @@
   <p class="actions">
     <button type="button" id="inspect-cancel" class="secondary">Cancel</button>
     <button type="button" id="inspect-load" class="primary">Inspect this survey</button>
+  </p>
+</dialog>
+
+<!-- Import Local Survey / Drone-LiDAR Woodland (dialogs/survey-upload.js): opens the player's own file on the same read-only screen. -->
+<dialog id="survey-upload-dialog" class="woodland-dialog survey-upload-dialog" aria-labelledby="survey-upload-title" aria-describedby="survey-upload-intro">
+  <h2 id="survey-upload-title">Import Local Survey / Drone-LiDAR Woodland</h2>
+  <p id="survey-upload-intro" class="note">Look at the trees in a survey file from this computer. You can only look: nothing is felled, planted or saved, and your own woodland stays as it is. The file does not leave this computer, and CCF keeps no copy.</p>
+  <p class="survey-upload-pick">
+    <label for="survey-upload-file">Survey file (up to 16 MB)</label>
+    <input type="file" id="survey-upload-file" accept=".csv,.tsv,.txt,.geojson,.json,.zip" aria-describedby="survey-upload-types">
+  </p>
+  <ul id="survey-upload-types" class="survey-upload-types small-note">
+    <li><b>Tree list</b> (.csv, .tsv, .txt): columns tree_id, x_m, and z_m or y_m, in metres.</li>
+    <li><b>Drone or LiDAR tree detection</b> (.geojson, .json, .csv, .tsv): one point per tree, in metres. Raw point clouds (.las, .laz) cannot be used.</li>
+    <li><b>Integrate+ / TreMs survey archive</b> (.zip): one or more plots.</li>
+  </ul>
+  <details class="survey-upload-columns small-note">
+    <summary>Other columns CCF can show</summary>
+    <p>species, dbh_cm or dbh_mm (stem diameter at 1.3 m), height_m, crown_radius_m, and status (alive, dead, snag, stump or unknown). Drone files may also have crown_area_m2. Leave a cell empty if it was not measured: CCF shows “Not recorded” and never guesses.</p>
+  </details>
+  <p id="survey-upload-status" class="save-status" role="status" aria-live="polite"></p>
+  <div id="survey-upload-problem" class="survey-upload-problem" role="alert" hidden></div>
+  <p id="survey-upload-file-summary" class="survey-upload-file-summary"></p>
+  <div id="survey-upload-plots" class="woodland-choices survey-upload-plots" role="radiogroup" aria-label="Plots in this file"></div>
+  <p class="actions">
+    <button type="button" id="survey-upload-cancel" class="secondary">Cancel</button>
+    <button type="button" id="survey-upload-open" class="primary" disabled>Look at this plot</button>
   </p>
 </dialog>
 
