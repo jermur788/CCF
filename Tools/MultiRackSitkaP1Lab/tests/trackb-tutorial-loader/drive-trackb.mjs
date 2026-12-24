@@ -35,7 +35,6 @@ export async function play({ url, baseUrl }, width, height, live, output, option
     if (m.type() === 'error' || /Content.Security.Policy|Refused to/i.test(m.text()) ||
         /WebGL.*(INVALID_|CONTEXT_LOST|error)/i.test(m.text())) errors.push(m.type() + ': ' + m.text());
   });
-  await applyOpeningMutant(page);
   const shot = async label => {
     await page.screenshot({ path: join(output, name + '-' + label + '.png') });
     if (label !== 'failure') await noSidewaysOverflow(page, width, label);
@@ -173,6 +172,7 @@ export async function play({ url, baseUrl }, width, height, live, output, option
   }
 
   try {
+    await applyOpeningMutant(page);
     if (!step5Only) {
       // First paint, before any script runs: hold the page module back and look at the page that the HTML alone draws.
       let release;

@@ -21,8 +21,7 @@ async function play({ url, baseUrl }, width, height) {
   const errors = [];
   const page = await browser.newPage({ viewport: { width, height } });
   page.on('pageerror', e => errors.push(e.message));
-  page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
-  await applyOpeningMutant(page);
+  page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text() + ' ' + (msg.location().url || '').replace(/^.*\/s\/[0-9a-f]{64}\//, '')); });
   const shot = async name => {
     await page.screenshot({ path: join(output, width + '-' + name + '.png') });
     if (name !== 'failure') await noSidewaysOverflow(page, width, name);
@@ -113,7 +112,21 @@ async function play({ url, baseUrl }, width, height) {
     const rack = await snapshot();
     return api('proposals', { leaseId, fence: rack.fence, proposals });
   };
+  // The Work Plan's list of what the walk changed: exactly these trees with exactly these words.
+  async function listed(...rows) {
+    const expected = await page.evaluate(rows => rows.map(([id, words]) => window.store.treeLabel(id) + ' · ' + words), rows);
+    assert.deepEqual((await page.locator('#walk-marks li').allTextContents()).sort(), expected.sort());
+    assert.equal(await page.locator('#walk-changes').evaluate(node => node.hidden), rows.length === 0);
+  }
+  // Rack 2's designations and the Fell orders, the same on the server and in the page.
+  async function designated(crop, habitat, pending) {
+    const read = v => ({ crop: [...v.areas[1].cropTreeIds].sort(), habitat: [...v.areas[1].habitatTreeIds].sort(), pending: v.pending.map(o => o.treeId).sort() });
+    const expected = { crop: [...crop].sort(), habitat: [...habitat].sort(), pending: [...pending].sort() };
+    assert.deepEqual(read(await view()), expected);
+    assert.deepEqual(read(await page.evaluate(() => window.store.state.view)), expected);
+  }
   try {
+    await applyOpeningMutant(page);
     await page.goto(url);
     await throughIntroduction(page);
     await click('#start-guided');
@@ -167,6 +180,8 @@ async function play({ url, baseUrl }, width, height) {
     await returned('3 draft marks arrived from your 3D walk of Rack 2. Nothing was approved or felled.');
     await shot('return-toast');
     await toastGone(page);
+    await listed([ids[0], 'Crop Tree'], [ids[1], 'Habitat Tree'], [ids[2], 'Pending Fell']);
+    await designated([ids[3], ids[0]], [ids[1]], [ids[2]]);
     await click('#workplan-open');
     await text('#walk-marks', 'Crop Tree');
     await text('#walk-marks', 'Habitat Tree');
@@ -189,6 +204,7 @@ async function play({ url, baseUrl }, width, height) {
     await api('unlock', { leaseId: await lock() });
     await returned('Back from your 3D walk of Rack 2. No draft marks came back.');
     await toastGone(page);
+    await listed();
     await open();
     if (width === 1280) {
       await text('#walk-status', 'has not opened yet', 30000);
@@ -206,6 +222,7 @@ async function play({ url, baseUrl }, width, height) {
     assert.equal((await mark(old, [{ treeId: ids[5], mark: 'HabitatTree' }])).accepted, 1);
     await click('#walk-cancel');
     await noticed('1 mark stays in your draft Work Plan');
+    await listed([ids[5], 'Habitat Tree']);
     await api('lock', { leaseId: old }, 409);
     await api('proposals', { leaseId: old, fence: (await snapshot()).fence, proposals }, 409);
     await edit(ids[6]);
@@ -215,6 +232,9 @@ async function play({ url, baseUrl }, width, height) {
     assert.equal((await mark(swap, [{ treeId: ids[0], mark: 'HabitatTree' }, { treeId: ids[1], mark: 'ClearMark' }])).accepted, 2);
     await api('unlock', { leaseId: swap });
     await returned('1 draft mark arrived from your 3D walk of Rack 2. 1 mark was removed. Nothing was approved or felled.');
+    // The toast only counts. Which tree changed to what: ids[0] from Crop to Habitat Tree, ids[1] no longer a Habitat Tree.
+    await listed([ids[0], 'Crop Tree → Habitat Tree'], [ids[1], 'Removed Habitat Tree']);
+    await designated([ids[3], ids[4], ids[6]], [ids[0], ids[5]], [ids[2]]);
     await click('#approve');
     await page.waitForFunction(() => Boolean(window.store.state.view.approved));
     await click(walk);

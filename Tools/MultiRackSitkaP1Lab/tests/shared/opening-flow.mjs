@@ -20,16 +20,21 @@ const MUTANT = process.env.CCF_OPENING_MUTANT || '';
 assert.ok(!MUTANT || Object.hasOwn(MUTANTS, MUTANT), 'unknown opening mutant ' + MUTANT);
 
 // Call before the first page.goto, with a Playwright page or browser context. Does nothing without CCF_OPENING_MUTANT.
+// A break that no longer fits the source, or that never reaches the page, must not look like a caught one. The route handler
+// only records that; throughIntroduction then fails the run, so the driver still closes its browser and server.
+let mutantState = 'never served';
 export async function applyOpeningMutant(target) {
   if (!MUTANT) return;
   const [file, from, to] = MUTANTS[MUTANT];
+  mutantState = 'never served';
   await target.route(url => url.pathname.endsWith(file), async route => {
     const response = await route.fetch();
     const source = (await response.text()).replaceAll('\r\n', '\n');
     if (source.split(from).length !== 2) {
-      console.error('opening mutant ' + MUTANT + ' no longer matches ' + file);
-      process.exit(2); // never let a mutant that changed nothing look like a caught one
+      mutantState = 'no longer matches ' + file;
+      return route.fulfill({ response });
     }
+    mutantState = 'served';
     await route.fulfill({ response, body: source.replace(from, () => to) });
     console.log('opening mutant', MUTANT, 'served in', file);
   });
@@ -42,6 +47,7 @@ const appears = (locator, label, timeout = 45000) => locator.waitFor({ timeout }
 export async function throughIntroduction(page, { onPage, finish } = {}) {
   for (let n = 0; n <= 2; n++) {
     await appears(introPage(page, n), 'introduction page ' + n);
+    if (MUTANT) assert.equal(mutantState, 'served', 'opening mutant ' + MUTANT + ' is not in the page: ' + mutantState);
     assert.equal(await introPage(page, 3).isVisible(), false, 'the Scenario 1 briefing is not part of the introduction');
     if (onPage) await onPage(n);
     if (n < 2) await introPage(page, n).locator('[data-intro-next]').click();
@@ -98,12 +104,48 @@ export async function checkMarksAndContinue(page, expected, { onChecked } = {}) 
 }
 
 // A normal return shows a toast that fades by itself, never the notice the player has to dismiss.
+// The text and the layout are read in one go, once the toast is fully faded in, so a slow machine cannot read it half gone.
 export async function returnToast(page, text, timeout = 20000) {
-  const toast = page.locator('#walk-toast');
-  await toast.filter({ hasText: text }).waitFor({ timeout }).catch(async () =>
-    assert.fail('return toast "' + text + '"; last shown: ' + await toast.textContent()));
-  const shown = await toast.textContent();
-  if (typeof text === 'string') assert.equal(shown, text);
+  const seen = await page.waitForFunction(expected => {
+    const toast = document.querySelector('#walk-toast');
+    const style = getComputedStyle(toast);
+    const shown = toast.textContent;
+    if (toast.hidden || style.opacity !== '1' || (expected.exact ? shown !== expected.exact : !new RegExp(expected.source).test(shown))) return null;
+    const box = toast.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(toast);
+    const lines = [...range.getClientRects()];
+    const points = lines.flatMap(r => [r.left + 1, (r.left + r.right) / 2, r.right - 1].map(x => [x, r.top + r.height / 2]));
+    // The toast lets clicks through, so a plain hit test never finds it. Make it hittable for a moment, inside this one task
+    // that no paint or click can interrupt: at both ends and the middle of every line the toast itself must be on top.
+    // Then put it back: the same points must now reach exactly what lies under the toast.
+    const inline = toast.style.pointerEvents;
+    toast.style.pointerEvents = 'auto';
+    const stacks = points.map(([x, y]) => document.elementsFromPoint(x, y));
+    toast.style.pointerEvents = inline;
+    const inToast = node => toast.contains(node);
+    const clear = ['#map-status', '#side', '#pane-plan', '#tutorial-dock', '#inspector-toggle'].every(selector => {
+      const node = document.querySelector(selector);
+      if (!node.checkVisibility()) return true;
+      const r = node.getBoundingClientRect();
+      return r.left >= box.right || r.right <= box.left || r.top >= box.bottom || r.bottom <= box.top;
+    });
+    return { shown, layout: {
+      visible: style.visibility === 'visible' && lines.length > 0 && lines.every(r =>
+        r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom),
+      uncovered: stacks.every(stack => inToast(stack[0])),
+      clicksPassThrough: points.every(([x, y], i) => {
+        const hit = document.elementFromPoint(x, y);
+        return hit !== null && !inToast(hit) && hit === stacks[i].find(node => !inToast(node));
+      }),
+      clear,
+      fits: box.left >= 0 && box.top >= 0 && box.bottom <= innerHeight && box.right <= innerWidth &&
+        toast.scrollWidth <= toast.clientWidth && toast.scrollHeight <= toast.clientHeight,
+    } };
+  }, typeof text === 'string' ? { exact: text } : { source: text.source }, { timeout }).then(handle => handle.jsonValue(), async () =>
+    assert.fail('return toast "' + text + '"; last shown: ' + await page.locator('#walk-toast').textContent()));
+  const { shown, layout } = seen;
+  assert.deepEqual(layout, { visible: true, uncovered: true, clicksPassThrough: true, clear: true, fits: true }, 'return toast layout');
   assert.equal(await page.locator('#walk-banner').isVisible(), false, 'a normal return leaves no notice to dismiss');
   await page.waitForFunction(expected => document.querySelector('#walk-toast-live').textContent === expected, shown);
   return shown;

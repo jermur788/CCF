@@ -440,10 +440,16 @@ export async function run(output, width = 1280, height = 720) {
     same(await returnToast(page, '8 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.'),
       '8 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.', 'return toast after live marking');
     await shot('a1-toast');
-    // What the old receipt counted, tree by tree, is the list in the Work Plan.
-    const listed = await page.locator('#walk-marks li').allTextContents();
-    same(['Crop Tree', 'Pending Fell', 'Habitat Tree'].map(kind => listed.filter(row => row.endsWith(' · ' + kind)).length), [4, 4, 0],
-      'the Work Plan lists 4 Crop Trees, 4 rivals and no Habitat Tree from the walk');
+    // What the old receipt counted is the list in the Work Plan, here checked tree by tree against the server's draft.
+    {
+      const now = await draftOf();
+      const added = [...now.racks[0].crop.filter(id => !beforeWalk.racks[0].crop.includes(id)).map(id => [id, 'Crop Tree']),
+        ...now.pending.filter(o => !beforeWalk.pending.some(p => p[1] === o[1])).map(o => [o[1], 'Pending Fell'])];
+      same(['Crop Tree', 'Pending Fell'].map(kind => added.filter(row => row[1] === kind).length), [4, 4], 'the walk added 4 Crop Trees and 4 rivals');
+      same((await page.locator('#walk-marks li').allTextContents()).sort(),
+        (await page.evaluate(rows => rows.map(([id, kind]) => window.store.treeLabel(id) + ' · ' + kind), added)).sort(),
+        'the Work Plan lists exactly those trees and marks, and no Habitat Tree');
+    }
     await step('overhead-scan');
     await click('#tutorial-continue');
     await step('draft-review');

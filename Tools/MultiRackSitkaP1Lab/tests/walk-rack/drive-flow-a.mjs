@@ -415,25 +415,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     }
     await returnToast(page, live ? '8 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.'
       : '8 draft marks added in 2.5D to Rack 1. Nothing was approved or felled.');
-    // Read at once: the toast fades by itself after a few seconds.
-    const layout = await page.evaluate(() => {
-      const toast = document.querySelector('#walk-toast');
-      const box = toast.getBoundingClientRect();
-      const range = document.createRange();
-      range.selectNodeContents(toast);
-      const visible = getComputedStyle(toast).visibility === 'visible' && [...range.getClientRects()].every(r =>
-        r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom);
-      const clear = ['#side', '#pane-plan', '#tutorial-dock'].every(id => {
-        const r = document.querySelector(id).getBoundingClientRect();
-        return r.left >= box.right || r.right <= box.left || r.top >= box.bottom || r.bottom <= box.top;
-      });
-      const passes = !toast.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
-      return { visible, clear, clicksPassThrough: passes, fits: box.left >= 0 && box.top >= 0 && box.bottom <= innerHeight &&
-        box.right <= innerWidth && toast.scrollWidth <= toast.clientWidth && toast.scrollHeight <= toast.clientHeight };
-    });
     await shot('toast');
-    console.log(name, 'return toast', layout);
-    assert.deepEqual(layout, { visible: true, clear: true, clicksPassThrough: true, fits: true });
     await toastGone(page);
     // The overhead scan is a read card of its own between marking and the draft review.
     await step('overhead-scan');
@@ -448,12 +430,14 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     assert.ok(await page.locator('#tutorial-continue').isDisabled());
     await click('#workplan-open');
     await page.locator('#pane-plan').waitFor();
-    // What the old receipt counted, tree by tree: 4 Crop Trees, 4 rivals and no Habitat Tree.
-    const listed = await page.locator('#walk-marks li').allTextContents();
-    assert.deepEqual(['Crop Tree', 'Pending Fell', 'Habitat Tree'].map(kind => listed.filter(row => row.endsWith(' · ' + kind)).length), [4, 4, 0]);
-    assert.equal(listed.length, 8);
     const reviewed = await view();
     assert.equal(reviewed.pending.length, 8);
+    // What the old receipt counted, now tree by tree: 4 new Crop Trees, 4 new rivals and no Habitat Tree.
+    const added = [...reviewed.areas[0].cropTreeIds.filter(id => !before.areas[0].cropTreeIds.includes(id)).map(id => [id, 'Crop Tree']),
+      ...reviewed.pending.filter(o => !before.pending.some(p => p.treeId === o.treeId)).map(o => [o.treeId, 'Pending Fell'])];
+    assert.deepEqual(['Crop Tree', 'Pending Fell'].map(kind => added.filter(row => row[1] === kind).length), [4, 4]);
+    assert.deepEqual((await page.locator('#walk-marks li').allTextContents()).sort(),
+      (await page.evaluate(rows => rows.map(([id, kind]) => store.treeLabel(id) + ' · ' + kind), added)).sort());
     const ranked = (await rack()).rivalsOf;
     for (const crop of reviewed.areas[0].cropTreeIds) {
       assert.ok(ranked[crop].some(r => reviewed.pending.some(o => o.treeId === r.treeId)), crop + ' has a rival');
