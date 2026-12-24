@@ -39,4 +39,31 @@ Open a multi-plot file, exit normally, then inspect the module state in `dialogs
 
 I did not exhaust memory, run sustained load, measure precise mutex hold times, or wait for a browser crash. I exercised the walk lease through HTTP without Unity. I used synthetic exports and the built-in datasets on Linux Chromium. I did not run Windows, the launcher, other browsers, Unity, the excluded suites or a full unrelated gameplay sweep. I did not independently repeat the coordinator's unchanged gate runs. No source changes, push, merge or PR.
 
-INTEGRATION DECISION: NEEDS CHANGES
+## Delta re-review
+
+The first review's decision was NEEDS CHANGES at `a624cdf4`. I reviewed the repair from there through `c918af3826648d48f229de38b7d56650864d34ab` (last code and tests `7c8044312c69028f3d11ea346e51c6e43f4b72f6`). All 17 changed files were within scope. I found no personal names, host paths or rack terminology problems in the added text. The local merge preserved both ledger entries. Only this review and the ledger differed from the repair. The Release UI built cleanly with SDK 8.0.133 and the supplied DLL.
+
+### Earlier findings
+
+- **Blocking 1 closed.** At 1920×1080 and 1280×720 in Chromium, the original two-row CSV with 1e24 and the 1e9 variant both got a clear refusal naming the trees. Closing the chooser and reloading left the menu usable. The server checks the whole plot before opening. The browser also limits grid lines independently of the coordinates. I capped line creation in the probes.
+- I tried spans of 999,999.99, 1,000,000 and 1,000,000.01 metres. Only the last was refused. Origins just below and above one billion metres were accepted and refused respectively. A damaged first plot in a two-plot archive was disabled and the second opened with both trees. I tried coincident positions, a quarter-square-metre plot with trees 0.00001 m apart, and the 20 Donadea records translated by 650,000 and 5,900,000 metres in a scratch archive. This tests projected coordinate magnitudes using real relative positions. The offsets are artificial. Marker counts, maximum zoom, keyboard panning and reset worked at both sizes. Tiny area read “Less than 1 m²”. Coincident dots still overlap.
+- **Blocking 2 closed.** At both sizes I imported from a blank start, reloaded, dismissed the introduction and exited. The menu returned with the map inert and no Resume option. Cancelling another import and opening a second file also worked. The controls lesson returned to its chosen Year-0 woodland. An ordinary blank reload showed the menu. A normal Scenario 2 reload offered Resume, which reopened the game.
+- I opened Scenario 2 at Year 0, advanced one year, saved, advanced again and loaded the earlier save. At Year 0, Year 1 and after Load I opened a survey from Woodland details, reloaded and exited. At both sizes I got the woodland back and compared the view and save listing byte for byte with their pre-import responses. I used the real HTTP commands for advance, save and load.
+
+- At 1280×720 I changed a restored position to 1e24 in the browser response. The warning appeared, both trees remained listed and exit returned to the menu without a view read. I loaded Donadea and Mersch over HTTP because the built-in menu button is hidden in the default demo. Each showed 20 markers after reload, zoomed and returned to the menu.
+- **File retention note closed.** With a two-plot archive at 1280×720 I tracked weak references to the bytes read from the file and forced browser garbage collection. One buffer remained during inspection and none after exit. The file input was empty both times.
+
+### Notes and test quality
+
+- **NOTE — Restart.** Open a survey from the controls lesson, stop its server, start a fresh one and click Return in the old tab. The disconnected tab stays in inspection with Return enabled. Opening the new launch URL in the same tab worked. I also copied the actual old session note into the new origin before reloading a survey there. Exit correctly returned to the blank menu. The old tab cannot reconnect by itself.
+- **NOTE — Documented coordinate limit.** Import CSV rows `a,999999999,0` and `b,1000000001,2` under `tree_id,x_m,z_m`. Both appear. The handoff describes a limit on each recorded coordinate but the code checks the origin and the span. This small span drew correctly. Clarify the handoff.
+
+- **NOTE — Keyboard timing.** Open Scenario 2, More, Woodland details and the upload window. Press Escape and read the active element as soon as the dialog is hidden. The coordinator sometimes saw the file input. My ten attempts (five per size) all returned to More. Capturing events showed the input still had focus at the start of the dialog's close event, followed by focus on More within 0–2 ms. The test waits for hidden state, which can precede that event. This looks like a premature failure. Wait briefly for the intended focus and fail if it never arrives.
+- **NOTE — Boundary wording.** Import a GeoJSON boundary with corners (0,0), (1e24,0), (30,30), (0,30) and trees at (1,1) and (2,2). The refusal correctly says the positions are too far apart but asks to check two positions and lists only “A corner of the plot boundary” once. The two identical descriptions are deduplicated. Naming the corner numbers would help.
+- The original browser assertions are still present, with error accounting for each part. In a scratch copy I made the served module print 999 for the number of plotted trees. Both sizes failed the original missing-position check and the process exited 1 (166 passed, two failed).
+
+### Limits
+
+I tested Linux Chromium with disposable loopback servers. My first probes tried to click the hidden built-in button and assumed an ordinary game reload skipped the menu. I repeated those paths using the built-in API and the visible Resume button. I did not exercise other browsers, blocked tab storage, historical save formats, Windows, Unity, the excluded suites or the coordinator's full gate runs. I found no new blocker. This review covers the named commit only.
+
+INTEGRATION DECISION: APPROVED
