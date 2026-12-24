@@ -304,7 +304,7 @@ public sealed class RackRegenerationTests
             int i = 0;
             foreach (var cell in d["regeneration"]["cells"]) change(cell, i++);
         }
-        foreach (double size in new[] { 5, 2.4, 2.501, 1.25, 19 }) yield return Case("size " + size, d => d["regeneration"]["gridCellM"] = size);
+        foreach (double size in new[] { 5, 2.4, 2.501, 2.5004, 1.25, 19 }) yield return Case("size " + size, d => d["regeneration"]["gridCellM"] = size);
         foreach (bool stated in new[] { true, false })
         {
             string with = stated ? " with a size" : " without a size";

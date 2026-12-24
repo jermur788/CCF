@@ -96,8 +96,7 @@ internal sealed class RackRegeneration
                 continue;
             }
             found.Add((item, column, row, x, z));
-            // The size this cell speaks for, from the axis on which it is farther out.
-            sizes.Add(Mathf.Abs(column + .5f) > Mathf.Abs(row + .5f) ? x / (column + .5f) : z / (row + .5f));
+            sizes.Add(x / (column + .5f));   // The size this cell speaks for. Its row is checked below.
         }
         if (found.Count == 0) return false;
         // The middle one of all sizes is right as long as most of them are. The stated size counts as one more.
