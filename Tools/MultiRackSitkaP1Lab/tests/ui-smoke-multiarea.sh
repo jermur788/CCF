@@ -1653,10 +1653,16 @@ class FakeMutationObserver {
   disconnect() {}
   takeRecords() { return []; }
 }
+// The stand-in has no layout, so no element ever changes size and the callback never runs.
+class FakeResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
 const sandbox = {
-  document, location: new URL("multi", pageUrl), fetch: pageFetch, setTimeout, clearTimeout, queueMicrotask, performance, URL, URLSearchParams,
+  document, location: new URL("multi", pageUrl), fetch: pageFetch, setTimeout, clearTimeout, setInterval, clearInterval, queueMicrotask, performance, URL, URLSearchParams,
   requestAnimationFrame: (fn) => setTimeout(() => fn(performance.now()), 0), cancelAnimationFrame: clearTimeout,
-  AbortController, AbortSignal, MutationObserver: FakeMutationObserver,
+  AbortController, AbortSignal, MutationObserver: FakeMutationObserver, ResizeObserver: FakeResizeObserver,
   CSS: { escape: (value) => String(value).replace(/[^a-zA-Z0-9_ -￿-]/g, (c) => '\\' + c) },
   DOMPoint: FakeDOMPoint, Node: FakeNode, Element: FakeElement,
   matchMedia: (media) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }),
