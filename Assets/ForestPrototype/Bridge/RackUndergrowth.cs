@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -17,6 +18,10 @@ public sealed class RackUndergrowth : MonoBehaviour
 
     const float PlantView = 30, PieceView = 13, SmallView = 7;
     const float PlantShadow = 11, PieceShadow = 8;
+    // A sapling is drawn as far as it can be seen: from 14 m for a new seedling to 40 m for a tall one.
+    const float SaplingView = 14, SaplingViewPerReach = 110, FurthestSapling = 40, ShadedReach = .09f;
+    // Height from which a natural young tree darkens the litter at its foot. Smaller ones are too thin.
+    const float ContactFrom = .6f;
     const int BatchSize = 256;
 
     sealed class Batch
@@ -29,13 +34,15 @@ public sealed class RackUndergrowth : MonoBehaviour
     }
 
     static readonly int TreeData = Shader.PropertyToID("_TreeData");
-    readonly List<Site>[] sites = new List<Site>[RackUndergrowthSites.Kinds];
+    readonly List<Site>[] sites = new List<Site>[RackUndergrowthSites.Kinds + RackUndergrowthSites.Saplings];
+    // The bark and leaves of the sapling models, loaded when the walk shows natural young trees.
+    readonly (Mesh mesh, Material material)[][] saplings = new (Mesh, Material)[RackUndergrowthSites.Saplings][];
     readonly List<Batch> batches = new();
     int used;
     Vector3 lastCentre = Vector3.positiveInfinity;
 
     internal static void Plant(JObject snapshot, Rect area, RackRelief relief, List<RackUndergrowthSites.Trunk> trunks,
-        bool matureStand)
+        bool matureStand, RackRegeneration report)
     {
         var view = Instantiate(Resources.Load<GameObject>("Woodland/RackUndergrowth")).GetComponent<RackUndergrowth>();
         float year = RackStand.Number(snapshot["stand"], "year");
@@ -65,12 +72,30 @@ public sealed class RackUndergrowth : MonoBehaviour
                 (RackStand.Number(rack, "minZM") + RackStand.Number(rack, "maxZM")) / 2));
         var canopy = new RackCanopy(known, crowns);
         var plants = RackUndergrowthSites.Understorey(stand, area, relief, canopy, trunks, cuts);
+        // Where the engine reports bramble and bracken, they take the place of the decoration.
+        var seedlings = new List<RackFloorCues.Seedling>();
+        var young = new List<Site>();
+        if (report != null)
+        {
+            seedlings = RackFloorCues.Seedlings(stand, area, relief, trunks, cuts, report);
+            plants.RemoveAll(plant => RackFloorCues.Contradicts(plant, report));
+            var reported = RackFloorCues.Undergrowth(stand, area, relief, trunks, cuts, seedlings, report);
+            plants.AddRange(reported);
+            young = seedlings.ConvertAll(seedling => RackFloorCues.Stand(seedling, relief));
+            view.Show(young);
+            foreach (var seedling in seedlings)
+                if (seedling.height > ContactFrom) relief.SaplingBases.Add((new Vector3(seedling.position.x, 0, seedling.position.y), false));
+            Debug.Log(FormattableString.Invariant($"CCF_RACK_REGENERATION cells={report.Cells.Count} cellM={report.CellM} ") +
+                $"bands={report.Cells.Sum(c => c.Bands.Count(b => b.Represented))} remainders={report.Cells.Sum(c => c.Bands.Count(b => !b.Represented))} " +
+                $"seedlings={seedlings.Count(s => !s.own)} natural={seedlings.Count(s => s.own)} bramble={reported.Count(s => s.kind == RackUndergrowthSites.Kind.BrambleArch)} " +
+                $"bracken={reported.Count(s => s.kind != RackUndergrowthSites.Kind.BrambleArch)} unknown={report.Unknown} odd={report.Odd} layout={Layout(reported, young):X8}");
+        }
         view.Show(plants);
         var loose = RackUndergrowthSites.Pieces(stand, known, relief, trunks, cuts);
         view.Show(loose);
         Debug.Log($"CCF_RACK_UNDERGROWTH plants={plants.Count} pieces={loose.Count} kinds={view.Counts()} layout={Layout(plants, loose):X8}");
         if (Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") != "1") return;
-        foreach (var group in new[] { plants, loose })
+        foreach (var group in new[] { plants, young, loose })
         foreach (var site in group)
             Debug.Log(FormattableString.Invariant(
                 $"CCF_RACK_UNDERGROWTH_SITE {site.kind} {site.position.x:F3} {site.position.y:F3} {site.position.z:F3} {site.scale:F3} track={relief.Distance(site.position.x, site.position.z) - site.Reach:F3} clear={canopy.Clearance(site.position.x, site.position.z):F2}"));
@@ -78,14 +103,20 @@ public sealed class RackUndergrowth : MonoBehaviour
 
     void Show(List<Site> added)
     {
-        foreach (var site in added) (sites[(int)site.kind] ??= new List<Site>()).Add(site);
+        foreach (var site in added)
+        {
+            int kind = (int)site.kind, sapling = kind - RackUndergrowthSites.Kinds;
+            (sites[kind] ??= new List<Site>()).Add(site);
+            if (sapling >= 0) saplings[sapling] ??= Array.ConvertAll(RackYoungForms.Prefab(site.kind.ToString()).parts,
+                part => (part.GetComponent<MeshFilter>().sharedMesh, part.sharedMaterial));
+        }
         lastCentre = Vector3.positiveInfinity;
     }
 
     string Counts()
     {
         var counts = new List<string>();
-        for (int i = 0; i < sites.Length; i++) counts.Add((RackUndergrowthSites.Kind)i + ":" + (sites[i]?.Count ?? 0));
+        for (int i = 0; i < RackUndergrowthSites.Kinds; i++) counts.Add((RackUndergrowthSites.Kind)i + ":" + (sites[i]?.Count ?? 0));
         return string.Join(",", counts);
     }
 
@@ -116,6 +147,7 @@ public sealed class RackUndergrowth : MonoBehaviour
         {
             if (sites[kind] == null) continue;
             bool plant = kind < RackUndergrowthSites.Plants;
+            bool sapling = kind >= RackUndergrowthSites.Kinds;
             bool small = !plant && kind <= (int)RackUndergrowthSites.Kind.BarkFlakes;
             float view = plant ? PlantView : small ? SmallView : PieceView;
             float shade = plant ? PlantShadow : small ? 0 : PieceShadow;
@@ -123,6 +155,11 @@ public sealed class RackUndergrowth : MonoBehaviour
             foreach (var site in sites[kind])
             {
                 float distance = (site.position - centre).sqrMagnitude;
+                if (sapling)
+                {
+                    view = Mathf.Min(FurthestSapling, SaplingView + SaplingViewPerReach * site.Reach);
+                    shade = site.Reach > ShadedReach ? PlantShadow : 0;
+                }
                 if (distance > view * view) continue;
                 bool shadow = distance < shade * shade;
                 Batch batch = shadow ? near : far;
@@ -162,14 +199,16 @@ public sealed class RackUndergrowth : MonoBehaviour
             var batch = batches[i];
             if (batch.kind < RackUndergrowthSites.Plants)
             {
-                Draw(eye, batch, stems, 0);
-                Draw(eye, batch, leaves, 1);
+                Draw(eye, batch, meshes[batch.kind], stems, 0);
+                Draw(eye, batch, meshes[batch.kind], leaves, 1);
             }
-            else Draw(eye, batch, batch.kind >= (int)RackUndergrowthSites.Kind.MossBanked ? moss : pieces, 0);
+            else if (batch.kind >= RackUndergrowthSites.Kinds)
+                foreach (var (mesh, material) in saplings[batch.kind - RackUndergrowthSites.Kinds]) Draw(eye, batch, mesh, material, 0);
+            else Draw(eye, batch, meshes[batch.kind], batch.kind >= (int)RackUndergrowthSites.Kind.MossBanked ? moss : pieces, 0);
         }
     }
 
-    void Draw(Camera eye, Batch batch, Material material, int part)
+    void Draw(Camera eye, Batch batch, Mesh mesh, Material material, int part)
     {
         var draw = new RenderParams(material)
         {
@@ -180,6 +219,6 @@ public sealed class RackUndergrowth : MonoBehaviour
             lightProbeUsage = LightProbeUsage.Off,
             motionVectorMode = MotionVectorGenerationMode.Camera
         };
-        Graphics.RenderMeshInstanced(draw, meshes[batch.kind], part, batch.matrices, batch.count);
+        Graphics.RenderMeshInstanced(draw, mesh, part, batch.matrices, batch.count);
     }
 }

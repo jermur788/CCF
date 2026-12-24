@@ -15,9 +15,11 @@ internal static class RackUndergrowthSites
     {
         BrackenRise, BrackenSpread, FernVase, FernFan, BrambleArch,
         ConeLong, ConeShort, BarkFlakes, NeedleDrift, SitkaTwig, BroadleafFork, SnappedBranchlet,
-        MossBanked, MossDomed, MossTrilobe
+        MossBanked, MossDomed, MossTrilobe,
+        // Natural young trees, drawn from the sapling models (RackYoungForms) and not from the prefab's list.
+        SitkaSapling, OakSapling, BeechSapling
     }
-    internal const int Kinds = 15, Plants = 5;
+    internal const int Kinds = 15, Plants = 5, Saplings = 3;
 
     // Measured from the delivered models at unit scale, in metres.
     readonly struct Shape
@@ -38,7 +40,8 @@ internal static class RackUndergrowthSites
         new(.606f, .067f, .0153f), new(.857f, .087f, .0170f),
         new(.047f, .030f, .011f), new(.035f, .024f, .011f), new(.075f, .055f, .011f), new(.240f, .190f, .012f),
         new(.200f, .100f, .011f), new(.205f, .100f, .011f), new(.170f, .090f, .011f),
-        new(.300f, .240f, .012f), new(.200f, .180f, .012f), new(.215f, .190f, .012f)
+        new(.300f, .240f, .012f), new(.200f, .180f, .012f), new(.215f, .190f, .012f),
+        new(1.41f, .090f, .048f), new(1.47f, .067f, .048f), new(2.39f, .065f, .048f)
     };
 
     internal readonly struct Site
@@ -97,7 +100,7 @@ internal static class RackUndergrowthSites
     // Keep the pivot of every plant out from under the crowns.
     internal const float CrownMargin = .15f;
     const float RackEdge = 1.4f;
-    const float BankClear = 1.5f;  // The banks reach 1.08 m in from the boundary.
+    internal const float BankClear = 1.5f;  // The banks reach 1.08 m in from the boundary.
     const float CellM = .65f, PieceCellM = 1.2f;
     // The safety limit on gap plants in one walk, by ground area and in total. It
     // guards the frame time, so no stand should ever come near it.
@@ -176,7 +179,7 @@ internal static class RackUndergrowthSites
     // Keep the plants with the strongest claim. Claims follow the broad drifts, so
     // an open stand keeps whole patches with bare glades between them rather than
     // an even sprinkle. The same stand always keeps the same plants.
-    static List<Site> Thin(List<Site> sites, List<float> claims, int most)
+    internal static List<Site> Thin(List<Site> sites, List<float> claims, int most)
     {
         if (sites.Count <= most) return sites;
         var order = new List<int>();
@@ -248,9 +251,11 @@ internal static class RackUndergrowthSites
     internal static bool Inside(Rect area, float x, float z, float margin) =>
         x > area.xMin + margin && x < area.xMax - margin && z > area.yMin + margin && z < area.yMax - margin;
 
+    internal static float Reach(Kind kind) => Shapes[(int)kind].reach;
+
     internal static float Flat(Vector3 p, float x, float z) => new Vector2(p.x - x, p.z - z).magnitude;
 
-    static bool Clear(float x, float z, float reach, float gap, List<Trunk> trunks, List<Cut> cuts, RackRelief relief)
+    internal static bool Clear(float x, float z, float reach, float gap, List<Trunk> trunks, List<Cut> cuts, RackRelief relief)
     {
         // A root flare spreads to roughly one and a half times breast height girth.
         foreach (var trunk in trunks)

@@ -36,19 +36,48 @@ internal static class RackYoungForms
         return tree + (heightM < PoleFromM ? "Sapling" : "Pole");
     }
 
+    // How a young tree of an engine species is drawn on the forest floor, or null for a species this
+    // build does not know. The project has no young pine, birch or alder. Pine borrows the Sitka
+    // sapling, and birch and alder the beech one, each in its own tone so they can be told apart.
+    internal static (RackUndergrowthSites.Kind kind, string model, bool standIn, float light, float warmth)? Sapling(string species) => species switch
+    {
+        "sitka-spruce" => (RackUndergrowthSites.Kind.SitkaSapling, "SitkaSapling", false, 1, 0),
+        "sessile-oak" => (RackUndergrowthSites.Kind.OakSapling, "OakSapling", false, 1, 0),
+        "beech" => (RackUndergrowthSites.Kind.BeechSapling, "BeechSapling", false, 1, 0),
+        "scots-pine" => (RackUndergrowthSites.Kind.SitkaSapling, "SitkaSapling", true, 1.12f, .12f),
+        "downy-birch" => (RackUndergrowthSites.Kind.BeechSapling, "BeechSapling", true, 1.2f, .08f),
+        "common-alder" => (RackUndergrowthSites.Kind.BeechSapling, "BeechSapling", true, .72f, -.05f),
+        _ => null
+    };
+
     // Each model reaches 16 mm into the ground at its own size. The saplings
     // are imported three times larger, so their reach is too.
     internal static float Burial(WoodlandSpruce tree, string form, float heightM) =>
         RackRelief.BurialM * heightM / tree.sourceHeight * (form.EndsWith("Sapling", StringComparison.Ordinal) ? 3 : 1);
 
-    public static WoodlandSpruce Create(string id, string form, Transform parent)
+    static readonly int TreeData = Shader.PropertyToID("_TreeData");
+
+    // A stand-in's own tone on one renderer. The stem fit and bark stay as the material has them.
+    internal static void Tone(Renderer part, float light, float warmth)
+    {
+        var block = new MaterialPropertyBlock();
+        block.SetVector(TreeData, new Vector4(1, light, 0, warmth));
+        part.SetPropertyBlock(block);
+    }
+
+    internal static WoodlandSpruce Prefab(string form)
     {
         if (!prefabs.TryGetValue(form, out WoodlandSpruce prefab))
         {
             prefab = Resources.Load<GameObject>("YoungTrees/" + form).GetComponent<WoodlandSpruce>();
             prefabs.Add(form, prefab);
         }
-        var instance = Object.Instantiate(prefab, parent, false);
+        return prefab;
+    }
+
+    public static WoodlandSpruce Create(string id, string form, Transform parent)
+    {
+        var instance = Object.Instantiate(Prefab(form), parent, false);
         // The same per-tree yaw as the mature forms, so a tree keeps its facing as it grows.
         float turn = ((WoodlandSpruce.Variation(id) >> 8) & 255) / 255f;
         instance.transform.localRotation = Quaternion.Euler(0, turn * 360f, 0);

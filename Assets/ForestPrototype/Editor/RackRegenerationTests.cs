@@ -1,0 +1,531 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+using Object = UnityEngine.Object;
+using Cut = RackUndergrowthSites.Cut;
+using Kind = RackUndergrowthSites.Kind;
+using Seedling = RackFloorCues.Seedling;
+using Site = RackUndergrowthSites.Site;
+using Trunk = RackUndergrowthSites.Trunk;
+
+// What the walk reads from the snapshot's "regeneration" member and how it draws the forest floor
+// from it. The two fixtures are synthetic snapshots with Management's exact field names: a sunlit
+// gap at one end of the rack, closed canopy at the other, and one of every odd case.
+public sealed class RackRegenerationTests
+{
+    const string Fixtures = "Assets/ForestPrototype/Editor/Fixtures/";
+    static readonly string[] Planted = { "SessileOak", "EuropeanBeech", "SitkaSpruce", "ScotsPine", "DownyBirch", "CommonAlder" };
+
+    static JObject Load(string name) => JObject.Parse(File.ReadAllText(Fixtures + name + ".json"));
+    static JObject Floor() => Load("RackFloorFixture");
+    static JToken CellOf(JObject snapshot, int column, int row) =>
+        snapshot["regeneration"]["cells"].First(c => (int)c["column"] == column && (int)c["row"] == row);
+    static RackRegeneration Read(JObject snapshot) => RackRegeneration.Read(snapshot["regeneration"]);
+    static RackRegeneration.Cell At(RackRegeneration report, int column, int row) =>
+        report.Cells.Single(c => c.Column == column && c.Row == row);
+
+    HashSet<GameObject> before;
+
+    [SetUp] public void Open() => before = new HashSet<GameObject>(Object.FindObjectsByType<GameObject>());
+
+    [TearDown] public void Close()
+    {
+        foreach (var made in Object.FindObjectsByType<GameObject>())
+            if (made && !before.Contains(made) && !made.transform.parent) Object.DestroyImmediate(made);
+    }
+
+    // ---- Reading ----
+
+    [Test]
+    public void TheFixtureHasTheLiveShapeAndEveryCase()
+    {
+        var data = Floor();
+        Assert.That(((JObject)data["regeneration"]).Properties().Select(p => p.Name), Is.EqualTo(new[] { "gridCellM", "cells", "naturalPlants" }));
+        foreach (JObject cell in data["regeneration"]["cells"])
+        {
+            Assert.That(cell.Properties().Select(p => p.Name), Is.EqualTo(new[] { "column", "row", "centreXM", "centreZM", "light", "bramble", "bracken", "bands" }));
+            if (cell["bands"] is JArray bands)
+                foreach (JObject band in bands)
+                    Assert.That(band.Properties().Select(p => p.Name), Is.EqualTo(new[] { "speciesId", "heightM", "establishYear", "originYear",
+                        "abundance", "represented", "expectedBrowsedFraction", "browseAssessmentYear" }));
+        }
+        foreach (JObject plant in data["regeneration"]["naturalPlants"])
+            Assert.That(plant.Properties().Select(p => p.Name), Is.EqualTo(new[] { "id", "speciesId", "rackIndex", "inBuffer", "xM", "zM", "heightM", "establishYear" }));
+
+        var report = Read(data);
+        Assert.That(report.CellM, Is.EqualTo(2.5f));
+        Assert.That(report.Cells.Count, Is.EqualTo(128));
+        Assert.That(report.Odd + report.Unknown, Is.Zero);
+        Assert.That(report.Cells.SelectMany(c => c.Bands).Select(b => b.Species).Distinct(), Is.EquivalentTo(new[] { "sitka-spruce", "sessile-oak", "beech" }));
+        Assert.That(report.Plants.Select(p => p.Species).Distinct(), Is.EquivalentTo(new[] { "scots-pine", "downy-birch", "common-alder" }));
+        Assert.That(data["plantedSaplings"].Select(p => (string)p["species"]), Is.EquivalentTo(Planted));
+        Assert.That(Load("RackLegacyFixture").ContainsKey("regeneration"), Is.False);
+    }
+
+    [Test]
+    public void EveryValueIsReadAsSent()
+    {
+        var report = Read(Floor());
+        var cell = At(report, 4, 3);
+        Assert.That((cell.Centre.x, cell.Centre.y), Is.EqualTo((11.25f, 8.75f)));
+        Assert.That((cell.Light, cell.Bramble, cell.Bracken), Is.EqualTo(((float?)1f, (float?).15f, (float?).2f)));
+        var band = cell.Bands[0];
+        Assert.That((band.Species, band.HeightM, band.EstablishYear, band.OriginYear, band.Abundance, band.Represented),
+            Is.EqualTo(("sitka-spruce", 1.24f, 2, 2, .11f, true)));
+        Assert.That(At(report, 2, 11).Bands.Single().Represented, Is.False);
+        var plant = report.Plants.Single(p => p.Id == "BA-0003");
+        Assert.That((plant.Species, plant.X, plant.Z, plant.HeightM), Is.EqualTo(("common-alder", 12.6f, 13.6f, 1.3f)));
+        Assert.That(report.At(11.2f, 8.8f), Is.SameAs(cell));
+        Assert.That(report.At(-1, 5), Is.Null);
+    }
+
+    [Test]
+    public void NullIsNoValueAndNeverZero()
+    {
+        var report = Read(Floor());
+        var nothing = At(report, 0, 15);
+        Assert.That((nothing.Bramble, nothing.Bracken), Is.EqualTo(((float?)null, (float?)null)));
+        Assert.That(nothing.Bands, Is.Empty);
+        Assert.That(nothing.Light, Is.Not.Null);
+        Assert.That(At(report, 0, 14).Bramble, Is.EqualTo(0f));
+        var half = At(report, 7, 8);
+        Assert.That((half.Bramble, half.Bracken), Is.EqualTo(((float?)0f, (float?)null)));
+
+        // Everything that may be null at once: light alone still finds its cells.
+        var data = Floor();
+        data["regeneration"]["gridCellM"] = null;
+        data["regeneration"]["naturalPlants"] = null;
+        foreach (var cell in data["regeneration"]["cells"]) cell["bramble"] = cell["bracken"] = cell["bands"] = null;
+        var light = Read(data);
+        Assert.That((light.Odd, light.Plants.Count, light.CellM), Is.EqualTo((0, 0, 2.5f)));
+        Assert.That(light.Brightness(11.25f, 8.75f).tone, Is.EqualTo(1).Within(.001f));
+    }
+
+    // The wire names are camelCase. A name in another case is another field, so it brings nothing.
+    [TestCase("light", "Light")]
+    [TestCase("bramble", "Bramble")]
+    [TestCase("bracken", "Bracken")]
+    [TestCase("column", "Column")]
+    [TestCase("centreXM", "centreXm")]
+    [TestCase("bands", "Bands")]
+    public void NamesAreReadWithTheirExactCasing(string name, string other)
+    {
+        var data = Floor();
+        var cell = (JObject)CellOf(data, 3, 3);
+        cell[other] = cell[name].DeepClone();
+        cell.Remove(name);
+        var report = Read(data);
+        var read = report.Cells.SingleOrDefault(c => c.Column == 3 && c.Row == 3);
+        Assert.That(name switch {
+            "light" => read.Light == null,
+            "bramble" => read.Bramble == null,
+            "bracken" => read.Bracken == null,
+            "bands" => read.Bands.Count == 0,
+            _ => read == null && report.Odd == 1
+        }, Is.True);
+    }
+
+    [Test]
+    public void WithoutTheMemberNothingIsReadOrLogged()
+    {
+        Assert.That(Read(Load("RackLegacyFixture")), Is.Null);
+        var data = Floor();
+        data["regeneration"] = null;
+        Assert.That(Read(data), Is.Null);
+        LogAssert.NoUnexpectedReceived();
+    }
+
+    [TestCase("5")]
+    [TestCase("'soon'")]
+    [TestCase("[]")]
+    [TestCase("{}")]
+    [TestCase("{cells:null}")]
+    [TestCase("{cells:{}}")]
+    public void AMemberThatCannotBeReadIsIgnoredWithOneLogLine(string json)
+    {
+        LogAssert.Expect(LogType.Log, new Regex("^CCF_RACK_REGENERATION ignored"));
+        Assert.That(RackRegeneration.Read(JToken.Parse(json)), Is.Null);
+        LogAssert.NoUnexpectedReceived();
+    }
+
+    [TestCase("cells", "5")]
+    [TestCase("cells", "{column:1.5,row:0,centreXM:0,centreZM:0,light:0}")]
+    [TestCase("cells", "{column:3,row:3,centreXM:8.75,centreZM:8.75,light:0}")]      // the same cell twice
+    [TestCase("cells", "{column:99999999999999999999999,row:0,centreXM:0,centreZM:0,light:0}")]
+    [TestCase("cells", "{column:90,row:0,centreXM:1e300,centreZM:0,light:0}")]
+    [TestCase("bands", "null")]
+    [TestCase("bands", "{speciesId:'beech',heightM:-1,establishYear:1,originYear:1,abundance:.1,represented:true}")]
+    [TestCase("bands", "{speciesId:'beech',heightM:'1',establishYear:1,originYear:1,abundance:.1,represented:true}")]
+    [TestCase("bands", "{speciesId:'beech',heightM:1,establishYear:1,originYear:1,abundance:NaN,represented:true}")]
+    [TestCase("bands", "{speciesId:'beech',heightM:1,establishYear:1,originYear:1,abundance:.1,represented:null}")]
+    [TestCase("bands", "{speciesId:'beech',heightM:1,establishYear:1,originYear:1,abundance:.1}")]
+    [TestCase("naturalPlants", "{id:'x',speciesId:'scots-pine',xM:1,zM:null,heightM:1}")]
+    [TestCase("naturalPlants", "{id:'SP-0001',speciesId:'scots-pine',xM:1,zM:1,heightM:1}")]                 // the same plant twice
+    [TestCase("naturalPlants", "{id:' ',speciesId:'scots-pine',xM:1,zM:1,heightM:1}")]
+    public void AnOddItemIsLeftOutAndTheRestStays(string list, string item)
+    {
+        var whole = Read(Floor());
+        var data = Floor();
+        var target = list == "bands" ? CellOf(data, 3, 3)["bands"] : data["regeneration"][list];
+        ((JArray)target).Add(JToken.Parse(item));
+        var report = Read(data);
+        Assert.That(report.Odd, Is.EqualTo(1));
+        Assert.That((report.Cells.Count, report.Plants.Count, report.Cells.Sum(c => c.Bands.Count)),
+            Is.EqualTo((whole.Cells.Count, whole.Plants.Count, whole.Cells.Sum(c => c.Bands.Count))));
+    }
+
+    [TestCase("light", "1.5")]
+    [TestCase("bramble", "-.1")]
+    [TestCase("bracken", "'much'")]
+    [TestCase("bands", "7")]
+    public void AnOddValueLosesOnlyItself(string name, string json)
+    {
+        var data = Floor();
+        CellOf(data, 3, 3)[name] = JToken.Parse(json);
+        var report = Read(data);
+        var cell = At(report, 3, 3);
+        Assert.That(report.Odd, Is.EqualTo(1));
+        Assert.That((cell.Light == null, cell.Bramble == null, cell.Bracken == null, cell.Bands.Count == 0),
+            Is.EqualTo((name == "light", name == "bramble", name == "bracken", name == "bands")));
+    }
+
+    [Test]
+    public void LaterFieldsAndSpeciesAreTolerated()
+    {
+        var data = Floor();
+        data["regeneration"]["surface"] = "moss";
+        CellOf(data, 3, 3)["flush"] = new JObject();
+        ((JArray)CellOf(data, 3, 3)["bands"]).Add(JObject.Parse("{speciesId:'rowan',heightM:1,establishYear:1,originYear:1,abundance:.1,represented:true}"));
+        ((JArray)data["regeneration"]["naturalPlants"]).Add(JObject.Parse("{id:'R1',speciesId:'rowan',xM:1,zM:1,heightM:1}"));
+        var report = Read(data);
+        Assert.That((report.Unknown, report.Odd, report.Plants.Count), Is.EqualTo((2, 0, Read(Floor()).Plants.Count)));
+    }
+
+    // ---- The floor drawn from it ----
+
+    sealed class Stand
+    {
+        public Rect area;
+        public List<Trunk> trunks;
+        public List<Cut> cuts;
+        public RackRelief relief;
+        public RackRegeneration report;
+        public List<Seedling> seedlings;
+        public List<Site> undergrowth;
+        public IEnumerable<Seedling> Bands => seedlings.Where(s => !s.own);
+    }
+
+    // The fixture's floor, with the same relief, stems and stumps as the walk.
+    static Stand Grow(JObject data)
+    {
+        var bounds = data["stand"]["bounds"];
+        var s = new Stand { area = Rect.MinMaxRect((float)bounds["minXM"], (float)bounds["minZM"], (float)bounds["maxXM"], (float)bounds["maxZM"]) };
+        s.trunks = data["trees"].Select(t => new Trunk(new Vector3((float)t["xM"], 0, (float)t["zM"]), (float)t["dbhCm"],
+            (float)t["crownRadiusM"], (bool)t["isLiving"], true)).ToList();
+        s.cuts = data["stumps"].Select(t => new Cut(new Vector3((float)t["xM"], 0, (float)t["zM"]), (float)t["dbhCm"], 6)).ToList();
+        var ground = new GameObject("test floor").transform;
+        ground.position = new Vector3(s.area.center.x, -.5f, s.area.center.y);
+        ground.localScale = new Vector3(s.area.width, 1, s.area.height);
+        s.relief = new RackRelief(ground, s.trunks.Select(t => (t.position, t.dbh)).ToList(),
+            Resources.Load<GameObject>("Woodland/ForestFloor").GetComponent<WoodlandFloor>().relief, RackSaplings.Feet(data["plantedSaplings"]));
+        foreach (var sapling in data["plantedSaplings"])
+            s.relief.SaplingBases.Add((new Vector3((float)sapling["xM"], 0, (float)sapling["zM"]), true));
+        s.report = Read(data);
+        if (s.report == null) return s;
+        s.seedlings = RackFloorCues.Seedlings("MA-A", s.area, s.relief, s.trunks, s.cuts, s.report);
+        s.undergrowth = RackFloorCues.Undergrowth("MA-A", s.area, s.relief, s.trunks, s.cuts, s.seedlings, s.report);
+        return s;
+    }
+
+    static float Flat(Vector3 a, Vector2 b) => new Vector2(a.x - b.x, a.z - b.y).magnitude;
+    static uint Layout(Stand s) => RackUndergrowth.Layout(s.undergrowth, s.seedlings.ConvertAll(p => RackFloorCues.Stand(p, s.relief)));
+
+    [Test]
+    public void EveryRepresentedBandStandsInItsOwnCellAtTheEnginesHeight()
+    {
+        var s = Grow(Floor());
+        int bands = 0;
+        foreach (var cell in s.report.Cells)
+        {
+            var here = s.Bands.Where(p => s.report.At(p.position.x, p.position.y) == cell).ToList();
+            var represented = cell.Bands.Where(b => b.Represented).ToList();
+            Assert.That(here.Select(p => p.species).Distinct(), Is.EquivalentTo(represented.Select(b => b.Species).Distinct()));
+            Assert.That(here.Count, Is.LessThanOrEqualTo(RackFloorCues.MostPerCell));
+            foreach (var band in represented)
+            {
+                bands++;
+                Assert.That(here.Any(p => p.species == band.Species && p.height == band.HeightM), Is.True, "the engine's height is shown");
+            }
+            foreach (var plant in here)
+                Assert.That(represented.Any(b => b.Species == plant.species && plant.height <= b.HeightM && plant.height >= .77f * b.HeightM), Is.True);
+        }
+        Assert.That(bands, Is.GreaterThan(20));
+    }
+
+    [Test]
+    public void TheEnginesTinyRemainderIsNotShownAsAGroup()
+    {
+        var s = Grow(Floor());
+        Assert.That(At(s.report, 2, 11).Bands, Has.Count.EqualTo(1));
+        Assert.That(s.Bands.Where(p => s.report.At(p.position.x, p.position.y) == At(s.report, 2, 11)), Is.Empty);
+        // Beside a real band, only the real one stands.
+        Assert.That(s.Bands.Where(p => s.report.At(p.position.x, p.position.y) == At(s.report, 5, 11)).Select(p => p.species).Distinct(),
+            Is.EqualTo(new[] { "sitka-spruce" }));
+    }
+
+    [Test]
+    public void NaturalPineBirchAndAlderStandExactlyWhereTheEngineHasThem()
+    {
+        var data = Floor();
+        ((JArray)data["regeneration"]["naturalPlants"]).Add(JObject.Parse("{id:'far',speciesId:'scots-pine',xM:900,zM:1,heightM:1}"));
+        var s = Grow(data);
+        var own = s.seedlings.Where(p => p.own).Select(p => (p.species, p.position.x, p.position.y, p.height));
+        Assert.That(own, Is.EquivalentTo(s.report.Plants.Where(p => p.Id != "far").Select(p => (p.Species, p.X, p.Z, p.HeightM))));
+    }
+
+    [Test]
+    public void MoreAbundanceNeverShowsFewerPlantsAndNeverACount()
+    {
+        int last = 0;
+        for (float abundance = .0025f; abundance < 2; abundance *= 1.3f)
+        {
+            int shown = RackFloorCues.Shown(abundance, 2.5f);
+            Assert.That(shown, Is.GreaterThanOrEqualTo(last).And.InRange(1, RackFloorCues.MostPerBand));
+            last = shown;
+        }
+        Assert.That(last, Is.EqualTo(RackFloorCues.MostPerBand));
+        // The same abundance per square metre looks the same on a coarser grid.
+        Assert.That(RackFloorCues.Shown(.04f, 5), Is.EqualTo(RackFloorCues.Shown(.01f, 2.5f)));
+    }
+
+    [Test]
+    public void TheSameReportAlwaysGivesTheSameFloor()
+    {
+        var first = Grow(Floor());
+        Assert.That(Layout(Grow(Floor())), Is.EqualTo(Layout(first)));
+
+        // Neither the order of the lists nor a change in one cell moves a seedling elsewhere.
+        var data = Floor();
+        data["regeneration"]["cells"] = new JArray(data["regeneration"]["cells"].Reverse());
+        ((JArray)CellOf(data, 3, 2)["bands"]).Clear();
+        var other = Grow(data);
+        var changed = At(other.report, 3, 2);
+        Assert.That(other.Bands.Select(p => (p.position, p.height, p.yaw)), Is.EquivalentTo(first.Bands
+            .Where(p => other.report.At(p.position.x, p.position.y) != changed).Select(p => (p.position, p.height, p.yaw))));
+        Assert.That(other.seedlings.Count, Is.LessThan(first.seedlings.Count));
+    }
+
+    [Test]
+    public void SeedlingsKeepClearOfTrunksStumpsSheltersAndWheelMarks()
+    {
+        var data = Floor();
+        // The same young growth in every cell, under the crowns and on the worn rack as well.
+        foreach (var cell in data["regeneration"]["cells"]) cell["bands"] = CellOf(data, 3, 3)["bands"].DeepClone();
+        var s = Grow(data);
+        Assert.That(s.Bands.Count(), Is.GreaterThan(600));
+        foreach (var plant in s.Bands)
+        {
+            foreach (var trunk in s.trunks) Assert.That(Flat(trunk.position, plant.position), Is.GreaterThan(trunk.dbh * .0075f + .2f));
+            foreach (var cut in s.cuts) Assert.That(Flat(cut.position, plant.position), Is.GreaterThan(cut.dbh * .0125f));
+            foreach (var (position, _) in s.relief.SaplingBases) Assert.That(Flat(position, plant.position), Is.GreaterThan(.3f));
+            float track = s.relief.Distance(plant.position.x, plant.position.y);
+            Assert.That(track is >= 0 or <= -1.1f, Is.True, "never on a wheel mark");
+            var site = RackFloorCues.Stand(plant, s.relief);
+            Assert.That(site.position.y - site.Skirt, Is.LessThan(s.relief.Height(plant.position.x, plant.position.y)), "rooted");
+            Assert.That(s.relief.Height(plant.position.x, plant.position.y) - site.position.y, Is.LessThan(.05f), "and not buried");
+        }
+    }
+
+    [Test]
+    public void BrambleAndBrackenStandOnlyWhereTheEngineHasThem()
+    {
+        var s = Grow(Floor());
+        foreach (bool bramble in new[] { true, false })
+        {
+            var here = s.undergrowth.Where(p => p.kind == Kind.BrambleArch == bramble).ToList();
+            Assert.That(here, Is.Not.Empty);
+            foreach (var clump in here)
+            {
+                var cell = s.report.At(clump.position.x, clump.position.z);
+                Assert.That(bramble ? cell.Bramble : cell.Bracken, Is.GreaterThan(0));
+            }
+            // The western cells have seven times the bramble of the eastern ones, and the other way round.
+            int west = here.Count(p => p.position.x < 7.5f), east = here.Count(p => p.position.x > 12.5f);
+            Assert.That(bramble ? west : east, Is.GreaterThan(2 * (bramble ? east : west)));
+        }
+        Assert.That(s.undergrowth.All(p => p.kind is Kind.BrambleArch or Kind.BrackenRise or Kind.BrackenSpread), Is.True);
+    }
+
+    [Test]
+    public void DecorationNeverContradictsTheReport()
+    {
+        var data = Floor();
+        // Open the closed end too, so that the decoration wants to grow there.
+        data["trees"] = new JArray(data["trees"].Where(t => (float)t["xM"] > 20 || (float)t["zM"] < 17 || (float)t["xM"] < 4));
+        foreach (var cell in data["regeneration"]["cells"]) cell["bramble"] = cell["bracken"] = 0;
+        foreach (int row in new[] { 13, 14, 15 })
+        for (int column = 3; column < 6; column++)
+        {
+            CellOf(data, column, row)["bracken"] = null;                  // No value: ferns and bracken may stay
+        }
+        var s = Grow(data);
+        var crowns = s.trunks.Select(t => (t.position, t.crown));
+        var decoration = RackUndergrowthSites.Understorey("MA-A", s.area, s.relief, new RackCanopy(s.area, crowns), s.trunks, s.cuts);
+        bool Reported(Site p) => s.report.At(p.position.x, p.position.z) != null;
+        Assert.That(decoration.Count(p => Reported(p) && p.kind == Kind.BrambleArch), Is.GreaterThan(3));
+
+        var kept = decoration.Where(p => !RackFloorCues.Contradicts(p, s.report)).ToList();
+        Assert.That(s.undergrowth, Is.Empty);
+        Assert.That(kept.Count(p => Reported(p) && p.kind == Kind.BrambleArch), Is.Zero);
+        var ferns = kept.Where(Reported).ToList();
+        Assert.That(ferns, Is.Not.Empty);
+        foreach (var fern in ferns) Assert.That(s.report.At(fern.position.x, fern.position.z).Bracken, Is.Null);
+        // Ground the engine did not report keeps the look it had.
+        Assert.That(kept.Where(p => p.position.x > 21), Is.EquivalentTo(decoration.Where(p => p.position.x > 21)));
+    }
+
+    [Test]
+    public void UndergrowthLeavesSeedlingsAndSheltersInView()
+    {
+        var s = Grow(Floor());
+        foreach (var clump in s.undergrowth)
+        {
+            foreach (var plant in s.seedlings)
+                Assert.That(Flat(clump.position, plant.position), Is.GreaterThan(plant.height > .9f ? .14f : .14f + .6f * clump.Reach));
+            foreach (var (position, _) in s.relief.SaplingBases)
+                Assert.That(Flat(position, new Vector2(clump.position.x, clump.position.z)), Is.GreaterThan(.3f + .74f * clump.Reach));
+        }
+    }
+
+    [Test]
+    public void AFullFloorStaysWithinItsLimits()
+    {
+        var data = Floor();
+        var cells = (JArray)data["regeneration"]["cells"];
+        var full = CellOf(data, 3, 3);
+        cells.Clear();
+        for (int row = 0; row < 16; row++)
+        for (int column = 0; column < 16; column++)
+        {
+            var cell = (JObject)full.DeepClone();
+            cell.Merge(JObject.FromObject(new { column, row, centreXM = 2.5 * column + 1.25, centreZM = 2.5 * row + 1.25, bramble = 1, bracken = 1 }));
+            var bands = (JArray)cell["bands"];
+            bands.Clear();
+            foreach (string species in new[] { "sitka-spruce", "sessile-oak", "beech" })
+                for (int year = 1; year <= 4; year++)
+                    bands.Add(JObject.FromObject(new { speciesId = species, heightM = .3 * year, establishYear = year, originYear = year, abundance = .37, represented = true }));
+            cells.Add(JToken.Parse(cell.ToString()));  // Numbers as they come off the wire.
+        }
+        var s = Grow(data);
+        Assert.That(s.Bands.Count(), Is.EqualTo(RackFloorCues.MostSeedlings));
+        Assert.That(s.seedlings.Count(p => p.own), Is.EqualTo(s.report.Plants.Count), "the engine's own places are never cut");
+        Assert.That(s.undergrowth.Count, Is.LessThanOrEqualTo(RackUndergrowthSites.MostPlants));
+    }
+
+    [Test]
+    public void ClosedCanopyIsDarkerThanTheGapAndUnreportedGroundIsLeftAlone()
+    {
+        var report = Read(Floor());
+        var gap = report.Brightness(10, 8.75f);
+        var closed = report.Brightness(10, 30);
+        Assert.That((gap.known, closed.known), Is.EqualTo((1f, 1f)));
+        Assert.That(gap.tone, Is.GreaterThan(.9f));
+        Assert.That(closed.tone, Is.LessThan(.2f));
+        // It fades over the last half cell and is gone beyond the walked rack.
+        Assert.That(report.Brightness(20, 30).known, Is.EqualTo(.5f).Within(.001f));
+        Assert.That(report.Brightness(21.3f, 30).known, Is.Zero);
+        float last = 0;
+        for (float light = 0; light <= 1; light += .05f)
+        {
+            Assert.That(RackRegeneration.Tone(light), Is.GreaterThanOrEqualTo(last).And.InRange(0, 1));
+            last = RackRegeneration.Tone(light);
+        }
+    }
+
+    [Test]
+    public void ACellWithoutALightValueIsNotDark()
+    {
+        var data = Floor();
+        foreach (var cell in data["regeneration"]["cells"]) cell["light"] = null;
+        Assert.That(Read(data).Brightness(10, 30).known, Is.Zero);
+    }
+
+    // ---- Planted saplings ----
+
+    [Test]
+    public void AllSixPlantedSpeciesStandWithTheirOwnShelters()
+    {
+        var data = Floor();
+        ((JArray)data["plantedSaplings"]).Add(JObject.Parse("{id:'PJ9',species:'rowan',xM:8,zM:8,heightM:1,hasShelter:false,shelterActive:false}"));
+        var s = Grow(data);
+        s.relief.SaplingBases.Clear();
+        LogAssert.Expect(LogType.Log, new Regex("CCF_BRIDGE_SAPLINGS CommonAlder=1 DownyBirch=1 EuropeanBeech=1 ScotsPine=1 SessileOak=1 SitkaSpruce=1 active=4 expired=1 skipped=1"));
+        RackSaplings.Plant(data["plantedSaplings"], s.relief);
+        var parent = GameObject.Find("Planted saplings").transform;
+        Assert.That(s.relief.SaplingBases.Count, Is.EqualTo(6));
+        foreach (var item in data["plantedSaplings"].Take(6))
+        {
+            var plant = parent.Find("Planted sapling " + item["id"]);
+            Assert.That(plant, Is.Not.Null, (string)item["species"]);
+            var bounds = plant.GetComponentsInChildren<Renderer>().Select(r => r.bounds).Aggregate((a, b) => { a.Encapsulate(b); return a; });
+            Assert.That(bounds.size.y, Is.EqualTo((float)item["heightM"]).Within(.01f));
+            Assert.That(parent.Find("Tree shelter " + item["id"]) != null, Is.EqualTo((bool)item["hasShelter"]));
+        }
+        Assert.That(parent.GetComponentsInChildren<Collider>().Where(c => c.enabled), Is.Empty);
+    }
+
+    [Test]
+    public void PlantedNamesAndEngineIdsMeetInOneTable()
+    {
+        Assert.That(Planted.Select(RackSaplings.EngineId), Is.EqualTo(new[] { "sessile-oak", "beech", "sitka-spruce", "scots-pine", "downy-birch", "common-alder" }));
+        foreach (string id in Planted.Select(RackSaplings.EngineId))
+        {
+            var look = RackYoungForms.Sapling(id).Value;
+            Assert.That(look.standIn, Is.EqualTo(id is "scots-pine" or "downy-birch" or "common-alder"));
+            Assert.That(look.model, Is.EqualTo(look.kind.ToString()));
+        }
+        // Each list has its own names. An engine ID is not a planted name.
+        Assert.That(RackSaplings.EngineId("beech"), Is.Null);
+        Assert.That(RackYoungForms.Sapling("EuropeanBeech"), Is.Null);
+    }
+
+    // ---- The whole layer ----
+
+    // One planting makes one drawer without colliders, stems or child objects, and says so once.
+    [Test]
+    public void TheFloorIsOneDrawerWithNothingToAimAtOrWalkInto()
+    {
+        var data = Floor();
+        var s = Grow(data);
+        LogAssert.Expect(LogType.Log, new Regex(@"^CCF_RACK_REGENERATION cells=128 cellM=2\.5 bands=\d+ remainders=2 seedlings=\d+ natural=7 bramble=\d+ bracken=\d+ unknown=0 odd=0"));
+        RackUndergrowth.Plant(data, s.area, s.relief, s.trunks, false, s.report);
+        var view = Object.FindObjectsByType<RackUndergrowth>().Single();
+        Assert.That(view.transform.childCount, Is.Zero);
+        Assert.That(view.GetComponentsInChildren<Collider>(true), Is.Empty);
+    }
+
+    [Test]
+    public void SaplingModelsMatchTheirMeasuredShapeAndCanBeInstanced()
+    {
+        foreach (var kind in new[] { Kind.SitkaSapling, Kind.OakSapling, Kind.BeechSapling })
+        {
+            var tree = RackYoungForms.Prefab(kind.ToString());
+            Assert.That(tree.parts, Has.Length.EqualTo(2));
+            var site = new Site(kind, Vector3.zero, Quaternion.identity, 1, Vector4.one);
+            Assert.That(tree.parts.Max(p => Mathf.Max(p.bounds.extents.x, p.bounds.extents.z)), Is.EqualTo(site.Reach).Within(.25f * site.Reach), kind + " reach");
+            Assert.That(-tree.parts.Min(p => p.bounds.min.y), Is.EqualTo(site.Skirt).Within(.004f), kind + " skirt");
+            Assert.That(tree.parts.Max(p => p.bounds.max.y), Is.EqualTo(tree.sourceHeight).Within(.02f * tree.sourceHeight), kind + " height");
+            foreach (var part in tree.parts)
+            {
+                Assert.That(part.sharedMaterial.enableInstancing, Is.True);
+                Assert.That(part.transform.localToWorldMatrix, Is.EqualTo(Matrix4x4.identity), "drawn without its own transform");
+            }
+        }
+    }
+}

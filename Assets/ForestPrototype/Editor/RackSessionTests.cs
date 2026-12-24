@@ -469,6 +469,34 @@ public sealed class RackSessionTests
         else Assert.That(rivals, Is.Null);
     }
 
+    // The forest floor is planted once. Later readings of the same rack, for ranks after a mark or to
+    // catch up with a stale fence, must not plant a second one, even when they carry another report.
+    [TestCase(false)]
+    [TestCase(true)]
+    public void LaterReadingsNeverPlantTheFloorAgain(bool stale)
+    {
+        var bridge = new Bridge { Echo = !stale, Stale = stale };
+        bridge.Data["regeneration"] = JObject.Parse("{gridCellM:2.5,cells:[],naturalPlants:null}");
+        bridge.Later = (JObject)bridge.Data.DeepClone();
+        bridge.Later["regeneration"] = JObject.Parse("{cells:'odd'}");
+        bridge.Release.SetResult(true);
+        var planted = new List<JToken>();
+        IEnumerator<float> Watch(JObject data)
+        {
+            planted.Add(data["regeneration"]);
+            yield break;
+        }
+        Run(bridge, async session =>
+        {
+            session.Propose("A", "CropTree");
+            await WaitFor(() => !session.Sending && bridge.Calls.Count(c => c == "GET rack-snapshot") >= 2);
+            session.RequestRivals();
+            await Task.Delay(50);
+        }, plant: _ => Watch);
+        Assert.That(planted.Count, Is.EqualTo(1));
+        Assert.That((float)planted[0]["gridCellM"], Is.EqualTo(2.5f));
+    }
+
     [Test]
     public void StaleFenceRefreshIsSeparateFromGestureConfirmation()
     {

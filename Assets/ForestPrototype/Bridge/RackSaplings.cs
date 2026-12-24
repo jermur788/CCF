@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -17,6 +18,18 @@ internal static class RackSaplings
     const float TubeHeightM = 1.2f;  // The shelter is a fixed product size.
     const float TubeRadiusM = .05f;  // Just inside the 0.11 m tube wall.
     const float ShelterFootM = .102f;  // How far the tube and its stake reach from the stem.
+
+    // Management names planted species in its own way here. Everywhere else it sends engine IDs.
+    internal static string EngineId(string plantedSpecies) => plantedSpecies switch
+    {
+        "SessileOak" => "sessile-oak",
+        "EuropeanBeech" => "beech",
+        "SitkaSpruce" => "sitka-spruce",
+        "ScotsPine" => "scots-pine",
+        "DownyBirch" => "downy-birch",
+        "CommonAlder" => "common-alder",
+        _ => null
+    };
 
     // Where the floor must be level, so a sapling and its shelter stand in it evenly.
     public static List<(Vector3 position, float radius)> Feet(JToken list)
@@ -36,14 +49,13 @@ internal static class RackSaplings
         if (saplings.Count == 0) return;
 
         // The same young models as natural regeneration (RackYoungForms).
-        var oak = Resources.Load<GameObject>("YoungTrees/OakSapling");
-        var beech = Resources.Load<GameObject>("YoungTrees/BeechSapling");
         var activeShelter = Resources.Load<GameObject>("Woodland/ShelterActive");
         var expiredShelter = Resources.Load<GameObject>("YoungTrees/ShelterWeathered");
-        if (!oak || !beech || !activeShelter || !expiredShelter) throw new InvalidOperationException("Sapling art is missing");
+        if (!activeShelter || !expiredShelter) throw new InvalidOperationException("Sapling art is missing");
 
         var parent = new GameObject("Planted saplings").transform;
-        int oaks = 0, beeches = 0, active = 0, expired = 0, skipped = 0;
+        var shownOf = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        int active = 0, expired = 0, skipped = 0;
         foreach (JToken token in saplings)
         {
             if (!(token is JObject item)) throw new FormatException();
@@ -51,8 +63,7 @@ internal static class RackSaplings
             float x = RackStand.Number(item, "xM"), z = RackStand.Number(item, "zM"), height = RackStand.Number(item, "heightM");
             bool hasShelter = RackStand.Flag(item, "hasShelter"), shelterActive = RackStand.Flag(item, "shelterActive");
             if (id.Length > 256 || height <= 0 || (shelterActive && !hasShelter)) throw new FormatException();
-            GameObject model = species == "SessileOak" ? oak : species == "EuropeanBeech" ? beech : null;
-            if (model == null)
+            if (RackYoungForms.Sapling(EngineId(species)) is not { } look)
             {
                 // A later Management may plant other species. Draw only what this build knows.
                 skipped++;
@@ -62,7 +73,7 @@ internal static class RackSaplings
             float ground = relief.Height(x, z);
             float yaw = Mathf.Repeat(x * 139f + z * 71f, 360f);
             float shown = Mathf.Clamp(height, LowestShownM, TallestShownM);
-            var sapling = Object.Instantiate(model, parent);
+            var sapling = Object.Instantiate(RackYoungForms.Prefab(look.model).gameObject, parent);
             sapling.name = "Planted sapling " + id;
             // The widest base (beech) flares to a 21 mm radius at 1.85 m.
             float radius = shown * .012f;
@@ -70,7 +81,10 @@ internal static class RackSaplings
             float sink = Mathf.Max(SinkM, drop + .002f);
             Fit(sapling, new Vector3(x, ground - sink, z), yaw, shown, shelterActive);
             relief.SaplingBases.Add((sapling.transform.position, hasShelter));
-            if (model == oak) oaks++; else beeches++;
+            shownOf[species] = shownOf.TryGetValue(species, out int count) ? count + 1 : 1;
+            if (look.standIn)
+                foreach (var part in sapling.GetComponentsInChildren<Renderer>())
+                    RackYoungForms.Tone(part, look.light, look.warmth);
 
             string shelter = "none";
             if (hasShelter)
@@ -88,9 +102,9 @@ internal static class RackSaplings
                 if (shelterActive) active++; else expired++;
             }
             Debug.Log(FormattableString.Invariant(
-                $"CCF_RACK_SAPLING id={id} species={species} x={x:F3} z={z:F3} ground={ground:F4} heightM={height:F3} shownM={shown:F3} shelter={shelter}"));
+                $"CCF_RACK_SAPLING id={id} species={species} x={x:F3} z={z:F3} ground={ground:F4} heightM={height:F3} shownM={shown:F3} shelter={shelter} standIn={look.standIn}"));
         }
-        Debug.Log($"CCF_BRIDGE_SAPLINGS oak={oaks} beech={beeches} active={active} expired={expired} skipped={skipped}");
+        Debug.Log($"CCF_BRIDGE_SAPLINGS {string.Join(" ", shownOf.Select(p => p.Key + "=" + p.Value))} active={active} expired={expired} skipped={skipped}");
     }
 
     // Scale the model to its height and stand its lowest point on the floor.
