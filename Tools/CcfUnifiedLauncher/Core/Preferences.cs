@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace Launcher;
@@ -5,13 +6,19 @@ namespace Launcher;
 public sealed class Preferences(string directory)
 {
     private readonly string file = Path.Combine(directory, "preferences.json");
+    private readonly string autoFellFile = Path.Combine(directory, "auto-fell.json");
     private const int Limit = 1024 * 1024;
-    private static readonly string[] Keys =
+    private const string AutoFell = "ccf-auto-fell-after-crop";
+    // Never add a name here. Launchers that players already have refuse all of preferences.json when it
+    // holds a name they don't know, then save over it. A new setting needs its own file, like AutoFell.
+    private static readonly string[] SharedKeys =
     [
         "ccf.multi.tutorial.v1", "ccf.multi.demo1.builder-unlock.v1",
-        "ccf-theme", "ccf-view-brightness", "ccf-inspect-contrast", "ccf-auto-fell-after-crop",
-        "ccf-encyclopedia-depth", "ccf-encyclopedia-seen"
+        "ccf-theme", "ccf-view-brightness", "ccf-inspect-contrast", "ccf-encyclopedia-depth", "ccf-encyclopedia-seen"
     ];
+    private static readonly string[] Keys = [.. SharedKeys, AutoFell];
+    // The default writes each quote as six characters, which could push a snapshot from the page over Limit.
+    private static readonly JsonSerializerOptions Compact = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private static Dictionary<string, string>? Decode(string json)
     {
@@ -25,28 +32,60 @@ public sealed class Preferences(string directory)
         catch (JsonException) { return null; }
     }
 
-    public Dictionary<string, string> Load()
+    private static Dictionary<string, string> Read(string path)
     {
         try
         {
-            if (new FileInfo(file).Length <= Limit) return Decode(File.ReadAllText(file)) ?? [];
+            if (new FileInfo(path).Length <= Limit) return Decode(File.ReadAllText(path)) ?? [];
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
         return [];
     }
 
-    public bool Store(SessionAddress address, string source, string json)
+    private static bool Write(string path, Dictionary<string, string> values)
     {
-        if (!address.IsPage(source) || Decode(json) == null) return false;
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(values, Compact);
+        if (json.Length > Limit) return false; // Read would refuse it.
         try
         {
-            File.WriteAllText(file + ".tmp", json);
-            File.Move(file + ".tmp", file, true);
+            File.WriteAllBytes(path + ".tmp", json);
+            File.Move(path + ".tmp", path, true);
             return true;
         }
         catch (IOException) { return false; }
         catch (UnauthorizedAccessException) { return false; }
+    }
+
+    private static bool Delete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+            return true;
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    public Dictionary<string, string> Load()
+    {
+        var values = Read(file);
+        // One test build kept AutoFell in preferences.json. Store always takes it out, so if it is there, it is the latest.
+        if (!values.ContainsKey(AutoFell) && Read(autoFellFile).TryGetValue(AutoFell, out var autoFell))
+            values[AutoFell] = autoFell;
+        return values;
+    }
+
+    public bool Store(SessionAddress address, string source, string json)
+    {
+        if (!address.IsPage(source) || Decode(json) is not { } values) return false;
+        // Write AutoFell first: stopping before the second write must not lose a value still held in preferences.json.
+        // Always try both, so trouble with one file can't block the other.
+        bool autoFellSaved = values.Remove(AutoFell, out var autoFell)
+            ? Write(autoFellFile, new() { [AutoFell] = autoFell })
+            : Delete(autoFellFile);
+        return Write(file, values) && autoFellSaved;
     }
 
     // Runs before the page reads its theme or tutorial. A Storage event only reaches OTHER
