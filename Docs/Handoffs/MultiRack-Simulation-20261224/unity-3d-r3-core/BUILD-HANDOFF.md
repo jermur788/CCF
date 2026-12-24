@@ -2,9 +2,43 @@
 
 Base: `5ad54f2b0ee4b6bca8e065a76cd1f3366a353893`. Branch: `feat/unity-3d-playtest-r3-core-tablet-20261224`. Local only: not pushed, not merged, no pull request, no Windows package.
 
-**Final code commit (tested): `794db42e69be6c7a9f377ba70901d86fb83780c5`** (Repair 1, below). The commit after it only changes this folder. The first build, which the review read, was `7ded0e089a2c30dae0228ed865fa7dc20ae6f6d2`; sections 1 to 6 and the later sections describe that build, corrected where Repair 1 changed it.
+**Final code commit (tested): `edcab5807478336d6bf2c3d226094198ae03c4b0`** (Repair 2, below). The commit after it only changes this folder. Repair 1 was `794db42e69be6c7a9f377ba70901d86fb83780c5`. The first build, which the review read, was `7ded0e089a2c30dae0228ed865fa7dc20ae6f6d2`; sections 1 to 6 and the later sections describe that build, corrected where Repair 1 changed it.
 
 Builder: Claude Opus 5.6 (high). Unity stays a display and marking client: candidates, ranked competitors, progress and approval all come from the engine through bridge contract 2. No scene, prefab, package, project setting or `Tools/` file changed.
+
+## Repair 2 (2026-12-24)
+
+The second review found one more fault: going back to the Woodland Map and returning to the same second-half step made the walk forget why a cleared tree was no use. The opening snapshot ranks only current Crop Trees, so Tree 42 was suggested again (12 became 13, the amber ring came back). Reproduced on the reviewed player (L06) before the fix, and by a test that fails when the new recall is switched off.
+
+**Fix.** The ranked competitor lists the engine has sent during a second-half walk are kept in one more small PlayerPrefs record (`CCF.RackWalk.RankedLists`, `RackRankMemory` in `RackHalf.cs`) and given back to the next walk of the same step. The lists are the engine's own IDs in its own order; Unity ranks nothing. Whether a competitor can be marked is always read from the current marks, so a freed competitor brings its tree back at once. The count, guide, floor rings and tablet still read the one shared list, `RackHalf.Suggested`. The saved starting marks (`CCF.RackWalk.HalfStart`) are unchanged.
+
+**What makes a remembered list stale.** A record is used only if all of these are exactly as when it was written; otherwise it is forgotten:
+
+- the woodland session (`fence.sessionId`): a new, loaded or restarted woodland gets a new one;
+- the rack (`rack.areaId`) and so its half, and the step (`objective.id`);
+- the engine's whole `fence.source` token: woodland content, year, annual revision, work revision and model versions.
+
+`planStateRevision` is left out on purpose. The engine ranks by the living trees' places and girths only (`PlayerCompetitionDiagnostics.Measure`), and marks do not enter into it. I checked every place in the 2D engine (`fdc07a39`) that changes a woodland: living trees change only in the annual step and in executed work, which move `annualRevision` and `workRevision`, or with a new session. If the token changes during an open walk, the lists seen before are dropped as well. **If a later engine version ranks by marks, `planStateRevision` must be added to `RackSession.RankIdentity`.**
+
+A list the engine sends on the current walk always replaces a remembered one. A missing, malformed or older record is ignored; so is any single list that is not plain text IDs, repeats a tree or names one that is not standing. The worst case is that a tree is suggested once more.
+
+**Checks on `edcab5807`**
+
+- Whole EditMode suite: **271 of 271 passed**, none skipped (255 + 16 new). 0 compiler errors, no new warning.
+- Mutants: 8 new ones, all caught by a named test and reverted: no recall, no source token, `planStateRevision` included, identity not checked, old list beating a new one, lists kept when the stand changes, odd lists accepted, record wiped by a walk that learned nothing. The 34 earlier ones were run again on this code: 34 caught.
+- Real walks on player L07, built from this commit, against the real 2D host, two launches each with the same saved preferences, exit 0, both walks returned, 0 exceptions:
+
+| Between the walks | Size | First walk, after clearing Tree 42 | Return |
+|---|---|---|---|
+| nothing (run twice) | 1280x720 | 0 of 12, no amber ring on Tree 42 | 0 of 12, no amber ring. The engine still suggests the tree |
+| nothing | 1920x1080 | 0 of 12, no amber ring | 0 of 12, no amber ring |
+| Tree 45 freed on the Woodland Map (run twice) | 1280x720 | 0 of 12, no amber ring | 0 of 13, the amber ring is back |
+| Tree 45 freed in the first walk, before leaving | 1280x720 | 0 of 12, no amber ring | 0 of 13, the amber ring is back |
+
+- One full second half at 1280x720 on the same player: 6 Crop Trees, 6 competitors, 1 Habitat Tree, tablet check, return. The Woodland Map's own check passed; exit 0, 0 exceptions.
+- Screenshot: `g-repair-2-return.jpg`. Top: the unchanged return, floor and tablet, with 12 suggested. Bottom: the return after freeing Tree 45, with 13, the ring on the floor and one more on the tablet. The tablet was zoomed out to the whole rack in the second run of the first and third row; at its opening zoom Tree 42 is below the frame.
+- Not covered by a unit test: the two lines in `RackStand` that recall and keep the lists; the real walks cover them. Not repeated: 1920x1080 for the two "freed" cases, frame times, look-only walk.
+- The opening one-tree walk does not use the memory. It is limited to the second-half step, as the review finding is.
 
 ## Repair 1 (2026-12-24)
 
@@ -26,7 +60,7 @@ The independent review (`REVIEW.md` on the review branch, commit `ce46260ff`) re
 
 **Notes.** The competitor card's "left-click a listed trunk" line shows only while a listed tree can be marked. The crown-radius fallback is described correctly in section 2 and in `RackRings.cs`.
 
-**Checks on `794db42e6`**
+**Checks on `794db42e6`** (Repair 1)
 
 - Whole EditMode suite: **255 of 255 passed**, none skipped (243 + 12 new). 0 compiler errors, no new warning.
 - Tests that changed meaning: `RackNoticeTests` no longer expects a hint to interrupt a confirmation. `RackRingTests` passes the suggested list to the ring plan instead of a flag on each tree.
@@ -132,7 +166,7 @@ No regression beyond run-to-run noise. One run of the previous build (L04, same 
 
 ## How to test in Unity
 
-1. Open the project in Unity 6000.6.0f1 with the starter art pack installed. Window > General > Test Runner > EditMode > Run All. Expect 255 passed.
+1. Open the project in Unity 6000.6.0f1 with the starter art pack installed. Window > General > Test Runner > EditMode > Run All. Expect 271 passed.
 2. Start a Scenario 1 walk from the Woodland Map with the second-half task. Raise the tablet (`T`), click a tree inside the dashed outline and lower it. The Crop step then shows amber dashed rings the size of the crowns, right down the half.
 3. Mark a Crop Tree (`C`, left-click). The message stays readable and the orange can comes up. Turn "Auto-switch to Fell after marking a Crop Tree" off in the Woodland Map's Settings & Controls and start the walk again: the blue can stays.
 4. Left-click the Crop Tree. Its ranked competitors are listed and ringed 1 to 5. Click again or press Esc to close.
