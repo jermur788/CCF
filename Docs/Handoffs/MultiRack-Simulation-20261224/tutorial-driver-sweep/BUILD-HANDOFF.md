@@ -4,7 +4,8 @@
 defect outside this task's files (D-1 below).** The tutorial unit suites have 0 failures. Needs independent review.
 
 - Branch: `feat/multi-2d-tutorial-driver-sweep-20261224`, from `ed600e95eef4aabe5f19d19e53cbd8db8a68bf4e`
-- Final code commit: `9e77607bf` (full SHA in `routing-ledger.jsonl`). Every count below was taken on it.
+- Final code commit after the repair round: `09c630a63` (full SHA in `routing-ledger.jsonl`). First round: `9e77607bf`.
+- Counts in "Results" are from the first round. The repair round changed test files only; its reruns are in "Repair round" below.
 - Paths are relative to `Tools/MultiRackSitkaP1Lab`.
 
 ## D-1: a product defect for the owner or coordinator
@@ -17,7 +18,7 @@ cancelled and expired walks (8 of 8 returns, both sizes). A keyboard player has 
   should keep its return focus. It started with the shared loading screen, `303bed0c1`.
 - **Likely fix, one line in `main.js` `settleOpeningVeil`:**
   `hideOpeningVeil(loadingReasons.has('walk') ? 'walk-rack' : undefined)`. I patched this into the served page in a throwaway
-  copy of the driver: `drive-walk` then passed completely at 1920x1080. Nothing of it is committed, and 1280x720 was not tried.
+  copy of the driver: `drive-walk` then passed completely. In the repair round it passed at both sizes. Nothing of it is committed.
 - **In the driver:** the check is as strict as before. Misses are collected and fail the run at the end, so the later checks run.
 
 ## The five drivers
@@ -29,11 +30,11 @@ horizontal overflow, and play 1920x1080 and 1280x720 (or one width, given after 
 | Driver | What was stale | Product commit |
 | --- | --- | --- |
 | all five | four-page opening, no briefing, one Continue on Step 1, receipt banner | `852f60af6` |
-| `walk-rack/drive-flow-a.mjs` | draft review straight after the walk step. The receipt's 4 + 4 + 0 count is now checked in the Work Plan list | `7ae5b06a1`, `852f60af6` |
+| `walk-rack/drive-flow-a.mjs` | draft review straight after the walk step. The receipt's 4 + 4 + 0 count is now checked in the Work Plan list | `852f60af6` |
 | `walk-rack/drive-walk.mjs` | walk title now sits on the loading screen. Normal returns are toasts, only cancelled or expired walks leave a notice | `303bed0c1`, `852f60af6` |
-| `trackb-tutorial-loader/drive-trackb.mjs` | Step 6 wording, overhead scan before the draft review | `852f60af6`, `7ae5b06a1` |
-| `s1-final-behaviour/drive-final-behaviour.mjs` | four marks no longer finish Step 5, second half opens by choice, overhead scan | `303bed0c1`, `7ae5b06a1` |
-| `s1-save-continuity/drive-save-continuity.mjs` | same Step 5 button, overhead scan | `303bed0c1`, `7ae5b06a1` |
+| `trackb-tutorial-loader/drive-trackb.mjs` | Step 6 wording, overhead scan before the draft review | `852f60af6` |
+| `s1-final-behaviour/drive-final-behaviour.mjs` | four marks no longer finish Step 5, second half opens by choice (both `303bed0c1`), overhead scan (`852f60af6`) | `303bed0c1`, `852f60af6` |
+| `s1-save-continuity/drive-save-continuity.mjs` | same Step 5 button (`303bed0c1`), overhead scan (`852f60af6`) | `303bed0c1`, `852f60af6` |
 
 "Check my marks" zooms the map onto the marks, so `drive-flow-a` and `drive-final-behaviour` press the zoom-to-fit button
 afterwards, as a player would.
@@ -64,7 +65,7 @@ On the base, 11 of 114 failed. Each was a stale test after a deliberate product 
 R-01 and R-03 share one test in `tests/tutorial-s1-50yr/stages.test.mjs`, which runs the real runner on a stand-in page. It fails
 on the old code at the R-01 check. Neither has a browser check.
 
-## Results on the final code commit
+## Results, first round (`9e77607bf`)
 
 | Check | 1920x1080 | 1280x720 |
 | --- | --- | --- |
@@ -88,6 +89,47 @@ All five updated drivers saw 0 console or page errors and 0 horizontal overflow 
 | Deliberate opening breaks | `no-welcome`, `no-briefing` and `no-check` each fail all five drivers at 1280x720 at the matching check (15 of 15) |
 
 To repeat a break: `CCF_OPENING_MUTANT=no-welcome|no-briefing|no-check` with any of the five drivers.
+
+## Repair round (`09c630a63`)
+
+The independent review found two checks that had become weaker than the ones they replaced. Test files only, no product change.
+D-1 (review blocker 1) is untouched and still open for the owner.
+
+| Review point | Change |
+| --- | --- |
+| Blocker 2: a covered toast passed | The shared `returnToast` now samples both ends and the middle of every text line. The toast is made hittable for one synchronous test, then put back. It must be on top, and clicks must reach exactly what lies under it. All five drivers use it, for every return toast |
+| Blocker 3: a wrong mark type passed | `drive-walk` compares every Work Plan row with the proposed tree and mark, and Rack 2's designations and Fell orders on the server and in the page |
+| Same kind of loss, found while comparing old and new checks | The toast must clear the map status, tutorial and side panels after every normal return (the old banner check in `drive-walk`). `drive-flow-a` and `drive-save-continuity` now compare the walk's 8 rows tree by tree, not only by count |
+| Note, cleanup | An opening break that drifted, or never reached the page, now fails inside the driver, so its browser and server are closed. Tried with a drifted break: all five exit 1 with that message and leave no process or temporary server folder |
+| Note, history | Overhead scan now cites `852f60af6` in the table above |
+
+Breaks, served to the page only and never committed:
+
+| Break | Before the repair | After the repair |
+| --- | --- | --- |
+| Black box over the toast, `drive-flow-a` 1280x720 | passes (2 pass, 0 fail) | fails: `uncovered: false` |
+| Crop to Habitat Tree shown as "Pending Fell", `drive-walk` 1920x1080 with the D-1 patch | passes | fails on the row "R2-1 · Crop Tree → Pending Fell" |
+| Removed Habitat Tree shown as a removed Crop Tree, `drive-walk` 1280x720 with the D-1 patch | not tried | fails on that row |
+
+| Rerun on `09c630a63` | 1920x1080 | 1280x720 |
+| --- | --- | --- |
+| `drive-flow-a` | 2 pass, 0 fail | 2 pass, 0 fail |
+| `drive-trackb` | 2 pass, 0 fail | 2 pass, 0 fail |
+| `drive-final-behaviour` | first run 52 pass, **1 fail** (F-1 below), then 53 pass, 0 fail twice | 53 pass, 0 fail |
+| `drive-save-continuity` (one check more than before) | 83 pass, 0 fail | 83 pass, 0 fail |
+| `drive-walk` | fails D-1 only (8 of 8 returns) | fails D-1 only (8 of 8 returns) |
+| `drive-walk` with the temporary D-1 patch | passes everything | passes everything |
+
+Opening breaks 15 of 15 caught at 1280x720. `tests/shared` 5 pass, 0 fail. Module graph PASS, 53 modules. The builds, the 24
+tutorial unit files, the welcome driver and the r3 driver were not rerun: no file they use changed.
+
+Two one-off failures, not hidden and not loosened:
+
+- **F-1:** one of five full `drive-final-behaviour` runs at 1920x1080 failed its console check on
+  `CONTEXT_LOST_WEBGL: loseContext: context lost`. The likely source is `isWebGL2Available` in `map/view25d/adapter.js`, which
+  drops its own throwaway test canvas on purpose at every start.
+- **F-2:** one `drive-walk` run at 1280x720, with the old driver and two temporary patches in place, saw one HTTP 409 in its last
+  section. It did not come back in later runs and the cause is unknown. The driver now names the address in such an error.
 
 ## Windows
 
