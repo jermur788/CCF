@@ -135,17 +135,34 @@ export async function checkMarksAndContinue(page, expected, { onChecked } = {}) 
 // their colour goes, so nothing moves) and with them again. A pixel of a letter changes and comes back exactly alike. A
 // moving map behind the toast does not do that, and under a cover nothing changes at all. Returns the characters that cannot
 // be read. Every one needs its own pixels, so a cover over part of the text is found too.
+// The first and third pictures show the toast exactly as the page made it, so text the page itself made invisible is found too.
+// Letters are painted in the text fill colour, which follows the text colour unless the page sets it, so both go and come back.
 const LETTER_CONTRAST = 64; // of 255, in the channel that changes most
 const LETTER_PIXELS = 2; // a full stop at this text size has the fewest: 6
 async function unreadCharacters(page, { box, letters }) {
   const clip = { x: Math.floor(box.left), y: Math.floor(box.top) };
   clip.width = Math.ceil(box.right) - clip.x;
   clip.height = Math.ceil(box.bottom) - clip.y;
-  const pictures = [];
-  for (const color of ['', 'transparent', '']) {
-    await page.evaluate(color => { document.querySelector('#walk-toast').style.color = color; }, color);
-    pictures.push((await page.screenshot({ clip, animations: 'allow', caret: 'initial' })).toString('base64'));
+  const picture = async () => (await page.screenshot({ clip, animations: 'allow', caret: 'initial' })).toString('base64');
+  const pictures = [await picture()];
+  const inline = await page.evaluate(() => {
+    const { style } = document.querySelector('#walk-toast');
+    const saved = ['color', '-webkit-text-fill-color'].map(name => [name, style.getPropertyValue(name), style.getPropertyPriority(name)]);
+    for (const [name] of saved) style.setProperty(name, 'transparent', 'important');
+    return saved;
+  });
+  try {
+    pictures.push(await picture());
+  } finally {
+    await page.evaluate(saved => {
+      const { style } = document.querySelector('#walk-toast');
+      for (const [name, value, priority] of saved) {
+        if (value) style.setProperty(name, value, priority);
+        else style.removeProperty(name);
+      }
+    }, inline);
   }
+  pictures.push(await picture());
   return page.evaluate(async ({ pictures, clip, letters, contrast, enough }) => {
     const [shown, blank, again] = await Promise.all(pictures.map(async picture => {
       const image = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), c => c.charCodeAt(0))], { type: 'image/png' }));
@@ -226,8 +243,7 @@ export async function returnToast(page, text, timeout = 20000) {
   }, typeof text === 'string' ? { exact: text } : { source: text.source }, { timeout }).then(handle => handle.jsonValue(), async () =>
     assert.fail('return toast "' + text + '"; last shown: ' + await page.locator('#walk-toast').textContent()));
   const { shown, layout } = seen;
-  const unread = await unreadCharacters(page, seen);
-  await page.evaluate(() => window.releaseReturnToast());
+  const unread = await unreadCharacters(page, seen).finally(() => page.evaluate(() => window.releaseReturnToast()));
   assert.deepEqual({ ...layout, unread },
     { visible: true, uncovered: true, clicksPassThrough: true, clear: true, fits: true, unread: '' }, 'return toast layout');
   assert.equal(await page.locator('#walk-banner').isVisible(), false, 'a normal return leaves no notice to dismiss');
