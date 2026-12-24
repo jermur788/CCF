@@ -261,11 +261,157 @@ async function matrix(browser, width) {
   }
 }
 
+// A failed boot has neither a view nor the command fence needed by Load. Prove a real
+// load after recovery, not just that the saved games window opened.
+async function woodlandRetries(browser, width) {
+  for (const button of ['start-guided', 'saves-open']) {
+    for (const failure of ['once', 'twice', 'network', 'never', 'late']) {
+      await withFreshServer(async address => {
+        await prepare(address.xdg, 1);
+        await run(browser, width, address, button + ' stand ' + failure, async (page, menu) => {
+          const waiting = failure === 'never' || failure === 'late';
+          const status = page.locator(button === 'saves-open' ? '#saves-open .start-tile-sub' : '#start-guided-sub');
+          const press = () => page.click('#' + button);
+          let reads = 0, release;
+          const gate = new Promise(resolve => { release = resolve; });
+          await page.route('**/api/multi/stand', async route => {
+            if (++reads > (failure === 'twice' ? 2 : 1)) return route.continue();
+            if (failure === 'network') return route.abort('connectionrefused');
+            if (failure === 'never') return;
+            if (failure === 'late') { await gate; return route.continue(); }
+            return route.fulfill({ status: 503, json: {} });
+          });
+          if (waiting) {
+            await page.clock.install();
+            await page.goto(address.url);
+            await throughIntroduction(page);
+            await page.clock.fastForward(31000); // existing startup veil gives way after 30 seconds
+            await page.waitForSelector('#opening-veil', { state: 'hidden' });
+          } else await menu();
+          await press();
+          if (waiting) {
+            await page.clock.fastForward(11000);
+            await status.filter({ hasText: /still.*woodland/i }).waitFor({ timeout: 2000 });
+            assert.equal(await page.isVisible('#saves-dialog'), false);
+            if (failure === 'never') {
+              await press();
+              await page.clock.fastForward(11000);
+              await status.filter({ hasText: /still.*woodland/i }).waitFor();
+              assert.equal(reads, 1);
+              await page.click('#start-settings');
+              await page.waitForSelector('#start-menu-settings');
+              return;
+            }
+            release();
+            await page.locator('#start-guided-sub').filter({ hasText: 'Load your saved woodland' }).waitFor();
+            assert.doesNotMatch(await status.innerText(), /still|could not/i);
+            assert.equal(await page.isVisible('#saves-dialog'), false);
+            await press();
+          }
+          if (failure === 'twice') {
+            await status.filter({ hasText: /could not read/i }).waitFor({ timeout: 3000 });
+            await press();
+          }
+          await page.waitForSelector('#saves-dialog [data-load="year12"]', { timeout: 5000 });
+          await load(page, 12);
+          await card(page, 3);
+          assert.equal(reads, waiting ? 1 : failure === 'twice' ? 3 : 2);
+        });
+      });
+    }
+  }
+}
+
+async function slowChecks(browser, width) {
+  for (const kind of ['retry', 'two limits', 'late', 'old answer', 'list status']) {
+    await withFreshServer(async address => {
+      await prepare(address.xdg, 1);
+      await run(browser, width, address, 'saves ' + kind, async (page, menu) => {
+        await page.clock.install();
+        let reads = 0, release;
+        const gate = new Promise(resolve => { release = resolve; });
+        // Model a transport that can still deliver a superseded response despite cancellation.
+        if (kind === 'old answer') await page.addInitScript(() => {
+          const original = window.fetch;
+          window.fetch = (url, init) => original(url, String(url).endsWith('api/multi/saves') ? { ...init, signal: undefined } : init);
+        });
+        await page.route('**/api/multi/saves', async route => {
+          if (++reads !== (kind === 'list status' ? 2 : 1)) return route.continue();
+          const response = await route.fetch();
+          await gate;
+          if (kind === 'old answer') return route.fulfill({ json: { slots: [] } });
+          await route.fulfill({ response });
+        });
+        const press = () => page.click('#start-guided');
+        const sub = page.locator('#start-guided-sub');
+        const ready = sub.filter({ hasText: 'Load your saved woodland' });
+        try {
+          await menu();
+          if (kind === 'list status') {
+            await ready.waitFor();
+            await page.click('#saves-open');
+            await page.locator('#saves-status').filter({ hasText: /Checking saved woodlands/ }).waitFor({ timeout: 2000 });
+            release();
+            await list(page, 1);
+            assert.equal(await page.textContent('#saves-status'), '');
+            return;
+          }
+          await press();
+          if (kind === 'old answer') {
+            await page.clock.fastForward(65000);
+            await press();
+            await list(page, 1);
+            await page.click('#saves-close');
+            const old = page.waitForResponse(r => r.url().endsWith('/api/multi/saves'));
+            release();
+            await (await old).finished();
+            await delay(300);
+            assert.match(await page.innerText('#start-guided-title'), /Continue/);
+            await press();
+            await list(page, 1);
+            return;
+          }
+          for (let n = 0; n < (kind === 'two limits' ? 2 : 1); n++) {
+            await page.clock.fastForward(10500);
+            await sub.filter({ hasText: /still checking/i }).waitFor({ timeout: 2000 });
+            assert.equal(await page.isVisible('#saves-dialog'), false);
+            if (kind !== 'late') await press();
+          }
+          release();
+          if (kind === 'late') {
+            await ready.waitFor();
+            assert.equal(await page.isVisible('#saves-dialog'), false);
+            await press();
+          }
+          await list(page, 1);
+          assert.equal(reads, 2, 'one check and one list refresh');
+        } finally { release(); }
+      });
+    });
+  }
+}
+
+async function surveyAnnouncement(browser, width) {
+  await withFreshServer(async address => {
+    await prepare(address.xdg, 1);
+    await run(browser, width, address, 'spoken survey introduction', async (page, menu) => {
+      await menu();
+      await page.click('#start-survey-upload');
+      await page.locator('#survey-upload-file').setInputFiles({ name: 'trees.csv', mimeType: 'text/csv',
+        buffer: Buffer.from('tree_id,x_m,z_m\nA,2,3\nB,4,5\n') });
+      await page.click('#survey-upload-open');
+      await page.waitForSelector('#inspection-view');
+      await page.waitForFunction(() => window.spoken.some(t => /Looking at trees.csv.*read-only/.test(t)), null, { timeout: 3000 });
+    }, 4);
+  });
+}
+
 async function timing(browser, width) {
   for (const kind of ['delayed', 'first read', 'failed', 'never', 'empty', 'corrupt', 'settings', 'restart', 'load', 'quit', 'controls']) {
     await withFreshServer(async address => {
       await prepare(address.xdg, 1);
       await run(browser, width, address, kind, async (page, menu) => {
+        if (kind === 'never') await page.clock.install();
         if (kind === 'quit') await page.addInitScript(() => {
           window.chrome.webview = { postMessage: m => { if (m.type === 'ccf-quit-app') window.quit = true; } };
         });
@@ -306,7 +452,10 @@ async function timing(browser, width) {
             assert.equal(await page.isVisible('#saves-dialog'), false);
             assert.equal(reads, kind === 'load' ? 2 : 1);
           } else if (kind === 'failed' || kind === 'never') {
-            await page.locator('#start-guided-sub').filter({ hasText: /could not check/i }).waitFor({ timeout: 12000 });
+            if (kind === 'never') {
+              await page.clock.fastForward(65000);
+              await page.locator('#start-guided-sub').filter({ hasText: /still checking/i }).waitFor({ timeout: 2000 });
+            } else await page.locator('#start-guided-sub').filter({ hasText: /could not check/i }).waitFor({ timeout: 12000 });
             await page.click('#start-guided');
             await list(page, 1);
           } else if (kind === 'empty' || kind === 'corrupt') {
@@ -327,6 +476,9 @@ try {
   for (const width of [1920, 1280]) {
     const browser = await chromium.launch({ executablePath: defaultChromiumExecutable(), args: chromiumLaunchArgs(width, width * 9 / 16) });
     try {
+      await woodlandRetries(browser, width);
+      await slowChecks(browser, width);
+      await surveyAnnouncement(browser, width);
       await timing(browser, width);
       await cards(browser, width);
       await matrix(browser, width);
@@ -334,4 +486,4 @@ try {
   }
 } finally { await rm(root, { recursive: true, force: true }); }
 console.log({ passed, failed });
-assert.equal(passed, 70);
+assert.equal(passed, 102);
