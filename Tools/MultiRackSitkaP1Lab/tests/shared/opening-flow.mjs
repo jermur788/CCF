@@ -7,6 +7,9 @@
 //   no-briefing  Start goes straight into Scenario 1
 //   no-welcome   the Woodland Map welcome is never due
 //   no-check     the first press on Step 1 moves straight on, without checking the marks
+// or covers the return toast with an opaque box, which must fail returnToast:
+//   cover-click    the box takes the clicks
+//   cover-through  the box lets clicks through, so no hit test can find it
 import assert from 'node:assert/strict';
 import { noOverflowExpr } from './chromium-boot.mjs';
 
@@ -16,8 +19,9 @@ const MUTANTS = {
   'no-welcome': ['/multi/tutorial/runner.js', 'progress.mapWelcomePending = true;\n    forgetWelcomeWording();', 'forgetWelcomeWording();'],
   'no-check': ['/multi/tutorial/lessons/01-reading-releasing.js', 'checkMarks: true,', ''],
 };
+const COVERS = { 'cover-click': 'auto', 'cover-through': 'none' };
 const MUTANT = process.env.CCF_OPENING_MUTANT || '';
-assert.ok(!MUTANT || Object.hasOwn(MUTANTS, MUTANT), 'unknown opening mutant ' + MUTANT);
+assert.ok(!MUTANT || Object.hasOwn(MUTANTS, MUTANT) || Object.hasOwn(COVERS, MUTANT), 'unknown opening mutant ' + MUTANT);
 
 // Call before the first page.goto, with a Playwright page or browser context. Does nothing without CCF_OPENING_MUTANT.
 // A break that no longer fits the source, or that never reaches the page, must not look like a caught one. The route handler
@@ -25,6 +29,12 @@ assert.ok(!MUTANT || Object.hasOwn(MUTANTS, MUTANT), 'unknown opening mutant ' +
 let mutantState = 'never served';
 export async function applyOpeningMutant(target) {
   if (!MUTANT) return;
+  if (Object.hasOwn(COVERS, MUTANT)) {
+    await target.addInitScript(coverToast, COVERS[MUTANT]);
+    mutantState = 'served';
+    console.log('opening mutant', MUTANT, 'served');
+    return;
+  }
   const [file, from, to] = MUTANTS[MUTANT];
   mutantState = 'never served';
   await target.route(url => url.pathname.endsWith(file), async route => {
@@ -38,6 +48,24 @@ export async function applyOpeningMutant(target) {
     await route.fulfill({ response, body: source.replace(from, () => to) });
     console.log('opening mutant', MUTANT, 'served in', file);
   });
+}
+
+// Runs in the page: a black box that follows the toast's place and hidden state on every frame.
+function coverToast(pointerEvents) {
+  const cover = document.createElement('div');
+  cover.style.cssText = 'position:fixed;background:#000;z-index:2147483647;pointer-events:' + pointerEvents;
+  cover.hidden = true;
+  const follow = () => {
+    const toast = document.querySelector('#walk-toast');
+    if (toast && document.body) {
+      if (!cover.isConnected) document.body.append(cover);
+      cover.hidden = toast.hidden;
+      const box = toast.getBoundingClientRect();
+      for (const side of ['left', 'top', 'width', 'height']) cover.style[side] = box[side] + 'px';
+    }
+    requestAnimationFrame(follow);
+  };
+  follow();
 }
 
 const introPage = (page, n) => page.locator('[data-intro-page="' + n + '"]');
@@ -103,6 +131,47 @@ export async function checkMarksAndContinue(page, expected, { onChecked } = {}) 
   return text;
 }
 
+// A hit test cannot see a box that lets clicks through, so look at the picture itself: with the letters, without them (only
+// their colour goes, so nothing moves) and with them again. A pixel of a letter changes and comes back exactly alike. A
+// moving map behind the toast does not do that, and under a cover nothing changes at all. Returns the characters that cannot
+// be read. Every one needs its own pixels, so a cover over part of the text is found too.
+const LETTER_CONTRAST = 64; // of 255, in the channel that changes most
+const LETTER_PIXELS = 2; // a full stop at this text size has the fewest: 6
+async function unreadCharacters(page, { box, letters }) {
+  const clip = { x: Math.floor(box.left), y: Math.floor(box.top) };
+  clip.width = Math.ceil(box.right) - clip.x;
+  clip.height = Math.ceil(box.bottom) - clip.y;
+  const pictures = [];
+  for (const color of ['', 'transparent', '']) {
+    await page.evaluate(color => { document.querySelector('#walk-toast').style.color = color; }, color);
+    pictures.push((await page.screenshot({ clip, animations: 'allow', caret: 'initial' })).toString('base64'));
+  }
+  // The toast stays 3.4 seconds. A comparison that outlived it says nothing about what the player saw.
+  assert.ok(await page.evaluate(() => {
+    const toast = document.querySelector('#walk-toast');
+    return !toast.hidden && getComputedStyle(toast).opacity === '1';
+  }), 'the return toast left before its text could be compared');
+  return page.evaluate(async ({ pictures, clip, letters, contrast, enough }) => {
+    const [shown, blank, again] = await Promise.all(pictures.map(async picture => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), c => c.charCodeAt(0))], { type: 'image/png' }));
+      const canvas = new OffscreenCanvas(clip.width, clip.height).getContext('2d');
+      canvas.drawImage(image, 0, 0);
+      return canvas.getImageData(0, 0, clip.width, clip.height).data;
+    }));
+    const apart = (a, b, i) => Math.max(...[0, 1, 2].map(c => Math.abs(a[i + c] - b[i + c])));
+    return letters.filter(({ left, right, top, bottom }) => {
+      let pixels = 0;
+      for (let y = Math.round(top) - clip.y; y < Math.round(bottom) - clip.y; y++) {
+        for (let x = Math.round(left) - clip.x; x < Math.round(right) - clip.x; x++) {
+          const i = (y * clip.width + x) * 4;
+          if (apart(shown, blank, i) >= contrast && apart(again, blank, i) >= contrast && apart(shown, again, i) < contrast / 2) pixels++;
+        }
+      }
+      return pixels < enough;
+    }).map(letter => letter.character).join('');
+  }, { pictures, clip, letters, contrast: LETTER_CONTRAST, enough: LETTER_PIXELS });
+}
+
 // A normal return shows a toast that fades by itself, never the notice the player has to dismiss.
 // The text and the layout are read in one go, once the toast is fully faded in, so a slow machine cannot read it half gone.
 export async function returnToast(page, text, timeout = 20000) {
@@ -130,7 +199,15 @@ export async function returnToast(page, text, timeout = 20000) {
       const r = node.getBoundingClientRect();
       return r.left >= box.right || r.right <= box.left || r.top >= box.bottom || r.bottom <= box.top;
     });
-    return { shown, layout: {
+    const letters = [];
+    for (let i = 0; i < shown.length; i++) {
+      if (!shown[i].trim()) continue;
+      range.setStart(toast.firstChild, i);
+      range.setEnd(toast.firstChild, i + 1);
+      const { left, right, top, bottom } = range.getBoundingClientRect();
+      letters.push({ character: shown[i], left, right, top, bottom });
+    }
+    return { shown, letters, box: { left: box.left, right: box.right, top: box.top, bottom: box.bottom }, layout: {
       visible: style.visibility === 'visible' && lines.length > 0 && lines.every(r =>
         r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom),
       uncovered: stacks.every(stack => inToast(stack[0])),
@@ -145,7 +222,8 @@ export async function returnToast(page, text, timeout = 20000) {
   }, typeof text === 'string' ? { exact: text } : { source: text.source }, { timeout }).then(handle => handle.jsonValue(), async () =>
     assert.fail('return toast "' + text + '"; last shown: ' + await page.locator('#walk-toast').textContent()));
   const { shown, layout } = seen;
-  assert.deepEqual(layout, { visible: true, uncovered: true, clicksPassThrough: true, clear: true, fits: true }, 'return toast layout');
+  assert.deepEqual({ ...layout, unread: await unreadCharacters(page, seen) },
+    { visible: true, uncovered: true, clicksPassThrough: true, clear: true, fits: true, unread: '' }, 'return toast layout');
   assert.equal(await page.locator('#walk-banner').isVisible(), false, 'a normal return leaves no notice to dismiss');
   await page.waitForFunction(expected => document.querySelector('#walk-toast-live').textContent === expected, shown);
   return shown;
