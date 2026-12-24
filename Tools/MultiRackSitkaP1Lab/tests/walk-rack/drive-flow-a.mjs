@@ -5,6 +5,8 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromiumLaunchArgs, defaultChromiumExecutable, withFreshServer } from '../shared/chromium-boot.mjs';
+import { applyOpeningMutant, beginFromBriefing, checkMarksAndContinue, passMapWelcome, returnToast, throughIntroduction,
+  toastGone } from '../shared/opening-flow.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 export async function play({ url, baseUrl }, width, height, live, output, continueScenario) {
@@ -105,23 +107,25 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       window.messages = [];
       window.chrome.webview = { postMessage: value => window.messages.push(value) };
     });
+    await applyOpeningMutant(page);
     await page.goto(url);
     await page.locator('#intro-progress').waitFor();
     await page.waitForFunction(() => document.querySelector('#intro-progress').position === 1);
-    for (let n = 0; n <= 3; n++) {
-      const current = page.locator('[data-intro-page="' + n + '"]');
-      await current.waitFor();
-      if (n) assert.equal(await current.locator('.page-count').innerText(), n + ' of 3');
-      await fit('intro ' + n);
-      await shot('intro-' + n);
-      if (n === 3) {
-        await current.locator('[data-intro-begin]').focus();
+    await throughIntroduction(page, {
+      async onPage(n) {
+        // The two pages after the title show where the player is with two dots: "page n of 2".
+        if (n) assert.deepEqual(await page.locator('[data-intro-page="' + n + '"] .pips i').evaluateAll(dots => dots.map(d => d.className)),
+          n === 1 ? ['on', ''] : ['', 'on']);
+        await fit('intro ' + n);
+        await shot('intro-' + n);
+      },
+      async finish(begin) {
+        await begin.focus();
         await page.keyboard.down('Enter');
         await page.keyboard.down('Enter'); // Simulate key repeat as focus moves to Start.
         await page.keyboard.up('Enter');
-      } else await current.locator('[data-intro-next]').click();
-    }
-    await page.locator('#start-menu').waitFor();
+      },
+    });
     assert.equal(await page.locator('#start-guided-title').innerText(), 'Start Scenario 1 (Guided Tutorial)');
     assert.equal(await page.locator('#woodland-open .btn-title').innerText(), 'Custom Woodland Builder');
     assert.equal(await page.locator('#saves-open .btn-title').innerText(), 'Load / Continue Save');
@@ -136,8 +140,19 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     await page.locator('#start-menu').waitFor();
     assert.equal(registrations.length, 0);
     console.log(name, 'loading, three pages, menu, builder lock and saves, no unsolicited walk');
-    if (live) assert.equal(await page.evaluate(() => window.messages.length), 0);
     await click('#start-guided');
+    await beginFromBriefing(page, { async onBriefing() {
+      await fit('briefing');
+      await shot('briefing');
+      // Back changes nothing: the same menu, and still no walk.
+      await click('[data-briefing-back]');
+      await page.locator('[data-intro-page="3"]').waitFor({ state: 'hidden' });
+      await page.locator('#start-menu').waitFor();
+      await click('#start-guided');
+      await page.locator('[data-intro-page="3"]').waitFor();
+      assert.equal(registrations.length, 0);
+      if (live) assert.equal(await page.evaluate(() => window.messages.length), 0);
+    } });
     if (live) {
       const { leaseId, snapshot, propose } = await launch(0, 'pocket');
       const targets = { CropTree: 1, HabitatTree: 1, PendingFell: 1 };
@@ -151,16 +166,27 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       assert.deepEqual(await propose('MA-A-0122', 'HabitatTree'), { ...targets, complete: true });
       await api('unlock', { leaseId });
       await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
-      assert.match(await page.locator('#walk-result').textContent(), /3 marks staged/);
-      await click('#walk-dismiss');
+      await returnToast(page, '3 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.');
+      await page.locator('#tutorial-map-welcome-start').waitFor();
+      await shot('pocket-toast');
+      await toastGone(page);
     } else assert.equal(await page.evaluate(() => window.chrome?.webview), undefined);
-    await page.locator('#opening-veil').waitFor({ state: 'hidden' });
-    await click('#tutorial-map-welcome-start'); // Playtest Round 2 Phase 2: the one-time Woodland Map welcome comes before Step 1
+    await passMapWelcome(page, { async onWelcome() {
+      await fit('map welcome');
+      await shot('map-welcome');
+    } });
     await step('stand-metrics');
     assert.equal((await api('status')).locked, false);
     assert.match(await page.locator('#learn-step').innerText(), /Average DBH.*breast height.*Basal Area.*per hectare/s);
     await shot('metrics');
-    await click('#tutorial-continue');
+    const checked = await checkMarksAndContinue(page, live
+      ? /^Checked the 3 marks that came back from your 3D walk: .*R1-99 \(Crop Tree\).* pinned on the map/
+      : /^No 3D walk came back in this woodland and Rack 1 has no draft marks yet/, { async onChecked() {
+      if (!live) return assert.equal(await page.locator('.mark-check-pin').count(), 0);
+      await page.waitForFunction(() => document.querySelectorAll('.mark-check-pin').length === 3);
+      await shot('marks-checked');
+    } });
+    if (live) for (const mark of ['R1-93 (rival to fell)', 'R1-122 (Habitat Tree)']) assert.ok(checked.includes(mark), mark);
     await step(live ? 'rack1-framework' : 'crop');
     await page.locator('#view25d-host canvas').waitFor();
     await page.locator('.view25d-veil').waitFor({ state: 'hidden', timeout: 45000 });
@@ -297,6 +323,8 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     }
     await step('rack1-framework');
     assert.deepEqual((await view()).areas[0].habitatTreeIds, [await id('R1-122')]);
+    // "Check my marks" zoomed the map onto the three marks; zoom back out, as a player would, to see the reserved half.
+    if (live) await click('#zoom-fit');
     await page.locator('.tutorial-reserved-label').waitFor();
     // Track B 20261223: without the desktop app the second half is marked on the map, not on a 3D walk.
     assert.equal(await page.locator('.tutorial-reserved-label').innerText(), live ? 'Saved for your 3D walk' : 'Saved for the second half');
@@ -385,41 +413,45 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       assert.match(await text(), /second half of Rack 1 in 2.5D/);
       await markHalf(true, 4);
     }
+    await returnToast(page, live ? '8 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.'
+      : '8 draft marks added in 2.5D to Rack 1. Nothing was approved or felled.');
+    // Read at once: the toast fades by itself after a few seconds.
+    const layout = await page.evaluate(() => {
+      const toast = document.querySelector('#walk-toast');
+      const box = toast.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(toast);
+      const visible = getComputedStyle(toast).visibility === 'visible' && [...range.getClientRects()].every(r =>
+        r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom);
+      const clear = ['#side', '#pane-plan', '#tutorial-dock'].every(id => {
+        const r = document.querySelector(id).getBoundingClientRect();
+        return r.left >= box.right || r.right <= box.left || r.top >= box.bottom || r.bottom <= box.top;
+      });
+      const passes = !toast.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+      return { visible, clear, clicksPassThrough: passes, fits: box.left >= 0 && box.top >= 0 && box.bottom <= innerHeight &&
+        box.right <= innerWidth && toast.scrollWidth <= toast.clientWidth && toast.scrollHeight <= toast.clientHeight };
+    });
+    await shot('toast');
+    console.log(name, 'return toast', layout);
+    assert.deepEqual(layout, { visible: true, clear: true, clicksPassThrough: true, fits: true });
+    await toastGone(page);
+    // The overhead scan is a read card of its own between marking and the draft review.
+    await step('overhead-scan');
+    await click('#tutorial-continue');
     await step('draft-review');
-    await page.locator('#walk-banner').waitFor();
-    const receipt = await page.locator('#walk-result').textContent();
-    assert.ok(receipt.startsWith(live ? '3D Draft Return Receipt' : '2.5D Draft Return Receipt'));
-    assert.match(receipt, /8 marks staged.*Crop Trees: 4 · Habitat Trees: 0 · Pending Fell proposals: 4.*awaiting your approval.*Nothing was automatically approved or felled/s);
     const synced = await page.evaluate(() => window.store.state.view);
     assert.equal(synced.approved, null);
     assert.deepEqual(synced.source, before.source);
     assert.deepEqual(synced.pending, (await view()).pending);
     assert.equal(synced.pending.filter(o => o.reason.includes('marked in 3D')).length, live ? 5 : 0);
-    const layout = await page.evaluate(() => {
-      const banner = document.querySelector('#walk-banner');
-      const text = document.querySelector('#walk-result');
-      const box = banner.getBoundingClientRect();
-      const range = document.createRange();
-      range.selectNodeContents(text);
-      const inside = r => r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom;
-      const visible = [...range.getClientRects()].every(r => inside(r) && [r.left + 1, r.right - 1].every(x =>
-        banner.contains(document.elementFromPoint(x, r.top + r.height / 2))));
-      const clear = ['#side', '#pane-plan', '#tutorial-dock'].every(id => {
-        const r = document.querySelector(id).getBoundingClientRect();
-        return r.left >= box.right || r.right <= box.left || r.top >= box.bottom || r.bottom <= box.top;
-      });
-      return { visible, clear, fits: box.left >= 0 && box.top >= 0 && box.bottom <= innerHeight && box.right <= innerWidth &&
-        [text, banner].every(n => n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight) };
-    });
-    await shot('receipt');
-    console.log(name, 'receipt', layout);
-    assert.deepEqual(layout, { visible: true, clear: true, fits: true });
-    await click('#walk-dismiss');
     assert.equal((await api('status')).locked, false);
     assert.ok(await page.locator('#tutorial-continue').isDisabled());
     await click('#workplan-open');
     await page.locator('#pane-plan').waitFor();
-    assert.equal(await page.locator('#walk-marks li').count(), 8);
+    // What the old receipt counted, tree by tree: 4 Crop Trees, 4 rivals and no Habitat Tree.
+    const listed = await page.locator('#walk-marks li').allTextContents();
+    assert.deepEqual(['Crop Tree', 'Pending Fell', 'Habitat Tree'].map(kind => listed.filter(row => row.endsWith(' · ' + kind)).length), [4, 4, 0]);
+    assert.equal(listed.length, 8);
     const reviewed = await view();
     assert.equal(reviewed.pending.length, 8);
     const ranked = (await rack()).rivalsOf;
@@ -512,13 +544,14 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       await click('#menu-open');
       await click('#start-restart');
       await click('#app-confirm-do');
+      await beginFromBriefing(page); // Restart shows the briefing again
       await page.waitForFunction(() => window.messages.length === 3);
       const pending = await api('walk');
       assert.equal(pending.state, 'opening');
       assert.equal(pending.mode, 'mark');
       await api('walk/cancel', { walkId: pending.walkId });
       await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
-      await click('#tutorial-map-welcome-start'); // Restart arms the one-time Woodland Map welcome again
+      await passMapWelcome(page); // Restart arms the one-time Woodland Map welcome again
       await step('stand-metrics');
       assert.equal((await api('status')).locked, false);
       assert.equal(await page.evaluate(() => window.messages.length), 3);
