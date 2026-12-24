@@ -230,7 +230,12 @@ function renderBanner() {
 function renderMap() {
   const { view, summary, entry, upload, selectedTreeId } = state.inspection;
   byId('inspection-map-heading').textContent = 'Year-0 survey map — ' + entry.displayName;
-  byId('inspection-map-note').textContent = 'Flat local metres exactly as stored: X runs east, Y runs north. ' +
+  // A reader may move the whole plot so it starts near zero (often large map coordinates), so an import says from where.
+  const origin = view.observedYear0.coordinateOrigin;
+  const metres = !upload ? 'Flat local metres exactly as stored: X runs east, Y runs north. '
+    : 'Distances in metres: X runs east, Y runs north' + (origin && (origin.originXM !== 0 || origin.originYM !== 0)
+      ? ', measured from X ' + origin.originXM + ', Y ' + origin.originYM + ' in your file. ' : ', as in your file. ');
+  byId('inspection-map-note').textContent = metres +
     (view.observedYear0.boundary.observed
       ? 'The dashed outline is the ' + (upload ? 'plot boundary in the file.' : 'surveyed boundary supplied with the data.')
       : 'No surveyed boundary was recorded, so none is drawn; the frame simply fits the recorded tree positions.');

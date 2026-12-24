@@ -240,6 +240,15 @@ async function run(width, height, baseUrl) {
     expectedHttp++;
     check(advance[0] === 409 && advance[1] === 'WoodlandInspectionReadOnly', 'EXPECTED refusal: time cannot advance while looking', advance);
 
+    // ---- a complete file, which the engine itself could simulate
+    await $('survey-upload-another').click();
+    await give('complete.geojson', files.COMPLETE_CSV_AS_GEOJSON);
+    await plots().first().waitFor();
+    await open();
+    const complete = await $('inspection-banner').innerText();
+    check(/not part of this read-only inspection/.test(complete) && await page.locator('.inspection-blocker').count() === 0, 'a complete file still says time cannot advance here', complete);
+    await shot('8-complete-file');
+
     // ---- untrusted text
     await $('survey-upload-another').click();
     await give('<img src=x onerror=window.__pwned=1>.csv', files.HOSTILE_CSV);
@@ -261,6 +270,7 @@ async function run(width, height, baseUrl) {
     await $('inspection-view').waitFor();
     check((await $('inspection-banner-plot').innerText()).includes('my survey.csv') && await $('survey-upload-another').isVisible() && !(await $('survey-upload-switch').isVisible()),
       'a reload brings the same survey back');
+    check((await $('inspection-map-note').innerText()).includes('measured from X 2, Y 3 in your file'), 'the map says where its zero is in the file', await $('inspection-map-note').innerText());
     check((await $('inspection-unplotted').innerText()).includes('5 of 6'), 'a tree with no position is reported, not drawn');
     await $('inspection-exit').click();
     await $('inspection-view').waitFor({ state: 'hidden' });
