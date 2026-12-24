@@ -58,8 +58,10 @@ internal sealed class RackStand
     float middle;
     RackHalfBaseline halfStart;
     RackHalfReport half;
-    object halfRivals, halfCandidates;
-    bool halfDirty = true;
+    // The trees to suggest as Crop Trees, for every part of the walk that shows them: the half's own
+    // list, or the whole rack's on a walk without a half. Remade with the marks and the engine's lists.
+    IReadOnlyList<string> suggested = Array.Empty<string>();
+    (object Rivals, object Candidates, int Marks, bool Half) suggestedFor;
     bool HalfMode => halfStart != null && session.CanMark;
 
     // Whether this walk follows the Woodland Map's second-half rule. Planting runs before the
@@ -84,7 +86,12 @@ internal sealed class RackStand
         session.Confirmed += Confirm;
         session.Refreshed += Refresh;
         session.Notice += text => notices.Post(text, NoticeLevel.Error);
-        session.Hint += text => notices.Post(text, NoticeLevel.Hint);
+        session.Hint += text =>
+        {
+            int marks = markChanges;
+            bool sending = session.Sending;
+            Notify(text, () => marks == markChanges && sending == session.Sending);
+        };
         var bounds = snapshot["stand"]["bounds"];
         var rack = snapshot["rack"]["bounds"];
         var centre = Centre(rack);
@@ -276,7 +283,7 @@ internal sealed class RackStand
             return;
         }
         var crop = FocusCrop(step, pos);
-        var now = (step, crop?.id, listed?.id, (object)session.Rivals, (object)session.Candidates, markChanges);
+        var now = (step, crop?.id, listed?.id, (object)session.Rivals, (object)suggested, markChanges);
         if (!ringsFor.Equals(now))
         {
             ringsFor = now;
@@ -298,12 +305,12 @@ internal sealed class RackStand
             return best;
         }
         var trees = byId.Values.Select(t => new RingTree(t.id, t.mark, t.root.position, t.radius, t.dbh, t.buffer, Blocked(t) == null,
-            halfStart == null || t.root.position.z < middle, session.Candidates.Crop(t.id), session.Candidates.Habitat(t.id)));
+            halfStart == null || t.root.position.z < middle, session.Candidates.Habitat(t.id)));
         var ranked = crop != null && session.Ranks.TryGetValue(crop.id, out var list) ? list : null;
         ringVertices.Clear();
         ringColours.Clear();
         ringTriangles.Clear();
-        foreach (var ring in RackRingPlan.Rings(trees, step, ranked, Best, listed?.id, session.CanMark))
+        foreach (var ring in RackRingPlan.Rings(trees, step, suggested, ranked, Best, listed?.id, session.CanMark))
         {
             var tint = RingTint(ring.Kind, ring.Rank, ring.Tree.Mark != "", session.Progress);
             if (ring.Dim) tint.a *= RackRingPlan.OtherDim;
@@ -516,15 +523,15 @@ internal sealed class RackStand
         "ApprovedFell" => "Approved Fell", "ClearMark" => "Mark Removed", _ => null
     };
 
-    // Local feedback about the last key or click.
-    void Notify(string text) => notices.Post(text, NoticeLevel.Hint);
+    // Local feedback about the last key or click. applies: whether it is still true, should it have
+    // to wait for the message on screen.
+    void Notify(string text, Func<bool> applies) => notices.Post(text, NoticeLevel.Hint, applies);
 
     void ApplyMark(string id, string actual)
     {
         var stem = byId[id];
         markChanges++;
         stem.mark = actual;
-        halfDirty = true;
         maps.Confirm(id, actual);
         Paint(stem, actual);
     }
@@ -566,7 +573,10 @@ internal sealed class RackStand
                 default:
                     if (command == RackCommand.Retry && lesson.Tree != null &&
                         byId[lesson.Tree].mark == "CropTree")
-                        Notify("Right-click the blue ring to clear it, or practise on another tree.");
+                    {
+                        var lessonTree = byId[lesson.Tree];
+                        Notify("Right-click the blue ring to clear it, or practise on another tree.", () => lessonTree.mark == "CropTree");
+                    }
                     lesson.Navigate(command);
                     break;
             }
@@ -591,21 +601,25 @@ internal sealed class RackStand
         bool left = mouse?.leftButton.wasPressedThisFrame == true;
         bool right = mouse?.rightButton.wasPressedThisFrame == true;
         if (!left && !right) return;
-        if (target != null && Blocked(target) is string reason) { Notify(reason); return; }
-        if (target == null)
+        // What a hint is about: this trunk (or none), as it is marked now, with this can.
+        var tree = target;
+        string can = spray, mark = target?.mark;
+        bool Same() => target == tree && tree?.mark == mark && spray == can;
+        if (tree != null && Blocked(tree) is string reason) { Notify(reason, Same); return; }
+        if (tree == null)
         {
-            if (left && spray != null) Notify("Aim at a trunk within 4 m.");
+            if (left && spray != null) Notify("Aim at a trunk within 4 m.", Same);
             return;
         }
-        string current = session.Intended(target.id, target.mark);
+        string current = session.Intended(tree.id, tree.mark);
         var intent = RackGestures.Intent(current, spray, left, right);
         if (intent != null)
         {
-            session.Propose(target.id, intent);
+            session.Propose(tree.id, intent);
             if (intent != "") strokes++;
         }
-        else if (right) Notify("No mark to clear.");
-        else if (left && spray != null) Notify("Already marked " + Label(spray) + ".");
+        else if (right) Notify("No mark to clear.", Same);
+        else if (left && spray != null) Notify("Already marked " + Label(spray) + ".", Same);
     }
 
     public void SuspendInput() => lockedLastFrame = false;
@@ -726,18 +740,25 @@ internal sealed class RackStand
     {
         tutorial.ObserveTabletPick(display.Raised, insideSection);
         if (HalfMode && !insideSection && !tutorial.Oriented)
-            Notify("That tree is outside the dashed outline. Click a tree inside it.");
+            Notify("That tree is outside the dashed outline. Click a tree inside it.", () => display.Raised && !tutorial.Oriented);
     }
 
+    // The half's report and the suggested trees, made again only when something they read has changed.
     RackHalfReport HalfReport()
     {
-        if (!halfDirty && ReferenceEquals(halfRivals, session.Rivals) && ReferenceEquals(halfCandidates, session.Candidates)) return half;
-        halfDirty = false;
-        halfRivals = session.Rivals;
-        halfCandidates = session.Candidates;
+        var now = ((object)session.Rivals, (object)session.Candidates, markChanges, HalfMode);
+        if (suggestedFor.Equals(now)) return HalfMode ? half : null;
+        suggestedFor = now;
         var trees = byId.Values.Where(t => !t.buffer).Select(t => new RackHalfTree(t.id, t.root.position.z, t.living, t.mark,
             t.living && t.height >= RackPaintMarks.MinimumMarkableStem, session.Candidates.Crop(t.id))).ToList();
-        return half = RackHalf.Evaluate(trees, halfStart, session.Rivals, middle, session.Targets?.Crop ?? 0, session.Approved, session.KnownRivals);
+        if (!HalfMode)
+        {
+            suggested = RackHalf.Suggested(trees, Array.Empty<string>(), session.KnownRivals, float.PositiveInfinity);
+            return null;
+        }
+        half = RackHalf.Evaluate(trees, halfStart, session.Rivals, middle, session.Targets?.Crop ?? 0, session.Approved, session.KnownRivals);
+        suggested = half.Remaining;
+        return half;
     }
 
     static string Measurements(Stem tree) =>
@@ -780,7 +801,7 @@ internal sealed class RackStand
             tutorial.Observe(Vector3.ProjectOnPlane(pos - startPosition, Vector3.up).sqrMagnitude > .04f,
                 Vector3.Angle(forward, startDirection) > 2f, inspect && inspection != null && locked);
         RackCounts? targets = GuideTargets(session.Teaching, session.Replicate, session.Targets);
-        var report = HalfMode ? HalfReport() : null;
+        var report = HalfReport();
         var progress = session.Progress;
         bool marksDone = report?.Finished ?? (targets is RackCounts goal && progress.Crop >= goal.Crop &&
             progress.Habitat >= goal.Habitat && progress.Fell >= goal.Fell);
@@ -817,6 +838,6 @@ internal sealed class RackStand
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),
             session.Progress, maps.Get(session.Rack).Counts, maps.Get(displayed),
             new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, inspected, strokes, aimed, guide, session.Rivals,
-            card, badges, report?.Remaining));
+            card, badges, report == null ? null : suggested));
     }
 }

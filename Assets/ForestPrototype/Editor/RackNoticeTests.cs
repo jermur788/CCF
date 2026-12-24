@@ -64,11 +64,66 @@ public sealed class RackNoticeTests
         notices.Post("Aim at a trunk within 4 m.", NoticeLevel.Hint);
         notices.Post("Mark cleared.");
         Assert.That(Watch(notices, 3, refusal), Is.EqualTo(3).Within(.05f));
-        // A hint about the player's own click outranks good news in the same way.
-        notices = new RackNotices();
-        notices.Post(Crop);
-        notices.Post("Aim at a trunk within 4 m.", NoticeLevel.Hint);
-        Assert.That(notices.Current, Is.EqualTo("Aim at a trunk within 4 m."));
+    }
+
+    // Changed 2026-12-24 after review: a hint used to replace a confirmation at once, so a quick
+    // second click hid "recorded in the draft". Now only a refusal interrupts.
+    [Test]
+    public void AQuickSecondClickLetsTheConfirmationBeRead()
+    {
+        const string marked = "Habitat recorded in the draft.", again = "Already marked Habitat.";
+        foreach (bool stays in new[] { true, false })
+        {
+            var notices = new RackNotices();
+            bool aiming = true;
+            notices.Post(marked);
+            float first = Watch(notices, .23f, marked);
+            // Three impatient clicks on the same trunk, then either stay on it or look away.
+            for (int click = 0; click < 3; click++)
+            {
+                notices.Post(again, NoticeLevel.Hint, () => aiming);
+                Assert.That(notices.Current, Is.EqualTo(marked));
+                first += Watch(notices, .1f, marked);
+            }
+            aiming = stays;
+            notices.Advance(1 / 60f);
+            aiming = true;
+            float left = RackNotices.ReadTime(marked) - first;
+            Assert.That(Watch(notices, left - .1f, marked), Is.EqualTo(left - .1f).Within(.04f), "steady on every frame of its reading time");
+            float hint = Watch(notices, 20, again);
+            if (stays) Assert.That(hint, Is.EqualTo(RackNotices.ShowTime(again)).Within(.1f), "then the hint, once");
+            else Assert.That(hint, Is.Zero, "a hint about a trunk the player has left is gone for good");
+            Assert.That(notices.Current, Is.Null);
+        }
+    }
+
+    [Test]
+    public void AHintNeverPushesAConfirmationOutOfTheQueue()
+    {
+        const string aim = "Aim at a trunk within 4 m.";
+        var notices = new RackNotices();
+        notices.Post(aim, NoticeLevel.Hint);
+        notices.Post("Mark cleared.");
+        notices.Post("Already marked Habitat.", NoticeLevel.Hint);
+        Assert.That(notices.Current, Is.EqualTo(aim), "a hint has its reading time as well");
+        // Clicking on at nothing may not hold the confirmation back.
+        for (int click = 0; click < 4; click++)
+        {
+            Watch(notices, .5f, aim);
+            notices.Post(aim, NoticeLevel.Hint);
+        }
+        Assert.That(Watch(notices, 1.5f, "Mark cleared."), Is.GreaterThan(.5f));
+        Assert.That(Watch(notices, 20, "Already marked Habitat."), Is.Zero);
+    }
+
+    [Test]
+    public void AHintThatWaitedTooLongIsDropped()
+    {
+        var notices = new RackNotices();
+        notices.Post(Long, NoticeLevel.Error);
+        Watch(notices, 1, Long);
+        notices.Post("Aim at a trunk within 4 m.", NoticeLevel.Hint, () => true);
+        Assert.That(Watch(notices, 20, "Aim at a trunk within 4 m."), Is.Zero, "it would come seven seconds after the click");
     }
 
     [Test]

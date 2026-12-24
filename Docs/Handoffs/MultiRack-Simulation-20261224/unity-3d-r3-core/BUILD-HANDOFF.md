@@ -2,9 +2,41 @@
 
 Base: `5ad54f2b0ee4b6bca8e065a76cd1f3366a353893`. Branch: `feat/unity-3d-playtest-r3-core-tablet-20261224`. Local only: not pushed, not merged, no pull request, no Windows package.
 
-**Final code commit (tested): `7ded0e089a2c30dae0228ed865fa7dc20ae6f6d2`.** The commit after it only adds this folder.
+**Final code commit (tested): `794db42e69be6c7a9f377ba70901d86fb83780c5`** (Repair 1, below). The commit after it only changes this folder. The first build, which the review read, was `7ded0e089a2c30dae0228ed865fa7dc20ae6f6d2`; sections 1 to 6 and the later sections describe that build, corrected where Repair 1 changed it.
 
 Builder: Claude Opus 5.6 (high). Unity stays a display and marking client: candidates, ranked competitors, progress and approval all come from the engine through bridge contract 2. No scene, prefab, package, project setting or `Tools/` file changed.
+
+## Repair 1 (2026-12-24)
+
+The independent review (`REVIEW.md` on the review branch, commit `ce46260ff`) read `b459d893f` and asked for three fixes and two small notes. Each finding was first reproduced in the reviewed player (L05) with the reviewer's own sequence and by a test that failed on the reviewed code.
+
+| Finding | Seen before | Cause and fix | Seen after, player L06 |
+|---|---|---|---|
+| 1. A late candidate refresh erased the Undo history | The first `U` went out during the clear on the old fence: 409, history gone, Habitat mark not restored | The refresh ran inside the mark queue, so an old one ended the newer mark's turn. Sending marks and refreshing the candidates are now two separate jobs (`RackSession`). Only the first touches the mark on its way, the fence and the history | First `U`: nothing sent. Next `U`: Habitat mark back on the server. 3 proposals, no 409 |
+| 2. A hint replaced a confirmation at once | "Already marked Habitat." 0.23 s after the mark, and still there after looking away | Hints outranked confirmations. Now only a refusal interrupts (`RackNotices`), and each hint carries the condition that makes it true (`RackStand`) | "Habitat recorded in the draft." for its reading time, then the hint, then nothing. After looking away: no hint |
+| 3. The guide sent the player back to a Crop Candidate whose competitors cannot be marked | Checklist 12, but the amber ring round Tree 42 came back | The checklist and tablet left such trees out and the floor rings did not. All now use one list, `RackHalf.Suggested`. The minimap draws no suggestions, before or now | Checklist 12 and no ring, while the engine still suggests the tree. Competitor 45 cleared: 13 and the ring is back |
+
+**The same hazard elsewhere in that flow.** Each case has a test with replies held back and released in the wrong order:
+
+- Undo during a refresh, then a new Crop Tree while the undo travels: one change at a time, and only the new Crop Tree switches to the Fell can.
+- A refused mark during a refresh: history kept.
+- A refresh older than a stale-fence catch-up: ignored, then asked again once.
+- Closing: waits for the change on its way and for the refresh, then releases the rack.
+- **One more fault found and fixed:** a refresh that failed while the walk was ending wiped the reason ("The Work Plan is approved…"), so the player saw none. A refresh now never touches that message.
+
+**Notes.** The competitor card's "left-click a listed trunk" line shows only while a listed tree can be marked. The crown-radius fallback is described correctly in section 2 and in `RackRings.cs`.
+
+**Checks on `794db42e6`**
+
+- Whole EditMode suite: **255 of 255 passed**, none skipped (243 + 12 new). 0 compiler errors, no new warning.
+- Tests that changed meaning: `RackNoticeTests` no longer expects a hint to interrupt a confirmation. `RackRingTests` passes the suggested list to the ring plan instead of a flag on each tree.
+- Mutants: 34 deliberate breaks, all caught by a named test and reverted: the 21 below, run again against the new code, and 13 new ones for the repair's rules. No unit test plants a whole rack, so the line in `RackStand` that hands the shared list to the rings is covered by the real walk, not by a mutant.
+- Real walks on player L06, built from this commit, each at 1280x720 **and** 1920x1080, all with exit 0, the walk returned and 0 exceptions:
+  - the reviewer's three sequences, with a relay holding back the old refresh and the slow clear;
+  - the whole second half: 6 Crop Trees, 6 competitors, 1 Habitat Tree, tablet check, return. The Woodland Map's own check passed. Preference on at 1280x720, off at 1920x1080;
+  - tablet map, candidate rings, click a Crop Tree, mark a competitor.
+- Screenshots: `e-repair-no-ring-after-clearing-1280x720.jpg` and `f-repair-messages-in-order.jpg` (top: second click on the same tree; bottom: the same, then looking away). The earlier screenshots still show what the player shows and were kept.
+- Not repeated: frame times, the look-only walk and the returning walk (first build only). The card with no tree left to mark is covered by a test, not a real walk.
 
 ## What changed
 
@@ -22,7 +54,7 @@ Two deliberate differences: a Crop Candidate ring is drawn at 1.04 crowns, not 1
 
 ### 2. Crown-footprint ground rings (`RackRings`, `RackRingPlan`)
 
-- Radius = the tree's own crown radius from the bridge payload. If it is missing, not finite or smaller than the trunk needs, the old size (`0.32 m + dbh/200`) is used.
+- Radius = the tree's own crown radius from the bridge payload. A standing dead tree, which the bridge sends with 0, and a crown narrower than its trunk get the old size (`0.32 m + dbh/200`) instead. No other gap reaches the rings: a snapshot with a missing, malformed or non-finite radius, a negative one, or 0 on a living tree is refused as a whole when the rack is planted (`RackStand.Plant`), and the walk does not open.
 - The eight-ring limit, the nearby filter and the five/three suggestion caps are gone. Every candidate for the current step in the active half is ringed, at any distance. The other half is not.
 - Each kind has its own number of arcs or dots as well as its colour. With a competitor list open, the other rings drop to 52 %.
 - Candidate bands are a little wider than the marks' bands (0.07 m core), so they still read from the far end.
@@ -40,24 +72,25 @@ The list shows the bridge's own rank and order, with a rank-coloured ring on the
 - Full = the larger of the walk's own minimum and (new Crop Trees in the half + candidates the engine still suggests). No Unity forestry rule is involved.
 - **The total can fall while you work.** The engine re-reads its candidates after each mark and drops those too near a new Crop Tree. In the starter woodland the second half goes 13, 11, 7, 5, 3, 1, 0 candidates over six Crop Trees. The guide says the count can change.
 - When the minimum is met the panel says the map check passed and that you can finish the half or return now. It says finished only when nothing is left, and never while the Woodland Map would refuse.
-- A candidate marked as something else, dead, in the buffer or without a competitor to mark is not asked for.
+- A candidate marked as something else, dead, in the buffer or without a competitor to mark is not asked for. The checklist, the floor rings and the tablet map are all given the same list (`RackHalf.Suggested`).
 
 ### 5. Readable messages (`RackNotices`)
 
 - Reading time is 1.2 s + 0.055 s a character, between 2.5 and 8 s; the message then stays 2 s more unless another is waiting.
-- One message waits its turn; a newer one replaces the waiting one; it is dropped if it is over 6 s old. A refusal or error interrupts at once.
+- Only a refusal or error interrupts a message that is still being read. Confirmations and hints wait for it.
+- One message waits its turn. A newer one replaces it, but a hint never replaces a waiting confirmation. A confirmation is dropped after 6 s, a hint after 3 s, or as soon as it stops being true (the player aims elsewhere, changes can, or the mark changes).
 - "Checking…" shows only if the reply takes longer than 0.6 s, so quick marks do not flash it. The clock is passed in, so tests control it.
 
 ### 6. `walk.preferences.autoSwitchToFellAfterCropMark`
 
 Only a real `false` turns it off. Missing, null or malformed values mean on. A confirmed new Crop Tree puts the Fell can in the hand, only if the Crop can is still held. Refusals, undo, clearing and other marks never switch.
 
-## Tests
+## Tests (first build; Repair 1's are above)
 
 | Run | Commit | Result |
 |---|---|---|
 | Whole EditMode suite, untouched base | `5ad54f2b0` | 205 of 205 passed, none skipped. No base failure |
-| Whole EditMode suite, final code | `7ded0e089` | **243 of 243 passed**, none skipped (205 + 38 new) |
+| Whole EditMode suite, first build | `7ded0e089` | **243 of 243 passed**, none skipped (205 + 38 new) |
 
 0 compiler errors. No new compiler warning against base (the project's existing CS0618 warnings are in files this pass does not touch).
 
@@ -65,13 +98,13 @@ New: `RackCompetitorTests`, `RackNoticeTests`, and additions to `RackRingTests`,
 
 **One existing test changed its meaning:** `RackRingTests.ARivalStepRingsAllFiveRankedCompetitors` used to pin the five/three suggestion caps that the brief removes. It now checks that all five ranked competitors are ringed. Test helpers gained candidate, unmarkable and known-rival inputs; no other existing assertion changed.
 
-## Mutants
+## Mutants (first build)
 
 21 deliberate breaks, each reverted afterwards; **all 21 make a named new test fail**. They cover the preference (ignored, malformed value, undo, any mark), the old four-tree cap, "finished" too early, the half's candidates, the fixed ring size, the eight-ring limit, rings in the other half, the click rule, the waiting and empty lists, ranks replaced by list order, candidates not re-read after a mark, and the message rules (overwriting, dwell, urgency, stale messages).
 
 The first run missed one: a tree changing from another mark to Crop Tree could have been inspected before the change was confirmed without any test noticing. The code was right; the test now covers it (`7ded0e089`). Three of the four mutant groups ran on `98cee95f2`, which differs from the final commit only by that one test line; the group with the missed mutant ran again on the final commit.
 
-## Real walks
+## Real walks (first build)
 
 Linux player L05, built from `7ded0e089`, driven with real keys and mouse on a private display against the real 2D host (`integration/2d-sim` `fdc07a39`), Scenario 1 starter woodland. Every run below ended with exit 0, the walk returned and 0 exceptions.
 
@@ -99,7 +132,7 @@ No regression beyond run-to-run noise. One run of the previous build (L04, same 
 
 ## How to test in Unity
 
-1. Open the project in Unity 6000.6.0f1 with the starter art pack installed. Window > General > Test Runner > EditMode > Run All. Expect 243 passed.
+1. Open the project in Unity 6000.6.0f1 with the starter art pack installed. Window > General > Test Runner > EditMode > Run All. Expect 255 passed.
 2. Start a Scenario 1 walk from the Woodland Map with the second-half task. Raise the tablet (`T`), click a tree inside the dashed outline and lower it. The Crop step then shows amber dashed rings the size of the crowns, right down the half.
 3. Mark a Crop Tree (`C`, left-click). The message stays readable and the orange can comes up. Turn "Auto-switch to Fell after marking a Crop Tree" off in the Woodland Map's Settings & Controls and start the walk again: the blue can stays.
 4. Left-click the Crop Tree. Its ranked competitors are listed and ringed 1 to 5. Click again or press Esc to close.

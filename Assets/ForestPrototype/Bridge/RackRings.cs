@@ -99,8 +99,9 @@ internal static class RackRings
     }
 
     // The ring round a tree follows its own crown: the crown radius the bridge sends, seen from
-    // above. A payload can leave that out or send 0 (a standing dead tree has no crown): the ring
-    // then falls back to one just clear of the trunk, which is also the least any ring may be.
+    // above. A standing dead tree has no crown and arrives with 0: its ring then falls back to
+    // one just clear of the trunk, which is also the least any ring may be. (A snapshot without a
+    // radius, or a living tree with 0, never gets this far: RackStand.Plant refuses it.)
     public static float Footprint(float crownRadiusM, float dbhCm)
     {
         float stem = .32f + Mathf.Max(0, dbhCm) / 200;

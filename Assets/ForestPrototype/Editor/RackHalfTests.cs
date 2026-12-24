@@ -612,6 +612,45 @@ public sealed class RackHalfTests
         Assert.That(rack.Report().Remaining, Has.Member("S1"));
     }
 
+    // The amber floor rings. They, the tablet map and the checklist are given the one list.
+    static string[] Amber(Rack rack) => RackRingPlan.Rings(rack.List().Select(t => new RingTree(t.Id, t.Mark, new Vector3(10, 0, t.Z), 2, 20,
+            false, t.Markable, t.Z < Middle, false)), RackStep.HalfCrop, rack.Report().Remaining, null, _ => 0, null, true)
+        .Where(r => r.Kind == RingKind.CropCandidate).Select(r => r.Tree.Id).ToArray();
+
+    // The review's sequence (2026-12-24): every ranked competitor of S1 is a Habitat Tree, the player
+    // marks S1, is told to clear it, and must not be sent back to it by a ring the checklist does not count.
+    [Test]
+    public void AClearedTreeWithNoCompetitorToMarkLosesItsRingUntilOneIsFree()
+    {
+        var rack = Suggesting(3);
+        rack.Known = new Dictionary<string, IReadOnlyList<string>> { ["S1"] = new[] { "X1", "SR1" } };
+        rack.Mark("SR1", "HabitatTree");
+        Assert.That(rack.Candidates, Has.Member("S1"), "the engine itself still suggests it");
+        Assert.That(rack.Report().Remaining, Is.EqualTo(new[] { "S2", "S3" }));
+        Assert.That(Amber(rack), Is.EqualTo(rack.Report().Remaining), "rings and checklist agree");
+        rack.Mark("SR1", "");
+        Assert.That(Amber(rack), Is.EqualTo(new[] { "S1", "S2", "S3" }), "a competitor is free again");
+        Assert.That(Amber(rack), Is.EqualTo(rack.Report().Remaining));
+        // Carry on until no amber ring is left: with four released, that is exactly when the half is done.
+        rack.Mark("SR1", "HabitatTree");
+        foreach (var id in new[] { "S2", "S3", "S4", "S5" }) rack.Release(id);
+        Assert.That((Amber(rack).Length, rack.Report().Finished), Is.EqualTo((0, true)));
+    }
+
+    // The opening walk has no half, so it suggests over the whole rack, by the same rule.
+    [Test]
+    public void AWalkWithoutAHalfSuggestsByTheSameRule()
+    {
+        var rack = Suggesting(2);
+        rack.Trees["F9"] = (33, "", true);
+        rack.Candidates.Add("F9");
+        var known = new Dictionary<string, IReadOnlyList<string>> { ["S1"] = new[] { "X1" }, ["S2"] = new[] { "X1", "FR1" } };
+        List<string> Whole() => RackHalf.Suggested(rack.List(), new string[0], known, float.PositiveInfinity);
+        Assert.That(Whole(), Is.EquivalentTo(new[] { "S2", "F9" }), "a competitor already marked to fell counts as one");
+        rack.Mark("X1", "");
+        Assert.That(Whole(), Is.EquivalentTo(new[] { "S1", "S2", "F9" }));
+    }
+
     [Test]
     public void AReturningWalkPicksUpTheHalfWhereItWasLeft()
     {
