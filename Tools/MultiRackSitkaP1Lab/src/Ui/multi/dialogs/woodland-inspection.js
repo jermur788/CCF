@@ -13,6 +13,7 @@ const LIST_PAGE = 300; // a long tree list is shown in parts, so a big survey op
 const TREE_FIELDS = ['speciesName', 'vitalStatus', 'positionLocalM', 'dbhCm', 'heightM', 'crownRadiusM', 'ageYears'];
 let renderedKey = null;
 let listShown = LIST_PAGE;
+let mapDrawn = true; // false when the positions could not be put on a map, so the list does not claim they were
 
 function setStatus(text, kind) {
   const box = byId('inspect-status');
@@ -125,13 +126,14 @@ export async function onInspectionExit() {
   }
   state.inspection = null;
   hooks.renderAll();
-  await hooks.reread(false);
-  hooks.refreshReviewPreview();
-  // UI Redesign Slice 3: a survey opened from the Starting Menu before any woodland was chosen returns to that menu.
+  // UI Redesign Slice 3: a survey opened from the Starting Menu before any woodland was chosen returns to that menu. That happens
+  // at once: no woodland is on screen to read again, and waiting for a read would show the start-up woodland meanwhile.
   if (typeof hooks.afterInspectionExit === 'function' && hooks.afterInspectionExit()) {
     announce('Left survey inspection mode. Back at the Starting Menu.');
     return;
   }
+  await hooks.reread(false);
+  hooks.refreshReviewPreview();
   announce('Returned to your woodland' + (state.view ? ' at year ' + state.view.source.ecologicalYear : '') + '. Advance and the Work Plan are available again.');
   byId('map-heading').focus();
 }
@@ -235,18 +237,27 @@ function renderMap() {
   const metres = !upload ? 'Flat local metres exactly as stored: X runs east, Y runs north. '
     : 'Distances in metres: X runs east, Y runs north' + (origin && (origin.originXM !== 0 || origin.originYM !== 0)
       ? ', measured from X ' + origin.originXM + ', Y ' + origin.originYM + ' in your file. ' : ', as in your file. ');
+  // An imported file opens on something it records: species first, then height (all that many drone files hold).
+  const drawing = drawSurveyMap(view, labelsOf(), selectedTreeId, upload ? ['species', 'height'] : ['support']);
+  mapDrawn = drawing !== 'not-drawn';
+  if (!mapDrawn) {
+    byId('inspection-map-note').textContent = 'CCF cannot draw this map: some recorded positions are too far apart, so a number in the survey may be damaged. ' +
+      'Nothing was removed or changed. Every tree is still listed under All surveyed trees, and “Return to normal woodland” takes you back.';
+    byId('inspection-unplotted').textContent = '';
+    return;
+  }
   byId('inspection-map-note').textContent = metres +
     (view.observedYear0.boundary.observed
       ? 'The dashed outline is the ' + (upload ? 'plot boundary in the file.' : 'surveyed boundary supplied with the data.')
       : 'No surveyed boundary was recorded, so none is drawn; the frame simply fits the recorded tree positions.');
-  // An imported file opens on something it records: species first, then height (all that many drone files hold).
-  drawSurveyMap(view, labelsOf(), selectedTreeId, upload ? ['species', 'height'] : ['support']);
-  byId('inspection-unplotted').textContent = summary.unplottedTreeCount === 0
+  const spread = drawing === 'spread-out'
+    ? 'This survey covers a very wide area, so trees can look like one dot at first. Zoom in to see them apart. ' : '';
+  byId('inspection-unplotted').textContent = spread + (summary.unplottedTreeCount === 0
     ? 'All ' + plural(summary.treeCount, 'surveyed tree has', 'surveyed trees have') + ' a recorded position and ' +
       (summary.treeCount === 1 ? 'is' : 'are') + ' plotted.'
     : summary.plottedTreeCount + ' of ' + summary.treeCount + ' surveyed trees are plotted. ' +
       plural(summary.unplottedTreeCount, 'tree has', 'trees have') + ' no recorded position, so ' +
-      (summary.unplottedTreeCount === 1 ? 'it is' : 'they are') + ' not drawn (listed under All surveyed trees).';
+      (summary.unplottedTreeCount === 1 ? 'it is' : 'they are') + ' not drawn (listed under All surveyed trees).');
 }
 
 function fieldValueText(name, field) {
@@ -317,7 +328,7 @@ function renderTreeList() {
       el('td', null, t.vitalStatus.value ? labels.vitalStatus[t.vitalStatus.value] : labels.notRecorded),
       cell('dbhCm'),
       cell('heightM'),
-      el('td', null, t.positionLocalM.value !== null ? 'Plotted' : 'No position recorded'));
+      el('td', null, t.positionLocalM.value === null ? 'No position recorded' : mapDrawn ? 'Plotted' : 'Not drawn'));
   });
   const more = trees.length - rows.length;
   byId('inspection-tree-list').replaceChildren(el('table', { class: 'insp-list-table' },

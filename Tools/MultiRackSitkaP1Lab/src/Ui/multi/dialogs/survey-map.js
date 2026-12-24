@@ -5,7 +5,12 @@
 import { el, svg } from '../dom.js';
 import { byId } from '../store.js';
 
-const MAX_ZOOM = 40;
+const MAX_ZOOM = 40; // for a plot up to 2 km across; a wider one can be zoomed until CLOSE_VIEW_M fills the map
+const CLOSE_VIEW_M = 50;
+// The browser places SVG shapes with 32-bit numbers, which at this distance are still good to about 6 cm. It is a limit of this
+// drawing, not of forestry. The server refuses wider files before they open (MaxMapSpanM in MultiApi.SurveyUpload.cs).
+const MAX_SPAN_M = 1000000;
+const MAX_GRID_LINES = 200; // each way; a normal view has about ten. Whatever the numbers are, the grid stays finite.
 const ZOOM_STEP = 1.5;
 const DRAG_START_PX = 4;
 const NAMED_SPECIES = 7; // more colours than this cannot be told apart
@@ -147,18 +152,31 @@ function showView() {
   drawGrid(left, top, width, height, scale);
   byId('inspection-zoom-level').textContent = Math.round(map.zoom * 100) + '%';
   byId('inspection-zoom-out').disabled = map.zoom <= 1;
-  byId('inspection-zoom-in').disabled = map.zoom >= MAX_ZOOM;
+  byId('inspection-zoom-in').disabled = map.zoom >= map.maxZoom;
+  byId('inspection-zoom-all').disabled = false;
+}
+
+// The smallest round step (1, 2 or 5 times a power of ten) that is at least this many metres.
+function roundStep(metres) {
+  const power = 10 ** Math.floor(Math.log10(metres));
+  return power * ([1, 2, 5].find((n) => n * power >= metres) || 10);
+}
+
+function gridValues(from, length, step) {
+  const first = Math.ceil(from / step);
+  const count = Math.min(MAX_GRID_LINES, Math.floor((from + length) / step) - first + 1);
+  return Array.from({ length: Math.max(0, count || 0) }, (_, i) => (first + i) * step);
 }
 
 function drawGrid(left, top, width, height, scale) {
-  const step = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find((s) => s / scale >= 70) || 10000;
+  const step = roundStep(70 * scale);
   const font = 12 * scale;
   const nodes = [];
-  for (let x = Math.ceil(left / step) * step; x <= left + width; x += step) {
+  for (const x of gridValues(left, width, step)) {
     nodes.push(svg('line', { class: 'insp-grid', x1: coord(x), y1: coord(top), x2: coord(x), y2: coord(top + height) }));
     nodes.push(svg('text', { class: 'insp-grid-label', x: coord(x + font * 0.3), y: coord(top + height - font * 0.5), 'font-size': coord(font) }, coord(x)));
   }
-  for (let y = Math.ceil(top / step) * step; y <= top + height; y += step) {
+  for (const y of gridValues(top, height, step)) {
     nodes.push(svg('line', { class: 'insp-grid', x1: coord(left), y1: coord(y), x2: coord(left + width), y2: coord(y) }));
     // The bottom row belongs to the east values, so a north value never lands on top of one.
     if (y < top + height - font * 2.2 && y > top + font * 2.6) {
@@ -176,7 +194,7 @@ function zoomBy(factor, client) {
   const box = byId('inspection-map').getBoundingClientRect();
   const dx = client ? client.x - (box.left + box.width / 2) : 0;
   const dy = client ? client.y - (box.top + box.height / 2) : 0;
-  map.zoom = clamp(map.zoom * factor, 1, MAX_ZOOM);
+  map.zoom = clamp(map.zoom * factor, 1, map.maxZoom);
   const after = metresPerPixel();
   map.centre.x += dx * (before - after);
   map.centre.y += dy * (before - after);
@@ -204,7 +222,8 @@ function bringIntoView(treeId) {
   const size = panelSize();
   const scale = metresPerPixel();
   const { xM, yM } = tree.positionLocalM.value;
-  const margin = 24 * scale;
+  // Never more than half the border around the plot, or on a low panel a tree at the plot's edge would move the whole-plot view.
+  const margin = Math.min(24 * scale, map.pad / 2);
   if (Math.abs(xM - map.centre.x) < size.width * scale / 2 - margin && Math.abs(-yM - map.centre.y) < size.height * scale / 2 - margin) return;
   map.centre = { x: xM, y: -yM };
   showView();
@@ -212,13 +231,16 @@ function bringIntoView(treeId) {
 
 // ---- drawing --------------------------------------------------------------------------------------------------------------
 
-/** Draws a survey from scratch and shows the whole plot. preferredLenses: the first one with recorded values is chosen. */
+/**
+ * Draws a survey from scratch and shows the whole plot. preferredLenses: the first one with recorded values is chosen.
+ * Returns 'drawn', 'spread-out' when the trees are so far apart that they look crowded at first, or 'not-drawn' when the
+ * positions cannot be put on one map; the map is then left empty and the caller says so.
+ */
 export function drawSurveyMap(view, labels, selectedTreeId, preferredLenses) {
   const all = view.observedYear0.trees;
   const plotted = all.filter((tree) => tree.positionLocalM.value !== null);
   const boundary = view.observedYear0.boundary;
-  const points = plotted.map((tree) => tree.positionLocalM.value);
-  if (boundary.observed) points.push(...boundary.verticesLocalM);
+  const points = plotted.map((tree) => tree.positionLocalM.value).concat(boundary.observed ? boundary.verticesLocalM : []);
   let minX = 0, maxX = 10, minY = 0, maxY = 10;
   if (points.length > 0) {
     minX = minY = Infinity;
@@ -228,9 +250,11 @@ export function drawSurveyMap(view, labels, selectedTreeId, preferredLenses) {
       minY = Math.min(minY, p.yM); maxY = Math.max(maxY, p.yM);
     }
   }
-  const pad = Math.max(maxX - minX, maxY - minY, 10) * 0.1;
+  const span = Math.max(maxX - minX, maxY - minY);
+  if (!(span <= MAX_SPAN_M)) { clearSurveyMap(); return 'not-drawn'; } // written so that "not a number" also lands here
+  const pad = Math.max(span, 10) * 0.1;
   map = {
-    view, labels, selectedTreeId, zoom: 1,
+    view, labels, selectedTreeId, pad, zoom: 1, maxZoom: Math.max(MAX_ZOOM, span / CLOSE_VIEW_M),
     trees: new Map(all.map((tree) => [tree.sourceTreeId, tree])),
     // Screen y grows downwards and survey Y runs north, so the map is drawn with y = -Y.
     fit: { x: minX - pad, y: -(maxY + pad), width: maxX - minX + 2 * pad, height: maxY - minY + 2 * pad },
@@ -266,6 +290,7 @@ export function drawSurveyMap(view, labels, selectedTreeId, preferredLenses) {
   paintLens();
   showView();
   selectOnSurveyMap(selectedTreeId);
+  return map.maxZoom > MAX_ZOOM ? 'spread-out' : 'drawn';
 }
 
 /** Moves the selection ring without redrawing the other trees. */
@@ -293,7 +318,8 @@ export function selectOnSurveyMap(treeId) {
 
 export function clearSurveyMap() {
   map = null;
-  byId('inspection-map').replaceChildren();
+  for (const id of ['inspection-map', 'inspection-lenses', 'inspection-legend', 'inspection-zoom-level']) byId(id).replaceChildren();
+  for (const id of ['inspection-zoom-in', 'inspection-zoom-out', 'inspection-zoom-all']) byId(id).disabled = true;
 }
 
 export function wireSurveyMap() {

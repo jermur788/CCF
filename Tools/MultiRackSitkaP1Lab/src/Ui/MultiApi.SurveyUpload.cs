@@ -37,6 +37,15 @@ internal sealed partial class PlayerApi
 
     private const int MaxSurveyPlots = 200;
 
+    // What the page's map can show, not a rule about woodlands. Browsers place shapes with 32-bit numbers, which are still good to
+    // about 6 cm over this distance (MAX_SPAN_M in survey-map.js). A plot's place on the Earth does not count towards it, because
+    // the engine first moves every plot to start at zero.
+    private const double MaxMapSpanM = 1_000_000;
+
+    // Map coordinates in metres stay far below this, even with a zone number in front. Beyond it the number is damaged, and moving
+    // the plot to zero could no longer keep neighbouring trees apart.
+    private const double MaxRecordedCoordinateM = 1_000_000_000;
+
     // The engine reads the whole archive again for each plot, so describing every plot of a big archive could take a minute.
     // Only as many plots as fit this many bytes of reading are described at once; the page asks for any other when it is picked.
     private const long MaxPlotReadingBytes = 16L * 1024 * 1024;
@@ -217,6 +226,31 @@ internal sealed partial class PlayerApi
         if (result.Inspection.Stand is null) return SurveyUploadWords.ForIssues(result.ImportResult.Issues);
         return plotId is not null && !result.AvailablePlotIds.Contains(plotId, StringComparer.Ordinal)
             ? SurveyUploadWords.ForCode("TargetPlotNotFound")
+            : MapProblemOf(result.Inspection.ObservedYear0);
+    }
+
+    // Null when the map can show every recorded position. No tree is left out to make a plot fit: the whole plot is refused, and
+    // the two positions furthest apart are named, because a damaged number shows up at one end.
+    private static SurveyRefusalDto? MapProblemOf(ObservedYear0Section survey)
+    {
+        var places = survey.Trees.Where(tree => tree.PositionLocalM.Value is not null)
+            .Select(tree => (At: tree.PositionLocalM.Value!.Value, Name: SurveyUploadWords.TreeAt(tree.SourceTreeId, tree.PositionLocalM.RawValue)))
+            .Concat(survey.Boundary.VerticesLocalM.Select(corner => (At: corner, Name: "A corner of the plot boundary")))
+            .ToArray();
+        if (places.Length == 0) return null;
+
+        var (west, east) = (places.MinBy(place => place.At.XM), places.MaxBy(place => place.At.XM));
+        var (south, north) = (places.MinBy(place => place.At.YM), places.MaxBy(place => place.At.YM));
+        double width = east.At.XM - west.At.XM, height = north.At.YM - south.At.YM;
+        // "Not within the limit" rather than "over the limit", so a result that is not a number is refused too.
+        if (!(Math.Max(width, height) <= MaxMapSpanM))
+        {
+            var ends = height > width ? new[] { south.Name, north.Name } : new[] { west.Name, east.Name };
+            return SurveyUploadWords.ForCode("SurveyPositionsTooFarApart") with { Details = ends.Distinct(StringComparer.Ordinal).ToArray() };
+        }
+
+        return survey.CoordinateOrigin is { } origin && !(Math.Max(Math.Abs(origin.OriginXM), Math.Abs(origin.OriginYM)) <= MaxRecordedCoordinateM)
+            ? SurveyUploadWords.ForCode("SurveyPositionsTooLarge") with { Details = new[] { places[0].Name } }
             : null;
     }
 
@@ -241,6 +275,8 @@ internal sealed partial class PlayerApi
         label = SurveyUploadWords.CleanText(label, MaxSurveyPlotIdLength);
         var view = result.Inspection;
         if (view.Stand is null) return UnreadPlot(plotId, label, canOpen: false, SurveyUploadWords.ForIssues(result.ImportResult.Issues).Title + ".");
+        if (MapProblemOf(view.ObservedYear0) is { } problem)
+            return UnreadPlot(plotId, label, canOpen: false, problem.Title + ". See: " + string.Join("; ", problem.Details) + ".");
 
         var trees = view.ObservedYear0.Trees;
         var species = view.SpeciesBreakdown.Species.OrderByDescending(row => row.TotalTrees)
@@ -265,8 +301,11 @@ internal sealed partial class PlayerApi
     private static SurveyPlotDto UnreadPlot(string? plotId, string label, bool canOpen, string? reason) => new(
         plotId, label, canOpen, reason, false, 0, 0, 0, 0, 0, "", Array.Empty<SurveySpeciesDto>(), 0, 0, Array.Empty<SurveyEstimateDto>(), false);
 
+    // A very small plot is never rounded down to "0 ha".
     private static string SizeTextOf(InspectedBoundary boundary) => boundary.AreaHa is double ha && boundary.AreaM2 is double m2
-        ? string.Create(CultureInfo.InvariantCulture, $"{ha:0.###} ha ({m2:#,0} m²), from the boundary in the file")
+        ? (m2 < 1 ? "Less than 1 m²"
+            : ha < 0.001 ? string.Create(CultureInfo.InvariantCulture, $"{m2:0.#} m²")
+            : string.Create(CultureInfo.InvariantCulture, $"{ha:0.###} ha ({m2:#,0} m²)")) + ", from the boundary in the file"
         : "Not recorded (the file has no plot boundary)";
 
     // Exactly the values the engine marked Inferred, counted by measurement. Nothing is judged to be an estimate here.

@@ -8,7 +8,7 @@ import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, isPaneSwitchKey, keepsTabForTyping, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
 import { advanceYearLabel, askRackChoice, returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, returnRackOrders, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
 import { CHOICES_RESET_BY_LOAD_TEXT, askLoad, askRecover, choicesResetByLoad, endChoicesResetByLoad, jsonCall, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
-import { openSurveyUpload, wireSurveyUpload } from './dialogs/survey-upload.js';
+import { forgetSurveyFile, openSurveyUpload, wireSurveyUpload } from './dialogs/survey-upload.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
 import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openDemo1Builder, openWoodlandDialog } from './dialogs/woodland.js';
 import { closeExplain, el, explainTriggerNode, fill, fixed, initExplainPopover, isExplainOpen, label, pair, plural, svg } from './dom.js';
@@ -1673,12 +1673,42 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   // is resumed rather than hidden, so reloading the page never strands unsaved work behind the blank canvas.
   let resumeChecked = false;
   function updateWoodlandChosen() {
-    if (state.woodlandChosen) return;
-    if (state.inspection) { state.woodlandChosen = true; return; }
-    if (resumeChecked || !state.view) return;
-    resumeChecked = true;
-    if (state.recipe || state.hasUnsavedProgress === true || state.view.source.ecologicalYear > 0) state.woodlandChosen = true;
-    checkStaleScenarioOne(!state.woodlandChosen);
+    if (!state.view) return;
+    if (!state.woodlandChosen && !resumeChecked) {
+      resumeChecked = true;
+      if (state.recipe || state.hasUnsavedProgress === true || state.view.source.ecologicalYear > 0) state.woodlandChosen = true;
+      checkStaleScenarioOne(!state.woodlandChosen);
+    }
+    if (state.inspection) noteWhatIsBehindSurvey();
+  }
+
+  // A survey takes the whole screen, so it is drawn whether or not a woodland was chosen. What it covers decides where leaving
+  // it goes: back to the woodland, or to the Starting Menu instead of a start-up woodland nobody chose. A New Woodland or a
+  // Load moves state.sessionResets, so an older note can never match afterwards.
+  let menuBehindSurvey = null; // state.sessionResets when the survey opened over the Starting Menu
+  // After a reload the server shows most chosen woodlands by itself (the checks above), but not one opened at Year 0 without a
+  // recipe. This tab therefore also notes the woodland behind a survey by its session ID. The server makes a new random ID on
+  // every start, New Woodland and Load, so a note about any other woodland is ignored.
+  const SURVEY_OVER_WOODLAND_KEY = 'ccf.multi.surveyOverWoodland';
+  let woodlandNote = readWoodlandNote();
+  let woodlandBeforeReload = woodlandNote; // used only for a survey that was already open when this page loaded
+  function readWoodlandNote() {
+    try { return window.sessionStorage.getItem(SURVEY_OVER_WOODLAND_KEY); } catch { return null; }
+  }
+  function writeWoodlandNote(sessionId) {
+    if (woodlandNote === sessionId) return;
+    woodlandNote = sessionId;
+    try {
+      if (sessionId) window.sessionStorage.setItem(SURVEY_OVER_WOODLAND_KEY, sessionId);
+      else window.sessionStorage.removeItem(SURVEY_OVER_WOODLAND_KEY);
+    } catch { /* storage unavailable: a reload then relies on the server's signs alone */ }
+  }
+  function noteWhatIsBehindSurvey() {
+    if (!state.woodlandChosen) {
+      if (woodlandBeforeReload !== state.view.sessionId) menuBehindSurvey = state.sessionResets;
+      state.woodlandChosen = true;
+    }
+    writeWoodlandNote(menuBehindSurvey === state.sessionResets ? null : state.view.sessionId);
   }
 
   function setBlankStart(blank) {
@@ -2085,20 +2115,12 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (labelNode.textContent !== text) labelNode.textContent = text;
     byId('start-economy').setAttribute('aria-pressed', String(isEconomyEnabled()));
   }
-  // Slice 3: "Inspect a real woodland" from the Starting Menu. When no woodland was open before, leaving the survey comes back
-  // to the Starting Menu instead of revealing the start-up woodland nobody chose.
-  let inspectionFromBlankStart = false;
-  function onStartInspect() {
-    inspectionFromBlankStart = !state.woodlandChosen;
-    openInspectionDialog();
-  }
-  function onStartSurveyUpload() {
-    inspectionFromBlankStart = !state.woodlandChosen;
-    openSurveyUpload();
-  }
+  // Leaving a survey (see noteWhatIsBehindSurvey). True when the player is back at the Starting Menu.
   function afterInspectionExit() {
-    if (!inspectionFromBlankStart) return false;
-    inspectionFromBlankStart = false;
+    const backToMenu = menuBehindSurvey === state.sessionResets;
+    menuBehindSurvey = null;
+    writeWoodlandNote(null);
+    if (!backToMenu) return false;
     state.woodlandChosen = false;
     renderAll();
     openStartMenu();
@@ -2677,6 +2699,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     byId('active-rack').textContent = 'Active ' + rackName(state.activeRackId);
     renderOverheadButton();
     renderInspection();
+    if (!state.inspection || !state.inspection.upload) forgetSurveyFile();
     // Tutorial (TUT-P1): observes the state just rendered; it never switches panes and never sends a forestry command.
     tutorialAfterRender(state);
     syncTutorialDock();
@@ -4180,12 +4203,9 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     byId('start-settings').addEventListener('click', () => showStartPage('settings'));
     byId('start-settings-back').addEventListener('click', () => showStartPage('main'));
     byId('start-shortcuts').addEventListener('click', openShortcutsDialog);
-    byId('start-inspect').addEventListener('click', onStartInspect);
-    byId('start-survey-upload').addEventListener('click', onStartSurveyUpload);
+    byId('start-inspect').addEventListener('click', openInspectionDialog);
+    byId('start-survey-upload').addEventListener('click', openSurveyUpload);
     byId('start-economy').addEventListener('click', openEconomyToggleDialog);
-    for (const id of ['inspect-dialog', 'survey-upload-dialog']) {
-      byId(id).addEventListener('close', () => { if (!state.inspection) inspectionFromBlankStart = false; });
-    }
     hooks.afterInspectionExit = afterInspectionExit;
     byId('start-resume').addEventListener('click', () => closeStartMenu(true));
     byId('start-quit').addEventListener('click', onQuitClick);
@@ -4800,4 +4820,5 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   // the fallback system fonts at once, and stays so if a face fails to load.
   ensureBundledFonts();
   // Ask whether a survey inspection is open only after the boot read, so the stand/view boot order is unchanged.
-  reread(false).finally(() => { startupPending = false; openingReadSettled(); }).then(restoreInspection).then(() => hooks.checkWalk());
+  reread(false).finally(() => { startupPending = false; openingReadSettled(); }).then(restoreInspection)
+    .finally(() => { woodlandBeforeReload = null; }).then(() => hooks.checkWalk());

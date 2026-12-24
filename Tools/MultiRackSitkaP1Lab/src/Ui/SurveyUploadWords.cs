@@ -86,6 +86,12 @@ internal static class SurveyUploadWords
             [UploadIssueCodes.InvalidGeoOrigin] = ("The site location in the file cannot be read",
                 "The file’s geo_origin needs a valid latitude and longitude. Correct it or remove it."),
 
+            ["SurveyPositionsTooFarApart"] = ("The positions are too far apart to draw on one map",
+                "CCF can draw a survey up to 1,000 km across, and this one is wider. A number may be damaged, or some positions may use a " +
+                "different map reference. CCF removes no tree to make it fit. Check these two positions, correct the file and choose it again:"),
+            ["SurveyPositionsTooLarge"] = ("The positions are too large to be metres on a map",
+                "The numbers are larger than any map position in metres, so they may be damaged or use another unit. Correct the file and " +
+                "choose it again. For example:"),
             ["TargetPlotNotFound"] = ("That plot is not in this file",
                 "Choose one of the plots listed for the file."),
         };
@@ -143,6 +149,10 @@ internal static class SurveyUploadWords
             return (BlockerExplanations.TitleFor(code), BlockerExplanations.ExplanationFor(code, ""));
         return ("The file could not be opened", "CCF found a problem it could not describe, so it did not open the file. " + AcceptedFiles);
     }
+
+    /// <summary>One tree and its position exactly as the file wrote it.</summary>
+    internal static string TreeAt(string treeId, string? recordedPosition) => "Tree " + CleanText(treeId, 80) +
+        (string.IsNullOrWhiteSpace(recordedPosition) ? "" : ", recorded at " + CleanText(recordedPosition, 80));
 
     private static string? DetailOf(ImportValidationIssue issue)
     {
