@@ -42,7 +42,8 @@ constant it binds to.
   - When every value is live, the request maps back to `CandidateRuleTuning.Live`, which means the production null path.
 - **Debounce and stale replies.** Requests are sent 220 ms after the slider stops moving. Each page has a client token and
   a sequence number. If the server sees an older sequence number from the same client, it answers `Stale=true` and
-  changes nothing. The page also drops replies that arrive out of order.
+  changes nothing. On the page, slider, stand-switch, mark and reset replies share one "newest request" check (Repair 1):
+  an older reply is dropped, and after overlapping requests the page re-reads the server state.
 - **Where the active values appear:**
   - the banner "What-If Sandbox active — live game rules are unchanged";
   - a first "What-If rules" line in every tree explanation, with every number in it using the active value;
@@ -90,7 +91,8 @@ constant it binds to.
 
 - **Species.** The form and broadleaf gates now name the species.
 - **Display guide.** The Working Mixed Forest display guide sometimes hides an engine candidate. When it does, the
-  explanation names the stem that hides it.
+  explanation names the stem that hides it, the headline leads with the guide, and Compare names the guide as the only
+  thing that stops it (Repair 1).
 - **Unsafe-stem step.** A tree promoted by this step now says so ("unsafe-stem step").
 - **"Then offered".** When the radial fallback found no cover, the turn finds a tree that "could offer neither" and the
   unsafe-stem step later picks it. The text then ends with "… then offered".
@@ -99,7 +101,8 @@ constant it binds to.
 
 ## Wording guard (both stands)
 
-**Tests.** The tests are `P2 wording guard: scenario1-two-rack` and `P2 wording guard: scenario2-working-mixed-forest`.
+**Tests.** The tests are `P2 wording guard: scenario1-two-rack`, `P2 wording guard: scenario2-working-mixed-forest` and
+(Repair 1) `P2 compare guard: display-hidden trees on the losing side …`.
 
 **States swept.** Each test sweeps live rules plus three tuned sets. For each, it runs:
 - fresh;
@@ -111,8 +114,10 @@ constant it binds to.
 - every cover citation;
 - every "at its turn" claim;
 - "could offer neither", "then offered" and the unsafe-promotion texts;
-- display-hidden candidates;
-- the delta and compare texts.
+- display-hidden candidates, and that their headline leads with the display guide;
+- the delta texts;
+- every compare text: a relation or failed check may be named against a tree only if production did not select it, and an
+  engine candidate that the display guide hides may only be stopped by the display guide.
 
 **Last run:**
 - Scenario 1: 68 states, 11 unsafe promotions, 8,024 citations, 1,416 turn claims, 0 violations.
@@ -128,6 +133,10 @@ and never committed:
   Scenario 2 ("R1-2: cites R2-9 …").
 - **C.** The "then offered" sentence dropped. Caught by the pinned test. The stand sweeps cannot catch it, because no
   natural state reaches that path.
+- **D (Repair 1).** The display-guide branch in Compare switched off. Caught by the compare guard ("R1-42 vs R1-1:
+  production selected the loser, so only the display guide stops it").
+
+A to C were rerun against the Repair 1 explainer and still fail.
 
 ## Habitat replaces Crop
 
@@ -139,7 +148,7 @@ and never committed:
 
 ## Checks
 
-These ran on the code commit before this document. The return report repeats them on the final commit.
+These ran on the Repair 1 code. The return report gives the exact lines on the final commit.
 
 | Check | Result |
 |---|---|
@@ -148,9 +157,11 @@ These ran on the code commit before this document. The return report repeats the
 | Core.Tests | 560/560 |
 | Frozen anchors | 9/9 |
 | `build/2d-gate/module-graph.mjs` | PASS |
-| Calibration engine tests | `CALIBRATION-SUMMARY checks=30 passed=30 failed=0` |
-| `tests/calibration-ui/calibration-api.mjs` | `CALIBRATION-API passed=90 failed=0` |
-| `tests/calibration-ui/drive-calibration.mjs` | `CALIBRATION-UI passed=112 failed=0` |
+| Calibration engine tests | `CALIBRATION-SUMMARY checks=31 passed=31 failed=0` |
+| `tests/calibration-ui/calibration-api.mjs` | `CALIBRATION-API passed=91 failed=0` |
+| `tests/calibration-ui/drive-calibration.mjs` | `CALIBRATION-UI passed=120 failed=0` |
+
+On 9062d5b0 (before Repair 1) these were 30/30, 90/0 and 112/0.
 
 Before any change, the base gave: Core 560/560, anchors 9/9, calibration 21/21, module-graph PASS, API 65/0, UI 62/0.
 
@@ -181,3 +192,60 @@ Each screenshot exists at 1920x1080 and at 1280x720:
 - **Case-only folder names.** The repo has `core.ignorecase=true`, and `src/Ui/Calibration/` (C#) and
   `src/Ui/calibration/` (page) differ only in case. Add new page files with
   `git -c core.ignorecase=false add <path>`, or Git may record them under the wrong folder.
+
+## Repair 1 (review of 9062d5b0)
+
+**F1 (blocking): Compare blamed a check that had not stopped the tree.**
+- **The problem.** On Scenario 2, some engine candidates are hidden only by the display guide. Compare walked the
+  checklist and named an earlier check that the tree had already got past, such as "Both are in the pocket led by R1-93,
+  which kept R1-93 and dropped R1-102".
+- **The fix** (`CalibrationExplainer.cs`):
+  - When the losing tree is in production's `CandidateIds`, the display guide is what stops it. The deciding key is
+    `display`, and the text is the tree's own display line.
+  - A floor, stronger-neighbour or pocket relation is never named against a tree that production selected anyway.
+  - When neither tree is shown and at least one is a hidden engine candidate, the "main difference" names the guide.
+  - What changed, the vs-live lists and the chat context reuse the tree's reason and the comparison, so they follow.
+  - The Habitat comparison is unaffected, because the display guide changes only the Crop flag.
+- **Before and after.** The new compare guard covers 16 Scenario 2 states (fresh, mixed, Crop-heavy and heavy marks, each
+  with live rules and three What-If sets). They contain 125 hidden trees, 9 of them retained Crop Trees. Every hidden tree
+  is compared with every shown candidate, every other hidden tree and 25 non-candidates, in both orders: 10,496 losing
+  pairs and 3,604 no-winner pairs.
+
+  | Explainer | Wrong pairs | Fresh stand, live rules |
+  |---|---|---|
+  | 9062d5b0 | 11,640: 8,036 losing and 3,604 no-winner | 423 of 564 losing pairs wrong, as the review found |
+  | Repair 1 | 0 | 0 of 564 |
+
+- **API check.** The API test now checks R1-102 vs R1-93, R1-42 vs R1-36 and R1-220 vs R1-227 on the fresh stand, and
+  checks that the chat context carries the corrected comparison.
+
+**Guard.**
+- **What changed.** `CheckCompareCrop` now asks production whether the loser was selected, and requires the display guide
+  when it was. It also checks relation claims and no-winner pairs. `CheckCrop` requires a hidden candidate's headline to
+  lead with the display guide, and a hidden retained Crop Tree's verdict and reason to name it.
+- **Proof that it can fail.** With the 9062d5b0 explainer swapped in (scratch only), the compare guard failed with
+  "R1-42 vs R1-1: production selected the loser, so only the display guide stops it … expected display, got vigour". The
+  Scenario 2 wording guard also failed, on the R1-102 headline. Mutations A–D all fail against the fix.
+
+**N1: replies arriving out of order.**
+- **The fix** (`main.js`, `whatif.js`):
+  - Slider, stand-switch, mark and reset replies share one counter, and an older reply is dropped.
+  - When requests overlapped, the page re-reads `api/calibration/state` after the last answer.
+  - An older read of an explanation or comparison stops once a newer state has arrived.
+  - The stand selector follows the state.
+- **Driver checks.** The driver holds one reply for 1.5 s in four cases, then requires the page and the server to agree
+  on stand, crowns, slider value, candidate rings and mark rings:
+  - a slider reply past a stand switch;
+  - a stand-switch reply past a slider;
+  - a mark reply past a slider;
+  - a Reset to Live Rules reply past Reset Stand.
+- **Proof that it can fail.** With the 9062d5b0 page JS all 8 checks failed (4 cases × 2 sizes). For example, the page
+  showed 720 crowns while the server held Scenario 1 with 246.
+
+**N2 and N3: wording.**
+- A hidden engine candidate's headline now leads with the display guide, followed by "How the engine chose it: …".
+- A hidden retained Crop Tree reads "Retained Crop Tree (counted as a candidate; the display guide does not show it as
+  one)", and its reason includes the display line.
+
+**Unchanged.** No Core file outside `MultiArea/Calibration` changed in Repair 1. None of the screenshots changed in
+content: they show shown candidates on Scenario 2 and Scenario 1 trees, which Repair 1 does not touch.
