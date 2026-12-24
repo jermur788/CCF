@@ -70,3 +70,33 @@ Expected Tree 42 to stay out of the suggestions on this unchanged step until a c
 
 ## INTEGRATION DECISION
 NEEDS CHANGES
+
+## Delta re-review of Repair 2
+
+Reviewed `7bcdf472e01327f76621044b1a6e985bbff8f9fa` against `96409696ec371e6ea5a377e2884f2f344c51b387`. The tested code is `edcab5807478336d6bf2c3d226094198ae03c4b0`. The decision below supersedes both earlier decisions.
+
+### Findings
+
+**Previous blocker closed.** `RackStand.cs:169–173,750–765`, `RackHalf.cs:98–113,219–272` and `RackSession.cs:82–95,408,432–449`. The second-half walk restores the engine’s lists after building the tree index. A current list wins regardless of recall order. Pairing checks use current marks. The checklist and guide use the same remaining IDs that drive the ground rings and tablet.
+
+**Non-blocking note.** `RackHalf.cs:248–253` checks ID types, presence, duplicates and self references. A manually altered preference with six distinct standing rivals would also pass. The current host sends at most five. Consider rejecting longer arrays as an extra corruption check. I found no normal walk that produces one.
+
+### Source and regression checks
+
+- At host `fdc07a39`, `MultiApi.UnityBridge.Live.cs:232–235,248–259` ranks living Crop Trees in one rack. `MultiAreaProjection.cs:13–33` supplies the rack’s trees. In `PlayerCompetitionDiagnostics.cs:34–64` living status, distance and stem diameter determine the ranked contributions, with ordinal tree ID breaking ties. Planned removals affect labels and the hypothetical total only. Omitting `planStateRevision` from rank identity is correct.
+- `MultiAreaContinuation.cs:865–867,1106,1166,1496–1499` and `MultiAreaContinuation.Commands.Plan.cs:196,310–311` cover annual updates, fresh sessions on load, source construction and executed work. Ordinary marking leaves the source intact. The walk lease guards competing writes. Only the replicate stage with a crop target recalls these preferences, keyed by session, rack area, objective and full source.
+- `RackSession.cs:338–343,391–395,497–519,597–613` clears old lists before applying the new snapshot. Proposal replies carry no rankings. A late display refresh must match the full current fence, including plan revision. It cannot change Undo history. Reviewed the overlap, refusal, notice timing, changed-source, malformed preference and newer-list tests. The source-change test keeps the newly supplied list while dropping the obsolete one.
+
+### Independent checks and limits
+
+- Unity 6000.6.0f1 EditMode, Run All, **271/271 passed**, zero skipped or inconclusive. The review checkout differed from the candidate only in this report. Verified the product tree against both candidate and code commits. Restored the Editor’s automatic workspace settings change after checking its diff.
+- Ran L07 at 1280×720 on a private host copy with isolated preferences shared within each pair of launches. Finished the first half, protected Trees 45, 39, 35, 29 and 46, oriented on the tablet, marked Tree 42 as Crop, saw the no-competitor guide, cleared it and returned with F10. Checked host snapshots, stored rank order, guide counts, floor and zoomed-out tablet screenshots.
+- Unchanged return with the supplied harness objective `scenario-1-replicate` stayed at 0/12. Both amber rings remained absent despite the host’s crop candidate flag. The session and plan revision 16 were unchanged.
+- For the two release cases I used the map’s `s1-replicate` ID and its four Crop and four Fell targets. Removing Habitat from Tree 45 through the Woodland Map endpoint between launches restored 0/13 and both rings. Plan revision advanced to 17 while work and annual revisions stayed at zero.
+- Clearing Tree 45 inside the first walk also restored 0/13 and both rings on return at revision 17. In all three pairs, the same five IDs survived in engine order even though the returning snapshot omitted Tree 42’s ranking.
+- Six completed launches each exited 0 with one unlock and no exceptions. Existing stripped post-processing shader warnings remained. An interrupted map attempt was excluded and rerun from scratch. Evidence is under `Unity3D-R3-20261224/task1-rereview2` in verification storage.
+- Reviewed the full Repair 2 delta. Checked all ten lane commits from `5ad54f2b0ee4b6bca8e065a76cd1f3366a353893`. Changes were confined to Assets and this handoff folder. Found no personal names or absolute home or media paths in changed text or commit messages. Whole-range and per-commit whitespace checks passed.
+- Relied on the supplied Linux build, prior delayed-reply and notice walks, and builder evidence for mutants, full completion, higher resolution and performance. I did not rebuild, drive the map UI, repeat look-only walks, or test Windows or controllers.
+
+## INTEGRATION DECISION
+APPROVED
