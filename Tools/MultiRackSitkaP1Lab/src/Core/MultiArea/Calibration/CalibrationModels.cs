@@ -23,6 +23,7 @@ internal sealed record CalibrationTreeFacts(
     string AreaId,
     string RackLabel,
     string SpeciesId,
+    string SpeciesName,
     double XM,
     double ZM,
     double DbhCm,
@@ -90,7 +91,10 @@ internal sealed record CalibrationMutation(CalibrationMutationKind Kind, string?
 /// <summary>One tree that entered or left a set, with its plain-English reason.</summary>
 internal sealed record DeltaEntry(string Set, string Change, string TreeId, string Label, string Reason);
 
-/// <summary>Everything one change did to the candidate sets and the Extend preview.</summary>
+/// <summary>
+/// Everything one change did to the candidate sets and the Extend preview. <see cref="Rules"/> names the rule values the change
+/// was read under ("Live rules", or the moved What-If values), so a later slider move cannot make its reasons look current.
+/// </summary>
 internal sealed record DeltaSummary(
     string Action,
     string Headline,
@@ -100,7 +104,26 @@ internal sealed record DeltaSummary(
     int HabitatCandidatesBefore,
     int HabitatCandidatesAfter,
     string ExtendStatusBefore,
-    string ExtendStatusAfter);
+    string ExtendStatusAfter,
+    string Rules = "Live rules");
+
+/// <summary>
+/// The What-If rules against the live rules at the same marks: which trees enter or leave each candidate set when the live
+/// rules replace the What-If values. Inactive (no entries) when every slider is at its live value.
+/// </summary>
+internal sealed record RulesComparison(
+    bool Active,
+    IReadOnlyList<string> MovedTexts,
+    string Headline,
+    int CropCandidatesWhatIf,
+    int CropCandidatesLive,
+    int HabitatCandidatesWhatIf,
+    int HabitatCandidatesLive,
+    IReadOnlyList<DeltaEntry> Entries,
+    string Short = "");
+
+/// <summary>One species of the stand for the map legend.</summary>
+internal sealed record CalibrationSpeciesCount(string SpeciesId, string Name, int LivingCount);
 
 /// <summary>One labelled figure, for the source rack and (where it applies) the target rack.</summary>
 internal sealed record ExtendFigureRow(string Metric, string Source, string Target);
@@ -137,7 +160,7 @@ internal sealed record CalibrationMapStrip(string Label, double WestXM, double E
 /// <summary>One living tree of the map with every ring the page may draw.</summary>
 internal sealed record CalibrationMapTree(string TreeId, string Label, string AreaId, double XM, double ZM,
     double CrownRadiusM, double DbhCm, bool CropMark, bool HabitatMark, bool PendingFell, bool CropCandidate,
-    bool HabitatCandidate, string? ExtendProposal);
+    bool HabitatCandidate, string? ExtendProposal, string SpeciesId = Phase2Species.SitkaId, string SpeciesName = "Sitka spruce");
 
 /// <summary>The current state of the workbench stand for the page.</summary>
 internal sealed record CalibrationSnapshot(
@@ -158,4 +181,6 @@ internal sealed record CalibrationSnapshot(
     IReadOnlyList<CalibrationMapTree> Trees,
     string ExtendStatus,
     string ExtendSourceAreaId,
-    string ExtendTargetAreaId);
+    string ExtendTargetAreaId,
+    IReadOnlyList<CalibrationSpeciesCount>? Species = null,
+    double AreaHa = 0);

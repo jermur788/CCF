@@ -98,6 +98,187 @@ async function listing(dir) {
   return out;
 }
 
+// ------------------------------------------------------------------------------------------------ Phase 2 checks
+// What-If sliders (validation, effect, Reset, stale requests, exports), the Scenario 2 stand (switching, species, parity with
+// the live Starting Menu build) and the Crop <-> Habitat replacement wording. Starts on Scenario 1 with no marks.
+async function phaseTwo(http, fenceOf, casebookDir) {
+  const tuning = (values, seq, client = 'api-test') => http('api/calibration/tuning', { values, client, seq });
+  let seq = 0;
+  const live = (await http('api/calibration/state')).payload;
+  const t0 = live.tuning;
+  const byKey = Object.fromEntries(t0.sliders.map((x) => [x.key, x]));
+  ok(t0.sliders.length === 4 && !t0.active && t0.banner === '' && !live.vsLive.active &&
+    byKey.coverageRadiusM.live === 7 && byKey.coverageRadiusM.min === 4 && byKey.coverageRadiusM.max === 10 && byKey.coverageRadiusM.step === 0.5 &&
+    byKey.cropTopDbhPercent.live === 20 && byKey.strongerNeighbourRadiusM.live === 3.2 && byKey.habitatMaxPerRack.live === 3 &&
+    t0.sliders.every((x) => x.affectsExtend === false && x.value === x.live && !x.moved && x.binds.length > 0),
+  'what-if: four server-defined sliders at their live values (7 m, top 20%, 3.2 m, 3 per rack), none affects Extend', JSON.stringify(t0.sliders.map((x) => [x.key, x.live, x.min, x.max, x.step])));
+  const snap0 = JSON.stringify(live.snapshot);
+
+  // Validation: every refusal changes nothing.
+  const refusals = [
+    [await tuning({ coverageRadiusM: 11 }, ++seq), 409, 'CalibrationTuningOutOfRange'],
+    [await tuning({ coverageRadiusM: 6.3 }, ++seq), 409, 'CalibrationTuningOffStep'],
+    [await tuning({ habitatMaxPerRack: 0 }, ++seq), 409, 'CalibrationTuningOutOfRange'],
+    [await http('api/calibration/tuning', undefined, { raw: '{"values":{"coverageRadiusM":"NaN"},"client":"api-test","seq":99}' }), 400, 'BadRequest'],
+    [await http('api/calibration/tuning', undefined, { raw: '{"values":{"coverageRadiusM":NaN}}' }), 400, 'BadRequest'],
+    [await tuning({ pocketRadiusM: 3 }, ++seq), 400, 'BadRequest'],
+    [await http('api/calibration/tuning', { values: {}, extra: 1 }), 400, 'BadRequest'],
+    [await http('api/calibration/tuning', { client: 'x' }), 400, 'BadRequest'],
+  ];
+  const after = (await http('api/calibration/state')).payload;
+  ok(refusals.every(([r, status, code]) => r.status === status && r.payload?.error?.code === code) &&
+    !after.tuning.active && JSON.stringify(after.snapshot) === snap0,
+  'what-if: out of range, off step, NaN, unknown slider, unknown member and missing values are plain refusals; nothing changed',
+  refusals.map(([r]) => r.status + ':' + (r.payload?.error?.code || '')).join(' '));
+
+  // Each slider measurably changes the candidates and the explanations; Reset restores the live read exactly.
+  const cases = [
+    { key: 'coverageRadiusM', value: 4, crop: (n) => n > 56, gate: 'radial', text: /within 4 m/ },
+    { key: 'cropTopDbhPercent', value: 30, crop: (n) => n !== 56, gate: 'dbh', text: /top 30%/ },
+    { key: 'strongerNeighbourRadiusM', value: 4, crop: (n) => n !== 56, gate: 'stronger', text: /within 4\.0 m/ },
+    { key: 'habitatMaxPerRack', value: 1, habitat: (n) => n < 6, gate: null, text: null },
+  ];
+  for (const c of cases) {
+    const r = await tuning({ [c.key]: c.value }, ++seq);
+    const st = r.payload;
+    const vs = st.vsLive;
+    const counts = c.crop ? c.crop(st.snapshot.cropCandidateCount) : c.habitat(st.snapshot.habitatCandidateCount);
+    ok(r.status === 200 && st.tuning.active && st.tuning.banner === 'What-If Sandbox active — live game rules are unchanged' &&
+      vs.active && vs.entries.length > 0 && counts && vs.cropCandidatesLive === 56 && vs.habitatCandidatesLive === 6 &&
+      st.tuning.movedTexts.length === 1 && /\(live rule /.test(st.tuning.movedTexts[0]),
+    'what-if ' + c.key + '=' + c.value + ': candidates change, vs-live names ' + vs.entries.length + ' trees entered/left, banner shown',
+      JSON.stringify({ crop: st.snapshot.cropCandidateCount, hab: st.snapshot.habitatCandidateCount, n: vs.entries.length, h: vs.headline }));
+    const entered = vs.entries.find((e) => e.change === 'entered') || vs.entries[0];
+    const ex = (await http('api/calibration/explain/' + entered.treeId)).payload;
+    const gates = ex.cropGates.concat(ex.habitatGates);
+    const whatIfGate = gates.find((g) => g.key === 'what-if');
+    const gateOk = c.gate === null ? ex.habitatGates.some((g) => g.key === 'cap' && g.title === 'Per-rack cap (1)' && /already held 1 of 1 /.test(g.detail))
+      : gates.some((g) => g.key === c.gate && c.text.test(g.detail)) ||
+        (await Promise.all(vs.entries.slice(0, 6).map((e) => http('api/calibration/explain/' + e.treeId))))
+          .some((x) => x.payload.cropGates.some((g) => g.key === c.gate && c.text.test(g.detail)));
+    ok(whatIfGate && whatIfGate.detail.includes(st.tuning.movedTexts[0]) && gateOk,
+      'what-if ' + c.key + ': explanations state the active value and list the moved slider', JSON.stringify(whatIfGate));
+    const reset = await tuning({}, ++seq);
+    ok(reset.status === 200 && !reset.payload.tuning.active && !reset.payload.vsLive.active && JSON.stringify(reset.payload.snapshot) === snap0,
+      'what-if ' + c.key + ': Reset to Live Rules restores the live read exactly (snapshot byte-identical)');
+  }
+
+  // Stale and out-of-order requests: an older sequence number from the same page never wins.
+  await tuning({ coverageRadiusM: 5 }, 100);
+  const stale = await tuning({ coverageRadiusM: 9 }, 99);
+  const otherPage = await tuning({ coverageRadiusM: 5.5 }, 1, 'another-page');
+  ok(stale.status === 200 && stale.payload.stale === true && stale.payload.tuning.sliders.find((x) => x.key === 'coverageRadiusM').value === 5 &&
+    otherPage.payload.tuning.sliders.find((x) => x.key === 'coverageRadiusM').value === 5.5,
+  'what-if: a stale request (seq 99 after 100) is ignored and marked stale; a new page has its own sequence');
+  seq = 200;
+
+  // Active values reach the chat context, the context bundle and the casebook; Extend is unchanged by the sliders.
+  await tuning({ coverageRadiusM: 4, habitatMaxPerRack: 2 }, ++seq, 'api-test');
+  await http('api/calibration/mark', { action: 'fell', treeId: 'R1-84' });
+  const ctx = (await http('api/calibration/context')).payload;
+  ok(ctx.context.includes('What-If Sandbox active — live game rules are unchanged') &&
+    ctx.context.includes('Crop Tree spacing: radial fallback radius 4.0 m (live rule 7.0 m)') &&
+    ctx.context.includes('Habitat strictness: per-rack cap 2 trees (live rule 3 trees)') &&
+    ctx.context.includes('where no Crop Tree or candidate is within 4.0 m') && ctx.context.includes('already holds 2 (checked first)') &&
+    ctx.context.includes('What-If rules vs live rules at the same marks') && ctx.live.whatIf === true && ctx.bundle.includes(ctx.context),
+  'what-if: the chat context and the bundle carry the active values with their live values and the vs-live comparison');
+  const tunedExtend = JSON.stringify((await http('api/calibration/extend')).payload);
+  const cb = (await http('api/calibration/casebook', { note: 'what-if check' })).payload;
+  const saved = JSON.parse(await readFile(join(casebookDir, cb.jsonFile), 'utf8'));
+  const savedMd = await readFile(join(casebookDir, cb.markdownFile), 'utf8');
+  ok(saved.whatIf.active === true && saved.whatIf.moved.length === 2 && saved.whatIf.vsLiveRules.active === true &&
+    saved.whatIf.sliders.find((x) => x.key === 'coverageRadiusM').value === 4 && savedMd.includes('## What-If sandbox') &&
+    savedMd.includes('radial fallback radius 4.0 m (live rule 7.0 m)'),
+  'what-if: the casebook JSON and Markdown record the active values, live values and the vs-live comparison');
+  await tuning({}, ++seq, 'api-test');
+  const liveExtend = JSON.stringify((await http('api/calibration/extend')).payload);
+  ok(tunedExtend === liveExtend && JSON.parse(liveExtend).status === 'Ready',
+    'what-if: the Extend preview is identical under What-If values and the live rules (no slider affects it)');
+  await http('api/calibration/mark', { action: 'reset' });
+
+  // Crop <-> Habitat replacement is said in the change headline and the log; Fell never replaces a mark silently.
+  await http('api/calibration/mark', { action: 'crop', treeId: 'R1-85' });
+  const toHabitat = (await http('api/calibration/mark', { action: 'habitat', treeId: 'R1-85' })).payload;
+  const back = (await http('api/calibration/mark', { action: 'crop', treeId: 'R1-85' })).payload;
+  ok(toHabitat.delta.action === 'Marked R1-85 as a Habitat Tree (replaced its Crop Tree mark)' &&
+    toHabitat.delta.headline.startsWith(toHabitat.delta.action) && toHabitat.state.log[0].action === toHabitat.delta.action &&
+    toHabitat.state.snapshot.cropMarkCount === 0 && toHabitat.state.snapshot.habitatMarkCount === 1 &&
+    back.delta.action === 'Marked R1-85 as a Crop Tree (replaced its Habitat Tree mark)' && back.state.log[0].action === back.delta.action,
+  'replace: Crop → Habitat and Habitat → Crop are named in the change headline and the What changed log', toHabitat.delta.action + ' | ' + back.delta.action);
+  const fellOnCrop = await http('api/calibration/mark', { action: 'fell', treeId: 'R1-85' });
+  const afterFell = (await http('api/calibration/state')).payload;
+  ok(fellOnCrop.status === 409 && fellOnCrop.payload.error.code === 'CropTreeRetained' && afterFell.snapshot.cropMarkCount === 1 &&
+    afterFell.snapshot.pendingFellCount === 0, 'replace: Pending Fell on a retained Crop Tree is refused, not a silent replacement', fellOnCrop.text);
+  await http('api/calibration/mark', { action: 'fell', treeId: 'R1-84' });
+  const cropOnFell = await http('api/calibration/mark', { action: 'crop', treeId: 'R1-84' });
+  ok(cropOnFell.status === 409, 'replace: Crop on a Pending Fell tree is refused (the engine guard), nothing replaced', cropOnFell.text);
+
+  // After a reload the page asks the server: the selection the context uses is the one the state reports.
+  await http('api/calibration/explain/R1-78');
+  const reloaded = (await http('api/calibration/state')).payload;
+  const reloadCtx = (await http('api/calibration/context')).payload;
+  ok(reloaded.selectedTreeId === 'MA-A-0078' && reloaded.live.selectedLabel === 'R1-78' && reloadCtx.context.includes('## Selected tree R1-78'),
+    'reload: state reports the server-side selection that the chat context uses');
+
+  // Scenario 2: switching resets marks, selection and comparison; the What-If values are kept on purpose.
+  await tuning({ coverageRadiusM: 5 }, ++seq, 'api-test');
+  const s2 = (await http('api/calibration/session', { standId: 'scenario2-working-mixed-forest' })).payload;
+  const sp = Object.fromEntries((s2.snapshot.species || []).map((x) => [x.name, x.livingCount]));
+  ok(s2.snapshot.livingCount === 720 && s2.snapshot.racks.length === 3 && s2.snapshot.extractionRacks.length === 0 &&
+    s2.snapshot.cropMarkCount === 0 && s2.snapshot.pendingFellCount === 0 && s2.selectedTreeId === null && s2.compareA === null &&
+    s2.latestDelta === null && s2.log.length === 0 && s2.tuning.active && s2.vsLive.active &&
+    sp['Sitka spruce'] === 356 && sp['Scots pine'] === 139 && sp['European beech'] === 113 && sp['Sessile oak'] === 112,
+  'stand switch: Scenario 2 has 720 stems, 3 racks, 4 species; marks, selection, comparison and log reset; What-If values kept',
+    JSON.stringify({ n: s2.snapshot.livingCount, r: s2.snapshot.racks.length, sp }));
+  const tree = (name) => s2.snapshot.trees.find((t) => t.speciesName === name);
+  const oak = tree('Sessile oak'), pine = tree('Scots pine');
+  const eo = (await http('api/calibration/explain/' + oak.label)).payload;
+  const cmp = (await http('api/calibration/compare?a=' + oak.label + '&b=' + pine.label)).payload;
+  const ctx2 = (await http('api/calibration/context')).payload;
+  ok(eo.facts.speciesName === 'Sessile oak' && eo.cropGates.find((g) => g.key === 'form').detail.startsWith('Sessile oak') &&
+    cmp.rows.some((r) => r.metric === 'Species' && r.a === 'Sessile oak' && r.b === 'Scots pine') &&
+    ctx2.context.includes('Stand: scenario2-working-mixed-forest') && ctx2.context.includes('Species (living stems): Sitka spruce 356') &&
+    ctx2.context.includes('## Selected tree ' + oak.label) && ctx2.context.includes('species Sessile oak') &&
+    ctx2.context.includes('## Active comparison ' + oak.label + ' vs ' + pine.label),
+  'stand switch: species in the inspector facts, the form gate, Compare and the chat context, which follows the active stand');
+  await tuning({}, ++seq, 'api-test');
+
+  // Repair 1 (review F1): an engine candidate the display guide hides loses Compare to the display guide alone, and its own
+  // headline leads with the guide; the chat context carries the same comparison.
+  const f1 = [];
+  for (const [loser, winner] of [['R1-102', 'R1-93'], ['R1-42', 'R1-36'], ['R1-220', 'R1-227']]) {
+    const c = (await http('api/calibration/compare?a=' + loser + '&b=' + winner)).payload;
+    const x = (await http('api/calibration/explain/' + loser)).payload;
+    const good = c.crop.decidingKey === 'display' && c.crop.winnerTreeId === c.b.facts.treeId &&
+      c.crop.summary.includes('What stops ' + loser + ': Display guide — Hidden by the Working Mixed Forest display guide') &&
+      x.cropReason.startsWith('Hidden by the Working Mixed Forest display guide') && x.cropGates.some((g) => g.key === 'display');
+    if (!good) f1.push(loser + ' ' + JSON.stringify({ key: c.crop.decidingKey, s: c.crop.summary.slice(0, 160), r: x.cropReason.slice(0, 80) }));
+  }
+  const f1ctx = (await http('api/calibration/context')).payload;
+  ok(f1.length === 0 && f1ctx.context.includes('## Active comparison R1-220 vs R1-227') &&
+    f1ctx.context.includes('What stops R1-220: Display guide — Hidden by'),
+  'compare (F1): R1-102/R1-42/R1-220 lose to the display guide alone on the fresh Scenario 2 stand, and the chat context says so', f1.join(' | '));
+
+  // Default parity on Scenario 2: the workbench equals the live Starting Menu build tree for tree (positions, DBH, species and
+  // the Crop and Habitat candidate flags the live game shows).
+  const s2live = (await http('api/calibration/state')).payload;
+  const fence = fenceOf((await http('api/multi/view')).payload.view);
+  const made = await http('api/multi/woodland/new', { fence, choice: 'scenario-2', economyEnabled: false, confirmDiscardUnsaved: true });
+  const view = (await http('api/multi/view')).payload.view;
+  const game = new Map(view.areas.flatMap((a) => a.trees.filter((t) => t.isLiving !== false).map((t) => [t.treeId, t])));
+  const close = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 6e-4;
+  const bad = s2live.snapshot.trees.filter((t) => {
+    const r = game.get(t.treeId);
+    return !r || !close(r.xm, t.xm) || !close(r.zm, t.zm) || !close(r.dbhCm, t.dbhCm) ||
+      Boolean(r.isCropCandidate) !== t.cropCandidate || Boolean(r.isHabitatCandidate) !== t.habitatCandidate;
+  });
+  ok(made.status === 200 && game.size === 720 && s2live.snapshot.trees.length === 720 && bad.length === 0 && !s2live.tuning.active &&
+    s2live.snapshot.cropCandidateCount === [...game.values()].filter((t) => t.isCropCandidate).length,
+  'parity: Scenario 2 workbench (sliders at live values) = the live game Scenario 2 (720 IDs, positions, DBH, candidate flags)',
+    made.status + ' ' + bad.slice(0, 3).map((t) => t.treeId).join());
+  await http('api/calibration/session', { standId: 'scenario1-two-rack' });
+}
+
 const scratch = await mkdtemp(join(tmpdir(), 'ccf-calib-api-'));
 const casebookDir = join(scratch, 'casebook');
 const emptyBin = join(scratch, 'empty-bin');
@@ -131,15 +312,17 @@ try {
       'page: no inline script, inline style, inline handler or external URL');
     let assets = 0;
     for (const asset of ['calibration/calibration.css', 'calibration/main.js', 'calibration/api.js', 'calibration/dom.js',
-      'calibration/map.js', 'calibration/inspector.js', 'calibration/chat.js']) {
+      'calibration/map.js', 'calibration/inspector.js', 'calibration/chat.js', 'calibration/whatif.js']) {
       const r = await http(asset);
       if (r.status === 200 && !/innerHTML|outerHTML|insertAdjacentHTML|document\.write|https?:\/\/(?!www\.w3\.org)/.test(r.text)) assets += 1;
     }
-    ok(assets === 7, 'page: all 7 assets served, none writes HTML or names an external URL', assets);
+    ok(assets === 8, 'page: all 8 assets served, none writes HTML or names an external URL', assets);
 
     const stands = (await http('api/calibration/stands')).payload.stands;
-    ok(stands.length === 1 && stands[0].id === 'scenario1-two-rack' &&
-      stands[0].title === 'Scenario 1 — Two-Rack Sitka Plantation (246 living stems)', 'stands: only scenario1-two-rack, exact title');
+    ok(stands.length === 2 && stands[0].id === 'scenario1-two-rack' &&
+      stands[0].title === 'Scenario 1 — Two-Rack Sitka Plantation (246 living stems)' && stands[1].id === 'scenario2-working-mixed-forest' &&
+      stands[1].title === 'Scenario 2 — Working Mixed Forest (720 living stems, 4 species)',
+    'stands: scenario1-two-rack then scenario2-working-mixed-forest, exact titles', JSON.stringify(stands.map((x) => x.title)));
 
     let state = (await http('api/calibration/state')).payload;
     const s0 = state.snapshot;
@@ -221,7 +404,7 @@ try {
     // Mock chat: context injection + scrubbing.
     const chat1 = await http('api/calibration/chat', { provider: 'mock', model: 'mock-echo', message: 'Why is R1-78 not a Crop candidate?' });
     const reply1 = chat1.payload.chat[chat1.payload.chat.length - 1].text;
-    ok(chat1.status === 200 && /Context sections: Stand \| Rule constants/.test(reply1) && reply1.includes('## Selected tree R1-78') &&
+    ok(chat1.status === 200 && /Context sections: Stand \| What-If sandbox \| Rule constants/.test(reply1) && reply1.includes('## Selected tree R1-78') &&
       reply1.includes('Instructions mention honesty: True'), 'chat (mock): the server-built context and instructions reach the model', reply1);
     ok(reply1.includes('[redacted]') && !reply1.includes(PLANTED_SECRET), 'chat (mock): a planted server secret in a reply is scrubbed');
 
@@ -299,6 +482,8 @@ try {
     ok(made.status === 200 && replica.size === 246 && calib.length === 246 && mismatches.length === 0,
       'parity: workbench = /multi Scenario 1 Replica (246 IDs, positions, DBH, Crop and Habitat candidate flags)',
       mismatches.slice(0, 3).map((t) => t.treeId).join());
+
+    await phaseTwo(http, fenceOf, casebookDir);
 
     ok(!bodies.some((b) => b.includes(PLANTED_KEY) || b.includes(PLANTED_SECRET)), 'secrets: no response body ever contained a planted key or secret',
       bodies.length + ' bodies');

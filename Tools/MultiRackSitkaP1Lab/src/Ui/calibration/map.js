@@ -10,6 +10,7 @@ export const LAYERS = [
   { key: 'cropCand', label: 'Crop Candidates', className: 'ring-crop-cand' },
   { key: 'habitatCand', label: 'Habitat Candidates', className: 'ring-habitat-cand' },
   { key: 'extend', label: 'Extend Proposals', className: 'ring-extend' },
+  { key: 'whatIf', label: 'What-If entered (green) / left (red)', className: 'ring-whatif-in' },
 ];
 
 export function defaultLayers(mode) {
@@ -20,6 +21,7 @@ export function defaultLayers(mode) {
     cropCand: mode === 'crop',
     habitatCand: mode === 'habitat',
     extend: mode === 'extend',
+    whatIf: mode !== 'extend',
   };
 }
 
@@ -116,8 +118,9 @@ export function createMap(root, { onPick }) {
     group.append(svg('circle', { cx: tree.xm, cy: -tree.zm, r: (tree.crownRadiusM + offset).toFixed(3), class: 'ring ' + className, ...extra }));
   }
 
-  function render(next, { layers, selected, compareB, changed }) {
-    const first = !snapshot;
+  function render(next, { layers, selected, compareB, changed, whatIfIn, whatIfOut }) {
+    // A new stand has other bounds: fit it once, as on the first draw.
+    const first = !snapshot || snapshot.standId !== next.standId;
     snapshot = next;
     clear(root);
     const ground = svg('g', { class: 'ground' });
@@ -146,12 +149,14 @@ export function createMap(root, { onPick }) {
     const rings = svg('g', { class: 'rings' });
     const labels = svg('g', { class: 'labels' });
     const changedSet = new Set(changed || []);
+    const inSet = new Set(whatIfIn || []);
+    const outSet = new Set(whatIfOut || []);
     // Larger crowns first, so a small crown under a big one stays clickable.
     const trees = [...snapshot.trees].sort((a, b) => b.crownRadiusM - a.crownRadiusM);
     for (const t of trees) {
       crowns.append(svg('circle', {
-        cx: t.xm, cy: -t.zm, r: t.crownRadiusM.toFixed(3), class: 'crown', 'data-tree': t.treeId,
-      }, svg('title', { text: t.label + ' — DBH ' + t.dbhCm.toFixed(1) + ' cm' })));
+        cx: t.xm, cy: -t.zm, r: t.crownRadiusM.toFixed(3), class: 'crown', 'data-tree': t.treeId, 'data-species': t.speciesId,
+      }, svg('title', { text: t.label + ' — ' + t.speciesName + ', DBH ' + t.dbhCm.toFixed(1) + ' cm' })));
       crowns.append(svg('circle', { cx: t.xm, cy: -t.zm, r: Math.max(0.08, t.dbhCm / 200).toFixed(3), class: 'stem' }));
       if (layers.cropMark && t.cropMark) ring(rings, t, 0.2, 'ring-crop-mark');
       if (layers.habitatMark && t.habitatMark) ring(rings, t, 0.2, 'ring-habitat-mark');
@@ -166,6 +171,8 @@ export function createMap(root, { onPick }) {
       if (layers.cropCand && t.cropCandidate) ring(rings, t, 0.5, 'ring-crop-cand');
       if (layers.habitatCand && t.habitatCandidate) ring(rings, t, 0.8, 'ring-habitat-cand');
       if (layers.extend && t.extendProposal) ring(rings, t, 1.1, 'ring-extend');
+      if (layers.whatIf && inSet.has(t.treeId)) ring(rings, t, 0.65, 'ring-whatif-in', { 'data-whatif': 'entered' });
+      if (layers.whatIf && outSet.has(t.treeId)) ring(rings, t, 0.65, 'ring-whatif-out', { 'data-whatif': 'left' });
       if (changedSet.has(t.treeId)) ring(rings, t, 1.35, 'ring-changed');
       if (t.treeId === selected) ring(rings, t, 1.6, 'ring-select');
       if (t.treeId === compareB) ring(rings, t, 1.95, 'ring-compare');

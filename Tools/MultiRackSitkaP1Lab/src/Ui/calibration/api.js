@@ -40,6 +40,7 @@ export const api = {
   stands: () => call('GET', 'api/calibration/stands'),
   state: () => call('GET', 'api/calibration/state'),
   session: (standId) => call('POST', 'api/calibration/session', { standId }),
+  tuning: (values, client, seq) => call('POST', 'api/calibration/tuning', { values, client, seq }),
   mark: (action, treeId) => call('POST', 'api/calibration/mark', treeId ? { action, treeId } : { action }),
   explain: (treeId) => call('GET', 'api/calibration/explain/' + q(treeId)),
   compare: (a, b) => call('GET', 'api/calibration/compare?a=' + q(a) + '&b=' + q(b)),

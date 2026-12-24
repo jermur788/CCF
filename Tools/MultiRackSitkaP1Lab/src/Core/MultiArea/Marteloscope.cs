@@ -212,11 +212,15 @@ internal static class MarteloscopeRules
     /// <summary>
     /// <see cref="Assess"/> plus the Crop candidate spacing diagnostics (base-eligible IDs, zone exclusions and pockets) that
     /// produced the final <see cref="MarteloscopeTreeAssessment.IsCropCandidate"/> flags. Read-only; for tests and hand-offs.
+    /// <paramref name="tuning"/> is for the Calibration Workbench only (its What-If values): the live game passes none, and null
+    /// (or <see cref="CandidateRuleTuning.Live"/>) uses the calibration constants unchanged.
     /// </summary>
     internal static (MarteloscopeStandAssessment Assessment, CropCandidateSelection CropSelection) AssessWithCropSelection(
-        IReadOnlyList<MarteloscopeAreaInput> areas, IReadOnlyDictionary<string, MarteloscopeOverride>? overrides = null)
+        IReadOnlyList<MarteloscopeAreaInput> areas, IReadOnlyDictionary<string, MarteloscopeOverride>? overrides = null,
+        CandidateRuleTuning? tuning = null)
     {
         ArgumentNullException.ThrowIfNull(areas);
+        var rules = tuning ?? CandidateRuleTuning.Live;
         double areaHa = 0.0;
         var rows = new List<(string AreaId, AnnualTree Tree, bool Crop, bool Habitat, string? Form, bool Broadleaf)>();
         var fellQueued = new HashSet<string>(StringComparer.Ordinal);
@@ -251,7 +255,7 @@ internal static class MarteloscopeRules
         for (int r = 0; r < topCount; r++) topSum += rows[byDbh[r]].Tree.HeightM;
         double topHeight = topSum / topCount;
 
-        int cropCut = Math.Max(1, (int)Math.Ceiling(MarteloscopeCalibration.CropCandidateTopDbhFraction * n)) - 1;
+        int cropCut = Math.Max(1, (int)Math.Ceiling(rules.CropTopDbhFraction * n)) - 1;
         float cropMinDbh = rows[byDbh[cropCut]].Tree.DbhCm;
 
         var woodland = CrownModel.Woodland(rows.Select(row => row.Tree));
@@ -306,7 +310,7 @@ internal static class MarteloscopeRules
         }
 
         // Store the final Core advice on each row. The Working Mixed Forest guide also filters for display.
-        var selection = CropCandidateSpacing.Select(cropStems);
+        var selection = CropCandidateSpacing.Select(cropStems, tuning);
         for (int i = 0; i < n; i++)
         {
             bool isCandidate = selection.IsCandidate(result[i].TreeId);
@@ -317,7 +321,7 @@ internal static class MarteloscopeRules
         var shortlist = HabitatCandidateSelection.Select(Enumerable.Range(0, n).Select(i => new HabitatCandidateStem(
             result[i].TreeId, result[i].AreaId, rows[i].Tree.XM, rows[i].Tree.ZM, result[i].DefectNote, result[i].DbhRank, n,
             rows[i].Broadleaf, result[i].IsHabitatTree, result[i].IsCropTree, cropStems[i].IsQueuedForFell,
-            rivals.Contains(i))).ToArray()).ToHashSet(StringComparer.Ordinal);
+            rivals.Contains(i))).ToArray(), tuning).ToHashSet(StringComparer.Ordinal);
         for (int i = 0; i < n; i++)
             if (shortlist.Contains(result[i].TreeId))
                 result[i] = result[i] with { IsHabitatCandidate = true };

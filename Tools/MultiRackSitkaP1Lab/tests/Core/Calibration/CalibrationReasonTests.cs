@@ -256,18 +256,18 @@ internal static class CalibrationReasonTests
 
     // ------------------------------------------------------------------------------------------------ sweeps
 
-    private sealed class Counts
+    internal sealed class Counts
     {
         internal int Marks, Refused, Crop, Habitat, Competitor, Pairs, CropWinnerPairs, HabitatWinnerPairs, Deltas, DeltaCrop,
             DeltaHabitat, DeltaExtend, ExtendLines, Designated, Stronger, RackGapPromoted, RadialPromoted, RackGapClearance,
-            RackGapShortRun, PocketDropped, HabitatRackFull, HabitatTooClose, CompetitorLinks, ExtendProtectedLeft;
+            RackGapShortRun, PocketDropped, HabitatRackFull, HabitatTooClose, CompetitorLinks, ExtendProtectedLeft, DisplayHidden;
 
         public override string ToString() => string.Create(CultureInfo.InvariantCulture,
-            $"states={Marks} refused={Refused} crop={Crop} habitat={Habitat} competitor={Competitor} links={CompetitorLinks} pairs={Pairs} cropWinnerPairs={CropWinnerPairs} habitatWinnerPairs={HabitatWinnerPairs} deltas={Deltas} deltaCrop={DeltaCrop} deltaHabitat={DeltaHabitat} deltaExtend={DeltaExtend} extendLines={ExtendLines} designated={Designated} stronger={Stronger} rackGapPromoted={RackGapPromoted} radialPromoted={RadialPromoted} rackGapClearance={RackGapClearance} rackGapShortRun={RackGapShortRun} pocketDropped={PocketDropped} habitatRackFull={HabitatRackFull} habitatTooClose={HabitatTooClose} extendProtectedLeft={ExtendProtectedLeft}");
+            $"states={Marks} refused={Refused} crop={Crop} habitat={Habitat} competitor={Competitor} links={CompetitorLinks} pairs={Pairs} cropWinnerPairs={CropWinnerPairs} habitatWinnerPairs={HabitatWinnerPairs} deltas={Deltas} deltaCrop={DeltaCrop} deltaHabitat={DeltaHabitat} deltaExtend={DeltaExtend} extendLines={ExtendLines} designated={Designated} stronger={Stronger} rackGapPromoted={RackGapPromoted} radialPromoted={RadialPromoted} rackGapClearance={RackGapClearance} rackGapShortRun={RackGapShortRun} pocketDropped={PocketDropped} habitatRackFull={HabitatRackFull} habitatTooClose={HabitatTooClose} extendProtectedLeft={ExtendProtectedLeft} displayHidden={DisplayHidden}");
     }
 
     // The mixed sequence: Habitat, Pending Fell, Crop and Clear in both racks, then enough Habitat marks to fill racks.
-    private static List<CalibrationMutation> MixedSteps(CalibrationEvaluation fresh)
+    internal static List<CalibrationMutation> MixedSteps(CalibrationEvaluation fresh)
     {
             var rows = fresh.Raw.Trees;
         var habitatTrees = rows.Where(r => DefectNotes.IsHabitatStructure(r.DefectNote)).Select(r => r.TreeId).ToArray();
@@ -299,7 +299,7 @@ internal static class CalibrationReasonTests
     private static CalibrationWorkbench Load() => CalibrationWorkbench.Load(ScenarioOneCalibrationStand.Descriptor);
 
     // Applies one change, checks every delta reason against before/after production, and returns false on a refusal.
-    private static bool Apply(CalibrationWorkbench wb, CalibrationMutation m, Counts counts)
+    internal static bool Apply(CalibrationWorkbench wb, CalibrationMutation m, Counts counts)
     {
         var before = wb.Current;
         DeltaSummary d;
@@ -309,7 +309,7 @@ internal static class CalibrationReasonTests
         return true;
     }
 
-    private static void CheckAllTrees(CalibrationWorkbench wb, Counts counts, bool habitat, bool competitor)
+    internal static void CheckAllTrees(CalibrationWorkbench wb, Counts counts, bool habitat, bool competitor)
     {
         var e = wb.Current;
         foreach (var row in e.Raw.Trees)
@@ -333,7 +333,7 @@ internal static class CalibrationReasonTests
 
     // ------------------------------------------------------------------------------------------------ Crop
 
-    private static void CheckCrop(CalibrationEvaluation e, string id, IReadOnlyList<CalibrationGate> gates, string reason,
+    internal static void CheckCrop(CalibrationEvaluation e, string id, IReadOnlyList<CalibrationGate> gates, string reason,
         bool production, Counts counts)
     {
         var sel = e.CropSelection;
@@ -361,9 +361,12 @@ internal static class CalibrationReasonTests
             T.Eq(GateOutcome.Fail, strongerGate.Outcome, where + "stronger gate fails");
             string sl = e.Label(strongId);
             bool offered = e.DisplayRow(strongId).IsCropCandidate;
+            // Working Mixed Forest only: an engine candidate the display guide hides is neither "is" nor "is not" offered.
+            bool hidden = !offered && sel.IsCandidate(strongId);
             T.True(strongerGate.Detail.Contains(sl + " (", StringComparison.Ordinal), where + "names " + sl);
             T.Eq(offered, strongerGate.Detail.Contains(sl + " is a Crop candidate", StringComparison.Ordinal), where + "says " + sl + " is offered only when it is");
-            T.Eq(!offered, strongerGate.Detail.Contains(sl + " is not a Crop candidate", StringComparison.Ordinal), where + "says " + sl + " is not offered only when it is not");
+            T.Eq(!offered && !hidden, strongerGate.Detail.Contains(sl + " is not a Crop candidate", StringComparison.Ordinal), where + "says " + sl + " is not offered only when it is not");
+            T.Eq(hidden, strongerGate.Detail.Contains(sl + " is an engine Crop candidate that the display guide hides", StringComparison.Ordinal), where + "says " + sl + " is hidden by the display guide only when it is");
         }
         else
             T.True(strongerGate.Outcome != GateOutcome.Fail, where + "no stronger neighbour in production");
@@ -404,7 +407,8 @@ internal static class CalibrationReasonTests
             T.Eq(GateOutcome.Pass, (isGap ? rackGap : radial).Outcome, where + "the promoting step passes");
             T.True((isGap ? radial : rackGap).Outcome != GateOutcome.Pass, where + "the other step does not claim it");
             if (production)
-                T.True(reason.Contains(isGap ? "rack-gap step" : "radial fallback", StringComparison.Ordinal), where + "reason names the step: " + reason);
+                T.True(reason.Contains(isGap ? "rack-gap step" : promo.Stage == CropPromotionStage.UnsafeStemCover ? "unsafe-stem step" : "radial fallback",
+                    StringComparison.Ordinal), where + "reason names the step: " + reason);
             if (promo.TriggerId is { } trigger && trigger != id)
                 T.True(radial.Detail.Contains(e.Label(trigger) + " (", StringComparison.Ordinal), where + "names the uncovered stem " + e.Label(trigger));
             if (isGap)
@@ -416,7 +420,37 @@ internal static class CalibrationReasonTests
         else
             T.True(radial.Outcome != GateOutcome.Pass && rackGap.Outcome != GateOutcome.Pass, where + "no step claims an unpromoted stem");
 
-        if (!production && !stem.IsDesignated)
+        // Working Mixed Forest: an engine candidate the display guide hides. The display gate must name a real clean stem at least
+        // 10% thicker within 3 m (CropCandidateDisplay's own predicate, rebuilt here from the assessment rows) and the true count.
+        var displayGate = gates.FirstOrDefault(g => g.Key == "display");
+        if (sel.IsCandidate(id) && !production)
+        {
+            counts.DisplayHidden++;
+            var tree = e.Living[id];
+            var over = e.Raw.Trees.Where(r => r.TreeId != id && r.Quality != TimberQualityClass.ClassC && r.DefectNote == DefectNotes.StraightBole &&
+                    !r.IsHabitatCandidate && !r.IsHabitatTree)
+                .Select(r => e.Living[r.TreeId])
+                .Where(n => n.DbhCm >= CropCandidateDisplay.DbhFactor * tree.DbhCm &&
+                    Math.Pow(n.XM - tree.XM, 2) + Math.Pow(n.ZM - tree.ZM, 2) <= CropCandidateDisplay.RadiusM * CropCandidateDisplay.RadiusM)
+                .Select(n => n.TreeId).ToHashSet(StringComparer.Ordinal);
+            T.True(displayGate is { Outcome: GateOutcome.Fail } && over.Count > 0, where + "a hidden engine candidate has a failing display gate");
+            var named = System.Text.RegularExpressions.Regex.Match(displayGate!.Detail, @"clean stem (R\d+-P?\d+) \(");
+            T.True(named.Success && over.Contains(e.Resolve(named.Groups[1].Value)), where + "the display gate names a real overshadowing stem: " + displayGate.Detail);
+            T.Eq(over.Count > 1, displayGate.Detail.Contains(F($"(and {over.Count - 1} more)")), where + "the display gate's count is true: " + displayGate.Detail);
+            // The display guide is the only thing that keeps it off the map, so the headline leads with it (a retained Crop
+            // Tree keeps its mark, so its verdict and reason say it is hidden).
+            if (stem.IsDesignated)
+            {
+                T.True(Gate(gates, "verdict").Detail.Contains("display guide", StringComparison.Ordinal), where + "a hidden retained Crop Tree's verdict names the display guide: " + Gate(gates, "verdict").Detail);
+                T.True(reason.Contains("display guide", StringComparison.Ordinal), where + "a hidden retained Crop Tree's reason names the display guide: " + reason);
+            }
+            else
+                T.True(reason.StartsWith(displayGate.Detail, StringComparison.Ordinal), where + "the headline leads with the display guide: " + reason);
+        }
+        else
+            T.True(displayGate is null, where + "no display gate unless the display guide hid an engine candidate");
+
+        if (!sel.IsCandidate(id) && !stem.IsDesignated)
         {
             if (sel.RackGapClearanceBlockers.TryGetValue(id, out var blockers) && blockers.Count > 0)
             {
@@ -445,14 +479,14 @@ internal static class CalibrationReasonTests
 
     // ------------------------------------------------------------------------------------------------ Habitat
 
-    private static void CheckHabitat(CalibrationEvaluation e, string id, IReadOnlyList<CalibrationGate> gates, string reason,
+    internal static void CheckHabitat(CalibrationEvaluation e, string id, IReadOnlyList<CalibrationGate> gates, string reason,
         bool production, Counts counts)
     {
         string label = e.Label(id), where = label + " (habitat): ";
         string all = Text(gates) + " " + reason;
         CheckDistances(e, id, all, where);
         T.True(!all.Contains("several", StringComparison.Ordinal), where + "no 'several'");
-        var decisions = HabitatCandidateSelection.Decide(e.HabitatStems);
+        var decisions = HabitatCandidateSelection.Decide(e.HabitatStems, e.IsWhatIf ? e.Tuning : null);
         var dec = decisions.FirstOrDefault(d => d.TreeId == id);
         var spacing = Gate(gates, "spacing");
         var cap = Gate(gates, "cap");
@@ -493,7 +527,7 @@ internal static class CalibrationReasonTests
 
     // ------------------------------------------------------------------------------------------------ competitor role
 
-    private static void CheckCompetitor(CalibrationEvaluation e, string id, Counts counts)
+    internal static void CheckCompetitor(CalibrationEvaluation e, string id, Counts counts)
     {
         var (links, summary) = CalibrationExplainer.CompetitorRole(e, id);
         string area = e.AreaOfTree[id];
@@ -513,31 +547,74 @@ internal static class CalibrationReasonTests
 
     // ------------------------------------------------------------------------------------------------ comparisons
 
-    private static void CheckCompareCrop(CalibrationEvaluation e, TreeExplanation a, TreeExplanation b, ComparisonVerdict v)
+    internal static void CheckCompareCrop(CalibrationEvaluation e, TreeExplanation a, TreeExplanation b, ComparisonVerdict v)
     {
         bool ca = a.ProductionCropCandidate, cb = b.ProductionCropCandidate;
         string pair = a.Facts.Label + " vs " + b.Facts.Label + ": ";
         T.Eq(ca == cb ? null : ca ? a.Facts.TreeId : b.Facts.TreeId, v.WinnerTreeId, pair + "winner from production");
-        if (v.WinnerTreeId is null) return;
-        var (w, l) = ca ? (a, b) : (b, a);
         var sel = e.CropSelection;
-        var ws = e.CropStem(w.Facts.TreeId);
-        var ls = e.CropStem(l.Facts.TreeId);
-        switch (v.DecidingKey)
+        // Production's own answer: an engine candidate (CandidateIds) that is not shown was hidden by the display guide and
+        // by nothing else, so no earlier check may be named against it.
+        bool Hidden(TreeExplanation x) => sel.IsCandidate(x.Facts.TreeId) && !x.ProductionCropCandidate;
+        // A relation claim (floor, stronger neighbour, shared pocket) is true only if production records it AND the tree it
+        // works against is not an engine candidate after all.
+        bool RelationTrue(string key, TreeExplanation x, TreeExplanation y)
         {
-            case "floor" when ws.IsDesignated && CropCandidateSpacing.WithinMarkedFloor(ls.XM, ls.ZM, ws.XM, ws.ZM):
-                break;
-            case "stronger" when sel.StrongerNeighbourIds.GetValueOrDefault(l.Facts.TreeId) == w.Facts.TreeId:
-                break;
-            case "pocket" when sel.Pockets.Any(p => p.KeptIds.Contains(w.Facts.TreeId) && p.DroppedIds.Contains(l.Facts.TreeId)):
-                break;
-            default:
-                var gw = w.CropGates.FirstOrDefault(g => g.Key == v.DecidingKey);
-                var gl = l.CropGates.FirstOrDefault(g => g.Key == v.DecidingKey);
-                T.True(gw is not null && gl is not null, pair + "deciding gate exists: " + v.DecidingKey);
-                T.True(gl!.Outcome == GateOutcome.Fail && gw!.Outcome != GateOutcome.Fail,
-                    pair + "the deciding gate stops the loser and not the winner: " + v.DecidingKey + " — " + v.Summary);
-                break;
+            string xi = x.Facts.TreeId, yi = y.Facts.TreeId;
+            var xs = e.CropStem(xi);
+            var ys = e.CropStem(yi);
+            if (sel.IsCandidate(yi)) return false;
+            return key switch
+            {
+                "floor" => xs.IsDesignated && !ys.IsDesignated && CropCandidateSpacing.WithinMarkedFloor(ys.XM, ys.ZM, xs.XM, xs.ZM),
+                "stronger" => sel.StrongerNeighbourIds.GetValueOrDefault(yi) == xi,
+                "pocket" => sel.Pockets.Any(p => p.KeptIds.Contains(xi) && p.DroppedIds.Contains(yi)),
+                _ => false,
+            };
+        }
+        bool isRelation = v.DecidingKey is "floor" or "stronger" or "pocket";
+        if (v.WinnerTreeId is null)
+        {
+            // No winner: when either tree is a hidden engine candidate, the display guide is the main difference.
+            if (!ca && !cb && (Hidden(a) || Hidden(b)))
+            {
+                T.Eq("display", v.DecidingKey, pair + "a hidden engine candidate makes the display guide the main difference: " + v.Summary);
+                T.True(v.Summary.Contains("display guide", StringComparison.Ordinal), pair + "the summary names the display guide: " + v.Summary);
+            }
+            else
+                T.True(v.DecidingKey != "display", pair + "no display key without a hidden engine candidate: " + v.Summary);
+            // A relation key may also come from the checklist walk (a third tree's floor, say): then the two lines differ.
+            if (isRelation && !RelationTrue(v.DecidingKey, a, b) && !RelationTrue(v.DecidingKey, b, a))
+            {
+                var ga = a.CropGates.FirstOrDefault(g => g.Key == v.DecidingKey);
+                var gb = b.CropGates.FirstOrDefault(g => g.Key == v.DecidingKey);
+                T.True(ga is not null && gb is not null && ga.Outcome != gb.Outcome,
+                    pair + "the relation is true and works against a tree the engine did not select, or the checklist lines differ: " + v.DecidingKey + " — " + v.Summary);
+            }
+            return;
+        }
+        var (w, l) = ca ? (a, b) : (b, a);
+        var ws = e.CropStem(w.Facts.TreeId);
+        string stops = "What stops " + l.Facts.Label + ": ";
+        if (Hidden(l))
+        {
+            var display = l.CropGates.FirstOrDefault(g => g.Key == "display");
+            T.True(display is { Outcome: GateOutcome.Fail }, pair + "the hidden loser has a failing display gate");
+            T.Eq("display", v.DecidingKey, pair + "production selected the loser, so only the display guide stops it: " + v.Summary);
+            T.True(v.Summary.Contains(stops + display!.Title + " — " + display.Detail, StringComparison.Ordinal),
+                pair + "the summary names the display guide as what stops the loser: " + v.Summary);
+        }
+        else if (isRelation && RelationTrue(v.DecidingKey, w, l))
+        {
+        }
+        else
+        {
+            T.True(v.DecidingKey != "display", pair + "no display key for a loser the engine did not select: " + v.Summary);
+            var gw = w.CropGates.FirstOrDefault(g => g.Key == v.DecidingKey);
+            var gl = l.CropGates.FirstOrDefault(g => g.Key == v.DecidingKey);
+            T.True(gw is not null && gl is not null, pair + "deciding gate exists: " + v.DecidingKey);
+            T.True(gl!.Outcome == GateOutcome.Fail && gw!.Outcome != GateOutcome.Fail,
+                pair + "the deciding gate stops the loser and not the winner: " + v.DecidingKey + " — " + v.Summary);
         }
         var promo = sel.Promotions.FirstOrDefault(p => p.TreeId == w.Facts.TreeId);
         var pocket = sel.Pockets.FirstOrDefault(p => p.KeptIds.Contains(w.Facts.TreeId));
@@ -547,7 +624,7 @@ internal static class CalibrationReasonTests
         T.True(v.Summary.Contains(route, StringComparison.Ordinal), pair + "the summary names the winner's route '" + route + "': " + v.Summary);
     }
 
-    private static void CheckCompareHabitat(CalibrationEvaluation e, TreeExplanation a, TreeExplanation b, ComparisonVerdict v)
+    internal static void CheckCompareHabitat(CalibrationEvaluation e, TreeExplanation a, TreeExplanation b, ComparisonVerdict v)
     {
         bool ha = a.ProductionHabitatCandidate, hb = b.ProductionHabitatCandidate;
         string pair = a.Facts.Label + " vs " + b.Facts.Label + " (habitat): ";
@@ -565,7 +642,7 @@ internal static class CalibrationReasonTests
 
     // ------------------------------------------------------------------------------------------------ deltas
 
-    private static void CheckDelta(CalibrationEvaluation before, CalibrationEvaluation after, DeltaSummary d, Counts counts)
+    internal static void CheckDelta(CalibrationEvaluation before, CalibrationEvaluation after, DeltaSummary d, Counts counts)
     {
         counts.Deltas++;
         foreach (var entry in d.Entries)
@@ -623,7 +700,7 @@ internal static class CalibrationReasonTests
 
     // ------------------------------------------------------------------------------------------------ Extend
 
-    private static void CheckExtend(CalibrationEvaluation e, Counts counts)
+    internal static void CheckExtend(CalibrationEvaluation e, Counts counts)
     {
         var x = CalibrationExtendExplainer.Explain(e);
         if (e.ExtendProposal is not { } p || e.Extend?.Profile is not { } profile || e.ExtendInput is not { } input) return;
@@ -666,14 +743,15 @@ internal static class CalibrationReasonTests
 
     // ------------------------------------------------------------------------------------------------ radial order (D1)
 
-    private sealed class RadialTally
+    internal sealed class RadialTally
     {
-        internal int Texts, Cited, OwnGap, Violations;
+        internal int Texts, Cited, OwnGap, Violations, TurnClaims, Neither, ThenOffered, UnsafeTexts;
         internal string First = "";
 
         internal void Add(RadialTally other)
         {
             Texts += other.Texts; Cited += other.Cited; OwnGap += other.OwnGap; Violations += other.Violations;
+            TurnClaims += other.TurnClaims; Neither += other.Neither; ThenOffered += other.ThenOffered; UnsafeTexts += other.UnsafeTexts;
             foreach (var (k, n) in other.Kinds) Kinds[k] = Kinds.GetValueOrDefault(k) + n;
             if (First.Length == 0) First = other.First;
         }
@@ -691,13 +769,46 @@ internal static class CalibrationReasonTests
         }
 
         public override string ToString() => string.Create(CultureInfo.InvariantCulture,
-            $"stems={Texts} citations={Cited} ownGap={OwnGap} stemsWithViolations={Violations} kinds=[{string.Join(",", Kinds.Select(k => k.Key + ":" + k.Value))}]");
+            $"stems={Texts} citations={Cited} ownGap={OwnGap} turnClaims={TurnClaims} neither={Neither} thenOffered={ThenOffered} unsafeTexts={UnsafeTexts} stemsWithViolations={Violations} kinds=[{string.Join(",", Kinds.Select(k => k.Key + ":" + k.Value))}]");
     }
 
-    private static readonly Regex CoveredBy = new(@"Covered within \d+ m by [^()]*?(R\d+-P?\d+) \(", RegexOptions.Compiled);
+    private static readonly Regex CoveredBy = new(@"Covered within ([\d.]+) m by [^()]*?(R\d+-P?\d+) \(", RegexOptions.Compiled);
+    private static readonly Regex TurnEmpty = new(@"When its turn came no Crop Tree or candidate stood within ([\d.]+) m|no Crop Tree or candidate stood within ([\d.]+) m of it when its turn came", RegexOptions.Compiled);
+    private static readonly Regex ThenOffered = new(@"The unsafe-stem step that follows then offered (R\d+-P?\d+) \(", RegexOptions.Compiled);
+    private static readonly Regex UnsafePromoted = new(@"Promoted by the unsafe-stem step that follows the radial fallback \([^)]*\): (R\d+-P?\d+) \([^()]*\) cannot be offered itself and still had no Crop Tree or candidate within ([\d.]+) m after the radial fallback; this was the best eligible stem within ([\d.]+) m of it, clear of the 5\.5 m floor of every chosen stem", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Cover at a stem's radial turn, rebuilt from production's own records (never from the explainer): every designated tree,
+    /// every pocket-kept stem, and each radial-step promotion whose trigger comes earlier in production's FallbackOrder.
+    /// </summary>
+    internal static List<CropCandidateStem> CoverAtTurn(CalibrationEvaluation e, CropCandidateStem stem)
+    {
+        var sel = e.CropSelection;
+        var list = e.CropStems.Where(s => s.IsDesignated || e.PocketKept.Contains(s.TreeId)).ToList();
+        foreach (var p in sel.Promotions)
+            if (p.Stage is CropPromotionStage.RadialCover or CropPromotionStage.RadialStrongerNeighbour && p.TriggerId is { } t &&
+                t != stem.TreeId && CropCandidateSpacing.FallbackOrder.Compare(e.CropStem(t), stem) < 0)
+                list.Add(e.CropStem(p.TreeId));
+        return list;
+    }
+
+    /// <summary>Cover when production's unsafe-stem step reached a promotion: everything the radial step chose, plus earlier unsafe picks.</summary>
+    internal static List<CropCandidateStem> CoverBeforeUnsafe(CalibrationEvaluation e, CropPromotion promo)
+    {
+        var sel = e.CropSelection;
+        var list = e.CropStems.Where(s => s.IsDesignated || e.PocketKept.Contains(s.TreeId)).ToList();
+        foreach (var p in sel.Promotions)
+        {
+            if (ReferenceEquals(p, promo)) break;
+            if (p.Stage != CropPromotionStage.RackGap) list.Add(e.CropStem(p.TreeId));
+        }
+        return list;
+    }
+
+    private static string Radius(double r) => r.ToString("0.#", CultureInfo.InvariantCulture);
 
     // Checks every living stem's Crop gates and reason in one state.
-    private static RadialTally RadialOrder(CalibrationEvaluation e)
+    internal static RadialTally RadialOrder(CalibrationEvaluation e)
     {
         var tally = new RadialTally();
         foreach (var row in e.Raw.Trees)
@@ -711,7 +822,7 @@ internal static class CalibrationReasonTests
     // Cover at a stem's radial turn, read from production's own records only: a designated tree, a pocket-kept stem, or a
     // radial-step promotion whose trigger came earlier in the radial step's order (production's FallbackOrder comparer).
     // A rack-gap or unsafe-stem promotion (both later steps) and a promotion triggered by the stem itself never qualify.
-    private static void CheckRadialText(CalibrationEvaluation e, string id, string text, RadialTally tally)
+    internal static void CheckRadialText(CalibrationEvaluation e, string id, string text, RadialTally tally)
     {
         var sel = e.CropSelection;
         var stem = e.CropStem(id);
@@ -728,17 +839,72 @@ internal static class CalibrationReasonTests
                 text.Contains("passed it over", StringComparison.Ordinal))
                 tally.Fail(label + ": its own gap promoted " + e.Label(ownGap.TreeId) + ", but the text says: " + text);
         }
-        foreach (Match m in CoveredBy.Matches(text).DistinctBy(m => m.Groups[1].Value))
+        double radius = e.Tuning.CoverageRadiusM;
+        // "No Crop Tree or candidate within R m when its turn came": R is the active radius and nothing covered it then.
+        foreach (Match m in TurnEmpty.Matches(text))
+        {
+            tally.TurnClaims++;
+            string stated = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value;
+            if (stated != Radius(radius)) tally.Fail(label + ": states " + stated + " m but the active coverage radius is " + Radius(radius) + " m");
+            var near = CoverAtTurn(e, stem).Where(c => c.TreeId != id && CropCandidateSpacing.DistanceM(stem, c) <= radius).ToArray();
+            if (!evaluated) tally.Fail(label + ": the radial step never evaluated it, yet the text describes its turn");
+            else if (near.Length > 0) { tally.Kind("covered-at-turn"); tally.Fail(label + ": says nothing covered it at its turn, but " + e.Label(near[0].TreeId) + " did"); }
+        }
+        // "could offer neither": production's stronger-neighbour chain, no radial pick for it, and "then offered" only for a real
+        // unsafe-stem promotion triggered by this stem.
+        var unsafeForIt = sel.Promotions.FirstOrDefault(p => p.Stage == CropPromotionStage.UnsafeStemCover && p.TriggerId == id);
+        if (text.Contains("could offer neither", StringComparison.Ordinal))
+        {
+            tally.Neither++;
+            bool chain = sel.StrongerNeighbourIds.TryGetValue(id, out var s1) && sel.StrongerNeighbourIds.ContainsKey(s1) &&
+                text.Contains("its stronger neighbour " + e.Label(s1) + " (", StringComparison.Ordinal);
+            if (!chain) tally.Fail(label + ": 'could offer neither' without production's stronger-neighbour chain");
+            if (sel.Promotions.Any(p => p.TriggerId == id && p.Stage is CropPromotionStage.RadialCover or CropPromotionStage.RadialStrongerNeighbour))
+                tally.Fail(label + ": 'could offer neither', but the radial step promoted a stem for it");
+            var offered = ThenOffered.Match(text);
+            if (offered.Success) tally.ThenOffered++;
+            if (offered.Success != (unsafeForIt is not null) || (offered.Success && e.Resolve(offered.Groups[1].Value) != unsafeForIt!.TreeId))
+            {
+                tally.Kind("then-offered");
+                tally.Fail(label + ": 'then offered' (" + (offered.Success ? offered.Groups[1].Value : "none") + ") disagrees with production's unsafe-stem step (" +
+                    (unsafeForIt is null ? "none" : e.Label(unsafeForIt.TreeId)) + ")");
+            }
+        }
+        else if (ThenOffered.IsMatch(text)) tally.Fail(label + ": 'then offered' outside the 'could offer neither' case");
+        // An unsafe-stem promotion: the trigger, its lack of cover after the radial step, the distance and the 5.5 m floor.
+        var own = sel.Promotions.FirstOrDefault(p => p.TreeId == id);
+        var up = UnsafePromoted.Match(text);
+        if (up.Success || own?.Stage == CropPromotionStage.UnsafeStemCover)
+        {
+            tally.UnsafeTexts++;
+            if (own?.Stage != CropPromotionStage.UnsafeStemCover || !up.Success) tally.Fail(label + ": unsafe-stem text and production disagree");
+            else
+            {
+                var trigger = e.CropStem(own.TriggerId!);
+                var before = CoverBeforeUnsafe(e, own);
+                bool triggerEligible = CropCandidateSpacing.IsFallbackEligible(trigger) && !sel.StrongerNeighbourIds.ContainsKey(trigger.TreeId) &&
+                    !e.CropStems.Any(d => d.IsDesignated && CropCandidateSpacing.WithinMarkedFloor(trigger.XM, trigger.ZM, d.XM, d.ZM));
+                if (e.Resolve(up.Groups[1].Value) != trigger.TreeId) tally.Fail(label + ": names " + up.Groups[1].Value + " but production's trigger is " + e.Label(trigger.TreeId));
+                else if (up.Groups[2].Value != Radius(radius) || up.Groups[3].Value != Radius(radius)) tally.Fail(label + ": unsafe-stem text states a radius other than " + Radius(radius) + " m");
+                else if (CropCandidateSpacing.IsCovered(trigger, before, radius)) tally.Fail(label + ": says " + e.Label(trigger.TreeId) + " had no cover after the radial fallback, but it had");
+                else if (triggerEligible) tally.Fail(label + ": says " + e.Label(trigger.TreeId) + " cannot be offered itself, but it is eligible");
+                else if (CropCandidateSpacing.DistanceM(stem, trigger) > radius) tally.Fail(label + ": is farther than " + Radius(radius) + " m from " + e.Label(trigger.TreeId));
+                else if (before.Any(c => CropCandidateSpacing.WithinMarkedFloor(stem.XM, stem.ZM, c.XM, c.ZM))) tally.Fail(label + ": is inside the 5.5 m floor of a chosen stem");
+                else if (sel.StrongerNeighbourIds.ContainsKey(id)) tally.Fail(label + ": has a stronger neighbour, so it was not eligible");
+            }
+        }
+        foreach (Match m in CoveredBy.Matches(text).DistinctBy(m => m.Groups[2].Value))
         {
             tally.Cited++;
-            string coverId = e.Resolve(m.Groups[1].Value);
+            if (m.Groups[1].Value != Radius(radius)) tally.Fail(label + ": 'Covered within " + m.Groups[1].Value + " m' but the active coverage radius is " + Radius(radius) + " m");
+            string coverId = e.Resolve(m.Groups[2].Value);
             var cover = e.CropStem(coverId);
             var promo = sel.Promotions.FirstOrDefault(p => p.TreeId == coverId);
             bool earlier = cover.IsDesignated || sel.Pockets.Any(p => p.KeptIds.Contains(coverId, StringComparer.Ordinal)) ||
                 (promo is { Stage: CropPromotionStage.RadialCover or CropPromotionStage.RadialStrongerNeighbour, TriggerId: { } t } &&
                  t != id && CropCandidateSpacing.FallbackOrder.Compare(e.CropStem(t), stem) < 0);
             string kind = promo is null ? "" : " (a " + promo.Stage + " promotion" + (promo.TriggerId == id ? " triggered by this stem" : "") + ")";
-            if (!evaluated) { tally.Kind("never-evaluated"); tally.Fail(label + ": the radial step never evaluated it, yet the text cites " + m.Groups[1].Value); }
+            if (!evaluated) { tally.Kind("never-evaluated"); tally.Fail(label + ": the radial step never evaluated it, yet the text cites " + m.Groups[2].Value); }
             else if (!earlier)
             {
                 tally.Kind(promo is null ? "not-cover" : promo.TriggerId == id ? "self-triggered" : promo.Stage switch
@@ -747,10 +913,10 @@ internal static class CalibrationReasonTests
                     CropPromotionStage.UnsafeStemCover => "unsafe-step-pick",
                     _ => "later-radial-pick",
                 });
-                tally.Fail(label + ": cites " + m.Groups[1].Value + kind + ", which was not cover at its turn");
+                tally.Fail(label + ": cites " + m.Groups[2].Value + kind + ", which was not cover at its turn");
             }
-            else if (CropCandidateSpacing.DistanceM(stem, cover) > CropCandidateSpacingCalibration.CoverageRadiusM)
-                tally.Fail(label + ": cites " + m.Groups[1].Value + " beyond the coverage radius");
+            else if (CropCandidateSpacing.DistanceM(stem, cover) > radius)
+                tally.Fail(label + ": cites " + m.Groups[2].Value + " beyond the coverage radius");
         }
     }
 

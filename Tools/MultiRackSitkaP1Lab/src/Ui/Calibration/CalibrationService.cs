@@ -15,12 +15,14 @@ internal sealed record CalibrationLogEntry(int Number, string Action, string Hea
 
 /// <summary>The small summary behind the page's live-context indicator.</summary>
 internal sealed record CalibrationLiveContext(string StandId, string StandTitle, string? SelectedLabel, string? CompareLabel,
-    string? LatestChange, int TagCount, int CropMarks, int HabitatMarks, int PendingFells, int ChatTurns, string ExtendStatus);
+    string? LatestChange, int TagCount, int CropMarks, int HabitatMarks, int PendingFells, int ChatTurns, string ExtendStatus,
+    bool WhatIf = false, IReadOnlyList<string>? WhatIfValues = null);
 
 /// <summary>Everything the page needs after a load or change.</summary>
 internal sealed record CalibrationStatePayload(CalibrationSnapshot Snapshot, ExtendExplanation Extend, DeltaSummary? LatestDelta,
     IReadOnlyList<CalibrationLogEntry> Log, IReadOnlyList<CalibrationTag> Tags, string? SelectedTreeId, string? CompareA,
-    string? CompareB, CalibrationLiveContext Live, string CasebookFolder, IReadOnlyList<CalibrationChatTurn> Chat);
+    string? CompareB, CalibrationLiveContext Live, string CasebookFolder, IReadOnlyList<CalibrationChatTurn> Chat,
+    CalibrationTuningState Tuning, RulesComparison VsLive, long TuningSeq, bool Stale = false);
 
 internal sealed record CalibrationStandInfo(string Id, string Title, string Description, bool Active);
 
@@ -80,6 +82,10 @@ internal sealed class CalibrationService
     private string? compareB;
     private int nextTag = 1;
     private int nextLog = 1;
+    // The What-If request ordering: a page sends a random client token per load and a rising sequence number; an older number
+    // from the same page is ignored (the current state is returned, marked stale), so out-of-order replies never win.
+    private string? tuningClient;
+    private long tuningSeq;
 
     internal CalibrationService(ICalibrationStandCatalog catalog, IReadOnlyList<ICalibrationChatProvider> providers,
         CalibrationSecrets secrets, CalibrationCasebook casebook)
@@ -142,7 +148,10 @@ internal sealed class CalibrationService
                 workbench?.Descriptor.Id == s.Id)).ToArray();
     }
 
-    /// <summary>Loads a stand fresh (every mark cleared). Tags are kept only when the same stand is reloaded.</summary>
+    /// <summary>
+    /// Loads a stand fresh (every mark cleared). Tags are kept only when the same stand is reloaded. The What-If values are kept
+    /// on purpose, so one rule set can be tried on both stands; Reset to Live Rules clears them.
+    /// </summary>
     internal CalibrationStatePayload StartSession(string standId)
     {
         lock (sync)
@@ -150,7 +159,7 @@ internal sealed class CalibrationService
             var descriptor = catalog.Find(standId)
                 ?? throw new P1Refusal("CalibrationUnknownStand", "choose one of the listed calibration stands");
             bool sameStand = workbench?.Descriptor.Id == descriptor.Id;
-            workbench = CalibrationWorkbench.Load(descriptor);
+            workbench = CalibrationWorkbench.Load(descriptor, workbench?.Tuning);
             if (!sameStand)
             {
                 tags.Clear();
@@ -167,6 +176,47 @@ internal sealed class CalibrationService
     {
         lock (sync) return StateLocked();
     }
+
+    /// <summary>
+    /// Sets the What-If values (an omitted slider takes its live value; no values at all is Reset to Live Rules). Validation is
+    /// <see cref="CalibrationTuningCatalog.FromValues"/>: a refusal changes nothing. A request older than the newest one already
+    /// applied for the same page (<paramref name="client"/>, <paramref name="seq"/>) changes nothing and gets the current state
+    /// marked stale. The marks are kept; the latest change is cleared because its reasons were read under the old values.
+    /// </summary>
+    internal CalibrationStatePayload SetTuning(IReadOnlyDictionary<string, double> values, string? client, long? seq)
+    {
+        lock (sync)
+        {
+            var tuning = CalibrationTuningCatalog.FromValues(values);
+            var wb = Workbench();
+            if (client is not null && seq is { } n)
+            {
+                if (client == tuningClient && n <= tuningSeq) return StateLocked() with { Stale = true };
+                tuningClient = client;
+                tuningSeq = n;
+            }
+            if (tuning.Equals(wb.Tuning)) return StateLocked();
+            var vs = wb.SetTuning(tuning);
+            latest = null;
+            string action = tuning.IsLive ? "Reset to Live Rules" : "What-If rules: " + string.Join("; ", vs.MovedTexts);
+            string headline = vs.Active ? vs.Headline : F($"Back on the live rules: Crop candidates {vs.CropCandidatesLive}, Habitat candidates {vs.HabitatCandidatesLive}.");
+            var entry = new CalibrationLogEntry(nextLog, action, headline, vs.CropCandidatesLive, vs.CropCandidatesWhatIf,
+                vs.HabitatCandidatesLive, vs.HabitatCandidatesWhatIf, wb.Current.ExtendStatusText, wb.Current.ExtendStatusText,
+                vs.Entries.Count);
+            // A slider drag sends many values: consecutive What-If entries are folded into one line of the log.
+            if (log.Count > 0 && IsRulesEntry(log[0])) log[0] = entry with { Number = log[0].Number };
+            else
+            {
+                log.Insert(0, entry);
+                nextLog++;
+            }
+            if (log.Count > MaxLog) log.RemoveRange(MaxLog, log.Count - MaxLog);
+            return StateLocked();
+        }
+    }
+
+    private static bool IsRulesEntry(CalibrationLogEntry entry) =>
+        entry.Action.StartsWith("What-If rules", StringComparison.Ordinal) || entry.Action == "Reset to Live Rules";
 
     internal (DeltaSummary Delta, CalibrationStatePayload State) Mark(string action, string? treeId)
     {
@@ -351,12 +401,23 @@ internal sealed class CalibrationService
                 ? wb.CompareTrees(compareA, compareB) : null;
             var extend = wb.ExplainExtendTreatment();
             string Labels(IEnumerable<string> ids) => string.Join(", ", ids.Order(StringComparer.Ordinal).Select(eval.Label));
+            var tuning = CalibrationTuningCatalog.Describe(wb.Tuning);
+            var vsLive = wb.CompareWithLiveRules();
             var record = new
             {
                 schema = "ccf-calibration-casebook-v1",
                 savedUtc = now.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
-                stand = new { id = wb.Descriptor.Id, title = wb.Descriptor.Title, livingStems = eval.Raw.LivingCount },
+                stand = new { id = wb.Descriptor.Id, title = wb.Descriptor.Title, livingStems = eval.Raw.LivingCount, species = wb.SpeciesCounts() },
                 note = clean,
+                whatIf = new
+                {
+                    active = tuning.Active,
+                    banner = tuning.Banner,
+                    moved = tuning.MovedTexts,
+                    sliders = tuning.Sliders.Select(sl => new { key = sl.Key, label = sl.Label, value = sl.Value, live = sl.Live, unit = sl.Unit, binds = sl.Binds }),
+                    vsLiveRules = vsLive,
+                    extendNote = tuning.ExtendNote,
+                },
                 marks = new
                 {
                     crop = eval.CropMarks.Order(StringComparer.Ordinal).Select(id => new { treeId = id, name = eval.Label(id) }),
@@ -384,6 +445,18 @@ internal sealed class CalibrationService
             md.AppendLine("Saved " + record.savedUtc + " by the CCF Silviculture Calibration Workbench (in-memory test stand; the game and saves were not changed).");
             md.AppendLine();
             if (clean.Length > 0) md.AppendLine("> Note: " + clean).AppendLine();
+            md.AppendLine("## What-If sandbox");
+            if (tuning.Active)
+            {
+                md.AppendLine("**" + tuning.Banner + ".** Every candidate, count and explanation below was read under these What-If values:");
+                foreach (string moved in tuning.MovedTexts) md.AppendLine("- " + moved);
+                md.AppendLine().AppendLine(vsLive.Headline);
+                foreach (var e in vsLive.Entries)
+                    md.AppendLine("- " + e.Set + " " + (e.Change == "entered" ? "only under What-If" : "only under live rules") + ": " + e.Label + " — " + e.Reason);
+            }
+            else md.AppendLine("Off: every slider at its live value (live game rules).");
+            md.AppendLine("- " + tuning.ExtendNote);
+            md.AppendLine();
             md.AppendLine("## Marks");
             md.AppendLine("- Crop Trees: " + Or(Labels(eval.CropMarks)));
             md.AppendLine("- Habitat Trees: " + Or(Labels(eval.HabitatMarks)));
@@ -436,8 +509,11 @@ internal sealed class CalibrationService
     {
         var wb = Workbench();
         if (selected is not null && !wb.Current.IsLiving(selected)) selected = null;
+        if (compareA is not null && compareB is not null && (!wb.Current.IsLiving(compareA) || !wb.Current.IsLiving(compareB)))
+            compareA = compareB = null;
         return new CalibrationStatePayload(wb.Snapshot(), wb.ExplainExtendTreatment(), latest, log.ToArray(), tags.ToArray(),
-            selected, compareA, compareB, LiveLocked(), casebook.DisplayFolder, chat.ToArray());
+            selected, compareA, compareB, LiveLocked(), casebook.DisplayFolder, chat.ToArray(),
+            CalibrationTuningCatalog.Describe(wb.Tuning), wb.CompareWithLiveRules(), tuningSeq);
     }
 
     private string ContextLocked() =>
@@ -450,7 +526,8 @@ internal sealed class CalibrationService
         string? Name(string? id) => id is not null && eval.IsLiving(id) ? eval.Label(id) : null;
         string? compare = Name(compareA) is { } a && Name(compareB) is { } b ? a + " vs " + b : null;
         return new CalibrationLiveContext(wb.Descriptor.Id, wb.Descriptor.Title, Name(selected), compare, latest?.Action,
-            tags.Count, eval.CropMarks.Count, eval.HabitatMarks.Count, eval.PendingFells.Count, chat.Count, eval.ExtendStatusText);
+            tags.Count, eval.CropMarks.Count, eval.HabitatMarks.Count, eval.PendingFells.Count, chat.Count, eval.ExtendStatusText,
+            !wb.Tuning.IsLive, CalibrationTuningCatalog.MovedTexts(wb.Tuning));
     }
 
     private static string ConversationText(IEnumerable<CalibrationChatTurn> turns)

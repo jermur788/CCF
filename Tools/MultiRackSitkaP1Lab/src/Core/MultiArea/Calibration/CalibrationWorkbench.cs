@@ -8,6 +8,11 @@ namespace SitkaP1.Core.Calibration;
 /// commands (MarkCrop, MarkHabitat, AddPending and their removals), so the engine's own guards apply. After every change the
 /// stand is read again through <see cref="CalibrationEvaluation"/> and the differences are reported as a
 /// <see cref="DeltaSummary"/>. Not thread-safe: the caller serialises access.
+/// <para>
+/// Phase 2: the workbench holds one immutable <see cref="CandidateRuleTuning"/> (the What-If sliders), set only through
+/// <see cref="SetTuning"/> by the calibration API. Every read of this stand uses it; while it differs from the live rules,
+/// <see cref="LiveRules"/> is a second read of the same marks under the live rules, for the "vs. Live Rules" comparison.
+/// </para>
 /// </summary>
 internal sealed class CalibrationWorkbench
 {
@@ -15,26 +20,99 @@ internal sealed class CalibrationWorkbench
 
     private CalibrationStandBuild build;
 
-    private CalibrationWorkbench(CalibrationStandDescriptor descriptor)
+    private CalibrationWorkbench(CalibrationStandDescriptor descriptor, CandidateRuleTuning? tuning)
     {
         Descriptor = descriptor;
         build = descriptor.Build();
+        Tuning = tuning ?? CandidateRuleTuning.Live;
         Current = Evaluate();
+        LiveRules = Tuning.IsLive ? null : ReadLiveRules();
     }
 
     internal CalibrationStandDescriptor Descriptor { get; }
     internal CalibrationEvaluation Current { get; private set; }
 
+    /// <summary>The What-If values every read uses (<see cref="CandidateRuleTuning.Live"/> unless a slider moved).</summary>
+    internal CandidateRuleTuning Tuning { get; private set; }
+
+    /// <summary>The same marks read under the live rules while What-If values are active; null otherwise.</summary>
+    internal CalibrationEvaluation? LiveRules { get; private set; }
+
     /// <summary>The isolated session (tests only use it to prove isolation).</summary>
     internal MultiAreaContinuation Session => build.Session;
 
-    internal static CalibrationWorkbench Load(CalibrationStandDescriptor descriptor)
+    internal static CalibrationWorkbench Load(CalibrationStandDescriptor descriptor, CandidateRuleTuning? tuning = null)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
-        return new CalibrationWorkbench(descriptor);
+        return new CalibrationWorkbench(descriptor, tuning);
     }
 
-    private CalibrationEvaluation Evaluate() => CalibrationEvaluation.Read(build.Session, build.Recipe, build.ExtractionCorridors);
+    // The live rules are read with no tuning at all (exactly the live game's call); What-If values only when a slider moved.
+    private CalibrationEvaluation Evaluate() => CalibrationEvaluation.Read(build.Session, build.Recipe, build.ExtractionCorridors,
+        tuning: Tuning.IsLive ? null : Tuning);
+
+    private CalibrationEvaluation ReadLiveRules() =>
+        CalibrationEvaluation.Read(build.Session, build.Recipe, build.ExtractionCorridors);
+
+    private void Refresh()
+    {
+        Current = Evaluate();
+        LiveRules = Tuning.IsLive ? null : ReadLiveRules();
+    }
+
+    /// <summary>
+    /// Replaces the What-If values (validated by <see cref="CalibrationTuningCatalog.FromValues"/>) and re-reads the stand. The
+    /// marks are kept. Returns the new comparison with the live rules.
+    /// </summary>
+    internal RulesComparison SetTuning(CandidateRuleTuning tuning)
+    {
+        ArgumentNullException.ThrowIfNull(tuning);
+        Tuning = tuning.IsLive ? CandidateRuleTuning.Live : tuning;
+        Refresh();
+        return CompareWithLiveRules();
+    }
+
+    /// <summary>
+    /// The What-If read against the live-rules read of the same marks. "entered" trees are candidates only under the What-If
+    /// values; "left" trees are candidates only under the live rules. Each reason is the explainer's own text for that read.
+    /// </summary>
+    internal RulesComparison CompareWithLiveRules()
+    {
+        var moved = CalibrationTuningCatalog.MovedTexts(Tuning);
+        if (LiveRules is not { } live)
+            return new RulesComparison(false, moved, "Live rules: every What-If slider is at its live value.",
+                Current.CropCandidateIds.Count, Current.CropCandidateIds.Count, Current.HabitatCandidateIds.Count,
+                Current.HabitatCandidateIds.Count, Array.Empty<DeltaEntry>(), "live rules");
+        var whatIf = Current;
+        var entries = new List<DeltaEntry>();
+        void Sets(string set, string kind, IReadOnlyList<string> tuned, IReadOnlyList<string> liveIds, Func<CalibrationEvaluation, string, string> reason)
+        {
+            var tunedSet = tuned.ToHashSet(StringComparer.Ordinal);
+            var liveSet = liveIds.ToHashSet(StringComparer.Ordinal);
+            foreach (string id in tuned.Where(id => !liveSet.Contains(id)))
+                entries.Add(new DeltaEntry(set, "entered", id, whatIf.Label(id), reason(whatIf, id) +
+                    " Under the live rules it is not a " + kind + ": " + reason(live, id)));
+            foreach (string id in liveIds.Where(id => !tunedSet.Contains(id)))
+                entries.Add(new DeltaEntry(set, "left", id, whatIf.Label(id), reason(whatIf, id) +
+                    " Under the live rules it is a " + kind + ": " + reason(live, id)));
+        }
+        Sets("Crop candidates", "Crop candidate", whatIf.CropCandidateIds, live.CropCandidateIds,
+            (e, id) => CalibrationExplainer.ExplainCrop(e, id).Reason);
+        Sets("Habitat candidates", "Habitat candidate", whatIf.HabitatCandidateIds, live.HabitatCandidateIds,
+            (e, id) => CalibrationExplainer.ExplainHabitat(e, id).Reason);
+        int crop = entries.Count(e => e.Set == "Crop candidates"), habitat = entries.Count(e => e.Set == "Habitat candidates");
+        string headline = F($"What-If rules vs live rules at the same marks: Crop candidates {whatIf.CropCandidateIds.Count} vs {live.CropCandidateIds.Count} ") +
+            F($"({entries.Count(e => e.Set == "Crop candidates" && e.Change == "entered")} entered, {entries.Count(e => e.Set == "Crop candidates" && e.Change == "left")} left), ") +
+            F($"Habitat candidates {whatIf.HabitatCandidateIds.Count} vs {live.HabitatCandidateIds.Count} ") +
+            F($"({entries.Count(e => e.Set == "Habitat candidates" && e.Change == "entered")} entered, {entries.Count(e => e.Set == "Habitat candidates" && e.Change == "left")} left).") +
+            (crop + habitat == 0 ? " The moved values change no candidate on this stand at these marks." : "");
+        int In(string set) => entries.Count(e => e.Set == set && e.Change == "entered");
+        int Out(string set) => entries.Count(e => e.Set == set && e.Change == "left");
+        string shortText = F($"vs live: Crop {whatIf.CropCandidateIds.Count} vs {live.CropCandidateIds.Count} (+{In("Crop candidates")} −{Out("Crop candidates")}), ") +
+            F($"Habitat {whatIf.HabitatCandidateIds.Count} vs {live.HabitatCandidateIds.Count} (+{In("Habitat candidates")} −{Out("Habitat candidates")})");
+        return new RulesComparison(true, moved, headline, whatIf.CropCandidateIds.Count, live.CropCandidateIds.Count,
+            whatIf.HabitatCandidateIds.Count, live.HabitatCandidateIds.Count, Array.AsReadOnly(entries.ToArray()), shortText);
+    }
 
     // ------------------------------------------------------------------------------------------------ reads
 
@@ -50,7 +128,8 @@ internal sealed class CalibrationWorkbench
         if (!Current.View.Areas.Any(a => a.AreaId == sourceAreaId) || !Current.View.Areas.Any(a => a.AreaId == targetAreaId) ||
             sourceAreaId == targetAreaId)
             throw new P1Refusal("CalibrationUnknownRack", "choose two different racks of this stand");
-        var eval = CalibrationEvaluation.Read(build.Session, build.Recipe, build.ExtractionCorridors, sourceAreaId, targetAreaId);
+        var eval = CalibrationEvaluation.Read(build.Session, build.Recipe, build.ExtractionCorridors, sourceAreaId, targetAreaId,
+            Tuning.IsLive ? null : Tuning);
         return CalibrationExtendExplainer.Explain(eval);
     }
 
@@ -66,8 +145,9 @@ internal sealed class CalibrationWorkbench
             return new CalibrationMapTree(row.TreeId, eval.Label(row.TreeId), row.AreaId, tree.XM, tree.ZM, tree.CrownRadiusM,
                 tree.DbhCm, eval.CropMarks.Contains(row.TreeId), eval.HabitatMarks.Contains(row.TreeId),
                 eval.PendingFells.Contains(row.TreeId), crop.Contains(row.TreeId), habitat.Contains(row.TreeId),
-                extend.GetValueOrDefault(row.TreeId));
+                extend.GetValueOrDefault(row.TreeId), eval.SpeciesOf(row.TreeId), CalibrationEvaluation.SpeciesName(eval.SpeciesOf(row.TreeId)));
         }).ToArray();
+        var species = SpeciesCounts();
         var racks = eval.View.Areas.Select(a => new CalibrationMapRack(a.AreaId, eval.RackLabel(a.AreaId),
             Array.AsReadOnly(a.Polygon.Select(v => new CalibrationPoint(v.XM, v.ZM)).ToArray()))).ToArray();
         var strips = new List<CalibrationMapStrip>();
@@ -89,7 +169,16 @@ internal sealed class CalibrationWorkbench
             xsAll.Length > 0 ? xsAll.Min() : 0, zsAll.Length > 0 ? zsAll.Min() : 0,
             xsAll.Length > 0 ? xsAll.Max() : 0, zsAll.Length > 0 ? zsAll.Max() : 0,
             Array.AsReadOnly(racks), Array.AsReadOnly(strips.ToArray()), Array.AsReadOnly(trees), eval.ExtendStatusText,
-            eval.ExtendSourceAreaId, eval.ExtendTargetAreaId);
+            eval.ExtendSourceAreaId, eval.ExtendTargetAreaId, species, eval.View.Areas.Sum(a => (double)a.AreaHa));
+    }
+
+    /// <summary>Living stems per species, most common first (the map legend and the chat context).</summary>
+    internal IReadOnlyList<CalibrationSpeciesCount> SpeciesCounts()
+    {
+        var eval = Current;
+        return Array.AsReadOnly(eval.Raw.Trees.GroupBy(row => eval.SpeciesOf(row.TreeId), StringComparer.Ordinal)
+            .Select(g => new CalibrationSpeciesCount(g.Key, CalibrationEvaluation.SpeciesName(g.Key), g.Count()))
+            .OrderByDescending(g => g.LivingCount).ThenBy(g => g.SpeciesId, StringComparer.Ordinal).ToArray());
     }
 
     // ------------------------------------------------------------------------------------------------ changes
@@ -108,10 +197,10 @@ internal sealed class CalibrationWorkbench
             build = Descriptor.Build();
             action = "Reset Stand: every mark cleared and the stand rebuilt from its recipe";
         }
+        else if (mutation.TreeId is null) throw new P1Refusal("CalibrationTreeRequired", "choose a tree first");
         else
         {
-            if (mutation.TreeId is null) throw new P1Refusal("CalibrationTreeRequired", "choose a tree first");
-            string id = before.Resolve(mutation.TreeId);
+            string id = before.Resolve(mutation.TreeId!);
             string area = before.AreaOfTree[id];
             string label = before.Label(id);
             var session = build.Session;
@@ -130,11 +219,14 @@ internal sealed class CalibrationWorkbench
             {
                 case CalibrationMutationKind.Crop:
                     Run(() => session.MarkCrop(Fence(), area, id));
-                    action = "Marked " + label + " as a Crop Tree";
+                    // Production keeps Crop and Habitat exclusive: a Crop mark replaces a Habitat mark in the same command.
+                    action = "Marked " + label + " as a Crop Tree" + (before.HabitatMarks.Contains(id) && !MarkedHabitat(session, id)
+                        ? " (replaced its Habitat Tree mark)" : "");
                     break;
                 case CalibrationMutationKind.Habitat:
                     Run(() => session.MarkHabitat(Fence(), area, id));
-                    action = "Marked " + label + " as a Habitat Tree";
+                    action = "Marked " + label + " as a Habitat Tree" + (before.CropMarks.Contains(id) && !MarkedCrop(session, id)
+                        ? " (replaced its Crop Tree mark)" : "");
                     break;
                 case CalibrationMutationKind.PendingFell:
                     Run(() => session.AddPending(Fence(), area, id, FellReason));
@@ -152,9 +244,46 @@ internal sealed class CalibrationWorkbench
                     throw new P1Refusal("CalibrationMutationUnknown", "unknown change");
             }
         }
-        Current = Evaluate();
+        Refresh();
         return Delta(before, Current, action);
     }
+
+    /// <summary>
+    /// Applies several in-memory changes through the same production commands as <see cref="EvaluateWithDelta"/> and reads the
+    /// stand once at the end (tests use it to reach heavily marked states quickly). A refused change is skipped and counted;
+    /// it changes nothing. Returns the number applied.
+    /// </summary>
+    internal int ApplyAll(IEnumerable<CalibrationMutation> mutations)
+    {
+        ArgumentNullException.ThrowIfNull(mutations);
+        int applied = 0;
+        var session = build.Session;
+        foreach (var m in mutations)
+        {
+            if (m.Kind is CalibrationMutationKind.Reset or CalibrationMutationKind.Clear || m.TreeId is null)
+                throw new P1Refusal("CalibrationMutationUnknown", "only Crop, Habitat and Pending Fell marks can be batched");
+            var view = session.ReadView();
+            var area = view.Areas.FirstOrDefault(a => a.Trees.Any(t => t.IsLiving && t.TreeId == m.TreeId));
+            if (area is null) continue;
+            var fence = new MultiAreaFence(view.SessionId, view.Source, view.PlanStateRevision);
+            var result = m.Kind switch
+            {
+                CalibrationMutationKind.Crop => session.MarkCrop(fence, area.AreaId, m.TreeId),
+                CalibrationMutationKind.Habitat => session.MarkHabitat(fence, area.AreaId, m.TreeId),
+                _ => session.AddPending(fence, area.AreaId, m.TreeId, FellReason),
+            };
+            if (result.RefusalCode is null) applied++;
+        }
+        Refresh();
+        return applied;
+    }
+
+    // The marks as the session holds them right after a command (read from the session, not assumed).
+    private static bool MarkedCrop(MultiAreaContinuation session, string id) =>
+        session.ReadView().Areas.Any(a => a.CropTreeIds.Contains(id, StringComparer.Ordinal));
+
+    private static bool MarkedHabitat(MultiAreaContinuation session, string id) =>
+        session.ReadView().Areas.Any(a => a.HabitatTreeIds.Contains(id, StringComparer.Ordinal));
 
     private static DeltaSummary Delta(CalibrationEvaluation before, CalibrationEvaluation after, string action)
     {
@@ -195,12 +324,13 @@ internal sealed class CalibrationWorkbench
         int cropDelta = entries.Count(e => e.Set == "Crop candidates");
         int habitatDelta = entries.Count(e => e.Set == "Habitat candidates");
         int extendDelta = entries.Count(e => e.Set == "Extend proposal");
-        string headline = action + F($". Crop candidates {before.CropCandidateIds.Count} → {after.CropCandidateIds.Count} ({cropDelta} changed), ") +
+        string rules = after.IsWhatIf ? "What-If rules: " + string.Join("; ", CalibrationTuningCatalog.MovedTexts(after.Tuning)) : "Live rules";
+        string headline = (after.IsWhatIf ? "[What-If rules] " : "") + action + F($". Crop candidates {before.CropCandidateIds.Count} → {after.CropCandidateIds.Count} ({cropDelta} changed), ") +
             F($"Habitat candidates {before.HabitatCandidateIds.Count} → {after.HabitatCandidateIds.Count} ({habitatDelta} changed), ") +
             F($"Extend preview {before.ExtendStatusText} → {after.ExtendStatusText} ({extendDelta} proposal changes).");
         return new DeltaSummary(action, headline, Array.AsReadOnly(entries.ToArray()), before.CropCandidateIds.Count,
             after.CropCandidateIds.Count, before.HabitatCandidateIds.Count, after.HabitatCandidateIds.Count,
-            before.ExtendStatusText, after.ExtendStatusText);
+            before.ExtendStatusText, after.ExtendStatusText, rules);
     }
 
     // The Extrapolation engine's own protection reason for a target-rack stem in this read, if any.

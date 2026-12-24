@@ -45,13 +45,33 @@ internal static class CalibrationContext
         text.AppendLine("Retained Crop Trees: " + List(eval, eval.CropMarks));
         text.AppendLine("Retained Habitat Trees: " + List(eval, eval.HabitatMarks));
         text.AppendLine("Pending Fell: " + List(eval, eval.PendingFells));
+        var species = wb.SpeciesCounts();
+        if (species.Count > 0)
+            text.AppendLine("Species (living stems): " + string.Join(", ", species.Select(s => F($"{s.Name} {s.LivingCount}"))) + ".");
         text.AppendLine("Crop candidates: " + List(eval, eval.CropCandidateIds));
         text.AppendLine("Habitat candidates: " + List(eval, eval.HabitatCandidateIds));
 
-        text.AppendLine("## Rule constants (read from the production calibration classes)");
-        text.AppendLine(F($"Crop base rule: Class A straight bole, Dominant or Co-dominant crown, DBH in the top {MarteloscopeCalibration.CropCandidateTopDbhFraction * 100:0}% (cut now {eval.Raw.CropCandidateMinDbhCm:0.0} cm)."));
-        text.AppendLine(F($"Crop spacing: no candidate within {CropCandidateSpacingCalibration.MarkedCropExclusionRadiusM} m of a retained Crop Tree; stronger-neighbour rule within {CropCandidateSpacingCalibration.LocalRadiusM} m when DBH <= {CropCandidateSpacingCalibration.WeakerDbhRatio} x a clean vigorous neighbour; pockets of {CropCandidateSpacingCalibration.PocketRadiusM} m keep at most {CropCandidateSpacingCalibration.MaxContendersPerPocket} (contenders need DBH >= {CropCandidateSpacingCalibration.CloseMatchMinDbhRatio} x leader and vigour no worse); then two separate fallback steps: the radial fallback offers a stem where no Crop Tree or candidate is within {CropCandidateSpacingCalibration.CoverageRadiusM} m; the rack-gap step splits any run of {CropCandidateSpacingCalibration.EmptyRunLength}+ unrepresented stems along a rack, picking only Class A stems more than {CropCandidateSpacingCalibration.RackGapClearanceM} m from every retained Crop Tree (radial coverage does not stop a rack-gap pick)."));
-        text.AppendLine(F($"Habitat shortlist: cavity {HabitatCandidateCalibration.CavityPoints} points, fork/coarse {HabitatCandidateCalibration.ForkOrCoarsePoints}, broadleaf +{HabitatCandidateCalibration.BroadleafPoints}; under {HabitatCandidateCalibration.StrongPoints} points the stem must rank in the largest {HabitatCandidateCalibration.SmallStemRankFraction * 100:0}% by DBH; taken in order of feature points then DBH rank; a stem is skipped if its rack already holds {HabitatCandidateCalibration.MaxPerRack} (checked first) or an accepted tree is closer than {HabitatCandidateCalibration.MinSeparationM} m; release rivals (within {MarteloscopeRules.HabitatClearanceM} m of a Crop Tree or candidate, no more than {MarteloscopeRules.ReleaseRivalMaxHeightDeficitM} m shorter, among its {MarteloscopeRules.ReleaseRivalStrongestNeighbours} strongest neighbours) are never shortlisted."));
+        var rules = eval.Tuning;
+        text.AppendLine("## What-If sandbox");
+        if (eval.IsWhatIf)
+        {
+            text.AppendLine(CalibrationTuningCatalog.Banner + ". Every candidate, count and explanation in this context was read under these What-If values (the live game still uses its live rules):");
+            foreach (string moved in CalibrationTuningCatalog.MovedTexts(rules)) text.AppendLine("- " + moved);
+            var vs = wb.CompareWithLiveRules();
+            text.AppendLine(vs.Headline);
+            foreach (var entry in vs.Entries.Take(30))
+                text.AppendLine("- " + entry.Set + " " + (entry.Change == "entered" ? "only under What-If" : "only under live rules") + ": " + entry.Label + " — " + entry.Reason);
+        }
+        else
+            text.AppendLine("Off: every What-If slider is at its live value; this context uses the live game rules.");
+        text.AppendLine(CalibrationTuningCatalog.ExtendNote);
+
+        text.AppendLine(eval.IsWhatIf
+            ? "## Rule values in use (production calibration classes, with the What-If values above in place of their live values)"
+            : "## Rule constants (read from the production calibration classes)");
+        text.AppendLine(F($"Crop base rule: Class A straight bole, Dominant or Co-dominant crown, DBH in the top {rules.CropTopDbhFraction * 100:0.#}% (cut now {eval.Raw.CropCandidateMinDbhCm:0.0} cm)."));
+        text.AppendLine(F($"Crop spacing: no candidate within {CropCandidateSpacingCalibration.MarkedCropExclusionRadiusM} m of a retained Crop Tree; stronger-neighbour rule within {rules.StrongerNeighbourRadiusM:0.0#} m when DBH <= {CropCandidateSpacingCalibration.WeakerDbhRatio} x a clean vigorous neighbour; pockets of {CropCandidateSpacingCalibration.PocketRadiusM} m keep at most {CropCandidateSpacingCalibration.MaxContendersPerPocket} (contenders need DBH >= {CropCandidateSpacingCalibration.CloseMatchMinDbhRatio} x leader and vigour no worse); then three separate fallback steps: the radial fallback offers a stem where no Crop Tree or candidate is within {rules.CoverageRadiusM:0.0#} m; the unsafe-stem step then offers, for any stem still without cover within {rules.CoverageRadiusM:0.0#} m, the best eligible stem within that distance clear of the {CropCandidateSpacingCalibration.MarkedCropExclusionRadiusM} m floor of every chosen stem; the rack-gap step splits any run of {CropCandidateSpacingCalibration.EmptyRunLength}+ unrepresented stems along a rack, picking only Class A stems more than {CropCandidateSpacingCalibration.RackGapClearanceM} m from every retained Crop Tree (radial coverage does not stop a rack-gap pick)."));
+        text.AppendLine(F($"Habitat shortlist: cavity {HabitatCandidateCalibration.CavityPoints} points, fork/coarse {HabitatCandidateCalibration.ForkOrCoarsePoints}, broadleaf +{HabitatCandidateCalibration.BroadleafPoints}; under {HabitatCandidateCalibration.StrongPoints} points the stem must rank in the largest {HabitatCandidateCalibration.SmallStemRankFraction * 100:0}% by DBH; taken in order of feature points then DBH rank; a stem is skipped if its rack already holds {rules.HabitatMaxPerRack} (checked first) or an accepted tree is closer than {HabitatCandidateCalibration.MinSeparationM} m; release rivals (within {MarteloscopeRules.HabitatClearanceM} m of a Crop Tree or candidate, no more than {MarteloscopeRules.ReleaseRivalMaxHeightDeficitM} m shorter, among its {MarteloscopeRules.ReleaseRivalStrongestNeighbours} strongest neighbours) are never shortlisted."));
         text.AppendLine(F($"Extend: {ExtrapolationCalibration.BasalAreaRemovalCap * 100:0}% basal-area safeguard; sample intensity + {ExtrapolationCalibration.SampleIntensityAllowance * 100:0} points; Crop spacing factor {ExtrapolationCalibration.CropSpacingMinimumFactor}; Crop percentile tolerance {ExtrapolationCalibration.CropPercentileTolerance}; competitor association {ExtrapolationCalibration.CompetitorAssociationMaxM} m."));
 
         if (selectedTreeId is not null && eval.IsLiving(selectedTreeId))
@@ -102,7 +122,7 @@ internal static class CalibrationContext
     internal static void AppendTree(StringBuilder text, TreeExplanation e)
     {
         var f = e.Facts;
-        text.AppendLine(F($"{f.RackLabel}; DBH {f.DbhCm:0.0} cm (rank {f.DbhRank} of {f.LivingCount}); height {f.HeightM:0.0} m ({f.RelativeHeight * 100:0}% of top height); crown radius {f.CrownRadiusM:0.00} m; {f.StemForm}, {f.QualityClass}; {f.CrownClass}; species {f.SpeciesId}; marks: {f.MarksText}."));
+        text.AppendLine(F($"{f.RackLabel}; DBH {f.DbhCm:0.0} cm (rank {f.DbhRank} of {f.LivingCount}); height {f.HeightM:0.0} m ({f.RelativeHeight * 100:0}% of top height); crown radius {f.CrownRadiusM:0.00} m; {f.StemForm}, {f.QualityClass}; {f.CrownClass}; species {f.SpeciesName}; marks: {f.MarksText}."));
         text.AppendLine("Crop verdict: " + e.CropVerdict + ". " + e.CropReason);
         foreach (var g in e.CropGates.Where(g => g.Key != "verdict"))
             text.AppendLine("- [" + Outcome(g.Outcome) + "] " + g.Title + ": " + g.Detail);

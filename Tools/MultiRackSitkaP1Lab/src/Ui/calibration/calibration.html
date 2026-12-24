@@ -28,9 +28,17 @@
 
   <main class="workbench">
     <section class="map-pane" aria-label="Overhead stand map">
+      <p class="sandbox-banner" id="sandbox-banner" role="note" hidden></p>
+      <section class="whatif" id="whatif-panel" aria-label="What-If sliders">
+        <div class="whatif-head">
+          <button type="button" class="btn btn-small whatif-toggle" id="whatif-toggle" aria-expanded="false" aria-controls="panel-whatif">What-If sliders</button>
+          <span class="whatif-state muted" id="whatif-state">live rules</span>
+          <button type="button" class="btn btn-small btn-reset-live" id="whatif-reset" disabled>Reset to Live Rules</button>
+        </div>
+      </section>
       <div class="banner" id="change-banner" hidden>
         <div class="banner-head">
-          <strong class="banner-title">What just changed</strong>
+          <strong class="banner-title" id="banner-title">What just changed</strong>
           <span class="banner-headline" id="banner-headline"></span>
           <button type="button" class="btn btn-small" id="banner-close" aria-label="Close the change banner">Close</button>
         </div>
@@ -62,6 +70,7 @@
         </div>
       </div>
       <ul class="map-key" id="map-key" aria-label="Map key"></ul>
+      <ul class="species-key" id="species-key" aria-label="Species on this stand"></ul>
     </section>
 
     <section class="inspector" aria-label="Inspector">
@@ -71,6 +80,7 @@
         <button type="button" role="tab" class="inspector-tab" data-panel="extend" aria-selected="false">Extend recipe</button>
         <button type="button" role="tab" class="inspector-tab" data-panel="log" aria-selected="false">What changed</button>
         <button type="button" role="tab" class="inspector-tab" data-panel="tags" aria-selected="false">Tags</button>
+        <button type="button" role="tab" class="inspector-tab" data-panel="whatif" aria-selected="false">What-If</button>
       </nav>
       <div class="inspector-body">
         <div class="panel" id="panel-tree"></div>
@@ -78,6 +88,13 @@
         <div class="panel" id="panel-extend" hidden></div>
         <div class="panel" id="panel-log" hidden></div>
         <div class="panel" id="panel-tags" hidden></div>
+        <div class="panel whatif-body" id="panel-whatif" hidden>
+          <h2>What-If sliders</h2>
+          <p class="muted whatif-intro">Test stand only: the server re-runs the real engine rules with these values; the live game rules are unchanged. Hover a slider for what it does.</p>
+          <div class="whatif-sliders" id="whatif-sliders"></div>
+          <p class="muted whatif-extend" id="whatif-extend-note"></p>
+          <div class="whatif-vs" id="whatif-vs"></div>
+        </div>
       </div>
     </section>
 

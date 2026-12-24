@@ -7,6 +7,7 @@ import {
   renderTree, renderTreeEmpty, renderCompare, renderCompareEmpty, renderExtend, renderLog, renderTags, deltaLines,
 } from './inspector.js';
 import { initChat, renderThread, renderLive } from './chat.js';
+import { initWhatIf, renderWhatIf } from './whatif.js';
 
 const ui = {
   mode: 'crop',
@@ -28,6 +29,39 @@ function fail(error) {
   setStatus(error && error.message ? error.message : String(error), true);
 }
 
+// One "newest request" check for every reply that replaces the whole page state (slider, stand switch, mark, Reset Stand,
+// Reset to Live Rules): a reply is used only if no newer such request was sent after it. If requests overlapped, the page
+// re-reads the server's state once the last one has answered, so the page and the server always end on the same state
+// whatever order the requests reached the server in.
+let ticket = 0;
+let inFlight = 0;
+let overlapped = false;
+
+async function stateCall(request) {
+  const mine = ++ticket;
+  if (inFlight > 0) overlapped = true;
+  inFlight++;
+  try {
+    const result = await request();
+    return mine === ticket ? result : null;
+  } finally {
+    inFlight--;
+    if (inFlight === 0 && overlapped) {
+      overlapped = false;
+      void resync();
+    }
+  }
+}
+
+async function resync() {
+  try {
+    const state = await stateCall(() => api.state());
+    if (state) await applyState(state);
+  } catch (error) {
+    fail(error);
+  }
+}
+
 function treeOf(id) {
   return ui.state ? ui.state.snapshot.trees.find((t) => t.treeId === id) || null : null;
 }
@@ -36,7 +70,12 @@ function treeOf(id) {
 
 function renderMap() {
   if (!ui.state) return;
-  map.render(ui.state.snapshot, { layers: ui.layers, selected: ui.selected, compareB: ui.compareB, changed: ui.changed });
+  const vs = ui.state.vsLive;
+  map.render(ui.state.snapshot, {
+    layers: ui.layers, selected: ui.selected, compareB: ui.compareB, changed: ui.changed,
+    whatIfIn: vs.entries.filter((e) => e.change === 'entered').map((e) => e.treeId),
+    whatIfOut: vs.entries.filter((e) => e.change === 'left').map((e) => e.treeId),
+  });
 }
 
 function renderKey() {
@@ -52,6 +91,18 @@ function renderKey() {
       },
     }, keySwatch(layer.className), layer.label);
     key.append(el('li', null, button));
+  }
+}
+
+// One swatch per species on the stand, with its living-stem count (the crown colours on the map).
+function renderSpeciesKey() {
+  const key = clear(byId('species-key'));
+  const species = ui.state ? ui.state.snapshot.species || [] : [];
+  key.append(el('li', { className: 'muted', text: 'Species:' }));
+  for (const s of species) {
+    key.append(el('li', { className: 'species-item', 'data-species': s.speciesId },
+      el('span', { className: 'species-swatch', 'data-species': s.speciesId, 'aria-hidden': 'true' }),
+      s.name + ' (' + s.livingCount + ')'));
   }
 }
 
@@ -79,7 +130,8 @@ function showPanel(name) {
   for (const tab of document.querySelectorAll('.inspector-tab')) {
     tab.setAttribute('aria-selected', String(tab.getAttribute('data-panel') === name));
   }
-  for (const id of ['tree', 'compare', 'extend', 'log', 'tags']) byId('panel-' + id).hidden = id !== name;
+  for (const id of ['tree', 'compare', 'extend', 'log', 'tags', 'whatif']) byId('panel-' + id).hidden = id !== name;
+  byId('whatif-toggle').setAttribute('aria-expanded', String(name === 'whatif'));
 }
 
 function renderTreePanel() {
@@ -89,13 +141,14 @@ function renderTreePanel() {
 
 function renderSidePanels() {
   const s = ui.state;
-  renderExtend(byId('panel-extend'), s.extend);
+  renderExtend(byId('panel-extend'), s.extend, s.tuning.extendNote);
   renderLog(byId('panel-log'), s.log, s.latestDelta);
   renderTags(byId('panel-tags'), s.tags, (n) => void removeTag(n));
   renderLive(s.live);
 }
 
 function showBanner(delta) {
+  byId('banner-title').textContent = 'What just changed: ' + delta.action;
   byId('banner-headline').textContent = delta.headline;
   const list = clear(byId('banner-entries'));
   const lines = deltaLines(delta);
@@ -108,19 +161,28 @@ function showBanner(delta) {
 // ------------------------------------------------------------------ state
 
 async function applyState(state) {
+  const mine = ticket;
   ui.state = state;
+  byId('stand-select').value = state.snapshot.standId;
+  renderWhatIf(state);
+  renderSpeciesKey();
   if (ui.selected && !treeOf(ui.selected)) ui.selected = null;
   if (!treeOf(ui.compareA) || !treeOf(ui.compareB)) ui.compareA = ui.compareB = null;
   renderMap();
   renderToolbar();
   renderSidePanels();
   // Refresh the open explanations so every gate reflects the stand after the change.
+  // A newer state may arrive while these are read: it draws its own panels, so an older read stops here.
   if (ui.selected) {
-    ui.explanation = await api.explain(ui.selected);
+    const explanation = await api.explain(ui.selected);
+    if (mine !== ticket) return;
+    ui.explanation = explanation;
   } else ui.explanation = null;
   renderTreePanel();
   if (ui.compareA && ui.compareB) {
-    ui.comparison = await api.compare(ui.compareA, ui.compareB);
+    const comparison = await api.compare(ui.compareA, ui.compareB);
+    if (mine !== ticket) return;
+    ui.comparison = comparison;
     renderCompare(byId('panel-compare'), ui.comparison);
   } else if (!ui.comparison) renderCompareEmpty(byId('panel-compare'));
 }
@@ -155,7 +217,8 @@ async function pick(treeId, shift) {
 
 async function mark(action) {
   try {
-    const result = await api.mark(action, action === 'reset' ? undefined : ui.selected);
+    const result = await stateCall(() => api.mark(action, action === 'reset' ? undefined : ui.selected));
+    if (!result) return; // a newer request replaced this one
     ui.changed = result.delta.entries.map((e) => e.treeId);
     await applyState(result.state);
     showBanner(result.delta); // after the map and panels show the new state
@@ -271,7 +334,9 @@ function wire() {
       ui.explanation = ui.comparison = null;
       ui.changed = [];
       byId('change-banner').hidden = true;
-      await applyState(await api.session(event.target.value));
+      const state = await stateCall(() => api.session(event.target.value));
+      if (!state) return;
+      await applyState(state);
       renderCompareEmpty(byId('panel-compare'));
       setStatus('Loaded ' + ui.state.snapshot.title + '.');
     } catch (error) {
@@ -280,8 +345,21 @@ function wire() {
   });
 }
 
+// A slider move re-reads the stand under the new values: refresh the map, the open explanations and the comparison.
+async function applyTuning(state) {
+  ui.changed = [];
+  byId('change-banner').hidden = true;
+  await applyState(state);
+  const vs = state.vsLive;
+  setStatus(vs.active ? vs.headline : 'Back on the live rules: ' + state.snapshot.cropCandidateCount + ' Crop candidates, ' + state.snapshot.habitatCandidateCount + ' Habitat candidates.');
+}
+
 async function start() {
   wire();
+  initWhatIf({
+    onState: applyTuning, onError: fail, stateCall, onPick: (id) => void pick(id, false),
+    onToggle: () => showPanel(ui.panel === 'whatif' ? (ui.mode === 'extend' ? 'extend' : 'tree') : 'whatif'),
+  });
   renderKey();
   renderTreeEmpty(byId('panel-tree'));
   renderCompareEmpty(byId('panel-compare'));
@@ -289,7 +367,13 @@ async function start() {
   try {
     const state = await api.state();
     await loadStands();
+    // After a reload the page adopts the server's selection and comparison, so the inspector, the toolbar and the chat
+    // context (built from the server's selection) always name the same tree.
+    ui.selected = state.selectedTreeId || null;
+    ui.compareA = state.compareA || null;
+    ui.compareB = state.compareB || null;
     await applyState(state);
+    if (ui.compareA && ui.compareB) showPanel('compare');
     await initChat();
     renderThread(state.chat);
     document.body.setAttribute('data-ready', 'true');

@@ -167,10 +167,13 @@ internal static class CropCandidateSpacing
     /// 2. Protect designated Crop Trees, exclude Habitat and pending Fell choices and cap each pocket.
     /// 3. Fill radial gaps, preferring stronger neighbours. Designated trees always count as cover.
     /// 4. Split long unrepresented runs along each rack and return the selected IDs in ordinal order.
+    /// <paramref name="tuning"/> is for the Calibration Workbench only: the live game passes none, and null (or
+    /// <see cref="CandidateRuleTuning.Live"/>) uses the constants of <see cref="CropCandidateSpacingCalibration"/> unchanged.
     /// </summary>
-    internal static CropCandidateSelection Select(IReadOnlyList<CropCandidateStem> stems)
+    internal static CropCandidateSelection Select(IReadOnlyList<CropCandidateStem> stems, CandidateRuleTuning? tuning = null)
     {
         ArgumentNullException.ThrowIfNull(stems);
+        var rules = tuning ?? CandidateRuleTuning.Live;
         // Score order makes the result independent of the caller's order: DBH descending, ties by ordinal tree ID.
         var ordered = stems.OrderByDescending(s => s.DbhCm).ThenBy(s => s.TreeId, StringComparer.Ordinal).ToArray();
         var designated = ordered.Where(s => s.IsDesignated).ToArray();
@@ -179,7 +182,7 @@ internal static class CropCandidateSpacing
         // stems, including those just below the cut. Only IDs are looked up, never iterated in hash order.
         var available = ordered.Where(s => IsFallbackEligible(s) &&
             !designated.Any(d => WithinMarkedFloor(s.XM, s.ZM, d.XM, d.ZM))).ToArray();
-        var stronger = StrongestNeighbours(available);
+        var stronger = StrongestNeighbours(available, rules.StrongerNeighbourRadiusM);
 
         // Stage A. Keep the highest-ranked leader and up to two close alternatives per pocket.
         var final = new List<string>();
@@ -254,7 +257,7 @@ internal static class CropCandidateSpacing
         var ranked = available.OrderBy(s => s, FallbackOrder).ToArray();
         foreach (var stem in ranked)
         {
-            if (IsCovered(stem, cover)) continue;
+            if (IsCovered(stem, cover, rules.CoverageRadiusM)) continue;
             var best = stronger.GetValueOrDefault(stem.TreeId, stem);
             if (!stronger.ContainsKey(best.TreeId))
                 Promote(best, best.TreeId == stem.TreeId ? CropPromotionStage.RadialCover : CropPromotionStage.RadialStrongerNeighbour, stem.TreeId);
@@ -264,9 +267,9 @@ internal static class CropCandidateSpacing
         var eligible = ranked.Where(s => !stronger.ContainsKey(s.TreeId)).ToArray();
         foreach (var stem in ordered)
         {
-            if (stem.IsQueuedForFell || IsCovered(stem, cover)) continue;
+            if (stem.IsQueuedForFell || IsCovered(stem, cover, rules.CoverageRadiusM)) continue;
             var best = eligible.FirstOrDefault(e =>
-                DistanceM(e, stem) <= CropCandidateSpacingCalibration.CoverageRadiusM &&
+                DistanceM(e, stem) <= rules.CoverageRadiusM &&
                 !cover.Any(c => WithinMarkedFloor(e.XM, e.ZM, c.XM, c.ZM)));
             if (best is not null) Promote(best, CropPromotionStage.UnsafeStemCover, stem.TreeId);
         }
@@ -290,7 +293,7 @@ internal static class CropCandidateSpacing
         };
     }
 
-    private static Dictionary<string, CropCandidateStem> StrongestNeighbours(CropCandidateStem[] available)
+    private static Dictionary<string, CropCandidateStem> StrongestNeighbours(CropCandidateStem[] available, double localRadiusM)
     {
         // Both arrays are in descending DBH and ordinal ID order. The first qualifying neighbour wins.
         var healthy = available.Where(s => s.Quality == TimberQualityClass.ClassA &&
@@ -301,7 +304,7 @@ internal static class CropCandidateSpacing
             foreach (var neighbour in healthy)
             {
                 if (stem.DbhCm > CropCandidateSpacingCalibration.WeakerDbhRatio * neighbour.DbhCm) break;
-                if (DistanceM(stem, neighbour) > CropCandidateSpacingCalibration.LocalRadiusM) continue;
+                if (DistanceM(stem, neighbour) > localRadiusM) continue;
                 stronger.Add(stem.TreeId, neighbour);
                 break;
             }
@@ -375,9 +378,13 @@ internal static class CropCandidateSpacing
         !stem.IsDesignated && !stem.IsQueuedForFell && !stem.IsHabitat &&
         stem.Quality != TimberQualityClass.ClassC && stem.Vigor != CrownVigor.Suppressed;
 
-    /// <summary>True when a designated stem or candidate in <paramref name="cover"/> is within the coverage radius (inclusive).</summary>
-    internal static bool IsCovered(CropCandidateStem stem, IEnumerable<CropCandidateStem> cover) =>
-        cover.Any(c => DistanceM(stem, c) <= CropCandidateSpacingCalibration.CoverageRadiusM);
+    /// <summary>
+    /// True when a designated stem or candidate in <paramref name="cover"/> is within the coverage radius (inclusive). The
+    /// radius defaults to the live constant; only the Calibration Workbench passes another (its What-If value).
+    /// </summary>
+    internal static bool IsCovered(CropCandidateStem stem, IEnumerable<CropCandidateStem> cover,
+        double radiusM = CropCandidateSpacingCalibration.CoverageRadiusM) =>
+        cover.Any(c => DistanceM(stem, c) <= radiusM);
 
     /// <summary>"Best of a bad bunch" order: better quality class, then better vigor, then larger DBH, then ordinal tree ID.</summary>
     internal static readonly IComparer<CropCandidateStem> FallbackOrder = Comparer<CropCandidateStem>.Create((a, b) =>
