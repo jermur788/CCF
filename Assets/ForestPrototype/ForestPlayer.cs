@@ -105,31 +105,115 @@ public sealed class ForestPlayer : MonoBehaviour
         hills = ground;
         rideHeight = 0;
         controller.slopeLimit = ground == null ? usualSlopeLimit : Mathf.Clamp(ground.Steepest + 10, usualSlopeLimit, 80);
+        if (ground == null) return;
+        // Stand on the ground now, eyes and all: the walk aims its first look from here, and the next frame is seen.
+        StepOverHills(Vector3.zero);
+        rideHeight = StandingRide();
+        view.localPosition = EyeRest;
     }
 
-    internal bool OnHills => hills != null && controller.isGrounded;
+    internal bool Hilly => hills != null;
+
+    // One frame of walking, jumping and falling, on foot or with the tablet up. `pace` is the level speed asked for.
+    internal void Travel(Vector3 pace, bool jumpPressed, float seconds)
+    {
+        bool grounded = controller.isGrounded && verticalSpeed <= 0f;
+        if (grounded)
+        {
+            verticalSpeed = -2f;
+            airJumpAvailable = false;
+        }
+        if (jumpPressed)
+        {
+            if (grounded)
+            {
+                verticalSpeed = Mathf.Sqrt(2f * Gravity * jumpHeight);
+                airJumpAvailable = true;
+            }
+            else if (airJumpAvailable)
+            {
+                // One fresh upward impulse per jump; landing resets the allowance.
+                verticalSpeed = Mathf.Sqrt(2f * Gravity * secondJumpHeight);
+                airJumpAvailable = false;
+            }
+        }
+        verticalSpeed = Mathf.Max(verticalSpeed - Gravity * seconds, -40f);
+        Vector3 from = transform.position;
+        CollisionFlags collisions;
+        if (hills != null && controller.isGrounded && verticalSpeed <= 0f)
+            collisions = StepOverHills(pace * seconds);
+        else
+        {
+            pace.y = verticalSpeed;
+            collisions = controller.Move(pace * seconds);
+        }
+        if (hills != null && seconds > 0) CarryEyes((transform.position - from) / seconds, seconds);
+        if ((collisions & CollisionFlags.Above) != 0 && verticalSpeed > 0f)
+            verticalSpeed = 0f;
+    }
 
     // One step over hilly ground. `pace` is the level distance to walk in this frame. The step runs along the slope,
     // so a hill is walked at the same speed as flat ground, up, down and across. Then the body settles back onto the
     // ground: without that it would leave the slope at each downhill step, fall, and bounce the view.
-    internal CollisionFlags StepOverHills(Vector3 pace)
+    private CollisionFlags StepOverHills(Vector3 pace)
     {
         Vector3 up = hills.Up(transform.position.x, transform.position.z);
         float rise = -(up.x * pace.x + up.z * pace.z) / up.y, level = pace.magnitude;
         float share = level > 0 ? level / Mathf.Sqrt(level * level + rise * rise) : 0;
         CollisionFlags touched = level > 0 ? controller.Move(new Vector3(pace.x, rise, pace.z) * share) : CollisionFlags.None;
         float above = transform.position.y - hills.Height(transform.position.x, transform.position.z);
-        touched |= controller.Move(Vector3.down * Mathf.Clamp(above + .05f, .05f, SettleMetres));
-
-        // A capsule touches a slope with its side, so its lowest point hangs in the air: 5 cm at 30 degrees, 40 cm on
-        // the steepest ground there is. Lower the eyes by that, so that they stay as high as on flat ground.
-        above = transform.position.y - hills.Height(transform.position.x, transform.position.z);
-        float most = (controller.radius + controller.skinWidth) * (1 / Mathf.Cos(hills.Steepest * Mathf.Deg2Rad) - 1) + .03f;
-        rideHeight = Mathf.Clamp(above - controller.skinWidth, 0, most);
-        if (view) view.localPosition = EyeRest;
-        return touched;
+        return touched | controller.Move(Vector3.down * Mathf.Clamp(above + .05f, .05f, SettleMetres));
     }
     private const float SettleMetres = .6f;
+
+    // A capsule touches a slope with its side, so its lowest point hangs in the air: 5 cm at 30 degrees, 40 cm on
+    // the steepest ground there is. The eyes go down by that, so that they stay as high as on flat ground.
+    private float StandingRide()
+    {
+        float above = transform.position.y - hills.Height(transform.position.x, transform.position.z);
+        float most = (controller.radius + controller.skinWidth) * (1 / Mathf.Cos(hills.Steepest * Mathf.Deg2Rad) - 1) + .03f;
+        return Mathf.Clamp(above - controller.skinWidth, 0, most);
+    }
+
+    // Keep the eyes at their height after a move. On the ground that is exact. In the air, nothing needs correcting
+    // yet, but the slope at the landing place asks for another correction than the one at the take-off. So look where
+    // this jump will come down, and change over evenly on the way: then nothing is left to correct at the landing.
+    // Close over a brow the eyes may not dip either: they are never lower over the ground than when standing on it.
+    private void CarryEyes(Vector3 velocity, float seconds)
+    {
+        float standing = StandingRide();
+        if (controller.isGrounded) rideHeight = standing;
+        else
+        {
+            var (left, ride) = Landing(velocity);
+            rideHeight = Mathf.Min(standing, Mathf.Lerp(rideHeight, ride, seconds / (seconds + left)));
+        }
+        view.localPosition = EyeRest;
+    }
+
+    // How long the body still has in the air, and how high it will then stand over the ground under its middle.
+    private (float seconds, float ride) Landing(Vector3 velocity)
+    {
+        const float step = .02f;
+        float ball = controller.radius + controller.skinWidth, most = ball * (1 / Mathf.Cos(hills.Steepest * Mathf.Deg2Rad) - 1);
+        // How far the body is from the ground at a place. The exact answer matters only close to the ground.
+        float Gap(Vector3 at)
+        {
+            float above = at.y - hills.Height(at.x, at.z);
+            return above > most ? above : above - hills.Ride(at.x, at.z, ball);
+        }
+        Vector3 p = transform.position + Vector3.down * controller.skinWidth;
+        float time = 0, gap = Gap(p);
+        while (gap > 0 && time < 5)
+        {
+            velocity.y -= Gravity * step;
+            float next = Gap(p + velocity * step), part = next > 0 ? 1 : gap / (gap - next);
+            p += velocity * (step * part);
+            time += step * part;
+            gap = next;
+        }
+        return (time, hills.Ride(p.x, p.z, ball));
+    }
 
     // A reference preview changes view direction only. The caller stores the
     // player's original yaw/pitch and restores them when returning to the run.
@@ -384,39 +468,8 @@ public sealed class ForestPlayer : MonoBehaviour
             }
         }
 
-        bool grounded = controller.isGrounded && verticalSpeed <= 0f;
-        if (grounded)
-        {
-            verticalSpeed = -2f;
-            airJumpAvailable = false;
-        }
-        if (jumpPressed)
-        {
-            if (grounded)
-            {
-                verticalSpeed = Mathf.Sqrt(2f * Gravity * jumpHeight);
-                airJumpAvailable = true;
-            }
-            else if (airJumpAvailable)
-            {
-                // One fresh upward impulse per jump; landing resets the allowance.
-                verticalSpeed = Mathf.Sqrt(2f * Gravity * secondJumpHeight);
-                airJumpAvailable = false;
-            }
-        }
-        verticalSpeed = Mathf.Max(verticalSpeed - Gravity * Time.deltaTime, -40f);
         float speed = running ? runSpeed : moveSpeed;
-        Vector3 velocity = (transform.right * movement.x + transform.forward * movement.y) * speed;
-        CollisionFlags collisions;
-        if (OnHills && verticalSpeed <= 0f)
-            collisions = StepOverHills(velocity * Time.deltaTime);
-        else
-        {
-            velocity.y = verticalSpeed;
-            collisions = controller.Move(velocity * Time.deltaTime);
-        }
-        if ((collisions & CollisionFlags.Above) != 0 && verticalSpeed > 0f)
-            verticalSpeed = 0f;
+        Travel((transform.right * movement.x + transform.forward * movement.y) * speed, jumpPressed, Time.deltaTime);
 
         if (RackSession.Requested) return;
         UpdateTreeInspection(interactPressed, harvestPressed, plantPressed, plantingSlot1Pressed,

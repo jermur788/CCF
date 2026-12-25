@@ -286,6 +286,7 @@ public sealed class RackTerrainTests
     }
 
     ForestPlayer walker;
+    Transform eyes;
 
     void Walk(Bridge bridge, Func<RackSession, RackStand, Task> play, int rack = 0)
     {
@@ -296,6 +297,12 @@ public sealed class RackTerrainTests
         var body = walker.GetComponent<CharacterController>();
         (body.height, body.radius, body.center, body.skinWidth, body.stepOffset, body.slopeLimit, body.minMoveDistance) =
             (1.8f, .3f, Vector3.up * .9f, .03f, .25f, 45, 0);
+        eyes = new GameObject("Eyes").transform;
+        eyes.SetParent(walker.transform, false);
+        eyes.localPosition = Vector3.up * 1.65f;
+        var fields = new SerializedObject(walker);
+        fields.FindProperty("view").objectReferenceValue = eyes;
+        fields.ApplyModifiedPropertiesWithoutUndo();
         var art = new GameObject("Art", typeof(ForestTreeSpawner)).GetComponent<ForestTreeSpawner>();
         RackSession open = null;
         RackStand stand = null;
@@ -521,28 +528,23 @@ public sealed class RackTerrainTests
         {
             Physics.SyncTransforms();
             var body = walker.GetComponent<CharacterController>();
-            var eyes = new GameObject("Eyes").transform;
-            eyes.SetParent(walker.transform, false);
-            var fields = new SerializedObject(walker);
-            fields.FindProperty("view").objectReferenceValue = eyes;
-            fields.ApplyModifiedPropertiesWithoutUndo();
             foreach (var way in new[] { Vector3.forward, Vector3.back, Vector3.right, Vector3.left, new Vector3(.7f, 0, .7f), new Vector3(-.7f, 0, .7f) })
             {
                 var start = new Vector3(20, 0, 20) - way * 13;
                 body.enabled = false;
                 walker.transform.position = new Vector3(start.x, hills.Height(start.x, start.z) + .5f, start.z);
                 body.enabled = true;
-                for (int i = 0; i < 30; i++) walker.StepOverHills(Vector3.zero);
+                for (int i = 0; i < 30; i++) walker.Travel(Vector3.zero, false, frame);
                 var last = walker.transform.position;
                 float tripped = 0, walked = 0, turned = 0;
                 // Enough for the way along the slope, which is longer than on the map.
                 int steps = (int)(75 / (speed * frame));
                 for (int i = 0; i < steps && Vector3.Dot(walker.transform.position - new Vector3(20, 0, 20), way) < 12; i++)
                 {
-                    walker.StepOverHills(way.normalized * speed * frame);
+                    walker.Travel(way.normalized * speed, false, frame);
                     var p = walker.transform.position;
                     float cos = hills.Up(p.x, p.z).y, over = p.y - hills.Height(p.x, p.z);
-                    Assert.That(walker.OnHills, Is.True, $"off the ground at {p}, going {way}");
+                    Assert.That(body.isGrounded, Is.True, $"off the ground at {p}, going {way}");
                     // The round foot rests higher over a steep place, never lower, and by no more than its own shape asks for.
                     Assert.That(over, Is.InRange(-.02f, .1f + .33f * (1 / Mathf.Cos(hills.Steepest * Mathf.Deg2Rad) - 1)), $"height over the ground at {p} (slope {Mathf.Acos(cos) * Mathf.Rad2Deg:F0})");
                     // The eyes make up for that: they keep the height they have on flat ground.
@@ -558,9 +560,117 @@ public sealed class RackTerrainTests
                 Assert.That(turned, Is.LessThan(.03f), "pushed off its line");
                 // At rest nobody slides down the hill.
                 var rest = walker.transform.position;
-                for (int i = 0; i < 120; i++) walker.StepOverHills(Vector3.zero);
+                for (int i = 0; i < 120; i++) walker.Travel(Vector3.zero, false, frame);
                 Assert.That((walker.transform.position - rest).magnitude, Is.LessThan(.03f), "slides while standing still");
             }
+            return Task.CompletedTask;
+        });
+    }
+
+    // The eyes of a player on level ground: the camera is 1.65 m up and the body rides on a 3 cm skin.
+    const float EyeHeight = 1.68f;
+
+    // The walk's own start, looked at from the moment the rack is planted. Nothing here waits for anything to settle.
+    [TestCase(RollingHills, 10f)]
+    [TestCase(SteepestValley, 5.5f)]
+    [TestCase(SteepestValley, 7.5f)]
+    [TestCase(SteepestValley, 12f)]
+    public void TheWalkOpensWithTheEyesWhereTheyStay(string name, float x)
+    {
+        var grid = Captured(name);
+        var hills = RackTerrain.Read(grid);
+        var bridge = Wood(grid);
+        bridge.Data["rack"]["bounds"] = JObject.FromObject(new { minXM = x - 5, minZM = 0, maxXM = x + 5, maxZM = 40 });
+        Walk(bridge, (_, _) =>
+        {
+            float Eye() => eyes.position.y - hills.Height(eyes.position.x, eyes.position.z);
+            var seen = new List<float> { Eye() };
+            Vector3 first = eyes.position;
+            for (int i = 0; i < 20; i++)
+            {
+                walker.Travel(Vector3.zero, false, 1 / 60f);
+                seen.Add(Eye());
+            }
+            // The first look goes to the bark of a tree, 1.4 m up. Aimed from eyes that then sink, it would miss by 10 degrees.
+            float miss = Object.FindObjectsByType<Transform>().Where(t => t.name == "Rack stem")
+                .Min(t => Vector3.Angle(eyes.forward, t.position + Vector3.up * 1.4f - eyes.position));
+            Assert.That(miss, Is.LessThan(.5f), "the first look goes to no tree");
+            var p = walker.transform.position;
+            TestContext.WriteLine($"slope {Mathf.Acos(hills.Up(p.x, p.z).y) * Mathf.Rad2Deg:F0}: {string.Join(" ", seen.Take(5).Select(e => e.ToString("F4")))}");
+            Assert.That(seen, Is.All.EqualTo(EyeHeight).Within(.01f), "eye height, from the first frame");
+            Assert.That((eyes.position - first).magnitude, Is.LessThan(.01f), "the first look was aimed from somewhere else");
+            return Task.CompletedTask;
+        });
+    }
+
+    // Jumps and falls through the real movement, from every grade to every other. The eyes should rise and fall with
+    // the body in the air and with the ground on foot. A frame in which they move further than both do is a jolt. It
+    // may be 4 cm at 60 frames a second: the jump itself moves them 11 cm in its first frame and 12 to 25 in its last.
+    // (The walked ground is made of triangles, up to 7 cm off the engine's own on the steepest hill, so a landing can
+    // never be foreseen exactly.) From the very first frame on the ground the eyes must be at their height.
+    const float MostEyeJolt = .04f;
+
+    [TestCase(RollingHills, 60)]
+    [TestCase(SteepestValley, 60)]
+    [TestCase(SteepestValley, 30)]
+    public void AJumpLandsWithTheEyesInPlace(string name, int rate)
+    {
+        float frame = 1f / rate;
+        var grid = Captured(name);
+        var hills = RackTerrain.Read(grid);
+        var bridge = Wood(grid);
+        bridge.Data["trees"] = new JArray(bridge.Data["trees"].Where(t => (float)t["xM"] < 4 && (float)t["zM"] < 4));
+        Walk(bridge, (_, _) =>
+        {
+            Physics.SyncTransforms();
+            var body = walker.GetComponent<CharacterController>();
+            float Grade() => Mathf.Acos(hills.Up(walker.transform.position.x, walker.transform.position.z).y) * Mathf.Rad2Deg;
+            float Eye() => eyes.position.y - hills.Height(eyes.position.x, eyes.position.z);
+            float worstJolt = 0, worstLanding = 0;
+            string jolted = "", landing = "";
+            int steepened = 0, eased = 0;
+            foreach (float speed in new[] { 0f, 4f, 7f })
+            foreach (bool twice in new[] { false, true })
+            for (int start = 0; start < 30; start++)
+            for (int turn = 0; turn < (speed == 0 ? 1 : 8); turn++)
+            {
+                var way = Quaternion.Euler(0, turn * 45, 0) * Vector3.forward * speed;
+                float x = 8 + start % 6 * 4.7f, z = 8 + start / 6 * 5.9f;
+                body.enabled = false;
+                walker.transform.position = new Vector3(x, hills.Height(x, z) + .5f, z);
+                body.enabled = true;
+                for (int i = 0; i < rate / 2; i++) walker.Travel(Vector3.zero, false, frame);
+                float from = Grade();
+                float Land() => hills.Height(walker.transform.position.x, walker.transform.position.z);
+                var before = (eye: eyes.position.y, body: walker.transform.position.y, land: Land());
+                float falling = 0;
+                int landed = 0;
+                for (int i = 0; i < 4 * rate && landed < rate / 4; i++)
+                {
+                    // Keep running for a second, then let go of the keys, in the air or on the ground.
+                    bool air = !body.isGrounded;
+                    walker.Travel(i < rate ? way : Vector3.zero, i == 0 || twice && i == rate / 4, frame);
+                    var now = (eye: eyes.position.y, body: walker.transform.position.y, land: Land());
+                    float eye = now.eye - before.eye, fall = now.body - before.body, slope = now.land - before.land;
+                    // A landing frame holds the end of the fall and the first step on the ground, so it may show any part of both.
+                    float drop = air && body.isGrounded ? Mathf.Min(fall, falling) : fall;
+                    falling = fall;
+                    float jolt = Mathf.Max(eye - Mathf.Max(fall, slope), Mathf.Min(drop, slope) - eye);
+                    before = now;
+                    string where = $"{x:F1},{z:F1} going {way} frame {i} {(twice ? "twice" : "once")}, from {from:F0} to {Grade():F0} degrees";
+                    if (body.isGrounded)
+                    {
+                        if (landed++ == 0 && air) { if (Grade() > from + 15) steepened++; if (Grade() < from - 15) eased++; }
+                        if (Mathf.Abs(Eye() - EyeHeight) > worstLanding) (worstLanding, landing) = (Mathf.Abs(Eye() - EyeHeight), where);
+                    }
+                    if (jolt > worstJolt) (worstJolt, jolted) = (jolt, where);
+                }
+                Assert.That(landed, Is.GreaterThan(0), "never came down");
+            }
+            TestContext.WriteLine($"{name} at {rate}: worst jolt {1000 * worstJolt:F1} mm ({jolted}); most off on the ground {1000 * worstLanding:F1} mm ({landing}); {steepened} landings on steeper ground, {eased} on easier");
+            Assert.That(worstLanding, Is.LessThan(.03f), $"eye height on the ground: {landing}");
+            Assert.That(worstJolt, Is.LessThan(MostEyeJolt * 60 / rate), $"the view jolts: {jolted}");
+            if (name == SteepestValley) Assert.That(Mathf.Min(steepened, eased), Is.GreaterThan(20), "both ways were tried");
             return Task.CompletedTask;
         });
     }
@@ -570,7 +680,7 @@ public sealed class RackTerrainTests
     {
         Walk(Wood(null), (_, _) =>
         {
-            Assert.That(walker.OnHills, Is.False);
+            Assert.That(walker.Hilly, Is.False);
             Assert.That(walker.GetComponent<CharacterController>().slopeLimit, Is.EqualTo(45));
             Assert.That(walker.transform.position.y, Is.EqualTo(.05f).Within(1e-5f));
             Assert.That(Object.FindObjectsByType<MeshCollider>().Any(c => c.name == "Management rack boundary"), Is.False, "the level box is still the ground");

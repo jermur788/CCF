@@ -107,6 +107,20 @@ internal sealed class RackTerrain
         return new Vector3(-slope.x, 1, -slope.y).normalized;
     }
 
+    // How high a ball resting on the ground stands above the ground under its middle: nothing where it is level.
+    public float Ride(float x, float z, float radius)
+    {
+        float here = Height(x, z), ride = 0;
+        for (int ring = 1; ring <= 8; ring++)
+        for (int spoke = 0; spoke < 24; spoke++)
+        {
+            float reach = radius * ring / 8, turn = spoke * Mathf.PI / 12;
+            float lift = radius - Mathf.Sqrt(radius * radius - reach * reach);
+            ride = Mathf.Max(ride, Height(x + reach * Mathf.Cos(turn), z + reach * Mathf.Sin(turn)) - here - lift);
+        }
+        return ride;
+    }
+
     // The places along an axis where the ground can bend. Between them it is even.
     public int Lines(bool east) => east ? columns : rows;
     public float Line(bool east, int i) => (east ? originX : originZ) + i * cell;
