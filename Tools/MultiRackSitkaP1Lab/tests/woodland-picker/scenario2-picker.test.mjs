@@ -94,7 +94,7 @@ const laneArea = (areaId) => ({
 });
 const threeAreaView = () => ({
   sessionId: 's-2', source: { ecologicalYear: 0, annualRevision: 0, workRevision: 0 }, planStateRevision: 2,
-  experiment: { experimentId: 'mad-fm-working-mixed-forest-v1' }, pending: [], events: [],
+  experiment: { experimentId: 'mad-fm-working-mixed-forest-v2' }, pending: [], events: [],
   areas: ['MA-A', 'MA-B', 'MA-C'].map(laneArea),
 });
 const newFence = { sessionId: 's-2', source: { ecologicalYear: 0, annualRevision: 0, workRevision: 0 }, planStateRevision: 2 };
@@ -128,9 +128,9 @@ async function check(name, body) {
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 const TITLE = 'Scenario 2 — Working Mixed Forest';
-const DESCRIPTION = 'A 60×80 m (0.48 ha) 3-rack developing mixed stand: 50% Sitka spruce, 20% Scots pine, 15% Sessile oak, and 15% ' +
-  'European beech arranged in realistic spatial pockets.';
-const VALUE = 'preset:working-mixed-forest-v1';
+const DESCRIPTION = 'A 60×80 m (0.48 ha) 3-rack hillside mixed stand falling east from an upper ridge: 50% Sitka spruce, 20% Scots pine, ' +
+  '15% Sessile oak, and 15% European beech, with two 4 m extraction racks already cleared.';
+const VALUE = 'preset:working-mixed-forest-v2';
 
 function selectCard(value) {
   for (const radio of radios()) radio.checked = radio.value === value;
@@ -148,7 +148,7 @@ async function openDialog() {
 const expectedBody = () => ({
   fence: { sessionId: 's-1', source: fence.source, planStateRevision: 1 },
   choice: 'preset',
-  presetId: 'working-mixed-forest-v1',
+  presetId: 'working-mixed-forest-v2',
   recipe: null,
   builder: null,
   economyEnabled: true,
@@ -195,7 +195,7 @@ await check('A3 the preview is static: no preview request, no "Requesting server
   const box = handle('woodland-preview');
   assert.ok(!box.textContent.includes('Requesting server preview'), 'no pending text');
   assert.ok(box.textContent.includes(TITLE) && box.textContent.includes(DESCRIPTION), 'title and description shown');
-  assert.ok(box.textContent.includes('The engine generates the stand deterministically from the preset.'), 'engine note shown');
+  assert.ok(box.textContent.includes('The engine generates the hillside stand deterministically from the preset.'), 'engine note shown');
   assert.ok(box.textContent.includes('SYNTHETIC FOREST-MAKER STAND.'), 'existing disclosure reused');
   assert.equal(handle('woodland-create').disabled, false, 'Create enabled');
 });
@@ -235,7 +235,7 @@ await check('A3 a 3-area success takes the 3+-area frame route and shows 3 racks
   assert.deepEqual(state.view.areas.map((a) => a.areaId), ['MA-A', 'MA-B', 'MA-C'], 'three areas published');
   assert.equal(store.isMultiLaneStand(), true);
   assert.equal(handle('woodland-dialog').open, false, 'dialog closed');
-  assert.match(handle('announce').textContent, /^Started new woodland: mad-fm-working-mixed-forest-v1\.$/, 'usual announcement');
+  assert.match(handle('announce').textContent, /^Started new woodland: mad-fm-working-mixed-forest-v2\.$/, 'usual announcement');
   assert.equal(followUps.reviewPreview, 1, 'post-create follow-up ran');
 });
 

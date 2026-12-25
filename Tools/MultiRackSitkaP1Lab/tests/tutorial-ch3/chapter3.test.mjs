@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { LESSON } from '../../src/Ui/multi/tutorial/lessons/03-timber-habitat.js';
+import { LESSON, S2_HILLSIDE_GROUND, S2_MIXED_SPECIES, S2_TIMBER_QUOTES_EXTEND } from '../../src/Ui/multi/tutorial/lessons/03-timber-habitat.js';
 import { LESSON as CHAPTER1 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { LESSONS, isStartable, lessonById, lessonsOfScenario } from '../../src/Ui/multi/tutorial/curriculum.js';
 import { captureBaseline, evaluateCheck, isCheckable, checkIdsOf } from '../../src/Ui/multi/tutorial/checks.js';
@@ -364,13 +364,17 @@ ok('advance-and-review passes only for a year advanced after execution (its own 
 
 // ---- 5. registration -------------------------------------------------------------------------------------------------
 
-assert.equal(lessonById('03-timber-habitat'), LESSON);
-assert.equal(isStartable(LESSON), false, 'parked: listed but not startable');
-assert.equal(LESSONS.filter((lesson) => lesson.lessonId === '03-timber-habitat').length, 1);
-assert.deepEqual(lessonsOfScenario('scenario-2'), [LESSON], 'the parked card is the Scenario 2 slot\'s only card');
+assert.equal(isStartable(LESSON), false, 'parked card itself stays non-startable');
+// Stage 4: Scenario 2 is now live with three hillside lessons carried by this same registered module.
+assert.deepEqual(lessonsOfScenario('scenario-2'), [S2_HILLSIDE_GROUND, S2_MIXED_SPECIES, S2_TIMBER_QUOTES_EXTEND],
+  'Scenario 2 slot holds the three live hillside lessons');
+for (const l of [S2_HILLSIDE_GROUND, S2_MIXED_SPECIES, S2_TIMBER_QUOTES_EXTEND]) {
+  assert.equal(lessonById(l.lessonId), l, l.lessonId + ' registered');
+  assert.equal(isStartable(l), true, l.lessonId + ' startable');
+}
 const stage5Index = LESSONS.findIndex((lesson) => lesson.lessonId === 's1-05-fifty-year-woodland');
 assert.ok(stage5Index >= 0, 'Scenario 1 Stage 5 is registered');
-assert.equal(LESSONS[stage5Index + 1], LESSON, 'the parked card comes straight after the last Scenario 1 stage');
+assert.equal(LESSONS[stage5Index + 1], S2_HILLSIDE_GROUND, 'Scenario 2 lessons come straight after the last Scenario 1 stage');
 // Plugging it into Scenario 2 is a data change only: the same card with availability 'available' is startable, and every one
 // of its check specs is known to the unchanged checks.js.
 const plugged = { ...LESSON, availability: 'available' };

@@ -59,35 +59,35 @@ const allStagesDone = () => Object.fromEntries(curriculum.scenarioOneLessonIds()
   completedStepIds: ['done'], completed: true, activeStepId: null, baselines: {}, thenSnapshot: null,
 }]));
 
-// ---- R1: first-launch gate and permanent unlock --------------------------------------------------------------------------
-await check('R1-01 first player build: DEMO1_BUILDER_TESTING_UNLOCK is false, so a fresh browser starts locked', () => {
-  assert.equal(DEMO1_BUILDER_TESTING_UNLOCK, false);
+// ---- R1: open playtest access and preserved permanent unlock --------------------------------------------------------------
+await check('R1-01 Stage 4 open access: DEMO1_BUILDER_TESTING_UNLOCK is true, so a fresh browser starts unlocked', () => {
+  assert.equal(DEMO1_BUILDER_TESTING_UNLOCK, true);
   const fresh = memoryStorage();
-  assert.deepEqual({ ...builderUnlockState(fresh) }, { unlocked: false, earned: false, testing: false }, 'default flag: locked');
-  assert.equal(builderUnlockState(null).unlocked, false, 'no storage at all: locked, never throws');
+  assert.deepEqual({ ...builderUnlockState(fresh) }, { unlocked: true, earned: false, testing: true }, 'default flag: unlocked');
+  assert.equal(builderUnlockState(null).unlocked, true, 'no storage at all: unlocked, never throws');
+  assert.deepEqual({ ...builderUnlockState(fresh, false) }, { unlocked: false, earned: false, testing: false }, 'explicit false still gates');
 });
 
-await check('R1-01b session-only URL unlock (?unlock=builder / ?unlock=1) unlocks for the tab without mutating localStorage', () => {
-  assert.equal(DEMO1_BUILDER_TESTING_UNLOCK, false, 'shipped flag remains false');
-  // Default launch (no query param) stays locked.
+await check('R1-01b session-only URL unlock (?unlock=builder / ?unlock=1) unlocks without mutating localStorage', () => {
+  assert.equal(DEMO1_BUILDER_TESTING_UNLOCK, true, 'Stage 4 open access flag is true');
+  // Query parameter parser stays strict regardless of the open-access flag.
   for (const s of ['', '?', null, undefined, '?mode=25d', '?other=builder']) {
-    assert.equal(hasSessionBuilderUnlockParam(s), false, 'locked for ' + String(s));
+    assert.equal(hasSessionBuilderUnlockParam(s), false, 'param absent for ' + String(s));
   }
-  // Unrelated or falsy values stay locked.
+  // Unrelated or falsy values stay false.
   for (const s of ['?unlock=0', '?unlock=false', '?unlock=', '?unlock=true', '?unlock=yes', '?unlock=off']) {
-    assert.equal(hasSessionBuilderUnlockParam(s), false, 'stays locked for ' + s);
+    assert.equal(hasSessionBuilderUnlockParam(s), false, 'param false for ' + s);
   }
-  // Session unlock params unlock without touching storage.
+  // Session unlock params unlock without touching storage (verified against flag=false).
   for (const s of ['?unlock=builder', '?unlock=1', 'unlock=builder', '?foo=bar&unlock=builder', '?unlock=BUILDER', '?unlock=0&unlock=1']) {
     assert.equal(hasSessionBuilderUnlockParam(s), true, 'unlocks for ' + s);
     const fresh = memoryStorage();
-    const stateSession = builderUnlockState(fresh, DEMO1_BUILDER_TESTING_UNLOCK || hasSessionBuilderUnlockParam(s));
+    const stateSession = builderUnlockState(fresh, hasSessionBuilderUnlockParam(s));
     assert.deepEqual({ ...stateSession }, { unlocked: true, earned: false, testing: true }, s + ': session-only testing unlock');
     assert.equal(fresh.map.size, 0, s + ': localStorage is never mutated');
     assert.equal(fresh.getItem(DEMO1_UNLOCK_STORAGE_KEY), null, s + ': unlock key stays absent');
-    // Removing the query param immediately restores normal locked first-launch behaviour.
-    const afterParamRemoved = builderUnlockState(fresh, DEMO1_BUILDER_TESTING_UNLOCK || hasSessionBuilderUnlockParam(''));
-    assert.deepEqual({ ...afterParamRemoved }, { unlocked: false, earned: false, testing: false }, s + ': locked again once param removed');
+    const afterParamRemoved = builderUnlockState(fresh, hasSessionBuilderUnlockParam(''));
+    assert.deepEqual({ ...afterParamRemoved }, { unlocked: false, earned: false, testing: false }, s + ': gated again when flag=false and param removed');
   }
   // Once Scenario 1 is completed, permanent unlock still persists with or without the URL param.
   const earnedStorage = memoryStorage();
@@ -151,21 +151,20 @@ await check('R1-04 nothing can remove the unlock: no code path deletes its key, 
   assert.match(srcOf('tutorial/runner.js'), /if \(dirty\) persist\(\);\n  recordScenarioOneUnlock\(\);/);
 });
 
-await check('R1-05 locked state: calm guidance on the menu tile and the lock card; the builder opens no request while locked', () => {
+await check('R1-05 open-access copy and safe fallback: no stale lock text; locked fallback opens no request', () => {
   const html = srcOf('multi.html');
   const main = srcOf('main.js');
-  assert.match(main, /'Finish Scenario 1 once to unlock for good'/, 'menu tile sub-line');
-  assert.match(html, /Complete Scenario 1 once to unlock your own custom woodlands\. Once unlocked, it stays available permanently\./);
-  assert.match(html, /replaying Scenario 1 or resetting tutorial progress later never locks the Woodland Builder again\./);
+  assert.match(main, /'Presets or a custom woodland'/, 'menu tile sub-line');
+  assert.ok(!/Finish Scenario 1 once to unlock for good/.test(main), 'untrue lock prompt removed from main.js');
+  assert.ok(!/Complete Scenario 1 once to unlock/.test(html), 'untrue lock copy removed from multi.html');
   const woodland = srcOf('dialogs/woodland.js');
   const open = woodland.slice(woodland.indexOf('export async function openDemo1Builder'));
   const lockedBranch = open.slice(0, open.indexOf("openDialog(byId('demo1-builder'), byId('demo1-cancel'))"));
   assert.match(lockedBranch, /if \(locked\) \{\n    openDialog\(byId\('demo1-builder'\), byId\('demo1-locked-back'\)\);\n    return;\n  \}/,
-    'locked: only the lock card opens, on Back');
-  assert.ok(!/jsonCall/.test(lockedBranch), 'locked: nothing is requested');
-  // Final stage completion tells the player the builder is now open for good.
+    'locked fallback: only the card opens, on Back');
+  assert.ok(!/jsonCall/.test(lockedBranch), 'locked fallback: nothing is requested');
   const lessons = srcOf('tutorial/lessons/02-next-generation.js');
-  assert.match(lessons, /The Woodland Builder is now unlocked for good\./);
+  assert.match(lessons, /try Scenario 2 \(Working Mixed Forest\), or open the Woodland Builder/);
 });
 
 // ---- R2: Demo 1 scope is one scope for Scenario 1 and the Woodland Builder -----------------------------------------------

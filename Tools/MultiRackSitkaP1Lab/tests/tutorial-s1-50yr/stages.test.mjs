@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 
 import { FAST_RHYTHM, LESSON as STAGE_1, STAGE_2 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { LESSON as STAGE_3, STAGE_4, STAGE_5 } from '../../src/Ui/multi/tutorial/lessons/02-next-generation.js';
-import { LESSON as TIMBER } from '../../src/Ui/multi/tutorial/lessons/03-timber-habitat.js';
+import { LESSON as TIMBER, S2_HILLSIDE_GROUND, S2_MIXED_SPECIES, S2_TIMBER_QUOTES_EXTEND } from '../../src/Ui/multi/tutorial/lessons/03-timber-habitat.js';
 import { LESSON as S3_OUTLINE } from '../../src/Ui/multi/tutorial/lessons/04-whole-woodland.js';
 import { LESSON as CONTROLS } from '../../src/Ui/multi/tutorial/lessons/controls.js';
 import { CHROME, LESSONS, OPENING_CHOICES, SCENARIOS, isStartable, lessonById, lessonsOfScenario } from '../../src/Ui/multi/tutorial/curriculum.js';
@@ -475,18 +475,18 @@ assert.ok(/storms are switched off in this scenario, but windthrow is a real ris
 ok('Year 50 finale is honest; two (or one) then 0–2 rivals; no clearfell; no graded cut; wind risk stated for a storms-off woodland');
 
 // ---- curriculum ladder ---------------------------------------------------------------------------------------------------
-assert.deepEqual(SCENARIOS.map((s) => [s.scenarioId, s.status]), [['scenario-1', 'live'], ['scenario-2', 'planned'], ['scenario-3', 'planned']]);
+assert.deepEqual(SCENARIOS.map((s) => [s.scenarioId, s.status]), [['scenario-1', 'live'], ['scenario-2', 'live'], ['scenario-3', 'planned']]);
 assert.equal(CHROME.scenarios['scenario-2'].title, 'Scenario 2: Working Mixed Forest');
 assert.equal(CHROME.scenarios['scenario-3'].title, 'Scenario 3: New Farm Woodland');
 assert.deepEqual(lessonsOfScenario(null), [CONTROLS], 'the controls fast path stands on its own');
-assert.deepEqual(lessonsOfScenario('scenario-2'), [TIMBER]);
+assert.deepEqual(lessonsOfScenario('scenario-2'), [S2_HILLSIDE_GROUND, S2_MIXED_SPECIES, S2_TIMBER_QUOTES_EXTEND]);
 assert.deepEqual(lessonsOfScenario('scenario-3'), [S3_OUTLINE]);
 assert.equal(TIMBER.availability, 'parked');
 assert.equal(isStartable(TIMBER), false);
 assert.equal(isStartable({ ...TIMBER, availability: 'available' }), true, 'the parked card plugs in by its own availability');
 assert.equal(isStartable(S3_OUTLINE), false);
-assert.equal(LESSONS.filter(isStartable).length, 6, 'controls + five stages are startable; nothing else');
-ok('menu ladder: Quick start, Scenario 1 (five stages), Scenario 2 slot with the parked card, Scenario 3 outline slot');
+assert.equal(LESSONS.filter(isStartable).length, 9, 'controls + five Scenario 1 stages + three Scenario 2 lessons are startable');
+ok('menu ladder: Quick start, Scenario 1 (five stages), Scenario 2 (three hillside lessons), Scenario 3 outline slot');
 
 // ---- (c) progress migration ----------------------------------------------------------------------------------------------
 const DECOYS = { 'ccf.multi.theme': 'dark', 'ccf.encyclopedia.depth': '2', 'ccf.multi.woodland.save': '{"woodland":"do not touch"}' };
@@ -878,9 +878,10 @@ async function startRunner(label, stored) {
   const rows = findAll(menu, (node) => node.getAttribute('data-tutorial-lesson') !== null);
   assert.deepEqual(rows.map((r) => r.getAttribute('data-tutorial-lesson')), LESSONS.map((l) => l.lessonId));
   const startButtons = findAll(menu, (node) => node.getAttribute('data-tutorial-start') !== null).map((b) => b.getAttribute('data-tutorial-start'));
-  assert.deepEqual(startButtons, ['controls', '01-reading-releasing', 's1-02-second-thinning', 's1-04-expanding-light', 's1-05-fifty-year-woodland'],
-    'every stage but the running one can be started; parked and outline cards have no Start button');
-  assert.ok(/Parked — returns with this scenario/.test(textOf(rows.find((r) => r.getAttribute('data-tutorial-lesson') === '03-timber-habitat'))));
+  assert.deepEqual(startButtons, ['controls', '01-reading-releasing', 's1-02-second-thinning', 's1-04-expanding-light', 's1-05-fifty-year-woodland',
+    's2-01-hillside-ground', 's2-02-mixed-species', 's2-03-timber-quotes-extend'],
+    'every live lesson but the running one can be started; outline cards have no Start button');
+  assert.ok(/Planned — not available yet/.test(textOf(rows.find((r) => r.getAttribute('data-tutorial-lesson') === 's3-new-farm-woodland'))));
   assert.equal(findAll(menu, (node) => node.getAttribute('id') === 'tutorial-menu-show-all').length, 1, 'Show all controls stays available');
   ok('Stage 3 shows Stage 1\'s Then picture; the menu groups Quick start and Scenarios 1–3, with no locked stage');
 }
