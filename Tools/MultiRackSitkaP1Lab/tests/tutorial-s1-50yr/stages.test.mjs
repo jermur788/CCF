@@ -892,7 +892,8 @@ async function startRunner(label, stored) {
     '01-reading-releasing': { completedStepIds: ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'mark', 'habitat', 'rack1-framework',
       'rack2-thinning', 'prune'], completed: false, activeStepId: 'thinning-execute', baselines: { crop: waveBase, 'thinning-execute': waveBase }, thenSnapshot: null } } };
   const ctx = await startRunner('guardrail', stored);
-  ctx.viewOver = { pending: [fell('MA-A-0101'), fell('MA-A-0102')] };
+  // One tree in each rack: with none in Rack 2 the card asks for one there instead (tests/s1-tutorial-pacing-20261225).
+  ctx.viewOver = { pending: [fell('MA-A-0101'), { ...fell('MA-B-0102'), areaId: 'MA-B' }] };
   const cardFor = (afterBasalArea) => {
     state.planProjectionKey = ['s-now', 0, 0, 1, 5].join('|');
     state.planProjection = { fellSet: 'Computed', before: { basalAreaM2PerHa: 50 }, after: { basalAreaM2PerHa: afterBasalArea } };
