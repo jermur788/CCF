@@ -326,54 +326,25 @@ public sealed class RackGuidePanelTests
         Assert.That(GuideFor(RackStep.TabletInspect).Title, Is.EqualTo("Find the half still to mark"), "before marking, unchanged");
     }
 
-    // The floor rings read as a quiet halo: no crosshair ticks and no bullseye inner ring on any kind,
-    // a soft-edged luminous band for the Crop Tree, softer alphas, and narrower competitor arcs.
+    // Deliberate change (thin rings, 2026-12-25): the Crop Tree's soft 25 cm halo is now one thin line, and
+    // no kind has a band. Still no crosshair ticks and no bullseye: a ring is one line, or a line and dots.
     [Test]
-    public void TheCropRingIsASoftHaloAndNoRingIsATarget()
+    public void TheCropRingIsOneThinLineAndNoRingIsATarget()
     {
         var crop = RackRings.Shape(RingKind.Crop);
-        Assert.That(crop.InnerArcs, Is.Null, "no bullseye");
-        Assert.That(crop.Ticks, Is.Zero, "no crosshair");
-        Assert.That(crop.Dots, Is.Zero);
-        Assert.That(crop.Arcs.Length, Is.EqualTo(1));
-        Assert.That(crop.Halo, Is.True);
-        Assert.That(crop.Feather, Is.GreaterThanOrEqualTo(crop.Core), "the fade is at least as wide as the core");
-        foreach (RingKind kind in Enum.GetValues(typeof(RingKind)))
-        {
-            Assert.That(RackRings.Shape(kind).Ticks, Is.Zero, $"{kind} has no ticks");
-            Assert.That(RackRings.Shape(kind).InnerArcs, Is.Null, $"{kind} has no inner ring");
-        }
-        var rival = RackRings.Shape(RingKind.Competitor);
-        Assert.That(rival.Halo, Is.True);
-        Assert.That(rival.Core, Is.LessThanOrEqualTo(.04f), "narrower than the old 6 cm band");
+        Assert.That((crop.Dashes, crop.Line, crop.Dots), Is.EqualTo((0, true, false)), "one unbroken line");
         Assert.That(RackRings.Colour(RingKind.Crop), Is.EqualTo(RackRings.CropHalo));
-
-        // The halo band fades to clear at both edges and is solid only in its core.
-        var vertices = new List<Vector3>();
-        var colours = new List<Color>();
-        var centre = new Vector3(2, 0, 3);
-        var tint = new Color(.5f, .7f, 1f, .7f);
-        RackRings.Append(vertices, colours, new List<int>(), centre, .5f, RingKind.Crop, tint, (x, z) => 0);
-        float reach = RackRings.Reach(RingKind.Crop);
-        for (int i = 0; i < vertices.Count; i++)
-        {
-            float r = new Vector2(vertices[i].x - centre.x, vertices[i].z - centre.z).magnitude;
-            if (Mathf.Abs(Mathf.Abs(r - .5f) - reach) < 1e-3f) Assert.That(colours[i].a, Is.Zero, "clear at the edge");
-            if (Mathf.Abs(r - .5f) <= crop.Core / 2 + 1e-3f) Assert.That(colours[i].a, Is.EqualTo(tint.a).Within(1e-5f), "solid in the core");
-        }
-        Assert.That(colours.Max(c => c.a), Is.EqualTo(tint.a).Within(1e-5f));
-        Assert.That(colours.Min(c => c.a), Is.Zero);
-
-        // Softer than before (0.92 for a suggestion), and a stronger rival reads more solid.
         foreach (RingKind kind in Enum.GetValues(typeof(RingKind)))
-            for (int rank = 0; rank <= 5; rank++)
-                Assert.That(RackStand.RingTint(kind, rank, false, default).a, Is.LessThanOrEqualTo(.75f), $"{kind} {rank}");
-        Assert.That(RackStand.RingTint(RingKind.Competitor, 1, false, default).a,
-            Is.GreaterThan(RackStand.RingTint(RingKind.Competitor, 5, false, default).a + .15f));
-        Assert.That(RackStand.RingTint(RingKind.Crop, 0, true, default).a, Is.LessThan(RackStand.RingTint(RingKind.Crop, 0, false, default).a));
-        // A marked Crop Tree's halo is about as opaque as the 2.5D halo (0.85 x 0.42), and narrow.
-        Assert.That(RackStand.RingTint(RingKind.Crop, 0, true, default).a, Is.InRange(.3f, .4f));
-        Assert.That(crop.Core + 2 * crop.Feather, Is.LessThanOrEqualTo(.25f), "a band no wider than 25 cm");
+        {
+            var mesh = new RingMesh();
+            RackRings.Append(mesh, Vector3.zero, 2, kind, Color.white, (x, z) => 0);
+            var radii = mesh.Points.Select(p => Mathf.Round(new Vector2(p.x, p.z).magnitude * 1000)).Distinct().ToArray();
+            Assert.That(radii.Length, Is.EqualTo(kind == RingKind.Habitat ? 2 : 1), $"{kind}");
+            Assert.That(radii.Min(), Is.EqualTo(2000), $"{kind}: nothing inside the crown's edge");
+            Assert.That(mesh.Colours.Select(c => c.a).Distinct().Count(), Is.EqualTo(1), $"{kind}: no fading band");
+        }
+        // A marked tree's ring steps back a little behind the trees still being asked about.
+        Assert.That(RackStand.RingTint(RingKind.Crop, 0, true).a, Is.LessThan(RackStand.RingTint(RingKind.Crop, 0, false).a));
         // On the tablet the halo ring is the Crop Tree's whole marker: no dark chip inside it.
         Assert.That(RackTablet.Chipped("CropTree"), Is.False);
         Assert.That(RackTablet.Chipped("HabitatTree") && RackTablet.Chipped("PendingFell"), Is.True);

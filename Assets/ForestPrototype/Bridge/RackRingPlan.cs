@@ -28,8 +28,9 @@ internal readonly struct PlannedRing
     public readonly float Radius;
     // Not part of the competitor list the player has open.
     public readonly bool Dim;
-    public PlannedRing(RingTree tree, RingKind kind, int rank, bool dim) =>
-        (Tree, Kind, Rank, Radius, Dim) = (tree, kind, rank, RackRings.Footprint(tree.CrownRadius, tree.Dbh), dim);
+    // apart: how far outside the crown's edge, for a second ring on the same tree.
+    public PlannedRing(RingTree tree, RingKind kind, int rank, bool dim, float apart = 0) =>
+        (Tree, Kind, Rank, Radius, Dim) = (tree, kind, rank, RackRings.Footprint(tree.CrownRadius, tree.Dbh) + apart, dim);
 }
 
 internal static class RackRingPlan
@@ -39,7 +40,8 @@ internal static class RackRingPlan
     internal const float OtherDim = .52f;
 
     // suggested: the trees to ring as Crop Candidates, the same list the checklist and the tablet use
-    // (RackHalf.Suggested). focus: the ranked rivals of the Crop Tree in question. best: a tree's best rank for any Crop
+    // (RackHalf.Suggested). focus: the ranked rivals of the Crop Trees being released (RackRelease), or of
+    // the one whose list is open. best: a tree's best rank for any Crop
     // Tree, 0 when unranked. inspected: the Crop Tree whose list is open, or null. marking: false on
     // a walk for looking only, which shows rings for an open list and nothing else.
     internal static List<PlannedRing> Rings(IEnumerable<RingTree> trees, RackStep step, IReadOnlyCollection<string> suggested, IReadOnlyList<RackRank> focus,
@@ -68,7 +70,13 @@ internal static class RackRingPlan
             if (tree.Mark == "" && (inspected != null || !tree.Markable)) continue;
             var ring = RackStand.RingFor(step, tree.Mark, crop.Contains(tree.Id), tree.Habitat && tree.InSection, rank,
                 tree.Mark is "PendingFell" or "ApprovedFell" ? best(tree.Id) : 0);
-            if (ring is { } r2) rings.Add(new PlannedRing(tree, r2.Kind, r2.Rank, inspected != null));
+            if (ring is not { } shown) continue;
+            rings.Add(new PlannedRing(tree, shown.Kind, shown.Rank, inspected != null));
+            // A competitor that is also this step's candidate keeps that ring too, just outside its own:
+            // the guide counts and names every candidate, so none may lose its ring.
+            if (shown.Kind == RingKind.Competitor &&
+                RackStand.RingFor(step, "", crop.Contains(tree.Id), tree.Habitat && tree.InSection, 0, 0) is { } also)
+                rings.Add(new PlannedRing(tree, also.Kind, 0, false, RackRings.Apart));
         }
         return rings;
     }

@@ -589,6 +589,37 @@ public sealed class RackModelTests
         Assert.That(RackPaintMarks.ClearMark(wanted, lowestLeaf), Is.EqualTo(expected).Within(.001f));
     }
 
+    static readonly string[] LivingForms = {
+        "SitkaB11/SitkaCropInterior", "SitkaB11/SitkaCropInteriorB", "SitkaB11/SitkaCropReleased", "SitkaB11/SitkaWolf", "SitkaB11/SitkaForked",
+        "SitkaB11/SitkaForkedB", "SitkaB11/SitkaHabitat", "SitkaB11/SitkaBrokenTop", "SitkaDefects/SitkaCoarseWolf", "SitkaDefects/SitkaLowFork",
+        "YoungTrees/SitkaSapling", "YoungTrees/SitkaPole", "YoungTrees/OakSapling", "YoungTrees/OakPole", "YoungTrees/BeechSapling", "YoungTrees/BeechPole",
+        "OakBeechP5/OakCropA", "OakBeechP5/OakCropB", "OakBeechP5/OakWolf", "OakBeechP5/OakSwept", "OakBeechP5/OakForked", "OakBeechP5/OakHabitatCavity",
+        "OakBeechP5/OakHabitatBroken", "OakBeechP5/BeechCropA", "OakBeechP5/BeechCropB", "OakBeechP5/BeechWolf", "OakBeechP5/BeechSwept",
+        "OakBeechP5/BeechForked", "OakBeechP5/BeechHabitatRotFungi", "OakBeechP5/BeechHabitatBroken" };
+
+    // A ground ring is drawn at the crown radius the bridge sends. Here the crown the player sees is measured:
+    // how far its leaves reach from the stem in each of 24 directions, as a share of that radius.
+    [TestCaseSource(nameof(LivingForms))]
+    public void TheGroundRingIsTheSizeOfTheDrawnCrown(string form)
+    {
+        var tree = Resources.Load<GameObject>(form).GetComponent<WoodlandSpruce>();
+        const float crown = 2.2f, dbh = 24, height = 18;
+        var (matrix, fit) = Fitted(tree, height, dbh, crown);
+        var reach = new float[24];
+        foreach (var point in Read(MeshOf(form, "Crown")).points)
+        {
+            var p = matrix.MultiplyPoint3x4(RackPaintMarks.FitStem(point, fit));
+            int way = Mathf.FloorToInt((Mathf.Atan2(p.z, p.x) / (2 * Mathf.PI) + 1) * 24) % 24;
+            reach[way] = Mathf.Max(reach[way], new Vector2(p.x, p.z).magnitude);
+        }
+        float ring = RackRings.Footprint(crown, dbh);
+        TestContext.WriteLine(FormattableString.Invariant($"CROWN {form} longest={reach.Max() / ring:F3} mean={reach.Average() / ring:F3} shortest={reach.Min() / ring:F3}"));
+        Assert.That(ring, Is.EqualTo(crown));
+        // The thin young models have a few stray long twigs; on every other form the longest branch ends at the ring.
+        Assert.That(reach.Max() / ring, Is.InRange(.95f, form.StartsWith("YoungTrees/") ? 1.35f : 1.15f), "the longest branch");
+        Assert.That(reach.Average() / ring, Is.InRange(.6f, 1), "and the crown fills the ring, never the other way round");
+    }
+
     // A player 1.8 m away at eye height, on eight sides of the tree. Every needle card
     // counts as solid here, so a real view through the gaps is a little better.
     [TestCase(5f, 8f, 1.1f, 2f)]
