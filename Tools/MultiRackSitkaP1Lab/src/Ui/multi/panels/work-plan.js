@@ -572,13 +572,15 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
     readProposal(et, et.ids);
   }
 
-  export function requestExtendPreview() {
+  export async function requestExtendPreview() {
     const et = state.extendTreatment;
     if (!et?.open || !extendTreatmentAvailable() || state.busy || blocked()) return;
     if (et.catalogue && et.key === rootKey()) return readProposal(et, et.ids);
     resetExtend(et.sourceRackId);
     Object.assign(state.extendTreatment, { included: et.included, inspecting: et.inspecting, forkSeen: et.forkSeen });
-    return readProposal(state.extendTreatment, null);
+    await readProposal(state.extendTreatment, null);
+    // The panel was empty for a moment and lost its place: show the tree being inspected again.
+    if (extendInspection()) showInspectionCard(null);
   }
 
   // The one engine call behind both the Extend panel and the Work Plan's comparison. Read-only.
