@@ -403,6 +403,19 @@ public sealed class RackMixedWoodlandTests
                 Assert.That(wood.Relief.Height(under.x, under.z) - under.y, Is.InRange(0, .2f), "floating or sunk at " + under);
             }
         }
+        // Over several stands, some logs would lie across the open strip if it were left out, and none do.
+        var elsewhere = new RackSightline(wood.Relief, new Rect(500, 0, 20, 80));
+        int across = 0;
+        foreach (string stand in Enumerable.Range(1, 12).Select(i => "stand " + i))
+        {
+            across += RackFallenLogs.Choose(stand, Area, wood.Relief, wood.Trunks, wood.Cuts, true, Start, elsewhere).Count(log => Reaches(log, RackSightline.HalfWidth));
+            foreach (var log in RackFallenLogs.Choose(stand, Area, wood.Relief, wood.Trunks, wood.Cuts, true, Start, wood.Line))
+                Assert.That(Reaches(log, RackSightline.HalfWidth), Is.False, stand + ": a log lies in the open strip at " + log.position);
+        }
+        TestContext.WriteLine($"LOGS across the strip if it is left out: {across}");
+        Assert.That(across, Is.GreaterThan(0), "the stands above put the strip to the test");
+        bool Reaches(RackFallenLogs.Log log, float strip) => Points(log.broadleaf ? "MixedWoodland/BroadleafLog" : "AgedWood/LogMossy").points
+            .Any(p => Mathf.Abs((Matrix4x4.TRS(log.position, log.rotation, Vector3.one * log.scale).MultiplyPoint3x4(p)).x - Rack.center.x) < strip);
         Assert.That(Lay().Select(l => (l.position, l.rotation, l.scale, l.broadleaf)), Is.EqualTo(logs.Select(l => (l.position, l.rotation, l.scale, l.broadleaf))));
     }
 
