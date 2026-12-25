@@ -219,6 +219,14 @@ internal sealed class RackPaintMarks
         return (main, legs.Length == 0 ? null : legs);
     }
 
+    // The barks whose trunk mesh also holds twigs, roots, fungi or limbs as loose pieces.
+    internal static bool Pieced(string bark) => bark is "BeechBark" or "OakBark" or "SessileOakP5Bark" or "BeechP5Bark" or "SitkaDefectBark"
+        or "OakHabitatBark" or "BeechHabitatBark" or "ScotsPineBark" or "DownyBirchBark" or "CommonAlderBark";
+
+    // How high up the Habitat oak and beech, in metres of the model, the lowest limb leaves the trunk. Limb and
+    // trunk are one piece there, so Pieces cannot tell them apart. On a small tree that is below the usual mark.
+    internal static float LowestLimb(string bark) => bark switch { "OakHabitatBark" => 3.4f, "BeechHabitatBark" => 2.5f, _ => float.PositiveInfinity };
+
     // Each shared bark surface is read once, on first use.
     internal sealed class Bark
     {
@@ -228,13 +236,16 @@ internal sealed class RackPaintMarks
         public readonly int[] leg;
         // The trunk model holds loose pieces beside the stem itself.
         public readonly bool pieced;
+        // Where a limb of the same piece leaves the trunk, in metres of the model, else infinity.
+        public readonly float limb;
 
-        public Bark(Mesh mesh, int part, bool pieced) : this(Read(mesh, part), pieced) { }
+        public Bark(Mesh mesh, int part, string material) : this(Read(mesh, part), Pieced(material), LowestLimb(material)) { }
 
-        internal Bark((Vector3[] points, int[] indices) surface, bool pieced)
+        internal Bark((Vector3[] points, int[] indices) surface, bool pieced, float limb = float.PositiveInfinity)
         {
             (points, indices) = surface;
             this.pieced = pieced;
+            this.limb = limb;
             if (pieced) (indices, leg) = Pieces(points, indices);
         }
     }
@@ -307,9 +318,7 @@ internal sealed class RackPaintMarks
                 throw new InvalidOperationException("Missing bark mesh or material.");
             var key = (filter.sharedMesh, part);
             if (!surfaces.TryGetValue(key, out var bark))
-                surfaces.Add(key, bark = new Bark(filter.sharedMesh, part, materials[part].name is
-                    "BeechBark" or "OakBark" or "SessileOakP5Bark" or "BeechP5Bark" or "SitkaDefectBark" or "OakHabitatBark"
-                    or "BeechHabitatBark" or "ScotsPineBark" or "DownyBirchBark" or "CommonAlderBark"));
+                surfaces.Add(key, bark = new Bark(filter.sharedMesh, part, materials[part].name));
             if (!paint) continue;
             var style = new MaterialPropertyBlock();
             wood.GetPropertyBlock(style);
@@ -460,14 +469,14 @@ internal sealed class RackPaintMarks
         // The tallest pigment tile this stem can carry, and the lowest centre
         // that keeps the whole tile on single-stem bark above the soil.
         float tile = PatchHeight, lowest = Mathf.Min(LowestMark, height);
-        if (bark.leg != null)
+        if (bark.leg != null || float.IsFinite(bark.limb))
         {
             // The main piece of a forked trunk runs up one leg. Keep the whole
             // stroke on the single stem under the crotch at every height. On a
             // young tree forking below 1 m that is lower than the readable
             // 0.9 m. Where even the normal stroke does not fit (crotch under
             // about 0.44 m), shrink the clearances and then the stroke itself.
-            float crotch = Crotch(bark, Fitted);
+            float crotch = bark.leg != null ? Crotch(bark, Fitted) : toStem.MultiplyPoint3x4(Vector3.up * bark.limb).y;
             float below = Mathf.Min(Clearance, SmallForkShare * crotch);
             float ground = Mathf.Min(ForkGroundClearance, SmallForkShare * crotch);
             tile = Mathf.Min(PatchHeight, crotch - below - ground);

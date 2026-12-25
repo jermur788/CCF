@@ -21,10 +21,11 @@ internal static class RackYoungForms
 
     // The model for a stem, or null where it keeps the display it had. A fault
     // that the engine reports on a Sitka always outranks its age: those trees
-    // keep the model that shows the fault, however short they are.
-    internal static string Pick(string species, float heightM, string sitkaVisualForm)
+    // keep the model that shows the fault, however short they are. A Habitat oak, beech or pine likewise
+    // takes its Habitat model at every height. The engine lets any living tree be marked, and none is under 3 m.
+    internal static string Pick(string species, float heightM, string sitkaVisualForm, bool habitatTree = false)
     {
-        if (heightM >= MatureFromM) return null;
+        if (heightM >= MatureFromM || habitatTree && species is "sessile-oak" or "beech" or "scots-pine") return null;
         if (species is "scots-pine" or "downy-birch" or "common-alder")
             return heightM < PoleFromM ? Sapling(species).Value.model : null;
         string tree = species switch { "sitka-spruce" => "Sitka", "sessile-oak" => "Oak", "beech" => "Beech", _ => null };

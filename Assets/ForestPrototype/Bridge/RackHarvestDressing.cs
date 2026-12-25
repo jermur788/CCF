@@ -36,7 +36,8 @@ internal static class RackHarvestDressing
         }
     }
 
-    internal static List<Cut> Fresh(List<Cut> cuts) => cuts.FindAll(cut => cut.walked && cut.years <= FreshForYears);
+    // A stump dated after the year of the stand is a fault in the data and shows no felling.
+    internal static List<Cut> Fresh(List<Cut> cuts) => cuts.FindAll(cut => cut.walked && cut.years is >= 0 and <= FreshForYears);
 
     internal static List<Mat> Mats(string stand, Rect area, RackRelief relief, RackSightline line, List<Trunk> trunks, List<Cut> cuts, Vector2 start)
     {

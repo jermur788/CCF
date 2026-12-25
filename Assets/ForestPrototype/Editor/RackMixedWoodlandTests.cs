@@ -121,6 +121,8 @@ public sealed class RackMixedWoodlandTests
     {
         Application.logMessageReceived -= Note;
         Clear();
+        RackBroadleafStem.surfaces.Clear();
+        barks.Clear();
         Assert.That(errors, Is.Empty);
     }
 
@@ -130,17 +132,20 @@ public sealed class RackMixedWoodlandTests
             if (made && !before.Contains(made) && !made.transform.parent) Object.DestroyImmediate(made);
     }
 
-    static void Walk(Bridge bridge, Func<RackSession, Task> play)
+    static void Walk(Bridge bridge, Func<RackSession, Task> play) => Walk(bridge, (session, _) => play(session));
+
+    static void Walk(Bridge bridge, Func<RackSession, RackStand, Task> play)
     {
         LogAssert.ignoreFailingMessages = true;     // Note decides which errors matter.
         if (!Camera.main) new GameObject("Eye", typeof(Camera)) { tag = "MainCamera" };
         var player = new GameObject("Walker", typeof(CharacterController), typeof(ForestPlayer)).GetComponent<ForestPlayer>();
         var art = new GameObject("Art", typeof(ForestTreeSpawner)).GetComponent<ForestTreeSpawner>();
         RackSession open = null;
-        RackSessionTests.Run(bridge, session => play(open), plant: session =>
+        RackStand stand = null;
+        RackSessionTests.Run(bridge, session => play(open, stand), plant: session =>
         {
             open = session;
-            var stand = new RackStand(session, art, Array.Empty<ResourceRequest>());
+            stand = new RackStand(session, art, Array.Empty<ResourceRequest>());
             return snapshot => Shown(stand.PlantRack(player, snapshot));
         }, here: true);
     }
@@ -164,11 +169,89 @@ public sealed class RackMixedWoodlandTests
         return AssetDatabase.GetAssetPath(mesh);
     }
 
+    // ---- Aiming ----
+
+    // Without a GPU the walk cannot read its bark back and keeps the plain capsules. Give it the same bark
+    // from the imported files, so that the colliders tested are the ones a player aims at.
+    static void ReadBark()
+    {
+        foreach (string folder in new[] { "MixedWoodland", "OakBeechP5", "YoungTrees" })
+        foreach (var stem in Resources.LoadAll<GameObject>(folder).Select(m => m.GetComponent<RackBroadleafStem>()).Where(s => s))
+        foreach (string part in new[] { "Trunk", "Crown" })
+        {
+            var filter = stem.transform.Find(part).GetComponent<MeshFilter>();
+            int slot = part == "Trunk" ? 0 : Array.FindIndex(filter.GetComponent<Renderer>().sharedMaterials, m => m.name.EndsWith("Bark"));
+            if (slot >= 0) RackBroadleafStem.surfaces[(filter.sharedMesh, slot)] = Surface(filter.sharedMesh, slot);
+        }
+    }
+
+    static (Vector3[] points, int[] indices) Surface(Mesh mesh, int slot)
+    {
+        using var data = MeshUtility.AcquireReadOnlyMeshData(mesh);
+        var points = new Unity.Collections.NativeArray<Vector3>(mesh.vertexCount, Unity.Collections.Allocator.Temp);
+        data[0].GetVertices(points);
+        var indices = new Unity.Collections.NativeArray<int>((int)mesh.GetIndexCount(slot), Unity.Collections.Allocator.Temp);
+        data[0].GetIndices(indices, slot);
+        return (points.ToArray(), indices.ToArray());
+    }
+
+    readonly Dictionary<Mesh, RackPaintMarks.Bark> barks = new();
+
+    static RackPaintMarks.Bark BarkOf(MeshFilter trunk)
+    {
+        string material = trunk.GetComponent<Renderer>().sharedMaterial.name;
+        return new RackPaintMarks.Bark(Surface(trunk.sharedMesh, 0), RackPaintMarks.Pieced(material), RackPaintMarks.LowestLimb(material));
+    }
+
+    // Where the walk lays this mark on a tree, from its foot: the painted bark itself, or the usual height
+    // on a model that keeps a plain capsule.
+    List<Vector3> Stroke(Transform root, float dbh, string mark)
+    {
+        float height = mark == "HabitatTree" ? 1.5f : 2;
+        var stem = root.GetComponentInChildren<RackBroadleafStem>();
+        if (!stem) return Enumerable.Range(0, 12).Select(i => Quaternion.Euler(0, i * 30, 0) * Vector3.forward * dbh * .005f + Vector3.up * height).ToList();
+        var trunk = stem.transform.Find("Trunk").GetComponent<MeshFilter>();
+        if (!barks.TryGetValue(trunk.sharedMesh, out var bark)) barks.Add(trunk.sharedMesh, bark = BarkOf(trunk));
+        var style = new MaterialPropertyBlock();
+        trunk.GetComponent<Renderer>().GetPropertyBlock(style);
+        float leaves = RackPaintMarks.LowestLeaf(root, root);
+        if (float.IsFinite(leaves)) height = RackPaintMarks.ClearMark(height, leaves);
+        var stroke = RackPaintMarks.Patch(bark, root.worldToLocalMatrix * trunk.transform.localToWorldMatrix, style.GetVector("_TreeData").x, height,
+            dbh < 30 ? 3 : 4, mark == "PendingFell", out string unfit);
+        Assert.That(stroke, Is.Not.Null, root.name + ": " + unfit);
+        var points = stroke.vertices.ToList();
+        Object.DestroyImmediate(stroke);
+        return points;
+    }
+
+    // From how many of eight sides a player 1.8 m away who looks at this tree's paint has this tree in their sights.
+    int SidesInReach(RackStand stand, Transform root, JToken tree, string mark = "HabitatTree")
+    {
+        // Outside Play mode the capsule that the bark replaces is not taken away.
+        if (root.GetComponentInChildren<MeshCollider>() && root.TryGetComponent(out CapsuleCollider capsule)) Object.DestroyImmediate(capsule);
+        Physics.SyncTransforms();
+        var stroke = Stroke(root, (float)tree["dbhCm"], mark);
+        float middle = (stroke.Min(p => p.y) + stroke.Max(p => p.y)) / 2;
+        var eye = Camera.main.transform;
+        int seen = 0;
+        for (int side = 0; side < 8; side++)
+        {
+            var way = Quaternion.Euler(0, side * 45 + 10, 0) * Vector3.forward;
+            eye.position = root.position + way * 1.8f + Vector3.up * 1.65f;
+            // The painted bark that faces the player, near the middle of the stroke.
+            var spot = stroke.OrderBy(p => (p - (way * 1.8f + Vector3.up * middle)).sqrMagnitude).First();
+            eye.rotation = Quaternion.LookRotation(root.position + spot - eye.position);
+            if (stand.SightedTree == (string)tree["treeId"]) seen++;
+        }
+        return seen;
+    }
+
     [Test]
     public void EverySpeciesStandsAsItselfAndTakesEveryMarkInTheWalk()
     {
+        ReadBark();
         var bridge = Wood(Species, habitat: "sessile-oak");
-        Walk(bridge, async session =>
+        Walk(bridge, async (session, stand) =>
         {
             foreach (string species in Species)
             {
@@ -185,14 +268,13 @@ public sealed class RackMixedWoodlandTests
                         string name = species switch { "sessile-oak" => "oak", "beech" => "beech", "scots-pine" => "pine", "downy-birch" => "birch", _ => "alder" };
                         Assert.That(model.ToLowerInvariant(), Does.Contain(name).And.Not.Contain("sitka"), id + " is a " + species);
                     }
-                    // Without a GPU the bark cannot be read back, and then the plain capsule stays.
-                    Assert.That(root.GetComponentsInChildren<Collider>().Count(c => c.enabled && (c is CapsuleCollider || ((MeshCollider)c).sharedMesh)), Is.GreaterThan(0), id + " can be aimed at");
                     if (living && species != "sitka-spruce") Assert.That(root.GetComponentInChildren<RackBroadleafStem>(), Is.Not.Null, id + " is aimed at through its bark");
                 }
                 // One of each is marked in every way through the session. RackModelTests lays the paint.
                 var marked = trees.First(t => (bool)t["isLiving"] && !(bool)t["inBuffer"] && (float)t["heightM"] > 10 && !(bool)t["habitatTree"] || species == "sessile-oak" && (bool)t["isLiving"] && !(bool)t["inBuffer"] && (float)t["heightM"] > 10);
                 foreach (string mark in new[] { "CropTree", "PendingFell", "HabitatTree" })
                 {
+                    Assert.That(SidesInReach(stand, Root(marked), marked, mark), Is.EqualTo(8), species + " is aimed at where its " + mark + " paint goes");
                     if (RackSession.Mark(marked) == mark) continue;
                     session.Propose((string)marked["treeId"], mark);
                     await RackSessionTests.WaitFor(() => !session.Sending && !session.ReadingOwed);
@@ -202,6 +284,86 @@ public sealed class RackMixedWoodlandTests
         });
         string snags = log.First(l => l.StartsWith("CCF_RACK_BROADLEAF_FORMS"));
         Assert.That(snags, Does.Contain("OakHabitat=").And.Contain("BroadleafSnag"));
+    }
+
+    // One tree of every kind that can be met, well apart: Habitat or not, planted or not, on both sides of each
+    // height at which a model changes. A living tree is at least 3.5 m tall in the engine (oak, beech and Sitka)
+    // or 3 m (pine, birch and alder), and any of them can be marked Habitat.
+    static Bridge Grove(IEnumerable<(string species, float height, bool planted, bool habitat)> kinds)
+    {
+        var bridge = Wood(Species, felled: false);
+        var trees = new JArray();
+        int n = 0;
+        foreach (var (species, height, planted, habitat) in kinds)
+        {
+            trees.Add(JObject.FromObject(new {
+                treeId = (planted ? "PL-" : "MA-A-") + n.ToString("0000"), areaId = "MA-A", rackIndex = 0, inBuffer = false, speciesId = species,
+                xM = 2 + 4 * (n % 10), yM = 0, zM = 2 + 4 * (n / 10), heightM = height, dbhCm = 1.5f * height, crownRadiusM = .35 + .09 * height, isLiving = true,
+                cropTree = false, habitatTree = habitat, pendingFell = false, approvedFell = false
+            }));
+            n++;
+        }
+        bridge.Data["trees"] = trees;
+        return bridge;
+    }
+
+    [Test]
+    public void ALivingHabitatOakBeechOrPineHasItsHabitatModelAtEveryHeightAndOriginAndCanBeAimedAt()
+    {
+        ReadBark();
+        var kinds = from species in Others from height in new[] { 3.5f, 3.99f, 4, 5, 8, 11.99f, 12, 20 } from planted in new[] { false, true } from habitat in new[] { false, true }
+                    select (species, height, planted, habitat);
+        var bridge = Grove(kinds);
+        var wrong = new List<string>();
+        Walk(bridge, (session, stand) =>
+        {
+            foreach (var tree in bridge.Data["trees"])
+            {
+                var root = Root(tree);
+                string species = (string)tree["speciesId"], model = ModelOf(root), id = (string)tree["treeId"];
+                float height = (float)tree["heightM"];
+                bool planted = id.StartsWith("PL-"), habitat = (bool)tree["habitatTree"], sapling = height < 4, young = height < 12;
+                string own = species switch { "sessile-oak" => "Oak", "beech" => "Beech", "scots-pine" => "Pine", "downy-birch" => "Birch", _ => "Alder" };
+                bool oakOrBeech = own is "Oak" or "Beech";
+                string expected =
+                    habitat && (oakOrBeech || own == "Pine") ? $"MixedWoodland/{own}Habitat" :
+                    sapling ? $"YoungTrees/{own}Sapling" :
+                    oakOrBeech && young ? $"YoungTrees/{own}Pole" :
+                    oakOrBeech && planted ? null :                      // The older display, which only the walk's scene holds.
+                    oakOrBeech ? $"OakBeechP5/{own}" :
+                    $"MixedWoodland/{own}";
+                string what = FormattableString.Invariant($"{(planted ? "planted " : "")}{(habitat ? "Habitat " : "")}{species} {height} m");
+                bool right = expected == null
+                    ? !model.Contains("MixedWoodland") && !model.Contains("OakBeechP5") && !model.Contains("YoungTrees")
+                    : Resources.LoadAll<GameObject>(expected.Split('/')[0]).Any(m => (expected.Split('/')[0] + "/" + m.name).StartsWith(expected) &&
+                        !(m.name.EndsWith("Habitat") && !expected.EndsWith("Habitat")) &&
+                        AssetDatabase.GetAssetPath(m.GetComponentsInChildren<MeshFilter>()[0].sharedMesh) == model);
+                if (!right) wrong.Add($"{what}: {model}, not {expected ?? "the planted display"}");
+                int sides = SidesInReach(stand, root, tree);
+                if (sides < 8) wrong.Add($"{what}: aimed at from {sides} of 8 sides");
+            }
+            return Task.CompletedTask;
+        });
+        Assert.That(wrong, Is.Empty, string.Join("\n", wrong));
+    }
+
+    // The aiming test above must fail when nothing can be hit.
+    [Test]
+    public void ATreeWhoseBarkTheLookPassesThroughIsNotInReach()
+    {
+        ReadBark();
+        var bridge = Grove(from species in Others from habitat in new[] { false, true } select (species, 9f, false, habitat));
+        Walk(bridge, (session, stand) =>
+        {
+            foreach (var tree in bridge.Data["trees"])
+            {
+                var root = Root(tree);
+                Assert.That(SidesInReach(stand, root, tree), Is.EqualTo(8));
+                foreach (var collider in root.GetComponentsInChildren<Collider>()) collider.gameObject.layer = LayerMask.NameToLayer("Ignore Raycast");
+                Assert.That(SidesInReach(stand, root, tree), Is.Zero, "nothing left to hit");
+            }
+            return Task.CompletedTask;
+        });
     }
 
     // Scenery is never aimed at, walked into or counted.
@@ -331,7 +493,10 @@ public sealed class RackMixedWoodlandTests
         wood.Cuts.Reverse();
         Assert.That(Mats(wood), Is.EqualTo(mats), "whatever order the engine sends the stumps in");
 
+        Assert.That(Mats(Stand(years: 0)), Is.EqualTo(mats), "felled this year");
+        Assert.That(Mats(Stand(years: 2)), Is.EqualTo(mats), "two years ago");
         Assert.That(Mats(Stand(years: 3)), Is.Empty, "old stumps");
+        Assert.That(Mats(Stand(years: -1)), Is.Empty, "a stump dated after the year of the stand");
         Assert.That(Mats(Stand(walked: false)), Is.Empty, "stumps of the buffer");
         wood.Cuts.Clear();
         Assert.That(Mats(wood), Is.Empty, "no stumps");
@@ -343,7 +508,9 @@ public sealed class RackMixedWoodlandTests
         static List<Cut> Cuts(float dbh, float years, bool walked = true) => Enumerable.Range(0, 5).Select(i => new Cut(Vector3.right * i, dbh, years, true, walked)).ToList();
         Assert.That(RackHarvestDressing.Stack(RackHarvestDressing.Fresh(Cuts(30, 1))), Is.EqualTo("StackLarge"));
         Assert.That(RackHarvestDressing.Stack(RackHarvestDressing.Fresh(Cuts(12, 2))), Is.EqualTo("StackSmall"));
+        Assert.That(RackHarvestDressing.Stack(RackHarvestDressing.Fresh(Cuts(30, 0))), Is.EqualTo("StackLarge"));
         Assert.That(RackHarvestDressing.Stack(RackHarvestDressing.Fresh(Cuts(30, 3))), Is.Null, "felled too long ago");
+        Assert.That(RackHarvestDressing.Stack(RackHarvestDressing.Fresh(Cuts(30, -1))), Is.Null, "dated after the year of the stand");
         Assert.That(RackHarvestDressing.Stack(RackHarvestDressing.Fresh(Cuts(30, 1, false))), Is.Null, "not this rack");
         Assert.That(RackHarvestDressing.Stack(new List<Cut>()), Is.Null);
 

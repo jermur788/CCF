@@ -393,7 +393,7 @@ internal sealed class RackStand
         {
             ShowSnag(stem);
         }
-        else if (RackYoungForms.Pick(stem.species, stem.height, visualForm) is string young)
+        else if (RackYoungForms.Pick(stem.species, stem.height, visualForm, habitat) is string young)
         {
             stem.form = "Young" + young;
             var tree = RackYoungForms.Create(stem.id, young, stem.root);
@@ -401,7 +401,7 @@ internal sealed class RackStand
             stem.burial = RackYoungForms.Burial(tree, young, stem.height);
             AimAtBark(tree, trunk, stem);
         }
-        else if (RackBroadleafForms.Shows(stem.species, stem.id))
+        else if (RackBroadleafForms.Shows(stem.species, stem.id, habitat))
         {
             var tree = RackBroadleafForms.Create(stem.id, stem.species, stem.height, stem.root, habitat, crop,
                 out stem.form);
@@ -683,7 +683,7 @@ internal sealed class RackStand
     bool ClickedCrop(Mouse mouse)
     {
         if (mouse?.leftButton.wasPressedThisFrame != true) return false;
-        var tree = target ?? Sighted(RackCompetitors.Reach);
+        var tree = target ?? Sighted(RackCompetitors.Reach, out _);
         return tree != null && ClickedCrop(tree.id);
     }
 
@@ -695,11 +695,16 @@ internal sealed class RackStand
         return true;
     }
 
-    Stem Sighted(float reach)
+    // The stem under the middle of the view, through its bark or a low branch, and where the look lands.
+    Stem Sighted(float reach, out Vector3 at)
     {
-        if (!Physics.Raycast(view.transform.position, view.transform.forward, out var hit, reach)) return null;
-        return stems.TryGetValue(hit.collider, out var stem) || branches.TryGetValue(hit.collider, out stem) ? stem : null;
+        bool lands = Physics.Raycast(view.transform.position, view.transform.forward, out var hit, reach);
+        at = hit.point;
+        return lands && (stems.TryGetValue(hit.collider, out var stem) || branches.TryGetValue(hit.collider, out stem)) ? stem : null;
     }
+
+    const float MarkingReach = 4;
+    internal string SightedTree => Sighted(MarkingReach, out _)?.id;
 
     CompetitorTree? Competitor(string id) => byId.TryGetValue(id, out var t)
         ? new CompetitorTree(t.name, Species(t.species) + "  ·  " + Measurements(t), t.mark, t.living, t.buffer,
@@ -812,11 +817,7 @@ internal sealed class RackStand
         // the cursor. Only the locked gesture path below can send edits.
         if ((locked || display.Raised) && !menu && Application.isFocused)
         {
-            Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f);
-            target = null;
-            aimed = hit.point;
-            if (hit.collider && !stems.TryGetValue(hit.collider, out target))
-                branches.TryGetValue(hit.collider, out target);
+            target = Sighted(MarkingReach, out aimed);
         }
         bool inspect = keys?.eKey.wasPressedThisFrame == true;
         if (locked && Application.isFocused && !menu && inspect) inspection = inspection == null ? target : null;
