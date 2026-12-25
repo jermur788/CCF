@@ -22,6 +22,10 @@ AgentWorkflow owns source authority/conflict rules and multi-agent coordination.
 
 3D work starts from `integration/unity-3d` and returns to it through review. Never merge or push 3D work directly to `main` or `integration/2d-sim`.
 
+## Simulation code on this branch
+
+The card says simulation maths lives only in `Tools/MultiRackSitkaP1Lab/src/Core`. That describes the shared engine on `integration/2d-sim`. Existing simulation code under `Assets/` on this branch stays where it is. The card authorises neither migrating it nor adding new local simulation maths. If a task needs either, get that settled explicitly by the owner or Manager before editing.
+
 ## Repository and Unity rules
 
 - Use only tools actually available in the current session.
