@@ -105,7 +105,9 @@ assert.deepEqual(READ_STEPS, {
   // Playtest R3 (2026-12-23): the Overhead scan of Rack 1 after the second 3D walk is a Continue-only read step.
   // Sub-Job 2B (2026-12-25): the two navigation cards are Continue-only (no honest check sees a camera move) and the History
   // card is gone from Stage 1.
-  '01-reading-releasing': ['look-around', 'overhead-view', 'stand-metrics', 'overhead-scan', 'draft-review', 'growthResponse'],
+  // S1 reshuffle (2026-12-25): the marks check has its own card, and the Rack 2 walk after the cut is Continue-only, so it is
+  // never a dead end without 3D.
+  '01-reading-releasing': ['look-around', 'overhead-view', 'stand-metrics', 'check-marks', 'overhead-scan', 'draft-review', 'rack2-walk', 'growthResponse'],
   // Playtest UI pass 2026-12-12: Stage 2 reviews the growth of the Crop Trees the player already has ('review') instead of
   // stepping through new candidates.
   's1-02-second-thinning': ['review'],
@@ -381,7 +383,7 @@ assert.ok(main.includes("if (key === 'Tab')") && src('store.js').includes("['Tab
   // (combined Crop step, also from the open Overlays box); Stage 2 uses Tab with both switches off to step
   // through the Crop Trees the player already marked.
   const cropStep = stepOf(STAGE_1, 'rack1-framework');
-  assert.match(cropStep.note, /Overlays and turn on Show Crop Candidates/);
+  assert.match(cropStep.how, /Overlays and turn on Show Crop Candidates/);
   assert.match(cropStep.how, /press Tab to step through them and Shift\+Tab to go back, even inside Overlays/);
   const review = stepOf(STAGE_2, 'review');
   assert.ok(/Show Crop Candidates and Show Habitat Candidates start switched off[\s\S]*Press Tab to step through your Crop Trees/.test(review.note),
@@ -682,7 +684,7 @@ async function startRunner(label, stored) {
   };
   const card = ctx.nodes.get('learn-step');
   const finish = () => findAll(card, (node) => node.getAttribute('id') === 'tutorial-half-done')[0];
-  assert.match(textOf(card), /In this half: 4 Crop Trees, 1 with a rival to fell\. 3 Crop Trees have no rival to fell\. That is fine if the crown already has room\./);
+  assert.match(textOf(card), /In this half: 4 Crop Trees, 1 with a rival to fell\. 3 Crop Trees have no rival to fell\. You can pick one or two for each\./);
   assert.notEqual(finish().disabled, true, 'the finish button is the player’s from the start');
   queue('MA-A-0010', 'MA-A-0011');
   assert.equal(ctx.stepOnCard(), 'rack1-framework', 'two drafted releases, nothing executed');
@@ -746,7 +748,11 @@ async function startRunner(label, stored) {
     source: { ecologicalYear: 0, annualRevision: 1, workRevision: 6, areaIds: RACKS.join(',') } };
   ctx.render(0);
   ctx.flush();
-  assert.equal(ctx.stepOnCard(), 'advance1', 'one execution of both racks completes Review, Approve & Execute');
+  // S1 reshuffle (2026-12-25): Rack 2 is walked after the cut. The card is Continue-only, with or without 3D.
+  assert.equal(ctx.stepOnCard(), 'rack2-walk', 'one execution of both racks completes Review, Approve & Execute');
+  findAll(card, (node) => node.getAttribute('id') === 'tutorial-continue')[0].listeners.get('click')[0]();
+  ctx.flush();
+  assert.equal(ctx.stepOnCard(), 'advance1');
   state.batchResult = null;
   ok('draft-first Stage 1 ladder: both Rack 1 halves ended by the player, receipt review, Rack 2 Habitat Tree, queued Rack 2, then one execution');
 }
@@ -773,7 +779,7 @@ async function startRunner(label, stored) {
   // changed later, the map is not moved again, and the text never promises pins when the stand view cannot be drawn.
   const lessonId = STAGE_1.lessonId;
   const stored = { ...oldShape, activeLessonId: lessonId, lessons: {
-    [lessonId]: { completedStepIds: ['look-around', 'overhead-view'], activeStepId: 'stand-metrics', completed: false, baselines: {}, thenSnapshot: null } } };
+    [lessonId]: { completedStepIds: ['look-around', 'overhead-view', 'stand-metrics'], activeStepId: 'check-marks', completed: false, baselines: {}, thenSnapshot: null } } };
   const ctx = await startRunner('mark-check-follows-marks', stored);
   const tree = (treeId, zm) => ({ treeId, isLiving: true, xm: 1, zm });
   const rack1 = ({ crop = [], rivals = [] }) => ({
@@ -792,7 +798,7 @@ async function startRunner(label, stored) {
   const redraw = (marks) => { ctx.viewOver = rack1(marks); ctx.render(0); ctx.flush(); };
   state.markCheck = null;
   redraw({ crop: ['MA-A-0099'], rivals: ['MA-A-0093'] });
-  assert.equal(ctx.stepOnCard(), 'stand-metrics');
+  assert.equal(ctx.stepOnCard(), 'check-marks');
   const button = findAll(card(), (node) => node.getAttribute('id') === 'tutorial-continue')[0];
   assert.ok(button.hasAttribute('data-tutorial-check-marks'));
   button.listeners.get('click').forEach((click) => click());

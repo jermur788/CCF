@@ -1,6 +1,7 @@
 // The live way into Scenario 1 for the Playwright drivers, checked at each stop:
 //   introduction pages 0–2 → Starting Menu → Start Scenario 1 → Scenario 1 briefing → (optional 3D walk) →
-//   Welcome to the Woodland Map → Step 1 look-around → Step 2 overhead-view → Step 3 "Check my marks" → Continue.
+//   Welcome to the Woodland Map → Step 1 look-around → Step 2 overhead-view → Step 3 the two readouts (stand-metrics) →
+//   Step 4 "Check my marks" → Continue.
 // One place to change when the opening changes again.
 //
 // CCF_OPENING_MUTANT=<name> serves the page with that stop removed. The run must then FAIL at the matching check:
@@ -100,7 +101,8 @@ export async function beginFromBriefing(page, { onBriefing } = {}) {
 }
 
 // The one-time "Welcome to the Woodland Map" card comes before Step 1. Then the two navigation cards (Sub-Job 2B, 2026-12-25):
-// moving around, then Overhead. Ends on the "Check my marks" card. onCard(id) runs while each navigation card is on screen.
+// moving around, then Overhead. Ends on the card about the two figures at the top of the page (stand-metrics). onCard(id) runs
+// while each navigation card is on screen.
 export async function passMapWelcome(page, { onWelcome, onCard } = {}) {
   const start = page.locator('#tutorial-map-welcome-start');
   const firstStep = page.locator('#learn-step [data-tutorial-step-id]');
@@ -117,12 +119,19 @@ export async function passMapWelcome(page, { onWelcome, onCard } = {}) {
   await appears(page.locator('#learn-step [data-tutorial-step-id="overhead-view"]'), 'moving around leads to Overhead');
   if (onCard) await onCard('overhead-view');
   await page.locator('#tutorial-continue').click();
-  await appears(page.locator('#learn-step [data-tutorial-step-id="stand-metrics"]'), 'Overhead leads to Check my marks');
+  await appears(page.locator('#learn-step [data-tutorial-step-id="stand-metrics"]'), 'Overhead leads to the readouts');
 }
 
-// The "Check my marks" card: the first press checks the marks and says what it looked at, the second press moves on. Returns the check's text.
+// From the stand-metrics card (its button is a plain Continue) to the "Check my marks" card. There the first press checks the marks
+// and says what it looked at, the second press moves on. Returns the check's text.
 export async function checkMarksAndContinue(page, expected, { onChecked } = {}) {
   const button = page.locator('#tutorial-continue');
+  const metrics = page.locator('#learn-step [data-tutorial-step-id="stand-metrics"]');
+  if (await metrics.count()) {
+    assert.equal(await button.innerText(), 'Continue', 'the readouts card has nothing to check');
+    await button.click();
+  }
+  await appears(page.locator('#learn-step [data-tutorial-step-id="check-marks"]'), 'the readouts lead to Check my marks');
   const result = page.locator('[data-tutorial-mark-check]');
   assert.equal(await button.innerText(), 'Check my marks');
   assert.notEqual(await button.getAttribute('data-tutorial-check-marks'), null, 'the first press checks the marks');
@@ -131,7 +140,7 @@ export async function checkMarksAndContinue(page, expected, { onChecked } = {}) 
   await result.waitFor();
   const text = await result.innerText();
   if (expected) assert.match(text, expected, 'the check names the marks it looked at');
-  assert.equal(await page.locator('#learn-step [data-tutorial-step-id="stand-metrics"]').count(), 1, 'checking stays on the card');
+  assert.equal(await page.locator('#learn-step [data-tutorial-step-id="check-marks"]').count(), 1, 'checking stays on the card');
   assert.equal(await button.innerText(), 'Continue');
   if (onChecked) await onChecked();
   await button.click();

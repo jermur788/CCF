@@ -450,9 +450,7 @@ export async function run(output, width = 1280, height = 720) {
         (await page.evaluate(rows => rows.map(([id, kind]) => window.store.treeLabel(id) + ' · ' + kind), added)).sort(),
         'the Work Plan lists exactly those trees and marks, and no Habitat Tree');
     }
-    // Sub-Job 2B (2026-12-25): the player ends the second half too.
-    await step('walk-mark');
-    await click('#tutorial-half-done');
+    // S1 reshuffle (2026-12-25): a walk that marked the second half goes straight on to the review.
     await step('overhead-scan');
     await click('#tutorial-continue');
     await step('draft-review');
@@ -481,7 +479,7 @@ export async function run(output, width = 1280, height = 720) {
     const savedProgress = stageOne(await tutorialProgress());
     same(savedProgress.activeStepId, 'thinning-execute', 'launcher preferences hold the active Scenario 1 step');
     const savedCompleted = [...savedProgress.completedStepIds];
-    for (const id of ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark', 'overhead-scan', 'draft-review',
+    for (const id of ['stand-metrics', 'check-marks', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark', 'overhead-scan', 'draft-review',
       'look-around', 'overhead-view', 'rack2-habitat', 'rack2-thinning'])
       check(savedCompleted.includes(id), 'completed before saving: ' + id);
     const slotsAfterSaves = await slotHashes(data);
@@ -632,6 +630,8 @@ export async function run(output, width = 1280, height = 720) {
     await click('#approve');
     await page.locator('#execute:enabled').waitFor();
     await click('#execute');
+    await step('rack2-walk');
+    await click('#tutorial-continue');
     await step('advance1');
     const executed = await view();
     same([executed.source.workRevision, executed.pending.length, executed.approved], [1, 0, null], 'loaded draft approved and executed');

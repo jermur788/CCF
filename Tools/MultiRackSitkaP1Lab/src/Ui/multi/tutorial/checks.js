@@ -431,6 +431,15 @@ export function newRackMarks(view, baseline, rack) {
   return additions;
 }
 
+// How many of those new Rack 1 marks stand in the second half: whether a 3D walk really did the half it was asked to do.
+export function secondHalfMarksSince(view, baseline) {
+  const marks = newRackMarks(view, baseline, 1);
+  const trees = view?.areas?.find(area => area.areaId === rackIdsOf(view)?.[0])?.trees;
+  if (!marks || !Array.isArray(trees)) return 0;
+  const second = new Set(trees.filter(tree => rack1HalfOf(tree.zm) === 'second').map(tree => tree.treeId));
+  return marks.filter(mark => second.has(mark.treeId)).length;
+}
+
 function rackMarkFigures(view, baseline, params) {
   const marks = newRackMarks(view, baseline, params?.rack);
   if (!marks) return null;
@@ -565,7 +574,7 @@ function rack1Habitat({ view }) {
 
 // What the player has marked so far in one half of Rack 1 (params.half). Counts for the card only: there is no target, and
 // no check reads them. The player's own finish button ends the half (runner.js onConfirmStep), whatever these figures say.
-// noRival lists the Crop Trees with no rival chosen to fell, which is a fair choice where a crown already has room.
+// noRival lists the Crop Trees with no rival chosen to fell. The card names them and enforces nothing.
 function halfFigures(snapshot, baseline, params) {
   const view = snapshot.view;
   const marks = rackMarks(view, 1);

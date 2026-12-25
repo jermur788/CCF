@@ -449,7 +449,7 @@ await withFreshServer(async ({ url }) => {
         const text = await step(id);
         await still();
         if (id === 'look-around') {
-          check(/Step 1 of 15/.test(text), 'the first card is Step 1 of 15');
+          check(/Step 1 of 17/.test(text), 'the first card is Step 1 of 17');
           check(!await overheadOn(), 'the map opens at an angle, as the card says');
           const start = await camera();
           await drag('left', 160, 60);
@@ -515,7 +515,7 @@ await withFreshServer(async ({ url }) => {
 
     // ---- 2. no number of Crop Trees ----------------------------------------------------------------------------------------
     let text = await step('rack1-framework');
-    check(/There is no set number to mark/.test(text) && /In this half: 1 Crop Tree, 1 with a rival to fell\./.test(text), 'the first half shows a plain count', text);
+    check(!/at least|of 4\b|four/i.test(text) && /In this half: 1 Crop Tree, 1 with a rival to fell\./.test(text), 'the first half shows a plain count', text);
     check(await page.locator('#tutorial-half-done').isEnabled() && await finishInView(), 'the finish button works from the start, in view');
     const rack1Bare = ['empty', 'nearby', 'panel', 'nothing', 'dropped', 'later'].includes(variant);
     const firstRival = (await view()).pending[0].treeId;
@@ -535,7 +535,7 @@ await withFreshServer(async ({ url }) => {
     } else {
       await markHalf('first', 4);
       text = await step('rack1-framework', 'rack1-framework-five');
-      check(/In this half: 5 Crop Trees, 3 with a rival to fell\. 2 Crop Trees have no rival to fell\. That is fine if the crown already has room\./.test(text), 'five Crop Trees are counted, two with no rival', text);
+      check(/In this half: 5 Crop Trees, 3 with a rival to fell\. 2 Crop Trees have no rival to fell\. You can pick one or two for each\./.test(text), 'five Crop Trees are counted, two with no rival', text);
       await page.waitForTimeout(800);
       check(await stepNow() === 'rack1-framework', 'five Crop Trees do not end the half by themselves');
     }
@@ -658,6 +658,8 @@ await withFreshServer(async ({ url }) => {
     await click('#execute');
 
     // ---- 4. the first review is the Snapshot only ----------------------------------------------------------------------------
+    await step('rack2-walk');
+    await next();
     await step('advance1');
     await click('#advance-more');
     await click('#skip-review');

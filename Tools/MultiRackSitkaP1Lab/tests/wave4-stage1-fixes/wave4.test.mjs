@@ -89,9 +89,10 @@ test('item 5: overhead field tags have one compact size and no collision displac
 test('item 6: Stand Inspection removed from Stage 1; Rack 1 continues in the walk or 2.5D', () => {
   // 7ae5b06a1 brought back rack1-framework (the map half); 852f60af6 added overhead-scan after the walk half.
   // Sub-Job 2B (2026-12-25): two navigation cards first, rack2-habitat split from rack2-thinning, no History card.
-  assert.equal(LESSON.steps.length, 15);
-  assert.deepEqual(LESSON.steps.map((s) => s.id), ['look-around', 'overhead-view', 'stand-metrics', 'crop', 'mark', 'habitat',
-    'rack1-framework', 'walk-mark', 'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse']);
+  assert.equal(LESSON.steps.length, 17); // S1 reshuffle (2026-12-25): check-marks and rack2-walk
+  assert.deepEqual(LESSON.steps.map((s) => s.id), ['look-around', 'overhead-view', 'stand-metrics', 'check-marks', 'crop', 'mark', 'habitat',
+    'rack1-framework', 'walk-mark', 'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk',
+    'advance1', 'growthResponse']);
   assert.ok(LESSON.steps.every((s) => !s.holdInspection && !s.ringLegend && !JSON.stringify(s.check || {}).includes('standInspectionOpened')));
   assert.doesNotMatch(JSON.stringify(LESSON), /Visit your Habitat Tree|Return to Overhead|visit it in Stand Inspection/);
   assert.match(step('walk-mark').overhead.how, /Overhead/);
@@ -104,7 +105,7 @@ test('item 7 + amendment: one Option 1 fast-rhythm block, actions first, single 
   assert.equal(step('rack1-framework').fastRhythm, FAST_RHYTHM);
   assert.deepEqual(FAST_RHYTHM.rows.map((r) => [r.action, r.keys]), [
     ['Step to next candidate', ['Tab']], ['Retain as Crop Tree', ['C', 'or', 'right-click']],
-    ['Pick rivals to fell', ['1–5']], ['Add rivals to draft Work Plan', ['Spacebar']]]);
+    ['Pick 1 or 2 rivals to fell', ['1–5']], ['Add rivals to draft Work Plan', ['Spacebar']]]);
   for (const s of LESSON.steps) {
     assert.doesNotMatch([s.note, s.how, s.why].join(' '), /Tab → C|Right-click → 1–5|1–5 → Spacebar/, s.id + ' repeats the rhythm');
   }

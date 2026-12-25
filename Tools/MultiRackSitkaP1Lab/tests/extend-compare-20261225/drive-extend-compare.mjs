@@ -31,8 +31,8 @@ const height = { 1920: 1080, 1280: 720 }[width];
 assert.ok(output && height && ['fault', 'guided', 'free', 'changes', 'many', 'unticked', 'nomap'].includes(variant),
   'usage: drive-extend-compare.mjs <output dir> <1920|1280> <fault|guided|free|changes|many|unticked|nomap>');
 await mkdir(output, { recursive: true });
-const STAGE_1_IDS = ['look-around', 'overhead-view', 'stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
-  'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse'];
+const STAGE_1_IDS = ['look-around', 'overhead-view', 'stand-metrics', 'check-marks', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
+  'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk', 'advance1', 'growthResponse'];
 
 let passed = 0;
 const failed = [];

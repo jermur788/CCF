@@ -17,8 +17,8 @@ const step = id => LESSON.steps.find(s => s.id === id);
 // Sub-Job 2B (2026-12-25, owner playtest): the old optional History card between advance1 and growthResponse is gone, so the
 // order is now pinned exactly. Two navigation cards open the stage and Rack 2's Habitat Tree has its own card.
 // Playtest R3 (2026-12-23): the Overhead scan of Rack 1 after the second 3D walk ('overhead-scan') comes before draft-review.
-const CARDS = Object.freeze(['look-around', 'overhead-view', 'stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
-  'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse']);
+const CARDS = Object.freeze(['look-around', 'overhead-view', 'stand-metrics', 'check-marks', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
+  'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk', 'advance1', 'growthResponse']);
 test('Stage 1 cards in order, merged Rack 1 guidance and separate Habitat explanation', () => {
   const ids = LESSON.steps.map(s => s.id);
   assert.deepEqual(ids, CARDS);
@@ -29,10 +29,10 @@ test('Stage 1 cards in order, merged Rack 1 guidance and separate Habitat explan
   assert.equal(step('crop').why, 'Foresters often look for three signs in a Crop Tree: a straight stem, a place among the tallest trees around it (dominant height) and a full, balanced crown. A straight trunk can yield long logs. Giving a strong crown room helps the trunk grow thicker.\n\nThere is rarely one right tree. Weigh these signs against each other: choosing is a forester’s judgement.');
   assert.doesNotMatch(step('crop').note, /Habitat/);
   assert.doesNotMatch(step('crop').note, /Overlays|Candidates/, 'the opening Crop card leaves the candidate overlays off');
-  assert.ok(step('rack1-framework').note.startsWith('Open Overlays and turn on Show Crop Candidates.'), 'the merged Rack 1 card opens Crop Candidates');
+  assert.ok(step('rack1-framework').how.includes('Open Overlays and turn on Show Crop Candidates:'), 'the merged Rack 1 card opens Crop Candidates');
   // Track B 2026-12-23 (owner): the 2D Habitat card teaches what the map shows (the light green candidate ring, crown room) and
   // what it cannot (bark, branches, holes), with no eye-level cue and no raw tree ID in the note.
-  assert.equal(step('habitat').note, 'A Habitat Tree is kept for wildlife, not for timber. Open Overlays and turn on Show Habitat Candidates. One tree in Rack 1 gets a light green ring: the simulator suggests it as a Habitat Tree. Click it, then choose Designate as Habitat Tree or press H.\n\nFrom above you can’t see bark, branches or holes in the trunk. The Woodland Map is good at something else: it shows where each tree stands and how much room its crown has. You will look at trees up close on a 3D walk.');
+  assert.equal(step('habitat').note, 'A Habitat Tree is kept for wildlife, not for timber. Open Overlays and turn on Show Habitat Candidates. One tree in Rack 1 gets a dashed green ring: the simulator suggests it as a Habitat Tree. Click it, then choose Designate as Habitat Tree or press H. Its dashed ring then turns into an unbroken double ring.\n\nFrom above you can’t see bark, branches or holes in the trunk. The Woodland Map is good at something else: it shows where each tree stands and how much room its crown has. You will look at trees up close on a 3D walk.');
   assert.doesNotMatch(step('habitat').note + step('rack1-framework').note + step('rack1-framework').how, /thick side branches|R1-99/);
   assert.ok(LESSON.steps.every(s => s.id !== 'camera'), 'no separate camera card');
   assert.match(new Map(SHORTCUTS).get('T'), /straight down at the selected tree.*nothing selected.*whole stand/);
@@ -81,7 +81,7 @@ test('no inspection hold; teach fast marking once in Overhead and carry Rack 2 t
   const rest = LESSON.steps.slice(LESSON.steps.indexOf(step('habitat')) + 1);
   assert.equal(rest[0].id, 'rack1-framework');
   // Wave 1 7ae5b06a1 (APPROVED): the merged Rack 1 card sends the player to Overhead in its how text, not with T.
-  assert.match(rest[0].how, /^Choose Overhead to see the strip\. Click a candidate or press Tab/);
+  assert.match(rest[0].how, /^Choose Overhead to see the strip\. Open Overlays and turn on Show Crop Candidates: [^.]+\. Click a candidate or press Tab/);
   assert.equal(rest[0].fastRhythm.rows.length, 4);
   assert.doesNotMatch(JSON.stringify(LESSON), /Tab → C/, 'the old arrow sequence is gone');
   assert.ok(LESSON.steps.every(s => !checkIdsOf(s.check).includes('standInspectionOpened')));

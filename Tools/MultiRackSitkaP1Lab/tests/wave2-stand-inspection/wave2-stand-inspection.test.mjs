@@ -77,7 +77,7 @@ await check('R2 candidate ring materials are bright, fully opaque and not vertex
     const OldColor = m.color.constructor;
     assert.ok(lum(m.color) > lum(new OldColor(old)), name + ' brighter than before');
   }
-  assert.notEqual(g.MG_COLOURS.candidateHabitatGreen, g.MG_COLOURS.habitatGreen, 'the retained Habitat Tree ring keeps its own forest green');
+  assert.notEqual(g.MG_COLOURS.candidateHabitatGreen, g.MG_COLOURS.habitatGreen, 'the designated Habitat Tree keeps its own green');
 });
 
 await check('R3 buildStandScene draws the candidate rings with the ring geometry and no 10 m spacing ring or stem, even on a tutorial Crop Tree step', () => {
@@ -92,7 +92,7 @@ await check('R3 buildStandScene draws the candidate rings with the ring geometry
     assert.ok(names.includes('mg-candidate-crop-halo') && names.includes('mg-candidate-habitat-halo'), 'both candidate ring layers built');
     const layer = (name) => b.rootGroup.children.find((o) => o.name === name);
     assert.equal(layer('mg-candidate-crop-halo').geometry, prim.geometries.unitCandidateRing, 'Crop candidates use the solid ring');
-    assert.equal(layer('mg-candidate-habitat-halo').geometry, prim.geometries.unitCandidateRing, 'Habitat candidates use the solid ring');
+    assert.equal(layer('mg-candidate-habitat-halo').geometry, prim.geometries.unitDashedRing, 'Habitat candidates use the dashed ring (S1 reshuffle, 2026-12-25)');
     assert.equal(b.management.spacingRing, null, 'no spacing ring diagnostics');
     assert.ok(!names.some((n) => /spacing/.test(n)) && !b.rootGroup.children.some((o) => /spacing/.test(o.name)), 'no spacing ring or stem object');
   } finally {
@@ -110,7 +110,7 @@ await check('R4 inside the Stand Inspection, potential Crop / Habitat (candidate
   assert.ok(src('map/view25d/adapter.js').includes("candidateHabitatHaloTop.color.set('#6fbf73')"));
 });
 
-await check('R5 (Repair 1, F-03) the Overlays candidate switches show solid, unfilled rings in the same bright colours', () => {
+await check('R5 (Repair 1, F-03) the Overlays candidate switches show unfilled rings in the same bright colours, dashed for Habitat', () => {
   const css = src('multi.css');
   const crop = css.match(/\.ov-pop \.cand-toggle \.pop-switch-text::before \{([^}]*)\}/);
   const habitat = css.match(/\.ov-pop \.cand-habitat \.pop-switch-text::before \{([^}]*)\}/);
@@ -118,7 +118,8 @@ await check('R5 (Repair 1, F-03) the Overlays candidate switches show solid, unf
   assert.match(crop[1], /border: 2px solid #ffc23d;/);
   assert.equal(parseInt('ffc23d', 16), g.MG_COLOURS.candidateAmber);
   assert.match(habitat[1], /border-color: #6fbf73;/);
-  assert.ok(!/dashed/.test(habitat[1]) && !/background/.test(crop[1] + habitat[1]), 'solid and unfilled');
+  assert.match(habitat[1], /border-style: dashed;/, 'a Habitat suggestion differs from a designated tree by more than colour');
+  assert.ok(!/background/.test(crop[1] + habitat[1]), 'unfilled');
   assert.ok(!/#f0a63a/.test(crop[1]) && !/#3f9b54/.test(habitat[1]), 'the old colours are gone from the swatches');
 });
 

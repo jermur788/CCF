@@ -427,13 +427,13 @@ function staticSuite() {
   // Step 2 opens on a highlighted tree. 303bed0c1 and 852f60af6 gave both their present Woodland Map wording.
   assert.deepEqual(['camera', 'observe', 'trees', 'competitors'].filter((id) => ch1(id)), [], 'the four retired steps stay retired');
   const metrics = ch1('stand-metrics');
-  assert.equal(metrics.prompt, 'Read the stand on the Woodland Map.');
-  assert.ok(metrics.note.includes('The Woodland Map shows your woodland from above.'));
+  assert.equal(metrics.prompt, 'Read the two figures at the top of the map.');
+  assert.ok(metrics.note.startsWith('Avg diameter and Basal area stay at the top of the page all the time'));
   assert.ok(metrics.note.includes('Average DBH is the average width of the trunks at breast height. Basal Area adds up their cross sections at that height per hectare.'));
-  assert.equal(metrics.how, 'Look for Avg diameter and Basal area at the top of the map. Compare these readings again after thinning.');
+  assert.equal(metrics.how, 'Look for Avg diameter and Basal area at the top left. Compare these readings again after thinning: basal area drops when trees are felled.');
   assert.ok(!/Make sure the Woodland lens is active/.test(ch1Text), 'no step asks for the Woodland lens');
-  assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id), ['rack2-habitat', 'rack2-thinning', 'thinning-execute'],
-    'only the two Rack 2 cards and the shared-plan step have their own titles');
+  assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id), ['rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk'],
+    'only the three Rack 2 cards and the shared-plan step have their own titles');
   ok('Chapter 1 Step 1 copy: prompt and the two stand figures; no "walk the plot"');
 
   assert.equal(ch1('crop').how, 'Click the example link to centre the tree. Roll the mouse wheel to zoom and drag with the left button to pan.',
@@ -460,13 +460,13 @@ function staticSuite() {
   // Step 2 reads one tree in the Tree tab. Step 3 names the numbered rivals on the map and in the panel. Show Crop Candidates
   // and Tab wait for Step 5, where there are several candidates to step through.
   const cropStep = ch1('crop');
-  assert.equal(CHAPTER1.steps.indexOf(cropStep), CHAPTER1.steps.indexOf(metrics) + 1);
+  assert.deepEqual(CHAPTER1.steps.slice(CHAPTER1.steps.indexOf(metrics), CHAPTER1.steps.indexOf(cropStep) + 1).map((s) => s.id), ['stand-metrics', 'check-marks', 'crop']);
   assert.match(cropStep.note, /Click the highlighted tree in Rack 1\. In the Tree tab on the right, read its diameter, stem form and crown\./);
   assert.ok(!/candidate halos|Show Crop Candidates|lens/.test(cropStep.note + cropStep.how), 'no Overlays passage or lens switch in the first Crop Tree step');
   assert.deepEqual({ ...cropStep.showMe }, { pane: 'tree', focusId: 'crop-button' });
   assert.equal(cropStep.kind, 'action');
   assert.match(ch1('mark').note, /rivals get numbered rings: red for the strongest, then orange and yellow\..*Tick #1 in Competitors/);
-  assert.match(ch1('rack1-framework').note, /Open Overlays and turn on Show Crop Candidates\./);
+  assert.match(ch1('rack1-framework').how, /Open Overlays and turn on Show Crop Candidates:/);
   assert.match(ch1('rack1-framework').how, /Click a candidate or press Tab to step through them and Shift\+Tab to go back, even inside Overlays\./);
   ok('Steps 2, 3 and 5 cover the Tree tab, the numbered rivals, Show Crop Candidates and Tab');
 
@@ -490,8 +490,8 @@ function staticSuite() {
   assert.equal(fastRhythm.rows[3].action, 'Add rivals to draft Work Plan', 'the rhythm only drafts');
   assert.ok(!/right-click/i.test(ch1('mark').how + ch1('mark').note), 'the first, hand release stays on the panel route');
   assert.equal(STAGE_2.steps.find((s) => s.id === 'crop'), undefined, 'Stage 2 has no new-Crop-Tree step');
-  assert.match(ch1('rack1-framework').note, /Show Crop Candidates/);
-  assert.ok(/woodland from above/.test(metrics.note) && /Tree tab/.test(cropStep.note), 'overview first, then a tree read in the Tree tab (one Woodland view)');
+  assert.match(ch1('rack1-framework').how, /Show Crop Candidates/);
+  assert.ok(/from above/.test(ch1('check-marks').prompt) && /Tree tab/.test(cropStep.note), 'overview first, then a tree read in the Tree tab (one Woodland view)');
   ok('Stage 1 Habitat Tree context, fast-rhythm right-click and panel route, no Stage 2 marking step, and the overview-first order are present');
 }
 

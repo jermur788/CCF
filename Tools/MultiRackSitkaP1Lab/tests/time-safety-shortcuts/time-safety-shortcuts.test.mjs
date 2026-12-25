@@ -348,7 +348,7 @@ check('T01 Scenario 1 fast-workflow rows: Tab to step, C or right-click to retai
 check('T02 Scenario 1 teaches 1-5 as ticks only, Shift + 1-5 as lenses, Q / E for racks and keeps the 5-stage arc', () => {
   const fast = step(STAGE_1, 'rack1-framework');
   assert.deepEqual(fast.fastRhythm.rows.slice(2).map((row) => [row.action, row.keys]),
-    [['Pick rivals to fell', ['1–5']], ['Add rivals to draft Work Plan', ['Spacebar']]]);
+    [['Pick 1 or 2 rivals to fell', ['1–5']], ['Add rivals to draft Work Plan', ['Spacebar']]]);
   assert.match(rows.get('1 – 5'), /number keys never switch lens/);
   assert.match(rows.get('Shift + 1 – 2'), /Switch lens/);
   assert.doesNotMatch(fast.how, /otherwise they switch lens/);

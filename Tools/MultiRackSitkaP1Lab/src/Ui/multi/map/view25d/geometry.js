@@ -1215,8 +1215,8 @@ export const MG_COLOURS = Object.freeze({
   draftOrange: 0xf2ad76, // local Fell draft (not yet in the plan)
   previewBlue: 0x91c6fa, // Plant / Spot Clear placement preview
   candidateAmber: 0xffc23d, // "Show Crop Candidates" ring (bright amber/gold, warmer than the retained Crop gold; Wave 2 brighter)
-  habitatGreen: 0x3f9b54, // the retained Habitat Tree ring (forest green)
-  candidateHabitatGreen: 0x7be89a, // "Show Habitat Candidates" ring (bright green, readable over dark crowns; Wave 2)
+  habitatGreen: 0x5fe08a, // the designated Habitat Tree's double ring and H (bright: the old forest green was lost on dark crowns)
+  candidateHabitatGreen: 0x7be89a, // "Show Habitat Candidates" dashed ring (bright green, readable over dark crowns; Wave 2)
 });
 // Extend Treatment preview rings (read-only engine proposal on the target racks; display choices only). Each hue is kept
 // apart from every Work Plan, Crop / Habitat mark and candidate colour above: cyan for a proposed Crop Tree, violet for a
@@ -1428,9 +1428,10 @@ function drawPlusGlyph(ctx, cx, cy, r, colour) {
   ctx.stroke();
 }
 
-// Tile recipes. Keys: 'crop', 'fell:pending|approved|draft', 'prune:pending|approved', 'ruler:<text>', 'shelter:expired'.
+// Tile recipes. Keys: 'crop', 'habitat', 'fell:pending|approved|draft', 'prune:pending|approved', 'ruler:<text>', 'shelter:expired'.
 function badgeTileSpec(key) {
-  if (key === 'crop') return { kind: 'crop', w: 22, h: 22 };
+  if (key === 'crop') return { kind: 'crop', letter: 'C', rim: '#f5d57a', w: 22, h: 22 };
+  if (key === 'habitat') return { kind: 'crop', letter: 'H', rim: '#5fe08a', w: 22, h: 22 };
   if (key === 'shelter:expired') return { kind: 'shelter', word: 'Expired', w: 24 + Math.ceil(7 * 7.2) + 8, h: 20 };
   if (key.startsWith('ruler:')) {
     const text = key.slice(6);
@@ -1447,19 +1448,20 @@ function drawBadgeTile(ctx, x, y, spec) {
   ctx.save();
   ctx.translate(x, y);
   if (spec.kind === 'crop') {
-    // Dark disc, soft-gold rim and a white C: the 2D Crop Tree symbol (#ccf-crop-ring) in compact form.
+    // Dark disc, soft-gold rim and a white C: the 2D Crop Tree symbol (#ccf-crop-ring) in compact form. A designated Habitat
+    // Tree has the same disc with a green rim and an H.
     ctx.fillStyle = 'rgba(16, 22, 18, 0.92)';
     ctx.beginPath();
     ctx.arc(w / 2, h / 2, w / 2 - 1.5 * S, 0, TWO_PI);
     ctx.fill();
-    ctx.strokeStyle = '#f5d57a';
+    ctx.strokeStyle = spec.rim;
     ctx.lineWidth = 2 * S;
     ctx.stroke();
     ctx.fillStyle = '#ffffff';
     ctx.font = '700 ' + 13 * S + 'px ' + BADGE_FONT;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('C', w / 2, h / 2 + 0.5 * S);
+    ctx.fillText(spec.letter, w / 2, h / 2 + 0.5 * S);
   } else if (spec.kind === 'ruler') {
     ctx.fillStyle = 'rgba(8, 16, 26, 0.80)';
     ctx.beginPath();
@@ -7869,10 +7871,12 @@ export function buildStandScene(frame, primitives) {
         mg.crop.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, groundY, topY, overheadY, ringY: yCropRing, ringRadiusM: markR, insetPx,
           ringOpacity: isSelected ? CROP_RING_SELECTED_OPACITY : CROP_RING_SOFT_OPACITY, selected: isSelected });
       }
-      // Retained Habitat Tree: a forest-green ring above the crown. Candidate filters: a bright solid unfilled amber (Crop) or
-      // bright green (Habitat) ring just under the marks, for engine candidates only. All non-pickable overhead layers.
+      // Designated Habitat Tree: a bright green double ring and a compact H, as a Crop Tree has its double gold ring and C.
+      // Suggestions carry no letter and one line only: solid amber for a Crop candidate, dashed green for a Habitat candidate
+      // (dashed like the Extend Treatment proposals). So a mark and a suggestion differ in shape, not only in colour.
       if (item.isHabitat && isStandingLiving) {
-        const insetPx = nextInsetPx();
+        const insetPx = nextInsetPx(2);
+        symbol('habitat', 'habitat', 50);
         habitatRings.push({ x: world.xM, y: yCropRing, z: sceneZ, r: markR, insetPx, shear: null });
         mg.habitat.push({ areaId: aid, treeId: item.treeId, overheadY: yCropRing, radiusM: markR, insetPx });
       }
@@ -8715,7 +8719,7 @@ export function buildStandScene(frame, primitives) {
 
   // Canopy-height layers.
   // Candidate rings keep their historical layer names ('...-halo') so diagnostics and drivers still find them.
-  addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.candidateHabitatHaloTop, candidateHabitatHalos, 'mg-candidate-habitat-halo', 31);
+  addOverhead(primitives.geometries.unitDashedRing, primitives.materials.candidateHabitatHaloTop, candidateHabitatHalos, 'mg-candidate-habitat-halo', 31);
   addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.candidateCropHaloTop, candidateCropHalos, 'mg-candidate-crop-halo', 31);
   // Overlay plug-ins (overlays/registry.js), in registry order: the Extend Treatment preview draws one instanced batch per kind on
   // the shared ring geometry and the three shared materials (overlays/extend-treatment-overlay.js).
@@ -8753,7 +8757,7 @@ export function buildStandScene(frame, primitives) {
     return { westXM, eastXM, southZM, northZM };
   };
   overlays.sync({ frame, primitives, anchors: overlayAnchors, snagAnchors: overlaySnagAnchors, addOverhead, addDrapedRects, drapedBoundsM, management: mg });
-  addOverhead(primitives.geometries.unitRing, primitives.materials.habitatRingTop, habitatRings, 'mg-habitat-ring', 32);
+  addOverhead(primitives.geometries.unitCropRing, primitives.materials.habitatRingTop, habitatRings, 'mg-habitat-ring', 32);
   addOverhead(primitives.geometries.unitCropRing, primitives.materials.cropRingSoftTop, cropRingsSoft, 'mg-crop-ring-soft', 32);
   addOverhead(primitives.geometries.unitCropRing, primitives.materials.cropRingSelectedTop, cropRingsSelected, 'mg-crop-ring-selected', 32);
   addOverhead(primitives.geometries.unitDottedRing, primitives.materials.markerDottedTop, dottedRingsTop, 'mg-overhead-marker-dotted', 33);

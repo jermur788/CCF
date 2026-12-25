@@ -1,7 +1,7 @@
 // Tutorial runner (SPEC-multi-2d-tutorial-part1-v1 §5.1, §5.2, TUT-P1-R03, R06, R08–R14, R22).
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
-import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, extendBasis, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, marksToCheck, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackHasFellingThisYear, rackIdsOf, rackThinningUnderWay, reductionPercent, reviewTargetOf, sameExtendBasis, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
+import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, extendBasis, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, marksToCheck, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackHasFellingThisYear, rackIdsOf, rackThinningUnderWay, reductionPercent, reviewTargetOf, sameExtendBasis, secondHalfMarksSince, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
 import { CHROME, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneReplayReady, scenarioOneRestartPlan, staleScenarioOneProgress } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
@@ -21,6 +21,7 @@ const ui = {
   openingShown: false,
   spotlightHiddenFor: null, // step key whose spotlight Escape (or Show all controls) hid
   howOpenFor: null, // step key whose "Show me how" text is open
+  howShowedSpotlightFor: null, // step key whose hidden spotlight that press showed again
   resetAsked: false,
   news: false,
   renderKey: null,
@@ -522,12 +523,21 @@ function onContinue(lessonId, stepId) {
 }
 
 // "Show me how": presentation only — reveal the how text, re-show the spotlight, switch lens or pane, scroll into view.
-// It never selects a tree, marks, adds, approves, executes or advances.
+// It never selects a tree, marks, adds, approves, executes or advances. The second press only folds the text away again: the
+// lens, pane and scroll position stay, and a spotlight the player had hidden with Esc, shown again by the first press, goes.
 function onShowMeHow(lesson, step) {
   const key = stepKey(lesson, step);
-  ui.howOpenFor = key;
-  ui.spotlightHiddenFor = null;
   ui.renderKey = null;
+  if (ui.howOpenFor === key) {
+    ui.howOpenFor = null;
+    if (ui.howShowedSpotlightFor === key) ui.spotlightHiddenFor = key;
+    ui.howShowedSpotlightFor = null;
+    queueRender();
+    return;
+  }
+  ui.howOpenFor = key;
+  ui.howShowedSpotlightFor = ui.spotlightHiddenFor === key ? key : null;
+  ui.spotlightHiddenFor = null;
   const show = step.showMe || {};
   if (show.lens && show.lens !== state.lens) setLens(show.lens, false);
   if (show.pane) showPane(show.pane);
@@ -780,7 +790,7 @@ function findTreeButton(id, text, areaId, treeId) {
   return button;
 }
 
-// The buttons that find the trees a half's counts mention. They go under the finish button, so that one stays in view.
+// The buttons that find the trees a half's counts mention. They go right under those counts.
 function halfFinders(figures, view) {
   const rackId = rackIdsOf(view)?.[0];
   const shown = [
@@ -1010,6 +1020,15 @@ function appendIconKey(card, step, snapshot) {
     'data-encyclopedia-topic': 'stem-form-icons', 'aria-controls': 'encyclopedia' }, topicById('stem-form-icons').title));
 }
 
+// The short callout that introduces the stem icons (the same drawings as the Tree tab and the competitor rows).
+function renderStemIcons({ title, text, icons, more }) {
+  return el('section', { class: 'tutorial-stem-icons', 'data-tutorial-stem-icons': '', 'data-no-controls': '', 'aria-label': title },
+    el('p', null, el('strong', null, title + '. '), text),
+    el('ul', { class: 'tutorial-stem-icon-list' }, ...icons.map(({ key, text: name }) => el('li', { 'data-tag-item': key }, fieldIcon(key), el('span', null, name)))),
+    el('button', { type: 'button', class: 'link-button small-link', 'data-encyclopedia-topic': more, 'aria-controls': 'encyclopedia',
+      'data-focus-key': 'tutorial-stem-icons-more' }, CHROME.encyclopediaLink(topicById(more).title)));
+}
+
 function renderRingLegend() {
   return el('ul', { class: 'tutorial-ring-legend', 'aria-label': CHROME.standRingKey },
     ...STAND_INSPECTION_RING_LEGEND.map(({ key, label, colour, dashed }) => {
@@ -1088,16 +1107,16 @@ function renderStepCard(lesson, entry, step, snapshot) {
       const recap = firstHalfRecap(snapshot.view);
       if (recap) card.append(el('p', { class: 'tutorial-rank-key', 'data-tutorial-recap': 'first-half' }, CHROME.firstHalfRecap(recap)));
     }
-    // The half the player is marking now: its counts, then the finish button right under them, so it is in view without
-    // scrolling the card. The walk step shows neither until its half is open.
+    // The half the player is marking now: its counts here, its finish button last on the card (below). The walk step shows
+    // neither until its half is open.
     const marking = step.confirmWhenReady && stepStatus(lesson, step, snapshot) === 'waiting' &&
       (!step.secondHalfAfterWalk || rack1SecondHalfOpen(entry, step, snapshot.view));
+    let figures = null;
     if (marking) {
       const base = checkBaselineOf(entry, step, snapshot.view.sessionId);
       const counter = renderProgress(step, snapshot, base);
       if (counter) card.append(counter);
-      const figures = progressFigures(step.progress.kind, snapshot, base, step.progress.params);
-      card.append(...confirmRow(lesson, step, figures));
+      figures = progressFigures(step.progress.kind, snapshot, base, step.progress.params);
       const finders = halfFinders(figures, snapshot.view);
       if (finders) card.append(finders);
     }
@@ -1108,6 +1127,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
     }
     if (step.fastRhythm) card.append(renderFastRhythm(step.fastRhythm));
     if (step.releaseExample && ui.exampleRead?.key === rootKey() && ui.exampleRead?.example) card.append(exampleGuide(ui.exampleRead.example, step.id === 'mark'));
+    if (step.stemIcons) card.append(renderStemIcons(step.stemIcons));
     if (step.iconKey) appendIconKey(card, step, snapshot);
     if (step.ringLegend) {
       card.append(el('p', { class: 'tutorial-rank-key' }, 'Rivals · Red → Orange → Yellow · strongest to weakest'), renderRingLegend());
@@ -1176,7 +1196,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
     } else {
       const status = stepStatus(lesson, step, snapshot);
       const text = status === 'starter' ? CHROME.starterNeeded : status === 'uncheckable' ? CHROME.cannotCheck : CHROME.waiting;
-      // Nothing is being waited for while the player marks a half: the finish button above ends it.
+      // Nothing is being waited for while the player marks a half: the finish button below ends it.
       if (!marking && (!step.holdInspection || !ui.inspectionVisit)) card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': status, role: 'status' }, text));
       if (step.secondHalfAfterWalk && status === 'waiting' && !rack1SecondHalfOpen(entry, step, snapshot.view)) {
         const instead = el('button', { type: 'button', class: 'link-button small-link', id: 'tutorial-map-instead',
@@ -1198,6 +1218,8 @@ function renderStepCard(lesson, entry, step, snapshot) {
     }
     if (transportNote) card.append(transportNote);
     if (ui.starterLoading) card.append(starterLoadingNote());
+    // Last on the card, under the shortcuts and hints; multi.css keeps it in view while a long card scrolls behind it.
+    if (marking) card.append(confirmRow(lesson, step, figures));
     parts.push(card);
   }
   if (limitsControls(lesson, entry)) {
@@ -1383,8 +1405,9 @@ function confirmRow(lesson, step, figures) {
   const none = figures?.crops === 0;
   const done = el('button', { type: 'button', class: 'primary small', id: 'tutorial-half-done', 'data-focus-key': 'tutorial-half-done' }, step.confirmLabel);
   done.addEventListener('click', () => onConfirmStep(lesson.lessonId, step.id));
-  return [el('p', { class: 'small-note', 'data-tutorial-confirm': none ? 'none' : 'ready' }, none ? step.confirmNoneNote : step.confirmReadyNote),
-    el('p', { class: 'actions' }, done)];
+  return el('div', { class: 'tutorial-half-finish' },
+    el('p', { class: 'small-note', 'data-tutorial-confirm': none ? 'none' : 'ready' }, none ? step.confirmNoneNote : step.confirmReadyNote),
+    el('p', { class: 'actions' }, done));
 }
 
 function onConfirmStep(lessonId, stepId) {
@@ -1404,14 +1427,13 @@ function onConfirmStep(lessonId, stepId) {
   queueRender();
 }
 
-// The walk step (secondHalfAfterWalk) keeps the second half's candidate rings hidden until the player has been on a 3D walk of
-// Rack 1 and come back, whatever its outcome (returned, cancelled, stopped responding or observe-only). Nobody is held there:
-// the browser-only card (no desktop app, or the walk is unavailable or blocked by an approved plan) opens the half at once,
-// and the card offers "Mark it on the Woodland Map instead". The opened state is one flag on the step's own stored baseline,
+// The walk step (secondHalfAfterWalk) keeps the second half's candidate rings hidden until the player has come back from a 3D
+// walk of Rack 1 (afterRackWalk below). Nobody is held there: the browser-only card (no desktop app) opens the half at once, and
+// the card offers "Mark it on the Woodland Map instead", also after a walk that was cancelled or never opened. The opened state is one flag on the step's own stored baseline,
 // for this woodland session only, so a reload keeps it and a new woodland or a Load starts closed again.
 function rack1SecondHalfOpen(entry, step, view) {
   if (!step?.secondHalfAfterWalk || !view) return false;
-  if (walkCard(step, view) !== step) return true;
+  if (typeof globalThis.window?.chrome?.webview?.postMessage !== 'function') return true;
   const own = entry?.baselines?.[step.id];
   return Boolean(own && own.sessionId === view.sessionId && own.secondHalfOpen === true);
 }
@@ -1425,6 +1447,33 @@ function openRack1SecondHalf(lessonId, stepId) {
   const own = entry.baselines[step.id];
   if (!own || own.sessionId !== state.view.sessionId || own.secondHalfOpen === true) return;
   own.secondHalfOpen = true;
+  ui.renderKey = null;
+  persist();
+  queueRender();
+}
+
+// Every finished walk comes here from walk.js, whatever its outcome. On the walk step:
+// - returned with new marks in the second half: the walk did what the card asks, so go on to the review from above. The next two
+//   cards still let the player change any mark;
+// - returned without any, or stopped after marking there: open the half on the map, to finish it there or on another walk;
+// - cancelled or stopped responding with nothing marked there: keep asking for the walk. It can be tried again, and "Mark it on
+//   the Woodland Map instead" stays on the card.
+// A returned walk of Rack 2 likewise closes the card that asked for it.
+function afterRackWalk(result) {
+  const lesson = activeLesson();
+  if (!lesson || !state.view || !result) return;
+  const entry = lessonEntry(progress, lesson.lessonId);
+  const step = currentStep(lesson, entry);
+  const returned = result.state === 'returned';
+  const rack = result.rackIndex + 1;
+  if (step?.secondHalfAfterWalk && rack === 1) {
+    const marked = secondHalfMarksSince(state.view, entry.baselines[step.id]) > 0;
+    if (!returned && !marked) return;
+    if (!returned || !marked) { openRack1SecondHalf(null, null); return; }
+  } else if (!returned || !step?.walkRack || step.walkRack !== rack) return;
+  const snapshot = snapshotOf(state);
+  if (step.check && !evaluateCheck(bindCheck(step.check, lesson), snapshot, checkInputOf(entry, step, state.view.sessionId))) return;
+  completeStep(lesson, entry, step, snapshot);
   ui.renderKey = null;
   persist();
   queueRender();
@@ -1458,7 +1507,7 @@ function stepCard(entry, step, view) {
     return { ...step, ...(view.approved ? step.whenRack2DroppedApproved : step.whenRack2Dropped) };
   }
   if (step?.whenNoCropTrees && view.areas.every((area) => area.cropTreeIds.length === 0)) return { ...step, ...step.whenNoCropTrees };
-  const card = walkCard(step, view);
+  const card = walkCard(step);
   if (card === step && step?.afterWalk && rack1SecondHalfOpen(entry, step, view)) return { ...step, ...step.afterWalk };
   return card;
 }
@@ -1482,10 +1531,11 @@ function extendOffer(view) {
   return ui.extendNothing && sameExtendBasis(ui.extendNothing, extendBasis(view)) ? 'nothing' : null;
 }
 
-export function walkCard(step, view) {
-  if (step?.overhead && (typeof globalThis.window?.chrome?.webview?.postMessage !== 'function' || view.approved || hooks.walkUnavailable?.())) {
-    return { ...step, ...step.overhead };
-  }
+// The 2D-only card is for a page with no desktop app behind it, and nothing else. A walk that was cancelled, stopped responding
+// or could not start says nothing about the next one (walk.js marks the whole session as "unavailable" after any of them), so the
+// card keeps offering 3D, and walk.js explains each failure itself.
+export function walkCard(step) {
+  if (step?.overhead && typeof globalThis.window?.chrome?.webview?.postMessage !== 'function') return { ...step, ...step.overhead };
   return step;
 }
 
@@ -1539,9 +1589,13 @@ function visible(node) {
 
 // Pruning and young-tree inspection have no competing page cue, so keep their original card ids.
 const PAGE_CUE_OVERRIDES = ['overlays', 'advance-more', 'release', 'follow-up', 'history', 'by-hand', 'edit-plan'];
-const OWN_CUES = ['prune', 'mode-tree', 'overhead', 'example-tree', 'snapshot'];
+const OWN_CUES = ['prune', 'mode-tree', 'overhead', 'example-tree', 'snapshot', 'walk-rack-2'];
 function hasGuidedControl(step) {
   return PAGE_CUE_OVERRIDES.includes(step?.spotlight) || OWN_CUES.includes(step?.spotlight);
+}
+
+function snapshotOpen() {
+  return !state.inspectorCollapsed && byId('side').getAttribute('data-pane') === 'history';
 }
 
 function guidedControl(step) {
@@ -1554,8 +1608,9 @@ function guidedControl(step) {
   }
   // While controls are simplified the page hides the Results tab, so a closed snapshot is reopened with Show me how.
   if (spot === 'snapshot') {
-    return byId(!state.inspectorCollapsed && byId('side').getAttribute('data-pane') === 'history' ? 'year-heading' : 'tutorial-show-how');
+    return byId(snapshotOpen() ? 'year-heading' : 'tutorial-show-how');
   }
+  if (spot === 'walk-rack-2') return byId(state.areaId === rackIdsOf(state.view)?.[1] ? 'walk-rack' : 'tutorial-find-example');
   if (spot === 'example-tree' && (!selectedId() || treeLabel(selectedId()) !== step.exampleTree.label)) {
     return document.getElementById('tutorial-find-example');
   }
@@ -1610,6 +1665,13 @@ function refreshGuidedControl() {
   const lesson = activeLesson();
   const entry = lesson && progress.lessons[lesson.lessonId];
   const step = stepCard(entry, currentStep(lesson, entry), state.view);
+  // The Review Snapshot card says "choose Show me how to open it again": fold the text when the snapshot closes, so that press
+  // opens the snapshot instead of only folding the text.
+  if (step?.spotlight === 'snapshot' && ui.howOpenFor === stepKey(lesson, step) && !snapshotOpen()) {
+    ui.howOpenFor = null;
+    ui.renderKey = null;
+    queueRender();
+  }
   if (hasGuidedControl(step) && ui.spotlightHiddenFor !== stepKey(lesson, step)) paintGuidedControl(step);
 }
 
@@ -1921,9 +1983,7 @@ export function initTutorial() {
     queueRender(); // the map welcome may have been waiting for this question to close
   };
   hooks.exitGuidedTutorial = exitScenarioOneStage;
-  // walk.js reports every finished walk (returned, cancelled or stopped responding). On the walk step, a walk of Rack 1
-  // opens the second half's candidate rings.
-  hooks.walkFinished = (result) => { if (result?.rackIndex === 0) openRack1SecondHalf(null, null); };
+  hooks.walkFinished = afterRackWalk;
   let changed = false;
   for (const [lessonId, entry] of Object.entries(progress.lessons)) {
     const lesson = lessonById(lessonId);
@@ -2130,7 +2190,7 @@ export function scenarioWalkStage(index) {
   if (!state.scenarioOneWoodland) return null;
   const lesson = activeLesson();
   const entry = lesson?.stage === 1 && lesson.scenarioId === 'scenario-1' && lessonEntry(progress, lesson.lessonId);
-  return index === 0 && ['look-around', 'overhead-view', 'stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework'].includes(entry?.activeStepId)
+  return index === 0 && ['look-around', 'overhead-view', 'stand-metrics', 'check-marks', 'crop', 'mark', 'habitat', 'rack1-framework'].includes(entry?.activeStepId)
     ? 'pocket' : 'replicate';
 }
 
