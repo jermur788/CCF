@@ -26,6 +26,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromiumLaunchArgs, defaultChromiumExecutable } from '../shared/chromium-boot.mjs';
 import { chosenSizes, prepareInstall, startHost } from '../s1-save-continuity/drive-save-continuity.mjs';
+import { snapshotOnScreen } from '../shared/on-screen.mjs';
 import { applyOpeningMutant, beginFromBriefing, checkMarksAndContinue, noSidewaysOverflow, passMapWelcome, returnToast,
   throughIntroduction } from '../shared/opening-flow.mjs';
 
@@ -313,7 +314,6 @@ export async function run(output, width = 1280, height = 720) {
       step: document.querySelector('[data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') ?? null,
       continueShown: Boolean(document.querySelector('#tutorial-continue')),
       card: document.querySelector('#learn-step').textContent,
-      snapshotShown: document.querySelector('#pane-history').checkVisibility() && document.querySelector('#year-heading').checkVisibility(),
       tipShown: !document.querySelector('#history-tutorial-tip').hidden,
       historyOpen: window.store.state.historyOpen,
       historyCue: document.querySelector('#history-open').classList.contains('tutorial-spotlight'),
@@ -443,7 +443,7 @@ export async function run(output, width = 1280, height = 720) {
     // ---- 3. the first review is the Review Snapshot, a saved read card ---------------------------------------------------------
     {
       const card = await firstReviewState();
-      check(card.continueShown && card.snapshotShown && !card.historyOpen, 'the card offers Continue with the Review Snapshot open');
+      check(card.continueShown && await snapshotOnScreen(page) && !card.historyOpen, 'the card offers Continue with the Review Snapshot open');
       check(!/History|Then vs/.test(card.card) && !card.tipShown && !card.historyCue, 'nothing on the first review sends the player to History');
       // History still opens for a player who looks for it. The tutorial adds no tip there and the card stays unfinished.
       await click('#history-open');

@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromiumLaunchArgs, defaultChromiumExecutable, withFreshServer } from '../shared/chromium-boot.mjs';
+import { snapshotOnScreen } from '../shared/on-screen.mjs';
 import { applyOpeningMutant, beginFromBriefing, checkMarksAndContinue, passMapWelcome, returnToast, throughIntroduction,
   toastGone } from '../shared/opening-flow.mjs';
 
@@ -507,8 +508,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     // The first review is the Review Snapshot only. History stays there for a player who opens it, with no tutorial tip.
     await step('growthResponse');
     assert.equal((await view()).source.ecologicalYear, 4);
-    assert.equal(await page.locator('#side').getAttribute('data-pane'), 'history', 'the Results pane is open');
-    assert.ok(await page.locator('#year-heading').isVisible());
+    assert.ok(await snapshotOnScreen(page), 'the Review Snapshot is on screen');
     assert.doesNotMatch(await text(), /History|Then vs/);
     await shot('year-4');
     await click('#history-open');

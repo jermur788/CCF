@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { LESSON as STAGE_1, STAGE_2, WALK_OBJECTIVE } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { LESSON as STAGE_3, STAGE_4, STAGE_5 } from '../../src/Ui/multi/tutorial/lessons/02-next-generation.js';
 import { CHROME } from '../../src/Ui/multi/tutorial/curriculum.js';
-import { checkIdsOf, evaluateCheck } from '../../src/Ui/multi/tutorial/checks.js';
+import { checkIdsOf, evaluateCheck, rackHasFellingThisYear } from '../../src/Ui/multi/tutorial/checks.js';
 import { SHORTCUTS, hooks, shortcutAction, state } from '../../src/Ui/multi/store.js';
 
 const STORAGE_KEY = 'ccf.multi.tutorial.v1';
@@ -56,10 +56,10 @@ const findAll = (root, match, out = []) => {
 const textOf = (node) => (node instanceof FakeNode ? node.children.map(textOf).join(' ') + node.textContent : String(node));
 
 let runs = 0;
-async function start(completedStepIds, activeStepId, { desktop = false, baselines = {}, completed = false } = {}) {
+async function start(completedStepIds, activeStepId, { desktop = false, baselines = {}, completed = false, habitat = ['MA-A-0122'], lesson = STAGE_1 } = {}) {
   const nodes = new Map();
-  const memory = new Map([[STORAGE_KEY, JSON.stringify({ schemaVersion: 1, opening: 'guided', activeLessonId: STAGE_1.lessonId,
-    simplifyOverride: false, lessons: { [STAGE_1.lessonId]: { completedStepIds, completed, activeStepId, baselines, thenSnapshot: null } } })]]);
+  const memory = new Map([[STORAGE_KEY, JSON.stringify({ schemaVersion: 1, opening: 'guided', activeLessonId: lesson.lessonId,
+    simplifyOverride: false, lessons: { [lesson.lessonId]: { completedStepIds, completed, activeStepId, baselines, thenSnapshot: null } } })]]);
   const frames = [];
   const byId = (id) => {
     if (!nodes.has(id)) { const node = new FakeNode(); node.setAttribute('id', id); nodes.set(id, node); }
@@ -76,21 +76,27 @@ async function start(completedStepIds, activeStepId, { desktop = false, baseline
   const runner = await import('../../src/Ui/multi/tutorial/runner.js?pacing=' + runs++);
   Object.assign(state, { economyEnabled: false, economy: null, recipe: { presetId: null, ...STAGE_1.starter }, reviewPreview: null,
     competition: null, scenes: {}, ecology: null, historyOpen: false, standInspection: null, batchResult: null });
-  const woodland = { year: 0, crop: [], habitat: ['MA-A-0122'], habitat2: [], fells: [] };
+  const woodland = { year: 0, crop: [], habitat, habitat2: [], fells: [], approved: false, felledIn: null };
   const all = (side) => Array.from({ length: 6 }, (_, i) => ({ treeId: 'MA-A-0' + side + '0' + i, isLiving: true, zm: side === 1 ? 30 : 10 }));
-  const trees = [...all(1), ...all(2), { treeId: 'MA-A-0122', isLiving: true, zm: 30 }];
+  const trees = [...all(1), ...all(2), { treeId: 'MA-A-0122', isLiving: true, zm: 30 },
+    { treeId: 'MA-A-0200', isLiving: true, zm: 5 }];
   const page = { runner, woodland, card: () => byId('learn-step'), text: () => textOf(byId('learn-step')),
     first: all(1).map((tree) => tree.treeId), second: all(2).map((tree) => tree.treeId),
     button: (id) => findAll(byId('learn-step'), (node) => node.getAttribute('id') === id)[0],
     step: () => findAll(byId('learn-step'), (node) => node.hasAttribute('data-tutorial-step-id'))[0]?.getAttribute('data-tutorial-step-id') ?? null,
-    entry: () => JSON.parse(memory.get(STORAGE_KEY)).lessons[STAGE_1.lessonId] };
+    entry: () => JSON.parse(memory.get(STORAGE_KEY)).lessons[lesson.lessonId] };
+  let revision = 0;
   page.render = () => {
-    state.view = { sessionId: 's', planStateRevision: 0, experiment: { experimentId: 'starter', manifestContentHash: 'h' },
+    const orders = woodland.fells.map((treeId) => ({ areaId: treeId.slice(0, 4), treeId, kind: 'Fell' }));
+    // felledIn: the year the plan felled MA-A-0200, as the engine records it on the tree.
+    const rack1 = trees.map((tree) => (woodland.felledIn !== null && tree.treeId === 'MA-A-0200' ? { ...tree, isLiving: false,
+      death: { treeId: tree.treeId, ecologicalYear: woodland.felledIn, cause: 'fell', mechanism: 'manual-work-plan' } } : tree));
+    state.view = { sessionId: 's', planStateRevision: revision++, experiment: { experimentId: 'starter', manifestContentHash: 'h' },
       source: { ecologicalYear: woodland.year, annualRevision: 1, workRevision: 1, areaIds: 'MA-A,MA-B' },
-      areas: [{ areaId: 'MA-A', cropTreeIds: [...woodland.crop], habitatTreeIds: [...woodland.habitat], trees },
+      areas: [{ areaId: 'MA-A', cropTreeIds: [...woodland.crop], habitatTreeIds: [...woodland.habitat], trees: rack1 },
         { areaId: 'MA-B', cropTreeIds: [], habitatTreeIds: [...woodland.habitat2], trees: [{ treeId: 'MA-B-0013', isLiving: true, zm: 12 }] }],
       woodlandSummary: { cropTreeCount: woodland.crop.length, habitatTreeCount: woodland.habitat.length, basalAreaM2PerHa: 44, averageDbhCm: 21, livingCount: 288 },
-      pending: woodland.fells.map((treeId) => ({ areaId: treeId.slice(0, 4), treeId, kind: 'Fell' })), approved: null, events: [] };
+      pending: woodland.approved ? [] : orders, approved: woodland.approved ? { orders } : null, events: [] };
     runner.tutorialAfterRender(state);
     for (let i = 0; i < 5 && frames.length; i++) frames.splice(0).forEach((run) => run());
   };
@@ -123,7 +129,8 @@ test('1: every key the two cards name does what the card says', () => {
   const guide = new Map(SHORTCUTS);
   assert.match(guide.get('Right-drag'), /orbit/);
   assert.match(guide.get('T'), /whole stand/);
-  assert.ok([...guide].some(([key, text]) => /\bR\b/.test(key) && /reset|angled|default/i.test(text)), 'R resets the view');
+  assert.deepEqual(actionOf('r', 'KeyR'), { action: 'resetCamera' });
+  assert.match(guide.get('R'), /angled whole-stand view/);
 });
 
 test('1: on the page, a new game opens on look-around and Continue leads through Overhead to the stand figures', async () => {
@@ -140,7 +147,10 @@ test('1: on the page, a new game opens on look-around and Continue leads through
 test('2: no Stage 1 text, 3D objective or card label asks for a number of Crop Trees', () => {
   const copy = [words(STAGE_1), WALK_OBJECTIVE.title, CHROME.halfCounts(3, 1), CHROME.halfNoRival(2), CHROME.halfNoRival(1)].join('\n');
   assert.doesNotMatch(copy, /\b(4|four)( more)? (Crop Trees|trees|rivals)/i);
-  assert.doesNotMatch(copy, /at least (\d|one|two|three|four)|\bof 4\b|more to go/i);
+  // The one number the page does need is said plainly: Rack 2 needs a tree to fell. It is about felling, not Crop Trees.
+  const need = /at least one tree (chosen to fell|to fell in Rack 2)\./g;
+  assert.equal(copy.match(need).length, 2, 'only the manual Rack 2 card says it, in its title line and its text');
+  assert.doesNotMatch(copy.replace(need, ''), /at least (\d|one|two|three|four)|\bof 4\b|more to go/i);
   assert.match(stepOf(STAGE_1, 'rack1-framework').note, /roughly 5 to 7 metres apart/);
   assert.match(stepOf(STAGE_1, 'rack1-framework').note, /There is no set number to mark\./);
   for (const id of ['rack1-framework', 'walk-mark']) {
@@ -148,7 +158,7 @@ test('2: no Stage 1 text, 3D objective or card label asks for a number of Crop T
     assert.deepEqual(checkIdsOf(step.check), ['woodlandIsStarter'], id + ' checks nothing about the marks');
     assert.equal(Object.values(step.progress.params).some((value) => typeof value === 'number'), false, id + ' has no number behind it');
   }
-  assert.ok(Object.values(WALK_OBJECTIVE.targets).every((value) => value === 1));
+  assert.deepEqual({ ...WALK_OBJECTIVE.targets }, { CropTree: 1, PendingFell: 1 });
 });
 
 for (const count of [0, 1, 6]) {
@@ -159,7 +169,7 @@ for (const count of [0, 1, 6]) {
     page.render();
     assert.equal(page.step(), 'rack1-framework', 'the marks never end the half');
     assert.equal(page.button('tutorial-half-done').disabled, false);
-    assert.equal(/You can finish with none\. This half will then have no Crop Trees to release/.test(page.text()), count === 0);
+    assert.equal(/You can finish with none\. This half will then have no Crop Trees to release\./.test(page.text()), count === 0);
     if (count) assert.match(page.text(), new RegExp('In this half: ' + count + ' Crop Tree'));
     page.button('tutorial-half-done').click();
     page.render();
@@ -214,6 +224,84 @@ test('3: any tree in Rack 2 completes the Habitat lesson; one in Rack 1 does not
   assert.equal(evaluateCheck({ id: 'rackHasHabitat', params: { rack: 2 } }, { view: null }, null), false, 'fails closed');
 });
 
+// Repair 1 (review finding B1): Extend copies felling from Rack 1, so with none there the card must not send the player to it.
+const headlineOf = (page) => textOf(findAll(page.card(), (node) => node.getAttribute('id') === 'tutorial-step-prompt')[0]);
+test('3: while Rack 1 has nothing to copy, the Extend card is the manual route, and it follows the woodland', async () => {
+  const page = await start(passed('rack2-thinning'), 'rack2-thinning');
+  const byHand = () => {
+    assert.equal(page.step(), 'rack2-thinning');
+    assert.equal(headlineOf(page), 'Thin Rack 2 by Hand');
+    assert.match(page.text(), /Rack 2 needs at least one tree chosen to fell\..*Retain as Crop Tree.*Add to Fell plan.*Fell this tree\..*Extend Treatment can’t help yet/s);
+    assert.doesNotMatch(page.text(), /Open Extend Treatment|Apply Marks/);
+  };
+  const extend = () => {
+    assert.equal(page.step(), 'rack2-thinning');
+    assert.equal(headlineOf(page), 'Carry Across to Rack 2');
+    assert.match(page.text(), /Open Extend Treatment\..*Apply Marks & Stage Removals/s);
+    assert.doesNotMatch(page.text(), /can’t help yet/);
+  };
+  byHand();
+  page.woodland.crop = [page.first[0]];
+  page.render();
+  byHand(); // a Crop Tree alone is nothing to copy
+  page.woodland.fells = ['MA-A-0200'];
+  page.render();
+  extend();
+  page.woodland.approved = true;
+  page.render();
+  assert.equal(headlineOf(page), 'Add Rack 2 to Your Plan');
+  assert.match(page.text(), /Nothing can be added while it is approved\..*choose Edit plan/s);
+  assert.doesNotMatch(page.text(), /Open Extend Treatment|Apply Marks/);
+  page.woodland.approved = false;
+  page.render();
+  extend();
+  page.woodland.fells = [];
+  page.render();
+  byHand();
+  page.woodland.felledIn = 0;
+  page.render();
+  extend(); // felled this year still counts
+  page.woodland.year = 1;
+  page.render();
+  byHand(); // last year's felling does not
+});
+
+test('3: neither card without Extend highlights it or opens it with Show me how', () => {
+  const step = stepOf(STAGE_1, 'rack2-thinning');
+  assert.deepEqual([step.whenNoSample.spotlight, step.whenNoSample.showMe.pane], ['by-hand', 'tree']);
+  assert.deepEqual([step.whenPlanApproved.spotlight, step.whenPlanApproved.showMe.pane], ['edit-plan', 'plan']);
+});
+
+test('3: a tree that died by itself, or felling in Rack 2, is nothing to copy', () => {
+  const view = (death, pending = []) => ({ source: { ecologicalYear: 2, areaIds: 'MA-A,MA-B' }, pending, approved: null,
+    areas: [{ areaId: 'MA-A', trees: [{ treeId: 'MA-A-0001', death }] }, { areaId: 'MA-B', trees: [] }] });
+  const felled = { ecologicalYear: 2, cause: 'fell', mechanism: 'manual-work-plan' };
+  assert.equal(rackHasFellingThisYear(view(felled), 1), true);
+  assert.equal(rackHasFellingThisYear(view(undefined, [{ areaId: 'MA-A', treeId: 'MA-A-0001' }]), 1), true);
+  for (const death of [undefined, { ...felled, ecologicalYear: 1 }, { ecologicalYear: 2, cause: 'natural', mechanism: 'hazard' }]) {
+    assert.equal(rackHasFellingThisYear(view(death, [{ areaId: 'MA-B', treeId: 'MA-B-0001' }]), 1), false);
+  }
+  assert.equal(rackHasFellingThisYear(null, 1), false);
+});
+
+test('Stage 2 with no Crop Tree says on the card to choose one, until there is one', async () => {
+  const page = await start([], 'review', { lesson: STAGE_2 });
+  assert.match(page.text(), /You have no Crop Trees yet, so choose one now\./);
+  assert.doesNotMatch(page.text(), /Press Tab to step/);
+  page.woodland.crop = [page.first[0]];
+  page.render();
+  assert.equal(page.step(), 'review');
+  assert.match(page.text(), /Press Tab to step through your Crop Trees/);
+  assert.doesNotMatch(page.text(), /choose one now/);
+});
+
+test('2: with both first marks gone, the finish button still comes before the buttons that find trees', async () => {
+  const page = await start(passed('rack1-framework'), 'rack1-framework', { habitat: [] });
+  const buttons = findAll(page.card(), (node) => node.tagName === 'BUTTON').map((node) => node.getAttribute('id'));
+  assert.ok(buttons.includes('tutorial-find-habitat'));
+  assert.ok(buttons.indexOf('tutorial-half-done') < buttons.indexOf('tutorial-find-habitat'), buttons.join());
+});
+
 // ---- 4. History waits for the second review ------------------------------------------------------------------------------
 test('4: nothing before Year 8 names, spotlights or focuses History, and the first prompt comes after two reviews', () => {
   const HISTORY = /History|Then vs\. Now/;
@@ -262,12 +350,11 @@ test('5: an older save opens on the same card, or on the one that replaced it, a
   assert.deepEqual(RESUME.map(([id]) => id), OLD);
   for (const [saved, opens] of RESUME) {
     const done = OLD.slice(0, OLD.indexOf(saved));
-    const page = await start(done, saved);
-    // The habitat card's own check is already met by this stand-in woodland, so it is read with no Habitat Tree yet.
+    // The habitat card's own check is met by a Habitat Tree in Rack 1, so that save has none yet.
+    const page = await start(done, saved, { habitat: saved === 'habitat' ? [] : ['MA-A-0122'] });
     const entry = page.entry();
     assert.ok(done.every((id) => entry.completedStepIds.includes(id)), saved + ': recorded steps are kept');
-    if (saved === 'habitat') assert.ok(['habitat', 'rack1-framework'].includes(page.step()));
-    else assert.equal(page.step(), opens, 'saved on ' + saved);
+    assert.equal(page.step(), opens, 'saved on ' + saved);
     // No card before the open one is waiting to pull the player back.
     const open = ids.indexOf(entry.activeStepId);
     assert.ok(ids.slice(0, open).every((id) => entry.completedStepIds.includes(id)), saved + ': nothing earlier is left open');
