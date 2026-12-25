@@ -14,7 +14,7 @@ import { currentPlanProjection, isPlanOverlayOpen, showPane } from '../panels/wo
 import { competitorTag } from '../panels/fell-draft.js';
 import { fieldIcon, fieldTagData, iconDescription } from '../map/map-key.js';
 import { STAND_INSPECTION_RING_LEGEND } from '../map/view25d/turntable.js';
-import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, SCENARIO_TWO_PRESET_ID, itemOf, livingIn, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel, whenIdle } from '../store.js';
+import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, isScenarioTwoWoodland, itemOf, livingIn, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel, whenIdle } from '../store.js';
 
 let progress = null;
 const ui = {
@@ -867,8 +867,9 @@ function renderGuardrailCaution(step, snapshot, baseline) {
 }
 
 function starterButton(lesson) {
+  const label = lesson && lesson.scenarioId === 'scenario-2' ? CHROME.openScenarioTwoStarter : CHROME.createStarter;
   const create = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-create-starter',
-    'data-focus-key': 'tutorial-create-starter' }, CHROME.createStarter);
+    'data-focus-key': 'tutorial-create-starter' }, label);
   create.addEventListener('click', () => createStarterQuietly(lesson.starter));
   return create;
 }
@@ -1052,7 +1053,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
     explore.addEventListener('click', pauseLesson);
     actions.push(explore);
     box.replaceChildren(...parts, el('section', { class: 'tutorial-step', 'data-tutorial-state': 'complete',
-      'data-tutorial-extend': lesson.scenarioId === 'scenario-1' ? 'true' : null },
+      'data-tutorial-extend': lesson.scenarioId === 'scenario-1' || lesson.extendTreatment ? 'true' : null },
       el('h3', { class: 'tutorial-step-prompt tutorial-complete' }, completion.title),
       ...paragraphs(completion.note, { class: 'tutorial-step-note' }),
       el('p', { class: 'actions' }, ...actions)));
@@ -1165,8 +1166,9 @@ function renderStepCard(lesson, entry, step, snapshot) {
       if (step.checkMarks && !checking) {
         card.append(el('p', { class: 'tutorial-mark-check', 'data-tutorial-mark-check': '' }, ui.markCheck.text));
       }
+      const starterText = lesson.scenarioId === 'scenario-2' ? CHROME.scenarioTwoStarterNeeded : CHROME.starterNeeded;
       if (needsStarter) {
-        card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': 'starter', role: 'status' }, CHROME.starterNeeded));
+        card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': 'starter', role: 'status' }, starterText));
         if (transportNote) card.append(transportNote);
         transportNote = null;
         card.append(el('p', { class: 'actions' }, starterButton(lesson), ' ', cont));
@@ -1175,7 +1177,8 @@ function renderStepCard(lesson, entry, step, snapshot) {
       }
     } else {
       const status = stepStatus(lesson, step, snapshot);
-      const text = status === 'starter' ? CHROME.starterNeeded : status === 'uncheckable' ? CHROME.cannotCheck : CHROME.waiting;
+      const starterText = lesson.scenarioId === 'scenario-2' ? CHROME.scenarioTwoStarterNeeded : CHROME.starterNeeded;
+      const text = status === 'starter' ? starterText : status === 'uncheckable' ? CHROME.cannotCheck : CHROME.waiting;
       // Nothing is being waited for while the player marks a half: the finish button above ends it.
       if (!marking && (!step.holdInspection || !ui.inspectionVisit)) card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': status, role: 'status' }, text));
       if (step.secondHalfAfterWalk && status === 'waiting' && !rack1SecondHalfOpen(entry, step, snapshot.view)) {
@@ -1774,24 +1777,32 @@ async function sendStarterCreate(starter) {
     await createStarterWoodland(starter);
     return;
   }
-  const body = {
-    fence: currentFence(),
-    choice: 'custom',
-    presetId: null,
-    recipe: {
-      widthM: starter.widthM, lengthM: starter.lengthM, laneCount: starter.laneCount, startAgeYears: starter.startAgeYears,
-      stemsPerHa: starter.stemsPerHa, seed: starter.seed, speciesMix: starter.speciesMix,
-      oakPercent: starter.oakPercent, beechPercent: starter.beechPercent,
-    },
-    builder: null,
-    economyEnabled: Boolean(starter.economyEnabled),
-    confirmDiscardUnsaved: starter.discardConfirmed === true,
-    jayAcornDispersal: Boolean(starter.jayAcornDispersal),
-    nearbyOakWoodland: false,
-    stormModel: starter.stormModel === 1 ? 1 : 0,
-    standingDeadwood: Boolean(starter.standingDeadwood),
-  };
-  if (starter.siteMoisture) body.siteMoisture = starter.siteMoisture;
+  const body = starter.choice === 'scenario-2' && typeof starter.presetId === 'string'
+    ? {
+      fence: currentFence(),
+      choice: 'scenario-2',
+      presetId: starter.presetId,
+      economyEnabled: false,
+      confirmDiscardUnsaved: starter.discardConfirmed === true,
+    }
+    : {
+      fence: currentFence(),
+      choice: 'custom',
+      presetId: null,
+      recipe: {
+        widthM: starter.widthM, lengthM: starter.lengthM, laneCount: starter.laneCount, startAgeYears: starter.startAgeYears,
+        stemsPerHa: starter.stemsPerHa, seed: starter.seed, speciesMix: starter.speciesMix,
+        oakPercent: starter.oakPercent, beechPercent: starter.beechPercent,
+      },
+      builder: null,
+      economyEnabled: Boolean(starter.economyEnabled),
+      confirmDiscardUnsaved: starter.discardConfirmed === true,
+      jayAcornDispersal: Boolean(starter.jayAcornDispersal),
+      nearbyOakWoodland: false,
+      stormModel: starter.stormModel === 1 ? 1 : 0,
+      standingDeadwood: Boolean(starter.standingDeadwood),
+    };
+  if (starter.choice !== 'scenario-2' && starter.siteMoisture) body.siteMoisture = starter.siteMoisture;
 
   ui.starterLoading = true;
   ui.starterTransportLost = false;
@@ -2228,10 +2239,10 @@ function applyLensLimit(limit) {
 function isFreePlayBuilderStand(st) {
   return isScenarioOneReplica() || st.recipe?.speciesMix === 'CustomWoodland' || Boolean(st.recipe && st.recipe.demo1Rectangular === true);
 }
-// Scenario 2 — Working Mixed Forest (started from the Starting Menu or loaded from a save) is its own scenario with no
-// Scenario 1 steps, so it pauses a running Scenario 1 stage in the same way as a free-play stand.
+// Scenario 2 — Working Mixed Forest (v1 or v2, started from the Starting Menu or loaded from a save) is its own scenario
+// with no Scenario 1 steps, so it pauses a running Scenario 1 stage in the same way as a free-play stand.
 function isScenarioTwoStand(st) {
-  return st.recipe?.presetId === SCENARIO_TWO_PRESET_ID;
+  return isScenarioTwoWoodland(st.recipe);
 }
 
 export function tutorialAfterRender(st) {

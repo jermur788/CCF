@@ -2,7 +2,7 @@
 import { fetchBirchAlderTree, fetchScotsPineTree, readOnlyPost, currentFence } from '../api.js';
 import { el, fill, fixed, label, pair, setIconLabel } from '../dom.js';
 import { topicForSpecies } from '../encyclopedia/discovery.js';
-import { isScenarioTwoWoodland, orderReasonText, treeLabel, treeTitle, scopedExtensionSlots, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, deadwoodIsActive, deadwoodLifecycle, hooks, itemOf, isHabitatTree, isNativeBroadleafSpecies, pruneStatusOf, rootKey, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
+import { isScenarioTwoWoodland, orderReasonText, scenarioTwoGroundCellAt, terrainNodeElevationM, treeLabel, treeTitle, scopedExtensionSlots, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, deadwoodIsActive, deadwoodLifecycle, hooks, itemOf, isHabitatTree, isNativeBroadleafSpecies, pruneStatusOf, rootKey, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
 import { fieldIcon, fieldTagData } from '../map/map-key.js';
 import { renderTreePortrait } from './tree-portrait.js';
   // ---- Tree inspector, Prune box (species-aware) and Competition ------------------------------------------------------
@@ -220,6 +220,18 @@ import { renderTreePortrait } from './tree-portrait.js';
     if (reason !== null) facts.push(pair('Recorded reason', reason, 'wide'));
     facts.push(...scotsPineFacts(areaId, tree));
     facts.push(...birchAlderFacts(areaId, tree));
+    const treeElevM = terrainNodeElevationM(state.view && state.view.terrain, tree.xm, tree.zm);
+    if (treeElevM !== null) facts.push(pair('Ground elevation', fixed(treeElevM, 1) + ' m'));
+    const treeGround = scenarioTwoGroundCellAt(state.scenarioTwo && state.scenarioTwo.ground, tree.xm, tree.zm);
+    if (treeGround) {
+      if (treeGround.slopePercent !== null) facts.push(pair('Slope', treeGround.slopePercent + '%'));
+      if (treeGround.exposurePercent !== null) {
+        facts.push(pair('Exposure', (treeGround.exposurePercent > 0 ? '+' : '') + treeGround.exposurePercent + '%'));
+      }
+      if (treeGround.aspectDegrees !== undefined) {
+        facts.push(pair('Downhill aspect', treeGround.aspectDegrees === null ? 'Level' : treeGround.aspectDegrees + '°'));
+      }
+    }
     byId('insp-facts').replaceChildren(...facts);
     const crop = byId('crop-button');
     crop.textContent = label(item.isCrop ? 'MultiUnmarkCrop' : 'MultiMarkCrop');

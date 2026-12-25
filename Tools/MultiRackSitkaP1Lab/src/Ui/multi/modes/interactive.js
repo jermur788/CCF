@@ -2,7 +2,7 @@
 import { announce, applyPayload, call, clearAlert, currentFence, refreshMultiStandFrame, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
 import { el, fixed, lightIndexText, pair, plural, svg, table } from '../dom.js';
 import { showPane } from '../panels/work-plan.js';
-import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, s4Area, scotsPineEcology, shelterForJuvenile, speciesLabel, state, treeLabel } from '../store.js';
+import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, speciesLabel, state, terrainNodeElevationM, treeLabel } from '../store.js';
   // ---- Task-focused Lenses (strictly separate from active tools; Option B) & Interactive modes ------------------------
 
   // Switching lenses changes presentation/overlay defaults and available tools ONLY:
@@ -204,12 +204,32 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     const liveBramble = compactRow ? compactRow[4] : c.bramble;
     const liveBracken = compactRow ? compactRow[5] : c.bracken;
 
+    const terrainRows = [];
+    const elevM = terrainNodeElevationM(state.view && state.view.terrain, c.centreXM, c.centreZM);
+    if (elevM !== null) {
+      terrainRows.push(el('dt', null, 'Elevation'), el('dd', { 'data-cell-elevation': fixed(elevM, 1) }, fixed(elevM, 1) + ' m'));
+    }
+    const groundCellReading = scenarioTwoGroundCellAt(state.scenarioTwo && state.scenarioTwo.ground, c.centreXM, c.centreZM);
+    if (groundCellReading) {
+      if (groundCellReading.moistureLabel) terrainRows.push(el('dt', null, 'Ground moisture'), el('dd', { 'data-cell-moisture': groundCellReading.moistureCode }, groundCellReading.moistureLabel));
+      if (groundCellReading.slopePercent !== null) terrainRows.push(el('dt', null, 'Slope'), el('dd', { 'data-cell-slope': String(groundCellReading.slopePercent) }, groundCellReading.slopePercent + '%'));
+      if (groundCellReading.exposurePercent !== null) {
+        const expText = (groundCellReading.exposurePercent > 0 ? '+' : '') + groundCellReading.exposurePercent + '% (−100 sheltered to +100 exposed)';
+        terrainRows.push(el('dt', null, 'Exposure'), el('dd', { 'data-cell-exposure': String(groundCellReading.exposurePercent) }, expText));
+      }
+      if (groundCellReading.aspectDegrees !== undefined) {
+        terrainRows.push(el('dt', null, 'Downhill aspect'), el('dd', { 'data-cell-aspect': groundCellReading.aspectDegrees === null ? 'level' : String(groundCellReading.aspectDegrees) },
+          groundCellReading.aspectDegrees === null ? 'Level' : groundCellReading.aspectDegrees + '°'));
+      }
+    }
+
     summaryBox.replaceChildren(
       el('p', { class: 'ground-level' }, swatch, lightWord(c.lightIndex)),
       el('p', { class: 'small-note' }, 'Simulated light (Light Index 0.0–1.0) · < 0.10 Very shaded · 0.10–< 0.35 Low · 0.35–< 0.65 Moderate · ≥ 0.65 Bright'),
       el('dl', null,
         el('dt', null, 'Light index'), el('dd', null, lightIndexText(c.lightIndex) + ' (0–1 modelled)'),
         el('dt', null, 'Canopy cover'), el('dd', null, pct(c.geometricCoveredFraction)),
+        ...terrainRows,
         el('dt', null, 'Bramble cover'), el('dd', null, liveBramble === null ? 'not modelled' : pct1(liveBramble)),
         el('dt', null, 'Bracken cover'), el('dd', null, liveBracken === null ? 'not modelled' : pct1(liveBracken)),
         el('dt', null, 'Browse pressure'), el('dd', null, c.browsePressure === null ? 'not modelled' : fixed(c.browsePressure, 2)),

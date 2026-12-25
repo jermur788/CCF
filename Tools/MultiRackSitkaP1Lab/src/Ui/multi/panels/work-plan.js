@@ -440,6 +440,130 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
       el('small', null, 'Open share outside geometric canopy cover'));
   }
 
+  function signedNumber(value, places) {
+    if (!Number.isFinite(value)) return missing;
+    const text = fixed(value, places);
+    return value > 0 ? '+' + text : text;
+  }
+
+  function goingBreakdown(access) {
+    if (!access) return '';
+    const bits = [];
+    if (access.goodM > 0) bits.push(fixed(access.goodM, 1).replace(/\.0$/, '') + ' m good');
+    if (access.slowM > 0) bits.push(fixed(access.slowM, 1).replace(/\.0$/, '') + ' m slow');
+    if (access.difficultM > 0) bits.push(fixed(access.difficultM, 1).replace(/\.0$/, '') + ' m difficult');
+    if (access.specialistOnlyM > 0) bits.push(fixed(access.specialistOnlyM, 1).replace(/\.0$/, '') + ' m specialist');
+    return bits.join(' · ');
+  }
+
+  function stormModelLabel(model) {
+    if (model === 'StormFree' || model === 0) return 'Storm-free';
+    if (model === 'StormsOn' || model === 'Windstorms' || model === 1) return 'Windstorms on';
+    return String(model ?? missing);
+  }
+
+  // Thin display of GET api/multi/scenario-two and view.terrain on the Rack tab (Stage 4).
+  // Every figure comes straight from the API replies; zero forestry, terrain or cost math runs in JavaScript.
+  function scenarioTwoSiteBlock() {
+    if (!isScenarioTwoWoodland() || state.inspection) return null;
+    const s2 = state.scenarioTwo;
+    const terrain = state.view ? state.view.terrain : null;
+    const parts = [
+      el('p', { class: 'small-note s2-disclosure', 'data-s2-disclosure': '' },
+        'Made-up woodland, not a surveyed Irish site.'),
+    ];
+    if (!s2) {
+      parts.push(el('p', { class: 'small-note', role: 'status', 'data-s2-loading': '' },
+        state.scenarioTwoError || 'Reading Scenario 2 site and hillside data…'));
+    } else {
+      const ground = s2.ground;
+      if (ground) {
+        const elevRange = terrain && Number.isFinite(terrain.minM) && Number.isFinite(terrain.maxM)
+          ? fixed(terrain.minM, 1) + '–' + fixed(terrain.maxM, 1) + ' m (' + fixed(ground.reliefM, 1) + ' m relief)'
+          : fixed(ground.reliefM, 1) + ' m relief';
+        const contourText = terrain && Number.isFinite(terrain.contourIntervalM)
+          ? fixed(terrain.contourIntervalM, 1).replace(/\.0$/, '') + ' m minor' +
+            (Number.isFinite(terrain.majorIntervalM) ? ' / ' + fixed(terrain.majorIntervalM, 1).replace(/\.0$/, '') + ' m major' : '') +
+            ' · toggle with Contours on the map bar'
+          : 'Toggle with Contours on the map bar';
+        parts.push(el('dl', { class: 'pairs s2-ground-facts', 'data-s2-ground': '' },
+          pair('Ground', ground.label, 'wide'),
+          pair('Elevation', elevRange, 'wide'),
+          pair('Contours', contourText, 'wide')));
+      } else {
+        parts.push(el('p', { class: 'small-note', 'data-s2-ground': 'flat' },
+          'Flat ground (Scenario 2 version ' + s2.version + '). No hillside contours or slope ecology.'));
+      }
+
+      if (Array.isArray(s2.species) && s2.species.length > 0) {
+        const hasSite = s2.species.some((sp) => Boolean(sp.site));
+        const headers = hasSite ? ['Species', 'Living', 'Elev.', 'Slope', 'Exp.', 'Dry / Wet'] : ['Species', 'Living'];
+        const rows = s2.species.map((sp) => {
+          const base = [sp.label, sp.livingStems + ' (' + fixed(sp.livingPercent, 1) + '%)'];
+          if (!hasSite) return base;
+          const site = sp.site;
+          if (!site) return [...base, '–', '–', '–', '–'];
+          return [
+            ...base,
+            fixed(site.meanHeightM, 1) + ' m',
+            fixed(site.meanSlopePercent, 1) + '%',
+            signedNumber(site.meanExposure, 2),
+            fixed(site.dryPercent, 0) + '% / ' + fixed(site.wetPercent, 0) + '%',
+          ];
+        });
+        parts.push(el('div', { class: 's2-subblock', 'data-s2-species': '' },
+          el('h4', { class: 's2-subheading' }, 'Species on the slope'),
+          el('div', { class: 's2-table-wrap' },
+            table('Scenario 2 species and starting ground readings', headers, rows)),
+          hasSite ? el('p', { class: 'small-note' }, 'Exposure runs from −1 (sheltered) to +1 (exposed). Use Inspect Cell for any 2.5 m spot.') : null));
+      }
+
+      if (Array.isArray(s2.creationRacks) && s2.creationRacks.length > 0) {
+        parts.push(el('div', { class: 's2-subblock', 'data-s2-creation-racks': String(s2.creationRacks.length) },
+          el('h4', { class: 's2-subheading' }, 'Starting extraction racks'),
+          el('ul', { class: 's2-rack-list' }, ...s2.creationRacks.map((r) => {
+            const a = r.access;
+            const going = goingBreakdown(a);
+            return el('li', null,
+              el('strong', null, fixed(r.centreXM, 1).replace(/\.0$/, '') + ' m from west edge'),
+              ' (' + fixed(r.widthM, 1).replace(/\.0$/, '') + ' m wide) · ',
+              a ? el('span', { 'data-s2-rack-access': a.class || '' }, a.label || a.class) : 'Access not recorded',
+              a && Number.isFinite(a.steepestAlongPercent) && Number.isFinite(a.steepestAcrossPercent)
+                ? el('span', { class: 'small-note s2-rack-meta' },
+                  'Steepest ' + fixed(a.steepestAlongPercent, 1) + '% along / ' + fixed(a.steepestAcrossPercent, 1) + '% across' +
+                  (going ? ' · ' + going : ''))
+                : null,
+              a && a.advice ? el('span', { class: 'small-note s2-rack-meta' }, a.advice) : null);
+          }))));
+      }
+
+      if (s2.systems) {
+        const sys = s2.systems;
+        const onOff = (flag) => (flag ? 'On' : 'Off');
+        parts.push(el('details', { class: 'more s2-systems-details', 'data-s2-systems': '' },
+          el('summary', null, 'Scenario 2 active systems'),
+          el('dl', { class: 'pairs s2-systems-facts' },
+            pair('Money', onOff(sys.economyEnabled)),
+            pair('Standing deadwood', onOff(sys.standingDeadwood)),
+            pair('Old-age death', onOff(sys.oldAgeDeath)),
+            pair('Jay acorn dispersal', onOff(sys.jayAcornDispersal)),
+            pair('Browse pressure', fixed(sys.backgroundBrowsePressure, 2)),
+            pair('Storms', stormModelLabel(sys.stormModel)),
+            pair('Terrain ecology', onOff(sys.terrainEcology)))));
+      }
+    }
+
+    const lessonsBtn = el('button', { type: 'button', id: 's2-open-lessons', class: 'secondary small' }, 'Open Scenario 2 lessons');
+    lessonsBtn.addEventListener('click', () => {
+      showPane('learn');
+      byId('learn-heading')?.focus();
+    });
+    parts.push(el('p', { class: 's2-lessons-row' }, lessonsBtn));
+    return el('section', { class: 'rack-block s2-site-block', 'data-scenario-two-site': 'true' },
+      el('h3', null, 'Scenario 2 · Hillside & site'),
+      ...parts);
+  }
+
   export function renderRack() {
     const area = overviewArea(state.activeRackId);
     if (!area) return;
@@ -450,6 +574,7 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
       'aria-pressed': String(a.areaId === area.areaId), 'aria-label': rackName(a.areaId)
     }, i + 1)));
     const block = (name, ...children) => el('section', { class: 'rack-block' }, el('h3', null, name), ...children);
+    const s2Block = scenarioTwoSiteBlock();
     byId('rack-readings').replaceChildren(
       block('Inventory', pairTiles(tile('Living stems', stand.livingCount ?? missing),
         tile('Stems/ha', reading(stand.stemsPerHa, 0))),
@@ -457,7 +582,8 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
       block('Stand condition', pairTiles(tile('Basal area · m²/ha', reading(stand.basalAreaM2PerHa, 1)),
         tile('Mean DBH', reading(stand.quadraticMeanDbhCm, 1, ' cm'))), crownSpace(area)),
       block('Marked trees', pairTiles(tile('Crop', area.cropTreeIds?.length ?? missing),
-        tile('Habitat', area.habitatTreeIds?.length ?? missing))));
+        tile('Habitat', area.habitatTreeIds?.length ?? missing))),
+      ...(s2Block ? [s2Block] : []));
   }
 
   // Extend is a separate inspector pane. A full preview supplies the cards, including excluded racks.

@@ -11,18 +11,17 @@ import { el, svg } from '../dom.js';
 import { LESSON as LESSON_CONTROLS } from './lessons/controls.js';
 import { LESSON as STAGE_1, STAGE_2 } from './lessons/01-reading-releasing.js';
 import { LESSON as STAGE_3, STAGE_4, STAGE_5 } from './lessons/02-next-generation.js';
-import { LESSON as LESSON_TIMBER_HABITAT } from './lessons/03-timber-habitat.js';
+import { S2_HILLSIDE_GROUND, S2_MIXED_SPECIES, S2_TIMBER_QUOTES_EXTEND } from './lessons/03-timber-habitat.js';
 import { LESSON as SCENARIO_3_OUTLINE } from './lessons/04-whole-woodland.js';
 
-// The controls fast path, the five Scenario 1 stages in order, then the cards of the later scenarios. The runner supplies the current
-// review requirement for Stage 4.
-export const LESSONS = Object.freeze([LESSON_CONTROLS, STAGE_1, STAGE_2, STAGE_3, STAGE_4, STAGE_5, LESSON_TIMBER_HABITAT,
-  SCENARIO_3_OUTLINE]);
+// The controls fast path, the five Scenario 1 stages in order, the three Scenario 2 hillside lessons, then Scenario 3.
+export const LESSONS = Object.freeze([LESSON_CONTROLS, STAGE_1, STAGE_2, STAGE_3, STAGE_4, STAGE_5,
+  S2_HILLSIDE_GROUND, S2_MIXED_SPECIES, S2_TIMBER_QUOTES_EXTEND, SCENARIO_3_OUTLINE]);
 
 // The scenario ladder. Titles and notes are in CHROME.scenarios (keyed by scenarioId).
 export const SCENARIOS = Object.freeze([
   Object.freeze({ scenarioId: 'scenario-1', status: 'live' }),
-  Object.freeze({ scenarioId: 'scenario-2', status: 'planned' }),
+  Object.freeze({ scenarioId: 'scenario-2', status: 'live' }),
   Object.freeze({ scenarioId: 'scenario-3', status: 'planned' }),
 ]);
 
@@ -197,6 +196,8 @@ export const CHROME = Object.freeze({
   cannotCheck: 'This step cannot be checked right now.',
   starterNeeded: 'This lesson uses its own small starter woodland. Your current woodland is a different one.',
   createStarter: 'Create the starter woodland',
+  scenarioTwoStarterNeeded: 'This lesson uses the Scenario 2 hillside woodland. Your current woodland is a different one.',
+  openScenarioTwoStarter: 'Open Scenario 2 hillside',
   pauseLesson: 'Pause this lesson',
   showAll: 'Show all controls',
   simplifyAgain: 'Simplify again',
@@ -207,7 +208,8 @@ export const CHROME = Object.freeze({
   scenarios: Object.freeze({
     'scenario-1': Object.freeze({ title: 'Scenario 1: Inherited Sitka Plantation',
       note: 'Five stages over 50 years on a small two-rack Sitka spruce plot. Pure forestry. Start any stage at any time.' }),
-    'scenario-2': Object.freeze({ title: 'Scenario 2: Working Mixed Forest', note: 'Planned—not available yet.' }),
+    'scenario-2': Object.freeze({ title: 'Scenario 2: Working Mixed Forest',
+      note: 'Three lessons on a made-up 0.48 ha hillside mixed woodland (Sitka spruce, Scots pine, sessile oak, European beech) with contours, extraction racks and money. Start any lesson at any time.' }),
     'scenario-3': Object.freeze({ title: 'Scenario 3: New Farm Woodland', note: 'Planned—not available yet.' }),
   }),
   statusAvailable: 'Available',
