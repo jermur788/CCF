@@ -23,9 +23,11 @@ internal static class ScenarioTwoHillsideSaveTests
 
     // Every byte of the save except the clock, session IDs and the checksum over them. A reload starts a new session, and a
     // finished plan keeps the ID of the session that made it ("<session>:ma-plan:37"), so those IDs are masked too.
-    internal static string Text(MultiAreaContinuation c)
+    internal static string Text(MultiAreaContinuation c) => Text(Save(c), c);
+
+    internal static string Text(byte[] save, MultiAreaContinuation c)
     {
-        string json = Encoding.UTF8.GetString(Save(c));
+        string json = Encoding.UTF8.GetString(save);
         json = json[..json.LastIndexOf(",\"checksum\":{", StringComparison.Ordinal)].Replace(c.ReadView().SessionId, "SID", StringComparison.Ordinal);
         json = InPlanOrder(Regex.Replace(json, "\"[0-9a-f]{32}:ma-plan:", "\"SID:ma-plan:"));
         return Regex.Replace(json, "\"savedUtc\":\"[^\"]*\"", "\"savedUtc\":\"T\"");

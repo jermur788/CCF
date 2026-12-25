@@ -101,5 +101,118 @@ internal static class ScenarioTwoHillsideMixedSaveTests
             var removed = Load(Remove(TwoRacks.Value.Year10, SaveV3Format.JayWindstormsBlockKey));
             Same(Text(without), Text(removed), "year 10");
         });
+
+        T.Add("S2-HILL-M5 refuse: a removed jay block, once there are oak seedlings only jays could have planted", () =>
+        {
+            // With oak woodland nearby, jays bring acorns in year 8, when no oak in this wood is old enough to bear any.
+            var c = ForestMakerGenerator.CreateSession(WorkingMixedForestHillsidePreset.Recipe with
+            {
+                JayWindstorms = WorkingMixedForestPreset.JayOptions with { NearbyOakWoodland = true },
+            }, MultiAreaModelSelection.Phase2WithEconomy, deadwoodModel: DeadwoodModelVersion.SnagDecayV1).Session;
+            Years(c, 8);
+            Refused(Remove(Save(c), SaveV3Format.JayWindstormsBlockKey), "only jays could have planted");
+        });
+
+        T.Add("S2-HILL-M6 refuse: storm records from before a felling, a storm or a salvage, or none after a storm", () =>
+        {
+            const string key = SaveV3Format.JayWindstormsBlockKey;
+            var (_, c) = WorkingMixedForestHillsidePreset.CreateSession(StormModelVersion.WindthrowV1);
+            var start = Save(c);
+            CutRack(c, 6);
+            var cut = Save(c);
+            Refused(Swap(cut, key, start), "opening for every tree felled this year");
+            Years(c, 33);
+            var storm = Save(c);
+            T.RefusesAny(() => Load(Remove(storm, key)));
+            T.RefusesAny(() => Load(Swap(storm, key, start)));
+            T.RefusesAny(() => Load(Swap(storm, key, cut)));
+            c.SetSalvage(Fence(c), ScenarioTwoHillsideIntactSaveTests.FallenByStorm(c)[0], SalvageChoice.SellAndExtract);
+            Execute(c);
+            T.RefusesAny(() => Load(Swap(Save(c), key, storm)));
+
+            // Without the deadwood records, only the payment shows that the stem was taken out.
+            c = ScenarioTwoHillsideIntactSaveTests.Launch(StormModelVersion.WindthrowV1, deadwood: false);
+            Years(c, 33);
+            storm = Save(c);
+            c.SetSalvage(Fence(c), ScenarioTwoHillsideIntactSaveTests.FallenByStorm(c)[0], SalvageChoice.SellAndExtract);
+            Execute(c);
+            Refused(Swap(Save(c), key, storm), "every salvaged stem");
+        });
+
+        T.Add("S2-HILL-M7 refuse: Scots pine, birch, alder or deer browse records from another moment than the planting", () =>
+        {
+            var c = WorkingMixedForestHillsidePreset.CreateSession().Session;
+            var start = Save(c);
+            ScenarioTwoHillsideIntactSaveTests.Plant(c, ScenarioTwoHillsideIntactSaveTests.AllSpecies);
+            Execute(c);
+            var planted = Save(c);
+            Refused(Swap(planted, SaveV3Format.ScotsPineBlockKey, start), "every planted tree");
+            T.RefusesAny(() => Load(Swap(start, SaveV3Format.ScotsPineBlockKey, planted)));
+
+            // Enough young trees that deer browse some of them every year.
+            for (int i = 0; i < 4; i++) ScenarioTwoHillsideIntactSaveTests.Plant(c, ScenarioTwoHillsideIntactSaveTests.AllSpecies);
+            Execute(c);
+            Years(c, 1);
+            var before = Save(c);
+            Years(c, 1);
+            var after = Save(c);
+            Refused(Swap(after, SaveV3Format.StemFormDamageBlockKey, before), "deer browse history");
+            Refused(Remove(after, SaveV3Format.StemFormDamageBlockKey), "deer browse history");
+
+            // Natural Scots pine seedlings after a thinning.
+            c = WorkingMixedForestHillsidePreset.CreateSession().Session;
+            CutRack(c, 6);
+            Stage(c);
+            Execute(c);
+            Years(c, 4);
+            before = Save(c);
+            Years(c, 1);
+            after = Save(c);
+            Refused(Swap(after, SaveV3Format.StemFormDamageBlockKey, before), "each natural recruit");
+            Refused(Remove(after, SaveV3Format.StemFormDamageBlockKey), "each natural recruit");
+
+            // Birch and alder only, so no other species' records can give the change away.
+            c = WorkingMixedForestHillsidePreset.CreateSession().Session;
+            ScenarioTwoHillsideIntactSaveTests.Plant(c, new[] { BirchAlderLive.BirchSpeciesId, BirchAlderLive.AlderSpeciesId });
+            Execute(c);
+            Refused(Remove(Save(c), SaveV3Format.BirchAlderBlockKey), "every planted tree");
+            Years(c, 3);
+            var older = Save(c);
+            Years(c, 1);
+            var later = Save(c);
+            T.RefusesAny(() => Load(Swap(later, SaveV3Format.BirchAlderBlockKey, older)));
+            Refused(Remove(later, SaveV3Format.BirchAlderBlockKey), "every planted tree");
+        });
+
+        T.Add("S2-HILL-M8 refuse: missing soil, older or missing standing deadwood, and pine deadwood without its pine", () =>
+        {
+            var (start, _, year9, year10) = TwoRacks.Value;
+            Missing(Remove(year10, SaveV3Format.SiteMoistureBlockKey));
+            T.RefusesAny(() => Load(Remove(year10, SaveV3Format.DeadwoodLifecycleBlockKey)));
+            T.RefusesAny(() => Load(Swap(year10, SaveV3Format.DeadwoodLifecycleBlockKey, start)));
+            T.RefusesAny(() => Load(Swap(year10, SaveV3Format.DeadwoodLifecycleBlockKey, year9)));
+
+            // Without the deadwood records, only the species can give it away.
+            var c = ScenarioTwoHillsideIntactSaveTests.Launch(StormModelVersion.StormFree, deadwood: false);
+            start = Save(c);
+            var species = c.ReadPhase2View().TreeSpecies;
+            var (rack, pine) = c.ReadView().Areas.SelectMany(a => a.Trees.Select(t => (a.AreaId, t.TreeId)))
+                .First(t => species.GetValueOrDefault(t.TreeId) == Pine);
+            c.AddPending(Fence(c), rack, pine, "Thinning");
+            c.SetFellingDisposition(Fence(c), rack, pine, FellingDisposition.LeaveAsDeadwood);
+            Execute(c);
+            Refused(Swap(Save(c), SaveV3Format.ScotsPineBlockKey, start), "dead stems");
+        });
+
+        T.Add("S2-HILL-M9: other woodlands still load exactly what they loaded before, even older money records", () =>
+        {
+            var c = WorkingMixedForestPreset.CreateSession().Session;
+            var start = Save(c);
+            CutRack(c, 20);
+            Years(c, 1);
+            var loaded = Load(Swap(Save(c), SaveV3Format.EconomyBlockKey, start));
+            T.Eq(0, loaded.ReadEconomyView().Settlements.Count, "the known gap outside the hillside woodland, unchanged");
+            T.Eq(1, loaded.ReadView().Events.Count, "its finished work is still there");
+        });
     }
 }
