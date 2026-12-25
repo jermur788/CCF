@@ -416,6 +416,7 @@ internal static class SaveV3Codec
         }
 
         RequireSiteLayout(decodedBlocks, genesisRecipe, restoredBase.SiteMoisture);
+        RequireScenarioGround(genesisRecipe);
         var envelope = new SaveV3Envelope(innerDecoded.Envelope.Header, innerDecoded.Envelope.State, decodedBlocks);
         return new SaveV3Decoded(envelope, genesisRecipe, storedChecksum, bytes.Length, builtInStand);
     }
@@ -486,6 +487,18 @@ internal static class SaveV3Codec
         root.Phase2 is not { } phase2 || draft is null
             ? root
             : root with { Phase2 = phase2 with { ApprovedOrders = draft.Planting } };
+
+    // The recipe is read before its terrain block, so the pair is checked once both are here: Scenario 2 version 2 never loads
+    // as flat ground or on another shape, and no other woodland can carry its hillside.
+    private static void RequireScenarioGround(ForestMakerGenesisState? genesis)
+    {
+        if (genesis is null) return;
+        bool hillside = ScenarioTwo.IsHillside(genesis.Recipe);
+        if (hillside && genesis.Recipe.Terrain is null)
+            throw new P1Refusal("SaveRequiredBlockMissing", "terrain is required by the saved Scenario 2 hillside woodland");
+        if (genesis.Recipe.Terrain is { } terrain && terrain.IsScenarioTwoHillside != hillside)
+            throw new P1Refusal("SaveInconsistent", "the saved ground does not belong to the saved woodland");
+    }
 
     private static void RequireSiteLayout(IReadOnlyDictionary<string, SaveV3Block> blocks,
         ForestMakerGenesisState? genesis, SiteMoistureSetting? site)

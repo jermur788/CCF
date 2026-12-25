@@ -708,7 +708,7 @@ internal static class CalibrationExplainer
     /// </summary>
     internal static IReadOnlyList<string> DisplayOvershadowers(CalibrationEvaluation eval, string id)
     {
-        if (eval.View.Experiment.ExperimentId != WorkingMixedForestPreset.ExperimentId) return Array.Empty<string>();
+        if (!ScenarioTwo.IsExperiment(eval.View.Experiment.ExperimentId)) return Array.Empty<string>();
         var tree = eval.Living[id];
         return eval.Raw.Trees.Where(r => r.TreeId != id && r.Quality != TimberQualityClass.ClassC &&
                 r.DefectNote == DefectNotes.StraightBole && !r.IsHabitatCandidate && !r.IsHabitatTree)

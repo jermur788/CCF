@@ -3,7 +3,8 @@ using System.Runtime.CompilerServices;
 namespace SitkaP1.Core;
 
 /// <summary>
-/// Deterministic spatial-pocket species layout for <see cref="WorkingMixedForestPreset"/>.
+/// Deterministic spatial-pocket species layout for <see cref="WorkingMixedForestPreset"/> and its hillside version
+/// <see cref="WorkingMixedForestHillsidePreset"/>, which differs only in its smaller Scots pine quota.
 /// <para>
 /// The stand is divided into a mosaic of 5 m x 5 m patches. Each minority species gets three pockets; each pocket starts from a
 /// seeded patch and grows one neighbouring patch at a time (round robin, nearest-to-seed first with a small seeded tie-break,
@@ -117,7 +118,7 @@ internal static class WorkingMixedForestPockets
         int SeedColumnIn(int start, int length, int band, int salt) =>
             start + (length <= 2 ? 0 : 1 + (int)(Key(recipe.Seed, SeedPlacementSalt, band, salt + 1_000) % (ulong)(length - 2)));
 
-        int pineQuota = Share(patchCount, ScotsPinePercent);
+        int pineQuota = Share(patchCount, ScenarioTwo.IsHillside(recipe) ? WorkingMixedForestHillsidePreset.ScotsPinePatchPercent : ScotsPinePercent);
         int oakQuota = Share(patchCount, OakPercent);
         int beechQuota = Share(patchCount, BeechPercent);
 

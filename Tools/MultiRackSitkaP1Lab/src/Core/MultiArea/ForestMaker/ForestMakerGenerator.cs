@@ -288,6 +288,9 @@ internal static class ForestMakerGenerator
         var sessionRecipe = Year0RackClearance.AppliesTo(recipe) && !recipe.ClearYear0RackCorridor
             ? recipe with { ClearYear0RackCorridor = true }
             : recipe;
+        // Scenario 2 version 2 always stands on its own hillside, however it was started.
+        if (ScenarioTwo.IsHillside(sessionRecipe) && sessionRecipe.Terrain is null)
+            sessionRecipe = sessionRecipe with { Terrain = WoodlandTerrainChoice.ScenarioTwoGround };
         var generated = Generate(sessionRecipe);
         var selected = models ?? MultiAreaModelSelection.Phase2;
         var session = new MultiAreaContinuation(
@@ -320,7 +323,7 @@ internal static class ForestMakerGenerator
     {
         ArgumentNullException.ThrowIfNull(recipe);
         // Scenario 2 fixes its own browse pressure the same way, so a restored save always agrees with the live session.
-        if (string.Equals(recipe.PresetId, WorkingMixedForestPreset.PresetId, StringComparison.Ordinal))
+        if (ScenarioTwo.IsPreset(recipe.PresetId))
             return (stage5 ?? Stage5Options.Default) with { BackgroundBrowsePressure = WorkingMixedForestPreset.BackgroundBrowsePressure };
         if (recipe.CustomWoodland is not { } custom)
             return stage5;

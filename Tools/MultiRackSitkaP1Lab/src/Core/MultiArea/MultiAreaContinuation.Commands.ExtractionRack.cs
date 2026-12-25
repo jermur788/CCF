@@ -62,7 +62,7 @@ internal sealed partial class MultiAreaContinuation
             throw new P1Refusal("RackRequiresEmptyPlan", "finish or cancel existing work before pricing a new rack");
         if (root.GenesisRecipe?.Recipe is not { CustomWoodland: null } recipe)
             throw new P1Refusal("RackRequiresRectangle", "this cut needs a rectangular Forest Maker block");
-        if (recipe.ClearYear0RackCorridor || recipe.ClearExtractionRackCorridors)
+        if (!AllowsRackCuts(recipe))
             throw new P1Refusal("RackAlreadyCleared", "the block already has extraction racks at creation");
         if (widthM != CorridorKindRules.ExtractionRackDefaultWidthM)
             throw new P1Refusal("RackWidthInvalid", "the extraction rack must be 4.0 m wide");
@@ -70,7 +70,9 @@ internal sealed partial class MultiAreaContinuation
             throw new P1Refusal("RackOutsideBlock", "the entire 4.0 m strip must fit inside the block");
 
         // Gameplay calibration: retain the builder's minimum between cuts. The recommended band remains advisory.
-        double? nearest = ExecutedRacks(root).Select(r => (double?)Math.Abs(r.CentreXM - centreXM)).Min();
+        // Racks cleared at creation count exactly like racks the player has cut.
+        double? nearest = CreationRackCentresM(recipe).Concat(ExecutedRacks(root).Select(r => r.CentreXM))
+            .Select(x => (double?)Math.Abs(x - centreXM)).Min();
         if (nearest < Year0RackClearance.Demo1MinManagementRackWidthM)
             throw new P1Refusal("RackSpacingTooClose", "leave at least 14 m between extraction rack centres");
 
@@ -113,10 +115,15 @@ internal sealed partial class MultiAreaContinuation
     private static string RackReason(double x, int count) =>
         FormattableString.Invariant($"{RackPrefix}{x:R} m ({count} stems)");
 
+    // A woodland created with cleared racks takes no more, except Scenario 2 version 2, whose creation racks take part in the
+    // spacing rule instead.
+    private static bool AllowsRackCuts(ForestMakerRecipe recipe) =>
+        !recipe.ClearYear0RackCorridor && (!recipe.ClearExtractionRackCorridors || ScenarioTwo.IsHillside(recipe));
+
     private static IEnumerable<ExecutedExtractionRack> ExecutedRacks(MultiAreaRoot current)
     {
-        if (current.GenesisRecipe?.Recipe is not { CustomWoodland: null, ClearYear0RackCorridor: false,
-                ClearExtractionRackCorridors: false } recipe || current.Economy is null) yield break;
+        if (current.GenesisRecipe?.Recipe is not { CustomWoodland: null } recipe || !AllowsRackCuts(recipe) ||
+            current.Economy is null) yield break;
 
         // The note alone is insufficient. Verify against the actual executed trees, which remain
         // in the roster after felling. In particular, never infer a cut just from a gap in the stand.

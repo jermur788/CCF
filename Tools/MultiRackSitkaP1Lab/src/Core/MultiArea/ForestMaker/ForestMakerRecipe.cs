@@ -141,7 +141,7 @@ internal sealed record ForestMakerRecipe(
     /// <summary>
     /// Persisted rectangular woodland opt-in: leave a 4.0 m Year-0 extraction corridor without stems on every shared boundary between two
     /// adjacent racks (<see cref="Year0RackClearance.LayoutFor"/>). A gameplay and management representation of
-    /// extraction racks, not an ecological claim. Valid for eligible custom rectangles and
+    /// extraction racks, not an ecological claim. Valid for eligible custom rectangles, Scenario 2 version 2 and
     /// Demo 1 rectangular recipes; <see cref="Demo1RectangularWoodland.CreateRecipe"/> sets it for every new recipe. False on
     /// every existing recipe, including a Demo 1 recipe saved before the opt-in existed, so their canonical bytes, hashes and
     /// regenerated genesis are unchanged. The canonical key appears only when true.
@@ -221,9 +221,16 @@ internal sealed record ForestMakerRecipe(
             throw new P1Refusal("ForestMakerRackClearanceInvalid",
                 "clearYear0RackCorridor is only valid on the exact Scenario 1 tutorial starter recipe");
 
-        if (ClearExtractionRackCorridors && !RectangularBoundaryCellOwnership && !CanClearCustomRacks)
+        if (ClearExtractionRackCorridors && !RectangularBoundaryCellOwnership && !CanClearCustomRacks && !ScenarioTwo.IsHillside(this))
             throw new P1Refusal("ForestMakerRackClearanceInvalid",
                 "cleared extraction racks require an eligible rectangular woodland");
+
+        // Scenario 2's hillside belongs to its version 2 recipe and to no other woodland, and that recipe takes no other ground.
+        // A recipe on its own has no ground yet; a new session adds it and a save must bring it (RequireScenarioGround).
+        if (Terrain is not null && Terrain.IsScenarioTwoHillside != ScenarioTwo.IsHillside(this))
+            throw new P1Refusal("TerrainInvalid", ScenarioTwo.IsHillside(this)
+                ? "Scenario 2 keeps its own hillside; choose a custom woodland for another ground shape"
+                : "the Scenario 2 hillside belongs only to Scenario 2");
 
         if (CustomWoodland is { } custom)
         {
@@ -290,7 +297,7 @@ internal sealed record ForestMakerRecipe(
 
         // The Scenario 2 pocket layout is designed for its own stand, so the mix is never offered as a custom recipe.
         if (SpeciesMix == ForestMakerSpeciesMix.WorkingMixedForest &&
-            !string.Equals(PresetId, WorkingMixedForestPreset.PresetId, StringComparison.Ordinal))
+            !ScenarioTwo.IsPreset(PresetId))
             throw new P1Refusal("ForestMakerSpeciesMixInvalid",
                 "the WorkingMixedForest species mix is only available as preset " + WorkingMixedForestPreset.PresetId);
 
@@ -689,8 +696,8 @@ internal static class ForestMakerPresets
         WetValleyBirchAlder064,
     });
 
-    // Scenario 2 (working-mixed-forest-v1) is registered for lookup, validation and save/restore, but is deliberately not in
-    // All: All feeds the New Woodland dialog, which gains the scenario in a later UI task.
+    // Scenario 2 (working-mixed-forest-v1 and -v2) is registered for lookup, validation and save/restore, but is deliberately
+    // not in All: All feeds the New Woodland dialog's list, which offers the scenario separately.
     internal static ForestMakerRecipe? FindByPresetId(string? presetId) => presetId switch
     {
         PrimaryPresetId => SitkaEdgeBroadleaves064,
@@ -698,6 +705,7 @@ internal static class ForestMakerPresets
         ScotsPineTwoZonePresetId => ScotsPineTwoZone064,
         WetValleyBirchAlderPresetId => WetValleyBirchAlder064,
         WorkingMixedForestPreset.PresetId => WorkingMixedForestPreset.Recipe,
+        WorkingMixedForestHillsidePreset.PresetId => WorkingMixedForestHillsidePreset.Recipe,
         WorkingMixedForestPreset.ThreeSpeciesId => WorkingMixedForestPreset.ThreeSpeciesRecipe,
         _ => null,
     };
@@ -712,6 +720,7 @@ internal static class ForestMakerPresets
         ScotsPineTwoZonePresetId => ScotsPineTwoZoneExperimentId,
         WetValleyBirchAlderPresetId => WetValleyBirchAlderExperimentId,
         WorkingMixedForestPreset.PresetId => WorkingMixedForestPreset.ExperimentId,
+        WorkingMixedForestHillsidePreset.PresetId => WorkingMixedForestHillsidePreset.ExperimentId,
         WorkingMixedForestPreset.ThreeSpeciesId => WorkingMixedForestPreset.ThreeSpeciesExperimentId,
         null => "mad-fm-custom-" + recipeHash[..16],
         _ => throw new P1Refusal("ForestMakerPresetUnknown", "unknown forest-maker presetId: " + recipe.PresetId),
@@ -724,6 +733,7 @@ internal static class ForestMakerPresets
         ScotsPineTwoZonePresetId => ScotsPineTwoZoneBadge,
         WetValleyBirchAlderPresetId => WetValleyBirchAlderBadge,
         WorkingMixedForestPreset.PresetId => WorkingMixedForestPreset.Badge,
+        WorkingMixedForestHillsidePreset.PresetId => WorkingMixedForestHillsidePreset.Badge,
         WorkingMixedForestPreset.ThreeSpeciesId => WorkingMixedForestPreset.ThreeSpeciesBadge,
         null => string.Create(CultureInfo.InvariantCulture,
             $"Forest maker \u2014 {totalAreaHa:0.00} ha, {recipe.LaneCount} lanes, {MixBadgeLabel(recipe)} (synthetic, not a surveyed Irish forecast)"),

@@ -10,7 +10,7 @@ namespace SitkaP1.Core.Saves;
 /// <item>v1 <c>{"preset":"RollingHills","seed":123}</c>: display only. It loads, continues and saves again as v1 for ever.</item>
 /// <item>v2 <c>{"preset":"RollingHills","seed":123,"ecologyModel":1}</c>: terrain ecology, naming its model.</item>
 /// </list>
-/// Anything else (another version or model, an unknown or Flat preset, a seed out of range, an extra or missing key,
+/// Scenario 2's own hillside is a v2 block named <c>ScenarioTwoHillside</c>. Anything else (another version or model, an unknown or Flat preset, a seed out of range, an extra or missing key,
 /// another key order or spelling, or no recipe to attach it to) is refused and nothing is loaded.
 /// </summary>
 internal sealed class TerrainFeatureBlockCodec : IFeatureBlockCodec
@@ -66,12 +66,11 @@ internal sealed class TerrainFeatureBlockCodec : IFeatureBlockCodec
         WoodlandTerrainChoice choice;
         try
         {
-            var preset = WoodlandTerrainChoice.ParsePreset(wire);
             if (seed < WoodlandTerrainChoice.MinSeed || seed > WoodlandTerrainChoice.MaxSeed)
                 throw new P1Refusal("TerrainInvalid", "terrain seed is out of range");
             if (hasEcology && ecologyModel != (int)TerrainEcologyVersion.V1)
                 throw new P1Refusal("TerrainInvalid", "terrain ecology model " + ecologyModel + " is not supported by this build");
-            choice = new WoodlandTerrainChoice(preset, (int)seed, (TerrainEcologyVersion)ecologyModel).RequireValid();
+            choice = WoodlandTerrainChoice.FromSave(wire, (int)seed, (TerrainEcologyVersion)ecologyModel);
         }
         catch (P1Refusal refusal) when (refusal.Code == "TerrainInvalid")
         {
