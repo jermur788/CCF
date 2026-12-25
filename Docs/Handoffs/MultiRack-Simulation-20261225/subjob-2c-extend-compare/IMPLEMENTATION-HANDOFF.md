@@ -2,7 +2,9 @@
 
 - Branch: `feat/multi-2d-extend-fix-workplan-compare-20261225`, from `7dfd1cb8a09c736432d94473a9557249ea02a5af`
 - Tested code commit: `091dd31b926f43567090f513f4d46da15f512c4c`. The commit after it adds only this folder.
-- Not pushed, not merged, not reviewed.
+- Not pushed, not merged.
+- **Independently reviewed, then repaired once.** The review asked for changes. See [Repair 1](#repair-1), whose tested code commit
+  is `c9eb3e1e9b31c5d4c6c8f262d6cd65218dfda7e3`. Where the two differ, Repair 1 is right.
 
 ## In short
 
@@ -34,7 +36,7 @@ the details went out of sight. They are now brought back into view.
 - Inspect works in the angled view, Overhead and an orbited view, in and out of the tutorial, with the panel scrolled away or
   collapsed and reopened, and from single-rack focus. In a large woodland it loads the tree's rack first.
 - Choosing it again brings the map back to the tree. **Close** removes the details and the ring.
-- The source rack and the ticked racks stay as they were. Leaving Rack 2 out closes the inspection.
+- The source rack and the ticked racks stay as they were. Leaving Rack 2 out keeps the inspection open (changed in Repair 1).
 - After an edit elsewhere the proposal is read again and the same tree stays open. In the tutorial, Apply does not lock again
   (checked once by hand at 1280x720; not in the driver).
 - A refused `api/multi/competition` reading (409) in the middle changes none of this.
@@ -76,7 +78,7 @@ Under `Tools/MultiRackSitkaP1Lab/`:
 - `tests/extend-compare-20261225/`: new unit tests and browser driver
 - `tests/s1-tutorial-pacing-20261225/drive-pacing.mjs`, `tests/wave4-followup/drive-wave4-followup.mjs`: see below
 
-## Checks, all on `091dd31b`
+## Checks before the review, all on `091dd31b`
 
 | Check | Result |
 |---|---|
@@ -139,3 +141,91 @@ From `Tools/MultiRackSitkaP1Lab`, after the Release build and with `PLAYWRIGHT_M
 node --test tests/extend-compare-20261225/extend-compare.test.mjs
 node tests/extend-compare-20261225/drive-extend-compare.mjs <output dir> <1920|1280> <fault|guided|free|changes|many>
 ```
+
+## Repair 1
+
+Tested code commit: `c9eb3e1e9b31c5d4c6c8f262d6cd65218dfda7e3`. The commit after it changes only this folder.
+
+### The fault
+
+With Rack 2 unticked and nothing inspected yet, **Inspect R2-13** moved the map but showed no details and no ring. Ticking Rack 2
+again then found Apply unlocked, although the player had been shown nothing.
+
+The button and the details asked different questions. The button asked "does the panel suggest this tree?". The details and the ring
+asked "is this tree in a ticked rack?". The click counted as a look either way.
+
+### The fix
+
+`extendInspection` in `work-plan.js` now asks the button's question, so the button, the details and the ring always agree. The
+engine's first reading already covers every rack, ticked or not, so a player can look at a tree before deciding to tick its rack.
+No new request and no new figure are needed. A click counts as a look only when the details are shown.
+
+### Chosen behaviour
+
+- **Rack not ticked:** Inspect works. The details add "Rack 2 is not ticked, so Apply leaves this tree out."
+- **Unticking and ticking:** an open inspection stays open, so there is no hidden one to come back. A closed one stays closed.
+- **Unticking and ticking without a look:** Apply still waits, and the tutorial card still asks for the look.
+- **After a real look:** Apply stays unlocked while the panel stays open, even after Close. A new source, or leaving the tab, resets it.
+
+### The other states
+
+| State | Result |
+|---|---|
+| Rack unticked | **Was broken**, fixed |
+| Click landing after the woodland changed, before the page is redrawn | **Was broken**: it moved the map and counted as a look. Now it does neither |
+| Tree no longer suggested, Rack 1's felling removed, or the reading failed, and later suggested again | **Was broken**: the old inspection came back by itself. Now it is over |
+| Being read again, or failed with Try again showing | Button and details both work |
+| Woodland changed, not read yet | No button, no details, no ring |
+| Another source rack | No button and no old ring. Back on Rack 1, the look is asked for again |
+| Approved plan | Inspect works. Apply stays locked and says why |
+| Rack not loaded, five-rack woodland, other Habitat Trees | Works, ticked or not |
+| No stand view (no WebGL) | The details open and say "The map can't show it right now." |
+
+The tutorial cards for "inspect first", "Rack 2 unticked", "other source" and "nothing offered" were checked and stay correct. No
+tutorial file was changed.
+
+**Also changed:** when the first rack with felling is not Rack 1, Compare now ends "To use it, open the Extend tab and set Source
+sample to Rack 3."
+
+![Inspect with Rack 2 unticked](screenshots/7-inspect-while-unticked.jpg)
+
+### Checks, all on `c9eb3e1e`
+
+| Check | Result |
+|---|---|
+| Release build, SDK 8.0.133, full rebuild | 0 warnings, 0 errors |
+| Module graph | PASS: 55 modules, acyclic, 1 module script tag |
+| Same 48 unit files | 218 tests: 217 pass, 0 fail, 1 skipped |
+| Unit tests for this work | 20 of 20. On `63c9981a`, 6 of the 20 fail |
+
+| Browser route | 1280x720 | 1920x1080 |
+|---|---|---|
+| `drive-extend-compare` fault | 7/7 | 7/7 |
+| guided | 20/20 | 20/20 |
+| free | 32/32 | 32/32 |
+| changes | 17/17 | 17/17 |
+| many | 15/15 | 15/15 |
+| unticked (new) | 26/26 | 26/26 |
+| nomap (new) | 4/4 | 4/4 |
+| `drive-pacing` few | 50/50 | 50/50 |
+| nothing | 49/49 | 49/49 |
+| panel | 38/38 | 38/38 |
+| dropped | 51/51 | 51/51 |
+| old | 35/35 | not asked for |
+| `drive-wave4-followup` | 10/10 | 10/10 |
+| `unticked` on the reviewed build `63c9981a` | 8 pass, 8 fail | 9 pass, 7 fail |
+
+On the reviewed build the `unticked` route stops early, because the details it needs to close never open.
+
+No unexpected console, page or HTTP errors. `changes` causes one competition 409 on purpose and `wave4-followup` three Extend 409s.
+
+### Tests changed
+
+- Two of this job's own checks expected unticking to close the inspection. They now expect it to stay open.
+- After the tick box is used, the driver scrolls back to the details before checking them, because using the box scrolls the panel.
+
+### Not tested in Repair 1
+
+- The click-before-redraw case, the "no longer suggested" case and the "being read again" case are covered by unit tests only.
+- The drivers in "Drivers that do not pass", and the final-behaviour, save-continuity and flow-a drivers, were not run again.
+- Everything under "Not tested" above still applies.
