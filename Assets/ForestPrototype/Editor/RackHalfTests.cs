@@ -518,7 +518,7 @@ public sealed class RackHalfTests
             var guide = Guide(tutorial, rack);
             Assert.That(guide.Step, Is.EqualTo(RackStep.HalfCrop), $"after {done}");
             Assert.That(guide.Title, Does.EndWith($"{done}/6"));
-            Assert.That(guide.Checks[0], Does.Contain($"{done}/6").And.Contain("map needs 4"));
+            Assert.That(guide.Checks[0], Does.Contain($"{done}/6").And.Contain("no set number").And.Not.Contain("needs"));
             Assert.That(guide.Done[0], Is.False, "not ticked off before the whole half is");
             string line = RackWalkHud.ObjectiveLine(true, guide.Step, true, guide.Ready);
             foreach (var text in new[] { guide.Title, guide.Copy, line }) Assert.That(text, Does.Not.Contain("done").And.Not.Contain("finished"));
@@ -576,7 +576,7 @@ public sealed class RackHalfTests
         var guide = Guide(Oriented(), rack);
         Assert.That(guide.Step, Is.EqualTo(RackStep.HalfCrop));
         Assert.That(guide.Ready, Is.False);
-        Assert.That(guide.Copy, Does.Contain("no more Crop Candidates").And.Contain("needs 4").And.Contain("yourself"));
+        Assert.That(guide.Copy, Does.Contain("no more Crop Candidates").And.Contain("no set number").And.Not.Contain("needs").And.Contain("yourself"));
         rack.Release("X2");
         rack.Rivals["X2"] = new[] { "SR3" };
         rack.Mark("SR3", "PendingFell");
