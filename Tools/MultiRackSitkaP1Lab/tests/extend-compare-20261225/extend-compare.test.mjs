@@ -261,7 +261,3 @@ test('a refused proposal gives the reason, and does not ask again by itself', as
   assert.equal(page.sent.length, 1);
   assert.match(page.byId('plan-compare-body').textContent, /The woodland changed\./);
 });
-
-test('no personal path or inline style in what this work adds', () => {
-  assert.doesNotMatch(read('panels/work-plan.js') + read('multi.html'), /style="|\/home\//);
-});

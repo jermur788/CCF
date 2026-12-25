@@ -2937,6 +2937,7 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .extend-inspection-head button.small { min-height: 28px; min-width: 0; padding: .1rem .6rem; }
 .extend-inspection .extend-stat strong { font-size: 1.05rem; }
 .extend-inspection .extend-stats { margin: .45rem 0; }
+.extend-inspection .extend-stat { align-content: start; }
 .extend-inspection .extend-stat > * { grid-column: 1 / -1; }
 
 /* Work Plan "Compare with proposed": hidden until asked for (panels/work-plan.js renderPlanCompare). */
