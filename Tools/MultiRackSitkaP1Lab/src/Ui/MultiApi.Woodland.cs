@@ -225,12 +225,18 @@ internal sealed partial class PlayerApi
                         "the Demo 1 Woodland Builder creates pure-forestry woodlands: Money, soil moisture, jays, storms and deadwood stay off");
                 // Scenario 2 — Working Mixed Forest (Starting Menu): the engine preset with the scenario's own settings
                 // (Money on, standing deadwood and decay, jays, storm-free, its fixed site). The page sends no options for it.
-                if (choice == ScenarioTwoChoice && (request.EconomyEnabled || site is not null || natural != JayWindstormsOptions.Off
+                // Naming the hillside version (presetId working-mixed-forest-v2) also allows one choice: storms on or off.
+                bool hillside = string.Equals(request.PresetId, WorkingMixedForestHillsidePreset.PresetId, StringComparison.Ordinal);
+                var allowedOptions = hillside ? JayWindstormsOptions.Off with { StormModel = natural.StormModel } : JayWindstormsOptions.Off;
+                if (choice == ScenarioTwoChoice && (request.EconomyEnabled || site is not null || natural != allowedOptions
                     || request.StandingDeadwood))
-                    throw new P1Refusal("ScenarioTwoFixedSettings", "Scenario 2 starts with its own settings; send no woodland options");
+                    throw new P1Refusal("ScenarioTwoFixedSettings", hillside
+                        ? "Scenario 2 starts with its own settings; storms are the only choice"
+                        : "Scenario 2 starts with its own settings; send no woodland options");
                 var candidate = choice switch
                 {
-                    ScenarioTwoChoice => MultiSessionHost.BuildForestMaker(WorkingMixedForestPreset.RecipeWithFeatureSwitches,
+                    ScenarioTwoChoice => MultiSessionHost.BuildForestMaker(
+                        hillside ? WorkingMixedForestHillsidePreset.RecipeWithFeatureSwitches(natural.StormModel) : WorkingMixedForestPreset.RecipeWithFeatureSwitches,
                         economyEnabled: true, deadwoodModel: SitkaP1.Core.NaturalProcesses.Deadwood.DeadwoodModelVersion.SnagDecayV1),
                     "demo1" => MultiSessionHost.BuildForestMaker(
                         BuildDemo1Recipe(request.Demo1 ?? throw new P1Refusal("Demo1BuilderIncomplete",
@@ -308,6 +314,9 @@ internal sealed partial class PlayerApi
             startAgeYears, stemsPerHa, seed, mix, oakPct, beechPct);
         if (input.StartingStandVersion is int version)
             recipe = recipe with { StartingStandVersion = version, ClearYear0RackCorridor = true };
+        // The page's recipe has no field for cleared racks or this ground; both belong to the preset it names.
+        if (ScenarioTwo.IsHillside(recipe))
+            recipe = recipe with { ClearExtractionRackCorridors = true, Terrain = WoodlandTerrainChoice.ScenarioTwoGround };
         return ScenarioOneStand.ForFreshStart(recipe.RequireValid());
     }
 
