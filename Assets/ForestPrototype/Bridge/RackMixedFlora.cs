@@ -21,7 +21,7 @@ internal static class RackMixedFlora
     const float TreeCellM = 5.5f, FlowerCellM = 1.15f;
     // Gameplay calibration that guards the frame time and keeps the forest floor from becoming a garden.
     internal const int MostTrees = 9, MostFlowers = 220;
-    internal const float TreeLight = .1f, FlowerLight = .12f;
+    internal const float TreeLight = .16f, FlowerLight = .12f;
 
     // What stands round a place: the shares of broadleaves and of pine or birch among the living trees near it.
     internal static (float broadleaf, float upland, float mixed) Round(float x, float z, List<Trunk> trunks)
@@ -56,8 +56,8 @@ internal static class RackMixedFlora
                 if (light < TreeLight) continue;
                 var (broadleaf, upland, mixed) = Round(x, z, trunks);
                 if (mixed < LeastMixed) continue;
-                // Holly bears the most shade. Rowan stands with pine and birch, hazel with the other broadleaves.
-                var kind = light < .15f || pick < .22f ? Kind.Holly : upland > .3f && pick < .75f || broadleaf < .15f ? Kind.Rowan : Kind.Hazel;
+                // Some holly anywhere. Rowan stands with pine and birch, hazel with the other broadleaves.
+                var kind = pick < .28f ? Kind.Holly : upland > .3f && pick < .75f || broadleaf < .15f ? Kind.Rowan : Kind.Hazel;
                 float scale = Mathf.Lerp(.62f, .95f, size), reach = RackUndergrowthSites.Reach(kind) * scale;
                 // No branch reaches over the open strip. The bush stands in a gap, so that the trunks beside it and
                 // the paint on them stay in view.

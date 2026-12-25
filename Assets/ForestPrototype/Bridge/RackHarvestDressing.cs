@@ -86,14 +86,15 @@ internal static class RackHarvestDressing
     }
 
     // The delivered mat is a flat slab of litter with square ends, under loose branches and sprays. Sink it more
-    // towards its edge, along an uneven line, so that a low ragged heap shows instead of a rug.
-    internal const float HeapSink = .045f, EdgeSink = .17f;
+    // towards its edge, along an uneven line, so that a low ragged heap shows instead of a rug. The sprays sink
+    // less, and lie on the ground round the heap.
+    internal const float HeapSink = .02f, EdgeSink = .17f, SpraySink = .1f;
 
-    internal static float Sink(Mat mat, float along, float across)
+    internal static float Sink(Mat mat, float along, float across, bool spray)
     {
         float noise = Mathf.PerlinNoise(400 + mat.position.x * 3.1f + along * 1.7f, 400 + mat.position.y * 3.1f + across * 1.7f);
-        float inside = Mathf.Min(HalfLength - Mathf.Abs(along), HalfWidth - Mathf.Abs(across)) - .45f * noise;
-        return Mathf.Lerp(EdgeSink, HeapSink, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.02f, .42f, inside)));
+        float inside = Mathf.Min(HalfLength - Mathf.Abs(along), HalfWidth - Mathf.Abs(across)) - .35f * noise;
+        return Mathf.Lerp(spray ? SpraySink : EdgeSink, HeapSink, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.02f, .4f, inside)));
     }
 
     // One mesh for every mat, laid point by point over the drawn floor so that no end hangs in the air.
@@ -135,10 +136,13 @@ internal static class RackHarvestDressing
             source.GetTangents(fromTangents);
             source.GetUVs(0, fromUv);
             int first = points.Count;
+            var spray = new bool[from.Count];
+            source.GetTriangles(fromFaces, 1);
+            foreach (int index in fromFaces) spray[index] = true;
             var turn = Quaternion.Euler(0, mat.yaw, 0);
             for (int v = 0; v < from.Count; v++)
             {
-                var p = turn * (from[v] + Vector3.down * Sink(mat, from[v].x, from[v].z)) * mat.scale;
+                var p = turn * (from[v] + Vector3.down * Sink(mat, from[v].x, from[v].z, spray[v])) * mat.scale;
                 float x = mat.position.x + p.x, z = mat.position.y + p.z;
                 points.Add(new Vector3(x, relief.Height(x, z) + p.y - MatSink, z));
                 normals.Add(turn * fromNormals[v]);

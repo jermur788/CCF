@@ -318,11 +318,11 @@ public sealed class RackMixedWoodlandTests
         {
             var one = RackHarvestDressing.Build(new() { mat }, sources, wood.Relief);
             Assert.That(one.vertices.Count(p => p.y < wood.Relief.Height(p.x, p.z)), Is.GreaterThan(10));
-            Assert.That(one.vertices.Max(p => p.y - wood.Relief.Height(p.x, p.z)), Is.InRange(.03f, .15f), "a low heap");
+            Assert.That(one.vertices.Max(p => p.y - wood.Relief.Height(p.x, p.z)), Is.InRange(.04f, .16f), "a low heap");
             // The square ends and sides of the delivered slab are under the floor.
             var flat = sources[mat.second ? 1 : 0].bounds;
             foreach (var (along, across) in new[] { (flat.extents.x, 0f), (-flat.extents.x, 0), (0, flat.extents.z), (0, -flat.extents.z), (flat.extents.x, flat.extents.z) })
-                Assert.That(RackHarvestDressing.Sink(mat, along, across), Is.GreaterThan(.151f), "no rug edge");
+                Assert.That(RackHarvestDressing.Sink(mat, along, across, false), Is.GreaterThan(.151f), "no rug edge");
             Object.DestroyImmediate(one);
         }
         Assert.That(Mats(wood), Is.EqualTo(mats), "the same every time");
