@@ -12,7 +12,7 @@
 | T-05 | Rack access advice, no price change | DONE |
 | T-06 | `ccf-elevation-grid` v1 and read-only projections | DONE |
 | T-07 | Tests, including base-engine comparison | DONE |
-| T-08 | Independent review | TODO |
+| T-08 | Independent review | First review: NEEDS CHANGES. Repair 1 done; re-check TODO |
 | T-09 | Linux anchor run, browser drivers, Unity client | TODO, not possible in this session |
 
 Evidence: `Docs/Handoffs/MultiRack-Simulation-20261225/stage2-terrain-ecology/IMPLEMENTATION-HANDOFF.md`.

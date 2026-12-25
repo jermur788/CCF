@@ -1,7 +1,7 @@
 # Terrain Ecology V1
 
 - **Spec ID:** SPEC-multi-2d-terrain-ecology-V1
-- **Status:** IMPLEMENTED, awaiting independent review (Stage 2 of the four-stage 2D simulator job, 2026-12-25)
+- **Status:** IMPLEMENTED; repair 1 made after the first independent review, awaiting re-check (Stage 2 of the four-stage 2D simulator job, 2026-12-25)
 - **Owner:** Overall Manager
 - **Scope:** the shared .NET engine in `Tools/MultiRackSitkaP1Lab/src/Core`, plus read-only projection in `src/Ui/MultiApi*.cs`
 - **Decisions touched:** D-050 (StormModel 1), see section 5
@@ -53,7 +53,7 @@ The wetness ratio is upslope area per metre of contour divided by gradient (grad
 | Reading | Acts on | Rule ([Calibration]) | Does not act on |
 |---|---|---|---|
 | Water position | Soil-moisture class, then growth and establishment through the existing species table | One step at most (below) | Rack access class, price |
-| Exposure | Storm load on each tree | x 1.35 fully exposed, x 1 typical, x 0.75 fully sheltered | Chance, strength or direction of a storm |
+| Exposure | Storm load on each tree, and so that tree's chance of failing in a storm | x 1.35 fully exposed, x 1 typical, x 0.75 fully sheltered | Whether a storm comes, its strength or direction |
 | Exposure | Adult growth, through the existing site-productivity seam | down to x 0.90 fully exposed; no bonus for shelter | Seedlings and saplings |
 | Sun factor | Ground light for undergrowth, seedlings and planted saplings, limited to 0 to 1 | multiplied each simulated year | Adult growth, canopy light map, storm openness |
 | Slope and gathered water | Rack access advice (section 6) | | Trees, soil moisture, price |
@@ -90,7 +90,13 @@ The player's or preset's own choice is the starting point and is saved as they m
 | Ridges are windier than hollows; south-facing slopes get more direct sun in the northern hemisphere | General knowledge; no source was opened for this work |
 | The 60 / 600 limits, 20 m radius, 1.5 m and 0.25 m, +35 % / -25 %, -10 %, 40 / 60 light split, 50 degree sun, 55 % and all cross-slope limits, +15 % / +40 % cost | **[Calibration]**. Chosen so the presets read sensibly. Not measured, not Irish |
 
-**D-050.** StormModel 1 says the site factor is 1. It still is, except in a woodland whose saved terrain rules supply one (allowed range 0.5 to 2). The formula, probabilities and draws are unchanged, and a request that does not declare terrain is still refused. Owner of the open question: the Overall Manager may want this recorded in the decision log.
+**D-050 and storms.** D-050 fixes StormModel 1's site factor at 1. In a woodland whose saved terrain rules are V1, each tree instead gets a factor from its exposure.
+
+- *Unchanged:* whether a storm comes in a year, how its severity and direction are drawn, and, for the same trees, every random draw and its order.
+- *Changed:* each tree's own chance of failing in a storm that does come. The factor multiplies the tree's vulnerability V in the existing formula p = S x V / (1 + S x V). The same roll is then compared with a different chance.
+- *Request rules:* a storm request must say that its factors come from terrain; they may then be 0.5 to 2. Without that flag, every factor must be exactly 1. An unflagged request with factor 1 is valid and is the ordinary case; an unflagged request with any other factor is refused.
+
+**D-050 in the decision log has not been amended.** It asks for StormModel 2 or a separately approved persisted profile before a material recalibration. Terrain save block version 2 is such a persisted profile technically, but approving this combination and recording it there is the owner's decision.
 
 ## 6. Rack access
 
@@ -101,7 +107,7 @@ For a straight rack, every step of at most 2.5 m is judged by the slope **along*
 | Good | 20 % | 8 % | 0 % |
 | Slow | 40 % | 15 % | 15 % |
 | Difficult | 55 % | 25 % | 40 % |
-| SpecialistOnly | above | above | no figure given |
+| SpecialistOnly | above | above | no figure given; the player reads that specialist equipment *may* be needed |
 
 The harder of the two slopes decides, and gathered water makes it one class harder. The extra cost is averaged over the length from the class alone, so slope and wetness are not added again. **It is not charged:** the Work Plan price is the same as on flat ground, and the text says so.
 
@@ -164,7 +170,7 @@ Unknown versions, unknown models, a version 2 block without `ecologyModel` and a
 - AC-2 Level ground through the new path gives the identical year and the identical draws.
 - AC-3 On every hilly preset, high ground drains drier than low ground; south-facing ground is lighter than north-facing.
 - AC-4 Rack advice depends on slope and gathered water, and is the same for every soil-moisture choice.
-- AC-5 The contract in section 7 is pinned by tests for members, order, units, flat shortcut and size.
+- AC-5 The contract in section 7 is pinned by tests for values, members, order, units, flat shortcut and size, and on both read routes.
 - AC-6 No failure outside the known platform list, and every printed hash equals the base run.
 
 **Stop and return to the Manager** if flat identity would break, a frozen value would have to change, or a file outside the agreed list is needed.
