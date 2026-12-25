@@ -172,8 +172,8 @@ export const CHROME = Object.freeze({
   // Scenario 1, the two halves of Rack 1: what is marked so far (engine counts). There is no target and nothing is graded.
   halfCounts: (crops, withRival) => (crops ? 'In this half: ' + crops + (crops === 1 ? ' Crop Tree' : ' Crop Trees') + ', ' +
     withRival + ' with a rival to fell.' : 'You have no Crop Trees in this half yet.'),
-  halfNoRival: (count) => (count === 1 ? 'One Crop Tree has no rival to fell.' : count + ' Crop Trees have no rival to fell.') +
-    ' That is fine if the crown already has room.',
+  halfNoRival: (count) => (count === 1 ? 'One Crop Tree has no rival to fell. You can pick one or two.'
+    : count + ' Crop Trees have no rival to fell. You can pick one or two for each.'),
   halfHabitatGone: 'Your Habitat Tree is no longer protected. You can protect it again.',
   halfShowHabitat: 'Show my Habitat Tree',
   halfShowNoRival: (count) => (count === 1 ? 'Show it' : 'Show the first one'),

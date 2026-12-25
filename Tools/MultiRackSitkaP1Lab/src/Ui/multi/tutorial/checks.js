@@ -574,7 +574,7 @@ function rack1Habitat({ view }) {
 
 // What the player has marked so far in one half of Rack 1 (params.half). Counts for the card only: there is no target, and
 // no check reads them. The player's own finish button ends the half (runner.js onConfirmStep), whatever these figures say.
-// noRival lists the Crop Trees with no rival chosen to fell, which is a fair choice where a crown already has room.
+// noRival lists the Crop Trees with no rival chosen to fell. The card names them and enforces nothing.
 function halfFigures(snapshot, baseline, params) {
   const view = snapshot.view;
   const marks = rackMarks(view, 1);
