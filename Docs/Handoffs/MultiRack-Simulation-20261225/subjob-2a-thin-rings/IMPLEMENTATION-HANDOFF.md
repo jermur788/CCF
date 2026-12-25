@@ -108,7 +108,7 @@ The "all marks" pictures come from a test stand of eight trees, not from a saved
 My view as a player: crowns and stems are clear and rings plainly belong to one tree. Two weaker points:
 
 - Light green habitat rings on green leaves in the 2.5D view are harder to spot than before.
-- Some broadleaved crowns look a little smaller than their ring, because the leaves do not fill the engine crown radius all the way round. The ring follows the engine number.
+- Many crowns still look a little smaller than their ring. The tree models are scaled so that their longest branches reach the engine crown radius, which is where the ring is. The typical leaf edge sits further in: at 82 to 91% of that radius on the Sitka models and 60 to 87% on the oak models (measured from the model shapes; beech was not measured). The ring follows the engine number, as the task asked. If the owner wants rings to touch the leaves instead, that is a separate decision, because the ring would then no longer show the engine crown radius.
 
 ## Not tested
 
