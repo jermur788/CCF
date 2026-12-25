@@ -43,7 +43,7 @@ internal sealed partial class PlayerApi
         // Only new requests from the full builder opt in. Older clients and saves keep their original stand.
         if (input.ClearRacks && recipe.CanClearCustomRacks)
             recipe = recipe with { ClearExtractionRackCorridors = true };
-        // Terrain changes only how the ground looks; it is not in the recipe hash, so the stand generates exactly as on flat ground.
+        // Terrain is not in the recipe hash, so the starting stand generates exactly as on flat ground; its rules act from year one.
         if (WoodlandTerrainChoice.ForNewWoodland(input.Terrain, recipe.Seed) is { } terrain)
             recipe = recipe with { Terrain = terrain };
         return recipe.RequireValid();
@@ -288,7 +288,7 @@ internal sealed partial class PlayerApi
         int? EdgeSeedTreeCount,
         long? Seed,
         bool ClearRacks = false,
-        // Terrain (presentation only): an engine preset name; absent, null or blank is Flat, anything else unknown is refused.
+        // Terrain: an engine preset name; absent, null or blank is Flat, anything else unknown is refused.
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Terrain = null);
 
     private sealed record MultiCustomPaintInput(int? CellX, int? CellZ, string? Moisture);

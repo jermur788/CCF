@@ -146,7 +146,7 @@ internal sealed partial class PlayerApi
             input.BeechPercent ?? 0,
             input.MatureEdge ?? false,
             input.Seed ?? throw new P1Refusal("Demo1BuilderIncomplete", "choose a seed"));
-        // Ground shape (display only; Flat or absent keeps the recipe exactly as before).
+        // Ground shape (Flat or absent keeps the recipe exactly as before).
         var terrain = WoodlandTerrainChoice.ForNewWoodland(input.Terrain, recipe.Seed);
         return terrain is null ? recipe : recipe with { Terrain = terrain };
     }
@@ -338,7 +338,7 @@ internal sealed partial class PlayerApi
         IReadOnlyList<MultiDemo1RackLimitDto> RackLimits,
         // The Scenario 1 Replica card (shown with the presets; kept out of Presets so the three builder presets are unchanged).
         MultiDemo1ReplicaDto? ScenarioOneReplica = null,
-        // Ground shape choices (plain-English names, Flat ground first and default) and the display-only note.
+        // Ground shape choices (plain-English names, Flat ground first and default) and Core's note on what they do.
         MultiTerrainOptionsDto? Terrain = null);
 
     private sealed record MultiDemo1ReplicaDto(string PresetId, string Title, string Description, MultiDemo1Input Values,

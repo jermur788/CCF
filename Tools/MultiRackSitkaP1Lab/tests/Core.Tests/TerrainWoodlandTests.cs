@@ -6,9 +6,10 @@ using SitkaP1.Core.Terrain;
 namespace SitkaP1.Core.Tests;
 
 /// <summary>
-/// Woodland terrain (presentation only): the ground shape chosen for a new Forest Maker woodland changes only how the
-/// ground looks. These tests pin that the shape never touches the recipe hash, the generated stand or the sim, that the
-/// view's ground heights come from the engine grid, and that Save v3 carries it only for hilly ground.
+/// Woodland terrain: the ground shape chosen for a new Forest Maker woodland. These tests pin that the shape never touches
+/// the recipe hash or the generated stand, that a display-only woodland simulates exactly as on flat ground, that the view's
+/// ground heights come from the engine grid, and that Save v3 carries it only for hilly ground. What terrain ecology does is
+/// tested in <see cref="TerrainEcologyTests"/>.
 /// </summary>
 internal static class TerrainWoodlandTests
 {
@@ -33,6 +34,9 @@ internal static class TerrainWoodlandTests
             T.Eq(TerrainPreset.RollingHills, hills.Preset, "preset kept");
             T.Eq(9, hills.Seed, "recipe seed kept");
             T.Eq(1, WoodlandTerrainChoice.ForNewWoodland("GentleSlope", 0)!.Seed, "seed clamped to the minimum");
+            T.Eq(TerrainEcologyVersion.V1, hills.Ecology, "a new hilly woodland gets terrain ecology");
+            T.Eq(TerrainEcologyVersion.DisplayOnly, new WoodlandTerrainChoice(TerrainPreset.RollingHills, 9).Ecology, "a choice that says nothing is display-only");
+            T.Refuses("TerrainInvalid", () => new WoodlandTerrainChoice(TerrainPreset.RollingHills, 5, (TerrainEcologyVersion)2).RequireValid());
             T.Refuses("TerrainInvalid", () => new WoodlandTerrainChoice(TerrainPreset.Flat, 5).RequireValid());
             T.Refuses("TerrainInvalid", () => new WoodlandTerrainChoice(TerrainPreset.RollingHills, 0).RequireValid());
             T.Refuses("TerrainInvalid", () => new WoodlandTerrainChoice((TerrainPreset)99, 5).RequireValid());
@@ -67,11 +71,12 @@ internal static class TerrainWoodlandTests
             }
         });
 
-        T.Add("terrain TW-03: a hilly woodland's view carries the engine surface; flat carries none; the sim year is unchanged", () =>
+        T.Add("terrain TW-03: a hilly woodland's view carries the engine surface; flat carries none; a display-only sim year is unchanged", () =>
         {
             var flat = ForestMakerPresets.SitkaEdgeBroadleaves064;
             var (_, flatSession) = ForestMakerGenerator.CreateSession(flat);
-            var (_, hillySession) = ForestMakerGenerator.CreateSession(Hilly(flat, TerrainPreset.RollingHills));
+            var (_, hillySession) = ForestMakerGenerator.CreateSession(
+                flat with { Terrain = new WoodlandTerrainChoice(TerrainPreset.RollingHills, flat.Seed) });
             var fv = flatSession.ReadView();
             var hv = hillySession.ReadView();
             T.True(fv.Terrain is null, "flat view has no terrain");
@@ -143,7 +148,7 @@ internal static class TerrainWoodlandTests
             T.Eq(3, schema, "Version 3");
             var decoded = SaveV3Codec.Decode(bytes);
             T.True(decoded.Envelope.Blocks.ContainsKey(SaveV3Format.TerrainBlockKey), "terrain block written");
-            T.Eq("{\"preset\":\"SteepMountainSide\",\"seed\":" + hilly.Seed + "}",
+            T.Eq("{\"preset\":\"SteepMountainSide\",\"seed\":" + hilly.Seed + ",\"ecologyModel\":1}",
                 decoded.Envelope.Blocks[SaveV3Format.TerrainBlockKey].CanonicalDataJson, "canonical block");
             T.Eq(hilly.Terrain, decoded.GenesisRecipe!.Recipe.Terrain, "decoded recipe carries the terrain");
 

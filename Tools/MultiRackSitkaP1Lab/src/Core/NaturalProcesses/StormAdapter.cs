@@ -106,7 +106,10 @@ public static class StormAdapter
                 !float.IsFinite(t.CellLight) || t.CellLight < 0f || t.CellLight > 1f ||
                 !float.IsFinite(t.RecentOpening) || t.RecentOpening < 0f)
                 return new(NaturalProcessRefusalCode.InvalidTreeInput, "invalid storm input for tree " + (t?.TreeId ?? "(null)"));
-            if (t.SiteHazard != StormVulnerability.NeutralSiteHazard)
+            bool siteAllowed = request.TerrainSiteHazard
+                ? t.SiteHazard is >= StormVulnerability.MinTerrainSiteHazard and <= StormVulnerability.MaxTerrainSiteHazard
+                : t.SiteHazard == StormVulnerability.NeutralSiteHazard;
+            if (!siteAllowed)
                 return new(NaturalProcessRefusalCode.StormSiteHazardNotNeutral, NaturalProcessText.RefusalSiteNotNeutral);
             if (t.EdgeFacing != StormVulnerability.NeutralEdgeFacing)
                 return new(NaturalProcessRefusalCode.StormExternalEdgeNotNeutral, NaturalProcessText.RefusalEdgeNotNeutral);

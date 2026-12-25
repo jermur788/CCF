@@ -368,7 +368,7 @@ internal sealed partial class PlayerApi
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? MatureEdge = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiSurroundAnchorsDto? SurroundAnchors = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StartingStandVersion = null,
-        // A hilly woodland's terrain preset (presentation only); absent for flat ground, so every flat recipe is unchanged.
+        // A hilly woodland's terrain preset; absent for flat ground, so every flat recipe is unchanged.
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Terrain = null);
 
     private sealed record MultiWoodlandPreviewRequest(MultiWoodlandRecipeInput? Recipe, MultiCustomWoodlandInput? Builder,

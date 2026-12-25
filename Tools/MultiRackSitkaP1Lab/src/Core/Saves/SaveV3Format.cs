@@ -61,7 +61,7 @@ internal static class SaveV3Format
     internal const string BuiltInStandBlockKey = "builtInStand";
 
     /// <summary>
-    /// The ground shape of a hilly Forest Maker woodland (presentation only; <see cref="TerrainFeatureBlockCodec"/>). Written
+    /// The ground shape and terrain rules of a hilly Forest Maker woodland (<see cref="TerrainFeatureBlockCodec"/>). Written
     /// only when the woodland is not flat, so every other save is byte-identical. It sorts after <c>genesisRecipe</c>, whose
     /// recipe it attaches to, and restores no simulation state.
     /// </summary>

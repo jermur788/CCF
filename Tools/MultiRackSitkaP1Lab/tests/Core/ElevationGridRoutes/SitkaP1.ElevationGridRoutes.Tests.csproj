@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The elevation contract on the wire: a standalone opt-in console runner (not in the .sln). It calls the real bridge read
+    routes in process, with no server, through the UnityBridge tests' own harness, which is linked and not changed.
+    The harness needs internals that src/Ui opens to an assembly named UnityBridge.Tests, hence the assembly name.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>UnityBridge.Tests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../../src/Ui/SitkaP1.Ui.csproj" />
+    <Compile Include="../../UnityBridge.Tests/Harness.cs" Link="Harness.cs" />
+  </ItemGroup>
+</Project>

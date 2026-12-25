@@ -21,9 +21,10 @@ internal sealed class WindstormStep : IAnnualStep
         int yearAfter = checked(progress.Year + 1);
         var stage5 = progress.Start.Stage5!;
         var inputs = progress.BuildStage5Inputs(progress.WorkingAreas.Select(area => area.State.Trees).ToArray());
-        var contexts = BuildContexts(stage5, inputs, state.RecentOpenings);
+        var contexts = BuildContexts(stage5, inputs, state.RecentOpenings, terrain: progress.TerrainEcology);
         var result = StormAdapter.Resolve(new StormRequest(state.Options.StormModel, yearAfter,
-            unchecked((int)progress.WoodlandSeed), contexts, state.LastResolvedStormYear));
+            unchecked((int)progress.WoodlandSeed), contexts, state.LastResolvedStormYear)
+            { TerrainSiteHazard = progress.TerrainEcology is not null });
         if (result.Refusal is { } refusal)
             throw new P1Refusal(refusal.Code.ToString(), refusal.Detail);
 
@@ -71,7 +72,8 @@ internal sealed class WindstormStep : IAnnualStep
         openings[cell] = MathF.Min(OpeningCap, openings.GetValueOrDefault(cell) + increment);
 
     internal static StormTreeInput[] BuildContexts(MultiAreaStage5State stage5, IReadOnlyList<Stage5AreaInput> inputs,
-        IReadOnlyDictionary<WindOpeningCell, float> openings, IEnumerable<CanopyLightCell>? lightCells = null)
+        IReadOnlyDictionary<WindOpeningCell, float> openings, IEnumerable<CanopyLightCell>? lightCells = null,
+        WoodlandTerrainEcology? terrain = null)
     {
         double grid = stage5.Options.GridCellM;
         lightCells ??= Phase2Annual.ModelLight(inputs, grid).Values.SelectMany(cells => cells);
@@ -104,7 +106,8 @@ internal sealed class WindstormStep : IAnnualStep
             }
             contexts[i] = new StormTreeInput(tree.TreeId, areaId,
                 string.Create(CultureInfo.InvariantCulture, $"{cell.Column},{cell.Row}"),
-                tree.HeightM, tree.DbhCm, top, cellLight, recent);
+                tree.HeightM, tree.DbhCm, top, cellLight, recent,
+                terrain?.StormSiteHazardAt(tree.XM, tree.ZM) ?? StormVulnerability.NeutralSiteHazard);
         }
         return contexts;
     }
