@@ -866,6 +866,7 @@ BirchAlderSaveTests.Register(NewSlotDir);
 JayWindstormsSaveTests.Register();
 // ------------------------------------------------------------------ Woodland terrain (Save v3 terrain block, presentation only)
 TerrainSaveTests.Register();
+ScenarioTwoHillsideSaveTests.Register();
 // ------------------------------------------------------------------ Standing deadwood & gradual decay Part 2 (Save v3 standingDeadwood block)
 StandingDeadwoodTests.Register(NewSlotDir);
 SenescenceSaveTests.Register();

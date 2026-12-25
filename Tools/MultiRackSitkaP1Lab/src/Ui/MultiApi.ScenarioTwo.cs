@@ -1,6 +1,9 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http;
 using SitkaP1.Core;
+
+[assembly: InternalsVisibleTo("SitkaP1.Core.Tests")] // ScenarioTwoHillsideTests drives the real launch route.
 
 namespace SitkaP1.Ui;
 
