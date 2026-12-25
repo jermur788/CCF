@@ -1,8 +1,9 @@
 # Scenario 1 tutorial reshuffle, 2D side: 3D -> 2D -> 3D -> 2D
 
 - Branch: `feat/multi-2d-s1-tutorial-reshuffle-20261225`, from `7da86c9d760d6acf17bc748ecb466525d6cfd154`
-- Tested code commit: `5e34dcb80d4ceee3060aec3c028bbbe843bd3fc0`. The commit after it adds only this folder.
-- Pushed as a feature branch only. Not merged, not packaged, **not reviewed yet**.
+- Tested code commit: `28dd2049331da708cd7cfedc1b2a5fb346976387`. The commit after it changes only this folder.
+- Reviewed once at `3b9e955d`: NEEDS CHANGES, one blocking point. Repaired below. **The repair is not reviewed yet.**
+- Pushed as a feature branch only. Not merged, not packaged.
 - **No real Unity player ran.** The desktop app was a stand-in, and the test played the 3D player's part over the real local bridge.
 
 ## In short
@@ -17,6 +18,30 @@
 Suggested and designated Habitat Trees now look different, and **Show me how** folds away on the second click.
 
 ![First half of Rack 1 at 1280x720](screenshots/first-half-1280.jpg)
+
+## Repair 1: one or two competitors for each Crop Tree
+
+**The fault.** The first-half card asks for one or two competitors for each Crop Tree. Its **Show me how** text then said a tree with
+room could be left alone, which is a second answer of none. The test missed it, because it looked for a few phrases and never
+read the hint by itself.
+
+**First the test.** `reshuffle.test.mjs` now reads every string on the first-thinning steps one by one: notes, hints, reasons, the
+wordings after a walk and without 3D, the "finish with none" notes, the shortcuts and the by-hand Rack 2 cards. It also reads the
+drawn cards of both halves with the hint open. On the old text **5 of its 33 tests failed**, naming three places. Now 33 of 33 pass.
+
+| Place | Before | Now |
+|---|---|---|
+| First half, **Show me how** | "If a crown already has room on every side, you can leave its neighbours alone." | Removed |
+| Count line on both half cards | "… no rival to fell. That is fine if the crown already has room." | "… no rival to fell. You can pick one or two for each." |
+| Rack 1 plan review | "Check that each crowded Crop Tree has one or two competitors marked." | "Check that each Crop Tree has one or two competitors marked." |
+
+**The choice is still the player's.** Nothing checks the number, and the finish button works with any. The new tests finish both
+halves with two Crop Trees and no rival. The second thinning (Stage 2) is unchanged.
+
+![The open hint at 1280x720](screenshots/first-half-hint-1280.jpg)
+
+Left as they were, as asked: after the plan is approved on the walk card, the first-half summary shows no rivals (review note N1), and
+map marks count towards the second half when a later walk changes nothing (N2, described below).
 
 ## Causes found
 
@@ -60,7 +85,8 @@ as "no 3D", so one cancelled opening walk was enough. It now asks only whether t
 | The walk | The card |
 |---|---|
 | Returned with marks in the second half | Goes on to the scan from above |
-| Returned without any | Opens the second half on the map. 3D can still be used |
+| Returned, with no second-half mark added since the card opened | Opens the second half on the map. 3D can still be used |
+| Returned with no changes, after marks were added there on the map | Goes on to the scan. Marks from the map count too |
 | Stopped responding after marking there | Opens the second half on the map |
 | Cancelled, or never opened, with nothing marked | Keeps asking for the walk, and offers the map |
 
@@ -79,22 +105,32 @@ as "no 3D", so one cancelled opening walk was enough. It now asks only whether t
 
 ## Checks
 
-All on `5e34dcb80d4ceee3060aec3c028bbbe843bd3fc0` unless stated. Browser runs use a real headless Chromium with real clicks.
+Browser runs use a real headless Chromium with real clicks.
+
+### Run on the repaired commit, `28dd2049331da708cd7cfedc1b2a5fb346976387`
 
 | Check | Result |
 |---|---|
 | `dotnet build` of `SitkaP1.Ui.csproj`, Release, SDK 8.0.133 | 0 warnings, 0 errors |
 | `module-graph.mjs` | PASS: 55 modules, acyclic, 1 module script tag |
-| Unit test files (`tests/**/*.test.mjs` and `test-mg-units.mjs`) | 52 of 52 pass. On the base: 51 of 51 |
-| New: `reshuffle.test.mjs` | 29 of 29 |
-| New driver, 1920x1080 and 1280x720, `acts` | 46 of 46, 46 of 46 |
-| `cancelled` (every walk cancelled once) | 22 of 22, 22 of 22 |
-| `browser` (no desktop app) | 19 of 19, 19 of 19 |
-| `rings` (every rendered frame) | 19 of 19, 19 of 19 |
-| `fewer` (one Crop Tree and rival came back) | 12 of 12, 12 of 12 |
-| `base` checks on this branch, 1280x720 | 31 of 31 |
+| Unit test files (`tests/**/*.test.mjs` and `test-mg-units.mjs`) | 52 of 52 pass. No failures; the tests already switched off for the hidden Stand Inspection stay skipped |
+| `reshuffle.test.mjs` | 33 of 33 |
+| New driver, `acts`, 1920x1080 and 1280x720 | 47 of 47, 47 of 47 |
+| New driver, `browser` (no desktop app), both sizes | 20 of 20, 20 of 20 |
+| Older pacing driver, `many`, 1280x720 (its count line changed) | 61 of 61 |
 | Files changed outside the allowed list, `git diff --check`, privacy scan | none, clean, clean |
 | `.p0ref/SitkaLab.Core.dll` | unchanged, `9a99f781…1934b3` |
+
+### Run before the repair, on `5e34dcb8`, and not repeated
+
+The repair changes wording only, plus one new driver check.
+
+| Check | Result |
+|---|---|
+| `cancelled` (every walk cancelled once), both sizes | 22 of 22, 22 of 22 |
+| `rings` (every rendered frame), both sizes | 19 of 19, 19 of 19 |
+| `fewer` (one Crop Tree and rival came back), both sizes | 12 of 12, 12 of 12 |
+| `base` checks on this branch, 1280x720 | 31 of 31 |
 
 Older browser drivers, brought up to date and run at 1280x720:
 
@@ -132,6 +168,7 @@ side by side at the end, 1 of 3 on each. The page makes the same 28 reads on bot
 | pacing | The same, and the finish button is now last on its card. A cancelled walk no longer opens the second half |
 | playtest-r3, flow-a unit, time-safety-shortcuts | Check my marks on its own card; "Pick 1 or 2 rivals to fell" |
 | wave2-stand-inspection, demo1-builder | Dashed suggested ring, double designated ring, new Map Key colours |
+| 50-year stages, pacing driver (repair 1) | The new count line, "You can pick one or two for each" |
 | mark-wording | Pins the lesson file to its new commit, in a commit of its own |
 | Browser drivers: opening-flow, flow-a, pacing, playtest-r3, map-welcome, final-behaviour, save-continuity, extend-compare, trackb | Walk through the new cards; a returned walk goes straight on |
 
