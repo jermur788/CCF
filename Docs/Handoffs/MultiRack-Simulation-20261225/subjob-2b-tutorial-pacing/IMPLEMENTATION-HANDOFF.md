@@ -1,8 +1,52 @@
 # Sub-Job 2B: Scenario 1 tutorial and pacing
 
 - Branch: `feat/multi-2d-s1-tutorial-pacing-20261225`, from `374232c54519220694cef5a5a32677eb6c6ea45c`
-- Tested code commit: `141cb93e6ca79fdb5e3250272916fbf1fdd4737a` (later commits change documents only)
-- Status: Repair 1 done after the independent review of `0cd14b8b`, ready for a second look. Not pushed or merged. Not checked in Unity or on Windows.
+- Trunk taken in: `ae318617e37c510c8d6b843a8d929e0476cabfce` (terrain ecology), by merge commit `74bd40bd36e4ad9fb342f5aba6026f60f07ecdda`, no conflicts
+- Tested code commit: `e52c16cac436edfde18eb2b13e1e5fc2d40ee03b` (later commits change documents only)
+- Status: Repair 2 done after the second independent review, of `766b775e`. Not pushed or merged into integration. Not checked in Unity or on Windows.
+
+## Repair 2
+
+The second review found three problems. Each was reproduced on `766b775e` first, then fixed.
+
+**R2-1. The card said to apply while Extend had nothing to offer.** The card knew only whether Rack 1 had felling. It now reads what the Extend panel shows, which is the engine's own answer. Nothing is calculated in the tutorial. While Rack 1 has felling this year and the plan is a draft:
+
+| Extend panel | Card | Points at |
+|---|---|---|
+| Suggests trees to fell in Rack 2 | "Carry Across to Rack 2", as before | Extend, then Apply |
+| No trees to fell to suggest, Rack 2 not eligible, or the read failed | "Thin Rack 2 by Hand" | the Tree tab and its buttons |
+| Waiting for the R2-13 inspection | "Carry Across to Rack 2": inspect R2-13 first, then apply | Inspect R2-13, then Apply |
+| Rack 2 not ticked | "Carry Across to Rack 2": tick Rack 2 | nothing |
+| Another rack chosen as the source | "Carry Across to Rack 2": choose Rack 1 | nothing |
+
+The panel forgets its answer when it closes, so the tutorial remembers "nothing to suggest". It drops that when Rack 1's marks or felling change, when a Rack 2 mark is taken back, or when Extend suggests something again. After a page reload the card starts on Extend and changes as soon as the panel has read the racks.
+
+Two choices to know about:
+
+- If Extend suggests only marks and no felling, the card is the by-hand one, although Apply works. Applying would not finish the step, because Rack 2 needs a tree to fell. This also holds if one of those marks is R2-13.
+- Apply is also locked for a moment while a command runs, and when the page has lost touch with the engine. The page shows its own message for the second. The card does not change for either.
+
+**R2-2. No advice after the last Rack 2 tree was taken out of the plan.** On "Review, Approve & Execute", the card now follows Rack 2:
+
+| Work Plan | Card | Points at |
+|---|---|---|
+| Draft or empty, no Rack 2 tree to fell and none felled yet | "Rack 2 Needs a Tree to Fell", with the by-hand steps | the Tree tab and its buttons |
+| Approved, no Rack 2 tree to fell | "Add Rack 2 to Your Plan" | Edit plan |
+| Any Rack 2 tree to fell | "Review, Approve & Execute", as before | Approve, then Execute |
+
+It changes back as soon as a Rack 2 tree is chosen. Played: an empty plan, only Rack 1 left, approved, Edit plan, reloaded as a draft and as an approved plan, an older save, Rack 1 felled alone, and a year later.
+
+**R2-3. The visibility check accepted a transparent Snapshot.** `tests/shared/on-screen.mjs` now also looks at the pixels. It takes a picture of the place, one with only that content hidden, and one with it back. The content counts only if hiding it clearly changes the picture and showing it restores the picture. So fading of any kind is caught without a list of CSS properties. The older checks for size, position and covering stay.
+
+Each run that reaches the first review also hides the real pane for a moment in four ways, as negative controls: `filter: opacity(0)`, `opacity: 0`, `filter: opacity(0.04)`, and moved off the screen. All four must count as not visible, and the real pane must count again afterwards. The old check wrongly accepted the first and the third.
+
+**Small wording fix.** The first Review Snapshot card no longer says "Four years" or "Year 4", so it is also right at Year 5.
+
+New tests on the reviewed code: 7 of the 27 unit tests fail there. In the browser, `nothing` stops at "expected headline Thin Rack 2 by Hand, on Carry Across to Rack 2", and `dropped` and `later` stop at "expected headline Rack 2 Needs a Tree to Fell, on Review, Approve & Execute".
+
+One older test changed because of R2-2: the 20% guardrail test in `tutorial-s1-50yr/stages` had a plan with Rack 1 trees only. It now has one tree in each rack. Its checks are the same.
+
+The merged engine changed no result: every existing driver gives the same counts as after Repair 1. Exact counts are under [Checks](#checks).
 
 ## Repair 1
 
@@ -83,7 +127,7 @@ Under it: "In this half: 1 Crop Tree, 1 with a rival to fell. You decide when th
 
 **12. Carry Across to Rack 2.** Open Extend Treatment. It uses your Rack 1 marks as a sample and suggests a matching thinning for Rack 2: Crop Trees to keep and trees to fell. Look at the suggestions on the map, and check how much basal area would come out. When you're happy, choose Apply Marks & Stage Removals. Nothing is cut yet.
 
-**15. Read your first Review Snapshot.** Four years have passed, and this is your first review. The Review Snapshot is open in Results on the right. If you closed it, choose Show me how to open it again. Follow the Recovery Line chart from before the cut, through the drop in basal area, to Year 4. Then compare Mean DBH gain and stems removed. How much crown space has opened up?
+**15. Read your first Review Snapshot.** The trees have had a few years to grow, and this is your first review. The Review Snapshot is open in Results on the right. If you closed it, choose Show me how to open it again. Follow the Recovery Line chart from before the cut, through the drop in basal area, to this year. Then compare Mean DBH gain and stems removed. How much crown space has opened up?
 
 **Stage 3, card 1. Open History, then carry out the third thinning.** You have finished two review cycles, so there is now real change to look back on. Open History and review both thinnings. Under Then vs. Now, see how your first Crop Tree has grown since Year 0. Then close History and check your Crop Trees with Tab. (The rest is as before.)
 
@@ -104,34 +148,41 @@ The welcome card now says "This is your whole woodland", not "This is an overhea
 |---|---|
 | Stage 1 opened, nothing done | starts at the new first card |
 | Any later Stage 1 card | stays on that card; new cards before it count as passed |
-| Extend card, R2-13 not yet inspected | stays there; Extend still asks for the inspection, and Show me how explains it |
+| Extend card, R2-13 not yet inspected | stays there; Extend still asks for the inspection, and the card says to do it first |
 | Removed History card (Year 4) | goes to the first Review Snapshot card |
 | Stage 1 finished | stays finished |
 
 ## Checks
 
-All run on `141cb93e6ca79fdb5e3250272916fbf1fdd4737a`, on Linux. "Base" is `374232c5`, untouched.
+All run on `e52c16cac436edfde18eb2b13e1e5fc2d40ee03b`, on Linux. "Base" is `374232c5`, untouched.
 
 | Check | Result | Base |
 |---|---|---|
 | Release build of `SitkaP1.Ui.csproj`, SDK 8.0.133 | 0 warnings, 0 errors | same |
 | `module-graph.mjs` | PASS: 55 modules, acyclic, 1 module script tag | same |
-| New `pacing.test.mjs` | 21 of 21 pass | first 16 tests: 2 pass, 14 fail |
-| All `*.test.mjs` except B11 | 47 files: 191 pass, 0 fail, 1 skipped | 46 files: 170 pass, 0 fail, 1 skipped |
+| New `pacing.test.mjs` | 27 of 27 pass | first 16 tests: 2 pass, 14 fail |
+| All `*.test.mjs` except B11 | 47 files: 197 pass, 0 fail, 1 skipped | 46 files: 170 pass, 0 fail, 1 skipped |
 | B11 stands test | 4 of 4 pass | 4 of 4 pass |
 
-The skipped test needs original icon files that are not in the repository. On the reviewed commit `0cd14b8b`, 7 of the 21 pacing tests fail, as they should.
+The skipped test needs original icon files that are not in the repository. On the second reviewed commit `766b775e`, 7 of the 27 pacing tests fail, as they should.
 
-New Chromium run `drive-pacing.mjs`, with 0 console, page or HTTP errors:
+New Chromium run `drive-pacing.mjs`, with 0 console, page or HTTP errors, except one expected answer in `panel`:
 
 | Variant | 1920x1080 | 1280x720 |
 |---|---|---|
-| `few`: 1 Crop Tree in the first half, none in the second; an old save on the removed History card; to the first History prompt | 44 of 44 | 44 of 44 |
-| `many`: 10 Crop Trees in Rack 1; to the first History prompt | 42 of 42 | 42 of 42 |
-| `old`: an older save resumed on the Extend card | 32 of 32 | 32 of 32 |
-| `empty`: Rack 1 left with nothing; Rack 2 by hand; through Year 4 into Stage 2 | 41 of 41 | 41 of 41 |
+| `few`: 1 Crop Tree in the first half, none in the second; an old save on the removed History card; to the first History prompt | 50 of 50 | 50 of 50 |
+| `many`: 10 Crop Trees in Rack 1; to the first History prompt | 48 of 48 | 48 of 48 |
+| `old`: an older save resumed on the Extend card; inspect R2-13, then apply | 35 of 35 | 35 of 35 |
+| `empty`: Rack 1 left with nothing; Rack 2 by hand; through Year 4 into Stage 2 | 47 of 47 | 47 of 47 |
 | `nearby`: the Extend card as the woodland changes under it | 49 of 49 | 49 of 49 |
-| `few offscreen`: the fault above, must fail | 4 failed | 4 failed |
+| `nothing` (R2-1): Extend offers felling, then nothing; panel closed, Edit plan, reload, Rack 1 felled | 49 of 49 | 49 of 49 |
+| `panel` (R2-1): another source rack, and Rack 2 not ticked | 38 of 38 | 38 of 38 |
+| `dropped` (R2-2): the last Rack 2 tree taken out of the plan | 51 of 51 | 51 of 51 |
+| `later` (R2-2): Rack 1 felled alone, then a year; first review at Year 5 | 49 of 49 | 49 of 49 |
+| `empty offscreen`: Snapshot moved off the screen, must fail | 39 passed, 3 failed | 39 passed, 3 failed |
+| `empty transparent`: Snapshot faded with `filter: opacity(0)`, must fail | 39 passed, 3 failed | 39 passed, 3 failed |
+
+In `panel` the player picks Rack 2 as the source. It has no felling, so the engine refuses with one HTTP 409, which the browser logs. The driver requires exactly that one answer, from that one address, and nothing else. The other routes still allow no errors at all.
 
 Existing Chromium drivers, run at both sizes:
 
@@ -161,12 +212,13 @@ These are out of date from earlier work. They were left alone and were not run o
 | `walk-rack/flow-a.test` | the quota test became a test of the plain counts; objective targets 1 and 1 |
 | `s1-final-behaviour/history-progress` | rewritten: it proved the Year 4 History card, which is gone; it now proves older saves leave it safely |
 | `encyclopedia` | one documented exception for the link `01-reading-releasing/historyOpen`, whose step is gone |
-| `s1-starter-wolf-tree/mark-wording` | compares with lesson commit `cd4d1e1a`. That commit must stay in the history, so merge, do not squash |
+| `s1-starter-wolf-tree/mark-wording` | compares with lesson commit `4d477695`. That commit must stay in the history, so merge, do not squash |
 | `shared/opening-flow.mjs` and the drivers above | pass the two new cards, press the finish button, protect R2-13 on its own card, meet the Review Snapshot at Year 4 |
 
 ## Outside this job's files, for follow-up
 
 - **3D walk.** Unity will still say "map needs 1", still asks for a rival for each Crop Tree, and still has its own "carry on until no amber rings are left" line. The player can always leave with Esc, then Return. This needs a Unity change.
+- The locked Apply button in the Extend panel looks almost the same as a working one: still bright yellow. The cards no longer send players to it, but a clearer locked style in `multi.css` would help.
 - `panels/work-plan.js` still holds back Apply until R2-13 is inspected, on step `rack2-thinning`. New players never meet it, because R2-13 or another tree is already protected. Older saves still can.
 - The Work Plan panel's own heading says "recorded in History" after the first thinning. It is a label, not a prompt.
 - With no Crop Trees at all, the Year 4 card still says "Your released Crop Trees now have time to put on diameter". Small, and left alone in Repair 1.
@@ -178,7 +230,7 @@ These are out of date from earlier work. They were left alone and were not run o
 
 - Unity, the real 3D walk, Windows and the desktop app. The 3D side was played by the drivers through the real bridge.
 - A person new to the game playing it.
-- The two new Rack 2 cards inside the desktop app. They were played in the browser only.
+- The new Rack 2 cards inside the desktop app. They were played in the browser only.
 - Skipped as instructed: Core.Tests, Phase1Save.Tests, selftest.sh, the full 2d-gate.sh.
 
 ## Screenshots
@@ -191,3 +243,6 @@ These are out of date from earlier work. They were left alone and were not run o
 - [First History prompt at Year 8, 1920x1080](screenshots/06-first-history-year8-1920.webp)
 - [Rack 2 by hand when Rack 1 has nothing to copy, 1280x720](screenshots/07-rack2-by-hand-1280.webp)
 - [Plan approved too early, 1920x1080](screenshots/08-plan-approved-1920.webp)
+- [Extend has nothing to suggest, 1920x1080](screenshots/09-extend-nothing-1920.webp)
+- [Inspect R2-13 first, 1280x720](screenshots/10-inspect-first-1280.webp)
+- [No Rack 2 tree left in the plan, 1280x720](screenshots/11-rack2-dropped-1280.webp)
