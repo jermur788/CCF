@@ -1,7 +1,7 @@
 // Tutorial runner (SPEC-multi-2d-tutorial-part1-v1 §5.1, §5.2, TUT-P1-R03, R06, R08–R14, R22).
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
-import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, marksToCheck, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackHasFellingThisYear, rackIdsOf, reductionPercent, reviewTargetOf, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
+import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, extendBasis, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, marksToCheck, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackHasFellingThisYear, rackIdsOf, rackThinningUnderWay, reductionPercent, reviewTargetOf, sameExtendBasis, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
 import { CHROME, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneReplayReady, scenarioOneRestartPlan, staleScenarioOneProgress } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
@@ -38,6 +38,7 @@ const ui = {
   coverWatch: null, // MutationObserver that re-renders when the loading screen or introduction stops covering the map welcome
   failedReplay: null, // the pendingReplay whose starter create ended with no new woodland on screen (it no longer covers the map welcome)
   openingWalkRan: false, // the opening walk of this Scenario 1 start was launched in this page, so marks on arrival came from it
+  extendNothing: null, // checks.js extendBasis when Extend Treatment last had nothing to fell to offer for Rack 2
   welcomeMarks: null, // the map welcome's first-line wording, fixed when the card first shows ('3d', 'some' or 'none')
 };
 
@@ -1446,15 +1447,39 @@ export function tutorialRack1Half() {
 // The card actually shown for a step: walkCard's browser-only variant first; otherwise, on the walk step once the second
 // half of Rack 1 is open (after a 3D walk or "Mark it on the Woodland Map instead"), its `afterWalk` copy. Before that the
 // walk step shows its short wrap-up of the first half, so no 3D-only instructions appear before the walk starts.
-// Two steps also have a card for a woodland their usual text does not fit: the Extend step while Extend cannot help, because
-// the plan is already approved or Rack 1 has nothing to copy, and Stage 2's first cards while there is no Crop Tree at all.
+// Some steps also have a card for a woodland their usual text does not fit: the Extend step while Extend cannot help, the Work
+// Plan step when Rack 2 has nothing left to fell, and Stage 2's first cards while there is no Crop Tree at all.
 function stepCard(entry, step, view) {
   if (step?.whenPlanApproved && view.approved) return { ...step, ...step.whenPlanApproved };
   if (step?.whenNoSample && !rackHasFellingThisYear(view, 1)) return { ...step, ...step.whenNoSample };
+  const offer = step?.whenExtend ? extendOffer(view) : null;
+  if (offer && step.whenExtend[offer]) return { ...step, ...step.whenExtend[offer] };
+  if (step?.whenRack2Dropped && !rackThinningUnderWay(view, 2, checkBaselineOf(entry, step, view.sessionId))) {
+    return { ...step, ...(view.approved ? step.whenRack2DroppedApproved : step.whenRack2Dropped) };
+  }
   if (step?.whenNoCropTrees && view.areas.every((area) => area.cropTreeIds.length === 0)) return { ...step, ...step.whenNoCropTrees };
   const card = walkCard(step, view);
   if (card === step && step?.afterWalk && rack1SecondHalfOpen(entry, step, view)) return { ...step, ...step.afterWalk };
   return card;
+}
+
+// Why Apply in the Extend panel cannot finish the Rack 2 step, as a whenExtend key, or null when it can or is not known yet. It
+// only reads what the panel already shows (state.extendTreatment, panels/work-plan.js). The panel forgets its proposal when it
+// closes, so "nothing to offer" is remembered here until the marks it came from change or Extend is read again.
+function extendOffer(view) {
+  const et = state.extendTreatment;
+  const [rack1, rack2] = rackIdsOf(view) || [];
+  if (et?.open && et.sourceRackId !== rack1) return 'otherSource';
+  if (et?.open && et.key === rootKey() && !et.pending && (et.catalogue || et.refusal)) {
+    const inRack2 = (proposal) => proposal?.targets.find((target) => target.rackId === rack2);
+    const eligible = !et.refusal && inRack2(et.catalogue) && inRack2(et.catalogue).projectedBasalAreaRemovalPercent != null;
+    if (eligible && !et.ids.includes(rack2)) return 'rack2Left';
+    const offer = eligible ? inRack2(et.preview) : null;
+    ui.extendNothing = offer?.removals.length ? null : extendBasis(view);
+    // The panel keeps Apply locked until this tree has been looked at (needsForkInspection).
+    if (offer?.removals.length && et.inspectedPreview !== et.preview && offer.habitatTreeIds.some((id) => treeLabel(id) === 'R2-13')) return 'inspect';
+  }
+  return ui.extendNothing && sameExtendBasis(ui.extendNothing, extendBasis(view)) ? 'nothing' : null;
 }
 
 export function walkCard(step, view) {
@@ -1598,8 +1623,18 @@ function paintGuidedControl(step) {
   if (target.closest('#side') || target.id === 'tutorial-continue') target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
+// "Inspect R2-13" unlocks Apply without rendering the page, so the Extend card watches Apply itself and renders when its words
+// no longer match the panel.
+function refreshExtendCard() {
+  const lesson = activeLesson();
+  const entry = lesson && progress.lessons[lesson.lessonId];
+  const step = currentStep(lesson, entry);
+  if (state.view && step?.whenExtend && stepCard(entry, step, state.view).prompt !== ui.promptKey) queueRender();
+}
+
 function watchGuidedControls() {
   if (typeof MutationObserver !== 'function') return;
+  new MutationObserver(refreshExtendCard).observe(byId('extend-accept'), { attributeFilter: ['disabled'] });
   const observer = new MutationObserver(refreshGuidedControl);
   for (const id of ['side', 'workspace', 'overlays-panel', 'batch-result', 'batch-prune-queue', 'history-drawer']) {
     observer.observe(byId(id), { attributeFilter: ['data-pane', 'data-inspector', 'hidden', 'disabled'] });
@@ -2323,7 +2358,7 @@ export function tutorialAfterRender(st) {
   updateReleaseExample(step, snapshot);
   const pinsChanged = refreshMarkCheck(lesson, step);
   const marks = welcome === 'shown' ? shownWelcomeMarks(st.view) : welcome ? welcomeMarks(st.view) : null;
-  const key = JSON.stringify([progress, welcome, marks, card?.prompt, readReady(step), markCheckDone(lesson, step) ? ui.markCheck.text : null, step?.iconKey ? selectedId() : null, ui.inspectionVisit, ui.exampleRead?.example, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
+  const key = JSON.stringify([progress, welcome, marks, card?.prompt, card?.note, readReady(step), markCheckDone(lesson, step) ? ui.markCheck.text : null, step?.iconKey ? selectedId() : null, ui.inspectionVisit, ui.exampleRead?.example, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
     step?.progress?.kind === 'planExecution' ? snapshot.planProjection : null, st.view.woodlandSummary, st.recipe, st.economyEnabled, Boolean(st.economy && st.economy.activeQuote), st.competition && st.competition.report ? st.competition.report.targetTreeId : null]);
   if (key !== ui.renderKey) {
     ui.renderKey = key;

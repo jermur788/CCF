@@ -66,6 +66,25 @@ const STAGE2_RELEASE = Object.freeze({ minCrop: 1, minFells: 2 });
 const GUARDRAIL = Object.freeze({ guardrail: 20 });
 const RACK2_GUIDANCE = Object.freeze({ ...GUARDRAIL, rack: 2 });
 
+// Rack 2 without Extend Treatment, shared by the cards that need it.
+const RACK2_BY_HAND_STEPS = 'Press E if you are not in Rack 2.\n\nClick a tree you want to keep and choose Retain as Crop Tree. Then tick a rival that crowds it and choose Add to Fell plan. Or click any other tree and choose Fell this tree. Nothing is cut yet.';
+const RACK2_BY_HAND = Object.freeze({
+  title: 'Thin Rack 2 by Hand',
+  prompt: 'Choose at least one tree to fell in Rack 2.',
+  how: 'For suggestions, open Overlays and turn on Show Crop Candidates. If you change your mind about a tree, select it and choose Remove from Fell Plan.',
+  why: 'Thinning by hand lets you judge each tree. Fell a tree where it crowds a better one, or where its crown leaves its neighbours short of light.',
+  spotlight: 'by-hand',
+  showMe: Object.freeze({ pane: 'tree' }),
+});
+const RACK2_NOT_IN_PLAN = Object.freeze({
+  title: 'Add Rack 2 to Your Plan',
+  prompt: 'Turn the approved plan back into a draft.',
+  note: 'Your Work Plan is approved, but it has no trees to fell in Rack 2. Nothing can be added while it is approved.\n\nOpen the Work Plan and choose Edit plan. The plan becomes a draft again and keeps every tree you chose. Then you can add Rack 2.',
+  how: 'Edit plan is near the top of the Work Plan, just above Execute. The trees in the approved plan are still standing.',
+  spotlight: 'edit-plan',
+  showMe: Object.freeze({ pane: 'plan' }),
+});
+
 export const LESSON = Object.freeze({
   lessonId: '01-reading-releasing',
   schemaVersion: 1,
@@ -279,23 +298,33 @@ export const LESSON = Object.freeze({
       prompt: 'Extend your Rack 1 treatment into Rack 2.',
       note: 'Open Extend Treatment. It uses your Rack 1 marks as a sample and suggests a matching thinning for Rack 2: Crop Trees to keep and trees to fell.\n\nLook at the suggestions on the map, and check how much basal area would come out. When you’re happy, choose Apply Marks & Stage Removals. Nothing is cut yet.',
       how: 'If the panel asks you to inspect R2-13 first, choose Inspect R2-13, then apply. You can also mark Rack 2 by hand instead: press E to go there.',
-      // Shown instead while Extend cannot help (runner.js stepCard). Both follow the woodland as it changes.
-      whenPlanApproved: Object.freeze({
-        title: 'Add Rack 2 to Your Plan',
-        prompt: 'Turn the approved plan back into a draft.',
-        note: 'Your Work Plan is approved, but it has no trees to fell in Rack 2. Nothing can be added while it is approved.\n\nOpen the Work Plan and choose Edit plan. The plan becomes a draft again and keeps every tree you chose. Then you can add Rack 2.',
-        how: 'Edit plan is near the top of the Work Plan, just above Execute. The trees in the approved plan are still standing.',
-        spotlight: 'edit-plan',
-        showMe: Object.freeze({ pane: 'plan' }),
-      }),
+      // Shown instead while Extend cannot help (runner.js stepCard). All of them follow the woodland and the panel as they change.
+      whenPlanApproved: RACK2_NOT_IN_PLAN,
       whenNoSample: Object.freeze({
-        title: 'Thin Rack 2 by Hand',
-        prompt: 'Choose at least one tree to fell in Rack 2.',
-        note: 'Rack 2 needs at least one tree chosen to fell. Press E if you are not in Rack 2.\n\nClick a tree you want to keep and choose Retain as Crop Tree. Then tick a rival that crowds it and choose Add to Fell plan. Or click any other tree and choose Fell this tree. Nothing is cut yet.\n\nExtend Treatment can’t help yet, because Rack 1 has no felling this year to copy. To use it instead, first choose a tree to fell in Rack 1.',
-        how: 'For suggestions, open Overlays and turn on Show Crop Candidates. If you change your mind about a tree, select it and choose Remove from Fell Plan.',
-        why: 'Thinning by hand lets you judge each tree. Fell a tree where it crowds a better one, or where its crown leaves its neighbours short of light.',
-        spotlight: 'by-hand',
-        showMe: Object.freeze({ pane: 'tree' }),
+        ...RACK2_BY_HAND,
+        note: 'Rack 2 needs at least one tree chosen to fell. ' + RACK2_BY_HAND_STEPS + '\n\nExtend Treatment can’t help yet, because Rack 1 has no felling this year to copy. To use it instead, first choose a tree to fell in Rack 1.',
+      }),
+      // What the Extend panel says when Apply cannot finish this step (runner.js extendOffer).
+      whenExtend: Object.freeze({
+        nothing: Object.freeze({
+          ...RACK2_BY_HAND,
+          note: 'Rack 2 needs at least one tree chosen to fell. ' + RACK2_BY_HAND_STEPS + '\n\nExtend Treatment has no trees to fell to suggest for Rack 2 right now. If you change your marks, you can open it and look again.',
+        }),
+        inspect: Object.freeze({
+          prompt: 'Inspect R2-13 in the Extend panel first.',
+          note: 'Extend Treatment suggests R2-13 as a Habitat Tree. Look at that tree before you apply anything.\n\nIn the Extend panel, choose Inspect R2-13. The map moves to the tree. After that you can choose Apply Marks & Stage Removals. Nothing is cut yet.',
+          how: 'Inspect R2-13 is with the suggestions for Rack 2. You can also mark Rack 2 by hand instead: press E to go there.',
+        }),
+        rack2Left: Object.freeze({
+          prompt: 'Tick Rack 2 in the Extend panel.',
+          note: 'Rack 2 is not ticked in the Extend panel, so there is nothing to apply.\n\nTick the box beside Rack 2 to bring its suggestions back. Nothing is cut yet.',
+          how: 'Rack 2 is under Source sample in the Extend panel. You can also mark Rack 2 by hand instead: press E to go there.',
+        }),
+        otherSource: Object.freeze({
+          prompt: 'Choose Rack 1 as the source sample.',
+          note: 'Extend Treatment is not looking at Rack 1. That is the rack you have thinned, so it is the one to copy.\n\nIn the Extend panel, set Source sample to Rack 1. Then check the suggestions for Rack 2. Nothing is cut yet.',
+          how: 'Source sample is at the top of the Extend panel. You can also mark Rack 2 by hand instead: press E to go there.',
+        }),
       }),
       why: 'Extend saves you marking every rack tree by tree. It is only a suggestion: the preview lets you check it first, and you can change any mark before you approve the plan.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rack2FellsQueued' })]) }),
@@ -318,6 +347,13 @@ export const LESSON = Object.freeze({
       baselineFrom: 'crop',
       progress: Object.freeze({ kind: 'planExecution', params: RACK2_GUIDANCE }),
       showMe: Object.freeze({ pane: 'plan' }),
+      // Shown instead when the last tree to fell in Rack 2 was taken out before anything was cut there (runner.js stepCard).
+      whenRack2Dropped: Object.freeze({
+        ...RACK2_BY_HAND,
+        title: 'Rack 2 Needs a Tree to Fell',
+        note: 'Your Work Plan has no trees to fell in Rack 2 now. Choose one there, and this card will go back to approving the plan. ' + RACK2_BY_HAND_STEPS,
+      }),
+      whenRack2DroppedApproved: RACK2_NOT_IN_PLAN,
       migrateDoneIf: FIRST_THINNING_DONE,
     }),
     Object.freeze({
@@ -339,8 +375,8 @@ export const LESSON = Object.freeze({
       extendTreatment: true,
       kind: 'read',
       prompt: 'Read your first Review Snapshot.',
-      note: 'Four years have passed, and this is your first review. The Review Snapshot is open in Results on the right. If you closed it, choose Show me how to open it again.\n\nFollow the Recovery Line chart from before the cut, through the drop in basal area, to Year 4.\n\nThen compare Mean DBH gain and stems removed. How much crown space has opened up?',
-      how: 'Read the crown-space bar alongside the chart. Four years is a short time for trees, so expect small changes.',
+      note: 'The trees have had a few years to grow, and this is your first review. The Review Snapshot is open in Results on the right. If you closed it, choose Show me how to open it again.\n\nFollow the Recovery Line chart from before the cut, through the drop in basal area, to this year.\n\nThen compare Mean DBH gain and stems removed. How much crown space has opened up?',
+      how: 'Read the crown-space bar alongside the chart. A few years is a short time for trees, so expect small changes.',
       why: 'Recovery Line (before cut → low point → now): the drop from before the cut to the low point shows how heavy your thinning was. A steady rise since then shows the remaining trees growing into the space. A flat line means the stand is still recovering; a line climbing back near its pre-cut level means the crowns are closing again.\n\nMean DBH gain (+cm): the surviving trunks thickening as the released crowns get more light. Removing smaller stems also nudges the mean up at the moment of the cut, so look for the gain that builds up in the years after it.\n\nCrown-space opening and stems removed: how much canopy room you opened and how many trees came out. Together they tell you whether the stand is ready for another light thinning or needs more growing seasons first.',
       continueLabel: 'Finish Stage 1',
       spotlight: 'snapshot',
