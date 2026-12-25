@@ -511,6 +511,11 @@ public sealed class RackTerrainTests
         {
             Physics.SyncTransforms();
             var body = walker.GetComponent<CharacterController>();
+            var eyes = new GameObject("Eyes").transform;
+            eyes.SetParent(walker.transform, false);
+            var fields = new SerializedObject(walker);
+            fields.FindProperty("view").objectReferenceValue = eyes;
+            fields.ApplyModifiedPropertiesWithoutUndo();
             foreach (var way in new[] { Vector3.forward, Vector3.back, Vector3.right, Vector3.left, new Vector3(.7f, 0, .7f), new Vector3(-.7f, 0, .7f) })
             {
                 var start = new Vector3(20, 0, 20) - way * 13;
@@ -530,6 +535,8 @@ public sealed class RackTerrainTests
                     Assert.That(walker.OnHills, Is.True, $"off the ground at {p}, going {way}");
                     // The round foot rests higher over a steep place, never lower, and by no more than its own shape asks for.
                     Assert.That(over, Is.InRange(-.02f, .1f + .33f * (1 / Mathf.Cos(hills.Steepest * Mathf.Deg2Rad) - 1)), $"height over the ground at {p} (slope {Mathf.Acos(cos) * Mathf.Rad2Deg:F0})");
+                    // The eyes make up for that: they keep the height they have on flat ground.
+                    Assert.That(eyes.position.y - hills.Height(p.x, p.z), Is.EqualTo(1.65f + body.skinWidth).Within(.03f), $"eye height at {p}");
                     var step = p - last;
                     walked += step.magnitude;
                     tripped = Mathf.Max(tripped, step.magnitude / (speed * frame));

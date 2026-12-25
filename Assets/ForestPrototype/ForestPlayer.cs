@@ -41,6 +41,9 @@ public sealed class ForestPlayer : MonoBehaviour
     // The hills of a rack walk. Null on flat ground and in every other scenario, which then walk as they always have.
     private RackTerrain hills;
     private float usualSlopeLimit;
+    // How far the round foot of the body stands above the ground on a slope. The eyes go down by as much.
+    private float rideHeight;
+    private Vector3 EyeRest => defaultCameraLocalPos + Vector3.down * rideHeight;
     private bool isLookingAtTree;
     private ForestTree aimedTree;
     private ScenarioWindthrowVisual aimedWindthrow;
@@ -100,6 +103,7 @@ public sealed class ForestPlayer : MonoBehaviour
         if (!controller) controller = GetComponent<CharacterController>();
         if (hills == null) usualSlopeLimit = controller.slopeLimit;
         hills = ground;
+        rideHeight = 0;
         controller.slopeLimit = ground == null ? usualSlopeLimit : Mathf.Clamp(ground.Steepest + 10, usualSlopeLimit, 80);
     }
 
@@ -115,7 +119,15 @@ public sealed class ForestPlayer : MonoBehaviour
         float share = level > 0 ? level / Mathf.Sqrt(level * level + rise * rise) : 0;
         CollisionFlags touched = level > 0 ? controller.Move(new Vector3(pace.x, rise, pace.z) * share) : CollisionFlags.None;
         float above = transform.position.y - hills.Height(transform.position.x, transform.position.z);
-        return touched | controller.Move(Vector3.down * Mathf.Clamp(above + .05f, .05f, SettleMetres));
+        touched |= controller.Move(Vector3.down * Mathf.Clamp(above + .05f, .05f, SettleMetres));
+
+        // A capsule touches a slope with its side, so its lowest point hangs in the air: 5 cm at 30 degrees, 40 cm on
+        // the steepest ground there is. Lower the eyes by that, so that they stay as high as on flat ground.
+        above = transform.position.y - hills.Height(transform.position.x, transform.position.z);
+        float most = (controller.radius + controller.skinWidth) * (1 / Mathf.Cos(hills.Steepest * Mathf.Deg2Rad) - 1) + .03f;
+        rideHeight = Mathf.Clamp(above - controller.skinWidth, 0, most);
+        if (view) view.localPosition = EyeRest;
+        return touched;
     }
     private const float SettleMetres = .6f;
 
@@ -306,11 +318,11 @@ public sealed class ForestPlayer : MonoBehaviour
         if (chopImpactTimer > 0f)
         {
             chopImpactTimer -= Time.deltaTime;
-            view.localPosition = defaultCameraLocalPos + Random.insideUnitSphere * 0.035f;
+            view.localPosition = EyeRest + Random.insideUnitSphere * 0.035f;
         }
         else if (view != null)
         {
-            view.localPosition = defaultCameraLocalPos;
+            view.localPosition = EyeRest;
         }
 
         Vector2 movement = Vector2.zero;
