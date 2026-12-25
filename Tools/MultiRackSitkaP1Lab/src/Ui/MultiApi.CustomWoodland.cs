@@ -288,7 +288,7 @@ internal sealed partial class PlayerApi
         int? EdgeSeedTreeCount,
         long? Seed,
         bool ClearRacks = false,
-        // Terrain (presentation only): an engine preset name; absent, null or blank is Flat, anything else unknown is refused.
+        // Terrain: an engine preset name; absent, null or blank is Flat, anything else unknown is refused.
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Terrain = null);
 
     private sealed record MultiCustomPaintInput(int? CellX, int? CellZ, string? Moisture);
