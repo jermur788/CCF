@@ -18,8 +18,8 @@ internal static class RackHedge
     // RackGround draws the pasture beyond the stand flat at this height out to here.
     internal const float PastureHeight = -.03f;
     const int ModulesPerMesh = 3;
-    // An opening for the entry gate: half its clear width, and how far the bank dies down on each side of it.
-    internal const float GateHalfWidth = 1.95f, FadeM = 1.4f;
+    // An opening for the entry gate: half its clear width, and how far its rounded end reaches on each side.
+    internal const float GateHalfWidth = 1.95f, FadeM = 1.2f;
 
     // One side of the stand. Distances run along it from its first corner.
     internal readonly struct Side
@@ -133,14 +133,16 @@ internal static class RackHedge
                 // Turned about, a module runs from 4 m back to 0.
                 float inset = -from[v].z, distance = begin + (i + 1 - from[v].x / ModuleM) * step;
                 float open = Mathf.Min(begin > 0 ? distance - begin : FadeM, end < side.length ? end - distance : FadeM);
+                // Beside an opening the bank ends in a rounded shoulder that dies into the turf, so its cut end is never seen.
+                float shoulder = open < FadeM ? Mathf.Sqrt(Mathf.Max(0, 1 - Mathf.Pow(1 - Mathf.Max(0, open) / FadeM, 2))) : 1;
+                if (shoulder < 1) inset *= Mathf.Lerp(.3f, 1, shoulder);
                 if (begin > 0 || end < side.length) distance = Square(side, begin, end, distance, inset);
                 var line = side.Point(distance, 0);
                 // A real hedge is not trimmed level. Vary only the leaves above the
                 // stone, by a noise of the place, so that neighbours still agree.
                 float swell = .32f * (Mathf.PerlinNoise(71 + line.x * .19f, 23 + line.z * .19f) - .45f);
                 float height = from[v].y + Mathf.Max(0, from[v].y - 1.15f) * swell;
-                // Beside an opening the bank sinks under the turf, so its cut end is never seen.
-                if (open < FadeM) height = Mathf.Lerp(-.12f, height, Mathf.SmoothStep(0, 1, open / FadeM));
+                if (shoulder < 1) height = Mathf.Lerp(-.12f, height, shoulder);
                 var place = side.Point(distance, inset);
                 points.Add(new Vector3(place.x, height + Ground(side, relief, distance, inset), place.z));
                 normals.Add(turn * fromNormals[v]);

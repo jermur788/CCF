@@ -85,12 +85,25 @@ internal static class RackHarvestDressing
         return true;
     }
 
+    // The delivered mat is a flat slab of litter with square ends, under loose branches and sprays. Sink it more
+    // towards its edge, along an uneven line, so that a low ragged heap shows instead of a rug.
+    internal const float HeapSink = .045f, EdgeSink = .17f;
+
+    internal static float Sink(Mat mat, float along, float across)
+    {
+        float noise = Mathf.PerlinNoise(400 + mat.position.x * 3.1f + along * 1.7f, 400 + mat.position.y * 3.1f + across * 1.7f);
+        float inside = Mathf.Min(HalfLength - Mathf.Abs(along), HalfWidth - Mathf.Abs(across)) - .45f * noise;
+        return Mathf.Lerp(EdgeSink, HeapSink, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.02f, .42f, inside)));
+    }
+
     // One mesh for every mat, laid point by point over the drawn floor so that no end hangs in the air.
     public static void Lay(string stand, Rect area, RackRelief relief, RackSightline line, List<Trunk> trunks, List<Cut> cuts, Vector2 start)
     {
         var mats = Mats(stand, area, relief, line, trunks, cuts, start);
         Debug.Log($"CCF_RACK_BRASH mats={mats.Count} freshStumps={Fresh(cuts).Count}");
         if (mats.Count == 0) return;
+        foreach (var mat in mats)
+            Debug.Log(FormattableString.Invariant($"CCF_RACK_MAT x={mat.position.x:F2} z={mat.position.y:F2} yaw={mat.yaw:F0} scale={mat.scale:F2}"));
         var sources = new[] { "BrashMatA", "BrashMatB" };
         var parts = Array.ConvertAll(sources, name => Resources.Load<GameObject>("MixedWoodland/" + name).GetComponentInChildren<MeshFilter>());
         var mesh = Build(mats, Array.ConvertAll(parts, part => part.sharedMesh), relief);
@@ -125,7 +138,7 @@ internal static class RackHarvestDressing
             var turn = Quaternion.Euler(0, mat.yaw, 0);
             for (int v = 0; v < from.Count; v++)
             {
-                var p = turn * from[v] * mat.scale;
+                var p = turn * (from[v] + Vector3.down * Sink(mat, from[v].x, from[v].z)) * mat.scale;
                 float x = mat.position.x + p.x, z = mat.position.y + p.z;
                 points.Add(new Vector3(x, relief.Height(x, z) + p.y - MatSink, z));
                 normals.Add(turn * fromNormals[v]);

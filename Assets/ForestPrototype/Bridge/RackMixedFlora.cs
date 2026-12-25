@@ -20,7 +20,7 @@ internal static class RackMixedFlora
     internal const float LeastMixed = .2f;
     const float TreeCellM = 5.5f, FlowerCellM = 1.15f;
     // Gameplay calibration that guards the frame time and keeps the forest floor from becoming a garden.
-    internal const int MostTrees = 14, MostFlowers = 220;
+    internal const int MostTrees = 9, MostFlowers = 220;
     internal const float TreeLight = .1f, FlowerLight = .12f;
 
     // What stands round a place: the shares of broadleaves and of pine or birch among the living trees near it.
@@ -57,13 +57,14 @@ internal static class RackMixedFlora
                 var (broadleaf, upland, mixed) = Round(x, z, trunks);
                 if (mixed < LeastMixed) continue;
                 // Holly bears the most shade. Rowan stands with pine and birch, hazel with the other broadleaves.
-                var kind = light < .22f || pick < .25f ? Kind.Holly : upland > .3f && pick < .75f || broadleaf < .15f ? Kind.Rowan : Kind.Hazel;
+                var kind = light < .15f || pick < .22f ? Kind.Holly : upland > .3f && pick < .75f || broadleaf < .15f ? Kind.Rowan : Kind.Hazel;
                 float scale = Mathf.Lerp(.62f, .95f, size), reach = RackUndergrowthSites.Reach(kind) * scale;
-                // No branch reaches over the open strip, and the stem keeps a person's width from every trunk.
+                // No branch reaches over the open strip. The bush stands in a gap, so that the trunks beside it and
+                // the paint on them stay in view.
                 if (line.Distance(x, z) < reach || !RackUndergrowthSites.Inside(area, x, z, RackUndergrowthSites.BankClear + .5f * reach) ||
-                    !RackUndergrowthSites.Clear(x, z, .25f, .45f, trunks, cuts, relief)) continue;
+                    !RackUndergrowthSites.Clear(x, z, .25f, .55f * reach, trunks, cuts, relief)) continue;
                 bool crowded = false;
-                foreach (var other in sites) crowded |= RackUndergrowthSites.Flat(other.position, x, z) < 4.5f;
+                foreach (var other in sites) crowded |= RackUndergrowthSites.Flat(other.position, x, z) < 6.5f;
                 if (crowded) continue;
                 sites.Add(RackUndergrowthSites.Seat(relief, kind, x, z, yaw, scale, 0, new Vector4(1, Mathf.Lerp(.92f, 1.06f, tone), 0, 0)));
                 break;

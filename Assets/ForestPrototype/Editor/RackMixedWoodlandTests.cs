@@ -310,7 +310,7 @@ public sealed class RackMixedWoodlandTests
         {
             OffTheLine(new Vector2(p.x, p.z), 0, "brash");
             float above = p.y - wood.Relief.Height(p.x, p.z);
-            Assert.That(above, Is.InRange(-.05f, .5f), "low enough to step over, and on the floor");
+            Assert.That(above, Is.InRange(-.25f, .3f), "low enough to step over, and on the floor");
         }
         Object.DestroyImmediate(mesh);
         // Every mat touches the floor.
@@ -318,6 +318,11 @@ public sealed class RackMixedWoodlandTests
         {
             var one = RackHarvestDressing.Build(new() { mat }, sources, wood.Relief);
             Assert.That(one.vertices.Count(p => p.y < wood.Relief.Height(p.x, p.z)), Is.GreaterThan(10));
+            Assert.That(one.vertices.Max(p => p.y - wood.Relief.Height(p.x, p.z)), Is.InRange(.03f, .15f), "a low heap");
+            // The square ends and sides of the delivered slab are under the floor.
+            var flat = sources[mat.second ? 1 : 0].bounds;
+            foreach (var (along, across) in new[] { (flat.extents.x, 0f), (-flat.extents.x, 0), (0, flat.extents.z), (0, -flat.extents.z), (flat.extents.x, flat.extents.z) })
+                Assert.That(RackHarvestDressing.Sink(mat, along, across), Is.GreaterThan(.151f), "no rug edge");
             Object.DestroyImmediate(one);
         }
         Assert.That(Mats(wood), Is.EqualTo(mats), "the same every time");
@@ -466,9 +471,12 @@ public sealed class RackMixedWoodlandTests
             bool leaf = material.IsKeywordEnabled("_ALPHATEST_ON");
             if (leaf)
             {
-                Assert.That(material.GetFloat("_Cutoff"), Is.EqualTo(.5f), material.name);
+                // The brash atlas has a pale ground just under .5, which must not show.
+                float cutoff = material.name == "RackBrashFoliage" ? .65f : .5f;
+                Assert.That(material.GetFloat("_Cutoff"), Is.EqualTo(cutoff), material.name);
                 var importer = (TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(material.GetTexture("_BaseMap")));
                 Assert.That(importer.mipMapsPreserveCoverage, Is.True, material.name + " keeps its leaves far away");
+                Assert.That(importer.alphaTestReferenceValue, Is.EqualTo(cutoff), material.name);
             }
             // The mean roughness the shader ends up with, from the texture's own bytes.
             var map = new Texture2D(2, 2, TextureFormat.RGBA32, false, true);
