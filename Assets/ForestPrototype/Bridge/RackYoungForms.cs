@@ -4,7 +4,8 @@ using UnityEngine;
 using Object = UnityEngine.Object;
 
 // Display only. Young Sitka, oak and beech take their own sapling and pole-stage
-// models instead of a mature tree shrunk to their height. Picked once from the
+// models instead of a mature tree shrunk to their height. Pine, birch and alder
+// have a sapling but no pole-stage model. Picked once from the
 // walk snapshot's species and height. Nothing here reads or changes growth.
 internal static class RackYoungForms
 {
@@ -24,6 +25,8 @@ internal static class RackYoungForms
     internal static string Pick(string species, float heightM, string sitkaVisualForm)
     {
         if (heightM >= MatureFromM) return null;
+        if (species is "scots-pine" or "downy-birch" or "common-alder")
+            return heightM < PoleFromM ? Sapling(species).Value.model : null;
         string tree = species switch { "sitka-spruce" => "Sitka", "sessile-oak" => "Oak", "beech" => "Beech", _ => null };
         if (tree == null) return null;
         if (tree == "Sitka")
@@ -37,16 +40,15 @@ internal static class RackYoungForms
     }
 
     // How a young tree of an engine species is drawn on the forest floor, or null for a species this
-    // build does not know. The project has no young pine, birch or alder. Pine borrows the Sitka
-    // sapling, and birch and alder the beech one, each in its own tone so they can be told apart.
+    // build does not know. Every species has its own sapling model now, so none is a stand-in.
     internal static (RackUndergrowthSites.Kind kind, string model, bool standIn, float light, float warmth)? Sapling(string species) => species switch
     {
         "sitka-spruce" => (RackUndergrowthSites.Kind.SitkaSapling, "SitkaSapling", false, 1, 0),
         "sessile-oak" => (RackUndergrowthSites.Kind.OakSapling, "OakSapling", false, 1, 0),
         "beech" => (RackUndergrowthSites.Kind.BeechSapling, "BeechSapling", false, 1, 0),
-        "scots-pine" => (RackUndergrowthSites.Kind.SitkaSapling, "SitkaSapling", true, 1.18f, .3f),
-        "downy-birch" => (RackUndergrowthSites.Kind.BeechSapling, "BeechSapling", true, 1.2f, .08f),
-        "common-alder" => (RackUndergrowthSites.Kind.BeechSapling, "BeechSapling", true, .72f, -.05f),
+        "scots-pine" => (RackUndergrowthSites.Kind.PineSapling, "PineSapling", false, 1, 0),
+        "downy-birch" => (RackUndergrowthSites.Kind.BirchSapling, "BirchSapling", false, 1, 0),
+        "common-alder" => (RackUndergrowthSites.Kind.AlderSapling, "AlderSapling", false, 1, 0),
         _ => null
     };
 

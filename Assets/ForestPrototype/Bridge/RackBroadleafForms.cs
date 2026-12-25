@@ -3,13 +3,13 @@ using System.Collections.Generic;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-// Display only. Established sessile oak and European beech take one of seven
-// workshop forms each. Choose once from the walk snapshot. Staged marks only change the paint.
+// Display only. Established sessile oak and European beech take one of five workshop forms each, or
+// their Habitat model. Choose once from the walk snapshot. Staged marks only change the paint.
 internal static class RackBroadleafForms
 {
     // Shares out of 100 among unmarked stems. The snapshot carries no stem-form
     // or defect traits, so forked, swept and wolf forms are deterministic
-    // display variety, not engine data. Cavities, rot pockets and broken crowns
+    // display variety, not engine data. Cavities and dead tops
     // stay with Habitat trees so they always match a management role.
     static readonly (string form, int share)[] Unmarked = {
         ("CropA", 30), ("CropB", 25), ("Forked", 17), ("Swept", 16), ("Wolf", 12) };
@@ -25,6 +25,10 @@ internal static class RackBroadleafForms
     // wolf bucket show CropA instead, as the approved build did. Both
     // thresholds come from the models' CPU-side bounds, never a GPU readback.
 
+    // Every Habitat oak and beech takes the reworked model of its species, so that whoever marks or meets
+    // one sees it. The older broken, cavity and rot-fungi forms are no longer picked.
+    internal const string Habitat = "Habitat";
+
     static readonly Dictionary<string, WoodlandSpruce> prefabs = new();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -34,11 +38,19 @@ internal static class RackBroadleafForms
     public static bool Shows(string species, string id) =>
         (species == "sessile-oak" || species == "beech") && !id.StartsWith("PL-", StringComparison.Ordinal);
 
+    internal static bool IsHabitat(string form) => form is "OakHabitat" or "BeechHabitat";
+
+    internal static string Folder(string form) => IsHabitat(form) ? "MixedWoodland/" : "OakBeechP5/";
+
+    // Only the Habitat models have a shallow foot of their own (RackRelief.Lift). The others have deep roots.
+    internal static float Burial(WoodlandSpruce tree, string form, float heightM) =>
+        IsHabitat(form) ? RackMixedForms.Burial(tree, heightM) : 0;
+
     static WoodlandSpruce Prefab(string form)
     {
         if (!prefabs.TryGetValue(form, out WoodlandSpruce prefab))
         {
-            prefab = Resources.Load<GameObject>("OakBeechP5/" + form).GetComponent<WoodlandSpruce>();
+            prefab = Resources.Load<GameObject>(Folder(form) + form).GetComponent<WoodlandSpruce>();
             prefabs.Add(form, prefab);
         }
         return prefab;
@@ -59,13 +71,12 @@ internal static class RackBroadleafForms
             >= RackPaintMarks.ReadableMark;
     }
 
-    static string Pick(string prefix, string id, float height, bool habitatTree, bool cropTree)
+    internal static string Pick(string prefix, string id, float height, bool habitatTree, bool cropTree)
     {
-        bool oak = prefix == "Oak";
         // A separate hash from the yaw and tone, so the form does not follow them.
         uint hash = WoodlandSpruce.Variation(id + "/form");
         bool other = ((hash >> 16) & 1) == 1;
-        if (habitatTree) return other ? "HabitatBroken" : oak ? "HabitatCavity" : "HabitatRotFungi";
+        if (habitatTree) return Habitat;
         if (cropTree) return other ? "CropB" : "CropA";
         int bucket = (int)(hash % 100u), index = 0;
         while (bucket >= Unmarked[index].share) bucket -= Unmarked[index++].share;

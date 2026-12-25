@@ -25,7 +25,7 @@ internal sealed class RackGround
     // needs it moves out, and the size stays on the floor's third-metre grid.
     // `feet` are the shallow bases that stand on level ground (RackRelief).
     public RackGround(Rect stand, IEnumerable<(Vector3 position, float dbh)> trunks,
-        List<(Vector3 position, float radius)> feet, Camera view)
+        List<(Vector3 position, float radius)> feet, Camera view, Func<Rect, float> gate = null)
     {
         Vector2 min = stand.min, max = stand.max;
         foreach (var (position, dbh) in trunks)
@@ -49,13 +49,19 @@ internal sealed class RackGround
         if (!floor) throw new InvalidOperationException();
         floor.enabled = false;
         floor.GetComponent<MeshRenderer>().material.renderQueue = GroundQueue;
-        RackHedge.Enclose(area, floor.Rack);
+        Area = area;
+        // Where the entry gate stands, in a wood that has one. The walls behind it do not open.
+        Gate = gate?.Invoke(area);
+        RackHedge.Enclose(area, floor.Rack, Gate);
         Moss(area);
         ground.gameObject.AddComponent<RackDepthFirst>();
         ground.gameObject.AddComponent<RackDaylight>();
         view.farClipPlane = Mathf.Max(view.farClipPlane, FogReach * 1.5f);
         Debug.Log(FormattableString.Invariant($"CCF_RACK_GROUND x={area.xMin:F2}..{area.xMax:F2} z={area.yMin:F2}..{area.yMax:F2}"));
     }
+
+    public Rect Area { get; }
+    public float? Gate { get; }
 
     // The drawn floor's height, so things placed on it stand on the litter.
     public RackRelief Relief => floor.Rack;

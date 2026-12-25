@@ -75,8 +75,8 @@ internal static class RackSaplings
             float shown = Mathf.Clamp(height, LowestShownM, TallestShownM);
             var sapling = Object.Instantiate(RackYoungForms.Prefab(look.model).gameObject, parent);
             sapling.name = "Planted sapling " + id;
-            // The widest base (beech) flares to a 21 mm radius at 1.85 m.
-            float radius = shown * .012f;
+            // The widest base (beech) flares to a 21 mm radius at 1.85 m. The young pine has a stouter one.
+            float radius = shown * (look.kind == RackUndergrowthSites.Kind.PineSapling ? .0195f : .012f);
             float drop = radius * relief.SteepestSlope(x, z, radius);
             float sink = Mathf.Max(SinkM, drop + .002f);
             Fit(sapling, new Vector3(x, ground - sink, z), yaw, shown, shelterActive);

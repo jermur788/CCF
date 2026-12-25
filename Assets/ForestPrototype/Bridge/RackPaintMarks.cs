@@ -107,7 +107,7 @@ internal sealed class RackPaintMarks
     // From eye height they start to cover the bark about this many times higher up.
     const float YoungSitkaDroop = 4.2f;
 
-    // Height of the lowest leaf of an oak, beech, young or defective Sitka model, in the space of `space`;
+    // Height of the lowest leaf of an oak, beech, pine, birch, alder, young or defective Sitka model, in the space of `space`;
     // infinity for any other tree. Imported submesh bounds survive without a
     // CPU copy of the mesh. The models only turn about Y, so height alone carries over.
     internal static float LowestLeaf(Transform space, Transform tree)
@@ -123,7 +123,8 @@ internal sealed class RackPaintMarks
             for (int i = 0; i < materials.Length && i < mesh.subMeshCount; i++)
             {
                 if (!materials[i] || materials[i].name is not ("SessileOakP5Foliage" or "BeechP5Foliage" or "SitkaDefectFoliage"
-                    or "YoungSitkaFoliage" or "YoungOakFoliage" or "YoungBeechFoliage")) continue;
+                    or "YoungSitkaFoliage" or "YoungOakFoliage" or "YoungBeechFoliage" or "OakHabitatFoliage" or "BeechHabitatFoliage"
+                    or "ScotsPineFoliage" or "DownyBirchFoliage" or "CommonAlderFoliage")) continue;
                 var bounds = mesh.GetSubMesh(i).bounds;
                 if (bounds.size == Vector3.zero) bounds = mesh.bounds;
                 float y = toSpace.MultiplyPoint3x4(new Vector3(0, bounds.min.y, 0)).y;
@@ -307,7 +308,8 @@ internal sealed class RackPaintMarks
             var key = (filter.sharedMesh, part);
             if (!surfaces.TryGetValue(key, out var bark))
                 surfaces.Add(key, bark = new Bark(filter.sharedMesh, part, materials[part].name is
-                    "BeechBark" or "OakBark" or "SessileOakP5Bark" or "BeechP5Bark" or "SitkaDefectBark"));
+                    "BeechBark" or "OakBark" or "SessileOakP5Bark" or "BeechP5Bark" or "SitkaDefectBark" or "OakHabitatBark"
+                    or "BeechHabitatBark" or "ScotsPineBark" or "DownyBirchBark" or "CommonAlderBark"));
             if (!paint) continue;
             var style = new MaterialPropertyBlock();
             wood.GetPropertyBlock(style);
