@@ -535,7 +535,7 @@ await withFreshServer(async ({ url }) => {
     } else {
       await markHalf('first', 4);
       text = await step('rack1-framework', 'rack1-framework-five');
-      check(/In this half: 5 Crop Trees, 3 with a rival to fell\. 2 Crop Trees have no rival to fell\. That is fine if the crown already has room\./.test(text), 'five Crop Trees are counted, two with no rival', text);
+      check(/In this half: 5 Crop Trees, 3 with a rival to fell\. 2 Crop Trees have no rival to fell\. You can pick one or two for each\./.test(text), 'five Crop Trees are counted, two with no rival', text);
       await page.waitForTimeout(800);
       check(await stepNow() === 'rack1-framework', 'five Crop Trees do not end the half by themselves');
     }

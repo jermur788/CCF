@@ -162,6 +162,12 @@ await withFreshServer(async ({ url, baseUrl }) => {
     if (start.open) return check(false, id + ': Show me how starts folded', start);
     await click('#tutorial-show-how'); await settle();
     const opened = await read();
+    if (id === 'rack1-framework') {
+      const card = await page.evaluate(() => ({ hint: document.querySelector('#tutorial-how').innerText, all: document.querySelector('#learn-step .tutorial-step').innerText }));
+      check(/one or two competitors/.test(card.hint) && !/(has|have) room|leave its neighbours|fine if/i.test(card.all), id + ': the open hint says one or two competitors, and nothing on the card says none', card);
+      await page.locator('#tutorial-how').scrollIntoViewIfNeeded();
+      await shot('first-half-hint-open');
+    }
     await click('#tutorial-show-how'); await settle();
     const closed = await read();
     check(opened.open && opened.expanded === 'true' && !closed.open && closed.expanded === 'false', id + ': Show me how opens, and a second click folds it', { opened, closed });

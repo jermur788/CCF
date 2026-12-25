@@ -684,7 +684,7 @@ async function startRunner(label, stored) {
   };
   const card = ctx.nodes.get('learn-step');
   const finish = () => findAll(card, (node) => node.getAttribute('id') === 'tutorial-half-done')[0];
-  assert.match(textOf(card), /In this half: 4 Crop Trees, 1 with a rival to fell\. 3 Crop Trees have no rival to fell\. That is fine if the crown already has room\./);
+  assert.match(textOf(card), /In this half: 4 Crop Trees, 1 with a rival to fell\. 3 Crop Trees have no rival to fell\. You can pick one or two for each\./);
   assert.notEqual(finish().disabled, true, 'the finish button is the player’s from the start');
   queue('MA-A-0010', 'MA-A-0011');
   assert.equal(ctx.stepOnCard(), 'rack1-framework', 'two drafted releases, nothing executed');

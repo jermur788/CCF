@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { LESSON, WALK_OBJECTIVE } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
+import { CHROME } from '../../src/Ui/multi/tutorial/curriculum.js';
 import { captureBaseline, secondHalfMarksSince } from '../../src/Ui/multi/tutorial/checks.js';
 import * as g from '../../src/Ui/multi/map/view25d/geometry.js';
 import { hooks, state } from '../../src/Ui/multi/store.js';
@@ -146,17 +147,78 @@ test('the stem icons on the card are ones the Tree tab really draws', () => {
   for (const { key: name } of stepOf('rack1-framework').stemIcons.icons) assert.match(key, new RegExp("(^|[\\s{,'])" + name + "['\\s]*[:,]", 'm'), name);
 });
 
-test('one or two competitors per Crop Tree throughout the first thinning: no other number is suggested', () => {
-  const DATA = /^(id|kind|spotlight|focusId|pane|whyTopic|howTopic|explainId|check|progress|starter)$/;
-  const words = (value) => (typeof value === 'string' ? [value] : Array.isArray(value) ? value.flatMap(words)
-    : value && typeof value === 'object' ? Object.entries(value).filter(([key]) => !DATA.test(key)).flatMap(([, item]) => words(item)) : []);
-  const text = [...LESSON.steps.flatMap(words), WALK_OBJECTIVE.title].join('\n');
-  assert.doesNotMatch(text, /(?<!\bone or )(?<!\b1 or )\b(two|2|three|3|five|5|all) (direct |more )?(competitors|rivals) (to fell )?(for each|per|for every)/i);
-  assert.doesNotMatch(text, /fell (one|1|two|2) (competitor|rival)s?\b/i);
-  for (const id of ['rack1-framework', 'walk-mark']) assert.match(words(stepOf(id)).join('\n'), /one or two competitors/, id);
-  assert.match(stepOf('draft-review').note, /one or two competitors/);
-  assert.match(WALK_OBJECTIVE.title, /one or two rivals/);
+// ---- one or two competitors for each Crop Tree -----------------------------------------------------------------------------
+// Every string the player can read on the first-thinning steps, one by one and with its place in the lesson: note, how, why,
+// the map and no-3D wordings, the "are you sure" notes, the shortcuts, the stem icons and the by-hand Rack 2 cards.
+const DATA = /^(id|kind|spotlight|focusId|pane|whyTopic|howTopic|explainId|check|progress|starter|icons|iconKey)$/;
+const strings = (value, place) => (typeof value === 'string' ? [[place, value]]
+  : value && typeof value === 'object' ? Object.entries(value).filter(([key]) => !DATA.test(key)).flatMap(([key, item]) => strings(item, place + '.' + key)) : []);
+const FIRST_THINNING = LESSON.steps.slice(0, ids.indexOf('rack2-walk') + 1);
+// Guidance that says a Crop Tree needs no competitor chosen, or that only some Crop Trees do.
+const NONE = /(already )?(has|have) (enough )?room|leave (its|their|the|those) (neighbours|competitors|rivals)|\bcrowded Crop Trees?\b|\b(fine|OK|okay|all right) (if|when|where)\b|\bno need\b|(needs?|choose|pick|mark|fell) (no|none|zero)\b|without (a |any )?(rival|competitor)/i;
+const MANY = /\b(three|four|five|several|all|every|[3-9]) (of )?(its |their |the )?(direct |more )?(competitors|rivals)\b/i;
+// A sentence that asks for competitors: a choosing word, then competitors or rivals. It has to say one or two.
+const ASKS = /\b(pick|tick|choose|mark|select|fell|each( crowded)? Crop Tree has)\b[^.:]*\b(competitors?|rivals?)\b/i;
+const ONE_OR_TWO = /\b(one|1) or (two|2)\b|^Choose one rival for a lighter release or two for a stronger one\.$/i;
+// These name competitors without giving a number to choose.
+const NOT_A_NUMBER = [
+  'Tick #1 in Competitors and choose Add 1 to Fell plan.', // the guided first release, one tick at a time
+  'If you chose a different Crop Tree, compare its own unshielded rivals.',
+  'Look for gaps where no Crop Tree has been chosen, and for Crop Trees with no competitor marked.', // followed by "fix it now"
+];
+function numberFaults(place, text) {
+  const faults = [];
+  for (const sentence of text.split(/(?<=[.!?])\s+/)) {
+    if (NONE.test(sentence)) faults.push(place + ' suggests none: ' + sentence);
+    if (MANY.test(sentence)) faults.push(place + ' suggests more than two: ' + sentence);
+    if (ASKS.test(sentence) && !ONE_OR_TWO.test(sentence) && !NOT_A_NUMBER.includes(sentence)) faults.push(place + ' does not say one or two: ' + sentence);
+  }
+  return faults;
+}
+
+test('one or two competitors for each Crop Tree: no first-thinning text suggests none, only some, or more than two', () => {
+  const all = [...FIRST_THINNING.flatMap((step) => strings(step, step.id)), ['WALK_OBJECTIVE.title', WALK_OBJECTIVE.title]];
+  const places = all.map(([place]) => place);
+  for (const place of ['rack1-framework.note', 'rack1-framework.how', 'rack1-framework.why', 'rack1-framework.confirmNoneNote', 'rack1-framework.stemIcons.text',
+    'walk-mark.note', 'walk-mark.afterWalk.note', 'walk-mark.afterWalk.how', 'walk-mark.overhead.note', 'walk-mark.overhead.how', 'walk-mark.confirmNoneNote',
+    'draft-review.note', 'rack2-thinning.whenNoSample.note', 'rack2-thinning.whenExtend.nothing.note', 'thinning-execute.whenRack2Dropped.note']) {
+    assert.ok(places.includes(place), 'the test reads ' + place);
+  }
+  assert.deepEqual(all.flatMap(([place, text]) => numberFaults(place, text)), []);
+  const said = Object.fromEntries(all);
+  for (const place of ['rack1-framework.note', 'rack1-framework.how', 'rack1-framework.why', 'walk-mark.note', 'walk-mark.afterWalk.note', 'walk-mark.afterWalk.how',
+    'walk-mark.overhead.note', 'walk-mark.overhead.how', 'draft-review.note', 'rack2-thinning.whenNoSample.note', 'WALK_OBJECTIVE.title']) {
+    assert.match(said[place], /\bone or two (competitors|rivals)\b/, place);
+  }
 });
+
+for (const count of [1, 2]) {
+  test('one or two competitors for each Crop Tree: the card’s own line about ' + count + ' without a rival agrees, and nothing is enforced', () => {
+    const line = CHROME.halfNoRival(count);
+    assert.deepEqual(numberFaults('halfNoRival', line), []);
+    assert.match(line, /You can pick one or two/);
+    assert.doesNotMatch(line, /\b(must|need|should|wrong|missing)\b/i);
+  });
+}
+
+for (const [name, id, options] of [['the first half', 'rack1-framework', { crop: ['MA-A-0100', 'MA-A-0101'] }],
+  ['the second half, on the map', 'walk-mark', { desktop: false, crop: ['MA-A-0200', 'MA-A-0201'] }]]) {
+  test('one or two competitors for each Crop Tree: the whole card of ' + name + ' agrees with its open hint, and can be finished as it is', async () => {
+    const page = await start(passed(id), id, options);
+    page.button('tutorial-show-how').click();
+    page.render();
+    const how = findAll(document.getElementById('learn-step'), (node) => node.getAttribute('id') === 'tutorial-how')[0];
+    assert.equal(how.hidden, false);
+    assert.match(textOf(how), /one or two (competitors|rivals)/);
+    assert.match(page.text(), /2 Crop Trees have no rival to fell/);
+    const paragraphs = findAll(document.getElementById('learn-step'), (node) => ['P', 'LI', 'TD'].includes(node.tagName)).map(textOf);
+    assert.deepEqual(paragraphs.flatMap((text) => numberFaults(id, text.trim())), []);
+    assert.notEqual(page.button('tutorial-half-done').disabled, true);
+    page.button('tutorial-half-done').click();
+    page.render();
+    assert.notEqual(page.step(), id, 'two Crop Trees with no rival finish the half without a question');
+  });
+}
 
 for (const id of ['look-around', 'stand-metrics', 'rack1-framework', 'walk-mark', 'overhead-scan', 'rack2-walk']) {
   test('Show me how on ' + id + ': the second press folds it, with aria-expanded to match', async () => {
