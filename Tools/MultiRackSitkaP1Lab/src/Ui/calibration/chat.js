@@ -70,7 +70,7 @@ function updateBadge() {
   const pick = selected();
   badge.className = 'badge' + (pick ? ' ' + pick.kind : '');
   badge.textContent = pick ? pick.kind.toUpperCase() : 'NONE';
-  badge.title = pick ? (pick.kind === 'cli' ? 'Runs through the local CLI with no tools' : pick.kind === 'api' ? 'Calls the provider API with the server key' : 'Test mock') : 'No chat model available';
+  badge.title = pick ? (pick.kind === 'cli' ? 'Runs through the local claude CLI; it can look up every tree and read the source code, nothing else' : pick.kind === 'api' ? 'Calls the provider API with the server key' : 'Test mock') : 'No chat model available';
 }
 
 function showSystem(text) {
@@ -82,7 +82,7 @@ export function renderThread(turns) {
   const thread = byId('chat-thread');
   clear(thread);
   if (turns.length === 0) {
-    thread.append(el('div', { className: 'turn system', text: options.length === 0 ? fallback : 'Ask about any tree, comparison or rule. The server sends the live engine context with every message.' }));
+    thread.append(el('div', { className: 'turn system', text: options.length === 0 ? fallback : 'Ask about any tree by name (R1-2), a comparison, a rule, or how the simulator works.' }));
   }
   for (const t of turns) {
     thread.append(el('div', { className: 'turn ' + (t.role === 'user' ? 'user' : 'assistant') },
@@ -92,7 +92,7 @@ export function renderThread(turns) {
 }
 
 export function renderLive(live) {
-  const parts = ['Live context: ' + live.standTitle.split(' (')[0]];
+  const parts = ['Every living tree in ' + live.standTitle.split(' (')[0]];
   parts.push(live.selectedLabel ? 'selected ' + live.selectedLabel : 'no tree selected');
   if (live.compareLabel) parts.push('comparing ' + live.compareLabel);
   parts.push(live.cropMarks + ' Crop / ' + live.habitatMarks + ' Habitat / ' + live.pendingFells + ' Fell marks');
@@ -113,7 +113,7 @@ async function send() {
   sendButton.disabled = true;
   const thread = byId('chat-thread');
   thread.append(el('div', { className: 'turn user' }, el('span', { className: 'turn-who', text: 'You' }), message));
-  const waiting = el('div', { className: 'turn system', id: 'chat-waiting', text: 'Waiting for ' + pick.model + '…' });
+  const waiting = el('div', { className: 'turn system', id: 'chat-waiting', text: pick.kind === 'cli' ? 'Looking it up… this can take a minute or two if it reads the code.' : 'Waiting for ' + pick.model + '…' });
   thread.append(waiting);
   thread.scrollTop = thread.scrollHeight;
   try {

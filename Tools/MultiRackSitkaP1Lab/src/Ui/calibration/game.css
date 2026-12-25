@@ -2,3 +2,7 @@
    lessons, the 3D walk). Everything about trees, plans and years stays exactly as the game shows it. */
 #menu-open, #start-menu, #tutorial-dock, #tutorial-prompt, #walk-rack, #walk-banner, #learn-open, #saves-open, #pane-learn,
 [data-pane-button="learn"] { display: none !important; }
+
+/* Choosing a tree to compare: the whole map shows that a click now picks. */
+.calibration-picking #view25d-host { outline: 3px solid #f0c75e; outline-offset: -3px; }
+.calibration-picking #view25d-host canvas { cursor: crosshair !important; }

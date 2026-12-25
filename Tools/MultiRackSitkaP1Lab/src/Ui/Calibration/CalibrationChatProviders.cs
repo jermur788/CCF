@@ -20,8 +20,8 @@ internal sealed record CalibrationChatTurn(string Role, string Text);
 internal sealed class CalibrationChatException(string safeMessage) : Exception(safeMessage);
 
 /// <summary>
-/// One chat route. Implementations never run commands for the model and never give it file access: the API routes are
-/// plain HTTPS text calls, and the CLI route runs with every tool removed (see <see cref="ClaudeCliChatProvider"/>).
+/// One chat route. Implementations never run commands for the model: the API routes are plain HTTPS text calls, and the CLI
+/// route can only read the stand read-out and the simulator's source code (see <see cref="ClaudeCliChatProvider"/>).
 /// </summary>
 internal interface ICalibrationChatProvider
 {
@@ -29,9 +29,15 @@ internal interface ICalibrationChatProvider
 
     CalibrationProviderInfo Describe();
 
+    /// <summary>How long one answer may take.</summary>
+    TimeSpan Timeout => CalibrationChatLimits.Timeout;
+
+    /// <summary>True when the route can look things up in the stand files; the others get an empty set.</summary>
+    bool ReadsFiles => false;
+
     /// <summary>Sends the fixed instructions, the live context block and the conversation; returns the reply text.</summary>
     Task<string> SendAsync(string modelId, string instructions, string context, IReadOnlyList<CalibrationChatTurn> turns,
-        CancellationToken cancel);
+        IReadOnlyDictionary<string, string> files, CancellationToken cancel);
 }
 
 /// <summary>Shared limits of every route.</summary>
@@ -40,6 +46,8 @@ internal static class CalibrationChatLimits
     internal const int MaxReplyChars = 8_000;
     internal const int MaxResponseBytes = 1_048_576;
     internal static readonly TimeSpan Timeout = TimeSpan.FromSeconds(120);
+    /// <summary>A route that looks things up takes several steps.</summary>
+    internal static readonly TimeSpan LookupTimeout = TimeSpan.FromMinutes(5);
     internal const int MaxOutputTokens = 1_500;
 }
 
@@ -74,7 +82,7 @@ internal sealed class AnthropicChatProvider : ICalibrationChatProvider
         : new(Id, "Anthropic API", "api", true, "API key set on the server (never sent to the page).", Models);
 
     public async Task<string> SendAsync(string modelId, string instructions, string context,
-        IReadOnlyList<CalibrationChatTurn> turns, CancellationToken cancel)
+        IReadOnlyList<CalibrationChatTurn> turns, IReadOnlyDictionary<string, string> files, CancellationToken cancel)
     {
         if (key is null) throw new CalibrationChatException("The Anthropic API is not configured on this server.");
         var body = new JsonObject
@@ -131,7 +139,7 @@ internal sealed class OpenAiChatProvider : ICalibrationChatProvider
         : new(Id, "OpenAI API", "api", true, "API key set on the server (never sent to the page).", Models);
 
     public async Task<string> SendAsync(string modelId, string instructions, string context,
-        IReadOnlyList<CalibrationChatTurn> turns, CancellationToken cancel)
+        IReadOnlyList<CalibrationChatTurn> turns, IReadOnlyDictionary<string, string> files, CancellationToken cancel)
     {
         if (key is null) throw new CalibrationChatException("The OpenAI API is not configured on this server.");
         var body = new JsonObject
@@ -229,7 +237,7 @@ internal sealed record CalibrationProcessResult(int ExitCode, string StdOut, boo
 
 /// <summary>
 /// Runs one CLI child with an argument list (never a shell string), its prompt on stdin, a minimal allow-listed
-/// environment (no API keys), an empty temporary working directory, a timeout, an output cap and a process-tree kill.
+/// environment (no API keys), a temporary working directory of its own, a timeout, an output cap and a process-tree kill.
 /// </summary>
 internal static class CalibrationProcess
 {
@@ -239,7 +247,7 @@ internal static class CalibrationProcess
     private static readonly string[] AllowedEnvironment = { "HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "TZ", "XDG_CONFIG_HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot" };
 
     internal static async Task<CalibrationProcessResult> RunAsync(string executable, IReadOnlyList<string> arguments, string stdin,
-        TimeSpan timeout, CancellationToken cancel)
+        TimeSpan timeout, CancellationToken cancel, IReadOnlyDictionary<string, string>? files = null)
     {
         var workDir = CalibrationFileSeam.CreateCliWorkFolder();
         var start = new ProcessStartInfo(executable)
@@ -270,6 +278,7 @@ internal static class CalibrationProcess
         bool truncated = false, timedOut = false;
         try
         {
+            if (files is not null) CalibrationFileSeam.WriteWorkFiles(workDir, files);
             process.Start();
             var stderr = Drain(process.StandardError, null, limit.Token);
             var stdout = Drain(process.StandardOutput, output, limit.Token, () =>
@@ -290,7 +299,7 @@ internal static class CalibrationProcess
                 Kill(process);
                 if (!timedOut) throw;
             }
-            return new CalibrationProcessResult(process.HasExited ? process.ExitCode : -1, output.ToString(), timedOut, truncated);
+            return new CalibrationProcessResult(process.HasExited ? process.ExitCode : -1, output.Replace(workDir.FullName + Path.DirectorySeparatorChar, "").ToString(), timedOut, truncated);
         }
         finally
         {
@@ -326,7 +335,9 @@ internal static class CalibrationProcess
 
 /// <summary>
 /// The local <c>claude</c> CLI (Claude Code), offered only when it is on PATH and <c>claude auth status</c> reports a
-/// signed-in claude.ai subscription. Every call runs <c>claude -p</c> with all built-in tools removed (<c>--tools ""</c>),
+/// signed-in claude.ai subscription. Every call runs <c>claude -p</c> with only the read-only Read, Grep and Glob tools. In
+/// <c>dontAsk</c> mode they reach just the call's temporary folder (the stand read-out) and the simulator's source folder;
+/// anything else on the computer is refused, links included. There is no shell, web or editing tool,
 /// no MCP servers (<c>--strict-mcp-config</c>), no user/project/local settings (<c>--setting-sources ""</c>, so a host
 /// setting that bypasses permissions is never loaded), <c>--permission-mode dontAsk</c>, no slash commands, no saved
 /// session, a fixed system prompt, the prompt on stdin, and the bounded runner above (no API keys in its environment).
@@ -342,19 +353,24 @@ internal sealed class ClaudeCliChatProvider : ICalibrationChatProvider
     });
 
     private readonly string? executable;
+    private readonly string? source;
     private readonly object sync = new();
     private (DateTime At, CalibrationProviderInfo Info)? cached;
 
-    internal ClaudeCliChatProvider(string? executable) => this.executable = executable;
+    internal ClaudeCliChatProvider(string? executable, string? source) => (this.executable, this.source) = (executable, source);
 
     public string Id => "claude-cli";
 
-    internal static IReadOnlyList<string> Arguments(string modelId, string instructions) => new[]
-    {
+    public TimeSpan Timeout => CalibrationChatLimits.LookupTimeout;
+
+    public bool ReadsFiles => true;
+
+    internal static IReadOnlyList<string> Arguments(string modelId, string instructions, string? source) =>
+    [
         "-p", "--model", modelId, "--output-format", "text",
-        "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--permission-mode", "dontAsk",
-        "--disable-slash-commands", "--no-session-persistence", "--system-prompt", instructions,
-    };
+        "--tools", "Read,Grep,Glob", .. source is null ? [] : new[] { "--add-dir", source }, "--strict-mcp-config", "--setting-sources", "", "--permission-mode", "dontAsk",
+        "--disable-slash-commands", "--no-session-persistence", "--system-prompt", instructions + CalibrationContext.FileInstructions(source),
+    ];
 
     public CalibrationProviderInfo Describe()
     {
@@ -396,11 +412,11 @@ internal sealed class ClaudeCliChatProvider : ICalibrationChatProvider
             return new(Id, label, "cli", false, "claude was found but is not signed in (run `claude auth login`).", Array.Empty<CalibrationModelOption>());
         if (method != "claude.ai")
             return new(Id, label, "cli", false, "claude is signed in without a claude.ai subscription; this route only uses a subscription sign-in.", Array.Empty<CalibrationModelOption>());
-        return new(Id, label, "cli", true, "Signed in with a claude.ai subscription; runs with no tools, no MCP and no settings.", Models);
+        return new(Id, label, "cli", true, "Signed in with a claude.ai subscription; can read every tree" + (source is null ? "" : " and the simulator's source code") + ", and nothing else on this computer.", Models);
     }
 
     public async Task<string> SendAsync(string modelId, string instructions, string context,
-        IReadOnlyList<CalibrationChatTurn> turns, CancellationToken cancel)
+        IReadOnlyList<CalibrationChatTurn> turns, IReadOnlyDictionary<string, string> files, CancellationToken cancel)
     {
         if (executable is null) throw new CalibrationChatException("The local claude CLI is not available.");
         var prompt = new StringBuilder();
@@ -411,8 +427,8 @@ internal sealed class ClaudeCliChatProvider : ICalibrationChatProvider
         CalibrationProcessResult result;
         try
         {
-            result = await CalibrationProcess.RunAsync(executable, Arguments(modelId, instructions), prompt.ToString(),
-                CalibrationChatLimits.Timeout, cancel);
+            result = await CalibrationProcess.RunAsync(executable, Arguments(modelId, instructions, source), prompt.ToString(),
+                Timeout, cancel, files);
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
         {
@@ -422,6 +438,7 @@ internal sealed class ClaudeCliChatProvider : ICalibrationChatProvider
         if (result.Truncated) throw new CalibrationChatException("The local claude CLI reply was too long.");
         if (result.ExitCode != 0) throw new CalibrationChatException("The local claude CLI did not answer (exit code " + result.ExitCode + ").");
         string reply = result.StdOut.Trim();
+        if (source is not null) reply = reply.Replace(source + Path.DirectorySeparatorChar, "", StringComparison.Ordinal).Replace(source, "source", StringComparison.Ordinal);
         if (reply.Length == 0) throw new CalibrationChatException("The local claude CLI returned no text.");
         return reply;
     }
@@ -443,7 +460,7 @@ internal sealed class CodexCliChatProvider(string? executable) : ICalibrationCha
             Array.Empty<CalibrationModelOption>());
 
     public Task<string> SendAsync(string modelId, string instructions, string context, IReadOnlyList<CalibrationChatTurn> turns,
-        CancellationToken cancel) => throw new CalibrationChatException("The local codex CLI is not offered by this workbench.");
+        IReadOnlyDictionary<string, string> files, CancellationToken cancel) => throw new CalibrationChatException("The local codex CLI is not offered by this workbench.");
 }
 
 /// <summary>
@@ -459,7 +476,7 @@ internal sealed class MockChatProvider(string? plantedSecret) : ICalibrationChat
         "Test mode only: answers locally without any model.", new[] { new CalibrationModelOption("mock-echo", "Mock echo") });
 
     public Task<string> SendAsync(string modelId, string instructions, string context, IReadOnlyList<CalibrationChatTurn> turns,
-        CancellationToken cancel)
+        IReadOnlyDictionary<string, string> files, CancellationToken cancel)
     {
         var sections = context.Split('\n').Where(l => l.StartsWith("## ", StringComparison.Ordinal)).Select(l => l[3..].Trim());
         string selected = context.Split('\n').FirstOrDefault(l => l.StartsWith("## Selected tree", StringComparison.Ordinal)) ?? "";

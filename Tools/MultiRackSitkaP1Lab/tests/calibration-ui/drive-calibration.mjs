@@ -176,7 +176,13 @@ async function runSize(width, height) {
           check(page.ok && side, what + ': nothing runs off the page or the panel', { page, side });
         };
         await journey({ cdp, baseUrl, run, inGame, waitFor, shot, click, clickTree, text, gameText, state, gameState, ready, fits, casebook });
-        const real = errors.filter((e) => !/favicon/.test(e));
+        // The journey types one wrong tree name on purpose: that one refusal, and Chromium's own line about it, are expected.
+        const wrongName = errors.filter((e) => /^http 409 .*compare\?a=.*&b=R9-99$/.test(e)).length;
+        // The compared competitor is felled in the journey; a read already on its way for it may be refused (the page copes).
+        const felled = (e) => /^http 409 .*compare\?a=MA-A-0001&b=MA-A-0002$/.test(e);
+        let refusals = wrongName + errors.filter(felled).length;
+        const real = errors.filter((e) => !/favicon/.test(e) && !/b=R9-99$/.test(e) && !felled(e) && !(/status of 409/.test(e) && refusals-- > 0));
+        check(wrongName === 1, 'only the wrong tree name was refused', wrongName);
         check(real.length === 0, 'no console, network or policy error in the whole run', real.slice(0, 6));
       } finally { await stop(); }
     }, { label: 'calib', env: { SITKAP1_CALIBRATION_TEST_MODE: 'mock-chat-provider', SITKAP1_CALIBRATION_TEST_CLI_PATH: emptyBin, ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', CCF_CALIBRATION_CASEBOOK_DIR: join(casebook, 'book') } });
@@ -212,6 +218,40 @@ async function journey(t) {
   await sleep(1200);
   await shot('2-crop-and-competitors');
   check((await text('#latest')).length < 160, 'what just changed fits in a short card, not a paragraph', await text('#latest'));
+
+  // Compare it with one of its own numbered competitors: on the map, in the game's list, as a chip and by name. On the map and
+  // in the list the same click normally ticks the tree for Fell; while comparing it must not.
+  const five = await run(`[...${GAME}.querySelectorAll('#competition-content input[data-draft]')].map((b) => b.dataset.draft)`);
+  const labelOf = (id) => first.snapshot.trees.find((x) => x.treeId === id).label;
+  const compared = (id) => waitFor(`(document.getElementById('compare-title') || {}).textContent === ${JSON.stringify(cropLabel + ' vs ')} + ${JSON.stringify(labelOf(id))}`, 'the comparison with ' + labelOf(id));
+  const untouched = async () => (await gameState('selectedId()')) === crop.treeId && (await run(`${GAME}.querySelectorAll('#competition-content input[data-draft]:checked').length`)) === 0;
+  await click('.tab[data-panel="tree"]');
+  await click('#compare-with');
+  await t.waitFor(`document.body.classList.contains('calibration-picking')`, 'the map to wait for a tree', 10000, t.inGame);
+  await fits('Compare chooser');
+  await shot('2b-compare-chooser');
+  const rival = await clickTree(`${JSON.stringify(five)}.includes(t.treeId)`);
+  await compared(rival.treeId);
+  check(await untouched(), 'compare: clicking a numbered competitor on the map compares it, and neither ticks nor selects it');
+  await click('#compare-again');
+  await click('#compare-pick');
+  await t.waitFor(`document.body.classList.contains('calibration-picking')`, 'the map to wait again', 10000, t.inGame);
+  await click('#competition-content .comp-row[data-rank="2"] .comp-id', true);
+  await compared(five[1]);
+  check(await untouched(), 'compare: a row of the game’s competitor list works too, without ticking it');
+  await click('#compare-again');
+  await click(`[data-compare="${five[0]}"]`);
+  await compared(five[0]);
+  await click('#compare-again');
+  await run(`document.getElementById('compare-name').value = 'R9-99'`);
+  await click('#compare-form button');
+  await waitFor(`/no living tree/.test((document.getElementById('compare-error') || {}).textContent || '')`, 'an unknown name to be refused');
+  await run(`document.getElementById('compare-name').value = ${JSON.stringify(labelOf(five[0]).toLowerCase())}`);
+  await click('#compare-form button');
+  await compared(five[0]);
+  const live = await state();
+  check(live.compareA === crop.treeId && live.compareB === five[0], 'compare: a typed name works, a wrong one is said, and the server has both trees');
+  check((await run(`${GAME}.body.classList.contains('calibration-picking')`)) === false, 'compare: map clicks are normal again afterwards');
 
   // Fell its competitors through the game's own Fell plan.
   const rivals = await run(`[...${GAME}.querySelectorAll('#competition-content input[data-draft]')].filter((b) => !b.disabled).slice(0, 2).map((b) => b.dataset.draft)`);
@@ -259,17 +299,17 @@ async function journey(t) {
   check((await gameState('state.view.areas.length')) === 3 && (await state()).snapshot.species.length === 4, 'the mixed stand shows three racks and four species');
   const rings = `state.candidates && !state.candidates.pending ? state.candidates.crop.length : -1`;
   await t.waitFor(`import(new URL('multi/store.js', location.href)).then(({ state }) => (${rings}) >= 0)`, 'the candidate rings', 25000, t.inGame);
-  const live = await gameState(rings);
+  const liveRings = await gameState(rings);
   await click('.tab[data-panel="whatif"]');
   await run(`(() => { const s = document.getElementById('whatif-coverageRadiusM'); s.value = '4'; s.dispatchEvent(new Event('input')); })()`);
   await waitFor(`document.getElementById('whatif-state').classList.contains('active')`, 'the What-If rules');
-  await t.waitFor(`import(new URL('multi/store.js', location.href)).then(({ state }) => (${rings}) >= 0 && (${rings}) !== ${live})`, 'the rings on the map to follow the slider', 25000, t.inGame);
+  await t.waitFor(`import(new URL('multi/store.js', location.href)).then(({ state }) => (${rings}) >= 0 && (${rings}) !== ${liveRings})`, 'the rings on the map to follow the slider', 25000, t.inGame);
   check((await gameState(rings)) === (await state()).snapshot.cropCandidateCount, 'the game’s rings and the panel count the same candidates under the What-If rule');
   await sleep(1500);
   await fits('What-If');
   await shot('6-mixed-what-if');
   await click('#whatif-reset');
-  await t.waitFor(`import(new URL('multi/store.js', location.href)).then(({ state }) => (${rings}) === ${live})`, 'the live rules back on the map', 25000, t.inGame);
+  await t.waitFor(`import(new URL('multi/store.js', location.href)).then(({ state }) => (${rings}) === ${liveRings})`, 'the live rules back on the map', 25000, t.inGame);
   check(!(await run(`document.getElementById('whatif-state').classList.contains('active')`)), 'Reset to Live Rules');
 
   // Compare two trees clicked on the map; an oak and a spruce.

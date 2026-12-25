@@ -99,3 +99,7 @@ td, th { text-align: left; padding: 4px 4px; border-top: 1px solid var(--line); 
 .dialog-form { display: flex; flex-direction: column; gap: 12px; }
 .dialog-field { display: flex; flex-direction: column; gap: 4px; }
 .bundle-text { width: 420px; height: 260px; }
+.error:empty { display: none; }
+.panel .error { color: var(--bad); }
+#compare-form { flex-wrap: nowrap; }
+#compare-name { flex: 1; min-width: 0; }

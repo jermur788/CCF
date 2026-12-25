@@ -62,12 +62,32 @@ export function renderTree(panel, e, onCompare) {
   ].filter(Boolean));
 }
 
-export function renderCompareEmpty(panel) {
-  clear(panel).append(el('h2', { text: 'Compare two trees' }),
-    el('p', { className: 'muted', text: 'Click a tree, press “Compare with another tree…” in the Why tab, then click the second tree.' }));
+// Choosing the second tree: click it on the map, press one of the first tree's competitors, or type its name.
+export function renderCompareChooser(panel, from, { waiting, onStart, onCancel, onChoose }) {
+  clear(panel).append(el('h2', { text: from ? 'Compare ' + from.facts.label + ' with…' : 'Compare two trees' }));
+  if (!from) {
+    panel.append(el('p', { className: 'muted', text: 'Click the first tree on the map.' }));
+    return;
+  }
+  panel.append(waiting
+    ? el('div', { className: 'answer warn', id: 'compare-waiting' }, el('strong', { text: 'Click any tree on the map' }),
+      el('p', { text: 'This click only compares: nothing is ticked, marked or felled.' }),
+      el('button', { type: 'button', className: 'btn btn-small', id: 'compare-cancel', text: 'Cancel', onclick: onCancel }))
+    : el('button', { type: 'button', className: 'btn', id: 'compare-pick', text: 'Pick a tree on the map', onclick: onStart }));
+  if (from.topCompetitors.length > 0) {
+    panel.append(el('h3', { text: 'Its main competitors' }), el('div', { className: 'chips' }, from.topCompetitors.map((c) =>
+      el('button', { type: 'button', className: 'chip', 'data-compare': c.treeId, text: c.rank + ' · ' + c.label + ' · ' + fixed(c.dbhCm) + ' cm', onclick: () => onChoose(c.treeId) }))));
+  }
+  const input = el('input', { type: 'text', id: 'compare-name', maxlength: '20', placeholder: 'For example R1-2', 'aria-label': 'Name of the tree to compare with' });
+  const form = el('form', { className: 'row', id: 'compare-form' }, input, el('button', { type: 'submit', className: 'btn btn-small', text: 'Compare' }));
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (input.value.trim()) onChoose(input.value.trim().replace(/\s+/g, ''));
+  });
+  panel.append(el('h3', { text: 'Or type its name' }), form, el('p', { className: 'error', id: 'compare-error', role: 'alert' }));
 }
 
-export function renderCompare(panel, c) {
+export function renderCompare(panel, c, onAgain) {
   clear(panel);
   panel.append(el('h2', { id: 'compare-title', text: c.a.facts.label + ' vs ' + c.b.facts.label }));
   panel.append(el('p', { className: 'muted', text: fixed(c.distanceM, 2) + ' m apart' }));
@@ -75,9 +95,10 @@ export function renderCompare(panel, c) {
     const winner = v.winnerTreeId === c.a.facts.treeId ? c.a.facts.label
       : v.winnerTreeId === c.b.facts.treeId ? c.b.facts.label : 'No winner';
     panel.append(el('div', { className: 'answer', 'data-mode': v.mode },
-      el('strong', { text: v.mode + ': ' + winner + (v.winnerTreeId ? ' (deciding: ' : ' (main difference: ') + v.decidingKey + ')' }), el('br'), v.summary));
+      el('strong', { text: v.mode + ': ' + winner + (v.winnerTreeId ? ' (deciding: ' : ' (main difference: ') + v.decidingKey + ')' }), el('p', { text: v.summary })));
   }
   panel.append(table('compare-table', c.rows.map((r) => [r.metric, r.a, r.b]), ['', c.a.facts.label, c.b.facts.label]));
+  panel.append(el('div', { className: 'row' }, el('button', { type: 'button', className: 'btn btn-small', id: 'compare-again', text: 'Compare another pair', onclick: onAgain })));
 }
 
 export function renderExtend(panel, x, extendNote) {

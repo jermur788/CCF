@@ -71,6 +71,7 @@ internal sealed class CalibrationService
     private readonly IReadOnlyList<ICalibrationChatProvider> providers;
     private readonly CalibrationSecrets secrets;
     private readonly CalibrationCasebook casebook;
+    private readonly CalibrationStandFiles standFiles = new();
 
     private CalibrationWorkbench? workbench;
     private readonly List<CalibrationTag> tags = new();
@@ -129,7 +130,7 @@ internal sealed class CalibrationService
         {
             new AnthropicChatProvider(anthropicKey, anthropicUrl, http),
             new OpenAiChatProvider(openAiKey, openAiUrl, http),
-            new ClaudeCliChatProvider(CalibrationExecutables.Find("claude", cliPath)),
+            new ClaudeCliChatProvider(CalibrationExecutables.Find("claude", cliPath), CalibrationSource.Find(AppContext.BaseDirectory)),
             new CodexCliChatProvider(CalibrationExecutables.Find("codex", cliPath)),
         };
         string? planted = testMode ? Env("SITKAP1_CALIBRATION_TEST_PLANTED_SECRET") : null;
@@ -278,6 +279,7 @@ internal sealed class CalibrationService
         {
             var wb = Workbench();
             var c = wb.CompareTrees(wb.Current.Resolve(a), wb.Current.Resolve(b));
+            if (c.A.Facts.TreeId == c.B.Facts.TreeId) return c;
             compareA = c.A.Facts.TreeId;
             compareB = c.B.Facts.TreeId;
             return c;
@@ -321,7 +323,7 @@ internal sealed class CalibrationService
     {
         lock (sync)
         {
-            string context = ContextLocked();
+            string context = ContextLocked(chat);
             string conversation = ConversationText(chat);
             string bundle = "# CCF Silviculture Calibration Workbench — context bundle\n\n## Instructions for the assistant\n" +
                 CalibrationContext.Instructions + "\n\n" + context + "\n## Conversation so far\n" +
@@ -354,18 +356,20 @@ internal sealed class CalibrationService
         {
             string context;
             List<CalibrationChatTurn> turns;
+            IReadOnlyDictionary<string, string> files;
             lock (sync)
             {
-                Workbench();
-                context = ContextLocked();
+                var wb = Workbench();
                 turns = chat.Append(new CalibrationChatTurn("user", text)).ToList();
+                context = ContextLocked(turns);
+                files = provider.ReadsFiles ? standFiles.Build(wb, context, latest, log) : new Dictionary<string, string>();
             }
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-            timeout.CancelAfter(CalibrationChatLimits.Timeout);
+            timeout.CancelAfter(provider.Timeout);
             string reply;
             try
             {
-                reply = await provider.SendAsync(modelId, CalibrationContext.Instructions, context, turns, timeout.Token);
+                reply = await provider.SendAsync(modelId, CalibrationContext.Instructions, context, turns, files, timeout.Token);
             }
             catch (CalibrationChatException failure)
             {
@@ -542,8 +546,10 @@ internal sealed class CalibrationService
             CalibrationTuningCatalog.Describe(wb.Tuning), wb.CompareWithLiveRules(), tuningSeq);
     }
 
-    private string ContextLocked() =>
-        secrets.Scrub(CalibrationContext.Build(Workbench(), tags, latest, selected, compareA, compareB));
+    // The trees named in the owner's last few messages, newest first, so "and why not that one?" still has its figures.
+    private string ContextLocked(IEnumerable<CalibrationChatTurn> turns) =>
+        secrets.Scrub(CalibrationContext.Build(Workbench(), tags, latest, selected, compareA, compareB, standFiles,
+            string.Join("\n", turns.Where(t => t.Role == "user").Reverse().Take(3).Select(t => t.Text))));
 
     private CalibrationLiveContext LiveLocked()
     {

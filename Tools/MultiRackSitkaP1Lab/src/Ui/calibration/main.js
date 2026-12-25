@@ -3,15 +3,15 @@
 
 import { api } from './api.js';
 import { byId, el, clear, setStatus } from './dom.js';
-import { initGame, reloadGame, rereadCandidates, showTree } from './game.js';
+import { initGame, pickTree, reloadGame, rereadCandidates, showTree } from './game.js';
 import {
-  renderTree, renderTreeEmpty, renderCompare, renderCompareEmpty, renderExtend, renderLatest, renderLog, renderTags,
+  renderTree, renderTreeEmpty, renderCompare, renderCompareChooser, renderExtend, renderLatest, renderLog, renderTags,
 } from './inspector.js';
 import { initChat, renderThread, renderLive } from './chat.js';
 import { initWhatIf, renderWhatIf } from './whatif.js';
 
 const PANELS = ['tree', 'whatif', 'log', 'compare', 'extend', 'tags', 'chat'];
-const ui = { state: null, selected: null, compareFrom: null, compareA: null, compareB: null };
+const ui = { state: null, selected: null, explained: null, compareFrom: null, compareA: null, compareB: null };
 
 function fail(error) {
   setStatus(error && error.message ? error.message : String(error), true);
@@ -77,11 +77,23 @@ function summaryText(state) {
   return s.livingCount + ' living trees · ' + s.cropCandidateCount + ' Crop and ' + s.habitatCandidateCount + ' Habitat candidates';
 }
 
+// A tree can be felled in the game between two reads of the stand: then there is nothing to show for it, and the change the
+// game reports next redraws the panel.
+async function unlessGone(reading) {
+  try {
+    return await reading;
+  } catch (error) {
+    if (error.code === 'CalibrationUnknownTree') return null;
+    throw error;
+  }
+}
+
 async function applyState(state) {
   const mine = ticket;
   ui.state = state;
   byId('stand-select').value = state.snapshot.standId;
   if (!treeOf(ui.selected)) ui.selected = null;
+  if (ui.compareFrom && !treeOf(ui.compareFrom.facts.treeId)) endPick();
   if (!treeOf(ui.compareA) || !treeOf(ui.compareB)) ui.compareA = ui.compareB = null;
   renderWhatIf(state);
   renderLatest(byId('latest'), state.latestDelta, () => showPanel('log'));
@@ -91,33 +103,83 @@ async function applyState(state) {
   renderLive(state.live);
   setStatus(summaryText(state));
   // A newer state may arrive while these are read: it draws its own panels, so an older read stops here.
-  const explanation = ui.selected ? await api.explain(ui.selected) : null;
+  const explanation = ui.selected ? await unlessGone(api.explain(ui.selected)) : null;
   if (mine !== ticket) return;
+  ui.explained = explanation;
   if (explanation) {
     renderTree(byId('panel-tree'), explanation, startCompare);
     state.live.selectedLabel = explanation.facts.label;
     renderLive(state.live);
   } else renderTreeEmpty(byId('panel-tree'));
-  if (!ui.compareA) { renderCompareEmpty(byId('panel-compare')); return; }
-  const comparison = await api.compare(ui.compareA, ui.compareB);
-  if (mine === ticket) renderCompare(byId('panel-compare'), comparison);
+  if (ui.compareFrom) return; // the chooser stays as it is until a tree is picked
+  if (!ui.compareA) { drawChooser(); return; }
+  const comparison = await unlessGone(api.compare(ui.compareA, ui.compareB));
+  if (mine !== ticket) return;
+  if (!comparison) anotherPair();
+  else renderCompare(byId('panel-compare'), comparison, anotherPair);
 }
 
+// ------------------------------------------------------------------ compare
+
+function drawChooser() {
+  renderCompareChooser(byId('panel-compare'), ui.compareFrom || ui.explained, {
+    waiting: Boolean(ui.compareFrom), onStart: startCompare, onCancel: cancelCompare, onChoose: (tree) => void compareWith(tree),
+  });
+}
+
+// The first tree is the one selected in the game; the next tree clicked there is the second (game-bridge.js).
 function startCompare() {
-  ui.compareFrom = ui.selected;
-  setStatus('Now click the tree to compare with ' + treeOf(ui.selected).label + '.');
+  ui.compareFrom = ui.explained;
+  ui.compareA = ui.compareB = null;
+  pickTree(true);
+  drawChooser();
+  showPanel('compare');
+}
+
+function endPick() {
+  ui.compareFrom = null;
+  pickTree(false);
+}
+
+function cancelCompare() {
+  endPick();
+  drawChooser();
+}
+
+function anotherPair() {
+  ui.compareA = ui.compareB = null;
+  drawChooser();
+}
+
+// A tree ID or a name such as R1-2. A name the stand does not have is said in the panel and the choice stays open.
+async function compareWith(tree) {
+  const from = ui.compareFrom || ui.explained;
+  const problem = byId('compare-error');
+  if (!tree || !from) {
+    if (problem) problem.textContent = 'That was not a tree. Click on a tree’s crown.';
+    return;
+  }
+  try {
+    const comparison = await api.compare(from.facts.treeId, tree);
+    if (comparison.a.facts.treeId === comparison.b.facts.treeId) {
+      if (problem) problem.textContent = 'That is the same tree. Choose a different one.';
+      return;
+    }
+    endPick();
+    ui.compareA = comparison.a.facts.treeId;
+    ui.compareB = comparison.b.facts.treeId;
+    renderCompare(byId('panel-compare'), comparison, anotherPair);
+    showPanel('compare');
+    await resync();
+  } catch (error) {
+    if (problem?.isConnected) problem.textContent = error.message;
+    else fail(error);
+  }
 }
 
 // The game page selected another tree, or something on the stand changed.
 async function gameChanged(treeId) {
   ui.selected = treeId;
-  const from = ui.compareFrom;
-  if (from && treeId && treeId !== from) {
-    ui.compareFrom = null;
-    ui.compareA = from;
-    ui.compareB = treeId;
-    showPanel('compare');
-  }
   await resync();
 }
 
@@ -144,7 +206,8 @@ async function removeTag(number) {
 // Reset Stand and a stand switch rebuild the wood on the server, so the game page starts again on it.
 async function newStand(request) {
   try {
-    ui.selected = ui.compareFrom = ui.compareA = ui.compareB = null;
+    endPick();
+    ui.selected = ui.compareA = ui.compareB = null;
     const state = await stateCall(request);
     document.body.removeAttribute('data-ready');
     reloadGame();
@@ -229,6 +292,8 @@ async function start() {
         if (ui.state.selectedTreeId) showOnMap(ui.state.selectedTreeId);
       },
       onChanged: (treeId) => void gameChanged(treeId),
+      onPicked: (treeId) => void compareWith(treeId),
+      onPickCancelled: cancelCompare,
     });
     await initChat();
     renderThread(state.chat);

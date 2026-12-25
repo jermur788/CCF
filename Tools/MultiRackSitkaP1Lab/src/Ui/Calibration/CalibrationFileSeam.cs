@@ -7,7 +7,8 @@ namespace SitkaP1.Ui.Calibration;
 /// <list type="number">
 /// <item>the casebook folder (created owner-only; a symbolic-link folder is refused) and its new entry files (created with
 /// CreateNew, owner-only, so an existing file is never overwritten). The server alone chooses the folder and the names;</item>
-/// <item>an empty temporary work folder for each local-CLI chat call, deleted when the call ends.</item>
+/// <item>a temporary work folder for each local-CLI chat call, holding a read-out of the test stand for that call only,
+/// deleted when the call ends.</item>
 /// </list>
 /// Nothing here reads or writes the player's /multi session or save slots.
 /// </summary>
@@ -62,6 +63,17 @@ internal static class CalibrationFileSeam
 
     /// <summary>A new, empty temporary folder for one local-CLI chat call (its working directory and TMPDIR).</summary>
     internal static DirectoryInfo CreateCliWorkFolder() => Directory.CreateTempSubdirectory("ccf-calib-cli-");
+
+    /// <summary>Writes the stand read-out into a folder made by <see cref="CreateCliWorkFolder"/> (server-made relative names).</summary>
+    internal static void WriteWorkFiles(DirectoryInfo folder, IReadOnlyDictionary<string, string> files)
+    {
+        foreach (var (name, text) in files)
+        {
+            string path = Path.Combine(folder.FullName, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            WriteNewFile(path, text);
+        }
+    }
 
     /// <summary>Deletes a folder made by <see cref="CreateCliWorkFolder"/>; a failure to delete is ignored.</summary>
     internal static void DeleteCliWorkFolder(DirectoryInfo folder)

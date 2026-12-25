@@ -4,11 +4,13 @@ import { byId } from './dom.js';
 
 const frame = () => byId('game');
 
-export function initGame({ onReady, onChanged }) {
+export function initGame({ onReady, onChanged, onPicked, onPickCancelled }) {
   window.addEventListener('message', (event) => {
     if (event.origin !== window.location.origin || event.source !== frame().contentWindow || event.data?.source !== 'ccf-calibration-game') return;
     if (event.data.type === 'ready') onReady();
     if (event.data.type === 'changed') onChanged(event.data.treeId || null, event.data.year);
+    if (event.data.type === 'picked') onPicked(event.data.treeId || null);
+    if (event.data.type === 'pick-cancelled') onPickCancelled();
   });
   frame().src = 'calibration/game/multi';
 }
@@ -24,6 +26,11 @@ export function reloadGame() {
 
 export function showTree(areaId, treeId) {
   tell({ type: 'select', areaId, treeId });
+}
+
+/** While on, the next tree clicked in the game page is reported as picked and nothing else happens to it. */
+export function pickTree(on) {
+  tell({ type: 'pick', on });
 }
 
 /** The candidate rules changed (a slider moved): the rings are read again. */

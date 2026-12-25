@@ -53,6 +53,8 @@ function client(baseUrl, bodies) {
 
 // A loopback stand-in for the Anthropic Messages API. It echoes the key it was given, so the test can prove the server
 // scrubs it, and in 'fail' mode answers 401 with the key and a marker in the body.
+const rowCount = (table) => table.split('\n').filter((l) => /^R\d+-\d+\t/.test(l)).length;
+
 // The game page on the workbench stand: the game's own routes on a private session. The caller then proves the player's own
 // woodland and saves are byte-identical.
 async function gameChecks(http, ok, multiPage) {
@@ -452,6 +454,37 @@ try {
     ok(ctx.live.selectedLabel === 'R1-78' && ctx.live.compareLabel === 'R1-78 vs R1-85' && ctx.live.tagCount === 1,
       'context: live indicator names the selection, the pair and the tag');
 
+    // Every tree, the compared pair in full, and any tree the owner names.
+    const all = (await http('api/calibration/state')).payload.snapshot.trees;
+    const rowsOf = (text) => text.split('\n').filter((l) => /^R\d+-\d+\tMA-/.test(l)).map((l) => l.split('\t'));
+    const checkRows = async (text, trees, name) => {
+      const rows = rowsOf(text);
+      const byTree = Object.fromEntries(rows.map((r) => [r[1], r]));
+      const off = trees.filter((t) => { const r = byTree[t.treeId]; return !r || r[0] !== t.label || Math.abs(Number(r[4]) - t.dbhCm) > 0.051 || (r[12] === 'yes') !== t.cropCandidate ||
+        (r[14] === 'yes') !== t.habitatCandidate || r[13] === '-' || r[15] === '-'; });
+      ok(rows.length === trees.length && off.length === 0, name, rows.length + ' rows; ' + off.slice(0, 3).map((t) => t.label + ' ' + byTree[t.treeId]).join(' | '));
+    };
+    await checkRows(ctx.context, all, 'context: one row per living tree, sizes and verdicts equal to the map, each with its deciding check');
+    ok(ctx.context.includes('### R1-85 (MA-A-0085), every check'), 'context: the compared tree has its full checklist');
+    const ask = async (message, provider = 'anthropic-api', model = 'claude-haiku-5-5') => {
+      const r = await http('api/calibration/chat', { provider, model, message });
+      if (r.status !== 200) throw new Error('chat ' + r.text);
+      return fake.seen[fake.seen.length - 1].body.system;
+    };
+    const facts2 = (await http('api/calibration/explain/R1-2')).payload;
+    await http('api/calibration/explain/R1-1');
+    for (const wording of ['How does it compare with R1-2?', 'What about rack 1 tree 2?', 'and r1-2']) {
+      await http('api/calibration/chat/clear', {});
+      const seen = await ask(wording);
+      const block = (seen.split('## Tree named by the owner R1-2 (MA-A-0002)')[1] || '').split('\n## ')[0];
+      ok(block.includes('DBH ' + facts2.facts.dbhCm.toFixed(1) + ' cm') && block.includes('Crop verdict: ' + facts2.cropVerdict) && /- \[(PASS|FAIL)\]/.test(block) &&
+        /Against the selected tree R1-1: \d+\.\d\d m apart/.test(block), 'context: a tree named in the message (“' + wording + '”) is sent in full', block.slice(0, 200));
+    }
+    ok((await ask('And why is that?')).includes('## Tree named by the owner R1-2'), 'context: a follow-up question keeps the named tree');
+    ok((await ask('What about R9-99?')).includes('No living tree of this stand is called R9-99'), 'context: an unknown tree is reported as not found');
+    await http('api/calibration/chat/clear', {});
+    await http('api/calibration/explain/R1-78');
+
     // Providers: allow-list only.
     const prov = (await http('api/calibration/providers')).payload;
     const byId = Object.fromEntries(prov.providers.map((p) => [p.id, p]));
@@ -590,6 +623,48 @@ try {
     },
   });
   ok(true, 'server 2: exit 0 with empty stderr');
+
+  // ------------------------------------------------------------------------------------------------ the claude CLI route
+  // A stand-in for claude: it says it is signed in and hands back what it was started with. No model is called.
+  const cliBin = join(scratch, 'cli-bin');
+  await mkdir(cliBin);
+  await writeFile(join(cliBin, 'claude'), `#!${process.execPath}
+const fs = require('fs');
+const args = process.argv.slice(2);
+if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' })); process.exit(0); }
+const prompt = fs.readFileSync(0, 'utf8');
+const dir = args[args.indexOf('--add-dir') + 1];
+const system = args[args.indexOf('--system-prompt') + 1];
+fs.writeFileSync(${JSON.stringify(join(scratch, 'cli-seen.json'))}, JSON.stringify({ args, cwd: process.cwd(), dir, system, prompt,
+  source: fs.existsSync(dir + '/src/Core/MultiArea') && fs.existsSync(dir + '/src/Ui/multi/main.js'),
+  files: fs.readdirSync('stand', { recursive: true }).map(String), table: fs.readFileSync('stand/all-trees.tsv', 'utf8'),
+  tree: fs.readFileSync('stand/trees/R1-2.md', 'utf8'), engine: JSON.parse(fs.readFileSync('stand/engine-state.json', 'utf8')) }));
+console.log('See ' + dir + '/src/Core/X.cs and ' + process.cwd() + '/stand/trees/R1-2.md');
+`, { mode: 0o755 });
+  await withFreshServer(async ({ baseUrl }) => {
+    const http = client(baseUrl, []);
+    const cli = (await http('api/calibration/providers')).payload.providers.find((p) => p.id === 'claude-cli');
+    ok(cli.available && /every tree and the simulator's source code, and nothing else/.test(cli.status), 'CLI: offered, and says what it can read', cli.status);
+    for (const [stand, first] of [['scenario1-two-rack', 'MA-A-0001'], ['scenario2-working-mixed-forest', null]]) {
+      await http('api/calibration/session', { standId: stand });
+      if (first) await http('api/calibration/mark', { action: 'crop', treeId: first });
+      const began = Date.now();
+      const chat = await http('api/calibration/chat', { provider: 'claude-cli', model: 'claude-haiku-5-5', message: 'How is a Crop Tree chosen?' });
+      const took = Date.now() - began;
+      const seen = JSON.parse(await readFile(join(scratch, 'cli-seen.json'), 'utf8'));
+      const trees = (await http('api/calibration/state')).payload.snapshot.trees;
+      const value = (flag) => seen.args[seen.args.indexOf(flag) + 1];
+      ok(chat.status === 200 && value('--tools') === 'Read,Grep,Glob' && value('--permission-mode') === 'dontAsk' && value('--setting-sources') === '' && seen.args.includes('--strict-mcp-config') &&
+        !seen.args.some((a) => /allowed|bypass|skip-permissions/i.test(a)), 'CLI: ' + stand + ': only the three read-only tools, nothing pre-approved', chat.text.slice(0, 200));
+      ok(seen.source && seen.system.includes('source code is in ' + seen.dir) && seen.files.filter((f) => /trees.R\d+-\d+\.md$/.test(f)).length === trees.length &&
+        /## Neighbours within/.test(seen.tree) && seen.engine.areas.length > 0, 'CLI: ' + stand + ': it gets the source, a file per tree and the engine state');
+      ok(!seen.table.includes('undefined') && rowCount(seen.table) === trees.length && seen.prompt.includes(seen.table.trim().split('\n').at(-1)), 'CLI: ' + stand + ': the table is in the message too', 'message ' + seen.prompt.length + ' characters, ' + took + ' ms');
+      console.log('  info ' + stand + ': message ' + seen.prompt.length + ' characters, prepared in ' + took + ' ms');
+      const reply = chat.payload.chat.at(-1).text;
+      ok(reply === 'See src/Core/X.cs and stand/trees/R1-2.md', 'CLI: ' + stand + ': the reply carries no path of this computer', reply);
+      ok(!existsSync(seen.cwd), 'CLI: ' + stand + ': its temporary folder is gone afterwards');
+    }
+  }, { label: 'calib-cli', env: { SITKAP1_CALIBRATION_TEST_MODE: 'mock-chat-provider', SITKAP1_CALIBRATION_TEST_CLI_PATH: cliBin, ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', CCF_CALIBRATION_CASEBOOK_DIR: '' } });
 
   // ------------------------------------------------------------------------------------------------ runs 3-5 (Repair 1)
   const UNSHAPED_KEY = 'PLANTED-UNSHAPED-calibration-key-0123456789';
