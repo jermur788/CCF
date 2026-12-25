@@ -2,17 +2,19 @@
 
 Read when: you are changing Unity project files, 3D C# gameplay code, scenes, prefabs or Unity verification.
 
-## Entry reading list (moved from AGENTS.md)
+## What to read
 
-Before substantial work, read:
+Start with your task packet and `Docs/Project/instructions/AGENT-QUICK-CARD.md`, then this file. Do not preload the documents below. Open the relevant sections when the trigger applies.
 
-1. `Docs/Project/AgentWorkflow.md` — authority, context commit, worktrees, task roles, handoffs and integration.
-2. `Docs/Project/decision-log.md` — accepted/current/open decisions.
-3. `Docs/Project/current-milestone.md` — current scope.
-4. `Docs/Project/game-brief.md` — long-term player/game vision.
-5. `Docs/Project/unity-project-overview.md` — verified implementation facts and local verification guidance.
-6. `Docs/Project/research-index.md` when ecology/research context is relevant.
-7. `Docs/Project/coordination/active-tasks.md` at task start when live Git access is available.
+| When | Read |
+|---|---|
+| Starting substantial work with live Git access | Your own task and files in the live `Docs/Project/coordination/active-tasks.md` |
+| Unity sessions: before relying on how the project is built or verified | `Docs/Project/unity-project-overview.md` (verified implementation facts, local verification guidance) |
+| Authority or conflict questions, context commit, worktrees, locks (including the Unity lock), review gates, integration, handoffs | `Docs/Project/AgentWorkflow.md` |
+| The task touches, or may touch, an accepted, current or open decision | `Docs/Project/decision-log.md` |
+| Scope unclear or not set by the packet | `Docs/Project/current-milestone.md` |
+| A choice depends on the long-term player or game vision | `Docs/Project/game-brief.md` |
+| Ecology or research context is relevant | `Docs/Project/research-index.md` |
 
 AgentWorkflow owns source authority/conflict rules and multi-agent coordination.
 

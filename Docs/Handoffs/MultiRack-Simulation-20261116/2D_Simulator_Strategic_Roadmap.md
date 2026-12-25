@@ -22,7 +22,7 @@
 * **Host Environment Strategy (Updated 2026-12-25):**
   * **Primary Desktop (Fedora Linux):** Native Linux host for heavy 2D builds, browser verification, and Scenario 1 E2E audits.
   * **Dedicated-GPU Linux Laptop:** Higher-headroom host for Unity `6000.6.0f1` 3D builds, 3D performance benchmarks, and offline Blender/TreeGen asset workshops. Cleanup on 2026-12-25 freed ~74 GB (System SSD 42 GB free, Files 63 GB free, Videos 225 GB free for monthly transcript archiving); Claude history retention extended to 365 days and memory index trimmed from 25,593 to ~6.4k characters.
-  * **Windows Laptop (~3.4 GB usable RAM):** Reserved for lightweight native Windows launcher checks, desktop smoke runs, playtesting, and sequential docs/audit work (keep heavy builds and browser suites on Linux). Driver Support One (`JitDriver.sys`) cleanly uninstalled on 2026-12-25.
+  * **Windows Laptop (~3.4 GB usable RAM):** Reserved for lightweight native Windows launcher checks, desktop smoke runs, playtesting, and sequential docs/audit work (keep heavy builds and browser suites on Linux). Driver Support One was uninstalled on 2026-12-25; its driver service is gone and only an inactive `JitDriver.sys` file remains.
 
 ---
 
@@ -31,9 +31,9 @@
 ### Completed & Submitted — Unity Fellowship Milestone
 * **Unity Fellowship Application Submitted (2026-12-18):** Submitted ahead of deadline with Windows Prototype **B14** (frozen until early-2027 judging), unlisted 3-minute YouTube gameplay video (frozen), and 4-page GDD & Roadmap PDF aligned with winter playtests, spring 2027 Steam Early Access, and February 2028 1.0 Windows release.
 
-### Combined & Live on the Shared 2D & Launcher Branch (`origin/integration/2d-sim` @ `7dfd1cb8`)
+### Combined & Live on the Shared 2D & Launcher Branch (`origin/integration/2d-sim` @ `05602fbf`)
 * **Core Foundation Through v1.83:** 50-year Scenario 1 arc, multi-rack engine (14.0 m clearance, 4.0 m extraction racks), five-lens workspace, Woodland Builder parity, sunny-day daylight, 3D woodland trio (Beech/Oak Pass 5, Sitka Pass 7) + 2.5D Sitka/Oak/Beech variations, Earth-and-Stone hedgerow banks, Spring Blossom Hawthorn, Built-In Stands Save v3, Live 3D Tree-Marking Bridge, all-racks map summary, hybrid Scenario 1 tutorial, Pass 1 + Pass 2 (246-tree Scenario 1 v2 starting stand, trait-driven Sitka visual forms, Wolf/Habitat separation, structural Extend Treatment), Local Survey / Drone-LiDAR import UI, deer stem-form damage engine hook, all six botanical Tree Inspector portraits, Windows settings-persistence fix (`8a9a71c5`), Windows quick-reopen folder-lock fix (`c5ee6032`), and Scenario 1 Continue / Stage 4 lesson card / Inspect Cell contrast fixes (`571b5639`, owner-accepted with rare startup-hang known issue; needs live Windows check during next package test).
-* **Ready to Combine (Approved Docs-Only):** **One-Page Agent Rules Card** (`docs/agent-rules-card-20261225` @ `5b9fac4d`, independently **APPROVED** by GPT-6.3 Astra @ `1a134ba6`, zero blockers) — cuts startup reading by ~86% (56,760 → 7,837 chars; card 4,327 chars) while keeping every safety rule intact. Combining alongside this v1.84 roadmap sync.
+* **One-Page Agent Rules Card (Combined 2026-12-25, Docs-Only):** Live in merge `24c4b8dd` (`docs/agent-rules-card-20261225` @ `5b9fac4d`, independently **APPROVED** by GPT-6.3 Astra @ `1a134ba6`, zero blockers) — cuts startup reading by ~86% (56,760 → 7,837 chars; card 4,327 chars) while keeping every safety rule intact.
 
 ### Combined & Live on the Dedicated 3D Unity Branch (`origin/integration/unity-3d` @ `8956a3b0`)
 * **Dedicated 3D Integration Branch Active (`origin/main` Untouched at `bdeb6a32`):**
@@ -55,24 +55,25 @@
 ---
 
 ## 3. Active Priority Queue (As of 2026-12-25)
-1. **Combine One-Page Agent Rules Card + Sync Strategic Roadmap v1.84 (Docs-Only):** Merge approved `docs/agent-rules-card-20261225` (`5b9fac4d`) and sync v1.84 onto `origin/integration/2d-sim` in one clean docs-only pass; follow up with a small docs pass for `unity-3d.md` / 3D `active-tasks.md` and the Drive mirror generator.
-2. **Fresh Unified Windows Scenario 1 Package & Native Playtest:** Package `origin/integration/2d-sim` + `origin/integration/unity-3d` (`8956a3b0`) cleanly (keeping archived B06–B15 builds and separate save folders untouched) and playtest natively on Windows:
+1. **Fresh Unified Windows Scenario 1 Package & Native Playtest:** Package `origin/integration/2d-sim` + `origin/integration/unity-3d` (`8956a3b0`) cleanly (keeping archived B06–B15 builds and separate save folders untouched) and playtest natively on Windows:
    * Verify **Continue Scenario 1** on Windows.
    * Verify **Auto-switch to Fell** persists across desktop reopen.
    * Verify quick close/reopen without *"The map couldn't open"*.
    * Walk the updated 3D Scenario 1 stand (3.5 cm crown rings, competitor persistence, cleaner daylight, seedlings/floor cues) and check for any leaf/bark flicker.
-3. **Reliability & Tooling Quick Wins:**
+2. **Reliability & Tooling Quick Wins:**
    * **2D + 3D Reliability Pass:** Fix the `R-01` two-step 2D map click race (plus `F-04` Spot Clear lock, `R-04` salvage Remove, `R-02` check), the 3D cancel-and-reopen lock race, brief stale tablet advice, and the competitor-strength browser rule leak (`turntable.js` -> engine label). Optionally run a time-boxed crash-dump capture for the 3-in-482 Unity start-up crash.
    * **Worktree Setup Script & Browser Guard:** One setup script for `.p0ref`/defaults plus hard browser timeouts and software-graphics fail-fast.
    * **Post-Packaging Dead-Code & Wording Cleanup:** Run the verified C# Engine/API dead-code cleanup (156 lines) and, after Scenario 1 packaging, the Browser UI dead-code cleanup + 3 MB old intro image deletion + remaining quick-win wording/comment fixes.
-4. **Forester Review Pack & First-Person Hand Attachment:** Draft the plain-English **Forester Review Pack & First-Time Tester Guide**; wire the Blender first-person hand to the spray canister and Field Tablet on `origin/integration/unity-3d` once phone previews are signed off.
-5. **Complete Offline TreeGen v2.24.0 Ten-Template Pilot (Zero CCF Edits):** Run the 10-template comparison across Gates 1–4 before any integration decision.
-6. **Next-Wave Features (After Scenario 1 Package):** Resolve the review blockers on the **Common alder spot-clearing fix** (`04b4a75a`); connect banked **deer stem-form damage & perimeter fencing** into live gameplay; build **Scenario 2 (*Working Mixed Forest*)** starting stand & lessons; wire **Open-Source Satellite Map** screen controls (if wanted); and advance **Pure-Engine Realism** (thinning damage, pruning value, mixed-broadleaf crowding).
+   * **Docs Follow-Up:** Shorten the 3D `active-tasks.md` and add the rules card to the Drive mirror generator.
+3. **Forester Review Pack & First-Person Hand Attachment:** Draft the plain-English **Forester Review Pack & First-Time Tester Guide**; wire the Blender first-person hand to the spray canister and Field Tablet on `origin/integration/unity-3d` once phone previews are signed off.
+4. **Complete Offline TreeGen v2.24.0 Ten-Template Pilot (Zero CCF Edits):** Run the 10-template comparison across Gates 1–4 before any integration decision.
+5. **Next-Wave Features (After Scenario 1 Package):** Resolve the review blockers on the **Common alder spot-clearing fix** (`04b4a75a`); connect banked **deer stem-form damage & perimeter fencing** into live gameplay; build **Scenario 2 (*Working Mixed Forest*)** starting stand & lessons; wire **Open-Source Satellite Map** screen controls (if wanted); and advance **Pure-Engine Realism** (thinning damage, pruning value, mixed-broadleaf crowding).
 
 ---
 
 ## 4. Parked Housekeeping & Long-Term Roadmap Items
 * **Parked 2D/3D/Launcher Housekeeping (Cleaned 2026-12-25):**
+  * **What the `R-` and `F-` labels mean:** `R-01` to `R-05` and `F-03` to `F-06` are explained in roadmap v1.82, section 3, item 2 (this file at commit `7dfd1cb8`).
   * **Quick Wins (Bundle Together Later):** Lane D notes 5 & 6 (cancel-approval card sentence + cancelled-walk "nothing felled" wording); *"Execute approved two-rack plan"* wording on 3+ rack stands; stale comment at `MultiApi.Woodland.cs:201`; `R-05` private paths in two Dec 15–16 review docs; closing notes on three already-merged Dec 24 handoffs.
   * **Parked / Optional:** `geometry.js` code split (757 KB — mesh/image data split already done in `628b6f899`, code split optional); rare infinite-hang local-server startup case + 3 minor notes from `571b5639`; minor late-fault-on-close launcher note from `c5ee6032`; 2 named older failing Node tests (`test-scots-pine-adapter-readiness.mjs`, `test-camera-controls.mjs` — plus broader pre-existing unit-test sweep); optional beech idle preload; server-side ~300 ms 5-rack Money payload (~1.1 MB) & unread Money fields; `R-03`, `F-05`, `F-03`, `F-06`, tab helper; bringing Agent-First rule + short `active-tasks.md` + `AGENT-QUICK-CARD.md` over to the 3D branch; timing the updated 3D walk on the normal desktop.
 * **Commercial Texture Licence Clearance:** Formal sign-off on commercial foliage/bark texture licences remains pending before Steam Early Access.
@@ -84,8 +85,8 @@
 ## 5. Technical Reference (For Developer Handoffs Only)
 * **Repository:** `https://github.com/jermur788/CCF` (`Tools/MultiRackSitkaP1Lab`, `/multi` UI, `Tools/CcfUnifiedLauncher`)
 * **Protected `origin/main` (UNTOUCHED):** `bdeb6a324acaf4129c10fb0846faac8b64974360`
-* **Live Shared 2D & Launcher Trunk (`origin/integration/2d-sim`):** `7dfd1cb8a09c736432d94473a9557249ea02a5af` (prior recorded tip `571b563978d54e5b7c66121cc4d1044c13826606`)
-  * Approved unmerged docs branch ready to combine: `docs/agent-rules-card-20261225` @ `5b9fac4d8c58748bd22a43eb9b0f2e1b31b1264f` (review `review/agent-rules-card-20261225` @ `1a134ba64d302daf71f7eb54c8f38c8a4b2c85bc` — GPT-6.3 Astra `INTEGRATION DECISION: APPROVED`)
+* **Live Shared 2D & Launcher Trunk (`origin/integration/2d-sim`):** `05602fbfe7f5141a7580b6dc13e151ab70f6eab8` when last updated; check the live branch (prior recorded tip `7dfd1cb8a09c736432d94473a9557249ea02a5af`)
+  * Agent rules card, combined in merge `24c4b8dd0e321763f9c25cd202f4d2950c923c28`: `docs/agent-rules-card-20261225` @ `5b9fac4d8c58748bd22a43eb9b0f2e1b31b1264f` (review `review/agent-rules-card-20261225` @ `1a134ba64d302daf71f7eb54c8f38c8a4b2c85bc` — GPT-6.3 Astra `INTEGRATION DECISION: APPROVED`)
 * **Live Dedicated 3D Trunk (`origin/integration/unity-3d`):** `8956a3b043400cfa5ecb18e2806bbe7cea204004`
   * 3D Playtest Repairs merge: `8956a3b043400cfa5ecb18e2806bbe7cea204004` (approved feature `6b219256f3af12b56c0374f0821c1221e1fbb8d3`, review `bd172254c3c300596945cab7d427156479c3986e`)
   * Unmerged 3D Codebase Audit reference branch (NEVER MERGE): `4f9debda567f330b028d1d7b5fc999fc42b88923`
