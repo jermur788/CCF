@@ -16,6 +16,15 @@ if (args.Length == 2 && args[0] == "--write-standing-deadwood-fixture")
     return 0;
 }
 
+// Only the hillside Scenario 2 save tests, or just those whose name contains the second argument.
+if (args.Length is 1 or 2 && args[0] == "--scenario2")
+{
+    ScenarioTwoHillsideSaveTests.Register();
+    ScenarioTwoHillsideMixedSaveTests.Register();
+    ScenarioTwoHillsideIntactSaveTests.Register();
+    return T.RunAll(args.Length == 2 ? args[1] : "");
+}
+
 string repoMarker = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
 string scratch = Directory.CreateTempSubdirectory("ccf-phase1-save-tests.").FullName;
 string outside = Directory.CreateTempSubdirectory("ccf-phase1-save-outside.").FullName;
@@ -866,6 +875,9 @@ BirchAlderSaveTests.Register(NewSlotDir);
 JayWindstormsSaveTests.Register();
 // ------------------------------------------------------------------ Woodland terrain (Save v3 terrain block, presentation only)
 TerrainSaveTests.Register();
+ScenarioTwoHillsideSaveTests.Register();
+ScenarioTwoHillsideMixedSaveTests.Register();
+ScenarioTwoHillsideIntactSaveTests.Register();
 // ------------------------------------------------------------------ Standing deadwood & gradual decay Part 2 (Save v3 standingDeadwood block)
 StandingDeadwoodTests.Register(NewSlotDir);
 SenescenceSaveTests.Register();

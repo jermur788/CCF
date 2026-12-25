@@ -55,9 +55,26 @@ internal sealed record WoodlandTerrainChoice(TerrainPreset Preset, int Seed,
         _ => throw new P1Refusal("TerrainInvalid", "unknown terrain rules"),
     };
 
-    internal bool IsFlat => Preset == TerrainPreset.Flat;
+    /// <summary>
+    /// True for Scenario 2's own hillside (<see cref="TerrainHillside"/>), which is not one of the presets: it is never offered
+    /// in a terrain selector and <see cref="ParsePreset"/> refuses its name. <see cref="Preset"/> stays Flat and is not used.
+    /// Only the Scenario 2 version 2 recipe may carry it (<see cref="ForestMakerRecipe.RequireValid"/>).
+    /// </summary>
+    internal bool IsScenarioTwoHillside { get; init; }
 
-    internal string Wire => Preset.ToString();
+    /// <summary>The saved name of Scenario 2's hillside.</summary>
+    internal const string ScenarioTwoHillsideWire = "ScenarioTwoHillside";
+
+    /// <summary>Scenario 2's ground. [Calibration] The seed only places the small undulations.</summary>
+    internal static WoodlandTerrainChoice ScenarioTwoGround { get; } =
+        new(TerrainPreset.Flat, 20_261_202, TerrainEcologyVersion.V1) { IsScenarioTwoHillside = true };
+
+    internal bool IsFlat => Preset == TerrainPreset.Flat && !IsScenarioTwoHillside;
+
+    internal string Wire => IsScenarioTwoHillside ? ScenarioTwoHillsideWire : Preset.ToString();
+
+    /// <summary>Plain-English name of this ground for the map.</summary>
+    internal string Label => IsScenarioTwoHillside ? "Hillside falling east from an upper ridge" : LabelOf(Preset);
 
     /// <summary>Plain-English name of a preset for the selector and the map.</summary>
     internal static string LabelOf(TerrainPreset preset) => preset switch
@@ -100,8 +117,23 @@ internal sealed record WoodlandTerrainChoice(TerrainPreset Preset, int Seed,
         return new WoodlandTerrainChoice(preset, Math.Max(MinSeed, recipeSeed), NewWoodlandEcology).RequireValid();
     }
 
+    /// <summary>
+    /// Reads a saved ground: a selector preset, or Scenario 2's hillside, which must be exactly
+    /// <see cref="ScenarioTwoGround"/>. Anything else is refused with <c>TerrainInvalid</c>.
+    /// </summary>
+    internal static WoodlandTerrainChoice FromSave(string wire, int seed, TerrainEcologyVersion ecology)
+    {
+        if (!string.Equals(wire, ScenarioTwoHillsideWire, StringComparison.Ordinal))
+            return new WoodlandTerrainChoice(ParsePreset(wire), seed, ecology).RequireValid();
+        return (ScenarioTwoGround with { Seed = seed, Ecology = ecology }).RequireValid();
+    }
+
     internal WoodlandTerrainChoice RequireValid()
     {
+        if (IsScenarioTwoHillside)
+            return this == ScenarioTwoGround
+                ? this
+                : throw new P1Refusal("TerrainInvalid", "the Scenario 2 hillside has one fixed shape and one set of rules");
         if (!Presets.Contains(Preset) || Preset == TerrainPreset.Flat)
             throw new P1Refusal("TerrainInvalid", "a stored terrain must be one of the hilly shapes");
         if (Seed < MinSeed)
@@ -136,7 +168,7 @@ internal sealed class WoodlandTerrainSurface
     /// <summary>What this ground does to the simulation, or null when it is display-only.</summary>
     internal WoodlandTerrainEcology? Ecology { get; }
 
-    internal string Label => WoodlandTerrainChoice.LabelOf(Choice.Preset);
+    internal string Label => Choice.Label;
 
     /// <summary>
     /// Bilinear ground height at (x, z), clamped to the grid, reported to the whole millimetre (the precision the map's grid
@@ -162,7 +194,9 @@ internal sealed class WoodlandTerrainSurface
         TerrainElevationGrid grid;
         try
         {
-            var shaped = TerrainGenerator.Generate(choice.Preset, maxX - minX, maxZ - minZ, choice.Seed, CellSizeM);
+            var shaped = choice.IsScenarioTwoHillside
+                ? TerrainHillside.Generate(maxX - minX, maxZ - minZ, choice.Seed, CellSizeM)
+                : TerrainGenerator.Generate(choice.Preset, maxX - minX, maxZ - minZ, choice.Seed, CellSizeM);
             grid = TerrainElevationGrid.Create(minX, minZ, CellSizeM, shaped.Cols, shaped.Rows, shaped.CopyElevations());
         }
         catch (ArgumentException e)

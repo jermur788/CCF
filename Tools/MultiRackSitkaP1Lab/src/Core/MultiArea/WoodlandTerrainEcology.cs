@@ -63,6 +63,12 @@ internal sealed class WoodlandTerrainEcology
     /// <summary>Exposure at a point: -1 fully sheltered, 0 typical, +1 fully exposed.</summary>
     internal double ExposureAt(double xM, double zM) => Analysis.Exposure(Analysis.CellAt(xM, zM));
 
+    /// <summary>Steepness of the ground at a point, percent (100 % is a 45° slope).</summary>
+    internal double SlopePercentAt(double xM, double zM) => grid.GetSlopePercent(xM, zM);
+
+    /// <summary>The compass direction the ground faces (downhill) at a point: 0 north, 90 east, 180 south; null on level ground.</summary>
+    internal double? AspectDegreesAt(double xM, double zM) => grid.GetAspectDegrees(xM, zM);
+
     /// <summary>The storm model's site factor at a point: 0.75 (sheltered) through 1 (typical) to 1.35 (exposed).</summary>
     internal float StormSiteHazardAt(double xM, double zM)
     {

@@ -324,6 +324,7 @@ internal sealed partial class PlayerApi
         AddQuickMarkRoutes();
         // Scenario 2 — Cut New Extraction Rack (MultiApi.ExtractionRack.cs): a read-only options read and one fenced stage.
         AddExtractionRackRoutes();
+        routes.Add("api/multi/scenario-two", new("GET", ReadScenarioTwoAsync)); // Scenario 2 metadata and ground (MultiApi.ScenarioTwo.cs).
         AddUnityBridgeRoutes(); // Keep last so the lease covers every registered POST, including single-area commands.
         AddCalibrationRoutes(); // After the lease wrapper on purpose: the Calibration Workbench never writes the player session.
     }

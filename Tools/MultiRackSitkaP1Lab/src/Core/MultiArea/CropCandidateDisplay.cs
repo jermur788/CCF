@@ -9,7 +9,7 @@ internal static class CropCandidateDisplay
 
     internal static MarteloscopeStandAssessment Filter(MultiAreaSessionView view, MarteloscopeStandAssessment assessment)
     {
-        if (view.Experiment.ExperimentId != WorkingMixedForestPreset.ExperimentId) return assessment;
+        if (!ScenarioTwo.IsExperiment(view.Experiment.ExperimentId)) return assessment;
 
         var living = view.Areas.SelectMany(area => area.Trees).Where(t => t.IsLiving).ToDictionary(t => t.TreeId);
         // Every living tree has a note, including straight stems. Keep clean neighbours from every rack and species,

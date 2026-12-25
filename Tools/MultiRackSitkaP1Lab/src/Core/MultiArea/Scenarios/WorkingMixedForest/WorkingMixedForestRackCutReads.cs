@@ -11,6 +11,9 @@ namespace SitkaP1.Core;
 internal sealed record ExtractionRackSection(int Index, string AreaId, double WestXM, double EastXM,
     IReadOnlyList<double> CandidateCentresXM);
 
+/// <summary>An extraction rack left clear when the woodland was created, with the ground's access advice for it.</summary>
+internal sealed record CreationExtractionRack(double CentreXM, double WidthM, double LengthM, ExtractionRackAccess? Access);
+
 /// <summary>
 /// The extraction rack orders now in the Work Plan (pending, or frozen in the approved plan). <see cref="IsComplete"/> is
 /// false once the player has removed some of them: executing that plan is then ordinary thinning and records no rack.
@@ -49,14 +52,13 @@ internal sealed partial class MultiAreaContinuation
     /// so a player can step round a retained tree. Presentation choice only; the engine assesses every position.</summary>
     internal static readonly IReadOnlyList<double> ExtractionRackCandidateOffsetsM = Array.AsReadOnly(new[] { -4d, 0d, 4d });
 
-    /// <summary>True for a session started from the Scenario 2 Working Mixed Forest preset.</summary>
+    /// <summary>True for a session started from either version of the Scenario 2 Working Mixed Forest preset.</summary>
     internal bool IsWorkingMixedForest
     {
         get
         {
             lock (sync)
-                return root.GenesisRecipe?.Recipe is { CustomWoodland: null } recipe &&
-                    string.Equals(recipe.PresetId, WorkingMixedForestPreset.PresetId, StringComparison.Ordinal);
+                return root.GenesisRecipe?.Recipe is { CustomWoodland: null } recipe && ScenarioTwo.IsPreset(recipe.PresetId);
         }
     }
 
@@ -84,6 +86,26 @@ internal sealed partial class MultiAreaContinuation
             return Array.AsReadOnly(sections);
         }
     }
+
+    /// <summary>
+    /// The extraction racks this woodland was created with, west to east, for a woodland that may still cut more: Scenario 2
+    /// version 2. Empty for every other woodland, including those whose cleared racks close the rack-cut screen altogether.
+    /// </summary>
+    internal IReadOnlyList<CreationExtractionRack> ReadCreationExtractionRacks()
+    {
+        lock (sync)
+        {
+            if (root.GenesisRecipe?.Recipe is not { } recipe) return Array.Empty<CreationExtractionRack>();
+            var ecology = TerrainFor(root)?.Ecology;
+            return Array.AsReadOnly(CreationRackCentresM(recipe).Select(x => new CreationExtractionRack(x,
+                CorridorKindRules.ExtractionRackDefaultWidthM, recipe.LengthM, ecology?.RackAccess(x, 0, recipe.LengthM))).ToArray());
+        }
+    }
+
+    // The same boundaries the generator clears (Year0RackClearance), so the racks a player sees and the stems left out agree.
+    private static double[] CreationRackCentresM(ForestMakerRecipe recipe) => ScenarioTwo.IsHillside(recipe)
+        ? Array.ConvertAll(Year0RackClearance.Demo1CorridorCentresMm(recipe.WidthMm, recipe.LaneCount), mm => mm / 1000.0)
+        : Array.Empty<double>();
 
     /// <summary>The extraction rack orders in the current Work Plan, or null when it holds none.</summary>
     internal StagedExtractionRack? ReadStagedExtractionRack()

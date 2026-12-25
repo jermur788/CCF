@@ -55,15 +55,16 @@ public static class T
         if (!expected.AsSpan().SequenceEqual(actual)) throw new Exception(what + ": byte arrays differ");
     }
 
-    public static int RunAll()
+    public static int RunAll(string only = "")
     {
         int failed = 0;
-        foreach (var (name, body) in Tests)
+        var chosen = Tests.Where(test => test.Name.Contains(only, StringComparison.Ordinal)).ToArray();
+        foreach (var (name, body) in chosen)
         {
             try { body(); Console.WriteLine("PASS " + name); }
             catch (Exception e) { failed++; Console.WriteLine("FAIL " + name + " — " + e.Message); }
         }
-        Console.WriteLine($"{Tests.Count - failed}/{Tests.Count} passed, {failed} failed");
+        Console.WriteLine($"{chosen.Length - failed}/{chosen.Length} passed, {failed} failed");
         return failed == 0 ? 0 : 1;
     }
 }

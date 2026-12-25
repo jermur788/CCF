@@ -113,6 +113,9 @@ internal sealed partial class PlayerApi
     {
         var fence = FenceOf(view);
         var executed = session.ReadExecutedExtractionRacks();
+        // Every rack a new one must keep its distance from: those cleared at creation and those the player has cut.
+        double[] rackCentres = session.ReadCreationExtractionRacks().Select(r => r.CentreXM)
+            .Concat(executed.Select(r => r.CentreXM)).ToArray();
         var staged = session.ReadStagedExtractionRack();
         bool economyOn = session.SelectedModels.IsEconomyEnabled;
         var econOptions = economyOn ? session.ReadEconomyView().Options : null;
@@ -128,7 +131,7 @@ internal sealed partial class PlayerApi
             var inSection = executed.FirstOrDefault(r => r.CentreXM >= section.WestXM && r.CentreXM < section.EastXM);
             var candidates = new List<MultiExtractionRackCandidateDto>();
             foreach (double centre in section.CandidateCentresXM)
-                candidates.Add(Candidate(session, fence, section, centre, inSection, executed, trees, econOptions));
+                candidates.Add(Candidate(session, fence, section, centre, inSection, rackCentres, trees, econOptions));
             sections.Add(new MultiExtractionRackSectionDto(section.Index, section.AreaId, section.WestXM, section.EastXM,
                 inSection?.CentreXM, Array.AsReadOnly(candidates.ToArray())));
         }
@@ -152,10 +155,10 @@ internal sealed partial class PlayerApi
 
     private static MultiExtractionRackCandidateDto Candidate(MultiAreaContinuation session, MultiAreaFence fence,
         ExtractionRackSection section, double centre, ExecutedExtractionRack? inSection,
-        IReadOnlyList<ExecutedExtractionRack> executed, (MultiAreaAreaView Area, AnnualTree Tree)[] trees, EconomyOptions? econOptions)
+        IReadOnlyList<double> rackCentres, (MultiAreaAreaView Area, AnnualTree Tree)[] trees, EconomyOptions? econOptions)
     {
         const double half = CorridorKindRules.ExtractionRackDefaultWidthM / 2;
-        double? nearest = executed.Count == 0 ? null : executed.Min(r => Math.Abs(r.CentreXM - centre));
+        double? nearest = rackCentres.Count == 0 ? null : rackCentres.Min(x => Math.Abs(x - centre));
         string? advice = nearest is double n ? SpacingAdviceText(n) : null;
         if (inSection is not null)
             return Refused(section, centre, "RackSectionHasRack", FormattableString.Invariant(
@@ -198,7 +201,7 @@ internal sealed partial class PlayerApi
                                 strip.ContainsPoint(new(p.Tree.XM, p.Tree.ZM)))
                     .Select(p => new MultiExtractionRackTreeDto(p.Area.AreaId, p.Tree.TreeId)).ToArray());
             }
-            return Refused(section, centre, refusal.Code, PlainRackRefusal(refusal, centre, executed), nearest, advice, blocking);
+            return Refused(section, centre, refusal.Code, PlainRackRefusal(refusal, centre, rackCentres), nearest, advice, blocking);
         }
     }
 
@@ -213,12 +216,12 @@ internal sealed partial class PlayerApi
             section.Index, false, code, reason, blocking, nearest, advice, null, null);
     }
 
-    private static string PlainRackRefusal(P1Refusal refusal, double centre, IReadOnlyList<ExecutedExtractionRack> executed) => refusal.Code switch
+    private static string PlainRackRefusal(P1Refusal refusal, double centre, IReadOnlyList<double> rackCentres) => refusal.Code switch
     {
         "RackRequiresEmptyPlan" => "Your Work Plan already has orders. Execute or cancel them first, then come back to cut an extraction rack.",
-        "RackSpacingTooClose" => executed.MinBy(r => Math.Abs(r.CentreXM - centre)) is { } near
-            ? FormattableString.Invariant($"Too close to the extraction rack {Metres(near.CentreXM)} from the west edge ({Metres(Math.Abs(near.CentreXM - centre))} apart). Leave at least {Metres(Year0RackClearance.Demo1MinManagementRackWidthM)} between extraction racks.")
-            : "Too close to an existing extraction rack. Leave at least 14 m between extraction racks.",
+        "RackSpacingTooClose" when rackCentres.Count > 0 && rackCentres.MinBy(x => Math.Abs(x - centre)) is var near =>
+            FormattableString.Invariant($"Too close to the extraction rack {Metres(near)} from the west edge ({Metres(Math.Abs(near - centre))} apart). Leave at least {Metres(Year0RackClearance.Demo1MinManagementRackWidthM)} between extraction racks."),
+        "RackSpacingTooClose" => "Too close to an existing extraction rack. Leave at least 14 m between extraction racks.",
         "CropTreeRetained" => "A retained Crop Tree stands in this strip. Choose another position, or remove its Crop Tree mark first.",
         "HabitatTreeRetained" => "A protected Habitat Tree stands in this strip. Choose another position, or remove its Habitat Tree mark first.",
         "RackNoLivingStems" => "There are no living trees to cut in this strip.",
@@ -249,6 +252,7 @@ internal sealed partial class PlayerApi
             .Select(r => new MultiExecutedExtractionRackDto(r.CentreXM, r.CentreXM - r.WidthM / 2, r.CentreXM + r.WidthM / 2,
                 0, r.LengthM, r.WidthM, r.EcologicalYear, r.FellCount)).ToArray();
         var staged = session.ReadStagedExtractionRack();
+        var atCreation = session.ReadCreationExtractionRacks().Select(CreationRackDto).ToArray();
         return new MultiExtractionRacksDto(Array.AsReadOnly(executed), staged is null ? null : new MultiStagedExtractionRackDto(
             staged.CentreXM, staged.CentreXM - CorridorKindRules.ExtractionRackDefaultWidthM / 2,
             staged.CentreXM + CorridorKindRules.ExtractionRackDefaultWidthM / 2, 0, staged.LengthM,
@@ -260,7 +264,8 @@ internal sealed partial class PlayerApi
             staged.HeldTrees.Count == 0 ? null
                 : Array.AsReadOnly(staged.HeldTrees.Select(t => new MultiExtractionRackHeldDto(t.AreaId, t.TreeId,
                     t.Habitat ? "HabitatTree" : "CropTree",
-                    staged.KnownReturnChoices.TryGetValue((t.AreaId, t.TreeId), out var known) ? known.ToString() : null)).ToArray())));
+                    staged.KnownReturnChoices.TryGetValue((t.AreaId, t.TreeId), out var known) ? known.ToString() : null)).ToArray())),
+            atCreation.Length == 0 ? null : atCreation);
     }
 
     private sealed record MultiExtractionRackReturnRequest(MultiAreaFence? Fence, IReadOnlyList<MultiExtractionRackReturnItem?>? Orders);
@@ -300,7 +305,9 @@ internal sealed partial class PlayerApi
         string UpfrontCashRequiredDisplay, string AvailableCashDisplay, bool CashCovered, string Verdict);
 
     private sealed record MultiExtractionRacksDto(IReadOnlyList<MultiExecutedExtractionRackDto> Executed,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiStagedExtractionRackDto? Staged);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiStagedExtractionRackDto? Staged,
+        // The racks a hillside Scenario 2 starts with; omitted for a woodland that started without any.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<MultiCreationExtractionRackDto>? AtCreation = null);
 
     private sealed record MultiExecutedExtractionRackDto(
         [property: JsonPropertyName("centreXM")] double CentreXM,
