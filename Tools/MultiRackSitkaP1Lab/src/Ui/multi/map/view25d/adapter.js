@@ -711,23 +711,6 @@ export function createView25dRenderer() {
     reservedLabel.style.top = Math.max(insetY, Math.min(h - insetY, (1 - centre.y) * h / 2)) + 'px';
   }
 
-  // The tutorial's round pointers lie in the plane of the tree's own rings, POINTER_GAP_PX outside the crown edge (the
-  // engine crown radius), so they show which tree is meant without covering it or its other marks.
-  const POINTER_GAP_PX = 4;
-  const POINTER_MIN_PX = 14;
-  function placePointer(node, tree) {
-    const { w } = containerSize();
-    const pxPerM = (w * camera.zoom) / (camera.right - camera.left);
-    const tilt = Math.abs(camera.matrixWorld.elements[9]); // 1 straight down, towards 0 as the view flattens
-    const width = Math.max(POINTER_MIN_PX, 2 * (tree.radiusM * pxPerM + POINTER_GAP_PX));
-    const height = Math.max(POINTER_MIN_PX, 2 * (tree.radiusM * pxPerM * tilt + POINTER_GAP_PX));
-    const centre = new Vector3(tree.xM, (tree.elevationM || 0) + tree.heightM + OVERHEAD_CLEARANCE_M, sceneZFromWorldZ(tree.zM)).project(camera);
-    node.style.width = width.toFixed(1) + 'px';
-    node.style.height = height.toFixed(1) + 'px';
-    node.style.left = (centre.x + 1) * 50 + '%';
-    node.style.top = (1 - centre.y) * 50 + '%';
-  }
-
   // The tutorial's optional pointer follows the crown through camera moves. It is
   // outside the picking and badge layers and disappears during Stand Inspection.
   function placeExample() {
@@ -749,6 +732,23 @@ export function createView25dRenderer() {
       containerEl.append(exampleMarker);
     }
     placePointer(exampleMarker, tree);
+  }
+
+  // The tutorial's round pointers lie in the plane of the tree's own rings, POINTER_GAP_PX outside the crown edge (the
+  // engine crown radius), so they show which tree is meant without covering it or its other marks.
+  const POINTER_GAP_PX = 4;
+  const POINTER_MIN_PX = 14;
+  function placePointer(node, tree) {
+    const { w } = containerSize();
+    const pxPerM = (w * camera.zoom) / (camera.right - camera.left);
+    const tilt = Math.abs(camera.matrixWorld.elements[9]); // 1 straight down, towards 0 as the view flattens
+    const width = Math.max(POINTER_MIN_PX, 2 * (tree.radiusM * pxPerM + POINTER_GAP_PX));
+    const height = Math.max(POINTER_MIN_PX, 2 * (tree.radiusM * pxPerM * tilt + POINTER_GAP_PX));
+    const centre = new Vector3(tree.xM, (tree.elevationM || 0) + tree.heightM + OVERHEAD_CLEARANCE_M, sceneZFromWorldZ(tree.zM)).project(camera);
+    node.style.width = width.toFixed(1) + 'px';
+    node.style.height = height.toFixed(1) + 'px';
+    node.style.left = (centre.x + 1) * 50 + '%';
+    node.style.top = (1 - centre.y) * 50 + '%';
   }
 
   // Scenario 1's "Check my marks" (tutorial/runner.js): a labelled pin over each tree it checked, following the crowns through
