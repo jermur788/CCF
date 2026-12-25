@@ -608,7 +608,7 @@ public sealed class RackFirstWalkTests
 
     [SetUp] public void Open()
     {
-        before = new HashSet<GameObject>(Object.FindObjectsByType<GameObject>());
+        before = new HashSet<GameObject>(Object.FindObjectsByType<GameObject>(FindObjectsInactive.Include));
         errors.Clear();
         kept = PlayerPrefs.GetString(RackSpacing.Key, "");
         half = PlayerPrefs.GetString(RackHalfMemory.Key, "");
@@ -628,8 +628,9 @@ public sealed class RackFirstWalkTests
 
     void Clear()
     {
-        foreach (var made in Object.FindObjectsByType<GameObject>())
-            if (made && !before.Contains(made) && !made.transform.parent) Object.DestroyImmediate(made);
+        // The can hangs from the scene's own camera and may be hidden, so look there too: a later test would find it.
+        foreach (var made in Object.FindObjectsByType<GameObject>(FindObjectsInactive.Include))
+            if (made && !before.Contains(made) && (!made.transform.parent || before.Contains(made.transform.parent.gameObject))) Object.DestroyImmediate(made);
     }
 
     void Run(Bridge bridge, Func<Walk, Task> play, string stage = "pocket")
