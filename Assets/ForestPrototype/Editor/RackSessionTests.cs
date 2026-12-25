@@ -155,7 +155,7 @@ public sealed class RackSessionTests
             {
                 case "walk":
                     reply = Locked && EmptyAfterLock ? new JObject() : new {
-                        walkId = WalkId, state = Locked ? "walking" : "opening", rackIndex = 0,
+                        walkId = WalkId, state = Locked ? "walking" : "opening", rackIndex = (int)Data["rack"]["index"],
                         mode = Locked && RestrictAfterLock ? "observe" : "mark", walkKind = "rack"
                     };
                     break;
@@ -239,11 +239,11 @@ public sealed class RackSessionTests
 
     // Always drain the walk, even when a test fails mid-proposal.
     internal static RackSession Run(Bridge bridge, Func<RackSession, Task> exercise, string flag = "",
-        Func<RackSession, Func<JObject, IEnumerator<float>>> plant = null, bool problem = false, bool here = false)
+        Func<RackSession, Func<JObject, IEnumerator<float>>> plant = null, bool problem = false, bool here = false, int rack = 0)
     {
         var args = new[] {
             "--ccf-bridge-url=http://127.0.0.1:1/s/" + new string('b', 64) + "/api/unity-bridge/",
-            "--ccf-bridge-rack=0", flag switch {
+            "--ccf-bridge-rack=" + rack, flag switch {
                 "intro" or "live-marking" => "--ccf-walk-kind=" + flag,
                 "explicit" => "--ccf-walk-kind=observe",
                 "missing" => "",

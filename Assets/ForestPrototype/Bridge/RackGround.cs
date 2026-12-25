@@ -25,7 +25,7 @@ internal sealed class RackGround
     // needs it moves out, and the size stays on the floor's third-metre grid.
     // `feet` are the shallow bases that stand on level ground (RackRelief).
     public RackGround(Rect stand, IEnumerable<(Vector3 position, float dbh)> trunks,
-        List<(Vector3 position, float radius)> feet, Camera view, Func<Rect, float> gate = null)
+        List<(Vector3 position, float radius)> feet, Camera view, Func<Rect, float> gate = null, RackTerrain hills = null)
     {
         Vector2 min = stand.min, max = stand.max;
         foreach (var (position, dbh) in trunks)
@@ -43,9 +43,9 @@ internal sealed class RackGround
         var ground = new GameObject("Management rack floor").transform;
         ground.position = new Vector3(area.center.x, -.5f, area.center.y);
         ground.localScale = new Vector3(size.x, 1, size.y);
-        Colliders(area);
-        Surround(area);
-        floor = WoodlandFloor.Enclose(ground, trunks, feet);
+        Colliders(area, hills);
+        Surround(area, hills);
+        floor = WoodlandFloor.Enclose(ground, trunks, feet, hills);
         if (!floor) throw new InvalidOperationException();
         floor.enabled = false;
         floor.GetComponent<MeshRenderer>().material.renderQueue = GroundQueue;
@@ -58,6 +58,7 @@ internal sealed class RackGround
         ground.gameObject.AddComponent<RackDaylight>();
         view.farClipPlane = Mathf.Max(view.farClipPlane, FogReach * 1.5f);
         Debug.Log(FormattableString.Invariant($"CCF_RACK_GROUND x={area.xMin:F2}..{area.xMax:F2} z={area.yMin:F2}..{area.yMax:F2}"));
+        if (hills != null) Debug.Log(FormattableString.Invariant($"CCF_RACK_HILLS height={hills.Lowest:F2}..{hills.Highest:F2} steepest={hills.Steepest:F1}"));
     }
 
     public Rect Area { get; }
@@ -66,6 +67,8 @@ internal sealed class RackGround
     // The drawn floor's height, so things placed on it stand on the litter.
     public RackRelief Relief => floor.Rack;
     public float SurfaceHeight(float x, float z) => floor.SurfaceHeight(x, z);
+    // Straight out of the hill at a place.
+    public Vector3 Up(float x, float z) => Relief.Hills == null ? Vector3.up : Relief.Hills.Up(x, z);
 
     // The engine's light on the floor, or null for the look without a report. Call before Show.
     public void Lighten(RackRegeneration report) => floor.Report = report;
@@ -75,7 +78,7 @@ internal sealed class RackGround
 
     // The bank has no colliders. Plain walls on its centre lines stop the player
     // at the foot of the stone, and keep the eye out of the hedge.
-    static void Colliders(Rect area)
+    static void Colliders(Rect area, RackTerrain hills)
     {
         var walls = new GameObject("Management rack boundary");
         walls.transform.position = new Vector3(area.center.x, 0, area.center.y);
@@ -86,12 +89,49 @@ internal sealed class RackGround
             box.size = size;
         }
         float x = area.width, z = area.height;
-        Box(Vector3.down, new Vector3(x + 12, 2, z + 12));
+        float middle = WallHeight / 2, tall = WallHeight;
+        if (hills == null) Box(Vector3.down, new Vector3(x + 12, 2, z + 12));
+        else
+        {
+            walls.AddComponent<MeshCollider>().sharedMesh = Slopes(area, hills);
+            // From below the lowest ground to a jump above the highest.
+            float bottom = hills.Lowest - 2, top = hills.Highest + WallHeight;
+            (middle, tall) = ((top + bottom) / 2, top - bottom);
+        }
         foreach (int side in new[] { -1, 1 })
         {
-            Box(new Vector3(side * x / 2, WallHeight / 2, 0), new Vector3(WallWidth, WallHeight, z + WallWidth));
-            Box(new Vector3(0, WallHeight / 2, side * z / 2), new Vector3(x + WallWidth, WallHeight, WallWidth));
+            Box(new Vector3(side * x / 2, middle, 0), new Vector3(WallWidth, tall, z + WallWidth));
+            Box(new Vector3(0, middle, side * z / 2), new Vector3(x + WallWidth, tall, WallWidth));
         }
+    }
+
+    // The ground to walk on, on the same third-metre grid as the drawn floor but without its bumps, just as the flat
+    // walk goes over a level box. It runs on for 6 m past the stand on every side. Points are from the stand's middle.
+    internal static Mesh Slopes(Rect area, RackTerrain hills)
+    {
+        List<float> Lines(float from, float size)
+        {
+            var lines = new List<float> { from - 6 };
+            int steps = Mathf.RoundToInt(size * WoodlandFloor.StepsPerMetre);
+            for (int i = 0; i <= steps; i++) lines.Add(from + i / (float)WoodlandFloor.StepsPerMetre);
+            lines.Add(from + size + 6);
+            return lines;
+        }
+        List<float> xs = Lines(area.xMin, area.width), zs = Lines(area.yMin, area.height);
+        var points = new Vector3[xs.Count * zs.Count];
+        var triangles = new List<int>();
+        for (int row = 0; row < zs.Count; row++)
+        for (int col = 0; col < xs.Count; col++)
+        {
+            int i = row * xs.Count + col, below = i - xs.Count;
+            points[i] = new Vector3(xs[col] - area.center.x, hills.Height(xs[col], zs[row]), zs[row] - area.center.y);
+            if (col == 0 || row == 0) continue;
+            // The same diagonal as the drawn floor.
+            triangles.AddRange(new[] { below - 1, i - 1, i, below - 1, i, below });
+        }
+        var mesh = new Mesh { name = "Rack slopes", indexFormat = IndexFormat.UInt32, vertices = points };
+        mesh.SetTriangles(triangles, 0);
+        return mesh;
     }
 
     // Let cushions spread in small groups from sheltered sites. Keep the
@@ -127,30 +167,42 @@ internal sealed class RackGround
     // A frame of rough pasture. It starts below the bank, so its inner edge is
     // never in view, and runs far behind the fog. Low hills out in the haze
     // keep the horizon from being a ruled line.
-    static void Surround(Rect area)
+    internal static Mesh Surround(Rect area, RackTerrain hills)
     {
         var offsets = new List<float> { -.5f };
         for (float d = .5f; d < FogReach; d += Mathf.Max(1, d * .1f)) offsets.Add(d);
         offsets.Add(FogReach);
 
-        List<float> Axis(float from, float to)
+        List<float> Axis(float from, float to, bool east)
         {
             var line = new List<float>();
             for (int i = offsets.Count - 1; i >= 0; i--) line.Add(from - offsets[i]);
             int steps = Mathf.CeilToInt((to - from) / 2);
             for (int i = 1; i < steps; i++) line.Add(Mathf.Lerp(from + .5f, to - .5f, i / (float)steps));
             foreach (float d in offsets) line.Add(to + d);
+            // Hills bend only along the lines of their grid. With points on those lines too, the pasture meets the
+            // foot of the bank everywhere.
+            for (int i = 0; hills != null && i < hills.Lines(east); i++)
+            {
+                float bend = hills.Line(east, i);
+                int next = line.FindIndex(at => at > bend - .01f);
+                if (next > 0 && line[next] > bend + .01f) line.Insert(next, bend);
+            }
             return line;
         }
 
-        var xs = Axis(area.xMin, area.xMax);
-        var zs = Axis(area.yMin, area.yMax);
+        var xs = Axis(area.xMin, area.xMax, true);
+        var zs = Axis(area.yMin, area.yMax, false);
         var vertices = new List<Vector3>();
         var colours = new List<Color32>();
         var uv = new List<Vector2>();
         var tangents = new List<Vector4>();
         var triangles = new List<int>();
-        int hidden = offsets.Count - 1; // First line inside the stand on each axis.
+        // The first and last line inside the stand on each axis.
+        (int first, int last) Inside(List<float> line, float from, float to) =>
+            (line.FindIndex(at => at > from + .49f), line.FindLastIndex(at => at < to - .49f));
+        var (west, eastmost) = Inside(xs, area.xMin, area.xMax);
+        var (south, north) = Inside(zs, area.yMin, area.yMax);
         for (int row = 0; row < zs.Count; row++)
         for (int col = 0; col < xs.Count; col++)
         {
@@ -158,14 +210,16 @@ internal sealed class RackGround
             float beyond = Mathf.Max(Mathf.Max(area.xMin - x, x - area.xMax), Mathf.Max(area.yMin - z, z - area.yMax));
             float swell = 1.5f * (Mathf.PerlinNoise(x * .021f + 311, z * .021f + 173) - .35f);
             float hill = 22 * Mathf.PerlinNoise(x * .0047f + 41, z * .0047f + 67);
-            vertices.Add(new Vector3(x, -.03f + swell * Mathf.SmoothStep(0, 1, (beyond - 3) / 45)
+            float land = hills == null ? 0 : hills.Height(x, z);
+            vertices.Add(new Vector3(x, land - .03f + swell * Mathf.SmoothStep(0, 1, (beyond - 3) / 45)
                 + hill * Mathf.SmoothStep(0, 1, (beyond - 90) / 330), z));
             float shade = .55f * Mathf.PerlinNoise(x * .047f + 19, z * .047f + 7);
             colours.Add(new Color(0, shade, 0, 0));
             uv.Add(new Vector2(100, 0));
-            tangents.Add(new Vector4(1, 0, 0, -1));
+            Vector3 up = hills == null ? Vector3.up : hills.Up(x, z), along = new Vector3(up.y, -up.x, 0).normalized;
+            tangents.Add(new Vector4(along.x, along.y, 0, -1));
             if (col == 0 || row == 0) continue;
-            if (col > hidden && col < xs.Count - hidden && row > hidden && row < zs.Count - hidden) continue;
+            if (col > west && col <= eastmost && row > south && row <= north) continue;
             int i = vertices.Count - 1, below = i - xs.Count;
             triangles.AddRange(new[] { below - 1, i - 1, i, below - 1, i, below });
         }
@@ -190,5 +244,6 @@ internal sealed class RackGround
         pasture.renderQueue = GroundQueue + 1;
         renderer.sharedMaterial = pasture;
         renderer.shadowCastingMode = ShadowCastingMode.Off;
+        return mesh;
     }
 }

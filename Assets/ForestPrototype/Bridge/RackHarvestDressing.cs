@@ -146,8 +146,9 @@ internal static class RackHarvestDressing
                 var p = turn * (from[v] + Vector3.down * Sink(mat, from[v].x, from[v].z, spray[v])) * mat.scale;
                 float x = mat.position.x + p.x, z = mat.position.y + p.z;
                 points.Add(new Vector3(x, relief.Height(x, z) + p.y - MatSink, z));
-                normals.Add(turn * fromNormals[v]);
-                Vector3 tangent = turn * (Vector3)fromTangents[v];
+                Vector3 normal = turn * fromNormals[v], tangent = turn * (Vector3)fromTangents[v];
+                relief.Hills?.Shear(x, z, ref normal, ref tangent);
+                normals.Add(normal);
                 tangents.Add(new Vector4(tangent.x, tangent.y, tangent.z, fromTangents[v].w));
                 uv.Add(fromUv[v]);
             }
@@ -192,12 +193,36 @@ internal static class RackHarvestDressing
 
     internal static Vector3 GatePlace(Rect area, float x, RackRelief relief)
     {
-        float z = area.yMin + GateInset, least = float.PositiveInfinity;
-        // Both posts are covered: stand the gate on the lowest ground round either foot.
+        float z = area.yMin + GateInset, least = float.PositiveInfinity, climb = GateClimb(area, x, relief);
+        // Both posts are covered: stand the gate on the lowest ground round either foot. On a hill its bars rise
+        // with the ground from one post to the other, so compare the feet along that rise.
         foreach (float post in new[] { -.5f, .5f })
         for (int i = 0; i < 9; i++)
-            least = Mathf.Min(least, relief.Height(x + post * GateLength + (i % 3 - 1) * .1f, z + (i / 3 - 1) * .1f));
+        {
+            float along = post * GateLength + (i % 3 - 1) * .1f;
+            least = Mathf.Min(least, relief.Height(x + along, z + (i / 3 - 1) * .1f) - climb * along);
+        }
         return new Vector3(x, least, z);
+    }
+
+    // Metres the ground rises per metre from the hanging post to the other one. Zero on flat ground.
+    internal static float GateClimb(Rect area, float x, RackRelief relief) =>
+        (relief.Land(x + GateLength / 2, area.yMin + GateInset) - relief.Land(x - GateLength / 2, area.yMin + GateInset)) / GateLength;
+
+    // A field gate on a slope keeps its posts plumb and lets its bars rise with the ground. That is a shear, which
+    // no single Transform can make, but a turn inside a stretch inside another turn can. The angles are the standard
+    // split of the shear y + climb * x into those three.
+    internal static Transform Sheared(string name, Vector3 place, float climb)
+    {
+        float grow = Mathf.Sqrt(1 + climb * climb / 4), half = Mathf.Abs(climb) / 2;
+        float first = Mathf.Atan2(climb, 0), second = Mathf.Atan2(climb / 2, 1);
+        var outer = new GameObject(name).transform;
+        outer.SetPositionAndRotation(place, Quaternion.Euler(0, 0, (second + first) / 2 * Mathf.Rad2Deg));
+        outer.localScale = new Vector3(grow + half, grow - half, 1);
+        var inner = new GameObject("Bars").transform;
+        inner.SetParent(outer, false);
+        inner.localRotation = Quaternion.Euler(0, 0, (second - first) / 2 * Mathf.Rad2Deg);
+        return inner;
     }
 
     public static void Enter(Rect area, float x, RackRelief relief, List<Cut> cuts)
@@ -207,7 +232,12 @@ internal static class RackHarvestDressing
         gate.name = "Entry gate";
         // The delivered gate runs along its own X from the hanging post. Middle it on the opening.
         var bounds = gate.GetComponentInChildren<MeshFilter>().sharedMesh.bounds;
-        gate.transform.position = place - Vector3.right * bounds.center.x;
+        if (relief.Hills == null) gate.transform.position = place - Vector3.right * bounds.center.x;
+        else
+        {
+            gate.transform.SetParent(Sheared("Entry gate on a slope", place, GateClimb(area, x, relief)), false);
+            gate.transform.localPosition = Vector3.left * bounds.center.x;
+        }
 
         var fresh = Fresh(cuts);
         string stack = Stack(fresh);
@@ -215,7 +245,8 @@ internal static class RackHarvestDressing
         if (stack == null) return;
         var logs = Object.Instantiate(Resources.Load<GameObject>("MixedWoodland/" + stack));
         logs.name = "Timber stack";
-        logs.transform.SetPositionAndRotation(StackPlace(area, x), Quaternion.Euler(0, 6, 0));
+        var (at, lean) = relief.Hills == null ? (StackPlace(area, x), Quaternion.identity) : StackSeat(StackPlace(area, x), relief);
+        logs.transform.SetPositionAndRotation(at, lean * Quaternion.Euler(0, 6, 0));
     }
 
     // Which stack stands on the verge, or null where nothing of this rack was felled lately. Its size follows
@@ -228,6 +259,22 @@ internal static class RackHarvestDressing
         return girths[girths.Count / 2] >= ThickCm ? "StackLarge" : "StackSmall";
     }
 
-    // On the flat pasture outside, seen through the gate. The walls keep the player inside.
+    // On a hill the stack lies with the ground, and is let in until no corner of it hangs in the air.
+    internal static (Vector3 place, Quaternion lean) StackSeat(Vector3 place, RackRelief relief)
+    {
+        const float reach = 1.8f;
+        float middle = relief.Land(place.x, place.z), drop = 0;
+        float east = (relief.Land(place.x + reach, place.z) - relief.Land(place.x - reach, place.z)) / (2 * reach);
+        float north = (relief.Land(place.x, place.z + reach) - relief.Land(place.x, place.z - reach)) / (2 * reach);
+        for (int i = -4; i <= 4; i++)
+        for (int j = -4; j <= 4; j++)
+        {
+            float x = reach * i / 4, z = reach * j / 4;
+            drop = Mathf.Max(drop, middle + east * x + north * z - relief.Land(place.x + x, place.z + z));
+        }
+        return (place + Vector3.up * (middle - drop), Quaternion.FromToRotation(Vector3.up, new Vector3(-east, 1, -north)));
+    }
+
+    // On the pasture outside, seen through the gate. The walls keep the player inside.
     internal static Vector3 StackPlace(Rect area, float gateX) => new(gateX + .9f, RackHedge.PastureHeight, area.yMin - 3.2f);
 }

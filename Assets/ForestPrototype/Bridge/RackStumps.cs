@@ -84,6 +84,14 @@ internal static class RackStumps
             {
                 (seat, lean) = SeatAged(ground.Relief, x, z, width, height, own ? shape.foot : AgedFoot);
             }
+            else if (ground.Relief.Hills != null)
+            {
+                // On a hill an upright stump would vanish on its uphill side. Lean it part of the way, as the mossy ones
+                // do, and let its 7 cm skirt cover what is left of the drop.
+                var (up, drop) = ground.Relief.Rest(x, z, radius, .6f);
+                seat -= Mathf.Max(0, drop + .015f - .07f * height * up.y);
+                lean = Quaternion.FromToRotation(Vector3.up, up);
+            }
             else
             for (int i = 0; i < 12; i++)
             {
@@ -104,7 +112,8 @@ internal static class RackStumps
     internal static (float seat, Quaternion lean) SeatAged(RackRelief relief, float x, float z, float width, float height, float foot = AgedFoot)
     {
         var (up, drop) = relief.Rest(x, z, foot * width, .6f);
-        return (relief.Height(x, z) - Mathf.Max(0, drop + (foot == AgedFoot ? .002f : .006f) - .016f * height * up.y), Quaternion.FromToRotation(Vector3.up, up));
+        float cover = (foot == AgedFoot ? .002f : .006f) + (relief.Hills == null ? 0 : .012f);
+        return (relief.Height(x, z) - Mathf.Max(0, drop + cover - .016f * height * up.y), Quaternion.FromToRotation(Vector3.up, up));
     }
 
     const float AgedFoot = .39f;  // The widest root of either model, from its pivot.

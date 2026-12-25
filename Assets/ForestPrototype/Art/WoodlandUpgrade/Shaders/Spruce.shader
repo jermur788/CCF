@@ -15,6 +15,7 @@ Shader "CCF/Woodland/Spruce"
         _Cutoff("Alpha threshold", Range(0,1)) = 0.45
         [Enum(UnityEngine.Rendering.CullMode)] _Cull("Cull", Float) = 2
         [PerRendererData] _TreeData("Stem fit, light, bark offset, warmth", Vector) = (1,1,0,0)
+        [PerRendererData] _RootSlope("Ground slope east and north", Vector) = (0,0,0,0)
     }
     SubShader
     {
@@ -32,6 +33,7 @@ Shader "CCF/Woodland/Spruce"
 
         UNITY_INSTANCING_BUFFER_START(Spruce)
             UNITY_DEFINE_INSTANCED_PROP(float4, _TreeData)
+            UNITY_DEFINE_INSTANCED_PROP(float4, _RootSlope)
         UNITY_INSTANCING_BUFFER_END(Spruce)
 
         // The GLB splits the stem across Trunk and Crown. Both sides of the
@@ -42,6 +44,17 @@ Shader "CCF/Woodland/Spruce"
             float fit = UNITY_ACCESS_INSTANCED_PROP(Spruce, _TreeData).x;
             float bough = smoothstep(0.35, 1.15, length(positionOS.xz));
             positionOS.xz *= lerp(fit, 1, bough);
+
+            // On a hill the roots run down and up the slope with the soil, while the trunk above them stays plumb:
+            // the whole slope at the soil, none of it from 0.8 m up (WoodlandSpruce.Root). Flat ground is all zeros.
+            float2 slope = UNITY_ACCESS_INSTANCED_PROP(Spruce, _RootSlope).xy;
+            UNITY_BRANCH if (any(slope))
+            {
+                float4x4 toWorld = GetObjectToWorldMatrix();
+                float tall = toWorld._m11;
+                float2 reach = mul(toWorld, float4(positionOS.x, 0, positionOS.z, 0)).xz;
+                positionOS.y += dot(slope, reach) * (1 - smoothstep(0, .8, positionOS.y * tall)) / tall;
+            }
         }
         ENDHLSL
 

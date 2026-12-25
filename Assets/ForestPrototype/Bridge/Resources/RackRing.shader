@@ -28,6 +28,7 @@ Shader "CCF/Rack Ring"
             struct Attributes
             {
                 float3 position : POSITION;     // On the middle of the line, in world metres.
+                float3 up : NORMAL;             // Straight out of the hill the line lies on. Up on flat ground.
                 float4 along : TEXCOORD0;       // xyz: the way the line runs. w: which side of it this point is for, -1 or 1.
                 float4 pattern : TEXCOORD1;     // x: place in the dash pattern. y: drawn share of each dash. z: half the line's
                 half4 colour : COLOR;           //    width. w: metres to a line this one goes with, or 0.
@@ -47,7 +48,7 @@ Shader "CCF/Rack Ring"
             {
                 float4 middle = TransformWorldToHClip(input.position);
                 float2 here = Pixels(middle);
-                float3 outward = normalize(float3(input.along.z, 0, -input.along.x));
+                float3 outward = normalize(cross(input.up, input.along.xyz));
 
                 // The line's direction on screen, and how many pixels one metre across it covers there.
                 float2 run = Pixels(TransformWorldToHClip(input.position + input.along.xyz * .05)) - here;
