@@ -15,10 +15,10 @@ test('mark gives a choice when no wolf is present and keeps the shield guidance'
   assert.equal(mark.how, how);
 });
 
-test('the Stage 1 and Stage 2 lesson file is exactly the last approved wording (2B follow-up, draft card button)', async () => {
+test('the Stage 1 and Stage 2 lesson file is exactly the last deliberate wording (S1 reshuffle, 2026-12-25)', async () => {
   // The lesson has no imports, so load the pinned Git blob in memory without a second checkout. A deliberate copy change
   // moves this pin to its own commit.
-  const base = 'a007686c6e4d9046483104a3ebcbba27a5b7c715';
+  const base = '9a3b8cf9ff7c6b49276a2123acb9538021a96ae8';
   const path = 'Tools/MultiRackSitkaP1Lab/src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
   const source = execFileSync('git', ['show', base + ':' + path], { cwd: import.meta.dirname });
   assert.equal(readFileSync(new URL('../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js', import.meta.url), 'utf8'),
