@@ -128,12 +128,19 @@ for (const lesson of [CHAPTER1, CHAPTER2, CONTROLS]) {
     assert.ok(typeof step.why === 'string' && step.why.trim(), lesson.lessonId + '/' + step.id + ' has a reason to quote');
   }
 }
-for (const key of Object.keys(TUTORIAL_TOPICS)) {
+// Sub-Job 2B (2026-12-25) removed Stage 1's History card. encyclopedia/links.js was outside that job's files, so its one
+// unused mapping stays until that file is next edited. It is the only exception, and it must stay unused.
+const RETIRED_STEP_KEYS = ['01-reading-releasing/historyOpen'];
+for (const key of RETIRED_STEP_KEYS) {
+  assert.ok(Object.hasOwn(TUTORIAL_TOPICS, key), key + ' is gone from links.js: remove it from this exception list too');
+  assert.ok(!CHAPTER1.steps.some((s) => key.endsWith('/' + s.id)), key + ' has a step again: remove it from this exception list');
+}
+for (const key of Object.keys(TUTORIAL_TOPICS).filter((k) => !RETIRED_STEP_KEYS.includes(k))) {
   const [lessonId, stepId] = key.split('/');
   const lesson = [CHAPTER1, CHAPTER2, CONTROLS].find((l) => l.lessonId === lessonId);
   assert.ok(lesson && lesson.steps.some((s) => s.id === stepId), key + ' names a real tutorial step');
 }
-ok('every tutorial step of Chapter 1, Chapter 2 and the controls lesson deep-links to a topic, and no mapping names a missing step');
+ok('every tutorial step of Chapter 1, Chapter 2 and the controls lesson deep-links to a topic, and no mapping but the one retired History card names a missing step');
 assert.equal(topicForSpecies('sitka-spruce'), 'sitka-spruce');
 assert.equal(topicForSpecies('sessile-oak'), 'sessile-oak');
 assert.equal(topicForSpecies('beech'), 'european-beech');
@@ -194,11 +201,13 @@ for (const lesson of [CHAPTER1, CHAPTER2]) {
 }
 ok('every "Why does this matter?" link points at a topic already open at that step');
 
-// Six opening beats followed by the combined Work Plan and Year 4 review.
+// Two navigation cards and six opening beats followed by the combined Work Plan and Year 4 review.
 const ch1Order = CHAPTER1.steps.map(s => s.id);
 // Playtest R3 (2026-12-23): 'overhead-scan' (the Overhead look along Rack 1 after the second 3D walk) before draft-review.
-assert.deepEqual(ch1Order, ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark', 'overhead-scan',
-  'draft-review', 'rack2-thinning', 'thinning-execute', 'advance1', 'historyOpen', 'growthResponse']);
+// Sub-Job 2B (2026-12-25): 'look-around' and 'overhead-view' come first, Rack 2's Habitat Tree is its own card before Extend
+// Treatment, and Stage 1 has no History card.
+assert.deepEqual(ch1Order, ['look-around', 'overhead-view', 'stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
+  'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse']);
 const stepOf = id => CHAPTER1.steps.find(s => s.id === id);
 const cropStep = stepOf('crop');
 assert.doesNotMatch(JSON.stringify(cropStep), /\b(G|Tab)\b|[Hh]alo|[Oo]verlay/);
@@ -206,9 +215,12 @@ assert.doesNotMatch(JSON.stringify(cropStep), /\b(G|Tab)\b|[Hh]alo|[Oo]verlay/);
 assert.match(cropStep.note, /highlighted tree.*Tree tab.*Retain as Crop Tree/);
 assert.match(stepOf('habitat').note, /Show Habitat Candidates.*light green ring/);
 assert.match(stepOf('rack1-framework').note, /Show Crop Candidates/);
-// Inspect R2-13 only centres the map on the tree: it gives no close-up or side view, so the note must not promise one.
-assert.match(stepOf('rack2-thinning').note, /Inspect R2-13 to centre the map on the proposed Habitat Tree\..*lists it as a forked stem.*two leaders.*can’t see a fork from above.*walk Rack 2 in 3D/);
-assert.doesNotMatch(stepOf('rack2-thinning').note, /close[ -]up|from the side|side view/i);
+// Show me R2-13 only centres the map on the tree: it gives no close-up or side view, so the card must not promise one.
+assert.match(stepOf('rack2-habitat').note, /Show me R2-13 to go to a good example\..*lists it as a forked stem.*two leaders/);
+assert.match(stepOf('rack2-habitat').how, /can’t see a fork from above.*walk Rack 2 in 3D/);
+for (const id of ['rack2-habitat', 'rack2-thinning']) {
+  assert.doesNotMatch([stepOf(id).note, stepOf(id).how].join(' '), /close[ -]up|from the side|side view/i, id);
+}
 ok('six focused beats lead into the same combined thinning and review');
 assert.ok(!/10.12 m|10 to 12 m|largest fifth/.test(CHAPTER1.intro + ' ' + CHAPTER1.steps.map((s) => [s.note, s.how, s.why].join(' ')).join(' ')),
   'no 10–12 m spacing or "largest fifth" wording survives in Stage 1');
@@ -238,14 +250,14 @@ assert.equal(execStep.check.all.some((part) => part.id === 'thinningReductionRea
   'the thinning step no longer checks a minimum reduction');
 assert.equal(execStep.progress.params.guardrail, 20, 'the thinning step carries the 20% guardrail for its caution');
 const growth = stepOf('growthResponse');
-assert.ok(/Review Snapshot/.test(growth.note) && /More, then Results/.test(growth.how) && /History/.test(growth.how) && /Then vs\. Now/.test(growth.note + growth.how + growth.why),
-  'the post-advance read points at Results and History, including Then vs. Now');
+assert.ok(/Review Snapshot/.test(growth.note) && /in Results on the right/.test(growth.note), 'the post-advance read points at the Review Snapshot in Results');
+assert.ok(!/History|Then vs/.test([growth.prompt, growth.note, growth.how, growth.why].join(' ')), 'and not at History, which waits for Stage 3');
 for (const step of CHAPTER1.steps) {
   if (!step.howTopic) continue;
   const open = guidedTopicIds(atStep(CH1, ch1Steps, step.id));
   assert.ok(open.includes(step.howTopic), 'Chapter 1/' + step.id + ' how link points at an opened topic');
 }
-ok('Stage 1 copy: first example, delayed overlays, contextual keys, fast rhythm once, 20% guardrail (no floor), direct Execute and Results/History pointer');
+ok('Stage 1 copy: first example, delayed overlays, contextual keys, fast rhythm once, 20% guardrail (no floor), direct Execute and the Review Snapshot pointer');
 
 assert.equal(guidedTopicIds(null), null, 'no lesson: every topic');
 assert.equal(guidedTopicIds({ lessonId: CONTROLS.lessonId, activeStepId: CONTROLS.steps[0].id, completedStepIds: [], completed: false }), null, 'controls lesson: every topic');

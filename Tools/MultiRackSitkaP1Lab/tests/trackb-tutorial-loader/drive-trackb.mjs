@@ -356,16 +356,16 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       assert.ok(await firstHalfOnly(after));
       return after;
     }
-    // Crop Trees in the first half, R1-99 from Step 2 (or the pocket walk) included: the step asks for at least four.
+    // Crop Trees in the first half, R1-99 (from its own card or the pocket walk) included. The step asks for no number.
     const crops = () => page.evaluate(() => store.state.view.areas[0].cropTreeIds
       .filter(id => store.treeIn(store.state.areaId, id).zm >= 20).length);
     assert.equal(await crops(), 1, 'R1-99 is the first Crop Tree');
     // The finish button is new in Track B; --step5-only (run on the base commit) checks only the behaviour.
+    // Sub-Job 2B (2026-12-25): the button is the player's from the start, and it looks usable (not the dashed disabled style).
     if (!step5Only) {
-      assert.ok(await page.locator('#tutorial-half-done').isDisabled());
-      // It must also look unavailable: not the filled butter colour of an enabled primary button.
+      assert.ok(await page.locator('#tutorial-half-done').isEnabled());
       const look = await page.locator('#tutorial-half-done').evaluate(b => getComputedStyle(b).borderStyle + ' ' + getComputedStyle(b).backgroundColor);
-      assert.match(look, /^dashed /, 'the disabled finish button looks disabled: ' + look);
+      assert.doesNotMatch(look, /^dashed /, 'the finish button looks usable: ' + look);
     }
     let remaining = start;
     while (await crops() < 4) {
@@ -374,7 +374,7 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       console.log(name, 'Crop Trees', await crops(), 'rings left', remaining.length);
       if (await crops() < 4) {
         assert.equal(await stepId(), 'rack1-framework');
-        if (!step5Only) assert.ok(await page.locator('#tutorial-half-done').isDisabled(), 'finish waits for four Crop Trees');
+        if (!step5Only) assert.ok(await page.locator('#tutorial-half-done').isEnabled(), 'finish never waits for a number of Crop Trees');
       }
     }
     // The key check (it fails on the base commit): four marks do not end Step 5. The first half's rings stay and Tab still works.
@@ -387,12 +387,15 @@ export async function play({ url, baseUrl }, width, height, live, output, option
     if (!step5Only) {
       await page.locator('#tutorial-half-done:enabled').waitFor();
       assert.equal(await page.locator('[data-tutorial-confirm="ready"]').count(), 1);
-      // In view without scrolling the card, and not covered by anything.
-      assert.ok(await page.locator('#tutorial-half-done').evaluate(button => {
+      // In view without scrolling the card, and not covered by anything. The card redraws when the competitor list arrives, so
+      // this reads the button on the page now rather than one held from before the redraw.
+      assert.ok(await page.waitForFunction(() => {
+        const button = document.querySelector('#tutorial-half-done');
+        if (!button) return false;
         const r = button.getBoundingClientRect();
         const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return r.top >= 0 && r.bottom <= innerHeight && (hit === button || button.contains(hit));
-      }), 'the finish button is visible');
+        return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && (hit === button || button.contains(hit));
+      }, null, { timeout: 5000 }).then(() => true, () => false), 'the finish button is visible');
     }
     console.log(name, 'PASS key check: four Crop Trees keep Step 5 open with', remaining.length, 'first-half rings, Tab-cyclable');
     if (step5Only) {
@@ -415,7 +418,7 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       await page.locator('#tutorial-half-done:enabled').waitFor();
       console.log(name, 'reload mid Step 5 kept the step, marks, rings and finish button');
     }
-    // A fifth and, when the half has room, a sixth mark: still Step 5 until the player says so (or the half runs out).
+    // A fifth and, when the half has room, a sixth mark: still Step 5 until the player says so.
     while (await crops() < 6 && remaining.length > 1) {
       remaining = await markOne();
       assert.equal(await stepId(), 'rack1-framework', (await crops()) + ' Crop Trees must not finish Step 5');
@@ -439,7 +442,7 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       await sleep(500);
       assert.equal((await shown()).length, 0, 'no second-half ring before the walk');
       const card = await page.locator('#learn-step').innerText();
-      assert.match(card, /step into 3D to see your marks at eye level and work the second half of Rack 1/);
+      assert.match(card, /step into 3D to see your marks at eye level and work the second half\./);
       assert.match(card, new RegExp('Your first half of Rack 1 · ' + await crops() + ' Crop Trees'));
       assert.match(card, /Mark it on the Woodland Map instead/);
       await click('#walk-rack');
@@ -494,8 +497,10 @@ export async function play({ url, baseUrl }, width, height, live, output, option
     // Watch for the toast from here: on a slow machine it can be gone again before this loop has noticed that the step is done.
     const returned = returnToast(page, /^\d+ draft marks added in 2\.5D to Rack 1\. Nothing was approved or felled\.$/, 180000);
     returned.catch(() => {}); // reported below, where it is awaited
-    // Finish the second half on the map: Retain each ring's tree and add its strongest free rival until the step moves on.
-    for (let i = 0; i < 8 && await stepId() === 'walk-mark'; i++) {
+    // Mark the second half on the map: Retain each ring's tree and add its strongest free rival. The step stays until the
+    // player ends it.
+    for (let i = 0; i < 4; i++) {
+      assert.equal(await stepId(), 'walk-mark');
       const snap = await rack();
       const crop = snap.trees.find(t => free(t) && t.candidate.crop && t.zM < 20);
       assert.ok(crop, 'a second-half candidate');
@@ -508,6 +513,7 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       await add(1);
       await sleep(300);
     }
+    await click('#tutorial-half-done');
     const toast = await returned;
     assert.doesNotMatch(toast, FORBIDDEN);
     await step('overhead-scan');

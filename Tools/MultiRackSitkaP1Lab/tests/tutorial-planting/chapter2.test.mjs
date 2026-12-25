@@ -432,8 +432,8 @@ function staticSuite() {
   assert.ok(metrics.note.includes('Average DBH is the average width of the trunks at breast height. Basal Area adds up their cross sections at that height per hectare.'));
   assert.equal(metrics.how, 'Look for Avg diameter and Basal area at the top of the map. Compare these readings again after thinning.');
   assert.ok(!/Make sure the Woodland lens is active/.test(ch1Text), 'no step asks for the Woodland lens');
-  assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id), ['rack2-thinning', 'thinning-execute'],
-    'only the two shared-plan steps have their own titles');
+  assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id), ['rack2-habitat', 'rack2-thinning', 'thinning-execute'],
+    'only the two Rack 2 cards and the shared-plan step have their own titles');
   ok('Chapter 1 Step 1 copy: prompt and the two stand figures; no "walk the plot"');
 
   assert.equal(ch1('crop').how, 'Click the example link to centre the tree. Roll the mouse wheel to zoom and drag with the left button to pan.',

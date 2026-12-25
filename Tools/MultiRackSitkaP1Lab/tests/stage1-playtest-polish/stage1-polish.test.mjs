@@ -31,13 +31,14 @@ function check(name, body) {
   }
 }
 
-// Stage 1 was rewritten after this pass, so the checks below follow the live 13 steps: e1c8f8ccd (six early steps became three,
+// Stage 1 was rewritten after this pass, so the checks below follow the live 15 steps: e1c8f8ccd (six early steps became three,
 // numbered-ring icons), 4b2fdf2f2 (stand-metrics, draft-review and History cards, no pruning card), 7ae5b06a1 (Rack 1 in a map
 // half and a walk half), 303bed0c1 (Woodland Map wording) and 852f60af6 (Check my marks and the Overhead scan).
+// Sub-Job 2B (2026-12-25) adds the two navigation cards and Rack 2's Habitat Tree card and removes the History card.
 check('P01 Stage 1 proceeds from hand release to Habitat Tree, Rack 1 halves, Overhead scan and Rack 2 drafts, one execution, then Year 4', () => {
   // Playtest controls pass (2026-12-14): the first thinning is drafted and then approved and executed once in its own step.
-  assert.deepEqual(STAGE_1.steps.map((s) => s.id), ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
-    'overhead-scan', 'draft-review', 'rack2-thinning', 'thinning-execute', 'advance1', 'historyOpen', 'growthResponse']);
+  assert.deepEqual(STAGE_1.steps.map((s) => s.id), ['look-around', 'overhead-view', 'stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
+    'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse']);
   const crop = stepOf(STAGE_1, 'crop');
   assert.equal(crop.kind, 'action');
   assert.equal(crop.releaseExample, true, 'the highlighted example tree replaces the Overlays spotlight');
@@ -131,7 +132,8 @@ check('P07 paragraphs: runner.js splits note, Show me how, Why, intro and comple
   assert.match(runner, /const how = el\('div', \{ id: 'tutorial-how', class: 'tutorial-how' \}, \.\.\.howParts\);/);
   assert.match(runner, /\.\.\.paragraphs\(step\.why\)\);/);
   assert.match(runner, /\.\.\.paragraphs\(lesson\.intro\)/);
-  assert.match(runner, /historyTip\.textContent = step\?\.historyTip \? plainText\(step\.note\) \+ ' ' \+ plainText\(step\.how\) : '';/);
+  // Sub-Job 2B (2026-12-25): the History drawer tip is its own short lesson text, because the card's note also covers later work.
+  assert.match(runner, /historyTip\.textContent = step\?\.historyTip \|\| '';/);
   assert.ok(!/innerHTML/.test(runner), 'built with DOM calls, never HTML strings');
 });
 

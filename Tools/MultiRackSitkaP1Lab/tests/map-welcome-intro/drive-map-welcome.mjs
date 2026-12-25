@@ -5,7 +5,7 @@
 //
 //   3D route ("bridge"): the desktop app's message receiver (window.chrome.webview) is simulated and the opening walk is
 //     played through the bridge API (three marks in Rack 1). The welcome must stay off screen during the walk and the loading
-//     screen, appear on arrival with the 3D-walk wording, be reachable with Tab from the dock bar, start Step 1 of 13 with
+//     screen, appear on arrival with the 3D-walk wording, be reachable with Tab from the dock bar, start Step 1 of 15 with
 //     Enter, and then Step 1's own behaviour must be unchanged (the walk's marks still complete Steps 2-4). A reload after the
 //     button, and stored progress that is past the start even with the flag forced back in, never show it again.
 //   No-3D route ("browser"): no desktop app, so the opening goes straight to the map. The welcome must not claim marks, must
@@ -45,7 +45,7 @@ const S = (value) => JSON.stringify(value);
 
 // Expected copy (curriculum.js CHROME). Kept literal here so a wording change is a deliberate test change.
 const TITLE = 'Welcome to the Woodland Map';
-const WHAT = 'This is an overhead view of your whole woodland: both extraction racks, every tree crown and ';
+const WHAT = 'This is your whole woodland: both extraction racks, every tree crown and ';
 const WHAT_3D = WHAT + 'the marks you made on your 3D walk.';
 const WHAT_NONE = WHAT + 'any marks you add.';
 const DO = 'Here you can check tree measurements and stand figures, plan thinning across a whole rack quickly, extend a treatment to other racks and advance the years to watch the woodland grow.';
@@ -156,7 +156,12 @@ function pageTools(p, baseUrl, url) {
     await click('[data-briefing-begin]');
   }
   // Playtest R3: Step 1's button checks the marks first, then the same button continues.
+  // Sub-Job 2B (2026-12-25): the two navigation cards, then Check my marks.
   async function finishStep1() {
+    for (const id of ['look-around', 'overhead-view']) {
+      await wait(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') === '${id}'`, id, 15000);
+      await click('#tutorial-continue');
+    }
     await click('#learn-step [data-tutorial-check-marks]');
     await wait(`document.querySelector('#learn-step #tutorial-continue')?.textContent.trim() === 'Continue'`, 'Check my marks done', 15000);
     await click('#tutorial-continue');
@@ -269,15 +274,15 @@ async function bridgeRoute(scratch, width, height, tag) {
       check(c.title === TITLE && c.labelledBy === TITLE, 'title and accessible name', c.title);
       check(S(c.notes) === S([WHAT_3D, DO, PAIR_DESKTOP]), '3D-route copy (marks made on the walk)', c.notes);
       check(c.button === 'Start Step 1', 'button label', c.button);
-      check(c.stepCards === 0 && c.progressLine === 0 && !/Step/.test(c.dockTitle) && c.dockTitle === 'Stage 1', 'no step card, no "Step n of 13" yet', c);
+      check(c.stepCards === 0 && c.progressLine === 0 && !/Step/.test(c.dockTitle) && c.dockTitle === 'Stage 1', 'no step card, no "Step n of 15" yet', c);
       check(c.prompt === true, 'floating step prompt hidden behind the welcome');
       layoutChecks(await t.layout(), 'welcome (3D)');
       await p.shot(join(output, tag + '-1-welcome.png'));
       const before = await t.stored();
       const entry = stage1(before);
-      check(before?.mapWelcomePending === true && entry && entry.completedStepIds.length === 0 && entry.activeStepId === 'stand-metrics',
+      check(before?.mapWelcomePending === true && entry && entry.completedStepIds.length === 0 && entry.activeStepId === 'look-around',
         'stored: flag set, Step 1 active, nothing completed behind the welcome', { flag: before?.mapWelcomePending, entry: entry && { done: entry.completedStepIds, active: entry.activeStepId } });
-      check(Boolean(entry?.baselines?.['stand-metrics']?.sessionId), 'Step 1 baseline captured behind the welcome');
+      check(Boolean(entry?.baselines?.['look-around']?.sessionId), 'Step 1 baseline captured behind the welcome');
       // Keyboard, the same way as every tutorial card: F6 moves focus from the map into the tutorial card (main.js pane
       // switch; inside the workspace Tab steps trees by design), then Tab walks the card's own controls to the button.
       await p.js(`document.getElementById('view25d-host').focus()`);
@@ -290,20 +295,20 @@ async function bridgeRoute(scratch, width, height, tag) {
       check(path[path.length - 1] === 'tutorial-map-welcome-start' && (await p.js(`document.getElementById('tutorial-dock').contains(document.activeElement)`)),
         'F6 then Tab reaches the welcome button inside the card', path);
       await t.key('Enter', 'Enter', 13, '\r');
-      await p.wait(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') === 'stand-metrics'`, 'Step 1 after Enter', 10000);
+      await p.wait(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') === 'look-around'`, 'Step 1 after Enter', 10000);
       await pause(600);
       const s1 = await t.step1Card();
-      check(s1.progress === 'Step 1 of 13' && s1.total === '13' && !s1.welcome, 'Enter goes to Step 1 of 13', s1);
-      check(s1.dockTitle === 'Stage 1 · Step 1 of 13', 'dock bar shows Step 1 of 13', s1.dockTitle);
+      check(s1.progress === 'Step 1 of 15' && s1.total === '15' && !s1.welcome, 'Enter goes to Step 1 of 15', s1);
+      check(s1.dockTitle === 'Stage 1 · Step 1 of 15', 'dock bar shows Step 1 of 15', s1.dockTitle);
       check(s1.focused === 'tutorial-continue', 'focus moves to Step 1\'s own button', s1.focused);
       check(!('mapWelcomePending' in (await t.stored())), 'stored flag cleared by the button');
       await p.shot(join(output, tag + '-2-step1.png'));
       timelineChecks(await t.timeline(), 'arrival (3D)');
-      // Step 1 behaves as before: Continue, then the walk's Crop Tree, rival and Habitat Tree complete Steps 2-4 at once.
+      // Step 1 behaves as before: Continue, then the walk's Crop Tree, rival and Habitat Tree complete Steps 4-6 at once.
       await t.finishStep1();
-      await p.wait(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') === 'rack1-framework'`, 'walk marks complete Steps 2-4', 30000);
+      await p.wait(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') === 'rack1-framework'`, 'walk marks complete Steps 4-6', 30000);
       const after = stage1(await t.stored());
-      check(['stand-metrics', 'crop', 'mark', 'habitat'].every((id) => after.completedStepIds.includes(id)), 'opening-walk marks still count (Steps 1-4 done)', after.completedStepIds);
+      check(['look-around', 'overhead-view', 'stand-metrics', 'crop', 'mark', 'habitat'].every((id) => after.completedStepIds.includes(id)), 'opening-walk marks still count (Steps 1-6 done)', after.completedStepIds);
       // Reload after the button: progress without the flag loads unchanged and never shows the welcome.
       await t.reloadAndResume();
       check(!(await t.welcomeVisible()) && (await t.stepId()) === 'rack1-framework', 'reload after the button: no welcome, same step', await t.stepId());
@@ -349,18 +354,18 @@ async function browserRoute(scratch, width, height, tag) {
       // Space on the focused button starts Step 1.
       await p.js(`document.getElementById('tutorial-map-welcome-start').focus()`);
       await t.key(' ', 'Space', 32, ' ');
-      await p.wait(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') === 'stand-metrics'`, 'Step 1 after Space', 10000);
+      await p.wait(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') === 'look-around'`, 'Step 1 after Space', 10000);
       await pause(600);
       const s1 = await t.step1Card();
-      check(s1.progress === 'Step 1 of 13' && !s1.welcome, 'Space goes to Step 1 of 13', s1);
+      check(s1.progress === 'Step 1 of 15' && !s1.welcome, 'Space goes to Step 1 of 15', s1);
       check(stage1(await t.stored()).completedStepIds.length === 0, 'Step 1 not completed by the welcome button');
       await p.shot(join(output, tag + '-2-step1.png'));
       // Reload after the button: Step 1 again, no welcome.
       await t.reloadAndResume();
-      check(!(await t.welcomeVisible()) && (await t.stepId()) === 'stand-metrics', 'reload after the button: no welcome, Step 1 card', await t.stepId());
+      check(!(await t.welcomeVisible()) && (await t.stepId()) === 'look-around', 'reload after the button: no welcome, Step 1 card', await t.stepId());
       // Restart Scenario 1 (needs a finished step to be offered): the welcome comes back exactly once.
       await t.finishStep1();
-      await p.wait(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') === 'crop'`, 'Step 2', 15000);
+      await p.wait(`document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') === 'crop'`, 'Step 4', 15000);
       const mark = (await t.timeline()).length;
       await p.click('#menu-open');
       await p.click('#start-restart');
@@ -372,10 +377,10 @@ async function browserRoute(scratch, width, height, tag) {
       check(restarted?.mapWelcomePending === true && stage1(restarted).completedStepIds.length === 0, 'Restart: fresh Stage 1 with the welcome armed');
       const sinceRestart = (await t.timeline()).slice(mark);
       const firstM = sinceRestart.findIndex((e) => e[3] === 'M');
-      check(!sinceRestart.slice(0, firstM).some((e) => e.endsWith('stand-metrics')), 'Restart: Step 1 never shown before the welcome', sinceRestart.slice(0, 8));
+      check(!sinceRestart.slice(0, firstM).some((e) => e.endsWith('look-around')), 'Restart: Step 1 never shown before the welcome', sinceRestart.slice(0, 8));
       await p.shot(join(output, tag + '-3-restart-welcome.png'));
       await p.click('#tutorial-map-welcome-start');
-      await p.wait(`document.querySelector('#learn-step .tutorial-progress')?.textContent === 'Step 1 of 13'`, 'Step 1 after Restart', 10000);
+      await p.wait(`document.querySelector('#learn-step .tutorial-progress')?.textContent === 'Step 1 of 15'`, 'Step 1 after Restart', 10000);
       await pause(1500);
       check(!(await t.welcomeVisible()), 'Restart: welcome shown once, then Step 1');
       timelineChecks(await t.timeline(), 'whole no-3D run', { untilPress: false });
@@ -420,9 +425,9 @@ async function refuseRoute(scratch, width, height, tag) {
         return { welcome: Boolean(document.getElementById('tutorial-map-welcome')?.checkVisibility()), buttonOnTop: Boolean(b && (hit === b || b.contains(hit))),
           step: n && n.checkVisibility() ? n.getAttribute('data-tutorial-step-id') : null,
           text: document.getElementById('learn-step').innerText.replace(/\s+/g, ' ').slice(0, 160) }; })()`);
-      const usable = (c) => (c.welcome && c.buttonOnTop) || c.step === 'stand-metrics';
+      const usable = (c) => (c.welcome && c.buttonOnTop) || c.step === 'look-around';
       // Frames can be slow here (software WebGL), and the card is redrawn on the next frame: wait for it, up to 20 s.
-      const USABLE = `(() => { const b = document.getElementById('tutorial-map-welcome-start'); const n = document.querySelector('#learn-step [data-tutorial-step-id="stand-metrics"]');
+      const USABLE = `(() => { const b = document.getElementById('tutorial-map-welcome-start'); const n = document.querySelector('#learn-step [data-tutorial-step-id="look-around"]');
         if (n && n.checkVisibility()) return true; if (!b || !b.checkVisibility()) return false;
         const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return hit === b || b.contains(hit); })()`;
       const mark = async (treeId) => {
@@ -513,8 +518,8 @@ async function refuseRoute(scratch, width, height, tag) {
       check((await line1()) === WHAT_NONE, 'real Restart: no marks claimed', await line1());
       await p.shot(join(output, tag + '-3-restart-welcome.png'));
       await p.click('#tutorial-map-welcome-start');
-      await p.wait(`document.querySelector('#learn-step .tutorial-progress')?.textContent === 'Step 1 of 13'`, 'Step 1 after the button', 10000);
-      check(!(await t.welcomeVisible()), 'button: Step 1 of 13');
+      await p.wait(`document.querySelector('#learn-step .tutorial-progress')?.textContent === 'Step 1 of 15'`, 'Step 1 after the button', 10000);
+      check(!(await t.welcomeVisible()), 'button: Step 1 of 15');
       timelineChecks(await t.timeline(), 'whole refused-Restart run', { untilPress: false });
       const problems = p.problems();
       const provoked = problems.filter((x) => REFUSED_409.test(x));

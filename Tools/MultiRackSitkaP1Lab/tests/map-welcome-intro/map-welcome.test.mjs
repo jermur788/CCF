@@ -6,12 +6,13 @@ import { CHROME } from '../../src/Ui/multi/tutorial/curriculum.js';
 import { LESSON } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { freshState, salvageState } from '../../src/Ui/multi/tutorial/persistence.js';
 
-const STAGE1_STEP_IDS = ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark', 'overhead-scan',
-  'draft-review', 'rack2-thinning', 'thinning-execute', 'advance1', 'historyOpen', 'growthResponse'];
+// Sub-Job 2B (2026-12-25): two navigation cards first, Rack 2's Habitat Tree as its own card, and no History card in Stage 1.
+const STAGE1_STEP_IDS = ['look-around', 'overhead-view', 'stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
+  'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse'];
 
-test('the welcome is not a lesson step: Stage 1 keeps its 13 step ids in order', () => {
+test('the welcome is not a lesson step: Stage 1 keeps its 15 step ids in order', () => {
   assert.deepEqual(LESSON.steps.map((step) => step.id), STAGE1_STEP_IDS);
-  assert.equal(CHROME.stepOf(1, LESSON.steps.length), 'Step 1 of 13');
+  assert.equal(CHROME.stepOf(1, LESSON.steps.length), 'Step 1 of 15');
 });
 
 test('the flag is additive: kept only when exactly true, never added to progress that lacks it', () => {

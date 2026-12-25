@@ -1,12 +1,12 @@
 // The live way into Scenario 1 for the Playwright drivers, checked at each stop:
 //   introduction pages 0–2 → Starting Menu → Start Scenario 1 → Scenario 1 briefing → (optional 3D walk) →
-//   Welcome to the Woodland Map → Step 1 "Check my marks" → Continue.
+//   Welcome to the Woodland Map → Step 1 look-around → Step 2 overhead-view → Step 3 "Check my marks" → Continue.
 // One place to change when the opening changes again.
 //
 // CCF_OPENING_MUTANT=<name> serves the page with that stop removed. The run must then FAIL at the matching check:
 //   no-briefing  Start goes straight into Scenario 1
 //   no-welcome   the Woodland Map welcome is never due
-//   no-check     the first press on Step 1 moves straight on, without checking the marks
+//   no-check     the first press on "Check my marks" moves straight on, without checking the marks
 // or covers the return toast with an opaque box, which must fail returnToast:
 //   cover-click    the box takes the clicks
 //   cover-through  the box lets clicks through, so no hit test can find it
@@ -99,8 +99,9 @@ export async function beginFromBriefing(page, { onBriefing } = {}) {
   await briefing.waitFor({ state: 'hidden' });
 }
 
-// The one-time "Welcome to the Woodland Map" card comes before Step 1.
-export async function passMapWelcome(page, { onWelcome } = {}) {
+// The one-time "Welcome to the Woodland Map" card comes before Step 1. Then the two navigation cards (Sub-Job 2B, 2026-12-25):
+// moving around, then Overhead. Ends on the "Check my marks" card. onCard(id) runs while each navigation card is on screen.
+export async function passMapWelcome(page, { onWelcome, onCard } = {}) {
   const start = page.locator('#tutorial-map-welcome-start');
   const firstStep = page.locator('#learn-step [data-tutorial-step-id]');
   await page.locator('#opening-veil').waitFor({ state: 'hidden', timeout: 60000 });
@@ -110,21 +111,27 @@ export async function passMapWelcome(page, { onWelcome } = {}) {
   assert.equal(await page.locator('#tutorial-step-prompt').innerText(), 'Welcome to the Woodland Map');
   if (onWelcome) await onWelcome();
   await start.click();
-  await appears(page.locator('#learn-step [data-tutorial-step-id="stand-metrics"]'), 'the welcome leads to Step 1');
+  await appears(page.locator('#learn-step [data-tutorial-step-id="look-around"]'), 'the welcome leads to Step 1');
+  if (onCard) await onCard('look-around');
+  await page.locator('#tutorial-continue').click();
+  await appears(page.locator('#learn-step [data-tutorial-step-id="overhead-view"]'), 'moving around leads to Overhead');
+  if (onCard) await onCard('overhead-view');
+  await page.locator('#tutorial-continue').click();
+  await appears(page.locator('#learn-step [data-tutorial-step-id="stand-metrics"]'), 'Overhead leads to Check my marks');
 }
 
-// Step 1: the first press checks the marks and says what it looked at, the second press moves on. Returns the check's text.
+// The "Check my marks" card: the first press checks the marks and says what it looked at, the second press moves on. Returns the check's text.
 export async function checkMarksAndContinue(page, expected, { onChecked } = {}) {
   const button = page.locator('#tutorial-continue');
   const result = page.locator('[data-tutorial-mark-check]');
   assert.equal(await button.innerText(), 'Check my marks');
-  assert.notEqual(await button.getAttribute('data-tutorial-check-marks'), null, 'the first press on Step 1 checks the marks');
+  assert.notEqual(await button.getAttribute('data-tutorial-check-marks'), null, 'the first press checks the marks');
   assert.equal(await result.count(), 0, 'nothing is checked yet');
   await button.click();
   await result.waitFor();
   const text = await result.innerText();
   if (expected) assert.match(text, expected, 'the check names the marks it looked at');
-  assert.equal(await page.locator('#learn-step [data-tutorial-step-id="stand-metrics"]').count(), 1, 'checking stays on Step 1');
+  assert.equal(await page.locator('#learn-step [data-tutorial-step-id="stand-metrics"]').count(), 1, 'checking stays on the card');
   assert.equal(await button.innerText(), 'Continue');
   if (onChecked) await onChecked();
   await button.click();

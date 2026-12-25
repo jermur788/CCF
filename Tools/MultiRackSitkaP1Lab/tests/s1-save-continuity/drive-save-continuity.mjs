@@ -422,7 +422,7 @@ export async function run(output, width = 1280, height = 720) {
     {
       const unity = await unityWalk(mark);
       same(walkMessages.at(-1).json.tutorialStage, 'replicate', 'second walk is the replicate stage');
-      same(unity.snapshot.objective.targets, { CropTree: 4, PendingFell: 4 }, 'replicate objective');
+      same(unity.snapshot.objective.targets, { CropTree: 1, PendingFell: 1 }, 'replicate objective');
       for (let i = 0; i < 4; i++) {
         const snap = await api('rack-snapshot?rack=0');
         const crop = snap.trees.find(t => free(t) && t.candidate.crop && t.zM < 20);
@@ -450,6 +450,9 @@ export async function run(output, width = 1280, height = 720) {
         (await page.evaluate(rows => rows.map(([id, kind]) => window.store.treeLabel(id) + ' · ' + kind), added)).sort(),
         'the Work Plan lists exactly those trees and marks, and no Habitat Tree');
     }
+    // Sub-Job 2B (2026-12-25): the player ends the second half too.
+    await step('walk-mark');
+    await click('#tutorial-half-done');
     await step('overhead-scan');
     await click('#tutorial-continue');
     await step('draft-review');
@@ -460,12 +463,14 @@ export async function run(output, width = 1280, height = 720) {
     await click('#workplan-open');
     await page.locator('#pane-plan').waitFor();
     await click('#tutorial-continue');
+    await step('rack2-habitat');
+    await click('#tutorial-find-example');
+    await page.waitForFunction(() => window.store.selectedId() && window.store.treeLabel(window.store.selectedId()) === 'R2-13');
+    await click('#habitat-button');
     await step('rack2-thinning');
     await click('#extend-tab');
-    await page.locator('[data-inspect-proposal]').waitFor();
-    check(await page.locator('#extend-accept').isDisabled(), 'Extend waits for the R2-13 inspection');
-    await click('[data-inspect-proposal]');
     await page.locator('#extend-accept:enabled').waitFor();
+    same(await page.locator('[data-inspect-proposal]').count(), 0, 'Extend proposes no second Habitat Tree and needs no inspection');
     await click('#extend-accept');
     await step('thinning-execute');
     await saveSlot('s1-draft-both');
@@ -476,7 +481,8 @@ export async function run(output, width = 1280, height = 720) {
     const savedProgress = stageOne(await tutorialProgress());
     same(savedProgress.activeStepId, 'thinning-execute', 'launcher preferences hold the active Scenario 1 step');
     const savedCompleted = [...savedProgress.completedStepIds];
-    for (const id of ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark', 'overhead-scan', 'draft-review', 'rack2-thinning'])
+    for (const id of ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark', 'overhead-scan', 'draft-review',
+      'look-around', 'overhead-view', 'rack2-habitat', 'rack2-thinning'])
       check(savedCompleted.includes(id), 'completed before saving: ' + id);
     const slotsAfterSaves = await slotHashes(data);
     check(Object.keys(slotsAfterSaves).filter(k => /s1-/.test(k)).length >= 3, 'three slot files on disk');

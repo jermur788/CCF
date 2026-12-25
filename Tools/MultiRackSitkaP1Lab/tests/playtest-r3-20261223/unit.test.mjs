@@ -186,9 +186,9 @@ test('the crop and rival "why" copy names the forester signs and frames the choi
   for (const words of [/main canopy/, /crowding distance/, /crown overlaps/, /shades/, /judgement, not one right answer/]) assert.match(mark, words);
 });
 
-test('the Overhead beat sits after the second walk and before Extend Treatment', () => {
+test('the Overhead beat sits after the second walk and before Rack 2 (Habitat Tree, then Extend Treatment)', () => {
   const ids = LESSON.steps.map(step => step.id);
-  assert.deepEqual(ids.slice(ids.indexOf('walk-mark'), ids.indexOf('rack2-thinning') + 1), ['walk-mark', 'overhead-scan', 'draft-review', 'rack2-thinning']);
+  assert.deepEqual(ids.slice(ids.indexOf('walk-mark'), ids.indexOf('rack2-thinning') + 1), ['walk-mark', 'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning']);
   const scan = stepOf('overhead-scan');
   assert.equal(scan.kind, 'read');
   assert.match(scan.note, /Overhead \(T\)/);
