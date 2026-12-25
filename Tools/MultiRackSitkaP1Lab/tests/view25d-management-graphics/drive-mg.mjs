@@ -271,8 +271,8 @@ async function run(cdp, audit) {
     const d = ${DIAG}; const canvas = ${CANVAS}; const st = ${STORE}; const m = d.management; const br = m.brackets;
     const c = m.crop.find((q) => q.selected);
     const pts = [];
-    const r = br.halfSideM; // the corner where both thin arms meet
-    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) pts.push({ kind: 'bracket', x: br.xM + sx * r, y: br.overheadY, z: br.zM - sz * r });
+    const r = br.halfSideM; // on the thin line itself, a little along one arm from each corner
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) pts.push({ kind: 'bracket', x: br.xM + sx * r * 0.88, y: br.overheadY, z: br.zM - sz * r });
     if (c) {
       for (let k = 0; k < 36; k++) { const a = (k / 36) * Math.PI * 2; pts.push({ kind: 'ring', x: c.xM + Math.cos(a) * c.ringRadiusM, y: c.ringY, z: c.zM + Math.sin(a) * c.ringRadiusM }); }
     }
@@ -537,8 +537,8 @@ async function run(cdp, audit) {
   const ov7 = await diag(cdp, 'd.overlay');
   const st7 = await diag(cdp, 'd.counts.stumps');
   check(m6.workRings.length === 0 && m7.workRings.length === 0 && !ov7.items.some((i) => /^(fell|prune):/.test(i.tile)) && st7 >= after.stumps &&
-    m7.crop.some((c) => c.treeId === cand.treeId && !c.selected && c.ringOpacity === 0.46), 'MG05-07',
-    `after Advance (Year 1) and a full page reload: still no Fell/Prune marks, ${st7} stumps drawn, Crop Tree ring back to 0.46 (unselected)`);
+    m7.crop.some((c) => c.treeId === cand.treeId && !c.selected && c.ringOpacity === 0.85), 'MG05-07',
+    `after Advance (Year 1) and a full page reload: still no Fell/Prune marks, ${st7} stumps drawn, Crop Tree ring back to 0.85 (unselected)`);
 
   // ---- MG02 / MG03 clear on selection and mode change ---------------------------------------------------------------------
   await selectByLabel(cdp, cand.treeId);
