@@ -700,6 +700,8 @@
     // { open, sourceRackId, pending: key | null, key, preview | null, refusal | null, done: string | null }
     extendTreatment: null,
     extendTreatmentRequest: 0,
+    // Work Plan "Compare with proposed": null while hidden (the default), else { key, proposal | null, message | null, sourceRackId }.
+    planCompare: null,
     // The session the Woodland Builder's Scenario 1 Replica card created (its stand is the Scenario 1 starter recipe, so the
     // page names it by session instead of by recipe). A Load or a new woodland is a new session, so this then stops matching.
     scenarioOneReplicaSessionId: null,
@@ -903,6 +905,7 @@
     state.quickMark = null;
     state.extendTreatment = null;
     state.extendTreatmentRequest += 1;
+    state.planCompare = null;
     state.habitatFellPending = null;
     state.habitatFellOutcome = null;
     state.batch = null;
@@ -1254,7 +1257,7 @@
     // Time-advance safety: main.js moves keyboard focus to the stand map after a click on Advance Year / Skip and after every
     // completed time step, so a following Spacebar or Enter can never press a time button again.
     focusTutorialExample: null,
-    focusProposal: null,
+    focusProposal: null, // main.js: show a tree Extend Treatment suggests on the map; resolves true once it is there
     focusMapAfterTimeStep: null,
     label: null,
     loadHistoryIndex: null,

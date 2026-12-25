@@ -2679,6 +2679,8 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .extend-target input[type="checkbox"] { min-height: 18px; }
 #extend-accept { background: var(--s2-butter); color: var(--s2-butter-ink); border-color: var(--s2-butter); }
 #extend-accept:hover:enabled { background: var(--s2-butter-hover); }
+/* A locked Apply must not look ready to press. */
+#extend-accept:disabled, #extend-accept:disabled:hover { border: 1px dashed var(--line); background: transparent; color: var(--faint); }
 #year-latest { color: var(--muted); font-size: .82rem; margin-top: .6rem; }
 #recovery .rack-tiles { grid-template-columns: 1.25fr 1fr; }
 .rack-snapshot { line-height: 1.4; margin-top: .35rem; }
@@ -2930,6 +2932,21 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .ency-text .field-guide { list-style: none; padding: 0; }
 .ency-text .field-guide li { display: flex; align-items: center; gap: .6rem; margin-block: .45rem; }
 .extend-habitat-reason { margin: .35rem 0; font-size: .9rem; }
+.extend-inspection, .extend-advice { margin: .5rem 0; padding: .55rem .65rem; border-left: 3px solid var(--s2-butter); border-radius: 0 10px 10px 0; background: #f5d57a12; }
+.extend-inspection-head { display: flex; align-items: center; justify-content: space-between; gap: .4rem; }
+.extend-inspection-head button.small { min-height: 28px; min-width: 0; padding: .1rem .6rem; }
+.extend-inspection .extend-stat strong { font-size: 1.05rem; }
+.extend-inspection .extend-stats { margin: .45rem 0; }
+.extend-inspection .extend-stat > * { grid-column: 1 / -1; }
+
+/* Work Plan "Compare with proposed": hidden until asked for (panels/work-plan.js renderPlanCompare). */
+.plan-compare { margin: .55rem 0; }
+.plan-compare[hidden] { display: none; }
+.plan-compare-table { width: 100%; margin: .45rem 0 .3rem; border-collapse: collapse; font-size: .84rem; font-variant-numeric: tabular-nums; }
+.plan-compare-table :is(th, td) { padding: .35rem .4rem .35rem 0; border-top: 1px solid var(--edge); text-align: left; vertical-align: top; }
+.plan-compare-table thead th { border-top: 0; color: var(--muted); font-size: .76rem; }
+.plan-compare-count { display: flex; align-items: center; gap: .3rem; white-space: nowrap; }
+.plan-compare-count .extend-swatch { flex: none; }
 
 /* Scenario 2 — Working Mixed Forest: the Starting Menu button (a quieter twin of the Scenario 1 button) and the Cut New
    Extraction Rack chooser at the top of the Work Plan (panels/extraction-rack.js). */

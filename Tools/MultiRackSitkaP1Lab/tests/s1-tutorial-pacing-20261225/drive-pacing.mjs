@@ -11,8 +11,8 @@
 //   nearby  the Extend card as the woodland changes under it: no sample, a sample, a plan approved too early, a sample already
 //           felled, Rack 2 Crop Trees marked by hand; then finishes Rack 2 by hand
 //   many  keeps five Crop Trees in each half, some with no rival to fell, and protects the suggested R2-13
-//   panel    the Extend panel with another source rack, and with Rack 2 left out. The engine refuses the other rack, which has no
-//            felling, with one HTTP 409; that one answer is expected and counted
+//   panel    the Extend panel with another source rack, and with Rack 2 left out. The other rack has no felling: the panel says
+//            so itself (Sub-Job 2C), so no request is refused and no error is expected
 //   nothing  Extend offers felling and then nothing, also with its panel closed, after approving, a reload and felling Rack 1
 //   dropped  takes the last Rack 2 tree out of the Work Plan: empty, with only Rack 1 left, approved, reloaded, as an older save
 //   later    the same, but fells Rack 1 alone and lets a year go by; then thins Rack 2 and reads the first review at Year 5
@@ -246,8 +246,7 @@ await withFreshServer(async ({ url }) => {
     await click('[data-include-rack="' + rack2 + '"]');
     await page.locator('#extend-accept:enabled').waitFor();
     check(/Apply\s+Marks & Stage Removals/.test(await read('rack2-ticked')), 'ticking it brings the Extend card back');
-    check(errors.length === 2 && /^HTTP 409 .*extend-treatment\/preview$/.test(errors[0]) && /^console .*409/.test(errors[1]),
-      'the only error is the engine refusing a source rack with no felling', errors);
+    check(errors.length === 0, 'a source rack with no felling is explained on the panel, with no refused request and no error', errors);
   }
   async function nothingOffered() {
     const byHand = async (name) => {
