@@ -11,7 +11,7 @@ import { LESSON as STAGE_1, STAGE_2, WALK_OBJECTIVE } from '../../src/Ui/multi/t
 import { LESSON as STAGE_3, STAGE_4, STAGE_5 } from '../../src/Ui/multi/tutorial/lessons/02-next-generation.js';
 import { CHROME } from '../../src/Ui/multi/tutorial/curriculum.js';
 import { checkIdsOf, evaluateCheck, rackHasFellingThisYear } from '../../src/Ui/multi/tutorial/checks.js';
-import { SHORTCUTS, hooks, shortcutAction, state } from '../../src/Ui/multi/store.js';
+import { SHORTCUTS, hooks, rootKey, shortcutAction, state } from '../../src/Ui/multi/store.js';
 
 const STORAGE_KEY = 'ccf.multi.tutorial.v1';
 const ids = STAGE_1.steps.map((step) => step.id);
@@ -75,11 +75,10 @@ async function start(completedStepIds, activeStepId, { desktop = false, baseline
     ...(desktop ? { chrome: { webview: { postMessage() {} } } } : {}) };
   const runner = await import('../../src/Ui/multi/tutorial/runner.js?pacing=' + runs++);
   Object.assign(state, { economyEnabled: false, economy: null, recipe: { presetId: null, ...STAGE_1.starter }, reviewPreview: null,
-    competition: null, scenes: {}, ecology: null, historyOpen: false, standInspection: null, batchResult: null });
+    extendTreatment: null, competition: null, scenes: {}, ecology: null, historyOpen: false, standInspection: null, batchResult: null });
   const woodland = { year: 0, crop: [], habitat, habitat2: [], fells: [], approved: false, felledIn: null };
   const all = (side) => Array.from({ length: 6 }, (_, i) => ({ treeId: 'MA-A-0' + side + '0' + i, isLiving: true, zm: side === 1 ? 30 : 10 }));
-  const trees = [...all(1), ...all(2), { treeId: 'MA-A-0122', isLiving: true, zm: 30 },
-    { treeId: 'MA-A-0200', isLiving: true, zm: 5 }];
+  const trees = [...all(1), ...all(2), { treeId: 'MA-A-0122', isLiving: true, zm: 30 }];
   const page = { runner, woodland, card: () => byId('learn-step'), text: () => textOf(byId('learn-step')),
     first: all(1).map((tree) => tree.treeId), second: all(2).map((tree) => tree.treeId),
     button: (id) => findAll(byId('learn-step'), (node) => node.getAttribute('id') === id)[0],
@@ -149,7 +148,10 @@ test('2: no Stage 1 text, 3D objective or card label asks for a number of Crop T
   assert.doesNotMatch(copy, /\b(4|four)( more)? (Crop Trees|trees|rivals)/i);
   // The one number the page does need is said plainly: Rack 2 needs a tree to fell. It is about felling, not Crop Trees.
   const need = /at least one tree (chosen to fell|to fell in Rack 2)\./g;
-  assert.equal(copy.match(need).length, 2, 'only the manual Rack 2 card says it, in its title line and its text');
+  const extend = stepOf(STAGE_1, 'rack2-thinning');
+  const byHand = [extend.whenNoSample, extend.whenExtend.nothing, stepOf(STAGE_1, 'thinning-execute').whenRack2Dropped];
+  for (const card of byHand) assert.equal(card.prompt.match(need)?.length, 1);
+  assert.equal(copy.match(need).length, byHand.flatMap((card) => words(card).match(need)).length, 'only the manual Rack 2 cards say it');
   assert.doesNotMatch(copy.replace(need, ''), /at least (\d|one|two|three|four)|\bof 4\b|more to go/i);
   assert.match(stepOf(STAGE_1, 'rack1-framework').note, /roughly 5 to 7 metres apart/);
   assert.match(stepOf(STAGE_1, 'rack1-framework').note, /There is no set number to mark\./);
@@ -270,6 +272,143 @@ test('3: neither card without Extend highlights it or opens it with Show me how'
   const step = stepOf(STAGE_1, 'rack2-thinning');
   assert.deepEqual([step.whenNoSample.spotlight, step.whenNoSample.showMe.pane], ['by-hand', 'tree']);
   assert.deepEqual([step.whenPlanApproved.spotlight, step.whenPlanApproved.showMe.pane], ['edit-plan', 'plan']);
+});
+
+// Repair 2 (review finding R2-1): the card follows what the Extend panel really offers. This is the panel's own state
+// (panels/work-plan.js), with the engine's answer in it.
+const target = (offer) => ({ rackId: 'MA-B', cropTreeIds: [], habitatTreeIds: [], removals: [], projectedBasalAreaRemovalPercent: '0.0%', ...offer });
+const fell = [{ treeId: 'MA-B-0014' }];
+function panel(page, { offer = {}, ids = ['MA-B'], source = 'MA-A', eligible = true, ...rest } = {}) {
+  const answer = { targets: [target(eligible ? offer : { projectedBasalAreaRemovalPercent: null })] };
+  state.extendTreatment = { open: true, sourceRackId: source, ids, key: rootKey(), pending: false, refusal: null, catalogue: answer,
+    preview: eligible && ids.length ? answer : null, ...rest };
+  page.runner.tutorialAfterRender(state);
+}
+const cardIs = (page, title, prompt) => {
+  assert.equal(page.step(), 'rack2-thinning');
+  assert.equal(headlineOf(page), title);
+  assert.equal(document.getElementById('tutorial-prompt').textContent, prompt);
+};
+const isHand = (page) => {
+  cardIs(page, 'Thin Rack 2 by Hand', 'Choose at least one tree to fell in Rack 2.');
+  assert.match(page.text(), /Extend Treatment has no trees to fell to suggest for Rack 2 right now\./);
+  assert.doesNotMatch(page.text(), /Open Extend Treatment|Apply Marks/);
+};
+const isExtend = (page) => cardIs(page, 'Carry Across to Rack 2', 'Extend your Rack 1 treatment into Rack 2.');
+async function sampled() {
+  const page = await start(passed('rack2-thinning'), 'rack2-thinning');
+  page.woodland.fells = ['MA-A-0200'];
+  page.render();
+  isExtend(page);
+  return page;
+}
+
+test('3: when the Extend panel has nothing to fell to offer, the card is the manual route', async () => {
+  for (const [name, given] of Object.entries({
+    'no change at all': {}, 'only a Crop Tree': { offer: { cropTreeIds: ['MA-B-0001'] } },
+    'only a Habitat Tree': { offer: { habitatTreeIds: ['MA-B-0013'] } }, 'Rack 2 not eligible': { eligible: false, ids: [] },
+    'a refusal': { refusal: 'Preview unavailable. Choose Try again.', catalogue: null, preview: null } })) {
+    const page = await sampled();
+    panel(page, { offer: { removals: fell } });
+    isExtend(page);
+    panel(page, given);
+    assert.equal(headlineOf(page), 'Thin Rack 2 by Hand', name);
+    isHand(page);
+  }
+});
+
+test('3: "nothing to offer" outlives the closed panel, until the marks it came from change or Extend offers something', async () => {
+  const page = await sampled();
+  page.woodland.habitat2 = ['MA-B-0013'];
+  page.render();
+  panel(page);
+  isHand(page);
+  state.extendTreatment = null; // the panel closes
+  page.render();
+  isHand(page);
+  panel(page, { pending: true, catalogue: null, preview: null }); // opened again, still reading
+  isHand(page);
+  state.extendTreatment = null;
+  page.woodland.approved = true;
+  page.render();
+  assert.equal(headlineOf(page), 'Add Rack 2 to Your Plan');
+  page.woodland.approved = false;
+  page.render();
+  isHand(page);
+  Object.assign(page.woodland, { fells: [], felledIn: 0 }); // the same tree, felled this year
+  page.render();
+  isHand(page);
+  page.woodland.habitat2 = [];
+  page.render();
+  isExtend(page); // a Rack 2 mark taken back
+  panel(page);
+  isHand(page);
+  state.extendTreatment = null;
+  page.woodland.fells = ['MA-A-0201'];
+  page.render();
+  isExtend(page); // more felling in Rack 1
+  panel(page);
+  isHand(page);
+  panel(page, { offer: { removals: fell } });
+  isExtend(page);
+});
+
+test('3: while Apply waits for the R2-13 inspection the card says to inspect first, and does not switch to by hand', async () => {
+  const page = await sampled();
+  const offer = { habitatTreeIds: ['MA-B-0013'], removals: fell };
+  panel(page, { offer });
+  cardIs(page, 'Carry Across to Rack 2', 'Inspect R2-13 in the Extend panel first.');
+  assert.match(page.text(), /before you apply anything\..*choose Inspect R2-13\..*After that you can choose Apply Marks/s);
+  state.extendTreatment.inspectedPreview = state.extendTreatment.preview;
+  page.runner.tutorialAfterRender(state);
+  isExtend(page);
+});
+
+test('3: another source rack, or Rack 2 left out, locks Apply, and the card says how to undo it', async () => {
+  const page = await sampled();
+  panel(page, { source: 'MA-B', ids: [], refusal: 'no felling', catalogue: null, preview: null });
+  cardIs(page, 'Carry Across to Rack 2', 'Choose Rack 1 as the source sample.');
+  panel(page, { offer: { removals: fell }, ids: [] });
+  cardIs(page, 'Carry Across to Rack 2', 'Tick Rack 2 in the Extend panel.');
+  assert.doesNotMatch(page.text(), /Apply Marks/);
+  panel(page, { offer: { removals: fell } });
+  isExtend(page);
+});
+
+// Repair 2 (review finding R2-2).
+test('3: with no Rack 2 tree left to fell, the Work Plan card says how to put one back, and returns when there is one', async () => {
+  const baselines = { crop: { sessionId: 's', workRevision: 0, annualRevision: 0, year: 0, basalAreaM2PerHa: 44 } };
+  const page = await start(passed('thinning-execute'), 'thinning-execute', { baselines });
+  const recovery = () => {
+    assert.equal(page.step(), 'thinning-execute');
+    assert.equal(headlineOf(page), 'Rack 2 Needs a Tree to Fell');
+    assert.match(page.text(), /no trees to fell in Rack 2 now\. Choose one there, and this card will go back.*Press E.*Fell this tree\./s);
+    assert.doesNotMatch(page.text(), /choose Approve/);
+  };
+  const normal = () => {
+    assert.equal(headlineOf(page), 'Review, Approve & Execute');
+    assert.match(page.text(), /choose Approve, then Execute/);
+  };
+  const set = (fells, approved = false) => { Object.assign(page.woodland, { fells, approved }); page.render(); };
+  recovery(); // an empty plan
+  set(['MA-B-0013']);
+  normal();
+  set(['MA-B-0013'], true);
+  normal();
+  set(['MA-A-0200']);
+  recovery(); // only Rack 1 left
+  set(['MA-A-0200'], true);
+  assert.equal(headlineOf(page), 'Add Rack 2 to Your Plan');
+  assert.match(page.text(), /choose Edit plan/);
+  set(['MA-A-0200', 'MA-B-0013'], true);
+  normal();
+  const step = stepOf(STAGE_1, 'thinning-execute');
+  assert.deepEqual([step.whenRack2Dropped.spotlight, step.whenRack2DroppedApproved.spotlight], ['by-hand', 'edit-plan']);
+});
+
+test('4: the first review names no year, so it is right after an extra year too', () => {
+  const review = stepOf(STAGE_1, 'growthResponse');
+  assert.doesNotMatch([review.prompt, review.note, review.how].join('\n'), /Year \d|four years/i);
 });
 
 test('3: a tree that died by itself, or felling in Rack 2, is nothing to copy', () => {
