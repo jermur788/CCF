@@ -213,6 +213,9 @@ internal sealed partial class PlayerApi
             bounds, widthM = bounds.MaxXM - bounds.MinXM, lengthM = bounds.MaxZM - bounds.MinZM,
             rackCount = view.Areas.Count, year = view.Source.EcologicalYear, elevationM = 0,
             coordinateFrame = "Local metres, +X east, +Z north, +Y up. Origin (0,0,0) is the experiment datum, west by minXM and south by minZM of the stand bounds.",
+            // Additive and last: Core's versioned ground contract (TerrainElevationBlock). Every other height in these payloads
+            // stays relative to the ground, so a client that draws hills adds the grid's height at each x, z itself.
+            elevationGrid = TerrainElevationBridge.For(view.Terrain),
         };
     }
 

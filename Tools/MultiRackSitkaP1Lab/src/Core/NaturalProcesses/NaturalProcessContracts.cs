@@ -213,7 +213,8 @@ public enum StormExposureBand { Stable = 0, Watch = 1, Exposed = 2 }
 
 /// <summary>
 /// Caller-supplied state of one living tree at storm time. Lane is carried for reporting only: it never changes
-/// occurrence, severity, direction or vulnerability. Under StormModel 1 site hazard must be 1 and edge facing 0 (D-050).
+/// occurrence, severity, direction or vulnerability. Under StormModel 1 site hazard must be 1 and edge facing 0 (D-050),
+/// unless the request says its site hazards come from terrain (<see cref="StormRequest.TerrainSiteHazard"/>).
 /// </summary>
 public sealed record StormTreeInput(
     string TreeId,
@@ -236,6 +237,12 @@ public sealed record StormRequest(
 {
     private readonly IReadOnlyList<StormTreeInput> _trees = ContractSnapshot.Of(Trees);
     public IReadOnlyList<StormTreeInput> Trees { get => _trees; init => _trees = ContractSnapshot.Of(value); }
+
+    /// <summary>
+    /// True only for a woodland with terrain ecology: each tree may then carry a bounded site hazard from the ground's exposure.
+    /// It changes no draw: occurrence, severity, direction and every per-tree roll stay exactly the same.
+    /// </summary>
+    public bool TerrainSiteHazard { get; init; }
 }
 
 /// <summary>

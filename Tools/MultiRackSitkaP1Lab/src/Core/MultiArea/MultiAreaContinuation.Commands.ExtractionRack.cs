@@ -4,13 +4,17 @@ using SitkaP1.Core.Corridors.Planning;
 
 namespace SitkaP1.Core;
 
-/// <summary>A full-length north-south cut. Distances are stand metres. All quantities and prices come from the Work Plan.</summary>
+/// <summary>
+/// A full-length north-south cut. Distances are stand metres. All quantities and prices come from the Work Plan.
+/// <c>Access</c> is terrain advice only (null on flat and display-only ground): it never blocks the cut or changes the quote.
+/// </summary>
 internal sealed record ExtractionRackAssessment(
     CorridorGeometry Geometry,
     double? NearestRackSpacingM,
     SpacingAdvisory? Spacing,
     IReadOnlyList<MultiAreaWorkOrder> Orders,
-    EconomyWorkPlanQuote Quote);
+    EconomyWorkPlanQuote Quote,
+    ExtractionRackAccess? Access = null);
 
 internal sealed record ExecutedExtractionRack(double CentreXM, double WidthM, double LengthM,
     int EcologicalYear, int WorkRevision, int FellCount);
@@ -99,7 +103,8 @@ internal sealed partial class MultiAreaContinuation
         var orders = Array.AsReadOnly(ids.Select(id => new MultiAreaWorkOrder(areas[id].AreaId, id, WorkAction.Fell, reason)).ToArray());
         var quote = EconomyQuoteCalculator.ComputePending(root with { Pending = orders }, Token(root));
         return new ExtractionRackAssessment(confirmed.Plan.Corridors.Single().Geometry, nearest,
-            nearest.HasValue ? RecommendedRackSpacing.Classify(nearest.Value) : null, orders, quote);
+            nearest.HasValue ? RecommendedRackSpacing.Classify(nearest.Value) : null, orders, quote,
+            TerrainFor(root)?.Ecology?.RackAccess(centreXM, 0, recipe.LengthM));
     }
 
     // Existing work history persists the reason on each Fell. Count complete executed groups only:

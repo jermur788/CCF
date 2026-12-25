@@ -9,6 +9,7 @@ DtoTests.Register();
 ContourTests.Register();
 DisplayTests.Register();
 SnapshotTests.Register();
+SiteTests.Register();
 HygieneTests.Register();
 HygieneTests.RegisterPublishedCollections();
 RegressionTests.Register();

@@ -213,12 +213,13 @@ internal static class SaveV3Codec
             encodedBlocks.Add(habitatCodec.BlockKey, new SaveV3Block(habitatCodec.CurrentBlockVersion, habitatCodec.Encode(root)));
         }
 
-        // Terrain (presentation only): written only for a hilly woodland, so every flat woodland's save is unchanged.
+        // Terrain: written only for a hilly woodland, so every flat woodland's save is unchanged. The block version follows the
+        // woodland's own terrain rules, so a display-only woodland still writes the same v1 bytes.
         if (TerrainFeatureBlockCodec.HasState(root))
         {
             if (!reg.TryGetCodec(SaveV3Format.TerrainBlockKey, out var terrainCodec) || terrainCodec is null)
                 throw new P1Refusal("SaveRequiredBlockMissing", "terrain codec is not registered");
-            encodedBlocks.Add(terrainCodec.BlockKey, new SaveV3Block(terrainCodec.CurrentBlockVersion, terrainCodec.Encode(root)));
+            encodedBlocks.Add(terrainCodec.BlockKey, new SaveV3Block(TerrainFeatureBlockCodec.BlockVersionOf(root), terrainCodec.Encode(root)));
         }
 
         string blocksJson = EncodeBlocksJson(encodedBlocks);

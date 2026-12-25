@@ -189,7 +189,7 @@ internal static class BirchAlderReadouts
             SiteMoistureLabels.ClassLabel(moisture), cell.Response.EstablishmentMultiplier, cell.Response.GrowthMultiplier,
             moisture == SiteMoistureClass.NeutralLegacy, SpeciesMoistureTable.HabitatProtectionCaution(moisture), isNative, inDomain,
             potential, adjusted, note, lifts, pruned, next, sortment, price, volume, tonnes, value, qualityUnpriced, heartRot, buyerNote,
-            reason, isNative ? BirchAlderLive.Evidence : SiteMoistureLabels.Evidence)
+            reason, isNative ? BirchAlderLive.Evidence : SiteMoistureLabels.EvidenceFor(field))
         { LateLifeContinuation = lateLife };
     }
 }

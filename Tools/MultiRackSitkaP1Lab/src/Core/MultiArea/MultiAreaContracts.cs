@@ -123,7 +123,7 @@ internal sealed record MultiAreaSessionView(string SessionId, int PlanStateRevis
     public MultiAreaStandRecordsState? StandRecords { get; init; }
 
     /// <summary>
-    /// The woodland's engine terrain (presentation only), or null for flat ground. Read by the map projection through
+    /// The woodland's engine terrain, or null for flat ground. Read by the map projection through
     /// <see cref="GroundElevationProfile.ForView"/>; not part of this record's own JSON shape.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]

@@ -146,7 +146,7 @@ internal sealed partial class PlayerApi
             input.BeechPercent ?? 0,
             input.MatureEdge ?? false,
             input.Seed ?? throw new P1Refusal("Demo1BuilderIncomplete", "choose a seed"));
-        // Ground shape (display only; Flat or absent keeps the recipe exactly as before).
+        // Ground shape (Flat or absent keeps the recipe exactly as before).
         var terrain = WoodlandTerrainChoice.ForNewWoodland(input.Terrain, recipe.Seed);
         return terrain is null ? recipe : recipe with { Terrain = terrain };
     }
