@@ -3,14 +3,15 @@ using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 
-// Floor rings: each kind has its own colour and pattern, rivals follow a muted crimson-to-warm-tint
+// Floor rings: thin lines at the crown's edge. Each kind has its own colour and pattern, rivals follow a muted crimson-to-warm-tint
 // scale by rank, and the Field Frame map outlines only the section the guide is asking about.
 public sealed class RackRingTests
 {
-    static (int, bool, int, int, bool) Pattern(RingKind kind)
+    // Deliberate change (thin rings, 2026-12-25): the pattern is now how the thin line is broken, and dots.
+    static (int, bool, bool) Pattern(RingKind kind)
     {
         var shape = RackRings.Shape(kind);
-        return (shape.Arcs.Length, shape.InnerArcs != null, shape.Dots, shape.Ticks, shape.Halo);
+        return (shape.Dashes, shape.Line, shape.Dots);
     }
 
     [Test]
@@ -81,31 +82,87 @@ public sealed class RackRingTests
         Assert.That(RackStand.RingFor(RackStep.Crop, "", true, true, 0, 0), Is.EqualTo((RingKind.CropCandidate, 0)));
         Assert.That(RackStand.RingFor(RackStep.HalfHabitat, "", true, true, 0, 0), Is.EqualTo((RingKind.HabitatCandidate, 0)));
         Assert.That(RackStand.RingFor(RackStep.Competitors, "", true, false, 4, 4), Is.EqualTo((RingKind.Competitor, 4)));
-        Assert.That(RackStand.RingFor(RackStep.Competitors, "", true, false, 0, 2), Is.Null, "only rivals of the Crop Tree in view");
+        Assert.That(RackStand.RingFor(RackStep.Competitors, "", true, false, 0, 2), Is.Null, "only rivals of the Crop Tree being released");
         Assert.That(RackStand.RingFor(RackStep.Crop, "", false, true, 0, 0), Is.Null, "a non-candidate gets no suggestion");
-        Assert.That(RackStand.RingFor(RackStep.Tablet, "", true, true, 1, 1), Is.Null, "no suggestions once the marks are done");
+        Assert.That(RackStand.RingFor(RackStep.Tablet, "", true, true, 0, 1), Is.Null, "no suggestions once the marks are done");
+        // Deliberate change (2026-12-25): this used to be null, which is how the remaining competitors vanished.
+        Assert.That(RackStand.RingFor(RackStep.Tablet, "", true, true, 1, 1), Is.EqualTo((RingKind.Competitor, 1)));
     }
 
+    static RingMesh Drawn(RingKind kind, float radius, System.Func<float, float, float> floor = null, Vector3 centre = default)
+    {
+        var mesh = new RingMesh();
+        RackRings.Append(mesh, centre, radius, kind, Color.red, floor ?? ((x, z) => 0));
+        return mesh;
+    }
+
+    // Deliberate change (thin rings, 2026-12-25): the mesh now holds the middle of each line, and
+    // RackRing.shader gives it its width. So every point lies on the ring itself, not in a band round it.
     [Test]
     public void RingsLieFlatOnTheFloorAtTheirRadius()
     {
-        var vertices = new List<Vector3>();
-        var colours = new List<Color>();
-        var triangles = new List<int>();
         var centre = new Vector3(4, 0, 7);
-        RackRings.Append(vertices, colours, triangles, centre, .5f, RingKind.Crop, Color.blue, (x, z) => .25f * x);
-        Assert.That(vertices.Count, Is.GreaterThan(0));
-        Assert.That(colours.Count, Is.EqualTo(vertices.Count));
-        Assert.That(triangles.Count % 6, Is.Zero);
-        // Deliberate change (round 3): the Crop ring is one soft halo band, no longer a ring with an
-        // inner partner, so every vertex lies within the halo's reach of the radius.
-        float reach = RackRings.Reach(RingKind.Crop);
-        foreach (var v in vertices)
+        var mesh = Drawn(RingKind.Crop, .5f, (x, z) => .25f * x, centre);
+        Assert.That(mesh.Points.Count, Is.GreaterThan(0));
+        Assert.That(mesh.Triangles.Count % 6, Is.Zero);
+        foreach (int count in new[] { mesh.Along.Count, mesh.Patterns.Count, mesh.Colours.Count })
+            Assert.That(count, Is.EqualTo(mesh.Points.Count));
+        for (int i = 0; i < mesh.Points.Count; i++)
         {
-            Assert.That(v.y, Is.EqualTo(.25f * v.x + RackRings.Lift).Within(1e-4f), "follows the floor");
-            float r = new Vector2(v.x - centre.x, v.z - centre.z).magnitude;
-            Assert.That(r, Is.InRange(.5f - reach - 1e-4f, .5f + reach + 1e-4f), "within the halo band");
+            Vector3 p = mesh.Points[i], out_ = p - centre;
+            var along = mesh.Along[i];
+            Assert.That(p.y, Is.EqualTo(.25f * p.x + RackRings.Lift).Within(1e-4f), "follows the floor");
+            Assert.That(new Vector2(out_.x, out_.z).magnitude, Is.EqualTo(.5f).Within(1e-4f), "on the ring");
+            Assert.That(Vector2.Dot(new Vector2(along.x, along.z).normalized, new Vector2(out_.x, out_.z)), Is.Zero.Within(1e-3f), "running round the tree");
+            Assert.That(along.y, Is.EqualTo(.25f * along.x).Within(1e-3f), "and up and down the slope");
+            Assert.That(along.w, Is.EqualTo(i % 2 == 0 ? -1 : 1), "one point for each side of the line");
         }
+    }
+
+    // The owner's rule: a big tree must not carry a thicker line than a small one.
+    [Test]
+    public void ALineIsAsThinRoundABigTreeAsRoundASmallOne()
+    {
+        foreach (RingKind kind in System.Enum.GetValues(typeof(RingKind)))
+        {
+            var widths = new[] { (.3f, 6f), (1.1f, 14f), (2.45f, 24f), (6f, 80f) }
+                .Select(t => Drawn(kind, RackRings.Footprint(t.Item1, t.Item2)).Patterns.Select(p => 2 * p.z).Distinct().OrderBy(w => w).ToArray()).ToArray();
+            foreach (var width in widths) Assert.That(width, Is.EqualTo(widths[0]), $"{kind}: the same at every crown and trunk size");
+            Assert.That(widths[0].Max(), Is.LessThanOrEqualTo(.08f), $"{kind} is thin");
+        }
+        Assert.That(Drawn(RingKind.Competitor, 2).Patterns.Max(p => 2 * p.z), Is.LessThanOrEqualTo(.04f), "the lines are under 4 cm");
+        // Told apart without colour, but not by heavy dashes: at least half of each kind's line is drawn.
+        foreach (var kind in new[] { RingKind.Crop, RingKind.CropCandidate, RingKind.Habitat, RingKind.Competitor, RingKind.Pending })
+            Assert.That(RackRings.Shape(kind).Fill, Is.GreaterThanOrEqualTo(.5f));
+    }
+
+    // What made the rings flicker: a line thinner than a pixel is hit in one frame and missed in the next,
+    // and there is no multisampling to hide it. The shader must widen such a line and blend its edges.
+    // This suite cannot draw (-nographics), so it works out the shader's own width rule in numbers and checks
+    // that the drawn line uses it. RackRingPicture draws a far line and measures it, in a run of its own.
+    [Test]
+    public void AFarRingIsNeverThinnerThanAPixel()
+    {
+        var shader = Resources.Load<Shader>("RackRing");
+        Assert.That(shader, Is.Not.Null);
+        Assert.That(shader.isSupported, Is.True);
+        Assert.That(UnityEditor.ShaderUtil.GetShaderMessages(shader).Where(m => m.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error).Select(m => m.message),
+            Is.Empty, "a shader that does not compile draws no rings at all");
+        float least = shader.GetPropertyDefaultFloatValue(shader.FindPropertyIndex("_LeastPixels"));
+        Assert.That(least, Is.InRange(1f, 2f), "thin, but more than one pixel");
+        var text = System.IO.File.ReadAllText(UnityEditor.AssetDatabase.GetAssetPath(shader));
+        var rule = System.Text.RegularExpressions.Regex.Match(text, @"float drawn = max\(own, (.+)\);");
+        Assert.That(rule.Success, Is.True, "a line thinner than the minimum must be widened to it");
+        foreach (float lines in new[] { 720f, 1080f, 2160f })
+        {
+            string sum = rule.Groups[1].Value.Replace("_LeastPixels", least.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)).Replace("_ScreenParams.y", $"{lines:F0}.0");
+            Assert.That(ExpressionEvaluator.Evaluate(sum, out float half), Is.True, sum);
+            Assert.That(2 * half, Is.EqualTo(least * lines / 720).Within(.01f), $"pixels at {lines} lines");
+        }
+        Assert.That(text, Does.Contain("side * input.along.w * (drawn + .5)").And.Contain("o.across = float2(input.along.w * (drawn + .5), drawn)"),
+            "both the shape and its soft edge use the widened line");
+        Assert.That(text, Does.Contain("ZWrite Off").And.Contain("ZTest LEqual"), "trunks and plants still stand in front of it");
+        Assert.That(text, Does.Not.Contain("_Time"), "nothing in it moves by itself");
     }
 
     static RackHudState State(RackMapSummary map, RackGuide guide, int occupied = 0) =>
@@ -136,7 +193,7 @@ public sealed class RackRingTests
     [Test]
     public void RingColoursAreConvertedForALinearColourSpace()
     {
-        var red = RackStand.RingTint(RingKind.Competitor, 3, false, default);
+        var red = RackStand.RingTint(RingKind.Competitor, 3, false);
         var linear = RackStand.VertexColour(red, ColorSpace.Linear);
         Assert.That(linear, Is.EqualTo(red.linear));
         Assert.That(linear.g, Is.LessThan(red.g * .5f), "rank 3 green is 0.38 in sRGB, 0.12 in linear");
@@ -207,20 +264,25 @@ public sealed class RackRingTests
         Assert.That(rings["thick"].Radius, Is.EqualTo(.32f + .3f).Within(1e-5f), "and never inside the trunk");
         Assert.That(RackRings.Footprint(float.NaN, 20), Is.EqualTo(.42f).Within(1e-5f));
 
-        // The drawn band lies on that radius, follows a rise in short pieces, and is wide enough to see far off.
-        var vertices = new List<Vector3>();
-        RackRings.Append(vertices, new List<Color>(), new List<int>(), Vector3.zero, 2.45f, RingKind.Competitor, Color.red, (x, z) => .3f * x);
-        float reach = RackRings.Reach(RingKind.Competitor, 2.45f);
-        Assert.That(reach, Is.GreaterThan(RackRings.Reach(RingKind.Competitor) * 2), "a big ring carries a broader band");
-        for (int i = 0; i < vertices.Count; i += 4)
+        // The line lies on that radius and follows a rise in short pieces.
+        var mesh = Drawn(RingKind.Competitor, 2.45f, (x, z) => .3f * x);
+        for (int i = 2; i < mesh.Points.Count; i++)
         {
-            foreach (var v in vertices.Skip(i).Take(4))
-            {
-                Assert.That(new Vector2(v.x, v.z).magnitude, Is.InRange(2.45f - reach - 1e-3f, 2.45f + reach + 1e-3f));
-                Assert.That(v.y, Is.EqualTo(.3f * v.x + RackRings.Lift).Within(1e-4f), "on the floor, never under it");
-            }
-            Assert.That(Vector3.Distance(vertices[i], vertices[i + 3]), Is.LessThan(.25f), "shorter than the floor's 33 cm triangles");
+            Assert.That(new Vector2(mesh.Points[i].x, mesh.Points[i].z).magnitude, Is.EqualTo(2.45f).Within(1e-3f));
+            Assert.That(Vector3.Distance(mesh.Points[i - 2], mesh.Points[i]), Is.LessThan(.25f), "shorter than the floor's 33 cm triangles");
         }
+    }
+
+    // Standing still, turning or marking elsewhere must not change a ring's strength: it used to fade in
+    // steps as the counts filled up. RingTint takes no counts, position or time any more.
+    [Test]
+    public void ARingsStrengthDependsOnlyOnWhetherItIsAskedAbout()
+    {
+        foreach (var kind in new[] { RingKind.CropCandidate, RingKind.HabitatCandidate })
+            Assert.That(RackStand.RingTint(kind, 0, false).a, Is.EqualTo(RackStand.RingTint(RingKind.Competitor, 1, false).a));
+        for (int rank = 1; rank <= 5; rank++)
+            Assert.That(RackStand.RingTint(RingKind.Competitor, rank, false).a, Is.GreaterThan(.85f), "every competitor is clearly visible");
+        Assert.That(RackStand.RingTint(RingKind.Crop, 0, true).a, Is.LessThan(RackStand.RingTint(RingKind.CropCandidate, 0, false).a));
     }
 
     [Test]

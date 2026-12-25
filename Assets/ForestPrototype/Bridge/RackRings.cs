@@ -2,29 +2,58 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-// Base rings on the forest floor, after the 2.5D map's soft ground halos. Each kind has its own
-// colour AND its own shape, so no kind relies on colour alone:
-//   Crop Tree          luminous blue halo: one soft band that fades to clear at both edges, no rim
-//   Crop Candidate     amber, long dashes
-//   Habitat Tree       white, a solid ring inside a ring of dots
+// Base rings on the forest floor: thin, steady lines at the edge of each tree's crown. Each kind has its
+// own colour AND its own line, so no kind relies on colour alone:
+//   Crop Tree          blue, one unbroken line
+//   Crop Candidate     amber, twelve long dashes with small gaps
+//   Habitat Tree       white, an unbroken line inside a ring of dots
 //   Habitat Candidate  green, dots only
-//   Competitor         a muted crimson-to-warm-tint scale by rank, four long arcs with soft edges
-//   Pending removal    the same scale by rank (orange paint when it rivals no Crop Tree), short dashes
-// No kind carries ticks or a second ring: after the 3D playtest the floor marks read as a quiet halo
-// on the forest floor, not a target. These are wayfinding hints. The candidates and the ranks are the engine's.
+//   Competitor         a muted crimson-to-warm-tint scale by rank, a line with four small gaps
+//   Pending removal    the same scale by rank (orange paint when it rivals no Crop Tree), many short dashes
+// Every line has one fixed width, whatever the size of the tree or its crown. No kind carries ticks or a
+// second ring. These are wayfinding hints. The candidates and the ranks are the engine's.
 internal enum RingKind { Crop, CropCandidate, Habitat, HabitatCandidate, Competitor, Pending }
 
 internal readonly struct RingShape
 {
-    // Arcs as (start, end) fractions of a turn, at the main radius and at an optional inner one.
-    public readonly (float, float)[] Arcs, InnerArcs;
-    // Dots per turn at an outer radius, and how many radial ticks cross the ring.
-    public readonly int Dots, Ticks;
-    // Width of the solid core of each arc, and of the soft fade either side of it, in metres.
-    public readonly float Core, Feather;
-    public RingShape((float, float)[] arcs, (float, float)[] inner, int dots, int ticks, float core = RackRings.Band, float feather = 0) =>
-        (Arcs, InnerArcs, Dots, Ticks, Core, Feather) = (arcs, inner, dots, ticks, core, feather);
-    public bool Halo => Feather > 0;
+    // How many dashes make up the line, and the drawn share of each step. 0 is an unbroken line.
+    public readonly int Dashes;
+    public readonly float Fill;
+    // Whether the ring has a line at all, and whether it has dots.
+    public readonly bool Line, Dots;
+    public RingShape(int dashes, float fill, bool line = true, bool dots = false) =>
+        (Dashes, Fill, Line, Dots) = (dashes, fill, line, dots);
+}
+
+// The rings as one mesh. RackRing.shader reads these: it widens each line on screen where it would
+// otherwise be thinner than a pixel, so a far ring does not flicker.
+internal sealed class RingMesh
+{
+    public readonly List<Vector3> Points = new();     // On the middle of the line, on the floor.
+    public readonly List<Vector4> Along = new();      // The way the line runs, and which side of it the point is for (-1 or 1).
+    public readonly List<Vector4> Patterns = new();   // Place in the dash pattern, drawn share of a dash, half the line's width, metres to its partner line or 0.
+    public readonly List<Color> Colours = new();
+    public readonly List<int> Triangles = new();
+
+    public void Clear()
+    {
+        Points.Clear();
+        Along.Clear();
+        Patterns.Clear();
+        Colours.Clear();
+        Triangles.Clear();
+    }
+
+    public void Fill(Mesh mesh)
+    {
+        mesh.Clear();
+        mesh.SetVertices(Points);
+        mesh.SetUVs(0, Along);
+        mesh.SetUVs(1, Patterns);
+        mesh.SetColors(Colours);
+        mesh.SetTriangles(Triangles, 0);
+        mesh.RecalculateBounds();
+    }
 }
 
 internal static class RackRings
@@ -53,50 +82,23 @@ internal static class RackRings
         _ => RivalColour(rank)
     };
 
-    static (float, float)[] Dashes(int count, float fill, float offset = 0)
-    {
-        var arcs = new (float, float)[count];
-        for (int i = 0; i < count; i++) arcs[i] = ((i + offset) / count, (i + offset + fill) / count);
-        return arcs;
-    }
-
-    static readonly (float, float)[] Whole = { (0f, 1f) };
-
-    // Main band width for the crisp kinds, and the narrower core of the haloed kinds, in metres.
-    public const float Band = .05f, HaloCore = .035f, Lift = .06f;
-    // The Crop halo after the 2.5D map's HALO_RINGS (0.62, 0.84, 0.97, 1.12 of the radius): fade in,
-    // full, full, fade out. Here as a core about the ring radius and a fade either side, kept narrow
-    // so it reads as a quiet glow on the ground rather than a painted band.
-    public const float CropCore = .06f, CropFeather = .09f, RivalFeather = .05f;
-    // A Crop Candidate is looked for from the far end of the rack, so its band is wider than a mark's.
-    public const float CandidateCore = .07f;
+    // The width of every line and of the dots, in metres, for any size of tree. Lift keeps them clear of the litter.
+    public const float Line = .035f, Dot = .07f, DotLong = .14f, Lift = .06f;
 
     public static RingShape Shape(RingKind kind) => kind switch {
-        RingKind.Crop => new RingShape(Whole, null, 0, 0, CropCore, CropFeather),
-        RingKind.CropCandidate => new RingShape(Dashes(10, .62f), null, 0, 0, CandidateCore),
-        RingKind.Habitat => new RingShape(Whole, null, 18, 0),
-        RingKind.HabitatCandidate => new RingShape(Array.Empty<(float, float)>(), null, 18, 0),
-        RingKind.Competitor => new RingShape(Dashes(4, .86f, .07f), null, 0, 0, HaloCore, RivalFeather),
-        _ => new RingShape(Dashes(16, .45f), null, 0, 0, HaloCore)
+        RingKind.Crop => new RingShape(0, 1),
+        RingKind.CropCandidate => new RingShape(12, .8f),
+        RingKind.Habitat => new RingShape(0, 1, dots: true),
+        RingKind.HabitatCandidate => new RingShape(0, 1, line: false, dots: true),
+        RingKind.Competitor => new RingShape(4, .9f),
+        _ => new RingShape(24, .5f)
     };
 
-    // The widths above suit a ring close round a trunk (about half a metre). A ring the size of a
-    // crown is seen from much further off, so its band widens with the radius, up to a limit: at 2 m
-    // the solid core is about 10 to 16 cm, which still reads some 20 m down the rack.
-    public const float StemRing = .5f, WidestBand = 2.6f;
-    public static float Spread(float radius) => Mathf.Clamp(radius / StemRing, 1, WidestBand);
-
-    // The gap between a solid ring and its outer dots (Habitat), and the longest straight piece of a
-    // ring. The floor is drawn as triangles about 33 cm across, so pieces must be shorter than that
+    // From the Habitat line to its dots, or from a tree's ring to a second one outside it.
+    public const float Apart = .18f;
+    // From one dot to the next, and the longest straight piece of a ring. The floor is drawn as triangles about 33 cm across, so pieces must be shorter than that
     // or a big ring would cut through a rise.
-    const float DotGap = .16f, LongestPiece = .16f;
-
-    // How far a ring reaches from its radius, solid core and fade together, in metres.
-    public static float Reach(RingKind kind, float radius = StemRing)
-    {
-        var shape = Shape(kind);
-        return (shape.Core / 2 + shape.Feather) * Spread(radius);
-    }
+    const float DotStep = .42f, LongestPiece = .16f;
 
     // The ring round a tree follows its own crown: the crown radius the bridge sends, seen from
     // above. A standing dead tree has no crown and arrives with 0: its ring then falls back to
@@ -108,61 +110,45 @@ internal static class RackRings
         return float.IsFinite(crownRadiusM) && crownRadiusM > stem ? crownRadiusM : stem;
     }
 
-    // Adds one ring as flat quads that follow the floor. height(x, z) gives the floor height.
-    // A haloed kind's band fades to clear at both edges, like the 2.5D map's ground halos.
-    public static void Append(List<Vector3> vertices, List<Color> colours, List<int> triangles, Vector3 centre,
-        float radius, RingKind kind, Color colour, Func<float, float, float> height)
+    // Adds one ring that follows the floor. height(x, z) gives the floor height.
+    public static void Append(RingMesh mesh, Vector3 centre, float radius, RingKind kind, Color colour, Func<float, float, float> height)
     {
         var shape = Shape(kind);
-        float spread = Spread(radius);
-        var clear = new Color(colour.r, colour.g, colour.b, 0);
-        Vector3 At(float turn, float r)
+        if (shape.Line) Strip(mesh, centre, radius, Line, shape.Dashes, shape.Fill, 0, colour, height);
+        if (!shape.Dots) return;
+        float at = shape.Line ? radius + Apart : radius, round = 2 * Mathf.PI * at;
+        int dots = Mathf.Max(12, Mathf.RoundToInt(round / DotStep));
+        Strip(mesh, centre, at, Dot, dots, DotLong * dots / round, shape.Line ? Apart : 0, colour, height);
+    }
+
+    // One closed line of two rows of points. Both rows lie on its middle: the shader moves them apart.
+    static void Strip(RingMesh mesh, Vector3 centre, float radius, float width, int dashes, float fill, float partner, Color colour,
+        Func<float, float, float> height)
+    {
+        int pieces = Mathf.Max(64, Mathf.CeilToInt(2 * Mathf.PI * radius / LongestPiece)), first = mesh.Points.Count;
+        Vector3 At(int piece)
         {
-            float angle = turn * 2 * Mathf.PI;
-            var point = centre + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * r;
+            float angle = 2 * Mathf.PI * piece / pieces;
+            var point = centre + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * radius;
             point.y = height(point.x, point.z) + Lift;
             return point;
         }
-        // a and b lie at the inner radius, c and d at the outer; inner and outer take their own colour.
-        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color inner, Color outer)
+        Vector3 before = At(-1), here = At(0);
+        for (int i = 0; i <= pieces; i++)
         {
-            int start = vertices.Count;
-            vertices.Add(a); vertices.Add(b); vertices.Add(c); vertices.Add(d);
-            colours.Add(inner); colours.Add(outer); colours.Add(outer); colours.Add(inner);
-            triangles.AddRange(new[] { start, start + 1, start + 2, start, start + 2, start + 3 });
-        }
-        void Strip(float from, float to, float r0, float r1, Color c0, Color c1)
-        {
-            int steps = Mathf.Max(2, Mathf.CeilToInt((to - from) * Mathf.Max(64, 2 * Mathf.PI * radius / LongestPiece)));
-            for (int i = 0; i < steps; i++)
+            var next = At(i + 1);
+            var along = (next - before).normalized;
+            foreach (int side in new[] { -1, 1 })
             {
-                float a = Mathf.Lerp(from, to, (float)i / steps), b = Mathf.Lerp(from, to, (float)(i + 1) / steps);
-                Quad(At(a, r0), At(a, r1), At(b, r1), At(b, r0), c0, c1);
+                mesh.Points.Add(here);
+                mesh.Along.Add(new Vector4(along.x, along.y, along.z, side));
+                mesh.Patterns.Add(new Vector4((float)i / pieces * dashes, dashes > 0 ? fill : 1, width / 2, partner));
+                mesh.Colours.Add(colour);
             }
-        }
-        void Arc(float from, float to, float r)
-        {
-            float half = shape.Core / 2 * spread, feather = shape.Feather * spread;
-            Strip(from, to, r - half, r + half, colour, colour);
-            if (!shape.Halo) return;
-            Strip(from, to, r - half - feather, r - half, clear, colour);
-            Strip(from, to, r + half, r + half + feather, colour, clear);
-        }
-        foreach (var (from, to) in shape.Arcs) Arc(from, to, radius);
-        if (shape.InnerArcs != null) foreach (var (from, to) in shape.InnerArcs) Arc(from, to, radius * .78f);
-        float dotRadius = shape.Arcs.Length > 0 ? radius + DotGap * spread : radius, dot = .04f * spread;
-        // Big rings carry more dots, so the row still reads as a dotted ring and not as stray spots.
-        int dots = shape.Dots == 0 ? 0 : Mathf.Max(shape.Dots, Mathf.RoundToInt(2 * Mathf.PI * dotRadius / .42f));
-        for (int i = 0; i < dots; i++)
-        {
-            float turn = (float)i / dots, half = dot / (2 * Mathf.PI * dotRadius);
-            Quad(At(turn - half, dotRadius - dot), At(turn - half, dotRadius + dot),
-                At(turn + half, dotRadius + dot), At(turn + half, dotRadius - dot), colour, colour);
-        }
-        for (int i = 0; i < shape.Ticks; i++)
-        {
-            float turn = .125f + (float)i / shape.Ticks, half = Band / (2 * 2 * Mathf.PI * radius);
-            Quad(At(turn - half, radius - .2f), At(turn - half, radius + .26f), At(turn + half, radius + .26f), At(turn + half, radius - .2f), colour, colour);
+            (before, here) = (here, next);
+            if (i == 0) continue;
+            int last = first + 2 * i;
+            mesh.Triangles.AddRange(new[] { last - 2, last - 1, last + 1, last - 2, last + 1, last });
         }
     }
 }

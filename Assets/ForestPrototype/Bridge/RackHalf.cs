@@ -51,7 +51,8 @@ internal sealed class RackHalfReport
     // The walk's tablet job leads the guide only while this is 0.
     public int Changed;
     public bool Approved;
-    // New Crop Trees in the active half that still need a new marked rival, nearest first in rack order.
+    // New Crop Trees in the active half that still need a new marked rival: the one the player is
+    // working on first, then the others in rack order.
     public readonly List<string> Unpaired = new();
     // Older Crop Trees (map marks) with no Pending Fell rival at all.
     public readonly List<string> OldUnpaired = new();
@@ -112,9 +113,10 @@ internal static class RackHalf
             .Select(t => t.Id).ToList();
     }
 
+    // active: the Crop Tree the player is releasing now (RackRelease), or null.
     internal static RackHalfReport Evaluate(IReadOnlyList<RackHalfTree> trees, RackHalfBaseline baseline,
         IReadOnlyDictionary<string, IReadOnlyList<string>> rivalsOf, float middle, int target, bool approved,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> known = null)
+        IReadOnlyDictionary<string, IReadOnlyList<string>> known = null, string active = null)
     {
         known ??= rivalsOf;
         var report = new RackHalfReport { Target = target, Approved = approved };
@@ -145,6 +147,8 @@ internal static class RackHalf
                 if (rivalsOf == null || !rivalsOf.ContainsKey(crop.Id)) report.AwaitingRivals.Add(crop.Id);
             }
         }
+        // The guide names the first of these, so the tree the player is working on comes first.
+        if (active != null && report.Unpaired.Remove(active)) report.Unpaired.Insert(0, active);
         foreach (var crop in living.Where(t => !group.Contains(t)))
         {
             if (!RivalsOf(crop.Id).Any(fells.Contains)) report.OldUnpaired.Add(crop.Id);

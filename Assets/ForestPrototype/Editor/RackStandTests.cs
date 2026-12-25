@@ -1,0 +1,319 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+using Bridge = RackSessionTests.Bridge;
+using Object = UnityEngine.Object;
+
+// The open competitor list, the numbers over the trunks and the rings on the floor must always tell the same
+// story. These tests plant a small stand and run the walk's own code: a mark goes through RackSession to a
+// stand-in Woodland Map and back, a click opens a list, and the rings are read from the mesh that is drawn.
+public sealed class RackStandTests
+{
+    // Crop Trees A, B and C with room between them, each with its own ranked competitors around it.
+    static readonly Dictionary<string, Vector2> Places = new() {
+        ["A"] = new(4, 4), ["B"] = new(15, 4), ["C"] = new(10, 16)
+    };
+    static readonly string[] AllOfA = { "a1", "a2", "a3", "a4", "a5" }, AllOfB = { "b1", "b2", "b3", "b4", "b5" };
+    const float Crown = 1.6f, Girth = 20;
+
+    static Vector2 Place(string id)
+    {
+        var crop = Places[id.Substring(0, 1).ToUpperInvariant()];
+        if (id.Length == 1) return crop;
+        float angle = 2 * Mathf.PI * int.Parse(id.Substring(1)) / 5;
+        return crop + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * 2.6f;
+    }
+
+    static Bridge Woodland(params string[] cropTrees)
+    {
+        var ids = Places.Keys.SelectMany(crop => Enumerable.Range(0, 6).Select(i => i == 0 ? crop : crop.ToLowerInvariant() + i));
+        var bridge = new Bridge { Live = true, Ranking = new JObject() };
+        bridge.Data["trees"] = new JArray(ids.Select(id => JObject.FromObject(new {
+            treeId = id, areaId = "MA-A", rackIndex = 0, inBuffer = false, speciesId = "sitka-spruce", sitkaVisualForm = "CropInterior",
+            xM = Place(id).x, yM = 0, zM = Place(id).y, heightM = 17, dbhCm = Girth, crownRadiusM = Crown, isLiving = true,
+            cropTree = cropTrees.Contains(id), habitatTree = false, pendingFell = false, approvedFell = false
+        })));
+        bridge.Data["stand"]["year"] = 6;
+        bridge.Data["rack"]["areaId"] = "MA-A";
+        bridge.Data["plantedSaplings"] = new JArray();
+        bridge.Data["stumps"] = new JArray();
+        foreach (string crop in Places.Keys)
+            bridge.Ranking[crop] = new JArray(Enumerable.Range(1, 5).Select(i => JObject.FromObject(new { treeId = crop.ToLowerInvariant() + i, rank = i })));
+        if (cropTrees.Length > 0) bridge.Data["rivalsOf"] = new JObject(bridge.Ranking.Properties().Where(p => cropTrees.Contains(p.Name)));
+        return bridge;
+    }
+
+    sealed class Screen : IRackHudView
+    {
+        public RackHudState State;
+        public event Action<RackCommand> Command { add { } remove { } }
+        public void Show(bool visible) { }
+        public bool ContainsPointer(Vector2 screenPosition) => false;
+        public void Render(in RackHudState state) => State = state;
+    }
+
+    // One open walk, as the player sees it.
+    sealed class Walk
+    {
+        public RackSession Session;
+        public RackStand Stand;
+        readonly Screen screen = new();
+        readonly RackDisplay display = new();
+
+        public async Task Mark(string id, string mark)
+        {
+            Session.Propose(id, mark);
+            await Settled();
+        }
+
+        public async Task Undo()
+        {
+            Session.Undo();
+            await Settled();
+        }
+
+        // Answered, and the ranked lists read again.
+        public Task Settled() => RackSessionTests.WaitFor(() => !Session.Sending && !Session.ReadingOwed);
+
+        public void Click(string crop) => Assert.That(Stand.ClickedCrop(crop), Is.True, "a click on a Crop Tree is always about its list");
+
+        // One drawn frame, checked: which list is open, and which trees have a competitor's ring.
+        public void Shows(string list, params string[] competitors)
+        {
+            var eye = Camera.main.transform;
+            eye.position = new Vector3(9.5f, 3, 24);
+            eye.rotation = Quaternion.LookRotation(new Vector3(9.5f, 1, 4) - eye.position);
+            Stand.UpdateHud(screen, true, display);
+            var card = screen.State.Competitors;
+            Assert.That(card?.CropId, Is.EqualTo(list), "the open list");
+            Assert.That(Ringed(), Is.EquivalentTo(competitors), "competitors ringed on the floor");
+            if (list == null) Assert.That(screen.State.Badges, Is.Empty, "no numbers without a list");
+            else
+            {
+                Assert.That(card.Rows.Where(r => r.Status is "Not marked" or "No mark").Select(r => r.Id), Is.EquivalentTo(competitors), "the list names the ringed trees");
+                Assert.That(screen.State.Badges.Select(b => b.Rank), Is.Not.Empty.And.SubsetOf(card.Rows.Select(r => r.Rank)), "and numbers them");
+            }
+        }
+
+        public string Status(string id) => screen.State.Competitors.Rows.Single(r => r.Id == id).Status;
+
+        // The trees with a line of a competitor's colour, for their rank, along the edge of their crown.
+        static string[] Ringed()
+        {
+            var rings = GameObject.Find("Tutorial base rings");
+            if (!rings.GetComponent<MeshRenderer>().enabled) return Array.Empty<string>();
+            var mesh = rings.GetComponent<MeshFilter>().sharedMesh;
+            var points = mesh.vertices;
+            var colours = mesh.colors;
+            bool Has(string id)
+            {
+                var at = Place(id);
+                var ink = RackStand.VertexColour(RackStand.RingTint(RingKind.Competitor, int.Parse(id.Substring(1)), false), QualitySettings.activeColorSpace);
+                return points.Where((p, i) => Mathf.Abs(Vector2.Distance(new Vector2(p.x, p.z), at) - Crown) < .01f &&
+                    ((Vector4)(colours[i] - ink)).magnitude < .02f).Count() > 40;
+            }
+            return Places.Keys.SelectMany(crop => Enumerable.Range(1, 5).Select(i => crop.ToLowerInvariant() + i)).Where(Has).ToArray();
+        }
+    }
+
+    HashSet<GameObject> before;
+    readonly List<string> errors = new();
+
+    // Outside Play mode Unity refuses Destroy and warns about renderer.material. Nothing here depends on
+    // either; any other error still fails the test.
+    void Note(string text, string trace, LogType type)
+    {
+        if (type != LogType.Log && type != LogType.Warning && !text.StartsWith("Destroy may not be called from edit mode") &&
+            !text.StartsWith("Instantiating material due to calling renderer.material")) errors.Add(text);
+    }
+
+    [SetUp] public void Open()
+    {
+        before = new HashSet<GameObject>(Object.FindObjectsByType<GameObject>());
+        errors.Clear();
+        Application.logMessageReceived += Note;
+    }
+
+    [TearDown] public void Close()
+    {
+        Application.logMessageReceived -= Note;
+        foreach (var made in Object.FindObjectsByType<GameObject>())
+            if (made && !before.Contains(made) && !made.transform.parent) Object.DestroyImmediate(made);
+        Assert.That(errors, Is.Empty);
+    }
+
+    static void Run(Bridge bridge, Func<Walk, Task> play)
+    {
+        LogAssert.ignoreFailingMessages = true;     // Note decides which errors matter.
+        var walk = new Walk();
+        if (!Camera.main) new GameObject("Eye", typeof(Camera)) { tag = "MainCamera" };
+        var player = new GameObject("Walker", typeof(CharacterController), typeof(ForestPlayer)).GetComponent<ForestPlayer>();
+        var art = new GameObject("Art", typeof(ForestTreeSpawner)).GetComponent<ForestTreeSpawner>();
+        RackSessionTests.Run(bridge, session => play(walk), plant: session =>
+        {
+            walk.Session = session;
+            walk.Stand = new RackStand(session, art, Array.Empty<ResourceRequest>());
+            return snapshot => Planted(walk.Stand.PlantRack(player, snapshot));
+        }, here: true);
+    }
+
+    // The session keeps a planting error to itself, so show it here.
+    static IEnumerator<float> Planted(IEnumerator<float> rack)
+    {
+        while (true)
+        {
+            try { if (!rack.MoveNext()) yield break; }
+            catch (Exception error) { Debug.LogException(error); throw; }
+            yield return rack.Current;
+        }
+    }
+
+    // The bug: B's competitors stayed without rings until the player closed A's list.
+    [Test]
+    public void ANewCropTreeClosesTheOpenListAndShowsItsOwnCompetitors() => Run(Woodland(), async walk =>
+    {
+        await walk.Mark("A", "CropTree");
+        walk.Shows(null, AllOfA);
+        walk.Click("A");
+        walk.Shows("A", AllOfA);
+        await walk.Mark("B", "CropTree");
+        walk.Shows(null, AllOfB);
+        await walk.Mark("b1", "PendingFell");
+        walk.Shows(null, "b2", "b3", "b4", "b5");
+        walk.Click("B");
+        walk.Shows("B", "b2", "b3", "b4", "b5");
+    });
+
+    [Test]
+    public void ItsRanksMayArriveLate()
+    {
+        var bridge = Woodland();
+        Run(bridge, async walk =>
+        {
+            await walk.Mark("A", "CropTree");
+            walk.Click("A");
+            walk.Shows("A", AllOfA);
+            var ranks = bridge.Hold("rack-snapshot", bridge.Count("rack-snapshot") + 1);
+            walk.Session.Propose("B", "CropTree");
+            await RackSessionTests.WaitFor(() => !walk.Session.Sending);
+            walk.Shows(null);
+            ranks.SetResult(true);
+            await walk.Settled();
+            walk.Shows(null, AllOfB);
+        });
+    }
+
+    [Test]
+    public void ARefusedMarkKeepsTheListOpen()
+    {
+        var bridge = Woodland();
+        bridge.RefuseTree = "B";
+        Run(bridge, async walk =>
+        {
+            await walk.Mark("A", "CropTree");
+            walk.Click("A");
+            await walk.Mark("B", "CropTree");
+            Assert.That(bridge.MarkOf("B"), Is.Empty);
+            walk.Shows("A", AllOfA);
+        });
+    }
+
+    [Test]
+    public void SprayingACompetitorKeepsTheListOpen() => Run(Woodland(), async walk =>
+    {
+        await walk.Mark("A", "CropTree");
+        walk.Click("A");
+        await walk.Mark("a2", "PendingFell");
+        walk.Shows("A", "a1", "a3", "a4", "a5");
+        Assert.That(walk.Status("a2"), Is.EqualTo("Marked to fell"));
+        await walk.Mark("b1", "HabitatTree");
+        walk.Shows("A", "a1", "a3", "a4", "a5");
+        await walk.Undo();
+        await walk.Undo();
+        walk.Shows("A", AllOfA);
+        // The same lists read again are new objects with the same trees.
+        walk.Session.RequestRivals();
+        await walk.Settled();
+        walk.Shows("A", AllOfA);
+        walk.Stand.Command(RackCommand.CloseInspect);
+        walk.Shows(null, AllOfA);
+    });
+
+    [Test]
+    public void ClearingTheNewCropTreeGoesBackAndMarkingItAgainReturns() => Run(Woodland(), async walk =>
+    {
+        await walk.Mark("A", "CropTree");
+        walk.Click("A");
+        await walk.Mark("B", "CropTree");
+        await walk.Undo();
+        walk.Shows(null, AllOfA);
+        await walk.Mark("B", "CropTree");
+        walk.Shows(null, AllOfB);
+        walk.Click("B");
+        await walk.Mark("B", "");
+        walk.Shows(null, AllOfA);
+        await walk.Mark("B", "CropTree");
+        walk.Shows(null, AllOfB);
+    });
+
+    [Test]
+    public void ACropTreeThatUndoBringsBackIsNotHiddenEither() => Run(Woodland(), async walk =>
+    {
+        await walk.Mark("A", "CropTree");
+        await walk.Mark("B", "CropTree");
+        await walk.Mark("B", "");
+        walk.Click("A");
+        walk.Shows("A", AllOfA);
+        await walk.Undo();
+        walk.Shows(null, AllOfA.Concat(AllOfB).ToArray());
+    });
+
+    // The Woodland Map moved on, so the stand reads it again before the player's own mark goes through.
+    [Test]
+    public void ACropTreeFoundOnALateRefreshIsNotHiddenEither()
+    {
+        var bridge = Woodland();
+        Run(bridge, async walk =>
+        {
+            await walk.Mark("A", "CropTree");
+            walk.Click("A");
+            bridge.Apply("B", "CropTree");
+            await walk.Mark("a1", "PendingFell");
+            walk.Shows(null, AllOfA.Skip(1).Concat(AllOfB).ToArray());
+        });
+    }
+
+    [Test]
+    public void ClearingBackThroughSeveralCropTreesReturnsToEachInTurn() => Run(Woodland(), async walk =>
+    {
+        foreach (string crop in new[] { "A", "B", "C" }) await walk.Mark(crop, "CropTree");
+        await walk.Mark("C", "");
+        walk.Shows(null, AllOfB);
+        await walk.Mark("B", "");
+        walk.Shows(null, AllOfA);
+    });
+
+    [Test]
+    public void ALookingWalkShowsOnlyTheOpenList()
+    {
+        var bridge = Woodland("A", "B");
+        bridge.Data["observeOnly"] = true;
+        Run(bridge, walk =>
+        {
+            Assert.That(walk.Session.CanMark, Is.False);
+            walk.Shows(null);
+            walk.Click("A");
+            walk.Shows("A", AllOfA);
+            walk.Click("B");
+            walk.Shows("B", AllOfB);
+            walk.Click("B");
+            walk.Shows(null);
+            return Task.CompletedTask;
+        });
+    }
+}
