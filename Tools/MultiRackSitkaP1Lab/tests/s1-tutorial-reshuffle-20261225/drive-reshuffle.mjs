@@ -317,9 +317,13 @@ await withFreshServer(async ({ url, baseUrl }) => {
         : /nothing to check/.test(result) && pins === 0, 'Check my marks shows what came back', { result, pins });
       await shot('marks-checked');
       await next();
-    } else if (await stepNow() === 'check-marks' || await page.locator('[data-tutorial-mark-check]').count()) {
-      // Base: the second press leaves the combined card. This branch: the check, then the same second press.
-      if (await stepNow() === 'check-marks') await next();
+    } else {
+      // Before the split the first press already checked. Since then it leads to the card that checks. Then one more press.
+      const checked = page.locator('[data-tutorial-mark-check]');
+      const own = page.locator('#learn-step [data-tutorial-step-id="check-marks"]');
+      await checked.or(own).first().waitFor();
+      if (await own.count()) await next();
+      await checked.waitFor();
       await next();
     }
 
@@ -339,8 +343,9 @@ await withFreshServer(async ({ url, baseUrl }) => {
         if (howOnEvery) await howTwice('mark');
         await page.locator('.comp-rows input[data-draft]:enabled:not(:checked)').first().click();
         await press('#add-button');
-      } else check(await stepNow() === 'habitat', 'a walk with one Crop Tree and its rival goes on at the one thing still missing, the Habitat Tree', await stepNow());
+      }
       await step('habitat');
+      if (variant === 'fewer') check(!seen.some((id) => ['crop', 'mark'].includes(id)), 'a walk with one Crop Tree and its rival goes on at the one thing still missing, the Habitat Tree', seen);
       if (howOnEvery) await howTwice('habitat');
       await shot('habitat-card');
       if (['rings', 'base'].includes(variant)) await ringChecks();
