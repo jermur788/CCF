@@ -38,6 +38,9 @@ public sealed class ForestPlayer : MonoBehaviour
     private CharacterController controller;
     private float pitch;
     private float verticalSpeed;
+    // The hills of a rack walk. Null on flat ground and in every other scenario, which then walk as they always have.
+    private RackTerrain hills;
+    private float usualSlopeLimit;
     private bool isLookingAtTree;
     private ForestTree aimedTree;
     private ScenarioWindthrowVisual aimedWindthrow;
@@ -89,6 +92,32 @@ public sealed class ForestPlayer : MonoBehaviour
     // the inspection card covers the crosshair).
     public bool IsInspecting => isInspecting;
     public float LookPitch => pitch;
+
+    // The engine can make ground of up to 64 degrees, and it is all part of the rack, so every slope can be climbed.
+    // The limit stays below a trunk, which is close to upright.
+    internal void WalkOn(RackTerrain ground)
+    {
+        if (!controller) controller = GetComponent<CharacterController>();
+        if (hills == null) usualSlopeLimit = controller.slopeLimit;
+        hills = ground;
+        controller.slopeLimit = ground == null ? usualSlopeLimit : Mathf.Clamp(ground.Steepest + 10, usualSlopeLimit, 80);
+    }
+
+    internal bool OnHills => hills != null && controller.isGrounded;
+
+    // One step over hilly ground. `pace` is the level distance to walk in this frame. The step runs along the slope,
+    // so a hill is walked at the same speed as flat ground, up, down and across. Then the body settles back onto the
+    // ground: without that it would leave the slope at each downhill step, fall, and bounce the view.
+    internal CollisionFlags StepOverHills(Vector3 pace)
+    {
+        Vector3 up = hills.Up(transform.position.x, transform.position.z);
+        float rise = -(up.x * pace.x + up.z * pace.z) / up.y, level = pace.magnitude;
+        float share = level > 0 ? level / Mathf.Sqrt(level * level + rise * rise) : 0;
+        CollisionFlags touched = level > 0 ? controller.Move(new Vector3(pace.x, rise, pace.z) * share) : CollisionFlags.None;
+        float above = transform.position.y - hills.Height(transform.position.x, transform.position.z);
+        return touched | controller.Move(Vector3.down * Mathf.Clamp(above + .05f, .05f, SettleMetres));
+    }
+    private const float SettleMetres = .6f;
 
     // A reference preview changes view direction only. The caller stores the
     // player's original yaw/pitch and restores them when returning to the run.
@@ -366,8 +395,14 @@ public sealed class ForestPlayer : MonoBehaviour
         verticalSpeed = Mathf.Max(verticalSpeed - Gravity * Time.deltaTime, -40f);
         float speed = running ? runSpeed : moveSpeed;
         Vector3 velocity = (transform.right * movement.x + transform.forward * movement.y) * speed;
-        velocity.y = verticalSpeed;
-        CollisionFlags collisions = controller.Move(velocity * Time.deltaTime);
+        CollisionFlags collisions;
+        if (OnHills && verticalSpeed <= 0f)
+            collisions = StepOverHills(velocity * Time.deltaTime);
+        else
+        {
+            velocity.y = verticalSpeed;
+            collisions = controller.Move(velocity * Time.deltaTime);
+        }
         if ((collisions & CollisionFlags.Above) != 0 && verticalSpeed > 0f)
             verticalSpeed = 0f;
 
