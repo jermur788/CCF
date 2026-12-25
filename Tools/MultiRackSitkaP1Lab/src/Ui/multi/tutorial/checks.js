@@ -514,7 +514,7 @@ function rack1ReleaseFigures(snapshot, baseline) {
 
 // The starter spans 40 m along each rack. Scenario 1 marks Rack 1 in two halves split at 20 m: the first half (20 m to 40 m,
 // left untinted, holding the first example Crop Tree and the Habitat Tree) on the Woodland Map, then the second half (0 to
-// 20 m) after the 3D walk. rack1HalfOf is the ONE rule for which half a tree is in: the step checks and progress counts below,
+// 20 m) after the 3D walk. rack1HalfOf is the ONE rule for which half a tree is in: the progress counts below,
 // the candidate rings, the Tab cycle and the tint (main.js guidedCandidates and the map frame) all call it.
 export const RACK_MIDPOINT = 20;
 export function rack1HalfOf(zm) {
@@ -526,35 +526,22 @@ function rack1Habitat({ view }) {
   return Boolean(rack?.habitatTreeIds?.includes('MA-A-0122'));
 }
 
+// What the player has marked so far in one half of Rack 1 (params.half). Counts for the card only: there is no target, and
+// no check reads them. The player's own finish button ends the half (runner.js onConfirmStep), whatever these figures say.
+// noRival lists the Crop Trees with no rival chosen to fell, which is a fair choice where a crown already has room.
 function halfFigures(snapshot, baseline, params) {
   const view = snapshot.view;
   const marks = rackMarks(view, 1);
   const rack = view?.areas?.find(area => area.areaId === marks?.areaId);
-  if (!marks || !rack || baseline?.sessionId !== view.sessionId || !Array.isArray(rack.trees)) return null;
-  // The return receipt covers only work added in this exercise. Existing map marks
-  // still need their rivals, but cannot satisfy the new half a second time.
-  const additions = params.replicate ? newRackMarks(view, baseline, 1) : null;
-  if (params.replicate && !additions) return null;
-  const fresh = new Set(additions?.map(mark => mark.treeId));
-  const links = (baseline.rack1ReleaseLinks || []).filter(link => Array.isArray(link) && marks.rivals.includes(link[0]));
-  const paired = new Set(links.map(([, crop]) => crop));
-  const crops = rack.trees.filter(tree => tree.isLiving && marks.crop.includes(tree.treeId) && isNumber(tree.zm));
-  const first = crops.filter(tree => rack1HalfOf(tree.zm) === 'first');
-  const second = crops.filter(tree => rack1HalfOf(tree.zm) === 'second');
-  const group = params.replicate ? second.filter(tree => fresh.has(tree.treeId)) : first;
-  const active = new Set(group.map(tree => tree.treeId));
-  const pairs = links.filter(([rival, crop]) => active.has(crop) && (!params.replicate || fresh.has(rival)));
-  const linked = new Set(pairs.map(([, crop]) => crop));
-  const marked = linked.size;
-  const missing = crops.map(tree => tree.treeId).filter(id => active.has(id) ? !linked.has(id) : !paired.has(id));
-  const habitat = rack1Habitat(snapshot);
-  const complete = habitat && !view.approved && !missing.length && crops.length === marks.crop.length &&
-    first.length >= params.min && marked >= params.min;
-  return { marked, target: params.min, firstCount: first.length, habitat, missing, complete };
-}
-
-function rackHalfDrafted(snapshot, params, baseline) {
-  return Boolean(halfFigures(snapshot, baseline, params)?.complete);
+  const executed = executedFellsInRack(view, marks?.areaId, baseline);
+  if (!marks || !executed || !Array.isArray(rack?.trees)) return null;
+  const chosen = new Set([...queuedFellsInRack(view, marks.areaId), ...executed]);
+  const links = Array.isArray(baseline.rack1ReleaseLinks) ? baseline.rack1ReleaseLinks.filter(Array.isArray) : [];
+  const released = new Set(links.filter(([rival]) => chosen.has(rival)).map(([, crop]) => crop));
+  const crops = rack.trees.filter(tree => tree.isLiving && marks.crop.includes(tree.treeId) &&
+    rack1HalfOf(tree.zm) === params.half).map(tree => tree.treeId);
+  const noRival = crops.filter(id => !released.has(id));
+  return { crops: crops.length, withRival: crops.length - noRival.length, noRival, habitat: rack1Habitat(snapshot) };
 }
 
 function rack1CropsReleased(snapshot, params, baseline) {
@@ -578,6 +565,11 @@ function rack1CropsQueued(snapshot, params, baseline) {
   const figures = rack1ReleaseFigures(snapshot, baseline);
   if (!figures) return false;
   return (params?.newSinceStepStart ? figures.markedNew : figures.marked) >= params?.min;
+}
+
+// Rack params.rack has at least one Habitat Tree (any tree: the lesson's example is only a suggestion).
+function rackHasHabitat(snapshot, params) {
+  return rackMarks(snapshot?.view, params?.rack)?.habitat.length > 0;
 }
 
 function rack2FellsQueued(snapshot, params, baseline) {
@@ -686,7 +678,7 @@ export const CHECKS = Object.freeze({
   standInspectionOpened,
   rackMarksSinceBaseline,
   rack1Habitat,
-  rackHalfDrafted,
+  rackHasHabitat,
   rack1CropsReleased,
   rack1CropsQueued,
   rack2ThinningExecuted,

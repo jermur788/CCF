@@ -15,7 +15,9 @@
 // The candidate wording follows the engine's candidate rules (src/Core/MultiArea/CropCandidateSpacing.cs).
 // Steps with no honest read-only check are `read` steps that advance with Continue.
 //
-// Stage 1 introduces a hand release, then a group of new marks from the walk or Overhead.
+// Stage 1 opens with how to move around the stand and the Overhead working view, then a hand release, then a group of new
+// marks from the walk or Overhead. No step asks for a number of Crop Trees in either half of Rack 1: the player's own finish
+// button ends each half. History waits until Stage 3 (Year 8, after the second review); Stage 1 reads the Review Snapshot only.
 // Stage 2 reviews and releases existing Crop Trees. Shortcut behavior comes from main.js and store.js.
 //
 // Paragraphs: a blank line ("\n\n") inside a note, how or why string starts a new paragraph (runner.js paragraphsOf).
@@ -51,14 +53,14 @@ export const FAST_RHYTHM = Object.freeze({
   ]),
 });
 const FIRST_THINNING_DONE = Object.freeze(['execute1', 'advance1', 'historyOpen', 'growthResponse']);
-// A fixed tutorial sample, independent of the engine's changing candidate suggestions.
-export const HALF_TARGET = 4;
 const pocket = Object.freeze({ CropTree: 1, HabitatTree: 1, PendingFell: 1 });
-const replicate = Object.freeze({ CropTree: HALF_TARGET, PendingFell: HALF_TARGET });
+// The 3D walk's own guide shows its second-half coaching only for a Crop Tree target above 0 (bridge contract 2 fixes the
+// members, RackHalf.cs reads the number), so it gets the smallest one. The Woodland Map itself asks for no number.
+const replicate = Object.freeze({ CropTree: 1, PendingFell: 1 });
 export const POCKET_OBJECTIVE = Object.freeze({ id: 's1-pocket', title: 'Rack 1 · Keep R1-99, mark rival R1-93 and protect R1-122, then return to the Woodland Map', targets: pocket, completeAt: pocket });
-export const WALK_OBJECTIVE = Object.freeze({ id: 's1-replicate', title: 'Pass your map marks, then give four more Crop Trees one rival each in the unmarked half', targets: replicate, completeAt: replicate });
-const MAP_HALF = Object.freeze({ min: HALF_TARGET, replicate: false });
-const WALK_HALF = Object.freeze({ min: HALF_TARGET, replicate: true });
+export const WALK_OBJECTIVE = Object.freeze({ id: 's1-replicate', title: 'Pass your map marks, then choose Crop Trees in the unmarked half and pick rivals to fell', targets: replicate, completeAt: replicate });
+const FIRST_HALF = Object.freeze({ half: 'first' });
+const SECOND_HALF = Object.freeze({ half: 'second' });
 const STAGE2_RELEASE = Object.freeze({ minCrop: 1, minFells: 2 });
 // The upper safety guardrail for one thinning, in % of basal area. Shown as a caution only (runner.js); never checked.
 const GUARDRAIL = Object.freeze({ guardrail: 20 });
@@ -87,6 +89,30 @@ export const LESSON = Object.freeze({
     pauseLabel: 'Explore this woodland',
   }),
   steps: Object.freeze([
+    // First of all: how to move, then the Overhead working view. Older progress past this point skips both (runner.js
+    // migrateLessonEntry); progress that had only just opened the old first card starts here.
+    Object.freeze({
+      id: 'look-around',
+      kind: 'read',
+      prompt: 'Move around the stand.',
+      note: 'You are looking at the stand from an angle. This view is good for an overview.\n\nTry it now. Drag with the left mouse button to move across the stand. Roll the mouse wheel to zoom in and out. Drag with the right button to orbit, which turns the view around the trees.',
+      how: 'You can also move with W A S D or the arrow keys, and zoom with + and −. Press Q or E to go from one rack to the other. If you get lost, press R to come back to this angled view.',
+      why: 'Foresters look at a stand from several sides before they choose any trees. A tree that seems to have plenty of room from one side can be crowded on the other.',
+      whyTopic: 'woodland-lens',
+      skipIfAlreadyPast: true,
+    }),
+    Object.freeze({
+      id: 'overhead-view',
+      kind: 'read',
+      prompt: 'Switch to Overhead, your working view.',
+      note: 'Choose Overhead (T) or press T. Now you look straight down on the stand.\n\nUse Overhead for most of your work: choosing trees, judging the space between crowns and finding gaps. Go back to the angled view when you want an overview or want to compare tree heights. Press R to go back.',
+      how: 'If a tree is selected, Overhead centres on that tree. If not, it shows the whole stand. You can drag and zoom in the same way as before.',
+      why: 'From an angle, tall trees hide the ones behind them. From straight above you can see how far apart the crowns are, and it is easier to click the tree you want.',
+      whyTopic: 'woodland-lens',
+      spotlight: 'overhead',
+      showMe: Object.freeze({ focusId: 'view25d-overhead' }),
+      skipIfAlreadyPast: true,
+    }),
     Object.freeze({
       id: 'stand-metrics',
       kind: 'read',
@@ -150,16 +176,16 @@ export const LESSON = Object.freeze({
       id: 'rack1-framework',
       kind: 'action',
       prompt: 'Choose Crop Trees across the first half of Rack 1.',
-      note: 'Open Overlays and turn on Show Crop Candidates. Amber rings mark the trees the simulator suggests as Crop Trees. Work in the untinted half of Rack 1, the half with your first Crop Tree. The tinted half waits for later.\n\nChoose Crop Trees spread evenly across this half, roughly 5 to 7 metres apart, so each crown has room to grow. From above, look for a good-sized crown with space around it. Give each Crop Tree at least one numbered rival to fell, and keep your Habitat Tree protected.\n\nMark at least 4. You can mark more if you like. When you’re happy, choose I’ve finished the first half.',
-      how: 'Choose Overhead to see the strip. Click a candidate or press Tab to step through them and Shift+Tab to go back, even inside Overlays. Retain the tree, tick a competitor and add it to the Fell plan. The other rings in this half stay on until you say you’ve finished. Rings very close to a tree you mark disappear, because its crown needs that room.',
+      note: 'Open Overlays and turn on Show Crop Candidates. Amber rings mark the trees the simulator suggests as Crop Trees. Work in the untinted half of Rack 1, the half with your first Crop Tree. The tinted half waits for later.\n\nChoose Crop Trees spread evenly across this half, roughly 5 to 7 metres apart, so each crown has room to grow. From above, look for a good-sized crown with space around it. Where a rival crowds a Crop Tree, pick it to fell. Keep your Habitat Tree protected.\n\nThere is no set number to mark. When you’re happy with this half, choose I’ve finished the first half.',
+      how: 'Choose Overhead to see the strip. Click a candidate or press Tab to step through them and Shift+Tab to go back, even inside Overlays. Retain the tree, tick a competitor and add it to the Fell plan. A Crop Tree whose crown already has room needs no rival felled. Rings very close to a tree you mark disappear, because its crown needs that room.',
       why: 'Spacing Crop Trees evenly shares out the light, so every chosen crown can keep growing. The Woodland Map is the best place to judge spacing, crown size and gaps across a whole rack. It can’t show a tree’s stem or branches up close: a 3D walk is better for that.\n\nThese practice marks are only a draft. In a real woodland, judge each crown on its own.',
       confirmWhenReady: true,
       confirmLabel: 'I’ve finished the first half',
-      confirmWaitNote: 'When at least 4 Crop Trees in this half each have a rival, you can finish this half.',
-      confirmReadyNote: 'Ready when you are. The remaining amber rings stay on, so you can keep marking. When you’re happy, choose I’ve finished the first half to move on to the second half.',
+      confirmReadyNote: 'You decide when this half is finished. The remaining amber rings are only suggestions.',
+      confirmNoneNote: 'You can finish with none. This half will then have no Crop Trees to release in this thinning. You can choose some at a later review.',
       baselineFrom: 'crop',
-      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rackHalfDrafted', params: MAP_HALF })]) }),
-      progress: Object.freeze({ kind: 'rackHalf', params: MAP_HALF }),
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK]) }),
+      progress: Object.freeze({ kind: 'rackHalf', params: FIRST_HALF }),
       fastRhythm: FAST_RHYTHM,
       showMe: Object.freeze({ pane: 'tree' }),
       cropRackOnly: 1,
@@ -171,13 +197,13 @@ export const LESSON = Object.freeze({
       baselineFrom: 'crop',
       kind: 'action',
       prompt: 'Walk Rack 1 in 3D and repeat your pattern.',
-      note: 'Here is what you marked in the first half of Rack 1. Next, step into 3D to see your marks at eye level and work the second half of Rack 1: 4 more Crop Trees, each with at least one rival. Choose Walk This Rack in 3D.',
+      note: 'Here is what you marked in the first half of Rack 1. Next, step into 3D to see your marks at eye level and work the second half. Choose more Crop Trees there, and pick rivals to fell where a crown needs room. Choose Walk This Rack in 3D.',
       how: 'At eye level you can see what the map can’t: each tree’s stem, forks and heavy branches. Keep your Habitat Tree protected. If you can’t walk in 3D right now, choose Mark it on the Woodland Map instead.',
       // Shown once the second half is open (after a 3D walk, or Mark it on the Woodland Map instead): runner.js stepCard.
       afterWalk: Object.freeze({
         spotlight: null,
         prompt: 'Finish the second half of Rack 1.',
-        note: 'The second half of Rack 1 is open now, with its own amber rings. Make sure it has 4 more Crop Trees spread evenly, roughly 5 to 7 metres apart, each with at least one numbered rival to fell. Keep your Habitat Tree protected.\n\nIf you don’t see the rings, open Overlays and turn on Show Crop Candidates.',
+        note: 'The second half of Rack 1 is open now, with its own amber rings. Look over any marks you made on your walk. Add Crop Trees where there are gaps, spread evenly, roughly 5 to 7 metres apart, and pick a rival to fell where a crown needs room. Keep your Habitat Tree protected.\n\nWhen you’re happy with this half, choose I’ve finished the second half. If you don’t see the rings, open Overlays and turn on Show Crop Candidates.',
         how: 'Mark from the map: click each tree or use Tab, then C to retain it. Tick a rival and add it to the Fell plan. You can also walk Rack 1 in 3D again.',
         showMe: Object.freeze({ pane: 'tree' }),
       }),
@@ -185,15 +211,19 @@ export const LESSON = Object.freeze({
       overhead: Object.freeze({
         spotlight: null,
         prompt: 'Mark the second half of Rack 1 in 2.5D.',
-        note: 'The second half of Rack 1 is open now, with its own amber rings. Choose 4 more Crop Trees spread evenly, roughly 5 to 7 metres apart, and add at least one numbered rival for each. Keep your Habitat Tree protected.\n\nWithout a 3D walk you can’t check stems and branches up close, so use what the map shows well: crown size, spacing and gaps.',
+        note: 'The second half of Rack 1 is open now, with its own amber rings. Choose Crop Trees spread evenly, roughly 5 to 7 metres apart, and pick a rival to fell where a crown needs room. Keep your Habitat Tree protected. When you’re happy with this half, choose I’ve finished the second half.\n\nWithout a 3D walk you can’t check stems and branches up close, so use what the map shows well: crown size, spacing and gaps.',
         how: 'Choose Overhead and Show Crop Candidates. Click each tree or use Tab, then C to retain it. Tick a rival and add it to the Fell plan.',
         showMe: Object.freeze({ pane: 'tree' }),
       }),
       why: 'Use the two views together. The Woodland Map shows spacing and crown room across the whole rack. The 3D walk shows each tree’s stem and branches. These marks change the draft. No trees have been cut.',
       secondHalfAfterWalk: true,
       mapInsteadLabel: 'Mark it on the Woodland Map instead',
-      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rackHalfDrafted', params: WALK_HALF })]) }),
-      progress: Object.freeze({ kind: 'rackHalf', params: WALK_HALF }),
+      confirmWhenReady: true,
+      confirmLabel: 'I’ve finished the second half',
+      confirmReadyNote: 'You decide when this half is finished. The remaining amber rings are only suggestions.',
+      confirmNoneNote: 'You can finish with none. This half will then have no Crop Trees to release in this thinning. You can choose some at a later review.',
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK]) }),
+      progress: Object.freeze({ kind: 'rackHalf', params: SECOND_HALF }),
       cropRackOnly: 1,
       spotlight: 'walk-rack',
       showMe: Object.freeze({ focusId: 'walk-rack' }),
@@ -204,7 +234,7 @@ export const LESSON = Object.freeze({
       id: 'overhead-scan',
       kind: 'read',
       prompt: 'Scan Rack 1 from overhead.',
-      note: 'Choose Overhead (T) or press T to look straight down on the stand (with a tree selected, the view centres on that tree). Follow Rack 1 from one end to the other. Look for gaps where no Crop Tree has been chosen, and for a crown that still crowds a Crop Tree with no rival marked.\n\nIf you spot one, you can fix it now: click the tree and mark it. Everything is still a draft.',
+      note: 'Go back to your working view: choose Overhead (T) or press T. Follow Rack 1 from one end to the other. Look for gaps where no Crop Tree has been chosen, and for a crown that still crowds a Crop Tree with no rival marked.\n\nIf you spot one, you can fix it now: click the tree and mark it. Everything is still a draft.',
       how: 'Drag to pan along the rack and roll the mouse wheel to zoom. Press R to reset the view.',
       why: 'At eye level it is easy to lose track of spacing. From straight above, gaps and crowded crowns along the whole rack are easier to compare.',
       skipIfAlreadyPast: true,
@@ -214,7 +244,7 @@ export const LESSON = Object.freeze({
       id: 'draft-review',
       kind: 'read',
       prompt: 'Review your Rack 1 draft.',
-      note: 'Open Work Plan. Compare the marks you made in Rack 1 with the proposed removals. Check that each Crop Tree has a rival marked for cutting. Leave the plan in draft.',
+      note: 'Open Work Plan. Compare the marks you made in Rack 1 with the proposed removals. Check that each Crop Tree that needs more room has a rival marked for cutting. Leave the plan in draft.',
       how: 'Choose Work Plan or press Shift+R. The marks identify trees to keep and proposals to fell.',
       why: 'You can still change this draft before you approve it.',
       spotlight: 'workplan',
@@ -223,14 +253,33 @@ export const LESSON = Object.freeze({
       skipIfAlreadyPast: true,
       migrateDoneIf: FIRST_THINNING_DONE,
     }),
+    // Two separate lessons for Rack 2: first its Habitat Tree, marked by hand, then Extend Treatment. In this order Extend
+    // finds a Habitat Tree already there and proposes no other, so its R2-13 inspection (panels/work-plan.js) never blocks Apply.
+    Object.freeze({
+      id: 'rack2-habitat',
+      kind: 'action',
+      title: 'A Habitat Tree for Rack 2',
+      prompt: 'Protect a Habitat Tree in Rack 2.',
+      note: 'Rack 2 has no Habitat Tree yet. Choose Show me R2-13 to go to a good example. The Tree tab lists it as a forked stem: its trunk splits into two leaders instead of one.\n\nA fork makes a poor saw log, but it can be useful to wildlife. Choose Designate as Habitat Tree or press H.',
+      how: 'You can protect a different tree in Rack 2 if you prefer. You can’t see a fork from above, so look for it if you walk Rack 2 in 3D. To undo a mark, choose Remove Habitat Designation.',
+      why: 'Your Habitat Tree in Rack 1 and this one have different shapes. Different trunks and branches give wildlife a wider choice of places to live, so it helps to keep more than one kind.',
+      whyTopic: 'habitat-trees',
+      iconKey: 'habitat',
+      exampleTree: Object.freeze({ rack: 2, label: 'R2-13', button: 'Show me R2-13' }),
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rackHasHabitat', params: Object.freeze({ rack: 2 }) })]) }),
+      spotlight: 'example-tree',
+      showMe: Object.freeze({ pane: 'tree', focusId: 'habitat-button' }),
+      skipIfAlreadyPast: true,
+      migrateDoneIf: FIRST_THINNING_DONE,
+    }),
     Object.freeze({
       id: 'rack2-thinning',
       kind: 'action',
       title: 'Carry Across to Rack 2',
       prompt: 'Extend your Rack 1 treatment into Rack 2.',
-      note: 'Open Extend Treatment. Check the matching Crop Trees and the green dashed Habitat ring. Choose Inspect R2-13 to centre the map on the proposed Habitat Tree. The panel lists it as a forked stem: its trunk splits into two leaders instead of one. You can’t see a fork from above, so look for it if you walk Rack 2 in 3D.\n\nCheck the proposed removals. When ready, choose Apply Marks & Stage Removals.',
-      how: 'Use Rack 1 as the sample. You can also walk Rack 2 in 3D to compare the fork with your Rack 1 Habitat Tree at eye level, or mark Rack 2 by hand. Keep the plan in draft.',
-      why: 'The two Habitat Trees offer different structures for wildlife. The preview lets you check the choices before staging any work.',
+      note: 'Open Extend Treatment. It uses your Rack 1 marks as a sample and suggests a matching thinning for Rack 2: Crop Trees to keep and trees to fell.\n\nLook at the suggestions on the map, and check how much basal area would come out. When you’re happy, choose Apply Marks & Stage Removals. Nothing is cut yet.',
+      how: 'If the panel asks you to inspect R2-13 first, choose Inspect R2-13, then apply. You can also mark Rack 2 by hand instead: press E to go there. Do that if you left Rack 1 with nothing to fell, because Extend then has no sample to copy.',
+      why: 'Extend saves you marking every rack tree by tree. It is only a suggestion: the preview lets you check it first, and you can change any mark before you approve the plan.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rack2FellsQueued' })]) }),
       baselineFrom: 'crop',
       showMe: Object.freeze({ pane: 'extend' }),
@@ -246,8 +295,8 @@ export const LESSON = Object.freeze({
       note: 'Open the Work Plan and review the combined thinning for Rack 1 and Rack 2. Include any marks you sprayed in 3D in your review. Check how much of the stand’s basal area will come out: about 15–20% is a guide for a standard first thinning, or about 7–12% for a lighter pass.\n\nWhen you’re happy with it, choose Approve, then Execute, once for both racks. Approve is your confirmation: Execute carries out the approved plan straight away.',
       how: 'Press Shift+R or choose Work Plan to open it. Take out any order you have second thoughts about before you approve. No key presses Approve or Execute: they are buttons only.',
       why: 'Reviewing the whole stand in one plan shows its total effect before anything is cut and leaves shelter across both racks.',
-      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rack1CropsReleased', params: RACK1_FIRST_RELEASE }),
-        Object.freeze({ id: 'rack2ThinningExecuted' }), Object.freeze({ id: 'workPlanEmpty' })]) }),
+      // Asks only that the plan was carried out: a player who left Rack 1 with nothing to fell is not held here.
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rack2ThinningExecuted' }), Object.freeze({ id: 'workPlanEmpty' })]) }),
       baselineFrom: 'crop',
       progress: Object.freeze({ kind: 'planExecution', params: RACK2_GUIDANCE }),
       showMe: Object.freeze({ pane: 'plan' }),
@@ -258,36 +307,25 @@ export const LESSON = Object.freeze({
       extendTreatment: true,
       kind: 'action',
       prompt: 'Advance to Year 4 to let the woodland respond.',
-      note: 'Click the small drop-down arrow beside Advance Year. Choose Skip to Review · Year 4 and confirm to jump forward 4 years in one go. At Year 4 the review panel opens automatically on the right.\n\nYour released Crop Trees now have time to put on diameter and spread their crowns.',
+      note: 'Click the small drop-down arrow beside Advance Year. Choose Skip to Review · Year 4 and confirm to jump forward 4 years in one go. At Year 4 the Review Snapshot opens automatically on the right.\n\nYour released Crop Trees now have time to put on diameter and spread their crowns.',
       how: 'The arrow opens More time choices. Skip to Review takes you to the suggested review year. Finish any outstanding Work Plan orders first.',
       why: 'Returning on a regular review cycle lets crowns grow into the new space and shows how stand density recovers before the next thinning.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'yearAtLeast', params: Object.freeze({ year: 4 }) })]) }),
       spotlight: 'advance-more',
       showMe: Object.freeze({ focusId: 'advance-more' }),
     }),
-    Object.freeze({
-      id: 'historyOpen',
-      // A read card: Continue records it in the saved tutorial progress. Whether History is open right now is screen state
-      // that a reload or a Load does not keep, so it never decides this card (Stages 2 and 3 still check it while open).
-      kind: 'read',
-      prompt: 'Open History and compare Then vs. Now.',
-      note: 'Find your first Crop Tree in Then vs. Now. Compare its trunk width and the stand’s basal area before the cut and at Year 4.',
-      how: 'Choose History in the top bar. Look for the changes in the first four years, then choose Continue in the tutorial.',
-      why: 'The recorded years help you separate the immediate effects of felling from the growth that follows.',
-      spotlight: 'history',
-      historyTip: true,
-      showMe: Object.freeze({ focusId: 'history-open' }),
-      skipIfAlreadyPast: true,
-    }),
+    // The first review reads the Review Snapshot only. The History card that used to come before it is gone: progress saved on
+    // that card opens here. Stage 3 opens History for the first time, after the second review.
     Object.freeze({
       id: 'growthResponse',
       extendTreatment: true,
       kind: 'read',
-      prompt: 'Compare Then vs. Now and finish the first cycle.',
-      note: 'Close History after comparing Then vs. Now. Check the Review Snapshot for each rack in Results. Follow the Recovery Line chart from before the cut through the drop in basal area to Year 4.\n\nCompare Mean DBH gain and stems removed. How much crown space has opened up?',
-      how: 'If you closed the panel, choose More, then Results. Read the crown-space bar alongside the chart. History stays in the top bar. Compare trends there after two or three cycles.',
+      prompt: 'Read your first Review Snapshot.',
+      note: 'Four years have passed, and this is your first review. The Review Snapshot is open in Results on the right. If you closed it, choose Show me how to open it again.\n\nFollow the Recovery Line chart from before the cut, through the drop in basal area, to Year 4.\n\nThen compare Mean DBH gain and stems removed. How much crown space has opened up?',
+      how: 'Read the crown-space bar alongside the chart. Four years is a short time for trees, so expect small changes.',
       why: 'Recovery Line (before cut → low point → now): the drop from before the cut to the low point shows how heavy your thinning was. A steady rise since then shows the remaining trees growing into the space. A flat line means the stand is still recovering; a line climbing back near its pre-cut level means the crowns are closing again.\n\nMean DBH gain (+cm): the surviving trunks thickening as the released crowns get more light. Removing smaller stems also nudges the mean up at the moment of the cut, so look for the gain that builds up in the years after it.\n\nCrown-space opening and stems removed: how much canopy room you opened and how many trees came out. Together they tell you whether the stand is ready for another light thinning or needs more growing seasons first.',
       continueLabel: 'Finish Stage 1',
+      spotlight: 'snapshot',
       showMe: Object.freeze({ pane: 'history', focusId: 'year-heading' }),
     }),
   ]),
@@ -310,7 +348,7 @@ export const STAGE_2 = Object.freeze({
   lenses: Object.freeze(['woodland']),
   completion: Object.freeze({
     title: 'Stage 2 complete',
-    note: 'At Year 8, check both thinnings in History. Then read the light on the forest floor and plant young broadleaves under the Sitka.',
+    note: 'You have reached your second review. Read the Review Snapshot on the right to see how the stand has responded.\n\nIn Stage 3 you will look back over both cycles, read the light on the forest floor and plant young broadleaves under the Sitka.',
     nextLessonId: '02-bringing-on-next-generation',
     nextLabel: 'Start Stage 3',
     pauseLabel: 'Explore this woodland',
@@ -378,7 +416,7 @@ export const STAGE_2 = Object.freeze({
       id: 'advance2',
       kind: 'action',
       prompt: 'Advance to Year 8.',
-      note: 'Step forward to the next review at Year 8 and let the released crowns spread. The review panel opens automatically on the right.',
+      note: 'Step forward to your second review at Year 8 and let the released crowns spread. The Review Snapshot opens automatically on the right.',
       how: 'Click Advance Year at the top right, or open More time choices (the arrow beside it), choose Skip to Review and confirm.\n\nTo carry your Rack 1 release across to Rack 2 first, open the Extend tab on the right.',
       why: 'Four years is long enough for crowns to respond and short enough to catch them before they crowd each other again.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'yearAtLeast', params: Object.freeze({ year: 8 }) })]) }),

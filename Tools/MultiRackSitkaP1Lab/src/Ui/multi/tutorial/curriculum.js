@@ -169,6 +169,14 @@ export const CHROME = Object.freeze({
   // Scenario 1 walk step (runner.js, before the 3D walk): a short recap of the first half of Rack 1 from engine counts.
   firstHalfRecap: ({ crop, rivals, habitat }) => 'Your first half of Rack 1 · ' + crop + (crop === 1 ? ' Crop Tree' : ' Crop Trees') + ' · ' +
     rivals + (rivals === 1 ? ' rival' : ' rivals') + ' to fell · Habitat Tree ' + (habitat ? 'protected' : 'not protected'),
+  // Scenario 1, the two halves of Rack 1: what is marked so far (engine counts). There is no target and nothing is graded.
+  halfCounts: (crops, withRival) => (crops ? 'In this half: ' + crops + (crops === 1 ? ' Crop Tree' : ' Crop Trees') + ', ' +
+    withRival + ' with a rival to fell.' : 'You have no Crop Trees in this half yet.'),
+  halfNoRival: (count) => (count === 1 ? 'One Crop Tree has no rival to fell.' : count + ' Crop Trees have no rival to fell.') +
+    ' That is fine if the crown already has room.',
+  halfHabitatGone: 'Your Habitat Tree is no longer protected. You can protect it again.',
+  halfShowHabitat: 'Show my Habitat Tree',
+  halfShowNoRival: (count) => (count === 1 ? 'Show it' : 'Show the first one'),
   explainMore: 'More about this',
   // UI Redesign Slice 4: the "Why does this matter?" deep link into the In-Game Encyclopedia (topic from encyclopedia/links.js).
   encyclopediaLink: (title) => 'Read “' + title + '” in the Encyclopedia',
@@ -178,7 +186,7 @@ export const CHROME = Object.freeze({
   // player really has: the 3D walk's marks when the woodland has marks and the desktop app is attached, otherwise a neutral
   // wording; the third line says a 3D walk needs the desktop app when the page runs without it.
   mapWelcomeTitle: 'Welcome to the Woodland Map',
-  mapWelcomeWhat: (marks) => 'This is an overhead view of your whole woodland: both extraction racks, every tree crown and ' +
+  mapWelcomeWhat: (marks) => 'This is your whole woodland: both extraction racks, every tree crown and ' +
     (marks === '3d' ? 'the marks you made on your 3D walk.' : marks === 'some' ? 'the marks you have made.' : 'any marks you add.'),
   mapWelcomeDo: 'Here you can check tree measurements and stand figures, plan thinning across a whole rack quickly, extend a treatment to other racks and advance the years to watch the woodland grow.',
   mapWelcomePair: (desktop) => 'Use the map for the big picture and spacing. ' + (desktop

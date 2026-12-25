@@ -73,13 +73,16 @@ export const LESSON = Object.freeze({
   }),
   steps: Object.freeze([
     Object.freeze({
+      // The first History prompt in Scenario 1: Year 8, after two full review cycles (Stages 1 and 2 read the Review Snapshot).
       id: 'compare1',
       kind: 'read',
-      prompt: 'Carry out the third thinning before planting.',
-      note: 'Review both thinnings in History. Then check your Crop Trees with Tab. Where crowns are crowded, tick the rivals to remove and add them to the Work Plan. Use Extend Treatment for the other rack if appropriate. Approve and Execute before you check the light for planting.',
+      prompt: 'Open History, then carry out the third thinning.',
+      note: 'You have finished two review cycles, so there is now real change to look back on. Open History and review both thinnings. Under Then vs. Now, see how your first Crop Tree has grown since Year 0.\n\nThen close History and check your Crop Trees with Tab. Where crowns are crowded, tick the rivals to remove and add them to the Work Plan. Use Extend Treatment for the other rack if appropriate. Approve and Execute before you check the light for planting.',
       how: 'Click History at the top right. On the Overview charts, gold bands mark each thinning. Follow basal area and Mean DBH through the recorded years. By Year 8, look for the effects of both thinnings. Close History when you’re done.',
       why: 'One tree shows how a crown responded to release. The charts show how the whole woodland responded.',
       spotlight: 'history',
+      // Shown inside the History drawer, which covers the tutorial card's map.
+      historyTip: 'Gold bands mark each thinning. Follow basal area and Mean DBH from Year 0 to now. Under Then vs. Now, see how your first Crop Tree has grown.',
       whyTopic: 'average-dbh',
       showMe: Object.freeze({ focusId: 'history-open' }),
       skipIfAlreadyPast: true,
