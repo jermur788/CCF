@@ -346,9 +346,9 @@ internal sealed class RackWalkHud : IRackHudView
             RackStep.Tablet => ready ? "Draft ready   ·   Press T to check the half on your Field Tablet"
                 : "Second half   ·   Press T to raise your Field Tablet",
             RackStep.TabletInspect => (ready ? "Draft ready" : "Second half") + "   ·   Click a tree in the tablet's dashed outline",
-            // The Woodland Map's check passes, but the half still has Crop Candidates to look at.
-            RackStep.HalfCrop when ready => "Map check passed   ·   Finish the half, or Esc → " + RackCoach.ReturnLabel,
-            RackStep.HalfHabitat => "Draft ready   ·   Keep a Habitat Tree in this half too",
+            // The player decides when the half is finished. The candidates left are only suggestions.
+            RackStep.HalfCrop when ready => "Second half   ·   Go on as you like, or Esc → " + RackCoach.ReturnLabel,
+            RackStep.HalfHabitat => "Draft ready   ·   A Habitat Tree in this half too, if you like",
             RackStep.Free => "Mark trees   ·   Draft only",
             RackStep.OwnCrop or RackStep.OwnRival => "Your own choice   ·   L  Lens   ·   Draft only",
             _ => replicate ? "Finish the second half   ·   Draft only" : "Mark trees   ·   Draft only"
@@ -359,7 +359,7 @@ internal sealed class RackWalkHud : IRackHudView
     internal static (string left, string right) Captions(RackDiagram diagram, bool ready = false) => diagram switch {
         RackDiagram.CropForm => ("Keep: straight stem, full crown", "Pass over: forked, poor stem"),
         RackDiagram.Habitat => ("Holes, cracks, dead limbs", "Heavy side branches"),
-        RackDiagram.HalfMap => ("North: first half, marked", ready ? "Dashed: the half you finished" : "Dashed: still to mark"),
+        RackDiagram.HalfMap => ("North: first half, marked", ready ? "Dashed: the half you marked" : "Dashed: still to mark"),
         _ => ("", "")
     };
 
@@ -430,7 +430,7 @@ internal sealed class RackWalkHud : IRackHudView
         string raisedNotice = s.Raised ? s.Notice : null;
         guideHeading.text = folded ? raisedNotice ?? "" : !s.Marking ? "READ ONLY" : s.Step == RackStep.Free ? "FREE MARKING" :
             s.Replicate ? $"FINISH RACK {s.Occupied + 1}" :
-            s.Guide.Part > 0 ? $"YOUR FIRST TREES  ·  STEP {s.Guide.Part} OF 3" : "YOUR FIRST TREES";
+            s.Guide.Part > 0 ? $"FIRST TREES  ·  STEP {s.Guide.Part} OF 3" : "YOUR FIRST TREES";
         guideHeading.EnableInClassList("guide-pill-notice", folded && raisedNotice != null);
         Visible(guideHeading, !folded || raisedNotice != null);
         fold.text = folded ? ShowGuide : HideGuide;
@@ -495,15 +495,21 @@ internal sealed class RackWalkHud : IRackHudView
         return $"{tree} is {status}. Aim at it and right-click to clear it first.";
     }
 
-    // Paint goes on with the readout open. The line says so, and which can is in hand.
-    internal static string InspectKeys(in RackHudState s) => !s.Marking ? null : s.Spray switch {
-        "CropTree" => "Blue can in hand   ·   Left-click  Spray", "HabitatTree" => "White can in hand   ·   Left-click  Spray",
-        "PendingFell" => "Orange can in hand   ·   Left-click  Spray",
-        _ => RackCoach.Kind(s.Step, null) switch {
-            "CropTree" => "C  Blue can   ·   Left-click  Spray", "HabitatTree" => "H  White can   ·   Left-click  Spray",
-            "PendingFell" => "X  Orange can   ·   Left-click  Spray", _ => "C / H / X  Choose a can   ·   Left-click  Spray"
-        }
-    };
+    // Paint goes on with the readout open. The line says so, and which can is in hand. On a Crop Tree the click opens the
+    // list instead, and over a guided tree the wrong can names the right one.
+    internal static string InspectKeys(in RackHudState s)
+    {
+        if (!s.Marking) return null;
+        if (s.Badge == "Crop Tree") return "Left-click  Its competitors   ·   Right-click  Clear";
+        string wanted = RackCoach.Kind(s.Step, null);
+        string can = wanted switch {
+            "CropTree" => "C  Blue can", "HabitatTree" => "H  White can", "PendingFell" => "X  Orange can", _ => "C / H / X  Choose a can"
+        };
+        string held = s.Spray switch { "CropTree" => "Blue", "HabitatTree" => "White", "PendingFell" => "Orange", _ => null };
+        if (held == null) return can + "   ·   Left-click  Spray";
+        return held + " can in hand   ·   " + (s.InspectNote != null && s.Badge == null && wanted != null && wanted != s.Spray
+            ? can + " for this tree" : "Left-click  Spray");
+    }
 
     // The marker keeps to the part of the view no panel covers. Everything is measured in the panel's own units.
     const float CueMargin = 14;

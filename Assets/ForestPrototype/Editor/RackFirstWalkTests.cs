@@ -268,7 +268,7 @@ public sealed class RackFirstWalkTests
             half.Remaining.AddRange(new[] { "S1", "S2", "S3" }.Take(left));
             string copy = RackCoach.Text(RackStep.HalfCrop, half, true, Name, _ => "").copy;
             Assert.That(copy, Does.Contain(RackCoach.SecondHalfSpacing).And.Contain("5 to 7 metres").And.Not.Contain("10 to 12"));
-            Assert.That(copy, Does.Contain("one or two of its competitors"));
+            Assert.That(copy, Does.Contain("one or two competitors to fell"));
             Assert.That(copy.Contains("Press L"), Is.EqualTo(left > 0), "the Lens is worth opening only while something is suggested");
         }
     }
@@ -493,10 +493,10 @@ public sealed class RackFirstWalkTests
         var root = new VisualElement();
         var hud = new RackWalkHud(root);
         var map = new RackMapSummary(0, Rect.MinMaxRect(0, 0, 20, 40), Array.Empty<RackCrown>());
-        string Drawn(RackLens? lens, RackPage page, string spray, string note = null)
+        string Drawn(RackLens? lens, RackPage page, string spray, string note = null, string badge = null, RackStep step = RackStep.OwnCrop)
         {
-            hud.Render(new RackHudState(0, 1, 2, true, true, false, false, true, false, null, null, null, null, null, null, spray, null, null,
-                page, default, default, map, default, Vector2.up, new RackDisplay(), new[] { map }, RackStep.OwnCrop, false, null, null, "Tree 7", 0, Vector3.zero,
+            hud.Render(new RackHudState(0, 1, 2, true, true, false, false, true, false, null, null, null, null, badge, null, spray, null, null,
+                page, default, default, map, default, Vector2.up, new RackDisplay(), new[] { map }, step, false, null, null, "Tree 7", 0, Vector3.zero,
                 Panel(new RackFirstReport { Step = RackStep.OwnCrop }), lens: lens, inspectNote: note));
             return string.Join("\n", root.Query<Label>().ToList().Select(l => l.text));
         }
@@ -507,6 +507,11 @@ public sealed class RackFirstWalkTests
         Assert.That(Drawn(null, RackPage.Hidden, null), Does.Contain("STEP 3 OF 3"));
         Assert.That(Drawn(RackLens.Off, RackPage.Inspect, "CropTree", "Why"), Does.Contain("Blue can in hand").And.Contain("Why"));
         Assert.That(Drawn(RackLens.Off, RackPage.Inspect, null), Does.Contain("C  Blue can"));
+        Assert.That(Drawn(null, RackPage.Inspect, "PendingFell", "Why", step: RackStep.HabitatMark),
+            Does.Contain("Orange can in hand   ·   H  White can for this tree").And.Not.Contain("can in hand   ·   Left-click"), "the wrong can is not offered on a guided tree");
+        Assert.That(Drawn(RackLens.Off, RackPage.Inspect, "PendingFell"), Does.Contain("Orange can in hand   ·   Left-click  Spray"), "any other tree is the player's choice");
+        Assert.That(Drawn(null, RackPage.Inspect, "PendingFell", "Why", "Crop Tree", RackStep.FirstRival),
+            Does.Contain("Left-click  Its competitors").And.Not.Contain("can in hand   ·   Left-click"), "a click on a Crop Tree opens its list");
     }
 
     // A planted walk, from the bridge to the rings on the floor. The stand-in for the engine withdraws

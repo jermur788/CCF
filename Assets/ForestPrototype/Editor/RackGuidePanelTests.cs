@@ -151,7 +151,7 @@ public sealed class RackGuidePanelTests
             [RackStep.Free] = (RackDiagram.None, "Left-click", new[] { "no tutorial goal" }),
             [RackStep.HalfCrop] = (RackDiagram.CropForm, "C  Blue can", new[] { "straight stem", "full crown", "Crop Candidates", "5 to 7 metres" }),
             [RackStep.HalfRival] = (RackDiagram.Competitors, "X  Orange can", new[] { "Tree S1", "deeper the red", "stronger", "lighter, softer red" }),
-            [RackStep.HalfFix] = (RackDiagram.Competitors, "X  Orange can", new[] { "Tree F2", "red-ringed" }),
+            [RackStep.HalfFix] = (RackDiagram.Competitors, "X  Orange can", new[] { "Tree F2", "red-ringed", "one or two", "or leave it as it is" }),
             [RackStep.HalfHabitat] = (RackDiagram.Habitat, "H  White can", new[] { "Habitat Tree", "wildlife" }),
             [RackStep.FirstInspect] = (RackDiagram.CropForm, "E  Inspect", new[] { "Find Tree S1", "R1-S1 on the Woodland Map", "gold ring", "Tree R1" }),
             [RackStep.FirstCrop] = (RackDiagram.CropForm, "C  Blue can", new[] { "Tree S1", "crowded", "room to grow", "nothing is cut" }),
@@ -342,7 +342,7 @@ public sealed class RackGuidePanelTests
             hud.Render(State(step, new RackDisplay(), guide: guide));
             var captions = root.Q(className: "guide-captions").Query<Label>().ToList().Select(l => l.text).ToList();
             Assert.That(captions, Has.None.Contains("still to mark"), $"{step}");
-            Assert.That(string.Join(" ", captions), Does.Contain("finished"), $"{step}");
+            Assert.That(string.Join(" ", captions), Does.Contain("half you marked"), $"{step}");
         }
         Assert.That(GuideFor(RackStep.TabletInspect).Title, Is.EqualTo("Find the half still to mark"), "before marking, unchanged");
     }

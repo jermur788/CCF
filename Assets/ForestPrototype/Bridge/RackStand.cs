@@ -450,7 +450,7 @@ internal sealed class RackStand
                 .Replace("Class", "Class ").Replace("CoDominant", "Co-dominant")
             : "Form not assessed";
         if (stem.living && item["form"] is JObject own)
-            (stem.defect, stem.quality, stem.vigour) = ((string)own["defectNote"], (string)own["timberQualityClass"], (string)own["crownVigor"]);
+            (stem.defect, stem.quality, stem.vigour) = (own["defectNote"]?.ToString(), own["timberQualityClass"]?.ToString(), own["crownVigor"]?.ToString());
         stem.root = new GameObject("Rack stem").transform;
         stem.foot = new Vector3(Number(item, "xM"), Number(item, "yM"), Number(item, "zM"));
         stem.root.position = hills == null ? stem.foot : stem.foot + Vector3.up * hills.Height(stem.foot.x, stem.foot.z);

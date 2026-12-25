@@ -92,7 +92,7 @@ public sealed class RackHalfTests
         for (int i = 1; i <= 3; i++) rack.Release("S" + i);
         Assert.That(rack.Report().Marked, Is.EqualTo(3));
         Assert.That(rack.Report().Complete, Is.False, "three is not four");
-        Assert.That(Guide(tutorial, rack).Checks[0], Does.Contain("3/4"));
+        Assert.That(Guide(tutorial, rack).Checks[0], Does.Contain("fell  3  "));
         rack.Release("S4");
         var report = rack.Report();
         Assert.That(report.Marked, Is.EqualTo(4));
@@ -225,7 +225,7 @@ public sealed class RackHalfTests
         var guide = Guide(tutorial, rack);
         Assert.That(guide.Step, Is.EqualTo(RackStep.HalfHabitat));
         Assert.That(guide.Ready, Is.True, "the Woodland Map check already passes");
-        Assert.That(guide.Copy, Does.Contain("already passes").And.Contain("press T"));
+        Assert.That(guide.Copy, Does.Contain("optional").And.Contain("return whenever you like").And.Contain("press T"));
         // Deliberate change (round 3): the tablet job is already done on this walk, so raising the
         // tablet again moves straight on to finishing, with or without the extra Habitat Tree.
         Assert.That(tutorial.Step(report, raised: true), Is.EqualTo(RackStep.Review));
@@ -500,7 +500,7 @@ public sealed class RackHalfTests
     }
 
     // 2026-12-24: the guide used to stop at the Woodland Map's minimum of four. It now goes on through
-    // every Crop Candidate the engine suggests in the half, and says "finished" only after the last.
+    // every Crop Candidate the engine suggests in the half.
     [Test]
     public void TheGuideGoesOnPastFourToTheWholeHalf()
     {
@@ -517,20 +517,22 @@ public sealed class RackHalfTests
             Assert.That(report.Finished, Is.False);
             var guide = Guide(tutorial, rack);
             Assert.That(guide.Step, Is.EqualTo(RackStep.HalfCrop), $"after {done}");
-            Assert.That(guide.Title, Does.EndWith($"{done}/6"));
-            Assert.That(guide.Checks[0], Does.Contain($"{done}/6").And.Contain("no set number").And.Not.Contain("needs"));
-            Assert.That(guide.Done[0], Is.False, "not ticked off before the whole half is");
+            Assert.That(guide.Title, Does.Not.Contain("6"), "no number to reach");
+            Assert.That(guide.Checks[0], Does.Contain($"fell  {done}  ").And.Not.Contain("/").And.Contain("no set number").And.Not.Contain("needs"));
+            Assert.That(guide.Done[0], Is.EqualTo(done > 0), "any Crop Tree with a competitor will do");
             string line = RackWalkHud.ObjectiveLine(true, guide.Step, true, guide.Ready);
-            foreach (var text in new[] { guide.Title, guide.Copy, line }) Assert.That(text, Does.Not.Contain("done").And.Not.Contain("finished"));
+            foreach (var text in new[] { guide.Title, line }) Assert.That(text, Does.Not.Contain("done").And.Not.Contain("finished"));
+            // The Woodland Map no longer checks a number, so nothing here may speak of a check or a pass.
+            foreach (var text in new[] { guide.Title, guide.Copy, guide.How, line }) Assert.That(text, Does.Not.Contain("check").And.Not.Contain("pass"));
             if (done >= Target)
             {
                 // Never a trap: from the map's minimum on, every line says the player may go.
-                Assert.That(guide.Copy, Does.Contain("already passes the Woodland Map check").And.Contain("return whenever you like"));
+                Assert.That(guide.Copy, Does.Contain("You decide when this half is finished").And.Contain("return whenever you like").And.Contain("only suggestions"));
                 Assert.That(guide.How, Does.Contain("Esc").And.Contain(RackCoach.ReturnLabel));
-                Assert.That(line, Does.Contain("Map check passed").And.Contain("Esc → " + RackCoach.ReturnLabel));
+                Assert.That(line, Does.Contain("as you like").And.Contain("Esc → " + RackCoach.ReturnLabel));
             }
-            else foreach (var text in new[] { guide.Copy, guide.How, line })
-                Assert.That(text, Does.Not.Contain("passes").And.Not.Contain("passed").And.Not.Contain(RackCoach.ReturnLabel), "no promise the map would refuse");
+            // One new mark in this half is enough for the Woodland Map to go on.
+            Assert.That(guide.How.Contains(RackCoach.ReturnLabel), Is.EqualTo(done > 0));
             rack.Mark("S" + (done + 1), "CropTree");
             rack.RankRivals("S" + (done + 1));
             Assert.That(Guide(tutorial, rack).Step, Is.EqualTo(RackStep.HalfRival), "each one needs its competitor");
@@ -540,7 +542,8 @@ public sealed class RackHalfTests
         var last = Guide(tutorial, rack);
         Assert.That(last.Step, Is.EqualTo(RackStep.Review));
         Assert.That(last.Done.All(d => d), Is.True);
-        Assert.That(last.Checks[0], Does.Contain("6/6"));
+        Assert.That(last.Checks[0], Does.Contain("fell  6  "));
+        Assert.That(last.Copy, Does.Contain("suggests no more Crop Trees").And.Contain(RackCoach.ReturnHow));
     }
 
     // The engine takes candidates near a new Crop Tree off its list, so the total falls as the half
@@ -659,7 +662,7 @@ public sealed class RackHalfTests
         // The step's first start is remembered (RackHalfMemory), so the second walk counts all four as new.
         var again = Guide(new RackTutorial(), rack);
         Assert.That(again.Step, Is.EqualTo(RackStep.HalfCrop), "marks exist, so the tablet job does not lead");
-        Assert.That(again.Title, Does.EndWith("4/6"));
+        Assert.That(again.Title, Is.EqualTo("Choose Crop Trees in the second half"));
         Assert.That(again.Ready, Is.True);
         rack.Release("S5");
         rack.Release("S6");
