@@ -4,7 +4,7 @@
 //   CHROMIUM=<path-to-msedge.exe> CCF_ANGLE=d3d11 \
 //     node Tools/MultiRackSitkaP1Lab/tests/stage4-scenario2-ui/smoke-browser.mjs <screenshot-dir>
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,6 +36,11 @@ async function until(fn, label, timeout = 30000) {
 async function stopProc(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise((done) => child.once('exit', () => done(true)));
+  if (process.platform === 'win32' && child.pid) {
+    spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    await Promise.race([exited, pause(3000)]);
+    return;
+  }
   child.kill('SIGINT');
   const ok = await Promise.race([exited, pause(5000).then(() => false)]);
   if (!ok) {
@@ -359,8 +364,12 @@ async function runViewport(scratch, outDir, pageUrl, width, height, check) {
     const problems = collectProblems(cdp.events);
     check(problems.length === 0, tag + ' zero console, page, CSP or HTTP errors' + (problems.length ? ' — ' + problems.join('; ') : ''));
   } finally {
-    if (cdp) cdp.close();
+    if (cdp) {
+      await cdp.send('Browser.close', {}, 4000).catch(() => {});
+      cdp.close();
+    }
     await stopProc(browser);
+    await pause(1000);
   }
 }
 
