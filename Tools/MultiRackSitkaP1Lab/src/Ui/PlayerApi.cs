@@ -69,9 +69,19 @@ internal sealed partial class PlayerApi
     internal PlayerApi(PlayerWorkPlanAdapter player, MultiAreaWorkPlanAdapter multiArea,
         MultiAreaContinuation multiSession, Phase1SaveSlots saveSlots, string capability,
         int? testMaxViewBytesOverride = null)
+        : this(player, multiArea, multiSession, saveSlots, capability, testMaxViewBytesOverride, null)
+    {
+    }
+
+    // With a service: the Calibration Workbench's game page on its private session (PlayerApi.CalibrationGame.cs).
+    private PlayerApi(PlayerWorkPlanAdapter player, MultiAreaWorkPlanAdapter multiArea,
+        MultiAreaContinuation multiSession, Phase1SaveSlots saveSlots, string capability,
+        int? testMaxViewBytesOverride, SitkaP1.Ui.Calibration.CalibrationService? calibrationGameOf)
     {
         this.player = player;
+        this.calibrationGameOf = calibrationGameOf;
         this.multiHost = new MultiSessionHost(multiArea, multiSession);
+        this.saveSlots = saveSlots;
         this.saveV3Slots = new SaveV3Slots(saveSlots);
         this.testMaxViewBytesOverride = testMaxViewBytesOverride ?? MultiViewBudget.ReadTestOverrideFromEnvironment();
         this.capability = capability;
@@ -150,7 +160,15 @@ internal sealed partial class PlayerApi
             return;
         }
 
-        if (!routes.TryGetValue(routeName, out var route))
+        // The Calibration Workbench's game page: the same routes on its own private session (PlayerApi.CalibrationGame.cs).
+        PlayerApi owner = this;
+        if (routeName.StartsWith(CalibrationGamePrefix, StringComparison.Ordinal))
+        {
+            owner = CalibrationGame;
+            routeName = routeName[CalibrationGamePrefix.Length..];
+            AllowCalibrationFraming(response.Headers);
+        }
+        if (!owner.routes.TryGetValue(routeName, out var route))
         {
             await WriteErrorAsync(context, StatusCodes.Status404NotFound, "NotFound", "no such page or endpoint");
             return;
@@ -185,7 +203,7 @@ internal sealed partial class PlayerApi
         {
             // Survey inspection guard (MultiWoodlandInspection.cs): while a Year-0 survey that cannot advance time is
             // inspected, every POST outside a fixed allow-list is refused here, before any handler can change the session.
-            if (await RefusedByInspectionAsync(context, routeName)) return;
+            if (await owner.RefusedByInspectionAsync(context, routeName)) return;
             await handler(context);
         }
         catch (BadHttpRequestException bad) when (!response.HasStarted)

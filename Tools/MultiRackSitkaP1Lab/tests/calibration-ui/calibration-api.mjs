@@ -53,6 +53,68 @@ function client(baseUrl, bodies) {
 
 // A loopback stand-in for the Anthropic Messages API. It echoes the key it was given, so the test can prove the server
 // scrubs it, and in 'fail' mode answers 401 with the key and a marker in the body.
+// The game page on the workbench stand: the game's own routes on a private session. The caller then proves the player's own
+// woodland and saves are byte-identical.
+async function gameChecks(http, ok, multiPage) {
+  const G = 'calibration/game/';
+  await http('api/calibration/session', { standId: 'scenario1-two-rack' });
+  await http('api/calibration/tuning', { values: {} });
+  const page = await http(G + 'multi');
+  const added = '<link rel="stylesheet" href="multi/calibration-game.css">\n<script type="module" src="multi/calibration-game-bridge.js"></script>\n';
+  ok(page.status === 200 && page.text.includes(added) && page.text.replace(added, '') === multiPage.text, 'game: the page is the game’s own page plus one stylesheet and one module');
+  ok(/frame-ancestors 'self'/.test(page.headers.get('content-security-policy')) && page.headers.get('x-frame-options') === 'SAMEORIGIN' &&
+    /frame-ancestors 'none'/.test(multiPage.headers.get('content-security-policy')) && multiPage.headers.get('x-frame-options') === 'DENY',
+  'game: only the workbench’s game page may be framed, and only by this origin');
+  const view = async () => { const v = (await http(G + 'api/multi/view')).payload; return v.view || v; };
+  const fence = async () => { const v = await view(); return { sessionId: v.sessionId, source: v.source, planStateRevision: v.planStateRevision }; };
+  const refused = await Promise.all([['save', { slot: 'x', replaceExisting: true }], ['load', { slot: 'x' }], ['woodland/new', {}], ['saves/recover', { slot: 'x' }],
+    ['economy/session', {}], ['woodland/inspection/load', {}]].map(([r, b]) => http(G + 'api/multi/' + r, b)));
+  ok(refused.every((r) => r.status === 409 && r.payload.error.code === 'CalibrationGameRefused'), 'game: saves, loads and new woodlands are refused', refused.map((r) => r.status));
+  ok((await http(G + 'api/view')).status === 404 && (await http(G + 'api/calibration/state')).status === 404, 'game: no other page’s routes are reachable through it');
+
+  const candidates = async () => (await http(G + 'api/multi/candidates', { fence: await fence() })).payload;
+  const same = async () => {
+    const [mine, state] = [await candidates(), (await http('api/calibration/state')).payload];
+    return mine.crop.length === state.snapshot.cropCandidateCount && mine.habitat.length === state.snapshot.habitatCandidateCount &&
+      mine.crop.every((c) => state.snapshot.trees.find((t) => t.treeId === c.treeId).cropCandidate) ? mine.crop.length : -1;
+  };
+  const live = await same();
+  await http('api/calibration/tuning', { values: { coverageRadiusM: 4 } });
+  const tuned = await same();
+  await http('api/calibration/tuning', { values: {} });
+  ok(live > 0 && tuned > 0 && tuned !== live && (await same()) === live, 'game: the candidate rings follow the What-If rules, tree for tree, and return to the live rules', [live, tuned]);
+
+  const state = async () => (await http('api/calibration/state')).payload;
+  const tree = (await state()).snapshot.trees.find((t) => t.cropCandidate);
+  const mark = await http(G + 'api/multi/crop/mark', { fence: await fence(), areaId: tree.areaId, treeId: tree.treeId });
+  let s = await state();
+  ok(mark.status === 200 && s.latestDelta.action === 'Marked ' + tree.label + ' as a Crop Tree' && s.snapshot.cropMarkCount === 1, 'game: a mark made in the game is reported by the workbench', s.latestDelta && s.latestDelta.action);
+  const top = (await http('api/calibration/explain/' + tree.treeId)).payload;
+  const reading = await http(G + 'api/multi/competition', { fence: await fence(), areaId: tree.areaId, treeId: tree.treeId });
+  const report = reading.payload.report || reading.payload.competition || reading.payload;
+  if (!report.topFive) throw new Error('competition: ' + JSON.stringify(reading.payload).slice(0, 300));
+  ok(report.topFive.length > 0 && top.topCompetitors.map((c) => c.treeId).join() === report.topFive.map((c) => c.treeId).join() &&
+    top.topCompetitors.every((c) => c.isBigger === c.dbhCm > top.facts.dbhCm), 'game: the panel’s competitors are the game’s numbered five');
+  const rival = report.topFive[0].treeId;
+  await http(G + 'api/multi/pending/add', { fence: await fence(), areaId: tree.areaId, treeId: rival, reason: 'test' });
+  s = await state();
+  ok(/^Added R\d-\d+ to the Fell plan$/.test(s.latestDelta.action), 'game: a tree added to the Fell plan is reported', s.latestDelta.action);
+  await http(G + 'api/multi/plan/approve', { fence: await fence() });
+  const plan = (await view()).approved;
+  await http(G + 'api/multi/plan/execute', { fence: await fence(), planId: plan.planId, executionKey: plan.executionKey });
+  s = await state();
+  ok(/^Felled R\d-\d+/.test(s.latestDelta.action) && !s.snapshot.trees.some((t) => t.treeId === rival), 'game: felling is reported and the tree is gone', s.latestDelta.action);
+  for (const year of [4, 8]) {
+    await http(G + 'api/multi/year/skip', { fence: await fence(), targetYear: year });
+    s = await state();
+    ok(s.latestDelta.action.includes('Moved on 4 years to Year ' + year) && (await same()) === s.snapshot.cropCandidateCount,
+      'game: year ' + year + ' is reported and the rings and the panel still agree', s.latestDelta.action);
+  }
+  await http('api/calibration/mark', { action: 'reset' });
+  const fresh = await view();
+  ok(fresh.source.ecologicalYear === 0 && (await state()).snapshot.livingCount === 246 && (await same()) === live, 'game: Reset stand gives both the same fresh wood');
+}
+
 async function fakeAnthropic() {
   const seen = [];
   let mode = 'echo';
@@ -306,13 +368,13 @@ try {
     const multiPage = await http('multi');
     ok(page.status === 200 && page.headers.get('content-type').startsWith('text/html') && page.text.includes('Calibration Workbench'),
       'page: GET calibration serves the workbench HTML');
-    ok(page.headers.get('content-security-policy') === multiPage.headers.get('content-security-policy') &&
-      page.headers.get('content-security-policy').includes("script-src 'self'"), 'page: same unweakened CSP as /multi');
+    ok(page.headers.get('content-security-policy') === multiPage.headers.get('content-security-policy') + "; frame-src 'self'" &&
+      page.headers.get('content-security-policy').includes("script-src 'self'"), 'page: the /multi CSP plus one permission, to frame this origin');
     ok(!/<script>|\sstyle=|\son[a-z]+=/.test(page.text) && !/https?:\/\//.test(page.text.replace('http://www.w3.org/2000/svg', '')),
       'page: no inline script, inline style, inline handler or external URL');
     let assets = 0;
     for (const asset of ['calibration/calibration.css', 'calibration/main.js', 'calibration/api.js', 'calibration/dom.js',
-      'calibration/map.js', 'calibration/inspector.js', 'calibration/chat.js', 'calibration/whatif.js']) {
+      'calibration/game.js', 'calibration/inspector.js', 'calibration/chat.js', 'calibration/whatif.js']) {
       const r = await http(asset);
       if (r.status === 200 && !/innerHTML|outerHTML|insertAdjacentHTML|document\.write|https?:\/\/(?!www\.w3\.org)/.test(r.text)) assets += 1;
     }
@@ -462,6 +524,7 @@ try {
       reset.state.tags.length === 1, 'reset: marks cleared, 56 candidates again, tags kept');
 
     // The player's /multi session and saves are untouched by every call above.
+    await gameChecks(http, ok, multiPage);
     ok((await http('api/multi/view')).text === multiBefore, 'isolation: /multi view byte-identical after every calibration call');
     ok((await http('api/multi/saves')).text === savesBefore && JSON.stringify(await listing(xdg)) === JSON.stringify(xdgBefore),
       'isolation: /multi saves and the save folder unchanged');

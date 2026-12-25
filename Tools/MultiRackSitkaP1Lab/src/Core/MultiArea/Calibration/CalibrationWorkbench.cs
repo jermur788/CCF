@@ -19,6 +19,9 @@ internal sealed class CalibrationWorkbench
     internal const string FellReason = "Calibration Workbench: pending Fell (in-memory test mark)";
 
     private CalibrationStandBuild build;
+    // The session's progress marker at the last read. The game page on this stand changes the session through its own routes,
+    // so a different marker means the player marked, planned, felled or moved on in time since then.
+    private (int, int, int) readAt;
 
     private CalibrationWorkbench(CalibrationStandDescriptor descriptor, CandidateRuleTuning? tuning)
     {
@@ -41,6 +44,9 @@ internal sealed class CalibrationWorkbench
     /// <summary>The isolated session (tests only use it to prove isolation).</summary>
     internal MultiAreaContinuation Session => build.Session;
 
+    /// <summary>The experiment behind this session, for the game page that shows this stand.</summary>
+    internal MultiAreaExperiment Experiment => build.Experiment;
+
     internal static CalibrationWorkbench Load(CalibrationStandDescriptor descriptor, CandidateRuleTuning? tuning = null)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
@@ -48,8 +54,11 @@ internal sealed class CalibrationWorkbench
     }
 
     // The live rules are read with no tuning at all (exactly the live game's call); What-If values only when a slider moved.
-    private CalibrationEvaluation Evaluate() => CalibrationEvaluation.Read(build.Session, build.Recipe, build.ExtractionCorridors,
-        tuning: Tuning.IsLive ? null : Tuning);
+    private CalibrationEvaluation Evaluate()
+    {
+        readAt = build.Session.ProgressMarker();
+        return CalibrationEvaluation.Read(build.Session, build.Recipe, build.ExtractionCorridors, tuning: Tuning.IsLive ? null : Tuning);
+    }
 
     private CalibrationEvaluation ReadLiveRules() =>
         CalibrationEvaluation.Read(build.Session, build.Recipe, build.ExtractionCorridors);
@@ -182,6 +191,46 @@ internal sealed class CalibrationWorkbench
     }
 
     // ------------------------------------------------------------------------------------------------ changes
+
+    /// <summary>
+    /// Catches up with what was done on the game page (marks, Fell plan, felling, years) since the last read. Returns what
+    /// that changed, or null when nothing did.
+    /// </summary>
+    internal DeltaSummary? CatchUp()
+    {
+        if (build.Session.ProgressMarker() == readAt) return null;
+        var before = Current;
+        Refresh();
+        return Delta(before, Current, DescribeSince(before, Current));
+    }
+
+    // What was done between two reads, in a few words, from the marks, plan, years and living trees of both.
+    private static string DescribeSince(CalibrationEvaluation before, CalibrationEvaluation after)
+    {
+        var parts = new List<string>();
+        void Trees(string one, string many, IEnumerable<string> ids, CalibrationEvaluation named)
+        {
+            string[] list = ids.Order(StringComparer.Ordinal).ToArray();
+            if (list.Length == 1) parts.Add(string.Format(CultureInfo.InvariantCulture, one, named.Label(list[0])));
+            else if (list.Length > 1) parts.Add(string.Format(CultureInfo.InvariantCulture, many, list.Length));
+        }
+        int years = after.View.Source.EcologicalYear - before.View.Source.EcologicalYear;
+        var felled = after.View.Areas.SelectMany(a => a.Trees).Where(t => t.Death is { Cause: FellCause.Harvest } && before.IsLiving(t.TreeId))
+            .Select(t => t.TreeId).ToHashSet(StringComparer.Ordinal);
+        Trees("Felled {0}", "Felled {0} trees", felled, before);
+        if (years > 0)
+        {
+            parts.Add(F($"Moved on {years} {(years == 1 ? "year" : "years")} to Year {after.View.Source.EcologicalYear}"));
+            Trees("{0} died naturally", "{0} trees died naturally", before.Living.Keys.Where(id => !after.IsLiving(id) && !felled.Contains(id)), before);
+        }
+        Trees("Marked {0} as a Crop Tree", "Marked {0} Crop Trees", after.CropMarks.Except(before.CropMarks), after);
+        Trees("Marked {0} as a Habitat Tree", "Marked {0} Habitat Trees", after.HabitatMarks.Except(before.HabitatMarks), after);
+        Trees("Removed the Crop Tree mark on {0}", "Removed {0} Crop Tree marks", before.CropMarks.Except(after.CropMarks).Where(after.IsLiving), before);
+        Trees("Removed the Habitat Tree mark on {0}", "Removed {0} Habitat Tree marks", before.HabitatMarks.Except(after.HabitatMarks).Where(after.IsLiving), before);
+        Trees("Added {0} to the Fell plan", "Added {0} trees to the Fell plan", after.PendingFells.Except(before.PendingFells), after);
+        Trees("Took {0} out of the Fell plan", "Took {0} trees out of the Fell plan", before.PendingFells.Except(after.PendingFells).Where(after.IsLiving), before);
+        return parts.Count > 0 ? string.Join("; ", parts) : "Changed the work plan";
+    }
 
     /// <summary>
     /// Applies one in-memory change through the production commands and reports what entered or left the Crop set, the

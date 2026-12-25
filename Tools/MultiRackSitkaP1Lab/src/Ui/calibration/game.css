@@ -1,0 +1,4 @@
+/* The game page inside the Calibration Workbench: only what cannot apply to a private test stand is hidden (menus, saves,
+   lessons, the 3D walk). Everything about trees, plans and years stays exactly as the game shows it. */
+#menu-open, #start-menu, #tutorial-dock, #tutorial-prompt, #walk-rack, #walk-banner, #learn-open, #saves-open, #pane-learn,
+[data-pane-button="learn"] { display: none !important; }

@@ -63,7 +63,11 @@ internal sealed record TreeExplanation(
     bool ExplainedHabitatCandidate,
     bool ProductionHabitatCandidate,
     IReadOnlyList<CompetitorLink> CompetitorOf,
-    string CompetitorSummary);
+    string CompetitorSummary,
+    IReadOnlyList<CalibrationTopCompetitor> TopCompetitors);
+
+/// <summary>One of the five competitors the game numbers on the map for this tree, with its trunk size.</summary>
+internal sealed record CalibrationTopCompetitor(int Rank, string TreeId, string Label, double DbhCm, bool IsBigger);
 
 /// <summary>One side-by-side row of a comparison.</summary>
 internal sealed record ComparisonRow(string Metric, string A, string B);

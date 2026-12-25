@@ -18,7 +18,7 @@ internal sealed partial class PlayerApi
     private static readonly byte[] CalibrationPageHtml = MultiEmbeddedAsset("SitkaP1.Ui.calibration.calibration.html");
     private static readonly byte[] CalibrationPageCss = MultiEmbeddedAsset("SitkaP1.Ui.calibration.calibration.css");
     private static readonly string[] CalibrationModules =
-        { "api.js", "dom.js", "map.js", "inspector.js", "chat.js", "whatif.js", "main.js" };
+        { "api.js", "dom.js", "game.js", "inspector.js", "chat.js", "whatif.js", "main.js" };
 
     private CalibrationService? calibration;
 
@@ -27,7 +27,7 @@ internal sealed partial class PlayerApi
     private void AddCalibrationRoutes()
     {
         calibration = CalibrationService.FromEnvironment();
-        routes.Add("calibration", new("GET", context => WriteAssetAsync(context, CalibrationPageHtml, "text/html; charset=utf-8")));
+        routes.Add("calibration", new("GET", WriteCalibrationPageAsync));
         routes.Add("calibration/calibration.css", new("GET", context => WriteAssetAsync(context, CalibrationPageCss, "text/css; charset=utf-8")));
         foreach (string module in CalibrationModules)
         {

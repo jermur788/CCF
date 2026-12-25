@@ -4,6 +4,7 @@
 
 import { api } from './api.js';
 import { byId, el, clear } from './dom.js';
+import { treeChips } from './inspector.js';
 
 const DEBOUNCE_MS = 220;
 
@@ -14,7 +15,7 @@ let timer = null;
 let built = '';
 // stateCall is the page's shared "newest request" check (main.js): it answers null when a newer slider, stand switch,
 // mark or reset request was sent after this one.
-let handlers = { onState: () => {}, onError: () => {}, onPick: () => {}, onToggle: () => {}, stateCall: (request) => request() };
+let handlers = { onState: () => {}, onError: () => {}, onPick: () => {}, stateCall: (request) => request() };
 
 function sliderInputs() {
   return [...document.querySelectorAll('#whatif-sliders input[type="range"]')];
@@ -35,7 +36,7 @@ function rawText(input) {
 
 async function send(values) {
   const mine = ++seq;
-  byId('whatif-panel').setAttribute('data-busy', 'true');
+  byId('panel-whatif').setAttribute('data-busy', 'true');
   try {
     const state = await handlers.stateCall(() => api.tuning(values, client, mine));
     if (!state || mine !== seq || state.stale) return; // a newer request is on its way or already applied
@@ -43,7 +44,7 @@ async function send(values) {
   } catch (error) {
     if (mine === seq) handlers.onError(error);
   } finally {
-    if (mine === seq) byId('whatif-panel').removeAttribute('data-busy');
+    if (mine === seq) byId('panel-whatif').removeAttribute('data-busy');
   }
 }
 
@@ -57,8 +58,6 @@ function schedule() {
 
 export function initWhatIf(next) {
   handlers = { ...handlers, ...next };
-  // The sliders live in the inspector's What-If tab, so the map keeps its full height while they move.
-  byId('whatif-toggle').addEventListener('click', () => handlers.onToggle());
   byId('whatif-reset').addEventListener('click', () => {
     if (timer) clearTimeout(timer);
     timer = null;
@@ -95,15 +94,6 @@ function buildSliders(tuning) {
   }
 }
 
-function entryList(title, entries, cls) {
-  if (entries.length === 0) return el('p', { className: 'muted', text: title + ': none.' });
-  return el('details', { className: 'vs-list ' + cls },
-    el('summary', { text: title + ' (' + entries.length + ')' }),
-    el('ul', { className: 'list' }, entries.map((e) => el('li', null,
-      el('button', { type: 'button', className: 'link', text: e.label, onclick: () => handlers.onPick(e.treeId) }),
-      ' ' + e.set + ' — ' + e.reason))));
-}
-
 /** Draws the panel for a state payload (sliders keep the owner's position while a drag is still pending). */
 export function renderWhatIf(state) {
   const t = state.tuning;
@@ -120,11 +110,10 @@ export function renderWhatIf(state) {
       input.closest('.slider').classList.toggle('moved', s.moved);
     }
   }
-  const panel = byId('whatif-panel');
-  panel.classList.toggle('active', t.active);
   byId('whatif-reset').disabled = !t.active;
-  byId('whatif-state').textContent = t.active
-    ? t.movedTexts.length + ' value' + (t.movedTexts.length === 1 ? '' : 's') + ' moved · ' + state.vsLive.short : 'live rules';
+  const pill = byId('whatif-state');
+  pill.classList.toggle('active', t.active);
+  pill.textContent = t.active ? 'What-If rules (' + t.movedTexts.length + ' moved)' : 'Live rules';
   const sandbox = byId('sandbox-banner');
   sandbox.hidden = !t.active;
   sandbox.textContent = t.banner;
@@ -132,9 +121,9 @@ export function renderWhatIf(state) {
 
   const vs = state.vsLive;
   const summary = clear(byId('whatif-vs'));
-  summary.append(el('h3', { text: 'vs. Live Rules' }), el('p', { id: 'whatif-vs-headline', text: vs.headline }));
-  if (vs.active) {
-    summary.append(entryList('Entered under What-If (not candidates under the live rules)', vs.entries.filter((e) => e.change === 'entered'), 'vs-in'),
-      entryList('Left under What-If (candidates under the live rules)', vs.entries.filter((e) => e.change === 'left'), 'vs-out'));
-  }
+  if (!vs.active) return;
+  summary.append(el('h3', { text: 'Against the live rules' }), el('div', { className: 'chips', id: 'whatif-vs-headline' },
+    el('span', { className: 'chip', text: 'Crop candidates ' + vs.cropCandidatesLive + ' → ' + vs.cropCandidatesWhatIf }),
+    el('span', { className: 'chip', text: 'Habitat ' + vs.habitatCandidatesLive + ' → ' + vs.habitatCandidatesWhatIf })));
+  summary.append(vs.entries.length > 0 ? treeChips(vs.entries, handlers.onPick) : el('p', { className: 'muted', text: 'The same trees are suggested.' }));
 }

@@ -35,6 +35,7 @@
     <EmbeddedResource Include="calibration/calibration.html" LogicalName="SitkaP1.Ui.calibration.calibration.html" />
     <EmbeddedResource Include="calibration/calibration.css" LogicalName="SitkaP1.Ui.calibration.calibration.css" />
     <EmbeddedResource Include="calibration/*.js" LogicalName="SitkaP1.Ui.calibration.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="calibration/game.css" LogicalName="SitkaP1.Ui.calibration.game.css" />
   </ItemGroup>
 
   <ItemGroup>

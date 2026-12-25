@@ -6,7 +6,7 @@ namespace SitkaP1.Core.Calibration;
 /// Extrapolation engine.
 /// </summary>
 internal sealed record CalibrationStandBuild(MultiAreaContinuation Session, ForestMakerRecipe? Recipe,
-    IReadOnlyList<MultiAreaExtractionCorridor> ExtractionCorridors);
+    IReadOnlyList<MultiAreaExtractionCorridor> ExtractionCorridors, MultiAreaExperiment Experiment);
 
 /// <summary>
 /// One stand the workbench can load. Later stands (Scenario 2 mixed forest, 3-8 rack Woodland Builder stands, a loaded save)
@@ -76,12 +76,12 @@ internal static class ScenarioOneCalibrationStand
     private static CalibrationStandBuild Build()
     {
         var recipe = Recipe();
-        var (_, session) = ForestMakerGenerator.CreateSession(recipe, MultiAreaModelSelection.Phase2, economy: null,
+        var (generated, session) = ForestMakerGenerator.CreateSession(recipe, MultiAreaModelSelection.Phase2, economy: null,
             siteMoisture: null, deadwoodModel: NaturalProcesses.Deadwood.DeadwoodModelVersion.Disabled);
         // The live Extend preview passes the woodland's cleared extraction-rack read-out (null here: the starter strip is
         // read by the adapter itself from the genesis recipe).
         var corridors = ExtractionCorridorReadouts.For(session.GenesisRecipe?.Recipe) ?? Array.Empty<MultiAreaExtractionCorridor>();
-        return new CalibrationStandBuild(session, session.GenesisRecipe?.Recipe, corridors);
+        return new CalibrationStandBuild(session, session.GenesisRecipe?.Recipe, corridors, generated.Experiment);
     }
 }
 
@@ -104,10 +104,10 @@ internal static class ScenarioTwoCalibrationStand
 
     private static CalibrationStandBuild Build()
     {
-        var (_, session) = ForestMakerGenerator.CreateSession(WorkingMixedForestPreset.RecipeWithFeatureSwitches,
+        var (generated, session) = ForestMakerGenerator.CreateSession(WorkingMixedForestPreset.RecipeWithFeatureSwitches,
             MultiAreaModelSelection.Phase2WithEconomy, economy: EconomyOptions.Default, siteMoisture: null,
             deadwoodModel: NaturalProcesses.Deadwood.DeadwoodModelVersion.SnagDecayV1);
         var corridors = ExtractionCorridorReadouts.For(session.GenesisRecipe?.Recipe) ?? Array.Empty<MultiAreaExtractionCorridor>();
-        return new CalibrationStandBuild(session, session.GenesisRecipe?.Recipe, corridors);
+        return new CalibrationStandBuild(session, session.GenesisRecipe?.Recipe, corridors, generated.Experiment);
     }
 }

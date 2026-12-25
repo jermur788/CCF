@@ -1,5 +1,5 @@
-// Inspector panels: the gate checklist, the A-vs-B table, the Extend recipe card, the change log and the tags. All text
-// comes from the server's engine explanations; nothing is computed here.
+// The side panel: why a tree is or is not a candidate, what changed, A against B, the Extend recipe and the owner's notes. All
+// text comes from the server's engine explanations; nothing is computed here.
 
 import { el, clear, table } from './dom.js';
 
@@ -10,76 +10,61 @@ function fixed(n, digits = 1) {
   return Number.isFinite(n) ? n.toFixed(digits) : String(n);
 }
 
+// One line per check; the engine's own sentence opens under it.
 function gateList(gates) {
-  const list = el('ol', { className: 'gates' });
-  for (const g of gates) {
-    if (g.key === 'verdict') continue;
-    list.append(el('li', { className: 'gate ' + (CLASS[g.outcome] || 'info'), 'data-gate': g.key },
-      el('span', { className: 'gate-icon', 'aria-label': g.outcome, text: ICON[g.outcome] || '?' }),
-      el('span', { className: 'gate-title', text: g.title }),
-      el('span', { className: 'gate-detail', text: g.detail })));
-  }
-  return list;
+  return el('div', { className: 'gates' }, gates.filter((g) => g.key !== 'verdict' && g.outcome !== 'NotApplicable').map((g) =>
+    el('details', { className: 'gate ' + (CLASS[g.outcome] || 'info'), 'data-gate': g.key },
+      el('summary', null, el('span', { className: 'gate-icon', 'aria-label': g.outcome, text: ICON[g.outcome] || '?' }), el('span', { text: g.title })),
+      el('p', { text: g.detail }))));
 }
 
-// The tree's current marks in words (display only; the flags come from the server).
-function marksText(f) {
-  return f.isCropMark ? 'Retained Crop Tree' : f.isHabitatMark ? 'Retained Habitat Tree' : f.isPendingFell ? 'Pending Fell' : 'No marks';
+function answer(id, question, yes, reason, gates) {
+  return [el('div', { className: 'answer', id },
+    el('strong', null, question + ' ', el('span', { className: 'chip ' + (yes ? 'yes' : 'out'), text: yes ? 'Yes' : 'No' })),
+    el('p', { text: reason })),
+  el('details', { className: 'checks' }, el('summary', { text: 'Show every check' }), gateList(gates))];
 }
 
-function verdictPill(label, yes) {
-  return el('span', { className: 'pill ' + (yes ? 'yes' : 'no'), text: label });
+// Once marked, the question is no longer "would it be suggested?" but whether it stands up on its own size and shape.
+function markedCrop(e) {
+  const short = e.cropGates.filter((g) => ['form', 'vigour', 'dbh'].includes(g.key) && g.outcome === 'Fail');
+  return [el('div', { className: 'answer' + (short.length > 0 ? ' warn' : ''), id: 'crop-verdict' },
+    el('strong', { text: 'Marked as a Crop Tree' }),
+    el('p', { text: short.length === 0 ? 'It passes the base rule: stem form, crown and size.' : 'It does not pass the base rule on its own:' }),
+    short.map((g) => el('p', { text: g.detail }))),
+  el('details', { className: 'checks' }, el('summary', { text: 'Show every check' }), gateList(e.cropGates))];
+}
+
+// The five competitors the map numbers, and whether any has a thicker trunk than this tree.
+function biggerCompetitors(e) {
+  const bigger = e.topCompetitors.filter((c) => c.isBigger);
+  if (e.topCompetitors.length === 0) return null;
+  return el('div', { className: 'answer' + (bigger.length > 0 ? ' warn' : ''), id: 'bigger-competitors' },
+    el('strong', { text: bigger.length === 0 ? 'None of its main competitors is bigger'
+      : bigger.length + ' of its ' + e.topCompetitors.length + ' main competitors ' + (bigger.length === 1 ? 'is' : 'are') + ' bigger' }),
+    bigger.length > 0 ? el('div', { className: 'chips' }, bigger.map((c) => el('span', { className: 'chip', text: c.rank + ' · ' + c.label + ' · ' + fixed(c.dbhCm) + ' cm' }))) : null);
 }
 
 export function renderTreeEmpty(panel) {
-  clear(panel).append(
-    el('h2', { text: 'No tree selected' }),
-    el('p', { className: 'muted', text: 'Click a tree on the map to see every gate the engine applied to it. Shift+Click a second tree (or use Compare with…) to see why one beat the other.' }));
+  clear(panel).append(el('h2', { text: 'Click a tree on the map' }),
+    el('p', { className: 'muted', text: 'This panel says why the rules do or do not suggest it. Its size, competitors and marks are in the game’s own Tree tab.' }));
 }
 
-export function renderTree(panel, e, mode) {
+export function renderTree(panel, e, onCompare) {
   const f = e.facts;
-  clear(panel);
-  panel.append(el('h2', { id: 'inspect-title', text: f.label + ' — ' + f.rackLabel }));
-  panel.append(el('div', { className: 'verdicts' },
-    verdictPill(e.productionCropCandidate ? 'Crop candidate' : 'Not a Crop candidate', e.productionCropCandidate),
-    verdictPill(e.productionHabitatCandidate ? 'Habitat candidate' : 'Not a Habitat candidate', e.productionHabitatCandidate),
-    verdictPill(marksText(f), f.isCropMark || f.isHabitatMark || f.isPendingFell)));
-  panel.append(table('facts', [
-    ['Tree ID', f.treeId],
-    ['DBH', fixed(f.dbhCm) + ' cm (rank ' + f.dbhRank + ' of ' + f.livingCount + ')'],
-    ['Height', fixed(f.heightM) + ' m (' + Math.round(f.relativeHeight * 100) + '% of top height)'],
-    ['Crown radius', fixed(f.crownRadiusM, 2) + ' m'],
-    ['Crown class', f.crownClass],
-    ['Stem form / quality', f.stemForm + ', ' + f.qualityClass],
-    ['Species', f.speciesName],
-    ['Position', 'x ' + fixed(f.xm, 2) + ' m, z ' + fixed(f.zm, 2) + ' m'],
-  ]));
-
-  const crop = [el('h3', { text: 'Crop Tree gates' }),
-    el('div', { className: 'verdict-box', id: 'crop-verdict', text: e.cropVerdict + '. ' + e.cropReason }),
-    gateList(e.cropGates)];
-  const habitat = [el('h3', { text: 'Habitat Tree gates' }),
-    el('div', { className: 'verdict-box', id: 'habitat-verdict', text: e.habitatVerdict + '. ' + e.habitatReason }),
-    gateList(e.habitatGates)];
-  if (mode === 'habitat') {
-    panel.append(...habitat, el('details', null, el('summary', { text: 'Crop Tree gates' }), ...crop.slice(1)));
-  } else {
-    panel.append(...crop, el('details', { open: mode === 'extend' }, el('summary', { text: 'Habitat Tree gates' }), ...habitat.slice(1)));
-  }
-  panel.append(el('h3', { text: 'Competitor role' }), el('p', { text: e.competitorSummary }));
-  if (e.competitorOf.length > 0) {
-    panel.append(table('figures', e.competitorOf.map((c) => [
-      c.cropTreeLabel + (c.cropIsRetained ? ' (retained)' : ' (candidate)'),
-      fixed(c.distanceM, 1) + ' m · ' + fixed(c.sharePercent, 1) + '% · ' + c.strength + ' (rank ' + c.rank + ' of ' + c.neighbourCount + ')',
-    ])));
-  }
+  clear(panel).append(...[
+    el('h2', { id: 'inspect-title', text: f.label + ' · ' + f.speciesName }),
+    el('p', { className: 'muted', text: fixed(f.dbhCm) + ' cm DBH, number ' + f.dbhRank + ' of ' + f.livingCount + ' by size · ' + f.crownClass }),
+    biggerCompetitors(e),
+    ...(f.isCropMark ? markedCrop(e) : answer('crop-verdict', 'Crop candidate?', e.productionCropCandidate, e.cropReason, e.cropGates)),
+    ...answer('habitat-verdict', 'Habitat candidate?', e.productionHabitatCandidate, e.habitatReason, e.habitatGates),
+    el('div', { className: 'row' }, el('button', { type: 'button', className: 'btn btn-small', id: 'compare-with', text: 'Compare with another tree…', onclick: onCompare })),
+  ].filter(Boolean));
 }
 
 export function renderCompareEmpty(panel) {
-  clear(panel).append(
-    el('h2', { text: 'Compare two trees' }),
-    el('p', { className: 'muted', text: 'Select a tree, then Shift+Click another (or press Compare with… and click it). The engine’s own rules decide which one wins and why.' }));
+  clear(panel).append(el('h2', { text: 'Compare two trees' }),
+    el('p', { className: 'muted', text: 'Click a tree, press “Compare with another tree…” in the Why tab, then click the second tree.' }));
 }
 
 export function renderCompare(panel, c) {
@@ -89,7 +74,7 @@ export function renderCompare(panel, c) {
   for (const v of [c.crop, c.habitat]) {
     const winner = v.winnerTreeId === c.a.facts.treeId ? c.a.facts.label
       : v.winnerTreeId === c.b.facts.treeId ? c.b.facts.label : 'No winner';
-    panel.append(el('div', { className: 'verdict-box', 'data-mode': v.mode },
+    panel.append(el('div', { className: 'answer', 'data-mode': v.mode },
       el('strong', { text: v.mode + ': ' + winner + (v.winnerTreeId ? ' (deciding: ' : ' (main difference: ') + v.decidingKey + ')' }), el('br'), v.summary));
   }
   panel.append(table('compare-table', c.rows.map((r) => [r.metric, r.a, r.b]), ['', c.a.facts.label, c.b.facts.label]));
@@ -99,7 +84,7 @@ export function renderExtend(panel, x, extendNote) {
   clear(panel);
   panel.append(el('h2', { text: 'Extend Treatment: ' + x.sourceLabel + ' → ' + x.targetLabel }));
   if (extendNote) panel.append(el('p', { className: 'muted', id: 'extend-whatif-note', text: extendNote }));
-  panel.append(el('div', { className: 'verdict-box', id: 'extend-status', text: x.status + '. ' + x.statusMessage }));
+  panel.append(el('div', { className: 'answer', id: 'extend-status', text: x.status + '. ' + x.statusMessage }));
   if (x.pattern.length > 0) {
     panel.append(el('h3', { text: 'Recipe read from ' + x.sourceLabel }), table('figures', x.pattern.map((r) => [r.metric, r.source])));
   }
@@ -114,47 +99,62 @@ export function renderExtend(panel, x, extendNote) {
   if (x.summary.length > 0) panel.append(el('h3', { text: 'Summary' }), table('figures', x.summary.map((r) => [r.metric, r.source])));
 }
 
-export function deltaLines(delta) {
-  return delta.entries.map((d) => d.set + ' ' + d.change.toLowerCase() + ': ' + d.label + ' — ' + d.reason);
+const signed = (d) => d.cropCandidatesBefore + ' → ' + d.cropCandidatesAfter;
+
+// Always in view above the tabs: what was just done and the two counts, nothing to read through.
+export function renderLatest(box, latest, onOpen) {
+  clear(box);
+  box.hidden = !latest;
+  if (!latest) return;
+  box.append(el('strong', { text: latest.action }), el('div', { className: 'chips' },
+    el('span', { className: 'chip', text: 'Crop candidates ' + signed(latest) }),
+    el('span', { className: 'chip', text: 'Habitat ' + latest.habitatCandidatesBefore + ' → ' + latest.habitatCandidatesAfter }),
+    latest.entries.length > 0 ? el('button', { type: 'button', className: 'chip', text: 'See which trees', onclick: onOpen }) : null));
 }
 
-export function renderLog(panel, log, latest) {
-  clear(panel);
-  panel.append(el('h2', { text: 'What just changed' }));
-  if (!latest) panel.append(el('p', { className: 'muted', text: 'No change yet. Mark, fell or clear a tree to see what enters or leaves each set.' }));
-  else {
-    panel.append(el('div', { className: 'verdict-box', id: 'log-latest', text: latest.headline }));
-    panel.append(el('p', { className: 'muted', id: 'log-rules', text: 'Read under: ' + latest.rules }));
-    panel.append(table('figures', [
-      ['Crop candidates', latest.cropCandidatesBefore + ' → ' + latest.cropCandidatesAfter],
-      ['Habitat candidates', latest.habitatCandidatesBefore + ' → ' + latest.habitatCandidatesAfter],
-      ['Extend preview', latest.extendStatusBefore + ' → ' + latest.extendStatusAfter],
-    ]));
-    const lines = deltaLines(latest);
-    panel.append(el('ul', { className: 'list' }, lines.length > 0 ? lines.map((t) => el('li', { text: t })) : el('li', { text: 'No candidate entered or left.' })));
-  }
-  if (log.length > 0) {
-    panel.append(el('h3', { text: 'History (newest first)' }));
-    for (const entry of log) {
-      panel.append(el('div', { className: 'log-entry' },
-        el('strong', { text: entry.number + '. ' + entry.action }), el('br'), entry.headline));
+// Trees as chips, grouped by what happened to them; a chip shows its reason and the tree on the map.
+export function treeChips(entries, onPick) {
+  const why = el('p', { className: 'muted chip-reason' });
+  const box = el('div', { className: 'tree-chips' });
+  for (const set of [...new Set(entries.map((e) => e.set))]) {
+    for (const [change, word, cls] of [['entered', 'New', 'in'], ['left', 'Gone', 'out']]) {
+      const group = entries.filter((e) => e.set === set && e.change === change);
+      if (group.length === 0) continue;
+      box.append(el('h3', { text: set + ': ' + word.toLowerCase() + ' (' + group.length + ')' }), el('div', { className: 'chips' }, group.map((e) =>
+        el('button', { type: 'button', className: 'chip ' + cls, 'data-tree': e.treeId, 'aria-pressed': 'false', text: e.label, onclick: (event) => {
+          for (const chip of box.querySelectorAll('button.chip')) chip.setAttribute('aria-pressed', String(chip === event.currentTarget));
+          why.textContent = e.label + ': ' + e.reason;
+          onPick(e.treeId);
+        } }))));
     }
   }
+  box.append(why);
+  return box;
 }
 
-export function renderTags(panel, tags, onRemove) {
+export function renderLog(panel, log, latest, onPick) {
   clear(panel);
-  panel.append(el('h2', { text: 'Owner tags and notes' }));
-  panel.append(el('p', { className: 'muted', text: 'Tags record where you disagree with the engine. They are saved in the casebook and sent to the chat as data.' }));
-  if (tags.length === 0) {
-    panel.append(el('p', { className: 'muted', id: 'tags-empty', text: 'No tags yet.' }));
+  if (log.length === 0) {
+    panel.append(el('h2', { text: 'Nothing changed yet' }), el('p', { className: 'muted', text: 'Mark or fell trees, or move on in time, on the map. The candidates that come and go are listed here.' }));
     return;
   }
-  const list = el('div', { id: 'tags-list' });
+  if (latest) {
+    panel.append(el('h2', { text: latest.action }));
+    panel.append(latest.entries.length > 0 ? treeChips(latest.entries, onPick) : el('p', { className: 'muted', text: 'No candidate came or went.' }));
+  }
+  panel.append(el('h3', { text: 'Everything so far' }));
+  for (const entry of log) {
+    panel.append(el('div', { className: 'history' }, entry.action,
+      el('div', { className: 'muted', text: 'Crop ' + entry.cropCandidatesBefore + ' → ' + entry.cropCandidatesAfter + ' · Habitat ' + entry.habitatCandidatesBefore + ' → ' + entry.habitatCandidatesAfter })));
+  }
+}
+
+export function renderTags(list, tags, onRemove) {
+  clear(list);
+  if (tags.length === 0) list.append(el('p', { className: 'muted', id: 'tags-empty', text: 'No notes yet. They are saved with the casebook.' }));
   for (const t of tags) {
     list.append(el('div', { className: 'tag-entry' },
-      el('span', null, el('strong', { text: '#' + t.number + ' ' + t.label + ': ' + t.tagText }), t.note ? ' — ' + t.note : ''),
-      el('button', { type: 'button', className: 'btn btn-small', text: 'Remove', 'aria-label': 'Remove tag ' + t.number, onclick: () => onRemove(t.number) })));
+      el('span', null, el('strong', { text: t.label + ': ' + t.tagText }), t.note ? ' — ' + t.note : ''),
+      el('button', { type: 'button', className: 'btn btn-small', text: 'Remove', 'aria-label': 'Remove note ' + t.number, onclick: () => onRemove(t.number) })));
   }
-  panel.append(list);
 }

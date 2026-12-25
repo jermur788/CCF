@@ -1,7 +1,5 @@
 // DOM helpers for the Calibration Workbench. Every string is written with textContent, never as HTML.
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
 export function byId(id) {
   const node = document.getElementById(id);
   if (!node) throw new Error('missing element #' + id);
@@ -18,19 +16,6 @@ export function el(tag, props, ...children) {
       else if (key === 'text') node.textContent = String(value);
       else if (key.startsWith('on') && typeof value === 'function') node.addEventListener(key.slice(2), value);
       else node.setAttribute(key, value === true ? '' : String(value));
-    }
-  }
-  append(node, children);
-  return node;
-}
-
-export function svg(tag, attrs, ...children) {
-  const node = document.createElementNS(SVG_NS, tag);
-  if (attrs) {
-    for (const [key, value] of Object.entries(attrs)) {
-      if (value === undefined || value === null) continue;
-      if (key === 'text') node.textContent = String(value);
-      else node.setAttribute(key, String(value));
     }
   }
   append(node, children);

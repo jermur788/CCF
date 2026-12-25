@@ -209,6 +209,31 @@ internal static class CalibrationTests
             foreach (var line in x.Proposals) T.True(line.Reason.Length > 20, "every proposal line has a reason");
         });
 
+        T.Add("Catch-up: marks, felling and years done straight on the session (the game page) are reported once each", () =>
+        {
+            var wb = CalibrationWorkbench.Load(ScenarioOneCalibrationStand.Descriptor);
+            var c = wb.Session;
+            MultiAreaFence Fence() { var v = c.ReadView(); return new(v.SessionId, v.Source, v.PlanStateRevision); }
+            T.True(wb.CatchUp() is null, "nothing to report on a fresh stand");
+            c.MarkCrop(Fence(), "MA-A", R1_85);
+            T.Eq("Marked R1-85 as a Crop Tree", wb.CatchUp()!.Action, "mark");
+            T.True(wb.CatchUp() is null, "the mark is reported once");
+            var e = wb.ExplainTree(R1_85);
+            var five = PlayerCompetitionDiagnostics.Measure(MultiAreaProjection.Of(c.ReadView(), c.ReadView().Areas[0]), R1_85).TopFive;
+            T.Eq(string.Join(",", five.Select(x => x.TreeId)), string.Join(",", e.TopCompetitors.Select(x => x.TreeId)), "the game's numbered five");
+            T.True(e.TopCompetitors.All(x => x.IsBigger == x.DbhCm > e.Facts.DbhCm), "bigger flag");
+            c.AddPending(Fence(), "MA-A", five[0].TreeId, "test");
+            wb.CatchUp();
+            var v = c.Approve(Fence()).View;
+            T.True(c.Execute(Fence(), v.Approved!.PlanId, v.Approved.ExecutionKey).RefusalCode is null, "felled");
+            T.True(wb.CatchUp()!.Action.StartsWith("Felled R1-", StringComparison.Ordinal), "felling");
+            T.Eq(245, wb.Snapshot().LivingCount, "one stem fewer");
+            for (int y = 0; y < 4; y++) c.Advance(Fence(), consentToCancelWork: true);
+            T.True(wb.CatchUp()!.Action.StartsWith("Moved on 4 years to Year 4", StringComparison.Ordinal), "years");
+            var live = LiveCandidates(c.ReadView());
+            T.Eq(live.Trees.Count(r => r.IsCropCandidate), wb.Snapshot().CropCandidateCount, "Year 4 candidates equal the live game's");
+        });
+
         T.Add("Isolation: two workbenches never share a session; Reset rebuilds the fresh stand", () =>
         {
             var a = CalibrationWorkbench.Load(ScenarioOneCalibrationStand.Descriptor);
@@ -253,7 +278,7 @@ internal static class CalibrationTests
             {
                 var experiment = MultiAreaGenerator.Generate();
                 return new CalibrationStandBuild(new MultiAreaContinuation(experiment, MultiAreaModelSelection.Phase2), null,
-                    Array.Empty<MultiAreaExtractionCorridor>());
+                    Array.Empty<MultiAreaExtractionCorridor>(), experiment);
             });
             var two = new CalibrationStandCatalog(new[] { ScenarioOneCalibrationStand.Descriptor, other });
             var wb = CalibrationWorkbench.Load(two.Find("test-ma1")!);

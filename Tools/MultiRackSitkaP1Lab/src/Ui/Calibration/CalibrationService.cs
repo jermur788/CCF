@@ -86,6 +86,10 @@ internal sealed class CalibrationService
     // from the same page is ignored (the current state is returned, marked stale), so out-of-order replies never win.
     private string? tuningClient;
     private long tuningSeq;
+    // The game page shown on this stand (PlayerApi.CalibrationGame.cs): told whenever the stand is rebuilt. The candidate
+    // rules it must use are published without the lock, because it reads them while holding its own.
+    private Action<CalibrationWorkbench>? standReplaced;
+    private volatile CandidateRuleTuning gameTuning = CandidateRuleTuning.Live;
 
     internal CalibrationService(ICalibrationStandCatalog catalog, IReadOnlyList<ICalibrationChatProvider> providers,
         CalibrationSecrets secrets, CalibrationCasebook casebook)
@@ -139,6 +143,19 @@ internal sealed class CalibrationService
         Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttp &&
         IPAddress.TryParse(uri.Host, out var ip) && IPAddress.IsLoopback(ip) ? uri : null;
 
+    /// <summary>The What-If values the game page's candidate rings must use, or null for the live rules.</summary>
+    internal CandidateRuleTuning? GameTuning => gameTuning.IsLive ? null : gameTuning;
+
+    /// <summary>Hands the current stand to the game page now, and again every time it is rebuilt.</summary>
+    internal void AttachGame(Action<CalibrationWorkbench> onStand)
+    {
+        lock (sync)
+        {
+            onStand(Workbench());
+            standReplaced = onStand;
+        }
+    }
+
     // ------------------------------------------------------------------------------------------------ stand
 
     internal IReadOnlyList<CalibrationStandInfo> Stands()
@@ -160,6 +177,7 @@ internal sealed class CalibrationService
                 ?? throw new P1Refusal("CalibrationUnknownStand", "choose one of the listed calibration stands");
             bool sameStand = workbench?.Descriptor.Id == descriptor.Id;
             workbench = CalibrationWorkbench.Load(descriptor, workbench?.Tuning);
+            standReplaced?.Invoke(workbench);
             if (!sameStand)
             {
                 tags.Clear();
@@ -197,6 +215,7 @@ internal sealed class CalibrationService
             }
             if (tuning.Equals(wb.Tuning)) return StateLocked();
             var vs = wb.SetTuning(tuning);
+            gameTuning = wb.Tuning;
             latest = null;
             string action = tuning.IsLive ? "Reset to Live Rules" : "What-If rules: " + string.Join("; ", vs.MovedTexts);
             string headline = vs.Active ? vs.Headline : F($"Back on the live rules: Crop candidates {vs.CropCandidatesLive}, Habitat candidates {vs.HabitatCandidatesLive}.");
@@ -235,12 +254,9 @@ internal sealed class CalibrationService
             if (kind != CalibrationMutationKind.Reset && string.IsNullOrEmpty(treeId))
                 throw new P1Refusal("CalibrationTreeRequired", "choose a tree first");
             var delta = wb.EvaluateWithDelta(new CalibrationMutation(kind, kind == CalibrationMutationKind.Reset ? null : treeId));
-            latest = delta;
-            log.Insert(0, new CalibrationLogEntry(nextLog++, delta.Action, delta.Headline, delta.CropCandidatesBefore,
-                delta.CropCandidatesAfter, delta.HabitatCandidatesBefore, delta.HabitatCandidatesAfter, delta.ExtendStatusBefore,
-                delta.ExtendStatusAfter, delta.Entries.Count));
-            if (log.Count > MaxLog) log.RemoveRange(MaxLog, log.Count - MaxLog);
+            Record(delta);
             if (kind != CalibrationMutationKind.Reset) selected = wb.Current.Resolve(treeId!);
+            else standReplaced?.Invoke(wb);
             return (delta, StateLocked());
         }
     }
@@ -502,7 +518,17 @@ internal sealed class CalibrationService
     private CalibrationWorkbench Workbench()
     {
         workbench ??= CalibrationWorkbench.Load(catalog.Stands[0]);
+        if (workbench.CatchUp() is { } delta) Record(delta);
         return workbench;
+    }
+
+    private void Record(DeltaSummary delta)
+    {
+        latest = delta;
+        log.Insert(0, new CalibrationLogEntry(nextLog++, delta.Action, delta.Headline, delta.CropCandidatesBefore,
+            delta.CropCandidatesAfter, delta.HabitatCandidatesBefore, delta.HabitatCandidatesAfter, delta.ExtendStatusBefore,
+            delta.ExtendStatusAfter, delta.Entries.Count));
+        if (log.Count > MaxLog) log.RemoveRange(MaxLog, log.Count - MaxLog);
     }
 
     private CalibrationStatePayload StateLocked()

@@ -25,7 +25,9 @@ internal static class CalibrationExplainer
         var habitat = ExplainHabitat(eval, id);
         var (links, summary) = CompetitorRole(eval, id);
         return new TreeExplanation(facts, crop.Gates, crop.Verdict, crop.Reason, crop.Explained, crop.Production,
-            habitat.Gates, habitat.Verdict, habitat.Reason, habitat.Explained, habitat.Production, links, summary);
+            habitat.Gates, habitat.Verdict, habitat.Reason, habitat.Explained, habitat.Production, links, summary,
+            Array.AsReadOnly(eval.Competition(id).TopFive.Select((c, i) => new CalibrationTopCompetitor(i + 1, c.TreeId,
+                eval.Label(c.TreeId), c.DbhCm, c.DbhCm > facts.DbhCm)).ToArray()));
     }
 
     // ------------------------------------------------------------------------------------------------ facts

@@ -326,7 +326,8 @@ internal sealed partial class PlayerApi
         AddExtractionRackRoutes();
         routes.Add("api/multi/scenario-two", new("GET", ReadScenarioTwoAsync)); // Scenario 2 metadata and ground (MultiApi.ScenarioTwo.cs).
         AddUnityBridgeRoutes(); // Keep last so the lease covers every registered POST, including single-area commands.
-        AddCalibrationRoutes(); // After the lease wrapper on purpose: the Calibration Workbench never writes the player session.
+        if (calibrationGameOf is not null) KeepCalibrationGameRoutes();
+        else AddCalibrationRoutes(); // After the lease wrapper on purpose: the Calibration Workbench never writes the player session.
     }
 
     private static MultiAreaCommandResult RefusableMulti(MultiSessionState state, Func<MultiAreaCommandResult> command)
