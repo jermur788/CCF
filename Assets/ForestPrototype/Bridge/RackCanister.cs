@@ -6,8 +6,8 @@ using Object = UnityEngine.Object;
 // it has no collider, casts no shadow and never takes an aim. HeldTool.shader
 // draws it in front of any trunk the player walks up to.
 //
-// The can hangs from an empty pivot named SprayHandAnchor, a child of the camera, so a
-// hand model can be added later without touching this placement code. Its axes:
+// The can and optional hand are siblings under SprayHandAnchor on the camera.
+// Each prefab matches the mesh axes inside an identity root. The anchor axes are:
 //   origin  the can model's own origin; the spray hole is at Nozzle, (0, 0.13, 0.043) m from it;
 //   +Y      up the can, towards the nozzle;
 //   +Z      the way the spray hole faces (the nozzle is the can's furthest +Z point), aimed
@@ -46,7 +46,9 @@ internal sealed class RackCanister
         "CropTree" => new Color(.08f, .52f, 1f), "HabitatTree" => new Color(.97f, .96f, .90f), _ => new Color(1f, .36f, .035f)
     };
 
-    public RackCanister()
+    public RackCanister() : this(Resources.Load<GameObject>("HeroTools/SprayHand")) { }
+
+    internal RackCanister(GameObject hand)
     {
         anchor.transform.SetParent(eye.transform, false);
         can = Object.Instantiate(Resources.Load<GameObject>("HeroTools/SprayCanister"), anchor.transform, false);
@@ -54,6 +56,7 @@ internal sealed class RackCanister
         can.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
         shell = can.GetComponentInChildren<MeshRenderer>();
         shell.shadowCastingMode = ShadowCastingMode.Off;
+        if (hand) Object.Instantiate(hand, anchor.transform, false);
 
         var nozzle = new GameObject("Paint mist");
         nozzle.transform.SetParent(can.transform, false);

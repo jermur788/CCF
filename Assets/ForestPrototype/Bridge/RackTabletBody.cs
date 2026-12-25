@@ -6,16 +6,22 @@ using UnityEngine.UIElements;
 // card on the right: `guideLeft` is that card's left edge as a fraction of the window width.
 internal readonly struct TabletDock
 {
-    public const float Left = .02f;
     // The gap kept before the guide card, and the narrowest the tablet becomes beside a wide guide.
     public const float GuideGap = .015f, Narrowest = .25f;
-    public readonly float Right, Height, DepthOffset;
+    public readonly float Left, Right, Height, DepthOffset;
 
     public TabletDock(TabletHold hold, bool expanded, float guideLeft = 1)
     {
         bool portrait = hold == TabletHold.Portrait;
-        float right = portrait ? (expanded ? .42f : .36f) : (expanded ? .74f : .47f);
+        float right = expanded ? (portrait ? .62f : .95f) : .47f;
         Right = Mathf.Max(Narrowest, Mathf.Min(right, guideLeft - GuideGap));
+        // Move right first. When the guide or the aim limits travel, give up at most
+        // 11.2% of the old span for the grip, preserving the narrowest dock.
+        float oldRight = portrait ? (expanded ? .42f : .36f) : (expanded ? .74f : .47f);
+        float oldWidth = Mathf.Min(oldRight, Right) - .02f;
+        float minWidth = Mathf.Max(Narrowest - .02f, oldWidth * .888f);
+        float gripSpace = portrait ? (expanded ? .22f : .165f) : (expanded ? .25f : .072f);
+        Left = Mathf.Min(gripSpace, Right - minWidth);
         Height = expanded ? .86f : .78f;
         DepthOffset = hold == TabletHold.Towards ? .11f : hold == TabletHold.Away ? -.11f : 0;
     }
@@ -25,8 +31,8 @@ internal readonly struct TabletDock
 // part. No physics layer or collider is needed. A pointer is read from the actual
 // plane of the glass.
 //
-// The tablet hangs from an empty pivot named TabletHandAnchor, a child of the camera, so a
-// hand model can be added later without touching this placement code. Its axes:
+// The tablet and optional hand are siblings under TabletHandAnchor on the camera.
+// Each prefab matches the mesh axes inside an identity root. The anchor axes are:
 //   origin  the centre of the case;
 //   +X      along the case's long edge, to the player's right when held straight;
 //   +Y      along the short edge, towards the top of the case;
@@ -35,12 +41,13 @@ internal readonly struct TabletDock
 //           scale shrinks it to fit the chosen hold, so a hand modelled at real size beside a
 //           0.27 m case and parented here stays in proportion.
 // The upright hold turns the anchor a quarter turn about +Z. The tablet model sits at the
-// anchor with an identity local pose.
+// anchor with an identity local pose. The grip counter-rotates to stay on the left.
 internal sealed class RackTabletBody
 {
     internal const string AnchorName = "TabletHandAnchor";
     // The delivered case and its 16:10 glass, in metres.
     internal static readonly Vector2 Case = new(.27f, .185f), Glass = new(.216f, .135f);
+    const float HalfThickness = .009f;  // Includes the rubber bumpers.
     const float GlassDepth = .0062f;  // The glass sits this far in front of the case centre.
     // Panel units along the glass. Text sizes in WalkOverlays.uss are in these.
     internal const int LongSide = 800, ShortSide = 500;
@@ -49,6 +56,7 @@ internal sealed class RackTabletBody
     readonly Camera eye = Camera.main;
     readonly GameObject anchor = new(AnchorName);
     readonly GameObject body;
+    readonly Transform grip;
     readonly Material display;
     readonly PanelSettings panel = ScriptableObject.CreateInstance<PanelSettings>();
     readonly GameObject surface = new("Tablet display");
@@ -58,13 +66,16 @@ internal sealed class RackTabletBody
     float rise;
     public VisualElement Root => document.rootVisualElement;
 
-    public RackTabletBody()
+    public RackTabletBody() : this(Resources.Load<GameObject>("HeroTools/TabletHand")) { }
+
+    internal RackTabletBody(GameObject hand)
     {
         anchor.transform.SetParent(eye.transform, false);
         body = Object.Instantiate(Resources.Load<GameObject>("HeroTools/FieldTablet"), anchor.transform, false);
         body.name = "Field tablet";
         body.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
         body.transform.localScale = Vector3.one;
+        if (hand) grip = Object.Instantiate(hand, anchor.transform, false).transform;
         var glass = body.transform.Find("TabletScreen").GetComponent<MeshRenderer>();
         display = new Material(glass.sharedMaterial);
         glass.sharedMaterial = display;
@@ -93,6 +104,16 @@ internal sealed class RackTabletBody
     public void Present(TabletHold hold, bool expanded, float guideLeft = 1)
     {
         bool portrait = hold == TabletHold.Portrait;
+        if (grip)
+        {
+            // Keep the lower left corner under the palm as the case turns. The
+            // rear shell needs 0.15 mm of depth adjustment along the new edge.
+            float inset = (Case.x - Case.y) / 2;
+            if (portrait)
+                grip.SetLocalPositionAndRotation(new Vector3(-inset, -inset, .00015f), Quaternion.Euler(0, 0, -90));
+            else
+                grip.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+        }
         anchor.SetActive(true);
         Root.style.display = DisplayStyle.Flex;
         Root.EnableInClassList("portrait", portrait);
@@ -104,8 +125,18 @@ internal sealed class RackTabletBody
         // centred mesh after translating it would skew the off-axis face.
         Vector3 Edge(float x, float offset) =>
             eye.ViewportToWorldPoint(new Vector3(x, .5f, depth * (1 + offset)));
-        var left = Edge(TabletDock.Left, -dock.DepthOffset);
-        var across = Edge(dock.Right, dock.DepthOffset) - left;
+        // Keep the fitted span. Leave a walking sightline beside the upright case,
+        // and keep the landscape map near its position with a notification showing.
+        // Shift both ends before projecting so the tilt still fits the guide.
+        float shift = 0;
+        if (expanded)
+        {
+            float excess = portrait ? dock.Left - .145f : (dock.Left + dock.Right) / 2 - .405f;
+            shift = Mathf.Max(0, excess);
+        }
+        float right = dock.Right - shift;
+        var left = Edge(dock.Left - shift, -dock.DepthOffset);
+        var across = Edge(right, dock.DepthOffset) - left;
         var up = eye.transform.up;
         float viewHeight = 2 * depth * Mathf.Tan(eye.fieldOfView * Mathf.Deg2Rad / 2);
         Vector2 size = portrait ? new Vector2(Case.y, Case.x) : Case;
@@ -113,8 +144,17 @@ internal sealed class RackTabletBody
         float scale = Mathf.Min(across.magnitude / size.x,
             viewHeight * (1 - Mathf.Abs(dock.DepthOffset)) * dock.Height / size.y);
         var middle = left + across.normalized * (scale * size.x / 2);
+        var forward = Vector3.Cross(across.normalized, up);
+        // The dock is measured halfway through the case. Slide left just enough
+        // to keep both faces of the right bumper behind the same sight line.
+        var rim = middle + across.normalized * (scale * size.x / 2);
+        float slope = (right - .5f) * viewHeight * eye.aspect / depth;
+        var normal = eye.transform.right - slope * eye.transform.forward;
+        float overhang = Vector3.Dot(rim - eye.transform.position, normal)
+            + Mathf.Abs(Vector3.Dot(forward, normal)) * scale * HalfThickness;
+        middle -= eye.transform.right * Mathf.Max(0, overhang);
         anchor.transform.SetPositionAndRotation(middle - up * (lift * viewHeight),
-            Quaternion.LookRotation(Vector3.Cross(across, up), up) * Quaternion.Euler(0, 0, portrait ? 90 : 0));
+            Quaternion.LookRotation(forward, up) * Quaternion.Euler(0, 0, portrait ? 90 : 0));
         anchor.transform.localScale = Vector3.one * scale;
         float pixels = Glass.x * scale / viewHeight * Screen.height;
         GlassPixels = portrait ? new Vector2(pixels * Glass.y / Glass.x, pixels) : new Vector2(pixels, pixels * Glass.y / Glass.x);
