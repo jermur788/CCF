@@ -346,7 +346,9 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       const shown = diag().management.candidates.crop;
       return shown.length && shown.every(t => store.treeIn(store.state.areaId, t.treeId).zm >= 20);
     });
-    assert.match(await text(), /1 of 4/);
+    // Sub-Job 2B 20261225: a plain count, no target. The finish button is the player's from the start.
+    assert.match(await text(), /In this half: 1 Crop Tree, 1 with a rival to fell\./);
+    assert.ok(await page.locator('#tutorial-half-done').isEnabled());
     await shot('04-half');
     async function markHalf(second, count, propose) {
       for (let i = 0; i < count; i++) {
@@ -360,7 +362,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
           const rival = retained.rivalsOf[crop.treeId].find(r => retained.trees.some(t => t.treeId === r.treeId && free(t)));
           assert.ok(rival);
           const progress = await propose(rival.treeId, 'PendingFell', crop.treeId);
-          assert.equal(progress.complete, i === count - 1);
+          assert.equal(progress.complete, true, 'the 3D objective asks for the smallest number, one of each');
         } else {
           await page.locator('#quick-id').fill('R1-' + Number(crop.treeId.slice(-4)));
           await page.locator('#quick-id').press('Enter');
@@ -401,7 +403,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     if (live) {
       await click('#walk-rack');
       const { leaseId, snapshot, propose } = await launch(1, 'replicate');
-      const targets = { CropTree: 4, PendingFell: 4 };
+      const targets = { CropTree: 1, PendingFell: 1 };
       assert.deepEqual(snapshot.objective.completeAt, targets);
       assert.deepEqual(snapshot.objective.targets, targets);
       assert.equal(snapshot.trees.filter(t => t.cropTree && t.zM >= 20).length, 4);
@@ -412,11 +414,16 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     } else {
       assert.match(await text(), /second half of Rack 1 in 2.5D/);
       await markHalf(true, 4);
+      await click('#tutorial-half-done'); // the toast sums up the half when the player ends it
     }
     await returnToast(page, live ? '8 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.'
       : '8 draft marks added in 2.5D to Rack 1. Nothing was approved or felled.');
     await shot('toast');
     await toastGone(page);
+    if (live) {
+      await step('walk-mark'); // back from 3D, the second half stays open until the player ends it
+      await click('#tutorial-half-done');
+    }
     // The overhead scan is a read card of its own between marking and the draft review.
     await step('overhead-scan');
     await click('#tutorial-continue');
@@ -445,20 +452,25 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     await fit('draft');
     await shot('draft');
     await click('#tutorial-continue');
+    // Sub-Job 2B 20261225: Rack 2's Habitat Tree is its own card. Extend then has none left to propose and needs no inspection.
+    // (The inspection route is still played by tests/s1-tutorial-pacing-20261225/drive-pacing.mjs, as an older save.)
+    await step('rack2-habitat');
+    await click('#tutorial-find-example');
+    await centred('R2-13');
+    assert.match(await page.locator('#pane-tree').innerText(), /Forked stem/);
+    await shot('rack2-habitat');
+    await click('#habitat-button');
     await step('rack2-thinning');
     assert.ok(snapshots > 0);
     const draft = await view();
     await click('#extend-tab');
-    await page.locator('[data-inspect-proposal]').waitFor();
-    assert.match(await page.locator('.extend-habitat-reason').first().textContent(), /R2-13 · Forked stem/);
-    assert.ok(await page.locator('#extend-accept').isDisabled());
-    await click('[data-inspect-proposal]');
-    await centred('R2-13');
+    await page.locator('#extend-accept:enabled').waitFor();
+    assert.equal(await page.locator('[data-inspect-proposal]').count(), 0);
     const rings = await page.evaluate(() => diag().management.extendPreview);
-    assert.deepEqual(rings.habitat.map(t => t.treeId), [await id('R2-13')]);
+    assert.deepEqual(rings.habitat.map(t => t.treeId), []);
     assert.ok(rings.crop.length > 0);
     assert.deepEqual((await view()).pending, draft.pending);
-    console.log(name, rings.crop.length, 'Crop proposals, R2-13 Forked stem preview centred, draft intact');
+    console.log(name, rings.crop.length, 'Crop proposals, R2-13 protected on its own card, draft intact');
     await shot('06-extend');
     await click('#extend-accept');
     await step('thinning-execute');
@@ -492,24 +504,24 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     await click('#advance-more');
     await click('#skip-review');
     await click('#skip-confirm');
-    await step('historyOpen');
+    // The first review is the Review Snapshot only. History stays there for a player who opens it, with no tutorial tip.
+    await step('growthResponse');
     assert.equal((await view()).source.ecologicalYear, 4);
+    assert.equal(await page.locator('#side').getAttribute('data-pane'), 'history', 'the Results pane is open');
+    assert.ok(await page.locator('#year-heading').isVisible());
+    assert.doesNotMatch(await text(), /History|Then vs/);
     await shot('year-4');
     await click('#history-open');
     await page.locator('#history-then-now').waitFor();
-    // The History card is a read card: opening History shows its tip in the drawer and leaves the card open until Continue.
-    await page.locator('#history-tutorial-tip').waitFor();
-    assert.match(await page.locator('#history-tutorial-tip').textContent(), /first Crop Tree in Then vs\. Now/);
-    await step('historyOpen');
+    assert.ok(await page.locator('#history-tutorial-tip').isHidden());
     assert.match(await page.locator('#history-then-now').textContent(), /R1-99/);
     const years = await page.locator('#history-then-now tbody tr:first-child td').allTextContents();
     assert.deepEqual(years, ['0', '4']);
     await page.locator('#history-then-now').scrollIntoViewIfNeeded();
     await fit('history');
     await shot('history');
-    await click('#tutorial-continue');
-    await step('growthResponse');
     await click('#history-close');
+    await step('growthResponse');
     await click('#tutorial-continue');
     await page.locator('[data-tutorial-state="complete"]').waitFor();
     await fit('complete');

@@ -1,5 +1,5 @@
-// Scenario 1 final behaviour fixes (2026-12-22): retain-only quick marks on both Rack 1 marking steps, and the Stage 1
-// History card restored across a reload and across a fresh server plus Load.
+// Scenario 1 final behaviour fixes (2026-12-22): retain-only quick marks on both Rack 1 marking steps, and the Stage 1 first
+// review card (the History card until 2026-12-25) restored across a reload and across a fresh server plus Load.
 //
 // Real parts: the Release UI server (started by the launcher's Children.StartServerAsync through the test-only LauncherHost
 // from tests/s1-save-continuity), the /multi page in headless Chromium, the launcher's Preferences.Bootstrap / Store for the
@@ -307,13 +307,16 @@ export async function run(output, width = 1280, height = 720) {
     return kept;
   }
 
-  async function historyCardState() {
+  // The first review (Sub-Job 2B 20261225): the Review Snapshot in the Results pane, and no word about History.
+  async function firstReviewState() {
     return page.evaluate(() => ({
       step: document.querySelector('[data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') ?? null,
       continueShown: Boolean(document.querySelector('#tutorial-continue')),
+      card: document.querySelector('#learn-step').textContent,
+      snapshotShown: document.querySelector('#pane-history').checkVisibility() && document.querySelector('#year-heading').checkVisibility(),
       tipShown: !document.querySelector('#history-tutorial-tip').hidden,
-      tip: document.querySelector('#history-tutorial-tip').textContent,
       historyOpen: window.store.state.historyOpen,
+      historyCue: document.querySelector('#history-open').classList.contains('tutorial-spotlight'),
     }));
   }
 
@@ -368,9 +371,9 @@ export async function run(output, width = 1280, height = 720) {
       await retainWithC(crop);
       await addOneRival(crop);
     }
-    // Since 303bed0c1 the player ends this step: four marks only enable the button.
+    // Since 303bed0c1 the player ends this step. Since Sub-Job 2B 20261225 no number of marks is asked for.
     check(await page.locator('#tutorial-half-done:enabled').waitFor({ timeout: 15000 }).then(() => true, () => false),
-      'four map-half Crop Trees with rivals enable "done" on rack1-framework');
+      '"done" is open to the player on rack1-framework');
     await sleep(800);
     check(await stepNow() === 'rack1-framework', 'four marks do not finish rack1-framework by themselves');
     await click('#tutorial-half-done');
@@ -389,8 +392,11 @@ export async function run(output, width = 1280, height = 720) {
       await retainWithC(crop);
       await addOneRival(crop);
     }
+    await sleep(800);
+    check(await stepNow() === 'walk-mark', 'four marks do not finish walk-mark by themselves either');
+    await click('#tutorial-half-done');
     await returnToast(page, '8 draft marks added in 2.5D to Rack 1. Nothing was approved or felled.');
-    check(await settleOn(['overhead-scan']) === 'overhead-scan', 'four walk-half Crop Trees with rivals finish walk-mark');
+    check(await settleOn(['overhead-scan']) === 'overhead-scan', 'the player finishes walk-mark');
     await click('#tutorial-continue');
     check(await settleOn(['draft-review']) === 'draft-review', 'the overhead scan leads to the draft review');
     {
@@ -403,11 +409,15 @@ export async function run(output, width = 1280, height = 720) {
     await click('#workplan-open');
     await page.locator('#pane-plan').waitFor();
     await click('#tutorial-continue');
+    // Rack 2's Habitat Tree has its own card, so Extend has none left to propose and needs no inspection.
+    await step('rack2-habitat');
+    await click('#tutorial-find-example');
+    await page.waitForFunction(() => window.store.selectedId() && window.store.treeLabel(window.store.selectedId()) === 'R2-13');
+    await click('#habitat-button');
     await step('rack2-thinning');
     await click('#extend-tab');
-    await page.locator('[data-inspect-proposal]').waitFor();
-    await click('[data-inspect-proposal]');
     await page.locator('#extend-accept:enabled').waitFor();
+    check(await page.locator('[data-inspect-proposal]').count() === 0, 'Extend proposes no second Habitat Tree');
     await click('#extend-accept');
     await step('thinning-execute');
     const draft = await view();
@@ -428,19 +438,20 @@ export async function run(output, width = 1280, height = 720) {
     await click('#skip-review');
     await click('#skip-confirm');
     await page.waitForFunction(() => window.store.state.view.source.ecologicalYear === 4);
-    check(await settleOn(['historyOpen', 'growthResponse']) === 'historyOpen', 'Year 4 opens the History card');
+    check(await settleOn(['historyOpen', 'growthResponse']) === 'growthResponse', 'Year 4 opens the Review Snapshot card, not a History card');
 
-    // ---- 3. the History card is a saved read card ----------------------------------------------------------------------------
+    // ---- 3. the first review is the Review Snapshot, a saved read card ---------------------------------------------------------
     {
-      const card = await historyCardState();
-      check(card.step === 'historyOpen' && card.continueShown, 'History card offers Continue');
+      const card = await firstReviewState();
+      check(card.continueShown && card.snapshotShown && !card.historyOpen, 'the card offers Continue with the Review Snapshot open');
+      check(!/History|Then vs/.test(card.card) && !card.tipShown && !card.historyCue, 'nothing on the first review sends the player to History');
+      // History still opens for a player who looks for it. The tutorial adds no tip there and the card stays unfinished.
       await click('#history-open');
       await page.locator('#history-then-now').waitFor();
       await sleep(800);
-      const open = await historyCardState();
-      check(open.step === 'historyOpen' && open.historyOpen && open.tipShown && /first Crop Tree in Then vs\. Now/.test(open.tip),
-        'opening History keeps the History card and shows its tip in the drawer');
-      // The runner's own History cue moves to Then vs. Now while History is open; Continue stays in reach beside the drawer.
+      const open = await firstReviewState();
+      check(open.step === 'growthResponse' && open.historyOpen && !open.tipShown, 'opening History by hand shows no tutorial tip and leaves the card open');
+      // Continue stays in reach beside the drawer.
       const reach = await page.evaluate(() => {
         const button = document.querySelector('#tutorial-continue');
         const drawer = document.querySelector('#history-drawer').getBoundingClientRect();
@@ -448,81 +459,65 @@ export async function run(output, width = 1280, height = 720) {
         const box = button.getBoundingClientRect();
         const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
         return { onTop: top === button || button.contains(top), clear: box.right <= drawer.left || box.left >= drawer.right ||
-          box.bottom <= drawer.top || box.top >= drawer.bottom,
-        cue: document.querySelector('#history-then-now').classList.contains('tutorial-spotlight') };
+          box.bottom <= drawer.top || box.top >= drawer.bottom };
       });
-      check(open.continueShown && reach.onTop && reach.clear && reach.cue,
-        'with History open, Continue is clickable beside the drawer and the cue points at Then vs. Now');
-      await shot('history-card-open');
+      check(open.continueShown && reach.onTop && reach.clear, 'with History open, Continue is clickable beside the drawer');
+      await shot('first-review-history-by-hand');
       await click('#history-close');
-      check(await stepNow() === 'historyOpen', 'closing History leaves the History card unfinished');
+      check(await stepNow() === 'growthResponse', 'closing History leaves the first review unfinished');
     }
     const notDone = await stageOne();
-    check(notDone.activeStepId === 'historyOpen' && !notDone.completedStepIds.includes('historyOpen'),
-      'stored progress: History card active and not completed');
-    await saveSlot('s1-history-card');
+    check(notDone.activeStepId === 'growthResponse' && !notDone.completedStepIds.includes('growthResponse') &&
+      !notDone.completedStepIds.includes('historyOpen'), 'stored progress: first review active and not completed, no History card recorded');
+    await saveSlot('s1-first-review');
 
     // Reload before completing: the card comes back, never skipped.
     await reopenAndContinue('A2');
-    check(await settleOn(['historyOpen', 'growthResponse']) === 'historyOpen', 'reload before Continue returns to the History card');
+    check(await settleOn(['historyOpen', 'growthResponse']) === 'growthResponse', 'reload before Continue returns to the first review');
     await loadHelpers();
-    check((await historyCardState()).continueShown, 'reloaded History card offers Continue');
+    check((await firstReviewState()).continueShown, 'the reloaded first review offers Continue');
 
     // Fresh server plus Load before completing.
-    await freshServerAndLoad('B1', 's1-history-card');
-    check(await settleOn(['historyOpen', 'growthResponse']) === 'historyOpen', 'fresh server + Load before Continue returns to the History card');
+    await freshServerAndLoad('B1', 's1-first-review');
+    check(await settleOn(['historyOpen', 'growthResponse']) === 'growthResponse', 'fresh server + Load before Continue returns to the first review');
     check((await view()).source.ecologicalYear === 4, 'the loaded woodland is at Year 4');
 
-    // An older saved entry from before the History card, part-finished at advance1 (Year 4 already reached on this woodland):
-    // advance1 completes and the History card follows. It is never skipped.
+    // Older saved entries. Their lists hold none of the ids this pass added; the History card they knew is gone.
+    const NEW_IDS = ['look-around', 'overhead-view', 'rack2-habitat'];
     const current = await storedProgress();
-    await closeView();
-    await storeProgress(entry => {
-      entry.completedStepIds = entry.completedStepIds.filter(id => id !== 'advance1' && id !== 'historyOpen');
-      entry.activeStepId = 'advance1';
-    });
-    await reopenAndContinue('B2');
-    check(await settleOn(['historyOpen', 'growthResponse'], 20000) === 'historyOpen',
-      'older part-finished entry at advance1 lands on the History card, not past it');
-    // An older entry already past that point (active growthResponse, no History card in its list) is not sent back.
-    await closeView();
-    await storeProgress(entry => {
-      entry.completedStepIds = entry.completedStepIds.filter(id => id !== 'historyOpen');
-      if (!entry.completedStepIds.includes('advance1')) entry.completedStepIds.push('advance1');
-      entry.activeStepId = 'growthResponse';
-    });
-    await reopenAndContinue('B3');
-    check(await settleOn(['growthResponse', 'historyOpen']) === 'growthResponse',
-      'older part-finished entry at growthResponse stays on growthResponse (History card not reopened)');
-    // Back to this player's real progress: the History card, unfinished.
+    const olderEntry = async (tag, active, completed, dropped, expected, message) => {
+      await closeView();
+      await storeProgress(null, current);
+      await storeProgress(entry => {
+        const drop = new Set([...NEW_IDS, ...dropped]);
+        entry.completedStepIds = [...new Set([...entry.completedStepIds, ...completed])].filter(id => !drop.has(id));
+        entry.activeStepId = active;
+      });
+      await reopenAndContinue(tag);
+      check(await settleOn(['historyOpen', 'advance1', 'growthResponse', ...NEW_IDS], 20000) === expected, message);
+      await sleep(800);
+      check(await stepNow() === expected, message + ' (and stays there)');
+    };
+    // Part-finished at advance1 with Year 4 already reached: advance1 completes and the first review follows.
+    await olderEntry('B2', 'advance1', [], ['advance1', 'historyOpen'], 'growthResponse',
+      'older entry at advance1 lands on the first review, not past it');
+    // Saved on the old History card, unread: that card is gone, so the first review follows.
+    await olderEntry('B3', 'historyOpen', ['advance1'], ['historyOpen'], 'growthResponse',
+      'older entry on the removed History card lands on the first review');
+    // Already past the old History card, with it recorded or not: not sent back.
+    await olderEntry('B4', 'growthResponse', ['advance1', 'historyOpen'], [], 'growthResponse',
+      'older entry at growthResponse stays on growthResponse');
+    // Back to this player's real progress.
     await closeView();
     await storeProgress(null, current);
-    await reopenAndContinue('B4');
-    check(await settleOn(['historyOpen', 'growthResponse']) === 'historyOpen', 'restored progress is back on the History card');
+    await reopenAndContinue('B5');
+    check(await settleOn(['historyOpen', 'growthResponse']) === 'growthResponse', 'restored progress is back on the first review');
     await loadHelpers();
 
-    // Complete it with Continue (History open, as the card suggests).
-    await click('#history-open');
-    await page.locator('#history-then-now').waitFor();
-    if (await page.locator('#tutorial-continue').count()) await click('#tutorial-continue');
-    check(await settleOn(['growthResponse']) === 'growthResponse', 'Continue on the History card moves on to growthResponse');
-    const done = await stageOne();
-    check(done.activeStepId === 'growthResponse' && done.completedStepIds.includes('historyOpen'),
-      'stored progress: History card completed, growthResponse active');
-    await click('#history-close');
-    await saveSlot('s1-history-done');
-
-    // Reload and fresh server plus Load after completing: never reopened.
-    await reopenAndContinue('B5');
-    check(await settleOn(['growthResponse', 'historyOpen']) === 'growthResponse', 'reload after Continue stays on growthResponse');
-    await freshServerAndLoad('C1', 's1-history-done');
-    check(await settleOn(['growthResponse', 'historyOpen']) === 'growthResponse', 'fresh server + Load after Continue stays on growthResponse');
-
-    // An older completed Stage 1 (finished before the History card existed) stays complete.
-    const finished = await storedProgress();
+    // Older Stage 1 finished with the old steps: stays complete, and shows neither a new card nor the removed one.
     await closeView();
     await storeProgress(entry => {
-      entry.completedStepIds = entry.completedStepIds.filter(id => id !== 'historyOpen').concat(['growthResponse']);
+      entry.completedStepIds = entry.completedStepIds.filter(id => !NEW_IDS.includes(id)).concat(['historyOpen', 'growthResponse']);
       entry.completed = true;
       entry.activeStepId = null;
     });
@@ -533,12 +528,12 @@ export async function run(output, width = 1280, height = 720) {
       await click('#start-guided');
       await sleep(1500);
       const migrated = await stageOne();
+      const shown = await page.evaluate(() => document.querySelector('[data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') ?? null);
       check(after[STAGE_ONE].completed === true && migrated.completed === true && migrated.activeStepId === null &&
-        migrated.completedStepIds.includes('historyOpen') && !(await page.locator('[data-tutorial-step-id="historyOpen"]').count()),
-      'older completed Stage 1 stays complete and never reopens the History card');
+        ![...NEW_IDS, 'historyOpen'].includes(shown), 'older completed Stage 1 stays complete and shows no new or removed card');
     }
     await closeView();
-    await storeProgress(null, finished);
+    await storeProgress(null, current);
 
     // ---- on to Stage 2 ---------------------------------------------------------------------------------------------------------
     await reopenAndContinue('C3');

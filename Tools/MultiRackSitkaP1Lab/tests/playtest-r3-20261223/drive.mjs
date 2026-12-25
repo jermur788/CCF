@@ -202,6 +202,11 @@ async function runViewport(width, height) {
       // Playtest Round 2 Phase 2: the one-time Woodland Map welcome comes before Step 1.
       await p.wait("document.getElementById('tutorial-map-welcome')?.checkVisibility() && document.getElementById('opening-veil').hidden", 'Woodland Map welcome', 30000);
       await p.click('#tutorial-map-welcome-start');
+      // Sub-Job 2B (2026-12-25): the two navigation cards come before Check my marks.
+      for (const id of ['look-around', 'overhead-view']) {
+        await p.wait("document.querySelector('#learn-step [data-tutorial-step-id]')?.dataset.tutorialStepId === '" + id + "' && document.getElementById('opening-veil').hidden", id + ' card', 30000);
+        await p.click('#learn-step #tutorial-continue');
+      }
       await p.wait("document.querySelector('#learn-step [data-tutorial-step-id=\"stand-metrics\"]') && document.getElementById('opening-veil').hidden", 'stand-metrics card', 30000);
       const checkBtn = await p.js("(() => { const b = document.querySelector('#learn-step [data-tutorial-check-marks]'); return b ? { text: b.textContent.trim(), pins: document.querySelectorAll('.mark-check-pin').length, nav: ['zoom-in', 'zoom-out', 'pan-north', 'pan-south', 'pan-west', 'pan-east'].map(id => document.getElementById(id).disabled) } : null; })()");
       ok(checkBtn && checkBtn.text === 'Check my marks' && checkBtn.pins === 0, width + ' stand-metrics offers Check my marks, nothing pinned yet', checkBtn);
