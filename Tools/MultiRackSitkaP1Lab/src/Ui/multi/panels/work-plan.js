@@ -506,9 +506,50 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
     return proposalLists(et.preview?.targets ?? selectedTargets(et.catalogue.targets, et.ids));
   }
 
+  // What the panel shows for one rack: the current preview, or the engine's first reading of it when the rack is not ticked or
+  // is being read again.
+  function shownTarget(et, rackId) {
+    const of = proposal => proposal?.targets.find(t => t.rackId === rackId);
+    return of(et.preview) ?? of(et.catalogue);
+  }
+
+  // The suggested Habitat Tree the player chose Inspect for, while the panel still suggests it, or null. The panel shows its
+  // details and main.js puts a labelled ring round it on the map. It asks the same question as the Inspect button itself (is
+  // the tree in the target shown?), so wherever that button is, choosing it shows the tree. A rack's tick only decides what
+  // Apply takes, so ticking and unticking change nothing here. It is looked at, never selected: selecting it would leave this
+  // tab and drop the proposal with it.
+  export function extendInspection() {
+    const et = state.extendTreatment;
+    const at = et?.inspecting;
+    if (!at || !et.open || et.key !== rootKey() || !extendTreatmentAvailable()) return null;
+    const target = shownTarget(et, at.areaId);
+    return target?.projectedBasalAreaRemovalPercent != null && target.habitatTreeIds.includes(at.treeId)
+      ? { areaId: at.areaId, treeId: at.treeId } : null;
+  }
+
   function resetExtend(sourceRackId) {
     state.extendTreatmentRequest++;
     state.extendTreatment = { open: true, sourceRackId, ids: [] };
+  }
+
+  // Whether this rack has a tree to fell, or one felled this year: read from the orders and tree records already on the page.
+  // True, false, or null when the page cannot tell because the rack's trees are not loaded. Only a certain false saves a
+  // question the engine is bound to refuse; what may be copied, and how, stays the engine's decision.
+  export function rackHasFelling(areaId) {
+    const { pending, approved, events, source } = state.view;
+    const year = source.ecologicalYear;
+    if ([...(pending ?? []), ...(approved?.orders ?? [])].some(o => o.areaId === areaId)) return true;
+    if (events?.some(e => e.ecologicalYear === year && e.areas.some(a => a.areaId === areaId && a.fells.length))) return true;
+    const trees = areaView(areaId)?.trees;
+    return trees ? trees.some(t => !t.isLiving && t.death?.ecologicalYear === year && t.death.cause === 'fell') : null;
+  }
+
+  // What to do when the chosen rack has nothing to copy.
+  function noFellingAdvice(rackId) {
+    const other = allAreas().find(a => a.areaId !== rackId && rackHasFelling(a.areaId));
+    return other ? rackName(other.areaId) + ' has trees to fell that you can copy. Set Source sample to ' + rackName(other.areaId) + '.'
+      : 'Extend Treatment copies the felling in one rack to the others. First choose a tree to fell in ' + rackName(rackId) +
+        ', then come back here.';
   }
 
   // The tutorial completion action uses this entry point.
@@ -544,13 +585,20 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
     readProposal(et, et.ids);
   }
 
-  export function requestExtendPreview() {
+  export async function requestExtendPreview() {
     const et = state.extendTreatment;
     if (!et?.open || !extendTreatmentAvailable() || state.busy || blocked()) return;
     if (et.catalogue && et.key === rootKey()) return readProposal(et, et.ids);
     resetExtend(et.sourceRackId);
-    state.extendTreatment.included = et.included;
-    return readProposal(state.extendTreatment, null);
+    Object.assign(state.extendTreatment, { included: et.included, inspecting: et.inspecting, forkSeen: et.forkSeen });
+    await readProposal(state.extendTreatment, null);
+    // The panel was empty for a moment and lost its place: show the tree being inspected again.
+    if (extendInspection()) showInspectionCard(null);
+  }
+
+  // The one engine call behind both the Extend panel and the Work Plan's comparison. Read-only.
+  function readExtendPreview(sourceRackId, targetRackIds) {
+    return readOnlyPost('api/multi/extend-treatment/preview', { fence: currentFence(), sourceRackId, ...(targetRackIds ? { targetRackIds } : {}) });
   }
 
   async function readProposal(et, ids) {
@@ -558,12 +606,14 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
     et.key = rootKey();
     et.preview = null;
     et.refusal = null;
-    et.pending = !ids || ids.length > 0;
+    // Nothing to copy, and the page can see that for itself: say so here, with no request for the engine to refuse.
+    et.noFelling = !ids && rackHasFelling(et.sourceRackId) === false;
+    if (et.noFelling) et.refusal = rackName(et.sourceRackId) + ' has no felling this year to copy.';
+    et.pending = !et.noFelling && (!ids || ids.length > 0);
+    if (!et.pending) endLostInspection(et);
     hooks.renderAll();
     if (!et.pending) return;
-    const body = { fence: currentFence(), sourceRackId: et.sourceRackId };
-    if (ids) body.targetRackIds = ids;
-    const outcome = await readOnlyPost('api/multi/extend-treatment/preview', body);
+    const outcome = await readExtendPreview(et.sourceRackId, ids);
     if (request !== state.extendTreatmentRequest || state.extendTreatment !== et) return;
     et.pending = false;
     const p = outcome.payload;
@@ -583,17 +633,84 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
       if (et.ids.length) return readProposal(et, et.ids);
     } else if (p.targets.length === ids.length && selectedTargets(p.targets, ids).length === ids.length) {
       et.preview = p;
+      if (et.forkSeen) et.inspectedPreview = p;
     } else {
       et.refusal = 'The target racks changed. Choose Try again.';
     }
+    endLostInspection(et);
     hooks.renderAll();
   }
 
-  // Only the guided comparison needs this visit, and only when this preview actually proposes the fork.
+  // An inspection stays open while the racks are read again. If that reading no longer suggests the tree, or fails, it is over:
+  // it must not come back by itself when a later reading suggests the tree once more.
+  function endLostInspection(et) {
+    if (!extendInspection()) et.inspecting = null;
+  }
+
+  // Only the guided comparison needs this visit, and only when this preview actually proposes the fork. One visit is enough
+  // while the panel stays open: a later reading that still proposes the fork does not lock Apply again (forkSeen).
   function needsForkInspection(et) {
     return document.querySelector('#learn-step [data-tutorial-step-id="rack2-thinning"]') &&
       et.preview && et.inspectedPreview !== et.preview &&
-      et.preview.targets.some(t => t.habitatTreeIds.some(id => treeLabel(id) === 'R2-13' && treeIn(t.rackId, id)));
+      et.preview.targets.some(t => t.habitatTreeIds.some(id => treeLabel(id) === 'R2-13'));
+  }
+
+  // "Inspect R2-13": the tree's details open under its button and the map moves to it, with a labelled ring round it. The
+  // proposal and the ticked racks stay as they are. Choosing it again brings the map back to the tree.
+  async function inspectProposal(areaId, treeId) {
+    const et = state.extendTreatment;
+    if (!et) return;
+    const unlocks = treeLabel(treeId) === 'R2-13' && Boolean(needsForkInspection(et));
+    et.inspecting = { areaId, treeId, onMap: null };
+    // The woodland changed under the button before the page was drawn again: nothing can be shown, so nothing counts as seen.
+    if (!extendInspection()) {
+      et.inspecting = null;
+      hooks.renderAll();
+      return;
+    }
+    if (treeLabel(treeId) === 'R2-13') {
+      et.forkSeen = true;
+      et.inspectedPreview = et.preview;
+    }
+    hooks.renderAll();
+    showInspectionCard(unlocks ? 'extend-accept' : null);
+    const onMap = await hooks.focusProposal(areaId, treeId);
+    const now = state.extendTreatment;
+    if (now?.inspecting?.treeId !== treeId) return; // closed, or another tree chosen, while its rack was loading
+    now.inspecting = { areaId, treeId, onMap: Boolean(onMap) };
+    hooks.renderAll();
+    showInspectionCard(null);
+    announce('Inspecting ' + treeLabel(treeId) + ' in ' + rackName(areaId) + '. ' + inspectionPlace(onMap, treeId));
+  }
+
+  function showInspectionCard(focusId) {
+    byId('extend-inspection')?.scrollIntoView({ block: 'nearest' });
+    if (focusId) byId(focusId).focus({ preventScroll: true });
+  }
+
+  function closeInspection() {
+    const at = state.extendTreatment?.inspecting;
+    if (!at) return;
+    state.extendTreatment.inspecting = null;
+    hooks.renderAll();
+    document.querySelector('[data-inspect-proposal="' + CSS.escape(at.treeId) + '"]')?.focus({ preventScroll: true });
+  }
+
+  const inspectionPlace = (onMap, treeId) => onMap ? 'Look for the ring labelled ' + treeLabel(treeId) + ' on the map.' : 'The map can’t show it right now.';
+
+  function inspectionCard(at, reason) {
+    const tree = treeIn(at.areaId, at.treeId);
+    const close = el('button', { type: 'button', class: 'secondary small', 'data-focus-key': 'extend-inspection-close' }, 'Close');
+    close.addEventListener('click', closeInspection);
+    return el('section', { id: 'extend-inspection', class: 'extend-inspection', 'aria-label': 'Inspecting ' + treeLabel(at.treeId) },
+      el('div', { class: 'extend-inspection-head' }, el('strong', null, 'Inspecting ' + treeLabel(at.treeId)), close),
+      tree ? el('p', null, speciesLabel(speciesOf(at.treeId)) + ' · ' + reason) : null,
+      tree ? el('div', { class: 'extend-stats' },
+        ...[['Diameter', tree.dbhCm, ' cm'], ['Height', tree.heightM, ' m'], ['Crown radius', tree.crownRadiusM, ' m']].map(([name, value, unit]) =>
+          el('div', { class: 'extend-stat' }, el('strong', null, reading(value, 1, unit)), el('span', null, name)))) : null,
+      el('p', null, at.onMap === null ? 'Moving the map to it…' : inspectionPlace(at.onMap, at.treeId)),
+      el('p', null, state.extendTreatment.ids.includes(at.areaId) ? 'Suggested as a Habitat Tree. Nothing is marked until you choose Apply.'
+        : 'Suggested as a Habitat Tree. ' + rackName(at.areaId) + ' is not ticked, so Apply leaves this tree out.'));
   }
 
   export function onExtendAccept() {
@@ -659,20 +776,13 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
       ...habitatProposalLines(t).map((line, index) => {
         const id = t.habitatTreeIds[index];
         const row = el('p', { class: 'extend-habitat-reason' }, line);
-        if (id && treeIn(t.rackId, id)) {
-          const inspect = el('button', { type: 'button', class: 'link-button', 'data-inspect-proposal': id }, 'Inspect ' + treeLabel(id));
-          inspect.addEventListener('click', () => {
-            hooks.focusProposal(t.rackId, id);
-            const et = state.extendTreatment;
-            if (treeLabel(id) === 'R2-13' && needsForkInspection(et)) {
-              et.inspectedPreview = et.preview;
-              renderExtendTreatment();
-              byId('extend-accept').focus({ preventScroll: true });
-            }
-          });
-          row.append(' ', inspect);
-        }
-        return row;
+        if (!id) return row;
+        const inspect = el('button', { type: 'button', class: 'link-button', 'data-inspect-proposal': id, 'data-focus-key': 'inspect-' + id },
+          'Inspect ' + treeLabel(id));
+        inspect.addEventListener('click', () => inspectProposal(t.rackId, id));
+        row.append(' ', inspect);
+        const open = extendInspection()?.treeId === id;
+        return open ? el('div', null, row, inspectionCard(state.extendTreatment.inspecting, t.habitatReasons?.[id] || 'Habitat Tree')) : row;
       }),
       !t.cropTreeIds.length && !t.habitatTreeIds.length && !t.removals.length ? el('p', null, t.summary) : null,
       el('h4', null, 'Basal Area Impact'),
@@ -752,7 +862,7 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
     const total = lists && lists.crop.length + lists.habitat.length + lists.removal.length;
     const approved = lists?.removal.length && state.view.approved;
     // Auto-preview replaces the Preview click; the button returns only as Try again after a refusal for the current state.
-    byId('extend-preview').hidden = stale || !et.refusal;
+    byId('extend-preview').hidden = stale || !et.refusal || Boolean(et.noFelling);
     byId('extend-preview').disabled = blocked() || et.pending || Boolean(p && !et.ids.length);
     const inspectFirst = needsForkInspection(et);
     byId('extend-accept').disabled = blocked() || !et.preview || !total || Boolean(approved) || Boolean(inspectFirst);
@@ -765,13 +875,15 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
         !et.ids.length ? 'No target selected.' : !total ? 'No proposed changes.' : inspectFirst ? 'Inspect R2-13 before applying these marks.' : '');
     byId('extend-treatment').dataset.extendState = stale ? 'stale' : et.pending ? 'reading' : et.refusal ? 'refused' : p ? 'ready' : 'idle';
     const nodes = [snapshot(et.sourceRackId)];
+    if (!stale && et.noFelling) nodes.push(el('div', { class: 'extend-advice', 'data-extend-advice': 'no-felling' },
+      el('p', null, el('strong', null, 'Nothing to copy from ' + rackName(et.sourceRackId) + ' yet')), el('p', null, noFellingAdvice(et.sourceRackId))));
     if (source) {
       nodes.push(el('p', { class: 'extend-source-summary' }, source.cropTreeCount + ' Crop · ' +
         source.habitatTreeCount + ' Habitat · ' + source.removedTreeCount + ' removals · ' + source.windowText),
         el('p', null, 'Sample pattern · ' + source.tendencyText));
       if (source.sampleAboveSafeguard) nodes.push(el('p', null, 'Sample above the 40% basal area safeguard.'));
       nodes.push(el('ul', { class: 'extend-targets' }, ...p.targets.map(t =>
-        extendTargetNode(et.preview?.targets.find(a => a.rackId === t.rackId) ?? t, et))));
+        extendTargetNode(shownTarget(et, t.rackId), et))));
     }
     result.replaceChildren(...nodes);
     const subtotal = (kind, name) => el('span', { 'data-subtotal': kind },
@@ -819,6 +931,85 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
       metric('Net cash impact', q ? q.netCashDeltaDisplay : notQuoted, offNote,
         { 'data-metric': 'net', class: 'plan-metric' + (q ? (q.netCashIsLoss ? ' econ-loss' : ' econ-gain') : '') }),
       metric('Basal area before → after', baValue, baNote, { 'data-metric': 'basal', 'data-projection': p ? 'current' : 'unavailable' }));
+  }
+
+  // ---- "Compare with proposed": hidden until the player asks for it ----------------------------------------------------------
+  // The player's own marks and orders beside what Extend Treatment would propose for the other racks. The proposal is the
+  // engine's read-only Extend preview; opening this changes nothing, and the page works out no figure. It covers the table here
+  // and the proposal rings on the map (main.js). It is hidden again when the Work Plan tab closes, a lesson starts or another
+  // woodland opens. Quick-Mark is separate: it is a command the player chooses, and it shows what it is about to add.
+  export function planCompareHighlights() {
+    const c = state.planCompare;
+    return c?.proposal && c.key === rootKey() ? proposalLists(c.proposal.targets.filter(t => t.projectedBasalAreaRemovalPercent != null)) : null;
+  }
+
+  export function togglePlanCompare() {
+    state.planCompare = state.planCompare ? null : {};
+    hooks.renderAll();
+  }
+
+  async function readPlanCompare(compare) {
+    const source = allAreas().find(a => rackHasFelling(a.areaId));
+    Object.assign(compare, { key: rootKey(), proposal: null, message: null });
+    if (!source) {
+      compare.message = 'Nothing is proposed yet. A proposal copies the felling in one of your racks, so first choose a tree to fell.';
+      return;
+    }
+    const key = compare.key;
+    const outcome = await readExtendPreview(source.areaId);
+    if (state.planCompare !== compare || compare.key !== key) return; // hidden, or the woodland changed and is being read again
+    const p = outcome.payload;
+    if (outcome.kind === 'ok' && Array.isArray(p?.targets)) Object.assign(compare, { proposal: p, sourceRackId: source.areaId });
+    else compare.message = rackText(outcome.refusal?.message) || 'The proposal could not be read. Hide the comparison and open it again to retry.';
+    hooks.renderAll();
+    // Bring the whole comparison into view when it first opens. A later reading leaves the scroll where the player has it.
+    if (!compare.shown) byId('plan-compare').scrollIntoView({ block: 'nearest' });
+    compare.shown = true;
+  }
+
+  // The proposed counts carry the symbols of their rings on the map. The player's own marks have other symbols there.
+  function compareCounts(crop, habitat, removal, proposed) {
+    const part = (kind, n, name) => n ? el('span', { class: 'plan-compare-count' },
+      proposed ? el('i', { class: 'extend-swatch is-' + kind, 'aria-hidden': 'true' }) : null, n + ' ' + name) : null;
+    return crop + habitat + removal ? el('span', null, part('crop', crop, 'Crop'), part('habitat', habitat, 'Habitat'), part('removal', removal, 'to fell')) : 'None';
+  }
+
+  export function renderPlanCompare() {
+    const box = byId('plan-compare');
+    if (!box) return;
+    const compare = state.planCompare;
+    // One rack has nothing to be compared with, and a read-only survey has no plan.
+    box.hidden = allAreas().length < 2 || Boolean(state.inspection);
+    const toggle = byId('plan-compare-toggle');
+    toggle.setAttribute('aria-expanded', String(Boolean(compare)));
+    toggle.textContent = compare ? 'Hide comparison' : 'Compare with proposed';
+    const body = byId('plan-compare-body');
+    body.hidden = !compare;
+    if (!compare) { body.replaceChildren(); return; }
+    if (compare.key !== rootKey() && !box.hidden && currentPlanSession() && !blocked()) void readPlanCompare(compare);
+    const p = compare.key === rootKey() ? compare.proposal : null;
+    if (!p) {
+      body.replaceChildren(el('p', { class: 'small-note', 'data-compare-message': '' }, compare.message || 'Reading the proposal…'));
+      return;
+    }
+    const orders = [...state.view.pending, ...(state.view.approved?.orders ?? [])];
+    const rows = allAreas().map(({ areaId }) => {
+      const area = overviewArea(areaId);
+      const t = p.targets.find(target => target.rackId === areaId);
+      const proposed = !t ? 'Copied from here' : t.projectedBasalAreaRemovalPercent == null ? t.summary
+        : compareCounts(t.cropTreeIds.length, t.habitatTreeIds.length, t.removals.length, true);
+      return el('tr', { 'data-compare-rack': areaId }, el('th', { scope: 'row' }, rackName(areaId)),
+        el('td', { 'data-compare': 'yours' }, compareCounts(area.cropTreeIds?.length ?? 0, area.habitatTreeIds?.length ?? 0, ordersIn(orders, areaId).length)),
+        el('td', { 'data-compare': 'proposed' }, proposed));
+    });
+    body.replaceChildren(el('table', { class: 'plan-compare-table' },
+      el('caption', { class: 'sr-only' }, 'Your marks beside the proposal, by rack'),
+      el('thead', null, el('tr', null, ...['Rack', 'Your marks', 'Proposed'].map(name => el('th', { scope: 'col' }, name)))),
+      el('tbody', null, ...rows)),
+      el('p', { class: 'small-note' }, 'The proposal copies your thinning in ' + rackName(compare.sourceRackId) +
+        ' to the other racks. It is one option, not the only right cut. It is not in your plan' +
+        (!extendTreatmentAvailable() ? '.' : '. To use it, open the Extend tab' +
+          (compare.sourceRackId === defaultSourceRackId() ? '.' : ' and set Source sample to ' + rackName(compare.sourceRackId) + '.'))));
   }
 
   function nonHarvestExecutorRow(kind, areaId, targetKey, approved) {
@@ -1137,6 +1328,7 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
     if (isPlanOverlayOpen()) refreshPlanProjection();
     renderBatchPrune();
     renderQuickMark();
+    renderPlanCompare();
     const statusBox = byId('plan-commit-status');
     const q = isEconomyEnabled() && state.economy ? state.economy.activeQuote : null;
     const verdict = q && !q.isEligible && q.upfrontCashVerdict ? ' · ' + q.upfrontCashVerdict : '';
@@ -1654,6 +1846,8 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
       state.extendTreatmentRequest++;
       state.extendTreatment = null;
     }
+    const hidesCompare = name !== 'plan' && state.planCompare;
+    if (hidesCompare) state.planCompare = null;
     if (name === 'plan' && previous !== 'plan') state.planProjectionFailedKey = null;
     byId('side').setAttribute('data-pane', name);
     syncPlanOverlay();
@@ -1666,7 +1860,7 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
     if (name === 'details' && state.view && !state.structure && !state.structureLoading && !state.lock) {
       hooks.refreshStructure();
     }
-    if (name !== previous && (name === 'extend' || previous === 'extend')) hooks.renderAll();
+    if (hidesCompare || name !== previous && (name === 'extend' || previous === 'extend')) hooks.renderAll();
     if (paneChangeListener) paneChangeListener(name);
   }
 

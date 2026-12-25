@@ -24,7 +24,7 @@ import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, rende
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, competitorTag, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
-import { renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, renderRack, renderExtendTreatment, extendTreatmentAvailable, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
+import { renderPlanCompare, renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, extendInspection, planCompareHighlights, togglePlanCompare, renderRack, renderExtendTreatment, extendTreatmentAvailable, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { decorateControls, lessonById } from './tutorial/curriculum.js';
 import { extractionRackFrame, onExtractionRackPaneChange, renderExtractionRack, startScenarioTwo, wireExtractionRack } from './panels/extraction-rack.js';
 import { initIntro } from './intro/intro.js';
@@ -1042,12 +1042,15 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const terrainFrame = state.view && state.view.terrain ? Object.freeze({ ...contractFrame, terrain: state.view.terrain }) : contractFrame;
     // Scenario 1 "Check my marks" (tutorial/runner.js): the checked trees ride on the frame for the 2.5D view's labelled pins
     // (adapter.js placeMarkCheck). Like terrain, outside the map contract; absent when nothing is being checked.
-    const markCheck = state.markCheck && state.view && state.markCheck.sessionId === state.view.sessionId ? state.markCheck.marks : null;
+    // The tree being inspected in the Extend panel gets the same kind of labelled pin.
+    const inspecting = extendInspection();
+    const markCheck = state.markCheck && state.view && state.markCheck.sessionId === state.view.sessionId ? state.markCheck.marks
+      : inspecting ? [{ ...inspecting, mark: 'HabitatTree', label: treeLabel(inspecting.treeId) + ' · suggested Habitat Tree' }] : null;
     const frame = markCheck ? Object.freeze({ ...terrainFrame, markCheck }) : terrainFrame;
     // Extend Treatment: while a current preview is open, its proposed trees ride on the frame for the 2.5D view's read-only
     // highlight rings (geometry.js frame.extendPreview). The map contract itself is unchanged; without a preview the frame
-    // is exactly the contract's frame.
-    const extendPreview = extendTreatmentHighlights();
+    // is exactly the contract's frame. The Work Plan's open "Compare with proposed" shows its proposal with the same rings.
+    const extendPreview = extendTreatmentHighlights() ?? planCompareHighlights();
     // Scenario 1, Rack 1: tint the half that is not open yet (the second half, until the walk step opens it). The label says
     // what it is waiting for in words that are true with and without the desktop app.
     const rack1Half = rackIndex(state.areaId) === 0 ? tutorialRack1Half() : null;
@@ -1620,13 +1623,14 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   function showOverheadView() {
     if (!standViewAvailable) return;
     closeCropInspection({ quiet: true });
-    const tree = treeIn(state.areaId, selectedId());
+    const inspecting = extendInspection();
+    const tree = inspecting ? treeIn(inspecting.areaId, inspecting.treeId) : treeIn(state.areaId, selectedId());
     state.overheadView = true;
     const cam = mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.OVERHEAD, on: true, xM: tree?.xm, zM: tree?.zm });
     renderMapControls(cam);
     renderOverheadButton();
     refreshNextAction();
-    announce(tree ? 'Overhead view centred on the selected tree.' : 'Overhead view of the whole stand.');
+    announce(tree ? 'Overhead view centred on the ' + (inspecting ? 'tree you are inspecting.' : 'selected tree.') : 'Overhead view of the whole stand.');
   }
 
   function resetStandView() {
@@ -2435,7 +2439,9 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       dock.setAttribute('data-tutorial-active', String(running));
       // Extend Treatment is hidden while the guided tutorial runs: an open preview is dropped (its highlights go with it).
       if (running && state.extendTreatment) { state.extendTreatmentRequest += 1; state.extendTreatment = null; }
+      if (running) state.planCompare = null;
       renderExtendTreatment();
+      renderPlanCompare();
       renderQuickMark();
       // The card's space is kept clear of trees, so the map is framed again.
       requestReframe();
@@ -4501,6 +4507,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       const button = event.target.closest('[data-rack-focus]');
       if (button) showArea(button.dataset.rackFocus);
     });
+    byId('plan-compare-toggle').addEventListener('click', togglePlanCompare);
     byId('extend-result').addEventListener('change', onExtendTargetChange);
     byId('extend-source').addEventListener('change', onExtendSourceChange);
     byId('extend-preview').addEventListener('click', requestExtendPreview);
@@ -4845,12 +4852,22 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   hooks.experimentBadgeText = experimentBadgeText;
   hooks.fill = fill;
   hooks.fixed = fixed;
-  // Keep the source rack and its draft intact while inspecting a preview.
-  hooks.focusProposal = (areaId, id) => {
+  // Keep the source rack and its draft intact while inspecting a preview. Only a tree whose rack is not on the map (single-rack
+  // focus, or a large woodland) needs its rack shown first. Answers whether the tree is on the map now.
+  hooks.focusProposal = async (areaId, id) => {
+    if (!standViewAvailable) return false;
+    if (areaId !== state.areaId && state.singleLaneMode && !isMultiLaneStand()) {
+      state.singleLaneMode = false;
+      renderAll();
+    }
+    if (!treeIn(areaId, id)) await showArea(areaId, { keepCamera: true });
     const tree = treeIn(areaId, id);
-    if (!tree || !standViewAvailable) return;
+    if (!tree) return false;
+    closeCropInspection({ quiet: true });
+    // The pin sits on the tree top, so aim there, and come close enough to pick the tree out.
     renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.FOCUS, areaId, xM: tree.xm, zM: tree.zm,
-      elevationM: elevationOf(tree) }));
+      elevationM: elevationOf(tree), aimAboveM: tree.heightM, spanM: 6 }));
+    return true;
   };
   // "Check my marks": make the checked trees' rack the active one without a jump, then centre the view on them and zoom so
   // they all fit. Camera only: no tree is selected and nothing is marked.

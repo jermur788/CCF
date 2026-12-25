@@ -235,10 +235,17 @@ async function play({ url }) {
         document.querySelectorAll('[data-target-card="graphic"]').length === 4 && document.querySelector('#extend-preview').hidden;
     });
     const select = id => page.selectOption('#extend-source', id);
+    // No tree is ordered in MA-B. The page answers that itself when it holds the rack's trees (tests/extend-compare-20261225).
+    // Take them away, as in a woodland too large to load whole, so the engine is still asked and refuses.
+    const unloadB = () => page.evaluate(() => {
+      const { state } = probe.store;
+      state.view = { ...state.view, areas: state.view.areas.filter(a => a.areaId !== 'MA-B') };
+    });
     const previews = () => page.evaluate(path => probe.requests.filter(r => r.route === path), preview);
     const drain = () => page.waitForFunction(path => probe.requests.filter(r => r.route === path).every(r => r.returned), preview);
     await page.click('#extend-tab');
     await ready();
+    await unloadB();
     await hold([preview]);
     await select('MA-B');
     await held();
@@ -285,6 +292,7 @@ async function play({ url }) {
     assert.deepEqual(await included(), wanted);
     await check('overtaken-refusal');
 
+    await unloadB();
     await hold([preview]);
     await select('MA-B');
     await held();
