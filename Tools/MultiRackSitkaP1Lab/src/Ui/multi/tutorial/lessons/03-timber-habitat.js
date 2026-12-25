@@ -201,7 +201,7 @@ export const S2_HILLSIDE_GROUND = Object.freeze({
       kind: 'read',
       title: 'Contours & Ground Cells',
       prompt: 'Toggle contours and inspect a ground cell.',
-      note: 'Contour lines show where the ground rises and falls across the three racks. They are a display aid only: switch them off whenever you want a cleaner view of the crowns, and back on to check the slope.\n\nUse Inspect Cell on the tools rail to read any 2.5 m spot\'s elevation, slope, exposure, moisture and simulated light, or toggle Soil Moisture inside Overlays.',
+      note: 'Contour lines show where the ground rises and falls across the three racks. They are a display aid only: switch them off whenever you want a cleaner view of the crowns, and back on to check the slope.\n\nUse Inspect Cell on the tools rail to read any 2.5 m spot\'s slope, exposure, moisture and simulated light, or toggle Soil Moisture inside Overlays.',
       how: 'Click Contours in the bar at the bottom of the map to hide or show the contour lines. Then choose Inspect Cell in the left tools rail and click once near the high west edge and once lower down on the east side to compare slope, exposure and moisture. Press Esc to return to Select Tree.',
       why: 'Ground shape controls where water sheds or gathers and which trees catch the wind, so checking both contours and individual cells grounds every marking choice.',
       showMe: Object.freeze({ focusId: 'view25d-contours' }),

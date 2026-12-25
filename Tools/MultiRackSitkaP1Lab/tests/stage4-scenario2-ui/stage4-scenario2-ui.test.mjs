@@ -114,7 +114,7 @@ const runner = await import(new URL('tutorial/runner.js', multiRoot).href);
 const {
   DEMO1_BUILDER_TESTING_UNLOCK, DEMO1_UNLOCK_STORAGE_KEY, SCENARIO_TWO_PRESET_ID, SCENARIO_TWO_PRESET_IDS,
   builderUnlockState, currentScenarioTwo, hooks, isScenarioTwoPresetId, isScenarioTwoWoodland, readBuilderUnlocked, recordBuilderUnlock,
-  resetSessionUiState, scenarioTwoGroundCellAt, state, terrainElevationAtM,
+  resetSessionUiState, scenarioTwoGroundCellAt, state,
 } = store;
 
 const S2_LESSONS = [lessons03.S2_HILLSIDE_GROUND, lessons03.S2_MIXED_SPECIES, lessons03.S2_TIMBER_QUOTES_EXTEND];
@@ -382,7 +382,7 @@ await check('T3-03 Scenario 2 lessons survive pause, resume, reload, and non-hil
 });
 
 // ---- T4: Thin display readouts and CSP / HTML hygiene ---------------------------------------------------------------------
-await check('T4-01 scenarioTwoGroundCellAt and terrainElevationAtM read exact server cells and grid heights', () => {
+await check('T4-01 scenarioTwoGroundCellAt returns only the site readings from the server ground arrays', () => {
   const ground = {
     cellSizeM: 2.5, cols: 2, rows: 2,
     moisture: 'DFWF',
@@ -395,12 +395,7 @@ await check('T4-01 scenarioTwoGroundCellAt and terrainElevationAtM read exact se
   assert.deepEqual({ ...scenarioTwoGroundCellAt(ground, 3.0, 3.0) },
     { col: 1, row: 1, index: 3, moistureCode: 'F', moistureLabel: 'Fresh and moist', slopePercent: 6, exposurePercent: -12, aspectDegrees: null });
   assert.equal(scenarioTwoGroundCellAt(ground, -1, 1), null, 'out of bounds returns null');
-
-  const terrain = { originXM: 0, originZM: 0, cellSizeM: 5, cols: 2, rows: 2, elevationsMm: [10000, 7500, 8200, 5000] };
-  assert.equal(terrainElevationAtM(terrain, 0, 0), 10);
-  assert.equal(terrainElevationAtM(terrain, 5, 5), 5);
-  assert.equal(terrainElevationAtM(terrain, 2.5, 2.5), (10 + 7.5 + 8.2 + 5) / 4);
-  assert.equal(terrainElevationAtM(null, 1, 1), null);
+  assert.equal(scenarioTwoGroundCellAt(null, 1, 1), null, 'missing ground returns null');
 });
 
 await check('T4-02 Rack panel, extraction rack chooser and Inspect Cell render Scenario 2 API readouts and disclosure', () => {
@@ -454,8 +449,9 @@ await check('T4-02 Rack panel, extraction rack chooser and Inspect Cell render S
   state.cellDetail = { areaId: 'MA-A', column: 0, row: 0, centreXM: 1.25, centreZM: 1.25, lightIndex: 0.42, geometricCoveredFraction: 0.6, bramble: 0.1, bracken: 0, browsePressure: 0.25, cohorts: [], contributingTreeIds: [], clippedAreaM2: 6.25, crossBorderTrees: 0, polygon: [] };
   interactive.renderCellInspector();
   const cellText = handle('cell-summary').textContent;
-  assert.ok(cellText.includes('8.6 m') && cellText.includes('Dry free-draining') && cellText.includes('25%') && cellText.includes('+44%') && cellText.includes('90°'),
-    'Inspect Cell renders centre elevation, moisture, slope, exposure and aspect from server replies');
+  assert.ok(cellText.includes('0.420 (0–1 modelled)'), 'simulated light remains visible');
+  assert.ok(cellText.includes('Not available') && cellText.includes('Dry free-draining') && cellText.includes('25%') && cellText.includes('+44%') && cellText.includes('90°'),
+    'Inspect Cell keeps moisture, slope, exposure and aspect when the server omits elevation');
 });
 
 await check('T4-03 multi.html has zero inline style attributes and exactly one module script tag', () => {
@@ -465,8 +461,8 @@ await check('T4-03 multi.html has zero inline style attributes and exactly one m
   assert.deepEqual(scripts, ['<script type="module" src="multi/main.js"></script>'], 'exactly one module script tag');
 });
 
-// ---- B2: Tree panel uses tree.elevationM directly; 0 is valid; missing is Not available; cell uses centre elevation ----
-await check('T4-04 Tree panel reads tree.elevationM (not nearest node), handles 0 vs missing, and Inspect Cell reads cell centre', () => {
+// ---- B2 and R1: Tree and cell elevations come only from their respective server replies ----
+await check('T4-04 Tree panel and Inspect Cell show only finite server elevations, including zero, on terrain', () => {
   resetSessionUiState();
   const terrain = { originXM: 0, originZM: 0, cellSizeM: 2.5, cols: 2, rows: 2, elevationsMm: [11300, 8000, 9000, 6000] };
   const makeTree = (id, elevationM) => ({
@@ -506,17 +502,26 @@ await check('T4-04 Tree panel reads tree.elevationM (not nearest node), handles 
   assert.ok(facts56.includes('Not available'), 'missing tree elevation reads Not available, got: ' + facts56);
   assert.ok(!facts56.includes('0.0 m') && !facts56.includes('6.0 m'), 'missing tree elevation never reads 0.0 m or node height');
 
-  // Inspect Cell at cell centre (1.25, 1.25): exact bilinear height is (11.3+8.0+9.0+6.0)/4 = 8.575 -> 8.6 m, not NE node 6.0 m.
+  // The grid has four valid heights around this cell, but none is a cell reading.
   state.mapMode = 'cell';
-  state.cellDetail = { areaId: 'MA-A', column: 0, row: 0, centreXM: 1.25, centreZM: 1.25, lightIndex: 0.4, geometricCoveredFraction: 0.5, bramble: 0, bracken: 0, browsePressure: 0.25, cohorts: [], contributingTreeIds: [], clippedAreaM2: 6.25, crossBorderTrees: 0, polygon: [] };
-  interactive.renderCellInspector();
-  const cellCenterText = handle('cell-summary').textContent;
-  assert.ok(cellCenterText.includes('8.6 m') && !cellCenterText.includes('6.0 m'), 'Inspect Cell shows cell-centre 8.6 m, not NE corner 6.0 m: ' + cellCenterText);
+  const cell = { areaId: 'MA-A', column: 0, row: 0, centreXM: 1.25, centreZM: 1.25, lightIndex: 0.4, geometricCoveredFraction: 0.5, bramble: 0, bracken: 0, browsePressure: 0.25, cohorts: [], contributingTreeIds: [], clippedAreaM2: 6.25, crossBorderTrees: 0, polygon: [] };
+  function elevationRows(detail) {
+    state.cellDetail = detail;
+    interactive.renderCellInspector();
+    return findAll(handle('cell-summary'), (node) => node.hasAttribute('data-cell-elevation'))
+      .map((node) => [node.getAttribute('data-cell-elevation'), node.textContent]);
+  }
+  for (const detail of [cell, { ...cell, elevationM: null }, { ...cell, elevationM: '4.7' }, { ...cell, elevationM: Infinity }]) {
+    const rows = elevationRows(detail);
+    assert.deepEqual(rows, [['unavailable', 'Not available']], 'expected unavailable for missing or invalid elevation, got ' + JSON.stringify(rows));
+  }
+  assert.deepEqual(elevationRows({ ...cell, elevationM: 4.763 }), [['4.8', '4.8 m']]);
+  assert.deepEqual(elevationRows({ ...cell, elevationM: 0 }), [['0.0', '0.0 m']]);
 
-  // Explicit cell elevation 0 -> 0.0 m.
-  state.cellDetail = { ...state.cellDetail, elevationM: 0 };
-  interactive.renderCellInspector();
-  assert.ok(handle('cell-summary').textContent.includes('0.0 m'), 'cell elevation 0 displays as 0.0 m');
+  state.view.terrain = null;
+  assert.deepEqual(elevationRows(cell), []);
+  assert.deepEqual(elevationRows({ ...cell, elevationM: 0 }), []);
+  assert.ok(!handle('cell-summary').textContent.includes('Elevation'), 'flat woodland has no elevation row');
 });
 
 // ---- B3: Scenario 2 site read tied to revision; no retry loop; no stale counts; recovers & drops late replies ----

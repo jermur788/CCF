@@ -2,7 +2,7 @@
 import { announce, applyPayload, call, clearAlert, currentFence, refreshMultiStandFrame, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
 import { el, fixed, lightIndexText, pair, plural, svg, table } from '../dom.js';
 import { showPane } from '../panels/work-plan.js';
-import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, speciesLabel, state, terrainElevationAtM, treeLabel } from '../store.js';
+import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, speciesLabel, state, treeLabel } from '../store.js';
   // ---- Task-focused Lenses (strictly separate from active tools; Option B) & Interactive modes ------------------------
 
   // Switching lenses changes presentation/overlay defaults and available tools ONLY:
@@ -205,13 +205,10 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     const liveBracken = compactRow ? compactRow[5] : c.bracken;
 
     const terrainRows = [];
-    const hasOwnElev = typeof c.elevationM === 'number' && Number.isFinite(c.elevationM);
-    const hasTerrain = Boolean(state.view && state.view.terrain);
-    const elevM = hasOwnElev ? c.elevationM : (hasTerrain ? terrainElevationAtM(state.view.terrain, c.centreXM, c.centreZM) : null);
-    if (elevM !== null) {
-      terrainRows.push(el('dt', null, 'Elevation'), el('dd', { 'data-cell-elevation': fixed(elevM, 1) }, fixed(elevM, 1) + ' m'));
-    } else if (hasTerrain) {
-      terrainRows.push(el('dt', null, 'Elevation'), el('dd', { 'data-cell-elevation': 'unavailable' }, 'Not available'));
+    if (state.view?.terrain) {
+      const elevation = Number.isFinite(c.elevationM) ? fixed(c.elevationM, 1) : null;
+      terrainRows.push(el('dt', null, 'Elevation'), el('dd', { 'data-cell-elevation': elevation ?? 'unavailable' },
+        elevation === null ? 'Not available' : elevation + ' m'));
     }
     const s2 = currentScenarioTwo();
     const groundCellReading = scenarioTwoGroundCellAt(s2 && s2.ground, c.centreXM, c.centreZM);

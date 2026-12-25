@@ -144,19 +144,20 @@ try {
     assert.ok(s2.creationRacks.every((r) => r.access && typeof r.access.label === 'string' && r.access.advice), 'creation racks carry access');
     assert.ok(s2.ground && s2.ground.reliefM > 10 && s2.ground.moisture.length === s2.ground.cols * s2.ground.rows);
     assert.equal(s2.species.length, 4);
-    assert.ok(s2.species.every((sp) => sp.site && Number.isFinite(sp.site.meanSlopePercent) && Number.isFinite(sp.site.meanExposure)));
+    assert.ok(s2.species.every((sp) => sp.site && Number.isFinite(sp.site.meanHeightM) && Number.isFinite(sp.site.meanSlopePercent) && Number.isFinite(sp.site.meanExposure)));
 
     // Verify client thin-display cell lookup on the live ridge vs lower east slope, and per-tree elevationM.
     const westRidge = store.scenarioTwoGroundCellAt(s2.ground, 5, 40);
     const eastLower = store.scenarioTwoGroundCellAt(s2.ground, 55, 40);
     assert.equal(westRidge.moistureCode, 'D', 'west ridge cell is dry');
     assert.ok(westRidge.exposurePercent > eastLower.exposurePercent, 'west ridge more exposed than lower east');
-    const elevWest = store.terrainElevationAtM(viewPayload.view.terrain, 5, 40);
-    const elevEast = store.terrainElevationAtM(viewPayload.view.terrain, 55, 40);
-    assert.ok(elevWest > elevEast, 'west ridge elevation higher than east slope');
     const allLivingTrees = viewPayload.view.areas.flatMap((a) => a.trees.filter((t) => t.isLiving));
     assert.ok(allLivingTrees.length > 0 && allLivingTrees.every((t) => typeof t.elevationM === 'number' && Number.isFinite(t.elevationM)),
       'every living hillside tree carries finite tree.elevationM from the server');
+
+    const westTree = allLivingTrees.find((t) => t.xm < 10 && t.zm > 35 && t.zm < 45);
+    const eastTree = allLivingTrees.find((t) => t.xm > 50 && t.zm > 35 && t.zm < 45);
+    assert.ok(westTree && eastTree && westTree.elevationM > eastTree.elevationM, 'server tree elevations put the west ridge above the east slope');
 
     // Extraction rack options carry atCreation and candidate access.
     const opts = (await api('api/multi/extraction-rack/options', { fence: fenceOf(viewPayload.view) })).json;
