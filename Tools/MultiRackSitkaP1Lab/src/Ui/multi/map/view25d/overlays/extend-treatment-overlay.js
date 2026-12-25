@@ -9,10 +9,9 @@ const DRAW_ORDER = Object.freeze(['removal', 'habitat', 'crop']);
 export const EXTEND_RING_MESH_NAMES = Object.freeze({ crop: 'mg-extend-crop-ring', habitat: 'mg-extend-habitat-ring', removal: 'mg-extend-removal-ring' });
 const MATERIAL_KEYS = Object.freeze({ crop: 'extendCropRingTop', habitat: 'extendHabitatRingTop', removal: 'extendRemovalRingTop' });
 export const EXTEND_RING_RENDER_ORDER = 33;
-// Height above the tree's canopy mark level (overheadY) and ring radius per kind, as a multiple of the tree's marker radius.
-// Keep removals compact and solid, distinct from dashed proposals and the badged Work Plan orders.
+// Height above the tree's canopy mark level (overheadY). Every ring has the tree's own crown radius (anchor.markR); the kinds
+// differ by colour and by dashes: removals solid orange, proposed Crop / Habitat Trees dashed.
 export const EXTEND_RING_LIFT_M = 0.07;
-export const EXTEND_RING_SCALE = Object.freeze({ crop: 1.8, habitat: 1.8, removal: 0.82 });
 
 // Part of the adapter's scene cache key: the scene rebuilds when the open preview changes (sceneRevision does not cover it).
 export function extendPreviewSceneKey(frame) {
@@ -52,10 +51,9 @@ export function createExtendTreatmentOverlay() {
       for (const a of ctx.anchors) {
         const kind = keys.crop.has(a.key) ? 'crop' : keys.habitat.has(a.key) ? 'habitat' : keys.removal.has(a.key) ? 'removal' : null;
         if (!kind) continue;
-        const r = a.markerBaseR * EXTEND_RING_SCALE[kind];
         const y = a.overheadY + EXTEND_RING_LIFT_M;
-        rings[kind].push({ x: a.x, y, z: a.z, r, shear: null });
-        report[kind].push({ areaId: a.areaId, treeId: a.treeId, xM: a.xM, zM: a.zM, overheadY: y, radiusM: r });
+        rings[kind].push({ x: a.x, y, z: a.z, r: a.markR, insetPx: a.insetPx, shear: null });
+        report[kind].push({ areaId: a.areaId, treeId: a.treeId, xM: a.xM, zM: a.zM, overheadY: y, radiusM: a.markR, insetPx: a.insetPx });
       }
     }
     for (const kind of DRAW_ORDER) {

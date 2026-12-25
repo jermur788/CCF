@@ -18,7 +18,6 @@ export const EXTRACTION_RACK_MESH_NAMES = Object.freeze({ cut: 'mg-extraction-ra
   preview: 'mg-extraction-rack-preview', rings: 'mg-extraction-rack-preview-ring' });
 const RING_RENDER_ORDER = 33;
 const RING_LIFT_M = 0.07;
-const RING_SCALE = 0.82;
 
 const rgba = (hex, alpha) => {
   const c = new Color(hex);
@@ -89,17 +88,16 @@ export function createExtractionRackOverlay() {
         if (bounds) { drawn.preview = 1; report.preview = bounds; }
       }
     }
-    // The previewed trees: the same compact solid removal ring the Extend Treatment preview uses for a staged removal.
+    // The previewed trees: the same solid removal ring the Extend Treatment preview uses for a staged removal.
     const keys = new Set(racks && racks.preview && Array.isArray(racks.preview.trees)
       ? racks.preview.trees.map((t) => t.areaId + '\u0000' + t.treeId) : []);
     const rings = [];
     const ringTrees = [];
     for (const a of keys.size ? ctx.anchors : []) {
       if (!keys.has(a.key)) continue;
-      const r = a.markerBaseR * RING_SCALE;
       const y = a.overheadY + RING_LIFT_M;
-      rings.push({ x: a.x, y, z: a.z, r, shear: null });
-      ringTrees.push({ areaId: a.areaId, treeId: a.treeId, xM: a.xM, zM: a.zM });
+      rings.push({ x: a.x, y, z: a.z, r: a.markR, insetPx: a.insetPx, shear: null });
+      ringTrees.push({ areaId: a.areaId, treeId: a.treeId, xM: a.xM, zM: a.zM, radiusM: a.markR });
     }
     if (rings.length) {
       // The shared material keeps its own removal colour (the Extend Treatment overlay sets it on every sync).

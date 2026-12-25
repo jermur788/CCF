@@ -6,8 +6,9 @@
 // ctx, built by buildStandScene (geometry.js):
 //   frame        the frozen MapFrame of this build,
 //   primitives   the mount's shared geometries and materials (never dispose them; the mount does, once),
-//   anchors      every drawn standing living tree: { areaId, treeId, key, xM, zM, x, z, overheadY, markerBaseR }
-//                (key = areaId + '\u0000' + treeId; x / z scene metres; overheadY = canopy mark level; markerBaseR = mark radius),
+//   anchors      every drawn standing living tree: { areaId, treeId, key, xM, zM, x, z, overheadY, markR, insetPx }
+//                (key = areaId + '\u0000' + treeId; x / z scene metres; overheadY = canopy mark level; markR = the tree's
+//                engine crown radius; insetPx = pixels a new ring steps inside it to clear the rings the tree already has),
 //   addOverhead  (geometry, material, records, name, renderOrder) -> one non-pickable instanced canopy-height batch, or null,
 //   management   the build's read-only management diagnostics (an overlay may write its own key there).
 // sceneKey(frame) (optional) returns the part of the adapter's scene cache key that changes when the overlay's input changes.

@@ -462,15 +462,15 @@ function baseLegendEntries(spec) {
     // Unified Woodland View: the green ring the stand view draws round every retained Habitat Tree, keyed with existing theme
     // tokens only (multi.css .legend-habitat-ring / -edge).
     { key: 'habitat-tree', name: 'Retained Habitat Tree', short: 'Habitat', description: 'Ring round the crown · kept for wildlife', draw: () => [
-      ...legendCrown('sessile-oak', 1.0),
-      svg('circle', { class: 'legend-habitat-ring-edge', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.42 }),
-      svg('circle', { class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.28 })] },
+      ...legendCrown('sessile-oak', 1.45),
+      svg('circle', { class: 'legend-habitat-ring-edge', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.34 }),
+      svg('circle', { class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.2 })] },
     { key: 'crop-candidate', name: 'Crop candidate', short: 'Crop cand.', description: 'Amber ring · a stem the simulator suggests (G or Overlays)', draw: () => [
-      ...legendCrown('sitka-spruce', 1.0),
-      svg('circle', { class: 'legend-candidate-ring is-crop', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.22 })] },
+      ...legendCrown('sitka-spruce', 1.45),
+      svg('circle', { class: 'legend-candidate-ring is-crop', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.2 })] },
     { key: 'habitat-candidate', name: 'Habitat candidate', short: 'Habitat cand.', description: 'Light green ring · a stem worth keeping for wildlife (G or Overlays)', draw: () => [
-      ...legendCrown('sitka-spruce', 1.0),
-      svg('circle', { class: 'legend-candidate-ring is-habitat', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.22 })] },
+      ...legendCrown('sitka-spruce', 1.45),
+      svg('circle', { class: 'legend-candidate-ring is-habitat', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.2 })] },
     { key: 'reference', name: 'Reference · R / Comp. 1–5', short: 'Ref · R', description: 'Pinned reference & top 5', draw: (item, mpp) => [...legendCrown('sitka-spruce', 1.0), ...referenceMarks(item, mpp)] },
     { key: 'fell', name: 'Fell', short: 'Fell', description: 'Work Plan action: fell this tree', draw: () => legendUse('ccf-action-fell', 1.5) },
     { key: 'prune', name: 'Prune', short: 'Prune', description: 'Work Plan action: one pruning lift', draw: () => legendUse('ccf-action-prune', 1.5) },
