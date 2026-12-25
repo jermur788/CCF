@@ -34,7 +34,7 @@ public sealed class RackDaylightTests
             Assert.That(RenderSettings.fogDensity, Is.LessThan(.0115f * .7f), "less haze");
             Assert.That(RenderSettings.fog, Is.True, "but not none");
             Assert.That(light.intensity, Is.GreaterThanOrEqualTo(2.1f), "bright daylight");
-            Assert.That(RenderSettings.ambientEquatorColor.grayscale, Is.InRange(.25f, .58f), "deeper shade, never black");
+            Assert.That(RenderSettings.ambientEquatorColor, Is.EqualTo(new Color(.58f, .61f, .59f)), "the light in the shade stays, so darks do not clip");
             var picture = walk.GetComponent<Volume>();
             Assert.That(picture.isGlobal, Is.True);
             Assert.That(picture.profile.components, Has.Count.EqualTo(1), "the project's bloom, tonemapping and vignette stay as they are");

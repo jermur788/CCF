@@ -9,6 +9,8 @@ Shader "CCF/Rack Ring"
     Properties
     {
         _LeastPixels ("Thinnest line, in pixels of a 720-line picture", Float) = 1.5
+        _Rise ("Extra height for each metre away, against bumps in the floor", Float) = .003
+        _Nearer ("Depth moved towards the eye for each metre away", Float) = .01
     }
     SubShader
     {
@@ -23,7 +25,7 @@ Shader "CCF/Rack Ring"
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
-            float _LeastPixels;
+            float _LeastPixels, _Rise, _Nearer;
 
             struct Attributes
             {
@@ -52,16 +54,18 @@ Shader "CCF/Rack Ring"
                 float pixelsPerMetre = UNITY_MATRIX_P._m11 * .5 * _ScreenParams.y * length(cross(outward, view / away)) / away;
                 float metresPerPixel = 1 / max(abs(pixelsPerMetre), .001);
                 // Room for the line and for a blended pixel on either side of it.
-                float reach = max(input.pattern.z, .5 * LeastPixels() * metresPerPixel) + 1.5 * metresPerPixel;
+                float reach = max(input.pattern.z, .5 * LeastPixels() * metresPerPixel) + .75 * metresPerPixel;
                 reach = min(reach, 2.5);
 
                 float3 position = input.position + outward * (input.edge.z * reach);
-                position.y += input.edge.w * min(1, reach / .3);
+                // Follow the slope to that side. Far away one pixel spans half a metre of floor, and any bump in it
+                // would cut the line for a frame or two, so the line also rises a little with distance.
+                position.y += input.edge.w * min(1, reach / .3) + _Rise * away;
 
                 Varyings o;
                 o.position = TransformWorldToHClip(position);
-                // Judge depth a little nearer the eye, so a small rise of the floor cannot cut a far, widened line.
-                float4 nearer = TransformWorldToHClip(position - view / away * (.02 + .02 * away));
+                // Judge its depth a little nearer the eye as well. Not much, or it would show through trunks.
+                float4 nearer = TransformWorldToHClip(position - view / away * (.02 + _Nearer * away));
                 if (o.position.w > 0 && nearer.w > 0) o.position.z = nearer.z / nearer.w * o.position.w;
                 o.across = input.edge.z * reach;
                 o.pattern = input.pattern;

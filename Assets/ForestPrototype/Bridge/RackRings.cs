@@ -87,7 +87,7 @@ internal static class RackRings
     };
 
     // The width of every line and of the dots, in metres, for any size of tree. Lift keeps them clear of the litter.
-    public const float Line = .035f, Dot = .07f, Lift = .06f;
+    public const float Line = .035f, Dot = .07f, DotLong = .14f, Lift = .06f;
 
     public static RingShape Shape(RingKind kind) => kind switch {
         RingKind.Crop => new RingShape(0, 1),
@@ -99,7 +99,7 @@ internal static class RackRings
     };
 
     // From the Habitat line to its dots, or from a tree's ring to a second one outside it.
-    public const float Apart = .12f;
+    public const float Apart = .18f;
     // From one dot to the next, and the longest straight piece of a
     // ring. The floor is drawn as triangles about 33 cm across, so pieces must be shorter than that
     // or a big ring would cut through a rise.
@@ -125,7 +125,7 @@ internal static class RackRings
         if (!shape.Dots) return;
         float at = shape.Line ? radius + Apart : radius, round = 2 * Mathf.PI * at;
         int dots = Mathf.Max(12, Mathf.RoundToInt(round / DotStep));
-        Strip(mesh, centre, at, Dot, dots, Dot * dots / round, colour, height);
+        Strip(mesh, centre, at, Dot, dots, DotLong * dots / round, colour, height);
     }
 
     // One closed line of two rows of points. Both rows lie on its middle: the shader moves them apart.
