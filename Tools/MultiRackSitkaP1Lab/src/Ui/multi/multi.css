@@ -3013,10 +3013,10 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .s2-ground-facts, .s2-systems-facts { margin: .35rem 0 0; }
 .s2-subblock { margin-top: .65rem; }
 .s2-subheading { margin: 0 0 .3rem; font-size: .78rem; color: var(--text); letter-spacing: .02em; }
-.s2-table-wrap { overflow-x: auto; max-width: 100%; }
-.s2-table-wrap table { width: 100%; border-collapse: collapse; font-size: .74rem; }
-.s2-table-wrap th, .s2-table-wrap td { padding: .24rem .3rem; text-align: left; border-bottom: 1px solid var(--edge); white-space: nowrap; }
-.s2-table-wrap th { color: var(--muted); font-weight: 600; }
+.s2-species-list { list-style: none; margin: .2rem 0 0; padding: 0; display: grid; gap: .32rem; }
+.s2-species-item { padding: .3rem .45rem; border-radius: 8px; background: var(--panel-3); border: 1px solid var(--edge); }
+.s2-species-head { display: flex; justify-content: space-between; gap: .4rem; font-size: .78rem; }
+.s2-species-site { margin-top: .12rem; font-size: .72rem; line-height: 1.3; }
 .s2-rack-list, .rack-cut-starting-list { margin: .25rem 0 0; padding-left: 1rem; display: grid; gap: .3rem; font-size: .78rem; }
 .s2-rack-meta, .rack-cut-advice { display: block; margin-top: .12rem; }
 .s2-systems-details { margin-top: .55rem; }

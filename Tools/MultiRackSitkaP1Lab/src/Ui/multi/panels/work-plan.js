@@ -497,24 +497,18 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
 
       if (Array.isArray(s2.species) && s2.species.length > 0) {
         const hasSite = s2.species.some((sp) => Boolean(sp.site));
-        const headers = hasSite ? ['Species', 'Living', 'Elev.', 'Slope', 'Exp.', 'Dry / Wet'] : ['Species', 'Living'];
-        const rows = s2.species.map((sp) => {
-          const base = [sp.label, sp.livingStems + ' (' + fixed(sp.livingPercent, 1) + '%)'];
-          if (!hasSite) return base;
-          const site = sp.site;
-          if (!site) return [...base, '–', '–', '–', '–'];
-          return [
-            ...base,
-            fixed(site.meanHeightM, 1) + ' m',
-            fixed(site.meanSlopePercent, 1) + '%',
-            signedNumber(site.meanExposure, 2),
-            fixed(site.dryPercent, 0) + '% / ' + fixed(site.wetPercent, 0) + '%',
-          ];
-        });
         parts.push(el('div', { class: 's2-subblock', 'data-s2-species': '' },
           el('h4', { class: 's2-subheading' }, 'Species on the slope'),
-          el('div', { class: 's2-table-wrap' },
-            table('Scenario 2 species and starting ground readings', headers, rows)),
+          el('ul', { class: 's2-species-list' }, ...s2.species.map((sp) => {
+            const site = sp.site;
+            return el('li', { class: 's2-species-item' },
+              el('div', { class: 's2-species-head' },
+                el('strong', null, sp.label),
+                el('span', null, sp.livingStems + ' (' + fixed(sp.livingPercent, 1) + '%)')),
+              site ? el('div', { class: 'small-note s2-species-site' },
+                'Elev ' + fixed(site.meanHeightM, 1) + ' m · Slope ' + fixed(site.meanSlopePercent, 1) + '% · Exp ' +
+                signedNumber(site.meanExposure, 2) + ' · ' + fixed(site.dryPercent, 0) + '% dry / ' + fixed(site.wetPercent, 0) + '% wet') : null);
+          })),
           hasSite ? el('p', { class: 'small-note' }, 'Exposure runs from −1 (sheltered) to +1 (exposed). Use Inspect Cell for any 2.5 m spot.') : null));
       }
 
