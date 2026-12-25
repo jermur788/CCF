@@ -28,6 +28,7 @@ CONTEXT_PATHS = [
     "Docs/Project/instructions/shared-project-instructions.md",
     "Docs/Project/instructions/chatgpt-role.md",
     "Docs/Project/instructions/claude-role.md",
+    "Docs/Project/instructions/AGENT-QUICK-CARD.md",
     "AGENTS.md",
     "CLAUDE.md",
     "Tools/ProjectContext/generate_project_instructions.py",
