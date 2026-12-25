@@ -3018,3 +3018,18 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .rack-choice { margin: .5rem 0; padding: .3rem .7rem .4rem; border: 1px solid var(--pending); border-radius: 6px; }
 .rack-choice-option { display: flex; align-items: center; gap: .55rem; padding: .2rem 0; cursor: pointer; }
 .rack-choice-option input[type="radio"] { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0; accent-color: var(--gold); }
+
+/* Stage 4: Scenario 2 hillside & site readouts inside the Rack tab and starting extraction racks in the chooser. */
+.s2-site-block .s2-disclosure { margin: 0 0 .4rem; color: var(--muted); }
+.s2-ground-facts, .s2-systems-facts { margin: .35rem 0 0; }
+.s2-subblock { margin-top: .65rem; }
+.s2-subheading { margin: 0 0 .3rem; font-size: .78rem; color: var(--text); letter-spacing: .02em; }
+.s2-species-list { list-style: none; margin: .2rem 0 0; padding: 0; display: grid; gap: .32rem; }
+.s2-species-item { padding: .3rem .45rem; border-radius: 8px; background: var(--panel-3); border: 1px solid var(--edge); }
+.s2-species-head { display: flex; justify-content: space-between; gap: .4rem; font-size: .78rem; }
+.s2-species-site { margin-top: .12rem; font-size: .72rem; line-height: 1.3; }
+.s2-rack-list, .rack-cut-starting-list { margin: .25rem 0 0; padding-left: 1rem; display: grid; gap: .3rem; font-size: .78rem; }
+.s2-rack-meta, .rack-cut-advice { display: block; margin-top: .12rem; }
+.s2-systems-details { margin-top: .55rem; }
+.s2-lessons-row { margin: .6rem 0 0; }
+.rack-cut-starting { padding: .4rem .55rem; border-radius: 8px; background: var(--panel-3); border: 1px solid var(--line); }

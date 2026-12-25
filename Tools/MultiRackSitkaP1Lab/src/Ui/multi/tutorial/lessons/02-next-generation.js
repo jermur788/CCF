@@ -298,7 +298,7 @@ export const STAGE_5 = Object.freeze({
   intro: 'The last stage covers 26 years. Advance Year moves the woodland on one year. The arrow beside it opens More time choices, which holds two kinds of skip. Skip to Review jumps to the next suggested review year (up to 5 years per press) and stops early if the Work Plan still has orders in it. The multi-cycle skips, Skip 2 cycles (8 years) and Skip 3 cycles (12 years), cover two or three of the game’s 4-year review cycles in one go. Between reviews, step in lightly only when the crowns close back in.',
   completion: Object.freeze({
     title: 'Scenario 1 complete',
-    note: 'You have managed this woodland for 50 years. Keep managing it, or start any stage again from the lessons list. Scenarios 2 and 3 are planned.\n\nThe Woodland Builder is now unlocked for good. Open it from the Starting Menu to build your own woodland with the same tools and the same three species. Replaying Scenario 1 or resetting tutorial progress never locks it again.',
+    note: 'You have managed this woodland for 50 years. Keep managing it, start any stage again from the lessons list, try Scenario 2 (Working Mixed Forest), or open the Woodland Builder from the Starting Menu to build your own woodland. Scenario 3 is planned.',
     nextLessonId: null,
     nextLabel: '',
     pauseLabel: 'Keep managing this woodland',

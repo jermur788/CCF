@@ -253,11 +253,16 @@ export function completedPlantedBaseline(baseline, snapshot) {
 // Check ids that read whole-woodland evidence, so the runner knows when to fetch it (like LATCHED_CHECK_IDS below).
 export const WHOLE_WOODLAND_CHECK_IDS = Object.freeze(['plantingCompletedSinceBaseline']);
 
-// The starter woodland: the server's recipe echo equals the lesson's starter constants, and Money matches.
+// The starter woodland: for a preset-based lesson (Scenario 2 hillside), matches the server's presetId and Money flag;
+// for the Scenario 1 starter, compares the server's recipe echo with the lesson's starter constants and Money flag.
 function woodlandIsStarter(snapshot, params) {
   const starter = params && params.starter;
   const recipe = snapshot && snapshot.recipe;
   if (!starter || !recipe) return false;
+  if (typeof starter.presetId === 'string') {
+    return recipe.presetId === starter.presetId &&
+      (typeof starter.economyEnabled !== 'boolean' || snapshot.economyEnabled === starter.economyEnabled);
+  }
   // The Woodland Builder's Scenario 1 Replica shares the starter's recipe but is free play (runner.js snapshotOf).
   if (snapshot.scenarioOneReplica === true) return false;
   const fields = ['widthM', 'lengthM', 'laneCount', 'startAgeYears', 'stemsPerHa', 'seed', 'speciesMix', 'oakPercent', 'beechPercent'];

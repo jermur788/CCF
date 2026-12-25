@@ -174,10 +174,10 @@ await check('B06 builder layout: no-scroll fixed card at 1280 x 720 and 1920 x 1
 });
 
 // ---- Unlock flag: both values ---------------------------------------------------------------------------------------------
-// First-Player-Build (2026-12-12): the owner-testing unlock is switched off for the first external build, so the shipped value
-// is now false (it was true while the builder was being tested). U02 still proves what true would do.
-await check('U01 DEMO1_BUILDER_TESTING_UNLOCK is one clearly named top-level flag, now false (first player build)', () => {
-  assert.equal(DEMO1_BUILDER_TESTING_UNLOCK, false);
+// Stage 4 (open playtest access): DEMO1_BUILDER_TESTING_UNLOCK is true so a fresh profile opens straight into the Woodland
+// Builder without completing Scenario 1 or passing a URL parameter. U03 still proves the earned-only gate when flag is false.
+await check('U01 DEMO1_BUILDER_TESTING_UNLOCK is one clearly named top-level flag, now true (open playtest access)', () => {
+  assert.equal(DEMO1_BUILDER_TESTING_UNLOCK, true);
   const src = srcOf('store.js');
   assert.equal((src.match(/export const DEMO1_BUILDER_TESTING_UNLOCK = (true|false);/g) || []).length, 1, 'declared exactly once');
   assert.ok(src.indexOf('DEMO1_BUILDER_TESTING_UNLOCK = ') < src.indexOf('export const SVG_NS'), 'at the top of store.js');
@@ -189,7 +189,7 @@ await check('U02 flag true: unlocked immediately (fresh browser, blocked storage
     const u = builderUnlockState(storage, true);
     assert.deepEqual({ ...u }, { unlocked: true, earned: false, testing: true });
   }
-  assert.equal(builderUnlockState(memoryStorage()).unlocked, false, 'the shipped default (flag false) is locked in a fresh browser');
+  assert.equal(builderUnlockState(memoryStorage()).unlocked, true, 'the shipped default (flag true) is unlocked in a fresh browser');
 });
 
 await check('U03 flag false: locked until Scenario 1 is finished, then unlocked for good (persisted in browser storage)', () => {
@@ -220,11 +220,12 @@ await check('U03 flag false: locked until Scenario 1 is finished, then unlocked 
   assert.match(runner, /if \(ui\.builderUnlockStored \|\| !scenarioOneComplete\(progress\)\) return;\n  ui\.builderUnlockStored = recordBuilderUnlock\(browserStorage\(\)\);/);
 });
 
-await check('U04 Starting Menu: locked Woodland Builder card + lock overlay, adaptive Start / Continue / Replay on Scenario 1', () => {
+await check('U04 Starting Menu: unlocked Woodland Builder card, adaptive Start / Continue / Replay on Scenario 1', () => {
   const html = srcOf('multi.html');
   assert.match(html, /id="woodland-open" class="start-tile woodland-open builder-tile"[^>]*data-locked="false"/);
-  assert.match(html, /<span id="woodland-open-lock" class="builder-lock" hidden>.*Locked until Scenario 1 is complete<\/span>/);
-  assert.match(html, /<section id="demo1-locked" class="d1-locked" hidden>[\s\S]*Woodland Builder is locked[\s\S]*Once unlocked, it stays available permanently\./);
+  assert.match(html, /<span id="woodland-open-lock" class="builder-lock" hidden>/);
+  assert.ok(!/Locked until Scenario 1 is complete/.test(html), 'untrue lock copy removed');
+  assert.match(html, /<section id="demo1-locked" class="d1-locked" hidden>/);
   const main = srcOf('main.js');
   assert.match(main, /tile\.setAttribute\('data-locked', String\(!unlock\.unlocked\)\);\n    byId\('woodland-open-lock'\)\.hidden = unlock\.unlocked;/);
   assert.match(main, /if \(isDemo1Scope\(\)\) openDemo1Builder\(currentBuilderUnlock\(\)\);/);
