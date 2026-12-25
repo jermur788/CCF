@@ -1,7 +1,7 @@
 # Sub-Job 2B: Scenario 1 tutorial and pacing
 
 - Branch: `feat/multi-2d-s1-tutorial-pacing-20261225`, from `374232c54519220694cef5a5a32677eb6c6ea45c`
-- Tested code commit: `3292f85de7e76b7f36e1f643fbfa7fca791c2471` (the commit after it changes documents only)
+- Tested code commit: `3292f85de7e76b7f36e1f643fbfa7fca791c2471` (later commits change documents only)
 - Status: ready for independent review. Not pushed or merged. Not checked in Unity or on Windows.
 
 ## What changed, in plain English
@@ -63,7 +63,7 @@ The welcome card now says "This is your whole woodland", not "This is an overhea
 - **Any Habitat Tree in Rack 2 completes card 11.** R2-13 is only the example.
 - **Carrying out the first thinning no longer checks each Rack 1 Crop Tree for a felled rival.** That check would have trapped a player who chose fewer. Rack 2 still needs a thinning, by Extend or by hand.
 - **History stays open to players who look for it.** Only the prompts, tips and highlights moved.
-- **3D walk objective.** The message keeps its shape. Targets went from 4 and 4 to 1 and 1, the smallest the contract allows. The title is now "Pass your map marks, then choose Crop Trees in the unmarked half and pick rivals to fell".
+- **3D walk objective.** The message keeps its shape. Targets went from 4 and 4 to 1 and 1. The server also accepts 0, but the 3D guide shows its second-half coaching only when the Crop Tree target is above 0. The title is now "Pass your map marks, then choose Crop Trees in the unmarked half and pick rivals to fell".
 
 ## Older saves
 
