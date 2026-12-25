@@ -30,15 +30,15 @@ internal readonly struct RingShape
 internal sealed class RingMesh
 {
     public readonly List<Vector3> Points = new();     // On the middle of the line, on the floor.
-    public readonly List<Vector4> Edges = new();      // The way outwards (x, z), which side (-1 or 1), and how the floor climbs to that side.
-    public readonly List<Vector3> Patterns = new();   // Place in the dash pattern, drawn share of a dash, half the line's width in metres.
+    public readonly List<Vector4> Along = new();      // The way the line runs, and which side of it the point is for (-1 or 1).
+    public readonly List<Vector4> Patterns = new();   // Place in the dash pattern, drawn share of a dash, half the line's width, metres to its partner line or 0.
     public readonly List<Color> Colours = new();
     public readonly List<int> Triangles = new();
 
     public void Clear()
     {
         Points.Clear();
-        Edges.Clear();
+        Along.Clear();
         Patterns.Clear();
         Colours.Clear();
         Triangles.Clear();
@@ -48,15 +48,11 @@ internal sealed class RingMesh
     {
         mesh.Clear();
         mesh.SetVertices(Points);
-        mesh.SetUVs(0, Edges);
+        mesh.SetUVs(0, Along);
         mesh.SetUVs(1, Patterns);
         mesh.SetColors(Colours);
         mesh.SetTriangles(Triangles, 0);
-        // The points lie on the middle of each line, so leave room for its width.
         mesh.RecalculateBounds();
-        var bounds = mesh.bounds;
-        bounds.Expand(6);
-        mesh.bounds = bounds;
     }
 }
 
@@ -100,12 +96,9 @@ internal static class RackRings
 
     // From the Habitat line to its dots, or from a tree's ring to a second one outside it.
     public const float Apart = .18f;
-    // From one dot to the next, and the longest straight piece of a
-    // ring. The floor is drawn as triangles about 33 cm across, so pieces must be shorter than that
+    // From one dot to the next, and the longest straight piece of a ring. The floor is drawn as triangles about 33 cm across, so pieces must be shorter than that
     // or a big ring would cut through a rise.
     const float DotStep = .42f, LongestPiece = .16f;
-    // How far to either side of a line the floor's height is read, for when the line is widened. The shader knows it too.
-    internal const float Beside = .3f;
 
     // The ring round a tree follows its own crown: the crown radius the bridge sends, seen from
     // above. A standing dead tree has no crown and arrives with 0: its ring then falls back to
@@ -121,36 +114,41 @@ internal static class RackRings
     public static void Append(RingMesh mesh, Vector3 centre, float radius, RingKind kind, Color colour, Func<float, float, float> height)
     {
         var shape = Shape(kind);
-        if (shape.Line) Strip(mesh, centre, radius, Line, shape.Dashes, shape.Fill, colour, height);
+        if (shape.Line) Strip(mesh, centre, radius, Line, shape.Dashes, shape.Fill, 0, colour, height);
         if (!shape.Dots) return;
         float at = shape.Line ? radius + Apart : radius, round = 2 * Mathf.PI * at;
         int dots = Mathf.Max(12, Mathf.RoundToInt(round / DotStep));
-        Strip(mesh, centre, at, Dot, dots, DotLong * dots / round, colour, height);
+        Strip(mesh, centre, at, Dot, dots, DotLong * dots / round, shape.Line ? Apart : 0, colour, height);
     }
 
     // One closed line of two rows of points. Both rows lie on its middle: the shader moves them apart.
-    static void Strip(RingMesh mesh, Vector3 centre, float radius, float width, int dashes, float fill, Color colour,
+    static void Strip(RingMesh mesh, Vector3 centre, float radius, float width, int dashes, float fill, float partner, Color colour,
         Func<float, float, float> height)
     {
         int pieces = Mathf.Max(64, Mathf.CeilToInt(2 * Mathf.PI * radius / LongestPiece)), first = mesh.Points.Count;
+        Vector3 At(int piece)
+        {
+            float angle = 2 * Mathf.PI * piece / pieces;
+            var point = centre + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * radius;
+            point.y = height(point.x, point.z) + Lift;
+            return point;
+        }
+        Vector3 before = At(-1), here = At(0);
         for (int i = 0; i <= pieces; i++)
         {
-            float turn = (float)i / pieces, angle = turn * 2 * Mathf.PI;
-            var outward = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
-            var point = centre + outward * radius;
-            float floor = height(point.x, point.z);
-            point.y = floor + Lift;
+            var next = At(i + 1);
+            var along = (next - before).normalized;
             foreach (int side in new[] { -1, 1 })
             {
-                var beside = point + outward * (side * Beside);
-                mesh.Points.Add(point);
-                mesh.Edges.Add(new Vector4(outward.x, outward.z, side, height(beside.x, beside.z) - floor));
-                mesh.Patterns.Add(new Vector3(turn * dashes, dashes > 0 ? fill : 1, width / 2));
+                mesh.Points.Add(here);
+                mesh.Along.Add(new Vector4(along.x, along.y, along.z, side));
+                mesh.Patterns.Add(new Vector4((float)i / pieces * dashes, dashes > 0 ? fill : 1, width / 2, partner));
                 mesh.Colours.Add(colour);
             }
+            (before, here) = (here, next);
             if (i == 0) continue;
-            int next = first + 2 * i;
-            mesh.Triangles.AddRange(new[] { next - 2, next - 1, next + 1, next - 2, next + 1, next });
+            int last = first + 2 * i;
+            mesh.Triangles.AddRange(new[] { last - 2, last - 1, last + 1, last - 2, last + 1, last });
         }
     }
 }

@@ -1,16 +1,14 @@
 // The thin ground rings of the rack walk (RackRings.cs builds their mesh).
 //
-// A painted line a few centimetres wide is thinner than one pixel from about ten metres away. Drawn as
-// plain triangles it then appears and vanishes as the view moves, because a pixel is either hit or missed.
-// So the line is never drawn thinner than _LeastPixels, and both its edges and its gaps are blended by how
-// much of each pixel they cover. That keeps a far ring as calm as a near one.
+// The floor is seen very flat: from about ten metres away a line a few centimetres wide is thinner than
+// one pixel. Drawn as plain triangles it then appears and vanishes as the view moves, because each pixel is
+// either hit or missed. So a line is never drawn thinner than _LeastPixels, and its edges and gaps are
+// blended by how much of each pixel they cover. That keeps a far ring as calm as a near one.
 Shader "CCF/Rack Ring"
 {
     Properties
     {
         _LeastPixels ("Thinnest line, in pixels of a 720-line picture", Float) = 1.5
-        _Rise ("Extra height for each metre away, against bumps in the floor", Float) = .003
-        _Nearer ("Depth moved towards the eye for each metre away", Float) = .01
     }
     SubShader
     {
@@ -25,51 +23,52 @@ Shader "CCF/Rack Ring"
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
-            float _LeastPixels, _Rise, _Nearer;
+            float _LeastPixels;
 
             struct Attributes
             {
                 float3 position : POSITION;     // On the middle of the line, in world metres.
-                float4 edge : TEXCOORD0;        // xy: the way outwards (x, z). z: which side, -1 or 1. w: floor height there.
-                float3 pattern : TEXCOORD1;     // x: place in the dash pattern. y: drawn share of each dash. z: half the line's width.
-                half4 colour : COLOR;
+                float4 along : TEXCOORD0;       // xyz: the way the line runs. w: which side of it this point is for, -1 or 1.
+                float4 pattern : TEXCOORD1;     // x: place in the dash pattern. y: drawn share of each dash. z: half the line's
+                half4 colour : COLOR;           //    width. w: metres to a line this one goes with, or 0.
             };
 
             struct Varyings
             {
                 float4 position : SV_POSITION;
-                float across : TEXCOORD0;       // Metres from the middle of the line.
-                float3 pattern : TEXCOORD1;
+                float2 across : TEXCOORD0;      // Pixels from the middle of the line, and half the line's drawn width.
+                float2 pattern : TEXCOORD1;
                 half4 colour : COLOR;
             };
 
-            float LeastPixels() { return _LeastPixels * _ScreenParams.y / 720; }
+            float2 Pixels(float4 clip) { return clip.xy / max(clip.w, .01) * .5 * _ScreenParams.xy; }
 
             Varyings Vert(Attributes input)
             {
-                float3 outward = float3(input.edge.x, 0, input.edge.y);
-                float3 view = input.position - _WorldSpaceCameraPos;
-                float away = max(length(view), .01);
-                // How many metres across the line one pixel covers here. A line seen end on covers many.
-                float pixelsPerMetre = UNITY_MATRIX_P._m11 * .5 * _ScreenParams.y * length(cross(outward, view / away)) / away;
-                float metresPerPixel = 1 / max(abs(pixelsPerMetre), .001);
-                // Room for the line and for a blended pixel on either side of it.
-                float reach = max(input.pattern.z, .5 * LeastPixels() * metresPerPixel) + .75 * metresPerPixel;
-                reach = min(reach, 2.5);
+                float4 middle = TransformWorldToHClip(input.position);
+                float2 here = Pixels(middle);
+                float3 outward = normalize(float3(input.along.z, 0, -input.along.x));
 
-                float3 position = input.position + outward * (input.edge.z * reach);
-                // Follow the slope to that side. Far away one pixel spans half a metre of floor, and any bump in it
-                // would cut the line for a frame or two, so the line also rises a little with distance.
-                position.y += input.edge.w * min(1, reach / .3) + _Rise * away;
+                // The line's direction on screen, and how many pixels one metre across it covers there.
+                float2 run = Pixels(TransformWorldToHClip(input.position + input.along.xyz * .05)) - here;
+                float2 side = normalize(float2(-run.y, run.x) + float2(0, 1e-6));
+                float perMetre = abs(dot(Pixels(TransformWorldToHClip(input.position + outward * .05)) - here, side)) / .05;
+
+                float own = input.pattern.z * perMetre;
+                float drawn = max(own, .5 * _LeastPixels * _ScreenParams.y / 720);
+                float2 offset = side * input.along.w * (drawn + .5);
+                // Put the added width above the line, not below: seen this flat, the floor below it is nearer
+                // the eye and would cut it. The line keeps its own depth, so trunks still stand in front.
+                offset.y += (drawn - own) * abs(side.y) * sign(UNITY_MATRIX_P._m11);
 
                 Varyings o;
-                o.position = TransformWorldToHClip(position);
-                // Judge its depth a little nearer the eye as well. Not much, or it would show through trunks.
-                float4 nearer = TransformWorldToHClip(position - view / away * (.02 + _Nearer * away));
-                if (o.position.w > 0 && nearer.w > 0) o.position.z = nearer.z / nearer.w * o.position.w;
-                o.across = input.edge.z * reach;
-                o.pattern = input.pattern;
+                o.position = middle;
+                if (middle.w > .01) o.position.xy += offset / (.5 * _ScreenParams.xy) * middle.w;
+                o.across = float2(input.along.w * (drawn + .5), drawn);
+                o.pattern = input.pattern.xy;
                 o.colour = input.colour;
+                // A dotted ring beside a line fades where the two are too close on screen to tell apart.
+                if (input.pattern.w > 0) o.colour.a *= saturate(input.pattern.w * perMetre / 2 - .5);
                 return o;
             }
 
@@ -78,14 +77,10 @@ Shader "CCF/Rack Ring"
 
             half4 Frag(Varyings i) : SV_Target
             {
-                float pixel = max(length(float2(ddx(i.across), ddy(i.across))), 1e-5);
-                float halfLine = max(i.pattern.z, .5 * LeastPixels() * pixel);
-                float line_ = saturate((halfLine - abs(i.across)) / pixel + .5);
-
-                float step_ = max(length(float2(ddx(i.pattern.x), ddy(i.pattern.x))), 1e-5);
-                float dash = i.pattern.y >= 1 ? 1 : saturate((Drawn(i.pattern.x + .5 * step_, i.pattern.y) - Drawn(i.pattern.x - .5 * step_, i.pattern.y)) / step_);
-
-                return half4(i.colour.rgb, i.colour.a * line_ * dash);
+                float cover = saturate(i.across.y - abs(i.across.x) + .5);
+                float pixel = max(length(float2(ddx(i.pattern.x), ddy(i.pattern.x))), 1e-5);
+                float dash = i.pattern.y >= 1 ? 1 : saturate((Drawn(i.pattern.x + .5 * pixel, i.pattern.y) - Drawn(i.pattern.x - .5 * pixel, i.pattern.y)) / pixel);
+                return half4(i.colour.rgb, i.colour.a * cover * dash);
             }
             ENDHLSL
         }

@@ -105,16 +105,17 @@ public sealed class RackRingTests
         var mesh = Drawn(RingKind.Crop, .5f, (x, z) => .25f * x, centre);
         Assert.That(mesh.Points.Count, Is.GreaterThan(0));
         Assert.That(mesh.Triangles.Count % 6, Is.Zero);
-        foreach (int count in new[] { mesh.Edges.Count, mesh.Patterns.Count, mesh.Colours.Count })
+        foreach (int count in new[] { mesh.Along.Count, mesh.Patterns.Count, mesh.Colours.Count })
             Assert.That(count, Is.EqualTo(mesh.Points.Count));
         for (int i = 0; i < mesh.Points.Count; i++)
         {
             Vector3 p = mesh.Points[i], out_ = p - centre;
-            var edge = mesh.Edges[i];
+            var along = mesh.Along[i];
             Assert.That(p.y, Is.EqualTo(.25f * p.x + RackRings.Lift).Within(1e-4f), "follows the floor");
             Assert.That(new Vector2(out_.x, out_.z).magnitude, Is.EqualTo(.5f).Within(1e-4f), "on the ring");
-            Assert.That(Vector2.Dot(new Vector2(edge.x, edge.y), new Vector2(out_.x, out_.z)), Is.EqualTo(.5f).Within(1e-4f), "widened outwards and inwards");
-            Assert.That(edge.w, Is.EqualTo(.25f * edge.x * edge.z * RackRings.Beside).Within(1e-4f), "and along the slope");
+            Assert.That(Vector2.Dot(new Vector2(along.x, along.z).normalized, new Vector2(out_.x, out_.z)), Is.Zero.Within(1e-3f), "running round the tree");
+            Assert.That(along.y, Is.EqualTo(.25f * along.x).Within(1e-3f), "and up and down the slope");
+            Assert.That(along.w, Is.EqualTo(i % 2 == 0 ? -1 : 1), "one point for each side of the line");
         }
     }
 
@@ -143,6 +144,8 @@ public sealed class RackRingTests
         var shader = Resources.Load<Shader>("RackRing");
         Assert.That(shader, Is.Not.Null);
         Assert.That(shader.isSupported, Is.True);
+        Assert.That(UnityEditor.ShaderUtil.GetShaderMessages(shader).Where(m => m.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error).Select(m => m.message),
+            Is.Empty, "a shader that does not compile draws no rings at all");
         Assert.That(shader.GetPropertyDefaultFloatValue(shader.FindPropertyIndex("_LeastPixels")), Is.InRange(1f, 2f), "thin, but more than one pixel");
         var text = System.IO.File.ReadAllText(UnityEditor.AssetDatabase.GetAssetPath(shader));
         Assert.That(text, Does.Contain("ZWrite Off").And.Contain("ZTest LEqual"), "trunks and plants still stand in front of it");
