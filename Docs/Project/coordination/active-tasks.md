@@ -12,7 +12,6 @@ Before you take over files, a lane, a save-writer role or Unity custody that the
 
 Known entries with no documented release found on 2026-12-25 (not a complete list):
 
-- **#690, shared save integration:** one named session is the conditional sole writer of 17 shared-save paths, including `ForestSaveController.cs`, `ForestStartingStand.cs` and `ScenarioOneManager.cs`. The full list is in a comment on the issue, which is still open: approved to start, not yet running. Do not edit or reassign those paths until a release, cancellation or handoff is documented.
 - **#891, Compact30 ground-material pilot:** the author reported the Unity lock released, but no release of the worktree or its unpushed local branch was found.
 - **#886, Compact30 tree collision fix:** a repaired candidate exists, but no release of its files or lane was found.
 - **#887, 3D asset manager role:** still marked running. It is GitHub-only and holds no Unity lock.
