@@ -1,0 +1,63 @@
+# CCF Agent Quick Card
+
+Read this right after your task packet. It is the only general startup read. It is a summary: the authority order in `AGENTS.md` (user > decision log > milestone > game brief) wins over anything here.
+
+## 1. Known paths and pins (do not search the whole drive)
+
+| What | Where |
+|---|---|
+| 2D simulator, served at `/multi` | `Tools/MultiRackSitkaP1Lab` |
+| Launcher | `Tools/CcfUnifiedLauncher` |
+| 2D roadmap | `Docs/Handoffs/MultiRack-Simulation-20261116/2D_Simulator_Strategic_Roadmap.md` |
+| Blender and asset workshop | `~/CCF-Asset-Workshop/` (outside the repo) |
+
+**Which machine**
+- Fedora desktop: 2D builds and browser suites. Unity is installed there too, but heavy GPU work goes to the laptop below.
+- Dedicated-GPU Linux laptop: Unity `6000.6.0f1` 3D work and Blender workshops.
+- Windows laptop (about 3.4 GB RAM): light launcher checks, playtests and docs only. No heavy builds or browser suites.
+
+**Pins**
+- .NET SDK `8.0.133`, set in `Tools/MultiRackSitkaP1Lab/global.json`; newer `8.0.1xx` patches also work. Never SDK 10.
+- Frozen engine file `Tools/MultiRackSitkaP1Lab/.p0ref/SitkaLab.Core.dll` (git-ignored). Copy it read-only; never rebuild it. SHA-256: `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3`
+- WebGL browser runs: set `CCF_ANGLE=gl` and wrap in `timeout 180s`.
+- Protected ports, leave alone: `:33767`, `:43649`, `:46593`, `:34567`.
+
+## 2. Core guardrails
+
+- Keep 2D (`integration/2d-sim`), 3D (`integration/unity-3d`) and protected `main` (`bdeb6a32` as of 2026-12-25) strictly separate.
+- Simulation maths lives only in the engine: `Tools/MultiRackSitkaP1Lab/src/Core/**`.
+- Use plain forestry words on screen. Racks are always "racks", never "lanes" or "areas".
+- No personal names, account handles or host paths in commits, docs or chat.
+- No nested triple backticks in packets.
+- **Agent-First Execution:** default to one self-contained agent handoff, end to end. Use an encrypted `request_secret` card when `sudo` is legitimately needed. Never hand the owner a multi-step shell runbook for work an agent can do. Full rule: `AGENTS.md`.
+
+## 3. Do not waste effort
+
+- **Repair the whole class.** When a review flags a bug, find and fix every sibling case in the same pass, inside your file fence. Report any outside it.
+- **Notes, not blockers.** Once real product behaviour is verified passing, small wording, comment or test-helper nits are notes, not another repair and review loop. Required gates and safety rules still block.
+- **No polling.** Run long Unity or Blender jobs in the background and resume when they finish. No fixed `sleep` loops. One heavy Unity job per machine at a time, under the lock in `AgentWorkflow.md`.
+- **Keep output small.** Cap command output and read targeted line ranges.
+- **Test the minimum needed.** Build once (Release), use `--no-build` where valid, and run only checks for the paths you changed. Required integration gates still apply.
+- **Open canonical docs on demand**, not up front (section 5).
+
+## 4. Active models, speed and effort
+
+Source: the owner's instruction of 2026-12-25, recorded in section 1 of the 2D roadmap (v1.84). It replaces the model preference in `AgentWorkflow.md`. A newer owner message or task packet wins.
+
+- Standard speed only, no fast mode. Never Claude Sonnet 5.5. Never extra-high effort by default.
+- Claude Opus 5.6 and GPT-6.3 Astra build and review, in either order. Never the same family for both. The reviewer starts on a fresh thread.
+- Every commit carries the trailer `Executed-By: <provider/model/effort>`.
+
+| Effort | Use for |
+|---|---|
+| Medium | Combines, docs syncs, read-only audits and status checks, CSS or wording tweaks, exact-fix repairs |
+| High | Feature builds, saves, simulation maths, geometry, Unity or Blender, regression-proof tests, debugging an unknown cause |
+
+## 5. Open only when the task touches it
+
+- Authority, worktrees, locks, review gates, integration, handoffs: `Docs/Project/AgentWorkflow.md`
+- Accepted decisions: `Docs/Project/decision-log.md`
+- Scope unclear or not set by the packet: `Docs/Project/current-milestone.md`
+- Starting substantial work: look up your task and files in the live `Docs/Project/coordination/active-tasks.md`
+- Approved feature specs: `specs/`
+- Everything else: the table in `AGENTS.md`

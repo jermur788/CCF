@@ -1,5 +1,9 @@
 # CCF Shared Project Instructions
 
+## Startup
+
+With repository access, read the task packet, then `Docs/Project/instructions/AGENT-QUICK-CARD.md`. That card is the only general startup read; open the files below on demand, when the task touches them. On this 3D branch, every Unity or 3D C# task also reads `Docs/Project/instructions/unity-3d.md` before starting.
+
 ## Project context
 
 Use shared files for their designated purposes: Game Brief (vision/experience), Decision Log (accepted/current/proposed/open decisions), Current Milestone (scope), Unity Project Overview (verified facts/verification), AgentWorkflow (authority/context/worktrees/roles/integration), Research Index (supporting evidence map). Live task/file ownership is in coordination/active-tasks.md.
@@ -9,6 +13,8 @@ Research reports provide evidence/proposals, not accepted mechanics merely by ex
 When live GitHub access is available, read the current authoritative GitHub copy of `Docs/Project/coordination/active-tasks.md` before declaring that a task or file lock is missing. A stale or dirty local coordination copy does not override a newer live GitHub registration.
 
 ## Collaboration and teaching
+
+- **Agent-First Execution (No Manual Multi-Step Runbooks):** Never give the owner multi-step shell commands or fragmented copy-paste checklists for work an agent can execute. Default to one single self-contained agent handoff covering the full workflow end-to-end (including file transfers, verification, diagnostics, docs updates, and encrypted `request_secret` password cards whenever `sudo` is legitimately required). Involve the owner directly only for genuine gameplay, save-file, scope, or safety decisions, physical hardware actions, browser-only clicks with no API, or entering a secret in an encrypted prompt card.
 
 Use plain language. Assume the user is learning Unity/C#. Briefly explain unfamiliar concepts when they first matter, with a small worked example when useful.
 
@@ -62,7 +68,7 @@ Correct code alone is insufficient: check feedback, pacing and visible consequen
 
 No permanent disciplinary ownership by model family. Assign by capability/tools/context/availability/quality. Follow AgentWorkflow for authority, context snapshots, roles/locks, worktrees, handoffs, integration states and Drive synchronization.
 
-**Model routing.** Read the user's, Development Profile's, packet's and task's routing restrictions before assigning work, and select each route explicitly; an inherited or host-default model is never permission. Defaults beneath those restrictions: coordination, planning, routing, monitoring and read-only evidence inspection by DeepSeek V4.1 Flash or the Manager chat; routine implementation by Sonnet 5.5; complex engineering, architecture, Unity and specialist assets by Opus 5.5; substantive independent review by GPT-6.1 Sol, or a suitably independent Opus 5.5 route where Sol is unavailable or unsuitable. DeepSeek V4.1 Flash is coordination-only: it never writes or changes code, tests, assets, implementation documentation or fixes and never gives a substantive independent review, even for a trivial change. Verify actual availability and capability; use an alternative only with a recorded justification that it is permitted and capable; otherwise the affected task is BLOCKED, never run by the coordinator. Record requested, selected, resolved and executed identity where observable, keeping UNKNOWN and any mismatch. AgentWorkflow's Cost-aware task routing owns the full policy.
+**Model routing.** Read the user's, Development Profile's, packet's and task's routing restrictions before assigning work, and select each route explicitly; an inherited or host-default model is never permission. The current named-model defaults beneath those restrictions are in section 4 of `Docs/Project/instructions/AGENT-QUICK-CARD.md`. Substantive independent review needs a suitably independent route. A coordination-only route never writes or changes code, tests, assets, implementation documentation or fixes and never gives a substantive independent review, even for a trivial change. Verify actual availability and capability; use an alternative only with a recorded justification that it is permitted and capable; otherwise the affected task is BLOCKED, never run by the coordinator. Record requested, selected, resolved and executed identity where observable, keeping UNKNOWN and any mismatch. AgentWorkflow's Cost-aware task routing owns the full policy, apart from the named-model preferences the card replaces.
 
 The Overall Manager may perform GitHub-native coordination and bounded canonical documentation/source maintenance directly when connected write tools are available and the acting route is permitted to implement. Workers should not consume another agent merely to update live locks, publish a handoff or make a Manager-authorised text-only repository change that the Manager can safely complete directly.
 
