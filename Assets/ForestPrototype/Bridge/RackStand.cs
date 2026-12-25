@@ -143,7 +143,7 @@ internal sealed class RackStand
         // Gap plants and loose floor pieces are scenery too, and follow the crowns, stumps and saplings above.
         RackUndergrowth.Plant(snapshot, area, ground.Relief, stems.Values.Select(stem => new RackUndergrowthSites.Trunk(
             stem.root.position, stem.dbh, stem.radius, stem.living, stem.species == "sitka-spruce", stem.species)).ToList(),
-            OldStand(stems.Values.Where(stem => stem.living).Select(stem => stem.height)), report, mixedWood);
+            OldStand(stems.Values.Where(stem => stem.living).Select(stem => stem.height)), report, mixedWood, ground.Gate);
         if (ground.Gate is float gate) RackHarvestDressing.Enter(ground.Area, gate, ground.Relief, RackStumps.Cuts(snapshot));
         yield return .95f;
         ground.Show();

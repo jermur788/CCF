@@ -251,6 +251,7 @@ public sealed class RackMixedWoodlandTests
         public List<Cut> Cuts;
         public RackRelief Relief;
         public RackSightline Line;
+        public float Gate;
         public RackCanopy Canopy;
     }
 
@@ -274,7 +275,8 @@ public sealed class RackMixedWoodlandTests
         ground.localScale = new Vector3(Area.width, 1, Area.height);
         place.Relief = new RackRelief(ground, place.Trunks.Select(t => (t.position, t.dbh)).ToList(),
             Resources.Load<GameObject>("Woodland/ForestFloor").GetComponent<WoodlandFloor>().relief);
-        place.Line = new RackSightline(place.Relief, Rack);
+        place.Gate = RackHarvestDressing.GateX(Area, Rack, place.Trunks.Select(t => (t.position, t.dbh)));
+        place.Line = new RackSightline(place.Relief, Rack, place.Gate);
         place.Canopy = new RackCanopy(Area, place.Trunks.Where(t => t.living).Select(t => (t.position, t.crown)));
         return place;
     }
@@ -424,7 +426,8 @@ public sealed class RackMixedWoodlandTests
         {
             var p = new Vector2(site.position.x, site.position.z);
             OffTheLine(p, site.Reach - .001f, site.kind.ToString());
-            Assert.That(wood.Canopy.Light(p.x, p.y), Is.GreaterThanOrEqualTo(RackMixedFlora.TreeLight));
+            Assert.That(wood.Canopy.Light(p.x, p.y), Is.GreaterThanOrEqualTo(trees.Contains(site) ? RackMixedFlora.TreeLight : RackMixedFlora.FlowerLight));
+            Assert.That(p.y < Rack.yMin + 8 && Mathf.Abs(p.x - wood.Gate) < 1.4f + site.Reach - .001f, Is.False, site.kind + " stands in front of the gate at " + p);
             Assert.That(RackMixedFlora.Round(p.x, p.y, wood.Trunks).mixed, Is.GreaterThanOrEqualTo(RackMixedFlora.LeastMixed));
             Assert.That(wood.Trunks.Min(t => RackUndergrowthSites.Flat(t.position, p.x, p.y)), Is.GreaterThan(.2f));
             // No foot hangs in the air: the whole of it lies under the drawn floor.

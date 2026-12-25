@@ -78,7 +78,7 @@ public sealed class RackUndergrowth : MonoBehaviour
     Vector3 lastCentre = Vector3.positiveInfinity;
 
     internal static void Plant(JObject snapshot, Rect area, RackRelief relief, List<RackUndergrowthSites.Trunk> trunks,
-        bool matureStand, RackRegeneration report, bool mixedWood = false)
+        bool matureStand, RackRegeneration report, bool mixedWood = false, float? gate = null)
     {
         var view = Instantiate(Resources.Load<GameObject>("Woodland/RackUndergrowth")).GetComponent<RackUndergrowth>();
         var cuts = RackStumps.Cuts(snapshot);
@@ -97,7 +97,7 @@ public sealed class RackUndergrowth : MonoBehaviour
         string stand = RackStand.Text(snapshot["rack"], "areaId");
         var walked = Rect.MinMaxRect(RackStand.Number(rack, "minXM"), RackStand.Number(rack, "minZM"),
             RackStand.Number(rack, "maxXM"), RackStand.Number(rack, "maxZM"));
-        var line = mixedWood ? new RackSightline(relief, walked) : null;
+        var line = mixedWood ? new RackSightline(relief, walked, gate) : null;
         // Logs and brash first, so plants and loose pieces settle round them.
         RackFallenLogs.Lay(stand, known, relief, trunks, cuts, matureStand, walked.center, line);
         if (mixedWood) RackHarvestDressing.Lay(stand, known, relief, line, trunks, cuts, walked.center);
