@@ -506,12 +506,25 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
     return proposalLists(et.preview?.targets ?? selectedTargets(et.catalogue.targets, et.ids));
   }
 
-  // The suggested Habitat Tree the player chose Inspect for, while the open proposal still suggests it, or null. The panel
-  // shows its details and main.js puts a labelled ring round it on the map. It is looked at, never selected: selecting it
-  // would leave this tab and drop the proposal with it.
+  // What the panel shows for one rack: the current preview, or the engine's first reading of it when the rack is not ticked or
+  // is being read again.
+  function shownTarget(et, rackId) {
+    const of = proposal => proposal?.targets.find(t => t.rackId === rackId);
+    return of(et.preview) ?? of(et.catalogue);
+  }
+
+  // The suggested Habitat Tree the player chose Inspect for, while the panel still suggests it, or null. The panel shows its
+  // details and main.js puts a labelled ring round it on the map. It asks the same question as the Inspect button itself (is
+  // the tree in the target shown?), so wherever that button is, choosing it shows the tree. A rack's tick only decides what
+  // Apply takes, so ticking and unticking change nothing here. It is looked at, never selected: selecting it would leave this
+  // tab and drop the proposal with it.
   export function extendInspection() {
-    const at = state.extendTreatment?.inspecting;
-    return at && extendTreatmentHighlights()?.habitat.find(c => c.areaId === at.areaId && c.treeId === at.treeId) || null;
+    const et = state.extendTreatment;
+    const at = et?.inspecting;
+    if (!at || !et.open || et.key !== rootKey() || !extendTreatmentAvailable()) return null;
+    const target = shownTarget(et, at.areaId);
+    return target?.projectedBasalAreaRemovalPercent != null && target.habitatTreeIds.includes(at.treeId)
+      ? { areaId: at.areaId, treeId: at.treeId } : null;
   }
 
   function resetExtend(sourceRackId) {
@@ -597,6 +610,7 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
     et.noFelling = !ids && rackHasFelling(et.sourceRackId) === false;
     if (et.noFelling) et.refusal = rackName(et.sourceRackId) + ' has no felling this year to copy.';
     et.pending = !et.noFelling && (!ids || ids.length > 0);
+    if (!et.pending) endLostInspection(et);
     hooks.renderAll();
     if (!et.pending) return;
     const outcome = await readExtendPreview(et.sourceRackId, ids);
@@ -623,7 +637,14 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
     } else {
       et.refusal = 'The target racks changed. Choose Try again.';
     }
+    endLostInspection(et);
     hooks.renderAll();
+  }
+
+  // An inspection stays open while the racks are read again. If that reading no longer suggests the tree, or fails, it is over:
+  // it must not come back by itself when a later reading suggests the tree once more.
+  function endLostInspection(et) {
+    if (!extendInspection()) et.inspecting = null;
   }
 
   // Only the guided comparison needs this visit, and only when this preview actually proposes the fork. One visit is enough
@@ -641,6 +662,12 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
     if (!et) return;
     const unlocks = treeLabel(treeId) === 'R2-13' && Boolean(needsForkInspection(et));
     et.inspecting = { areaId, treeId, onMap: null };
+    // The woodland changed under the button before the page was drawn again: nothing can be shown, so nothing counts as seen.
+    if (!extendInspection()) {
+      et.inspecting = null;
+      hooks.renderAll();
+      return;
+    }
     if (treeLabel(treeId) === 'R2-13') {
       et.forkSeen = true;
       et.inspectedPreview = et.preview;
@@ -682,7 +709,8 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
         ...[['Diameter', tree.dbhCm, ' cm'], ['Height', tree.heightM, ' m'], ['Crown radius', tree.crownRadiusM, ' m']].map(([name, value, unit]) =>
           el('div', { class: 'extend-stat' }, el('strong', null, reading(value, 1, unit)), el('span', null, name)))) : null,
       el('p', null, at.onMap === null ? 'Moving the map to it…' : inspectionPlace(at.onMap, at.treeId)),
-      el('p', null, 'Suggested as a Habitat Tree. Nothing is marked until you choose Apply.'));
+      el('p', null, state.extendTreatment.ids.includes(at.areaId) ? 'Suggested as a Habitat Tree. Nothing is marked until you choose Apply.'
+        : 'Suggested as a Habitat Tree. ' + rackName(at.areaId) + ' is not ticked, so Apply leaves this tree out.'));
   }
 
   export function onExtendAccept() {
@@ -855,7 +883,7 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
         el('p', null, 'Sample pattern · ' + source.tendencyText));
       if (source.sampleAboveSafeguard) nodes.push(el('p', null, 'Sample above the 40% basal area safeguard.'));
       nodes.push(el('ul', { class: 'extend-targets' }, ...p.targets.map(t =>
-        extendTargetNode(et.preview?.targets.find(a => a.rackId === t.rackId) ?? t, et))));
+        extendTargetNode(shownTarget(et, t.rackId), et))));
     }
     result.replaceChildren(...nodes);
     const subtotal = (kind, name) => el('span', { 'data-subtotal': kind },
@@ -980,7 +1008,8 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
       el('tbody', null, ...rows)),
       el('p', { class: 'small-note' }, 'The proposal copies your thinning in ' + rackName(compare.sourceRackId) +
         ' to the other racks. It is one option, not the only right cut. It is not in your plan' +
-        (extendTreatmentAvailable() ? '. To use it, open the Extend tab.' : '.')));
+        (!extendTreatmentAvailable() ? '.' : '. To use it, open the Extend tab' +
+          (compare.sourceRackId === defaultSourceRackId() ? '.' : ' and set Source sample to ' + rackName(compare.sourceRackId) + '.'))));
   }
 
   function nonHarvestExecutorRow(kind, areaId, targetKey, approved) {

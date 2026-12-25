@@ -66,16 +66,16 @@ function woodland({ fells = ['MA-A-0093'], areas } = {}) {
   globalThis.fetch = async (path, init) => {
     const body = JSON.parse(init.body);
     sent.push([path.replace('api/multi/', ''), body.sourceRackId, body.targetRackIds ?? 'all']);
-    if (page.refuse) return { status: 409, json: async () => ({ refusal: { code: 'X', message: page.refuse } }) };
+    if (page.refuse || (page.refuseTicked && body.targetRackIds)) return { status: 409, json: async () => ({ refusal: { code: 'X', message: page.refuse || page.refuseTicked } }) };
     return { status: 200, json: async () => ({ previewKey: 'k', source: { cropTreeCount: 1, habitatTreeCount: 0, removedTreeCount: 1 },
       targets: ['MA-A', 'MA-B'].filter((id) => id !== body.sourceRackId).map((rackId) => ({ rackId, comparability: 'Comparable', reasons: [], warnings: [], findings: [],
-        cropTreeIds: ['MA-B-0020'], habitatTreeIds: [FORK], habitatReasons: { [FORK]: 'Forked stem' }, removals: [{ treeId: 'MA-B-0021', reasons: [] }],
+        cropTreeIds: ['MA-B-0020'], habitatTreeIds: page.suggests ? [FORK] : [], habitatReasons: { [FORK]: 'Forked stem' }, removals: [{ treeId: 'MA-B-0021', reasons: [] }],
         projectedBasalAreaRemovalPercent: '20%', summary: '' })) }) };
   };
   const looks = [];
   hooks.focusProposal = async (...at) => { looks.push(at); return true; };
   hooks.renderAll = () => { panel.renderExtendTreatment(); panel.renderPlanCompare?.(); };
-  const page = { byId, sent, looks, refuse: null,
+  const page = { byId, sent, looks, refuse: null, refuseTicked: null, suggests: true,
     result: () => byId('extend-result'),
     card: () => find(byId('extend-result'), (n) => n.getAttribute('id') === 'extend-inspection'),
     inspect: () => find(byId('extend-result'), (n) => n.getAttribute('data-inspect-proposal') === FORK),
@@ -85,6 +85,19 @@ function woodland({ fells = ['MA-A-0093'], areas } = {}) {
       hooks.renderAll();
       for (let i = 0; i < 6; i++) await turn();
     },
+    // The tutorial's Extend card is up, which locks Apply until R2-13 has been looked at.
+    lesson: () => { globalThis.document.querySelector = (selector) => (/rack2-thinning/.test(selector) ? new FakeNode() : null); },
+    tick: async (checked) => {
+      panel.onExtendTargetChange({ target: { checked, value: 'MA-B', matches: () => true } });
+      for (let i = 0; i < 4; i++) await turn();
+    },
+    // The woodland changes elsewhere and the racks are read again.
+    edit: async (change = {}) => {
+      state.view = { ...state.view, planStateRevision: state.view.planStateRevision + 1, ...change };
+      hooks.renderAll();
+      for (let i = 0; i < 8; i++) await turn();
+    },
+    locked: () => byId('extend-accept').disabled,
     compare: async () => { panel.togglePlanCompare(); for (let i = 0; i < 4; i++) await turn(); } };
   return page;
 }
@@ -117,24 +130,126 @@ test('Inspect keeps the source rack, the ticked racks and the proposal; a second
   assert.equal(page.byId('extend-treatment').dataset.extendState, 'ready');
 });
 
-test('Close, or leaving the rack out, ends the inspection; an edit elsewhere keeps it', async () => {
+test('Close ends the inspection; an edit elsewhere keeps it', async () => {
+  const page = woodland();
+  await page.openExtend();
+  await page.inspect().click();
+  await page.edit();
+  assert.ok(page.card(), 'still open after the woodland changed and was read again');
+  find(page.card(), (n) => n.tagName === 'BUTTON').click();
+  assert.equal(page.card(), null);
+  assert.equal(panel.extendInspection(), null);
+  await page.edit();
+  assert.equal(page.card(), null, 'and it stays closed');
+});
+
+test('with Rack 2 unticked and nothing inspected yet, Inspect shows the tree; only then does ticking Rack 2 find Apply unlocked', async () => {
+  const page = woodland();
+  page.lesson();
+  await page.openExtend();
+  await page.tick(false);
+  await page.tick(true);
+  assert.equal(page.locked(), true, 'unticking and ticking is not a look at the tree');
+  assert.equal(page.card(), null);
+  await page.tick(false);
+  await page.inspect().click();
+  assert.ok(page.card(), 'the details are shown');
+  assert.ok(panel.extendInspection(), 'and the ring');
+  assert.match(page.card().textContent, /Rack 2 is not ticked, so Apply leaves this tree out\./);
+  assert.equal(page.locked(), true, 'there is nothing to apply yet');
+  assert.deepEqual(state.extendTreatment.ids, [], 'looking does not tick the rack');
+  await page.tick(true);
+  assert.equal(page.locked(), false);
+  assert.ok(page.card(), 'still open: it was never hidden');
+  assert.match(page.card().textContent, /Nothing is marked until you choose Apply\./);
+});
+
+test('an open inspection stays open while its rack is unticked and ticked; a closed one does not come back', async () => {
+  const page = woodland();
+  await page.openExtend();
+  await page.inspect().click();
+  for (const checked of [false, true, false]) {
+    await page.tick(checked);
+    assert.ok(page.card() && panel.extendInspection(), 'ticked: ' + checked);
+  }
+  find(page.card(), (n) => n.tagName === 'BUTTON').click();
+  await page.tick(true);
+  assert.equal(page.card(), null);
+  assert.equal(panel.extendInspection(), null);
+});
+
+test('wherever the Inspect button is, choosing it shows the details and the ring', async () => {
+  const states = {
+    ready: async () => {},
+    unticked: (page) => page.tick(false),
+    'being read again': async () => { globalThis.fetch = () => new Promise(() => {}); panel.requestExtendPreview(); await turn(); },
+    'reading failed, Try again offered': async (page) => { page.refuseTicked = 'No answer.'; await page.tick(true); assert.equal(page.byId('extend-preview').hidden, false); },
+    'approved plan': (page) => page.edit({ approved: { orders: state.view.pending }, pending: [] }),
+    'no map': async () => { hooks.focusProposal = async () => false; },
+    'rack not loaded': async () => { hooks.focusProposal = async () => false; state.view.areas[1].trees = []; hooks.renderAll(); },
+  };
+  for (const [name, enter] of Object.entries(states)) {
+    const page = woodland();
+    await page.openExtend();
+    await enter(page);
+    assert.ok(page.inspect(), name + ': the button is there');
+    assert.equal(page.card(), null, name);
+    await page.inspect().click();
+    assert.ok(page.card(), name + ': details');
+    assert.ok(panel.extendInspection(), name + ': ring');
+  }
+});
+
+test('there is no Inspect button, and no old inspection, while the woodland is stale, unread or read from another rack', async () => {
   const page = woodland();
   await page.openExtend();
   await page.inspect().click();
   state.view = { ...state.view, planStateRevision: 2 };
-  hooks.renderAll();
+  panel.renderExtendTreatment();
+  assert.equal(page.inspect(), null, 'stale');
+  assert.equal(panel.extendInspection(), null);
   for (let i = 0; i < 8; i++) await turn();
-  assert.ok(page.card(), 'still open after the woodland changed and was read again');
-  panel.onExtendTargetChange({ target: { checked: false, value: 'MA-B', matches: () => true } });
-  await turn();
-  assert.equal(panel.extendInspection(), null);
+  assert.ok(page.card(), 'read again: the same look goes on');
+  panel.onExtendSourceChange({ target: { value: 'MA-B' } });
+  for (let i = 0; i < 8; i++) await turn();
+  assert.equal(page.inspect(), null, 'another source');
+  panel.onExtendSourceChange({ target: { value: 'MA-A' } });
+  for (let i = 0; i < 8; i++) await turn();
+  assert.ok(page.inspect());
+  assert.equal(page.card(), null, 'choosing Rack 1 again does not bring the old inspection back');
+});
+
+test('a click that can show nothing counts for nothing', async () => {
+  const page = woodland();
+  page.lesson();
+  await page.openExtend();
+  const old = page.inspect();
+  state.view = { ...state.view, planStateRevision: 2 }; // the page has not been drawn again yet
+  await old.click();
   assert.equal(page.card(), null);
-  panel.onExtendTargetChange({ target: { checked: true, value: 'MA-B', matches: () => true } });
-  for (let i = 0; i < 4; i++) await turn();
-  await page.inspect().click();
-  find(page.card(), (n) => n.tagName === 'BUTTON').click();
+  assert.deepEqual(page.looks, [], 'the map does not move either');
+  for (let i = 0; i < 8; i++) await turn();
   assert.equal(page.card(), null);
-  assert.equal(panel.extendInspection(), null);
+  assert.equal(page.locked(), true);
+});
+
+test('an inspection whose tree is no longer suggested, or whose reading failed, does not come back by itself', async () => {
+  const lose = {
+    'no longer suggested': [(page) => { page.suggests = false; return page.edit(); }, (page) => { page.suggests = true; return page.edit(); }],
+    'nothing left to copy': [(page) => page.edit({ pending: [] }), (page) => page.edit({ pending: [{ areaId: 'MA-A', treeId: 'MA-A-0093', kind: 'Fell' }] })],
+    'reading failed': [(page) => { page.refuse = 'No answer.'; return page.edit(); }, async (page) => { page.refuse = null; await panel.requestExtendPreview(); await turn(); }],
+  };
+  for (const [name, [gone, back]] of Object.entries(lose)) {
+    const page = woodland();
+    await page.openExtend();
+    await page.inspect().click();
+    await gone(page);
+    assert.equal(page.card(), null, name);
+    await back(page);
+    assert.ok(page.inspect(), name + ': suggested again');
+    assert.equal(page.card(), null, name + ': and not inspected');
+    assert.equal(panel.extendInspection(), null, name);
+  }
 });
 
 test('Inspect says so when the map cannot show the tree', async () => {
@@ -260,4 +375,15 @@ test('a refused proposal gives the reason, and does not ask again by itself', as
   for (let i = 0; i < 5; i++) { hooks.renderAll(); await turn(); }
   assert.equal(page.sent.length, 1);
   assert.match(page.byId('plan-compare-body').textContent, /The woodland changed\./);
+});
+
+test('Compare names the rack to choose in Extend when that is not the one Extend starts on', async () => {
+  const page = woodland();
+  page.byId('side').setAttribute('data-pane', 'plan');
+  await page.compare();
+  assert.match(page.byId('plan-compare-body').textContent, /To use it, open the Extend tab\./);
+  const other = woodland({ fells: ['MA-B-0021'] });
+  other.byId('side').setAttribute('data-pane', 'plan');
+  await other.compare();
+  assert.match(other.byId('plan-compare-body').textContent, /To use it, open the Extend tab and set Source sample to Rack 2\./);
 });

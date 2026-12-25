@@ -1,7 +1,7 @@
 // Sub-Job 2C (2026-12-25): Extend Treatment's Inspect and the Work Plan's "Compare with proposed" in a real headless Chromium.
 // Run from the lab after the Release UI build:
 //   PLAYWRIGHT_MODULE=<playwright or playwright-core package> node tests/extend-compare-20261225/drive-extend-compare.mjs \
-//     <output dir> <1920|1280> <fault|guided|free|changes|many>
+//     <output dir> <1920|1280> <fault|guided|free|changes|many|unticked|nomap>
 //   fault    the owner's report on its own: open Extend, choose Inspect R2-13, then make Rack 2 the source. It uses nothing that
 //            the repair added, so it also runs on a build from before it (UI_DLL=<older sitkap1-ui.dll>), where it must FAIL
 //   guided   the lesson starting while the comparison is open, then both inside the Scenario 1 tutorial, by mouse and by
@@ -11,6 +11,9 @@
 //   changes  what can land in the middle: a second click, an edit, a refused competition reading (a real HTTP 409, expected and
 //            counted), a reload and a saved game
 //   many     Compare and Extend in a five-rack woodland
+//   unticked Rack 2 unticked before anything has been inspected, in the tutorial: Inspect by mouse and by keyboard, and what
+//            Apply and the tutorial card say before and after ticking it again; also a failed reading and an approved plan
+//   nomap    the same choice in a browser that cannot draw the stand view: the details still open and say so
 // The Rack 1 sample is set through the page's own API, and saved lesson progress puts the tutorial on the wanted card, as an older
 // save would. Screenshots go to <output dir>.
 import assert from 'node:assert/strict';
@@ -25,8 +28,8 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODUL
 const [output, widthArg, variant] = process.argv.slice(2);
 const width = Number(widthArg);
 const height = { 1920: 1080, 1280: 720 }[width];
-assert.ok(output && height && ['fault', 'guided', 'free', 'changes', 'many'].includes(variant),
-  'usage: drive-extend-compare.mjs <output dir> <1920|1280> <fault|guided|free|changes|many>');
+assert.ok(output && height && ['fault', 'guided', 'free', 'changes', 'many', 'unticked', 'nomap'].includes(variant),
+  'usage: drive-extend-compare.mjs <output dir> <1920|1280> <fault|guided|free|changes|many|unticked|nomap>');
 await mkdir(output, { recursive: true });
 const STAGE_1_IDS = ['look-around', 'overhead-view', 'stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
   'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse'];
@@ -40,7 +43,7 @@ function check(ok, label, detail) {
 
 await withFreshServer(async ({ url }) => {
   assert.ok(!['34567', '33767', '43649', '46593'].includes(new URL(url).port));
-  const browser = await chromium.launch({ executablePath: defaultChromiumExecutable(), args: chromiumLaunchArgs(width, height) });
+  const browser = await chromium.launch({ executablePath: defaultChromiumExecutable(), args: chromiumLaunchArgs(width, height, { noWebgl: variant === 'nomap' }) });
   const page = await browser.newPage({ viewport: { width, height } });
   page.setDefaultTimeout(15000);
   const errors = [];
@@ -131,6 +134,12 @@ await withFreshServer(async ({ url }) => {
     check(found.clear && found.pin && found.away <= 60, where + ': R2-13 is on the map, ringed and named', found);
   }
   const cardShown = () => onScreen(page, '#extend-inspection', { inside: '#side' });
+  // Still open after using the tick box. That scrolls the panel up to the box, so scroll back down as a player would.
+  const cardOpen = async () => {
+    if (await page.locator('#extend-inspection').count() !== 1) return false;
+    await page.locator('#extend-inspection').scrollIntoViewIfNeeded();
+    return cardShown();
+  };
   const choices = () => page.evaluate(() => { const e = window.store.state.extendTreatment; return JSON.stringify([e?.sourceRackId, e?.ids, e?.preview?.previewKey]); });
 
   // Compare: closed, opened, closed again.
@@ -350,11 +359,11 @@ await withFreshServer(async ({ url }) => {
     const tick = page.locator('[data-include-rack="MA-B"]');
     await tick.click();
     await settle();
-    check(await page.locator('#extend-inspection').count() === 0 && !(await treeOnMap()).pin, 'leaving Rack 2 out closes the details and the ring');
+    check(await cardOpen() && (await treeOnMap()).pin, 'leaving Rack 2 out keeps the details and the ring');
     await tick.click();
     await extendReady();
-    await inspect();
-    check(await cardShown(), 'ticking it again: Inspect works as before');
+    await settle();
+    check(await cardOpen() && (await treeOnMap()).pin, 'and so does ticking it again');
     await pane('plan');
     await byMouse();
     await page.locator('.plan-compare-table').waitFor();
@@ -420,6 +429,7 @@ await withFreshServer(async ({ url }) => {
     await settle();
     await shot('five-racks');
     const rows = await page.locator('[data-compare-rack]').allInnerTexts();
+    check(/To use it, open the Extend tab and set Source sample to Rack 3\./.test(await compareText()), 'and it names the rack to choose in Extend');
     check(rows.length === 5 && /Rack 3[\s\S]*4 to fell[\s\S]*Copied from here/.test(rows[2]), 'five racks: one row each, copied from the rack that has felling', rows);
     check(await onScreen(page, '#plan-compare-toggle', { inside: '#side' }), 'and Hide comparison is on the screen');
     await pane('extend');
@@ -454,10 +464,119 @@ await withFreshServer(async ({ url }) => {
     check(named && await cardShown() && /cm[\s\S]*Look for the ring/.test(await page.locator('#extend-inspection').innerText()), 'Inspect loads its rack, rings it and shows its details', await page.locator('#extend-inspection').innerText().catch(() => null));
     const racks = (saved) => JSON.stringify(JSON.parse(saved).slice(0, 2));
     check(racks(await choices()) === racks(kept) && await extendState() === 'ready', 'and the source rack and the ticked racks are as they were', [kept, await choices()]);
+    // The same tree with its rack left out, after closing it.
+    await page.locator('#extend-inspection button').click();
+    await page.locator('[data-include-rack="' + id.slice(0, 4) + '"]').click();
+    await extendReady();
+    await settle();
+    check(await page.locator('#extend-inspection').count() === 0 && await page.locator('.mark-check-pin:visible').count() === 0, 'leaving its rack out does not bring the closed details back');
+    await page.locator('[data-inspect-proposal="' + id + '"]').click();
+    await settle(1200);
+    check(await cardShown() && await page.locator('.mark-check-pin:visible').count() === 1 && /is not ticked, so Apply leaves this tree out/.test(await page.locator('#extend-inspection').innerText()),
+      'Inspect works with its rack left out, and says Apply leaves the tree out');
+  }
+
+  async function unticked() {
+    await scenarioOne();
+    const tick = page.locator('[data-include-rack="MA-B"]');
+    const card = () => page.locator('#learn-step').innerText();
+    const applyLocked = () => page.locator('#extend-accept').isDisabled();
+    const nothingInspected = async () => await page.locator('#extend-inspection').count() === 0 && !(await treeOnMap()).pin;
+    const fresh = async () => { await restart('rack2-thinning'); await pane('extend'); await extendReady(); };
+    for (const [how, press] of [['by mouse', (target) => target.click()], ['by keyboard', async (target, name) => { await target.focus(); await page.keyboard.press(name); }]]) {
+      await fresh();
+      check(await applyLocked() && await nothingInspected(), how + ': nothing inspected yet, and Apply waits');
+      // Leaving the rack out and back in is not a look at the tree.
+      await press(tick, 'Space');
+      await settle();
+      check(await applyLocked() && /Tick the box beside Rack 2/.test(await card()) && await nothingInspected(), how + ', Rack 2 left out: nothing to apply, and the card says to tick it');
+      await press(tick, 'Space');
+      await extendReady();
+      await settle();
+      check(await applyLocked() && /Inspect R2-13/.test(await card()) && await nothingInspected(), how + ', ticked again without a look: Apply still waits, and the card asks for the look', await card());
+      await press(tick, 'Space');
+      await settle();
+      await press(inspectButton, 'Enter');
+      await settle(1000);
+      check(await cardShown(), how + ', Rack 2 left out: Inspect shows the details of R2-13');
+      await seesTree(how + ', Rack 2 left out');
+      check(/Rack 2 is not ticked, so Apply leaves this tree out/.test(await page.locator('#extend-inspection').innerText().catch(() => '')) && await applyLocked() &&
+        /Tick the box beside Rack 2/.test(await card()) && !await tick.isChecked(), how + ': Rack 2 is still left out, and both the panel and the card say so');
+      await shot('inspected-unticked');
+      if (how === 'by keyboard') await page.locator('#extend-inspection button').press('Enter');
+      await press(tick, 'Space');
+      await page.locator('#extend-accept:enabled').waitFor();
+      await settle();
+      check(/Apply\s+Marks & Stage Removals/.test(await card()) && !/Inspect R2-13 in the Extend panel first/.test(await card()), how + ', ticked again after the look: Apply is ready and the card says so', await card());
+      if (how === 'by keyboard') check(await nothingInspected(), 'the details closed by hand do not come back');
+      else { check(await cardOpen(), 'the details stayed open throughout'); await seesTree('ticked again'); }
+      await shot('ticked-again');
+    }
+    // The reading for the ticked racks fails: a broken answer, so no error is logged. The suggestion is still listed.
+    await fresh();
+    let broken = true;
+    await page.route('**/api/multi/extend-treatment/preview', (route) => (broken && route.request().postDataJSON().targetRackIds
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }) : route.continue()));
+    await tick.click();
+    await tick.click();
+    await page.waitForFunction(() => document.querySelector('#extend-treatment').dataset.extendState === 'refused');
+    await inspect();
+    check(await cardShown() && await page.locator('#extend-preview').isVisible() && await applyLocked(), 'after a failed reading Inspect still shows the details, beside Try again');
+    await seesTree('after a failed reading');
+    await shot('failed-reading');
+    broken = false;
+    await page.click('#extend-preview');
+    await page.locator('#extend-accept:enabled').waitFor();
+    check(await cardOpen(), 'Try again keeps them open, and Apply is ready');
+    // A new source ends the look, and coming back to Rack 1 asks for it again.
+    await page.selectOption('#extend-source', { index: 1 });
+    await settle();
+    check(await inspectButton.count() === 0 && await nothingInspected() && /set\s+Source sample to Rack 1/.test(await card()), 'with another source there is no Inspect button and no old ring');
+    await page.selectOption('#extend-source', { index: 0 });
+    await extendReady();
+    await settle();
+    check(await nothingInspected() && await applyLocked() && /Inspect R2-13/.test(await card()), 'back on Rack 1 the look is asked for again');
+    // An approved plan with nothing inspected.
+    await command('plan/approve', {});
+    await fresh();
+    await inspect();
+    check(await cardShown() && await applyLocked() && /Cancel the approved Work Plan/.test(await page.locator('#extend-totals').innerText()), 'with an approved plan Inspect works, and Apply says why it is locked');
+    await seesTree('approved plan');
+  }
+
+  async function nomap() {
+    await page.goto(url);
+    await throughIntroduction(page);
+    await page.click('#start-guided');
+    await beginFromBriefing(page);
+    await helpers();
+    await idle();
+    await settle();
+    await shot('opening');
+    await command('habitat/mark', { areaId: 'MA-A', treeId: await label(0, 'R1-122') });
+    await command('pending/add', { areaId: 'MA-A', treeId: await label(0, 'R1-93'), reason: 'Release' });
+    await page.evaluate(() => { const k = 'ccf.multi.tutorial.v1', p = JSON.parse(localStorage.getItem(k)); p.activeLessonId = null; localStorage.setItem(k, JSON.stringify(p)); });
+    await page.reload();
+    await throughIntroduction(page);
+    await page.click('#start-resume');
+    await helpers();
+    await idle();
+    await settle();
+    await pane('extend');
+    await extendReady();
+    for (const name of ['Rack 2 ticked', 'Rack 2 left out']) {
+      await inspectButton.click();
+      await settle();
+      const text = await page.locator('#extend-inspection').innerText().catch(() => '');
+      check(await cardShown() && /R2-13[\s\S]*Forked stem[\s\S]*cm[\s\S]*The map can.t show it right now/.test(text), 'no stand view, ' + name + ': the details open and say the map cannot show it', text);
+      await shot('details');
+      await page.locator('#extend-inspection button').click();
+      if (name === 'Rack 2 ticked') { await page.click('[data-include-rack="MA-B"]'); await settle(); }
+    }
   }
 
   try {
-    await { fault, guided, free, changes, many }[variant]();
+    await { fault, guided, free, changes, many, unticked, nomap }[variant]();
     await noSidewaysOverflow(page, width, variant);
     check(!previews.some((status) => status >= 400), 'no Extend request was refused', previews);
     check(errors.length === 0, 'zero console, page and HTTP errors', errors);
