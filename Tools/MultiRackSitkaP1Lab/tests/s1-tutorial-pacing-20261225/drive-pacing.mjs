@@ -17,14 +17,16 @@
 //   dropped  takes the last Rack 2 tree out of the Work Plan: empty, with only Rack 1 left, approved, reloaded, as an older save
 //   later    the same, but fells Rack 1 alone and lets a year go by; then thins Rack 2 and reads the first review at Year 5
 // offscreen moves the Review Snapshot right off the screen, and transparent fades it to nothing, with one style rule. The run must
-// then FAIL. Every run that reaches the review also hides the Snapshot for a moment in each of those ways, as negative controls.
+// then FAIL. Every other run that reaches the review also spoils the Snapshot for a moment in each way on-screen.mjs lists, as
+// negative controls. The empty run, the shortest, also looks at the real one ten times in a row with the tutorial's gold frame
+// and ten times without it, on opening and on reopening.
 // Every card shown is written to <output dir>/<width>-<variant>-cards.txt with a screenshot, so a person can read them.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { chromiumLaunchArgs, defaultChromiumExecutable, withFreshServer } from '../shared/chromium-boot.mjs';
-import { INVISIBLE, onScreen, snapshotOnScreen, withRule } from '../shared/on-screen.mjs';
+import { INVISIBLE, onScreen, snapshotOnScreen, UNREADABLE_HEADING, UNREADABLE_LINE, withRule } from '../shared/on-screen.mjs';
 import { beginFromBriefing, checkMarksAndContinue, noSidewaysOverflow, passMapWelcome, throughIntroduction } from '../shared/opening-flow.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -670,22 +672,40 @@ await withFreshServer(async ({ url }) => {
       check(await page.locator('#history-drawer').isHidden(), label + ': the History drawer is closed');
       check(!(await cue()).includes('history-open'), label + ': nothing points at History', await cue());
     };
-    await firstReview('growthResponse');
-    // Negative controls: the same check must refuse a Snapshot the player cannot see, and accept it again afterwards.
-    if (!fault) {
-      for (const [name, rule] of Object.entries(INVISIBLE)) {
-        const [pane, heading] = await withRule(page, '#pane-history { ' + rule + ' }', async () =>
-          [await snapshotOnScreen(page, 1500), await onScreen(page, '#year-heading.tutorial-spotlight', { inside: '#side', timeout: 1500 })]);
-        check(!pane && !heading, 'negative control, ' + name + ': the Snapshot counts as not on screen', { pane, heading });
+    // The checks themselves, with the tutorial's real gold frame round the heading: they must refuse a Snapshot the player cannot
+    // read, and accept the real one at the first look, every time.
+    const headingCued = (timeout) => onScreen(page, '#year-heading.tutorial-spotlight', { inside: '#side', timeout });
+    const framed = () => page.evaluate(() => getComputedStyle(document.querySelector('#year-heading')).outlineStyle === 'solid');
+    const tenLooks = async () => {
+      let good = 0;
+      for (let i = 0; i < 10; i++) if (await snapshotOnScreen(page, 0)) good++;
+      return good;
+    };
+    const steady = async (when) => {
+      check(await framed(), when + ', positive control: the gold frame is round the heading');
+      let good = await tenLooks();
+      check(good === 10, when + ', positive control: the real Snapshot counts in 10 looks of 10 with the gold frame', good);
+      good = await withRule(page, '#year-heading { outline: none !important; box-shadow: none !important }', async () => (await framed() ? -1 : tenLooks()));
+      check(good === 10, when + ', positive control: and in 10 of 10 without the frame', good);
+    };
+    const faults = async () => {
+      for (const [name, rule] of Object.entries({ ...UNREADABLE_HEADING, ...UNREADABLE_LINE })) {
+        const seen = await withRule(page, rule, async () => ({ framed: await framed(), snapshot: await snapshotOnScreen(page, 300), heading: await headingCued(300) }));
+        // A fault in the chart line leaves the heading as good as it was.
+        check(seen.framed && !seen.snapshot && seen.heading === (name in UNREADABLE_LINE), 'negative control, ' + name + ': does not count as on screen', seen);
+        check(await snapshotOnScreen(page, 0), 'and without that fault it counts again at the first look');
       }
-      check(await snapshotOnScreen(page), 'negative control: the real Snapshot counts again');
-    }
+    };
+    await firstReview('growthResponse');
+    if (variant === 'empty' && !fault) await steady('on opening');
+    if (!fault) await faults();
     check(await cued('year-heading', '#side'), 'the card points at the Snapshot, in view', await cue());
     // Close the Snapshot, then use the way back that the card names.
     await click('[data-pane-button="tree"]');
     check(await cued('tutorial-show-how'), 'with the Snapshot closed the card points at Show me how', await cue());
     await click('#tutorial-show-how');
     check(await snapshotOnScreen(page) && await cued('year-heading', '#side'), 'Show me how brings the Snapshot back on screen', await cue());
+    if (variant === 'empty' && !fault) await steady('on reopening');
     if (variant === 'few') {
       check(await resumeAsOldSave('historyOpen') === 'growthResponse', 'an older save on the removed History card opens on the Snapshot card');
       const entry = await page.evaluate(({ key, lesson }) => JSON.parse(localStorage.getItem(key)).lessons[lesson], { key: TUTORIAL_KEY, lesson: STAGE_1 });
