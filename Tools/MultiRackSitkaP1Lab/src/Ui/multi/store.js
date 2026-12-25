@@ -1,13 +1,10 @@
 // S0c provenance: store.js [L0] — section(s) 0, 2 from multi.js
 
-  // ---- Demo 1 owner testing switch (packet multi-2d-demo1-builder-unified-woodland-v1) ------------------------------------
-  // true: the Demo 1 Woodland Builder is unlocked straight away, for owner testing.
-  // false: the permanent rule applies. The builder stays locked until Scenario 1 has been finished once in this browser;
-  // from then on it stays unlocked (remembered in browser storage, see readBuilderUnlocked below).
-  // First external player build (Roadmap v1.57-v1.58): false, so a fresh browser starts with the builder locked. The earned
-  // unlock lives in its own storage key, never in a woodland save or the tutorial progress, so Replay Scenario 1, Reset
-  // Tutorial Progress, loading an older save or reloading the page can never lock it again.
-  export const DEMO1_BUILDER_TESTING_UNLOCK = false;
+  // ---- Demo 1 Woodland Builder open access switch (Stage 4: immediate playtest access) -------------------------------------
+  // true: the Woodland Builder is open straight away on a fresh profile, with no Scenario 1 completion and no URL parameter.
+  // Players who previously earned the unlock in browser storage keep their earned record untouched (readBuilderUnlocked).
+  // false: restores the earned-only gate (locked until Scenario 1 is finished once in this browser).
+  export const DEMO1_BUILDER_TESTING_UNLOCK = true;
 
   export const SVG_NS = 'http://www.w3.org/2000/svg';
   export const SPOT_PREVIEW_RADIUS_M = Math.sqrt(1 / Math.PI); // visual radius (~0.564 m) for ~1 m2 Spot Clear circle preview
@@ -125,11 +122,16 @@
     }),
   });
   export const ACTIVE_SCENARIO_SCOPE = 'demo1';
-  // Scenario 2 — Working Mixed Forest. The app's scope stays global (ACTIVE_SCENARIO_SCOPE: Starting Menu, Woodland
-  // Builder lock, Encyclopedia, body data-scope). Only the open Scenario 2 woodland's own systems read the 'scenario-2'
-  // scope (woodlandScope below): its lenses, lens readings and species list; money follows its Money switch. Every other
-  // woodland, Scenario 1 included, is unchanged.
-  export const SCENARIO_TWO_PRESET_ID = 'working-mixed-forest-v1';
+  // Scenario 2 — Working Mixed Forest. Entry points launch the hillside version (working-mixed-forest-v2); existing
+  // version 1 woodlands and saves (working-mixed-forest-v1) remain recognised as Scenario 2 through this one test.
+  // The app's scope stays global (ACTIVE_SCENARIO_SCOPE); only the open Scenario 2 woodland's own systems read the
+  // 'scenario-2' scope (woodlandScope below): its lenses, lens readings and species list; money follows its Money switch.
+  // Every other woodland, Scenario 1 included, is unchanged.
+  export const SCENARIO_TWO_PRESET_ID = 'working-mixed-forest-v2';
+  export const SCENARIO_TWO_PRESET_IDS = Object.freeze(['working-mixed-forest-v2', 'working-mixed-forest-v1']);
+  export function isScenarioTwoPresetId(presetId) {
+    return typeof presetId === 'string' && SCENARIO_TWO_PRESET_IDS.includes(presetId);
+  }
   // A Work Plan order's reason as the player reads it. The engine tags the orders of a cut extraction rack with its own
   // reserved reason ("Extraction rack v1 at X=34 m (61 stems)"); the screen names the rack in plain words instead. Every
   // other reason is shown exactly as it was written.
@@ -154,8 +156,51 @@
     const listed = [].concat(Array.isArray(staged.returnableTrees) ? staged.returnableTrees : [], Array.isArray(staged.heldTrees) ? staged.heldTrees : []);
     return items.filter((i) => listed.some((t) => t.areaId === i.areaId && t.treeId === i.treeId && !t.knownDisposition));
   }
-  export function isScenarioTwoWoodland() {
-    return Boolean(state.view && state.recipe && state.recipe.presetId === SCENARIO_TWO_PRESET_ID);
+  export function isScenarioTwoWoodland(recipe) {
+    if (recipe !== undefined) return Boolean(recipe && isScenarioTwoPresetId(recipe.presetId));
+    return Boolean(state.view && state.recipe && isScenarioTwoPresetId(state.recipe.presetId));
+  }
+  const SCENARIO_TWO_MOISTURE_LABELS = Object.freeze({
+    D: 'Dry free-draining',
+    F: 'Fresh and moist',
+    W: 'Seasonally wet',
+  });
+  // Read-only lookup into the server's GET api/multi/scenario-two ground arrays (row-major from the south-west corner).
+  // No terrain or forestry calculation is done here: only a cell index lookup into precomputed server values.
+  export function scenarioTwoGroundCellAt(ground, xM, zM) {
+    if (!ground || !Number.isFinite(xM) || !Number.isFinite(zM)) return null;
+    const cell = Number(ground.cellSizeM);
+    const cols = Number(ground.cols);
+    const rows = Number(ground.rows);
+    if (!(cell > 0) || !Number.isInteger(cols) || !Number.isInteger(rows) || cols <= 0 || rows <= 0) return null;
+    if (xM < 0 || zM < 0 || xM > cols * cell || zM > rows * cell) return null;
+    const col = Math.min(cols - 1, Math.max(0, Math.floor(xM / cell)));
+    const row = Math.min(rows - 1, Math.max(0, Math.floor(zM / cell)));
+    const idx = row * cols + col;
+    const code = typeof ground.moisture === 'string' && idx < ground.moisture.length ? ground.moisture[idx] : null;
+    const slopePercent = Array.isArray(ground.slopePercent) && Number.isFinite(ground.slopePercent[idx]) ? ground.slopePercent[idx] : null;
+    const exposurePercent = Array.isArray(ground.exposurePercent) && Number.isFinite(ground.exposurePercent[idx]) ? ground.exposurePercent[idx] : null;
+    const rawAspect = Array.isArray(ground.aspectDegrees) ? ground.aspectDegrees[idx] : undefined;
+    const aspectDegrees = rawAspect === null ? null : Number.isFinite(rawAspect) ? rawAspect : undefined;
+    return Object.freeze({
+      col, row, index: idx,
+      moistureCode: code,
+      moistureLabel: code && SCENARIO_TWO_MOISTURE_LABELS[code] ? SCENARIO_TWO_MOISTURE_LABELS[code] : null,
+      slopePercent,
+      exposurePercent,
+      aspectDegrees,
+    });
+  }
+  // Nearest server elevation node in view.terrain (whole millimetres -> metres). Display lookup only; zero interpolation.
+  export function terrainNodeElevationM(terrain, xM, zM) {
+    if (!terrain || !Array.isArray(terrain.elevationsMm) || !Number.isFinite(xM) || !Number.isFinite(zM)) return null;
+    const cols = Number(terrain.cols), rows = Number(terrain.rows), cell = Number(terrain.cellSizeM);
+    const ox = Number(terrain.originXM), oz = Number(terrain.originZM);
+    if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 2 || rows < 2 || !(cell > 0) || !Number.isFinite(ox) || !Number.isFinite(oz)) return null;
+    const col = Math.min(cols - 1, Math.max(0, Math.round((xM - ox) / cell)));
+    const row = Math.min(rows - 1, Math.max(0, Math.round((zM - oz) / cell)));
+    const mm = terrain.elevationsMm[row * cols + col];
+    return Number.isFinite(mm) ? mm / 1000 : null;
   }
   export function scenarioScope(scopeId) {
     return SCENARIO_SCOPES[scopeId || ACTIVE_SCENARIO_SCOPE] || SCENARIO_SCOPES.demo1;
@@ -722,6 +767,11 @@
     skipPending: null, // { kind: 'review' | 'cycles', cycles, startYear, targetYear, years, sessionId }
     // Z (undo the last mark): the player's recent marks this year, newest last (recordMarkUndo / popMarkUndo below).
     markUndo: [],
+    // Scenario 2 read-only metadata, species site readouts, creation racks and 2.5 m ground arrays (GET api/multi/scenario-two).
+    scenarioTwo: null,
+    scenarioTwoKey: null,
+    scenarioTwoRequest: 0,
+    scenarioTwoError: null,
   };
 
   // The Core Scots pine / site-moisture section of the ecology DTO (Forest Maker woodlands only), or null.
@@ -983,6 +1033,10 @@
     state.birchAlderTreeRequest += 1;
     state.skipPending = null;
     state.markUndo = [];
+    state.scenarioTwo = null;
+    state.scenarioTwoKey = null;
+    state.scenarioTwoRequest += 1;
+    state.scenarioTwoError = null;
   }
 
   export const byId = (id) => document.getElementById(id);

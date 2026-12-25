@@ -7,7 +7,7 @@ import { announce, applyPayload, clearAlert, currentFence, readOnlyPost, refresh
 import { putBackRackTrees } from '../commands.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { el } from '../dom.js';
-import { byId, hooks, isEconomyEnabled, isScenarioTwoWoodland, resetSessionUiState, rootKey, state, treeLabel } from '../store.js';
+import { SCENARIO_TWO_PRESET_ID, byId, hooks, isEconomyEnabled, isScenarioTwoWoodland, resetSessionUiState, rootKey, state, treeLabel } from '../store.js';
 
 const OPTIONS_PATH = 'api/multi/extraction-rack/options';
 const STAGE_PATH = 'api/multi/extraction-rack/stage';
@@ -35,8 +35,8 @@ export async function startScenarioTwo(askToConfirm) {
   document.documentElement.classList.add('busy');
   let outcome;
   try {
-    outcome = await jsonCall('api/multi/woodland/new', 'POST', { fence: currentFence(), choice: 'scenario-2', economyEnabled: false,
-      confirmDiscardUnsaved: unsaved });
+    outcome = await jsonCall('api/multi/woodland/new', 'POST', { fence: currentFence(), choice: 'scenario-2', presetId: SCENARIO_TWO_PRESET_ID,
+      economyEnabled: false, confirmDiscardUnsaved: unsaved });
   } finally {
     state.busy = false;
     document.documentElement.classList.remove('busy');
@@ -52,7 +52,7 @@ export async function startScenarioTwo(askToConfirm) {
     } else {
       applyPayload(outcome.payload, false);
     }
-    announce('Scenario 2 — Working Mixed Forest started: 0.48 ha mixed woodland in three 20 m racks, with Money on.');
+    announce('Scenario 2 — Working Mixed Forest started: 0.48 ha hillside mixed woodland in three 20 m racks, with Money on.');
     hooks.refreshReviewPreview();
     if (state.historyOpen) hooks.loadHistoryIndex(null, false);
     return true;
@@ -161,11 +161,29 @@ function metres(value) {
   return (Math.round(value * 10) / 10) + ' m';
 }
 
+function accessSummaryText(access) {
+  if (!access) return null;
+  const slopes = Number.isFinite(access.steepestAlongPercent) && Number.isFinite(access.steepestAcrossPercent)
+    ? ' · steepest ' + (Math.round(access.steepestAlongPercent * 10) / 10) + '% along / ' + (Math.round(access.steepestAcrossPercent * 10) / 10) + '% across'
+    : '';
+  const extra = Number.isFinite(access.estimatedExtraExtractionCostPercent) && access.estimatedExtraExtractionCostPercent > 0
+    ? ' · +' + (Math.round(access.estimatedExtraExtractionCostPercent * 10) / 10) + '% estimated extra extraction cost'
+    : '';
+  return (access.label || access.class || 'Recorded') + slopes + extra;
+}
+
 function executedSummary(racks) {
+  const creation = racks && Array.isArray(racks.atCreation) ? racks.atCreation : [];
   const list = racks && Array.isArray(racks.executed) ? racks.executed : [];
-  if (list.length === 0) return 'No extraction racks cut yet.';
-  return 'Extraction racks cut: ' + list.map((r) => metres(r.centreXM) + ' from the west edge (Year ' + r.ecologicalYear + ', ' +
-    r.fellCount + ' trees)').join('; ') + '.';
+  const bits = [];
+  if (creation.length > 0) {
+    bits.push('Starting extraction racks: ' + creation.map((r) => metres(r.centreXM) + ' from the west edge' +
+      (r.access && r.access.label ? ' (' + r.access.label + ')' : '')).join('; ') + '.');
+  }
+  if (list.length === 0) bits.push(creation.length > 0 ? 'No further extraction racks cut yet.' : 'No extraction racks cut yet.');
+  else bits.push('Extraction racks cut: ' + list.map((r) => metres(r.centreXM) + ' from the west edge (Year ' + r.ecologicalYear + ', ' +
+    r.fellCount + ' trees)').join('; ') + '.');
+  return bits.join(' ');
 }
 
 function stagedNote(racks) {
@@ -229,6 +247,10 @@ function detailFor(candidate) {
   pair('Strip', metres(candidate.westXM) + '–' + metres(candidate.eastXM) + ' from the west edge · ' + metres(candidate.widthM) + ' wide' +
     (Number.isFinite(candidate.northZM) ? ' · ' + metres(candidate.northZM - candidate.southZM) + ' long' : ''));
   if (candidate.spacingAdvice) pair('Spacing', candidate.spacingAdvice, { 'data-rack-cut-spacing': '' });
+  if (candidate.access) {
+    pair('Ground access', accessSummaryText(candidate.access), { 'data-rack-cut-access': candidate.access.class || '' });
+    if (candidate.access.advice) pair('Access advice', candidate.access.advice, { 'data-rack-cut-access-advice': '' });
+  }
   const q = candidate.quote;
   if (q) {
     pair('Trees to cut', q.stemCount + ' · ' + q.totalStemVolumeDisplay, { 'data-rack-cut-stems': String(q.stemCount) });
@@ -285,6 +307,18 @@ export function renderExtractionRack() {
     el('p', { class: 'small-note rack-cut-intro' },
       'Racks 1–3 are the 20 m management sections you plan by. An extraction rack is different: a 4 m strip cleared of trees so the contractor\'s machines can reach the timber. Choose a position through a rack that has none yet.'),
   ];
+  const creationRacks = (racks && Array.isArray(racks.atCreation) && racks.atCreation.length > 0)
+    ? racks.atCreation
+    : (chooser.options && chooser.options.racks && Array.isArray(chooser.options.racks.atCreation) ? chooser.options.racks.atCreation : []);
+  if (creationRacks.length > 0) {
+    parts.push(el('div', { class: 'rack-cut-starting', 'data-rack-cut-starting': String(creationRacks.length) },
+      el('p', { class: 'small-note' }, el('strong', null, 'Starting extraction racks (already cleared):')),
+      el('ul', { class: 'rack-cut-starting-list' }, ...creationRacks.map((r) => el('li', null,
+        el('strong', null, metres(r.centreXM) + ' from the west edge'),
+        ' (' + metres(r.widthM) + ' wide) — ',
+        accessSummaryText(r.access) || 'Access not recorded',
+        r.access && r.access.advice ? el('span', { class: 'small-note rack-cut-advice' }, ' ' + r.access.advice) : null)))));
+  }
   const staged = stagedNote(racks);
   if (staged) parts.push(staged);
   if (!isEconomyEnabled()) parts.push(el('p', { class: 'rack-cut-reason' }, 'Money is off in this woodland, so no contractor can be hired to cut an extraction rack.'));

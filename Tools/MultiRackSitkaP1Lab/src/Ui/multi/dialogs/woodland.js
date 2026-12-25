@@ -5,7 +5,7 @@
 import { announce, applyPayload, clearAlert, currentFence, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
 import { openDialog } from '../commands.js';
 import { el, fixed } from '../dom.js';
-import { DEMO1_SPECIES_IDS, SPECIES_SYMBOL, balanceMix, byId, demo1NormaliseEntry, demo1ParseEntry, demo1AcceptPreview, demo1MarkChanged, demo1MarkInvalid, demo1PreviewTracker, demo1RefusalText, demo1SubmittableRequest, demo1ValidateForm, demo1CreateState, demo1FormFromPreset, demo1NeedsUnsavedChoice, demo1PlanModel, demo1Request, demo1Summary, hooks, isMultiLaneStand, rackText, resetSessionUiState, state } from '../store.js';
+import { DEMO1_SPECIES_IDS, SCENARIO_TWO_PRESET_ID, SPECIES_SYMBOL, balanceMix, byId, demo1NormaliseEntry, demo1ParseEntry, demo1AcceptPreview, demo1MarkChanged, demo1MarkInvalid, demo1PreviewTracker, demo1RefusalText, demo1SubmittableRequest, demo1ValidateForm, demo1CreateState, demo1FormFromPreset, demo1NeedsUnsavedChoice, demo1PlanModel, demo1Request, demo1Summary, hooks, isMultiLaneStand, isScenarioTwoPresetId, rackText, resetSessionUiState, state } from '../store.js';
 import { jsonCall, noticeOf } from './saves.js';
 
 let previewTimer = 0;
@@ -48,14 +48,14 @@ const FOREST_MAKER_DISCLOSURE =
 // and shows a static preview. Creation still posts choice 'preset' + the preset id and the engine builds the stand; the
 // dialog computes no forestry values for it (D-020).
 const SCENARIO2 = Object.freeze({
-  presetId: 'working-mixed-forest-v1',
-  choiceValue: 'preset:working-mixed-forest-v1',
+  presetId: SCENARIO_TWO_PRESET_ID,
+  choiceValue: 'preset:' + SCENARIO_TWO_PRESET_ID,
   title: 'Scenario 2 — Working Mixed Forest',
   description:
-    'A 60×80 m (0.48 ha) 3-rack developing mixed stand: 50% Sitka spruce, 20% Scots pine, 15% Sessile oak, and 15% ' +
-    'European beech arranged in realistic spatial pockets.',
-  siteNote: 'Site fixed by this preset: Dry Ridge 25 % / Moist Slope 75 %.',
-  previewNote: 'The engine generates the stand deterministically from the preset.',
+    'A 60×80 m (0.48 ha) 3-rack hillside mixed stand falling east from an upper ridge: 50% Sitka spruce, 20% Scots pine, ' +
+    '15% Sessile oak, and 15% European beech, with two 4 m extraction racks already cleared.',
+  siteNote: 'Site fixed by this preset: hillside with drier upper ridge and moister lower slope (made-up woodland, not a surveyed Irish site).',
+  previewNote: 'The engine generates the hillside stand deterministically from the preset. Made-up woodland, not a surveyed Irish site.',
 });
 // True while the Scenario 2 card is the selected choice, so its switch defaults are applied once per selection change
 // and the player can still turn a switch off afterwards.
@@ -258,7 +258,7 @@ function siteLock() {
   if (choice === 'custom') return 'Custom woodlands use their own painted 2.5 m moisture grid.';
   if (choice === 'ma-1' || choice === 'ma-1-mixed') return 'Built-in stands keep NeutralLegacy (they have no moisture class).';
   if (choice === 'preset') {
-    if (presetId === SCENARIO2.presetId) return SCENARIO2.siteNote;
+    if (isScenarioTwoPresetId(presetId)) return SCENARIO2.siteNote;
     const preset = opts && (opts.presets || []).find((p) => p.presetId === presetId);
     if (preset && preset.siteFixed) return 'Site fixed by this preset: ' + preset.siteLabel + '.';
   }
@@ -445,7 +445,7 @@ export async function requestWoodlandPreview() {
     byId('woodland-create').disabled = false;
     return;
   }
-  if (choice === 'preset' && presetId === SCENARIO2.presetId) {
+  if (choice === 'preset' && isScenarioTwoPresetId(presetId)) {
     showScenario2Preview();
     return;
   }
@@ -774,8 +774,18 @@ export async function onWoodlandConfirmDiscard() {
 export async function createStarterWoodland(starter) {
   if (!starter || !state.view || state.busy || state.batch || state.queueRunning) return;
   await openWoodlandDialog();
+  if (!state.woodlandOptions || !byId('woodland-dialog').open) return;
+  if (typeof starter.presetId === 'string' && isScenarioTwoPresetId(starter.presetId)) {
+    const radio = document.querySelector('input[name="woodland-choice"][value="' + SCENARIO2.choiceValue + '"]');
+    if (!radio) return;
+    radio.checked = true;
+    onWoodlandFieldChanged();
+    if (byId('woodland-create').disabled) return;
+    await onWoodlandCreate();
+    return;
+  }
   const custom = document.querySelector('input[name="woodland-choice"][value="custom"]');
-  if (!state.woodlandOptions || !byId('woodland-dialog').open || !custom) return;
+  if (!custom) return;
   custom.checked = true;
   starterRecipe = {
     widthM: starter.widthM, lengthM: starter.lengthM, laneCount: starter.laneCount, startAgeYears: starter.startAgeYears,
@@ -1543,7 +1553,7 @@ export async function openDemo1Builder(unlock) {
   byId('demo1-locked').hidden = !locked;
   byId('demo1-body').hidden = locked;
   byId('demo1-unlock-chip').hidden = locked;
-  byId('demo1-unlock-chip').textContent = unlock && unlock.testing ? 'Unlocked for owner testing' : 'Unlocked for good';
+  byId('demo1-unlock-chip').textContent = unlock && unlock.earned ? 'Unlocked for good' : 'Open to play';
   byId('demo1-unsaved').hidden = true;
   // Both states open on a safe control: Back (locked) or Cancel (never Create or Replace).
   if (locked) {

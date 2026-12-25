@@ -1,6 +1,6 @@
 // S0c provenance: api.js [L2] — section(s) 3, 5 from multi.js
 import { el, label, plural } from './dom.js';
-import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, naturalProcesses, ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentReport, draftOf, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, isPhase2, juvenileById, livingIn, pendingClears, pendingPlantings, pendingPrunes, readoutState, state, treeIn, visibleLaneIds, rootKey, whenIdle } from './store.js';
+import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, naturalProcesses, ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentReport, draftOf, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, isPhase2, isScenarioTwoWoodland, juvenileById, livingIn, pendingClears, pendingPlantings, pendingPrunes, readoutState, state, treeIn, visibleLaneIds, rootKey, whenIdle } from './store.js';
   // ---- talking to the local session process ---------------------------------------------------------------------------
 
   export function currentFence() {
@@ -649,6 +649,46 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
       }
     }
     return payload;
+  }
+
+  // Scenario 2 (Stage 4): read-only GET api/multi/scenario-two (version, systems, species site readouts, creation racks and
+  // 2.5 m ground arrays). Cached by rootKey() so a frame never repeats the request; ignored if the woodland moved on.
+  export async function ensureScenarioTwo() {
+    if (!state.view || state.inspection || !isScenarioTwoWoodland()) {
+      state.scenarioTwo = null;
+      state.scenarioTwoKey = null;
+      state.scenarioTwoError = null;
+      return null;
+    }
+    const key = rootKey();
+    if (!key || state.scenarioTwoKey === key) return state.scenarioTwo;
+    if (state.busy || state.lock) return null;
+    const req = ++state.scenarioTwoRequest;
+    state.scenarioTwoKey = key;
+    state.scenarioTwoError = null;
+    let response;
+    try {
+      response = await fencedFetch('api/multi/scenario-two', { method: 'GET', cache: 'no-store', credentials: 'omit', redirect: 'error' });
+    } catch (failure) {
+      if (req !== state.scenarioTwoRequest || key !== rootKey()) return null;
+      state.scenarioTwoKey = null;
+      state.scenarioTwoError = String((failure && failure.message) || failure);
+      hooks.renderAll?.();
+      return null;
+    }
+    let payload = null;
+    try { payload = await response.json(); } catch { payload = null; }
+    if (req !== state.scenarioTwoRequest || key !== rootKey()) return null;
+    if (response.status === 200 && payload && payload.fence && JSON.stringify(payload.fence) === JSON.stringify(currentFence())) {
+      state.scenarioTwo = payload;
+      state.scenarioTwoError = null;
+      hooks.renderAll?.();
+      return payload;
+    }
+    state.scenarioTwoKey = null;
+    state.scenarioTwoError = payload && payload.refusal ? payload.refusal.message : 'Scenario 2 readings unavailable.';
+    hooks.renderAll?.();
+    return null;
   }
 
   // C-FENCE read of GET api/multi/stand overview (populates mini-map stems & whole-stand summaries only if fence matches).
