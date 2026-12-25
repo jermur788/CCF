@@ -3,8 +3,18 @@
 - **Branch:** `docs/unity-3d-agent-rules-card-20261225`
 - **BASE:** `8956a3b043400cfa5ecb18e2806bbe7cea204004` (`integration/unity-3d`)
 - **SRC:** `028d64eaac8a73f4a04ba30154d1a644a26ac0a6` (`integration/2d-sim`)
-- **Rules commit:** `4816c2dbfac5d95faea0e62034fb453edab7640b`. This handoff and the ledger are in the commit after it.
-- **State:** built and self-checked. Not independently reviewed, pushed or merged.
+- **Rules commit:** `4816c2dbfac5d95faea0e62034fb453edab7640b`. Original build; see Repair 1.
+- **State:** Repair 1 built and self-checked; awaiting a narrow re-review. Not pushed or merged.
+
+## Repair 1
+
+Independent review of `a75ca25770e4f732390b710ae799680c3761258e` returned NEEDS CHANGES. The repair commit is `debabf11ff4bae8d186359c509cb906e7005a1e5`; this handoff and the ledger are in the commit after it.
+
+- **Blocker.** `active-tasks.md` said no November locks carry over and that the old log gives no one ownership. That could be read as cancelling ownership, against D-091. It now retires the rows without releasing anyone, requires a documented release, cancellation or handoff before reassignment, requires a claim refresh before edits and before taking Unity, and names #690, #891, #886 and #887.
+- **Same class.** The packet line now says a packet does not by itself end someone's ownership. The empty-table line now covers files as well as Unity. This handoff no longer says that no locks carry over or that nothing looks live. The other changed files had no such wording.
+- **Single writer and paths.** `active-tasks.md` now says only the Overall Manager or assigned integrator writes it, and that missing worktree or lane paths come from the packet or Manager.
+- **Simulation code.** `unity-3d.md` now says the card's folder rule describes the shared engine on `integration/2d-sim`. Code under `Assets/` stays put, and the card authorises neither migration nor new local simulation maths.
+- **This handoff.** Corrected the date wording, the entry statuses, the counts and the affected checks.
 
 ## What changed, and why it differs from the 2D copy
 
@@ -12,9 +22,9 @@
 |---|---|
 | `Docs/Project/instructions/AGENT-QUICK-CARD.md` (new) | Byte-for-byte copy of SRC. |
 | `AGENTS.md` | SRC's slim structure. Adds a bold instruction to read `unity-3d.md` for every Unity task, and a note that the card's 2D paths live on `integration/2d-sim`. Keeps the ecology, Blender/assets and multi-agent rules in full, because the three files that hold them on the 2D branch do not exist here. The table lists only files on this branch. |
-| `Docs/Project/instructions/unity-3d.md` (new) | SRC version, every line kept, plus a short branch rule. BASE had no Unity rule or stricter wording that SRC lacked. |
+| `Docs/Project/instructions/unity-3d.md` (new) | SRC version, every line kept, plus a short branch rule and a note on simulation code. BASE had no Unity rule or stricter wording that SRC lacked. |
 | `Docs/Project/instructions/shared-project-instructions.md` | BASE text kept. Adds Startup (with one sentence on `unity-3d.md`) and the full Agent-First Execution rule. Only the model-routing paragraph is reworded (below). |
-| `Docs/Project/coordination/active-tasks.md` | SRC's short version. Points to the full old log in Git history instead of an archive file that does not exist here. Says no November locks carry over. Keeps four standing rules from the old log, three of which were not found in the four main canonical documents. |
+| `Docs/Project/coordination/active-tasks.md` | SRC's short version. Points to the full old log in Git history instead of an archive file that does not exist here. Retires the November rows as a live list without releasing any ownership. Keeps four standing rules from the old log, three of which were not found in the four main canonical documents. |
 
 ## Where each BASE `AGENTS.md` section lives now
 
@@ -64,27 +74,37 @@ Counted with `LC_ALL=C.UTF-8 wc -m` on committed blobs.
 |---|---|
 | `AGENTS.md` | 7,449 |
 | `AGENT-QUICK-CARD.md` | 4,312 |
-| `unity-3d.md` | 5,320 |
-| **Total** | **17,081** |
-| `active-tasks.md`, separately | 1,576 |
+| `unity-3d.md` | 5,744 |
+| **Total** | **17,505** |
+| `active-tasks.md`, separately | 3,519 |
 
 That is about 94% less than the 271,938 total. Task packets and on-demand reading are extra.
 
-## Old task log: lock check
+## Old task log: ownership check
 
-The top entries (2026-11-24) are all 2D simulator work. I also searched the log for Unity/3D rows that claim to be active. None looks live today, and nothing in the log is later than 2026-11-24. These entries were still formally open, so the coordinator should know about them:
+The latest registration in the log is dated 2026-11-24, and the top entries are all 2D simulator work. One later timestamp exists: 2026-11-26, the end of a provider usage limit, not a registration. An old date does not end ownership (D-091).
 
-- **#460**, compact one-rack native study: owner-authorised, "awaiting physical lock/preflight; not running Unity".
-- **#886**, Compact30 tree collision fix: packet ready, worker not started, no lock claimed.
-- **#891** and **#894**, ground-material and tree-trunk pilots: packets ready, not running in the log.
-- **#884** and **#887**, 3D manager roles: registered as running, GitHub only, with no Unity lock. #887 says #884 was reassigned.
-- **#461**, paired-treatment research: "prospective, running after this entry", explicitly non-Unity.
+**For the owner: #690 needs a decision.** The log and the issue name one session as the conditional sole writer of 17 shared-save paths. I found no release of that assignment in either. The issue was still open on 2026-12-25, titled as approved to start but not yet running. Its earlier cutoff date does not release it. Until the owner or Manager records a release, cancellation or handoff, nobody else should take those paths.
 
-This was a text search of a very large log, not a full read. No machine's real Unity lock state was checked.
+Unity/3D entries checked in the log and on GitHub on 2026-12-25:
+
+| Entry | GitHub | Finding |
+|---|---|---|
+| **#690**, shared save integration | Open | No release found. Named in `active-tasks.md`. |
+| **#891**, ground-material pilot | Open | Work was done after the log entry. Author reported the Unity lock released; no release found for the worktree or its unpushed branch. Named. |
+| **#886**, tree collision fix | Open | A repaired candidate exists and the owner partly tested it, although the title still says ready. No release found. Named. |
+| **#887**, 3D asset manager role | Open | Still marked running; GitHub-only, no Unity lock. No release found. Named. |
+| **#718**, Compact30 scene | Open | Later comments document release of the lane's Unity custody after #809 and #813. New work needs a fresh claim. Not named. |
+| **#894**, tree-trunk pilot | Open | Ready, never claimed in the log or issue. Not named. |
+| **#884**, former 3D manager role | Closed | Reassigned to #887, with delivery coverage to #425. |
+| **#460**, one-rack native study | Closed | Handed off 2026-11-13. |
+| **#461**, paired-treatment research | Closed | Handed off and manager-approved 2026-11-13. |
+
+This was a text search of a very large log and its linked issues, not a full audit. Other entries may have the same problem. No machine's worktrees or real Unity lock state were checked.
 
 ## Checks
 
-Run on the rules commit; the coordinator gets a rerun at branch head.
+Rerun for Repair 1. The coordinator gets a final rerun at branch head.
 
 | Check | Result |
 |---|---|
@@ -105,7 +125,7 @@ No Unity, build, test, browser, gate or generator script was run. The card's mac
 
 1. `Docs/Project/AgentWorkflow.md` still has the old named-model table. The card overrides only the model preference.
 2. `AgentWorkflow.md` calls the live task file the copy on the "authoritative coordination/main branch". `main` still holds the old 900,844-character log. The new file tells 3D agents to use the copy on `origin/integration/unity-3d`. The reviewer should confirm that reading.
-3. `AgentWorkflow.md` also says to use worktree paths recorded in `active-tasks.md`. Those records are now only in Git history.
+3. `AgentWorkflow.md` also says to use worktree paths recorded in `active-tasks.md`. Those records are now only in Git history, so `active-tasks.md` sends agents to the packet or Manager.
 4. `current-milestone.md` tells workers to refresh `active-tasks.md` before substantial edits and before taking the Unity lock. This does not conflict; it is now a short read.
-5. The card says simulation maths lives in a 2D-branch folder that does not exist here. Whether existing 3D simulation code is an accepted exception needs an owner or coordinator answer.
+5. `unity-3d.md` now leaves existing 3D simulation code in place. Whether to migrate it, or allow new local maths, still needs an explicit owner or Manager decision when a task requires it.
 6. `Tools/ProjectContext/generate_project_instructions.py` does not list the card or `unity-3d.md`, so Drive mirrors will name them without including them. Mirrors need regenerating after integration.
