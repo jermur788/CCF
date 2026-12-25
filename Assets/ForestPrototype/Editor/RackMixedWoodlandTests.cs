@@ -233,6 +233,9 @@ public sealed class RackMixedWoodlandTests
         var stroke = Stroke(root, (float)tree["dbhCm"], mark);
         float middle = (stroke.Min(p => p.y) + stroke.Max(p => p.y)) / 2;
         var eye = Camera.main.transform;
+        // The eye is inside the walker's body, of the size it has in the walk. A look at a low mark must pass through it.
+        var body = Object.FindAnyObjectByType<CharacterController>();
+        (body.height, body.radius, body.center, body.skinWidth) = (1.8f, .3f, Vector3.up * .9f, .03f);
         int seen = 0;
         for (int side = 0; side < 8; side++)
         {
@@ -241,6 +244,10 @@ public sealed class RackMixedWoodlandTests
             // The painted bark that faces the player, near the middle of the stroke.
             var spot = stroke.OrderBy(p => (p - (way * 1.8f + Vector3.up * middle)).sqrMagnitude).First();
             eye.rotation = Quaternion.LookRotation(root.position + spot - eye.position);
+            body.enabled = false;
+            body.transform.position = eye.position + Vector3.down * 1.65f;
+            body.enabled = true;
+            Physics.SyncTransforms();
             if (stand.SightedTree == (string)tree["treeId"]) seen++;
         }
         return seen;

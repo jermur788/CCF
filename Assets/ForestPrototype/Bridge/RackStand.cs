@@ -157,6 +157,8 @@ internal sealed class RackStand
             start = centre + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * (.25f * Mathf.Sqrt(i));
             if (!Physics.CheckSphere(start + Vector3.up, .6f)) break;
         }
+        // The eye is inside the walker's body, and a steep look down at a low mark would land on it.
+        player.gameObject.layer = LayerMask.NameToLayer("Ignore Raycast");
         var capsule = player.GetComponent<CharacterController>();
         capsule.enabled = false;
         player.transform.position = start + Vector3.up * .05f;
