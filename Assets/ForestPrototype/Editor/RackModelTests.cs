@@ -165,14 +165,49 @@ public sealed class RackModelTests
 
     // ---- Stumps, snags and logs ----
 
+    // Oak and beech have two models of each age. Every other species has one, apart from an old Sitka cut.
     [TestCase("Sitka", false, "RackStumps/Stump_Sitka_Clean")]
-    [TestCase("Oak", false, "RackStumps/Stump_Oak_Clean")]
-    [TestCase("Oak", true, "RackStumps/Stump_Oak_Mossy")]
-    [TestCase("Beech", true, "RackStumps/Stump_Beech_Mossy")]
-    public void FreshCutsAndBroadleavesKeepTheirSpeciesStump(string species, bool old, string expected)
+    [TestCase("Oak", false, "MixedWoodland/StumpOakFresh", "RackStumps/Stump_Oak_Clean")]
+    [TestCase("Oak", true, "MixedWoodland/StumpOakWeathered", "RackStumps/Stump_Oak_Mossy")]
+    [TestCase("Beech", false, "MixedWoodland/StumpBeechFresh", "RackStumps/Stump_Beech_Clean")]
+    [TestCase("Beech", true, "MixedWoodland/StumpBeechWeathered", "RackStumps/Stump_Beech_Mossy")]
+    [TestCase("Pine", false, "MixedWoodland/StumpPineFresh")]
+    [TestCase("Pine", true, "MixedWoodland/StumpPineWeathered")]
+    [TestCase("Birch", false, "MixedWoodland/StumpBirchFresh")]
+    [TestCase("Birch", true, "MixedWoodland/StumpBirchWeathered")]
+    [TestCase("Alder", false, "MixedWoodland/StumpAlderFresh")]
+    [TestCase("Alder", true, "MixedWoodland/StumpAlderWeathered")]
+    public void FreshCutsAndEveryOtherSpeciesKeepTheirOwnStump(string species, bool old, params string[] expected)
     {
-        Assert.That(RackStumps.Model("MA-A-0050", species, old), Is.EqualTo(expected));
-        Assert.That(Resources.Load<GameObject>(expected), Is.Not.Null);
+        var models = Enumerable.Range(0, 40).Select(i => RackStumps.Model("MA-A-" + i, species, old)).ToList();
+        Assert.That(models.Distinct().OrderBy(m => m), Is.EqualTo(expected));
+        Assert.That(models, Is.EqualTo(Enumerable.Range(0, 40).Select(i => RackStumps.Model("MA-A-" + i, species, old))), "the same every time");
+        foreach (string model in expected) Assert.That(Resources.Load<GameObject>(model), Is.Not.Null, model);
+    }
+
+    static IEnumerable<string> ShallowStumps() => RackStumps.Shallow.Keys;
+
+    // The stumps that reach only 16 mm down, on slopes, at a small and a large girth.
+    [TestCaseSource(nameof(ShallowStumps))]
+    public void AMixedWoodlandStumpHasItsReportedGirthAndNoOpenEdge(string model)
+    {
+        var (dbh, reach) = RackStumps.Shallow[model];
+        var points = Read(MeshOf(model, "Wood")).points;
+        var foot = points.Where(p => p.y < -.012f).ToArray();
+        Assert.That(foot.Length, Is.GreaterThan(10));
+        Assert.That(points.Where(p => p.y < .01f).Max(p => new Vector2(p.x, p.z).magnitude), Is.LessThanOrEqualTo(reach + .001f));
+        var (trunks, cuts) = Thinned(1);
+        var relief = Relief(trunks);
+        foreach (float girth in new[] { 9f, 45 })
+        foreach (var cut in cuts)
+        {
+            float width = girth / dbh, height = .8f;
+            var (seat, lean) = RackStumps.SeatAged(relief, cut.position.x, cut.position.z, width, height, reach);
+            var place = Matrix4x4.TRS(new Vector3(cut.position.x, seat, cut.position.z), lean * Quaternion.Euler(0, 70, 0), new Vector3(width, height, width));
+            foreach (var p in foot.Select(place.MultiplyPoint3x4))
+                Assert.That(relief.Height(p.x, p.z), Is.GreaterThan(p.y), "at " + p);
+            Assert.That(relief.Height(cut.position.x, cut.position.z) - seat, Is.LessThan(.13f), "not sunk from sight");
+        }
     }
 
     [Test]
@@ -217,6 +252,22 @@ public sealed class RackModelTests
         StandsInTheFloor(fitted, indices, dbhCm, RackRelief.BurialM * scale.y, model);
     }
 
+    [TestCase(24f, 60f, "BroadleafSnagTall")]
+    [TestCase(11f, 18f, "BroadleafSnagTall")]
+    [TestCase(8f, 45f, "BroadleafSnagHollow")]
+    [TestCase(3f, 8f, "BroadleafSnagHollow")]
+    public void ADeadBroadleafKeepsItsReportedHeightAndGirthAndStandsInTheFloor(float heightM, float dbhCm, string expected)
+    {
+        var (model, scale) = RackStand.BroadleafSnag(heightM, dbhCm);
+        Assert.That(model, Is.EqualTo(expected));
+        var (points, indices) = Read(MeshOf("MixedWoodland/" + model, "Wood"));
+        var fitted = points.Select(p => Vector3.Scale(p, scale)).ToArray();
+        Assert.That(fitted.Max(p => p.y), Is.EqualTo(heightM).Within(.02f * heightM));
+        Assert.That(Girth(fitted, indices, 1.3f), Is.EqualTo(dbhCm * .01f).Within(.0015f * dbhCm + .004f));
+
+        StandsInTheFloor(fitted, indices, dbhCm, RackRelief.BurialM * scale.y, model);
+    }
+
     // Small models among mature trees on the shipped relief: spread over the whole
     // stand, some of them close enough to a neighbour to share its floor triangles.
     static List<Vector3> Scattered(List<Trunk> mature)
@@ -238,7 +289,7 @@ public sealed class RackModelTests
     // of the very triangles that are drawn, on level ground and on slopes.
     void StandsInTheFloor(Vector3[] fitted, int[] faces, float dbh, float burial, string model)
     {
-        float bottom = fitted.Min(p => p.y), radius = RackRelief.FootRadius(dbh, model.StartsWith("Snag"));
+        float bottom = fitted.Min(p => p.y), radius = RackRelief.FootRadius(dbh, model.Contains("Snag"), RackBroadleafForms.IsHabitat(model));
         bool Low(int index) => fitted[index].y < bottom + .0005f;
         var rim = new List<(Vector3 a, Vector3 b)>();
         for (int i = 0; i < faces.Length; i += 3)
@@ -248,6 +299,9 @@ public sealed class RackModelTests
         Assert.That(rim.Max(e => new Vector2(e.a.x, e.a.z).magnitude), Is.LessThan(radius), "all of the foot is on level ground");
         for (int turn = 0; turn < 360; turn += 30)
             Assert.That(rim.Any(e => Vector3.Angle(new Vector3(e.a.x, 0, e.a.z), Quaternion.Euler(0, turn, 0) * Vector3.forward) < 30), "the rim goes all the way round");
+
+        // The large Habitat models have a very fine rim. A few hundred pieces spread round it are enough.
+        if (rim.Count > 400) rim = rim.Where((e, i) => i % (rim.Count / 200) == 0).ToList();
 
         var mature = Stand();
         var places = Scattered(mature);
@@ -260,7 +314,7 @@ public sealed class RackModelTests
             var place = places[n];
             var turn = Quaternion.Euler(0, n * 137.5f, 0);
             float lift = relief.Lift(place, burial), before = sloping.Lift(place, burial);
-            slope = Mathf.Max(slope, relief.SteepestSlope(place.x, place.z, .8f));
+            slope = Mathf.Max(slope, relief.SteepestSlope(place.x, place.z, Mathf.Max(.8f, 2 * radius)));
             foreach (var (a, b) in rim)
             for (int k = 0; k < 8; k++)
             {
@@ -311,7 +365,7 @@ public sealed class RackModelTests
     [Test]
     public void EveryImportedModelAndTextureIsUsed()
     {
-        foreach (string folder in new[] { "AgedWoodAndHedge", "YoungTrees", "HeroTools" })
+        foreach (string folder in new[] { "AgedWoodAndHedge", "YoungTrees", "HeroTools", "MixedWoodland" })
         {
             string root = "Assets/ForestPrototype/Art/" + folder;
             string[] Files(string filter) => AssetDatabase.FindAssets(filter, new[] { root }).Select(AssetDatabase.GUIDToAssetPath).Distinct().ToArray();
@@ -339,7 +393,10 @@ public sealed class RackModelTests
         return (max.x - min.x + max.y - min.y) / 2;
     }
 
+    [TestCase(0f, true)]
     [TestCase(1f, true)]
+    [TestCase(2f, true)]
+    [TestCase(3f, false)]
     [TestCase(6f, false)]
     public void FallenLogsLieOnTheFloorAndNeverOnARack(float years, bool anyFresh)
     {
@@ -366,6 +423,19 @@ public sealed class RackModelTests
         }
         var again = RackFallenLogs.Choose("MA-A", Area, relief, trunks, cuts, false, start);
         Assert.That(again.Select(l => (l.position, l.rotation, l.scale)), Is.EqualTo(logs.Select(l => (l.position, l.rotation, l.scale))));
+    }
+
+    // A stump dated after the year of the stand shows no felling: no fresh log, and no old one on its account.
+    [Test]
+    public void AStumpFromTheFutureBringsNoLogs()
+    {
+        var (trunks, cuts) = Thinned(-1);
+        var relief = Relief(trunks);
+        var start = new Vector2(RackX, 22);
+        Assert.That(RackFallenLogs.Choose("MA-A", Area, relief, trunks, cuts, false, start), Is.Empty);
+        var old = RackFallenLogs.Choose("MA-A", Area, relief, trunks, cuts, true, start);
+        Assert.That(old, Is.Not.Empty, "an old stand has its old logs");
+        Assert.That(old.Count(l => l.fresh), Is.Zero);
     }
 
     [Test]
@@ -397,7 +467,12 @@ public sealed class RackModelTests
     [TestCase("beech", .8f, null, "BeechSapling")]
     [TestCase("beech", 8f, null, "BeechPole")]
     [TestCase("beech", 20f, null, null)]
+    [TestCase("scots-pine", 3.9f, null, "PineSapling")]
+    [TestCase("downy-birch", 2f, null, "BirchSapling")]
+    [TestCase("common-alder", 1f, null, "AlderSapling")]
     [TestCase("scots-pine", 5f, null, null)]
+    [TestCase("downy-birch", 4f, null, null)]
+    [TestCase("common-alder", 11f, null, null)]
     public void HeightPicksTheStageAndAReportedFaultOutranksIt(string species, float height, string visualForm, string expected)
     {
         Assert.That(RackYoungForms.Pick(species, height, visualForm), Is.EqualTo(expected));
@@ -419,6 +494,9 @@ public sealed class RackModelTests
     [TestCase("OakPole", 6f, 8f, 1.2f)]
     [TestCase("BeechSapling", 3.5f, 3.5f, 1f)]
     [TestCase("BeechPole", 10f, 13f, 2f)]
+    [TestCase("PineSapling", 2.4f, 3f, .6f)]
+    [TestCase("BirchSapling", 3f, 2.6f, .7f)]
+    [TestCase("AlderSapling", 3.4f, 3.4f, .8f)]
     public void YoungTreesKeepTheReportedSizeAndStandInTheFloor(string form, float height, float dbh, float crown)
     {
         var tree = Resources.Load<GameObject>("YoungTrees/" + form).GetComponent<WoodlandSpruce>();
@@ -435,11 +513,342 @@ public sealed class RackModelTests
         StandsInTheFloor(stem, indices, dbh, RackYoungForms.Burial(tree, form, height), form);
     }
 
+    // The mature mixed-woodland trees, as RackStand fits and buries them.
+    [TestCase("PineInterior", 20f, 26f, 2f)]
+    [TestCase("PineInterior", 5f, 7f, .9f)]
+    [TestCase("PineEdge", 18f, 28f, 2.4f)]
+    [TestCase("PineOpen", 14f, 34f, 3.4f)]
+    [TestCase("PineHabitat", 21f, 40f, 2.6f)]
+    [TestCase("BirchInterior", 17f, 18f, 1.6f)]
+    [TestCase("BirchInterior", 5f, 5f, .8f)]
+    [TestCase("BirchOpen", 14f, 22f, 2.6f)]
+    [TestCase("AlderInterior", 16f, 20f, 1.7f)]
+    [TestCase("AlderOpen", 13f, 24f, 2.5f)]
+    [TestCase("OakHabitat", 20f, 45f, 2.4f)]
+    [TestCase("OakHabitat", 12f, 22f, 1.6f)]
+    [TestCase("OakHabitat", 8f, 12f, 1.1f)]
+    [TestCase("OakHabitat", 5f, 7.5f, .8f)]
+    [TestCase("OakHabitat", 3.5f, 5.25f, .65f)]
+    [TestCase("OakHabitat", 3.5f, 4.2f, .5f)]
+    [TestCase("BeechHabitat", 22f, 48f, 2.8f)]
+    [TestCase("BeechHabitat", 13f, 21f, 1.7f)]
+    [TestCase("BeechHabitat", 8f, 12f, 1.1f)]
+    [TestCase("BeechHabitat", 5f, 7.5f, .8f)]
+    [TestCase("BeechHabitat", 3.5f, 5.25f, .65f)]
+    [TestCase("BeechHabitat", 3.5f, 4.2f, .5f)]
+    [TestCase("PineHabitat", 4f, 6f, .7f)]
+    [TestCase("PineHabitat", 3f, 4.5f, .6f)]
+    public void AMixedWoodlandTreeKeepsItsReportedSizeAndStandsInTheFloor(string form, float height, float dbh, float crown)
+    {
+        string resource = "MixedWoodland/" + form;
+        var tree = Resources.Load<GameObject>(resource).GetComponent<WoodlandSpruce>();
+        Assert.That(tree.GetComponent<RackBroadleafStem>(), Is.Not.Null, "aimed at through its own bark");
+        Assert.That(tree.GetComponentsInChildren<Collider>(true), Is.Empty, "a collider is made for the walk only");
+        var (points, indices) = Read(MeshOf(resource, "Trunk"));
+        var (matrix, fit) = Fitted(tree, height, dbh, crown);
+        var stem = points.Select(p => matrix.MultiplyPoint3x4(RackPaintMarks.FitStem(p, fit))).ToArray();
+        // On a small Habitat oak or beech 1.3 m is among the limbs. There the trunk has its girth just under them.
+        float breast = Mathf.Min(1.3f, tree.stemDiameter.keys[^1].time * height / tree.sourceHeight);
+        Assert.That(Girth(stem, indices, breast), Is.EqualTo(dbh * .01f).Within(.0012f * dbh + .002f), "girth at " + breast + " m");
+        float top = Read(MeshOf(resource, "Crown")).points.Max(p => matrix.MultiplyPoint3x4(p).y);
+        Assert.That(Mathf.Max(top, stem.Max(p => p.y)), Is.EqualTo(height).Within(.01f * height));
+        StandsInTheFloor(stem, indices, dbh, RackMixedForms.Burial(tree, height), form);
+    }
+
+    // The band goes on bark: under the lowest leaf or fork, and where someone 1.8 m away can see it.
+    [TestCase("PineInterior", 20f, 26f, 2f)]
+    [TestCase("PineEdge", 18f, 28f, 2.4f)]
+    [TestCase("PineOpen", 14f, 34f, 3.4f)]
+    [TestCase("PineHabitat", 21f, 40f, 2.6f)]
+    [TestCase("BirchInterior", 17f, 18f, 1.6f)]
+    [TestCase("BirchOpen", 14f, 22f, 2.6f)]
+    [TestCase("AlderInterior", 16f, 20f, 1.7f)]
+    [TestCase("AlderOpen", 13f, 24f, 2.5f)]
+    [TestCase("OakHabitat", 20f, 45f, 2.4f)]
+    [TestCase("OakHabitat", 11.99f, 18f, 1.8f)]
+    [TestCase("OakHabitat", 8f, 12f, 1.1f)]
+    [TestCase("OakHabitat", 5f, 7.5f, .8f)]
+    [TestCase("BeechHabitat", 22f, 48f, 2.8f)]
+    [TestCase("BeechHabitat", 11.99f, 18f, 1.8f)]
+    [TestCase("BeechHabitat", 8f, 12f, 1.1f)]
+    [TestCase("BeechHabitat", 5f, 7.5f, .8f)]
+    [TestCase("PineHabitat", 4f, 6f, .7f)]
+    [TestCase("PineHabitat", 3f, 4.5f, .6f)]
+    public void PaintFitsTheBarkOfAMixedWoodlandTree(string form, float height, float dbh, float crown)
+    {
+        string resource = "MixedWoodland/" + form;
+        var tree = Resources.Load<GameObject>(resource).GetComponent<WoodlandSpruce>();
+        var (matrix, fit) = Fitted(tree, height, dbh, crown);
+        Vector3 Fit(Vector3 p) => matrix.MultiplyPoint3x4(RackPaintMarks.FitStem(p, fit));
+        string material = tree.transform.Find("Trunk").GetComponent<Renderer>().sharedMaterial.name;
+        var bark = new RackPaintMarks.Bark(Read(MeshOf(resource, "Trunk")), true, RackPaintMarks.LowestLimb(material));
+        float leaves = RackPaintMarks.LowestLeaf(tree.transform, tree.transform) * height / tree.sourceHeight;
+        float at = RackPaintMarks.ClearMark(1.35f, leaves);
+        TestContext.WriteLine(FormattableString.Invariant($"PAINT {form} leaves={leaves:F2} at={at:F2}"));
+        Assert.That(at, Is.InRange(RackPaintMarks.ReadableMark, 1.9f));
+        var stroke = RackPaintMarks.Patch(bark, matrix, fit, at, 4, false, out string unfit);
+        Assert.That(stroke, Is.Not.Null, unfit);
+        Object.DestroyImmediate(stroke);
+        Assert.That(BarkSeen(resource, Fit, dbh, at), Is.GreaterThan(.75f), "at " + at);
+    }
+
+    // The Habitat models down to the smallest tree of their species that the engine lets a player mark. The stroke
+    // stays on the one trunk under the lowest limb, clear of the floor, and in plain sight.
+    [Test]
+    public void AHabitatMarkStaysOnTheTrunkAtEverySize([Values("OakHabitat", "BeechHabitat", "PineHabitat")] string form)
+    {
+        string resource = "MixedWoodland/" + form;
+        var tree = Resources.Load<GameObject>(resource).GetComponent<WoodlandSpruce>();
+        string material = tree.transform.Find("Trunk").GetComponent<Renderer>().sharedMaterial.name;
+        var bark = new RackPaintMarks.Bark(Read(MeshOf(resource, "Trunk")), true, RackPaintMarks.LowestLimb(material));
+        var wrong = new List<string>();
+        foreach (var (height, dbh, crown) in new[] { (3, 4.5f, .6f), (3.5f, 4.2f, .5f), (3.5f, 5.25f, .65f), (5, 7.5f, .8f), (8, 12, 1.1f), (10, 14, 1.5f), (11.99f, 18, 1.8f), (12.9f, 17, 1.6f), (20, 45, 2.6f) })
+        foreach (float wanted in new[] { 1.5f, 2 })
+        {
+            if (height < 3.5f && form != "PineHabitat") continue;
+            var (matrix, fit) = Fitted(tree, height, dbh, crown);
+            float at = RackPaintMarks.ClearMark(wanted, RackPaintMarks.LowestLeaf(tree.transform, tree.transform) * height / tree.sourceHeight);
+            var stroke = RackPaintMarks.Patch(bark, matrix, fit, at, wanted < 2 ? 3 : 4, false, out string unfit);
+            string size = FormattableString.Invariant($"{form} {height} m {dbh} cm, mark wanted at {wanted} m");
+            if (!stroke) { wrong.Add(size + ": " + unfit); continue; }
+            // The shader draws only the part of these faces that lies in the tile, from uv 0 to 1.
+            var faces = stroke.vertices.Zip(stroke.uv, (p, uv) => (p, v: uv.y)).ToArray();
+            var corners = stroke.triangles;
+            Object.DestroyImmediate(stroke);
+            var (under, over) = (faces.OrderBy(f => f.v).First(), faces.OrderBy(f => f.v).Last());
+            float Height(float v) => Mathf.LerpUnclamped(under.p.y, over.p.y, (v - under.v) / (over.v - under.v));
+            float low = Height(0), high = Height(1), wide = 0;
+            for (float v = .05f; v < 1; v += .15f)
+            {
+                var cut = new List<Vector3>();
+                for (int i = 0; i < corners.Length; i++)
+                {
+                    Vector3 a = faces[corners[i]].p, b = faces[corners[i % 3 == 2 ? i - 2 : i + 1]].p;
+                    if (a.y < Height(v) != b.y < Height(v)) cut.Add(Vector3.Lerp(a, b, (Height(v) - a.y) / (b.y - a.y)));
+                }
+                Assert.That(cut.Count, Is.GreaterThan(8), size);
+                wide = Mathf.Max(wide, cut.Max(p => p.x) - cut.Min(p => p.x), cut.Max(p => p.z) - cut.Min(p => p.z));
+            }
+            float seen = BarkSeen(resource, p => matrix.MultiplyPoint3x4(RackPaintMarks.FitStem(p, fit)), dbh, (low + high) / 2);
+            TestContext.WriteLine(FormattableString.Invariant($"HABITAT MARK {size}: {low:F2} to {high:F2} m, {wide * 100:F1} cm wide, seen {seen:P0}"));
+            if (wide > .016f * dbh + .01f) wrong.Add(FormattableString.Invariant($"{size}: {wide * 100:F0} cm wide, so over a limb"));
+            if (low < .05f) wrong.Add(size + ": in the soil");
+            if (seen < .75f) wrong.Add(size + ": hidden");
+        }
+        Assert.That(wrong, Is.Empty, string.Join("\n", wrong));
+    }
+
+    // ---- What is fixed to a trunk or cut into it ----
+
+    // The triangles of each loose piece. Points of one place are one point.
+    static List<int[]> Loose(Vector3[] points, int[] indices)
+    {
+        var parent = Enumerable.Range(0, points.Length).ToArray();
+        int Root(int i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; }
+        var first = new Dictionary<Vector3Int, int>();
+        for (int i = 0; i < points.Length; i++)
+        {
+            var place = Vector3Int.RoundToInt(points[i] * 20000);
+            if (first.TryGetValue(place, out int same)) parent[Root(i)] = Root(same); else first.Add(place, i);
+        }
+        for (int i = 0; i < indices.Length; i += 3)
+            for (int j = 1; j < 3; j++) parent[Root(indices[i + j])] = Root(indices[i]);
+        return Enumerable.Range(0, indices.Length / 3).GroupBy(t => Root(indices[3 * t]))
+            .Select(g => g.SelectMany(t => new[] { indices[3 * t], indices[3 * t + 1], indices[3 * t + 2] }).ToArray()).ToList();
+    }
+
+    // Whether a point is in the wood of a closed skin: a level ray leaves it an odd number of times.
+    static bool InWood(Vector3 p, Vector3[] points, int[] skin)
+    {
+        int crossings = 0;
+        for (int i = 0; i < skin.Length; i += 3)
+        {
+            Vector3 a = points[skin[i]], b = points[skin[i + 1]], c = points[skin[i + 2]];
+            if (Mathf.Max(a.y, Mathf.Max(b.y, c.y)) < p.y || Mathf.Min(a.y, Mathf.Min(b.y, c.y)) > p.y) continue;
+            Vector3 way = new(.8f, 0, .6f), e = b - a, f = c - a, h = Vector3.Cross(way, f), s = p - a, q = Vector3.Cross(s, e);
+            float d = Vector3.Dot(e, h);
+            if (Mathf.Abs(d) < 1e-12f) continue;
+            float u = Vector3.Dot(s, h) / d, v = Vector3.Dot(way, q) / d;
+            if (u >= 0 && v >= 0 && u + v <= 1 && Vector3.Dot(f, q) / d > 0) crossings++;
+        }
+        return crossings % 2 == 1;
+    }
+
+    // Living trees from the smallest oak or beech that the engine can mark as Habitat.
+    static readonly (float height, float dbh, float crown)[] SmallSizes = {
+        (3.5f, 4.2f, .5f), (3.5f, 5.25f, .65f), (5, 6, .6f), (5, 7.5f, .8f), (10, 14, 1.5f), (11.99f, 18, 1.8f) };
+
+    // Trees from a small one to a veteran, thin and thick for their height.
+    static readonly (float height, float dbh, float crown)[] DetailSizes = {
+        (8, 9, .9f), (13, 17, 1.4f), (17, 23.8f, 1.9f), (17, 32, 2.6f), (22, 30, 2.4f), (28.5f, 40, 3.8f), (29, 46, 2.6f), (30, 62, 4.5f) };
+
+    // Brackets, stubs and torn wood on the lower trunk sit in its bark at every size, as in the approved models.
+    // Where a Habitat trunk forks its limbs carry the rest. The others are looked at up to 8 m.
+    // `least` is the share of a piece's points that must be in the wood, or 0 for as much as in the delivered model;
+    // `pieces` is how many there are to find.
+    [TestCase("BeechHabitat", 4, .45f)]
+    [TestCase("OakHabitat", 1, .2f)]
+    [TestCase("PineHabitat", 5, 0)]
+    [TestCase("PineOpen", 3, 0)]
+    [TestCase("BirchOpen", 0, 0)]
+    [TestCase("AlderOpen", 0, 0)]
+    [TestCase("BroadleafSnagTall", 12, 0)]
+    [TestCase("BroadleafSnagHollow", 20, 0)]
+    public void WhatGrowsOnATrunkSitsInItsBark(string form, int pieces, float least)
+    {
+        bool snag = form.StartsWith("BroadleafSnag");
+        string resource = "MixedWoodland/" + form;
+        var (points, indices) = Read(MeshOf(resource, snag ? "Wood" : "Trunk"));
+        var all = Loose(points, indices);
+        var trunk = all.OrderByDescending(t => t.Length).First();
+        all.Remove(trunk);
+        int own = points.Length;
+        if (!snag)
+        {
+            var (more, bark) = Read(MeshOf(resource, "Crown"), 0);
+            points = points.Concat(more).ToArray();
+            all.AddRange(Loose(more, bark).Select(t => t.Select(i => i + own).ToArray()));
+        }
+        foreach (var (height, dbh, crown) in snag ? DetailSizes : SmallSizes.Concat(DetailSizes))
+        {
+            Vector3[] at;
+            if (snag)
+            {
+                var (model, scale) = RackStand.BroadleafSnag(form.EndsWith("Hollow") ? height / 3 : Mathf.Max(11, height), dbh);
+                Assert.That(model, Is.EqualTo(form));
+                at = points.Select(p => Vector3.Scale(p, scale)).ToArray();
+            }
+            else
+            {
+                var (matrix, fit) = Fitted(Resources.Load<GameObject>(resource).GetComponent<WoodlandSpruce>(), height, dbh, crown);
+                at = points.Select(p => matrix.MultiplyPoint3x4(RackPaintMarks.FitStem(p, fit))).ToArray();
+            }
+            int found = 0;
+            float worst = 1, loosest = 0;
+            foreach (var piece in all)
+            {
+                if (points[piece[0]].y > (form.EndsWith("kHabitat") || form.EndsWith("hHabitat") ? 2.9f : 8)) continue;
+                var corners = piece.Distinct().Select(i => at[i]).ToArray();
+                var middle = corners.Aggregate((a, b) => a + b) / corners.Length;
+                // The trunk beside it. A piece much further out than that belongs to a limb.
+                var ring = trunk.Select(i => at[i]).Where(p => Mathf.Abs(p.y - middle.y) < .06f * height / 8).Select(p => new Vector2(p.x, p.z).magnitude).ToArray();
+                if (ring.Length == 0 || new Vector2(middle.x, middle.z).magnitude > 1.8f * ring.OrderBy(r => r).ElementAt(ring.Length / 2)) continue;
+                found++;
+                float share = corners.Count(p => InWood(p, at, trunk)) / (float)corners.Length;
+                float delivered = piece.Distinct().Count(i => InWood(points[i], points, trunk)) / (float)corners.Length;
+                worst = Mathf.Min(worst, share);
+                loosest = Mathf.Max(loosest, delivered - share);
+                Assert.That(share, Is.GreaterThanOrEqualTo(least > 0 ? least : delivered - .05f), FormattableString.Invariant($"{form} {height} m, {dbh} cm: a piece hangs loose at {middle}"));
+            }
+            TestContext.WriteLine(FormattableString.Invariant($"SEATED {form} {height} m {dbh} cm: {found} pieces, least {worst:P0} in the wood, at most {loosest:P0} less than delivered"));
+            Assert.That(found, Is.GreaterThanOrEqualTo(pieces));
+        }
+    }
+
+    // A hollow is cut into the trunk: none of its walls stands outside the outline of the bark round it.
+    // The bark is read in bands of 20 cm, where it also slopes, so 1% of the girth is allowed for.
+    [TestCase("BeechHabitat")]
+    [TestCase("OakHabitat")]
+    public void AHollowStaysInsideTheOutlineOfItsTrunk(string form)
+    {
+        string resource = "MixedWoodland/" + form;
+        var (points, indices) = Read(MeshOf(resource, "Trunk"));
+        // The dark inside of a hollow has a strip of the bark atlas to itself, and its raised lip the strip's left edge.
+        using var data = MeshUtility.AcquireReadOnlyMeshData(MeshOf(resource, "Trunk"));
+        var atlas = new Unity.Collections.NativeArray<Vector2>(points.Length, Unity.Collections.Allocator.Temp);
+        data[0].GetUVs(0, atlas);
+        var tree = Resources.Load<GameObject>(resource).GetComponent<WoodlandSpruce>();
+        var stem = tree.GetComponent<RackBroadleafStem>();
+        foreach (var (height, dbh, crown) in SmallSizes.Concat(DetailSizes))
+        {
+            var (matrix, fit) = Fitted(tree, height, dbh, crown);
+            var at = points.Select(p => matrix.MultiplyPoint3x4(RackPaintMarks.FitStem(p, fit))).ToArray();
+            int walls = 0;
+            float most = float.NegativeInfinity;
+            for (float y = .5f; y < 2.6f; y += .1f)
+            {
+                Vector3 axis = matrix.MultiplyPoint3x4(new Vector3(stem.centreX.Evaluate(y), 0, stem.centreZ.Evaluate(y)) * fit);
+                var bark = new List<Vector2>();
+                var recess = new List<Vector2>();
+                for (int i = 0; i < indices.Length; i += 3)
+                {
+                    int a = indices[i], b = indices[i + 1], c = indices[i + 2];
+                    if (Mathf.Abs((points[a].y + points[b].y + points[c].y) / 3 - y) > .1f) continue;
+                    float across = (atlas[a].x + atlas[b].x + atlas[c].x) / 3;
+                    bool wall = across > .7f && across < .8125f;
+                    var middle = (at[a] + at[b] + at[c]) / 3;
+                    // Limbs leave the trunk here and there. They are no part of its outline.
+                    if (!wall && new Vector2(middle.x - axis.x, middle.z - axis.z).magnitude > .0085f * dbh) continue;
+                    foreach (int j in new[] { a, b, c }) (wall ? recess : bark).Add(new Vector2(at[j].x, at[j].z));
+                }
+                if (recess.Count == 0) continue;
+                walls += recess.Count;
+                for (int turn = 0; turn < 90; turn++)
+                {
+                    var way = new Vector2(Mathf.Cos(turn * Mathf.PI / 45), Mathf.Sin(turn * Mathf.PI / 45));
+                    most = Mathf.Max(most, recess.Max(p => Vector2.Dot(p, way)) - bark.Max(p => Vector2.Dot(p, way)));
+                }
+            }
+            TestContext.WriteLine(FormattableString.Invariant($"HOLLOW {form} {height} m {dbh} cm: {walls} wall points, furthest {most * 1000:F1} mm past the bark"));
+            Assert.That(walls, Is.GreaterThan(100), "the hollow is still there");
+            Assert.That(most, Is.LessThan(.0001f * dbh), FormattableString.Invariant($"{form} {height} m, {dbh} cm"));
+        }
+    }
+
+    // Every branch and twig of the narrowed Habitat models still grows from other wood.
+    [TestCase("BeechHabitat")]
+    [TestCase("OakHabitat")]
+    public void NoBranchHangsInTheAir(string form)
+    {
+        string resource = "MixedWoodland/" + form;
+        var (points, indices) = Read(MeshOf(resource, "Trunk"));
+        var (more, bark) = Read(MeshOf(resource, "Crown"), 0);
+        var pieces = Loose(points, indices).Concat(Loose(more, bark).Select(t => t.Select(i => i + points.Length).ToArray())).ToList();
+        points = points.Concat(more).ToArray();
+        var boxes = pieces.Select(t => { var box = new Bounds(points[t[0]], Vector3.zero); foreach (int i in t) box.Encapsulate(points[i]); return box; }).ToList();
+        var gaps = new List<float>();
+        for (int n = 0; n < pieces.Count; n++)
+        {
+            var corners = pieces[n].Distinct().Select(i => points[i]).ToArray();
+            float gap = float.PositiveInfinity;
+            for (int m = 0; m < pieces.Count && gap > .02f; m++)
+            {
+                if (m == n) continue;
+                var reach = boxes[m];
+                reach.Expand(.04f);
+                if (!reach.Intersects(boxes[n])) continue;
+                var near = corners.Where(reach.Contains).ToArray();
+                var host = pieces[m];
+                for (int i = 0; i < host.Length && near.Length > 0; i += 3)
+                {
+                    Vector3 a = points[host[i]], b = points[host[i + 1]], c = points[host[i + 2]];
+                    float low = Mathf.Min(a.y, Mathf.Min(b.y, c.y)) - .02f, high = Mathf.Max(a.y, Mathf.Max(b.y, c.y)) + .02f;
+                    foreach (var p in near)
+                        if (p.y > low && p.y < high) gap = Mathf.Min(gap, ToTriangle(p, a, b, c));
+                }
+            }
+            gaps.Add(gap);
+        }
+        int hanging = gaps.Count(g => g > .02f);
+        TestContext.WriteLine($"BRANCHES {form}: {pieces.Count} pieces, {hanging} hang in the air");
+        Assert.That(hanging, Is.Zero);
+    }
+
+    // How far a point is from a triangle.
+    static float ToTriangle(Vector3 p, Vector3 a, Vector3 b, Vector3 c)
+    {
+        var n = Vector3.Cross(b - a, c - a);
+        if (n.sqrMagnitude > 1e-16f && Vector3.Dot(Vector3.Cross(b - a, p - a), n) >= 0 && Vector3.Dot(Vector3.Cross(c - b, p - b), n) >= 0 &&
+            Vector3.Dot(Vector3.Cross(a - c, p - c), n) >= 0) return Mathf.Abs(Vector3.Dot(p - a, n.normalized));
+        float Side(Vector3 u, Vector3 v) => (p - Vector3.Lerp(u, v, Vector3.Dot(p - u, v - u) / Mathf.Max(1e-12f, (v - u).sqrMagnitude))).magnitude;
+        return Mathf.Min(Side(a, b), Mathf.Min(Side(b, c), Side(c, a)));
+    }
+
     [Test]
     public void DeliveredModelsAreMatteAndTheirLeavesShowOnBothSides()
     {
         var parts = new[] { "AgedWood", "YoungTrees" }.SelectMany(f => Resources.LoadAll<GameObject>(f)).ToList();
-        Assert.That(parts.Count, Is.EqualTo(14));
+        Assert.That(parts.Count, Is.EqualTo(17));
         foreach (var model in parts) Assert.That(model.GetComponentsInChildren<Collider>(true), Is.Empty, model.name);
         foreach (var material in parts.SelectMany(p => p.GetComponentsInChildren<Renderer>()).SelectMany(r => r.sharedMaterials).Distinct())
         {
@@ -595,7 +1004,11 @@ public sealed class RackModelTests
         "YoungTrees/SitkaSapling", "YoungTrees/SitkaPole", "YoungTrees/OakSapling", "YoungTrees/OakPole", "YoungTrees/BeechSapling", "YoungTrees/BeechPole",
         "OakBeechP5/OakCropA", "OakBeechP5/OakCropB", "OakBeechP5/OakWolf", "OakBeechP5/OakSwept", "OakBeechP5/OakForked", "OakBeechP5/OakHabitatCavity",
         "OakBeechP5/OakHabitatBroken", "OakBeechP5/BeechCropA", "OakBeechP5/BeechCropB", "OakBeechP5/BeechWolf", "OakBeechP5/BeechSwept",
-        "OakBeechP5/BeechForked", "OakBeechP5/BeechHabitatRotFungi", "OakBeechP5/BeechHabitatBroken" };
+        "OakBeechP5/BeechForked", "OakBeechP5/BeechHabitatRotFungi", "OakBeechP5/BeechHabitatBroken",
+        "YoungTrees/PineSapling", "YoungTrees/BirchSapling", "YoungTrees/AlderSapling",
+        "MixedWoodland/PineInterior", "MixedWoodland/PineEdge", "MixedWoodland/PineOpen", "MixedWoodland/PineHabitat",
+        "MixedWoodland/BirchInterior", "MixedWoodland/BirchOpen", "MixedWoodland/AlderInterior", "MixedWoodland/AlderOpen",
+        "MixedWoodland/OakHabitat", "MixedWoodland/BeechHabitat" };
 
     // A ground ring is drawn at the crown radius the bridge sends. Here the crown the player sees is measured:
     // how far its leaves reach from the stem in each of 24 directions, as a share of that radius.

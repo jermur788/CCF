@@ -22,6 +22,10 @@ public sealed class RackUndergrowth : MonoBehaviour
     const float SaplingView = 14, SaplingViewPerReach = 110, FurthestSapling = 40, ShadedReach = .09f;
     // Height from which a natural young tree darkens the litter at its foot. Smaller ones are too thin.
     const float ContactFrom = .6f;
+    // Understorey trees are drawn to the end of any rack. Small flora shrinks away over the last part of its
+    // view, so that nothing pops: the flowering bluebell is gone by 30 m, the others a little later.
+    const float UnderstoreyView = 90, UnderstoreyShadow = 24, BluebellView = 30, LowFloraView = 34, FloraView = 42, FadeShare = .3f;
+    const float NutView = 7;
     // Plants and saplings are grouped by patches of ground this wide. Those that cast a shadow are sent to Unity
     // patch by patch, so it can keep each patch out of the shadow maps it does not reach. On the bench, smaller
     // patches cost more in extra batches than they saved, and larger ones drew more shadows.
@@ -63,7 +67,8 @@ public sealed class RackUndergrowth : MonoBehaviour
     readonly List<Site>[] loose = new List<Site>[RackUndergrowthSites.Kinds];
     readonly Dictionary<(int kind, int x, int z), List<Site>> rooted = new();
     // The bark and leaves of the sapling models, loaded when the walk shows natural young trees.
-    readonly (Mesh mesh, Material material)[][] saplings = new (Mesh, Material)[RackUndergrowthSites.Saplings][];
+    // Then those of the mixed-woodland plants, which come the same way.
+    readonly (Mesh mesh, Material material)[][] own = new (Mesh, Material)[RackUndergrowthSites.Own][];
     // Everything near enough to draw, whichever way the player looks.
     readonly List<Batch> batches = new();
     int used;
@@ -73,17 +78,10 @@ public sealed class RackUndergrowth : MonoBehaviour
     Vector3 lastCentre = Vector3.positiveInfinity;
 
     internal static void Plant(JObject snapshot, Rect area, RackRelief relief, List<RackUndergrowthSites.Trunk> trunks,
-        bool matureStand, RackRegeneration report)
+        bool matureStand, RackRegeneration report, bool mixedWood = false, float? gate = null)
     {
         var view = Instantiate(Resources.Load<GameObject>("Woodland/RackUndergrowth")).GetComponent<RackUndergrowth>();
-        float year = RackStand.Number(snapshot["stand"], "year");
-        var cuts = new List<RackUndergrowthSites.Cut>();
-        if (snapshot["stumps"] is JArray stumps)
-            foreach (var item in stumps)
-                cuts.Add(new RackUndergrowthSites.Cut(
-                    new Vector3(RackStand.Number(item, "xM"), 0, RackStand.Number(item, "zM")),
-                    RackStand.Number(item, "dbhCm"), year - RackStand.Number(item, "fellYear"),
-                    item["speciesId"]?.Value<string>() == "sitka-spruce"));
+        var cuts = RackStumps.Cuts(snapshot);
 
         // Management sends the occupied rack and a buffer round it. Stop short
         // of that edge, where a crown could belong to a tree that was not sent.
@@ -97,10 +95,12 @@ public sealed class RackUndergrowth : MonoBehaviour
             if (trunk.living) crowns.Add((trunk.position, trunk.crown));
 
         string stand = RackStand.Text(snapshot["rack"], "areaId");
-        // Logs first, so plants and loose pieces settle round them.
-        RackFallenLogs.Lay(stand, known, relief, trunks, cuts, matureStand,
-            new Vector2((RackStand.Number(rack, "minXM") + RackStand.Number(rack, "maxXM")) / 2,
-                (RackStand.Number(rack, "minZM") + RackStand.Number(rack, "maxZM")) / 2));
+        var walked = Rect.MinMaxRect(RackStand.Number(rack, "minXM"), RackStand.Number(rack, "minZM"),
+            RackStand.Number(rack, "maxXM"), RackStand.Number(rack, "maxZM"));
+        var line = mixedWood ? new RackSightline(relief, walked, gate) : null;
+        // Logs and brash first, so plants and loose pieces settle round them.
+        RackFallenLogs.Lay(stand, known, relief, trunks, cuts, matureStand, walked.center, line);
+        if (mixedWood) RackHarvestDressing.Lay(stand, known, relief, line, trunks, cuts, walked.center);
         var canopy = new RackCanopy(known, crowns);
         var plants = RackUndergrowthSites.Understorey(stand, area, relief, canopy, trunks, cuts);
         // Where the engine reports bramble and bracken, they take the place of the decoration.
@@ -122,6 +122,22 @@ public sealed class RackUndergrowth : MonoBehaviour
                 $"bracken={reported.Count(s => s.kind != RackUndergrowthSites.Kind.BrambleArch)} unknown={report.Unknown} odd={report.Odd} layout={Layout(reported, young):X8}");
         }
         view.Show(plants);
+        if (mixedWood)
+        {
+            var trees = RackMixedFlora.Trees(stand, known, relief, line, canopy, trunks, cuts);
+            var taken = new List<Site>(plants);
+            taken.AddRange(young);
+            taken.AddRange(trees);
+            var flowers = RackMixedFlora.Flowers(stand, known, relief, line, canopy, trunks, cuts, taken,
+                report != null && report.Cells.Any(cell => cell.Bracken != null));
+            view.Show(trees);
+            view.Show(flowers);
+            Debug.Log($"CCF_RACK_MIXED_FLORA display only: " + string.Join(" ", trees.Concat(flowers).GroupBy(site => site.kind).OrderBy(kind => kind.Key)
+                .Select(kind => kind.Key + "=" + kind.Count())) + $" layout={Layout(trees, flowers):X8}");
+            if (Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1")
+                foreach (var site in trees.Concat(flowers))
+                    Debug.Log(FormattableString.Invariant($"CCF_RACK_MIXED_SITE {site.kind} {site.position.x:F2} {site.position.y:F3} {site.position.z:F2} {site.scale:F2}"));
+        }
         var loose = RackUndergrowthSites.Pieces(stand, known, relief, trunks, cuts);
         view.Show(loose);
         Debug.Log($"CCF_RACK_UNDERGROWTH plants={plants.Count} pieces={loose.Count} kinds={view.Counts()} layout={Layout(plants, loose):X8}");
@@ -136,8 +152,8 @@ public sealed class RackUndergrowth : MonoBehaviour
     {
         foreach (var site in added)
         {
-            int kind = (int)site.kind, sapling = kind - RackUndergrowthSites.Kinds;
-            if (kind >= RackUndergrowthSites.Plants && sapling < 0)
+            int kind = (int)site.kind, model = kind - RackUndergrowthSites.Kinds;
+            if (kind >= RackUndergrowthSites.Plants && model < 0)
             {
                 (loose[kind] ??= new List<Site>()).Add(site);
                 continue;
@@ -145,10 +161,35 @@ public sealed class RackUndergrowth : MonoBehaviour
             var patch = (kind, Mathf.FloorToInt(site.position.x / PatchM), Mathf.FloorToInt(site.position.z / PatchM));
             if (!rooted.TryGetValue(patch, out var group)) rooted.Add(patch, group = new List<Site>());
             group.Add(site);
-            if (sapling >= 0) saplings[sapling] ??= Array.ConvertAll(RackYoungForms.Prefab(site.kind.ToString()).parts,
-                part => (part.GetComponent<MeshFilter>().sharedMesh, part.sharedMaterial));
+            if (model >= 0) own[model] ??= Load(site.kind);
         }
         lastCentre = Vector3.positiveInfinity;
+    }
+
+    // The bark and leaf surfaces of a kind that has a prefab of its own.
+    static (Mesh, Material)[] Load(RackUndergrowthSites.Kind kind)
+    {
+        bool sapling = (int)kind < RackUndergrowthSites.Kinds + RackUndergrowthSites.Saplings;
+        var parts = sapling ? RackYoungForms.Prefab(kind.ToString()).parts
+            : Resources.Load<GameObject>("MixedWoodland/" + kind).GetComponentsInChildren<Renderer>();
+        return parts.SelectMany(part => part.sharedMaterials.Select(material => (part.GetComponent<MeshFilter>().sharedMesh, material))).ToArray();
+    }
+
+    // How far a kind with its own prefab is seen, how far it casts a shadow, and how much of the view it fades over.
+    static (float view, float shade, float fade) Range(Site site)
+    {
+        switch (site.kind)
+        {
+            case RackUndergrowthSites.Kind.Hazel or RackUndergrowthSites.Kind.Holly or RackUndergrowthSites.Kind.Rowan:
+                return (UnderstoreyView, UnderstoreyShadow, 0);
+            case RackUndergrowthSites.Kind.Bluebell: return (BluebellView, PieceShadow, FadeShare);
+            case RackUndergrowthSites.Kind.Sorrel or RackUndergrowthSites.Kind.HardFern: return (LowFloraView, PieceShadow, FadeShare);
+            case RackUndergrowthSites.Kind.BucklerFern or RackUndergrowthSites.Kind.Heather or RackUndergrowthSites.Kind.Bilberry:
+                return (FloraView, PlantShadow, FadeShare);
+            default:
+                if (site.kind >= RackUndergrowthSites.Kind.Acorns) return (NutView, 0, 0);
+                return (Mathf.Min(FurthestSapling, SaplingView + SaplingViewPerReach * site.Reach), site.Reach > ShadedReach ? PlantShadow : 0, 0);
+        }
     }
 
     string Counts()
@@ -186,18 +227,17 @@ public sealed class RackUndergrowth : MonoBehaviour
         {
             if (loose[kind] == null) continue;
             bool small = kind <= (int)RackUndergrowthSites.Kind.BarkFlakes;
-            Fill(kind, loose[kind], centre, _ => small ? (SmallView, 0) : (PieceView, PieceShadow));
+            Fill(kind, loose[kind], centre, _ => small ? (SmallView, 0, 0) : (PieceView, PieceShadow, 0));
         }
         foreach (var patch in rooted)
-            Fill(patch.Key.kind, patch.Value, centre, site => patch.Key.kind < RackUndergrowthSites.Plants ? (PlantView, PlantShadow) :
-                (Mathf.Min(FurthestSapling, SaplingView + SaplingViewPerReach * site.Reach), site.Reach > ShadedReach ? PlantShadow : 0));
+            Fill(patch.Key.kind, patch.Value, centre, site => patch.Key.kind < RackUndergrowthSites.Plants ? (PlantView, PlantShadow, 0) : Range(site));
     }
 
     // The ball that holds the whole model, wherever the plant leans or turns.
     Bounds Room(int kind)
     {
         if (kind < RackUndergrowthSites.Kinds) return meshes[kind].bounds;
-        var parts = saplings[kind - RackUndergrowthSites.Kinds];
+        var parts = own[kind - RackUndergrowthSites.Kinds];
         var room = parts[0].mesh.bounds;
         foreach (var (mesh, _) in parts) room.Encapsulate(mesh.bounds);
         return room;
@@ -232,14 +272,14 @@ public sealed class RackUndergrowth : MonoBehaviour
         to.styles[to.count++] = from.styles[k];
     }
 
-    void Fill(int kind, List<Site> group, Vector3 centre, Func<Site, (float view, float shade)> reach)
+    void Fill(int kind, List<Site> group, Vector3 centre, Func<Site, (float view, float shade, float fade)> reach)
     {
         Batch near = null, far = null;
         var room = Room(kind);
         foreach (var site in group)
         {
             float distance = (site.position - centre).sqrMagnitude;
-            var (view, shade) = reach(site);
+            var (view, shade, fade) = reach(site);
             if (distance > view * view) continue;
             bool shadow = distance < shade * shade;
             Batch batch = shadow ? near : far;
@@ -249,6 +289,7 @@ public sealed class RackUndergrowth : MonoBehaviour
                 if (shadow) near = batch; else far = batch;
             }
             var matrix = site.Matrix;
+            if (fade > 0) matrix *= Matrix4x4.Scale(Vector3.one * Shrink(Mathf.Sqrt(distance) / view, fade));
             Vector4 ball = matrix.MultiplyPoint3x4(room.center);
             ball.w = room.extents.magnitude * site.scale * Mathf.Max(1, site.style.x);
             batch.matrices[batch.count] = matrix;
@@ -256,6 +297,9 @@ public sealed class RackUndergrowth : MonoBehaviour
             batch.styles[batch.count++] = site.style;
         }
     }
+
+    // Full size until the last `fade` of the view, then down to nothing at its end.
+    internal static float Shrink(float share, float fade) => Mathf.SmoothStep(1, 0, (share - 1 + fade) / fade);
 
     Batch Next(int kind, bool shadow)
     {
@@ -298,8 +342,21 @@ public sealed class RackUndergrowth : MonoBehaviour
                 Draw(eye, batch, meshes[batch.kind], leaves, 1, shadows);
             }
             else if (batch.kind >= RackUndergrowthSites.Kinds)
-                foreach (var (mesh, material) in saplings[batch.kind - RackUndergrowthSites.Kinds]) Draw(eye, batch, mesh, material, 0, shadows);
+                DrawOwn(eye, batch, shadows);
             else Draw(eye, batch, meshes[batch.kind], batch.kind >= (int)RackUndergrowthSites.Kind.MossBanked ? moss : pieces, 0, shadows);
+        }
+    }
+
+    // The surfaces of one model are in the order of its meshes' own parts.
+    void DrawOwn(Camera eye, Batch batch, ShadowCastingMode shadows)
+    {
+        Mesh last = null;
+        int part = 0;
+        foreach (var (mesh, material) in own[batch.kind - RackUndergrowthSites.Kinds])
+        {
+            part = mesh == last ? part + 1 : 0;
+            last = mesh;
+            Draw(eye, batch, mesh, material, part, shadows);
         }
     }
 

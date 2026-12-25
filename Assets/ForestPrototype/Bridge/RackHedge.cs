@@ -18,6 +18,8 @@ internal static class RackHedge
     // RackGround draws the pasture beyond the stand flat at this height out to here.
     internal const float PastureHeight = -.03f;
     const int ModulesPerMesh = 3;
+    // An opening for the entry gate: half its clear width, and how far its rounded end reaches on each side.
+    internal const float GateHalfWidth = 1.95f, FadeM = 1.2f;
 
     // One side of the stand. Distances run along it from its first corner.
     internal readonly struct Side
@@ -44,14 +46,17 @@ internal static class RackHedge
         new Side(new Vector3(area.xMax, 0, area.yMax), Vector3.back, area.width),
         new Side(new Vector3(area.xMin, 0, area.yMax), Vector3.right, area.height) };
 
-    public static void Enclose(Rect area, RackRelief relief)
+    // `gate` is where the middle of the entry gate stands on the first side, or null for an unbroken bank.
+    public static void Enclose(Rect area, RackRelief relief, float? gate = null)
     {
         var parts = Resources.Load<GameObject>("AgedWood/HedgeBank").GetComponentsInChildren<MeshFilter>();
         var materials = parts[0].GetComponent<MeshRenderer>().sharedMaterials;
         var parent = new GameObject("Hedge bank").transform;
         int modules = 0;
-        foreach (var side in Sides(area))
-            foreach (var (mesh, count) in Build(side, relief, System.Array.ConvertAll(parts, p => p.sharedMesh)))
+        var sides = Sides(area);
+        var sources = System.Array.ConvertAll(parts, p => p.sharedMesh);
+        foreach (var side in sides)
+            foreach (var (mesh, count) in gate is float at && side.inward == Vector3.forward ? Opened(side, relief, sources, at - side.corner.x) : Build(side, relief, sources))
             {
                 var run = new GameObject("Hedge bank run");
                 run.transform.SetParent(parent, false);
@@ -75,11 +80,29 @@ internal static class RackHedge
         return Mathf.Lerp(PastureHeight, Floor(FloorFrom), Mathf.InverseLerp(-FloorFrom, FloorFrom, inset));
     }
 
-    internal static List<(Mesh mesh, int modules)> Build(Side side, RackRelief relief, Mesh[] variants)
+    // The side in two runs with a gap round `middle`, a distance along it.
+    internal static List<(Mesh mesh, int modules)> Opened(Side side, RackRelief relief, Mesh[] variants, float middle)
+    {
+        var runs = Build(side, relief, variants, 0, middle - GateHalfWidth);
+        runs.AddRange(Build(side, relief, variants, middle + GateHalfWidth, side.length));
+        return runs;
+    }
+
+    internal static List<(Mesh mesh, int modules)> Build(Side side, RackRelief relief, Mesh[] variants) => Build(side, relief, variants, 0, side.length);
+
+    // A run that ends at an opening is mitred at the corner only. Its other end is square to the side.
+    static float Square(Side side, float begin, float end, float distance, float inset)
+    {
+        float from = begin > 0 ? begin : inset, to = end < side.length ? end : side.length - inset;
+        float along = Mathf.LerpUnclamped(from, to, (distance - begin) / (end - begin));
+        return (along - inset) * side.length / (side.length - 2 * inset);
+    }
+
+    static List<(Mesh mesh, int modules)> Build(Side side, RackRelief relief, Mesh[] variants, float begin, float end)
     {
         var runs = new List<(Mesh, int)>();
-        int count = Mathf.Max(1, Mathf.RoundToInt(side.length / ModuleM));
-        float step = side.length / count;
+        int count = Mathf.Max(1, Mathf.RoundToInt((end - begin) / ModuleM));
+        float step = (end - begin) / count;
         // The modules are imported with their stone face towards -Z. Turn it inward.
         var turn = Quaternion.LookRotation(-side.inward);
         List<Vector3> points = null, normals = null, from = new(), fromNormals = new();
@@ -97,7 +120,7 @@ internal static class RackHedge
                 faces = new List<int>[variants[0].subMeshCount];
                 for (int part = 0; part < faces.Length; part++) faces[part] = new List<int>();
             }
-            var centre = side.Point((i + .5f) * step, 0);
+            var centre = side.Point(begin + (i + .5f) * step, 0);
             uint seed = WoodlandSpruce.Variation(System.FormattableString.Invariant($"hedge/{centre.x:F1}/{centre.z:F1}"));
             var source = variants[seed % (uint)variants.Length];
             source.GetVertices(from);
@@ -108,12 +131,18 @@ internal static class RackHedge
             for (int v = 0; v < from.Count; v++)
             {
                 // Turned about, a module runs from 4 m back to 0.
-                float inset = -from[v].z, distance = (i + 1 - from[v].x / ModuleM) * step;
+                float inset = -from[v].z, distance = begin + (i + 1 - from[v].x / ModuleM) * step;
+                float open = Mathf.Min(begin > 0 ? distance - begin : FadeM, end < side.length ? end - distance : FadeM);
+                // Beside an opening the bank ends in a rounded shoulder that dies into the turf, so its cut end is never seen.
+                float shoulder = open < FadeM ? Mathf.Sqrt(Mathf.Max(0, 1 - Mathf.Pow(1 - Mathf.Max(0, open) / FadeM, 2))) : 1;
+                if (shoulder < 1) inset *= Mathf.Lerp(.3f, 1, shoulder);
+                if (begin > 0 || end < side.length) distance = Square(side, begin, end, distance, inset);
                 var line = side.Point(distance, 0);
                 // A real hedge is not trimmed level. Vary only the leaves above the
                 // stone, by a noise of the place, so that neighbours still agree.
                 float swell = .32f * (Mathf.PerlinNoise(71 + line.x * .19f, 23 + line.z * .19f) - .45f);
                 float height = from[v].y + Mathf.Max(0, from[v].y - 1.15f) * swell;
+                if (shoulder < 1) height = Mathf.Lerp(-.12f, height, shoulder);
                 var place = side.Point(distance, inset);
                 points.Add(new Vector3(place.x, height + Ground(side, relief, distance, inset), place.z));
                 normals.Add(turn * fromNormals[v]);

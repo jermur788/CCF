@@ -22,18 +22,22 @@ internal static class RackFallenLogs
     // Measured from the delivered models at unit scale, in metres.
     internal const float HalfLength = 2.65f, HalfWidth = .37f;
     const float FreshSkirt = .025f, MossySkirt = .045f;
+    // The broadleaf log, which is a little shorter and thicker.
+    internal const float BroadleafHalfLength = 2.13f, BroadleafHalfWidth = .42f;
+    const float BroadleafSkirt = .04f;
     const float Cover = .006f;
     // Reject ground so uneven that a stiff log would sink from sight.
     const float DeepestBurial = .15f;
 
     internal readonly struct Log
     {
-        public readonly bool fresh;
+        public readonly bool fresh, broadleaf;
         public readonly Vector3 position;
         public readonly Quaternion rotation;
         public readonly float scale;
-        public Log(bool fresh, Vector3 position, Quaternion rotation, float scale)
+        public Log(bool fresh, Vector3 position, Quaternion rotation, float scale, bool broadleaf = false)
         {
+            this.broadleaf = broadleaf;
             this.fresh = fresh;
             this.position = position;
             this.rotation = rotation;
@@ -42,34 +46,42 @@ internal static class RackFallenLogs
 
         // A point on the log's underside line, a share of its half length from the middle.
         public Vector3 Under(float along) =>
-            position + rotation * new Vector3(along * HalfLength, -(fresh ? FreshSkirt : MossySkirt), 0) * scale;
+            position + rotation * new Vector3(along * Half, -Skirt(fresh, broadleaf), 0) * scale;
+        public float Half => broadleaf ? BroadleafHalfLength : HalfLength;
+        public float Width => broadleaf ? BroadleafHalfWidth : HalfWidth;
     }
 
-    public static void Lay(string stand, Rect area, RackRelief relief, List<Trunk> trunks, List<Cut> cuts, bool matureStand, Vector2 start)
+    static float Skirt(bool fresh, bool broadleaf) => broadleaf ? BroadleafSkirt : fresh ? FreshSkirt : MossySkirt;
+
+    public static void Lay(string stand, Rect area, RackRelief relief, List<Trunk> trunks, List<Cut> cuts, bool matureStand, Vector2 start, RackSightline line = null)
     {
-        var logs = Choose(stand, area, relief, trunks, cuts, matureStand, start);
+        var logs = Choose(stand, area, relief, trunks, cuts, matureStand, start, line);
         if (logs.Count > 0)
         {
             var parent = new GameObject("Fallen logs").transform;
             var fresh = Resources.Load<GameObject>("AgedWood/LogFresh");
             var mossy = Resources.Load<GameObject>("AgedWood/LogMossy");
+            var broadleaf = Resources.Load<GameObject>("MixedWoodland/BroadleafLog");
             foreach (var log in logs)
             {
-                var shown = Object.Instantiate(log.fresh ? fresh : mossy, log.position, log.rotation, parent);
+                var shown = Object.Instantiate(log.broadleaf ? broadleaf : log.fresh ? fresh : mossy, log.position, log.rotation, parent);
                 shown.transform.localScale = Vector3.one * log.scale;
-                for (int i = -3; i <= 3; i++) relief.Obstacles.Add((log.Under(i / 3f), HalfWidth * log.scale));
+                for (int i = -3; i <= 3; i++) relief.Obstacles.Add((log.Under(i / 3f), log.Width * log.scale));
                 Debug.Log(FormattableString.Invariant(
-                    $"CCF_RACK_LOG fresh={log.fresh} x={log.position.x:F2} z={log.position.z:F2} yaw={log.rotation.eulerAngles.y:F0} scale={log.scale:F2}"));
+                    $"CCF_RACK_LOG fresh={log.fresh} broadleaf={log.broadleaf} x={log.position.x:F2} z={log.position.z:F2} yaw={log.rotation.eulerAngles.y:F0} scale={log.scale:F2}"));
             }
         }
-        Debug.Log($"CCF_RACK_LOGS count={logs.Count} fresh={logs.FindAll(l => l.fresh).Count}");
+        Debug.Log($"CCF_RACK_LOGS count={logs.Count} fresh={logs.FindAll(l => l.fresh).Count} broadleaf={logs.FindAll(l => l.broadleaf).Count}");
     }
 
-    internal static List<Log> Choose(string stand, Rect area, RackRelief relief, List<Trunk> trunks, List<Cut> cuts, bool matureStand, Vector2 start)
+    // `line` is given in a mixed wood only. Its racks often have trees throughout, so the floor finds no worn
+    // strip to keep off. There the logs keep off the rack's middle line instead (RackSightline).
+    internal static List<Log> Choose(string stand, Rect area, RackRelief relief, List<Trunk> trunks, List<Cut> cuts, bool matureStand, Vector2 start,
+        RackSightline line = null)
     {
         var logs = new List<Log>();
         // Without a rack in the floor there is no saying where machines drive.
-        if (!relief.HasRacks || !matureStand && cuts.Count == 0) return logs;
+        if (!relief.HasRacks && line == null || !matureStand && !cuts.Exists(cut => cut.years >= 0)) return logs;
         int most = Mathf.Min(Most, Mathf.FloorToInt(area.width * area.height / SquareMetresPerLog));
         foreach (var (cell, x0, z0) in RackUndergrowthSites.Cells(area, CellM))
         {
@@ -81,13 +93,15 @@ internal static class RackFallenLogs
                 float x = x0 + dice.Next() * CellM, z = z0 + dice.Next() * CellM, yaw = dice.Next() * 360, size = dice.Next();
                 Cut? cut = null;
                 foreach (var item in cuts)
-                    if (item.sitka && item.years <= FreshForYears && RackUndergrowthSites.Flat(item.position, x, z) < FreshReach) cut = item;
+                    if (item.sitka && item.years is >= 0 and <= FreshForYears && RackUndergrowthSites.Flat(item.position, x, z) < FreshReach) cut = item;
                 Trunk? near = RackUndergrowthSites.Nearest(x, z, trunks);
                 if (cut == null && near == null) continue;
                 // No thicker than the trees it could have come from.
                 float girth = cut?.dbh ?? near.Value.dbh;
                 float scale = Mathf.Clamp(girth / 40, .45f, 1.05f) * Mathf.Lerp(.85f, 1, size);
-                if (Fits(area, relief, trunks, cuts, logs, start, x, z, yaw, scale) && Rest(relief, cut != null, x, z, yaw, scale) is Log log)
+                // An old log among broadleaves is a broadleaf log.
+                bool broadleaf = cut == null && RackUndergrowthSites.Broadleaf(near.Value.species);
+                if (Fits(area, relief, line, trunks, cuts, logs, start, x, z, yaw, scale, broadleaf) && Rest(relief, cut != null, x, z, yaw, scale, broadleaf) is Log log)
                 {
                     logs.Add(log);
                     break;
@@ -97,14 +111,15 @@ internal static class RackFallenLogs
         return logs;
     }
 
-    static bool Fits(Rect area, RackRelief relief, List<Trunk> trunks, List<Cut> cuts, List<Log> logs, Vector2 start, float x, float z, float yaw, float scale)
+    static bool Fits(Rect area, RackRelief relief, RackSightline line, List<Trunk> trunks, List<Cut> cuts, List<Log> logs, Vector2 start, float x, float z, float yaw, float scale,
+        bool broadleaf)
     {
-        float half = HalfWidth * scale;
-        var along = Quaternion.Euler(0, yaw, 0) * Vector3.right * (HalfLength * scale);
+        float half = (broadleaf ? BroadleafHalfWidth : HalfWidth) * scale;
+        var along = Quaternion.Euler(0, yaw, 0) * Vector3.right * ((broadleaf ? BroadleafHalfLength : HalfLength) * scale);
         for (int i = -8; i <= 8; i++)
         {
             float px = x + along.x * i / 8, pz = z + along.z * i / 8;
-            if (relief.Distance(px, pz) < half + RackClear || !RackUndergrowthSites.Inside(area, px, pz, 1.6f + half)) return false;
+            if ((line?.Distance(px, pz) ?? relief.Distance(px, pz)) < half + RackClear || !RackUndergrowthSites.Inside(area, px, pz, 1.6f + half)) return false;
             if (new Vector2(px - start.x, pz - start.y).magnitude < StartClear) return false;
             foreach (var trunk in trunks)
                 if (RackUndergrowthSites.Flat(trunk.position, px, pz) < trunk.dbh * .0075f + .2f + half) return false;
@@ -120,11 +135,11 @@ internal static class RackFallenLogs
 
     // Lay the stiff log along the slope, then sink it until its whole underside
     // is covered. Hollows never leave it bridging in the air.
-    static Log? Rest(RackRelief relief, bool fresh, float x, float z, float yaw, float scale)
+    static Log? Rest(RackRelief relief, bool fresh, float x, float z, float yaw, float scale, bool broadleaf)
     {
         const int steps = 12;
         var along = Quaternion.Euler(0, yaw, 0) * Vector3.right;
-        float length = HalfLength * scale, mean = 0, slope = 0, weight = 0;
+        float length = (broadleaf ? BroadleafHalfLength : HalfLength) * scale, mean = 0, slope = 0, weight = 0;
         float Floor(int i) => relief.Height(x + along.x * length * i / steps, z + along.z * length * i / steps);
         for (int i = -steps; i <= steps; i++)
         {
@@ -144,7 +159,7 @@ internal static class RackFallenLogs
         if (highest - lowest > DeepestBurial * scale) return null;
         var direction = new Vector3(along.x, slope, along.z).normalized;
         var side = Vector3.Cross(direction, Vector3.up).normalized;
-        return new Log(fresh, new Vector3(x, mean - highest - Cover + (fresh ? FreshSkirt : MossySkirt) * scale, z),
-            Quaternion.LookRotation(side, Vector3.Cross(side, direction)), scale);
+        return new Log(fresh, new Vector3(x, mean - highest - Cover + Skirt(fresh, broadleaf) * scale, z),
+            Quaternion.LookRotation(side, Vector3.Cross(side, direction)), scale, broadleaf);
     }
 }

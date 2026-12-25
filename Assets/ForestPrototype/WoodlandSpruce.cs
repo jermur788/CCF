@@ -7,6 +7,8 @@ public sealed class WoodlandSpruce : MonoBehaviour
     public float sourceHeight, sourceRadius;
     public AnimationCurve stemDiameter;
     public Renderer[] parts;
+    // The bark map has a set place for its roots, plates or cavity, so it must not slide up the stem.
+    public bool fixedBark;
 
     static readonly int TreeData = Shader.PropertyToID("_TreeData");
     static WoodlandSpruce interior;
@@ -62,6 +64,12 @@ public sealed class WoodlandSpruce : MonoBehaviour
         // higher (narrower) ring of the workshop bole than a tall tree does.
         float stem = dbhCm * .01f / stemDiameter.Evaluate(1.3f / height);
         SetStyle(id, stem / crown);
+        if (fixedBark)
+        {
+            var style = parameters.GetVector(TreeData);
+            style.z = 0;
+            parameters.SetVector(TreeData, style);
+        }
         foreach (Renderer part in parts) part.SetPropertyBlock(parameters);
     }
 

@@ -17,9 +17,14 @@ internal static class RackUndergrowthSites
         ConeLong, ConeShort, BarkFlakes, NeedleDrift, SitkaTwig, BroadleafFork, SnappedBranchlet,
         MossBanked, MossDomed, MossTrilobe,
         // Natural young trees, drawn from the sapling models (RackYoungForms) and not from the prefab's list.
-        SitkaSapling, OakSapling, BeechSapling
+        SitkaSapling, OakSapling, BeechSapling, PineSapling, BirchSapling, AlderSapling,
+        // Mixed woodland only (RackMixedFlora): understorey trees, small flora, then cones and nuts.
+        Hazel, Holly, Rowan,
+        BucklerFern, HardFern, Sorrel, Bluebell, Heather, Bilberry,
+        Acorns, BeechMast, PineConesA, PineConesB
     }
-    internal const int Kinds = 15, Plants = 5, Saplings = 3;
+    // Kinds from Kinds on have a prefab of their own; the first Saplings of those are young trees.
+    internal const int Kinds = 15, Plants = 5, Saplings = 6, Own = 19;
 
     // Measured from the delivered models at unit scale, in metres.
     readonly struct Shape
@@ -41,7 +46,12 @@ internal static class RackUndergrowthSites
         new(.047f, .030f, .011f), new(.035f, .024f, .011f), new(.075f, .055f, .011f), new(.240f, .190f, .012f),
         new(.200f, .100f, .011f), new(.205f, .100f, .011f), new(.170f, .090f, .011f),
         new(.300f, .240f, .012f), new(.200f, .180f, .012f), new(.215f, .190f, .012f),
-        new(1.41f, .090f, .048f), new(1.47f, .067f, .048f), new(2.39f, .065f, .048f)
+        new(1.41f, .090f, .048f), new(1.47f, .067f, .048f), new(2.39f, .065f, .048f),
+        new(2.357f, .113f, .048f), new(1.751f, .057f, .048f), new(1.886f, .068f, .048f),
+        new(2.437f, .187f, .016f), new(1.825f, .164f, .016f), new(2.384f, .163f, .016f),
+        new(.430f, .038f, .016f), new(.323f, .027f, .0165f), new(.348f, .300f, .0165f),
+        new(.321f, .300f, .0165f), new(.416f, .236f, .016f), new(.392f, .107f, .016f),
+        new(.076f, .070f, .003f), new(.100f, .090f, .003f), new(.192f, .170f, .004f), new(.208f, .180f, .004f)
     };
 
     internal readonly struct Site
@@ -71,8 +81,10 @@ internal static class RackUndergrowthSites
         public readonly Vector3 position;
         public readonly float dbh, crown;
         public readonly bool living, sitka;
-        public Trunk(Vector3 position, float dbh, float crown, bool living, bool sitka)
+        public readonly string species;  // The engine's ID, or null where only Sitka or not is known.
+        public Trunk(Vector3 position, float dbh, float crown, bool living, bool sitka, string species = null)
         {
+            this.species = species;
             this.position = position;
             this.dbh = dbh;
             this.crown = crown;
@@ -86,14 +98,18 @@ internal static class RackUndergrowthSites
         public readonly Vector3 position;
         public readonly float dbh, years;  // Years since felling.
         public readonly bool sitka;
-        public Cut(Vector3 position, float dbh, float years, bool sitka = true)
+        public readonly bool walked;  // Cut from the rack this walk shows, not from its buffer.
+        public Cut(Vector3 position, float dbh, float years, bool sitka = true, bool walked = true)
         {
+            this.walked = walked;
             this.position = position;
             this.dbh = dbh;
             this.years = years;
             this.sitka = sitka;
         }
     }
+
+    internal static bool Broadleaf(string species) => species is "sessile-oak" or "beech" or "downy-birch" or "common-alder";
 
     // Least open canopy that shows any plants, in a gap and beside a worn rack.
     internal const float GapLight = .26f, EdgeLight = .16f;
@@ -210,10 +226,17 @@ internal static class RackUndergrowthSites
             if (pick < .22f && shelter > .3f) kind = Kind.MossBanked + (int)(dice.Next() * 2.99f);
             else if (pick < .42f)
             {
-                kind = sitka ? Kind.ConeLong : Kind.BroadleafFork;
+                // What each species drops: Sitka cones, pine cones, acorns or beech husks. Birch and alder drop twigs here.
+                kind = sitka ? Kind.ConeLong : near.Value.species switch
+                {
+                    "scots-pine" => dice.Next() < .5f ? Kind.PineConesA : Kind.PineConesB,
+                    "sessile-oak" => Kind.Acorns,
+                    "beech" => Kind.BeechMast,
+                    _ => Kind.BroadleafFork
+                };
                 if (sitka) count = 1 + (int)(dice.Next() * 2.99f);
             }
-            else if (pick < .60f) kind = sitka ? Kind.SitkaTwig : Kind.BroadleafFork;
+            else if (pick < .60f) kind = sitka || near.Value.species == "scots-pine" ? Kind.SitkaTwig : Kind.BroadleafFork;
             else if (pick < .78f) kind = Kind.SnappedBranchlet;
             else if (pick < .93f || !sitka) kind = Kind.BarkFlakes;
             else kind = Kind.NeedleDrift;
@@ -299,7 +322,9 @@ internal static class RackUndergrowthSites
         var shape = Shapes[(int)kind];
         var (up, drop) = relief.Rest(x, z, shape.foot * scale, lean);
         float centre = relief.Height(x, z);
-        float sink = Mathf.Max(0, drop + Cover - shape.skirt * scale * up.y);
+        // A clump of flowers is a wide, stiff ring of stems, so it needs a little more than one stem does.
+        float cover = kind >= Kind.BucklerFern && kind <= Kind.Bilberry ? 2.5f * Cover : Cover;
+        float sink = Mathf.Max(0, drop + cover - shape.skirt * scale * up.y);
         return new Site(kind, new Vector3(x, centre - sink, z),
             Quaternion.FromToRotation(Vector3.up, up) * Quaternion.Euler(0, yaw, 0), scale, style);
     }

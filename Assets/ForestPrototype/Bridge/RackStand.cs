@@ -122,8 +122,12 @@ internal sealed class RackStand
         var area = new Rect(Number(bounds, "minXM"), Number(bounds, "minZM"), width, depth);
         var feet = RackSaplings.Feet(snapshot["plantedSaplings"]);
         foreach (var stem in stems.Values)
-            if (stem.burial > 0) feet.Add((stem.root.position, RackRelief.FootRadius(stem.dbh, !stem.living)));
-        var ground = new RackGround(area, trunks, feet, view);
+            if (stem.burial > 0) feet.Add((stem.root.position, RackRelief.FootRadius(stem.dbh, !stem.living, RackBroadleafForms.IsHabitat(stem.form))));
+        // Whether any tree or stump the engine sent is of another species than Sitka. The mixed-woodland scenery
+        // follows from that alone, so a pure Sitka stand looks as it always has.
+        bool mixedWood = stems.Values.Any(stem => stem.species != "sitka-spruce") || snapshot["stumps"] is JArray cutTrees &&
+            cutTrees.Any(cut => cut["speciesId"]?.Value<string>() is string species && species != "sitka-spruce");
+        var ground = new RackGround(area, trunks, feet, view, mixedWood ? bank => RackHarvestDressing.GateX(bank, rackArea, trunks) : null);
         foreach (var stem in stems.Values)
             if (stem.burial > 0) stem.root.position += Vector3.up * ground.Relief.Lift(stem.root.position, stem.burial);
         float steepest = 0;
@@ -138,8 +142,9 @@ internal sealed class RackStand
         ground.Lighten(report);
         // Gap plants and loose floor pieces are scenery too, and follow the crowns, stumps and saplings above.
         RackUndergrowth.Plant(snapshot, area, ground.Relief, stems.Values.Select(stem => new RackUndergrowthSites.Trunk(
-            stem.root.position, stem.dbh, stem.radius, stem.living, stem.species == "sitka-spruce")).ToList(),
-            OldStand(stems.Values.Where(stem => stem.living).Select(stem => stem.height)), report);
+            stem.root.position, stem.dbh, stem.radius, stem.living, stem.species == "sitka-spruce", stem.species)).ToList(),
+            OldStand(stems.Values.Where(stem => stem.living).Select(stem => stem.height)), report, mixedWood, ground.Gate);
+        if (ground.Gate is float gate) RackHarvestDressing.Enter(ground.Area, gate, ground.Relief, RackStumps.Cuts(snapshot));
         yield return .95f;
         ground.Show();
         yield return 1f;
@@ -152,6 +157,8 @@ internal sealed class RackStand
             start = centre + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * (.25f * Mathf.Sqrt(i));
             if (!Physics.CheckSphere(start + Vector3.up, .6f)) break;
         }
+        // The eye is inside the walker's body, and a steep look down at a low mark would land on it.
+        player.gameObject.layer = LayerMask.NameToLayer("Ignore Raycast");
         var capsule = player.GetComponent<CharacterController>();
         capsule.enabled = false;
         player.transform.position = start + Vector3.up * .05f;
@@ -388,7 +395,7 @@ internal sealed class RackStand
         {
             ShowSnag(stem);
         }
-        else if (RackYoungForms.Pick(stem.species, stem.height, visualForm) is string young)
+        else if (RackYoungForms.Pick(stem.species, stem.height, visualForm, habitat) is string young)
         {
             stem.form = "Young" + young;
             var tree = RackYoungForms.Create(stem.id, young, stem.root);
@@ -396,11 +403,12 @@ internal sealed class RackStand
             stem.burial = RackYoungForms.Burial(tree, young, stem.height);
             AimAtBark(tree, trunk, stem);
         }
-        else if (RackBroadleafForms.Shows(stem.species, stem.id))
+        else if (RackBroadleafForms.Shows(stem.species, stem.id, habitat))
         {
             var tree = RackBroadleafForms.Create(stem.id, stem.species, stem.height, stem.root, habitat, crop,
                 out stem.form);
             tree.Fit(stem.id, stem.height, stem.radius, stem.dbh, 1);
+            stem.burial = RackBroadleafForms.Burial(tree, stem.form, stem.height);
             // On a young oak the trunk model ends near 1.2 m and the stem goes
             // on inside the crown, so its bark is aimable up to marking height.
             if (AimAtBark(tree, trunk, stem))
@@ -408,6 +416,14 @@ internal sealed class RackStand
                 var leader = tree.GetComponent<RackBroadleafStem>().BranchCollider(AimedBranchHeight);
                 if (leader) branches.Add(leader, stem);
             }
+        }
+        else if (RackMixedForms.Shows(stem.species))
+        {
+            stem.form = RackMixedForms.Pick(stem.species, stem.id, stem.height, stem.radius, habitat, crop);
+            var tree = RackMixedForms.Create(stem.id, stem.form, stem.root);
+            tree.Fit(stem.id, stem.height, stem.radius, stem.dbh, 1);
+            stem.burial = RackMixedForms.Burial(tree, stem.height);
+            AimAtBark(tree, trunk, stem);
         }
         else
         {
@@ -461,15 +477,37 @@ internal sealed class RackStand
 
     void ShowSnag(Stem stem)
     {
-        var (model, scale) = Snag(stem.height, stem.dbh);
-        var snag = Object.Instantiate(Resources.Load<GameObject>("AgedWood/" + model), stem.root, false);
+        bool broadleaf = RackUndergrowthSites.Broadleaf(stem.species);
+        var (model, scale) = broadleaf ? BroadleafSnag(stem.height, stem.dbh) : Snag(stem.height, stem.dbh);
+        var snag = Object.Instantiate(Resources.Load<GameObject>((broadleaf ? "MixedWoodland/" : "AgedWood/") + model), stem.root, false);
         snag.transform.localScale = scale;
         float turn = ((WoodlandSpruce.Variation(stem.id) >> 8) & 255) / 255f;
         snag.transform.localRotation = Quaternion.Euler(0, turn * 360f, 0);
         stem.form = model;
         stem.burial = RackRelief.BurialM * scale.y;
-        // Both models are dead Sitka. Any other species borrows them.
-        stem.fallback = stem.species != "sitka-spruce";
+        // The conifer snags are dead Sitka. A dead Scots pine borrows them, and says so.
+        stem.fallback = !broadleaf && stem.species != "sitka-spruce";
+    }
+
+    // Dead oak, beech, birch and alder: a tall one keeps its broken limbs, a short one is a hollow shell.
+    internal static (string model, Vector3 scale) BroadleafSnag(float heightM, float dbhCm)
+    {
+        bool tall = heightM >= 11;
+        float height = heightM / (tall ? 13.803f : 8.035f);
+        float width = dbhCm * .01f / GirthAt(tall ? TallGirth : HollowGirth, 1.3f / height);
+        return (tall ? "BroadleafSnagTall" : "BroadleafSnagHollow", new Vector3(width, height, width));
+    }
+
+    // Diameters of the delivered broadleaf boles at .7, 1, 1.3, 2, 3, 4, 5 and 6 model metres.
+    static readonly float[] BoleHeights = { .7f, 1, 1.3f, 2, 3, 4, 5, 6 };
+    static readonly float[] TallGirth = { .680f, .632f, .600f, .580f, .558f, .537f, .509f, .482f };
+    static readonly float[] HollowGirth = { .904f, .821f, .775f, .774f, .740f, .696f, .657f, .629f };
+
+    static float GirthAt(float[] girths, float at)
+    {
+        int i = 1;
+        while (i < BoleHeights.Length - 1 && at > BoleHeights[i]) i++;
+        return Mathf.Lerp(girths[i - 1], girths[i], Mathf.InverseLerp(BoleHeights[i - 1], BoleHeights[i], at));
     }
 
     // Management reports a standing dead tree's height and girth but no decay
@@ -647,7 +685,7 @@ internal sealed class RackStand
     bool ClickedCrop(Mouse mouse)
     {
         if (mouse?.leftButton.wasPressedThisFrame != true) return false;
-        var tree = target ?? Sighted(RackCompetitors.Reach);
+        var tree = target ?? Sighted(RackCompetitors.Reach, out _);
         return tree != null && ClickedCrop(tree.id);
     }
 
@@ -659,11 +697,16 @@ internal sealed class RackStand
         return true;
     }
 
-    Stem Sighted(float reach)
+    // The stem under the middle of the view, through its bark or a low branch, and where the look lands.
+    Stem Sighted(float reach, out Vector3 at)
     {
-        if (!Physics.Raycast(view.transform.position, view.transform.forward, out var hit, reach)) return null;
-        return stems.TryGetValue(hit.collider, out var stem) || branches.TryGetValue(hit.collider, out stem) ? stem : null;
+        bool lands = Physics.Raycast(view.transform.position, view.transform.forward, out var hit, reach);
+        at = hit.point;
+        return lands && (stems.TryGetValue(hit.collider, out var stem) || branches.TryGetValue(hit.collider, out stem)) ? stem : null;
     }
+
+    const float MarkingReach = 4;
+    internal string SightedTree => Sighted(MarkingReach, out _)?.id;
 
     CompetitorTree? Competitor(string id) => byId.TryGetValue(id, out var t)
         ? new CompetitorTree(t.name, Species(t.species) + "  ·  " + Measurements(t), t.mark, t.living, t.buffer,
@@ -776,11 +819,7 @@ internal sealed class RackStand
         // the cursor. Only the locked gesture path below can send edits.
         if ((locked || display.Raised) && !menu && Application.isFocused)
         {
-            Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f);
-            target = null;
-            aimed = hit.point;
-            if (hit.collider && !stems.TryGetValue(hit.collider, out target))
-                branches.TryGetValue(hit.collider, out target);
+            target = Sighted(MarkingReach, out aimed);
         }
         bool inspect = keys?.eKey.wasPressedThisFrame == true;
         if (locked && Application.isFocused && !menu && inspect) inspection = inspection == null ? target : null;

@@ -17,7 +17,7 @@ public sealed class RackBroadleafStem : MonoBehaviour
     public AnimationCurve centreX, centreZ;
 
     // One GPU read per imported bark surface, shared by every tree of that form.
-    static readonly Dictionary<(Mesh, int), (Vector3[] points, int[] indices)> surfaces = new();
+    internal static readonly Dictionary<(Mesh, int), (Vector3[] points, int[] indices)> surfaces = new();
     readonly List<Mesh> fitted = new();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -29,13 +29,14 @@ public sealed class RackBroadleafStem : MonoBehaviour
     {
         var child = transform.Find(part);
         var filter = child ? child.GetComponent<MeshFilter>() : null;
-        if (!filter || !filter.sharedMesh || !SystemInfo.supportsAsyncGPUReadback) return null;
+        if (!filter || !filter.sharedMesh) return null;
         var renderer = filter.GetComponent<Renderer>();
         int slot = crown ? System.Array.FindIndex(renderer.sharedMaterials, m => m && m.name.EndsWith("Bark")) : 0;
         if (slot < 0) return null;
         var key = (filter.sharedMesh, slot);
         if (!surfaces.TryGetValue(key, out var source))
         {
+            if (!SystemInfo.supportsAsyncGPUReadback) return null;
             try { source = RackPaintMarks.Read(filter.sharedMesh, slot); }
             catch (System.InvalidOperationException) { return null; }
             surfaces.Add(key, source);

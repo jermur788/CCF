@@ -227,7 +227,8 @@ internal sealed class RackRelief
 
     // The furthest any root of a snag or young model spreads from the pivot, once
     // fitted to a girth at breast height. A thin young stem flares most for its girth.
-    internal static float FootRadius(float dbhCm, bool snag) => (snag ? 2.1f : 2.8f) * dbhCm * .005f;
+    // The Habitat oak and beech stand on broad buttresses.
+    internal static float FootRadius(float dbhCm, bool snag, bool buttressed = false) => (snag ? 2.1f : buttressed ? 3.8f : 2.8f) * dbhCm * .005f;
 
     // The floor climbs 10 to 17 cm up a stem, to cover the deep roots of the
     // mature models. A model with a shallow foot would lose its flare in that,
