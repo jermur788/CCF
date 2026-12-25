@@ -47,9 +47,7 @@ public sealed class RackReleaseTests
         public void Confirm(string id, string mark, bool undo = false)
         {
             Marks[id] = mark;
-            Release.Keep(crop => Marks[crop] == "CropTree");
-            if (mark == "CropTree" && !undo) Release.Start(id);
-            else if (mark == "CropTree") Release.Add(id);
+            Release.Marked(id, mark, !undo, crop => Marks[crop] == "CropTree");
         }
 
         public void Refresh()
@@ -64,18 +62,17 @@ public sealed class RackReleaseTests
 
         public RackStep Step() => tutorial.Step(Report(), false);
 
-        // What stands on the floor now, as RackStand draws it.
-        public List<PlannedRing> Rings(string listed = null, bool marking = true)
+        // What stands on the floor now, as RackStand draws it (RackStandTests runs RackStand itself).
+        public List<PlannedRing> Rings(bool marking = true)
         {
             var half = Report();
             var step = tutorial.Step(half, false);
             if (marking) Release.Add(RackRelease.Named(step, half));
             var trees = Marks.Select(p => new RingTree(p.Key, p.Value, new Vector3(5, 0, Z(p.Key)), 2, 20, false, true, Z(p.Key) < Middle, false));
-            var ranked = listed == null ? Release.Competitors(Ranks) : Ranks[listed];
-            return RackRingPlan.Rings(trees, step, half.Remaining, ranked, _ => 0, listed, marking);
+            return RackRingPlan.Rings(trees, step, half.Remaining, Release.Competitors(Ranks), _ => 0, Release.Listed, marking);
         }
 
-        public string[] Competitors(string listed = null) => Rings(listed).Where(r => r.Kind == RingKind.Competitor)
+        public string[] Competitors() => Rings().Where(r => r.Kind == RingKind.Competitor)
             .OrderBy(r => r.Rank).ThenBy(r => r.Tree.Id).Select(r => r.Tree.Id).ToArray();
     }
 
@@ -160,12 +157,15 @@ public sealed class RackReleaseTests
     {
         var walk = Releasing("A");
         walk.Confirm("a1", "PendingFell");
-        walk.Release.Start("F1");
-        Assert.That(walk.Competitors("F1"), Is.EqualTo(new[] { "g1" }));
+        walk.Release.ClickList("F1", true);
+        Assert.That(walk.Competitors(), Is.EqualTo(new[] { "g1" }));
+        walk.Release.ClickList("F1", true);
         Assert.That(walk.Competitors(), Is.EqualTo(new[] { "g1" }), "and closing the list leaves them ringed");
         // Looking only: an open list shows its trees, and nothing stays afterwards.
         var looking = new Walk();
-        Assert.That(looking.Rings("F1", marking: false).Any(r => r.Tree.Id == "g1"), Is.True);
+        looking.Release.ClickList("F1", false);
+        Assert.That(looking.Rings(marking: false).Any(r => r.Tree.Id == "g1"), Is.True);
+        looking.Release.CloseList();
         Assert.That(looking.Rings(marking: false), Is.Empty);
     }
 
@@ -210,12 +210,12 @@ public sealed class RackReleaseTests
     public void TheRingsAreRebuiltOnlyWhenTheListChanges()
     {
         var release = new RackRelease();
-        release.Start("A");
+        release.Marked("A", "CropTree", true, _ => true);
         int version = release.Version;
-        release.Start("A");
+        release.ClickList("A", true);
         release.Add("A");
         release.Add(null);
-        release.Keep(_ => true);
+        release.Marked("a1", "PendingFell", true, _ => true);
         Assert.That(release.Version, Is.EqualTo(version));
         release.Add("B");
         Assert.That(release.Version, Is.GreaterThan(version));

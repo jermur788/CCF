@@ -138,6 +138,8 @@ public sealed class RackRingTests
 
     // What made the rings flicker: a line thinner than a pixel is hit in one frame and missed in the next,
     // and there is no multisampling to hide it. The shader must widen such a line and blend its edges.
+    // This suite cannot draw (-nographics), so it works out the shader's own width rule in numbers and checks
+    // that the drawn line uses it. RackRingPicture draws a far line and measures it, in a run of its own.
     [Test]
     public void AFarRingIsNeverThinnerThanAPixel()
     {
@@ -146,8 +148,19 @@ public sealed class RackRingTests
         Assert.That(shader.isSupported, Is.True);
         Assert.That(UnityEditor.ShaderUtil.GetShaderMessages(shader).Where(m => m.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error).Select(m => m.message),
             Is.Empty, "a shader that does not compile draws no rings at all");
-        Assert.That(shader.GetPropertyDefaultFloatValue(shader.FindPropertyIndex("_LeastPixels")), Is.InRange(1f, 2f), "thin, but more than one pixel");
+        float least = shader.GetPropertyDefaultFloatValue(shader.FindPropertyIndex("_LeastPixels"));
+        Assert.That(least, Is.InRange(1f, 2f), "thin, but more than one pixel");
         var text = System.IO.File.ReadAllText(UnityEditor.AssetDatabase.GetAssetPath(shader));
+        var rule = System.Text.RegularExpressions.Regex.Match(text, @"float drawn = max\(own, (.+)\);");
+        Assert.That(rule.Success, Is.True, "a line thinner than the minimum must be widened to it");
+        foreach (float lines in new[] { 720f, 1080f, 2160f })
+        {
+            string sum = rule.Groups[1].Value.Replace("_LeastPixels", least.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)).Replace("_ScreenParams.y", $"{lines:F0}.0");
+            Assert.That(ExpressionEvaluator.Evaluate(sum, out float half), Is.True, sum);
+            Assert.That(2 * half, Is.EqualTo(least * lines / 720).Within(.01f), $"pixels at {lines} lines");
+        }
+        Assert.That(text, Does.Contain("side * input.along.w * (drawn + .5)").And.Contain("o.across = float2(input.along.w * (drawn + .5), drawn)"),
+            "both the shape and its soft edge use the widened line");
         Assert.That(text, Does.Contain("ZWrite Off").And.Contain("ZTest LEqual"), "trunks and plants still stand in front of it");
         Assert.That(text, Does.Not.Contain("_Time"), "nothing in it moves by itself");
     }

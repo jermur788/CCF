@@ -52,8 +52,7 @@ internal sealed class RackStand
     readonly RackNotices notices = new();
     // The Crop Trees being given room, whose ranked competitors stay ringed.
     readonly RackRelease release = new();
-    // The Crop Tree whose competitor list is open, and what the list says.
-    Stem listed;
+    // What the open competitor list says (release.Listed is its Crop Tree), or null.
     CompetitorCard card;
     // The second half of Rack 1: rack edges, the middle line and the marks the step began with.
     Rect rackArea;
@@ -282,7 +281,7 @@ internal sealed class RackStand
             renderer.enabled = false;
             return;
         }
-        var now = (step, release.Version, listed?.id, (object)session.Rivals, (object)suggested, markChanges);
+        var now = (step, release.Version, release.Listed, (object)session.Rivals, (object)suggested, markChanges);
         if (!ringsFor.Equals(now))
         {
             ringsFor = now;
@@ -305,9 +304,8 @@ internal sealed class RackStand
         }
         var trees = byId.Values.Select(t => new RingTree(t.id, t.mark, t.root.position, t.radius, t.dbh, t.buffer, Blocked(t) == null,
             halfStart == null || t.root.position.z < middle, session.Candidates.Habitat(t.id)));
-        var ranked = listed == null ? release.Competitors(session.Ranks) : session.Ranks.TryGetValue(listed.id, out var list) ? list : null;
         rings.Clear();
-        foreach (var ring in RackRingPlan.Rings(trees, step, suggested, ranked, Best, listed?.id, session.CanMark))
+        foreach (var ring in RackRingPlan.Rings(trees, step, suggested, release.Competitors(session.Ranks), Best, release.Listed, session.CanMark))
         {
             var tint = RingTint(ring.Kind, ring.Rank, ring.Tree.Mark != "");
             if (ring.Dim) tint.a *= RackRingPlan.OtherDim;
@@ -519,12 +517,13 @@ internal sealed class RackStand
     // to wait for the message on screen.
     void Notify(string text, Func<bool> applies) => notices.Post(text, NoticeLevel.Hint, applies);
 
-    void ApplyMark(string id, string actual)
+    // sprayed: the player's own new mark, not one that Undo or a refresh brings.
+    void ApplyMark(string id, string actual, bool sprayed)
     {
         var stem = byId[id];
         markChanges++;
         stem.mark = actual;
-        release.Keep(crop => byId[crop].mark == "CropTree" && byId[crop].living);
+        release.Marked(id, actual, sprayed, crop => byId[crop].mark == "CropTree" && byId[crop].living);
         maps.Confirm(id, actual);
         Paint(stem, actual);
     }
@@ -532,16 +531,13 @@ internal sealed class RackStand
     // A snapshot refresh reconciles paint but is not a lesson gesture.
     void Refresh(string id, string actual)
     {
-        ApplyMark(id, actual);
+        ApplyMark(id, actual, sprayed: false);
         lesson.Refresh(id);
     }
 
     void Confirm(string id, string actual)
     {
-        ApplyMark(id, actual);
-        // A new Crop Tree is the next one to give room to. One that Undo brings back only joins in.
-        if (actual == "CropTree" && !session.UndoConfirmed) release.Start(id);
-        else if (actual == "CropTree") release.Add(id);
+        ApplyMark(id, actual, sprayed: !session.UndoConfirmed);
         if (session.Teaching) lesson.Confirm(id, actual);
         string before = spray;
         spray = RackGestures.AfterConfirm(spray, actual, session.UndoConfirmed, session.AutoFell);
@@ -633,14 +629,14 @@ internal sealed class RackStand
     void CloseInspection()
     {
         if (inspection != null) inspection = null;
-        else listed = null;
+        else release.CloseList();
     }
 
     // Esc closes an open inspection first, then an open competitor list. Returns true when it closed
     // one. The guide panel never takes Esc.
     public bool Escape(RackDisplay display)
     {
-        if (RackKeys.Escape((inspection != null || listed != null) && !display.Raised) != RackEscape.CloseInspection) return false;
+        if (RackKeys.Escape((inspection != null || release.Listed != null) && !display.Raised) != RackEscape.CloseInspection) return false;
         CloseInspection();
         return true;
     }
@@ -652,10 +648,14 @@ internal sealed class RackStand
     {
         if (mouse?.leftButton.wasPressedThisFrame != true) return false;
         var tree = target ?? Sighted(RackCompetitors.Reach);
-        if (tree == null || !RackCompetitors.Inspects(tree.mark, session.Intended(tree.id, tree.mark), tree.buffer)) return false;
-        listed = listed == tree ? null : tree;
-        // Opening a list turns to that Crop Tree. Closing it leaves its competitors ringed.
-        if (listed != null && session.CanMark) release.Start(tree.id);
+        return tree != null && ClickedCrop(tree.id);
+    }
+
+    internal bool ClickedCrop(string id)
+    {
+        var tree = byId[id];
+        if (!RackCompetitors.Inspects(tree.mark, session.Intended(id, tree.mark), tree.buffer)) return false;
+        release.ClickList(id, session.CanMark);
         return true;
     }
 
@@ -669,18 +669,17 @@ internal sealed class RackStand
         ? new CompetitorTree(t.name, Species(t.species) + "  ·  " + Measurements(t), t.mark, t.living, t.buffer,
             t.height >= RackPaintMarks.MinimumMarkableStem) : null;
 
-    // Keep the open list true: it closes when its tree is no longer a Crop Tree. It is written again
-    // only when the tree, a mark or the engine's lists have changed.
-    (Stem Tree, object Ranks, int Marks) cardFor;
+    // The open list is written again only when its tree, a mark or the engine's lists have changed.
+    (string Tree, object Ranks, int Marks) cardFor;
 
     void UpdateCard()
     {
-        if (listed != null && listed.mark != "CropTree") listed = null;
+        string listed = release.Listed;
         var now = (listed, (object)session.Ranks, markChanges);
         if (cardFor.Equals(now)) return;
         cardFor = now;
-        card = listed == null ? null : RackCompetitors.Build(listed.id, Competitor(listed.id).Value,
-            session.Ranks.TryGetValue(listed.id, out var ranked) ? ranked : null, Competitor, session.CanMark);
+        card = listed == null ? null : RackCompetitors.Build(listed, Competitor(listed).Value,
+            session.Ranks.TryGetValue(listed, out var ranked) ? ranked : null, Competitor, session.CanMark);
     }
 
     // Rank numbers over the listed competitors' trunks, at a height that stays in view from close by
@@ -813,7 +812,7 @@ internal sealed class RackStand
         // A new step opens the guide panel again, before the state below reads it.
         display.FollowStep(step);
         // Folding the panel keeps the rings: they are on the forest floor, not over the view.
-        UpdateRings(step, pos, display.Raised || inspection != null || !session.CanMark && listed == null);
+        UpdateRings(step, pos, display.Raised || inspection != null || !session.CanMark && release.Listed == null);
         UpdateBadges();
         bool reachable = target != null && Blocked(target) == null;
         if (session.Teaching && inspection == null)

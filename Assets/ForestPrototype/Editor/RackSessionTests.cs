@@ -50,7 +50,7 @@ public sealed class RackSessionTests
     });
 
     // No listener or real credentials. Only the HTTP transport is replaced.
-    sealed class Bridge : HttpMessageHandler
+    internal sealed class Bridge : HttpMessageHandler
     {
         public readonly List<string> Calls = new();
         public readonly List<JObject> Proposals = new();
@@ -205,7 +205,7 @@ public sealed class RackSessionTests
 
     static IEnumerator<float> Plant(JObject data) { yield break; }
 
-    static async Task WaitFor(Func<bool> done)
+    internal static async Task WaitFor(Func<bool> done)
     {
         for (int i = 0; i < 200 && !done(); i++) await Task.Delay(10);
         if (!done()) throw new TimeoutException("Bridge did not reach the expected state.");
@@ -218,8 +218,12 @@ public sealed class RackSessionTests
         readonly System.Collections.Concurrent.BlockingCollection<(SendOrPostCallback, object)> posts = new();
         public override void Post(SendOrPostCallback call, object state) => posts.Add((call, state));
 
-        public static void Run(Func<Task> work) => Task.Run(() =>
+        public static void Run(Func<Task> work) => Task.Run(() => RunHere(work)).GetAwaiter().GetResult();
+
+        // On the calling thread, for work that also makes Unity objects.
+        public static void RunHere(Func<Task> work)
         {
+            var before = Current;
             var frame = new Frame();
             SetSynchronizationContext(frame);
             try
@@ -229,13 +233,13 @@ public sealed class RackSessionTests
                 foreach (var (call, state) in frame.posts.GetConsumingEnumerable()) call(state);
                 task.GetAwaiter().GetResult();
             }
-            finally { SetSynchronizationContext(null); }
-        }).GetAwaiter().GetResult();
+            finally { SetSynchronizationContext(before); }
+        }
     }
 
     // Always drain the walk, even when a test fails mid-proposal.
-    static RackSession Run(Bridge bridge, Func<RackSession, Task> exercise, string flag = "",
-        Func<RackSession, Func<JObject, IEnumerator<float>>> plant = null, bool problem = false)
+    internal static RackSession Run(Bridge bridge, Func<RackSession, Task> exercise, string flag = "",
+        Func<RackSession, Func<JObject, IEnumerator<float>>> plant = null, bool problem = false, bool here = false)
     {
         var args = new[] {
             "--ccf-bridge-url=http://127.0.0.1:1/s/" + new string('b', 64) + "/api/unity-bridge/",
@@ -249,7 +253,8 @@ public sealed class RackSessionTests
             flag is "pocket" or "replicate" ? "--ccf-tutorial-stage=" + flag : ""
         };
         var session = new RackSession(args, bridge);
-        Frame.Run(async () =>
+        Action<Func<Task>> run = here ? Frame.RunHere : Frame.Run;
+        run(async () =>
         {
             var walk = session.Walk(plant?.Invoke(session) ?? Plant, _ => { });
             try
