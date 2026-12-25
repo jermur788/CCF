@@ -81,7 +81,7 @@ internal static class RackFallenLogs
     {
         var logs = new List<Log>();
         // Without a rack in the floor there is no saying where machines drive.
-        if (!relief.HasRacks && line == null || !matureStand && cuts.Count == 0) return logs;
+        if (!relief.HasRacks && line == null || !matureStand && !cuts.Exists(cut => cut.years >= 0)) return logs;
         int most = Mathf.Min(Most, Mathf.FloorToInt(area.width * area.height / SquareMetresPerLog));
         foreach (var (cell, x0, z0) in RackUndergrowthSites.Cells(area, CellM))
         {
@@ -93,7 +93,7 @@ internal static class RackFallenLogs
                 float x = x0 + dice.Next() * CellM, z = z0 + dice.Next() * CellM, yaw = dice.Next() * 360, size = dice.Next();
                 Cut? cut = null;
                 foreach (var item in cuts)
-                    if (item.sitka && item.years <= FreshForYears && RackUndergrowthSites.Flat(item.position, x, z) < FreshReach) cut = item;
+                    if (item.sitka && item.years is >= 0 and <= FreshForYears && RackUndergrowthSites.Flat(item.position, x, z) < FreshReach) cut = item;
                 Trunk? near = RackUndergrowthSites.Nearest(x, z, trunks);
                 if (cut == null && near == null) continue;
                 // No thicker than the trees it could have come from.

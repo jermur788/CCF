@@ -26,7 +26,7 @@ internal static class RackBroadleafForms
     // thresholds come from the models' CPU-side bounds, never a GPU readback.
 
     // Every Habitat oak and beech takes the reworked model of its species, so that whoever marks or meets
-    // one sees it. The older broken, cavity and rot-fungi forms are no longer picked.
+    // one sees it, whatever its height or origin. The older broken, cavity and rot-fungi forms are no longer picked.
     internal const string Habitat = "Habitat";
 
     static readonly Dictionary<string, WoodlandSpruce> prefabs = new();
@@ -34,9 +34,9 @@ internal static class RackBroadleafForms
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ClearCache() => prefabs.Clear();
 
-    // Planted trees keep their existing display, as do their shelters.
-    public static bool Shows(string species, string id) =>
-        (species == "sessile-oak" || species == "beech") && !id.StartsWith("PL-", StringComparison.Ordinal);
+    // Planted trees keep their existing display, as do their shelters, until one is kept as a Habitat tree.
+    public static bool Shows(string species, string id, bool habitatTree) =>
+        (species == "sessile-oak" || species == "beech") && (habitatTree || !id.StartsWith("PL-", StringComparison.Ordinal));
 
     internal static bool IsHabitat(string form) => form is "OakHabitat" or "BeechHabitat";
 
