@@ -191,16 +191,41 @@
       aspectDegrees,
     });
   }
-  // Nearest server elevation node in view.terrain (whole millimetres -> metres). Display lookup only; zero interpolation.
-  export function terrainNodeElevationM(terrain, xM, zM) {
+  // Display elevation read of the server's view.terrain grid (whole millimetres -> metres) using the same corner-node
+  // bilinear lookup and edge clamping as map/view25d/terrain.js and Core's TerrainElevationGrid.GetElevationM. Used for
+  // Inspect Cell when the cell DTO carries no elevationM of its own (trees always read tree.elevationM directly).
+  export function terrainElevationAtM(terrain, xM, zM) {
     if (!terrain || !Array.isArray(terrain.elevationsMm) || !Number.isFinite(xM) || !Number.isFinite(zM)) return null;
     const cols = Number(terrain.cols), rows = Number(terrain.rows), cell = Number(terrain.cellSizeM);
     const ox = Number(terrain.originXM), oz = Number(terrain.originZM);
     if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 2 || rows < 2 || !(cell > 0) || !Number.isFinite(ox) || !Number.isFinite(oz)) return null;
-    const col = Math.min(cols - 1, Math.max(0, Math.round((xM - ox) / cell)));
-    const row = Math.min(rows - 1, Math.max(0, Math.round((zM - oz) / cell)));
-    const mm = terrain.elevationsMm[row * cols + col];
+    if (terrain.elevationsMm.length < cols * rows) return null;
+    const locate = (v, origin, nodes) => {
+      const last = nodes - 2;
+      if (v <= origin) return [0, 0];
+      if (v >= origin + (nodes - 1) * cell) return [last, 1];
+      let i = Math.min(last, Math.max(0, Math.floor((v - origin) / cell)));
+      while (i > 0 && origin + i * cell > v) i -= 1;
+      while (i < last && origin + (i + 1) * cell <= v) i += 1;
+      return [i, Math.min(1, Math.max(0, (v - (origin + i * cell)) / cell))];
+    };
+    const [c, tx] = locate(xM, ox, cols);
+    const [r, tz] = locate(zM, oz, rows);
+    const h00 = terrain.elevationsMm[r * cols + c];
+    const h10 = terrain.elevationsMm[r * cols + c + 1];
+    const h01 = terrain.elevationsMm[(r + 1) * cols + c];
+    const h11 = terrain.elevationsMm[(r + 1) * cols + c + 1];
+    if (!Number.isFinite(h00) || !Number.isFinite(h10) || !Number.isFinite(h01) || !Number.isFinite(h11)) return null;
+    const south = tx === 0 ? h00 : tx === 1 ? h10 : h00 + (h10 - h00) * tx;
+    const north = tx === 0 ? h01 : tx === 1 ? h11 : h01 + (h11 - h01) * tx;
+    const mm = tz === 0 ? south : tz === 1 ? north : south + (north - south) * tz;
     return Number.isFinite(mm) ? mm / 1000 : null;
+  }
+  // Accepted Scenario 2 API payload ONLY when it matches the current woodland revision (rootKey()).
+  // Never returns stale site counts or ground arrays from an older revision or another woodland.
+  export function currentScenarioTwo() {
+    const key = rootKey();
+    return key && state.scenarioTwo && state.scenarioTwoDataKey === key ? state.scenarioTwo : null;
   }
   export function scenarioScope(scopeId) {
     return SCENARIO_SCOPES[scopeId || ACTIVE_SCENARIO_SCOPE] || SCENARIO_SCOPES.demo1;
@@ -768,8 +793,11 @@
     // Z (undo the last mark): the player's recent marks this year, newest last (recordMarkUndo / popMarkUndo below).
     markUndo: [],
     // Scenario 2 read-only metadata, species site readouts, creation racks and 2.5 m ground arrays (GET api/multi/scenario-two).
+    // Data, in-flight request and failure are each tied to rootKey() so stale revisions never display and failures never loop.
     scenarioTwo: null,
-    scenarioTwoKey: null,
+    scenarioTwoDataKey: null,
+    scenarioTwoPendingKey: null,
+    scenarioTwoFailedKey: null,
     scenarioTwoRequest: 0,
     scenarioTwoError: null,
   };
@@ -1034,7 +1062,9 @@
     state.skipPending = null;
     state.markUndo = [];
     state.scenarioTwo = null;
-    state.scenarioTwoKey = null;
+    state.scenarioTwoDataKey = null;
+    state.scenarioTwoPendingKey = null;
+    state.scenarioTwoFailedKey = null;
     state.scenarioTwoRequest += 1;
     state.scenarioTwoError = null;
   }

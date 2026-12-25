@@ -1,8 +1,8 @@
 // S0c provenance: panels/work-plan.js [L4] — section(s) 14 from multi.js
-import { announce, currentFence, readOnlyPost, run } from '../api.js';
+import { announce, currentFence, ensureScenarioTwo, readOnlyPost, run } from '../api.js';
 import { load as loadTutorialProgress } from '../tutorial/persistence.js';
 import { svg, actionIcon, approvePlanLabel, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
-import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, unknownRackChoices, visibleLaneIds } from '../store.js';
+import { currentScenarioTwo, isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, unknownRackChoices, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -463,18 +463,30 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
   }
 
   // Thin display of GET api/multi/scenario-two and view.terrain on the Rack tab (Stage 4).
-  // Every figure comes straight from the API replies; zero forestry, terrain or cost math runs in JavaScript.
+  // Every figure comes straight from the API replies for the current woodland revision; zero forestry, terrain or cost math runs in JavaScript.
   function scenarioTwoSiteBlock() {
     if (!isScenarioTwoWoodland() || state.inspection) return null;
-    const s2 = state.scenarioTwo;
+    const key = rootKey();
+    const s2 = currentScenarioTwo();
     const terrain = state.view ? state.view.terrain : null;
+    const isHilly = Boolean((s2 && s2.ground) || (!s2 && terrain));
     const parts = [
       el('p', { class: 'small-note s2-disclosure', 'data-s2-disclosure': '' },
         'Made-up woodland, not a surveyed Irish site.'),
     ];
     if (!s2) {
-      parts.push(el('p', { class: 'small-note', role: 'status', 'data-s2-loading': '' },
-        state.scenarioTwoError || 'Reading Scenario 2 site and hillside data…'));
+      const failed = Boolean(key && state.scenarioTwoFailedKey === key);
+      if (failed) {
+        const retry = el('button', { type: 'button', id: 's2-retry', class: 'secondary small' }, 'Try again');
+        retry.addEventListener('click', () => { ensureScenarioTwo(true); });
+        parts.push(
+          el('p', { class: 'small-note', role: 'status', 'data-s2-unavailable': '' },
+            state.scenarioTwoError || 'Scenario 2 site readings are unavailable right now.'),
+          el('p', { class: 'actions' }, retry));
+      } else {
+        parts.push(el('p', { class: 'small-note', role: 'status', 'data-s2-loading': '' },
+          'Reading Scenario 2 site data…'));
+      }
     } else {
       const ground = s2.ground;
       if (ground) {
@@ -498,7 +510,7 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
       if (Array.isArray(s2.species) && s2.species.length > 0) {
         const hasSite = s2.species.some((sp) => Boolean(sp.site));
         parts.push(el('div', { class: 's2-subblock', 'data-s2-species': '' },
-          el('h4', { class: 's2-subheading' }, 'Species on the slope'),
+          el('h4', { class: 's2-subheading' }, hasSite || Boolean(ground) ? 'Species on the slope' : 'Species mix'),
           el('ul', { class: 's2-species-list' }, ...s2.species.map((sp) => {
             const site = sp.site;
             return el('li', { class: 's2-species-item' },
@@ -554,7 +566,7 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
     });
     parts.push(el('p', { class: 's2-lessons-row' }, lessonsBtn));
     return el('section', { class: 'rack-block s2-site-block', 'data-scenario-two-site': 'true' },
-      el('h3', null, 'Scenario 2 · Hillside & site'),
+      el('h3', null, isHilly ? 'Scenario 2 · Hillside & site' : 'Scenario 2 · Site'),
       ...parts);
   }
 
@@ -1969,8 +1981,15 @@ import { isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, 
     const hidesCompare = name !== 'plan' && state.planCompare;
     if (hidesCompare) state.planCompare = null;
     if (name === 'plan' && previous !== 'plan') state.planProjectionFailedKey = null;
+    if (name === 'rack' && previous !== 'rack') {
+      state.scenarioTwoFailedKey = null;
+      state.scenarioTwoError = null;
+    }
     byId('side').setAttribute('data-pane', name);
     syncPlanOverlay();
+    if (name === 'rack' && previous !== 'rack' && isScenarioTwoWoodland() && !state.inspection && !currentScenarioTwo()) {
+      ensureScenarioTwo();
+    }
     if (name === 'plan' && isPlanOverlayOpen()) refreshPlanProjection();
     // Opening the Work Plan does not re-render the page, so the batch-prune quote is requested here too.
     if (name === 'plan' && isPlanOverlayOpen() && state.view) renderBatchPrune();

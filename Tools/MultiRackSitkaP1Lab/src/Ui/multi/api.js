@@ -651,42 +651,66 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     return payload;
   }
 
+  function sameFence(a, b) {
+    if (!a || !b || !a.source || !b.source) return false;
+    return a.sessionId === b.sessionId &&
+      a.planStateRevision === b.planStateRevision &&
+      a.source.ecologicalYear === b.source.ecologicalYear &&
+      a.source.annualRevision === b.source.annualRevision &&
+      a.source.workRevision === b.source.workRevision;
+  }
+
   // Scenario 2 (Stage 4): read-only GET api/multi/scenario-two (version, systems, species site readouts, creation racks and
-  // 2.5 m ground arrays). Cached by rootKey() so a frame never repeats the request; ignored if the woodland moved on.
-  export async function ensureScenarioTwo() {
+  // 2.5 m ground arrays). Accepted data, in-flight request and failure are each tied to rootKey() so stale revisions never
+  // show, a failed read never retries in a loop, and late replies for an older revision are ignored. Passing force = true
+  // (e.g. clicking Try again or reopening the Rack tab) clears a prior failure for this revision and attempts one fresh read.
+  export async function ensureScenarioTwo(force = false) {
     if (!state.view || state.inspection || !isScenarioTwoWoodland()) {
       state.scenarioTwo = null;
-      state.scenarioTwoKey = null;
+      state.scenarioTwoDataKey = null;
+      state.scenarioTwoPendingKey = null;
+      state.scenarioTwoFailedKey = null;
       state.scenarioTwoError = null;
+      state.scenarioTwoRequest += 1;
       return null;
     }
     const key = rootKey();
-    if (!key || state.scenarioTwoKey === key) return state.scenarioTwo;
+    if (!key) return null;
+    if (state.scenarioTwoDataKey === key && state.scenarioTwo) return state.scenarioTwo;
+    if (state.scenarioTwoPendingKey === key) return null;
+    if (!force && state.scenarioTwoFailedKey === key) return null;
     if (state.busy || state.lock) return null;
     const req = ++state.scenarioTwoRequest;
-    state.scenarioTwoKey = key;
+    state.scenarioTwoPendingKey = key;
+    state.scenarioTwoFailedKey = null;
     state.scenarioTwoError = null;
     let response;
     try {
       response = await fencedFetch('api/multi/scenario-two', { method: 'GET', cache: 'no-store', credentials: 'omit', redirect: 'error' });
     } catch (failure) {
       if (req !== state.scenarioTwoRequest || key !== rootKey()) return null;
-      state.scenarioTwoKey = null;
-      state.scenarioTwoError = String((failure && failure.message) || failure);
+      state.scenarioTwoPendingKey = null;
+      state.scenarioTwoFailedKey = key;
+      state.scenarioTwoError = 'Scenario 2 site readings are unavailable right now.';
       hooks.renderAll?.();
       return null;
     }
     let payload = null;
     try { payload = await response.json(); } catch { payload = null; }
     if (req !== state.scenarioTwoRequest || key !== rootKey()) return null;
-    if (response.status === 200 && payload && payload.fence && JSON.stringify(payload.fence) === JSON.stringify(currentFence())) {
+    state.scenarioTwoPendingKey = null;
+    if (response.status === 200 && payload && sameFence(payload.fence, currentFence())) {
       state.scenarioTwo = payload;
+      state.scenarioTwoDataKey = key;
+      state.scenarioTwoFailedKey = null;
       state.scenarioTwoError = null;
       hooks.renderAll?.();
       return payload;
     }
-    state.scenarioTwoKey = null;
-    state.scenarioTwoError = payload && payload.refusal ? payload.refusal.message : 'Scenario 2 readings unavailable.';
+    state.scenarioTwoFailedKey = key;
+    state.scenarioTwoError = (payload && payload.refusal && payload.refusal.message)
+      ? payload.refusal.message
+      : 'Scenario 2 site readings are unavailable right now.';
     hooks.renderAll?.();
     return null;
   }

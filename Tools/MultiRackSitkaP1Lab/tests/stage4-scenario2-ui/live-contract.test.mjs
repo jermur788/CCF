@@ -146,14 +146,17 @@ try {
     assert.equal(s2.species.length, 4);
     assert.ok(s2.species.every((sp) => sp.site && Number.isFinite(sp.site.meanSlopePercent) && Number.isFinite(sp.site.meanExposure)));
 
-    // Verify client thin-display cell lookup on the live ridge vs lower east slope.
+    // Verify client thin-display cell lookup on the live ridge vs lower east slope, and per-tree elevationM.
     const westRidge = store.scenarioTwoGroundCellAt(s2.ground, 5, 40);
     const eastLower = store.scenarioTwoGroundCellAt(s2.ground, 55, 40);
     assert.equal(westRidge.moistureCode, 'D', 'west ridge cell is dry');
     assert.ok(westRidge.exposurePercent > eastLower.exposurePercent, 'west ridge more exposed than lower east');
-    const elevWest = store.terrainNodeElevationM(viewPayload.view.terrain, 5, 40);
-    const elevEast = store.terrainNodeElevationM(viewPayload.view.terrain, 55, 40);
+    const elevWest = store.terrainElevationAtM(viewPayload.view.terrain, 5, 40);
+    const elevEast = store.terrainElevationAtM(viewPayload.view.terrain, 55, 40);
     assert.ok(elevWest > elevEast, 'west ridge elevation higher than east slope');
+    const allLivingTrees = viewPayload.view.areas.flatMap((a) => a.trees.filter((t) => t.isLiving));
+    assert.ok(allLivingTrees.length > 0 && allLivingTrees.every((t) => typeof t.elevationM === 'number' && Number.isFinite(t.elevationM)),
+      'every living hillside tree carries finite tree.elevationM from the server');
 
     // Extraction rack options carry atCreation and candidate access.
     const opts = (await api('api/multi/extraction-rack/options', { fence: fenceOf(viewPayload.view) })).json;

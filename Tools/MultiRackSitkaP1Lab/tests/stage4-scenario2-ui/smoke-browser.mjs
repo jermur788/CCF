@@ -15,7 +15,7 @@ const dotnet = process.env.DOTNET || (process.env.LOCALAPPDATA ? join(process.en
 const uiDll = process.env.UI_DLL || join(lab, 'src/Ui/bin/Release/net8.0/sitkap1-ui.dll');
 const edgeExe = process.env.CHROMIUM || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const angle = process.env.CCF_ANGLE || 'd3d11';
-const outDir = process.argv[2] ? process.argv[2] : join(lab, '..', '..', 'Docs/Handoffs/MultiRack-Simulation-20261225/stage4-scenario2-ui');
+const outDirArg = process.argv[2] || null;
 const FIXTURE = 'p1d-30m-sitka-adult-v1.sitkap1fx.json';
 const PROTECTED_PORTS = new Set(['33767', '43649', '46593', '34567']);
 
@@ -86,14 +86,14 @@ function collectProblems(events) {
     if (method === 'Runtime.exceptionThrown') problems.push('exception: ' + (params.exceptionDetails?.exception?.description || params.exceptionDetails?.text));
     else if (method === 'Runtime.consoleAPICalled' && ['error', 'assert'].includes(params.type)) problems.push('console.' + params.type + ': ' + JSON.stringify(params.args.map((a) => a.value ?? a.description)));
     else if (method === 'Log.entryAdded' && params.entry.level === 'error') problems.push('log: ' + params.entry.text);
-    else if (method === 'Network.responseReceived' && (params.response.status === 404 || params.response.status >= 500)) problems.push('HTTP ' + params.response.status + ' ' + params.response.url);
+    else if (method === 'Network.responseReceived' && params.response.status >= 400) problems.push('HTTP ' + params.response.status + ' ' + params.response.url);
     else if (method === 'Network.loadingFailed' && !params.canceled) problems.push('load failed: ' + params.errorText);
     if (method === 'Log.entryAdded' && /Content Security Policy/i.test(params.entry.text || '')) problems.push('CSP: ' + params.entry.text);
   }
   return problems.map(redact);
 }
 
-async function runViewport(scratch, pageUrl, width, height, check) {
+async function runViewport(scratch, outDir, pageUrl, width, height, check) {
   const tag = width + 'x' + height;
   const profile = join(scratch, 'profile-' + tag);
   await mkdir(profile, { recursive: true });
@@ -123,10 +123,17 @@ async function runViewport(scratch, pageUrl, width, height, check) {
     const wait = (expr, label, timeout = 25000) => until(() => js('Boolean(' + expr + ')'), label, timeout);
     const click = async (selector) => {
       await wait("!document.documentElement.classList.contains('busy')", 'idle before ' + selector);
-      const pt = await until(() => js(`(() => {
+      await until(() => js(`(() => {
         const n = document.querySelector(${JSON.stringify(selector)});
         if (!n || n.disabled || n.hidden || n.closest('[hidden]')) return null;
         n.scrollIntoView({ block: 'center', inline: 'nearest' });
+        const r = n.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 ? true : null;
+      })()`), 'visible ' + selector, 20000);
+      await pause(80);
+      const pt = await until(() => js(`(() => {
+        const n = document.querySelector(${JSON.stringify(selector)});
+        if (!n || n.disabled || n.hidden || n.closest('[hidden]')) return null;
         const r = n.getBoundingClientRect();
         return r.width > 0 && r.height > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
       })()`), 'clickable ' + selector, 20000);
@@ -134,6 +141,19 @@ async function runViewport(scratch, pageUrl, width, height, check) {
       await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...base, button: 'none' });
       await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...base });
       await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base });
+      await pause(180);
+    };
+    const selectLivingTree = async (index) => {
+      await js(`(async () => {
+        const store = await import('./multi/store.js');
+        const area = store.state.view.areas[0];
+        const trees = area.trees.filter((t) => t.isLiving);
+        const tree = trees[${index}];
+        const inp = document.getElementById('quick-id');
+        inp.value = store.treeLabel(tree.treeId);
+        inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      })()`);
+      await wait("!document.getElementById('inspector-body').hidden", 'inspector body for tree ' + index);
       await pause(180);
     };
     const shot = async (filename) => {
@@ -164,6 +184,7 @@ async function runViewport(scratch, pageUrl, width, height, check) {
         s1Shown: Boolean(s1 && s1.getBoundingClientRect().height > 0),
         s2Shown: Boolean(s2 && s2.getBoundingClientRect().height > 0),
         s2Text: s2 ? s2.innerText : '',
+        s2SubHeight: s2?.querySelector('.start-primary-sub')?.getBoundingClientRect().height || 0,
         wbLocked: wb ? wb.getAttribute('data-locked') : null,
         lockHidden: lock ? lock.hidden : null,
         wbSub: document.getElementById('woodland-open-sub')?.textContent || '',
@@ -172,6 +193,8 @@ async function runViewport(scratch, pageUrl, width, height, check) {
     })()`);
     check(menuCheck.s1Shown && menuCheck.s2Shown && menuCheck.wbLocked === 'false' && menuCheck.lockHidden === true && menuCheck.noHScroll,
       tag + ' fresh profile: Scenario 1, Scenario 2 & Woodland Builder unlocked, no horizontal scroll');
+    check(menuCheck.s2SubHeight > 0 && menuCheck.s2SubHeight <= 24,
+      tag + ' Scenario 2 menu subtitle fits cleanly on one line (height ' + Math.round(menuCheck.s2SubHeight) + ' px)');
     check(!/no tutorial|Locked until/i.test(menuCheck.s2Text + ' ' + menuCheck.wbSub),
       tag + ' menu copy has no stale lock or no-tutorial wording');
     if (width === 1920) await shot('01-start-menu-1920x1080.jpg');
@@ -231,13 +254,14 @@ async function runViewport(scratch, pageUrl, width, height, check) {
       tag + ' Cut New Extraction Rack shows starting racks and slope access for 54 m');
     if (width === 1280) await shot('03-scenario2-workplan-1280x720.jpg');
 
-    // 6. Guided lessons in Learn -> walk through Lesson 1 on 1920x1080.
+    // 6. Guided lessons in Learn -> walk Lessons 1, 2 and 3 to completion at 1920x1080 through real controls.
     await click('#learn-open');
     await wait("Boolean(document.querySelector('[data-tutorial-start=\"s2-01-hillside-ground\"]'))", 'Scenario 2 lessons in Learn');
     const s2Count = await js("document.querySelectorAll('[data-tutorial-scenario=\"scenario-2\"] [data-tutorial-start]').length");
     check(s2Count === 3, tag + ' Learn menu lists 3 startable Scenario 2 lessons');
 
     if (width === 1920) {
+      // Lesson 1: Reading the Hillside & Extraction Racks
       await click('[data-tutorial-start="s2-01-hillside-ground"]');
       await wait("Boolean(document.querySelector('[data-tutorial-step-id=\"s2-hillside-overview\"]'))", 'Lesson 1 step 1');
       await shot('04-scenario2-lesson-1920x1080.jpg');
@@ -247,25 +271,59 @@ async function runViewport(scratch, pageUrl, width, height, check) {
       }
       await wait("Boolean(document.querySelector('[data-tutorial-step-id=\"s2-first-crop-mark\"]'))", 'step 4 Crop Tree');
       await click('[data-pane-button="tree"]');
-      await js(`(async () => {
+      await selectLivingTree(0);
+      // B2 live check: Tree record Ground elevation matches server tree.elevationM at 1 decimal.
+      const elevMatch = await js(`(async () => {
         const store = await import('./multi/store.js');
-        const area = store.state.view.areas[0];
-        const tree = area.trees.find((t) => t.isLiving);
-        const inp = document.getElementById('quick-id');
-        inp.value = store.treeLabel(tree.treeId);
-        inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        const tree = store.state.view.areas[0].trees.filter((t) => t.isLiving)[0];
+        const expected = tree.elevationM.toFixed(1) + ' m';
+        const text = document.getElementById('insp-facts')?.textContent || '';
+        return { expected, ok: text.includes('Ground elevation') && text.includes(expected) };
       })()`);
-      await wait("Boolean(document.getElementById('crop-button') && !document.getElementById('crop-button').hidden)", 'Crop button visible');
+      check(elevMatch.ok, tag + ' Tree record shows server tree.elevationM (' + elevMatch.expected + ')');
       await click('#crop-button');
       await wait("Boolean(document.querySelector('[data-tutorial-state=\"complete\"]'))", 'Lesson 1 completed', 15000);
       check(true, tag + ' Lesson 1 walked through and completed via real Crop Tree mark');
-      // Advance into Lesson 2 via the completion card, then open Learn and pause cleanly.
+
+      // Lesson 2: Balancing Conifers & Broadleaves (through completion)
       await click('[data-tutorial-state="complete"] button.primary');
-      await wait("Boolean(document.querySelector('[data-tutorial-step-id=\"s2-species-pace\"]'))", 'Lesson 2 started');
-      await click('#learn-open');
-      await click('#tutorial-menu-pause');
-      await wait("Boolean(document.querySelector('[data-tutorial-state=\"idle\"]'))", 'Lesson 2 paused');
-      check(true, tag + ' Lesson 2 starts from Lesson 1 completion and pauses cleanly');
+      await wait("Boolean(document.querySelector('[data-tutorial-step-id=\"s2-species-pace\"]'))", 'Lesson 2 step 1');
+      await click('#tutorial-continue');
+      await wait("Boolean(document.querySelector('[data-tutorial-step-id=\"s2-inspect-competitors\"], [data-tutorial-step-id=\"s2-stage-release\"]'))", 'Lesson 2 step 2 or 3');
+      if (await js("Boolean(document.querySelector('[data-tutorial-step-id=\"s2-inspect-competitors\"]'))")) {
+        await selectLivingTree(0);
+      }
+      await wait("Boolean(document.querySelector('[data-tutorial-step-id=\"s2-stage-release\"]'))", 'Lesson 2 step 3 stage release', 15000);
+      await selectLivingTree(1);
+      await click('#crop-button');
+      await selectLivingTree(2);
+      await click('#add-reference');
+      await wait("Boolean(document.querySelector('[data-tutorial-step-id=\"s2-habitat-trade\"]'))", 'Lesson 2 step 4 habitat', 15000);
+      await click('#tutorial-continue');
+      await wait("Boolean(document.querySelector('[data-tutorial-state=\"complete\"]'))", 'Lesson 2 completed', 15000);
+      check(true, tag + ' Lesson 2 walked through and completed via real marks and Fell order');
+
+      // Lesson 3: Timber Sorting, Quotes & Comparable Racks (Approve -> Execute -> Advance Year -> History -> Complete)
+      await click('[data-tutorial-state="complete"] button.primary');
+      await wait("Boolean(document.querySelector('[data-tutorial-step-id=\"s2-timber-destinations\"]'))", 'Lesson 3 step 1');
+      await click('#tutorial-continue');
+      await wait("Boolean(document.querySelector('[data-tutorial-step-id=\"s2-extend-comparable\"]'))", 'Lesson 3 step 2');
+      await click('#tutorial-continue');
+      await wait("Boolean(document.querySelector('[data-tutorial-step-id=\"s2-review-quote-approve\"]'))", 'Lesson 3 step 3 approve');
+      await click('#workplan-open');
+      await click('#approve');
+      await wait("Boolean(document.querySelector('[data-tutorial-step-id=\"s2-execute-and-settle\"]'))", 'Lesson 3 step 4 execute', 15000);
+      await click('#execute');
+      await wait("Boolean(document.querySelector('[data-tutorial-step-id=\"s2-advance-and-history\"]'))", 'Lesson 3 step 5 advance & history', 15000);
+      await click('#advance');
+      await wait("document.getElementById('year-value')?.textContent?.trim() === '1'", 'advanced to Year 1', 20000);
+      await click('#history-open');
+      await wait("Boolean(document.querySelector('[data-tutorial-state=\"complete\"]'))", 'Lesson 3 completed', 15000);
+      const l3Done = await js("document.querySelector('[data-tutorial-state=\"complete\"]')?.innerText || ''");
+      check(/Scenario 2 lessons complete/.test(l3Done), tag + ' Lesson 3 walked through Approve, Execute, Advance Year and History to completion');
+      if (await js("Boolean(document.getElementById('history-drawer') && !document.getElementById('history-drawer').hidden)")) {
+        await click('#history-close');
+      }
     }
 
     // 7. Starting Menu -> Woodland Builder (unlocked!).
@@ -306,8 +364,9 @@ async function runViewport(scratch, pageUrl, width, height, check) {
   }
 }
 
-await mkdir(outDir, { recursive: true });
 const scratch = await mkdtemp(join(tmpdir(), 'ccf-stage4-smoke-'));
+const outDir = outDirArg || join(scratch, 'shots');
+await mkdir(outDir, { recursive: true });
 const fixtureDir = join(scratch, 'fixture');
 const dataDir = join(scratch, 'data');
 await mkdir(fixtureDir, { recursive: true });
@@ -335,8 +394,8 @@ try {
   const port = new URL(baseUrl).port;
   assert.ok(!PROTECTED_PORTS.has(port), 'non-protected port: ' + port);
   const pageUrl = baseUrl + 'multi';
-  await runViewport(scratch, pageUrl, 1920, 1080, check);
-  await runViewport(scratch, pageUrl, 1280, 720, check);
+  await runViewport(scratch, outDir, pageUrl, 1920, 1080, check);
+  await runViewport(scratch, outDir, pageUrl, 1280, 720, check);
 } finally {
   await stopProc(server);
   await rm(scratch, { recursive: true, force: true }).catch(() => {});
