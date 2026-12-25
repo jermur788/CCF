@@ -1,5 +1,9 @@
 # CCF Shared Project Instructions
 
+## Startup
+
+With repository access, read the task packet, then `Docs/Project/instructions/AGENT-QUICK-CARD.md`. That card is the only general startup read; open the files below on demand, when the task touches them.
+
 ## Project context
 
 Use shared files for their designated purposes: Game Brief (vision/experience), Decision Log (accepted/current/proposed/open decisions), Current Milestone (scope), Unity Project Overview (verified facts/verification), AgentWorkflow (authority/context/worktrees/roles/integration), Research Index (supporting evidence map). Live task/file ownership is in coordination/active-tasks.md.

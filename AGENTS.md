@@ -3,6 +3,8 @@
 Task packet wins over this file. Read it first.
 It sets scope within the authority order (user > decision log > milestone > game brief) but cannot waive owner approval, frozen baselines, asset preservation or these fences.
 
+Then read `Docs/Project/instructions/AGENT-QUICK-CARD.md`, the only general startup read. Open everything else on demand.
+
 ## Never break these
 
 - Use only tools available this session; never claim unperformed Unity/Blender/local verification.
@@ -32,7 +34,9 @@ It sets scope within the authority order (user > decision log > milestone > game
 
 | When | Read |
 |---|---|
-| Every task start | `Docs/Project/AgentWorkflow.md` (authority, context commit, worktrees); `Docs/Project/current-milestone.md` (scope) |
+| Every task start, after the packet | `Docs/Project/instructions/AGENT-QUICK-CARD.md` (paths, pins, guardrails, current model routing) |
+| Authority or conflict questions, context commit, worktrees, locks, review gates, integration, handoffs | `Docs/Project/AgentWorkflow.md`; relevant sections only |
+| Scope unclear or not set by the packet | `Docs/Project/current-milestone.md` |
 | When relevant | `Docs/Project/decision-log.md`, `game-brief.md`, `research-index.md` (same folder); targeted sections only |
 | Unity / 3D C# work | `Docs/Project/instructions/unity-3d.md` |
 | Unity sessions only | `Docs/Project/unity-project-overview.md` |
@@ -41,4 +45,4 @@ It sets scope within the authority order (user > decision log > milestone > game
 | Multi-agent dispatch / handoffs | `Docs/Project/instructions/multi-agent.md` |
 | Live locks (targeted lookup) | `Docs/Project/coordination/active-tasks.md` |
 
-2D simulator work skips only the two Unity-only rows; authority rows stay.
+2D simulator work skips only the two Unity-only rows; authority rows stay, on their triggers.
