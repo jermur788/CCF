@@ -268,7 +268,7 @@ export const LESSON = Object.freeze({
       why: 'You can still change this draft before you approve it.',
       spotlight: 'workplan',
       showMe: Object.freeze({ pane: 'plan' }),
-      continueLabel: 'Compare Rack 2',
+      continueLabel: 'Go to Rack 2',
       skipIfAlreadyPast: true,
       migrateDoneIf: FIRST_THINNING_DONE,
     }),
