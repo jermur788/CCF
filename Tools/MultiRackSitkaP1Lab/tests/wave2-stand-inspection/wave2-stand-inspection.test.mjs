@@ -53,17 +53,16 @@ const area = (id, x0, items) => ({ areaId: id, extent: { minXM: x0, minZM: 0, si
 const frameOf = (areas, more = {}) => ({ areaId: areas[0].areaId, visibleAreas: areas, selection: { kind: null, areaId: areas[0].areaId, id: null },
   mapMode: 'tree', draftIds: [], competition: null, overlay: 'off', spotPreviewRadiusM: Math.sqrt(1 / Math.PI), ...more });
 
-await check('R1 candidate rings are one even band (0.9..1.0 of the ring radius): solid, with nothing drawn inside it', () => {
-  assert.deepEqual([...g.CANDIDATE_RING_BAND], [0.9, 1.0]);
-  const pos = prim.geometries.unitCandidateRing.getAttribute('position');
-  let rMin = Infinity, rMax = -Infinity, yMax = 0;
+await check('R1 candidate rings are one solid thin line on the ring radius, with nothing drawn inside it', () => {
+  const ring = prim.geometries.unitCandidateRing, pos = ring.getAttribute('position');
+  let yMax = 0;
   for (let i = 0; i < pos.count; i++) {
-    const r = Math.hypot(pos.getX(i), pos.getZ(i));
-    rMin = Math.min(rMin, r); rMax = Math.max(rMax, r); yMax = Math.max(yMax, Math.abs(pos.getY(i)));
+    assert.ok(Math.abs(Math.hypot(pos.getX(i), pos.getZ(i)) - 1) < 1e-6, 'every point lies on the radius');
+    yMax = Math.max(yMax, Math.abs(pos.getY(i)));
   }
-  assert.ok(Math.abs(rMin - 0.9) < 1e-6 && Math.abs(rMax - 1.0) < 1e-6, `band ${rMin}..${rMax}: unfilled inside 0.9`);
   assert.equal(yMax, 0, 'flat ring');
-  assert.equal(prim.geometries.unitCandidateRing.getAttribute('color'), undefined, 'no per-vertex fade (solid band)');
+  assert.equal(ring.getAttribute('color'), undefined, 'no per-vertex fade (solid line)');
+  assert.equal(prim.materials.candidateCropHaloTop.userData.lineWidthPx, g.RING_STROKE_PX);
 });
 
 await check('R2 candidate ring materials are bright, fully opaque and not vertex-faded; Crop amber vs Habitat green', () => {

@@ -531,7 +531,7 @@ async function run(cdp, audit) {
   await waitFor(cdp, `(async () => (${STORE}).state.view.areas.find((a) => a.areaId === ${JSON.stringify(cropPick.areaId)}).cropTreeIds.includes(${JSON.stringify(cropPick.treeId)}))()`, 'Crop Tree marked');
   await waitFor(cdp, "document.querySelectorAll('#competition-content [data-draft]').length > 0", 'competitor checkboxes');
   const compIds = await evaluate(cdp, "[...document.querySelectorAll('#competition-content [data-draft]')].slice(0, 5).map((e) => e.getAttribute('data-draft'))");
-  const markers = async () => evaluate(cdp, `(async () => { const d = ${DIAG}; return { solid: d.counts.solidRings, dashed: d.counts.dashedRings, collars: d.counts.collars, halos: d.counts.cropHalos,
+  const markers = async () => evaluate(cdp, `(async () => { const d = ${DIAG}; return { solid: d.counts.solidRings, dashed: d.counts.dashedRings, collars: d.counts.collars, cropRings: d.counts.cropRings,
     stumps: d.counts.stumps, assetStumps: (d.counts.assetStumps || 0) + (d.counts.workshopStumps || 0), living: d.counts.living, assetTrees: d.counts.assetTrees, path: d.renderPath,
     assetSnags: (d.counts.assetSnags || 0) + (d.counts.workshopSnags || 0), assetLogs: (d.counts.assetLogs || 0) + (d.counts.workshopLogs || 0), deadwoodBranches: d.counts.deadwoodBranches, webglErrors: d.webglErrors,
     liveMeshes: d.meshes.filter((m) => m.count > 0).map((m) => m.name) }; })()`);
@@ -556,14 +556,14 @@ async function run(cdp, audit) {
   await clearTreeSelection(cdp);
   const mExec = await markers();
   telemetry.mixedStand.workPlan = { cropPick, compIds, mCrop, mPending, mApproved, mExec };
-  check(mCrop.halos >= 1 && mPending.dashed >= compIds.length && mApproved.dashed === 0 && mApproved.solid >= mPending.solid + compIds.length &&
+  check(mCrop.cropRings >= 1 && mPending.dashed >= compIds.length && mApproved.dashed === 0 && mApproved.solid >= mPending.solid + compIds.length &&
     mExec.assetStumps >= mCrop.assetStumps + compIds.length && mExec.living === mCrop.living - compIds.length && mExec.assetTrees === mExec.living && mExec.path === 'asset',
-    `V12 Crop Tree halo, pending amber dashed (${mPending.dashed}), approved pale-blue solid (${mApproved.solid}), Execute -> ${compIds.length} competitors become asset stumps (${mCrop.assetStumps} -> ${mExec.assetStumps}), living ${mCrop.living} -> ${mExec.living}`);
+    `V12 Crop Tree ring, pending amber dashed (${mPending.dashed}), approved pale-blue solid (${mApproved.solid}), Execute -> ${compIds.length} competitors become asset stumps (${mCrop.assetStumps} -> ${mExec.assetStumps}), living ${mCrop.living} -> ${mExec.living}`);
   // Asset-derived equivalent of legacy E07 (workshop or V2 deadwood assets model their own branches, so procedural stubs = 0).
   const live = (...prefixes) => mExec.liveMeshes.filter((n) => prefixes.some((p) => n.startsWith(p)));
-  check(mExec.halos >= 1 && mExec.assetSnags >= 1 && mExec.assetLogs >= 1 && mExec.assetStumps >= compIds.length && mExec.deadwoodBranches === 0 &&
+  check(mExec.cropRings >= 1 && mExec.assetSnags >= 1 && mExec.assetLogs >= 1 && mExec.assetStumps >= compIds.length && mExec.deadwoodBranches === 0 &&
     mExec.webglErrors === 0 && live('stump-fresh:', 'workshop-stump:').length > 0 && live('snag:', 'workshop-snag:').length > 0 && live('fallen-log:', 'workshop-log:').length > 0,
-    `V12b after Execute (E07 equivalent): crop halos ${mExec.halos}, asset stumps ${mExec.assetStumps} (>= ${compIds.length}), asset snags ${mExec.assetSnags}, asset logs ${mExec.assetLogs}, procedural branch stubs ${mExec.deadwoodBranches} (asset deadwood models its own branches), webglErrors ${mExec.webglErrors}, live meshes ${JSON.stringify([...live('stump-fresh:', 'workshop-stump:'), ...live('snag:', 'workshop-snag:'), ...live('fallen-log:', 'workshop-log:')])}`);
+    `V12b after Execute (E07 equivalent): crop rings ${mExec.cropRings}, asset stumps ${mExec.assetStumps} (>= ${compIds.length}), asset snags ${mExec.assetSnags}, asset logs ${mExec.assetLogs}, procedural branch stubs ${mExec.deadwoodBranches} (asset deadwood models its own branches), webglErrors ${mExec.webglErrors}, live meshes ${JSON.stringify([...live('stump-fresh:', 'workshop-stump:'), ...live('snag:', 'workshop-snag:'), ...live('fallen-log:', 'workshop-log:')])}`);
 
   if (saveShots) {
     await evaluate(cdp, "(() => { document.querySelectorAll('[data-alert-action=\"dismiss\"]').forEach((b) => b.click()); if (document.activeElement) document.activeElement.blur(); })()");
@@ -588,7 +588,7 @@ async function run(cdp, audit) {
       const stumpIds = new Set(${JSON.stringify(compIds)});
       const stumps = (dw.stumps || []).filter((s) => stumpIds.has(s.id));
       const logPts = log ? [-0.38, -0.19, 0, 0.19, 0.38].map((f) => ({ x: log.xM + Math.cos(log.yawRad) * f * log.lengthM, z: log.zM + Math.sin(log.yawRad) * f * log.lengthM, y: log.elevationM + log.radiusM * 1.8 })) : [];
-      const ringR = Math.max((crop.crownRadiusM || 2) * 1.02, 1.05) * 1.02;
+      const ringR = crop.crownRadiusM || 2;
       const onCanvas = (p) => p && p.clientX > rect.left + 4 && p.clientX < rect.right - 4 && p.clientY > rect.top + 4 && p.clientY < rect.bottom - 4 && document.elementFromPoint(p.clientX, p.clientY) === canvas;
       const visibleAt = (x, y, z, ownId) => { const p = d.projectWorldToClient(x, y, z); if (!onCanvas(p)) return false; const hit = d.hitTestClientPoint(p.clientX, p.clientY); return !hit || hit.hitKind !== 'tree' || hit.treeId === ownId; };
       const evalFrame = () => {

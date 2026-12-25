@@ -6,7 +6,7 @@
 // - a larger preview reuses exactly the same three material instances (the material set does not grow with the proposal);
 // - build disposal never disposes those shared materials (no shader recompiles after Dismiss / Accept);
 // - without extendPreview (Dismiss, Accept, stale preview) no extend ring is drawn and the scene uses no extend material;
-// - the proposal rings are wider than every Crop / Habitat / Work Plan ring of the same tree.
+// - every proposal ring is as large as its tree's crown: the engine crown radius, no more.
 // Usage (from Tools/MultiRackSitkaP1Lab): NODE_OPTIONS=--no-warnings ~/.local/node/bin/node tests/extend-treatment/test-extend-preview-rings.mjs
 import assert from 'node:assert/strict';
 import { habitatProposalLines } from '../../src/Ui/multi/panels/work-plan.js';
@@ -75,8 +75,7 @@ for (const k of Object.keys(NAMES)) {
 const d1 = b1.management.extendPreview;
 ok(d1.crop.length === 2 && d1.habitat.length === 1 && d1.removal.length === 3 && d1.crop.every((e) => e.areaId === 'MA-B'),
   'diagnostics list every drawn proposal ring on its target rack');
-const cropRing = b1.management.crop.find((c) => c.areaId === 'MA-B' && c.treeId === id('MA-B', 1));
-ok(d1.crop.every((e) => e.radiusM > (cropRing ? cropRing.haloRadiusM : 0)), 'proposal rings are wider than a retained Crop Tree halo');
+ok([...d1.crop, ...d1.habitat, ...d1.removal].every((e) => e.radiusM === 2.2), 'proposal rings lie exactly on the engine crown radius (2.2 m)');
 const colours = Object.values(shared).map((m) => m.color.getHex());
 ok(new Set(colours).size === 3 && colours[0] === MG_COLOURS.candidateAmber &&
   colours[1] === 0x6fbf73 && colours[2] === 0xff8238,

@@ -243,9 +243,9 @@ async function run(cdp, audit) {
   const m1 = await mgOf(cdp);
   const meshes1 = await diag(cdp, 'd.meshes.map((m) => m.name)');
   const c1 = m1.crop.find((c) => c.treeId === cand.treeId && c.areaId === cand.areaId);
-  check(c1 && c1.selected && c1.ringOpacity === 1 && Math.abs(c1.ringRadiusM - Math.max(cand.r * 1.02, 1.05)) < 1e-6 && Math.abs(c1.xM - cand.xm) < 1e-9 && Math.abs(c1.zM - cand.zm) < 1e-9 &&
-    meshes1.includes('crop-halo') && meshes1.includes('mg-crop-ring-selected') && !meshes1.some((n) => /collar/.test(n)), 'MG01-01',
-    `Crop Tree ${cand.treeId}: soft gold overhead halo + gold ring at the authoritative centre (${c1 && c1.xM}, ${c1 && c1.zM}) sized from crown radius ${cand.r} m; ring stroke 1.0 while selected; no trunk collar or canopy-label meshes`, { crop: c1, meshes: meshes1.filter((n) => /crop|mg-|collar/.test(n)) });
+  check(c1 && c1.selected && c1.ringOpacity === 1 && Math.abs(c1.ringRadiusM - cand.r) < 1e-6 && Math.abs(c1.xM - cand.xm) < 1e-9 && Math.abs(c1.zM - cand.zm) < 1e-9 &&
+    !meshes1.includes('crop-halo') && meshes1.includes('mg-crop-ring-selected') && !meshes1.some((n) => /collar/.test(n)), 'MG01-01',
+    `Crop Tree ${cand.treeId}: thin double gold ring at the authoritative centre (${c1 && c1.xM}, ${c1 && c1.zM}) on the engine crown radius ${cand.r} m; ring stroke 1.0 while selected; no trunk collar or canopy-label meshes`, { crop: c1, meshes: meshes1.filter((n) => /crop|mg-|collar/.test(n)) });
   // Wave 2 retired the outer 10 m dashed spacingRing (m1.spacingRing stays null) to keep candidate rings uncluttered.
   const tops1 = await storeTops(cdp);
   const candTop = topOf(tops1, cand.areaId, cand.treeId);
@@ -271,7 +271,7 @@ async function run(cdp, audit) {
     const d = ${DIAG}; const canvas = ${CANVAS}; const st = ${STORE}; const m = d.management; const br = m.brackets;
     const c = m.crop.find((q) => q.selected);
     const pts = [];
-    const r = br.halfSideM * 0.985; // inside both arms of each corner bracket (arm thickness 0.075 x half side)
+    const r = br.halfSideM; // the corner where both thin arms meet
     for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) pts.push({ kind: 'bracket', x: br.xM + sx * r, y: br.overheadY, z: br.zM - sz * r });
     if (c) {
       for (let k = 0; k < 36; k++) { const a = (k / 36) * Math.PI * 2; pts.push({ kind: 'ring', x: c.xM + Math.cos(a) * c.ringRadiusM, y: c.ringY, z: c.zM + Math.sin(a) * c.ringRadiusM }); }
@@ -359,19 +359,18 @@ async function run(cdp, audit) {
 
   // ---- MG04 hover pill and native picking ---------------------------------------------------------------------------------
   await clearSelection(cdp);
-  // MGC-06: a real click through the (unselected) Crop Tree's overhead halo selects the tree under the pointer. The ray is
-  // shown to cross the halo geometrically (stock Three.js raycast) while the halo's own raycast returns nothing.
+  // MGC-06: a real click on the line of the (unselected) Crop Tree's overhead ring selects the tree under the pointer: no mark
+  // takes part in picking.
   await frame(cdp, cand.xm, c1.overheadY - 2, cand.zm, 2.3);
   const through = await evaluate(cdp, `(async () => {
     const d = ${DIAG}; const canvas = ${CANVAS}; const c = d.management.crop.find((q) => q.areaId === ${JSON.stringify(cand.areaId)} && q.treeId === ${JSON.stringify(cand.treeId)});
-    for (const f of [0.85, 0.75, 0.95, 0.68, 1.05]) for (let k = 0; k < 48; k++) {
-      const a = (k / 48) * Math.PI * 2, r = c.haloRadiusM * f;
-      const p = d.projectWorldToClient(c.xM + Math.cos(a) * r, c.overheadY, c.zM + Math.sin(a) * r);
+    for (let k = 0; k < 96; k++) {
+      const a = (k / 96) * Math.PI * 2, r = c.ringRadiusM;
+      const p = d.projectWorldToClient(c.xM + Math.cos(a) * r, c.ringY, c.zM + Math.sin(a) * r);
       if (!p || document.elementFromPoint(p.clientX, p.clientY) !== canvas) continue;
       const h = d.hitTestClientPoint(p.clientX, p.clientY);
       if (!h || h.hitKind !== 'tree') continue;
       const o = d.overheadRaycastAt(p.clientX, p.clientY);
-      if (!o.geometricHits.includes('crop-halo')) continue;
       return { x: p.clientX, y: p.clientY, treeId: h.treeId, selectedBefore: (${STORE}).selectedId(), o, crop: { selected: c.selected } };
     }
     return null;
@@ -383,8 +382,8 @@ async function run(cdp, audit) {
   }
   const selThrough = await evaluate(cdp, `(async () => (${STORE}).selectedId())()`);
   check(through && through.selectedBefore === null && !through.crop.selected && through.o.objects > 0 && through.o.hits === 0 && through.o.inPickLists === 0 &&
-    through.o.geometricHits.includes('crop-halo') && selThrough === through.treeId, 'MGC-06',
-    `click through the overhead Crop halo at (${through && through.x.toFixed(0)}, ${through && through.y.toFixed(0)}): the ray crosses ${through && JSON.stringify(through.o.geometricHits)} geometrically, yet 0 of ${through && through.o.objects} overhead objects intercept it (none in the pick lists) and the click selects ${selThrough} beneath`, through);
+    selThrough === through.treeId, 'MGC-06',
+    `click on the overhead Crop ring at (${through && through.x.toFixed(0)}, ${through && through.y.toFixed(0)}): 0 of ${through && through.o.objects} overhead objects intercept it (none in the pick lists) and the click selects ${selThrough} beneath`, through);
   await clearSelection(cdp);
   await evaluate(cdp, `(async () => ${DIAG}.setCamera({ kind: 'fit' }))()`);
   await sleep(400);
@@ -777,8 +776,8 @@ async function run(cdp, audit) {
     const out = { crop: b.management.crop.map((c) => [c.areaId, c.selected, c.ringOpacity]), brackets: b.management.brackets && b.management.brackets.areaId,
       spacing: b.management.spacingRing && b.management.spacingRing.areaId, draftRings: b.management.workRings.map((w) => w.areaId + ':' + w.state) };
     b.dispose(); prim.dispose(); return out; })()`);
-  check(JSON.stringify(same.crop) === JSON.stringify([['A', false, 0.46], ['B', true, 1]]) && same.brackets === 'B' && same.spacing === null && JSON.stringify(same.draftRings) === JSON.stringify(['A:draft']), 'MG01-02',
-    `same tree ID "T-1" in racks A and B, selection B/T-1: only B gets brackets and stroke 1.0 (spacingRing stays null); A keeps 0.46; a Fell draft (active rack A) marks only A`, same);
+  check(JSON.stringify(same.crop) === JSON.stringify([['A', false, 0.85], ['B', true, 1]]) && same.brackets === 'B' && same.spacing === null && JSON.stringify(same.draftRings) === JSON.stringify(['A:draft']), 'MG01-02',
+    `same tree ID "T-1" in racks A and B, selection B/T-1: only B gets brackets and stroke 1.0 (spacingRing stays null); A keeps 0.85; a Fell draft (active rack A) marks only A`, same);
 
   // ---- MG12 slope: true terrain mapping of Crop marks and brackets ---------------------------------------------------------
   await cdp.send('Page.navigate', { url: slopeUrl });

@@ -77,7 +77,7 @@ const shared = [mount.materials.extendCropRingTop, mount.materials.extendHabitat
 const disposals = new Map(shared.map((m) => [m, 0]));
 for (const m of shared) m.addEventListener('dispose', () => disposals.set(m, disposals.get(m) + 1));
 const anchors = [];
-for (let i = 1; i <= 40; i++) anchors.push({ areaId: 'MA-B', treeId: 'MA-B-' + i, key: 'MA-B\u0000MA-B-' + i, xM: i * 3, zM: 5, x: i * 3, z: -5, overheadY: 20 + (i % 3), markerBaseR: 1.05 + (i % 4) * 0.2 });
+for (let i = 1; i <= 40; i++) anchors.push({ areaId: 'MA-B', treeId: 'MA-B-' + i, key: 'MA-B\u0000MA-B-' + i, xM: i * 3, zM: 5, x: i * 3, z: -5, overheadY: 20 + (i % 3), markR: 1.05 + (i % 4) * 0.2, insetPx: 0 });
 const overlay = X.createExtendTreatmentOverlay();
 const management = { extendPreview: { crop: [], habitat: [], removal: [] } };
 const materialSets = [];
@@ -132,23 +132,23 @@ const rings = build.rootGroup.children.filter((c) => /^mg-extend-/.test(c.name))
 const names = rings.map((c) => c.name);
 const crop = build.management.extendPreview.crop;
 const rec = (id) => items.find((it) => it.treeId === id);
-const markerR = (id) => Math.max(rec(id).radiusM * 1.02, 1.05);
+const crownR = (id) => rec(id).radiusM;
 ok(JSON.stringify(names) === '["mg-extend-removal-ring","mg-extend-habitat-ring","mg-extend-crop-ring"]' && rings.every((c) => c.renderOrder === 33 && c.isInstancedMesh &&
   c.userData.role === 'management-overhead' && c.geometry === (c.name === 'mg-extend-removal-ring' ? mount.geometries.unitRemovalRing : mount.geometries.unitDashedRing)) &&
   rings.map((c) => c.material.color.getHex()).join() === [0xff8238, 0x6fbf73, 0xffc23d].join(),
   'in the stand build: removal, habitat, crop batches in that order, render order 33, canopy-height role, shared solid and dashed ring geometries, the three proposal colours');
-ok(crop.length === 2 && crop.every((e) => e.radiusM === markerR(e.treeId) * 1.8) && build.management.extendPreview.removal.length === 1 &&
-  build.management.extendPreview.removal[0].radiusM === markerR('MA-B-4') * 0.82 && build.counts.extendRemovalRings === 1 && build.counts.extendCropRings === 2 &&
+ok(crop.length === 2 && crop.every((e) => e.radiusM === crownR(e.treeId)) && build.management.extendPreview.removal.length === 1 &&
+  build.management.extendPreview.removal[0].radiusM === crownR('MA-B-4') && build.counts.extendRemovalRings === 1 && build.counts.extendCropRings === 2 &&
   build.counts.extendHabitatRings === 1 && crop.every((e) => Math.abs(e.overheadY - (15 + (Number(e.treeId.slice(5)) - 1) * 0.5 + 0.5 + 0.07)) < 1e-9),
-  'ring radius 1.8 x (0.82 x for a felling) the mark radius, 0.07 m above the canopy mark level; the felled tree gets no ring; counts as before');
+  'every proposal ring lies on the engine crown radius, 0.07 m above the canopy mark level; the felled tree gets no ring; counts as before');
 ok(JSON.stringify(build.overlays.names) === '["extend-treatment"]' && build.overlays.stats()['extend-treatment'].meshes === 3 && build.overlays.stats()['extend-treatment'].syncs === 1,
   'the build exposes its overlays (names, read-only stats)');
 const overheadNames = build.overheadObjects.map((o) => o.name);
 const at = (n) => overheadNames.indexOf(n);
-ok(at('mg-candidate-crop-halo') >= 0 && at('crop-halo') >= 0 && at('mg-candidate-crop-halo') < at('mg-extend-removal-ring') &&
+ok(at('mg-candidate-crop-halo') >= 0 && at('crop-halo') < 0 && at('mg-candidate-crop-halo') < at('mg-extend-removal-ring') &&
   at('mg-extend-removal-ring') + 1 === at('mg-extend-habitat-ring') && at('mg-extend-habitat-ring') + 1 === at('mg-extend-crop-ring') &&
-  at('mg-extend-crop-ring') + 1 === at('crop-halo'),
-  'the overlay batches keep their place among the canopy-height layers: after the candidate halos, directly before the Crop Tree halo');
+  overheadNames.some((n) => /^mg-crop-ring/.test(n)) && overheadNames.every((n, i) => !/^mg-crop-ring/.test(n) || i > at('mg-extend-crop-ring')),
+  'the overlay batches keep their place among the canopy-height layers: after the candidate halos, before the Crop Tree ring');
 build.dispose();
 ok(build.overlays.stats()['extend-treatment'].disposed && rings.every((c) => !c.parent) && shared.every((m) => disposals.get(m) === 0),
   'build disposal disposes the overlay and its batches, never the mount materials');

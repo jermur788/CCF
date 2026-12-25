@@ -28,7 +28,7 @@ import {
   GHOST_MAX_PIXEL_RATIO, TURNTABLE_COLOURS, baseRingRoleOf, baseRingStyleOf, typicalSpacingOf,
 } from '../../src/Ui/multi/map/view25d/turntable.js';
 import * as TurntableModule from '../../src/Ui/multi/map/view25d/turntable.js';
-import { CANDIDATE_RING_BAND, HALO_RINGS } from '../../src/Ui/multi/map/view25d/geometry.js';
+import { RING_STROKE_PX, createSharedPrimitives } from '../../src/Ui/multi/map/view25d/geometry.js';
 import { BoxGeometry, Color, Group, InstancedMesh, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 
 let passed = 0;
@@ -330,12 +330,14 @@ check('floor rings reach three typical tree gaps beyond the see-through ring', (
   assert.ok(model.ringTrees.every((t) => Math.hypot(t.xM - model.crop.xM, t.zM - model.crop.zM) <= model.ringReachM));
 });
 
-check('Candidate rings in the regular 2.5D view are one solid band (Wave 2), slimmer than the Crop Tree halo, open in the middle', () => {
-  assert.equal(CANDIDATE_RING_BAND.length, 2, 'inner and outer radius only: no fade-in / fade-out stops');
-  const [inner, outer] = CANDIDATE_RING_BAND;
-  assert.equal(outer, 1, 'the ring sits at its full radius');
-  assert.ok(inner >= 0.85 && inner < outer, 'a band, not a disc: the inside stays unfilled');
-  assert.ok(outer - inner <= (HALO_RINGS[3] - HALO_RINGS[0]) * 0.55, 'slimmer than the Crop Tree halo');
+check('Candidate rings in the regular 2.5D view are one thin line at full radius, open in the middle', () => {
+  const primitives = createSharedPrimitives();
+  const pos = primitives.geometries.unitCandidateRing.getAttribute('position');
+  for (let i = 0; i < pos.count; i += 1) assert.ok(Math.abs(Math.hypot(pos.getX(i), pos.getZ(i)) - 1) < 1e-6, 'nothing is drawn away from the radius');
+  assert.equal(RING_STROKE_PX, 2);
+  assert.equal(primitives.materials.candidateCropHaloTop.userData.lineWidthPx, RING_STROKE_PX);
+  assert.equal(primitives.materials.candidateHabitatHaloTop.userData.lineWidthPx, RING_STROKE_PX);
+  primitives.dispose();
 });
 
 check('the two view modes are the named modes, Whole trees by default', () => {
