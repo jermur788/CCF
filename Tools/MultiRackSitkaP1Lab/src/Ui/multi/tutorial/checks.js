@@ -431,6 +431,15 @@ export function newRackMarks(view, baseline, rack) {
   return additions;
 }
 
+// How many of those new Rack 1 marks stand in the second half: whether a 3D walk really did the half it was asked to do.
+export function secondHalfMarksSince(view, baseline) {
+  const marks = newRackMarks(view, baseline, 1);
+  const trees = view?.areas?.find(area => area.areaId === rackIdsOf(view)?.[0])?.trees;
+  if (!marks || !Array.isArray(trees)) return 0;
+  const second = new Set(trees.filter(tree => rack1HalfOf(tree.zm) === 'second').map(tree => tree.treeId));
+  return marks.filter(mark => second.has(mark.treeId)).length;
+}
+
 function rackMarkFigures(view, baseline, params) {
   const marks = newRackMarks(view, baseline, params?.rack);
   if (!marks) return null;

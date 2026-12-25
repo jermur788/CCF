@@ -1076,6 +1076,17 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     return cached && cached.key === rootKey() && !cached.refusal && !cached.pending ? cached : null;
   }
 
+  // The rings follow the same lists, with one difference: every mark changes the woodland, so the lists are read again, and
+  // until the new ones arrive the last ones stay on the map (candidateHaloLists drops trees marked or felled meanwhile).
+  // Without this every suggested ring blinked off after each mark, as if a tree had lost its mark.
+  let lastCandidateLists = null; // { sessionId, crop, habitat }
+  function candidatesToDraw() {
+    const current = currentCandidates();
+    if (current) return current;
+    if (state.candidates?.refusal && state.candidates.key === rootKey()) return null;
+    return lastCandidateLists && lastCandidateLists.sessionId === state.view?.sessionId ? lastCandidateLists : null;
+  }
+
   // Keep the guided cycle and the rings on the same side of Rack 1 as the step's check (tutorial/checks.js rack1HalfOf and
   // tutorial/runner.js tutorialRack1Half): the first half on Step 5, the second half once the walk step has opened it, no
   // ring while it is still closed. Direct selection remains available everywhere.
@@ -1095,7 +1106,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   }
 
   function candidateHaloLists() {
-    const c = state.extendTreatment?.open ? null : currentCandidates();
+    const c = state.extendTreatment?.open ? null : candidatesToDraw();
     const areaId = state.areaId;
     const cropIds = areaView(areaId)?.cropTreeIds || [];
     const active = (entry) => entry.areaId === areaId && livingIn(areaId, entry.treeId) &&
@@ -1150,6 +1161,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     // A newer read replaced this one (the root changed meanwhile); its own promise settles the cache.
     if (req !== state.candidateRequest) return;
     state.candidates = candidateCacheFrom(key, outcome);
+    const read = currentCandidates();
+    if (read) lastCandidateLists = { sessionId: state.view.sessionId, crop: read.crop, habitat: read.habitat };
     try {
       renderAll();
     } catch {
@@ -2646,7 +2659,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       : state.candidateFilter.crop ? 'cand-crop-toggle' : 'cand-habitat-toggle')),
     'inspect-gap': inspectGapControl,
     'rack1-framework': draftingWaveControl,
-    'walk-mark': () => desktopHost() && !hooks.walkUnavailable() ? null : draftingWaveControl(),
+    // The runner lights Walk This Rack in 3D until the second half is open on the map.
+    'walk-mark': () => tutorialRack1Half() === 'second' ? draftingWaveControl() : null,
     // Playtest R3: after the second 3D walk, the Overhead (T) button for one scan of the whole rack.
     'overhead-scan': () => action(onScreen(byId('view25d-overhead')) ? byId('view25d-overhead') : null),
     'rack2-thinning': extendTabControl,

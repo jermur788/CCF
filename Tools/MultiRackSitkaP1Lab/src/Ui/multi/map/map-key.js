@@ -459,16 +459,18 @@ function baseLegendEntries(spec) {
     { key: 'beech', name: 'European beech', short: 'Beech', description: 'Dense rounded broadleaf', draw: () => legendCrown('beech') },
     { key: 'selected', name: 'Selected tree', short: 'Selected', description: 'Bright corner reticle around the crown', draw: () => legendUse('ccf-selected-tree', 1.6) },
     { key: 'crop', name: 'Retained Crop Tree · C', short: 'Crop · C', description: 'Double gold ring + white C on a dark disc', draw: () => legendUse('ccf-crop-tree', 1.6) },
-    // Unified Woodland View: the green ring the stand view draws round every retained Habitat Tree, keyed with existing theme
-    // tokens only (multi.css .legend-habitat-ring / -edge).
-    { key: 'habitat-tree', name: 'Retained Habitat Tree', short: 'Habitat', description: 'Ring round the crown · kept for wildlife', draw: () => [
-      ...legendCrown('sessile-oak', 1.45),
-      svg('circle', { class: 'legend-habitat-ring-edge', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.34 }),
-      svg('circle', { class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.2 })] },
+    // Unified Woodland View: the double green ring and H the stand view draws on every designated Habitat Tree
+    // (geometry.js MG_COLOURS.habitatGreen, multi.css .legend-habitat-*).
+    { key: 'habitat-tree', name: 'Retained Habitat Tree · H', short: 'Habitat · H', description: 'Double green ring + white H on a dark disc · you designated it', draw: () => [
+      ...legendCrown('sessile-oak', 1.6),
+      svg('circle', { class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1.6, 'stroke-width': 0.18 }),
+      svg('circle', { class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1.25, 'stroke-width': 0.18 }),
+      svg('circle', { class: 'legend-habitat-disc', cx: 0, cy: 0, r: 0.8, 'stroke-width': 0.14 }),
+      svg('text', { class: 'legend-habitat-letter', x: 0, y: 0.38, 'font-size': 1.05, 'text-anchor': 'middle' }, 'H')] },
     { key: 'crop-candidate', name: 'Crop candidate', short: 'Crop cand.', description: 'Amber ring · a stem the simulator suggests (G or Overlays)', draw: () => [
       ...legendCrown('sitka-spruce', 1.45),
       svg('circle', { class: 'legend-candidate-ring is-crop', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.2 })] },
-    { key: 'habitat-candidate', name: 'Habitat candidate', short: 'Habitat cand.', description: 'Light green ring · a stem worth keeping for wildlife (G or Overlays)', draw: () => [
+    { key: 'habitat-candidate', name: 'Habitat candidate', short: 'Habitat cand.', description: 'Dashed green ring, no letter · a stem the simulator suggests for wildlife (G or Overlays)', draw: () => [
       ...legendCrown('sitka-spruce', 1.45),
       svg('circle', { class: 'legend-candidate-ring is-habitat', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.2 })] },
     { key: 'reference', name: 'Reference · R / Comp. 1–5', short: 'Ref · R', description: 'Pinned reference & top 5', draw: (item, mpp) => [...legendCrown('sitka-spruce', 1.0), ...referenceMarks(item, mpp)] },

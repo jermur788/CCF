@@ -1739,8 +1739,16 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .tutorial-dock .tutorial-check-status { display: flex; align-items: baseline; gap: .45rem; color: var(--muted); font-size: .9rem; }
 .tutorial-dock .tutorial-check-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--s2-butter); }
 .tutorial-dock .tutorial-step .actions .primary { border-color: var(--s2-butter); background: var(--s2-butter); color: var(--s2-butter-ink); }
-/* Track B: Step 5's finish button must look unavailable until four Crop Trees in the half have a rival. */
-.tutorial-dock .tutorial-step .actions #tutorial-half-done:disabled { border: 1px dashed var(--line); background: transparent; color: var(--faint); cursor: not-allowed; }
+/* The finish button for a half of Rack 1 is the last thing on its card and stays in view while a long card scrolls behind it. */
+.tutorial-half-finish { position: sticky; bottom: -.8rem; z-index: 1; margin-top: .5rem; padding: .45rem 0 .8rem; border-top: 1px solid var(--line); background: var(--panel); }
+.tutorial-half-finish > p { margin: 0 0 .3rem; }
+/* Stem icon callout: a sentence, then the small trunk pictures in a row. */
+.tutorial-stem-icons { margin: .5rem 0; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: 10px; font-size: .86rem; color: var(--muted); }
+.tutorial-stem-icons > p { margin: 0; }
+.tutorial-stem-icons strong { color: var(--text); }
+.tutorial-stem-icons .small-link { text-align: left; }
+.tutorial-stem-icon-list { display: flex; flex-wrap: wrap; gap: .2rem .7rem; margin: .35rem 0; padding: 0; list-style: none; }
+.tutorial-stem-icon-list li { display: inline-flex; align-items: center; gap: .25rem; color: var(--text); }
 .tutorial-dock .tutorial-simplify-row, .tutorial-dock .tutorial-pause-row { margin: .15rem 0; font-size: .78rem; }
 /* Minimised: a one-line strip in the same place (384 x 53 at 1920, 274 x 53 at 1280). */
 .ov-left > .tutorial-dock[data-collapsed="true"] { width: var(--s2-strip-w); height: 53px; border-radius: 14px; }
@@ -1751,6 +1759,7 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   .tutorial-dock .tutorial-dock-bar { padding: .55rem .55rem .15rem .85rem; }
   .tutorial-strip { padding: .3rem .85rem .1rem; }
   .tutorial-dock > .learn-step { padding: .1rem .75rem .5rem; }
+  .tutorial-half-finish { bottom: -.5rem; padding-bottom: .5rem; }
   .tutorial-dock .tutorial-step-prompt { font-size: 1.18rem; }
   .tutorial-dock .tutorial-step-note { font-size: .85rem; line-height: 1.45; }
 }
@@ -2161,10 +2170,10 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .pop-switch[aria-pressed="true"] .pop-switch-knob, .pop-switch[aria-expanded="true"] .pop-switch-knob { border-color: var(--s2-cream); background: var(--s2-cream); }
 .pop-switch[aria-pressed="true"] .pop-switch-knob::after, .pop-switch[aria-expanded="true"] .pop-switch-knob::after { left: 16px; background: var(--s2-cream-ink); }
 @media (prefers-reduced-motion: no-preference) { .pop-switch-knob::after { transition: left .15s ease; } }
-/* The candidate switches carry the stand view's own candidate ring colours as a small solid, unfilled ring (Wave 2: bright
-   amber Crop, bright green Habitat; geometry.js MG_COLOURS.candidateAmber / candidateHabitatGreen). */
+/* The candidate switches carry the stand view's own candidate rings as a small unfilled ring (Wave 2: solid bright amber Crop,
+   dashed bright green Habitat; geometry.js MG_COLOURS.candidateAmber / candidateHabitatGreen). */
 .ov-pop .cand-toggle .pop-switch-text::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: .5rem; border: 2px solid #ffc23d; border-radius: 50%; vertical-align: -1px; }
-.ov-pop .cand-habitat .pop-switch-text::before { border-color: #6fbf73; }
+.ov-pop .cand-habitat .pop-switch-text::before { border-color: #6fbf73; border-style: dashed; }
 .ov-pop .cand-crop[aria-pressed="true"], .ov-pop .cand-habitat[aria-pressed="true"] { background: transparent; color: var(--text); box-shadow: none; }
 /* Single rack | All racks: one button (M toggles it too); aria-pressed = single-rack view. */
 .ov-pop .rack-view-toggle { display: flex; gap: 2px; width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 3px; border: 1px solid var(--edge); border-radius: 999px; background: transparent; }
@@ -2608,12 +2617,14 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .d1-plan .d1-plan-post { fill: var(--map-grid-label); }
 .d1-plan .d1-plan-label { fill: var(--rack-pill-text); stroke: var(--rack-pill-bg); paint-order: stroke; stroke-linejoin: round; font-family: var(--font-body); font-weight: 700; }
 .d1-plan .d1-plan-dim { fill: var(--map-grid-label); stroke: var(--map-label-halo); paint-order: stroke; stroke-linejoin: round; font-family: var(--font-body); font-weight: 700; }
-/* Map Key (Unified Woodland View): Habitat Tree ring = a --panel-3 green band on a light --muted edge; Crop candidate = --crop. */
-.legend-habitat-ring-edge { fill: none; stroke: var(--muted); }
-.legend-habitat-ring { fill: none; stroke: #3f9b54; }
+/* Map Key (Unified Woodland View): a designated Habitat Tree = double ring + H, a Habitat candidate = one dashed ring;
+   the stand view's own colours (geometry.js MG_COLOURS). */
+.legend-habitat-ring { fill: none; stroke: #5fe08a; }
+.legend-habitat-disc { fill: #101612; stroke: #5fe08a; }
+.legend-habitat-letter { fill: #fff; font-weight: 700; }
 .legend-candidate-ring { fill: none; }
 .legend-candidate-ring.is-crop { stroke: #ffc23d; }
-.legend-candidate-ring.is-habitat { stroke: #6fbf73; }
+.legend-candidate-ring.is-habitat { stroke: #6fbf73; stroke-dasharray: .5 .26; }
 @media (max-width: 1599px), (max-height: 900px) {
   dialog.demo1-builder { padding: 14px 18px 12px; }
   dialog.demo1-builder[open] { gap: 8px; }
