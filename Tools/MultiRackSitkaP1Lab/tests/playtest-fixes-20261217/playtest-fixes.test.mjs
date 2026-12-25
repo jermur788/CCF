@@ -137,11 +137,12 @@ await check('I10 Skip to Review: one short line, no small print', () => {
 
 await check('I11 the review steps say the review panel opens on the right by itself', () => {
   const steps = Object.fromEntries([...lessons.LESSON.steps, ...lessons.STAGE_2.steps].map((s) => [s.id, s]));
-  assert.match(steps.advance1.note, /review panel opens automatically on the right/);
-  // 4b2fdf2f2: History (now its own card, before this one) is closed first, then the review panel's Results are read.
-  assert.match(steps.growthResponse.note, /^Close History after comparing Then vs\. Now\. Check the Review Snapshot for each rack in Results\./);
-  assert.match(steps.growthResponse.how, /^If you closed the panel, choose More, then Results/);
-  assert.match(steps.advance2.note, /review panel opens automatically on the right/);
+  assert.match(steps.advance1.note, /Review Snapshot opens automatically on the right/);
+  // Sub-Job 2B (2026-12-25): the first review is the Review Snapshot only. "More, then Results" is hidden while controls are
+  // simplified, so a closed panel is opened again with Show me how, which goes to the Results pane.
+  assert.match(steps.growthResponse.note, /The Review Snapshot is open in Results on the right\. If you closed it, choose Show me how to open it again\./);
+  assert.equal(steps.growthResponse.showMe.pane, 'history', 'Show me how opens the Results pane');
+  assert.match(steps.advance2.note, /Review Snapshot opens automatically on the right/);
 });
 
 await check('I12 Tab: a tick box, radio or slider does not keep Tab; text fields, selects and editable text do', () => {

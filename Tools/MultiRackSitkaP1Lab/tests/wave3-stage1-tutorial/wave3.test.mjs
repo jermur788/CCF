@@ -13,19 +13,15 @@ const step = id => LESSON.steps.find(s => s.id === id);
 // ("Guide the first six Stage 1 decisions", APPROVED in review/multi-2d-s1-ui-tutorial-forms-encyclopedia-20261221) removed
 // camera, observe, trees, competitors, walk-review and prune, and the Wave 1 commits 7ae5b06a1 and f2e6fe157 (APPROVED in
 // review/multi-2d-s1-tutorial-loop-and-clarity-20261222) set today's card order and copy. The T key's camera behaviour now
-// lives in the shortcuts guide and the key map. Whether a History card belongs between advance1 and growthResponse is the
-// separate "Snapshot replaces the History gate" behaviour test below (left failing by owner decision), so this structure test
-// pins every other card in exact order and only allows that one card, in that one place.
+// lives in the shortcuts guide and the key map.
+// Sub-Job 2B (2026-12-25, owner playtest): the old optional History card between advance1 and growthResponse is gone, so the
+// order is now pinned exactly. Two navigation cards open the stage and Rack 2's Habitat Tree has its own card.
 // Playtest R3 (2026-12-23): the Overhead scan of Rack 1 after the second 3D walk ('overhead-scan') comes before draft-review.
-const CARDS_WITHOUT_HISTORY = Object.freeze(['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
-  'overhead-scan', 'draft-review', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse']);
+const CARDS = Object.freeze(['look-around', 'overhead-view', 'stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
+  'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse']);
 test('Stage 1 cards in order, merged Rack 1 guidance and separate Habitat explanation', () => {
   const ids = LESSON.steps.map(s => s.id);
-  assert.deepEqual(ids.filter(id => id !== 'historyOpen'), CARDS_WITHOUT_HISTORY);
-  assert.ok(ids.length <= CARDS_WITHOUT_HISTORY.length + 1, 'at most one card besides the pinned ones');
-  if (ids.includes('historyOpen')) assert.equal(ids.indexOf('historyOpen'), ids.indexOf('advance1') + 1);
-  assert.equal(LESSON.steps[1], step('crop'));
-  assert.equal(LESSON.steps[3], step('habitat'));
+  assert.deepEqual(ids, CARDS);
   assert.equal(new Set(ids).size, ids.length, 'card ids are unique');
   // Track B 2026-12-23 (owner): player prompts point at the highlighted example tree instead of printing its raw tree ID.
   assert.equal(step('crop').note, 'A Crop Tree is one you keep to grow for timber. Click the highlighted tree in Rack 1. In the Tree tab on the right, read its diameter, stem form and crown. Choose Retain as Crop Tree.');
@@ -92,8 +88,12 @@ test('no inspection hold; teach fast marking once in Overhead and carry Rack 2 t
   // Rack 2 through Extend Treatment with Rack 1 as the sample (note 7ae5b06a1, how e1c8f8ccd, both APPROVED). The by-hand
   // route no longer names Q or E, so the rack keys are checked in the shortcuts guide and the key map instead.
   const rack2 = step('rack2-thinning');
-  assert.match(rack2.note, /^Open Extend Treatment\. Check the matching Crop Trees/);
-  assert.match(rack2.how, /^Use Rack 1 as the sample\..*walk Rack 2 in 3D.*mark Rack 2 by hand\. Keep the plan in draft\.$/s);
+  // Sub-Job 2B (2026-12-25): this card teaches only Extend; Rack 2's Habitat Tree is the card before it.
+  assert.match(rack2.note, /^Open Extend Treatment\. It uses your Rack 1 marks as a sample and suggests a matching thinning for Rack 2/);
+  assert.match(rack2.note, /Nothing is cut yet\.$/);
+  assert.match(rack2.how, /mark Rack 2 by hand/);
+  assert.equal(LESSON.steps[LESSON.steps.indexOf(rack2) - 1].id, 'rack2-habitat');
+  assert.equal(step('rack2-habitat').extendTreatment, undefined, 'the Habitat Tree card leaves Extend for the next one');
   assert.equal(rack2.showMe.pane, 'extend');
   assert.equal(rack2.extendTreatment, true);
   assert.match(new Map(SHORTCUTS).get('Q / E'), /previous \/ next rack/);
@@ -136,11 +136,12 @@ const art = new Map(controls(LESSONS.flatMap(l => [l.intro, ...(l.steps || []).f
 // left-click and drag-orbit, so 32 - 3 = 29. Extend Treatment is named again by the current Stage 1 copy. The exact set is
 // pinned, so a lost or an extra control both fail.
 const CONTROL_ICONS = Object.freeze(['1', '2', '3', '4', '5', 'a', 'advance-year', 'arrow-down', 'arrow-left', 'arrow-right',
-  'arrow-up', 'c', 'd', 'e', 'extend-treatment', 'g', 'h', 'minus', 'overlays', 'plus', 'q', 'retain-as-crop-tree',
+  'arrow-up', 'c', 'd', 'drag-orbit', 'e', 'extend-treatment', 'g', 'h', 'left-click', 'minus', 'overlays', 'plus', 'q', 'retain-as-crop-tree',
   'right-click', 's', 'spacebar', 't', 'tab', 'w', 'wheel', 'work-plan']);
 // Playtest R3 (2026-12-23): the Overhead scan step names its key, T (30 controls).
-test('all lessons share 30 styled controls without treating ordinary letters and years as keys', () => {
-  assert.equal(art.size, 30);
+// Sub-Job 2B (2026-12-25): the look-around card names the left button and the right-button orbit again (32 controls).
+test('all lessons share 32 styled controls without treating ordinary letters and years as keys', () => {
+  assert.equal(art.size, 32);
   assert.deepEqual([...art.keys()].sort(), [...CONTROL_ICONS]);
   for (const name of ['plus', 'minus', 'arrow-up', 'arrow-left', 'arrow-down', 'arrow-right']) assert.ok(art.has(name), name);
   assert.equal(controls('Class C • Year 1 • A crop • Rack 2 • 5 metres').length, 0);

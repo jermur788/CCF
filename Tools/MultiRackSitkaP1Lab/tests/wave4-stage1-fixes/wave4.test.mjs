@@ -88,9 +88,10 @@ test('item 5: overhead field tags have one compact size and no collision displac
 
 test('item 6: Stand Inspection removed from Stage 1; Rack 1 continues in the walk or 2.5D', () => {
   // 7ae5b06a1 brought back rack1-framework (the map half); 852f60af6 added overhead-scan after the walk half.
-  assert.equal(LESSON.steps.length, 13);
-  assert.deepEqual(LESSON.steps.map((s) => s.id), ['stand-metrics', 'crop', 'mark', 'habitat',
-    'rack1-framework', 'walk-mark', 'overhead-scan', 'draft-review', 'rack2-thinning', 'thinning-execute', 'advance1', 'historyOpen', 'growthResponse']);
+  // Sub-Job 2B (2026-12-25): two navigation cards first, rack2-habitat split from rack2-thinning, no History card.
+  assert.equal(LESSON.steps.length, 15);
+  assert.deepEqual(LESSON.steps.map((s) => s.id), ['look-around', 'overhead-view', 'stand-metrics', 'crop', 'mark', 'habitat',
+    'rack1-framework', 'walk-mark', 'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse']);
   assert.ok(LESSON.steps.every((s) => !s.holdInspection && !s.ringLegend && !JSON.stringify(s.check || {}).includes('standInspectionOpened')));
   assert.doesNotMatch(JSON.stringify(LESSON), /Visit your Habitat Tree|Return to Overhead|visit it in Stand Inspection/);
   assert.match(step('walk-mark').overhead.how, /Overhead/);

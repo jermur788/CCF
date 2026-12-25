@@ -1,0 +1,406 @@
+// Sub-Job 2B, Scenario 1 tutorial and pacing (2026-12-25): the guided flow in a real headless Chromium, from the opening to the
+// first History prompt at Year 8. Run from the lab after the Release UI build:
+//   PLAYWRIGHT_MODULE=<playwright or playwright-core package> node tests/s1-tutorial-pacing-20261225/drive-pacing.mjs \
+//     <output dir> <1920|1280> <few|many|old>
+//   few   ends the first half of Rack 1 with one Crop Tree and the second half with none, picks its own Rack 2 Habitat Tree,
+//         and reloads as older saves on Rack 1 and on the removed History card
+//   old   reloads as an older save on the old first card, and on the old combined Extend and Habitat Tree card, which still
+//         asks for its R2-13 inspection; ends once that treatment is applied
+//   many  keeps five Crop Trees in each half, some with no rival to fell, and protects the suggested R2-13
+// Every card shown is written to <output dir>/<width>-<variant>-cards.txt with a screenshot, so a person can read them.
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { chromiumLaunchArgs, defaultChromiumExecutable, withFreshServer } from '../shared/chromium-boot.mjs';
+import { beginFromBriefing, checkMarksAndContinue, noSidewaysOverflow, passMapWelcome, throughIntroduction } from '../shared/opening-flow.mjs';
+
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const TUTORIAL_KEY = 'ccf.multi.tutorial.v1';
+const STAGE_1 = '01-reading-releasing';
+const SIZES = { 1920: 1080, 1280: 720 };
+// Stage 1's step ids as saved before this change.
+const OLD_IDS = ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark', 'overhead-scan', 'draft-review',
+  'rack2-thinning', 'thinning-execute', 'advance1', 'historyOpen', 'growthResponse'];
+const [output, widthArg, variant] = process.argv.slice(2);
+const width = Number(widthArg);
+const height = SIZES[width];
+assert.ok(output && height && ['few', 'many', 'old'].includes(variant), 'usage: drive-pacing.mjs <output dir> <1920|1280> <few|many|old>');
+await mkdir(output, { recursive: true });
+
+let passed = 0;
+const failed = [];
+function check(ok, label, detail) {
+  if (ok) passed++; else failed.push(label);
+  console.log((ok ? 'ok   ' : 'FAIL ') + label + (ok || detail === undefined ? '' : ' :: ' + JSON.stringify(detail).slice(0, 500)));
+}
+
+await withFreshServer(async ({ url }) => {
+  assert.ok(!['34567', '33767', '43649', '46593'].includes(new URL(url).port));
+  const browser = await chromium.launch({ executablePath: defaultChromiumExecutable(), args: chromiumLaunchArgs(width, height) });
+  const page = await browser.newPage({ viewport: { width, height } });
+  page.setDefaultTimeout(30000);
+  const errors = [];
+  const cards = [];
+  page.on('response', (r) => { if (r.status() >= 400) errors.push('HTTP ' + r.status()); });
+  page.on('pageerror', (e) => errors.push('page ' + e.message));
+  page.on('console', (m) => { if (m.type() === 'error' || /WebGL.*(INVALID_|CONTEXT_LOST|error)/i.test(m.text())) errors.push('console ' + m.text()); });
+  const click = (selector) => page.locator(selector).click();
+  const shot = async (name) => {
+    await page.screenshot({ path: join(output, width + '-' + variant + '-' + String(cards.length).padStart(2, '0') + '-' + name + '.png') });
+  };
+  const until = (fn, arg, timeout = 8000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
+  const idle = () => page.waitForFunction(() => !window.store.state.busy && !window.store.state.batch);
+  const helpers = () => page.evaluate(async () => {
+    window.store = await import('./multi/store.js');
+    window.diag = (await import('./multi/map/view25d/adapter.js')).getActiveView25dDiagnostics;
+  });
+  const still = () => page.waitForFunction(() => window.diag && !window.diag()?.camera?.snap?.animating).then(() => page.waitForTimeout(250));
+  const stepNow = () => page.evaluate(() => document.querySelector('#learn-step [data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') ?? null);
+  // The control the tutorial points at now: its own spotlight, or the page's gold next-action cue.
+  const cue = () => page.evaluate(() => [...document.querySelectorAll('.tutorial-spotlight, [data-next-action]')].map((node) => node.id || node.getAttribute('data-pane-button') || node.tagName));
+  const cued = (id) => until((want) => [...document.querySelectorAll('.tutorial-spotlight, [data-next-action]')].some((node) => node.id === want), id);
+  async function read(name) {
+    const text = await page.evaluate(() => {
+      const card = document.querySelector('#learn-step');
+      return [document.querySelector('#tutorial-step-prompt')?.innerText, card.innerText].filter(Boolean).join('\n');
+    });
+    cards.push({ name, text });
+    await page.waitForTimeout(150);
+    await shot(name);
+    await noSidewaysOverflow(page, width, name);
+    return text;
+  }
+  async function step(id, name = id) {
+    await page.locator('#learn-step [data-tutorial-step-id="' + id + '"]').waitFor().catch(async () => assert.fail('expected card ' + id + ', on ' + await stepNow()));
+    return read(name);
+  }
+  const next = () => click('#tutorial-continue');
+  const camera = () => page.evaluate(() => {
+    const c = window.diag().camera;
+    return { azimuth: c.azimuthAngleDeg, polar: c.polarAngleDeg, zoom: c.zoom, target: c.target };
+  });
+  const overheadOn = () => page.locator('#view25d-overhead').getAttribute('aria-pressed').then((v) => v === 'true');
+  const view = () => page.evaluate(() => structuredClone(window.store.state.view));
+  async function drag(button, dx, dy) {
+    const at = await page.evaluate(() => {
+      const box = document.querySelector('#view25d-host canvas').getBoundingClientRect();
+      return { x: box.left + box.width * 0.55, y: box.top + box.height * 0.5 };
+    });
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down({ button });
+    await page.mouse.move(at.x + dx / 2, at.y + dy / 2, { steps: 4 });
+    await page.mouse.move(at.x + dx, at.y + dy, { steps: 4 });
+    await page.mouse.up({ button });
+    await page.waitForTimeout(500);
+  }
+  async function select(label) {
+    if (!await page.locator('#quick-id').isVisible()) await click('[data-pane-button="tree"]');
+    await page.locator('#quick-id').fill(label);
+    await page.locator('#quick-id').press('Enter');
+    await page.waitForFunction((want) => !window.store.state.busy && window.store.selectedId() && window.store.treeLabel(window.store.selectedId()) === want, label);
+    await still();
+  }
+  const labelOf = (treeId) => page.evaluate((id) => window.store.treeLabel(id), treeId);
+  async function retain(treeId) {
+    await select(await labelOf(treeId));
+    await click('#crop-button');
+    await page.waitForFunction((id) => window.store.state.view.areas.some((a) => a.cropTreeIds.includes(id)) && !window.store.state.busy, treeId);
+    await idle();
+  }
+  async function addRival() {
+    const before = (await view()).pending.length;
+    await page.locator('.comp-rows input[data-draft]:enabled:not(:checked)').first().click();
+    await click('#add-button');
+    await page.waitForFunction((n) => window.store.state.view.pending.length > n && !window.store.state.busy, before);
+    await idle();
+  }
+  // An unmarked crop candidate in one half of Rack 1 that the page still offers.
+  const candidate = (half) => page.evaluate((side) => {
+    const s = window.store.state;
+    const area = s.view.areas[0];
+    const taken = new Set([...area.cropTreeIds, ...area.habitatTreeIds, ...s.view.pending.map((o) => o.treeId)]);
+    return area.trees.find((t) => t.isLiving && t.isCropCandidate && !taken.has(t.treeId) && (t.zm < 20 ? 'second' : 'first') === side &&
+      area.trees.filter((o) => area.cropTreeIds.includes(o.treeId)).every((o) => Math.hypot(o.xm - t.xm, o.zm - t.zm) > 3))?.treeId ?? null;
+  }, half);
+  async function markHalf(half, count) {
+    for (let i = 0; i < count; i++) {
+      const treeId = await candidate(half);
+      assert.ok(treeId, 'a crop candidate is left in the ' + half + ' half (' + i + ' marked)');
+      await retain(treeId);
+      if (i % 2 === 0) await addRival(); // every other Crop Tree is left with no rival to fell
+    }
+  }
+  // Reloads the page with Stage 1 progress rewritten as an older version would have saved it on the given card.
+  async function reloadAsOldSave(active) {
+    await page.evaluate(({ key, lesson, ids, activeId }) => {
+      const progress = JSON.parse(localStorage.getItem(key));
+      const entry = progress.lessons[lesson];
+      entry.completedStepIds = ids.slice(0, ids.indexOf(activeId));
+      entry.activeStepId = activeId;
+      entry.completed = false;
+      for (const id of ['look-around', 'overhead-view', 'rack2-habitat']) delete entry.baselines[id];
+      localStorage.setItem(key, JSON.stringify(progress));
+    }, { key: TUTORIAL_KEY, lesson: STAGE_1, ids: OLD_IDS, activeId: active });
+    await page.reload();
+    await throughIntroduction(page);
+  }
+  async function resumeAsOldSave(active) {
+    await reloadAsOldSave(active);
+    await click('#start-guided');
+    await page.locator('#learn-step [data-tutorial-step-id]').waitFor();
+    await page.locator('#view25d-host canvas').waitFor();
+    await helpers();
+    await idle();
+    return stepNow();
+  }
+
+  try {
+    await page.goto(url);
+    await throughIntroduction(page);
+    await click('#start-guided');
+    await beginFromBriefing(page);
+    await helpers();
+
+    // ---- 1. moving around, then Overhead ---------------------------------------------------------------------------------
+    await passMapWelcome(page, {
+      onWelcome: () => read('welcome'),
+      onCard: async (id) => {
+        await page.locator('#view25d-host canvas').waitFor();
+        await page.locator('.view25d-veil').waitFor({ state: 'hidden', timeout: 60000 });
+        const text = await step(id);
+        await still();
+        if (id === 'look-around') {
+          check(/Step 1 of 15/.test(text), 'the first card is Step 1 of 15');
+          check(!await overheadOn(), 'the map opens at an angle, as the card says');
+          const start = await camera();
+          await drag('left', 160, 60);
+          const moved = await camera();
+          check(JSON.stringify(moved.target) !== JSON.stringify(start.target), 'dragging with the left button moves across the stand', [start, moved]);
+          await page.mouse.wheel(0, -400);
+          await page.waitForTimeout(500);
+          const zoomed = await camera();
+          check(zoomed.zoom > moved.zoom, 'the mouse wheel zooms', [moved, zoomed]);
+          await drag('right', 220, 0);
+          const turned = await camera();
+          check(Math.abs(turned.azimuth - zoomed.azimuth) > 2, 'dragging with the right button turns the view', [zoomed, turned]);
+          check(await page.evaluate(() => !window.store.selectedId()), 'moving around selects no tree');
+          await page.locator('#view25d-host').focus();
+          await page.keyboard.press('r');
+          await page.waitForTimeout(700);
+          const reset = await camera();
+          check(Math.abs(reset.azimuth - start.azimuth) < 0.5 && Math.abs(reset.zoom - start.zoom) < 0.02, 'R comes back to the opening angled view', [start, reset]);
+          check(await stepNow() === 'look-around', 'trying the controls leaves the card open');
+        } else {
+          check(await cued('view25d-overhead'), 'the card points at the Overhead button', await cue());
+          const angled = await camera();
+          await click('#view25d-overhead');
+          await still();
+          const down = await camera();
+          check(await overheadOn() && down.polar < angled.polar / 4, 'Overhead looks straight down', [angled, down]);
+          check(await cued('tutorial-continue'), 'then the card points at Continue', await cue());
+          await shot('overhead-view-on');
+          await page.locator('#view25d-host').focus();
+          await page.keyboard.press('r');
+          await until(() => document.querySelector('#view25d-overhead').getAttribute('aria-pressed') === 'false');
+          await still();
+          check(!await overheadOn() && Math.abs((await camera()).polar - angled.polar) < 0.5, 'R goes back to the angled view, as the card says');
+          await page.keyboard.press('t');
+          await still();
+          check(await overheadOn(), 'T opens Overhead');
+        }
+      },
+    });
+
+    // ---- the first tree, its rival and the Habitat Tree --------------------------------------------------------------------
+    await step('stand-metrics');
+    if (variant === 'old') {
+      // Nothing was done yet, so the page has always treated this save as a new start: the briefing and the welcome come again.
+      await reloadAsOldSave('stand-metrics');
+      check(/Start Scenario 1/.test(await page.locator('#start-guided').innerText()), 'an older save that had only opened the old first card still offers Start Scenario 1');
+      await click('#start-guided');
+      await beginFromBriefing(page);
+      await helpers();
+      const seen = [];
+      await passMapWelcome(page, { onCard: (id) => { seen.push(id); } });
+      check(seen.join() === 'look-around,overhead-view', 'and gets the two new first cards', seen);
+    }
+    await checkMarksAndContinue(page);
+    await step('crop');
+    await select('R1-99');
+    await click('#crop-button');
+    await step('mark');
+    await addRival();
+    await step('habitat');
+    await select('R1-122');
+    await click('#habitat-button');
+
+    // ---- 2. no number of Crop Trees ----------------------------------------------------------------------------------------
+    let text = await step('rack1-framework');
+    check(/There is no set number to mark/.test(text) && /In this half: 1 Crop Tree, 1 with a rival to fell\./.test(text), 'the first half shows a plain count', text);
+    check(await page.locator('#tutorial-half-done').isEnabled(), 'the finish button works from the start');
+    if (variant === 'few') {
+      check(await resumeAsOldSave('rack1-framework') === 'rack1-framework', 'an older save on Rack 1 opens on Rack 1, not on the new first cards');
+      await read('old-save-on-rack1');
+    } else {
+      await markHalf('first', 4);
+      text = await step('rack1-framework', 'rack1-framework-five');
+      check(/In this half: 5 Crop Trees, 3 with a rival to fell\. 2 Crop Trees have no rival to fell\. That is fine if the crown already has room\./.test(text), 'five Crop Trees are counted, two with no rival', text);
+      await page.waitForTimeout(800);
+      check(await stepNow() === 'rack1-framework', 'five Crop Trees do not end the half by themselves');
+    }
+    await click('#tutorial-half-done');
+    text = await step('walk-mark');
+    check(/You have no Crop Trees in this half yet\./.test(text) && /You can finish with none\./.test(text), 'the second half starts empty and may stay empty', text);
+    if (variant === 'many') {
+      await markHalf('second', 5);
+      text = await step('walk-mark', 'walk-mark-five');
+      check(/In this half: 5 Crop Trees, 3 with a rival to fell\./.test(text), 'five more Crop Trees are counted in the second half', text);
+    }
+    await click('#tutorial-half-done');
+    await step('overhead-scan');
+    check((await view()).areas[0].cropTreeIds.length === { few: 1, old: 5, many: 10 }[variant], 'Rack 1 has exactly the Crop Trees the player chose');
+    await next();
+    await step('draft-review');
+    await click('#workplan-open');
+    await page.locator('#pane-plan').waitFor();
+    await next();
+
+    // ---- 3. Habitat Tree, then Extend Treatment ------------------------------------------------------------------------------
+    text = await step('rack2-habitat');
+    check(!/Extend/.test(text), 'the Habitat card does not mention Extend');
+    check(await cued('tutorial-find-example'), 'the card points at Show me R2-13', await cue());
+    await click('#tutorial-find-example');
+    check(await until(() => window.store.selectedId() && window.store.treeLabel(window.store.selectedId()) === 'R2-13'), 'Show me R2-13 selects R2-13');
+    await still();
+    check(/fork/i.test(await page.locator('#pane-tree').innerText()), 'the Tree tab lists R2-13 as a forked stem');
+    check(await cued('habitat-button'), 'then the card points at the Habitat button', await cue());
+    await read('rack2-habitat-tree-shown');
+    if (variant === 'old') {
+      check(await resumeAsOldSave('rack2-thinning') === 'rack2-thinning', 'an older save on the combined card opens on Extend, not back on the Habitat card');
+      await click('#extend-tab');
+      await page.locator('[data-inspect-proposal]').waitFor();
+      check(await page.locator('#extend-accept').isDisabled(), 'the panel asks for the R2-13 inspection first');
+      await click('#tutorial-show-how');
+      check(/If the panel asks you to inspect R2-13 first, choose Inspect R2-13, then apply\./.test(await page.locator('#tutorial-how').innerText()), 'and Show me how says what to do');
+      await read('old-save-on-extend');
+      if (!await page.locator('[data-inspect-proposal]').isVisible()) await click('#extend-tab');
+      await click('[data-inspect-proposal]');
+      await page.locator('#extend-accept:enabled').waitFor();
+      await click('#extend-accept');
+      await step('thinning-execute');
+      check((await view()).areas[1].habitatTreeIds.length === 1, 'applying marks the Rack 2 Habitat Tree');
+      check(errors.length === 0, 'zero console, page and HTTP errors', errors);
+      return;
+    }
+    if (variant === 'few') {
+      const other = await page.evaluate(() => {
+        const s = window.store.state;
+        return window.store.treeLabel(s.view.areas[1].trees.find((t) => t.isLiving && !t.isCropCandidate && window.store.treeLabel(t.treeId) !== 'R2-13').treeId);
+      });
+      await select(other);
+    }
+    await click('#habitat-button');
+    text = await step('rack2-thinning');
+    await click('#extend-tab');
+    await page.locator('#extend-accept').waitFor();
+    check(await page.locator('#extend-accept:enabled').waitFor({ timeout: 15000 }).then(() => true, () => false), 'Extend can be applied straight away, with no inspection first');
+    check(await page.locator('[data-inspect-proposal]').count() === 0, 'Extend proposes no second Habitat Tree');
+    await read('rack2-thinning-panel');
+    await click('#extend-accept');
+    await step('thinning-execute');
+    await click('#workplan-open');
+    await page.locator('#approve').waitFor();
+    await click('#approve');
+    await page.locator('#execute:enabled').waitFor();
+    await click('#execute');
+
+    // ---- 4. the first review is the Snapshot only ----------------------------------------------------------------------------
+    await step('advance1');
+    await click('#advance-more');
+    await click('#skip-review');
+    await click('#skip-confirm');
+    await page.waitForFunction(() => window.store.state.view.source.ecologicalYear === 4 && !window.store.state.busy);
+    const snapshotShown = () => page.evaluate(() => {
+      const heading = document.querySelector('#year-heading');
+      const box = heading.getBoundingClientRect();
+      return !window.store.state.inspectorCollapsed && document.querySelector('#side').getAttribute('data-pane') === 'history' &&
+        heading.checkVisibility() && box.top >= 0 && box.bottom <= innerHeight;
+    });
+    const firstReview = async (label) => {
+      const card = await step('growthResponse', label);
+      check(/Read your first Review Snapshot\./.test(card) && !/History|Then vs/.test(card), label + ': the card names the Snapshot and not History');
+      check(await snapshotShown() || await until(() => document.querySelector('#side').getAttribute('data-pane') === 'history'), label + ': the Review Snapshot is open');
+      check(await page.locator('#history-drawer').isHidden(), label + ': the History drawer is closed');
+      check(!(await cue()).includes('history-open'), label + ': nothing points at History', await cue());
+    };
+    await firstReview('growthResponse');
+    check(await cued('year-heading'), 'the card points at the Snapshot', await cue());
+    // Close the Snapshot, then use the way back that the card names.
+    await click('[data-pane-button="tree"]');
+    check(await cued('tutorial-show-how'), 'with the Snapshot closed the card points at Show me how', await cue());
+    await click('#tutorial-show-how');
+    check(await until(() => document.querySelector('#side').getAttribute('data-pane') === 'history'), 'Show me how opens the Snapshot again');
+    if (variant === 'few') {
+      check(await resumeAsOldSave('historyOpen') === 'growthResponse', 'an older save on the removed History card opens on the Snapshot card');
+      const entry = await page.evaluate(({ key, lesson }) => JSON.parse(localStorage.getItem(key)).lessons[lesson], { key: TUTORIAL_KEY, lesson: STAGE_1 });
+      check(['advance1', 'rack2-thinning', 'crop'].every((id) => entry.completedStepIds.includes(id)) && !entry.completed, 'and keeps everything it had recorded', entry.completedStepIds);
+      await read('old-save-on-history');
+      check(await cued('tutorial-show-how') || await cued('year-heading'), 'the resumed card points the way to the Snapshot', await cue());
+    }
+    await next();
+    await page.locator('[data-tutorial-state="complete"]').waitFor();
+    await read('stage1-complete');
+    await page.getByRole('button', { name: 'Start Stage 2', exact: true }).click();
+
+    // ---- Stage 2, still without History ----------------------------------------------------------------------------------------
+    await step('review');
+    await next();
+    await step('competitors');
+    const first = (await view()).areas[0].cropTreeIds[0];
+    await select(await labelOf(first));
+    await step('wave2');
+    for (let i = 0; i < 6 && await stepNow() === 'wave2'; i++) {
+      if (await page.locator('.comp-rows input[data-draft]:enabled:not(:checked)').count()) await addRival();
+      else await select(await labelOf((await view()).areas[1].cropTreeIds[i]));
+      await page.waitForTimeout(400);
+    }
+    await step('execute');
+    await click('#workplan-open');
+    await page.locator('#approve').waitFor();
+    await click('#approve');
+    await page.locator('#execute:enabled').waitFor();
+    await click('#execute');
+    await step('advance2');
+    await click('#advance-more');
+    await click('#skip-review');
+    await click('#skip-confirm');
+    await page.waitForFunction(() => window.store.state.view.source.ecologicalYear === 8 && !window.store.state.busy);
+    await page.locator('[data-tutorial-state="complete"]').waitFor();
+    await read('stage2-complete');
+    const early = cards.filter((card) => /History|Then vs/.test(card.text)).map((card) => card.name);
+    check(early.length === 0, 'no card up to the end of Stage 2 mentions History', early);
+
+    // ---- the first History prompt: Year 8, after two reviews -------------------------------------------------------------------
+    await page.getByRole('button', { name: 'Start Stage 3', exact: true }).click();
+    text = await step('compare1');
+    check(/Open History/.test(text), 'Stage 3 opens with the first History prompt');
+    check(await cued('history-open'), 'and points at the History button', await cue());
+    await click('#history-open');
+    await page.locator('#history-then-now').waitFor();
+    await page.waitForTimeout(800);
+    check(await page.locator('#history-tutorial-tip').isVisible() && /Gold bands mark each thinning/.test(await page.locator('#history-tutorial-tip').innerText()), 'the History drawer shows its short tip');
+    check(/Year 0|Then/.test(await page.locator('#history-then-now').innerText()), 'Then vs. Now is there to read');
+    await shot('history-open');
+    check(errors.length === 0, 'zero console, page and HTTP errors', errors);
+  } catch (error) {
+    failed.push('aborted: ' + error.message.split('\n')[0]);
+    console.error('ABORTED', error.stack.split('\n').slice(0, 8).join('\n').replaceAll(process.env.HOME, '~'), errors);
+    await shot('failure').catch(() => {});
+  } finally {
+    await browser.close();
+    await writeFile(join(output, width + '-' + variant + '-cards.txt'), cards.map((card) => '=== ' + card.name + '\n' + card.text).join('\n\n') + '\n');
+  }
+});
+console.log('s1-tutorial-pacing ' + width + 'x' + height + ' ' + variant + ': ' + passed + ' passed, ' + failed.length + ' failed');
+if (failed.length) { for (const label of failed) console.log('  failed: ' + label); process.exitCode = 1; }

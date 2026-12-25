@@ -103,7 +103,9 @@ assert.deepEqual(READ_STEPS, {
   // S1 final behaviour fixes (2026-12-22): Stage 1's History card completes through its saved Continue, not while the
   // History drawer happens to be open (that screen state is not kept across a reload or a Load).
   // Playtest R3 (2026-12-23): the Overhead scan of Rack 1 after the second 3D walk is a Continue-only read step.
-  '01-reading-releasing': ['stand-metrics', 'overhead-scan', 'draft-review', 'historyOpen', 'growthResponse'],
+  // Sub-Job 2B (2026-12-25): the two navigation cards are Continue-only (no honest check sees a camera move) and the History
+  // card is gone from Stage 1.
+  '01-reading-releasing': ['look-around', 'overhead-view', 'stand-metrics', 'overhead-scan', 'draft-review', 'growthResponse'],
   // Playtest UI pass 2026-12-12: Stage 2 reviews the growth of the Crop Trees the player already has ('review') instead of
   // stepping through new candidates.
   's1-02-second-thinning': ['review'],
@@ -149,14 +151,7 @@ function passingState(spec, branch = 0) {
         break;
       case 'cropTreesMarkedAndReleased': f.crop = Math.max(f.crop, p.minCrop); f.pending = Array.from({ length: p.minFells }, (_, i) => fell('MA-A-' + (10 + i))); break;
       case 'rack1Habitat': f.habitatIds = ['MA-A-0122']; break;
-      case 'rackHalfDrafted':
-        base.rackMarks = { areaId: RACKS[0], crop: [], habitat: [], rivals: [] };
-        f.habitatIds = ['MA-A-0122'];
-        f.cropIds = Array.from({ length: p.min * (p.replicate ? 2 : 1) }, (_, i) => 'crop-' + i);
-        f.trees = f.cropIds.map((treeId, i) => ({ treeId, isLiving: true, zm: i < p.min ? 25 : 5 }));
-        base.rack1ReleaseLinks = f.cropIds.map((crop, i) => ['rival-' + i, crop]);
-        f.pending = base.rack1ReleaseLinks.map(([id]) => fell(id));
-        break;
+      case 'rackHasHabitat': f.rackHabitat = { rack: p.rack, ids: ['any-tree'] }; break;
       case 'rackMarksSinceBaseline':
         base.rackMarks = { areaId: RACKS[0], crop: [], habitat: [], rivals: [] };
         f.cropIds = ['crop'];
@@ -202,7 +197,7 @@ function snapshotOf(f, over = {}) {
   const view = {
     sessionId: 's1', planStateRevision: 0,
     source: { ecologicalYear: f.year, annualRevision: 1, workRevision: f.workRevision, areaIds: RACKS.join(',') },
-    areas: RACKS.map((areaId, i) => ({ areaId, cropTreeIds: i === 0 ? f.cropIds : [], habitatTreeIds: i === 0 ? f.habitatIds || [] : [], trees: i === 0 ? f.trees || [] : [] })),
+    areas: RACKS.map((areaId, i) => ({ areaId, cropTreeIds: i === 0 ? f.cropIds : [], habitatTreeIds: f.rackHabitat?.rack === i + 1 ? f.rackHabitat.ids : i === 0 ? f.habitatIds || [] : [], trees: i === 0 ? f.trees || [] : [] })),
     woodlandSummary: { cropTreeCount: f.crop, habitatTreeCount: f.habitat, basalAreaM2PerHa: 48, averageDbhCm: 21, livingCount: 280 },
     pending: f.pending, approved: f.approved || null, events: f.events,
   };
@@ -214,7 +209,7 @@ function snapshotOf(f, over = {}) {
 }
 
 // Checks that never read the step baseline (the rest fail closed without one).
-const BASELINE_FREE = ['rack1Habitat', 'woodlandIsStarter', 'yearAtLeast', 'competitionShownForCropTree', 'pendingFellPresent', 'habitatTreeCountAtLeast',
+const BASELINE_FREE = ['rack1Habitat', 'rackHasHabitat', 'woodlandIsStarter', 'yearAtLeast', 'competitionShownForCropTree', 'pendingFellPresent', 'habitatTreeCountAtLeast',
   'workPlanEmpty', 'historyOpened', 'standInspectionOpened', 'broadleafPlantQueued', 'cropTreeCountAtLeast', 'approvedFellPlanPresent'];
 const EMPTY = snapshotOf(passingState({ all: [] }).facts);
 let actionSteps = 0;
@@ -227,7 +222,12 @@ for (const stage of STAGES) {
       const label = stage.lessonId + '/' + step.id + (hasAny(spec) ? ' (branch ' + branch + ')' : '');
       const ids = leaves(spec, branch).map((leaf) => leaf.id);
       assert.equal(evaluateCheck(spec, snapshotOf(facts), baseline), true, label + ' passes on its engine state');
-      assert.equal(evaluateCheck(spec, EMPTY, baseline), false, label + ' does not pass on an untouched woodland');
+      // Sub-Job 2B (2026-12-25): the player's own finish button ends a half of Rack 1, so its check asks for nothing but the
+      // starter woodland. The runner never completes such a step by itself (draft-first ladder below).
+      if (step.confirmWhenReady) {
+        assert.deepEqual(ids, ['woodlandIsStarter'], label + ' asks for no marks at all');
+        assert.ok(step.confirmLabel && step.confirmReadyNote && step.confirmNoneNote, label + ' says who decides, also with none marked');
+      } else assert.equal(evaluateCheck(spec, EMPTY, baseline), false, label + ' does not pass on an untouched woodland');
       assert.equal(evaluateCheck(spec, snapshotOf(facts), null), ids.every((id) => BASELINE_FREE.includes(id)),
         label + ' needs a baseline exactly when one of its checks reads one');
       if (ids.includes('woodlandIsStarter')) {
@@ -243,8 +243,9 @@ for (const stage of STAGES) {
 // Review, Approve & Execute step after the three drafting steps. Wave 4 (2026-12-15) removes two Stage 1 action steps: the
 // Stand Inspection visit and the separate "Return to Overhead" first fast release (Rack 1 is finished in one step). The S1
 // final behaviour fixes (2026-12-22) turn Stage 1's History card into a Continue card.
-assert.equal(actionSteps, 24);
-ok('all 24 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland');
+// Sub-Job 2B (2026-12-25) makes Rack 2's Habitat Tree its own action card.
+assert.equal(actionSteps, 25);
+ok('all 25 action steps pass on a matching engine state and, but for the two halves the player ends, fail on an untouched, other, Money-on or too-early woodland');
 
 // Stage-specific check behaviour.
 const stepOf = (lesson, id) => lesson.steps.find((s) => s.id === id);
@@ -258,11 +259,10 @@ assert.equal(evaluateCheck(reviewSpec, snapshotOf(reviewFacts), reviewBaseline),
 assert.equal(evaluateCheck(reviewSpec, snapshotOf(reviewFacts, { recipe: { ...RECIPE, seed: 1 } }), reviewBaseline), false);
 assert.equal(evaluateCheck(reviewSpec, snapshotOf(reviewFacts, { economyEnabled: true }), reviewBaseline), false);
 
-// Stage 1's History card stays in order (after advance1, before growthResponse) as a read card with no open-drawer check.
+// Sub-Job 2B (2026-12-25): Stage 1 has no History card or open-drawer check; the Snapshot card follows the first advance.
 assert.equal(STAGE_1.steps.some(step => checkIdsOf(step.check).includes('historyOpened')), false);
-assert.equal(stepOf(STAGE_1, 'historyOpen').kind, 'read');
-assert.equal(STAGE_1.steps.indexOf(stepOf(STAGE_1, 'historyOpen')), STAGE_1.steps.indexOf(stepOf(STAGE_1, 'advance1')) + 1);
-assert.equal(STAGE_1.steps.indexOf(stepOf(STAGE_1, 'growthResponse')), STAGE_1.steps.indexOf(stepOf(STAGE_1, 'historyOpen')) + 1);
+assert.equal(stepOf(STAGE_1, 'historyOpen'), undefined);
+assert.equal(STAGE_1.steps.indexOf(stepOf(STAGE_1, 'growthResponse')), STAGE_1.steps.indexOf(stepOf(STAGE_1, 'advance1')) + 1);
 for (const [stage, id] of [[STAGE_1, 'growthResponse'], [STAGE_3, 'compare1'], [STAGE_5, 'compare-0-50']]) {
   const { prompt, note, how, why } = stepOf(stage, id);
   const copy = [prompt, note, how, why].join(' ');
@@ -299,8 +299,9 @@ for (const [lesson, id] of [[STAGE_1, 'thinning-execute'], [STAGE_2, 'execute'],
   assert.equal(step.progress.params.guardrail, 20, lesson.lessonId + '/' + id + ' guardrail');
   assert.ok(!checkIdsOf(step.check).includes('thinningReductionReached'));
 }
-// Stage 1 asks for four distinct releases in Rack 1. Stage 2 still reviews the existing framework.
-assert.deepEqual({ ...stepOf(STAGE_1, 'rack1-framework').progress.params }, { min: 4, replicate: false });
+// Sub-Job 2B (2026-12-25): Stage 1 asks for no number in either half of Rack 1. Stage 2 still reviews the existing framework.
+assert.deepEqual({ ...stepOf(STAGE_1, 'rack1-framework').progress.params }, { half: 'first' });
+assert.deepEqual({ ...stepOf(STAGE_1, 'walk-mark').progress.params }, { half: 'second' });
 assert.deepEqual({ ...stepOf(STAGE_2, 'wave2').progress.params }, { minCrop: 1, minFells: 2 });
 const planFigures = progressFigures('planExecution', snapshotOf(blank()), { workRevision: 3, basalAreaM2PerHa: 50 }, { guardrail: 20 });
 assert.equal(planFigures.guardrail, 20);
@@ -654,8 +655,8 @@ async function startRunner(label, stored) {
 
 {
   // Playtest controls pass (2026-12-14), through the real runner: Finish Rack 1 counts drafted (not executed) releases, Carry
-  // Across completes on queued Rack 2 orders, and only Review, Approve & Execute needs the execution. Wave 4: the separate
-  // fast-rhythm step is gone, so the release still drafted from "Propose your first release" counts towards the four.
+  // Across completes on queued Rack 2 orders, and only Review, Approve & Execute needs the execution. Sub-Job 2B (2026-12-25):
+  // no number of Crop Trees is asked for. The card only counts, and the player's own button ends each half.
   const lessonId = STAGE_1.lessonId;
   const before = STAGE_1.steps.slice(0, STAGE_1.steps.findIndex((step) => step.id === 'rack1-framework')).map((step) => step.id);
   const crop = { sessionId: 's-now', workRevision: 5, annualRevision: 1, year: 0, cropTreeCount: 1, basalAreaM2PerHa: 50,
@@ -667,50 +668,49 @@ async function startRunner(label, stored) {
   const ctx = await startRunner('draft-first-ladder', stored);
   const crops = ['MA-A-0001', 'MA-A-0010', 'MA-A-0020', 'MA-A-0030'];
   const areasWith = (ids) => [{ areaId: 'MA-A', cropTreeIds: ids, habitatTreeIds: ['MA-A-0122'],
-    trees: ids.map((treeId, i) => ({ treeId, isLiving: true, zm: i < 4 ? 25 : 5 })) }, { areaId: 'MA-B', cropTreeIds: [], trees: [] }];
+    trees: ids.map((treeId, i) => ({ treeId, isLiving: true, zm: i < 4 ? 25 : 5 })) }, { areaId: 'MA-B', cropTreeIds: [], habitatTreeIds: [], trees: [] }];
   const pend = (...ids) => ids.map((treeId) => ({ areaId: treeId.slice(0, 4), treeId, kind: 'Fell' }));
   ctx.viewOver = { areas: areasWith(crops), pending: pend('MA-A-0002') };
   ctx.render(0);
   ctx.flush();
-  assert.equal(ctx.stepOnCard(), 'rack1-framework', 'one drafted release is not yet four');
+  assert.equal(ctx.stepOnCard(), 'rack1-framework', 'drafted releases never end a half by themselves');
   const queue = (ref, ...rivals) => {
     state.batchResult = { kind: 'competitors', areaId: 'MA-A', ref, confirmed: rivals };
     ctx.viewOver = { ...ctx.viewOver, pending: [...ctx.viewOver.pending, ...pend(...rivals)] };
     ctx.render(0);
     ctx.flush();
   };
+  const card = ctx.nodes.get('learn-step');
+  const finish = () => findAll(card, (node) => node.getAttribute('id') === 'tutorial-half-done')[0];
+  assert.match(textOf(card), /In this half: 4 Crop Trees, 1 with a rival to fell\. 3 Crop Trees have no rival to fell\. That is fine if the crown already has room\./);
+  assert.notEqual(finish().disabled, true, 'the finish button is the player’s from the start');
   queue('MA-A-0010', 'MA-A-0011');
   assert.equal(ctx.stepOnCard(), 'rack1-framework', 'two drafted releases, nothing executed');
   assert.equal(ctx.viewOver.pending.length, 2);
   queue('MA-A-0020', 'MA-A-0021');
-  assert.equal(ctx.stepOnCard(), 'rack1-framework', 'three Rack 1 Crop Trees drafted: not yet four');
-  const card = ctx.nodes.get('learn-step');
-  assert.ok(/Crop Trees with a rival in this half · 3 of 4/.test(textOf(card)));
-  // Track B 2026-12-23 (owner): Step 5 never moves on by itself when the fourth release is drafted. Four releases only enable
-  // "I’ve finished the first half"; the player may keep marking, and the confirmation moves the lesson on.
-  const finish = () => findAll(card, (node) => node.getAttribute('id') === 'tutorial-half-done')[0];
-  assert.equal(finish().disabled, true, 'three releases: the finish button is not available yet');
+  assert.match(textOf(card), /In this half: 4 Crop Trees, 3 with a rival to fell\. One Crop Tree has no rival to fell\./);
+  assert.doesNotMatch(textOf(card).replace(/Step \d+ of \d+/, ''), /\d of \d|at least|more to go|still needs?/i, 'no target is shown');
   queue('MA-A-0030', 'MA-A-0031');
   assert.equal(ctx.stepOnCard(), 'rack1-framework', 'four releases do not finish the map half by themselves');
   ctx.render(0);
   ctx.flush();
   assert.equal(ctx.stepOnCard(), 'rack1-framework', 'nor on a later render of the same woodland');
-  assert.equal(finish().disabled, false, 'four releases enable the finish button');
   finish().listeners.get('click')[0]();
   ctx.flush();
   assert.equal(ctx.stepOnCard(), 'walk-mark', 'the player’s confirmation finishes the map half');
-  for (const i of [40, 50, 60, 70]) {
+  // This page has no desktop app, so the map-only card shows and the second half is open straight away.
+  assert.match(textOf(card), /You have no Crop Trees in this half yet\./);
+  assert.match(textOf(card), /You can finish with none\./, 'with none marked the card says what finishing means');
+  assert.notEqual(finish().disabled, true);
+  for (const i of [40, 50]) {
     const treeId = 'MA-A-00' + i;
     crops.push(treeId);
     ctx.viewOver.areas = areasWith(crops);
-    // Keep tree positions fixed while the first mark is off, even as the last rival is added.
-    if (i === 70) ctx.viewOver.areas[0].cropTreeIds = crops.slice(1);
     queue(treeId, 'MA-A-00' + (i + 1));
   }
   assert.equal(ctx.stepOnCard(), 'walk-mark');
-  assert.match(textOf(card), /this half · 4 of 4.*First half of Rack 1 · 3 of 4 Crop Trees.*Restore/);
-  ctx.viewOver.areas = areasWith(crops);
-  ctx.render(0);
+  assert.match(textOf(card), /In this half: 2 Crop Trees, 2 with a rival to fell\./, 'only the second half is counted');
+  finish().listeners.get('click')[0]();
   ctx.flush();
   // Playtest R3: the Overhead scan of Rack 1 comes first, then the draft review.
   assert.equal(ctx.stepOnCard(), 'overhead-scan');
@@ -724,6 +724,11 @@ async function startRunner(label, stored) {
   const next = findAll(card, (node) => node.getAttribute('id') === 'tutorial-continue');
   assert.equal(next.length, 1);
   next[0].listeners.get('click')[0]();
+  ctx.flush();
+  // Sub-Job 2B: Rack 2's Habitat Tree is a card of its own, before Extend Treatment. Any tree in Rack 2 will do.
+  assert.equal(ctx.stepOnCard(), 'rack2-habitat');
+  ctx.viewOver.areas = areasWith(crops).map((area) => (area.areaId === 'MA-B' ? { ...area, habitatTreeIds: ['MA-B-0050'] } : area));
+  ctx.render(0);
   ctx.flush();
   assert.equal(ctx.stepOnCard(), 'rack2-thinning');
   ctx.viewOver = { ...ctx.viewOver, pending: [...ctx.viewOver.pending, { areaId: 'MA-B', treeId: 'MA-B-0007', kind: 'Fell' }] };
@@ -743,7 +748,7 @@ async function startRunner(label, stored) {
   ctx.flush();
   assert.equal(ctx.stepOnCard(), 'advance1', 'one execution of both racks completes Review, Approve & Execute');
   state.batchResult = null;
-  ok('draft-first Stage 1 ladder: both Rack 1 halves, receipt review, queued Rack 2, then one execution');
+  ok('draft-first Stage 1 ladder: both Rack 1 halves ended by the player, receipt review, Rack 2 Habitat Tree, queued Rack 2, then one execution');
 }
 
 {
@@ -768,7 +773,7 @@ async function startRunner(label, stored) {
   // changed later, the map is not moved again, and the text never promises pins when the stand view cannot be drawn.
   const lessonId = STAGE_1.lessonId;
   const stored = { ...oldShape, activeLessonId: lessonId, lessons: {
-    [lessonId]: { completedStepIds: [], activeStepId: 'stand-metrics', completed: false, baselines: {}, thenSnapshot: null } } };
+    [lessonId]: { completedStepIds: ['look-around', 'overhead-view'], activeStepId: 'stand-metrics', completed: false, baselines: {}, thenSnapshot: null } } };
   const ctx = await startRunner('mark-check-follows-marks', stored);
   const tree = (treeId, zm) => ({ treeId, isLiving: true, xm: 1, zm });
   const rack1 = ({ crop = [], rivals = [] }) => ({
@@ -826,10 +831,10 @@ async function startRunner(label, stored) {
   const ctx = await startRunner('stale', oldShape);
   ctx.render(0);
   ctx.flush();
-  assert.equal(ctx.stepOnCard(), 'stand-metrics', 'the runner opens the first unfinished Stage 1 step instead of the removed one');
+  assert.equal(ctx.stepOnCard(), 'look-around', 'the runner opens the first unfinished Stage 1 step instead of the removed one');
   const kept = ctx.progress().lessons['01-reading-releasing'];
   for (const id of ['camera', 'observe', 'compare1', 'wave2']) assert.ok(kept.completedStepIds.includes(id), id + ' still recorded');
-  assert.equal(kept.activeStepId, 'stand-metrics');
+  assert.equal(kept.activeStepId, 'look-around');
   const touched = [...new Set(ctx.log.map(([, key]) => key))];
   assert.deepEqual(touched, [STORAGE_KEY], 'the runner touched only the tutorial key: ' + JSON.stringify(touched));
   for (const [key, value] of Object.entries(DECOYS)) assert.equal(ctx.memory.get(key), value, key + ' untouched');
@@ -925,8 +930,8 @@ async function startRunner(label, stored) {
 }
 
 {
-  // Stage 1 playtest polish 2026-12-11: a blank line in lesson text starts a new paragraph. The real runner renders History
-  // note as two separate <p class="tutorial-step-note"> and its Show me how as <p> elements inside #tutorial-how.
+  // Stage 1 playtest polish 2026-12-11: a blank line in lesson text starts a new paragraph. The real runner renders the
+  // Snapshot note as separate <p class="tutorial-step-note"> and its Show me how as <p> elements inside #tutorial-how.
   const stored = { schemaVersion: 1, opening: 'guided', activeLessonId: STAGE_1.lessonId, simplifyOverride: false, lessons: {
     [STAGE_1.lessonId]: { completedStepIds: STAGE_1.steps.slice(0, -1).map(s => s.id), completed: false, activeStepId: 'growthResponse', baselines: {}, thenSnapshot: null } } };
   const ctx = await startRunner('paragraphs', stored);
@@ -935,8 +940,9 @@ async function startRunner(label, stored) {
   assert.equal(ctx.stepOnCard(), 'growthResponse');
   const box = ctx.nodes.get('learn-step');
   const notes = findAll(box, (node) => node.tagName === 'P' && node.getAttribute('class') === 'tutorial-step-note');
-  assert.equal(notes.length, 2, 'two note paragraphs');
-  assert.match(textOf(notes[0]), /Then vs. Now/);
+  assert.equal(notes.length, 3, 'three note paragraphs');
+  assert.match(textOf(notes[0]), /Review Snapshot/);
+  assert.doesNotMatch(textOf(box), /History|Then vs\. Now/, 'the first review is the Snapshot only');
   const why = findAll(box, node => node.tagName === 'DETAILS' && node.getAttribute('class') === 'tutorial-why')[0];
   assert.ok(why && why.children.filter(child => child.tagName === 'P').length >= 3);
   assert.ok(notes.every((node) => !textOf(node).includes('\n')), 'no raw line breaks reach the page');

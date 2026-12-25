@@ -7,7 +7,8 @@ import { migrateLessonEntry, walkCard } from '../../src/Ui/multi/tutorial/runner
 import { returnToast, walkMessage, walkSettings } from '../../src/Ui/multi/walk.js';
 
 const practice = LESSON.steps.find(s => s.id === 'walk-mark');
-const targets = { CropTree: 4, PendingFell: 4 };
+// Sub-Job 2B (2026-12-25): the 3D walk's own guide needs a Crop Tree target above 0 to coach the second half, so it gets 1, not 4.
+const targets = { CropTree: 1, PendingFell: 1 };
 const live = { contract: 2, liveMarking: true };
 const fell = (treeId, areaId = 'a') => ({ areaId, treeId });
 function frame() {
@@ -17,16 +18,19 @@ function frame() {
     pending: [fell('earlier')], approved: null, events: [] } };
 }
 
-test('replication teaches four more Crop Trees with one rival each', t => {
+test('replication asks for no number of Crop Trees: the player ends the half, and the 3D objective carries the smallest target', t => {
   const prior = globalThis.window;
   t.after(() => { if (prior === undefined) delete globalThis.window; else globalThis.window = prior; });
   globalThis.window = { chrome: { webview: { postMessage() {} } } };
   const card = walkCard(practice, frame().view);
   assert.equal(card.kind, 'action');
-  assert.equal(card.check.all[1].id, 'rackHalfDrafted');
+  assert.deepEqual(card.check.all.map(part => part.id), ['woodlandIsStarter']);
+  assert.equal(card.confirmWhenReady, true);
   assert.match(card.prompt, /Walk Rack 1 in 3D/);
   assert.deepEqual(WALK_OBJECTIVE.targets, targets);
   assert.deepEqual(WALK_OBJECTIVE.completeAt, targets);
+  assert.doesNotMatch(WALK_OBJECTIVE.title, /\d|four/i);
+  assert.ok(WALK_OBJECTIVE.title.length <= 120, 'the bridge refuses a longer title');
 });
 
 test('pocket and replication use live racks, with no tutorial objective leaked into other racks or free play', () => {
@@ -120,7 +124,7 @@ test('legacy progress resumes at an existing beat and preserves later steps', t 
     globalThis.window = { localStorage: { getItem: key => key === STORAGE_KEY ? JSON.stringify(progress) : null } };
     const loaded = lessonEntry(load(), LESSON.lessonId);
     migrateLessonEntry(LESSON, loaded);
-    assert.equal(loaded.activeStepId, index < 3 ? 'stand-metrics' : id === 'competitors' ? 'mark' : id === 'prune' ? 'thinning-execute' : id);
+    assert.equal(loaded.activeStepId, index < 3 ? 'look-around' : id === 'competitors' ? 'mark' : id === 'prune' ? 'thinning-execute' : id);
     assert.equal(loaded.completedStepIds.includes(practice.id), index >= 8);
   }
 });
@@ -154,58 +158,49 @@ test('each FIRST_THINNING_DONE marker skips the walk', () => {
   }
 });
 
-test('both halves need distinct living Crop Trees, linked draft rivals and the exact Rack 1 Habitat Tree', () => {
+test('each half counts its own living Crop Trees and their chosen rivals, and sets no target', () => {
   const snapshot = frame();
   const { view } = snapshot;
   const [rack, other] = view.areas;
   rack.cropTreeIds = [];
   rack.trees = [];
   const base = captureBaseline(snapshot, practice.id);
-  const first = LESSON.steps.find(s => s.id === 'rack1-framework').check.all[1];
-  const second = practice.check.all[1];
-  const ready = spec => evaluateCheck(spec, snapshot, base);
+  const half = id => progressFigures('rackHalf', snapshot, base, LESSON.steps.find(s => s.id === id).progress.params);
+  const first = () => half('rack1-framework');
+  const second = () => half('walk-mark');
+  assert.deepEqual(first(), { crops: 0, withRival: 0, noRival: [], habitat: false }, 'none marked is a plain count, not a failure');
   other.habitatTreeIds.push('MA-A-0122');
-  for (let i = 0; i < 8; i++) {
+  assert.equal(first().habitat, false, 'the Habitat Tree is the one in Rack 1');
+  rack.habitatTreeIds.push('MA-A-0122');
+  // Five in the first half and two in the second: neither number means anything to the lesson.
+  for (let i = 0; i < 7; i++) {
     const treeId = 'c' + i;
     rack.cropTreeIds.push(treeId);
-    rack.trees.push({ treeId, isLiving: true, zm: i < 4 ? 20 : 19 });
+    rack.trees.push({ treeId, isLiving: true, zm: i < 5 ? 20 : 19 });
     view.pending.push(fell('r' + i));
     updateRack1ReleaseLinks(view, base, null, { [treeId]: [fell('r' + i)] });
-    if (i === 3) {
-      assert.equal(ready(first), false);
-      rack.habitatTreeIds.push('MA-A-0122');
-      assert.equal(ready(first), true);
-    }
-    if (i < 7) assert.equal(ready(second), false);
   }
-  assert.equal(ready(second), true);
+  assert.deepEqual(first(), { crops: 5, withRival: 5, noRival: [], habitat: true });
+  assert.deepEqual(second(), { crops: 2, withRival: 2, noRival: [], habitat: true });
+  // A Crop Tree on the wrong side of the middle, a dead one and one that lost its mark are not counted.
+  rack.trees[6].zm = 30;
+  assert.equal(second().crops, 1);
+  assert.equal(first().crops, 6);
+  rack.trees[6].zm = 19;
+  rack.trees[6].isLiving = false;
+  assert.equal(second().crops, 1);
+  rack.trees[6].isLiving = true;
   rack.cropTreeIds.shift();
-  const figures = progressFigures('rackHalf', snapshot, base, second.params);
-  assert.equal(figures.marked, 4);
-  assert.equal(figures.firstCount, 3);
-  assert.equal(ready(second), false);
+  assert.equal(first().crops, 4);
   rack.cropTreeIds.unshift('c0');
-  base.rackMarks.crop.push('c7');
-  assert.equal(ready(second), false, 'a Crop Tree from before replication cannot count twice');
-  base.rackMarks.crop.pop();
-  base.rackMarks.rivals.push('r7');
-  assert.equal(ready(second), false, 'the second half needs new rival proposals');
-  base.rackMarks.rivals.pop();
-  rack.trees[7].zm = 30;
-  assert.equal(ready(second), false);
-  rack.trees[7].zm = 19;
-  rack.trees[7].isLiving = false;
-  assert.equal(ready(second), false);
-  rack.trees[7].isLiving = true;
-  view.pending[1] = fell('unrelated');
-  assert.equal(ready(second), false);
-  view.pending[1] = fell('r0');
-  assert.equal(ready(second), true);
-  view.approved = { orders: [] };
-  assert.equal(ready(second), false);
-  view.approved = null;
+  // Taking a rival back out of the plan names the Crop Tree that has none, for the "Show it" button.
+  const taken = view.pending.findIndex(order => order.treeId === 'r6');
+  view.pending[taken] = fell('unrelated');
+  assert.deepEqual(second(), { crops: 2, withRival: 1, noRival: ['c6'], habitat: true });
+  view.pending[taken] = fell('r6', 'b');
+  assert.equal(second().withRival, 1, 'the same tree id in the other rack does not count');
   view.sessionId = 'another';
-  assert.equal(ready(second), false);
+  assert.equal(second(), null, 'another woodland session has no figures');
 });
 
 test('an unfinished old walk resumes on the map, completed walks retain later steps', () => {
