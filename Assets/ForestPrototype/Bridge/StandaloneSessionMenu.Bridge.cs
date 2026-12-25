@@ -144,7 +144,9 @@ public sealed partial class StandaloneSessionMenu
         float x = keys.dKey.ReadValue() - keys.aKey.ReadValue();
         float z = keys.wKey.ReadValue() - keys.sKey.ReadValue();
         float speed = keys.leftShiftKey.isPressed || keys.rightShiftKey.isPressed ? 7f : 4f;
-        tabletWalker.SimpleMove(walkYaw * Vector3.ClampMagnitude(new Vector3(x, 0, z), 1) * speed);
+        var pace = walkYaw * Vector3.ClampMagnitude(new Vector3(x, 0, z), 1) * speed;
+        if (player.Hilly) player.Travel(pace, false, Time.deltaTime);
+        else tabletWalker.SimpleMove(pace);
     }
 
     bool BridgeUpdate()

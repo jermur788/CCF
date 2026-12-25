@@ -75,6 +75,8 @@ public sealed class RackUndergrowth : MonoBehaviour
     // What the last view needed of it: the plants in the picture, and those whose shadow can fall into it.
     readonly Pool seen = new(), shading = new();
     Matrix4x4 lastView;
+    // How far below a plant its shadow can still land (RackSight).
+    float shadowDrop = RackSight.Drop;
     Vector3 lastCentre = Vector3.positiveInfinity;
 
     internal static void Plant(JObject snapshot, Rect area, RackRelief relief, List<RackUndergrowthSites.Trunk> trunks,
@@ -82,6 +84,7 @@ public sealed class RackUndergrowth : MonoBehaviour
     {
         var view = Instantiate(Resources.Load<GameObject>("Woodland/RackUndergrowth")).GetComponent<RackUndergrowth>();
         var cuts = RackStumps.Cuts(snapshot);
+        if (relief.Hills != null) view.shadowDrop += relief.Hills.Highest - relief.Hills.Lowest;
 
         // Management sends the occupied rack and a buffer round it. Stop short
         // of that edge, where a crown could belong to a tree that was not sent.
@@ -247,7 +250,7 @@ public sealed class RackUndergrowth : MonoBehaviour
     // the side. Pass on only the plants in view, and separately those whose shadow can fall into it.
     void Choose(Camera eye)
     {
-        var sight = new RackSight(eye, RenderSettings.sun);
+        var sight = new RackSight(eye, RenderSettings.sun, shadowDrop);
         seen.used = shading.used = 0;
         Batch view = null;
         for (int i = 0; i < used; i++)

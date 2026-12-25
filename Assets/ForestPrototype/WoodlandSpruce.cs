@@ -10,7 +10,7 @@ public sealed class WoodlandSpruce : MonoBehaviour
     // The bark map has a set place for its roots, plates or cavity, so it must not slide up the stem.
     public bool fixedBark;
 
-    static readonly int TreeData = Shader.PropertyToID("_TreeData");
+    static readonly int TreeData = Shader.PropertyToID("_TreeData"), RootSlope = Shader.PropertyToID("_RootSlope");
     static WoodlandSpruce interior;
     static MaterialPropertyBlock parameters;
 
@@ -71,6 +71,20 @@ public sealed class WoodlandSpruce : MonoBehaviour
             parameters.SetVector(TreeData, style);
         }
         foreach (Renderer part in parts) part.SetPropertyBlock(parameters);
+    }
+
+    // Lets the root flare follow a hill: metres of rise per metre east and north. Call after Fit. The shader does the
+    // bending, below 0.8 m only, so the trunk stays plumb and marks keep their height.
+    internal void Root(Vector2 slope)
+    {
+        var block = new MaterialPropertyBlock();
+        foreach (Renderer part in parts)
+        {
+            if (!part.name.Contains("Trunk")) continue;
+            part.GetPropertyBlock(block);
+            block.SetVector(RootSlope, slope);
+            part.SetPropertyBlock(block);
+        }
     }
 
     // Later-stage and pruned displays retain their recorded shape. Reuse

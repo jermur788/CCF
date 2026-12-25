@@ -62,12 +62,12 @@ public sealed class WoodlandFloor : MonoBehaviour
     // The same floor for a rectangular stand described by its ground box
     // alone. RackHedge draws the bank that closes it all the way round.
     internal static WoodlandFloor Enclose(Transform ground, IEnumerable<(Vector3 position, float dbh)> trunks,
-        List<(Vector3 position, float radius)> feet)
+        List<(Vector3 position, float radius)> feet, RackTerrain hills = null)
     {
         var floor = Create(null, ground);
         if (!floor) return null;
         floor.stems.AddRange(trunks);
-        floor.Rack = new RackRelief(ground, floor.stems, floor.relief, feet);
+        floor.Rack = new RackRelief(ground, floor.stems, floor.relief, feet, hills);
         return floor;
     }
 
@@ -258,6 +258,13 @@ public sealed class WoodlandFloor : MonoBehaviour
         // Map the tangent basis to east and north, independent of the trail mask.
         var tangents = new Vector4[positions.Count];
         for (int i = 0; i < tangents.Length; i++) tangents[i] = new Vector4(1, 0, 0, -1);
+        if (Rack?.Hills != null)
+            // On a hill, east runs up or down the slope.
+            for (int i = 0; i < tangents.Length; i++)
+            {
+                Vector3 up = Rack.Hills.Up(positions[i].x, positions[i].z), east = new Vector3(up.y, -up.x, 0).normalized;
+                tangents[i] = new Vector4(east.x, east.y, 0, -1);
+            }
         surface.tangents = tangents;
     }
 
@@ -308,7 +315,9 @@ public sealed class WoodlandFloor : MonoBehaviour
             float y = Rack != null ? Rack.Vertex(col, row) : soil + Rise(x, z, distance);
             int i = vertices.Count;
             vertices.Add(new Vector3(x, y, z));
-            uv.Add(new Vector2(distance, Rack != null ? 1 : 0));
+            // The floor shader darkens the hollows of a rack floor by their height. On a hill the point's height is mostly
+            // the hill's, so the bump goes along beside it: 3 and up means "a rack floor, and this is its bump plus 3".
+            uv.Add(new Vector2(distance, Rack == null ? 0 : Rack.Hills == null ? 1 : 3 + Rack.Bump(col, row)));
             if (col == 0 || row == 0) continue;
             int left = i - 1, below = i - cols - 1, diagonal = below - 1;
             triangles.Add(diagonal); triangles.Add(left); triangles.Add(i);

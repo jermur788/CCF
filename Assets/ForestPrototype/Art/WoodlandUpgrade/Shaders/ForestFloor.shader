@@ -153,7 +153,9 @@ Shader "CCF/Woodland/Forest Floor"
                         Moss(input.positionWS.xz * 1.15, 1, surface);
                     input.normalWS *= IS_FRONT_VFACE(face, 1, -1);
                 #else
-                    Litter(input.positionWS.xz, input.positionWS.y, float2(input.uv.x, cover.x), input.uv.y > .5, surface);
+                    // On a hill the rack floor sends its own bumps, plus 3, beside the track distance (WoodlandFloor).
+                    float bump = input.uv.y > 1.5 ? input.uv.y - 3 : input.positionWS.y;
+                    Litter(input.positionWS.xz, bump, float2(input.uv.x, cover.x), input.uv.y > .5, surface);
                     surface.albedo *= 1 - .63h * cover.y * cover.y;
                     surface.occlusion *= 1 - .2h * cover.y;
                     // The rack walk's reported light: blue holds the tone times how far it is known, and

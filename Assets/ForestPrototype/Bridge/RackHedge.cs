@@ -15,7 +15,7 @@ internal static class RackHedge
     // Inside this line the bank follows the drawn floor. The slope up to the
     // outer foot is hidden within the bank.
     const float FloorFrom = .8f;
-    // RackGround draws the pasture beyond the stand flat at this height out to here.
+    // RackGround draws the pasture beyond the stand at this height, from the ground's own level, out to here.
     internal const float PastureHeight = -.03f;
     const int ModulesPerMesh = 3;
     // An opening for the entry gate: half its clear width, and how far its rounded end reaches on each side.
@@ -76,8 +76,13 @@ internal static class RackHedge
             var p = side.Point(distance, at);
             return relief.Height(p.x, p.z);
         }
+        float Land(float at)
+        {
+            var p = side.Point(distance, at);
+            return relief.Land(p.x, p.z);
+        }
         if (inset >= FloorFrom) return Floor(inset);
-        return Mathf.Lerp(PastureHeight, Floor(FloorFrom), Mathf.InverseLerp(-FloorFrom, FloorFrom, inset));
+        return Land(inset) + Mathf.Lerp(PastureHeight, Floor(FloorFrom) - Land(FloorFrom), Mathf.InverseLerp(-FloorFrom, FloorFrom, inset));
     }
 
     // The side in two runs with a gap round `middle`, a distance along it.
@@ -145,8 +150,9 @@ internal static class RackHedge
                 if (shoulder < 1) height = Mathf.Lerp(-.12f, height, shoulder);
                 var place = side.Point(distance, inset);
                 points.Add(new Vector3(place.x, height + Ground(side, relief, distance, inset), place.z));
-                normals.Add(turn * fromNormals[v]);
-                Vector3 tangent = turn * (Vector3)fromTangents[v];
+                Vector3 normal = turn * fromNormals[v], tangent = turn * (Vector3)fromTangents[v];
+                relief.Hills?.Shear(place.x, place.z, ref normal, ref tangent);
+                normals.Add(normal);
                 tangents.Add(new Vector4(tangent.x, tangent.y, tangent.z, fromTangents[v].w));
                 uv.Add(fromUv[v]);
             }

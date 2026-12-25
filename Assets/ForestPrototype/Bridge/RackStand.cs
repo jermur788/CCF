@@ -19,6 +19,8 @@ internal sealed class RackStand
         public float burial;
         public bool living, fallback, buffer;
         public Transform root;
+        // Where the engine puts the stem: its Y is the height above the ground, not the ground's own height.
+        public Vector3 foot;
         public GameObject paint;
     }
 
@@ -40,6 +42,8 @@ internal sealed class RackStand
     readonly RackLesson lesson = new();
     readonly RackTutorial tutorial = new();
     Vector3 startPosition, startDirection;
+    // The shape of the ground, or null where it is flat.
+    RackTerrain hills;
     IRackMapSummaryProvider maps;
     int displayed;
     Stem inspection, target;
@@ -81,6 +85,8 @@ internal sealed class RackStand
     public IEnumerator<float> PlantRack(ForestPlayer player, JObject snapshot)
     {
         maps = new RackMaps(snapshot);
+        // Read once. The ground of a woodland never changes: another woodland is another session, which ends this walk.
+        hills = RackTerrain.Read(snapshot["stand"]["elevationGrid"]);
         displayed = session.Rack;
         rackArea = maps.Get(session.Rack).Bounds;
         middle = rackArea.center.y;
@@ -118,18 +124,19 @@ internal sealed class RackStand
         Debug.Log("CCF_RACK_SITKA_FORMS " + Forms(stem => stem.species == "sitka-spruce"));
         Debug.Log("CCF_RACK_BROADLEAF_FORMS " + Forms(stem => stem.species != "sitka-spruce"));
         var trunks = new List<(Vector3, float)>();
-        foreach (var stem in stems.Values) trunks.Add((stem.root.position, stem.dbh));
+        foreach (var stem in stems.Values) trunks.Add((stem.foot, stem.dbh));
         var area = new Rect(Number(bounds, "minXM"), Number(bounds, "minZM"), width, depth);
         var feet = RackSaplings.Feet(snapshot["plantedSaplings"]);
         foreach (var stem in stems.Values)
-            if (stem.burial > 0) feet.Add((stem.root.position, RackRelief.FootRadius(stem.dbh, !stem.living, RackBroadleafForms.IsHabitat(stem.form))));
+            if (stem.burial > 0) feet.Add((stem.foot, RackRelief.FootRadius(stem.dbh, !stem.living, RackBroadleafForms.IsHabitat(stem.form))));
         // Whether any tree or stump the engine sent is of another species than Sitka. The mixed-woodland scenery
         // follows from that alone, so a pure Sitka stand looks as it always has.
         bool mixedWood = stems.Values.Any(stem => stem.species != "sitka-spruce") || snapshot["stumps"] is JArray cutTrees &&
             cutTrees.Any(cut => cut["speciesId"]?.Value<string>() is string species && species != "sitka-spruce");
-        var ground = new RackGround(area, trunks, feet, view, mixedWood ? bank => RackHarvestDressing.GateX(bank, rackArea, trunks) : null);
+        var ground = new RackGround(area, trunks, feet, view, mixedWood ? bank => RackHarvestDressing.GateX(bank, rackArea, trunks) : null, hills);
         foreach (var stem in stems.Values)
-            if (stem.burial > 0) stem.root.position += Vector3.up * ground.Relief.Lift(stem.root.position, stem.burial);
+            if (hills != null) StandOnHill(stem, ground.Relief);
+            else if (stem.burial > 0) stem.root.position += Vector3.up * ground.Relief.Lift(stem.root.position, stem.burial);
         float steepest = 0;
         foreach (var (p, radius) in feet) steepest = Mathf.Max(steepest, ground.Relief.SteepestSlope(p.x, p.z, radius));
         Debug.Log(FormattableString.Invariant($"CCF_RACK_FEET count={feet.Count} steepest={steepest:F4} covered={RackRelief.CoveredM:F3}"));
@@ -150,19 +157,22 @@ internal sealed class RackStand
         yield return 1f;
         Physics.SyncTransforms();
         // Start near the rack centre, clear of stems and facing a nearby tree.
-        Vector3 start = centre;
+        Vector3 start = OnGround(centre);
         for (int i = 0; i < 256; i++)
         {
             float angle = i * 2.4f;
-            start = centre + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * (.25f * Mathf.Sqrt(i));
-            if (!Physics.CheckSphere(start + Vector3.up, .6f)) break;
+            start = OnGround(centre + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * (.25f * Mathf.Sqrt(i)));
+            // On a steep place, look a little higher, so that the hill itself does not count as an obstacle.
+            if (!Physics.CheckSphere(start + Vector3.up * Mathf.Max(1, .65f / ground.Up(start.x, start.z).y), .6f)) break;
         }
         // The eye is inside the walker's body, and a steep look down at a low mark would land on it.
         player.gameObject.layer = LayerMask.NameToLayer("Ignore Raycast");
         var capsule = player.GetComponent<CharacterController>();
         capsule.enabled = false;
-        player.transform.position = start + Vector3.up * .05f;
+        // The round foot of the body rests on a slope a little above the ground under its middle.
+        player.transform.position = start + Vector3.up * (.05f + (capsule.radius + capsule.skinWidth) * (1 / ground.Up(start.x, start.z).y - 1));
         capsule.enabled = true;
+        player.WalkOn(hills);
         Stem nearest = null;
         float best = float.MaxValue;
         foreach (var stem in stems.Values)
@@ -173,7 +183,7 @@ internal sealed class RackStand
             best = score;
             nearest = stem;
         }
-        if (returning) player.LookToward(start + alongRack * 4 + Vector3.up * 1.4f);
+        if (returning) player.LookToward(OnGround(start + alongRack * 4) + Vector3.up * 1.4f);
         else if (nearest != null) player.LookToward(nearest.root.position + Vector3.up * 1.4f);
         startPosition = start;
         startDirection = view.transform.forward;
@@ -317,7 +327,7 @@ internal sealed class RackStand
             var tint = RingTint(ring.Kind, ring.Rank, ring.Tree.Mark != "");
             if (ring.Dim) tint.a *= RackRingPlan.OtherDim;
             RackRings.Append(rings, ring.Tree.Base, ring.Radius, ring.Kind,
-                VertexColour(tint, QualitySettings.activeColorSpace), surface.SurfaceHeight);
+                VertexColour(tint, QualitySettings.activeColorSpace), surface.SurfaceHeight, hills == null ? null : surface.Up);
         }
         rings.Fill(ringFilter.sharedMesh);
     }
@@ -343,6 +353,19 @@ internal sealed class RackStand
         var sorted = heights.OrderBy(h => h).ToList();
         return sorted.Count > 0 && sorted[sorted.Count / 2] >= RackFallenLogs.MatureHeightM;
     }
+
+    // A mature tree's roots follow the slope. The thin foot of a young one, and a snag's, go a little deeper instead.
+    static void StandOnHill(Stem stem, RackRelief relief)
+    {
+        var tree = stem.living && stem.height >= RackYoungForms.MatureFromM ? stem.root.GetComponentInChildren<WoodlandSpruce>() : null;
+        float radius = stem.burial > 0 ? RackRelief.FootRadius(stem.dbh, !stem.living, RackBroadleafForms.IsHabitat(stem.form)) : RackRelief.FlareRadius(stem.dbh);
+        var (slope, lift) = relief.Stand(stem.root.position, stem.burial, radius, tree ? RackRelief.MostRootSlope : 0);
+        if (tree) tree.Root(slope);
+        stem.root.position += Vector3.up * lift;
+    }
+
+    // The same place at the height of the ground there.
+    Vector3 OnGround(Vector3 p) => hills == null ? p : new Vector3(p.x, hills.Height(p.x, p.z), p.z);
 
     static Vector3 Centre(JToken b) => new Vector3((Number(b, "minXM") + Number(b, "maxXM")) / 2, 0,
                                                     (Number(b, "minZM") + Number(b, "maxZM")) / 2);
@@ -383,7 +406,8 @@ internal sealed class RackStand
                 .Replace("Class", "Class ").Replace("CoDominant", "Co-dominant")
             : "Form not assessed";
         stem.root = new GameObject("Rack stem").transform;
-        stem.root.position = new Vector3(Number(item, "xM"), Number(item, "yM"), Number(item, "zM"));
+        stem.foot = new Vector3(Number(item, "xM"), Number(item, "yM"), Number(item, "zM"));
+        stem.root.position = hills == null ? stem.foot : stem.foot + Vector3.up * hills.Height(stem.foot.x, stem.foot.z);
         var trunk = stem.root.gameObject.AddComponent<CapsuleCollider>();
         trunk.radius = stem.dbh / 200;
         trunk.height = stem.height;

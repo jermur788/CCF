@@ -60,7 +60,7 @@ internal static class RackCoach
             bool kept = half.ClearedHabitat.Count == 0 && !half.HabitatUnknown;
             checks = new[] {
                 $"Crop Trees with room to grow  {half.Marked}/{half.Full}" +
-                    (half.Full == half.Target ? "" : half.Marked >= half.Target ? "  (map needs " + half.Target + ": met)" : "  (map needs " + half.Target + ")"),
+                    "  (no set number)",
                 "First Habitat Tree kept",
                 half.HalfHabitat || half.HabitatAvailable ? "Habitat Tree in this half" : "Habitat Tree here: none left to choose"
             };
@@ -176,8 +176,8 @@ internal static class RackCoach
         }
     }
 
-    // Three states: the map's check still needs more, it passes with candidates left, or the engine
-    // has run out of suggestions before the check passes. The count to reach is never Unity's own.
+    // Three states: the walk still asks for a Crop Tree, the map's check passes with candidates left, or the engine
+    // has run out of suggestions before the check passes. The Woodland Map sets no number to mark, so none of them names one.
     static string HalfCrop(RackHalfReport half, Func<string, string> name)
     {
         const string look = "a vigorous tree with a straight stem and a full crown";
@@ -187,11 +187,11 @@ internal static class RackCoach
                 $"{(left == 1 ? "last Crop Candidate" : left + " Crop Candidates")} still ringed in amber: {List(half.Remaining, name)}{(left > 3 ? " and more" : "")}. " +
                 "Keep each one that has a straight stem and a full crown, then mark one of its competitors.";
         if (left == 0)
-            return $"The Woodland Map suggests no more Crop Candidates in this half, but its check needs {half.Target}. " +
-                $"Choose {look} yourself, well spaced from your other Crop Trees, then mark one of its competitors.";
+            return "The Woodland Map suggests no more Crop Candidates in this half. There is no set number to mark. " +
+                $"To add a Crop Tree, choose {look} yourself, roughly 5 to 7 metres from your others, then mark one of its competitors.";
         return $"In this half of the rack, choose {look}. Amber dashed rings show every tree the Woodland Map suggests here, its Crop Candidates. " +
             "Mark one, then mark one of its competitors. " +
-            $"The Woodland Map needs {half.Target}; carry on until no amber rings are left. Rings near your new Crop Trees go out as you mark, so the total can fall.";
+            "There is no set number to mark: spread them evenly, roughly 5 to 7 metres apart. The amber rings are only suggestions. Rings near your new Crop Trees go out as you mark, so the total can fall.";
     }
 
     // The keys for the step, on one line. held: the can in the player's hand. Pressing that can's key
@@ -270,9 +270,9 @@ internal static class RackCoach
                 $"{crop} was marked as a Crop Tree before this walk, and none of its ranked competitors is marked to fell now. " +
                 "Mark one of the red-ringed trees beside it with X so it keeps its release." + notes);
         }
-        return ("The first half needs its Crop Trees",
-            $"The Woodland Map counts {half.Target} Crop Trees in the first half of this rack, and it now has {half.FirstCount}. " +
-            "Walk back and mark more there, each with a rival." + notes);
+        return ("Look again at the first half",
+            $"The first half of this rack now has {(half.FirstCount == 0 ? "no Crop Trees" : half.FirstCount == 1 ? "1 Crop Tree" : half.FirstCount + " Crop Trees")}. " +
+            "There is no set number to mark. Walk back and choose Crop Trees there where good trees have room to grow, each with a rival." + notes);
     }
 
     // Which marking key the guide is asking for, for the selector highlight.

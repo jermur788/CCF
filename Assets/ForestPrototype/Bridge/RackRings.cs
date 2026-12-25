@@ -30,6 +30,7 @@ internal readonly struct RingShape
 internal sealed class RingMesh
 {
     public readonly List<Vector3> Points = new();     // On the middle of the line, on the floor.
+    public readonly List<Vector3> Ups = new();        // Straight out of the hill there. Up on flat ground.
     public readonly List<Vector4> Along = new();      // The way the line runs, and which side of it the point is for (-1 or 1).
     public readonly List<Vector4> Patterns = new();   // Place in the dash pattern, drawn share of a dash, half the line's width, metres to its partner line or 0.
     public readonly List<Color> Colours = new();
@@ -38,6 +39,7 @@ internal sealed class RingMesh
     public void Clear()
     {
         Points.Clear();
+        Ups.Clear();
         Along.Clear();
         Patterns.Clear();
         Colours.Clear();
@@ -48,6 +50,7 @@ internal sealed class RingMesh
     {
         mesh.Clear();
         mesh.SetVertices(Points);
+        mesh.SetNormals(Ups);
         mesh.SetUVs(0, Along);
         mesh.SetUVs(1, Patterns);
         mesh.SetColors(Colours);
@@ -110,37 +113,44 @@ internal static class RackRings
         return float.IsFinite(crownRadiusM) && crownRadiusM > stem ? crownRadiusM : stem;
     }
 
-    // Adds one ring that follows the floor. height(x, z) gives the floor height.
-    public static void Append(RingMesh mesh, Vector3 centre, float radius, RingKind kind, Color colour, Func<float, float, float> height)
+    // Adds one ring that follows the floor. height(x, z) gives the floor height, and up(x, z) the way out of a hill
+    // (none: the ground is flat). Seen from above, a ring on a hill has the same size and place as on the map.
+    public static void Append(RingMesh mesh, Vector3 centre, float radius, RingKind kind, Color colour, Func<float, float, float> height,
+        Func<float, float, Vector3> up = null)
     {
         var shape = Shape(kind);
-        if (shape.Line) Strip(mesh, centre, radius, Line, shape.Dashes, shape.Fill, 0, colour, height);
+        if (shape.Line) Strip(mesh, centre, radius, Line, shape.Dashes, shape.Fill, 0, colour, height, up);
         if (!shape.Dots) return;
         float at = shape.Line ? radius + Apart : radius, round = 2 * Mathf.PI * at;
         int dots = Mathf.Max(12, Mathf.RoundToInt(round / DotStep));
-        Strip(mesh, centre, at, Dot, dots, DotLong * dots / round, shape.Line ? Apart : 0, colour, height);
+        Strip(mesh, centre, at, Dot, dots, DotLong * dots / round, shape.Line ? Apart : 0, colour, height, up);
     }
 
     // One closed line of two rows of points. Both rows lie on its middle: the shader moves them apart.
     static void Strip(RingMesh mesh, Vector3 centre, float radius, float width, int dashes, float fill, float partner, Color colour,
-        Func<float, float, float> height)
+        Func<float, float, float> height, Func<float, float, Vector3> up)
     {
         int pieces = Mathf.Max(64, Mathf.CeilToInt(2 * Mathf.PI * radius / LongestPiece)), first = mesh.Points.Count;
-        Vector3 At(int piece)
+        // On a hill, lift the line straight out of the slope, not straight up: it then clears the ground equally on every side.
+        (Vector3 point, Vector3 up) At(int piece)
         {
             float angle = 2 * Mathf.PI * piece / pieces;
             var point = centre + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * radius;
             point.y = height(point.x, point.z) + Lift;
-            return point;
+            if (up == null) return (point, Vector3.up);
+            var outward = up(point.x, point.z);
+            return (point + (outward - Vector3.up) * Lift, outward);
         }
-        Vector3 before = At(-1), here = At(0);
+        var before = At(-1);
+        var here = At(0);
         for (int i = 0; i <= pieces; i++)
         {
             var next = At(i + 1);
-            var along = (next - before).normalized;
+            var along = (next.point - before.point).normalized;
             foreach (int side in new[] { -1, 1 })
             {
-                mesh.Points.Add(here);
+                mesh.Points.Add(here.point);
+                mesh.Ups.Add(here.up);
                 mesh.Along.Add(new Vector4(along.x, along.y, along.z, side));
                 mesh.Patterns.Add(new Vector4((float)i / pieces * dashes, dashes > 0 ? fill : 1, width / 2, partner));
                 mesh.Colours.Add(colour);

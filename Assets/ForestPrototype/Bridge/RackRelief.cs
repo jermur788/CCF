@@ -7,8 +7,13 @@ internal sealed class RackRelief
 {
     readonly Vector3 corner;
     readonly int columns, rows;
+    // The small bumps and hollows, from the ground's own level. The hills under them are in `land`.
     readonly float[] heights;
     readonly byte[] roots;
+    // The shape of the ground, or null (both) where it is flat. Everything in the walk that asks this class for a
+    // height gets the hill and the small relief together.
+    public readonly RackTerrain Hills;
+    readonly float[] land;
     readonly List<float> across = new();
     readonly List<float> along = new();
     const int Steps = WoodlandFloor.StepsPerMetre;
@@ -21,9 +26,11 @@ internal sealed class RackRelief
     public bool HasRacks => across.Count + along.Count > 0;
 
     // `feet` are the shallow bases that need level ground: where each stands and how far its foot spreads.
+    // Trunks and feet are given from the ground's own level, so their Y does not hold the height of a hill.
     public RackRelief(Transform ground, List<(Vector3 position, float dbh)> trunks, Texture2D relief,
-        List<(Vector3 position, float radius)> feet = null)
+        List<(Vector3 position, float radius)> feet = null, RackTerrain hills = null)
     {
+        Hills = hills;
         corner = ground.position - ground.lossyScale * .5f;
         columns = Mathf.RoundToInt(ground.lossyScale.x * Steps);
         rows = Mathf.RoundToInt(ground.lossyScale.z * Steps);
@@ -64,11 +71,18 @@ internal sealed class RackRelief
 
         foreach (var stem in trunks) Root(stem.position, stem.dbh);
         if (feet != null) Level(feet);
+        if (hills != null)
+        {
+            land = new float[heights.Length];
+            for (int row = 0; row <= rows; row++)
+            for (int col = 0; col <= columns; col++)
+                land[Index(col, row)] = hills.Height(corner.x + col / (float)Steps, corner.z + row / (float)Steps);
+        }
         if (System.Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1")
         {
             float minContact = float.PositiveInfinity;
             foreach (var (position, _) in trunks)
-                minContact = Mathf.Min(minContact, Height(position.x, position.z) - position.y);
+                minContact = Mathf.Min(minContact, Height(position.x, position.z) - Land(position.x, position.z) - position.y);
             Debug.Log(System.FormattableString.Invariant($"CCF_RACK_RELIEF x={string.Join(",", across)} z={string.Join(",", along)} minStemContact={minContact:F4}"));
         }
     }
@@ -96,7 +110,11 @@ internal sealed class RackRelief
     }
 
     int Index(int x, int z) => z * (columns + 1) + x;
-    public float Vertex(int col, int row) => heights[Index(col, row)];
+    public float Vertex(int col, int row) => land == null ? heights[Index(col, row)] : heights[Index(col, row)] + land[Index(col, row)];
+    // The bump or hollow alone, without the hill under it.
+    public float Bump(int col, int row) => heights[Index(col, row)];
+    // The height of the ground the Woodland Map sent. Zero everywhere on flat ground.
+    public float Land(float x, float z) => Hills == null ? 0 : Hills.Height(x, z);
 
     void Root(Vector3 p, float dbh)
     {
@@ -211,10 +229,12 @@ internal sealed class RackRelief
         float dx = lean * (Height(x + span, z) - Height(x - span, z)) / (2 * span);
         float dz = lean * (Height(x, z + span) - Height(x, z - span)) / (2 * span);
         float centre = Height(x, z), drop = 0;
-        for (int ring = 1; ring <= 3; ring++)
-        for (int i = 0; i < 16; i++)
+        // On a hill the triangles bend more sharply against one another, so look closer.
+        int rings = Hills == null ? 3 : 6, spokes = Hills == null ? 16 : 48;
+        for (int ring = 1; ring <= rings; ring++)
+        for (int i = 0; i < spokes; i++)
         {
-            float angle = i * Mathf.PI / 8, r = radius * ring / 3;
+            float angle = i * 2 * Mathf.PI / spokes, r = radius * ring / rings;
             float ox = r * Mathf.Cos(angle), oz = r * Mathf.Sin(angle);
             drop = Mathf.Max(drop, centre + dx * ox + dz * oz - Height(x + ox, z + oz));
         }
@@ -234,6 +254,30 @@ internal sealed class RackRelief
     // mature models. A model with a shallow foot would lose its flare in that,
     // so raise it until only 17 mm is covered. Its ground is already level (Level).
     public float Lift(Vector3 pivot, float burial) => Height(pivot.x, pivot.z) + burial - CoveredM - pivot.y;
+
+    // How a plumb stem stands on a hill, and by how much to raise or lower it. `most` is the steepest slope its roots
+    // can follow (metres per metre, WoodlandSpruce.Root): 0 for a model with a stiff foot. What the roots do not
+    // follow would show their underside on the downhill side, so the stem then goes in until every side of the foot
+    // is covered as deep as on flat ground. `burial` is 0 for the mature models, whose deep roots start at the pivot;
+    // the floor covers that pivot by at least 16 mm (Root).
+    public (Vector2 slope, float lift) Stand(Vector3 pivot, float burial, float radius, float most)
+    {
+        float x = pivot.x, z = pivot.z;
+        var slope = Vector2.ClampMagnitude(new Vector2(Land(x + radius, z) - Land(x - radius, z), Land(x, z + radius) - Land(x, z - radius)) / (2 * radius), most);
+        float lowest = Height(x, z);
+        for (int ring = 1; ring <= 4; ring++)
+        for (int i = 0; i < 24; i++)
+        {
+            float angle = i * Mathf.PI / 12, r = radius * ring / 4, ox = r * Mathf.Cos(angle), oz = r * Mathf.Sin(angle);
+            lowest = Mathf.Min(lowest, Height(x + ox, z + oz) - slope.x * ox - slope.y * oz);
+        }
+        return (slope, burial > 0 ? lowest + burial - CoveredM - pivot.y : Mathf.Min(0, lowest - BurialM - pivot.y));
+    }
+
+    // How far the roots of the mature models with deep roots spread, measured from the models: at most 4.7 stem radii.
+    internal static float FlareRadius(float dbhCm) => 4.7f * dbhCm * .005f;
+    // The steepest slope that roots follow, about 50 degrees. Bent further, a stout trunk would fold over its own foot.
+    internal const float MostRootSlope = 1.2f;
 
     internal static float CellSlope(float sw, float se, float nw, float ne)
     {

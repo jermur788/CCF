@@ -7,20 +7,23 @@ internal readonly struct RackSight
 {
     // Soft shadow edges and the shadow map's own steps reach a little past the plant.
     const float Blur = .5f;
-    // The ground a shadow can still fall on is never lower than this below the lowest part of its plant.
-    const float Drop = 3;
+    // The ground a shadow can still fall on is never lower than this below the lowest part of its plant, on flat
+    // ground. On a hill it can be lower by as much as the whole hill.
+    internal const float Drop = 3;
     static readonly Plane[] planes = new Plane[6];
 
     readonly Vector4 left, right, down, up, near;   // Facing inwards. Nothing drawn here reaches the far plane.
     readonly Vector3 sun;
     readonly bool lit;
+    readonly float drop;
 
-    public RackSight(Camera eye, Light light) : this(eye.projectionMatrix * eye.worldToCameraMatrix,
-        light != null && light.type == LightType.Directional ? light.transform.forward : Vector3.zero) { }
+    public RackSight(Camera eye, Light light, float drop = Drop) : this(eye.projectionMatrix * eye.worldToCameraMatrix,
+        light != null && light.type == LightType.Directional ? light.transform.forward : Vector3.zero, drop) { }
 
     // sun: the way its light travels. Without one every shadow counts as seen.
-    public RackSight(Matrix4x4 view, Vector3 sun)
+    public RackSight(Matrix4x4 view, Vector3 sun, float drop = Drop)
     {
+        this.drop = drop;
         GeometryUtility.CalculateFrustumPlanes(view, planes);
         (left, right, down, up, near) = (Flat(planes[0]), Flat(planes[1]), Flat(planes[2]), Flat(planes[3]), Flat(planes[4]));
         this.sun = sun;
@@ -39,7 +42,7 @@ internal readonly struct RackSight
     public bool SeesShadow(in Vector3 centre, float radius)
     {
         if (!lit) return true;
-        Vector3 end = centre + sun * ((2 * radius + Drop) / -sun.y);
+        Vector3 end = centre + sun * ((2 * radius + drop) / -sun.y);
         radius += Blur;
         return Crosses(left, centre, end, radius) && Crosses(right, centre, end, radius) && Crosses(down, centre, end, radius) &&
             Crosses(up, centre, end, radius) && Crosses(near, centre, end, radius);
