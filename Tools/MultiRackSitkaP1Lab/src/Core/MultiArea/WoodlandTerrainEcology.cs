@@ -123,7 +123,7 @@ internal sealed record ExtractionRackAccess(
             TerrainAccessClass.Good => "Good going",
             TerrainAccessClass.Slow => "Slow going",
             TerrainAccessClass.Difficult => "Difficult going",
-            _ => "Specialist machines needed",
+            _ => "Specialist equipment may be needed",
         };
         string advice = string.Create(CultureInfo.InvariantCulture,
             $"{label} on the hardest part of this extraction rack: up to {strip.SteepestAlongPercent:0} % slope along it and {strip.SteepestAcrossPercent:0} % across it.");
@@ -131,7 +131,7 @@ internal sealed record ExtractionRackAccess(
             advice += string.Create(CultureInfo.InvariantCulture, $" Water gathers on about {strip.GatheringM:0} m of it, where machines sink and rut more easily.");
         advice += extra switch
         {
-            null => " Ordinary machines cannot work all of it, so no extra cost is estimated: it would need a cable, winch or similar system.",
+            null => " Ordinary machines may struggle on part of it, and a cable, winch or similar system may be needed, so no extra cost is estimated.",
             0 => " No extra extraction cost is expected from the ground shape.",
             int percent => string.Create(CultureInfo.InvariantCulture,
                 $" Extraction could cost roughly {percent} % more than on good ground; the Work Plan price does not include this."),

@@ -12,7 +12,10 @@ public enum TerrainAccessClass
     /// <summary>Hard going: expect short trips, extra care and a machine chosen for slopes.</summary>
     Difficult = 2,
 
-    /// <summary>Beyond ordinary machines: cable, winch-assist or another specialist system.</summary>
+    /// <summary>
+    /// Past the [Calibration] limits for ordinary machines: specialist equipment such as a cable or winch may be needed.
+    /// A caution from the ground shape, not proof that an ordinary machine could not do it.
+    /// </summary>
     SpecialistOnly = 3,
 }
 

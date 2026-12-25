@@ -77,6 +77,32 @@ internal static class TerrainEcologyTests
         return new WoodlandTerrainEcology(TerrainElevationGrid.Create(0, 0, 2.5, cols, rows, h));
     }
 
+    // The header a client reads before any height. The expected values are written out here, not taken from the producer.
+    private static void HeaderIs(bool flat, JsonElement grid, string what)
+    {
+        T.Eq("ccf-elevation-grid", grid.GetProperty("contract").GetString()!, what + ": contract");
+        T.Eq(1, grid.GetProperty("version").GetInt32(), what + ": version");
+        T.Eq(flat, grid.GetProperty("isFlat").GetBoolean(), what + ": isFlat");
+    }
+
+    // A client written from spec section 7 alone: refuse an unknown contract or version, obey the flat shortcut, otherwise
+    // interpolate between nodes and use the nearest edge outside the grid.
+    private static double ClientHeight(JsonElement grid, double x, double z)
+    {
+        if (grid.GetProperty("contract").GetString() != "ccf-elevation-grid" || grid.GetProperty("version").GetInt32() != 1)
+            throw new Exception("a client refuses this block");
+        if (grid.GetProperty("isFlat").GetBoolean()) return 0.0;
+        int cols = grid.GetProperty("cols").GetInt32(), rows = grid.GetProperty("rows").GetInt32();
+        double size = grid.GetProperty("cellSizeM").GetDouble();
+        double u = Math.Clamp((x - grid.GetProperty("originXM").GetDouble()) / size, 0, cols - 1);
+        double v = Math.Clamp((z - grid.GetProperty("originZM").GetDouble()) / size, 0, rows - 1);
+        int c = Math.Min((int)u, cols - 2), r = Math.Min((int)v, rows - 2);
+        double fu = u - c, fv = v - r;
+        var heights = grid.GetProperty("heightsM");
+        double Node(int col, int row) => heights[row * cols + col].GetDouble();
+        return (Node(c, r) * (1 - fu) + Node(c + 1, r) * fu) * (1 - fv) + (Node(c, r + 1) * (1 - fu) + Node(c + 1, r + 1) * fu) * fv;
+    }
+
     internal static void Register()
     {
         T.Add("terrain TE-01: a display-only woodland simulates exactly as flat ground for ten stormy years", () =>
@@ -304,6 +330,8 @@ internal static class TerrainEcologyTests
             var steep = Ground(25, 33, (x, z) => z * 0.60).RackAccess(30, 0, 80);
             T.Eq("SpecialistOnly", steep.Class, "beyond ordinary machines");
             T.True(steep.EstimatedExtraExtractionCostPercent is null, "no invented price");
+            T.True(steep.Label.Contains("may be needed", StringComparison.Ordinal) && steep.Advice.Contains("may be needed", StringComparison.Ordinal) &&
+                !steep.Advice.Contains("cannot", StringComparison.Ordinal), "a caution, not a verdict on ordinary machines: " + steep.Advice);
             var wet = Ground(25, 33, (x, z) => Math.Abs(x - 30) * 0.3 + z * 0.01);
             var floor = wet.RackAccess(31.25, 0, 80);
             var side = Ground(25, 33, (x, z) => z * 0.01).RackAccess(31.25, 0, 80);
@@ -312,12 +340,16 @@ internal static class TerrainEcologyTests
 
         T.Add("terrain TE-09: the bridge contract: exact flat shortcut, member names, order, units, size and a client-side rebuild", () =>
         {
-            T.Eq("{\"contract\":\"ccf-elevation-grid\",\"version\":1,\"isFlat\":true}",
-                JsonSerializer.Serialize(TerrainElevationBridge.For(Session(Base).ReadView().Terrain)), "flat shortcut");
+            string flat = JsonSerializer.Serialize(TerrainElevationBridge.For(Session(Base).ReadView().Terrain));
+            T.Eq("{\"contract\":\"ccf-elevation-grid\",\"version\":1,\"isFlat\":true}", flat, "flat shortcut");
+            using var flatJson = JsonDocument.Parse(flat);
+            HeaderIs(true, flatJson.RootElement, "flat ground");
+            T.Eq(0.0, ClientHeight(flatJson.RootElement, 30, 40), "flat ground is 0 m to a client");
 
             var surface = Session(OnGround(TerrainPreset.RollingHills)).ReadView().Terrain!;
             using var json = JsonDocument.Parse(JsonSerializer.Serialize(TerrainElevationBridge.For(surface)));
             var root = json.RootElement;
+            HeaderIs(false, root, "rolling hills");
             T.Eq("contract,version,isFlat,originXM,originZM,cellSizeM,cols,rows,heightsM",
                 string.Join(",", root.EnumerateObject().Select(p => p.Name)), "members in order");
             int cols = root.GetProperty("cols").GetInt32(), rows = root.GetProperty("rows").GetInt32();
@@ -333,11 +365,7 @@ internal static class TerrainEcologyTests
             // What a Unity client does: rebuild any height from the payload alone, within a millimetre of the engine.
             foreach (var tree in Session(Base).ReadView().Areas.SelectMany(a => a.Trees))
             {
-                double u = Math.Clamp((tree.XM - x0) / size, 0, cols - 1), v = Math.Clamp((tree.ZM - z0) / size, 0, rows - 1);
-                int c = Math.Min((int)u, cols - 2), r = Math.Min((int)v, rows - 2);
-                double fu = u - c, fv = v - r;
-                double y = (h[r * cols + c] * (1 - fu) + h[r * cols + c + 1] * fu) * (1 - fv) +
-                    (h[(r + 1) * cols + c] * (1 - fu) + h[(r + 1) * cols + c + 1] * fu) * fv;
+                double y = ClientHeight(root, tree.XM, tree.ZM);
                 T.True(Math.Abs(y - surface.SampleM(tree.XM, tree.ZM)) <= 0.0011, "rebuilt height at " + tree.TreeId);
             }
 

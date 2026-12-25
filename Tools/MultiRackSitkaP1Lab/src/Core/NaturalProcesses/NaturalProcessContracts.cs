@@ -240,7 +240,9 @@ public sealed record StormRequest(
 
     /// <summary>
     /// True only for a woodland with terrain ecology: each tree may then carry a bounded site hazard from the ground's exposure.
-    /// It changes no draw: occurrence, severity, direction and every per-tree roll stay exactly the same.
+    /// When false, every site hazard must be exactly 1; such a request is valid and is the ordinary StormModel 1 case.
+    /// Unchanged by terrain: whether a storm comes, its severity and direction, and, for the same trees, every draw and its order.
+    /// Changed by terrain: each tree's own chance of failing in a storm that does come. D-050 has not been amended for this.
     /// </summary>
     public bool TerrainSiteHazard { get; init; }
 }
