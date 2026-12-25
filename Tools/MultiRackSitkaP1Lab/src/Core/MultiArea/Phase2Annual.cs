@@ -50,14 +50,24 @@ internal static class Phase2Annual
     /// <paramref name="moisture"/> is null (or neutral) on every woodland without a site-moisture class, and the step is then
     /// unchanged. A non-neutral field scales each species' requested natural establishment by its moisture establishment
     /// modifier at the cell centre (SPEC-multi-2d-scots-pine-moisture-V1 Part 2). Scots pine adults are never Sitka seed sources.
+    /// <paramref name="terrain"/> is null on flat and display-only ground; otherwise each cell's canopy light is adjusted for
+    /// the way its slope faces before undergrowth, seedlings and planted saplings read it.
     /// </remarks>
     public static Phase2AnnualResult Step(MultiAreaStage5State start5, MultiAreaPhase2State start2, IReadOnlyList<Stage5AreaInput> areas,
         int yearAfter, IReadOnlyList<Phase2DensityRecord> density, SiteMoistureField? moisture = null,
-        ForestMakerRecipe? recipe = null, int woodlandSeed = 0)
+        ForestMakerRecipe? recipe = null, int woodlandSeed = 0, WoodlandTerrainEcology? terrain = null)
     {
         var inputs = InStateOrder(start5, areas);
-        return Step(start5, start2, inputs, yearAfter, density, ModelLight(inputs, start5.Options.GridCellM), moisture, recipe, woodlandSeed);
+        var light = ModelLight(inputs, start5.Options.GridCellM);
+        if (terrain is not null) light = SlopeLight(light, terrain);
+        return Step(start5, start2, inputs, yearAfter, density, light, moisture, recipe, woodlandSeed);
     }
+
+    private static IReadOnlyDictionary<string, IReadOnlyList<CanopyLightCell>> SlopeLight(
+        IReadOnlyDictionary<string, IReadOnlyList<CanopyLightCell>> canopyLight, WoodlandTerrainEcology terrain) =>
+        canopyLight.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<CanopyLightCell>)pair.Value
+            .Select(cell => cell with { LightIndex = terrain.GroundLightAt(cell.LightIndex, cell.CentreXM, cell.CentreZM) }).ToArray(),
+            StringComparer.Ordinal);
 
     /// <summary>The same year with the light field given (tests use it to build controlled light).</summary>
     public static Phase2AnnualResult Step(MultiAreaStage5State start5, MultiAreaPhase2State start2, IReadOnlyList<Stage5AreaInput> areas,

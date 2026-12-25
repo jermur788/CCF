@@ -95,18 +95,26 @@ internal sealed record SiteMoistureSetting(SiteMoistureMode Mode, SiteMoistureCl
 /// <summary>
 /// The site-moisture field of one woodland: its setting plus the stand bounds the two-zone map splits on. Pure and immutable;
 /// it answers the class and the separate establishment and growth modifiers at any point inside the stand.
+/// <para>
+/// With terrain ecology the chosen class is the starting point and the ground moves it by at most one step, 2.5 m cell by
+/// cell (<see cref="WoodlandTerrainEcology.MoistureAt"/>). Each cell has one class, read at its centre, so the cells the map
+/// draws, the areas and the growth of a tree always agree. Without terrain ecology, or on a neutral site, nothing changes.
+/// </para>
 /// </summary>
 internal sealed class SiteMoistureField
 {
     private readonly DryRidgeAndMoistSlopeMap? map;
     private readonly WetValleyAndSlopeMap? valley;
     private readonly double? quarterBoundaryX;
+    private readonly WoodlandTerrainEcology? terrain;
 
-    public SiteMoistureField(SiteMoistureSetting setting, StandBounds bounds, CustomMoistureField? custom = null)
+    public SiteMoistureField(SiteMoistureSetting setting, StandBounds bounds, CustomMoistureField? custom = null,
+        WoodlandTerrainEcology? terrain = null)
     {
         Setting = setting.RequireValid();
         Bounds = bounds;
         Custom = custom;
+        this.terrain = setting.IsNeutral ? null : terrain;
         quarterBoundaryX = setting.Mode == SiteMoistureMode.DryRidgeQuarterMoistSlope ? DryRidgeQuarterBoundaryX(bounds) : null;
         map = setting.Mode == SiteMoistureMode.DryRidgeMoistSlope ? SiteMoistureEngine.CreateDryRidgeAndMoistSlope(bounds) : null;
         valley = setting.Mode == SiteMoistureMode.WetValleyAndSlope
@@ -122,17 +130,66 @@ internal sealed class SiteMoistureField
     public CustomMoistureField? Custom { get; }
     public bool IsNeutral => Setting.IsNeutral;
 
+    /// <summary>True when the ground shape shifts the chosen classes of this field.</summary>
+    public bool IsShapedByTerrain => terrain is not null;
+
     /// <summary>
     /// The dry/moist boundary of the Scenario 2 quarter split: the first 25 % of the stand width (15 m on the 60 m stand).
     /// The boundary line itself belongs to FreshMoistMineral, the same rule as the Part 1 midpoint map.
     /// </summary>
     public static double DryRidgeQuarterBoundaryX(StandBounds bounds) => bounds.MinX + (bounds.MaxX - bounds.MinX) / 4.0;
 
-    /// <summary>The class at a point (map coordinates x east, z south). Points on the closed bounds belong to the stand.</summary>
+    /// <summary>The class at a point (x east, z north). Points on the closed bounds belong to the stand.</summary>
     public SiteMoistureClass At(double xM, double zM)
     {
         if (Setting.Mode == SiteMoistureMode.CustomGrid)
-            return Custom!.At(xM, zM);
+            return Custom!.At(xM, zM, terrain);
+        if (terrain is null) return ChosenAt(xM, zM);
+        return ShapedClassOf(terrain.Analysis.CellAt(xM, zM));
+    }
+
+    /// <summary>
+    /// The 2.5 m class cells whose centres lie in one lane: the custom builder's grid, or the terrain's cells when the ground
+    /// shapes this field; null for every other woodland (its class or two-zone layout says it all).
+    /// </summary>
+    public IReadOnlyList<MultiAreaMoistureCell>? CellsForLane(int laneIndex, IReadOnlyList<MultiAreaVertex> lanePolygon)
+    {
+        if (Custom is not null) return Custom.CellsForLane(laneIndex, Setting.Mode == SiteMoistureMode.CustomGrid ? terrain : null);
+        if (terrain is null) return null;
+        var analysis = terrain.Analysis;
+        var cells = new List<MultiAreaMoistureCell>();
+        for (int cell = 0; cell < analysis.Count; cell++)
+        {
+            double x = analysis.CentreX(cell), z = analysis.CentreZ(cell);
+            if (!ContainsPoint(lanePolygon, x, z)) continue;
+            cells.Add(new MultiAreaMoistureCell(x - terrain.CellSizeM / 2.0, z - terrain.CellSizeM / 2.0, terrain.CellSizeM,
+                ShapedClassOf(cell).ToString(), cell % analysis.Cols, cell / analysis.Cols));
+        }
+        return cells.AsReadOnly();
+    }
+
+    private SiteMoistureClass ShapedClassOf(int terrainCell)
+    {
+        double x = terrain!.Analysis.CentreX(terrainCell), z = terrain.Analysis.CentreZ(terrainCell);
+        return terrain.MoistureAt(ChosenAt(x, z), x, z);
+    }
+
+    // Even-odd crossing test; a point on a shared border belongs to the polygon on its east or north side only.
+    private static bool ContainsPoint(IReadOnlyList<MultiAreaVertex> polygon, double x, double z)
+    {
+        bool inside = false;
+        for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)
+        {
+            var a = polygon[i];
+            var b = polygon[j];
+            if (a.ZM > z != b.ZM > z && x < (b.XM - a.XM) * (z - a.ZM) / (b.ZM - a.ZM) + a.XM) inside = !inside;
+        }
+        return inside;
+    }
+
+    /// <summary>The class the player or preset chose at a point, before any effect of the ground shape.</summary>
+    private SiteMoistureClass ChosenAt(double xM, double zM)
+    {
         if (quarterBoundaryX is double quarter)
             return Math.Clamp(xM, Bounds.MinX, Bounds.MaxX) < quarter
                 ? SiteMoistureClass.DryFreeDraining
@@ -157,7 +214,8 @@ internal sealed class SiteMoistureField
     public IReadOnlyList<MoistureArea> ZoneAreas()
     {
         if (Setting.Mode == SiteMoistureMode.CustomGrid)
-            return Custom!.ZoneAreas();
+            return Custom!.ZoneAreas(terrain);
+        if (terrain is not null) return ShapedZoneAreas();
         decimal width = (decimal)(Bounds.MaxX - Bounds.MinX), length = (decimal)(Bounds.MaxY - Bounds.MinY);
         if (quarterBoundaryX is double quarter)
         {
@@ -186,6 +244,23 @@ internal sealed class SiteMoistureField
             new MoistureArea(SiteMoistureClass.DryFreeDraining, dryWidth * length),
             new MoistureArea(SiteMoistureClass.FreshMoistMineral, (width - dryWidth) * length),
         });
+    }
+
+    // The terrain cells inside the stand bounds; a cell the north or east edge cuts counts only its inner part.
+    private IReadOnlyList<MoistureArea> ShapedZoneAreas()
+    {
+        var areas = new SortedDictionary<SiteMoistureClass, decimal>();
+        double half = terrain!.CellSizeM / 2.0;
+        for (int cell = 0; cell < terrain.Analysis.Count; cell++)
+        {
+            double x = terrain.Analysis.CentreX(cell), z = terrain.Analysis.CentreZ(cell);
+            double width = Math.Min(x + half, Bounds.MaxX) - Math.Max(x - half, Bounds.MinX);
+            double length = Math.Min(z + half, Bounds.MaxY) - Math.Max(z - half, Bounds.MinY);
+            if (width <= 0.0 || length <= 0.0) continue;
+            var moisture = ShapedClassOf(cell);
+            areas[moisture] = areas.GetValueOrDefault(moisture) + (decimal)width * (decimal)length;
+        }
+        return Array.AsReadOnly(areas.Select(pair => new MoistureArea(pair.Key, pair.Value)).ToArray());
     }
 
     /// <summary>Stand bounds of the union of area polygons.</summary>
@@ -229,12 +304,21 @@ internal sealed class CustomMoistureField
 
     public int CautionCellCount => grid.CautionCellCount;
 
-    public SiteMoistureClass At(double xM, double zM) =>
-        grid.TryClassAtPoint(new PlanPoint(xM - shiftX, zM - shiftZ), out SiteMoistureClass moisture)
-            ? moisture
+    /// <summary>The class at a point. With terrain the painted cell's class is shifted by the ground at that cell's centre.</summary>
+    public SiteMoistureClass At(double xM, double zM, WoodlandTerrainEcology? terrain = null) =>
+        grid.TryCellIndexAt(new PlanPoint(xM - shiftX, zM - shiftZ), out int cellX, out int cellZ) && grid.IsActive(cellX, cellZ)
+            ? ClassOf(cellX, cellZ, terrain)
             : SiteMoistureClass.NeutralLegacy;
 
-    public IReadOnlyList<MoistureArea> ZoneAreas()
+    private SiteMoistureClass ClassOf(int cellX, int cellZ, WoodlandTerrainEcology? terrain)
+    {
+        SiteMoistureClass painted = grid.ClassAt(cellX, cellZ);
+        if (terrain is null) return painted;
+        PlanPoint centre = grid.CellCentre(cellX, cellZ);
+        return terrain.MoistureAt(painted, centre.X + shiftX, centre.Z + shiftZ);
+    }
+
+    public IReadOnlyList<MoistureArea> ZoneAreas(WoodlandTerrainEcology? terrain = null)
     {
         var areas = new Dictionary<SiteMoistureClass, decimal>();
         for (int cellZ = 0; cellZ < grid.Rows; cellZ++)
@@ -242,7 +326,7 @@ internal sealed class CustomMoistureField
             for (int cellX = 0; cellX < grid.Columns; cellX++)
             {
                 if (!grid.IsActive(cellX, cellZ)) continue;
-                SiteMoistureClass moisture = grid.ClassAt(cellX, cellZ);
+                SiteMoistureClass moisture = ClassOf(cellX, cellZ, terrain);
                 areas.TryGetValue(moisture, out decimal current);
                 areas[moisture] = current + (decimal)(MoistureGrid.CellSizeM * MoistureGrid.CellSizeM);
             }
@@ -252,7 +336,7 @@ internal sealed class CustomMoistureField
     }
 
     /// <summary>Cells of one lane, in engine metres. The renderer draws the cell rectangle verbatim.</summary>
-    public IReadOnlyList<MultiAreaMoistureCell> CellsForLane(int laneIndex)
+    public IReadOnlyList<MultiAreaMoistureCell> CellsForLane(int laneIndex, WoodlandTerrainEcology? terrain = null)
     {
         var cells = new List<MultiAreaMoistureCell>();
         for (int cellZ = 0; cellZ < grid.Rows; cellZ++)
@@ -266,7 +350,7 @@ internal sealed class CustomMoistureField
                     grid.OriginX + cellX * MoistureGrid.CellSizeM + shiftX,
                     grid.OriginZ + cellZ * MoistureGrid.CellSizeM + shiftZ,
                     MoistureGrid.CellSizeM,
-                    grid.ClassAt(cellX, cellZ).ToString(),
+                    ClassOf(cellX, cellZ, terrain).ToString(),
                     cellX,
                     cellZ));
             }
@@ -322,6 +406,17 @@ internal static class SiteMoistureLabels
         SiteMoistureMode.DryRidgeQuarterMoistSlope => DryRidgeQuarterTwoZoneLabel,
         _ => ClassLabel(setting.WholeClass),
     };
+
+    /// <summary>The field-aware label: it adds that the ground shape shifts the chosen moisture, when it does.</summary>
+    public static string WholeStandLabel(SiteMoistureField field) =>
+        WholeStandLabel(field.Setting) + (field.IsShapedByTerrain ? ", shaped by the ground" : "");
+
+    /// <summary>The evidence note, with the terrain rule added when the ground shapes the field.</summary>
+    public static string EvidenceFor(SiteMoistureField field) => field.IsShapedByTerrain ? Evidence + TerrainEvidence : Evidence;
+
+    private const string TerrainEvidence =
+        " The ground shape moves the chosen class by at most one step, drier on high ground and moister in hollows; its limits are " +
+        "[Calibration] values, and it knows nothing of soil, ditches or land outside this woodland.";
 
     /// <summary>True when any part of the woodland is stagnant poor bog (carried from the Part 1 table, never computed in JS).</summary>
     public static bool HabitatCaution(SiteMoistureSetting setting) =>

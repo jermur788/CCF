@@ -484,6 +484,7 @@ MultiCycleSkipTests.Register();
 RngSaltsTests.Register();
 ForestMakerTests.Register();
 TerrainWoodlandTests.Register();
+TerrainEcologyTests.Register();
 ScotsPinePart2Tests.Register();
 BirchAlderPart2Tests.Register();
 JayWindstormsPart2Tests.Register();
@@ -514,6 +515,7 @@ HabitatCandidateBarTests.Register();
 int result = args is ["--habitat-bar-report", ..] ? HabitatCandidateBarReport.Run(args.Length > 1 ? args[1] : null) :
     args is ["--habitat-bar"] ? T.RunAll(name => name.StartsWith("Habitat bar", StringComparison.Ordinal)) :
     args is ["--stand"] ? T.RunAll(name => name.StartsWith("Stand v2", StringComparison.Ordinal)) :
+    args is ["--terrain"] ? T.RunAll(name => name.StartsWith("terrain ", StringComparison.Ordinal)) :
     args is ["--builder-seat-fuzz", ..] ? BuilderSeatFuzz.Run(args.Length > 1 ? int.Parse(args[1]) : 500, args.Length > 2 ? int.Parse(args[2]) : 0) :
     args is ["--builder-audit"] ? T.RunAll(name => name.StartsWith("Builder ", StringComparison.Ordinal)) :
     args is ["--quick-mark"]

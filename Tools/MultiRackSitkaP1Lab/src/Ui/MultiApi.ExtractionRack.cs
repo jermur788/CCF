@@ -183,7 +183,7 @@ internal sealed partial class PlayerApi
             bool allowed = cut.Quote.IsEligible;
             string? code = allowed ? null : quote.UpfrontCashBlocked ? "EconomyInsufficientCash" : cut.Quote.Issues.FirstOrDefault()?.Code;
             return new MultiExtractionRackCandidateDto(centre, centre - half, centre + half, 0, g.LengthM, g.WidthM, section.Index,
-                allowed, code, allowed ? null : quote.UpfrontCashVerdict, null, nearest, advice, ids, summary);
+                allowed, code, allowed ? null : quote.UpfrontCashVerdict, null, nearest, advice, ids, summary, cut.Access);
         }
         catch (P1Refusal refusal)
         {
@@ -289,7 +289,9 @@ internal sealed partial class PlayerApi
         IReadOnlyList<MultiExtractionRackTreeDto>? BlockingTrees,
         double? NearestRackSpacingM, string? SpacingAdvice,
         IReadOnlyList<MultiExtractionRackTreeDto>? Trees,
-        MultiExtractionRackQuoteDto? Quote);
+        MultiExtractionRackQuoteDto? Quote,
+        // Core's terrain access advice, verbatim; omitted on flat and display-only ground, so those bytes are unchanged.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExtractionRackAccess? Access = null);
 
     private sealed record MultiExtractionRackTreeDto(string AreaId, string TreeId);
 

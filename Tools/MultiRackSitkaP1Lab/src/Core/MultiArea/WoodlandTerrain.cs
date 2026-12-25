@@ -3,26 +3,57 @@ using SitkaP1.Core.Terrain;
 namespace SitkaP1.Core;
 
 /// <summary>
-/// The ground shape a Forest Maker woodland was created with: one of the terrain module's gameplay presets and the seed
-/// that shaped it. Saved in the Save v3 <c>terrain</c> block only when it is not Flat, so every flat woodland's save is
-/// byte-identical to one written before terrain existed.
-/// <para>
-/// PRESENTATION ONLY. These are made-up gameplay shapes. They change how the ground looks (and its contour lines) and
-/// nothing else: growth, light, competition, moisture, wind, mortality, money and every save field other than this one
-/// are exactly as on flat ground. The recipe hash and generated stand do not include it.
-/// </para>
-/// This file and <c>src/Ui/MultiApi.Terrain.cs</c> are the only files outside <c>src/Core/Terrain</c> that use the terrain
-/// module directly (terrain test H-03 holds that allow-list).
+/// What the ground shape does to the simulation. The version is part of the woodland's terrain choice and is saved with it,
+/// so a woodland keeps the rules it was started with for life.
 /// </summary>
-internal sealed record WoodlandTerrainChoice(TerrainPreset Preset, int Seed)
+internal enum TerrainEcologyVersion
+{
+    /// <summary>The first terrain release: the ground changes only how the map looks. Every terrain block v1 save is this, forever.</summary>
+    DisplayOnly = 0,
+
+    /// <summary>The ground shape shifts moisture, exposure, ground light and rack access (<see cref="WoodlandTerrainEcology"/>).</summary>
+    V1 = 1,
+}
+
+/// <summary>
+/// The ground shape a Forest Maker woodland was created with: one of the terrain module's gameplay presets, the seed that
+/// shaped it and the <see cref="TerrainEcologyVersion"/> it runs under. Saved in the Save v3 <c>terrain</c> block only when
+/// it is not Flat, so every flat woodland's save is byte-identical to one written before terrain existed.
+/// <para>
+/// These are made-up gameplay shapes. A flat woodland and a <see cref="TerrainEcologyVersion.DisplayOnly"/> woodland run
+/// exactly as on flat ground. The recipe hash and the generated starting stand never include the terrain.
+/// </para>
+/// This file, <c>WoodlandTerrainEcology.cs</c> and <c>src/Ui/MultiApi.Terrain.cs</c> are the only files outside
+/// <c>src/Core/Terrain</c> that use the terrain module directly (terrain test H-03 holds that allow-list).
+/// </summary>
+internal sealed record WoodlandTerrainChoice(TerrainPreset Preset, int Seed,
+    TerrainEcologyVersion Ecology = TerrainEcologyVersion.DisplayOnly)
 {
     internal const int MinSeed = 1;
     internal const int MaxSeed = int.MaxValue;
 
-    /// <summary>Shown beside the selector and in the handoff: what terrain does and does not do.</summary>
-    internal const string Note =
+    /// <summary>The rules every new hilly woodland starts with.</summary>
+    internal const TerrainEcologyVersion NewWoodlandEcology = TerrainEcologyVersion.V1;
+
+    /// <summary>What the ground does in a display-only woodland (terrain block v1).</summary>
+    internal const string DisplayOnlyNote =
         "Made-up gameplay ground shapes, not surveyed land. They change only how the ground looks: tree growth, light, " +
         "soil moisture, wind and costs are exactly the same as on flat ground.";
+
+    /// <summary>What the ground does in a woodland with terrain ecology V1.</summary>
+    internal const string EcologyV1Note =
+        "Made-up gameplay ground shapes, not surveyed land. Hilly ground changes the woodland: high ground drains drier and " +
+        "hollows gather moisture (only where a soil moisture is chosen), exposed ground slows growth and adds storm risk when " +
+        "storms are on, slopes facing the midday sun get more light for seedlings and undergrowth, and steep or wet ground " +
+        "makes extraction racks harder to work. Work Plan prices do not change with the ground.";
+
+    /// <summary>The truthful note for one rule version, shown beside the selector and with the map's terrain.</summary>
+    internal static string NoteFor(TerrainEcologyVersion ecology) => ecology switch
+    {
+        TerrainEcologyVersion.DisplayOnly => DisplayOnlyNote,
+        TerrainEcologyVersion.V1 => EcologyV1Note,
+        _ => throw new P1Refusal("TerrainInvalid", "unknown terrain rules"),
+    };
 
     internal bool IsFlat => Preset == TerrainPreset.Flat;
 
@@ -66,7 +97,7 @@ internal sealed record WoodlandTerrainChoice(TerrainPreset Preset, int Seed)
     {
         var preset = ParsePreset(wire);
         if (preset == TerrainPreset.Flat) return null;
-        return new WoodlandTerrainChoice(preset, Math.Max(MinSeed, recipeSeed)).RequireValid();
+        return new WoodlandTerrainChoice(preset, Math.Max(MinSeed, recipeSeed), NewWoodlandEcology).RequireValid();
     }
 
     internal WoodlandTerrainChoice RequireValid()
@@ -75,6 +106,8 @@ internal sealed record WoodlandTerrainChoice(TerrainPreset Preset, int Seed)
             throw new P1Refusal("TerrainInvalid", "a stored terrain must be one of the hilly shapes");
         if (Seed < MinSeed)
             throw new P1Refusal("TerrainInvalid", "terrain seed must be a positive whole number");
+        if (!Enum.IsDefined(Ecology))
+            throw new P1Refusal("TerrainInvalid", "unknown terrain rules");
         return this;
     }
 }
@@ -93,11 +126,16 @@ internal sealed class WoodlandTerrainSurface
         Choice = choice;
         Grid = grid;
         Display = display;
+        Ecology = choice.Ecology == TerrainEcologyVersion.DisplayOnly ? null : new WoodlandTerrainEcology(grid);
     }
 
     internal WoodlandTerrainChoice Choice { get; }
     internal TerrainElevationGrid Grid { get; }
     internal TerrainDisplaySet Display { get; }
+
+    /// <summary>What this ground does to the simulation, or null when it is display-only.</summary>
+    internal WoodlandTerrainEcology? Ecology { get; }
+
     internal string Label => WoodlandTerrainChoice.LabelOf(Choice.Preset);
 
     /// <summary>
@@ -116,6 +154,7 @@ internal sealed class WoodlandTerrainSurface
     {
         if (choice is null || choice.IsFlat) return null;
         ArgumentNullException.ThrowIfNull(rackOutlines);
+        choice.RequireValid();
         var outlines = rackOutlines.Where(p => p is not null && p.Count >= 3).ToArray();
         if (outlines.Length == 0) return null;
         double minX = outlines.SelectMany(p => p).Min(v => v.XM), maxX = outlines.SelectMany(p => p).Max(v => v.XM);

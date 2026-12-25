@@ -110,7 +110,13 @@ internal static class ScotsPineReadouts
         foreach (var zone in field.ZoneAreas())
         {
             double minX = b.MinX, maxX = b.MaxX, minZ = b.MinY, maxZ = b.MaxY;
-            if (setting.Mode == SiteMoistureMode.DryRidgeMoistSlope)
+            if (field.IsShapedByTerrain)
+            {
+                // The ground scatters each class over 2.5 m cells, so no rectangle is true. An empty one draws nothing; the
+                // lanes' moisture cells carry the real layout and AreaM2 the real area.
+                (maxX, maxZ) = (minX, minZ);
+            }
+            else if (setting.Mode == SiteMoistureMode.DryRidgeMoistSlope)
             {
                 double mid = SiteMoistureEngine.CreateDryRidgeAndMoistSlope(b).MidpointX;
                 if (zone.Moisture == SiteMoistureClass.DryFreeDraining) maxX = mid; else minX = mid;
@@ -140,9 +146,9 @@ internal static class ScotsPineReadouts
             }
         bool caution = SiteMoistureLabels.HabitatCaution(field);
         return new SiteMoistureView(SiteMoistureSetting.ModeWire(setting.Mode), setting.WholeClass.ToString(),
-            SiteMoistureLabels.WholeStandLabel(setting), setting.IsNeutral, caution, caution ? SiteMoistureLabels.HabitatCautionText : null,
+            SiteMoistureLabels.WholeStandLabel(field), setting.IsNeutral, caution, caution ? SiteMoistureLabels.HabitatCautionText : null,
             SiteMoistureEngine.SelectDominant(field.ZoneAreas()).Moisture.ToString(), zones.AsReadOnly(), modifiers.AsReadOnly(),
-            SiteMoistureLabels.Evidence);
+            SiteMoistureLabels.EvidenceFor(field));
     }
 
     public static MultiAreaScotsPineView Build(MultiAreaRoot root, SiteMoistureField field, ulong woodlandSeed)
@@ -213,7 +219,7 @@ internal static class ScotsPineReadouts
         return new ScotsPineTreeView(tree.TreeId, areaId, species, moisture.ToString(), SiteMoistureLabels.ClassLabel(moisture),
             cell.Response.EstablishmentMultiplier, cell.Response.GrowthMultiplier, moisture == SiteMoistureClass.NeutralLegacy,
             SpeciesMoistureTable.HabitatProtectionCaution(moisture), isPine, inDomain, potential, adjusted, note, lifts, pruned, next, tight,
-            sortment, price, volume, tonnes, value, reason, isPine ? ScotsPineLive.Evidence : SiteMoistureLabels.Evidence)
+            sortment, price, volume, tonnes, value, reason, isPine ? ScotsPineLive.Evidence : SiteMoistureLabels.EvidenceFor(field))
         { LateLifeContinuation = lateLife };
     }
 }

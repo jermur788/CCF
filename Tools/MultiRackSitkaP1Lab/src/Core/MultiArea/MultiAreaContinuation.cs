@@ -450,7 +450,7 @@ internal sealed partial class MultiAreaContinuation
 
     /// <summary>The shared site field, with an implicit neutral site for woodlands that never chose a class.</summary>
     private SiteMoistureField SiteFieldOf(MultiAreaRoot at) =>
-        new(at.SiteMoisture ?? SiteMoistureSetting.Neutral, siteBounds, customMoistureField);
+        new(at.SiteMoisture ?? SiteMoistureSetting.Neutral, siteBounds, customMoistureField, TerrainFor(at)?.Ecology);
 
     /// <summary>The site-moisture field of the committed root (neutral when the woodland never chose one). Read-only.</summary>
     internal SiteMoistureField ReadSiteMoisture()
@@ -767,7 +767,7 @@ internal sealed partial class MultiAreaContinuation
             var stage5 = current.Stage5!;
             var light = stage5.Options.GridCellM == canopy.Metadata.GridCellM
                 ? canopy.Areas.SelectMany(area => area.Light.Cells) : null;
-            var trees = WindstormStep.BuildContexts(stage5, inputs, natural.RecentOpenings, light);
+            var trees = WindstormStep.BuildContexts(stage5, inputs, natural.RecentOpenings, light, TerrainFor(current)?.Ecology);
             var bands = NaturalProcesses.StormAdapter.ExposureBands(trees).ToLookup(tree => tree.Band);
             exposure = new WindExposureSummary(bands[NaturalProcesses.StormExposureBand.Stable].Count(),
                 bands[NaturalProcesses.StormExposureBand.Watch].Count(), bands[NaturalProcesses.StormExposureBand.Exposed].Count());
@@ -849,7 +849,7 @@ internal sealed partial class MultiAreaContinuation
             var areaSpecs = areas.Select(info => new AnnualAreaSpec(info.AreaId, info.Seed, info.AreaHa)).ToArray();
             var progress = new YearInProgress(root, hasWork, crownModel, stage4Options, areaSpecs, Stage5Inputs, afterArea,
                 root.SiteMoisture is not null || root.ScotsPine is not null || root.BirchAlder is not null ? SiteFieldOf(root) : null,
-                woodlandSeed, senescenceModel);
+                woodlandSeed, senescenceModel, TerrainFor(root)?.Ecology);
             foreach (var step in AnnualPipeline.Steps)
                 step.Run(progress);
 
@@ -1508,6 +1508,7 @@ internal sealed partial class MultiAreaContinuation
     private MultiAreaSessionView ViewOf(MultiAreaRoot current)
     {
         var areaViews = new MultiAreaAreaView[current.Areas.Count];
+        var site = SiteFieldOf(current);
         for (int i = 0; i < current.Areas.Count; i++)
         {
             var info = areas[i];
@@ -1517,7 +1518,7 @@ internal sealed partial class MultiAreaContinuation
                 info.AreaHa, info.AreaM2Exact, SimpleLanePolygon.CopyOf(info.Polygon), info.Extent, trees,
                 WorkRules.Summarize(trees, info.AreaHa), Array.AsReadOnly(state.CropTreeIds.ToArray()))
             {
-                MoistureCells = customMoistureField?.CellsForLane(i),
+                MoistureCells = site.CellsForLane(i, info.Polygon),
                 HabitatTreeIds = Array.AsReadOnly(current.Records.HabitatOf(info.AreaId).ToArray()),
             };
         }

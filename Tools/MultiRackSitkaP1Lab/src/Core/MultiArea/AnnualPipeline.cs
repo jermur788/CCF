@@ -34,16 +34,19 @@ internal sealed class YearInProgress
         Action<string>? afterArea,
         SiteMoistureField? siteMoisture = null,
         ulong woodlandSeed = 0,
-        SenescenceModelVersion senescenceModel = SenescenceModelVersion.Disabled)
+        SenescenceModelVersion senescenceModel = SenescenceModelVersion.Disabled,
+        WoodlandTerrainEcology? terrainEcology = null)
     {
         Start = start;
+        TerrainEcology = terrainEcology;
         WorkingAreas = start.Areas;
         JayWindstorms = start.JayWindstorms;
         WoodlandSeed = woodlandSeed;
         SenescenceModel = senescenceModel;
         HasWork = hasWork;
         CrownModel = crownModel;
-        Stage4Options = stage4Options;
+        // Terrain ecology only: wind exposure is a site factor on adult growth. Without it the options object is the same one.
+        Stage4Options = terrainEcology is not null && stage4Options is not null ? terrainEcology.WithExposure(stage4Options) : stage4Options;
         Areas = areas;
         BuildStage5Inputs = buildStage5Inputs;
         AfterArea = afterArea;
@@ -91,6 +94,9 @@ internal sealed class YearInProgress
     internal CrownModelVersion CrownModel { get; }
     internal SenescenceModelVersion SenescenceModel { get; }
     internal Stage4Options? Stage4Options { get; }
+
+    /// <summary>What the ground shape does this year, or null on flat and display-only woodlands (every step is then unchanged).</summary>
+    internal WoodlandTerrainEcology? TerrainEcology { get; }
     internal IReadOnlyList<AnnualAreaSpec> Areas { get; }
     internal Func<IReadOnlyList<IReadOnlyList<AnnualTree>>, Stage5AreaInput[]> BuildStage5Inputs { get; }
     internal Action<string>? AfterArea { get; }
@@ -554,7 +560,7 @@ internal sealed class RegenerationStep : IAnnualStep
             var stepped = Phase2Annual.Step(phase2Stage5, phase2Start,
                 progress.BuildStage5Inputs(nextAreas.Select(area => area.State.Trees).ToArray()),
                 checked(year + 1), progress.Density, progress.SiteMoisture,
-                start.GenesisRecipe?.Recipe, unchecked((int)progress.WoodlandSeed));
+                start.GenesisRecipe?.Recipe, unchecked((int)progress.WoodlandSeed), progress.TerrainEcology);
             if (stepped.JayMast is { } mast && progress.JayWindstorms is { } natural)
                 progress.JayWindstorms = natural with { JayMastYears = Array.AsReadOnly(natural.JayMastYears.Append(mast).ToArray()) };
             MergePromoted(nextAreas, stepped.PromotedTrees, year);
