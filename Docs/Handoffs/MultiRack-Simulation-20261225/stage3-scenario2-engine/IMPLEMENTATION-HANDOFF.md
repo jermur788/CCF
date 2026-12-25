@@ -2,7 +2,7 @@
 
 - Base: `ae318617e37c510c8d6b843a8d929e0476cabfce` (tip of `integration/2d-sim`)
 - Branch: `feat/multi-2d-scenario2-sloped-engine-20261225`
-- Tested code commit: `efa884201f91b45480622a1d8b503cab53769441`
+- Tested code commit: `efa884201f91b45480622a1d8b503cab53769441`; after Repair 1: `fb044f107e27222f1c024838aa9d9f66e5b66610`
 - Scope: .NET engine and API only. No browser code; Stage 4 does the screen.
 
 ## What the player gets
@@ -210,3 +210,90 @@ Each deliberate break below was made alone and then undone. All 13 were caught (
   package was added.
 - With storms on, nothing happens before year 33. If storms should matter sooner, the scenario needs another seed, which would also
   change its stand.
+
+## Repair 1: saves that mix records from different moments
+
+The review found that a version 2 save still loaded after one of its blocks was swapped for an older one, or taken out, and the
+checksum worked out again. Payments, Scots pine years or jay years were lost without a word. Such a save is now refused before
+any session is made.
+
+The rules are in `src/Core/Saves/ScenarioTwoHillsideSaveRules.cs`, called once at the end of `SaveV3Codec.Decode`. They apply to
+`working-mixed-forest-v2` only. Nothing that is written has changed, and no save version changed.
+
+**Refused as `SaveRequiredBlockMissing`:** no `scotsPine` or no `siteMoisture` block. (A missing `economy` or `terrain` block already was.)
+
+**Refused as `SaveInconsistent`** ("this Scenario 2 save mixes records from different moments: ..."), unless:
+
+| Records | Must agree with |
+|---|---|
+| Money: year ends | one for every year from 0 to the saved year |
+| Money: payments | the finished plans, one for one, in order: same execution key, plan, year and work revision |
+| Scots pine | one account for every year up to the saved year |
+| Planted trees | the count of all trees ever planted (they never leave the list) |
+| Dead stems | the species of their tree |
+| Deer browse history, planted trees | whether each living tree was browsed in its last year |
+| Deer browse history, natural pine, birch and alder | the age of each living seedling below 1.5 m, which is browsed every year; a taller one must have some history |
+| Jays (when on) | every good acorn year up to the saved year |
+| Storms (when on) | an opening of at least 1 wherever a tree was felled in the saved year |
+| Storm salvage | every storm-felled stem that a payment lists |
+| No jay records | no oak seedling that only jays could have planted (below) |
+
+Existing checks already refuse stale or missing standing deadwood, older birch and alder records, and a storm-felled stem without its storm records.
+
+### A removed jay block
+
+Not refused by itself: a version 2 woodland can be launched without jays (`choice: "preset"`), and its real saves have no such block.
+
+- **What cannot be detected.** Test M4 takes the jay block out of a storm-free save at year 10 and compares it with a real save
+  of the same play launched without jays. Every byte is the same apart from save time, session IDs and checksum. No rule can
+  tell them apart, so refusing one would refuse the other.
+- **What is refused.** An oak seedling needs a seed arrival S with 1 - exp(-S / 5) above 0.01. Without jays, S at a
+  spot is at most the sum over every oak in the save, standing or dead, of exp(-distance / 4 m), times that year's acorn crop,
+  times the maturity of an oak as old as the starting trees. The rule takes the best year up to the seedlings' own year and
+  allows a tenth for rounding. Seedlings where even that is too little cannot exist in a save without jays.
+- **What this catches.** With nearby oak woodland switched on, jays bring acorns before any oak here can bear. Removing the block is
+  then refused from the first such seedling (year 8).
+- **What still loads.** With Scenario 2's own setting, jays only move this wood's acorns. In a thinned, storm-free run
+  the save without its jay block still loaded at years 10, 20, 30, 40, 50 and 60. After the first acorns (year 12) such a save may differ
+  from any jay-free one, but nothing in it proves that. Old crown sizes and seed sources are not saved. What is lost is the record of
+  jay years, and jays from then on. Closing this needs the jay choice recorded outside the block, as deadwood is, which changes what
+  is written.
+
+### Evidence
+
+- With the rules call switched off, M1–M3 and M5–M8 fail ("expected refusal SaveInconsistent, but the call succeeded"). With it, all pass.
+  M4 and M9 pass either way, as they should.
+- **No real save refused.** Every save below was loaded and saved again, and came back the same. An approved plan comes back as waiting
+  orders, as it always has, so there the orders are counted.
+  - Four ten-year cycles saved at year 0 and every year, and with waiting, approved and finished plans: storms off and on, with and without
+    jays, storms on without money, and everything off. Each cycle starts from a reloaded save.
+  - Forty years left alone with nearby oak woodland.
+  - Every pine, oak or beech felled, some kept or left in the wood; player racks at 6 and 54 m; storm salvage in year 33; plans with one kind
+    of job; Crop and Habitat Trees.
+  - A wider set was run once during the work, before two rules that never decided anything were dropped: also left alone, and without money, both with storms off
+    and on. 11 / 11.
+
+Run on `fb044f107e27222f1c024838aa9d9f66e5b66610`, Windows, .NET SDK 8.0.134, Release. All four builds: 0 warnings, 0 errors.
+
+| Suite | Before repair | Now |
+|---|---|---|
+| `tests/Core.Tests` | 587 / 601 | 587 / 601, the same 14 fail |
+| `tests/Phase1.Save.Tests` | 117 / 136 | 136 / 155: 19 new pass, the same 19 fail |
+| `tests/Core/Scenario2` | 33 / 33 | 33 / 33 |
+| `tests/Core/Terrain` | 83 / 83 | 83 / 83 |
+
+Both sets of known failures were compared line by line with a run of `721d989c8` on the same machine; only temporary folder names differ.
+Core.Tests first showed a fifteenth failure because the checkout had written `SitkaSpruce.asset` with CRLF line endings. Checked out
+again with LF, it passes; the file's content is unchanged.
+
+`tests/Phase1.Save.Tests` now takes about six minutes, because of the forty-year runs. `--scenario2` runs only the hillside save tests, and
+`--scenario2 "S2-HILL-M"` only the mixed-save ones (about 30 seconds).
+
+### Known issues left as they are
+
+- **Other woodlands.** An older `economy` block with a valid checksum still loads beside later finished work in every other woodland,
+  Scenario 2 version 1 included, and its payments are lost. This was so before Stage 3. Their loading is unchanged on purpose, because real older
+  saves must keep loading; test M9 records it.
+- **Losses with no trace in a version 2 save:** removed Habitat Tree marks, salvage orders not yet carried out, and an older deer browse history that
+  differs only for trees that have died or natural seedlings now above 1.5 m.
+- These rules catch mixed-up blocks. They are not protection against someone editing a save by hand to fit them.
