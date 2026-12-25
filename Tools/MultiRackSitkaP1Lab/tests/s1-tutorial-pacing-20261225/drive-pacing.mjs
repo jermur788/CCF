@@ -81,7 +81,7 @@ await withFreshServer(async ({ url }) => {
   // The control the tutorial points at now: its own spotlight, or the page's gold next-action cue.
   const cue = () => page.evaluate(() => [...document.querySelectorAll('.tutorial-spotlight, [data-next-action]')].map((node) => node.id || node.getAttribute('data-pane-button') || node.tagName));
   // The cue is on that control, and the control is where the player can see it.
-  const cued = (id, inside = null) => onScreen(page, '#' + id + ':is(.tutorial-spotlight, [data-next-action])', { inside });
+  const cued = (id, inside = null, line = null) => onScreen(page, '#' + id + ':is(.tutorial-spotlight, [data-next-action])', { inside, line });
   const finishInView = () => onScreen(page, '#tutorial-half-done', { inside: '#learn-step', timeout: 3000 });
   async function read(name) {
     const text = await page.evaluate(() => {
@@ -768,7 +768,8 @@ await withFreshServer(async ({ url }) => {
     await page.getByRole('button', { name: 'Start Stage 3', exact: true }).click();
     text = await step('compare1');
     check(/Open History/.test(text), 'Stage 3 opens with the first History prompt');
-    check(await cued('history-open'), 'and points at the History button', await cue());
+    // At some widths this button is only its clock icon, so the icon is what must be seen.
+    check(await cued('history-open', null, '.ico *'), 'and points at the History button', await cue());
     await click('#history-open');
     await page.locator('#history-then-now').waitFor();
     await page.waitForTimeout(800);

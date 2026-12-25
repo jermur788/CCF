@@ -7,10 +7,11 @@
 // Part 2 first finds where the letters belong: it draws them in white and then in black, without the fades, blurs and masks on
 // them or round them, and the places that differ are the letters. Then it looks at the page as the player has it, with and
 // without the letters. In those places they must stand out from what is behind them, and just outside them there must be nothing.
-// With `line` (a selector inside the node) it judges the strokes of those SVG shapes instead of the text.
+// With `line` (a selector inside the node) it judges the strokes of those SVG shapes instead of the text: for a chart, or a button
+// that shows only an icon.
 // All checks answer true or false, and keep trying for up to `timeout` ms. With a timeout of 0 they look once.
 const COVERED = 0.8; // how much of a pixel a letter fills before it is judged; its soft edges are not
-const LEAST = 30; // such pixels there must be; a one-word label has more
+const LEAST = 12; // such pixels there must be; a one-word label has well over a hundred, the thin 17-pixel History icon about 30
 const CONTRAST = 3; // the WCAG contrast ratio asked for, letter against background; the panels' own text is far above it
 const SHARE = 0.8; // of those pixels that must reach it
 const SPILL = 0.25; // how much of a letter's strength may show just outside it; sharp text shows almost none
