@@ -461,6 +461,17 @@ function queuedFellsInRack(view, rackId) {
     .filter((order) => order.areaId === rackId).map((order) => order.treeId);
 }
 
+// Whether a rack has felling this year for Extend Treatment to copy: an order in the draft or approved plan, or a tree the plan
+// felled this year. The same facts the engine reads for its sample (ExtrapolationSessionAdapter), so a card can say in advance
+// that Extend has nothing to work from, without asking for a preview that would be refused.
+export function rackHasFellingThisYear(view, rack) {
+  const rackId = rackIdsOf(view)?.[rack - 1];
+  const area = view?.areas?.find(a => a.areaId === rackId);
+  if (!area || !Array.isArray(view.pending)) return false;
+  return queuedFellsInRack(view, rackId).length > 0 || Boolean(area.trees?.some(tree => tree.death?.cause === 'fell' &&
+    tree.death.mechanism === 'manual-work-plan' && tree.death.ecologicalYear === view.source?.ecologicalYear));
+}
+
 // Execution receipts omit the focal Crop Tree. Retain confirmed pairs through approval and execution.
 // A ranked rival may crowd several Crop Trees, so keep each distinct pair, including the player's batch choice.
 export function updateRack1ReleaseLinks(view, baseline, batch, rivalsOf) {

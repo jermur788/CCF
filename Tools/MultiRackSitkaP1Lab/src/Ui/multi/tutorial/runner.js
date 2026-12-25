@@ -1,7 +1,7 @@
 // Tutorial runner (SPEC-multi-2d-tutorial-part1-v1 §5.1, §5.2, TUT-P1-R03, R06, R08–R14, R22).
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
-import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, marksToCheck, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
+import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, marksToCheck, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackHasFellingThisYear, rackIdsOf, reductionPercent, reviewTargetOf, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
 import { CHROME, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneReplayReady, scenarioOneRestartPlan, staleScenarioOneProgress } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
@@ -779,6 +779,16 @@ function findTreeButton(id, text, areaId, treeId) {
   return button;
 }
 
+// The buttons that find the trees a half's counts mention. They go under the finish button, so that one stays in view.
+function halfFinders(figures, view) {
+  const rackId = rackIdsOf(view)?.[0];
+  const shown = [
+    figures?.habitat === false ? findTreeButton('tutorial-find-habitat', CHROME.halfShowHabitat, rackId, habitatExampleId(view)) : null,
+    figures?.noRival.length ? findTreeButton('tutorial-find-rival', CHROME.halfShowNoRival(figures.noRival.length), rackId, figures.noRival[0]) : null,
+  ].filter(Boolean);
+  return shown.length ? el('p', { class: 'actions' }, ...shown) : null;
+}
+
 // Live, non-blocking progress lines inside the step card. Every figure comes from progressFigures() (engine data only).
 function renderProgress(step, snapshot, baseline) {
   const figures = progressFigures(step.progress.kind, snapshot, baseline, step.progress.params || null);
@@ -791,13 +801,7 @@ function renderProgress(step, snapshot, baseline) {
     const status = [CHROME.halfCounts(figures.crops, figures.withRival)];
     if (figures.noRival.length) status.push(CHROME.halfNoRival(figures.noRival.length));
     if (!figures.habitat) status.push(CHROME.halfHabitatGone);
-    const line = el('p', { role: 'status', 'data-progress-key': 'rack-half' }, status.join(' '));
-    const finders = [];
-    const rackId = rackIdsOf(snapshot.view)?.[0];
-    if (!figures.habitat) finders.push(findTreeButton('tutorial-find-habitat', CHROME.halfShowHabitat, rackId, habitatExampleId(snapshot.view)));
-    if (figures.noRival.length) finders.push(findTreeButton('tutorial-find-rival', CHROME.halfShowNoRival(figures.noRival.length), rackId, figures.noRival[0]));
-    const shown = finders.filter(Boolean);
-    return shown.length ? el('div', { 'data-progress-key': 'rack-half-box' }, line, el('p', { class: 'actions' }, ...shown)) : line;
+    return el('p', { role: 'status', 'data-progress-key': 'rack-half' }, status.join(' '));
   } else if (step.progress.kind === 'rackMarks') {
     const target = step.progress.params;
     const text = 'Crop Trees marked: ' + figures.crop + '/' + target.crop + ' · Habitat Trees: ' + figures.habitat +
@@ -1091,7 +1095,10 @@ function renderStepCard(lesson, entry, step, snapshot) {
       const base = checkBaselineOf(entry, step, snapshot.view.sessionId);
       const counter = renderProgress(step, snapshot, base);
       if (counter) card.append(counter);
-      card.append(...confirmRow(lesson, step, progressFigures(step.progress.kind, snapshot, base, step.progress.params)));
+      const figures = progressFigures(step.progress.kind, snapshot, base, step.progress.params);
+      card.append(...confirmRow(lesson, step, figures));
+      const finders = halfFinders(figures, snapshot.view);
+      if (finders) card.append(finders);
     }
     if (step.exampleTree) {
       const example = exampleTreeOf(step, snapshot.view);
@@ -1439,7 +1446,12 @@ export function tutorialRack1Half() {
 // The card actually shown for a step: walkCard's browser-only variant first; otherwise, on the walk step once the second
 // half of Rack 1 is open (after a 3D walk or "Mark it on the Woodland Map instead"), its `afterWalk` copy. Before that the
 // walk step shows its short wrap-up of the first half, so no 3D-only instructions appear before the walk starts.
+// Two steps also have a card for a woodland their usual text does not fit: the Extend step while Extend cannot help, because
+// the plan is already approved or Rack 1 has nothing to copy, and Stage 2's first cards while there is no Crop Tree at all.
 function stepCard(entry, step, view) {
+  if (step?.whenPlanApproved && view.approved) return { ...step, ...step.whenPlanApproved };
+  if (step?.whenNoSample && !rackHasFellingThisYear(view, 1)) return { ...step, ...step.whenNoSample };
+  if (step?.whenNoCropTrees && view.areas.every((area) => area.cropTreeIds.length === 0)) return { ...step, ...step.whenNoCropTrees };
   const card = walkCard(step, view);
   if (card === step && step?.afterWalk && rack1SecondHalfOpen(entry, step, view)) return { ...step, ...step.afterWalk };
   return card;
@@ -1501,7 +1513,7 @@ function visible(node) {
 }
 
 // Pruning and young-tree inspection have no competing page cue, so keep their original card ids.
-const PAGE_CUE_OVERRIDES = ['overlays', 'advance-more', 'release', 'follow-up', 'history'];
+const PAGE_CUE_OVERRIDES = ['overlays', 'advance-more', 'release', 'follow-up', 'history', 'by-hand', 'edit-plan'];
 const OWN_CUES = ['prune', 'mode-tree', 'overhead', 'example-tree', 'snapshot'];
 function hasGuidedControl(step) {
   return PAGE_CUE_OVERRIDES.includes(step?.spotlight) || OWN_CUES.includes(step?.spotlight);
@@ -1529,6 +1541,7 @@ function guidedControl(step) {
   if (state.inspectorCollapsed) return byId('inspector-toggle');
   const pane = byId('side').getAttribute('data-pane');
   const tab = (name) => document.querySelector('[data-pane-button="' + name + '"]');
+  if (spot === 'edit-plan') return pane === 'plan' ? byId('edit-approved') : tab('plan');
   if (spot === 'prune') {
     if (pane !== 'plan') return tab('plan');
     const prune = byId('batch-prune-queue');
@@ -1550,6 +1563,9 @@ function guidedControl(step) {
   const id = selectedId();
   if (!id) return byId('inspector-empty');
   const item = itemOf(state.areaId, id);
+  // By hand in Rack 2: with a tree in Rack 1, a Habitat Tree or a dead tree selected, the next thing is another tree on the map,
+  // which is never highlighted.
+  if (spot === 'by-hand' && (state.areaId !== rackIdsOf(state.view)?.[1] || item?.status !== 'Living' || isHabitatTree(state.areaId, id))) return null;
   if (spot === 'overlays') {
     // Don't direct a player to replace their first Crop Tree with a Habitat Tree while the first pick is loading.
     if (!item || item.isCrop || item.status !== 'Living' || isHabitatTree(state.areaId, id) ||
@@ -1565,8 +1581,10 @@ function guidedControl(step) {
 // Pane changes, dismissing an Add result, and opening or closing a popup need not run renderAll. Watch only
 // those state attributes, never our own classes. This callback changes no lesson state and requests no renders.
 function refreshGuidedControl() {
+  if (!state.view) return;
   const lesson = activeLesson();
-  const step = currentStep(lesson, lesson && progress.lessons[lesson.lessonId]);
+  const entry = lesson && progress.lessons[lesson.lessonId];
+  const step = stepCard(entry, currentStep(lesson, entry), state.view);
   if (hasGuidedControl(step) && ui.spotlightHiddenFor !== stepKey(lesson, step)) paintGuidedControl(step);
 }
 

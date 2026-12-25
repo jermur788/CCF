@@ -182,7 +182,7 @@ export const LESSON = Object.freeze({
       confirmWhenReady: true,
       confirmLabel: 'I’ve finished the first half',
       confirmReadyNote: 'You decide when this half is finished. The remaining amber rings are only suggestions.',
-      confirmNoneNote: 'You can finish with none. This half will then have no Crop Trees to release in this thinning. You can choose some at a later review.',
+      confirmNoneNote: 'You can finish with none. This half will then have no Crop Trees to release. You can choose some at a later review.',
       baselineFrom: 'crop',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK]) }),
       progress: Object.freeze({ kind: 'rackHalf', params: FIRST_HALF }),
@@ -221,7 +221,7 @@ export const LESSON = Object.freeze({
       confirmWhenReady: true,
       confirmLabel: 'I’ve finished the second half',
       confirmReadyNote: 'You decide when this half is finished. The remaining amber rings are only suggestions.',
-      confirmNoneNote: 'You can finish with none. This half will then have no Crop Trees to release in this thinning. You can choose some at a later review.',
+      confirmNoneNote: 'You can finish with none. This half will then have no Crop Trees to release. You can choose some at a later review.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK]) }),
       progress: Object.freeze({ kind: 'rackHalf', params: SECOND_HALF }),
       cropRackOnly: 1,
@@ -278,7 +278,25 @@ export const LESSON = Object.freeze({
       title: 'Carry Across to Rack 2',
       prompt: 'Extend your Rack 1 treatment into Rack 2.',
       note: 'Open Extend Treatment. It uses your Rack 1 marks as a sample and suggests a matching thinning for Rack 2: Crop Trees to keep and trees to fell.\n\nLook at the suggestions on the map, and check how much basal area would come out. When you’re happy, choose Apply Marks & Stage Removals. Nothing is cut yet.',
-      how: 'If the panel asks you to inspect R2-13 first, choose Inspect R2-13, then apply. You can also mark Rack 2 by hand instead: press E to go there. Do that if you left Rack 1 with nothing to fell, because Extend then has no sample to copy.',
+      how: 'If the panel asks you to inspect R2-13 first, choose Inspect R2-13, then apply. You can also mark Rack 2 by hand instead: press E to go there.',
+      // Shown instead while Extend cannot help (runner.js stepCard). Both follow the woodland as it changes.
+      whenPlanApproved: Object.freeze({
+        title: 'Add Rack 2 to Your Plan',
+        prompt: 'Turn the approved plan back into a draft.',
+        note: 'Your Work Plan is approved, but it has no trees to fell in Rack 2. Nothing can be added while it is approved.\n\nOpen the Work Plan and choose Edit plan. The plan becomes a draft again and keeps every tree you chose. Then you can add Rack 2.',
+        how: 'Edit plan is near the top of the Work Plan, just above Execute. The trees in the approved plan are still standing.',
+        spotlight: 'edit-plan',
+        showMe: Object.freeze({ pane: 'plan' }),
+      }),
+      whenNoSample: Object.freeze({
+        title: 'Thin Rack 2 by Hand',
+        prompt: 'Choose at least one tree to fell in Rack 2.',
+        note: 'Rack 2 needs at least one tree chosen to fell. Press E if you are not in Rack 2.\n\nClick a tree you want to keep and choose Retain as Crop Tree. Then tick a rival that crowds it and choose Add to Fell plan. Or click any other tree and choose Fell this tree. Nothing is cut yet.\n\nExtend Treatment can’t help yet, because Rack 1 has no felling this year to copy. To use it instead, first choose a tree to fell in Rack 1.',
+        how: 'For suggestions, open Overlays and turn on Show Crop Candidates. If you change your mind about a tree, select it and choose Remove from Fell Plan.',
+        why: 'Thinning by hand lets you judge each tree. Fell a tree where it crowds a better one, or where its crown leaves its neighbours short of light.',
+        spotlight: 'by-hand',
+        showMe: Object.freeze({ pane: 'tree' }),
+      }),
       why: 'Extend saves you marking every rack tree by tree. It is only a suggestion: the preview lets you check it first, and you can change any mark before you approve the plan.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'rack2FellsQueued' })]) }),
       baselineFrom: 'crop',
@@ -331,6 +349,14 @@ export const LESSON = Object.freeze({
   ]),
 });
 
+// Shown on the first two cards of Stage 2 while the woodland has no Crop Tree at all (runner.js stepCard): Tab has none to visit.
+const NO_CROP_TREES = Object.freeze({
+  prompt: 'Choose a Crop Tree first.',
+  note: 'You have no Crop Trees yet, so choose one now. In either rack, click a tree with a straight stem and a good-sized crown. Then choose Retain as Crop Tree in the Tree tab.',
+  how: 'Press Q or E to switch racks. For suggestions, open Overlays and turn on Show Crop Candidates.',
+  showMe: Object.freeze({ pane: 'tree' }),
+});
+
 // Stage 2 counts releases from the start of review, including work done before the marking step.
 export const STAGE_2 = Object.freeze({
   lessonId: 's1-02-second-thinning',
@@ -362,6 +388,7 @@ export const STAGE_2 = Object.freeze({
       how: 'With both candidate switches off in Overlays, click the map and press Tab to step through your Crop Trees. Shift+Tab goes back.',
       why: 'A Crop Tree that grew well and still has room needs nothing this time. One whose crown is closing in again is the one to release: later thinnings are lighter and more selective than the first.',
       showMe: Object.freeze({ pane: 'tree' }),
+      whenNoCropTrees: NO_CROP_TREES,
       // Stored progress from the older Stage 2 list (which stepped through candidates instead): already past this point.
       migrateDoneIf: Object.freeze(['candidates', 'competitors', 'wave2', 'execute', 'advance2']),
     }),
@@ -374,6 +401,7 @@ export const STAGE_2 = Object.freeze({
       why: 'Removing the rivals that really crowd the crown gives the most release for the fewest trees cut, and keeps the rest of the canopy as wind shelter.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'competitionShownForCropTree' })]) }),
       showMe: Object.freeze({ pane: 'tree', focusId: 'competition-content' }),
+      whenNoCropTrees: NO_CROP_TREES,
       explainId: 'hegyi-ci',
     }),
     Object.freeze({
