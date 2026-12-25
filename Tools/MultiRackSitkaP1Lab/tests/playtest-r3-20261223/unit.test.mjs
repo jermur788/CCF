@@ -161,15 +161,17 @@ const allText = step => [step.prompt, step.note, step.how, step.why, step.contin
   ...[step.overhead, step.afterWalk].filter(Boolean).flatMap(v => [v.prompt, v.note, v.how])].filter(Boolean).join('\n');
 
 test('Check my marks really checks, and no copy points at the old receipt', () => {
-  assert.equal(stepOf('stand-metrics').checkMarks, true);
-  assert.equal(stepOf('stand-metrics').continueLabel, 'Check my marks');
+  // S1 reshuffle (2026-12-25): the check has its own card, after the one about the stand figures.
+  assert.equal(stepOf('stand-metrics').checkMarks, undefined);
+  assert.equal(stepOf('check-marks').checkMarks, true);
+  assert.equal(stepOf('check-marks').continueLabel, 'Check my marks');
   for (const step of LESSON.steps) assert.doesNotMatch(allText(step), /Return Receipt/, step.id);
   for (const step of LESSON.steps) assert.doesNotMatch(allText(step), /corridor/i, step.id);
 });
 
 test('walk-mark: a short wrap-up before 3D, the 3D-only steps moved after the walk, the no-3D route kept', () => {
   const walk = stepOf('walk-mark');
-  assert.match(walk.note, /^Here is what you marked in the first half of Rack 1\. Next, step into 3D/);
+  assert.match(walk.note, /^Choose Walk This Rack in 3D\. You will see your map marks painted on the real trunks/);
   assert.doesNotMatch(walk.note + walk.how, /press Esc|amber rings/);
   assert.ok(walk.note.length < 260, 'concise');
   assert.equal(walk.firstHalfRecap, true);
@@ -194,7 +196,7 @@ test('the Overhead beat sits after the second walk and before Rack 2 (Habitat Tr
   assert.match(scan.note, /Overhead \(T\)/);
   assert.match(scan.note, /press T/);
   assert.match(scan.note, /gaps/);
-  assert.match(scan.note, /rival/);
+  assert.match(scan.note, /competitor/);
 });
 
 test('first-half recap counts only first-half marks', () => {

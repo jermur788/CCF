@@ -206,15 +206,17 @@ const ch1Order = CHAPTER1.steps.map(s => s.id);
 // Playtest R3 (2026-12-23): 'overhead-scan' (the Overhead look along Rack 1 after the second 3D walk) before draft-review.
 // Sub-Job 2B (2026-12-25): 'look-around' and 'overhead-view' come first, Rack 2's Habitat Tree is its own card before Extend
 // Treatment, and Stage 1 has no History card.
-assert.deepEqual(ch1Order, ['look-around', 'overhead-view', 'stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
-  'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1', 'growthResponse']);
+// S1 reshuffle (2026-12-25): the stand figures and Check my marks are two cards, and Rack 2 is walked after the cut.
+assert.deepEqual(ch1Order, ['look-around', 'overhead-view', 'stand-metrics', 'check-marks', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
+  'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk',
+  'advance1', 'growthResponse']);
 const stepOf = id => CHAPTER1.steps.find(s => s.id === id);
 const cropStep = stepOf('crop');
 assert.doesNotMatch(JSON.stringify(cropStep), /\b(G|Tab)\b|[Hh]alo|[Oo]verlay/);
 // Track B 2026-12-23 (owner): no raw tree IDs in these prompts, and no eye-level cue on a 2D card.
 assert.match(cropStep.note, /highlighted tree.*Tree tab.*Retain as Crop Tree/);
-assert.match(stepOf('habitat').note, /Show Habitat Candidates.*light green ring/);
-assert.match(stepOf('rack1-framework').note, /Show Crop Candidates/);
+assert.match(stepOf('habitat').note, /Show Habitat Candidates.*dashed green ring/);
+assert.match(stepOf('rack1-framework').how, /Show Crop Candidates/);
 // Show me R2-13 only centres the map on the tree: it gives no close-up or side view, so the card must not promise one.
 assert.match(stepOf('rack2-habitat').note, /Show me R2-13 to go to a good example\..*lists it as a forked stem.*two leaders/);
 assert.match(stepOf('rack2-habitat').how, /can’t see a fork from above.*walk Rack 2 in 3D/);

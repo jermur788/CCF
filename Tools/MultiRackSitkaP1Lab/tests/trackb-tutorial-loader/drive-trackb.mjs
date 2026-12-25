@@ -257,7 +257,7 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       if (!step5Only) {
         const copy = await noForbiddenCopy('habitat');
         // Step 4 teaches what the map can show (ring, crown room, where the tree stands) and leaves bark and branches to 3D.
-        assert.match(copy.card, /light green ring/);
+        assert.match(copy.card, /dashed green ring/);
         assert.match(copy.card, /From above you can’t see bark, branches or holes/);
         assert.match(copy.card, /3D walk/);
         await shot('step4-habitat');
@@ -442,7 +442,7 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       await sleep(500);
       assert.equal((await shown()).length, 0, 'no second-half ring before the walk');
       const card = await page.locator('#learn-step').innerText();
-      assert.match(card, /step into 3D to see your marks at eye level and work the second half\./);
+      assert.match(card, /Choose Walk This Rack in 3D\. You will see your map marks painted on the real trunks\./);
       assert.match(card, new RegExp('Your first half of Rack 1 · ' + await crops() + ' Crop Trees'));
       assert.match(card, /Mark it on the Woodland Map instead/);
       await click('#walk-rack');
@@ -464,7 +464,7 @@ export async function play({ url, baseUrl }, width, height, live, output, option
           assert.equal(result.accepted, 1, result.results[0].reason);
           fence = result.fence;
         };
-        // One Crop Tree and its rival in 3D, then back: the rest is marked on the map with the rings.
+        // One Crop Tree and its rival in 3D, then back.
         const crop = snapshot.trees.find(t => free(t) && t.candidate.crop && t.zM < 20);
         await propose(crop.treeId, 'CropTree');
         const retained = await rack();
@@ -479,27 +479,36 @@ export async function play({ url, baseUrl }, width, height, live, output, option
         await page.locator('#walk-result').filter({ hasText: /^3D walk cancelled/ }).waitFor();
         await click('#walk-dismiss');
       } else await returnToast(page, '2 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.');
-      await step('walk-mark');
-      await secondHalfRings();
-      console.log(name, 'second-half rings after the walk (' + walkOutcome + ')', (await shown()).length);
-      // The opened half survives a reload.
-      await reloadAndResume();
-      await step('walk-mark');
-      await ringsOn();
-      await secondHalfRings();
-      console.log(name, 'second half still open after a reload');
+      if (walkOutcome === 'cancel') {
+        // S1 reshuffle (2026-12-25): the card asks for the walk again, and the map route opens the half.
+        await step('walk-mark');
+        await sleep(500);
+        assert.equal((await shown()).length, 0, 'a cancelled walk opens nothing by itself');
+        assert.match(await page.locator('#learn-step').innerText(), /Choose Walk This Rack in 3D/);
+        await click('#tutorial-map-instead');
+        await secondHalfRings();
+        console.log(name, 'second-half rings from the map route', (await shown()).length);
+        // The opened half survives a reload.
+        await reloadAndResume();
+        await step('walk-mark');
+        await ringsOn();
+        await secondHalfRings();
+        console.log(name, 'second half still open after a reload');
+      }
     } else {
       assert.match(await page.locator('#learn-step').innerText(), /second half of Rack 1 in 2\.5D/);
       await secondHalfRings();
       console.log(name, 'browser-only: second half open at once', (await shown()).length);
     }
-    await shot('step6-second-half');
+    // Back from 3D with marks in the second half, the page goes straight on to the review (S1 reshuffle, 2026-12-25).
+    const walked = live && walkOutcome === 'return';
+    if (!walked) await shot('step6-second-half');
     // Watch for the toast from here: on a slow machine it can be gone again before this loop has noticed that the step is done.
-    const returned = returnToast(page, /^\d+ draft marks added in 2\.5D to Rack 1\. Nothing was approved or felled\.$/, 180000);
-    returned.catch(() => {}); // reported below, where it is awaited
+    const returned = walked ? null : returnToast(page, /^\d+ draft marks added in 2\.5D to Rack 1\. Nothing was approved or felled\.$/, 180000);
+    returned?.catch(() => {}); // reported below, where it is awaited
     // Mark the second half on the map: Retain each ring's tree and add its strongest free rival. The step stays until the
     // player ends it.
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 4 && !walked; i++) {
       assert.equal(await stepId(), 'walk-mark');
       const snap = await rack();
       const crop = snap.trees.find(t => free(t) && t.candidate.crop && t.zM < 20);
@@ -513,9 +522,10 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       await add(1);
       await sleep(300);
     }
-    await click('#tutorial-half-done');
-    const toast = await returned;
-    assert.doesNotMatch(toast, FORBIDDEN);
+    if (!walked) {
+      await click('#tutorial-half-done');
+      assert.doesNotMatch(await returned, FORBIDDEN);
+    }
     await step('overhead-scan');
     await noForbiddenCopy('overhead-scan');
     await click('#tutorial-continue');

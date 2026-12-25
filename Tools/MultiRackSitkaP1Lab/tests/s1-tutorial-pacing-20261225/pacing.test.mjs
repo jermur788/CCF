@@ -108,7 +108,7 @@ const passed = (id) => ids.slice(0, at(id));
 
 // ---- 1. navigation and Overhead first ------------------------------------------------------------------------------------
 test('1: the first two cards teach moving around and then Overhead, before any reading or marking', () => {
-  assert.deepEqual(ids.slice(0, 4), ['look-around', 'overhead-view', 'stand-metrics', 'crop']);
+  assert.deepEqual(ids.slice(0, 5), ['look-around', 'overhead-view', 'stand-metrics', 'check-marks', 'crop']);
   const look = stepOf(STAGE_1, 'look-around');
   assert.equal(look.kind, 'read', 'no check pretends to see a camera move');
   assert.match(look.note, /Drag with the left mouse button.*mouse wheel to zoom.*right button to orbit/s);
@@ -154,7 +154,7 @@ test('2: no Stage 1 text, 3D objective or card label asks for a number of Crop T
   assert.equal(copy.match(need).length, byHand.flatMap((card) => words(card).match(need)).length, 'only the manual Rack 2 cards say it');
   assert.doesNotMatch(copy.replace(need, ''), /at least (\d|one|two|three|four)|\bof 4\b|more to go/i);
   assert.match(stepOf(STAGE_1, 'rack1-framework').note, /roughly 5 to 7 metres apart/);
-  assert.match(stepOf(STAGE_1, 'rack1-framework').note, /There is no set number to mark\./);
+  assert.match(stepOf(STAGE_1, 'rack1-framework').why, /there is no set number of Crop Trees to reach\./);
   for (const id of ['rack1-framework', 'walk-mark']) {
     const step = stepOf(STAGE_1, id);
     assert.deepEqual(checkIdsOf(step.check), ['woodlandIsStarter'], id + ' checks nothing about the marks');
@@ -186,10 +186,15 @@ for (const count of [0, 1, 6]) {
 }
 
 test('2: with the desktop app, the second half offers its finish button only after the walk (or the map instead)', async () => {
-  for (const open of [(page) => hooks.walkFinished({ rackIndex: 0 }), (page) => page.button('tutorial-map-instead').click()]) {
+  // S1 reshuffle (2026-12-25): a walk that came back without a mark in that half opens it on the map; a cancelled one asks again.
+  for (const open of [(page) => hooks.walkFinished({ rackIndex: 0, state: 'returned' }), (page) => page.button('tutorial-map-instead').click()]) {
     const page = await start(passed('walk-mark'), 'walk-mark', { desktop: true });
     assert.equal(page.button('tutorial-half-done'), undefined);
     assert.doesNotMatch(page.text(), /In this half|no Crop Trees in this half/);
+    hooks.walkFinished({ rackIndex: 0, state: 'cancelled' });
+    page.render();
+    assert.equal(page.button('tutorial-half-done'), undefined);
+    assert.match(page.text(), /Walk This Rack in 3D/);
     open(page);
     page.render();
     assert.equal(page.step(), 'walk-mark');
@@ -434,11 +439,11 @@ test('Stage 2 with no Crop Tree says on the card to choose one, until there is o
   assert.doesNotMatch(page.text(), /choose one now/);
 });
 
-test('2: with both first marks gone, the finish button still comes before the buttons that find trees', async () => {
+test('2: with both first marks gone, the finish button still comes last on the card, after the buttons that find trees', async () => {
   const page = await start(passed('rack1-framework'), 'rack1-framework', { habitat: [] });
   const buttons = findAll(page.card(), (node) => node.tagName === 'BUTTON').map((node) => node.getAttribute('id'));
   assert.ok(buttons.includes('tutorial-find-habitat'));
-  assert.ok(buttons.indexOf('tutorial-half-done') < buttons.indexOf('tutorial-find-habitat'), buttons.join());
+  assert.ok(buttons.indexOf('tutorial-half-done') > buttons.indexOf('tutorial-find-habitat'), buttons.join());
 });
 
 // ---- 4. History waits for the second review ------------------------------------------------------------------------------

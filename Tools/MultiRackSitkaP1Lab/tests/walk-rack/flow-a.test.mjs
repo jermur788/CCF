@@ -22,7 +22,7 @@ test('replication asks for no number of Crop Trees: the player ends the half, an
   const prior = globalThis.window;
   t.after(() => { if (prior === undefined) delete globalThis.window; else globalThis.window = prior; });
   globalThis.window = { chrome: { webview: { postMessage() {} } } };
-  const card = walkCard(practice, frame().view);
+  const card = walkCard(practice);
   assert.equal(card.kind, 'action');
   assert.deepEqual(card.check.all.map(part => part.id), ['woodlandIsStarter']);
   assert.equal(card.confirmWhenReady, true);

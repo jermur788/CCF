@@ -395,13 +395,15 @@ await check('W01 Unified Woodland View: one Woodland lens; no Trees lens anywher
   assert.match(all, /Shift \+ 1 – 2 Switch lens by its place in the lens bar: Shift \+ 1 Woodland, Shift \+ 2 Regeneration/);
 });
 
-await check('W02 Map Key: Habitat Tree green ring always shown; stem-detail chips join while on the map; header "Symbols on the map now"', () => {
+await check('W02 Map Key: Habitat Tree double green ring and H always shown; stem-detail chips join while on the map; header "Symbols on the map now"', () => {
   assert.ok(LENSES.woodland.legendKeys.includes('habitat-tree'));
   const key = srcOf('map/map-key.js');
-  assert.match(key, /\{ key: 'habitat-tree', name: 'Retained Habitat Tree'[^\n]*\n[^\n]*\n\s*svg\('circle', \{ class: 'legend-habitat-ring-edge'[^\n]*\n\s*svg\('circle', \{ class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1\.45, 'stroke-width': 0\.2 \}\)/);
-  // Wave 1 unified the Habitat Tree and candidate ring colours with the live 2.5D stand palette (#3f9b54 / #ffc23d / #6fbf73).
-  assert.match(srcOf('multi.css'), /\.legend-habitat-ring \{ fill: none; stroke: #3f9b54; \}/);
-  assert.match(srcOf('multi.css'), /\.legend-habitat-ring-edge \{ fill: none; stroke: var\(--muted\); \}/);
+  // S1 reshuffle (2026-12-25): a designated Habitat Tree is two rings and an H, a candidate one dashed ring, in the live stand palette.
+  const entry = key.slice(key.indexOf("{ key: 'habitat-tree'"), key.indexOf("{ key: 'crop-candidate'"));
+  assert.equal(entry.match(/class: 'legend-habitat-ring'/g)?.length, 2, 'two rings');
+  assert.match(entry, /class: 'legend-habitat-letter'[^\n]*'H'\)/);
+  assert.match(srcOf('multi.css'), /\.legend-habitat-ring \{ fill: none; stroke: #5fe08a; \}/);
+  assert.match(srcOf('multi.css'), /\.legend-candidate-ring\.is-habitat \{ stroke: #6fbf73; stroke-dasharray: [^;]+; \}/);
   assert.match(key, /'Symbols on the map now · ' \+ spec\.lensLabel/);
   const main = srcOf('main.js');
   for (const k of ['selected', 'reference', 'prune', 'crop-candidate', 'habitat-candidate']) assert.ok(main.includes("contextual.push('" + k + "')"), k);
@@ -748,7 +750,7 @@ export function demo1ContrastTable(cssText) {
     add('plan rack numbers (on pill halo)', 'text', contrast(c(T('.d1-plan .d1-plan-label', 'fill')), pill));
     const halo = over(c(T('.d1-plan .d1-plan-dim', 'stroke')), ground);
     add('plan dimension labels (on halo)', 'text', contrast(c(T('.d1-plan .d1-plan-dim', 'fill')), halo));
-    add('Map Key Habitat Tree ring (band or edge)', 'graphic', Math.max(contrast(c(T('.legend-habitat-ring', 'stroke')), keyGround), contrast(c(T('.legend-habitat-ring-edge', 'stroke')), keyGround)));
+    add('Map Key Habitat Tree ring', 'graphic', contrast(c(T('.legend-habitat-ring', 'stroke')), keyGround));
     add('Map Key Crop candidate ring', 'graphic', contrast(c(T('.legend-candidate-ring.is-crop', 'stroke')), keyGround));
     add('Map Key Habitat candidate ring', 'graphic', contrast(c(T('.legend-candidate-ring.is-habitat', 'stroke')), keyGround));
   }

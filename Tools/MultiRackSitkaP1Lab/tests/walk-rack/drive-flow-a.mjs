@@ -421,10 +421,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       : '8 draft marks added in 2.5D to Rack 1. Nothing was approved or felled.');
     await shot('toast');
     await toastGone(page);
-    if (live) {
-      await step('walk-mark'); // back from 3D, the second half stays open until the player ends it
-      await click('#tutorial-half-done');
-    }
+    // Back from 3D with marks in the second half, the page goes straight on (S1 reshuffle, 2026-12-25).
     // The overhead scan is a read card of its own between marking and the draft review.
     await step('overhead-scan');
     await click('#tutorial-continue');
@@ -494,6 +491,8 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       await click('#walk-dismiss');
     }
     await click('#execute');
+    await step('rack2-walk'); // Rack 2 on foot after the cut: offered, never required
+    await click('#tutorial-continue');
     await step('advance1');
     const executed = await view();
     assert.equal(executed.source.workRevision, 1);

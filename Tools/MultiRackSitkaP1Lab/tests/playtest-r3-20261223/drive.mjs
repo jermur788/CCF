@@ -202,14 +202,14 @@ async function runViewport(width, height) {
       // Playtest Round 2 Phase 2: the one-time Woodland Map welcome comes before Step 1.
       await p.wait("document.getElementById('tutorial-map-welcome')?.checkVisibility() && document.getElementById('opening-veil').hidden", 'Woodland Map welcome', 30000);
       await p.click('#tutorial-map-welcome-start');
-      // Sub-Job 2B (2026-12-25): the two navigation cards come before Check my marks.
-      for (const id of ['look-around', 'overhead-view']) {
+      // The two navigation cards (Sub-Job 2B) and the stand figures (S1 reshuffle, 2026-12-25) come before Check my marks.
+      for (const id of ['look-around', 'overhead-view', 'stand-metrics']) {
         await p.wait("document.querySelector('#learn-step [data-tutorial-step-id]')?.dataset.tutorialStepId === '" + id + "' && document.getElementById('opening-veil').hidden", id + ' card', 30000);
         await p.click('#learn-step #tutorial-continue');
       }
-      await p.wait("document.querySelector('#learn-step [data-tutorial-step-id=\"stand-metrics\"]') && document.getElementById('opening-veil').hidden", 'stand-metrics card', 30000);
+      await p.wait("document.querySelector('#learn-step [data-tutorial-step-id=\"check-marks\"]') && document.getElementById('opening-veil').hidden", 'check-marks card', 30000);
       const checkBtn = await p.js("(() => { const b = document.querySelector('#learn-step [data-tutorial-check-marks]'); return b ? { text: b.textContent.trim(), pins: document.querySelectorAll('.mark-check-pin').length, nav: ['zoom-in', 'zoom-out', 'pan-north', 'pan-south', 'pan-west', 'pan-east'].map(id => document.getElementById(id).disabled) } : null; })()");
-      ok(checkBtn && checkBtn.text === 'Check my marks' && checkBtn.pins === 0, width + ' stand-metrics offers Check my marks, nothing pinned yet', checkBtn);
+      ok(checkBtn && checkBtn.text === 'Check my marks' && checkBtn.pins === 0, width + ' check-marks offers Check my marks, nothing pinned yet', checkBtn);
       await p.click('#learn-step [data-tutorial-check-marks]');
       await p.wait("document.querySelectorAll('.mark-check-pin').length === 3", 'three pins', 10000);
       await pause(700);
@@ -240,7 +240,7 @@ async function runViewport(width, height) {
       ok(zoomedSpread > fitSpread * 1.3, width + ' the map zoomed in on the marks (pins spread wider than in the whole-stand view)', { zoomedSpread, fitSpread });
       ok(/R1-99.*Crop Tree/.test(checked.text) && /R1-93.*rival to fell/.test(checked.text) && /R1-122.*Habitat Tree/.test(checked.text) && /3D walk/.test(checked.text),
         width + ' the card says which trees and marks were checked', checked.text);
-      ok(checked.step === 'stand-metrics' && !checked.stillCheck && checked.next === 'Continue', width + ' only after the check does the step offer Continue', checked);
+      ok(checked.step === 'check-marks' && !checked.stillCheck && checked.next === 'Continue', width + ' only after the check does the step offer Continue', checked);
       ok(toastUpAtCheck, width + ' Check my marks worked while the toast was showing (it blocks nothing)', Date.now() - toastAt);
       await until(async () => !(await visible('#walk-toast')), 'toast fades', 6000);
       const toastLog = await p.js('window.__toast');
@@ -270,7 +270,7 @@ async function runViewport(width, height) {
       const reloadFrames = await frames();
       ok(!reloadFrames.some(f => f[1]), width + ' returning with stored progress never shows the briefing', { continueTitle, frames: reloadFrames.filter(f => f[1]) });
       const afterReload = await stepId();
-      if (afterReload === 'stand-metrics') {
+      if (afterReload === 'check-marks') {
         await p.click('#learn-step [data-tutorial-check-marks]');
         await p.wait("document.querySelector('[data-tutorial-mark-check]')", 'check after reload', 30000).catch(async (error) => {
           console.log('after-reload state', JSON.stringify(await p.js("({ card: document.querySelector('#learn-step')?.innerText.slice(0, 400), pins: document.querySelectorAll('.mark-check-pin').length, ret: sessionStorage.getItem('ccf.multi.walk-return.v1') })")));
@@ -278,9 +278,9 @@ async function runViewport(width, height) {
         });
         const reloadCheck = await p.js("document.querySelector('[data-tutorial-mark-check]').textContent");
         ok(/came back from your 3D walk/.test(reloadCheck) && /R1-99/.test(reloadCheck), width + ' after a reload, Check my marks still covers the 3D walk', reloadCheck);
-      } else ok(false, width + ' reload keeps the stand-metrics step', afterReload);
+      } else ok(false, width + ' reload keeps the check-marks step', afterReload);
       await p.click('#learn-step #tutorial-continue');
-      await p.wait("document.querySelector('#learn-step [data-tutorial-step-id]')?.dataset.tutorialStepId !== 'stand-metrics'", 'next step', 20000);
+      await p.wait("document.querySelector('#learn-step [data-tutorial-step-id]')?.dataset.tutorialStepId !== 'check-marks'", 'next step', 20000);
       ok(true, width + ' Continue after the check moves the lesson on (now ' + await stepId() + ')');
 
       // ---- 8. Setting OFF reaches the next walk's registration --------------------------------------------------------
