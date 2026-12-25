@@ -48,7 +48,7 @@ public sealed class RackStandTests
         return bridge;
     }
 
-    sealed class Screen : IRackHudView
+    internal sealed class Screen : IRackHudView
     {
         public RackHudState State;
         public event Action<RackCommand> Command { add { } remove { } }

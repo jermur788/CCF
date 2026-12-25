@@ -270,6 +270,8 @@ public sealed class RackTerrainTests
                 crownRadiusM = dead ? 0 : 1.5, isLiving = !dead, cropTree = n == 40, habitatTree = n == 43, pendingFell = false, approvedFell = false }));
             if (n % 6 == 0 && !dead) trees.Last["sitkaVisualForm"] = "CropInterior";
         }
+        // Rack 2 has marked trees of its own.
+        if (rack == 1) foreach (var tree in trees.Where(t => !(bool)t["inBuffer"] && (bool)t["isLiving"] && (float)t["heightM"] > 10).Take(3)) tree["cropTree"] = true;
         bridge.Data["trees"] = trees;
         bridge.Data["stand"]["year"] = 6;
         if (elevation != null) bridge.Data["stand"]["elevationGrid"] = elevation;
@@ -430,7 +432,7 @@ public sealed class RackTerrainTests
     {
         var grid = Captured(RollingHills);
         var hills = RackTerrain.Read(grid);
-        Walk(Wood(grid, rack), (session, _) =>
+        Walk(Wood(grid, rack), (session, stand) =>
         {
             Assert.That(session.Rack, Is.EqualTo(rack));
             var relief = Floor();
@@ -440,6 +442,14 @@ public sealed class RackTerrainTests
             Assert.That(p.x, rack == 0 ? Is.InRange(5f, 15f) : Is.InRange(25f, 35f), "the walk starts in its own rack");
             Assert.That(p.y - hills.Height(p.x, p.z), Is.InRange(0f, .15f), "with the feet on the ground");
             Assert.That(relief.Height(p.x, p.z), Is.EqualTo(hills.Height(p.x, p.z)).Within(.35f));
+            // The walk's own ring lines, round the marked trees, lie with the hill.
+            stand.UpdateHud(new RackStandTests.Screen(), true, new RackDisplay());
+            var lines = Object.FindObjectsByType<MeshFilter>().Select(f => f.sharedMesh).Single(m => m && m.name == "Tutorial base rings");
+            Assert.That(lines.vertexCount, Is.GreaterThan(100));
+            var (points, ups) = (lines.vertices, lines.normals);
+            for (int i = 0; i < points.Length; i++)
+                Assert.That(Vector3.Angle(ups[i], hills.Up(points[i].x, points[i].z)), Is.LessThan(12), "ring at " + points[i]);
+            Assert.That(ups.Max(up => Vector3.Angle(up, Vector3.up)), Is.GreaterThan(5), "some of the ground here slopes");
             return Task.CompletedTask;
         }, rack);
     }
