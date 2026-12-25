@@ -56,7 +56,7 @@ test('proposal plug-in uses shared dashed rings, green and gold, and a solid ora
   const extendPreview = {};
   for (const kind of ['crop', 'habitat', 'removal']) {
     materials['extend' + kind[0].toUpperCase() + kind.slice(1) + 'RingTop'] = { color: { set(value) { this.value = value; } } };
-    anchors.push({ key: 'a\0' + kind, areaId: 'a', treeId: kind, markerBaseR: 1, overheadY: 10 });
+    anchors.push({ key: 'a\0' + kind, areaId: 'a', treeId: kind, markR: 1, insetPx: 0, overheadY: 10 });
     extendPreview[kind] = [{ areaId: 'a', treeId: kind }];
   }
   const batches = [];

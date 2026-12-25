@@ -226,7 +226,7 @@ standRoot().traverse((o) => {
       }
     }
   }
-  if (/^(mg-|crop-halo)/.test(o.name) && o.visible) marksShown += 1;
+  if (/^mg-/.test(o.name) && o.visible) marksShown += 1;
   if (o.name === 'contact-shadow') shadowsKept = o.visible;
   if (o.name === 'competitor-badges') badgesKept = o.visible && floor;
 });

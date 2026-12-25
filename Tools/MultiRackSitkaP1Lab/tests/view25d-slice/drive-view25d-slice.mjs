@@ -1243,13 +1243,13 @@ async function runMixedSpeciesPhase(cdp, audit) {
   const nearbyDw = [...dwDiag.deadwood.snags, ...dwDiag.deadwood.logs]
     .map((p) => ({ ...p, dist: Math.hypot(p.xM - cropPick.xm, p.zM - cropPick.zm) }))
     .sort((a, b) => a.dist - b.dist)[0] || null;
-  check(dwDiag.counts.stumps >= compIds.length && compIds.length >= 1 && dwDiag.counts.cropHalos >= 1 &&
+  check(dwDiag.counts.stumps >= compIds.length && compIds.length >= 1 && dwDiag.counts.cropRings >= 1 &&
     // Branch stubs are procedural (fallback species only); supplied snag / log assets (V2 or workshop) model their own.
     (dwDiag.counts.snags + dwDiag.counts.fallenLogs) >= 1 &&
     (dwDiag.counts.deadwoodBranches >= 1 || dwDiag.counts.assetSnags + dwDiag.counts.assetLogs + (dwDiag.counts.workshopSnags || 0) + (dwDiag.counts.workshopLogs || 0) >= 1) &&
     dwDiag.webglErrors === 0,
     `E07 Crop Tree halo + ${compIds.length} felled competitors as cut stumps + natural deadwood in the mixed stand ` +
-    `(crop=${cropPick.treeId}, stumps=${dwDiag.counts.stumps}, snags=${dwDiag.counts.snags}, logs=${dwDiag.counts.fallenLogs}, deadwoodBranches=${dwDiag.counts.deadwoodBranches}, cropHalos=${dwDiag.counts.cropHalos}, selectionCleared=${selectionCleared}, nearestDeadwood=${nearbyDw ? nearbyDw.dist.toFixed(1) + ' m' : 'none'})`);
+    `(crop=${cropPick.treeId}, stumps=${dwDiag.counts.stumps}, snags=${dwDiag.counts.snags}, logs=${dwDiag.counts.fallenLogs}, deadwoodBranches=${dwDiag.counts.deadwoodBranches}, cropRings=${dwDiag.counts.cropRings}, selectionCleared=${selectionCleared}, nearestDeadwood=${nearbyDw ? nearbyDw.dist.toFixed(1) + ' m' : 'none'})`);
   if (saveShots) {
     // Search camera angles (polar 36-44 deg, any azimuth) around the crop tree, its felled-competitor stumps, the
     // nearest fallen log and the nearest snag; keep the view where most of them are actually unoccluded (real raycast
@@ -1280,7 +1280,7 @@ async function runMixedSpeciesPhase(cdp, audit) {
         z: log.zM + Math.sin(log.yawRad) * f * log.lengthM,
         y: log.elevationM + log.radiusM * 1.8,
       })) : [];
-      const ringR = Math.max((crop.crownRadiusM || 2) * 1.02, 1.05) * 1.02;
+      const ringR = crop.crownRadiusM || 2;
       const onCanvas = (p) => p && p.clientX > rect.left + 4 && p.clientX < rect.right - 4 && p.clientY > rect.top + 4 && p.clientY < rect.bottom - 4 &&
         document.elementFromPoint(p.clientX, p.clientY) === canvas;
       // A point is visible when it is on the canvas (not under a HUD panel) and no other tree is hit in front of it.
@@ -1876,8 +1876,8 @@ async function runSliceDriver() {
     await clickEl(cdp, '#crop-button');
     await waitFor(cdp, `(async () => { const st = ${STORE}; return st.areaView(${JSON.stringify(targetTree.areaId)}).cropTreeIds.includes(${JSON.stringify(targetTree.treeId)}); })()`, 'Crop Tree marked');
     const afterCrop = await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().counts)()`);
-    check(afterCrop.cropHalos >= 1 && afterCrop.cropRings >= 1 && afterCrop.collars === 0,
-      `A10 Mark Crop Tree adds overhead gold halo + ring in 3D (cropHalos=${afterCrop.cropHalos}, cropRings=${afterCrop.cropRings}, retired collars=${afterCrop.collars})`);
+    check(afterCrop.cropRings >= 1 && afterCrop.collars === 0,
+      `A10 Mark Crop Tree adds overhead gold ring in 3D (cropRings=${afterCrop.cropRings}, retired collars=${afterCrop.collars})`);
 
     // Wait for competition panel -> tick top competitor -> Add to Work Plan -> pending fell dashed amber marker.
     await waitFor(cdp, "document.querySelectorAll('#competition-content [data-draft]').length > 0", 'competitor checkboxes');
@@ -1900,8 +1900,8 @@ async function runSliceDriver() {
     await clickEl(cdp, '#approve');
     await waitFor(cdp, "!document.getElementById('execute').disabled", 'Execute button enabled');
     const afterApprove = await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().counts)()`);
-    check(afterApprove.dashedRings === 0 && afterApprove.solidRings >= 1 && afterApprove.cropHalos >= 1 && afterApprove.cropRings >= 1,
-      `A12 Approve transitions Pending dashed ring to solid pale-blue Approved ring in 3D while keeping Crop Tree halo/ring (dashed=${afterApprove.dashedRings}, solid=${afterApprove.solidRings}, cropHalos=${afterApprove.cropHalos})`);
+    check(afterApprove.dashedRings === 0 && afterApprove.solidRings >= 1 && afterApprove.cropRings >= 1,
+      `A12 Approve transitions Pending dashed ring to solid pale-blue Approved ring in 3D while keeping Crop Tree ring (dashed=${afterApprove.dashedRings}, solid=${afterApprove.solidRings})`);
 
     await clickEl(cdp, '#execute');
     // Wave 4: Execute on an approved plan runs at once (no Confirm felling dialog); fail if any modal opens.

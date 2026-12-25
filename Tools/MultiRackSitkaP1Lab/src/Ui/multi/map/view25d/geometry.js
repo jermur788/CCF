@@ -27,7 +27,7 @@
 // V2 / procedural drawing of its categories only once ready; every position, size, state and decay stage still comes from
 // the MapFrame (see "Workshop packs" below for the presentation rules).
 import { cachedImage, hasPack, loadPack, meshViews, packFailure, uriLength } from './packs.js';
-import { BufferAttribute, BufferGeometry, CanvasTexture, ClampToEdgeWrapping, Color, ConeGeometry, CylinderGeometry, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, FrontSide, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, LineBasicMaterial, LineDashedMaterial, LineLoop, LineSegments, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, NoColorSpace, Object3D, PlaneGeometry, Quaternion, RepeatWrapping, RingGeometry, SRGBColorSpace, ShaderMaterial, Texture, Vector2, Vector3, Vector4 } from './vendor/three.module.min.js';
+import { BufferAttribute, BufferGeometry, CanvasTexture, ClampToEdgeWrapping, Color, ConeGeometry, CylinderGeometry, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, FrontSide, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, LineBasicMaterial, LineDashedMaterial, LineLoop, LineSegments, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, NoColorSpace, Object3D, PlaneGeometry, Quaternion, RepeatWrapping, SRGBColorSpace, ShaderMaterial, Texture, Vector2, Vector3, Vector4 } from './vendor/three.module.min.js';
 import { DEFAULT_ELEVATION_M, elevationOf } from '../contract.js';
 import { competitorBadgeRecords, createCompetitorBadgeLayer, createCompetitorBadgeMaterial } from './competitor-badges.js';
 import { OPEN_OAK_MAX_CROWN_STRETCH, TREE_LOD, createTreeManifest, isDroppedTier, treeModelKey, treeTransforms } from './tree-manifest.js';
@@ -1014,69 +1014,81 @@ function buildContactShadowGeometry() {
   return geo;
 }
 
-// Soft gold halo band (RGBA): transparent at both edges, peaking just inside the crown edge. rings: the band's four radii
-// (fade in, full, full, fade out) as a share of the unit radius.
-export const HALO_RINGS = Object.freeze([0.62, 0.84, 0.97, 1.12]);
-// Wave 2 (2026-12-11, owner): Show Crop Candidates / Show Habitat Candidates draw a bright, solid, unfilled ring instead of a
-// soft filled halo, so a candidate reads crisply against the forest floor. The ring is one even band: inner and outer radius
-// as a share of the ring radius (no fade, no fill inside it).
-export const CANDIDATE_RING_BAND = Object.freeze([0.9, 1.0]);
-function buildHaloGeometry(rings = HALO_RINGS) {
-  const segs = 40;
-  const alpha = [0.0, 0.85, 0.85, 0.0];
-  const pos = [];
-  const col = [];
-  for (let ri = 0; ri < rings.length - 1; ri++) {
-    for (let s = 0; s < segs; s++) {
-      const a0 = (s / segs) * TWO_PI, a1 = ((s + 1) / segs) * TWO_PI;
-      const r0 = rings[ri], r1 = rings[ri + 1];
-      const p00 = [Math.cos(a0) * r0, 0, Math.sin(a0) * r0];
-      const p01 = [Math.cos(a1) * r0, 0, Math.sin(a1) * r0];
-      const p10 = [Math.cos(a0) * r1, 0, Math.sin(a0) * r1];
-      const p11 = [Math.cos(a1) * r1, 0, Math.sin(a1) * r1];
-      const c0 = [1, 1, 1, alpha[ri]];
-      const c1 = [1, 1, 1, alpha[ri + 1]];
-      pos.push(...p00, ...p11, ...p10, ...p00, ...p01, ...p11);
-      col.push(...c0, ...c1, ...c1, ...c0, ...c0, ...c1);
-    }
-  }
-  const geo = new BufferGeometry();
-  geo.setAttribute('position', new Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new Float32BufferAttribute(col, 4));
-  geo.computeVertexNormals();
-  geo.name = 'crop-halo';
-  return geo;
-}
+// Mark lines (rings and selection frames). Every ring on the stand is one thin line:
+// - its centre line sits exactly on the radius it is given (a tree's engine crown radius, or a real measurement such as the
+//   0.564 m Spot Clear circle), so the ring is as large as the thing it stands for;
+// - its thickness is a fixed number of screen pixels, the same for a sapling and a veteran, at every zoom and in both views.
+// The unit geometry therefore holds only the centre line. The vertex shader (thinLineMaterial) widens it in screen space.
+export const RING_STROKE_PX = 2;
+// Several marks can share one tree. The first is drawn exactly on the crown edge and each further one this many pixels inside
+// the one before, so no ring is ever drawn larger than the crown. On a crown only a few pixels across the steps shrink with it
+// (RING_STEP_FULL_PX: the on-screen radius from which the full step is used) and stop before they reach the stem.
+export const RING_STEP_PX = 4;
+export const RING_STEP_FULL_PX = 12;
+const RING_SEGMENTS = 96;
 
-// Build a single unit dashed ring on the XZ plane (12 clear arc segments, radius 0.9..1.0: a fine line, MG-05).
-function buildUnitDashedRingGeometry() {
-  const segments = 12;
-  const arcFill = 0.58;
-  const innerR = 0.9;
-  const outerR = 1.0;
-  const sub = 3;
-  const positions = [];
-  const step = (Math.PI * 2) / segments;
-  for (let i = 0; i < segments; i++) {
-    const a0 = i * step;
-    const a1 = a0 + step * arcFill;
-    for (let s = 0; s < sub; s++) {
-      const t0 = a0 + ((a1 - a0) * s) / sub;
-      const t1 = a0 + ((a1 - a0) * (s + 1)) / sub;
-      const ci0 = Math.cos(t0) * innerR, si0 = Math.sin(t0) * innerR;
-      const co0 = Math.cos(t0) * outerR, so0 = Math.sin(t0) * outerR;
-      const ci1 = Math.cos(t1) * innerR, si1 = Math.sin(t1) * innerR;
-      const co1 = Math.cos(t1) * outerR, so1 = Math.sin(t1) * outerR;
-      positions.push(
-        ci0, 0, si0, co0, 0, so0, co1, 0, so1,
-        ci0, 0, si0, co1, 0, so1, ci1, 0, si1
-      );
+// lines: [{ points: [[x, z], ...], dirs: [[dx, dz], ...], stepPx }] on the XZ plane. aLine = direction x, direction z, side
+// (-1 / +1); aLineStep = extra pixels inside the radius (only the second line of the double Crop Tree ring uses it).
+function lineGeometry(lines, name) {
+  const positions = [], aLine = [], aLineStep = [];
+  for (const { points, dirs, stepPx = 0 } of lines) {
+    for (let i = 0; i + 1 < points.length; i++) {
+      for (const [k, side] of [[i, -1], [i, 1], [i + 1, 1], [i, -1], [i + 1, 1], [i + 1, -1]]) {
+        positions.push(points[k][0], 0, points[k][1]);
+        aLine.push(dirs[k][0], dirs[k][1], side);
+        aLineStep.push(stepPx);
+      }
     }
   }
   const geo = new BufferGeometry();
   geo.setAttribute('position', new Float32BufferAttribute(positions, 3));
-  geo.computeVertexNormals();
+  geo.setAttribute('aLine', new Float32BufferAttribute(aLine, 3));
+  geo.setAttribute('aLineStep', new Float32BufferAttribute(aLineStep, 1));
+  geo.computeBoundingSphere();
+  geo.name = name;
   return geo;
+}
+
+// The unit circle as `arcs` equal arcs, each drawn over `fill` of its share (1 arc at fill 1 = a solid ring).
+function circleLines(arcs, fill, stepPx = 0) {
+  const sub = Math.max(2, Math.ceil((RING_SEGMENTS * fill) / arcs));
+  return Array.from({ length: arcs }, (_, i) => {
+    const angles = Array.from({ length: sub + 1 }, (__, k) => ((i + (fill * k) / sub) / arcs) * TWO_PI);
+    return { points: angles.map((a) => [Math.cos(a), Math.sin(a)]), dirs: angles.map((a) => [-Math.sin(a), Math.cos(a)]), stepPx };
+  });
+}
+
+// Turns a flat material into a mark-line material. viewportPx is the mount's shared uniform (CSS pixels, set by placeOverlay).
+// Each instance's step inside the radius travels in its matrix as 1 + pixels on the unused y scale (composeGroundMarker).
+// Call it on the finished material: Material.clone() does not carry onBeforeCompile over.
+function thinLineMaterial(material, viewportPx) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uLineViewportPx = viewportPx;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+attribute vec3 aLine;
+attribute float aLineStep;
+uniform vec2 uLineViewportPx;`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+{
+  mat4 lineMatrix = projectionMatrix * modelViewMatrix;
+  float stepPx = aLineStep;
+  #ifdef USE_INSTANCING
+    lineMatrix = lineMatrix * instanceMatrix;
+    stepPx += instanceMatrix[1][1] - 1.0;
+  #endif
+  vec2 halfPx = 0.5 * uLineViewportPx;
+  vec2 along = (lineMatrix * vec4(aLine.x, 0.0, aLine.y, 0.0)).xy * halfPx;
+  vec2 across = normalize(vec2(-along.y, along.x) + vec2(1e-9, 0.0));
+  float reachPx = dot(across, (lineMatrix * vec4(position, 0.0)).xy * halfPx);
+  if (reachPx < 0.0) { across = -across; reachPx = -reachPx; }
+  stepPx = min(stepPx * min(1.0, reachPx / ${RING_STEP_FULL_PX.toFixed(1)}), 0.75 * reachPx);
+  gl_Position.xy += across * (0.5 * ${RING_STROKE_PX.toFixed(1)} * aLine.z - stepPx) / halfPx * gl_Position.w;
+}`);
+  };
+  material.customProgramCacheKey = () => 'ccf-thin-line';
+  material.userData.lineWidthPx = RING_STROKE_PX;
+  return material;
 }
 
 // Procedural forest-floor texture (grass, moss, needle/leaf litter, twigs) drawn on an offscreen canvas at runtime.
@@ -1214,8 +1226,8 @@ export const EXTEND_PREVIEW_COLOURS = Object.freeze({
   habitat: 0xb47cff,
   removal: 0xff5c4d,
 });
-// MG-01: stroke strengths for ordinary and selected Crop Trees.
-export const CROP_RING_SOFT_OPACITY = 0.46;
+// MG-01: stroke strengths for ordinary and selected Crop Trees. A thin line needs more strength than the old wide band (0.46).
+export const CROP_RING_SOFT_OPACITY = 0.85;
 export const CROP_RING_SELECTED_OPACITY = 1.0;
 // MG-02: the teaching ring radius (spec A-05). Guidance only: the lower end of the owner's 10-12 m rule of thumb, never an
 // eligibility test. The stand view no longer draws this ring (Wave 2, 2026-12-11); the value stays for diagnostics/tests.
@@ -1280,32 +1292,16 @@ export function groundShearOf(sampler) {
   return { gx: -n.x / ny, gz: -n.z / ny };
 }
 
-// M = T(x, y, z) * Shear(gx, gz) * S(r, 1, r).
-export function composeGroundMarker(m, x, y, z, r, shear) {
+// M = T(x, y, z) * Shear(gx, gz) * S(r, 1 + insetPx, r). Flat marks have no height, so the y scale never moves a vertex; the
+// mark-line shader reads the line's step inside the radius (screen pixels) from it.
+export function composeGroundMarker(m, x, y, z, r, shear, insetPx = 0) {
   const sh = shear || { gx: 0, gz: 0 };
   m.set(
     r, 0, 0, x,
-    sh.gx * r, 1, sh.gz * r, y,
+    sh.gx * r, 1 + insetPx, sh.gz * r, y,
     0, 0, r, z,
     0, 0, 0, 1);
   return m;
-}
-
-function arcBandPositions(innerR, outerR, segments, arcFill, sub) {
-  const positions = [];
-  const step = TWO_PI / segments;
-  for (let i = 0; i < segments; i++) {
-    const a0 = i * step;
-    const a1 = a0 + step * arcFill;
-    for (let s = 0; s < sub; s++) {
-      const t0 = a0 + ((a1 - a0) * s) / sub;
-      const t1 = a0 + ((a1 - a0) * (s + 1)) / sub;
-      positions.push(
-        Math.cos(t0) * innerR, 0, Math.sin(t0) * innerR, Math.cos(t0) * outerR, 0, Math.sin(t0) * outerR, Math.cos(t1) * outerR, 0, Math.sin(t1) * outerR,
-        Math.cos(t0) * innerR, 0, Math.sin(t0) * innerR, Math.cos(t1) * outerR, 0, Math.sin(t1) * outerR, Math.cos(t1) * innerR, 0, Math.sin(t1) * innerR);
-    }
-  }
-  return positions;
 }
 
 function geometryFromPositions(positions, name) {
@@ -1317,30 +1313,15 @@ function geometryFromPositions(positions, name) {
   return geo;
 }
 
-// MG-01 crisp Crop Tree ring stroke (thin, full circle).
-function buildUnitThinRingGeometry() {
-  return geometryFromPositions(arcBandPositions(0.955, 1.0, 1, 1, 72), 'mg-thin-ring');
-}
-
-// MG-03 / MG-09 dotted ring: 30 short arcs (distinct from the 12-arc dashed ring and the solid ring in greyscale).
-function buildUnitDottedRingGeometry() {
-  return geometryFromPositions(arcBandPositions(0.94, 1.0, 30, 0.34, 1), 'mg-dotted-ring');
-}
-
-// MG-04 white corner brackets around the unit square [-1, 1]: four L shapes, arm 0.42, thickness 0.075.
+// MG-04 white corner brackets around the unit square [-1, 1]: four L shapes, arm 0.42.
 function buildUnitBracketsGeometry() {
-  const arm = 0.42;
-  const t = 0.075;
-  const positions = [];
-  const quad = (x0, z0, x1, z1) => positions.push(x0, 0, z0, x1, 0, z1, x1, 0, z0, x0, 0, z0, x0, 0, z1, x1, 0, z1);
+  const lines = [];
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      const cx = sx, cz = sz;
-      quad(Math.min(cx, cx - sx * arm), Math.min(cz, cz - sz * t), Math.max(cx, cx - sx * arm), Math.max(cz, cz - sz * t));
-      quad(Math.min(cx, cx - sx * t), Math.min(cz, cz - sz * arm), Math.max(cx, cx - sx * t), Math.max(cz, cz - sz * arm));
+      lines.push({ points: [[sx, sz], [sx * 0.58, sz]], dirs: [[1, 0], [1, 0]] }, { points: [[sx, sz], [sx, sz * 0.58]], dirs: [[0, 1], [0, 1]] });
     }
   }
-  return geometryFromPositions(positions, 'mg-brackets');
+  return lineGeometry(lines, 'mg-brackets');
 }
 
 // MG-10 expired-shelter ground X: two crossing bars across the unit disc.
@@ -1765,15 +1746,6 @@ export function createSharedPrimitives() {
   const unitSapling = new ConeGeometry(0.75, 1, 7, 1);
   unitSapling.translate(0, 0.5, 0);
 
-  // MG-05 solid state ring: a fine band (0.92..1.0) so approved rings read as lines, not plates.
-  const unitRing = new RingGeometry(0.92, 1.0, 56);
-  unitRing.rotateX(-Math.PI / 2);
-
-  const unitInnerRing = new RingGeometry(0.87, 0.96, 28);
-  unitInnerRing.rotateX(-Math.PI / 2);
-
-  const unitDashedRing = buildUnitDashedRingGeometry();
-
   const unitCollar = new CylinderGeometry(1.18, 1.18, 0.42, 14, 1, true);
   unitCollar.translate(0, 0.21, 0);
 
@@ -1785,18 +1757,17 @@ export function createSharedPrimitives() {
     unitLog: buildLogGeometry(),
     unitBranch: buildBranchGeometry(),
     unitSapling,
-    unitRing,
-    unitInnerRing,
-    unitDashedRing,
+    // Mark lines: solid, dashed (12 arcs) and dotted (20 short arcs, distinct from the dashed ring in greyscale) rings.
+    unitRing: lineGeometry(circleLines(1, 1), 'mg-ring'),
+    unitDashedRing: lineGeometry(circleLines(12, 0.58), 'mg-dashed-ring'),
+    unitDottedRing: lineGeometry(circleLines(20, 0.4), 'mg-dotted-ring'),
     unitCollar,
     unitContactShadow: buildContactShadowGeometry(),
-    unitHalo: buildHaloGeometry(),
-    unitCandidateRing: geometryFromPositions(arcBandPositions(CANDIDATE_RING_BAND[0], CANDIDATE_RING_BAND[1], 1, 1, 72), 'mg-candidate-ring'),
+    unitCandidateRing: lineGeometry(circleLines(1, 1), 'mg-candidate-ring'),
+    // MG-01 retained Crop Tree: a double ring (as in the Map Key), so it never reads as the single amber Crop candidate ring.
+    unitCropRing: lineGeometry([...circleLines(1, 1), ...circleLines(1, 1, RING_STEP_PX)], 'mg-crop-ring'),
     // Management graphics (MG-01..MG-10): shared unit shapes, instanced per build.
-    unitThinRing: buildUnitThinRingGeometry(),
-    // At five-rack fit the removal radius is about 10 px. Keep a solid stroke near 2 px without enlarging the mark.
-    unitRemovalRing: geometryFromPositions(arcBandPositions(0.82, 1, 1, 1, 72), 'mg-removal-ring'),
-    unitDottedRing: buildUnitDottedRingGeometry(),
+    unitRemovalRing: lineGeometry(circleLines(1, 1), 'mg-removal-ring'),
     unitBrackets: buildUnitBracketsGeometry(),
     unitX: buildUnitXGeometry(),
     unitSoilDisk: buildUnitSoilDiskGeometry(),
@@ -1838,9 +1809,7 @@ export function createSharedPrimitives() {
     branch: new MeshLambertMaterial({ color: 0xffffff, vertexColors: true }),
     sapling: new MeshLambertMaterial({ color: 0xffffff }),
     contactShadow: new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, depthWrite: false }),
-    // MG-01 soft gold ground halo (#f5d57a); the RGBA band fades to clear at both edges.
-    cropHalo: new MeshBasicMaterial({ color: MG_COLOURS.cropGold, vertexColors: true, transparent: true, opacity: 0.42, depthWrite: false, side: DoubleSide }),
-    // MG-01 ring stroke strength: 0.46 unselected, 1.0 selected (two materials so each batch keeps one draw call).
+    // MG-01 ring stroke strength: soft when unselected, 1.0 selected (two materials so each batch keeps one draw call).
     cropRingSoft: new MeshBasicMaterial({ color: MG_COLOURS.cropGold, transparent: true, opacity: CROP_RING_SOFT_OPACITY, depthWrite: false, side: DoubleSide }),
     cropRingSelected: new MeshBasicMaterial({ color: MG_COLOURS.cropGold, transparent: true, opacity: CROP_RING_SELECTED_OPACITY, depthWrite: false, side: DoubleSide }),
     // Ground rings sit in the ordered transparent pass (render order 7) so a see-through crown never tints them out of order.
@@ -1876,7 +1845,6 @@ export function createSharedPrimitives() {
     c.name = name;
     return c;
   };
-  materials.cropHaloTop = overhead(materials.cropHalo, 'mg-overhead-crop-halo');
   materials.cropRingSoftTop = overhead(materials.cropRingSoft, 'mg-overhead-crop-ring-soft');
   materials.cropRingSelectedTop = overhead(materials.cropRingSelected, 'mg-overhead-crop-ring-selected');
   materials.markerSolidTop = overhead(materials.markerSolid, 'mg-overhead-marker-solid');
@@ -1898,6 +1866,14 @@ export function createSharedPrimitives() {
   materials.extendRemovalRingTop = extendRing(EXTEND_PREVIEW_COLOURS.removal, 'mg-overhead-extend-removal-ring');
   // Scenario 2 Habitat lens: bone-white dashed ring over each standing snag (overlays/snag-marker-overlay.js).
   materials.snagMarkerTop = extendRing(0xe8e0cf, 'mg-overhead-snag-marker');
+  // Everything drawn with a ring or bracket geometry shares the constant-width line shader and one viewport uniform.
+  const lineViewportPx = { value: new Vector2(1280, 720) };
+  for (const key of ['cropRingSoft', 'cropRingSelected', 'markerSolid', 'markerDashed', 'markerDotted', 'brackets', 'soilRim', 'candidateCropHalo',
+    'candidateHabitatHalo', 'habitatRing']) {
+    thinLineMaterial(materials[key], lineViewportPx);
+    if (materials[key + 'Top']) thinLineMaterial(materials[key + 'Top'], lineViewportPx);
+  }
+  for (const key of ['extendCropRingTop', 'extendHabitatRingTop', 'extendRemovalRingTop', 'snagMarkerTop']) thinLineMaterial(materials[key], lineViewportPx);
 
   // MG-01 / MG-05 / MG-07 billboards and MG-08 undergrowth patterns (browser only; null in Node tests).
   const badgeAtlas = createBadgeAtlas();
@@ -1951,6 +1927,7 @@ export function createSharedPrimitives() {
     crownGeometries,
     trunkGeometries,
     materials,
+    lineViewportPx, // CSS size of the canvas for the mark-line shader (placeOverlay keeps it current)
     crownMaterials,
     trunkMaterials,
     assets,
@@ -4509,6 +4486,21 @@ export function createWorkshopPack(name, decode, metaOf, canDecodeImages) {
 export function workshopStumpScale(ref, stemDiameterM) {
   const sXZ = stemDiameterM / ref.diameterM;
   return [sXZ, WORKSHOP_RULES.stumpCutHeightM / ref.heightM, sXZ];
+}
+
+// Furthest horizontal distance of a model's vertices from its stem axis (model metres), measured once per model.
+const modelReach = new WeakMap();
+function modelReachM(model) {
+  let reach = modelReach.get(model);
+  if (reach === undefined) {
+    reach = 0;
+    for (const { geometry } of model.primitives) {
+      const pos = geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) reach = Math.max(reach, Math.hypot(pos.getX(i), pos.getZ(i)));
+    }
+    modelReach.set(model, reach);
+  }
+  return reach;
 }
 
 // Snag transform: X/Z scale = engine dbhCm / reference dbhCm, Y scale = engine heightM / reference heightM; base at ground.
@@ -7160,7 +7152,6 @@ export function buildStandScene(frame, primitives) {
   const solidRings = [];
   const dashedRings = [];
   const collars = []; // trunk collars retired by MG-01..MG-05 (kept for the diagnostics count, always 0)
-  const cropHalos = [];
   // Read-only positions of deadwood features (diagnostics / screenshot framing only).
   const deadwoodPositions = { stumps: [], snags: [], logs: [] };
   // Supplied-asset records (Sitka spruce, sessile oak, European beech, Scots pine) once the embedded assets are ready.
@@ -7438,6 +7429,7 @@ export function buildStandScene(frame, primitives) {
       const isDraft = Boolean(frame && aid === frame.areaId && draftSet.has(item.treeId));
       const dimFactor = focusIds && aid === frame.areaId && !focusIds.has(item.treeId) ? SELECTION_OTHER_DIM : 1.0;
 
+      let snagReachM = 0; // horizontal spread of the drawn snag (0 = its model is not drawn yet)
       if (item.status === 'Felled') {
         const stumpH = 0.48;
         const stumpDia = Math.max(0.18, dbhM * 1.25);
@@ -7515,6 +7507,7 @@ export function buildStandScene(frame, primitives) {
           assetPos.set(world.xM, groundY, sceneZ);
           assetQuat.setFromAxisAngle(UP, (vh % 360) * (Math.PI / 180));
           assetScale.fromArray(sc);
+          snagReachM = modelReachM(deadwoodPack.modelFor(modelBase + ':lod0')) * sc[0];
           const matrix = new Float32Array(16);
           assetMatrix.compose(assetPos, assetQuat, assetScale).toArray(matrix);
           wsSnags.push({ modelBase, matrix, shade: ASSET_DECAY_SHADE[stage] * dimFactor, pick, heightM, cx: world.xM, cy: groundY + heightM * 0.5, cz: sceneZ });
@@ -7533,6 +7526,7 @@ export function buildStandScene(frame, primitives) {
           const snagD = Math.max(0.12, dbhM * 1.1) / 1.1;
           const ref = assetApi.deadwoodFor(canonicalSpeciesId(item.speciesId), 'snag').reference;
           const sXZ = snagD / ref.dbhM;
+          snagReachM = modelReachM(assetApi.deadwoodFor(canonicalSpeciesId(item.speciesId), 'snag')) * sXZ;
           assetPos.set(world.xM, groundY, sceneZ);
           assetQuat.setFromAxisAngle(UP, (vh % 360) * (Math.PI / 180));
           assetScale.set(sXZ, snagH / ref.heightM, sXZ);
@@ -7571,6 +7565,7 @@ export function buildStandScene(frame, primitives) {
             const elev = (20 + 40 * hB) * (Math.PI / 180);
             const len = Math.min(2.4, Math.max(0.5, snagH * (0.08 + 0.10 * hC)));
             branchDir.set(Math.cos(a) * Math.cos(elev), Math.sin(elev), -Math.sin(a) * Math.cos(elev));
+            snagReachM = Math.max(snagReachM, len * Math.cos(elev));
             branches.push({
               x: world.xM,
               y: groundY + snagH * (0.42 + 0.48 * hashUnit(vh, k, 4, 17)),
@@ -7837,10 +7832,16 @@ export function buildStandScene(frame, primitives) {
 
       // Tree-level management graphics at canopy height (MG-01, MG-03, MG-04, MG-05; owner Option 1). Each ring, bracket
       // frame and symbol floats OVERHEAD_CLEARANCE_M above the tree's drawn top (pick.topY: groundY + heightM for a standing
-      // tree), horizontal and centred on the authoritative tree position; radii scale from the authoritative crown radius
-      // only, with a 1.05 m minimum for narrow or young crowns. Small vertical steps keep one tree's stacked marks in a fixed
-      // order. Keys are rack + tree ID throughout, so equal tree IDs in different racks never share a mark.
-      const markerBaseR = Math.max(crownRadiusM * 1.02, 1.05);
+      // tree), horizontal and centred on the authoritative tree position. Every ring means "this tree", so its radius is the
+      // tree's own crown radius from the engine, never enlarged or given a minimum. What is left of a dead tree has no crown: a
+      // standing snag uses the spread of the drawn snag, a stump or fallen tree the same 0.75 m frame as a selected sapling.
+      // Small vertical steps keep one tree's stacked marks in a fixed order. Keys are rack + tree ID throughout, so equal tree
+      // IDs in different racks never share a mark.
+      const isSnag = item.status === 'NaturalDead' && item.standsAsSnag === true;
+      const markR = isSnag ? snagReachM || crownRadiusM : item.status === 'Felled' || item.status === 'NaturalDead' ? 0.75 : crownRadiusM;
+      // A tree's first ring lies on the crown edge; each further one steps RING_STEP_PX inside it.
+      let ringLines = 0;
+      const nextInsetPx = (lines = 1) => { const px = ringLines * RING_STEP_PX; ringLines += lines; return px; };
       const anchorKey = aid + '\u0000' + item.treeId;
       const isStandingLiving = item.status === 'Living' || item.status === 'PendingFell' || item.status === 'ApprovedFell';
       const topY = pick.topY;
@@ -7850,72 +7851,72 @@ export function buildStandScene(frame, primitives) {
       const yFellRing = overheadY + 0.04;
       const yPruneRing = overheadY + 0.05;
       const yBrackets = overheadY + 0.06;
+      // How far a badge keeps from the stem. It is not a ring: its small minimum keeps a badge off a narrow young crown.
+      const symbolClearM = Math.max(crownRadiusM * 1.02, 1.05) * 1.12;
       const symbol = (tile, kind, priority) => billboards.push({ tile, kind, priority: isSelected ? priority + 30 : priority, areaId: aid,
-        treeId: item.treeId, anchorKey, x: world.xM, y: overheadY + 0.08, z: sceneZ, footprintM: markerBaseR * 1.12, overhead: true });
-      const workRing = (list, y, r, colorHex, action, state) => {
-        list.push({ x: world.xM, y, z: sceneZ, r, colorHex, shear: null });
-        mg.workRings.push({ areaId: aid, treeId: item.treeId, action, state, topY, overheadY: y, radiusM: r });
+        treeId: item.treeId, anchorKey, x: world.xM, y: overheadY + 0.08, z: sceneZ, footprintM: symbolClearM, overhead: true });
+      const workRing = (list, y, colorHex, action, state) => {
+        const insetPx = nextInsetPx();
+        list.push({ x: world.xM, y, z: sceneZ, r: markR, insetPx, colorHex, shear: null });
+        mg.workRings.push({ areaId: aid, treeId: item.treeId, action, state, topY, overheadY: y, radiusM: markR, insetPx });
       };
 
       if (item.isCrop) {
-        // MG-01 retained Crop Tree: soft gold halo, gold ring at 0.46 (1.0 when selected) and a compact C, above the crown.
-        cropHalos.push({ x: world.xM, y: overheadY, z: sceneZ, r: markerBaseR * 1.2, shear: null });
-        (isSelected ? cropRingsSelected : cropRingsSoft).push({ x: world.xM, y: yCropRing, z: sceneZ, r: markerBaseR, shear: null });
+        // MG-01 retained Crop Tree: a thin double gold ring (stronger when selected) and a compact C, above the crown.
+        const insetPx = nextInsetPx(2);
+        (isSelected ? cropRingsSelected : cropRingsSoft).push({ x: world.xM, y: yCropRing, z: sceneZ, r: markR, insetPx, shear: null });
         symbol('crop', 'crop', 50);
-        mg.crop.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, groundY, topY, overheadY, ringY: yCropRing, ringRadiusM: markerBaseR,
-          haloRadiusM: markerBaseR * 1.2, ringOpacity: isSelected ? CROP_RING_SELECTED_OPACITY : CROP_RING_SOFT_OPACITY, selected: isSelected });
+        mg.crop.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, groundY, topY, overheadY, ringY: yCropRing, ringRadiusM: markR, insetPx,
+          ringOpacity: isSelected ? CROP_RING_SELECTED_OPACITY : CROP_RING_SOFT_OPACITY, selected: isSelected });
       }
       // Retained Habitat Tree: a forest-green ring above the crown. Candidate filters: a bright solid unfilled amber (Crop) or
       // bright green (Habitat) ring just under the marks, for engine candidates only. All non-pickable overhead layers.
       if (item.isHabitat && isStandingLiving) {
-        habitatRings.push({ x: world.xM, y: yCropRing, z: sceneZ, r: markerBaseR * 1.06, shear: null });
-        mg.habitat.push({ areaId: aid, treeId: item.treeId, overheadY: yCropRing, radiusM: markerBaseR * 1.06 });
+        const insetPx = nextInsetPx();
+        habitatRings.push({ x: world.xM, y: yCropRing, z: sceneZ, r: markR, insetPx, shear: null });
+        mg.habitat.push({ areaId: aid, treeId: item.treeId, overheadY: yCropRing, radiusM: markR, insetPx });
       }
       if (cropCandidateKeys.has(anchorKey) && isStandingLiving) {
-        candidateCropHalos.push({ x: world.xM, y: overheadY - 0.01, z: sceneZ, r: markerBaseR * 1.45, shear: null });
-        mg.candidates.crop.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, overheadY, haloRadiusM: markerBaseR * 1.45 });
+        const insetPx = nextInsetPx();
+        candidateCropHalos.push({ x: world.xM, y: overheadY - 0.01, z: sceneZ, r: markR, insetPx, shear: null });
+        mg.candidates.crop.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, overheadY, radiusM: markR, insetPx });
       }
       if (habitatCandidateKeys.has(anchorKey) && isStandingLiving) {
-        candidateHabitatHalos.push({ x: world.xM, y: overheadY - 0.005, z: sceneZ, r: markerBaseR * 1.6, shear: null });
-        mg.candidates.habitat.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, overheadY, haloRadiusM: markerBaseR * 1.6 });
-      }
-      // Overlay anchor (overlays/registry.js): the Extend Treatment preview rings are drawn from these.
-      if (isStandingLiving) {
-        overlayAnchors.push({ areaId: aid, treeId: item.treeId, key: anchorKey, xM: world.xM, zM: world.zM, x: world.xM, z: sceneZ, overheadY, markerBaseR });
-      } else if (item.status === 'NaturalDead' && item.standsAsSnag) {
-        overlaySnagAnchors.push({ areaId: aid, treeId: item.treeId, key: anchorKey, xM: world.xM, zM: world.zM, x: world.xM, z: sceneZ, overheadY, markerBaseR });
+        const insetPx = nextInsetPx();
+        candidateHabitatHalos.push({ x: world.xM, y: overheadY - 0.005, z: sceneZ, r: markR, insetPx, shear: null });
+        mg.candidates.habitat.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, overheadY, radiusM: markR, insetPx });
       }
       // MG-05 Work Plan state from the authoritative status / prune plan state only. Pending = dashed amber + clock,
       // approved = solid pale blue + check; the badge word names the action. Executed work has no such status, so its
       // badge disappears with the order (stump / retained tree are drawn from the authoritative state).
       if (item.status === 'PendingFell') {
-        workRing(dashedRingsTop, yFellRing, markerBaseR * 1.1, MG_COLOURS.pendingAmber, 'fell', 'pending');
+        workRing(dashedRingsTop, yFellRing, MG_COLOURS.pendingAmber, 'fell', 'pending');
         symbol('fell:pending', 'fell-pending', 70);
       } else if (item.status === 'ApprovedFell') {
-        workRing(solidRingsTop, yFellRing, markerBaseR * 1.1, MG_COLOURS.approvedBlue, 'fell', 'approved');
+        workRing(solidRingsTop, yFellRing, MG_COLOURS.approvedBlue, 'fell', 'approved');
         symbol('fell:approved', 'fell-approved', 80);
       } else if (isDraft && item.status === 'Living') {
         // Local Fell draft (not in the Work Plan yet): dashed ring + "+ Fell".
-        workRing(dashedRingsTop, yFellRing + 0.005, markerBaseR * 1.16, MG_COLOURS.draftOrange, 'fell', 'draft');
+        workRing(dashedRingsTop, yFellRing + 0.005, MG_COLOURS.draftOrange, 'fell', 'draft');
         symbol('fell:draft', 'fell-draft', 60);
       }
       if (item.prunePlanState === 'PendingPrune' && isStandingLiving) {
-        workRing(dashedRingsTop, yPruneRing, markerBaseR * 1.24, MG_COLOURS.pendingAmber, 'prune', 'pending');
+        workRing(dashedRingsTop, yPruneRing, MG_COLOURS.pendingAmber, 'prune', 'pending');
         symbol('prune:pending', 'prune-pending', 68);
       } else if (item.prunePlanState === 'ApprovedPrune' && isStandingLiving) {
-        workRing(solidRingsTop, yPruneRing, markerBaseR * 1.24, MG_COLOURS.approvedBlue, 'prune', 'approved');
+        workRing(solidRingsTop, yPruneRing, MG_COLOURS.approvedBlue, 'prune', 'approved');
         symbol('prune:approved', 'prune-approved', 78);
       }
       // MG-03 engine-listed competitor of the selected Crop Tree (same rack only).
       if (competitorIds && aid === activeAreaId && competitorIds.has(item.treeId) && isStandingLiving) {
         const state = item.status === 'ApprovedFell' ? 'approved' : item.status === 'PendingFell' ? 'pending' : isDraft ? 'draft' : 'competitor';
         if (state === 'competitor') {
-          dottedRingsTop.push({ x: world.xM, y: yCompetitor, z: sceneZ, r: markerBaseR * 1.06, colorHex: MG_COLOURS.neutral, shear: null });
+          dottedRingsTop.push({ x: world.xM, y: yCompetitor, z: sceneZ, r: markR, insetPx: nextInsetPx(), colorHex: MG_COLOURS.neutral, shear: null });
         }
         // The connector ends on this competitor's overhead ring (its Fell ring once marked, else the dotted ring).
         const endY = state === 'competitor' ? yCompetitor : yFellRing;
         competitorPoints.set(item.treeId, { x: world.xM, zM: world.zM, y: endY, z: sceneZ, state, topY });
-        mg.competitors.push({ areaId: aid, treeId: item.treeId, state, topY, overheadY: endY, radiusM: state === 'competitor' ? markerBaseR * 1.06 : null });
+        mg.competitors.push({ areaId: aid, treeId: item.treeId, state, topY, overheadY: endY, radiusM: state === 'competitor' ? markR : null });
       }
       if (competition && aid === activeAreaId && item.treeId === competition.targetTreeId) {
         targetPoint = { x: world.xM, zM: world.zM, y: yCropRing, z: sceneZ, topY };
@@ -7928,10 +7929,16 @@ export function buildStandScene(frame, primitives) {
       }
       if (isSelected) {
         // MG-04 inspected tree: white corner brackets framing the crown from above (a frame, not a ring, so it never reads as
-        // a work state).
-        bracketsTop.push({ x: world.xM, y: yBrackets, z: sceneZ, r: markerBaseR * 1.3, shear: null });
-        mg.brackets = { areaId: aid, treeId: item.treeId, kind: 'tree', xM: world.xM, zM: world.zM, halfSideM: markerBaseR * 1.3, topY, overheadY: yBrackets };
+        // a work state). The frame just encloses the crown circle.
+        bracketsTop.push({ x: world.xM, y: yBrackets, z: sceneZ, r: markR, shear: null });
+        mg.brackets = { areaId: aid, treeId: item.treeId, kind: 'tree', xM: world.xM, zM: world.zM, halfSideM: markR, topY, overheadY: yBrackets };
       }
+      // Overlay anchors (overlays/registry.js): the Extend Treatment preview, extraction rack preview and snag rings are drawn
+      // from these, inside whatever rings the tree already carries.
+      const anchor = { areaId: aid, treeId: item.treeId, key: anchorKey, xM: world.xM, zM: world.zM, x: world.xM, z: sceneZ, overheadY, markR,
+        insetPx: ringLines * RING_STEP_PX };
+      if (isStandingLiving) overlayAnchors.push(anchor);
+      else if (isSnag) overlaySnagAnchors.push(anchor);
     }
 
     // Fallen deadwood logs flat on the ground surface, with a few short broken branch stubs.
@@ -8652,7 +8659,7 @@ export function buildStandScene(frame, primitives) {
     if (entry && entry.name === obj.name) entry.role = 'management-overhead';
     return obj;
   };
-  const groundMarker = (r, m) => composeGroundMarker(m, r.x, r.y, r.z, r.r, r.shear);
+  const groundMarker = (r, m) => composeGroundMarker(m, r.x, r.y, r.z, r.r, r.shear, r.insetPx);
   const addGround = (geometry, material, records, name, renderOrder) => {
     const mesh = addMesh(makeInstanced(geometry, material, records, groundMarker), name, null);
     if (mesh) {
@@ -8697,7 +8704,7 @@ export function buildStandScene(frame, primitives) {
   addLines(clearPendingPts, lineMat(MG_COLOURS.pendingAmber, 0.95, true, 'mg-clear-pending'), 'mg-clear-cell-pending', 3, true);
   addLines(clearApprovedPts, lineMat(MG_COLOURS.approvedBlue, 0.95, false, 'mg-clear-approved'), 'mg-clear-cell-approved', 3, false);
   addGround(primitives.geometries.unitSoilDisk, primitives.materials.soilDisk, soilDisks, 'mg-spot-soil', 4);
-  addGround(primitives.geometries.unitThinRing, primitives.materials.soilRim, soilRims, 'mg-spot-rim', 5);
+  addGround(primitives.geometries.unitRing, primitives.materials.soilRim, soilRims, 'mg-spot-rim', 5);
   // Ground rings that stay on the forest floor: Spot Clear orders and the Plant / Spot Clear placement previews.
   addGround(primitives.geometries.unitRing, primitives.materials.markerSolid, solidRings, 'marker-solid', 7);
   addGround(primitives.geometries.unitDashedRing, primitives.materials.markerDashed, dashedRings, 'marker-dashed', 7);
@@ -8746,10 +8753,9 @@ export function buildStandScene(frame, primitives) {
     return { westXM, eastXM, southZM, northZM };
   };
   overlays.sync({ frame, primitives, anchors: overlayAnchors, snagAnchors: overlaySnagAnchors, addOverhead, addDrapedRects, drapedBoundsM, management: mg });
-  addOverhead(primitives.geometries.unitHalo, primitives.materials.cropHaloTop, cropHalos, 'crop-halo', 31);
-  addOverhead(primitives.geometries.unitThinRing, primitives.materials.habitatRingTop, habitatRings, 'mg-habitat-ring', 32);
-  addOverhead(primitives.geometries.unitThinRing, primitives.materials.cropRingSoftTop, cropRingsSoft, 'mg-crop-ring-soft', 32);
-  addOverhead(primitives.geometries.unitThinRing, primitives.materials.cropRingSelectedTop, cropRingsSelected, 'mg-crop-ring-selected', 32);
+  addOverhead(primitives.geometries.unitRing, primitives.materials.habitatRingTop, habitatRings, 'mg-habitat-ring', 32);
+  addOverhead(primitives.geometries.unitCropRing, primitives.materials.cropRingSoftTop, cropRingsSoft, 'mg-crop-ring-soft', 32);
+  addOverhead(primitives.geometries.unitCropRing, primitives.materials.cropRingSelectedTop, cropRingsSelected, 'mg-crop-ring-selected', 32);
   addOverhead(primitives.geometries.unitDottedRing, primitives.materials.markerDottedTop, dottedRingsTop, 'mg-overhead-marker-dotted', 33);
   addOverhead(primitives.geometries.unitRing, primitives.materials.markerSolidTop, solidRingsTop, 'mg-overhead-marker-solid', 34);
   addOverhead(primitives.geometries.unitDashedRing, primitives.materials.markerDashedTop, dashedRingsTop, 'mg-overhead-marker-dashed', 34);
@@ -9114,7 +9120,6 @@ export function buildStandScene(frame, primitives) {
     solidRings: solidRings.length + solidRingsTop.length,
     dashedRings: dashedRings.length + dashedRingsTop.length,
     collars: collars.length,
-    cropHalos: cropHalos.length,
     cropRings: cropRingsSoft.length + cropRingsSelected.length,
     candidateCropHalos: candidateCropHalos.length,
     candidateHabitatHalos: candidateHabitatHalos.length,
@@ -9270,6 +9275,7 @@ export function buildStandScene(frame, primitives) {
     overlays: Object.freeze({ names: overlays.names, stats: () => overlays.stats() }),
     // MG-01/05/07 symbol placement for the current camera (CPU pass; writes per-instance pixel offsets only).
     placeOverlay(view) {
+      if (view) primitives.lineViewportPx.value.set(Math.max(1, view.viewportWidthPx), Math.max(1, view.viewportHeightPx));
       if (competitorBadges) competitorBadges.place(view);
       const placed = billboardLayer ? billboardLayer.place(view) : null;
       if (terrainContours && view && Number.isFinite(view.pxPerM)) {

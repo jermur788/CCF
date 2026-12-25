@@ -121,7 +121,7 @@ const items = [
 const comp = { targetTreeId: 'A-01', topFive: [{ treeId: 'A-02' }, { treeId: 'A-03' }, { treeId: 'A-04' }] };
 const sel = { kind: 'tree', areaId: 'A', id: 'A-01' };
 let r = build(baseFrame([area('A', 0, items)], { selection: sel, competition: comp, draftIds: ['A-02', 'A-05'] }));
-ok(r.mg.crop.length === 1 && r.mg.crop[0].selected && r.mg.crop[0].ringOpacity === 1 && near(r.mg.crop[0].ringRadiusM, 2.04), 'MG-01 selected Crop Tree: ring 1.0 at 1.02 x crown radius');
+ok(r.mg.crop.length === 1 && r.mg.crop[0].selected && r.mg.crop[0].ringOpacity === 1 && near(r.mg.crop[0].ringRadiusM, 2), 'MG-01 selected Crop Tree: ring 1.0 on the engine crown radius');
 // Wave 2 (2026-12-11, owner): the dashed 10 m spacing ring (the outer dashed ring round trees) and its stem are removed.
 ok(r.mg.spacingRing === null && !r.meshes.some((x) => /mg-spacing/.test(x)), 'MG-02 (Wave 2) no 10 m spacing ring or stem on the selected Crop Tree');
 ok(JSON.stringify(r.mg.competitorLinks.map((l) => l.treeId + ':' + l.state)) === JSON.stringify(['A-02:draft', 'A-03:pending', 'A-04:approved']),
@@ -206,16 +206,16 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
       }
     }
     ok(orphan === 0 && worst >= 0.5 - 1e-5, `[${label}] every overhead instance is >= 0.50 m above its tree's apex groundElevation + heightM (min gap ${worst.toFixed(4)} m)`);
-    ok(perMesh['crop-halo'] === 2 && perMesh['mg-crop-ring-selected'] === 1 && perMesh['mg-crop-ring-soft'] === 1 && perMesh['mg-overhead-brackets'] === 1 &&
+    ok(perMesh['crop-halo'] === undefined && perMesh['mg-crop-ring-selected'] === 1 && perMesh['mg-crop-ring-soft'] === 1 && perMesh['mg-overhead-brackets'] === 1 &&
       perMesh['mg-overhead-marker-dotted'] === 1 && perMesh['mg-overhead-marker-dashed'] === 3 && perMesh['mg-overhead-marker-solid'] === 2,
-      `[${label}] overhead batches: Crop halos / rings, selection brackets, competitor dotted ring, Pending (Fell, Prune, draft) dashed, Approved (Fell, Prune) solid ${JSON.stringify(perMesh)}`);
+      `[${label}] overhead batches: Crop rings (no wide halo band), selection brackets, competitor dotted ring, Pending (Fell, Prune, draft) dashed, Approved (Fell, Prune) solid ${JSON.stringify(perMesh)}`);
     const T = (id) => its.find((t) => t.treeId === id);
     ok(mgc.crop.every((c) => c.overheadY > topOf(T(c.treeId)) && c.ringY > topOf(T(c.treeId))) && mgc.brackets.overheadY > topOf(T('C-01')) &&
       mgc.workRings.length === 5 && mgc.workRings.every((w) => w.overheadY > topOf(T(w.treeId))) &&
       mgc.competitors.length === 4 && mgc.competitors.every((c) => c.overheadY > topOf(T(c.treeId))),
       `[${label}] diagnostics: Crop halo/ring, reticle, Pending/Approved Fell/Prune rings and competitor rings all report overhead Y > ground + heightM`);
-    ok(near(mgc.crop.find((c) => c.treeId === 'C-12').ringRadiusM, 1.05) && near(mgc.crop.find((c) => c.treeId === 'C-01').ringRadiusM, 2.4 * 1.02),
-      `[${label}] ring radius follows the crown radius (1.02 x) with the 1.05 m minimum for a narrow young crown`);
+    ok(mgc.crop.every((c) => c.ringRadiusM === T(c.treeId).radiusM) && mgc.crop.some((c) => c.treeId === 'C-12' && c.ringRadiusM < 1.05),
+      `[${label}] ring radius is the engine crown radius itself, also for a narrow young crown (no enlargement, no minimum)`);
     // 2. Wave 2: no 10 m spacing ring or centre stem is drawn (the outer dashed ring round trees was removed).
     ok(mgc.spacingRing === null && !b.rootGroup.children.some((o) => /^mg-spacing/.test(o.name)), `[${label}] no 10 m spacing ring or stem (Wave 2)`);
     // 3. Connector arcs: endpoints on the two overhead rings, every vertex clears every living crown apex it passes over.
@@ -238,31 +238,28 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
       linkVerts > 0 && linkWorst >= -1e-4 && mgc.competitorLinks.every((l) => near(l.y0, topOf(T('C-01')) + 0.52, 1e-9) && l.y1 > topOf(T(l.treeId)) && l.minCrownClearanceM >= 0.5 - 1e-9) &&
       lk('C-03').apexY >= topOf(T('C-11')) + 0.5,
       `[${label}] competitor arcs (engine list only) run ring-to-ring above the canopy: min clearance over crowns beneath ${linkWorst.toFixed(3)} m beyond the 0.5 m margin; the arc to C-03 rises over the 25 m crown in between (apex ${lk('C-03').apexY.toFixed(2)})`);
-    // 4. Non-blocking picking: rays through an overhead ring cross it geometrically but never hit it; the tree is hit.
+    // 4. Non-blocking picking: a ray through the drawn line of an overhead ring never hits a mark; the tree is hit.
     const pickable = new Set(b.pickableTreeMeshes);
-    const haloR = 1.2 * 2.4 * 1.02 * 0.9; // inside the halo band, beyond the C-01 crown edge -> over a neighbouring crown
+    const ringR = mgc.crop.find((c) => c.treeId === 'C-01').ringRadiusM;
     const ang = Math.atan2(1, 3); // towards the overlapping C-02 crown
-    const ringPt = new Vector3(20 + haloR * Math.cos(ang), topOf(T('C-01')) + 0.5, g.sceneZFromWorldZ(20 + haloR * Math.sin(ang)));
+    const ringPt = new Vector3(20 + ringR * Math.cos(ang), topOf(T('C-01')) + 0.5, g.sceneZFromWorldZ(20 + ringR * Math.sin(ang)));
     const rays = [new Vector3(0, -1, 0), new Vector3(-Math.sin(0.7) * Math.sin(0.38), -Math.cos(0.7), -Math.sin(0.7) * Math.cos(0.38)).normalize()];
-    let blocked = 0, crossed = 0, treeFirst = 0;
+    let blocked = 0, treeFirst = 0;
     for (const dir of rays) {
       const rc = new Raycaster(ringPt.clone().addScaledVector(dir, -60), dir);
       const hits = rc.intersectObject(b.rootGroup, true);
       blocked += hits.filter((h) => b.overheadObjects.includes(h.object)).length;
-      const stockHits = [];
-      for (const o of b.overheadObjects) Object.getPrototypeOf(o).raycast.call(o, rc, stockHits);
-      if (stockHits.some((h) => h.object.name === 'crop-halo')) crossed += 1;
       const firstPickable = hits.find((h) => pickable.has(h.object) || b.pickableGroundMeshes.includes(h.object));
       if (firstPickable && pickable.has(firstPickable.object)) treeFirst += 1;
     }
     const everyNoop = b.overheadObjects.every((o) => o.raycast !== Object.getPrototypeOf(o).raycast);
-    ok(b.overheadObjects.length >= 7 && b.overheadObjects.every((o) => !pickable.has(o) && !b.pickableGroundMeshes.includes(o)) && crossed === 2 && blocked === 0 && treeFirst === 2 &&
+    ok(b.overheadObjects.length >= 7 && b.overheadObjects.every((o) => !pickable.has(o) && !b.pickableGroundMeshes.includes(o)) && blocked === 0 && treeFirst === 2 &&
       everyNoop,
-      `[${label}] raycast: ${b.overheadObjects.length} overhead objects outside the pick lists, each with a no-op raycast; vertical and 40 deg rays cross the Crop halo geometrically (${crossed}/2) yet intersect no overhead object (${blocked}) and reach a tree first (${treeFirst}/2)`);
+      `[${label}] raycast: ${b.overheadObjects.length} overhead objects outside the pick lists, each with a no-op raycast; vertical and 40 deg rays through the Crop ring's line intersect no overhead object (${blocked}) and reach a tree first (${treeFirst}/2)`);
     // 5. Overhead materials skip the depth test (readable over opaque crowns); ground marks keep it.
     const mats = b.overheadObjects.map((o) => o.material);
     ok(mats.length >= 7 && mats.every((m) => m.depthTest === true && m.depthWrite === false) && b.overheadObjects.every((o) => o.renderOrder >= 30 && o.renderOrder < 40) &&
-      ['markerSolid', 'markerDashed', 'markerDotted', 'brackets', 'cropHalo', 'soilRim', 'xMark'].every((k) => prim.materials[k].depthTest === true),
+      ['markerSolid', 'markerDashed', 'markerDotted', 'brackets', 'soilRim', 'xMark'].every((k) => prim.materials[k].depthTest === true),
       `[${label}] overhead materials (${mats.length}) depth-tested with no depth writes (terrain and nearer crowns hide them), render order 30..36 (below badges at 40); ground ring materials still depth-tested`);
     b.dispose();
   }

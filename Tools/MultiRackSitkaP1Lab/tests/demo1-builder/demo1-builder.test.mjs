@@ -398,7 +398,7 @@ await check('W01 Unified Woodland View: one Woodland lens; no Trees lens anywher
 await check('W02 Map Key: Habitat Tree green ring always shown; stem-detail chips join while on the map; header "Symbols on the map now"', () => {
   assert.ok(LENSES.woodland.legendKeys.includes('habitat-tree'));
   const key = srcOf('map/map-key.js');
-  assert.match(key, /\{ key: 'habitat-tree', name: 'Retained Habitat Tree'[^\n]*\n[^\n]*\n\s*svg\('circle', \{ class: 'legend-habitat-ring-edge'[^\n]*\n\s*svg\('circle', \{ class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1\.45, 'stroke-width': 0\.28 \}\)/);
+  assert.match(key, /\{ key: 'habitat-tree', name: 'Retained Habitat Tree'[^\n]*\n[^\n]*\n\s*svg\('circle', \{ class: 'legend-habitat-ring-edge'[^\n]*\n\s*svg\('circle', \{ class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1\.45, 'stroke-width': 0\.2 \}\)/);
   // Wave 1 unified the Habitat Tree and candidate ring colours with the live 2.5D stand palette (#3f9b54 / #ffc23d / #6fbf73).
   assert.match(srcOf('multi.css'), /\.legend-habitat-ring \{ fill: none; stroke: #3f9b54; \}/);
   assert.match(srcOf('multi.css'), /\.legend-habitat-ring-edge \{ fill: none; stroke: var\(--muted\); \}/);

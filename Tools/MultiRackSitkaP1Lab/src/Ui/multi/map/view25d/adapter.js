@@ -8,7 +8,7 @@
 import { Box3, Color, DirectionalLight, Float32BufferAttribute, Frustum, HemisphereLight, InstancedBufferAttribute, MOUSE, Matrix3, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { COMPETITOR_COLOURS, DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
-import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, prepareStandPack, standPacks, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
+import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, OVERHEAD_CLEARANCE_M, prepareStandPack, standPacks, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { cancelPack, hasPack, packFailure } from './packs.js';
 import { BANK_DRAW_OPTIONS, SURROUND_MIST, SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { fieldTag } from '../map-key.js';
@@ -245,7 +245,7 @@ export function visibleAreaKeyOf(frame) {
 // The only things the inspection fades out as a whole: the management marks (rings, halos, links, symbols), which the
 // inspection's own floor footprints replace. The rest of the stand, the deadwood, the regeneration and the countryside stay
 // exactly as drawn; trees in the way are hidden (blockingTreeIds).
-const INSPECTION_MARK_NAME = /^(mg-|crop-halo)/;
+const INSPECTION_MARK_NAME = /^mg-/;
 export function isInspectionMarkObject(obj) {
   const name = obj && typeof obj.name === 'string' ? obj.name : '';
   return INSPECTION_MARK_NAME.test(name);
@@ -731,9 +731,24 @@ export function createView25dRenderer() {
       exampleMarker.setAttribute('aria-hidden', 'true');
       containerEl.append(exampleMarker);
     }
-    const tip = new Vector3(tree.xM, (tree.elevationM || 0) + tree.heightM, sceneZFromWorldZ(tree.zM)).project(camera);
-    exampleMarker.style.left = (tip.x + 1) * 50 + '%';
-    exampleMarker.style.top = (1 - tip.y) * 50 + '%';
+    placePointer(exampleMarker, tree);
+  }
+
+  // The tutorial's round pointers lie in the plane of the tree's own rings, POINTER_GAP_PX outside the crown edge (the
+  // engine crown radius), so they show which tree is meant without covering it or its other marks.
+  const POINTER_GAP_PX = 4;
+  const POINTER_MIN_PX = 14;
+  function placePointer(node, tree) {
+    const { w } = containerSize();
+    const pxPerM = (w * camera.zoom) / (camera.right - camera.left);
+    const tilt = Math.abs(camera.matrixWorld.elements[9]); // 1 straight down, towards 0 as the view flattens
+    const width = Math.max(POINTER_MIN_PX, 2 * (tree.radiusM * pxPerM + POINTER_GAP_PX));
+    const height = Math.max(POINTER_MIN_PX, 2 * (tree.radiusM * pxPerM * tilt + POINTER_GAP_PX));
+    const centre = new Vector3(tree.xM, (tree.elevationM || 0) + tree.heightM + OVERHEAD_CLEARANCE_M, sceneZFromWorldZ(tree.zM)).project(camera);
+    node.style.width = width.toFixed(1) + 'px';
+    node.style.height = height.toFixed(1) + 'px';
+    node.style.left = (centre.x + 1) * 50 + '%';
+    node.style.top = (1 - centre.y) * 50 + '%';
   }
 
   // Scenario 1's "Check my marks" (tutorial/runner.js): a labelled pin over each tree it checked, following the crowns through
@@ -758,9 +773,7 @@ export function createView25dRenderer() {
       pin.dataset.mark = mark.mark;
       pin.dataset.treeId = mark.treeId;
       if (pin.firstChild.textContent !== mark.label) pin.firstChild.textContent = mark.label;
-      const tip = new Vector3(tree.xM, (tree.elevationM || 0) + tree.heightM, sceneZFromWorldZ(tree.zM)).project(camera);
-      pin.style.left = (tip.x + 1) * 50 + '%';
-      pin.style.top = (1 - tip.y) * 50 + '%';
+      placePointer(pin, tree);
     }
     for (const [treeId, pin] of markCheckPins) {
       if (seen.has(treeId)) continue;
@@ -951,15 +964,8 @@ export function createView25dRenderer() {
     const colours = new Map(management.competitorBadges.map(b => [b.treeId, new Color(COMPETITOR_COLOURS[b.rank - 1])]));
     const rings = rootGroup.getObjectByName('mg-overhead-marker-dotted');
     if (rings) {
-      const matrix = new Matrix4();
-      management.competitors.filter(c => c.state === 'competitor').forEach((c, i) => {
-        rings.setColorAt(i, colours.get(c.treeId));
-        // Inset the dotted rank ring from the solid crop, habitat and work rings.
-        rings.getMatrixAt(i, matrix);
-        rings.setMatrixAt(i, matrix.scale(new Vector3(0.82, 1, 0.82)));
-      });
+      management.competitors.filter(c => c.state === 'competitor').forEach((c, i) => rings.setColorAt(i, colours.get(c.treeId)));
       rings.instanceColor.needsUpdate = true;
-      rings.instanceMatrix.needsUpdate = true;
     }
     // A marked rival keeps its rank colour on the link and badge. Only the work mark changes colour.
     for (const kind of ['competitor', 'marked', 'approved']) {
