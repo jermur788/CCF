@@ -387,12 +387,15 @@ export async function play({ url, baseUrl }, width, height, live, output, option
     if (!step5Only) {
       await page.locator('#tutorial-half-done:enabled').waitFor();
       assert.equal(await page.locator('[data-tutorial-confirm="ready"]').count(), 1);
-      // In view without scrolling the card, and not covered by anything.
-      assert.ok(await page.locator('#tutorial-half-done').evaluate(button => {
+      // In view without scrolling the card, and not covered by anything. The card redraws when the competitor list arrives, so
+      // this reads the button on the page now rather than one held from before the redraw.
+      assert.ok(await page.waitForFunction(() => {
+        const button = document.querySelector('#tutorial-half-done');
+        if (!button) return false;
         const r = button.getBoundingClientRect();
         const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return r.top >= 0 && r.bottom <= innerHeight && (hit === button || button.contains(hit));
-      }), 'the finish button is visible');
+        return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && (hit === button || button.contains(hit));
+      }, null, { timeout: 5000 }).then(() => true, () => false), 'the finish button is visible');
     }
     console.log(name, 'PASS key check: four Crop Trees keep Step 5 open with', remaining.length, 'first-half rings, Tab-cyclable');
     if (step5Only) {
