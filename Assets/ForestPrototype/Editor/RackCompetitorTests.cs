@@ -33,8 +33,8 @@ public sealed class RackCompetitorTests
         Assert.That(RackCompetitors.Inspects("CropTree", "", false), Is.False, "nor while its mark is being cleared");
         Assert.That(RackCompetitors.Inspects("CropTree", "CropTree", buffer: true), Is.False, "the bridge ranks this rack only");
         // The same gate as spraying: no click counts on the first captured frame, in a menu or with the tablet up.
-        Assert.That(RackGestures.CanSpray(true, true, false, false, false), Is.False);
-        Assert.That(RackGestures.CanSpray(true, true, true, false, false, tabletRaised: true), Is.False);
+        Assert.That(RackGestures.CanSpray(true, true, false, false), Is.False);
+        Assert.That(RackGestures.CanSpray(true, true, true, false, tabletRaised: true), Is.False);
         Assert.That(RackCompetitors.Reach, Is.GreaterThan(4), "a Crop Tree can be read from further off than it can be sprayed");
         // Right-click still clears a Crop Tree, as before.
         Assert.That(RackGestures.Intent("CropTree", "PendingFell", false, true), Is.EqualTo(""));

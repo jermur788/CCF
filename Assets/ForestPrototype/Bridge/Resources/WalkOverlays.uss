@@ -240,3 +240,17 @@
     position: absolute; padding: 0 5px; font-size: 17px; color: #eef3e6; background-color: rgba(8, 23, 18, 0.88);
     border-radius: 5px; -unity-font-style: bold; height: 26px; -unity-text-align: middle-center;
 }
+
+/* The marker to the guided tree: a dark plate with a gold arrow, over the trunk or at the side to turn to. */
+.tree-cue {
+    position: absolute; flex-direction: column-reverse; align-items: center; padding: 6px 12px; border-radius: 10px;
+    background-color: rgba(16, 41, 33, 0.94); border-width: 2px; border-color: #f7d983;
+}
+.cue-words { color: #fff5dc; font-size: 17px; -unity-font-style: bold; white-space: nowrap; -unity-text-align: middle-center; }
+.cue-arrow { width: 24px; height: 20px; }
+.tree-cue.cue-left { flex-direction: row; }
+.tree-cue.cue-right { flex-direction: row-reverse; }
+.cue-left .cue-arrow { width: 26px; height: 30px; margin-right: 8px; }
+.cue-right .cue-arrow { width: 26px; height: 30px; margin-left: 8px; }
+.compact .cue-words { font-size: 20px; }
+.inspect-note { border-top-width: 1px; border-top-color: #537465; padding-top: 8px; }

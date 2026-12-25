@@ -68,6 +68,8 @@ public sealed class RackSessionTests
         public int FailReading;
         // The engine's ranking of every tree. A snapshot sends it for the current Crop Trees only.
         public JObject Ranking;
+        // Sets the candidates after a mark, in place of the simple rule in Apply.
+        public Action Suggest;
 
         void Rank()
         {
@@ -91,7 +93,8 @@ public sealed class RackSessionTests
             foreach (var flag in JObject.FromObject(Marks(mark == "ClearMark" ? "" : mark))) Tree(id)[flag.Key] = flag.Value;
             Data["fence"]["planStateRevision"] = (int)Data["fence"]["planStateRevision"] + 1;
             // Candidates move with every mark, so a test can tell which reading is on screen.
-            foreach (var tree in Data["trees"])
+            if (Suggest != null) Suggest();
+            else foreach (var tree in Data["trees"])
                 tree["candidate"] = JObject.FromObject(new { crop = RackSession.Mark(tree) == "", habitat = false });
         }
 

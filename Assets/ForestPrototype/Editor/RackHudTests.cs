@@ -20,7 +20,7 @@ public sealed class RackHudTests
             {
                 Assert.That(display.Hold, Is.EqualTo(hold));
                 Assert.That(display.ShowReticle(false), Is.False);
-                Assert.That(marking && RackGestures.CanSpray(true, true, true, false, false, display.Raised), Is.False);
+                Assert.That(marking && RackGestures.CanSpray(true, true, true, false, display.Raised), Is.False);
                 display.ToggleSize();
                 display.CycleHold();
             }
@@ -156,7 +156,7 @@ public sealed class RackHudTests
     [Test]
     public void RaisedTabletBlocksBothPaintAndClearEvenWithStaleCursorLock()
     {
-        Assert.That(RackGestures.CanSpray(true, true, true, false, false, true), Is.False);
+        Assert.That(RackGestures.CanSpray(true, true, true, false, true), Is.False);
     }
 
     [Test]
@@ -472,7 +472,7 @@ public sealed class RackHudTests
         spray = RackGestures.Equip(spray, colour);
         Assert.That(spray, Is.Null);
         Assert.That(RackGestures.Intent("", spray, true, false), Is.Null);
-        Assert.That(RackGestures.CanSpray(true, true, true, false, false, true), Is.False);
+        Assert.That(RackGestures.CanSpray(true, true, true, false, true), Is.False);
     }
 
     [Test]
@@ -512,12 +512,11 @@ public sealed class RackHudTests
     [Test]
     public void SprayRequiresTwoLockedFramesAndAnUnobstructedWalk()
     {
-        Assert.That(RackGestures.CanSpray(true, true, true, false, false), Is.True);
-        Assert.That(RackGestures.CanSpray(false, true, true, false, false), Is.False, "focus lost");
-        Assert.That(RackGestures.CanSpray(true, false, true, false, false), Is.False, "UI click");
-        Assert.That(RackGestures.CanSpray(true, true, false, false, false), Is.False, "recapture");
-        Assert.That(RackGestures.CanSpray(true, true, true, true, false), Is.False, "inspection");
-        Assert.That(RackGestures.CanSpray(true, true, true, false, true), Is.False, "Tab or menu");
+        Assert.That(RackGestures.CanSpray(true, true, true, false), Is.True);
+        Assert.That(RackGestures.CanSpray(false, true, true, false), Is.False, "focus lost");
+        Assert.That(RackGestures.CanSpray(true, false, true, false), Is.False, "UI click");
+        Assert.That(RackGestures.CanSpray(true, true, false, false), Is.False, "recapture");
+        Assert.That(RackGestures.CanSpray(true, true, true, true), Is.False, "Tab or menu");
         Assert.That(RackGestures.Intent("CropTree", "CropTree", true, false), Is.Null);
         Assert.That(RackGestures.Intent("CropTree", null, false, true), Is.Empty);
     }

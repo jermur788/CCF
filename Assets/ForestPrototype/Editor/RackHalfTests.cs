@@ -403,7 +403,7 @@ public sealed class RackHalfTests
         Assert.That(RackKeys.TogglePanel(display, teaching: true), Is.True);
         Assert.That(display.Collapsed, Is.False, "M opens it again");
         // Toggling the panel keeps a locked, sprayable walk exactly as it was.
-        Assert.That(RackGestures.CanSpray(true, true, true, false, false, display.Raised), Is.True);
+        Assert.That(RackGestures.CanSpray(true, true, true, false, display.Raised), Is.True);
 
         // Open or folded, on foot or with the tablet up, Esc pauses at once. Only an inspection closes first.
         foreach (bool folded in new[] { false, true })

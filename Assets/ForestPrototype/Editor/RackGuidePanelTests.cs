@@ -21,6 +21,14 @@ public sealed class RackGuidePanelTests
         return report;
     }
 
+    // The first walk's own steps, each with what its text needs.
+    static readonly Dictionary<RackStep, Action<RackFirstReport>> First = new() {
+        [RackStep.FirstInspect] = r => r.Taught.Add("R1"), [RackStep.FirstCrop] = r => r.Taught.Add("R1"),
+        [RackStep.FirstRival] = r => { r.Crop = "S1"; r.Guided = true; r.Taught.AddRange(new[] { "R1", "R2" }); },
+        [RackStep.HabitatInspect] = r => { }, [RackStep.HabitatMark] = r => { }, [RackStep.OwnCrop] = r => { },
+        [RackStep.OwnRival] = r => r.Crop = "C7"
+    };
+
     // A guide for the step with a report that makes that step's text meaningful.
     static RackGuide GuideFor(RackStep step)
     {
@@ -32,6 +40,12 @@ public sealed class RackGuidePanelTests
             RackStep.HalfHabitat => Half(r => { r.Marked = 4; r.FirstCount = 4; r.Complete = true; }),
             _ => Half()
         };
+        if (First.TryGetValue(step, out var set))
+        {
+            var first = new RackFirstReport { Step = step, Starter = "S1", HabitatTree = "H1", Rack = "Rack 1" };
+            set(first);
+            return RackCoach.Build(step, default, new RackCounts(1, 1, 1), null, false, Name, _ => "", default, null, first);
+        }
         RackCounts? targets = step == RackStep.Free ? null : new RackCounts(1, 1, 2);
         return RackCoach.Build(step, default, targets, half, second, Name, _ => "", second ? Rect.MinMaxRect(0, 0, 20, 20) : default);
     }
@@ -135,10 +149,17 @@ public sealed class RackGuidePanelTests
             [RackStep.Tablet] = (RackDiagram.HalfMap, "T  Raise", new[] { "Field Tablet", "first half", "dashed gold" }),
             [RackStep.TabletInspect] = (RackDiagram.HalfMap, "Click a tree", new[] { "dashed gold outline", "Click a tree inside it" }),
             [RackStep.Free] = (RackDiagram.None, "Left-click", new[] { "no tutorial goal" }),
-            [RackStep.HalfCrop] = (RackDiagram.CropForm, "C  Blue can", new[] { "straight stem", "full crown", "Crop Candidates" }),
+            [RackStep.HalfCrop] = (RackDiagram.CropForm, "C  Blue can", new[] { "straight stem", "full crown", "Crop Candidates", "5 to 7 metres" }),
             [RackStep.HalfRival] = (RackDiagram.Competitors, "X  Orange can", new[] { "Tree S1", "deeper the red", "stronger", "lighter, softer red" }),
             [RackStep.HalfFix] = (RackDiagram.Competitors, "X  Orange can", new[] { "Tree F2", "red-ringed" }),
             [RackStep.HalfHabitat] = (RackDiagram.Habitat, "H  White can", new[] { "Habitat Tree", "wildlife" }),
+            [RackStep.FirstInspect] = (RackDiagram.CropForm, "E  Inspect", new[] { "Find Tree S1", "R1-S1 on the Woodland Map", "gold ring", "Tree R1" }),
+            [RackStep.FirstCrop] = (RackDiagram.CropForm, "C  Blue can", new[] { "Tree S1", "crowded", "room to grow", "nothing is cut" }),
+            [RackStep.FirstRival] = (RackDiagram.Competitors, "X  Orange can", new[] { "Tree S1", "Tree R1", "Tree R2", "One rival is enough", "deeper the red" }),
+            [RackStep.HabitatInspect] = (RackDiagram.Habitat, "E  Inspect", new[] { "Find Tree H1", "wildlife" }),
+            [RackStep.HabitatMark] = (RackDiagram.Habitat, "H  White can", new[] { "Tree H1", "wildlife structure", "does not need releasing" }),
+            [RackStep.OwnCrop] = (RackDiagram.CropForm, "L  Lens", new[] { "Press L", "straight stem", "strong upper crown", "about 10 to 12 metres", "one or two upper-canopy rivals" }),
+            [RackStep.OwnRival] = (RackDiagram.Competitors, "X  Orange can", new[] { "Tree C7", "one or two of its rivals", "deeper the red" }),
         };
         Assert.That(expected.Keys, Is.EquivalentTo(Enum.GetValues(typeof(RackStep))), "every step is covered");
         var titles = new HashSet<string>();

@@ -20,8 +20,13 @@ internal readonly struct RackRank
 internal sealed class RackCandidates
 {
     public static readonly RackCandidates None = new(new HashSet<string>(), new HashSet<string>());
-    readonly HashSet<string> crop, habitat;
-    public RackCandidates(HashSet<string> crop, HashSet<string> habitat) => (this.crop, this.habitat) = (crop, habitat);
+    readonly HashSet<string> crop, habitat, cropTrees, marked;
+    // cropTrees, marked: the marks at that same reading, so a change in the list can be put down to them.
+    public RackCandidates(HashSet<string> crop, HashSet<string> habitat, HashSet<string> cropTrees = null, HashSet<string> marked = null) =>
+        (this.crop, this.habitat, this.cropTrees, this.marked) = (crop, habitat, cropTrees ?? new HashSet<string>(), marked ?? new HashSet<string>());
+    public IReadOnlyCollection<string> CropIds => crop;
+    public IReadOnlyCollection<string> CropTrees => cropTrees;
+    public bool Marked(string id) => marked.Contains(id) || cropTrees.Contains(id);
     public bool Crop(string id) => crop.Contains(id);
     public bool Habitat(string id) => habitat.Contains(id);
 }
@@ -46,11 +51,13 @@ internal sealed class RackSession : IDisposable
         // Old launcher hints no longer divide the walk into viewing and marking.
         // Management still owns the lease and must authorise every live walk.
         Replicate = Array.IndexOf(arguments, "--ccf-tutorial-stage=replicate") >= 0;
-        Guided = Replicate || Array.IndexOf(arguments, "--ccf-tutorial-stage=pocket") >= 0;
+        Pocket = !Replicate && Array.IndexOf(arguments, "--ccf-tutorial-stage=pocket") >= 0;
     }
 
     public bool Replicate { get; }
-    readonly bool Guided;
+    readonly bool Pocket;
+    // Scenario 1's first walk: the guided Crop Tree and Habitat Tree, then two Crop Trees of the player's own (RackFirstWalk).
+    public bool FirstWalk => !Replicate && (Pocket || ObjectiveId == "s1-pocket");
     public int Rack { get; private set; }
     public bool ObserveOnly { get; private set; }
     public string ReadOnlyReason { get; private set; }
@@ -80,6 +87,9 @@ internal sealed class RackSession : IDisposable
     public bool AutoFell { get; private set; } = true;
     // Identifies this woodland session, rack and objective, so a returning walk can find its first walk's start.
     public string StepIdentity { get; private set; }
+    // The same woodland and rack in any step of the tutorial, while nothing but marks has changed there.
+    public string WoodlandIdentity => stand == null || fence == null ? null : stand + "|" + fence["source"].ToString(Formatting.None);
+    string stand;
     // The same, with the engine's whole source token: the woodland's content, its clocks and work count,
     // and the model versions. The engine ranks by the living trees' places and girths alone, and none of
     // those can change without a new session or a new token. Marks move only planStateRevision, which is
@@ -387,7 +397,7 @@ internal sealed class RackSession : IDisposable
         if (Approved) { ObserveOnly = true; ReadOnlyReason = "Work Plan already approved"; }
         else if (!ObserveOnly && data.ContainsKey("observeOnly") && RackStand.Flag(data, "observeOnly"))
             Restrict("The Woodland Map opened this walk for looking only");
-        Teaching = !ObserveOnly && (Guided || data["objective"] is JObject);
+        Teaching = !ObserveOnly && (Replicate || Pocket || data["objective"] is JObject);
         ReadObjective(data["objective"] as JObject);
         Follow(next);
         ReadProgress(data);
@@ -405,7 +415,8 @@ internal sealed class RackSession : IDisposable
         else
         {
             StartMarks = new Dictionary<string, string>(marks);
-            StepIdentity = $"{(string)fence["sessionId"]}|{(string)data["rack"]["areaId"]}|{ObjectiveId}";
+            stand = $"{(string)fence["sessionId"]}|{(string)data["rack"]["areaId"]}";
+            StepIdentity = $"{stand}|{ObjectiveId}";
         }
         foreach (var pair in marks)
         {
@@ -454,13 +465,18 @@ internal sealed class RackSession : IDisposable
         if (data["trees"] is not JArray trees) return;
         var crop = new HashSet<string>();
         var habitat = new HashSet<string>();
+        var cropTrees = new HashSet<string>();
+        var marked = new HashSet<string>();
         foreach (var tree in trees.OfType<JObject>())
         {
-            if (tree["treeId"]?.Type != JTokenType.String || tree["candidate"] is not JObject candidate) continue;
+            if (tree["treeId"]?.Type != JTokenType.String) continue;
+            if (IsTrue(tree["cropTree"])) cropTrees.Add((string)tree["treeId"]);
+            if (IsTrue(tree["habitatTree"]) || IsTrue(tree["pendingFell"]) || IsTrue(tree["approvedFell"])) marked.Add((string)tree["treeId"]);
+            if (tree["candidate"] is not JObject candidate) continue;
             if (IsTrue(candidate["crop"])) crop.Add((string)tree["treeId"]);
             if (IsTrue(candidate["habitat"])) habitat.Add((string)tree["treeId"]);
         }
-        Candidates = new RackCandidates(crop, habitat);
+        Candidates = new RackCandidates(crop, habitat, cropTrees, marked);
     }
 
     static bool IsTrue(JToken value) => value?.Type == JTokenType.Boolean && (bool)value;

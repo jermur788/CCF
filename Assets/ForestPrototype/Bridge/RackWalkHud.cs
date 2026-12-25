@@ -27,6 +27,10 @@ internal sealed class RackWalkHud : IRackHudView
     static readonly string[] Names = { "Crop", "Habitat", "Fell" };
     readonly VisualElement tabletBar;
     readonly Label sight, sightTool, sightKeys;
+    // The marker to the guided tree.
+    readonly VisualElement cue, cueArrow;
+    readonly Label cueWords;
+    CueSide cueSide;
     readonly Button grip, size, hud;
     RackTablet tablet;
     Label tabletHint;
@@ -74,6 +78,15 @@ internal sealed class RackWalkHud : IRackHudView
         // Under everything else, so a number never covers a panel.
         badgeLayer = Box(layer, "rank-layer");
         badgeLayer.pickingMode = PickingMode.Ignore;
+        cue = Box(layer, "tree-cue");
+        cue.name = "tree-cue";
+        cue.pickingMode = PickingMode.Ignore;
+        cueArrow = Box(cue, "cue-arrow");
+        cueArrow.pickingMode = PickingMode.Ignore;
+        cueArrow.generateVisualContent += ctx => RackInk.Pointer(ctx.painter2D, cueArrow.contentRect, cueSide);
+        cueWords = Text(cue, "", "cue-words");
+        cueWords.pickingMode = PickingMode.Ignore;
+        Visible(cue, false);
         top = Box(layer, "field-row", "field-band", "field-top");
         rack = Text(top, "", "title", "field-name");
         objective = Text(top, "", "field-objective");
@@ -270,6 +283,7 @@ internal sealed class RackWalkHud : IRackHudView
         sight.text = s.Species + "   ·   " + s.Name + "\n" + s.Details + "\n" + status;
         sightTool.text = "C   Crop     H   Habitat     X   Fell" + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray));
         sightKeys.text = (s.Marking ? "Left   Spray    Right   Clear    U / Backspace   Undo    ·    " : "") +
+            (s.Lens is RackLens seen ? $"L   Lens: {RackLenses.Name(seen)}    " : "") +
             "Left on a Crop Tree   Competitors    E   Inspect    T   Tablet    Tab   Cursor    R   HUD    Esc   " +
             (s.Competitors != null ? "Close list" : RackCoach.ReturnLabel);
         rack.text = $"Rack {s.Occupied + 1}";
@@ -280,7 +294,7 @@ internal sealed class RackWalkHud : IRackHudView
         species.text = s.Species;
         identity.text = s.Name == null ? "" : s.Name + "  ·  " + status;
         detail.text = s.Details;
-        bool offer = s.Marking && s.Page != RackPage.Inspect;
+        bool offer = s.Marking;
         Visible(selectors, offer && !s.Raised);
         Visible(reticle, s.Reticle);
         Guide(s);
@@ -297,6 +311,7 @@ internal sealed class RackWalkHud : IRackHudView
             "PendingFell" => "X stow · Left spray", _ => "C / H / X equip or stow"
         };
         controls.text = (offer ? spray + " · Right clear\n" : "") +
+            (s.Lens is RackLens lens ? $"L Lens: {RackLenses.Name(lens)}\n" : "") +
             "Left on a Crop Tree: its competitors\n" +
             (s.Free ? "Tab Resume look" : "Tab Free cursor") + " · E Inspect · T Tablet · R HUD\nEsc " +
             (s.Competitors != null ? "Close the list" : RackCoach.ReturnLabel);
@@ -311,11 +326,12 @@ internal sealed class RackWalkHud : IRackHudView
         counts[0].text = s.Map.Counts.Crop.ToString();
         counts[1].text = s.Map.Counts.Habitat.ToString();
         counts[2].text = s.Map.Counts.Fell.ToString();
+        Cue(s);
         // The note box now holds only the Tree Inspector; every lesson is in the guide panel.
         bool showNotes = !s.Raised && s.Page == RackPage.Inspect;
         Visible(notes, showNotes);
         if (!showNotes) return;
-        string key = s.Inspection;
+        string key = s.Inspection + "|" + s.InspectNote + "|" + InspectKeys(s);
         if (noteKey == key) return;
         noteKey = key;
         Notes(s);
@@ -334,6 +350,7 @@ internal sealed class RackWalkHud : IRackHudView
             RackStep.HalfCrop when ready => "Map check passed   ·   Finish the half, or Esc → " + RackCoach.ReturnLabel,
             RackStep.HalfHabitat => "Draft ready   ·   Keep a Habitat Tree in this half too",
             RackStep.Free => "Mark trees   ·   Draft only",
+            RackStep.OwnCrop or RackStep.OwnRival => "Your own choice   ·   L  Lens   ·   Draft only",
             _ => replicate ? "Finish the second half   ·   Draft only" : "Mark trees   ·   Draft only"
         };
 
@@ -412,7 +429,8 @@ internal sealed class RackWalkHud : IRackHudView
         // The floating notice is hidden while the tablet is up, so the folded pill carries it then.
         string raisedNotice = s.Raised ? s.Notice : null;
         guideHeading.text = folded ? raisedNotice ?? "" : !s.Marking ? "READ ONLY" : s.Step == RackStep.Free ? "FREE MARKING" :
-            s.Replicate ? $"FINISH RACK {s.Occupied + 1}" : "YOUR FIRST TREES";
+            s.Replicate ? $"FINISH RACK {s.Occupied + 1}" :
+            s.Guide.Part > 0 ? $"YOUR FIRST TREES  ·  STEP {s.Guide.Part} OF 3" : "YOUR FIRST TREES";
         guideHeading.EnableInClassList("guide-pill-notice", folded && raisedNotice != null);
         Visible(guideHeading, !folded || raisedNotice != null);
         fold.text = folded ? ShowGuide : HideGuide;
@@ -423,7 +441,7 @@ internal sealed class RackWalkHud : IRackHudView
         if (s.Marking && g.Checks != null)
         {
             // The second-half checks are whole phrases, too long to share one row.
-            checklist.EnableInClassList("guide-stack", g.HasSection);
+            checklist.EnableInClassList("guide-stack", g.HasSection || g.Part > 0);
             for (int i = 0; i < checks.Length; i++)
             {
                 checks[i].text = g.Checks[i];
@@ -462,9 +480,9 @@ internal sealed class RackWalkHud : IRackHudView
     // the tablet never reaches. A mark that landed on the lesson tree with the wrong colour says how
     // to put it right.
     internal static string Feedback(in RackHudState s) =>
-        s.Raised ? s.Notice :
-        s.Page == RackPage.Correct && s.LessonTree != null && s.Step == RackStep.Crop
-            ? RecoveryText(s.LessonTree, s.LessonMark) : null;
+        s.Raised ? s.Notice : s.Guide.Warning ??
+        (s.Page == RackPage.Correct && s.LessonTree != null && s.Step == RackStep.Crop
+            ? RecoveryText(s.LessonTree, s.LessonMark) : null);
 
     internal static string RecoveryText(string tree, string badge)
     {
@@ -477,11 +495,52 @@ internal sealed class RackWalkHud : IRackHudView
         return $"{tree} is {status}. Aim at it and right-click to clear it first.";
     }
 
+    // Paint goes on with the readout open. The line says so, and which can is in hand.
+    internal static string InspectKeys(in RackHudState s) => !s.Marking ? null : s.Spray switch {
+        "CropTree" => "Blue can in hand   ·   Left-click  Spray", "HabitatTree" => "White can in hand   ·   Left-click  Spray",
+        "PendingFell" => "Orange can in hand   ·   Left-click  Spray",
+        _ => RackCoach.Kind(s.Step, null) switch {
+            "CropTree" => "C  Blue can   ·   Left-click  Spray", "HabitatTree" => "H  White can   ·   Left-click  Spray",
+            "PendingFell" => "X  Orange can   ·   Left-click  Spray", _ => "C / H / X  Choose a can   ·   Left-click  Spray"
+        }
+    };
+
+    // The marker keeps to the part of the view no panel covers. Everything is measured in the panel's own units.
+    const float CueMargin = 14;
+
+    void Cue(in RackHudState s)
+    {
+        float width = layer.layout.width, height = layer.layout.height;
+        bool show = s.Cue.Shown && width > 0 && height > 0;
+        Visible(cue, show);
+        if (!show) return;
+        cueWords.text = RackCues.Words(s.Cue);
+        // Its size is known from the second frame on. A guess serves the first.
+        var size = new Vector2(cue.layout.width > 0 ? cue.layout.width : 200, cue.layout.height > 0 ? cue.layout.height : 46);
+        bool Showing(VisualElement item) => item.resolvedStyle.display != DisplayStyle.None && item.layout.width > 0;
+        float left = CueMargin, right = width - CueMargin, bottom = 0;
+        foreach (var panel in new[] { guide, notes, card })
+            if (Showing(panel) && panel.layout.height > height * .2f) left = Mathf.Max(left, panel.layout.xMax + CueMargin);
+        if (Showing(map)) right = Mathf.Min(right, map.layout.xMin - CueMargin);
+        float ceiling = (Showing(top) ? top.layout.yMax : 0) + CueMargin;
+        var free = Rect.MinMaxRect(left / width, bottom / height, right / width, 1 - ceiling / height);
+        var (side, centre) = RackCues.Place(s.Cue, cueSide, size / new Vector2(width, height), free);
+        if (side != cueSide) cueArrow.MarkDirtyRepaint();
+        cueSide = side;
+        cue.EnableInClassList("cue-left", side == CueSide.Left);
+        cue.EnableInClassList("cue-right", side == CueSide.Right);
+        cue.style.left = centre.x * width - size.x / 2;
+        cue.style.top = (1 - centre.y) * height - size.y / 2;
+    }
+
     void Notes(in RackHudState s)
     {
         notes.Clear();
         Text(notes, "Tree Inspector", "title", "field-heading");
         Text(notes, s.Inspection, "field-copy");
+        if (s.InspectNote != null) Text(notes, s.InspectNote, "field-copy", "inspect-note");
+        string paint = InspectKeys(s);
+        if (paint != null) Text(notes, paint, "guide-how");
         Action(notes, "E   Close inspection", RackCommand.CloseInspect, "field-primary");
     }
 }

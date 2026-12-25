@@ -13,6 +13,27 @@ internal enum RackPage { Hidden, Folded, Recognise, Why, Mark, Correct, Check, I
 internal enum FootHud { FieldFrame, MinimalSight, Hidden }
 internal enum TabletHold { Portrait, Straight, Towards, Away }
 
+// The Lens: which of the engine's suggestions the rings on the ground show. It never touches a mark or a competitor.
+internal enum RackLens { Off, Crop, Habitat }
+
+internal static class RackLenses
+{
+    // The first walk points out its own Crop Tree and Habitat Tree. Until both are done every other suggestion stays off.
+    internal static bool Locked(RackStep step) =>
+        step is RackStep.FirstInspect or RackStep.FirstCrop or RackStep.FirstRival or RackStep.HabitatInspect or RackStep.HabitatMark;
+
+    // What a step shows before the player has touched the Lens. Only the two plain marking steps, whose text is about these
+    // rings, show any. Everywhere else the Lens is there on demand.
+    internal static RackLens Opening(RackStep step) =>
+        step switch { RackStep.Crop => RackLens.Crop, RackStep.Habitat => RackLens.Habitat, _ => RackLens.Off };
+
+    internal static RackLens Next(RackLens lens) =>
+        lens switch { RackLens.Off => RackLens.Crop, RackLens.Crop => RackLens.Habitat, _ => RackLens.Off };
+
+    internal static string Name(RackLens lens) =>
+        lens switch { RackLens.Crop => "Crop Candidates", RackLens.Habitat => "Habitat Candidates", _ => "Off" };
+}
+
 // These choices live for one walk. Changing the grip never changes the HUD.
 internal sealed class RackDisplay
 {
@@ -27,6 +48,17 @@ internal sealed class RackDisplay
     // cursor is free to use the map (WASD and the arrow keys pan it).
     public bool TabletWalk { get; set; }
     public bool ShowReticle(bool free) => !Raised && !free;
+    // Null until the player presses L: the Lens then shows what the step opens with.
+    RackLens? lens;
+    public RackLens Lens(RackStep step) => RackLenses.Locked(step) ? RackLens.Off : lens ?? RackLenses.Opening(step);
+    // False when the Lens may not be used now: under the raised tablet, or while the guide points out its own trees.
+    public bool CycleLens(RackStep step)
+    {
+        if (Raised || RackLenses.Locked(step)) return false;
+        lens = RackLenses.Next(Lens(step));
+        return true;
+    }
+
     readonly bool[] expanded = { true, true, true, false };
     public bool Expanded => expanded[(int)Hold];
     public void ToggleSize()
@@ -45,7 +77,12 @@ internal sealed class RackDisplay
     // inside the same step leave it as the player set it.
     public void FollowStep(RackStep step)
     {
-        if (shownStep != step) Collapsed = false;
+        if (shownStep != step)
+        {
+            Collapsed = false;
+            // A step whose text is about the suggested trees shows them again.
+            if (RackLenses.Opening(step) != RackLens.Off) lens = null;
+        }
         shownStep = step;
     }
     public void CycleHold() => Hold = (TabletHold)(((int)Hold + 1) % 4);
@@ -66,8 +103,10 @@ internal readonly struct RackCounts
 }
 
 // Review is the last step: return to the Woodland Map. Tablet and TabletInspect are the Field
-// Tablet lesson, which belongs to the second-half walk only (see RackTutorial).
-internal enum RackStep { Explore, Inspect, Return, Crop, Competitors, Habitat, Review, Tablet, TabletInspect, Free, HalfCrop, HalfRival, HalfFix, HalfHabitat }
+// Tablet lesson, which belongs to the second-half walk only (see RackTutorial). First, Habitat (Inspect, Mark) and
+// Own are the first walk's steps (see RackFirstWalk).
+internal enum RackStep { Explore, Inspect, Return, Crop, Competitors, Habitat, Review, Tablet, TabletInspect, Free, HalfCrop, HalfRival, HalfFix, HalfHabitat,
+    FirstInspect, FirstCrop, FirstRival, HabitatInspect, HabitatMark, OwnCrop, OwnRival }
 
 internal sealed class RackTutorial
 {
@@ -204,6 +243,12 @@ internal readonly struct RackHudState
     public readonly System.Collections.Generic.IReadOnlyList<RankBadge> Badges;
     // Crop Candidates still to look at in the guide's section, for the tablet map.
     public readonly System.Collections.Generic.IReadOnlyList<string> Suggested;
+    // What the Lens shows, or null where it cannot be used now.
+    public readonly RackLens? Lens;
+    // The marker to the guided tree, if the step has one.
+    public readonly RackCue Cue;
+    // What the guide says about the inspected tree, or null.
+    public readonly string InspectNote;
 
     public RackHudState(int occupied, int available, int rackCount, bool marking, bool teaching, bool complete,
         bool free, bool inReach, bool sending, string name, string species, string details, string form,
@@ -214,8 +259,12 @@ internal readonly struct RackHudState
         int strokes, Vector3 aimed, RackGuide guide = default,
         System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Generic.IReadOnlyList<string>> rivals = null,
         CompetitorCard competitors = null, System.Collections.Generic.IReadOnlyList<RankBadge> badges = null,
-        System.Collections.Generic.IReadOnlyList<string> suggested = null)
+        System.Collections.Generic.IReadOnlyList<string> suggested = null, RackLens? lens = null, RackCue cue = default,
+        string inspectNote = null)
     {
+        Lens = lens;
+        Cue = cue;
+        InspectNote = inspectNote;
         Competitors = competitors;
         Badges = badges;
         Suggested = suggested;
@@ -331,8 +380,14 @@ internal sealed class RackLesson
 
 internal static class RackGestures
 {
-    public static bool CanSpray(bool focused, bool locked, bool lockedLastFrame, bool inspecting, bool menuKey, bool tabletRaised = false) =>
-        !tabletRaised && focused && locked && lockedLastFrame && !inspecting && !menuKey;
+    // An open Tree Inspector is no reason to wait: it lies beside the view and follows what the player does (Inspected).
+    public static bool CanSpray(bool focused, bool locked, bool lockedLastFrame, bool menuKey, bool tabletRaised = false) =>
+        !tabletRaised && focused && locked && lockedLastFrame && !menuKey;
+
+    // The tree an open Tree Inspector shows next. With a can in hand, or on a click, the aimed tree is the one that gets the
+    // paint, so the readout may not go on describing another. Looking away, up into a crown for instance, keeps it.
+    public static string Inspected(string inspected, string aimed, string spray, bool clicked) =>
+        inspected != null && aimed != null && (spray != null || clicked) ? aimed : inspected;
 
     public static string Equip(string spray, string key) => key == spray ? null : key;
 

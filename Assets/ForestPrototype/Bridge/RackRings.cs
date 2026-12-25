@@ -9,10 +9,11 @@ using UnityEngine;
 //   Habitat Tree       white, an unbroken line inside a ring of dots
 //   Habitat Candidate  green, dots only
 //   Competitor         a muted crimson-to-warm-tint scale by rank, a line with four small gaps
+//   Focus              gold, three long arcs, outside the tree's own ring: the tree the guide is pointing to
 //   Pending removal    the same scale by rank (orange paint when it rivals no Crop Tree), many short dashes
 // Every line has one fixed width, whatever the size of the tree or its crown. No kind carries ticks or a
 // second ring. These are wayfinding hints. The candidates and the ranks are the engine's.
-internal enum RingKind { Crop, CropCandidate, Habitat, HabitatCandidate, Competitor, Pending }
+internal enum RingKind { Crop, CropCandidate, Habitat, HabitatCandidate, Competitor, Pending, Focus }
 
 internal readonly struct RingShape
 {
@@ -81,6 +82,7 @@ internal static class RackRings
         RingKind.CropCandidate => new Color32(255, 194, 61, 255),      // the 2D "Show Crop Candidates" amber
         RingKind.Habitat => new Color32(250, 247, 236, 255),
         RingKind.HabitatCandidate => new Color32(123, 232, 154, 255),  // the 2D "Show Habitat Candidates" green
+        RingKind.Focus => new Color32(247, 217, 131, 255),             // the HUD's own gold, as on its marker
         RingKind.Pending when rank <= 0 => new Color32(255, 122, 26, 255),
         _ => RivalColour(rank)
     };
@@ -94,6 +96,7 @@ internal static class RackRings
         RingKind.Habitat => new RingShape(0, 1, dots: true),
         RingKind.HabitatCandidate => new RingShape(0, 1, line: false, dots: true),
         RingKind.Competitor => new RingShape(4, .9f),
+        RingKind.Focus => new RingShape(3, .94f),
         _ => new RingShape(24, .5f)
     };
 

@@ -123,6 +123,7 @@ public sealed class RackStandTests
 
     HashSet<GameObject> before;
     readonly List<string> errors = new();
+    string spacing;
 
     // Outside Play mode Unity refuses Destroy and warns about renderer.material. Nothing here depends on
     // either; any other error still fails the test.
@@ -136,12 +137,14 @@ public sealed class RackStandTests
     {
         before = new HashSet<GameObject>(Object.FindObjectsByType<GameObject>());
         errors.Clear();
+        spacing = PlayerPrefs.GetString(RackSpacing.Key, "");
         Application.logMessageReceived += Note;
     }
 
     [TearDown] public void Close()
     {
         Application.logMessageReceived -= Note;
+        PlayerPrefs.SetString(RackSpacing.Key, spacing);
         foreach (var made in Object.FindObjectsByType<GameObject>())
             if (made && !before.Contains(made) && !made.transform.parent) Object.DestroyImmediate(made);
         Assert.That(errors, Is.Empty);

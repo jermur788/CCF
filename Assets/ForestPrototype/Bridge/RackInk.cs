@@ -48,6 +48,23 @@ internal static class RackInk
         }
     }
 
+    // The guided tree's marker: a solid gold arrowhead, down to the trunk or out to the side to turn to.
+    public static void Pointer(Painter2D p, Rect area, CueSide side)
+    {
+        var c = area.center;
+        float r = Mathf.Min(area.width, area.height) * .42f;
+        var forward = side switch { CueSide.Left => Vector2.left, CueSide.Right => Vector2.right, _ => Vector2.up };
+        var across = new Vector2(-forward.y, forward.x);
+        p.fillColor = new Color32(247, 217, 131, 255);
+        p.BeginPath();
+        p.MoveTo(c + forward * r);
+        p.LineTo(c - forward * r * .7f + across * r);
+        p.LineTo(c - forward * r * .25f);
+        p.LineTo(c - forward * r * .7f - across * r);
+        p.ClosePath();
+        p.Fill();
+    }
+
     public static void Reticle(Painter2D p, bool inReach, string spray)
     {
         var c = new Vector2(32, 32);

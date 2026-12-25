@@ -101,6 +101,8 @@ public sealed partial class StandaloneSessionMenu
             if (keyboard.gKey.wasPressedThisFrame) display.CycleHold();
             if (keyboard.bKey.wasPressedThisFrame) display.ToggleSize();
             if (keyboard.mKey.wasPressedThisFrame) RackKeys.TogglePanel(display, rackStand.Teaching);
+            // Not under the tablet. The pause menu, the opening screen and the closing notice never get this far.
+            if (keyboard.lKey.wasPressedThisFrame && !display.Raised) rackStand.CycleLens(display);
             if (keyboard.tKey.wasPressedThisFrame)
             {
                 display.Toggle();
@@ -215,7 +217,8 @@ public sealed partial class StandaloneSessionMenu
         if (bridge.CanMark)
         {
             rows.Add(new[] { "C / H / X", "Equip Crop (blue), Habitat (white) or Fell (orange). Press the same key to stow." });
-            rows.Add(new[] { "Left-click", "Spray the selected colour on a trunk within 4 m." });
+            rows.Add(new[] { "Left-click", "Spray the selected colour on a trunk within 4 m, also with the Tree Inspector open." });
+            rows.Add(new[] { "L", "Lens: ring the Woodland Map's Crop Candidates, then its Habitat Candidates, then none. Marks and competitors stay." });
             rows.Add(new[] { "Right-click", "Clear the aimed mark; a Crop Tree too, before giving it another. Backspace or U undoes the last confirmed change." });
             rows.Add(new[] { "Draft", "Confirmed marks go to the Woodland Map. Habitat marks are session-only and disappear on reload." });
         }
