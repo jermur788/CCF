@@ -42,7 +42,7 @@ Read this right after your task packet. It is the only general startup read. It 
 
 ## 4. Active models, speed and effort
 
-Source: the owner's instruction of 2026-12-25, called roadmap v1.83 (not yet committed). It replaces the v1.82 routing and the model preference in `AgentWorkflow.md`. A newer owner message or task packet wins.
+Source: the owner's instruction of 2026-12-25, recorded in section 1 of the 2D roadmap (v1.84). It replaces the model preference in `AgentWorkflow.md`. A newer owner message or task packet wins.
 
 - Standard speed only, no fast mode. Never Claude Sonnet 5.5. Never extra-high effort by default.
 - Claude Opus 5.6 and GPT-6.3 Astra build and review, in either order. Never the same family for both. The reviewer starts on a fresh thread.
