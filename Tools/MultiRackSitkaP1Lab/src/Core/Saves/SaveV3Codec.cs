@@ -417,6 +417,7 @@ internal static class SaveV3Codec
 
         RequireSiteLayout(decodedBlocks, genesisRecipe, restoredBase.SiteMoisture);
         RequireScenarioGround(genesisRecipe);
+        ScenarioTwoHillsideSaveRules.Require(restoredBase, decodedBlocks);
         var envelope = new SaveV3Envelope(innerDecoded.Envelope.Header, innerDecoded.Envelope.State, decodedBlocks);
         return new SaveV3Decoded(envelope, genesisRecipe, storedChecksum, bytes.Length, builtInStand);
     }

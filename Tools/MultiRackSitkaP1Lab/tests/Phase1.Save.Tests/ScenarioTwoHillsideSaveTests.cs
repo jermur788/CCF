@@ -13,17 +13,17 @@ namespace SitkaP1.Phase1Save.Tests;
 /// </summary>
 internal static class ScenarioTwoHillsideSaveTests
 {
-    private static MultiAreaFence Fence(MultiAreaContinuation c)
+    internal static MultiAreaFence Fence(MultiAreaContinuation c)
     {
         var v = c.ReadView();
         return new(v.SessionId, v.Source, v.PlanStateRevision);
     }
 
-    private static byte[] Save(MultiAreaContinuation c) => c.CaptureSaveBytes(Fence(c), "hillside", 1).Bytes;
+    internal static byte[] Save(MultiAreaContinuation c) => c.CaptureSaveBytes(Fence(c), "hillside", 1).Bytes;
 
     // Every byte of the save except the clock, session IDs and the checksum over them. A reload starts a new session, and a
     // finished plan keeps the ID of the session that made it ("<session>:ma-plan:37"), so those IDs are masked too.
-    private static string Text(MultiAreaContinuation c)
+    internal static string Text(MultiAreaContinuation c)
     {
         string json = Encoding.UTF8.GetString(Save(c));
         json = json[..json.LastIndexOf(",\"checksum\":{", StringComparison.Ordinal)].Replace(c.ReadView().SessionId, "SID", StringComparison.Ordinal);
@@ -55,7 +55,7 @@ internal static class ScenarioTwoHillsideSaveTests
         return json[..start] + string.Join(",", entries.Order(StringComparer.Ordinal)) + json[i..];
     }
 
-    private static void Same(string expected, string actual, string what)
+    internal static void Same(string expected, string actual, string what)
     {
         if (string.Equals(expected, actual, StringComparison.Ordinal)) return;
         int at = expected.Zip(actual).TakeWhile(p => p.First == p.Second).Count();
@@ -63,14 +63,14 @@ internal static class ScenarioTwoHillsideSaveTests
         throw new Exception(what + ": first difference at " + at + ": expected ..." + Near(expected) + "... got ..." + Near(actual));
     }
 
-    private static MultiAreaContinuation Load(byte[] bytes)
+    internal static MultiAreaContinuation Load(byte[] bytes)
     {
         var (loaded, _, result) = MultiAreaContinuation.RestoreFromV3(SaveV3Codec.Decode(bytes));
         T.True(result.RefusalCode is null, "restored: " + result.RefusalCode);
         return loaded;
     }
 
-    private static void Stage(MultiAreaContinuation c)
+    internal static void Stage(MultiAreaContinuation c)
     {
         foreach (var area in c.ReadView().Areas)
         {
@@ -81,19 +81,19 @@ internal static class ScenarioTwoHillsideSaveTests
         }
     }
 
-    private static void Execute(MultiAreaContinuation c)
+    internal static void Execute(MultiAreaContinuation c)
     {
         var plan = c.Approve(Fence(c)).View.Approved!;
         c.Execute(Fence(c), plan.PlanId, plan.ExecutionKey);
     }
 
-    private static void Years(MultiAreaContinuation c, int count)
+    internal static void Years(MultiAreaContinuation c, int count)
     {
         for (int i = 0; i < count; i++) c.Advance(Fence(c), true);
     }
 
     // Re-signs an edited v3 envelope: sha256 over every byte before the checksum object.
-    private static byte[] Reseal(string json)
+    internal static byte[] Reseal(string json)
     {
         int ci = json.LastIndexOf(",\"checksum\":{", StringComparison.Ordinal);
         string sum = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json[..ci]))).ToLowerInvariant();
