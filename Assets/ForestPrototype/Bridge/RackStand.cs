@@ -861,15 +861,17 @@ internal sealed class RackStand
         if (t.living && !t.buffer && t.mark == "CropTree")
             list = RackCompetitors.Build(t.id, Competitor(t.id).Value,
                 session.Ranks.TryGetValue(t.id, out var ranked) ? ranked : null, Competitor, session.CanMark);
-        sheet = new RackInspection(t.name, t.species, t.mark, t.living, t.dbh, t.height, t.defect, t.quality, t.vigour, list);
+        sheet = new RackInspection(t.name, t.species, t.mark, t.living, t.dbh, t.height, t.defect, t.quality, t.vigour, list, t.radius);
         if (list == null) return sheet;
         foreach (var row in list.Rows)
         {
             if (!byId.TryGetValue(row.Id, out var other))
             {
                 sheet.Measurements.Add(row.Id, ("—", "—"));
+                sheet.Tags.Add(row.Id, new FieldTag(row.Rank, StemIcon.Unrecorded, HeightIcon.None));
                 continue;
             }
+            sheet.Tags.Add(row.Id, RackMapInk.TagOf(row.Rank, other.quality, other.defect, other.height, t.height));
             // Horizontal trunk spacing in the same X/Z plane as the map.
             var delta = other.foot - t.foot;
             float metres = new Vector2(delta.x, delta.z).magnitude;
@@ -1106,6 +1108,6 @@ internal sealed class RackStand
             session.CanMark && !RackLenses.Locked(step) ? lens : null,
             Cue(firstReport?.Spotlight, display.Raised || release.Listed != null),
             inspection == null || firstReport == null ? null : RackCoach.InspectNote(firstReport, inspection.id, inspection.defect, inspection.quality, inspection.vigour),
-            Previewing));
+            Previewing, tree?.id));
     }
 }

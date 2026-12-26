@@ -508,14 +508,13 @@ internal sealed class RackWalkHud : IRackHudView
         cue.style.top = (1 - centre.y) * height - size.y / 2;
     }
 
+    // The Tree Inspector, as the 2D game's tree panel: the portrait and name, three size boxes, the stem
+    // form, the ranked competitors with their badges, then the guide's note and what a click does.
     void Notes(in RackHudState s)
     {
         notes.Clear();
         var tree = s.Inspection;
         notes.EnableInClassList("with-coaching", s.InspectNote != null && tree?.Competitors != null);
-        var head = Box(notes, "field-row", "field-spread", "inspection-head");
-        Text(head, "Tree Inspector", "inspection-heading");
-        Text(head, tree?.Name ?? "");
         var page = Box(notes, "inspection-page");
         if (tree != null)
         {
@@ -523,62 +522,105 @@ internal sealed class RackWalkHud : IRackHudView
             if (tree.Portrait != null)
                 Box(profile, "inspection-portrait").style.backgroundImage = Resources.Load<Texture2D>(tree.Portrait);
             var identity = Box(profile, "inspection-identity");
-            Text(identity, tree.Species, "inspection-species");
-            Text(identity, tree.Defect, "inspection-defect");
-            var status = Box(identity, "field-row", "inspection-status");
-            if (tree.Mark is "CropTree" or "HabitatTree")
+            Text(identity, (tree.Species + " · " + (tree.Living ? "Living" : "Standing dead")).ToUpperInvariant(), "inspection-kicker");
+            Text(identity, tree.Name, "inspection-name");
+            var chip = Box(identity, "field-row", "inspection-chip");
+            bool marked = !string.IsNullOrEmpty(tree.Mark);
+            chip.AddToClassList(tree.Mark switch {
+                "CropTree" => "chip-crop", "HabitatTree" => "chip-habitat", "PendingFell" or "ApprovedFell" => "chip-fell", _ => "chip-none"
+            });
+            if (marked)
             {
-                var shield = Box(status, "inspection-shield");
-                bool crop = tree.Mark == "CropTree";
-                shield.generateVisualContent += ctx => RackMapInk.Shield(ctx.painter2D, shield.contentRect, crop);
-                Text(shield, crop ? "C" : "H", "inspection-letter");
+                Text(chip, tree.Mark switch { "CropTree" => "C", "HabitatTree" => "H", _ => "X" }, "inspection-chip-text");
+                Text(chip, "·", "inspection-chip-text");
             }
-            Text(status, RackInspection.Status(tree.Mark), "inspection-bold");
-            Facts(page, "DBH", tree.Dbh, "Height", tree.Height);
-            Facts(page, "Stem form", tree.Stem, "Crown", tree.Crown);
+            Text(chip, RackInspection.Status(tree.Mark), "inspection-chip-text");
+            var stats = Box(page, "field-row", "inspection-stats");
+            Stat(stats, "Diameter", tree.Dbh);
+            Stat(stats, "Height", tree.Height);
+            Stat(stats, "Crown radius", tree.Radius);
+            var form = Box(page, "field-row", "inspection-form");
+            if (tree.Assessed)
+            {
+                Text(form, "Stem form", "inspection-form-text");
+                Text(form, tree.Stem, "inspection-form-strong");
+                Text(form, "·", "inspection-form-text");
+                Text(form, "Crown", "inspection-form-text");
+                Text(form, tree.Crown, "inspection-form-strong");
+                if (tree.Defect != "Form not assessed")
+                {
+                    Text(form, "·", "inspection-form-text");
+                    Text(form, tree.Defect, "inspection-form-text");
+                }
+            }
+            else Text(form, tree.Defect, "inspection-form-text");
             if (tree.Competitors != null) InspectionRows(page, tree);
         }
-        if (s.InspectNote != null) Text(page, s.InspectNote, "inspect-note");
+        if (s.InspectNote != null)
+        {
+            // The guide's reason, with its opening words in bold as the 2D panel shows them.
+            var note = Text(page, "", "inspect-note");
+            int colon = s.InspectNote.IndexOf(':');
+            note.enableRichText = colon > 0 && colon < 60;
+            note.text = note.enableRichText
+                ? "<b><color=#EEF3E6>" + s.InspectNote.Substring(0, colon + 1) + "</color></b>" + s.InspectNote.Substring(colon + 1)
+                : s.InspectNote;
+        }
+        var actions = Box(page, "field-row", "inspection-actions");
         string paint = InspectKeys(s);
-        if (paint != null) Text(page, paint, "inspection-paint");
-        Action(page, "E   /   Esc     Close inspection", RackCommand.CloseInspect, "inspection-close");
+        if (paint != null)
+        {
+            var parts = paint.Split(new[] { "   ·   " }, StringSplitOptions.None);
+            for (int i = 0; i < parts.Length; i++)
+                Text(actions, parts[i].Replace("  ", " · "), "inspection-paint", i == 0 ? "inspection-paint-first" : "inspection-paint-more");
+        }
+        Action(actions, "E · Close", RackCommand.CloseInspect, "inspection-close");
     }
 
-    static void Facts(VisualElement page, string a, string first, string b, string second)
+    // One size box: the measure's name, then its figure large and its unit small.
+    static void Stat(VisualElement stats, string name, string measure)
     {
-        var line = Box(page, "field-row", "field-spread", "inspection-rule");
-        var left = Box(line, "field-row", "field-spread", "inspection-left");
-        Text(left, a);
-        Text(left, first, "inspection-bold");
-        var right = Box(line, "field-row", "field-spread", "inspection-right");
-        Text(right, b);
-        Text(right, second, "inspection-bold");
+        var box = Box(stats, "inspection-stat");
+        Text(box, name, "inspection-kicker");
+        var value = Box(box, "field-row", "inspection-stat-value");
+        int space = measure.LastIndexOf(' ');
+        Text(value, space > 0 ? measure.Substring(0, space) : measure, "inspection-figure");
+        if (space > 0) Text(value, measure.Substring(space + 1), "inspection-unit");
     }
+
+    // A badge in the Inspector's list: the 2D panel's 26-unit badge at 1.25, in session panel units.
+    const float InspectorTag = 27;
 
     static void InspectionRows(VisualElement page, RackInspection tree)
     {
         var list = tree.Competitors;
         var section = Box(page, "inspection-competitors");
+        var head = Box(section, "field-row", "field-spread", "inspection-list-head");
+        Text(head, "Competitors", "inspection-list-title");
         if (list.State != CompetitorList.Ranked)
         {
-            Text(section, list.State == CompetitorList.Waiting ? "Competitors are still being ranked." : "No ranked competitors.");
+            Text(section, list.State == CompetitorList.Waiting ? "Competitors are still being ranked." : "No ranked competitors.", "inspection-message");
             return;
         }
-        Text(section, "Competitors by crowding contribution", "inspection-bold");
-        var header = Box(section, "field-row", "inspection-columns");
-        Text(header, "Rank", "inspection-rank");
-        Text(header, "Tree", "inspection-tree");
-        Text(header, "DBH", "inspection-number");
-        Text(header, "Distance", "inspection-number");
+        var columns = Box(head, "field-row", "inspection-columns");
+        Text(columns, "Diameter", "inspection-kicker", "inspection-column");
+        Text(columns, "Distance", "inspection-kicker", "inspection-column");
+        var used = new System.Collections.Generic.HashSet<StemIcon>();
         foreach (var row in list.Rows)
         {
             var line = Box(section, "field-row", "inspection-row");
-            var rank = Box(line, "inspection-rank");
-            RackMapInk.Number(Text(rank, "", "card-rank"), row.Rank);
-            Text(line, row.Name, "inspection-tree", "inspection-bold");
+            var tag = new RackFieldTag();
+            var value = tree.Tags.TryGetValue(row.Id, out var known) ? known : new FieldTag(row.Rank, StemIcon.Unrecorded, HeightIcon.None);
+            tag.Set(value, InspectorTag);
+            used.Add(value.Stem);
+            var cell = Box(line, "inspection-rank");
+            cell.Add(tag);
+            Text(line, row.Name, "inspection-tree");
             var measure = tree.Measurements[row.Id];
             Text(line, measure.Dbh, "inspection-number");
-            Text(line, measure.Distance, "inspection-number");
+            Text(line, measure.Distance, "inspection-number", "inspection-distance");
         }
+        string drawn = null;
+        TabletCard.Symbols(Box(section, "inspection-symbols"), used, ref drawn);
     }
 }

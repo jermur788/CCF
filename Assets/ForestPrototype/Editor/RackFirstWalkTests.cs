@@ -531,13 +531,19 @@ public sealed class RackFirstWalkTests
         Assert.That(Drawn(RackLens.Off, RackPage.Hidden, null), Does.Contain("L Lens: Off"));
         Assert.That(Drawn(null, RackPage.Hidden, null), Does.Not.Contain("Lens: "));
         Assert.That(Drawn(null, RackPage.Hidden, null), Does.Contain("STEP 3 OF 3"));
-        Assert.That(Drawn(RackLens.Off, RackPage.Inspect, "CropTree", "Why"), Does.Contain("Blue can in hand").And.Contain("Why"));
-        Assert.That(Drawn(RackLens.Off, RackPage.Inspect, null), Does.Contain("C  Blue can"));
-        Assert.That(Drawn(null, RackPage.Inspect, "PendingFell", "Why", step: RackStep.HabitatMark),
-            Does.Contain("Orange can in hand   ·   H  White can for this tree").And.Not.Contain("can in hand   ·   Left-click"), "the wrong can is not offered on a guided tree");
-        Assert.That(Drawn(RackLens.Off, RackPage.Inspect, "PendingFell"), Does.Contain("Orange can in hand   ·   Left-click  Spray"), "any other tree is the player's choice");
-        Assert.That(Drawn(null, RackPage.Inspect, "PendingFell", "Why", "Crop Tree", RackStep.FirstRival),
-            Does.Contain("Left-click  Its competitors").And.Not.Contain("can in hand   ·   Left-click"), "a click on a Crop Tree opens its list");
+        // The Inspector shows its keys as pills, one per action, as the 2D panel does.
+        string[] Pills() => root.Query<Label>(className: "inspection-paint").ToList().Select(l => l.text).ToArray();
+        Assert.That(Drawn(RackLens.Off, RackPage.Inspect, "CropTree", "Why"), Does.Contain("Why"));
+        Assert.That(Pills(), Is.EqualTo(new[] { "Blue can in hand", "Left-click · Spray" }));
+        Drawn(RackLens.Off, RackPage.Inspect, null);
+        Assert.That(Pills(), Is.EqualTo(new[] { "C · Blue can", "Left-click · Spray" }));
+        Drawn(null, RackPage.Inspect, "PendingFell", "Why", step: RackStep.HabitatMark);
+        Assert.That(Pills(), Is.EqualTo(new[] { "Orange can in hand", "H · White can for this tree" }), "the wrong can is not offered on a guided tree");
+        Drawn(RackLens.Off, RackPage.Inspect, "PendingFell");
+        Assert.That(Pills(), Is.EqualTo(new[] { "Orange can in hand", "Left-click · Spray" }), "any other tree is the player's choice");
+        Drawn(null, RackPage.Inspect, "PendingFell", "Why", "Crop Tree", RackStep.FirstRival);
+        Assert.That(Pills(), Is.EqualTo(new[] { "Left-click · Its competitors", "Right-click · Clear" }), "a click on a Crop Tree opens its list");
+        Assert.That(root.Query<Button>(className: "inspection-close").ToList().Select(b => b.text), Is.EqualTo(new[] { "E · Close" }));
     }
 
     // A planted walk, from the bridge to the rings on the floor. The stand-in for the engine withdraws
@@ -745,9 +751,16 @@ public sealed class RackFirstWalkTests
             new RackWalkHud(root).Render(state);
             var sheet = root.Q(className: "inspector");
             var words = sheet.Query<Label>().ToList().Select(l => l.text).ToArray();
-            foreach (string fact in new[] { "Rack 1 · Tree 99", "Sitka spruce", "24.7 cm", "18.4 m", "Straight bole",
+            foreach (string fact in new[] { "Rack 1 · Tree 99", "SITKA SPRUCE · LIVING", "Straight bole",
                 "Class A", "Co-dominant", "Crop Tree", "C" })
                 Assert.That(words, Does.Contain(fact));
+            // The three size boxes, in the 2D panel's order: each name, then its figure and unit.
+            var stats = sheet.Query(className: "inspection-stat").ToList()
+                .Select(b => string.Join(" ", b.Query<Label>().ToList().Select(l => l.text))).ToArray();
+            Assert.That(stats, Is.EqualTo(new[] { "Diameter 24.7 cm", "Height 18.4 m", "Crown radius 1.5 m" }));
+            // Then the stem form and crown class, then the defect note.
+            Assert.That(sheet.Q(className: "inspection-form").Query<Label>().ToList().Select(l => l.text),
+                Is.EqualTo(new[] { "Stem form", "Class A", "·", "Crown", "Co-dominant", "·", "Straight bole" }));
             var rows = sheet.Query(className: "inspection-row").ToList();
             Assert.That(rows, Has.Count.EqualTo(2));
             string[] Cells(int index) => rows[index].Query<Label>().ToList().Select(l => l.text).ToArray();
@@ -756,6 +769,42 @@ public sealed class RackFirstWalkTests
             Assert.That(state.Ranks[Starter].Select(r => r.Rank), Is.EqualTo(new[] { 2, 5 }));
             Assert.That(sheet.Q(className: "inspection-portrait").style.backgroundImage.value.texture.name,
                 Is.EqualTo("sitka-spruce-crop"));
+            return Task.CompletedTask;
+        });
+    }
+
+    [Test]
+    public void InspectorBadgesShowForACompetitorMarkedToFellAndOneMarkedAsACropTree()
+    {
+        var bridge = Woodland("s1-pocket", (Starter, "CropTree"), (Rival, "PendingFell"), (Kept, "CropTree"));
+        JToken Tree(string id) => bridge.Data["trees"].Single(t => (string)t["treeId"] == id);
+        Tree(Starter)["heightM"] = 18.4f;
+        // Exactly 1 m shorter is still level; anything more than 1 m taller is taller.
+        Tree(Second)["heightM"] = 17.4f;
+        Tree(Rival)["heightM"] = 19.5f;
+        Tree(Rival)["form"]["timberQualityClass"] = "ClassC";
+        Tree(Rival)["form"]["defectNote"] = "Forked stem";
+        Tree(Kept)["form"]["timberQualityClass"] = "ClassB";
+        Tree(Kept)["heightM"] = 14f;
+        bridge.Ranking[Starter] = new JArray(
+            new JObject { ["treeId"] = Rival, ["rank"] = 1 },
+            new JObject { ["treeId"] = Second, ["rank"] = 2 },
+            new JObject { ["treeId"] = Kept, ["rank"] = 3 });
+        Run(bridge, walk =>
+        {
+            walk.Stand.InspectAimed(Starter);
+            var state = walk.Frame();
+            var root = new VisualElement();
+            new RackWalkHud(root).Render(state);
+            var sheet = root.Q(className: "inspector");
+            var tags = sheet.Query<RackFieldTag>().ToList();
+            Assert.That(tags.Select(t => t.Value.Rank), Is.EqualTo(new[] { 1, 2, 3 }), "every ranked competitor keeps its number");
+            Assert.That(tags.Select(t => t.Value.Stem), Is.EqualTo(new[] { StemIcon.Forked, StemIcon.Straight, StemIcon.Sweep }));
+            Assert.That(tags.Select(t => t.Value.Height), Is.EqualTo(new[] { HeightIcon.Taller, HeightIcon.Level, HeightIcon.Shorter }));
+            Assert.That(tags.Select(t => t.Q<Label>().text), Is.EqualTo(new[] { "1", "2", "3" }));
+            // The symbol key names every icon these badges use.
+            var key = sheet.Q(className: "inspection-symbols").Query<Label>().ToList().Select(l => l.text).ToArray();
+            Assert.That(key, Is.EqualTo(new[] { "Straight", "Sweep", "Forked", "Taller", "Level", "Shorter" }));
             return Task.CompletedTask;
         });
     }

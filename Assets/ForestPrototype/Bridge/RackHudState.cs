@@ -221,21 +221,27 @@ internal readonly struct RankBadge
 // Facts about the inspected trunk stay together even when the player looks away.
 internal sealed class RackInspection
 {
-    public readonly string Name, Species, Mark, Defect, Stem, Crown, Dbh, Height, Portrait;
+    public readonly string Name, Species, Mark, Defect, Stem, Crown, Dbh, Height, Radius, Portrait;
+    public readonly bool Living, Assessed;
     public readonly CompetitorCard Competitors;
     public readonly Dictionary<string, (string Dbh, string Distance)> Measurements = new();
+    // Each listed competitor's badge, from the engine's form words and heights (the 2D game's rule).
+    public readonly Dictionary<string, FieldTag> Tags = new();
 
     public RackInspection(string name, string species, string mark, bool living, float dbh, float height,
-        string defect, string quality, string vigour, CompetitorCard competitors)
+        string defect, string quality, string vigour, CompetitorCard competitors, float radius = float.NaN)
     {
         Name = name;
         Species = RackStand.Species(species);
         Mark = mark;
+        Living = living;
+        Assessed = living && (defect != null || quality != null || vigour != null);
         Defect = !living ? "Standing dead" : defect ?? "Form not assessed";
         Stem = quality?.Replace("Class", "Class ") ?? "—";
         Crown = vigour?.Replace("CoDominant", "Co-dominant") ?? "—";
         Dbh = FormattableString.Invariant($"{dbh:F1} cm");
         Height = RackStand.FormatHeight(height) + " m";
+        Radius = float.IsFinite(radius) ? FormattableString.Invariant($"{radius:F1} m") : "—";
         // Walk snapshots do not carry pruning history.
         Portrait = PortraitPath(species, living, mark == "HabitatTree", mark == "CropTree", lifts: 0);
         Competitors = competitors;
@@ -288,6 +294,8 @@ internal readonly struct RackHudState
     // What the guide says about the inspected tree, or null.
     public readonly string InspectNote;
     public readonly bool Previewing;
+    // The id of the trunk in sight, or null, so the tablet can show it from the map's own facts.
+    public readonly string Sighted;
     public string PreviewKey => Marking && Draft.Fell > 0 && !Raised && Competitors == null
         ? Previewing ? "Q Gap preview: on" : "Q Gap preview: off"
         : null;
@@ -302,8 +310,9 @@ internal readonly struct RackHudState
         IReadOnlyDictionary<string, IReadOnlyList<RackRank>> ranks = null,
         CompetitorCard competitors = null, IReadOnlyList<RankBadge> badges = null,
         IReadOnlyList<string> suggested = null, RackLens? lens = null, RackCue cue = default,
-        string inspectNote = null, bool previewing = false)
+        string inspectNote = null, bool previewing = false, string sighted = null)
     {
+        Sighted = sighted;
         Lens = lens;
         Cue = cue;
         InspectNote = inspectNote;

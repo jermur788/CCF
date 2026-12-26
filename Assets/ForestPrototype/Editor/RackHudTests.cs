@@ -320,8 +320,9 @@ public sealed class RackHudTests
     public void MarkersStayReadableButNeverSwampACrown(float scale)
     {
         Assert.That(RackTablet.RingRadius(scale), Is.InRange(11f, 26f));
-        Assert.That(RackTablet.SymbolSize(scale), Is.InRange(6.5f, 12f));
-        Assert.That(RackTablet.SymbolSize(scale), Is.LessThan(RackTablet.RingRadius(scale)), "the paint chip sits inside its ring");
+        Assert.That(RackTablet.BadgeRadius(scale), Is.InRange(6f, 11.7f));
+        Assert.That(RackTablet.BadgeRadius(scale), Is.LessThan(RackTablet.RingRadius(scale)), "the paint badge sits inside its ring");
+        Assert.That(RackTablet.TagHeight(scale), Is.InRange(18f, 22f));
     }
 
     [TestCase(0.78f, "0.78")]
