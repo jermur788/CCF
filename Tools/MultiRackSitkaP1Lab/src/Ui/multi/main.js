@@ -3375,8 +3375,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       (drafts ? ' ' + plural(drafts, 'draft choice', 'draft choices') + ' kept for this reference.' : ''));
   }
 
-  // Coalesce a living tree click with its ~1 ms delta competition reply into one renderAll per click when the reply
-  // arrives before the next animation frame; if the reply is slower, the animation frame paints selection immediately.
+  // A click on a living tree waits for its competitor reply (a few ms) so that both are drawn by one renderAll. If the reply
+  // is slower than the next animation frame, that frame draws the selection and the reply draws the competitors later.
   let chooseTreeRenderRaf = 0;
   function cancelChooseTreeCoalesce() {
     const waiting = chooseTreeRenderRaf !== 0;
@@ -3449,8 +3449,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     dirtyPanes.delete('tree'); // drawn by the renderAll below, not once more when the pane opens
     showPane('tree');
     if (state.competitionTarget && typeof requestAnimationFrame === 'function') {
-      // Callers that focus the inspector heading straight away need it on screen when nothing was selected before.
-      if (byId('inspector-body').hidden) renderTreeDetailsOnly();
+      // The tree's own card is drawn at once: callers focus its heading straight away and must not find the previous tree there.
+      renderTreeDetailsOnly();
       const pickSeq = state.mapPick;
       chooseTreeRenderRaf = requestAnimationFrame(() => {
         chooseTreeRenderRaf = 0;

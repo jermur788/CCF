@@ -7377,7 +7377,8 @@ export function buildStandScene(frame, primitives) {
 
   // Management graphics collections (MG-01..MG-10) and their read-only diagnostics.
   const activeAreaId = frame ? frame.areaId : null;
-  // Overlay plug-ins (overlays/registry.js; e.g. the Extend Treatment preview rings) for this build.
+  // Overlay plug-ins (overlays/registry.js; e.g. the Extend Treatment preview rings) for this build, and the tree anchors they
+  // draw on: every drawn standing living tree with its canopy mark level and mark radius.
   const overlays = createStandOverlays();
   // Every standing living tree's authoritative crown apex (groundY + heightM): the canopy the overhead marks must clear.
   const livingTops = [];
@@ -7405,8 +7406,10 @@ export function buildStandScene(frame, primitives) {
   const computeLivingShading = (item, aid, focusAreaId, isSel, focusSet, compSet, baseTint) => {
     const dim = focusSet && aid === focusAreaId && !focusSet.has(item.treeId) ? SELECTION_OTHER_DIM : 1.0;
     let t = baseTint;
+    // Pending / approved fell: shift crown shade while keeping the species form identifiable.
     if (item.status === 'PendingFell') t = [1.32, 1.08, 0.52];
     else if (item.status === 'ApprovedFell') t = [0.70, 0.92, 1.35];
+    // Selection tiers (see SELECTION_FOCAL_SHADE): focal lift, warm-muted competitor, or the unchanged base / dim shade.
     const shadeTier = isSel ? 'focal'
       : compSet && aid === focusAreaId && compSet.has(item.treeId) ? 'competitor' : 'other';
     const crownShade = shadeTier === 'focal' ? SELECTION_FOCAL_SHADE : shadeTier === 'competitor' ? SELECTION_COMPETITOR_SHADE : dim;
@@ -8920,6 +8923,7 @@ export function buildStandScene(frame, primitives) {
     snags: snags.length + assetSnags.length + wsSnags.length,
     stumps: stumpBodies.length + assetStumps.length + wsStumps.length,
     fallenLogs: logs.length + assetLogs.length + wsLogs.length,
+    // Workshop packs (deadwood / regen): instances drawn from the generated DEADWOOD / REGEN blocks.
     workshopStumps: wsStumps.length,
     brashMats: wsBrash.length,
     workshopSnags: wsSnags.length,
@@ -8928,11 +8932,13 @@ export function buildStandScene(frame, primitives) {
     seedlingClusters: wsSeedlings.length,
     workshopShelters: wsShelters.length,
     undergrowthPatches: wsUndergrowth.length,
+    // Procedural branch stubs only (fallback species); the snag / log assets model their own branches.
     deadwoodBranches: branches.length,
     assetTrees: assetTrees.length,
     assetStumps: assetStumps.length,
     assetSnags: assetSnags.length,
     assetLogs: assetLogs.length,
+    // V2 deadwood hidden while its own textures decode (B1): stumps / snags as invisible pick proxies, logs not drawn.
     deadwoodPending: stumpProxies.length + snagProxies.length + hiddenLogs,
     saplings: saplings.length + wsSaplings.length + wsSeedlings.length,
     collars: collars.length,
@@ -9026,6 +9032,8 @@ export function buildStandScene(frame, primitives) {
     lastOverlayAreaId = nextActiveAreaId;
 
     // MG-03 competition gate: links and badges appear only for the selected Crop Tree in the active rack in Select Tree mode.
+    // MG-03: links appear only for the selected tree when it is a Crop Tree in the active rack and the engine report targets
+    // it, in Select Tree mode. The competitor list is the engine's (frame.competition.topFive); nothing is searched or ranked.
     let nextComp = null;
     if (nextFrame && nextFrame.competition && nextFrame.mapMode === 'tree' && nextSel && nextSel.kind === 'tree' &&
       nextSel.areaId === nextActiveAreaId && nextFrame.competition.targetTreeId === nextSel.id) {
@@ -9033,6 +9041,9 @@ export function buildStandScene(frame, primitives) {
       const target = activeFrameArea ? (activeFrameArea.items || []).find((it) => it.treeId === nextSel.id) : null;
       if (target && target.isCrop) nextComp = nextFrame.competition;
     }
+    // Playtest fix: ranked competitor badges (competitor-badges.js) use exactly the MG-03 competitor gate above (selected Crop
+    // Tree in the active rack, Select Tree mode, engine report targeting it), so a badge is drawn only where its competitor ring
+    // and connector are drawn; an ordinary selected reference shows none. Anchors only: the numbers are the engine's order.
     const nextCompIds = nextComp ? new Set((nextComp.topFive || []).map((entry) => entry.treeId)) : null;
 
     const haloKeyOf = (c) => c.areaId + '\u0000' + c.treeId;
@@ -9136,9 +9147,11 @@ export function buildStandScene(frame, primitives) {
     const brackets = [];
     const cropRingsSoft = [];
     const cropRingsSelected = [];
+    // Candidate filter halos and retained Habitat Tree rings (keys are rack + tree ID, as everywhere else here).
     const candidateCropHalos = [];
     const candidateHabitatHalos = [];
     const habitatRings = [];
+    // Canopy-height (overhead) tree-level rings and brackets: horizontal, above the crown apex, depth-tested (no depth writes), never picked.
     const solidRingsTop = [];
     const dashedRingsTop = [];
     const dottedRingsTop = [];
@@ -9146,6 +9159,7 @@ export function buildStandScene(frame, primitives) {
     const rulerPts = [];
     const billboards = staticBillboards.slice();
     const overlayAnchors = [];
+    // Standing snags (engine status NaturalDead, still standing) for overlay plug-ins, with the same fields as overlayAnchors.
     const overlaySnagAnchors = [];
     const competitorPoints = new Map();
     const badgeAnchors = new Map();
@@ -9170,8 +9184,16 @@ export function buildStandScene(frame, primitives) {
         const isSelected = Boolean(nextSel && nextSel.kind === 'tree' && nextSel.areaId === aid && nextSel.id === item.treeId);
         const isDraft = Boolean(aid === nextActiveAreaId && nextDraftSet.has(item.treeId));
         const isStandingLiving = item.status === 'Living' || item.status === 'PendingFell' || item.status === 'ApprovedFell';
+        // Tree-level management graphics at canopy height (MG-01, MG-03, MG-04, MG-05; owner Option 1). Each ring, bracket
+        // frame and symbol floats OVERHEAD_CLEARANCE_M above the tree's drawn top (pick.topY: groundY + heightM for a standing
+        // tree), horizontal and centred on the authoritative tree position. Every ring means "this tree", so its radius is the
+        // tree's own crown radius from the engine, never enlarged or given a minimum. What is left of a dead tree has no crown: a
+        // standing snag uses the spread of the drawn snag, a stump or fallen tree the same 0.75 m frame as a selected sapling.
+        // Small vertical steps keep one tree's stacked marks in a fixed order. Keys are rack + tree ID throughout, so equal tree
+        // IDs in different racks never share a mark.
         const { xM, zM, sceneZ, groundY, topY, overheadY, markR, crownRadiusM, isSnag } = meta;
 
+        // A tree's first ring lies on the crown edge; each further one steps RING_STEP_PX inside it.
         let ringLines = 0;
         const nextInsetPx = (lines = 1) => { const px = ringLines * RING_STEP_PX; ringLines += lines; return px; };
         const yCropRing = overheadY + 0.02;
@@ -9179,6 +9201,7 @@ export function buildStandScene(frame, primitives) {
         const yFellRing = overheadY + 0.04;
         const yPruneRing = overheadY + 0.05;
         const yBrackets = overheadY + 0.06;
+        // How far a badge keeps from the stem. It is not a ring: its small minimum keeps a badge off a narrow young crown.
         const symbolClearM = Math.max(crownRadiusM * 1.02, 1.05) * 1.12;
         const symbol = (tile, kind, priority) => billboards.push({ tile, kind, priority: isSelected ? priority + 30 : priority, areaId: aid,
           treeId: item.treeId, anchorKey, x: xM, y: overheadY + 0.08, z: sceneZ, footprintM: symbolClearM, overhead: true });
@@ -9189,12 +9212,16 @@ export function buildStandScene(frame, primitives) {
         };
 
         if (item.isCrop) {
+          // MG-01 retained Crop Tree: a thin double gold ring (stronger when selected) and a compact C, above the crown.
           const insetPx = nextInsetPx(2);
           (isSelected ? cropRingsSelected : cropRingsSoft).push({ x: xM, y: yCropRing, z: sceneZ, r: markR, insetPx, shear: null });
           symbol('crop', 'crop', 50);
           nextMg.crop.push({ areaId: aid, treeId: item.treeId, xM, zM, groundY, topY, overheadY, ringY: yCropRing, ringRadiusM: markR, insetPx,
             ringOpacity: isSelected ? CROP_RING_SELECTED_OPACITY : CROP_RING_SOFT_OPACITY, selected: isSelected });
         }
+        // Designated Habitat Tree: a bright green double ring and a compact H, as a Crop Tree has its double gold ring and C.
+        // Suggestions carry no letter and one line only: solid amber for a Crop candidate, dashed green for a Habitat candidate
+        // (dashed like the Extend Treatment proposals). So a mark and a suggestion differ in shape, not only in colour.
         if (item.isHabitat && isStandingLiving) {
           const insetPx = nextInsetPx(2);
           symbol('habitat', 'habitat', 50);
@@ -9211,6 +9238,9 @@ export function buildStandScene(frame, primitives) {
           candidateHabitatHalos.push({ x: xM, y: overheadY - 0.005, z: sceneZ, r: markR, insetPx, shear: null });
           nextMg.candidates.habitat.push({ areaId: aid, treeId: item.treeId, xM, zM, overheadY, radiusM: markR, insetPx });
         }
+        // MG-05 Work Plan state from the authoritative status / prune plan state only. Pending = dashed amber + clock,
+        // approved = solid pale blue + check; the badge word names the action. Executed work has no such status, so its
+        // badge disappears with the order (stump / retained tree are drawn from the authoritative state).
         if (item.status === 'PendingFell') {
           workRing(dashedRingsTop, yFellRing, MG_COLOURS.pendingAmber, 'fell', 'pending');
           symbol('fell:pending', 'fell-pending', 70);
@@ -9218,6 +9248,7 @@ export function buildStandScene(frame, primitives) {
           workRing(solidRingsTop, yFellRing, MG_COLOURS.approvedBlue, 'fell', 'approved');
           symbol('fell:approved', 'fell-approved', 80);
         } else if (isDraft && item.status === 'Living') {
+          // Local Fell draft (not in the Work Plan yet): dashed ring + "+ Fell".
           workRing(dashedRingsTop, yFellRing + 0.005, MG_COLOURS.draftOrange, 'fell', 'draft');
           symbol('fell:draft', 'fell-draft', 60);
         }
@@ -9228,11 +9259,13 @@ export function buildStandScene(frame, primitives) {
           workRing(solidRingsTop, yPruneRing, MG_COLOURS.approvedBlue, 'prune', 'approved');
           symbol('prune:approved', 'prune-approved', 78);
         }
+        // MG-03 engine-listed competitor of the selected Crop Tree (same rack only).
         if (nextCompIds && aid === nextActiveAreaId && nextCompIds.has(item.treeId) && isStandingLiving) {
           const state = item.status === 'ApprovedFell' ? 'approved' : item.status === 'PendingFell' ? 'pending' : isDraft ? 'draft' : 'competitor';
           if (state === 'competitor') {
             dottedRingsTop.push({ x: xM, y: yCompetitor, z: sceneZ, r: markR, insetPx: nextInsetPx(), colorHex: MG_COLOURS.neutral, shear: null });
           }
+          // The connector ends on this competitor's overhead ring (its Fell ring once marked, else the dotted ring).
           const endY = state === 'competitor' ? yCompetitor : yFellRing;
           competitorPoints.set(item.treeId, { x: xM, zM, y: endY, z: sceneZ, state, topY });
           nextMg.competitors.push({ areaId: aid, treeId: item.treeId, state, topY, overheadY: endY, radiusM: state === 'competitor' ? markR : null });
@@ -9240,14 +9273,20 @@ export function buildStandScene(frame, primitives) {
         if (nextComp && aid === nextActiveAreaId && item.treeId === nextComp.targetTreeId) {
           targetPoint = { x: xM, zM, y: yCropRing, z: sceneZ, topY };
         }
+        // Competitor badge anchor: the drawn top of this engine-listed competitor; state from the same authoritative inputs as
+        // the Competitors panel tick (draft) and the Work Plan rings (pending / approved).
         if (nextCompIds && aid === nextActiveAreaId && nextCompIds.has(item.treeId) && isStandingLiving) {
           const state = item.status === 'ApprovedFell' ? 'approved' : item.status === 'PendingFell' ? 'pending' : isDraft ? 'draft' : 'competitor';
           badgeAnchors.set(item.treeId, { x: xM, topY, z: sceneZ, state });
         }
         if (isSelected) {
+          // MG-04 inspected tree: white corner brackets framing the crown from above (a frame, not a ring, so it never reads as
+          // a work state). The frame just encloses the crown circle.
           bracketsTop.push({ x: xM, y: yBrackets, z: sceneZ, r: markR, shear: null });
           nextMg.brackets = { areaId: aid, treeId: item.treeId, kind: 'tree', xM, zM, halfSideM: markR, topY, overheadY: yBrackets };
         }
+        // Overlay anchors (overlays/registry.js): the Extend Treatment preview, extraction rack preview and snag rings are drawn
+        // from these, inside whatever rings the tree already carries.
         const anchor = { areaId: aid, treeId: item.treeId, key: anchorKey, xM, zM, x: xM, z: sceneZ, overheadY, markR,
           insetPx: ringLines * RING_STEP_PX };
         if (isStandingLiving) overlayAnchors.push(anchor);
@@ -9258,11 +9297,14 @@ export function buildStandScene(frame, primitives) {
         if (!pj.isSelected) continue;
         const pm = staticPlantedMeta.get(aid + '\u0000' + pj.juvenileId);
         if (!pm) continue;
+        // MG-04 brackets also frame a selected planted sapling.
         brackets.push({ x: pm.xM, y: pm.groundY + 0.12, z: sceneZFromWorldZ(pm.zM), r: 0.75, shear: pm.shear });
         nextMg.brackets = { areaId: aid, juvenileId: pj.juvenileId, kind: 'juvenile', xM: pm.xM, zM: pm.zM, halfSideM: 0.75 };
       }
 
       if (aid === nextActiveAreaId) {
+        // MG-07 upright 5 m / 10 m scale along the ACTIVE rack's west edge (its polygon's minimum engine x), as on the 2D ruler:
+        // a tick every 5 m of engine z, a longer tick and a label every 10 m, labelled in engine world metres.
         const ruler = staticAreaRulers.get(aid);
         if (ruler) {
           const { edgeX, minPZ, maxPZ, sampleY } = ruler;
@@ -9286,6 +9328,8 @@ export function buildStandScene(frame, primitives) {
       }
     }
 
+    // Provisional Plant / Spot Clear placement previews at the frame's preview radius (~0.564 m): Plant dashed, Spot Clear
+    // dotted, both preview blue (distinct from pending dashed amber and approved solid blue).
     for (const [draft, kind] of [[nextFrame && nextFrame.plantDraft, 'plant'], [nextFrame && nextFrame.spotDraft, 'spot']]) {
       if (!draft || !draft.areaId) continue;
       const area = nextAreas.find((a) => a.areaId === draft.areaId);
@@ -9304,6 +9348,11 @@ export function buildStandScene(frame, primitives) {
       }
     }
 
+    // MG-02 (the dashed 10 m spacing ring and its centre stem above the selected Crop Tree) was removed from the stand view in
+    // Wave 2 (2026-12-11, owner): the outer dashed ring round trees cluttered the candidate rings. mg.spacingRing stays null.
+    // MG-03 canopy-height connector arcs from the selected Crop Tree's overhead ring to each engine-listed competitor's
+    // overhead ring. Along the way the arc rises over every standing living crown it passes above (any tree whose crown
+    // radius covers the sample point must be cleared by OVERHEAD_CLEARANCE_M at its apex): presentation geometry only.
     const linkPts = { competitor: [], marked: [], approved: [] };
     if (targetPoint && nextComp) {
       const needAt = (xM, zM) => {
@@ -9325,6 +9374,9 @@ export function buildStandScene(frame, primitives) {
           bases.push(targetPoint.y + (c.y - targetPoint.y) * t);
           needs.push(needAt(targetPoint.x + (c.x - targetPoint.x) * t, targetPoint.zM + (c.zM - targetPoint.zM) * t));
         }
+        // Bounded arch over the local crown envelope: the upper concave hull of the endpoints and every interior sample's
+        // height floor (the crown it passes over + clearance, or the straight ring-to-ring line), plus a small sin(pi t) rise.
+        // The hull never exceeds its highest point, so apexY <= max(y0, y1, highest local need) + LINK_ARC_RISE_M (no spires).
         const floors = ts.map((t, i) => (i === 0 ? targetPoint.y : i === n ? c.y : Math.max(bases[i], needs[i])));
         const hull = upperConcaveHull(ts, floors);
         const ys = ts.map((t, i) => (i === 0 ? targetPoint.y : i === n ? c.y : hull[i] + LINK_ARC_RISE_M * Math.sin(Math.PI * t)));
@@ -9349,12 +9401,23 @@ export function buildStandScene(frame, primitives) {
       if (entry && entry.name === obj.name) entry.role = 'management-overhead';
       return obj;
     };
+    // 4. Management graphics meshes (MG-01..MG-10). Ground layers are drawn in a fixed order above the floor (render order
+    // 1..9, all depth-tested, no depth writes), then shelters. The canopy-height layers (tree-level rings, brackets, the 10 m
+    // ring, its stem and the competitor arcs) follow at render order 30..36, also depth-tested without depth writes (so
+    // terrain and nearer crowns hide them), then the billboard symbols
+    // (40). Every management object is excluded from raycasting, so a click through a mark still reaches the tree or ground
+    // beneath (picking itself only ever tests the tree and ground meshes).
     const addDynGround = (geometry, material, records, name, renderOrder) =>
       addGroundTo(geometry, material, records, name, renderOrder, overlayObjects);
     const addOverhead = (geometry, material, records, name, renderOrder) =>
       markOverhead(addDynGround(geometry, material, records, name, renderOrder));
     const addOverlayOverhead = (geometry, material, records, name, renderOrder) =>
       markOverhead(addGroundTo(geometry, material, records, name, renderOrder, null));
+    // Overlay plug-ins (overlays/registry.js), in registry order: the Extend Treatment preview draws one instanced batch per kind on
+    // the shared ring geometry and the three shared materials (overlays/extend-treatment-overlay.js).
+    // Overlay helper (Scenario 2 extraction racks): flat-coloured rectangles in engine metres draped on the stand floor, split
+    // into 2 m pieces that follow each rack's authoritative ground. rects: [{ x0, x1, z0, z1, rgba: [r, g, b, a], liftM }]. One
+    // non-pickable mesh per call on the mount's shared vertex-colour material. The rectangles are the caller's; nothing is derived.
     const addDrapedRects = (rects, name, renderOrder) => {
       const out = { positions: [], colors: [], uvs: [] };
       for (const r of Array.isArray(rects) ? rects : []) {
@@ -9371,12 +9434,15 @@ export function buildStandScene(frame, primitives) {
       return mesh;
     };
 
+    // Ground rings that stay on the forest floor: Spot Clear orders and the Plant / Spot Clear placement previews.
     addDynGround(primitives.geometries.unitRing, primitives.materials.markerSolid, solidRings, 'marker-solid', 7);
     addDynGround(primitives.geometries.unitDashedRing, primitives.materials.markerDashed, dashedRings, 'marker-dashed', 7);
     addDynGround(primitives.geometries.unitDottedRing, primitives.materials.markerDotted, dottedRings, 'mg-marker-dotted', 7);
     addLinesTo(rulerPts, lineMat(0xe3ebf1, 0.8, false, 'mg-ruler'), 'mg-ruler-ticks', 8, false, overlayGeometries, overlayObjects);
     addDynGround(primitives.geometries.unitBrackets, primitives.materials.brackets, brackets, 'mg-brackets', 8.5);
 
+    // Canopy-height layers.
+    // Candidate rings keep their historical layer names ('...-halo') so diagnostics and drivers still find them.
     addOverhead(primitives.geometries.unitDashedRing, primitives.materials.candidateHabitatHaloTop, candidateHabitatHalos, 'mg-candidate-habitat-halo', 31);
     addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.candidateCropHaloTop, candidateCropHalos, 'mg-candidate-crop-halo', 31);
     overlays.sync({ frame: nextFrame, primitives, anchors: overlayAnchors, snagAnchors: overlaySnagAnchors, addOverhead: addOverlayOverhead, addDrapedRects, drapedBoundsM, management: nextMg });
@@ -9394,6 +9460,8 @@ export function buildStandScene(frame, primitives) {
     billboardLayer = createBillboardLayer(billboards, occluders, primitives, rootGroup, meshCatalog, overlayGeometries);
     if (billboardLayer && billboardLayer.mesh) overlayObjects.push(billboardLayer.mesh);
 
+    // Ranked competitor badges 1-5 above the competing neighbours' crowns (never picked; disposed with this build).
+    // primitives.badgeCanvasFactory is an optional canvas source (Node tests); the browser uses document.createElement.
     competitorBadges = nextComp
       ? createCompetitorBadgeLayer(competitorBadgeRecords(nextComp, badgeAnchors), {
         createCanvas: primitives && primitives.badgeCanvasFactory,
@@ -9415,10 +9483,12 @@ export function buildStandScene(frame, primitives) {
       cropRings: cropRingsSoft.length + cropRingsSelected.length,
       candidateCropHalos: candidateCropHalos.length,
       candidateHabitatHalos: candidateHabitatHalos.length,
+      // Overlay plug-in counts (Extend Treatment: extendCropRings / extendHabitatRings / extendRemovalRings).
       ...overlays.counts(),
       habitatRings: habitatRings.length,
       dottedRings: dottedRings.length + dottedRingsTop.length,
       brackets: brackets.length + bracketsTop.length,
+      // Canopy-height management objects (meshes / line sets), all non-pickable.
       overheadObjects: overheadObjects.length,
       billboards: billboardLayer ? billboardLayer.count : 0,
     });

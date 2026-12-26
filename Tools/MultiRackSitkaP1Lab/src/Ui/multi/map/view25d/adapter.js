@@ -898,19 +898,25 @@ export function createView25dRenderer() {
       frame.overlay || '',
       // Oak/beech broadleaf display forms (and legacy Sitka frames without sitkaVisualForm) switch shadow-casting meshes on marks.
       broadleafFormKey(frame, primitives),
-      // Asset readiness: the first build after the embedded textures finish decoding switches procedural -> asset.
+      // Asset readiness: the first build after the embedded textures finish decoding switches procedural -> asset. Scots
+      // pine has its own readiness group (hidden while pending/failed), so its state is part of the key too.
+      // CORE pending hides the asset species (no procedural flash); CORE failure draws them procedurally, so all three differ.
       primitives && primitives.assets ? (primitives.assets.ready ? 'assets' : primitives.assets.failed ? 'core-failed' : 'core-pending') : 'procedural',
       primitives && primitives.assets && primitives.assets.pineState ? 'pine-' + primitives.assets.pineState : '',
+      // Realistic Sitka (Pass 5) / oak / beech textures: their own group (hidden while pending, V2 fallback after a failure).
       primitives && primitives.assets && primitives.assets.treesState ? 'trees-' + primitives.assets.treesState : '',
       primitives && primitives.assets && primitives.assets.sitkaFormsState ? 'sitkaforms-' + primitives.assets.sitkaFormsState : '',
       primitives?.assets?.broadleafFormsKey || '',
+      // V2 deadwood texture groups, one per V2 species (B1): hidden while pending, V2 when ready, procedural only after a failure.
       primitives && primitives.assets && primitives.assets.deadwoodTextureStates
         ? 'dwv2-' + Object.values(primitives.assets.deadwoodTextureStates).join(',') : '',
       [...primitives.assets.pendingPacks].join(','),
       primitives.hedgerow.state,
       primitives.hedgebank.state,
+      // Workshop deadwood / regen packs: each has its own texture readiness group (drawn once 'ready').
       primitives && primitives.assets && primitives.assets.deadwoodPack ? 'dw-' + primitives.assets.deadwoodPack.state : '',
       primitives && primitives.assets && primitives.assets.regenPack ? 'rg-' + primitives.assets.regenPack.state : '',
+      // Walking path / gravel road layer: drawn once its own textures are ready (independent of CORE and pine).
       primitives && primitives.pathsRoad ? 'paths-' + primitives.pathsRoad.state : '',
     ].join('|');
   }
@@ -921,12 +927,16 @@ export function createView25dRenderer() {
     const draftKey = (frame.draftIds || []).join(',');
     const plantKey = frame.plantDraft ? frame.plantDraft.areaId + ':' + frame.plantDraft.u + ':' + frame.plantDraft.v : '';
     const spotKey = frame.spotDraft ? frame.spotDraft.areaId + ':' + frame.spotDraft.u + ':' + frame.spotDraft.v : '';
+    // Management graphics inputs that are not covered by sceneRevision (tutorial spacing aid, engine competitor list).
     const comp = frame.competition;
     const compKey = comp ? comp.targetTreeId + '>' + (comp.topFive || []).map((e) => e.treeId).join(',') : '';
+    // Candidate filter halos are not covered by sceneRevision either (they follow the page's toggles).
     const halos = frame.candidateHalos || { crop: [], habitat: [] };
     const haloKey = halos.crop.map((c) => c.areaId + ':' + c.treeId).join(',') + '/' + halos.habitat.map((c) => c.areaId + ':' + c.treeId).join(',');
     return [
       haloKey,
+      // Overlay plug-ins (overlays/registry.js) follow page state that sceneRevision does not cover, e.g. the open Extend
+      // Treatment preview (main.js frame.extendPreview).
       overlaySceneKey(frame),
       frame.tutorialRingWhileSelecting ? 'tut-ring' : '',
       compKey,
