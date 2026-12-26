@@ -478,11 +478,12 @@ function markCheckText(result, onMap) {
   return result.marks.length ? CHROME.markCheckRack(result.marks.length, names, onMap) : CHROME.markCheckNone;
 }
 // The card text and the pins for the marks as they are now. walk is the walk record the player checked.
+const PIN_NAMES = { CropTree: 'Crop', PendingFell: 'Fell', HabitatTree: 'Habitat' };
 function readMarkCheck(walk) {
   const result = marksToCheck(state.view, walk);
   const marks = result ? result.marks : [];
   return { text: markCheckText(result, !mapMissing()), pins: marks.length ? { sessionId: state.view.sessionId,
-    marks: marks.map((mark) => ({ ...mark, label: treeLabel(mark.treeId) + ' · ' + CHROME.markCheckName[mark.mark] })) } : null };
+    marks: marks.map((mark) => ({ ...mark, checked: true, label: PIN_NAMES[mark.mark] + ' · ' + treeLabel(mark.treeId) })) } : null };
 }
 // A mark removed or changed after the check (review note R-01): the card and pins follow it, without moving the map again.
 // Returns true when the pins changed, so the map needs one more render.

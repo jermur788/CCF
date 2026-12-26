@@ -55,6 +55,15 @@ await withFreshServer(async ({ url, baseUrl }) => {
   async function step(id) {
     await page.locator('#learn-step [data-tutorial-step-id="' + id + '"]').waitFor().catch(async () => assert.fail('expected card ' + id + ', on ' + await stepNow()));
     if (seen.at(-1) !== id) seen.push(id);
+    if (variant === 'browser') {
+      const ready = await page.evaluate(() => {
+        const btn = document.querySelector('#tutorial-continue, #tutorial-half-done');
+        const b = btn?.getBoundingClientRect();
+        return !document.querySelector('#tutorial-how').hidden && !document.querySelector('.tutorial-why').open &&
+          (!btn || btn.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)));
+      });
+      check(ready, id + ': instructions open, Why folded, main action in view');
+    }
     await noSidewaysOverflow(page, width, id);
     console.log('     card', id);
   }
@@ -132,6 +141,81 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await page.waitForFunction((n) => store.state.view.planStateRevision > n && !store.state.busy, before);
     await idle();
   }
+  // Check the actual first view, before Playwright has a chance to scroll a row into view.
+  async function panelFit(name) {
+    await page.waitForFunction(() => store.currentReport()?.targetTreeId === store.selectedId() && document.querySelectorAll('.comp-row').length === 5);
+    const layout = await page.evaluate(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const pane = box('#pane-tree'), foot = box('#add-dock');
+      const visible = (el, bottom) => {
+        const b = el.getBoundingClientRect();
+        return b.width && b.height && b.left >= pane.left && b.right <= pane.right + 1 && b.top >= pane.top - 1 &&
+          b.bottom <= bottom + 1 && el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+      };
+      const rows = [...document.querySelectorAll('#insp-key > div, .comp-row label, #insp-portrait, #insp-form')];
+      const clipped = [...document.querySelectorAll('#insp-key dd, .comp-line, .comp-why, #insp-role, #insp-chip:not([hidden])')]
+        .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent);
+      return { shown: rows.filter(el => visible(el, foot.top)).length, clipped,
+        add: Boolean(visible(document.querySelector('#add-button'), Math.min(innerHeight, pane.bottom))),
+        gap: foot.top - box('.comp-rows').bottom, scroll: document.querySelector('#pane-tree').scrollTop };
+    });
+    check(layout.shown === 10 && !layout.clipped.length && layout.add && !layout.scroll, name + ': all metrics, five rows and Add fit above the fold', layout);
+    await shot(name);
+  }
+
+  async function pinViews() {
+    for (const [name, zoom] of [['far', .8], ['middle', 1.5], ['near', 2.4], ['overhead', 1.5]]) {
+      await page.evaluate(z => diag().frameWorldPoint(9, 15, 30, { zoom: z, polarDeg: 39, azimuthDeg: 0 }), zoom);
+      if (name === 'overhead') {
+        await click('#view25d-overhead');
+        await page.waitForFunction(() => !diag().camera.snap.animating);
+      }
+      const result = await page.evaluate(() => {
+        const pins = [...document.querySelectorAll('.mark-check-pin:not([hidden])')];
+        const boxes = pins.map(p => p.firstChild.getBoundingClientRect());
+        const names = { CropTree: 'Crop', PendingFell: 'Fell', HabitatTree: 'Habitat' };
+        const marked = new Set(pins.map(p => p.dataset.treeId));
+        const dock = document.querySelector('#tutorial-dock').getBoundingClientRect();
+        const side = document.querySelector('#side').getBoundingClientRect();
+        return { count: pins.length, kinds: new Set(pins.map(p => p.dataset.mark)).size,
+          words: pins.every(p => p.textContent === names[p.dataset.mark] + ' · ' + store.treeLabel(p.dataset.treeId)),
+          duplicate: diag().overlay.items.some(b => marked.has(b.treeId) && b.visible),
+          overlap: boxes.some((a, i) => boxes.slice(i + 1).some(b => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)),
+          visible: boxes.every(b => b.width && b.height && b.left >= dock.right && b.right <= side.left && b.top >= 0 && b.bottom <= innerHeight) };
+      });
+      check(result.count === 8 && result.kinds === 3 && result.words && !result.duplicate && !result.overlap && result.visible,
+        name + ': eight labelled paint marks, no overlapping or duplicate badges', result);
+      await shot('pins-' + name);
+    }
+    await click('#view25d-overhead');
+    await click('#zoom-fit');
+  }
+
+  async function pendingWarning() {
+    const warning = page.locator('.tutorial-draft-warning');
+    check(!await warning.count(), 'no draft warning after execution');
+    const label = await page.evaluate(() => {
+      const a = store.state.view.areas[1];
+      return store.treeLabel(a.trees.find(t => t.isLiving && !a.cropTreeIds.includes(t.treeId) && !a.habitatTreeIds.includes(t.treeId)).treeId);
+    });
+    await select(label);
+    await press('#add-reference');
+    await warning.waitFor();
+    check(await onScreen(page, '.tutorial-draft-warning', { inside: '#learn-step' }) && /approve and execute.*clear/.test(await warning.innerText()), 'a real pending Fell shows the warning');
+    await shot('draft-warning');
+    await press('#insp-remove');
+    check(!await warning.count(), 'clearing the draft removes the warning');
+    await press('#add-reference');
+    await click('#workplan-open');
+    await press('#approve');
+    check(!await warning.count() && (await view()).approved, 'approval removes the draft warning');
+    await page.waitForFunction(() => store.state.reviewPreview?.stopReason === 'WorkPlanOpen');
+    await click('#advance');
+    await page.locator('#consent-dialog').waitFor();
+    await click('#consent-keep');
+    check((await view()).source.ecologicalYear === 0 && (await view()).approved, 'keeping unexecuted work stays in Year 0');
+  }
+
   async function cropByHand(half) {
     const label = await page.evaluate((side) => {
       const v = store.state.view, area = v.areas[0];
@@ -322,6 +406,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
       check(variant === 'acts' ? /^Checked the 8 marks/.test(result) && pins === 8 : variant === 'fewer' ? /^Checked the 2 marks/.test(result) && pins === 2
         : /nothing to check/.test(result) && pins === 0, 'Check my marks shows what came back', { result, pins });
       await shot('marks-checked');
+      if (variant === 'acts') await pinViews();
       await next();
     } else {
       // Before the split the first press already checked. Since then it leads to the card that checks. Then one more press.
@@ -347,6 +432,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
         await press('#crop-button');
         await step('mark');
         if (howOnEvery) await howTwice('mark');
+        if (variant === 'browser') await panelFit('crop-panel');
         await page.locator('.comp-rows input[data-draft]:enabled:not(:checked)').first().click();
         await press('#add-button');
       }
@@ -397,6 +483,25 @@ await withFreshServer(async ({ url, baseUrl }) => {
     }
 
     // The first half of Rack 1.
+    if (variant === 'browser') await panelFit('habitat-panel');
+    if (variant === 'browser') {
+      await overlay('crop', true);
+      await page.waitForFunction(() => diag().management.candidates.crop.length && !store.state.busy);
+      const pick = () => page.evaluate(() => store.selectedId());
+      const first = await pick();
+      await page.locator('#tutorial-show-how').focus();
+      await page.keyboard.press('Tab');
+      check(await pick() === first && await page.evaluate(() => document.activeElement.closest('#tutorial-dock') !== null), 'Tab stays in tutorial controls');
+      await page.locator('#view25d-host').focus();
+      await page.keyboard.press('Tab');
+      await idle();
+      const second = await pick();
+      await page.keyboard.press('Shift+Tab');
+      await idle();
+      check(first !== second && await pick() === first && await page.evaluate(ids => ids.every(id =>
+        !store.state.view.areas[0].cropTreeIds.includes(id) && store.treeIn('MA-A', id).zm >= 20), [first, second]),
+        'map Tab and Shift+Tab traverse unmarked candidates in the active half');
+    }
     const framework = await card();
     const note = await page.locator('#learn-step .tutorial-step-note').allInnerTexts();
     check((note.join(' ').match(/[.!?](\s|$)/g) || []).length <= 3 && /one or two competitors/.test(note.join(' ')), 'the first-half card says it in three sentences or fewer, with one or two competitors', note);
@@ -520,6 +625,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
         await step('advance1');
         check(true, 'and the lesson goes on to the first advance');
         if (howOnEvery) await howTwice('advance1');
+        if (variant === 'browser') await pendingWarning();
       }
     }
     check(errors.length === 0, 'no console, page, HTTP or CSP errors', errors);
