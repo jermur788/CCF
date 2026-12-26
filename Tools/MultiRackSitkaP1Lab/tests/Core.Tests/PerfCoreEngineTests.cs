@@ -166,6 +166,18 @@ internal static class PerfCoreEngineTests
                 T.Eq(expected.Neighbours, actual.Neighbours, "single-target neighbour count for " + target.TreeId);
             }
 
+            // The same boundary stand through the engine itself, so its own cell size (not one compiled into this test) is used.
+            var unique = woodland.Where(t => t.TreeId != "DUP-1").ToArray();
+            var square = new[] { new CanopyVertex(0, 0), new CanopyVertex(20, 0), new CanopyVertex(20, 20), new CanopyVertex(0, 20) };
+            var engineRows = CanopyLightEvaluator.Evaluate(new[] { new CanopyArea("MA-A", square, 0.04f, unique) }).Trees;
+            T.Eq(unique.Length, engineRows.Count, "every boundary tree has an engine row");
+            for (int i = 0; i < unique.Length; i++)
+            {
+                var expected = BruteCompetition(unique[i], unique);
+                T.Eq(F32.Bits(expected.Ci), F32.Bits(engineRows[i].Ci), "engine CI bits for " + unique[i].TreeId);
+                T.Eq(expected.Neighbours, engineRows[i].NeighboursWithin8M, "engine neighbour count for " + unique[i].TreeId);
+            }
+
             // Negative self-check: cellSize 7.9 m MUST miss a pair at exactly 8.0 m across a cell boundary!
             // Tree at x = 7.85 (cell 0 at 7.9 m), neighbour at x = 15.85 (cell 2 at 7.9 m; 15.85 / 7.9 = 2.0063 -> cell 2).
             var pair79 = new[] { TTree("L", 7.85f, 0f, 20f), TTree("R", 15.85f, 0f, 20f) };
