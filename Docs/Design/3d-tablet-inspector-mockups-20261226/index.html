@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>CCF · Field tablet and tree inspector</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; color:#192e29; background:#f6f5ee; font:16px/1.5 "Segoe UI",Arial,sans-serif }
+main { max-width:2020px; margin:auto; padding:clamp(14px,2.4vw,48px) }
+h1,h2,p,figure { margin:0 }
+header { display:flex; flex-wrap:wrap; align-items:end; justify-content:space-between; gap:14px; padding-bottom:22px }
+h1 { font:normal clamp(30px,3vw,54px)/1.15 Georgia,serif; letter-spacing:-.03em }
+.eyebrow,legend,figcaption { font:bold 12px/1.5 Arial,sans-serif; text-transform:uppercase; letter-spacing:.12em; color:#50685f }
+.eyebrow { margin-bottom:6px }
+.example { border-left:3px solid #ba793c; padding-left:14px }
+nav,fieldset,.choices { display:flex; flex-wrap:wrap; gap:5px; margin:0; min-width:0 }
+nav { gap:14px 30px; border-block:1px solid #c5ccc1; padding:15px 0 }
+fieldset { padding:0; border:0 }
+legend { padding:0; margin-bottom:6px }
+label { position:relative; cursor:pointer; padding:7px 13px; font-size:15px; font-weight:600; color:#244137; background:#e4e9df; border-radius:5px }
+label:hover { background:#d2dfd2 }
+label:has(:checked) { background:#174a3e; color:white; box-shadow:inset 0 -3px #dca158 }
+label:has(:focus-visible) { outline:3px solid #145db9; outline-offset:2px }
+input { position:absolute; width:1px; height:1px; opacity:0 }
+.help { margin:12px 0 20px; font-size:15px; color:#415b51 }
+.gallery { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(12px,1.3vw,24px) }
+article { min-width:0 }
+h2 { display:flex; align-items:center; gap:11px; font-size:clamp(18px,1.4vw,24px); line-height:1.2; min-height:2.5em }
+h2 span { display:grid; place-items:center; flex:none; background:#dce4d9; width:34px; height:34px; font:700 18px Georgia,serif; border-radius:50% }
+figcaption { margin:12px 0 6px }
+.frame { display:block; width:100%; height:auto; background:#819174; border-radius:5px }
+.note { margin-top:14px; max-width:78ch }
+aside { border-top:1px solid #bac6bb; margin-top:30px; padding:22px 0; display:flex; flex-wrap:wrap; gap:18px 5vw }
+aside p { max-width:64ch; flex:1 1 320px }
+aside strong { display:block; margin-bottom:5px }
+main:has(#small:checked) .large, main:has(#large:checked) .small,
+main:has(#only-t:checked) .inspection, main:has(#only-e:checked) .tablet,
+main:has(#one-a:checked) article:not(.a), main:has(#one-b:checked) article:not(.b),
+main:has(#one-c:checked) article:not(.c) { display:none }
+main:has(#compare:checked) h2 { min-height:3em }
+main:has(#small:checked) { --limit:1280px }
+main:has(#large:checked) { --limit:1920px }
+main:not(:has(#compare:checked)) .gallery { grid-template-columns:minmax(0,1fr); max-width:var(--limit); margin:auto }
+main:has(#east:checked) { --north:none; --east:inline }
+@media (max-width:880px) {
+  .gallery { grid-template-columns:minmax(0,1fr) }
+  main:has(#compare:checked) h2 { min-height:0 }
+  article+article { margin-top:16px }
+}
+@media (forced-colors:active) { label:has(:checked) { border-bottom:3px solid Highlight } }
+.library { position:absolute; width:0; height:0 }
+.north { display:var(--north,inline) }
+.east { display:var(--east,none) }
+text { font-family:Arial,sans-serif; font-size:18px; fill:currentColor }
+.bold { font-weight:700 }
+.mono text, text.mono { font-family:Consolas,"Courier New",monospace }
+.serif text, text.serif { font-family:Georgia,"Times New Roman",serif }
+text.sans, .key text, .number text { font-family:Arial,sans-serif }
+text.big { font-size:32px; font-weight:bold }
+text.mid { font-size:23px; font-weight:bold }
+text.tiny { font-size:16px }
+text.cap { font-size:16px; font-weight:700; letter-spacing:1.5px }
+text.end { text-anchor:end }
+text.middle, .number text { text-anchor:middle }
+.number text { font-weight:700; font-size:18px; fill:#10171a }
+.number circle { stroke:#10171a; stroke-width:2.5 }
+.number .first { fill:#fffaf4; stroke:#69251b; stroke-width:2; paint-order:stroke }
+</style>
+</head>
+<body>
+<!-- One copy of the field art and each panel, shared by every frame. -->
+<svg class="library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<defs>
+  <linearGradient id="air" x2="0" y2="1">
+    <stop stop-color="#708c84"/><stop offset=".54" stop-color="#d8ddae"/><stop offset="1" stop-color="#76854e"/>
+  </linearGradient>
+  <linearGradient id="ground" x2=".15" y2="1">
+    <stop stop-color="#89965c"/><stop offset="1" stop-color="#303d2d"/>
+  </linearGradient>
+  <linearGradient id="bark">
+    <stop stop-color="#2a2a23"/><stop offset=".4" stop-color="#493f33"/><stop offset=".86" stop-color="#766249"/><stop offset="1" stop-color="#ae9263"/>
+  </linearGradient>
+  <radialGradient id="shade">
+    <stop offset=".4" stop-color="#102c21" stop-opacity="0"/><stop offset="1" stop-color="#0b211c" stop-opacity=".48"/>
+  </radialGradient>
+  <g id="spruce">
+    <path d="M-5 0L-2-245H2L5 0Z"/>
+    <path d="M0-392L-13-337L-6-342L-25-292L-14-297L-39-247L-19-253L-50-206L-27-211L-57-160L-31-169L-65-111L-17-131L-29-114L0-127L42-110L31-129L66-115L35-169L59-161L25-215L49-203L22-255L38-246L14-299L28-292L7-343L15-337Z"/>
+  </g>
+  <g id="wood">
+    <use href="#spruce" transform="translate(0 10) scale(.93)"/><use href="#spruce" transform="translate(52 -4) scale(.75)"/>
+    <use href="#spruce" transform="translate(111 3) scale(1.2)"/><use href="#spruce" transform="translate(174 -3) scale(.84)"/>
+    <use href="#spruce" transform="translate(220 7) scale(1.04)"/><use href="#spruce" transform="translate(282 11) scale(.88)"/>
+  </g>
+  <g id="bole">
+    <path fill="url(#bark)" d="M-58 5L-34-13L-24-63L-17-580H16L24-65L32-11L61 8L24 0L12 8L-11 0Z"/>
+    <path stroke="#302a22" stroke-width="4" fill="none" d="M-15-47L-9-197M-6-253L-5-360M6-98L5-158M10-455L11-305M-11-106L-4-166M-13-335L-60-369M14-269L48-292M-10-227L-34-241"/>
+    <path stroke="#c19664" opacity=".6" stroke-width="3" d="M13-36L12-180M1-317V-252M10-213L7-264"/>
+    <path fill="#343329" d="M-11-199l-7-15 11 4 5 8ZM8-367l7-9 2 15-9 5ZM-5-89l-6-12 9 2 3 6Z"/>
+  </g>
+  <g id="fern">
+    <path d="M0 0Q-5-31-49-33Q-7-36 0 0M0 0Q-1-45 28-62Q4-29 0 0M0 0Q3-32 58-26Q20-23 0 0M0 0Q-18-52-28-57Q-3-47 0 0M0 0Q19-19 39-12Q10-13 0 0M0 0Q-14-17-43-13Q-18-23 0 0"/>
+  </g>
+  <g id="forest">
+    <rect width="1280" height="720" fill="url(#air)"/>
+    <g fill="#708773" opacity=".62">
+      <use href="#wood" x="0" y="406"/><use href="#wood" x="315" y="412"/><use href="#wood" x="617" y="400"/><use href="#wood" x="937" y="403"/>
+    </g>
+    <g fill="#425e50" opacity=".8">
+      <use href="#wood" x="-35" y="426"/><use href="#wood" x="284" y="442"/><use href="#wood" x="668" y="418"/><use href="#wood" x="984" y="429"/>
+    </g>
+    <path fill="url(#ground)" d="M0 399L376 412L625 390L1003 415L1280 376V720H0Z"/>
+    <path fill="#ba9e70" opacity=".53" d="M589 399Q673 423 601 450T617 514Q724 569 403 720H917Q983 610 722 520T642 453Q723 427 589 399Z"/>
+    <path fill="#e1cf8d" opacity=".38" d="M45 571L871 429L674 493L233 575ZM538 644L1260 504L1110 571ZM79 703L578 593L262 700Z"/>
+    <g opacity=".76">
+      <use href="#bole" transform="translate(492 432) scale(.36 1)"/><use href="#bole" transform="translate(740 422) scale(.4 1)"/>
+      <use href="#bole" transform="translate(835 452) scale(.54 1)"/><use href="#bole" transform="translate(360 468) scale(.54 1)"/>
+    </g>
+    <path fill="#172f25" opacity=".52" d="M1050 515L473 640L918 528L470 589L993 496ZM280 514L0 599V563L257 492ZM616 495L69 657L580 482Z"/>
+    <use href="#bole" transform="translate(278 510) scale(.97 1)"/><use href="#bole" transform="translate(998 526) scale(1.1 1)"/>
+    <use href="#bole" transform="translate(585 494) scale(1.42 1.15)"/>
+    <use href="#bole" transform="translate(90 646) scale(2.1 1.4)"/><use href="#bole" transform="translate(1183 658) scale(2.45 1.6)"/>
+    <g fill="#8fa453">
+      <use href="#fern" x="174" y="572"/><use href="#fern" x="389" y="552"/><use href="#fern" x="802" y="514"/>
+      <use href="#fern" x="1083" y="594"/><use href="#fern" x="542" y="503"/><use href="#fern" x="236" y="646"/>
+    </g>
+    <g fill="#243f2d">
+      <use href="#fern" transform="translate(22 699) scale(2.8)"/><use href="#fern" transform="translate(220 715) scale(2.2)"/>
+      <use href="#fern" transform="translate(1040 721) scale(2.5)"/><use href="#fern" transform="translate(1252 718) scale(3.2)"/>
+      <use href="#fern" x="334" y="667"/><use href="#fern" x="981" y="588"/>
+    </g>
+    <rect width="1280" height="720" fill="url(#shade)"/>
+  </g>
+  <!-- Original Sitka spruce Crop portrait from panels/tree-illustrations.js. -->
+  <symbol id="portrait" aria-hidden="true" viewBox="0 0 112 132" overflow="hidden" stroke-linecap="round" stroke-linejoin="round"><defs><linearGradient id="ccf-ti-sitka-a-crop-csa" gradientUnits="userSpaceOnUse" x1="39" y1="74" x2="73" y2="73"><stop offset="0%" stop-color="#715141"/><stop offset="17%" stop-color="#c08e6b"/><stop offset="33%" stop-color="#d4b089"/><stop offset="50%" stop-color="#b48367"/><stop offset="67%" stop-color="#7c5a4b"/><stop offset="83%" stop-color="#584039"/><stop offset="100%" stop-color="#3f312e"/></linearGradient><linearGradient id="ccf-ti-sitka-a-crop-csb" gradientUnits="userSpaceOnUse" x1="27" y1="43" x2="26" y2="52"><stop offset="0%" stop-color="#edc99a"/><stop offset="50%" stop-color="#af7955"/><stop offset="100%" stop-color="#4c3127"/></linearGradient><linearGradient id="ccf-ti-sitka-a-crop-csc" gradientUnits="userSpaceOnUse" x1="83" y1="36" x2="87" y2="45"><stop offset="0%" stop-color="#ddb885"/><stop offset="50%" stop-color="#906648"/><stop offset="100%" stop-color="#533629"/></linearGradient><g id="ccf-ti-sitka-a-crop-csr"><path fill="#684334" d="M2 0L6 3 5 9 2 11 3 6ZM8 10L11 7 12 16 9 19 10 14 7 13ZM0 14L4 13 7 18 4 25 3 19Z"/><path fill="none" stroke="#ffe0ad" stroke-width="0.85" d="M1 1L4 4 3 8M7 10L11 7M0 16L4 14M6 22L8 16"/><path fill="none" stroke="#392920" stroke-width="0.77" d="M-2 2L0 8 -2 11M6 10L6 14M13 1L9 4 10 6M9 22L13 19"/></g><g id="ccf-ti-sitka-a-crop-csn"><path fill="#46776b" d="M0 0Q11 -13 30 -9L41 -4Q20 4 0 0"/><path fill="none" stroke="#bcab7e" stroke-width="1.35" d="M0 0Q22 -11 43 -5"/><path fill="none" stroke="#88b5a0" stroke-width="1.62" d="M4 -2L7 -12M8 -3L13 -12M12 -5L18 -16M17 -5L24 -14M21 -6L31 -15M25 -6L36 -12M30 -6L40 -10M34 -6L45 -8M35 -5L42 -2M30 -5L39 0M26 -6L34 2M21 -6L29 3M17 -5L22 3M12 -4L17 4M8 -3L10 3"/><path fill="none" stroke="#c3d1aa" stroke-width="0.97" d="M12 -4L15 -13M18 -6L23 -13M25 -6L33 -13M29 -6L38 -10M37 -6L46 -7M26 -5L34 0M33 -5L40 -1M15 -4L20 0"/></g><path id="ccf-ti-sitka-a-crop-cso" d="M37 141C41 109 40 77 41 65Q42 55 36 53C25 49 14 52 3 48L-6 44 -5 39Q8 44 14 43Q24 42 36 44Q44 47 44 40L45 23Q44 16 32 14L-5 5 -4 1Q15 7 28 7Q37 7 42 9Q46 10 46 7L47 -8H66L67 7Q68 12 74 9L86 3 114 -7 116 -3Q96 5 89 9L74 17Q67 19 68 27L69 38Q69 43 75 40Q85 35 94 34L116 23 119 27Q99 41 90 42C78 45 70 50 71 60Q71 102 76 139Z"/><clipPath id="ccf-ti-sitka-a-crop-csx"><use href="#ccf-ti-sitka-a-crop-cso"/></clipPath></defs><g opacity=".56"><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(54 25) rotate(202)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(43 30) rotate(155) scale(0.9)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(64 22) rotate(-14)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(46 15) rotate(224)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(71 14) rotate(-26)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(47 7) rotate(-154)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(65 32) rotate(-10) scale(0.7)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(19 49) rotate(111) scale(0.78)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(93 40) rotate(72) scale(0.72)"/></g><path fill="none" stroke="#a98659" stroke-width="2" d="M36 46Q21 39 12 32M26 48Q24 62 12 70M72 44Q90 49 103 58M95 34L112 16M38 10Q22 13 8 24"/><g clip-path="url(#ccf-ti-sitka-a-crop-csx)"><use href="#ccf-ti-sitka-a-crop-cso" fill="url(#ccf-ti-sitka-a-crop-csa)"/><path fill="url(#ccf-ti-sitka-a-crop-csb)" d="M-8 36L24 40 40 43Q49 50 40 57L-7 52Z"/><path fill="url(#ccf-ti-sitka-a-crop-csc)" d="M65 39L120 20 122 39 69 55Q61 53 65 39"/><path fill="#82593e" d="M-8 1L42 7Q51 11 43 21L-10 10M64 15L116 -13 116 5 66 23Z"/><path fill="#573a2b" d="M39 10Q50 10 45 24L43 17 35 13M67 28Q66 16 80 13L99 3 106 5 74 19ZM41 64Q41 52 28 51Q36 49 42 52L46 49ZM72 49Q77 43 87 42L111 33 90 48 73 59Z"/><path fill="#976b50" d="M44 21Q54 18 49 11L48 7Q56 16 52 32L47 50 45 65 42 93 47 80 47 106 43 127 48 138 38 139ZM57 67L61 83 58 99 60 119 53 116 55 96 53 90Z"/><path fill="#e2bf8d" d="M2 42Q22 45 37 45Q48 45 46 58Q44 48 33 48L22 46 10 47ZM41 56Q48 55 47 40Q52 55 45 66L42 87ZM64 45Q70 38 74 39L96 33 79 41 70 43 64 54Z"/><path fill="#d5ab76" d="M1 3L35 8 45 12 29 10 15 8ZM66 14L102 -2 90 7 77 11Z"/><g opacity=".72"><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(48 -3) rotate(3) scale(0.8)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(58 6) rotate(-5) scale(0.74)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(46 21) rotate(-4)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(58 24) rotate(7) scale(0.91)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(50 44) rotate(-6) scale(0.78)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(61 56) rotate(1) scale(0.73)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(45 64) rotate(5)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(54 74) rotate(-8) scale(0.9)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(43 91) rotate(-6)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(59 97) rotate(-7) scale(1.05)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(45 116) rotate(7)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(54 124) rotate(-4)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(78 39) rotate(68) scale(0.49)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(32 44) rotate(90) scale(0.5)"/></g><path fill="none" stroke="#392920" stroke-width="1.17" d="M1 6L28 12Q42 12 45 18M41 8Q53 12 46 22M72 12L96 2M77 14Q65 15 66 28M51 19L50 28 47 33M56 3L54 9 55 13M53 39L56 35 55 29M62 36L65 29M63 40L60 43 58 55M66 54Q69 44 80 42L95 37M65 39Q59 50 63 58L66 74M39 44Q52 50 43 60M6 45L15 46 24 45 30 47Q47 47 43 56M36 50L43 53M41 62Q47 58 48 51M45 73L46 63M49 89L52 79 54 62M66 71L65 84 68 96M42 117L45 106 44 95M47 132L52 116 51 108M55 108L58 94 56 88M65 113L66 128M63 137L61 123"/><path fill="none" stroke="#ffe0ad" stroke-width="1.26" d="M11 43L20 44 28 44M33 45Q44 45 46 52M42 65Q49 56 48 49M43 69L42 81M64 49Q69 41 77 40L88 37M49 8L48 3M43 10L33 8M46 39L47 25M49 47L51 39M71 12L84 6M48 78L51 68M49 101L48 93M44 122L46 114M55 123L53 114M59 81L59 86"/><path fill="none" stroke="#392920" stroke-width="0.72" d="M28 49L30 47M31 49L33 48M34 50L36 48M36 51L39 49M39 52L41 50M43 55L47 52M43 58L48 55M68 47L66 45M71 45L69 43M74 43L72 42M77 42L75 41M64 58L69 54M65 60L69 57M66 63L69 61M65 79L68 76M65 82L69 78M65 85L69 81M63 103L69 98M64 105L70 100M66 107L70 103M67 110L71 106M40 118L45 113M42 120L45 116M53 129L57 125"/></g><use href="#ccf-ti-sitka-a-crop-cso" fill="none" stroke="#241e19" stroke-width="1.25"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(38 9) rotate(192) scale(0.87)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(28 8) rotate(157) scale(0.88)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(19 4) rotate(126) scale(0.66)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(34 9) rotate(223) scale(0.74)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(36 46) rotate(206) scale(0.79)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(23 45) rotate(165) scale(0.88)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(17 49) rotate(123) scale(0.88)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(8 62) rotate(102) scale(0.64)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(25 49) rotate(103) scale(0.71)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(79 12) rotate(-7) scale(0.88)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(86 8) rotate(35) scale(0.81)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(85 6) rotate(-38) scale(0.8)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(82 39) rotate(23) scale(0.81)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(87 42) rotate(65) scale(0.82)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(92 37) rotate(-11) scale(0.92)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(98 54) rotate(89) scale(0.63)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(100 35) rotate(47) scale(0.85)"/></symbol>
+  <g id="shield">
+    <path d="M8 1 15 3v7q0 5-7 9-7-4-7-9V3Z" fill="#10231f" stroke-width="1.8" stroke="currentColor"/>
+  </g>
+  <g id="crop-tag" class="key">
+    <use href="#shield" color="#ffc23d" transform="scale(1.55)"/>
+    <text class="bold middle" x="12.4" y="20" style="fill:#eef3e6;font-size:16px">C</text>
+    <text x="35" y="22" class="bold">Crop Tree</text>
+  </g>
+  <g id="habitat-tag" class="key">
+    <use href="#shield" color="#6fbf73" transform="scale(1.55)"/>
+    <text class="bold middle" x="12.4" y="20" style="fill:#eef3e6;font-size:16px">H</text>
+    <text x="35" y="22" class="bold">Habitat Tree</text>
+  </g>
+  <g id="crown">
+    <ellipse cx="4" cy="5" rx="25" ry="24" fill="#111f13" opacity=".66"/>
+    <path fill="#18382d" d="M-23 5L-18-1L-24-9L-16-9L-16-19L-8-16L-4-26L2-20L13-24L12-15L22-14L17-6L26 0L19 6L23 14L11 14L9 24L3 20L-6 26L-8 17L-20 19L-16 9Z"/>
+    <path fill="currentColor" d="M0-23L3-10L13-18L9-7L21-8L13 0L22 7L10 6L13 17L4 10L0 21L-4 9L-13 18L-10 5L-21 6L-12-2L-19-12L-7-9L-9-19L-3-13Z"/>
+    <path fill="#203f2b" d="M-11 0L-5-3L-9-12L-1-8L4-14L5-6L14-9L10 0L16 4L6 5L7 14L0 9L-6 13L-5 5L-15 4Z"/>
+    <path fill="#95aa5a" d="M-13 1L-5-4L-10-10L-2-7L0-16L3-6L10-10L6-3L13 1L4 0L5 7L0 3L-5 10L-4 1Z"/>
+    <path fill="#d0cb7b" d="M0-8L2-3L6-2L1 0L0 4L-2 0L-7-2L-2-3Z"/>
+  </g>
+  <pattern id="canopy" width="126" height="126" patternUnits="userSpaceOnUse" x="9" y="9" overflow="visible">
+    <rect width="126" height="126" fill="#605739"/>
+    <use href="#crown" transform="translate(21 21) rotate(12) scale(1.07)" color="#486d43"/>
+    <use href="#crown" transform="translate(63 21) rotate(55) scale(.93)" color="#5c7845"/>
+    <use href="#crown" transform="translate(105 21) rotate(-23)" color="#3a633e"/>
+    <use href="#crown" transform="translate(21 63) rotate(32) scale(.93)" color="#517846"/>
+    <use href="#crown" transform="translate(63 63) rotate(80) scale(1.12)" color="#476445"/>
+    <use href="#crown" transform="translate(105 63) rotate(5) scale(.9)" color="#67834e"/>
+    <use href="#crown" transform="translate(21 105) rotate(71) scale(1.1)" color="#376546"/>
+    <use href="#crown" transform="translate(63 105) rotate(14) scale(.99)" color="#537948"/>
+    <use href="#crown" transform="translate(105 105) rotate(51) scale(1.04)" color="#466d4a"/>
+  </pattern>
+  <g id="double">
+    <circle r="18" stroke="#081712" stroke-width="6" fill="#081712" fill-opacity=".72"/>
+    <circle r="19.5" stroke="currentColor" stroke-width="2.3" fill="none"/>
+    <circle r="15.5" stroke="currentColor" stroke-width="1.6" fill="none"/>
+  </g>
+  <g id="crop" class="key" color="#f5d57a">
+    <use href="#double"/><text class="middle bold" y="7" style="font-size:21px">C</text>
+  </g>
+  <g id="habitat" class="key" color="#5fe08a">
+    <use href="#double"/><text class="middle bold" y="7" style="font-size:21px">H</text>
+  </g>
+  <g id="fell">
+    <circle r="18" stroke="#081712" stroke-width="6" fill="#081712" fill-opacity=".8"/>
+    <circle r="18" stroke="#edc774" stroke-width="4" stroke-dasharray="8.5 5.64" fill="none"/>
+    <path d="M-8 8L0-8M0 8L8-8" stroke="#edc774" stroke-width="3"/>
+  </g>
+  <g id="me">
+    <circle r="18" fill="#17130f" stroke="#f7d983" stroke-width="2.5"/>
+    <path fill="#f7d983" d="M0-14L10 10L0 4L-10 10Z"/>
+  </g>
+  <g id="north-arrow">
+    <circle r="24" fill="#081712" stroke="#eef3e6" stroke-width="1.6"/>
+    <path d="M0-20L9-1L0-5L-9-1Z" fill="#fff"/>
+  </g>
+  <g id="boundary" fill="none" stroke="#f7d983" stroke-width="3" stroke-dasharray="8 5">
+    <rect x="-18" y="-13" width="36" height="26"/>
+  </g>
+  <g id="r1" class="number">
+    <circle r="14" fill="#d94848"/><text y="6" class="first">1</text>
+  </g>
+  <g id="r2" class="number">
+    <circle r="14" fill="#e66c37"/><text y="6">2</text>
+  </g>
+  <g id="r3" class="number">
+    <circle r="14" fill="#f09336"/><text y="6">3</text>
+  </g>
+  <g id="r4" class="number">
+    <circle r="14" fill="#f2b84b"/><text y="6">4</text>
+  </g>
+  <g id="r5" class="number">
+    <circle r="14" fill="#eed268"/><text y="6">5</text>
+  </g>
+  <g id="rival">
+    <circle r="18.5" fill="none" stroke="#081712" stroke-width="4"/>
+    <circle r="18.5" fill="none" stroke="#dfe6ea" stroke-dasharray="1 6.27" stroke-linecap="round" stroke-width="2.8"/>
+  </g>
+  <g id="plot">
+    <rect width="480" height="480" fill="url(#canopy)"/>
+    <path fill="#061915" fill-opacity=".56" fill-rule="evenodd" d="M0 0H480V480H0Z M48 48H432V432H48Z"/>
+    <rect x="48" y="48" width="384" height="384" stroke="#081712" stroke-width="5" fill="none"/>
+    <rect x="48" y="48" width="384" height="384" stroke="#f7d983" stroke-width="3" stroke-dasharray="12 8" fill="none"/>
+  </g>
+  <!-- Rotate the ground and the points together. The letters and rank discs stay upright. -->
+  <g id="fixed">
+    <g>
+      <use href="#plot"/>
+      <g transform="translate(156 324) rotate(45)">
+        <path d="M0 0L-37-69H37Z" fill="#ffdb85" opacity=".35"/>
+        <use href="#me"/>
+      </g>
+      <g transform="translate(240 240)"><use href="#crop"/></g>
+      <g transform="translate(114 114)"><use href="#habitat"/></g>
+      <g transform="translate(366 324)"><use href="#fell"/></g>
+      <g transform="translate(282 240)"><use href="#rival"/><use href="#r1"/></g>
+      <g transform="translate(240 198)"><use href="#rival"/><use href="#r2"/></g>
+      <g transform="translate(198 240)"><use href="#rival"/><use href="#r3"/></g>
+      <g transform="translate(240 282)"><use href="#rival"/><use href="#r4"/></g>
+      <g transform="translate(282 198)"><use href="#rival"/><use href="#r5"/></g>
+    </g>
+    <g transform="translate(27 27)" color="#fff" class="key">
+      <use href="#north-arrow"/>
+      <text class="middle bold" x="0" y="15">N</text>
+    </g>
+  </g>
+  <g id="turned">
+    <g transform="rotate(-90 240 240)">
+      <use href="#plot"/>
+      <g transform="translate(156 324) rotate(90)">
+        <path d="M0 0L-37-69H37Z" fill="#ffdb85" opacity=".35"/>
+        <use href="#me"/>
+      </g>
+      <g transform="translate(240 240) rotate(90)"><use href="#crop"/></g>
+      <g transform="translate(114 114) rotate(90)"><use href="#habitat"/></g>
+      <g transform="translate(366 324) rotate(90)"><use href="#fell"/></g>
+      <g transform="translate(282 240) rotate(90)"><use href="#rival"/><use href="#r1"/></g>
+      <g transform="translate(240 198) rotate(90)"><use href="#rival"/><use href="#r2"/></g>
+      <g transform="translate(198 240) rotate(90)"><use href="#rival"/><use href="#r3"/></g>
+      <g transform="translate(240 282) rotate(90)"><use href="#rival"/><use href="#r4"/></g>
+      <g transform="translate(282 198) rotate(90)"><use href="#rival"/><use href="#r5"/></g>
+    </g>
+    <g transform="translate(27 27)" color="#fff" class="key">
+      <use href="#north-arrow" transform="rotate(-90)"/>
+      <text class="middle bold" x="8" y="6">N</text>
+    </g>
+  </g>
+  <g id="map">
+    <use class="north" href="#fixed"/><use class="east" href="#turned"/>
+  </g>
+  <g id="bearing">
+    <text class="north bold" y="6">Facing NE · 045°</text>
+    <text class="east bold" y="6">Facing E · 090°</text>
+  </g>
+  <g id="map-key">
+    <use href="#crop" x="21" y="21"/><text x="56" y="27">Crop Tree</text>
+    <use href="#habitat" x="21" y="70"/><text x="56" y="76">Habitat Tree</text>
+    <use href="#fell" x="21" y="119"/><text x="56" y="125">Fell · pending</text>
+    <use href="#boundary" x="21" y="168"/><text x="56" y="174">Active half</text>
+    <use href="#me" x="21" y="217"/><use href="#bearing" x="56" y="217"/>
+  </g>
+  <g id="index">
+    <use href="#r1" x="28" y="15"/><text class="tiny middle bold" x="28" y="51">R1-76</text>
+    <use href="#r2" x="104" y="15"/><text class="tiny middle bold" x="104" y="51">R1-84</text>
+    <use href="#r3" x="180" y="15"/><text class="tiny middle bold" x="180" y="51">R1-74</text>
+    <use href="#r4" x="256" y="15"/><text class="tiny middle bold" x="256" y="51">R1-66</text>
+    <use href="#r5" x="332" y="15"/><text class="tiny middle bold" x="332" y="51">R1-85</text>
+  </g>
+  <g id="close" class="key">
+    <rect width="34" height="32" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+    <text class="middle bold" x="17" y="22">E</text><text x="47" y="22" class="bold">Close inspection</text>
+  </g>
+  <g id="lower" class="key">
+    <text y="22" class="bold">Press</text>
+    <rect x="58" width="34" height="32" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+    <text x="75" y="22" class="middle bold">T</text><text x="104" y="22" class="bold">to lower</text>
+  </g>
+  <g id="rows">
+    <g opacity=".8">
+      <text class="tiny bold" x="0" y="16">Rank</text><text class="tiny bold" x="70" y="16">Tree</text>
+      <text class="tiny end bold" x="244" y="16">DBH</text><text class="tiny end bold" x="383" y="16">Distance</text>
+    </g>
+    <g transform="translate(0 44)">
+      <use href="#r1" x="19"/><text class="bold" x="70" y="6">R1-76</text>
+      <text class="end" x="244" y="6">22.8 cm</text><text class="end" x="383" y="6">2.2 m</text>
+    </g>
+    <g transform="translate(0 82)">
+      <use href="#r2" x="19"/><text class="bold" x="70" y="6">R1-84</text>
+      <text class="end" x="244" y="6">20.6 cm</text><text class="end" x="383" y="6">2.2 m</text>
+    </g>
+    <g transform="translate(0 120)">
+      <use href="#r3" x="19"/><text class="bold" x="70" y="6">R1-74</text>
+      <text class="end" x="244" y="6">18.4 cm</text><text class="end" x="383" y="6">2.2 m</text>
+    </g>
+    <g transform="translate(0 158)">
+      <use href="#r4" x="19"/><text class="bold" x="70" y="6">R1-66</text>
+      <text class="end" x="244" y="6">16.9 cm</text><text class="end" x="383" y="6">2.2 m</text>
+    </g>
+    <g transform="translate(0 196)">
+      <use href="#r5" x="19"/><text class="bold" x="70" y="6">R1-85</text>
+      <text class="end" x="244" y="6">22.2 cm</text><text class="end" x="383" y="6">3.1 m</text>
+    </g>
+  </g>
+  <g id="roles">
+    <use href="#crop-tag"/><use href="#habitat-tag" x="175"/>
+  </g>
+  <!-- A · A left-hand notebook and a ruled sheet at the right of the walk. -->
+  <g id="tablet-a" color="#193c32">
+    <rect x="-8" y="-8" width="950" height="636" rx="26" fill="#192520"/>
+    <rect width="934" height="620" rx="19" fill="#f7f6ec"/>
+    <text class="mid" x="25" y="43">Field Tablet</text>
+    <text x="498" y="43" class="end bold">Rack 1 · Second half</text>
+    <use href="#lower" x="730" y="17"/>
+    <use href="#map" x="24" y="66"/>
+    <path d="M518 66V546M538 167H909M538 417H909M24 562H909" fill="none" stroke="#bcc8bc" stroke-width="1.5"/>
+    <text class="cap" x="540" y="85">SELECTED TREE</text>
+    <text class="big" x="540" y="125">R1-75</text>
+    <use href="#crop-tag" x="712" y="99"/>
+    <text x="540" y="151">Sitka spruce · 25 years</text>
+    <rect x="538" y="176" width="371" height="237" rx="8" fill="#173c33"/>
+    <use href="#map-key" x="560" y="176" color="#fffef2"/>
+    <text x="540" y="451" class="bold">Competitors · strongest first</text>
+    <use href="#index" x="542" y="470"/>
+    <text x="24" y="598" class="bold">Stand map</text>
+    <text x="165" y="598" class="north">North up</text><text x="165" y="598" class="east">Heading up</text>
+    <text x="540" y="598">DBH 24.6 cm</text><text x="747" y="598">Height 17.8 m</text>
+  </g>
+  <g id="inspector-a" color="#193c32">
+    <rect width="466" height="646" rx="15" fill="#faf9ef"/>
+    <path fill="#164438" d="M15 0H451Q466 0 466 15V57H0V15Q0 0 15 0"/>
+    <text color="#fffdf3" x="26" y="36" class="mid">Tree Inspector</text>
+    <text color="#fffdf3" x="436" y="35" class="bold end">R1-75</text>
+    <rect x="26" y="73" width="116" height="136" rx="4" fill="#e1dec6" stroke="#bd9b57" stroke-width="2"/>
+    <use href="#portrait" x="28" y="75" width="112" height="132"/>
+    <text class="big" x="165" y="111">Sitka spruce</text>
+    <text x="165" y="146">Rack 1 · 25 years</text><use href="#crop-tag" x="165" y="164"/>
+    <path stroke="#b6c4b8" fill="none" d="M26 226H440M26 272H440M26 318H440M26 586H440"/>
+    <text x="26" y="255">DBH</text><text class="bold end" x="209" y="255">24.6 cm</text>
+    <text x="235" y="255">Height</text><text class="bold end" x="438" y="255">17.8 m</text>
+    <text x="26" y="301">Stem form</text><text class="bold end" x="209" y="301">Class A</text>
+    <text x="235" y="301">Crown</text><text class="bold end" x="438" y="301">Co-dominant</text>
+    <text class="bold" x="26" y="350">Competitors by crowding contribution</text>
+    <use href="#rows" x="36" y="364"/>
+    <use href="#close" x="26" y="600"/>
+  </g>
+</defs>
+</svg>
+<main>
+<header>
+  <div><p class="eyebrow">CCF &#160; / &#160; 3D walk &#160; / &#160; Design review</p>
+  <h1>Field tablet &amp; tree inspector</h1></div>
+  <p class="example"><strong>Illustrative data</strong><br/>Rack 1 · Tree 75 · Sitka spruce · 25 years</p>
+</header>
+<nav aria-label="Mockup controls">
+    <fieldset>
+      <legend>View</legend>
+      <div class="choices">
+        <label for="one-a"><input id="one-a" type="radio" name="view" checked="checked"/>A</label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Screen</legend>
+      <div class="choices">
+        <label for="both"><input id="both" type="radio" name="screen" checked="checked"/>Both</label>
+        <label for="only-t"><input id="only-t" type="radio" name="screen"/>T · Tablet</label>
+        <label for="only-e"><input id="only-e" type="radio" name="screen"/>E · Inspector</label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Frame</legend>
+      <div class="choices">
+        <label for="small"><input id="small" type="radio" name="size" checked="checked"/>1280 × 720</label>
+        <label for="large"><input id="large" type="radio" name="size"/>1920 × 1080</label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Tablet orientation</legend>
+      <div class="choices">
+        <label for="fixed-view"><input id="fixed-view" type="radio" name="heading" checked="checked"/>North up · NE</label>
+        <label for="east"><input id="east" type="radio" name="heading"/>Heading up · E</label>
+      </div>
+    </fieldset>
+</nav>
+<p class="help">Frames shrink to fit the window. Use Tab to move between controls and the arrow keys to switch.</p>
+<div class="gallery">
+  <article class="a">
+    <h2><span>A</span>Field-Notebook Minimal</h2>
+    <figure class="tablet">
+      <figcaption>T · Field Tablet</figcaption>
+      <svg class="frame small" xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="Field-Notebook Minimal, tablet for R1-75. Second half of Rack 1 outlined in dashes, Crop Tree C, Habitat Tree H, pending Fell in dashes, ranks 1 to 5 and player heading.">
+        <use href="#forest" transform="scale(1)"/>
+        <use href="#tablet-a" transform="translate(70 50) scale(1)"/>
+      </svg>
+      <svg class="frame large" xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-label="Field-Notebook Minimal, tablet for R1-75. Second half of Rack 1 outlined in dashes, Crop Tree C, Habitat Tree H, pending Fell in dashes, ranks 1 to 5 and player heading.">
+        <use href="#forest" transform="scale(1.5)"/>
+        <use href="#tablet-a" transform="translate(247.5 152.5) scale(1.25)"/>
+      </svg>
+    </figure>
+    <figure class="inspection">
+      <figcaption>E · Tree Inspector</figcaption>
+      <svg class="frame small" xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="Field-Notebook Minimal, inspector for R1-75. Sitka spruce, Crop Tree, DBH 24.6 cm, height 17.8 m, Class A, Co-dominant. Competitors in order R1-76, R1-84, R1-74, R1-66 and R1-85.">
+        <use href="#forest" transform="scale(1)"/>
+        <use href="#inspector-a" transform="translate(776 37) scale(1)"/>
+      </svg>
+      <svg class="frame large" xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-label="Field-Notebook Minimal, inspector for R1-75. Sitka spruce, Crop Tree, DBH 24.6 cm, height 17.8 m, Class A, Co-dominant. Competitors in order R1-76, R1-84, R1-74, R1-66 and R1-85.">
+        <use href="#forest" transform="scale(1.5)"/>
+        <use href="#inspector-a" transform="translate(1130 136.25) scale(1.25)"/>
+      </svg>
+    </figure>
+    <p class="note">The right-hand sheet leaves the tree in view. The quiet rules make measurements easy to scan, though the ranks have less emphasis.</p>
+  </article>
+</div>
+<aside aria-label="Review notes">
+  <p><strong>Orientation</strong>The current tablet stays north-up. In the proposed heading-up view you face east, so the map turns a quarter turn left and N points left to true north.</p>
+  <p><strong>Reading the ranks</strong>The numbers match the five trees in the inspector. Rank 1 contributes most to crowding. The score uses trunk diameter (DBH) and distance from the selected tree. A rank alone is no instruction to fell.</p>
+
+</aside>
+</main>
+</body>
+</html>
