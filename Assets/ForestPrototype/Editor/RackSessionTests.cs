@@ -341,6 +341,37 @@ public sealed class RackSessionTests
         }, stage);
     }
 
+    [TestCase("replicate", 1, 0, 1, 1, true)]
+    [TestCase("replicate", 1, 0, 1, 0, false)]
+    [TestCase("replicate", 1, 0, 0, 1, false)]
+    [TestCase("replicate", 1, 1, 1, 1, false)]
+    [TestCase("replicate", 0, 0, 1, 0, false)]
+    [TestCase("", 1, 0, 1, 1, false)]
+    public void OnlyGuidedRackTwoAfterLocalFellingIsReadOnly(string stage, int rack, int year, int work, int cut, bool observe)
+    {
+        var bridge = new Bridge();
+        var data = bridge.Data;
+        data["rack"]["index"] = rack;
+        data["trees"][2]["inBuffer"] = rack != 1;
+        data["objective"] = null;
+        data["fence"]["source"]["ecologicalYear"] = year;
+        data["fence"]["source"]["workRevision"] = work;
+        data["stumps"] = JArray.FromObject(new[] { new { rackIndex = cut, fellYear = 0, inBuffer = rack != cut } });
+        Run(bridge, session =>
+        {
+            Assert.That(bridge.Locked, Is.True, "the page must leave its opening state");
+            Assert.That(session.AfterThinning, Is.EqualTo(observe));
+            Assert.That(session.CanMark, Is.EqualTo(!observe));
+            if (observe)
+            {
+                session.Propose("buffer", "PendingFell");
+                Assert.That(bridge.Proposals, Is.Empty);
+                Assert.That(session.Teaching, Is.False);
+            }
+            return Task.CompletedTask;
+        }, stage, rack: rack);
+    }
+
     [TestCase("explicit")]
     [TestCase("missing")]
     [TestCase("intro")]

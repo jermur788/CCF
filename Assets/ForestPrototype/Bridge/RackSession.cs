@@ -60,6 +60,7 @@ internal sealed class RackSession : IDisposable
     public bool FirstWalk => !Replicate && (Pocket || ObjectiveId == "s1-pocket");
     public bool WelcomeFirstWalk => CanMark && FirstWalk && !StartMarks.Values.Any(mark => mark != "");
     public int Rack { get; private set; }
+    public bool AfterThinning { get; private set; }
     public bool ObserveOnly { get; private set; }
     public string ReadOnlyReason { get; private set; }
     public bool Approved { get; private set; }
@@ -426,6 +427,16 @@ internal sealed class RackSession : IDisposable
         if (Approved) { ObserveOnly = true; ReadOnlyReason = "Work Plan already approved"; }
         else if (!ObserveOnly && data.ContainsKey("observeOnly") && RackStand.Flag(data, "observeOnly"))
             Restrict("The Woodland Map opened this walk for looking only");
+        // Only guided Scenario 1 sends replicate for Rack 2. A work revision alone can
+        // belong to the other rack. Buffer stumps and a later year's visit do not count.
+        if (!ObserveOnly && Replicate && Rack == 1 && data["objective"] is not JObject &&
+            (int)next["source"]["ecologicalYear"] == 0 && (long)next["source"]["workRevision"] > 0 &&
+            data["stumps"] is JArray stumps && stumps.OfType<JObject>().Any(stump =>
+                (int?)stump["rackIndex"] == Rack && (bool?)stump["inBuffer"] == false && (int?)stump["fellYear"] == 0))
+        {
+            AfterThinning = true;
+            Restrict("After thinning   ·   Look for gaps above the stumps");
+        }
         Teaching = !ObserveOnly && (Replicate || Pocket || data["objective"] is JObject);
         ReadObjective(data["objective"] as JObject);
         Follow(next);

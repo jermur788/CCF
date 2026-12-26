@@ -16,6 +16,9 @@ public sealed partial class StandaloneSessionMenu
         + "Look at the stems: most are straight, a few fork or carry heavy side branches. This walk is for looking. "
         + "Later in Stage 1 you'll come back to Rack 1 with a spray can and mark trees yourself. "
         + "Press Esc and choose Continue to Woodland Map when you're ready.";
+    private const string ThinnedBody = "The Work Plan has been carried out. Walk with W, A, S and D. "
+        + "Look up above the stumps to see the gaps in the canopy. Look for white triangles on the Habitat Trees. "
+        + "Press E to inspect a tree or Esc to go back.";
     private const string RackTitle = "Walking This Rack (Look Only)";
     private const string RackBody = "Explore the woodland at eye level. Press E to inspect a tree. "
         + "Press Esc and choose Return to Woodland Map when you're ready.";
@@ -35,7 +38,8 @@ public sealed partial class StandaloneSessionMenu
         welcome.Add(panel);
         bool first = bridge?.WelcomeFirstWalk == true;
         UiKit.Add(panel, first ? FirstTitle : WalkTheStand.IntroWalk ? IntroTitle : RackTitle, "title", "walk-welcome-title");
-        UiKit.Add(panel, first ? FirstBody : WalkTheStand.IntroWalk ? IntroBody : RackBody, "body", "walk-welcome-body");
+        UiKit.Add(panel, first ? FirstBody : bridge?.AfterThinning == true ? ThinnedBody :
+            WalkTheStand.IntroWalk ? IntroBody : RackBody, "body", "walk-welcome-body");
         bool start = false;
         // The button takes no keyboard focus. The keys are read below, so one press counts once.
         panel.Add(UiKit.Button(first ? "Start walking  [Enter]" : "Start Walking", () => start = true, true, "btn-primary", "walk-welcome-start"));
