@@ -230,7 +230,7 @@ export const LESSON = Object.freeze({
       id: 'rack1-framework',
       kind: 'action',
       prompt: 'Choose Crop Trees across the first half of Rack 1.',
-      note: 'Open Overlays and turn on Show Crop Candidates. Space your Crop Trees roughly 5 to 7 metres apart across the untinted half and pick one or two competitors to fell for each. When you’re happy with this half, choose I’ve finished the first half.',
+      note: 'Open Overlays and turn on Show Crop Candidates. Keep your Crop Trees roughly 5 to 7 metres apart across the untinted half and pick one or two competitors to fell for each. When you’re happy with this half, choose I’ve finished the first half.',
       how: 'Choose Overhead to see the strip. Open Overlays and turn on Show Crop Candidates: amber rings mark the trees the simulator suggests. Click a candidate or press Tab to step through them and Shift+Tab to go back, even inside Overlays. Retain the tree, tick one or two competitors and add them to the Fell plan.\n\nRings very close to a tree you mark disappear, because its crown needs that room.',
       why: 'Spacing Crop Trees evenly shares out the light, so every chosen crown can keep growing. In a first thinning, one or two competitors for each Crop Tree is enough: taking many more at once can leave the stand exposed to wind.\n\nThe Woodland Map is the best place to judge spacing, crown size and gaps across a whole rack. It can’t show a tree’s stem or branches up close: a 3D walk is better for that. These marks are only a draft, and there is no set number of Crop Trees to reach.',
       stemIcons: STEM_ICONS,
@@ -406,7 +406,7 @@ export const LESSON = Object.freeze({
       overhead: Object.freeze({
         title: 'Look over Rack 2',
         prompt: 'Look over Rack 2 from above.',
-        note: 'Choose Go to Rack 2 and look for the new space around your Crop Trees. Check the trees you kept for wildlife in the Tree tab. A 3D walk needs the desktop app.',
+        note: 'Choose Go to Rack 2 and look at the new gaps from above. Check the trees you kept for wildlife in the Tree tab. A 3D walk needs the desktop app.',
         how: 'You can also press E to go to Rack 2. Choose Overhead (T) to look straight down.',
         spotlight: 'overhead',
       }),
