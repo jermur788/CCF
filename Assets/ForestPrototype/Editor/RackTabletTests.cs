@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -6,6 +7,89 @@ public sealed class RackTabletTests
 {
     static readonly Rect Racks = Rect.MinMaxRect(0, 0, 40, 40);
     static readonly Rect Plot = new(0, 0, 500, 400);
+
+    // Panel coordinates. The first obstacle is the player, followed by the painted symbols.
+    static void CheckNumbers(float scale, Vector2[] trunks, params Vector2[] symbols)
+    {
+        var centres = new Vector2?[trunks.Length];
+        var points = System.Array.ConvertAll(trunks, t => (Vector2?)t);
+        RackTablet.PlaceNumbers(Plot, scale, points, new List<Vector2>(symbols), centres);
+        for (int i = 0; i < trunks.Length; i++)
+        {
+            Assert.That(centres[i].HasValue, Is.True, $"Missing number for row {i + 1}");
+            Vector2 point = centres[i].Value;
+            float offset = Vector2.Distance(point, trunks[i]);
+            // A mark at a corner is itself moved onto the page. Allow only that extra distance.
+            Vector2 onPage = new(Mathf.Clamp(trunks[i].x, 14, Plot.width - 14),
+                Mathf.Clamp(trunks[i].y, 14, Plot.height - 14));
+            Assert.That(Vector2.Distance(point, onPage), Is.LessThanOrEqualTo(34), $"Row {i + 1} too far from trunk");
+            Assert.That(point.x, Is.InRange(14, Plot.width - 14));
+            Assert.That(point.y, Is.InRange(14, Plot.height - 14));
+            for (int j = 0; j < trunks.Length; j++)
+            {
+                if (j != i)
+                    Assert.That(Vector2.Distance(point, trunks[j]), Is.GreaterThan(offset), $"Row {i + 1} reads as {j + 1}");
+                if (j < i)
+                    Assert.That(Vector2.Distance(point, centres[j].Value), Is.GreaterThanOrEqualTo(28), "Numbers overlap");
+            }
+            Assert.That(Vector2.Distance(point, symbols[0]), Is.GreaterThanOrEqualTo(14 + Mathf.Clamp(scale * 1.1f, 9, 19)));
+            for (int j = 1; j < symbols.Length; j++)
+                Assert.That(Vector2.Distance(point, symbols[j]), Is.GreaterThanOrEqualTo(14 + Mathf.Min(scale * .85f,
+                    Mathf.Max(9, RackTablet.SymbolSize(scale)) + 3.5f)), "Obscured paint symbol");
+        }
+    }
+
+    [Test]
+    public void MapNumbersKeepTheFellMarkAndItsRankTogether()
+    {
+        var fell = new Vector2(210, 220);
+        CheckNumbers(22, new[] { fell, new Vector2(265, 214), new Vector2(157, 217) },
+            Plot.center, fell, new Vector2(209, 174));
+    }
+
+    [Test]
+    public void MapNumbersFitTheDenseHillsideAroundTree145()
+    {
+        // Rack 2, upright. The first competitor is a Habitat Tree beside two Crop Trees.
+        CheckNumbers(14.5f, new Vector2[] { new(208, 173), new(240, 206), new(207, 150), new(270, 202), new(232, 144) },
+            Plot.center, new Vector2(208, 173), new Vector2(235, 178), new Vector2(275, 173));
+    }
+
+    [Test]
+    public void MapNumbersClearTheArrowWhenThePlayerIsBesideATrunk()
+    {
+        CheckNumbers(19, new[] { Plot.center + Vector2.right * 10 }, Plot.center);
+    }
+
+    [Test]
+    public void MapNumbersStayInsideTheCornerEvenWithAMark()
+    {
+        CheckNumbers(20, new[] { new Vector2(1, 2) }, Plot.center, new Vector2(14, 14));
+    }
+
+    [TestCase(22)]
+    [TestCase(70)]
+    public void MapNumbersStayNearestTheirOwnTrunkWhenZooming(float scale)
+    {
+        CheckNumbers(scale, new[] { Plot.center, Plot.center + new Vector2(25, -25) }, Vector2.zero);
+    }
+
+    [Test]
+    public void MapNumbersIncludeOnlyVisibleTrunksOnTheWiderMap()
+    {
+        Vector2?[] trunks = { new Vector2(225, 195), null, new Vector2(260, 185),
+            new Vector2(260, 211), new Vector2(501, 198) };
+        var centres = new Vector2?[trunks.Length];
+        RackTablet.PlaceNumbers(Plot, 7, trunks, new List<Vector2> { Plot.center, trunks[0].Value }, centres);
+        Assert.That(centres[1], Is.Null);
+        Assert.That(centres[4], Is.Null);
+        foreach (int i in new[] { 0, 2, 3 })
+        {
+            Assert.That(centres[i].HasValue, Is.True, $"Missing number for row {i + 1}");
+            Assert.That(Vector2.Distance(centres[i].Value, Plot.center), Is.GreaterThanOrEqualTo(19));
+            Assert.That(Vector2.Distance(centres[i].Value, trunks[0].Value), Is.GreaterThanOrEqualTo(16));
+        }
+    }
 
     [TestCase(0, 1, "N", 0)]
     [TestCase(1, 1, "NE", 45)]

@@ -467,13 +467,78 @@ internal sealed class RackTablet
             .OrderBy(t => (t.Point - state.Position).sqrMagnitude).Select(t => t.Id).FirstOrDefault();
     }
 
-    // Give the arrow, paint symbols and earlier numbers first choice of space.
-    // If the whole stand is too dense, the list still gives every rank and name.
+    // The arrow comes first, then paint symbols, then the numbers already placed.
     readonly List<Vector2> occupied = new();
-    static readonly Vector2[] BadgeOffsets = {
-        new(.71f, -.71f), new(-.71f, -.71f), new(.71f, .71f), new(-.71f, .71f),
-        Vector2.up, Vector2.right, Vector2.left, Vector2.down
-    };
+    readonly Vector2?[] rankTrunks = new Vector2?[5], rankCentres = new Vector2?[5];
+    const float NumberRadius = 14; // Half the tablet-rank style's diameter.
+    static readonly Vector2[] Directions = Enumerable.Range(0, 24)
+        .Select(i => new Vector2(Mathf.Cos(i * Mathf.PI / 12), Mathf.Sin(i * Mathf.PI / 12))).ToArray();
+
+    static float ArrowRadius(float scale) => Mathf.Clamp(scale * 1.1f, 9, 19);
+    static float NumberSize(float scale) => Mathf.Clamp(scale, 10, NumberRadius);
+
+    internal static void PlaceNumbers(Rect area, float scale, Vector2?[] trunks, List<Vector2> occupied, Vector2?[] centres)
+    {
+        int symbolCount = occupied.Count;
+        for (int i = 0; i < trunks.Length; i++)
+        {
+            centres[i] = null;
+            if (trunks[i] is not Vector2 trunk || !area.Contains(trunk)) continue;
+            var point = NumberPosition(area, scale, trunks, i, occupied, symbolCount);
+            occupied.Add(point);
+            centres[i] = point;
+        }
+    }
+
+    static Vector2 NumberPosition(Rect area, float scale, Vector2?[] trunks, int index,
+        List<Vector2> occupied, int symbolCount)
+    {
+        Vector2 trunk = trunks[index].Value;
+        float radius = NumberSize(scale), paint = BadgeRadius(scale), arrow = ArrowRadius(scale);
+        var origin = OnPage(trunk, area, radius);
+        var ownMark = OnPage(trunk, area, paint);
+        var best = origin;
+        float bestCost = float.PositiveInfinity;
+
+        // Start on the trunk. Search outwards only as far as necessary to clear the
+        // actual discs. Prefer a position closer to this trunk than any other competitor.
+        for (int distance = 0; distance < area.size.magnitude && distance < bestCost; distance += 2)
+        {
+            foreach (var direction in Directions)
+            {
+                var point = origin + direction * distance;
+                if (point.x < radius || point.y < radius || point.x > area.width - radius || point.y > area.height - radius)
+                    continue;
+                float offset = Vector2.Distance(point, trunk);
+                float nearest = float.PositiveInfinity;
+                bool clear = true;
+                for (int j = 0; j < occupied.Count; j++)
+                {
+                    float gap = Vector2.Distance(point, occupied[j]);
+                    float other = j == 0 ? arrow : j < symbolCount ? paint : radius;
+                    if (gap < radius + other + 1)
+                    {
+                        clear = false;
+                        break;
+                    }
+                    if (j > 0 && j < symbolCount && occupied[j] != ownMark) nearest = Mathf.Min(nearest, gap);
+                }
+                if (!clear) continue;
+                for (int j = 0; j < trunks.Length; j++)
+                    if (j != index && trunks[j] is Vector2 neighbour)
+                        nearest = Mathf.Min(nearest, Vector2.Distance(point, neighbour));
+
+                // At whole-stand scale there may be no clear space on this tree's side
+                // of the halfway line. Keep the nearest clear alternative and draw a link.
+                float cost = distance + 2 * Mathf.Max(0, offset + 5 - nearest);
+                if (cost >= bestCost) continue;
+                best = point;
+                bestCost = cost;
+                if (cost == distance) return point;
+            }
+        }
+        return best;
+    }
 
     // Keep each symbol on its trunk. At small scales, the crown itself can span several neighbours.
     static float Marker(float radius, float factor, float scale) =>
@@ -513,44 +578,29 @@ internal sealed class RackTablet
             rows.Count == 0 ? "No ranked competitors" : "Competitors · " + RackStand.Name(state.Occupied + 1, crop);
         for (int i = 0; i < rankBadges.Length; i++)
         {
+            rankTrunks[i] = null;
             var label = rankBadges[i];
             bool shown = rows != null && i < rows.Count;
             numbers[i].parent.style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
-            if (!shown)
-            {
-                label.style.display = DisplayStyle.None;
-                continue;
-            }
+            if (!shown) continue;
             var row = rows[i];
             RackMapInk.Number(numbers[i], row.Rank);
             RackMapInk.Number(label, row.Rank);
             var found = Find(row.Id);
             names[i].text = found.HasValue ? RackStand.Name(found.Value.Map.Rack + 1, row.Id) :
                 RackStand.Name(0, row.Id).Replace("Rack 0 · ", "");
-            if (found == null || area.width <= 0)
-            {
-                label.style.display = DisplayStyle.None;
-                continue;
-            }
-            var tree = found.Value.Tree;
-            var centre = view.Project(tree.Point, area, bounds);
-            bool placed = false;
-            if (area.Contains(centre))
-            {
-                float radius = Marker(tree.Radius, RackMapInk.CompetitorScale, scale);
-                foreach (var offset in BadgeOffsets)
-                {
-                    var point = centre + offset * radius;
-                    var at = point - Vector2.one * 14;
-                    if (!area.Contains(at) || !area.Contains(at + Vector2.one * 28) || !Clear(point, 15)) continue;
-                    occupied.Add(point);
-                    placed = true;
-                    label.style.left = at.x + canvas.layout.x;
-                    label.style.top = at.y + canvas.layout.y;
-                    break;
-                }
-            }
-            label.style.display = placed ? DisplayStyle.Flex : DisplayStyle.None;
+            if (found.HasValue) rankTrunks[i] = view.Project(found.Value.Tree.Point, area, bounds);
+        }
+
+        PlaceNumbers(area, scale, rankTrunks, occupied, rankCentres);
+        for (int i = 0; i < rankBadges.Length; i++)
+        {
+            var label = rankBadges[i];
+            label.style.display = rankCentres[i].HasValue ? DisplayStyle.Flex : DisplayStyle.None;
+            if (rankCentres[i] is not Vector2 point) continue;
+            label.style.scale = new Scale(Vector3.one * (NumberSize(scale) / NumberRadius));
+            label.style.left = point.x - NumberRadius + canvas.layout.x;
+            label.style.top = point.y - NumberRadius + canvas.layout.y;
         }
     }
 
@@ -715,7 +765,7 @@ internal sealed class RackTablet
         var at = Project(state.Position);
         var d = RackTabletView.Arrow(state.Heading);
         var side = new Vector2(-d.y, d.x);
-        float arrow = Mathf.Clamp(scale * 1.1f, 9, 19);
+        float arrow = ArrowRadius(scale);
         RackInk.Stroke(p, new Color(1, .84f, .48f, .3f), 0, at,
             at + (d * 4.7f + side * 3) * arrow, at + (d * 4.7f - side * 3) * arrow);
         // The engine's Crop Candidates still to look at in that section, quieter than any mark.
@@ -746,6 +796,14 @@ internal sealed class RackTablet
                 if (Find(row.Id) is { } rival && string.IsNullOrEmpty(rival.Tree.Mark))
                     RackMapInk.Dotted(p, Project(rival.Tree.Point),
                         Marker(rival.Tree.Radius, RackMapInk.CompetitorScale, scale), RackMapInk.Neutral);
+        // A displaced number points back to its trunk. Draw under the paint and arrow.
+        for (int i = 0; i < rankCentres.Length; i++)
+        {
+            if (rankCentres[i] is not Vector2 point || rankTrunks[i] is not Vector2 trunk ||
+                Vector2.Distance(point, trunk) <= NumberSize(scale)) continue;
+            RackInk.Stroke(p, RackMapInk.Rim, 5, point, trunk);
+            RackInk.Stroke(p, RackMapInk.Neutral, 2, point, trunk);
+        }
         // Each mark can be read without colour, including the C at the centre of a Crop Tree.
         float radius = BadgeRadius(scale);
         foreach (var tree in marked)
