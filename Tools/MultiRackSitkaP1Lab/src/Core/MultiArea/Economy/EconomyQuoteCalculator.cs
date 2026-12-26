@@ -209,8 +209,9 @@ internal static class EconomyQuoteCalculator
                 foreach (var tree in area.State.Trees)
                     treesByKey[(area.AreaId, tree.TreeId)] = tree;
             }
-            // The connected woodland, read once: only the native broadleaf "well released" quality-stem proxy uses its Hegyi CI.
-            AnnualTree[]? connectedWoodland = null;
+            // The connected woodland, built lazily only when a native broadleaf stem needs its Hegyi CI.
+            CompetitionSpatialGrid? connectedWoodlandGrid = null;
+            int[] competitionScratch = Array.Empty<int>();
 
             // 1. Grouped contractor harvest job (all Fell orders in this Work Plan).
             EconomyHarvestQuote? harvestQuote = null;
@@ -266,10 +267,17 @@ internal static class EconomyQuoteCalculator
                     // A browse fork inherited from the tree's juvenile years, embedded in the butt-log zone, reaches the grader
                     // as BrowseFormDamage; its existing exclusion rules decide the cost. No fork: None, the grade is unchanged.
                     var stemQuality = BrowseFormDamageRules.GradingFlags(root.Phase2?.BrowseForkHeightOf(tree.TreeId));
+                    float woodlandCi = float.NaN;
+                    if (BirchAlderLive.IsBirchAlder(speciesId))
+                    {
+                        connectedWoodlandGrid ??= new CompetitionSpatialGrid(CrownModel.Woodland(treesByKey.Values));
+                        woodlandCi = connectedWoodlandGrid.LivingCount == 0
+                            ? 0f
+                            : connectedWoodlandGrid.Competition(tree, ref competitionScratch).Ci;
+                    }
                     var yield = D062TimberAssortmentEngine.GradeStem(tree, speciesId, pruning, stemQuality,
                         tightEarlyStocking: root.ScotsPine?.IsTight(tree.TreeId) ?? false,
-                        woodlandCi: (connectedWoodland ??= CrownModel.Woodland(treesByKey.Values)).Length == 0
-                            ? 0f : CrownModel.WoodlandCompetition(tree, connectedWoodland).Ci);
+                        woodlandCi: woodlandCi);
                     stemYields.Add(yield);
                     // The contractor fells and handles every stem whatever its disposition: same mass, same cost basis.
                     totalStemVol += yield.StemVolumeCm3;

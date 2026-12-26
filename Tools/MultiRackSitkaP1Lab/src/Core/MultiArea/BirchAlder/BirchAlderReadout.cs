@@ -172,8 +172,8 @@ internal static class BirchAlderReadouts
             next = float.IsNaN(nextLift) ? null : nextLift;
             float stemVolM3 = FallenDeadwoodRecord.StemVolumeM3(tree.DbhCm, tree.HeightM);
             decimal vol = stemVolM3 <= 0f ? 0m : decimal.Floor((decimal)stemVolM3 * 1_000_000m) / 1_000_000m;
-            float ci = CrownModel.WoodlandCompetition(tree,
-                CrownModel.Woodland(root.Areas.SelectMany(a => a.State.Trees))).Ci;
+            float ci = CompetitionSpatialGrid.CompetitionSingleTarget(tree,
+                root.Areas.SelectMany(a => a.State.Trees)).Ci;
             var grade = BirchAlderGrading.Grade(species, tree, vol, pruning, ci);
             sortment = grade.Sortment.ToString();
             price = (double)grade.UnitPriceEurPerTonne;

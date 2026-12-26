@@ -166,21 +166,13 @@ public static class CanopyLightEvaluator
 
         // The connected woodland: every living tree of every area, ordinal TreeId order (deterministic products and sums).
         var woodland = CrownModel.Woodland(areas.SelectMany(area => area.Trees));
-        float cutoff = SpeciesProfile.Sitka.HegyiCutoffM;
+        var woodlandGrid = new CompetitionSpatialGrid(woodland);
+        int[] competitionScratch = Array.Empty<int>();
 
-        var perTree = new List<TreeGrowingSpace>();
+        var perTree = new List<TreeGrowingSpace>(woodland.Length);
         foreach (var tree in woodland)
         {
-            var (ci, neighbours) = CrownModel.WoodlandCompetition(tree, woodland);
-            int crossBorder = 0;
-            foreach (var other in woodland)
-            {
-                if (other.TreeId == tree.TreeId || owner[other.TreeId] == owner[tree.TreeId]) continue;
-                // The same float distance and cutoff test as the Hegyi sum, so the two counts agree exactly.
-                float dx = tree.XM - other.XM;
-                float dz = tree.ZM - other.ZM;
-                if ((float)Math.Sqrt(dx * dx + dz * dz) <= cutoff) crossBorder++;
-            }
+            var (ci, neighbours, crossBorder) = woodlandGrid.CompetitionWithCrossBorder(tree, owner, ref competitionScratch);
             perTree.Add(new TreeGrowingSpace(tree.TreeId, owner[tree.TreeId], ci, neighbours, crossBorder, tree.CrownRadiusM));
         }
 
