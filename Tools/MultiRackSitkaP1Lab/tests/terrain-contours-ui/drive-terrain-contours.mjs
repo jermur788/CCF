@@ -42,12 +42,12 @@ import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf('--' + name); return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback; };
-const OUT = opt('out', '/tmp/ccf-terrain-contours-verify');
+const OUT = opt('out', join(tmpdir(), 'ccf-terrain-contours-verify'));
 const SIZES = opt('sizes', '1920x1080,1280x720').split(',').map((s) => s.split('x').map(Number));
 const MUTATE = process.env.TERRAIN_MUTATE || '';
 // TERRAIN_VERBOSE=1 also prints the measured detail of passing checks (evidence for the handoff).
 const VERBOSE = process.env.TERRAIN_VERBOSE === '1';
-const PROTECTED_PORTS = ['34567', '33767', '43649', '46593'];
+const PROTECTED_PORTS = ['34567', '33767', '43649', '46593', '44483'];
 const HILLY = 'RollingHills';
 const SLOT = 'terrain-hilly';
 mkdirSync(OUT, { recursive: true });
@@ -66,7 +66,7 @@ const MUTATIONS = {
   'no-declutter': ['map/view25d/terrain.js', 'placed.some((p) => clash(rc, p, margin))', 'false'],
   'badges-ignored': ['map/view25d/geometry.js', 'terrainContours.placeLabels(view, badges);', 'terrainContours.placeLabels(view, []);'],
   'flat-ground': ['map/view25d/geometry.js', 'const terrain = terrainOfFrame(frame);', 'const terrain = null;'],
-  'toggle-moves-camera': ['map/view25d/adapter.js', 'contoursShown = Boolean(shown);', 'contoursShown = Boolean(shown); frameBounds(currentBuild.bounds, true);'],
+  'toggle-moves-camera': ['map/view25d/adapter.js', 'contourChoices[contourView] = Boolean(shown);', 'contourChoices[contourView] = Boolean(shown); frameBounds(currentBuild.bounds, true);'],
   'no-selector': ['dialogs/woodland.js', 'row.hidden = presets.length === 0;', 'row.hidden = true;'],
   'pick-through-hills': ['map/view25d/adapter.js', 'ground[0].distance < hit.distance - TERRAIN_PICK_OCCLUSION_M', 'false'],
   // A left click on a tree selects its neighbour by number (the last digit moved on by one): the tree clicks must fail.
@@ -162,6 +162,7 @@ async function runSize(width, height) {
       await cdp.send('Runtime.enable');
       await cdp.send('Log.enable');
       await cdp.send('Page.enable');
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       await cdp.send('Network.enable');
       cdp.on((m) => {
         if (m.method === 'Runtime.exceptionThrown') errors.push('exception ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
@@ -242,7 +243,7 @@ async function runSize(width, height) {
       // Settled: quiet, with the veil's fade-out finished (screenshots and clicks wait for that too).
       const settle = async (what) => {
         await idle(what);
-        await waitFor("const veil = document.querySelector('.view25d-veil'); return !veil || Number(getComputedStyle(veil).opacity) < 0.01;", (what || 'map') + ' (veil faded)', 15000);
+        await waitFor("const veil = document.querySelector('.view25d-veil'); return document.getElementById('opening-veil').hidden && (!veil || Number(getComputedStyle(veil).opacity) < 0.01);", (what || 'map') + ' (veil faded)', 15000);
         await quiet(what);
       };
       const waitPressed = (value) => waitFor(`return document.getElementById('view25d-contours').getAttribute('aria-pressed') === '${value}';`, 'Contours button ' + value, 10000);
@@ -398,6 +399,7 @@ async function runSize(width, height) {
       // ---- open the page --------------------------------------------------------------------------------------------------
       await seedTutorialOpeningNone(cdp);
       await cdp.send('Page.navigate', { url: url + '?unlock=builder' });
+      await waitFor("return document.getElementById('intro-screen')?.open && document.getElementById('opening-veil')?.hidden;", 'title ready');
       await dismissIntroOpening(cdp);
       await closeStartMenuToWoodland(cdp);
       await waitFor("return Boolean(document.querySelector('#view25d-host canvas')) && d && !d.loading;", '2.5D view');
@@ -425,7 +427,7 @@ async function runSize(width, height) {
           return { shown: !r.hidden && r.getBoundingClientRect().height > 0, value: s.value, options: [...s.options].map((o) => o.textContent),
             note: document.getElementById('demo1-terrain-note').textContent }; })()`);
         check(row.shown && row.options[0] === 'Flat ground' && row.options.includes('Rolling hills'), 'builder: ground shape choice shows plain-English names, Flat ground first', row);
-        check(/Made-up gameplay ground shapes/.test(row.note) && /only how the ground looks/.test(row.note), 'builder: the note says the shapes are made up and change only the look', row.note);
+        check(/Made-up gameplay ground shapes/.test(row.note) && /Hilly ground changes the woodland/.test(row.note) && /exposed ground slows growth/.test(row.note), 'builder: the note explains the made-up ground and its effect on growth', row.note);
         // The builder has finished opening (its preview is in and nothing re-renders the form) before the shape is chosen,
         // and the choice is still there, unchanged over several reads, when Create is pressed.
         const steady = async (cond, what) => {
@@ -457,6 +459,11 @@ async function runSize(width, height) {
       const hilly = await js('return { terrain: st.view.terrain || null, recipe: st.recipe ? st.recipe.terrain : null, frame: d.contours.terrain };');
       check(hilly.terrain && hilly.terrain.preset === HILLY && hilly.recipe === HILLY, 'hilly: the engine sends the Rolling hills terrain', { preset: hilly.terrain && hilly.terrain.preset, recipe: hilly.recipe });
       const savedTerrain = JSON.stringify(hilly.terrain);
+      c = await contoursState();
+      check(c.available && !c.drawnInScene && c.pressed === 'false' && c.title.startsWith('Show') &&
+        c.live.drawableLines === 0 && c.live.drawnLabels === 0, 'angled: contours and labels start off', c);
+      await shot('angled-default');
+      await click('#view25d-contours');
       c = await contoursState();
       check(c.available && c.drawnInScene === true && c.hidden === false && c.disabled === false && c.pressed === 'true', 'hilly: contours drawn and the Contours button is on', c);
       const liveAngled = await liveLayer();
@@ -528,6 +535,10 @@ async function runSize(width, height) {
         return { treeId: null, tally, refused: live().contours.pickOccluded };`);
       check(occluded && occluded.treeId && occluded.hitTree !== occluded.treeId, 'hilly: the ground in front hides trees behind a rise from the pointer', occluded);
 
+      // Leave the low occlusion probe before counting label pixels. At 720p the crowns hide almost every
+      // label there. Keep a non-default pose so a toggle that accidentally reframes the camera still fails.
+      const ordinary = { polarDeg: 55, azimuthDeg: 22, zoom: 1.1 };
+      await pose(lowView.cx, lowView.y, lowView.cz, ordinary);
       // Contours toggle: display only.
       const target = await clickTree('t.isLiving && t.heightM > 6');
       const before = await contoursState();
@@ -570,14 +581,33 @@ async function runSize(width, height) {
       check(overLayout.drawn >= 1 && overLayout.labelPairs.length === 0 && overLayout.badgeHits.length === 0 && overLayout.outside === 0,
         'labels: overhead framing shows labels with no overlap between labels or with badges', overLayout);
       check(over.labelHeightM > 0.3 && over.labelHeightM < 20, 'overhead: labels are sized for the screen (world height from the zoom)', over);
-      if (width === 1920) await shot('overhead-contours-on');
-      await click('#view25d-overhead');
-      await settle('back from overhead');
+      await shot('overhead-contours-on');
+      const checkView = async (overhead, shown, what) => {
+        await settle(what);
+        const state = await contoursState();
+        check(await js('return d.camera.overhead;') === overhead && state.pressed === String(shown) &&
+          state.title.startsWith(shown ? 'Hide' : 'Show') && state.drawnInScene === shown &&
+          (shown ? layerDrawn(state.live) : state.live.drawableLines === 0 && state.live.drawnLabels === 0), what, state);
+      };
+      await checkView(true, true, 'overhead: contours start on');
+      await click('#view25d-contours');
+      await checkView(true, false, 'overhead: player switched off');
+      await click('#zoom-fit');
+      await checkView(false, true, 'Fit restores the angled choice');
+      await key('t');
+      await checkView(true, false, 'T restores the overhead choice');
+      await click('#zoom-fit');
+      const interrupted = await js(`document.getElementById('view25d-overhead').click();
+        const moving = ${DIAG}.camera.snap.animating;
+        const pressed = document.getElementById('view25d-contours').getAttribute('aria-pressed');
+        document.getElementById('zoom-fit').click();
+        return moving && pressed === 'false';`);
+      check(interrupted, 'the overhead choice applies before the snap finishes');
+      await checkView(false, true, 'interrupting the snap with Fit restores angled contours');
 
       // ---- Label layout (review B1): real label rectangles never overlap each other or the badges shown with them ---------
       // Crowns stay see-through (as the review did). Ordinary framing of the active rack, then the review's zoomed-out low
       // orbits around (30, 6, 40), a steady small orbit (no flicker), the labels coming back, and Contours OFF staying off.
-      const ordinary = { polarDeg: 55, azimuthDeg: 22, zoom: 1.1 };
       const layoutOk = (lay) => lay.labelPairs.length === 0 && lay.badgeHits.length === 0 && lay.outside === 0;
       await pose(lowView.cx, lowView.y, lowView.cz, ordinary);
       const baseLayout = await labelLayout();
@@ -665,6 +695,27 @@ async function runSize(width, height) {
       await settle('after work');
       check((await contoursState()).available, 'work: contours still drawn after Execute');
 
+      const inspect = async name => {
+        await click('#mode-cell');
+        await settle('Inspect Cell');
+        const point = await js(`const canvas = document.querySelector('#view25d-host canvas');
+          for (const t of st.view.areas.find(a => a.areaId === st.areaId).trees) {
+            const p = d.projectWorldToClient(t.xm, t.elevationM || 0, t.zm);
+            if (p && document.elementFromPoint(p.clientX, p.clientY) === canvas &&
+                d.hitTestClientPoint(p.clientX, p.clientY)?.areaId === st.areaId) return p;
+          }`);
+        await mouse(point.clientX, point.clientY);
+        await waitFor("return !st.cellLoading && Boolean(document.querySelector('[data-cell-elevation]'));", name, 10000);
+        const read = await js(`const c = st.cellDetail;
+          return { rack: c.areaId, x: c.centreXM, z: c.centreZM, served: c.elevationM,
+            shown: document.querySelector('[data-cell-elevation]')?.textContent };`);
+        check(Number.isFinite(read.served) && read.shown === read.served.toFixed(1) + ' m', name, read);
+        await shot(name);
+        await key('Escape');
+        await settle('left Inspect Cell');
+      };
+      await inspect('inspect-after-execute');
+
       // ---- 3. save, switch to flat ground, load ----------------------------------------------------------------------------
       await click('#menu-open');
       await waitFor("return !document.getElementById('start-menu').hidden;", 'Starting Menu');
@@ -711,6 +762,8 @@ async function runSize(width, height) {
       c = await contoursState();
       check(c.available && c.drawnInScene === true && c.hidden === false, 'load: contours drawn again', c);
 
+      await inspect('inspect-after-load');
+
       // Camera framing, minimap, rack switching and a year advance with terrain.
       const framing = await js(`const canvas = document.querySelector('#view25d-host canvas').getBoundingClientRect();
         const area = st.view.areas.find((a) => a.areaId === st.areaId); const xs = area.polygon.map((p) => p.xm), zs = area.polygon.map((p) => p.zm);
@@ -736,6 +789,14 @@ async function runSize(width, height) {
       const yearAfter = await js('return st.stage4 ? st.stage4.ecologicalYear : null;');
       c = await contoursState();
       check(yearAfter === yearBefore + 1 && after === savedTerrain && c.available && c.drawnInScene === true, 'advance: a year passes with the same terrain and contours', { yearBefore, yearAfter });
+      await cdp.send('Page.reload');
+      await waitFor("return document.getElementById('intro-screen')?.open && document.getElementById('opening-veil')?.hidden;", 'title after reload');
+      await dismissIntroOpening(cdp);
+      await closeStartMenuToWoodland(cdp);
+      await checkView(false, false, 'reload resets angled contours');
+      await key('t');
+      await checkView(true, true, 'reload resets overhead contours');
+      await inspect('inspect-after-reload');
       check(errors.length === 0, 'whole run: zero console, WebGL, CSP and HTTP errors', errors.slice(0, 8));
     } finally {
       await stop();

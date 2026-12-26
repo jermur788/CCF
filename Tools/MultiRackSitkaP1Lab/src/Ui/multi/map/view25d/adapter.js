@@ -442,9 +442,9 @@ export function createView25dRenderer() {
   // MG-06: display-only crown opacity (opaque by default; reset on every mount).
   let crownOpacityReduced = false;
   let onCrownToggle = null;
-  // Custom woodland terrain: display-only contour lines, shown by default whenever the ground has relief. The choice lasts
-  // for this mount (rebuilds keep it) and never touches the camera, the selection, drafts or the simulation.
-  let contoursShown = true;
+  // Display only. Keep both choices through stand rebuilds until this renderer is unmounted.
+  const contourChoices = { angled: false, overhead: true };
+  let contourView = 'angled';
   let onContoursToggle = null;
   // Read-only evidence of tree picks refused because the ground in front hides the tree (terrain only).
   const terrainPickInfo = { occluded: 0 };
@@ -831,6 +831,8 @@ export function createView25dRenderer() {
   function drawNow() {
     if (loading || !currentBuild) return;
     if (!mounted || !renderer || !scene || !camera) return;
+    // A free orbit can leave or regain the overhead angle without a camera command.
+    if (contourView !== currentContourView()) applyContours();
     const t0 = performance.now();
     updateAssetLod();
     cullHedgerows();
@@ -1409,7 +1411,14 @@ export function createView25dRenderer() {
   // ---- Terrain contours toggle -----------------------------------------------------------------------------------------
   // Shows or hides the current build's contour group (display only; nothing is rebuilt and the camera stays put). On flat
   // ground there are no contours: the button is disabled and says why.
+  function currentContourView() {
+    // Follow the requested view throughout a snap, then the actual angle (as for overhead field tags).
+    return overhead && (snapInfo.animating || controls.getPolarAngle() < MIN_POLAR_RAD) ? 'overhead' : 'angled';
+  }
+
   function applyContours() {
+    contourView = currentContourView();
+    const contoursShown = contourChoices[contourView];
     const group = currentBuild ? currentBuild.terrainContours : null;
     if (group) group.visible = contoursShown;
     const btn = byId('view25d-contours');
@@ -1530,10 +1539,10 @@ export function createView25dRenderer() {
 
   function setContoursShown(shown) {
     if (!currentBuild || !currentBuild.terrainContours) { applyContours(); return false; }
-    contoursShown = Boolean(shown);
+    contourChoices[contourView] = Boolean(shown);
     applyContours();
     drawNow();
-    return contoursShown;
+    return contourChoices[contourView];
   }
 
   // ---- Quick mark: a stationary right click acts on the already-selected tree ------------------------------------------
@@ -1708,6 +1717,7 @@ export function createView25dRenderer() {
     presses.cancel();
     middleDown = null;
     overhead = false;
+    applyContours();
     controls.minPolarAngle = MIN_POLAR_RAD;
     pendingFocusAreaId = null;
     if (loading) {
@@ -1746,6 +1756,7 @@ export function createView25dRenderer() {
     const to = overhead ? OVERHEAD_POLAR_RAD : DEFAULT_POLAR_RAD;
     snapInfo = { snaps: snapInfo.snaps + 1, lastFromDeg: Number(((from * 180) / Math.PI).toFixed(2)),
       lastToDeg: Number(((to * 180) / Math.PI).toFixed(2)), animating: true };
+    applyContours();
     if (overhead && currentBuild) {
       if (Number.isFinite(cmd.xM) && Number.isFinite(cmd.zM)) focusPoint(cmd);
       else centreOnScenePoint(currentBuild.bounds.cx, currentBuild.bounds.cy, currentBuild.bounds.cz);
@@ -3042,11 +3053,10 @@ export function createView25dRenderer() {
       onCrownToggle = () => setCrownOpacityReduced(!crownOpacityReduced);
       crownBtn.addEventListener('click', onCrownToggle);
     }
-    // Terrain contours control: shown by default with relief, disabled on flat ground (applyContours sets its state per build).
-    contoursShown = true;
+    // The Contours button controls only the current view.
     const contoursBtn = byId('view25d-contours');
     if (contoursBtn) {
-      onContoursToggle = () => setContoursShown(!contoursShown);
+      onContoursToggle = () => setContoursShown(!contourChoices[contourView]);
       contoursBtn.addEventListener('click', onContoursToggle);
       applyContours();
     }
@@ -3306,7 +3316,9 @@ export function createView25dRenderer() {
       contoursBtn.title = TERRAIN_CONTOURS_FLAT_TITLE;
     }
     onContoursToggle = null;
-    contoursShown = true;
+    contourChoices.angled = false;
+    contourChoices.overhead = true;
+    contourView = 'angled';
     onPointerMove = null;
     onPointerLeave = null;
     lastOverlay = null;
@@ -3464,7 +3476,7 @@ export function createView25dRenderer() {
       },
       // Custom woodland terrain: the Contours toggle and what the current build drew (read-only).
       contours: {
-        shown: contoursShown,
+        shown: contourChoices[contourView],
         available: Boolean(currentBuild && currentBuild.terrainContours),
         pickOccluded: terrainPickInfo.occluded,
         labelHeightM: currentBuild && currentBuild.terrainLabelHeightM ? currentBuild.terrainLabelHeightM() : null,
