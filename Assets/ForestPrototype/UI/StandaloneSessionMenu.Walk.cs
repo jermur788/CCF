@@ -52,24 +52,31 @@ public sealed partial class StandaloneSessionMenu
         root.Add(opening);
 
         var track = new VisualElement();
-        track.style.position = Position.Absolute;
-        track.style.backgroundColor = new Color(.035f, .07f, .06f, .85f);
+        track.AddToClassList("opening-track");
         progressFill = new VisualElement();
-        progressFill.style.backgroundColor = (Color)new Color32(242, 212, 114, 255);
-        progressFill.style.height = Length.Percent(100);
+        progressFill.AddToClassList("opening-fill");
         track.Add(progressFill);
         opening.Add(track);
-        // Same centred scale-and-crop as the 2560 x 1440 picture.
         opening.RegisterCallback<GeometryChangedEvent>(change =>
         {
-            var size = change.newRect.size;
-            float scale = Mathf.Max(size.x / 2560, size.y / 1440);
-            track.style.left = size.x / 2 + (438 - 1280) * scale;
-            track.style.top = size.y / 2 + (1155 - 720) * scale;
-            track.style.width = 580 * scale;
-            track.style.height = 16 * scale;
+            Rect bar = OpeningBar(change.newRect.size);
+            track.style.left = bar.x;
+            track.style.top = bar.y;
+            track.style.width = bar.width;
+            track.style.height = bar.height;
         });
         Progress(4);
+    }
+
+    // The browser measures every offset in hundredths of the painting's width.
+    // Keep the bar with its baked label through the native splash's centred crop.
+    internal static Rect OpeningBar(Vector2 size)
+    {
+        float width = Mathf.Max(size.x, size.y * 16f / 9f);
+        float unit = width / 100f;
+        float left = (size.x - width) / 2;
+        float bottom = (size.y + width * 9f / 16f) / 2;
+        return new Rect(left + 19.7f * unit, bottom - 13f * unit, 29f * unit, .4f * unit);
     }
 
     private void Progress(float percent)

@@ -14,6 +14,19 @@ using Object = UnityEngine.Object;
 // player's own with the Lens, and back to the Woodland Map.
 public sealed class RackFirstWalkTests
 {
+    // Left edge of the loading label and the track below it, including a 16:10 crop.
+    [TestCase(1920, 1080, 378.24f, 830.4f, 556.8f, 7.68f)]
+    [TestCase(1280, 720, 252.16f, 553.6f, 371.2f, 5.12f)]
+    [TestCase(1440, 900, 235.2f, 692f, 464f, 6.4f)]
+    public void OpeningBarStaysWithTheTitlePicture(int width, int height, float left, float top, float span, float thickness)
+    {
+        Rect bar = StandaloneSessionMenu.OpeningBar(new Vector2(width, height));
+        Assert.That(bar.x, Is.EqualTo(left).Within(.01f));
+        Assert.That(bar.y, Is.EqualTo(top).Within(.01f));
+        Assert.That(bar.width, Is.EqualTo(span).Within(.01f));
+        Assert.That(bar.height, Is.EqualTo(thickness).Within(.01f));
+    }
+
     const string Starter = "MA-A-0099", Rival = "MA-A-0093", Second = "MA-A-0096", Kept = "MA-A-0122";
 
     // A small rack with a stand-in for the engine's suggestions. Own choices are P and Q, with rivals p1, p2, q1 and q2.
