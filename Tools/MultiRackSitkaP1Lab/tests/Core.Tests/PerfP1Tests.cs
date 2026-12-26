@@ -1,5 +1,8 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using SitkaP1.Core;
+using SitkaP1.Core.NaturalProcesses;
+using SitkaP1.Core.NaturalProcesses.Deadwood;
 using SitkaP1.Core.Phase1;
 using SitkaP1.Core.Saves;
 using SitkaP1.Ui;
@@ -196,5 +199,232 @@ internal static class PerfP1Tests
             Task.WaitAll(tasks);
             T.Eq(0, errors.Count, "zero concurrency errors");
         });
+
+        T.Add("perf-p1 A.1: direct attempt-1 compact lane projection equals legacy decoded JSON across stands", () =>
+        {
+            // 1. 2-rack starter -> stays plain on attempt 1.
+            var r2 = new ForestMakerRecipe(ForestMakerBounds.GeneratorId, ForestMakerBounds.GeneratorVersion,
+                null, 40, 40, 2, 25, 1800, 20261130, ForestMakerSpeciesMix.PureSitka, 0, 0);
+            var s2 = MultiSessionHost.BuildForestMaker(r2, economyEnabled: false);
+            AssertLaneParity(s2, new[] { "MA-A", "MA-B" }, expectCompact: false, "2-rack");
+
+            // 2. 5-rack preset -> direct compact on attempt 1, exact decoded parity!
+            var r5 = ForestMakerPresets.ByPresetId(ForestMakerPresets.PrimaryPresetId);
+            var s5 = MultiSessionHost.BuildForestMaker(r5, economyEnabled: false);
+            AssertLaneParity(s5, new[] { "MA-A", "MA-B", "MA-C" }, expectCompact: true, "5-rack-3lanes");
+            // Single lane of 5-rack stays plain (under 512 KiB, matching drive-crown-ui fixture).
+            AssertLaneParity(s5, new[] { "MA-A" }, expectCompact: false, "5-rack-1lane");
+
+            // 3. 5-rack after Crop mark, Habitat mark, Execute fell, Advance 1 year (dead trees + deadwood + history).
+            var v5 = s5.Adapter.Read();
+            var eligible = v5.Areas[0].Trees.Where(t => t.IsLiving && t.DbhCm >= 12f).Take(4).ToArray();
+            var m1 = s5.Adapter.MarkCrop(Fence(v5), "MA-A", eligible[0].TreeId);
+            var m2 = s5.Session.MarkHabitat(Fence(m1.View), "MA-A", eligible[1].TreeId);
+            var m3 = s5.Adapter.AddPending(Fence(m2.View), "MA-A", eligible[2].TreeId, "thin");
+            var m4 = s5.Adapter.Approve(Fence(m3.View));
+            var m5 = s5.Adapter.Execute(Fence(m4.View), m4.View.Approved!.PlanId, m4.View.Approved.ExecutionKey);
+            var m6 = s5.Adapter.Advance(Fence(m5.View), false);
+            T.True(m6.RefusalCode is null, "5-rack advance ok");
+            AssertLaneParity(s5, new[] { "MA-A", "MA-B", "MA-C" }, expectCompact: true, "5-rack-post-exec-advance");
+
+            // 4. 8-rack large stand -> direct compact on attempt 1, exact decoded parity!
+            var r8 = new ForestMakerRecipe(ForestMakerBounds.GeneratorId, ForestMakerBounds.GeneratorVersion,
+                null, 120, 120, 8, 20, 2000, 8000101, ForestMakerSpeciesMix.SitkaPlusEdgeBroadleaves, 0, 0);
+            var s8 = MultiSessionHost.BuildForestMaker(r8, economyEnabled: false);
+            AssertLaneParity(s8, new[] { "MA-A", "MA-B", "MA-C" }, expectCompact: true, "8-rack-3lanes");
+
+            // 5. Scenario 2 hillside (hilly terrain + standing deadwood + economy) -> exact decoded parity!
+            var sS2 = MultiSessionHost.BuildForestMaker(
+                WorkingMixedForestHillsidePreset.RecipeWithFeatureSwitches(StormModelVersion.StormFree),
+                economyEnabled: true, deadwoodModel: DeadwoodModelVersion.SnagDecayV1);
+            var sS2Areas = sS2.Adapter.Read().Areas.Take(3).Select(a => a.AreaId).ToArray();
+            AssertLaneParity(sS2, sS2Areas, expectCompact: true, "scenario2-hillside");
+        });
+    }
+
+    private static void AssertLaneParity(MultiSessionState state, IReadOnlyList<string> lanes, bool expectCompact, string tag)
+    {
+        var (directBytes, attempts, legacyPlainBytes, legacyCompactBytes) = PlayerApi.SerializeLaneStandForTest(state, lanes);
+        T.Eq(1, attempts, tag + ": attempts must be 1");
+
+        var directDoc = JsonNode.Parse(directBytes)!.AsObject();
+        bool isCompact = directDoc.TryGetPropertyValue("tablesCompacted", out var tc) && tc?.GetValue<bool>() == true;
+        T.Eq(expectCompact, isCompact, tag + ": tablesCompacted");
+
+        var expandedDirect = ExpandLanePayload(directBytes);
+        var expandedLegacyCompact = ExpandLanePayload(legacyCompactBytes);
+        var plainNode = JsonNode.Parse(legacyPlainBytes)!.AsObject();
+
+        string canonDirect = CanonicalizeJson(expandedDirect);
+        string canonPlain = CanonicalizeJson(plainNode);
+        string canonLegacyCompact = CanonicalizeJson(expandedLegacyCompact);
+
+        T.Eq(canonPlain, canonDirect, tag + ": expanded direct equals plain JSON");
+        T.Eq(canonLegacyCompact, canonDirect, tag + ": expanded direct equals expanded legacy compact");
+    }
+
+    // Mirrors multi/api.js expandCompactLanePayload for exact test verification in C#.
+    private static JsonObject ExpandLanePayload(byte[] utf8)
+    {
+        var root = JsonNode.Parse(utf8)!.AsObject();
+        if (!root.TryGetPropertyValue("tablesCompacted", out var tc) || tc?.GetValue<bool>() != true)
+            return root;
+        var strings = root["$strings"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
+        foreach (string member in new[] { "view", "scenes", "stage4", "ecology" })
+        {
+            if (root.TryGetPropertyValue(member, out var node) && node is not null)
+                root[member] = ExpandNode(node, strings);
+        }
+        root.Remove("$strings");
+        root.Remove("tablesCompacted");
+        return root;
+    }
+
+    private static int AsInt(JsonNode? node)
+    {
+        if (node is JsonValue v)
+        {
+            if (v.TryGetValue<int>(out int i)) return i;
+            if (v.TryGetValue<long>(out long l)) return checked((int)l);
+        }
+        return node!.GetValue<int>();
+    }
+
+    private static List<JsonNode?> ExpandColumn(JsonNode col, int expectedRows)
+    {
+        if (col is JsonArray arr)
+        {
+            T.Eq(expectedRows, arr.Count, "plain column length");
+            return arr.Select(x => x?.DeepClone()).ToList();
+        }
+        var obj = col.AsObject();
+        if (obj.TryGetPropertyValue("r", out var rNode) && rNode is JsonArray runs)
+        {
+            var outList = new List<JsonNode?>(expectedRows);
+            for (int i = 0; i < runs.Count; i += 2)
+            {
+                int count = AsInt(runs[i + 1]);
+                for (int k = 0; k < count; k++) outList.Add(runs[i]?.DeepClone());
+            }
+            T.Eq(expectedRows, outList.Count, "run column length");
+            return outList;
+        }
+        if (obj.TryGetPropertyValue("a", out var aNode) && aNode is JsonArray steps)
+        {
+            var outList = new List<JsonNode?>(expectedRows);
+            for (int i = 0; i < steps.Count; i += 3)
+            {
+                long start = steps[i]!.GetValue<long>();
+                long step = steps[i + 1]!.GetValue<long>();
+                int count = AsInt(steps[i + 2]);
+                for (int k = 0; k < count; k++) outList.Add(JsonValue.Create(start + step * k));
+            }
+            T.Eq(expectedRows, outList.Count, "step column length");
+            return outList;
+        }
+        throw new Exception("Unknown column encoding: " + col.ToJsonString());
+    }
+
+    private static JsonNode? ExpandNode(JsonNode? node, string[] strings)
+    {
+        if (node is null) return null;
+        if (node is JsonArray arr)
+            return new JsonArray(arr.Select(x => ExpandNode(x, strings)).ToArray());
+        if (node is JsonObject obj)
+        {
+            if (obj.ContainsKey("$rows"))
+            {
+                int n = AsInt(obj["$n"]);
+                var lens = ExpandColumn(obj["$len"]!, n).Select(AsInt).ToArray();
+                var dataCols = obj["$data"]!.AsArray().Select(c => ExpandColumn(c!, n)).ToArray();
+                var rows = new JsonArray();
+                for (int i = 0; i < n; i++)
+                {
+                    var row = new JsonArray();
+                    for (int c = 0; c < lens[i]; c++) row.Add(dataCols[c][i]?.DeepClone());
+                    rows.Add(row);
+                }
+                return rows;
+            }
+            if (obj.ContainsKey("$t"))
+            {
+                int n = AsInt(obj["$n"]);
+                var cols = obj["$cols"]!.AsArray().Select(x => x!.GetValue<string>()).ToArray();
+                var strCols = obj["$s"]!.AsArray().Select(AsInt).ToHashSet();
+                var dataCols = obj["$data"]!.AsArray().Select(c => ExpandColumn(c!, n)).ToArray();
+                var items = new JsonObject[n];
+                for (int i = 0; i < n; i++)
+                {
+                    var item = new JsonObject();
+                    for (int c = 0; c < cols.Length; c++)
+                    {
+                        var v = dataCols[c][i];
+                        if (v is null) continue;
+                        if (strCols.Contains(c))
+                            item[cols[c]] = JsonValue.Create(strings[AsInt(v)]);
+                        else
+                            item[cols[c]] = ExpandNode(v, strings);
+                    }
+                    items[i] = item;
+                }
+                if (obj.TryGetPropertyValue("$keys", out var keysNode) && keysNode is not null)
+                {
+                    var keyIndices = ExpandColumn(keysNode, n);
+                    var dict = new JsonObject();
+                    for (int i = 0; i < n; i++)
+                        dict[strings[AsInt(keyIndices[i])]] = items[i];
+                    return dict;
+                }
+                return new JsonArray(items.Cast<JsonNode?>().ToArray());
+            }
+            var copy = new JsonObject();
+            foreach (var (k, v) in obj)
+                copy[k] = ExpandNode(v, strings);
+            return copy;
+        }
+        return node.DeepClone();
+    }
+
+    // Sorts object keys recursively and normalizes JSON numbers as JS doubles for exact semantic equality.
+    private static string CanonicalizeJson(JsonNode? node)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+            WriteCanonical(w, node);
+        return System.Text.Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    private static void WriteCanonical(Utf8JsonWriter w, JsonNode? node)
+    {
+        if (node is null) { w.WriteNullValue(); return; }
+        if (node is JsonObject obj)
+        {
+            w.WriteStartObject();
+            foreach (var key in obj.Select(kv => kv.Key).OrderBy(k => k, StringComparer.Ordinal))
+            {
+                w.WritePropertyName(key);
+                WriteCanonical(w, obj[key]);
+            }
+            w.WriteEndObject();
+            return;
+        }
+        if (node is JsonArray arr)
+        {
+            w.WriteStartArray();
+            foreach (var item in arr) WriteCanonical(w, item);
+            w.WriteEndArray();
+            return;
+        }
+        if (node is JsonValue val && val.GetValueKind() == JsonValueKind.Number)
+        {
+            double d = val.TryGetValue<double>(out double dv) ? dv
+                : val.TryGetValue<long>(out long lv) ? lv
+                : val.TryGetValue<int>(out int iv) ? iv
+                : double.Parse(val.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture);
+            if (d == 0.0) d = 0.0; // normalize -0 to 0 as JS JSON comparison does
+            w.WriteNumberValue(d);
+            return;
+        }
+        node.WriteTo(w);
     }
 }

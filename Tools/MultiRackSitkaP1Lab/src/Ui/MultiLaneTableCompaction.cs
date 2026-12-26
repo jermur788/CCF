@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -28,8 +29,28 @@ internal static class MultiLaneTableCompaction
 {
     internal const int MinTableRows = 8;
 
+    // JavaScript reads JSON numbers as doubles, so only whole numbers within +/- 2^53 are rebuilt exactly by repeated adds.
+    private const long MaxExactWholeNumber = 9_007_199_254_740_991;
+
     // Only the bulky per-tree and per-cell members are reshaped; the fence, recipe and flags stay byte-identical.
     private static readonly string[] CompactedMembers = { "view", "scenes", "stage4", "ecology" };
+
+    internal sealed class StringTable
+    {
+        private readonly Dictionary<string, int> index = new(StringComparer.Ordinal);
+        internal List<string> Values { get; } = new();
+
+        internal int IndexOf(string value)
+        {
+            if (!index.TryGetValue(value, out int position))
+            {
+                position = Values.Count;
+                Values.Add(value);
+                index.Add(value, position);
+            }
+            return position;
+        }
+    }
 
     internal static byte[] Compact(byte[] utf8Json)
     {
@@ -50,21 +71,668 @@ internal static class MultiLaneTableCompaction
         return stream.ToArray();
     }
 
-    private sealed class StringTable
-    {
-        private readonly Dictionary<string, int> index = new(StringComparer.Ordinal);
-        internal List<string> Values { get; } = new();
+    // ---- Direct streaming Utf8JsonWriter helpers (zero JsonNode parse/clone on hot per-tree / per-cell tables) ----
 
-        internal int IndexOf(string value)
+    internal static void WriteEncodedSubtree<T>(Utf8JsonWriter writer, T value, StringTable strings, JsonSerializerOptions options)
+    {
+        var node = JsonSerializer.SerializeToNode(value, options);
+        if (node is null)
         {
-            if (!index.TryGetValue(value, out int position))
-            {
-                position = Values.Count;
-                Values.Add(value);
-                index.Add(value, position);
-            }
-            return position;
+            writer.WriteNullValue();
+            return;
         }
+        var encoded = Encode(node, strings);
+        if (encoded is null) writer.WriteNullValue();
+        else encoded.WriteTo(writer);
+    }
+
+    internal static void WriteStringsArray(Utf8JsonWriter writer, StringTable strings)
+    {
+        writer.WriteStartArray();
+        var values = strings.Values;
+        for (int i = 0; i < values.Count; i++)
+            writer.WriteStringValue(values[i]);
+        writer.WriteEndArray();
+    }
+
+    private static int IntTextLen(long v)
+    {
+        if (v == 0) return 1;
+        int len = v < 0 ? 1 : 0;
+        ulong abs = v < 0 ? unchecked((ulong)(-v)) : (ulong)v;
+        while (abs >= 10) { abs /= 10; len++; }
+        return len + 1;
+    }
+
+    internal static void WriteLongColumn(Utf8JsonWriter writer, ReadOnlySpan<long> values)
+    {
+        int n = values.Length;
+        if (n == 0) { writer.WriteStartArray(); writer.WriteEndArray(); return; }
+
+        long plainLen = 0;
+        bool allExact = true;
+        for (int i = 0; i < n; i++)
+        {
+            long v = values[i];
+            plainLen += IntTextLen(v) + 1;
+            if (v < -MaxExactWholeNumber || v > MaxExactWholeNumber) allExact = false;
+        }
+
+        // Measure equal-value runs.
+        long runLen = 6;
+        int runCount = 0;
+        for (int i = 0; i < n;)
+        {
+            long v = values[i];
+            int j = i + 1;
+            while (j < n && values[j] == v) j++;
+            int count = j - i;
+            runLen += IntTextLen(v) + IntTextLen(count) + 2;
+            runCount++;
+            i = j;
+        }
+
+        // Measure arithmetic step runs.
+        long stepLen = long.MaxValue;
+        if (allExact)
+        {
+            stepLen = 6;
+            for (int start = 0; start < n;)
+            {
+                int end = start + 1;
+                long step = 0;
+                if (end < n)
+                {
+                    step = values[end] - values[start];
+                    if (Math.Abs(step) > MaxExactWholeNumber)
+                        step = 0;
+                    else
+                        while (end < n && values[end] - values[end - 1] == step) end++;
+                }
+                if (end == start + 1) step = 0;
+                stepLen += IntTextLen(values[start]) + IntTextLen(step) + IntTextLen(end - start) + 3;
+                start = end;
+            }
+        }
+
+        if (stepLen < runLen && stepLen < plainLen)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("a");
+            writer.WriteStartArray();
+            for (int start = 0; start < n;)
+            {
+                int end = start + 1;
+                long step = 0;
+                if (end < n)
+                {
+                    step = values[end] - values[start];
+                    if (Math.Abs(step) > MaxExactWholeNumber)
+                        step = 0;
+                    else
+                        while (end < n && values[end] - values[end - 1] == step) end++;
+                }
+                if (end == start + 1) step = 0;
+                writer.WriteNumberValue(values[start]);
+                writer.WriteNumberValue(step);
+                writer.WriteNumberValue(end - start);
+                start = end;
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            return;
+        }
+
+        if (runLen < plainLen)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("r");
+            writer.WriteStartArray();
+            for (int i = 0; i < n;)
+            {
+                long v = values[i];
+                int j = i + 1;
+                while (j < n && values[j] == v) j++;
+                writer.WriteNumberValue(v);
+                writer.WriteNumberValue(j - i);
+                i = j;
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            return;
+        }
+
+        writer.WriteStartArray();
+        for (int i = 0; i < n; i++) writer.WriteNumberValue(values[i]);
+        writer.WriteEndArray();
+    }
+
+    internal static void WriteIntColumn(Utf8JsonWriter writer, ReadOnlySpan<int> values)
+    {
+        var longs = new long[values.Length];
+        for (int i = 0; i < values.Length; i++) longs[i] = values[i];
+        WriteLongColumn(writer, longs);
+    }
+
+    // String-index column where -1 means absent (null). Uses step runs when zero nulls exist.
+    internal static void WriteNullableIndexColumn(Utf8JsonWriter writer, ReadOnlySpan<int> indices)
+    {
+        bool anyNull = false;
+        for (int i = 0; i < indices.Length; i++)
+        {
+            if (indices[i] < 0) { anyNull = true; break; }
+        }
+        if (!anyNull)
+        {
+            WriteIntColumn(writer, indices);
+            return;
+        }
+
+        int n = indices.Length;
+        long plainLen = 0;
+        for (int i = 0; i < n; i++)
+            plainLen += (indices[i] < 0 ? 4 : IntTextLen(indices[i])) + 1;
+
+        long runLen = 6;
+        for (int i = 0; i < n;)
+        {
+            int v = indices[i];
+            int j = i + 1;
+            while (j < n && indices[j] == v) j++;
+            runLen += (v < 0 ? 4 : IntTextLen(v)) + IntTextLen(j - i) + 2;
+            i = j;
+        }
+
+        if (runLen < plainLen)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("r");
+            writer.WriteStartArray();
+            for (int i = 0; i < n;)
+            {
+                int v = indices[i];
+                int j = i + 1;
+                while (j < n && indices[j] == v) j++;
+                if (v < 0) writer.WriteNullValue();
+                else writer.WriteNumberValue(v);
+                writer.WriteNumberValue(j - i);
+                i = j;
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            return;
+        }
+
+        writer.WriteStartArray();
+        for (int i = 0; i < n; i++)
+        {
+            if (indices[i] < 0) writer.WriteNullValue();
+            else writer.WriteNumberValue(indices[i]);
+        }
+        writer.WriteEndArray();
+    }
+
+    internal static void WriteNullableIntColumn(Utf8JsonWriter writer, ReadOnlySpan<int?> values)
+    {
+        bool anyNull = false;
+        for (int i = 0; i < values.Length; i++)
+            if (!values[i].HasValue) { anyNull = true; break; }
+        if (!anyNull)
+        {
+            var longs = new long[values.Length];
+            for (int i = 0; i < values.Length; i++) longs[i] = values[i]!.Value;
+            WriteLongColumn(writer, longs);
+            return;
+        }
+
+        int n = values.Length;
+        long plainLen = 0;
+        for (int i = 0; i < n; i++)
+            plainLen += (values[i] is int v ? IntTextLen(v) : 4) + 1;
+
+        long runLen = 6;
+        for (int i = 0; i < n;)
+        {
+            int? v = values[i];
+            int j = i + 1;
+            while (j < n && values[j] == v) j++;
+            runLen += (v is int iv ? IntTextLen(iv) : 4) + IntTextLen(j - i) + 2;
+            i = j;
+        }
+
+        if (runLen < plainLen)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("r");
+            writer.WriteStartArray();
+            for (int i = 0; i < n;)
+            {
+                int? v = values[i];
+                int j = i + 1;
+                while (j < n && values[j] == v) j++;
+                if (v is int iv) writer.WriteNumberValue(iv);
+                else writer.WriteNullValue();
+                writer.WriteNumberValue(j - i);
+                i = j;
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            return;
+        }
+
+        writer.WriteStartArray();
+        for (int i = 0; i < n; i++)
+        {
+            if (values[i] is int iv) writer.WriteNumberValue(iv);
+            else writer.WriteNullValue();
+        }
+        writer.WriteEndArray();
+    }
+
+    internal static void WriteBoolColumn(Utf8JsonWriter writer, ReadOnlySpan<bool> values)
+    {
+        int n = values.Length;
+        long plainLen = 0;
+        for (int i = 0; i < n; i++) plainLen += (values[i] ? 4 : 5) + 1;
+
+        long runLen = 6;
+        for (int i = 0; i < n;)
+        {
+            bool v = values[i];
+            int j = i + 1;
+            while (j < n && values[j] == v) j++;
+            runLen += (v ? 4 : 5) + IntTextLen(j - i) + 2;
+            i = j;
+        }
+
+        if (runLen < plainLen)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("r");
+            writer.WriteStartArray();
+            for (int i = 0; i < n;)
+            {
+                bool v = values[i];
+                int j = i + 1;
+                while (j < n && values[j] == v) j++;
+                writer.WriteBooleanValue(v);
+                writer.WriteNumberValue(j - i);
+                i = j;
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            return;
+        }
+
+        writer.WriteStartArray();
+        for (int i = 0; i < n; i++) writer.WriteBooleanValue(values[i]);
+        writer.WriteEndArray();
+    }
+
+    // Optional bool (WhenWritingDefault): true is written as true, false is absent (null).
+    internal static void WriteOptionalTrueColumn(Utf8JsonWriter writer, ReadOnlySpan<bool> values)
+    {
+        int n = values.Length;
+        long plainLen = n * 5L; // "true," or "null," are both 5 bytes
+
+        long runLen = 6;
+        for (int i = 0; i < n;)
+        {
+            bool v = values[i];
+            int j = i + 1;
+            while (j < n && values[j] == v) j++;
+            runLen += 4 + IntTextLen(j - i) + 2;
+            i = j;
+        }
+
+        if (runLen < plainLen)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("r");
+            writer.WriteStartArray();
+            for (int i = 0; i < n;)
+            {
+                bool v = values[i];
+                int j = i + 1;
+                while (j < n && values[j] == v) j++;
+                if (v) writer.WriteBooleanValue(true);
+                else writer.WriteNullValue();
+                writer.WriteNumberValue(j - i);
+                i = j;
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            return;
+        }
+
+        writer.WriteStartArray();
+        for (int i = 0; i < n; i++)
+        {
+            if (values[i]) writer.WriteBooleanValue(true);
+            else writer.WriteNullValue();
+        }
+        writer.WriteEndArray();
+    }
+
+    private static void WriteFloatValue(Utf8JsonWriter writer, float v)
+    {
+        if (float.IsFinite(v)) writer.WriteNumberValue(v);
+        else if (float.IsNaN(v)) writer.WriteStringValue("NaN");
+        else writer.WriteStringValue(float.IsPositiveInfinity(v) ? "Infinity" : "-Infinity");
+    }
+
+    private static void WriteDoubleValue(Utf8JsonWriter writer, double v)
+    {
+        if (double.IsFinite(v)) writer.WriteNumberValue(v);
+        else if (double.IsNaN(v)) writer.WriteStringValue("NaN");
+        else writer.WriteStringValue(double.IsPositiveInfinity(v) ? "Infinity" : "-Infinity");
+    }
+
+    private static bool FloatEqualExact(float a, float b) =>
+        BitConverter.SingleToInt32Bits(a) == BitConverter.SingleToInt32Bits(b);
+
+    private static bool DoubleEqualExact(double a, double b) =>
+        BitConverter.DoubleToInt64Bits(a) == BitConverter.DoubleToInt64Bits(b);
+
+    internal static void WriteFloatColumn(Utf8JsonWriter writer, ReadOnlySpan<float> values)
+    {
+        int n = values.Length;
+        // Count runs first; only pay run-object overhead if there is meaningful repetition.
+        int runs = 0;
+        for (int i = 0; i < n;)
+        {
+            float v = values[i];
+            int j = i + 1;
+            while (j < n && FloatEqualExact(values[j], v)) j++;
+            runs++;
+            i = j;
+        }
+        // Heuristic exact-safe check: only emit {"r":[...]} when runs <= n * 2 / 3 (each run adds ~3 bytes for ",count").
+        if (runs * 3 < n * 2)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("r");
+            writer.WriteStartArray();
+            for (int i = 0; i < n;)
+            {
+                float v = values[i];
+                int j = i + 1;
+                while (j < n && FloatEqualExact(values[j], v)) j++;
+                WriteFloatValue(writer, v);
+                writer.WriteNumberValue(j - i);
+                i = j;
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            return;
+        }
+        writer.WriteStartArray();
+        for (int i = 0; i < n; i++) WriteFloatValue(writer, values[i]);
+        writer.WriteEndArray();
+    }
+
+    internal static void WriteNullableFloatColumn(Utf8JsonWriter writer, ReadOnlySpan<float?> values)
+    {
+        int n = values.Length;
+        int runs = 0;
+        for (int i = 0; i < n;)
+        {
+            float? v = values[i];
+            int j = i + 1;
+            while (j < n && NullableFloatEqual(values[j], v)) j++;
+            runs++;
+            i = j;
+        }
+        if (runs * 3 < n * 2)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("r");
+            writer.WriteStartArray();
+            for (int i = 0; i < n;)
+            {
+                float? v = values[i];
+                int j = i + 1;
+                while (j < n && NullableFloatEqual(values[j], v)) j++;
+                if (v is float fv) WriteFloatValue(writer, fv);
+                else writer.WriteNullValue();
+                writer.WriteNumberValue(j - i);
+                i = j;
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            return;
+        }
+        writer.WriteStartArray();
+        for (int i = 0; i < n; i++)
+        {
+            if (values[i] is float fv) WriteFloatValue(writer, fv);
+            else writer.WriteNullValue();
+        }
+        writer.WriteEndArray();
+    }
+
+    private static bool NullableFloatEqual(float? a, float? b) =>
+        a.HasValue == b.HasValue && (!a.HasValue || FloatEqualExact(a.Value, b!.Value));
+
+    internal static void WriteDoubleColumn(Utf8JsonWriter writer, ReadOnlySpan<double> values)
+    {
+        int n = values.Length;
+        // If all values are exact whole numbers, route through WriteLongColumn to unlock step-run {"a":[...]} compression.
+        bool allWhole = n > 0;
+        for (int i = 0; i < n; i++)
+        {
+            double v = values[i];
+            if (!double.IsFinite(v) || Math.Truncate(v) != v || Math.Abs(v) > MaxExactWholeNumber || (v == 0.0 && double.IsNegative(v)))
+            {
+                allWhole = false;
+                break;
+            }
+        }
+        if (allWhole)
+        {
+            var longs = new long[n];
+            for (int i = 0; i < n; i++) longs[i] = (long)values[i];
+            WriteLongColumn(writer, longs);
+            return;
+        }
+
+        int runs = 0;
+        for (int i = 0; i < n;)
+        {
+            double v = values[i];
+            int j = i + 1;
+            while (j < n && DoubleEqualExact(values[j], v)) j++;
+            runs++;
+            i = j;
+        }
+        if (runs * 3 < n * 2)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("r");
+            writer.WriteStartArray();
+            for (int i = 0; i < n;)
+            {
+                double v = values[i];
+                int j = i + 1;
+                while (j < n && DoubleEqualExact(values[j], v)) j++;
+                WriteDoubleValue(writer, v);
+                writer.WriteNumberValue(j - i);
+                i = j;
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            return;
+        }
+        writer.WriteStartArray();
+        for (int i = 0; i < n; i++) WriteDoubleValue(writer, values[i]);
+        writer.WriteEndArray();
+    }
+
+    internal static void WriteNullableDoubleColumn(Utf8JsonWriter writer, ReadOnlySpan<double?> values)
+    {
+        int n = values.Length;
+        bool anyNull = false;
+        for (int i = 0; i < n; i++) if (!values[i].HasValue) { anyNull = true; break; }
+        if (!anyNull)
+        {
+            var doubles = new double[n];
+            for (int i = 0; i < n; i++) doubles[i] = values[i]!.Value;
+            WriteDoubleColumn(writer, doubles);
+            return;
+        }
+
+        int runs = 0;
+        for (int i = 0; i < n;)
+        {
+            double? v = values[i];
+            int j = i + 1;
+            while (j < n && NullableDoubleEqual(values[j], v)) j++;
+            runs++;
+            i = j;
+        }
+        if (runs * 3 < n * 2)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("r");
+            writer.WriteStartArray();
+            for (int i = 0; i < n;)
+            {
+                double? v = values[i];
+                int j = i + 1;
+                while (j < n && NullableDoubleEqual(values[j], v)) j++;
+                if (v is double dv) WriteDoubleValue(writer, dv);
+                else writer.WriteNullValue();
+                writer.WriteNumberValue(j - i);
+                i = j;
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            return;
+        }
+        writer.WriteStartArray();
+        for (int i = 0; i < n; i++)
+        {
+            if (values[i] is double dv) WriteDoubleValue(writer, dv);
+            else writer.WriteNullValue();
+        }
+        writer.WriteEndArray();
+    }
+
+    private static bool NullableDoubleEqual(double? a, double? b) =>
+        a.HasValue == b.HasValue && (!a.HasValue || DoubleEqualExact(a.Value, b!.Value));
+
+    // Optional double (WhenWritingDefault): 0.0 is omitted (null in column).
+    internal static void WriteOptionalNonZeroDoubleColumn(Utf8JsonWriter writer, ReadOnlySpan<double> values)
+    {
+        var nullable = new double?[values.Length];
+        for (int i = 0; i < values.Length; i++)
+            nullable[i] = values[i] == 0.0 ? null : values[i];
+        WriteNullableDoubleColumn(writer, nullable);
+    }
+
+    // Sparse object column (e.g. death on living/dead trees): merges runs of null when shorter.
+    internal static void WriteOptionalObjectColumn<T>(Utf8JsonWriter writer, ReadOnlySpan<T?> values, JsonSerializerOptions options)
+        where T : class
+    {
+        int n = values.Length;
+        int nullRuns = 0;
+        int nonNullCount = 0;
+        for (int i = 0; i < n;)
+        {
+            if (values[i] is null)
+            {
+                nullRuns++;
+                while (i < n && values[i] is null) i++;
+            }
+            else
+            {
+                nonNullCount++;
+                i++;
+            }
+        }
+        int totalRuns = nullRuns + nonNullCount;
+        // Run encoding saves bytes whenever long runs of null shrink the array (each run entry adds ",count").
+        if (totalRuns * 3 < n * 2)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("r");
+            writer.WriteStartArray();
+            for (int i = 0; i < n;)
+            {
+                if (values[i] is null)
+                {
+                    int j = i + 1;
+                    while (j < n && values[j] is null) j++;
+                    writer.WriteNullValue();
+                    writer.WriteNumberValue(j - i);
+                    i = j;
+                }
+                else
+                {
+                    JsonSerializer.Serialize(writer, values[i], options);
+                    writer.WriteNumberValue(1);
+                    i++;
+                }
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            return;
+        }
+        writer.WriteStartArray();
+        for (int i = 0; i < n; i++)
+        {
+            if (values[i] is null) writer.WriteNullValue();
+            else JsonSerializer.Serialize(writer, values[i], options);
+        }
+        writer.WriteEndArray();
+    }
+
+    // Direct streaming numeric row table ({"$rows":1,"$n":N,"$len":...,"$data":[...]}) for groundCompact / cellsCompact.
+    internal static void WriteNumericRowTable(Utf8JsonWriter writer, IReadOnlyList<double[]> rows)
+    {
+        int n = rows.Count;
+        if (n < MinTableRows)
+        {
+            writer.WriteStartArray();
+            for (int i = 0; i < n; i++)
+            {
+                writer.WriteStartArray();
+                var row = rows[i];
+                for (int c = 0; c < row.Length; c++) WriteDoubleValue(writer, row[c]);
+                writer.WriteEndArray();
+            }
+            writer.WriteEndArray();
+            return;
+        }
+
+        int width = 0;
+        var lengths = new long[n];
+        for (int i = 0; i < n; i++)
+        {
+            int len = rows[i].Length;
+            lengths[i] = len;
+            if (len > width) width = len;
+        }
+
+        writer.WriteStartObject();
+        writer.WriteNumber("$rows", 1);
+        writer.WriteNumber("$n", n);
+        writer.WritePropertyName("$len");
+        WriteLongColumn(writer, lengths);
+        writer.WritePropertyName("$data");
+        writer.WriteStartArray();
+        var colBuf = new double?[n];
+        for (int c = 0; c < width; c++)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                var row = rows[i];
+                colBuf[i] = c < row.Length ? row[c] : null;
+            }
+            WriteNullableDoubleColumn(writer, colBuf);
+        }
+        writer.WriteEndArray();
+        writer.WriteEndObject();
     }
 
     // Returns a new, unparented node; the input tree is only read.
@@ -216,9 +884,6 @@ internal static class MultiLaneTableCompaction
         return best;
     }
 
-    // JavaScript reads JSON numbers as doubles, so only whole numbers within +/- 2^53 are rebuilt exactly by repeated adds.
-    private const long MaxExactWholeNumber = 9_007_199_254_740_991;
-
     private static bool TryWholeNumber(JsonNode? cell, out long value)
     {
         value = 0;
@@ -229,8 +894,8 @@ internal static class MultiLaneTableCompaction
         for (int i = 0; i < text.Length; i++)
             if (!(char.IsAsciiDigit(text[i]) || (i == 0 && text[i] == '-' && text.Length > 1)))
                 return false;
-        if (text == "-0" || !long.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign,
-                System.Globalization.CultureInfo.InvariantCulture, out value))
+        if (text == "-0" || !long.TryParse(text, NumberStyles.AllowLeadingSign,
+                CultureInfo.InvariantCulture, out value))
             return false;
         return value >= -MaxExactWholeNumber && value <= MaxExactWholeNumber;
     }
@@ -291,7 +956,7 @@ internal static class MultiLaneTableCompaction
             }
             runs.Add((i, 1));
         }
-        long runLength = runs.Sum(run => (long)texts[run.Start].Length + run.Count.ToString(System.Globalization.CultureInfo.InvariantCulture).Length + 2) + 6;
+        long runLength = runs.Sum(run => (long)texts[run.Start].Length + run.Count.ToString(CultureInfo.InvariantCulture).Length + 2) + 6;
 
         if (runLength < plainLength)
         {
