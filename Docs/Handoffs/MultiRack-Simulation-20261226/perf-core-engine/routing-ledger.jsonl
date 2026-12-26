@@ -1,0 +1,2 @@
+{"date":"2026-12-26","task":"perf-core-engine","role":"builder","provider":"antigravity","model":"gemini-4-neon","effort":"high","commit":"f1b8914e2","result":"done","minutes":null,"note":"Opus 5.6 was dispatched first and stopped before starting; owner chose Neon"}
+{"date":"2026-12-26","task":"perf-core-engine","role":"review","provider":"codex","model":"gpt-6.3-astra","effort":"medium","commit":"f1b8914e2","result":"needs-changes","minutes":null,"note":"Two damaged-save mismatches and a false pass for calm-year opening decay"}
