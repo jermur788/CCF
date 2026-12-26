@@ -673,11 +673,13 @@ internal sealed partial class MultiAreaContinuation
                 return cmp != 0 ? cmp : a.OriginYear.CompareTo(b.OriginYear);
             });
             string clearState = hasPendingClear ? "PendingClear" : hasApprovedClear ? "ApprovedClear" : "None";
+            var elevation = GroundElevationProfile.ForView(snap.View);
             var detail = new MultiAreaCellDetail(
                 areaId, gCell.Column, gCell.Row, gCell.CentreXM, gCell.CentreZM, gCell.CentreU, gCell.CentreV,
                 gCell.ClippedAreaM2, gCell.Polygon, gCell.LightIndex, gCell.GeometricCoveredFraction,
                 gCell.CrossBorderTrees, gCell.ContributingTreeIds,
-                bramble, bracken, browsePressure, cohorts.AsReadOnly(), clearState, hasPendingClear, hasApprovedClear);
+                bramble, bracken, browsePressure, cohorts.AsReadOnly(), clearState, hasPendingClear, hasApprovedClear,
+                elevation.IsFlat ? null : elevation.SampleM(gCell.CentreXM, gCell.CentreZM));
             return new MultiAreaCellDetailResult(snap, detail, null, null);
         }
     }
