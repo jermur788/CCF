@@ -4668,6 +4668,24 @@ function createWorkshopSnagLayer(records, pack, rootGroup, meshCatalog) {
   function setUniformLod(lod) {
     return apply(new Int8Array(records.length).fill(lod === 0 ? 0 : 1));
   }
+  function updateColors() {
+    for (const g of groups.values()) {
+      const writeIdx = g.buckets.map(() => 0);
+      for (const idx of g.members) {
+        const rec = records[idx];
+        const lod = lods[idx];
+        if (lod < 0) continue;
+        const b = g.buckets[lod];
+        const n = writeIdx[lod]++;
+        b.color.array.set([rec.shade, rec.shade, rec.shade], n * 3);
+      }
+      for (const b of g.buckets) {
+        b.color.clearUpdateRanges();
+        b.color.addUpdateRange(0, Math.max(1, b.count) * b.color.itemSize);
+        b.color.needsUpdate = true;
+      }
+    }
+  }
   setUniformLod(1);
   function stats() {
     const lodCounts = [0, 0];
@@ -4684,7 +4702,7 @@ function createWorkshopSnagLayer(records, pack, rootGroup, meshCatalog) {
     for (let i = 0; i < records.length; i++) if (records[i].pick.treeId === treeId) return lods[i];
     return null;
   }
-  return { updateLod, setUniformLod, stats, lodOf, meshes, records };
+  return { updateLod, setUniformLod, updateColors, stats, lodOf, meshes, records };
 }
 
 // Exact living-tree transform for the supplied assets (manifest reference dimensions h, d, r, b; authoritative H, D, R, B).
@@ -4739,6 +4757,35 @@ export function pickBroadleafForm(item) {
   if (bucket < 72) return 'forked';
   if (bucket < 88) return 'swept';
   return item.heightM >= (oak ? 8.5 : 5) ? 'wolf' : 'crop_a';
+}
+
+// Key of living trees whose shadow-casting 3D asset form depends on Crop/Habitat marks (oak/beech broadleaf forms, plus
+// legacy Sitka frames without sitkaVisualForm). Empty when no active form depends on marks, so pure Sitka/pine/birch/alder
+// marks keep 0 full rebuilds and 0 shadow passes while oak/beech broadleaf form changes still rebuild shadows accurately.
+export function broadleafFormKey(frame, primitives) {
+  const assets = primitives && primitives.assets;
+  if (!frame || !assets || typeof assets.livingDrawSource !== 'function') return '';
+  const oakForms = assets.livingDrawSource(OAK_SPECIES_ID) === 'forms';
+  const beechForms = assets.livingDrawSource(BEECH_SPECIES_ID) === 'forms';
+  const sitkaForms = assets.livingDrawSource(SITKA_SPECIES_ID) === 'forms';
+  if (!oakForms && !beechForms && !sitkaForms) return '';
+  const areas = Array.isArray(frame.visibleAreas) && frame.visibleAreas.length > 0
+    ? frame.visibleAreas
+    : (frame.activeArea ? [frame.activeArea] : []);
+  const parts = [];
+  for (const area of areas) {
+    for (const item of (area.items || [])) {
+      if (item.status === 'Felled' || item.status === 'NaturalDead') continue;
+      const sid = canonicalSpeciesId(item.speciesId);
+      if ((sid === OAK_SPECIES_ID && oakForms) || (sid === BEECH_SPECIES_ID && beechForms)) {
+        const form = pickBroadleafForm(item);
+        if (form) parts.push(area.areaId + ':' + item.treeId + ':' + form);
+      } else if (sid === SITKA_SPECIES_ID && sitkaForms && item.sitkaVisualForm == null) {
+        parts.push(area.areaId + ':' + item.treeId + ':' + pickSitkaForm(item.treeId, item.isHabitat, item.isCrop, null));
+      }
+    }
+  }
+  return parts.join(',');
 }
 
 // Unity yaw of a form (degrees about +Y): ((Variation(id) >> 8) & 255) / 255 of a turn, as RackSitkaForms.Create.
@@ -5164,7 +5211,26 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
     return true;
   }
 
-  return { setHidden, stats, tierOf, meshes, pickMeshes, records };
+  function updateColors() {
+    for (const g of groups.values()) {
+      const b = g.bucket;
+      let n = 0;
+      for (const idx of g.members) {
+        const rec = records[idx];
+        if (hidden && hidden.has(rec.treeId)) continue;
+        b.barkColor.array.set(rec.barkColor, n * 3);
+        b.foliageColor.array.set(rec.foliageColor, n * 3);
+        n += 1;
+      }
+      for (const attr of [b.barkColor, b.foliageColor]) {
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(0, Math.max(1, n) * attr.itemSize);
+        attr.needsUpdate = true;
+      }
+    }
+  }
+
+  return { setHidden, updateColors, stats, tierOf, meshes, pickMeshes, records };
 }
 
 
@@ -6538,6 +6604,7 @@ function createBillboardLayer(records, occluders, primitives, rootGroup, meshCat
   meshCatalog.push({ name: mesh.name, count: n, material: primitives.materials.badge.name, role: 'management' });
   const layer = { records: recs, offset, mesh, occluders, last: null };
   return {
+    mesh,
     count: n,
     place(view) {
       layer.last = placeBillboards(layer, view);
@@ -6723,6 +6790,12 @@ export function buildStandScene(frame, primitives) {
   const plantedPickStems = [];
   const areaBounds = new Map();
   const areaSamplers = new Map();
+  const areaFocusTargets = new Map();
+  const staticTreeMeta = new Map();
+  const staticPlantedMeta = new Map();
+  const staticAreaRulers = new Map();
+  const proceduralColorBatches = [];
+  const assetSnagMeshes = [];
   // Custom woodland terrain from the engine (null on flat ground: everything below then runs exactly as before).
   const terrain = terrainOfFrame(frame);
 
@@ -6945,6 +7018,8 @@ export function buildStandScene(frame, primitives) {
       groundMesh.userData = { hitKind: 'ground', areaId: area.areaId, area };
       rootGroup.add(groundMesh);
       pickableGroundMeshes.push(groundMesh);
+      const focusTarget = { groundMesh, groundMap, skinMesh: null, skinMossTexture: null, borderLine: null };
+      areaFocusTargets.set(area.areaId, focusTarget);
 
       const diag = { areaId: area.areaId, sitkaShare: Number(sitkaShare.toFixed(3)), tileM, textured: Boolean(groundMap), relief: false,
         surface: sitkaFloor ? 'sitka-floor' : (primitives.groundTexture ? 'forest-floor' : 'procedural') };
@@ -7008,6 +7083,8 @@ export function buildStandScene(frame, primitives) {
         skinMesh.raycast = () => {}; // display only: picks land on the engine-elevation ground
         skinMesh.userData = { role: 'ground-relief', areaId: area.areaId, gridVertices: skin.nx * skin.nz };
         rootGroup.add(skinMesh);
+        focusTarget.skinMesh = skinMesh;
+        focusTarget.skinMossTexture = groundAssets.mossTexture;
         groundMesh.visible = false; // still the pick surface (the raycaster ignores visibility), no longer drawn
         Object.assign(diag, { relief: true, reliefVertices: skin.vertexCount, reliefTriangles: skin.triangles, holeQuads: skin.holeQuads,
           pinnedVertices: skin.pinnedVertices, pinSeparationLines: skin.pinSeparationLines, stemSupportVertices: skin.supportVertices,
@@ -7091,6 +7168,9 @@ export function buildStandScene(frame, primitives) {
       borderLine.name = 'rack-border:' + area.areaId;
       borderLine.renderOrder = 8;
       rootGroup.add(borderLine);
+      const ft = areaFocusTargets.get(area.areaId);
+      if (ft) ft.borderLine = borderLine;
+      else areaFocusTargets.set(area.areaId, { groundMesh: null, groundMap: null, skinMesh: null, skinMossTexture: null, borderLine });
 
       // Subtle 10 m metric grid inside the rack surface so metric scale reads cleanly across racks.
       const gridPts = [];
@@ -7151,8 +7231,9 @@ export function buildStandScene(frame, primitives) {
   const logs = [];
   const saplings = [];
   const contactShadows = [];
-  const solidRings = [];
-  const dashedRings = [];
+  const staticSpotSolidRings = [];
+  const staticSpotDashedRings = [];
+  const staticBillboards = [];
   const collars = []; // trunk collars retired by MG-01..MG-05 (kept for the diagnostics count, always 0)
   // Read-only positions of deadwood features (diagnostics / screenshot framing only).
   const deadwoodPositions = { stumps: [], snags: [], logs: [] };
@@ -7291,64 +7372,53 @@ export function buildStandScene(frame, primitives) {
     : null;
   // Selection shading: the engine's competitor list only (the reading's target is the focal tree, shaded by selection).
   const competitorShadeIds = frame && frame.competition ? new Set((frame.competition.topFive || []).map((n) => n.treeId)) : null;
-  const draftSet = new Set(frame && Array.isArray(frame.draftIds) ? frame.draftIds : []);
   const sel = frame && frame.selection ? frame.selection : null;
   const branchDir = new Vector3();
 
   // Management graphics collections (MG-01..MG-10) and their read-only diagnostics.
   const activeAreaId = frame ? frame.areaId : null;
-  const cropRingsSoft = [];
-  const cropRingsSelected = [];
-  // Candidate filter halos and retained Habitat Tree rings (keys are rack + tree ID, as everywhere else here).
-  const candidateCropHalos = [];
-  const candidateHabitatHalos = [];
-  const habitatRings = [];
-  const haloKey = (c) => c.areaId + '\u0000' + c.treeId;
-  const cropCandidateKeys = new Set((frame && frame.candidateHalos ? frame.candidateHalos.crop : []).map(haloKey));
-  const habitatCandidateKeys = new Set((frame && frame.candidateHalos ? frame.candidateHalos.habitat : []).map(haloKey));
-  // Overlay plug-ins (overlays/registry.js; e.g. the Extend Treatment preview rings) for this build, and the tree anchors they
-  // draw on: every drawn standing living tree with its canopy mark level and mark radius.
+  // Overlay plug-ins (overlays/registry.js; e.g. the Extend Treatment preview rings) for this build.
   const overlays = createStandOverlays();
-  const overlayAnchors = [];
-  // Standing snags (engine status NaturalDead, still standing) for overlay plug-ins, with the same fields as overlayAnchors.
-  const overlaySnagAnchors = [];
-  const dottedRings = [];
-  const brackets = [];
-  // Canopy-height (overhead) tree-level rings and brackets: horizontal, above the crown apex, depth-tested (no depth writes), never picked.
-  const solidRingsTop = [];
-  const dashedRingsTop = [];
-  const dottedRingsTop = [];
-  const bracketsTop = [];
   // Every standing living tree's authoritative crown apex (groundY + heightM): the canopy the overhead marks must clear.
   const livingTops = [];
-  const billboards = [];
-  const mg = {
+  const staticMg = {
+    canopyMissingHeight: [],
+    undergrowth: { bramble: 0, bracken: 0, cells: [] },
+    moisture: { customCells: 0, zones: 0 },
+    clearCells: [],
+    light: { overlay: frame && frame.overlay === 'light', cells: 0, skipped: 0, liftM: LIGHT_OVERLAY_LIFT_M, sample: null },
+    spot: { patches: [], orders: [], seedlingConflicts: [] },
+    shelters: [],
+    recruits: 0,
+    planted: 0,
+  };
+  let mg = {
     crop: [], workRings: [], brackets: null, spacingRing: null, competitorLinks: [], competitors: [], ruler: null,
     selectionShade: { focal: null, competitors: [], dimmedOthers: 0, focalShade: SELECTION_FOCAL_SHADE, competitorShade: SELECTION_COMPETITOR_SHADE,
       competitorWarmth: SELECTION_COMPETITOR_WARMTH, otherDim: SELECTION_OTHER_DIM },
-    canopy: { clearanceM: OVERHEAD_CLEARANCE_M, spacingRingClearanceM: SPACING_RING_CLEARANCE_M, missingHeight: [] },
-    undergrowth: { bramble: 0, bracken: 0, cells: [] }, moisture: { customCells: 0, zones: 0 }, clearCells: [],
-    light: { overlay: frame && frame.overlay === 'light', cells: 0, skipped: 0, liftM: LIGHT_OVERLAY_LIFT_M, sample: null },
-    spot: { patches: [], orders: [], draft: null, seedlingConflicts: [] }, shelters: [], recruits: 0, planted: 0,
-    candidates: { crop: [], habitat: [] }, habitat: [],
+    canopy: { clearanceM: OVERHEAD_CLEARANCE_M, spacingRingClearanceM: SPACING_RING_CLEARANCE_M, missingHeight: staticMg.canopyMissingHeight },
+    undergrowth: staticMg.undergrowth, moisture: staticMg.moisture, clearCells: staticMg.clearCells,
+    light: staticMg.light, spot: { ...staticMg.spot, draft: null }, shelters: staticMg.shelters,
+    recruits: 0, planted: 0, candidates: { crop: [], habitat: [] }, habitat: [],
     extendPreview: { crop: [], habitat: [], removal: [] },
   };
-  // MG-03: links appear only for the selected tree when it is a Crop Tree in the active rack and the engine report targets
-  // it, in Select Tree mode. The competitor list is the engine's (frame.competition.topFive); nothing is searched or ranked.
-  let competition = null;
-  if (frame && frame.competition && frame.mapMode === 'tree' && sel && sel.kind === 'tree' && sel.areaId === activeAreaId &&
-    frame.competition.targetTreeId === sel.id) {
-    const activeFrameArea = areas.find((a) => a.areaId === activeAreaId);
-    const target = activeFrameArea ? (activeFrameArea.items || []).find((it) => it.treeId === sel.id) : null;
-    if (target && target.isCrop) competition = frame.competition;
-  }
-  const competitorIds = competition ? new Set((competition.topFive || []).map((entry) => entry.treeId)) : null;
-  // Playtest fix: ranked competitor badges (competitor-badges.js) use exactly the MG-03 competitor gate above (selected Crop
-  // Tree in the active rack, Select Tree mode, engine report targeting it), so a badge is drawn only where its competitor ring
-  // and connector are drawn; an ordinary selected reference shows none. Anchors only: the numbers are the engine's order.
-  const badgeCompetition = competition;
-  const badgeIds = competitorIds;
-  const badgeAnchors = new Map();
+  const computeLivingShading = (item, aid, focusAreaId, isSel, focusSet, compSet, baseTint) => {
+    const dim = focusSet && aid === focusAreaId && !focusSet.has(item.treeId) ? SELECTION_OTHER_DIM : 1.0;
+    let t = baseTint;
+    if (item.status === 'PendingFell') t = [1.32, 1.08, 0.52];
+    else if (item.status === 'ApprovedFell') t = [0.70, 0.92, 1.35];
+    const shadeTier = isSel ? 'focal'
+      : compSet && aid === focusAreaId && compSet.has(item.treeId) ? 'competitor' : 'other';
+    const crownShade = shadeTier === 'focal' ? SELECTION_FOCAL_SHADE : shadeTier === 'competitor' ? SELECTION_COMPETITOR_SHADE : dim;
+    if (shadeTier === 'competitor') t = [t[0] * SELECTION_COMPETITOR_WARMTH[0], t[1] * SELECTION_COMPETITOR_WARMTH[1], t[2] * SELECTION_COMPETITOR_WARMTH[2]];
+    return {
+      shadeTier,
+      crownShade,
+      tint: t,
+      barkColor: [crownShade, crownShade, crownShade],
+      foliageColor: [t[0] * crownShade, t[1] * crownShade, t[2] * crownShade],
+    };
+  };
   const shelterTubes = [];
   const brokenTubes = [];
   const stakes = [];
@@ -7357,14 +7427,11 @@ export function buildStandScene(frame, primitives) {
   const soilRims = [];
   const clearPendingPts = [];
   const clearApprovedPts = [];
-  const rulerPts = [];
   const moistureOut = { positions: [], colors: [], uvs: [] };
   const lightOut = { positions: [], colors: [], uvs: [] };
   const brambleOut = { positions: [], colors: [], uvs: [] };
   const brackenOut = { positions: [], colors: [], uvs: [] };
   const occluders = []; // standing crown envelopes for whole-symbol occlusion (presentation only)
-  const competitorPoints = new Map();
-  let targetPoint = null;
   const areaShears = new Map();
   for (const [aid, sampler] of areaSamplers) areaShears.set(aid, groundShearOf(sampler));
 
@@ -7428,7 +7495,6 @@ export function buildStandScene(frame, primitives) {
       });
 
       const isSelected = Boolean(sel && sel.kind === 'tree' && sel.areaId === aid && sel.id === item.treeId);
-      const isDraft = Boolean(frame && aid === frame.areaId && draftSet.has(item.treeId));
       const dimFactor = focusIds && aid === frame.areaId && !focusIds.has(item.treeId) ? SELECTION_OTHER_DIM : 1.0;
 
       let snagReachM = 0; // horizontal spread of the drawn snag (0 = its model is not drawn yet)
@@ -7512,7 +7578,7 @@ export function buildStandScene(frame, primitives) {
           snagReachM = modelReachM(deadwoodPack.modelFor(modelBase + ':lod0')) * sc[0];
           const matrix = new Float32Array(16);
           assetMatrix.compose(assetPos, assetQuat, assetScale).toArray(matrix);
-          wsSnags.push({ modelBase, matrix, shade: ASSET_DECAY_SHADE[stage] * dimFactor, pick, heightM, cx: world.xM, cy: groundY + heightM * 0.5, cz: sceneZ });
+          wsSnags.push({ modelBase, matrix, baseShade: ASSET_DECAY_SHADE[stage], shade: ASSET_DECAY_SHADE[stage] * dimFactor, pick, heightM, cx: world.xM, cy: groundY + heightM * 0.5, cz: sceneZ });
           workshop.deadwood.snags[wsSnagGroup] += 1;
           sample(workshop.samples.snags, { areaId: aid, treeId: item.treeId, speciesId: canonicalSpeciesId(item.speciesId), modelBase,
             xM: world.xM, zM: world.zM, groundY, dbhCm, heightM, decayStageIndex: item.decayStageIndex, shade: round4(ASSET_DECAY_SHADE[stage]),
@@ -7532,7 +7598,7 @@ export function buildStandScene(frame, primitives) {
           assetPos.set(world.xM, groundY, sceneZ);
           assetQuat.setFromAxisAngle(UP, (vh % 360) * (Math.PI / 180));
           assetScale.set(sXZ, snagH / ref.heightM, sXZ);
-          assetSnags.push({ speciesId: canonicalSpeciesId(item.speciesId), matrix: assetMatrix.compose(assetPos, assetQuat, assetScale).clone(), shade: ASSET_DECAY_SHADE[stage] * dimFactor, pick });
+          assetSnags.push({ speciesId: canonicalSpeciesId(item.speciesId), matrix: assetMatrix.compose(assetPos, assetQuat, assetScale).clone(), baseShade: ASSET_DECAY_SHADE[stage], shade: ASSET_DECAY_SHADE[stage] * dimFactor, pick });
           deadwoodPositions.snags.push({ id: item.treeId, areaId: aid, xM: world.xM, zM: world.zM, elevationM: groundY });
           contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.8, snagD * 3.3), quat: slopeQuatAt(world.xM, world.zM) });
           maxTreeTopY = Math.max(maxTreeTopY, groundY + snagH);
@@ -7605,18 +7671,9 @@ export function buildStandScene(frame, primitives) {
         const hueJ = (((vh >>> 4) % 100) / 100 - 0.5) * 0.08;
         const value = isSitka ? variation.value : jitter;
         const hue = isSitka ? variation.hue : hueJ;
-        let tint = [value * (1 - hue), value, value * (1 + hue)];
-        // Pending / approved fell: shift crown shade while keeping the species form identifiable.
-        if (item.status === 'PendingFell') tint = [1.32, 1.08, 0.52];
-        else if (item.status === 'ApprovedFell') tint = [0.70, 0.92, 1.35];
-        // Selection tiers (see SELECTION_FOCAL_SHADE): focal lift, warm-muted competitor, or the unchanged base / dim shade.
-        const shadeTier = isSelected ? 'focal'
-          : competitorShadeIds && aid === activeAreaId && competitorShadeIds.has(item.treeId) ? 'competitor' : 'other';
-        const crownShade = shadeTier === 'focal' ? SELECTION_FOCAL_SHADE : shadeTier === 'competitor' ? SELECTION_COMPETITOR_SHADE : dimFactor;
-        if (shadeTier === 'competitor') tint = tint.map((c, k) => c * SELECTION_COMPETITOR_WARMTH[k]);
-        if (shadeTier === 'focal') mg.selectionShade.focal = { areaId: aid, treeId: item.treeId, shade: crownShade, tint: tint.slice() };
-        else if (shadeTier === 'competitor') mg.selectionShade.competitors.push({ areaId: aid, treeId: item.treeId, shade: crownShade, tint: tint.slice() });
-        else if (crownShade !== 1) mg.selectionShade.dimmedOthers += 1;
+        const baseTint = [value * (1 - hue), value, value * (1 + hue)];
+        const shading = computeLivingShading(item, aid, activeAreaId, isSelected, focusIds, competitorShadeIds, baseTint);
+        const { crownShade, tint } = shading;
 
         livingCount += 1;
         // Asset species: the procedural trunk/crown below become invisible pick proxies, and the visible tree is the
@@ -7686,17 +7743,17 @@ export function buildStandScene(frame, primitives) {
           const ref = assetBuild.model0.reference;
           const half = heightM * (1 - ref.crownBaseM / ref.heightM) * 0.5;
           pushGroup(crownGroups, spStyle.crownKind + ':form:pick-proxy', {
-            x: world.xM, y: groundY + heightM - half, z: sceneZ, r: crownRadiusM * 0.8, sy: half, yaw, tint, dimFactor: crownShade, pick: treePick,
+            x: world.xM, y: groundY + heightM - half, z: sceneZ, r: crownRadiusM * 0.8, sy: half, yaw, baseTint, tint, dimFactor: crownShade, pick: treePick,
           });
         } else if (kindSpec.form === 'conifer') {
           coniferCount += 1;
           pushGroup(crownGroups, crownKey, {
-            x: world.xM, y: groundY + crownBaseM, z: sceneZ, r: crownRadiusM, sy: crownHeightM, yaw, tint, dimFactor: crownShade, pick: treePick,
+            x: world.xM, y: groundY + crownBaseM, z: sceneZ, r: crownRadiusM, sy: crownHeightM, yaw, baseTint, tint, dimFactor: crownShade, pick: treePick,
           });
         } else {
           broadleafCount += 1;
           pushGroup(crownGroups, crownKey, {
-            x: world.xM, y: groundY + crownBaseM + crownHeightM * 0.5, z: sceneZ, r: crownRadiusM, sy: crownHeightM * 0.5, yaw, tint, dimFactor: crownShade, pick: treePick,
+            x: world.xM, y: groundY + crownBaseM + crownHeightM * 0.5, z: sceneZ, r: crownRadiusM, sy: crownHeightM * 0.5, yaw, baseTint, tint, dimFactor: crownShade, pick: treePick,
           });
         }
         if (assetBuild) {
@@ -7777,8 +7834,9 @@ export function buildStandScene(frame, primitives) {
             crownMatrix,
             stemMorph,
             pick: treePick,
-            barkColor: [crownShade, crownShade, crownShade],
-            foliageColor: [tint[0] * crownShade, tint[1] * crownShade, tint[2] * crownShade],
+            baseTint,
+            barkColor: shading.barkColor,
+            foliageColor: shading.foliageColor,
             cx: world.xM,
             cy: groundY + (crownBaseM + heightM) * 0.5,
             cz: sceneZ,
@@ -7797,7 +7855,7 @@ export function buildStandScene(frame, primitives) {
         maxTreeTopY = Math.max(maxTreeTopY, groundY + heightM);
         livingTops.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, topY: groundY + heightM, crownRadiusM: drawnCrownRadiusM });
         // The canopy marks need the authoritative height; the 14 m drawing fallback is reported, never silently trusted.
-        if (!(Number.isFinite(item.heightM) && item.heightM > 0)) mg.canopy.missingHeight.push({ areaId: aid, treeId: item.treeId });
+        if (!(Number.isFinite(item.heightM) && item.heightM > 0)) staticMg.canopyMissingHeight.push({ areaId: aid, treeId: item.treeId });
 
         let summary = speciesSummary.get(sid);
         if (!summary) {
@@ -7832,117 +7890,25 @@ export function buildStandScene(frame, primitives) {
         if (assetTree) summary.assetVariantIndices.add(assetVariantIndex);
       }
 
-      // Tree-level management graphics at canopy height (MG-01, MG-03, MG-04, MG-05; owner Option 1). Each ring, bracket
-      // frame and symbol floats OVERHEAD_CLEARANCE_M above the tree's drawn top (pick.topY: groundY + heightM for a standing
-      // tree), horizontal and centred on the authoritative tree position. Every ring means "this tree", so its radius is the
-      // tree's own crown radius from the engine, never enlarged or given a minimum. What is left of a dead tree has no crown: a
-      // standing snag uses the spread of the drawn snag, a stump or fallen tree the same 0.75 m frame as a selected sapling.
-      // Small vertical steps keep one tree's stacked marks in a fixed order. Keys are rack + tree ID throughout, so equal tree
-      // IDs in different racks never share a mark.
+      // Pre-record per-tree spatial anchors so dynamic management overlays (rings, halos, badges, links, billboards)
+      // can rebuild in place without touching structural forest meshes or redrawing shadows.
       const isSnag = item.status === 'NaturalDead' && item.standsAsSnag === true;
       const markR = isSnag ? snagReachM || crownRadiusM : item.status === 'Felled' || item.status === 'NaturalDead' ? 0.75 : crownRadiusM;
-      // A tree's first ring lies on the crown edge; each further one steps RING_STEP_PX inside it.
-      let ringLines = 0;
-      const nextInsetPx = (lines = 1) => { const px = ringLines * RING_STEP_PX; ringLines += lines; return px; };
       const anchorKey = aid + '\u0000' + item.treeId;
-      const isStandingLiving = item.status === 'Living' || item.status === 'PendingFell' || item.status === 'ApprovedFell';
       const topY = pick.topY;
-      const overheadY = topY + OVERHEAD_CLEARANCE_M;
-      const yCropRing = overheadY + 0.02;
-      const yCompetitor = overheadY + 0.03;
-      const yFellRing = overheadY + 0.04;
-      const yPruneRing = overheadY + 0.05;
-      const yBrackets = overheadY + 0.06;
-      // How far a badge keeps from the stem. It is not a ring: its small minimum keeps a badge off a narrow young crown.
-      const symbolClearM = Math.max(crownRadiusM * 1.02, 1.05) * 1.12;
-      const symbol = (tile, kind, priority) => billboards.push({ tile, kind, priority: isSelected ? priority + 30 : priority, areaId: aid,
-        treeId: item.treeId, anchorKey, x: world.xM, y: overheadY + 0.08, z: sceneZ, footprintM: symbolClearM, overhead: true });
-      const workRing = (list, y, colorHex, action, state) => {
-        const insetPx = nextInsetPx();
-        list.push({ x: world.xM, y, z: sceneZ, r: markR, insetPx, colorHex, shear: null });
-        mg.workRings.push({ areaId: aid, treeId: item.treeId, action, state, topY, overheadY: y, radiusM: markR, insetPx });
-      };
-
-      if (item.isCrop) {
-        // MG-01 retained Crop Tree: a thin double gold ring (stronger when selected) and a compact C, above the crown.
-        const insetPx = nextInsetPx(2);
-        (isSelected ? cropRingsSelected : cropRingsSoft).push({ x: world.xM, y: yCropRing, z: sceneZ, r: markR, insetPx, shear: null });
-        symbol('crop', 'crop', 50);
-        mg.crop.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, groundY, topY, overheadY, ringY: yCropRing, ringRadiusM: markR, insetPx,
-          ringOpacity: isSelected ? CROP_RING_SELECTED_OPACITY : CROP_RING_SOFT_OPACITY, selected: isSelected });
-      }
-      // Designated Habitat Tree: a bright green double ring and a compact H, as a Crop Tree has its double gold ring and C.
-      // Suggestions carry no letter and one line only: solid amber for a Crop candidate, dashed green for a Habitat candidate
-      // (dashed like the Extend Treatment proposals). So a mark and a suggestion differ in shape, not only in colour.
-      if (item.isHabitat && isStandingLiving) {
-        const insetPx = nextInsetPx(2);
-        symbol('habitat', 'habitat', 50);
-        habitatRings.push({ x: world.xM, y: yCropRing, z: sceneZ, r: markR, insetPx, shear: null });
-        mg.habitat.push({ areaId: aid, treeId: item.treeId, overheadY: yCropRing, radiusM: markR, insetPx });
-      }
-      if (cropCandidateKeys.has(anchorKey) && isStandingLiving) {
-        const insetPx = nextInsetPx();
-        candidateCropHalos.push({ x: world.xM, y: overheadY - 0.01, z: sceneZ, r: markR, insetPx, shear: null });
-        mg.candidates.crop.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, overheadY, radiusM: markR, insetPx });
-      }
-      if (habitatCandidateKeys.has(anchorKey) && isStandingLiving) {
-        const insetPx = nextInsetPx();
-        candidateHabitatHalos.push({ x: world.xM, y: overheadY - 0.005, z: sceneZ, r: markR, insetPx, shear: null });
-        mg.candidates.habitat.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, overheadY, radiusM: markR, insetPx });
-      }
-      // MG-05 Work Plan state from the authoritative status / prune plan state only. Pending = dashed amber + clock,
-      // approved = solid pale blue + check; the badge word names the action. Executed work has no such status, so its
-      // badge disappears with the order (stump / retained tree are drawn from the authoritative state).
-      if (item.status === 'PendingFell') {
-        workRing(dashedRingsTop, yFellRing, MG_COLOURS.pendingAmber, 'fell', 'pending');
-        symbol('fell:pending', 'fell-pending', 70);
-      } else if (item.status === 'ApprovedFell') {
-        workRing(solidRingsTop, yFellRing, MG_COLOURS.approvedBlue, 'fell', 'approved');
-        symbol('fell:approved', 'fell-approved', 80);
-      } else if (isDraft && item.status === 'Living') {
-        // Local Fell draft (not in the Work Plan yet): dashed ring + "+ Fell".
-        workRing(dashedRingsTop, yFellRing + 0.005, MG_COLOURS.draftOrange, 'fell', 'draft');
-        symbol('fell:draft', 'fell-draft', 60);
-      }
-      if (item.prunePlanState === 'PendingPrune' && isStandingLiving) {
-        workRing(dashedRingsTop, yPruneRing, MG_COLOURS.pendingAmber, 'prune', 'pending');
-        symbol('prune:pending', 'prune-pending', 68);
-      } else if (item.prunePlanState === 'ApprovedPrune' && isStandingLiving) {
-        workRing(solidRingsTop, yPruneRing, MG_COLOURS.approvedBlue, 'prune', 'approved');
-        symbol('prune:approved', 'prune-approved', 78);
-      }
-      // MG-03 engine-listed competitor of the selected Crop Tree (same rack only).
-      if (competitorIds && aid === activeAreaId && competitorIds.has(item.treeId) && isStandingLiving) {
-        const state = item.status === 'ApprovedFell' ? 'approved' : item.status === 'PendingFell' ? 'pending' : isDraft ? 'draft' : 'competitor';
-        if (state === 'competitor') {
-          dottedRingsTop.push({ x: world.xM, y: yCompetitor, z: sceneZ, r: markR, insetPx: nextInsetPx(), colorHex: MG_COLOURS.neutral, shear: null });
-        }
-        // The connector ends on this competitor's overhead ring (its Fell ring once marked, else the dotted ring).
-        const endY = state === 'competitor' ? yCompetitor : yFellRing;
-        competitorPoints.set(item.treeId, { x: world.xM, zM: world.zM, y: endY, z: sceneZ, state, topY });
-        mg.competitors.push({ areaId: aid, treeId: item.treeId, state, topY, overheadY: endY, radiusM: state === 'competitor' ? markR : null });
-      }
-      if (competition && aid === activeAreaId && item.treeId === competition.targetTreeId) {
-        targetPoint = { x: world.xM, zM: world.zM, y: yCropRing, z: sceneZ, topY };
-      }
-      // Competitor badge anchor: the drawn top of this engine-listed competitor; state from the same authoritative inputs as
-      // the Competitors panel tick (draft) and the Work Plan rings (pending / approved).
-      if (badgeIds && aid === activeAreaId && badgeIds.has(item.treeId) && isStandingLiving) {
-        const state = item.status === 'ApprovedFell' ? 'approved' : item.status === 'PendingFell' ? 'pending' : isDraft ? 'draft' : 'competitor';
-        badgeAnchors.set(item.treeId, { x: world.xM, topY, z: sceneZ, state });
-      }
-      if (isSelected) {
-        // MG-04 inspected tree: white corner brackets framing the crown from above (a frame, not a ring, so it never reads as
-        // a work state). The frame just encloses the crown circle.
-        bracketsTop.push({ x: world.xM, y: yBrackets, z: sceneZ, r: markR, shear: null });
-        mg.brackets = { areaId: aid, treeId: item.treeId, kind: 'tree', xM: world.xM, zM: world.zM, halfSideM: markR, topY, overheadY: yBrackets };
-      }
-      // Overlay anchors (overlays/registry.js): the Extend Treatment preview, extraction rack preview and snag rings are drawn
-      // from these, inside whatever rings the tree already carries.
-      const anchor = { areaId: aid, treeId: item.treeId, key: anchorKey, xM: world.xM, zM: world.zM, x: world.xM, z: sceneZ, overheadY, markR,
-        insetPx: ringLines * RING_STEP_PX };
-      if (isStandingLiving) overlayAnchors.push(anchor);
-      else if (isSnag) overlaySnagAnchors.push(anchor);
+      staticTreeMeta.set(anchorKey, {
+        areaId: aid,
+        treeId: item.treeId,
+        xM: world.xM,
+        zM: world.zM,
+        sceneZ,
+        groundY,
+        topY,
+        overheadY: topY + OVERHEAD_CLEARANCE_M,
+        markR,
+        crownRadiusM,
+        isSnag,
+      });
     }
 
     // Fallen deadwood logs flat on the ground surface, with a few short broken branch stubs.
@@ -8100,12 +8066,10 @@ export function buildStandScene(frame, primitives) {
       });
       plantedById.set(pj.juvenileId, pj);
       juvenilePoints.push({ kind: 'planted', id: pj.juvenileId, xM: world.xM, zM: world.zM });
-      mg.planted += 1;
-      if (pj.isSelected) {
-        // MG-04 brackets also frame a selected planted sapling.
-        brackets.push({ x: world.xM, y: groundY + 0.12, z: sceneZFromWorldZ(world.zM), r: 0.75, shear: shearAt(world.xM, world.zM) });
-        mg.brackets = { areaId: aid, juvenileId: pj.juvenileId, kind: 'juvenile', xM: world.xM, zM: world.zM, halfSideM: 0.75 };
-      }
+      staticMg.planted += 1;
+      staticPlantedMeta.set(aid + '\u0000' + pj.juvenileId, {
+        areaId: aid, juvenileId: pj.juvenileId, xM: world.xM, zM: world.zM, groundY, shear: shearAt(world.xM, world.zM),
+      });
     }
     // Natural local-seed recruits are genuine Core individuals: drawn at their authoritative position and height, never hidden.
     for (const r of [...(area.pineRecruits || []).map((x) => ({ ...x, speciesId: 'scots-pine' })), ...(area.nativeRecruits || [])]) {
@@ -8136,7 +8100,7 @@ export function buildStandScene(frame, primitives) {
           colorHex: styleForSpecies(r.speciesId).crownHex });
       }
       juvenilePoints.push({ kind: 'recruit', id: r.recruitId, xM: world.xM, zM: world.zM });
-      mg.recruits += 1;
+      staticMg.recruits += 1;
     }
 
     // MG-10 tree shelters: position and active/expired state exactly as supplied (isEffective). Expiry is never computed
@@ -8171,7 +8135,7 @@ export function buildStandScene(frame, primitives) {
           // Existing expired-state cues kept: the dark ground X and the screen-facing "X Expired" symbol.
           const xR = Math.max(0.6, coneBase * 2.2);
           xMarks.push({ x: world.xM, y: groundY + 0.05, z: sz, r: xR, shear: shearAt(world.xM, world.zM) });
-          billboards.push({ tile: 'shelter:expired', kind: 'shelter-expired', priority: 60, areaId: aid, treeId: null, shelterId: sh.shelterId,
+          staticBillboards.push({ tile: 'shelter:expired', kind: 'shelter-expired', priority: 60, areaId: aid, treeId: null, shelterId: sh.shelterId,
             anchorKey: aid + '\u0000shelter:' + (sh.shelterId || hv), x: world.xM, y: groundY + 0.15, z: sz, footprintM: xR });
         }
       } else if (effective) {
@@ -8199,10 +8163,10 @@ export function buildStandScene(frame, primitives) {
         stakes.push({ x: stakeX, y: sampleY(stakeX, stakeWorldZ), z: sceneZFromWorldZ(stakeWorldZ), r: 0.022, h: SHELTER_TUBE_HEIGHT_M, tilt: 0.35, yaw: yaw + Math.PI / 2 });
         const xR = Math.max(0.6, coneBase * 2.2);
         xMarks.push({ x: world.xM, y: groundY + 0.05, z: sz, r: xR, shear: shearAt(world.xM, world.zM) });
-        billboards.push({ tile: 'shelter:expired', kind: 'shelter-expired', priority: 60, areaId: aid, treeId: null, shelterId: sh.shelterId,
+        staticBillboards.push({ tile: 'shelter:expired', kind: 'shelter-expired', priority: 60, areaId: aid, treeId: null, shelterId: sh.shelterId,
           anchorKey: aid + '\u0000shelter:' + (sh.shelterId || hv), x: world.xM, y: groundY + 0.15, z: sz, footprintM: xR });
       }
-      mg.shelters.push({ shelterId: sh.shelterId, juvenileId: sh.juvenileId, effective, expiryYear: sh.expiryYear, xM: world.xM, zM: world.zM,
+      staticMg.shelters.push({ shelterId: sh.shelterId, juvenileId: sh.juvenileId, effective, expiryYear: sh.expiryYear, xM: world.xM, zM: world.zM,
         groundY, saplingHeightM: pj && Number.isFinite(pj.heightM) ? pj.heightM : null, symbol: effective ? null : 'shelter:expired' });
     }
 
@@ -8215,7 +8179,7 @@ export function buildStandScene(frame, primitives) {
       const sz = sceneZFromWorldZ(world.zM);
       soilDisks.push({ x: world.xM, y: groundY + 0.045, z: sz, r: p.radiusM, shear: shearAt(world.xM, world.zM) });
       soilRims.push({ x: world.xM, y: groundY + 0.05, z: sz, r: p.radiusM, shear: shearAt(world.xM, world.zM) });
-      mg.spot.patches.push({ areaId: aid, patchId: p.patchId, xM: world.xM, zM: world.zM, radiusM: p.radiusM });
+      staticMg.spot.patches.push({ areaId: aid, patchId: p.patchId, xM: world.xM, zM: world.zM, radiusM: p.radiusM });
     }
     for (const o of (area.spotOrders || [])) {
       if (!Number.isFinite(o.u) || !Number.isFinite(o.v)) continue;
@@ -8223,18 +8187,18 @@ export function buildStandScene(frame, primitives) {
       const groundY = sampleY(world.xM, world.zM);
       const r = frame.spotPreviewRadiusM;
       const rec = { x: world.xM, y: groundY + 0.06, z: sceneZFromWorldZ(world.zM), r, shear: shearAt(world.xM, world.zM) };
-      if (o.stateTag === 'Approved') solidRings.push({ ...rec, colorHex: MG_COLOURS.approvedBlue });
-      else if (o.stateTag === 'Pending') dashedRings.push({ ...rec, colorHex: MG_COLOURS.pendingAmber });
+      if (o.stateTag === 'Approved') staticSpotSolidRings.push({ ...rec, colorHex: MG_COLOURS.approvedBlue });
+      else if (o.stateTag === 'Pending') staticSpotDashedRings.push({ ...rec, colorHex: MG_COLOURS.pendingAmber });
       else continue;
-      mg.spot.orders.push({ areaId: aid, orderId: o.orderId, state: o.stateTag, xM: world.xM, zM: world.zM, radiusM: r });
+      staticMg.spot.orders.push({ areaId: aid, orderId: o.orderId, state: o.stateTag, xM: world.xM, zM: world.zM, radiusM: r });
     }
     // Presentation check only (no ecology): a genuine juvenile inside an executed Spot Clear patch is drawn as it is and
     // listed here so a contradicting payload is reported, never concealed.
-    for (const p of mg.spot.patches) {
+    for (const p of staticMg.spot.patches) {
       if (p.areaId !== aid) continue;
       for (const j of juvenilePoints) {
         const d = Math.hypot(j.xM - p.xM, j.zM - p.zM);
-        if (d < p.radiusM) mg.spot.seedlingConflicts.push({ areaId: aid, patchId: p.patchId, juvenileKind: j.kind, juvenileId: j.id, distanceM: Number(d.toFixed(4)) });
+        if (d < p.radiusM) staticMg.spot.seedlingConflicts.push({ areaId: aid, patchId: p.patchId, juvenileKind: j.kind, juvenileId: j.id, distanceM: Number(d.toFixed(4)) });
       }
     }
 
@@ -8338,92 +8302,11 @@ export function buildStandScene(frame, primitives) {
       }
     }
 
-    // MG-07 upright 5 m / 10 m scale along the ACTIVE rack's west edge (its polygon's minimum engine x), as on the 2D ruler:
-    // a tick every 5 m of engine z, a longer tick and a label every 10 m, labelled in engine world metres.
-    if (aid === activeAreaId && Array.isArray(area.polygon) && area.polygon.length >= 3) {
+    // MG-07 upright 5 m / 10 m scale along the ACTIVE rack's west edge: store per-area polygon bounds + sampler so
+    // updateOverlay can redraw the active rack ruler in place when rack focus switches.
+    if (Array.isArray(area.polygon) && area.polygon.length >= 3) {
       const xs = area.polygon.map((p) => p.xm), zs = area.polygon.map((p) => p.zm);
-      const edgeX = Math.min(...xs), minPZ = Math.min(...zs), maxPZ = Math.max(...zs);
-      const majors = [];
-      let ticks = 0;
-      for (let zM = Math.ceil(minPZ / RULER_STEP_M - 1e-9) * RULER_STEP_M; zM <= maxPZ + 1e-6; zM += RULER_STEP_M) {
-        const major = Math.abs(Math.round(zM)) % 10 === 0;
-        const len = major ? 1.5 : 0.75;
-        const sz = sceneZFromWorldZ(zM);
-        rulerPts.push(edgeX, sampleY(edgeX, zM) + 0.05, sz, edgeX - len, sampleY(edgeX - len, zM) + 0.05, sz);
-        ticks += 1;
-        if (major) {
-          const lx = edgeX - 3.2;
-          billboards.push({ tile: 'ruler:' + Math.round(zM) + ' m', kind: 'ruler', fixed: true, priority: 200, areaId: aid, treeId: null,
-            anchorKey: 'ruler:' + aid + ':' + zM, x: lx, y: sampleY(lx, zM) + 0.05, z: sz, footprintM: 0 });
-          majors.push(Math.round(zM));
-        }
-      }
-      mg.ruler = { areaId: aid, edgeXM: edgeX, minZM: minPZ, maxZM: maxPZ, ticks, majorLabelsM: majors };
-    }
-  }
-
-  // Provisional Plant / Spot Clear placement previews at the frame's preview radius (~0.564 m): Plant dashed, Spot Clear
-  // dotted, both preview blue (distinct from pending dashed amber and approved solid blue).
-  for (const [draft, kind] of [[frame && frame.plantDraft, 'plant'], [frame && frame.spotDraft, 'spot']]) {
-    if (!draft || !draft.areaId) continue;
-    const area = areas.find((a) => a.areaId === draft.areaId);
-    if (!area) continue;
-    const world = worldXZFromMap(area, draft.u, draft.v);
-    const sampler = areaSamplers.get(area.areaId);
-    const groundY = sampler ? sampler.sampleY(world.xM, world.zM) : DEFAULT_ELEVATION_M;
-    const rec = { x: world.xM, y: groundY + 0.12, z: sceneZFromWorldZ(world.zM), r: frame.spotPreviewRadiusM || 0.564,
-      colorHex: MG_COLOURS.previewBlue,
-      shear: sampler && sampler.normalAt ? groundShearOf({ normal: sampler.normalAt(world.xM, world.zM) }) : areaShears.get(area.areaId) };
-    if (kind === 'spot') {
-      dottedRings.push(rec);
-      mg.spot.draft = { areaId: area.areaId, xM: world.xM, zM: world.zM, radiusM: rec.r };
-    } else {
-      dashedRings.push(rec);
-    }
-  }
-
-  // MG-02 (the dashed 10 m spacing ring and its centre stem above the selected Crop Tree) was removed from the stand view in
-  // Wave 2 (2026-12-11, owner): the outer dashed ring round trees cluttered the candidate rings. mg.spacingRing stays null.
-
-  // MG-03 canopy-height connector arcs from the selected Crop Tree's overhead ring to each engine-listed competitor's
-  // overhead ring. Along the way the arc rises over every standing living crown it passes above (any tree whose crown
-  // radius covers the sample point must be cleared by OVERHEAD_CLEARANCE_M at its apex): presentation geometry only.
-  const linkPts = { competitor: [], marked: [], approved: [] };
-  if (targetPoint && competition) {
-    const needAt = (xM, zM) => {
-      let need = -Infinity;
-      for (const t of livingTops) {
-        if (Math.hypot(t.xM - xM, t.zM - zM) <= t.crownRadiusM && t.topY + OVERHEAD_CLEARANCE_M > need) need = t.topY + OVERHEAD_CLEARANCE_M;
-      }
-      return need;
-    };
-    for (const entry of (competition.topFive || [])) {
-      const c = competitorPoints.get(entry.treeId);
-      if (!c) continue;
-      const bucket = c.state === 'approved' ? 'approved' : c.state === 'competitor' ? 'competitor' : 'marked';
-      const n = LINK_ARC_SAMPLES;
-      const ts = [], bases = [], needs = [];
-      for (let i = 0; i <= n; i++) {
-        const t = i / n;
-        ts.push(t);
-        bases.push(targetPoint.y + (c.y - targetPoint.y) * t);
-        needs.push(needAt(targetPoint.x + (c.x - targetPoint.x) * t, targetPoint.zM + (c.zM - targetPoint.zM) * t));
-      }
-      // Bounded arch over the local crown envelope: the upper concave hull of the endpoints and every interior sample's
-      // height floor (the crown it passes over + clearance, or the straight ring-to-ring line), plus a small sin(pi t) rise.
-      // The hull never exceeds its highest point, so apexY <= max(y0, y1, highest local need) + LINK_ARC_RISE_M (no spires).
-      const floors = ts.map((t, i) => (i === 0 ? targetPoint.y : i === n ? c.y : Math.max(bases[i], needs[i])));
-      const hull = upperConcaveHull(ts, floors);
-      const ys = ts.map((t, i) => (i === 0 ? targetPoint.y : i === n ? c.y : hull[i] + LINK_ARC_RISE_M * Math.sin(Math.PI * t)));
-      let minClearance = Infinity;
-      for (let i = 1; i < n; i++) if (Number.isFinite(needs[i])) minClearance = Math.min(minClearance, ys[i] - needs[i] + OVERHEAD_CLEARANCE_M);
-      for (let i = 0; i < n; i++) {
-        const xa = targetPoint.x + (c.x - targetPoint.x) * ts[i], za = targetPoint.z + (c.z - targetPoint.z) * ts[i];
-        const xb = targetPoint.x + (c.x - targetPoint.x) * ts[i + 1], zb = targetPoint.z + (c.z - targetPoint.z) * ts[i + 1];
-        linkPts[bucket].push(xa, ys[i], za, xb, ys[i + 1], zb);
-      }
-      mg.competitorLinks.push({ areaId: activeAreaId, targetTreeId: competition.targetTreeId, treeId: entry.treeId, state: c.state,
-        y0: targetPoint.y, y1: c.y, apexY: Math.max(...ys), minCrownClearanceM: Number.isFinite(minClearance) ? minClearance : null, samples: n + 1 });
+      staticAreaRulers.set(aid, { edgeX: Math.min(...xs), minPZ: Math.min(...zs), maxPZ: Math.max(...zs), sampleY });
     }
   }
 
@@ -8476,6 +8359,7 @@ export function buildStandScene(frame, primitives) {
     }, lookup);
     addTreeBatch(mesh, lookup, 'trunk:' + key, { cast: !proxyTag, receive: !proxyTag });
     if (proxyTag) markProxy(mesh);
+    else if (mesh) proceduralColorBatches.push({ kind: 'trunk', mesh, records });
   }
 
   for (const [key, records] of crownGroups) {
@@ -8488,6 +8372,7 @@ export function buildStandScene(frame, primitives) {
     }, lookup);
     addTreeBatch(mesh, lookup, 'crown:' + key, { cast: !proxyTag, receive: !proxyTag });
     if (proxyTag) markProxy(mesh);
+    else if (mesh) proceduralColorBatches.push({ kind: 'crown', mesh, records });
   }
 
   // Asset deadwood: one InstancedMesh per species and primitive (bark / cut end); stumps and snags are solid geometry
@@ -8519,6 +8404,7 @@ export function buildStandScene(frame, primitives) {
         else addMesh(mesh, name, { cast: true, receive: true });
         mesh.userData.role = 'asset';
         meshCatalog[meshCatalog.length - 1].role = 'asset';
+        if (kind === 'snag') assetSnagMeshes.push({ mesh, list });
       }
     }
   };
@@ -8586,10 +8472,12 @@ export function buildStandScene(frame, primitives) {
   if (assetLayer) for (const mesh of assetLayer.pickMeshes) pickableTreeMeshes.push(mesh);
 
   const snagLookup = [];
-  addTreeBatch(makeInstanced(primitives.geometries.unitSnag, primitives.materials.snag, snags, (r, m) => {
+  const snagMesh = makeInstanced(primitives.geometries.unitSnag, primitives.materials.snag, snags, (r, m) => {
     scale.set(r.d, r.h, r.d);
     uprightYaw(r, m);
-  }, snagLookup), snagLookup, 'snag', { cast: true, receive: true });
+  }, snagLookup);
+  addTreeBatch(snagMesh, snagLookup, 'snag', { cast: true, receive: true });
+  if (snagMesh) proceduralColorBatches.push({ kind: 'snag', mesh: snagMesh, records: snags });
 
   const stumpLookup = [];
   addTreeBatch(makeInstanced(primitives.geometries.unitStumpBody, primitives.materials.stumpBody, stumpBodies, (r, m) => {
@@ -8646,43 +8534,37 @@ export function buildStandScene(frame, primitives) {
     m.compose(pos, r.quat, scale);
   }), 'contact-shadow', null);
 
-  // 4. Management graphics meshes (MG-01..MG-10). Ground layers are drawn in a fixed order above the floor (render order
-  // 1..9, all depth-tested, no depth writes), then shelters. The canopy-height layers (tree-level rings, brackets, the 10 m
-  // ring, its stem and the competitor arcs) follow at render order 30..36, also depth-tested without depth writes (so
-  // terrain and nearer crowns hide them), then the billboard symbols
-  // (40). Every management object is excluded from raycasting, so a click through a mark still reaches the tree or ground
-  // beneath (picking itself only ever tests the tree and ground meshes).
-  const overheadObjects = [];
+  // 4. Static ground management graphics meshes (MG-08, MG-09, MG-10). Dynamic selection/mark/overlay meshes
+  // (rings, halos, links, brackets, ruler, drafts, billboards, competitor badges) are built in applyOverlayState
+  // so select/mark clicks update them in place with 0 full rebuilds and 0 shadow passes.
   const noRaycast = () => {};
-  const markOverhead = (obj) => {
-    if (!obj) return obj;
-    obj.raycast = noRaycast;
-    obj.userData = { ...(obj.userData || {}), role: 'management-overhead' };
-    overheadObjects.push(obj);
-    const entry = meshCatalog[meshCatalog.length - 1];
-    if (entry && entry.name === obj.name) entry.role = 'management-overhead';
-    return obj;
-  };
   const groundMarker = (r, m) => composeGroundMarker(m, r.x, r.y, r.z, r.r, r.shear, r.insetPx);
-  const addGround = (geometry, material, records, name, renderOrder) => {
+  const addGroundTo = (geometry, material, records, name, renderOrder, trackList) => {
     const mesh = addMesh(makeInstanced(geometry, material, records, groundMarker), name, null);
     if (mesh) {
       mesh.renderOrder = renderOrder;
       mesh.raycast = noRaycast;
+      if (trackList) trackList.push(mesh);
     }
     return mesh;
   };
-  const addOverhead = (geometry, material, records, name, renderOrder) => markOverhead(addGround(geometry, material, records, name, renderOrder));
-  const addDraped = (out, material, name, renderOrder) => {
-    const mesh = drapedMesh(out, material, name, renderOrder, dynamicGeometries);
-    if (mesh) addMesh(mesh, name, null);
+  const addGround = (geometry, material, records, name, renderOrder) =>
+    addGroundTo(geometry, material, records, name, renderOrder, null);
+  const addDrapedTo = (out, material, name, renderOrder, geoList, trackList) => {
+    const mesh = drapedMesh(out, material, name, renderOrder, geoList);
+    if (mesh) {
+      addMesh(mesh, name, null);
+      if (trackList) trackList.push(mesh);
+    }
     return mesh;
   };
-  const addLines = (pts, material, name, renderOrder, dashed) => {
+  const addDraped = (out, material, name, renderOrder) =>
+    addDrapedTo(out, material, name, renderOrder, dynamicGeometries, null);
+  const addLinesTo = (pts, material, name, renderOrder, dashed, geoList, trackList) => {
     if (pts.length < 6) return null; // the material is the mount's (or this build's own), released elsewhere
     const geo = new BufferGeometry();
     geo.setAttribute('position', new Float32BufferAttribute(pts, 3));
-    dynamicGeometries.push(geo);
+    geoList.push(geo);
     const lines = new LineSegments(geo, material);
     if (dashed) lines.computeLineDistances();
     lines.name = name;
@@ -8691,8 +8573,11 @@ export function buildStandScene(frame, primitives) {
     lines.raycast = noRaycast;
     rootGroup.add(lines);
     meshCatalog.push({ name, count: pts.length / 6, material: material.name || null, role: 'management' });
+    if (trackList) trackList.push(lines);
     return lines;
   };
+  const addLines = (pts, material, name, renderOrder, dashed) =>
+    addLinesTo(pts, material, name, renderOrder, dashed, dynamicGeometries, null);
   const lineMat = (hex, opacity, dashed, name) => sceneMaterial(`line:${name}:${hex}:${opacity}:${dashed ? 'dashed' : 'solid'}`, () => {
     const m = dashed
       ? new LineDashedMaterial({ color: hex, transparent: true, opacity, depthWrite: false, dashSize: 0.45, gapSize: 0.3 })
@@ -8709,64 +8594,7 @@ export function buildStandScene(frame, primitives) {
   addLines(clearApprovedPts, lineMat(MG_COLOURS.approvedBlue, 0.95, false, 'mg-clear-approved'), 'mg-clear-cell-approved', 3, false);
   addGround(primitives.geometries.unitSoilDisk, primitives.materials.soilDisk, soilDisks, 'mg-spot-soil', 4);
   addGround(primitives.geometries.unitRing, primitives.materials.soilRim, soilRims, 'mg-spot-rim', 5);
-  // Ground rings that stay on the forest floor: Spot Clear orders and the Plant / Spot Clear placement previews.
-  addGround(primitives.geometries.unitRing, primitives.materials.markerSolid, solidRings, 'marker-solid', 7);
-  addGround(primitives.geometries.unitDashedRing, primitives.materials.markerDashed, dashedRings, 'marker-dashed', 7);
-  addGround(primitives.geometries.unitDottedRing, primitives.materials.markerDotted, dottedRings, 'mg-marker-dotted', 7);
-  addLines(rulerPts, lineMat(0xe3ebf1, 0.8, false, 'mg-ruler'), 'mg-ruler-ticks', 8, false);
-  addGround(primitives.geometries.unitBrackets, primitives.materials.brackets, brackets, 'mg-brackets', 9); // selected sapling
   addGround(primitives.geometries.unitX, primitives.materials.xMark, xMarks, 'mg-shelter-expired-x', 9);
-
-  // Canopy-height layers.
-  // Candidate rings keep their historical layer names ('...-halo') so diagnostics and drivers still find them.
-  addOverhead(primitives.geometries.unitDashedRing, primitives.materials.candidateHabitatHaloTop, candidateHabitatHalos, 'mg-candidate-habitat-halo', 31);
-  addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.candidateCropHaloTop, candidateCropHalos, 'mg-candidate-crop-halo', 31);
-  // Overlay plug-ins (overlays/registry.js), in registry order: the Extend Treatment preview draws one instanced batch per kind on
-  // the shared ring geometry and the three shared materials (overlays/extend-treatment-overlay.js).
-  // Overlay helper (Scenario 2 extraction racks): flat-coloured rectangles in engine metres draped on the stand floor, split
-  // into 2 m pieces that follow each rack's authoritative ground. rects: [{ x0, x1, z0, z1, rgba: [r, g, b, a], liftM }]. One
-  // non-pickable mesh per call on the mount's shared vertex-colour material. The rectangles are the caller's; nothing is derived.
-  const addDrapedRects = (rects, name, renderOrder) => {
-    const out = { positions: [], colors: [], uvs: [] };
-    for (const r of Array.isArray(rects) ? rects : []) {
-      if (![r.x0, r.x1, r.z0, r.z1, r.liftM].every(Number.isFinite) || !(r.x1 > r.x0) || !(r.z1 > r.z0)) continue;
-      for (const piece of rectPieces(r.x0, r.x1, r.z0, r.z1, 2)) {
-        const cx = (piece[0].xm + piece[2].xm) / 2, cz = (piece[0].zm + piece[2].zm) / 2;
-        const home = areas.find((a) => Array.isArray(a.polygon) && a.polygon.length >= 3 && pointInPolygonXZ(cx, cz, a.polygon));
-        const sampler = home ? areaSamplers.get(home.areaId) : null;
-        pushDrapedPolygon(out, piece, sampler ? sampler.sampleY : () => DEFAULT_ELEVATION_M, r.liftM, r.rgba, 0);
-      }
-    }
-    const mesh = addDraped(out, primitives.materials.moisture, name, renderOrder);
-    if (mesh) mesh.raycast = noRaycast;
-    return mesh;
-  };
-  // The world-metre bounds of a built draped mesh, read back from its own vertex positions (x is world x; scene z converts
-  // back to world z). Overlays report what was actually drawn with it, never the rectangle they asked for.
-  const drapedBoundsM = (mesh) => {
-    const pos = mesh && mesh.geometry && typeof mesh.geometry.getAttribute === 'function' ? mesh.geometry.getAttribute('position') : null;
-    if (!pos || pos.count === 0) return null;
-    let westXM = Infinity, eastXM = -Infinity, southZM = Infinity, northZM = -Infinity;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), z = worldZFromSceneZ(pos.getZ(i));
-      if (x < westXM) westXM = x;
-      if (x > eastXM) eastXM = x;
-      if (z < southZM) southZM = z;
-      if (z > northZM) northZM = z;
-    }
-    return { westXM, eastXM, southZM, northZM };
-  };
-  overlays.sync({ frame, primitives, anchors: overlayAnchors, snagAnchors: overlaySnagAnchors, addOverhead, addDrapedRects, drapedBoundsM, management: mg });
-  addOverhead(primitives.geometries.unitCropRing, primitives.materials.habitatRingTop, habitatRings, 'mg-habitat-ring', 32);
-  addOverhead(primitives.geometries.unitCropRing, primitives.materials.cropRingSoftTop, cropRingsSoft, 'mg-crop-ring-soft', 32);
-  addOverhead(primitives.geometries.unitCropRing, primitives.materials.cropRingSelectedTop, cropRingsSelected, 'mg-crop-ring-selected', 32);
-  addOverhead(primitives.geometries.unitDottedRing, primitives.materials.markerDottedTop, dottedRingsTop, 'mg-overhead-marker-dotted', 33);
-  addOverhead(primitives.geometries.unitRing, primitives.materials.markerSolidTop, solidRingsTop, 'mg-overhead-marker-solid', 34);
-  addOverhead(primitives.geometries.unitDashedRing, primitives.materials.markerDashedTop, dashedRingsTop, 'mg-overhead-marker-dashed', 34);
-  markOverhead(addLines(linkPts.competitor, lineMat(MG_COLOURS.neutral, 0.9, false, 'mg-link-competitor'), 'mg-link-competitor', 35, false));
-  markOverhead(addLines(linkPts.marked, lineMat(MG_COLOURS.pendingAmber, 0.95, true, 'mg-link-marked'), 'mg-link-marked', 35, true));
-  markOverhead(addLines(linkPts.approved, lineMat(MG_COLOURS.approvedBlue, 0.95, false, 'mg-link-approved'), 'mg-link-approved', 35, false));
-  addOverhead(primitives.geometries.unitBrackets, primitives.materials.bracketsTop, bracketsTop, 'mg-overhead-brackets', 36);
 
   const uprightTilted = (r, m) => {
     pos.set(r.x, r.y, r.z);
@@ -9066,21 +8894,546 @@ export function buildStandScene(frame, primitives) {
     terrainDiag.stemBaseMaxGapM = Number(terrainDiag.stemBaseMaxGapM.toFixed(4));
   }
 
-  const billboardLayer = createBillboardLayer(billboards, occluders, primitives, rootGroup, meshCatalog, dynamicGeometries);
-  // Ranked competitor badges 1-5 above the competing neighbours' crowns (never picked; disposed with this build).
-  // primitives.badgeCanvasFactory is an optional canvas source (Node tests); the browser uses document.createElement.
-  const competitorBadges = badgeCompetition
-    ? createCompetitorBadgeLayer(competitorBadgeRecords(badgeCompetition, badgeAnchors), {
-      createCanvas: primitives && primitives.badgeCanvasFactory,
-      material: (primitives && primitives.competitorBadgeMaterial) || null, // the mount's (F-08); the layer owns one otherwise
-    })
-    : null;
-  if (competitorBadges && competitorBadges.mesh) {
-    rootGroup.add(competitorBadges.mesh);
-    meshCatalog.push({ name: competitorBadges.mesh.name, count: competitorBadges.records.length, material: competitorBadges.mesh.material.name, role: 'management' });
+  // Dynamic management overlay builder (P2-B.1): runs once on initial build and in place on select/mark/focus updates,
+  // leaving all structural forest/ground/shadow meshes untouched.
+  const staticCatalogCount = meshCatalog.length;
+  const overlayObjects = [];
+  let overlayGeometries = [];
+  let overheadObjects = [];
+  let billboardLayer = null;
+  let competitorBadges = null;
+  let countsSnapshot = null;
+  let meshesSnapshot = null;
+  let overheadSnapshot = null;
+  let competitorBadgesSnapshot = null;
+  let lastOverlayAreaId = activeAreaId;
+
+  const bySpecies = {};
+  for (const s of speciesSummary.values()) bySpecies[s.speciesId] = s.standing;
+  const staticCounts = {
+    living: livingCount,
+    conifers: coniferCount,
+    broadleaves: broadleafCount,
+    snags: snags.length + assetSnags.length + wsSnags.length,
+    stumps: stumpBodies.length + assetStumps.length + wsStumps.length,
+    fallenLogs: logs.length + assetLogs.length + wsLogs.length,
+    workshopStumps: wsStumps.length,
+    brashMats: wsBrash.length,
+    workshopSnags: wsSnags.length,
+    workshopLogs: wsLogs.length,
+    workshopSaplings: wsSaplings.length,
+    seedlingClusters: wsSeedlings.length,
+    workshopShelters: wsShelters.length,
+    undergrowthPatches: wsUndergrowth.length,
+    deadwoodBranches: branches.length,
+    assetTrees: assetTrees.length,
+    assetStumps: assetStumps.length,
+    assetSnags: assetSnags.length,
+    assetLogs: assetLogs.length,
+    deadwoodPending: stumpProxies.length + snagProxies.length + hiddenLogs,
+    saplings: saplings.length + wsSaplings.length + wsSeedlings.length,
+    collars: collars.length,
+    shelters: shelterTubes.length + brokenTubes.length + wsShelters.length,
+    spotPatches: soilDisks.length,
+    contactShadows: contactShadows.length,
+    groundAreas: pickableGroundMeshes.length,
+    bySpecies: Object.freeze(bySpecies),
+  };
+
+  // The world-metre bounds of a built draped mesh, read back from its own vertex positions (x is world x; scene z converts
+  // back to world z). Overlays report what was actually drawn with it, never the rectangle they asked for.
+  const drapedBoundsM = (mesh) => {
+    const posAttr = mesh && mesh.geometry && typeof mesh.geometry.getAttribute === 'function' ? mesh.geometry.getAttribute('position') : null;
+    if (!posAttr || posAttr.count === 0) return null;
+    let westXM = Infinity, eastXM = -Infinity, southZM = Infinity, northZM = -Infinity;
+    for (let i = 0; i < posAttr.count; i++) {
+      const x = posAttr.getX(i), z = worldZFromSceneZ(posAttr.getZ(i));
+      if (x < westXM) westXM = x;
+      if (x > eastXM) eastXM = x;
+      if (z < southZM) southZM = z;
+      if (z > northZM) northZM = z;
+    }
+    return { westXM, eastXM, southZM, northZM };
+  };
+
+  function clearDynamicOverlay() {
+    overlays.clear();
+    if (competitorBadges) {
+      if (competitorBadges.mesh) rootGroup.remove(competitorBadges.mesh);
+      competitorBadges.dispose();
+      competitorBadges = null;
+    }
+    for (const obj of overlayObjects) {
+      if (obj.parent === rootGroup) rootGroup.remove(obj);
+      if (obj.isInstancedMesh && typeof obj.dispose === 'function') obj.dispose();
+    }
+    overlayObjects.length = 0;
+    for (const g of overlayGeometries) g.dispose();
+    overlayGeometries = [];
+    meshCatalog.length = staticCatalogCount;
+    overheadObjects = [];
+    billboardLayer = null;
   }
-  mg.competitorBadges = competitorBadges ? competitorBadges.records.map((r) => ({ rank: r.rank, treeId: r.treeId, targetTreeId: r.targetTreeId, state: r.state,
-    y: Number(r.y.toFixed(3)), topY: Number(r.topY.toFixed(3)) })) : [];
+
+  function applyOverlayState(nextFrame, isInitial) {
+    if (!isInitial) clearDynamicOverlay();
+
+    const nextAreas = nextFrame && Array.isArray(nextFrame.visibleAreas) && nextFrame.visibleAreas.length > 0
+      ? nextFrame.visibleAreas
+      : (nextFrame && nextFrame.activeArea ? [nextFrame.activeArea] : areas);
+    const nextActiveAreaId = nextFrame ? nextFrame.areaId : null;
+    const nextSel = nextFrame && nextFrame.selection ? nextFrame.selection : null;
+    const nextDraftSet = new Set(nextFrame && Array.isArray(nextFrame.draftIds) ? nextFrame.draftIds : []);
+    const nextFocusIds = nextFrame && nextFrame.competition
+      ? new Set([nextFrame.competition.targetTreeId, ...(nextFrame.competition.topFive || []).map((n) => n.treeId)])
+      : null;
+    const nextCompShadeIds = nextFrame && nextFrame.competition
+      ? new Set((nextFrame.competition.topFive || []).map((n) => n.treeId))
+      : null;
+
+    // Swap focused / neighbour rack materials in place when rack focus changes among already-loaded racks.
+    if (!isInitial && nextActiveAreaId !== lastOverlayAreaId) {
+      for (const [aid, ft] of areaFocusTargets) {
+        const isFocused = aid === nextActiveAreaId;
+        if (ft.groundMesh) {
+          ft.groundMesh.material = sceneMaterial(`ground:${isFocused ? 'focused' : 'neighbour'}:${textureKey(ft.groundMap)}`, () => {
+            const m = new MeshLambertMaterial({
+              color: isFocused ? 0xffffff : 0xa9b0a6,
+              map: ft.groundMap,
+              vertexColors: true,
+              side: DoubleSide,
+            });
+            if (!ft.groundMap) m.color.multiply(new Color(0x4a5a34));
+            return m;
+          });
+        }
+        if (ft.skinMesh) {
+          ft.skinMesh.material = sceneMaterial(`ground-relief:${isFocused ? 'focused' : 'neighbour'}:${textureKey(ft.groundMap)}:${textureKey(ft.skinMossTexture)}`,
+            () => groundSkinMaterial(ft.groundMap, ft.skinMossTexture, isFocused));
+        }
+        if (ft.borderLine) {
+          ft.borderLine.material = sceneMaterial(isFocused ? 'rack-border:focused' : 'rack-border:neighbour', () => {
+            const m = new LineBasicMaterial({ color: isFocused ? 0xe6eef4 : 0xa9bccb, transparent: true, opacity: isFocused ? 0.7 : 0.38, depthTest: true, depthWrite: false });
+            m.name = isFocused ? 'mg-rack-border-active' : 'mg-rack-border';
+            return m;
+          });
+        }
+      }
+    }
+    lastOverlayAreaId = nextActiveAreaId;
+
+    // MG-03 competition gate: links and badges appear only for the selected Crop Tree in the active rack in Select Tree mode.
+    let nextComp = null;
+    if (nextFrame && nextFrame.competition && nextFrame.mapMode === 'tree' && nextSel && nextSel.kind === 'tree' &&
+      nextSel.areaId === nextActiveAreaId && nextFrame.competition.targetTreeId === nextSel.id) {
+      const activeFrameArea = nextAreas.find((a) => a.areaId === nextActiveAreaId);
+      const target = activeFrameArea ? (activeFrameArea.items || []).find((it) => it.treeId === nextSel.id) : null;
+      if (target && target.isCrop) nextComp = nextFrame.competition;
+    }
+    const nextCompIds = nextComp ? new Set((nextComp.topFive || []).map((entry) => entry.treeId)) : null;
+
+    const haloKeyOf = (c) => c.areaId + '\u0000' + c.treeId;
+    const nextCropCandKeys = new Set((nextFrame && nextFrame.candidateHalos ? nextFrame.candidateHalos.crop : []).map(haloKeyOf));
+    const nextHabCandKeys = new Set((nextFrame && nextFrame.candidateHalos ? nextFrame.candidateHalos.habitat : []).map(haloKeyOf));
+
+    const nextItemsByKey = new Map();
+    for (const area of nextAreas) {
+      for (const item of (area.items || [])) {
+        nextItemsByKey.set(area.areaId + '\u0000' + item.treeId, item);
+      }
+    }
+
+    const selectionShade = {
+      focal: null, competitors: [], dimmedOthers: 0,
+      focalShade: SELECTION_FOCAL_SHADE, competitorShade: SELECTION_COMPETITOR_SHADE,
+      competitorWarmth: SELECTION_COMPETITOR_WARMTH, otherDim: SELECTION_OTHER_DIM,
+    };
+
+    // Update living tree and snag instance colors in place (on initial build we still populate selectionShade diagnostics).
+    const shadeColor = new Color();
+    for (const area of nextAreas) {
+      const aid = area.areaId;
+      for (const item of (area.items || [])) {
+        if (item.status === 'Felled' || item.status === 'NaturalDead') continue;
+        const isSel = Boolean(nextSel && nextSel.kind === 'tree' && nextSel.areaId === aid && nextSel.id === item.treeId);
+        const dim = nextFocusIds && aid === nextActiveAreaId && !nextFocusIds.has(item.treeId) ? SELECTION_OTHER_DIM : 1.0;
+        const shadeTier = isSel ? 'focal'
+          : nextCompShadeIds && aid === nextActiveAreaId && nextCompShadeIds.has(item.treeId) ? 'competitor' : 'other';
+        const crownShade = shadeTier === 'focal' ? SELECTION_FOCAL_SHADE : shadeTier === 'competitor' ? SELECTION_COMPETITOR_SHADE : dim;
+        if (shadeTier === 'focal' || shadeTier === 'competitor') {
+          const spStyle = styleForSpecies(item.speciesId);
+          const sid = canonicalSpeciesId(item.speciesId);
+          const isSitka = sid === STYLE_SITKA.speciesId;
+          const vh = visualHash(item.treeId !== undefined && item.treeId !== null ? item.treeId : `${aid}:${item.xM}:${item.zM}`);
+          const variation = isSitka || usesAssets(sid) ? crownDisplayVariation(item.treeId) : null;
+          const jitter = 0.92 + ((vh >>> 20) % 1000) / 1000 * 0.16;
+          const hueJ = (((vh >>> 4) % 100) / 100 - 0.5) * 0.08;
+          const val = isSitka ? variation.value : jitter;
+          const hue = isSitka ? variation.hue : hueJ;
+          const sh = computeLivingShading(item, aid, nextActiveAreaId, isSel, nextFocusIds, nextCompShadeIds, [val * (1 - hue), val, val * (1 + hue)]);
+          if (shadeTier === 'focal') selectionShade.focal = { areaId: aid, treeId: item.treeId, shade: sh.crownShade, tint: sh.tint.slice() };
+          else selectionShade.competitors.push({ areaId: aid, treeId: item.treeId, shade: sh.crownShade, tint: sh.tint.slice() });
+        } else if (crownShade !== 1) {
+          selectionShade.dimmedOthers += 1;
+        }
+      }
+    }
+
+    if (!isInitial) {
+      if (assetLayer) {
+        for (const rec of assetTrees) {
+          const item = nextItemsByKey.get(rec.areaId + '\u0000' + rec.treeId);
+          if (!item) continue;
+          const isSel = Boolean(nextSel && nextSel.kind === 'tree' && nextSel.areaId === rec.areaId && nextSel.id === rec.treeId);
+          const sh = computeLivingShading(item, rec.areaId, nextActiveAreaId, isSel, nextFocusIds, nextCompShadeIds, rec.baseTint);
+          rec.barkColor = sh.barkColor;
+          rec.foliageColor = sh.foliageColor;
+        }
+        assetLayer.updateColors();
+      }
+      for (const batch of proceduralColorBatches) {
+        const { kind, mesh, records } = batch;
+        for (let i = 0; i < records.length; i++) {
+          const rec = records[i];
+          const pk = rec.pick;
+          const item = pk ? nextItemsByKey.get(pk.areaId + '\u0000' + pk.treeId) : null;
+          if (!item) continue;
+          if (kind === 'snag') {
+            const dim = nextFocusIds && pk.areaId === nextActiveAreaId && !nextFocusIds.has(pk.treeId) ? SELECTION_OTHER_DIM : 1.0;
+            shadeColor.setHex(rec.colorHex);
+            if (dim !== 1) shadeColor.multiplyScalar(dim);
+            mesh.setColorAt(i, shadeColor);
+          } else {
+            const isSel = Boolean(nextSel && nextSel.kind === 'tree' && nextSel.areaId === pk.areaId && nextSel.id === pk.treeId);
+            const sh = computeLivingShading(item, pk.areaId, nextActiveAreaId, isSel, nextFocusIds, nextCompShadeIds, rec.baseTint || [1, 1, 1]);
+            if (kind === 'crown') shadeColor.setRGB(sh.tint[0], sh.tint[1], sh.tint[2]);
+            else shadeColor.setHex(rec.colorHex);
+            if (sh.crownShade !== 1) shadeColor.multiplyScalar(sh.crownShade);
+            mesh.setColorAt(i, shadeColor);
+          }
+        }
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
+      if (snagLayer) {
+        for (const rec of wsSnags) {
+          const pk = rec.pick;
+          const dim = nextFocusIds && pk.areaId === nextActiveAreaId && !nextFocusIds.has(pk.treeId) ? SELECTION_OTHER_DIM : 1.0;
+          rec.shade = rec.baseShade * dim;
+        }
+        snagLayer.updateColors();
+      }
+      for (const { mesh, list } of assetSnagMeshes) {
+        for (let i = 0; i < list.length; i++) {
+          const rec = list[i];
+          const pk = rec.pick;
+          const dim = nextFocusIds && pk.areaId === nextActiveAreaId && !nextFocusIds.has(pk.treeId) ? SELECTION_OTHER_DIM : 1.0;
+          rec.shade = rec.baseShade * dim;
+          mesh.setColorAt(i, shadeColor.setScalar(rec.shade));
+        }
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
+    }
+
+    const solidRings = staticSpotSolidRings.slice();
+    const dashedRings = staticSpotDashedRings.slice();
+    const dottedRings = [];
+    const brackets = [];
+    const cropRingsSoft = [];
+    const cropRingsSelected = [];
+    const candidateCropHalos = [];
+    const candidateHabitatHalos = [];
+    const habitatRings = [];
+    const solidRingsTop = [];
+    const dashedRingsTop = [];
+    const dottedRingsTop = [];
+    const bracketsTop = [];
+    const rulerPts = [];
+    const billboards = staticBillboards.slice();
+    const overlayAnchors = [];
+    const overlaySnagAnchors = [];
+    const competitorPoints = new Map();
+    const badgeAnchors = new Map();
+    let targetPoint = null;
+
+    const nextMg = {
+      crop: [], workRings: [], brackets: null, spacingRing: null, competitorLinks: [], competitors: [], ruler: null,
+      selectionShade,
+      canopy: { clearanceM: OVERHEAD_CLEARANCE_M, spacingRingClearanceM: SPACING_RING_CLEARANCE_M, missingHeight: staticMg.canopyMissingHeight },
+      undergrowth: staticMg.undergrowth, moisture: staticMg.moisture, clearCells: staticMg.clearCells,
+      light: staticMg.light, spot: { ...staticMg.spot, draft: null }, shelters: staticMg.shelters,
+      recruits: staticMg.recruits, planted: staticMg.planted, candidates: { crop: [], habitat: [] }, habitat: [],
+      extendPreview: { crop: [], habitat: [], removal: [] },
+    };
+
+    for (const area of nextAreas) {
+      const aid = area.areaId;
+      for (const item of (area.items || [])) {
+        const anchorKey = aid + '\u0000' + item.treeId;
+        const meta = staticTreeMeta.get(anchorKey);
+        if (!meta) continue;
+        const isSelected = Boolean(nextSel && nextSel.kind === 'tree' && nextSel.areaId === aid && nextSel.id === item.treeId);
+        const isDraft = Boolean(aid === nextActiveAreaId && nextDraftSet.has(item.treeId));
+        const isStandingLiving = item.status === 'Living' || item.status === 'PendingFell' || item.status === 'ApprovedFell';
+        const { xM, zM, sceneZ, groundY, topY, overheadY, markR, crownRadiusM, isSnag } = meta;
+
+        let ringLines = 0;
+        const nextInsetPx = (lines = 1) => { const px = ringLines * RING_STEP_PX; ringLines += lines; return px; };
+        const yCropRing = overheadY + 0.02;
+        const yCompetitor = overheadY + 0.03;
+        const yFellRing = overheadY + 0.04;
+        const yPruneRing = overheadY + 0.05;
+        const yBrackets = overheadY + 0.06;
+        const symbolClearM = Math.max(crownRadiusM * 1.02, 1.05) * 1.12;
+        const symbol = (tile, kind, priority) => billboards.push({ tile, kind, priority: isSelected ? priority + 30 : priority, areaId: aid,
+          treeId: item.treeId, anchorKey, x: xM, y: overheadY + 0.08, z: sceneZ, footprintM: symbolClearM, overhead: true });
+        const workRing = (list, y, colorHex, action, state) => {
+          const insetPx = nextInsetPx();
+          list.push({ x: xM, y, z: sceneZ, r: markR, insetPx, colorHex, shear: null });
+          nextMg.workRings.push({ areaId: aid, treeId: item.treeId, action, state, topY, overheadY: y, radiusM: markR, insetPx });
+        };
+
+        if (item.isCrop) {
+          const insetPx = nextInsetPx(2);
+          (isSelected ? cropRingsSelected : cropRingsSoft).push({ x: xM, y: yCropRing, z: sceneZ, r: markR, insetPx, shear: null });
+          symbol('crop', 'crop', 50);
+          nextMg.crop.push({ areaId: aid, treeId: item.treeId, xM, zM, groundY, topY, overheadY, ringY: yCropRing, ringRadiusM: markR, insetPx,
+            ringOpacity: isSelected ? CROP_RING_SELECTED_OPACITY : CROP_RING_SOFT_OPACITY, selected: isSelected });
+        }
+        if (item.isHabitat && isStandingLiving) {
+          const insetPx = nextInsetPx(2);
+          symbol('habitat', 'habitat', 50);
+          habitatRings.push({ x: xM, y: yCropRing, z: sceneZ, r: markR, insetPx, shear: null });
+          nextMg.habitat.push({ areaId: aid, treeId: item.treeId, overheadY: yCropRing, radiusM: markR, insetPx });
+        }
+        if (nextCropCandKeys.has(anchorKey) && isStandingLiving) {
+          const insetPx = nextInsetPx();
+          candidateCropHalos.push({ x: xM, y: overheadY - 0.01, z: sceneZ, r: markR, insetPx, shear: null });
+          nextMg.candidates.crop.push({ areaId: aid, treeId: item.treeId, xM, zM, overheadY, radiusM: markR, insetPx });
+        }
+        if (nextHabCandKeys.has(anchorKey) && isStandingLiving) {
+          const insetPx = nextInsetPx();
+          candidateHabitatHalos.push({ x: xM, y: overheadY - 0.005, z: sceneZ, r: markR, insetPx, shear: null });
+          nextMg.candidates.habitat.push({ areaId: aid, treeId: item.treeId, xM, zM, overheadY, radiusM: markR, insetPx });
+        }
+        if (item.status === 'PendingFell') {
+          workRing(dashedRingsTop, yFellRing, MG_COLOURS.pendingAmber, 'fell', 'pending');
+          symbol('fell:pending', 'fell-pending', 70);
+        } else if (item.status === 'ApprovedFell') {
+          workRing(solidRingsTop, yFellRing, MG_COLOURS.approvedBlue, 'fell', 'approved');
+          symbol('fell:approved', 'fell-approved', 80);
+        } else if (isDraft && item.status === 'Living') {
+          workRing(dashedRingsTop, yFellRing + 0.005, MG_COLOURS.draftOrange, 'fell', 'draft');
+          symbol('fell:draft', 'fell-draft', 60);
+        }
+        if (item.prunePlanState === 'PendingPrune' && isStandingLiving) {
+          workRing(dashedRingsTop, yPruneRing, MG_COLOURS.pendingAmber, 'prune', 'pending');
+          symbol('prune:pending', 'prune-pending', 68);
+        } else if (item.prunePlanState === 'ApprovedPrune' && isStandingLiving) {
+          workRing(solidRingsTop, yPruneRing, MG_COLOURS.approvedBlue, 'prune', 'approved');
+          symbol('prune:approved', 'prune-approved', 78);
+        }
+        if (nextCompIds && aid === nextActiveAreaId && nextCompIds.has(item.treeId) && isStandingLiving) {
+          const state = item.status === 'ApprovedFell' ? 'approved' : item.status === 'PendingFell' ? 'pending' : isDraft ? 'draft' : 'competitor';
+          if (state === 'competitor') {
+            dottedRingsTop.push({ x: xM, y: yCompetitor, z: sceneZ, r: markR, insetPx: nextInsetPx(), colorHex: MG_COLOURS.neutral, shear: null });
+          }
+          const endY = state === 'competitor' ? yCompetitor : yFellRing;
+          competitorPoints.set(item.treeId, { x: xM, zM, y: endY, z: sceneZ, state, topY });
+          nextMg.competitors.push({ areaId: aid, treeId: item.treeId, state, topY, overheadY: endY, radiusM: state === 'competitor' ? markR : null });
+        }
+        if (nextComp && aid === nextActiveAreaId && item.treeId === nextComp.targetTreeId) {
+          targetPoint = { x: xM, zM, y: yCropRing, z: sceneZ, topY };
+        }
+        if (nextCompIds && aid === nextActiveAreaId && nextCompIds.has(item.treeId) && isStandingLiving) {
+          const state = item.status === 'ApprovedFell' ? 'approved' : item.status === 'PendingFell' ? 'pending' : isDraft ? 'draft' : 'competitor';
+          badgeAnchors.set(item.treeId, { x: xM, topY, z: sceneZ, state });
+        }
+        if (isSelected) {
+          bracketsTop.push({ x: xM, y: yBrackets, z: sceneZ, r: markR, shear: null });
+          nextMg.brackets = { areaId: aid, treeId: item.treeId, kind: 'tree', xM, zM, halfSideM: markR, topY, overheadY: yBrackets };
+        }
+        const anchor = { areaId: aid, treeId: item.treeId, key: anchorKey, xM, zM, x: xM, z: sceneZ, overheadY, markR,
+          insetPx: ringLines * RING_STEP_PX };
+        if (isStandingLiving) overlayAnchors.push(anchor);
+        else if (isSnag) overlaySnagAnchors.push(anchor);
+      }
+
+      for (const pj of (area.planted || [])) {
+        if (!pj.isSelected) continue;
+        const pm = staticPlantedMeta.get(aid + '\u0000' + pj.juvenileId);
+        if (!pm) continue;
+        brackets.push({ x: pm.xM, y: pm.groundY + 0.12, z: sceneZFromWorldZ(pm.zM), r: 0.75, shear: pm.shear });
+        nextMg.brackets = { areaId: aid, juvenileId: pj.juvenileId, kind: 'juvenile', xM: pm.xM, zM: pm.zM, halfSideM: 0.75 };
+      }
+
+      if (aid === nextActiveAreaId) {
+        const ruler = staticAreaRulers.get(aid);
+        if (ruler) {
+          const { edgeX, minPZ, maxPZ, sampleY } = ruler;
+          const majors = [];
+          let ticks = 0;
+          for (let zM = Math.ceil(minPZ / RULER_STEP_M - 1e-9) * RULER_STEP_M; zM <= maxPZ + 1e-6; zM += RULER_STEP_M) {
+            const major = Math.abs(Math.round(zM)) % 10 === 0;
+            const len = major ? 1.5 : 0.75;
+            const sz = sceneZFromWorldZ(zM);
+            rulerPts.push(edgeX, sampleY(edgeX, zM) + 0.05, sz, edgeX - len, sampleY(edgeX - len, zM) + 0.05, sz);
+            ticks += 1;
+            if (major) {
+              const lx = edgeX - 3.2;
+              billboards.push({ tile: 'ruler:' + Math.round(zM) + ' m', kind: 'ruler', fixed: true, priority: 200, areaId: aid, treeId: null,
+                anchorKey: 'ruler:' + aid + ':' + zM, x: lx, y: sampleY(lx, zM) + 0.05, z: sz, footprintM: 0 });
+              majors.push(Math.round(zM));
+            }
+          }
+          nextMg.ruler = { areaId: aid, edgeXM: edgeX, minZM: minPZ, maxZM: maxPZ, ticks, majorLabelsM: majors };
+        }
+      }
+    }
+
+    for (const [draft, kind] of [[nextFrame && nextFrame.plantDraft, 'plant'], [nextFrame && nextFrame.spotDraft, 'spot']]) {
+      if (!draft || !draft.areaId) continue;
+      const area = nextAreas.find((a) => a.areaId === draft.areaId);
+      if (!area) continue;
+      const world = worldXZFromMap(area, draft.u, draft.v);
+      const sampler = areaSamplers.get(area.areaId);
+      const groundY = sampler ? sampler.sampleY(world.xM, world.zM) : DEFAULT_ELEVATION_M;
+      const rec = { x: world.xM, y: groundY + 0.12, z: sceneZFromWorldZ(world.zM), r: nextFrame.spotPreviewRadiusM || 0.564,
+        colorHex: MG_COLOURS.previewBlue,
+        shear: sampler && sampler.normalAt ? groundShearOf({ normal: sampler.normalAt(world.xM, world.zM) }) : areaShears.get(area.areaId) };
+      if (kind === 'spot') {
+        dottedRings.push(rec);
+        nextMg.spot.draft = { areaId: area.areaId, xM: world.xM, zM: world.zM, radiusM: rec.r };
+      } else {
+        dashedRings.push(rec);
+      }
+    }
+
+    const linkPts = { competitor: [], marked: [], approved: [] };
+    if (targetPoint && nextComp) {
+      const needAt = (xM, zM) => {
+        let need = -Infinity;
+        for (const t of livingTops) {
+          if (Math.hypot(t.xM - xM, t.zM - zM) <= t.crownRadiusM && t.topY + OVERHEAD_CLEARANCE_M > need) need = t.topY + OVERHEAD_CLEARANCE_M;
+        }
+        return need;
+      };
+      for (const entry of (nextComp.topFive || [])) {
+        const c = competitorPoints.get(entry.treeId);
+        if (!c) continue;
+        const bucket = c.state === 'approved' ? 'approved' : c.state === 'competitor' ? 'competitor' : 'marked';
+        const n = LINK_ARC_SAMPLES;
+        const ts = [], bases = [], needs = [];
+        for (let i = 0; i <= n; i++) {
+          const t = i / n;
+          ts.push(t);
+          bases.push(targetPoint.y + (c.y - targetPoint.y) * t);
+          needs.push(needAt(targetPoint.x + (c.x - targetPoint.x) * t, targetPoint.zM + (c.zM - targetPoint.zM) * t));
+        }
+        const floors = ts.map((t, i) => (i === 0 ? targetPoint.y : i === n ? c.y : Math.max(bases[i], needs[i])));
+        const hull = upperConcaveHull(ts, floors);
+        const ys = ts.map((t, i) => (i === 0 ? targetPoint.y : i === n ? c.y : hull[i] + LINK_ARC_RISE_M * Math.sin(Math.PI * t)));
+        let minClearance = Infinity;
+        for (let i = 1; i < n; i++) if (Number.isFinite(needs[i])) minClearance = Math.min(minClearance, ys[i] - needs[i] + OVERHEAD_CLEARANCE_M);
+        for (let i = 0; i < n; i++) {
+          const xa = targetPoint.x + (c.x - targetPoint.x) * ts[i], za = targetPoint.z + (c.z - targetPoint.z) * ts[i];
+          const xb = targetPoint.x + (c.x - targetPoint.x) * ts[i + 1], zb = targetPoint.z + (c.z - targetPoint.z) * ts[i + 1];
+          linkPts[bucket].push(xa, ys[i], za, xb, ys[i + 1], zb);
+        }
+        nextMg.competitorLinks.push({ areaId: nextActiveAreaId, targetTreeId: nextComp.targetTreeId, treeId: entry.treeId, state: c.state,
+          y0: targetPoint.y, y1: c.y, apexY: Math.max(...ys), minCrownClearanceM: Number.isFinite(minClearance) ? minClearance : null, samples: n + 1 });
+      }
+    }
+
+    const markOverhead = (obj) => {
+      if (!obj) return obj;
+      obj.raycast = noRaycast;
+      obj.userData = { ...(obj.userData || {}), role: 'management-overhead' };
+      overheadObjects.push(obj);
+      const entry = meshCatalog[meshCatalog.length - 1];
+      if (entry && entry.name === obj.name) entry.role = 'management-overhead';
+      return obj;
+    };
+    const addDynGround = (geometry, material, records, name, renderOrder) =>
+      addGroundTo(geometry, material, records, name, renderOrder, overlayObjects);
+    const addOverhead = (geometry, material, records, name, renderOrder) =>
+      markOverhead(addDynGround(geometry, material, records, name, renderOrder));
+    const addOverlayOverhead = (geometry, material, records, name, renderOrder) =>
+      markOverhead(addGroundTo(geometry, material, records, name, renderOrder, null));
+    const addDrapedRects = (rects, name, renderOrder) => {
+      const out = { positions: [], colors: [], uvs: [] };
+      for (const r of Array.isArray(rects) ? rects : []) {
+        if (![r.x0, r.x1, r.z0, r.z1, r.liftM].every(Number.isFinite) || !(r.x1 > r.x0) || !(r.z1 > r.z0)) continue;
+        for (const piece of rectPieces(r.x0, r.x1, r.z0, r.z1, 2)) {
+          const cx = (piece[0].xm + piece[2].xm) / 2, cz = (piece[0].zm + piece[2].zm) / 2;
+          const home = areas.find((a) => Array.isArray(a.polygon) && a.polygon.length >= 3 && pointInPolygonXZ(cx, cz, a.polygon));
+          const sampler = home ? areaSamplers.get(home.areaId) : null;
+          pushDrapedPolygon(out, piece, sampler ? sampler.sampleY : () => DEFAULT_ELEVATION_M, r.liftM, r.rgba, 0);
+        }
+      }
+      const mesh = addDrapedTo(out, primitives.materials.moisture, name, renderOrder, overlayGeometries, null);
+      if (mesh) mesh.raycast = noRaycast;
+      return mesh;
+    };
+
+    addDynGround(primitives.geometries.unitRing, primitives.materials.markerSolid, solidRings, 'marker-solid', 7);
+    addDynGround(primitives.geometries.unitDashedRing, primitives.materials.markerDashed, dashedRings, 'marker-dashed', 7);
+    addDynGround(primitives.geometries.unitDottedRing, primitives.materials.markerDotted, dottedRings, 'mg-marker-dotted', 7);
+    addLinesTo(rulerPts, lineMat(0xe3ebf1, 0.8, false, 'mg-ruler'), 'mg-ruler-ticks', 8, false, overlayGeometries, overlayObjects);
+    addDynGround(primitives.geometries.unitBrackets, primitives.materials.brackets, brackets, 'mg-brackets', 9);
+
+    addOverhead(primitives.geometries.unitDashedRing, primitives.materials.candidateHabitatHaloTop, candidateHabitatHalos, 'mg-candidate-habitat-halo', 31);
+    addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.candidateCropHaloTop, candidateCropHalos, 'mg-candidate-crop-halo', 31);
+    overlays.sync({ frame: nextFrame, primitives, anchors: overlayAnchors, snagAnchors: overlaySnagAnchors, addOverhead: addOverlayOverhead, addDrapedRects, drapedBoundsM, management: nextMg });
+    addOverhead(primitives.geometries.unitCropRing, primitives.materials.habitatRingTop, habitatRings, 'mg-habitat-ring', 32);
+    addOverhead(primitives.geometries.unitCropRing, primitives.materials.cropRingSoftTop, cropRingsSoft, 'mg-crop-ring-soft', 32);
+    addOverhead(primitives.geometries.unitCropRing, primitives.materials.cropRingSelectedTop, cropRingsSelected, 'mg-crop-ring-selected', 32);
+    addOverhead(primitives.geometries.unitDottedRing, primitives.materials.markerDottedTop, dottedRingsTop, 'mg-overhead-marker-dotted', 33);
+    addOverhead(primitives.geometries.unitRing, primitives.materials.markerSolidTop, solidRingsTop, 'mg-overhead-marker-solid', 34);
+    addOverhead(primitives.geometries.unitDashedRing, primitives.materials.markerDashedTop, dashedRingsTop, 'mg-overhead-marker-dashed', 34);
+    markOverhead(addLinesTo(linkPts.competitor, lineMat(MG_COLOURS.neutral, 0.9, false, 'mg-link-competitor'), 'mg-link-competitor', 35, false, overlayGeometries, overlayObjects));
+    markOverhead(addLinesTo(linkPts.marked, lineMat(MG_COLOURS.pendingAmber, 0.95, true, 'mg-link-marked'), 'mg-link-marked', 35, true, overlayGeometries, overlayObjects));
+    markOverhead(addLinesTo(linkPts.approved, lineMat(MG_COLOURS.approvedBlue, 0.95, false, 'mg-link-approved'), 'mg-link-approved', 35, false, overlayGeometries, overlayObjects));
+    addOverhead(primitives.geometries.unitBrackets, primitives.materials.bracketsTop, bracketsTop, 'mg-overhead-brackets', 36);
+
+    billboardLayer = createBillboardLayer(billboards, occluders, primitives, rootGroup, meshCatalog, overlayGeometries);
+    if (billboardLayer && billboardLayer.mesh) overlayObjects.push(billboardLayer.mesh);
+
+    competitorBadges = nextComp
+      ? createCompetitorBadgeLayer(competitorBadgeRecords(nextComp, badgeAnchors), {
+        createCanvas: primitives && primitives.badgeCanvasFactory,
+        material: (primitives && primitives.competitorBadgeMaterial) || null,
+      })
+      : null;
+    if (competitorBadges && competitorBadges.mesh) {
+      rootGroup.add(competitorBadges.mesh);
+      meshCatalog.push({ name: competitorBadges.mesh.name, count: competitorBadges.records.length, material: competitorBadges.mesh.material.name, role: 'management' });
+    }
+    nextMg.competitorBadges = competitorBadges ? competitorBadges.records.map((r) => ({ rank: r.rank, treeId: r.treeId, targetTreeId: r.targetTreeId, state: r.state,
+      y: Number(r.y.toFixed(3)), topY: Number(r.topY.toFixed(3)) })) : [];
+
+    mg = nextMg;
+    countsSnapshot = Object.freeze({
+      ...staticCounts,
+      solidRings: solidRings.length + solidRingsTop.length,
+      dashedRings: dashedRings.length + dashedRingsTop.length,
+      cropRings: cropRingsSoft.length + cropRingsSelected.length,
+      candidateCropHalos: candidateCropHalos.length,
+      candidateHabitatHalos: candidateHabitatHalos.length,
+      ...overlays.counts(),
+      habitatRings: habitatRings.length,
+      dottedRings: dottedRings.length + dottedRingsTop.length,
+      brackets: brackets.length + bracketsTop.length,
+      overheadObjects: overheadObjects.length,
+      billboards: billboardLayer ? billboardLayer.count : 0,
+    });
+    meshesSnapshot = Object.freeze(meshCatalog.slice());
+    overheadSnapshot = Object.freeze(overheadObjects.slice());
+    competitorBadgesSnapshot = competitorBadges
+      ? Object.freeze({ stats: () => competitorBadges.stats(), get disposed() { return competitorBadges.disposed; } })
+      : null;
+  }
+
+  applyOverlayState(frame, true);
 
   const cx = (minX + maxX) * 0.5;
   const cz = (minZ + maxZ) * 0.5;
@@ -9092,55 +9445,6 @@ export function buildStandScene(frame, primitives) {
     spanZ: Math.max(1, maxZ - minZ),
     maxTreeTopY: Number.isFinite(maxTreeTopY) ? maxTreeTopY : maxY,
   };
-
-  const bySpecies = {};
-  for (const s of speciesSummary.values()) bySpecies[s.speciesId] = s.standing;
-
-  const counts = Object.freeze({
-    living: livingCount,
-    conifers: coniferCount,
-    broadleaves: broadleafCount,
-    snags: snags.length + assetSnags.length + wsSnags.length,
-    stumps: stumpBodies.length + assetStumps.length + wsStumps.length,
-    fallenLogs: logs.length + assetLogs.length + wsLogs.length,
-    // Workshop packs (deadwood / regen): instances drawn from the generated DEADWOOD / REGEN blocks.
-    workshopStumps: wsStumps.length,
-    brashMats: wsBrash.length,
-    workshopSnags: wsSnags.length,
-    workshopLogs: wsLogs.length,
-    workshopSaplings: wsSaplings.length,
-    seedlingClusters: wsSeedlings.length,
-    workshopShelters: wsShelters.length,
-    undergrowthPatches: wsUndergrowth.length,
-    // Procedural branch stubs only (fallback species); the snag / log assets model their own branches.
-    deadwoodBranches: branches.length,
-    assetTrees: assetTrees.length,
-    assetStumps: assetStumps.length,
-    assetSnags: assetSnags.length,
-    assetLogs: assetLogs.length,
-    // V2 deadwood hidden while its own textures decode (B1): stumps / snags as invisible pick proxies, logs not drawn.
-    deadwoodPending: stumpProxies.length + snagProxies.length + hiddenLogs,
-    saplings: saplings.length + wsSaplings.length + wsSeedlings.length,
-    solidRings: solidRings.length + solidRingsTop.length,
-    dashedRings: dashedRings.length + dashedRingsTop.length,
-    collars: collars.length,
-    cropRings: cropRingsSoft.length + cropRingsSelected.length,
-    candidateCropHalos: candidateCropHalos.length,
-    candidateHabitatHalos: candidateHabitatHalos.length,
-    // Overlay plug-in counts (Extend Treatment: extendCropRings / extendHabitatRings / extendRemovalRings).
-    ...overlays.counts(),
-    habitatRings: habitatRings.length,
-    dottedRings: dottedRings.length + dottedRingsTop.length,
-    brackets: brackets.length + bracketsTop.length,
-    // Canopy-height management objects (meshes / line sets), all non-pickable.
-    overheadObjects: overheadObjects.length,
-    billboards: billboardLayer ? billboardLayer.count : 0,
-    shelters: shelterTubes.length + brokenTubes.length + wsShelters.length,
-    spotPatches: soilDisks.length,
-    contactShadows: contactShadows.length,
-    groundAreas: pickableGroundMeshes.length,
-    bySpecies: Object.freeze(bySpecies),
-  });
 
   const speciesList = Object.freeze([...speciesSummary.values()].map((s) => Object.freeze({
     speciesId: s.speciesId,
@@ -9234,6 +9538,7 @@ export function buildStandScene(frame, primitives) {
         obj.dispose();
       }
     });
+    for (const g of overlayGeometries) g.dispose();
     for (const g of dynamicGeometries) g.dispose();
     for (const m of dynamicMaterials) m.dispose();
     rootGroup.clear();
@@ -9246,9 +9551,9 @@ export function buildStandScene(frame, primitives) {
     plantedPickStems,
     bounds,
     areaBounds,
-    counts,
+    get counts() { return countsSnapshot; },
     species: speciesList,
-    meshes: Object.freeze(meshCatalog),
+    get meshes() { return meshesSnapshot; },
     deadwood: deadwoodPositions,
     renderPath: assets ? 'asset' : 'procedural',
     // CORE texture group state this build was made in ('none' | 'pending' | 'ready' | 'failed'); see hiddenUntilAssets.
@@ -9272,11 +9577,15 @@ export function buildStandScene(frame, primitives) {
     terrainLabelPlacement: () => (terrainContours ? terrainContours.labelPlacement() : null),
     terrain: Object.freeze({ ...terrainDiag, contours: terrainContours ? terrainContours.diagnostics : null }),
     // MG diagnostics (read-only copies of what was drawn and from which authoritative record).
-    management: mg,
+    get management() { return mg; },
     // Canopy-height management objects (read-only; their raycast is a no-op so they never intercept picking).
-    overheadObjects: Object.freeze(overheadObjects.slice()),
+    get overheadObjects() { return overheadSnapshot; },
     // Overlay plug-ins of this build (overlays/registry.js): names in draw order and read-only stats.
     overlays: Object.freeze({ names: overlays.names, stats: () => overlays.stats() }),
+    // In-place dynamic overlay & tree-color update (0 full rebuilds, 0 shadow redraws).
+    updateOverlay(nextFrame) {
+      applyOverlayState(nextFrame, false);
+    },
     // MG-01/05/07 symbol placement for the current camera (CPU pass; writes per-instance pixel offsets only).
     placeOverlay(view) {
       if (view) primitives.lineViewportPx.value.set(Math.max(1, view.viewportWidthPx), Math.max(1, view.viewportHeightPx));
@@ -9294,7 +9603,7 @@ export function buildStandScene(frame, primitives) {
       return placed;
     },
     // Ranked competitor badges of the current selection (read-only; null when no report targets the selected tree).
-    competitorBadges: competitorBadges ? Object.freeze({ stats: () => competitorBadges.stats(), get disposed() { return competitorBadges.disposed; } }) : null,
+    get competitorBadges() { return competitorBadgesSnapshot; },
     overlayStats() {
       return billboardLayer ? billboardLayer.stats() : null;
     },

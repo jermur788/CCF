@@ -8,7 +8,7 @@
 import { Box3, Color, DirectionalLight, Float32BufferAttribute, Frustum, HemisphereLight, InstancedBufferAttribute, MOUSE, Matrix3, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { COMPETITOR_COLOURS, DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
-import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, OVERHEAD_CLEARANCE_M, prepareStandPack, standPacks, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
+import { broadleafFormKey, buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, OVERHEAD_CLEARANCE_M, prepareStandPack, standPacks, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { cancelPack, hasPack, packFailure } from './packs.js';
 import { BANK_DRAW_OPTIONS, SURROUND_MIST, SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { fieldTag } from '../map-key.js';
@@ -374,7 +374,8 @@ export function createView25dRenderer() {
   let surroundExtentScene = null; // the drawn surround's extent in scene X / Z (pan limit), or null
   let deps = null;
   let lastFrame = null;
-  let lastSceneKey = null;
+  let lastStructuralKey = null;
+  let lastOverlayKey = null;
   let baseHalfHeight = 28;
   let hasInitialCameraFit = false;
   let pendingFocusAreaId = null;
@@ -884,31 +885,52 @@ export function createView25dRenderer() {
     controls.update();
   }
 
-  function sceneCacheKey(frame) {
+  function structuralSceneKey(frame) {
+    if (!frame) return '';
+    const areaIds = (frame.visibleAreas || []).map((a) => a.areaId).join(',');
+    const structuralRev = frame.structuralRevision !== undefined ? frame.structuralRevision : frame.sceneRevision;
+    return [
+      structuralRev,
+      // Felling brash freshness compares engine deathYears with the frame's ecological year.
+      Number.isFinite(frame.ecologicalYear) ? frame.ecologicalYear : '',
+      areaIds,
+      frame.overlay || '',
+      // Oak/beech broadleaf display forms (and legacy Sitka frames without sitkaVisualForm) switch shadow-casting meshes on marks.
+      broadleafFormKey(frame, primitives),
+      // Asset readiness: the first build after the embedded textures finish decoding switches procedural -> asset.
+      primitives && primitives.assets ? (primitives.assets.ready ? 'assets' : primitives.assets.failed ? 'core-failed' : 'core-pending') : 'procedural',
+      primitives && primitives.assets && primitives.assets.pineState ? 'pine-' + primitives.assets.pineState : '',
+      primitives && primitives.assets && primitives.assets.treesState ? 'trees-' + primitives.assets.treesState : '',
+      primitives && primitives.assets && primitives.assets.sitkaFormsState ? 'sitkaforms-' + primitives.assets.sitkaFormsState : '',
+      primitives?.assets?.broadleafFormsKey || '',
+      primitives && primitives.assets && primitives.assets.deadwoodTextureStates
+        ? 'dwv2-' + Object.values(primitives.assets.deadwoodTextureStates).join(',') : '',
+      [...primitives.assets.pendingPacks].join(','),
+      primitives.hedgerow.state,
+      primitives.hedgebank.state,
+      primitives && primitives.assets && primitives.assets.deadwoodPack ? 'dw-' + primitives.assets.deadwoodPack.state : '',
+      primitives && primitives.assets && primitives.assets.regenPack ? 'rg-' + primitives.assets.regenPack.state : '',
+      primitives && primitives.pathsRoad ? 'paths-' + primitives.pathsRoad.state : '',
+    ].join('|');
+  }
+
+  function overlaySceneKeyOf(frame) {
     if (!frame) return '';
     const sel = frame.selection || {};
-    const areaIds = (frame.visibleAreas || []).map((a) => a.areaId).join(',');
     const draftKey = (frame.draftIds || []).join(',');
     const plantKey = frame.plantDraft ? frame.plantDraft.areaId + ':' + frame.plantDraft.u + ':' + frame.plantDraft.v : '';
     const spotKey = frame.spotDraft ? frame.spotDraft.areaId + ':' + frame.spotDraft.u + ':' + frame.spotDraft.v : '';
-    // Management graphics inputs that are not covered by sceneRevision (tutorial spacing aid, engine competitor list).
     const comp = frame.competition;
     const compKey = comp ? comp.targetTreeId + '>' + (comp.topFive || []).map((e) => e.treeId).join(',') : '';
-    // Candidate filter halos are not covered by sceneRevision either (they follow the page's toggles).
     const halos = frame.candidateHalos || { crop: [], habitat: [] };
     const haloKey = halos.crop.map((c) => c.areaId + ':' + c.treeId).join(',') + '/' + halos.habitat.map((c) => c.areaId + ':' + c.treeId).join(',');
-    // Overlay plug-ins (overlays/registry.js) follow page state that sceneRevision does not cover, e.g. the open Extend
-    // Treatment preview (main.js frame.extendPreview).
     return [
       haloKey,
       overlaySceneKey(frame),
       frame.tutorialRingWhileSelecting ? 'tut-ring' : '',
       compKey,
       frame.sceneRevision,
-      // Felling brash freshness compares engine deathYears with the frame's ecological year.
-      Number.isFinite(frame.ecologicalYear) ? frame.ecologicalYear : '',
       frame.areaId || '',
-      areaIds,
       sel.kind || '',
       sel.areaId || '',
       sel.id || '',
@@ -916,26 +938,6 @@ export function createView25dRenderer() {
       plantKey,
       spotKey,
       frame.mapMode || '',
-      // Asset readiness: the first build after the embedded textures finish decoding switches procedural -> asset. Scots
-      // pine has its own readiness group (hidden while pending/failed), so its state is part of the key too.
-      // CORE pending hides the asset species (no procedural flash); CORE failure draws them procedurally, so all three differ.
-      primitives && primitives.assets ? (primitives.assets.ready ? 'assets' : primitives.assets.failed ? 'core-failed' : 'core-pending') : 'procedural',
-      primitives && primitives.assets && primitives.assets.pineState ? 'pine-' + primitives.assets.pineState : '',
-      // Realistic Sitka (Pass 5) / oak / beech textures: their own group (hidden while pending, V2 fallback after a failure).
-      primitives && primitives.assets && primitives.assets.treesState ? 'trees-' + primitives.assets.treesState : '',
-      primitives && primitives.assets && primitives.assets.sitkaFormsState ? 'sitkaforms-' + primitives.assets.sitkaFormsState : '',
-      primitives?.assets?.broadleafFormsKey || '',
-      // V2 deadwood texture groups, one per V2 species (B1): hidden while pending, V2 when ready, procedural only after a failure.
-      primitives && primitives.assets && primitives.assets.deadwoodTextureStates
-        ? 'dwv2-' + Object.values(primitives.assets.deadwoodTextureStates).join(',') : '',
-      [...primitives.assets.pendingPacks].join(','),
-      primitives.hedgerow.state,
-      primitives.hedgebank.state,
-      // Workshop deadwood / regen packs: each has its own texture readiness group (drawn once 'ready').
-      primitives && primitives.assets && primitives.assets.deadwoodPack ? 'dw-' + primitives.assets.deadwoodPack.state : '',
-      primitives && primitives.assets && primitives.assets.regenPack ? 'rg-' + primitives.assets.regenPack.state : '',
-      // Walking path / gravel road layer: drawn once its own textures are ready (independent of CORE and pine).
-      primitives && primitives.pathsRoad ? 'paths-' + primitives.pathsRoad.state : '',
     ].join('|');
   }
 
@@ -986,13 +988,25 @@ export function createView25dRenderer() {
 
   function rebuildSceneIfNeeded(frame, force) {
     if (!scene || !primitives || !frame || (loading && !force)) return;
-    const key = sceneCacheKey(frame);
-    if (!force && key === lastSceneKey && currentBuild) return;
-    lastSceneKey = key;
+    const sKey = structuralSceneKey(frame);
+    const oKey = overlaySceneKeyOf(frame);
+    if (!force && sKey === lastStructuralKey && currentBuild) {
+      if (oKey === lastOverlayKey) return;
+      lastOverlayKey = oKey;
+      // Fast in-place overlay & color update (P2-B.1): 0 full rebuilds, 0 shadow redraws, 0 duplicate picks.
+      detachInspectionScene();
+      currentBuild.updateOverlay(frame);
+      styleStandMarks(currentBuild);
+      attachInspectionScene();
+      return;
+    }
+    lastStructuralKey = sKey;
+    lastOverlayKey = oKey;
     hoverHold = null;
     hideHover('invalidated'); // the hovered record may no longer exist after a rebuild
-    refreshCursorSoon(); // the tree under a still pointer may have changed (or gone)
-    reapplyHoverSoon(); // name the tree under a still pointer again once the new build is in place (next frame)
+    // Single post-rebuild pick (P2-B.2): runHover already updates the tree cursor, so avoid scheduling both cursorRaf and hoverRaf.
+    if (pointerOverCanvas && treeCursorAllowed() && !snapInfo.animating) reapplyHoverSoon();
+    else refreshCursorSoon();
 
     // An open inspection lets go of the old build (exact restore) and takes hold of the new one at the same progress, so a
     // late texture decode or other rebuild never leaves a stand faded or the inspection pointing at disposed objects.
@@ -1356,6 +1370,8 @@ export function createView25dRenderer() {
 
   function refreshCursorSoon() {
     if (!treeCursorAllowed()) { setTreeCursor(false); return; }
+    // runHover updates the tree cursor in the same pick, so skip scheduling a duplicate cursor raycast.
+    if (hoverRaf) return;
     if (!cursorRaf && typeof requestAnimationFrame === 'function') cursorRaf = requestAnimationFrame(runCursor);
   }
 
@@ -1374,6 +1390,10 @@ export function createView25dRenderer() {
   function reapplyHoverSoon() {
     if (!pointerOverCanvas || !treeCursorAllowed() || snapInfo.animating) return;
     if (document.elementFromPoint(lastPointer.x, lastPointer.y) !== canvasEl) return;
+    if (cursorRaf && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(cursorRaf);
+      cursorRaf = 0;
+    }
     hoverPending = { x: lastPointer.x, y: lastPointer.y };
     if (!hoverRaf && typeof requestAnimationFrame === 'function') hoverRaf = requestAnimationFrame(runHover);
   }
@@ -3210,7 +3230,7 @@ export function createView25dRenderer() {
         pendingZoom = null;
         camera.zoom = 1;
       } else if (mounted && !loading) {
-        rebuildSceneIfNeeded(lastFrame, false);
+        if (!options || options.redraw !== false) rebuildSceneIfNeeded(lastFrame, false);
         const ab = currentBuild ? currentBuild.areaBounds.get(areaId) : null;
         if (ab && !keepCamera && !inspection) frameBounds(ab, false);
         pendingFocusAreaId = null;

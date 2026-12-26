@@ -1,7 +1,7 @@
 // S0c provenance: panels/fell-draft.js [L4] — section(s) 13 from multi.js
 import { fieldTag, fieldTagData } from '../map/map-key.js';
 import { COMPETITOR_COLOURS } from '../map/contract.js';
-import { addAvailability, announce, applyCommandDelta, applyPayload, call, currentFence, fenceOfReply, lockCommands, matchesCurrentFence, mutationBudgetDetail, refreshMultiStandFrame, requireCompetitionDelta, showBudgetExceeded } from '../api.js';
+import { addAvailability, announce, applyCommandDelta, applyPayload, call, currentFence, fenceOfReply, lockCommands, matchesCurrentFence, mutationBudgetDetail, refreshMultiStandFrame, renderCommandGate, requireCompetitionDelta, showBudgetExceeded } from '../api.js';
 import { el, fixed, label, listIds, plural, setIconLabel } from '../dom.js';
 import { stemDispositionInfo } from './work-plan.js';
 import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, recordMarkUndo, referenceIn, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
@@ -15,13 +15,14 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
     state.competitionRequest += 1;
   }
 
-  export async function refreshCompetition() {
+  export async function refreshCompetition(options) {
+    const opts = options || {};
     const target = state.competitionTarget;
     if (!state.view || !target || state.lock) return;
     const tag = competitionTag();
     const request = ++state.competitionRequest;
     state.competition = null;
-    hooks.renderAll();
+    if (!opts.alreadyCleared && !opts.coalesced) hooks.renderAll();
     const outcome = await call('api/multi/competition', { fence: currentFence(), areaId: target.areaId, treeId: target.treeId, replyMode: 'delta' });
     if (request !== state.competitionRequest || tag !== competitionTag() || state.lock || state.busy) return;
     if (outcome.kind === 'ok') {
@@ -34,6 +35,7 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
           valid = false;
         }
         if (!valid) {
+          hooks.cancelChooseTreeCoalesce?.();
           clearCompetition();
           if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Competition');
           else {
@@ -44,12 +46,18 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
           return;
         }
       }
+      hooks.cancelChooseTreeCoalesce?.();
       state.competition = { areaId: outcome.payload.areaId, report: outcome.payload.competition };
       state.competitionTag = tag;
       const dropped = reconcileDrafts();
       hooks.renderAll();
+      if (opts.coalesced && !opts.keepScroll) {
+        const pane = byId('pane-tree');
+        if (pane) pane.scrollTop = 0;
+      }
       if (dropped) announce(dropped);
     } else {
+      hooks.cancelChooseTreeCoalesce?.();
       clearCompetition();
       if (outcome.kind === 'budget') {
         showBudgetExceeded('Competition', outcome.budget);
@@ -333,7 +341,9 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
     state.batchResultOpen = false;
     state.busy = true;
     document.documentElement.classList.add('busy');
-    hooks.renderAll();
+    if (ids.length > 1) hooks.renderAll();
+    else renderCommandGate();
+    let deltaUpdatedReview = false;
     // Publishes the frame after an engine reply; true only when it was read and published.
     const publishAfterReply = async (payload, isOk) => {
       result.replyFence = fenceOfReply(payload);
@@ -341,6 +351,7 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
       if (isOk && payload.replyMode === 'delta') {
         if (applyCommandDelta(payload, { skipRender: true, skipCompetitionRefresh: true })) {
           result.frameCurrent = true;
+          deltaUpdatedReview = Boolean(payload.reviewPreview);
           return;
         }
         if (isMultiLaneStand()) {
@@ -416,7 +427,7 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
       else add.focus();
     }
     if (!state.lock && state.competitionTarget && state.competitionTag !== competitionTag()) refreshCompetition();
-    if (!state.lock && !result.unconfirmed) hooks.refreshReviewPreview();
+    if (!state.lock && !result.unconfirmed && !deltaUpdatedReview) hooks.refreshReviewPreview();
   }
 
   function batchSummary(result) {

@@ -954,8 +954,28 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const selectedPj = currentJuvenile();
     const reference = areaId ? referenceIn(areaId) : null;
     const draftIds = areaId ? draftOf(areaId).slice() : [];
+    const clearPlantKey = state.ecology
+      ? [
+        (state.ecology.pendingClear || []).map((c) => c.areaId + ':' + c.column + ',' + c.row).join(';'),
+        (state.ecology.approvedClear || []).map((c) => c.areaId + ':' + c.column + ',' + c.row).join(';'),
+        (state.ecology.pendingPlanting || []).map((o) => o.orderId).join(';'),
+        (state.ecology.approvedPlanting || []).map((o) => o.orderId).join(';'),
+      ].join('|')
+      : '';
+    const structuralRevision = [
+      state.view ? state.view.sessionId : '',
+      state.view && state.view.source ? state.view.source.ecologicalYear : '',
+      state.view && state.view.source ? state.view.source.annualRevision : '',
+      state.view && state.view.source ? state.view.source.workRevision : '',
+      state.overlay || '',
+      state.moistureHidden ? '1' : '0',
+      visRaw.map((a) => a.areaId).join(','),
+      clearPlantKey,
+      dl ? dl.ecologicalYear + ':' + (dl.woodland ? dl.woodland.totalCount : 0) : '',
+    ].join('|');
     const sceneRevision = nextMapSceneRevision([
       state.view, state.scenes, state.ecology, state.stage4, state.standOverview,
+      state.view ? state.view.planStateRevision : null,
       areaId, state.mapMode, state.lens, state.overlay, state.moistureHidden, state.lock,
       report, selectedTree, reference, draftIds.join(','), visRaw.map((a) => a.areaId).join(','), dl,
     ]);
@@ -1039,7 +1059,11 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     }, options);
     // Custom woodland terrain: the engine's ground grid, contour lines and labels ride on the frame for the 2.5D view, which
     // only draws them. Absent on flat ground, so a flat woodland's frame is exactly the contract's frame.
-    const terrainFrame = state.view && state.view.terrain ? Object.freeze({ ...contractFrame, terrain: state.view.terrain }) : contractFrame;
+    const terrainFrame = Object.freeze({
+      ...contractFrame,
+      structuralRevision,
+      ...(state.view && state.view.terrain ? { terrain: state.view.terrain } : {}),
+    });
     // Scenario 1 "Check my marks" (tutorial/runner.js): the checked trees ride on the frame for the 2.5D view's labelled pins
     // (adapter.js placeMarkCheck). Like terrain, outside the map contract; absent when nothing is being checked.
     // The tree being inspected in the Extend panel gets the same kind of labelled pin.
@@ -3225,47 +3249,53 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (state.batch || state.queueRunning) { waitForBatch(); return; }
     const keepCamera = Boolean(options && options.keepCamera);
     if (isMultiLaneStand()) {
-      if (state.busy) return;
-      const prevAreaId = state.areaId;
-      state.mapPick += 1;
-      state.cellPick += 1;
-      commitFocusArea(areaId, keepCamera);
-      state.overlap = null;
-      state.selectedJuvenile = null;
-      state.cellDetail = null;
-      state.cellLoading = false;
-      state.plantDraft = null;
-      state.spotDraft = null;
-      resetReasonPicker();
-      clearCompetition();
-      state.busy = true;
-      document.documentElement.classList.add('busy');
-      let frame;
-      try {
-        frame = await refreshMultiStandFrame(areaId, state.singleLaneMode, 'Switch to ' + areaName(areaId));
-      } finally {
-        state.busy = false;
-        document.documentElement.classList.remove('busy');
-      }
-      if (!frame || frame.kind === 'superseded') return;
-      if (frame.kind !== 'ok') {
-        state.areaId = prevAreaId;
-        renderAll();
-        if (frame.kind !== 'budget') {
-          showAlert([el('p', { class: 'alert-title' }, 'Could not load the racks around ' + areaName(areaId) + '.'), rereadButton()]);
+      const desired = visibleLaneIds(allAreas(), areaId, state.singleLaneMode, window.innerWidth);
+      const loaded = (state.view && Array.isArray(state.view.areas) ? state.view.areas : []).map((a) => a.areaId);
+      const alreadyLoaded = desired.length === loaded.length && desired.every((id) => loaded.includes(id));
+      if (!alreadyLoaded) {
+        if (state.busy) return;
+        const prevAreaId = state.areaId;
+        state.mapPick += 1;
+        state.cellPick += 1;
+        commitFocusArea(areaId, keepCamera);
+        state.overlap = null;
+        state.selectedJuvenile = null;
+        state.cellDetail = null;
+        state.cellLoading = false;
+        state.plantDraft = null;
+        state.spotDraft = null;
+        resetReasonPicker();
+        clearCompetition();
+        state.busy = true;
+        document.documentElement.classList.add('busy');
+        let frame;
+        try {
+          frame = await refreshMultiStandFrame(areaId, state.singleLaneMode, 'Switch to ' + areaName(areaId));
+        } finally {
+          state.busy = false;
+          document.documentElement.classList.remove('busy');
         }
+        if (!frame || frame.kind === 'superseded') return;
+        if (frame.kind !== 'ok') {
+          state.areaId = prevAreaId;
+          renderAll();
+          if (frame.kind !== 'budget') {
+            showAlert([el('p', { class: 'alert-title' }, 'Could not load the racks around ' + areaName(areaId) + '.'), rereadButton()]);
+          }
+          return;
+        }
+        const id = selectedId();
+        if (id && livingIn(areaId, id)) {
+          state.competitionTarget = { areaId, treeId: id };
+          state.competition = null;
+          renderAll();
+          refreshCompetition({ alreadyCleared: true });
+        }
+        const drafts = draftOf(areaId).length;
+        announce('Showing ' + areaName(areaId) + '.' + (id ? ' Selected tree ' + id + '.' : '') +
+          (drafts ? ' ' + plural(drafts, 'draft choice', 'draft choices') + ' kept for this reference.' : ''));
         return;
       }
-      const id = selectedId();
-      if (id && livingIn(areaId, id)) {
-        state.competitionTarget = { areaId, treeId: id };
-        renderAll();
-        refreshCompetition();
-      }
-      const drafts = draftOf(areaId).length;
-      announce('Showing ' + areaName(areaId) + '.' + (id ? ' Selected tree ' + id + '.' : '') +
-        (drafts ? ' ' + plural(drafts, 'draft choice', 'draft choices') + ' kept for this reference.' : ''));
-      return;
     }
 
     state.mapPick += 1;
@@ -3281,8 +3311,9 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const id = selectedId();
     if (id && livingIn(areaId, id)) {
       state.competitionTarget = { areaId, treeId: id };
+      state.competition = null;
       renderAll();
-      refreshCompetition();
+      refreshCompetition({ alreadyCleared: true });
     } else {
       clearCompetition();
       renderAll();
@@ -3292,12 +3323,39 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       (drafts ? ' ' + plural(drafts, 'draft choice', 'draft choices') + ' kept for this reference.' : ''));
   }
 
+  // Coalesce a living tree click with its ~1 ms delta competition reply into one renderAll per click when the reply
+  // arrives before the next animation frame; if the reply is slower, the animation frame paints selection immediately.
+  let chooseTreeRenderRaf = 0;
+  function cancelChooseTreeCoalesce() {
+    if (chooseTreeRenderRaf && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(chooseTreeRenderRaf);
+    }
+    chooseTreeRenderRaf = 0;
+  }
+
+  // Async read-only inspector reads (tree growth history, Scots pine / birch-alder detail) only change the open Tree
+  // inspector card and never alter the 2.5D scene, minimap, or other panels.
+  function renderTreeDetailsOnly() {
+    if (!state.view || !state.labels || !state.woodlandChosen) return;
+    const treePane = byId('pane-tree');
+    if (state.inspectorCollapsed || byId('side').getAttribute('data-pane') !== 'tree') return;
+    renderInspector();
+    syncCropInspectButton();
+    renderLensSlots();
+    if (tabScroll && treePane) {
+      treePane.scrollTop = tabScroll.top;
+      tabScroll.applied = treePane.scrollTop;
+      if (!state.treeHistory?.pending && (!state.competitionTarget || state.competition)) tabScroll = null;
+    }
+  }
+
   // Both the history and competitor reads temporarily shorten the inspector. Remember the
   // requested offset across those renders, even if the browser clamps it while loading.
   let tabScroll = null;
   function chooseTree(areaId, treeId, fromList, keepScroll = false) {
     if (!treeIn(areaId, treeId)) return;
     if (state.batch || state.queueRunning) { waitForBatch(); return; }
+    cancelChooseTreeCoalesce();
     const pane = byId('pane-tree');
     const top = tabScroll?.pick === state.mapPick && tabScroll.applied === pane.scrollTop ? tabScroll.top : pane.scrollTop;
     state.mapPick += 1;
@@ -3324,13 +3382,29 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     mapRenderer.setSelection(createMapSelection('tree', areaId, treeId), { redraw: false });
     if (fromList) state.overlap = null;
     resetReasonPicker();
-    if (livingIn(areaId, treeId)) state.competitionTarget = { areaId, treeId };
-    else clearCompetition();
+    if (livingIn(areaId, treeId)) {
+      state.competitionTarget = { areaId, treeId };
+      state.competition = null;
+    } else {
+      clearCompetition();
+    }
     showPane('tree');
+    if (state.competitionTarget && typeof requestAnimationFrame === 'function') {
+      const pickSeq = state.mapPick;
+      chooseTreeRenderRaf = requestAnimationFrame(() => {
+        chooseTreeRenderRaf = 0;
+        if (state.mapPick !== pickSeq) return;
+        renderAll();
+        if (!keepScroll) pane.scrollTop = 0;
+      });
+      announce('Selected tree ' + treeLabel(treeId) + ' (' + speciesLabel(speciesOf(treeId)) + ') in ' + areaName(areaId) + '.' + cleared);
+      refreshCompetition({ coalesced: true, keepScroll });
+      return;
+    }
     renderAll();
     if (!keepScroll) pane.scrollTop = 0;
     announce('Selected tree ' + treeLabel(treeId) + ' (' + speciesLabel(speciesOf(treeId)) + ') in ' + areaName(areaId) + '.' + cleared);
-    if (state.competitionTarget) refreshCompetition();
+    if (state.competitionTarget) refreshCompetition({ alreadyCleared: true });
   }
 
   function chooseJuvenile(areaId, juvenileId) {
@@ -3610,9 +3684,21 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       if (!intent.areaId || !intent.treeId) return;
       state.overlap = null;
       if (isMultiLaneStand() && intent.areaId !== state.areaId) {
+        const desired = visibleLaneIds(allAreas(), intent.areaId, state.singleLaneMode, window.innerWidth);
+        const loaded = (state.view && Array.isArray(state.view.areas) ? state.view.areas : []).map((a) => a.areaId);
+        const alreadyLoaded = desired.length === loaded.length && desired.every((id) => loaded.includes(id));
+        if (alreadyLoaded) {
+          chooseTree(intent.areaId, intent.treeId, false);
+          return;
+        }
+        // New neighbour lanes need loading: load the shifted lane window once before selecting so we do at most 1 rebuild.
         if (!areaView(intent.areaId)) await showArea(intent.areaId, { keepCamera: true });
+        else {
+          state.areaId = intent.areaId;
+          mapRenderer.focusArea(intent.areaId, { redraw: false, keepCamera: true });
+          await refreshMultiStandFrame(intent.areaId, state.singleLaneMode, 'Focus ' + areaName(intent.areaId));
+        }
         chooseTree(intent.areaId, intent.treeId, false);
-        await refreshMultiStandFrame(intent.areaId, state.singleLaneMode, 'Focus ' + areaName(intent.areaId));
         return;
       }
       chooseTree(intent.areaId, intent.treeId, false);
@@ -4910,6 +4996,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   hooks.loadHistoryIndex = loadHistoryIndex;
   hooks.reconcileDrafts = reconcileDrafts;
   hooks.refreshCompetition = refreshCompetition;
+  hooks.cancelChooseTreeCoalesce = cancelChooseTreeCoalesce;
+  hooks.renderTreeDetailsOnly = renderTreeDetailsOnly;
   hooks.refreshReviewPreview = refreshReviewPreview;
   hooks.refreshStructure = refreshStructure;
   hooks.renderAll = renderAll;

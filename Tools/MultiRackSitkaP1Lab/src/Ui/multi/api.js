@@ -935,7 +935,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     hooks.reconcileDrafts();
     if (!opts.skipRender) hooks.renderAll();
     if (refresh && !state.lock && !state.batch && !state.queueRunning && !opts.skipCompetitionRefresh) {
-      hooks.refreshCompetition();
+      hooks.refreshCompetition({ alreadyCleared: true });
     }
     return true;
   }
@@ -1222,7 +1222,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     hooks.renderAll();
     // A running order queue sends its next edit straight away, which would make this read's fence stale before the server
     // sees it. The queue asks for one read itself when it ends (commands.js refreshCompetitionAfterQueue).
-    if (refresh && !state.lock && !state.batch && !state.queueRunning) hooks.refreshCompetition();
+    if (refresh && !state.lock && !state.batch && !state.queueRunning) hooks.refreshCompetition({ alreadyCleared: true });
     if (prevTreeTag && nextTreeTag !== prevTreeTag && !state.lock && !state.batch && !state.queueRunning &&
         byId('side').getAttribute('data-pane') === 'details') {
       hooks.refreshStructure();
@@ -1244,6 +1244,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     let outcome;
     let postAction = null;
     let refreshFailure = null;
+    let deltaUpdatedReview = false;
     try {
       let sendBody = body;
       if (DELTA_COMMAND_PATHS.has(path) && body && typeof body === 'object' && !('replyMode' in body)) {
@@ -1257,7 +1258,9 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
         clearAlert();
         state.lastWasReplay = Boolean(outcome.payload.execution && outcome.payload.execution.replayed);
         if (outcome.payload.replyMode === 'delta') {
-          if (!applyCommandDelta(outcome.payload)) {
+          if (applyCommandDelta(outcome.payload)) {
+            deltaUpdatedReview = Boolean(outcome.payload.reviewPreview);
+          } else {
             // Revision/session mismatch or unreadable delta: fall back to a full stand read.
             if (isMultiLaneStand()) {
               const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, what);
@@ -1328,7 +1331,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     } else if (postAction === 'ok') {
       if (onCommitted) onCommitted(outcome.payload);
       if (focusAfter) keepFocusOr(focusAfter);
-      hooks.refreshReviewPreview();
+      if (!deltaUpdatedReview) hooks.refreshReviewPreview();
       if (state.historyOpen) hooks.loadHistoryIndex(null, false);
     } else if (postAction === 'refused') {
       if (state.lock) showLockAlert('Refused: ' + what + '. Nothing changed.');

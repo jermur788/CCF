@@ -316,7 +316,8 @@ import { renderTreePortrait } from './tree-portrait.js';
     if (req !== state.treeHistoryRequest) return;
     state.treeHistory = outcome.kind === 'ok' ? { key, history: outcome.payload }
       : { key, refusal: outcome.refusal || { code: 'Transport', message: outcome.detail || 'no reply' } };
-    if (hooks.renderAll) hooks.renderAll();
+    if (hooks.renderTreeDetailsOnly) hooks.renderTreeDetailsOnly();
+    else if (hooks.renderAll) hooks.renderAll();
   }
 
   function treeHistoryDetail(areaId, treeId) {
@@ -406,7 +407,8 @@ import { renderTreePortrait } from './tree-portrait.js';
     if (req !== state.scotsPineTreeRequest) return;
     state.scotsPineTree = outcome.kind === 'ok' ? { key, tree: outcome.tree }
       : { key, refusal: outcome.kind === 'refused' ? outcome.refusal : { code: 'Transport', message: outcome.detail } };
-    if (hooks.renderAll) hooks.renderAll();
+    if (hooks.renderTreeDetailsOnly) hooks.renderTreeDetailsOnly();
+    else if (hooks.renderAll) hooks.renderAll();
   }
 
   // The selected tree's Core site/pine detail when it is current for this exact root, else null (and a read is started).
@@ -467,7 +469,8 @@ import { renderTreePortrait } from './tree-portrait.js';
     if (req !== state.birchAlderTreeRequest) return;
     state.birchAlderTree = outcome.kind === 'ok' ? { key, tree: outcome.tree }
       : { key, refusal: outcome.kind === 'refused' ? outcome.refusal : { code: 'Transport', message: outcome.detail } };
-    if (hooks.renderAll) hooks.renderAll();
+    if (hooks.renderTreeDetailsOnly) hooks.renderTreeDetailsOnly();
+    else if (hooks.renderAll) hooks.renderAll();
   }
 
   function birchAlderTreeDetail(areaId, treeId) {
