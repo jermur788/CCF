@@ -104,7 +104,7 @@ async function launchChromium() {
     listeners.get(method).add(fn);
   };
   const close = async () => {
-    try { await send('Browser.close'); } catch { /* ignore */ }
+    try { await Promise.race([send('Browser.close'), new Promise((r) => setTimeout(r, 2000))]); } catch { /* ignore */ } // it may exit without a reply
     try { ws.close(); } catch { /* ignore */ }
     await sleep(300);
     try { child.kill('SIGKILL'); } catch { /* ignore */ }

@@ -133,6 +133,9 @@ async function benchStand(baseUrl, stand) {
 
   const useDelta = await detectDeltaSupport(baseUrl, fence, areaId, targetA.treeId);
   const optMode = useDelta ? { replyMode: 'delta' } : {};
+  // A short-reply mark carries the selected tree, as the screen sends it (api.js run), so its reply also holds the
+  // competitors that a full-reply screen fetches with a second request. The steps below use a selected tree each time.
+  const markMode = (treeId) => (useDelta ? { ...optMode, competitionTarget: { areaId, treeId } } : {});
 
   // 2. POST api/multi/competition (select tree) — full AND client mode
   const compFullTimes = [];
@@ -171,13 +174,13 @@ async function benchStand(baseUrl, stand) {
   const cropUnmarkTimes = [];
   let cropUnmarkKb = 0;
   for (let i = 0; i < runs + 1; i++) {
-    const m = await httpJson(baseUrl, 'api/multi/crop/mark', { fence, areaId, treeId: targetA.treeId, ...optMode });
+    const m = await httpJson(baseUrl, 'api/multi/crop/mark', { fence, areaId, treeId: targetA.treeId, ...markMode(targetA.treeId) });
     if (m.status !== 200) throw new Error(stand.id + ' crop/mark HTTP ' + m.status + ' ' + JSON.stringify(m.json?.refusal));
     cropMarkTimes.push(m.ms);
     cropMarkKb = m.kb;
     fence = m.json.fence || fenceOf(m.json.view);
 
-    const u = await httpJson(baseUrl, 'api/multi/crop/unmark', { fence, areaId, treeId: targetA.treeId, ...optMode });
+    const u = await httpJson(baseUrl, 'api/multi/crop/unmark', { fence, areaId, treeId: targetA.treeId, ...markMode(targetA.treeId) });
     if (u.status !== 200) throw new Error(stand.id + ' crop/unmark HTTP ' + u.status);
     cropUnmarkTimes.push(u.ms);
     cropUnmarkKb = u.kb;
@@ -191,14 +194,14 @@ async function benchStand(baseUrl, stand) {
   let fellRemKb = 0;
   for (let i = 0; i < runs + 1; i++) {
     const a = await httpJson(baseUrl, 'api/multi/pending/add', {
-      fence, areaId, treeId: targetB.treeId, reason: 'Benchmark release cut', ...optMode,
+      fence, areaId, treeId: targetB.treeId, reason: 'Benchmark release cut', ...markMode(targetB.treeId),
     });
     if (a.status !== 200) throw new Error(stand.id + ' pending/add HTTP ' + a.status + ' ' + JSON.stringify(a.json?.refusal));
     fellAddTimes.push(a.ms);
     fellAddKb = a.kb;
     fence = a.json.fence || fenceOf(a.json.view);
 
-    const r = await httpJson(baseUrl, 'api/multi/pending/remove', { fence, areaId, treeId: targetB.treeId, ...optMode });
+    const r = await httpJson(baseUrl, 'api/multi/pending/remove', { fence, areaId, treeId: targetB.treeId, ...markMode(targetB.treeId) });
     if (r.status !== 200) throw new Error(stand.id + ' pending/remove HTTP ' + r.status);
     fellRemTimes.push(r.ms);
     fellRemKb = r.kb;
@@ -209,13 +212,13 @@ async function benchStand(baseUrl, stand) {
   const habMarkTimes = [];
   let habMarkKb = 0;
   for (let i = 0; i < runs + 1; i++) {
-    const m = await httpJson(baseUrl, 'api/multi/habitat/mark', { fence, areaId, treeId: targetA.treeId, ...optMode });
+    const m = await httpJson(baseUrl, 'api/multi/habitat/mark', { fence, areaId, treeId: targetA.treeId, ...markMode(targetA.treeId) });
     if (m.status !== 200) throw new Error(stand.id + ' habitat/mark HTTP ' + m.status + ' ' + JSON.stringify(m.json?.refusal));
     habMarkTimes.push(m.ms);
     habMarkKb = m.kb;
     fence = m.json.fence || fenceOf(m.json.view);
 
-    const u = await httpJson(baseUrl, 'api/multi/habitat/unmark', { fence, areaId, treeId: targetA.treeId, ...optMode });
+    const u = await httpJson(baseUrl, 'api/multi/habitat/unmark', { fence, areaId, treeId: targetA.treeId, ...markMode(targetA.treeId) });
     if (u.status !== 200) throw new Error(stand.id + ' habitat/unmark HTTP ' + u.status);
     fence = u.json.fence || fenceOf(u.json.view);
   }

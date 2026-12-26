@@ -11,6 +11,9 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>sitkap1-ui</AssemblyName>
     <RootNamespace>SitkaP1.Ui</RootNamespace>
+    <!-- Compile our own code optimised at first use. A click runs the tree assessment once, too seldom for .NET's usual
+         warm-up, so the first dozen or more marks on a five-rack woodland took about three times as long. -->
+    <TieredCompilationQuickJit>false</TieredCompilationQuickJit>
   </PropertyGroup>
 
   <ItemGroup>
