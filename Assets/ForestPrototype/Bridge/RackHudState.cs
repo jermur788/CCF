@@ -341,7 +341,7 @@ internal readonly struct RackHudState
         Species = species;
         Details = details;
         Form = form;
-        Badge = badge;
+        Badge = badge == "Marked to Fell" ? "Marked to fell" : badge;
         Notice = notice;
         Spray = spray;
         LessonTree = lessonTree;

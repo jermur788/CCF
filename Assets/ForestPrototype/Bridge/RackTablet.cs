@@ -73,7 +73,7 @@ internal sealed class RackTablet
     bool showPlan;
     int page;
     const int PageSize = 5;
-    readonly Label scope, coverage, selection, facts, badge, back, draft, zoomOut, zoomIn, facing, rankedTitle;
+    readonly Label scope, coverage, selection, facts, badge, form, back, draft, zoomOut, zoomIn, facing, rankedTitle;
     readonly Label[] numbers = new Label[5], names = new Label[5];
     readonly VisualElement halfKey;
     readonly Label[] rankBadges = new Label[5], distances = new Label[12];
@@ -109,7 +109,7 @@ internal sealed class RackTablet
         var root = body.Root;
         root.AddToClassList("tablet");
         var header = Row(root, "tablet-head");
-        UiKit.Add(header, "Field Tablet", "tablet-title");
+        UiKit.Add(header, "Field Tablet", "tablet-title", "tablet-brand");
         inspectTab = UiKit.Add(header, "Inspect", "tablet-action");
         planTab = UiKit.Add(header, "Work Plan", "tablet-action");
         UiKit.Add(header, "Press T to lower", "tablet-lower");
@@ -155,12 +155,15 @@ internal sealed class RackTablet
             distances[i].pickingMode = PickingMode.Ignore;
         }
         // A fixed space for the readout keeps a hover from moving the map under the pointer.
+        var caption = Row(map, "tablet-selection");
+        selection = UiKit.Add(caption, "", "tablet-accent");
+        facing = UiKit.Add(caption, "", "tablet-bearing");
+        form = UiKit.Add(map, "", "tablet-facts");
         var card = Row(content, "tablet-card");
         var info = Row(card, "tablet-info");
         var line = Row(info, "tablet-selection");
-        selection = UiKit.Add(line, "", "tablet-accent");
-        back = UiKit.Add(line, "Return to aim", "tablet-action", "tablet-small");
-        facts = UiKit.Add(info, "", "tablet-title");
+        facts = UiKit.Add(line, "", "tablet-title");
+        back = UiKit.Add(line, "Clear pick", "tablet-action", "tablet-small");
         badge = UiKit.Add(info, "", "tablet-facts");
         var key = Row(card, "tablet-key");
         foreach (var (kind, text) in new[] { ("Crop", "Crop Tree"), ("Habitat", "Habitat Tree"), ("Fell", "Fell"),
@@ -173,7 +176,6 @@ internal sealed class RackTablet
             if (kind == "Candidate") suggestedKey = entry;
             if (kind == "Half") halfKey = entry;
         }
-        facing = UiKit.Add(key, "", "tablet-bearing");
         rankedTitle = UiKit.Add(card, "", "tablet-ranked-title");
         var rankings = Row(card, "tablet-rankings");
         for (int i = 0; i < numbers.Length; i++)
@@ -473,13 +475,14 @@ internal sealed class RackTablet
         Vector2.up, Vector2.right, Vector2.left, Vector2.down
     };
 
-    static Vector2 MarkCentre(RackCrown tree, Vector2 point, float scale) =>
-        Chipped(tree.Mark) ? point : point + Vector2.left * RackMapInk.OnGlass(tree.Radius, RackMapInk.CropScale, scale);
+    // Keep each symbol on its trunk. At small scales, the crown itself can span several neighbours.
+    static float Marker(float radius, float factor, float scale) =>
+        Mathf.Min(RackMapInk.OnGlass(radius, factor, scale), Mathf.Max(14, scale * 1.05f));
 
     bool Clear(Vector2 centre, float radius)
     {
         for (int i = 0; i < occupied.Count; i++)
-            if (Vector2.Distance(centre, occupied[i]) < radius + (i == 0 ? 26 : 15)) return false;
+            if (Vector2.Distance(centre, occupied[i]) < radius + (i == 0 ? 21 : 16)) return false;
         return true;
     }
 
@@ -490,7 +493,7 @@ internal sealed class RackTablet
         occupied.Clear();
         occupied.Add(view.Project(state.Position, area, bounds));
         foreach (var tree in drawOrder)
-            if (!string.IsNullOrEmpty(tree.Mark)) occupied.Add(MarkCentre(tree, view.Project(tree.Point, area, bounds), scale));
+            if (!string.IsNullOrEmpty(tree.Mark)) occupied.Add(view.Project(tree.Point, area, bounds));
         IReadOnlyList<RackRank> rows = null;
         if (crop != null) state.Ranks.TryGetValue(crop, out rows);
         rankedTitle.text = crop == null ? "" : rows == null ? "Competitors still being ranked" :
@@ -521,7 +524,7 @@ internal sealed class RackTablet
             bool placed = false;
             if (area.Contains(centre))
             {
-                float radius = RackMapInk.OnGlass(tree.Radius, RackMapInk.CompetitorScale, scale);
+                float radius = Marker(tree.Radius, RackMapInk.CompetitorScale, scale);
                 foreach (var offset in BadgeOffsets)
                 {
                     var point = centre + offset * radius;
@@ -574,6 +577,12 @@ internal sealed class RackTablet
     {
         string shown = hovered ?? picked;
         back.style.display = picked == null ? DisplayStyle.None : DisplayStyle.Flex;
+        bool showForm = state.Expanded && state.Hold != TabletHold.Portrait;
+        // Reserve the same two lines below the map for hover, pick and aim.
+        form.style.display = showForm ? DisplayStyle.Flex : DisplayStyle.None;
+        form.text = shown == null && state.Form != null ? state.Form :
+            state.TabletWalk ? "WASD to walk. Press Tab to use the map." :
+            "Click a crown to keep its details. Drag or use the arrow keys to pan.";
         if (shown != null && Find(shown) is { } found)
         {
             var (map, tree) = found;
@@ -585,12 +594,10 @@ internal sealed class RackTablet
                 badge.text += $"\nCompetitor {competitor.Rank} of {RackStand.Name(map.Rack + 1, competitor.Crop)}";
             return;
         }
-        selection.text = "IN YOUR SIGHTS";
+        selection.text = "IN SIGHT";
         facts.text = state.Name ?? "Stand map";
         badge.text = state.Name == null ? "Point at a tree on the map." :
-            state.Species + " · " + (state.Badge ?? "No mark").Replace("Marked to Fell", "Marked to fell") + "\n" + state.Details;
-        if (state.Expanded && state.Hold != TabletHold.Portrait && state.Name != null)
-            badge.text += "\n" + state.Form;
+            state.Species + " · " + (state.Badge ?? "No mark") + "\n" + state.Details;
     }
 
     string Nearest(Vector2 local, Rect area)
@@ -683,7 +690,8 @@ internal sealed class RackTablet
             var b = Project(state.Guide.Section.max);
             var box = Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
             RackInk.Stroke(p, new Color(1, .84f, .48f, .05f), 0, box.min, new Vector2(box.xMin, box.yMax), box.max, new Vector2(box.xMax, box.yMin));
-            RackInk.Dashed(p, gold, 3, box, 12, 8);
+            RackInk.Dashed(p, RackMapInk.Tag, 8, box, 15, 8);
+            RackInk.Dashed(p, gold, 4, box, 15, 8);
         }
         // The way the player faces, as a soft cone under every mark so it washes none of them out.
         var at = Project(state.Position);
@@ -695,14 +703,14 @@ internal sealed class RackTablet
             foreach (var id in state.Suggested)
                 if (Find(id) is { } hint)
                     RackMapInk.Solid(p, Project(hint.Tree.Point),
-                        RackMapInk.OnGlass(hint.Tree.Radius, RackMapInk.CandidateScale, scale), RackMapInk.CandidateAmber, 2.4f);
-        // Marks at the size of their own crowns. Removals first and Crop Trees last, so the trees that stay stand out.
+                        Marker(hint.Tree.Radius, RackMapInk.CandidateScale, scale), RackMapInk.CandidateAmber, 2.4f);
+        // Removals first and Crop Trees last, so the trees that stay stand out.
         var marked = visible.SelectMany(m => m.Crowns).Where(t => !string.IsNullOrEmpty(t.Mark))
             .OrderBy(t => t.Mark switch { "CropTree" => 2, "HabitatTree" => 1, _ => 0 }).ToArray();
         foreach (var tree in marked)
         {
             var c = Project(tree.Point);
-            float Size(float factor) => RackMapInk.OnGlass(tree.Radius, factor, scale);
+            float Size(float factor) => Marker(tree.Radius, factor, scale);
             switch (tree.Mark)
             {
                 case "CropTree": RackMapInk.Crop(p, c, Size(RackMapInk.CropScale)); break;
@@ -717,10 +725,9 @@ internal sealed class RackTablet
             foreach (var row in competitors)
                 if (Find(row.Id) is { } rival && string.IsNullOrEmpty(rival.Tree.Mark))
                     RackMapInk.Dotted(p, Project(rival.Tree.Point),
-                        RackMapInk.OnGlass(rival.Tree.Radius, RackMapInk.CompetitorScale, scale), RackMapInk.Neutral);
-        // The paint symbol on the trunk ties a Habitat or Fell ring to what is on the bark. A Crop Tree
-        // keeps its halo clear and carries the map's "C" at its rim instead.
-        float size = SymbolSize(scale);
+                        Marker(rival.Tree.Radius, RackMapInk.CompetitorScale, scale), RackMapInk.Neutral);
+        // Each mark can be read without colour, including the C at the centre of a Crop Tree.
+        float size = Mathf.Max(9, SymbolSize(scale));
         foreach (var tree in marked)
         {
             var c = Project(tree.Point);
@@ -730,13 +737,13 @@ internal sealed class RackTablet
                 if (tree.Mark == "HabitatTree") RackMapInk.HabitatBadge(p, c, size + 3.5f);
                 else RackMapInk.Slashes(p, c, size);
             }
-            else RackMapInk.CropBadge(p, MarkCentre(tree, c, scale), size + 2.5f);
+            else RackMapInk.CropBadge(p, c, size + 3.5f);
         }
         // The player: a gold arrow on a dark chip, pointing the way they face.
-        RackInk.Disc(p, at, 24, new Color32(23, 19, 15, 235));
-        RackInk.Disc(p, at, 24, gold, 2.5f);
-        RackInk.Stroke(p, new Color32(23, 19, 15, 255), 0, at + d * 25, at - d * 17 + side * 18, at - d * 8, at - d * 17 - side * 18);
-        RackInk.Stroke(p, gold, 0, at + d * 20, at - d * 13 + side * 14, at - d * 5, at - d * 13 - side * 14);
+        RackInk.Disc(p, at, 19, new Color32(23, 19, 15, 235));
+        RackInk.Disc(p, at, 19, gold, 2.5f);
+        RackInk.Stroke(p, new Color32(23, 19, 15, 255), 0, at + d * 20, at - d * 14 + side * 15, at - d * 6, at - d * 14 - side * 15);
+        RackInk.Stroke(p, gold, 0, at + d * 16, at - d * 11 + side * 12, at - d * 4, at - d * 11 - side * 12);
         foreach (var (id, width) in new[] { (picked, 4f), (hovered, 2.5f) })
             if (id != null && Find(id) is { } found)
                 RackMapInk.Brackets(p, Project(found.Tree.Point),
