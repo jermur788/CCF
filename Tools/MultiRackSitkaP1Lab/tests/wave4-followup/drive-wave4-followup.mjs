@@ -143,7 +143,7 @@ async function play({ url }) {
     // The old pair can still match the old view until the second command publishes its rack frame.
     await page.waitForFunction(() => {
       const { state: s, rootKey } = probe.store;
-      const expected = probe.requests[0].rev + 2;
+      const expected = probe.requests.find(r => r.route).rev + 2;
       return !s.busy && s.view.planStateRevision === expected && s.planProjection?.planStateRevision === expected &&
         s.batchPruneQuote?.key === rootKey() && Boolean(s.batchPruneQuote.quote);
     });
