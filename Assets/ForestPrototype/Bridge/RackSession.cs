@@ -58,6 +58,7 @@ internal sealed class RackSession : IDisposable
     readonly bool Pocket;
     // Scenario 1's first walk: the guided Crop Tree and Habitat Tree, then two Crop Trees of the player's own (RackFirstWalk).
     public bool FirstWalk => !Replicate && (Pocket || ObjectiveId == "s1-pocket");
+    public bool WelcomeFirstWalk => CanMark && FirstWalk && !StartMarks.Values.Any(mark => mark != "");
     public int Rack { get; private set; }
     public bool ObserveOnly { get; private set; }
     public string ReadOnlyReason { get; private set; }

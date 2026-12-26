@@ -326,6 +326,21 @@ public sealed class RackSessionTests
         Assert.That(bridge.Calls, Is.EqualTo(new[] { "GET walk", "GET walk", "POST lock", "GET walk" }));
     }
 
+    [TestCase("pocket", false, true)]
+    [TestCase("pocket", true, false)]
+    [TestCase("replicate", false, false)]
+    [TestCase("", false, false)]
+    public void WelcomeOnlyOnAnUnmarkedFirstWalk(string stage, bool marked, bool welcome)
+    {
+        var bridge = new Bridge();
+        if (!marked) bridge.Apply("B", "ClearMark");
+        Run(bridge, session =>
+        {
+            Assert.That(session.WelcomeFirstWalk, Is.EqualTo(welcome));
+            return Task.CompletedTask;
+        }, stage);
+    }
+
     [TestCase("explicit")]
     [TestCase("missing")]
     [TestCase("intro")]

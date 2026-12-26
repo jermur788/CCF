@@ -3,10 +3,14 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
-// The short notice an observe-only walk opens with. It runs inside the opening state, so walking, saving, the pause menu and
+// The short notice at the start of a first visit or an observation walk. It runs inside the opening state, so walking, saving, the pause menu and
 // time itself are still held, and it ends before Close() hands control to the player.
 public sealed partial class StandaloneSessionMenu
 {
+    private const string FirstTitle = "Welcome to Rack 1";
+    private const string FirstBody = "Take a moment to look around with the mouse. Walk with W, A, S and D. "
+        + "Look up at the crowns, then aim at a trunk and press E to inspect it. "
+        + "The guide will take you through your first marks. Press Esc for help or to go back.";
     private const string IntroTitle = "Explore the Stand (Look Only)";
     private const string IntroBody = "Walk the plantation at eye level and notice how dark and crowded it is. "
         + "Look at the stems: most are straight, a few fork or carry heavy side branches. This walk is for looking. "
@@ -29,11 +33,12 @@ public sealed partial class StandaloneSessionMenu
         root.Add(welcome);
         var panel = UiKit.Box("walk-welcome-card");
         welcome.Add(panel);
-        UiKit.Add(panel, WalkTheStand.IntroWalk ? IntroTitle : RackTitle, "title", "walk-welcome-title");
-        UiKit.Add(panel, WalkTheStand.IntroWalk ? IntroBody : RackBody, "body", "walk-welcome-body");
+        bool first = bridge?.WelcomeFirstWalk == true;
+        UiKit.Add(panel, first ? FirstTitle : WalkTheStand.IntroWalk ? IntroTitle : RackTitle, "title", "walk-welcome-title");
+        UiKit.Add(panel, first ? FirstBody : WalkTheStand.IntroWalk ? IntroBody : RackBody, "body", "walk-welcome-body");
         bool start = false;
         // The button takes no keyboard focus. The keys are read below, so one press counts once.
-        panel.Add(UiKit.Button("Start Walking", () => start = true, true, "btn-primary", "walk-welcome-start"));
+        panel.Add(UiKit.Button(first ? "Start walking  [Enter]" : "Start Walking", () => start = true, true, "btn-primary", "walk-welcome-start"));
         Debug.Log("CCF_WALK_WELCOME_SHOWN kind=" + (WalkTheStand.IntroWalk ? "intro" : "rack"));
 
         float shown = Time.realtimeSinceStartup;

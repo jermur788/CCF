@@ -187,7 +187,7 @@ public sealed partial class StandaloneSessionMenu
             if (allowSave) saveController.enabled = true;
             if (view) view.cullingMask = layers;
         }
-        if (IsOpen && Observing)
+        if (IsOpen && (Observing || bridge?.WelcomeFirstWalk == true))
         {
             opening.style.display = DisplayStyle.None;
             yield return StartCoroutine(WelcomeCard());
