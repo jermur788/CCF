@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run a browser command with a time limit, and only accept browsers whose WebGL uses real graphics hardware (Linux).
+# Run a browser command with a time limit, and check that matching browsers started by this guard use real graphics
+# hardware (Linux). The renderer inside the command's own browser is not read.
 # Run with --help for usage and exit codes.
 set -euo pipefail
 
@@ -11,18 +12,27 @@ usage() {
   cat <<'USAGE'
 Usage: Tools/MultiRackSitkaP1Lab/build/2d-gate/browser-guard.sh [--timeout <sec>] [--allow-software] -- <command...>
 
-1. Starts Chromium briefly, with the same graphics flags as the test drivers, and reads the WebGL
-   renderer. Stops here if that is not real hardware.
-2. Runs the command under a time limit. Each browser the command starts is looked up, and the same
-   program is started once more with the same options and environment to read its renderer. The command
-   is stopped if that is software, or if it cannot be checked. Only Chromium browsers can be checked.
+1. Host check, before the command: starts Chromium briefly, with the same graphics flags as the test
+   drivers, and reads the WebGL renderer. Stops here if that is not real hardware.
+2. Runs the command under a time limit. For each different browser setup the command opens, the guard
+   starts a matching browser of its own (same program, graphics options and environment) and reads the
+   renderer of that one. This happens while the command runs, or just after it ends. The run is
+   refused if the matching browser uses software, if it cannot be checked, or if the command's own
+   browser shows a software flag. Only Chromium browsers can be checked.
 3. Stops every process the command started and left behind, detached ones included.
 
 If no browser is seen, the command's exit code is kept and a note says the run is not hardware-verified.
 
+Known limit: a good result means that matching browsers started by the guard used hardware graphics.
+The command's own browser is not inspected for its renderer. These can still slip through:
+  - a real browser that falls back to software such as llvmpipe without a visible flag
+  - a later launch that behaves differently from an earlier matching check, which is not repeated
+For proof about the command's own browser, the test itself must report its renderer.
+Running one guard inside another is not supported.
+
   --timeout <sec>    Time limit for the command, 1 to 1800 seconds. Default 180.
-  --allow-software   Accept software rendering, and do not check the command's own browsers. The first
-                     check still runs, and an unreadable renderer there is still refused.
+  --allow-software   Accept software rendering, and skip the browser checks in step 2. The host check
+                     still runs, and an unreadable renderer there is still refused.
   --help, -h         Show this help.
 
 Environment:
@@ -33,7 +43,8 @@ Environment:
 
 Exit codes:
   The command's own exit code, or:
-  2    Refused: software rendering
+  2    Refused: a browser started by the guard used software rendering, or the command's own browser
+       showed a software flag
   3    Prerequisite missing (Node, browser, timeout or /proc), or a renderer could not be checked
   64   Usage error
   124  The command hit the time limit
@@ -180,8 +191,9 @@ start_probe() {
   start_job probe "$PROBE_TIMEOUT" env NODE_OPTIONS=--no-warnings "$node_bin" "$here/browser-guard.mjs" "$@" </dev/null >&2
 }
 
-# ---- The command's own browsers ----------------------------------------------------------------------------------------
-# Each different program, option list and environment is one "launch", stored in $work/launch-<n>.* and checked once.
+# ---- Matching browsers for the command's browsers ----------------------------------------------------------------------
+# Each different program, option list and environment is one "launch", stored in $work/launch-<n>.* and checked once, by
+# starting a matching browser. The command's own browser is only looked at from outside: its renderer is never read.
 launch_exe=()                 # program of each launch
 declare -A launch_seen=()     # everything that tells launches apart, to find repeats
 declare -A launched=()        # programs with at least one launch
@@ -316,13 +328,13 @@ advance_checks() {
     stop_set probe 2
     case "$rc" in
       0) ;;
-      2) software_launch "the command's browser ${launch_exe[$checked]} does not use the graphics hardware" ;;
-      *) unverifiable_launch "the renderer of the command's browser ${launch_exe[$checked]} could not be read (check exit $rc)" ;;
+      2) software_launch "a matching browser started by the guard, for the command's ${launch_exe[$checked]}, did not use hardware graphics" ;;
+      *) unverifiable_launch "the renderer of a matching browser started by the guard, for the command's ${launch_exe[$checked]}, could not be read (check exit $rc)" ;;
     esac
     checked=$((checked + 1))
   fi
   if ((checked < ${#launch_exe[@]})); then
-    say "checking the browser the command started: ${launch_exe[$checked]}"
+    say "the command started ${launch_exe[$checked]}; starting a matching browser to read its renderer"
     start_probe launch "$work/launch-$checked" "$work/profile-$checked" "$marker"
   fi
 }
@@ -379,11 +391,11 @@ probe_job=""
 stop_set probe 2
 
 case "$rc" in
-  0) say "this host can render in hardware (CCF_ANGLE=$CCF_ANGLE)" ;;
+  0) say "host check: a browser started by the guard, before the command, used hardware graphics (CCF_ANGLE=$CCF_ANGLE)" ;;
   2)
     [[ "$allow_software" -eq 1 ]] ||
-      stop 2 "software rendering (CCF_ANGLE=$CCF_ANGLE). Use a host with a working GPU driver, or pass --allow-software."
-    say "WARNING: software rendering, allowed by --allow-software" ;;
+      stop 2 "the host check found software rendering (CCF_ANGLE=$CCF_ANGLE). Use a host with a working GPU driver, or pass --allow-software."
+    say "WARNING: the host check found software rendering, allowed by --allow-software" ;;
   124|137) stop 3 "the renderer check did not finish in ${PROBE_TIMEOUT}s, so the renderer is unknown" ;;
   *) stop 3 "the renderer could not be read (check exit $rc), so it cannot be counted as hardware" ;;
 esac
@@ -412,7 +424,7 @@ fi
 
 # ---- 3. What the command left behind, and the verdict ------------------------------------------------------------------
 if [[ "$allow_software" -eq 1 ]]; then
-  say "NOTE: --allow-software was given, so the command's own browsers were not checked"
+  say "NOTE: --allow-software was given, so no matching browsers were started for the command's own browsers"
 else
   scan run
   inspect
@@ -422,9 +434,10 @@ else
     pause 0.1
   done
   if ((checked)); then
-    say "hardware rendering confirmed for the $checked browser setup(s) the command used"
+    say "a matching browser started by the guard used hardware graphics, for each of the $checked browser setup(s) seen in the command"
+    say "NOTE: the command's own browser was not inspected for its renderer (see Known limit in --help)"
   else
-    say "NOTE: no browser was seen, so this run is NOT hardware-verified"
+    say "NOTE: no browser was seen, so no matching browser was checked. This run is NOT hardware-verified"
   fi
 fi
 exit "$rc"

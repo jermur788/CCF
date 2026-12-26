@@ -1,9 +1,10 @@
-// Renderer check for browser-guard.sh: start Chromium, read the WebGL renderer and say whether it is hardware.
+// Renderer check for browser-guard.sh: start Chromium, read its WebGL renderer and say whether it is hardware.
+// It only reads browsers it starts itself, never the guarded command's own browser.
 // Uses the debugging pipe, so it opens no port and needs no Playwright.
 //   node browser-guard.mjs host <browser> <new profile folder>
 //     Uses the test drivers' own graphics flags.
 //   node browser-guard.mjs launch <path> <new profile folder> <marker name>
-//     Repeats a browser the guarded command started, described by <path>.program, <path>.arguments and <path>.environment.
+//     Starts a match for a browser the guarded command started, described by <path>.program, <path>.arguments and <path>.environment.
 //     The marker is the variable browser-guard.sh tracks processes by. It is reset, so this browser counts as a check.
 // Exit codes: 0 hardware, 2 software, 3 unknown or unreadable. browser-guard.sh sets the time limit.
 import { spawn } from 'node:child_process';
@@ -101,7 +102,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     }
     const renderer = await readRenderer(launch, profile);
     kind = classifyRenderer(renderer?.unmasked, renderer?.plain);
-    console.error(`browser-guard: WebGL renderer: ${renderer ? renderer.unmasked || renderer.plain || '(empty)' : '(no WebGL)'} [${kind}]`);
+    console.error(`browser-guard: WebGL renderer of a browser started by the guard: ${renderer ? renderer.unmasked || renderer.plain || '(empty)' : '(no WebGL)'} [${kind}]`);
   } catch (error) {
     console.error(`browser-guard: renderer check failed: ${error.message}`);
   }
