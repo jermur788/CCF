@@ -25,8 +25,6 @@ internal sealed class CanopyLightGrid
     private readonly int[] entries;
     private readonly int[] overflowIndices;
 
-    internal float MaxReachM { get; }
-
     internal static CanopyLightGrid Build(
         IReadOnlyList<AnnualTree> woodland,
         double cellM,
@@ -57,9 +55,9 @@ internal sealed class CanopyLightGrid
             spanCols <= MaxGridCells && spanRows <= MaxGridCells &&
             spanCols * spanRows <= MaxGridCells &&
             Math.Abs((double)c0 * cellM) <= MaxSafeCoordM &&
-            Math.Abs((double)(c1 + 1) * cellM) <= MaxSafeCoordM &&
+            Math.Abs((c1 + 1.0) * cellM) <= MaxSafeCoordM &&
             Math.Abs((double)r0 * cellM) <= MaxSafeCoordM &&
-            Math.Abs((double)(r1 + 1) * cellM) <= MaxSafeCoordM;
+            Math.Abs((r1 + 1.0) * cellM) <= MaxSafeCoordM;
 
         if (!boundsSafe || woodland.Count == 0)
         {
@@ -76,7 +74,6 @@ internal sealed class CanopyLightGrid
         int totalCells = cols * rows;
         var starts = new int[totalCells + 1];
         List<int>? overflow = null;
-        float maxReach = 0f;
 
         // Precompute per-tree stamp boxes once so the count and fill passes stay identical.
         int n = woodland.Count;
@@ -102,7 +99,6 @@ internal sealed class CanopyLightGrid
                 (overflow ??= new List<int>()).Add(i);
                 continue;
             }
-            if (reach > maxReach) maxReach = reach;
 
             // Pad strictly above reach to cover float32 cell-centre rounding (<= 0.045 m at |coord| <= 1e6),
             // dx/dz subtraction and sqrt rounding. For CellCover (includeCellCorners = true), reach = r + 2.5 m
@@ -110,11 +106,13 @@ internal sealed class CanopyLightGrid
             double padReach = (double)reach * (1.0 + 1e-4) + 0.25;
             double tx = tree.XM;
             double tz = tree.ZM;
-            int ca = Math.Max(c0, (int)Math.Floor((tx - padReach) / cellM));
-            int cb = Math.Min(c1, (int)Math.Floor((tx + padReach) / cellM));
-            int ra = Math.Max(r0, (int)Math.Floor((tz - padReach) / cellM));
-            int rb = Math.Min(r1, (int)Math.Floor((tz + padReach) / cellM));
-            if (ca > cb || ra > rb) continue;
+            // Clip to the grid as doubles and convert only what is left: a huge crown's bounds do not fit an int.
+            double left = Math.Max(c0, Math.Floor((tx - padReach) / cellM));
+            double right = Math.Min(c1, Math.Floor((tx + padReach) / cellM));
+            double bottom = Math.Max(r0, Math.Floor((tz - padReach) / cellM));
+            double top = Math.Min(r1, Math.Floor((tz + padReach) / cellM));
+            if (left > right || bottom > top) continue;
+            int ca = (int)left, cb = (int)right, ra = (int)bottom, rb = (int)top;
 
             long cellCount = (long)(cb - ca + 1) * (rb - ra + 1);
             if (cellCount > MaxStampCellsPerTree)
@@ -154,7 +152,6 @@ internal sealed class CanopyLightGrid
             }
         }
 
-        MaxReachM = maxReach;
         overflowIndices = overflow is null ? Array.Empty<int>() : overflow.ToArray();
 
         for (int k = 0; k < totalCells; k++) starts[k + 1] += starts[k];
