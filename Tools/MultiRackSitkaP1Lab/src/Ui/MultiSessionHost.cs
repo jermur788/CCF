@@ -3,6 +3,94 @@ using SitkaP1.Core;
 namespace SitkaP1.Ui;
 
 /// <summary>
+/// Revision-keyed thread-safe cache for the read-only whole-woodland Marteloscope assessment (display candidates,
+/// timber quality, vigor, defect notes). Bound to one <see cref="MultiSessionState"/> instance; invalidated explicitly
+/// on in-place saves/loads and command refusals, and superseded automatically on every revision or session change.
+/// </summary>
+internal sealed class MarteloscopeStandCache
+{
+    private readonly record struct CacheKey(
+        string SessionId,
+        int EcologicalYear,
+        int AnnualRevision,
+        int WorkRevision,
+        int PlanStateRevision,
+        int AreaCount);
+
+    private sealed record CacheEntry(CacheKey Key, MarteloscopeStandAssessment Assessment);
+
+    private readonly object gate = new();
+    private CacheEntry? current;
+    private long generation;
+    private long hits;
+    private long misses;
+
+    internal long Hits { get { lock (gate) return hits; } }
+    internal long Misses { get { lock (gate) return misses; } }
+    internal long Generation { get { lock (gate) return generation; } }
+
+    internal void Invalidate()
+    {
+        lock (gate)
+        {
+            generation++;
+            current = null;
+        }
+    }
+
+    private static int WholeAreaCountOf(string areaIds)
+    {
+        if (string.IsNullOrEmpty(areaIds)) return 0;
+        int count = 1;
+        for (int i = 0; i < areaIds.Length; i++)
+            if (areaIds[i] == ',') count++;
+        return count;
+    }
+
+    internal MarteloscopeStandAssessment GetOrCompute(
+        MultiAreaSessionView wholeView,
+        Func<MultiAreaSessionView, MarteloscopeStandAssessment> compute)
+    {
+        ArgumentNullException.ThrowIfNull(wholeView);
+        ArgumentNullException.ThrowIfNull(compute);
+        // Never cache or serve from a lane-filtered slice: Marteloscope is defined only on the whole woodland.
+        if (wholeView.Areas.Count != WholeAreaCountOf(wholeView.Source.AreaIds))
+            return compute(wholeView);
+
+        var key = new CacheKey(
+            wholeView.SessionId,
+            wholeView.Source.EcologicalYear,
+            wholeView.Source.AnnualRevision,
+            wholeView.Source.WorkRevision,
+            wholeView.PlanStateRevision,
+            wholeView.Areas.Count);
+
+        long observedGeneration;
+        lock (gate)
+        {
+            if (current is { } hit && hit.Key == key)
+            {
+                hits++;
+                return hit.Assessment;
+            }
+            observedGeneration = generation;
+        }
+
+        // Compute outside the cache lock so concurrent readers or invalidators never block on MarteloscopeRules.Assess.
+        var fresh = compute(wholeView);
+
+        lock (gate)
+        {
+            misses++;
+            // Guard against ABA / stale writes if Invalidate() ran while we were computing (e.g. in-place Save v2 load).
+            if (generation == observedGeneration)
+                current = new CacheEntry(key, fresh);
+        }
+        return fresh;
+    }
+}
+
+/// <summary>
 /// One immutable active <c>/multi</c> session state held by <see cref="MultiSessionHost"/>.
 /// Published atomically behind a single reference swap so no reader can observe a half-replaced stand.
 /// </summary>
@@ -14,6 +102,10 @@ internal sealed record MultiSessionState(
     string Badge,
     (int AnnualRevision, int WorkRevision, int PlanStateRevision) PersistedMarker)
 {
+    internal MarteloscopeStandCache AssessmentCache { get; } = new();
+
+    internal void InvalidateAssessmentCache() => AssessmentCache.Invalidate();
+
     internal bool HasUnsavedProgress => Session.ProgressMarker() != PersistedMarker;
 }
 

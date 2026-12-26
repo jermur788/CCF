@@ -513,7 +513,9 @@ DeerStemFormEvaluatorTests.Register();
 Demo1ExtractionCorridorTests.Register();
 HabitatCandidateSelectionTests.Register();
 HabitatCandidateBarTests.Register();
+PerfP1Tests.Register();
 int result = args is ["--habitat-bar-report", ..] ? HabitatCandidateBarReport.Run(args.Length > 1 ? args[1] : null) :
+    args is ["--perf-p1"] ? T.RunAll(name => name.StartsWith("perf-p1", StringComparison.Ordinal)) :
     args is ["--habitat-bar"] ? T.RunAll(name => name.StartsWith("Habitat bar", StringComparison.Ordinal)) :
     args is ["--stand"] ? T.RunAll(name => name.StartsWith("Stand v2", StringComparison.Ordinal)) :
     args is ["--scenario2"] ? T.RunAll(name => name.StartsWith("Scenario 2 hillside", StringComparison.Ordinal)) :

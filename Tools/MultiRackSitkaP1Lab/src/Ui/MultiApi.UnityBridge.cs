@@ -177,9 +177,11 @@ internal sealed partial class PlayerApi
 
         MultiAreaCompositeUiSnapshot snapshot;
         (bool ObserveOnly, object? Walk, JsonElement? Objective, object? Progress) live;
+        MultiSessionState activeState;
         lock (multiHost.SyncLock)
         {
-            snapshot = multiHost.Current.Adapter.ReadCompositeUiSnapshot();
+            activeState = multiHost.Current;
+            snapshot = activeState.Adapter.ReadCompositeUiSnapshot();
             live = LiveSnapshotLocked();
         }
         var view = snapshot.View;
@@ -194,7 +196,7 @@ internal sealed partial class PlayerApi
             rack = new { index, selected.AreaId, bounds = BoundsOf(selected.Polygon),
                 polygon = selected.Polygon.Select(v => new { xM = v.XM, zM = v.ZM }) },
             bufferM, fence = FenceOf(view), workPlanApproved = view.Approved is not null,
-            trees = StandingTrees(snapshot, index, bufferM, TreeTabAssessment(view)),
+            trees = StandingTrees(snapshot, index, bufferM, TreeTabAssessment(view, activeState)),
             plantedSaplings = PlantedSaplings(snapshot, index, bufferM),
             stumps = HarvestStumps(snapshot, index, bufferM),
             // Contract 2 members follow every older field, so a contract-1 reader sees the same fields in the same order.
@@ -226,14 +228,19 @@ internal sealed partial class PlayerApi
 
         // Read one committed stand without polling the walk or advancing lease expiry.
         MultiAreaCompositeUiSnapshot snapshot;
-        lock (multiHost.SyncLock) snapshot = multiHost.Current.Adapter.ReadCompositeUiSnapshot();
-        return WriteJsonAsync(context, 200, RackMapSummary(snapshot));
+        MultiSessionState activeState;
+        lock (multiHost.SyncLock)
+        {
+            activeState = multiHost.Current;
+            snapshot = activeState.Adapter.ReadCompositeUiSnapshot();
+        }
+        return WriteJsonAsync(context, 200, RackMapSummary(snapshot, activeState));
     }
 
-    private static object RackMapSummary(MultiAreaCompositeUiSnapshot snapshot)
+    private static object RackMapSummary(MultiAreaCompositeUiSnapshot snapshot, MultiSessionState? activeState = null)
     {
         var view = snapshot.View;
-        var trees = StandingTrees(snapshot, null, 0, TreeTabAssessment(view)).ToLookup(t => t.RackIndex);
+        var trees = StandingTrees(snapshot, null, 0, TreeTabAssessment(view, activeState)).ToLookup(t => t.RackIndex);
         return new
         {
             stand = BridgeStand(view), fence = FenceOf(view), workPlanApproved = view.Approved is not null,

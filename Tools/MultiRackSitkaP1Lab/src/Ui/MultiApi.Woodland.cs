@@ -183,6 +183,7 @@ internal sealed partial class PlayerApi
 
         Notice? refusal = null;
         MultiAreaCompositeUiSnapshot outSnap;
+        MultiSessionState activeState;
         int totalRecordedYears;
         MultiReviewPreviewDto? reviewPreview;
         bool economyEnabled;
@@ -270,16 +271,17 @@ internal sealed partial class PlayerApi
 
         lock (multiHost.SyncLock)
         {
-            var active = multiHost.Current;
-            outSnap = active.Adapter.ReadCompositeUiSnapshot();
-            totalRecordedYears = active.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
-            reviewPreview = TryPreviewForView(active, outSnap.View);
-            economyEnabled = active.Session.SelectedModels.IsEconomyEnabled;
-            economy = TryBuildEconomySnapshot(active.Session, outSnap.View);
-            hasUnsavedProgress = active.HasUnsavedProgress;
-            experimentBadge = active.Badge;
-            activeRecipe = active.Recipe is null ? null : ProjectRecipeDto(active.Recipe);
-            genesisStems = active.Session.GenesisStemCount;
+            activeState = multiHost.Current;
+            if (refusal is not null) activeState.InvalidateAssessmentCache();
+            outSnap = activeState.Adapter.ReadCompositeUiSnapshot();
+            totalRecordedYears = activeState.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
+            reviewPreview = TryPreviewForView(activeState, outSnap.View);
+            economyEnabled = activeState.Session.SelectedModels.IsEconomyEnabled;
+            economy = TryBuildEconomySnapshot(activeState.Session, outSnap.View);
+            hasUnsavedProgress = activeState.HasUnsavedProgress;
+            experimentBadge = activeState.Badge;
+            activeRecipe = activeState.Recipe is null ? null : ProjectRecipeDto(activeState.Recipe);
+            genesisStems = activeState.Session.GenesisStemCount;
         }
 
         var budget = ActiveStandBudget(outSnap.View.Areas.Count, genesisStems);
@@ -290,7 +292,8 @@ internal sealed partial class PlayerApi
                 refusal, frame.HistoryTruncated, totalRecordedYears, reviewPreview,
                 frame.ProjectionCompacted, frame.Stage4Compacted, frame.PayloadBudgetExceeded,
                 economyEnabled, economy, hasUnsavedProgress, experimentBadge, activeRecipe,
-                frame.PruneLogTruncated), ResponseJson));
+                frame.PruneLogTruncated), ResponseJson),
+            sessionState: activeState);
         await WriteBoundedBytesAsync(context, StatusOf(refusal?.Code), rawViewBytes, budget, bounded.PayloadBudgetExceeded);
     }
 
