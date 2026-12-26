@@ -101,7 +101,8 @@
 /* Never a blank or light flash while the painting loads (it arrives as a data: URL from intro.js): the title stages start on
    a dark woodland gradient close to the painting's own colours, and the painting fades in over it once it has a source. */
 .pv .title-screen{background:radial-gradient(ellipse 70% 60% at 62% 38%,#2e4a3c 0%,#1a2f27 55%,#0b1412 100%)}
-.pv .title-screen .art{transition:opacity .4s ease-out}
+/* Deepen the painting alone on both title stages. Keep the text and the dark fallback unfiltered. */
+.pv .title-screen .art{filter:contrast(1.08) brightness(.925);transition:opacity .4s ease-out}
 .pv .title-screen .art:not([src]){opacity:0}
 /* The loading screen's bar is indeterminate except at start-up: a soft band slides along it, still under reduced motion. */
 .pv .title-load progress:not([value]){background:linear-gradient(90deg,rgba(238,243,230,.28) 0%,rgba(242,212,114,.95) 40%,rgba(238,243,230,.28) 80%) 0 0/250% 100%;animation:ccf-loading-band 1.6s linear infinite}
