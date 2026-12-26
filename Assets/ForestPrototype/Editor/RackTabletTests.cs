@@ -101,6 +101,30 @@ public sealed class RackTabletTests
         Assert.That(boxes[4], Is.Null);
     }
 
+    // Map sizes the L91 player logged (landscape and upright, both key heights) and rack sets from one
+    // square rack to the steep rack and three racks side by side. The pills end 39 units down (top 9, 30 tall).
+    [TestCase(421, 341)]
+    [TestCase(421, 381)]
+    [TestCase(500, 274)]
+    [TestCase(500, 311)]
+    public void AtTheWholeMapZoomEveryRackAndItsMarksClearThePills(float width, float height)
+    {
+        const float PillBottom = 39;
+        var plot = new Rect(0, 0, width, height);
+        var mapArea = RackTablet.UnderPills(plot);
+        foreach (var bounds in new[] { Rect.MinMaxRect(0, 0, 42, 42), Rect.MinMaxRect(0, 0, 42, 75), Rect.MinMaxRect(0, 0, 126, 42) })
+        {
+            var view = RackTabletView.Fit(bounds);
+            float scale = view.Scale(mapArea, bounds);
+            float reach = Mathf.Max(RackTablet.RingRadius(scale), RackTablet.BadgeRadius(scale), RackTablet.TagHeight(scale) / 2);
+            var north = view.Project(new Vector2(bounds.xMin, bounds.yMax), mapArea, bounds);
+            var south = view.Project(new Vector2(bounds.xMax, bounds.yMin), mapArea, bounds);
+            Assert.That(north.y - reach, Is.GreaterThanOrEqualTo(PillBottom), $"{bounds} at {width}x{height}");
+            Assert.That(south.y, Is.LessThanOrEqualTo(height), $"{bounds} at {width}x{height}");
+            Assert.That(north.x >= 0 && south.x <= width, Is.True, $"{bounds} at {width}x{height}");
+        }
+    }
+
     [Test]
     public void PointingAtAMovedBadgeNamesItsOwnTree()
     {

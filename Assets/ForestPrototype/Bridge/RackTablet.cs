@@ -246,6 +246,14 @@ internal sealed class RackTablet
 
     internal const float OpeningZoomLimit = 4;
 
+    // The tool and north pills sit over the top of the map (9 units down, 30 tall in WalkOverlays.uss).
+    // The map is fitted and centred in the part below them, so at the whole-map zoom every rack and its
+    // marks are clear of the pills. Zoomed in, the map may still pass under them.
+    internal const float PillBand = 44;
+    internal static Rect UnderPills(Rect plot) => plot.height > PillBand + 44
+        ? Rect.MinMaxRect(plot.xMin, plot.yMin + PillBand, plot.xMax, plot.yMax)
+        : plot;
+
     // A drag of `moved` panel units carries the map with it: what was under the pointer stays under it.
     internal static RackTabletView Dragged(RackTabletView view, Vector2 moved, Rect area, Rect bounds)
     {
@@ -301,7 +309,7 @@ internal sealed class RackTablet
         bool laidOutAfresh = !(Mathf.Abs(canvas.contentRect.width - widthBeforeTurn) < 50);
         if (frameOnLayout && laidOutAfresh && canvas.contentRect.width > 0 && canvas.contentRect.height > 0)
         {
-            view = Opening(framing, canvas.contentRect, bounds, state.Position);
+            view = Opening(framing, UnderPills(canvas.contentRect), bounds, state.Position);
             frameOnLayout = false;
         }
         var staged = state.Summaries.First(m => m.Rack == state.Occupied).Draft;
@@ -387,7 +395,7 @@ internal sealed class RackTablet
 
     void MapInput(bool pointer, Mouse mouse, Vector2 point)
     {
-        Rect area = canvas.contentRect;
+        Rect area = canvas.contentRect, mapArea = UnderPills(area);
         bool over = pointer && OverMap(point);
         var local = canvas.WorldToLocal(point);
         if (pointer && gesture.Held && mouse.leftButton.isPressed)
@@ -395,7 +403,7 @@ internal sealed class RackTablet
             if (point.x >= 0)
             {
                 var moved = gesture.Hold(point);
-                if (moved != Vector2.zero) Move(Dragged(view, moved, area, bounds));
+                if (moved != Vector2.zero) Move(Dragged(view, moved, mapArea, bounds));
             }
         }
         else if (gesture.Held)
@@ -440,8 +448,8 @@ internal sealed class RackTablet
     // Zoom about the pointer, or about the middle of the map for the buttons.
     void ZoomBy(float factor, Vector2? local)
     {
-        Rect area = canvas.contentRect;
-        var anchor = local.HasValue ? view.Unproject(local.Value, area, bounds) : view.Centre;
+        Rect area = canvas.contentRect, mapArea = UnderPills(area);
+        var anchor = local.HasValue ? view.Unproject(local.Value, mapArea, bounds) : view.Centre;
         var next = view.ZoomAt(factor, anchor, bounds);
         view = next;
     }
@@ -608,8 +616,8 @@ internal sealed class RackTablet
 
     void PlaceTags(string crop)
     {
-        Rect area = canvas.contentRect;
-        float scale = view.Scale(area, bounds);
+        Rect area = canvas.contentRect, mapArea = UnderPills(area);
+        float scale = view.Scale(mapArea, bounds);
         IReadOnlyList<RackRank> rows = null;
         if (crop != null) state.Ranks.TryGetValue(crop, out rows);
         var cropTree = crop == null ? null : Find(crop);
@@ -631,17 +639,17 @@ internal sealed class RackTablet
                 : new FieldTag(row.Rank, StemIcon.Unrecorded, HeightIcon.None);
             tags[i].Set(tag, height);
             tagSizes[i] = new Vector2(tags[i].Width, height);
-            if (found.HasValue) rankTrunks[i] = view.Project(found.Value.Tree.Point, area, bounds);
+            if (found.HasValue) rankTrunks[i] = view.Project(found.Value.Tree.Point, mapArea, bounds);
         }
         if (again)
         {
             discs.Clear();
-            discs.Add((view.Project(state.Position, area, bounds), ArrowRadius(scale)));
+            discs.Add((view.Project(state.Position, mapArea, bounds), ArrowRadius(scale)));
             float badge = BadgeRadius(scale);
             foreach (var tree in drawOrder)
             {
                 if (string.IsNullOrEmpty(tree.Mark)) continue;
-                var centre = view.Project(tree.Point, area, bounds);
+                var centre = view.Project(tree.Point, mapArea, bounds);
                 if (area.Contains(centre)) discs.Add((OnPage(centre, area, badge), badge));
             }
             PillBlocks(blocks);
@@ -661,11 +669,11 @@ internal sealed class RackTablet
     // A tag every 10 m up the left edge, held inside the glass when the map is zoomed in.
     void PlaceDistances()
     {
-        Rect area = canvas.contentRect;
+        Rect area = canvas.contentRect, mapArea = UnderPills(area);
         for (int i = 0; i < distances.Length; i++)
         {
             float metres = i * 10;
-            var at = view.Project(new Vector2(bounds.xMin, bounds.yMin + metres), area, bounds);
+            var at = view.Project(new Vector2(bounds.xMin, bounds.yMin + metres), mapArea, bounds);
             bool shown = area.width > 0 && metres <= bounds.height + .01f && at.y > 14 && at.y < area.height - 14;
             float left = Mathf.Max(6, at.x - 50);
             var label = new Rect(left, at.y - 11, 46, 22);
@@ -740,10 +748,11 @@ internal sealed class RackTablet
 
     string Nearest(Vector2 local, Rect area)
     {
+        Rect mapArea = UnderPills(area);
         // Within a crown, or near a small one: a fixed reach in panel units.
-        float scale = view.Scale(area, bounds);
+        float scale = view.Scale(mapArea, bounds);
         return Pick(local, tagBoxes, tagIds, visible.SelectMany(map => map.Crowns).Select(tree =>
-            (tree.Id, view.Project(tree.Point, area, bounds), Mathf.Max(14, tree.Radius * scale))));
+            (tree.Id, view.Project(tree.Point, mapArea, bounds), Mathf.Max(14, tree.Radius * scale))));
     }
 
     // Marker sizes in panel units for a map scale (panel units per metre). They never shrink below
@@ -763,9 +772,9 @@ internal sealed class RackTablet
 
     Vector2[] Corners(Rect r)
     {
-        Rect area = canvas.contentRect;
-        var a = view.Project(r.min, area, bounds);
-        var b = view.Project(r.max, area, bounds);
+        Rect area = canvas.contentRect, mapArea = UnderPills(area);
+        var a = view.Project(r.min, mapArea, bounds);
+        var b = view.Project(r.max, mapArea, bounds);
         return new[] { a, new Vector2(a.x, b.y), b, new Vector2(b.x, a.y), a };
     }
 
@@ -786,9 +795,9 @@ internal sealed class RackTablet
     void DrawGround(MeshGenerationContext ctx)
     {
         var p = ctx.painter2D;
-        Rect area = canvas.contentRect;
-        if (visible == null || view.Scale(area, bounds) <= 0) return;
-        Vector2 Project(Vector2 point) => view.Project(point, area, bounds);
+        Rect area = canvas.contentRect, mapArea = UnderPills(area);
+        if (visible == null || view.Scale(mapArea, bounds) <= 0) return;
+        Vector2 Project(Vector2 point) => view.Project(point, mapArea, bounds);
         // Bare brown earth between the crowns, darker in a rack the player is not in.
         foreach (var map in visible)
             RackInk.Stroke(p, map.Rack == state.Occupied ? RackMapInk.Soil : new Color32(60, 48, 31, 255), 0, Corners(map.Bounds).Take(4).ToArray());
@@ -870,26 +879,26 @@ internal sealed class RackTablet
 
     void DrawGrain(MeshGenerationContext ctx)
     {
-        Rect area = canvas.contentRect;
-        if (visible == null || view.Scale(area, bounds) <= 0) return;
+        Rect area = canvas.contentRect, mapArea = UnderPills(area);
+        if (visible == null || view.Scale(mapArea, bounds) <= 0) return;
         var picture = GrainPicture();
-        float scale = view.Scale(area, bounds);
-        var lo = view.Unproject(Vector2.zero, area, bounds);
-        var hi = view.Unproject(area.size, area, bounds);
+        float scale = view.Scale(mapArea, bounds);
+        var lo = view.Unproject(Vector2.zero, mapArea, bounds);
+        var hi = view.Unproject(area.size, mapArea, bounds);
         var seen = Rect.MinMaxRect(Mathf.Max(bounds.xMin, Mathf.Min(lo.x, hi.x)), Mathf.Max(bounds.yMin, Mathf.Min(lo.y, hi.y)),
             Mathf.Min(bounds.xMax, Mathf.Max(lo.x, hi.x)), Mathf.Min(bounds.yMax, Mathf.Max(lo.y, hi.y)));
         for (float x = Mathf.Floor(seen.xMin / GrainTileM) * GrainTileM; x < seen.xMax; x += GrainTileM)
             for (float z = Mathf.Floor(seen.yMin / GrainTileM) * GrainTileM; z < seen.yMax; z += GrainTileM)
-                Quad(ctx, picture, view.Project(new Vector2(x + GrainTileM / 2, z + GrainTileM / 2), area, bounds), GrainTileM * scale / 2, 0, new Color32(255, 255, 255, 255));
+                Quad(ctx, picture, view.Project(new Vector2(x + GrainTileM / 2, z + GrainTileM / 2), mapArea, bounds), GrainTileM * scale / 2, 0, new Color32(255, 255, 255, 255));
     }
 
     // Each crown is the 2D game's own picture for its species, at its real radius, turned by the tree so
     // neighbours differ, with a soft shadow in its own shape. A species without pictures gets a plain crown.
     void DrawCrowns(MeshGenerationContext ctx)
     {
-        Rect area = canvas.contentRect;
-        if (visible == null || view.Scale(area, bounds) <= 0) return;
-        float scale = view.Scale(area, bounds);
+        Rect area = canvas.contentRect, mapArea = UnderPills(area);
+        if (visible == null || view.Scale(mapArea, bounds) <= 0) return;
+        float scale = view.Scale(mapArea, bounds);
         var cull = new Rect(area.position - Vector2.one * 80, area.size + Vector2.one * 160);
         // The pictures leave a little transparent margin round the crown, as on the 2D map.
         const float Margin = 1.12f;
@@ -899,7 +908,7 @@ internal sealed class RackTablet
             var picture = RackMapInk.CrownPicture(tree.Species, Seed(tree.Id));
             if (!picture) continue;
             float r = Mathf.Max(2.5f, tree.Radius * scale * Margin);
-            var at = view.Project(tree.Point, area, bounds);
+            var at = view.Project(tree.Point, mapArea, bounds);
             if (!cull.Contains(at)) continue;
             Quad(ctx, picture, at + shadow * r, r, Seed(tree.Id) * 67 % 360 * Mathf.Deg2Rad, new Color32(0, 0, 0, 150));
         }
@@ -908,7 +917,7 @@ internal sealed class RackTablet
             var picture = RackMapInk.CrownPicture(tree.Species, Seed(tree.Id));
             if (!picture) continue;
             float r = Mathf.Max(2.5f, tree.Radius * scale * Margin);
-            var at = view.Project(tree.Point, area, bounds);
+            var at = view.Project(tree.Point, mapArea, bounds);
             if (!cull.Contains(at)) continue;
             Quad(ctx, picture, at, r, Seed(tree.Id) * 67 % 360 * Mathf.Deg2Rad, RackMapInk.CrownTint(tree.Species));
         }
@@ -919,10 +928,10 @@ internal sealed class RackTablet
     void Draw(MeshGenerationContext ctx)
     {
         var p = ctx.painter2D;
-        Rect area = canvas.contentRect;
-        if (visible == null || view.Scale(area, bounds) <= 0) return;
-        float scale = view.Scale(area, bounds);
-        Vector2 Project(Vector2 point) => view.Project(point, area, bounds);
+        Rect area = canvas.contentRect, mapArea = UnderPills(area);
+        if (visible == null || view.Scale(mapArea, bounds) <= 0) return;
+        float scale = view.Scale(mapArea, bounds);
+        Vector2 Project(Vector2 point) => view.Project(point, mapArea, bounds);
         Color gold = RackMapInk.CropGold;
         // Crowns of a species without pictures.
         foreach (var tree in drawOrder)

@@ -182,6 +182,13 @@
 .tablet-row-name { flex-grow: 1; flex-shrink: 1; font-size: 14px; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
 .tablet-row-figure { width: 58px; font-size: 14px; color: #c9d6c9; -unity-text-align: middle-right; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
 .tablet-row-distance { width: 50px; }
+/* Badge, name and figures share one centre line: each text fills the row's height with no label margin
+   and is centred in it, so a font's own line spacing cannot push the name down. */
+.tablet-row > .unity-label, .inspection-row > .unity-label {
+    align-self: stretch; margin: 0; padding: 0; -unity-text-align: middle-left; white-space: nowrap; overflow: hidden; -unity-text-overflow-position: end; text-overflow: ellipsis;
+}
+.tablet-row > .tablet-row-figure, .inspection-row > .inspection-number { -unity-text-align: middle-right; }
+.inspection-rank { align-self: center; flex-direction: row; align-items: center; }
 .tablet-symbols, .inspection-symbols { flex-direction: row; flex-wrap: wrap; margin-top: 7px; }
 .symbol-entry { flex-direction: row; align-items: center; margin: 0 10px 3px 0; flex-shrink: 0; }
 .symbol-icon { width: 11px; height: 15.6px; margin-right: 3px; flex-shrink: 0; }
