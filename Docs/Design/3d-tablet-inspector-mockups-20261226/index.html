@@ -42,7 +42,9 @@ main:has(#compare:checked) h2 { min-height:3em }
 main:has(#small:checked) { --limit:1280px }
 main:has(#large:checked) { --limit:1920px }
 main:not(:has(#compare:checked)) .gallery { grid-template-columns:minmax(0,1fr); max-width:var(--limit); margin:auto }
-main:has(#east:checked) { --north:none; --east:inline }
+body:has(#east:checked) { --north:none; --east:inline }
+.badges { display:flex; flex-wrap:wrap; align-items:center; gap:5px 20px; margin-top:24px; color:#304c40 }
+.badges svg { width:min(340px,100%); height:auto }
 @media (max-width:880px) {
   .gallery { grid-template-columns:minmax(0,1fr) }
   main:has(#compare:checked) h2 { min-height:0 }
@@ -360,6 +362,138 @@ text.middle, .number text { text-anchor:middle }
     <use href="#rows" x="36" y="364"/>
     <use href="#close" x="26" y="600"/>
   </g>
+  <!-- B · Data rail on the left of the glass, then two panels either side of the trunk. -->
+  <g id="tablet-b" color="#f4fbf7" class="mono">
+    <path d="M0 22L22 0H906L928 22V590L906 612H22L0 590Z" fill="#081416" stroke="#525d59" stroke-width="6"/>
+    <path fill="#18363a" d="M20 20H401V592H20Z"/>
+    <rect x="20" y="20" width="8" height="572" fill="#b9f468"/>
+    <text class="cap" x="48" y="56" color="#b9f468">FIELD TABLET</text>
+    <text x="48" y="103" class="big">RACK 1</text>
+    <text x="374" y="101" class="end bold">SECOND HALF</text>
+    <path stroke="#71938c" d="M48 124H374M48 234H374"/>
+    <text class="mid" x="48" y="164">R1-75</text>
+    <use href="#crop-tag" x="210" y="141"/>
+    <text x="48" y="209">Sitka spruce · 25 years</text>
+    <use href="#map-key" x="48" y="255"/>
+    <rect x="48" y="514" width="326" height="54" rx="4" fill="#b9f468"/>
+    <use href="#lower" x="121" y="525" color="#081416"/>
+    <use href="#map" x="425" y="20"/>
+    <path stroke="#b9f468" stroke-width="4" fill="none" d="M425 44V20H449M881 20H905V44M905 476V500H881M449 500H425V476"/>
+    <text class="tiny bold" x="424" y="532" color="#b9f468">RIVALS</text>
+    <text class="tiny" x="424" y="557">Top 5</text>
+    <use href="#index" x="529" y="522"/>
+  </g>
+  <g id="inspector-b" class="mono" color="#f4fbf7">
+    <path d="M32 252L54 230H416V680H32Z" fill="#0b1c20" stroke="#618078" stroke-width="2"/>
+    <rect x="32" y="280" width="384" height="111" fill="#193639"/>
+    <text class="cap" x="55" y="263" color="#b9f468">TREE INSPECTOR</text>
+    <text class="bold end" x="391" y="263">R1-75</text>
+    <rect x="54" y="289" width="80" height="94" fill="#e1dec6" stroke="#e4c384"/>
+    <use href="#portrait" x="55" y="290" width="78" height="92"/>
+    <text class="mid" x="154" y="316">Sitka spruce</text>
+    <text x="154" y="345">Rack 1 · 25 years</text>
+    <use href="#crop-tag" x="154" y="350"/>
+    <text class="cap" x="54" y="430">DBH</text><text class="cap" x="241" y="430">HEIGHT</text>
+    <text class="big" x="54" y="470" color="#b9f468">24.6 cm</text>
+    <text class="big" x="241" y="470" color="#b9f468">17.8 m</text>
+    <path stroke="#537578" d="M54 496H394M54 552H394M54 608H394"/>
+    <text x="54" y="531">Stem form</text><text class="end mid" x="392" y="531">Class A</text>
+    <text x="54" y="587">Crown</text><text class="end mid" x="392" y="587">Co-dominant</text>
+    <use href="#close" x="54" y="629"/>
+    <path d="M798 40H1226L1248 62V680H798Z" fill="#081416" stroke="#618078" stroke-width="2"/>
+    <path d="M798 40H1226L1248 62V106H798Z" fill="#b9f468"/>
+    <text class="mid" x="822" y="82" color="#081416">RANKED COMPETITORS</text>
+    <text x="822" y="146" class="bold">Crowding · strongest first</text>
+    <text class="tiny" x="822" y="190">RANK</text><text class="tiny" x="898" y="190">TREE</text>
+    <text class="tiny end" x="1092" y="190">DBH</text><text class="tiny end" x="1221" y="190">DISTANCE</text>
+    <g transform="translate(816 206)">
+      <rect width="414" height="70" fill="#283f41"/><rect width="5" height="70" fill="#d94848"/>
+      <use href="#r1" transform="translate(34 35) scale(1.38)"/>
+      <text class="mid" x="82" y="43">R1-76</text><text class="end bold" x="276" y="42">22.8 cm</text>
+      <text class="end bold" x="405" y="42">2.2 m</text>
+    </g>
+    <g transform="translate(816 286)">
+      <rect width="414" height="70" fill="#152b30"/><rect width="5" height="70" fill="#e66c37"/>
+      <use href="#r2" transform="translate(34 35) scale(1.38)"/>
+      <text class="mid" x="82" y="43">R1-84</text><text class="end bold" x="276" y="42">20.6 cm</text>
+      <text class="end bold" x="405" y="42">2.2 m</text>
+    </g>
+    <g transform="translate(816 366)">
+      <rect width="414" height="70" fill="#152b30"/><rect width="5" height="70" fill="#f09336"/>
+      <use href="#r3" transform="translate(34 35) scale(1.38)"/>
+      <text class="mid" x="82" y="43">R1-74</text><text class="end bold" x="276" y="42">18.4 cm</text>
+      <text class="end bold" x="405" y="42">2.2 m</text>
+    </g>
+    <g transform="translate(816 446)">
+      <rect width="414" height="70" fill="#152b30"/><rect width="5" height="70" fill="#f2b84b"/>
+      <use href="#r4" transform="translate(34 35) scale(1.38)"/>
+      <text class="mid" x="82" y="43">R1-66</text><text class="end bold" x="276" y="42">16.9 cm</text>
+      <text class="end bold" x="405" y="42">2.2 m</text>
+    </g>
+    <g transform="translate(816 526)">
+      <rect width="414" height="70" fill="#152b30"/><rect width="5" height="70" fill="#eed268"/>
+      <use href="#r5" transform="translate(34 35) scale(1.38)"/>
+      <text class="mid" x="82" y="43">R1-85</text><text class="end bold" x="276" y="42">22.2 cm</text>
+      <text class="end bold" x="405" y="42">3.1 m</text>
+    </g>
+    <text x="821" y="646" color="#b9f468">Distance from R1-75</text>
+  </g>
+  <!-- C · Paired atlas pages. Spruce sprig, plate and numbered legend. -->
+  <g id="sprig" fill="none" stroke="#546637" stroke-linecap="round">
+    <path d="M-45 0Q-5-7 45 0" stroke-width="2.5"/>
+    <path stroke-width="1.8" d="M-32-2l-11-8m19 7-11-11m20 10-10-12m19 12-6-13M3-4L1-17M12-3l4-13M21-2l8-10M31-1l10-6M-32-1l-9 9m18-10-11 13m19-14-10 15M-6-3l-5 16M4-3L2 13M13-2l5 13M23-1l7 10M32 0l11 6"/>
+  </g>
+  <g id="spread">
+    <rect x="-9" y="-9" width="1068" height="646" rx="22" fill="#35291d"/>
+    <rect x="-4" y="-4" width="1058" height="636" rx="16" fill="#704a34"/>
+    <rect width="1050" height="628" rx="13" fill="#f3e7c9"/>
+    <rect x="523" width="5" height="628" fill="#c6ad82"/>
+    <path d="M514 6V622M536 6V622" stroke="#e2cda5" stroke-width="8"/>
+    <path d="M22 560H499M552 560H1027" stroke="#ac8d61" stroke-width="1.4"/>
+  </g>
+  <g id="tablet-c" class="serif" color="#40301f">
+    <use href="#spread"/>
+    <text x="22" y="42" class="mid">Field Tablet</text>
+    <text x="498" y="41" class="end bold">Rack 1 · Second half</text>
+    <use href="#map" x="21" y="62"/>
+    <text x="22" y="599" class="bold">Stand map</text>
+    <text x="498" y="599" class="north end">North up</text><text x="498" y="599" class="east end">Heading up</text>
+    <use href="#sprig" x="789" y="42"/>
+    <text class="middle big" x="789" y="99">Sitka spruce</text>
+    <text class="middle" x="789" y="131">R1-75 · 25 years · Crop Tree</text>
+    <path stroke="#bfa377" d="M582 155H996M582 409H996"/>
+    <rect x="570" y="177" width="439" height="208" rx="6" fill="#273c2b"/>
+    <g color="#fff4d6">
+      <use href="#crop" x="605" y="217"/><text x="638" y="223">Crop Tree</text>
+      <use href="#habitat" x="810" y="217"/><text x="843" y="223">Habitat Tree</text>
+      <use href="#fell" x="605" y="280"/><text x="638" y="286">Fell · pending</text>
+      <use href="#boundary" x="810" y="280"/><text x="843" y="286">Active half</text>
+      <use href="#me" x="605" y="343"/><use href="#bearing" x="638" y="343"/>
+    </g>
+    <text x="789" y="451" class="middle mid">Competitors</text>
+    <use href="#index" x="610" y="470"/>
+    <use href="#lower" x="704" y="576"/>
+  </g>
+  <g id="inspector-c" class="serif" color="#40301f">
+    <use href="#spread"/>
+    <text x="260" y="45" class="cap middle">TREE INSPECTOR</text>
+    <text class="big middle" x="260" y="96">Sitka spruce</text>
+    <text class="middle" x="260" y="128">Rack 1 · R1-75 · 25 years</text>
+    <rect x="108" y="155" width="304" height="352" rx="3" fill="#e6dbb7" stroke="#8b693b" stroke-width="2"/>
+    <use href="#portrait" x="116" y="161" width="288" height="340"/>
+    <use href="#crop-tag" x="199" y="519"/>
+    <use href="#sprig" x="260" y="595"/>
+    <text x="575" y="60" class="mid">Measurements</text>
+    <path stroke="#bd9b67" d="M575 79H1005M575 145H1005M575 211H1005M575 304H1005"/>
+    <text x="575" y="122">DBH</text><text x="764" y="122" class="end mid">24.6 cm</text>
+    <text x="796" y="122">Height</text><text x="1005" y="122" class="end mid">17.8 m</text>
+    <text x="575" y="186">Stem form</text><text x="764" y="186" class="end bold">Class A</text>
+    <text x="796" y="186">Crown</text><text x="1005" y="186" class="end bold">Co-dominant</text>
+    <text x="575" y="255" class="mid">Ranked competitors</text>
+    <text x="575" y="284">Largest contribution to crowding first</text>
+    <use href="#rows" x="596" y="323"/>
+    <use href="#close" x="575" y="576"/>
+  </g>
 </defs>
 </svg>
 <main>
@@ -372,7 +506,10 @@ text.middle, .number text { text-anchor:middle }
     <fieldset>
       <legend>View</legend>
       <div class="choices">
-        <label for="one-a"><input id="one-a" type="radio" name="view" checked="checked"/>A</label>
+        <label for="compare"><input id="compare" type="radio" name="view" checked="checked"/>Side by side</label>
+        <label for="one-a"><input id="one-a" type="radio" name="view"/>A</label>
+        <label for="one-b"><input id="one-b" type="radio" name="view"/>B</label>
+        <label for="one-c"><input id="one-c" type="radio" name="view"/>C</label>
       </div>
     </fieldset>
     <fieldset>
@@ -398,7 +535,7 @@ text.middle, .number text { text-anchor:middle }
       </div>
     </fieldset>
 </nav>
-<p class="help">Frames shrink to fit the window. Use Tab to move between controls and the arrow keys to switch.</p>
+<p class="help">Choose A, B or C to read a full frame. Frames shrink to fit the window. Use Tab to move between controls and the arrow keys to switch.</p>
 <div class="gallery">
   <article class="a">
     <h2><span>A</span>Field-Notebook Minimal</h2>
@@ -426,11 +563,70 @@ text.middle, .number text { text-anchor:middle }
     </figure>
     <p class="note">The right-hand sheet leaves the tree in view. The quiet rules make measurements easy to scan, though the ranks have less emphasis.</p>
   </article>
+  <article class="b">
+    <h2><span>B</span>High-Contrast Tactical Forestry</h2>
+    <figure class="tablet">
+      <figcaption>T · Field Tablet</figcaption>
+      <svg class="frame small" xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="High-Contrast Tactical Forestry, tablet for R1-75. Second half of Rack 1 outlined in dashes, Crop Tree C, Habitat Tree H, pending Fell in dashes, ranks 1 to 5 and player heading.">
+        <use href="#forest" transform="scale(1)"/>
+        <use href="#tablet-b" transform="translate(176 54) scale(1)"/>
+      </svg>
+      <svg class="frame large" xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-label="High-Contrast Tactical Forestry, tablet for R1-75. Second half of Rack 1 outlined in dashes, Crop Tree C, Habitat Tree H, pending Fell in dashes, ranks 1 to 5 and player heading.">
+        <use href="#forest" transform="scale(1.5)"/>
+        <use href="#tablet-b" transform="translate(380 157.5) scale(1.25)"/>
+      </svg>
+    </figure>
+    <figure class="inspection">
+      <figcaption>E · Tree Inspector</figcaption>
+      <svg class="frame small" xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="High-Contrast Tactical Forestry, inspector for R1-75. Sitka spruce, Crop Tree, DBH 24.6 cm, height 17.8 m, Class A, Co-dominant. Competitors in order R1-76, R1-84, R1-74, R1-66 and R1-85.">
+        <use href="#forest" transform="scale(1)"/>
+        <use href="#inspector-b" transform="translate(0 0) scale(1)"/>
+      </svg>
+      <svg class="frame large" xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-label="High-Contrast Tactical Forestry, inspector for R1-75. Sitka spruce, Crop Tree, DBH 24.6 cm, height 17.8 m, Class A, Co-dominant. Competitors in order R1-76, R1-84, R1-74, R1-66 and R1-85.">
+        <use href="#forest" transform="scale(1.5)"/>
+        <use href="#inspector-b" transform="translate(160 90) scale(1.25)"/>
+      </svg>
+    </figure>
+    <p class="note">The dark panels and large numbers stand out against bright foliage. Comparing the tree with its rivals means looking from one side to the other.</p>
+  </article>
+  <article class="c">
+    <h2><span>C</span>Warm Botanical Atlas</h2>
+    <figure class="tablet">
+      <figcaption>T · Field Tablet</figcaption>
+      <svg class="frame small" xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="Warm Botanical Atlas, tablet for R1-75. Second half of Rack 1 outlined in dashes, Crop Tree C, Habitat Tree H, pending Fell in dashes, ranks 1 to 5 and player heading.">
+        <use href="#forest" transform="scale(1)"/>
+        <use href="#tablet-c" transform="translate(115 46) scale(1)"/>
+      </svg>
+      <svg class="frame large" xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-label="Warm Botanical Atlas, tablet for R1-75. Second half of Rack 1 outlined in dashes, Crop Tree C, Habitat Tree H, pending Fell in dashes, ranks 1 to 5 and player heading.">
+        <use href="#forest" transform="scale(1.5)"/>
+        <use href="#tablet-c" transform="translate(303.75 147.5) scale(1.25)"/>
+      </svg>
+    </figure>
+    <figure class="inspection">
+      <figcaption>E · Tree Inspector</figcaption>
+      <svg class="frame small" xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="Warm Botanical Atlas, inspector for R1-75. Sitka spruce, Crop Tree, DBH 24.6 cm, height 17.8 m, Class A, Co-dominant. Competitors in order R1-76, R1-84, R1-74, R1-66 and R1-85.">
+        <use href="#forest" transform="scale(1)"/>
+        <use href="#inspector-c" transform="translate(115 46) scale(1)"/>
+      </svg>
+      <svg class="frame large" xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-label="Warm Botanical Atlas, inspector for R1-75. Sitka spruce, Crop Tree, DBH 24.6 cm, height 17.8 m, Class A, Co-dominant. Competitors in order R1-76, R1-84, R1-74, R1-66 and R1-85.">
+        <use href="#forest" transform="scale(1.5)"/>
+        <use href="#inspector-c" transform="translate(303.75 147.5) scale(1.25)"/>
+      </svg>
+    </figure>
+    <p class="note">The large portrait and paired pages make the tree easy to study. The open spread covers more of the forest.</p>
+  </article>
+</div>
+<div class="badges">
+  <strong>Inspector badge key</strong>
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 36" role="img" aria-label="C for Crop Tree, H for Habitat Tree">
+    <use href="#roles" x="2" y="2"/>
+  </svg>
+  <span>R1-75 carries C. The tree marked H on the map would show the Habitat Tree badge instead.</span>
 </div>
 <aside aria-label="Review notes">
   <p><strong>Orientation</strong>The current tablet stays north-up. In the proposed heading-up view you face east, so the map turns a quarter turn left and N points left to true north.</p>
   <p><strong>Reading the ranks</strong>The numbers match the five trees in the inspector. Rank 1 contributes most to crowding. The score uses trunk diameter (DBH) and distance from the selected tree. A rank alone is no instruction to fell.</p>
-
+  <p><strong>Recommendation · A</strong>Start with the notebook. The compact sheet keeps the trunk visible while you check all five neighbours, and the map key sits beside the marks.</p>
 </aside>
 </main>
 </body>
