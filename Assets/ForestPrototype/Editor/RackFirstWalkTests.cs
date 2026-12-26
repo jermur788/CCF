@@ -349,13 +349,21 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
+    public void HabitatSpotlightUsesTheWhiteMarkColour()
+    {
+        var outer = Rings(RackLens.Off, Kept).Single(r => r.Kind != RingKind.HabitatCandidate);
+        Assert.That(RackRings.Colour(outer.Kind), Is.EqualTo(RackRings.Colour(RingKind.Habitat)));
+        Assert.That(RackRings.Colour(outer.Kind), Is.Not.EqualTo(RackRings.Colour(RingKind.Focus)));
+    }
+
+    [Test]
     public void TheSpotlightLeavesEveryOtherSuggestionOut()
     {
         var rings = Rings(RackLens.Off, Starter, null, null, new RackRank(Rival, 1));
         Assert.That(rings.Select(r => (r.Tree.Id, r.Kind)), Is.EquivalentTo(new[] {
             (Starter, RingKind.Focus), (Starter, RingKind.CropCandidate), (Rival, RingKind.Competitor) }));
         Assert.That(rings.Single(r => r.Kind == RingKind.Focus).Radius, Is.GreaterThan(rings.Single(r => r.Kind == RingKind.CropCandidate).Radius));
-        Assert.That(Rings(RackLens.Off, Kept).Select(r => (r.Tree.Id, r.Kind)), Is.EquivalentTo(new[] { (Kept, RingKind.Focus), (Kept, RingKind.HabitatCandidate) }));
+        Assert.That(Rings(RackLens.Off, Kept).Select(r => (r.Tree.Id, r.Kind)), Is.EquivalentTo(new[] { (Kept, RingKind.HabitatFocus), (Kept, RingKind.HabitatCandidate) }));
     }
 
     [Test]
@@ -590,7 +598,7 @@ public sealed class RackFirstWalkTests
             var tint = RackStand.RingTint(kind, rank, kind is RingKind.Crop or RingKind.Habitat or RingKind.Pending);
             if (faint) tint.a *= RackRingPlan.SpacedDim;
             var ink = RackStand.VertexColour(tint, QualitySettings.activeColorSpace);
-            float radius = 1.5f + apart + (kind == RingKind.Focus ? RackRingPlan.FocusApart : 0);
+            float radius = 1.5f + apart + (kind is RingKind.Focus or RingKind.HabitatFocus ? RackRingPlan.FocusApart : 0);
             return Places.Where(place => points.Where((p, i) => Mathf.Abs(Vector2.Distance(new Vector2(p.x, p.z), place.Value) - radius) < .01f &&
                 ((Vector4)(colours[i] - ink)).magnitude < .02f).Count() > 40).Select(p => p.Key).ToArray();
         }
@@ -678,6 +686,8 @@ public sealed class RackFirstWalkTests
             now = await walk.Mark(Rival, "PendingFell");
             Assert.That((now.Step, now.Cue.Tree), Is.EqualTo((RackStep.HabitatInspect, "Tree 122")));
             Assert.That(walk.Ringed(RingKind.HabitatCandidate), Is.EqualTo(new[] { Kept }), "and not the other suggested one");
+            Assert.That(walk.Ringed(RingKind.HabitatFocus), Is.EqualTo(new[] { Kept }));
+            Assert.That(walk.Ringed(RingKind.Focus), Is.Empty);
             Assert.That(walk.Ringed(RingKind.CropCandidate), Is.Empty);
 
             now = await walk.Mark(Kept, "HabitatTree");

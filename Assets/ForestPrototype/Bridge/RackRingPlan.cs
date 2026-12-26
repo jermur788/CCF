@@ -83,7 +83,8 @@ internal static class RackRingPlan
             bool pointed = tree.Id == spotlight && inspected == null;
             if (pointed)
             {
-                rings.Add(new PlannedRing(tree, RingKind.Focus, 0, false, FocusApart));
+                var outer = spotlightKind == RingKind.HabitatCandidate ? RingKind.HabitatFocus : RingKind.Focus;
+                rings.Add(new PlannedRing(tree, outer, 0, false, FocusApart));
                 ring ??= (spotlightKind, 0);
             }
             if (ring is not { } shown)

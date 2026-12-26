@@ -148,7 +148,7 @@ internal static class RackCoach
             }
             case RackStep.HabitatInspect:
                 return ($"Find {name(first.HabitatTree)}",
-                    $"Next, a tree to keep for wildlife: {name(first.HabitatTree)} ({onMap(first.HabitatTree)} on the Woodland Map). Follow the gold marker and inspect it." + and + Kept(first, name));
+                    $"Next, a tree to keep for wildlife: {name(first.HabitatTree)} ({onMap(first.HabitatTree)} on the Woodland Map). Follow the marker to the white ring and inspect the tree." + and + Kept(first, name));
             case RackStep.HabitatMark:
                 return ($"Paint {name(first.HabitatTree)} white",
                     "A Habitat Tree is kept standing for wildlife structure, not for timber. Holes, cracks, dead limbs and heavy branches can give food or shelter. " +
