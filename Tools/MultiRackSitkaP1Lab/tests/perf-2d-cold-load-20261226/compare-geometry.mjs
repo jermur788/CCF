@@ -1,6 +1,6 @@
 // Bit-for-bit comparison of what two versions of the 2.5D scripts build, without a browser: every unpacked model, the shared
 // shapes, and the countryside (layout, ground heights, painted ground map, hedges, trees) for regular, irregular, split and
-// oblique stands and for real Woodland Builder plots. The countryside code was made faster, so nothing here may differ.
+// oblique stands and for real Woodland Builder plots. The unpacking and the stem fit were made faster; nothing here may differ.
 // Usage: node compare-geometry.mjs --base <path of the other Tools/MultiRackSitkaP1Lab>
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
