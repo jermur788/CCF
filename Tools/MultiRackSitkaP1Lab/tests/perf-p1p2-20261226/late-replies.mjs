@@ -5,6 +5,8 @@
 //   site-readings   Scenario 2 slope, exposure and aspect survive every short-reply action and undo
 //   cell-readings   an Inspect Cell reply from an earlier woodland state is dropped cleanly, whatever it says (--stand starter|racks5)
 //   panel-clicks    one renderAll per tree click whichever panel is open (--stand starter|racks5, --late ms)
+//   contours        each camera view keeps its own contour choice, and Inspect Cell its ground height, while clicks and marks
+//                   only update the 3D view in place (Scenario 2)
 //   old-replies     a reply from before an action never replaces what the action showed
 //   one-draw        one renderAll per action whatever the network timing, and the page still ends up complete
 import assert from 'node:assert/strict';
@@ -114,6 +116,39 @@ await withFreshServer(async ({ baseUrl }) => {
       await quiet();
       await check('Scenario 2: Rack tab site block after a Work Plan edit with no tree being read', async () =>
         assert.equal(await js(`return Boolean(document.querySelector('[data-s2-species]')) && !document.querySelector('[data-s2-loading]');`), true));
+    }
+
+    if (!opt('only') || opt('only') === 'contours') {
+      await open('scenario2');
+      const contours = async () => { await evalJs(send, `(async () => (await import(new URL('multi/map/view25d/adapter.js', location.href))).getActiveView25dDiagnostics() && 1)()`); return evalJs(send, `(() => { const g = []; window.__standRoot.traverse((o) => { if (/^terrain-contour/.test(o.name) && !/^terrain-contour/.test(o.parent.name)) g.push(o.visible); });
+        const b = document.getElementById('view25d-contours'); return [g.length > 0 && g.every(Boolean), b.getAttribute('aria-pressed') === 'true']; })()`); };
+      const works = async (name, shown) => {
+        const [a, b] = await trees();
+        await evalJs(send, `(window.__count = {}, 1)`);
+        await pick(a); await quiet(); await press('habitat-button'); await quiet(); await press('habitat-button'); await quiet(); await pick(b); await quiet();
+        await check(`Scenario 2: ${name}, after clicks and marks`, async () => {
+          assert.deepEqual(await contours(), [shown, shown]);
+          assert.equal((await evalJs(send, `window.__count.renderAll`)), 4);
+        });
+      };
+      await works('contours off in the angled view', false);
+      await press('view25d-contours');
+      await works('contours turned on in the angled view', true);
+      await press('view25d-overhead'); await sleep(900);
+      await press('view25d-contours');
+      await works('contours turned off in Overhead', false);
+      await press('zoom-fit'); await sleep(900); // Fit leaves Overhead, whatever is selected
+      await works('back in the angled view, which kept its own choice', true);
+      const height = () => js(`const m = await import(new URL('multi/modes/interactive.js', location.href)); if (state.mapMode !== 'cell') { m.setLens('regeneration'); m.setMapMode('cell'); }
+        const a = s.areaView(state.areaId); const t = s.itemOf(a.areaId, a.trees[4].treeId); await m.inspectCellAtPoint(a.areaId, t.u, t.v);
+        return [document.querySelector('[data-cell-elevation]')?.textContent, state.cellDetail.elevationM.toFixed(1) + ' m'];`);
+      const shown = await height();
+      await js(`await (await import(new URL('multi/commands.js', location.href))).sendCropMark(state.areaId, s.areaView(state.areaId).trees.find((t) => t.isLiving).treeId, true, true);`);
+      await quiet();
+      await check('Scenario 2: Inspect Cell keeps showing the engine ground height after a mark', async () => {
+        assert.equal(shown[0], shown[1]);
+        assert.equal(await js(`return document.querySelector('[data-cell-elevation]')?.textContent;`), shown[1]);
+      });
     }
 
     if (!opt('only') || opt('only') === 'old-replies') {
@@ -255,15 +290,15 @@ await withFreshServer(async ({ baseUrl }) => {
         await open(stand);
         const [t1, t2, t3] = await trees();
         if (half(1)) {
-        await dropped('a reading held across a year advance', advance);
-        await dropped('a refusal held across a re-read and a year advance', async () => { await reread(); await advance(); }, { before: () => otherClientMarks(t1) });
-        await dropped('a refusal held across a re-read and an unmark', async () => { await reread(); await mark(t2, false); }, { meanwhile: READING, before: () => otherClientMarks(t2) });
-        await dropped('a refusal held across a re-read', reread, { meanwhile: READING, before: () => otherClientMarks(t3) });
-        for (const [kind, as] of [['size-limit reply', BUDGET], ['page-server refusal', GUARD], ['lost reply', LOST]]) await dropped(`a ${kind} held across a year advance`, advance, { as });
-        await dropped('a lost reply after the page locked', () => js(`api.lockCommands('Test lock', 'Test lock');`), { meanwhile: READING, as: LOST });
-        await reread();
-        await quiet();
-        await dropped('a refusal held across a new woodland', newWoodland, { before: async () => otherClientMarks((await trees())[5]), shows: /./ });
+          await dropped('a reading held across a year advance', advance);
+          await dropped('a refusal held across a re-read and a year advance', async () => { await reread(); await advance(); }, { before: () => otherClientMarks(t1) });
+          await dropped('a refusal held across a re-read and an unmark', async () => { await reread(); await mark(t2, false); }, { meanwhile: READING, before: () => otherClientMarks(t2) });
+          await dropped('a refusal held across a re-read', reread, { meanwhile: READING, before: () => otherClientMarks(t3) });
+          for (const [kind, as] of [['size-limit reply', BUDGET], ['page-server refusal', GUARD], ['lost reply', LOST]]) await dropped(`a ${kind} held across a year advance`, advance, { as });
+          await dropped('a lost reply after the page locked', () => js(`api.lockCommands('Test lock', 'Test lock');`), { meanwhile: READING, as: LOST });
+          await reread();
+          await quiet();
+          await dropped('a refusal held across a new woodland', newWoodland, { before: async () => otherClientMarks((await trees())[5]), shows: /./ });
 
         }
         if (!half(2)) continue;

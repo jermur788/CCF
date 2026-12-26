@@ -411,7 +411,11 @@ export async function run(output, width = 1280, height = 720) {
     await click('#tutorial-continue');
     // Rack 2's Habitat Tree has its own card, so Extend has none left to propose and needs no inspection.
     await step('rack2-habitat');
-    await click('#tutorial-find-example');
+    // The card lets the player choose any tree: go to Rack 2 with E, as it says, and take R2-13 from the Tree Table.
+    await page.keyboard.press('e');
+    await page.waitForFunction(() => window.store.state.areaId === 'MA-B' && !window.store.state.busy);
+    await page.evaluate(() => document.querySelector('[data-pane-button="trees"]').click());
+    await click('#pane-trees [data-select="' + await page.evaluate(() => window.store.areaView('MA-B').trees.find(t => window.store.treeLabel(t.treeId) === 'R2-13').treeId) + '"]');
     await page.waitForFunction(() => window.store.selectedId() && window.store.treeLabel(window.store.selectedId()) === 'R2-13');
     await click('#habitat-button');
     await step('rack2-thinning');
