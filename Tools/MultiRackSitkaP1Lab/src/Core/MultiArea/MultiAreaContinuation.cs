@@ -731,7 +731,23 @@ internal sealed partial class MultiAreaContinuation
             groundCache.Value.WorkRevision != root.WorkRevision)
         {
             var woodland = CrownModel.Woodland(view.Areas.SelectMany(area => area.Trees));
-            var ground = view.Areas.Select((area, i) => MultiAreaUiReadouts.GroundOf(area, canopy.Areas[i], woodland, customLanes)).ToArray();
+            int minC = int.MaxValue, maxC = int.MinValue, minR = int.MaxValue, maxR = int.MinValue;
+            foreach (var report in canopy.Areas)
+            {
+                foreach (var lc in report.Light.Cells)
+                {
+                    if (lc.Column < minC) minC = lc.Column;
+                    if (lc.Column > maxC) maxC = lc.Column;
+                    if (lc.Row < minR) minR = lc.Row;
+                    if (lc.Row > maxR) maxR = lc.Row;
+                }
+            }
+            var lightGrid = minC <= maxC && minR <= maxR
+                ? CanopyLightGrid.Build(woodland, canopy.Metadata.GridCellM, minC, maxC, minR, maxR, includeCellCorners: true)
+                : null;
+            var ground = view.Areas.Select((area, i) => lightGrid is null
+                ? MultiAreaUiReadouts.GroundOf(area, canopy.Areas[i], woodland, customLanes)
+                : MultiAreaUiReadouts.GroundOf(area, canopy.Areas[i], woodland, lightGrid, customLanes)).ToArray();
             groundCache = (root.AnnualRevision, root.WorkRevision, Array.AsReadOnly(ground));
         }
         return groundCache.Value.Ground;

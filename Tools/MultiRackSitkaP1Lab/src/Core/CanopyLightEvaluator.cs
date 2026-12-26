@@ -137,7 +137,8 @@ public static class CanopyLightEvaluator
                     throw new P1Refusal("CanopyTreeIdNotUnique", "tree IDs must be unique across the woodland: " + tree.TreeId);
         }
         var woodland = CrownModel.Woodland(areas.SelectMany(area => area.Trees));
-        return Array.AsReadOnly(areas.Select(area => Light(area, woodland, owner, lightCellM)).ToArray());
+        var lightGrid = BuildLightGrid(areas, woodland, lightCellM);
+        return Array.AsReadOnly(areas.Select(area => Light(area, woodland, lightGrid, owner, lightCellM)).ToArray());
     }
 
     public static CanopyLightReport Evaluate(IReadOnlyList<CanopyArea> areas, double lightCellM = DefaultLightCellM,
@@ -176,12 +177,13 @@ public static class CanopyLightEvaluator
             perTree.Add(new TreeGrowingSpace(tree.TreeId, owner[tree.TreeId], ci, neighbours, crossBorder, tree.CrownRadiusM));
         }
 
+        var lightGrid = BuildLightGrid(areas, woodland, lightCellM);
         var reports = areas.Select(area =>
         {
             var stand = WorkRules.Summarize(area.Trees, area.AreaHa);
             return new CanopyAreaReport(area.AreaId, PolygonAreaM2(area.Polygon),
                 new CanopyStandDiagnostics(stand.LivingCount, stand.StemsPerHa, stand.BasalAreaM2PerHa),
-                Cover(area.Polygon, woodland), Light(area, woodland, owner, lightCellM));
+                Cover(area.Polygon, woodland), Light(area, woodland, lightGrid, owner, lightCellM));
         }).ToArray();
 
         return new CanopyLightReport(Metadata(lightCellM, crownModel), perTree.AsReadOnly(), Array.AsReadOnly(reports));
@@ -200,6 +202,42 @@ public static class CanopyLightEvaluator
             float influence = ShadeAt(x, z, tree).Influence;
             gap *= 1f - influence;
             if (influence > 0f && owner is not null && owner[tree.TreeId] != areaId) crossBorder++;
+        }
+        float canopy = Clamp01(1f - gap);
+        return (1f - canopy, crossBorder);
+    }
+
+    private static (float Light, int CrossBorderTrees) KernelWithGrid(float x, float z, IReadOnlyList<AnnualTree> living,
+        CanopyLightGrid grid, int column, int row, IReadOnlyDictionary<string, string>? owner, string? areaId)
+    {
+        if (!grid.TryGetCellSpan(column, row, out var cellIndices, out var overflow))
+            return Kernel(x, z, living, owner, areaId);
+
+        float gap = 1f;
+        int crossBorder = 0;
+        if (overflow.IsEmpty)
+        {
+            for (int k = 0; k < cellIndices.Length; k++)
+            {
+                var tree = living[cellIndices[k]];
+                float influence = ShadeAt(x, z, tree).Influence;
+                gap *= 1f - influence;
+                if (influence > 0f && owner is not null && owner[tree.TreeId] != areaId) crossBorder++;
+            }
+        }
+        else
+        {
+            int a = 0, b = 0;
+            while (a < cellIndices.Length || b < overflow.Length)
+            {
+                int idx = b >= overflow.Length || (a < cellIndices.Length && cellIndices[a] < overflow[b])
+                    ? cellIndices[a++]
+                    : overflow[b++];
+                var tree = living[idx];
+                float influence = ShadeAt(x, z, tree).Influence;
+                gap *= 1f - influence;
+                if (influence > 0f && owner is not null && owner[tree.TreeId] != areaId) crossBorder++;
+            }
         }
         float canopy = Clamp01(1f - gap);
         return (1f - canopy, crossBorder);
@@ -243,6 +281,36 @@ public static class CanopyLightEvaluator
         return ids.AsReadOnly();
     }
 
+    internal static IReadOnlyList<string> ContributorsAt(float x, float z, IReadOnlyList<AnnualTree> livingInTreeIdOrder,
+        CanopyLightGrid grid, int column, int row)
+    {
+        if (!grid.TryGetCellSpan(column, row, out var cellIndices, out var overflow))
+            return ContributorsAt(x, z, livingInTreeIdOrder);
+
+        var ids = new List<string>();
+        if (overflow.IsEmpty)
+        {
+            for (int k = 0; k < cellIndices.Length; k++)
+            {
+                var tree = livingInTreeIdOrder[cellIndices[k]];
+                if (ShadeAt(x, z, tree).Influence > 0f) ids.Add(tree.TreeId);
+            }
+        }
+        else
+        {
+            int a = 0, b = 0;
+            while (a < cellIndices.Length || b < overflow.Length)
+            {
+                int idx = b >= overflow.Length || (a < cellIndices.Length && cellIndices[a] < overflow[b])
+                    ? cellIndices[a++]
+                    : overflow[b++];
+                var tree = livingInTreeIdOrder[idx];
+                if (ShadeAt(x, z, tree).Influence > 0f) ids.Add(tree.TreeId);
+            }
+        }
+        return ids.AsReadOnly();
+    }
+
     /// <summary>The convex polygon clipped to one axis-aligned square (the light cell's drawn shape), in engine metres.</summary>
     internal static IReadOnlyList<CanopyVertex> ClippedSquare(IReadOnlyList<CanopyVertex> polygon, double x0, double z0, double x1, double z1)
     {
@@ -263,12 +331,46 @@ public static class CanopyLightEvaluator
         IReadOnlyList<AnnualTree> living, int column, int row, double lightCellM)
     {
         const double s = CoverMicroCellM;
-        int perCell = (int)Math.Round(lightCellM / s);
-        int mc0 = column * perCell, mr0 = row * perCell;
         double x0 = column * lightCellM, z0 = row * lightCellM, x1 = (column + 1) * lightCellM, z1 = (row + 1) * lightCellM;
         // Only crowns whose bounding square touches this cell can cover one of its micro-cells.
         var near = living.Where(t => t.IsLiving && t.XM + t.CrownRadiusM >= x0 - s && t.XM - t.CrownRadiusM <= x1 + s &&
             t.ZM + t.CrownRadiusM >= z0 - s && t.ZM - t.CrownRadiusM <= z1 + s).ToArray();
+        return CellCoverFromCandidates(polygon, near, column, row, lightCellM);
+    }
+
+    internal static (double CoveredM2, double SampledM2) CellCover(IReadOnlyList<CanopyVertex> polygon,
+        IReadOnlyList<AnnualTree> living, CanopyLightGrid grid, int column, int row, double lightCellM,
+        List<AnnualTree> scratch)
+    {
+        if (!grid.TryGetCellSpan(column, row, out var cellIndices, out var overflow))
+            return CellCover(polygon, living, column, row, lightCellM);
+
+        const double s = CoverMicroCellM;
+        double x0 = column * lightCellM, z0 = row * lightCellM, x1 = (column + 1) * lightCellM, z1 = (row + 1) * lightCellM;
+        scratch.Clear();
+        for (int k = 0; k < cellIndices.Length; k++)
+        {
+            var t = living[cellIndices[k]];
+            if (t.XM + t.CrownRadiusM >= x0 - s && t.XM - t.CrownRadiusM <= x1 + s &&
+                t.ZM + t.CrownRadiusM >= z0 - s && t.ZM - t.CrownRadiusM <= z1 + s)
+                scratch.Add(t);
+        }
+        for (int k = 0; k < overflow.Length; k++)
+        {
+            var t = living[overflow[k]];
+            if (t.XM + t.CrownRadiusM >= x0 - s && t.XM - t.CrownRadiusM <= x1 + s &&
+                t.ZM + t.CrownRadiusM >= z0 - s && t.ZM - t.CrownRadiusM <= z1 + s)
+                scratch.Add(t);
+        }
+        return CellCoverFromCandidates(polygon, scratch, column, row, lightCellM);
+    }
+
+    private static (double CoveredM2, double SampledM2) CellCoverFromCandidates(IReadOnlyList<CanopyVertex> polygon,
+        IReadOnlyList<AnnualTree> near, int column, int row, double lightCellM)
+    {
+        const double s = CoverMicroCellM;
+        int perCell = (int)Math.Round(lightCellM / s);
+        int mc0 = column * perCell, mr0 = row * perCell;
         double covered = 0.0, sampled = 0.0;
         for (int r = mr0; r < mr0 + perCell; r++)
         for (int c = mc0; c < mc0 + perCell; c++)
@@ -278,8 +380,9 @@ public static class CanopyLightEvaluator
             double mx0 = c * s, mz0 = r * s;
             double a = SquareWhollyInside(polygon, mx0, mz0, mx0 + s, mz0 + s) ? s * s : ClippedSquareArea(polygon, mx0, mz0, mx0 + s, mz0 + s);
             sampled += a;
-            foreach (var tree in near)
+            for (int k = 0; k < near.Count; k++)
             {
+                var tree = near[k];
                 double dx = cx - tree.XM, dz = cz - tree.ZM, radius = tree.CrownRadiusM;
                 if (dx * dx + dz * dz <= radius * radius) { covered += a; break; }
             }
@@ -287,7 +390,25 @@ public static class CanopyLightEvaluator
         return (covered, sampled);
     }
 
-    private static CanopyLightField Light(CanopyArea area, AnnualTree[] woodland, IReadOnlyDictionary<string, string> owner, double cell)
+    private static CanopyLightGrid BuildLightGrid(IReadOnlyList<CanopyArea> areas, AnnualTree[] woodland, double cell)
+    {
+        int minC = int.MaxValue, maxC = int.MinValue;
+        int minR = int.MaxValue, maxR = int.MinValue;
+        foreach (var area in areas)
+        {
+            var (minX, minZ, maxX, maxZ) = Bounds(area.Polygon);
+            int c0 = (int)Math.Floor(minX / cell), c1 = (int)Math.Ceiling(maxX / cell) - 1;
+            int r0 = (int)Math.Floor(minZ / cell), r1 = (int)Math.Ceiling(maxZ / cell) - 1;
+            if (c0 < minC) minC = c0;
+            if (c1 > maxC) maxC = c1;
+            if (r0 < minR) minR = r0;
+            if (r1 > maxR) maxR = r1;
+        }
+        return CanopyLightGrid.Build(woodland, cell, minC, maxC, minR, maxR);
+    }
+
+    private static CanopyLightField Light(CanopyArea area, AnnualTree[] woodland, CanopyLightGrid lightGrid,
+        IReadOnlyDictionary<string, string> owner, double cell)
     {
         var polygon = area.Polygon;
         var (minX, minZ, maxX, maxZ) = Bounds(polygon);
@@ -305,7 +426,7 @@ public static class CanopyLightEvaluator
             float cz = (float)((r + 0.5) * cell);
             if (!StrictlyInside(polygon, cx, cz)) continue; // a cell whose centre is outside the polygon is excluded
             double clipped = ClippedSquareArea(polygon, c * cell, r * cell, (c + 1) * cell, (r + 1) * cell);
-            var (light, crossBorder) = Kernel(cx, cz, woodland, owner, area.AreaId);
+            var (light, crossBorder) = KernelWithGrid(cx, cz, woodland, lightGrid, c, r, owner, area.AreaId);
             cells.Add(new CanopyLightCell(c, r, cx, cz, clipped, light, crossBorder));
             weighted += light * clipped;
             sampled += clipped;
@@ -396,8 +517,11 @@ public static class CanopyLightEvaluator
                 size += cellArea[i];
                 maxD2 = Math.Max(maxD2, distance2[i]);
                 int r = i / cols, c = i % cols;
-                foreach (int n in new[] { c > 0 ? i - 1 : -1, c < cols - 1 ? i + 1 : -1, r > 0 ? i - cols : -1, r < rows - 1 ? i + cols : -1 })
-                    if (n >= 0 && open[n] && label[n] == 0) { label[n] = openings; queue.Enqueue(n); }
+                // Direct 4-neighbour checks in the same left/right/up/down order without per-cell array allocation.
+                if (c > 0) { int n = i - 1; if (open[n] && label[n] == 0) { label[n] = openings; queue.Enqueue(n); } }
+                if (c < cols - 1) { int n = i + 1; if (open[n] && label[n] == 0) { label[n] = openings; queue.Enqueue(n); } }
+                if (r > 0) { int n = i - cols; if (open[n] && label[n] == 0) { label[n] = openings; queue.Enqueue(n); } }
+                if (r < rows - 1) { int n = i + cols; if (open[n] && label[n] == 0) { label[n] = openings; queue.Enqueue(n); } }
             }
             // Inscribed diameter: centre-to-nearest-blocked-centre distance d gives a clear width of (2d − 1) cells.
             double widthM = Math.Max(1.0, 2.0 * Math.Sqrt(maxD2) - 1.0) * s;
