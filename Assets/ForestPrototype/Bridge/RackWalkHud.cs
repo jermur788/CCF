@@ -511,6 +511,6 @@ internal sealed class RackWalkHud : IRackHudView
         if (s.InspectNote != null) Text(notes, s.InspectNote, "field-copy", "inspect-note");
         string paint = InspectKeys(s);
         if (paint != null) Text(notes, paint, "guide-how");
-        Action(notes, "E   Close inspection", RackCommand.CloseInspect, "field-primary");
+        Action(notes, "Close inspection  [Esc]", RackCommand.CloseInspect, "field-primary");
     }
 }

@@ -663,6 +663,23 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
+    public void InspectAnotherTrunkWithOnePress() => Run(Woodland(), walk =>
+    {
+        walk.Stand.InspectAimed(Rival);
+        Assert.That(walk.Frame().Inspection, Does.Contain("Tree 93"));
+        walk.Stand.InspectAimed(Starter);
+        var switched = walk.Frame();
+        Assert.That(switched.Inspection, Does.Contain("Tree 99"));
+        Assert.That(switched.Step, Is.EqualTo(RackStep.FirstCrop));
+        walk.Stand.InspectAimed(Starter);
+        Assert.That(walk.Frame().Inspection, Is.Null);
+        walk.Stand.InspectAimed(Starter);
+        walk.Stand.InspectAimed(null);
+        Assert.That(walk.Frame().Inspection, Is.Null);
+        return Task.CompletedTask;
+    });
+
+    [Test]
     public void TheWholeFirstWalkAgainstTheBridge()
     {
         var bridge = Woodland();

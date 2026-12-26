@@ -890,6 +890,8 @@ internal sealed class RackStand
         return report;
     }
 
+    internal void InspectAimed(string id) => Look(inspection?.id == id ? null : id);
+
     internal void Look(string id)
     {
         inspection = id == null ? null : byId[id];
@@ -957,7 +959,7 @@ internal sealed class RackStand
             target = Sighted(MarkingReach, out aimed);
         }
         bool inspect = keys?.eKey.wasPressedThisFrame == true;
-        if (locked && Application.isFocused && !menu && inspect) Look(inspection == null ? target?.id : null);
+        if (locked && Application.isFocused && !menu && inspect) InspectAimed(target?.id);
         if (RackGestures.CanSpray(Application.isFocused, locked, lockedLastFrame, menu || inspect, display.Raised) &&
             !ClickedCrop(Mouse.current) && session.CanMark)
         {

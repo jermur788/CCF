@@ -206,7 +206,8 @@ public sealed partial class StandaloneSessionMenu
     void RackControls()
     {
         var rows = new System.Collections.Generic.List<string[]> {
-            WalkControls[0], WalkControls[1], WalkControls[2],
+            WalkControls[0], WalkControls[1],
+            new[] { "E", "Inspect the aimed tree. Aim at another and press E to switch. On the same tree or empty ground, E closes the card." },
             new[] { "T", "Raise or lower the read-only tablet. Lower it to look and mark." },
             new[] { "Tablet map", "Wheel zooms, drag or WASD/arrows pan, point at a tree for its details. Tab locks the cursor so WASD walks." },
             new[] { "G / B / R", "Change hold / resize the raised tablet / cycle Field Frame, Minimal Sight or Hidden." },
