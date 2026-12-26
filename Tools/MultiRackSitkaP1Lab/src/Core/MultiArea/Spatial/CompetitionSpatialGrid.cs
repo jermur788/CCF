@@ -107,6 +107,9 @@ internal sealed class CompetitionSpatialGrid
 
     internal int LivingCount => indexedCount;
 
+    /// <summary>False when no tree could be placed in a cell or the woodland is too spread out, so every query scans it whole.</summary>
+    internal bool UsesCells => cellStart.Length > 0;
+
     internal (float Ci, int Neighbours) Competition(AnnualTree target, ref int[] scratch)
     {
         if (indexedCount == 0) return (0f, 0);
@@ -249,7 +252,7 @@ internal sealed class CompetitionSpatialGrid
         int cz = CellOf(zM, cellSizeM);
         int count = 0;
 
-        if (cellStart.Length > 0)
+        if (UsesCells)
         {
             int r0 = Math.Max(0, cz - minCz - 1);
             int r1 = Math.Min(rows - 1, cz - minCz + 1);

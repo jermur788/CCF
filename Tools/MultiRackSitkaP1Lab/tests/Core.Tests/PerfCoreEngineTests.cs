@@ -140,20 +140,24 @@ internal static class PerfCoreEngineTests
             list.Add(TTree("INF-1", float.PositiveInfinity, 0.05f, 25f));
 
             // Reverse order to ensure float32 sum ordering is sensitive to candidate order.
+            // Twice: with the trees 500 km away the woodland is too spread out for cells and is scanned whole; without them the
+            // cells are used, still beside the overflow and non-finite trees.
             var trees = list.ToArray();
-            var grid = new CompetitionSpatialGrid(trees);
+            var compact = trees.Where(t => !t.TreeId.StartsWith("FAR-", StringComparison.Ordinal)).ToArray();
             int[] scratch = Array.Empty<int>();
-            int checkedPairs = 0;
-
-            foreach (var target in trees)
+            foreach (var (label, set, usesCells) in new[] { ("spread-out", trees, false), ("compact", compact, true) })
             {
-                var expected = BruteCompetition(target, trees);
-                var actual = grid.Competition(target, ref scratch);
-                T.Eq(F32.Bits(expected.Ci), F32.Bits(actual.Ci), "grid CI bits for " + target.TreeId);
-                T.Eq(expected.Neighbours, actual.Neighbours, "grid neighbour count for " + target.TreeId);
-                checkedPairs++;
+                var grid = new CompetitionSpatialGrid(set);
+                T.Eq(usesCells, grid.UsesCells, label + " stand: cells in use");
+                foreach (var target in set)
+                {
+                    var expected = BruteCompetition(target, set);
+                    var actual = grid.Competition(target, ref scratch);
+                    T.Eq(F32.Bits(expected.Ci), F32.Bits(actual.Ci), label + " grid CI bits for " + target.TreeId);
+                    T.Eq(expected.Neighbours, actual.Neighbours, label + " grid neighbour count for " + target.TreeId);
+                }
             }
-            T.True(checkedPairs > 200, "tested broad boundary set");
+            T.True(compact.Length > 200, "tested broad boundary set");
 
             // Also test single-target helper against CrownModel.Woodland order on finite subset.
             var finiteTrees = trees.Where(t => float.IsFinite(t.XM) && float.IsFinite(t.ZM)).ToArray();
@@ -167,7 +171,7 @@ internal static class PerfCoreEngineTests
             }
 
             // The same boundary stand through the engine itself, so its own cell size (not one compiled into this test) is used.
-            var unique = woodland.Where(t => t.TreeId != "DUP-1").ToArray();
+            var unique = woodland.Where(t => t.TreeId != "DUP-1" && !t.TreeId.StartsWith("FAR-", StringComparison.Ordinal)).ToArray();
             var square = new[] { new CanopyVertex(0, 0), new CanopyVertex(20, 0), new CanopyVertex(20, 20), new CanopyVertex(0, 20) };
             var engineRows = CanopyLightEvaluator.Evaluate(new[] { new CanopyArea("MA-A", square, 0.04f, unique) }).Trees;
             T.Eq(unique.Length, engineRows.Count, "every boundary tree has an engine row");
