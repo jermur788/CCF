@@ -116,7 +116,8 @@ $G --timeout 3 -- sleep 30; echo "exit $?"                              # TIMEOU
 $G -- bash -c 'exec -a "x --use-angle=swiftshader" sleep 20'; echo "exit $?"   # real pgrep, stops early, exit 2
 pgrep -af ccf-browser-guard                                             # prints nothing: no browser left behind
 
-# One existing driver under the guard. Needs a Release build first.
+# One existing driver under the guard. Needs a Release build first. If it fails, run it once without the guard:
+# the driver dates from 2026-12-14 and was not checked against the current screens.
 dotnet build src/Ui -c Release
 $G -- node tests/quick-mark/drive-quick-mark-smoke.mjs; echo "exit $?"
 ```
