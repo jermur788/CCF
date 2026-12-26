@@ -283,6 +283,15 @@ export function chooseTabCycleSource(input) {
   return { kind: 'none', entries: [] };
 }
 
+// Apply this after dropping marked trees. The walk opens the rest of Rack 1.
+// Once the second half runs out, remaining suggestions in the first are still available.
+export function guidedCropCandidates(unmarked, half, halfOf) {
+  if (!half) return unmarked;
+  if (half === 'none') return [];
+  const preferred = unmarked.filter(entry => halfOf(entry) === half);
+  return preferred.length || half === 'first' ? preferred : unmarked;
+}
+
 // Filter in the active rack before testing exhaustion. A single remaining Crop
 // candidate is still reachable from a just-marked tree. Habitat keeps its own list.
 export function rackTabCycle(input) {
@@ -295,11 +304,7 @@ export function rackTabCycle(input) {
     .filter((entry) => entry && entry.areaId === areaId && isLiving(entry.treeId));
   if (kind === 'crop' || kind === 'habitat') {
     const unmarked = inRack.filter((entry) => !isMarked(entry.treeId));
-    if (kind === 'crop' && unmarked.length) return { kind, entries: unmarked, noOp: false };
-    if (kind === 'crop' && input.markedCropTrees) {
-      const marked = input.markedCropTrees.filter(entry => entry.areaId === areaId && isLiving(entry.treeId));
-      if (marked.length) return { kind: 'marked', entries: marked, noOp: false };
-    }
+    if (kind === 'crop') return { kind, entries: unmarked, noOp: !unmarked.length };
     return unmarked.length <= 1 ? { kind, entries: [], noOp: true } : { kind, entries: unmarked, noOp: false };
   }
   if (kind === 'marked') return { kind, entries: inRack, noOp: false };

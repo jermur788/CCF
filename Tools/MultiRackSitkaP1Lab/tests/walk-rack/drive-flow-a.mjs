@@ -133,14 +133,15 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     await fit('menu');
     await shot('menu');
     await click('#woodland-open');
-    await page.locator('#demo1-locked').waitFor();
-    await click('#demo1-locked-back');
+    const openBuilder = await page.evaluate(async () => (await import('./multi/store.js')).DEMO1_BUILDER_TESTING_UNLOCK);
+    await page.locator(openBuilder ? '#demo1-body' : '#demo1-locked').waitFor();
+    await click(openBuilder ? '#demo1-cancel' : '#demo1-locked-back');
     await click('#saves-open');
     await page.locator('#saves-dialog').waitFor();
     await click('#saves-close');
     await page.locator('#start-menu').waitFor();
     assert.equal(registrations.length, 0);
-    console.log(name, 'loading, three pages, menu, builder lock and saves, no unsolicited walk');
+    console.log(name, 'loading, three pages, menu, builder access and saves, no unsolicited walk');
     await click('#start-guided');
     await beginFromBriefing(page, { async onBriefing() {
       await fit('briefing');
@@ -453,7 +454,18 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     // Sub-Job 2B 20261225: Rack 2's Habitat Tree is its own card. Extend then has none left to propose and needs no inspection.
     // (The inspection route is still played by tests/s1-tutorial-pacing-20261225/drive-pacing.mjs, as an older save.)
     await step('rack2-habitat');
-    await click('#tutorial-find-example');
+    await page.keyboard.press('e');
+    await page.waitForFunction(() => store.state.areaId === 'MA-B' && !store.state.busy);
+    if (!await page.evaluate(() => store.state.candidateFilter.habitat)) await toggle('habitat');
+    if (await page.locator('#overlays-panel').isVisible()) await click('#overlays-toggle');
+    // Cycle the three suggestions so this also tests centring on the forked tree.
+    for (let i = 0; i < 3; i++) {
+      const pick = await page.evaluate(() => store.state.mapPick);
+      await page.keyboard.press('Tab');
+      await page.waitForFunction(pick => store.state.mapPick > pick && !store.state.busy, pick);
+      if (await page.evaluate(() => store.treeLabel(store.selectedId()) === 'R2-13')) break;
+    }
+    assert.equal(await page.evaluate(() => store.treeLabel(store.selectedId())), 'R2-13');
     await centred('R2-13');
     assert.match(await page.locator('#pane-tree').innerText(), /Forked stem/);
     await shot('rack2-habitat');

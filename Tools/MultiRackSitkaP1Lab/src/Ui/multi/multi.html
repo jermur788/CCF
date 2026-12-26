@@ -923,36 +923,38 @@
                   <h2 id="inspector-heading" tabindex="-1"><span id="insp-id" class="mono"></span></h2>
                   <span id="insp-chip" class="chip"></span>
                 </div>
+                <p id="insp-summary" class="ref-sub"></p>
               </div>
               <button type="button" id="inspect-close" class="close-inspect" aria-keyshortcuts="Escape" title="Close inspection (Esc)"><span aria-hidden="true">×</span> Close inspection</button>
             </div>
-            <p id="insp-summary" class="ref-sub"></p>
             <dl id="insp-key" class="key-facts"></dl>
+            <!-- Engine marteloscope reading of the selected living tree: stem form class, crown position and defect note. -->
+            <p id="insp-form" class="insp-form" hidden></p>
+            <p class="mark-actions"><button type="button" id="crop-button" class="link-button small-link crop-action"></button>
+              <button type="button" id="habitat-button" class="link-button small-link habitat-action" aria-pressed="false" hidden></button>
+              <button type="button" id="crop-inspect-open" class="link-button small-link crop-inspect-action" aria-controls="crop-inspect-bar" hidden>Inspect in the stand</button></p>
+          </div>
+
+          <div id="salvage-inspector" class="field" hidden></div>
+          <section id="competition-panel" class="competition" aria-labelledby="competition-heading">
+            <h3 id="competition-heading">Competitors for Fell <button type="button" class="explain-btn explain-btn-xs" data-explain="hegyi-ci" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain crowding">?</button> <span id="competition-sub" class="comp-sub"></span></h3>
+            <!-- Undo a pending Fell right beside the tree actions (shown only while this tree is in the draft Fell Plan). -->
+            <p id="insp-remove-wrap" class="fell-self-row insp-remove-row" hidden><button type="button" id="insp-remove" class="secondary fell-self-button">Remove from Fell Plan</button></p>
+            <div id="competition-content"></div>
+          </section>
+
+          <div>
+            <!-- A single tree can still be proposed for felling on its own, without the Crop Tree release workflow. It only
+                 queues one pending Fell order; Approve and Execute in the Work Plan stay separate. -->
+            <p id="add-reference-wrap" class="fell-self-row" hidden><button type="button" id="add-reference" class="secondary fell-self-button"><svg class="btn-icon" data-btn-icon="ccf-action-fell" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-fell" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Fell this tree</span></button>
+              <span class="small-note fell-self-note">Adds one pending order; nothing is cut until you approve and execute.</span></p>
             <!-- The engine's recorded DBH checkpoints of this tree: simulation start, each thinning, now. -->
             <section id="insp-growth" class="insp-growth" aria-labelledby="insp-growth-heading" hidden>
               <h3 id="insp-growth-heading" class="eyebrow">Diameter growth</h3>
               <ol id="insp-growth-list" class="growth-list"></ol>
               <p id="insp-growth-note" class="small-note"></p>
             </section>
-            <!-- Engine marteloscope reading of the selected living tree: stem form class, crown position and defect note. -->
-            <p id="insp-form" class="insp-form" hidden></p>
-            <p class="mark-actions"><button type="button" id="crop-button" class="link-button small-link crop-action"></button>
-              <button type="button" id="habitat-button" class="link-button small-link habitat-action" aria-pressed="false" hidden></button>
-              <button type="button" id="crop-inspect-open" class="link-button small-link crop-inspect-action" aria-controls="crop-inspect-bar" hidden>Inspect in the stand</button></p>
-            <!-- A single tree can still be proposed for felling on its own, without the Crop Tree release workflow. It only
-                 queues one pending Fell order; Approve and Execute in the Work Plan stay separate. -->
-            <p id="add-reference-wrap" class="fell-self-row" hidden><button type="button" id="add-reference" class="secondary fell-self-button"><svg class="btn-icon" data-btn-icon="ccf-action-fell" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-fell" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Fell this tree</span></button>
-              <span class="small-note fell-self-note">Adds one pending order; nothing is cut until you approve and execute.</span></p>
-            <!-- Undo a pending Fell right beside the tree actions (shown only while this tree is in the draft Fell Plan). -->
-            <p id="insp-remove-wrap" class="fell-self-row insp-remove-row" hidden><button type="button" id="insp-remove" class="secondary fell-self-button">Remove from Fell Plan</button>
-              <span class="small-note fell-self-note">Takes this tree back out of the pending Fell Plan; nothing has been cut.</span></p>
           </div>
-
-          <div id="salvage-inspector" class="field" hidden></div>
-          <section id="competition-panel" class="competition" aria-labelledby="competition-heading">
-            <h3 id="competition-heading">Competitors for Fell <button type="button" class="explain-btn explain-btn-xs" data-explain="hegyi-ci" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain crowding">?</button> <span id="competition-sub" class="comp-sub"></span></h3>
-            <div id="competition-content"></div>
-          </section>
 
           <section class="tree-more" aria-label="More for this tree">
             <details id="reason-details" class="reason-details">

@@ -225,11 +225,13 @@ for (const id of ['look-around', 'stand-metrics', 'rack1-framework', 'walk-mark'
     const page = await start(passed(id), id);
     assert.equal(page.step(), id);
     const now = () => [page.button('tutorial-show-how').getAttribute('aria-expanded'), page.button('tutorial-how')?.hidden ?? findAll(document.getElementById('learn-step'), (node) => node.getAttribute('id') === 'tutorial-how')[0].hidden];
-    assert.deepEqual(now(), ['false', true]);
+    assert.deepEqual(now(), ['true', false]);
     for (const wanted of [['true', false], ['false', true], ['true', false]]) {
       page.button('tutorial-show-how').click();
       page.render();
       assert.deepEqual(now(), wanted);
+      page.render();
+      assert.deepEqual(now(), wanted, 'another plan revision preserves this choice');
     }
   });
 }
@@ -317,6 +319,26 @@ test('the Rack 2 walk: a finished walk goes on, a cancelled one stays, and Conti
       assert.equal(page.step(), 'advance1');
     }
   }
+});
+
+test('advance1 warns for pending work only, including non-felling orders', async () => {
+  const page = await start(passed('advance1'), 'advance1');
+  const warns = () => /Unapproved draft marks won’t be cut.*approve and execute.*clear/.test(page.text());
+  assert.equal(warns(), false);
+  page.woodland.fells.push('MA-A-0101');
+  page.render();
+  assert.ok(warns());
+  page.woodland.approved = true;
+  page.render();
+  assert.equal(warns(), false);
+  page.woodland.approved = false;
+  page.woodland.fells = [];
+  state.ecology = { pendingPlanting: [{}] };
+  page.render();
+  assert.ok(warns());
+  state.ecology = null;
+  page.render();
+  assert.equal(warns(), false);
 });
 
 // ---- Habitat rings ----------------------------------------------------------------------------------------------------------
