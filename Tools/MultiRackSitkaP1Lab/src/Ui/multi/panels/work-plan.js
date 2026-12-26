@@ -2,7 +2,7 @@
 import { announce, currentFence, ensureScenarioTwo, readOnlyPost, run } from '../api.js';
 import { load as loadTutorialProgress } from '../tutorial/persistence.js';
 import { svg, actionIcon, approvePlanLabel, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
-import { currentScenarioTwo, isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, unknownRackChoices, visibleLaneIds } from '../store.js';
+import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, unknownRackChoices, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -215,7 +215,7 @@ import { currentScenarioTwo, isScenarioTwoWoodland, orderReasonText, ecoArea, ov
       state.planProjectionKey = null;
       state.planProjectionFailedKey = key;
     }
-    if (hooks.renderAll) hooks.renderAll();
+    if (hooks.renderAll) drawLateData('planFigures');
     else renderPlanMetrics();
   }
 
@@ -248,7 +248,7 @@ import { currentScenarioTwo, isScenarioTwoWoodland, orderReasonText, ecoArea, ov
     if (req !== state.batchPruneQuoteRequest) return;
     state.batchPruneQuote = outcome.kind === 'ok' ? { key, quote: outcome.payload.quote, display: outcome.payload.display }
       : { key, refusal: outcome.refusal || { code: 'Transport', message: outcome.detail || 'no reply' } };
-    if (hooks.renderAll) hooks.renderAll();
+    drawLateData('planFigures');
   }
 
   function renderBatchPrune() {
@@ -743,7 +743,7 @@ import { currentScenarioTwo, isScenarioTwoWoodland, orderReasonText, ecoArea, ov
     if (et.noFelling) et.refusal = rackName(et.sourceRackId) + ' has no felling this year to copy.';
     et.pending = !et.noFelling && (!ids || ids.length > 0);
     if (!et.pending) endLostInspection(et);
-    hooks.renderAll();
+    drawLateData('extend');
     if (!et.pending) return;
     const outcome = await readExtendPreview(et.sourceRackId, ids);
     if (request !== state.extendTreatmentRequest || state.extendTreatment !== et) return;
@@ -752,7 +752,7 @@ import { currentScenarioTwo, isScenarioTwoWoodland, orderReasonText, ecoArea, ov
     // F-04: the woodland changed while this read was in flight. Its answer is for the old state, so it is dropped and the
     // render below sees a stale key and reads once more for the current state (not a refusal the player must retry).
     if (et.key !== rootKey()) {
-      hooks.renderAll();
+      drawLateData('extend');
       return;
     }
     if (outcome.kind !== 'ok' || !Array.isArray(p?.targets) || !p.previewKey) {
@@ -770,7 +770,7 @@ import { currentScenarioTwo, isScenarioTwoWoodland, orderReasonText, ecoArea, ov
       et.refusal = 'The target racks changed. Choose Try again.';
     }
     endLostInspection(et);
-    hooks.renderAll();
+    drawLateData('extend');
   }
 
   // An inspection stays open while the racks are read again. If that reading no longer suggests the tree, or fails, it is over:
@@ -1093,7 +1093,7 @@ import { currentScenarioTwo, isScenarioTwoWoodland, orderReasonText, ecoArea, ov
     const p = outcome.payload;
     if (outcome.kind === 'ok' && Array.isArray(p?.targets)) Object.assign(compare, { proposal: p, sourceRackId: source.areaId });
     else compare.message = rackText(outcome.refusal?.message) || 'The proposal could not be read. Hide the comparison and open it again to retry.';
-    hooks.renderAll();
+    drawLateData('compare');
     // Bring the whole comparison into view when it first opens. A later reading leaves the scroll where the player has it.
     if (!compare.shown) byId('plan-compare').scrollIntoView({ block: 'nearest' });
     compare.shown = true;

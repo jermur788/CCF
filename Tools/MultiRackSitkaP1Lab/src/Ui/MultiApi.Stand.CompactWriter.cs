@@ -5,39 +5,74 @@ namespace SitkaP1.Ui;
 
 internal sealed partial class PlayerApi
 {
-    // Fast plain-size estimate for recipe woodlands to decide on attempt 1 whether the lane-filtered reply will
-    // exceed the 512 KiB table threshold and should be written directly in compact column-table format.
-    private static int EstimatePlainLaneBytes(
-        MultiAreaSessionView filteredView,
+    // An upper guess of the plain reply size, from row counts only. Each row is priced above the largest seen in any
+    // woodland (PerfP1Tests checks that), so a reply it calls small really is small. It only picks the format: the plain
+    // and compact replies hold the same data, and whichever is picked is final.
+    private static long PlainLaneBytesCeiling(
+        MultiAreaSessionView view,
         MultiCompactStage4Dto stage4,
         MultiCompactEcologyDto? ecology)
     {
-        int livingTrees = 0;
-        int deadTrees = 0;
-        int moistureCells = 0;
-        for (int a = 0; a < filteredView.Areas.Count; a++)
+        long bytes = 70_000 + 250L * (view.Pending.Count + (view.Approved?.Orders.Count ?? 0) +
+            stage4.PendingPrunes.Count + stage4.ApprovedPrunes.Count) + 300L * stage4.PruneLog.Count;
+        foreach (var area in view.Areas)
+            bytes += 750L * area.Trees.Count + 95L * (area.MoistureCells?.Count ?? 0);
+        foreach (var area in stage4.Areas)
+            bytes += 100L * area.GroundCompact.Count + 350L * area.Canopy.FallenDeadwood.Count;
+        if (ecology is not null)
+            bytes += 40L * ecology.CellsCompact.Count + 350L * (ecology.Planted.Count + ecology.Shelters.Count +
+                ecology.Patches.Count + ecology.PendingClear.Count + ecology.ApprovedClear.Count +
+                ecology.PendingPlanting.Count + ecology.ApprovedPlanting.Count);
+        foreach (var work in view.Events)
+            foreach (var area in work.Areas) bytes += 900 + 500L * area.Fells.Count;
+        foreach (var year in view.AnnualHistory)
+            foreach (var area in year.Areas) bytes += 900 + 250L * area.NaturalDeaths.Count;
+        return bytes;
+    }
+
+    // One compact lane reply, written once. The lists that trimming shortens (events, years, prune log) and what depends on
+    // them (the two "truncated" flags, the shared strings) are left as gaps, so a shorter history re-encodes only those lists.
+    private sealed class CompactLaneReply(byte[] body, IReadOnlyList<(int At, int Length)> gaps,
+        MultiLaneTableCompaction.StringTable strings)
+    {
+        private readonly int bodyStrings = strings.Values.Count;
+
+        internal byte[] Fill(IReadOnlyList<MultiAreaWorkEvent> events, IReadOnlyList<MultiAreaYearRecord> years,
+            IReadOnlyList<MultiAreaPruneRecord> pruneLog, bool historyTruncated, bool pruneLogTruncated)
         {
-            var area = filteredView.Areas[a];
-            for (int t = 0; t < area.Trees.Count; t++)
+            strings.KeepFirst(bodyStrings);
+            byte[][] values =
             {
-                if (area.Trees[t].IsLiving) livingTrees++;
-                else deadTrees++;
+                Json(w => WriteListOrCompact(w, events, strings)),
+                Json(w => WriteListOrCompact(w, years, strings)),
+                Json(w => WriteListOrCompact(w, pruneLog, strings)),
+                Json(w => w.WriteBooleanValue(historyTruncated)),
+                pruneLogTruncated ? ",\"pruneLogTruncated\":true"u8.ToArray() : [],
+                Json(w => MultiLaneTableCompaction.WriteStringsArray(w, strings)),
+            };
+            var reply = new MemoryStream(body.Length + values.Sum(v => v.Length));
+            int from = 0;
+            for (int g = 0; g < values.Length; g++)
+            {
+                reply.Write(body, from, gaps[g].At - from);
+                reply.Write(values[g]);
+                from = gaps[g].At + gaps[g].Length;
             }
-            if (area.MoistureCells is not null) moistureCells += area.MoistureCells.Count;
+            reply.Write(body, from, body.Length - from);
+            return reply.ToArray();
         }
-        int groundCells = 0;
-        for (int a = 0; a < stage4.Areas.Count; a++)
-            groundCells += stage4.Areas[a].GroundCompact.Count;
-        int ecoCells = ecology?.CellsCompact.Count ?? 0;
-        int eventsBytes = filteredView.Events.Count * 450 + filteredView.AnnualHistory.Count * 600;
-        int pruneLogBytes = stage4.PruneLog.Count * 220;
-        return livingTrees * 600 + deadTrees * 320 + groundCells * 115 + ecoCells * 55 + moistureCells * 115
-            + eventsBytes + pruneLogBytes + 20_000;
+
+        private static byte[] Json(Action<Utf8JsonWriter> write)
+        {
+            using var stream = new MemoryStream();
+            using (var w = new Utf8JsonWriter(stream)) write(w);
+            return stream.ToArray();
+        }
     }
 
     // Builds the exact lossless MultiLaneTableCompaction ($t:1 / $rows:1 / $strings / tablesCompacted:true) lane reply
     // directly from typed C# DTOs via Utf8JsonWriter on attempt 1, avoiding plain serialization and JsonNode parsing.
-    private static byte[] SerializeCompactLaneStandDirect(
+    private static CompactLaneReply WriteCompactLaneStand(
         MultiAreaFence fence,
         IReadOnlyList<string> requestedLanes,
         MultiProjectedSessionViewDto view,
@@ -45,20 +80,27 @@ internal sealed partial class PlayerApi
         MultiCompactStage4Dto stage4,
         MultiCompactEcologyDto? ecology,
         IReadOnlyList<string>? pruneReasonTable,
-        bool historyTruncated,
         int totalRecordedYears,
         bool projectionCompacted,
         bool stage4Compacted,
         bool economyEnabled,
         MultiEconomySnapshotDto? economy,
         bool hasUnsavedProgress,
-        MultiWoodlandRecipeDto? recipe,
-        bool pruneLogTruncated)
+        MultiWoodlandRecipeDto? recipe)
     {
         var strings = new MultiLaneTableCompaction.StringTable();
         using var stream = new MemoryStream(196 * 1024);
+        var gaps = new List<(int At, int Length)>();
         using (var w = new Utf8JsonWriter(stream))
         {
+            void Gap(string name)
+            {
+                w.WritePropertyName(name);
+                w.Flush();
+                gaps.Add(((int)stream.Position, 4)); // the null below
+                w.WriteNullValue();
+            }
+
             w.WriteStartObject();
 
             w.WritePropertyName("fence");
@@ -68,13 +110,13 @@ internal sealed partial class PlayerApi
             JsonSerializer.Serialize(w, requestedLanes, ResponseJson);
 
             w.WritePropertyName("view");
-            WriteCompactLaneView(w, view, strings);
+            WriteCompactLaneView(w, view, strings, Gap);
 
             w.WritePropertyName("scenes");
             WriteCompactLaneScenes(w, scenes, strings);
 
             w.WritePropertyName("stage4");
-            WriteCompactLaneStage4(w, stage4, strings);
+            WriteCompactLaneStage4(w, stage4, strings, Gap);
 
             w.WritePropertyName("ecology");
             if (ecology is null) w.WriteNullValue();
@@ -86,7 +128,7 @@ internal sealed partial class PlayerApi
                 JsonSerializer.Serialize(w, pruneReasonTable, ResponseJson);
             }
 
-            w.WriteBoolean("historyTruncated", historyTruncated);
+            Gap("historyTruncated");
             w.WriteNumber("totalRecordedYears", totalRecordedYears);
             w.WriteBoolean("projectionCompacted", projectionCompacted);
             w.WriteBoolean("stage4Compacted", stage4Compacted);
@@ -106,27 +148,27 @@ internal sealed partial class PlayerApi
                 JsonSerializer.Serialize(w, recipe, ResponseJson);
             }
 
-            if (pruneLogTruncated)
-                w.WriteBoolean("pruneLogTruncated", true);
-
-            w.WritePropertyName("$strings");
-            MultiLaneTableCompaction.WriteStringsArray(w, strings);
+            w.Flush();
+            gaps.Add(((int)stream.Position, 0)); // "pruneLogTruncated" is there only when true
+            Gap("$strings");
             w.WriteBoolean("tablesCompacted", true);
 
             w.WriteEndObject();
         }
-        return stream.ToArray();
+        return new CompactLaneReply(stream.ToArray(), gaps, strings);
     }
 
     private static void WriteListOrCompact<T>(Utf8JsonWriter w, IReadOnlyList<T> list, MultiLaneTableCompaction.StringTable strings)
     {
-        if (list.Count < MultiLaneTableCompaction.MinTableRows)
+        // A short list can still hold long ones (a year's deaths, an order's Fells), so only an empty list skips the tables.
+        if (list.Count == 0)
             JsonSerializer.Serialize(w, list, ResponseJson);
         else
             MultiLaneTableCompaction.WriteEncodedSubtree(w, list, strings, ResponseJson);
     }
 
-    private static void WriteCompactLaneView(Utf8JsonWriter w, MultiProjectedSessionViewDto view, MultiLaneTableCompaction.StringTable strings)
+    private static void WriteCompactLaneView(Utf8JsonWriter w, MultiProjectedSessionViewDto view, MultiLaneTableCompaction.StringTable strings,
+        Action<string> gap)
     {
         w.WriteStartObject();
         w.WriteString("sessionId", view.SessionId);
@@ -156,11 +198,8 @@ internal sealed partial class PlayerApi
         if (view.Approved is null) w.WriteNullValue();
         else MultiLaneTableCompaction.WriteEncodedSubtree(w, view.Approved, strings, ResponseJson);
 
-        w.WritePropertyName("events");
-        WriteListOrCompact(w, view.Events, strings);
-
-        w.WritePropertyName("annualHistory");
-        WriteListOrCompact(w, view.AnnualHistory, strings);
+        gap("events");
+        gap("annualHistory");
 
         w.WritePropertyName("woodlandSummary");
         JsonSerializer.Serialize(w, view.WoodlandSummary, ResponseJson);
@@ -492,7 +531,8 @@ internal sealed partial class PlayerApi
     private static void WriteCompactLaneStage4(
         Utf8JsonWriter w,
         MultiCompactStage4Dto stage4,
-        MultiLaneTableCompaction.StringTable strings)
+        MultiLaneTableCompaction.StringTable strings,
+        Action<string> gap)
     {
         w.WriteStartObject();
         w.WriteString("sessionId", stage4.SessionId);
@@ -536,8 +576,7 @@ internal sealed partial class PlayerApi
         w.WritePropertyName("approvedPrunes");
         WriteListOrCompact(w, stage4.ApprovedPrunes, strings);
 
-        w.WritePropertyName("pruneLog");
-        WriteListOrCompact(w, stage4.PruneLog, strings);
+        gap("pruneLog");
 
         if (stage4.JayWindstorms is not null)
         {

@@ -6,6 +6,8 @@ using SitkaP1.Core.NaturalProcesses.Deadwood;
 using SitkaP1.Core.Phase1;
 using SitkaP1.Core.Saves;
 using SitkaP1.Ui;
+using SitkaP1.Core.CustomWoodlandBuilder;
+using SpeciesTable = SitkaP1.Core.SpeciesWave2.SpeciesMoistureTable;
 
 namespace SitkaP1.Core.Tests;
 
@@ -252,31 +254,131 @@ internal static class PerfP1Tests
             var sS2Areas = sS2.Adapter.Read().Areas.Take(3).Select(a => a.AreaId).ToArray();
             AssertLaneParity(sS2, sS2Areas, expectCompact: true, "scenario2-hillside");
         });
+
+        T.Add("perf-p1 A.1: a lane reply is written once on both sides of the 512 KiB cutoff", () =>
+        {
+            var lanes = new[] { "MA-A", "MA-B", "MA-C" };
+            bool sawPlain = false, sawCompact = false;
+            foreach (int stemsPerHa in new[] { 1000, 1500, 1800, 2100, 2400, 2600, 2820, 3000 })
+            {
+                // 2820 stems/ha with Money On, racks A and B: 524,861 bytes plain, 573 over the cutoff (the review's case).
+                var state = MultiSessionHost.BuildForestMaker(new ForestMakerRecipe(ForestMakerBounds.GeneratorId,
+                    ForestMakerBounds.GeneratorVersion, null, 80, 80, 5, 20, stemsPerHa, 8000101,
+                    ForestMakerSpeciesMix.SitkaPlusEdgeBroadleaves, 0, 0), economyEnabled: true);
+                for (int count = 1; count <= 3; count++)
+                {
+                    AssertLaneParity(state, lanes[..count], null, $"{stemsPerHa} stems/ha, {count} racks");
+                    var (_, _, plain, ceiling, _) = PlayerApi.SerializeLaneStandForTest(state, lanes[..count]);
+                    if (ceiling <= MultiViewBudget.DefaultViewBytes) sawPlain = true; else sawCompact = true;
+                    if (stemsPerHa == 2820 && count == 2) T.Eq(524_861, plain.Length, "the review's reply is just over the cutoff");
+                }
+            }
+            T.True(sawPlain && sawCompact, "the sweep crosses the cutoff");
+        });
+
+        T.Add("perf-p1 A.1: a lane reply with many dead trees, logs and years is written once", () =>
+        {
+            var state = MultiSessionHost.BuildForestMaker(new ForestMakerRecipe(ForestMakerBounds.GeneratorId,
+                ForestMakerBounds.GeneratorVersion, null, 100, 100, 4, 30, 2000, 77, ForestMakerSpeciesMix.CustomSplit, 30, 30),
+                economyEnabled: true);
+            for (int year = 1; year <= 12; year++)
+            {
+                state.Adapter.Advance(Fence(state.Adapter.Read()), false);
+                if (year % 4 == 0) AssertLaneParity(state, new[] { "MA-A" }, null, $"deadwood, year {year}");
+            }
+        });
+
+        T.Add("perf-p1 A.1: a compact lane reply over its soft target is trimmed without being written again", () =>
+        {
+            var custom = CustomWoodlandLabels.DefaultRecipe with
+            {
+                Boundary = WoodlandShapeSpec.Rectangle(100, 100),
+                LaneCount = 3, Seed = 9, StartAgeYears = 12, StockingStemsPerHectare = 2900,
+                SpeciesMix = CustomWoodlandMix(20, 20, 15, 15, 15, 15),
+            };
+            var state = MultiSessionHost.BuildForestMaker(new ForestMakerRecipe(ForestMakerBounds.GeneratorId,
+                ForestMakerBounds.GeneratorVersion, null, 100, 100, 3, 12, 2900, 9, ForestMakerSpeciesMix.CustomWoodland, 0, 0)
+                { CustomWoodland = custom }, economyEnabled: true);
+            var lanes = new[] { "MA-A", "MA-B", "MA-C" };
+            AssertLaneParity(state, lanes, true, "dense custom, year 0");
+            foreach (var tree in state.Adapter.Read().Areas[0].Trees.Take(12).ToArray())
+                state.Adapter.AddPending(Fence(state.Adapter.Read()), "MA-A", tree.TreeId, "thin");
+            var plan = state.Adapter.Approve(Fence(state.Adapter.Read())).View;
+            state.Adapter.Execute(Fence(plan), plan.Approved!.PlanId, plan.Approved.ExecutionKey);
+            for (int year = 1; year <= 8; year++) state.Adapter.Advance(Fence(state.Adapter.Read()), false);
+            AssertLaneParity(state, lanes, true, "dense custom, year 8", expectTrimmed: true);
+        });
     }
 
-    private static void AssertLaneParity(MultiSessionState state, IReadOnlyList<string> lanes, bool expectCompact, string tag)
+    private static void AssertLaneParity(MultiSessionState state, IReadOnlyList<string> lanes, bool? expectCompact, string tag,
+        bool expectTrimmed = false)
     {
-        var (directBytes, attempts, legacyPlainBytes, legacyCompactBytes) = PlayerApi.SerializeLaneStandForTest(state, lanes);
-        T.Eq(1, attempts, tag + ": attempts must be 1");
+        var (bytes, attempts, plain, plainCeiling, maxViewBytes) = PlayerApi.SerializeLaneStandForTest(state, lanes);
+        T.Eq(1, attempts, tag + ": the whole reply is written once");
+        // The format is picked from row counts alone, so a reply they call small must never turn out larger than they said.
+        T.True(plain.Length <= plainCeiling, tag + $": plain {plain.Length} B is above its ceiling {plainCeiling} B");
 
-        var directDoc = JsonNode.Parse(directBytes)!.AsObject();
-        bool isCompact = directDoc.TryGetPropertyValue("tablesCompacted", out var tc) && tc?.GetValue<bool>() == true;
-        T.Eq(expectCompact, isCompact, tag + ": tablesCompacted");
+        var reply = JsonNode.Parse(bytes)!.AsObject();
+        bool isCompact = reply.TryGetPropertyValue("tablesCompacted", out var tc) && tc?.GetValue<bool>() == true;
+        if (expectCompact is bool wanted) T.Eq(wanted, isCompact, tag + ": tablesCompacted");
+        T.Eq(expectTrimmed, reply["historyTruncated"]!.GetValue<bool>(), tag + ": historyTruncated");
 
-        var expandedDirect = ExpandLanePayload(directBytes);
-        var expandedLegacyCompact = ExpandLanePayload(legacyCompactBytes);
-        var plainNode = JsonNode.Parse(legacyPlainBytes)!.AsObject();
-
-        string canonDirect = CanonicalizeJson(expandedDirect);
-        string canonPlain = CanonicalizeJson(plainNode);
-        string canonLegacyCompact = CanonicalizeJson(expandedLegacyCompact);
-
-        T.Eq(canonPlain, canonDirect, tag + ": expanded direct equals plain JSON");
-        T.Eq(canonLegacyCompact, canonDirect, tag + ": expanded direct equals expanded legacy compact");
+        var (expected, expectedBytes) = PlainThenCompactReply(plain, maxViewBytes);
+        T.Eq(CanonicalizeJson(ExpandLanePayload(expected)), CanonicalizeJson(ExpandLanePayload(bytes)), tag + ": decoded data");
         // Size decides when history is trimmed, so the direct writer must not be meaningfully larger than the old one.
         if (isCompact)
-            T.True(directBytes.Length <= legacyCompactBytes.Length * 1.01,
-                tag + $": direct {directBytes.Length} B vs legacy compact {legacyCompactBytes.Length} B");
+            T.True(bytes.Length <= expectedBytes * 1.01, tag + $": direct {bytes.Length} B vs plain-then-compact {expectedBytes} B");
+    }
+
+    private static SpeciesMixEntry[] CustomWoodlandMix(params double[] percents) =>
+        new[]
+        {
+            SpeciesTable.SitkaSpruce, SpeciesTable.SessileOak,
+            SpeciesTable.EuropeanBeech, SpeciesTable.ScotsPine,
+            SpeciesTable.DownyBirch, SpeciesTable.CommonAlder,
+        }.Select((species, i) => new SpeciesMixEntry(species, percents[i])).ToArray();
+
+    // The reply as it was built before A.1: write it plain; if that is over 512 KiB compact it; if that is still over the
+    // soft target leave out older history, then the prune log, writing and compacting the whole reply for every try.
+    private static (byte[] Reply, int CompactLength) PlainThenCompactReply(byte[] plain, int maxViewBytes)
+    {
+        var whole = JsonNode.Parse(plain)!.AsObject();
+        int events = whole["view"]!["events"]!.AsArray().Count, years = whole["view"]!["annualHistory"]!.AsArray().Count;
+        int prunes = whole["stage4"]!["pruneLog"]!.AsArray().Count, most = Math.Max(events, years);
+        byte[] Try(int keep, int keepPrunes)
+        {
+            var root = JsonNode.Parse(plain)!.AsObject();
+            bool Trim(JsonNode? list, int count)
+            {
+                bool trimmed = list!.AsArray().Count > count;
+                while (list.AsArray().Count > count) list.AsArray().RemoveAt(0);
+                return trimmed;
+            }
+            bool fewerEvents = Trim(root["view"]!["events"], Math.Max(1, keep)), fewerYears = Trim(root["view"]!["annualHistory"], Math.Max(1, keep));
+            root["historyTruncated"] = fewerEvents || fewerYears;
+            if (Trim(root["stage4"]!["pruneLog"], keepPrunes)) root["pruneLogTruncated"] = true;
+            return MultiLaneTableCompaction.Compact(JsonSerializer.SerializeToUtf8Bytes(root));
+        }
+
+        byte[] full = Try(most, prunes);
+        if (plain.Length <= MultiViewBudget.DefaultViewBytes) return (plain, full.Length);
+        foreach (int keepPrunes in prunes > 0 ? new[] { prunes, 10, 1, 0 } : new[] { 0 })
+        {
+            byte[] best = Try(most, keepPrunes);
+            if (best.Length <= maxViewBytes) return (best, best.Length);
+            best = Try(1, keepPrunes);
+            if (best.Length > maxViewBytes) continue;
+            for (int lo = 1, hi = Math.Max(2, most); lo + 1 < hi;)
+            {
+                int mid = lo + ((hi - lo) / 2);
+                byte[] candidate = Try(mid, keepPrunes);
+                if (candidate.Length <= maxViewBytes) (lo, best) = (mid, candidate);
+                else hi = mid;
+            }
+            return (best, best.Length);
+        }
+        byte[] least = Try(1, 0);
+        return (least, least.Length);
     }
 
     // Mirrors multi/api.js expandCompactLanePayload for exact test verification in C#.

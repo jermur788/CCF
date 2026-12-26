@@ -50,6 +50,12 @@ internal static class MultiLaneTableCompaction
             }
             return position;
         }
+
+        internal void KeepFirst(int count)
+        {
+            for (int i = count; i < Values.Count; i++) index.Remove(Values[i]);
+            Values.RemoveRange(count, Values.Count - count);
+        }
     }
 
     internal static byte[] Compact(byte[] utf8Json)

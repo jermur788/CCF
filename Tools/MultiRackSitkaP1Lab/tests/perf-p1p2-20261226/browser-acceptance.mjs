@@ -8,13 +8,14 @@
 //   - Scenario 2 (Working Mixed Forest v2 hillside) opening
 //   - After clicks, every pane opened by button, key, collapse/expand and drawer, plus the mini-map, holds exactly what a
 //     forced full redraw gives; Tab still steps the trees after a mouse click on a tick box or a card button
+//   - Every ring over a tree (Crop selected and unselected, Habitat, pending, approved and draft Fell, selection brackets,
+//     competitors, Crop and Habitat candidates) is in the live 3D scene over exactly the right trees
 // --ui-dll <dll> runs the same checks against another build (used to confirm them on BASE).
+// --rings-only runs just the ring checks; --drop <kind> (see DROPS) first removes one kind of ring from the page, so the
+// run must fail. --prove-rings does that for every kind and passes only if each run fails on its own ring.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { execFile } from 'node:child_process';
+import { resolve } from 'node:path';
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
 import { closeStartMenuToWoodland } from '../shared/start-menu.mjs';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
@@ -25,190 +26,119 @@ const opt = (name, fallback = null) => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
 if (opt('ui-dll')) process.env.UI_DLL = resolve(opt('ui-dll')); // read by chromium-boot.mjs when it loads
-const { chromiumLaunchArgs, defaultChromiumExecutable, findVisibleStandTree, withFreshServer } = await import('../shared/chromium-boot.mjs');
+const { findVisibleStandTree, withFreshServer } = await import('../shared/chromium-boot.mjs');
+const { COUNTING_EDITS, assertPaneFresh, clickAt, clickEl, evalJs, interceptScripts, launchBrowser, liveRings, mouseClickEl, pressKey, selectedTree, sleep, switchWoodlandApi, waitFor,
+  waitIdle } = await import('./browser-kit.mjs');
 const [vpW, vpH] = opt('viewport', '1920x1080').split('x').map(Number);
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const s = createServer();
-    s.listen(0, '127.0.0.1', () => {
-      const p = s.address().port;
-      s.close(() => resolve(p));
-    });
-    s.on('error', reject);
-  });
+// One way to lose each kind of ring: [text in view25d/geometry.js, replacement, the check that must notice].
+const DROPS = {
+  'crop-selected': ['isSelected ? cropRingsSelected :', 'isSelected ? [] :', 'mg-crop-ring-selected'],
+  'crop-soft': ['cropRingsSelected : cropRingsSoft)', 'cropRingsSelected : [])', 'mg-crop-ring-soft'],
+  habitat: ['habitatRings.push(', '[].push(', 'mg-habitat-ring'],
+  'fell-pending': ['workRing(dashedRingsTop, yFellRing, ', 'workRing([], yFellRing, ', 'mg-overhead-marker-dashed'],
+  'fell-approved': ['workRing(solidRingsTop, yFellRing, ', 'workRing([], yFellRing, ', 'mg-overhead-marker-solid'],
+  'fell-draft': ['workRing(dashedRingsTop, yFellRing + 0.005, ', 'workRing([], yFellRing + 0.005, ', 'mg-overhead-marker-dashed'],
+  selection: ['bracketsTop.push(', '[].push(', 'mg-overhead-brackets'],
+  competitors: ['dottedRingsTop.push(', '[].push(', 'mg-overhead-marker-dotted'],
+  'crop-candidates': ['candidateCropHalos.push(', '[].push(', 'mg-candidate-crop-halo'],
+  'habitat-candidates': ['candidateHabitatHalos.push(', '[].push(', 'mg-candidate-habitat-halo'],
+};
+const dropped = opt('drop') ? DROPS[opt('drop')] : null;
+if (opt('drop')) assert.ok(dropped, 'unknown --drop; one of ' + Object.keys(DROPS).join(', '));
+if (args.includes('--prove-rings')) {
+  const kinds = Object.keys(DROPS);
+  let bad = 0;
+  const run = (kind) => new Promise((done) => execFile(process.execPath, [process.argv[1], '--rings-only', '--drop', kind], (error, out, err) => {
+    const noticed = Boolean(error) && err.includes('FAIL: ring check ' + DROPS[kind][2]);
+    if (!noticed) bad += 1;
+    console.log(`${noticed ? 'PASS' : 'FAIL'}  without ${kind} rings: ${(err.match(/FAIL: .*/) || ['the run passed'])[0].slice(0, 150)}`);
+    done();
+  }));
+  const next = async () => { for (let kind; (kind = kinds.shift());) await run(kind); };
+  await Promise.all([next(), next()]); // two browsers at a time: more would overload the GPU
+  process.exit(bad ? 1 : 0);
 }
 
-async function launchBrowser() {
-  const port = await freePort();
-  const profile = join(tmpdir(), `ccf-accept-${process.pid}-${Date.now()}`);
-  mkdirSync(profile, { recursive: true });
-  const exe = defaultChromiumExecutable();
-  const flags = chromiumLaunchArgs(vpW, vpH, {
-    extra: ['--no-sandbox', '--remote-debugging-port=' + port, '--user-data-dir=' + profile],
-  });
-  const child = spawn(exe, [...flags, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-  let stderr = '';
-  child.stderr.on('data', (d) => { stderr += d.toString().slice(0, 400); });
-  let target = null;
-  for (let i = 0; i < 150 && !target; i++) {
-    await sleep(100);
-    try {
-      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-      target = list.find((t) => t.type === 'page');
-    } catch { /* wait */ }
-  }
-  if (!target) {
-    try { child.kill('SIGKILL'); } catch { /* ignore */ }
-    throw new Error('Chromium CDP failed to open: ' + stderr);
-  }
-  const ws = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.addEventListener('open', resolve, { once: true });
-    ws.addEventListener('error', reject, { once: true });
-  });
-  let seq = 0;
-  const pending = new Map();
-  const listeners = new Map();
-  ws.addEventListener('message', (ev) => {
-    const msg = JSON.parse(ev.data);
-    if (msg.id && pending.has(msg.id)) {
-      const p = pending.get(msg.id);
-      pending.delete(msg.id);
-      if (msg.error) p.reject(new Error(msg.error.message));
-      else p.resolve(msg.result);
-    } else if (msg.method) {
-      const set = listeners.get(msg.method);
-      if (set) for (const fn of set) fn(msg.params);
-    }
-  });
-  const send = (method, params = {}) => new Promise((resolve, reject) => {
-    const id = ++seq;
-    pending.set(id, { resolve, reject });
-    ws.send(JSON.stringify({ id, method, params }));
-  });
-  const on = (method, fn) => {
-    if (!listeners.has(method)) listeners.set(method, new Set());
-    listeners.get(method).add(fn);
+// The rings in the live 3D scene, against the trees the page's own state says must have them.
+async function checkRings(send) {
+  const js = (body) => evalJs(send, `(async () => { const s = await import(new URL('multi/store.js', location.href)); const { state } = s; const area = s.areaView('MA-A'); ${body} })()`);
+  const at = await js(`return Object.fromEntries(area.trees.map((t) => [t.treeId, [t.xm, t.zm]]));`);
+  const settle = async () => {
+    await waitIdle(send);
+    await waitFor(send, `(async () => { const s = await import(new URL('multi/store.js', location.href)); const c = s.state.candidates;
+      return (!s.state.competitionTarget || s.currentReport()) && !c?.pending; })()`, 'late replies');
+    await waitIdle(send);
   };
-  const close = async () => {
-    try { await send('Browser.close'); } catch { /* ignore */ }
-    try { ws.close(); } catch { /* ignore */ }
-    await sleep(250);
-    try { child.kill('SIGKILL'); } catch { /* ignore */ }
-    try { rmSync(profile, { recursive: true, force: true }); } catch { /* ignore */ }
+  const expectRings = async (label, mesh, treeIds) => {
+    const got = ((await liveRings(send))[mesh] || []).map(([x, z]) =>
+      Object.keys(at).find((id) => Math.hypot(at[id][0] - x, at[id][1] - z) < 0.01) || `${x},${z}`);
+    assert.deepEqual(got.sort(), [...treeIds].sort(), `ring check ${mesh}, ${label}`);
   };
-  return { send, on, close };
-}
-
-async function evalJs(send, expr) {
-  const r = await send('Runtime.evaluate', { expression: `(${expr})`, awaitPromise: true, returnByValue: true });
-  if (r.exceptionDetails) throw new Error('Page eval error: ' + JSON.stringify(r.exceptionDetails));
-  return r.result?.value;
-}
-
-async function waitFor(send, expr, label, timeoutMs = 45000) {
-  const t0 = Date.now();
-  while (Date.now() - t0 < timeoutMs) {
-    const v = await evalJs(send, expr);
-    if (v) return v;
-    await sleep(60);
+  const select = async (id) => { await js(`document.querySelector('[data-pane-button="trees"]').click(); const b = document.querySelector('#pane-trees [data-select="${id}"]');
+    if (!b) throw new Error('no ${id} in the table: ' + state.areaId + ' ' + document.getElementById('pane-trees').innerText.slice(0, 300)); b.click();`); await settle(); };
+  const press = async (selector) => { await clickEl(send, selector); await settle(); };
+  // A has competitors; B, C and D are none of them, nor of each other's.
+  const free = await js(`return area.trees.filter((t) => t.isLiving).map((t) => t.treeId);`);
+  const a = free[0];
+  await select(a);
+  const near = await js(`return s.currentReport().topFive.map((t) => t.treeId);`);
+  assert.ok(near.length > 1, 'the first tree has competitors');
+  const [b, c, d] = free.filter((id) => Math.hypot(at[id][0] - at[a][0], at[id][1] - at[a][1]) > 10);
+  await expectRings('a tree is selected', 'mg-overhead-brackets', [a]);
+  await expectRings('nothing is marked', 'mg-crop-ring-selected', []);
+  await press('#crop-button');
+  await expectRings('the selected tree is marked Crop', 'mg-crop-ring-selected', [a]);
+  await expectRings('the selected tree is marked Crop', 'mg-crop-ring-soft', []);
+  await expectRings('the selected Crop Tree', 'mg-overhead-marker-dotted', near);
+  await clickEl(send, `#competition-content input[data-draft="${near[0]}"]`);
+  await settle();
+  await expectRings('one competitor is ticked', 'mg-overhead-marker-dashed', [near[0]]);
+  await expectRings('one competitor is ticked', 'mg-overhead-marker-dotted', near.slice(1));
+  await clickEl(send, `#competition-content input[data-draft="${near[0]}"]`);
+  await select(b);
+  await expectRings('another tree is selected', 'mg-crop-ring-soft', [a]);
+  await expectRings('another tree is selected', 'mg-crop-ring-selected', []);
+  await expectRings('another tree is selected', 'mg-overhead-brackets', [b]);
+  await press('#crop-button');
+  await expectRings('two Crop Trees', 'mg-crop-ring-soft', [a]);
+  await expectRings('two Crop Trees', 'mg-crop-ring-selected', [b]);
+  await select(c);
+  await press('#habitat-button');
+  await expectRings('a Habitat Tree', 'mg-habitat-ring', [c]);
+  await select(d);
+  await press('#add-reference');
+  await expectRings('a pending Fell', 'mg-overhead-marker-dashed', [d]);
+  for (const kind of ['crop', 'habitat']) {
+    await press(`#cand-${kind}-toggle`);
+    const wanted = await js(`return state.candidates.${kind}.filter((t) => t.areaId === 'MA-A' && s.livingIn('MA-A', t.treeId) && !area.cropTreeIds.includes(t.treeId) &&
+      !area.habitatTreeIds.includes(t.treeId)).map((t) => t.treeId);`);
+    assert.ok(wanted.length > 0, 'the engine suggests ' + kind + ' candidates');
+    await expectRings(kind + ' candidates on', `mg-candidate-${kind}-halo`, wanted);
+    await press(`#cand-${kind}-toggle`);
+    await expectRings(kind + ' candidates off', `mg-candidate-${kind}-halo`, []);
   }
-  throw new Error('Timeout waiting for ' + label);
-}
-
-async function clickAt(send, x, y) {
-  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none', buttons: 0 });
-  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
-  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
-}
-
-async function clickEl(send, selector) {
-  const ok = await evalJs(send, `(() => {
-    const n = document.querySelector(${JSON.stringify(selector)});
-    if (!n || n.disabled) return false;
-    n.click();
-    return true;
-  })()`);
-  assert.equal(ok, true, 'Could not click ' + selector);
-}
-
-async function waitIdle(send) {
-  await waitFor(send, `(() => !document.documentElement.classList.contains('busy'))()`, 'not busy', 20000);
-  await evalJs(send, `new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
-}
-
-// The open pane and the mini-map must already hold what a full redraw from scratch would draw. Emptying the mini-map first
-// makes its memo miss, so the second drawing is a fresh one.
-async function assertPaneFresh(send, pane, label) {
-  await waitIdle(send);
-  await sleep(150);
-  const r = await evalJs(send, `(async () => {
-    const s = await import(new URL('multi/store.js', location.href));
-    const side = document.getElementById('side');
-    const read = () => [document.getElementById('pane-${pane}').innerHTML, document.getElementById('woodland-minimap').innerHTML];
-    const open = side.getAttribute('data-pane') === '${pane}' && document.getElementById('workspace').getAttribute('data-inspector') === 'open';
-    const shown = read();
-    document.getElementById('woodland-minimap').replaceChildren();
-    s.hooks.renderAll();
-    const fresh = read();
-    const at = [...shown[0]].findIndex((c, i) => c !== fresh[0][i]);
-    return { open, size: shown[0].length, pane: shown[0] === fresh[0], map: shown[1] === fresh[1], shown: shown[0].slice(at - 80, at + 160), fresh: fresh[0].slice(at - 80, at + 160) };
-  })()`);
-  assert.equal(r.open, true, label + ': pane is open');
-  assert.ok(r.size > 20, label + ': pane has content');
-  assert.ok(r.pane, `${label}: pane was stale\n  shown: ${r.shown}\n  fresh: ${r.fresh}`);
-  assert.ok(r.map, label + ': mini-map was stale');
-}
-
-async function pressKey(send, key, code, modifiers = 0) {
-  const text = key.length === 1 ? key : undefined;
-  const windowsVirtualKeyCode = { Tab: 9, Escape: 27, F6: 117 }[key] || key.toUpperCase().charCodeAt(0);
-  await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, modifiers, text, windowsVirtualKeyCode });
-  await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, modifiers, windowsVirtualKeyCode });
-}
-
-const selectedTree = (send) => evalJs(send, `(async () => (await import(new URL('multi/store.js', location.href))).selectedId())()`);
-
-// Real mouse click in the middle of a control (unlike element.click(), this moves focus the way a player's click does).
-async function mouseClickEl(send, selector) {
-  const at = await evalJs(send, `(() => { const n = document.querySelector(${JSON.stringify(selector)}); if (!n) return null;
-    n.scrollIntoView({ block: 'center' }); const b = n.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
-  assert.ok(at, 'missing ' + selector);
-  await clickAt(send, at.x, at.y);
-}
-
-async function switchWoodlandApi(cdp, baseUrl, body) {
-  const { send } = cdp;
-  const res = await evalJs(send, `(async () => {
-    const v = await (await fetch('api/multi/view', { cache: 'no-store' })).json();
-    const fence = { sessionId: v.view.sessionId, source: v.view.source, planStateRevision: v.view.planStateRevision };
-    const r = await fetch('api/multi/woodland/new', {
-      method: 'POST', cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...${JSON.stringify(body)}, fence }),
-    });
-    return { status: r.status };
-  })()`);
-  assert.equal(res.status, 200, 'woodland/new failed');
-  await send('Page.navigate', { url: baseUrl + 'multi' });
-  await sleep(300);
-  await waitFor(send, `(() => document.readyState === 'complete')()`, 'navigate complete');
-  await waitFor(send, `(() => {
-    const host = document.querySelector('#view25d-host');
-    const c = host && host.querySelector('canvas.view25d-canvas');
-    const v = host && host.querySelector('.view25d-veil');
-    return Boolean(c) && !v;
-  })()`, '2.5D stand ready after woodland switch', 60000);
-  await dismissIntroOpening(cdp, { appearMs: 400 }).catch(() => {});
-  await closeStartMenuToWoodland(cdp, { timeoutMs: 10000 }).catch(() => {});
-  await waitIdle(send);
+  await press('#workplan-open');
+  await press('#approve');
+  await expectRings('an approved Fell', 'mg-overhead-marker-solid', [d]);
+  await expectRings('an approved Fell', 'mg-overhead-marker-dashed', []);
+  await press('#edit-approved');
+  await expectRings('the plan is open again', 'mg-overhead-marker-solid', []);
+  await expectRings('the plan is open again', 'mg-overhead-marker-dashed', [d]);
+  await js(`document.querySelector('#pane-plan [data-remove]').click();`);
+  await settle();
+  await expectRings('the Fell is removed', 'mg-overhead-marker-dashed', []);
+  await select(b);
+  await press('#crop-button');
+  await expectRings('one Crop mark is removed', 'mg-crop-ring-selected', []);
+  await expectRings('one Crop mark is removed', 'mg-crop-ring-soft', [a]);
+  await select(c);
+  await press('#habitat-button');
+  await expectRings('the Habitat mark is removed', 'mg-habitat-ring', []);
 }
 
 await withFreshServer(async ({ baseUrl }) => {
-  const browser = await launchBrowser();
+  const browser = await launchBrowser(vpW, vpH);
   const { send, on, close } = browser;
   const cdp = { send };
   const consoleErrors = [];
@@ -233,15 +163,20 @@ await withFreshServer(async ({ baseUrl }) => {
       pageErrors.push(ev.exceptionDetails?.exception?.description || ev.exceptionDetails?.text || JSON.stringify(ev.exceptionDetails));
     });
 
+    const adapterPath = 'multi/map/view25d/adapter.js';
+    const rewriteFailures = await interceptScripts(browser, { [adapterPath]: COUNTING_EDITS[adapterPath],
+      ...(dropped ? { 'multi/map/view25d/geometry.js': (source) => source.replaceAll(dropped[0], dropped[1]) } : {}) });
+
     await send('Page.navigate', { url: baseUrl + 'multi' });
     await waitFor(send, `(() => document.readyState === 'complete')()`, 'initial page complete');
     await dismissIntroOpening(cdp, { appearMs: 1200 }).catch(() => {});
 
     // 1. Open Scenario 1 starter woodland & verify real Intel UHD 630 GPU
-    await switchWoodlandApi(cdp, baseUrl, {
+    const starter = {
       choice: 'custom', economyEnabled: false, confirmDiscardUnsaved: true,
       recipe: { generatorId: 'ccf-2d-forest-maker', generatorVersion: 1, presetId: null, widthM: 40, lengthM: 40, laneCount: 2, startAgeYears: 25, stemsPerHa: 1800, seed: 20261130, speciesMix: 'PureSitka', oakPercent: 0, beechPercent: 0 },
-    });
+    };
+    await switchWoodlandApi(cdp, baseUrl, starter);
 
     const gpu = await evalJs(send, `(() => {
       const c = document.querySelector('#view25d-host canvas.view25d-canvas');
@@ -253,6 +188,10 @@ await withFreshServer(async ({ baseUrl }) => {
     if (!gpu || /swiftshader|llvmpipe|software/i.test(gpu) || !/intel.*uhd.*630/i.test(gpu)) {
       throw new Error('Aborting: unexpected WebGL renderer: ' + gpu);
     }
+    await checkRings(send);
+    assert.deepEqual(rewriteFailures, [], 'script rewrites');
+    if (args.includes('--rings-only')) { console.log('ring checks PASS'); return; }
+    await switchWoodlandApi(cdp, baseUrl, starter); // a fresh woodland for everything below
 
     // 2. Scenario 1 starter: select tree, mark Crop, verify competitor rings & badges, unmark, Habitat mark+unmark, Fell add+remove
 

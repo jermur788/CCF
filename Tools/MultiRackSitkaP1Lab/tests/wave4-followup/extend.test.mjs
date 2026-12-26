@@ -12,6 +12,7 @@ test('F-03 an overtaken 409 refreshes the latest included racks, a current refus
     areas: ['A', 'B', 'C'].map(areaId => ({ areaId, stand: {} })) };
   document.getElementById('side').dataset.pane = 'extend';
   hooks.renderAll = renderExtendTreatment;
+  hooks.renderLateData = renderExtendTreatment; // the page draws a late Extend reply through this
   const calls = [];
   const held = Promise.withResolvers();
   const refused = { status: 409, json: async () => ({ refusal: { message: 'No sample' } }) };

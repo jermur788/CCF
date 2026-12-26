@@ -695,6 +695,7 @@
     singleLaneMode: false,
     standOverview: null,
     laneRequest: 0,
+    laneReadOwed: false, // a rack read was asked for and no whole frame has been published since (api.js applyCommandDelta)
     woodlandOptions: null,
     hasUnsavedProgress: false,
     recipe: null,
@@ -1323,6 +1324,7 @@
     refreshCompetition: null,
     cancelChooseTreeCoalesce: null,
     renderTreeDetailsOnly: null,
+    renderLateData: null, // main.js: draws only what shows one kind of late reply (LATE_DATA there); use drawLateData below
     flushDirtyPane: null,
     flushTutorialPanels: null,
     refreshReviewPreview: null,
@@ -1339,6 +1341,13 @@
     rack1HalfCandidatesLeft: null, // main.js: unmarked candidates left in the tutorial's guided half of Rack 1, or null
     workTotals: null,
   });
+
+  // Draws a read-only reply that arrived after its action was drawn. Only the parts that show it are redrawn, so an action
+  // keeps its single renderAll however slow the reply is.
+  export function drawLateData(kind) {
+    if (hooks.renderLateData) hooks.renderLateData(kind);
+    else hooks.renderAll?.();
+  }
 
   // ---- Colour theme (mist-ink default, ink, dark-graphite, spruce-forest). Lives in store.js because the module-graph gate
   // forbids a new module and an inline bootstrap script. Every browser access is guarded: plain-node test harnesses import

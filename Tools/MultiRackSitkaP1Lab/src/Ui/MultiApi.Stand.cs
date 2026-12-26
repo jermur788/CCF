@@ -362,7 +362,7 @@ internal sealed partial class PlayerApi
     // Lossless compact serialization for lane-filtered /api/multi/stand?lanes=... responses.
     // Compacts repeated ground-cell JSON keys into compact numeric tuples (groundCompact) and deduplicates
     // repeated prune refusal strings via pruneReasonTable so 3 lanes of 0.64 ha fit well under 512 KiB.
-    // For recipe woodlands over the table threshold, builds the column-table projection directly on attempt 1.
+    // A recipe woodland's larger replies are written directly as column tables, once, however much history must be left out.
     private static (byte[] Bytes, bool Exceeded, int Attempts) SerializeBoundedLaneStand(
         MultiAreaFence fence,
         IReadOnlyList<string> requestedLanes,
@@ -388,92 +388,63 @@ internal sealed partial class PlayerApi
         int minAnnual = filteredView.AnnualHistory.Count > 0 ? 1 : 0;
         int maxHist = Math.Max(filteredView.Events.Count, filteredView.AnnualHistory.Count);
 
-        bool useTables = false;
+        var projScenes = ProjectScenesForBudget(fullScenes);
+        MultiCompactStage4Dto Stage4(int pruneLogCap) => ProjectStage4CompactRows(filteredStage4,
+            hasEcology: compactEco is not null, pruneLogCap: pruneLogCap, elevation: laneElevation);
+        MultiProjectedSessionViewDto View(int keepEv, int keepAn) => ProjectViewForBudget(filteredView with
+        {
+            Events = TailOf(filteredView.Events, keepEv),
+            AnnualHistory = TailOf(filteredView.AnnualHistory, keepAn),
+        }, rootExtras);
+        int allEvents = filteredView.Events.Count, allAnnual = filteredView.AnnualHistory.Count, allPrunes = filteredStage4.PruneLog.Count;
+
+        // attempts counts whole replies written, not the short lists a trimmed compact reply re-encodes.
         int attempts = 0;
-        byte[] Build(MultiProjectedSessionViewDto viewObj, IReadOnlyDictionary<string, IReadOnlyList<MultiProjectedMapItemDto>> scenesObj,
-            MultiCompactStage4Dto s4Obj, MultiCompactEcologyDto? ecoObj, IReadOnlyList<string>? reasons,
-            bool histTrunc, bool projCompact, bool s4Compact, bool pruneTrunc)
+        byte[] Plain(int keepEv, int keepAn, int pCap)
         {
             attempts++;
-            if (useTables)
-            {
-                return SerializeCompactLaneStandDirect(
-                    fence, requestedLanes, viewObj, scenesObj, s4Obj, ecoObj, reasons,
-                    histTrunc, totalRecordedYears, projCompact, s4Compact, economyEnabled, economy,
-                    hasUnsavedProgress, recipeDto, pruneTrunc);
-            }
             return JsonSerializer.SerializeToUtf8Bytes(new MultiStandLanesPayload(
-                fence, requestedLanes, viewObj, scenesObj, s4Obj, ecoObj, reasons,
-                histTrunc, totalRecordedYears, projCompact, s4Compact, economyEnabled, economy,
-                hasUnsavedProgress, recipeDto, pruneTrunc), ResponseJson);
+                fence, requestedLanes, View(keepEv, keepAn), projScenes, Stage4(pCap), compactEco, reasonTable,
+                keepEv < allEvents || keepAn < allAnnual, totalRecordedYears, true, true, economyEnabled, economy,
+                hasUnsavedProgress, recipeDto, pCap < allPrunes), ResponseJson);
         }
 
-        MultiProjectedSessionViewDto MakeView(int keepEv, int keepAn) =>
-            (keepEv >= filteredView.Events.Count && keepAn >= filteredView.AnnualHistory.Count)
-                ? ProjectViewForBudget(filteredView, rootExtras)
-                : ProjectViewForBudget(filteredView with
-                {
-                    Events = TailOf(filteredView.Events, keepEv),
-                    AnnualHistory = TailOf(filteredView.AnnualHistory, keepAn),
-                }, rootExtras);
-
-        var projScenes = ProjectScenesForBudget(fullScenes);
-        MultiCompactStage4Dto? fullStage4Cache = null;
-        MultiProjectedSessionViewDto? fullViewCache = null;
+        Func<int, int, int, byte[]> build = Plain;
         if (tableThresholdBytes is int tableThreshold)
         {
-            int effectiveLimit = Math.Min(tableThreshold, budget.MaxViewBytes);
-            fullStage4Cache = ProjectStage4CompactRows(filteredStage4, hasEcology: compactEco is not null, elevation: laneElevation,
-                pruneLogCap: filteredStage4.PruneLog.Count);
-            if (EstimatePlainLaneBytes(filteredView, fullStage4Cache, compactEco) > effectiveLimit)
+            // Recipe woodlands: a small reply goes out plain, any other as column tables. The choice is made once, from row
+            // counts, before anything is written, and it is final: a plain reply is never measured and then written again.
+            var fullStage4 = Stage4(allPrunes);
+            if (PlainLaneBytesCeiling(filteredView, fullStage4, compactEco) <= Math.Min(tableThreshold, budget.MaxViewBytes))
             {
-                // Directly stream the lossless column-table projection on attempt 1 (zero wasted plain build).
-                useTables = true;
+                byte[] plain = Plain(allEvents, allAnnual, allPrunes);
+                return (plain, plain.Length > budget.HardMaxViewBytes, attempts);
             }
-            else
-            {
-                fullViewCache = MakeView(filteredView.Events.Count, filteredView.AnnualHistory.Count);
-                byte[] plain = Build(fullViewCache, projScenes, fullStage4Cache,
-                    compactEco, reasonTable, histTrunc: false, projCompact: true, s4Compact: true, pruneTrunc: false);
-                if (plain.Length <= effectiveLimit)
-                    return (plain, false, attempts);
-                useTables = true;
-            }
+            attempts++;
+            var fullView = View(allEvents, allAnnual);
+            var compact = WriteCompactLaneStand(fence, requestedLanes, fullView, projScenes, fullStage4, compactEco, reasonTable,
+                totalRecordedYears, true, true, economyEnabled, economy, hasUnsavedProgress, recipeDto);
+            build = (keepEv, keepAn, pCap) => compact.Fill(TailOf(fullView.Events, keepEv), TailOf(fullView.AnnualHistory, keepAn),
+                TailOf(fullStage4.PruneLog, pCap), keepEv < allEvents || keepAn < allAnnual, pCap < allPrunes);
         }
-        int[] pruneCaps = filteredStage4.PruneLog.Count > 0 ? new[] { filteredStage4.PruneLog.Count, 10, 1, 0 } : new[] { 0 };
+
+        int[] pruneCaps = allPrunes > 0 ? new[] { allPrunes, 10, 1, 0 } : new[] { 0 };
         foreach (int pCap in pruneCaps)
         {
-            var s4CompactObj = (pCap == filteredStage4.PruneLog.Count && fullStage4Cache is not null)
-                ? fullStage4Cache
-                : ProjectStage4CompactRows(filteredStage4, hasEcology: compactEco is not null, pruneLogCap: pCap, elevation: laneElevation);
-            bool pTrim = pCap < filteredStage4.PruneLog.Count;
-
             // HistoryTruncated is truthful: true ONLY when view.events or view.annualHistory entries are actually omitted.
-            var vFull = fullViewCache ?? MakeView(filteredView.Events.Count, filteredView.AnnualHistory.Count);
-            fullViewCache = vFull;
-            byte[] bFull = Build(vFull, projScenes, s4CompactObj, compactEco, reasonTable,
-                histTrunc: false, projCompact: true, s4Compact: true, pruneTrunc: pTrim);
+            byte[] bFull = build(allEvents, allAnnual, pCap);
             if (bFull.Length <= budget.MaxViewBytes)
                 return (bFull, false, attempts);
 
-            var vMin = MakeView(minEvents, minAnnual);
-            bool minTrunc = minEvents < filteredView.Events.Count || minAnnual < filteredView.AnnualHistory.Count;
-            byte[] bMin = Build(vMin, projScenes, s4CompactObj, compactEco, reasonTable,
-                histTrunc: minTrunc, projCompact: true, s4Compact: true, pruneTrunc: pTrim);
-            if (bMin.Length > budget.MaxViewBytes) continue;
+            byte[] bestBytes = build(minEvents, minAnnual, pCap);
+            if (bestBytes.Length > budget.MaxViewBytes) continue;
 
             int lo = 1;
             int hi = Math.Max(2, maxHist);
-            byte[] bestBytes = bMin;
             while (lo + 1 < hi)
             {
                 int mid = lo + ((hi - lo) / 2);
-                int kEv = Math.Min(filteredView.Events.Count, Math.Max(minEvents, mid));
-                int kAn = Math.Min(filteredView.AnnualHistory.Count, Math.Max(minAnnual, mid));
-                var vCand = MakeView(kEv, kAn);
-                bool candTrunc = kEv < filteredView.Events.Count || kAn < filteredView.AnnualHistory.Count;
-                byte[] bCand = Build(vCand, projScenes, s4CompactObj, compactEco, reasonTable,
-                    histTrunc: candTrunc, projCompact: true, s4Compact: true, pruneTrunc: pTrim);
+                byte[] bCand = build(Math.Min(allEvents, Math.Max(minEvents, mid)), Math.Min(allAnnual, Math.Max(minAnnual, mid)), pCap);
                 if (bCand.Length <= budget.MaxViewBytes)
                 {
                     lo = mid;
@@ -487,18 +458,13 @@ internal sealed partial class PlayerApi
             return (bestBytes, false, attempts);
         }
 
-        var overS4 = ProjectStage4CompactRows(filteredStage4, hasEcology: compactEco is not null, pruneLogCap: 0, elevation: laneElevation);
-        var overV = MakeView(minEvents, minAnnual);
-        bool overHistTrunc = minEvents < filteredView.Events.Count || minAnnual < filteredView.AnnualHistory.Count;
-        bool overPruneTrunc = filteredStage4.PruneLog.Count > 0;
-        byte[] overBytes = Build(overV, projScenes, overS4, compactEco, reasonTable,
-            histTrunc: overHistTrunc, projCompact: true, s4Compact: true, pruneTrunc: overPruneTrunc);
+        byte[] overBytes = build(minEvents, minAnnual, 0);
         return (overBytes, overBytes.Length > budget.HardMaxViewBytes, attempts);
     }
 
     // Test hook for PerfP1Tests: returns the exact bytes, exceeded flag, and attempt count of a lane-filtered read,
-    // plus the legacy plain-then-Compact baseline bytes for decoded-equivalence verification.
-    internal static (byte[] DirectBytes, int Attempts, byte[] LegacyPlainBytes, byte[] LegacyCompactBytes)
+    // plus the whole plain reply, the ceiling its size was guessed at and the soft target, for decoded-equivalence verification.
+    internal static (byte[] DirectBytes, int Attempts, byte[] PlainBytes, long PlainCeiling, int MaxViewBytes)
         SerializeLaneStandForTest(MultiSessionState active, IReadOnlyList<string> requestedLanes)
     {
         var snap = active.Adapter.ReadCompositeUiSnapshot();
@@ -527,11 +493,10 @@ internal sealed partial class PlayerApi
         var (compactEco, reasonTable) = CompactEcologyReasons(ProjectEcologyForView(filteredEcology, filteredView));
         var s4Obj = ProjectStage4CompactRows(filteredStage4, hasEcology: compactEco is not null, pruneLogCap: filteredStage4.PruneLog.Count, elevation: laneElevation);
         var viewObj = ProjectViewForBudget(filteredView, extras);
-        byte[] legacyPlain = JsonSerializer.SerializeToUtf8Bytes(new MultiStandLanesPayload(
+        byte[] plain = JsonSerializer.SerializeToUtf8Bytes(new MultiStandLanesPayload(
             FenceOf(snap.View), requestedLanes, viewObj, projScenes, s4Obj, compactEco, reasonTable,
             false, totalRecordedYears, true, true, economyEnabled, economy, active.HasUnsavedProgress, recipeDto, false), ResponseJson);
-        byte[] legacyCompact = MultiLaneTableCompaction.Compact(legacyPlain);
-        return (directBytes, attempts, legacyPlain, legacyCompact);
+        return (directBytes, attempts, plain, PlainLaneBytesCeiling(filteredView, s4Obj, compactEco), budget.MaxViewBytes);
     }
 
     // Deduplicates repeated RefusalReason strings into a compact indexed table so 807 trees don't repeat
