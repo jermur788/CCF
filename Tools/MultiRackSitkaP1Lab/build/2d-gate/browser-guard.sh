@@ -195,8 +195,8 @@ add_launch() {
     name="${arg%%=*}"
     case "$name" in
       --version|--product-version|--help|--type) return 0 ;;   # prints and exits, or a helper
-      # Differs on every launch, opens a port, or writes a file. None of these choose the renderer.
-      --user-data-dir|--remote-debugging-*|--remote-allow-origins|--window-size|--window-position|--app|--disk-cache-dir|\
+      # Differs on every launch, opens a port, writes a file, or leaves no window to test in. None of these choose the renderer.
+      --user-data-dir|--remote-debugging-*|--remote-allow-origins|--window-size|--window-position|--no-startup-window|--app|--disk-cache-dir|\
       --crash-dumps-dir|--screenshot|--print-to-pdf*|--dump-dom|--repl|--log-file|--log-net-log|--trace-*|--timeout|\
       --virtual-time-budget) continue ;;
       --use-angle|--use-gl) if [[ "$arg" == *=swiftshader* ]]; then angle="$arg"; elif [[ "$angle" == "$name="* ]]; then angle=""; fi ;;
