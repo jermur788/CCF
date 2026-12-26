@@ -78,7 +78,7 @@ public sealed class RackGuidePanelTests
         var map = new RackMapSummary(0, Rect.MinMaxRect(0, 0, 20, 40), new[] { new RackCrown("A", "sitka-spruce", "", new Vector2(10, 10), 2) });
         if (raised != display.Raised) display.Toggle();
         return new RackHudState(0, 1, 2, marking, teaching, false, false, false, false, null, null, null, null, null, notice, null, null, null,
-            RackPage.Hidden, default, default, map, new Vector2(10, 30), Vector2.up, display, new[] { map },
+            RackPage.Hidden, default, default, new Vector2(10, 30), Vector2.up, display, new[] { map },
             step, step is RackStep.HalfCrop or RackStep.HalfRival or RackStep.Tablet or RackStep.TabletInspect, null, null, null, 0, Vector3.zero,
             guide ?? GuideFor(step));
     }
@@ -100,6 +100,7 @@ public sealed class RackGuidePanelTests
         var display = new RackDisplay();
         var guide = root.Q("walk-guide");
         Assert.That(guide, Is.Not.Null);
+        Assert.That(root.Q(className: "field-map"), Is.Null);
         foreach (var step in new[] { RackStep.Crop, RackStep.Competitors, RackStep.Habitat, RackStep.Review,
             RackStep.Tablet, RackStep.TabletInspect, RackStep.HalfCrop, RackStep.HalfRival })
         {
@@ -322,6 +323,20 @@ public sealed class RackGuidePanelTests
         Assert.That(RackWalkHud.Feedback(State(RackStep.TabletInspect, display, raised: true)), Is.Null);
         // On foot the ordinary notice box shows it, so the panel does not repeat it.
         Assert.That(RackWalkHud.Feedback(State(RackStep.HalfCrop, display, raised: false, notice: outside)), Is.Null);
+    }
+
+    [Test]
+    public void LowerPromptOutlastsTheTabletPick()
+    {
+        var tutorial = new RackTutorial();
+        var display = new RackDisplay();
+        var half = new RackHalfReport { Target = 1 };
+        string Hint(bool raised) => RackWalkHud.GuideHint(State(tutorial.Step(half, raised), display, raised));
+        Assert.That(Hint(true), Is.EqualTo("Press T to lower the tablet"));
+        tutorial.ObserveTabletPick(true, true);
+        Assert.That(tutorial.Oriented, Is.True);
+        Assert.That(Hint(true), Is.EqualTo("Press T to lower the tablet"));
+        Assert.That(Hint(false), Does.Not.Contain("lower the tablet"));
     }
 
     // Repair round, N-2: a player who finished marking first meets the tablet as a final check, so

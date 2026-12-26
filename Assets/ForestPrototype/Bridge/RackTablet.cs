@@ -58,7 +58,7 @@ internal struct MapGesture
 // This screen receives display summaries only. A map pick is local to the
 // tablet and can never become a physics target or a proposal.
 //
-// The stand map is the tablet's main content, drawn north up like the Field Frame map. It opens
+// The stand map is the tablet's main content, drawn north up like the Woodland Map. It opens
 // on the rack the player is in; "Wider view" (or − at the widest zoom) shows the neighbouring rack
 // or the whole plantation. While the tablet is raised with the cursor free: the wheel zooms about
 // the pointer, a drag or WASD/arrow keys pan, and pointing at a crown shows that tree in the strip
@@ -122,7 +122,15 @@ internal sealed class RackTablet
         scope = UiKit.Add(buttons, "", "tablet-action", "tablet-small");
         zoomOut = UiKit.Add(buttons, "−", "tablet-action", "tablet-zoom");
         zoomIn = UiKit.Add(buttons, "+", "tablet-action", "tablet-zoom");
-        UiKit.Add(buttons, "N ↑", "tablet-accent", "tablet-north");
+        var north = UiKit.Add(buttons, "N", "tablet-accent", "tablet-north");
+        north.generateVisualContent += ctx =>
+        {
+            var c = new Vector2(north.layout.width - 12, north.layout.height / 2);
+            var d = RackTabletView.North;
+            var side = new Vector2(-d.y, d.x);
+            RackInk.Stroke(ctx.painter2D, new Color32(247, 217, 131, 255), 0,
+                c + d * 11, c - d * 9 + side * 7, c - d * 5, c - d * 9 - side * 7);
+        };
         plot = UiKit.Box("tablet-plot");
         map.Add(plot);
         // The drawing lives on a child, so the plot's overflow clip trims it when zoomed in.
@@ -609,7 +617,7 @@ internal sealed class RackTablet
                 RackInk.Stroke(p, edge, 2.6f, tick, tick + Vector2.right * 12);
             }
         }
-        // The section the guide is asking about, as on the Field Frame map.
+        // The section the guide is asking about.
         if (state.Guide.HasSection)
         {
             var a = Project(state.Guide.Section.min);
@@ -620,7 +628,7 @@ internal sealed class RackTablet
         }
         // The way the player faces, as a soft cone under every mark so it washes none of them out.
         var at = Project(state.Position);
-        var d = new Vector2(state.Heading.x, -state.Heading.y);
+        var d = RackTabletView.Direction(state.Heading);
         if (d.sqrMagnitude < 1e-6f) d = Vector2.down;
         d.Normalize();
         var side = new Vector2(-d.y, d.x);

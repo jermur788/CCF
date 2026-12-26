@@ -96,7 +96,7 @@ public sealed class RackCompetitorTests
         if (raised) display.Toggle();
         var guide = RackCoach.Build(RackStep.Free, default, null, null, false, id => id, _ => "", default);
         return new RackHudState(0, 1, 2, marking, true, false, false, false, false, null, null, null, null, null, null, spray, null, null,
-            page, default, default, map, new Vector2(10, 30), Vector2.up, display, new[] { map }, RackStep.Free, false, null, null, null, 0,
+            page, default, default, new Vector2(10, 30), Vector2.up, display, new[] { map }, RackStep.Free, false, null, null, null, 0,
             Vector3.zero, guide, competitors: card, badges: badges);
     }
 

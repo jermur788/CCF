@@ -422,8 +422,6 @@ public sealed class RackHudTests
         var maps = new RackMaps(RackSessionTests.Snapshot());
         var first = maps.Get(0);
         var other = maps.Get(1);
-        Assert.That(maps.Browse(0, 1), Is.EqualTo(1));
-        Assert.That(maps.Browse(1, -1), Is.Zero);
         Assert.That(first.Counts.Habitat, Is.EqualTo(1));
         Assert.That(first.Counts.Crop, Is.Zero);
         Assert.That(other.Counts.Crop, Is.EqualTo(1));
@@ -443,7 +441,6 @@ public sealed class RackHudTests
         snapshot["bufferM"] = 12;
         var maps = new RackMaps(snapshot);
         Assert.That(maps.Count, Is.EqualTo(1));
-        Assert.That(maps.Browse(0, 1), Is.Zero);
     }
 
     [TestCase("R1-99", "CropInterior")]

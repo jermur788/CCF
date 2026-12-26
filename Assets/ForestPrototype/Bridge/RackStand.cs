@@ -47,7 +47,6 @@ internal sealed class RackStand
     // The shape of the ground, or null where it is flat.
     RackTerrain hills;
     IRackMapSummaryProvider maps;
-    int displayed;
     Stem inspection, target;
     string spray;
     bool lockedLastFrame;
@@ -97,7 +96,6 @@ internal sealed class RackStand
         maps = new RackMaps(snapshot);
         // Read once. The ground of a woodland never changes: another woodland is another session, which ends this walk.
         hills = RackTerrain.Read(snapshot["stand"]["elevationGrid"]);
-        displayed = session.Rack;
         if (session.FirstWalk) first = new RackFirstWalk();
         rackArea = maps.Get(session.Rack).Bounds;
         middle = rackArea.center.y;
@@ -661,8 +659,6 @@ internal sealed class RackStand
     public void Command(RackCommand command)
     {
         if (command == RackCommand.CloseInspect) CloseInspection();
-        else if (command == RackCommand.Next || command == RackCommand.Previous)
-            displayed = maps.Browse(displayed, command == RackCommand.Next ? 1 : -1);
         else if (session.CanMark)
         {
             switch (command)
@@ -1020,7 +1016,7 @@ internal sealed class RackStand
             !locked, reachable, session.Sending, tree?.name, tree == null ? "No tree in reach" : Species(tree.species),
             detail, tree?.assessment, Label(tree?.mark), notices.Current, session.CanMark ? spray : null,
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),
-            session.Progress, maps.Get(session.Rack).Counts, maps.Get(displayed),
+            session.Progress, maps.Get(session.Rack).Counts,
             new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, inspected, strokes, aimed, guide, session.Rivals,
             card, badges, report == null ? null : suggested,
             session.CanMark && !RackLenses.Locked(step) ? lens : null,

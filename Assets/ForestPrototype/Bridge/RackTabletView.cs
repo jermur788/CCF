@@ -21,17 +21,22 @@ internal readonly struct RackTabletView
 
     public float Scale(Rect area, Rect bounds) => RackInk.Scale(area, bounds) * Zoom;
 
+    // Snapshot metres are east (+X) and north (+Z). Panel coordinates run downwards.
+    // The tablet and its compass turn together. Only the player's bearing depends on the camera.
+    public static Vector2 Direction(Vector2 metres) => new(metres.x, -metres.y);
+    public static Vector2 North => Direction(Vector2.up);
+
     public Vector2 Project(Vector2 world, Rect area, Rect bounds)
     {
         float s = Scale(area, bounds);
-        return area.center + Vector2.Scale(world - Centre, new Vector2(s, -s));
+        return area.center + Direction(world - Centre) * s;
     }
 
     public Vector2 Unproject(Vector2 local, Rect area, Rect bounds)
     {
         float s = Mathf.Max(Scale(area, bounds), 1e-4f);
         var d = local - area.center;
-        return Centre + new Vector2(d.x / s, -d.y / s);
+        return Centre + Direction(d) / s;
     }
 
     // Keep the world point under the pointer where it is while zooming.

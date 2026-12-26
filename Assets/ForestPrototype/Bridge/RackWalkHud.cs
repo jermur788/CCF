@@ -7,17 +7,15 @@ using UnityEngine.UIElements;
 internal sealed class RackWalkHud : IRackHudView
 {
     public event Action<RackCommand> Command;
-    readonly VisualElement layer, top, bottom, notes, map, selectors, reticle, drawing, scale;
-    readonly Label rack, objective, draft, species, identity, detail, controls, notice, location, you;
+    readonly VisualElement layer, top, bottom, notes, selectors, reticle;
+    readonly Label rack, objective, draft, species, identity, detail, controls, notice;
     readonly VisualElement guide, guideBody, checklist, guideArt, artCaptions, ringKey;
     RackDiagram? drawnDiagram;
     readonly Label guideHeading, guideTitle, guideCopy, guideHow, guideFeedback, guideHint, captionLeft, captionRight;
     readonly Button fold;
     readonly Label[] checks = new Label[3];
     readonly VisualElement[] ticks = new VisualElement[3];
-    readonly Label[] counts = new Label[3];
     readonly Button[] colours = new Button[3];
-    readonly Button previous, next;
     // The clicked Crop Tree's competitor list, in the guide's place, and the rank numbers over the trunks.
     readonly VisualElement card, cardRows, badgeLayer;
     readonly Label cardTitle, cardLead, cardHow;
@@ -34,6 +32,7 @@ internal sealed class RackWalkHud : IRackHudView
     readonly Button grip, size, hud;
     RackTablet tablet;
     Label tabletHint;
+    internal const string LowerTablet = "Press T to lower the tablet";
     RackCanister canister;
     RackHudState state;
     string noteKey;
@@ -156,30 +155,6 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(card, false);
         notice = Text(layer, "", "field-notice");
         notes = Box(layer, "field-notes");
-        map = Box(layer, "field-map");
-        var panel = Box(map, "field-map-panel");
-        var head = Box(panel, "field-row", "field-spread");
-        Text(head, "Woodland", "title", "field-name");
-        Text(head, "N", "field-gold");
-        drawing = Box(panel, "field-plot");
-        drawing.generateVisualContent += ctx => RackInk.Map(ctx.painter2D, drawing.contentRect, state);
-        var key = Box(panel, "field-row", "field-scale");
-        you = Text(key, "", "field-flex");
-        scale = Box(key, "field-rule");
-        Text(key, "5 m");
-        for (int i = 0; i < 3; i++)
-        {
-            var row = Box(panel, "field-row", "field-count");
-            Icon(row, Kinds[i]);
-            Text(row, Names[i], "field-flex");
-            counts[i] = Text(row, "");
-        }
-        var pager = Box(map, "field-row", "field-pages", "field-spread");
-        previous = Action(pager, "<", RackCommand.Previous, "field-arrow");
-        previous.tooltip = "Previous rack";
-        location = Text(pager, "");
-        next = Action(pager, ">", RackCommand.Next, "field-arrow");
-        next.tooltip = "Next rack";
         sight = Text(layer, "", "sight-chip", "sight-tree");
         sightTool = Text(layer, "", "sight-chip", "sight-tool");
         sightKeys = Text(layer, "", "sight-chip", "sight-keys");
@@ -224,7 +199,7 @@ internal sealed class RackWalkHud : IRackHudView
         var point = RuntimePanelUtils.ScreenToPanel(layer.panel,
             new Vector2(screenPosition.x, Screen.height - screenPosition.y));
         bool Over(VisualElement item) => item.resolvedStyle.display != DisplayStyle.None && item.worldBound.Contains(point);
-        return Over(top) || Over(bottom) || Over(map) || Over(notes) || Over(guide) || Over(card) || Over(notice) ||
+        return Over(top) || Over(bottom) || Over(notes) || Over(guide) || Over(card) || Over(notice) ||
             Over(sight) || Over(sightTool) || Over(sightKeys);
     }
 
@@ -248,8 +223,8 @@ internal sealed class RackWalkHud : IRackHudView
             tablet.GuideLeft = guide.resolvedStyle.display == DisplayStyle.Flex && width > 0 && guide.worldBound.width > 0
                 ? guide.worldBound.xMin / width : 1;
             tablet.Render(s);
-            tabletHint.text = s.TabletWalk ? "T  Lower  ·  Tab  Use the map  ·  WASD  Walk"
-                : "T  Lower  ·  Tab  Walk  ·  Wheel  Zoom  ·  Drag / WASD  Pan";
+            tabletHint.text = LowerTablet + (s.TabletWalk ? "  ·  Tab  Map  ·  WASD  Walk"
+                : "  ·  Tab  Walk  ·  Wheel  Zoom  ·  Drag  Pan");
             grip.text = "G    " + (s.Hold switch {
                 TabletHold.Portrait => "Portrait 90°", TabletHold.Straight => "Straight on",
                 TabletHold.Towards => "Angled towards", _ => "Angled away"
@@ -260,8 +235,6 @@ internal sealed class RackWalkHud : IRackHudView
             });
         }
         else if (state.Raised) tablet?.Hide();
-        if (state.Map != s.Map || state.Position != s.Position || state.Heading != s.Heading)
-            drawing.MarkDirtyRepaint();
         if (state.Spray != s.Spray || state.InReach != s.InReach) reticle.MarkDirtyRepaint();
         if (s.Marking && !s.Raised && s.Spray != null)
         {
@@ -275,7 +248,6 @@ internal sealed class RackWalkHud : IRackHudView
         bool minimal = s.Hud == FootHud.MinimalSight;
         Visible(top, frame || !s.Marking);
         Visible(bottom, frame && !s.Raised);
-        Visible(map, frame && !s.Raised);
         Visible(sight, !frame && !s.Raised && s.Name != null);
         Visible(sightTool, minimal && !s.Raised && s.Marking);
         Visible(sightKeys, minimal && !s.Raised);
@@ -317,15 +289,6 @@ internal sealed class RackWalkHud : IRackHudView
             (s.Competitors != null ? "Close the list" : RackCoach.ReturnLabel);
         Visible(notice, !s.Raised && s.Notice != null);
         notice.text = s.Notice ?? "";
-        location.text = $"Rack {s.Map.Rack + 1} of {s.RackCount}";
-        previous.SetEnabled(s.Available > 1);
-        next.SetEnabled(s.Available > 1);
-        you.text = s.Map.Rack == s.Occupied ? "You" : $"In Rack {s.Occupied + 1}";
-        if (drawing.contentRect.width > 0)
-            scale.style.width = 5 * RackInk.Scale(drawing.contentRect, s.Map.Bounds);
-        counts[0].text = s.Map.Counts.Crop.ToString();
-        counts[1].text = s.Map.Counts.Habitat.ToString();
-        counts[2].text = s.Map.Counts.Fell.ToString();
         Cue(s);
         // The note box now holds only the Tree Inspector; every lesson is in the guide panel.
         bool showNotes = !s.Raised && s.Page == RackPage.Inspect;
@@ -468,12 +431,14 @@ internal sealed class RackWalkHud : IRackHudView
         string feedback = Feedback(s);
         guideFeedback.text = feedback ?? "";
         Visible(guideFeedback, feedback != null);
-        guideHint.text = s.Raised ? (s.Step == RackStep.TabletInspect ? "T   Lower the tablet when you have found the half" :
-                s.TabletWalk ? "Read only   ·   WASD to walk   ·   Tab for the map" : "Read only   ·   Tab to walk") :
+        guideHint.text = GuideHint(s);
+    }
+
+    internal static string GuideHint(in RackHudState s) =>
+        s.Raised ? LowerTablet :
             s.Free ? "Tab to resume looking" :
             s.Step is RackStep.Review ? "Draft only   ·   No trees cut" :
             s.Marking ? "Draft only   ·   Nothing is cut until the plan is approved" : "Tab   Free cursor";
-    }
 
     // The panel's feedback line. While the tablet is up the floating notice box is hidden behind
     // it, so a notice then (such as a tablet click outside the dashed outline) is written here, where
@@ -527,7 +492,6 @@ internal sealed class RackWalkHud : IRackHudView
         float left = CueMargin, right = width - CueMargin, bottom = 0;
         foreach (var panel in new[] { guide, notes, card })
             if (Showing(panel) && panel.layout.height > height * .2f) left = Mathf.Max(left, panel.layout.xMax + CueMargin);
-        if (Showing(map)) right = Mathf.Min(right, map.layout.xMin - CueMargin);
         float ceiling = (Showing(top) ? top.layout.yMax : 0) + CueMargin;
         var free = Rect.MinMaxRect(left / width, bottom / height, right / width, 1 - ceiling / height);
         var (side, centre) = RackCues.Place(s.Cue, cueSide, size / new Vector2(width, height), free);

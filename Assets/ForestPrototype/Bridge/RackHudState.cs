@@ -7,7 +7,7 @@ using UnityEngine;
 
 // TabletPickInSection / TabletPickElsewhere: a tree was clicked on the tablet map, inside or outside
 // the section the guide is asking about.
-internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Previous, Next, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize, ToggleGuide, TabletPickInSection, TabletPickElsewhere }
+internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize, ToggleGuide, TabletPickInSection, TabletPickElsewhere }
 internal enum RackPage { Hidden, Folded, Recognise, Why, Mark, Correct, Check, Inspect }
 
 internal enum FootHud { FieldFrame, MinimalSight, Hidden }
@@ -230,7 +230,6 @@ internal readonly struct RackHudState
     public readonly string Name, Species, Details, Form, Badge, Notice, Spray, LessonTree, LessonMark;
     public readonly RackPage Page;
     public readonly RackCounts Progress, Draft;
-    public readonly RackMapSummary Map;
     public readonly Vector2 Position, Heading;
     // Strokes sprayed on this walk, and where the latest one lands.
     public readonly int Strokes;
@@ -253,7 +252,7 @@ internal readonly struct RackHudState
     public RackHudState(int occupied, int available, int rackCount, bool marking, bool teaching, bool complete,
         bool free, bool inReach, bool sending, string name, string species, string details, string form,
         string badge, string notice, string spray, string lessonTree, string lessonMark, RackPage page,
-        RackCounts progress, RackCounts draft, RackMapSummary map, Vector2 position, Vector2 heading,
+        RackCounts progress, RackCounts draft, Vector2 position, Vector2 heading,
         RackDisplay display, System.Collections.Generic.IReadOnlyList<RackMapSummary> summaries,
         RackStep step, bool replicate, string readOnlyReason, string eligibility, string inspection,
         int strokes, Vector3 aimed, RackGuide guide = default,
@@ -306,7 +305,6 @@ internal readonly struct RackHudState
         Page = page;
         Progress = progress;
         Draft = draft;
-        Map = map;
         Position = position;
         Heading = heading;
     }

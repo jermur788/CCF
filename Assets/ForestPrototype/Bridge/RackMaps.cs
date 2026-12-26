@@ -10,7 +10,6 @@ internal interface IRackMapSummaryProvider
     int Count { get; }
     int RackCount { get; }
     RackMapSummary Get(int rack);
-    int Browse(int displayed, int direction);
     void Confirm(string id, string mark);
 }
 
@@ -59,9 +58,6 @@ internal sealed class RackMaps : IRackMapSummaryProvider
 
     public int Count => order.Length;
     public RackMapSummary Get(int rack) => maps[rack];
-    public int Browse(int displayed, int direction) =>
-        order[(Array.IndexOf(order, displayed) + direction + Count) % Count];
-
     public void Confirm(string id, string mark)
     {
         var old = maps[occupied];

@@ -509,7 +509,7 @@ public sealed class RackFirstWalkTests
         string Drawn(RackLens? lens, RackPage page, string spray, string note = null, string badge = null, RackStep step = RackStep.OwnCrop)
         {
             hud.Render(new RackHudState(0, 1, 2, true, true, false, false, true, false, null, null, null, null, badge, null, spray, null, null,
-                page, default, default, map, default, Vector2.up, new RackDisplay(), new[] { map }, step, false, null, null, "Tree 7", 0, Vector3.zero,
+                page, default, default, default, Vector2.up, new RackDisplay(), new[] { map }, step, false, null, null, "Tree 7", 0, Vector3.zero,
                 Panel(new RackFirstReport { Step = RackStep.OwnCrop }), lens: lens, inspectNote: note));
             return string.Join("\n", root.Query<Label>().ToList().Select(l => l.text));
         }

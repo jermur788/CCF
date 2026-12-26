@@ -4,7 +4,7 @@ using NUnit.Framework;
 using UnityEngine;
 
 // Floor rings: thin lines at the crown's edge. Each kind has its own colour and pattern, rivals follow a muted crimson-to-warm-tint
-// scale by rank, and the Field Frame map outlines only the section the guide is asking about.
+// scale by rank, and the tablet projects the guide section north up.
 public sealed class RackRingTests
 {
     // Deliberate change (thin rings, 2026-12-25): the pattern is now how the thin line is broken, and dots.
@@ -165,27 +165,22 @@ public sealed class RackRingTests
         Assert.That(text, Does.Not.Contain("_Time"), "nothing in it moves by itself");
     }
 
-    static RackHudState State(RackMapSummary map, RackGuide guide, int occupied = 0) =>
-        new(occupied, 1, 2, true, true, false, false, false, false, null, null, null, null, null, null, null, null, null,
-            RackPage.Hidden, default, default, map, new Vector2(10, 30), Vector2.up, new RackDisplay(), new[] { map },
-            RackStep.HalfCrop, true, null, null, null, 0, Vector3.zero, guide);
-
-    [Test]
-    public void TheMapOutlinesOnlyTheActiveSectionNorthUp()
+    [TestCase(0, 1)]
+    [TestCase(1, 0)]
+    [TestCase(-1, 0)]
+    [TestCase(0, -1)]
+    public void TabletNorthIsIncreasingStandZAtEveryBearing(int x, int z)
     {
-        var map = new RackMapSummary(0, Rect.MinMaxRect(0, 0, 20, 40), new[] { new RackCrown("A", "sitka-spruce", "", new Vector2(10, 10), 2) });
+        var bounds = new Rect(0, 0, 20, 40);
         var area = new Rect(0, 0, 222, 222);
-        var secondHalf = new RackGuide(RackStep.HalfCrop, "", "", new string[3], new bool[3], false, Rect.MinMaxRect(0, 0, 20, 20));
-        var drawn = RackInk.SectionOnMap(area, State(map, secondHalf));
-        Assert.That(drawn.HasValue);
-        var box = drawn.Value;
-        // z 0 to 20 is the southern half: the lower half of a north-up map, the full rack width.
-        Assert.That(box.yMin, Is.EqualTo(area.center.y).Within(.01f));
-        Assert.That(box.height, Is.EqualTo(100).Within(.01f));
-        Assert.That(box.width, Is.EqualTo(100).Within(.01f));
-        Assert.That(box.center.x, Is.EqualTo(area.center.x).Within(.01f));
-        Assert.That(RackInk.SectionOnMap(area, State(map, default)), Is.Null, "nothing without an active section");
-        Assert.That(RackInk.SectionOnMap(area, State(map, secondHalf, occupied: 1)), Is.Null, "nothing on another rack's map");
+        var view = new RackTabletView(2, new Vector2(8, 24));
+        Vector2 At(Vector2 p) => view.Project(p, area, bounds);
+        var here = new Vector2(10, 20);
+        var facing = new Vector2(x, z);
+        Assert.That(RackTabletView.North, Is.EqualTo(Vector2.down), "up on the panel");
+        Assert.That((At(here + Vector2.up) - At(here)).normalized, Is.EqualTo(RackTabletView.North));
+        Assert.That((At(here + facing) - At(here)).normalized, Is.EqualTo(RackTabletView.Direction(facing)));
+        Assert.That(At(new Vector2(10, 10)).y, Is.GreaterThan(At(here).y), "the second half lies to the south");
     }
 
     // The ring mesh takes vertex colours as they are; this project renders in linear space, so the

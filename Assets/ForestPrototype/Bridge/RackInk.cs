@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.UIElements;
 
-// Vector details share one visual key on the reticle, selector and rack map.
+// Vector details share one visual key on the reticle, selector and tablet.
 internal static class RackInk
 {
     static readonly Color Ink = new Color32(23, 19, 15, 255);
@@ -88,49 +88,6 @@ internal static class RackInk
     public static float Scale(Rect area, Rect bounds) =>
         Mathf.Max(0, Mathf.Min((area.width - 22) / bounds.width, (area.height - 22) / bounds.height));
 
-    public static void Map(Painter2D p, Rect area, RackHudState s)
-    {
-        if (s.Map == null) return;
-        var map = s.Map;
-        float scale = Scale(area, map.Bounds);
-        Vector2 Project(Vector2 point) =>
-            area.center + Vector2.Scale(point - map.Bounds.center, new Vector2(scale, -scale));
-        if (scale <= 0) return;
-        var lo = Project(map.Bounds.min);
-        var hi = Project(map.Bounds.max);
-        Stroke(p, new Color32(56, 76, 52, 255), 0, lo, new(lo.x, hi.y), hi, new(hi.x, lo.y));
-        Stroke(p, new Color32(82, 98, 65, 255), 2, lo, new(lo.x, hi.y), hi, new(hi.x, lo.y), lo);
-        foreach (var tree in map.Crowns)
-        {
-            var c = Project(tree.Point);
-            float r = Mathf.Max(1.5f, tree.Radius * scale);
-            Disc(p, c + new Vector2(.17f, .22f) * r, .98f * r, new Color32(11, 34, 24, 130));
-        }
-        foreach (var tree in map.Crowns)
-            Crown(p, Project(tree.Point), Mathf.Max(1.5f, tree.Radius * scale), tree.Species);
-        // The part of the rack the guide is asking about (the second half of Rack 1), north up like
-        // the rest of the map. Nothing is drawn when no section is active.
-        if (SectionOnMap(area, s) is { } section)
-        {
-            Stroke(p, new Color(1, .84f, .48f, .16f), 0, section.min, new(section.xMin, section.yMax), section.max, new(section.xMax, section.yMin));
-            Dashed(p, Gold, 2.5f, section);
-        }
-        if (s.Occupied == map.Rack)
-        {
-            var c = Project(s.Position);
-            var d = new Vector2(s.Heading.x, -s.Heading.y);
-            var side = new Vector2(-d.y, d.x);
-            Stroke(p, new Color(1, .84f, .48f, .32f), 0, c, c + d * 45 + side * 32, c + d * 45 - side * 32);
-            Stroke(p, Cream, 0, c + d * 12, c - d * 8 + side * 8, c - d * 5, c - d * 8 - side * 8);
-        }
-        // A backing disc must never obscure the symbol on a close neighbour.
-        float size = Mathf.Clamp(scale * .6f, 4.6f, 8);
-        foreach (var tree in map.Crowns)
-            if (!string.IsNullOrEmpty(tree.Mark)) Disc(p, Project(tree.Point), size + 3, Ink);
-        foreach (var tree in map.Crowns)
-            if (!string.IsNullOrEmpty(tree.Mark)) Symbol(p, Project(tree.Point), tree.Mark, size);
-    }
-
     // One colour of the guide's ring key: a plain unbroken ring with a soft rim, so the panel shows the
     // colour itself. Gaps or a dark outline at this size read as a crosshair.
     internal static void Swatch(Painter2D p, Vector2 c, float r, Color colour)
@@ -143,23 +100,6 @@ internal static class RackInk
             p.strokeColor = new Color(colour.r, colour.g, colour.b, colour.a * alpha);
             p.Stroke();
         }
-    }
-
-    // Where the guide's section lies on the map drawn in area, in panel units, or null when there is
-    // none or the map shows another rack. World z runs up the map, so a low z is low on screen.
-    internal static Rect? SectionOnMap(Rect area, RackHudState s)
-    {
-        var map = s.Map;
-        if (map == null || !s.Guide.HasSection || map.Rack != s.Occupied) return null;
-        float scale = Scale(area, map.Bounds);
-        if (scale <= 0) return null;
-        var clipped = Rect.MinMaxRect(Mathf.Max(s.Guide.Section.xMin, map.Bounds.xMin), Mathf.Max(s.Guide.Section.yMin, map.Bounds.yMin),
-            Mathf.Min(s.Guide.Section.xMax, map.Bounds.xMax), Mathf.Min(s.Guide.Section.yMax, map.Bounds.yMax));
-        if (clipped.width <= 0 || clipped.height <= 0) return null;
-        Vector2 Project(Vector2 point) => area.center + Vector2.Scale(point - map.Bounds.center, new Vector2(scale, -scale));
-        var a = Project(clipped.min);
-        var b = Project(clipped.max);
-        return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
     }
 
     internal static void Dashed(Painter2D p, Color colour, float width, Rect box, float dash = 7, float gap = 5)
@@ -175,39 +115,6 @@ internal static class RackInk
             for (float t = 0; t < length; t += dash + gap)
                 Stroke(p, colour, width, from + step * t, from + step * Mathf.Min(length, t + dash));
         }
-    }
-
-    // Spruce has radiating points, oak a lobed edge and beech a rounded canopy.
-    internal static void Crown(Painter2D p, Vector2 c, float radius, string species)
-    {
-        bool spruce = species == "sitka-spruce";
-        bool oak = species == "sessile-oak";
-        Color shade = spruce ? new Color32(39, 88, 75, 255) :
-            oak ? new Color32(96, 123, 58, 255) : new Color32(151, 110, 53, 255);
-        Color light = spruce ? new Color32(106, 163, 128, 255) :
-            oak ? new Color32(178, 191, 94, 255) : new Color32(218, 172, 92, 255);
-        void Layer(Vector2 centre, float r, Color colour)
-        {
-            if (!spruce && !oak) { Disc(p, centre, r, colour); return; }
-            int lobes = spruce ? 9 : 6;
-            Vector2 Point(int i, float length)
-            {
-                float a = i * Mathf.PI / lobes;
-                return centre + new Vector2(Mathf.Sin(a), -Mathf.Cos(a)) * length;
-            }
-            p.BeginPath();
-            p.MoveTo(Point(0, r * .68f));
-            for (int i = 1; i < lobes * 2; i += 2)
-            {
-                if (oak) p.QuadraticCurveTo(Point(i, r * 1.36f), Point(i + 1, r * .68f));
-                else { p.LineTo(Point(i, r)); p.LineTo(Point(i + 1, r * .68f)); }
-            }
-            p.ClosePath();
-            p.fillColor = colour;
-            p.Fill();
-        }
-        Layer(c, radius, shade);
-        Layer(c - new Vector2(.13f, .16f) * radius, radius * .76f, light);
     }
 
     // A crown for the tablet's stand map, after the 2.5D overhead's dark, layered canopy: three
