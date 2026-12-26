@@ -7,7 +7,8 @@ namespace SitkaP1.Core.Tests;
 
 /// <summary>
 /// Parity, edge-case, refusal, and caching tests for Lane 2 core engine performance work (Z1-1..Z1-4):
-/// - Z1-1: calm-year storm skip (single occurrence draw, opening decay, refusals in calm years, zero double-draw in storm years)
+/// - Z1-1: calm-year storm skip (single occurrence draw, opening decay, resolved year, zero double-draw in storm years);
+///   refusals and damaged trees are in PerfCoreDamagedTreeTests
 /// - Z1-2: CompetitionSpatialGrid parity against brute force (7.9999/8.0000/8.0001 m axis/diagonal/negative/large/non-finite/dup/dead)
 /// - Z1-3: CanopyLightGrid + Cover BFS parity against brute force (2.5 m / 5.0 m, GroundOf contributors & cell cover)
 /// - Z1-4: MultiAreaContinuation wind exposure cache hits, invalidations (Execute, Advance, Restore, new session, undo, refusals, rollbacks)
@@ -15,14 +16,14 @@ namespace SitkaP1.Core.Tests;
 /// </summary>
 internal static class PerfCoreEngineTests
 {
-    private static readonly FieldInfo RootField =
+    internal static readonly FieldInfo RootField =
         typeof(MultiAreaContinuation).GetField("root", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
     private static MultiAreaFence Fence(MultiAreaSessionView v) => new(v.SessionId, v.Source, v.PlanStateRevision);
-    private static MultiAreaFence Fence(MultiAreaContinuation s) => Fence(s.ReadView());
+    internal static MultiAreaFence Fence(MultiAreaContinuation s) => Fence(s.ReadView());
 
     // Independent brute-force competition oracle (exact float32 formula and order).
-    private static (float Ci, int Neighbours) BruteCompetition(AnnualTree target, AnnualTree[] trees)
+    internal static (float Ci, int Neighbours) BruteCompetition(AnnualTree target, AnnualTree[] trees)
     {
         float ci = 0f;
         int neighbours = 0;
@@ -42,7 +43,7 @@ internal static class PerfCoreEngineTests
     }
 
     // Independent brute-force light kernel oracle (exact float32 formula and order).
-    private static (float Light, int CrossBorder, List<string> Contributors) BruteLightAt(
+    internal static (float Light, int CrossBorder, List<string> Contributors) BruteLightAt(
         float x, float z, IReadOnlyList<AnnualTree> living, IReadOnlyDictionary<string, string>? owner, string? areaId)
     {
         float gap = 1f;
@@ -72,7 +73,7 @@ internal static class PerfCoreEngineTests
     private static AnnualTree TTree(string id, float x, float z, float dbh = 22f, float h = 16f, float r = 2.4f, bool dead = false) =>
         new(id, x, z, 30, dbh, h, r, dead ? new AnnualDeath(id, 1, "self-thinning", "hazard") : null);
 
-    private static ForestMakerRecipe StormRecipe(int racks, int widthM, int lengthM, int seed,
+    internal static ForestMakerRecipe StormRecipe(int racks, int widthM, int lengthM, int seed,
         ForestMakerSpeciesMix mix = ForestMakerSpeciesMix.SitkaPlusEdgeBroadleaves, int stemsPerHa = 1400) =>
         ForestMakerPresets.ByPresetId(ForestMakerPresets.PrimaryPresetId) with
         {
@@ -175,7 +176,7 @@ internal static class PerfCoreEngineTests
             T.Eq(0, brokenGrid.Competition(pair79[0], ref scratch).Neighbours, "7.9 m cell size misses 8.0 m pair (proves test sensitivity)");
         });
 
-        T.Add("perf-core Z1-1: calm-year skip preserves single draw, opening decay, storm-year single occurrence draw, and calm-year refusals", () =>
+        T.Add("perf-core Z1-1: calm-year skip preserves single draw, exact opening decay, the resolved year every year, and storm-year single occurrence draw", () =>
         {
             // Seed 311 has storm years at year 1 and year 4, calm years at year 2 and year 3 (from JayWindstormsPart2Tests).
             var recipe = StormRecipe(racks: 2, widthM: 40, lengthM: 40, seed: 311, stemsPerHa: 900) with
@@ -184,6 +185,8 @@ internal static class PerfCoreEngineTests
             };
             var (_, session) = ForestMakerGenerator.CreateSession(recipe, MultiAreaModelSelection.Phase2WithEconomy);
 
+            var expectedOpenings = new Dictionary<WindOpeningCell, float>();
+            float decay = MathF.Pow(0.5f, 1f / 3f); // three-year half-life, stated here independently of the engine
             for (int yr = 1; yr <= 4; yr++)
             {
                 var draws = new List<string>();
@@ -209,98 +212,26 @@ internal static class PerfCoreEngineTests
                     }
                 }
                 finally { NaturalProcessRandom.DrawLog = null; }
-            }
 
-            // Verify calm-year opening decay occurred on years 2 and 3.
-            var rootAfter4 = (MultiAreaRoot)RootField.GetValue(session)!;
-            T.Eq(4, rootAfter4.JayWindstorms!.LastResolvedStormYear, "LastResolvedStormYear updated on calm and storm years");
-
-            // Calm-year refusals (year 2 is calm for seed 311): test that WindstormStep.Run still refuses
-            // bad year, already-resolved year, invalid tree height/DBH, duplicate TreeId, bad grid, with ZERO draws.
-            void AssertCalmRefusal(string label, string expectedCode, Func<MultiAreaRoot, MultiAreaRoot> mutate, int? overrideYear = null)
-            {
-                var (_, s) = ForestMakerGenerator.CreateSession(recipe, MultiAreaModelSelection.Phase2WithEconomy);
-                s.Advance(Fence(s), false); // year 1 (storm); next year is year 2 (calm!)
-                var baseRoot = (MultiAreaRoot)RootField.GetValue(s)!;
-                var mutated = mutate(baseRoot);
-                if (overrideYear is int y) mutated = mutated with { EcologicalYear = y };
-                var specs = s.ReadView().Areas.Select(a => new AnnualAreaSpec(a.AreaId, a.SimulationSeed, a.AreaHa)).ToArray();
-                var view = s.ReadView();
-                Stage5AreaInput[] BuildInputs(IReadOnlyList<IReadOnlyList<AnnualTree>> rosters) =>
-                    view.Areas.Select((a, i) => new Stage5AreaInput(a.AreaId, a.SimulationSeed, a.Polygon, a.AreaHa, rosters[i])).ToArray();
-                var progress = new YearInProgress(mutated, false, s.SelectedCrownModel, Stage4Options.Default,
-                    specs, BuildInputs, null, s.ReadSiteMoisture(), s.WoodlandSeed, s.SenescenceModel, null);
-
-                var draws = new List<string>();
-                NaturalProcessRandom.DrawLog = draws;
-                try
+                // After EVERY advance, calm or not: the resolved year, and the whole opening map cell by cell.
+                var storm = ((MultiAreaRoot)RootField.GetValue(session)!).JayWindstorms!;
+                T.Eq(yr, storm.LastResolvedStormYear, $"year {yr}: LastResolvedStormYear");
+                if (yr == 1)
                 {
-                    T.Refuses(expectedCode, () => WindstormStep.Instance.Run(progress));
-                    T.Eq(0, draws.Count, label + ": zero RNG draws on refusal");
+                    T.True(storm.RecentOpenings.Count > 0, "year 1: the storm left recent openings, so the calm years have something to decay");
+                    foreach (var (cell, value) in storm.RecentOpenings) expectedOpenings[cell] = value;
                 }
-                finally { NaturalProcessRandom.DrawLog = null; }
-            }
-
-            AssertCalmRefusal("already-resolved year", nameof(NaturalProcessRefusalCode.StormYearAlreadyResolved),
-                r => r with { JayWindstorms = r.JayWindstorms! with { LastResolvedStormYear = 2 } });
-            AssertCalmRefusal("invalid year <= 0", nameof(NaturalProcessRefusalCode.InvalidYear),
-                r => r with { JayWindstorms = r.JayWindstorms! with { LastResolvedStormYear = null } }, overrideYear: -1);
-            AssertCalmRefusal("invalid tree height <= 0", nameof(NaturalProcessRefusalCode.InvalidTreeInput),
-                r =>
+                else if (yr is 2 or 3)
                 {
-                    var a0 = r.Areas[0];
-                    var trees = a0.State.Trees.ToArray();
-                    int idx = Array.FindIndex(trees, t => t.IsLiving);
-                    trees[idx] = trees[idx] with { HeightM = 0f };
-                    var nextAreas = r.Areas.ToArray();
-                    nextAreas[0] = a0 with { State = a0.State with { Trees = Array.AsReadOnly(trees) } };
-                    return r with { Areas = Array.AsReadOnly(nextAreas) };
-                });
-            AssertCalmRefusal("invalid tree DBH <= 0", nameof(NaturalProcessRefusalCode.InvalidTreeInput),
-                r =>
-                {
-                    var a0 = r.Areas[0];
-                    var trees = a0.State.Trees.ToArray();
-                    int idx = Array.FindIndex(trees, t => t.IsLiving);
-                    trees[idx] = trees[idx] with { DbhCm = -1f };
-                    var nextAreas = r.Areas.ToArray();
-                    nextAreas[0] = a0 with { State = a0.State with { Trees = Array.AsReadOnly(trees) } };
-                    return r with { Areas = Array.AsReadOnly(nextAreas) };
-                });
-            AssertCalmRefusal("duplicate tree ID", "CanopyTreeIdNotUnique",
-                r =>
-                {
-                    var a0 = r.Areas[0];
-                    var trees = a0.State.Trees.ToArray();
-                    trees[1] = trees[1] with { TreeId = trees[0].TreeId };
-                    var nextAreas = r.Areas.ToArray();
-                    nextAreas[0] = a0 with { State = a0.State with { Trees = Array.AsReadOnly(trees) } };
-                    return r with { Areas = Array.AsReadOnly(nextAreas) };
-                });
-            AssertCalmRefusal("non-finite tree height refuses", nameof(NaturalProcessRefusalCode.InvalidTreeInput),
-                r =>
-                {
-                    var a0 = r.Areas[0];
-                    var trees = a0.State.Trees.ToArray();
-                    int idx = Array.FindIndex(trees, t => t.IsLiving);
-                    trees[idx] = trees[idx] with { HeightM = float.NaN };
-                    var nextAreas = r.Areas.ToArray();
-                    nextAreas[0] = a0 with { State = a0.State with { Trees = Array.AsReadOnly(trees) } };
-                    return r with { Areas = Array.AsReadOnly(nextAreas) };
-                });
-            AssertCalmRefusal("non-finite recent opening falls back and refuses", nameof(NaturalProcessRefusalCode.InvalidTreeInput),
-                r =>
-                {
-                    var liveTree = r.Areas[0].State.Trees.First(t => t.IsLiving);
-                    var cell = WindstormStep.CellAt(liveTree.XM, liveTree.ZM, r.Stage5!.Options.GridCellM);
-                    var badOpenings = new Dictionary<WindOpeningCell, float>(r.JayWindstorms!.RecentOpenings)
+                    foreach (var cell in expectedOpenings.Keys.ToArray()) expectedOpenings[cell] *= decay;
+                    T.Eq(expectedOpenings.Count, storm.RecentOpenings.Count, $"year {yr}: no opening appears or disappears");
+                    foreach (var (cell, value) in expectedOpenings)
                     {
-                        [cell] = float.PositiveInfinity,
-                    };
-                    return r with { JayWindstorms = r.JayWindstorms! with { RecentOpenings = badOpenings } };
-                });
-            AssertCalmRefusal("unsupported grid size", "CanopyGridUnsupported",
-                r => r with { Stage5 = r.Stage5! with { Options = r.Stage5.Options with { GridCellM = 3.0 } } });
+                        T.True(storm.RecentOpenings.TryGetValue(cell, out float actual), $"year {yr}: opening {cell} is kept");
+                        T.Eq(F32.Bits(value), F32.Bits(actual), $"year {yr}: decayed bits of opening {cell}");
+                    }
+                }
+            }
 
             // Verify public StormAdapter.Resolve contract & DrawCount stay intact in both calm and storm years.
             var sampleTrees = new[] { new StormTreeInput("T1", "A", "0,0", 20f, 30f, 20f, 0.4f, 0f) };

@@ -515,6 +515,7 @@ HabitatCandidateSelectionTests.Register();
 HabitatCandidateBarTests.Register();
 PerfP1Tests.Register();
 PerfCoreEngineTests.Register();
+PerfCoreDamagedTreeTests.Register();
 int result = args is ["--habitat-bar-report", ..] ? HabitatCandidateBarReport.Run(args.Length > 1 ? args[1] : null) :
     args is ["--perf-p1"] ? T.RunAll(name => name.StartsWith("perf-p1", StringComparison.Ordinal)) :
     args is ["--perf-core"] ? T.RunAll(name => name.StartsWith("perf-core", StringComparison.Ordinal)) :

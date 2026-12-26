@@ -3,9 +3,10 @@ namespace SitkaP1.Core;
 /// <summary>
 /// Uniform-cell spatial index for 8 m Hegyi competition queries.
 /// Uses a cell size strictly greater than 8.0 m (default 8.1 m) so every pair whose float32 distance
-/// rounds to &lt;= 8.0 m lies in the 3x3 cell neighbourhood, restores original tree array order before
-/// float32 accumulation, and keeps non-finite or very large coordinates in an overflow fallback list
-/// so results are bit-identical to the brute-force scan in <see cref="AnnualRules.Competition"/>.
+/// rounds to &lt;= 8.0 m lies in the 3x3 cell neighbourhood, and restores original tree array order before
+/// float32 accumulation. A tree at a non-finite or very distant position is a candidate for every query, and a
+/// woodland too spread out for the grid is scanned whole, so results are bit-identical to the brute-force scan in
+/// <see cref="AnnualRules.Competition"/>.
 /// </summary>
 internal sealed class CompetitionSpatialGrid
 {
@@ -13,12 +14,11 @@ internal sealed class CompetitionSpatialGrid
     // place a pair with distance <= 8.0f two cells apart.
     internal const double DefaultCellSizeM = 8.1;
 
-    // Coordinates above this bound (or non-finite) use the overflow list / brute-force fallback so
-    // Math.Floor(coord / cellSize) can never overflow int32 or lose double integer precision.
-    private const double MaxGridCoordM = 1e9;
+    // Far beyond any real woodland; at any cell size above 1 mm the cell index and its neighbours fit an int.
+    private const float MaxGridCoordM = 1_000_000f;
 
-    // Stands up to ~2 km x 2 km at 8.1 m cells use a flat CSR array with zero dictionary overhead.
-    private const long MaxDenseCells = 65_536;
+    // A woodland of about 2 km x 2 km at 8.1 m cells.
+    private const long MaxCells = 65_536;
 
     private static readonly float CutoffM = SpeciesProfile.Sitka.HegyiCutoffM;
     private static readonly float DistanceFloorM = SpeciesProfile.Sitka.HegyiDistanceFloorM;
@@ -29,237 +29,81 @@ internal sealed class CompetitionSpatialGrid
     private readonly int minCz;
     private readonly int cols;
     private readonly int rows;
-    private readonly int[]? denseCellStart;
-    private readonly Dictionary<(int Cx, int Cz), (int Start, int Count)>? sparseCells;
-    private readonly int[] sortedIndices;
-    private readonly int[] overflowIndices;
+    private readonly int[] cellStart;      // empty when no tree is in the grid
+    private readonly int[] cellIndices;    // tree indices by cell, ascending within each cell
+    private readonly int[] alwaysIndices;  // ascending; candidates of every query
     private readonly int indexedCount;
 
+    /// <summary>Indexes the living trees of <paramref name="trees"/> by their array position.</summary>
     internal CompetitionSpatialGrid(AnnualTree[] trees, double cellSizeM = DefaultCellSizeM)
+        : this(LivingIndices(trees), i => trees[i].XM, i => trees[i].ZM, cellSizeM)
     {
-        ArgumentNullException.ThrowIfNull(trees);
-        if (!double.IsFinite(cellSizeM) || cellSizeM <= 0.0)
-            throw new ArgumentOutOfRangeException(nameof(cellSizeM));
-
         this.trees = trees;
-        this.cellSizeM = cellSizeM;
-
-        int n = trees.Length;
-        if (n == 0)
-        {
-            sortedIndices = Array.Empty<int>();
-            overflowIndices = Array.Empty<int>();
-            return;
-        }
-
-        // First pass: classify living trees into in-bounds vs overflow and find cell extents.
-        int inBounds = 0;
-        int minX = int.MaxValue, maxX = int.MinValue;
-        int minZ = int.MaxValue, maxZ = int.MinValue;
-        List<int>? overflow = null;
-
-        for (int i = 0; i < n; i++)
-        {
-            var tree = trees[i];
-            if (!tree.IsLiving) continue;
-            indexedCount++;
-            if (!IsGridSafe(tree.XM, tree.ZM))
-            {
-                (overflow ??= new List<int>()).Add(i);
-                continue;
-            }
-            int cx = CellOf(tree.XM, cellSizeM);
-            int cz = CellOf(tree.ZM, cellSizeM);
-            if (cx < minX) minX = cx;
-            if (cx > maxX) maxX = cx;
-            if (cz < minZ) minZ = cz;
-            if (cz > maxZ) maxZ = cz;
-            inBounds++;
-        }
-
-        overflowIndices = overflow is null ? Array.Empty<int>() : overflow.ToArray();
-        if (inBounds == 0)
-        {
-            sortedIndices = Array.Empty<int>();
-            return;
-        }
-
-        long spanX = (long)maxX - minX + 1;
-        long spanZ = (long)maxZ - minZ + 1;
-        sortedIndices = new int[inBounds];
-
-        if (spanX <= MaxDenseCells && spanZ <= MaxDenseCells && spanX * spanZ <= MaxDenseCells)
-        {
-            minCx = minX;
-            minCz = minZ;
-            cols = (int)spanX;
-            rows = (int)spanZ;
-            int totalCells = cols * rows;
-            var starts = new int[totalCells + 1];
-
-            for (int i = 0; i < n; i++)
-            {
-                var tree = trees[i];
-                if (!tree.IsLiving || !IsGridSafe(tree.XM, tree.ZM)) continue;
-                int cell = (CellOf(tree.ZM, cellSizeM) - minCz) * cols + (CellOf(tree.XM, cellSizeM) - minCx);
-                starts[cell + 1]++;
-            }
-            for (int c = 0; c < totalCells; c++) starts[c + 1] += starts[c];
-
-            var cursor = (int[])starts.Clone();
-            for (int i = 0; i < n; i++)
-            {
-                var tree = trees[i];
-                if (!tree.IsLiving || !IsGridSafe(tree.XM, tree.ZM)) continue;
-                int cell = (CellOf(tree.ZM, cellSizeM) - minCz) * cols + (CellOf(tree.XM, cellSizeM) - minCx);
-                sortedIndices[cursor[cell]++] = i;
-            }
-            denseCellStart = starts;
-        }
-        else
-        {
-            var counts = new Dictionary<(int Cx, int Cz), int>();
-            for (int i = 0; i < n; i++)
-            {
-                var tree = trees[i];
-                if (!tree.IsLiving || !IsGridSafe(tree.XM, tree.ZM)) continue;
-                var key = (CellOf(tree.XM, cellSizeM), CellOf(tree.ZM, cellSizeM));
-                counts[key] = counts.GetValueOrDefault(key) + 1;
-            }
-            var cells = new Dictionary<(int Cx, int Cz), (int Start, int Count)>(counts.Count);
-            var writePos = new Dictionary<(int Cx, int Cz), int>(counts.Count);
-            int offset = 0;
-            foreach (var (key, count) in counts)
-            {
-                cells[key] = (offset, count);
-                writePos[key] = offset;
-                offset += count;
-            }
-            for (int i = 0; i < n; i++)
-            {
-                var tree = trees[i];
-                if (!tree.IsLiving || !IsGridSafe(tree.XM, tree.ZM)) continue;
-                var key = (CellOf(tree.XM, cellSizeM), CellOf(tree.ZM, cellSizeM));
-                int pos = writePos[key];
-                sortedIndices[pos] = i;
-                writePos[key] = pos + 1;
-            }
-            sparseCells = cells;
-        }
     }
 
-    private CompetitionSpatialGrid(IReadOnlyList<int> sourceIndices, float[] xs, float[] zs, double cellSizeM)
+    private CompetitionSpatialGrid(IReadOnlyList<int> indices, Func<int, float> xOf, Func<int, float> zOf, double cellSizeM)
     {
+        if (!double.IsFinite(cellSizeM) || cellSizeM < 0.001)
+            throw new ArgumentOutOfRangeException(nameof(cellSizeM));
         this.cellSizeM = cellSizeM;
-        int n = sourceIndices.Count;
-        if (n == 0)
-        {
-            sortedIndices = Array.Empty<int>();
-            overflowIndices = Array.Empty<int>();
-            return;
-        }
+        indexedCount = indices.Count;
 
-        int inBounds = 0;
+        var inGrid = new List<(int Index, int Cx, int Cz)>(indices.Count);
+        var always = new List<int>();
         int minX = int.MaxValue, maxX = int.MinValue;
         int minZ = int.MaxValue, maxZ = int.MinValue;
-        List<int>? overflow = null;
-
-        for (int k = 0; k < n; k++)
+        foreach (int index in indices)
         {
-            int idx = sourceIndices[k];
-            indexedCount++;
-            float x = xs[idx], z = zs[idx];
+            float x = xOf(index), z = zOf(index);
             if (!IsGridSafe(x, z))
             {
-                (overflow ??= new List<int>()).Add(idx);
+                always.Add(index);
                 continue;
             }
-            int cx = CellOf(x, cellSizeM);
-            int cz = CellOf(z, cellSizeM);
-            if (cx < minX) minX = cx;
-            if (cx > maxX) maxX = cx;
-            if (cz < minZ) minZ = cz;
-            if (cz > maxZ) maxZ = cz;
-            inBounds++;
-        }
-
-        overflowIndices = overflow is null ? Array.Empty<int>() : overflow.ToArray();
-        if (inBounds == 0)
-        {
-            sortedIndices = Array.Empty<int>();
-            return;
+            int cx = CellOf(x, cellSizeM), cz = CellOf(z, cellSizeM);
+            minX = Math.Min(minX, cx);
+            maxX = Math.Max(maxX, cx);
+            minZ = Math.Min(minZ, cz);
+            maxZ = Math.Max(maxZ, cz);
+            inGrid.Add((index, cx, cz));
         }
 
         long spanX = (long)maxX - minX + 1;
         long spanZ = (long)maxZ - minZ + 1;
-        sortedIndices = new int[inBounds];
-
-        if (spanX <= MaxDenseCells && spanZ <= MaxDenseCells && spanX * spanZ <= MaxDenseCells)
+        if (inGrid.Count == 0 || spanX > MaxCells || spanZ > MaxCells || spanX * spanZ > MaxCells)
         {
-            minCx = minX;
-            minCz = minZ;
-            cols = (int)spanX;
-            rows = (int)spanZ;
-            int totalCells = cols * rows;
-            var starts = new int[totalCells + 1];
-
-            for (int k = 0; k < n; k++)
-            {
-                int idx = sourceIndices[k];
-                float x = xs[idx], z = zs[idx];
-                if (!IsGridSafe(x, z)) continue;
-                int cell = (CellOf(z, cellSizeM) - minCz) * cols + (CellOf(x, cellSizeM) - minCx);
-                starts[cell + 1]++;
-            }
-            for (int c = 0; c < totalCells; c++) starts[c + 1] += starts[c];
-
-            var cursor = (int[])starts.Clone();
-            for (int k = 0; k < n; k++)
-            {
-                int idx = sourceIndices[k];
-                float x = xs[idx], z = zs[idx];
-                if (!IsGridSafe(x, z)) continue;
-                int cell = (CellOf(z, cellSizeM) - minCz) * cols + (CellOf(x, cellSizeM) - minCx);
-                sortedIndices[cursor[cell]++] = idx;
-            }
-            denseCellStart = starts;
+            cellStart = Array.Empty<int>();
+            cellIndices = Array.Empty<int>();
+            alwaysIndices = indices.ToArray();
+            return;
         }
-        else
-        {
-            var counts = new Dictionary<(int Cx, int Cz), int>();
-            for (int k = 0; k < n; k++)
-            {
-                int idx = sourceIndices[k];
-                float x = xs[idx], z = zs[idx];
-                if (!IsGridSafe(x, z)) continue;
-                var key = (CellOf(x, cellSizeM), CellOf(z, cellSizeM));
-                counts[key] = counts.GetValueOrDefault(key) + 1;
-            }
-            var cells = new Dictionary<(int Cx, int Cz), (int Start, int Count)>(counts.Count);
-            var writePos = new Dictionary<(int Cx, int Cz), int>(counts.Count);
-            int offset = 0;
-            foreach (var (key, count) in counts)
-            {
-                cells[key] = (offset, count);
-                writePos[key] = offset;
-                offset += count;
-            }
-            for (int k = 0; k < n; k++)
-            {
-                int idx = sourceIndices[k];
-                float x = xs[idx], z = zs[idx];
-                if (!IsGridSafe(x, z)) continue;
-                var key = (CellOf(x, cellSizeM), CellOf(z, cellSizeM));
-                int pos = writePos[key];
-                sortedIndices[pos] = idx;
-                writePos[key] = pos + 1;
-            }
-            sparseCells = cells;
-        }
+
+        alwaysIndices = always.ToArray();
+        minCx = minX;
+        minCz = minZ;
+        cols = (int)spanX;
+        rows = (int)spanZ;
+        cellStart = new int[cols * rows + 1];
+        foreach (var (_, cx, cz) in inGrid) cellStart[(cz - minCz) * cols + (cx - minCx) + 1]++;
+        for (int c = 0; c < cols * rows; c++) cellStart[c + 1] += cellStart[c];
+
+        cellIndices = new int[inGrid.Count];
+        var cursor = (int[])cellStart.Clone();
+        foreach (var (index, cx, cz) in inGrid) cellIndices[cursor[(cz - minCz) * cols + (cx - minCx)]++] = index;
     }
 
+    private static int[] LivingIndices(AnnualTree[] trees)
+    {
+        ArgumentNullException.ThrowIfNull(trees);
+        var living = new List<int>(trees.Length);
+        for (int i = 0; i < trees.Length; i++)
+            if (trees[i].IsLiving) living.Add(i);
+        return living.ToArray();
+    }
+
+    /// <summary>Indexes the given positions (ascending) of parallel coordinate arrays.</summary>
     internal static CompetitionSpatialGrid FromPositions(IReadOnlyList<int> sourceIndices, float[] xs, float[] zs,
-        double cellSizeM = DefaultCellSizeM) => new(sourceIndices, xs, zs, cellSizeM);
+        double cellSizeM = DefaultCellSizeM) => new(sourceIndices, i => xs[i], i => zs[i], cellSizeM);
 
     internal int LivingCount => indexedCount;
 
@@ -329,7 +173,8 @@ internal sealed class CompetitionSpatialGrid
             if (distance > CutoffM) continue;
             ci += (tree.DbhCm / targetDbh) / MathF.Max(DistanceFloorM, distance);
             neighbours++;
-            if (owner[tree.TreeId] != targetOwner) crossBorder++;
+            // The original cross-border test, stated its own way round: a NaN distance is a neighbour but not cross-border.
+            if (distance <= CutoffM && owner[tree.TreeId] != targetOwner) crossBorder++;
         }
         return (ci, neighbours, crossBorder);
     }
@@ -404,7 +249,7 @@ internal sealed class CompetitionSpatialGrid
         int cz = CellOf(zM, cellSizeM);
         int count = 0;
 
-        if (denseCellStart is not null)
+        if (cellStart.Length > 0)
         {
             int r0 = Math.Max(0, cz - minCz - 1);
             int r1 = Math.Min(rows - 1, cz - minCz + 1);
@@ -412,39 +257,23 @@ internal sealed class CompetitionSpatialGrid
             int c1 = Math.Min(cols - 1, cx - minCx + 1);
             for (int r = r0; r <= r1; r++)
             {
-                int rowBase = r * cols;
                 for (int c = c0; c <= c1; c++)
                 {
-                    int cell = rowBase + c;
-                    int start = denseCellStart[cell];
-                    int end = denseCellStart[cell + 1];
-                    int len = end - start;
+                    int start = cellStart[r * cols + c];
+                    int len = cellStart[r * cols + c + 1] - start;
                     if (len == 0) continue;
                     EnsureCapacity(ref scratch, count + len);
-                    Array.Copy(sortedIndices, start, scratch, count, len);
+                    Array.Copy(cellIndices, start, scratch, count, len);
                     count += len;
                 }
             }
         }
-        else if (sparseCells is not null)
-        {
-            for (int dz = -1; dz <= 1; dz++)
-            {
-                for (int dx = -1; dx <= 1; dx++)
-                {
-                    if (!sparseCells.TryGetValue((cx + dx, cz + dz), out var slice)) continue;
-                    EnsureCapacity(ref scratch, count + slice.Count);
-                    Array.Copy(sortedIndices, slice.Start, scratch, count, slice.Count);
-                    count += slice.Count;
-                }
-            }
-        }
 
-        if (overflowIndices.Length > 0)
+        if (alwaysIndices.Length > 0)
         {
-            EnsureCapacity(ref scratch, count + overflowIndices.Length);
-            Array.Copy(overflowIndices, 0, scratch, count, overflowIndices.Length);
-            count += overflowIndices.Length;
+            EnsureCapacity(ref scratch, count + alwaysIndices.Length);
+            Array.Copy(alwaysIndices, 0, scratch, count, alwaysIndices.Length);
+            count += alwaysIndices.Length;
         }
 
         if (count > 1) Array.Sort(scratch, 0, count);
@@ -460,7 +289,7 @@ internal sealed class CompetitionSpatialGrid
     }
 
     private static bool IsGridSafe(float x, float z) =>
-        float.IsFinite(x) && float.IsFinite(z) && Math.Abs(x) <= MaxGridCoordM && Math.Abs(z) <= MaxGridCoordM;
+        MathF.Abs(x) <= MaxGridCoordM && MathF.Abs(z) <= MaxGridCoordM; // false for NaN and infinity
 
     private static int CellOf(float coord, double cellSize) =>
         (int)Math.Floor((double)coord / cellSize);

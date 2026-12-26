@@ -141,6 +141,42 @@ public static class CanopyLightEvaluator
         return Array.AsReadOnly(areas.Select(area => Light(area, woodland, lightGrid, owner, lightCellM)).ToArray());
     }
 
+    /// <summary>
+    /// True when the area IDs, polygons and light lattice alone give <see cref="LightFields"/> no reason to refuse and no two
+    /// areas claim the same light cell. It evaluates no tree, never throws a refusal, and says nothing about the trees.
+    /// </summary>
+    internal static bool HasSoundLattice(IReadOnlyList<CanopyArea> areas, double lightCellM)
+    {
+        if (areas.Count == 0) return false;
+        try
+        {
+            RequireSupportedGrid(lightCellM);
+            areas = ForOrigin(areas);
+            foreach (var area in areas) RequireConvexCounterClockwise(area.Polygon, area.AreaId);
+        }
+        catch (P1Refusal)
+        {
+            return false;
+        }
+        var areaIds = new HashSet<string>(StringComparer.Ordinal);
+        var claimed = new HashSet<(int Column, int Row)>();
+        foreach (var area in areas)
+        {
+            if (!areaIds.Add(area.AreaId)) return false;
+            var (c0, c1, r0, r1) = LatticeBounds(area.Polygon, lightCellM);
+            bool any = false;
+            for (int r = r0; r <= r1; r++)
+            for (int c = c0; c <= c1; c++)
+            {
+                if (!StrictlyInside(area.Polygon, (float)((c + 0.5) * lightCellM), (float)((r + 0.5) * lightCellM))) continue;
+                if (!claimed.Add((c, r))) return false;
+                any = true;
+            }
+            if (!any) return false;
+        }
+        return true;
+    }
+
     public static CanopyLightReport Evaluate(IReadOnlyList<CanopyArea> areas, double lightCellM = DefaultLightCellM,
         CrownModelVersion crownModel = CrownModelVersion.LegacyFrozen)
     {
@@ -390,15 +426,21 @@ public static class CanopyLightEvaluator
         return (covered, sampled);
     }
 
+    // Cells are anchored at the world origin, so neighbouring areas share one cell lattice.
+    private static (int C0, int C1, int R0, int R1) LatticeBounds(IReadOnlyList<CanopyVertex> polygon, double cell)
+    {
+        var (minX, minZ, maxX, maxZ) = Bounds(polygon);
+        return ((int)Math.Floor(minX / cell), (int)Math.Ceiling(maxX / cell) - 1,
+            (int)Math.Floor(minZ / cell), (int)Math.Ceiling(maxZ / cell) - 1);
+    }
+
     private static CanopyLightGrid BuildLightGrid(IReadOnlyList<CanopyArea> areas, AnnualTree[] woodland, double cell)
     {
         int minC = int.MaxValue, maxC = int.MinValue;
         int minR = int.MaxValue, maxR = int.MinValue;
         foreach (var area in areas)
         {
-            var (minX, minZ, maxX, maxZ) = Bounds(area.Polygon);
-            int c0 = (int)Math.Floor(minX / cell), c1 = (int)Math.Ceiling(maxX / cell) - 1;
-            int r0 = (int)Math.Floor(minZ / cell), r1 = (int)Math.Ceiling(maxZ / cell) - 1;
+            var (c0, c1, r0, r1) = LatticeBounds(area.Polygon, cell);
             if (c0 < minC) minC = c0;
             if (c1 > maxC) maxC = c1;
             if (r0 < minR) minR = r0;
@@ -411,10 +453,7 @@ public static class CanopyLightEvaluator
         IReadOnlyDictionary<string, string> owner, double cell)
     {
         var polygon = area.Polygon;
-        var (minX, minZ, maxX, maxZ) = Bounds(polygon);
-        // Cells are anchored at the world origin, so neighbouring areas share one cell lattice.
-        int c0 = (int)Math.Floor(minX / cell), c1 = (int)Math.Ceiling(maxX / cell) - 1;
-        int r0 = (int)Math.Floor(minZ / cell), r1 = (int)Math.Ceiling(maxZ / cell) - 1;
+        var (c0, c1, r0, r1) = LatticeBounds(polygon, cell);
         var cells = new List<CanopyLightCell>();
         double weighted = 0.0, sampled = 0.0;
         float min = 1f, max = 0f;
