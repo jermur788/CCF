@@ -14,24 +14,24 @@ No name or contact details needed. Skip anything you didn’t try.
 
 | How would you rate each part? | Circle one |
 | --- | --- |
-| Ease of finding the next step | 1　2　3　4　5　— |
-| Ease of choosing and marking a tree | 1　2　3　4　5　— |
-| Clarity of what would be cut | 1　2　3　4　5　— |
-| Resemblance to woodland decisions you know | 1　2　3　4　5　— |
+| Ease of finding the next step | 1 · 2 · 3 · 4 · 5 · — |
+| Ease of choosing and marking a tree | 1 · 2 · 3 · 4 · 5 · — |
+| Clarity of what would be cut | 1 · 2 · 3 · 4 · 5 · — |
+| Resemblance to woodland decisions you know | 1 · 2 · 3 · 4 · 5 · — |
 
 ## Tell us about one decision
 
 **Which tree would you keep or cut, and why?** Give its rack or label if you can.
 
-________________________________________________________________________
+..............................................................................................................
 
 **What did you notice from above or at ground level that affected your choice?**
 
-________________________________________________________________________
+..............................................................................................................
 
-**What did the simulator leave out or get wrong about keeping woodland cover?**
+**What did the simulator show or miss about keeping woodland cover?**
 
-________________________________________________________________________
+..............................................................................................................
 
 ## One specific problem, if any
 
@@ -39,7 +39,7 @@ ________________________________________________________________________
 
 **What did you do, and what happened?** ___________________________________
 
-________________________________________________________________________
+..............................................................................................................
 
 **What did you expect?** __________________________________________________
 
