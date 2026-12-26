@@ -199,8 +199,12 @@ await withFreshServer(async ({ url, baseUrl }) => {
       return store.treeLabel(a.trees.find(t => t.isLiving && !a.cropTreeIds.includes(t.treeId) && !a.habitatTreeIds.includes(t.treeId)).treeId);
     });
     await select(label);
+    await page.locator('#add-reference').evaluate(button => button.scrollIntoView({ block: 'center' }));
     await press('#add-reference');
     await warning.waitFor();
+    check(await page.evaluate(() => document.querySelector('#pane-tree').scrollTop === 0 &&
+      document.querySelector('#insp-portrait').getBoundingClientRect().top >= document.querySelector('#pane-tree').getBoundingClientRect().top),
+      'the pending tree and its portrait are back in view after an individual order');
     check(await onScreen(page, '.tutorial-draft-warning', { inside: '#learn-step' }) && /approve and execute.*clear/.test(await warning.innerText()), 'a real pending Fell shows the warning');
     await shot('draft-warning');
     await press('#insp-remove');

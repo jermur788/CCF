@@ -372,6 +372,10 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
     } else {
       hooks.renderAll();
     }
+    // Fell this tree sits below the rivals. Bring the updated status back into view after the order succeeds.
+    if (kind === 'reference' && areaId === state.areaId && result.confirmed.includes(selectedId())) {
+      byId('pane-tree').scrollTop = 0;
+    }
     announce(batchSummary(result));
     // options.keepFocus (Spacebar): focus stays on the map so Tab / Shift+Tab keep cycling; the summary is still announced.
     if (!result.unconfirmed && !opts.keepFocus) {

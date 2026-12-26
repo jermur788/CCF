@@ -5,7 +5,7 @@ Local feature branch from `837a67863`. Publication and integration are with the 
 1. Instructions start open across lessons. The first **Show me how** still performs the card action. **Hide instructions** folds them until reopened or the step changes. Why starts closed. Main read and finish buttons stay in view.
 2. The first half prompts **Overlays → Show Crop Candidates**. In Rack 2, press E and use **Show Habitat Candidates**. The starter offers R2-13 (forked), R2-60 and R2-96 (coarse branching). Players may protect other trees or several. The first completes the card. The walk returns to a protected tree if present. Inspect R2-13 remains conditional on that actual Extend suggestion.
 3. Tab and Shift+Tab skip retained trees with candidates on. The tinted half stays reserved until opened. Once the second half runs out, other unmarked Rack 1 suggestions come back. With both switches off, map Tab reviews Crop Trees. Panel controls use normal Tab. The Overlays shortcut stays.
-4. Species and status sit with the portrait. The five competitor rows precede individual Fell actions and growth history. The Add row stays fixed. Secondary details can still scroll.
+4. Species and status sit with the portrait. The five competitor rows precede individual Fell actions and growth history. The Add row stays fixed. Secondary details can still scroll. After an individual Fell order, the panel returns to the selected tree’s new status.
 5. Checked trees have one named label and a shaped anchor (Crop circle, Fell square, Habitat diamond). Leaders follow the crown, labels avoid neighbouring marks and panels, and regular badges return on Continue.
 6. Step 16 reads pending Work Plan entries. Approval or removal clears the warning. Skip to Review refuses both pending and approved work. A one-year advance offers to stay or explicitly cancel outstanding work with zero cuts. Cutting requires execution. See `MultiAreaTimePacing.cs` and `MultiAreaContinuation.Advance`.
 
@@ -58,7 +58,7 @@ The live Sitka forms used mean crown radius 1.730259 m. In a disposable browser 
 
 The asset packer (`pack-sitka-forms.py`) deliberately multiplies the mean source half-width by 3.42/3.152 for calibration. Measured from the crown mesh bounds along local X and Z before rotation, the scaled half-widths average 92.16% of nominal, or 1.594671 m overall, 2.071335 m for R1-93 and 1.876857 m for R1-99.
 
-Offline sampling at 2.5 cm intervals gave 88.48% cover for solid circular crown envelopes over the whole plot and 97.66% outside the extraction rack. A 5 cm grid agreed within 0.01 percentage points.
+Offline sampling at 2.5 cm intervals gave 88.48% cover for solid circular crown envelopes over the whole plot and 97.66% outside the extraction rack. A 5 cm grid agreed within 0.01 percentage points. Using the mesh half-widths as circular radii instead gives 85.72% and 94.92% on the 2.5 cm grid.
 
 The open middle strip follows the layout. Among stems, crown envelopes overlap heavily. Irregular branching and gaps in the foliage let more ground show than solid discs would. These figures describe simulated envelopes, not measured leaf cover. No clear radius bug was found, so crown scale is unchanged.
 
