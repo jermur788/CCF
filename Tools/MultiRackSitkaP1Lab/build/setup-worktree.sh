@@ -22,13 +22,13 @@ Tools/MultiRackSitkaP1Lab/.p0ref/ if it is missing, and checks the .NET SDK and 
   --dry-run              Report what would happen and write nothing.
   --help, -h             Show this help.
 
-The engine file is only ever copied and checked against its pinned SHA-256. It is never rebuilt,
-and an existing file is never replaced.
+The engine file is only ever copied and checked against its pinned SHA-256, and installed
+read-only. It is never rebuilt, and an existing file is never replaced.
 
 Exit codes (as in 2d-gate.sh):
   0   Ready (with --dry-run: would be ready)
   2   Refused: not a CCF worktree, or .p0ref is a link or not a folder
-  3   Prerequisite missing or wrong: engine file, global.json, .NET SDK or Node
+  3   Prerequisite missing or wrong: engine file, global.json, .NET SDK (8.0.133 to 8.0.139) or Node
   64  Usage error
 USAGE
 }
@@ -53,7 +53,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 # ---- 1. Worktree -------------------------------------------------------------------------------------------------------
-p1_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+p1_root="$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 prefix="$(git -C "$p1_root" rev-parse --show-prefix 2>/dev/null)" || refuse "not inside a Git worktree"
 [[ "$prefix" == "Tools/MultiRackSitkaP1Lab/" ]] ||
   refuse "this script is not in the Tools/MultiRackSitkaP1Lab/build folder of a CCF worktree"
@@ -82,6 +82,8 @@ p0ref="$p1_root/.p0ref"
 
 sha_of() { sha256sum < "$1" | cut -c1-64; }
 is_pinned_dll() { [[ -f "$1" && ! -L "$1" && -r "$1" ]] && [[ "$(sha_of "$1")" == "$DLL_SHA256" ]]; }
+# Reads the permission letters, because for root every file counts as writable.
+is_read_only() { local mode; mode="$(stat -c %A -- "$1")" && [[ "$mode" != *w* ]]; }
 
 # 2d-gate.sh accepts a seed folder only with a matching checksum file and provenance beside the DLL.
 has_valid_companions() {
@@ -106,7 +108,7 @@ find_source() {
       continue
     fi
     [[ -n "$source_dll" ]] || source_dll="$candidate"
-    if has_valid_companions "$(dirname "$candidate")"; then source_dll="$candidate"; return; fi
+    if has_valid_companions "$(dirname -- "$candidate")"; then source_dll="$candidate"; return; fi
   done < <(git -C "$repo_root" worktree list --porcelain)
 }
 
@@ -122,8 +124,8 @@ trap 'exit 143' TERM
 
 # Copies into a private folder first, so a failed or interrupted copy never leaves an unchecked DLL in place.
 install_p0ref() {
-  local source_dir names=() name from
-  source_dir="$(dirname "$source_dll")"
+  local source_dir names=() installed=() name from
+  source_dir="$(dirname -- "$source_dll")"
   if has_valid_companions "$source_dir"; then
     for name in "$DLL.sha256" provenance.txt; do
       if [[ -e "$p0ref/$name" || -L "$p0ref/$name" ]]; then
@@ -153,11 +155,25 @@ install_p0ref() {
     problem "the copied $DLL does not match the pinned SHA-256; nothing was installed"
     return
   fi
-  for name in "${names[@]}"; do mv -T -- "$staging/$name" "$p0ref/$name"; done
-  if is_pinned_dll "$p0ref/$DLL"; then
-    echo "P0 ref:   installed ${names[*]} from $source_dir; SHA-256 verified"
+  chmod a-w -- "$staging/$DLL" || true
+  if ! is_read_only "$staging/$DLL"; then
+    problem "the copied $DLL could not be made read-only; nothing was installed"
+    return
+  fi
+  # A hard link never replaces a file, not even one that another process creates at this moment.
+  for name in "${names[@]}"; do
+    if ln -T -- "$staging/$name" "$p0ref/$name"; then
+      rm -f -- "$staging/$name"
+      installed+=("$name")
+    else
+      problem ".p0ref/$name could not be put in place. If another process has just created it, it was left alone; run this again."
+      return
+    fi
+  done
+  if is_pinned_dll "$p0ref/$DLL" && is_read_only "$p0ref/$DLL"; then
+    echo "P0 ref:   installed ${installed[*]} from $source_dir; SHA-256 verified, $DLL is read-only"
   else
-    problem "the installed .p0ref/$DLL does not match the pinned SHA-256 $DLL_SHA256"
+    problem "the installed .p0ref/$DLL is writable, or does not match the pinned SHA-256 $DLL_SHA256"
   fi
 }
 
@@ -193,14 +209,14 @@ else
 fi
 
 # ---- 3. Tools ----------------------------------------------------------------------------------------------------------
-# global.json pins 8.0.133 with latestPatch, so 8.0.133 to 8.0.199 are valid. `dotnet --version` run beside global.json
-# prints the SDK a build would really use.
+# Only 8.0.133 to 8.0.139 are accepted. global.json alone would also allow later 8.0.1xx patches. `dotnet --version` run
+# beside global.json prints the SDK a build would really use.
 dotnet_found=""
 dotnet_rejected=""
 for candidate in "${DOTNET:-}" "${HOME:-}/.dotnet/dotnet" "$(type -P dotnet || true)"; do
   [[ -n "$candidate" ]] && candidate="$(type -P -- "$candidate")" || continue
   version="$(cd "$p1_root" && DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 "$candidate" --version 2>/dev/null | tr -d '\r')" || version=""
-  if [[ "$version" =~ ^8\.0\.1([0-9][0-9])$ ]] && ((10#${BASH_REMATCH[1]} >= 33)); then
+  if [[ "$version" =~ ^8\.0\.13[3-9]$ ]]; then
     dotnet_found="$candidate"
     break
   fi
@@ -209,7 +225,7 @@ done
 if [[ -n "$dotnet_found" ]]; then
   echo ".NET SDK: $version ($dotnet_found)"
 else
-  problem ".NET SDK 8.0.133 (or a newer 8.0.1xx patch) not found. SDK 10 is not accepted.${dotnet_rejected:+ Tried:$dotnet_rejected}"
+  problem ".NET SDK 8.0.133 to 8.0.139 not found. No other version is accepted.${dotnet_rejected:+ Tried:$dotnet_rejected}"
 fi
 
 # Ask Node itself which platform it is: under WSL, `node` can be a Windows node.exe or a script that starts one.
@@ -229,7 +245,7 @@ fi
 echo
 echo "Recommended for this shell:"
 if [[ -n "$dotnet_found" ]]; then
-  printf '  export DOTNET=%q PATH=%q:"$PATH"\n' "$dotnet_found" "$(dirname "$dotnet_found")"
+  printf '  export DOTNET=%q PATH=%q:"$PATH"\n' "$dotnet_found" "$(dirname -- "$dotnet_found")"
 fi
 echo "  export NODE_OPTIONS=--no-warnings CCF_ANGLE=gl"
 echo "Protected ports, never stop or reuse their listeners: $PROTECTED_PORTS"
