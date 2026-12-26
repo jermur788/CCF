@@ -498,6 +498,7 @@ import { showPane } from './work-plan.js';
     byId('history-drawer-title').focus();
     loadHistoryIndex(null, false);
     loadHistoryTimeline();
+    if (typeof hooks.flushTutorialPanels === 'function') hooks.flushTutorialPanels();
     if (hooks.renderAll) hooks.renderAll();
   }
 

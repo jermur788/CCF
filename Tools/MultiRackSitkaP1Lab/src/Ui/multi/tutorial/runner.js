@@ -2436,8 +2436,21 @@ export function tutorialAfterRender(st) {
     if (welcome) renderMapWelcome(lesson, welcome, marks);
     else renderStepCard(lesson, entry, step, snapshot);
     decorateControls(byId('learn-step'));
-    renderThenNow(lesson, entry);
-    renderMenu();
+    const openPane = state.inspectorCollapsed ? null : byId('side')?.getAttribute('data-pane');
+    if (openPane === 'history' || state.historyOpen) {
+      ui.thenNowDirty = false;
+      ui.thenNowArgs = null;
+      renderThenNow(lesson, entry);
+    } else {
+      ui.thenNowDirty = true;
+      ui.thenNowArgs = [lesson, entry];
+    }
+    if (openPane === 'learn') {
+      ui.menuDirty = false;
+      renderMenu();
+    } else {
+      ui.menuDirty = true;
+    }
   }
   // The "Check my marks" pins stay only while their step is on screen in the woodland they were checked in.
   const keepPins = Boolean(state.markCheck && markCheckDone(lesson, step) && state.markCheck.sessionId === st.view.sessionId);
@@ -2451,6 +2464,22 @@ export function tutorialAfterRender(st) {
   state.tutorialRingWhileSelecting = ring;
   state.tutorialHalo = halo;
   if (mapChanged || lensLimitChanged || pinsCleared || pinsChanged) queueRender();
+}
+
+// Flushes deferred Learn menu / Then & Now renders the moment the Learn pane, History pane, or History drawer opens.
+export function flushTutorialPanels() {
+  if (!progress) return;
+  const openPane = state.inspectorCollapsed ? null : byId('side')?.getAttribute('data-pane');
+  if (openPane === 'learn' && ui.menuDirty) {
+    ui.menuDirty = false;
+    renderMenu();
+  }
+  if ((openPane === 'history' || state.historyOpen) && ui.thenNowDirty && ui.thenNowArgs) {
+    const args = ui.thenNowArgs;
+    ui.thenNowDirty = false;
+    ui.thenNowArgs = null;
+    renderThenNow(args[0], args[1]);
+  }
 }
 
 // Escape layer 3 (TUT-P1-R14): hide a visible spotlight. Progress, the step and the pane do not change.

@@ -1987,6 +1987,7 @@ import { currentScenarioTwo, isScenarioTwoWoodland, orderReasonText, ecoArea, ov
     }
     byId('side').setAttribute('data-pane', name);
     syncPlanOverlay();
+    if (typeof hooks.flushDirtyPane === 'function') hooks.flushDirtyPane(name);
     if (name === 'rack' && previous !== 'rack' && isScenarioTwoWoodland() && !state.inspection && !currentScenarioTwo()) {
       ensureScenarioTwo();
     }

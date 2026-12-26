@@ -33,7 +33,7 @@ import { openingReadSettled } from './intro/intro.js';
 import { hideLoadingScreen, loadingScreenShown, showLoadingScreen } from './intro/intro.js';
 import { useQuoteBank } from './intro/intro.js';
 import { FORESTRY_QUOTES } from './forestry-quotes.js';
-import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, scenarioWalkStage, openingWalkPending, restartScenarioOne, resumePausedStageFour, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape, tutorialRack1Half } from './tutorial/runner.js';
+import { beginScenarioOne, chooseOpening, chooseScenarioOne, flushTutorialPanels, initTutorial, scenarioWalkStage, openingWalkPending, restartScenarioOne, resumePausedStageFour, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape, tutorialRack1Half } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, readAutoSwitchToFell, saveAutoSwitchToFell, saveSetting } from './store.js';
 import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, isScenarioTwoWoodland, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
 
@@ -2758,6 +2758,70 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
 
   // ---- rendering ------------------------------------------------------------------------------------------------------
 
+  // P2-B.3: Dirty-flag hidden/collapsed inspector panes so clicks do not rebuild closed Tree Table, History, Work Plan,
+  // Details, Navigator, Rack, Extend, or Learn drawers; each pane flushes immediately on any open/expand/tab switch.
+  const ALL_DIRTY_PANES = Object.freeze(['tree', 'navigator', 'rack', 'extend', 'plan', 'trees', 'history', 'details', 'learn']);
+  const dirtyPanes = new Set(ALL_DIRTY_PANES);
+
+  function renderPaneContents(pane) {
+    switch (pane) {
+      case 'tree':
+        renderOverlap();
+        renderCellInspector();
+        renderPlantDrawer();
+        renderSpotDrawer();
+        renderJuvenileInspector();
+        renderInspector();
+        syncCropInspectButton();
+        renderLensSlots();
+        renderCompetition();
+        renderBatchResult();
+        break;
+      case 'navigator':
+        renderNavigator();
+        break;
+      case 'rack':
+        renderRack();
+        break;
+      case 'extend':
+        renderExtendTreatment();
+        break;
+      case 'plan':
+        renderPlan();
+        renderExtractionRack();
+        renderChoicesReset();
+        renderReceipt();
+        break;
+      case 'trees':
+        renderTable();
+        break;
+      case 'history':
+        renderHistory();
+        flushTutorialPanels();
+        break;
+      case 'details':
+        renderDetails();
+        renderStructure();
+        break;
+      case 'learn':
+        flushTutorialPanels();
+        break;
+      default:
+        break;
+    }
+  }
+
+  function flushDirtyPane(pane) {
+    if (!pane || !state.view || !state.labels || !state.woodlandChosen || state.inspectorCollapsed) return;
+    if (dirtyPanes.has(pane)) {
+      dirtyPanes.delete(pane);
+      renderPaneContents(pane);
+      renderCommandGate();
+    } else if (pane === 'learn' || pane === 'history') {
+      flushTutorialPanels();
+    }
+  }
+
   function renderAll() {
     if (!state.view || !state.labels) return;
     updateWoodlandChosen();
@@ -2798,27 +2862,13 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (cropInspection) renderInspectLightChoices(); // the new frame may bring or drop the engine floor-light cells
     if (standViewAvailable && cropInspection) syncCropInspectionToSelection(frame);
     if (isScenarioTwoWoodland() && !state.inspection) ensureScenarioTwo();
-    renderOverlap();
-    renderCellInspector();
-    renderPlantDrawer();
-    renderSpotDrawer();
-    renderJuvenileInspector();
-    renderInspector();
-    syncCropInspectButton();
-    renderLensSlots();
-    renderCompetition();
-    renderBatchResult();
-    renderNavigator();
-    renderRack();
-    renderExtendTreatment();
-    renderPlan();
-    renderExtractionRack();
-    renderChoicesReset();
-    renderReceipt();
-    renderTable();
-    renderHistory();
-    renderDetails();
-    renderStructure();
+    for (const p of ALL_DIRTY_PANES) dirtyPanes.add(p);
+    const openPane = state.inspectorCollapsed ? null : byId('side').getAttribute('data-pane');
+    byId('extend-tab').disabled = !extendTreatmentAvailable();
+    if (openPane) {
+      dirtyPanes.delete(openPane);
+      renderPaneContents(openPane);
+    }
     if (state.historyOpen) renderHistoryDrawer();
     renderPaneButtons();
     renderCommandGate();
@@ -2833,7 +2883,10 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     syncTutorialDock();
     // Playtest fixes 2026-12-17: the step card drawn just above decides whether a guided lesson may use Extend (its
     // data-tutorial-extend flag), so the Extend tab follows that card in this same render, not one render later.
-    if (byId('extend-tab').disabled === extendTreatmentAvailable()) renderExtendTreatment();
+    if (byId('extend-tab').disabled === extendTreatmentAvailable()) {
+      byId('extend-tab').disabled = !extendTreatmentAvailable();
+      if (openPane === 'extend') renderExtendTreatment();
+    }
     if (focusKey) {
       const again = document.querySelector('[data-focus-key="' + CSS.escape(focusKey) + '"]');
       if (again && again !== document.activeElement) again.focus({ preventScroll: Boolean(tabScroll) });
@@ -3233,6 +3286,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       toggle.setAttribute('aria-label', state.inspectorCollapsed ? 'Expand the inspector' : 'Collapse the inspector');
     }
     syncPlanOverlay();
+    if (!state.inspectorCollapsed) flushDirtyPane(byId('side')?.getAttribute('data-pane'));
     refreshNextAction();
     requestReframe();
     onExtractionRackPaneChange();
@@ -5007,6 +5061,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   hooks.toggleDraft = toggleDraft;
   hooks.workTotals = workTotals;
   hooks.expandInspector = expandInspector;
+  hooks.flushDirtyPane = flushDirtyPane;
+  hooks.flushTutorialPanels = flushTutorialPanels;
   hooks.syncTutorialDock = syncTutorialDock;
   const startOpeningWalk = initWalk(() => {
     // A reload during a walk resumes the live session under the modal.
