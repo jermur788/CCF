@@ -236,6 +236,10 @@ internal sealed partial class MultiAreaContinuation
     // The /multi ground cells (per-cell shape, cover fraction and contributing trees) for the cached 2.5 m report. Same
     // validity rule as canopyCache; session-only.
     private (int AnnualRevision, int WorkRevision, IReadOnlyList<IReadOnlyList<MultiAreaGroundCell>> Ground)? groundCache;
+    // Session-only wind exposure readout (Stable/Watch/Exposed counts), valid for one committed tree and recent-opening state
+    // (AnnualRevision, WorkRevision). Cleared on Restore; display-only, never saved and never part of a token.
+    private (int AnnualRevision, int WorkRevision, WindExposureSummary Exposure)? windExposureCache;
+    private int windExposureRecomputeCount;
 
     internal MultiAreaContinuation(MultiAreaExperiment definition) : this(definition, CrownModelVersion.LegacyFrozen)
     {
@@ -781,14 +785,25 @@ internal sealed partial class MultiAreaContinuation
         WindExposureSummary? exposure = null;
         if (natural.Options.StormModel == NaturalProcesses.StormModelVersion.WindthrowV1)
         {
-            var inputs = Stage5Inputs(current.Areas.Select(area => area.State.Trees).ToArray());
-            var stage5 = current.Stage5!;
-            var light = stage5.Options.GridCellM == canopy.Metadata.GridCellM
-                ? canopy.Areas.SelectMany(area => area.Light.Cells) : null;
-            var trees = WindstormStep.BuildContexts(stage5, inputs, natural.RecentOpenings, light, TerrainFor(current)?.Ecology);
-            var bands = NaturalProcesses.StormAdapter.ExposureBands(trees).ToLookup(tree => tree.Band);
-            exposure = new WindExposureSummary(bands[NaturalProcesses.StormExposureBand.Stable].Count(),
-                bands[NaturalProcesses.StormExposureBand.Watch].Count(), bands[NaturalProcesses.StormExposureBand.Exposed].Count());
+            if (windExposureCache is { } cached &&
+                cached.AnnualRevision == current.AnnualRevision &&
+                cached.WorkRevision == current.WorkRevision)
+            {
+                exposure = cached.Exposure;
+            }
+            else
+            {
+                var inputs = Stage5Inputs(current.Areas.Select(area => area.State.Trees).ToArray());
+                var stage5 = current.Stage5!;
+                var light = stage5.Options.GridCellM == canopy.Metadata.GridCellM
+                    ? canopy.Areas.SelectMany(area => area.Light.Cells) : null;
+                var trees = WindstormStep.BuildContexts(stage5, inputs, natural.RecentOpenings, light, TerrainFor(current)?.Ecology);
+                var bands = NaturalProcesses.StormAdapter.ExposureBands(trees).ToLookup(tree => tree.Band);
+                exposure = new WindExposureSummary(bands[NaturalProcesses.StormExposureBand.Stable].Count(),
+                    bands[NaturalProcesses.StormExposureBand.Watch].Count(), bands[NaturalProcesses.StormExposureBand.Exposed].Count());
+                windExposureCache = (current.AnnualRevision, current.WorkRevision, exposure);
+                windExposureRecomputeCount++;
+            }
         }
         int extracted = natural.ExtractedDeadwoodIds.Count;
         // Standing deadwood & decay (when recorded): a storm log that has decayed into the forest floor no longer lies there, so
@@ -1124,6 +1139,7 @@ internal sealed partial class MultiAreaContinuation
             sessionId = NewSessionId();
             canopyCache.Clear();
             groundCache = null;
+            windExposureCache = null;
             if (decoded.Envelope.Blocks.TryGetValue(SaveV3Format.JayWindstormsBlockKey, out var naturalBlock))
                 draftOrders += new JayWindstormsFeatureBlockCodec().DecodeState(naturalBlock.CanonicalDataJson, naturalBlock.BlockVersion).Approved.Count;
             return new MultiAreaLoadResult(ViewOf(root), draftOrders, decoded.Checksum, null, null);
@@ -1182,10 +1198,11 @@ internal sealed partial class MultiAreaContinuation
             // Session-only stand records are never saved: the loaded forest starts a fresh set (its own start checkpoint).
             root = candidate with { StandRecords = MultiAreaStandRecordsState.Start(candidate) };
             sessionId = NewSessionId();
-            // The canopy and ground read-outs are cached per (AnnualRevision, WorkRevision) only, and the restored forest can
+            // The canopy, ground and wind exposure read-outs are cached per (AnnualRevision, WorkRevision) only, and the restored forest can
             // carry the same pair as the replaced one: dropping them here is what keeps a loaded map from showing the old trees.
             canopyCache.Clear();
             groundCache = null;
+            windExposureCache = null;
             return new MultiAreaLoadResult(ViewOf(root), DraftOrderCount(restored.SavedApproval), decoded.Checksum, null, null);
         }
     }
@@ -1341,6 +1358,12 @@ internal sealed partial class MultiAreaContinuation
     internal int CanopyRecomputeCount
     {
         get { lock (sync) return canopyRecomputeCount; }
+    }
+
+    /// <summary>How many times the wind exposure summary has been computed in this session (for recompute-trigger tests).</summary>
+    internal int WindExposureRecomputeCount
+    {
+        get { lock (sync) return windExposureRecomputeCount; }
     }
 
     // ------------------------------------------------------------------------------------------------ read-only inspection
