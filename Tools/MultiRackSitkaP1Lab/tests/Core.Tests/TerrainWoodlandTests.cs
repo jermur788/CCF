@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json.Nodes;
 using SitkaP1.Core;
 using SitkaP1.Core.Saves;
 using SitkaP1.Core.Terrain;
@@ -167,5 +168,75 @@ internal static class TerrainWoodlandTests
             var (flatRestored, _, flatResult) = MultiAreaContinuation.RestoreFromV3(SaveV3Codec.Decode(flatBytes));
             T.True(flatResult.RefusalCode is null && flatRestored.ReadView().Terrain is null, "flat save → flat ground");
         });
+
+        T.Add("terrain TW-06: Inspect Cell samples the engine grid across racks and clipped edges, even after save and load", () =>
+        {
+            var recipe = Hilly(Demo1RectangularWoodland.CreateRecipe(61, 81, 3, 10, 10, false, 20261), TerrainPreset.RollingHills);
+            var (_, session) = ForestMakerGenerator.CreateSession(recipe);
+            CheckCells(session);
+            session.Advance(Fence(session.ReadView()), consentToCancelWork: true);
+            var (_, bytes) = session.CaptureSaveBytes(Fence(session.ReadView()), "hills", 1);
+            var (restored, _, _) = MultiAreaContinuation.RestoreFromV3(SaveV3Codec.Decode(bytes));
+            CheckCells(restored);
+
+            static void CheckCells(MultiAreaContinuation woodland)
+            {
+                var snap = woodland.ReadCompositeUiSnapshot();
+                bool clipped = false;
+                foreach (var rack in snap.Readout.Areas)
+                {
+                    var cells = rack.Ground;
+                    foreach (var cell in new[] { cells[0], cells[cells.Count / 2], cells[^1], cells.MinBy(c => c.ClippedAreaM2)! })
+                    {
+                        clipped |= cell.ClippedAreaM2 < 6.24;
+                        var detail = woodland.ReadCellDetail(Fence(snap.View), rack.AreaId, cell.Column, cell.Row).Cell!;
+                        double expected = snap.View.Terrain!.Grid.GetElevationM(cell.CentreXM, cell.CentreZM);
+                        T.Eq(Math.Round(expected, 3, MidpointRounding.AwayFromZero), detail.ElevationM, "height at engine cell centre");
+                    }
+                }
+                T.True(clipped, "checked a partial cell");
+            }
+        });
+
+        T.Add("terrain TW-07: only the cell detail gains elevation on the hillside, flat JSON stays unchanged", () =>
+        {
+            string folder = Directory.GetCurrentDirectory();
+            Directory.SetCurrentDirectory(Fx.FindP1Root());
+            try { CheckCellRoute().GetAwaiter().GetResult(); }
+            finally { Directory.SetCurrentDirectory(folder); }
+        });
+    }
+
+    private static async Task CheckCellRoute()
+    {
+        using var page = new Harness();
+        var view = (await page.Call("multi/view"))["view"]!;
+        object CurrentFence() => new { sessionId = view["sessionId"], source = view["source"], planStateRevision = view["planStateRevision"] };
+        await Check(null);
+        await page.Call("multi/woodland/new", new { fence = CurrentFence(), choice = "scenario-2",
+            presetId = WorkingMixedForestHillsidePreset.PresetId, economyEnabled = false, confirmDiscardUnsaved = true });
+        await Check(WorkingMixedForestHillsidePreset.CreateSession().Session.ReadView().Terrain!.Grid);
+
+        async Task Check(TerrainElevationGrid? grid)
+        {
+            var before = await page.Call("multi/view");
+            view = before["view"]!;
+            foreach (var rack in before["stage4"]!["areas"]!.AsArray())
+            {
+                var cells = rack!["ground"]!.AsArray();
+                var cell = cells[cells.Count / 2]!;
+                T.True(!cell.AsObject().ContainsKey("elevationM"), "bulk ground still uses the shared grid");
+                var reply = await page.Call("multi/cell", new { fence = CurrentFence(), areaId = rack["areaId"],
+                    column = cell["column"], row = cell["row"] });
+                var detail = reply["cell"]!;
+                if (grid is null) T.True(!detail.AsObject().ContainsKey("elevationM"), "flat height omitted");
+                else
+                {
+                    double expected = grid.GetElevationM((double)cell["centreXM"]!, (double)cell["centreZM"]!);
+                    T.Eq(Math.Round(expected, 3, MidpointRounding.AwayFromZero), (double)detail["elevationM"]!, "served hillside height");
+                }
+            }
+            T.True(JsonNode.DeepEquals(before, await page.Call("multi/view")), "inspection leaves the view unchanged");
+        }
     }
 }

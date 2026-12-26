@@ -149,7 +149,7 @@ import { renderTreePortrait } from './tree-portrait.js';
         ? el('button', { type: 'button', class: 'link-button species-link', 'data-encyclopedia-species': sp,
           'aria-controls': 'encyclopedia', title: 'Open ' + spName + ' in the In-Game Encyclopedia' }, spName)
         : el('span', { class: 'species-name' }, spName),
-      ' · ' + (snag ? 'Standing snag · ' : '') + baseStatusText(item));
+      item.status === 'PendingFell' || item.status === 'ApprovedFell' ? '' : ' · ' + (snag ? 'Standing snag · ' : '') + baseStatusText(item));
     byId('insp-key').replaceChildren(
       keyFact('Diameter', fixed(tree.dbhCm, 1), 'cm'),
       keyFact('Height', fixed(tree.heightM, 1), 'm'),
@@ -242,7 +242,7 @@ import { renderTreePortrait } from './tree-portrait.js';
     crop.hidden = !tree.isLiving;
     byId('crop-note').textContent = item.isCrop ? label('MultiCropFellRefused') + '.' :
       item.status === 'PendingFell' ? 'This tree is in your Fell Plan. Choose Remove from Fell Plan, or ' + label('MultiMarkCrop') + ' to swap the Fell mark for a Crop mark.' :
-      item.status === 'ApprovedFell' ? 'Cancel the approved plan before designating this tree as a Crop Tree.' :
+      item.status === 'ApprovedFell' ? 'Choose Edit plan in Work Plan before marking this tree as a Crop Tree.' :
         tree.isLiving ? label('MultiCropSeparate') + '.' : 'Dead trees cannot retain a Crop designation.';
     renderHabitatControl(tree, item, habitat, ps);
     // "Fell this tree": any living tree that is not a retained Crop Tree (the engine refuses to fell a Crop Tree) can be

@@ -227,7 +227,7 @@ await check('L4 cycling uses the active rack and routes through a renderer retar
   const tabs = functionSource(mainSrc, 'tabCycleList');
   assert.match(tabs, /const areaId = state.areaId/);
   // Playtest controls pass: the rack filter and the unmarked / no-op rules live in candidate-cycling.js rackTabCycle.
-  assert.match(tabs, /rackTabCycle\(\{ source, areaId, markedCropTrees, isLiving: \(treeId\) => livingIn\(areaId, treeId\)/);
+  assert.match(tabs, /rackTabCycle\(\{ source, areaId, isLiving: \(treeId\) => livingIn\(areaId, treeId\)/);
   assert.doesNotMatch(tabs, /cropInspection|'living'/, 'the same list in the stand view and inside Stand Inspection');
   const step = functionSource(mainSrc, 'stepTabCycle');
   assert.match(step, /stepThrough\(cycle.entries, selectedCycleKey\(\), direction\)/);

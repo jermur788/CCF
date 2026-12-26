@@ -6516,7 +6516,7 @@ function placeBillboards(layer, view) {
     // between it and the camera (another tree, often in a nearer rack) can hide it, and then the whole symbol is hidden.
     const occlusionApplies = testOcclusion && !r.fixed;
     if (onScreen[i] && occlusionApplies && pointOccluded(r.x, r.y, r.z, r.anchorKey, occluders, dir)) hidden = true;
-    if (onScreen[i] && !hidden) {
+    if (onScreen[i] && !hidden && !view.checkedTrees?.has(r.treeId)) {
       const fx = r.footprintM * view.pxPerM;
       const fy = fx * cosPolar;
       const gap = 4;

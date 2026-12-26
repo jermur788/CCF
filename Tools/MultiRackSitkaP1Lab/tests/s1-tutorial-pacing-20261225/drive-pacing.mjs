@@ -560,9 +560,19 @@ await withFreshServer(async ({ url }) => {
     // ---- 3. Habitat Tree, then Extend Treatment ------------------------------------------------------------------------------
     text = await step('rack2-habitat');
     check(!/Extend/.test(text), 'the Habitat card does not mention Extend');
-    check(await cued('tutorial-find-example'), 'the card points at Show me R2-13', await cue());
-    await click('#tutorial-find-example');
-    check(await until(() => window.store.selectedId() && window.store.treeLabel(window.store.selectedId()) === 'R2-13'), 'Show me R2-13 selects R2-13');
+    check(/Show Habitat Candidates/.test(text) && !await page.locator('#tutorial-find-example').count(), 'choose any Habitat Tree from Overlays');
+    await page.keyboard.press('e');
+    await page.waitForFunction(() => store.state.areaId === 'MA-B' && !store.state.busy);
+    if (!await page.evaluate(() => store.state.candidateFilter.habitat)) {
+      check(await cued('overlays-toggle', null, 'svg path'), 'the card points at Overlays', await cue());
+      await click('#overlays-toggle');
+      check(await cued('cand-habitat-toggle'), 'then at Show Habitat Candidates', await cue());
+      await click('#cand-habitat-toggle');
+      await click('#overlays-close');
+    }
+    await page.waitForFunction(() => diag().management.candidates.habitat.length === 3);
+    await select('R2-13');
+    check(await until(() => window.store.treeLabel(window.store.selectedId()) === 'R2-13'), 'R2-13 is still a choice');
     await still();
     check(await onScreen(page, '#pane-tree *', { inside: '#side', text: 'forked stem' }), 'the Tree tab shows R2-13 as a forked stem');
     check(await cued('habitat-button', '#side'), 'then the card points at the Habitat button', await cue());
@@ -740,6 +750,20 @@ await withFreshServer(async ({ url }) => {
       return;
     }
     check(/Press\s+Tab\s+Tab\s+to step through your Crop Trees/.test(text), 'with Crop Trees, Stage 2 starts by stepping through them', text);
+    if (variant === 'many') {
+      const reviews = [];
+      for (const key of ['Tab', 'Tab', 'Shift+Tab']) {
+        await page.keyboard.press(key);
+        await idle();
+        reviews.push(await page.evaluate(() => {
+          const s = store.state;
+          return !s.candidateFilter.crop && !s.candidateFilter.habitat && store.areaView(s.areaId).cropTreeIds.includes(store.selectedId()) && store.selectedId();
+        }));
+      }
+      check(reviews.every(Boolean) && reviews[0] !== reviews[1] && reviews[0] === reviews[2], 'Stage 2 map Tab reviews marked trees with both filters off', reviews);
+      // Start the next card without a Crop Tree selected so the review does not complete immediately.
+      await select(await plainTree(0, false));
+    }
     await next();
     await step('competitors');
     const first = (await view()).areas[0].cropTreeIds[0];

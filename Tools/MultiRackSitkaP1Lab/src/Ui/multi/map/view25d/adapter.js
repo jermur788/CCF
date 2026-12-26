@@ -444,9 +444,9 @@ export function createView25dRenderer() {
   // MG-06: display-only crown opacity (opaque by default; reset on every mount).
   let crownOpacityReduced = false;
   let onCrownToggle = null;
-  // Custom woodland terrain: display-only contour lines, shown by default whenever the ground has relief. The choice lasts
-  // for this mount (rebuilds keep it) and never touches the camera, the selection, drafts or the simulation.
-  let contoursShown = true;
+  // Display only. Keep both choices through stand rebuilds until this renderer is unmounted.
+  const contourChoices = { angled: false, overhead: true };
+  let contourView = 'angled';
   let onContoursToggle = null;
   // Read-only evidence of tree picks refused because the ground in front hides the tree (terrain only).
   const terrainPickInfo = { occluded: 0 };
@@ -610,6 +610,8 @@ export function createView25dRenderer() {
       cameraUp: { x: m[4], y: m[5], z: m[6] },
       cameraDir: { x: m[8], y: m[9], z: m[10] },
       crownsSeeThrough: crownOpacityReduced,
+      // One label per checked tree. Keep the underlying management rings.
+      checkedTrees: !inspection && lastFrame?.markCheck ? new Set(lastFrame.markCheck.filter(m => m.checked).map(m => m.treeId)) : null,
     });
     lastOverlayMs = performance.now() - t0;
   }
@@ -753,30 +755,98 @@ export function createView25dRenderer() {
     node.style.top = (1 - centre.y) * 50 + '%';
   }
 
+  // Label the crown centre even at distant zooms. Reserve every visible anchor
+  // before laying out text so a close neighbour never disappears under a label.
+  function spreadCheckedLabels(points) {
+    const { w, h } = containerSize();
+    const occupied = points.map(({ x, y }) => ({ l: x - 7, r: x + 7, t: y - 7, b: y + 7 }));
+    const host = containerEl.getBoundingClientRect();
+    let minX = 4, maxX = w - 4;
+    for (const id of ['tutorial-dock', 'side', 'stand-chip', 'view25d-overhead', 'woodland-minimap', 'walk-toast']) {
+      const box = document.getElementById(id)?.getBoundingClientRect();
+      if (!box?.width) continue;
+      if (id === 'tutorial-dock') minX = Math.max(minX, box.right - host.left + 5);
+      if (id === 'side') maxX = Math.min(maxX, box.left - host.left - 5);
+      occupied.push({ l: box.left - host.left, r: box.right - host.left, t: box.top - host.top, b: box.bottom - host.top });
+    }
+    const sizes = points.map(({ pin }) => [pin.firstChild.offsetWidth, pin.firstChild.offsetHeight]);
+    points.forEach(({ pin, x, y }, i) => {
+      const [width, height] = sizes[i];
+      const label = pin.firstChild;
+      // Try short leaders first. Keep text in the clear strip between the two panels.
+      const clampX = l => Math.max(minX, Math.min(maxX - width, l));
+      let left = clampX(x - width / 2), top = Math.max(3, y - height - 12);
+      const positions = [[-width / 2, -height - 12], [-width / 2, 12], [13, -height / 2], [-width - 13, -height / 2]];
+      for (let row = 0; row <= points.length; row++) {
+        const offset = row * (height + 4);
+        for (const dy of [-height - 12 - offset, 12 + offset]) {
+          for (const dx of [13, -width - 13, -width / 2]) positions.push([dx, dy]);
+        }
+      }
+      for (const [dx, dy] of positions) {
+        const l = clampX(x + dx);
+        const t = y + dy;
+        if (t < 3 || t + height > h - 3 || occupied.some(b => l < b.r + 3 && l + width > b.l - 3 && t < b.b + 3 && t + height > b.t - 3)) continue;
+        left = l;
+        top = t;
+        break;
+      }
+      occupied.push({ l: left, r: left + width, t: top, b: top + height });
+      label.style.left = (left - x) + 'px';
+      label.style.top = (top - y) + 'px';
+      const dx = Math.max(left + 6, Math.min(x, left + width - 6)) - x;
+      const dy = Math.max(top, Math.min(y, top + height)) - y;
+      const line = pin.lastChild;
+      line.style.width = Math.hypot(dx, dy) + 'px';
+      line.style.transform = 'rotate(' + Math.atan2(dy, dx) + 'rad)';
+    });
+  }
+
   // Scenario 1's "Check my marks" (tutorial/runner.js): a labelled pin over each tree it checked, following the crowns through
   // camera moves like the example pointer above. Display only: outside picking, gone during Stand Inspection and as soon as
   // the page stops sending frame.markCheck.
   function placeMarkCheck() {
     const wanted = !inspection && Array.isArray(lastFrame?.markCheck) ? lastFrame.markCheck : [];
     const seen = new Set();
+    const points = [];
     for (const mark of wanted) {
       const tree = lastFrame.visibleAreas.find(a => a.areaId === mark.areaId)?.items.find(t => t.treeId === mark.treeId);
       if (!tree) continue;
       seen.add(mark.treeId);
       let pin = markCheckPins.get(mark.treeId);
+      if (pin && pin.classList.contains('checked-mark') !== Boolean(mark.checked)) {
+        pin.remove();
+        pin = null;
+      }
       if (!pin) {
         pin = document.createElement('span');
         pin.className = 'mark-check-pin';
         pin.setAttribute('aria-hidden', 'true');
         pin.append(document.createElement('span'));
+        if (mark.checked) {
+          pin.classList.add('checked-mark');
+          pin.append(document.createElement('i'));
+        }
         containerEl.append(pin);
         markCheckPins.set(mark.treeId, pin);
       }
       pin.dataset.mark = mark.mark;
       pin.dataset.treeId = mark.treeId;
       if (pin.firstChild.textContent !== mark.label) pin.firstChild.textContent = mark.label;
-      placePointer(pin, tree);
+      if (!mark.checked) {
+        placePointer(pin, tree); // Extend's single suggested tree
+        continue;
+      }
+      const centre = new Vector3(tree.xM, (tree.elevationM || 0) + tree.heightM + OVERHEAD_CLEARANCE_M, sceneZFromWorldZ(tree.zM)).project(camera);
+      pin.hidden = Math.abs(centre.x) > 1 || Math.abs(centre.y) > 1;
+      if (pin.hidden) continue;
+      const { w, h } = containerSize();
+      const x = (centre.x + 1) * w / 2, y = (1 - centre.y) * h / 2;
+      pin.style.left = x + 'px';
+      pin.style.top = y + 'px';
+      points.push({ pin, x, y });
     }
+    if (points.length) spreadCheckedLabels(points);
     for (const [treeId, pin] of markCheckPins) {
       if (seen.has(treeId)) continue;
       pin.remove();
@@ -833,6 +903,8 @@ export function createView25dRenderer() {
   function drawNow() {
     if (loading || !currentBuild) return;
     if (!mounted || !renderer || !scene || !camera) return;
+    // A free orbit can leave or regain the overhead angle without a camera command.
+    if (contourView !== currentContourView()) applyContours();
     const t0 = performance.now();
     updateAssetLod();
     cullHedgerows();
@@ -1447,7 +1519,14 @@ export function createView25dRenderer() {
   // ---- Terrain contours toggle -----------------------------------------------------------------------------------------
   // Shows or hides the current build's contour group (display only; nothing is rebuilt and the camera stays put). On flat
   // ground there are no contours: the button is disabled and says why.
+  function currentContourView() {
+    // Follow the requested view throughout a snap, then the actual angle (as for overhead field tags).
+    return overhead && (snapInfo.animating || controls.getPolarAngle() < MIN_POLAR_RAD) ? 'overhead' : 'angled';
+  }
+
   function applyContours() {
+    contourView = currentContourView();
+    const contoursShown = contourChoices[contourView];
     const group = currentBuild ? currentBuild.terrainContours : null;
     if (group) group.visible = contoursShown;
     const btn = byId('view25d-contours');
@@ -1568,10 +1647,10 @@ export function createView25dRenderer() {
 
   function setContoursShown(shown) {
     if (!currentBuild || !currentBuild.terrainContours) { applyContours(); return false; }
-    contoursShown = Boolean(shown);
+    contourChoices[contourView] = Boolean(shown);
     applyContours();
     drawNow();
-    return contoursShown;
+    return contourChoices[contourView];
   }
 
   // ---- Quick mark: a stationary right click acts on the already-selected tree ------------------------------------------
@@ -1746,6 +1825,7 @@ export function createView25dRenderer() {
     presses.cancel();
     middleDown = null;
     overhead = false;
+    applyContours();
     controls.minPolarAngle = MIN_POLAR_RAD;
     pendingFocusAreaId = null;
     if (loading) {
@@ -1784,6 +1864,7 @@ export function createView25dRenderer() {
     const to = overhead ? OVERHEAD_POLAR_RAD : DEFAULT_POLAR_RAD;
     snapInfo = { snaps: snapInfo.snaps + 1, lastFromDeg: Number(((from * 180) / Math.PI).toFixed(2)),
       lastToDeg: Number(((to * 180) / Math.PI).toFixed(2)), animating: true };
+    applyContours();
     if (overhead && currentBuild) {
       if (Number.isFinite(cmd.xM) && Number.isFinite(cmd.zM)) focusPoint(cmd);
       else centreOnScenePoint(currentBuild.bounds.cx, currentBuild.bounds.cy, currentBuild.bounds.cz);
@@ -3081,11 +3162,10 @@ export function createView25dRenderer() {
       onCrownToggle = () => setCrownOpacityReduced(!crownOpacityReduced);
       crownBtn.addEventListener('click', onCrownToggle);
     }
-    // Terrain contours control: shown by default with relief, disabled on flat ground (applyContours sets its state per build).
-    contoursShown = true;
+    // The Contours button controls only the current view.
     const contoursBtn = byId('view25d-contours');
     if (contoursBtn) {
-      onContoursToggle = () => setContoursShown(!contoursShown);
+      onContoursToggle = () => setContoursShown(!contourChoices[contourView]);
       contoursBtn.addEventListener('click', onContoursToggle);
       applyContours();
     }
@@ -3345,7 +3425,9 @@ export function createView25dRenderer() {
       contoursBtn.title = TERRAIN_CONTOURS_FLAT_TITLE;
     }
     onContoursToggle = null;
-    contoursShown = true;
+    contourChoices.angled = false;
+    contourChoices.overhead = true;
+    contourView = 'angled';
     onPointerMove = null;
     onPointerLeave = null;
     lastOverlay = null;
@@ -3504,7 +3586,7 @@ export function createView25dRenderer() {
       },
       // Custom woodland terrain: the Contours toggle and what the current build drew (read-only).
       contours: {
-        shown: contoursShown,
+        shown: contourChoices[contourView],
         available: Boolean(currentBuild && currentBuild.terrainContours),
         pickOccluded: terrainPickInfo.occluded,
         labelHeightM: currentBuild && currentBuild.terrainLabelHeightM ? currentBuild.terrainLabelHeightM() : null,

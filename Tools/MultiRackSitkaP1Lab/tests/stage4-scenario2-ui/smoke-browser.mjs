@@ -212,16 +212,50 @@ async function runViewport(scratch, outDir, pageUrl, width, height, check) {
     }
     await wait("document.getElementById('start-menu').hidden", 'menu closed');
     await wait("(() => { const s = document.getElementById('status-woodland-name'); const b = document.getElementById('view25d-contours'); return Boolean(s && /Working Mixed Forest/.test(s.textContent || '') && b && !b.hidden && !b.disabled); })()", 'Scenario 2 hillside + Contours ready', 30000);
-    await pause(500);
+    // The stand can be ready before the loading screen releases the controls.
+    await wait(`(() => {
+      const button = document.getElementById('view25d-contours');
+      const r = button.getBoundingClientRect();
+      return document.getElementById('opening-veil').hidden &&
+        document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === button;
+    })()`, 'Contours clickable');
 
-    // 3. Toggle Contours OFF and back ON.
+    // 3. Angled view starts with Contours off. Toggle on and back off.
     const c0 = await js("document.getElementById('view25d-contours').getAttribute('aria-pressed')");
     await click('#view25d-contours');
     const c1 = await js("document.getElementById('view25d-contours').getAttribute('aria-pressed')");
     await click('#view25d-contours');
     const c2 = await js("document.getElementById('view25d-contours').getAttribute('aria-pressed')");
-    check(c0 === 'true' && c1 === 'false' && c2 === 'true',
-      tag + ' Contours button toggles off and back on (' + [c0, c1, c2].join(' -> ') + ')');
+    check(c0 === 'false' && c1 === 'true' && c2 === 'false',
+      tag + ' Contours button toggles on and back off (' + [c0, c1, c2].join(' -> ') + ')');
+
+    // Inspect the same hillside cell as the Core route test. Overhead projects its centre without needing its height.
+    await click('#view25d-overhead');
+    await until(() => js(`import('./multi/map/view25d/adapter.js').then(a => {
+      const d = a.getActiveView25dDiagnostics();
+      return d.camera.overhead && !d.camera.snap.animating && d.contours.drawnInScene;
+    })`), 'overhead contours');
+    await click('#mode-cell');
+    const point = await js(`(async () => {
+      const { state } = await import('./multi/store.js');
+      const d = (await import('./multi/map/view25d/adapter.js')).getActiveView25dDiagnostics();
+      const cells = state.stage4.areas[0].ground;
+      const cell = cells[Math.floor(cells.length / 2)];
+      return d.projectWorldToClient(cell.centreXM, 0, cell.centreZM);
+    })()`);
+    const mouse = { x: point.clientX, y: point.clientY, button: 'left', clickCount: 1 };
+    await cdp.send('Input.dispatchMouseEvent', { ...mouse, type: 'mousePressed', buttons: 1 });
+    await cdp.send('Input.dispatchMouseEvent', { ...mouse, type: 'mouseReleased', buttons: 0 });
+    await wait("document.querySelector('[data-cell-elevation]')", 'Inspect Cell elevation');
+    const cell = await js(`import('./multi/store.js').then(({ state }) => {
+      const { centreXM, centreZM, elevationM } = state.cellDetail;
+      return { centreXM, centreZM, elevationM, shown: document.querySelector('[data-cell-elevation]').textContent };
+    })`);
+    check(Number.isFinite(cell.elevationM) && cell.shown === cell.elevationM.toFixed(1) + ' m',
+      tag + ' hillside cell ' + JSON.stringify(cell));
+    await shot('inspect-hillside-' + tag + '.jpg');
+    await click('#cell-close');
+    await click('#zoom-fit');
 
     // 4. Open Rack tab -> Scenario 2 hillside & site readouts.
     await click('[data-pane-button="rack"]');

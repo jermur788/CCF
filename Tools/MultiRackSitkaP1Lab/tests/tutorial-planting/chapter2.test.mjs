@@ -447,7 +447,7 @@ function staticSuite() {
   assert.equal(ch1('habitat').spotlight, 'overlays', 'the Habitat Tree step spotlights Overlays');
   assert.equal(ch1('mark').releaseExample, true, 'the first release carries the optional example');
   // The guided control follows the player from the closed panel to the correct switch.
-  assert.match(runner, /spot === 'overlays' && !state\.candidateFilter\?\.\[step\.id\][\s\S]{0,80}byId\('overlays-panel'\)\.hidden \? 'overlays-toggle' : 'cand-' \+ step\.id \+ '-toggle'/);
+  assert.match(runner, /spot === 'overlays' && !state\.candidateFilter\?\.\[filter\][\s\S]{0,80}byId\('overlays-panel'\)\.hidden \? 'overlays-toggle' : 'cand-' \+ filter \+ '-toggle'/);
   assert.match(runner, /if \(show && hasGuidedControl\(step\)\) paintGuidedControl\(step\);\s*else clearSpotlights\(\);/);
   assert.match(runner, /const target = guidedControl\(step\);[\s\S]{0,200}clearSpotlights\(\);\s*if \(!visible\(target\)\) return;\s*target\.classList\.add\('tutorial-spotlight'\);\s*describeCue\(target, true\);/);
   assert.match(runner, /function clearSpotlights\(\)[\s\S]{0,120}node\.classList\.remove\('tutorial-spotlight'\);\s*if \(!node\.hasAttribute\('data-next-action'\)\) describeCue\(node, false\);/);
