@@ -236,15 +236,19 @@ internal sealed partial class PlayerApi
         routes.Add("api/multi/birch-alder/tree", new("POST", ReadMultiBirchAlderTreeAsync));
         routes.Add("api/multi/competition", new("POST", ReadMultiCompetitionAsync));
         routes.Add("api/multi/crop/mark", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
-            (pair, request) => pair.Adapter.MarkCrop(request.Fence!, request.AreaId!, request.TreeId!))));
+            (pair, request) => pair.Adapter.MarkCrop(request.Fence!, request.AreaId!, request.TreeId!),
+            MultiDeltaKind.CropMark, r => new(r.ReplyMode, r.CompetitionTarget, r.AreaId, r.TreeId))));
         routes.Add("api/multi/crop/unmark", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
-            (pair, request) => pair.Adapter.UnmarkCrop(request.Fence!, request.AreaId!, request.TreeId!))));
+            (pair, request) => pair.Adapter.UnmarkCrop(request.Fence!, request.AreaId!, request.TreeId!),
+            MultiDeltaKind.CropUnmark, r => new(r.ReplyMode, r.CompetitionTarget, r.AreaId, r.TreeId))));
         // Habitat Tree marks (engine R2; mutually exclusive with Crop in the engine) and the read-only marteloscope reads
         // behind them (MultiApi.Habitat.cs). The batch-prune routes sit with the single Prune routes below.
         routes.Add("api/multi/habitat/mark", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
-            (pair, request) => RefusableMulti(pair, () => pair.Session.MarkHabitat(request.Fence!, request.AreaId!, request.TreeId!)))));
+            (pair, request) => RefusableMulti(pair, () => pair.Session.MarkHabitat(request.Fence!, request.AreaId!, request.TreeId!)),
+            MultiDeltaKind.HabitatMark, r => new(r.ReplyMode, r.CompetitionTarget, r.AreaId, r.TreeId))));
         routes.Add("api/multi/habitat/unmark", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
-            (pair, request) => RefusableMulti(pair, () => pair.Session.UnmarkHabitat(request.Fence!, request.AreaId!, request.TreeId!)))));
+            (pair, request) => RefusableMulti(pair, () => pair.Session.UnmarkHabitat(request.Fence!, request.AreaId!, request.TreeId!)),
+            MultiDeltaKind.HabitatUnmark, r => new(r.ReplyMode, r.CompetitionTarget, r.AreaId, r.TreeId))));
         routes.Add("api/multi/candidates", new("POST", ReadMultiCandidatesAsync));
         routes.Add("api/multi/tree/history", new("POST", ReadMultiTreeHistoryAsync));
         // Scenario 2 only: both go through the engine's rack-order choke point (WorkingMixedForestRackOrderChoke.cs), so a tree
@@ -258,11 +262,13 @@ internal sealed partial class PlayerApi
                     ExactRackDisposition(request.Disposition)))
                 : request.Disposition is not null
                     ? RefusableMulti(pair, () => throw new P1Refusal("ExtractionRackScenarioOnly", "a felling destination is sent with an order only in Scenario 2 — Working Mixed Forest"))
-                    : pair.Adapter.AddPending(request.Fence!, request.AreaId!, request.TreeId!, request.Reason!))));
+                    : pair.Adapter.AddPending(request.Fence!, request.AreaId!, request.TreeId!, request.Reason!),
+            MultiDeltaKind.PendingAdd, r => new(r.ReplyMode, r.CompetitionTarget, r.AreaId, r.TreeId))));
         routes.Add("api/multi/pending/remove", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
             (pair, request) => pair.Session.IsWorkingMixedForest
                 ? RefusableMulti(pair, () => pair.Session.RemoveFellOrder(request.Fence!, request.AreaId!, request.TreeId!))
-                : pair.Adapter.RemovePending(request.Fence!, request.AreaId!, request.TreeId!))));
+                : pair.Adapter.RemovePending(request.Fence!, request.AreaId!, request.TreeId!),
+            MultiDeltaKind.PendingRemove, r => new(r.ReplyMode, r.CompetitionTarget, r.AreaId, r.TreeId))));
         routes.Add("api/multi/plan/approve", new("POST", context => MultiCommandAsync<MultiFenceRequest>(context, MultiFenceMembers,
             (pair, request) => pair.Adapter.Approve(request.Fence!))));
         routes.Add("api/multi/plan/cancel", new("POST", context => MultiCommandAsync<MultiFenceRequest>(context, MultiFenceMembers,
@@ -283,9 +289,11 @@ internal sealed partial class PlayerApi
         routes.Add("api/multi/salvage/set", new("POST", context => MultiCommandAsync<MultiSalvageRequest>(context, MultiSalvageMembers,
             (pair, request) => RefusableMulti(pair, () => pair.Session.SetSalvage(request.Fence!, request.DeadwoodId!, request.Choice!.Value)))));
         routes.Add("api/multi/prune/add", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
-            (pair, request) => pair.Adapter.AddPrune(request.Fence!, request.AreaId!, request.TreeId!))));
+            (pair, request) => pair.Adapter.AddPrune(request.Fence!, request.AreaId!, request.TreeId!),
+            MultiDeltaKind.PruneAdd, r => new(r.ReplyMode, r.CompetitionTarget, r.AreaId, r.TreeId))));
         routes.Add("api/multi/prune/remove", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
-            (pair, request) => pair.Adapter.RemovePrune(request.Fence!, request.AreaId!, request.TreeId!))));
+            (pair, request) => pair.Adapter.RemovePrune(request.Fence!, request.AreaId!, request.TreeId!),
+            MultiDeltaKind.PruneRemove, r => new(r.ReplyMode, r.CompetitionTarget, r.AreaId, r.TreeId))));
         // "Prune All Eligible Crop Trees" (engine R4): a read-only quote and ONE atomic queue of every eligible Crop Tree.
         routes.Add("api/multi/prune/batch/quote", new("POST", ReadMultiBatchPruneQuoteAsync));
         routes.Add("api/multi/prune/batch/queue", new("POST", context => MultiCommandAsync<MultiFenceRequest>(context, MultiFenceMembers,
@@ -411,9 +419,11 @@ internal sealed partial class PlayerApi
 
     private sealed record MultiFenceRequest(MultiAreaFence? Fence);
 
-    private sealed record MultiTreeRequest(MultiAreaFence? Fence, string? AreaId, string? TreeId);
+    private sealed record MultiTreeRequest(MultiAreaFence? Fence, string? AreaId, string? TreeId,
+        string? ReplyMode = null, MultiCompetitionTargetRequest? CompetitionTarget = null);
 
-    private sealed record MultiAddRequest(MultiAreaFence? Fence, string? AreaId, string? TreeId, string? Reason, string? Disposition = null);
+    private sealed record MultiAddRequest(MultiAreaFence? Fence, string? AreaId, string? TreeId, string? Reason,
+        string? Disposition = null, string? ReplyMode = null, MultiCompetitionTargetRequest? CompetitionTarget = null);
 
     private sealed record MultiExecuteRequest(MultiAreaFence? Fence, string? PlanId, string? ExecutionKey);
 
@@ -452,13 +462,17 @@ internal sealed partial class PlayerApi
         string? Kind,
         string? AreaId,
         string? TargetKey,
-        string? Executor);
+        string? Executor,
+        string? ReplyMode = null,
+        MultiCompetitionTargetRequest? CompetitionTarget = null);
 
     private sealed record MultiEconomyDispositionRequest(
         MultiAreaFence? Fence,
         string? AreaId,
         string? TreeId,
-        string? Disposition);
+        string? Disposition,
+        string? ReplyMode = null,
+        MultiCompetitionTargetRequest? CompetitionTarget = null);
 
     private static byte[] MultiEmbeddedAsset(string logicalName)
     {

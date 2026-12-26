@@ -956,7 +956,7 @@ function updateReleaseExample(step, snapshot) {
     for (const tree of candidates) {
       if (ui.exampleRead !== read || rootKey() !== key) return;
       if (reports.has(tree.treeId)) continue;
-      const result = await readOnlyPost('api/multi/competition', { fence, areaId: area.areaId, treeId: tree.treeId });
+      const result = await readOnlyPost('api/multi/competition', { fence, areaId: area.areaId, treeId: tree.treeId, replyMode: 'delta' });
       if (result.kind !== 'ok' || !Array.isArray(result.payload.competition?.topFive)) break;
       reports.set(tree.treeId, result.payload.competition);
     }
@@ -2449,8 +2449,22 @@ export function tutorialAfterRender(st) {
     if (welcome) renderMapWelcome(lesson, welcome, marks);
     else renderStepCard(lesson, entry, step, snapshot);
     decorateControls(byId('learn-step'));
-    renderThenNow(lesson, entry);
-    renderMenu();
+    const sidePane = byId('side')?.getAttribute('data-pane') || null;
+    const openPane = !sidePane ? null : (state.inspectorCollapsed ? null : sidePane);
+    if (!sidePane || openPane === 'history' || state.historyOpen) {
+      ui.thenNowDirty = false;
+      ui.thenNowArgs = null;
+      renderThenNow(lesson, entry);
+    } else {
+      ui.thenNowDirty = true;
+      ui.thenNowArgs = [lesson, entry];
+    }
+    if (!sidePane || openPane === 'learn') {
+      ui.menuDirty = false;
+      renderMenu();
+    } else {
+      ui.menuDirty = true;
+    }
   }
   // The "Check my marks" pins stay only while their step is on screen in the woodland they were checked in.
   const keepPins = Boolean(state.markCheck && markCheckDone(lesson, step) && state.markCheck.sessionId === st.view.sessionId);
@@ -2464,6 +2478,23 @@ export function tutorialAfterRender(st) {
   state.tutorialRingWhileSelecting = ring;
   state.tutorialHalo = halo;
   if (mapChanged || lensLimitChanged || pinsCleared || pinsChanged) queueRender();
+}
+
+// Flushes deferred Learn menu / Then & Now renders the moment the Learn pane, History pane, or History drawer opens.
+export function flushTutorialPanels() {
+  if (!progress) return;
+  const sidePane = byId('side')?.getAttribute('data-pane') || null;
+  const openPane = !sidePane ? null : (state.inspectorCollapsed ? null : sidePane);
+  if ((!sidePane || openPane === 'learn') && ui.menuDirty) {
+    ui.menuDirty = false;
+    renderMenu();
+  }
+  if ((!sidePane || openPane === 'history' || state.historyOpen) && ui.thenNowDirty && ui.thenNowArgs) {
+    const args = ui.thenNowArgs;
+    ui.thenNowDirty = false;
+    ui.thenNowArgs = null;
+    renderThenNow(args[0], args[1]);
+  }
 }
 
 // Escape layer 3 (TUT-P1-R14): hide a visible spotlight. Progress, the step and the pane do not change.

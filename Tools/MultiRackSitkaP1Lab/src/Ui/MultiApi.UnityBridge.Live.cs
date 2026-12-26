@@ -260,8 +260,8 @@ internal sealed partial class PlayerApi
     }
 
     // The same whole-woodland marteloscope assessment the Tree tab shows (MultiApi.View.cs, WoodlandExtrasOf).
-    private static MarteloscopeStandAssessment TreeTabAssessment(MultiAreaSessionView view) =>
-        DisplayCandidates(view, MarteloscopeRules.Assess(MultiAreaContinuation.MarteloscopeInputsOf(view)));
+    private static MarteloscopeStandAssessment TreeTabAssessment(MultiAreaSessionView view, MultiSessionState? sessionState = null) =>
+        CachedDisplayMarteloscope(view, sessionState);
 
     private sealed record LiveStandingTree(string TreeId, string AreaId, int RackIndex, bool InBuffer,
         float xM, int yM, float zM, string SpeciesId, float HeightM, float DbhCm, float CrownRadiusM, bool IsLiving,

@@ -1,6 +1,6 @@
 // S0c provenance: api.js [L2] — section(s) 3, 5 from multi.js
 import { el, label, plural } from './dom.js';
-import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, naturalProcesses, ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentReport, draftOf, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, isPhase2, isScenarioTwoWoodland, juvenileById, livingIn, pendingClears, pendingPlantings, pendingPrunes, readoutState, state, treeIn, visibleLaneIds, rootKey, whenIdle } from './store.js';
+import { drawLateData, badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, naturalProcesses, ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentReport, draftOf, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, isPhase2, isScenarioTwoWoodland, juvenileById, livingIn, pendingClears, pendingPlantings, pendingPrunes, readoutState, state, treeIn, visibleLaneIds, rootKey, whenIdle } from './store.js';
   // ---- talking to the local session process ---------------------------------------------------------------------------
 
   export function currentFence() {
@@ -13,6 +13,27 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     if (!view || !view.source) return null;
     return { sessionId: view.sessionId, source: view.source, planStateRevision: view.planStateRevision };
   }
+
+  // The fence carried by either a full reply (payload.view) or an opt-in delta reply (payload.fence).
+  export function fenceOfReply(payload) {
+    if (!payload) return null;
+    if (payload.replyMode === 'delta' && payload.fence && payload.fence.source) return payload.fence;
+    return fenceOfView(payload.view);
+  }
+
+  // Routine mark and work-plan routes that accept explicit opt-in replyMode: 'delta'.
+  const DELTA_COMMAND_PATHS = new Set([
+    'api/multi/crop/mark',
+    'api/multi/crop/unmark',
+    'api/multi/habitat/mark',
+    'api/multi/habitat/unmark',
+    'api/multi/pending/add',
+    'api/multi/pending/remove',
+    'api/multi/prune/add',
+    'api/multi/prune/remove',
+    'api/multi/economy/executor',
+    'api/multi/economy/disposition',
+  ]);
 
   // Commands reserve busy synchronously. Reads already on the wire can finish in parallel, but the edit waits
   // for their response headers (the server has checked the fence by then). Never replay or rebase a command.
@@ -81,7 +102,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     let payload = null;
     try { payload = await response.json(); } catch { payload = null; }
     if (payload?.refusal?.code === 'UnityBridgeLocked') hooks.checkWalk?.();
-    if (response.status === 200 && payload && payload.view) return { kind: 'ok', payload };
+    if (response.status === 200 && payload && (payload.view || (payload.replyMode === 'delta' && payload.fence))) return { kind: 'ok', payload };
     if (response.status === 409 && payload && payload.view && payload.refusal) return { kind: 'refused', payload };
     if (response.status === 503 && payload && payload.code === 'MultiViewPayloadBudgetExceeded') {
       return { kind: 'budget', status: 503, budget: payload };
@@ -534,6 +555,76 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     ecology: opt(ECOLOGY),
   }, scenesCoverLoadedLanes);
 
+  const DELTA_FENCE = record({
+    sessionId: req(TEXT),
+    planStateRevision: req(NUMBER),
+    source: req(record({ ecologicalYear: req(NUMBER), annualRevision: req(NUMBER), workRevision: req(NUMBER) })),
+  });
+
+  const DELTA_COMPETITION_REPORT = record({
+    targetTreeId: req(TEXT),
+    topFive: req(list(record({ treeId: req(TEXT) }))),
+    neighbours: req(list(record({ treeId: req(TEXT) }))),
+    cutoffM: req(NUMBER),
+    currentTotal: req(NUMBER),
+    hypotheticalTotal: opt(NUMBER), // null when the target itself is planned for Fell
+    remainingCount: req(NUMBER),
+    remainingSharePercent: req(NUMBER),
+  });
+
+  export const COMPETITION_DELTA_SCHEMA = record({
+    replyMode: req(TEXT),
+    fence: req(DELTA_FENCE),
+    areaId: req(TEXT),
+    competition: req(DELTA_COMPETITION_REPORT),
+  }, (d) => (d.replyMode !== 'delta' ? 'has unexpected replyMode ' + JSON.stringify(d.replyMode) : null));
+
+  export const COMMAND_DELTA_SCHEMA = record({
+    replyMode: req(TEXT),
+    fence: req(DELTA_FENCE),
+    previousPlanStateRevision: req(NUMBER),
+    woodlandSummary: req(record({})),
+    areaMarks: opt(list(record({ areaId: req(TEXT), cropTreeIds: req(list(TEXT)), habitatTreeIds: req(list(TEXT)) }))),
+    pending: opt(list(FELL_ORDER)),
+    approved: opt(record({ orders: req(list(FELL_ORDER)) })),
+    pendingChanged: req(BOOLEAN),
+    pendingPrunes: opt(list(record({}))),
+    prunesChanged: req(BOOLEAN),
+    treePrunes: opt(list(record({
+      areaId: req(TEXT),
+      treeId: req(TEXT),
+      pruneEligible: req(BOOLEAN),
+      pruneRefusalCode: opt(TEXT),
+      pruneRefusalReason: opt(TEXT),
+      nextPruneEligibleYear: opt(NUMBER),
+      prunePlanState: opt(TEXT),
+      ecologyPruneStatus: opt(record({})),
+    }))),
+    cropCandidateIds: opt(list(TEXT)),
+    habitatCandidateIds: opt(list(TEXT)),
+    candidatesChanged: req(BOOLEAN),
+    economyEnabled: req(BOOLEAN),
+    hasUnsavedProgress: req(BOOLEAN),
+    competitionAreaId: opt(TEXT),
+    competition: opt(DELTA_COMPETITION_REPORT),
+  }, (d) => {
+    if (d.replyMode !== 'delta') return 'has unexpected replyMode ' + JSON.stringify(d.replyMode);
+    if (d.pendingChanged && !Array.isArray(d.pending)) return 'pendingChanged is true without pending list';
+    if (d.prunesChanged && !Array.isArray(d.pendingPrunes)) return 'prunesChanged is true without pendingPrunes list';
+    if (d.candidatesChanged && (!Array.isArray(d.cropCandidateIds) || !Array.isArray(d.habitatCandidateIds))) {
+      return 'candidatesChanged is true without candidate ID lists';
+    }
+    return null;
+  });
+
+  export function requireCompetitionDelta(payload) {
+    checkNode(payload, COMPETITION_DELTA_SCHEMA, 'competitionDelta');
+  }
+
+  export function requireCommandDelta(payload) {
+    checkNode(payload, COMMAND_DELTA_SCHEMA, 'commandDelta');
+  }
+
   // Walks one value against one schema node and throws an ordinary read failure at the first mismatch. The path names
   // the member ("[]" for any list item) so the failure explains itself without building a path for every element.
   function checkNode(value, node, path) {
@@ -660,6 +751,198 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
       a.source.workRevision === b.source.workRevision;
   }
 
+  export function matchesCurrentFence(fence) {
+    const cur = currentFence();
+    if (!cur || !fence || !fence.source) return false;
+    return cur.sessionId === fence.sessionId &&
+      cur.planStateRevision === fence.planStateRevision &&
+      JSON.stringify(cur.source) === JSON.stringify(fence.source);
+  }
+
+  // Merges an opt-in trimmed command delta into the live client state ONLY when the session, source token and prior
+  // plan-state revision match the exact state on screen (and standOverview, when loaded). Returns false without mutating
+  // anything on any schema error or fence mismatch so the caller fetches the full stand instead.
+  export function applyCommandDelta(delta, options) {
+    try {
+      requireCommandDelta(delta);
+    } catch {
+      return false;
+    }
+    if (!state.view || !state.view.source) return false;
+    if (state.view.sessionId !== delta.fence.sessionId) return false;
+    if (state.view.planStateRevision !== delta.previousPlanStateRevision) return false;
+    const expectedSourceJson = JSON.stringify(delta.fence.source);
+    if (JSON.stringify(state.view.source) !== expectedSourceJson) return false;
+    if (state.standOverview) {
+      const ovFence = state.standOverview.fence;
+      if (!ovFence || ovFence.sessionId !== delta.fence.sessionId ||
+          ovFence.planStateRevision !== delta.previousPlanStateRevision ||
+          JSON.stringify(ovFence.source) !== expectedSourceJson) {
+        return false;
+      }
+    }
+    if (delta.prunesChanged && !state.stage4) return false;
+    // Racks asked for before this command have not arrived. Their reading is from the older plan, so the caller reads the
+    // racks again instead (which also retires that older reading).
+    if (state.laneReadOwed) return false;
+
+    state.view.planStateRevision = delta.fence.planStateRevision;
+    state.view.source = delta.fence.source;
+    state.view.woodlandSummary = delta.woodlandSummary;
+    if (state.stage4) {
+      state.stage4.planStateRevision = delta.fence.planStateRevision;
+      state.stage4.source = delta.fence.source;
+    }
+    if (state.ecology) {
+      state.ecology.planStateRevision = delta.fence.planStateRevision;
+      state.ecology.source = delta.fence.source;
+    }
+    state.economyEnabled = delta.economyEnabled;
+    state.economy = delta.economyEnabled ? (delta.economy || null) : null;
+    state.hasUnsavedProgress = delta.hasUnsavedProgress;
+    if (delta.reviewPreview) state.reviewPreview = delta.reviewPreview;
+
+    if (Array.isArray(delta.areaMarks)) {
+      for (const am of delta.areaMarks) {
+        const cropIds = am.cropTreeIds.slice();
+        const habIds = am.habitatTreeIds.slice();
+        const area = areaView(am.areaId);
+        if (area) {
+          area.cropTreeIds = cropIds;
+          area.habitatTreeIds = habIds;
+          const habSet = new Set(habIds);
+          const cropSet = new Set(cropIds);
+          const livingIds = new Set();
+          for (const tr of area.trees) {
+            if (tr.isLiving) {
+              livingIds.add(tr.treeId);
+              if (habSet.has(tr.treeId)) tr.isHabitatTree = true;
+              else delete tr.isHabitatTree;
+            }
+          }
+          const scene = state.scenes && state.scenes[am.areaId];
+          if (Array.isArray(scene)) {
+            for (const item of scene) {
+              item.isCrop = livingIds.has(item.treeId) && cropSet.has(item.treeId);
+            }
+          }
+        }
+        if (state.standOverview && Array.isArray(state.standOverview.areas)) {
+          const ovArea = state.standOverview.areas.find((a) => a.areaId === am.areaId);
+          if (ovArea) {
+            ovArea.cropTreeIds = cropIds.slice();
+            ovArea.habitatTreeIds = habIds.slice();
+          }
+        }
+      }
+    }
+
+    if (delta.pendingChanged) {
+      state.view.pending = delta.pending.slice();
+      state.view.approved = delta.approved || null;
+      const pendingByArea = new Map();
+      for (const order of state.view.pending) {
+        let set = pendingByArea.get(order.areaId);
+        if (!set) { set = new Set(); pendingByArea.set(order.areaId, set); }
+        set.add(order.treeId);
+      }
+      const approvedByArea = new Map();
+      if (state.view.approved && Array.isArray(state.view.approved.orders)) {
+        for (const order of state.view.approved.orders) {
+          let set = approvedByArea.get(order.areaId);
+          if (!set) { set = new Set(); approvedByArea.set(order.areaId, set); }
+          set.add(order.treeId);
+        }
+      }
+      for (const [areaId, scene] of Object.entries(state.scenes || {})) {
+        if (!Array.isArray(scene)) continue;
+        const pSet = pendingByArea.get(areaId);
+        const aSet = approvedByArea.get(areaId);
+        for (const item of scene) {
+          if (item.status === 'Living' || item.status === 'PendingFell' || item.status === 'ApprovedFell') {
+            item.status = aSet && aSet.has(item.treeId) ? 'ApprovedFell'
+              : (pSet && pSet.has(item.treeId) ? 'PendingFell' : 'Living');
+          }
+        }
+      }
+    }
+
+    if (delta.prunesChanged && state.stage4) {
+      state.stage4.pendingPrunes = delta.pendingPrunes.slice();
+    }
+
+    if (Array.isArray(delta.treePrunes)) {
+      for (const tp of delta.treePrunes) {
+        if (state.stage4 && Array.isArray(state.stage4.areas)) {
+          const s4Area = state.stage4.areas.find((a) => a.areaId === tp.areaId);
+          const s4Tree = s4Area && Array.isArray(s4Area.trees)
+            ? s4Area.trees.find((t) => t.treeId === tp.treeId) : null;
+          if (s4Tree) {
+            s4Tree.pruneEligible = tp.pruneEligible;
+            s4Tree.nextPruneEligibleYear = tp.nextPruneEligibleYear ?? null;
+            s4Tree.prunePlanState = tp.prunePlanState ?? null;
+            if ('pruneRefusalCode' in s4Tree || !state.ecology) {
+              s4Tree.pruneRefusalCode = tp.pruneRefusalCode ?? null;
+              s4Tree.pruneRefusalReason = tp.pruneRefusalReason ?? null;
+            }
+          }
+        }
+        if (state.ecology && state.ecology.pruneStatusByTreeId && tp.ecologyPruneStatus) {
+          if (Object.prototype.hasOwnProperty.call(state.ecology.pruneStatusByTreeId, tp.treeId) || areaView(tp.areaId)) {
+            state.ecology.pruneStatusByTreeId[tp.treeId] = tp.ecologyPruneStatus;
+          }
+        }
+      }
+    }
+
+    if (delta.candidatesChanged) {
+      const cropCands = new Set(delta.cropCandidateIds);
+      const habCands = new Set(delta.habitatCandidateIds);
+      for (const area of state.view.areas) {
+        for (const tr of area.trees) {
+          if (tr.isLiving) {
+            if (cropCands.has(tr.treeId)) tr.isCropCandidate = true;
+            else delete tr.isCropCandidate;
+            if (habCands.has(tr.treeId)) tr.isHabitatCandidate = true;
+            else delete tr.isHabitatCandidate;
+          }
+        }
+      }
+    }
+
+    if (state.standOverview) {
+      state.standOverview.fence = delta.fence;
+      state.standOverview.woodlandSummary = delta.woodlandSummary;
+      state.standOverview.economyEnabled = delta.economyEnabled;
+      state.standOverview.economy = delta.economyEnabled ? (delta.economy || null) : null;
+      state.standOverview.hasUnsavedProgress = delta.hasUnsavedProgress;
+      if (delta.reviewPreview) state.standOverview.reviewPreview = delta.reviewPreview;
+      if (delta.pendingChanged) {
+        state.standOverview.pending = delta.pending.slice();
+        state.standOverview.approved = delta.approved || null;
+      }
+    }
+
+    const opts = options || {};
+    state.overlap = null;
+    const target = state.competitionTarget;
+    if (target && !livingIn(target.areaId, target.treeId)) {
+      hooks.clearCompetition();
+    } else if (target && delta.competitionAreaId === target.areaId && delta.competition &&
+               delta.competition.targetTreeId === target.treeId) {
+      state.competition = { areaId: delta.competitionAreaId, report: delta.competition };
+      state.competitionTag = hooks.competitionTag();
+    }
+    const refresh = state.competitionTarget !== null && state.competitionTag !== hooks.competitionTag();
+    if (refresh && !state.batch) state.competition = null;
+    hooks.reconcileDrafts();
+    if (!opts.skipRender) hooks.renderAll();
+    if (refresh && !state.lock && !state.batch && !state.queueRunning && !opts.skipCompetitionRefresh) {
+      hooks.refreshCompetition({ alreadyCleared: true });
+    }
+    return true;
+  }
+
   // Scenario 2 (Stage 4): read-only GET api/multi/scenario-two (version, systems, species site readouts, creation racks and
   // 2.5 m ground arrays). Accepted data, in-flight request and failure are each tied to rootKey() so stale revisions never
   // show, a failed read never retries in a loop, and late replies for an older revision are ignored. Passing force = true
@@ -679,7 +962,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     if (state.scenarioTwoDataKey === key && state.scenarioTwo) return state.scenarioTwo;
     if (state.scenarioTwoPendingKey === key) return null;
     if (!force && state.scenarioTwoFailedKey === key) return null;
-    if (state.busy || state.lock) return null;
+    if (state.lock) return null; // a busy page is fine: fencedFetch waits for the command to end
     const req = ++state.scenarioTwoRequest;
     state.scenarioTwoPendingKey = key;
     state.scenarioTwoFailedKey = null;
@@ -692,7 +975,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
       state.scenarioTwoPendingKey = null;
       state.scenarioTwoFailedKey = key;
       state.scenarioTwoError = 'Scenario 2 site readings are unavailable right now.';
-      hooks.renderAll?.();
+      drawLateData('scenarioTwo');
       return null;
     }
     let payload = null;
@@ -704,14 +987,14 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
       state.scenarioTwoDataKey = key;
       state.scenarioTwoFailedKey = null;
       state.scenarioTwoError = null;
-      hooks.renderAll?.();
+      drawLateData('scenarioTwo');
       return payload;
     }
     state.scenarioTwoFailedKey = key;
     state.scenarioTwoError = (payload && payload.refusal && payload.refusal.message)
       ? payload.refusal.message
       : 'Scenario 2 site readings are unavailable right now.';
-    hooks.renderAll?.();
+    drawLateData('scenarioTwo');
     return null;
   }
 
@@ -848,6 +1131,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
   export async function refreshMultiStandFrame(activeAreaId, singleLaneMode, what, options) {
     const opts = options || {};
     const req = ++state.laneRequest;
+    state.laneReadOwed = true;
     const outcome = await fetchMultiStandCFence(activeAreaId, singleLaneMode);
     if (req !== state.laneRequest) return { kind: 'superseded' };
     if (outcome.kind === 'ok') {
@@ -893,8 +1177,11 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
 
   // Publishes a frame that has already passed the schema check.
   function publishPayload(payload, keepOverlap) {
+    const yearTag = (view) => (view ? view.sessionId + ':' + view.source.annualRevision : null);
+    const prevYearTag = yearTag(state.view);
     const prevTreeTag = state.view ? (state.view.sessionId + ':' + state.view.source.annualRevision + ':' + state.view.source.workRevision) : null;
     const prevSessionId = state.view ? state.view.sessionId : null;
+    state.laneReadOwed = false;
     state.view = payload.view;
     state.scenes = payload.scenes || {};
     state.stage4 = payload.stage4 || null;
@@ -921,6 +1208,11 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
       state.structureLoading = false;
       state.structure = null;
       state.structureRootTag = null;
+      // Inspect Cell: a reading still on its way belongs to the woodland before this one. Its late reply is ignored whatever it
+      // says, and the panel asks for a cell again. A reading already shown stays through work in the same year only.
+      state.cellPick += 1;
+      state.cellLoading = false;
+      if (yearTag(payload.view) !== prevYearTag) state.cellDetail = null;
     }
     if (state.cellDetail && !state.cellDetail.missing &&
         !groundCell(state.cellDetail.areaId, state.cellDetail.column, state.cellDetail.row)) {
@@ -942,7 +1234,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     hooks.renderAll();
     // A running order queue sends its next edit straight away, which would make this read's fence stale before the server
     // sees it. The queue asks for one read itself when it ends (commands.js refreshCompetitionAfterQueue).
-    if (refresh && !state.lock && !state.batch && !state.queueRunning) hooks.refreshCompetition();
+    if (refresh && !state.lock && !state.batch && !state.queueRunning) hooks.refreshCompetition({ alreadyCleared: true });
     if (prevTreeTag && nextTreeTag !== prevTreeTag && !state.lock && !state.batch && !state.queueRunning &&
         byId('side').getAttribute('data-pane') === 'details') {
       hooks.refreshStructure();
@@ -964,30 +1256,71 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     let outcome;
     let postAction = null;
     let refreshFailure = null;
+    let deltaApplied = false;
+    let deltaUpdatedReview = false;
     try {
-      outcome = await call(path, body);
+      let sendBody = body;
+      if (DELTA_COMMAND_PATHS.has(path) && body && typeof body === 'object' && !('replyMode' in body)) {
+        sendBody = { ...body, replyMode: 'delta' };
+        if (state.competitionTarget) {
+          sendBody.competitionTarget = { areaId: state.competitionTarget.areaId, treeId: state.competitionTarget.treeId };
+        }
+      }
+      outcome = await call(path, sendBody);
       if (outcome.kind === 'ok') {
         clearAlert();
         state.lastWasReplay = Boolean(outcome.payload.execution && outcome.payload.execution.replayed);
-        const useLaneReads = isMultiLaneStand() || (outcome.payload.view && outcome.payload.view.areas && outcome.payload.view.areas.length >= 3);
-        if (useLaneReads) {
-          const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, what);
-          if (frame.kind !== 'ok') {
-            if (onRefreshFailed) {
-              refreshFailure = frame.kind;
-            } else {
-              if (frame.kind !== 'budget' && frame.kind !== 'superseded') {
-                showAlert([el('p', { class: 'alert-title' }, 'Rack refresh failed after ' + what + '.'), rereadButton()]);
+        if (outcome.payload.replyMode === 'delta') {
+          if (applyCommandDelta(outcome.payload, { skipRender: true })) {
+            deltaApplied = true;
+            deltaUpdatedReview = Boolean(outcome.payload.reviewPreview);
+          } else {
+            // Revision/session mismatch or unreadable delta: fall back to a full stand read.
+            if (isMultiLaneStand()) {
+              const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, what);
+              if (frame.kind !== 'ok') {
+                if (onRefreshFailed) refreshFailure = frame.kind;
+                else {
+                  if (frame.kind !== 'budget' && frame.kind !== 'superseded') {
+                    showAlert([el('p', { class: 'alert-title' }, 'Rack refresh failed after ' + what + '.'), rereadButton()]);
+                  }
+                  return;
+                }
               }
-              return;
+            } else {
+              const reread = await call('api/multi/view');
+              if (reread.kind !== 'ok' || !applyPayload(reread.payload, false)) {
+                if (onRefreshFailed) refreshFailure = 'read';
+                else {
+                  if (reread.kind === 'budget') showBudgetExceeded(what, reread.budget);
+                  else showReadFailure();
+                  return;
+                }
+              }
             }
           }
-        } else if (!applyPayload(outcome.payload, false)) {
-          // The command was answered but its view could not be read: the read-failure alert is already shown.
-          if (onRefreshFailed) refreshFailure = 'read';
-          else return;
+          postAction = refreshFailure ? 'refreshFailed' : 'ok';
+        } else {
+          const useLaneReads = isMultiLaneStand() || (outcome.payload.view && outcome.payload.view.areas && outcome.payload.view.areas.length >= 3);
+          if (useLaneReads) {
+            const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, what);
+            if (frame.kind !== 'ok') {
+              if (onRefreshFailed) {
+                refreshFailure = frame.kind;
+              } else {
+                if (frame.kind !== 'budget' && frame.kind !== 'superseded') {
+                  showAlert([el('p', { class: 'alert-title' }, 'Rack refresh failed after ' + what + '.'), rereadButton()]);
+                }
+                return;
+              }
+            }
+          } else if (!applyPayload(outcome.payload, false)) {
+            // The command was answered but its view could not be read: the read-failure alert is already shown.
+            if (onRefreshFailed) refreshFailure = 'read';
+            else return;
+          }
+          postAction = refreshFailure ? 'refreshFailed' : 'ok';
         }
-        postAction = refreshFailure ? 'refreshFailed' : 'ok';
       } else if (outcome.kind === 'refused') {
         const useLaneReads = isMultiLaneStand() || (outcome.payload.view && outcome.payload.view.areas && outcome.payload.view.areas.length >= 3);
         if (useLaneReads) {
@@ -1006,13 +1339,15 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
       state.busy = false;
       document.documentElement.classList.remove('busy');
     }
+    // Drawn after busy ends: this is the action's only full render, so nothing on it may be left as it looks mid-command.
+    if (deltaApplied) hooks.renderAll();
     if (postAction === 'refreshFailed') {
       // Committed, but the page could not read the result: the caller decides what to do and what to tell the player.
       onRefreshFailed(outcome.payload, refreshFailure);
     } else if (postAction === 'ok') {
       if (onCommitted) onCommitted(outcome.payload);
       if (focusAfter) keepFocusOr(focusAfter);
-      hooks.refreshReviewPreview();
+      if (!deltaUpdatedReview) hooks.refreshReviewPreview();
       if (state.historyOpen) hooks.loadHistoryIndex(null, false);
     } else if (postAction === 'refused') {
       if (state.lock) showLockAlert('Refused: ' + what + '. Nothing changed.');

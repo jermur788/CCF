@@ -559,6 +559,7 @@ await check('T4-05 GET scenario-two ties data to current revision, bounds failur
       if (renderCalls < 10) api.ensureScenarioTwo();
       workPlan.renderRack();
     };
+    hooks.renderLateData = () => hooks.renderAll(); // the page draws late site readings through this
 
     // 1. Year 0 succeeds with 565 stems.
     responder = async () => ({ status: 200, json: async () => payloadFor(state.view, 565) });

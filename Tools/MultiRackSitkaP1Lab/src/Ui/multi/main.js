@@ -33,7 +33,7 @@ import { openingReadSettled } from './intro/intro.js';
 import { hideLoadingScreen, loadingScreenShown, showLoadingScreen } from './intro/intro.js';
 import { useQuoteBank } from './intro/intro.js';
 import { FORESTRY_QUOTES } from './forestry-quotes.js';
-import { beginScenarioOne, chooseOpening, chooseScenarioOne, initTutorial, scenarioWalkStage, openingWalkPending, restartScenarioOne, resumePausedStageFour, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape, tutorialRack1Half } from './tutorial/runner.js';
+import { beginScenarioOne, chooseOpening, chooseScenarioOne, flushTutorialPanels, initTutorial, scenarioWalkStage, openingWalkPending, restartScenarioOne, resumePausedStageFour, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape, tutorialRack1Half } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, readAutoSwitchToFell, saveAutoSwitchToFell, saveSetting } from './store.js';
 import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, isScenarioTwoWoodland, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
 
@@ -760,7 +760,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       collectClears(state.ecology.approvedClear || [], 'clear-cell-approved');
     }
 
-    const showMoisture = !state.moistureHidden && ['woodland', 'regeneration', 'habitat'].includes(state.lens);
+    const showMoisture = moistureShown();
     const customMoistureCells = showMoisture && Array.isArray(area.moistureCells) && area.moistureCells.length > 0
       ? Object.freeze(area.moistureCells.slice())
       : Object.freeze([]);
@@ -939,6 +939,10 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     };
   }
 
+  function moistureShown() {
+    return !state.moistureHidden && ['woodland', 'regeneration', 'habitat'].includes(state.lens);
+  }
+
   function buildMapFrame(options) {
     const areasAll = allAreas();
     const areaId = state.areaId || null;
@@ -954,8 +958,30 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const selectedPj = currentJuvenile();
     const reference = areaId ? referenceIn(areaId) : null;
     const draftIds = areaId ? draftOf(areaId).slice() : [];
+    const clearPlantKey = state.ecology
+      ? [
+        (state.ecology.pendingClear || []).map((c) => c.areaId + ':' + c.column + ',' + c.row).join(';'),
+        (state.ecology.approvedClear || []).map((c) => c.areaId + ':' + c.column + ',' + c.row).join(';'),
+        (state.ecology.pendingPlanting || []).map((o) => o.orderId).join(';'),
+        (state.ecology.approvedPlanting || []).map((o) => o.orderId).join(';'),
+      ].join('|')
+      : '';
+    // Everything the 2.5D view's trees, ground and shadows are built from. While it is unchanged a new frame (selection,
+    // marks, queued work, halos) only updates the scene in place (view25d/adapter.js).
+    const structuralRevision = [
+      state.view ? state.view.sessionId : '',
+      state.view && state.view.source ? state.view.source.ecologicalYear : '',
+      state.view && state.view.source ? state.view.source.annualRevision : '',
+      state.view && state.view.source ? state.view.source.workRevision : '',
+      state.overlay || '',
+      moistureShown() ? '1' : '0',
+      visRaw.map((a) => a.areaId).join(','),
+      clearPlantKey,
+      dl ? dl.ecologicalYear + ':' + (dl.woodland ? dl.woodland.totalCount : 0) : '',
+    ].join('|');
     const sceneRevision = nextMapSceneRevision([
       state.view, state.scenes, state.ecology, state.stage4, state.standOverview,
+      state.view ? state.view.planStateRevision : null,
       areaId, state.mapMode, state.lens, state.overlay, state.moistureHidden, state.lock,
       report, selectedTree, reference, draftIds.join(','), visRaw.map((a) => a.areaId).join(','), dl,
     ]);
@@ -1039,7 +1065,11 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     }, options);
     // Custom woodland terrain: the engine's ground grid, contour lines and labels ride on the frame for the 2.5D view, which
     // only draws them. Absent on flat ground, so a flat woodland's frame is exactly the contract's frame.
-    const terrainFrame = state.view && state.view.terrain ? Object.freeze({ ...contractFrame, terrain: state.view.terrain }) : contractFrame;
+    const terrainFrame = Object.freeze({
+      ...contractFrame,
+      structuralRevision,
+      ...(state.view && state.view.terrain ? { terrain: state.view.terrain } : {}),
+    });
     // Scenario 1 "Check my marks" (tutorial/runner.js): the checked trees ride on the frame for the 2.5D view's labelled pins
     // (adapter.js placeMarkCheck). Like terrain, outside the map contract; absent when nothing is being checked.
     // The tree being inspected in the Extend panel gets the same kind of labelled pin.
@@ -1160,7 +1190,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const read = currentCandidates();
     if (read) lastCandidateLists = { sessionId: state.view.sessionId, crop: read.crop, habitat: read.habitat };
     try {
-      renderAll();
+      renderLateData('candidates');
     } catch {
       // The cache is settled either way; a render failure here must not leave the shared read rejected.
     }
@@ -2731,6 +2761,70 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
 
   // ---- rendering ------------------------------------------------------------------------------------------------------
 
+  // P2-B.3: Dirty-flag hidden/collapsed inspector panes so clicks do not rebuild closed Tree Table, History, Work Plan,
+  // Details, Navigator, Rack, Extend, or Learn drawers; each pane flushes immediately on any open/expand/tab switch.
+  const ALL_DIRTY_PANES = Object.freeze(['tree', 'navigator', 'rack', 'extend', 'plan', 'trees', 'history', 'details', 'learn']);
+  const dirtyPanes = new Set(ALL_DIRTY_PANES);
+
+  function renderPaneContents(pane) {
+    switch (pane) {
+      case 'tree':
+        renderOverlap();
+        renderCellInspector();
+        renderPlantDrawer();
+        renderSpotDrawer();
+        renderJuvenileInspector();
+        renderInspector();
+        syncCropInspectButton();
+        renderLensSlots();
+        renderCompetition();
+        renderBatchResult();
+        break;
+      case 'navigator':
+        renderNavigator();
+        break;
+      case 'rack':
+        renderRack();
+        break;
+      case 'extend':
+        renderExtendTreatment();
+        break;
+      case 'plan':
+        renderPlan();
+        renderExtractionRack();
+        renderChoicesReset();
+        renderReceipt();
+        break;
+      case 'trees':
+        renderTable();
+        break;
+      case 'history':
+        renderHistory();
+        flushTutorialPanels();
+        break;
+      case 'details':
+        renderDetails();
+        renderStructure();
+        break;
+      case 'learn':
+        flushTutorialPanels();
+        break;
+      default:
+        break;
+    }
+  }
+
+  function flushDirtyPane(pane) {
+    if (!pane || !state.view || !state.labels || !state.woodlandChosen || state.inspectorCollapsed) return;
+    if (dirtyPanes.has(pane)) {
+      dirtyPanes.delete(pane);
+      renderPaneContents(pane);
+      renderCommandGate();
+    } else if (pane === 'learn' || pane === 'history') {
+      flushTutorialPanels();
+    }
+  }
+
   function renderAll() {
     if (!state.view || !state.labels) return;
     updateWoodlandChosen();
@@ -2771,27 +2865,13 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (cropInspection) renderInspectLightChoices(); // the new frame may bring or drop the engine floor-light cells
     if (standViewAvailable && cropInspection) syncCropInspectionToSelection(frame);
     if (isScenarioTwoWoodland() && !state.inspection) ensureScenarioTwo();
-    renderOverlap();
-    renderCellInspector();
-    renderPlantDrawer();
-    renderSpotDrawer();
-    renderJuvenileInspector();
-    renderInspector();
-    syncCropInspectButton();
-    renderLensSlots();
-    renderCompetition();
-    renderBatchResult();
-    renderNavigator();
-    renderRack();
-    renderExtendTreatment();
-    renderPlan();
-    renderExtractionRack();
-    renderChoicesReset();
-    renderReceipt();
-    renderTable();
-    renderHistory();
-    renderDetails();
-    renderStructure();
+    for (const p of ALL_DIRTY_PANES) dirtyPanes.add(p);
+    const openPane = state.inspectorCollapsed ? null : byId('side').getAttribute('data-pane');
+    byId('extend-tab').disabled = !extendTreatmentAvailable();
+    if (openPane) {
+      dirtyPanes.delete(openPane);
+      renderPaneContents(openPane);
+    }
     if (state.historyOpen) renderHistoryDrawer();
     renderPaneButtons();
     renderCommandGate();
@@ -2801,12 +2881,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     renderOverheadButton();
     renderInspection();
     if (!state.inspection || !state.inspection.upload) forgetSurveyFile();
-    // Tutorial (TUT-P1): observes the state just rendered; it never switches panes and never sends a forestry command.
-    tutorialAfterRender(state);
-    syncTutorialDock();
-    // Playtest fixes 2026-12-17: the step card drawn just above decides whether a guided lesson may use Extend (its
-    // data-tutorial-extend flag), so the Extend tab follows that card in this same render, not one render later.
-    if (byId('extend-tab').disabled === extendTreatmentAvailable()) renderExtendTreatment();
+    syncTutorialAfterDraw();
     if (focusKey) {
       const again = document.querySelector('[data-focus-key="' + CSS.escape(focusKey) + '"]');
       if (again && again !== document.activeElement) again.focus({ preventScroll: Boolean(tabScroll) });
@@ -2816,6 +2891,15 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       tabScroll.applied = treePane.scrollTop;
       if (!state.treeHistory?.pending && (!state.competitionTarget || state.competition)) tabScroll = null;
     }
+  }
+
+  function syncTutorialAfterDraw() {
+    // Tutorial (TUT-P1): observes the state just rendered; it never switches panes and never sends a forestry command.
+    tutorialAfterRender(state);
+    syncTutorialDock();
+    // Playtest fixes 2026-12-17: the step card drawn just above decides whether a guided lesson may use Extend (its
+    // data-tutorial-extend flag), so the Extend tab follows that card in this same render, not one render later.
+    if (byId('extend-tab').disabled === extendTreatmentAvailable()) renderExtendTreatment();
   }
 
   function experimentBadgeText() {
@@ -3206,6 +3290,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       toggle.setAttribute('aria-label', state.inspectorCollapsed ? 'Expand the inspector' : 'Collapse the inspector');
     }
     syncPlanOverlay();
+    if (!state.inspectorCollapsed) flushDirtyPane(byId('side')?.getAttribute('data-pane'));
     refreshNextAction();
     requestReframe();
     onExtractionRackPaneChange();
@@ -3256,8 +3341,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       const id = selectedId();
       if (id && livingIn(areaId, id)) {
         state.competitionTarget = { areaId, treeId: id };
-        renderAll();
-        refreshCompetition();
+        refreshCompetition(); // the new racks are drawn already
       }
       const drafts = draftOf(areaId).length;
       announce('Showing ' + areaName(areaId) + '.' + (id ? ' Selected tree ' + id + '.' : '') +
@@ -3278,8 +3362,9 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const id = selectedId();
     if (id && livingIn(areaId, id)) {
       state.competitionTarget = { areaId, treeId: id };
+      state.competition = null;
       renderAll();
-      refreshCompetition();
+      refreshCompetition({ alreadyCleared: true });
     } else {
       clearCompetition();
       renderAll();
@@ -3289,12 +3374,87 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       (drafts ? ' ' + plural(drafts, 'draft choice', 'draft choices') + ' kept for this reference.' : ''));
   }
 
+  // A click on a living tree waits for its competitor reply (a few ms) so that both are drawn by one renderAll. If the reply
+  // takes longer than this, the selection is drawn without it and the reply draws the competitors later.
+  const CHOOSE_TREE_REPLY_WAIT_MS = 60;
+  let chooseTreeRenderTimer = 0;
+  function cancelChooseTreeCoalesce() {
+    const waiting = chooseTreeRenderTimer !== 0;
+    clearTimeout(chooseTreeRenderTimer);
+    chooseTreeRenderTimer = 0;
+    return waiting; // true: the click has not been drawn yet
+  }
+
+  // Which parts show each kind of late reply (store.js drawLateData). map: the stand view and its key; panes: tabs, of which
+  // a closed one is drawn when it opens.
+  const LATE_DATA = Object.freeze({
+    competition: { map: true, panes: ['tree'] },
+    candidates: { map: true, panes: [] },
+    scenarioTwo: { map: false, panes: ['tree', 'rack'] },
+    planFigures: { map: false, panes: ['plan'] },
+    extend: { map: true, panes: ['extend'] },
+    compare: { map: true, panes: ['plan'] },
+  });
+  function renderLateData(kind) {
+    if (!state.view || !state.labels || !state.woodlandChosen) return;
+    const { map, panes } = LATE_DATA[kind];
+    keepingPlace(() => {
+      if (map) {
+        const frame = buildMapFrame();
+        renderMapKey(frame);
+        if (standViewAvailable) mapRenderer.render(frame);
+        if (standViewAvailable && cropInspection) syncCropInspectionToSelection(frame);
+        renderCandidateTools();
+      }
+      const openPane = state.inspectorCollapsed ? null : byId('side').getAttribute('data-pane');
+      for (const pane of panes) {
+        dirtyPanes.add(pane);
+        if (pane !== openPane) continue;
+        dirtyPanes.delete(pane);
+        renderPaneContents(pane);
+      }
+      renderCommandGate();
+      syncTutorialAfterDraw();
+    });
+  }
+
+  // A partial draw keeps keyboard focus and the remembered Tab scroll, unless the player has scrolled or moved on since.
+  function keepingPlace(draw) {
+    const treePane = byId('pane-tree');
+    if (tabScroll && (tabScroll.pick !== state.mapPick || tabScroll.applied !== treePane.scrollTop)) tabScroll = null;
+    const focused = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-focus-key') : null;
+    draw();
+    if (focused) {
+      const again = document.querySelector('[data-focus-key="' + CSS.escape(focused) + '"]');
+      if (again && again !== document.activeElement) again.focus({ preventScroll: true });
+    }
+    if (tabScroll) {
+      treePane.scrollTop = tabScroll.top;
+      tabScroll.applied = treePane.scrollTop;
+      if (!state.treeHistory?.pending && (!state.competitionTarget || state.competition)) tabScroll = null;
+    }
+  }
+
+  // Async read-only inspector reads (tree growth history, Scots pine / birch-alder detail) only change the open Tree
+  // inspector card and never alter the 2.5D scene, minimap, or other panels.
+  function renderTreeDetailsOnly() {
+    if (!state.view || !state.labels || !state.woodlandChosen) return;
+    if (state.inspectorCollapsed || byId('side').getAttribute('data-pane') !== 'tree') return;
+    keepingPlace(() => {
+      renderInspector();
+      syncCropInspectButton();
+      renderLensSlots();
+      renderCommandGate();
+    });
+  }
+
   // Both the history and competitor reads temporarily shorten the inspector. Remember the
   // requested offset across those renders, even if the browser clamps it while loading.
   let tabScroll = null;
   function chooseTree(areaId, treeId, fromList, keepScroll = false) {
     if (!treeIn(areaId, treeId)) return;
     if (state.batch || state.queueRunning) { waitForBatch(); return; }
+    cancelChooseTreeCoalesce();
     const pane = byId('pane-tree');
     const top = tabScroll?.pick === state.mapPick && tabScroll.applied === pane.scrollTop ? tabScroll.top : pane.scrollTop;
     state.mapPick += 1;
@@ -3321,13 +3481,32 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     mapRenderer.setSelection(createMapSelection('tree', areaId, treeId), { redraw: false });
     if (fromList) state.overlap = null;
     resetReasonPicker();
-    if (livingIn(areaId, treeId)) state.competitionTarget = { areaId, treeId };
-    else clearCompetition();
-    showPane('tree');
+    if (livingIn(areaId, treeId)) {
+      state.competitionTarget = { areaId, treeId };
+      state.competition = null;
+    } else {
+      clearCompetition();
+    }
+    dirtyPanes.delete('tree'); // drawn by the renderAll below, not once more when the pane opens
+    showPane('tree', { callerDraws: true });
+    if (state.competitionTarget) {
+      // The tree's own card is drawn at once: callers focus its heading straight away and must not find the previous tree there.
+      renderTreeDetailsOnly();
+      const pickSeq = state.mapPick;
+      chooseTreeRenderTimer = setTimeout(() => {
+        chooseTreeRenderTimer = 0;
+        if (state.mapPick !== pickSeq) return;
+        renderAll();
+        if (!keepScroll) pane.scrollTop = 0;
+      }, CHOOSE_TREE_REPLY_WAIT_MS);
+      announce('Selected tree ' + treeLabel(treeId) + ' (' + speciesLabel(speciesOf(treeId)) + ') in ' + areaName(areaId) + '.' + cleared);
+      refreshCompetition({ coalesced: true, keepScroll });
+      return;
+    }
     renderAll();
     if (!keepScroll) pane.scrollTop = 0;
     announce('Selected tree ' + treeLabel(treeId) + ' (' + speciesLabel(speciesOf(treeId)) + ') in ' + areaName(areaId) + '.' + cleared);
-    if (state.competitionTarget) refreshCompetition();
+    if (state.competitionTarget) refreshCompetition({ alreadyCleared: true });
   }
 
   function chooseJuvenile(areaId, juvenileId) {
@@ -3343,7 +3522,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (j.areaId !== state.areaId) commitFocusArea(j.areaId, true);
     state.selectedJuvenile = { areaId: j.areaId, juvenileId: j.juvenileId };
     mapRenderer.setSelection(createMapSelection('juvenile', j.areaId, j.juvenileId), { redraw: false });
-    showPane('tree');
+    showPane('tree', { callerDraws: true });
     renderAll();
     byId('pane-tree').scrollTop = 0;
     byId('pj-heading').focus();
@@ -3609,6 +3788,9 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       if (isMultiLaneStand() && intent.areaId !== state.areaId) {
         if (!areaView(intent.areaId)) await showArea(intent.areaId, { keepCamera: true });
         chooseTree(intent.areaId, intent.treeId, false);
+        // The racks this focus shows are already loaded: the competition read checks the fence, so no second stand read.
+        const wanted = visibleLaneIds(allAreas(), intent.areaId, state.singleLaneMode, window.innerWidth);
+        if (livingIn(intent.areaId, intent.treeId) && wanted.length === state.view.areas.length && wanted.every((id) => areaView(id))) return;
         await refreshMultiStandFrame(intent.areaId, state.singleLaneMode, 'Focus ' + areaName(intent.areaId));
         return;
       }
@@ -3636,7 +3818,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       if (areaId !== state.areaId) { state.areaId = areaId; }
       state.plantDraft = { areaId, u: localU, v: localV, xM, zM };
       state.plantResult = null;
-      showPane('tree');
+      showPane('tree', { callerDraws: true });
       renderAll();
       byId('plant-heading').focus();
       announce('Planting preview in ' + areaName(areaId) + '. Choose Queue to Work Plan to add it.');
@@ -3648,7 +3830,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       if (areaId !== state.areaId) { state.areaId = areaId; }
       state.spotDraft = { areaId, u: localU, v: localV, xM, zM };
       state.spotResult = null;
-      showPane('tree');
+      showPane('tree', { callerDraws: true });
       renderAll();
       byId('spot-heading').focus();
       announce('Provisional Draft Spot Clear (~1 m², 0.564 m ring) in ' + areaName(areaId) + ' at X ' + fixed(xM, 2) + ' m, Z ' + fixed(zM, 2) + ' m (snap OFF; zero order queued).');
@@ -4907,6 +5089,9 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   hooks.loadHistoryIndex = loadHistoryIndex;
   hooks.reconcileDrafts = reconcileDrafts;
   hooks.refreshCompetition = refreshCompetition;
+  hooks.cancelChooseTreeCoalesce = cancelChooseTreeCoalesce;
+  hooks.renderTreeDetailsOnly = renderTreeDetailsOnly;
+  hooks.renderLateData = renderLateData;
   hooks.refreshReviewPreview = refreshReviewPreview;
   hooks.refreshStructure = refreshStructure;
   hooks.renderAll = renderAll;
@@ -4916,6 +5101,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   hooks.toggleDraft = toggleDraft;
   hooks.workTotals = workTotals;
   hooks.expandInspector = expandInspector;
+  hooks.flushDirtyPane = flushDirtyPane;
+  hooks.flushTutorialPanels = flushTutorialPanels;
   hooks.syncTutorialDock = syncTutorialDock;
   const startOpeningWalk = initWalk(() => {
     // A reload during a walk resumes the live session under the modal.

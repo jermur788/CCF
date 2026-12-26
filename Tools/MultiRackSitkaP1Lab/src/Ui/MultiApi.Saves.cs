@@ -204,6 +204,7 @@ internal sealed partial class PlayerApi
 
         MultiAreaLoadResult result;
         MultiAreaCompositeUiSnapshot snapshot;
+        MultiSessionState current;
         int totalRecordedYears;
         bool economyEnabled;
         MultiEconomySnapshotDto? economy;
@@ -217,15 +218,19 @@ internal sealed partial class PlayerApi
             var activeState = multiHost.Current;
             if (!ReferenceEquals(activeState, capturedState))
             {
+                activeState.InvalidateAssessmentCache();
                 result = new MultiAreaLoadResult(activeState.Session.ReadView(), 0, null,
                     "PlayerSessionMismatch", "the active session changed before load could commit; nothing changed");
             }
             else if (loadFailure is not null)
             {
+                activeState.InvalidateAssessmentCache();
                 result = new MultiAreaLoadResult(activeState.Session.ReadView(), 0, null, loadFailure.Code, loadFailure.Message);
             }
             else if (loaded!.SchemaVersion == Phase1SaveFormat.SchemaVersion)
             {
+                // Save v2 restores in place into the same session instance (potentially to an earlier revision): invalidate cache.
+                activeState.InvalidateAssessmentCache();
                 try
                 {
                     result = activeState.Session.Restore(request.Fence!, loaded.V2!);
@@ -235,10 +240,12 @@ internal sealed partial class PlayerApi
                 {
                     result = new MultiAreaLoadResult(activeState.Session.ReadView(), 0, null, refusal.Code, refusal.Message);
                 }
+                activeState.InvalidateAssessmentCache();
             }
             else if (loaded.BuiltInStand is not null)
             {
                 // Built-in stand Save v3: restored in place into the matching open built-in stand, exactly like a v2 load.
+                activeState.InvalidateAssessmentCache();
                 try
                 {
                     result = activeState.Session.RestoreBuiltInV3(request.Fence!, loaded.V3!);
@@ -248,6 +255,7 @@ internal sealed partial class PlayerApi
                 {
                     result = new MultiAreaLoadResult(activeState.Session.ReadView(), 0, null, refusal.Code, refusal.Message);
                 }
+                activeState.InvalidateAssessmentCache();
             }
             else
             {
@@ -265,6 +273,7 @@ internal sealed partial class PlayerApi
                 }
                 catch (P1Refusal refusal)
                 {
+                    activeState.InvalidateAssessmentCache();
                     result = new MultiAreaLoadResult(activeState.Session.ReadView(), 0, null, refusal.Code, refusal.Message);
                 }
             }
@@ -272,7 +281,7 @@ internal sealed partial class PlayerApi
             // A committed load replaces the playable woodland, so it also ends any survey inspection (same lock, same commit).
             if (result.RefusalCode is null) ClearInspectionLocked();
 
-            var current = multiHost.Current;
+            current = multiHost.Current;
             snapshot = current.Adapter.ReadCompositeUiSnapshot();
             totalRecordedYears = current.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
             economyEnabled = current.Session.SelectedModels.IsEconomyEnabled;
@@ -292,7 +301,8 @@ internal sealed partial class PlayerApi
                 MultiLabels, frame.Stage4, frame.Ecology, info, notice,
                 frame.HistoryTruncated, totalRecordedYears, frame.ProjectionCompacted, frame.Stage4Compacted,
                 frame.PayloadBudgetExceeded, economyEnabled, economy, hasUnsavedProgress, experimentBadge, recipeDto,
-                frame.PruneLogTruncated), ResponseJson));
+                frame.PruneLogTruncated), ResponseJson),
+            sessionState: current);
         await WriteBoundedBytesAsync(context, StatusOf(result.RefusalCode), rawBytes, budget, bounded.PayloadBudgetExceeded);
     }
 

@@ -132,7 +132,7 @@ internal sealed partial class PlayerApi
             }
             else
             {
-                var assessment = DisplayCandidates(view, active.Session.ReadMarteloscope());
+                var assessment = CachedDisplayMarteloscope(view, active);
                 status = StatusCodes.Status200OK;
                 payload = new MultiCandidatesPayload(FenceOf(view),
                     Array.AsReadOnly(assessment.CropCandidates.Select(CandidateDto).ToArray()),

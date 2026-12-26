@@ -183,6 +183,7 @@ internal sealed partial class PlayerApi
 
         Notice? refusal = null;
         MultiAreaCompositeUiSnapshot outSnap;
+        MultiSessionState active;
         int totalRecordedYears;
         MultiReviewPreviewDto? reviewPreview;
         bool economyEnabled;
@@ -270,7 +271,8 @@ internal sealed partial class PlayerApi
 
         lock (multiHost.SyncLock)
         {
-            var active = multiHost.Current;
+            active = multiHost.Current;
+            if (refusal is not null) active.InvalidateAssessmentCache();
             outSnap = active.Adapter.ReadCompositeUiSnapshot();
             totalRecordedYears = active.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
             reviewPreview = TryPreviewForView(active, outSnap.View);
@@ -290,7 +292,8 @@ internal sealed partial class PlayerApi
                 refusal, frame.HistoryTruncated, totalRecordedYears, reviewPreview,
                 frame.ProjectionCompacted, frame.Stage4Compacted, frame.PayloadBudgetExceeded,
                 economyEnabled, economy, hasUnsavedProgress, experimentBadge, activeRecipe,
-                frame.PruneLogTruncated), ResponseJson));
+                frame.PruneLogTruncated), ResponseJson),
+            sessionState: active);
         await WriteBoundedBytesAsync(context, StatusOf(refusal?.Code), rawViewBytes, budget, bounded.PayloadBudgetExceeded);
     }
 

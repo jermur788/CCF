@@ -169,7 +169,7 @@ test('F-04: Extend auto-preview coalesces same-tick requests and always reads th
   assert.match(plan, /if \(extendNeedsRead\(state\.extendTreatment, rootKey\(\), !state\.busy && !blocked\(\)\)\) void requestExtendPreview\(\);/,
     'the queued read checks state.extendTreatment when it runs, never a captured object');
   // A read that comes back for a woodland that changed meanwhile is dropped and read again, not turned into a refusal.
-  assert.match(plan, /if \(et\.key !== rootKey\(\)\) \{\n\s*hooks\.renderAll\(\);\n\s*return;\n\s*\}/);
+  assert.match(plan, /if \(et\.key !== rootKey\(\)\) \{\n\s*drawLateData\('extend'\);\n\s*return;\n\s*\}/);
   // The engine call itself is unchanged: one preview endpoint, no new maths.
   assert.equal((plan.match(/api\/multi\/extend-treatment\/preview/g) || []).length, 1);
 });

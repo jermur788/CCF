@@ -26,7 +26,7 @@ internal sealed partial class PlayerApi
                 var preview = active.Session.PreviewNextReviewYear(request.Fence!);
                 var view = active.Adapter.Read();
                 var fence = FenceOf(view);
-                var boundedView = BoundSessionViewForAux(view);
+                var boundedView = BoundSessionViewForAux(view, active);
                 bool isOverdue = string.Equals(preview.Label, MultiAreaTimePacingConstants.OverdueReviewPeriodLabel, StringComparison.Ordinal);
                 status = StatusCodes.Status200OK;
                 payload = new MultiPreviewReviewPayload(
@@ -37,11 +37,12 @@ internal sealed partial class PlayerApi
             }
             catch (P1Refusal refusal)
             {
+                active.InvalidateAssessmentCache();
                 var view = active.Adapter.Read();
                 status = StatusCodes.Status409Conflict;
                 payload = new MultiPreviewReviewPayload(
                     null, null, null, null, null, null, null, null, null, null, null,
-                    FenceOf(view), BoundSessionViewForAux(view), new Notice(refusal.Code, refusal.Message));
+                    FenceOf(view), BoundSessionViewForAux(view, active), new Notice(refusal.Code, refusal.Message));
                 budget = ActiveStandBudget(view.Areas.Count, active.Session.GenesisStemCount);
             }
         }
@@ -58,6 +59,7 @@ internal sealed partial class PlayerApi
         AdvanceYearsResult? result = null;
         Notice? refusalNotice = null;
         MultiAreaCompositeUiSnapshot snapshot;
+        MultiSessionState active;
         int totalRecordedYears;
         bool economyEnabled;
         MultiEconomySnapshotDto? economy;
@@ -66,7 +68,7 @@ internal sealed partial class PlayerApi
         Core.WoodlandImport.Inspection.BuiltInWoodlandEntry? inspectionBlock;
         lock (multiHost.SyncLock)
         {
-            var active = multiHost.Current;
+            active = multiHost.Current;
             // Commit-time survey check: the body is already read, and nothing runs between this check and the skip.
             inspectionBlock = InspectionBlockerLocked();
             if (inspectionBlock is null)
@@ -107,6 +109,8 @@ internal sealed partial class PlayerApi
                     refusalNotice = new Notice(refusal.Code, refusal.Message);
                 }
             }
+            if (refusalNotice is not null || (result is not null && result.IsRefusal))
+                active.InvalidateAssessmentCache();
             snapshot = active.Adapter.ReadCompositeUiSnapshot();
             totalRecordedYears = active.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
             economyEnabled = active.Session.SelectedModels.IsEconomyEnabled;
@@ -135,7 +139,8 @@ internal sealed partial class PlayerApi
                     frame.View, frame.Scenes, frame.Stage4, frame.Ecology,
                     refusalNotice, frame.HistoryTruncated, totalRecordedYears,
                     frame.ProjectionCompacted, frame.Stage4Compacted, frame.PayloadBudgetExceeded, economyEnabled, economy,
-                    frame.PruneLogTruncated, hasUnsavedProgress), ResponseJson));
+                    frame.PruneLogTruncated, hasUnsavedProgress), ResponseJson),
+                sessionState: active);
             await WriteBoundedBytesAsync(context, StatusCodes.Status409Conflict, refusalBytes, budget, refusalBounded.PayloadBudgetExceeded);
             return;
         }
@@ -160,7 +165,8 @@ internal sealed partial class PlayerApi
                 frame.View, frame.Scenes, frame.Stage4, frame.Ecology,
                 notice, frame.HistoryTruncated, totalRecordedYears,
                 frame.ProjectionCompacted, frame.Stage4Compacted, frame.PayloadBudgetExceeded, economyEnabled, economy,
-                frame.PruneLogTruncated, hasUnsavedProgress), ResponseJson));
+                frame.PruneLogTruncated, hasUnsavedProgress), ResponseJson),
+            sessionState: active);
         await WriteBoundedBytesAsync(context, status, rawBytes, budget, bounded.PayloadBudgetExceeded);
     }
 

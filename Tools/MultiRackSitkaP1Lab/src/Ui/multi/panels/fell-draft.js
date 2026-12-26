@@ -1,10 +1,10 @@
 // S0c provenance: panels/fell-draft.js [L4] — section(s) 13 from multi.js
 import { fieldTag, fieldTagData } from '../map/map-key.js';
 import { COMPETITOR_COLOURS } from '../map/contract.js';
-import { addAvailability, announce, applyPayload, call, currentFence, fenceOfView, lockCommands, mutationBudgetDetail, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
+import { addAvailability, announce, applyCommandDelta, applyPayload, call, currentFence, fenceOfReply, lockCommands, matchesCurrentFence, mutationBudgetDetail, refreshMultiStandFrame, renderCommandGate, requireCompetitionDelta, showBudgetExceeded } from '../api.js';
 import { el, fixed, label, listIds, plural, setIconLabel } from '../dom.js';
 import { stemDispositionInfo } from './work-plan.js';
-import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, recordMarkUndo, referenceIn, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
+import { drawLateData, isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, recordMarkUndo, referenceIn, rootKey, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
   // ---- Competition and Fell draft -------------------------------------------------------------------------------------
 
   export function competitionTag() { return JSON.stringify([state.view ? currentFence() : null, state.competitionTarget]); }
@@ -15,30 +15,68 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
     state.competitionRequest += 1;
   }
 
-  export async function refreshCompetition() {
+  export async function refreshCompetition(options) {
+    const opts = options || {};
     const target = state.competitionTarget;
     if (!state.view || !target || state.lock) return;
     const tag = competitionTag();
     const request = ++state.competitionRequest;
     state.competition = null;
-    hooks.renderAll();
-    const outcome = await call('api/multi/competition', { fence: currentFence(), areaId: target.areaId, treeId: target.treeId });
+    if (!opts.alreadyCleared && !opts.coalesced) drawLateData('competition');
+    const outcome = await call('api/multi/competition', { fence: currentFence(), areaId: target.areaId, treeId: target.treeId, replyMode: 'delta' });
     if (request !== state.competitionRequest || tag !== competitionTag() || state.lock || state.busy) return;
     if (outcome.kind === 'ok') {
+      if (outcome.payload.replyMode === 'delta') {
+        let valid = false;
+        try {
+          requireCompetitionDelta(outcome.payload);
+          valid = matchesCurrentFence(outcome.payload.fence);
+        } catch {
+          valid = false;
+        }
+        if (!valid) {
+          const undrawn = Boolean(hooks.cancelChooseTreeCoalesce?.());
+          clearCompetition();
+          const key = rootKey();
+          let drawn;
+          if (isMultiLaneStand()) drawn = (await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Competition')).kind === 'ok';
+          else {
+            const full = await call('api/multi/view');
+            // A command or another tree has redrawn the page since: this view may be older than what is on it.
+            if (request + 1 !== state.competitionRequest || key !== rootKey() || state.busy || state.lock) {
+              if (undrawn) hooks.renderAll();
+              return;
+            }
+            drawn = full.kind === 'ok' && applyPayload(full.payload, false);
+          }
+          if (!drawn && undrawn) hooks.renderAll();
+          else if (!drawn) drawLateData('competition');
+          return;
+        }
+      }
+      const undrawn = Boolean(hooks.cancelChooseTreeCoalesce?.());
       state.competition = { areaId: outcome.payload.areaId, report: outcome.payload.competition };
       state.competitionTag = tag;
       const dropped = reconcileDrafts();
-      hooks.renderAll();
+      if (undrawn) hooks.renderAll();
+      else drawLateData('competition');
+      if (undrawn && !opts.keepScroll) {
+        const pane = byId('pane-tree');
+        if (pane) pane.scrollTop = 0;
+      }
       if (dropped) announce(dropped);
     } else {
+      const undrawn = Boolean(hooks.cancelChooseTreeCoalesce?.());
       clearCompetition();
+      let drawn = false;
       if (outcome.kind === 'budget') {
         showBudgetExceeded('Competition', outcome.budget);
       } else if (outcome.kind === 'refused') {
-        if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Competition');
-        else applyPayload(outcome.payload, false);
+        if (isMultiLaneStand()) drawn = (await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Competition')).kind === 'ok';
+        else drawn = applyPayload(outcome.payload, false);
       }
-      hooks.renderAll();
+      if (!drawn && undrawn) hooks.renderAll();
+      else if (!drawn) drawLateData('competition');
       byId('competition-content').append(el('p', { class: 'note' }, 'Competition unavailable or the view changed. Select the tree again.'));
     }
   }
@@ -313,11 +351,27 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
     state.batchResultOpen = false;
     state.busy = true;
     document.documentElement.classList.add('busy');
-    hooks.renderAll();
+    if (ids.length > 1) drawLateData('competition'); // "Adding 1 of 3…" on the Tree tab
+    else renderCommandGate();
+    let deltaUpdatedReview = false;
     // Publishes the frame after an engine reply; true only when it was read and published.
-    const publishAfterReply = async (payload) => {
-      result.replyFence = fenceOfView(payload.view);
+    const publishAfterReply = async (payload, isOk) => {
+      result.replyFence = fenceOfReply(payload);
       result.replyPayload = payload;
+      if (isOk && payload.replyMode === 'delta') {
+        if (applyCommandDelta(payload, { skipRender: true, skipCompetitionRefresh: true })) {
+          result.frameCurrent = true;
+          deltaUpdatedReview = Boolean(payload.reviewPreview);
+          return;
+        }
+        if (isMultiLaneStand()) {
+          result.frameCurrent = (await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Add to Fell plan')).kind === 'ok';
+        } else {
+          const full = await call('api/multi/view');
+          result.frameCurrent = full.kind === 'ok' && applyPayload(full.payload, false);
+        }
+        return;
+      }
       if (isMultiLaneStand()) result.frameCurrent = (await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Add to Fell plan')).kind === 'ok';
       else result.frameCurrent = applyPayload(payload, false);
     };
@@ -328,21 +382,24 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
       result.frameCurrent = false;
       // options.dispositions[treeId]: the destination the player confirmed for a staged rack's tree whose earlier one the
       // save did not keep (commands.js askRackChoice); the server accepts it for such a tree only.
-      const body = { fence, areaId, treeId, reason };
+      const body = { fence, areaId, treeId, reason, replyMode: 'delta' };
       if (opts.dispositions && opts.dispositions[treeId]) body.disposition = opts.dispositions[treeId];
+      if (index === ids.length - 1 && state.competitionTarget) {
+        body.competitionTarget = { areaId: state.competitionTarget.areaId, treeId: state.competitionTarget.treeId };
+      }
       const outcome = await call('api/multi/pending/add', body);
       if (outcome.kind === 'ok') {
         result.confirmed.push(treeId);
         if (state.drafts[areaId] && state.drafts[areaId].ref === ref) {
           state.drafts[areaId].ids = state.drafts[areaId].ids.filter((id) => id !== treeId);
         }
-        await publishAfterReply(outcome.payload);
+        await publishAfterReply(outcome.payload, true);
         continue;
       }
       firstNotSent = index + 1;
       if (outcome.kind === 'refused') {
         result.refused = { treeId, code: outcome.payload.refusal.code, message: outcome.payload.refusal.message };
-        await publishAfterReply(outcome.payload);
+        await publishAfterReply(outcome.payload, false);
       } else if (outcome.kind === 'budget') {
         result.unconfirmed = { treeId, budget: true, detail: 'the reply exceeded the active size limit (HTTP 503) ' +
           'after the request reached the engine; the order may have been added' };
@@ -384,7 +441,7 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
       else add.focus();
     }
     if (!state.lock && state.competitionTarget && state.competitionTag !== competitionTag()) refreshCompetition();
-    if (!state.lock && !result.unconfirmed) hooks.refreshReviewPreview();
+    if (!state.lock && !result.unconfirmed && !deltaUpdatedReview) hooks.refreshReviewPreview();
   }
 
   function batchSummary(result) {

@@ -41,6 +41,7 @@ internal sealed partial class PlayerApi
     private Task ReadMultiViewAsync(HttpContext context)
     {
         MultiAreaCompositeUiSnapshot snapshot;
+        MultiSessionState active;
         int totalRecordedYears;
         MultiReviewPreviewDto? reviewPreview;
         bool economyEnabled;
@@ -51,7 +52,7 @@ internal sealed partial class PlayerApi
         string experimentBadge;
         lock (multiHost.SyncLock)
         {
-            var active = multiHost.Current;
+            active = multiHost.Current;
             snapshot = active.Adapter.ReadCompositeUiSnapshot();
             totalRecordedYears = active.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
             reviewPreview = TryPreviewForView(active, snapshot.View);
@@ -66,7 +67,8 @@ internal sealed partial class PlayerApi
         // The host's woodland badge rides along on the plain view read, so a page reload knows a Scenario 1 Replica session
         // (its badge keeps the "Scenario 1 Replica" prefix) from the guided tutorial's starter. Presentation only.
         var bounded = SerializeBoundedMultiView(snapshot, totalRecordedYears, reviewPreview, out byte[] bytes,
-            economyEnabled, economy, budget, hasUnsavedProgress, recipeDto, experimentBadge: experimentBadge);
+            economyEnabled, economy, budget, hasUnsavedProgress, recipeDto, experimentBadge: experimentBadge,
+            sessionState: active);
         return WriteBoundedBytesAsync(context, StatusCodes.Status200OK, bytes, budget, bounded.PayloadBudgetExceeded);
     }
 
@@ -153,9 +155,11 @@ internal sealed partial class PlayerApi
         bool hasUnsavedProgress = false,
         MultiWoodlandRecipeDto? recipe = null,
         Func<BoundedMultiFrame, byte[]>? envelopeSerializer = null,
-        string? experimentBadge = null) =>
+        string? experimentBadge = null,
+        MultiSessionState? sessionState = null) =>
         SerializeBoundedMultiView(snapshot.View, snapshot.Readout, snapshot.Ecology, totalRecordedYears, reviewPreview,
-            out finalBytes, economyEnabled, economy, budgetOverride, hasUnsavedProgress, recipe, envelopeSerializer, experimentBadge);
+            out finalBytes, economyEnabled, economy, budgetOverride, hasUnsavedProgress, recipe, envelopeSerializer,
+            experimentBadge, sessionState);
 
     private static BoundedMultiSnapshot SerializeBoundedMultiView(
         MultiAreaSessionView fullView,
@@ -170,7 +174,8 @@ internal sealed partial class PlayerApi
         bool hasUnsavedProgress = false,
         MultiWoodlandRecipeDto? recipe = null,
         Func<BoundedMultiFrame, byte[]>? envelopeSerializer = null,
-        string? experimentBadge = null)
+        string? experimentBadge = null,
+        MultiSessionState? sessionState = null)
     {
         // N-1: a retained Habitat Tree is never projected as prunable, in any tier (MultiApi.Habitat.cs).
         fullStage4 = WithHabitatPruneTruth(fullStage4, fullView);
@@ -181,7 +186,7 @@ internal sealed partial class PlayerApi
         var fullScenes = ScenesOf(fullView);
         var projEco = ProjectEcologyForView(fullEcology, fullView);
         int ecoBytes = projEco is null ? 0 : JsonSerializer.SerializeToUtf8Bytes(projEco, ResponseJson).Length;
-        var extras = WoodlandExtrasOf(fullView);
+        var extras = WoodlandExtrasOf(fullView, sessionState);
         // The one elevation source for this view (the woodland's terrain; flat ground for every flat woodland).
         var elevation = GroundElevationProfile.ForView(fullView);
 
@@ -364,7 +369,15 @@ internal sealed partial class PlayerApi
         internal MarteloscopeTreeAssessment? AssessmentFor(string treeId) => Marteloscope?.Find(treeId);
     }
 
-    private static WoodlandViewExtras WoodlandExtrasOf(MultiAreaSessionView root)
+    private static MarteloscopeStandAssessment ComputeDisplayMarteloscope(MultiAreaSessionView root) =>
+        DisplayCandidates(root, MarteloscopeRules.Assess(MultiAreaContinuation.MarteloscopeInputsOf(root)));
+
+    internal static MarteloscopeStandAssessment CachedDisplayMarteloscope(MultiAreaSessionView root, MultiSessionState? sessionState = null) =>
+        sessionState is not null
+            ? sessionState.AssessmentCache.GetOrCompute(root, ComputeDisplayMarteloscope)
+            : ComputeDisplayMarteloscope(root);
+
+    private static WoodlandViewExtras WoodlandExtrasOf(MultiAreaSessionView root, MultiSessionState? sessionState = null)
     {
         // Forest Maker areas show as "Rack 1", "Rack 2", … in engine area order. The engine label ("Lane A") is unchanged
         // because it is part of the generated area definition (manifest and save identity). Built-in MA-1 / MA-1-MIXED
@@ -377,7 +390,7 @@ internal sealed partial class PlayerApi
                 labels[root.Areas[i].AreaId] = "Rack " + (i + 1).ToString(CultureInfo.InvariantCulture);
         }
         return new WoodlandViewExtras(MultiAreaContinuation.StandSummaryOf(root), labels,
-            DisplayCandidates(root, MarteloscopeRules.Assess(MultiAreaContinuation.MarteloscopeInputsOf(root))),
+            CachedDisplayMarteloscope(root, sessionState),
             root.StandRecords?.ThinningBaselines.Count ?? 0, root.TreeSpecies);
     }
 
@@ -570,7 +583,7 @@ internal sealed partial class PlayerApi
     private static Task WriteBoundedJsonAsync<T>(HttpContext context, int status, T payload, MultiViewBudgetLimit budget) =>
         WriteBoundedBytesAsync(context, status, JsonSerializer.SerializeToUtf8Bytes(payload, ResponseJson), budget);
 
-    private static object BoundSessionViewForAux(MultiAreaSessionView view)
+    private static object BoundSessionViewForAux(MultiAreaSessionView view, MultiSessionState? sessionState = null)
     {
         const int AuxTailCap = 20;
         var trimmed = (view.Events.Count <= AuxTailCap && view.AnnualHistory.Count <= AuxTailCap)
@@ -588,7 +601,7 @@ internal sealed partial class PlayerApi
                 if (!tr.IsLiving) deadCount++;
             }
         }
-        var extras = WoodlandExtrasOf(view);
+        var extras = WoodlandExtrasOf(view, sessionState);
         return deadCount > 50 ? ProjectViewForBudget(trimmed, extras) : DecorateFullView(trimmed, extras);
     }
 
@@ -623,13 +636,14 @@ internal sealed partial class PlayerApi
             return;
         }
         MultiAreaCellDetailResult result;
+        MultiSessionState active;
         int totalRecordedYears;
         bool economyEnabled;
         MultiEconomySnapshotDto? economy;
         int genesisStems;
         lock (multiHost.SyncLock)
         {
-            var active = multiHost.Current;
+            active = multiHost.Current;
             result = active.Adapter.ReadCellDetail(request.Fence!, request.AreaId!, column, row);
             totalRecordedYears = active.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
             economyEnabled = active.Session.SelectedModels.IsEconomyEnabled;
@@ -643,7 +657,8 @@ internal sealed partial class PlayerApi
             envelopeSerializer: frame => JsonSerializer.SerializeToUtf8Bytes(new MultiCellPayload(frame.View, frame.Scenes,
                 result.Cell, notice, frame.Stage4, frame.Ecology,
                 frame.HistoryTruncated, totalRecordedYears, frame.ProjectionCompacted, frame.Stage4Compacted,
-                frame.PayloadBudgetExceeded, economyEnabled, economy, frame.PruneLogTruncated), ResponseJson));
+                frame.PayloadBudgetExceeded, economyEnabled, economy, frame.PruneLogTruncated), ResponseJson),
+            sessionState: active);
         await WriteBoundedBytesAsync(context, StatusOf(result.RefusalCode), rawBytes, budget, bounded.PayloadBudgetExceeded);
     }
 
@@ -651,21 +666,42 @@ internal sealed partial class PlayerApi
     {
         var request = await ReadMultiRequestAsync<MultiTreeRequest>(context, MultiTreeMembers);
         if (request is null) return;
+        if (!TryParseDeltaOptions(request.ReplyMode, competitionTarget: null, out bool wantsDelta, out _, out string? deltaError))
+        {
+            await WriteErrorAsync(context, StatusCodes.Status400BadRequest, "BadRequest", deltaError!);
+            return;
+        }
         MultiAreaCompetitionResult result;
-        MultiAreaCompositeUiReadout? composite;
-        int totalRecordedYears;
-        bool economyEnabled;
-        MultiEconomySnapshotDto? economy;
-        int genesisStems;
+        MultiSessionState active;
+        MultiAreaCompositeUiReadout? composite = null;
+        int totalRecordedYears = 0;
+        bool economyEnabled = false;
+        MultiEconomySnapshotDto? economy = null;
+        int genesisStems = 0;
+        MultiCompetitionDeltaPayload? deltaPayload = null;
         lock (multiHost.SyncLock)
         {
-            var active = multiHost.Current;
+            active = multiHost.Current;
             result = active.Adapter.Competition(request.Fence!, request.AreaId!, request.TreeId!);
-            composite = active.Adapter.CompositeFor(result.View);
-            totalRecordedYears = active.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
-            economyEnabled = active.Session.SelectedModels.IsEconomyEnabled;
-            economy = TryBuildEconomySnapshot(active.Session, result.View);
-            genesisStems = active.Session.GenesisStemCount;
+            if (wantsDelta && result.RefusalCode is null)
+            {
+                deltaPayload = new MultiCompetitionDeltaPayload(
+                    ReplyModeDelta, FenceOf(result.View), result.AreaId, result.Competition, Refusal: null);
+            }
+            else
+            {
+                composite = active.Adapter.CompositeFor(result.View);
+                totalRecordedYears = active.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
+                economyEnabled = active.Session.SelectedModels.IsEconomyEnabled;
+                economy = TryBuildEconomySnapshot(active.Session, result.View);
+                genesisStems = active.Session.GenesisStemCount;
+            }
+        }
+        if (deltaPayload is not null)
+        {
+            context.Response.Headers["X-Multi-Reply-Mode"] = ReplyModeDelta;
+            await WriteJsonAsync(context, StatusCodes.Status200OK, deltaPayload);
+            return;
         }
         var budget = ActiveStandBudget(result.View.Areas.Count, genesisStems);
         var notice = NoticeOf(result.RefusalCode, result.RefusalMessage);
@@ -677,7 +713,8 @@ internal sealed partial class PlayerApi
                     result.AreaId, result.Competition, notice,
                     frame.Stage4, frame.Ecology, frame.HistoryTruncated, totalRecordedYears,
                     frame.ProjectionCompacted, frame.Stage4Compacted, frame.PayloadBudgetExceeded, economyEnabled, economy,
-                    frame.PruneLogTruncated), ResponseJson));
+                    frame.PruneLogTruncated), ResponseJson),
+                sessionState: active);
             await WriteBoundedBytesAsync(context, StatusOf(result.RefusalCode), rawBytes, budget, bounded.PayloadBudgetExceeded);
         }
         else
@@ -693,6 +730,7 @@ internal sealed partial class PlayerApi
         var request = await ReadMultiRequestAsync<MultiHitRequest>(context, MultiHitMembers);
         if (request is null) return;
         MultiAreaHitResult result;
+        MultiSessionState active;
         MultiAreaCompositeUiReadout? composite;
         int totalRecordedYears;
         bool economyEnabled;
@@ -700,7 +738,7 @@ internal sealed partial class PlayerApi
         int genesisStems;
         lock (multiHost.SyncLock)
         {
-            var active = multiHost.Current;
+            active = multiHost.Current;
             result = active.Adapter.HitTest(request.Fence!, request.AreaId!, request.U!.Value, request.V!.Value);
             composite = active.Adapter.CompositeFor(result.View);
             totalRecordedYears = active.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
@@ -718,7 +756,8 @@ internal sealed partial class PlayerApi
                     result.AreaId, result.Candidates, notice,
                     frame.Stage4, frame.Ecology, frame.HistoryTruncated, totalRecordedYears,
                     frame.ProjectionCompacted, frame.Stage4Compacted, frame.PayloadBudgetExceeded, economyEnabled, economy,
-                    frame.PruneLogTruncated), ResponseJson));
+                    frame.PruneLogTruncated), ResponseJson),
+                sessionState: active);
             await WriteBoundedBytesAsync(context, StatusOf(result.RefusalCode), rawBytes, budget, bounded.PayloadBudgetExceeded);
         }
         else
