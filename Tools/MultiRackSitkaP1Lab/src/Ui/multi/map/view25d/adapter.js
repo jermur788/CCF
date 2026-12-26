@@ -8,7 +8,7 @@
 import { Box3, Color, DirectionalLight, Float32BufferAttribute, Frustum, HemisphereLight, InstancedBufferAttribute, MOUSE, Matrix3, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { COMPETITOR_COLOURS, DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
-import { broadleafFormKey, buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, OVERHEAD_CLEARANCE_M, prepareStandPack, standPacks, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
+import { BASE_STAND_PACKS, broadleafFormKey, buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, OVERHEAD_CLEARANCE_M, prepareStandPack, standPacks, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { cancelPack, hasPack, packFailure } from './packs.js';
 import { BANK_DRAW_OPTIONS, SURROUND_MIST, SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { fieldTag } from '../map-key.js';
@@ -345,6 +345,16 @@ export function joinBankFaces(layer, plan) {
       });
     }
     for (const end of ends) end.needsUpdate = true;
+  }
+}
+
+// Start fetching and decoding the always-needed base packs (ground, surround hedgerows/banks, paths/road, oak/beech
+// hedgerow trees and core fallback pack) in parallel with the opening stand API read, before WebGL setup runs.
+// Species-specific packs (sitkaforms, oakforms, beechforms, pine, deadwood, regen) wait until the stand frame is known.
+export function prefetchBasePacks() {
+  if (typeof fetch !== 'function') return;
+  for (const name of BASE_STAND_PACKS) {
+    if (!hasPack(name)) prepareStandPack(name).catch(() => {});
   }
 }
 
@@ -962,6 +972,11 @@ export function createView25dRenderer() {
     if (!frame) return '';
     const areaIds = (frame.visibleAreas || []).map((a) => a.areaId).join(',');
     const structuralRev = frame.structuralRevision !== undefined ? frame.structuralRevision : frame.sceneRevision;
+    const wanted = standPacks(frame);
+    const activeBroadleafForms = primitives?.assets?.broadleafFormsKey
+      ? primitives.assets.broadleafFormsKey.split(',').filter((p) => wanted.has(p)).join(',') : '';
+    const activePending = primitives?.assets?.pendingPacks
+      ? [...primitives.assets.pendingPacks].filter((p) => wanted.has(p)).join(',') : '';
     return [
       structuralRev,
       // Felling brash freshness compares engine deathYears with the frame's ecological year.
@@ -971,23 +986,24 @@ export function createView25dRenderer() {
       // Oak/beech broadleaf display forms (and legacy Sitka frames without sitkaVisualForm) switch shadow-casting meshes on marks.
       broadleafFormKey(frame, primitives),
       // Asset readiness: the first build after the embedded textures finish decoding switches procedural -> asset. Scots
-      // pine has its own readiness group (hidden while pending/failed), so its state is part of the key too.
+      // pine has its own readiness group (hidden while pending/failed), so its state is part of the key too — only when
+      // the current stand actually draws pine, so idle pine preloading never triggers a scene rebuild on a non-pine stand.
       // CORE pending hides the asset species (no procedural flash); CORE failure draws them procedurally, so all three differ.
       primitives && primitives.assets ? (primitives.assets.ready ? 'assets' : primitives.assets.failed ? 'core-failed' : 'core-pending') : 'procedural',
-      primitives && primitives.assets && primitives.assets.pineState ? 'pine-' + primitives.assets.pineState : '',
+      wanted.has('pine') && primitives && primitives.assets && primitives.assets.pineState ? 'pine-' + primitives.assets.pineState : '',
       // Realistic Sitka (Pass 5) / oak / beech textures: their own group (hidden while pending, V2 fallback after a failure).
       primitives && primitives.assets && primitives.assets.treesState ? 'trees-' + primitives.assets.treesState : '',
-      primitives && primitives.assets && primitives.assets.sitkaFormsState ? 'sitkaforms-' + primitives.assets.sitkaFormsState : '',
-      primitives?.assets?.broadleafFormsKey || '',
+      wanted.has('sitkaforms') && primitives && primitives.assets && primitives.assets.sitkaFormsState ? 'sitkaforms-' + primitives.assets.sitkaFormsState : '',
+      activeBroadleafForms,
       // V2 deadwood texture groups, one per V2 species (B1): hidden while pending, V2 when ready, procedural only after a failure.
       primitives && primitives.assets && primitives.assets.deadwoodTextureStates
         ? 'dwv2-' + Object.values(primitives.assets.deadwoodTextureStates).join(',') : '',
-      [...primitives.assets.pendingPacks].join(','),
+      activePending,
       primitives.hedgerow.state,
       primitives.hedgebank.state,
-      // Workshop deadwood / regen packs: each has its own texture readiness group (drawn once 'ready').
-      primitives && primitives.assets && primitives.assets.deadwoodPack ? 'dw-' + primitives.assets.deadwoodPack.state : '',
-      primitives && primitives.assets && primitives.assets.regenPack ? 'rg-' + primitives.assets.regenPack.state : '',
+      // Workshop deadwood / regen packs: each has its own texture readiness group (drawn once 'ready'), gated to stands that use them.
+      wanted.has('deadwood') && primitives && primitives.assets && primitives.assets.deadwoodPack ? 'dw-' + primitives.assets.deadwoodPack.state : '',
+      wanted.has('regen') && primitives && primitives.assets && primitives.assets.regenPack ? 'rg-' + primitives.assets.regenPack.state : '',
       // Walking path / gravel road layer: drawn once its own textures are ready (independent of CORE and pine).
       primitives && primitives.pathsRoad ? 'paths-' + primitives.pathsRoad.state : '',
     ].join('|');
@@ -2967,6 +2983,13 @@ export function createView25dRenderer() {
       }
     }
     if (mounted) return;
+    // Start fetching and decoding the opening stand's required packs before synchronous WebGL context/renderer setup so
+    // network I/O and worker image decoding overlap with WebGL initialization.
+    if (lastFrame && typeof fetch === 'function') {
+      for (const name of standPacks(lastFrame)) {
+        if (!hasPack(name) && !installed.has(name)) prepareStandPack(name).catch(() => {});
+      }
+    }
     containerEl = container || byId('view25d-host');
     if (!containerEl) throw new Error('2.5D host container missing');
 

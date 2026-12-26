@@ -54,10 +54,28 @@ export function decodePathsRoadPayload() {
   const { views, binaryBytes } = meshViews(meta, PATHROAD_PAYLOAD_MESH);
   const dequantise = (viewIndex, lo, hi, comps) => {
     const q = views[viewIndex];
-    const out = new Float32Array(q.length);
-    for (let i = 0; i < q.length; i++) {
-      const c = i % comps;
-      out[i] = lo[c] + (q[i] / 65535) * (hi[c] - lo[c]);
+    const len = q.length;
+    const out = new Float32Array(len);
+    if (comps === 3) {
+      const l0 = lo[0], l1 = lo[1], l2 = lo[2];
+      const s0 = (hi[0] - l0) / 65535, s1 = (hi[1] - l1) / 65535, s2 = (hi[2] - l2) / 65535;
+      for (let i = 0; i < len; i += 3) {
+        out[i] = l0 + q[i] * s0;
+        out[i + 1] = l1 + q[i + 1] * s1;
+        out[i + 2] = l2 + q[i + 2] * s2;
+      }
+    } else if (comps === 2) {
+      const l0 = lo[0], l1 = lo[1];
+      const s0 = (hi[0] - l0) / 65535, s1 = (hi[1] - l1) / 65535;
+      for (let i = 0; i < len; i += 2) {
+        out[i] = l0 + q[i] * s0;
+        out[i + 1] = l1 + q[i + 1] * s1;
+      }
+    } else {
+      for (let i = 0; i < len; i++) {
+        const c = i % comps;
+        out[i] = lo[c] + (q[i] / 65535) * (hi[c] - lo[c]);
+      }
     }
     return out;
   };
