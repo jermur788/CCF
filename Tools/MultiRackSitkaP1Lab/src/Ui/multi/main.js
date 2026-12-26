@@ -3376,12 +3376,13 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   }
 
   // A click on a living tree waits for its competitor reply (a few ms) so that both are drawn by one renderAll. If the reply
-  // is slower than the next animation frame, that frame draws the selection and the reply draws the competitors later.
-  let chooseTreeRenderRaf = 0;
+  // takes longer than this, the selection is drawn without it and the reply draws the competitors later.
+  const CHOOSE_TREE_REPLY_WAIT_MS = 60;
+  let chooseTreeRenderTimer = 0;
   function cancelChooseTreeCoalesce() {
-    const waiting = chooseTreeRenderRaf !== 0;
-    if (waiting) cancelAnimationFrame(chooseTreeRenderRaf);
-    chooseTreeRenderRaf = 0;
+    const waiting = chooseTreeRenderTimer !== 0;
+    clearTimeout(chooseTreeRenderTimer);
+    chooseTreeRenderTimer = 0;
     return waiting; // true: the click has not been drawn yet
   }
 
@@ -3448,16 +3449,16 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     }
     dirtyPanes.delete('tree'); // drawn by the renderAll below, not once more when the pane opens
     showPane('tree');
-    if (state.competitionTarget && typeof requestAnimationFrame === 'function') {
+    if (state.competitionTarget) {
       // The tree's own card is drawn at once: callers focus its heading straight away and must not find the previous tree there.
       renderTreeDetailsOnly();
       const pickSeq = state.mapPick;
-      chooseTreeRenderRaf = requestAnimationFrame(() => {
-        chooseTreeRenderRaf = 0;
+      chooseTreeRenderTimer = setTimeout(() => {
+        chooseTreeRenderTimer = 0;
         if (state.mapPick !== pickSeq) return;
         renderAll();
         if (!keepScroll) pane.scrollTop = 0;
-      });
+      }, CHOOSE_TREE_REPLY_WAIT_MS);
       announce('Selected tree ' + treeLabel(treeId) + ' (' + speciesLabel(speciesOf(treeId)) + ') in ' + areaName(areaId) + '.' + cleared);
       refreshCompetition({ coalesced: true, keepScroll });
       return;
