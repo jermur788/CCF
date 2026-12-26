@@ -1743,6 +1743,8 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .tutorial-step > .actions:has(#tutorial-continue, #tutorial-next), .tutorial-map-instead-row {
   position: sticky; bottom: 0; z-index: 1; background: var(--panel); padding-block: .2rem;
 }
+/* The sticky action covers the card's bottom padding too, including on a long marks report. */
+.tutorial-dock > .learn-step:has([data-tutorial-mark-check]) { padding-bottom: 0; }
 /* The finish button for a half of Rack 1 is the last thing on its card and stays in view while a long card scrolls behind it. */
 .tutorial-half-finish { position: sticky; bottom: -.8rem; z-index: 1; margin-top: .5rem; padding: .45rem 0 .8rem; border-top: 1px solid var(--line); background: var(--panel); }
 .tutorial-half-finish > p { margin: 0 0 .3rem; }
@@ -2803,11 +2805,35 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .workspace.fullscreen #tree-panel .ref-sub { margin: 0; }
 .workspace.fullscreen #tree-panel .ref-top { line-height: 1.15; }
 .workspace.fullscreen #tree-panel .comp-row.blocked .comp-why { white-space: normal; overflow: visible; }
+/* A pending tree can be removed beside the explanation of its locked rival checkboxes. */
+.workspace.fullscreen #competition-panel:has(#insp-remove-wrap:not([hidden])) {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: .4rem;
+}
+.workspace.fullscreen #competition-panel:has(#insp-remove-wrap:not([hidden])) #competition-content { display: contents; }
+.workspace.fullscreen #competition-panel :is(#competition-heading, .comp-head, .comp-rows, .comp-empty) { grid-column: 1 / -1; }
+.workspace.fullscreen #insp-remove-wrap { margin: 0; }
+.workspace.fullscreen #insp-remove { padding-inline: .35rem; }
+.workspace.fullscreen #tree-panel .comp-gate-note { margin: .15rem 0; padding: .2rem .4rem; line-height: 1.2; }
+.workspace.fullscreen #tree-panel .comp-gate-note button { min-height: 0; padding: 0; font: inherit; font-weight: 700; }
+.workspace.fullscreen #tree-panel .add-foot-planned { display: flex; align-items: center; gap: .35rem; line-height: 1.25; }
+.workspace.fullscreen #tree-panel #add-foot-view-plan { flex: none; min-height: 24px; padding-block: 0; }
+.workspace.fullscreen #tree-panel .batch-result { margin: 0; padding: .1rem .35rem; }
+.workspace.fullscreen #tree-panel .batch-head .alert-title { white-space: normal; overflow: visible; }
+.workspace.fullscreen #tree-panel .comp-row label { line-height: 1.15; padding-block: .1rem; }
+.workspace.fullscreen #tree-panel .ref-title { gap: .1rem .35rem; }
 @media (min-width: 1024px) and (max-height: 820px) {
-  .workspace.fullscreen #tree-panel .comp-gate-note { margin: .15rem 0; padding: .2rem .4rem; line-height: 1.2; }
-  .workspace.fullscreen #tree-panel .add-foot-planned { line-height: 1.25; }
-  .workspace.fullscreen #tree-panel #add-foot-view-plan { min-height: 24px; padding-block: 0; }
-  .workspace.fullscreen #tree-panel .ref-title { gap: .1rem .35rem; }
+  .workspace.fullscreen #tree-panel .comp-row label { padding-block: 0; }
+  /* Reserve the close button's space on the top line only. The pending chip and species can then share a line. */
+  .workspace.fullscreen #tree-panel .ref-id:has(.s-PendingFell) { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .3rem; }
+  .workspace.fullscreen #tree-panel .ref-id:has(.s-PendingFell) .ref-title { display: contents; }
+  .workspace.fullscreen #tree-panel .ref-head:has(.s-PendingFell) { padding-right: 0; }
+  .workspace.fullscreen #tree-panel .ref-id:has(.s-PendingFell) .ref-top { width: 100%; padding-right: 2.4rem; }
+  /* When the plan count is up, the empty draft count fits beside Add and Clear. */
+  .workspace.fullscreen #tree-panel .add-dock:not(.showing-result):has(#add-foot-planned:not([hidden])) .add-form:not([hidden]) {
+    display: flex; align-items: center; gap: .4rem;
+  }
+  .workspace.fullscreen #tree-panel .add-row { flex: 1; gap: .25rem; }
+  .workspace.fullscreen #tree-panel .draft-line { flex: 0 1 4.5rem; }
 }
 
 /* Tutorial controls keep their native Cut corners dimensions in every lesson. */

@@ -5,7 +5,7 @@ Local feature branch from `837a67863`. Publication and integration are with the 
 1. Instructions start open across lessons. The first **Show me how** still performs the card action. **Hide instructions** folds them until reopened or the step changes. Why starts closed. Main read and finish buttons stay in view.
 2. The first half prompts **Overlays → Show Crop Candidates**. In Rack 2, press E and use **Show Habitat Candidates**. The starter offers R2-13 (forked), R2-60 and R2-96 (coarse branching). Players may protect other trees or several. The first completes the card. The walk returns to a protected tree if present. Inspect R2-13 remains conditional on that actual Extend suggestion.
 3. Tab and Shift+Tab skip retained trees with candidates on. The tinted half stays reserved until opened. Once the second half runs out, other unmarked Rack 1 suggestions come back. With both switches off, map Tab reviews Crop Trees. After a mouse click on a rival, a panel button or a tutorial button, Tab steps trees and returns focus to the map. F6 into a pane keeps Tab inside that pane. Text fields and dialogs keep ordinary Tab navigation.
-4. Species and status sit with the portrait. The five competitor rows precede individual Fell actions and growth history. The Add row stays fixed. Secondary details can still scroll. After an individual Fell order, the panel returns to the selected tree’s new status.
+4. Species and status sit with the portrait. Remove from Fell Plan sits above the five competitors beside the reason their boxes are locked. The plan status, Edit plan link, blocked reasons and result strip stay readable. The fixed footer pairs the count with the next plan action. Secondary details can still scroll. After an individual Fell order, the panel returns to the selected tree’s new status.
 5. Checked trees have one named label and a shaped anchor (Crop circle, Fell square, Habitat diamond). Leaders follow the crown, labels avoid neighbouring marks and panels, and regular badges return on Continue. The earlier Step 4 screenshots showed folded instructions because the driver pressed **Show me how** twice. The driver now checks the untouched instructions and main action before and after **Check my marks**, then tests folding after the pin screenshots.
 6. Step 16 reads pending Work Plan entries. Approval or removal clears the warning. Skip to Review refuses both pending and approved work. A one-year advance offers to stay or explicitly cancel outstanding work with zero cuts. Cutting requires execution. See `MultiAreaTimePacing.cs` and `MultiAreaContinuation.Advance`.
 
@@ -62,6 +62,19 @@ Offline sampling at 2.5 cm intervals gave 88.48% cover for solid circular crown 
 
 The open middle strip follows the layout. Among stems, crown envelopes overlap heavily. Irregular branching and gaps in the foliage let more ground show than solid discs would. These figures describe simulated envelopes, not measured leaf cover. No clear radius bug was found, so crown scale is unchanged.
 
+## Independent review follow-up
+
+B-1 reproduced on `2e1a2a7dc`. With two orders and the Add result showing, the last row ran under the footer by 79 px at 720p and 107 px at 1080p after approval. Reopening the draft left 32 and 33 px covered. On pending R1-93 with three blocked neighbours, Remove was 91 and 26 px below the footer. The repair keeps the existing text sizes and portrait dimensions. The browser test requires eight clear pixels for the rows and Remove, measures before scrolling, and checks active controls, full titles and blocked reasons. It covers the approved and reopened plan, all five rivals pending with and without the result, the pending rival and the long Habitat badge on R1-122.
+
+N-3 removes the extra space below Continue on the Step 4 report. N-5 points at the E key on Step 12 when Habitat Candidates is already on in Rack 1.
+
+The coordinator parked four review notes.
+
+- N-1. The first help press still performs its action. The second folds the instructions.
+- N-2. With many pins, long leaders can cross.
+- N-4. The reference summary strip can cover a pin label.
+- N-6. Preserve the wording pin at `6ee0c1359` with a regular merge. Squashing loses the pinned commit.
+
 ## Verification scope
 
-Linux Chromium with WebGL and a fresh local Release server. The reshuffle driver covers the full list and long Habitat badges, returned marks at three zooms and Overhead, Rack 2 choice and real draft changes. The mouse checks verify the next unmarked candidate in the first half and map focus after ticking a rival and after Add to Fell plan. Pacing covers the Snapshot and Stage 2. Evidence goes in the external playtest folder. The desktop receiver is simulated against the real bridge API. No real Unity player, Windows run or independent review.
+Linux Chromium with WebGL and a fresh local Release server. The reshuffle driver covers the full list and long Habitat badges, returned marks at three zooms and Overhead, Rack 2 choice and real draft changes. The mouse checks verify the next unmarked candidate in the first half and map focus after ticking a rival and after Add to Fell plan. Pacing covers the Snapshot and Stage 2. Evidence goes in the external playtest folder. The desktop receiver is simulated against the real bridge API. No real Unity player or Windows run. The independent review covered the previous head.

@@ -1633,6 +1633,9 @@ function guidedControl(step) {
   if (spot === 'overlays' && !state.candidateFilter?.[filter]) {
     return byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-' + filter + '-toggle');
   }
+  if (rack2Habitat && state.areaId !== rackIdsOf(state.view)?.[1]) {
+    return byId('learn-step').querySelector('.tutorial-step-note [data-tutorial-icon="e"]')?.parentElement;
+  }
   if (state.inspectorCollapsed) return byId('inspector-toggle');
   const pane = byId('side').getAttribute('data-pane');
   const tab = (name) => document.querySelector('[data-pane-button="' + name + '"]');
@@ -1663,7 +1666,6 @@ function guidedControl(step) {
   if (spot === 'overlays') {
     // Don't direct a player to replace their first Crop Tree with a Habitat Tree while the first pick is loading.
     if (!item || item.isCrop || item.status !== 'Living' || isHabitatTree(state.areaId, id) ||
-      (rack2Habitat && state.areaId !== rackIdsOf(state.view)?.[1]) ||
       (filter === 'habitat' && pruneStatusOf(state.areaId, id)?.planState) ||
       (step.id === 'crop' && state.areaId !== rackIdsOf(state.view)?.[0])) return tab('tree');
     return byId(filter + '-button');

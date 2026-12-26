@@ -142,7 +142,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await idle();
   }
   // Check the actual first view, before Playwright has a chance to scroll a row into view.
-  async function panelFit(name) {
+  async function panelFit(name, { blocked = 0, remove = false, result = false, gate = null } = {}) {
     await page.waitForFunction(() => store.currentReport()?.targetTreeId === store.selectedId() && document.querySelectorAll('.comp-row').length === 5);
     const layout = await page.evaluate(() => {
       const box = selector => document.querySelector(selector).getBoundingClientRect();
@@ -152,15 +152,60 @@ await withFreshServer(async ({ url, baseUrl }) => {
         return b.width && b.height && b.left >= pane.left && b.right <= pane.right + 1 && b.top >= pane.top - 1 &&
           b.bottom <= bottom + 1 && el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
       };
-      const rows = [...document.querySelectorAll('#insp-key > div, .comp-row label, #insp-portrait, #insp-form')];
-      const clipped = [...document.querySelectorAll('#insp-key dd, .comp-line, .comp-why, #insp-role, #insp-chip:not([hidden])')]
+      const rows = [...document.querySelectorAll('#insp-key > div, .comp-row label, #insp-portrait, #insp-form, #insp-id, #insp-chip:not([hidden])')];
+      const clipped = [...document.querySelectorAll('#insp-key dt, #insp-key dd, .comp-line, .comp-why, #insp-role, #inspector-heading, #insp-chip:not([hidden]), .batch-head .alert-title, .comp-gate-note')]
         .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent);
-      return { shown: rows.filter(el => visible(el, foot.top)).length, clipped,
-        add: Boolean(visible(document.querySelector('#add-button'), Math.min(innerHeight, pane.bottom))),
-        gap: foot.top - box('.comp-rows').bottom, scroll: document.querySelector('#pane-tree').scrollTop };
+      const above = el => visible(el, foot.top);
+      const inFoot = el => visible(el, Math.min(innerHeight, pane.bottom)) && el.getBoundingClientRect().top >= foot.top;
+      const undo = document.querySelector('#insp-remove');
+      const gate = document.querySelector('.comp-gate-note');
+      const result = !document.querySelector('#batch-result').hidden;
+      const actions = result ? '#batch-result [data-batch="dismiss"], #add-foot-view-plan' : '#add-button, #draft-clear';
+      return { shown: rows.filter(above).length, clipped, blocked: document.querySelectorAll('.comp-row.blocked').length,
+        reasons: [...document.querySelectorAll('.comp-why')].filter(above).length,
+        gate: gate?.id, gateVisible: !gate || above(gate), result,
+        controls: [...document.querySelectorAll(actions)].filter(inFoot).length,
+        gap: foot.top - box('.comp-rows').bottom, scroll: document.querySelector('#pane-tree').scrollTop,
+        undoGap: above(undo) && !undo.disabled ? foot.top - undo.getBoundingClientRect().bottom : null };
     });
-    check(layout.shown === 10 && !layout.clipped.length && layout.add && !layout.scroll, name + ': all metrics, five rows and Add fit above the fold', layout);
+    console.log('     layout', name, JSON.stringify(layout));
+    check(layout.shown === 12 && !layout.clipped.length && layout.controls === 2 && !layout.scroll && layout.gap >= 8 &&
+      layout.blocked >= blocked && layout.reasons === layout.blocked && layout.result === result && layout.gateVisible &&
+      (!gate || layout.gate === gate) && (!remove || layout.undoGap >= 8),
+      name + ': all metrics, five rows, status and controls fit above the fold', layout);
     await shot(name);
+  }
+
+  async function planLayouts() {
+    const rival = page.locator('.comp-rows input[data-draft]:enabled:not(:checked)');
+    for (let i = 0; i < 5; i++) await rival.first().click();
+    await press('#add-button');
+    await panelFit('five-added', { blocked: 5, result: true });
+    await click('[data-batch="dismiss"]');
+    await panelFit('five-pending', { blocked: 5 });
+    await select('R1-93');
+    await panelFit('pending-with-neighbours', { blocked: 3, remove: true });
+    await press('#insp-remove');
+    const rivals = await page.evaluate(() => store.state.view.pending.map(order => store.treeLabel(order.treeId)));
+    for (const label of rivals) {
+      await select(label);
+      await press('#insp-remove');
+    }
+    await select('R1-99');
+    for (const i of [0, 1]) await rival.nth(i).click();
+    await press('#add-button');
+    await click('#workplan-open');
+    await press('#approve');
+    await select('R1-99');
+    await panelFit('approved', { blocked: 2, result: true, gate: 'competitor-plan-locked' });
+    check(await rival.count() === 3 && await page.locator('[data-edit-plan]').isEnabled(), 'approved plan offers both ways to edit');
+    await click('#workplan-open');
+    await press('#edit-approved');
+    await select('R1-99');
+    await panelFit('returned-to-draft', { blocked: 2, result: true, gate: 'competitor-plan-draft' });
+    // Leave the same single rival as the other tutorial routes.
+    await select('R1-95');
+    await press('#insp-remove');
   }
 
   async function checkMarkCard(action) {
@@ -479,9 +524,13 @@ await withFreshServer(async ({ url, baseUrl }) => {
         await press('#crop-button');
         await step('mark');
         if (howOnEvery) await howTwice('mark');
-        if (variant === 'browser') await panelFit('crop-panel');
-        await page.locator('.comp-rows input[data-draft]:enabled:not(:checked)').first().click();
-        await press('#add-button');
+        if (variant === 'browser') {
+          await panelFit('crop-panel');
+          await planLayouts();
+        } else {
+          await page.locator('.comp-rows input[data-draft]:enabled:not(:checked)').first().click();
+          await press('#add-button');
+        }
       }
       await step('habitat');
       if (variant === 'fewer') check(!seen.some((id) => ['crop', 'mark'].includes(id)), 'a walk with one Crop Tree and its rival goes on at the one thing still missing, the Habitat Tree', seen);
@@ -530,8 +579,10 @@ await withFreshServer(async ({ url, baseUrl }) => {
     }
 
     // The first half of Rack 1.
-    if (variant === 'browser') await panelFit('habitat-panel');
     if (variant === 'browser') {
+      await panelFit('habitat-panel');
+      check(await page.locator('#insp-id').innerText() === 'Rack 1 · Tree 122' && await page.locator('#insp-chip').innerText() === 'H · Habitat Tree',
+        'the three-digit Habitat title and its badge are both present');
       await overlay('crop', true);
       await page.waitForFunction(() => diag().management.candidates.crop.length && !store.state.busy);
     }
@@ -617,6 +668,13 @@ await withFreshServer(async ({ url, baseUrl }) => {
         await step('rack2-habitat');
         if (howOnEvery) await howTwice('rack2-habitat');
         check(!await page.locator('#tutorial-find-example').count() && /Show Habitat Candidates/.test(await card()), 'Rack 2 asks for a choice instead of naming a tree');
+        if (variant === 'browser') {
+          await overlay('habitat', true);
+          const cue = page.locator('.tutorial-step-note .tutorial-spotlight [data-tutorial-icon="e"]');
+          check(await cue.isVisible() && !await page.locator('[data-pane-button="tree"].tutorial-spotlight').count(),
+            'with Habitat Candidates already on in Rack 1, the cue points at E');
+          await shot('rack2-key');
+        }
         await page.keyboard.press('e');
         await page.waitForFunction(() => store.state.areaId === 'MA-B' && !store.state.busy);
         await overlay('habitat', true);

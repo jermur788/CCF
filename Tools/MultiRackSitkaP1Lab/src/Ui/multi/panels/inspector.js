@@ -149,7 +149,7 @@ import { renderTreePortrait } from './tree-portrait.js';
         ? el('button', { type: 'button', class: 'link-button species-link', 'data-encyclopedia-species': sp,
           'aria-controls': 'encyclopedia', title: 'Open ' + spName + ' in the In-Game Encyclopedia' }, spName)
         : el('span', { class: 'species-name' }, spName),
-      ' · ' + (snag ? 'Standing snag · ' : '') + baseStatusText(item));
+      item.status === 'PendingFell' ? '' : ' · ' + (snag ? 'Standing snag · ' : '') + baseStatusText(item));
     byId('insp-key').replaceChildren(
       keyFact('Diameter', fixed(tree.dbhCm, 1), 'cm'),
       keyFact('Height', fixed(tree.heightM, 1), 'm'),
