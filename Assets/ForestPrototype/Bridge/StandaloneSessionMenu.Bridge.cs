@@ -171,7 +171,7 @@ public sealed partial class StandaloneSessionMenu
             return true;
         }
         if (!bridge.Finished) return true;
-        if (bridge.Problem == null) Application.Quit(0);
+        if (bridge.Superseded || bridge.Problem == null) Application.Quit(0);
         else if (!noticeShown) BridgeNotice(bridge.Problem);
         else if (Keyboard.current?.escapeKey.wasPressedThisFrame == true ||
             Keyboard.current?.f10Key.wasPressedThisFrame == true ||

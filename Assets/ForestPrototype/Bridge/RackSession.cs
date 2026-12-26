@@ -131,7 +131,8 @@ internal sealed class RackSession : IDisposable
     HttpClient client;
     string lease;
 
-    bool invalidLease;
+    bool invalidLease, confirmedLease;
+    public bool Superseded { get; private set; }
     bool windowClose;
     readonly System.Diagnostics.Stopwatch sinceLock = new();
     readonly System.Diagnostics.Stopwatch closingTime = new();
@@ -214,7 +215,8 @@ internal sealed class RackSession : IDisposable
         // Preserve the rest of the window-close budget for unlock and
         // native Player shutdown, even if Management stops responding.
         // Never interrupt the initial lock before obtaining the ID for unlock.
-        bool acquiring = route == "lock" && lease == null;
+        bool acquiring = route == "lock" && lease == null ||
+            route == "walk" && lease != null && !confirmedLease;
         using var deadline = acquiring || route == "unlock"
             ? new System.Threading.CancellationTokenSource()
             : System.Threading.CancellationTokenSource.CreateLinkedTokenSource(
@@ -276,29 +278,37 @@ internal sealed class RackSession : IDisposable
             Restrict("The Woodland Map opened this walk for looking only");
     }
 
-    async Task<Guid> ReadWalk(string state)
+    void StopSuperseded()
     {
-        try
+        Superseded = invalidLease = true;
+        Diagnostic?.Invoke("CCF_BRIDGE_SUPERSEDED");
+        BeginClose();
+    }
+
+    // A replacement may be for the very same rack. Only the original walk ID counts.
+    bool StillCurrent(JObject walk, string state)
+    {
+        string actual = (string)walk["state"];
+        bool hasId = Guid.TryParseExact((string)walk["walkId"], "D", out Guid id) && id != Guid.Empty;
+        if (actual is "cancelled" or "expired" or "returned" or "idle" ||
+            hasId && (actual != state || registration != Guid.Empty && id != registration ||
+                walk["rackIndex"]?.Type == JTokenType.Integer && (int)walk["rackIndex"] != Rack))
         {
-            var walk = await Request("walk");
-            CheckMode(walk);
-            if ((string)walk["state"] == state && walk["rackIndex"]?.Type == JTokenType.Integer &&
-                (int)walk["rackIndex"] == Rack && Guid.TryParseExact((string)walk["walkId"], "D", out Guid id) &&
-                id != Guid.Empty) return id;
-            throw new FormatException();
+            StopSuperseded();
+            return false;
         }
-        catch
-        {
-            if (!Closing) Problem = Registration;
-            throw;
-        }
+        Check(hasId && actual == state && walk["rackIndex"]?.Type == JTokenType.Integer && (int)walk["rackIndex"] == Rack);
+        registration = id;
+        CheckMode(walk);
+        return true;
     }
 
     async Task RenewUntilClosing()
     {
+        var checkedAt = System.Diagnostics.Stopwatch.StartNew();
         while (!Closing)
         {
-            while (sinceLock.Elapsed.TotalSeconds < 15 && !Closing) await Task.Delay(50);
+            await Task.Delay(50);
             if (Closing) break;
             if (sinceLock.Elapsed.TotalSeconds >= 60)
             {
@@ -308,6 +318,14 @@ internal sealed class RackSession : IDisposable
             }
             try
             {
+                // A cancelled player occupies the launcher's only slot. Check during planting
+                // as well as on foot, independently of the 15 second lease heartbeat.
+                if (checkedAt.ElapsedMilliseconds >= (Ready ? 1000 : 350))
+                {
+                    if (!StillCurrent(await Request("walk", quiet: true), "walking") || Closing) break;
+                    checkedAt.Restart();
+                }
+                if (sinceLock.Elapsed.TotalSeconds < 15) continue;
                 await Lock();
                 Diagnostic?.Invoke("CCF_BRIDGE_RENEWED");
             }
@@ -388,8 +406,18 @@ internal sealed class RackSession : IDisposable
         if (refresh) Check(JToken.DeepEquals(next["sessionId"], fence["sessionId"]));
         if (data["walk"] is JObject walk)
         {
+            if (Guid.TryParse((string)walk["walkId"], out var id) && id != registration)
+            {
+                StopSuperseded();
+                throw new OperationCanceledException();
+            }
             Check((Guid)walk["walkId"] == registration);
             CheckMode(walk);
+        }
+        else if (data["walk"]?.Type == JTokenType.Null)
+        {
+            StopSuperseded();
+            throw new OperationCanceledException();
         }
         else Check(ObserveOnly && !data.ContainsKey("walk"));
         AutoFell = ReadAutoFell(data["walk"]);
@@ -639,20 +667,20 @@ internal sealed class RackSession : IDisposable
                 Problem ??= "Open this rack from the Woodland Map with its walk link and rack number.";
                 return;
             }
-            registration = await ReadWalk("opening");
-            if (Closing) return;
+            if (!StillCurrent(await Request("walk"), "opening") || Closing) return;
             progress(14);
+            // Contract 2 accepts only {} for acquisition. Recheck just before posting.
+            // Only a server-side compare-and-lock can close the final network gap.
+            if (!StillCurrent(await Request("walk"), "opening") || Closing) return;
             await Lock();
-            if (Closing) return;
-            if (await ReadWalk("walking") != registration)
-            {
-                Problem = Registration;
-                return;
-            }
+            // Even a window close during acquisition must verify ownership before unlock.
+            if (!StillCurrent(await Request("walk"), "walking")) return;
+            confirmedLease = true;
             if (Closing) return;
             progress(26);
             var snapshot = await Snapshot();
             if (Closing) return;
+            if (!StillCurrent(await Request("walk"), "walking") || Closing) return;
             progress(34);
             // Renew even during a long planting. Each yield returns to Unity's
             // main thread. Stop creating objects on close or a lost lease.
@@ -696,7 +724,7 @@ internal sealed class RackSession : IDisposable
             await delivery;
             await reading;
             if (queue.Count > 0) Problem += $" {queue.Count} changes were not sent.";
-            if (lease != null && !invalidLease)
+            if (confirmedLease && !invalidLease)
             {
                 try
                 {

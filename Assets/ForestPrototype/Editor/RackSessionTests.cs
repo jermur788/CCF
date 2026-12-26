@@ -60,6 +60,7 @@ public sealed class RackSessionTests
         int snapshots;
         public bool EmptyAfterLock, Retry, Stale, RestrictAfterLock, Echo;
         public bool Locked, ValidUnlock;
+        public int ReplaceAt, CancelAt;
         public readonly TaskCompletionSource<bool> Release = new();
         // Live: the bridge keeps real state. It checks the fence, applies marks, moves the revision
         // and answers a snapshot with the state at the moment it was asked, as Management does.
@@ -158,7 +159,9 @@ public sealed class RackSessionTests
             {
                 case "walk":
                     reply = Locked && EmptyAfterLock ? new JObject() : new {
-                        walkId = WalkId, state = Locked ? "walking" : "opening", rackIndex = (int)Data["rack"]["index"],
+                        walkId = nth == ReplaceAt ? Guid.NewGuid().ToString("D") : WalkId,
+                        state = nth == CancelAt ? "cancelled" : Locked ? "walking" : "opening",
+                        rackIndex = (int)Data["rack"]["index"],
                         mode = Locked && RestrictAfterLock ? "observe" : "mark", walkKind = "rack"
                     };
                     break;
@@ -283,13 +286,44 @@ public sealed class RackSessionTests
         return session;
     }
 
+    [TestCase(1, true, 0)]
+    [TestCase(2, false, 0)]
+    [TestCase(3, false, 1)]
+    [TestCase(4, true, 1)]
+    [TestCase(5, false, 1)]
+    public void SupersededWalkNeverReleasesAnotherOpening(int read, bool cancel, int locks)
+    {
+        var bridge = new Bridge { ReplaceAt = cancel ? 0 : read, CancelAt = cancel ? read : 0 };
+        var session = new RackSession(new[] {
+            "--ccf-bridge-url=http://127.0.0.1:1/s/" + new string('b', 64) + "/api/unity-bridge/", "--ccf-bridge-rack=0"
+        }, bridge);
+        IEnumerator<float> Planting(JObject data)
+        {
+            while (!session.Closing) yield return .1f;
+        }
+        Frame.Run(async () =>
+        {
+            var walk = session.Walk(Planting, _ => { });
+            try { await WaitFor(() => session.Finished); }
+            finally { session.BeginClose(); await walk; }
+        });
+        Assert.That(session.Superseded, Is.True);
+        Assert.That(session.Problem, Is.Null);
+        Assert.That(bridge.Count("lock"), Is.EqualTo(locks));
+        Assert.That(bridge.Count("unlock"), Is.Zero);
+        Assert.That(bridge.Count("rack-snapshot"), Is.EqualTo(read >= 4 ? 1 : 0));
+    }
+
     [Test]
-    public void EmptyRegistrationAfterLockUnlocksBeforeSnapshot()
+    public void EmptyRegistrationAfterLockCannotProveOwnership()
     {
         var bridge = new Bridge { EmptyAfterLock = true };
-        var session = Run(bridge, null);
+        var session = new RackSession(new[] {
+            "--ccf-bridge-url=http://127.0.0.1:1/s/" + new string('b', 64) + "/api/unity-bridge/", "--ccf-bridge-rack=0"
+        }, bridge);
+        Frame.Run(() => session.Walk(Plant, _ => { }));
         Assert.That(session.Problem, Is.Not.Empty);
-        Assert.That(bridge.Calls, Is.EqualTo(new[] { "GET walk", "POST lock", "GET walk", "POST unlock" }));
+        Assert.That(bridge.Calls, Is.EqualTo(new[] { "GET walk", "GET walk", "POST lock", "GET walk" }));
     }
 
     [TestCase("explicit")]
