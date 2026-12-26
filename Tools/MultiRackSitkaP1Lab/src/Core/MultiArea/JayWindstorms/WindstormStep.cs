@@ -20,11 +20,39 @@ internal sealed class WindstormStep : IAnnualStep
         if (state?.Options.StormModel != StormModelVersion.WindthrowV1) return;
         int yearAfter = checked(progress.Year + 1);
         var stage5 = progress.Start.Stage5!;
-        var inputs = progress.BuildStage5Inputs(progress.WorkingAreas.Select(area => area.State.Trees).ToArray());
-        var contexts = BuildContexts(stage5, inputs, state.RecentOpenings, terrain: progress.TerrainEcology);
-        var result = StormAdapter.Resolve(new StormRequest(state.Options.StormModel, yearAfter,
-            unchecked((int)progress.WoodlandSeed), contexts, state.LastResolvedStormYear)
-            { TerrainSiteHazard = progress.TerrainEcology is not null });
+        int seed = unchecked((int)progress.WoodlandSeed);
+
+        // Pre-validate cheap equivalents of BuildContexts (LightFields) and StormAdapter.Validate before the
+        // occurrence roll so calm years keep every refusal (and zero RNG draws on refusal) without computing light
+        // or storm contexts. Any non-finite position/crown/opening falls back to the full context path.
+        StormResult result;
+        if (!TryPrevalidate(progress, stage5, state, yearAfter))
+        {
+            var inputs = progress.BuildStage5Inputs(progress.WorkingAreas.Select(area => area.State.Trees).ToArray());
+            var contexts = BuildContexts(stage5, inputs, state.RecentOpenings, terrain: progress.TerrainEcology);
+            result = StormAdapter.Resolve(new StormRequest(state.Options.StormModel, yearAfter,
+                seed, contexts, state.LastResolvedStormYear)
+                { TerrainSiteHazard = progress.TerrainEcology is not null });
+        }
+        else
+        {
+            var rng = new NaturalProcessRandom();
+            if (!StormAdapter.RollStormOccurs(rng, yearAfter, seed))
+            {
+                progress.JayWindstorms = state with
+                {
+                    LastResolvedStormYear = yearAfter,
+                    RecentOpenings = DecayOpenings(state.RecentOpenings),
+                };
+                return;
+            }
+
+            var inputs = progress.BuildStage5Inputs(progress.WorkingAreas.Select(area => area.State.Trees).ToArray());
+            var contexts = BuildContexts(stage5, inputs, state.RecentOpenings, terrain: progress.TerrainEcology);
+            result = StormAdapter.ResolveTriggered(new StormRequest(state.Options.StormModel, yearAfter,
+                seed, contexts, state.LastResolvedStormYear)
+                { TerrainSiteHazard = progress.TerrainEcology is not null }, rng);
+        }
         if (result.Refusal is { } refusal)
             throw new P1Refusal(refusal.Code.ToString(), refusal.Detail);
 
@@ -60,9 +88,76 @@ internal sealed class WindstormStep : IAnnualStep
         {
             LastResolvedStormYear = yearAfter,
             Storms = storms,
-            RecentOpenings = openings.Select(pair => (pair.Key, Value: pair.Value * AnnualOpeningDecay))
-                .Where(pair => pair.Value >= float.Epsilon).ToDictionary(pair => pair.Key, pair => pair.Value),
+            RecentOpenings = DecayOpenings(openings),
         };
+    }
+
+    private static Dictionary<WindOpeningCell, float> DecayOpenings(IReadOnlyDictionary<WindOpeningCell, float> openings)
+    {
+        var decayed = new Dictionary<WindOpeningCell, float>();
+        foreach (var pair in openings)
+        {
+            float value = pair.Value * AnnualOpeningDecay;
+            if (value >= float.Epsilon) decayed[pair.Key] = value;
+        }
+        return decayed;
+    }
+
+    // Returns true when calm-year skip is safe (all reachable refusals checked in exact original order).
+    // Returns false when a non-finite position/crown/opening needs full BuildContexts + StormAdapter.Resolve.
+    private static bool TryPrevalidate(YearInProgress progress, MultiAreaStage5State stage5,
+        MultiAreaJayWindstormsState state, int yearAfter)
+    {
+        CanopyLightEvaluator.RequireSupportedGrid(stage5.Options.GridCellM);
+        if (progress.WorkingAreas.Count == 0)
+            throw new P1Refusal("CanopyAreasRequired", "at least one area is required");
+
+        // Mirrors CanopyLightEvaluator.LightFields duplicate-ID refusal (runs before StormAdapter.Validate).
+        var seenAll = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var area in progress.WorkingAreas)
+        {
+            foreach (var tree in area.State.Trees)
+            {
+                if (tree is null) return false;
+                if (!seenAll.Add(tree.TreeId))
+                    throw new P1Refusal("CanopyTreeIdNotUnique", "tree IDs must be unique across the woodland: " + tree.TreeId);
+            }
+        }
+
+        // Mirrors StormAdapter.Validate in exact order. EdgeFacing is always neutral from BuildContexts,
+        // and duplicate living IDs were already refused above.
+        if (yearAfter < 1)
+            throw new P1Refusal(nameof(NaturalProcessRefusalCode.InvalidYear), NaturalProcessText.RefusalInvalidYear);
+        if (state.LastResolvedStormYear is int last && last >= yearAfter)
+            throw new P1Refusal(nameof(NaturalProcessRefusalCode.StormYearAlreadyResolved), NaturalProcessText.RefusalStormYearResolved);
+
+        foreach (float opening in state.RecentOpenings.Values)
+            if (!float.IsFinite(opening)) return false;
+
+        var terrain = progress.TerrainEcology;
+        foreach (var area in progress.WorkingAreas)
+        {
+            foreach (var tree in area.State.Trees)
+            {
+                if (!tree.IsLiving) continue;
+                if (string.IsNullOrWhiteSpace(tree.TreeId) || area.AreaId is null ||
+                    !float.IsFinite(tree.HeightM) || tree.HeightM <= 0f ||
+                    !float.IsFinite(tree.DbhCm) || tree.DbhCm <= 0f)
+                    throw new P1Refusal(nameof(NaturalProcessRefusalCode.InvalidTreeInput),
+                        "invalid storm input for tree " + (tree.TreeId ?? "(null)"));
+                if (!float.IsFinite(tree.XM) || !float.IsFinite(tree.ZM) ||
+                    !float.IsFinite(tree.CrownRadiusM) || tree.CrownRadiusM < 0f)
+                    return false;
+                if (terrain is not null)
+                {
+                    float hazard = terrain.StormSiteHazardAt(tree.XM, tree.ZM);
+                    if (!(hazard is >= StormVulnerability.MinTerrainSiteHazard and <= StormVulnerability.MaxTerrainSiteHazard))
+                        throw new P1Refusal(nameof(NaturalProcessRefusalCode.StormSiteHazardNotNeutral),
+                            NaturalProcessText.RefusalSiteNotNeutral);
+                }
+            }
+        }
+        return true;
     }
 
     internal static WindOpeningCell CellAt(float x, float z, double grid) =>
