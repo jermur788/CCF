@@ -93,6 +93,11 @@ async function run(url, p) {
         { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers });
       return p.js(store + '.then(m => m.selectedId())');
     };
+    const previous = await p.js(store + '.then(m => m.selectedId())');
+    assert.equal(await tab(0), previous);
+    assert.equal(await tab(8), previous);
+    await click('#cand-crop-toggle');
+    await p.js("document.querySelector('#view25d-host').focus()");
     const a = await tab(0), b = await tab(0);
     assert.ok(a && b && a !== b && [a, b].every(id => view.areas[0].cropTreeIds.includes(id)));
     assert.equal(await tab(8), a);

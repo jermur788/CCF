@@ -224,7 +224,7 @@ test('3: Rack 2 has a Habitat Tree lesson and then an Extend Treatment lesson, a
 test('3: any tree in Rack 2 completes the Habitat lesson; one in Rack 1 does not', async () => {
   const page = await start(passed('rack2-habitat'), 'rack2-habitat');
   assert.equal(page.step(), 'rack2-habitat', 'the Rack 1 Habitat Tree does not count');
-  assert.ok(page.button('tutorial-find-example'), 'Show me R2-13 is on the card');
+  assert.equal(page.button('tutorial-find-example'), undefined, 'the player chooses their own tree');
   page.woodland.habitat2 = ['MA-B-0040'];
   page.render();
   assert.equal(page.step(), 'rack2-thinning');

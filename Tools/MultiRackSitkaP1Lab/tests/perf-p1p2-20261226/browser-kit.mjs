@@ -216,7 +216,8 @@ export const COUNTING_EDITS = {
 };
 
 // Runs in the page before its own scripts. window.__net[path] = { delay: ms } makes a reply late; { hold: true } lets its
-// headers arrive but keeps the body back until window.__release(path).
+// headers arrive but keeps the body back until window.__release(path). A hold may also say how the reply ends:
+// { hold: true, as: { status, body } } swaps the reply (body null: it cannot be read).
 export const NET_CONTROL = `(() => {
   const real = window.fetch; const gates = {};
   window.__net = {}; window.__sent = [];
@@ -230,7 +231,8 @@ export const NET_CONTROL = `(() => {
     if (rule && rule.hold) {
       const gate = new Promise((open) => (gates[path] ||= []).push(open));
       const json = response.json.bind(response);
-      response.json = () => gate.then(json);
+      if (!rule.as) response.json = () => gate.then(json);
+      else return { status: rule.as.status, json: () => gate.then(() => { if (!rule.as.body) throw new Error('lost'); return rule.as.body; }) };
     }
     return response;
   };

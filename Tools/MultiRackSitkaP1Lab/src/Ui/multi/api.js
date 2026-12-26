@@ -1177,6 +1177,8 @@ import { drawLateData, badgeAfterReply, rackText, approvedSalvage, pendingSalvag
 
   // Publishes a frame that has already passed the schema check.
   function publishPayload(payload, keepOverlap) {
+    const yearTag = (view) => (view ? view.sessionId + ':' + view.source.annualRevision : null);
+    const prevYearTag = yearTag(state.view);
     const prevTreeTag = state.view ? (state.view.sessionId + ':' + state.view.source.annualRevision + ':' + state.view.source.workRevision) : null;
     const prevSessionId = state.view ? state.view.sessionId : null;
     state.laneReadOwed = false;
@@ -1206,6 +1208,11 @@ import { drawLateData, badgeAfterReply, rackText, approvedSalvage, pendingSalvag
       state.structureLoading = false;
       state.structure = null;
       state.structureRootTag = null;
+      // Inspect Cell: a reading still on its way belongs to the woodland before this one. Its late reply is ignored whatever it
+      // says, and the panel asks for a cell again. A reading already shown stays through work in the same year only.
+      state.cellPick += 1;
+      state.cellLoading = false;
+      if (yearTag(payload.view) !== prevYearTag) state.cellDetail = null;
     }
     if (state.cellDetail && !state.cellDetail.missing &&
         !groundCell(state.cellDetail.areaId, state.cellDetail.column, state.cellDetail.row)) {

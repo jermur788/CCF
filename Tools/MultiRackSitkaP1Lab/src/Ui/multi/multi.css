@@ -1739,6 +1739,12 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .tutorial-dock .tutorial-check-status { display: flex; align-items: baseline; gap: .45rem; color: var(--muted); font-size: .9rem; }
 .tutorial-dock .tutorial-check-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--s2-butter); }
 .tutorial-dock .tutorial-step .actions .primary { border-color: var(--s2-butter); background: var(--s2-butter); color: var(--s2-butter-ink); }
+.tutorial-draft-warning { margin: .4rem 0; padding: .5rem; border-left: 3px solid #ffbc79; background: #482d19; color: #fff3da; }
+.tutorial-step > .actions:has(#tutorial-continue, #tutorial-next), .tutorial-map-instead-row {
+  position: sticky; bottom: 0; z-index: 1; background: var(--panel); padding-block: .2rem;
+}
+/* The sticky action covers the card's bottom padding too, including on a long marks report. */
+.tutorial-dock > .learn-step:has([data-tutorial-mark-check]) { padding-bottom: 0; }
 /* The finish button for a half of Rack 1 is the last thing on its card and stays in view while a long card scrolls behind it. */
 .tutorial-half-finish { position: sticky; bottom: -.8rem; z-index: 1; margin-top: .5rem; padding: .45rem 0 .8rem; border-top: 1px solid var(--line); background: var(--panel); }
 .tutorial-half-finish > p { margin: 0 0 .3rem; }
@@ -2794,6 +2800,43 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   outline: 2px solid #eef3e6; outline-offset: 1px; border-radius: 6px;
 }
 
+/* Keep the release decision together above the fixed Add row, including when a plan already exists. */
+.workspace.fullscreen #tree-panel .ref-head { align-items: center; }
+.workspace.fullscreen #tree-panel .ref-sub { margin: 0; }
+.workspace.fullscreen #tree-panel .ref-top { line-height: 1.15; }
+.workspace.fullscreen #tree-panel .comp-row.blocked .comp-why { white-space: normal; overflow: visible; }
+/* A pending tree can be removed beside the explanation of its locked rival checkboxes. */
+.workspace.fullscreen #competition-panel:has(#insp-remove-wrap:not([hidden])) {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: .4rem;
+}
+.workspace.fullscreen #competition-panel:has(#insp-remove-wrap:not([hidden])) #competition-content { display: contents; }
+.workspace.fullscreen #competition-panel :is(#competition-heading, .comp-head, .comp-rows, .comp-empty) { grid-column: 1 / -1; }
+.workspace.fullscreen #insp-remove-wrap { margin: 0; }
+.workspace.fullscreen #insp-remove { padding-inline: .35rem; }
+.workspace.fullscreen #tree-panel .comp-gate-note { margin: .15rem 0; padding: .2rem .4rem; line-height: 1.2; }
+.workspace.fullscreen #tree-panel .comp-gate-note button { min-height: 0; padding: 0; font: inherit; font-weight: 700; }
+.workspace.fullscreen #tree-panel .add-foot-planned { display: flex; align-items: center; gap: .35rem; line-height: 1.25; }
+.workspace.fullscreen #tree-panel #add-foot-view-plan { flex: none; min-height: 24px; padding-block: 0; }
+.workspace.fullscreen #tree-panel .batch-result { margin: 0; padding: .1rem .35rem; }
+.workspace.fullscreen #tree-panel .batch-head .alert-title { white-space: normal; overflow: visible; }
+.workspace.fullscreen #tree-panel .comp-row label { line-height: 1.15; padding-block: .1rem; }
+.workspace.fullscreen #tree-panel .ref-title { gap: .1rem .35rem; }
+@media (min-width: 1024px) and (max-height: 820px) {
+  .workspace.fullscreen #tree-panel .comp-row label { padding-block: 0; }
+  .workspace.fullscreen #tree-panel .batch-head .alert-title { line-height: 1.15; }
+  /* Reserve the close button's space on the top line only. The Fell chip and species can then share a line. */
+  .workspace.fullscreen #tree-panel .ref-id:has(.s-PendingFell, .s-ApprovedFell) { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .3rem; }
+  .workspace.fullscreen #tree-panel .ref-id:has(.s-PendingFell, .s-ApprovedFell) .ref-title { display: contents; }
+  .workspace.fullscreen #tree-panel .ref-head:has(.s-PendingFell, .s-ApprovedFell) { padding-right: 0; }
+  .workspace.fullscreen #tree-panel .ref-id:has(.s-PendingFell, .s-ApprovedFell) .ref-top { width: 100%; padding-right: 2.4rem; }
+  /* When the plan count is up, the empty draft count fits beside Add and Clear. */
+  .workspace.fullscreen #tree-panel .add-dock:not(.showing-result):has(#add-foot-planned:not([hidden])) .add-form:not([hidden]) {
+    display: flex; align-items: center; gap: .4rem;
+  }
+  .workspace.fullscreen #tree-panel .add-row { flex: 1; gap: .25rem; }
+  .workspace.fullscreen #tree-panel .draft-line { flex: 0 1 4.5rem; }
+}
+
 /* Tutorial controls keep their native Cut corners dimensions in every lesson. */
 .tutorial-control { display: inline-flex; gap: 2px; align-items: center; vertical-align: middle; position: relative; }
 .tutorial-control > svg { flex: none; height: 20px; }
@@ -2911,8 +2954,7 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #walk-toast[data-leaving] { opacity: 0; }
 @keyframes walk-toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { #walk-toast { animation: none; transition: none; } }
-/* Scenario 1 "Check my marks": a labelled, steady ring just outside each checked crown (map/view25d/adapter.js placeMarkCheck).
-   Like the example marker above, its size follows the crown and is set by placePointer. */
+/* Extend uses a crown-sized ring. Check my marks uses compact pins over the existing management rings. */
 .mark-check-pin {
   position: absolute; transform: translate(-50%, -50%); pointer-events: none; z-index: 2;
   border: 2px solid #ffe29a; border-radius: 50%; box-shadow: 0 0 0 1px #10231fcc;
@@ -2922,6 +2964,17 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .mark-check-pin > span {
   position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
   padding: 3px 8px; border-radius: 6px; background: #10231fe6; color: #ffe29a; white-space: nowrap; font-size: 12px; font-weight: 700;
+}
+.mark-check-pin.checked-mark { border: 0; transform: none; z-index: auto; color: #ffe29a; }
+.checked-mark[data-mark="HabitatTree"] { color: #9af4ae; }
+.checked-mark[data-mark="PendingFell"] { color: #ffbb84; }
+.checked-mark > i, .checked-mark::after { content: ""; position: absolute; background: currentColor; box-shadow: 0 0 0 1px #10231f; }
+.checked-mark > i { height: 2px; left: 0; top: -1px; transform-origin: left center; }
+.checked-mark::after { width: 9px; height: 9px; left: -5px; top: -5px; border-radius: 50%; }
+.checked-mark[data-mark="HabitatTree"]::after { border-radius: 1px; transform: rotate(45deg); }
+.checked-mark[data-mark="PendingFell"]::after { border-radius: 0; }
+.mark-check-pin.checked-mark > span {
+  bottom: auto; transform: none; padding: 2px 6px; background: #10231f; color: inherit; border: 1px solid; line-height: 16px; z-index: 1;
 }
 .tutorial-mark-check { margin: .5rem 0 .2rem; padding: .45rem .65rem; border-left: 3px solid var(--s2-butter); background: #f5d57a12; font-size: .9rem; line-height: 1.45; }
 #walk-changes { padding: .65rem .85rem; border-left: 3px solid var(--s2-butter); background: var(--panel-2); }

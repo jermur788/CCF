@@ -162,7 +162,8 @@ internal sealed record MultiAreaCellDetail(
     IReadOnlyList<MultiAreaCellCohort> Cohorts,
     string ClearState,
     bool HasPendingClear,
-    bool HasApprovedClear);
+    bool HasApprovedClear,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? ElevationM);
 
 /// <summary>
 /// Paired Stage 4 + Ecology UI readouts taken from ONE committed root under ONE engine lock.

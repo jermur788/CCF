@@ -4,7 +4,7 @@ import { COMPETITOR_COLOURS } from '../map/contract.js';
 import { addAvailability, announce, applyCommandDelta, applyPayload, call, currentFence, fenceOfReply, lockCommands, matchesCurrentFence, mutationBudgetDetail, refreshMultiStandFrame, renderCommandGate, requireCompetitionDelta, showBudgetExceeded } from '../api.js';
 import { el, fixed, label, listIds, plural, setIconLabel } from '../dom.js';
 import { stemDispositionInfo } from './work-plan.js';
-import { drawLateData, isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, recordMarkUndo, referenceIn, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
+import { drawLateData, isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, recordMarkUndo, referenceIn, rootKey, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
   // ---- Competition and Fell draft -------------------------------------------------------------------------------------
 
   export function competitionTag() { return JSON.stringify([state.view ? currentFence() : null, state.competitionTarget]); }
@@ -37,10 +37,16 @@ import { drawLateData, isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHO
         if (!valid) {
           const undrawn = Boolean(hooks.cancelChooseTreeCoalesce?.());
           clearCompetition();
+          const key = rootKey();
           let drawn;
           if (isMultiLaneStand()) drawn = (await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Competition')).kind === 'ok';
           else {
             const full = await call('api/multi/view');
+            // A command or another tree has redrawn the page since: this view may be older than what is on it.
+            if (request + 1 !== state.competitionRequest || key !== rootKey() || state.busy || state.lock) {
+              if (undrawn) hooks.renderAll();
+              return;
+            }
             drawn = full.kind === 'ok' && applyPayload(full.payload, false);
           }
           if (!drawn && undrawn) hooks.renderAll();
@@ -81,10 +87,6 @@ import { drawLateData, isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHO
   // can still be proposed on its own with the separate "Fell this tree" button (#add-reference).
   function planHasWork() { return Boolean(state.view) && (state.view.pending.length > 0 || state.view.approved !== null); }
   export const CROP_GATE_TEXT = 'Mark this tree as a Crop Tree first to select and fell its competitors.';
-  // Repair 1 (F-01): an approved plan no longer locks the list. The first tick returns it to draft with every order kept
-  // (commands.js returnApprovedPlanToDraft), and the player approves again when ready.
-  export const PLAN_LOCKED_TEXT = 'The Work Plan is approved. Edit plan (or ticking a competitor) returns it to draft and keeps every order in it with its saved choices; approve it again when you are ready.';
-  export const PLAN_DRAFT_AGAIN_TEXT = 'Plan returned to draft — approve again when ready.';
 
   // True while the competition reading for the inspected tree is shown and that tree is not (yet) a Crop Tree.
   export function competitorCropGateActive() {
@@ -141,16 +143,19 @@ import { drawLateData, isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHO
       if (report.topFive.length === 0) {
         parts.push(el('p', { class: 'comp-empty' }, 'No living competitor inside the ' + report.cutoffM + ' m cutoff.'));
       } else {
-        if (cropGate) parts.push(el('p', { id: 'competitor-crop-gate', class: 'note comp-gate-note', 'data-crop-gate': 'locked' }, CROP_GATE_TEXT));
-        // Playtest UI pass (2026-12-12): an approved Work Plan locks every competitor tick, the 1-5 keys and Add to Fell plan
-        // (the engine refuses edits to an approved plan). Say so where the player is looking, with the way out, instead of
-        // leaving the list silently disabled.
-        else if (planLocked) parts.push(el('p', { id: 'competitor-plan-locked', class: 'note comp-gate-note', 'data-plan-locked': 'approved' },
-          PLAN_LOCKED_TEXT + ' ', el('button', { type: 'button', class: 'secondary small', 'data-edit-plan': '', disabled: frozenNow,
-            'aria-label': 'Edit plan: return the approved Work Plan to draft, keeping every order and its saved choices' }, 'Edit plan'),
-          ' ', el('button', { type: 'button', class: 'link-button small-link', 'data-open-plan': '' }, 'Open the Work Plan')));
-        else if (state.planReturnedToDraft && planHasWork()) parts.push(el('p', { id: 'competitor-plan-draft', class: 'note comp-gate-note', 'data-plan-locked': 'draft-again', role: 'status' },
-          PLAN_DRAFT_AGAIN_TEXT + ' ', el('button', { type: 'button', class: 'link-button small-link', 'data-open-plan': '' }, 'Open the Work Plan')));
+        if (cropGate) {
+          const note = !report.targetPlannedForFell ? CROP_GATE_TEXT : planLocked
+            ? 'Choose Edit plan in Work Plan, then mark as Crop to choose rivals.' : 'Mark as Crop to choose rivals.';
+          parts.push(el('p', { id: 'competitor-crop-gate', class: 'note comp-gate-note', 'data-crop-gate': 'locked' }, note));
+        } else if (planLocked) {
+          const canTick = report.topFive.some(n => !blockedReason(areaId, n.treeId));
+          parts.push(el('p', { id: 'competitor-plan-locked', class: 'note comp-gate-note', 'data-plan-locked': 'approved' },
+            canTick ? 'Plan approved. Tick a rival or ' : 'Approved. ',
+            el('button', { type: 'button', class: 'link-button small-link', 'data-edit-plan': '', disabled: frozenNow,
+              'aria-label': 'Edit plan: return the approved Work Plan to draft, keeping every order and its saved choices' }, 'Edit plan'),
+            canTick ? ' to return to draft. All orders stay.' : ' to return to draft.'));
+        } else if (state.planReturnedToDraft && planHasWork()) parts.push(el('p', { id: 'competitor-plan-draft', class: 'note comp-gate-note', 'data-plan-locked': 'draft-again', role: 'status' },
+          'Back in draft. Approve again in ', el('button', { type: 'button', class: 'link-button small-link', 'data-open-plan': '' }, 'Work Plan'), '.'));
         parts.push(el('p', { class: 'comp-head', 'aria-hidden': 'true' }, el('span', null, ''), el('span', null, 'Tree · DBH · CI share'),
           el('span', null, 'Distance'), el('span', null, 'Crowding')));
         // Slice 2: each row shows its share of the crowding as a short bar, scaled to the largest share in the top five (a
@@ -207,14 +212,14 @@ import { drawLateData, isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHO
     renderAddForm(report);
   }
 
-  // Slice 2: "N trees are in the Work Plan…" with View Work Plan, shown in the Tree tab's foot while nothing new is ticked.
+  // Show the plan count and next action in the Tree tab's foot while nothing new is ticked.
   // The count is the server's pending Fell orders; nothing is calculated here.
   function renderPlannedFoot(count) {
     const foot = byId('add-foot-planned');
     if (!foot) return;
     const fells = state.view ? state.view.pending.length + (state.view.approved ? state.view.approved.orders.length : 0) : 0;
     foot.hidden = count > 0 || fells === 0 || state.batch !== null;
-    byId('add-foot-planned-text').textContent = plural(fells, 'tree is', 'trees are') + ' in the Work Plan. Nothing is cut until you approve and execute.';
+    byId('add-foot-planned-text').textContent = plural(fells, 'tree', 'trees') + (state.view?.approved ? ' approved. Execute to cut.' : ' planned. Approve then execute to cut.');
   }
 
   function renderAddForm(report) {
@@ -422,6 +427,10 @@ import { drawLateData, isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHO
         : 'Adding ' + treeLabel(result.unconfirmed.treeId) + ' to the Work Plan: no confirmed result was received.');
     } else {
       hooks.renderAll();
+    }
+    // Fell this tree sits below the rivals. Bring the updated status back into view after the order succeeds.
+    if (kind === 'reference' && areaId === state.areaId && result.confirmed.includes(selectedId())) {
+      byId('pane-tree').scrollTop = 0;
     }
     announce(batchSummary(result));
     // options.keepFocus (Spacebar): focus stays on the map so Tab / Shift+Tab keep cycling; the summary is still announced.
