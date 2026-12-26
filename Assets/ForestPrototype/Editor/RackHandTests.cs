@@ -100,6 +100,41 @@ public sealed class RackHandTests
     }
 
     [Test]
+    public void SprayThumbShowsItsOuterSegmentInTheFieldFrame()
+    {
+        eye.aspect = 16f / 9;
+        eye.fieldOfView = 75;
+        var can = new RackCanister();
+        anchor = eye.transform.Find(RackCanister.AnchorName);
+        can.Hold("CropTree", true);
+        var grip = anchor.GetChild(1).GetComponentInChildren<MeshFilter>();
+        Mesh mesh = grip.sharedMesh;
+        Assert.That(mesh.triangles.Length / 3, Is.EqualTo(19590));
+
+        // Freeze the fully raised Field Frame view without relying on EditMode frame time.
+        var place = new Vector3(.29493f, -.15178f, .46f);
+        var look = Quaternion.LookRotation(new Vector3(0, .02f, 2.4f) - place) * Quaternion.Euler(0, 0, 5);
+        anchor.SetLocalPositionAndRotation(place, look);
+
+        // These UVs follow the same skin landmarks even if the importer reorders vertices.
+        Vector2[] uv = mesh.uv;
+        Vector3[] vertices = mesh.vertices;
+        Vector2 OnScreen(float u, float v)
+        {
+            int index = System.Array.FindIndex(uv, point => Vector2.Distance(point, new Vector2(u, v)) < .00001f);
+            Assert.That(index, Is.GreaterThanOrEqualTo(0), "Missing thumb landmark");
+            Vector3 point = eye.WorldToViewportPoint(grip.transform.TransformPoint(vertices[index]));
+            return new Vector2(point.x * eye.aspect, point.y);
+        }
+
+        Vector2 baseJoint = OnScreen(.170031f, .185448f);
+        Vector2 endJoint = OnScreen(.090685f, .243193f);
+        Vector2 tip = OnScreen(.017393f, .291568f);
+        float ratio = Vector2.Distance(endJoint, tip) / Vector2.Distance(baseJoint, endJoint);
+        Assert.That(ratio, Is.InRange(.62f, .78f), "The old curled pose projected to only 0.58");
+    }
+
+    [Test]
     public void TabletGripMatchesTheCaseMeshThroughEveryHold()
     {
         var tablet = new RackTabletBody();
