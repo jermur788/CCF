@@ -258,16 +258,21 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
-    public void TheTwoSpacingFiguresAreEachWrittenOnce()
+    public void BothWalksDistinguishFirstThinningFromMaturity()
     {
         var own = Panel(new RackFirstReport { Step = RackStep.OwnCrop });
-        Assert.That(own.Copy, Does.Contain(RackCoach.FirstWalkSpacing).And.Contain("10 to 12 metres").And.Not.Contain("5 to 7"));
+        static void CheckSpacing(string text)
+        {
+            Assert.That(text, Does.Match("first thinning.*5 to 7 metres.*maturity.*10 to 12 metres"));
+            Assert.That(text, Does.Contain("Look up to compare neighbouring crowns"));
+        }
+        CheckSpacing(own.Copy);
         foreach (int left in new[] { 0, 3 })
         {
             var half = new RackHalfReport { Target = 1 };
             half.Remaining.AddRange(new[] { "S1", "S2", "S3" }.Take(left));
             string copy = RackCoach.Text(RackStep.HalfCrop, half, true, Name, _ => "").copy;
-            Assert.That(copy, Does.Contain(RackCoach.SecondHalfSpacing).And.Contain("5 to 7 metres").And.Not.Contain("10 to 12"));
+            CheckSpacing(copy);
             Assert.That(copy, Does.Contain("one or two competitors to fell"));
             Assert.That(copy.Contains("Press L"), Is.EqualTo(left > 0), "the Lens is worth opening only while something is suggested");
         }

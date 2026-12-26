@@ -54,9 +54,9 @@ internal static class RackCoach
     // The ground-ring key on the competitor steps, strongest first.
     internal const string RingKeyStrong = "Stronger competitor", RingKeyWeak = "Weaker";
 
-    // How far apart the player is told to choose Crop Trees. The first walk's own choices, and the second half of the rack,
-    // where the Woodland Map's card gives the same figure. The two differ on purpose for now: see the lane's handoff.
-    internal const string FirstWalkSpacing = "about 10 to 12 metres", SecondHalfSpacing = "roughly 5 to 7 metres";
+    const string FrameworkSpacing = "5 to 7 metres", MatureSpacing = "about 10 to 12 metres";
+    const string Spacing = "Look up to compare neighbouring crowns. At first thinning, space the framework of Crop Trees "
+        + FrameworkSpacing + " apart. The target at maturity is " + MatureSpacing + ".";
 
     // "Tree 99", without its rack, and "R1-99", the Woodland Map's name for it.
     internal static string Short(string name) => name.Substring(name.LastIndexOf('·') + 1).Trim();
@@ -155,10 +155,8 @@ internal static class RackCoach
                     "It normally does not need releasing here, so you need not mark its neighbours." + and + Kept(first, name));
             case RackStep.OwnCrop:
                 return (first.Own == 0 ? "Now choose two Crop Trees yourself" : "Choose one more Crop Tree",
-                    "Press L for the Lens. It rings the Woodland Map's Crop Candidates in amber. They are suggestions, and the choice is yours. Look for:\n" +
-                    "•  a straight stem\n•  a strong upper crown\n" +
-                    $"•  {FirstWalkSpacing} between your Crop Trees\n•  one or two upper-canopy rivals to release it from\n" +
-                    "Rings near a new Crop Tree turn dim, so you can see the space it needs.");
+                    "Press L for the Lens. Amber rings suggest Crop Candidates. Choose a straight stem with a strong upper crown. " +
+                    Spacing + " Mark one or two upper-canopy rivals to fell. Nearby rings turn dim.");
             case RackStep.Review:
                 return ("Return to the Woodland Map",
                     $"Your Crop Trees have rivals marked to fell, and a Habitat Tree is kept. {ReturnHow} There you check your marks from above, then finish the first half of {first.Rack}. " +
@@ -295,11 +293,10 @@ internal static class RackCoach
                 $"{(left == 1 ? "one Crop Candidate" : left + " Crop Candidates")} here: {List(half.Remaining, name)}{(left > 3 ? " and more" : "")}. Press L for the Lens to ring {(left == 1 ? "it" : "them")} in amber. " +
                 "They are only suggestions. For each one you keep, mark one or two competitors to fell.";
         if (left == 0)
-            return "The Woodland Map suggests no more Crop Candidates in this half. There is no set number to mark. " +
-                $"To add a Crop Tree, choose {look} yourself, {SecondHalfSpacing} from your others, then mark one or two competitors to fell for it.";
-        return $"In this half of the rack, choose {look}. Press L for the Lens: amber dashed rings then show every tree the Woodland Map suggests here, its Crop Candidates. " +
-            "Mark one, then one or two competitors to fell for it. " +
-            $"There is no set number to mark: spread them evenly, {SecondHalfSpacing} apart. Rings near a marked Crop Tree turn dim, so the total can fall.";
+            return "The Woodland Map suggests no more Crop Candidates here. There is no set number to mark. " +
+                $"Choose {look} yourself. {Spacing} Mark one or two competitors to fell for it.";
+        return $"Choose {look}. Press L for the Lens. Amber rings suggest Crop Candidates. " +
+            Spacing + " Mark one or two competitors to fell for each. There is no set number of Crop Trees. Nearby rings turn dim.";
     }
 
     // The keys for the step, on one line. held: the can in the player's hand. Pressing that can's key
