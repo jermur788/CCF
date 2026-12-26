@@ -13,7 +13,7 @@
 //       Ctrl+= are taken from the browser (no page zoom).
 //   I10 Skip to Review asks in one short line, no small print, focus on Cancel.
 //   I12 Stage 2: after Skip to Review (4 years) Show Crop Candidates steps with Tab; after a click on a competitor tick box,
-//       Tab stays in the panel. Returning to the map resumes tree cycling.
+//       and after Add to Fell plan, Tab still steps to the next tree and focus goes back to the map.
 //   I13 Stage 2 wave2: the Extend tab is enabled and opens.
 //   I4  Restart Scenario 1: confirmation (focus on Cancel), then the briefing, then Stage 1 Step 1 at Year 0.
 //   I2  with a stubbed desktop bridge: Quit and Settings → Quit the game are shown; with nothing unsaved (the server's word)
@@ -737,13 +737,9 @@ async function mainJourney(scratch, vp, url) {
     info('I12 focus after the tick', ticked);
     const t0 = await selected(p);
     await realTab(p);
-    check('I12', await selected(p) === t0 && await p.js("document.getElementById('side').contains(document.activeElement)"),
-      'Tab in the Tree panel moves between controls');
-    await p.js("document.getElementById('view25d-host').focus()");
-    await realTab(p);
     const t1 = await selected(p);
     const inMap = await p.js("document.getElementById('view25d-host').contains(document.activeElement)");
-    check('I12', /^draft:/.test(ticked.key || '') && t1 && t1 !== t0 && inMap, 'once back on the map, Tab steps to the next tree', { ticked, t0, t1, inMap });
+    check('I12', /^draft:/.test(ticked.key || '') && t1 && t1 !== t0 && inMap, 'after a click on a competitor tick box, Tab steps to the next tree and focus returns to the map', { ticked, t0, t1, inMap });
     // Mark, tick, Add to Fell plan, then Tab.
     await p.click('#crop-button');
     await p.wait("/Remove Crop/.test(document.getElementById('crop-button').textContent)", 'second Crop Tree marked');
@@ -752,7 +748,6 @@ async function mainJourney(scratch, vp, url) {
     await p.idle();
     await pause(400);
     const a0 = await selected(p);
-    await p.js("document.getElementById('view25d-host').focus()");
     await realTab(p);
     const a1 = await selected(p);
     check('I12', a1 && a1 !== a0, 'after Add to Fell plan, Tab steps to the next tree', { a0, a1 });

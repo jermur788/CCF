@@ -459,7 +459,6 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     if (!await page.evaluate(() => store.state.candidateFilter.habitat)) await toggle('habitat');
     if (await page.locator('#overlays-panel').isVisible()) await click('#overlays-toggle');
     // Cycle the three suggestions so this also tests centring on the forked tree.
-    await page.locator('#view25d-host').focus();
     for (let i = 0; i < 3; i++) {
       const pick = await page.evaluate(() => store.state.mapPick);
       await page.keyboard.press('Tab');

@@ -163,6 +163,15 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await shot(name);
   }
 
+  async function checkMarkCard(action) {
+    const button = page.locator('#tutorial-continue');
+    check(await onScreen(page, '#tutorial-how', { inside: '#learn-step' }) &&
+      await onScreen(page, '#tutorial-continue', { inside: '#learn-step' }) &&
+      await button.isEnabled() && await button.innerText() === action,
+      'Untouched Step 4 instructions and enabled ' + action + ' are on screen');
+    await button.click({ trial: true });
+  }
+
   async function pinViews() {
     for (const [name, zoom] of [['far', .8], ['middle', 1.5], ['near', 2.4], ['overhead', 1.5]]) {
       await page.evaluate(z => diag().frameWorldPoint(9, 15, 30, { zoom: z, polarDeg: 39, azimuthDeg: 0 }), zoom);
@@ -220,6 +229,23 @@ await withFreshServer(async ({ url, baseUrl }) => {
     check((await view()).source.ecologicalYear === 0 && (await view()).approved, 'keeping unexecuted work stays in Year 0');
   }
 
+  // Use the real click's focus. Moving focus to the map here would conceal a broken workspace guard.
+  async function tabAfterRival(action) {
+    await page.waitForFunction(() => store.state.candidates?.key === store.rootKey() && !store.state.busy);
+    const expected = await page.evaluate(() => {
+      const area = store.state.view.areas[0];
+      const current = store.treeIn(area.areaId, store.selectedId());
+      const candidates = area.trees.filter(t => t.isLiving && t.isCropCandidate && t.zm >= 20 &&
+        !area.cropTreeIds.includes(t.treeId) && !area.habitatTreeIds.includes(t.treeId)).sort((a, b) => a.zm - b.zm);
+      return (candidates.find(t => t.zm > current.zm) || candidates[0]).treeId;
+    });
+    await page.keyboard.press('Tab');
+    await idle();
+    const actual = await page.evaluate(() => ({ id: store.selectedId(), focus: document.activeElement.id }));
+    check(actual.id === expected && actual.focus === 'view25d-host',
+      action + ': Tab selects the next unmarked first-half candidate and returns focus to the map', { expected, actual });
+  }
+
   async function cropByHand(half) {
     const label = await page.evaluate((side) => {
       const v = store.state.view, area = v.areas[0];
@@ -229,8 +255,18 @@ await withFreshServer(async ({ url, baseUrl }) => {
     }, half);
     await select(label);
     await press('#crop-button');
-    await page.locator('.comp-rows input[data-draft]:enabled:not(:checked)').first().click();
+    const rival = page.locator('.comp-rows input[data-draft]:enabled:not(:checked)').first();
+    const testTab = variant === 'browser' && half === 'first';
+    if (testTab) {
+      await rival.click();
+      check(await page.evaluate(() => document.activeElement.matches('input[data-draft]:checked')), 'the ticked rival has focus');
+      await tabAfterRival('After ticking a rival');
+      // Changing reference clears unsent ticks. Return and add the rival through the panel.
+      await select(label);
+    }
+    await rival.click();
     await press('#add-button');
+    if (testTab) await tabAfterRival('After Add to Fell plan');
     return label;
   }
   const overlay = async (kind, on) => {
@@ -399,7 +435,10 @@ await withFreshServer(async ({ url, baseUrl }) => {
     if (variant !== 'base') {
       await step('check-marks');
       const before = await card();
-      if (howOnEvery) await howTwice('check-marks');
+      if (variant === 'acts') {
+        await checkMarkCard('Check my marks');
+        await page.screenshot({ path: join(output, width + '-acts-01a-marks-before.png') });
+      }
       check(/tutorial/.test(before) && !/Average DBH|Basal Area/.test(before) && await page.locator('#tutorial-continue').innerText() === 'Check my marks',
         'the next card is the tutorial-only Check my marks', before);
       await next();
@@ -409,8 +448,12 @@ await withFreshServer(async ({ url, baseUrl }) => {
       const pins = await page.locator('.mark-check-pin').count();
       check(variant === 'acts' ? /^Checked the 8 marks/.test(result) && pins === 8 : variant === 'fewer' ? /^Checked the 2 marks/.test(result) && pins === 2
         : /nothing to check/.test(result) && pins === 0, 'Check my marks shows what came back', { result, pins });
+      if (variant === 'acts') await checkMarkCard('Continue');
       await shot('marks-checked');
-      if (variant === 'acts') await pinViews();
+      if (variant === 'acts') {
+        await pinViews();
+        await howTwice('check-marks');
+      }
       await next();
     } else {
       // Before the split the first press already checked. Since then it leads to the card that checks. Then one more press.
@@ -491,20 +534,6 @@ await withFreshServer(async ({ url, baseUrl }) => {
     if (variant === 'browser') {
       await overlay('crop', true);
       await page.waitForFunction(() => diag().management.candidates.crop.length && !store.state.busy);
-      const pick = () => page.evaluate(() => store.selectedId());
-      const first = await pick();
-      await page.locator('#tutorial-show-how').focus();
-      await page.keyboard.press('Tab');
-      check(await pick() === first && await page.evaluate(() => document.activeElement.closest('#tutorial-dock') !== null), 'Tab stays in tutorial controls');
-      await page.locator('#view25d-host').focus();
-      await page.keyboard.press('Tab');
-      await idle();
-      const second = await pick();
-      await page.keyboard.press('Shift+Tab');
-      await idle();
-      check(first !== second && await pick() === first && await page.evaluate(ids => ids.every(id =>
-        !store.state.view.areas[0].cropTreeIds.includes(id) && store.treeIn('MA-A', id).zm >= 20), [first, second]),
-        'map Tab and Shift+Tab traverse unmarked candidates in the active half');
     }
     const framework = await card();
     const note = await page.locator('#learn-step .tutorial-step-note').allInnerTexts();
@@ -514,6 +543,19 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await finishAtBottom('rack1-framework');
     await shot('first-half');
     await howTwice('rack1-framework');
+    if (variant === 'browser') {
+      const pick = () => page.evaluate(() => store.selectedId());
+      const first = await pick();
+      await page.keyboard.press('Tab');
+      await idle();
+      const second = await pick();
+      check(await page.evaluate(() => document.activeElement.id === 'view25d-host'), 'Tab after a tutorial button click returns focus to the map');
+      await page.keyboard.press('Shift+Tab');
+      await idle();
+      check(first !== second && await pick() === first && await page.evaluate(ids => ids.every(id =>
+        !store.state.view.areas[0].cropTreeIds.includes(id) && store.treeIn('MA-A', id).zm >= 20), [first, second]),
+        'map Tab and Shift+Tab traverse unmarked candidates in the active half');
+    }
     if (variant === 'fewer') { check(true, 'the rest follows as in the other routes'); }
     else {
       if (variant !== 'acts' || width === 1920) if (!['rings', 'base'].includes(variant)) await cropByHand('first');

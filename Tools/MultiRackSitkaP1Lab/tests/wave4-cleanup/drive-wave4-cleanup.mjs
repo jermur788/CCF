@@ -173,12 +173,9 @@ async function play(p, check, output) {
   assert.equal(await paneOf(), 'dock', 'Shift+F6 from the inspector goes back to the card');
   await key('F6', true);
   assert.equal(await paneOf(), 'map', 'Shift+F6 from the card goes back to the map');
-  // Card controls keep normal Tab navigation after a mouse click too.
+  // A mouse click on a card button keeps the Wave 4 lock: Tab from there still steps trees and focus returns to the map.
   await click('#tutorial-show-how');
-  const beforeTab = await selected();
-  await key('Tab');
-  assert.equal(await selected(), beforeTab);
-  assert.equal(await paneOf(), 'dock');
+  await tabStepsTree('Tab after a mouse click on the card still steps trees');
   // Hidden panes are skipped in both directions: collapse the inspector, restore focus to the map without clicking a tree
   // (which would auto-expand the inspector), then verify F6 and Shift+F6 both go map ↔ card and skip the collapsed inspector.
   await click('#inspector-toggle');

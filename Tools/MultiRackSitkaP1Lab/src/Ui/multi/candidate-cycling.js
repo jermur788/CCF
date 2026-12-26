@@ -338,7 +338,11 @@ export function classifyFocus(path) {
   };
 }
 
-// Text fields keep Tab for typing. Other controls use the focus guards below.
+// Playtest fixes 2026-12-17: which focused field keeps Tab for itself. Text boxes, text areas, selects and editable text do,
+// so a player typing a tree number can Tab on as usual. A checkbox, radio button, slider or button-like input does not:
+// after a click on a competitor's tick box, focus comes back to that box when the panel redraws, and Tab must still step
+// through the trees instead of walking into the panel.
+//   field: { tag: lower-case local name of the field, type: its type attribute (inputs only), editable: isContentEditable }
 const NON_TEXT_INPUT_TYPES = Object.freeze(['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color', 'file', 'image']);
 export function keepsTabForTyping(field) {
   const f = field || {};
@@ -370,16 +374,18 @@ export function keepsTabForTyping(field) {
 //   mapReady           boolean  a woodland is open and drawn (state.view and state.woodlandChosen).
 //   pageBusy           boolean  a command, batch or queue is running: a step would be ignored, so the key stays the browser's.
 //   cycleLength        number   how many trees the Tab list holds; 0 means nothing to visit.
-// The workspace fallback takes Tab on the map or the page background. Panel
-// controls keep normal keyboard navigation. Overlays has a separate candidate shortcut.
+// Wave 4 strict keyboard guard: while the map workspace is active, Tab / Shift+Tab belong to the map. They step through the
+// active candidates or Crop Trees and never walk focus into the tutorial card or the side panel. Normal Tab stays only where
+// focus needs it: a modal dialog (or the Starting Menu, Encyclopedia or History drawer) on screen, focus inside a dialog, or
+// a text field / select. The same env as shouldHandleTab; focus on the map itself, the page or any panel control all count.
 export function mapWorkspaceOwnsTab(env) {
   const e = env || {};
   if (e.key !== 'Tab') return false;
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return false;
   if (e.dialogOpen || e.encyclopediaOpen || e.startMenuOpen || e.historyOpen || e.inspection) return false;
   if (e.typingContext || e.focusInsideDialog) return false;
-  if (e.focusIsControl || e.focusIsFormControl || e.focusInContainer) return false;
-  if (e.focusInsideMap === false && !e.focusOnPageBody) return false;
+  // Review cleanup (owner decision): after F6 moved keyboard focus into the tutorial card or the right-hand panel, Tab is the
+  // browser's again inside that pane. A mouse click on one of its buttons does not count, so the Wave 4 lock still applies.
   if (e.paneFocusFromF6) return false;
   return Boolean(e.mapReady);
 }

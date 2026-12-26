@@ -96,8 +96,8 @@ test('owner decision: F6 / Shift+F6 cycle map → dock → inspector, skipping h
   assert.equal(paneTabWrapIndex(0, 0, false), -1);
   assert.equal(paneTabWrapIndex(0, 1, false), 0, 'a one-control pane keeps focus');
 
-  // Tab belongs to the map until F6 moves focus to a pane.
-  const workspace = { key: 'Tab', mapReady: true, focusInsideMap: true };
+  // The Wave 4 lock: Tab belongs to the map everywhere in the workspace, except inside a pane entered with F6.
+  const workspace = { key: 'Tab', mapReady: true, focusIsControl: true };
   assert.equal(mapWorkspaceOwnsTab(workspace), true);
   assert.equal(mapWorkspaceOwnsTab({ ...workspace, paneFocusFromF6: true }), false);
   assert.equal(mapWorkspaceOwnsTab({ ...workspace, paneFocusFromF6: false, shiftKey: true }), true);

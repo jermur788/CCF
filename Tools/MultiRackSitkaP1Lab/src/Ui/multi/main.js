@@ -3959,7 +3959,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
         });
         return;
       }
-      // Leave Tab to the browser on panel controls and in dialogs.
+      // Wave 4 strict guard: anywhere else in the workspace (a tutorial card button, a side-panel control, the page) Tab
+      // still steps the trees and focus goes back to the map, so it never walks through the card or the panel.
       if (!mapWorkspaceOwnsTab(env)) return;
       onWorkspaceTab(event);
       return;

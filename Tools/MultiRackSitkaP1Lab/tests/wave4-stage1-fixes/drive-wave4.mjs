@@ -141,15 +141,11 @@ async function play(p, check, output) {
   await click('#overlays-close');
   check('2 Overlays cued; Rack 1 and Rack 2 labels, selectors and borders agree; no Rack-tab switches; Overlays Crop/Habitat exclusive');
 
-  // ---- 4b. Tab moves through the card until focus returns to the map ----
+  // ---- 4b. Strict Tab guard: from a tutorial button, Tab steps trees and never focuses dock or panel controls ----
   await click('#tutorial-show-how');
   assert.equal(await js(`document.activeElement?.id`), 'tutorial-show-how');
-  const beforeTab = await selected();
-  await key('Tab');
-  assert.equal(await selected(), beforeTab);
-  assert.equal(await focusInDock(), true, 'Tab from a tutorial button moves through the card');
-  await js("document.getElementById('view25d-host').focus()");
   const firstTab = await tabTo();
+  assert.equal(await focusInDock(), false, 'Tab from a tutorial button never leaves focus in the dock or panel');
   assert.equal(await js(`Boolean(document.activeElement?.closest('#view25d-host'))`), true, 'the map holds focus');
   const second = await tabTo();
   assert.notEqual(second, firstTab);
@@ -322,9 +318,8 @@ async function play(p, check, output) {
   for (let i = 0; i < 6 && (await step()) === 'rack1-framework'; i++) {
     await click('#tutorial-show-how');
     assert.equal(await focusInDock(), true, 'Show me how keeps focus in the tutorial dock');
-    await js("document.getElementById('view25d-host').focus()");
     const crop = await tabTo();
-    assert.equal(await focusInDock(), false, 'Tab on the map steps the map');
+    assert.equal(await focusInDock(), false, 'Tab from the card steps the map');
     await key('c');
     await wait(readStore(`s.view.areas[0].cropTreeIds.includes(${json(crop)})`), 'Crop Tree marked', 30000);
     await wait(`document.querySelector('.comp-rows input[data-draft]:not(:disabled)')`, 'selectable rivals', 30000);

@@ -751,7 +751,6 @@ await withFreshServer(async ({ url }) => {
     }
     check(/Press\s+Tab\s+Tab\s+to step through your Crop Trees/.test(text), 'with Crop Trees, Stage 2 starts by stepping through them', text);
     if (variant === 'many') {
-      await page.locator('#view25d-host').focus();
       const reviews = [];
       for (const key of ['Tab', 'Tab', 'Shift+Tab']) {
         await page.keyboard.press(key);
