@@ -181,7 +181,7 @@ function instrumentModule(urlPath, source) {
       'rebuildSceneIfNeeded(lastFrame, true);',
       'const __rs0 = performance.now(); rebuildSceneIfNeeded(lastFrame, true); globalThis.__perf.cold.rebuildSceneMs = Number((performance.now() - __rs0).toFixed(2));'
     );
-    // The shader request, then the first draw: drawNow() in builds up to 6e384710b, render(lastFrame) after a pause since.
+    // The shader request, then the first draw: drawNow() in builds up to 6e384710b, render(lastFrame) since.
     out = out.replace(
       /(pendingZoom = null;\n      \}\n)      (renderer\.compile\(scene, camera\)|compileVisible\(scene\));/,
       '$1      const __rc0 = performance.now(); $2; globalThis.__perf.cold.shaderCompileMs = Number((performance.now() - __rc0).toFixed(2));'

@@ -5,7 +5,8 @@
 //   slow            every new model file takes 2 s: the stand stays covered until all of its trees can be drawn
 //   failed          the first read of every new model file fails: the page recovers by itself and says nothing false
 //   sitkaforms      the Sitka display forms fail while the page opens: the stand-in models are drawn, then the forms
-// The Scenario 2 picture of the slow and failed cases must be identical to the normal one. Usage: node late-species-browser.mjs [--ui-dll <dll>] [--viewport 1920x1080]
+// The Scenario 2 picture of the slow and failed cases must be identical to the normal one.
+// Usage: node late-species-browser.mjs [--ui-dll <dll>] [--viewport 1920x1080]
 //        [--only normal,slow,failed,sitkaforms] [--out <dir for the pictures>]
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
