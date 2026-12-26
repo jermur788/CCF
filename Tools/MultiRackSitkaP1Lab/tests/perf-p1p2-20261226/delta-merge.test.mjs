@@ -226,6 +226,67 @@ function findEligiblePruneTree(area) {
   return null;
 }
 
+// Every delta must also carry the same next-review preview a full reply would.
+async function assertReviewPreviewParity(baseUrl, delta, label) {
+  const fresh = await httpJson(baseUrl, 'api/multi/view');
+  assert.deepEqual(delta.reviewPreview ?? null, fresh.json.reviewPreview ?? null, label + ': reviewPreview mismatch');
+}
+
+// Seeded walk over random routine actions on random trees, in loaded and unloaded racks, including combinations no one
+// would pick by hand (Fell on a Crop, Habitat or pruned tree, Crop on a felled one). The merged state must equal a fresh
+// full stand after every accepted action, and a refused action must change nothing.
+async function randomWalk(baseUrl, mode, lanes, seed, steps, label) {
+  let x = seed >>> 0;
+  const rnd = (n) => { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; return Math.floor((x / 2 ** 32) * n); };
+  const stand = (await httpJson(baseUrl, 'api/multi/view')).json;
+  api.expandCompactLanePayload(stand);
+  // A small pool makes the same tree collect several marks.
+  const pool = [];
+  for (const area of stand.view.areas) {
+    const living = area.trees.filter((t) => t.isLiving);
+    for (let i = 0; i < 4 && living.length; i++) pool.push({ areaId: area.areaId, treeId: living[rnd(living.length)].treeId });
+  }
+  const eligible = findEligiblePruneTree(store.state.view.areas[0]);
+  if (eligible) pool.push({ areaId: store.state.view.areas[0].areaId, treeId: eligible.treeId });
+  const seen = {};
+  const marks = Object.fromEntries(stand.view.areas.map((a) => [a.areaId, a]));
+  for (let i = 0; i < steps; i++) {
+    const t = pool[rnd(pool.length)];
+    const target = rnd(2) ? t : pool[rnd(pool.length)];
+    const money = store.state.economyEnabled;
+    const has = {
+      crop: marks[t.areaId].cropTreeIds.includes(t.treeId), habitat: marks[t.areaId].habitatTreeIds.includes(t.treeId),
+      fell: store.state.view.pending.some((o) => o.treeId === t.treeId), prune: store.state.stage4.pendingPrunes.some((o) => o.treeId === t.treeId),
+    };
+    const actions = [
+      ['crop/' + (has.crop ? 'unmark' : 'mark')], ['habitat/' + (has.habitat ? 'unmark' : 'mark')],
+      ['prune/' + (has.prune ? 'remove' : 'add')], ...(has.fell ? [['pending/remove']] : [['pending/add', { reason: 'Walk' }], ['pending/add', { reason: 'Walk' }]]),
+      ...(has.fell && money ? [['economy/disposition', { disposition: 'KeepForUse' }], ['economy/executor', null]] : []),
+    ];
+    const [name, extra] = actions[rnd(actions.length)];
+    const body = name === 'economy/executor'
+      ? { kind: 'Fell', areaId: t.areaId, targetKey: t.treeId, executor: 'Contractor' }
+      : { ...t, ...extra };
+    const before = clone(store.state.view);
+    store.state.competitionTarget = target;
+    const res = await httpJson(baseUrl, 'api/multi/' + name, { ...body, fence: api.currentFence(), replyMode: 'delta', competitionTarget: target });
+    const step = `${label} #${i} ${name}`;
+    if (res.status === 409) {
+      assert.ok(res.json.view && res.json.refusal, step + ': a refusal keeps the full reply');
+      assert.deepEqual(store.state.view, before);
+      seen.refused = (seen.refused || 0) + 1;
+    } else {
+      assert.equal(res.status, 200, step + ': ' + JSON.stringify(res.json));
+      assert.equal(api.applyCommandDelta(res.json, { skipRender: true, skipCompetitionRefresh: true }), true, step + ': not merged');
+      for (const m of res.json.areaMarks || []) marks[m.areaId] = m;
+      seen[name] = (seen[name] || 0) + 1;
+    }
+    await assertMatchesFreshFull(baseUrl, mode, lanes, step);
+    if (res.status === 200) await assertReviewPreviewParity(baseUrl, res.json, step);
+  }
+  console.log(`${label}: ${steps} steps`, JSON.stringify(seen));
+}
+
 await withFreshServer(async ({ baseUrl }) => {
   // ---- 1. 2-rack Scenario 1 starter -----------------------------------------------------------------------
   const initView = await httpJson(baseUrl, 'api/multi/view');
@@ -336,6 +397,16 @@ await withFreshServer(async ({ baseUrl }) => {
       { areaId: area0.areaId, treeId: tPrune.treeId }, 'two-area', null, 's1:prune/remove');
   }
 
+  // Fell on the selected tree itself: the server then has no "if this tree were felled" total (null), and the competitor
+  // report must still be accepted, not cleared.
+  const fellSelf = await runDeltaCommandAndAssertParity(baseUrl, 'api/multi/pending/add',
+    { areaId: area0.areaId, treeId: tB.treeId, reason: 'Fell the selected tree' }, 'two-area', null, 's1:pending/add-selected',
+    { areaId: area0.areaId, treeId: tB.treeId });
+  assert.equal(fellSelf.json.competition.hypotheticalTotal, null);
+  api.requireCompetitionDelta({ replyMode: 'delta', fence: fellSelf.json.fence, areaId: area0.areaId, competition: fellSelf.json.competition });
+  await runDeltaCommandAndAssertParity(baseUrl, 'api/multi/pending/remove',
+    { areaId: area0.areaId, treeId: tB.treeId }, 'two-area', null, 's1:pending/remove-selected', { areaId: area0.areaId, treeId: tB.treeId });
+
   // ---- 2. Strict fence / session / revision mismatch & malformed delta rejection --------------------------
   const snapshotBeforeReject = clone(store.state.view);
   const validDeltaRes = await httpJson(baseUrl, 'api/multi/crop/mark', {
@@ -364,6 +435,8 @@ await withFreshServer(async ({ baseUrl }) => {
   // Valid delta still applies cleanly!
   assert.equal(api.applyCommandDelta(goodDelta, { skipRender: true }), true);
   await assertMatchesFreshFull(baseUrl, 'two-area', null, 's1:post-reject-valid-merge');
+
+  await randomWalk(baseUrl, 'two-area', null, 11, 50, 'walk 2-rack');
 
   // ---- 3. 5-rack Forest Maker stand with Money On (lane-filtered C-FENCE frame) ---------------------------
   const made5 = await httpJson(baseUrl, 'api/multi/woodland/new', {
@@ -425,6 +498,8 @@ await withFreshServer(async ({ baseUrl }) => {
   assert.equal(api.applyCommandDelta(ovMismatch.json, { skipRender: true }), true);
   await assertMatchesFreshFull(baseUrl, 'multi-lane', lanes5, '5r:post-ov-restore-merge');
 
+  await randomWalk(baseUrl, 'multi-lane', lanes5, 22, 40, 'walk 5-rack');
+
   // ---- 4. Scenario 2 Working Mixed Forest (Money On, hillside, CropCandidateDisplay.Filter) ----------------
   const madeS2 = await httpJson(baseUrl, 'api/multi/woodland/new', {
     choice: 'preset',
@@ -456,6 +531,8 @@ await withFreshServer(async ({ baseUrl }) => {
     { areaId: areaS2.areaId, treeId: s2B.treeId, disposition: 'LeaveAsDeadwood' }, 'multi-lane', lanesS2, 's2:economy/disposition');
   await runDeltaCommandAndAssertParity(baseUrl, 'api/multi/pending/remove',
     { areaId: areaS2.areaId, treeId: s2B.treeId }, 'multi-lane', lanesS2, 's2:pending/remove');
+
+  await randomWalk(baseUrl, 'multi-lane', lanesS2, 33, 40, 'walk Scenario 2');
 
   console.log('DELTA-MERGE PARITY PASS: all routine select/mark actions verified identical across 2-rack S1, 5-rack Money On, and Scenario 2');
 }, { label: 'delta-merge-test' });

@@ -6,9 +6,8 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { loadavg, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { chromiumLaunchArgs, defaultChromiumExecutable, findVisibleStandTree, withFreshServer } from '../shared/chromium-boot.mjs';
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
 import { closeStartMenuToWoodland } from '../shared/start-menu.mjs';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
@@ -21,7 +20,7 @@ const opt = (name, fallback = null) => {
 };
 const flag = (name) => args.includes('--' + name);
 
-const uiDll = opt('ui-dll');
+const uiDll = opt('ui-dll') ? resolve(opt('ui-dll')) : null;
 const label = opt('label', 'run');
 const runs = Math.max(3, Number(opt('runs', '3')) || 3);
 const outPath = opt('out');
@@ -32,6 +31,11 @@ const noInstrument = flag('no-instrument') || Boolean(shotsDir);
 const [vpW, vpH] = opt('viewport', '1920x1080').split('x').map(Number);
 
 if (uiDll) process.env.UI_DLL = uiDll;
+const { chromiumLaunchArgs, DEFAULT_UI_DLL, defaultChromiumExecutable, findVisibleStandTree, withFreshServer } =
+  await import('../shared/chromium-boot.mjs');
+if (uiDll && DEFAULT_UI_DLL !== uiDll) {
+  throw new Error(`UI_DLL mismatch: requested ${uiDll}, resolved ${DEFAULT_UI_DLL}`);
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -368,7 +372,22 @@ async function waitSettleAndPaint(cdp, settleExpr, ms = 15000) {
     }
     return false;
   })()`);
-  if (!ok) throw new Error('timeout waiting for action settle');
+  if (!ok) {
+    const diag = await evalCdp(cdp, `(async () => {
+      const s = await import(new URL('multi/store.js', location.href));
+      const addBtn = document.getElementById('add-reference');
+      const alertEl = document.getElementById('alert');
+      return {
+        busy: s.state.busy, batch: Boolean(s.state.batch), lock: s.state.lock,
+        selected: s.selectedId(), areaId: s.state.areaId,
+        pending: s.state.view?.pending?.map((o) => o.treeId),
+        compTarget: s.currentReport()?.targetTreeId || null,
+        addDisabled: addBtn?.disabled, addHidden: addBtn?.closest('[hidden]') !== null,
+        alert: alertEl?.textContent?.slice(0, 200) || '',
+      };
+    })()`).catch((e) => String(e));
+    throw new Error('timeout waiting for action settle: ' + JSON.stringify(diag));
+  }
 }
 
 async function clickPoint(cdp, x, y) {

@@ -5,8 +5,8 @@
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
+import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { withFreshServer } from '../shared/chromium-boot.mjs';
 import { BENCH_STANDS, statsOf } from './stands.mjs';
 
 const args = process.argv.slice(2);
@@ -15,13 +15,17 @@ const opt = (name, fallback = null) => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
 
-const uiDll = opt('ui-dll');
+const uiDll = opt('ui-dll') ? resolve(opt('ui-dll')) : null;
 const label = opt('label', 'run');
 const runs = Math.max(3, Number(opt('runs', '5')) || 5);
 const outPath = opt('out');
 const replyMode = opt('reply-mode', 'auto'); // 'auto' | 'full' | 'delta'
 
 if (uiDll) process.env.UI_DLL = uiDll;
+const { DEFAULT_UI_DLL, withFreshServer } = await import('../shared/chromium-boot.mjs');
+if (uiDll && DEFAULT_UI_DLL !== uiDll) {
+  throw new Error(`UI_DLL mismatch: requested ${uiDll}, resolved ${DEFAULT_UI_DLL}`);
+}
 
 function fenceOf(view) {
   return { sessionId: view.sessionId, source: view.source, planStateRevision: view.planStateRevision };
