@@ -9,6 +9,8 @@ import { loadavg, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { chromiumLaunchArgs, defaultChromiumExecutable, findVisibleStandTree, withFreshServer } from '../shared/chromium-boot.mjs';
+import { dismissIntroOpening } from '../shared/intro-opening.mjs';
+import { closeStartMenuToWoodland } from '../shared/start-menu.mjs';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 import { BENCH_STANDS, statsOf } from './stands.mjs';
 
@@ -109,7 +111,7 @@ async function launchChromium() {
 
 // Non-invasive test-only code wrappers injected via CDP Fetch on BASE and feature identically.
 function instrumentModule(urlPath, source) {
-  const initPerf = `globalThis.__perf ??= { renderAll: 0, sceneRebuilds: 0, overlayUpdates: 0, shadowRedraws: 0, panelsMs: {}, minimapMs: 0, cold: {} };`;
+  const initPerf = `globalThis.__perf ??= { renderAll: 0, sceneRebuilds: 0, overlayUpdates: 0, shadowRedraws: 0, hoverPicks: 0, panelsMs: {}, minimapMs: 0, cold: {} };`;
   if (urlPath.endsWith('/multi/main.js')) {
     let out = initPerf + '\n' + source;
     out = out.replace(
@@ -154,6 +156,10 @@ function instrumentModule(urlPath, source) {
     );
     // Track in-place overlay updates if feature build exposes updateOverlayInPlace / refreshManagement
     out = out.replace(
+      'function treePickAt(clientX, clientY) {',
+      'function treePickAt(clientX, clientY) { globalThis.__perf.hoverPicks++;'
+    );
+    out = out.replace(
       'renderer.render(scene, camera);',
       'if (renderer.shadowMap.needsUpdate) globalThis.__perf.shadowRedraws++; renderer.render(scene, camera);'
     );
@@ -167,12 +173,8 @@ function instrumentModule(urlPath, source) {
       'globalThis.__perf.cold.packsDecodeMs = Number((performance.now() - __pv0).toFixed(2)); const __ip0 = performance.now(); installPrimitives(); globalThis.__perf.cold.installPrimitivesMs = Number((performance.now() - __ip0).toFixed(2));'
     );
     out = out.replace(
-      'renderer.compile(scene, camera);',
-      'const __rc0 = performance.now(); renderer.compile(scene, camera); globalThis.__perf.cold.shaderCompileMs = Number((performance.now() - __rc0).toFixed(2));'
-    );
-    out = out.replace(
-      'loading = false;\n      drawNow();',
-      'loading = false; const __d0 = performance.now(); drawNow(); globalThis.__perf.cold.firstDrawMs = Number((performance.now() - __d0).toFixed(2)); globalThis.__perf.cold.prepareTotalMs = Number((performance.now() - __pv0).toFixed(2));'
+      '      renderer.compile(scene, camera);\n      loading = false;\n      drawNow();',
+      '      const __rc0 = performance.now(); renderer.compile(scene, camera); globalThis.__perf.cold.shaderCompileMs = Number((performance.now() - __rc0).toFixed(2));\n      loading = false; const __d0 = performance.now(); drawNow(); globalThis.__perf.cold.firstDrawMs = Number((performance.now() - __d0).toFixed(2)); globalThis.__perf.cold.prepareTotalMs = Number((performance.now() - __pv0).toFixed(2));'
     );
     out = out.replace(
       'veil.classList.add(\'is-ready\');',
@@ -251,6 +253,7 @@ async function loadStandOnPage(cdp, baseUrl, stand) {
   const navStart = performance.now();
   await cdp.send('Page.navigate', { url });
   await waitFor(cdp, 'document.readyState === "complete"', 'initial page');
+  await dismissIntroOpening(cdp, { appearMs: 1200 }).catch(() => {});
   // Create target stand via API from same origin
   const created = await evalCdp(cdp, `(async () => {
     const v = (await (await fetch('api/multi/view', { cache: 'no-store' })).json()).view;
@@ -273,6 +276,8 @@ async function loadStandOnPage(cdp, baseUrl, stand) {
     return Boolean(canvas) && !veil;
   })()`, stand.id + ' 2.5D ready + unveiled', 60000);
   const coldTotalMs = performance.now() - reloadT0;
+  await dismissIntroOpening(cdp, { appearMs: 400 }).catch(() => {});
+  await closeStartMenuToWoodland(cdp, { timeoutMs: 10000 }).catch(() => {});
   await sleep(250);
   const renderer = await verifyRealGpu(cdp);
   const coldData = await evalCdp(cdp, `(async () => {
@@ -318,7 +323,7 @@ async function resetCounters(cdp) {
   return evalCdp(cdp, `(async () => {
     const a = await import(new URL('multi/map/view25d/adapter.js', location.href));
     const d = a.getActiveView25dDiagnostics?.();
-    globalThis.__perf = { renderAll: 0, sceneRebuilds: 0, overlayUpdates: 0, shadowRedraws: 0, panelsMs: {}, minimapMs: 0, cold: globalThis.__perf?.cold || {} };
+    globalThis.__perf = { renderAll: 0, sceneRebuilds: 0, overlayUpdates: 0, shadowRedraws: 0, hoverPicks: 0, panelsMs: {}, minimapMs: 0, cold: globalThis.__perf?.cold || {} };
     return { pickCount: d ? d.pickCount : 0, renderCount: d ? d.renderCount : 0 };
   })()`);
 }
@@ -327,13 +332,14 @@ async function readCounters(cdp, before) {
   return evalCdp(cdp, `(async () => {
     const a = await import(new URL('multi/map/view25d/adapter.js', location.href));
     const d = a.getActiveView25dDiagnostics?.();
-    const p = globalThis.__perf || { renderAll: 0, sceneRebuilds: 0, shadowRedraws: 0, panelsMs: {}, minimapMs: 0 };
+    const p = globalThis.__perf || { renderAll: 0, sceneRebuilds: 0, shadowRedraws: 0, hoverPicks: 0, panelsMs: {}, minimapMs: 0 };
     const hiddenPanels = ['renderTable', 'renderPlan', 'renderHistory', 'renderDetails', 'renderStructure', 'renderNavigator', 'renderRack', 'renderExtendTreatment', 'renderExtractionRack', 'renderHistoryDrawer'];
     const hiddenMs = hiddenPanels.reduce((s, k) => s + (p.panelsMs[k] || 0), 0);
     return {
       renderAll: p.renderAll,
       sceneRebuilds: p.sceneRebuilds,
       shadowRedraws: p.shadowRedraws,
+      hoverPicks: p.hoverPicks || 0,
       renderCountDelta: (d ? d.renderCount : 0) - ${before.renderCount},
       pickCountDelta: (d ? d.pickCount : 0) - ${before.pickCount},
       hiddenPanelMs: Number(hiddenMs.toFixed(2)),
@@ -346,6 +352,23 @@ async function readCounters(cdp, before) {
 
 async function waitNextPaint(cdp) {
   await evalCdp(cdp, 'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+}
+
+async function waitSettleAndPaint(cdp, settleExpr, ms = 15000) {
+  const ok = await evalCdp(cdp, `(async () => {
+    const s = await import(new URL('multi/store.js', location.href));
+    const check = () => (${settleExpr});
+    const deadline = performance.now() + ${ms};
+    while (performance.now() < deadline) {
+      if (check()) {
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return true;
+      }
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    return false;
+  })()`);
+  if (!ok) throw new Error('timeout waiting for action settle');
 }
 
 async function clickPoint(cdp, x, y) {
@@ -372,10 +395,9 @@ async function measureAction(cdp, netLog, actionFn, settleExpr) {
   const before = await resetCounters(cdp);
   const t0 = performance.now();
   await actionFn();
-  await waitFor(cdp, settleExpr, 'action settle', 15000);
-  await waitNextPaint(cdp);
+  await waitSettleAndPaint(cdp, settleExpr, 20000);
   const ms = performance.now() - t0;
-  await sleep(60); // let any trailing async microtasks / stray renders surface
+  await sleep(80); // let any trailing async microtasks / stray renders or hover picks surface
   const counts = await readCounters(cdp, before);
   const net = netLog.map((e) => ({ path: e.path, kb: Number((e.bytes / 1024).toFixed(2)), status: e.status }));
   return { ms: Number(ms.toFixed(2)), ...counts, net };
@@ -416,10 +438,7 @@ async function benchStand25d(cdp, baseUrl, stand, netLog) {
       cdp,
       netLog,
       () => clickPoint(cdp, t.x, t.y),
-      `(async () => {
-        const s = await import(new URL('multi/store.js', location.href));
-        return !s.state.busy && s.selectedId() === ${JSON.stringify(t.treeId)} && s.currentReport()?.targetTreeId === ${JSON.stringify(t.treeId)};
-      })()`
+      `!s.state.busy && s.selectedId() === ${JSON.stringify(t.treeId)} && s.currentReport()?.targetTreeId === ${JSON.stringify(t.treeId)}`
     );
     sameRackSamples.push(sample);
   }
@@ -432,10 +451,7 @@ async function benchStand25d(cdp, baseUrl, stand, netLog) {
       cdp,
       netLog,
       () => evalCdp(cdp, 'document.getElementById("crop-button").click()'),
-      `(async () => {
-        const s = await import(new URL('multi/store.js', location.href));
-        return !s.state.busy && s.areaView(s.state.areaId).cropTreeIds.includes(${JSON.stringify(targetId)}) && s.currentReport()?.targetTreeId === ${JSON.stringify(targetId)};
-      })()`
+      `!s.state.busy && s.areaView(s.state.areaId).cropTreeIds.includes(${JSON.stringify(targetId)}) && s.currentReport()?.targetTreeId === ${JSON.stringify(targetId)}`
     );
     cropMarkSamples.push(sampleMark);
     // Unmark to reset for next iteration
@@ -443,10 +459,7 @@ async function benchStand25d(cdp, baseUrl, stand, netLog) {
       cdp,
       netLog,
       () => evalCdp(cdp, 'document.getElementById("crop-button").click()'),
-      `(async () => {
-        const s = await import(new URL('multi/store.js', location.href));
-        return !s.state.busy && !s.areaView(s.state.areaId).cropTreeIds.includes(${JSON.stringify(targetId)}) && s.currentReport()?.targetTreeId === ${JSON.stringify(targetId)};
-      })()`
+      `!s.state.busy && !s.areaView(s.state.areaId).cropTreeIds.includes(${JSON.stringify(targetId)}) && s.currentReport()?.targetTreeId === ${JSON.stringify(targetId)}`
     );
   }
 
@@ -458,20 +471,14 @@ async function benchStand25d(cdp, baseUrl, stand, netLog) {
       cdp,
       netLog,
       () => evalCdp(cdp, 'document.getElementById("add-reference").click()'),
-      `(async () => {
-        const s = await import(new URL('multi/store.js', location.href));
-        return !s.state.busy && !s.state.batch && s.state.view.pending.some((o) => o.treeId === ${JSON.stringify(targetId)}) && s.currentReport()?.targetTreeId === ${JSON.stringify(targetId)};
-      })()`
+      `!s.state.busy && !s.state.batch && s.state.view.pending.some((o) => o.treeId === ${JSON.stringify(targetId)}) && s.currentReport()?.targetTreeId === ${JSON.stringify(targetId)}`
     );
     fellMarkSamples.push(sampleAdd);
     await measureAction(
       cdp,
       netLog,
       () => evalCdp(cdp, 'document.getElementById("insp-remove").click()'),
-      `(async () => {
-        const s = await import(new URL('multi/store.js', location.href));
-        return !s.state.busy && !s.state.view.pending.some((o) => o.treeId === ${JSON.stringify(targetId)}) && s.currentReport()?.targetTreeId === ${JSON.stringify(targetId)};
-      })()`
+      `!s.state.busy && !s.state.view.pending.some((o) => o.treeId === ${JSON.stringify(targetId)}) && s.currentReport()?.targetTreeId === ${JSON.stringify(targetId)}`
     );
   }
 
@@ -486,10 +493,7 @@ async function benchStand25d(cdp, baseUrl, stand, netLog) {
         cdp,
         netLog,
         () => clickPoint(cdp, destTree.x, destTree.y),
-        `(async () => {
-          const s = await import(new URL('multi/store.js', location.href));
-          return !s.state.busy && s.state.areaId === ${JSON.stringify(destArea)} && s.selectedId() === ${JSON.stringify(destTree.treeId)} && s.currentReport()?.targetTreeId === ${JSON.stringify(destTree.treeId)};
-        })()`
+        `!s.state.busy && s.state.areaId === ${JSON.stringify(destArea)} && s.selectedId() === ${JSON.stringify(destTree.treeId)} && s.currentReport()?.targetTreeId === ${JSON.stringify(destTree.treeId)}`
       );
       crossRackSamples.push(sample);
     }
@@ -504,6 +508,7 @@ async function benchStand25d(cdp, baseUrl, stand, netLog) {
       shadowRedraws: med((s) => s.shadowRedraws),
       renderAll: med((s) => s.renderAll),
       pickCountDelta: med((s) => s.pickCountDelta),
+      hoverPicks: med((s) => s.hoverPicks),
       hiddenPanelMs: med((s) => s.hiddenPanelMs),
       treeTableMs: med((s) => s.treeTableMs),
       minimapMs: med((s) => s.minimapMs),
@@ -623,7 +628,7 @@ await withFreshServer(async ({ baseUrl }) => {
         const cr = res.crossRackSelect;
         console.log(
           `[25d:${label}] ${stand.id} | ` +
-          `select=${sr.ms.median}ms (cold ${sr.ms.cold}, max ${sr.ms.worst}) reb=${sr.sceneRebuilds.median} sh=${sr.shadowRedraws.median} rAll=${sr.renderAll.median} pick=${sr.pickCountDelta.median} hid=${sr.hiddenPanelMs.median}ms tbl=${sr.treeTableMs.median}ms mm=${sr.minimapMs.median}ms | ` +
+          `select=${sr.ms.median}ms (cold ${sr.ms.cold}, max ${sr.ms.worst}) reb=${sr.sceneRebuilds.median} sh=${sr.shadowRedraws.median} rAll=${sr.renderAll.median} pick=${sr.pickCountDelta.median} hpick=${sr.hoverPicks.median} hid=${sr.hiddenPanelMs.median}ms tbl=${sr.treeTableMs.median}ms mm=${sr.minimapMs.median}ms | ` +
           `crop=${cm.ms.median}ms (max ${cm.ms.worst}) reb=${cm.sceneRebuilds.median} sh=${cm.shadowRedraws.median} rAll=${cm.renderAll.median} | ` +
           `fell=${fm.ms.median}ms (max ${fm.ms.worst}) reb=${fm.sceneRebuilds.median} sh=${fm.shadowRedraws.median} rAll=${fm.renderAll.median}` +
           (cr ? ` | xrack=${cr.ms.median}ms reb=${cr.sceneRebuilds.median} sh=${cr.shadowRedraws.median}` : '')
