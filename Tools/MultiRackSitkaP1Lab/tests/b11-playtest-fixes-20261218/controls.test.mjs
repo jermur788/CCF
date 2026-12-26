@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { rackTabCycle, stepThrough } from '../../src/Ui/multi/candidate-cycling.js';
+import { guidedCropCandidates, rackTabCycle, stepThrough } from '../../src/Ui/multi/candidate-cycling.js';
 import { LESSONS } from '../../src/Ui/multi/tutorial/curriculum.js';
 import { evaluateCheck } from '../../src/Ui/multi/tutorial/checks.js';
 
@@ -10,12 +10,17 @@ const markedCropTrees = [entry('a'), entry('b'), entry('c'), entry('dead'), entr
 const cycle = entries => rackTabCycle({ source: { kind: 'crop', entries }, areaId: 'A', markedCropTrees,
   isLiving: id => id !== 'dead', isMarked: id => markedCropTrees.some(t => t.treeId === id) });
 for (const direction of [1, -1]) {
-  test('exhausted crop overlay cycles living marks in the active rack, direction ' + direction, () => {
+  test('unmarked trees in the open half first, direction ' + direction, () => {
+    const trees = ['a', 'd', 'e', 'f', 'g'].map(id => entry(id));
+    const halfOf = t => ['a', 'd', 'e'].includes(t.treeId) ? 'second' : 'first';
+    const visit = (list, half) => stepThrough(guidedCropCandidates(cycle(list).entries, half, halfOf), null, direction)?.entry.treeId;
+    assert.equal(visit(trees, 'second'), direction > 0 ? 'd' : 'e');
+    assert.equal(visit(trees.filter(t => !['d', 'e'].includes(t.treeId)), 'second'), direction > 0 ? 'f' : 'g');
+    assert.equal(visit(trees, 'first'), direction > 0 ? 'f' : 'g');
+    assert.equal(visit(trees, 'none'), undefined);
+    assert.equal(visit(trees, null), direction > 0 ? 'd' : 'g');
     for (const list of [[], markedCropTrees, [entry('y', 'B')]]) {
-      const result = cycle(list);
-      assert.equal(result.kind, 'marked');
-      assert.deepEqual(result.entries, markedCropTrees.slice(0, 3));
-      assert.equal(stepThrough(result.entries, entry('a'), direction).entry.treeId, direction > 0 ? 'b' : 'c');
+      assert.deepEqual(cycle(list), { kind: 'crop', entries: [], noOp: true });
     }
   });
 }

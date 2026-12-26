@@ -283,6 +283,15 @@ export function chooseTabCycleSource(input) {
   return { kind: 'none', entries: [] };
 }
 
+// Apply this after dropping marked trees. The walk opens the rest of Rack 1.
+// Once the second half runs out, remaining suggestions in the first are still available.
+export function guidedCropCandidates(unmarked, half, halfOf) {
+  if (!half) return unmarked;
+  if (half === 'none') return [];
+  const preferred = unmarked.filter(entry => halfOf(entry) === half);
+  return preferred.length || half === 'first' ? preferred : unmarked;
+}
+
 // Filter in the active rack before testing exhaustion. A single remaining Crop
 // candidate is still reachable from a just-marked tree. Habitat keeps its own list.
 export function rackTabCycle(input) {
@@ -295,11 +304,7 @@ export function rackTabCycle(input) {
     .filter((entry) => entry && entry.areaId === areaId && isLiving(entry.treeId));
   if (kind === 'crop' || kind === 'habitat') {
     const unmarked = inRack.filter((entry) => !isMarked(entry.treeId));
-    if (kind === 'crop' && unmarked.length) return { kind, entries: unmarked, noOp: false };
-    if (kind === 'crop' && input.markedCropTrees) {
-      const marked = input.markedCropTrees.filter(entry => entry.areaId === areaId && isLiving(entry.treeId));
-      if (marked.length) return { kind: 'marked', entries: marked, noOp: false };
-    }
+    if (kind === 'crop') return { kind, entries: unmarked, noOp: !unmarked.length };
     return unmarked.length <= 1 ? { kind, entries: [], noOp: true } : { kind, entries: unmarked, noOp: false };
   }
   if (kind === 'marked') return { kind, entries: inRack, noOp: false };
@@ -369,18 +374,16 @@ export function keepsTabForTyping(field) {
 //   mapReady           boolean  a woodland is open and drawn (state.view and state.woodlandChosen).
 //   pageBusy           boolean  a command, batch or queue is running: a step would be ignored, so the key stays the browser's.
 //   cycleLength        number   how many trees the Tab list holds; 0 means nothing to visit.
-// Wave 4 strict keyboard guard: while the map workspace is active, Tab / Shift+Tab belong to the map. They step through the
-// active candidates or Crop Trees and never walk focus into the tutorial card or the side panel. Normal Tab stays only where
-// focus needs it: a modal dialog (or the Starting Menu, Encyclopedia or History drawer) on screen, focus inside a dialog, or
-// a text field / select. The same env as shouldHandleTab; focus on the map itself, the page or any panel control all count.
+// The workspace fallback takes Tab on the map or the page background. Panel
+// controls keep normal keyboard navigation. Overlays has a separate candidate shortcut.
 export function mapWorkspaceOwnsTab(env) {
   const e = env || {};
   if (e.key !== 'Tab') return false;
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return false;
   if (e.dialogOpen || e.encyclopediaOpen || e.startMenuOpen || e.historyOpen || e.inspection) return false;
   if (e.typingContext || e.focusInsideDialog) return false;
-  // Review cleanup (owner decision): after F6 moved keyboard focus into the tutorial card or the right-hand panel, Tab is the
-  // browser's again inside that pane. A mouse click on one of its buttons does not count, so the Wave 4 lock still applies.
+  if (e.focusIsControl || e.focusIsFormControl || e.focusInContainer) return false;
+  if (e.focusInsideMap === false && !e.focusOnPageBody) return false;
   if (e.paneFocusFromF6) return false;
   return Boolean(e.mapReady);
 }

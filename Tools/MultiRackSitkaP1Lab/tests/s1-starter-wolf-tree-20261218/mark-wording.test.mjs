@@ -18,7 +18,7 @@ test('mark gives a choice when no wolf is present and keeps the shield guidance'
 test('the Stage 1 and Stage 2 lesson file is exactly the last deliberate wording (S1 playtest, 2026-12-26)', async () => {
   // The lesson has no imports, so load the pinned Git blob in memory without a second checkout. A deliberate copy change
   // moves this pin to its own commit.
-  const base = '081302bff6ceb6919a809ba3d5d0c3d8ce3754ae';
+  const base = '6ee0c1359439558dc1c36d7408bb60d892924855';
   const path = 'Tools/MultiRackSitkaP1Lab/src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
   const source = execFileSync('git', ['show', base + ':' + path], { cwd: import.meta.dirname });
   assert.equal(readFileSync(new URL('../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js', import.meta.url), 'utf8'),

@@ -5,7 +5,7 @@
 import { RACK_MIDPOINT, rack1HalfOf } from './tutorial/checks.js';
 import { initWalk } from './walk.js';
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, ensureScenarioTwo, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
-import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, isPaneSwitchKey, keepsTabForTyping, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
+import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, guidedCropCandidates, isPaneSwitchKey, keepsTabForTyping, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
 import { advanceYearLabel, askRackChoice, returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, returnRackOrders, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
 import { CHOICES_RESET_BY_LOAD_TEXT, askLoad, askRecover, choicesResetByLoad, endChoicesResetByLoad, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { forgetSurveyFile, openSurveyUpload, wireSurveyUpload } from './dialogs/survey-upload.js';
@@ -1087,14 +1087,10 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     return lastCandidateLists && lastCandidateLists.sessionId === state.view?.sessionId ? lastCandidateLists : null;
   }
 
-  // Keep the guided cycle and the rings on the same side of Rack 1 as the step's check (tutorial/checks.js rack1HalfOf and
-  // tutorial/runner.js tutorialRack1Half): the first half on Step 5, the second half once the walk step has opened it, no
-  // ring while it is still closed. Direct selection remains available everywhere.
-  function guidedCandidates(candidates) {
+  // The map and keyboard share the same unmarked suggestions, including after a half runs out.
+  function guidedCandidates(unmarked) {
     const half = rackIndex(state.areaId) === 0 ? tutorialRack1Half() : null;
-    if (!candidates || !half) return candidates;
-    if (half === 'none') return [];
-    return candidates.filter(({ areaId, treeId }) => rack1HalfOf(treeIn(areaId, treeId)?.zm) === half);
+    return guidedCropCandidates(unmarked, half, ({ areaId, treeId }) => rack1HalfOf(treeIn(areaId, treeId)?.zm));
   }
 
   // The unmarked candidates left in the guided half of Rack 1, or null when that is not known: not on Rack 1, the Crop rings
@@ -1271,7 +1267,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   }
 
   // Playtest controls pass: the same list in the stand view and inside Stand Inspection, always within the active rack
-  // (candidate-cycling.js rackTabCycle). Exhausting the Crop list returns to the marked trees.
+  // (candidate-cycling.js rackTabCycle). Only turning both filters off returns to marked trees.
   function tabCycleList() {
     const areaId = state.areaId;
     const area = areaView(areaId);
@@ -1281,7 +1277,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const source = chooseTabCycleSource({
       cropOn: !state.extendTreatment?.open && state.candidateFilter.crop,
       habitatOn: !state.extendTreatment?.open && state.candidateFilter.habitat,
-      cropCandidates: guidedCandidates(candidates?.crop),
+      cropCandidates: candidates?.crop,
       habitatCandidates: candidates?.habitat,
       markedCropTrees,
     });
@@ -1294,9 +1290,10 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       const entries = spatialOrder(candidateHaloLists().habitat);
       return { kind: source.kind, entries, noOp: entries.length === 0, reading: false };
     }
-    const cycle = rackTabCycle({ source, areaId, markedCropTrees, isLiving: (treeId) => livingIn(areaId, treeId),
+    const cycle = rackTabCycle({ source, areaId, isLiving: (treeId) => livingIn(areaId, treeId),
       isMarked: (treeId) => cropIds.includes(treeId) || isHabitatTree(areaId, treeId) });
-    return { kind: cycle.kind, entries: spatialOrder(cycle.entries), noOp: cycle.noOp, reading: false };
+    const entries = cycle.kind === 'crop' ? guidedCandidates(cycle.entries) : cycle.entries;
+    return { kind: cycle.kind, entries: spatialOrder(entries), noOp: cycle.noOp || (cycle.kind === 'crop' && !entries.length), reading: false };
   }
 
   // The selected tree with its position along the rack, so a Tab from a tree that just left the list (it was marked)
@@ -3962,8 +3959,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
         });
         return;
       }
-      // Wave 4 strict guard: anywhere else in the workspace (a tutorial card button, a side-panel control, the page) Tab
-      // still steps the trees and focus goes back to the map, so it never walks through the card or the panel.
+      // Leave Tab to the browser on panel controls and in dialogs.
       if (!mapWorkspaceOwnsTab(env)) return;
       onWorkspaceTab(event);
       return;

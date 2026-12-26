@@ -125,12 +125,12 @@ test('item 8: T keeps the zoom and only pans to the selected tree or the woodlan
   assert.match(snap, /else centreOnScenePoint\(currentBuild\.bounds\.cx, currentBuild\.bounds\.cy, currentBuild\.bounds\.cz\);/);
 });
 
-test('item 9: the map workspace owns Tab except in a modal dialog or a text field', () => {
+test('item 9: the map workspace leaves Tab to controls and dialogs', () => {
   const base = { key: 'Tab', mapReady: true };
-  for (const focus of [{}, { focusIsControl: true }, { focusInContainer: true }, { focusIsFormControl: true }, { focusOnPageBody: true }]) {
+  for (const focus of [{}, { focusInsideMap: true }, { focusOnPageBody: true }]) {
     assert.equal(mapWorkspaceOwnsTab({ ...base, ...focus }), true, JSON.stringify(focus));
   }
-  for (const blocked of ['dialogOpen', 'encyclopediaOpen', 'startMenuOpen', 'historyOpen', 'inspection', 'typingContext', 'focusInsideDialog',
+  for (const blocked of ['focusIsControl', 'focusInContainer', 'focusIsFormControl', 'dialogOpen', 'encyclopediaOpen', 'startMenuOpen', 'historyOpen', 'inspection', 'typingContext', 'focusInsideDialog',
     'ctrlKey', 'metaKey', 'altKey', 'defaultPrevented']) {
     assert.equal(mapWorkspaceOwnsTab({ ...base, [blocked]: true }), false, blocked);
   }
