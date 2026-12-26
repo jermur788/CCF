@@ -666,22 +666,42 @@ internal sealed partial class PlayerApi
     {
         var request = await ReadMultiRequestAsync<MultiTreeRequest>(context, MultiTreeMembers);
         if (request is null) return;
+        if (!TryParseDeltaOptions(request.ReplyMode, competitionTarget: null, out bool wantsDelta, out _, out string? deltaError))
+        {
+            await WriteErrorAsync(context, StatusCodes.Status400BadRequest, "BadRequest", deltaError!);
+            return;
+        }
         MultiAreaCompetitionResult result;
         MultiSessionState activeState;
-        MultiAreaCompositeUiReadout? composite;
-        int totalRecordedYears;
-        bool economyEnabled;
-        MultiEconomySnapshotDto? economy;
-        int genesisStems;
+        MultiAreaCompositeUiReadout? composite = null;
+        int totalRecordedYears = 0;
+        bool economyEnabled = false;
+        MultiEconomySnapshotDto? economy = null;
+        int genesisStems = 0;
+        MultiCompetitionDeltaPayload? deltaPayload = null;
         lock (multiHost.SyncLock)
         {
             activeState = multiHost.Current;
             result = activeState.Adapter.Competition(request.Fence!, request.AreaId!, request.TreeId!);
-            composite = activeState.Adapter.CompositeFor(result.View);
-            totalRecordedYears = activeState.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
-            economyEnabled = activeState.Session.SelectedModels.IsEconomyEnabled;
-            economy = TryBuildEconomySnapshot(activeState.Session, result.View);
-            genesisStems = activeState.Session.GenesisStemCount;
+            if (wantsDelta && result.RefusalCode is null)
+            {
+                deltaPayload = new MultiCompetitionDeltaPayload(
+                    ReplyModeDelta, FenceOf(result.View), result.AreaId, result.Competition, Refusal: null);
+            }
+            else
+            {
+                composite = activeState.Adapter.CompositeFor(result.View);
+                totalRecordedYears = activeState.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
+                economyEnabled = activeState.Session.SelectedModels.IsEconomyEnabled;
+                economy = TryBuildEconomySnapshot(activeState.Session, result.View);
+                genesisStems = activeState.Session.GenesisStemCount;
+            }
+        }
+        if (deltaPayload is not null)
+        {
+            context.Response.Headers["X-Multi-Reply-Mode"] = ReplyModeDelta;
+            await WriteJsonAsync(context, StatusCodes.Status200OK, deltaPayload);
+            return;
         }
         var budget = ActiveStandBudget(result.View.Areas.Count, genesisStems);
         var notice = NoticeOf(result.RefusalCode, result.RefusalMessage);

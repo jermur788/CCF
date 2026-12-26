@@ -1,7 +1,7 @@
 // S0c provenance: panels/fell-draft.js [L4] — section(s) 13 from multi.js
 import { fieldTag, fieldTagData } from '../map/map-key.js';
 import { COMPETITOR_COLOURS } from '../map/contract.js';
-import { addAvailability, announce, applyPayload, call, currentFence, fenceOfView, lockCommands, mutationBudgetDetail, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
+import { addAvailability, announce, applyCommandDelta, applyPayload, call, currentFence, fenceOfReply, lockCommands, matchesCurrentFence, mutationBudgetDetail, refreshMultiStandFrame, requireCompetitionDelta, showBudgetExceeded } from '../api.js';
 import { el, fixed, label, listIds, plural, setIconLabel } from '../dom.js';
 import { stemDispositionInfo } from './work-plan.js';
 import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, recordMarkUndo, referenceIn, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
@@ -22,9 +22,28 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
     const request = ++state.competitionRequest;
     state.competition = null;
     hooks.renderAll();
-    const outcome = await call('api/multi/competition', { fence: currentFence(), areaId: target.areaId, treeId: target.treeId });
+    const outcome = await call('api/multi/competition', { fence: currentFence(), areaId: target.areaId, treeId: target.treeId, replyMode: 'delta' });
     if (request !== state.competitionRequest || tag !== competitionTag() || state.lock || state.busy) return;
     if (outcome.kind === 'ok') {
+      if (outcome.payload.replyMode === 'delta') {
+        let valid = false;
+        try {
+          requireCompetitionDelta(outcome.payload);
+          valid = matchesCurrentFence(outcome.payload.fence);
+        } catch {
+          valid = false;
+        }
+        if (!valid) {
+          clearCompetition();
+          if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Competition');
+          else {
+            const full = await call('api/multi/view');
+            if (full.kind === 'ok') applyPayload(full.payload, false);
+          }
+          hooks.renderAll();
+          return;
+        }
+      }
       state.competition = { areaId: outcome.payload.areaId, report: outcome.payload.competition };
       state.competitionTag = tag;
       const dropped = reconcileDrafts();
@@ -316,9 +335,22 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
     document.documentElement.classList.add('busy');
     hooks.renderAll();
     // Publishes the frame after an engine reply; true only when it was read and published.
-    const publishAfterReply = async (payload) => {
-      result.replyFence = fenceOfView(payload.view);
+    const publishAfterReply = async (payload, isOk) => {
+      result.replyFence = fenceOfReply(payload);
       result.replyPayload = payload;
+      if (isOk && payload.replyMode === 'delta') {
+        if (applyCommandDelta(payload, { skipRender: true, skipCompetitionRefresh: true })) {
+          result.frameCurrent = true;
+          return;
+        }
+        if (isMultiLaneStand()) {
+          result.frameCurrent = (await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Add to Fell plan')).kind === 'ok';
+        } else {
+          const full = await call('api/multi/view');
+          result.frameCurrent = full.kind === 'ok' && applyPayload(full.payload, false);
+        }
+        return;
+      }
       if (isMultiLaneStand()) result.frameCurrent = (await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Add to Fell plan')).kind === 'ok';
       else result.frameCurrent = applyPayload(payload, false);
     };
@@ -329,21 +361,24 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
       result.frameCurrent = false;
       // options.dispositions[treeId]: the destination the player confirmed for a staged rack's tree whose earlier one the
       // save did not keep (commands.js askRackChoice); the server accepts it for such a tree only.
-      const body = { fence, areaId, treeId, reason };
+      const body = { fence, areaId, treeId, reason, replyMode: 'delta' };
       if (opts.dispositions && opts.dispositions[treeId]) body.disposition = opts.dispositions[treeId];
+      if (index === ids.length - 1 && state.competitionTarget) {
+        body.competitionTarget = { areaId: state.competitionTarget.areaId, treeId: state.competitionTarget.treeId };
+      }
       const outcome = await call('api/multi/pending/add', body);
       if (outcome.kind === 'ok') {
         result.confirmed.push(treeId);
         if (state.drafts[areaId] && state.drafts[areaId].ref === ref) {
           state.drafts[areaId].ids = state.drafts[areaId].ids.filter((id) => id !== treeId);
         }
-        await publishAfterReply(outcome.payload);
+        await publishAfterReply(outcome.payload, true);
         continue;
       }
       firstNotSent = index + 1;
       if (outcome.kind === 'refused') {
         result.refused = { treeId, code: outcome.payload.refusal.code, message: outcome.payload.refusal.message };
-        await publishAfterReply(outcome.payload);
+        await publishAfterReply(outcome.payload, false);
       } else if (outcome.kind === 'budget') {
         result.unconfirmed = { treeId, budget: true, detail: 'the reply exceeded the active size limit (HTTP 503) ' +
           'after the request reached the engine; the order may have been added' };

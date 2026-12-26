@@ -1,5 +1,5 @@
 // S0c provenance: commands.js [L4] — section(s) 16 from multi.js
-import { addAvailability, announce, applyPayload, call, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, lockCommands, mutationBudgetDetail, recoveryFor, refreshMultiStandFrame, refusedByLock, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showReadFailure, showRefusal } from './api.js';
+import { addAvailability, announce, applyPayload, call, clearAlert, currentFence, expandCompactLanePayload, fenceOfReply, fenceOfView, lockCommands, mutationBudgetDetail, recoveryFor, refreshMultiStandFrame, refusedByLock, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showReadFailure, showRefusal } from './api.js';
 import { confirmationOf } from './dialogs/execute-confirm.js';
 import { approvePlanLabel, el, fill, fixed, label, plural } from './dom.js';
 import { addSequence, reasonToSend, refreshCompetition, resetReasonPicker } from './panels/fell-draft.js';
@@ -348,7 +348,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     // carries the fence of the unmark's own reply. If another woodland is shown by the time the Fell would be sent, nothing
     // is sent at all.
     const addFellAfterUnmark = async (unmarkPayload, refreshFailed) => {
-      const fence = habitatFellFence(identity, shownBeforeUnmark, fenceOfView(unmarkPayload && unmarkPayload.view));
+      const fence = habitatFellFence(identity, shownBeforeUnmark, fenceOfReply(unmarkPayload));
       if (!fence) {
         reportHabitatFellNotSent(treeId, refreshFailed, woodlandIdentity() !== identity);
         return;
@@ -1006,7 +1006,8 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     if (refusedByLock('Add ' + treeLabel(treeId) + ' to the Prune plan')) return;
     if (!pruneAvailability(areaId, itemOf(areaId, treeId), ps).ok) return;
     run('api/multi/prune/add', { fence: currentFence(), areaId, treeId }, 'Add ' + treeLabel(treeId) + ' to the Prune plan', (payload) => {
-      const order = payload.stage4 ? payload.stage4.pendingPrunes.find((o) => o.treeId === treeId) : null;
+      const prunes = payload.stage4 ? payload.stage4.pendingPrunes : (payload.pendingPrunes || (state.stage4 ? state.stage4.pendingPrunes : null));
+      const order = prunes ? prunes.find((o) => o.treeId === treeId) : null;
       announce('Done: ' + treeLabel(treeId) + ' added as a pending Prune' + (order ? ' (crown base to ' + fixed(order.targetCrownBaseHeightM, 1) + ' m)' : '') +
         '. No crown was cut; Approve and Execute are separate.');
     }, 'prune-remove');

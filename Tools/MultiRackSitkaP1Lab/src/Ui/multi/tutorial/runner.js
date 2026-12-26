@@ -953,7 +953,7 @@ function updateReleaseExample(step, snapshot) {
     for (const tree of candidates) {
       if (ui.exampleRead !== read || rootKey() !== key) return;
       if (reports.has(tree.treeId)) continue;
-      const result = await readOnlyPost('api/multi/competition', { fence, areaId: area.areaId, treeId: tree.treeId });
+      const result = await readOnlyPost('api/multi/competition', { fence, areaId: area.areaId, treeId: tree.treeId, replyMode: 'delta' });
       if (result.kind !== 'ok' || !Array.isArray(result.payload.competition?.topFive)) break;
       reports.set(tree.treeId, result.payload.competition);
     }

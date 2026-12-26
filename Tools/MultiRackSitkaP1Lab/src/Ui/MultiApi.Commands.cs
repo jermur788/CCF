@@ -8,13 +8,31 @@ namespace SitkaP1.Ui;
 internal sealed partial class PlayerApi
 {
     private async Task MultiCommandAsync<TRequest>(HttpContext context, IReadOnlyList<string> required,
-        Func<MultiSessionState, TRequest, MultiAreaCommandResult> command) where TRequest : class
+        Func<MultiSessionState, TRequest, MultiAreaCommandResult> command,
+        MultiDeltaKind deltaKind = MultiDeltaKind.None,
+        Func<TRequest, MultiDeltaRequestMeta>? deltaMeta = null) where TRequest : class
     {
         var request = await ReadMultiRequestAsync<TRequest>(context, required);
         if (request is null) return;
+        bool wantsDelta = false;
+        MultiCompetitionTargetRequest? validCompTarget = null;
+        string? deltaAreaId = null;
+        string? deltaTreeId = null;
+        if (deltaKind != MultiDeltaKind.None && deltaMeta is not null)
+        {
+            var meta = deltaMeta(request);
+            if (!TryParseDeltaOptions(meta.ReplyMode, meta.CompetitionTarget, out wantsDelta, out validCompTarget, out string? deltaError))
+            {
+                await WriteErrorAsync(context, StatusCodes.Status400BadRequest, "BadRequest", deltaError!);
+                return;
+            }
+            deltaAreaId = meta.AreaId;
+            deltaTreeId = meta.TreeId;
+        }
         MultiAreaCommandResult result = null!;
         MultiSessionState? activeState = null;
         (MultiAreaUiReadout? Stage4, MultiAreaEcologyDto? Ecology)? composite = null;
+        MultiCommandDeltaPayload? deltaPayload = null;
         int totalRecordedYears = 0;
         bool economyEnabled = false;
         MultiEconomySnapshotDto? economy = null;
@@ -28,21 +46,47 @@ internal sealed partial class PlayerApi
             if (inspectionBlock is null)
             {
                 activeState = multiHost.Current;
+                int prevPlanRev = 0;
+                bool wasHabitatBefore = false;
+                if (wantsDelta)
+                {
+                    var beforeView = activeState.Adapter.Read();
+                    prevPlanRev = beforeView.PlanStateRevision;
+                    if (deltaKind == MultiDeltaKind.CropMark && deltaAreaId is not null && deltaTreeId is not null)
+                    {
+                        var beforeArea = beforeView.Areas.FirstOrDefault(a => string.Equals(a.AreaId, deltaAreaId, StringComparison.Ordinal));
+                        wasHabitatBefore = beforeArea is not null && IsHabitatIn(beforeArea, deltaTreeId);
+                    }
+                }
                 result = command(activeState, request);
                 if (result.RefusalCode is not null)
                     activeState.InvalidateAssessmentCache();
-                var comp = activeState.Adapter.CompositeFor(result.View);
-                composite = comp is null ? null : (comp.Stage4, comp.Ecology);
-                totalRecordedYears = activeState.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
-                economyEnabled = activeState.Session.SelectedModels.IsEconomyEnabled;
-                economy = TryBuildEconomySnapshot(activeState.Session, result.View);
-                hasUnsavedProgress = activeState.HasUnsavedProgress;
-                genesisStems = activeState.Session.GenesisStemCount;
+                if (wantsDelta && result.RefusalCode is null)
+                {
+                    deltaPayload = BuildCommandDeltaLocked(
+                        activeState, result.View, deltaKind, prevPlanRev, deltaAreaId, deltaTreeId, wasHabitatBefore, validCompTarget);
+                }
+                else
+                {
+                    var comp = activeState.Adapter.CompositeFor(result.View);
+                    composite = comp is null ? null : (comp.Stage4, comp.Ecology);
+                    totalRecordedYears = activeState.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
+                    economyEnabled = activeState.Session.SelectedModels.IsEconomyEnabled;
+                    economy = TryBuildEconomySnapshot(activeState.Session, result.View);
+                    hasUnsavedProgress = activeState.HasUnsavedProgress;
+                    genesisStems = activeState.Session.GenesisStemCount;
+                }
             }
         }
         if (inspectionBlock is not null)
         {
             await WriteInspectionCommitRefusalAsync(context, inspectionBlock);
+            return;
+        }
+        if (deltaPayload is not null)
+        {
+            context.Response.Headers["X-Multi-Reply-Mode"] = ReplyModeDelta;
+            await WriteJsonAsync(context, StatusCodes.Status200OK, deltaPayload);
             return;
         }
         var budget = ActiveStandBudget(result.View.Areas.Count, genesisStems);
@@ -238,7 +282,8 @@ internal sealed partial class PlayerApi
                     throw new P1Refusal("EconomyExecutorUnknown", "unknown work executor: " + request.Executor);
                 var key = new EconomyOrderKey(kind, request.AreaId!, request.TargetKey!);
                 return active.Session.SetOrderExecutor(request.Fence!, key, executor);
-            }));
+            }),
+            MultiDeltaKind.EconomyExecutor, r => new(r.ReplyMode, r.CompetitionTarget, r.AreaId, r.TargetKey));
 
     // Per-Fell-order felling disposition (POST api/multi/economy/disposition). Refuses unknown enum, edits while approved
     // (WorkPlanAlreadyApproved), or LeaveAsDeadwood without Stage 4 (EconomyDeadwoodRequiresStage4); state unchanged on refusal.
@@ -249,7 +294,8 @@ internal sealed partial class PlayerApi
                 if (!Enum.TryParse<FellingDisposition>(request.Disposition, ignoreCase: false, out var disposition) || !Enum.IsDefined(disposition))
                     throw new P1Refusal("EconomyDispositionUnknown", "unknown felling disposition: " + request.Disposition);
                 return active.Session.SetFellingDisposition(request.Fence!, request.AreaId!, request.TreeId!, disposition);
-            }));
+            }),
+            MultiDeltaKind.EconomyDisposition, r => new(r.ReplyMode, r.CompetitionTarget, r.AreaId, r.TreeId));
 
     private sealed record MultiCommandPayload(object View, object Scenes,
         Notice? Refusal, MultiAreaExecutionResult? Execution, object? Annual, object? Stage4,
