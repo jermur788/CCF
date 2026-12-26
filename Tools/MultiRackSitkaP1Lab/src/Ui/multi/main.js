@@ -1194,7 +1194,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const read = currentCandidates();
     if (read) lastCandidateLists = { sessionId: state.view.sessionId, crop: read.crop, habitat: read.habitat };
     try {
-      renderAll();
+      renderLateData('candidates');
     } catch {
       // The cache is settled either way; a render failure here must not leave the shared read rejected.
     }
@@ -2884,12 +2884,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     renderOverheadButton();
     renderInspection();
     if (!state.inspection || !state.inspection.upload) forgetSurveyFile();
-    // Tutorial (TUT-P1): observes the state just rendered; it never switches panes and never sends a forestry command.
-    tutorialAfterRender(state);
-    syncTutorialDock();
-    // Playtest fixes 2026-12-17: the step card drawn just above decides whether a guided lesson may use Extend (its
-    // data-tutorial-extend flag), so the Extend tab follows that card in this same render, not one render later.
-    if (byId('extend-tab').disabled === extendTreatmentAvailable()) renderExtendTreatment();
+    syncTutorialAfterDraw();
     if (focusKey) {
       const again = document.querySelector('[data-focus-key="' + CSS.escape(focusKey) + '"]');
       if (again && again !== document.activeElement) again.focus({ preventScroll: Boolean(tabScroll) });
@@ -2899,6 +2894,15 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       tabScroll.applied = treePane.scrollTop;
       if (!state.treeHistory?.pending && (!state.competitionTarget || state.competition)) tabScroll = null;
     }
+  }
+
+  function syncTutorialAfterDraw() {
+    // Tutorial (TUT-P1): observes the state just rendered; it never switches panes and never sends a forestry command.
+    tutorialAfterRender(state);
+    syncTutorialDock();
+    // Playtest fixes 2026-12-17: the step card drawn just above decides whether a guided lesson may use Extend (its
+    // data-tutorial-extend flag), so the Extend tab follows that card in this same render, not one render later.
+    if (byId('extend-tab').disabled === extendTreatmentAvailable()) renderExtendTreatment();
   }
 
   function experimentBadgeText() {
@@ -3340,9 +3344,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       const id = selectedId();
       if (id && livingIn(areaId, id)) {
         state.competitionTarget = { areaId, treeId: id };
-        state.competition = null;
-        renderAll();
-        refreshCompetition({ alreadyCleared: true });
+        refreshCompetition(); // the new racks are drawn already
       }
       const drafts = draftOf(areaId).length;
       announce('Showing ' + areaName(areaId) + '.' + (id ? ' Selected tree ' + id + '.' : '') +
@@ -3386,26 +3388,67 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     return waiting; // true: the click has not been drawn yet
   }
 
-  // Async read-only inspector reads (tree growth history, Scots pine / birch-alder detail) only change the open Tree
-  // inspector card and never alter the 2.5D scene, minimap, or other panels.
-  function renderTreeDetailsOnly() {
+  // Which parts show each kind of late reply (store.js drawLateData). map: the stand view and its key; panes: tabs, of which
+  // a closed one is drawn when it opens.
+  const LATE_DATA = Object.freeze({
+    competition: { map: true, panes: ['tree'] },
+    candidates: { map: true, panes: [] },
+    scenarioTwo: { map: false, panes: ['tree', 'rack'] },
+    planFigures: { map: false, panes: ['plan'] },
+    extend: { map: true, panes: ['extend'] },
+    compare: { map: true, panes: ['plan'] },
+  });
+  function renderLateData(kind) {
     if (!state.view || !state.labels || !state.woodlandChosen) return;
+    const { map, panes } = LATE_DATA[kind];
+    keepingPlace(() => {
+      if (map) {
+        const frame = buildMapFrame();
+        renderMapKey(frame);
+        if (standViewAvailable) mapRenderer.render(frame);
+        if (standViewAvailable && cropInspection) syncCropInspectionToSelection(frame);
+        renderCandidateTools();
+      }
+      const openPane = state.inspectorCollapsed ? null : byId('side').getAttribute('data-pane');
+      for (const pane of panes) {
+        dirtyPanes.add(pane);
+        if (pane !== openPane) continue;
+        dirtyPanes.delete(pane);
+        renderPaneContents(pane);
+      }
+      renderCommandGate();
+      syncTutorialAfterDraw();
+    });
+  }
+
+  // A partial draw keeps keyboard focus and the remembered Tab scroll, unless the player has scrolled or moved on since.
+  function keepingPlace(draw) {
     const treePane = byId('pane-tree');
-    if (state.inspectorCollapsed || byId('side').getAttribute('data-pane') !== 'tree') return;
+    if (tabScroll && (tabScroll.pick !== state.mapPick || tabScroll.applied !== treePane.scrollTop)) tabScroll = null;
     const focused = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-focus-key') : null;
-    renderInspector();
-    syncCropInspectButton();
-    renderLensSlots();
-    renderCommandGate();
+    draw();
     if (focused) {
       const again = document.querySelector('[data-focus-key="' + CSS.escape(focused) + '"]');
       if (again && again !== document.activeElement) again.focus({ preventScroll: true });
     }
-    if (tabScroll && treePane) {
+    if (tabScroll) {
       treePane.scrollTop = tabScroll.top;
       tabScroll.applied = treePane.scrollTop;
       if (!state.treeHistory?.pending && (!state.competitionTarget || state.competition)) tabScroll = null;
     }
+  }
+
+  // Async read-only inspector reads (tree growth history, Scots pine / birch-alder detail) only change the open Tree
+  // inspector card and never alter the 2.5D scene, minimap, or other panels.
+  function renderTreeDetailsOnly() {
+    if (!state.view || !state.labels || !state.woodlandChosen) return;
+    if (state.inspectorCollapsed || byId('side').getAttribute('data-pane') !== 'tree') return;
+    keepingPlace(() => {
+      renderInspector();
+      syncCropInspectButton();
+      renderLensSlots();
+      renderCommandGate();
+    });
   }
 
   // Both the history and competitor reads temporarily shorten the inspector. Remember the
@@ -5051,6 +5094,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   hooks.refreshCompetition = refreshCompetition;
   hooks.cancelChooseTreeCoalesce = cancelChooseTreeCoalesce;
   hooks.renderTreeDetailsOnly = renderTreeDetailsOnly;
+  hooks.renderLateData = renderLateData;
   hooks.refreshReviewPreview = refreshReviewPreview;
   hooks.refreshStructure = refreshStructure;
   hooks.renderAll = renderAll;

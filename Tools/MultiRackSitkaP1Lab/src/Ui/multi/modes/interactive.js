@@ -2,7 +2,7 @@
 import { announce, applyPayload, call, clearAlert, currentFence, refreshMultiStandFrame, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
 import { el, fixed, lightIndexText, pair, plural, svg, table } from '../dom.js';
 import { showPane } from '../panels/work-plan.js';
-import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, speciesLabel, state, treeLabel } from '../store.js';
+import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, rootKey, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, speciesLabel, state, treeLabel } from '../store.js';
   // ---- Task-focused Lenses (strictly separate from active tools; Option B) & Interactive modes ------------------------
 
   // Switching lenses changes presentation/overlay defaults and available tools ONLY:
@@ -100,6 +100,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
       return;
     }
     const pick = ++state.cellPick;
+    const key = rootKey();
     state.cellLoading = true;
     renderCellInspector();
     const outcome = await call('api/multi/cell', { fence: currentFence(), areaId, column: cell.column, row: cell.row });
@@ -108,7 +109,10 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     if (outcome.kind === 'ok') {
       clearAlert();
       state.cellDetail = outcome.payload.cell;
-      if (isMultiLaneStand()) {
+      if (key !== rootKey()) {
+        // A command changed the plan while this read-only reply was on its way: keep the reading, not its older woodland.
+        hooks.renderAll();
+      } else if (isMultiLaneStand()) {
         const cv = outcome.payload.view;
         const fenceMoved = cv && JSON.stringify(currentFence()) !== JSON.stringify({
           sessionId: cv.sessionId, source: cv.source, planStateRevision: cv.planStateRevision,

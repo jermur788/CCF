@@ -1,6 +1,6 @@
 // S0c provenance: api.js [L2] — section(s) 3, 5 from multi.js
 import { el, label, plural } from './dom.js';
-import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, naturalProcesses, ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentReport, draftOf, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, isPhase2, isScenarioTwoWoodland, juvenileById, livingIn, pendingClears, pendingPlantings, pendingPrunes, readoutState, state, treeIn, visibleLaneIds, rootKey, whenIdle } from './store.js';
+import { drawLateData, badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, naturalProcesses, ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentReport, draftOf, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, isPhase2, isScenarioTwoWoodland, juvenileById, livingIn, pendingClears, pendingPlantings, pendingPrunes, readoutState, state, treeIn, visibleLaneIds, rootKey, whenIdle } from './store.js';
   // ---- talking to the local session process ---------------------------------------------------------------------------
 
   export function currentFence() {
@@ -782,6 +782,9 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
       }
     }
     if (delta.prunesChanged && !state.stage4) return false;
+    // Racks asked for before this command have not arrived. Their reading is from the older plan, so the caller reads the
+    // racks again instead (which also retires that older reading).
+    if (state.laneReadOwed) return false;
 
     state.view.planStateRevision = delta.fence.planStateRevision;
     state.view.source = delta.fence.source;
@@ -959,7 +962,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     if (state.scenarioTwoDataKey === key && state.scenarioTwo) return state.scenarioTwo;
     if (state.scenarioTwoPendingKey === key) return null;
     if (!force && state.scenarioTwoFailedKey === key) return null;
-    if (state.busy || state.lock) return null;
+    if (state.lock) return null; // a busy page is fine: fencedFetch waits for the command to end
     const req = ++state.scenarioTwoRequest;
     state.scenarioTwoPendingKey = key;
     state.scenarioTwoFailedKey = null;
@@ -972,7 +975,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
       state.scenarioTwoPendingKey = null;
       state.scenarioTwoFailedKey = key;
       state.scenarioTwoError = 'Scenario 2 site readings are unavailable right now.';
-      hooks.renderAll?.();
+      drawLateData('scenarioTwo');
       return null;
     }
     let payload = null;
@@ -984,14 +987,14 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
       state.scenarioTwoDataKey = key;
       state.scenarioTwoFailedKey = null;
       state.scenarioTwoError = null;
-      hooks.renderAll?.();
+      drawLateData('scenarioTwo');
       return payload;
     }
     state.scenarioTwoFailedKey = key;
     state.scenarioTwoError = (payload && payload.refusal && payload.refusal.message)
       ? payload.refusal.message
       : 'Scenario 2 site readings are unavailable right now.';
-    hooks.renderAll?.();
+    drawLateData('scenarioTwo');
     return null;
   }
 
@@ -1128,6 +1131,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
   export async function refreshMultiStandFrame(activeAreaId, singleLaneMode, what, options) {
     const opts = options || {};
     const req = ++state.laneRequest;
+    state.laneReadOwed = true;
     const outcome = await fetchMultiStandCFence(activeAreaId, singleLaneMode);
     if (req !== state.laneRequest) return { kind: 'superseded' };
     if (outcome.kind === 'ok') {
@@ -1175,6 +1179,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
   function publishPayload(payload, keepOverlap) {
     const prevTreeTag = state.view ? (state.view.sessionId + ':' + state.view.source.annualRevision + ':' + state.view.source.workRevision) : null;
     const prevSessionId = state.view ? state.view.sessionId : null;
+    state.laneReadOwed = false;
     state.view = payload.view;
     state.scenes = payload.scenes || {};
     state.stage4 = payload.stage4 || null;
@@ -1244,6 +1249,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     let outcome;
     let postAction = null;
     let refreshFailure = null;
+    let deltaApplied = false;
     let deltaUpdatedReview = false;
     try {
       let sendBody = body;
@@ -1258,7 +1264,8 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
         clearAlert();
         state.lastWasReplay = Boolean(outcome.payload.execution && outcome.payload.execution.replayed);
         if (outcome.payload.replyMode === 'delta') {
-          if (applyCommandDelta(outcome.payload)) {
+          if (applyCommandDelta(outcome.payload, { skipRender: true })) {
+            deltaApplied = true;
             deltaUpdatedReview = Boolean(outcome.payload.reviewPreview);
           } else {
             // Revision/session mismatch or unreadable delta: fall back to a full stand read.
@@ -1325,6 +1332,8 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
       state.busy = false;
       document.documentElement.classList.remove('busy');
     }
+    // Drawn after busy ends: this is the action's only full render, so nothing on it may be left as it looks mid-command.
+    if (deltaApplied) hooks.renderAll();
     if (postAction === 'refreshFailed') {
       // Committed, but the page could not read the result: the caller decides what to do and what to tell the player.
       onRefreshFailed(outcome.payload, refreshFailure);

@@ -3,7 +3,7 @@ import { announce, applyPayload, call, clearAlert, currentFence, lockCommands, r
 import { openDialog, reread } from '../commands.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { el, fixed, label, lightIndexText, plural, table } from '../dom.js';
-import { treeLabel, areaShort, byId, draftTotal, isEconomyEnabled, scopeShowsMoney, isMultiLaneStand, hooks, pct1, reviewStopText, scotsPineEcology, speciesLabel, state } from '../store.js';
+import { treeLabel, areaShort, byId, draftTotal, isEconomyEnabled, scopeShowsMoney, isMultiLaneStand, hooks, pct1, reviewStopText, rootKey, scotsPineEcology, speciesLabel, state } from '../store.js';
 import { load as loadTutorialProgress } from '../tutorial/persistence.js';
 import { showPane } from './work-plan.js';
   // ---- Phase 1 Step 2: Skip to Review, On-Demand History Drawer, and On-Demand Structure Panel -----------------------
@@ -68,8 +68,10 @@ import { showPane } from './work-plan.js';
   export async function refreshReviewPreview() {
     if (!state.view || state.lock) return;
     const req = ++state.previewRequest;
+    const key = rootKey();
     const outcome = await readOnlyPost('api/multi/year/preview-review', { fence: currentFence() });
-    if (req !== state.previewRequest || state.lock) return;
+    // A reply for an older plan is dropped: the command that changed the plan brought, or asked for, its own preview.
+    if (req !== state.previewRequest || key !== rootKey() || state.lock) return;
     if (outcome.kind === 'ok' && outcome.payload && typeof outcome.payload.suggestedTargetYear === 'number') {
       state.reviewPreview = outcome.payload;
       renderSkipControl();
