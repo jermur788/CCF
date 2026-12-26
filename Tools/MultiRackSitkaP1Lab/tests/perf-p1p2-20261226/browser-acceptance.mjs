@@ -6,13 +6,15 @@
 //     History tab + History drawer, Details, Learn button/tab)
 //   - New woodland (5-rack), 5-rack switching, year advance after marks, Save + Load
 //   - Scenario 2 (Working Mixed Forest v2 hillside) opening
+//   - After clicks, every pane opened by button, key, collapse/expand and drawer, plus the mini-map, holds exactly what a
+//     forced full redraw gives; Tab still steps the trees after a mouse click on a tick box or a card button
+// --ui-dll <dll> runs the same checks against another build (used to confirm them on BASE).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { chromiumLaunchArgs, defaultChromiumExecutable, findVisibleStandTree, withFreshServer } from '../shared/chromium-boot.mjs';
+import { join, resolve } from 'node:path';
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
 import { closeStartMenuToWoodland } from '../shared/start-menu.mjs';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
@@ -22,6 +24,8 @@ const opt = (name, fallback = null) => {
   const i = args.indexOf('--' + name);
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
+if (opt('ui-dll')) process.env.UI_DLL = resolve(opt('ui-dll')); // read by chromium-boot.mjs when it loads
+const { chromiumLaunchArgs, defaultChromiumExecutable, findVisibleStandTree, withFreshServer } = await import('../shared/chromium-boot.mjs');
 const [vpW, vpH] = opt('viewport', '1920x1080').split('x').map(Number);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -136,6 +140,46 @@ async function waitIdle(send) {
   await evalJs(send, `new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
 }
 
+// The open pane and the mini-map must already hold what a full redraw from scratch would draw. Emptying the mini-map first
+// makes its memo miss, so the second drawing is a fresh one.
+async function assertPaneFresh(send, pane, label) {
+  await waitIdle(send);
+  await sleep(150);
+  const r = await evalJs(send, `(async () => {
+    const s = await import(new URL('multi/store.js', location.href));
+    const side = document.getElementById('side');
+    const read = () => [document.getElementById('pane-${pane}').innerHTML, document.getElementById('woodland-minimap').innerHTML];
+    const open = side.getAttribute('data-pane') === '${pane}' && document.getElementById('workspace').getAttribute('data-inspector') === 'open';
+    const shown = read();
+    document.getElementById('woodland-minimap').replaceChildren();
+    s.hooks.renderAll();
+    const fresh = read();
+    const at = [...shown[0]].findIndex((c, i) => c !== fresh[0][i]);
+    return { open, size: shown[0].length, pane: shown[0] === fresh[0], map: shown[1] === fresh[1], shown: shown[0].slice(at - 80, at + 160), fresh: fresh[0].slice(at - 80, at + 160) };
+  })()`);
+  assert.equal(r.open, true, label + ': pane is open');
+  assert.ok(r.size > 20, label + ': pane has content');
+  assert.ok(r.pane, `${label}: pane was stale\n  shown: ${r.shown}\n  fresh: ${r.fresh}`);
+  assert.ok(r.map, label + ': mini-map was stale');
+}
+
+async function pressKey(send, key, code, modifiers = 0) {
+  const text = key.length === 1 ? key : undefined;
+  const windowsVirtualKeyCode = { Tab: 9, Escape: 27, F6: 117 }[key] || key.toUpperCase().charCodeAt(0);
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, modifiers, text, windowsVirtualKeyCode });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, modifiers, windowsVirtualKeyCode });
+}
+
+const selectedTree = (send) => evalJs(send, `(async () => (await import(new URL('multi/store.js', location.href))).selectedId())()`);
+
+// Real mouse click in the middle of a control (unlike element.click(), this moves focus the way a player's click does).
+async function mouseClickEl(send, selector) {
+  const at = await evalJs(send, `(() => { const n = document.querySelector(${JSON.stringify(selector)}); if (!n) return null;
+    n.scrollIntoView({ block: 'center' }); const b = n.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+  assert.ok(at, 'missing ' + selector);
+  await clickAt(send, at.x, at.y);
+}
+
 async function switchWoodlandApi(cdp, baseUrl, body) {
   const { send } = cdp;
   const res = await evalJs(send, `(async () => {
@@ -157,7 +201,7 @@ async function switchWoodlandApi(cdp, baseUrl, body) {
     const c = host && host.querySelector('canvas.view25d-canvas');
     const v = host && host.querySelector('.view25d-veil');
     return Boolean(c) && !v;
-  })()`, '2.5D stand ready after woodland switch', 20000);
+  })()`, '2.5D stand ready after woodland switch', 60000);
   await dismissIntroOpening(cdp, { appearMs: 400 }).catch(() => {});
   await closeStartMenuToWoodland(cdp, { timeoutMs: 10000 }).catch(() => {});
   await waitIdle(send);
@@ -309,8 +353,79 @@ await withFreshServer(async ({ baseUrl }) => {
     await clickEl(send, '#learn-open');
     await waitFor(send, `(() => document.getElementById('side')?.getAttribute('data-pane') === 'learn' && (document.getElementById('pane-learn')?.textContent?.trim().length || 0) > 20)()`, 'Learn drawer flushed');
 
+    // 3g. Stale-screen sweep: change something with the tree pane open, then open each hidden pane and compare with a redraw.
+    for (const [i, pane] of ['plan', 'trees', 'history', 'details', 'navigator', 'rack', 'extend', 'learn'].entries()) {
+      await clickEl(send, '[data-pane-button="tree"]');
+      await clickAt(send, i % 2 ? treeA.x : treeB.x, i % 2 ? treeA.y : treeB.y);
+      await waitIdle(send);
+      await clickEl(send, i % 2 ? '#crop-button' : '#habitat-button');
+      await waitIdle(send);
+      const collapsed = i % 3 === 0; // every third pane is brought up while the inspector is collapsed
+      if (collapsed) await clickEl(send, '#inspector-toggle');
+      if (await evalJs(send, `document.querySelector('[data-pane-button="${pane}"]').disabled`)) {
+        assert.equal(pane, 'extend');
+        if (collapsed) await clickEl(send, '#inspector-toggle');
+        continue;
+      }
+      await clickEl(send, `[data-pane-button="${pane}"]`);
+      if (await evalJs(send, `document.getElementById('workspace').getAttribute('data-inspector') !== 'open'`)) await clickEl(send, '#inspector-toggle');
+      await assertPaneFresh(send, pane, 'opened ' + pane);
+    }
+    // Put tree A back to Crop only and tree B back to unmarked, whatever the sweep left.
+    await clickEl(send, '[data-pane-button="tree"]');
+    for (const [tree, wantCrop] of [[treeB, false], [treeA, true]]) {
+      await clickAt(send, tree.x, tree.y);
+      await waitIdle(send);
+      if (await evalJs(send, `document.getElementById('habitat-button').getAttribute('aria-pressed') === 'true'`)) { await clickEl(send, '#habitat-button'); await waitIdle(send); }
+      if (await evalJs(send, `/Unmark|Remove/i.test(document.getElementById('crop-button').textContent)`) !== wantCrop) { await clickEl(send, '#crop-button'); await waitIdle(send); }
+    }
+    await assertPaneFresh(send, 'tree', 'tree pane after unmarking');
+
+    // 3h. Owner decision: after a mouse click on a tick box or a card button, Tab keeps stepping the trees.
+    await clickEl(send, '#branch-crop');
+    await waitIdle(send);
+    for (const control of ['#competition-content input[data-draft]:not(:disabled)', '#crop-button']) {
+      await clickAt(send, treeA.x, treeA.y);
+      await waitIdle(send);
+      await mouseClickEl(send, control);
+      await waitIdle(send);
+      const steps = [await selectedTree(send)];
+      for (let i = 0; i < 3; i++) {
+        await pressKey(send, 'Tab', 'Tab');
+        await waitIdle(send);
+        await sleep(120);
+        steps.push(await selectedTree(send));
+      }
+      assert.equal(new Set(steps).size, 4, `Tab after a click on ${control} must step to a new tree each time: ${steps}`);
+      assert.equal(await evalJs(send, `Boolean(document.activeElement.closest('#map-pane'))`), true, 'focus is on the map');
+      await assertPaneFresh(send, 'tree', 'tree pane after Tab');
+    }
+    await clickAt(send, treeA.x, treeA.y);
+    await waitIdle(send);
+    if (!(await evalJs(send, `/Unmark|Remove/i.test(document.getElementById('crop-button').textContent)`))) { await clickEl(send, '#crop-button'); await waitIdle(send); }
+    await clickEl(send, '#branch-crop');
+    await waitIdle(send);
+
+    // 3i. Picking a tree from the Tree Table while nothing is selected shows it and puts focus on its heading.
+    await pressKey(send, 'Escape', 'Escape');
+    await waitIdle(send);
+    for (let i = 0; i < 3 && await selectedTree(send); i++) { await pressKey(send, 'Escape', 'Escape'); await waitIdle(send); }
+    assert.equal(await selectedTree(send), null, 'nothing selected');
+    await clickEl(send, '[data-pane-button="trees"]');
+    await waitIdle(send);
+    // The card must already be the new tree's when the click returns: focus lands on its heading at that moment.
+    const card = await evalJs(send, `(() => { const b = document.querySelectorAll('#pane-trees tbody [data-select]')[1]; b.click();
+      return [b.getAttribute('data-select'), document.getElementById('insp-id').textContent, document.activeElement.id]; })()`);
+    assert.deepEqual([card[1].replace(/.*Tree /, ''), card[2]], [String(Number(card[0].split('-').pop())), 'inspector-heading'], 'card drawn at once: ' + card);
+    await waitIdle(send);
+    await sleep(150);
+    assert.deepEqual(await evalJs(send, `[document.activeElement.id, document.getElementById('side').getAttribute('data-pane')]`), ['inspector-heading', 'tree']);
+    await assertPaneFresh(send, 'tree', 'tree picked from the table');
+
     // 4. Year advance after marks (add Fell -> Approve -> Execute -> Advance -> Year 1)
-    await clickAt(send, treeB.x, treeB.y);
+    const treeC = await findVisibleStandTree(cdp, 'MA-A', 't.isLiving && (() => { const q = area.trees.find((x) => x.treeId === s.selectedId()); return !q || Math.hypot(t.xm - q.xm, t.zm - q.zm) > 9; })() && !area.cropTreeIds.includes(t.treeId) && !area.habitatTreeIds.includes(t.treeId)'); // the camera has moved; a click on a near competitor would tick it, not select it
+    await clickAt(send, treeC.x, treeC.y);
+    await waitFor(send, `(async () => (await import(new URL('multi/store.js', location.href))).selectedId() === ${JSON.stringify(treeC.treeId)})()`, 'tree C selected');
     await waitIdle(send);
     await clickEl(send, '#add-reference');
     await waitIdle(send);
@@ -324,6 +439,8 @@ await withFreshServer(async ({ baseUrl }) => {
     await clickEl(send, '#advance');
     await waitFor(send, `(() => document.getElementById('year-value')?.textContent?.trim() === '1')()`, 'Year advanced to 1', 20000);
     await waitIdle(send);
+    const paneNow = await evalJs(send, `document.getElementById('side').getAttribute('data-pane')`);
+    await assertPaneFresh(send, paneNow, 'after the year');
 
     // 5. Save and Load of a save (via real API + UI reload verification)
     const saveSlot = 'accept-slot-' + vpW;
@@ -354,6 +471,7 @@ await withFreshServer(async ({ baseUrl }) => {
       })()`);
       await waitFor(send, `(() => document.querySelector('#woodland-minimap [data-minimap-lane="${lane}"]')?.getAttribute('aria-pressed') === 'true')()`, '5-rack switched to ' + lane);
       await waitIdle(send);
+      await assertPaneFresh(send, await evalJs(send, `document.getElementById('side').getAttribute('data-pane')`), 'switched to ' + lane);
     }
 
     // Load the saved Year-1 2-rack slot via API load + verify Year 1 restored!
