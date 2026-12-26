@@ -516,8 +516,10 @@
 .session-control-row .body { flex-shrink: 1; font-size: 20px; }
 /* Walk-the-stand opening: the CCF title picture fills the screen, with the title over the dark trunks on the left. */
 .opening-screen { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgb(11, 20, 18); -unity-background-scale-mode: scale-and-crop; }
-.opening-track { position: absolute; background-color: rgba(238, 243, 230, 0.28); border-radius: 100px; }
-.opening-fill { height: 100%; background-color: rgb(242, 212, 114); border-radius: 100px; }
+/* Half the 6.4-unit track height on the 1600-wide panel. A large radius tapers the ends in UI Toolkit.
+   The linear renderer needs less opacity than the browser for the same pale track over the trees. */
+.opening-track { position: absolute; background-color: rgba(238, 243, 230, 0.11); border-radius: 3.2px; }
+.opening-fill { height: 100%; background-color: rgb(242, 212, 114); border-radius: 3.2px; }
 .opening-title { position: absolute; left: 5%; bottom: 20%; }
 .opening-title > .title { color: rgb(247, 239, 217); margin: 0; padding: 0; text-shadow: 0 3px 10px rgba(6, 14, 10, 0.75); }
 .opening-title > .opening-small { font-size: 26px; letter-spacing: 14px; color: rgb(242, 212, 114); }
