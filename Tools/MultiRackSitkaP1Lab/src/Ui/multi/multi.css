@@ -1739,6 +1739,10 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .tutorial-dock .tutorial-check-status { display: flex; align-items: baseline; gap: .45rem; color: var(--muted); font-size: .9rem; }
 .tutorial-dock .tutorial-check-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--s2-butter); }
 .tutorial-dock .tutorial-step .actions .primary { border-color: var(--s2-butter); background: var(--s2-butter); color: var(--s2-butter-ink); }
+.tutorial-draft-warning { margin: .4rem 0; padding: .5rem; border-left: 3px solid #ffbc79; background: #482d19; color: #fff3da; }
+.tutorial-step > .actions:has(#tutorial-continue, #tutorial-next), .tutorial-map-instead-row {
+  position: sticky; bottom: 0; z-index: 1; background: var(--panel); padding-block: .2rem;
+}
 /* The finish button for a half of Rack 1 is the last thing on its card and stays in view while a long card scrolls behind it. */
 .tutorial-half-finish { position: sticky; bottom: -.8rem; z-index: 1; margin-top: .5rem; padding: .45rem 0 .8rem; border-top: 1px solid var(--line); background: var(--panel); }
 .tutorial-half-finish > p { margin: 0 0 .3rem; }

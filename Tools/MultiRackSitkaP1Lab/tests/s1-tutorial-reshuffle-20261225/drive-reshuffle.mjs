@@ -159,7 +159,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
       lit: [...document.querySelectorAll('.tutorial-spotlight')].map((n) => n.id || n.dataset.paneButton).sort().join() }));
     const settle = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     const start = await read();
-    if (start.open) return check(false, id + ': Show me how starts folded', start);
+    check(start.open && start.expanded === 'true' && !await page.locator('.tutorial-why').evaluate(n => n.open), id + ': only Why starts folded', start);
     await click('#tutorial-show-how'); await settle();
     const opened = await read();
     if (id === 'rack1-framework') {
@@ -465,9 +465,15 @@ await withFreshServer(async ({ url, baseUrl }) => {
         await next();
         await step('rack2-habitat');
         if (howOnEvery) await howTwice('rack2-habitat');
-        await click('#tutorial-find-example');
-        await page.waitForFunction(() => store.selectedId() && store.treeLabel(store.selectedId()) === 'R2-13' && !store.state.busy);
-        check(await page.locator('#insp-form [data-stem="forked"]').count() === 1, 'R2-13 is shown with its forked stem icon');
+        check(!await page.locator('#tutorial-find-example').count() && /Show Habitat Candidates/.test(await card()), 'Rack 2 asks for a choice instead of naming a tree');
+        await page.keyboard.press('e');
+        await page.waitForFunction(() => store.state.areaId === 'MA-B' && !store.state.busy);
+        await overlay('habitat', true);
+        await page.waitForFunction(() => diag().management.candidates.habitat.length === 3);
+        const suggestions = await page.evaluate(() => diag().management.candidates.habitat.map(t => store.treeLabel(t.treeId)).sort());
+        check(suggestions.join() === 'R2-13,R2-60,R2-96', 'all three engine suggestions are visible', suggestions);
+        await select('R2-60');
+        check(/Coarse branching/i.test(await page.locator('#insp-form').innerText()), 'the chosen tree has coarse branches');
         await press('#habitat-button');
         await step('rack2-thinning');
         if (howOnEvery) await howTwice('rack2-thinning');
@@ -486,11 +492,12 @@ await withFreshServer(async ({ url, baseUrl }) => {
         await idle();
         const walkText = await card();
         if (live) {
-          check(/Walk This Rack in 3D/.test(walkText) && /R2-13/.test(walkText), 'with the thinning done, the Rack 2 walk is offered', walkText);
+          check(/Walk This Rack in 3D/.test(walkText) && /Go to Rack 2/.test(walkText) && !/R2-13/.test(walkText), 'with the thinning done, the Rack 2 walk is offered', walkText);
           await howTwice('rack2-walk');
           await click('[data-pane-button="tree"]').catch(() => {});
           await click('#tutorial-find-example');
           await page.waitForFunction(() => store.state.areaId === store.state.view.areas[1].areaId && !store.state.busy);
+          check(await page.evaluate(() => store.treeLabel(store.selectedId()) === 'R2-60'), 'the walk card centres the player’s Habitat Tree');
           await page.locator('#walk-rack.tutorial-spotlight').waitFor();
           await shot('rack2-walk');
           await click('#walk-rack');
@@ -502,7 +509,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
           if (variant === 'acts') {
             await click('#walk-rack');
             const walk = await openWalk(1, 'replicate');
-            check((await walk.rack()).trees.some((t) => t.habitatTree && t.treeId.endsWith('0013')), 'the Rack 2 walk opens on the thinned rack with R2-13 protected');
+            check((await walk.rack()).trees.some((t) => t.habitatTree && t.treeId.endsWith('0060')), 'the Rack 2 walk opens on the thinned rack with the chosen R2-60 protected');
             await walk.home();
           } else await next();
         } else {

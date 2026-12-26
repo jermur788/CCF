@@ -560,9 +560,19 @@ await withFreshServer(async ({ url }) => {
     // ---- 3. Habitat Tree, then Extend Treatment ------------------------------------------------------------------------------
     text = await step('rack2-habitat');
     check(!/Extend/.test(text), 'the Habitat card does not mention Extend');
-    check(await cued('tutorial-find-example'), 'the card points at Show me R2-13', await cue());
-    await click('#tutorial-find-example');
-    check(await until(() => window.store.selectedId() && window.store.treeLabel(window.store.selectedId()) === 'R2-13'), 'Show me R2-13 selects R2-13');
+    check(/Show Habitat Candidates/.test(text) && !await page.locator('#tutorial-find-example').count(), 'choose any Habitat Tree from Overlays');
+    await page.keyboard.press('e');
+    await page.waitForFunction(() => store.state.areaId === 'MA-B' && !store.state.busy);
+    if (!await page.evaluate(() => store.state.candidateFilter.habitat)) {
+      check(await cued('overlays-toggle', null, 'svg path'), 'the card points at Overlays', await cue());
+      await click('#overlays-toggle');
+      check(await cued('cand-habitat-toggle'), 'then at Show Habitat Candidates', await cue());
+      await click('#cand-habitat-toggle');
+      await click('#overlays-close');
+    }
+    await page.waitForFunction(() => diag().management.candidates.habitat.length === 3);
+    await select('R2-13');
+    check(await until(() => window.store.treeLabel(window.store.selectedId()) === 'R2-13'), 'R2-13 is still a choice');
     await still();
     check(await onScreen(page, '#pane-tree *', { inside: '#side', text: 'forked stem' }), 'the Tree tab shows R2-13 as a forked stem');
     check(await cued('habitat-button', '#side'), 'then the card points at the Habitat button', await cue());

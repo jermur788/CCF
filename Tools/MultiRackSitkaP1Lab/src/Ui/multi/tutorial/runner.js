@@ -14,13 +14,13 @@ import { currentPlanProjection, isPlanOverlayOpen, showPane } from '../panels/wo
 import { competitorTag } from '../panels/fell-draft.js';
 import { fieldIcon, fieldTagData, iconDescription } from '../map/map-key.js';
 import { STAND_INSPECTION_RING_LEGEND } from '../map/view25d/turntable.js';
-import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, isScenarioTwoWoodland, itemOf, livingIn, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel, whenIdle } from '../store.js';
+import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, isScenarioTwoWoodland, itemOf, livingIn, pendingClears, pendingPlantings, pendingPrunes, pendingSalvage, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel, whenIdle } from '../store.js';
 
 let progress = null;
 const ui = {
   openingShown: false,
   spotlightHiddenFor: null, // step key whose spotlight Escape (or Show all controls) hid
-  howOpenFor: null, // step key whose "Show me how" text is open
+  how: null, // null starts expanded, before the first press runs the step’s action
   howShowedSpotlightFor: null, // step key whose hidden spotlight that press showed again
   resetAsked: false,
   news: false,
@@ -370,7 +370,7 @@ function restartFromStep(lesson, entry, owner, snapshot) {
   entry.completedStepIds = entry.completedStepIds.filter((id) => lesson.steps.findIndex((s) => s.id === id) < index);
   // Later steps' stored baselines need no clearing: every route into a step (activateStep) captures a fresh one.
   activateStep(lesson, entry, owner, snapshot);
-  ui.howOpenFor = null;
+  ui.how = null;
   ui.spotlightHiddenFor = null;
   ui.renderKey = null;
 }
@@ -405,7 +405,7 @@ function startLesson(lessonId) {
   if (starting) {
     activateStep(lesson, entry, firstOpenStep(lesson, entry), state.view ? snapshotOf(state) : null);
   }
-  ui.howOpenFor = null;
+  ui.how = null;
   ui.spotlightHiddenFor = null;
   ui.renderKey = null;
   persist();
@@ -437,7 +437,7 @@ function completeStep(lesson, entry, step, snapshot) {
   const next = lesson.steps.slice(index + 1).find((candidate) => !entry.completedStepIds.includes(candidate.id)) ||
     firstOpenStep(lesson, entry);
   activateStep(lesson, entry, next, snapshot);
-  ui.howOpenFor = null;
+  ui.how = null;
   ui.spotlightHiddenFor = null;
   if (byId('side').getAttribute('data-pane') !== 'learn') ui.news = true;
 }
@@ -528,14 +528,14 @@ function onContinue(lessonId, stepId) {
 function onShowMeHow(lesson, step) {
   const key = stepKey(lesson, step);
   ui.renderKey = null;
-  if (ui.howOpenFor === key) {
-    ui.howOpenFor = null;
+  if (ui.how?.key === key && !ui.how.folded) {
+    ui.how = { key, folded: true };
     if (ui.howShowedSpotlightFor === key) ui.spotlightHiddenFor = key;
     ui.howShowedSpotlightFor = null;
     queueRender();
     return;
   }
-  ui.howOpenFor = key;
+  ui.how = { key, folded: false };
   ui.howShowedSpotlightFor = ui.spotlightHiddenFor === key ? key : null;
   ui.spotlightHiddenFor = null;
   const show = step.showMe || {};
@@ -773,10 +773,12 @@ function habitatExampleId(view) {
   return label && rack ? rack.trees?.find((tree) => treeLabel(tree.treeId) === label)?.treeId || null : null;
 }
 
-// The tree a step's exampleTree names (its rack number and map label), or null.
+// Return to a tree the player kept, even if the original example has since been felled.
 function exampleTreeOf(step, view) {
   const areaId = rackIdsOf(view)?.[step.exampleTree.rack - 1];
-  const tree = view?.areas?.find((area) => area.areaId === areaId)?.trees?.find((item) => treeLabel(item.treeId) === step.exampleTree.label);
+  const rack = view?.areas?.find((area) => area.areaId === areaId);
+  const tree = rack?.trees?.find((item) => item.isLiving && rack.habitatTreeIds.includes(item.treeId)) ||
+    rack?.trees?.find((item) => item.isLiving);
   return tree ? { areaId, treeId: tree.treeId } : null;
 }
 
@@ -1040,6 +1042,11 @@ function renderRingLegend() {
     }));
 }
 
+function hasDraftWork(view) {
+  return Boolean(view.pending?.length || pendingPrunes()?.length || pendingClears().length ||
+    pendingPlantings().length || pendingSalvage().length);
+}
+
 function renderStepCard(lesson, entry, step, snapshot) {
   const box = byId('learn-step');
   const historyTip = byId('history-tutorial-tip');
@@ -1099,6 +1106,10 @@ function renderStepCard(lesson, entry, step, snapshot) {
       'aria-labelledby': 'tutorial-step-prompt' },
       el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step)),
       ...paragraphs(step.note, { class: 'tutorial-step-note' }));
+    if (step.id === 'advance1' && hasDraftWork(snapshot.view)) {
+      card.append(el('p', { class: 'tutorial-draft-warning', role: 'alert' },
+        'Unapproved draft marks won’t be cut. In Work Plan, approve and execute the work or clear it before you skip to Year 4.'));
+    }
     if (step.id === 'stand-metrics' && snapshot.view.woodlandSummary) {
       const summary = snapshot.view.woodlandSummary;
       card.append(el('p', { class: 'tutorial-rank-key' },
@@ -1138,13 +1149,14 @@ function renderStepCard(lesson, entry, step, snapshot) {
       next.addEventListener('click', () => byId('crop-inspect-close').click());
       card.append(el('p', { class: 'actions' }, next));
     }
+    const folded = ui.how?.key === key && ui.how.folded;
     const howBtn = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-show-how', 'data-focus-key': 'tutorial-show-how',
-      'aria-expanded': String(ui.howOpenFor === key), 'aria-controls': 'tutorial-how' }, CHROME.showMeHow);
+      'aria-expanded': String(!folded), 'aria-controls': 'tutorial-how' }, ui.how?.key === key && !folded ? 'Hide instructions' : CHROME.showMeHow);
     howBtn.addEventListener('click', () => onShowMeHow(lesson, step));
     card.append(el('p', { class: 'actions tutorial-step-actions' }, howBtn));
     const howParts = paragraphs(step.how);
     const how = el('div', { id: 'tutorial-how', class: 'tutorial-how' }, ...howParts);
-    how.hidden = ui.howOpenFor !== key;
+    how.hidden = folded;
     card.append(how);
     // Playtest fixes 20261207: a second, direct way into the Encyclopedia from inside "Show me how" (the crowding read on the
     // competitor-marking step). Same deep link as the "Why does this matter?" button, so the reason is quoted once, on top of
@@ -1392,7 +1404,7 @@ function renderMenu() {
     onConfirmReset: () => {
       progress = reset();
       ui.resetAsked = false;
-      ui.howOpenFor = null;
+      ui.how = null;
       ui.spotlightHiddenFor = null;
       ui.news = false;
       ui.renderKey = null;
@@ -1592,7 +1604,7 @@ function visible(node) {
 
 // Pruning and young-tree inspection have no competing page cue, so keep their original card ids.
 const PAGE_CUE_OVERRIDES = ['overlays', 'advance-more', 'release', 'follow-up', 'history', 'by-hand', 'edit-plan'];
-const OWN_CUES = ['prune', 'mode-tree', 'overhead', 'example-tree', 'snapshot', 'walk-rack-2'];
+const OWN_CUES = ['prune', 'mode-tree', 'overhead', 'snapshot', 'walk-rack-2'];
 function hasGuidedControl(step) {
   return PAGE_CUE_OVERRIDES.includes(step?.spotlight) || OWN_CUES.includes(step?.spotlight);
 }
@@ -1614,12 +1626,11 @@ function guidedControl(step) {
     return byId(snapshotOpen() ? 'year-heading' : 'tutorial-show-how');
   }
   if (spot === 'walk-rack-2') return byId(state.areaId === rackIdsOf(state.view)?.[1] ? 'walk-rack' : 'tutorial-find-example');
-  if (spot === 'example-tree' && (!selectedId() || treeLabel(selectedId()) !== step.exampleTree.label)) {
-    return document.getElementById('tutorial-find-example');
-  }
+  const rack2Habitat = step.id === 'rack2-habitat';
+  const filter = rack2Habitat ? 'habitat' : step.id;
   if (step.habitatExample && selectedId() && treeLabel(selectedId()) === step.habitatExample) return byId('habitat-button');
-  if (spot === 'overlays' && !state.candidateFilter?.[step.id]) {
-    return byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-' + step.id + '-toggle');
+  if (spot === 'overlays' && !state.candidateFilter?.[filter]) {
+    return byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-' + filter + '-toggle');
   }
   if (state.inspectorCollapsed) return byId('inspector-toggle');
   const pane = byId('side').getAttribute('data-pane');
@@ -1642,7 +1653,6 @@ function guidedControl(step) {
     return visible(link) ? link : tab('plan');
   }
   if (pane !== 'tree') return tab('tree');
-  if (spot === 'example-tree') return byId('habitat-button');
   const id = selectedId();
   if (!id) return byId('inspector-empty');
   const item = itemOf(state.areaId, id);
@@ -1652,9 +1662,10 @@ function guidedControl(step) {
   if (spot === 'overlays') {
     // Don't direct a player to replace their first Crop Tree with a Habitat Tree while the first pick is loading.
     if (!item || item.isCrop || item.status !== 'Living' || isHabitatTree(state.areaId, id) ||
-      (step.id === 'habitat' && pruneStatusOf(state.areaId, id)?.planState) ||
+      (rack2Habitat && state.areaId !== rackIdsOf(state.view)?.[1]) ||
+      (filter === 'habitat' && pruneStatusOf(state.areaId, id)?.planState) ||
       (step.id === 'crop' && state.areaId !== rackIdsOf(state.view)?.[0])) return tab('tree');
-    return byId(step.id + '-button');
+    return byId(filter + '-button');
   }
   if (!item?.isCrop) return byId('crop-button');
   if (ticked) return byId('add-button');
@@ -1668,10 +1679,9 @@ function refreshGuidedControl() {
   const lesson = activeLesson();
   const entry = lesson && progress.lessons[lesson.lessonId];
   const step = stepCard(entry, currentStep(lesson, entry), state.view);
-  // The Review Snapshot card says "choose Show me how to open it again": fold the text when the snapshot closes, so that press
-  // opens the snapshot instead of only folding the text.
-  if (step?.spotlight === 'snapshot' && ui.howOpenFor === stepKey(lesson, step) && !snapshotOpen()) {
-    ui.howOpenFor = null;
+  // Closing the snapshot re-arms the button without folding the instructions.
+  if (step?.spotlight === 'snapshot' && ui.how?.key === stepKey(lesson, step) && !ui.how.folded && !snapshotOpen()) {
+    ui.how = null;
     ui.renderKey = null;
     queueRender();
   }
@@ -2429,7 +2439,7 @@ export function tutorialAfterRender(st) {
   updateReleaseExample(step, snapshot);
   const pinsChanged = refreshMarkCheck(lesson, step);
   const marks = welcome === 'shown' ? shownWelcomeMarks(st.view) : welcome ? welcomeMarks(st.view) : null;
-  const key = JSON.stringify([progress, welcome, marks, card?.prompt, card?.note, readReady(step), markCheckDone(lesson, step) ? ui.markCheck.text : null, step?.iconKey ? selectedId() : null, ui.inspectionVisit, ui.exampleRead?.example, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
+  const key = JSON.stringify([progress, welcome, marks, card?.prompt, card?.note, step?.id === 'advance1' && hasDraftWork(st.view), readReady(step), markCheckDone(lesson, step) ? ui.markCheck.text : null, step?.iconKey ? selectedId() : null, ui.inspectionVisit, ui.exampleRead?.example, ui.how, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
     step?.progress?.kind === 'planExecution' ? snapshot.planProjection : null, st.view.woodlandSummary, st.recipe, st.economyEnabled, Boolean(st.economy && st.economy.activeQuote), st.competition && st.competition.report ? st.competition.report.targetTreeId : null]);
   if (key !== ui.renderKey) {
     ui.renderKey = key;

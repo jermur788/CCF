@@ -217,9 +217,10 @@ assert.doesNotMatch(JSON.stringify(cropStep), /\b(G|Tab)\b|[Hh]alo|[Oo]verlay/);
 assert.match(cropStep.note, /highlighted tree.*Tree tab.*Retain as Crop Tree/);
 assert.match(stepOf('habitat').note, /Show Habitat Candidates.*dashed green ring/);
 assert.match(stepOf('rack1-framework').how, /Show Crop Candidates/);
-// Show me R2-13 only centres the map on the tree: it gives no close-up or side view, so the card must not promise one.
-assert.match(stepOf('rack2-habitat').note, /Show me R2-13 to go to a good example\..*lists it as a forked stem.*two leaders/);
-assert.match(stepOf('rack2-habitat').how, /can’t see a fork from above.*walk Rack 2 in 3D/);
+assert.match(stepOf('rack1-framework').note, /Open Overlays and turn on Show Crop Candidates/);
+assert.match(stepOf('rack2-habitat').note, /Press E.*Overlays.*Show Habitat Candidates.*dashed green rings/);
+assert.match(stepOf('rack2-habitat').how, /forked stem or coarse branches.*different tree.*more than one/);
+assert.doesNotMatch(JSON.stringify([stepOf('rack2-habitat'), stepOf('rack2-walk')]), /R2-13/);
 for (const id of ['rack2-habitat', 'rack2-thinning']) {
   assert.doesNotMatch([stepOf(id).note, stepOf(id).how].join(' '), /close[ -]up|from the side|side view/i, id);
 }

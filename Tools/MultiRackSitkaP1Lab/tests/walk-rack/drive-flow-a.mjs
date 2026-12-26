@@ -453,7 +453,13 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     // Sub-Job 2B 20261225: Rack 2's Habitat Tree is its own card. Extend then has none left to propose and needs no inspection.
     // (The inspection route is still played by tests/s1-tutorial-pacing-20261225/drive-pacing.mjs, as an older save.)
     await step('rack2-habitat');
-    await click('#tutorial-find-example');
+    await page.keyboard.press('e');
+    await page.waitForFunction(() => store.state.areaId === 'MA-B' && !store.state.busy);
+    if (!await page.evaluate(() => store.state.candidateFilter.habitat)) await toggle('habitat');
+    if (await page.locator('#overlays-panel').isVisible()) await click('#overlays-toggle');
+    await click('[data-pane-button="tree"]');
+    await page.locator('#quick-id').fill('R2-13');
+    await page.locator('#quick-id').press('Enter');
     await centred('R2-13');
     assert.match(await page.locator('#pane-tree').innerText(), /Forked stem/);
     await shot('rack2-habitat');
