@@ -35,7 +35,7 @@ internal sealed class RackWalkHud : IRackHudView
     internal const string LowerTablet = "Press T to lower the tablet";
     RackCanister canister;
     RackHudState state;
-    string noteKey;
+    (RackInspection Tree, string Note, string Paint) noteKey;
     readonly bool logFrames = Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
     // The guide panel's one toggle. M or a click folds it to the slim pill and opens it again;
     // neither frees the cursor, and nothing in the panel needs the cursor to be read.
@@ -154,7 +154,7 @@ internal sealed class RackWalkHud : IRackHudView
         Action(card, "Esc   Close the list", RackCommand.CloseInspect, "field-primary");
         Visible(card, false);
         notice = Text(layer, "", "field-notice");
-        notes = Box(layer, "field-notes");
+        notes = Box(layer, "field-notes", "inspector");
         sight = Text(layer, "", "sight-chip", "sight-tree");
         sightTool = Text(layer, "", "sight-chip", "sight-tool");
         sightKeys = Text(layer, "", "sight-chip", "sight-keys");
@@ -248,7 +248,9 @@ internal sealed class RackWalkHud : IRackHudView
         bool minimal = s.Hud == FootHud.MinimalSight;
         Visible(top, frame || !s.Marking || s.Previewing);
         Visible(bottom, frame && !s.Raised);
-        Visible(sight, !frame && !s.Raised && s.Name != null);
+        bool showNotes = !s.Raised && s.Page == RackPage.Inspect;
+        layer.EnableInClassList("inspecting", showNotes);
+        Visible(sight, !frame && !s.Raised && !showNotes && s.Name != null);
         Visible(sightTool, minimal && !s.Raised && s.Marking);
         Visible(sightKeys, minimal && !s.Raised);
         string status = s.Name == null ? "" : (s.Badge ?? "No mark") + "  ·  " + s.Eligibility;
@@ -258,7 +260,7 @@ internal sealed class RackWalkHud : IRackHudView
             (s.Lens is RackLens seen ? $"L   Lens: {RackLenses.Name(seen)}    " : "") +
             (s.PreviewKey == null ? "" : s.PreviewKey + "    ") +
             "Left on a Crop Tree   Competitors    E   Inspect    T   Tablet    Tab   Cursor    R   HUD    Esc   " +
-            (s.Competitors != null ? "Close list" : RackCoach.ReturnLabel);
+            (showNotes ? "Close inspection" : s.Competitors != null ? "Close list" : RackCoach.ReturnLabel);
         rack.text = $"Rack {s.Occupied + 1}";
         objective.text = s.Previewing ? "Canopy gap preview   ·   Q to restore trees   ·   No growth or light forecast" :
             ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready);
@@ -290,16 +292,14 @@ internal sealed class RackWalkHud : IRackHudView
             (s.Lens.HasValue || s.PreviewKey != null ? "\n" : "") +
             "Left on a Crop Tree: its competitors\n" +
             (s.Free ? "Tab Resume look" : "Tab Free cursor") + " · E Inspect · T Tablet · R HUD\nEsc " +
-            (s.Competitors != null ? "Close the list" : RackCoach.ReturnLabel);
+            (showNotes ? "Close inspection" : s.Competitors != null ? "Close the list" : RackCoach.ReturnLabel);
         Visible(notice, !s.Raised && s.Notice != null);
         notice.text = s.Notice ?? "";
         Cue(s);
-        // The note box now holds only the Tree Inspector; every lesson is in the guide panel.
-        bool showNotes = !s.Raised && s.Page == RackPage.Inspect;
         Visible(notes, showNotes);
         if (!showNotes) return;
-        string key = s.Inspection + "|" + s.InspectNote + "|" + InspectKeys(s);
-        if (noteKey == key) return;
+        var key = (s.Inspection, s.InspectNote, InspectKeys(s));
+        if (noteKey.Equals(key)) return;
         noteKey = key;
         Notes(s);
     }
@@ -385,7 +385,7 @@ internal sealed class RackWalkHud : IRackHudView
 
     void Guide(in RackHudState s)
     {
-        // An open competitor list or Tree Inspector lies where the guide does.
+        // Give the player one panel at a time.
         bool inspecting = (s.Page == RackPage.Inspect || s.Competitors != null) && !s.Raised;
         Visible(guide, !inspecting && RackKeys.GuideShown(s.Hud, s.Teaching));
         guide.EnableInClassList("guide-raised", s.Raised);
@@ -494,8 +494,9 @@ internal sealed class RackWalkHud : IRackHudView
         var size = new Vector2(cue.layout.width > 0 ? cue.layout.width : 200, cue.layout.height > 0 ? cue.layout.height : 46);
         bool Showing(VisualElement item) => item.resolvedStyle.display != DisplayStyle.None && item.layout.width > 0;
         float left = CueMargin, right = width - CueMargin, bottom = 0;
-        foreach (var panel in new[] { guide, notes, card })
+        foreach (var panel in new[] { guide, card })
             if (Showing(panel) && panel.layout.height > height * .2f) left = Mathf.Max(left, panel.layout.xMax + CueMargin);
+        if (Showing(notes)) right = Mathf.Min(right, notes.layout.xMin - CueMargin);
         float ceiling = (Showing(top) ? top.layout.yMax : 0) + CueMargin;
         var free = Rect.MinMaxRect(left / width, bottom / height, right / width, 1 - ceiling / height);
         var (side, centre) = RackCues.Place(s.Cue, cueSide, size / new Vector2(width, height), free);
@@ -510,11 +511,74 @@ internal sealed class RackWalkHud : IRackHudView
     void Notes(in RackHudState s)
     {
         notes.Clear();
-        Text(notes, "Tree Inspector", "title", "field-heading");
-        Text(notes, s.Inspection, "field-copy");
-        if (s.InspectNote != null) Text(notes, s.InspectNote, "field-copy", "inspect-note");
+        var tree = s.Inspection;
+        notes.EnableInClassList("with-coaching", s.InspectNote != null && tree?.Competitors != null);
+        var head = Box(notes, "field-row", "field-spread", "inspection-head");
+        Text(head, "Tree Inspector", "inspection-heading");
+        Text(head, tree?.Name ?? "");
+        var page = Box(notes, "inspection-page");
+        if (tree != null)
+        {
+            var profile = Box(page, "field-row", "inspection-profile");
+            if (tree.Portrait != null)
+                Box(profile, "inspection-portrait").style.backgroundImage = Resources.Load<Texture2D>(tree.Portrait);
+            var identity = Box(profile, "inspection-identity");
+            Text(identity, tree.Species, "inspection-species");
+            Text(identity, tree.Defect, "inspection-defect");
+            var status = Box(identity, "field-row", "inspection-status");
+            if (tree.Mark is "CropTree" or "HabitatTree")
+            {
+                var shield = Box(status, "inspection-shield");
+                bool crop = tree.Mark == "CropTree";
+                shield.generateVisualContent += ctx => RackMapInk.Shield(ctx.painter2D, shield.contentRect, crop);
+                Text(shield, crop ? "C" : "H", "inspection-letter");
+            }
+            Text(status, RackInspection.Status(tree.Mark), "inspection-bold");
+            Facts(page, "DBH", tree.Dbh, "Height", tree.Height);
+            Facts(page, "Stem form", tree.Stem, "Crown", tree.Crown);
+            if (tree.Competitors != null) InspectionRows(page, tree);
+        }
+        if (s.InspectNote != null) Text(page, s.InspectNote, "inspect-note");
         string paint = InspectKeys(s);
-        if (paint != null) Text(notes, paint, "guide-how");
-        Action(notes, "Close inspection  [Esc]", RackCommand.CloseInspect, "field-primary");
+        if (paint != null) Text(page, paint, "inspection-paint");
+        Action(page, "E   /   Esc     Close inspection", RackCommand.CloseInspect, "inspection-close");
+    }
+
+    static void Facts(VisualElement page, string a, string first, string b, string second)
+    {
+        var line = Box(page, "field-row", "field-spread", "inspection-rule");
+        var left = Box(line, "field-row", "field-spread", "inspection-left");
+        Text(left, a);
+        Text(left, first, "inspection-bold");
+        var right = Box(line, "field-row", "field-spread", "inspection-right");
+        Text(right, b);
+        Text(right, second, "inspection-bold");
+    }
+
+    static void InspectionRows(VisualElement page, RackInspection tree)
+    {
+        var list = tree.Competitors;
+        var section = Box(page, "inspection-competitors");
+        if (list.State != CompetitorList.Ranked)
+        {
+            Text(section, list.State == CompetitorList.Waiting ? "Competitors are still being ranked." : "No ranked competitors.");
+            return;
+        }
+        Text(section, "Competitors by crowding contribution", "inspection-bold");
+        var header = Box(section, "field-row", "inspection-columns");
+        Text(header, "Rank", "inspection-rank");
+        Text(header, "Tree", "inspection-tree");
+        Text(header, "DBH", "inspection-number");
+        Text(header, "Distance", "inspection-number");
+        foreach (var row in list.Rows)
+        {
+            var line = Box(section, "field-row", "inspection-row");
+            var rank = Box(line, "inspection-rank");
+            RackMapInk.Number(Text(rank, "", "card-rank"), row.Rank);
+            Text(line, row.Name, "inspection-tree", "inspection-bold");
+            var measure = tree.Measurements[row.Id];
+            Text(line, measure.Dbh, "inspection-number");
+            Text(line, measure.Distance, "inspection-number");
+        }
     }
 }

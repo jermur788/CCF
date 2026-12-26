@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 #if UNITY_EDITOR
@@ -217,14 +218,52 @@ internal readonly struct RankBadge
     public RankBadge(int rank, Vector2 at, bool behind = false) => (Rank, At, Behind) = (rank, at, behind);
 }
 
+// Facts about the inspected trunk stay together even when the player looks away.
+internal sealed class RackInspection
+{
+    public readonly string Name, Species, Mark, Defect, Stem, Crown, Dbh, Height, Portrait;
+    public readonly CompetitorCard Competitors;
+    public readonly Dictionary<string, (string Dbh, string Distance)> Measurements = new();
+
+    public RackInspection(string name, string species, string mark, bool living, float dbh, float height,
+        string defect, string quality, string vigour, CompetitorCard competitors)
+    {
+        Name = name;
+        Species = RackStand.Species(species);
+        Mark = mark;
+        Defect = !living ? "Standing dead" : defect ?? "Form not assessed";
+        Stem = quality?.Replace("Class", "Class ") ?? "—";
+        Crown = vigour?.Replace("CoDominant", "Co-dominant") ?? "—";
+        Dbh = FormattableString.Invariant($"{dbh:F1} cm");
+        Height = RackStand.FormatHeight(height) + " m";
+        // Walk snapshots do not carry pruning history.
+        Portrait = PortraitPath(species, living, mark == "HabitatTree", mark == "CropTree", lifts: 0);
+        Competitors = competitors;
+    }
+
+    internal static string Status(string mark) => mark switch {
+        "HabitatTree" => "Habitat Tree", "PendingFell" => "Marked to fell", "ApprovedFell" => "Approved to fell",
+        _ => RackStand.Label(mark) ?? "No mark"
+    };
+
+    internal static string PortraitPath(string species, bool living, bool habitat, bool crop, int lifts)
+    {
+        if (!living || species is not ("sitka-spruce" or "sessile-oak" or "beech" or "scots-pine" or "downy-birch" or "common-alder"))
+            return null;
+        string state = habitat ? "habitat" : crop ? "crop" : lifts > 0 ? "pruned" : "woodland";
+        return $"TreePortraits/{species}-{state}";
+    }
+}
+
 internal readonly struct RackHudState
 {
     public readonly FootHud Hud;
     public readonly TabletHold Hold;
     public readonly bool Raised, Expanded, Reticle, Collapsed, TabletWalk;
     public readonly RackStep Step;
-    public readonly string ReadOnlyReason, Eligibility, Inspection;
-    public readonly System.Collections.Generic.IReadOnlyList<RackMapSummary> Summaries;
+    public readonly string ReadOnlyReason, Eligibility;
+    public readonly RackInspection Inspection;
+    public readonly IReadOnlyList<RackMapSummary> Summaries;
     public readonly int Occupied, Available, RackCount;
     public readonly bool Replicate, Marking, Teaching, Complete, Free, InReach, Sending;
     public readonly string Name, Species, Details, Form, Badge, Notice, Spray, LessonTree, LessonMark;
@@ -236,12 +275,12 @@ internal readonly struct RackHudState
     public readonly Vector3 Aimed;
     public readonly RackGuide Guide;
     // The engine's ranked rivals (rank 1 first) for each Crop Tree in the rack, for the tablet map.
-    public readonly System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Generic.IReadOnlyList<string>> Rivals;
+    public readonly IReadOnlyDictionary<string, IReadOnlyList<RackRank>> Ranks;
     // The clicked Crop Tree's competitor list, or null, and where its rank numbers stand on screen.
     public readonly CompetitorCard Competitors;
-    public readonly System.Collections.Generic.IReadOnlyList<RankBadge> Badges;
+    public readonly IReadOnlyList<RankBadge> Badges;
     // Crop Candidates still to look at in the guide's section, for the tablet map.
-    public readonly System.Collections.Generic.IReadOnlyList<string> Suggested;
+    public readonly IReadOnlyList<string> Suggested;
     // What the Lens shows, or null where it cannot be used now.
     public readonly RackLens? Lens;
     // The marker to the guided tree, if the step has one.
@@ -257,12 +296,12 @@ internal readonly struct RackHudState
         bool free, bool inReach, bool sending, string name, string species, string details, string form,
         string badge, string notice, string spray, string lessonTree, string lessonMark, RackPage page,
         RackCounts progress, RackCounts draft, Vector2 position, Vector2 heading,
-        RackDisplay display, System.Collections.Generic.IReadOnlyList<RackMapSummary> summaries,
-        RackStep step, bool replicate, string readOnlyReason, string eligibility, string inspection,
+        RackDisplay display, IReadOnlyList<RackMapSummary> summaries,
+        RackStep step, bool replicate, string readOnlyReason, string eligibility, RackInspection inspection,
         int strokes, Vector3 aimed, RackGuide guide = default,
-        System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Generic.IReadOnlyList<string>> rivals = null,
-        CompetitorCard competitors = null, System.Collections.Generic.IReadOnlyList<RankBadge> badges = null,
-        System.Collections.Generic.IReadOnlyList<string> suggested = null, RackLens? lens = null, RackCue cue = default,
+        IReadOnlyDictionary<string, IReadOnlyList<RackRank>> ranks = null,
+        CompetitorCard competitors = null, IReadOnlyList<RankBadge> badges = null,
+        IReadOnlyList<string> suggested = null, RackLens? lens = null, RackCue cue = default,
         string inspectNote = null, bool previewing = false)
     {
         Lens = lens;
@@ -273,7 +312,7 @@ internal readonly struct RackHudState
         Badges = badges;
         Suggested = suggested;
         Guide = guide;
-        Rivals = rivals;
+        Ranks = ranks;
         Strokes = strokes;
         Aimed = aimed;
         Step = step;

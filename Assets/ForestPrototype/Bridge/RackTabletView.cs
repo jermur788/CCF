@@ -22,9 +22,19 @@ internal readonly struct RackTabletView
     public float Scale(Rect area, Rect bounds) => RackInk.Scale(area, bounds) * Zoom;
 
     // Snapshot metres are east (+X) and north (+Z). Panel coordinates run downwards.
-    // The tablet and its compass turn together. Only the player's bearing depends on the camera.
+    // The map stays north up in every hold. Only the arrow depends on the camera.
     public static Vector2 Direction(Vector2 metres) => new(metres.x, -metres.y);
     public static Vector2 North => Direction(Vector2.up);
+
+    public static Vector2 Arrow(Vector2 heading) => heading.sqrMagnitude < 1e-6f ? North : Direction(heading).normalized;
+
+    static readonly string[] Points = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+    public static string Bearing(Vector2 heading)
+    {
+        var d = Arrow(heading);
+        int angle = (Mathf.RoundToInt(Mathf.Atan2(d.x, -d.y) * Mathf.Rad2Deg) + 360) % 360;
+        return $"North up   ·   Facing {Points[(angle + 22) / 45 % 8]}   {angle:000}°";
+    }
 
     public Vector2 Project(Vector2 world, Rect area, Rect bounds)
     {

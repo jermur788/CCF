@@ -7,6 +7,23 @@ public sealed class RackTabletTests
     static readonly Rect Racks = Rect.MinMaxRect(0, 0, 40, 40);
     static readonly Rect Plot = new(0, 0, 500, 400);
 
+    [TestCase(0, 1, "N", 0)]
+    [TestCase(1, 1, "NE", 45)]
+    [TestCase(1, 0, "E", 90)]
+    [TestCase(0, -1, "S", 180)]
+    [TestCase(-1, 0, "W", 270)]
+    public void NotebookOnlyTheArrowTurns(float east, float north, string compass, int angle)
+    {
+        var view = RackTabletView.Fit(Racks);
+        var heading = new Vector2(east, north);
+        var arrow = RackTabletView.Arrow(heading);
+        Assert.That(arrow, Is.EqualTo(new Vector2(east, -north).normalized));
+        Assert.That(RackTabletView.Bearing(heading), Is.EqualTo($"North up   ·   Facing {compass}   {angle:000}°"));
+        Assert.That(RackTabletView.North, Is.EqualTo(Vector2.down));
+        var tree = view.Project(Racks.center + new Vector2(3, 5), Plot, Racks);
+        Assert.That(tree, Is.EqualTo(Plot.center + new Vector2(3, -5) * view.Scale(Plot, Racks)));
+    }
+
     [Test]
     public void ZoomStaysBetweenTheWholeMapAndEightTimes()
     {

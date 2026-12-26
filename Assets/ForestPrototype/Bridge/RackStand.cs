@@ -847,6 +847,37 @@ internal sealed class RackStand
             session.Ranks.TryGetValue(listed, out var ranked) ? ranked : null, Competitor, session.CanMark);
     }
 
+    (Stem Tree, object Ranks, int Marks) inspectionFor;
+    RackInspection sheet;
+
+    RackInspection Inspection()
+    {
+        var t = inspection;
+        if (t == null) return null;
+        var now = (t, (object)session.Ranks, markChanges);
+        if (inspectionFor.Equals(now)) return sheet;
+        inspectionFor = now;
+        CompetitorCard list = null;
+        if (t.living && !t.buffer && t.mark == "CropTree")
+            list = RackCompetitors.Build(t.id, Competitor(t.id).Value,
+                session.Ranks.TryGetValue(t.id, out var ranked) ? ranked : null, Competitor, session.CanMark);
+        sheet = new RackInspection(t.name, t.species, t.mark, t.living, t.dbh, t.height, t.defect, t.quality, t.vigour, list);
+        if (list == null) return sheet;
+        foreach (var row in list.Rows)
+        {
+            if (!byId.TryGetValue(row.Id, out var other))
+            {
+                sheet.Measurements.Add(row.Id, ("—", "—"));
+                continue;
+            }
+            // Horizontal trunk spacing in the same X/Z plane as the map.
+            var delta = other.foot - t.foot;
+            float metres = new Vector2(delta.x, delta.z).magnitude;
+            sheet.Measurements.Add(row.Id, (FormattableString.Invariant($"{other.dbh:F1} cm"), FormattableString.Invariant($"{metres:F1} m")));
+        }
+        return sheet;
+    }
+
     // Rank numbers over the listed competitors' trunks, at a height that stays in view from close by
     // and does not cover the bark.
     const float BadgeHeight = 2.4f, LeastBadgeHeight = 1.2f, BadgeCeiling = .88f;
@@ -1064,15 +1095,13 @@ internal sealed class RackStand
             !reachable ? "Too short" : tree.mark == "CropTree" ? "Left-click for its competitors" :
             !session.CanMark ? "View only" :
             tree.mark == "HabitatTree" ? "Protected" : "In reach";
-        string inspected = inspection == null ? null : inspection.name + "   ·   " + Species(inspection.species)
-            + "\n" + inspection.assessment + "\n" + Measurements(inspection) + "\n" + (Label(inspection.mark) ?? "No mark");
         hud.Render(new RackHudState(session.Rack, maps.Count, maps.RackCount, session.CanMark, session.Teaching,
             report?.Complete ?? firstReport?.Complete ?? session.Complete,
             !locked, reachable, session.Sending, tree?.name, tree == null ? "No tree in reach" : Species(tree.species),
             detail, tree?.assessment, Label(tree?.mark), notices.Current, session.CanMark ? spray : null,
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),
             session.Progress, maps.Get(session.Rack).Counts,
-            new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, inspected, strokes, aimed, guide, session.Rivals,
+            new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, Inspection(), strokes, aimed, guide, session.Ranks,
             card, badges, report == null ? null : suggested,
             session.CanMark && !RackLenses.Locked(step) ? lens : null,
             Cue(firstReport?.Spotlight, display.Raised || release.Listed != null),

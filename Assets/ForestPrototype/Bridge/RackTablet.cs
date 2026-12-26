@@ -61,8 +61,8 @@ internal struct MapGesture
 // The stand map is the tablet's main content, drawn north up like the Woodland Map. It opens
 // on the rack the player is in; "Wider view" (or − at the widest zoom) shows the neighbouring rack
 // or the whole plantation. While the tablet is raised with the cursor free: the wheel zooms about
-// the pointer, a drag or WASD/arrow keys pan, and pointing at a crown shows that tree in the strip
-// below the map (a click keeps it). Zoom and pan stay inside the racks.
+// the pointer, a drag or WASD/arrow keys pan, and pointing at a crown shows that tree in the details
+// on the page (a click keeps it). Zoom and pan stay inside the racks.
 internal sealed class RackTablet
 {
     internal const TabletScope OpeningScope = TabletScope.Rack;
@@ -73,7 +73,9 @@ internal sealed class RackTablet
     bool showPlan;
     int page;
     const int PageSize = 5;
-    readonly Label scope, coverage, selection, facts, badge, back, draft, headDraft, zoomOut, zoomIn;
+    readonly Label scope, coverage, selection, facts, badge, back, draft, zoomOut, zoomIn, facing, rankedTitle;
+    readonly Label[] numbers = new Label[5], names = new Label[5];
+    readonly VisualElement halfKey;
     readonly Label[] rankBadges = new Label[5], distances = new Label[12];
     readonly VisualElement suggestedKey;
     RackHudState state;
@@ -89,9 +91,9 @@ internal sealed class RackTablet
     bool frameOnLayout;
     bool? framedUpright;
     float widthBeforeTurn;
-    // The engine's best (lowest) rank for each rival of a Crop Tree in this rack.
+    // The engine's best (lowest) rank for each competitor of a Crop Tree in this rack.
     object rankedFrom;
-    readonly Dictionary<string, (int Rank, string Crop)> rivalRank = new();
+    readonly Dictionary<string, (int Rank, string Crop)> competitorRank = new();
     object drawn;
     string laidOut;
 
@@ -107,11 +109,13 @@ internal sealed class RackTablet
         var root = body.Root;
         root.AddToClassList("tablet");
         var header = Row(root, "tablet-head");
+        UiKit.Add(header, "Field Tablet", "tablet-title");
         inspectTab = UiKit.Add(header, "Inspect", "tablet-action");
         planTab = UiKit.Add(header, "Work Plan", "tablet-action");
-        // Held sideways, the draft counts share the header row and leave the height to the map.
-        headDraft = UiKit.Add(header, "", "tablet-head-draft");
-        UiKit.Add(header, "READ ONLY", "tablet-accent");
+        UiKit.Add(header, "Press T to lower", "tablet-lower");
+        var footer = UiKit.Box("tablet-footer");
+        draft = UiKit.Add(footer, "", "tablet-plan");
+        UiKit.Add(footer, "READ ONLY", "tablet-accent");
         content = Row(root, "tablet-content");
         var map = UiKit.Box("tablet-map");
         content.Add(map);
@@ -128,7 +132,7 @@ internal sealed class RackTablet
             var c = new Vector2(north.layout.width - 12, north.layout.height / 2);
             var d = RackTabletView.North;
             var side = new Vector2(-d.y, d.x);
-            RackInk.Stroke(ctx.painter2D, new Color32(247, 217, 131, 255), 0,
+            RackInk.Stroke(ctx.painter2D, RackMapInk.Tag, 0,
                 c + d * 11, c - d * 9 + side * 7, c - d * 5, c - d * 9 - side * 7);
         };
         plot = UiKit.Box("tablet-plot");
@@ -141,10 +145,8 @@ internal sealed class RackTablet
         canvas.generateVisualContent += Draw;
         for (int i = 0; i < rankBadges.Length; i++)
         {
-            rankBadges[i] = UiKit.Add(plot, (i + 1).ToString(), "tablet-rank");
+            rankBadges[i] = UiKit.Add(plot, "", "tablet-rank");
             rankBadges[i].pickingMode = PickingMode.Ignore;
-            rankBadges[i].style.backgroundColor = (Color)RackMapInk.CompetitorColour(i + 1);
-            rankBadges[i].style.color = i == 0 ? (Color)new Color32(255, 250, 244, 255) : (Color)RackMapInk.Rim;
         }
         // Distance along the rack, as the Woodland Map's edge tags show it.
         for (int i = 0; i < distances.Length; i++)
@@ -152,26 +154,34 @@ internal sealed class RackTablet
             distances[i] = UiKit.Add(plot, "", "tablet-distance");
             distances[i].pickingMode = PickingMode.Ignore;
         }
-        // What each marker means, in the map's own drawing. One slim row, so no crown is covered.
-        var key = Row(map, "tablet-key");
-        foreach (var (kind, text) in new[] { ("Crop", "Crop Tree"), ("Competitor", "Competitor"), ("Fell", "Fell"), ("Habitat", "Habitat"), ("Candidate", "Suggested") })
+        // A fixed space for the readout keeps a hover from moving the map under the pointer.
+        var card = Row(content, "tablet-card");
+        var info = Row(card, "tablet-info");
+        var line = Row(info, "tablet-selection");
+        selection = UiKit.Add(line, "", "tablet-accent");
+        back = UiKit.Add(line, "Return to aim", "tablet-action", "tablet-small");
+        facts = UiKit.Add(info, "", "tablet-title");
+        badge = UiKit.Add(info, "", "tablet-facts");
+        var key = Row(card, "tablet-key");
+        foreach (var (kind, text) in new[] { ("Crop", "Crop Tree"), ("Habitat", "Habitat Tree"), ("Fell", "Fell"),
+            ("Competitor", "Competitors"), ("Half", "Active half"), ("Candidate", "Suggested") })
         {
             var entry = Row(key, "tablet-key-entry");
-            var icon = UiKit.Box("tablet-key-icon");
-            entry.Add(icon);
+            var icon = Row(entry, "tablet-key-icon");
             icon.generateVisualContent += ctx => RackMapInk.Key(ctx.painter2D, icon.contentRect, kind);
             UiKit.Add(entry, text, "tablet-key-text");
             if (kind == "Candidate") suggestedKey = entry;
+            if (kind == "Half") halfKey = entry;
         }
-        // Tree details: a compact strip under the map.
-        var card = UiKit.Box("tablet-card");
-        content.Add(card);
-        var name = UiKit.Box("tablet-card-name");
-        card.Add(name);
-        selection = UiKit.Add(name, "", "tablet-accent", "tablet-small-accent");
-        facts = UiKit.Add(name, "", "title", "tablet-title");
-        badge = UiKit.Add(card, "", "tablet-facts");
-        back = UiKit.Add(card, "Return to aim", "tablet-action", "tablet-small", "tablet-back");
+        facing = UiKit.Add(key, "", "tablet-bearing");
+        rankedTitle = UiKit.Add(card, "", "tablet-ranked-title");
+        var rankings = Row(card, "tablet-rankings");
+        for (int i = 0; i < numbers.Length; i++)
+        {
+            var row = Row(rankings, "tablet-competitor");
+            numbers[i] = UiKit.Add(row, "", "tablet-number");
+            names[i] = UiKit.Add(row, "", "tablet-name");
+        }
         plan = UiKit.Box("tablet-page");
         root.Add(plan);
         UiKit.Add(plan, "Staged marks", "title", "tablet-title");
@@ -181,7 +191,7 @@ internal sealed class RackTablet
         previous = UiKit.Add(pages, "Previous", "tablet-action");
         pageNumber = UiKit.Add(pages, "", "tablet-caption");
         nextPage = UiKit.Add(pages, "Next", "tablet-action");
-        draft = UiKit.Add(root, "", "tablet-plan");
+        root.Add(footer);
         foreach (var label in root.Query<Label>().ToList()) label.enableRichText = false;
     }
 
@@ -276,7 +286,7 @@ internal sealed class RackTablet
         state = next;
         body.Present(state.Hold, state.Expanded, GuideLeft);
         if (changed || visible == null) Fit();
-        if (!ReferenceEquals(rankedFrom, state.Rivals)) Rank();
+        if (!ReferenceEquals(rankedFrom, state.Ranks)) IndexCompetitors();
         bool upright = state.Hold == TabletHold.Portrait;
         if (framedUpright.HasValue && framedUpright != upright)
         {
@@ -326,10 +336,7 @@ internal sealed class RackTablet
                 "Racks " + string.Join(" and ", visible.Select(m => m.Rack + 1)))
             + $"  ·  ×{view.Zoom:0.0}";
         var d = state.Draft;
-        draft.text = $"Draft · Rack {state.Occupied + 1}   ·   Crop {d.Crop}   ·   Habitat {d.Habitat}   ·   Fell {d.Fell}";
-        headDraft.text = $"Draft  Crop {d.Crop} · Habitat {d.Habitat} · Fell {d.Fell}";
-        draft.style.display = upright ? DisplayStyle.Flex : DisplayStyle.None;
-        headDraft.style.display = upright ? DisplayStyle.None : DisplayStyle.Flex;
+        draft.text = $"Draft   Crop {d.Crop} · Habitat {d.Habitat} · Fell {d.Fell}";
         content.style.display = showPlan ? DisplayStyle.None : DisplayStyle.Flex;
         plan.style.display = showPlan ? DisplayStyle.Flex : DisplayStyle.None;
         inspectTab.EnableInClassList("tablet-selected", !showPlan);
@@ -338,7 +345,7 @@ internal sealed class RackTablet
         {
             entries.text = staged.Count == 0 ? "No marks in this rack yet." :
                 string.Join("\n", staged.Skip(page * PageSize).Take(PageSize).Select(t =>
-                    RackStand.Name(state.Occupied + 1, t.Id) + "   ·   " + RackStand.Label(t.Mark)));
+                    RackStand.Name(state.Occupied + 1, t.Id) + "   ·   " + RackInspection.Status(t.Mark)));
             previous.style.opacity = page > 0 ? 1 : .4f;
             nextPage.style.opacity = page < lastPage ? 1 : .4f;
             pageNumber.text = $"{page + 1} / {lastPage + 1}";
@@ -347,13 +354,16 @@ internal sealed class RackTablet
         zoomIn.style.opacity = view.Zoom < RackTabletView.MaxZoom ? 1 : .4f;
         zoomOut.style.opacity = view.Zoom > RackTabletView.MinZoom || framing == TabletScope.Rack ? 1 : .4f;
         Inspect();
-        PlaceRankBadges();
+        halfKey.style.display = state.Guide.HasSection ? DisplayStyle.Flex : DisplayStyle.None;
+        facing.text = RackTabletView.Bearing(state.Heading);
+        string focus = FocusCrop();
+        PlaceRankBadges(focus);
         PlaceDistances();
         suggestedKey.style.display = state.Suggested?.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
         LogLayout();
         // Redraw only when something on the map changed; the canopy is many paths.
         var key = (view.Zoom, view.Centre, canvas.contentRect, state.Position, state.Heading, hovered, picked,
-            state.Summaries, state.Rivals, state.Guide.Section, visible, FocusCrop(), state.Suggested);
+            state.Summaries, state.Ranks, state.Guide.Section, visible, focus, state.Suggested);
         if (!key.Equals(drawn))
         {
             drawn = key;
@@ -422,15 +432,15 @@ internal sealed class RackTablet
         view = next;
     }
 
-    void Rank()
+    void IndexCompetitors()
     {
-        rankedFrom = state.Rivals;
-        rivalRank.Clear();
-        if (state.Rivals == null) return;
-        foreach (var pair in state.Rivals)
-            for (int i = 0; i < pair.Value.Count; i++)
-                if (!rivalRank.TryGetValue(pair.Value[i], out var known) || i + 1 < known.Rank)
-                    rivalRank[pair.Value[i]] = (i + 1, pair.Key);
+        rankedFrom = state.Ranks;
+        competitorRank.Clear();
+        if (state.Ranks == null) return;
+        foreach (var pair in state.Ranks)
+            foreach (var row in pair.Value)
+                if (!competitorRank.TryGetValue(row.Id, out var known) || row.Rank < known.Rank)
+                    competitorRank[row.Id] = (row.Rank, pair.Key);
     }
 
     (RackMapSummary Map, RackCrown Tree)? Find(string id)
@@ -441,40 +451,90 @@ internal sealed class RackTablet
         return null;
     }
 
-    // The Crop Tree whose ranked rivals get number badges: the one pointed at or picked, then the one
+    // The Crop Tree whose ranked competitors get number badges: the one pointed at or picked, then the one
     // whose list is open on the walk, otherwise the one nearest the player in this rack.
     string FocusCrop()
     {
-        if (state.Rivals == null) return null;
+        if (state.Ranks == null) return null;
         foreach (var id in new[] { hovered, picked })
-            if (id != null && Find(id) is { } f && f.Tree.Mark == "CropTree" && f.Map.Rack == state.Occupied && state.Rivals.ContainsKey(id))
+            if (id != null && Find(id) is { } f && f.Tree.Mark == "CropTree" && f.Map.Rack == state.Occupied)
                 return id;
-        if (state.Competitors != null && state.Rivals.ContainsKey(state.Competitors.CropId)) return state.Competitors.CropId;
+        if (state.Competitors != null && state.Ranks.ContainsKey(state.Competitors.CropId)) return state.Competitors.CropId;
         var here = visible.FirstOrDefault(m => m.Rack == state.Occupied);
-        return here?.Crowns.Where(t => t.Mark == "CropTree" && state.Rivals.ContainsKey(t.Id))
+        return here?.Crowns.Where(t => t.Mark == "CropTree" && state.Ranks.ContainsKey(t.Id))
             .OrderBy(t => (t.Point - state.Position).sqrMagnitude).Select(t => t.Id).FirstOrDefault();
     }
 
-    void PlaceRankBadges()
+    // Give the arrow, paint symbols and earlier numbers first choice of space.
+    // If the whole stand is too dense, the list still gives every rank and name.
+    readonly List<Vector2> occupied = new();
+    static readonly Vector2[] BadgeOffsets = {
+        new(.71f, -.71f), new(-.71f, -.71f), new(.71f, .71f), new(-.71f, .71f),
+        Vector2.up, Vector2.right, Vector2.left, Vector2.down
+    };
+
+    static Vector2 MarkCentre(RackCrown tree, Vector2 point, float scale) =>
+        Chipped(tree.Mark) ? point : point + Vector2.left * RackMapInk.OnGlass(tree.Radius, RackMapInk.CropScale, scale);
+
+    bool Clear(Vector2 centre, float radius)
+    {
+        for (int i = 0; i < occupied.Count; i++)
+            if (Vector2.Distance(centre, occupied[i]) < radius + (i == 0 ? 26 : 15)) return false;
+        return true;
+    }
+
+    void PlaceRankBadges(string crop)
     {
         Rect area = canvas.contentRect;
-        string crop = FocusCrop();
-        var rivals = crop == null ? null : state.Rivals[crop];
+        float scale = view.Scale(area, bounds);
+        occupied.Clear();
+        occupied.Add(view.Project(state.Position, area, bounds));
+        foreach (var tree in drawOrder)
+            if (!string.IsNullOrEmpty(tree.Mark)) occupied.Add(MarkCentre(tree, view.Project(tree.Point, area, bounds), scale));
+        IReadOnlyList<RackRank> rows = null;
+        if (crop != null) state.Ranks.TryGetValue(crop, out rows);
+        rankedTitle.text = crop == null ? "" : rows == null ? "Competitors still being ranked" :
+            rows.Count == 0 ? "No ranked competitors" : "Competitors · " + RackStand.Name(state.Occupied + 1, crop);
         for (int i = 0; i < rankBadges.Length; i++)
         {
             var label = rankBadges[i];
-            var found = rivals != null && i < rivals.Count ? Find(rivals[i]) : null;
+            bool shown = rows != null && i < rows.Count;
+            numbers[i].parent.style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!shown)
+            {
+                label.style.display = DisplayStyle.None;
+                continue;
+            }
+            var row = rows[i];
+            RackMapInk.Number(numbers[i], row.Rank);
+            RackMapInk.Number(label, row.Rank);
+            var found = Find(row.Id);
+            names[i].text = found.HasValue ? RackStand.Name(found.Value.Map.Rack + 1, row.Id) :
+                RackStand.Name(0, row.Id).Replace("Rack 0 · ", "");
             if (found == null || area.width <= 0)
             {
                 label.style.display = DisplayStyle.None;
                 continue;
             }
-            var at = view.Project(found.Value.Tree.Point, area, bounds) + canvas.layout.position +
-                new Vector2(.71f, -.71f) * RackMapInk.OnGlass(found.Value.Tree.Radius, RackMapInk.CompetitorScale, view.Scale(area, bounds)) - Vector2.one * 14;
-            bool inside = area.Contains(at - canvas.layout.position);
-            label.style.display = inside ? DisplayStyle.Flex : DisplayStyle.None;
-            label.style.left = at.x;
-            label.style.top = at.y;
+            var tree = found.Value.Tree;
+            var centre = view.Project(tree.Point, area, bounds);
+            bool placed = false;
+            if (area.Contains(centre))
+            {
+                float radius = RackMapInk.OnGlass(tree.Radius, RackMapInk.CompetitorScale, scale);
+                foreach (var offset in BadgeOffsets)
+                {
+                    var point = centre + offset * radius;
+                    var at = point - Vector2.one * 14;
+                    if (!area.Contains(at) || !area.Contains(at + Vector2.one * 28) || !Clear(point, 15)) continue;
+                    occupied.Add(point);
+                    placed = true;
+                    label.style.left = at.x + canvas.layout.x;
+                    label.style.top = at.y + canvas.layout.y;
+                    break;
+                }
+            }
+            label.style.display = placed ? DisplayStyle.Flex : DisplayStyle.None;
         }
     }
 
@@ -487,10 +547,12 @@ internal sealed class RackTablet
             float metres = i * 10;
             var at = view.Project(new Vector2(bounds.xMin, bounds.yMin + metres), area, bounds);
             bool shown = area.width > 0 && metres <= bounds.height + .01f && at.y > 14 && at.y < area.height - 14;
+            float left = Mathf.Max(2, at.x - 58);
+            shown &= left + 58 < area.width && Clear(new Vector2(left + 29, at.y), 30);
             distances[i].style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
             if (!shown) continue;
             distances[i].text = FormattableString.Invariant($"{metres:0} m");
-            distances[i].style.left = Mathf.Max(2, at.x - 58) + canvas.layout.x;
+            distances[i].style.left = left + canvas.layout.x;
             distances[i].style.top = at.y - 13 + canvas.layout.y;
         }
     }
@@ -516,22 +578,19 @@ internal sealed class RackTablet
         {
             var (map, tree) = found;
             selection.text = shown == picked ? "MAP PICK" : "ON THE MAP";
-            facts.text = RackStand.Species(tree.Species);
-            var lines = new List<string> { RackStand.Name(map.Rack + 1, tree.Id) + "   ·   " + (RackStand.Label(tree.Mark) ?? "No mark") };
-            var more = new List<string>();
-            if (tree.Dbh > 0) more.Add(FormattableString.Invariant($"DBH {tree.Dbh:F1} cm"));
-            if (map.Rack == state.Occupied && rivalRank.TryGetValue(tree.Id, out var rival))
-                more.Add($"Rival #{rival.Rank} of {RackStand.Name(map.Rack + 1, rival.Crop)}");
-            if (more.Count > 0) lines.Add(string.Join("   ·   ", more));
-            badge.text = string.Join("\n", lines);
+            facts.text = RackStand.Name(map.Rack + 1, tree.Id);
+            badge.text = RackStand.Species(tree.Species) + " · " + RackInspection.Status(tree.Mark);
+            if (tree.Dbh > 0) badge.text += FormattableString.Invariant($"\nDBH {tree.Dbh:F1} cm");
+            if (map.Rack == state.Occupied && competitorRank.TryGetValue(tree.Id, out var competitor))
+                badge.text += $"\nCompetitor {competitor.Rank} of {RackStand.Name(map.Rack + 1, competitor.Crop)}";
             return;
         }
         selection.text = "IN YOUR SIGHTS";
-        facts.text = state.Species;
+        facts.text = state.Name ?? "Stand map";
         badge.text = state.Name == null ? "Point at a tree on the map." :
-            state.Name + "   ·   " + (state.Badge ?? "No mark") + "\n" + state.Details;
+            state.Species + " · " + (state.Badge ?? "No mark").Replace("Marked to Fell", "Marked to fell") + "\n" + state.Details;
         if (state.Expanded && state.Hold != TabletHold.Portrait && state.Name != null)
-            badge.text += "   ·   " + state.Form;
+            badge.text += "\n" + state.Form;
     }
 
     string Nearest(Vector2 local, Rect area)
@@ -628,9 +687,7 @@ internal sealed class RackTablet
         }
         // The way the player faces, as a soft cone under every mark so it washes none of them out.
         var at = Project(state.Position);
-        var d = RackTabletView.Direction(state.Heading);
-        if (d.sqrMagnitude < 1e-6f) d = Vector2.down;
-        d.Normalize();
+        var d = RackTabletView.Arrow(state.Heading);
         var side = new Vector2(-d.y, d.x);
         RackInk.Stroke(p, new Color(1, .84f, .48f, .3f), 0, at, at + d * 90 + side * 56, at + d * 90 - side * 56);
         // The engine's Crop Candidates still to look at in that section, quieter than any mark.
@@ -656,9 +713,9 @@ internal sealed class RackTablet
         }
         // The competitors of the Crop Tree in question; their numbers are labels over the drawing.
         string focus = FocusCrop();
-        if (focus != null)
-            foreach (var id in state.Rivals[focus])
-                if (Find(id) is { } rival && string.IsNullOrEmpty(rival.Tree.Mark))
+        if (focus != null && state.Ranks.TryGetValue(focus, out var competitors))
+            foreach (var row in competitors)
+                if (Find(row.Id) is { } rival && string.IsNullOrEmpty(rival.Tree.Mark))
                     RackMapInk.Dotted(p, Project(rival.Tree.Point),
                         RackMapInk.OnGlass(rival.Tree.Radius, RackMapInk.CompetitorScale, scale), RackMapInk.Neutral);
         // The paint symbol on the trunk ties a Habitat or Fell ring to what is on the bark. A Crop Tree
@@ -670,9 +727,10 @@ internal sealed class RackTablet
             if (Chipped(tree.Mark))
             {
                 RackInk.Disc(p, c, size + 3.5f, RackMapInk.Tag);
-                RackInk.Symbol(p, c, tree.Mark, size);
+                if (tree.Mark == "HabitatTree") RackMapInk.HabitatBadge(p, c, size + 3.5f);
+                else RackMapInk.Slashes(p, c, size);
             }
-            else RackMapInk.CropBadge(p, c + Vector2.left * RackMapInk.OnGlass(tree.Radius, RackMapInk.CropScale, scale), size + 2.5f);
+            else RackMapInk.CropBadge(p, MarkCentre(tree, c, scale), size + 2.5f);
         }
         // The player: a gold arrow on a dark chip, pointing the way they face.
         RackInk.Disc(p, at, 24, new Color32(23, 19, 15, 235));

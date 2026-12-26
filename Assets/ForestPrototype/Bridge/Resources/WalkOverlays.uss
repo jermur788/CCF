@@ -86,46 +86,59 @@
 .compact .walk-welcome-body { font-size: 22px; }
 .compact .walk-welcome-start { font-size: 22px; }
 
-/* The tablet display is drawn in fixed texture pixels, independent of the HUD. The stand map is
-   the main content; its controls float over it and the tree details are a strip beneath. Text is
-   at least 21px so it still reads when the glass is small at 1280x720. */
-.tablet { flex-grow: 1; background-color: #102921; color: #e2ede5; font-size: 22px; }
-.tablet-head, .tablet-tools, .tablet-maptools {
+/* The glass is 800 by 500 panel units. Turn the page upright and the detail
+   column moves below the map so both keep their reading width. */
+.tablet { flex-grow: 1; background-color: #faf8ef; color: #173c32; font-size: 22px; padding: 5px 12px; }
+.tablet-head, .tablet-tools, .tablet-maptools, .tablet-selection, .tablet-footer {
     flex-direction: row; align-items: center; justify-content: space-between;
 }
-.tablet-head { padding: 4px 10px; background-color: #193e32; }
-.tablet-title { font-size: 27px; color: #fff5dc; white-space: normal; }
-.tablet-accent { font-size: 22px; color: #f7d983; -unity-font-style: bold; letter-spacing: 1px; }
-.portrait .tablet-head .tablet-accent { font-size: 21px; letter-spacing: 0; }
-.tablet-content { flex-grow: 1; flex-direction: column; }
-.tablet-map { padding: 4px 6px 0; flex-grow: 1; }
-.tablet-action { font-size: 23px; background-color: #f7d983; color: #132b22; padding: 4px 11px; border-radius: 6px; -unity-font-style: bold; }
-.tablet-small { font-size: 21px; padding: 3px 9px; }
+.tablet-head { height: 48px; border-bottom-width: 2px; border-bottom-color: #bbcbbf; }
+.tablet-title { font-size: 26px; -unity-font-style: bold; color: #173c32; }
+.tablet-lower { font-size: 23px; -unity-font-style: bold; }
+.tablet-accent { font-size: 19px; color: #315d50; -unity-font-style: bold; }
+.tablet-content { flex-grow: 1; flex-direction: row; padding: 5px 0; }
+.tablet-map { flex-grow: 1; flex-basis: 0; }
+.tablet-action { font-size: 23px; background-color: #dce8df; color: #143b30; padding: 4px 11px; border-radius: 6px; -unity-font-style: bold; }
+.tablet-action.tablet-selected { color: #fffdf6; background-color: #154438; }
+.tablet-small { font-size: 20px; padding: 3px 7px; }
 .tablet-plot { flex-grow: 1; background-color: #091f19; overflow: hidden; }
 .tablet-maptools { padding: 0 0 4px; }
 .tablet-buttons { flex-direction: row; align-items: center; }
-.tablet-buttons > * { margin-left: 5px; }
-.tablet-zoom { width: 38px; -unity-text-align: middle-center; padding: 1px 0; font-size: 25px; }
-.tablet-north { font-size: 21px; padding: 0 24px 0 4px; }
-.tablet-caption { font-size: 22px; }
-.tablet-rank {
-    position: absolute; width: 26px; height: 26px; border-radius: 13px; font-size: 19px;
+.tablet-buttons > * { margin-left: 4px; }
+.tablet-zoom { width: 36px; -unity-text-align: middle-center; padding: 1px 0; font-size: 25px; }
+.tablet-north { font-size: 22px; padding: 0 24px 0 3px; }
+.tablet-caption { font-size: 20px; }
+.tablet-rank, .tablet-number {
+    width: 28px; height: 28px; border-radius: 14px; font-size: 20px;
     -unity-font-style: bold; -unity-text-align: middle-center; padding: 0;
-    border-width: 2px; border-color: #120d0b;
+    border-width: 2px; border-color: #10171a;
 }
-.tablet-card { flex-direction: row; align-items: center; padding: 3px 10px; margin: 4px 6px 0; background-color: #19382e; min-height: 58px; }
-.tablet-back { margin-left: 8px; flex-shrink: 0; }
-.portrait .tablet-back { align-self: flex-end; margin: 0 0 3px; }
-.tablet-head-draft { font-size: 20px; color: #fff5dc; }
-.tablet-card-name { width: 230px; flex-shrink: 0; margin-right: 10px; }
-.portrait .tablet-card { flex-direction: column; align-items: stretch; min-height: 116px; }
-.portrait .tablet-card-name { width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; margin-right: 0; }
-.portrait .tablet-card-name > * { margin-right: 10px; }
-.tablet-small-accent { font-size: 19px; }
-.tablet-facts { white-space: normal; font-size: 23px; flex-shrink: 1; flex-grow: 1; }
+.tablet-rank { position: absolute; }
+.tablet-card { width: 368px; padding-left: 10px; margin-left: 10px; border-left-width: 2px; border-left-color: #bbcbbf; }
+.tablet-selection { height: 30px; }
+.tablet-info { flex-grow: 1; }
+.tablet-facts { font-size: 20px; white-space: normal; }
+.tablet-key { flex-direction: row; flex-wrap: wrap; background-color: #173c32; padding: 4px 8px; border-radius: 8px; }
+.tablet-key-entry { flex-direction: row; align-items: center; width: 50%; height: 29px; }
+.tablet-key-icon { width: 27px; height: 27px; margin-right: 6px; }
+.tablet-key-text { font-size: 20px; color: #fffdf6; }
+.tablet-bearing { font-size: 20px; color: #ffe198; width: 100%; -unity-font-style: bold; }
+.tablet-ranked-title { font-size: 19px; -unity-font-style: bold; margin: 3px 0; }
+.tablet-competitor { flex-direction: row; align-items: center; height: 29px; }
+.tablet-name { margin-left: 10px; font-size: 21px; }
 .tablet-page { flex-grow: 1; padding: 10px 16px; }
 .tablet-page .tablet-facts { font-size: 26px; margin: 10px 0; }
-.tablet-plan { background-color: #17130f; font-size: 21px; padding: 3px 8px; margin-top: 4px; color: #fff5dc; -unity-text-align: middle-center; white-space: normal; }
+.tablet-footer { height: 36px; border-top-width: 2px; border-top-color: #bbcbbf; }
+.tablet-plan { font-size: 21px; }
+.portrait .tablet-content { flex-direction: column; }
+.portrait .tablet-card { width: auto; height: 320px; margin: 5px 0 0; padding: 0; border-left-width: 0; }
+.portrait .tablet-title { font-size: 23px; }
+.portrait .tablet-head .tablet-action, .portrait .tablet-lower { font-size: 20px; padding: 4px 5px; }
+.portrait .tablet-key-entry { width: 33.33%; }
+.portrait .tablet-key-icon { margin-right: 3px; }
+.portrait .tablet-rankings { flex-direction: row; flex-wrap: wrap; }
+.portrait .tablet-competitor { width: 50%; height: 31px; }
+.portrait .tablet-plan { font-size: 19px; }
 .tablet-bar { position: absolute; left: 22px; bottom: 12px; background-color: #17130f; border-radius: 8px; padding: 6px; }
 .tablet-switch { width: 174px; height: 40px; margin-right: 6px; font-size: 17px; }
 .tablet-size { width: 125px; height: 40px; margin-right: 6px; font-size: 17px; }
@@ -183,8 +196,6 @@
 .compact .guide-how { font-size: 16px; }
 .compact .guide-hint, .compact .guide-checks { font-size: 16px; }
 
-.tablet-action.tablet-selected { color: #fff5dc; background-color: #102921; }
-
 /* The competitor list, where the guide panel lies, and the rank numbers over the listed trunks. */
 .field-card {
     position: absolute; top: 62px; left: 17px; width: 372px; padding: 10px 16px 14px; font-size: 16px;
@@ -211,14 +222,6 @@
 .compact .card-rank { width: 32px; height: 32px; border-radius: 16px; font-size: 18px; }
 .compact .rank-badge { width: 40px; height: 40px; border-radius: 20px; margin: 0 0 -20px -20px; font-size: 22px; }
 
-/* The tablet map's key and its distance tags, after the Woodland Map's map key. */
-.tablet-key { flex-direction: row; justify-content: center; align-items: center; padding: 3px 0 0; }
-.tablet-key-entry { flex-direction: row; align-items: center; margin: 0 7px; }
-.tablet-key-icon { width: 26px; height: 26px; margin-right: 4px; }
-.tablet-key-text { font-size: 21px; color: #eef3e6; }
-.portrait .tablet-key-entry { margin: 0 3px; }
-.portrait .tablet-key-icon { width: 22px; height: 24px; margin-right: 2px; }
-.portrait .tablet-key { flex-wrap: wrap; }
 .tablet-distance {
     position: absolute; padding: 0 5px; font-size: 17px; color: #eef3e6; background-color: rgba(8, 23, 18, 0.88);
     border-radius: 5px; -unity-font-style: bold; height: 26px; -unity-text-align: middle-center;
@@ -236,4 +239,51 @@
 .cue-left .cue-arrow { width: 26px; height: 30px; margin-right: 8px; }
 .cue-right .cue-arrow { width: 26px; height: 30px; margin-left: 8px; }
 .compact .cue-words { font-size: 20px; }
-.inspect-note { border-top-width: 1px; border-top-color: #537465; padding-top: 8px; }
+
+/* Right of the reticle, between the top and bottom bands in both HUD scales. */
+.rack-hud .field-notes.inspector {
+    top: 70px; left: auto; right: 28px; width: 510px; padding: 0;
+    border-width: 0; border-radius: 16px; background-color: #faf8ef; color: #173c32; font-size: 19px;
+}
+.compact .rack-hud .field-notes.inspector { width: 560px; font-size: 21px; }
+.inspection-head {
+    background-color: #154438; color: #fffdf6; border-top-left-radius: 16px; border-top-right-radius: 16px;
+    padding: 12px 24px; -unity-font-style: bold;
+}
+.inspection-heading { font-size: 26px; }
+.inspection-page { padding: 0 24px 12px; }
+.inspection-profile { padding: 16px 0; }
+.inspection-portrait {
+    width: 120px; height: 150px; flex-shrink: 0; margin-right: 22px;
+    background-color: #e4e0c8; border-color: #bf9845; border-width: 2px; border-radius: 6px;
+}
+.inspection-identity { flex-shrink: 1; }
+.inspection-species { font-size: 31px; -unity-font-style: bold; white-space: normal; }
+.inspection-defect { white-space: normal; margin: 8px 0; }
+.inspection-shield { width: 30px; height: 34px; margin-right: 7px; }
+.inspection-letter { color: #fffdf6; font-size: 16px; -unity-text-align: middle-center; -unity-font-style: bold; height: 32px; }
+.inspection-rule, .inspection-competitors, .inspect-note { border-top-width: 1px; border-top-color: #b6c8bc; padding: 9px 0; }
+.inspection-left { width: 43%; }
+.inspection-right { width: 51%; }
+.inspection-bold { -unity-font-style: bold; }
+.inspection-columns { color: #426259; font-size: 17px; margin: 8px 0 2px; -unity-font-style: bold; }
+.inspection-row { height: 37px; }
+.inspection-rank { width: 15%; }
+.inspection-tree { flex-grow: 1; }
+.inspection-number { width: 22%; -unity-text-align: middle-right; }
+.inspect-note { white-space: normal; font-size: 18px; }
+.inspection-paint {
+    padding: 8px 10px; white-space: normal; background-color: #e2ebdf;
+    font-size: 18px; -unity-font-style: bold; border-radius: 5px;
+}
+.inspector .inspection-close {
+    align-self: flex-start; margin-top: 9px; color: #173c32; border-color: #173c32;
+    background-color: #faf8ef; font-size: 17px; border-radius: 6px; padding: 5px 12px;
+}
+.inspector .inspection-close:hover { background-color: #e2ebdf; }
+.with-coaching .inspection-portrait { width: 72px; height: 90px; }
+.with-coaching .inspection-profile, .with-coaching .inspection-rule, .with-coaching .inspection-competitors { padding: 3px 0; }
+.with-coaching .inspection-row { height: 32px; }
+.with-coaching .inspect-note { font-size: 16px; }
+.inspecting .field-notice { left: 28px; max-width: 570px; }
+.inspecting .sight-tool { left: 28px; }

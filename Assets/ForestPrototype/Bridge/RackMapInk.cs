@@ -30,6 +30,22 @@ internal static class RackMapInk
     };
     internal static Color32 CompetitorColour(int rank) => Competitor[Mathf.Clamp(rank, 1, Competitor.Length) - 1];
 
+    internal static void Number(Label label, int rank)
+    {
+        label.text = rank.ToString();
+        label.style.backgroundColor = (Color)CompetitorColour(rank);
+        label.style.color = rank == 1 ? Color.white : (Color)Rim;
+    }
+
+    internal static void Shield(Painter2D p, Rect box, bool crop)
+    {
+        var c = box.center;
+        Vector2 Point(float x, float y) => c + new Vector2(x, y);
+        var outline = new[] { Point(0,-14), Point(12,-10), Point(11,5), Point(0,14), Point(-11,5), Point(-12,-10), Point(0,-14) };
+        RackInk.Stroke(p, Tag, 0, outline);
+        RackInk.Stroke(p, crop ? new Color32(255,182,32,255) : HabitatGreen, 3, outline);
+    }
+
     // Ring radii as multiples of the marker's base radius: the crown, a little proud of its edge.
     internal const float CropScale = 1.2f, HabitatScale = 1.06f, FellScale = 1.1f, CompetitorScale = 1.06f, BracketScale = 1.3f;
     // The 2.5D view draws a candidate ring at 1.45 crowns. On the smaller glass, with every candidate
@@ -121,6 +137,28 @@ internal static class RackMapInk
         Arc(p, c, r * .42f, .13f, .87f, Mathf.Max(2, r * .2f), TagText);
     }
 
+    internal static void HabitatBadge(Painter2D p, Vector2 c, float r)
+    {
+        RackInk.Disc(p, c, r, Tag);
+        RackInk.Disc(p, c, r, new Color32(80, 227, 139, 255), 2);
+        var x = Vector2.right * r * .34f;
+        var y = Vector2.up * r * .53f;
+        float width = Mathf.Max(2, r * .2f);
+        RackInk.Stroke(p, TagText, width, c - x - y, c - x + y);
+        RackInk.Stroke(p, TagText, width, c + x - y, c + x + y);
+        RackInk.Stroke(p, TagText, width, c - x, c + x);
+    }
+
+    internal static void Slashes(Painter2D p, Vector2 c, float r)
+    {
+        var offset = new Vector2(.35f, -.65f) * r;
+        foreach (float side in new[] { -.38f, .38f })
+        {
+            var at = c + Vector2.right * side * r;
+            RackInk.Stroke(p, PendingAmber, Mathf.Max(2.5f, r * .28f), at - offset, at + offset);
+        }
+    }
+
     // One entry of the tablet's key: the marker itself, small.
     internal static void Key(Painter2D p, Rect box, string kind)
     {
@@ -128,9 +166,11 @@ internal static class RackMapInk
         float r = Mathf.Min(box.width, box.height) * .42f;
         switch (kind)
         {
-            case "Crop": Crop(p, c, r); break;
-            case "Habitat": Solid(p, c, r, HabitatGreen, 3); break;
+            case "Crop": CropBadge(p, c, r); break;
+            case "Habitat": HabitatBadge(p, c, r); break;
+            case "Half": RackInk.Dashed(p, CropGold, 2.5f, new Rect(c.x - r, c.y - r * .8f, r * 2, r * 1.6f), 5, 3); break;
             case "Fell":
+                Slashes(p, c, r);
                 for (int i = 0; i < 6; i++) Arc(p, c, r, i / 6f, (i + .6f) / 6, 3.4f, PendingAmber);
                 break;
             case "Competitor": RackInk.Disc(p, c, r * .86f, CompetitorColour(1)); RackInk.Disc(p, c, r * .86f, Rim, 2); break;

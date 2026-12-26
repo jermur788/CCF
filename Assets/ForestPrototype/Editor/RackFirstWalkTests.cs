@@ -522,7 +522,7 @@ public sealed class RackFirstWalkTests
         string Drawn(RackLens? lens, RackPage page, string spray, string note = null, string badge = null, RackStep step = RackStep.OwnCrop)
         {
             hud.Render(new RackHudState(0, 1, 2, true, true, false, false, true, false, null, null, null, null, badge, null, spray, null, null,
-                page, default, default, default, Vector2.up, new RackDisplay(), new[] { map }, step, false, null, null, "Tree 7", 0, Vector3.zero,
+                page, default, default, default, Vector2.up, new RackDisplay(), new[] { map }, step, false, null, null, null, 0, Vector3.zero,
                 Panel(new RackFirstReport { Step = RackStep.OwnCrop }), lens: lens, inspectNote: note));
             return string.Join("\n", root.Query<Label>().ToList().Select(l => l.text));
         }
@@ -723,13 +723,110 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
+    public void NotebookShowsTheInspectedTreeAndEngineRanks()
+    {
+        var bridge = Woodland("s1-pocket", (Starter, "CropTree"));
+        JToken Tree(string id) => bridge.Data["trees"].Single(t => (string)t["treeId"] == id);
+        Tree(Starter)["dbhCm"] = 24.7f;
+        Tree(Starter)["heightM"] = 18.4f;
+        Tree(Starter)["form"]["crownVigor"] = "CoDominant";
+        // The smaller, more distant competitor is stronger. Gaps expose any local renumbering.
+        Tree(Rival)["dbhCm"] = 32;
+        Tree(Second)["dbhCm"] = 14;
+        Tree(Second)["xM"] = 10;
+        bridge.Ranking[Starter] = new JArray(
+            new JObject { ["treeId"] = Rival, ["rank"] = 5 },
+            new JObject { ["treeId"] = Second, ["rank"] = 2 });
+        Run(bridge, walk =>
+        {
+            walk.Stand.InspectAimed(Starter);
+            var state = walk.Frame();
+            var root = new VisualElement();
+            new RackWalkHud(root).Render(state);
+            var sheet = root.Q(className: "inspector");
+            var words = sheet.Query<Label>().ToList().Select(l => l.text).ToArray();
+            foreach (string fact in new[] { "Rack 1 · Tree 99", "Sitka spruce", "24.7 cm", "18.4 m", "Straight bole",
+                "Class A", "Co-dominant", "Crop Tree", "C" })
+                Assert.That(words, Does.Contain(fact));
+            var rows = sheet.Query(className: "inspection-row").ToList();
+            Assert.That(rows, Has.Count.EqualTo(2));
+            string[] Cells(int index) => rows[index].Query<Label>().ToList().Select(l => l.text).ToArray();
+            Assert.That(Cells(0), Is.EqualTo(new[] { "2", RackStand.Name(1, Second), "14.0 cm", "5.0 m" }));
+            Assert.That(Cells(1), Is.EqualTo(new[] { "5", RackStand.Name(1, Rival), "32.0 cm", "3.0 m" }));
+            Assert.That(state.Ranks[Starter].Select(r => r.Rank), Is.EqualTo(new[] { 2, 5 }));
+            Assert.That(sheet.Q(className: "inspection-portrait").style.backgroundImage.value.texture.name,
+                Is.EqualTo("sitka-spruce-crop"));
+            return Task.CompletedTask;
+        });
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void NotebookDistinguishesMissingAndEmptyRankLists(bool waiting)
+    {
+        var bridge = Woodland("s1-pocket", (Starter, "CropTree"));
+        if (waiting) bridge.Ranking.Remove(Starter);
+        else bridge.Ranking[Starter] = new JArray();
+        Run(bridge, walk =>
+        {
+            var root = new VisualElement();
+            var hud = new RackWalkHud(root);
+            walk.Stand.InspectAimed(Starter);
+            hud.Render(walk.Frame());
+            var sheet = root.Q(className: "inspector");
+            Assert.That(sheet.Query<Label>().ToList().Select(l => l.text), Does.Contain(
+                waiting ? "Competitors are still being ranked." : "No ranked competitors."));
+            walk.Stand.InspectAimed(Rival);
+            hud.Render(walk.Frame());
+            Assert.That(sheet.Q(className: "inspection-competitors"), Is.Null);
+            Assert.That(sheet.Query<Label>().ToList().Select(l => l.text), Does.Contain("No mark"));
+            return Task.CompletedTask;
+        });
+    }
+
+    [TestCase("sitka-spruce")]
+    [TestCase("sessile-oak")]
+    [TestCase("beech")]
+    [TestCase("scots-pine")]
+    [TestCase("downy-birch")]
+    [TestCase("common-alder")]
+    public void NotebookPortraitRespectsRecordedState(string species)
+    {
+        void Check(string state, bool habitat, bool crop, int lifts)
+        {
+            string path = RackInspection.PortraitPath(species, true, habitat, crop, lifts);
+            Assert.That(path, Is.EqualTo($"TreePortraits/{species}-{state}"));
+            Assert.That(Resources.Load<Texture2D>(path), Is.Not.Null);
+            Assert.That(RackInspection.PortraitPath(species, false, habitat, crop, lifts), Is.Null);
+            Assert.That(RackInspection.PortraitPath("unknown", true, habitat, crop, lifts), Is.Null);
+        }
+        Check("woodland", false, false, 0);
+        Check("pruned", false, false, 2);
+        Check("crop", false, true, 1);
+        Check("habitat", true, true, 1);
+        Check("habitat", true, false, 0);
+    }
+
+    [Test]
+    public void NotebookEscapeClosesTheSwitchedSheet() => Run(Woodland(), walk =>
+    {
+        walk.Stand.InspectAimed(Starter);
+        walk.Stand.InspectAimed(Rival);
+        Assert.That(walk.Frame().Inspection.Name, Is.EqualTo("Rack 1 · Tree 93"));
+        Assert.That(walk.Stand.Escape(walk.Display), Is.True);
+        Assert.That(walk.Frame().Inspection, Is.Null);
+        Assert.That(walk.Stand.Escape(walk.Display), Is.False);
+        return Task.CompletedTask;
+    });
+
+    [Test]
     public void InspectAnotherTrunkWithOnePress() => Run(Woodland(), walk =>
     {
         walk.Stand.InspectAimed(Rival);
-        Assert.That(walk.Frame().Inspection, Does.Contain("Tree 93"));
+        Assert.That(walk.Frame().Inspection.Name, Does.Contain("Tree 93"));
         walk.Stand.InspectAimed(Starter);
         var switched = walk.Frame();
-        Assert.That(switched.Inspection, Does.Contain("Tree 99"));
+        Assert.That(switched.Inspection.Name, Does.Contain("Tree 99"));
         Assert.That(switched.Step, Is.EqualTo(RackStep.FirstCrop));
         walk.Stand.InspectAimed(Starter);
         Assert.That(walk.Frame().Inspection, Is.Null);
@@ -761,7 +858,7 @@ public sealed class RackFirstWalkTests
             Assert.That(now.InspectNote, Does.Contain("strong Crop Tree"));
             Assert.That(walk.Ringed(RingKind.Focus), Is.EqualTo(new[] { Starter }), "the rings stay while the inspector explains them");
             now = await walk.Mark(Starter, "CropTree");
-            Assert.That(now.Inspection, Does.Contain("Crop Tree"), "the open readout shows the new mark");
+            Assert.That(RackInspection.Status(now.Inspection.Mark), Is.EqualTo("Crop Tree"), "the open readout shows the new mark");
             Assert.That((now.Step, now.Cue.Tree), Is.EqualTo((RackStep.FirstRival, "Tree 93")));
             Assert.That(walk.Ringed(RingKind.Focus), Is.EqualTo(new[] { Rival }));
 
