@@ -794,8 +794,9 @@ export function createView25dRenderer() {
       label.style.top = (top - y) + 'px';
       const dx = Math.max(left + 6, Math.min(x, left + width - 6)) - x;
       const dy = Math.max(top, Math.min(y, top + height)) - y;
-      pin.style.setProperty('--leader', Math.hypot(dx, dy) + 'px');
-      pin.style.setProperty('--angle', Math.atan2(dy, dx) + 'rad');
+      const line = pin.lastChild;
+      line.style.width = Math.hypot(dx, dy) + 'px';
+      line.style.transform = 'rotate(' + Math.atan2(dy, dx) + 'rad)';
     });
   }
 
@@ -811,20 +812,26 @@ export function createView25dRenderer() {
       if (!tree) continue;
       seen.add(mark.treeId);
       let pin = markCheckPins.get(mark.treeId);
+      if (pin && pin.classList.contains('checked-mark') !== Boolean(mark.checked)) {
+        pin.remove();
+        pin = null;
+      }
       if (!pin) {
         pin = document.createElement('span');
         pin.className = 'mark-check-pin';
         pin.setAttribute('aria-hidden', 'true');
         pin.append(document.createElement('span'));
+        if (mark.checked) {
+          pin.classList.add('checked-mark');
+          pin.append(document.createElement('i'));
+        }
         containerEl.append(pin);
         markCheckPins.set(mark.treeId, pin);
       }
       pin.dataset.mark = mark.mark;
       pin.dataset.treeId = mark.treeId;
       if (pin.firstChild.textContent !== mark.label) pin.firstChild.textContent = mark.label;
-      pin.classList.toggle('checked-mark', Boolean(mark.checked));
       if (!mark.checked) {
-        pin.hidden = false;
         placePointer(pin, tree); // Extend's single suggested tree
         continue;
       }

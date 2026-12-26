@@ -762,6 +762,8 @@ await withFreshServer(async ({ url }) => {
         }));
       }
       check(reviews.every(Boolean) && reviews[0] !== reviews[1] && reviews[0] === reviews[2], 'Stage 2 map Tab reviews marked trees with both filters off', reviews);
+      // Start the next card without a Crop Tree selected so the review does not complete immediately.
+      await select(await plainTree(0, false));
     }
     await next();
     await step('competitors');

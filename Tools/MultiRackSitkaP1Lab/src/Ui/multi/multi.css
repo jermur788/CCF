@@ -2941,8 +2941,8 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .mark-check-pin.checked-mark { border: 0; transform: none; z-index: auto; color: #ffe29a; }
 .checked-mark[data-mark="HabitatTree"] { color: #9af4ae; }
 .checked-mark[data-mark="PendingFell"] { color: #ffbb84; }
-.checked-mark::before, .checked-mark::after { content: ""; position: absolute; background: currentColor; box-shadow: 0 0 0 1px #10231f; }
-.checked-mark::before { width: var(--leader); height: 2px; top: -1px; transform-origin: left center; transform: rotate(var(--angle)); }
+.checked-mark > i, .checked-mark::after { content: ""; position: absolute; background: currentColor; box-shadow: 0 0 0 1px #10231f; }
+.checked-mark > i { height: 2px; left: 0; top: -1px; transform-origin: left center; }
 .checked-mark::after { width: 9px; height: 9px; left: -5px; top: -5px; border-radius: 50%; }
 .checked-mark[data-mark="HabitatTree"]::after { border-radius: 1px; transform: rotate(45deg); }
 .checked-mark[data-mark="PendingFell"]::after { border-radius: 0; }
