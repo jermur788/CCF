@@ -75,6 +75,10 @@ The coordinator parked four review notes.
 - N-4. The reference summary strip can cover a pin label.
 - N-6. Preserve the wording pin at `6ee0c1359` with a regular merge. Squashing loses the pinned commit.
 
+## Approved plan follow-up
+
+R-1 reproduced on `979cfe071` at 720p. The footer covered 10 px of row five on approved R1-93 with four marked neighbours and 8 px on R1-99 with five approved rivals (1 px after dismissing the Add result). The approved Fell chip now shares the compact layout with pending orders. The Add result keeps its font size with closer line spacing. The browser check measures both cases at both sizes, including dismissal. When all rivals are blocked, the note offers Edit plan alone (R-2). On an approved Fell it explains how to edit before marking as Crop (R-4). The keyboard focus note R-3 remains parked.
+
 ## Verification scope
 
-Linux Chromium with WebGL and a fresh local Release server. The reshuffle driver covers the full list and long Habitat badges, returned marks at three zooms and Overhead, Rack 2 choice and real draft changes. The mouse checks verify the next unmarked candidate in the first half and map focus after ticking a rival and after Add to Fell plan. Pacing covers the Snapshot and Stage 2. Evidence goes in the external playtest folder. The desktop receiver is simulated against the real bridge API. No real Unity player or Windows run. The independent review covered the previous head.
+Linux Chromium with WebGL and a fresh local Release server. The reshuffle driver covers the full list and long Habitat badges, returned marks at three zooms and Overhead, Rack 2 choice and real draft changes. The mouse checks verify the next unmarked candidate in the first half and map focus after ticking a rival and after Add to Fell plan. Pacing covers the Snapshot and Stage 2. Evidence goes in the external playtest folder. The desktop receiver is simulated against the real bridge API. No real Unity player or Windows run. The independent re-review covered `979cfe071`.

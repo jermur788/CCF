@@ -181,10 +181,32 @@ await withFreshServer(async ({ url, baseUrl }) => {
     for (let i = 0; i < 5; i++) await rival.first().click();
     await press('#add-button');
     await panelFit('five-added', { blocked: 5, result: true });
+    await click('#workplan-open');
+    await press('#approve');
+    await select('R1-99');
+    await panelFit('five-approved', { blocked: 5, result: true, gate: 'competitor-plan-locked' });
+    check(!/Tick a rival/i.test(await page.locator('#competitor-plan-locked').innerText()) &&
+      await page.locator('[data-edit-plan]').isEnabled(), 'with all rivals blocked, only Edit plan is offered');
     await click('[data-batch="dismiss"]');
+    await panelFit('five-approved-dismissed', { blocked: 5, gate: 'competitor-plan-locked' });
+    await click('#workplan-open');
+    await press('#edit-approved');
+    await select('R1-99');
     await panelFit('five-pending', { blocked: 5 });
     await select('R1-93');
     await panelFit('pending-with-neighbours', { blocked: 3, remove: true });
+    // Add a fourth marked neighbour and inspect the same tree after approval.
+    await select('R1-88');
+    await press('#add-reference');
+    await click('#workplan-open');
+    await press('#approve');
+    await select('R1-93');
+    await panelFit('approved-with-neighbours', { blocked: 4, gate: 'competitor-crop-gate' });
+    check(await page.locator('#insp-chip').innerText() === 'Approved Fell (A)' &&
+      /Edit plan/i.test(await page.locator('#competitor-crop-gate').innerText()), 'an approved Fell needs Edit plan before marking as Crop');
+    await click('#workplan-open');
+    await press('#edit-approved');
+    await select('R1-93');
     await press('#insp-remove');
     const rivals = await page.evaluate(() => store.state.view.pending.map(order => store.treeLabel(order.treeId)));
     for (const label of rivals) {

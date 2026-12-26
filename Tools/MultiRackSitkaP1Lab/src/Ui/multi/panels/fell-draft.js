@@ -105,14 +105,18 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
       if (report.topFive.length === 0) {
         parts.push(el('p', { class: 'comp-empty' }, 'No living competitor inside the ' + report.cutoffM + ' m cutoff.'));
       } else {
-        if (cropGate) parts.push(el('p', { id: 'competitor-crop-gate', class: 'note comp-gate-note', 'data-crop-gate': 'locked' },
-          report.targetPlannedForFell && !planLocked ? 'Mark as Crop to choose rivals.' : CROP_GATE_TEXT));
-        // Ticking also reopens the plan. The Work Plan link is in the fixed footer.
-        else if (planLocked) parts.push(el('p', { id: 'competitor-plan-locked', class: 'note comp-gate-note', 'data-plan-locked': 'approved' },
-          'Plan approved. Tick a rival or ', el('button', { type: 'button', class: 'link-button small-link', 'data-edit-plan': '', disabled: frozenNow,
-            'aria-label': 'Edit plan: return the approved Work Plan to draft, keeping every order and its saved choices' }, 'Edit plan'),
-          ' to return to draft. All orders stay.'));
-        else if (state.planReturnedToDraft && planHasWork()) parts.push(el('p', { id: 'competitor-plan-draft', class: 'note comp-gate-note', 'data-plan-locked': 'draft-again', role: 'status' },
+        if (cropGate) {
+          const note = !report.targetPlannedForFell ? CROP_GATE_TEXT : planLocked
+            ? 'Choose Edit plan in Work Plan, then mark as Crop to choose rivals.' : 'Mark as Crop to choose rivals.';
+          parts.push(el('p', { id: 'competitor-crop-gate', class: 'note comp-gate-note', 'data-crop-gate': 'locked' }, note));
+        } else if (planLocked) {
+          const canTick = report.topFive.some(n => !blockedReason(areaId, n.treeId));
+          parts.push(el('p', { id: 'competitor-plan-locked', class: 'note comp-gate-note', 'data-plan-locked': 'approved' },
+            canTick ? 'Plan approved. Tick a rival or ' : 'Approved. ',
+            el('button', { type: 'button', class: 'link-button small-link', 'data-edit-plan': '', disabled: frozenNow,
+              'aria-label': 'Edit plan: return the approved Work Plan to draft, keeping every order and its saved choices' }, 'Edit plan'),
+            canTick ? ' to return to draft. All orders stay.' : ' to return to draft.'));
+        } else if (state.planReturnedToDraft && planHasWork()) parts.push(el('p', { id: 'competitor-plan-draft', class: 'note comp-gate-note', 'data-plan-locked': 'draft-again', role: 'status' },
           'Back in draft. Approve again in ', el('button', { type: 'button', class: 'link-button small-link', 'data-open-plan': '' }, 'Work Plan'), '.'));
         parts.push(el('p', { class: 'comp-head', 'aria-hidden': 'true' }, el('span', null, ''), el('span', null, 'Tree · DBH · CI share'),
           el('span', null, 'Distance'), el('span', null, 'Crowding')));

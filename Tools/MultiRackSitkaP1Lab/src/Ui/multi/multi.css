@@ -2823,11 +2823,12 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .workspace.fullscreen #tree-panel .ref-title { gap: .1rem .35rem; }
 @media (min-width: 1024px) and (max-height: 820px) {
   .workspace.fullscreen #tree-panel .comp-row label { padding-block: 0; }
-  /* Reserve the close button's space on the top line only. The pending chip and species can then share a line. */
-  .workspace.fullscreen #tree-panel .ref-id:has(.s-PendingFell) { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .3rem; }
-  .workspace.fullscreen #tree-panel .ref-id:has(.s-PendingFell) .ref-title { display: contents; }
-  .workspace.fullscreen #tree-panel .ref-head:has(.s-PendingFell) { padding-right: 0; }
-  .workspace.fullscreen #tree-panel .ref-id:has(.s-PendingFell) .ref-top { width: 100%; padding-right: 2.4rem; }
+  .workspace.fullscreen #tree-panel .batch-head .alert-title { line-height: 1.15; }
+  /* Reserve the close button's space on the top line only. The Fell chip and species can then share a line. */
+  .workspace.fullscreen #tree-panel .ref-id:has(.s-PendingFell, .s-ApprovedFell) { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .3rem; }
+  .workspace.fullscreen #tree-panel .ref-id:has(.s-PendingFell, .s-ApprovedFell) .ref-title { display: contents; }
+  .workspace.fullscreen #tree-panel .ref-head:has(.s-PendingFell, .s-ApprovedFell) { padding-right: 0; }
+  .workspace.fullscreen #tree-panel .ref-id:has(.s-PendingFell, .s-ApprovedFell) .ref-top { width: 100%; padding-right: 2.4rem; }
   /* When the plan count is up, the empty draft count fits beside Add and Clear. */
   .workspace.fullscreen #tree-panel .add-dock:not(.showing-result):has(#add-foot-planned:not([hidden])) .add-form:not([hidden]) {
     display: flex; align-items: center; gap: .4rem;
