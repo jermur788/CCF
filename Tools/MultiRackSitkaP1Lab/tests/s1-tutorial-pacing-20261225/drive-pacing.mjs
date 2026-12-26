@@ -750,6 +750,19 @@ await withFreshServer(async ({ url }) => {
       return;
     }
     check(/Press\s+Tab\s+Tab\s+to step through your Crop Trees/.test(text), 'with Crop Trees, Stage 2 starts by stepping through them', text);
+    if (variant === 'many') {
+      await page.locator('#view25d-host').focus();
+      const reviews = [];
+      for (const key of ['Tab', 'Tab', 'Shift+Tab']) {
+        await page.keyboard.press(key);
+        await idle();
+        reviews.push(await page.evaluate(() => {
+          const s = store.state;
+          return !s.candidateFilter.crop && !s.candidateFilter.habitat && store.areaView(s.areaId).cropTreeIds.includes(store.selectedId()) && store.selectedId();
+        }));
+      }
+      check(reviews.every(Boolean) && reviews[0] !== reviews[1] && reviews[0] === reviews[2], 'Stage 2 map Tab reviews marked trees with both filters off', reviews);
+    }
     await next();
     await step('competitors');
     const first = (await view()).areas[0].cropTreeIds[0];

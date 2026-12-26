@@ -338,11 +338,7 @@ export function classifyFocus(path) {
   };
 }
 
-// Playtest fixes 2026-12-17: which focused field keeps Tab for itself. Text boxes, text areas, selects and editable text do,
-// so a player typing a tree number can Tab on as usual. A checkbox, radio button, slider or button-like input does not:
-// after a click on a competitor's tick box, focus comes back to that box when the panel redraws, and Tab must still step
-// through the trees instead of walking into the panel.
-//   field: { tag: lower-case local name of the field, type: its type attribute (inputs only), editable: isContentEditable }
+// Text fields keep Tab for typing. Other controls use the focus guards below.
 const NON_TEXT_INPUT_TYPES = Object.freeze(['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color', 'file', 'image']);
 export function keepsTabForTyping(field) {
   const f = field || {};
