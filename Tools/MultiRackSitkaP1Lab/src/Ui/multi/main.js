@@ -3488,7 +3488,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       clearCompetition();
     }
     dirtyPanes.delete('tree'); // drawn by the renderAll below, not once more when the pane opens
-    showPane('tree');
+    showPane('tree', { callerDraws: true });
     if (state.competitionTarget) {
       // The tree's own card is drawn at once: callers focus its heading straight away and must not find the previous tree there.
       renderTreeDetailsOnly();
@@ -3522,7 +3522,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (j.areaId !== state.areaId) commitFocusArea(j.areaId, true);
     state.selectedJuvenile = { areaId: j.areaId, juvenileId: j.juvenileId };
     mapRenderer.setSelection(createMapSelection('juvenile', j.areaId, j.juvenileId), { redraw: false });
-    showPane('tree');
+    showPane('tree', { callerDraws: true });
     renderAll();
     byId('pane-tree').scrollTop = 0;
     byId('pj-heading').focus();
@@ -3818,7 +3818,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       if (areaId !== state.areaId) { state.areaId = areaId; }
       state.plantDraft = { areaId, u: localU, v: localV, xM, zM };
       state.plantResult = null;
-      showPane('tree');
+      showPane('tree', { callerDraws: true });
       renderAll();
       byId('plant-heading').focus();
       announce('Planting preview in ' + areaName(areaId) + '. Choose Queue to Work Plan to add it.');
@@ -3830,7 +3830,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       if (areaId !== state.areaId) { state.areaId = areaId; }
       state.spotDraft = { areaId, u: localU, v: localV, xM, zM };
       state.spotResult = null;
-      showPane('tree');
+      showPane('tree', { callerDraws: true });
       renderAll();
       byId('spot-heading').focus();
       announce('Provisional Draft Spot Clear (~1 m², 0.564 m ring) in ' + areaName(areaId) + ' at X ' + fixed(xM, 2) + ' m, Z ' + fixed(zM, 2) + ' m (snap OFF; zero order queued).');

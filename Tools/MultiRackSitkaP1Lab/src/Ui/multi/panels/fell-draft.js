@@ -4,7 +4,7 @@ import { COMPETITOR_COLOURS } from '../map/contract.js';
 import { addAvailability, announce, applyCommandDelta, applyPayload, call, currentFence, fenceOfReply, lockCommands, matchesCurrentFence, mutationBudgetDetail, refreshMultiStandFrame, renderCommandGate, requireCompetitionDelta, showBudgetExceeded } from '../api.js';
 import { el, fixed, label, listIds, plural, setIconLabel } from '../dom.js';
 import { stemDispositionInfo } from './work-plan.js';
-import { drawLateData, isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, recordMarkUndo, referenceIn, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
+import { drawLateData, isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, recordMarkUndo, referenceIn, rootKey, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
   // ---- Competition and Fell draft -------------------------------------------------------------------------------------
 
   export function competitionTag() { return JSON.stringify([state.view ? currentFence() : null, state.competitionTarget]); }
@@ -37,10 +37,13 @@ import { drawLateData, isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHO
         if (!valid) {
           const undrawn = Boolean(hooks.cancelChooseTreeCoalesce?.());
           clearCompetition();
+          const key = rootKey();
           let drawn;
           if (isMultiLaneStand()) drawn = (await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Competition')).kind === 'ok';
           else {
             const full = await call('api/multi/view');
+            // A command or another tree has redrawn the page since: this view may be older than what is on it.
+            if (request + 1 !== state.competitionRequest || key !== rootKey() || state.busy || state.lock) return;
             drawn = full.kind === 'ok' && applyPayload(full.payload, false);
           }
           if (!drawn && undrawn) hooks.renderAll();

@@ -1967,7 +1967,8 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
       pendingPlantings().length + approvedPlantings().length + pendingSalvage().length + approvedSalvage().length;
   }
 
-  export function showPane(name) {
+  // options.callerDraws: the caller runs renderAll straight afterwards, so leaving Extend or a comparison needs no draw of its own.
+  export function showPane(name, options) {
     if (!PANES.includes(name)) return;
     // CCF-2D-FULLSCREEN R5: opening any inspector view (tree, Work Plan, Learn, …) expands a collapsed inspector.
     if (typeof hooks.expandInspector === 'function') hooks.expandInspector();
@@ -2000,7 +2001,7 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     if (name === 'details' && state.view && !state.structure && !state.structureLoading && !state.lock) {
       hooks.refreshStructure();
     }
-    if (hidesCompare || name !== previous && (name === 'extend' || previous === 'extend')) hooks.renderAll();
+    if (!options?.callerDraws && (hidesCompare || name !== previous && (name === 'extend' || previous === 'extend'))) hooks.renderAll();
     if (paneChangeListener) paneChangeListener(name);
   }
 

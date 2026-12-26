@@ -2,7 +2,7 @@
 import { announce, applyPayload, call, clearAlert, currentFence, refreshMultiStandFrame, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
 import { el, fixed, lightIndexText, pair, plural, svg, table } from '../dom.js';
 import { showPane } from '../panels/work-plan.js';
-import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, rootKey, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, speciesLabel, state, treeLabel } from '../store.js';
+import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, rootKey, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, speciesLabel, state, treeLabel, whenIdle } from '../store.js';
   // ---- Task-focused Lenses (strictly separate from active tools; Option B) & Interactive modes ------------------------
 
   // Switching lenses changes presentation/overlay defaults and available tools ONLY:
@@ -53,7 +53,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     state.cellLoading = false;
     if (mode !== 'plant') state.plantDraft = null;
     if (mode !== 'spot') state.spotDraft = null;
-    showPane('tree');
+    showPane('tree', { callerDraws: true });
     byId('pane-tree').scrollTop = 0;
     hooks.renderAll();
     if (moveFocus) {
@@ -93,7 +93,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     if (!cell) {
       state.cellDetail = { areaId, missing: true };
       state.cellLoading = false;
-      showPane('tree');
+      showPane('tree', { callerDraws: true });
       hooks.renderAll();
       byId('cell-heading').focus();
       announce('No modelled 2.5 m cell at that point; nothing is estimated.');
@@ -104,35 +104,40 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     state.cellLoading = true;
     renderCellInspector();
     const outcome = await call('api/multi/cell', { fence: currentFence(), areaId, column: cell.column, row: cell.row });
-    if (pick !== state.cellPick || state.mapMode !== 'cell') return;
+    while (state.busy) await whenIdle(); // never change the page under a command that is still running
+    if (pick !== state.cellPick || state.mapMode !== 'cell') return; // replaced, or retired by a new year or woodland (api.js publishPayload)
     state.cellLoading = false;
+    const moved = key !== rootKey(); // only the plan can have moved: anything else retires the reading
     if (outcome.kind === 'ok') {
-      clearAlert();
       state.cellDetail = outcome.payload.cell;
-      if (key !== rootKey()) {
-        // A command changed the plan while this read-only reply was on its way: keep the reading, not its older woodland.
-        hooks.renderAll();
-      } else if (isMultiLaneStand()) {
-        const cv = outcome.payload.view;
-        const fenceMoved = cv && JSON.stringify(currentFence()) !== JSON.stringify({
-          sessionId: cv.sessionId, source: cv.source, planStateRevision: cv.planStateRevision,
-        });
-        if (fenceMoved) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Inspect cell');
-        else hooks.renderAll();
-      } else {
-        applyPayload(outcome.payload, false);
-      }
+      // Orders and marks do not change the ground, so the reading still holds. The older woodland that came with it does not.
+      if (!moved) clearAlert();
+      if (moved || isMultiLaneStand()) hooks.renderAll();
+      else applyPayload(outcome.payload, false);
       byId('cell-heading').focus();
       const d = outcome.payload.cell;
       announce('Inspected cell (' + d.column + ', ' + d.row + ') in ' + areaName(d.areaId) + ': light ' + lightIndexText(d.lightIndex) +
         ', cohorts ' + d.cohorts.length + '. Read-only; draft Fell ticks unchanged.');
-    } else if (outcome.kind === 'refused') {
+      return;
+    }
+    // A failure of an older request says nothing about the woodland on screen, and a lock already has its own alert.
+    if (moved || (state.lock && outcome.kind !== 'locked')) {
       state.cellDetail = null;
-      if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Inspect cell');
-      else applyPayload(outcome.payload, false);
+      hooks.renderAll();
+      return;
+    }
+    if (outcome.kind === 'refused') {
+      state.cellDetail = null;
+      if (isMultiLaneStand()) {
+        const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Inspect cell');
+        if (frame.kind === 'superseded') return; // a newer read or command has drawn the page since
+      } else applyPayload(outcome.payload, false);
       if (state.lock) showLockAlert('Refused: Inspect cell.');
       else showRefusal('Inspect cell', outcome.payload.refusal);
-    } else if (outcome.kind === 'budget') {
+      return;
+    }
+    renderCellInspector(); // no longer "Reading"
+    if (outcome.kind === 'budget') {
       showBudgetExceeded('Inspect cell', outcome.budget);
     } else if (outcome.kind === 'guard') {
       showGuardRefusal('Inspect cell', outcome.status, outcome.error);
