@@ -2,7 +2,7 @@
 import { announce, applyPayload, call, clearAlert, currentFence, refreshMultiStandFrame, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
 import { el, fixed, lightIndexText, pair, plural, svg, table } from '../dom.js';
 import { showPane } from '../panels/work-plan.js';
-import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, rootKey, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, speciesLabel, state, treeLabel, whenIdle } from '../store.js';
+import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, rootKey, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, rackText, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, speciesLabel, state, treeLabel, whenIdle } from '../store.js';
   // ---- Task-focused Lenses (strictly separate from active tools; Option B) & Interactive modes ------------------------
 
   // Switching lenses changes presentation/overlay defaults and available tools ONLY:
@@ -128,12 +128,26 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     }
     if (outcome.kind === 'refused') {
       state.cellDetail = null;
+      renderCellInspector(); // repaint cleared cell panel before waiting for recovery
+      let refreshed = true;
       if (isMultiLaneStand()) {
-        const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Inspect cell');
+        const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Inspect cell', { silentBudget: true });
         if (frame.kind === 'superseded') return; // a newer read or command has drawn the page since
-      } else applyPayload(outcome.payload, false);
+        refreshed = frame.kind === 'ok';
+      } else {
+        refreshed = applyPayload(outcome.payload, false);
+      }
       if (state.lock) showLockAlert('Refused: Inspect cell.');
-      else showRefusal('Inspect cell', outcome.payload.refusal);
+      else if (refreshed) showRefusal('Inspect cell', outcome.payload.refusal);
+      else {
+        const refusal = outcome.payload.refusal;
+        showAlert([
+          el('p', { class: 'alert-title' }, 'Refused: Inspect cell'),
+          el('p', { 'data-refusal-code': refusal.code }, rackText(refusal.message)),
+          el('p', null, 'Could not refresh the current woodland view; re-read before trying again.'),
+          rereadButton(),
+        ]);
+      }
       return;
     }
     renderCellInspector(); // no longer "Reading"
