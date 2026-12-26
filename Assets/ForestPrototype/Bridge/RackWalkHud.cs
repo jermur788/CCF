@@ -246,7 +246,7 @@ internal sealed class RackWalkHud : IRackHudView
         state = s;
         bool frame = s.Hud == FootHud.FieldFrame;
         bool minimal = s.Hud == FootHud.MinimalSight;
-        Visible(top, frame || !s.Marking);
+        Visible(top, frame || !s.Marking || s.Previewing);
         Visible(bottom, frame && !s.Raised);
         Visible(sight, !frame && !s.Raised && s.Name != null);
         Visible(sightTool, minimal && !s.Raised && s.Marking);
@@ -256,10 +256,12 @@ internal sealed class RackWalkHud : IRackHudView
         sightTool.text = "C   Crop     H   Habitat     X   Fell" + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray));
         sightKeys.text = (s.Marking ? "Left   Spray    Right   Clear    U / Backspace   Undo    ·    " : "") +
             (s.Lens is RackLens seen ? $"L   Lens: {RackLenses.Name(seen)}    " : "") +
+            (s.PreviewKey == null ? "" : s.PreviewKey + "    ") +
             "Left on a Crop Tree   Competitors    E   Inspect    T   Tablet    Tab   Cursor    R   HUD    Esc   " +
             (s.Competitors != null ? "Close list" : RackCoach.ReturnLabel);
         rack.text = $"Rack {s.Occupied + 1}";
-        objective.text = ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready);
+        objective.text = s.Previewing ? "Canopy gap preview   ·   Q to restore trees   ·   No growth or light forecast" :
+            ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready);
         Competitors(s);
         draft.text = s.Marking ? $"DRAFT WORK PLAN     Crop {s.Draft.Crop}    Habitat {s.Draft.Habitat}    Fell {s.Draft.Fell}" :
             s.ReadOnlyReason ?? "E   Inspect   ·   T   Tablet";
@@ -283,7 +285,9 @@ internal sealed class RackWalkHud : IRackHudView
             "PendingFell" => "X stow · Left spray", _ => "C / H / X equip or stow"
         };
         controls.text = (offer ? spray + " · Right clear\n" : "") +
-            (s.Lens is RackLens lens ? $"L Lens: {RackLenses.Name(lens)}\n" : "") +
+            (s.Lens is RackLens lens ? $"L Lens: {RackLenses.Name(lens)}" : "") +
+            (s.PreviewKey == null ? "" : (s.Lens.HasValue ? " · " : "") + s.PreviewKey) +
+            (s.Lens.HasValue || s.PreviewKey != null ? "\n" : "") +
             "Left on a Crop Tree: its competitors\n" +
             (s.Free ? "Tab Resume look" : "Tab Free cursor") + " · E Inspect · T Tablet · R HUD\nEsc " +
             (s.Competitors != null ? "Close the list" : RackCoach.ReturnLabel);

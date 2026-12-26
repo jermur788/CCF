@@ -663,6 +663,53 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
+    public void PreviewFollowsOnlyConfirmedFellsAndRestoresEveryRenderer()
+    {
+        var bridge = Woodland();
+        Run(bridge, async walk =>
+        {
+            Renderer[] Model(string id) => Object.FindObjectsByType<WoodlandSpruce>(FindObjectsInactive.Include)
+                .Single(t => t.transform.parent && t.transform.parent.name == "Rack stem" &&
+                    new Vector2(t.transform.position.x, t.transform.position.z) == Places[id]).GetComponentsInChildren<Renderer>(true);
+            var rival = Model(Rival);
+            var other = Model(Second);
+            Assert.That(rival, Is.Not.Empty);
+            walk.Stand.TogglePreview(walk.Display);
+            Assert.That(walk.Frame().PreviewKey, Is.Null);
+            await walk.Mark(Rival, "PendingFell");
+            Assert.That(walk.Frame().PreviewKey, Does.Contain("off"));
+            var original = rival.Select(r => (r.enabled, r.forceRenderingOff, r.shadowCastingMode)).ToArray();
+            int sent = bridge.Proposals.Count;
+            walk.Stand.TogglePreview(walk.Display);
+            Assert.That(walk.Frame().PreviewKey, Does.Contain("on"));
+            Assert.That(rival.All(r => r.forceRenderingOff), Is.True);
+            Assert.That(other.Any(r => r.forceRenderingOff), Is.False);
+            Assert.That(walk.Ringed(RingKind.Pending, rank: 1), Does.Contain(Rival));
+            Assert.That(bridge.Proposals.Count, Is.EqualTo(sent));
+            await walk.Mark(Second, "PendingFell");
+            Assert.That(other.All(r => r.forceRenderingOff), Is.True);
+            await walk.Mark(Rival, "");
+            Assert.That(rival.Select(r => (r.enabled, r.forceRenderingOff, r.shadowCastingMode)), Is.EqualTo(original));
+            Assert.That(walk.Stand.Previewing, Is.True);
+            walk.Stand.TogglePreview(walk.Display);
+            Assert.That(other.Any(r => r.forceRenderingOff), Is.False);
+            walk.Display.Toggle();
+            walk.Stand.TogglePreview(walk.Display);
+            Assert.That(walk.Stand.Previewing, Is.False);
+            walk.Display.Toggle();
+            walk.Stand.TogglePreview(walk.Display);
+            bridge.Apply(Second, "ClearMark");
+            bridge.Apply("q2", "PendingFell");
+            await walk.Mark("P", "CropTree"); // the stale revision forces a snapshot refresh
+            Assert.That(walk.Stand.Previewing, Is.True);
+            Assert.That(Model("q2").All(r => r.forceRenderingOff), Is.True);
+            await walk.Mark("q2", "");
+            Assert.That(walk.Stand.Previewing, Is.False);
+            Assert.That(other.Any(r => r.forceRenderingOff), Is.False);
+        });
+    }
+
+    [Test]
     public void InspectAnotherTrunkWithOnePress() => Run(Woodland(), walk =>
     {
         walk.Stand.InspectAimed(Rival);

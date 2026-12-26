@@ -78,7 +78,11 @@ public sealed partial class StandaloneSessionMenu
         root.style.display = DisplayStyle.Flex;
         root.style.backgroundColor = active ? new StyleColor(Color.clear) : new StyleColor(StyleKeyword.Null);
         root.Q<ScrollView>(className: "session-scroll").style.display = active ? DisplayStyle.None : DisplayStyle.Flex;
-        if (!active) rackStand?.SuspendInput();
+        if (!active)
+        {
+            rackStand?.SuspendInput();
+            rackStand?.EndPreview();
+        }
         if (active && rackHud != null && freePointer) player.enabled = false;
         rackHud?.Show(active);
     }
@@ -162,6 +166,7 @@ public sealed partial class StandaloneSessionMenu
         player.enabled = false;
         UnityEngine.Cursor.lockState = CursorLockMode.None;
         UnityEngine.Cursor.visible = true;
+        rackStand?.EndPreview();
         // Leave time for native shutdown within the launcher deadline.
         if (windowClose && Time.realtimeSinceStartup - quitStarted > 1.45f)
         {
@@ -220,6 +225,7 @@ public sealed partial class StandaloneSessionMenu
             rows.Add(new[] { "C / H / X", "Equip Crop (blue), Habitat (white) or Fell (orange). Press the same key to stow." });
             rows.Add(new[] { "Left-click", "Spray the selected colour on a trunk within 4 m, also with the Tree Inspector open." });
             rows.Add(new[] { "L", "Lens: ring the Woodland Map's Crop Candidates, then its Habitat Candidates, then none. Marks and competitors stay." });
+            rows.Add(new[] { "Q", "Preview the canopy gap above orange Fell marks. Q restores the trees. This shows no future growth or light levels." });
             rows.Add(new[] { "Right-click", "Clear the aimed mark; a Crop Tree too, before giving it another. Backspace or U undoes the last confirmed change." });
             rows.Add(new[] { "Draft", "Confirmed marks go to the Woodland Map. Habitat marks are session-only and disappear on reload." });
         }

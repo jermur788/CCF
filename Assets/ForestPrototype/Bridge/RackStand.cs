@@ -33,6 +33,47 @@ internal sealed class RackStand
     // 1.5–2 m, and the crown's higher branches stay out of the way.
     const float AimedBranchHeight = 2.5f;
     readonly RackPaintMarks marks = new();
+    // Only the renderers this preview hid. Paint lives beside the model and keeps showing.
+    // Leaving the GameObjects active preserves collision, aim, LOD selection and the mark itself.
+    readonly Dictionary<Stem, List<Renderer>> hidden = new();
+    public bool Previewing { get; private set; }
+
+    public void TogglePreview(RackDisplay display)
+    {
+        if (Previewing) { EndPreview(); return; }
+        if (!session.CanMark || display.Raised || release.Listed != null) return;
+        foreach (var stem in byId.Values)
+            if (stem.mark == "PendingFell") HideModel(stem);
+        Previewing = hidden.Count > 0;
+    }
+
+    void HideModel(Stem stem)
+    {
+        if (!stem.living || stem.buffer || hidden.ContainsKey(stem)) return;
+        var parts = new List<Renderer>();
+        foreach (var part in stem.root.GetComponentsInChildren<Renderer>(true))
+        {
+            if (part.forceRenderingOff || stem.paint && part.transform.IsChildOf(stem.paint.transform)) continue;
+            // URP skips both colour and shadow passes, including for currently inactive LODs.
+            part.forceRenderingOff = true;
+            parts.Add(part);
+        }
+        hidden.Add(stem, parts);
+    }
+
+    static void RestoreModel(List<Renderer> parts)
+    {
+        foreach (var part in parts)
+            if (part) part.forceRenderingOff = false;
+    }
+
+    public void EndPreview()
+    {
+        foreach (var parts in hidden.Values) RestoreModel(parts);
+        hidden.Clear();
+        Previewing = false;
+    }
+
     // Paint leaving the nozzle in the player's hand: a count and where it lands.
     int strokes;
     Vector3 aimed;
@@ -595,6 +636,12 @@ internal sealed class RackStand
 
     void Paint(Stem stem, string mark)
     {
+        // The same path handles initial planting, a confirmed spray, undo and a refreshed snapshot.
+        if (Previewing)
+        {
+            if (mark == "PendingFell") HideModel(stem);
+            else if (hidden.Remove(stem, out var parts)) RestoreModel(parts);
+        }
         if (stem.paint) marks.Remove(stem.paint);
         stem.paint = mark == "" ? null : marks.Apply(stem.root, stem.height, stem.dbh, mark, art.BarkMaterial);
     }
@@ -767,6 +814,7 @@ internal sealed class RackStand
         if (!RackCompetitors.Inspects(tree.mark, session.Intended(id, tree.mark), tree.buffer)) return false;
         // The list lies where the Tree Inspector does.
         inspection = null;
+        EndPreview();
         release.ClickList(id, session.CanMark);
         return true;
     }
@@ -958,6 +1006,11 @@ internal sealed class RackStand
         {
             target = Sighted(MarkingReach, out aimed);
         }
+        // A refresh may remove the last old mark before it supplies the new ones.
+        // End only after the whole batch has been applied.
+        if (Previewing && (hidden.Count == 0 || !session.CanMark || display.Raised)) EndPreview();
+        if (Application.isFocused && !menu && !display.Raised && keys?.qKey.wasPressedThisFrame == true)
+            TogglePreview(display);
         bool inspect = keys?.eKey.wasPressedThisFrame == true;
         if (locked && Application.isFocused && !menu && inspect) InspectAimed(target?.id);
         if (RackGestures.CanSpray(Application.isFocused, locked, lockedLastFrame, menu || inspect, display.Raised) &&
@@ -1023,6 +1076,7 @@ internal sealed class RackStand
             card, badges, report == null ? null : suggested,
             session.CanMark && !RackLenses.Locked(step) ? lens : null,
             Cue(firstReport?.Spotlight, display.Raised || release.Listed != null),
-            inspection == null || firstReport == null ? null : RackCoach.InspectNote(firstReport, inspection.id, inspection.defect, inspection.quality, inspection.vigour)));
+            inspection == null || firstReport == null ? null : RackCoach.InspectNote(firstReport, inspection.id, inspection.defect, inspection.quality, inspection.vigour),
+            Previewing));
     }
 }

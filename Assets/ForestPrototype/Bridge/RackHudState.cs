@@ -248,6 +248,10 @@ internal readonly struct RackHudState
     public readonly RackCue Cue;
     // What the guide says about the inspected tree, or null.
     public readonly string InspectNote;
+    public readonly bool Previewing;
+    public string PreviewKey => Marking && Draft.Fell > 0 && !Raised && Competitors == null
+        ? Previewing ? "Q Gap preview: on" : "Q Gap preview: off"
+        : null;
 
     public RackHudState(int occupied, int available, int rackCount, bool marking, bool teaching, bool complete,
         bool free, bool inReach, bool sending, string name, string species, string details, string form,
@@ -259,11 +263,12 @@ internal readonly struct RackHudState
         System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Generic.IReadOnlyList<string>> rivals = null,
         CompetitorCard competitors = null, System.Collections.Generic.IReadOnlyList<RankBadge> badges = null,
         System.Collections.Generic.IReadOnlyList<string> suggested = null, RackLens? lens = null, RackCue cue = default,
-        string inspectNote = null)
+        string inspectNote = null, bool previewing = false)
     {
         Lens = lens;
         Cue = cue;
         InspectNote = inspectNote;
+        Previewing = previewing;
         Competitors = competitors;
         Badges = badges;
         Suggested = suggested;
