@@ -122,9 +122,12 @@
     flex-direction: row; justify-content: space-around; align-items: center; height: 36px; flex-shrink: 0;
     background-color: #10231f; border-top-width: 1px; border-top-color: #2f5750;
 }
-.tablet-key-entry { flex-direction: row; align-items: center; }
-.tablet-key-icon { width: 22px; height: 22px; margin-right: 5px; }
-.tablet-key-text { font-size: 14px; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
+/* Landscape, six entries share the 422-unit map column, so they are a little smaller than the mockup's four. */
+.tablet-key-entry { flex-direction: row; align-items: center; flex-shrink: 0; }
+.tablet-key-icon { width: 17px; height: 17px; margin-right: 4px; flex-shrink: 0; }
+.tablet-key-text { font-size: 12.5px; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
+.portrait .tablet-key-icon { width: 22px; height: 22px; margin-right: 5px; }
+.portrait .tablet-key-text { font-size: 14px; }
 .tablet-distance {
     position: absolute; width: 46px; height: 21px; padding: 0; border-radius: 5.5px; background-color: rgba(8, 23, 18, 0.93);
     font-size: 13.3px; color: #eef3e6; -unity-text-align: middle-center; -unity-font-definition: resource("TabletFonts/Figtree-Bold");
@@ -180,8 +183,8 @@
 .tablet-row-figure { width: 58px; font-size: 14px; color: #c9d6c9; -unity-text-align: middle-right; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
 .tablet-row-distance { width: 50px; }
 .tablet-symbols, .inspection-symbols { flex-direction: row; flex-wrap: wrap; margin-top: 7px; }
-.symbol-entry { flex-direction: row; align-items: center; margin: 0 14px 3px 0; }
-.symbol-icon { width: 12.5px; height: 15.6px; margin-right: 4px; }
+.symbol-entry { flex-direction: row; align-items: center; margin: 0 10px 3px 0; flex-shrink: 0; }
+.symbol-icon { width: 11px; height: 15.6px; margin-right: 3px; flex-shrink: 0; }
 .symbol-text { font-size: 12.5px; color: #c9d6c9; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
 .tablet-footer {
     flex-direction: row; justify-content: space-between; align-items: center; height: 34px; padding: 0 16px; flex-shrink: 0;
@@ -343,10 +346,16 @@
     background-color: #254f43; color: #eef3e6; font-size: 14px; -unity-font-definition: resource("TabletFonts/Figtree-Bold");
 }
 .rack-hud .inspector .inspection-close:hover { background-color: #2f5f50; }
+/* With the guide's note as well, every part tightens so the panel still ends above the bottom band. */
+.rack-hud .field-notes.inspector.with-coaching { top: 60px; padding-top: 14px; padding-bottom: 10px; }
 .with-coaching .inspection-portrait { width: 60px; height: 74px; }
-.with-coaching .inspection-name { font-size: 29px; }
-.with-coaching .inspection-row { height: 34px; margin-top: 3px; }
-.with-coaching .inspection-stats, .with-coaching .inspection-form, .with-coaching .inspection-competitors { margin-top: 6px; }
-.with-coaching .inspect-note { margin-top: 7px; }
+.with-coaching .inspection-name { font-size: 27px; }
+.with-coaching .inspection-stat { padding-top: 3px; padding-bottom: 3px; }
+.with-coaching .inspection-figure { font-size: 24px; }
+.with-coaching .inspection-row { height: 31px; margin-top: 2px; }
+.with-coaching .inspection-stats, .with-coaching .inspection-form, .with-coaching .inspection-competitors { margin-top: 5px; }
+.with-coaching .inspection-symbols { margin-top: 4px; }
+.with-coaching .inspect-note { font-size: 14px; margin-top: 6px; }
+.with-coaching .inspection-actions { margin-top: 7px; }
 .inspecting .field-notice { left: 28px; max-width: 570px; }
 .inspecting .sight-tool { left: 28px; }
