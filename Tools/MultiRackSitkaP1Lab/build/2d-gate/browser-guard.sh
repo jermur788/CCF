@@ -48,8 +48,19 @@ USAGE
 say() { echo "browser-guard: $*" >&2; }
 stop() { local code="$1"; shift; cleanup; say "STOP: $*"; exit "$code"; }
 usage_error() { usage >&2; stop 64 "$*"; }
+
+# A signal is only noted when it arrives, and acted on at the next safe point. Acting at once could interrupt `read` half
+# way, with its temporary settings still active, and the cleanup would then misread the process list.
+signal=""
+act_on_signal() {
+  case "$signal" in
+    HUP) stop 129 "received HUP" ;;
+    INT) stop 130 "received INT" ;;
+    TERM) stop 143 "received TERM" ;;
+  esac
+}
 # While Bash waits for a foreground program it can drop an INT that was sent to the guard alone. `wait` does not.
-pause() { sleep "$1" >/dev/null 2>&1 & wait "$!" || true; }
+pause() { sleep "$1" >/dev/null 2>&1 & wait "$!" || true; act_on_signal; }
 
 # ---- Process tracking --------------------------------------------------------------------------------------------------
 # Two sets of processes are tracked: "run" (the command) and "probe" (the renderer checks). Everything in a set inherits
@@ -115,7 +126,7 @@ scan() {
 # Stops a whole set: TERM first, KILL after <grace> seconds. Scans again after every round, so processes created
 # meanwhile are caught too. One scan can miss a process that is just being created, so three in a row must find nothing.
 stop_set() {
-  local name="$1" grace="$2" quiet=0 began=$SECONDS waited pid signal
+  local name="$1" grace="$2" quiet=0 began=$SECONDS waited pid send
   local -n members="$1_known"
   local -A told=()
   [[ -n "${started[$name]:-}" ]] || return 0
@@ -133,11 +144,11 @@ stop_set() {
       break
     fi
     for pid in "${!members[@]}"; do
-      if ((waited >= grace)); then signal=KILL; else signal=TERM; fi
-      [[ "$signal" == KILL || "${told[$pid]:-}" != "${members[$pid]}" ]] || continue
+      if ((waited >= grace)); then send=KILL; else send=TERM; fi
+      [[ "$send" == KILL || "${told[$pid]:-}" != "${members[$pid]}" ]] || continue
       # Check the start time again just before the signal, in case the PID now belongs to something else.
       read_stat "$pid" && [[ "$st_start" == "${members[$pid]}" ]] || continue
-      kill -s "$signal" "$pid" 2>/dev/null || true
+      kill -s "$send" "$pid" 2>/dev/null || true
       told[$pid]="$st_start"
     done
     pause 0.1
@@ -147,6 +158,7 @@ stop_set() {
 
 cleanup() {
   trap '' HUP INT TERM
+  signal=""
   stop_set run "$KILL_AFTER"
   stop_set probe 2
   if [[ -n "$work" ]]; then rm -rf -- "$work"; work=""; fi
@@ -238,6 +250,7 @@ inspect() {
     first=("${command_line[@]}")
     readlink -n -- "/proc/$pid/exe" >"$work/program" 2>/dev/null &
     wait "$!" || true
+    act_on_signal
     exe="$(<"$work/program")"
     read_list process_env "/proc/$pid/environ"
     read_list command_line "/proc/$pid/cmdline"
@@ -298,6 +311,7 @@ advance_checks() {
   if [[ -n "$probe_job" ]]; then
     ! kill -0 "$probe_job" 2>/dev/null || return 0
     wait "$probe_job" || rc=$?
+    act_on_signal
     probe_job=""
     stop_set probe 2
     case "$rc" in
@@ -336,9 +350,9 @@ export CCF_ANGLE="${CCF_ANGLE:-${VIEW25D_ANGLE:-gl}}"
 export NODE_OPTIONS="${NODE_OPTIONS---no-warnings}"
 
 trap cleanup EXIT
-trap 'stop 129 "received HUP"' HUP
-trap 'stop 130 "received INT"' INT
-trap 'stop 143 "received TERM"' TERM
+trap 'signal=HUP' HUP
+trap 'signal=INT' INT
+trap 'signal=TERM' TERM
 
 # ---- 1. Can this host render in hardware? ------------------------------------------------------------------------------
 here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -358,7 +372,9 @@ type -P -- "$browser" >/dev/null || stop 3 "browser not found: $browser (set CHR
 work="$(mktemp -d -- "${TMPDIR:-/tmp}/ccf-browser-guard.XXXXXXXX")"
 rc=0
 start_probe host "$browser" "$work/profile-host"
+while kill -0 "$probe_job" 2>/dev/null; do pause 0.1; done
 wait "$probe_job" || rc=$?
+act_on_signal
 probe_job=""
 stop_set probe 2
 
@@ -385,6 +401,7 @@ while kill -0 "$run_job" 2>/dev/null; do
   pause 0.25
 done
 wait "$run_job" || rc=$?
+act_on_signal
 run_job=""
 elapsed=$((SECONDS - began))
 
