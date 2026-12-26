@@ -118,16 +118,16 @@
 .tablet-tools-pill > .tablet-zoom { width: 14px; margin-right: 6px; font-size: 16px; -unity-text-align: middle-center; }
 .tablet-north > .tablet-pill-text { margin-right: 5px; }
 .tablet-north-arrow { width: 10px; height: 10px; }
+/* The mockup's four entries fit one row. With Active half and Suggested as well, the landscape map column
+   is too narrow for six, so the strip wraps to a second row rather than squeezing the words together. */
 .tablet-key {
-    flex-direction: row; justify-content: space-around; align-items: center; height: 36px; flex-shrink: 0;
+    flex-direction: row; flex-wrap: wrap; justify-content: space-around; align-items: center; min-height: 36px; padding: 3px 6px; flex-shrink: 0;
     background-color: #10231f; border-top-width: 1px; border-top-color: #2f5750;
 }
-/* Landscape, six entries share the 422-unit map column, so they are a little smaller than the mockup's four. */
-.tablet-key-entry { flex-direction: row; align-items: center; flex-shrink: 0; }
-.tablet-key-icon { width: 17px; height: 17px; margin-right: 4px; flex-shrink: 0; }
-.tablet-key-text { font-size: 12.5px; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
-.portrait .tablet-key-icon { width: 22px; height: 22px; margin-right: 5px; }
-.portrait .tablet-key-text { font-size: 14px; }
+.tablet-key-entry { flex-direction: row; align-items: center; flex-shrink: 0; margin: 1px 7px; }
+.tablet-key-icon { width: 20px; height: 20px; margin-right: 5px; flex-shrink: 0; }
+.tablet-key-text { font-size: 14px; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
+.portrait .tablet-key-entry { margin: 1px 4px; }
 .tablet-distance {
     position: absolute; width: 46px; height: 21px; padding: 0; border-radius: 5.5px; background-color: rgba(8, 23, 18, 0.93);
     font-size: 13.3px; color: #eef3e6; -unity-text-align: middle-center; -unity-font-definition: resource("TabletFonts/Figtree-Bold");
@@ -357,5 +357,10 @@
 .with-coaching .inspection-symbols { margin-top: 4px; }
 .with-coaching .inspect-note { font-size: 14px; margin-top: 6px; }
 .with-coaching .inspection-actions { margin-top: 7px; }
+.with-coaching .inspection-form-text, .with-coaching .inspection-form-strong { font-size: 16px; }
+/* At 720p small text sets a little wider, so the coached panel gives up a few more units. */
+.compact .with-coaching .inspection-portrait { width: 52px; height: 64px; }
+.compact .with-coaching .inspection-name { font-size: 25px; }
+.compact .with-coaching .inspection-row { height: 29px; }
 .inspecting .field-notice { left: 28px; max-width: 570px; }
 .inspecting .sight-tool { left: 28px; }
