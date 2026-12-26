@@ -54,7 +54,11 @@ Local feature branch from `837a67863`. Publication and integration are with the 
 
 The 40 × 40 m recipe requests 1,800 stems/ha (2.36 m equivalent square spacing). The actual view has 246 stems, 123 per rack, 1,537.5/ha overall, with 1.98 m mean nearest-neighbour distance. The starter intentionally clears the 4 m extraction rack at X 18–22 m. See `Year0RackClearance.cs`.
 
-The live Sitka forms used mean crown radius 1.730259 m. In a disposable browser probe, each source form radius times the horizontal scale of the actual crown matrix matched the engine radius within 0.00000014 m across all 246 trees. R1-93 drew at 2.247451 m and R1-99 at 2.036438 m. Offline sampling at 2.5 cm intervals gave 88.48% cover for solid circular crown envelopes over the whole plot and 97.66% outside the extraction rack. A 5 cm grid agreed within 0.01 percentage points.
+The live Sitka forms used mean crown radius 1.730259 m. In a disposable browser probe, each source form radius times the horizontal scale of the actual crown matrix matched the engine radius within 0.00000014 m across all 246 trees. The nominal radii were 2.247451 m for R1-93 and 2.036438 m for R1-99.
+
+The asset packer (`pack-sitka-forms.py`) deliberately multiplies the mean source half-width by 3.42/3.152 for calibration. Measured from the crown mesh bounds along local X and Z before rotation, the scaled half-widths average 92.16% of nominal, or 1.594671 m overall, 2.071335 m for R1-93 and 1.876857 m for R1-99.
+
+Offline sampling at 2.5 cm intervals gave 88.48% cover for solid circular crown envelopes over the whole plot and 97.66% outside the extraction rack. A 5 cm grid agreed within 0.01 percentage points.
 
 The open middle strip follows the layout. Among stems, crown envelopes overlap heavily. Irregular branching and gaps in the foliage let more ground show than solid discs would. These figures describe simulated envelopes, not measured leaf cover. No clear radius bug was found, so crown scale is unchanged.
 
