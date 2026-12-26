@@ -58,20 +58,20 @@ public sealed class RackUndergrowthTests
     }
 
     [TestCase("Wolf", true, "SitkaDefects/SitkaCoarseWolf")]
-    [TestCase("Forked", true, "SitkaDefects/SitkaLowFork")]
-    [TestCase("ForkedB", true, "SitkaDefects/SitkaLowFork")]
+    [TestCase("Forked", true, "SitkaB11/SitkaForked")]
+    [TestCase("ForkedB", true, "SitkaB11/SitkaForkedB")]
     [TestCase("CropReleased", true, "SitkaB11/SitkaCropReleased")]
     [TestCase("Wolf", false, "SitkaB11/SitkaWolf")]
     [TestCase("Forked", false, "SitkaB11/SitkaForked")]
     [TestCase("ForkedB", false, "SitkaB11/SitkaForkedB")]
-    public void OnlyAnEngineAssessmentShowsADefectModel(string form, bool fromEngine, string expected)
+    public void TheEngineKeepsBothSpruceForksAndTheCoarseModel(string form, bool fromEngine, string expected)
     {
         Assert.That(RackSitkaForms.Model(form, fromEngine), Is.EqualTo(expected));
         Assert.That(Resources.Load<GameObject>(expected).GetComponent<WoodlandSpruce>().parts, Has.Length.EqualTo(2));
     }
 
     [TestCase("R2-13", "Wolf", true, false, "CoarseWolf")]
-    [TestCase("R2-13", "ForkedB", false, true, "LowFork")]
+    [TestCase("R2-13", "ForkedB", false, true, "ForkedB")]
     [TestCase("R1-93", null, false, false, "CropReleased")]
     [TestCase("R1-122", null, false, false, "Wolf")]
     [TestCase("R1-99", "CropInterior", false, false, "CropInterior")]
@@ -81,7 +81,7 @@ public sealed class RackUndergrowthTests
         Assert.That(form, Is.EqualTo(expected));
         Assert.That(tree.name, Does.StartWith("Sitka" + expected));
         // Only the leaning and stubbed models need aiming at their own bark.
-        Assert.That(tree.GetComponent<RackBroadleafStem>() != null, Is.EqualTo(expected is "CoarseWolf" or "LowFork"));
+        Assert.That(tree.GetComponent<RackBroadleafStem>() != null, Is.EqualTo(expected == "CoarseWolf"));
     }
 
     [Test]

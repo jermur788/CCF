@@ -503,7 +503,7 @@ internal sealed class RackStand
                 // A Sitka takes one of the workshop forms; any other species keeps the B10 interior model.
                 var spruce = stem.fallback ? WoodlandSpruce.Create(stem.id, stem.root)
                     : RackSitkaForms.Create(stem.id, stem.root, habitat, crop,
-                        visualForm, out stem.form);
+                        visualForm, out stem.form, stem.quality);
                 spruce.Fit(stem.id, stem.height, stem.radius, stem.dbh, 1);
                 AimAtBark(spruce, trunk, stem);
             }

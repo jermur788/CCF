@@ -49,20 +49,20 @@ internal static class RackSitkaForms
         return "CropInterior";
     }
 
-    // The engine sends Wolf only for a tree it assessed as coarse branched, and
-    // Forked or ForkedB only for a forked stem. Those take the two defect
-    // models, whose fault reads from the ground. A form guessed from the ID (an
-    // older snapshot) says nothing about defects, so it keeps its B11 model.
-    internal static string Model(string form, bool fromEngine)
+    // The B11 forked models keep their spruce crowns and distinct forks. Only the coarse
+    // form needs the dedicated low branches. Legacy hash picks carry no assessment.
+    internal static string Model(string form, bool fromEngine, string quality = null)
     {
         if (fromEngine && form == "Wolf") return "SitkaDefects/SitkaCoarseWolf";
-        if (fromEngine && form is ("Forked" or "ForkedB")) return "SitkaDefects/SitkaLowFork";
+        // Interior B has long branch stubs low on the bole. They scale with the crown,
+        // making the same straight class look coarse on a larger tree.
+        if (fromEngine && quality == "ClassA" && form == "CropInteriorB") form = "CropInterior";
         return "SitkaB11/Sitka" + form;
     }
 
-    public static WoodlandSpruce Create(string id, Transform parent, bool habitatTree, bool cropTree, string visualForm, out string form)
+    public static WoodlandSpruce Create(string id, Transform parent, bool habitatTree, bool cropTree, string visualForm, out string form, string quality = null)
     {
-        string model = Model(Pick(id, habitatTree, cropTree, visualForm), visualForm != null);
+        string model = Model(Pick(id, habitatTree, cropTree, visualForm), visualForm != null, quality);
         form = model.Substring(model.LastIndexOf('/') + "/Sitka".Length);
         if (!prefabs.TryGetValue(model, out WoodlandSpruce prefab))
         {

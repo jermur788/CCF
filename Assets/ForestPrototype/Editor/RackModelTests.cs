@@ -998,6 +998,23 @@ public sealed class RackModelTests
         Assert.That(RackPaintMarks.ClearMark(wanted, lowestLeaf), Is.EqualTo(expected).Within(.001f));
     }
 
+    [TestCase(13.421f, 20f, 1.688f)]
+    [TestCase(16.295f, 25.3f, 2.071f)]
+    public void ClassAInteriorSprucesKeepAClearLowerBole(float height, float dbh, float radius)
+    {
+        foreach (var form in new[] { "CropInterior", "CropInteriorB" })
+        {
+            string model = RackSitkaForms.Model(form, true, "ClassA");
+            var tree = Resources.Load<GameObject>(model).GetComponent<WoodlandSpruce>();
+            var (matrix, fit) = Fitted(tree, height, dbh, radius);
+            var low = Read(MeshOf(model, "Trunk")).points
+                .Select(p => matrix.MultiplyPoint3x4(RackPaintMarks.FitStem(p, fit)))
+                .Where(p => p.y >= 1 && p.y < 5);
+            Assert.That(low.Max(p => new Vector2(p.x, p.z).magnitude), Is.LessThan(.25f), form);
+            Assert.That(RackSitkaForms.Model(form, true, "ClassB"), Is.EqualTo("SitkaB11/Sitka" + form));
+        }
+    }
+
     static readonly string[] LivingForms = {
         "SitkaB11/SitkaCropInterior", "SitkaB11/SitkaCropInteriorB", "SitkaB11/SitkaCropReleased", "SitkaB11/SitkaWolf", "SitkaB11/SitkaForked",
         "SitkaB11/SitkaForkedB", "SitkaB11/SitkaHabitat", "SitkaB11/SitkaBrokenTop", "SitkaDefects/SitkaCoarseWolf", "SitkaDefects/SitkaLowFork",
