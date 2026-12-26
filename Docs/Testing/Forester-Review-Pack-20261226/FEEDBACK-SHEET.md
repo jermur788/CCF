@@ -6,7 +6,7 @@ No name or contact details needed. Skip anything you didn’t try.
 
 **Played**  ☐ 1 · Sitka plantation   ☐ 2 · Mixed forest     **Views**  ☐ Map   ☐ 3D walk
 
-**Device** __________________________  **Screen size** __________ (inches or pixels)
+**Device** __________  **Screen size** ______ (in or px)  **Date tested** __________
 
 ## Circle one answer per row
 
