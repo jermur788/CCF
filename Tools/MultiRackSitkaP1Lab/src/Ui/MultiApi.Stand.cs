@@ -86,7 +86,7 @@ internal sealed partial class PlayerApi
     private Task WriteStandOverviewAsync(HttpContext context)
     {
         MultiAreaCompositeUiSnapshot snap;
-        MultiSessionState activeState;
+        MultiSessionState active;
         int totalRecordedYears;
         int genesisStems;
         MultiReviewPreviewDto? reviewPreview;
@@ -99,22 +99,22 @@ internal sealed partial class PlayerApi
 
         lock (multiHost.SyncLock)
         {
-            activeState = multiHost.Current;
-            snap = activeState.Adapter.ReadCompositeUiSnapshot();
-            totalRecordedYears = activeState.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
-            genesisStems = activeState.Session.GenesisStemCount;
-            reviewPreview = TryPreviewForView(activeState, snap.View);
-            economyEnabled = activeState.Session.SelectedModels.IsEconomyEnabled;
-            economy = TryBuildEconomySnapshot(activeState.Session, snap.View);
-            hasUnsavedProgress = activeState.HasUnsavedProgress;
-            experimentKey = activeState.ExperimentKey;
-            experimentBadge = activeState.Badge;
-            recipeDto = activeState.Recipe is null ? null : ProjectRecipeDto(activeState.Recipe);
+            active = multiHost.Current;
+            snap = active.Adapter.ReadCompositeUiSnapshot();
+            totalRecordedYears = active.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
+            genesisStems = active.Session.GenesisStemCount;
+            reviewPreview = TryPreviewForView(active, snap.View);
+            economyEnabled = active.Session.SelectedModels.IsEconomyEnabled;
+            economy = TryBuildEconomySnapshot(active.Session, snap.View);
+            hasUnsavedProgress = active.HasUnsavedProgress;
+            experimentKey = active.ExperimentKey;
+            experimentBadge = active.Badge;
+            recipeDto = active.Recipe is null ? null : ProjectRecipeDto(active.Recipe);
         }
 
         var view = snap.View;
         var fence = FenceOf(view);
-        var extras = WoodlandExtrasOf(view, activeState);
+        var extras = WoodlandExtrasOf(view, active);
         var speciesByTree = snap.Phase2?.TreeSpecies;
         var areaSummaries = new MultiStandOverviewAreaDto[view.Areas.Count];
         for (int i = 0; i < view.Areas.Count; i++)
@@ -178,7 +178,7 @@ internal sealed partial class PlayerApi
         int? qWorkRev)
     {
         MultiAreaCompositeUiSnapshot snap;
-        MultiSessionState activeState;
+        MultiSessionState active;
         int totalRecordedYears;
         int genesisStems;
         bool economyEnabled;
@@ -191,16 +191,16 @@ internal sealed partial class PlayerApi
 
         lock (multiHost.SyncLock)
         {
-            activeState = multiHost.Current;
-            snap = activeState.Adapter.ReadCompositeUiSnapshot();
-            totalRecordedYears = activeState.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
-            genesisStems = activeState.Session.GenesisStemCount;
-            economyEnabled = activeState.Session.SelectedModels.IsEconomyEnabled;
-            economy = TryBuildEconomySnapshot(activeState.Session, snap.View);
-            hasUnsavedProgress = activeState.HasUnsavedProgress;
-            recipeDto = activeState.Recipe is null ? null : ProjectRecipeDto(activeState.Recipe);
-            customWoodland = activeState.Recipe?.CustomWoodland is not null;
-            recipeWoodland = activeState.Recipe is not null;
+            active = multiHost.Current;
+            snap = active.Adapter.ReadCompositeUiSnapshot();
+            totalRecordedYears = active.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
+            genesisStems = active.Session.GenesisStemCount;
+            economyEnabled = active.Session.SelectedModels.IsEconomyEnabled;
+            economy = TryBuildEconomySnapshot(active.Session, snap.View);
+            hasUnsavedProgress = active.HasUnsavedProgress;
+            recipeDto = active.Recipe is null ? null : ProjectRecipeDto(active.Recipe);
+            customWoodland = active.Recipe?.CustomWoodland is not null;
+            recipeWoodland = active.Recipe is not null;
 
             // Fence check under the exact same snapshot lock (C-FENCE).
             if (fullFence is not null)
@@ -252,7 +252,7 @@ internal sealed partial class PlayerApi
         var (bytes, exceeded, attempts) = SerializeBoundedLaneStand(
             FenceOf(snap.View), requestedLanes, filteredView, filteredStage4, filteredEcology,
             totalRecordedYears, economyEnabled, economy, hasUnsavedProgress, recipeDto, budget,
-            WoodlandExtrasOf(snap.View, activeState), tableThresholdBytes);
+            WoodlandExtrasOf(snap.View, active), tableThresholdBytes);
 
         context.Response.Headers["X-Multi-Lane-Compaction-Attempts"] =
             attempts.ToString(System.Globalization.CultureInfo.InvariantCulture);

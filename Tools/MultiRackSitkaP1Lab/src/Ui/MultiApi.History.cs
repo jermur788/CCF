@@ -59,7 +59,7 @@ internal sealed partial class PlayerApi
         AdvanceYearsResult? result = null;
         Notice? refusalNotice = null;
         MultiAreaCompositeUiSnapshot snapshot;
-        MultiSessionState activeState;
+        MultiSessionState active;
         int totalRecordedYears;
         bool economyEnabled;
         MultiEconomySnapshotDto? economy;
@@ -68,7 +68,7 @@ internal sealed partial class PlayerApi
         Core.WoodlandImport.Inspection.BuiltInWoodlandEntry? inspectionBlock;
         lock (multiHost.SyncLock)
         {
-            activeState = multiHost.Current;
+            active = multiHost.Current;
             // Commit-time survey check: the body is already read, and nothing runs between this check and the skip.
             inspectionBlock = InspectionBlockerLocked();
             if (inspectionBlock is null)
@@ -80,11 +80,11 @@ internal sealed partial class PlayerApi
                     if (request.Cycles.ValueKind == JsonValueKind.Undefined)
                     {
                         if ((long)targetYear - currentYear > MultiAreaTimePacingConstants.MaxTicksPerPress)
-                            refusalNotice = ValidateFenceNotice(request.Fence, activeState.Adapter.Read())
+                            refusalNotice = ValidateFenceNotice(request.Fence, active.Adapter.Read())
                                 ?? new Notice(nameof(TimePacingStopReason.InvalidTargetYear),
                                     $"Skip to Review can advance at most {MultiAreaTimePacingConstants.MaxTicksPerPress} years in one press.");
                         else
-                            result = activeState.Session.AdvanceYears(request.Fence, targetYear, context.RequestAborted);
+                            result = active.Session.AdvanceYears(request.Fence, targetYear, context.RequestAborted);
                     }
                     else if (request.Cycles.ValueKind != JsonValueKind.Number || !request.Cycles.TryGetInt32(out int cycles)
                         || cycles < MultiAreaTimePacingConstants.MinCyclesPerSkip || cycles > MultiAreaTimePacingConstants.MaxCyclesPerSkip)
@@ -101,7 +101,7 @@ internal sealed partial class PlayerApi
                             refusalNotice = new Notice(nameof(TimePacingStopReason.InvalidTargetYear),
                                 "the confirmed target year does not match the chosen number of cycles from the current year");
                         else
-                            result = activeState.Session.AdvanceCycles(request.Fence, cycles, context.RequestAborted);
+                            result = active.Session.AdvanceCycles(request.Fence, cycles, context.RequestAborted);
                     }
                 }
                 catch (P1Refusal refusal)
@@ -110,15 +110,15 @@ internal sealed partial class PlayerApi
                 }
             }
             if (refusalNotice is not null || (result is not null && result.IsRefusal))
-                activeState.InvalidateAssessmentCache();
-            snapshot = activeState.Adapter.ReadCompositeUiSnapshot();
-            totalRecordedYears = activeState.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
-            economyEnabled = activeState.Session.SelectedModels.IsEconomyEnabled;
-            economy = TryBuildEconomySnapshot(activeState.Session, snapshot.View);
-            genesisStems = activeState.Session.GenesisStemCount;
+                active.InvalidateAssessmentCache();
+            snapshot = active.Adapter.ReadCompositeUiSnapshot();
+            totalRecordedYears = active.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
+            economyEnabled = active.Session.SelectedModels.IsEconomyEnabled;
+            economy = TryBuildEconomySnapshot(active.Session, snapshot.View);
+            genesisStems = active.Session.GenesisStemCount;
             // Playtest repair 2026-12-18 (B1): a skip changes the woodland, so its reply carries the unsaved-work flag too;
             // without it the page kept the value from before the skip and Quit closed without asking.
-            hasUnsavedProgress = activeState.HasUnsavedProgress;
+            hasUnsavedProgress = active.HasUnsavedProgress;
         }
         if (inspectionBlock is not null)
         {
@@ -140,7 +140,7 @@ internal sealed partial class PlayerApi
                     refusalNotice, frame.HistoryTruncated, totalRecordedYears,
                     frame.ProjectionCompacted, frame.Stage4Compacted, frame.PayloadBudgetExceeded, economyEnabled, economy,
                     frame.PruneLogTruncated, hasUnsavedProgress), ResponseJson),
-                sessionState: activeState);
+                sessionState: active);
             await WriteBoundedBytesAsync(context, StatusCodes.Status409Conflict, refusalBytes, budget, refusalBounded.PayloadBudgetExceeded);
             return;
         }
@@ -166,7 +166,7 @@ internal sealed partial class PlayerApi
                 notice, frame.HistoryTruncated, totalRecordedYears,
                 frame.ProjectionCompacted, frame.Stage4Compacted, frame.PayloadBudgetExceeded, economyEnabled, economy,
                 frame.PruneLogTruncated, hasUnsavedProgress), ResponseJson),
-            sessionState: activeState);
+            sessionState: active);
         await WriteBoundedBytesAsync(context, status, rawBytes, budget, bounded.PayloadBudgetExceeded);
     }
 

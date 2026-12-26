@@ -30,7 +30,7 @@ internal sealed partial class PlayerApi
             deltaTreeId = meta.TreeId;
         }
         MultiAreaCommandResult result = null!;
-        MultiSessionState? activeState = null;
+        MultiSessionState? active = null;
         (MultiAreaUiReadout? Stage4, MultiAreaEcologyDto? Ecology)? composite = null;
         MultiCommandDeltaPayload? deltaPayload = null;
         int totalRecordedYears = 0;
@@ -45,12 +45,12 @@ internal sealed partial class PlayerApi
             inspectionBlock = InspectionBlockerLocked();
             if (inspectionBlock is null)
             {
-                activeState = multiHost.Current;
+                active = multiHost.Current;
                 int prevPlanRev = 0;
                 bool wasHabitatBefore = false;
                 if (wantsDelta)
                 {
-                    var beforeView = activeState.Adapter.Read();
+                    var beforeView = active.Adapter.Read();
                     prevPlanRev = beforeView.PlanStateRevision;
                     if (deltaKind == MultiDeltaKind.CropMark && deltaAreaId is not null && deltaTreeId is not null)
                     {
@@ -58,23 +58,23 @@ internal sealed partial class PlayerApi
                         wasHabitatBefore = beforeArea is not null && IsHabitatIn(beforeArea, deltaTreeId);
                     }
                 }
-                result = command(activeState, request);
+                result = command(active, request);
                 if (result.RefusalCode is not null)
-                    activeState.InvalidateAssessmentCache();
+                    active.InvalidateAssessmentCache();
                 if (wantsDelta && result.RefusalCode is null)
                 {
                     deltaPayload = BuildCommandDeltaLocked(
-                        activeState, result.View, deltaKind, prevPlanRev, deltaAreaId, deltaTreeId, wasHabitatBefore, validCompTarget);
+                        active, result.View, deltaKind, prevPlanRev, deltaAreaId, deltaTreeId, wasHabitatBefore, validCompTarget);
                 }
                 else
                 {
-                    var comp = activeState.Adapter.CompositeFor(result.View);
+                    var comp = active.Adapter.CompositeFor(result.View);
                     composite = comp is null ? null : (comp.Stage4, comp.Ecology);
-                    totalRecordedYears = activeState.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
-                    economyEnabled = activeState.Session.SelectedModels.IsEconomyEnabled;
-                    economy = TryBuildEconomySnapshot(activeState.Session, result.View);
-                    hasUnsavedProgress = activeState.HasUnsavedProgress;
-                    genesisStems = activeState.Session.GenesisStemCount;
+                    totalRecordedYears = active.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
+                    economyEnabled = active.Session.SelectedModels.IsEconomyEnabled;
+                    economy = TryBuildEconomySnapshot(active.Session, result.View);
+                    hasUnsavedProgress = active.HasUnsavedProgress;
+                    genesisStems = active.Session.GenesisStemCount;
                 }
             }
         }
@@ -101,7 +101,7 @@ internal sealed partial class PlayerApi
                     frame.Stage4, frame.Ecology, frame.HistoryTruncated, totalRecordedYears,
                     frame.ProjectionCompacted, frame.Stage4Compacted, frame.PayloadBudgetExceeded, economyEnabled, economy,
                     hasUnsavedProgress, frame.PruneLogTruncated), ResponseJson),
-                sessionState: activeState);
+                sessionState: active);
             await WriteBoundedBytesAsync(context, StatusOf(result.RefusalCode), rawBytes, budget, bounded.PayloadBudgetExceeded);
         }
         else
@@ -159,7 +159,7 @@ internal sealed partial class PlayerApi
         var request = await ReadMultiRequestAsync<MultiEconomySessionRequest>(context, MultiEconomySessionMembers);
         if (request is null) return;
         MultiAreaCompositeUiSnapshot outSnap;
-        MultiSessionState activeState;
+        MultiSessionState active;
         int totalRecordedYears;
         MultiReviewPreviewDto? reviewPreview;
         bool economyEnabled;
@@ -204,17 +204,17 @@ internal sealed partial class PlayerApi
                     }
                 }
             }
-            activeState = multiHost.Current;
-            if (refusal is not null) activeState.InvalidateAssessmentCache();
-            outSnap = activeState.Adapter.ReadCompositeUiSnapshot();
-            totalRecordedYears = activeState.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
-            reviewPreview = TryPreviewForView(activeState, outSnap.View);
-            economyEnabled = activeState.Session.SelectedModels.IsEconomyEnabled;
-            economy = TryBuildEconomySnapshot(activeState.Session, outSnap.View);
-            hasUnsavedProgress = activeState.HasUnsavedProgress;
-            genesisStems = activeState.Session.GenesisStemCount;
+            active = multiHost.Current;
+            if (refusal is not null) active.InvalidateAssessmentCache();
+            outSnap = active.Adapter.ReadCompositeUiSnapshot();
+            totalRecordedYears = active.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
+            reviewPreview = TryPreviewForView(active, outSnap.View);
+            economyEnabled = active.Session.SelectedModels.IsEconomyEnabled;
+            economy = TryBuildEconomySnapshot(active.Session, outSnap.View);
+            hasUnsavedProgress = active.HasUnsavedProgress;
+            genesisStems = active.Session.GenesisStemCount;
             // Two-rack resets publish this response directly, without a follow-up stand read.
-            recipe = activeState.Recipe is null ? null : ProjectRecipeDto(activeState.Recipe);
+            recipe = active.Recipe is null ? null : ProjectRecipeDto(active.Recipe);
         }
         if (inspectionBlock is not null)
         {
@@ -229,7 +229,7 @@ internal sealed partial class PlayerApi
                 refusal, frame.HistoryTruncated, totalRecordedYears, reviewPreview,
                 frame.ProjectionCompacted, frame.Stage4Compacted, frame.PayloadBudgetExceeded, economyEnabled, economy,
                 hasUnsavedProgress, frame.PruneLogTruncated, recipe), ResponseJson),
-            sessionState: activeState);
+            sessionState: active);
         await WriteBoundedBytesAsync(context, StatusOf(refusal?.Code), rawBytes, budget, bounded.PayloadBudgetExceeded);
     }
 

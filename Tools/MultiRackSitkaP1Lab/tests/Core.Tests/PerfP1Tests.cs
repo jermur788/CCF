@@ -162,6 +162,16 @@ internal static class PerfP1Tests
             AssertCachedMatchesFresh(builtIn, "builtin-after-inplace-restore");
             T.True(!builtIn.Adapter.Read().Areas[0].CropTreeIds.Contains(firstTree.TreeId), "crop mark reverted");
 
+            // A reader that took its view before the load may store it after the load's invalidation. The player then reaches
+            // the same revision number again with another mark: the restore's new session id must keep that late entry out.
+            _ = PlayerApi.CachedDisplayMarteloscope(rMark.View, builtIn);
+            var otherTree = view0.Areas[0].Trees.Last(t => t.IsLiving);
+            var rOther = builtIn.Adapter.MarkCrop(Fence(builtIn.Adapter.Read()), view0.Areas[0].AreaId, otherTree.TreeId);
+            T.True(rOther.RefusalCode is null, "other crop mark ok");
+            T.Eq(rMark.View.PlanStateRevision, rOther.View.PlanStateRevision, "same revision number, different marks");
+            T.True(rMark.View.SessionId != rOther.View.SessionId, "a restore starts a new session id");
+            AssertCachedMatchesFresh(builtIn, "builtin-same-revision-other-mark");
+
             // Session replacement gets a fresh empty cache.
             var replaced = MultiSessionHost.BuildBuiltIn(MultiAreaDemoExperiments.Ma1MixedKey, economyEnabled: false);
             T.Eq(0L, replaced.AssessmentCache.Hits, "new session starts with 0 hits");
@@ -221,7 +231,9 @@ internal static class PerfP1Tests
             var m1 = s5.Adapter.MarkCrop(Fence(v5), "MA-A", eligible[0].TreeId);
             var m2 = s5.Session.MarkHabitat(Fence(m1.View), "MA-A", eligible[1].TreeId);
             var m3 = s5.Adapter.AddPending(Fence(m2.View), "MA-A", eligible[2].TreeId, "thin");
+            AssertLaneParity(s5, new[] { "MA-A", "MA-B", "MA-C" }, expectCompact: true, "5-rack-marks-pending");
             var m4 = s5.Adapter.Approve(Fence(m3.View));
+            AssertLaneParity(s5, new[] { "MA-A", "MA-B", "MA-C" }, expectCompact: true, "5-rack-approved");
             var m5 = s5.Adapter.Execute(Fence(m4.View), m4.View.Approved!.PlanId, m4.View.Approved.ExecutionKey);
             var m6 = s5.Adapter.Advance(Fence(m5.View), false);
             T.True(m6.RefusalCode is null, "5-rack advance ok");
@@ -261,6 +273,10 @@ internal static class PerfP1Tests
 
         T.Eq(canonPlain, canonDirect, tag + ": expanded direct equals plain JSON");
         T.Eq(canonLegacyCompact, canonDirect, tag + ": expanded direct equals expanded legacy compact");
+        // Size decides when history is trimmed, so the direct writer must not be meaningfully larger than the old one.
+        if (isCompact)
+            T.True(directBytes.Length <= legacyCompactBytes.Length * 1.01,
+                tag + $": direct {directBytes.Length} B vs legacy compact {legacyCompactBytes.Length} B");
     }
 
     // Mirrors multi/api.js expandCompactLanePayload for exact test verification in C#.

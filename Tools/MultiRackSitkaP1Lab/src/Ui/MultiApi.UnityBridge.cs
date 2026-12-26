@@ -234,10 +234,13 @@ internal sealed partial class PlayerApi
             activeState = multiHost.Current;
             snapshot = activeState.Adapter.ReadCompositeUiSnapshot();
         }
-        return WriteJsonAsync(context, 200, RackMapSummary(snapshot, activeState));
+        return WriteJsonAsync(context, 200, RackMapSummaryForSession(snapshot, activeState));
     }
 
-    private static object RackMapSummary(MultiAreaCompositeUiSnapshot snapshot, MultiSessionState? activeState = null)
+    private static object RackMapSummary(MultiAreaCompositeUiSnapshot snapshot) =>
+        RackMapSummaryForSession(snapshot, null);
+
+    private static object RackMapSummaryForSession(MultiAreaCompositeUiSnapshot snapshot, MultiSessionState? activeState)
     {
         var view = snapshot.View;
         var trees = StandingTrees(snapshot, null, 0, TreeTabAssessment(view, activeState)).ToLookup(t => t.RackIndex);

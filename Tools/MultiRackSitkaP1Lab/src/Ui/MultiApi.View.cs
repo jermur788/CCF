@@ -41,7 +41,7 @@ internal sealed partial class PlayerApi
     private Task ReadMultiViewAsync(HttpContext context)
     {
         MultiAreaCompositeUiSnapshot snapshot;
-        MultiSessionState activeState;
+        MultiSessionState active;
         int totalRecordedYears;
         MultiReviewPreviewDto? reviewPreview;
         bool economyEnabled;
@@ -52,23 +52,23 @@ internal sealed partial class PlayerApi
         string experimentBadge;
         lock (multiHost.SyncLock)
         {
-            activeState = multiHost.Current;
-            snapshot = activeState.Adapter.ReadCompositeUiSnapshot();
-            totalRecordedYears = activeState.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
-            reviewPreview = TryPreviewForView(activeState, snapshot.View);
-            economyEnabled = activeState.Session.SelectedModels.IsEconomyEnabled;
-            economy = TryBuildEconomySnapshot(activeState.Session, snapshot.View);
-            hasUnsavedProgress = activeState.HasUnsavedProgress;
-            recipeDto = activeState.Recipe is null ? null : ProjectRecipeDto(activeState.Recipe);
-            genesisStems = activeState.Session.GenesisStemCount;
-            experimentBadge = activeState.Badge;
+            active = multiHost.Current;
+            snapshot = active.Adapter.ReadCompositeUiSnapshot();
+            totalRecordedYears = active.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
+            reviewPreview = TryPreviewForView(active, snapshot.View);
+            economyEnabled = active.Session.SelectedModels.IsEconomyEnabled;
+            economy = TryBuildEconomySnapshot(active.Session, snapshot.View);
+            hasUnsavedProgress = active.HasUnsavedProgress;
+            recipeDto = active.Recipe is null ? null : ProjectRecipeDto(active.Recipe);
+            genesisStems = active.Session.GenesisStemCount;
+            experimentBadge = active.Badge;
         }
         var budget = ActiveStandBudget(snapshot.View.Areas.Count, genesisStems);
         // The host's woodland badge rides along on the plain view read, so a page reload knows a Scenario 1 Replica session
         // (its badge keeps the "Scenario 1 Replica" prefix) from the guided tutorial's starter. Presentation only.
         var bounded = SerializeBoundedMultiView(snapshot, totalRecordedYears, reviewPreview, out byte[] bytes,
             economyEnabled, economy, budget, hasUnsavedProgress, recipeDto, experimentBadge: experimentBadge,
-            sessionState: activeState);
+            sessionState: active);
         return WriteBoundedBytesAsync(context, StatusCodes.Status200OK, bytes, budget, bounded.PayloadBudgetExceeded);
     }
 
@@ -636,19 +636,19 @@ internal sealed partial class PlayerApi
             return;
         }
         MultiAreaCellDetailResult result;
-        MultiSessionState activeState;
+        MultiSessionState active;
         int totalRecordedYears;
         bool economyEnabled;
         MultiEconomySnapshotDto? economy;
         int genesisStems;
         lock (multiHost.SyncLock)
         {
-            activeState = multiHost.Current;
-            result = activeState.Adapter.ReadCellDetail(request.Fence!, request.AreaId!, column, row);
-            totalRecordedYears = activeState.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
-            economyEnabled = activeState.Session.SelectedModels.IsEconomyEnabled;
-            economy = TryBuildEconomySnapshot(activeState.Session, result.Snapshot.View);
-            genesisStems = activeState.Session.GenesisStemCount;
+            active = multiHost.Current;
+            result = active.Adapter.ReadCellDetail(request.Fence!, request.AreaId!, column, row);
+            totalRecordedYears = active.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
+            economyEnabled = active.Session.SelectedModels.IsEconomyEnabled;
+            economy = TryBuildEconomySnapshot(active.Session, result.Snapshot.View);
+            genesisStems = active.Session.GenesisStemCount;
         }
         var budget = ActiveStandBudget(result.Snapshot.View.Areas.Count, genesisStems);
         var notice = NoticeOf(result.RefusalCode, result.RefusalMessage);
@@ -658,7 +658,7 @@ internal sealed partial class PlayerApi
                 result.Cell, notice, frame.Stage4, frame.Ecology,
                 frame.HistoryTruncated, totalRecordedYears, frame.ProjectionCompacted, frame.Stage4Compacted,
                 frame.PayloadBudgetExceeded, economyEnabled, economy, frame.PruneLogTruncated), ResponseJson),
-            sessionState: activeState);
+            sessionState: active);
         await WriteBoundedBytesAsync(context, StatusOf(result.RefusalCode), rawBytes, budget, bounded.PayloadBudgetExceeded);
     }
 
@@ -672,7 +672,7 @@ internal sealed partial class PlayerApi
             return;
         }
         MultiAreaCompetitionResult result;
-        MultiSessionState activeState;
+        MultiSessionState active;
         MultiAreaCompositeUiReadout? composite = null;
         int totalRecordedYears = 0;
         bool economyEnabled = false;
@@ -681,8 +681,8 @@ internal sealed partial class PlayerApi
         MultiCompetitionDeltaPayload? deltaPayload = null;
         lock (multiHost.SyncLock)
         {
-            activeState = multiHost.Current;
-            result = activeState.Adapter.Competition(request.Fence!, request.AreaId!, request.TreeId!);
+            active = multiHost.Current;
+            result = active.Adapter.Competition(request.Fence!, request.AreaId!, request.TreeId!);
             if (wantsDelta && result.RefusalCode is null)
             {
                 deltaPayload = new MultiCompetitionDeltaPayload(
@@ -690,11 +690,11 @@ internal sealed partial class PlayerApi
             }
             else
             {
-                composite = activeState.Adapter.CompositeFor(result.View);
-                totalRecordedYears = activeState.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
-                economyEnabled = activeState.Session.SelectedModels.IsEconomyEnabled;
-                economy = TryBuildEconomySnapshot(activeState.Session, result.View);
-                genesisStems = activeState.Session.GenesisStemCount;
+                composite = active.Adapter.CompositeFor(result.View);
+                totalRecordedYears = active.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
+                economyEnabled = active.Session.SelectedModels.IsEconomyEnabled;
+                economy = TryBuildEconomySnapshot(active.Session, result.View);
+                genesisStems = active.Session.GenesisStemCount;
             }
         }
         if (deltaPayload is not null)
@@ -714,7 +714,7 @@ internal sealed partial class PlayerApi
                     frame.Stage4, frame.Ecology, frame.HistoryTruncated, totalRecordedYears,
                     frame.ProjectionCompacted, frame.Stage4Compacted, frame.PayloadBudgetExceeded, economyEnabled, economy,
                     frame.PruneLogTruncated), ResponseJson),
-                sessionState: activeState);
+                sessionState: active);
             await WriteBoundedBytesAsync(context, StatusOf(result.RefusalCode), rawBytes, budget, bounded.PayloadBudgetExceeded);
         }
         else
@@ -730,7 +730,7 @@ internal sealed partial class PlayerApi
         var request = await ReadMultiRequestAsync<MultiHitRequest>(context, MultiHitMembers);
         if (request is null) return;
         MultiAreaHitResult result;
-        MultiSessionState activeState;
+        MultiSessionState active;
         MultiAreaCompositeUiReadout? composite;
         int totalRecordedYears;
         bool economyEnabled;
@@ -738,13 +738,13 @@ internal sealed partial class PlayerApi
         int genesisStems;
         lock (multiHost.SyncLock)
         {
-            activeState = multiHost.Current;
-            result = activeState.Adapter.HitTest(request.Fence!, request.AreaId!, request.U!.Value, request.V!.Value);
-            composite = activeState.Adapter.CompositeFor(result.View);
-            totalRecordedYears = activeState.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
-            economyEnabled = activeState.Session.SelectedModels.IsEconomyEnabled;
-            economy = TryBuildEconomySnapshot(activeState.Session, result.View);
-            genesisStems = activeState.Session.GenesisStemCount;
+            active = multiHost.Current;
+            result = active.Adapter.HitTest(request.Fence!, request.AreaId!, request.U!.Value, request.V!.Value);
+            composite = active.Adapter.CompositeFor(result.View);
+            totalRecordedYears = active.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
+            economyEnabled = active.Session.SelectedModels.IsEconomyEnabled;
+            economy = TryBuildEconomySnapshot(active.Session, result.View);
+            genesisStems = active.Session.GenesisStemCount;
         }
         var budget = ActiveStandBudget(result.View.Areas.Count, genesisStems);
         var notice = NoticeOf(result.RefusalCode, result.RefusalMessage);
@@ -757,7 +757,7 @@ internal sealed partial class PlayerApi
                     frame.Stage4, frame.Ecology, frame.HistoryTruncated, totalRecordedYears,
                     frame.ProjectionCompacted, frame.Stage4Compacted, frame.PayloadBudgetExceeded, economyEnabled, economy,
                     frame.PruneLogTruncated), ResponseJson),
-                sessionState: activeState);
+                sessionState: active);
             await WriteBoundedBytesAsync(context, StatusOf(result.RefusalCode), rawBytes, budget, bounded.PayloadBudgetExceeded);
         }
         else

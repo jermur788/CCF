@@ -204,7 +204,7 @@ internal sealed partial class PlayerApi
 
         MultiAreaLoadResult result;
         MultiAreaCompositeUiSnapshot snapshot;
-        MultiSessionState currentState;
+        MultiSessionState current;
         int totalRecordedYears;
         bool economyEnabled;
         MultiEconomySnapshotDto? economy;
@@ -281,15 +281,15 @@ internal sealed partial class PlayerApi
             // A committed load replaces the playable woodland, so it also ends any survey inspection (same lock, same commit).
             if (result.RefusalCode is null) ClearInspectionLocked();
 
-            currentState = multiHost.Current;
-            snapshot = currentState.Adapter.ReadCompositeUiSnapshot();
-            totalRecordedYears = currentState.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
-            economyEnabled = currentState.Session.SelectedModels.IsEconomyEnabled;
-            economy = TryBuildEconomySnapshot(currentState.Session, snapshot.View);
-            hasUnsavedProgress = currentState.HasUnsavedProgress;
-            experimentBadge = currentState.Badge;
-            recipeDto = currentState.Recipe is null ? null : ProjectRecipeDto(currentState.Recipe);
-            genesisStems = currentState.Session.GenesisStemCount;
+            current = multiHost.Current;
+            snapshot = current.Adapter.ReadCompositeUiSnapshot();
+            totalRecordedYears = current.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
+            economyEnabled = current.Session.SelectedModels.IsEconomyEnabled;
+            economy = TryBuildEconomySnapshot(current.Session, snapshot.View);
+            hasUnsavedProgress = current.HasUnsavedProgress;
+            experimentBadge = current.Badge;
+            recipeDto = current.Recipe is null ? null : ProjectRecipeDto(current.Recipe);
+            genesisStems = current.Session.GenesisStemCount;
         }
 
         var budget = ActiveStandBudget(snapshot.View.Areas.Count, genesisStems);
@@ -302,7 +302,7 @@ internal sealed partial class PlayerApi
                 frame.HistoryTruncated, totalRecordedYears, frame.ProjectionCompacted, frame.Stage4Compacted,
                 frame.PayloadBudgetExceeded, economyEnabled, economy, hasUnsavedProgress, experimentBadge, recipeDto,
                 frame.PruneLogTruncated), ResponseJson),
-            sessionState: currentState);
+            sessionState: current);
         await WriteBoundedBytesAsync(context, StatusOf(result.RefusalCode), rawBytes, budget, bounded.PayloadBudgetExceeded);
     }
 

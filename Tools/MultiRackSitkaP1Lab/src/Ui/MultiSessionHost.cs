@@ -5,7 +5,8 @@ namespace SitkaP1.Ui;
 /// <summary>
 /// Revision-keyed thread-safe cache for the read-only whole-woodland Marteloscope assessment (display candidates,
 /// timber quality, vigor, defect notes). Bound to one <see cref="MultiSessionState"/> instance; invalidated explicitly
-/// on in-place saves/loads and command refusals, and superseded automatically on every revision or session change.
+/// on in-place saves/loads and command refusals, and superseded automatically on every revision or session change
+/// (Core gives the session a new id on every restore, so an earlier revision number can never match an old entry).
 /// </summary>
 internal sealed class MarteloscopeStandCache
 {
