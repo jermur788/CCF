@@ -376,6 +376,7 @@ export function createView25dRenderer() {
   let lastFrame = null;
   let lastStructuralKey = null;
   let lastOverlayKey = null;
+  let lastDrawnMapMode = null;
   let baseHalfHeight = 28;
   let hasInitialCameraFit = false;
   let pendingFocusAreaId = null;
@@ -993,7 +994,13 @@ export function createView25dRenderer() {
     if (!force && sKey === lastStructuralKey && currentBuild) {
       if (oKey === lastOverlayKey) return;
       lastOverlayKey = oKey;
-      // Fast in-place overlay & color update (P2-B.1): 0 full rebuilds, 0 shadow redraws, 0 duplicate picks.
+      // Selection, marks and overlays only: update them in place. The trees do not move, so a hovered tree's name can stay,
+      // except when the map mode changes: then name (or stop naming) whatever is under a still pointer.
+      if (frame.mapMode !== lastDrawnMapMode) {
+        lastDrawnMapMode = frame.mapMode;
+        refreshCursorSoon();
+        reapplyHoverSoon();
+      }
       detachInspectionScene();
       currentBuild.updateOverlay(frame);
       styleStandMarks(currentBuild);
@@ -1002,6 +1009,7 @@ export function createView25dRenderer() {
     }
     lastStructuralKey = sKey;
     lastOverlayKey = oKey;
+    lastDrawnMapMode = frame.mapMode;
     hoverHold = null;
     hideHover('invalidated'); // the hovered record may no longer exist after a rebuild
     // Single post-rebuild pick (P2-B.2): runHover already updates the tree cursor, so avoid scheduling both cursorRaf and hoverRaf.
@@ -2801,7 +2809,8 @@ export function createView25dRenderer() {
     background.delete(name);
     kit.assets.pendingPacks.delete(name);
     if (standPacks(lastFrame).has(name)) {
-      lastSceneKey = null;
+      lastStructuralKey = null;
+      lastOverlayKey = null;
       render(lastFrame);
       scheduleRetries();
     } else retries.delete(name);
@@ -3361,7 +3370,8 @@ export function createView25dRenderer() {
     camera = null;
     deps = null;
     lastFrame = null;
-    lastSceneKey = null;
+    lastStructuralKey = null;
+    lastOverlayKey = null;
     presses.cancel();
     onPointerDown = null;
     onPointerUp = null;

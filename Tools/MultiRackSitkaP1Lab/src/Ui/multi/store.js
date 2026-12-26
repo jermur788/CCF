@@ -1321,6 +1321,10 @@
     openStartMenu: null, // UI Redesign Slice 2: tutorial/runner.js opens the Starting Menu (main.js) from Learn's "Open the Starting Menu"
     reconcileDrafts: null,
     refreshCompetition: null,
+    cancelChooseTreeCoalesce: null,
+    renderTreeDetailsOnly: null,
+    flushDirtyPane: null,
+    flushTutorialPanels: null,
     refreshReviewPreview: null,
     refreshStructure: null,
     renderAll: null,

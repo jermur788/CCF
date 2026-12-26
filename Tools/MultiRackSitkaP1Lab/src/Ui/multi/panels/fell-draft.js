@@ -46,12 +46,12 @@ import { isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, 
           return;
         }
       }
-      hooks.cancelChooseTreeCoalesce?.();
+      const undrawn = Boolean(hooks.cancelChooseTreeCoalesce?.());
       state.competition = { areaId: outcome.payload.areaId, report: outcome.payload.competition };
       state.competitionTag = tag;
       const dropped = reconcileDrafts();
       hooks.renderAll();
-      if (opts.coalesced && !opts.keepScroll) {
+      if (undrawn && !opts.keepScroll) {
         const pane = byId('pane-tree');
         if (pane) pane.scrollTop = 0;
       }

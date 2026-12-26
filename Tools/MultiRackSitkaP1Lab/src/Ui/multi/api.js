@@ -567,7 +567,7 @@ import { badgeAfterReply, rackText, approvedSalvage, pendingSalvage, READINGS_UN
     neighbours: req(list(record({ treeId: req(TEXT) }))),
     cutoffM: req(NUMBER),
     currentTotal: req(NUMBER),
-    hypotheticalTotal: req(NUMBER),
+    hypotheticalTotal: opt(NUMBER), // null when the target itself is planned for Fell
     remainingCount: req(NUMBER),
     remainingSharePercent: req(NUMBER),
   });

@@ -7497,6 +7497,7 @@ export function buildStandScene(frame, primitives) {
       const isSelected = Boolean(sel && sel.kind === 'tree' && sel.areaId === aid && sel.id === item.treeId);
       const dimFactor = focusIds && aid === frame.areaId && !focusIds.has(item.treeId) ? SELECTION_OTHER_DIM : 1.0;
 
+      let livingTint = null; // a standing living tree's own crown tint, kept for in-place colour updates
       let snagReachM = 0; // horizontal spread of the drawn snag (0 = its model is not drawn yet)
       if (item.status === 'Felled') {
         const stumpH = 0.48;
@@ -7672,6 +7673,7 @@ export function buildStandScene(frame, primitives) {
         const value = isSitka ? variation.value : jitter;
         const hue = isSitka ? variation.hue : hueJ;
         const baseTint = [value * (1 - hue), value, value * (1 + hue)];
+        livingTint = baseTint;
         const shading = computeLivingShading(item, aid, activeAreaId, isSelected, focusIds, competitorShadeIds, baseTint);
         const { crownShade, tint } = shading;
 
@@ -7908,6 +7910,7 @@ export function buildStandScene(frame, primitives) {
         markR,
         crownRadiusM,
         isSnag,
+        baseTint: livingTint,
       });
     }
 
@@ -9061,16 +9064,9 @@ export function buildStandScene(frame, primitives) {
           : nextCompShadeIds && aid === nextActiveAreaId && nextCompShadeIds.has(item.treeId) ? 'competitor' : 'other';
         const crownShade = shadeTier === 'focal' ? SELECTION_FOCAL_SHADE : shadeTier === 'competitor' ? SELECTION_COMPETITOR_SHADE : dim;
         if (shadeTier === 'focal' || shadeTier === 'competitor') {
-          const spStyle = styleForSpecies(item.speciesId);
-          const sid = canonicalSpeciesId(item.speciesId);
-          const isSitka = sid === STYLE_SITKA.speciesId;
-          const vh = visualHash(item.treeId !== undefined && item.treeId !== null ? item.treeId : `${aid}:${item.xM}:${item.zM}`);
-          const variation = isSitka || usesAssets(sid) ? crownDisplayVariation(item.treeId) : null;
-          const jitter = 0.92 + ((vh >>> 20) % 1000) / 1000 * 0.16;
-          const hueJ = (((vh >>> 4) % 100) / 100 - 0.5) * 0.08;
-          const val = isSitka ? variation.value : jitter;
-          const hue = isSitka ? variation.hue : hueJ;
-          const sh = computeLivingShading(item, aid, nextActiveAreaId, isSel, nextFocusIds, nextCompShadeIds, [val * (1 - hue), val, val * (1 + hue)]);
+          const meta = staticTreeMeta.get(aid + '\u0000' + item.treeId);
+          if (!meta || !meta.baseTint) continue;
+          const sh = computeLivingShading(item, aid, nextActiveAreaId, isSel, nextFocusIds, nextCompShadeIds, meta.baseTint);
           if (shadeTier === 'focal') selectionShade.focal = { areaId: aid, treeId: item.treeId, shade: sh.crownShade, tint: sh.tint.slice() };
           else selectionShade.competitors.push({ areaId: aid, treeId: item.treeId, shade: sh.crownShade, tint: sh.tint.slice() });
         } else if (crownShade !== 1) {
@@ -9379,7 +9375,7 @@ export function buildStandScene(frame, primitives) {
     addDynGround(primitives.geometries.unitDashedRing, primitives.materials.markerDashed, dashedRings, 'marker-dashed', 7);
     addDynGround(primitives.geometries.unitDottedRing, primitives.materials.markerDotted, dottedRings, 'mg-marker-dotted', 7);
     addLinesTo(rulerPts, lineMat(0xe3ebf1, 0.8, false, 'mg-ruler'), 'mg-ruler-ticks', 8, false, overlayGeometries, overlayObjects);
-    addDynGround(primitives.geometries.unitBrackets, primitives.materials.brackets, brackets, 'mg-brackets', 9);
+    addDynGround(primitives.geometries.unitBrackets, primitives.materials.brackets, brackets, 'mg-brackets', 8.5);
 
     addOverhead(primitives.geometries.unitDashedRing, primitives.materials.candidateHabitatHaloTop, candidateHabitatHalos, 'mg-candidate-habitat-halo', 31);
     addOverhead(primitives.geometries.unitCandidateRing, primitives.materials.candidateCropHaloTop, candidateCropHalos, 'mg-candidate-crop-halo', 31);

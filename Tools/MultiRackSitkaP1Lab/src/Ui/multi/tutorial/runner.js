@@ -2436,8 +2436,9 @@ export function tutorialAfterRender(st) {
     if (welcome) renderMapWelcome(lesson, welcome, marks);
     else renderStepCard(lesson, entry, step, snapshot);
     decorateControls(byId('learn-step'));
-    const openPane = state.inspectorCollapsed ? null : byId('side')?.getAttribute('data-pane');
-    if (openPane === 'history' || state.historyOpen) {
+    const sidePane = byId('side')?.getAttribute('data-pane') || null;
+    const openPane = !sidePane ? null : (state.inspectorCollapsed ? null : sidePane);
+    if (!sidePane || openPane === 'history' || state.historyOpen) {
       ui.thenNowDirty = false;
       ui.thenNowArgs = null;
       renderThenNow(lesson, entry);
@@ -2445,7 +2446,7 @@ export function tutorialAfterRender(st) {
       ui.thenNowDirty = true;
       ui.thenNowArgs = [lesson, entry];
     }
-    if (openPane === 'learn') {
+    if (!sidePane || openPane === 'learn') {
       ui.menuDirty = false;
       renderMenu();
     } else {
@@ -2469,12 +2470,13 @@ export function tutorialAfterRender(st) {
 // Flushes deferred Learn menu / Then & Now renders the moment the Learn pane, History pane, or History drawer opens.
 export function flushTutorialPanels() {
   if (!progress) return;
-  const openPane = state.inspectorCollapsed ? null : byId('side')?.getAttribute('data-pane');
-  if (openPane === 'learn' && ui.menuDirty) {
+  const sidePane = byId('side')?.getAttribute('data-pane') || null;
+  const openPane = !sidePane ? null : (state.inspectorCollapsed ? null : sidePane);
+  if ((!sidePane || openPane === 'learn') && ui.menuDirty) {
     ui.menuDirty = false;
     renderMenu();
   }
-  if ((openPane === 'history' || state.historyOpen) && ui.thenNowDirty && ui.thenNowArgs) {
+  if ((!sidePane || openPane === 'history' || state.historyOpen) && ui.thenNowDirty && ui.thenNowArgs) {
     const args = ui.thenNowArgs;
     ui.thenNowDirty = false;
     ui.thenNowArgs = null;

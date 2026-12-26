@@ -25,14 +25,18 @@ export function renderAreaThumb(area) {
   return thumb;
 }
 
-let lastMinimapSig = null;
+// What the mini-map on screen was drawn from. `areas` is compared by identity: every read publishes a new list, so a same-size
+// woodland with other stems (a new year, another woodland, the overview arriving after the frame) is always redrawn. The
+// mini-map shows no marks and no selected tree; only racks, living stems and which racks are focused and shown.
+let drawnAreas = null;
+let drawnKey = null;
 
 export function renderMinimap(onSelectLane) {
   const host = byId('woodland-minimap');
   if (!host) return;
   const areas = minimapAreas();
   if (areas.length < 1) {
-    lastMinimapSig = null;
+    drawnAreas = null;
     host.hidden = true;
     host.replaceChildren();
     keepLegendAboveMinimap(host);
@@ -40,22 +44,16 @@ export function renderMinimap(onSelectLane) {
   }
   host.hidden = false;
 
-  const visibleList = visibleLaneIds(areas, state.areaId, state.singleLaneMode, window.innerWidth);
-  const livingKey = areas.map((a) => a.areaId + ':' + (a.stand ? a.stand.livingCount : (a.trees ? a.trees.length : 0)) + ':' + (a.minimapStems ? a.minimapStems.length : 0)).join(',');
-  const sig = [
-    state.view ? state.view.sessionId : '',
-    state.view && state.view.source ? state.view.source.ecologicalYear + ':' + state.view.source.annualRevision + ':' + state.view.source.workRevision : '',
-    state.areaId || '',
-    state.singleLaneMode ? '1' : '0',
-    visibleList.join(','),
-    livingKey,
-  ].join('|');
-  if (sig === lastMinimapSig && host.childElementCount > 0) return;
-
   // CCF-2D-FULLSCREEN R3: the mini-map uses the same orientation as the rotated main map (north to the right, east down), so
   // each rack is drawn horizontally: display x = engine z, display y = engine x (a 90-degree rotation plus a shift).
   const allPts = areas.flatMap((a) => a.polygon || []);
-  if (allPts.length === 0) { lastMinimapSig = null; host.replaceChildren(); return; }
+  if (allPts.length === 0) { drawnAreas = null; host.replaceChildren(); return; }
+  const visibleList = visibleLaneIds(areas, state.areaId, state.singleLaneMode, window.innerWidth);
+  const key = [state.areaId, state.singleLaneMode, visibleList.join(',')].join('|');
+  if (areas === drawnAreas && key === drawnKey && host.childElementCount > 0) {
+    keepLegendAboveMinimap(host);
+    return;
+  }
   const minX = Math.min(...allPts.map((p) => p.xm));
   const maxX = Math.max(...allPts.map((p) => p.xm));
   const minZ = Math.min(...allPts.map((p) => p.zm));
@@ -173,7 +171,8 @@ export function renderMinimap(onSelectLane) {
     el('span', { class: 'minimap-mode', 'data-minimap-scope': visibleList.join(',') },
       rackName(state.areaId) + ' focused · ' + (state.singleLaneMode && areas.length > 1 ? 'single-rack focus' : visible.size + ' of ' + areas.length + ' shown')));
   host.replaceChildren(head, mapSvg);
-  lastMinimapSig = sig;
+  drawnAreas = areas;
+  drawnKey = key;
   // UI Redesign Slice 3: the full legend now lives inside the Map Key card above the lens bar, so it no longer needs room
   // above the mini-map, and the mini-map keeps its heading and size whether or not every symbol is shown.
   host.classList.remove('compact');
