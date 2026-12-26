@@ -212,7 +212,13 @@ async function runViewport(scratch, outDir, pageUrl, width, height, check) {
     }
     await wait("document.getElementById('start-menu').hidden", 'menu closed');
     await wait("(() => { const s = document.getElementById('status-woodland-name'); const b = document.getElementById('view25d-contours'); return Boolean(s && /Working Mixed Forest/.test(s.textContent || '') && b && !b.hidden && !b.disabled); })()", 'Scenario 2 hillside + Contours ready', 30000);
-    await pause(500);
+    // The stand can be ready before the loading screen releases the controls.
+    await wait(`(() => {
+      const button = document.getElementById('view25d-contours');
+      const r = button.getBoundingClientRect();
+      return document.getElementById('opening-veil').hidden &&
+        document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === button;
+    })()`, 'Contours clickable');
 
     // 3. Angled view starts with Contours off. Toggle on and back off.
     const c0 = await js("document.getElementById('view25d-contours').getAttribute('aria-pressed')");

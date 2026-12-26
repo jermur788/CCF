@@ -11,7 +11,7 @@ Core samples the current snapshot’s ground profile at the cell’s recorded ce
 | Scenario 2 (1.25, 41.25) | 9.156537 | 9.157 | 9.2 m |
 | Rolling hills (13.75, 1.25) | 7.880438 | 7.880 | 7.9 m |
 
-The tree panel already receives stem-position heights. The server omits exact zero in both tree projections, including a height rounded to zero. A missing value on hilly terrain produces the tree fallback. This is a separate wire convention. No missing tree value was observed in the hillside smoke check.
+The tree panel already receives stem-position heights. The server omits exact zero in both tree projections, including a height rounded to zero. A missing value on hilly terrain produces the tree fallback. This is a separate wire convention. None of 584 Scenario 2 trees or 856 trees on each of four custom shapes sampled at zero. The same-cell stems in the two examples stand at 9.072 and 7.931 m respectively.
 
 ## Title and loading screens
 
@@ -29,7 +29,8 @@ Medians also improved at 1080p except the unchanged button. Local contrast varie
 
 Contours start off when angled and on overhead. Each view retains its own choice until unmount. The adapter follows the requested view during a snap and the actual angle on free orbit. Fit restores the angled choice. The Scenario 2 lesson explains how to turn lines on.
 
-- Core terrain checks passed 21/21, including clipped cells across racks, restoration and real flat and hillside routes. Scenario 2 browser smoke passed 26/26. Title checks covered first paint, delayed image, fade, title and loading copy at both sizes.
+- Release build clean, 55 modules. All 53 Node files ran, 262 passed with one optional originals check skipped. Core passed 603/603, including 21 terrain checks covering clipped cells, restoration and flat and hillside routes. Terrain 83/83, elevation routes 2/2, Scenario 2 33/33, builder 46/46, Unity bridge 845 checks, survey upload API 143/143.
+- Title checks covered first paint, delayed image, fade, title and loading copy at both sizes. Terrain browser checks passed 80/80 at each size. Scenario 2 browser smoke passed 26/26 in development. A repeat missed a click during startup, so the final driver waits for the button to receive clicks instead of sleeping for 500 ms.
 - The repaired terrain driver waits for the opening screen and uses exact viewport dimensions. At 720p both base and branch showed only 98 label pixels from the low occlusion probe. The test now leaves that probe before measuring visibility, retaining the 100-pixel threshold and a non-default camera. It exercises clicks, T, interrupted Fit, Execute, save, load and reload.
-- Existing intro checks on the base pin older wording, menu tiles and the former Continue button on page 2. Those pages and assertions were left alone. See the accompanying final test report for exact-head results and any other failures.
+- Matching branch and base failures in older intro checks include 13 wording assertions out of 145, one menu assertion out of 15, and two page 2 button assertions out of 210. The Scenario 1 opening driver reaches the map welcome card and waits for an obsolete camera step at both sizes. Those pages and assertions were left alone.
 - External evidence is under `playtest-2d-20261226-evidence/t2` including `before`, `after`, `contours` and `scenario2`. Linux Chromium only. No real Unity session or Windows run.
