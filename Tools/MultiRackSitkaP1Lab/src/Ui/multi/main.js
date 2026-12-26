@@ -5123,8 +5123,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   // Newsreader + Figtree for the whole workspace (intro/intro.js shares one cached load). Not awaited: the page is usable in
   // the fallback system fonts at once, and stays so if a face fails to load.
   ensureBundledFonts();
-  // Overlap base pack fetches with the opening stand read when not blocked by the intro screen.
-  if (!byId('intro-screen')?.open) prefetchBasePacks();
+  // Overlap base pack fetches with the opening stand read (the 2.5D woodland mounts behind the intro/start screen).
+  prefetchBasePacks();
   // Ask whether a survey inspection is open only after the boot read, so the stand/view boot order is unchanged.
   readOpeningWoodland().finally(() => { startupPending = false; openingReadSettled(); }).then(restoreInspection)
     .finally(() => { woodlandBeforeReload = null; }).then(() => hooks.checkWalk());

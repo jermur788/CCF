@@ -5,7 +5,7 @@
 // stationary right click on the already-selected tree; the page decides and runs the real command. The middle-button Pending
 // Fell quick mark was removed (playtest 2026-12-07): the middle button does nothing on the 2.5D canvas.
 // Camera (strategy-game style): left-drag pans, right-drag orbits, wheel zooms, WASD / arrow keys glide camera-relative.
-import { Box3, Color, DirectionalLight, Float32BufferAttribute, Frustum, HemisphereLight, InstancedBufferAttribute, MOUSE, Matrix3, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
+import { Box3, Color, DirectionalLight, Float32BufferAttribute, Frustum, Group, HemisphereLight, InstancedBufferAttribute, InstancedMesh, MOUSE, Matrix3, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { COMPETITOR_COLOURS, DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
 import { BASE_STAND_PACKS, broadleafFormKey, buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, OVERHEAD_CLEARANCE_M, prepareStandPack, standPacks, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
@@ -1127,6 +1127,9 @@ export function createView25dRenderer() {
     styleStandMarks(currentBuild);
     scene.add(currentBuild.rootGroup);
     applyContours();
+    // Kick off async shader compilation for stand meshes before building the countryside surround so Mesa compiles
+    // stand shaders on background threads while deriveSurroundLayout / buildSurroundLayer run on the main thread.
+    if (force) compileVisible(currentBuild.rootGroup);
     updateSurround(frame);
     fitSunToBounds(currentBuild.bounds);
     if (renderer) renderer.shadowMap.needsUpdate = true;
@@ -2923,6 +2926,63 @@ export function createView25dRenderer() {
     } else retries.delete(name);
   }
 
+  // Compile only visible, non-empty drawables in `root` using `scene`'s lights so invisible pick proxies and hidden
+  // fallbacks never waste shader compiles.
+  function compileVisible(root) {
+    if (!renderer || typeof renderer.compile !== 'function' || !scene || !camera || !root) return;
+    const target = {
+      traverse(cb) {
+        root.traverseVisible((obj) => {
+          if (obj.isInstancedMesh && obj.count === 0) return;
+          cb(obj);
+        });
+      },
+      traverseVisible() {},
+    };
+    renderer.compile(target, camera, scene);
+  }
+
+  // Kick off background compilation of hedgerow/hedgebank shaders right after installPrimitives() so Mesa compiles them
+  // in parallel with buildStandScene() and updateSurround(). Matches the real InstancedMesh flags (instanceColor,
+  // receiveShadow=false, morphTargets) so Three.js hits the exact same WebGLProgram cache entries with zero duplicates.
+  function prewarmSceneryShaders() {
+    if (!renderer || typeof renderer.compile !== 'function' || !scene || !camera || !primitives) return;
+    const group = new Group();
+    const temps = [];
+    const seen = new Set();
+    const white = new Color(1, 1, 1);
+    const addModel = (model) => {
+      if (!model || !Array.isArray(model.primitives)) return;
+      for (const p of model.primitives) {
+        const key = (p.material ? p.material.uuid : '') + '|' + Boolean(p.geometry?.morphAttributes?.position);
+        if (!p.geometry || !p.material || seen.has(key)) continue;
+        seen.add(key);
+        const m = new InstancedMesh(p.geometry, p.material, 1);
+        m.setColorAt(0, white);
+        if (p.geometry.morphAttributes.position) {
+          m.setMorphAt(0, { morphTargetInfluences: new Array(p.geometry.morphAttributes.position.length).fill(0) });
+        }
+        m.castShadow = false;
+        m.receiveShadow = false;
+        temps.push(m);
+        group.add(m);
+      }
+    };
+    if (primitives.hedgerow?.ready) {
+      addModel(primitives.hedgerow.modelFor('hawthorn-01'));
+      addModel(primitives.hedgerow.modelFor('oak'));
+      addModel(primitives.hedgerow.modelFor('beech-01'));
+    }
+    if (primitives.hedgebank?.ready) {
+      addModel(primitives.hedgebank.modelFor('full_a', 0));
+    }
+    if (temps.length > 0) {
+      renderer.compile(group, camera, scene);
+      for (const m of temps) m.dispose();
+      group.clear();
+    }
+  }
+
   async function prepareView(names) {
     const generation = mountGeneration;
     const active = () => mounted && generation === mountGeneration;
@@ -2948,6 +3008,11 @@ export function createView25dRenderer() {
         names = neededPacks();
       }
       installPrimitives();
+      // Start compiling hedgerow/hedgebank shaders on Mesa's worker threads before buildStandScene + updateSurround run.
+      prewarmSceneryShaders();
+      // Yield briefly after building primitives so long startup work is broken into shorter tasks without delaying reveal.
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (!active()) return;
       const a = primitives.assets;
       const groups = [];
       for (const name of layers) {
@@ -2965,7 +3030,9 @@ export function createView25dRenderer() {
         camera.updateProjectionMatrix();
         pendingZoom = null;
       }
-      renderer.compile(scene, camera);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (!active()) return;
+      compileVisible(scene);
       loading = false;
       drawNow();
       revealWhenDrawn();
@@ -3018,6 +3085,9 @@ export function createView25dRenderer() {
       antialias: true,
       powerPreference: 'high-performance',
     });
+    // Skip synchronous per-program getProgramInfoLog / getShaderInfoLog checks on first draw so parallel shader
+    // compilation is not stalled by diagnostic IPC round-trips.
+    if (renderer.debug) renderer.debug.checkShaderErrors = false;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     // The countryside surround fades into this mist colour at the edge of the world (orthographic camera: no sky).
     renderer.setClearColor(new Color(SURROUND_PALETTE.mist), 1);
