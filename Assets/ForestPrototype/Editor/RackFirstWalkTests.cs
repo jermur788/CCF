@@ -174,7 +174,7 @@ public sealed class RackFirstWalkTests
         rack = new Rack();
         var now = rack.Do(Starter, "PendingFell");
         Assert.That((now.Step, now.Spotlight, now.WrongMark), Is.EqualTo((RackStep.FirstCrop, Starter, "PendingFell")));
-        Assert.That(Panel(now).Warning, Does.Contain("Tree " + Starter + " is marked to Fell").And.Contain("right-click"));
+        Assert.That(Panel(now).Warning, Does.Contain("Tree " + Starter + " is marked to fell").And.Contain("right-click"));
         Assert.That(Panel(now).How, Does.Contain("Right-click"));
         rack.Do(Starter, "");
         rack.Do(Starter, "CropTree");
@@ -895,13 +895,13 @@ public sealed class RackFirstWalkTests
 
             await walk.Mark("Q", "CropTree");
             now = await walk.Mark("q1", "PendingFell");
-            Assert.That((now.Step, now.Guide.Checks[2]), Is.EqualTo((RackStep.OwnCrop, "Crop Trees you choose, with rivals  1/2")));
+            Assert.That((now.Step, now.Guide.Checks[2]), Is.EqualTo((RackStep.OwnCrop, "Crop Trees you choose, with competitors  1/2")));
         });
         // Closed half-way and opened again.
         Run(bridge, async walk =>
         {
             var now = walk.Frame();
-            Assert.That((now.Step, now.Guide.Checks[2]), Is.EqualTo((RackStep.OwnCrop, "Crop Trees you choose, with rivals  1/2")));
+            Assert.That((now.Step, now.Guide.Checks[2]), Is.EqualTo((RackStep.OwnCrop, "Crop Trees you choose, with competitors  1/2")));
             await walk.Mark("P", "CropTree");
             now = await walk.Mark("p2", "PendingFell");
             Assert.That((now.Step, now.Complete, now.Guide.Ready), Is.EqualTo((RackStep.Review, true, true)));

@@ -294,7 +294,7 @@ internal sealed class RackWalkHud : IRackHudView
             (s.Free ? "Tab Resume look" : "Tab Free cursor") + " · E Inspect · T Tablet · R HUD\nEsc " +
             (showNotes ? "Close inspection" : s.Competitors != null ? "Close the list" : RackCoach.ReturnLabel);
         Visible(notice, !s.Raised && s.Notice != null);
-        notice.text = NotebookText(s.Notice);
+        notice.text = s.Notice ?? "";
         Cue(s);
         Visible(notes, showNotes);
         if (!showNotes) return;
@@ -383,10 +383,6 @@ internal sealed class RackWalkHud : IRackHudView
         label.style.color = rank <= 2 ? (Color)new Color32(255, 245, 235, 255) : (Color)new Color32(40, 10, 14, 255);
     }
 
-    // Keep legacy lesson wording consistent with the notebook without changing the lesson state.
-    static string NotebookText(string text) => (text ?? "").Replace(" rival", " competitor")
-        .Replace("Marked to Fell", "Marked to fell").Replace("marked to Fell", "marked to fell");
-
     void Guide(in RackHudState s)
     {
         // Give the player one panel at a time.
@@ -399,7 +395,7 @@ internal sealed class RackWalkHud : IRackHudView
         guide.EnableInClassList("guide-collapsed", folded);
         // The floating notice is hidden while the tablet is up, so the folded pill carries it then.
         string raisedNotice = s.Raised ? s.Notice : null;
-        guideHeading.text = folded ? NotebookText(raisedNotice) : !s.Marking ? "READ ONLY" : s.Step == RackStep.Free ? "FREE MARKING" :
+        guideHeading.text = folded ? raisedNotice ?? "" : !s.Marking ? "READ ONLY" : s.Step == RackStep.Free ? "FREE MARKING" :
             s.Replicate ? $"FINISH RACK {s.Occupied + 1}" :
             s.Guide.Part > 0 ? $"FIRST TREES  ·  STEP {s.Guide.Part} OF 3" : "YOUR FIRST TREES";
         guideHeading.EnableInClassList("guide-pill-notice", folded && raisedNotice != null);
@@ -415,7 +411,7 @@ internal sealed class RackWalkHud : IRackHudView
             checklist.EnableInClassList("guide-stack", g.HasSection || g.Part > 0);
             for (int i = 0; i < checks.Length; i++)
             {
-                checks[i].text = NotebookText(g.Checks[i]);
+                checks[i].text = g.Checks[i];
                 Visible(ticks[i], g.Done[i]);
                 checks[i].EnableInClassList("guide-done", g.Done[i]);
             }
@@ -431,13 +427,13 @@ internal sealed class RackWalkHud : IRackHudView
         captionLeft.text = left;
         captionRight.text = right;
         Visible(ringKey, g.Diagram == RackDiagram.Competitors);
-        guideTitle.text = NotebookText(g.Title);
-        guideCopy.text = NotebookText(g.Copy);
+        guideTitle.text = g.Title ?? "";
+        guideCopy.text = g.Copy ?? "";
         // With no lesson to follow, a walk for looking only still says what a click can do.
         guideHow.text = g.How + (!s.Marking && !s.Raised ? "\nLeft-click a Crop Tree  Its competitors" : "");
         Visible(guideHow, guideHow.text != "");
         string feedback = Feedback(s);
-        guideFeedback.text = NotebookText(feedback);
+        guideFeedback.text = feedback ?? "";
         Visible(guideFeedback, feedback != null);
         guideHint.text = GuideHint(s);
     }
@@ -460,7 +456,7 @@ internal sealed class RackWalkHud : IRackHudView
     internal static string RecoveryText(string tree, string badge)
     {
         string status = badge switch {
-            "Marked to Fell" => "marked to Fell",
+            "Marked to Fell" => "marked to fell",
             "Habitat" => "marked as a Habitat Tree",
             "Crop Tree" => "marked as a Crop Tree",
             _ => "already marked"
@@ -542,7 +538,7 @@ internal sealed class RackWalkHud : IRackHudView
             Facts(page, "Stem form", tree.Stem, "Crown", tree.Crown);
             if (tree.Competitors != null) InspectionRows(page, tree);
         }
-        if (s.InspectNote != null) Text(page, NotebookText(s.InspectNote), "inspect-note");
+        if (s.InspectNote != null) Text(page, s.InspectNote, "inspect-note");
         string paint = InspectKeys(s);
         if (paint != null) Text(page, paint, "inspection-paint");
         Action(page, "E   /   Esc     Close inspection", RackCommand.CloseInspect, "inspection-close");

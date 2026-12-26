@@ -342,7 +342,7 @@ internal readonly struct RackHudState
         Details = details;
         Form = form;
         Badge = badge == "Marked to Fell" ? "Marked to fell" : badge;
-        Notice = notice;
+        Notice = notice?.Replace("Marked to Fell", "Marked to fell");
         Spray = spray;
         LessonTree = lessonTree;
         LessonMark = lessonMark;

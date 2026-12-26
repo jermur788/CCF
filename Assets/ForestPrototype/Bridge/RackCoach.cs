@@ -46,7 +46,7 @@ internal readonly struct RackGuide
 }
 
 // Every guide step's panel: title, explanation, keys and drawing, matched to what the player is
-// doing now. Nothing here is a forestry judgement: candidates, rivals and their ranks are the engine's.
+// doing now. Nothing here is a forestry judgement: candidates, competitors and their ranks are the engine's.
 internal static class RackCoach
 {
     internal const string ReturnLabel = "Return to Woodland Map";
@@ -58,9 +58,8 @@ internal static class RackCoach
     const string Spacing = "Look up to compare neighbouring crowns. At first thinning, space the framework of Crop Trees "
         + FrameworkSpacing + " apart. The target at maturity is " + MatureSpacing + ".";
 
-    // "Tree 99", without its rack, and "R1-99", the Woodland Map's name for it.
+    // The title can use the short form when the copy gives the full rack and tree name.
     internal static string Short(string name) => name.Substring(name.LastIndexOf('·') + 1).Trim();
-    internal static string MapName(string name) => name.Replace("Rack ", "R").Replace(" · Tree ", "-");
 
     // targets: the objective's counts, or null for free marking. half: the second-half report, or null.
     internal static RackGuide Build(RackStep step, RackCounts progress, RackCounts? targets, RackHalfReport half,
@@ -102,14 +101,14 @@ internal static class RackCoach
     // The first walk's panel. It asks for no counts but its own: the Woodland Map's targets are met before step 3 begins.
     static RackGuide FirstGuide(RackFirstReport first, Func<string, string> name, string spray)
     {
-        var (title, copy) = FirstText(first, id => Short(name(id)), id => MapName(name(id)));
+        var (title, copy) = FirstText(first, id => Short(name(id)), name);
         string warning = first.WrongMark == null ? null :
             RackWalkHud.RecoveryText(Short(name(first.Spotlight)), RackStand.Label(first.WrongMark));
         // A tree that must be cleared first needs no can.
         string how = warning != null ? "Aim at the trunk   ·   Right-click  Clear its mark" :
             first.NoRival ? "Aim at the Crop Tree   ·   Right-click  Clear its mark" : How(first.Step, null, held: spray);
         return new RackGuide(first.Step, title, copy,
-            new[] { "A Crop Tree with a rival to fell", "A Habitat Tree", $"Crop Trees you choose, with rivals  {first.Own}/{RackFirstWalk.Asked}" },
+            new[] { "A Crop Tree with a competitor to fell", "A Habitat Tree", $"Crop Trees you choose, with competitors  {first.Own}/{RackFirstWalk.Asked}" },
             new[] { first.Released > 0, first.HabitatKept, first.Own >= RackFirstWalk.Asked }, first.Complete, default,
             how, Diagram(first.Step, null), warning, first.Part);
     }
@@ -117,14 +116,14 @@ internal static class RackCoach
     static (string, string) FirstText(RackFirstReport first, Func<string, string> name, Func<string, string> onMap)
     {
         string and = first.Second == null || !first.Offered ? "" :
-            $" You may also mark a second rival, {name(first.Second)}." + (first.SecondIsHabitat ? " It is suggested as a Habitat Tree too, so leaving it is a fair choice." : "");
+            $" You may also mark a second competitor, {name(first.Second)}." + (first.SecondIsHabitat ? " It is suggested as a Habitat Tree too, so leaving it is a fair choice." : "");
         switch (first.Step)
         {
             case RackStep.FirstInspect:
                 return ($"Find {name(first.Starter)}",
-                    $"{name(first.Starter)} ({onMap(first.Starter)} on the Woodland Map) would make a good Crop Tree: one you keep to grow for timber. " +
+                    $"The Woodland Map suggests {onMap(first.Starter)} as a Crop Tree to keep for timber. " +
                     "Follow the gold marker to the tree with the gold ring round its base." +
-                    (first.Taught.Count > 0 ? $" The red ring beside it is a rival, {name(first.Taught[0])}." : "") +
+                    (first.Taught.Count > 0 ? $" The red ring beside it is a competitor, {name(first.Taught[0])}." : "") +
                     " Inspect the tree to see why it is a strong choice.");
             case RackStep.FirstCrop:
                 return ($"Paint {name(first.Starter)} blue",
@@ -134,21 +133,21 @@ internal static class RackCoach
             {
                 string crop = name(first.Crop);
                 if (first.NoRival)
-                    return ($"{crop} has no rival to mark", $"None of the trees the Woodland Map ranks against {crop} can be marked to fell here. " +
+                    return ($"{crop} has no competitor to mark", $"None of the trees the Woodland Map ranks against {crop} can be marked to fell here. " +
                         "Right-click it to clear its mark, then choose another Crop Tree.");
                 string chosen = first.Guided || first.Step == RackStep.OwnRival ? "" : $"You chose {crop} as your first Crop Tree, and that works too. ";
                 if (first.Unsuggested) chosen += $"The Woodland Map did not suggest {crop}. If you did not mean to choose it, right-click it to clear its mark. ";
                 if (first.Awaiting) return ($"Give {crop} room to grow", chosen + "The Woodland Map is still ranking the trees around it.");
                 if (first.Guided && first.Taught.Count > 0)
-                    return ($"Give {crop} room to grow", $"{name(first.Taught[0])}{(first.Taught.Count > 1 ? " and " + name(first.Taught[1]) + " are its strongest close rivals. Their crowns reach" : " is its strongest close rival. Its crown reaches")} " +
-                        $"for the same light. Mark {name(first.Taught[0])} to fell. One rival is enough to go on, and you may mark a second. " +
-                        "The deeper the red of a ring, the stronger the rival. Nothing is cut until the plan is approved.");
-                return ($"Give {crop} room to grow", chosen + $"Mark one or two of its rivals to fell: the trees whose crowns press into it from the side. " +
-                    "The deeper the red of a ring, the stronger the rival. Left-click the Crop Tree to list and number them.");
+                    return ($"Give {crop} room to grow", $"{name(first.Taught[0])}{(first.Taught.Count > 1 ? " and " + name(first.Taught[1]) + " are its strongest close competitors. Their crowns reach" : " is its strongest close competitor. Its crown reaches")} " +
+                        $"for the same light. Mark {name(first.Taught[0])} to fell. One competitor is enough to go on, and you may mark a second. " +
+                        "The deeper the red of a ring, the stronger the competitor. Nothing is cut until the plan is approved.");
+                return ($"Give {crop} room to grow", chosen + $"Mark one or two of its competitors to fell: the trees whose crowns press into it from the side. " +
+                    "The deeper the red of a ring, the stronger the competitor. Left-click the Crop Tree to list and number them.");
             }
             case RackStep.HabitatInspect:
                 return ($"Find {name(first.HabitatTree)}",
-                    $"Next, a tree to keep for wildlife: {name(first.HabitatTree)} ({onMap(first.HabitatTree)} on the Woodland Map). Follow the marker to the white ring and inspect the tree." + and + Kept(first, name));
+                    $"The Woodland Map suggests keeping {onMap(first.HabitatTree)} for wildlife. Follow the marker to the white ring and inspect the tree." + and + Kept(first, name));
             case RackStep.HabitatMark:
                 return ($"Paint {name(first.HabitatTree)} white",
                     "A Habitat Tree is kept standing for wildlife structure, not for timber. Holes, cracks, dead limbs and heavy branches can give food or shelter. " +
@@ -156,10 +155,10 @@ internal static class RackCoach
             case RackStep.OwnCrop:
                 return (first.Own == 0 ? "Now choose two Crop Trees yourself" : "Choose one more Crop Tree",
                     "Press L for the Lens. Amber rings suggest Crop Candidates. Choose a straight stem with a strong upper crown. " +
-                    Spacing + " Mark one or two upper-canopy rivals to fell. Nearby rings turn dim.");
+                    Spacing + " Mark one or two upper-canopy competitors to fell. Nearby rings turn dim.");
             case RackStep.Review:
                 return ("Return to the Woodland Map",
-                    $"Your Crop Trees have rivals marked to fell, and a Habitat Tree is kept. {ReturnHow} There you check your marks from above, then finish the first half of {first.Rack}. " +
+                    $"Your Crop Trees have competitors marked to fell, and a Habitat Tree is kept. {ReturnHow} There you check your marks from above, then finish the first half of {first.Rack}. " +
                     "Your marks stay in the draft Work Plan, and nothing has been cut.");
             // No suggested tree to point to: the ordinary words, as on any other walk.
             default: return Text(first.Step, null, false, name, _ => "");
@@ -200,7 +199,7 @@ internal static class RackCoach
     // How the competitor rings read, said the same way on every step that shows them.
     internal const string RingWords =
         "Coloured rings on the ground mark its ranked competitors. The deeper the red, the stronger the competitor crowding " +
-        "its crown; a lighter, softer red marks a weaker rival. Left-click the Crop Tree itself to list and number them.";
+        "its crown; a lighter, softer red marks a weaker competitor. Left-click the Crop Tree itself to list and number them.";
 
     internal static (string title, string copy) Text(RackStep step, RackHalfReport half, bool replicate,
         Func<string, string> name, Func<string, string> markOf, bool ready = false)

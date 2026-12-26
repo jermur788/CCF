@@ -332,7 +332,7 @@ public sealed class RackHudTests
         Assert.That(RackStand.FormatHeight(heightM), Is.EqualTo(expected));
     }
 
-    [TestCase("PendingFell", "Rack 1 · Tree 68 is marked to Fell. Aim at it and right-click to clear it first.")]
+    [TestCase("PendingFell", "Rack 1 · Tree 68 is marked to fell. Aim at it and right-click to clear it first.")]
     [TestCase("CropTree", "Rack 1 · Tree 68 is marked as a Crop Tree. Aim at it and right-click to clear it first.")]
     [TestCase("HabitatTree", "Rack 1 · Tree 68 is marked as a Habitat Tree. Aim at it and right-click to clear it first.")]
     public void RecoveryNamesTheMarkOnce(string mark, string expected)

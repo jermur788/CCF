@@ -144,7 +144,7 @@ public sealed class RackGuidePanelTests
             [RackStep.Inspect] = (RackDiagram.None, "E  Inspect", new[] { "Press E" }),
             [RackStep.Return] = (RackDiagram.None, RackCoach.ReturnLabel, new[] { RackCoach.ReturnLabel }),
             [RackStep.Crop] = (RackDiagram.CropForm, "C  Blue can", new[] { "Crop Tree", "crown", "straight, tall stem", "fork" }),
-            [RackStep.Competitors] = (RackDiagram.Competitors, "X  Orange can", new[] { "crowd", "deeper the red", "stronger", "lighter, softer red", "weaker rival" }),
+            [RackStep.Competitors] = (RackDiagram.Competitors, "X  Orange can", new[] { "crowd", "deeper the red", "stronger", "lighter, softer red", "weaker competitor" }),
             [RackStep.Habitat] = (RackDiagram.Habitat, "H  White can", new[] { "wildlife", "holes", "dead branches" }),
             [RackStep.Review] = (RackDiagram.None, RackCoach.ReturnLabel, new[] { RackCoach.ReturnHow, "nothing has been cut" }),
             [RackStep.Tablet] = (RackDiagram.HalfMap, "T  Raise", new[] { "Field Tablet", "first half", "dashed gold" }),
@@ -154,19 +154,20 @@ public sealed class RackGuidePanelTests
             [RackStep.HalfRival] = (RackDiagram.Competitors, "X  Orange can", new[] { "Tree S1", "deeper the red", "stronger", "lighter, softer red" }),
             [RackStep.HalfFix] = (RackDiagram.Competitors, "X  Orange can", new[] { "Tree F2", "red-ringed", "one or two", "or leave it as it is" }),
             [RackStep.HalfHabitat] = (RackDiagram.Habitat, "H  White can", new[] { "Habitat Tree", "wildlife" }),
-            [RackStep.FirstInspect] = (RackDiagram.CropForm, "E  Inspect", new[] { "Find Tree S1", "R1-S1 on the Woodland Map", "gold ring", "Tree R1" }),
+            [RackStep.FirstInspect] = (RackDiagram.CropForm, "E  Inspect", new[] { "Find Tree S1", "The Woodland Map suggests Rack 1 · Tree S1", "gold ring", "Tree R1" }),
             [RackStep.FirstCrop] = (RackDiagram.CropForm, "C  Blue can", new[] { "Tree S1", "crowded", "room to grow", "nothing is cut" }),
-            [RackStep.FirstRival] = (RackDiagram.Competitors, "X  Orange can", new[] { "Tree S1", "Tree R1", "Tree R2", "One rival is enough", "deeper the red" }),
+            [RackStep.FirstRival] = (RackDiagram.Competitors, "X  Orange can", new[] { "Tree S1", "Tree R1", "Tree R2", "One competitor is enough", "deeper the red" }),
             [RackStep.HabitatInspect] = (RackDiagram.Habitat, "E  Inspect", new[] { "Find Tree H1", "wildlife" }),
             [RackStep.HabitatMark] = (RackDiagram.Habitat, "H  White can", new[] { "Tree H1", "wildlife structure", "does not need releasing" }),
-            [RackStep.OwnCrop] = (RackDiagram.CropForm, "L  Lens", new[] { "Press L", "straight stem", "strong upper crown", "about 10 to 12 metres", "one or two upper-canopy rivals" }),
-            [RackStep.OwnRival] = (RackDiagram.Competitors, "X  Orange can", new[] { "Tree C7", "one or two of its rivals", "deeper the red" }),
+            [RackStep.OwnCrop] = (RackDiagram.CropForm, "L  Lens", new[] { "Press L", "straight stem", "strong upper crown", "about 10 to 12 metres", "one or two upper-canopy competitors" }),
+            [RackStep.OwnRival] = (RackDiagram.Competitors, "X  Orange can", new[] { "Tree C7", "one or two of its competitors", "deeper the red" }),
         };
         Assert.That(expected.Keys, Is.EquivalentTo(Enum.GetValues(typeof(RackStep))), "every step is covered");
         var titles = new HashSet<string>();
         foreach (var (step, want) in expected)
         {
             var guide = GuideFor(step);
+            Assert.That(guide.Copy + guide.Title + string.Join(" ", guide.Checks), Does.Not.Contain("rival").IgnoreCase, $"{step}");
             Assert.That(guide.Diagram, Is.EqualTo(want.Diagram), $"{step} drawing");
             Assert.That(guide.How, Does.Contain(want.How), $"{step} keys");
             foreach (var word in want.Words) Assert.That(guide.Copy + guide.Title, Does.Contain(word), $"{step}");
