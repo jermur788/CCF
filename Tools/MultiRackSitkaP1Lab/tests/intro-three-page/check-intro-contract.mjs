@@ -68,7 +68,7 @@ check('the screens are in order 0, 1, 2, 3',
 check('page 0 is visible, pages 1, 2 and 3 are hidden',
   /data-intro-page="0">/.test(dialog) && /data-intro-page="1" hidden>/.test(dialog) && /data-intro-page="2" hidden>/.test(dialog) && /data-intro-page="3" hidden>/.test(dialog));
 check('four painting <img> without a src',
-  count(dialog, /<img class="art" data-intro-art="[0123]" alt="" width="2560" height="1440" decoding="async">/g) === 4);
+  [0, 1, 2, 3].every(n => dialog.includes(`<img class="art" data-intro-art="${n}" alt="" width="2560" height="1440" decoding="${n === 0 ? 'async' : 'sync'}">`)));
 
 // ---- page 0: the opening title screen (owner-chosen painting and title lockup, option 3) ----
 const page0Match = /<div class="scr title-screen" data-intro-page="0">[\s\S]*?<div class="scr" data-intro-page="1"/.exec(dialog);
@@ -151,7 +151,7 @@ check('the intro markup has no class="over" overlay anywhere', !dialog.includes(
 // Playtest R3 (2026-12-23): the Scenario 1 briefing (page 3) moved out of the opening to after Start Scenario 1, so page 2
 // is the last opening page and ends at the Starting Menu.
 check('page 2 keeps its painting, five steps and Back/Starting Menu',
-  page2.includes('<img class="art" data-intro-art="2" alt="" width="2560" height="1440" decoding="async">') &&
+  page2.includes('<img class="art" data-intro-art="2" alt="" width="2560" height="1440" decoding="sync">') &&
   count(page2, /<li><span class="n">[1-5]<\/span><strong>/g) === 5 && page2.includes('data-intro-back>Back</button>') && page2.includes('data-intro-begin>Starting Menu</button>'));
 check('intro.css has no dead .over rule', !/\.over\b/.test(css));
 check('page 3 has .ln, plan3 and mid3 markers', dialog.includes('class="mid3"') && dialog.includes('<div class="ln"></div>') && dialog.includes('class="soil plan3"'));

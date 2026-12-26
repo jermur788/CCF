@@ -1320,7 +1320,7 @@
      Woodland dialog, Saves dialog, controls lesson); it never calls the simulation itself. The painting's src is copied in by
      intro/intro.js (data: URL), because the page policy allows no image addresses. -->
 <section id="start-menu" class="start-menu" role="dialog" aria-modal="true" aria-labelledby="start-menu-title" hidden>
-  <img class="start-menu-art" data-intro-art-copy="1" alt="" width="2560" height="1440" decoding="async">
+  <img class="start-menu-art" data-intro-art-copy="1" alt="" width="2560" height="1440" decoding="sync">
   <div class="start-menu-panel">
     <!-- Playtest 2026-12-17: Quit closes the desktop app (main.js onQuitClick, through the WebView2 bridge). An ordinary browser
          tab cannot close itself, so main.js keeps both Quit buttons hidden there. -->
@@ -1896,7 +1896,7 @@
         </div>
       </div>
       <div class="scr" data-intro-page="1" hidden>
-        <img class="art" data-intro-art="1" alt="" width="2560" height="1440" decoding="async">
+        <img class="art" data-intro-art="1" alt="" width="2560" height="1440" decoding="sync">
         <div class="head"><p class="eyebrow">INTRODUCTION</p><h3 class="title">What is Continuous-Cover Forestry?</h3>
           <p class="body">Continuous-cover forestry (CCF) keeps trees standing across the woodland. You take out a few trees at a time so light can reach young trees growing below.</p>
           <p class="state">Over time, trees of different ages can grow side by side.</p></div>
@@ -1909,7 +1909,7 @@
         </div>
       </div>
       <div class="scr" data-intro-page="2" hidden>
-        <img class="art" data-intro-art="2" alt="" width="2560" height="1440" decoding="async">
+        <img class="art" data-intro-art="2" alt="" width="2560" height="1440" decoding="sync">
         <div class="head"><p class="eyebrow">INTRODUCTION</p><h3 class="title">How CCF works over time</h3>
           <p class="body wide">Marking means choosing which trees to keep and which to propose for cutting. Your marks form a draft Work Plan. You can change them before you approve and execute the plan.</p></div>
         <ol class="soil steps">
@@ -1927,7 +1927,7 @@
         </div>
       </div>
       <div class="scr" data-intro-page="3" hidden>
-        <img class="art" data-intro-art="3" alt="" width="2560" height="1440" decoding="async">
+        <img class="art" data-intro-art="3" alt="" width="2560" height="1440" decoding="sync">
         <div class="head"><p class="eyebrow">SCENARIO ONE</p><h3 class="title sm">Scenario One — Transforming a Sitka Plantation</h3>
           <p class="body wide">Start in Rack 1, the first strip of woodland. In 3D or on the map, keep R1-99 as a Crop Tree, propose its rival R1-93 for cutting and protect R1-122 as a Habitat Tree. Return to the Woodland Map to see your marks from above.</p></div>
         <div class="mid3"><b>REPEATED SELECTIVE MANAGEMENT</b><div class="ln"></div><i>Over many years</i></div>

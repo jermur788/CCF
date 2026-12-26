@@ -176,7 +176,7 @@ export const S2_HILLSIDE_GROUND = Object.freeze({
   title: 'Lesson 1: Reading the Hillside & Extraction Racks',
   chapterLabel: 'Scenario 2 · 1',
   starter: SCENARIO_TWO_STARTER,
-  blurb: 'Read uneven ground from the drier upper ridge to the moister lower slope, switch contour lines off and on, and check the starting extraction racks.',
+  blurb: 'Read uneven ground from the drier upper ridge to the moister lower slope, switch contour lines on and off, and check the starting extraction racks.',
   intro: 'Scenario 2 is a made-up 0.48 ha mixed woodland on a hillside — not a surveyed Irish site. The west edge sits on a drier, more exposed ridge, and the ground falls about 11 m east and south onto a moister lower slope. Two 4 m extraction racks are already cleared along the slope. In this lesson you will read the ground, toggle the contours, inspect the starting extraction racks and mark your first Crop Tree.',
   completion: Object.freeze({
     title: 'Lesson 1 complete',
@@ -202,7 +202,7 @@ export const S2_HILLSIDE_GROUND = Object.freeze({
       title: 'Contours & Ground Cells',
       prompt: 'Show the contour lines and inspect a ground cell.',
       note: 'Contour lines join places at the same height. They start off in the angled view and on in Overhead (T). Each view remembers your choice.\n\nUse Inspect Cell on the tools rail to read any 2.5 m spot\'s elevation, slope, exposure, moisture and simulated light, or toggle Soil Moisture inside Overlays.',
-      how: 'If the lines are hidden, click Contours at the bottom of the map. Follow a line across the hillside. Choose Inspect Cell on the left and click near the high west edge, then lower down on the east side. Compare the heights and slopes. Press Esc to return to Select Tree.',
+      how: 'Click Contours if the lines are off. Dense tree crowns hide most lines. Try Overhead (T) or look through gaps. Trace part of a line. Choose Inspect Cell on the left and click near the high west edge, then lower down on the east side. Compare the heights and slopes. Press Esc to return to Select Tree.',
       why: 'Ground shape controls where water sheds or gathers and which trees catch the wind, so checking both contours and individual cells grounds every marking choice.',
       showMe: Object.freeze({ focusId: 'view25d-contours' }),
     }),

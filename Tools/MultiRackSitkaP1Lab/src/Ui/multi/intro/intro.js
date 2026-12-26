@@ -32,13 +32,39 @@ function readAsDataUrl(blob) {
   });
 }
 
-async function loadPainting(dialog, { page, route }) {
-  const response = await fetch(route);
+async function loadPainting(dialog, { page, route }, signal) {
+  const response = await fetch(route, { signal });
   if (!response.ok) throw new Error('painting ' + page + ' returned ' + response.status);
   const image = dialog.querySelector('[data-intro-art="' + page + '"]');
-  image.src = await readAsDataUrl(await response.blob());
-  // UI Redesign Slice 2: the Starting Menu shows page 1's painting as its backdrop; it reuses the same data: URL.
-  for (const copy of document.querySelectorAll('[data-intro-art-copy="' + page + '"]')) copy.src = image.src;
+  const src = await readAsDataUrl(await response.blob());
+  signal.throwIfAborted();
+  // The loading screen and Starting Menu reuse the title and first painting respectively.
+  const copies = document.querySelectorAll('[data-intro-art-copy="' + page + '"]');
+  for (const target of [image, ...copies]) {
+    target.addEventListener('error', () => target.removeAttribute('src'), { once: true });
+    target.src = src;
+  }
+  // Warm the actual image while its page is hidden. The sync hint also covers a click
+  // during decoding or a later visit after the browser has evicted the decoded pixels.
+  await image.decode();
+}
+
+async function preparePainting(dialog, painting) {
+  // A stalled fetch or decoder must not hold the progress bar forever. Navigation never waits here.
+  const controller = new AbortController();
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error('painting ' + painting.page + ' timed out'));
+    }, 10000);
+  });
+  try {
+    await Promise.race([loadPainting(dialog, painting, controller.signal), deadline]);
+  } finally {
+    clearTimeout(timer);
+    loadStepSettled();
+  }
 }
 
 async function loadFont(file) {
@@ -49,7 +75,7 @@ async function loadFont(file) {
   document.fonts.add(face);
 }
 
-// A failed asset must not break the introduction: the stage keeps its base colour and the text still works.
+// A failed asset must not break the introduction: the stage keeps its fallback background and the text still works.
 function noteFailures(dialog, kind, results) {
   if (!results.some((result) => result.status === 'rejected')) return;
   const failed = dialog.dataset.introError ? dialog.dataset.introError.split(' ') : [];
@@ -96,7 +122,7 @@ function renderStartupProgress() {
 export const openingReadSettled = loadStepSettled;
 
 function loadAssets(dialog) {
-  Promise.allSettled(ART.map((painting) => loadPainting(dialog, painting).finally(loadStepSettled)))
+  Promise.allSettled(ART.map((painting) => preparePainting(dialog, painting)))
     .then((results) => noteFailures(dialog, 'art', results));
   ensureBundledFonts()
     .then((results) => noteFailures(dialog, 'fonts', results));

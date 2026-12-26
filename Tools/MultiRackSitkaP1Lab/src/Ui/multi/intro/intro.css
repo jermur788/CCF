@@ -18,6 +18,10 @@
 .pv{--ink:#12302B;--ink2:#1E3F3A;--eye:#2F5F57;--lt:#EEF3E6;--lt2:#D2DCCB;--acc:#F2D472;--onacc:#12302B;--ghost:#8FA39A;--base:#C9DADC;
   --news:"Newsreader",Georgia,"Times New Roman",serif;--fig:"Figtree",system-ui,"Segoe UI",sans-serif}
 .pv .scr{position:absolute;inset:0;overflow:hidden;text-align:left;background:var(--base);color:var(--ink);font-family:var(--fig);font-size:1.32cqw;line-height:1.5;font-variation-settings:"opsz" 17}
+/* Only visible without the opaque painting. Keep the dark headings (including the briefing arrow)
+   on light sky and the light steps, captions and controls on dark ground. */
+.intro-dialog .scr:not(.title-screen){background:linear-gradient(var(--base) 46%,#16352d 57%)}
+.intro-dialog .art:not([src]){visibility:hidden}
 .pv .scr *{box-sizing:border-box;margin:0;padding:0}
 .pv .scr ul,.pv .scr ol{list-style:none}
 .pv .art{position:absolute;inset:0;width:100%;height:100%;display:block}
