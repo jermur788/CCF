@@ -43,7 +43,10 @@ import { drawLateData, isRackOrderReason, treeLabel, DEFAULT_REASON, SPECIES_SHO
           else {
             const full = await call('api/multi/view');
             // A command or another tree has redrawn the page since: this view may be older than what is on it.
-            if (request + 1 !== state.competitionRequest || key !== rootKey() || state.busy || state.lock) return;
+            if (request + 1 !== state.competitionRequest || key !== rootKey() || state.busy || state.lock) {
+              if (undrawn) hooks.renderAll();
+              return;
+            }
             drawn = full.kind === 'ok' && applyPayload(full.payload, false);
           }
           if (!drawn && undrawn) hooks.renderAll();
