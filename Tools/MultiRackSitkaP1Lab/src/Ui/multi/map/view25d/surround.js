@@ -203,9 +203,6 @@ function vnoise(x, z, seed) {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 function fbm(x, z, seed, octaves) {
-  if (octaves === 2) {
-    return (0.5 * vnoise(x, z, seed) + 0.25 * vnoise(x * 2.03, z * 2.03, seed + 17)) / 0.75;
-  }
   let sum = 0, amp = 0.5, freq = 1, norm = 0;
   for (let i = 0; i < octaves; i++) {
     sum += amp * vnoise(x * freq, z * freq, seed + i * 17);
@@ -337,44 +334,22 @@ function compiledFootprint(fp) {
   const count = fp.outlines.reduce((t, ring) => t + ring.length, 0);
   const edges = new Float64Array(count * 4);
   let k = 0;
-  let totalArea = 0;
-  for (const ring of fp.outlines) {
-    totalArea += Math.abs(ringArea(ring));
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i], b = ring[(i + 1) % ring.length];
-      edges[k++] = a[0]; edges[k++] = a[1]; edges[k++] = b[0]; edges[k++] = b[1];
-    }
+  for (const ring of fp.outlines) for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    edges[k++] = a[0]; edges[k++] = a[1]; edges[k++] = b[0]; edges[k++] = b[1];
   }
   const boxes = fp.outlines.map((ring) => {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
     return [x0, z0, x1, z1];
   });
-  // Solid axis-aligned rectangle fast path (exact for rectangular rack unions).
-  const boxArea = (fp.maxXM - fp.minXM) * (fp.maxZM - fp.minZM);
-  const eps = 1e-6;
-  const isRect = boxArea > 0 && fp.boundary.length === 4 && Math.abs(totalArea - boxArea) <= 1e-4 &&
-    fp.boundary.every((s) => (
-      (Math.abs(s[0] - s[2]) <= eps && (Math.abs(s[0] - fp.minXM) <= eps || Math.abs(s[0] - fp.maxXM) <= eps)) ||
-      (Math.abs(s[1] - s[3]) <= eps && (Math.abs(s[1] - fp.minZM) <= eps || Math.abs(s[1] - fp.maxZM) <= eps))
-    ));
-  const bCount = fp.boundary.length;
-  const bEdges = new Float64Array(bCount * 5);
-  for (let i = 0; i < bCount; i++) {
-    const s = fp.boundary[i];
-    const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz;
-    const o = i * 5;
-    bEdges[o] = s[0]; bEdges[o + 1] = s[1]; bEdges[o + 2] = dx; bEdges[o + 3] = dz; bEdges[o + 4] = l2 > 0 ? 1 / l2 : 0;
-  }
-  c = { edges, count, boxes, isRect, bEdges, bCount, minX: fp.minXM, maxX: fp.maxXM, minZ: fp.minZM, maxZ: fp.maxZM };
+  c = { edges, count, boxes };
   compiledFootprints.set(fp, c);
   return c;
 }
 
-function insideStandCompiled(c, fp, x, z) {
-  if (x < c.minX || x > c.maxX || z < c.minZ || z > c.maxZ) return false;
-  if (c.isRect) return true;
-  const boxes = c.boxes;
+function insideStand(fp, x, z) {
+  const { boxes } = compiledFootprint(fp);
   for (let r = 0; r < boxes.length; r++) {
     const b = boxes[r];
     if (x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && pointInRing(x, z, fp.outlines[r])) return true;
@@ -382,20 +357,10 @@ function insideStandCompiled(c, fp, x, z) {
   return false;
 }
 
-function insideStand(fp, x, z) {
-  return insideStandCompiled(compiledFootprint(fp), fp, x, z);
-}
-
 // Nearest point of the managed stand (the union of the outlines) to a world point: the point itself when it is inside.
 export function surroundStandContact(fp, x, z) {
-  const c = compiledFootprint(fp);
-  if (insideStandCompiled(c, fp, x, z)) return { distanceM: 0, xM: x, zM: z };
-  if (c.isRect) {
-    const bx = x < c.minX ? c.minX : x > c.maxX ? c.maxX : x;
-    const bz = z < c.minZ ? c.minZ : z > c.maxZ ? c.maxZ : z;
-    return { distanceM: Math.sqrt((x - bx) * (x - bx) + (z - bz) * (z - bz)), xM: bx, zM: bz };
-  }
-  const { edges, count } = c;
+  if (insideStand(fp, x, z)) return { distanceM: 0, xM: x, zM: z };
+  const { edges, count } = compiledFootprint(fp);
   let best = Infinity, bx = x, bz = z;
   for (let e = 0; e < count; e++) {
     const o = e * 4, ax = edges[o], az = edges[o + 1], dx = edges[o + 2] - ax, dz = edges[o + 3] - az, l2 = dx * dx + dz * dz;
@@ -409,18 +374,12 @@ export function surroundStandContact(fp, x, z) {
 
 // Distance (metres) from a world point to the managed stand (the union of the displayed rack polygons); 0 on or inside it.
 export function distanceOutsideFootprint(fp, x, z) {
-  const c = compiledFootprint(fp);
-  if (c.isRect) {
-    const dx = x < c.minX ? c.minX - x : x > c.maxX ? x - c.maxX : 0;
-    const dz = z < c.minZ ? c.minZ - z : z > c.maxZ ? z - c.maxZ : 0;
-    return dx === 0 && dz === 0 ? 0 : Math.sqrt(dx * dx + dz * dz);
-  }
-  if (insideStandCompiled(c, fp, x, z)) return 0;
-  const { bEdges, bCount } = c;
+  if (insideStand(fp, x, z)) return 0;
+  const { edges, count } = compiledFootprint(fp);
   let best = Infinity;
-  for (let e = 0; e < bCount; e++) {
-    const o = e * 5, ax = bEdges[o], az = bEdges[o + 1], dx = bEdges[o + 2], dz = bEdges[o + 3], invL2 = bEdges[o + 4];
-    let t = invL2 > 0 ? ((x - ax) * dx + (z - az) * dz) * invL2 : 0;
+  for (let e = 0; e < count; e++) {
+    const o = e * 4, ax = edges[o], az = edges[o + 1], dx = edges[o + 2] - ax, dz = edges[o + 3] - az, l2 = dx * dx + dz * dz;
+    let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
     t = t < 0 ? 0 : t > 1 ? 1 : t;
     const ex = x - ax - dx * t, ez = z - az - dz * t, d2 = ex * ex + ez * ez;
     if (d2 < best) best = d2;
@@ -1135,20 +1094,8 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
   // 3. Field pattern: each point belongs to its nearest seed (irregular fields with straight-ish edges); a field hedge
   //    stands wherever two neighbouring lattice points belong to different fields.
   const GRID = 84;
-  const SEED_OFF = 16, SEED_DIM = 32;
-  const seedGrid = new Array(SEED_DIM * SEED_DIM);
-  const seedCache = new Map(); // fallback outside [-16, 15]
+  const seedCache = new Map(); // field seed per lattice cell (pure function of the cell, cached for speed)
   const seedOf = (gx, gz) => {
-    const ix = gx + SEED_OFF, iz = gz + SEED_OFF;
-    if (ix >= 0 && ix < SEED_DIM && iz >= 0 && iz < SEED_DIM) {
-      const slot = iz * SEED_DIM + ix;
-      let seed = seedGrid[slot];
-      if (!seed) {
-        seed = { id: gx * 1000 + gz, x: gx * GRID + (hash2(gx, gz, 301) - 0.5) * 56, z: gz * GRID + (hash2(gx, gz, 302) - 0.5) * 56 };
-        seedGrid[slot] = seed;
-      }
-      return seed;
-    }
     const key = gx * 1000 + gz;
     let seed = seedCache.get(key);
     if (!seed) {
@@ -1174,58 +1121,30 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
     || (Math.abs(x - farm.xM) < 22 && Math.abs(z - farm.zM) < 16);
   const scratchSeed = { id: 0, x: 0, z: 0 };
   // Trim outer field-hedge rings buried past the summer haze horizon (SURROUND_MIST.fullM) while keeping ~1-2 fields crisp.
-  const STEP = 3.5, fieldReach = Math.min(reach - 55, 183.5);
-  const coords = [];
-  for (let v = -fieldReach; v < fieldReach; v += STEP) coords.push(v);
-  coords.push(coords[coords.length - 1] + STEP);
-  const gn = coords.length;
-  const gId = new Int32Array(gn * gn);
-  const gX = new Float64Array(gn * gn);
-  const gZ = new Float64Array(gn * gn);
-  const gValid = new Uint8Array(gn * gn);
-  const sampleGrid = (ri, ci) => {
-    const idx = ri * gn + ci;
-    if (!gValid[idx]) {
-      nearestSeed(cxM + coords[ci], czM + coords[ri], scratchSeed);
-      gId[idx] = scratchSeed.id;
-      gX[idx] = scratchSeed.x;
-      gZ[idx] = scratchSeed.z;
-      gValid[idx] = 1;
-    }
-    return idx;
-  };
-  for (let ri = 0; ri < gn - 1; ri++) {
-    const lz = coords[ri];
-    const z = czM + lz;
-    for (let ci = 0; ci < gn - 1; ci++) {
-      const lx = coords[ci];
-      if (Math.hypot(lx, lz) > fieldReach) continue;
-      const x = cxM + lx;
-      const hi = sampleGrid(ri, ci);
-      const hid = gId[hi], hx = gX[hi], hz = gZ[hi];
-      for (let dir = 0; dir < 2; dir++) {
-        const sxStep = dir === 0 ? STEP : 0, szStep = dir === 0 ? 0 : STEP;
-        const ti = sampleGrid(ri + (dir === 1 ? 1 : 0), ci + (dir === 0 ? 1 : 0));
-        const tid = gId[ti];
-        if (tid === hid) continue;
-        const tx = gX[ti], tz = gZ[ti];
-        const ex = x + sxStep / 2 + (rnd() - 0.5) * 0.8, ez = z + szStep / 2 + (rnd() - 0.5) * 0.8;
-        if (hedgeFree(ex, ez) || hash2(Math.round(ex / 6), Math.round(ez / 6), 309) < 0.03) continue;
-        // The boundary between two fields runs at right angles to the line joining their seeds.
-        const yaw = yawAlong(-(tz - hz), tx - hx);
-        const plant = { group: 'field', species: fbm(ex / 30, ez / 30, 307, 2) > 0.55 ? 'hazel' : 'hawthorn', xM: ex, zM: ez, yaw,
-          sx: 0.95 + rnd() * 0.4, sy: 0.85 + rnd() * 0.5, sz: 2.4 + rnd() * 0.5, tint: 0.84 + rnd() * 0.3 };
-        hedges.push(plant);
-        // Earth-and-stone bank plan (not part of the layout data): which pair of fields this boundary point divides.
-        const lowFirst = hid < tid;
-        const meta = { kind: 'field', pair: lowFirst ? hid + ':' + tid : tid + ':' + hid, x: ex, z: ez,
-          ax: lowFirst ? hx : tx, az: lowFirst ? hz : tz, bx: lowFirst ? tx : hx, bz: lowFirst ? tz : hz, tree: null };
-        planMeta.set(plant, meta);
-        if (rnd() < 0.045) {
-          const model = pickHedgerowModel(trees.length, 41, 0.66, 0.19);
-          const t = makeTree('field', model, ex, ez);
-          if (clearOfStand(t.xM, t.zM, treeClearRadius(t))) { trees.push(t); meta.tree = t; }
-        }
+  const STEP = 3.5, fieldReach = Math.min(reach - 55, 183.5), here = { id: 0, x: 0, z: 0 }, there = { id: 0, x: 0, z: 0 };
+  for (let lz = -fieldReach; lz < fieldReach; lz += STEP) for (let lx = -fieldReach; lx < fieldReach; lx += STEP) {
+    if (Math.hypot(lx, lz) > fieldReach) continue;
+    const x = cxM + lx, z = czM + lz;
+    nearestSeed(x, z, here);
+    for (const s of [[STEP, 0], [0, STEP]]) {
+      nearestSeed(x + s[0], z + s[1], there);
+      if (there.id === here.id) continue;
+      const ex = x + s[0] / 2 + (rnd() - 0.5) * 0.8, ez = z + s[1] / 2 + (rnd() - 0.5) * 0.8;
+      if (hedgeFree(ex, ez) || hash2(Math.round(ex / 6), Math.round(ez / 6), 309) < 0.03) continue;
+      // The boundary between two fields runs at right angles to the line joining their seeds.
+      const yaw = yawAlong(-(there.z - here.z), there.x - here.x);
+      const plant = { group: 'field', species: fbm(ex / 30, ez / 30, 307, 2) > 0.55 ? 'hazel' : 'hawthorn', xM: ex, zM: ez, yaw,
+        sx: 0.95 + rnd() * 0.4, sy: 0.85 + rnd() * 0.5, sz: 2.4 + rnd() * 0.5, tint: 0.84 + rnd() * 0.3 };
+      hedges.push(plant);
+      // Earth-and-stone bank plan (not part of the layout data): which pair of fields this boundary point divides.
+      const lowFirst = here.id < there.id;
+      const meta = { kind: 'field', pair: lowFirst ? here.id + ':' + there.id : there.id + ':' + here.id, x: ex, z: ez,
+        ax: lowFirst ? here.x : there.x, az: lowFirst ? here.z : there.z, bx: lowFirst ? there.x : here.x, bz: lowFirst ? there.z : here.z, tree: null };
+      planMeta.set(plant, meta);
+      if (rnd() < 0.045) {
+        const model = pickHedgerowModel(trees.length, 41, 0.66, 0.19);
+        const t = makeTree('field', model, ex, ez);
+        if (clearOfStand(t.xM, t.zM, treeClearRadius(t))) { trees.push(t); meta.tree = t; }
       }
     }
   }
@@ -2456,42 +2375,22 @@ function paintGround(layout, size) {
   const approach = layout.anchors?.gateway.outward === 'West' ? layout.accessRoad : null;
   const fieldColour = (id) => {
     let look = looks.get(id);
-    if (!look) {
-      look = layout.fieldLook(id);
-      look.c = scale3(P(look.use), look.tone);
-      look.cosA = Math.cos(look.angle);
-      look.sinA = Math.sin(look.angle);
-      looks.set(id, look);
-    }
+    if (!look) { look = layout.fieldLook(id); look.c = scale3(P(look.use), look.tone); looks.set(id, look); }
     return look;
   };
-  // streamZ and laneZ depend only on x: precompute per pixel column and per 2x2 block centre instead of 262k times.
-  const streamCol = new Float64Array(size), laneCol = new Float64Array(size);
-  const halfSize = size >> 1;
-  const streamBlk = new Float64Array(halfSize), laneBlk = new Float64Array(halfSize);
-  for (let i = 0; i < size; i++) {
-    const x = extent.minXM + (i + 0.5) * px;
-    streamCol[i] = layout.streamZ(x);
-    laneCol[i] = layout.laneZ(x);
-  }
-  for (let bi = 0; bi < halfSize; bi++) {
-    const bx = extent.minXM + (bi * 2 + 1) * px;
-    streamBlk[bi] = layout.streamZ(bx);
-    laneBlk[bi] = layout.laneZ(bx);
-  }
   const C = Object.fromEntries(['rough', 'reed', 'water', 'verge', 'yard', 'edge'].map((k) => [k, P(k)]));
   const blend = (c, k, t) => { const q = C[k]; c[0] += (q[0] - c[0]) * t; c[1] += (q[1] - c[1]) * t; c[2] += (q[2] - c[2]) * t; };
   const c = [0, 0, 0];
-  const colourAt = (x, z, sZ, lZ) => {
+  const colourAt = (x, z) => {
     const look = fieldColour(layout.fieldAt(x, z));
     let k = 0.93 + 0.14 * fbm(x / 22, z / 22, 306, 2);
-    if (look.stripes) k *= 1 + look.stripes * Math.sin((x * look.cosA + z * look.sinA) * TWO_PI / 3.4);
+    if (look.stripes) k *= 1 + look.stripes * Math.sin((x * Math.cos(look.angle) + z * Math.sin(look.angle)) * TWO_PI / 3.4);
     c[0] = look.c[0] * k; c[1] = look.c[1] * k; c[2] = look.c[2] * k;
     const rel = reliefAt(x, z);
     if (rel > 20) blend(c, 'rough', sstep(20, 36, rel) * 0.5);
-    const ds = Math.abs(z - sZ);
+    const ds = Math.abs(z - layout.streamZ(x));
     if (ds < 20) { blend(c, 'reed', Math.exp(-(ds / 6) * (ds / 6)) * 0.6); blend(c, 'water', sstep(1.6, 0.9, ds) * 0.95); }
-    const dl = Math.abs(z - lZ);
+    const dl = Math.abs(z - layout.laneZ(x));
     if (dl < 14) blend(c, 'verge', Math.exp(-(dl / 4.2) * (dl / 4.2)) * 0.8);
     if (Math.abs(x - layout.farm.xM) < 11 && Math.abs(z - layout.farm.zM) < 8) blend(c, 'yard', 0.8);
     // Rough grass verge right round the hedge and under the footprint (hidden there by the stand floor).
@@ -2516,17 +2415,12 @@ function paintGround(layout, size) {
   for (let j = 0; j < size; j += 2) for (let i = 0; i < size; i += 2) {
     const bx = extent.minXM + (i + 1) * px, bz = extent.minZM + (j + 1) * px;
     if (distanceOutsideFootprint(fp, bx, bz) > 120) {
-      const bi = i >> 1;
-      colourAt(bx, bz, streamBlk[bi], laneBlk[bi]);
+      colourAt(bx, bz);
       put(i, j, c); put(i + 1, j, c); put(i, j + 1, c); put(i + 1, j + 1, c);
       continue;
     }
-    for (let dj = 0; dj < 2; dj++) {
-      const z = extent.minZM + (j + dj + 0.5) * px;
-      for (let di = 0; di < 2; di++) {
-        const ci = i + di;
-        put(ci, j + dj, colourAt(extent.minXM + (ci + 0.5) * px, z, streamCol[ci], laneCol[ci]));
-      }
+    for (let dj = 0; dj < 2; dj++) for (let di = 0; di < 2; di++) {
+      put(i + di, j + dj, colourAt(extent.minXM + (i + di + 0.5) * px, extent.minZM + (j + dj + 0.5) * px));
     }
   }
   // Soft painted shadows under hedges and trees (backdrop objects cast no real-time shadows). The sun shines from the

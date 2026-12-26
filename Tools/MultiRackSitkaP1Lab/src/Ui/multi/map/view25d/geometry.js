@@ -26,7 +26,7 @@
 // (generated REGEN block, assets/pack-regen.py). Each pack has its own texture readiness group and replaces the older
 // V2 / procedural drawing of its categories only once ready; every position, size, state and decay stage still comes from
 // the MapFrame (see "Workshop packs" below for the presentation rules).
-import { cachedImage, hasPack, loadPack, meshViews, packFailure, uriLength } from './packs.js';
+import { cachedImage, dequantise as dequantisePacked, hasPack, loadPack, meshViews, packFailure, uriLength } from './packs.js';
 import { BufferAttribute, BufferGeometry, CanvasTexture, ClampToEdgeWrapping, Color, ConeGeometry, CylinderGeometry, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, FrontSide, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, LineBasicMaterial, LineDashedMaterial, LineLoop, LineSegments, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, NoColorSpace, Object3D, PlaneGeometry, Quaternion, RepeatWrapping, SRGBColorSpace, ShaderMaterial, Texture, Vector2, Vector3, Vector4 } from './vendor/three.module.min.js';
 import { DEFAULT_ELEVATION_M, elevationOf } from '../contract.js';
 import { competitorBadgeRecords, createCompetitorBadgeLayer, createCompetitorBadgeMaterial } from './competitor-badges.js';
@@ -1721,72 +1721,39 @@ function meanVertexColorHex(geo) {
   return '#' + c.getHexString();
 }
 
+// The same keys as `specs`, each value built by build(spec, key) on its first read. `made` holds the values built so far.
+function lazyTable(specs, build) {
+  const table = {};
+  const made = {};
+  for (const [key, spec] of Object.entries(specs)) {
+    Object.defineProperty(table, key, { enumerable: true, get: () => (made[key] ??= build(spec, key)) });
+  }
+  return { table, made };
+}
+
 // Shared unit geometries + materials owned by the renderer for its mount lifetime.
 export function createSharedPrimitives() {
-  // Build procedural crown, trunk and deadwood unit geometries lazily on first use so cold load never runs 3D noise
-  // builders for species absent from the opening stand (or replaced by display forms).
-  const builtCrowns = new Map();
-  const crownGeometries = {};
-  for (const [kind, spec] of Object.entries(CROWN_KINDS)) {
-    Object.defineProperty(crownGeometries, kind, {
-      enumerable: true,
-      get() {
-        let variants = builtCrowns.get(kind);
-        if (!variants) {
-          variants = [];
-          for (let v = 0; v < spec.variants; v++) variants.push(spec.builder(v));
-          builtCrowns.set(kind, variants);
-        }
-        return variants;
-      },
+  // The procedural crowns take the longest of these shapes to build. A stand uses only a few kinds (most of them just as pick
+  // proxies), so each kind is built when a stand first needs it.
+  const { table: crownGeometries, made: madeCrowns } = lazyTable(CROWN_KINDS, (spec) =>
+    Array.from({ length: spec.variants }, (_, v) => spec.builder(v)));
+  const { table: crownCatalog } = lazyTable(CROWN_KINDS, (spec, kind) => {
+    const variants = crownGeometries[kind];
+    return Object.freeze({
+      kind,
+      form: spec.form,
+      builder: spec.builder.name,
+      variants: variants.length,
+      trianglesPerVariant: variants.map((g) => g.getAttribute('position').count / 3),
+      meanColorHex: meanVertexColorHex(variants[0]),
     });
-  }
-  let cachedCrownCatalog = null;
-  const getCrownCatalog = () => {
-    if (!cachedCrownCatalog) {
-      const cat = {};
-      for (const [kind, spec] of Object.entries(CROWN_KINDS)) {
-        const variants = crownGeometries[kind];
-        cat[kind] = Object.freeze({
-          kind,
-          form: spec.form,
-          builder: spec.builder.name,
-          variants: variants.length,
-          trianglesPerVariant: variants.map((g) => g.getAttribute('position').count / 3),
-          meanColorHex: meanVertexColorHex(variants[0]),
-        });
-      }
-      cachedCrownCatalog = Object.freeze(cat);
-    }
-    return cachedCrownCatalog;
-  };
-  const builtTrunks = new Map();
+  });
   const trunkGeometries = {};
+  const trunkCatalog = {};
   for (const [kind, builder] of Object.entries(TRUNK_KINDS)) {
-    Object.defineProperty(trunkGeometries, kind, {
-      enumerable: true,
-      get() {
-        let geo = builtTrunks.get(kind);
-        if (!geo) {
-          geo = builder();
-          builtTrunks.set(kind, geo);
-        }
-        return geo;
-      },
-    });
+    trunkGeometries[kind] = builder();
+    trunkCatalog[kind] = Object.freeze({ kind, builder: builder.name, triangles: trunkGeometries[kind].getAttribute('position').count / 3 });
   }
-  let cachedTrunkCatalog = null;
-  const getTrunkCatalog = () => {
-    if (!cachedTrunkCatalog) {
-      const cat = {};
-      for (const [kind, builder] of Object.entries(TRUNK_KINDS)) {
-        const geo = trunkGeometries[kind];
-        cat[kind] = Object.freeze({ kind, builder: builder.name, triangles: geo.getAttribute('position').count / 3 });
-      }
-      cachedTrunkCatalog = Object.freeze(cat);
-    }
-    return cachedTrunkCatalog;
-  };
 
   const unitSapling = new ConeGeometry(0.75, 1, 7, 1);
   unitSapling.translate(0, 0.5, 0);
@@ -1794,22 +1761,13 @@ export function createSharedPrimitives() {
   const unitCollar = new CylinderGeometry(1.18, 1.18, 0.42, 14, 1, true);
   unitCollar.translate(0, 0.21, 0);
 
-  const builtLazyGeoms = new Map();
-  const defineLazyGeom = (target, key, builder) => {
-    Object.defineProperty(target, key, {
-      enumerable: true,
-      get() {
-        let g = builtLazyGeoms.get(key);
-        if (!g) {
-          g = builder();
-          builtLazyGeoms.set(key, g);
-        }
-        return g;
-      },
-    });
-  };
-  const eagerGeometries = {
+  const geometries = {
     unitFormCrown: new IcosahedronGeometry(1, 2),
+    unitSnag: buildSnagGeometry(),
+    unitStumpBody: buildStumpBodyGeometry(),
+    unitStumpCap: buildStumpCapGeometry(),
+    unitLog: buildLogGeometry(),
+    unitBranch: buildBranchGeometry(),
     unitSapling,
     // Mark lines: solid, dashed (12 arcs) and dotted (20 short arcs, distinct from the dashed ring in greyscale) rings.
     unitRing: lineGeometry(circleLines(1, 1), 'mg-ring'),
@@ -1829,12 +1787,6 @@ export function createSharedPrimitives() {
     unitBrokenTube: buildUnitTubeGeometry(true),
     unitStake: (() => { const g = new CylinderGeometry(1, 1, 1, 6, 1); g.translate(0, 0.5, 0); g.name = 'mg-stake'; return g; })(),
   };
-  const geometries = { ...eagerGeometries };
-  defineLazyGeom(geometries, 'unitSnag', buildSnagGeometry);
-  defineLazyGeom(geometries, 'unitStumpBody', buildStumpBodyGeometry);
-  defineLazyGeom(geometries, 'unitStumpCap', buildStumpCapGeometry);
-  defineLazyGeom(geometries, 'unitLog', buildLogGeometry);
-  defineLazyGeom(geometries, 'unitBranch', buildBranchGeometry);
 
   // Realistic asset resources (geometry decoded synchronously; textures may still be decoding in the browser).
   const assets = createAssetPrimitives();
@@ -2011,8 +1963,8 @@ export function createSharedPrimitives() {
       return proceduralGroundTexture ? 'procedural-canvas' : null;
     },
     // Procedural catalogs: for the three asset species these geometries are pick proxies only (never drawn).
-    get crownCatalog() { return getCrownCatalog(); },
-    get trunkCatalog() { return getTrunkCatalog(); },
+    crownCatalog: Object.freeze(crownCatalog),
+    trunkCatalog: Object.freeze(trunkCatalog),
     badgeAtlas,
     setCrownOpacity,
     get crownOpacityReduced() {
@@ -2049,13 +2001,9 @@ export function createSharedPrimitives() {
       sceneMaterials.clear();
       if (competitorBadgeMaterial) competitorBadgeMaterial.dispose();
       competitorBadgeMaterial = null;
-      for (const g of Object.values(eagerGeometries)) g.dispose();
-      for (const g of builtLazyGeoms.values()) g.dispose();
-      builtLazyGeoms.clear();
-      for (const list of builtCrowns.values()) for (const g of list) g.dispose();
-      builtCrowns.clear();
-      for (const g of builtTrunks.values()) g.dispose();
-      builtTrunks.clear();
+      for (const g of Object.values(geometries)) g.dispose();
+      for (const list of Object.values(madeCrowns)) for (const g of list) g.dispose();
+      for (const g of Object.values(trunkGeometries)) g.dispose();
       for (const m of Object.values(materials)) m.dispose();
       for (const m of Object.values(crownMaterials)) m.dispose();
       for (const m of Object.values(trunkMaterials)) m.dispose();
@@ -2200,9 +2148,10 @@ export function standPacks(frame) {
       else {
         const species = canonicalSpeciesId(item.speciesId);
         if (species === SITKA_SPECIES_ID) {
-          // Living Sitka draws sitkaforms; fetch Pass 7 sitka-spruce.bin (19 MB) only as fallback if sitkaforms failed.
+          // Living Sitka draws the display forms. The Pass 7 pack (19 MB) is only their stand-in, so it is asked for once the
+          // forms have failed; the forms stay wanted, so their retries go on.
+          names.add('sitkaforms');
           if (packFailure('sitkaforms')) names.add(species);
-          else names.add('sitkaforms');
         }
         if (species === PINE_SPECIES_ID) names.add('pine');
         const forms = broadleafPack(species);
@@ -2247,30 +2196,7 @@ function decodeModelPayload(meta, ranges, textureTable) {
     const key = viewIndex + ':' + lo.join(',') + ':' + hi.join(',');
     let out = dequantised.get(key);
     if (!out) {
-      const q = views[viewIndex];
-      const len = q.length;
-      out = new Float32Array(len);
-      if (comps === 3) {
-        const l0 = lo[0], l1 = lo[1], l2 = lo[2];
-        const s0 = (hi[0] - l0) / 65535, s1 = (hi[1] - l1) / 65535, s2 = (hi[2] - l2) / 65535;
-        for (let i = 0; i < len; i += 3) {
-          out[i] = l0 + q[i] * s0;
-          out[i + 1] = l1 + q[i + 1] * s1;
-          out[i + 2] = l2 + q[i + 2] * s2;
-        }
-      } else if (comps === 2) {
-        const l0 = lo[0], l1 = lo[1];
-        const s0 = (hi[0] - l0) / 65535, s1 = (hi[1] - l1) / 65535;
-        for (let i = 0; i < len; i += 2) {
-          out[i] = l0 + q[i] * s0;
-          out[i + 1] = l1 + q[i + 1] * s1;
-        }
-      } else {
-        for (let i = 0; i < len; i++) {
-          const c = i % comps;
-          out[i] = lo[c] + (q[i] / 65535) * (hi[c] - lo[c]);
-        }
-      }
+      out = dequantisePacked(views[viewIndex], lo, hi, comps);
       dequantised.set(key, out);
     }
     return out;
@@ -2354,33 +2280,7 @@ export function decodeGroundPayload() {
   const t0 = nowMs();
   const meta = GROUND_PAYLOAD_META;
   const { views, binaryBytes } = meshViews(meta, GROUND_PAYLOAD_MESH);
-  const dequantise = (viewIndex, lo, hi, comps) => {
-    const q = views[viewIndex];
-    const len = q.length;
-    const out = new Float32Array(len);
-    if (comps === 3) {
-      const l0 = lo[0], l1 = lo[1], l2 = lo[2];
-      const s0 = (hi[0] - l0) / 65535, s1 = (hi[1] - l1) / 65535, s2 = (hi[2] - l2) / 65535;
-      for (let i = 0; i < len; i += 3) {
-        out[i] = l0 + q[i] * s0;
-        out[i + 1] = l1 + q[i + 1] * s1;
-        out[i + 2] = l2 + q[i + 2] * s2;
-      }
-    } else if (comps === 2) {
-      const l0 = lo[0], l1 = lo[1];
-      const s0 = (hi[0] - l0) / 65535, s1 = (hi[1] - l1) / 65535;
-      for (let i = 0; i < len; i += 2) {
-        out[i] = l0 + q[i] * s0;
-        out[i + 1] = l1 + q[i + 1] * s1;
-      }
-    } else {
-      for (let i = 0; i < len; i++) {
-        const c = i % comps;
-        out[i] = lo[c] + (q[i] / 65535) * (hi[c] - lo[c]);
-      }
-    }
-    return out;
-  };
+  const dequantise = (viewIndex, lo, hi, comps) => dequantisePacked(views[viewIndex], lo, hi, comps);
   const mesh = (p) => ({
     vertexCount: p.vertexCount,
     position: dequantise(p.position, p.positionMin, p.positionMax, 3),
@@ -4929,22 +4829,19 @@ export function sitkaFormFit(fit, heightM, dbhCm, crownRadiusM) {
 
 // FitStem as a relative morph target: offset = (-x (1 - b), 0, -z (1 - b)), b = smoothstep(0.35, 1.15, |xz|) in model metres.
 function addSitkaFormStemFit(geometry) {
-  const pos = geometry.getAttribute('position');
-  const pa = pos.array;
-  const len = pos.count * 3;
-  const oa = new Float32Array(len);
-  for (let i = 0; i < len; i += 3) {
-    const x = pa[i];
-    const z = pa[i + 2];
-    const r = Math.sqrt(x * x + z * z);
-    if (r >= 1.15) continue;
-    const t = r <= 0.35 ? 0 : (r - 0.35) / 0.8;
+  const position = geometry.getAttribute('position').array;
+  const offsets = new Float32Array(position.length);
+  for (let i = 0; i < position.length; i += 3) {
+    const x = position[i];
+    const z = position[i + 2];
+    if (x * x + z * z > 1.33) continue; // past 1.15 m the offset is 0: most of a crown, so skip the slower exact distance
+    const t = Math.min(1, Math.max(0, (Math.hypot(x, z) - 0.35) / 0.8));
     const keep = 1 - t * t * (3 - 2 * t);
-    oa[i] = -x * keep;
-    oa[i + 2] = -z * keep;
+    offsets[i] = -x * keep;
+    offsets[i + 2] = -z * keep;
   }
   geometry.morphTargetsRelative = true;
-  geometry.morphAttributes.position = [new BufferAttribute(oa, 3)];
+  geometry.morphAttributes.position = [new BufferAttribute(offsets, 3)];
 }
 
 // Linear daylight multipliers of the form materials under the stand's sunny rig (on top of the packed glTF colour factors).

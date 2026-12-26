@@ -37,6 +37,17 @@ export function meshViews(meta, ranges) {
   return { views, binaryBytes };
 }
 
+// 16-bit packed values back to metres (or UV / colour units), one component at a time. Written as plain strided loops because
+// it unpacks millions of values before the first draw; the arithmetic per value is the packers' own, so every bit matches.
+export function dequantise(packed, lo, hi, comps) {
+  const out = new Float32Array(packed.length);
+  for (let c = 0; c < comps; c++) {
+    const from = lo[c], range = hi[c] - lo[c];
+    for (let i = c; i < packed.length; i += comps) out[i] = from + (packed[i] / 65535) * range;
+  }
+  return out;
+}
+
 function textureBytes(file, bytes = bytesOf(file.pack)) {
   return bytes.subarray(file.offset, file.offset + file.bytes);
 }

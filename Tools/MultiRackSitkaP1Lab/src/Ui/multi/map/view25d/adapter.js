@@ -348,14 +348,16 @@ export function joinBankFaces(layer, plan) {
   }
 }
 
-// Start fetching and decoding the always-needed base packs (ground, surround hedgerows/banks, paths/road, oak/beech
-// hedgerow trees and core fallback pack) in parallel with the opening stand API read, before WebGL setup runs.
-// Species-specific packs (sitkaforms, oakforms, beechforms, pine, deadwood, regen) wait until the stand frame is known.
+// Starts reading and decoding packs ahead of prepareView, which waits for the same requests. A failure here is not the last
+// word: prepareView asks again and deals with it.
+function readAhead(names) {
+  for (const name of names) if (!hasPack(name)) prepareStandPack(name).catch(() => {});
+}
+
+// The packs every stand draws (ground, paths, hedges and their oak and beech), asked for while the page is still reading the
+// opening stand. Which species that stand holds is not known yet, so their packs wait for mount().
 export function prefetchBasePacks() {
-  if (typeof fetch !== 'function') return;
-  for (const name of BASE_STAND_PACKS) {
-    if (!hasPack(name)) prepareStandPack(name).catch(() => {});
-  }
+  readAhead(BASE_STAND_PACKS);
 }
 
 export function createView25dRenderer() {
@@ -1127,8 +1129,7 @@ export function createView25dRenderer() {
     styleStandMarks(currentBuild);
     scene.add(currentBuild.rootGroup);
     applyContours();
-    // Kick off async shader compilation for stand meshes before building the countryside surround so Mesa compiles
-    // stand shaders on background threads while deriveSurroundLayout / buildSurroundLayer run on the main thread.
+    // First build: the graphics driver can compile the stand's shaders while the countryside is being built below.
     if (force) compileVisible(currentBuild.rootGroup);
     updateSurround(frame);
     fitSunToBounds(currentBuild.bounds);
@@ -2926,10 +2927,9 @@ export function createView25dRenderer() {
     } else retries.delete(name);
   }
 
-  // Compile only visible, non-empty drawables in `root` using `scene`'s lights so invisible pick proxies and hidden
-  // fallbacks never waste shader compiles.
+  // Asks the driver for the shaders of everything `root` will draw. Hidden pick proxies and empty batches need none, so they
+  // are left out (renderer.compile alone would take them too). The lights and the mist come from the whole scene.
   function compileVisible(root) {
-    if (!renderer || typeof renderer.compile !== 'function' || !scene || !camera || !root) return;
     const target = {
       traverse(cb) {
         root.traverseVisible((obj) => {
@@ -2937,51 +2937,34 @@ export function createView25dRenderer() {
           cb(obj);
         });
       },
-      traverseVisible() {},
+      traverseVisible() {}, // compile() looks for extra lights here; the scene already gives them all
     };
     renderer.compile(target, camera, scene);
   }
 
-  // Kick off background compilation of hedgerow/hedgebank shaders right after installPrimitives() so Mesa compiles them
-  // in parallel with buildStandScene() and updateSurround(). Matches the real InstancedMesh flags (instanceColor,
-  // receiveShadow=false, morphTargets) so Three.js hits the exact same WebGLProgram cache entries with zero duplicates.
-  function prewarmSceneryShaders() {
-    if (!renderer || typeof renderer.compile !== 'function' || !scene || !camera || !primitives) return;
+  // The hedge and bank shaders are the slowest to compile and need only the kits, so the driver starts on them before the
+  // stand is built. Each stand-in mesh has the same features as the real ones (instance tint, stem-fit morph, no shadows), because
+  // three.js would otherwise compile a second version.
+  function precompileHedges() {
+    const { hedgerow, hedgebank } = primitives;
+    const models = [
+      ...(hedgerow.ready ? ['hawthorn-01', 'oak', 'beech-01'].map((name) => hedgerow.modelFor(name)) : []),
+      ...(hedgebank.ready ? [hedgebank.modelFor('full_a', 0)] : []),
+    ].filter(Boolean);
     const group = new Group();
-    const temps = [];
-    const seen = new Set();
-    const white = new Color(1, 1, 1);
-    const addModel = (model) => {
-      if (!model || !Array.isArray(model.primitives)) return;
-      for (const p of model.primitives) {
-        const key = (p.material ? p.material.uuid : '') + '|' + Boolean(p.geometry?.morphAttributes?.position);
-        if (!p.geometry || !p.material || seen.has(key)) continue;
-        seen.add(key);
-        const m = new InstancedMesh(p.geometry, p.material, 1);
-        m.setColorAt(0, white);
-        if (p.geometry.morphAttributes.position) {
-          m.setMorphAt(0, { morphTargetInfluences: new Array(p.geometry.morphAttributes.position.length).fill(0) });
-        }
-        m.castShadow = false;
-        m.receiveShadow = false;
-        temps.push(m);
-        group.add(m);
-      }
-    };
-    if (primitives.hedgerow?.ready) {
-      addModel(primitives.hedgerow.modelFor('hawthorn-01'));
-      addModel(primitives.hedgerow.modelFor('oak'));
-      addModel(primitives.hedgerow.modelFor('beech-01'));
+    for (const { geometry, material } of models.flatMap((model) => model.primitives)) {
+      const mesh = new InstancedMesh(geometry, material, 1);
+      mesh.setColorAt(0, new Color(1, 1, 1));
+      const morphs = geometry.morphAttributes.position;
+      if (morphs) mesh.setMorphAt(0, { morphTargetInfluences: morphs.map(() => 0) });
+      group.add(mesh);
     }
-    if (primitives.hedgebank?.ready) {
-      addModel(primitives.hedgebank.modelFor('full_a', 0));
-    }
-    if (temps.length > 0) {
-      renderer.compile(group, camera, scene);
-      for (const m of temps) m.dispose();
-      group.clear();
-    }
+    renderer.compile(group, camera, scene);
+    for (const mesh of group.children) mesh.dispose();
   }
+
+  // Lets input and painting in between two long steps of the first build.
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   async function prepareView(names) {
     const generation = mountGeneration;
@@ -3008,10 +2991,8 @@ export function createView25dRenderer() {
         names = neededPacks();
       }
       installPrimitives();
-      // Start compiling hedgerow/hedgebank shaders on Mesa's worker threads before buildStandScene + updateSurround run.
-      prewarmSceneryShaders();
-      // Yield briefly after building primitives so long startup work is broken into shorter tasks without delaying reveal.
-      await new Promise(resolve => setTimeout(resolve, 0));
+      precompileHedges();
+      await pause();
       if (!active()) return;
       const a = primitives.assets;
       const groups = [];
@@ -3030,12 +3011,14 @@ export function createView25dRenderer() {
         camera.updateProjectionMatrix();
         pendingZoom = null;
       }
-      await new Promise(resolve => setTimeout(resolve, 0));
-      if (!active()) return;
       compileVisible(scene);
+      await pause();
+      if (!active()) return;
       loading = false;
-      drawNow();
-      revealWhenDrawn();
+      // Draws what was built, or first catches up with a stand that changed during a pause (even one with another species,
+      // which then keeps the veil until its trees are ready).
+      render(lastFrame);
+      if (!switchingSpecies) revealWhenDrawn();
       scheduleRetries();
     } catch (error) {
       if (active()) failLoading(error);
@@ -3050,13 +3033,7 @@ export function createView25dRenderer() {
       }
     }
     if (mounted) return;
-    // Start fetching and decoding the opening stand's required packs before synchronous WebGL context/renderer setup so
-    // network I/O and worker image decoding overlap with WebGL initialization.
-    if (lastFrame && typeof fetch === 'function') {
-      for (const name of standPacks(lastFrame)) {
-        if (!hasPack(name) && !installed.has(name)) prepareStandPack(name).catch(() => {});
-      }
-    }
+    if (lastFrame) readAhead(standPacks(lastFrame)); // the rest of this stand's packs load while WebGL is being set up
     containerEl = container || byId('view25d-host');
     if (!containerEl) throw new Error('2.5D host container missing');
 
@@ -3085,9 +3062,6 @@ export function createView25dRenderer() {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    // Skip synchronous per-program getProgramInfoLog / getShaderInfoLog checks on first draw so parallel shader
-    // compilation is not stalled by diagnostic IPC round-trips.
-    if (renderer.debug) renderer.debug.checkShaderErrors = false;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     // The countryside surround fades into this mist colour at the edge of the world (orthographic camera: no sky).
     renderer.setClearColor(new Color(SURROUND_PALETTE.mist), 1);
