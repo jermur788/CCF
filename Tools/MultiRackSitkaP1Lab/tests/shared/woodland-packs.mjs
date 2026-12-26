@@ -25,6 +25,12 @@ export function failPack(name, message) {
   return () => { fs.readFileSync = read; hook.deregister(); };
 }
 
+// The first build pauses twice to let input through, so its draw comes a moment after the last pack is ready.
+// `drawn` says whether the fake renderer has drawn since the mount.
+export async function firstDraw(drawn) {
+  for (const end = Date.now() + 5000; !drawn() && Date.now() < end;) await new Promise((resolve) => setImmediate(resolve));
+}
+
 // Give the real loader a browser URL, so fake WebGL mounts exercise fetch instead of offline disk views.
 let id = 0;
 export function browserPacks(Renderer, { fail = [], images = false } = {}) {

@@ -30,7 +30,7 @@
 //   page's rank-toggle intent (no engine call, no time step, the frame untouched), Shift+T toggles tags only while inspecting, the
 //   light / tag / spread / wire controls, hover readout, and an exact restore on close (badges, overlay, controls). Click points
 //   are fixed fixture pixels independent of picking; Shift+T aimed at a text field never toggles the tags.
-import { browserPacks } from '../shared/woodland-packs.mjs';
+import { browserPacks, firstDraw } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -1609,9 +1609,7 @@ const intents = [];
 const frame1 = frameOf(1);
 a.mount(host, { initialFrame: frame1, onIntent: (i) => intents.push(i) });
 a.render(frame1);
-await flush();
-// The first build pauses twice to let input through, so its draw comes a moment later.
-for (const end = Date.now() + 5000; !lastScene && Date.now() < end;) await flush();
+await firstDraw(() => lastScene);
 const d = () => A.getActiveView25dDiagnostics();
 const badgesMesh = () => { let m = null; lastScene.traverse((o) => { if (o.name === 'competitor-badges' && o.isInstancedMesh) m = o; }); return m; };
 const lastOf = (type) => { const list = canvasListeners.get(type) || []; return list[list.length - 1]; }; // the adapter's own (registered after OrbitControls)

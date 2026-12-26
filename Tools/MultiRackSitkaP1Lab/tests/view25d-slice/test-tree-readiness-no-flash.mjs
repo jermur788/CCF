@@ -158,7 +158,7 @@ await withCase('core-fail', (src) => (pineUriLens.has(src.length) ? 'hold' : 'fa
 const adapterSrc = readFileSync(join(dir, 'adapter.js'), 'utf8');
 ok(/primitives\.assets\.ready \? 'assets' : primitives\.assets\.failed \? 'core-failed' : 'core-pending'/.test(adapterSrc) &&
   /await Promise\.all\(names\.map/.test(adapterSrc) && /if \(active\(\)\) failLoading\(error\)/.test(adapterSrc) &&
-  /drawNow\(\);\s+revealWhenDrawn\(\);/.test(adapterSrc) && !adapterSrc.includes('rebuildForReadiness'),
+  /render\(lastFrame\);\s+if \(!switchingSpecies\) revealWhenDrawn\(\);/.test(adapterSrc) && !adapterSrc.includes('rebuildForReadiness'),
   'adapter keeps distinct CORE states, waits for all required groups, reports failure and reveals after drawing');
 
 console.log(`TREE-READINESS-NO-FLASH PASS: ${passed} assertions`);
