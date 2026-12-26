@@ -1,9 +1,13 @@
-// Renderer check for browser-guard.sh: start Chromium with the test drivers' own graphics flags, read the WebGL renderer
-// and say whether it is hardware. Uses the debugging pipe, so it opens no port and needs no Playwright.
-//   node browser-guard.mjs <browser> <new profile folder>
+// Renderer check for browser-guard.sh: start Chromium, read the WebGL renderer and say whether it is hardware.
+// Uses the debugging pipe, so it opens no port and needs no Playwright.
+//   node browser-guard.mjs host <browser> <new profile folder>
+//     Uses the test drivers' own graphics flags.
+//   node browser-guard.mjs launch <path> <new profile folder> <marker name>
+//     Repeats a browser the guarded command started, described by <path>.program, <path>.arguments and <path>.environment.
+//     The marker is the variable browser-guard.sh tracks processes by. It is reset, so this browser counts as a check.
 // Exit codes: 0 hardware, 2 software, 3 unknown or unreadable. browser-guard.sh sets the time limit.
 import { spawn } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|lavapipe|swrast|\bsoftware\b|microsoft basic render/i;
@@ -17,6 +21,26 @@ export function classifyRenderer(...names) {
   return texts.some((text) => /[a-z]/i.test(text.replace(NOT_A_DEVICE, ''))) ? 'hardware' : 'unknown';
 }
 
+const splitNul = (text) => text.split('\0').filter(Boolean);
+
+// Reads a browser launch that browser-guard.sh recorded.
+export function readLaunch(path, marker) {
+  const read = (name) => readFileSync(`${path}.${name}`, 'utf8');
+  const env = {};
+  for (const entry of splitNul(read('environment'))) {
+    const at = entry.indexOf('=');
+    if (at > 0) env[entry.slice(0, at)] = entry.slice(at + 1);
+  }
+  env[marker] = 'probe';
+  return {
+    browser: read('program'),
+    // A browser with a visible window is repeated far off screen, so it does not cover the command's own window.
+    args: [...splitNul(read('arguments')), '--no-first-run', '--no-default-browser-check', '--window-size=640,360',
+      '--window-position=-4000,-4000'],
+    env,
+  };
+}
+
 const READ_RENDERER = `(() => {
   const canvas = document.createElement('canvas');
   const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
@@ -25,10 +49,9 @@ const READ_RENDERER = `(() => {
   return { unmasked: info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL), plain: gl.getParameter(gl.RENDERER) };
 })()`;
 
-async function readRenderer(browser, profile) {
-  const { chromiumLaunchArgs } = await import('../../tests/shared/chromium-boot.mjs');
-  const child = spawn(browser, [...chromiumLaunchArgs(640, 360), '--remote-debugging-pipe', '--user-data-dir=' + profile],
-    { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+async function readRenderer({ browser, args, env }, profile) {
+  const child = spawn(browser, [...args, '--remote-debugging-pipe', '--user-data-dir=' + profile],
+    { env, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   const pending = new Map();
   const ended = new Promise((_, reject) => {
     child.once('error', reject);
@@ -66,8 +89,17 @@ async function readRenderer(browser, profile) {
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   let kind = 'unknown';
   try {
-    const [browser, profile] = process.argv.slice(2);
-    const renderer = await readRenderer(browser, profile);
+    const [mode, target, profile, marker] = process.argv.slice(2);
+    let launch;
+    if (mode === 'host') {
+      const { chromiumLaunchArgs } = await import('../../tests/shared/chromium-boot.mjs');
+      launch = { browser: target, args: chromiumLaunchArgs(640, 360), env: process.env };
+    } else if (mode === 'launch') {
+      launch = readLaunch(target, marker);
+    } else {
+      throw new Error(`unknown mode ${mode}`);
+    }
+    const renderer = await readRenderer(launch, profile);
     kind = classifyRenderer(renderer?.unmasked, renderer?.plain);
     console.error(`browser-guard: WebGL renderer: ${renderer ? renderer.unmasked || renderer.plain || '(empty)' : '(no WebGL)'} [${kind}]`);
   } catch (error) {
