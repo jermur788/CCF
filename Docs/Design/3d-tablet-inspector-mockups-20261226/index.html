@@ -157,7 +157,7 @@ text.middle, .number text { text-anchor:middle }
     <path fill="#95aa5a" d="M-13 1L-5-4L-10-10L-2-7L0-16L3-6L10-10L6-3L13 1L4 0L5 7L0 3L-5 10L-4 1Z"/>
     <path fill="#d0cb7b" d="M0-8L2-3L6-2L1 0L0 4L-2 0L-7-2L-2-3Z"/>
   </g>
-  <pattern id="canopy" width="126" height="126" patternUnits="userSpaceOnUse" x="9" y="9" overflow="visible">
+  <pattern id="canopy" width="126" height="126" viewBox="0 0 126 126" patternUnits="userSpaceOnUse" x="9" y="9">
     <rect width="126" height="126" fill="#605739"/>
     <use href="#crown" transform="translate(21 21) rotate(12) scale(1.07)" color="#486d43"/>
     <use href="#crown" transform="translate(63 21) rotate(55) scale(.93)" color="#5c7845"/>
@@ -170,15 +170,15 @@ text.middle, .number text { text-anchor:middle }
     <use href="#crown" transform="translate(105 105) rotate(51) scale(1.04)" color="#466d4a"/>
   </pattern>
   <g id="double">
-    <circle r="18" stroke="#081712" stroke-width="6" fill="#081712" fill-opacity=".72"/>
-    <circle r="19.5" stroke="currentColor" stroke-width="2.3" fill="none"/>
-    <circle r="15.5" stroke="currentColor" stroke-width="1.6" fill="none"/>
+    <circle r="16" stroke="#081712" stroke-width="6" fill="#101612" fill-opacity=".92"/>
+    <circle r="18" stroke="currentColor" stroke-width="2.3" fill="none"/>
+    <circle r="14" stroke="currentColor" stroke-width="1.6" fill="none"/>
   </g>
   <g id="crop" class="key" color="#f5d57a">
-    <use href="#double"/><text class="middle bold" y="7" style="font-size:21px">C</text>
+    <use href="#double"/><text class="middle bold" y="7" color="#fff" style="font-size:20px">C</text>
   </g>
   <g id="habitat" class="key" color="#5fe08a">
-    <use href="#double"/><text class="middle bold" y="7" style="font-size:21px">H</text>
+    <use href="#double"/><text class="middle bold" y="7" color="#fff" style="font-size:20px">H</text>
   </g>
   <g id="fell">
     <circle r="18" stroke="#081712" stroke-width="6" fill="#081712" fill-opacity=".8"/>
@@ -225,7 +225,7 @@ text.middle, .number text { text-anchor:middle }
   <g id="fixed">
     <g>
       <use href="#plot"/>
-      <g transform="translate(156 324) rotate(45)">
+      <g transform="translate(177 303) rotate(45)">
         <path d="M0 0L-37-69H37Z" fill="#ffdb85" opacity=".35"/>
         <use href="#me"/>
       </g>
@@ -246,7 +246,7 @@ text.middle, .number text { text-anchor:middle }
   <g id="turned">
     <g transform="rotate(-90 240 240)">
       <use href="#plot"/>
-      <g transform="translate(156 324) rotate(90)">
+      <g transform="translate(177 303) rotate(90)">
         <path d="M0 0L-37-69H37Z" fill="#ffdb85" opacity=".35"/>
         <use href="#me"/>
       </g>
@@ -336,7 +336,7 @@ text.middle, .number text { text-anchor:middle }
     <text class="big" x="540" y="125">R1-75</text>
     <use href="#crop-tag" x="712" y="99"/>
     <text x="540" y="151">Sitka spruce · 25 years</text>
-    <rect x="538" y="176" width="371" height="237" rx="8" fill="#173c33"/>
+    <rect x="538" y="172" width="371" height="245" rx="8" fill="#173c33"/>
     <use href="#map-key" x="560" y="176" color="#fffef2"/>
     <text x="540" y="451" class="bold">Competitors · strongest first</text>
     <use href="#index" x="542" y="470"/>
