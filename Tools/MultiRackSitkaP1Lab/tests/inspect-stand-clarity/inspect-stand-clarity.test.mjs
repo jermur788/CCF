@@ -1610,6 +1610,8 @@ const frame1 = frameOf(1);
 a.mount(host, { initialFrame: frame1, onIntent: (i) => intents.push(i) });
 a.render(frame1);
 await flush();
+// The first build pauses twice to let input through, so its draw comes a moment later.
+for (const end = Date.now() + 5000; !lastScene && Date.now() < end;) await flush();
 const d = () => A.getActiveView25dDiagnostics();
 const badgesMesh = () => { let m = null; lastScene.traverse((o) => { if (o.name === 'competitor-badges' && o.isInstancedMesh) m = o; }); return m; };
 const lastOf = (type) => { const list = canvasListeners.get(type) || []; return list[list.length - 1]; }; // the adapter's own (registered after OrbitControls)
