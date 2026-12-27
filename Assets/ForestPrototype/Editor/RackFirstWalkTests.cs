@@ -220,7 +220,7 @@ public sealed class RackFirstWalkTests
                 var panel = Panel(now);
                 Assert.That(panel.Title, Is.Not.Empty);
                 Assert.That(panel.How, Is.Not.Empty);
-                if (now.Spotlight != null) Assert.That(rack.Mark(now.Spotlight), Is.AnyOf("", "PendingFell"));
+                if (now.Spotlight != null) Assert.That(rack.Mark(now.Spotlight), Is.EqualTo("").Or.EqualTo("PendingFell"));
                 var again = new Rack { Active = rack.Active };
                 foreach (var pair in rack.Marks) again.Marks[pair.Key] = pair.Value;
                 Assert.That(again.Now().Part, Is.EqualTo(now.Part), "the marks alone decide the part");
