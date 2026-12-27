@@ -523,7 +523,7 @@ public sealed class RackHalfTests
                 // Never a trap: from the map's minimum on, every line says the player may go.
                 Assert.That(guide.Copy, Does.Contain("You decide when this half is finished").And.Contain("return whenever you like").And.Contain("only suggestions"));
                 Assert.That(guide.How, Does.Contain("Esc").And.Contain(RackCoach.ReturnLabel));
-                Assert.That(line, Does.Contain("as you like").And.Contain("Esc → " + RackCoach.ReturnLabel));
+                Assert.That(line, Does.Contain("as you like").And.Contain("[Esc] → " + RackCoach.ReturnLabel));
             }
             // One new mark in this half is enough for the Woodland Map to go on.
             Assert.That(guide.How.Contains(RackCoach.ReturnLabel), Is.EqualTo(done > 0));

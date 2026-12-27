@@ -297,10 +297,11 @@ internal sealed class RackWalkHud : IRackHudView
         string status = s.Name == null ? "" : (s.Badge ?? "No mark") + "  ·  " + s.Eligibility;
         sight.text = s.Species + "   ·   " + s.Name + "\n" + s.Details + "\n" + status;
         sightTool.text = "[C] Crop    [H] Habitat    [X] Fell" + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray));
+        const string rivals = "Left-click a Crop Tree for rivals";
         sightKeys.text = (s.Marking ? "Left Spray    Right Clear    [U] Undo    " : "") +
             $"[F] Crop Lens {RackLenses.Name(s.Lens ?? RackLens.Off)}   [Y] Habitat Lens {(s.HabitatLens ? "On" : "Off")}   " +
             (s.PreviewKey == null ? "" : s.PreviewKey + "    ") +
-            "[E] Inspect    [T] Tablet    [Tab] Cursor    [R] HUD    [Esc] Close / pause    [F10] Return to map";
+            rivals + "    [E] Inspect    [T] Tablet    [Tab] Cursor    [R] HUD    [Esc] Close / pause    [F10] Return to map";
         rack.text = $"Rack {s.Occupied + 1}";
         objective.text = s.Previewing ? "Canopy gap preview   ·   [Q] Restore trees   ·   No growth or light forecast" :
             s.Raised ? "Field Tablet   ·   Read only" :
@@ -331,8 +332,7 @@ internal sealed class RackWalkHud : IRackHudView
         escapeHint.text = showNotes || s.Competitors != null ? "Close" : "Pause";
         Visible(previewKeys, s.PreviewKey != null);
         previewHint.text = s.Previewing ? "Restore" : "Preview";
-        sprayHint.text = !offer ? "Click a Crop Tree to compare rivals" :
-            s.Spray != null ? "Left-click to spray   ·   Right-click to clear" : "Choose a can or click a Crop Tree for rivals";
+        sprayHint.text = offer && s.Spray != null ? "Left-click to spray   ·   Right-click to clear" : rivals;
         Visible(notice, !s.Raised && s.Notice != null);
         notice.text = s.Notice ?? "";
         Visible(notes, showNotes);

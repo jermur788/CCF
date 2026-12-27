@@ -150,7 +150,7 @@ internal static class RackCoach
             case RackStep.HabitatMark:
                 return Card($"Find {Tree(first.HabitatTree)}",
                     (first.HabitatTree == RackFirstWalk.StarterHabitatTree ? "" : "The usual example is unavailable. ") +
-                    "Follow the white ring. Y shows other habitat suggestions. Look at the branches and keep this tree for wildlife.",
+                    "Follow the white ring. [Y] shows other habitat suggestions. Look at the branches and keep this tree for wildlife.",
                     $"Aim and press E to inspect. {Can("HabitatTree", "H")} for the white Habitat Tree mark.",
                     "Heavy branches and other unusual features can provide shelter even if a trunk makes poor timber.");
             case RackStep.OwnCrop:
@@ -201,7 +201,7 @@ internal static class RackCoach
 
     // How the competitor rings read, said the same way on every step that shows them.
     internal const string RingWords =
-        "Coloured rings on the ground mark its ranked competitors. The deeper the red, the stronger the competitor crowding " +
+        "Turn on the Crop Lens with F and aim at the Crop Tree. Coloured rings on the ground mark its ranked competitors. The deeper the red, the stronger the competitor crowding " +
         "its crown; a lighter, softer red marks a weaker competitor. Left-click the Crop Tree itself to list and number them.";
 
     internal static (string title, string copy) Text(RackStep step, RackHalfReport half, bool replicate,
@@ -227,7 +227,7 @@ internal static class RackCoach
             case RackStep.Crop:
                 return (replicate ? "Choose another Crop Tree" : "Keep a Crop Tree",
                     "A Crop Tree is one you keep to grow on for good timber. Read the trees around you: look up for a full, " +
-                    "balanced crown, then down the trunk for a straight, tall trunk without a fork. Amber dashed rings on the " +
+                    "balanced crown, then check for a straight trunk without a fork. Press F for the Crop Lens. Amber dashed rings on the " +
                     "ground show trees the Woodland Map suggests you check. Marking records your choice; nothing is cut.");
             case RackStep.Competitors:
                 return ("Give it room to grow",
@@ -236,7 +236,7 @@ internal static class RackCoach
             case RackStep.Habitat:
                 return ("Keep a Habitat Tree",
                     "A Habitat Tree stays standing for wildlife. Look for an older tree with holes, cracks, dead branches or " +
-                    "heavy side limbs, which can give wildlife food or shelter. Green dotted rings on the ground show trees " +
+                    "heavy side limbs, which can give wildlife food or shelter. Press Y for the Habitat Lens. Green dotted rings on the ground show trees " +
                     "the Woodland Map suggests you check.");
             case RackStep.HalfCrop:
                 return ("Choose Crop Trees in the second half", HalfCrop(half, name) + notes);
