@@ -283,6 +283,8 @@ internal sealed class RackTablet
         Fit();
     }
 
+    readonly bool logFrames = Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
+
     public void Render(in RackHudState next)
     {
         bool changed = state.Summaries != next.Summaries;
@@ -333,6 +335,9 @@ internal sealed class RackTablet
             else if (plot.worldBound.Contains(point)) gesture.Press(point);
         }
         if (!showPlan) MapInput(pointer, mouse, point);
+        if (logFrames)
+            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_MAP_VIEW {0:F3} {1:F3} {2:F3} {3} {4}",
+                view.Centre.x, view.Centre.y, view.Zoom, picked ?? "-", showPlan);
         scope.text = framing == TabletScope.Rack ? "Wider view" : "This rack";
         coverage.text = (framing == TabletScope.Rack ? $"Rack {state.Occupied + 1}" :
                 visible.Length == state.RackCount && visible.Length > 1 ? "All racks" :

@@ -49,7 +49,7 @@ internal sealed class RackTabletBody
     internal static readonly Vector2 Case = new(.27f, .185f), Glass = new(.256f, .160f);
     internal static readonly Vector3 GlassScale = new(Glass.x / .216f, Glass.y / .135f, 1);
     const float HalfThickness = .009f;  // Includes the rubber bumpers.
-    const float GlassDepth = .0062f;  // The glass sits this far in front of the case centre.
+    internal const float GlassDepth = .0092f;  // In front of the raised rim as well as the old recess.
     // Panel units along the glass. Text sizes in WalkOverlays.uss are in these.
     internal const int LongSide = 800, ShortSide = 500;
     static readonly int Turned = Shader.PropertyToID("_Turned");
@@ -81,6 +81,9 @@ internal sealed class RackTabletBody
         // Widen just this instance's glass. Hit uses the same dimensions, including
         // in portrait. The prefabs, grip, and the paint tools keep their original scale.
         glass.transform.localScale = GlassScale;
+        // The original face sits in a recess. Widening it in place leaves the outer
+        // controls under the bezel. Move the hit plane and visible face together.
+        glass.transform.localPosition = Vector3.back * (GlassDepth - .0062f);
         display = new Material(glass.sharedMaterial);
         glass.sharedMaterial = display;
         panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("ScenarioOneUiTheme");

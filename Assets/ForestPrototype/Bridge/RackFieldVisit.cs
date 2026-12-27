@@ -111,7 +111,8 @@ internal sealed class RackFieldVisit
                 }
                 return Card(compared ? RackStep.Shade : RackStep.Gap,
                     compared ? "Compare the shade" : "Look down at the woodland floor",
-                    (compared ? "Look for low plants here. " : "Can you see seedlings or low plants? ") + Reading(compared ? shade : bright),
+                    (compared ? FormattableString.Invariant($"The first patch read {bright.Light.Value:0.000}. At the marker • ") :
+                        "Can you see seedlings or low plants? ") + Reading(compared ? shade : bright),
                     "Follow the marker if shown. Compare the ground under a nearby crown. T opens the Field Tablet. " + RackCoach.ReturnHow,
                     "The modelled light index describes this patch. Young trees and other plants may share the space.");
             case RackVisit.Closing:

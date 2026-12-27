@@ -250,7 +250,7 @@ internal sealed class RackStand
     MeshFilter ringFilter;
     readonly RingMesh rings = new();
     RackGround surface;
-    // What the mesh was last built from. Walking about changes none of it, so the mesh stays as it is.
+    // Rebuild only when the local group, an engine ranking or a mark changes.
     readonly RackLensFocus focus = new();
     (string Crop, string Candidate, string Habitat, object Ranks, int Marks)? ringsFor;
     string selected;
@@ -273,6 +273,7 @@ internal sealed class RackStand
         renderer.enabled = false;
     }
 
+#if UNITY_EDITOR
     // Which ring a tree gets, if any. Marks always show their own ring; an unmarked tree shows one
     // only as a ranked rival of the Crop Tree being released or as the engine's candidate for this step.
     // A rival keeps its ring at every step: the guide moving on after one mark does not make the others
@@ -304,9 +305,11 @@ internal sealed class RackStand
         }
     }
 
+#endif
+
     // A thin line needs to be nearly solid to read on the litter. What is still to be decided (a
-    // candidate or a competitor) is a little stronger than a mark already made. Nothing else changes a
-    // ring's strength, so rings do not brighten or fade while the player works.
+    // candidate or a competitor) is a little stronger than a mark already made. These are base values for the
+    // tint here. The shader fades in the group together.
     internal const float SuggestAlpha = .92f, MarkedAlpha = .74f;
 
     internal static Color RingTint(RingKind kind, int rank, bool marked)
@@ -329,10 +332,14 @@ internal sealed class RackStand
         Vector2 At(Stem t) => new(t.foot.x, t.foot.z);
         if (on)
         {
+            // Lens focus reaches a little beyond paint. Never extend the spray ray.
+            var sight = target;
+            if (sight == null && Cursor.lockState == CursorLockMode.Locked)
+                sight = Sighted(RackLensFocus.Reach, out _);
             foreach (var t in byId.Values)
                 if (t.mark == "CropTree" && t.living && !t.buffer)
-                    focus.Consider(t.id, At(t), true, selected != null ? selected == t.id : target == t);
-            if (!session.ReadingOwed && (firstReport == null || firstReport.Step is RackStep.OwnCrop or RackStep.Crop))
+                    focus.Consider(t.id, At(t), true, selected != null ? selected == t.id : sight == t);
+            if (!session.ReadingOwed && (firstReport == null || firstReport.NoRival || firstReport.Step is RackStep.OwnCrop or RackStep.Crop))
                 foreach (string id in suggested) focus.Consider(id, At(byId[id]), false, false);
         }
         selected = null;
@@ -726,11 +733,14 @@ internal sealed class RackStand
 
     public bool Teaching => session.Teaching;
 
+#if UNITY_EDITOR
     // The counts the guide teaches towards, or null for free marking. Once the second-half step has
     // passed, the Woodland Map still sends the replicate stage but no objective: that walk is free
     // marking, with no targets and no section. A pocket walk without an objective keeps the old counts.
     internal static RackCounts? GuideTargets(bool teaching, bool replicate, RackCounts? objective) =>
         !teaching ? null : objective ?? (replicate ? null : new RackCounts(1, 1, 2));
+#endif
+
     public bool Inspecting => inspection != null;
 
     // The Tree Inspector lies over an open competitor list, so it closes first.
@@ -938,6 +948,9 @@ internal sealed class RackStand
         string label;
         if (field?.Destination is Vector2 place)
         {
+            // Leave a clear view of the canopy when the walker has reached the marker.
+            var eye = view.transform.position;
+            if (view.transform.forward.y > .3f && (place - new Vector2(eye.x, eye.z)).sqrMagnitude < 16) return default;
             point = new Vector3(place.x, surface.SurfaceHeight(place.x, place.y) + .4f, place.y);
             label = field.Label;
         }

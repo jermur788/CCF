@@ -212,7 +212,7 @@ public sealed class RackHandTests
             tablet.Present(TabletHold.Portrait, true, guide);
             foreach (float z in new[] { -.009f, .009f })
                 Assert.That(ViewX(0, -.0925f, z), Is.LessThan(.49f));
-            Assert.That(ViewX(0, -.0675f, -.0062f) - ViewX(0, .0675f, -.0062f),
+            Assert.That(ViewX(0, -.0675f, -RackTabletBody.GlassDepth) - ViewX(0, .0675f, -RackTabletBody.GlassDepth),
                 Is.GreaterThanOrEqualTo(319f / 1280), "Keep the enlarged glass at its original width");
         }
     }
@@ -224,12 +224,12 @@ public sealed class RackHandTests
         foreach (var hold in new[] { TabletHold.Straight, TabletHold.Towards, TabletHold.Away })
         {
             tablet.Present(hold, true, Folded);
-            float centre = ViewX(0, 0, -.0062f);
+            float centre = ViewX(0, 0, -RackTabletBody.GlassDepth);
             tablet.Present(hold, true, Notice);
-            float withNotice = ViewX(0, 0, -.0062f);
+            float withNotice = ViewX(0, 0, -RackTabletBody.GlassDepth);
             Assert.That(Mathf.Abs(centre - withNotice) * 1280, Is.LessThanOrEqualTo(42f), hold.ToString());
             tablet.Present(hold, true, Folded);
-            Assert.That(ViewX(0, 0, -.0062f), Is.EqualTo(centre).Within(.00001f));
+            Assert.That(ViewX(0, 0, -RackTabletBody.GlassDepth), Is.EqualTo(centre).Within(.00001f));
         }
     }
 
@@ -254,8 +254,8 @@ public sealed class RackHandTests
                 float left = portrait ? ViewX(0, .0925f, z) : ViewX(-.135f, 0, z);
                 Assert.That(left, Is.GreaterThanOrEqualTo(0), hold.ToString());
             }
-            float span = portrait ? ViewX(0, -.0675f, -.0062f) - ViewX(0, .0675f, -.0062f)
-                : ViewX(.108f, 0, -.0062f) - ViewX(-.108f, 0, -.0062f);
+            float span = portrait ? ViewX(0, -.0675f, -RackTabletBody.GlassDepth) - ViewX(0, .0675f, -RackTabletBody.GlassDepth)
+                : ViewX(.108f, 0, -RackTabletBody.GlassDepth) - ViewX(-.108f, 0, -RackTabletBody.GlassDepth);
             Assert.That(span * width, Is.GreaterThanOrEqualTo(original[i++] * .88f), hold.ToString());
         }
     }
@@ -270,10 +270,14 @@ public sealed class RackHandTests
         foreach (float guide in new[] { .6f, 1f })
         {
             tablet.Present(hold, expanded, guide);
+            var glass = anchor.Find("Field tablet/TabletScreen");
+            Assert.That(glass.localScale, Is.EqualTo(RackTabletBody.GlassScale));
+            Assert.That(.0062f - glass.localPosition.z, Is.EqualTo(RackTabletBody.GlassDepth).Within(.00001f));
+            Assert.That(RackTabletBody.GlassDepth, Is.GreaterThan(.009f), "screen clears the solid case");
             foreach (float x in new[] { .05f, .95f })
             foreach (float y in new[] { .05f, .95f })
             {
-                var point = new Vector3((x - .5f) * RackTabletBody.Glass.x, (y - .5f) * RackTabletBody.Glass.y, -.0062f);
+                var point = new Vector3((x - .5f) * RackTabletBody.Glass.x, (y - .5f) * RackTabletBody.Glass.y, -RackTabletBody.GlassDepth);
                 var pointer = eye.WorldToScreenPoint(anchor.TransformPoint(point));
                 var expected = hold == TabletHold.Portrait
                     ? new Vector2((1 - y) * 500, (1 - x) * 800)
@@ -292,7 +296,7 @@ public sealed class RackHandTests
         foreach (var hold in new[] { TabletHold.Straight, TabletHold.Portrait })
         {
             tablet.Present(hold, true);
-            var centre = eye.WorldToScreenPoint(anchor.TransformPoint(new Vector3(0, 0, -.0062f)));
+            var centre = eye.WorldToScreenPoint(anchor.TransformPoint(new Vector3(0, 0, -RackTabletBody.GlassDepth)));
             var expected = hold == TabletHold.Portrait ? new Vector2(250, 400) : new Vector2(400, 250);
             Assert.That(Vector2.Distance(tablet.Hit(centre), expected), Is.LessThan(.1f));
         }

@@ -15,7 +15,7 @@ internal sealed class RackWalkHud : IRackHudView
     readonly Button whyButton;
     readonly Label whyText;
     readonly Button[] colours = new Button[3];
-    // The clicked Crop Tree's competitor list, in the guide's place, and the rank numbers over the trunks.
+    // The clicked Crop Tree's competitor list, beside the guide, and the rank numbers over the trunks.
     readonly VisualElement card, cardRows, badgeLayer;
     readonly Label cardTitle, cardLead, cardHow;
     readonly System.Collections.Generic.List<Label> badgeLabels = new();
@@ -219,8 +219,8 @@ internal sealed class RackWalkHud : IRackHudView
                 ? guide.worldBound.xMin / width : 1;
             tablet.Render(s);
             fullMap.image = s.Expanded ? tablet.ScreenImage : null;
-            tabletHint.text = LowerTablet + "     WASD   Walk     Wheel   Zoom     Drag / arrows   Pan" +
-                (s.Expanded ? "" : "     G   Turn tablet");
+            tabletHint.text = LowerTablet + "   ·   WASD  Walk   ·   Wheel  Zoom   ·   Drag / arrows  Pan" +
+                (s.Expanded ? "" : "   ·   G  Rotate");
             size.text = s.Expanded ? "B   Restore" : "B   Full screen";
         }
         else if (state.Raised) tablet?.Hide();
@@ -268,7 +268,7 @@ internal sealed class RackWalkHud : IRackHudView
         {
             bool chosen = s.Spray == Kinds[i];
             colours[i].EnableInClassList("in-hand", chosen);
-            colours[i].EnableInClassList("guide-next", s.Teaching && RackCoach.Kind(s.Step, null) == Kinds[i]);
+            colours[i].EnableInClassList("guide-next", s.Teaching && !s.Replicate && RackCoach.Kind(s.Step, null) == Kinds[i]);
             colours[i].text = "CHX"[i] + "   " + Names[i] + "\n" +
                 (i == 0 ? "Blue ring" : i == 1 ? "White triangle" : "Orange slashes");
         }
@@ -294,9 +294,7 @@ internal sealed class RackWalkHud : IRackHudView
         Notes(s);
     }
 
-    // The top bar's line agrees with the guide's step. The way back is offered only at Review, after
-    // the marks (and on the second-half walk, the tablet job) are done. The key legends still say
-    // what Esc does, so the player can always leave.
+    // The top line names this visit. Esc remains available throughout.
     internal static string ObjectiveLine(bool marking, RackStep step, bool replicate, bool ready = false) =>
         !marking ? "Look only   ·   E  Inspect   ·   T  Field Tablet" : step switch {
             RackStep.LookAround => "First thinning   ·   Look around",
@@ -445,8 +443,8 @@ internal sealed class RackWalkHud : IRackHudView
     internal static string InspectKeys(in RackHudState s)
     {
         if (!s.Marking) return null;
-        if (s.Badge == "Crop Tree") return "Left-click  Its competitors   ·   Right-click  Clear";
-        string wanted = RackCoach.Kind(s.Step, null);
+        if (s.Badge == "Crop Tree") return s.Step == RackStep.FollowUp ? "Left-click  Compare its competitors" : "Left-click  Its competitors   ·   Right-click  Clear";
+        string wanted = s.Replicate ? null : RackCoach.Kind(s.Step, null);
         string can = wanted switch {
             "CropTree" => "C  Blue can", "HabitatTree" => "H  White can", "PendingFell" => "X  Orange can", _ => "C / H / X  Choose a can"
         };

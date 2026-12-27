@@ -55,14 +55,19 @@ internal static class RackCoach
     // The ground-ring key on the competitor steps, strongest first.
     internal const string RingKeyStrong = "Stronger competitor", RingKeyWeak = "Weaker";
 
+// Only the historical EditMode fixtures use count-based lessons. Keep their copy out of the Player.
+#if UNITY_EDITOR
     const string FrameworkSpacing = "5 to 7 metres", MatureSpacing = "about 10 to 12 metres";
     const string Spacing = "Look up to compare neighbouring crowns. At first thinning, space the framework of Crop Trees "
         + FrameworkSpacing + " apart. The target at maturity is " + MatureSpacing + ".";
 
-    // The title can use the short form when the copy gives the full rack and tree name.
+#endif
+
+    // The map and guide use the same short identifiers.
     internal static string Short(string name) => name.StartsWith("Rack ", StringComparison.Ordinal) && name.Contains(" · Tree ")
         ? "R" + name.Substring(5).Replace(" · Tree ", "-") : name.Substring(name.LastIndexOf('·') + 1).Trim();
 
+#if UNITY_EDITOR
     // targets: the objective's counts, or null for free marking. half: the second-half report, or null.
     internal static RackGuide Build(RackStep step, RackCounts progress, RackCounts? targets, RackHalfReport half,
         bool replicate, Func<string, string> name, Func<string, string> markOf, Rect section, string spray = null,
@@ -100,6 +105,8 @@ internal static class RackCoach
             How(step, half, ready, spray), Diagram(step, half));
     }
 
+#endif
+
     internal const string SpacingGuide = "Aim for about 5–7 m at first thinning and 10–12 m at maturity.";
     internal static RackGuide Opening() => new(RackStep.LookAround, "Take a moment to look around",
         "Follow a stem up to its crown. Where do the branches meet?", null, null, false, default,
@@ -124,7 +131,8 @@ internal static class RackCoach
                 return Card($"Keep {Tree(first.Starter)} for timber",
                     (first.Starter == RackFirstWalk.StarterCropTree ? "" : "The usual example is unavailable. ") +
                     "Look at its stem and upper crown. Keep it as your first Crop Tree.",
-                    $"Aim nearby and press E to inspect. {Can("CropTree", "C")} the trunk to paint it blue.",
+                    (first.Step == RackStep.FirstInspect ? "Aim nearby and press E to inspect. " : "You can paint with the Inspector open. ") +
+                    $"{Can("CropTree", "C")} the trunk to paint it blue.",
                     "A Crop Tree is one you choose to grow on for timber. Painting records your choice. Nothing is cut here.");
             case RackStep.FirstRival:
                 string tree = Tree(first.Crop);
@@ -183,6 +191,7 @@ internal static class RackCoach
         return null;
     }
 
+#if UNITY_EDITOR
     // The tablet map uses the Woodland Map's own colours, not the colours of the paint.
     const string MapWords = "North is up and the gold arrow is you. As on the Woodland Map, gold halos with a C are Crop Trees, " +
         "green rings Habitat Trees and dashed amber rings the planned removals. ";
@@ -335,6 +344,8 @@ internal static class RackCoach
         _ => ReturnHow
     };
 
+#endif
+
     // One drawing per key idea; steps without one show none.
     internal static RackDiagram Diagram(RackStep step, RackHalfReport half) => step switch {
         RackStep.Crop or RackStep.HalfCrop or RackStep.FirstInspect or RackStep.FirstCrop or RackStep.OwnCrop => RackDiagram.CropForm,
@@ -349,6 +360,7 @@ internal static class RackCoach
         _ => RackDiagram.None
     };
 
+#if UNITY_EDITOR
     static (string, string) Fix(RackHalfReport half, Func<string, string> name, Func<string, string> markOf, string notes)
     {
         if (half.ClearedHabitat.Count > 0)
@@ -380,6 +392,8 @@ internal static class RackCoach
             $"The first half of this rack now has {(half.FirstCount == 0 ? "no Crop Trees" : half.FirstCount == 1 ? "1 Crop Tree" : half.FirstCount + " Crop Trees")}. " +
             "There is no set number to mark. You can walk back and choose Crop Trees there, with one or two competitors to fell for each, or return." + notes);
     }
+
+#endif
 
     // Which marking key the guide is asking for, for the selector highlight.
     internal static string Kind(RackStep step, RackHalfReport half) => step switch {

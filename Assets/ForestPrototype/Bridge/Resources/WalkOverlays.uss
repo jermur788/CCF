@@ -133,14 +133,16 @@
 .tablet-footer { height: 36px; border-top-width: 2px; border-top-color: #bbcbbf; }
 .tablet-plan { font-size: 21px; }
 .portrait .tablet-content { flex-direction: column; }
-.portrait .tablet-card { width: auto; height: 306px; margin: 5px 0 0; padding: 0; border-left-width: 0; }
+.portrait .tablet-card { width: auto; height: 284px; margin: 5px 0 0; padding: 0; border-left-width: 0; }
 .portrait .tablet-brand { display: none; }
 .portrait .tablet-title { font-size: 23px; }
 .portrait .tablet-head .tablet-action, .portrait .tablet-lower { font-size: 20px; padding: 4px 5px; }
-.portrait .tablet-key-entry { width: 33%; }
+.portrait .tablet-key-entry { width: 33%; height: 25px; }
+.portrait .tablet-key { flex-shrink: 0; }
+.portrait .tablet-key-text { font-size: 18px; }
 .portrait .tablet-key-icon { margin-right: 3px; }
 .portrait .tablet-rankings { flex-direction: row; flex-wrap: wrap; }
-.portrait .tablet-competitor { width: 49%; height: 31px; }
+.portrait .tablet-competitor { width: 49%; height: 28px; }
 .portrait .tablet-plan { font-size: 19px; }
 .tablet-bar { position: absolute; left: 22px; bottom: 12px; background-color: #17130f; border-radius: 8px; padding: 6px; }
 .full-map { position: absolute; top: 0; left: 0; width: 100%; background-color: #faf8ef; }
@@ -295,7 +297,3 @@
 .rack-hud .guide-how { font-size: 16px; padding: 9px 12px; }
 .compact .rack-hud .guide-how { font-size: 18px; }
 .rack-hud .guide-hint { color: #cfe0d5; }
-.portrait .tablet-card { height: 254px; }
-.portrait .tablet-key-entry { height: 25px; }
-.portrait .tablet-competitor { height: 28px; }
-.portrait .tablet-info { min-height: 100px; }

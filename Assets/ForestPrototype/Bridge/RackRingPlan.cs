@@ -1,3 +1,6 @@
+// The old whole-rack plan is exercised by historical Editor fixtures only.
+// RackStand uses RackLensFocus for the live, local overlay.
+#if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -102,3 +105,4 @@ internal static class RackRingPlan
         return rings;
     }
 }
+#endif

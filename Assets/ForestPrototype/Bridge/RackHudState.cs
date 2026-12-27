@@ -77,13 +77,13 @@ internal readonly struct RackCounts
     public RackCounts(int crop, int habitat, int fell) => (Crop, Habitat, Fell) = (crop, habitat, fell);
 }
 
-// Review is the last step: return to the Woodland Map. Tablet and TabletInspect are the Field
-// Tablet lesson, which belongs to the second-half walk only (see RackTutorial). First, Habitat (Inspect, Mark) and
-// Own are the first walk's steps (see RackFirstWalk).
+// RackFirstWalk and RackFieldVisit choose the active step from the registered walk.
 internal enum RackStep { Explore, Inspect, Return, Crop, Competitors, Habitat, Review, Tablet, TabletInspect, Free, HalfCrop, HalfRival, HalfFix, HalfHabitat,
     FirstInspect, FirstCrop, FirstRival, HabitatInspect, HabitatMark, OwnCrop, OwnRival,
     LookAround, AfterThinning, FollowUp, Gap, Shade, Closing }
 
+// Legacy count-based fixtures only. No walk is gated on a tablet click.
+#if UNITY_EDITOR
 internal sealed class RackTutorial
 {
     bool moved, looked, inspected;
@@ -151,6 +151,8 @@ internal sealed class RackTutorial
         return RackStep.Review;
     }
 }
+
+#endif
 
 // Esc closes an open inspection first; otherwise it pauses at once. The guide panel never takes
 // an Esc: it is open by default, and the way back must never need an extra press because of it.
