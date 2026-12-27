@@ -131,10 +131,20 @@ for (const overlay of ['off', 'undergrowth', 'seedlings', undefined]) {
 // ---- 4. Lens switch rebuilds (no stale polygons) ---------------------------------------------------------------------------------
 {
   const adapterSrc = readFileSync(join(dir, 'adapter.js'), 'utf8');
-  const key = adapterSrc.slice(adapterSrc.indexOf('function sceneCacheKey('), adapterSrc.indexOf('function fitSunToBounds('));
-  ok(/frame\.sceneRevision,/.test(key) && /if \(!force && key === lastSceneKey && currentBuild\) return;/.test(adapterSrc) &&
-    /currentBuild\.dispose\(\);/.test(adapterSrc),
-    'adapter: the scene key includes frame.sceneRevision (changed by main.js on every lens / overlay switch) and the old build is disposed on rebuild');
+  // The key is in two parts: a changed structural part rebuilds the scene, and a changed overlay part updates it in place. The
+  // light layer is drawn with the ground, so switching it has to change the structural part.
+  const body = (from, to) => adapterSrc.slice(adapterSrc.indexOf('function ' + from + '('), adapterSrc.indexOf('function ' + to + '('));
+  const structuralKey = new Function('standPacks', 'broadleafFormKey', 'primitives', body('structuralSceneKey', 'overlaySceneKeyOf') + 'return structuralSceneKey;')(
+    () => new Set(), () => '', { assets: { pendingPacks: new Set() }, hedgerow: {}, hedgebank: {} });
+  const lit = { ...frameOf('light', CELLS), structuralRevision: 'same' };
+  ok(structuralKey(lit) === structuralKey({ ...lit, sceneRevision: 99 }) && structuralKey(lit) !== structuralKey({ ...lit, overlay: 'off' }) &&
+    structuralKey(lit) !== structuralKey({ ...lit, structuralRevision: 'next' }) &&
+    structuralKey(frameOf('light', CELLS)) !== structuralKey({ ...frameOf('light', CELLS), sceneRevision: 99 }),
+    'adapter: switching the light overlay, or new stand data, changes the key that rebuilds the scene');
+  ok(/frame\.sceneRevision,/.test(body('overlaySceneKeyOf', 'fitSunToBounds')) &&
+    /if \(!force && sKey === lastStructuralKey && currentBuild\) \{\n\s*if \(oKey === lastOverlayKey\) return;/.test(adapterSrc) &&
+    /if \(currentBuild\) \{\n\s*scene\.remove\(currentBuild\.rootGroup\);\n\s*currentBuild\.dispose\(\);\n\s*currentBuild = null;\n\s*\}\n\n\s*currentBuild = buildStandScene\(frame, primitives\);/.test(adapterSrc),
+    'adapter: any other lens switch changes frame.sceneRevision and updates the scene, and the old build is taken out and disposed before a rebuild');
   // A woodland-lens build after a light build on the same shared primitives carries no light mesh.
   const a = G.buildStandScene(frameOf('light', CELLS), primitives);
   a.dispose();

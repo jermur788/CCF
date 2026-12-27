@@ -78,8 +78,11 @@ const deadPrims = Object.create(live, { badgeCanvasFactory: { value: fakeCanvas 
 const b3 = buildStandScene(frame, deadPrims);
 const deadObjects = drawnWith(b3);
 // The objects that drew with a mount scene material in the live build now draw with a per-build material instead.
-// (The walking path / gravel road layer is the mount's too and is gone after teardown; the shared objects come first.)
-const pairs = liveObjects.map((o, k) => ({ live: o, dead: deadObjects[k] })).filter((p) => mountMats.includes(p.live.material));
+// (The walking path / gravel road layer is the mount's too and is gone after teardown; everything else keeps its place.)
+const withoutPaths = liveObjects.filter((o) => !o.name.startsWith('paths-road:'));
+ok(withoutPaths.length === liveObjects.length - 2 && JSON.stringify(withoutPaths.map((o) => o.name)) === JSON.stringify(deadObjects.map((o) => o.name)),
+  'torn-down mount: only the walking path and gravel road are missing; every other object is drawn, in the same order');
+const pairs = withoutPaths.map((o, k) => ({ live: o, dead: deadObjects[k] })).filter((p) => mountMats.includes(p.live.material));
 const perBuild = [...new Set(pairs.map((p) => p.dead.material))];
 let perBuildDisposed = 0;
 for (const m of perBuild) m.addEventListener('dispose', () => { perBuildDisposed += 1; });
