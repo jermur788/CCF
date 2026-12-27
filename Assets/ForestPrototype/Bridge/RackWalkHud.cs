@@ -8,7 +8,8 @@ internal sealed class RackWalkHud : IRackHudView
 {
     public event Action<RackCommand> Command;
     readonly VisualElement layer, top, bottom, notes, selectors, reticle;
-    readonly Label rack, objective, draft, species, identity, detail, controls, notice;
+    readonly Label rack, objective, draft, species, identity, detail, notice, cursorHint, previewHint, sprayHint, escapeHint;
+    readonly VisualElement previewKeys;
     readonly VisualElement guide, guideBody, guideArt, artCaptions, ringKey;
     RackDiagram? drawnDiagram;
     readonly Label guideHeading, guideTitle, guideCopy, guideHow, guideFeedback, guideHint, captionLeft, captionRight;
@@ -124,9 +125,31 @@ internal sealed class RackWalkHud : IRackHudView
             colours[i] = Action(selectors, "", command, "field-colour");
             colours[i].AddToClassList(Kinds[i]);
             Icon(colours[i], Kinds[i]);
+            var line = Box(colours[i], "field-row");
+            Text(line, "CHX"[i].ToString(), "keycap");
+            Text(line, Names[i], "can-name");
+            Text(colours[i], i == 0 ? "Blue ring" : i == 1 ? "White triangle" : "Orange slashes", "can-colour");
         }
-        Text(selectors, "U / Backspace\nUndo", "field-clear");
-        controls = Text(bottom, "", "field-controls");
+        var undo = Box(selectors, "field-clear");
+        Text(undo, "U", "keycap");
+        Text(undo, "Undo", "can-name");
+        var controls = Box(bottom, "field-controls");
+        Label Key(VisualElement row, string key, string action)
+        {
+            Text(row, key, "keycap");
+            return Text(row, action, "key-action");
+        }
+        var look = Box(controls, "field-row");
+        Key(look, "E", "Inspect");
+        Key(look, "T", "Tablet");
+        cursorHint = Key(look, "Tab", "Cursor");
+        Key(look, "R", "HUD");
+        var leave = Box(controls, "field-row");
+        previewKeys = Box(leave, "field-row");
+        previewHint = Key(previewKeys, "Q", "Preview");
+        escapeHint = Key(leave, "Esc", "Pause");
+        Key(leave, "F10", "Return to map");
+        sprayHint = Text(controls, "", "key-action");
 
         reticle = Box(layer, "field-reticle");
         reticle.generateVisualContent += ctx => RackInk.Reticle(ctx.painter2D, state.InReach, state.Spray);
@@ -164,7 +187,7 @@ internal sealed class RackWalkHud : IRackHudView
         cardLead = Text(card, "", "field-copy", "guide-copy");
         cardRows = Box(card, "card-rows");
         cardHow = Text(card, "", "guide-how");
-        Action(card, "Esc   Close the list", RackCommand.CloseInspect, "field-primary");
+        Action(card, "[Esc]  Close the list", RackCommand.CloseInspect, "field-primary");
         Visible(card, false);
         notice = Text(layer, "", "field-notice");
         notes = Box(layer, "field-notes", "inspector");
@@ -250,7 +273,7 @@ internal sealed class RackWalkHud : IRackHudView
                 ? "Click a tree to inspect it and set a pin. Drag to pan. Scroll to zoom.\n[WASD] Walk    [G] Rotate    [T] Lower    [F10] Return to Woodland Map"
                 : "[T] / [Esc] Lower    [WASD] Walk    Wheel Zoom    Drag Pan    Click to pin" +
                     (s.Expanded ? "" : "    [G] Rotate") + "    [F10] Return to map";
-            size.text = s.Expanded ? "B   Restore" : "B   Full screen";
+            size.text = s.Expanded ? "[B]   Restore" : "[B]   Full screen";
         }
         else if (state.Raised) tablet?.Hide();
         if (state.Spray != s.Spray || state.InReach != s.InReach) reticle.MarkDirtyRepaint();
@@ -273,14 +296,13 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(sightKeys, minimal && !s.Raised);
         string status = s.Name == null ? "" : (s.Badge ?? "No mark") + "  ·  " + s.Eligibility;
         sight.text = s.Species + "   ·   " + s.Name + "\n" + s.Details + "\n" + status;
-        sightTool.text = "C   Crop     H   Habitat     X   Fell" + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray));
-        sightKeys.text = (s.Marking ? "Left   Spray    Right   Clear    U / Backspace   Undo    ·    " : "") +
-            (s.Lens is RackLens seen ? $"F Crop Lens {RackLenses.Name(seen)}   Y Habitat Lens {(s.HabitatLens ? "On" : "Off")}   " : "") +
+        sightTool.text = "[C] Crop    [H] Habitat    [X] Fell" + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray));
+        sightKeys.text = (s.Marking ? "Left Spray    Right Clear    [U] Undo    " : "") +
+            $"[F] Crop Lens {RackLenses.Name(s.Lens ?? RackLens.Off)}   [Y] Habitat Lens {(s.HabitatLens ? "On" : "Off")}   " +
             (s.PreviewKey == null ? "" : s.PreviewKey + "    ") +
-            "Left on a Crop Tree   Competitors    E   Inspect    T   Tablet    Tab   Cursor    R   HUD    Esc   " +
-            (showNotes ? "Close inspection" : s.Competitors != null ? "Close list" : RackCoach.ReturnLabel);
+            "[E] Inspect    [T] Tablet    [Tab] Cursor    [R] HUD    [Esc] Close / pause    [F10] Return to map";
         rack.text = $"Rack {s.Occupied + 1}";
-        objective.text = s.Previewing ? "Canopy gap preview   ·   Q to restore trees   ·   No growth or light forecast" :
+        objective.text = s.Previewing ? "Canopy gap preview   ·   [Q] Restore trees   ·   No growth or light forecast" :
             s.Raised ? "Field Tablet   ·   Read only" :
             ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready);
         Competitors(s);
@@ -304,18 +326,13 @@ internal sealed class RackWalkHud : IRackHudView
             bool chosen = s.Spray == Kinds[i];
             colours[i].EnableInClassList("in-hand", chosen);
             colours[i].EnableInClassList("guide-next", s.Teaching && !s.Replicate && RackCoach.Kind(s.Step, null) == Kinds[i]);
-            colours[i].text = "CHX"[i] + "   " + Names[i] + "\n" +
-                (i == 0 ? "Blue ring" : i == 1 ? "White triangle" : "Orange slashes");
         }
-        string spray = s.Spray switch {
-            "CropTree" => "C stow · Left spray", "HabitatTree" => "H stow · Left spray",
-            "PendingFell" => "X stow · Left spray", _ => "C / H / X equip or stow"
-        };
-        controls.text = (offer ? spray + " · Right clear\n" : "") +
-            (s.PreviewKey == null ? "" : s.PreviewKey + "\n") +
-            "Left on a Crop Tree: its competitors\n" +
-            (s.Free ? "Tab Resume look" : "Tab Free cursor") + " · E Inspect · T Tablet · R HUD\nEsc " +
-            (showNotes ? "Close inspection" : s.Competitors != null ? "Close the list" : RackCoach.ReturnLabel);
+        cursorHint.text = s.Free ? "Resume" : "Cursor";
+        escapeHint.text = showNotes || s.Competitors != null ? "Close" : "Pause";
+        Visible(previewKeys, s.PreviewKey != null);
+        previewHint.text = s.Previewing ? "Restore" : "Preview";
+        sprayHint.text = !offer ? "Click a Crop Tree to compare rivals" :
+            s.Spray != null ? "Left-click to spray   ·   Right-click to clear" : "Choose a can or click a Crop Tree for rivals";
         Visible(notice, !s.Raised && s.Notice != null);
         notice.text = s.Notice ?? "";
         Visible(notes, showNotes);
@@ -330,7 +347,7 @@ internal sealed class RackWalkHud : IRackHudView
 
     // The top line names this visit. Esc remains available throughout.
     internal static string ObjectiveLine(bool marking, RackStep step, bool replicate, bool ready = false) =>
-        !marking ? "Look only   ·   E  Inspect   ·   T  Field Tablet" : step switch {
+        !marking ? "Look only   ·   [E] Inspect   ·   [T] Field Tablet" : step switch {
             RackStep.LookAround => "First thinning   ·   Look around",
             RackStep.FollowUp => "Follow-up thinning   ·   Draft only",
             RackStep.Review => "Draft ready   ·   Esc → " + RackCoach.ReturnLabel,
@@ -341,14 +358,14 @@ internal sealed class RackWalkHud : IRackHudView
             RackStep.HalfCrop when ready => "Second half   ·   Go on as you like, or Esc → " + RackCoach.ReturnLabel,
             RackStep.HalfHabitat => "Draft ready   ·   A Habitat Tree in this half too, if you like",
             RackStep.Free => "Mark trees   ·   Draft only",
-            RackStep.OwnCrop or RackStep.OwnRival => "Your own choice   ·   F  Crop Lens   ·   Draft only",
+            RackStep.OwnCrop or RackStep.OwnRival => "Your own choice   ·   [F] Crop Lens   ·   Draft only",
             _ => replicate ? "Second half   ·   Your choice" : "Mark trees   ·   Draft only"
         };
 
     // The drawing's captions; the competitor drawing has the ring key instead.
     // ready: the half already passes, so the tablet is a final check rather than a plan.
     internal static (string left, string right) Captions(RackDiagram diagram, bool ready = false) => diagram switch {
-        RackDiagram.CropForm => ("Keep: straight stem, full crown", "Pass over: forked, poor stem"),
+        RackDiagram.CropForm => ("Straight trunk, full crown", "Forked or crooked trunk"),
         RackDiagram.Habitat => ("Holes, cracks, dead limbs", "Heavy side branches"),
         RackDiagram.HalfMap => ("North: first half, marked", ready ? "Dashed: the half you marked" : "Dashed: still to mark"),
         _ => ("", "")
@@ -407,6 +424,10 @@ internal sealed class RackWalkHud : IRackHudView
         label.style.color = rank <= 2 ? (Color)new Color32(255, 245, 235, 255) : (Color)new Color32(40, 10, 14, 255);
     }
 
+    // Only decorate the game's own control hints. Host text stays literal.
+    static readonly System.Text.RegularExpressions.Regex Keys = new(@"(?<!\[)\b(WASD|F10|Tab|Esc|[CHXYFTEQUBGMR])\b");
+    internal static string KeyNames(string words) => words == null ? "" : Keys.Replace(words, "[$1]");
+
     void Guide(in RackHudState s)
     {
         // The Inspector has its own column. Only the expanded map replaces the field view.
@@ -433,7 +454,7 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(ringKey, g.Diagram == RackDiagram.Competitors);
         guideTitle.text = g.Title ?? "";
         guideCopy.text = g.Copy ?? "";
-        guideHow.text = "Show me how\n" + g.How;
+        guideHow.text = "Show me how\n" + KeyNames(g.How);
         Visible(guideHow, !string.IsNullOrEmpty(g.How));
         string feedback = Feedback(s);
         guideFeedback.text = feedback ?? "";
@@ -443,7 +464,7 @@ internal sealed class RackWalkHud : IRackHudView
         whyButton.text = "[M]   " + Why + (s.WhyOpen ? "   −" : "   +");
         whyText.text = g.Why ?? "";
         Visible(whyText, hasWhy && s.WhyOpen);
-        guideHint.text = GuideHint(s);
+        guideHint.text = KeyNames(GuideHint(s));
     }
 
     internal static string GuideHint(in RackHudState s) =>
@@ -558,12 +579,12 @@ internal sealed class RackWalkHud : IRackHudView
             var form = Box(page, "field-row", "inspection-form");
             if (tree.Assessed)
             {
-                Text(form, "Stem form", "inspection-form-text");
+                Text(form, "Trunk form", "inspection-form-text");
                 Text(form, tree.Stem, "inspection-form-strong");
                 // Each separator starts the words after it, so a wrap never leaves a lone dot at a line end.
                 Text(form, "· Crown", "inspection-form-text");
                 Text(form, tree.Crown, "inspection-form-strong");
-                if (tree.Defect != "Form not assessed") Text(form, "· " + tree.Defect, "inspection-form-text");
+                if (tree.Defect != "Form not assessed") Text(form, "· " + RackStand.PlainForm(tree.Defect), "inspection-form-text");
             }
             else Text(form, tree.Defect, "inspection-form-text");
             if (tree.Competitors != null) InspectionRows(page, tree);
@@ -584,9 +605,9 @@ internal sealed class RackWalkHud : IRackHudView
         {
             var parts = paint.Split(new[] { "   ·   " }, StringSplitOptions.None);
             for (int i = 0; i < parts.Length; i++)
-                Text(actions, parts[i].Replace("  ", " · "), "inspection-paint", i == 0 ? "inspection-paint-first" : "inspection-paint-more");
+                Text(actions, KeyNames(parts[i].Replace("  ", " · ")), "inspection-paint", i == 0 ? "inspection-paint-first" : "inspection-paint-more");
         }
-        Action(actions, "E · Close", RackCommand.CloseInspect, "inspection-close");
+        Action(actions, "[E] Close", RackCommand.CloseInspect, "inspection-close");
     }
 
     // One size box: the measure's name, then its figure large and its unit small.

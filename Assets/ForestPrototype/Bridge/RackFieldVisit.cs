@@ -131,7 +131,7 @@ internal sealed class RackFieldVisit
                     "The modelled light index describes this patch. Young trees and other plants may share the space.");
             case RackVisit.Closing:
                 return Card(RackStep.Closing, "Look for woodland layers",
-                    "Look up at the crowns, across the stems and down to the ground. What’s growing beneath the canopy?",
+                    "Look up at the crowns, between the trunks and down to the ground. What’s growing beneath the canopy?",
                     "Use T to revisit a familiar place. This visit is for looking only. " + RackCoach.ReturnHow,
                     "Several heights of growth can show how the woodland is changing. Some places may need more time.");
             default: return default;

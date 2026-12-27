@@ -285,7 +285,7 @@ internal readonly struct RackHudState
     // The id of the trunk in sight, or null, so the tablet can show it from the map's own facts.
     public readonly string Sighted;
     public string PreviewKey => Marking && Draft.Fell > 0 && !Raised && Competitors == null
-        ? Previewing ? "Q Gap preview: on" : "Q Gap preview: off"
+        ? Previewing ? "[Q] Gap preview: on" : "[Q] Gap preview: off"
         : null;
 
     public RackHudState(int occupied, int available, int rackCount, bool marking, bool teaching, bool complete,

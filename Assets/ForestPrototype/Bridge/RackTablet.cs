@@ -173,7 +173,7 @@ internal sealed class RackTablet
         inspectTab = Text(header, "Inspect", "tablet-tab");
         planTab = Text(header, "Work Plan", "tablet-tab");
         Row(header, "tablet-gap");
-        Text(header, "T / Esc to lower", "tablet-lower");
+        Text(header, "[T] / [Esc] Lower", "tablet-lower");
         content = Row(root, "tablet-content");
         var map = Row(content, "tablet-map");
         plot = Row(map, "tablet-plot");
@@ -227,7 +227,7 @@ internal sealed class RackTablet
         }
         card = new TabletCard(Row(content, "tablet-card"));
         plan = Row(root, "tablet-page");
-        Text(plan, "Staged marks", "tablet-page-title");
+        Text(plan, "Draft marks", "tablet-page-title");
         entries = Text(plan, "", "tablet-entries");
         entries.style.flexGrow = 1;
         var pages = Row(plan, "tablet-pages");
@@ -1244,8 +1244,8 @@ internal sealed class TabletCard
         // leaves a lone dot at a line end; the competitor note rides at the end rather than taking a line of its own.
         string after = competitorNote == null ? "" : "· " + competitorNote;
         string[] words = assessed
-            ? new[] { "Stem form", tree.Quality?.Replace("Class", "Class ") ?? "—", "· Crown", tree.Vigour?.Replace("CoDominant", "Co-dominant") ?? "—",
-                tree.Defect == null ? "" : "· " + tree.Defect, after }
+            ? new[] { "Trunk form", tree.Quality?.Replace("Class", "Class ") ?? "—", "· Crown", tree.Vigour?.Replace("CoDominant", "Co-dominant") ?? "—",
+                tree.Defect == null ? "" : "· " + RackStand.PlainForm(tree.Defect), after }
             : new[] { "Form not assessed", "", "", "", "", after };
         for (int i = 0; i < formWords.Length; i++)
         {

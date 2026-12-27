@@ -639,6 +639,9 @@ internal sealed class RackStand
         return $"Rack {rack} · Tree {(id.StartsWith("PL-", StringComparison.Ordinal) ? "P" : "")}{number}";
     }
 
+    // Retain the original engine term for badge classification.
+    internal static string PlainForm(string text) => text?.Replace("stem", "trunk").Replace("Stem", "Trunk");
+
     internal static string Species(string species) => species switch {
         "sitka-spruce" => "Sitka spruce", "beech" => "European beech", "sessile-oak" => "Sessile oak",
         "scots-pine" => "Scots pine", "downy-birch" => "Downy birch", "common-alder" => "Common alder",
@@ -685,7 +688,7 @@ internal sealed class RackStand
     }
 
     static string Blocked(Stem tree) =>
-        tree.buffer ? "In the 25 m buffer. Only trees in your rack can be marked." :
+        tree.buffer ? "You can only mark trees in the rack where you started." :
         !tree.living ? "Standing dead. Choose a living tree." :
         tree.height < RackPaintMarks.MinimumMarkableStem ? "Too short for paint clear of the soil (under 0.8 m)." : null;
 
@@ -1124,7 +1127,7 @@ internal sealed class RackStand
         var example = lesson.Tree == null ? null : byId[lesson.Tree];
         string detail = tree == null ? "Aim at a trunk within 4 m" :
             Measurements(tree);
-        if (tree?.buffer == true) detail += " · 25 m buffer (view only)";
+        if (tree?.buffer == true) detail += " · Neighbouring rack · Look only";
         else if (tree != null && tree.height < RackPaintMarks.MinimumMarkableStem) detail += " · Below 0.8 m";
         if (tree?.fallback == true) detail += " · Stand-in model";
         string eligibility = tree == null ? "" : tree.buffer ? "Buffer" : !tree.living ? "Standing dead" :
@@ -1134,7 +1137,7 @@ internal sealed class RackStand
         hud.Render(new RackHudState(currentRack, maps.Count, maps.RackCount, session.CanMark, session.Teaching,
             firstReport?.Complete ?? false,
             !locked, reachable, session.Sending, tree?.name, tree == null ? "No tree in reach" : Species(tree.species),
-            detail, tree?.assessment, Label(tree?.mark), notices.Current, session.CanMark ? spray : null,
+            detail, PlainForm(tree?.assessment), Label(tree?.mark), notices.Current, session.CanMark ? spray : null,
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),
             session.Progress, maps.Get(currentRack).Counts,
             new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, Inspection(), strokes, aimed, guide, session.Ranks,

@@ -109,9 +109,9 @@ internal static class RackCoach
 
     internal const string SpacingGuide = "Aim for about 5–7 m at first thinning and 10–12 m at maturity.";
     internal static RackGuide Opening() => new(RackStep.LookAround, "Take a moment to look around",
-        "Follow a stem up to its crown. Where do the branches meet?", null, null, false, default,
+        "Look up the trunk to its crown. Where do the branches meet?", null, null, false, default,
         "Walk with WASD. Move the mouse to look up and around. Press E near a trunk to inspect it.",
-        why: "The stem tells you about timber quality. The crown shows how much room the tree has.");
+        why: "The trunk tells you about timber quality. The crown shows how much room the tree has.");
 
     internal static RackGuide FirstGuide(RackFirstReport first, Func<string, string> name, string spray)
     {
@@ -130,7 +130,7 @@ internal static class RackCoach
             case RackStep.FirstCrop:
                 return Card($"Keep {Tree(first.Starter)} for timber",
                     (first.Starter == RackFirstWalk.StarterCropTree ? "" : "The usual example is unavailable. ") +
-                    "Look at its stem and upper crown. Keep it as your first Crop Tree.",
+                    "Look at its trunk and upper crown. Keep it as your first Crop Tree.",
                     (first.Step == RackStep.FirstInspect ? "Aim nearby and press E to inspect. " : "You can paint with the Inspector open. ") +
                     $"{Can("CropTree", "C")} the trunk to paint it blue.",
                     "A Crop Tree is one you choose to grow on for timber. Painting records your choice. Nothing is cut here.");
@@ -141,10 +141,10 @@ internal static class RackCoach
                     "Use F to check another Crop Tree. C and left-click keep a new one.",
                     "A free crown needs no cut. Look for an example where a neighbour is pressing in.");
                 if (first.Awaiting) return Card($"Look up at {tree}", "The Woodland Map is still ranking its rivals.",
-                    "Press F for the Crop Lens. Face the blue mark from nearby.", "The rankings come from this woodland.");
+                    "Press F for the Crop Lens. Aim at the blue mark up close.", "The rankings come from this woodland.");
                 return Card($"Give {tree} room",
                     "Which crowns press into it? Choose one rival to remove. A second is optional.",
-                    $"Use F for the Crop Lens. Face the blue mark up close. Click it to follow its rivals. {Can("PendingFell", "X")} your choice.",
+                    $"Use F for the Crop Lens. Aim at the blue mark to see its rivals. Click to list them. {Can("PendingFell", "X")} your choice.",
                     "Removing a competing neighbour releases the crown. Deeper red means stronger competition. You decide which side needs space.");
             case RackStep.HabitatInspect:
             case RackStep.HabitatMark:
@@ -152,12 +152,12 @@ internal static class RackCoach
                     (first.HabitatTree == RackFirstWalk.StarterHabitatTree ? "" : "The usual example is unavailable. ") +
                     "Follow the white ring. Y shows other habitat suggestions. Look at the branches and keep this tree for wildlife.",
                     $"Aim and press E to inspect. {Can("HabitatTree", "H")} for the white Habitat Tree mark.",
-                    "Heavy branches and other unusual features can provide shelter even if a stem makes poor timber.");
+                    "Heavy branches and other unusual features can provide shelter even if a trunk makes poor timber.");
             case RackStep.OwnCrop:
                 return Card(first.Own == 0 ? "Choose your own Crop Tree" : "Choose one more Crop Tree",
-                    "Look for a strong crown and a promising stem. " + SpacingGuide,
+                    "Look for a full crown and a straight trunk. " + SpacingGuide,
                     $"F shows suggestions across the rack. Use E to inspect. {Can("CropTree", "C")} to keep it. Use X only if a rival needs removing.",
-                    "Amber is a suggestion. Choose a different stem if you prefer. Leave free crowns alone.");
+                    "Amber rings are suggestions. You can choose another tree. Leave free crowns alone.");
             case RackStep.Review:
                 return Card("See your work from above",
                     $"Check your draft on the Woodland Map, then finish the first half of {first.Rack}.",
@@ -178,22 +178,22 @@ internal static class RackCoach
     {
         if (id == first.Starter && first.Part == 1)
         {
-            string why = (defect == "Straight bole" ? "\n•  Its stem is straight, so it can make good timber." : "") +
+            string why = (defect == "Straight bole" ? "\n•  Its trunk is straight, so it can make good timber." : "") +
                 (quality == "ClassA" ? "\n•  Class A is the best timber quality." : "") +
                 (vigour == "Dominant" ? "\n•  Dominant means its crown stands above most of its neighbours." :
                     vigour == "CoDominant" ? "\n•  Co-dominant means its crown shares the top of the canopy." : "");
-            return why == "" ? "Compare the stem with its neighbours." : "Why it is a strong Crop Tree" + why;
+            return why == "" ? "Compare the trunk with its neighbours." : "Why it is a strong Crop Tree" + why;
         }
         if (id == first.HabitatTree && first.Part == 2)
             return (defect == "Coarse branching" ? "Its heavy side branches make it poor timber, but they can give wildlife food or shelter. " :
                 "The Woodland Map suggests it as a Habitat Tree. ") +
-                "It is kept for wildlife structure, and normally does not need releasing here.";
+                "Keep it for wildlife. It usually does not need releasing here.";
         return null;
     }
 
 #if UNITY_EDITOR
     // The tablet map uses the Woodland Map's own colours, not the colours of the paint.
-    const string MapWords = "North is up and the gold arrow is you. As on the Woodland Map, gold halos with a C are Crop Trees, " +
+    const string MapWords = "North is up and the gold arrow is you. As on the Woodland Map, gold rings are Crop Trees, " +
         "green rings Habitat Trees and dashed amber rings the planned removals. ";
 
     static string List(System.Collections.Generic.IEnumerable<string> ids, Func<string, string> name) =>
@@ -217,7 +217,7 @@ internal static class RackCoach
         }
         switch (step)
         {
-            case RackStep.Explore: return ("Walk and look around", "Move with WASD. Turn with the mouse and look along the stems.");
+            case RackStep.Explore: return ("Walk and look around", "Move with WASD. Turn with the mouse and look along the trunks.");
             case RackStep.Inspect: return ("Inspect a tree", "Aim at a trunk within 4 m. Press E to read its measurements and form. " +
                 "Left-click a Crop Tree, painted with a blue ring, to see its ranked competitors.");
             case RackStep.Return: return ("Walk complete", ReturnHow);
@@ -227,7 +227,7 @@ internal static class RackCoach
             case RackStep.Crop:
                 return (replicate ? "Choose another Crop Tree" : "Keep a Crop Tree",
                     "A Crop Tree is one you keep to grow on for good timber. Read the trees around you: look up for a full, " +
-                    "balanced crown, then down the trunk for a straight, tall stem without a fork. Amber dashed rings on the " +
+                    "balanced crown, then down the trunk for a straight, tall trunk without a fork. Amber dashed rings on the " +
                     "ground show trees the Woodland Map suggests you check. Marking records your choice; nothing is cut.");
             case RackStep.Competitors:
                 return ("Give it room to grow",
@@ -288,7 +288,7 @@ internal static class RackCoach
     // has run out of suggestions. The Woodland Map sets no number to mark, so none of them names one.
     static string HalfCrop(RackHalfReport half, Func<string, string> name)
     {
-        const string look = "a vigorous tree with a straight stem and a full crown";
+        const string look = "a vigorous tree with a straight trunk and a full crown";
         int left = half.Remaining.Count;
         if (half.Complete)
             return $"You decide when this half is finished, so you can return whenever you like. The Woodland Map still suggests " +

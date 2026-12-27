@@ -275,7 +275,7 @@ public sealed class RackFirstWalkTests
     {
         var first = new RackFirstReport { Step = RackStep.FirstCrop, Starter = Starter, HabitatTree = Kept };
         string note = RackCoach.InspectNote(first, Starter, "Straight bole", "ClassA", "Dominant");
-        Assert.That(note, Does.Contain("stem is straight").And.Contain("Class A").And.Contain("Dominant").And.Not.Contain("Overlapping rings"));
+        Assert.That(note, Does.Contain("trunk is straight").And.Contain("Class A").And.Contain("Dominant").And.Not.Contain("Overlapping rings"));
         note = RackCoach.InspectNote(first, Starter, "Coarse branching", null, null);
         Assert.That(note, Does.Not.Contain("straight").And.Not.Contain("Class A").And.Not.Contain("Dominant"));
         Assert.That(RackCoach.InspectNote(first, Rival, "Straight bole", "ClassA", "Dominant"), Is.Null);
@@ -444,14 +444,14 @@ public sealed class RackFirstWalkTests
         Assert.That(Drawn(RackLens.Off, RackPage.Inspect, "CropTree", "Why"), Does.Contain("Why"));
         Assert.That(Pills(), Is.EqualTo(new[] { "Blue can in hand", "Left-click · Spray" }));
         Drawn(RackLens.Off, RackPage.Inspect, null);
-        Assert.That(Pills(), Is.EqualTo(new[] { "C · Blue can", "Left-click · Spray" }));
+        Assert.That(Pills(), Is.EqualTo(new[] { "[C] · Blue can", "Left-click · Spray" }));
         Drawn(null, RackPage.Inspect, "PendingFell", "Why", step: RackStep.HabitatMark);
-        Assert.That(Pills(), Is.EqualTo(new[] { "Orange can in hand", "H · White can for this tree" }), "the wrong can is not offered on a guided tree");
+        Assert.That(Pills(), Is.EqualTo(new[] { "Orange can in hand", "[H] · White can for this tree" }), "the wrong can is not offered on a guided tree");
         Drawn(RackLens.Off, RackPage.Inspect, "PendingFell");
         Assert.That(Pills(), Is.EqualTo(new[] { "Orange can in hand", "Left-click · Spray" }), "any other tree is the player's choice");
         Drawn(null, RackPage.Inspect, "PendingFell", "Why", "Crop Tree", RackStep.FirstRival);
         Assert.That(Pills(), Is.EqualTo(new[] { "Left-click · Its competitors", "Right-click · Clear" }), "a click on a Crop Tree opens its list");
-        Assert.That(root.Query<Button>(className: "inspection-close").ToList().Select(b => b.text), Is.EqualTo(new[] { "E · Close" }));
+        Assert.That(root.Query<Button>(className: "inspection-close").ToList().Select(b => b.text), Is.EqualTo(new[] { "[E] Close" }));
     }
 
     // A planted walk, from the bridge to the rings on the floor. The stand-in for the engine withdraws
@@ -782,7 +782,7 @@ public sealed class RackFirstWalkTests
             Assert.That(stats, Is.EqualTo(new[] { "DIAMETER 24.7 cm", "HEIGHT 18.4 m", "CROWN RADIUS 1.5 m" }));
             // Then the stem form and crown class, then the defect note, each separator starting the words after it.
             Assert.That(sheet.Q(className: "inspection-form").Query<Label>().ToList().Select(l => l.text),
-                Is.EqualTo(new[] { "Stem form", "Class A", "· Crown", "Co-dominant", "· Straight bole" }));
+                Is.EqualTo(new[] { "Trunk form", "Class A", "· Crown", "Co-dominant", "· Straight bole" }));
             var rows = sheet.Query(className: "inspection-row").ToList();
             Assert.That(rows, Has.Count.EqualTo(2));
             string[] Cells(int index) => rows[index].Query<Label>().ToList().Select(l => l.text).ToArray();
