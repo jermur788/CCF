@@ -1,0 +1,5 @@
+{
+    "name": "CCF.RackWalk.PlayTests",
+    "optionalUnityReferences": ["TestAssemblies"],
+    "autoReferenced": false
+}

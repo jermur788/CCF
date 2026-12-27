@@ -143,8 +143,9 @@
 .portrait .tablet-competitor { width: 49%; height: 31px; }
 .portrait .tablet-plan { font-size: 19px; }
 .tablet-bar { position: absolute; left: 22px; bottom: 12px; background-color: #17130f; border-radius: 8px; padding: 6px; }
-.tablet-switch { width: 174px; height: 40px; margin-right: 6px; font-size: 17px; }
-.tablet-size { width: 125px; height: 40px; margin-right: 6px; font-size: 17px; }
+.full-map { position: absolute; top: 0; left: 0; width: 100%; background-color: #faf8ef; }
+.tablet-bar.tablet-full { left: 0; bottom: 0; width: 100%; height: 8%; justify-content: center; border-radius: 0; }
+.tablet-size { width: 170px; height: 40px; margin-right: 6px; font-size: 17px; }
 .tablet-hint { font-size: 16px; padding: 0 6px; color: #f7d983; }
 .sight-chip {
     position: absolute; background-color: rgba(10, 19, 17, 0.92); padding: 10px 16px;
@@ -157,16 +158,11 @@
 /* The guide panel: a tall card at the left, open on every new step, with the whole explanation,
    a drawing and the keys in one layout. It trades sides with the tablet, and never reaches the
    aim point in the middle, the Woodland minimap on the right or the bands at the top and bottom.
-   M folds it to a slim pill. */
+   M reveals the optional explanation. */
 .walk-guide { width: 372px; font-size: 16px; max-height: 738px; overflow: hidden; padding: 10px 16px 12px; }
 .walk-guide.guide-raised { left: auto; right: 18px; }
-.walk-guide.guide-collapsed { width: auto; padding: 3px 8px; border-radius: 18px; }
-.walk-guide .field-fold { font-size: 14px; }
-/* A notice that arrives while the tablet is up and the panel is folded rides in the pill. */
-.walk-guide .guide-pill-notice {
-    max-width: 300px; white-space: normal; font-size: 15px; letter-spacing: 0; color: #fff5dc;
-    -unity-font-style: normal; margin-right: 10px;
-}
+.walk-guide .field-fold { font-size: 15px; color: #f7d983; align-self: flex-start; padding-left: 0; }
+.guide-why { white-space: normal; color: #d3e6da; margin-top: 5px; }
 .guide-title { font-size: 23px; color: #fff5dc; margin: 3px 0 6px; white-space: normal; }
 .guide-art { height: 128px; margin-bottom: 4px; border-radius: 8px; }
 .guide-captions { margin-bottom: 7px; align-items: flex-start; }
@@ -189,7 +185,6 @@
 .guide-done { color: #9ee8ae; }
 .guide-hint { color: #f7d983; margin: 6px 0 0; font-size: 14px; white-space: normal; }
 .compact .walk-guide { width: 440px; font-size: 18px; max-height: 716px; padding: 10px 17px 12px; }
-.compact .walk-guide.guide-collapsed { width: auto; padding: 3px 8px; }
 .compact .walk-guide .field-fold { font-size: 16px; }
 .compact .walk-guide .guide-pill-notice { max-width: 340px; font-size: 17px; }
 .compact .guide-title { font-size: 26px; }
@@ -294,3 +289,13 @@
 .with-coaching .inspect-note { font-size: 16px; padding: 3px 0; }
 .inspecting .field-notice { left: 28px; max-width: 570px; }
 .inspecting .sight-tool { left: 28px; }
+
+.rack-hud .field-card { right: 24px; left: auto; }
+.rack-hud .field-notice { max-width: 430px; bottom: 125px; }
+.rack-hud .guide-how { font-size: 16px; padding: 9px 12px; }
+.compact .rack-hud .guide-how { font-size: 18px; }
+.rack-hud .guide-hint { color: #cfe0d5; }
+.portrait .tablet-card { height: 254px; }
+.portrait .tablet-key-entry { height: 25px; }
+.portrait .tablet-competitor { height: 28px; }
+.portrait .tablet-info { min-height: 100px; }

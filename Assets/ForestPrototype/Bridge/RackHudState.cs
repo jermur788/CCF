@@ -14,25 +14,11 @@ internal enum RackPage { Hidden, Folded, Recognise, Why, Mark, Correct, Check, I
 internal enum FootHud { FieldFrame, MinimalSight, Hidden }
 internal enum TabletHold { Portrait, Straight, Towards, Away }
 
-// The Lens: which of the engine's suggestions the rings on the ground show. It never touches a mark or a competitor.
-internal enum RackLens { Off, Crop, Habitat }
+internal enum RackLens { Off, On }
 
 internal static class RackLenses
 {
-    // The first walk points out its own Crop Tree and Habitat Tree. Until both are done every other suggestion stays off.
-    internal static bool Locked(RackStep step) =>
-        step is RackStep.FirstInspect or RackStep.FirstCrop or RackStep.FirstRival or RackStep.HabitatInspect or RackStep.HabitatMark;
-
-    // What a step shows before the player has touched the Lens. Only the two plain marking steps, whose text is about these
-    // rings, show any. Everywhere else the Lens is there on demand.
-    internal static RackLens Opening(RackStep step) =>
-        step switch { RackStep.Crop => RackLens.Crop, RackStep.Habitat => RackLens.Habitat, _ => RackLens.Off };
-
-    internal static RackLens Next(RackLens lens) =>
-        lens switch { RackLens.Off => RackLens.Crop, RackLens.Crop => RackLens.Habitat, _ => RackLens.Off };
-
-    internal static string Name(RackLens lens) =>
-        lens switch { RackLens.Crop => "Crop Candidates", RackLens.Habitat => "Habitat Candidates", _ => "Off" };
+    internal static string Name(RackLens lens) => lens == RackLens.On ? "On" : "Off";
 }
 
 // These choices live for one walk. Changing the grip never changes the HUD.
@@ -41,20 +27,17 @@ internal sealed class RackDisplay
     public FootHud Hud { get; private set; }
     public TabletHold Hold { get; private set; }
     public bool Raised { get; private set; }
-    // The guide panel is folded to its slim "[M] Show guide" pill. It opens again whenever a new
-    // guide step starts (FollowStep), so every step's explanation is seen at least once.
-    public bool Collapsed { get; set; }
+    // Only the optional explanation can fold. The task and controls stay visible.
+    public bool WhyOpen { get; set; }
     RackStep? shownStep;
     public bool TabletWalk => Raised;
     public bool ShowReticle(bool free) => !Raised && !free;
-    // Null until the player presses L: the Lens then shows what the step opens with.
-    RackLens? lens;
-    public RackLens Lens(RackStep step) => RackLenses.Locked(step) ? RackLens.Off : lens ?? RackLenses.Opening(step);
-    // False when the Lens may not be used now: under the raised tablet, or while the guide points out its own trees.
+    RackLens lens;
+    public RackLens Lens(RackStep step) => lens;
     public bool CycleLens(RackStep step)
     {
-        if (Raised || RackLenses.Locked(step)) return false;
-        lens = RackLenses.Next(Lens(step));
+        if (Raised) return false;
+        lens = lens == RackLens.On ? RackLens.Off : RackLens.On;
         return true;
     }
 
@@ -72,16 +55,9 @@ internal sealed class RackDisplay
     }
     public void CycleHud() => Hud = (FootHud)(((int)Hud + 1) % 3);
 
-    // A new step opens the panel even if the last one was folded. Counts or wording that change
-    // inside the same step leave it as the player set it.
     public void FollowStep(RackStep step)
     {
-        if (shownStep != step)
-        {
-            Collapsed = false;
-            // A step whose text is about the suggested trees shows them again.
-            if (RackLenses.Opening(step) != RackLens.Off) lens = null;
-        }
+        if (shownStep != step) WhyOpen = false;
         shownStep = step;
     }
     public void CycleHold() => Hold = (TabletHold)(((int)Hold + 1) % 4);
@@ -105,7 +81,8 @@ internal readonly struct RackCounts
 // Tablet lesson, which belongs to the second-half walk only (see RackTutorial). First, Habitat (Inspect, Mark) and
 // Own are the first walk's steps (see RackFirstWalk).
 internal enum RackStep { Explore, Inspect, Return, Crop, Competitors, Habitat, Review, Tablet, TabletInspect, Free, HalfCrop, HalfRival, HalfFix, HalfHabitat,
-    FirstInspect, FirstCrop, FirstRival, HabitatInspect, HabitatMark, OwnCrop, OwnRival }
+    FirstInspect, FirstCrop, FirstRival, HabitatInspect, HabitatMark, OwnCrop, OwnRival,
+    LookAround, AfterThinning, FollowUp, Gap, Shade, Closing }
 
 internal sealed class RackTutorial
 {
@@ -183,18 +160,12 @@ internal static class RackKeys
 {
     public static RackEscape Escape(bool inspecting) => inspecting ? RackEscape.CloseInspection : RackEscape.Pause;
 
-    // M is the panel's single toggle: fold it to the "[M] Show guide" pill or open it again, on any
-    // walk that shows the panel. It never touches the cursor.
     public static bool TogglePanel(RackDisplay display, bool teaching)
     {
-        if (!GuideShown(display.Hud, teaching)) return false;
-        display.Collapsed = !display.Collapsed;
+        if (!teaching || display.Expanded) return false;
+        display.WhyOpen = !display.WhyOpen;
         return true;
     }
-
-    // Hiding the HUD with R also takes away a panel that has no lesson in it (free marking, or a
-    // look-only walk). A lesson's panel stays, as it always has, and M can still fold it.
-    public static bool GuideShown(FootHud hud, bool teaching) => teaching || hud != FootHud.Hidden;
 
     // The map owns the pointer and arrow keys. WASD always walks.
     public static bool TabletWalks(RackDisplay display) => display.Raised;
@@ -252,7 +223,7 @@ internal readonly struct RackHudState
 {
     public readonly FootHud Hud;
     public readonly TabletHold Hold;
-    public readonly bool Raised, Expanded, Reticle, Collapsed, TabletWalk;
+    public readonly bool Raised, Expanded, Reticle, WhyOpen, TabletWalk;
     public readonly RackStep Step;
     public readonly string ReadOnlyReason, Eligibility;
     public readonly RackInspection Inspection;
@@ -314,7 +285,7 @@ internal readonly struct RackHudState
         Eligibility = eligibility;
         Inspection = inspection;
         Reticle = display.ShowReticle(free);
-        Collapsed = display.Collapsed;
+        WhyOpen = display.WhyOpen;
         Hud = display.Hud;
         Hold = display.Hold;
         Raised = display.Raised;

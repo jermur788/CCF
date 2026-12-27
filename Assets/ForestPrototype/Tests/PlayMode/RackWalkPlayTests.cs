@@ -1,0 +1,115 @@
+using System;
+using System.Collections;
+using System.Linq;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+using UnityEngine.UIElements;
+using Object = UnityEngine.Object;
+
+// Test assemblies cannot reference the predefined Assembly-CSharp directly.
+// Exercise the same types loaded by the Player without changing production assembly boundaries.
+public sealed class RackWalkPlayTests
+{
+    static Type Runtime(string name) => Type.GetType(name + ", Assembly-CSharp", true);
+    static object Make(string name, params object[] args) => Activator.CreateInstance(Runtime(name), args);
+    static object Call(object target, string member, params object[] args) =>
+        target.GetType().GetMethod(member).Invoke(target, args);
+    static object Get(object target, string name) => target.GetType().GetProperty(name).GetValue(target);
+
+    GameObject owner, cameraObject;
+    PanelSettings panel;
+
+    [UnityTearDown]
+    public IEnumerator Cleanup()
+    {
+        if (owner) Object.Destroy(owner);
+        if (panel) Object.Destroy(panel);
+        if (cameraObject) Object.Destroy(cameraObject);
+        yield return null;
+    }
+
+    [UnityTest]
+    public IEnumerator FocusSurvivesCirclingAndReleasesOnDeparture()
+    {
+        var focus = Make("RackLensFocus");
+        var at = new Vector2(0, 4.8f);
+        foreach (var position in new[] { Vector2.zero, Vector2.right * 2, Vector2.right * 6 })
+        {
+            Call(focus, "Begin", true, position, position == Vector2.zero ? Vector2.up : Vector2.down);
+            Call(focus, "Consider", "painted", at, true, position == Vector2.zero);
+            Call(focus, "End");
+            yield return null;
+            Assert.That(Get(focus, "Crop"), Is.EqualTo(position.x < 6 ? "painted" : null));
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator ExpandedMapUsesTheWholePageAndRestoresTheHeldModel()
+    {
+        if (!Camera.main) cameraObject = new GameObject("Test eye", typeof(Camera)) { tag = "MainCamera" };
+        var body = Make("RackTabletBody");
+        try
+        {
+            var portrait = Enum.Parse(Runtime("TabletHold"), "Portrait");
+            Call(body, "Present", portrait, true, .7f);
+            yield return null;
+            var anchor = Camera.main.transform.Find("TabletHandAnchor");
+            Assert.That(anchor.gameObject.activeSelf, Is.True);
+            Call(body, "FullMap");
+            yield return null;
+            Assert.That(anchor.gameObject.activeSelf, Is.False);
+            Assert.That(((RenderTexture)Get(body, "ScreenImage")).width, Is.GreaterThan(0));
+            var top = (Vector2)Call(body, "Hit", new Vector2(0, Screen.height));
+            var bottom = (Vector2)Call(body, "Hit", new Vector2(Screen.width, .08f * Screen.height));
+            Assert.That(top.sqrMagnitude, Is.LessThan(.001f));
+            Assert.That(bottom.x, Is.EqualTo(1080).Within(.1f));
+            Assert.That(bottom.y, Is.GreaterThan(0));
+            Call(body, "Present", portrait, true, .7f);
+            yield return null;
+            Assert.That(anchor.gameObject.activeSelf, Is.True);
+        }
+        finally { Call(body, "Dispose"); }
+    }
+
+    [UnityTest]
+    public IEnumerator InspectorAndGuideShareAFrameAndLeaveRoomForTools()
+    {
+        owner = new GameObject("Test walk HUD");
+        panel = ScriptableObject.CreateInstance<PanelSettings>();
+        panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("ScenarioOneUiTheme");
+        var document = owner.AddComponent<UIDocument>();
+        document.panelSettings = panel;
+        var root = document.rootVisualElement;
+        root.style.width = 1600;
+        root.style.height = 900;
+        var hud = Make("RackWalkHud", root);
+        var display = Make("RackDisplay");
+        var opening = Runtime("RackCoach").GetMethod("Opening", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
+        var ctor = Runtime("RackHudState").GetConstructors().Single();
+        var values = ctor.GetParameters().Select(p => p.Name switch {
+            "display" => display,
+            "marking" or "teaching" => (object)true,
+            "page" => Enum.Parse(Runtime("RackPage"), "Inspect"),
+            "step" => Enum.Parse(Runtime("RackStep"), "LookAround"),
+            "guide" => opening,
+            "inspection" => Make("RackInspection", "R1-99", "sitka-spruce", "", true, 26f, 18f,
+                "Straight bole", "ClassA", "Dominant", null),
+            _ => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null
+        }).ToArray();
+        foreach (bool compact in new[] { false, true })
+        {
+            root.EnableInClassList("compact", compact);
+            Call(hud, "Render", ctor.Invoke(values));
+            yield return null;
+            yield return null;
+            var left = root.Q("walk-guide").worldBound;
+            var right = root.Q(className: "inspector").worldBound;
+            var tools = root.Q(className: "field-bottom").worldBound;
+            Assert.That(Mathf.Min(left.width, right.width), Is.GreaterThan(250));
+            Assert.That(left.xMax, Is.LessThan(right.xMin));
+            Assert.That(Mathf.Max(left.yMax, right.yMax), Is.LessThan(tools.yMin));
+        }
+    }
+}

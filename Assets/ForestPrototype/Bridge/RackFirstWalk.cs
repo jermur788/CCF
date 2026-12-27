@@ -5,7 +5,7 @@ using System.Linq;
 // The first walk of Rack 1, read from the walk's own marks and the engine's ranked lists:
 //   1. one guided Crop Tree and at least one of its rivals,
 //   2. one guided Habitat Tree,
-//   3. two Crop Trees the player chooses, each with a rival,
+//   3. two Crop Trees the player chooses, with optional rivals,
 // and then back to the Woodland Map.
 //
 // Every step follows from the marks as they are now, so a cleared mark, Undo, marks made in another order and
@@ -38,20 +38,11 @@ internal sealed class RackFirstReport
     public bool Unsuggested;
     // Crop's ranked list has not arrived, or it holds no tree that can be marked to fell.
     public bool Awaiting, NoRival;
-    // The rivals to point out for the guided Crop Tree, strongest first: at most two.
-    public readonly List<string> Taught = new();
-    // A second rival the player may still mark once the first is marked, or null. Never required.
-    public string Second;
-    public bool SecondIsHabitat;
-    // Whether the guide mentions that second rival now: on the way to the Habitat Tree.
-    public bool Offered => Second != null && Part == 2;
     // The tree the marker points to, or null, and the kind of mark it should get.
     public string Spotlight, SpotlightMark;
     // The mark the spotlighted tree carries by mistake, or null.
     public string WrongMark;
-    // Another tree the player already keeps for wildlife.
-    public string OtherHabitat;
-    // Crop Trees with a marked rival. Own: how many of them are the player's own choices, up to Asked.
+    // One linked release demonstrates the technique. Further choices need no removal.
     public int Released, Own;
     public bool HabitatKept;
     public bool Complete => Step == RackStep.Review;
@@ -62,10 +53,8 @@ internal sealed class RackFirstReport
 
 internal sealed class RackFirstWalk
 {
-    // The lesson's trees on the Scenario 1 starter woodland. The Woodland Map's own steps name the same three.
-    internal const string StarterCropTree = "MA-A-0099", StarterRival = "MA-A-0093", StarterHabitatTree = RackHalf.LessonHabitatTree;
-    // How many Crop Trees the player chooses alone, and how many rivals are pointed out for the guided one.
-    internal const int Asked = 2, RivalsShown = 2;
+    internal const string StarterCropTree = "MA-A-0099", StarterHabitatTree = RackHalf.LessonHabitatTree;
+    internal const int Asked = 2;
 
     string starter, habitat;
     bool cropSuggested, habitatSuggested;
@@ -108,44 +97,22 @@ internal sealed class RackFirstWalk
         if (active != null && open.Remove(active)) open.Insert(0, active);
 
         var report = new RackFirstReport { Starter = starter, HabitatTree = habitat, Released = crops.Count - open.Count };
-        report.Own = Math.Clamp(report.Released - 1, 0, Asked);
-        // The Woodland Map asks for its lesson Habitat Tree by name. Anywhere else any Habitat Tree will do.
-        var kept = trees.Where(t => t.Mark == "HabitatTree").Select(t => t.Id).ToList();
-        report.HabitatKept = habitat == StarterHabitatTree ? kept.Contains(habitat) : kept.Count > 0;
-        report.OtherHabitat = report.HabitatKept ? null : kept.FirstOrDefault();
-
-        // A list left over from before the mark was cleared is not this tree's any more.
-        if (starter != null) Teach(report, byId[starter].Mark == "CropTree" ? Ranked(starter) : null, byId);
+        report.Own = Math.Clamp(crops.Count - 1, 0, Asked);
+        report.HabitatKept = trees.Any(t => t.Markable && t.Mark == "HabitatTree");
         report.Step = Next(report, open, byId);
-        if (report.Step is RackStep.FirstRival or RackStep.OwnRival)
+        if (report.Step == RackStep.FirstRival)
         {
-            report.Crop = open[0];
+            // If one choice has no available rival, leave it in place. Prefer another
+            // confirmed tree with a usable list over a dead end or a slow response.
+            bool Usable(string id) => Ranked(id)?.Any(r => byId.TryGetValue(r, out var t) && t.Fellable) == true;
+            report.Crop = open.FirstOrDefault(Usable) ?? open.FirstOrDefault(id => Ranked(id) == null) ?? open[0];
             report.Guided = report.Crop == starter;
             report.Unsuggested = passedOver.Contains(report.Crop) && !suggested.Contains(report.Crop);
-            var ranked = Ranked(report.Crop);
-            report.Awaiting = ranked == null;
-            report.NoRival = ranked != null && !ranked.Any(id => byId.TryGetValue(id, out var t) && t.Fellable);
+            report.Awaiting = Ranked(report.Crop) == null;
+            report.NoRival = !report.Awaiting && !Usable(report.Crop);
         }
         Point(report, byId);
         return report;
-    }
-
-    // The guided tree's rivals. Before it is painted the engine has ranked nothing, so only the lesson's own rival can be
-    // named. Afterwards they are the engine's highest ranked ones whose crowns it calls Dominant or CoDominant.
-    static void Teach(RackFirstReport report, IReadOnlyList<string> ranked, Dictionary<string, RackFirstTree> byId)
-    {
-        bool Usable(string id) => byId.TryGetValue(id, out var t) && t.Fellable;
-        if (ranked == null)
-        {
-            if (report.Starter == StarterCropTree && Usable(StarterRival)) report.Taught.Add(StarterRival);
-            return;
-        }
-        var usable = ranked.Where(Usable).ToList();
-        var upper = usable.Where(id => byId[id].Upper).ToList();
-        report.Taught.AddRange((upper.Count > 0 ? upper : usable).Take(RivalsShown));
-        if (!ranked.Any(id => byId.TryGetValue(id, out var t) && t.Mark == "PendingFell")) return;
-        report.Second = report.Taught.FirstOrDefault(id => byId[id].Mark == "");
-        report.SecondIsHabitat = report.Second != null && byId[report.Second].Habitat;
     }
 
     RackStep Next(RackFirstReport report, List<string> open, Dictionary<string, RackFirstTree> byId)
@@ -158,7 +125,7 @@ internal sealed class RackFirstWalk
         if (!report.HabitatKept)
             return habitat == null ? RackStep.Habitat : Looked(habitat) ? RackStep.HabitatMark : RackStep.HabitatInspect;
         if (report.Own >= Asked) return RackStep.Review;
-        return open.Count > 0 ? RackStep.OwnRival : RackStep.OwnCrop;
+        return RackStep.OwnCrop;
     }
 
     // What the marker points to. Never a tree the player should choose alone.
@@ -166,10 +133,19 @@ internal sealed class RackFirstWalk
     {
         (report.Spotlight, report.SpotlightMark) = report.Step switch {
             RackStep.FirstInspect or RackStep.FirstCrop => (report.Starter, "CropTree"),
-            RackStep.FirstRival when report.Guided => (report.Taught.FirstOrDefault(), "PendingFell"),
             RackStep.HabitatInspect or RackStep.HabitatMark => (report.HabitatTree, "HabitatTree"),
             _ => (null, null)
         };
-        if (report.Spotlight != null && byId[report.Spotlight].Mark is not "" and var mark) report.WrongMark = mark;
+        if (report.Spotlight == null || byId[report.Spotlight].Mark == "") return;
+        // A retained alternative may be deliberate. Never ask to clear it.
+        if (byId[report.Spotlight].Mark == "PendingFell") report.WrongMark = "PendingFell";
+        else
+        {
+            bool crop = report.SpotlightMark == "CropTree";
+            string other = byId.Values.FirstOrDefault(t => t.Markable && t.Mark == "" && (crop ? t.Crop : t.Habitat)).Id;
+            report.Spotlight = other;
+            if (crop) { report.Starter = other; report.Step = other == null ? RackStep.Crop : RackStep.FirstInspect; }
+            else { report.HabitatTree = other; report.Step = other == null ? RackStep.Habitat : RackStep.HabitatInspect; }
+        }
     }
 }

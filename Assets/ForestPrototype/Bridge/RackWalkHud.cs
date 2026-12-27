@@ -9,12 +9,11 @@ internal sealed class RackWalkHud : IRackHudView
     public event Action<RackCommand> Command;
     readonly VisualElement layer, top, bottom, notes, selectors, reticle;
     readonly Label rack, objective, draft, species, identity, detail, controls, notice;
-    readonly VisualElement guide, guideBody, checklist, guideArt, artCaptions, ringKey;
+    readonly VisualElement guide, guideBody, guideArt, artCaptions, ringKey;
     RackDiagram? drawnDiagram;
     readonly Label guideHeading, guideTitle, guideCopy, guideHow, guideFeedback, guideHint, captionLeft, captionRight;
-    readonly Button fold;
-    readonly Label[] checks = new Label[3];
-    readonly VisualElement[] ticks = new VisualElement[3];
+    readonly Button whyButton;
+    readonly Label whyText;
     readonly Button[] colours = new Button[3];
     // The clicked Crop Tree's competitor list, in the guide's place, and the rank numbers over the trunks.
     readonly VisualElement card, cardRows, badgeLayer;
@@ -29,17 +28,16 @@ internal sealed class RackWalkHud : IRackHudView
     readonly VisualElement cue, cueArrow;
     readonly Label cueWords;
     CueSide cueSide;
-    readonly Button grip, size, hud;
+    readonly Button size;
+    readonly Image fullMap;
     RackTablet tablet;
     Label tabletHint;
-    internal const string LowerTablet = "Press T to lower the tablet";
+    internal const string LowerTablet = "T / Esc   Lower";
     RackCanister canister;
     RackHudState state;
     (RackInspection Tree, string Note, string Paint) noteKey;
     readonly bool logFrames = Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
-    // The guide panel's one toggle. M or a click folds it to the slim pill and opens it again;
-    // neither frees the cursor, and nothing in the panel needs the cursor to be read.
-    internal const string HideGuide = "[M] Hide guide", ShowGuide = "[M] Show guide";
+    internal const string Why = "Why does this matter?";
     // The competitor ring key, strongest first: the very constants the floor rings use.
     internal static readonly Color32[] KeyColours = { RackRings.RivalColour(1), RackRings.RivalColour(2),
         RackRings.RivalColour(3), RackRings.RivalColour(4), RackRings.RivalColour(5) };
@@ -114,7 +112,6 @@ internal sealed class RackWalkHud : IRackHudView
         guide.name = "walk-guide";
         var heading = Box(guide, "field-row", "field-spread");
         guideHeading = Text(heading, "", "field-gold");
-        fold = Action(heading, HideGuide, RackCommand.ToggleGuide, "field-fold");
         guideBody = Box(guide, "guide-body");
         guideTitle = Text(guideBody, "", "title", "guide-title");
         guideArt = Box(guideBody, "field-art", "guide-art");
@@ -134,15 +131,8 @@ internal sealed class RackWalkHud : IRackHudView
         guideCopy = Text(guideBody, "", "field-copy", "guide-copy");
         guideHow = Text(guideBody, "", "guide-how");
         guideFeedback = Text(guideBody, "", "guide-feedback");
-        checklist = Box(guideBody, "field-row", "field-spread", "guide-checks");
-        for (int i = 0; i < checks.Length; i++)
-        {
-            var item = Box(checklist, "field-row");
-            ticks[i] = Box(item, "guide-tick");
-            ticks[i].generateVisualContent += ctx => RackInk.Stroke(ctx.painter2D, new Color32(158,232,174,255),
-                2.5f, new Vector2(1,7), new Vector2(6,12), new Vector2(15,2));
-            checks[i] = Text(item, "");
-        }
+        whyButton = Action(guideBody, Why, RackCommand.ToggleGuide, "field-fold");
+        whyText = Text(guideBody, "", "guide-why");
         guideHint = Text(guideBody, "", "guide-hint");
         card = Box(layer, "field-card");
         card.name = "competitor-card";
@@ -161,10 +151,13 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(sight, false);
         Visible(sightTool, false);
         Visible(sightKeys, false);
+        fullMap = new Image { scaleMode = ScaleMode.StretchToFill, pickingMode = PickingMode.Ignore };
+        fullMap.AddToClassList("full-map");
+        fullMap.style.height = Length.Percent(100 * RackTabletBody.MapHeight);
+        layer.Add(fullMap);
+        Visible(fullMap, false);
         tabletBar = Box(layer, "field-row", "tablet-bar");
-        grip = Action(tabletBar, "", RackCommand.CycleHold, "tablet-switch");
         size = Action(tabletBar, "", RackCommand.ToggleSize, "tablet-size");
-        hud = Action(tabletBar, "", RackCommand.CycleHud, "tablet-switch");
         tabletHint = Text(tabletBar, "", "tablet-hint");
         Visible(tabletBar, false);
         root.RegisterCallback<DetachFromPanelEvent>(_ =>
@@ -205,11 +198,13 @@ internal sealed class RackWalkHud : IRackHudView
 
     public void Render(in RackHudState s)
     {
-        if (logFrames && !s.Free && s.Page != RackPage.Inspect && Application.isFocused && UnityEngine.Cursor.lockState == CursorLockMode.Locked)
+        if (logFrames && Application.isFocused)
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_WALK_FRAME {0} {1} {2} {3} {4} {5} {6}",
                 Time.frameCount, Time.unscaledDeltaTime, s.Position.x, s.Position.y, s.Heading.x, s.Heading.y, Camera.main.transform.position.y);
 
+        Visible(fullMap, s.Raised && s.Expanded);
         Visible(tabletBar, s.Raised);
+        tabletBar.EnableInClassList("tablet-full", s.Expanded);
         if (s.Raised)
         {
             if (tablet == null)
@@ -223,16 +218,10 @@ internal sealed class RackWalkHud : IRackHudView
             tablet.GuideLeft = guide.resolvedStyle.display == DisplayStyle.Flex && width > 0 && guide.worldBound.width > 0
                 ? guide.worldBound.xMin / width : 1;
             tablet.Render(s);
-            tabletHint.text = LowerTablet + (s.TabletWalk ? "  ·  Tab  Map  ·  WASD  Walk"
-                : "  ·  Tab  Walk  ·  Wheel  Zoom  ·  Drag  Pan");
-            grip.text = "G    " + (s.Hold switch {
-                TabletHold.Portrait => "Portrait 90°", TabletHold.Straight => "Straight on",
-                TabletHold.Towards => "Angled towards", _ => "Angled away"
-            });
-            size.text = s.Expanded ? "B   Compact" : "B   Expand";
-            hud.text = "R    " + (s.Hud switch {
-                FootHud.FieldFrame => "Field Frame", FootHud.MinimalSight => "Minimal Sight", _ => "Hidden"
-            });
+            fullMap.image = s.Expanded ? tablet.ScreenImage : null;
+            tabletHint.text = LowerTablet + "     WASD   Walk     Wheel   Zoom     Drag / arrows   Pan" +
+                (s.Expanded ? "" : "     G   Turn tablet");
+            size.text = s.Expanded ? "B   Restore" : "B   Full screen";
         }
         else if (state.Raised) tablet?.Hide();
         if (state.Spray != s.Spray || state.InReach != s.InReach) reticle.MarkDirtyRepaint();
@@ -257,12 +246,13 @@ internal sealed class RackWalkHud : IRackHudView
         sight.text = s.Species + "   ·   " + s.Name + "\n" + s.Details + "\n" + status;
         sightTool.text = "C   Crop     H   Habitat     X   Fell" + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray));
         sightKeys.text = (s.Marking ? "Left   Spray    Right   Clear    U / Backspace   Undo    ·    " : "") +
-            (s.Lens is RackLens seen ? $"L   Lens: {RackLenses.Name(seen)}    " : "") +
+            (s.Lens is RackLens seen ? $"F   Field Lens: {RackLenses.Name(seen)}    " : "") +
             (s.PreviewKey == null ? "" : s.PreviewKey + "    ") +
             "Left on a Crop Tree   Competitors    E   Inspect    T   Tablet    Tab   Cursor    R   HUD    Esc   " +
             (showNotes ? "Close inspection" : s.Competitors != null ? "Close list" : RackCoach.ReturnLabel);
         rack.text = $"Rack {s.Occupied + 1}";
         objective.text = s.Previewing ? "Canopy gap preview   ·   Q to restore trees   ·   No growth or light forecast" :
+            s.Raised ? "Field Tablet   ·   Read only" :
             ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready);
         Competitors(s);
         draft.text = s.Marking ? $"DRAFT WORK PLAN     Crop {s.Draft.Crop}    Habitat {s.Draft.Habitat}    Fell {s.Draft.Fell}" :
@@ -278,7 +268,7 @@ internal sealed class RackWalkHud : IRackHudView
         {
             bool chosen = s.Spray == Kinds[i];
             colours[i].EnableInClassList("in-hand", chosen);
-            colours[i].EnableInClassList("guide-next", s.Teaching && !s.Collapsed && RackCoach.Kind(s.Step, null) == Kinds[i]);
+            colours[i].EnableInClassList("guide-next", s.Teaching && RackCoach.Kind(s.Step, null) == Kinds[i]);
             colours[i].text = "CHX"[i] + "   " + Names[i] + "\n" +
                 (i == 0 ? "Blue ring" : i == 1 ? "White triangle" : "Orange slashes");
         }
@@ -287,7 +277,7 @@ internal sealed class RackWalkHud : IRackHudView
             "PendingFell" => "X stow · Left spray", _ => "C / H / X equip or stow"
         };
         controls.text = (offer ? spray + " · Right clear\n" : "") +
-            (s.Lens is RackLens lens ? $"L Lens: {RackLenses.Name(lens)}" : "") +
+            (s.Lens is RackLens lens ? $"F Field Lens: {RackLenses.Name(lens)}" : "") +
             (s.PreviewKey == null ? "" : (s.Lens.HasValue ? " · " : "") + s.PreviewKey) +
             (s.Lens.HasValue || s.PreviewKey != null ? "\n" : "") +
             "Left on a Crop Tree: its competitors\n" +
@@ -308,17 +298,19 @@ internal sealed class RackWalkHud : IRackHudView
     // the marks (and on the second-half walk, the tablet job) are done. The key legends still say
     // what Esc does, so the player can always leave.
     internal static string ObjectiveLine(bool marking, RackStep step, bool replicate, bool ready = false) =>
-        !marking ? "Read only   ·   Check the Work Plan on the Woodland Map" : step switch {
+        !marking ? "Look only   ·   E  Inspect   ·   T  Field Tablet" : step switch {
+            RackStep.LookAround => "First thinning   ·   Look around",
+            RackStep.FollowUp => "Follow-up thinning   ·   Draft only",
             RackStep.Review => "Draft ready   ·   Esc → " + RackCoach.ReturnLabel,
             RackStep.Tablet => ready ? "Draft ready   ·   Press T to check the half on your Field Tablet"
                 : "Second half   ·   Press T to raise your Field Tablet",
-            RackStep.TabletInspect => (ready ? "Draft ready" : "Second half") + "   ·   Click a tree in the tablet's dashed outline",
+            RackStep.TabletInspect => "Second half   ·   Check the tablet’s dashed outline",
             // The player decides when the half is finished. The candidates left are only suggestions.
             RackStep.HalfCrop when ready => "Second half   ·   Go on as you like, or Esc → " + RackCoach.ReturnLabel,
             RackStep.HalfHabitat => "Draft ready   ·   A Habitat Tree in this half too, if you like",
             RackStep.Free => "Mark trees   ·   Draft only",
-            RackStep.OwnCrop or RackStep.OwnRival => "Your own choice   ·   L  Lens   ·   Draft only",
-            _ => replicate ? "Finish the second half   ·   Draft only" : "Mark trees   ·   Draft only"
+            RackStep.OwnCrop or RackStep.OwnRival => "Your own choice   ·   F  Field Lens   ·   Draft only",
+            _ => replicate ? "Second half   ·   Your choice" : "Mark trees   ·   Draft only"
         };
 
     // The drawing's captions; the competitor drawing has the ring key instead.
@@ -330,7 +322,7 @@ internal sealed class RackWalkHud : IRackHudView
         _ => ("", "")
     };
 
-    // The open list takes the guide's place at the left; closing it brings the guide back. It never
+    // The open list shares the right column with the Inspector. It never
     // takes the cursor or the keys, so the player can walk to a listed tree and spray it.
     void Competitors(in RackHudState s)
     {
@@ -357,7 +349,7 @@ internal sealed class RackWalkHud : IRackHudView
         var list = s.Competitors;
         cardHow.text = (!s.Marking || !System.Linq.Enumerable.Any(list.Rows, r => r.Open) ? "" : s.Spray == "PendingFell" ? "Orange can in hand   ·   Left-click a listed trunk to mark it to fell\n" :
                 "X  Orange can, then left-click a listed trunk to mark it to fell\n") +
-            "Click the Crop Tree again or press Esc to go back to the guide";
+            "Click the Crop Tree again or press Esc to close";
         if (cardKey == list.Key) return;
         cardKey = list.Key;
         cardTitle.text = list.Title;
@@ -385,42 +377,22 @@ internal sealed class RackWalkHud : IRackHudView
 
     void Guide(in RackHudState s)
     {
-        // Give the player one panel at a time.
-        bool inspecting = (s.Page == RackPage.Inspect || s.Competitors != null) && !s.Raised;
-        Visible(guide, !inspecting && RackKeys.GuideShown(s.Hud, s.Teaching));
+        // The Inspector has its own column. Only the expanded map replaces the field view.
+        bool shown = s.Teaching && !(s.Raised && s.Expanded);
+        Visible(guide, shown);
+        if (!shown) return;
         guide.EnableInClassList("guide-raised", s.Raised);
-        // Folded, the panel is a slim pill at the top left that says how to open it again. Every
-        // walk can fold it, with or without a lesson.
-        bool folded = s.Collapsed;
-        guide.EnableInClassList("guide-collapsed", folded);
-        // The floating notice is hidden while the tablet is up, so the folded pill carries it then.
-        string raisedNotice = s.Raised ? s.Notice : null;
-        guideHeading.text = folded ? raisedNotice ?? "" : !s.Marking ? "READ ONLY" : s.Step == RackStep.Free ? "FREE MARKING" :
-            s.Replicate ? $"FINISH RACK {s.Occupied + 1}" :
-            s.Guide.Part > 0 ? $"FIRST TREES  ·  STEP {s.Guide.Part} OF 3" : "YOUR FIRST TREES";
-        guideHeading.EnableInClassList("guide-pill-notice", folded && raisedNotice != null);
-        Visible(guideHeading, !folded || raisedNotice != null);
-        fold.text = folded ? ShowGuide : HideGuide;
-        Visible(guideBody, !folded);
-        Visible(checklist, s.Marking);
-        if (folded || inspecting) return;
         var g = s.Guide;
-        if (s.Marking && g.Checks != null)
-        {
-            // The second-half checks are whole phrases, too long to share one row.
-            checklist.EnableInClassList("guide-stack", g.HasSection || g.Part > 0);
-            for (int i = 0; i < checks.Length; i++)
-            {
-                checks[i].text = g.Checks[i];
-                Visible(ticks[i], g.Done[i]);
-                checks[i].EnableInClassList("guide-done", g.Done[i]);
-            }
-        }
-        // state already holds s here, so the drawing remembers which diagram it last asked for.
+        guideHeading.text = s.Step switch {
+            RackStep.AfterThinning => "AFTER THINNING",
+            RackStep.FollowUp => "FOLLOW-UP THINNING",
+            RackStep.Gap or RackStep.Shade => "REGENERATION",
+            RackStep.Closing => "WOODLAND REVIEW",
+            _ => s.Replicate ? "SECOND HALF" : "FIRST THINNING"
+        };
         if (drawnDiagram != g.Diagram || guideArt.contentRect.width <= 0) guideArt.MarkDirtyRepaint();
         drawnDiagram = g.Diagram;
-        // Raised, the tablet needs the room: the drawing steps aside and the words stay.
-        bool art = g.Diagram != RackDiagram.None && !s.Raised;
+        bool art = g.Diagram != RackDiagram.None && !s.Raised && !s.WhyOpen;
         Visible(guideArt, art);
         var (left, right) = Captions(g.Diagram, g.Ready);
         Visible(artCaptions, art && left != "");
@@ -429,12 +401,16 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(ringKey, g.Diagram == RackDiagram.Competitors);
         guideTitle.text = g.Title ?? "";
         guideCopy.text = g.Copy ?? "";
-        // With no lesson to follow, a walk for looking only still says what a click can do.
-        guideHow.text = g.How + (!s.Marking && !s.Raised ? "\nLeft-click a Crop Tree  Its competitors" : "");
-        Visible(guideHow, guideHow.text != "");
+        guideHow.text = "Show me how\n" + g.How;
+        Visible(guideHow, !string.IsNullOrEmpty(g.How));
         string feedback = Feedback(s);
         guideFeedback.text = feedback ?? "";
         Visible(guideFeedback, feedback != null);
+        bool hasWhy = !string.IsNullOrEmpty(g.Why);
+        Visible(whyButton, hasWhy);
+        whyButton.text = "[M]   " + Why + (s.WhyOpen ? "   −" : "   +");
+        whyText.text = g.Why ?? "";
+        Visible(whyText, hasWhy && s.WhyOpen);
         guideHint.text = GuideHint(s);
     }
 
@@ -494,8 +470,8 @@ internal sealed class RackWalkHud : IRackHudView
         var size = new Vector2(cue.layout.width > 0 ? cue.layout.width : 200, cue.layout.height > 0 ? cue.layout.height : 46);
         bool Showing(VisualElement item) => item.resolvedStyle.display != DisplayStyle.None && item.layout.width > 0;
         float left = CueMargin, right = width - CueMargin, bottom = 0;
-        foreach (var panel in new[] { guide, card })
-            if (Showing(panel) && panel.layout.height > height * .2f) left = Mathf.Max(left, panel.layout.xMax + CueMargin);
+        if (Showing(guide)) left = Mathf.Max(left, guide.layout.xMax + CueMargin);
+        if (Showing(card)) right = Mathf.Min(right, card.layout.xMin - CueMargin);
         if (Showing(notes)) right = Mathf.Min(right, notes.layout.xMin - CueMargin);
         float ceiling = (Showing(top) ? top.layout.yMax : 0) + CueMargin;
         var free = Rect.MinMaxRect(left / width, bottom / height, right / width, 1 - ceiling / height);

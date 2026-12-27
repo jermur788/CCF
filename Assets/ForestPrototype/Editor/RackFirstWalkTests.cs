@@ -82,31 +82,23 @@ public sealed class RackFirstWalkTests
         var rack = new Rack();
         var now = rack.Now();
         Assert.That((now.Step, now.Part, now.Spotlight), Is.EqualTo((RackStep.FirstInspect, 1, Starter)));
-        Assert.That(now.Taught, Is.EqualTo(new[] { Rival }), "before the paint, only the lesson's own rival: the engine has ranked nothing");
         rack.Guide.Inspect(Starter);
-        now = rack.Now();
-        Assert.That((now.Step, now.Spotlight, now.SpotlightMark), Is.EqualTo((RackStep.FirstCrop, Starter, "CropTree")));
+        Assert.That(rack.Now().Step, Is.EqualTo(RackStep.FirstCrop));
         now = rack.Do(Starter, "CropTree");
-        Assert.That((now.Step, now.Crop, now.Guided), Is.EqualTo((RackStep.FirstRival, Starter, true)));
-        Assert.That((now.Spotlight, now.SpotlightMark), Is.EqualTo((Rival, "PendingFell")));
-        Assert.That(now.Taught, Is.EqualTo(new[] { Rival, Second }), "the two strongest whose crowns the engine calls upper canopy");
-        now = rack.Do(Rival, "PendingFell");
-        Assert.That((now.Step, now.Part, now.Spotlight), Is.EqualTo((RackStep.HabitatInspect, 2, Kept)), "one rival is enough");
-        Assert.That((now.Second, now.SecondIsHabitat, now.Offered), Is.EqualTo((Second, true, true)));
-        Assert.That(Panel(now).Copy, Does.Contain("may also mark").And.Contain("suggested as a Habitat Tree too"));
+        Assert.That(now.Step, Is.EqualTo(RackStep.FirstRival));
+        Assert.That(now.Spotlight, Is.Null, "no prescribed rival");
+        Assert.That(Panel(now).How, Does.Contain("Field Lens").And.Contain("X"));
+        now = rack.Do(Second, "PendingFell");
+        Assert.That((now.Step, now.Spotlight), Is.EqualTo((RackStep.HabitatInspect, Kept)));
         rack.Guide.Inspect(Kept);
         Assert.That(rack.Now().Step, Is.EqualTo(RackStep.HabitatMark));
         now = rack.Do(Kept, "HabitatTree");
-        Assert.That((now.Step, now.Part, now.Own, now.Complete), Is.EqualTo((RackStep.OwnCrop, 3, 0, false)));
+        Assert.That((now.Step, now.Own), Is.EqualTo((RackStep.OwnCrop, 0)));
         now = rack.Do("P", "CropTree");
-        Assert.That((now.Step, now.Crop, now.Own), Is.EqualTo((RackStep.OwnRival, "P", 0)), "a Crop Tree counts once a rival is marked");
-        now = rack.Do("p2", "PendingFell");
         Assert.That((now.Step, now.Own), Is.EqualTo((RackStep.OwnCrop, 1)));
-        rack.Do("Q", "CropTree");
-        now = rack.Do("q1", "PendingFell");
+        now = rack.Do("Q", "CropTree");
         Assert.That((now.Step, now.Own, now.Complete), Is.EqualTo((RackStep.Review, 2, true)));
-        Assert.That(Panel(now).Copy, Does.Contain(RackCoach.ReturnHow).And.Contain("first half of"));
-        Assert.That(Panel(now).Done, Is.All.True);
+        Assert.That(Panel(now).How, Does.Contain(RackCoach.ReturnHow));
     }
 
     // The player chooses these alone: nothing may point at or name a tree, whatever the engine suggests.
@@ -119,7 +111,7 @@ public sealed class RackFirstWalkTests
         Assert.That((now.Step, now.Spotlight), Is.EqualTo((RackStep.OwnCrop, (string)null)));
         Assert.That(Panel(now).Copy, Does.Not.Contain("Tree P").And.Not.Contain("Tree Q").And.Not.Contain("Tree near"));
         now = rack.Do("P", "CropTree");
-        Assert.That((now.Step, now.Spotlight), Is.EqualTo((RackStep.OwnRival, (string)null)));
+        Assert.That((now.Step, now.Spotlight), Is.EqualTo((RackStep.OwnCrop, (string)null)));
     }
 
     [Test]
@@ -128,7 +120,7 @@ public sealed class RackFirstWalkTests
         var rack = new Rack();
         var path = new[] {
             (Starter, "CropTree", RackStep.FirstRival), (Rival, "PendingFell", RackStep.HabitatInspect), (Kept, "HabitatTree", RackStep.OwnCrop),
-            ("P", "CropTree", RackStep.OwnRival), ("p1", "PendingFell", RackStep.OwnCrop), ("Q", "CropTree", RackStep.OwnRival), ("q2", "PendingFell", RackStep.Review)
+            ("P", "CropTree", RackStep.OwnCrop), ("p1", "PendingFell", RackStep.OwnCrop), ("Q", "CropTree", RackStep.Review), ("q2", "PendingFell", RackStep.Review)
         };
         Assert.That(rack.Reopened().Step, Is.EqualTo(RackStep.FirstInspect));
         foreach (var (id, mark, step) in path)
@@ -137,7 +129,7 @@ public sealed class RackFirstWalkTests
             Assert.That(rack.Reopened().Step, Is.EqualTo(step), id + ", opened again");
         }
         // And back again as the marks are cleared.
-        foreach (var (id, step) in new[] { ("q2", RackStep.OwnRival), ("Q", RackStep.OwnCrop), ("p1", RackStep.OwnRival), ("P", RackStep.OwnCrop),
+        foreach (var (id, step) in new[] { ("q2", RackStep.Review), ("Q", RackStep.OwnCrop), ("p1", RackStep.OwnCrop), ("P", RackStep.OwnCrop),
             (Kept, RackStep.HabitatInspect), (Rival, RackStep.FirstRival), (Starter, RackStep.FirstInspect) })
             Assert.That(rack.Do(id, "").Step, Is.EqualTo(step), id + " cleared");
     }
@@ -152,7 +144,7 @@ public sealed class RackFirstWalkTests
         rack.Now();
         now = rack.Do("P", "CropTree");
         Assert.That(now.Unsuggested, Is.False);
-        Assert.That(Panel(now).Copy, Does.Contain("that works too"));
+        Assert.That(Panel(now).Copy, Does.Contain("one rival"));
         now = rack.Do("p1", "PendingFell");
         Assert.That((now.Step, now.Own), Is.EqualTo((RackStep.HabitatInspect, 0)), "it stands for the first one, not for a choice of step 3");
         // A tree the engine never suggested is allowed, and the panel says so.
@@ -160,7 +152,7 @@ public sealed class RackFirstWalkTests
         rack.Now();
         now = rack.Do("low", "CropTree");
         Assert.That(now.Unsuggested, Is.True);
-        Assert.That(Panel(now).Copy, Does.Contain("did not suggest").And.Contain("right-click"));
+        Assert.That(Panel(now).Copy, Does.Contain("optional"));
     }
 
     [Test]
@@ -174,7 +166,7 @@ public sealed class RackFirstWalkTests
         rack = new Rack();
         var now = rack.Do(Starter, "PendingFell");
         Assert.That((now.Step, now.Spotlight, now.WrongMark), Is.EqualTo((RackStep.FirstCrop, Starter, "PendingFell")));
-        Assert.That(Panel(now).Warning, Does.Contain("Tree " + Starter + " is marked to fell").And.Contain("right-click"));
+        Assert.That(Panel(now).Warning, Does.Contain("R1-" + Starter + " is marked to fell").And.Contain("right-click"));
         Assert.That(Panel(now).How, Does.Contain("Right-click"));
         rack.Do(Starter, "");
         rack.Do(Starter, "CropTree");
@@ -182,12 +174,11 @@ public sealed class RackFirstWalkTests
         now = rack.Do(Kept, "PendingFell");
         Assert.That((now.Step, now.WrongMark), Is.EqualTo((RackStep.HabitatMark, "PendingFell")));
 
-        // Another Habitat Tree is fine, and the panel says why the lesson's own is still asked for.
+        // A valid earlier choice counts even if the starter tree is still available.
         rack.Do(Kept, "");
         now = rack.Do(Second, "HabitatTree");
-        Assert.That((now.HabitatKept, now.OtherHabitat, now.Spotlight), Is.EqualTo((false, Second, Kept)));
-        Assert.That(Panel(now).Copy, Does.Contain("already keep Tree " + Second));
-        Assert.That(now.Taught, Does.Not.Contain(Second), "nobody is asked to fell the tree they keep");
+        Assert.That(now.HabitatKept, Is.True);
+        Assert.That(now.Spotlight, Is.Null);
     }
 
     [Test]
@@ -200,11 +191,12 @@ public sealed class RackFirstWalkTests
         foreach (string id in rack.Ranked[Starter]) rack.Marks[id] = "HabitatTree";
         var now = rack.Now();
         Assert.That((now.Step, now.NoRival, now.Spotlight), Is.EqualTo((RackStep.FirstRival, true, (string)null)));
-        Assert.That(Panel(now).How, Does.Contain("Right-click"));
+        Assert.That(Panel(now).How, Does.Not.Contain("Right-click"));
+        Assert.That(Panel(now).Copy, Does.Contain("Keep this tree"));
     }
 
     // Any marks in any order: there is always a step, it always follows from the marks, and it is only ever the last
-    // one with three released Crop Trees and the Habitat Tree.
+    // one with three Crop Trees, a linked release and habitat protection.
     [Test]
     public void NoOrderOfMarksIsADeadEnd()
     {
@@ -223,12 +215,12 @@ public sealed class RackFirstWalkTests
                 var (id, kind) = i % 2 == 0 ? asked[random.Next(asked.Length)] : (ids[random.Next(ids.Length)], kinds[random.Next(4)]);
                 var now = rack.Do(id, kind);
                 int released = ids.Count(c => rack.Mark(c) == "CropTree" && rack.Ranked.TryGetValue(c, out var r) && r.Any(id => rack.Mark(id) == "PendingFell"));
-                Assert.That(now.Complete, Is.EqualTo(released >= 3 && rack.Mark(Kept) == "HabitatTree"));
+                Assert.That(now.Complete, Is.EqualTo(released > 0 && ids.Count(c => rack.Mark(c) == "CropTree") >= 3 && ids.Any(c => rack.Mark(c) == "HabitatTree")));
                 if (now.Complete) finished++;
                 var panel = Panel(now);
                 Assert.That(panel.Title, Is.Not.Empty);
                 Assert.That(panel.How, Is.Not.Empty);
-                if (now.Spotlight != null) Assert.That(new[] { Starter, Kept }.Concat(rack.Ranked[Starter]), Does.Contain(now.Spotlight));
+                if (now.Spotlight != null) Assert.That(rack.Mark(now.Spotlight), Is.AnyOf("", "PendingFell"));
                 var again = new Rack { Active = rack.Active };
                 foreach (var pair in rack.Marks) again.Marks[pair.Key] = pair.Value;
                 Assert.That(again.Now().Part, Is.EqualTo(now.Part), "the marks alone decide the part");
@@ -246,11 +238,11 @@ public sealed class RackFirstWalkTests
         rack.Ranked["x2"] = new[] { "x1", "x4" };
         var now = rack.Now();
         Assert.That((now.Starter, now.HabitatTree, now.Spotlight), Is.EqualTo(("x2", "h1", "x2")));
-        Assert.That(now.Taught, Is.Empty, "the engine has ranked nothing yet, and nothing is made up");
+        Assert.That(now.Spotlight, Is.EqualTo("x2"));
         rack.Crop.Remove("x2");
         Assert.That(rack.Now().Starter, Is.EqualTo("x2"), "the marker does not jump to another tree");
         now = rack.Do("x2", "CropTree");
-        Assert.That((now.Spotlight, now.Taught.Count), Is.EqualTo(("x1", 2)));
+        Assert.That(now.Spotlight, Is.Null);
         rack.Do("x1", "PendingFell");
         Assert.That(rack.Do("h2", "HabitatTree").Step, Is.EqualTo(RackStep.OwnCrop), "any Habitat Tree will do on another stand");
     }
@@ -274,21 +266,8 @@ public sealed class RackFirstWalkTests
     public void BothWalksDistinguishFirstThinningFromMaturity()
     {
         var own = Panel(new RackFirstReport { Step = RackStep.OwnCrop });
-        static void CheckSpacing(string text)
-        {
-            Assert.That(text, Does.Match("first thinning.*5 to 7 metres.*maturity.*10 to 12 metres"));
-            Assert.That(text, Does.Contain("Look up to compare neighbouring crowns"));
-        }
-        CheckSpacing(own.Copy);
-        foreach (int left in new[] { 0, 3 })
-        {
-            var half = new RackHalfReport { Target = 1 };
-            half.Remaining.AddRange(new[] { "S1", "S2", "S3" }.Take(left));
-            string copy = RackCoach.Text(RackStep.HalfCrop, half, true, Name, _ => "").copy;
-            CheckSpacing(copy);
-            Assert.That(copy, Does.Contain("one or two competitors to fell"));
-            Assert.That(copy.Contains("Press L"), Is.EqualTo(left > 0), "the Lens is worth opening only while something is suggested");
-        }
+        Assert.That(own.Copy, Does.Contain("5–7 m at first thinning").And.Contain("10–12 m at maturity"));
+        Assert.That(own.Why, Does.Contain("free crowns"));
     }
 
     [Test]
@@ -296,7 +275,7 @@ public sealed class RackFirstWalkTests
     {
         var first = new RackFirstReport { Step = RackStep.FirstCrop, Starter = Starter, HabitatTree = Kept };
         string note = RackCoach.InspectNote(first, Starter, "Straight bole", "ClassA", "Dominant");
-        Assert.That(note, Does.Contain("stem is straight").And.Contain("Class A").And.Contain("Dominant").And.Contain("Overlapping rings mean crowded crowns"));
+        Assert.That(note, Does.Contain("stem is straight").And.Contain("Class A").And.Contain("Dominant").And.Not.Contain("Overlapping rings"));
         note = RackCoach.InspectNote(first, Starter, "Coarse branching", null, null);
         Assert.That(note, Does.Not.Contain("straight").And.Not.Contain("Class A").And.Not.Contain("Dominant"));
         Assert.That(RackCoach.InspectNote(first, Rival, "Straight bole", "ClassA", "Dominant"), Is.Null);
@@ -305,105 +284,30 @@ public sealed class RackFirstWalkTests
             Does.Contain("wildlife").And.Contain("does not need releasing here"));
     }
 
-    // The Lens.
-
-    [Test]
-    public void TheLensGoesFromCropToHabitatToOff()
+    [TestCase(RackStep.FirstInspect)]
+    [TestCase(RackStep.FirstRival)]
+    [TestCase(RackStep.HabitatMark)]
+    [TestCase(RackStep.OwnCrop)]
+    [TestCase(RackStep.FollowUp)]
+    public void LensTogglesOnDemandEvenDuringTheWorkedExample(object value)
     {
+        var step = (RackStep)value;
         var display = new RackDisplay();
-        var seen = new List<RackLens> { display.Lens(RackStep.OwnCrop) };
-        for (int i = 0; i < 4; i++)
-        {
-            Assert.That(display.CycleLens(RackStep.OwnCrop), Is.True);
-            seen.Add(display.Lens(RackStep.OwnCrop));
-        }
-        Assert.That(seen, Is.EqualTo(new[] { RackLens.Off, RackLens.Crop, RackLens.Habitat, RackLens.Off, RackLens.Crop }));
-        display.FollowStep(RackStep.OwnRival);
-        Assert.That(display.Lens(RackStep.OwnRival), Is.EqualTo(RackLens.Crop), "it stays as it was set, so the dimmed rings show after a mark");
-    }
-
-    [Test]
-    public void TheLensIsShutWhileTheGuidePointsAndUnderTheTablet()
-    {
-        var display = new RackDisplay();
-        foreach (var step in new[] { RackStep.FirstInspect, RackStep.FirstCrop, RackStep.FirstRival, RackStep.HabitatInspect, RackStep.HabitatMark })
-        {
-            Assert.That(display.CycleLens(step), Is.False, $"{step}");
-            Assert.That(display.Lens(step), Is.EqualTo(RackLens.Off));
-        }
-        display.CycleLens(RackStep.OwnCrop);
-        Assert.That(display.Lens(RackStep.HabitatInspect), Is.EqualTo(RackLens.Off), "off again if a cleared mark leads back");
-        Assert.That(display.Lens(RackStep.OwnCrop), Is.EqualTo(RackLens.Crop));
+        Assert.That(display.Lens(step), Is.EqualTo(RackLens.Off));
+        Assert.That(display.CycleLens(step), Is.True);
+        Assert.That(display.Lens(step), Is.EqualTo(RackLens.On));
         display.Toggle();
-        Assert.That(display.CycleLens(RackStep.OwnCrop), Is.False, "the tablet is up");
+        Assert.That(display.CycleLens(step), Is.False);
         display.Toggle();
-        Assert.That(display.Lens(RackStep.OwnCrop), Is.EqualTo(RackLens.Crop));
-    }
-
-    // Walks other than the first one: the steps about suggested trees still show them unasked, and the rest open without.
-    [Test]
-    public void OtherWalksLoseNothing()
-    {
-        var display = new RackDisplay();
-        Assert.That(display.Lens(RackStep.Crop), Is.EqualTo(RackLens.Crop));
-        Assert.That(display.Lens(RackStep.Habitat), Is.EqualTo(RackLens.Habitat));
-        foreach (var step in new[] { RackStep.Free, RackStep.HalfCrop, RackStep.HalfRival, RackStep.Tablet, RackStep.Review })
-            Assert.That(display.Lens(step), Is.EqualTo(RackLens.Off), $"{step}");
-        display.FollowStep(RackStep.Crop);
-        display.CycleLens(RackStep.Crop);
-        display.CycleLens(RackStep.Crop);
-        display.FollowStep(RackStep.Habitat);
-        Assert.That(display.Lens(RackStep.Habitat), Is.EqualTo(RackLens.Habitat), "the next such step shows its trees again");
-    }
-
-    // The rings.
-
-    static List<PlannedRing> Rings(RackLens lens, string spotlight = null, IReadOnlyCollection<string> spaced = null, string crop = null, params RackRank[] focus)
-    {
-        var trees = new[] { Starter, Rival, Kept, Second, "P", "Q", "gone" }.Select((id, i) =>
-            new RingTree(id, id == crop ? "CropTree" : "", new Vector3(i * 4, 0, 5), 2, 30, false, true, true, id == Kept || id == Second));
-        return RackRingPlan.Rings(trees, RackStand.Suggesting(lens), new[] { Starter, "P", "Q" }, focus, _ => 0, null, true, spaced, spotlight,
-            spotlight == Kept ? RingKind.HabitatCandidate : RingKind.CropCandidate);
+        display.CycleLens(step);
+        Assert.That(display.Lens(step), Is.EqualTo(RackLens.Off));
     }
 
     [Test]
     public void HabitatSpotlightUsesTheWhiteMarkColour()
     {
-        var outer = Rings(RackLens.Off, Kept).Single(r => r.Kind != RingKind.HabitatCandidate);
-        Assert.That(RackRings.Colour(outer.Kind), Is.EqualTo(RackRings.Colour(RingKind.Habitat)));
-        Assert.That(RackRings.Colour(outer.Kind), Is.Not.EqualTo(RackRings.Colour(RingKind.Focus)));
+        Assert.That(RackRings.Colour(RingKind.HabitatFocus), Is.EqualTo(RackRings.Colour(RingKind.Habitat)));
     }
-
-    [Test]
-    public void TheSpotlightLeavesEveryOtherSuggestionOut()
-    {
-        var rings = Rings(RackLens.Off, Starter, null, null, new RackRank(Rival, 1));
-        Assert.That(rings.Select(r => (r.Tree.Id, r.Kind)), Is.EquivalentTo(new[] {
-            (Starter, RingKind.Focus), (Starter, RingKind.CropCandidate), (Rival, RingKind.Competitor) }));
-        Assert.That(rings.Single(r => r.Kind == RingKind.Focus).Radius, Is.GreaterThan(rings.Single(r => r.Kind == RingKind.CropCandidate).Radius));
-        Assert.That(Rings(RackLens.Off, Kept).Select(r => (r.Tree.Id, r.Kind)), Is.EquivalentTo(new[] { (Kept, RingKind.HabitatFocus), (Kept, RingKind.HabitatCandidate) }));
-    }
-
-    [Test]
-    public void TheLensRingsItsOwnKindOnly()
-    {
-        Assert.That(Rings(RackLens.Crop).Select(r => (r.Tree.Id, r.Kind)), Is.EquivalentTo(new[] { Starter, "P", "Q" }.Select(id => (id, RingKind.CropCandidate))));
-        Assert.That(Rings(RackLens.Habitat).Select(r => (r.Tree.Id, r.Kind)), Is.EquivalentTo(new[] { Kept, Second }.Select(id => (id, RingKind.HabitatCandidate))));
-        // Off hides suggestions, never a mark or a competitor.
-        Assert.That(Rings(RackLens.Off, null, null, "P", new RackRank(Rival, 2)).Select(r => (r.Tree.Id, r.Kind)),
-            Is.EquivalentTo(new[] { ("P", RingKind.Crop), (Rival, RingKind.Competitor) }));
-    }
-
-    [Test]
-    public void AWithdrawnSuggestionIsDrawnFaint()
-    {
-        var rings = Rings(RackLens.Crop, null, new[] { "gone", "P" }, "P");
-        Assert.That(rings.Where(r => r.Spaced).Select(r => r.Tree.Id), Is.EqualTo(new[] { "gone" }), "a marked tree has its own ring");
-        Assert.That(rings.Count(r => r.Kind == RingKind.CropCandidate && !r.Spaced), Is.EqualTo(2));
-        Assert.That(RackRingPlan.SpacedDim, Is.LessThan(.5f));
-    }
-
-    // What the engine withdraws.
 
     static RackCandidates Reading(string crops, string cropTrees = "", string marked = "")
     {
@@ -526,11 +430,10 @@ public sealed class RackFirstWalkTests
                 Panel(new RackFirstReport { Step = RackStep.OwnCrop }), lens: lens, inspectNote: note));
             return string.Join("\n", root.Query<Label>().ToList().Select(l => l.text));
         }
-        Assert.That(Drawn(RackLens.Crop, RackPage.Hidden, null), Does.Contain("L Lens: Crop Candidates"));
-        Assert.That(Drawn(RackLens.Habitat, RackPage.Hidden, null), Does.Contain("L Lens: Habitat Candidates"));
-        Assert.That(Drawn(RackLens.Off, RackPage.Hidden, null), Does.Contain("L Lens: Off"));
-        Assert.That(Drawn(null, RackPage.Hidden, null), Does.Not.Contain("Lens: "));
-        Assert.That(Drawn(null, RackPage.Hidden, null), Does.Contain("STEP 3 OF 3"));
+        Assert.That(Drawn(RackLens.On, RackPage.Hidden, null), Does.Contain("F Field Lens: On"));
+        Assert.That(Drawn(RackLens.Off, RackPage.Hidden, null), Does.Contain("F Field Lens: Off"));
+        Assert.That(Drawn(null, RackPage.Hidden, null), Does.Not.Contain("F Field Lens: "));
+        Assert.That(Drawn(null, RackPage.Hidden, null), Does.Contain("FIRST THINNING"));
         Assert.That(Drawn(RackLens.Off, RackPage.Inspect, "CropTree", "Why"), Does.Contain("Blue can in hand").And.Contain("Why"));
         Assert.That(Drawn(RackLens.Off, RackPage.Inspect, null), Does.Contain("C  Blue can"));
         Assert.That(Drawn(null, RackPage.Inspect, "PendingFell", "Why", step: RackStep.HabitatMark),
@@ -843,125 +746,92 @@ public sealed class RackFirstWalkTests
         Run(bridge, async walk =>
         {
             var now = walk.Frame();
-            Assert.That((now.Step, now.Cue.Tree, now.Lens), Is.EqualTo((RackStep.FirstInspect, "Tree 99", (RackLens?)null)));
-            Assert.That(walk.Ringed(RingKind.Focus), Is.EqualTo(new[] { Starter }));
-            Assert.That(walk.Ringed(RingKind.CropCandidate), Is.EqualTo(new[] { Starter }), "all other suggestions are off");
-            Assert.That(walk.Ringed(RingKind.HabitatCandidate), Is.Empty);
-            Assert.That(walk.Ringed(RingKind.Competitor, rank: 1), Is.EqualTo(new[] { Rival }));
-            walk.Stand.CycleLens(walk.Display);
-            Assert.That(walk.Frame().Notice, Does.Contain("step 3"));
-            Assert.That(walk.Ringed(RingKind.CropCandidate), Is.EqualTo(new[] { Starter }), "L changes nothing yet");
-
+            Assert.That((now.Step, now.Lens), Is.EqualTo((RackStep.LookAround, (RackLens?)RackLens.Off)));
+            Assert.That(now.Cue.Shown, Is.False);
             walk.Stand.Look(Starter);
             now = walk.Frame();
-            Assert.That((now.Step, now.Page, now.Cue.Shown), Is.EqualTo((RackStep.FirstCrop, RackPage.Inspect, false)));
+            Assert.That((now.Step, now.Page), Is.EqualTo((RackStep.FirstCrop, RackPage.Inspect)));
             Assert.That(now.InspectNote, Does.Contain("strong Crop Tree"));
-            Assert.That(walk.Ringed(RingKind.Focus), Is.EqualTo(new[] { Starter }), "the rings stay while the inspector explains them");
             now = await walk.Mark(Starter, "CropTree");
-            Assert.That(RackInspection.Status(now.Inspection.Mark), Is.EqualTo("Crop Tree"), "the open readout shows the new mark");
-            Assert.That((now.Step, now.Cue.Tree), Is.EqualTo((RackStep.FirstRival, "Tree 93")));
-            Assert.That(walk.Ringed(RingKind.Focus), Is.EqualTo(new[] { Rival }));
-
-            now = await walk.Mark(Rival, "PendingFell");
-            Assert.That((now.Step, now.Cue.Tree), Is.EqualTo((RackStep.HabitatInspect, "Tree 122")));
-            Assert.That(walk.Ringed(RingKind.HabitatCandidate), Is.EqualTo(new[] { Kept }), "and not the other suggested one");
-            Assert.That(walk.Ringed(RingKind.HabitatFocus), Is.EqualTo(new[] { Kept }));
-            Assert.That(walk.Ringed(RingKind.Focus), Is.Empty);
-            Assert.That(walk.Ringed(RingKind.CropCandidate), Is.Empty);
-
+            Assert.That(now.Inspection.Mark, Is.EqualTo("CropTree"));
+            Assert.That(now.Step, Is.EqualTo(RackStep.FirstRival));
+            Assert.That(now.Cue.Shown, Is.False);
+            Assert.That(walk.Ringed(RingKind.Crop), Is.Empty);
+            now = await walk.Mark(Second, "PendingFell");
+            Assert.That((now.Step, now.Cue.Tree), Is.EqualTo((RackStep.HabitatInspect, "R1-122")));
             now = await walk.Mark(Kept, "HabitatTree");
-            Assert.That(walk.Session.Complete, Is.True, "the Woodland Map's own targets are met");
-            Assert.That((now.Step, now.Complete, now.Cue.Shown, now.Lens), Is.EqualTo((RackStep.OwnCrop, false, false, (RackLens?)RackLens.Off)));
-            Assert.That(now.Guide.Ready, Is.False);
-            Assert.That(RackWalkHud.ObjectiveLine(true, now.Step, false, now.Guide.Ready), Does.Not.Contain(RackCoach.ReturnLabel));
-            Assert.That(walk.Ringed(RingKind.Focus), Is.Empty);
-
-            walk.Stand.CycleLens(walk.Display);
-            Assert.That(walk.Frame().Lens, Is.EqualTo(RackLens.Crop));
-            Assert.That(walk.Ringed(RingKind.CropCandidate), Is.EquivalentTo(new[] { "P", "Q", "n2" }));
-            Assert.That(walk.Ringed(RingKind.CropCandidate, faint: true), Is.EqualTo(new[] { "n1" }), "the engine withdrew it when Tree 99 was marked");
+            Assert.That(walk.Session.Complete, Is.True);
+            Assert.That(now.Complete, Is.False, "two choices still to make");
             now = await walk.Mark("Q", "CropTree");
-            Assert.That((now.Step, now.Guide.Part), Is.EqualTo((RackStep.OwnRival, 3)));
-            Assert.That(walk.Ringed(RingKind.CropCandidate, faint: true), Is.EquivalentTo(new[] { "n1", "n2" }));
-            Assert.That(walk.Ringed(RingKind.CropCandidate), Is.EqualTo(new[] { "P" }));
-            await walk.Mark("Q", "");
-            Assert.That(walk.Ringed(RingKind.CropCandidate), Is.EquivalentTo(new[] { "P", "Q", "n2" }), "cleared, they are suggested again");
-            walk.Stand.CycleLens(walk.Display);
-            Assert.That(walk.Frame().Lens, Is.EqualTo(RackLens.Habitat));
-            Assert.That(walk.Ringed(RingKind.HabitatCandidate, apart: RackRings.Apart), Is.EqualTo(new[] { Second }), "outside its ring as a rival");
-            walk.Stand.CycleLens(walk.Display);
-            Assert.That(walk.Frame().Lens, Is.EqualTo(RackLens.Off));
-            Assert.That(walk.Ringed(RingKind.Crop), Is.EqualTo(new[] { Starter }), "Off leaves the marks");
-
-            await walk.Mark("Q", "CropTree");
-            now = await walk.Mark("q1", "PendingFell");
-            Assert.That((now.Step, now.Guide.Checks[2]), Is.EqualTo((RackStep.OwnCrop, "Crop Trees you choose, with competitors  1/2")));
+            Assert.That(now.Step, Is.EqualTo(RackStep.OwnCrop));
         });
-        // Closed half-way and opened again.
         Run(bridge, async walk =>
         {
-            var now = walk.Frame();
-            Assert.That((now.Step, now.Guide.Checks[2]), Is.EqualTo((RackStep.OwnCrop, "Crop Trees you choose, with competitors  1/2")));
-            await walk.Mark("P", "CropTree");
-            now = await walk.Mark("p2", "PendingFell");
+            Assert.That(walk.Frame().Guide.Title, Does.Contain("one more"));
+            var now = await walk.Mark("P", "CropTree");
             Assert.That((now.Step, now.Complete, now.Guide.Ready), Is.EqualTo((RackStep.Review, true, true)));
-            Assert.That(now.Guide.Copy, Does.Contain("first half of Rack 1"));
-            Assert.That((await walk.Mark("p2", "")).Step, Is.EqualTo(RackStep.OwnRival), "a cleared mark leads back");
+            Assert.That((await walk.Mark(Second, "")).Step, Is.EqualTo(RackStep.FirstRival));
         });
     }
 
-    // Act 3: the first half is marked, the Lens waits to be asked, and the way back opens when the second half is done.
     [Test]
-    public void TheReturnWalkFinishesTheSecondHalf()
+    public void TheReturnWalkNeedsNoExtraMarkOrTabletPick()
     {
-        var bridge = Woodland("s1-pocket", (Starter, "CropTree"), (Rival, "PendingFell"), (Kept, "HabitatTree"));
-        Run(bridge, walk => { walk.Frame(); return Task.CompletedTask; });
-        bridge.Data["objective"] = JObject.Parse("{id:'s1-replicate',targets:{CropTree:1,PendingFell:1},completeAt:{CropTree:1,PendingFell:1}}");
-        // One more Crop Tree on the Woodland Map in between.
-        bridge.Apply("P", "CropTree");
-        bridge.Apply("p1", "PendingFell");
+        var bridge = Woodland("s1-replicate", (Starter, "CropTree"), (Rival, "PendingFell"), (Kept, "HabitatTree"));
+        bridge.Data["objective"] = JObject.Parse("{id:'s1-replicate',title:'Second half'}");
         Run(bridge, async walk =>
         {
             var now = walk.Frame();
-            Assert.That((now.Step, now.Lens, now.Cue.Shown), Is.EqualTo((RackStep.Tablet, (RackLens?)RackLens.Off, false)));
-            Assert.That(walk.Ringed(RingKind.Crop), Is.EquivalentTo(new[] { Starter, "P" }));
-            Assert.That(walk.Ringed(RingKind.CropCandidate), Is.Empty);
-            walk.Stand.CycleLens(walk.Display);
-            walk.Frame();
-            Assert.That(walk.Ringed(RingKind.CropCandidate), Is.EquivalentTo(new[] { "Q", "n2" }), "the half still to mark");
+            Assert.That(now.Guide.HasSection, Is.True);
+            Assert.That(now.Guide.How, Does.Contain("Return when ready"));
+            Assert.That(walk.Ringed(RingKind.Crop), Is.Empty);
+            Assert.That(now.Suggested, Is.EquivalentTo(new[] { "Q", "n2" }));
             now = await walk.Mark("Q", "CropTree");
-            Assert.That(now.Step, Is.EqualTo(RackStep.HalfRival));
-            Assert.That(walk.Ringed(RingKind.CropCandidate, faint: true), Is.EqualTo(new[] { "n2" }));
-            now = await walk.Mark("q1", "PendingFell");
-            Assert.That((now.Complete, now.Step), Is.EqualTo((true, RackStep.HalfHabitat)));
+            Assert.That(now.Step, Is.Not.EqualTo(RackStep.HalfRival));
+            Assert.That(now.Suggested, Is.Empty);
             walk.Display.Toggle();
             walk.Frame();
-            walk.Stand.CycleLens(walk.Display);
-            Assert.That(walk.Display.Lens(RackStep.HalfCrop), Is.EqualTo(RackLens.Crop), "L does nothing under the tablet");
-            walk.Stand.TabletPicked(true, walk.Display);
             walk.Display.Toggle();
             now = walk.Frame();
-            Assert.That(now.Step, Is.EqualTo(RackStep.Review));
-            Assert.That(now.Guide.Copy, Does.Contain(RackCoach.ReturnHow));
+            Assert.That(now.Guide.Checks, Is.Null);
+            Assert.That(now.Step, Is.EqualTo(RackStep.HalfCrop));
         }, "replicate");
     }
 
-    // What the first walk and the Woodland Map's marks withdrew is still dimmed on the return walk.
     [Test]
-    public void TheReturnWalkDimsWhatEarlierMarksWithdrew()
+    public void FollowUpKeepsEarlierChoicesAndOnlyOneCurrentSuggestionAcrossVisits()
     {
-        var bridge = Woodland();
-        Run(bridge, async walk => { walk.Frame(); await walk.Mark(Starter, "CropTree"); await walk.Mark(Rival, "PendingFell"); await walk.Mark(Kept, "HabitatTree"); });
-        bridge.Data["objective"]["id"] = "s1-replicate";
-        bridge.Apply("Q", "CropTree");
-        Run(bridge, walk =>
+        var bridge = Woodland("s1-follow-up", (Starter, "CropTree"), (Kept, "HabitatTree"));
+        bridge.Data["fence"]["source"]["ecologicalYear"] = 4;
+        bridge.Data["stand"]["year"] = 4;
+        bridge.Data["objective"] = JObject.Parse("{id:'s1-follow-up',title:'Review'}");
+        Run(bridge, async walk =>
         {
-            walk.Frame();
-            walk.Stand.CycleLens(walk.Display);
-            walk.Frame();
-            Assert.That(walk.Ringed(RingKind.CropCandidate, faint: true), Is.EquivalentTo(new[] { "n1", "n2" }));
-            return Task.CompletedTask;
-        }, "replicate");
+            var now = walk.Frame();
+            Assert.That(now.Step, Is.EqualTo(RackStep.FollowUp));
+            Assert.That(now.Guide.HasSection, Is.False);
+            await walk.Mark(Starter, "");
+            await walk.Mark(Kept, "");
+            await walk.Mark("n1", "CropTree");
+            await walk.Mark("q1", "PendingFell");
+            Assert.That(bridge.Proposals, Is.Empty);
+            await walk.Mark(Rival, "PendingFell");
+            await walk.Mark(Second, "PendingFell");
+            Assert.That(bridge.Proposals.Count, Is.EqualTo(2));
+            await walk.Mark("P", "CropTree");
+            Assert.That(walk.Session.AddedCrop, Is.True);
+            await walk.Mark("Q", "CropTree");
+            Assert.That(bridge.Proposals.Count, Is.EqualTo(3));
+        }, "");
+        Run(bridge, async walk =>
+        {
+            Assert.That(walk.Session.AddedCrop, Is.True);
+            await walk.Mark("Q", "CropTree");
+            Assert.That(bridge.MarkOf("Q"), Is.Empty);
+            await walk.Mark("P", "");
+            await walk.Mark("Q", "CropTree");
+            Assert.That(bridge.MarkOf("Q"), Is.EqualTo("CropTree"));
+        }, "");
     }
 
     [Test]
@@ -979,7 +849,7 @@ public sealed class RackFirstWalkTests
         Assert.That(now.Cue.Shown, Is.False);
         walk.Display.FollowStep(RackStep.OwnCrop);
         walk.Stand.CycleLens(walk.Display);
-        Assert.That(walk.Display.Lens(RackStep.OwnCrop), Is.EqualTo(RackLens.Off), "the open list hides the Lens, so L waits");
+        Assert.That(walk.Display.Lens(RackStep.OwnCrop), Is.EqualTo(RackLens.On), "F still works with a list open");
     });
 
     [Test]
@@ -997,6 +867,9 @@ public sealed class RackFirstWalkTests
             Run(bridge, walk =>
             {
                 var now = walk.Frame();
+                Assert.That(now.Step, Is.EqualTo(RackStep.LookAround));
+                Camera.main.transform.Rotate(0, 40, 0);
+                now = walk.Frame();
                 Assert.That(now.Step, Is.EqualTo(any ? RackStep.FirstInspect : RackStep.Crop));
                 Assert.That(now.Cue.Shown, Is.EqualTo(any));
                 return Task.CompletedTask;

@@ -8,6 +8,7 @@ Shader "CCF/Rack Ring"
 {
     Properties
     {
+        _Visibility ("Visibility", Range(0, 1)) = 1
         _LeastPixels ("Thinnest line, in pixels of a 720-line picture", Float) = 1.5
     }
     SubShader
@@ -23,7 +24,7 @@ Shader "CCF/Rack Ring"
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
-            float _LeastPixels;
+            float _LeastPixels, _Visibility;
 
             struct Attributes
             {
@@ -81,7 +82,7 @@ Shader "CCF/Rack Ring"
                 float cover = saturate(i.across.y - abs(i.across.x) + .5);
                 float pixel = max(length(float2(ddx(i.pattern.x), ddy(i.pattern.x))), 1e-5);
                 float dash = i.pattern.y >= 1 ? 1 : saturate((Drawn(i.pattern.x + .5 * pixel, i.pattern.y) - Drawn(i.pattern.x - .5 * pixel, i.pattern.y)) / pixel);
-                return half4(i.colour.rgb, i.colour.a * cover * dash);
+                return half4(i.colour.rgb, i.colour.a * cover * dash * _Visibility);
             }
             ENDHLSL
         }

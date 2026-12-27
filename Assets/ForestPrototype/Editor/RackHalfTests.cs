@@ -386,29 +386,23 @@ public sealed class RackHalfTests
         Assert.That(tutorial.Step(true, new RackCounts(1, 1, 1), new RackCounts(1, 1, 1), false), Is.EqualTo(RackStep.Review));
     }
 
-    // Deliberate change (round 3): the "[M] Show me more" note is gone. M now folds and opens the
-    // guide panel, and the panel never takes an Esc. This replaces MTogglesTheNoteAndEscClosesItBeforePausing.
-    // Repair round (B-1): M works on walks without a lesson too; it used to do nothing there.
     [Test]
-    public void MTogglesThePanelAndEscNeverStopsAtIt()
+    public void MTogglesOnlyTheOptionalExplanation()
     {
         var display = new RackDisplay();
-        Assert.That(display.Collapsed, Is.False, "open by default");
-        Assert.That(RackKeys.TogglePanel(display, teaching: false), Is.True);
-        Assert.That(display.Collapsed, Is.True, "no lesson: M still folds the panel");
-        Assert.That(RackKeys.TogglePanel(display, teaching: false), Is.True);
-        Assert.That(display.Collapsed, Is.False, "and opens it again");
+        Assert.That(RackKeys.TogglePanel(display, teaching: false), Is.False);
+        Assert.That(display.WhyOpen, Is.False);
         Assert.That(RackKeys.TogglePanel(display, teaching: true), Is.True);
-        Assert.That(display.Collapsed, Is.True);
+        Assert.That(display.WhyOpen, Is.True);
         Assert.That(RackKeys.TogglePanel(display, teaching: true), Is.True);
-        Assert.That(display.Collapsed, Is.False, "M opens it again");
+        Assert.That(display.WhyOpen, Is.False);
         // Toggling the panel keeps a locked, sprayable walk exactly as it was.
         Assert.That(RackGestures.CanSpray(true, true, true, false, display.Raised), Is.True);
 
-        // Open or folded, on foot or with the tablet up, Esc pauses at once. Only an inspection closes first.
+        // When the tablet has not handled Esc, an inspection closes before pausing.
         foreach (bool folded in new[] { false, true })
         {
-            display.Collapsed = folded;
+            display.WhyOpen = folded;
             Assert.That(RackKeys.Escape(false), Is.EqualTo(RackEscape.Pause), $"folded {folded}");
         }
         Assert.That(RackKeys.Escape(true), Is.EqualTo(RackEscape.CloseInspection));
