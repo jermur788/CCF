@@ -87,7 +87,7 @@ internal sealed class RackStand
     Vector3 startPosition, startDirection;
     // The shape of the ground, or null where it is flat.
     RackTerrain hills;
-    IRackMapSummaryProvider maps;
+    RackMaps maps;
     Stem inspection, target;
     string spray;
     bool lockedLastFrame;
