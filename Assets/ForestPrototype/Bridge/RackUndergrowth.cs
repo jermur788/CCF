@@ -314,6 +314,20 @@ public sealed class RackUndergrowth : MonoBehaviour
         return batch;
     }
 
+    readonly bool logFrames = Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
+
+    // Count instances once, before the bark/leaf passes and without shadow copies.
+    static int YoungTrees(List<Batch> source, int count)
+    {
+        int total = 0;
+        for (int i = 0; i < count; i++)
+        {
+            int model = source[i].kind - RackUndergrowthSites.Kinds;
+            if (model >= 0 && model < RackUndergrowthSites.Saplings) total += source[i].count;
+        }
+        return total;
+    }
+
     void Draw(ScriptableRenderContext context, Camera eye)
     {
         if (eye.cameraType != CameraType.Game || !SystemInfo.supportsInstancing) return;
@@ -330,6 +344,9 @@ public sealed class RackUndergrowth : MonoBehaviour
             Choose(eye);
             lastView = view;
         }
+        if (logFrames && eye == Camera.main)
+            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_SEEDLING_VIEW {0} {1}",
+                YoungTrees(batches, used), YoungTrees(seen.batches, seen.used));
         Draw(eye, seen, ShadowCastingMode.Off);
         Draw(eye, shading, ShadowCastingMode.ShadowsOnly);
     }

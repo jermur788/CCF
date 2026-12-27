@@ -54,6 +54,8 @@ internal static class RackFloorCues
                 Light(report, plant.X, plant.Z), true));
         }
 
+        bool audit = Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
+        int requested = 0, unplaced = 0, outside = 0;
         int own = shown.Count;
         var order = new List<(int member, float claim)>();
         foreach (var cell in report.Cells)
@@ -63,6 +65,11 @@ internal static class RackFloorCues
             foreach (var band in cell.Bands)
             {
                 if (!band.Represented) continue;
+                if (audit)
+                {
+                    requested += Shown(band.Abundance, report.CellM);
+                    if (!area.Contains(cell.Centre)) outside++;
+                }
                 string key = FormattableString.Invariant($"{band.Species}/{band.OriginYear}/{band.EstablishYear}");
                 keys[key] = keys.TryGetValue(key, out int twins) ? twins + 1 : 0;
                 bands.Add((band, $"{stand}/band/{cell.Column}/{cell.Row}/{key}/{keys[key]}"));
@@ -73,12 +80,19 @@ internal static class RackFloorCues
                 foreach (var (band, key) in bands)
                 {
                     if (left == 0 || member >= Shown(band.Abundance, report.CellM)) continue;
-                    if (Place(band, key, member, cell, area, relief, trunks, cuts, shown, first, report) is not Seedling plant) continue;
+                    if (Place(band, key, member, cell, area, relief, trunks, cuts, shown, first, report) is not Seedling plant)
+                    {
+                        unplaced++;
+                        continue;
+                    }
                     shown.Add(plant);
                     order.Add((member, band.Abundance));
                     left--;
                 }
         }
+        if (audit)
+            Debug.Log($"CCF_SEEDLING_LAYOUT requested={requested} outsideCentres={outside} unplaced={unplaced} " +
+                $"cellCap={requested - unplaced - order.Count} walkCap={Math.Max(0, order.Count - MostSeedlings)}");
         if (shown.Count <= own + MostSeedlings) return shown;
 
         // Over the limit: every band loses its later plants first, then the thinnest bands go.
