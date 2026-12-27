@@ -974,11 +974,9 @@ export function createView25dRenderer() {
     if (!frame) return '';
     const areaIds = (frame.visibleAreas || []).map((a) => a.areaId).join(',');
     const structuralRev = frame.structuralRevision !== undefined ? frame.structuralRevision : frame.sceneRevision;
+    // The packs read in idle time (PRELOAD_PACKS) count only while this stand draws them. Leaving one out is safe because the
+    // scene builder then takes nothing from it either (checked by view25d-packs-table.test.mjs).
     const wanted = standPacks(frame);
-    const activeBroadleafForms = primitives?.assets?.broadleafFormsKey
-      ? primitives.assets.broadleafFormsKey.split(',').filter((p) => wanted.has(p)).join(',') : '';
-    const activePending = primitives?.assets?.pendingPacks
-      ? [...primitives.assets.pendingPacks].filter((p) => wanted.has(p)).join(',') : '';
     return [
       structuralRev,
       // Felling brash freshness compares engine deathYears with the frame's ecological year.
@@ -988,24 +986,23 @@ export function createView25dRenderer() {
       // Oak/beech broadleaf display forms (and legacy Sitka frames without sitkaVisualForm) switch shadow-casting meshes on marks.
       broadleafFormKey(frame, primitives),
       // Asset readiness: the first build after the embedded textures finish decoding switches procedural -> asset. Scots
-      // pine has its own readiness group (hidden while pending/failed), so its state is part of the key too — only when
-      // the current stand actually draws pine, so idle pine preloading never triggers a scene rebuild on a non-pine stand.
+      // pine has its own readiness group (hidden while pending/failed), so its state is part of the key too.
       // CORE pending hides the asset species (no procedural flash); CORE failure draws them procedurally, so all three differ.
       primitives && primitives.assets ? (primitives.assets.ready ? 'assets' : primitives.assets.failed ? 'core-failed' : 'core-pending') : 'procedural',
       wanted.has('pine') && primitives && primitives.assets && primitives.assets.pineState ? 'pine-' + primitives.assets.pineState : '',
       // Realistic Sitka (Pass 5) / oak / beech textures: their own group (hidden while pending, V2 fallback after a failure).
       primitives && primitives.assets && primitives.assets.treesState ? 'trees-' + primitives.assets.treesState : '',
       wanted.has('sitkaforms') && primitives && primitives.assets && primitives.assets.sitkaFormsState ? 'sitkaforms-' + primitives.assets.sitkaFormsState : '',
-      activeBroadleafForms,
+      primitives?.assets?.broadleafFormsKey || '',
       // V2 deadwood texture groups, one per V2 species (B1): hidden while pending, V2 when ready, procedural only after a failure.
       primitives && primitives.assets && primitives.assets.deadwoodTextureStates
         ? 'dwv2-' + Object.values(primitives.assets.deadwoodTextureStates).join(',') : '',
-      activePending,
+      [...primitives.assets.pendingPacks].filter((name) => wanted.has(name)).join(','),
       primitives.hedgerow.state,
       primitives.hedgebank.state,
-      // Workshop deadwood / regen packs: each has its own texture readiness group (drawn once 'ready'), gated to stands that use them.
-      wanted.has('deadwood') && primitives && primitives.assets && primitives.assets.deadwoodPack ? 'dw-' + primitives.assets.deadwoodPack.state : '',
-      wanted.has('regen') && primitives && primitives.assets && primitives.assets.regenPack ? 'rg-' + primitives.assets.regenPack.state : '',
+      // Workshop deadwood / regen packs: each has its own texture readiness group (drawn once 'ready').
+      primitives && primitives.assets && primitives.assets.deadwoodPack ? 'dw-' + primitives.assets.deadwoodPack.state : '',
+      primitives && primitives.assets && primitives.assets.regenPack ? 'rg-' + primitives.assets.regenPack.state : '',
       // Walking path / gravel road layer: drawn once its own textures are ready (independent of CORE and pine).
       primitives && primitives.pathsRoad ? 'paths-' + primitives.pathsRoad.state : '',
     ].join('|');
@@ -1139,7 +1136,11 @@ export function createView25dRenderer() {
     if (inspection && inspection.areaKey !== visibleAreaKeyOf(frame)) finishCropInspection('stand-changed', false);
     else attachInspectionScene();
     if (inspection || !currentBuild) return; // the inspection owns the camera until it closes
+    fitCamera();
+  }
 
+  // Frames the rack chosen while there was nothing to frame yet, or the whole stand the first time.
+  function fitCamera() {
     if (pendingFocusAreaId && currentBuild.areaBounds.has(pendingFocusAreaId)) {
       frameBounds(currentBuild.areaBounds.get(pendingFocusAreaId), !hasInitialCameraFit);
       pendingFocusAreaId = null;
@@ -3006,14 +3007,15 @@ export function createView25dRenderer() {
       assetsReadyAfterMs ??= Number((performance.now() - mountStartedMs).toFixed(3));
       updateFrustum();
       rebuildSceneIfNeeded(lastFrame, true);
+      compileVisible(scene);
+      await pause();
+      if (!active()) return;
+      fitCamera(); // a rack chosen or a view reset during the pause
       if (pendingZoom !== null) {
         camera.zoom = pendingZoom;
         camera.updateProjectionMatrix();
         pendingZoom = null;
       }
-      compileVisible(scene);
-      await pause();
-      if (!active()) return;
       loading = false;
       // Draws what was built, or first catches up with a stand that changed during a pause (even one with another species,
       // which then keeps the veil until its trees are ready).

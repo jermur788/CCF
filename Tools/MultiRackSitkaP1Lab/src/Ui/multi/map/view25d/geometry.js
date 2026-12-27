@@ -2953,12 +2953,14 @@ export function createAssetPrimitives() {
   //   'procedural' the procedural safety net (no usable textures: CORE failed and TREES failed / unavailable),
   //   'none'       disposed, or a species without supplied assets.
   const livingDrawSource = (speciesId) => {
+    const usable = !disposed && completeSpecies.has(speciesId);
+    // Sitka: the eight display forms once their pack is ready, whatever its stand-in pack (Pass 7, below) is doing: that one is
+    // also read in idle time, while the forms are on show.
+    if (usable && speciesId === SITKA_SPECIES_ID && formsState === 'ready') return 'forms';
     if (pendingPacks.has(speciesId)) return 'hidden';
-    if (disposed || !completeSpecies.has(speciesId)) return 'none';
+    if (!usable) return 'none';
     if (speciesId === PINE_SPECIES_ID) return pineState === 'ready' ? 'pine' : 'hidden';
-    // Sitka: the eight display forms once their pack is ready; Pass 7 (below) when the pack is missing or failed.
     if (speciesId === SITKA_SPECIES_ID && (pendingPacks.has('sitkaforms') || formsState === 'pending')) return 'hidden';
-    if (speciesId === SITKA_SPECIES_ID && formsState === 'ready') return 'forms';
     const pack = broadleafPack(speciesId);
     if (pack && pendingPacks.has(pack)) return 'hidden';
     if (treesSpecies.has(speciesId) && treesState === 'ready') return broadleafReady.has(pack) ? 'forms' : 'trees';
