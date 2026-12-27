@@ -1739,7 +1739,7 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .tutorial-dock .tutorial-check-status { display: flex; align-items: baseline; gap: .45rem; color: var(--muted); font-size: .9rem; }
 .tutorial-dock .tutorial-check-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--s2-butter); }
 .tutorial-dock .tutorial-step .actions .primary { border-color: var(--s2-butter); background: var(--s2-butter); color: var(--s2-butter-ink); }
-.tutorial-draft-warning { margin: .4rem 0; padding: .5rem; border-left: 3px solid #ffbc79; background: #482d19; color: #fff3da; }
+.tutorial-approved-warning, .tutorial-draft-warning { margin: .4rem 0; padding: .5rem; border-left: 3px solid #ffbc79; background: #482d19; color: #fff3da; }
 .tutorial-step > .actions:has(#tutorial-continue, #tutorial-next), .tutorial-map-instead-row {
   position: sticky; bottom: 0; z-index: 1; background: var(--panel); padding-block: .2rem;
 }
@@ -2935,6 +2935,12 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #walk-dialog h2 { font: 500 1.65rem var(--font-display); margin: 0; }
 #walk-dialog::backdrop { background: rgba(6, 24, 21, .68); }
 #walk-status { line-height: 1.5; color: var(--text); }
+#lesson-refusal {
+  width: max-content; max-width: 100%; margin: 0; padding: .65rem .9rem; white-space: normal;
+  background: #482d19; color: #fff3da; border-left: 3px solid #ffbc79; border-radius: .8rem;
+  font-size: .92rem; font-weight: 600; line-height: 1.4; pointer-events: none;
+}
+#insp-form [data-insp-vigor] { white-space: nowrap; }
 #walk-banner {
   display: flex; align-items: center; gap: .75rem; width: max-content; max-width: 100%;
   padding: .6rem .7rem .6rem 1rem; border-radius: 1rem; background: var(--panel); font-weight: 600;

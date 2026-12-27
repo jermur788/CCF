@@ -1100,9 +1100,10 @@ function renderStepCard(lesson, entry, step, snapshot) {
       'aria-labelledby': 'tutorial-step-prompt' },
       el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step)),
       ...paragraphs(step.note, { class: 'tutorial-step-note' }));
-    if (step.id === 'advance1' && hasDraftWork(snapshot.view)) {
-      card.append(el('p', { class: 'tutorial-draft-warning', role: 'alert' },
-        'Unapproved draft marks won’t be cut. In Work Plan, approve and execute the work or clear it before you skip to Year 4.'));
+    if (step.time && (snapshot.view.approved || hasDraftWork(snapshot.view))) {
+      const approved = Boolean(snapshot.view.approved);
+      card.append(el('p', { class: approved ? 'tutorial-approved-warning' : 'tutorial-draft-warning', role: 'alert' },
+        approved ? approvedAdvice : draftAdvice));
     }
     if (step.firstHalfRecap && !rack1SecondHalfOpen(entry, step, snapshot.view)) {
       const recap = firstHalfRecap(snapshot.view);
@@ -1974,7 +1975,22 @@ export function extensionGapHint(view, baseline, preview) {
   return 'Keep at most one new Crop Tree in a suggested gap. This proposal goes beyond that. Dismiss it and review Rack 2 by hand.';
 }
 
+const approvedAdvice = 'Work is approved. Open Work Plan and choose Execute or Cancel approved plan.';
+const draftAdvice = 'Unapproved draft marks won’t be cut. In Work Plan, approve and execute the work or clear the orders before advancing.';
+
+// Keep the reason in view until the next interaction, even when the guide is minimised.
+function refuseLessonAction(message) {
+  const notice = byId('lesson-refusal');
+  notice.textContent = message;
+  notice.hidden = false;
+  announce(message);
+  return false;
+}
+
 export function initTutorial() {
+  const clearReason = () => { byId('lesson-refusal').hidden = true; };
+  document.addEventListener?.('click', clearReason, true);
+  document.addEventListener?.('keydown', clearReason, true);
   progress = load();
   watchGuidedControls();
   hooks.cancelPendingReplay = () => {
@@ -1998,17 +2014,16 @@ export function initTutorial() {
     const entry = progress.lessons[lesson.lessonId];
     if (!currentStep(lesson, entry)) return true;
     const allowed = followUpCropAllowed(state.view, entry.baselines['follow-up'], areaId, id);
-    if (!allowed) announce('At follow-up, keep at most one new Crop Tree. Choose a gap with Show Crop Candidates on.');
-    return allowed;
+    return allowed || refuseLessonAction('You can keep at most one new Crop Tree at follow-up. Use Show Crop Candidates to find a gap. To change your choice, unmark the new tree first.');
   };
   hooks.allowLessonTime = () => {
     const lesson = activeLesson();
     if (lesson?.scenarioId !== 'scenario-1') return true;
     const step = currentStep(lesson, progress.lessons[lesson.lessonId]);
     if (!step) return true;
-    if (step.time && workPlanEmpty(snapshotOf(state))) return true;
-    announce('Finish the current lesson step and resolve all work before advancing time. You can also pause the lesson.');
-    return false;
+    if (state.view?.approved) return refuseLessonAction(approvedAdvice);
+    if (!workPlanEmpty(snapshotOf(state))) return refuseLessonAction(draftAdvice);
+    return Boolean(step.time) || refuseLessonAction('Finish the current step before advancing time, or open Learn and choose Pause this lesson.');
   };
   let changed = migrateCourse(progress);
   for (const [lessonId, entry] of Object.entries(progress.lessons)) {
@@ -2017,6 +2032,8 @@ export function initTutorial() {
     if (migrateLessonEntry(lesson, lessonEntry(progress, lessonId))) changed = true;
   }
   if (changed) persist();
+  // Replay can clear the only proof of completion before the first woodland is chosen.
+  recordScenarioOneUnlock();
   byId('learn-storage-note').textContent = CHROME.storageNote;
 }
 
@@ -2459,7 +2476,7 @@ export function tutorialAfterRender(st) {
   if (!step?.holdInspection || (sessionChanged && !snapshot.standInspection)) ui.inspectionVisit = null;
   updateReleaseExample(step, snapshot);
 
-  const key = JSON.stringify([progress, card?.prompt, card?.note, step?.id === 'advance1' && hasDraftWork(st.view), readReady(step), card?.how, state.areaId, hooks.walkUnavailable?.(step?.visit), step?.iconKey ? selectedId() : null, ui.inspectionVisit, ui.exampleRead?.example, ui.how, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
+  const key = JSON.stringify([progress, card?.prompt, card?.note, step?.time && hasDraftWork(st.view), readReady(step), card?.how, state.areaId, hooks.walkUnavailable?.(step?.visit), step?.iconKey ? selectedId() : null, ui.inspectionVisit, ui.exampleRead?.example, ui.how, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
     step?.progress?.kind === 'planExecution' ? snapshot.planProjection : null, st.view.woodlandSummary, st.recipe, st.economyEnabled, Boolean(st.economy && st.economy.activeQuote), st.competition && st.competition.report ? st.competition.report.targetTreeId : null]);
   if (key !== ui.renderKey) {
     ui.renderKey = key;

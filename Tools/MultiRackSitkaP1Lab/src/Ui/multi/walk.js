@@ -302,7 +302,7 @@ export function initWalk(resumeWoodland, tutorialStage) {
         hooks.walkFinished?.(result, expected);
       } else if (record?.stage && record.sessionId === state.view?.sessionId) {
         setFallback(record.stage);
-        notice(returnToast(result) + ' Try Walk This Rack in 3D again or use the Woodland Map.');
+        notice(returnToast(result).replace(/\.$/, '') + '. Try Walk This Rack in 3D again or use the Woodland Map.');
       }
     }
   }

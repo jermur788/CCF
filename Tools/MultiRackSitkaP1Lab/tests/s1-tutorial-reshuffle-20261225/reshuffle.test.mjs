@@ -205,7 +205,7 @@ test('the map equivalent requires Rack 2', async () => {
   assert.equal(page.step(), 'advance1');
 });
 
-test('advance1 warns for pending work only, including non-felling orders', async () => {
+test('advance1 distinguishes approved work from pending orders, including non-felling orders', async () => {
   const page = await start(passed('advance1'), 'advance1');
   const warns = () => /Unapproved draft marks won’t be cut.*approve and execute.*clear/.test(page.text());
   assert.equal(warns(), false);
@@ -215,6 +215,7 @@ test('advance1 warns for pending work only, including non-felling orders', async
   page.woodland.approved = true;
   page.render();
   assert.equal(warns(), false);
+  assert.match(page.text(), /Work is approved.*Execute or Cancel approved plan/);
   page.woodland.approved = false;
   page.woodland.fells = [];
   state.ecology = { pendingPlanting: [{}] };
