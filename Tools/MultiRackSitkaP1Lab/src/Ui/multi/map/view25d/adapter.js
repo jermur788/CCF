@@ -2366,6 +2366,7 @@ export function createView25dRenderer() {
     camera.zoom = view.pose.zoom;
     camera.updateProjectionMatrix();
     controls.update();
+    controls.target.set(view.pose.x, view.pose.y, view.pose.z);
     camera.position.fromArray(view.position);
     camera.updateMatrixWorld();
     applyContours();

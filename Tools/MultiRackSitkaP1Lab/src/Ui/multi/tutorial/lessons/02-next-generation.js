@@ -41,7 +41,7 @@ export const STAGE_4 = Object.freeze({
       'Open History. Compare early and recent readings in Overview. Look at the years when you carried out work.',
       'One year on its own can hide a longer change.', { spotlight: 'history' }),
     read('structure', 'Are the trees becoming more varied in size or species?',
-      'In History, open Details and Woodland structure. Compare young growth in Regeneration with the crowns across both racks.',
+      'Close History. Open More, then Details and Woodland structure. Compare young growth in Regeneration with the crowns across both racks.',
       'Large trees and young growth tell different parts of the story. The 10–12 m guide is for maturity.',
       { historyTip: 'Compare the early and latest readings in Overview, then open Details and Woodland structure.' }),
     decision('independent', 'cycle-rhythm'),

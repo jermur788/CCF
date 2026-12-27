@@ -1181,6 +1181,33 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
       actionIcon('ccf-action-fell'), label('MultiRemoveFromPlan')) : null)));
   }
 
+  // The pending list shares one grid across both tree operations. Keep disposition, executor,
+  // full reasons and engine measurements one disclosure away, including with Money on.
+  function pendingTrees(areaId, fells, prunes) {
+    if (!fells.length && !prunes.length) return null;
+    const row = (order, kind) => {
+      const fell = kind === 'Fell';
+      const tree = treeIn(areaId, order.treeId);
+      const name = treeLabel(order.treeId);
+      const dbh = Number.isFinite(tree?.dbhCm) ? fixed(tree.dbhCm, 1) + ' cm' : '–';
+      const detail = fell ? orderReasonText(order.reason) : 'One lift · crown base to ' + fixed(order.targetCrownBaseHeightM, 1) + ' m';
+      const details = el('details', { class: 'order-details' },
+        el('summary', { 'aria-label': 'Details for ' + kind + ' ' + name }, 'Details'),
+        el('div', null, el('p', null, speciesLabel(speciesOf(order.treeId)) + ' · ' + dbh + ' · ' + detail),
+          !fell ? nonHarvestExecutorRow('Prune', areaId, order.treeId, false) : isEconomyEnabled()
+            ? el('div', null, 'Contractor · ', dispositionCell(order, false)) : null));
+      const remove = el('button', { type: 'button', class: 'small secondary', 'data-area': areaId,
+        [fell ? 'data-remove' : 'data-prune-remove']: order.treeId,
+        'data-focus-key': (fell ? 'remove:' : 'prune-remove:') + order.treeId,
+        'aria-label': 'Remove ' + kind + ' order for ' + name }, 'Remove');
+      return el('li', { class: 'tree-order', 'data-plan-row': order.treeId, 'data-area': areaId },
+        el('span', null, rackName(areaId)), el('strong', { class: 'mono' }, name),
+        el('span', { class: 'order-kind' }, kind), el('span', null, dbh), details, remove);
+    };
+    return el('ul', { class: 'pending-trees', 'aria-label': 'Pending trees in ' + rackName(areaId) },
+      ...fells.map(order => row(order, 'Fell')), ...prunes.map(order => row(order, 'Prune')));
+  }
+
   export function pruneList(orders, approved, removable) {
     return el('ul', { class: 'list orders prune-orders' }, ...orders.map((order) => el('li', null,
       el('span', { class: 'order-head' }, statePill(approved, 'ccf-action-prune', 'Prune'),
@@ -1431,8 +1458,7 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
       if (n === 0) { pendingEmpty.push(areaName(area.areaId)); continue; }
       pendingSections.push(el('section', { class: 'plan-area', 'aria-label': 'Pending in ' + areaName(area.areaId) },
         el('h4', null, areaName(area.areaId) + ' · ' + plural(n, 'pending order', 'pending orders')),
-        orders.length === 0 ? null : fellTable(area.areaId, orders, false, true),
-        prunes.length === 0 ? null : pruneList(prunes, false, true),
+        pendingTrees(area.areaId, orders, prunes),
         ecoOrderList(clears, plants, false, true)));
     }
     if (pendingEmpty.length > 0 && pendingCount > 0) {
@@ -1441,6 +1467,12 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     // A background reading can arrive between pointer down and up. Replacing an unchanged button loses that click.
     // Order actions are delegated to the parent, so identical sections can keep their existing controls.
     const pending = byId('pending-areas');
+    for (const section of pendingSections) {
+      for (const row of section.querySelectorAll('.tree-order')) {
+        const previous = pending.querySelector('[data-plan-row="' + CSS.escape(row.dataset.planRow) + '"] details');
+        if (previous?.open) row.querySelector('details').open = true;
+      }
+    }
     if (pending.children.length !== pendingSections.length ||
         pendingSections.some((section, i) => !section.isEqualNode?.(pending.children[i]))) {
       pending.replaceChildren(...pendingSections);

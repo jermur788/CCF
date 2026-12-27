@@ -1299,8 +1299,9 @@
     walkUnavailable: null,
     renderWalk: null,
     mapReceipt: null,
-    lastWalkReturn: null, // walk.js: the last finished walk's returned marks for this tab ({ sessionId, rackIndex, changes, ... }) or null
-    focusMarkCheck: null, // main.js: pan and zoom the stand view onto the trees "Check my marks" pinned
+    walkView: null, restoreWalkView: null,
+    treeReading: null, allowLessonTime: null, allowFollowUpCrop: null,
+
     askRackChoice: null, // commands.js askRackChoice, for panels/work-plan.js (Extend Treatment accept)
     afterInspectionExit: null, // UI Redesign Slice 3: main.js returns to the Starting Menu after a survey opened from it
     clearCompetition: null,
