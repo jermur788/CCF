@@ -321,18 +321,18 @@ public sealed class RackUndergrowth : MonoBehaviour
     IReadOnlyList<RackMapSummary> auditMaps;
 
     // Count instances once, before the bark/leaf passes and without shadow copies.
-    static int YoungTrees(List<Batch> source, int count, Rect? bounds = null)
+    static int YoungTrees(List<Batch> source, int count, RackMapSummary map = null)
     {
         int total = 0;
         for (int i = 0; i < count; i++)
         {
             int model = source[i].kind - RackUndergrowthSites.Kinds;
             if (model < 0 || model >= RackUndergrowthSites.Saplings) continue;
-            if (bounds == null) total += source[i].count;
+            if (map == null) total += source[i].count;
             else for (int j = 0; j < source[i].count; j++)
             {
                 var plant = source[i].matrices[j];
-                if (bounds.Value.Contains(new Vector2(plant.m03, plant.m23))) total++;
+                if (map.Contains(new Vector2(plant.m03, plant.m23))) total++;
             }
         }
         return total;
@@ -361,7 +361,7 @@ public sealed class RackUndergrowth : MonoBehaviour
             if (auditMaps != null)
                 foreach (var map in auditMaps)
                     Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_SEEDLING_RACK {0} {1} {2}",
-                        map.Rack + 1, YoungTrees(batches, used, map.Bounds), YoungTrees(seen.batches, seen.used, map.Bounds));
+                        map.Rack + 1, YoungTrees(batches, used, map), YoungTrees(seen.batches, seen.used, map));
         }
         Draw(eye, seen, ShadowCastingMode.Off);
         Draw(eye, shading, ShadowCastingMode.ShadowsOnly);

@@ -33,6 +33,7 @@ internal sealed class RackMapSummary
 {
     public readonly int Rack;
     public readonly Rect Bounds;
+    readonly Vector2[] polygon;
     public readonly IReadOnlyList<RackCrown> Crowns;
     public readonly RackCounts Counts;
     public readonly IReadOnlyList<RackCrown> Draft;
@@ -41,34 +42,63 @@ internal sealed class RackMapSummary
     // an arrival bearing. It never limits where a player may walk or paint.
     public int ForwardSign => Draft.Count(t => t.Point.y > Bounds.center.y) > Draft.Count / 2 ? -1 : 1;
 
-    public RackMapSummary(int rack, Rect bounds, IEnumerable<RackCrown> trees)
+    public RackMapSummary(int rack, Rect bounds, IEnumerable<RackCrown> trees, Vector2[] polygon = null)
     {
         Rack = rack;
         Bounds = bounds;
+        this.polygon = polygon;
         Crowns = Array.AsReadOnly(trees.ToArray());
         Draft = Array.AsReadOnly(Crowns.Where(t => t.Mark is "CropTree" or "HabitatTree" or "PendingFell").ToArray());
         Counts = new RackCounts(Crowns.Count(t => t.Mark == "CropTree"),
             Crowns.Count(t => t.Mark == "HabitatTree"), Crowns.Count(t => t.Mark == "PendingFell"));
     }
+    public RackMapSummary WithMark(string id, string mark) => new(Rack, Bounds,
+        Crowns.Select(t => t.Id == id ? t.WithMark(mark) : t), polygon);
+
+    // Keep the walker's previous rack within a small distance of a shared edge.
+    // Ground cells and plant sites use the actual edge, without the walking margin.
+    public bool Contains(Vector2 point, float margin = 0)
+    {
+        if (polygon == null)
+            return margin == 0 ? Bounds.Contains(point) :
+                point.x >= Bounds.xMin - margin && point.x <= Bounds.xMax + margin &&
+                point.y >= Bounds.yMin - margin && point.y <= Bounds.yMax + margin;
+
+        bool inside = false;
+        Vector2 a = polygon[^1];
+        foreach (var b in polygon)
+        {
+            if (margin > 0)
+            {
+                var edge = b - a;
+                float t = edge.sqrMagnitude == 0 ? 0 : Mathf.Clamp01(Vector2.Dot(point - a, edge) / edge.sqrMagnitude);
+                if ((point - (a + edge * t)).sqrMagnitude <= margin * margin) return true;
+            }
+            // An odd number of crossings to the right puts the point inside.
+            if ((a.y > point.y) != (b.y > point.y) &&
+                point.x < a.x + (point.y - a.y) * (b.x - a.x) / (b.y - a.y)) inside = !inside;
+            a = b;
+        }
+        return inside;
+    }
+
 }
 
 internal sealed class RackMaps : IRackMapSummaryProvider
 {
     readonly Dictionary<int, RackMapSummary> maps = new();
-    readonly int[] order;
+    readonly Dictionary<int, RackMapSummary> partial = new();
     readonly int occupied;
     public int RackCount { get; }
     public IReadOnlyList<RackMapSummary> Summaries { get; private set; }
 
-    void Publish() => Summaries = Array.AsReadOnly(order.Select(Get).ToArray());
+    void Publish() => Summaries = Array.AsReadOnly(maps.Keys.OrderBy(i => i).Select(Get).ToArray());
 
-    public int Count => order.Length;
+    public int Count => maps.Count;
     public RackMapSummary Get(int rack) => maps[rack];
     public void Confirm(string id, string mark)
     {
-        var old = maps[occupied];
-        maps[occupied] = new RackMapSummary(occupied, old.Bounds, old.Crowns.Select(t =>
-            t.Id == id ? t.WithMark(mark) : t));
+        maps[occupied] = maps[occupied].WithMark(id, mark);
         Publish();
     }
 
@@ -85,6 +115,44 @@ internal sealed class RackMaps : IRackMapSummaryProvider
 
     static string Words(JToken tree, string key) => tree["form"] is JObject form && form[key]?.Type == JTokenType.String ? (string)form[key] : null;
 
+    static Vector2[] Polygon(JToken rack, Rect bounds)
+    {
+        if (rack["polygon"] is not JArray { Count: >= 3 } points) return null;
+        var shape = points.Select(p => new Vector2(RackStand.Number(p, "xM"), RackStand.Number(p, "zM"))).ToArray();
+        if (shape.Length == 4 && shape.All(p => (p.x == bounds.xMin || p.x == bounds.xMax) &&
+            (p.y == bounds.yMin || p.y == bounds.yMax))) return null;
+        return shape;
+    }
+
+    // Only the original snapshot's trees have trunks in this walk. An extra
+    // reading gives us the true rack footprint, not additional pin targets.
+    public void CompleteWalk(JArray trees, JObject[] readings)
+    {
+        foreach (var pair in partial) maps.TryAdd(pair.Key, pair.Value);
+        foreach (var other in readings)
+        {
+            if (other == null) continue;
+            var rack = other["rack"];
+            int index = (int)rack["index"];
+            var bounds = Bounds(rack["bounds"]);
+            var crowns = maps.TryGetValue(index, out var map) ? map.Crowns :
+                trees.Where(t => (int)t["rackIndex"] == index && RackStand.Flag(t, "isLiving")).Select(Crown);
+            maps[index] = new RackMapSummary(index, bounds, crowns, Polygon(rack, bounds));
+        }
+        Publish();
+    }
+
+    internal static bool ValidFootprint(JToken rack)
+    {
+        if (rack["bounds"] is not JObject box) return false;
+        var bounds = Bounds(box);
+        if (bounds.width <= 0 || bounds.height <= 0) return false;
+        if (rack["polygon"] == null) return true;
+        if (rack["polygon"] is not JArray { Count: >= 3 }) return false;
+        Polygon(rack, bounds);
+        return true;
+    }
+
     public RackMaps(JObject data)
     {
         occupied = (int)data["rack"]["index"];
@@ -96,7 +164,7 @@ internal sealed class RackMaps : IRackMapSummaryProvider
         RackCount = count;
         var trees = ((JArray)data["trees"]).Where(t => RackStand.Flag(t, "isLiving")).ToArray();
         maps.Add(occupied, new RackMapSummary(occupied, active,
-            trees.Where(t => (int)t["rackIndex"] == occupied && !RackStand.Flag(t, "inBuffer")).Select(Crown)));
+            trees.Where(t => (int)t["rackIndex"] == occupied && !RackStand.Flag(t, "inBuffer")).Select(Crown), Polygon(data["rack"], active)));
 
         // Contract 2 supplies only the occupied polygon. A complete rectangular
         // stand can be proved from its outer bounds, never from the last visible
@@ -113,10 +181,10 @@ internal sealed class RackMaps : IRackMapSummaryProvider
             {
                 if (i == occupied) continue;
                 var area = new Rect(stand.xMin + i * width, stand.yMin, width, stand.height);
-                if (Math.Max(active.xMin - area.xMin, area.xMax - active.xMax) > (float)data["bufferM"]) continue;
+                bool complete = Math.Max(active.xMin - area.xMin, area.xMax - active.xMax) <= (float)data["bufferM"];
                 var neighbours = trees.Where(t => (int)t["rackIndex"] == i).ToArray();
                 if (neighbours.All(t => RackStand.Flag(t, "inBuffer") && area.Contains(Crown(t).Point)))
-                    maps.Add(i, new RackMapSummary(i, area, neighbours.Select(Crown)));
+                    (complete ? maps : partial).Add(i, new RackMapSummary(i, area, neighbours.Select(Crown)));
             }
         }
         // Optional additive summaries are display data only, never aim targets.
@@ -128,7 +196,6 @@ internal sealed class RackMaps : IRackMapSummaryProvider
                     maps[i] = new RackMapSummary(i, Bounds(item["bounds"]), item["trees"].Where(t =>
                         RackStand.Flag(t, "isLiving")).Select(Crown));
             }
-        order = maps.Keys.OrderBy(i => i).ToArray();
         Publish();
     }
 }

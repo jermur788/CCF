@@ -553,9 +553,10 @@ internal sealed class RackSession : IDisposable
 
     // Start these reads while Unity is planting the buffered trees. The registered
     // snapshot alone controls the lease, objectives, ranks, preferences and marks.
-    public Task<JObject[]> ReadScenery(IReadOnlyList<RackMapSummary> maps)
+    public Task<JObject[]> ReadScenery(int rackCount)
     {
-        neighbours = maps.Where(map => map.Rack != Rack).Select(map => map.Rack).ToArray();
+        // RackGround spans the stand, even where the 25 m tree buffer ends.
+        neighbours = Enumerable.Range(0, rackCount).Where(i => i != Rack).ToArray();
         return Task.WhenAll(neighbours.Select(ReadNeighbour));
     }
 
@@ -571,7 +572,7 @@ internal sealed class RackSession : IDisposable
                 if (data["fence"] is not JObject) break;
                 if (!JToken.DeepEquals(data["fence"], asked)) continue;
                 if ((int?)data["rack"]?["index"] != rack || data["rack"]["areaId"]?.Type != JTokenType.String ||
-                    data["trees"] is not JArray) break;
+                    data["trees"] is not JArray || !RackMaps.ValidFootprint(data["rack"])) break;
                 nearby[rack] = Suggestions(data, rack);
                 return data;
             }

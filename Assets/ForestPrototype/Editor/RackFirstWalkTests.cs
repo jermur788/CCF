@@ -683,6 +683,32 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
+    public void IrregularRackFollowsTheSlopingEdgeEvenWhereTheBoundsOverlap()
+    {
+        var bridge = TwoRacks();
+        var home = bridge.Data["rack"];
+        home["bounds"]["maxXM"] = 25;
+        home["polygon"][1]["xM"] = 15;
+        home["polygon"][2]["xM"] = 25;
+        var other = bridge.Neighbour(1)["rack"];
+        other["bounds"]["minXM"] = 15;
+        other["polygon"] = JArray.Parse("[{xM:15,zM:0},{xM:40,zM:0},{xM:40,zM:40},{xM:25,zM:40}]");
+        Run(bridge, walk =>
+        {
+            Camera.main.transform.position = new Vector3(19, 2, 4);
+            var state = walk.Frame();
+            Assert.That(state.Occupied, Is.EqualTo(1));
+            Assert.That(state.Summaries[1].Bounds.xMin, Is.EqualTo(15));
+            Assert.That(state.Summaries[1].Contains(new Vector2(21, 36)), Is.False);
+            Camera.main.transform.position = new Vector3(19.9f, 2, 20);
+            Assert.That(walk.Frame().Occupied, Is.EqualTo(1));
+            Camera.main.transform.position = new Vector3(21, 2, 36);
+            Assert.That(walk.Frame().Occupied, Is.Zero);
+            return Task.CompletedTask;
+        }, "");
+    }
+
+    [Test]
     public void NeighbouringGroundReachesTheRendererOnTheSameFence()
     {
         var bridge = TwoRacks();

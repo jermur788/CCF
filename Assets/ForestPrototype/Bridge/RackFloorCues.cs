@@ -152,6 +152,7 @@ internal static class RackFloorCues
                 : new Vector2(dice.Next() - .5f, dice.Next() - .5f) * (2 * half);
             if (Mathf.Abs(offset.x) > half || Mathf.Abs(offset.y) > half) continue;
             var p = cell.Centre + offset;
+            if (cell.Footprint != null && !cell.Footprint.Contains(p)) continue;
             // The worn rack comes last, and never its two wheel marks.
             float track = relief.Distance(p.x, p.y);
             if (track < 0 && (attempt < 16 || track > -1.1f)) continue;

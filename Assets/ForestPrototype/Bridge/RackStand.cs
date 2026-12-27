@@ -128,7 +128,7 @@ internal sealed class RackStand
     public IEnumerator<float> PlantRack(ForestPlayer player, JObject snapshot)
     {
         maps = new RackMaps(snapshot);
-        var neighbours = session.ReadScenery(maps.Summaries);
+        var neighbours = session.ReadScenery(maps.RackCount);
         // Read once. The ground of a woodland never changes: another woodland is another session, which ends this walk.
         hills = RackTerrain.Read(snapshot["stand"]["elevationGrid"]);
         if (session.FirstWalk) first = new RackFirstWalk();
@@ -196,10 +196,15 @@ internal sealed class RackStand
         // The engine's young trees, bramble, bracken and light on the floor, if it sent any. Drawn once:
         // a year cannot pass during a walk, and a later reading only brings marks, ranks and candidates.
         var report = RackRegeneration.Read(snapshot["regeneration"]);
-        if (report != null) foreach (var cell in report.Cells) cell.Rack = session.Rack;
+        if (report != null) foreach (var cell in report.Cells)
+        {
+            cell.Rack = session.Rack;
+            cell.Footprint = active;
+        }
         // The main 25 m buffer already includes trees, stumps, planted saplings
         // and individual natural plants. Only the ground grid stops at the rack.
         while (!neighbours.IsCompleted) yield return .9f;
+        maps.CompleteWalk(trees, neighbours.Result);
         foreach (var other in neighbours.Result)
         {
             if (other == null) continue;
@@ -1068,12 +1073,9 @@ internal sealed class RackStand
     void TrackRack(Vector2 here)
     {
         // Keep the last known rack until both feet have crossed the shared edge.
-        const float margin = .25f;
-        var last = maps.Get(currentRack).Bounds;
-        if (here.x >= last.xMin - margin && here.x <= last.xMax + margin &&
-            here.y >= last.yMin - margin && here.y <= last.yMax + margin) return;
+        if (maps.Get(currentRack).Contains(here, .25f)) return;
         foreach (var map in maps.Summaries)
-            if (map.Bounds.Contains(here)) { currentRack = map.Rack; return; }
+            if (map.Contains(here)) { currentRack = map.Rack; return; }
     }
 
     public void UpdateHud(IRackHudView hud, bool free, RackDisplay display)

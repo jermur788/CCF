@@ -29,6 +29,7 @@ internal sealed class RackRegeneration
     {
         public int Column, Row, Rack;
         public string AreaId;
+        public RackMapSummary Footprint;
         public Vector2 Centre;
         // Light is a modelled index of the current canopy, not a measured percentage.
         public float? Light, Bramble, Bracken;
@@ -87,9 +88,10 @@ internal sealed class RackRegeneration
         int previous = Cells.Count;
         foreach (var cell in other.Cells)
         {
-            if (!map.Bounds.Contains(cell.Centre) || lattice.ContainsKey((cell.Column, cell.Row))) continue;
+            if (!map.Contains(cell.Centre) || lattice.ContainsKey((cell.Column, cell.Row))) continue;
             CellM = other.CellM;
             cell.Rack = map.Rack;
+            cell.Footprint = map;
             cell.AreaId = areaId;
             lattice.Add((cell.Column, cell.Row), cell);
             Cells.Add(cell);
