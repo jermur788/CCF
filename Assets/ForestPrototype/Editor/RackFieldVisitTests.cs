@@ -1,0 +1,108 @@
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+using UnityEngine;
+
+public sealed class RackFieldVisitTests
+{
+    readonly RackMapSummary map = new(1, new Rect(0, 0, 20, 40), new[] {
+        new RackCrown("A", "sitka-spruce", "CropTree", new Vector2(6, 9), 2)
+    });
+
+    static RackGuide Read(RackFieldVisit visit, Vector2 foot = default, float look = 0, bool tablet = false) =>
+        visit.Guide(foot, look, tablet, false, false, false, new Rect(0, 0, 20, 20));
+
+    [Test]
+    public void GapComparesActualLightAndOnlyDescribesRepresentedPlants()
+    {
+        var soil = new RackRegeneration();
+        var bright = new RackRegeneration.Cell { Centre = new Vector2(9, 10), Light = .875f, Bramble = .05f };
+        var shade = new RackRegeneration.Cell { Centre = new Vector2(11, 12), Light = .1f };
+        bright.Bands.Add(new RackRegeneration.Band("sitka-spruce", .2f, 4, 4, .05f, false));
+        shade.Bands.Add(new RackRegeneration.Band("sitka-spruce", .6f, 4, 4, .6f, true));
+        soil.Cells.AddRange(new[] { bright, shade, new RackRegeneration.Cell { Centre = new Vector2(-4, 0), Light = 1 } });
+        var gap = new RackFieldVisit(RackVisit.Gap, 8, map, new JObject(), soil);
+        Assert.That(gap.Destination, Is.EqualTo(bright.Centre));
+        Assert.That(Read(gap, default, -1).Copy, Does.Contain("0.875").And.Contain("bramble").And.Not.Contain("young"));
+        Assert.That(Read(gap, bright.Centre).Step, Is.EqualTo(RackStep.Gap));
+        Assert.That(Read(gap, bright.Centre, -.6f).Step, Is.EqualTo(RackStep.Shade));
+        Assert.That(gap.Destination, Is.EqualTo(shade.Centre));
+        Assert.That(Read(gap).Copy, Does.Contain("0.100").And.Contain("young").And.Not.Contain("bramble"));
+        var closing = new RackFieldVisit(RackVisit.Closing, 12, map, new JObject(), soil);
+        Assert.That(closing.Destination, Is.EqualTo(shade.Centre));
+        Assert.That(Read(closing).Step, Is.EqualTo(RackStep.Closing));
+    }
+
+    [Test]
+    public void NoReadingMeansNoClaimOfLightOrSeedlings()
+    {
+        var gap = new RackFieldVisit(RackVisit.Gap, 8, map, new JObject(), null);
+        Assert.That(gap.Destination, Is.Null);
+        Assert.That(Read(gap).Copy, Does.Contain("No light reading").And.Not.Contain("Light index"));
+    }
+
+    [Test]
+    public void AfterThinningUsesOnlyAnOccupiedRackStump()
+    {
+        var snapshot = JObject.Parse(@"{stumps:[
+            {rackIndex:0,inBuffer:false,xM:10,zM:18},
+            {rackIndex:1,inBuffer:true,xM:10,zM:19},
+            {rackIndex:1,inBuffer:false,xM:4,zM:6}]}");
+        var after = new RackFieldVisit(RackVisit.AfterThinning, 0, map, snapshot, null);
+        Assert.That(after.Destination, Is.EqualTo(new Vector2(4, 6)));
+        Assert.That(Read(after).Step, Is.EqualTo(RackStep.AfterThinning));
+        var empty = new RackFieldVisit(RackVisit.AfterThinning, 0, map, new JObject(), null);
+        Assert.That(Read(empty).Copy, Does.Contain("no stump"));
+        Assert.That(empty.Destination, Is.EqualTo(new Vector2(6, 9)));
+    }
+
+    [Test]
+    public void SecondHalfOffersTheTabletWithoutRequiringAPickOrAQuota()
+    {
+        var walk = new RackFieldVisit(RackVisit.SecondHalf, 0, map, new JObject(), null);
+        Assert.That(Read(walk).How, Does.Contain("T opens").And.Contain("Return when ready"));
+        Assert.That(Read(walk, tablet: true).Step, Is.EqualTo(RackStep.HalfCrop));
+        Assert.That(Read(walk).Copy, Does.Contain("leave a group alone").And.Contain("5–7 m").And.Contain("10–12 m"));
+        Assert.That(Read(walk).HasSection, Is.True);
+    }
+
+    [Test]
+    public void LensPreviewNeedsFacingAndDistanceAndOnlyOneSuggestion()
+    {
+        var focus = new RackLensFocus();
+        focus.Begin(true, Vector2.zero, Vector2.up);
+        focus.Consider("far", Vector2.up * 5.2f, true, true);
+        focus.Consider("behind", Vector2.down, true, false);
+        focus.Consider("gap", Vector2.up * 4, false, false);
+        focus.Consider("nearer", Vector2.up * 3, false, false);
+        focus.End();
+        Assert.That(focus.Crop, Is.Null);
+        Assert.That(focus.Candidate, Is.EqualTo("nearer"));
+        focus.Begin(true, Vector2.zero, Vector2.up);
+        focus.Consider("near", Vector2.up * 4.9f, true, false);
+        focus.Consider("gap", Vector2.up, false, false);
+        focus.End();
+        Assert.That(focus.Crop, Is.EqualTo("near"));
+        Assert.That(focus.Candidate, Is.Null);
+    }
+
+    [Test]
+    public void LockSwitchesAndCannotSurviveTurningOffOrLosingTheMark()
+    {
+        var focus = new RackLensFocus();
+        string Frame(bool on, string aim = null, bool stillMarked = true)
+        {
+            focus.Begin(on, Vector2.zero, Vector2.down);
+            focus.Consider("a", Vector2.up, true, aim == "a");
+            if (stillMarked) focus.Consider("b", Vector2.up * 2, true, aim == "b");
+            focus.End();
+            return focus.Crop;
+        }
+        Assert.That(Frame(true, "a"), Is.EqualTo("a"));
+        Assert.That(Frame(true, "b"), Is.EqualTo("b"));
+        Assert.That(Frame(true), Is.EqualTo("b"));
+        Assert.That(Frame(true, stillMarked: false), Is.Null);
+        Assert.That(Frame(true, "a"), Is.EqualTo("a"));
+        Assert.That(Frame(false), Is.Null);
+        Assert.That(Frame(true), Is.Null);
+    }
+}
