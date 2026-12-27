@@ -5,6 +5,7 @@
 // - a Sitka stand opens without the 19 MB stand-in models, and is drawn whole before its cover comes off;
 // - a stand that changes while the first build has paused (to let input through) is the one drawn, even with other species;
 // - a rack, fit or zoom chosen during a pause gives the same view as one chosen after the opening, then and later;
+// - another woodland that arrives with a request to fit it during a pause is framed as if it had been opened normally;
 // - a view closed during a pause draws nothing more, and opens again;
 // - when the Sitka display forms cannot be read, the stand-in models are read and drawn, and the forms take over on a retry.
 import assert from 'node:assert/strict';
@@ -98,6 +99,67 @@ for (let at = 1; at <= calls; at++) {
     }
     ok(got.every((g) => g.join() === want.join()), `${name} during any pause gives the same view as afterwards, and it stays`, { want, got });
   }
+}
+
+// A new woodland of another size arrives during each pause, and the page asks for it to be fitted, as main.js does. The camera of
+// the draw that is uncovered must be the one of a normal opening. The old stand is one 40 x 20 m rack, the new one 80 x 80 m.
+{
+  const old = { ...sitka, structuralRevision: 'small woodland', visibleAreas: sitka.visibleAreas.slice(0, 1) };
+  const larger = (f) => {
+    const visibleAreas = f.visibleAreas.map((a) => ({ ...a, polygon: a.polygon.map(({ xm, zm }) => ({ xm, zm: zm * 4 })), extent: { ...a.extent, sideM: 80 } }));
+    return { ...f, structuralRevision: 'large ' + f.structuralRevision, visibleAreas, activeArea: visibleAreas[0] };
+  };
+  const zoom = (page) => page.view.setCamera({ kind: 'zoom', step: 1 });
+  const arrive = (page, woodland) => { page.show(woodland); page.view.setCamera({ kind: 'fit' }); };
+  const rackB = (page) => page.view.focusArea('MA-B', { redraw: false });
+  // [name, what happens in the pause before the woodland arrives, and after]
+  const cases = [['', () => {}, () => {}], [', after a zoom on the old one', zoom, () => {}], [', then a zoom', () => {}, zoom], [', then a rack only it has', () => {}, rackB]];
+  const opening = async (stand, options) => {
+    const page = await openPage(stand, options);
+    await opened(page);
+    return page;
+  };
+  const oldPage = await opening(old);
+  const oldFraming = oldPage.reveals().at(-1).framing;
+  oldPage.close();
+  for (const [models, stand] of [['are loaded', larger(sitka)], ['are not loaded yet', larger(everything)]]) for (const [name, before, after] of cases) {
+    const normal = await opening(stand);
+    if (after !== cases[0][2]) after(normal);
+    normal.show({ ...stand });
+    const want = normal.lastDraw().framing;
+    normal.close();
+    assert.ok(want[0] > oldFraming[0] * 1.3 && want[3] < oldFraming[3] - 20, 'the two woodlands are framed very differently ' + JSON.stringify([oldFraming, want]));
+    const got = [], faults = [];
+    for (let at = 1; at <= calls; at++) {
+      const page = await openPage(old, { onCompile: (n) => { if (n === at) { before(page); arrive(page, stand); after(page); } } });
+      await until(() => page.frame === stand && shown(page), 'new woodland');
+      got.push(page.reveals()[0]?.framing);
+      if (revealFault(page, stand)) faults.push(revealFault(page, stand));
+      page.show({ ...stand, structuralRevision: 'next year' }); // the framing stays when the stand is built again
+      got.push(page.lastDraw().framing);
+      page.close();
+    }
+    ok(got.every((g) => g.join() === want.join()) && !faults.length, `a larger woodland whose models ${models} is framed as in a normal opening${name}`, { old: oldFraming, want, got, faults });
+  }
+
+  // A zoom while the new woodland still waits for its models under the cover is kept when they arrive.
+  const page = await openPage(old, { hold: ['pine'], onCompile: (n) => { if (n === calls) arrive(page, larger(everything)); } });
+  await until(() => page.draws().length > 0, 'drawn under the cover');
+  const covered = page.covered();
+  const before = page.lastDraw().framing;
+  zoom(page);
+  const zoomed = page.lastDraw().framing;
+  page.release('pine');
+  await opened(page);
+  const last = page.reveals().at(-1).framing;
+  ok(covered && zoomed[1] > before[1] && last.join() === zoomed.join(), 'a zoom made while its models are read is kept once', { before, zoomed, last });
+  page.close();
+
+  // Only a fit moves the camera: the same change without one, once the first build is made, leaves it alone.
+  const still = await openPage(old, { onCompile: (n) => { if (n === calls) still.show(larger(sitka)); } });
+  await opened(still);
+  ok(still.reveals()[0].framing.slice(0, 2).join() === oldFraming.slice(0, 2).join(), 'racks that change without a fit leave the camera alone', { old: oldFraming, got: still.reveals()[0].framing });
+  still.close();
 }
 
 // ---- 4. The view is closed during each pause, and opened again ------------------------------------------------------------------

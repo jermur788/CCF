@@ -1141,14 +1141,16 @@ export function createView25dRenderer() {
 
   // Frames the rack chosen while there was nothing to frame yet, or the whole stand the first time.
   function fitCamera() {
-    if (pendingFocusAreaId && currentBuild.areaBounds.has(pendingFocusAreaId)) {
-      frameBounds(currentBuild.areaBounds.get(pendingFocusAreaId), !hasInitialCameraFit);
-      pendingFocusAreaId = null;
-      hasInitialCameraFit = true;
-    } else if (!hasInitialCameraFit) {
-      frameBounds(currentBuild.bounds, true);
-      hasInitialCameraFit = true;
+    const rack = pendingFocusAreaId ? currentBuild.areaBounds.get(pendingFocusAreaId) : null;
+    if (!rack && hasInitialCameraFit) return;
+    skipChangeDraw = true; // the caller draws once the whole camera command has been applied
+    try {
+      frameBounds(rack || currentBuild.bounds, !hasInitialCameraFit);
+    } finally {
+      skipChangeDraw = false;
     }
+    if (rack) pendingFocusAreaId = null;
+    hasInitialCameraFit = true;
   }
 
   function disposeHedgerowTrees() {
@@ -3010,15 +3012,9 @@ export function createView25dRenderer() {
       compileVisible(scene);
       await pause();
       if (!active()) return;
-      fitCamera(); // a rack chosen or a view reset during the pause
-      if (pendingZoom !== null) {
-        camera.zoom = pendingZoom;
-        camera.updateProjectionMatrix();
-        pendingZoom = null;
-      }
       loading = false;
       // Draws what was built, or first catches up with a stand that changed during a pause (even one with another species,
-      // which then keeps the veil until its trees are ready).
+      // which then keeps the veil until its trees are ready). It also applies a camera command given during the pause.
       render(lastFrame);
       if (!switchingSpecies) revealWhenDrawn();
       scheduleRetries();
@@ -3351,6 +3347,14 @@ export function createView25dRenderer() {
     }
     updateFrustum();
     rebuildSceneIfNeeded(lastFrame, false);
+    // A rack, fit or zoom chosen while the first build was paused. Only now is the newest stand built, so an earlier fit would
+    // frame the one it replaced. The bounds come from the racks and the ground: a stand still waiting for models fits right too.
+    if (!inspection) fitCamera();
+    if (pendingZoom !== null) {
+      camera.zoom = pendingZoom;
+      camera.updateProjectionMatrix();
+      pendingZoom = null;
+    }
     // Inspect Stand: the page reads the engine candidate lists when the inspection opens, so they can arrive in a later frame
     // without a stand rebuild. Take the stand again (exact restore, same progress) when those inputs or the light cells change.
     if (inspection && inspection.layer && inspectStandInputsOf(lastFrame, inspection.model).key !== inspection.inputsKey) {
