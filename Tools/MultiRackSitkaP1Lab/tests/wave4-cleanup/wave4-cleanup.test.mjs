@@ -120,7 +120,9 @@ test('owner decision: F6 / Shift+F6 cycle map → dock → inspector, skipping h
   const help = new Map(SHORTCUTS).get('F6 / Shift + F6');
   assert.match(help, /map, the tutorial card .* and the right-hand panel/);
   assert.match(help, /hidden panes are skipped/);
-  assert.match(new Map(SHORTCUTS).get('Tab / Shift + Tab'), /after F6/);
+  // 67f9a2fd7 shortened the Tab entry; it points to F6, whose own entry says what Tab does inside a pane and how to get back.
+  assert.match(new Map(SHORTCUTS).get('Tab / Shift + Tab'), /^Step forward or back in the current rack\..* F6 moves between panels\.$/);
+  assert.match(help, /Inside the card or the panel, Tab and Shift \+ Tab move between its buttons and stay inside it; F6 back to the map .* returns Tab to stepping through trees\.$/);
   assert.match(CONTROLS.steps.find((s) => s.id === 'select-rack').how, /F6 moves keyboard focus to the tutorial card, then the right-hand panel, then back to the map \(Shift\+F6 goes the other way\)/);
   assert.equal(CONTROLS.steps.length, 6, 'the Controls lesson keeps its six steps');
 });

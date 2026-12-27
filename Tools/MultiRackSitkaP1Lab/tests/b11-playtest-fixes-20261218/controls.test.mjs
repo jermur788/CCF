@@ -10,7 +10,7 @@ const markedCropTrees = [entry('a'), entry('b'), entry('c'), entry('dead'), entr
 const cycle = entries => rackTabCycle({ source: { kind: 'crop', entries }, areaId: 'A', markedCropTrees,
   isLiving: id => id !== 'dead', isMarked: id => markedCropTrees.some(t => t.treeId === id) });
 for (const direction of [1, -1]) {
-  test('unmarked trees in the open half first, direction ' + direction, () => {
+  test('unmarked trees in the open half first, then the marked Crop Trees, direction ' + direction, () => {
     const trees = ['a', 'd', 'e', 'f', 'g'].map(id => entry(id));
     const halfOf = t => ['a', 'd', 'e'].includes(t.treeId) ? 'second' : 'first';
     const visit = (list, half) => stepThrough(guidedCropCandidates(cycle(list).entries, half, halfOf), null, direction)?.entry.treeId;
@@ -20,7 +20,9 @@ for (const direction of [1, -1]) {
     assert.equal(visit(trees, 'none'), undefined);
     assert.equal(visit(trees, null), direction > 0 ? 'd' : 'g');
     for (const list of [[], markedCropTrees, [entry('y', 'B')]]) {
-      assert.deepEqual(cycle(list), { kind: 'crop', entries: [], noOp: true });
+      const review = cycle(list);
+      assert.deepEqual(review, { kind: 'marked', entries: markedCropTrees.slice(0, 3), noOp: false });
+      assert.equal(stepThrough(review.entries, entry('a'), direction).entry.treeId, direction > 0 ? 'b' : 'c');
     }
   });
 }
@@ -30,7 +32,8 @@ test('Stage 4 can still reach the last candidate from a marked tree', () => {
 });
 const stage = n => LESSONS.find(l => l.scenarioId === 'scenario-1' && l.stage === n);
 test('manual tending can use Extend throughout the second and later reviews', () => {
-  for (const n of [3, 4, 5, 2]) assert.ok(stage(n).extendTreatment || stage(n).steps.every(s => s.extendTreatment), 'Stage ' + n);
+  assert.deepEqual(LESSONS.filter(l => l.scenarioId === 'scenario-1').map(l => l.stage), [1, 2, 3, 4]);
+  for (const n of [3, 4, 2]) assert.ok(stage(n).extendTreatment || stage(n).steps.every(s => s.extendTreatment), 'Stage ' + n);
 });
 test('a short review preview cannot finish Stage 3 before four committed years', () => {
   const check = stage(3).steps.find(s => s.id === 'advance-regen').check.all[1];
@@ -40,7 +43,10 @@ test('a short review preview cannot finish Stage 3 before four committed years',
       assert.equal(evaluateCheck(check, snapshot, { year, reviewTargetYear: year + 1 }), elapsed === 4);
     }
   }
-  assert.match(stage(3).steps[0].prompt, /carry out.*thinning/i);
+  // Stage 3 opens with a look at a gap (four-stage course, 2026-12-27). It never asks for a third thinning.
+  assert.equal(stage(3).steps[0].id, 'gap');
+  assert.match(stage(3).steps[0].prompt, /find an opening in the canopy.*brighter ground.*under a nearby crown/i);
+  for (const s of stage(3).steps) assert.doesNotMatch(s.prompt + ' ' + s.how, /thinning|\bfell\b/i, s.id);
 });
 test('only one title source, woodland wording before and during the 3D request', () => {
   const read = path => readFileSync(new URL('../../src/Ui/multi/' + path, import.meta.url), 'utf8');
