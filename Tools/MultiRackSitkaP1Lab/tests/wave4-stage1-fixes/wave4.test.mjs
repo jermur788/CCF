@@ -89,9 +89,9 @@ test('item 5: overhead field tags have one compact size and no collision displac
 });
 
 test('item 6: Stand Inspection removed from Stage 1; Rack 1 continues in the walk or 2.5D', () => {
-  assert.equal(LESSON.steps.length, 15);
-  assert.deepEqual(LESSON.steps.map(s => s.id).slice(-7), ['walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning',
-    'thinning-execute', 'rack2-walk', 'advance1']);
+  assert.equal(LESSON.steps.length, 14);
+  assert.deepEqual(LESSON.steps.map(s => s.id).slice(-6), ['walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning',
+    'thinning-execute', 'advance1']);
   assert.ok(LESSON.steps.every((s) => !s.holdInspection && !s.ringLegend && !JSON.stringify(s.check || {}).includes('standInspectionOpened')));
   assert.doesNotMatch(JSON.stringify(LESSON), /Visit your Habitat Tree|Return to Overhead|visit it in Stand Inspection/);
   assert.match(step('walk-mark').overhead.how, /Show Crop Candidates/);
@@ -180,7 +180,7 @@ test('item 10: Extend inside the lesson: tab cue, card stays, Rack 1 source, aut
     assert.deepEqual(strings.filter((s) => /Quadratic/.test(s)), [], file);
   }
   assert.match(src('panels/work-plan.js'), /tile\('Mean DBH', reading\(stand\.quadraticMeanDbhCm/);
-  assert.match(src('panels/work-plan.js'), /' · Mean DBH ' \+/);
+  assert.match(src('panels/work-plan.js'), /fact\('Mean DBH', reading\(area\.stand\.quadraticMeanDbhCm/);
 });
 
 test('item 11: Execute runs directly; the last step teaches the real time control', () => {

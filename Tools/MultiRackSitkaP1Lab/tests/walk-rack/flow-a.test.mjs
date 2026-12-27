@@ -27,7 +27,7 @@ test('replication asks for no number of Crop Trees: the player ends the half, an
   assert.deepEqual(card.check.all.map(part => part.id), ['woodlandIsStarter']);
   assert.equal(card.confirmWhenReady, true);
   assert.match(card.prompt, /finished the first half/);
-  assert.match(card.how, /second half in 3D.*Extend Treatment.*Rack 2/);
+  assert.match(card.how, /3D.*second half of Rack 1/);
   assert.doesNotMatch(card.how, /Walk This Rack|WASD|Field Lens|left-click/);
   assert.deepEqual(WALK_OBJECTIVE.targets, targets);
   assert.equal(WALK_OBJECTIVE.completeAt, undefined);

@@ -2671,13 +2671,20 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .workspace.fullscreen .side[data-pane="extend"] #pane-extend { display: flex; flex-direction: column; padding: 0; overflow: hidden; gap: 0; scrollbar-gutter: auto; }
 #pane-rack h2, #pane-extend h2 { font: 500 1.8rem/1.1 var(--font-display); margin: 0; }
 #pane-extend h2 { padding: 1rem 1rem .5rem; }
+.rack-icon { width: 1.35rem; height: 1.35rem; margin-right: .18rem; }
+.rack-comparison { font-size: .9rem; }
+.rack-comparison th, .rack-comparison td { padding-inline: .2rem; }
+.rack-comparison thead th { position: static; color: var(--s2-butter); }
+.rack-comparison tbody th { color: var(--muted); font-weight: 500; }
+.rack-comparison td, .rack-comparison thead th + th { text-align: right; font-weight: 700; }
+.rack-comparison tbody tr:last-child > * { border-bottom: 0; }
 .rack-help { margin: .35rem 0 .65rem; color: var(--muted); font-size: .84rem; line-height: 1.4; }
 .rack-heading, .crown-space > div, .extend-source-row, .extend-key { display: flex; align-items: center; justify-content: space-between; gap: .3rem; }
 .rack-heading span, .crown-space small, .rack-tiles span, .rack-snapshot, .extend-notes { color: var(--muted); font-size: .82rem; }
 #rack-selector { display: flex; gap: .3rem; margin-top: .75rem; }
 #rack-selector button { flex: 1; min-width: 0; padding: .3rem; border-radius: 12px; }
 #rack-selector button[aria-pressed="true"] { color: var(--s2-butter-ink); background: var(--s2-butter); }
-.rack-block, .extend-target { border-radius: 14px; padding: .9rem; margin-top: .75rem; background: var(--panel-2); border: 1px solid var(--edge); font-variant-numeric: tabular-nums; }
+.rack-block, .extend-source-card, .extend-target { border-radius: 14px; padding: .9rem; margin-top: .75rem; background: var(--panel-2); border: 1px solid var(--edge); font-variant-numeric: tabular-nums; }
 .rack-block h3 { margin: 0 0 .45rem; color: var(--s2-butter); font-size: .77rem; text-transform: uppercase; letter-spacing: .08em; }
 .rack-block p, .extend-treatment p, #extend-totals p { margin: .35rem 0 0; font-size: .87rem; line-height: 1.35; }
 .rack-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
@@ -2688,7 +2695,12 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .crown-space meter::-webkit-meter-bar { background: #3f9b54; border: 0; }
 .crown-space meter::-webkit-meter-optimum-value { background: var(--s2-cream); }
 .extend-treatment { flex: 1; overflow-y: auto; min-height: 0; overscroll-behavior: contain; padding: 0 1rem 1rem; overflow-wrap: anywhere; }
-.extend-source-row { font-weight: 700; color: var(--s2-butter); }
+.extend-source-card { margin-top: 0; }
+.extend-source-row label { font-size: .94rem; font-weight: 700; color: var(--s2-butter); }
+.extend-source-summary { margin-top: .55rem; }
+.extend-source-summary .extend-stat { grid-template-columns: 1fr; min-width: 0; }
+.extend-window { color: var(--muted); }
+.extend-window::first-letter { text-transform: uppercase; }
 .extend-source-row select { width: 52%; min-width: 0; }
 .extend-source-row label { white-space: nowrap; }
 .extend-target input[type="checkbox"] { min-height: 18px; }
@@ -2698,11 +2710,14 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #extend-accept:disabled, #extend-accept:disabled:hover { border: 1px dashed var(--line); background: transparent; color: var(--faint); }
 #year-latest { color: var(--muted); font-size: .82rem; margin-top: .6rem; }
 #recovery .rack-tiles { grid-template-columns: 1.25fr 1fr; }
-.rack-snapshot { line-height: 1.4; margin-top: .35rem; }
+.rack-snapshot { margin: .5rem 0 0; padding: .2rem .55rem; border-radius: 10px; background: #0000001f; border: 1px solid var(--edge); }
+.rack-snapshot div { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: .6rem; padding: .28rem 0; }
+.rack-snapshot div + div { border-top: 1px solid var(--edge); }
+.rack-snapshot dd { margin: 0; text-align: right; color: var(--text); font-weight: 600; }
 .extend-targets { list-style: none; margin: 0; padding: 0; }
 .extend-target[data-included="true"] { border-color: var(--s2-butter); }
 .extend-target h4 { margin: clamp(.7rem, 1.7vh, 1.3rem) 0 .45rem; padding-top: .65rem; border-top: 1px solid var(--edge); color: var(--s2-butter); font-size: .94rem; }
-.extend-target .rack-snapshot, .extend-target .extend-notes { font-size: .9rem; line-height: 1.5; }
+.extend-treatment .rack-snapshot, .extend-target .extend-notes { font-size: .86rem; line-height: 1.35; }
 .extend-target .extend-notes { margin-top: .8rem; }
 .extend-target-head { font-size: 1.15rem; display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
 .extend-target input { accent-color: var(--s2-butter); margin: 0; width: 18px; height: 18px; }
@@ -2737,7 +2752,9 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 @media (max-width: 1599px) {
   .workspace.fullscreen .side .view-tabs > .view-tab { font-size: .82rem; padding: 0 3px; }
   .workspace.fullscreen .side[data-pane="rack"] #pane-rack, .extend-footer { padding: .65rem .75rem; }
-  .rack-block, .extend-target { margin-top: .5rem; padding: .6rem; }
+  .rack-block, .extend-source-card, .extend-target { margin-top: .5rem; padding: .6rem; }
+  .extend-source-card { margin-top: 0; }
+  .extend-source-summary .extend-stat span { font-size: .78rem; }
   .rack-tiles strong { font-size: 1.5rem; }
   .rack-block h3 { margin-bottom: .25rem; }
   .rack-block p, .extend-treatment p, #extend-totals p, .extend-key { font-size: .79rem; }
@@ -2915,6 +2932,8 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 }
 
 [data-progress-key="rack-half"] { font-size: .82rem; text-wrap: balance; }
+.tutorial-half-outline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.tutorial-half-outline polygon { fill: none; stroke: white; stroke-width: 2.5; stroke-dasharray: 9 6; filter: drop-shadow(0 1px 2px #071a15); }
 .tutorial-reserved-half, .tutorial-reserved-label { position: absolute; pointer-events: none; }
 .tutorial-reserved-half { inset: 0; background: rgb(136 198 234 / 24%); }
 .tutorial-reserved-label {

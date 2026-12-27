@@ -30,6 +30,7 @@ export function decision(id, baselineFrom) {
 }
 
 const keys = 'Open Overlays and choose Show Crop Candidates. Tab visits suggestions in this rack. With none showing, it visits marked Crop Trees. Shift+Tab goes back. C keeps a tree. Use 1–5 to tick rivals and Spacebar to add just those ticks.';
+const checkHalf = 'Look for roughly 5–7 m between Crop Trees. Is your Habitat Tree still protected? In Work Plan, check Basal area before → after. It covers both racks. About 15–20% removal is a guide for the full first thinning.';
 const spread = 'Aim for roughly 5–7 m between Crop Trees at first thinning. At maturity the guide is about 10–12 m. Let the trees and site guide you.';
 const half = which => ({
   confirmWhenReady: true, confirmLabel: 'I’ve finished the ' + which + ' half',
@@ -76,26 +77,23 @@ export const LESSON = Object.freeze({
     read('marks-above', 'Find your marks from above.', 'Choose Overhead (O). Double gold rings show Crop Trees and double green rings show Habitat Trees. Dashed amber rings show pending work. Click any marked tree to take a closer look.'),
     action('rack1-framework', null, 'Finish the first half of Rack 1. Leave the shaded half for later.', keys, spread, half('first')),
     action('walk-mark', null, 'You’ve finished the first half of Rack 1.',
-      'Mark the second half in 3D. Then use Extend Treatment to carry your choices into Rack 2.',
+      'Go back into 3D to finish marking the second half of Rack 1.',
       null,
       { ...half('second'), visit: 'replicate', walkRack: 1, secondHalfAfterWalk: true, spotlight: 'walk',
-        mapInsteadLabel: 'Work on the Woodland Map', overhead: { prompt: 'Review the second half of Rack 1 on the Woodland Map.', how: keys, spotlight: null },
-        afterWalk: { prompt: 'Are you happy with the second half?', how: 'Look across Rack 1. Change any marks you wish, then finish the second half.', spotlight: null } }),
-    read('rack-overview', 'Compare the two racks.', 'Open the Rack tab at the top right. Select Rack 1 or Rack 2, or press Q / E to switch. Compare the number of living trees and how many you’ve marked for timber or habitat.'),
+        mapInsteadLabel: 'Work on the Woodland Map', overhead: { prompt: 'Review the second half of Rack 1 on the Woodland Map.', note: checkHalf, how: keys, spotlight: null },
+        afterWalk: { prompt: 'Check the second half of Rack 1.', how: checkHalf, spotlight: null } }),
+    read('rack-overview', 'Compare the two racks.', 'Open the Rack tab. Compare living trees, trunk size and basal area side by side. Look at the Crop and Habitat marks you made in Rack 1. Use Q / E to switch racks.'),
     action('rack2-habitat', { id: 'rackHasHabitat', params: { rack: 2 } }, 'Protect one or more Habitat Trees in Rack 2.',
       'Select Rack 2 on the map. In Overlays, choose Show Habitat Candidates. Select a tree and use H to keep it for wildlife.',
       null, { spotlight: 'overlays' }),
-    action('rack2-thinning', { id: 'rack2FellsQueued' }, 'Use Rack 1 as a starting point for Rack 2.', extend,
+    action('rack2-thinning', { id: 'rack2FellsQueued' }, 'Plan the thinning in Rack 2.',
+      'Extend Treatment uses your Rack 1 marks to suggest trees to keep and fell in Rack 2. On larger stands, this saves you marking each rack from scratch. ' + extend,
       'Look for crowns that already have room in Rack 2. You can leave their neighbours in place.', { extendTreatment: true, whenExtend, baselineFrom: 'crop',
         whenNoSample: { how: 'There’s no Rack 1 sample to extend. Check your Crop Trees and add a rival where a crown needs more room.' } }),
     action('thinning-execute', { id: 'firstThinningDone' }, 'Review the Work Plan for both racks.',
       'Open Work Plan (Shift+R). Check the effect on the stand and remove unwanted orders. Choose Approve to lock the plan, then Execute to carry it out.',
       'Pruning removes branches. Felling removes the whole tree.',
       { extendTreatment: true, baselineFrom: 'crop', progress: { kind: 'planExecution', params: { guardrail: 20 } } }),
-    visit('rack2-walk', 'after-thinning', 2, 'Find a stump in Rack 2 and look up. Which crowns have more space?',
-      'Select Rack 2 and choose Walk This Rack in 3D. This visit is for looking only. Return to Woodland Map when ready.',
-      null, 'Look for the opening in Rack 2.',
-      'Select Rack 2 and use Overhead (O). Find a stump and compare the crowns around it.'),
     action('advance1', { id: 'yearAtLeast', params: { year: 4 } }, 'Let the woodland grow to Year 4.',
       'Beside Advance Year, open More time choices. Choose Skip to Review for Year 4 and confirm, or advance one year at a time.',
       null, { time: true }),
@@ -110,7 +108,7 @@ export const STAGE_2 = Object.freeze({
     nextLessonId: '02-bringing-on-next-generation', nextLabel: 'Start Stage 3', pauseLabel: 'Explore this woodland' },
   steps: [
     visit('follow-up', 'follow-up', 1, 'Walk Rack 1 again. Which crowns have grown into the space?',
-      'Choose Walk This Rack in 3D. Use T to find earlier marks. Face a blue Crop Tree nearby and press F. Use E to inspect. Leave a free crown alone. For a crowded one, choose one or two rivals with X and left-click. Keep at most one new tree in a genuine gap.',
+      'Choose Walk Rack 1 in 3D. Use T to find earlier marks. Face a blue Crop Tree nearby and press F. Use E to inspect. Leave a free crown alone. For a crowded one, choose one or two rivals with X and left-click. Keep at most one new tree in a genuine gap.',
       'A crown that needed help four years ago may have enough light now.',
       'Revisit the marked Crop Trees in Rack 1.', 'Use Overhead (O) and Select Tree. Turn off candidate rings to Tab through your Crop Trees. Check rivals in the Tree panel. Leave free crowns alone or choose one or two rivals. Keep at most one new tree in a suggested gap.'),
     read('review', 'Compare a Crop Tree in Then vs. Now.', 'Select an earlier Crop Tree. Compare diameter and crown radius for the two years. With candidate rings off, Tab visits the next marked tree.',

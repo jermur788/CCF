@@ -430,8 +430,6 @@ export async function run(output, width = 1280, height = 720) {
     await click('#approve');
     await page.locator('#execute:enabled').waitFor();
     await click('#execute');
-    await step('rack2-walk'); // offered after the cut, never required
-    await click('#tutorial-continue');
     await step('advance1');
     {
       const executed = await view();
@@ -489,7 +487,7 @@ export async function run(output, width = 1280, height = 720) {
     check((await view()).source.ecologicalYear === 4, 'the loaded woodland is at Year 4');
 
     // Older saved entries. Their lists hold none of the ids this pass added; the History card they knew is gone.
-    const NEW_IDS = ['look-around', 'overhead-view', 'check-marks', 'rack2-habitat', 'rack2-walk'];
+    const NEW_IDS = ['look-around', 'overhead-view', 'check-marks', 'rack2-habitat'];
     const current = await storedProgress();
     const olderEntry = async (tag, active, completed, dropped, expected, message) => {
       await closeView();

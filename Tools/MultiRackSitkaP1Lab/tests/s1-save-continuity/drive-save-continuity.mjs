@@ -636,20 +636,6 @@ export async function run(output, width = 1280, height = 720) {
     await click('#approve');
     await page.locator('#execute:enabled').waitFor();
     await click('#execute');
-    await step('rack2-walk');
-    await idle();
-    if (await page.evaluate(() => store.state.areaId !== 'MA-B')) await page.keyboard.press('e');
-    await page.waitForFunction(() => store.state.areaId === 'MA-B' && !store.state.busy);
-    mark = host.events.length;
-    await click('#walk-rack');
-    {
-      const unity = await unityWalk(mark);
-      same(unity.snapshot.objective.id, 's1-after-thinning', 'post-work visit is registered for the lesson');
-      check(walkMessages.at(-1).json.observeOnly && !walkMessages.at(-1).json.tutorialStage, 'launcher receives only the observation mode');
-      await api('unlock', { leaseId: unity.leaseId });
-      await unity.exitPlayer(0);
-      await walkFinished(mark, 'Returned');
-    }
     await step('advance1');
     const executed = await view();
     same([executed.source.workRevision, executed.pending.length, executed.approved], [1, 0, null], 'loaded draft approved and executed');

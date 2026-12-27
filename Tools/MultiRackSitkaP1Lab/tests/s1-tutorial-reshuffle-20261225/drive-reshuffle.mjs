@@ -4,10 +4,10 @@
 //   PLAYWRIGHT_MODULE=<playwright-core package> node tests/s1-tutorial-reshuffle-20261225/drive-reshuffle.mjs \
 //     <output dir> <1920|1280> <acts|cancelled|browser|fewer|rings|base|focused>
 //   focused    map keyboard, camera anchors, Rack overview and optional inspection
-//   acts       all four stages, six objective registrations, two reviewed halves and no work at Years 4 and 12
+//   acts       all four stages, five distinct objectives, two reviewed halves and no work at Years 4 and 12
 //   cancelled  cancel both starter walks, retry, then change a no-work decision
 //   browser    no desktop, all four stages including the zero-removal proposal and manual Rack 2 route
-//   fewer      partial starter, live reload, wrong rack, Year 4 work and an optional gap choice
+//   fewer      partial starter, live reload, follow-up from Rack 2, Year 4 work and an optional gap choice
 //   rings      the Habitat rings on every rendered frame while clicking and toggling
 //   base       the same checks of the reported bugs, written to run on the version before this change too, where they fail
 // CCF_BREAK=ring serves a stand scene that draws a designated Habitat Tree's ring only while that tree is selected, to show that
@@ -510,9 +510,6 @@ await withFreshServer(async ({ url, baseUrl }) => {
     if (!live) { await next(); return; }
     await click('#walk-rack');
     const walk = await openWalk(rack, stage, objective, observe);
-    if (objective === 's1-after-thinning' && variant === 'acts') {
-      check((await walk.rack()).trees.some(t => t.habitatTree && t.treeId.endsWith('0060')), 'Rack 2 observation contains the actual protected stem');
-    }
     await walk.home();
   }
   async function ground() {
@@ -537,6 +534,30 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await page.waitForFunction(() => !!store.state.cellDetail?.cohorts);
     return point;
   }
+  async function compareHalf(half) {
+    await click('#workplan-open');
+    await click('#plan-compare-toggle');
+    await page.waitForFunction(() => store.state.planCompare?.proposal);
+    const screen = await shot('compare-' + half);
+    const rings = await page.evaluate(() => {
+      const target = store.state.planCompare.proposal.targets.find(t => t.rackId === 'MA-B');
+      const drawn = diag().management.extendPreview;
+      const matches = (kind, ids) => {
+        const trees = new Set(drawn[kind].filter(r => r.areaId === target.rackId).map(r => r.treeId));
+        return drawn[kind].length === ids.length && ids.every(id => trees.has(id));
+      };
+      return { expected: target.cropTreeIds.length + target.habitatTreeIds.length + target.removals.length,
+        drawn: drawn.crop.length + drawn.habitat.length + drawn.removal.length,
+        match: matches('crop', target.cropTreeIds) && matches('habitat', target.habitatTreeIds) &&
+          matches('removal', target.removals.map(r => r.treeId)),
+        outline: document.querySelector('.tutorial-half-outline')?.dataset.half ?? 'none',
+        tint: !!document.querySelector('.tutorial-reserved-half') };
+    });
+    check(rings.expected > 0 && rings.match && rings.outline === half && rings.tint === (half !== 'second'),
+      'Compare with proposed draws ' + rings.drawn + '/' + rings.expected + ' Rack 2 rings and preserves Rack 1 markings (' + half + ')', rings);
+    return screen;
+  }
+
   async function finishCourse() {
     await overlay('crop', true);
     await select('R1-99');
@@ -587,9 +608,18 @@ await withFreshServer(async ({ url, baseUrl }) => {
       check(await page.evaluate(() => store.treeLabel(store.selectedId())) === firstSuggestion, 'Shift+Tab reverses through suggestions');
       await select('R1-99');
     }
+    await page.locator('.tutorial-half-outline[data-half="first"] polygon').waitFor();
     await shot('first-half');
+    if (variant === 'acts') {
+      await compareHalf('first');
+      await click('[data-pane-button="tree"]');
+    }
     await click('#tutorial-half-done');
     await step('walk-mark');
+    if (variant === 'acts') {
+      await compareHalf('none');
+      await click('[data-pane-button="tree"]');
+    }
     if (live) {
       await page.evaluate(() => diag().frameWorldPoint(11, 8, 24, { zoom: 1.7, polarDeg: 44, azimuthDeg: 27 }));
       const pose = () => page.evaluate(() => store.hooks.walkView());
@@ -617,9 +647,58 @@ await withFreshServer(async ({ url, baseUrl }) => {
       check(await stepNow() === 'walk-mark', 'even a changed walk requires an explicit finish');
     }
     await finishAtBottom('walk-mark');
+    await page.locator('.tutorial-half-outline[data-half="second"] polygon').waitFor();
+    if (live) {
+      await shot('second-half-return');
+      await click('#zoom-fit');
+    }
+    const screen = variant === 'acts' ? await compareHalf('second') : await shot('second-half');
+    // Sample along the projected perimeter in Chromium's composited screenshot, including the gaps.
+    const outline = await page.evaluate(async png => {
+      const polygon = document.querySelector('.tutorial-half-outline polygon');
+      const style = getComputedStyle(polygon);
+      const canvas = document.createElement('canvas');
+      canvas.width = innerWidth;
+      canvas.height = innerHeight;
+      const ctx = canvas.getContext('2d');
+      const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0));
+      ctx.drawImage(await createImageBitmap(new Blob([bytes], { type: 'image/png' })), 0, 0);
+      const pixels = ctx.getImageData(0, 0, innerWidth, innerHeight).data;
+      const white = distance => {
+        const p = polygon.getPointAtLength(distance).matrixTransform(polygon.getScreenCTM());
+        const i = 4 * (Math.floor(p.y) * innerWidth + Math.floor(p.x));
+        return p.x >= 0 && p.x < innerWidth && p.y >= 0 && p.y < innerHeight &&
+          pixels[i] > 232 && pixels[i + 1] > 232 && pixels[i + 2] > 232;
+      };
+      let dashes = 0;
+      for (let at = 0; at + 12 < polygon.getTotalLength(); at += 15) {
+        if (white(at + 4) && !white(at + 12)) dashes++;
+      }
+      return { dashes, stroke: style.stroke, corners: polygon.points.length, tint: !!document.querySelector('.tutorial-reserved-half') };
+    }, screen.toString('base64'));
+    check(outline.corners === 4 && outline.dashes >= 6 && outline.stroke === 'rgb(255, 255, 255)' && !outline.tint,
+      'white dashes visible on the open second half', outline);
+    if (variant === 'acts') await click('[data-pane-button="tree"]');
     await click('#tutorial-half-done');
     await step('rack-overview');
+    await page.locator('.tutorial-half-outline').waitFor({ state: 'detached' });
     await click('[data-pane-button="rack"]');
+    const rackReadings = await page.locator('.rack-comparison').evaluate(table => {
+      const rows = [...table.rows].map(row => [...row.cells].map(cell => cell.innerText));
+      const expected = store.state.view.areas.map(a => [a.stand.livingCount, Math.round(a.stand.stemsPerHa),
+        Number(a.stand.quadraticMeanDbhCm.toFixed(1)), Number(a.stand.basalAreaM2PerHa.toFixed(1)), a.cropTreeIds.length, a.habitatTreeIds.length]);
+      const icon = document.querySelector('[data-pane-button="rack"] svg path');
+      const tabs = document.querySelector('.view-tabs');
+      const cells = [...table.querySelectorAll('th, td'), ...tabs.querySelectorAll(':scope > button')];
+      if (tabs.scrollWidth > tabs.clientWidth + 1 || cells.some(cell => cell.scrollWidth > cell.clientWidth + 1))
+        throw Error('Rack readings or tab labels overflow');
+      return { rows, expected, icon: icon?.getBoundingClientRect().width, text: document.querySelector('#rack-readings').innerText };
+    });
+    assert.deepEqual(rackReadings.rows[0].slice(1), ['Rack 1', 'Rack 2']);
+    for (const [i, values] of rackReadings.expected.entries())
+      assert.deepEqual(rackReadings.rows.slice(1).map(row => parseFloat(row[i + 1].replaceAll(',', ''))), values);
+    check(rackReadings.icon > 10 && /DBH.*1.3 m.*15–20%.*both racks/s.test(rackReadings.text) &&
+      !/stems/i.test(rackReadings.text), 'Rack icon and both sets of measured readings with first thinning guide');
     await shot('rack-overview');
     await next();
     await step('rack2-habitat');
@@ -639,6 +718,18 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await page.waitForFunction(() => store.state.extendTreatment?.preview && !store.state.extendTreatment.pending);
     const removals = await page.evaluate(() => store.state.extendTreatment.preview.targets[0]?.removals.length);
     await shot('extend');
+    const target = page.locator('.extend-target .rack-snapshot').first();
+    await target.scrollIntoViewIfNeeded();
+    await shot('stand-snapshot');
+    const cards = await page.evaluate(() => [...document.querySelectorAll('.extend-source-card, .extend-target')].map(card => {
+      const rows = [...card.querySelectorAll('.rack-snapshot > div')];
+      return { radius: getComputedStyle(card).borderRadius, counts: card.querySelectorAll('.extend-stats > .extend-stat').length,
+        fields: rows.map(row => row.firstChild.innerText), fits: rows.every(row =>
+          getComputedStyle(row).display === 'grid' && row.firstChild.getBoundingClientRect().right < row.lastChild.getBoundingClientRect().left &&
+          row.lastChild.scrollWidth <= row.lastChild.clientWidth + 1) };
+    }));
+    check(cards.length === 2 && cards.every(c => c.radius !== '0px' && c.counts === 3 && c.fits &&
+      c.fields.join() === 'Live mix,Trees/ha,Mean DBH,Soil moisture'), 'styled source and target cards with separated readings', cards);
     console.log('Rack 2 removals', removals);
     if (variant === 'browser') assert.equal(removals, 0, 'map-only sample exercises the manual route');
     if (removals) {
@@ -692,23 +783,11 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await shot('other-rack');
     check(await onScreen(page, '#approve', { inside: '#pane-plan' }), 'approval stays visible while inspecting the end of the draft');
     await press('#approve');
+    const launches = await page.evaluate(() => window.messages?.length ?? 0);
     await click('#execute');
-    await step('rack2-walk');
-    await changeRack(1);
-    if (live) {
-      await click('#walk-rack');
-      await cancelWalk(1, undefined);
-      await page.locator('#walk-dismiss').waitFor();
-      assert.match(await page.locator('#walk-result').innerText(), /cancelled\. Try Walk This Rack/);
-      await click('#walk-dismiss');
-      check(await stepNow() === 'rack2-walk', 'cancelled observation still requires a visit');
-      await click('#view25d-overhead');
-      await page.waitForFunction(() => !diag().camera.snap.animating);
-      const pose = await page.evaluate(() => store.hooks.walkView());
-      await visit('rack2-walk', 1, undefined, 's1-after-thinning', true);
-      assert.deepEqual(await page.evaluate(() => store.hooks.walkView()), pose, 'overhead camera restored');
-    } else await next();
     await step('advance1');
+    check(seen.at(-2) === 'thinning-execute' && launches === await page.evaluate(() => window.messages?.length ?? 0),
+      'execution goes directly to Advance without a walk');
     if (!live) {
       await pendingWarning();
       await press('#edit-approved');
@@ -716,17 +795,55 @@ await withFreshServer(async ({ url, baseUrl }) => {
       await press('#insp-remove');
     }
     await time(4, 2);
-    if (variant === 'fewer') {
-      await step('follow-up');
-      await click('#walk-rack');
-      const ordinary = await openWalk(1, undefined, null, false);
-      await ordinary.home();
-      check(await stepNow() === 'follow-up', 'ordinary Rack 2 visit cannot count for Rack 1 follow-up');
+    await step('follow-up');
+    if (live) {
+      for (const reload of variant === 'acts' ? [false, true] : [false]) {
+        if (reload) {
+          await page.reload();
+          walks = 0;
+          await throughIntroduction(page);
+          await click('#start-resume');
+          await helpers();
+          await step('follow-up');
+        }
+        await changeRack(1);
+        assert.equal(await page.locator('#walk-rack').innerText(), 'Walk Rack 1 in 3D');
+        await click('#walk-rack');
+        await page.waitForFunction(n => window.messages.length === n, ++walks);
+        const context = await page.evaluate(() => ({
+          message: window.messages.at(-1), active: store.state.areaId,
+          record: JSON.parse(sessionStorage.getItem('ccf.multi.walk-active.v1')),
+        }));
+        assert.deepEqual(context.message, { type: 'ccf-walk-rack-3d', bridgeUrl: baseUrl + 'api/unity-bridge/',
+          rackIndex: 0, observeOnly: false, walkKind: 'rack' });
+        const reg = await api('walk');
+        assert.deepEqual(reg.objective, { id: 's1-follow-up', title: 'Revisit your marked Crop Trees' });
+        assert.deepEqual([reg.rackIndex, reg.mode, reg.walkKind, context.active], [0, 'mark', 'rack', 'MA-A']);
+        assert.deepEqual([context.record.walkId, context.record.stage, context.record.rackIndex, context.record.year],
+          [reg.walkId, 'follow-up', 0, 4]);
+        check(reg.walkId && context.record.stage === 'follow-up', 'Rack 2 active → Year 4 Rack 1 follow-up registration and launcher fields, reload=' + reload);
+        if (!reload && variant === 'acts') {
+          await click('#walk-cancel');
+          await click('#walk-dismiss');
+          await step('follow-up');
+        } else {
+          const { leaseId } = await api('lock', {});
+          const snapshot = await api('rack-snapshot?rack=0');
+          assert.equal(snapshot.stand.year, 4);
+          assert.deepEqual(snapshot.objective, reg.objective);
+          await api('unlock', { leaseId });
+          await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
+          await idle();
+          assert.equal(await page.evaluate(() => store.state.areaId), 'MA-A');
+        }
+      }
+    } else {
+      await changeRack(0);
+      await select('R1-99');
+      await next();
     }
-    await changeRack(0);
-    if (!live) await select('R1-99');
-    await visit('follow-up', 0, undefined, 's1-follow-up', false);
     await step('review');
+    assert.equal(await page.locator('#walk-rack').innerText(), 'Walk This Rack in 3D');
     await select('R1-99');
     await panelFit('then-now');
     const now = (await view()).areas[0].trees.find(tree => tree.treeId === start.treeId);

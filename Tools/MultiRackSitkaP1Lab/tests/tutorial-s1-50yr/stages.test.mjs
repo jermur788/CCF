@@ -268,7 +268,7 @@ assert.match(s1Copy, /Sessile oak or European beech/);
 assert.match(s1Copy, /No work needed this time/);
 assert.match(stepOf(STAGE_2, 'follow-up').how, /one or two rivals/);
 assert.deepEqual(STAGES.flatMap(stage => stage.steps.map(s => s.visit).filter(Boolean)),
-  ['pocket', 'replicate', 'after-thinning', 'follow-up', 'gap', 'closing']);
+  ['pocket', 'replicate', 'follow-up', 'gap', 'closing']);
 ok('live copy and objectives follow the four-stage journey');
 // ---- curriculum ladder ---------------------------------------------------------------------------------------------------
 assert.deepEqual(SCENARIOS.map((s) => [s.scenarioId, s.status]), [['scenario-1', 'live'], ['scenario-2', 'live'], ['scenario-3', 'planned']]);

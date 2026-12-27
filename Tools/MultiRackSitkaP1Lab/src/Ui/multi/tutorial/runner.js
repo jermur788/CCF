@@ -1539,7 +1539,7 @@ function guidedControl(step) {
     const overhead = byId('view25d-overhead');
     return visible(overhead) && overhead.getAttribute('aria-pressed') !== 'true' ? overhead : byId('tutorial-continue');
   }
-  if (spot === 'walk') return byId(!step.walkRack || state.areaId === rackIdsOf(state.view)?.[step.walkRack - 1] ? 'walk-rack' : 'woodland-minimap');
+  if (spot === 'walk') return byId(step.visit === 'follow-up' || !step.walkRack || state.areaId === rackIdsOf(state.view)?.[step.walkRack - 1] ? 'walk-rack' : 'woodland-minimap');
   const rack2Habitat = step.id === 'rack2-habitat';
   if (rack2Habitat && state.areaId !== rackIdsOf(state.view)?.[1]) return byId('woodland-minimap');
   const filter = rack2Habitat ? 'habitat' : step.id;
@@ -1860,6 +1860,11 @@ export function migrateLessonEntry(lesson, entry) {
     }
   }
   if (lesson.scenarioId === 'scenario-1') {
+    // The retired observation followed execution. Keep its saved history and resume at the year choice.
+    if (lesson.stage === 1 && entry.activeStepId === 'rack2-walk') {
+      entry.activeStepId = entry.completed ? null : 'advance1';
+      changed = true;
+    }
     if (entry.course === 4) {
       // The four-stage course gained a read step. An older save in Rack 2 must
       // not wrap back to it when completeStep looks for unfinished cards.
@@ -2376,9 +2381,8 @@ export function tutorialAfterRender(st) {
       dirty = true;
     }
     // A continuation can already contain the cut. Don't ask for the same orders again.
-    if (lesson.stage === 1 && CHECKS.firstThinningDone(snapshot) &&
-        lesson.steps.indexOf(step) < lesson.steps.findIndex(card => card.id === 'rack2-walk')) {
-      while (step && step.id !== 'rack2-walk' && !step.time) {
+    if (lesson.stage === 1 && !step.time && CHECKS.firstThinningDone(snapshot)) {
+      while (step && !step.time) {
         completeStep(lesson, entry, step, snapshot);
         step = currentStep(lesson, entry);
       }
@@ -2486,6 +2490,7 @@ export function tutorialAfterRender(st) {
   if (key !== ui.renderKey) {
     ui.renderKey = key;
     renderStepCard(lesson, entry, step, snapshot);
+    hooks.renderWalk?.();
     decorateControls(byId('learn-step'));
     const sidePane = byId('side')?.getAttribute('data-pane') || null;
     const openPane = !sidePane ? null : (state.inspectorCollapsed ? null : sidePane);
