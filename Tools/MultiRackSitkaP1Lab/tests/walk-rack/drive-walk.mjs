@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withFreshServer, chromiumLaunchArgs, defaultChromiumExecutable } from '../shared/chromium-boot.mjs';
-import { applyOpeningMutant, beginFromBriefing, checkMarksAndContinue, noSidewaysOverflow, passMapWelcome, returnToast, throughIntroduction,
+import { applyOpeningMutant, beginFromBriefing, noSidewaysOverflow, passFirstCard, returnToast, throughIntroduction,
   toastGone } from '../shared/opening-flow.mjs';
 
 import { createRequire } from 'node:module';
@@ -65,7 +65,8 @@ async function play({ url, baseUrl }, width, height) {
       await key('Enter');
     } else await click(walk);
     await page.waitForFunction(n => window.sent.length === n, ++messages);
-    assert.deepEqual(await page.evaluate(() => window.sent.at(-1)), { type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex: 1, observeOnly: false, walkKind: 'rack', tutorialStage: 'replicate' });
+    // Only the two marking walks of Rack 1 belong to the lesson. A walk of Rack 2 at this step is an ordinary one, with no stage.
+    assert.deepEqual(await page.evaluate(() => window.sent.at(-1)), { type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex: 1, observeOnly: false, walkKind: 'rack' });
     const registered = await api('walk');
     assert.equal(registered.state, 'opening');
     assert.equal(registered.rackIndex, 1);
@@ -131,7 +132,7 @@ async function play({ url, baseUrl }, width, height) {
     await throughIntroduction(page);
     await click('#start-guided');
     await beginFromBriefing(page);
-    await passMapWelcome(page);
+    await passFirstCard(page);
     await page.locator('#view25d-host canvas').waitFor();
     await page.evaluate(async () => { window.store = await import('./multi/store.js'); });
     await page.locator('.view25d-veil').waitFor({ state: 'hidden', timeout: 60000 });
@@ -142,8 +143,7 @@ async function play({ url, baseUrl }, width, height) {
         bar.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth;
     }), 'workspace bars fit');
     await shot('tutorial');
-    await checkMarksAndContinue(page, /^No 3D walk came back in this woodland and Rack 1 has no draft marks yet/);
-    await page.locator('#learn-step [data-tutorial-step-id="crop"]').waitFor();
+
     await click('[data-pane-button="rack"]');
     await key('e');
     await page.waitForFunction(() => window.store.rackIndex(window.store.state.areaId) === 1);
@@ -238,8 +238,14 @@ async function play({ url, baseUrl }, width, height) {
     await click('#approve');
     await page.waitForFunction(() => Boolean(window.store.state.view.approved));
     await click(walk);
-    await text('#walk-result', 'approved Work Plan');
-    assert.equal(await page.evaluate(() => window.sent.length), messages);
+    // An ordinary walk of Rack 2 offers to look around without marking. Nothing opens until the player chooses.
+    await page.locator('#walk-title').filter({ hasText: 'Your Work Plan is approved' }).waitFor();
+    assert.equal(await page.locator('#walk-status').innerText(), 'You can walk this rack, but you cannot add marks until you cancel the approved Work Plan.');
+    assert.deepEqual(await page.locator(dialog + ' button:visible').allInnerTexts(), ['Back to the Woodland Map', 'Walk without marking']);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'walk-back');
+    await click('#walk-back');
+    await page.locator(dialog).waitFor({ state: 'hidden' });
+    assert.deepEqual([await page.evaluate(() => window.sent.length), (await api('walk')).state], [messages, 'returned']);
     // Even an older client bypassing the page guard receives only an observe lease.
     const registration = await api('walk', { fence: (await snapshot()).fence, rackIndex: 1, walkKind: 'rack', mode: 'mark' });
     assert.equal(registration.mode, 'observe');
