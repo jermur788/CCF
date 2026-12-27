@@ -2,8 +2,9 @@
 
 - Branch: `feat/perf-2d-cold-load-and-cell-label-20261226`
 - Started from: `6e384710b52ad6c2fbfb4bd8a9439b51290304a3`, called "before" below
-- Last product code commit: `640301b2c`. Tested commit: `087345849` (it adds only two browser checks). Only this document comes
-  after it.
+- Last product code commit: `640301b2c`. Tested commit: `087345849` (it adds only two browser checks). After it come only
+  this document and `63800c1e8`, which makes `stand-parity-browser.mjs` close both browsers when one side fails. That check was run
+  again on two stands at 1920x1080.
 - Builders: Gemini 4 Neon wrote the first three commits and stopped at its usage limit. Claude Opus 5.6 read all of it, corrected
   or removed parts, added tests and ran the checks below.
 - The first version, `653f54bff`, was reviewed: NEEDS CHANGES. This is the version after the one repair round (see "Repair round").
