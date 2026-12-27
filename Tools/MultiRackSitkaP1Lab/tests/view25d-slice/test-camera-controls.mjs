@@ -9,7 +9,7 @@
 //      mark, middle press / drag / wheel-notch does nothing, the wheel zooms and never scrolls the page, WASD / arrows glide
 //      camera-relative and frame-rate independently, are claimed before the page's `w` only in scope, and are ignored while
 //      typing, with a modal open, with modifiers or out of scope; N / S / E / W pans clamp to the pan limits; destroy cleans up.
-import { browserPacks } from '../shared/woodland-packs.mjs';
+import { browserPacks, firstDraw } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -202,7 +202,7 @@ const A = await import(adapterUrl + '?mounted');
 const a = A.createView25dRenderer();
 const host = element('div');
 a.mount(host, { initialFrame: baseFrame, onIntent: (i) => intents.push(i), onQuickMark: (q) => quickMarks.push(q) });
-await flush();
+await firstDraw(() => A.getActiveView25dDiagnostics()?.renderCount);
 const D = () => A.getActiveView25dDiagnostics();
 const cam = () => D().camera;
 const pdown = (button, x, y) => dispatch(canvas, 'pointerdown', { button, buttons: [1, 4, 2][button], clientX: x, clientY: y });

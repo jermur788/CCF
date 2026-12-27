@@ -25,9 +25,16 @@ export function failPack(name, message) {
   return () => { fs.readFileSync = read; hook.deregister(); };
 }
 
+// The first build pauses twice to let input through, so its draw comes a moment after the last pack is ready.
+// `drawn` says whether the fake renderer has drawn since the mount.
+export async function firstDraw(drawn) {
+  for (const end = Date.now() + 5000; !drawn() && Date.now() < end;) await new Promise((resolve) => setImmediate(resolve));
+}
+
 // Give the real loader a browser URL, so fake WebGL mounts exercise fetch instead of offline disk views.
 let id = 0;
-export function browserPacks(Renderer, { fail = [], images = false } = {}) {
+// `wait(name)` may return a promise that holds a pack's reply back.
+export function browserPacks(Renderer, { fail = [], images = false, wait = null } = {}) {
   const url = 'https://woodland.invalid/' + ++id + '/packs.js';
   const hook = registerHooks({
     resolve(specifier, context, next) {
@@ -45,6 +52,7 @@ export function browserPacks(Renderer, { fail = [], images = false } = {}) {
   globalThis.fetch = async path => {
     const name = new URL(path).pathname.split('/').pop().slice(0, -4);
     requests.push(name);
+    await wait?.(name);
     if (fail.includes(name)) return new Response(null, { status: 503 });
     const data = fs.readFileSync(new URL('packs/' + name + '.bin', root));
     return { ok: true, arrayBuffer: async () => data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) };

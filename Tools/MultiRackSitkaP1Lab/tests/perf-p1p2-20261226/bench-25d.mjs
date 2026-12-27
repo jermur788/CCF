@@ -3,7 +3,8 @@
 // Instrumentation is injected ONLY from this test script via CDP Fetch interception (zero cost in product code).
 // Aborts immediately if WebGL renderer is SwiftShader/llvmpipe or not Intel UHD 630.
 import { spawn } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { loadavg, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -177,13 +178,26 @@ function instrumentModule(urlPath, source) {
       'globalThis.__perf.cold.packsDecodeMs = Number((performance.now() - __pv0).toFixed(2)); const __ip0 = performance.now(); installPrimitives(); globalThis.__perf.cold.installPrimitivesMs = Number((performance.now() - __ip0).toFixed(2));'
     );
     out = out.replace(
-      '      renderer.compile(scene, camera);\n      loading = false;\n      drawNow();',
-      '      const __rc0 = performance.now(); renderer.compile(scene, camera); globalThis.__perf.cold.shaderCompileMs = Number((performance.now() - __rc0).toFixed(2));\n      loading = false; const __d0 = performance.now(); drawNow(); globalThis.__perf.cold.firstDrawMs = Number((performance.now() - __d0).toFixed(2)); globalThis.__perf.cold.prepareTotalMs = Number((performance.now() - __pv0).toFixed(2));'
+      'rebuildSceneIfNeeded(lastFrame, true);',
+      'const __rs0 = performance.now(); rebuildSceneIfNeeded(lastFrame, true); globalThis.__perf.cold.rebuildSceneMs = Number((performance.now() - __rs0).toFixed(2));'
+    );
+    // The shader request, then the first draw: drawNow() in builds up to 6e384710b, render(lastFrame) since.
+    out = out.replace(
+      /(pendingZoom = null;\n      \}\n)      (renderer\.compile\(scene, camera\)|compileVisible\(scene\));/,
+      '$1      const __rc0 = performance.now(); $2; globalThis.__perf.cold.shaderCompileMs = Number((performance.now() - __rc0).toFixed(2));'
+    );
+    out = out.replace(
+      /      loading = false;\n((?: +\/\/.*\n)*)      (drawNow\(\)|render\(lastFrame\));/,
+      '      loading = false; const __d0 = performance.now();\n$1      $2; globalThis.__perf.cold.firstDrawMs = Number((performance.now() - __d0).toFixed(2)); globalThis.__perf.cold.prepareTotalMs = Number((performance.now() - __pv0).toFixed(2));'
     );
     out = out.replace(
       'veil.classList.add(\'is-ready\');',
       'globalThis.__perf.cold.gpuFenceReadyMs = Number(performance.now().toFixed(2)); veil.classList.add(\'is-ready\');'
     );
+    // Each moment above must still exist in the page's source, or its number would silently go missing.
+    for (const key of ['prepareStartMs', 'packsDecodeMs', 'rebuildSceneMs', 'shaderCompileMs', 'firstDrawMs', 'gpuFenceReadyMs']) {
+      if (!out.includes('__perf.cold.' + key)) throw new Error('bench-25d: no place to measure ' + key);
+    }
     return out;
   }
   return null;
@@ -212,7 +226,8 @@ async function setupInstrumentation(cdp) {
       } else {
         await cdp.send('Fetch.continueRequest', { requestId: ev.requestId });
       }
-    } catch {
+    } catch (error) {
+      if (error.message.startsWith('bench-25d:')) { console.error(error.message); process.exitCode = 1; }
       try { await cdp.send('Fetch.continueRequest', { requestId: ev.requestId }); } catch { /* ignore */ }
     }
   });
@@ -312,6 +327,8 @@ async function loadStandOnPage(cdp, baseUrl, stand) {
       jsCount: jsEntries.length,
       jsDecodedKB,
       jsFetchTotalMs,
+      longestFreezeMs: globalThis.__longTasks?.length ? Math.max(...globalThis.__longTasks) : null,
+      longTasks: globalThis.__longTasks || [],
       perfCold: globalThis.__perf?.cold || null,
       assetsDiag: d?.assets ? {
         decodeMs: d.assets.decodeMs,
@@ -586,8 +603,11 @@ const loadBefore = loadavg().map((x) => Number(x.toFixed(2)));
 const tServer0 = performance.now();
 let serverStartMs = 0;
 
+const uiDllSha256 = createHash('sha256').update(readFileSync(DEFAULT_UI_DLL)).digest('hex');
+
 const report = {
   label,
+  uiDllSha256,
   runs,
   viewport: `${vpW}x${vpH}`,
   instrumented: !noInstrument,
@@ -611,6 +631,9 @@ await withFreshServer(async ({ baseUrl }) => {
     await cdp.send('Network.enable');
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: vpW, height: vpH, deviceScaleFactor: 1, mobile: false });
     await seedTutorialOpeningNone(cdp);
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `globalThis.__longTasks = []; try { new PerformanceObserver((list) => { for (const e of list.getEntries()) globalThis.__longTasks.push(Number(e.duration.toFixed(1))); }).observe({ entryTypes: ['longtask'] }); } catch {}`,
+    });
     await setupInstrumentation(cdp);
 
     cdp.on('Network.responseReceived', (ev) => {

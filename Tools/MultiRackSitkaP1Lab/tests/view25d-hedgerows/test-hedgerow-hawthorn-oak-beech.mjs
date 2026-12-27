@@ -10,7 +10,7 @@
 // - Atomic first draw, fallback on binary pack failure or hawthorn texture decode failure (stylised broadleaf trees stay visible);
 // - Mounted adapter lifecycle: stand switch disposes only per-footprint instanced meshes; destroy (x2) disposes every shared
 //   geometry / material / texture exactly once; remount -> destroy leaves zero leaks.
-import { browserPacks, generatedSource } from '../shared/woodland-packs.mjs';
+import { browserPacks, firstDraw, generatedSource } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -370,6 +370,7 @@ const reachable = (group) => {
   ok(!lastScene && A.getActiveView25dDiagnostics().renderCount === 0 && !A.getActiveView25dDiagnostics().counts,
     'held textures leave the entire first scene undrawn');
   await drain();
+  await firstDraw(() => lastScene);
   const gS1 = surroundChild();
   const gH1 = hedgerowChild();
   const d1 = A.getActiveView25dDiagnostics();
@@ -410,9 +411,11 @@ const reachable = (group) => {
     `double destroy: all ${inst2.length} instanced meshes + ${shared1.length} shared geometries/materials/textures disposed exactly once (zero leaks, zero double-dispose)`);
 
   // Remount -> destroy (cached images attach immediately; fresh per-mount GPU resources disposed once).
+  lastScene = null;
   a.mount(element(), { initialFrame: frameOf(standA, 3) });
   await flush();
   await drain();
+  await firstDraw(() => lastScene);
   const gH3 = hedgerowChild();
   ok(Boolean(gH3) && gH3 !== gH2, 'remount: fresh sibling hedgerow-trees group mounted');
   const rH3 = reachable(gH3);
@@ -436,9 +439,9 @@ const reachable = (group) => {
   };
   const A = await import(adapterUrl + '?case=fetch-fail');
   const a = A.createView25dRenderer();
+  lastScene = null;
   a.mount(element(), { initialFrame: frameOf(standA, 1) });
-  await flush();
-  await flush();
+  await firstDraw(() => lastScene);
   const d = A.getActiveView25dDiagnostics();
   const gS = lastScene.children.find((o) => o.name === 'surround');
   ok(d.hedgerow.state === 'unavailable' && /hedgerow.*503/.test(d.hedgerow.error) &&
@@ -471,10 +474,9 @@ const reachable = (group) => {
   const io = browserPacks(FakeRenderer, { images: true });
   const A = await import(adapterUrl + '?case=tex-fail');
   const a = A.createView25dRenderer();
+  lastScene = null;
   a.mount(element(), { initialFrame: frameOf(standA, 1) });
-  await flush();
-  await flush();
-  await flush();
+  await firstDraw(() => lastScene);
   const d = A.getActiveView25dDiagnostics();
   const gS = lastScene.children.find((o) => o.name === 'surround');
   ok(d.hedgerow.state === 'failed' && /hawthorn/.test(d.hedgerow.error || '') &&

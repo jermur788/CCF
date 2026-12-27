@@ -18,7 +18,7 @@ import { ENCYCLOPEDIA_TEXT } from './encyclopedia/topics.js';
 import { MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, assertMapRenderer, createMapFrame, createMapSelection, elevationOf } from './map/contract.js';
 import { renderMinimap } from './map/minimap.js';
 import { initSymbolArt, renderMapKey, setMapKeyExpanded } from './map/map-key.js';
-import { createView25dRenderer } from './map/view25d/adapter.js';
+import { createView25dRenderer, prefetchBasePacks } from './map/view25d/adapter.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_LIGHT_MODE, LIGHT_MODES, STAND_INSPECTION_RING_LEGEND, buildTurntableModel, cameraKeyStep, contextCaveat, ghostOpacityOffsetOf } from './map/view25d/turntable.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, competitorTag, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
@@ -5106,6 +5106,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   // Newsreader + Figtree for the whole workspace (intro/intro.js shares one cached load). Not awaited: the page is usable in
   // the fallback system fonts at once, and stays so if a face fails to load.
   ensureBundledFonts();
+  // Overlap base pack fetches with the opening stand read (the 2.5D woodland mounts behind the intro/start screen).
+  prefetchBasePacks();
   // Ask whether a survey inspection is open only after the boot read, so the stand/view boot order is unchanged.
   readOpeningWoodland().finally(() => { startupPending = false; openingReadSettled(); }).then(restoreInspection)
     .finally(() => { woodlandBeforeReload = null; }).then(() => hooks.checkWalk());

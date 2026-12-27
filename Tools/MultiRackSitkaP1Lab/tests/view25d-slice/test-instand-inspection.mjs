@@ -12,7 +12,7 @@
 // - animated flight: Esc mid-flight glides back from where the camera is; a second Esc lands at once; nothing stays faded;
 // - a stand rebuild mid-inspection swaps the inspection onto the new build (old build restored, new one faded);
 // - 20 open / close cycles: the scene, the stand resources and the materials end as they began; destroy mid-inspection is clean.
-import { browserPacks } from '../shared/woodland-packs.mjs';
+import { browserPacks, firstDraw } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -126,7 +126,7 @@ const A = await import(adapterUrl);
 const a = A.createView25dRenderer();
 a.mount(element('div'), { initialFrame: frameOf(1) });
 a.render(frameOf(1));
-await flush();
+await firstDraw(() => lastScene);
 const d = () => A.getActiveView25dDiagnostics();
 const camState = () => {
   const c = d().camera;
@@ -570,9 +570,10 @@ ok(ended.length === 0, 'and still no late callback after destroy');
 // ---- 9. Re-review repairs (round 2) ----------------------------------------------------------------------------------------
 // (a) Changing visible racks closes the inspection. The callback may tear down the renderer after the rebuild.
 {
+  lastScene = null;
   a.mount(element('div'), { initialFrame: frameOf(20) });
   a.render(frameOf(20));
-  await flush();
+  await firstDraw(() => lastScene);
   const reasons = [];
   let destroyedInsideRender = false;
   let rendering = false;
@@ -586,9 +587,10 @@ ok(ended.length === 0, 'and still no late callback after destroy');
 }
 // (b) After fast Right repeats, one Left press turns left from where the camera is.
 {
+  lastScene = null;
   a.mount(element('div'), { initialFrame: frameOf(22) });
   a.render(frameOf(22));
-  await flush();
+  await firstDraw(() => lastScene);
   a.openCropInspection(spec({ reducedMotion: false }));
   runFrames(performance.now() + 5000);
   for (let i = 0; i < 12; i++) { a.stepCropInspectionCamera('ArrowRight', {}); runFrames(performance.now() + 30); }
@@ -603,9 +605,10 @@ ok(ended.length === 0, 'and still no late callback after destroy');
 
 // ---- 10. Smooth first open: the camera waits for the stand's textures and the see-through shaders -------------------------
 {
+  lastScene = null;
   a.mount(element('div'), { initialFrame: frameOf(30) });
   a.render(frameOf(30));
-  await flush();
+  await firstDraw(() => lastScene);
   // A stand-in for WebGLRenderer.compile that records what the tree materials look like when the programs are requested.
   const compiles = [];
   FakeRenderer.prototype.compile = function (scene) {

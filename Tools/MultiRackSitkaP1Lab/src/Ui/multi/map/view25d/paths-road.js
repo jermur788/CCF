@@ -12,7 +12,7 @@
 // Every input is a MapFrame value (area order, polygon vertices, stem positions / DBH / status, ground elevations via the
 // caller's height function). No Math.random, no Date, no DOM measurement: the same frame always gives the same vertices.
 //
-import { cachedImage, loadPack, meshViews, packFailure, textureUri, uriLength } from './packs.js';
+import { cachedImage, dequantise as dequantisePacked, loadPack, meshViews, packFailure, textureUri, uriLength } from './packs.js';
 import { BufferAttribute, BufferGeometry, Float32BufferAttribute, Mesh, MeshStandardMaterial, NoColorSpace, RepeatWrapping, SRGBColorSpace, Texture, Vector2 } from './vendor/three.module.min.js';
 
 // Pack facts (asserted against the decoded payload by tests/view25d-slice/test-paths-road-assets.mjs).
@@ -52,15 +52,7 @@ export function decodePathsRoadPayload() {
   const t0 = nowMs();
   const meta = PATHROAD_PAYLOAD_META;
   const { views, binaryBytes } = meshViews(meta, PATHROAD_PAYLOAD_MESH);
-  const dequantise = (viewIndex, lo, hi, comps) => {
-    const q = views[viewIndex];
-    const out = new Float32Array(q.length);
-    for (let i = 0; i < q.length; i++) {
-      const c = i % comps;
-      out[i] = lo[c] + (q[i] / 65535) * (hi[c] - lo[c]);
-    }
-    return out;
-  };
+  const dequantise = (viewIndex, lo, hi, comps) => dequantisePacked(views[viewIndex], lo, hi, comps);
   const models = {};
   for (const [key, m] of Object.entries(meta.models)) {
     models[key] = Object.freeze({

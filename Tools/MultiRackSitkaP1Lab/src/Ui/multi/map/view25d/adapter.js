@@ -5,10 +5,10 @@
 // stationary right click on the already-selected tree; the page decides and runs the real command. The middle-button Pending
 // Fell quick mark was removed (playtest 2026-12-07): the middle button does nothing on the 2.5D canvas.
 // Camera (strategy-game style): left-drag pans, right-drag orbits, wheel zooms, WASD / arrow keys glide camera-relative.
-import { Box3, Color, DirectionalLight, Float32BufferAttribute, Frustum, HemisphereLight, InstancedBufferAttribute, MOUSE, Matrix3, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
+import { Box3, Color, DirectionalLight, Float32BufferAttribute, Frustum, Group, HemisphereLight, InstancedBufferAttribute, InstancedMesh, MOUSE, Matrix3, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { COMPETITOR_COLOURS, DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
-import { broadleafFormKey, buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, OVERHEAD_CLEARANCE_M, prepareStandPack, standPacks, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
+import { BASE_STAND_PACKS, broadleafFormKey, buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, OVERHEAD_CLEARANCE_M, prepareStandPack, standPacks, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { cancelPack, hasPack, packFailure } from './packs.js';
 import { BANK_DRAW_OPTIONS, SURROUND_MIST, SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { fieldTag } from '../map-key.js';
@@ -366,6 +366,18 @@ export function joinBankFaces(layer, plan) {
     }
     for (const end of ends) end.needsUpdate = true;
   }
+}
+
+// Starts reading and decoding packs ahead of prepareView, which waits for the same requests. A failure here is not the last
+// word: prepareView asks again and deals with it.
+function readAhead(names) {
+  for (const name of names) if (!hasPack(name)) prepareStandPack(name).catch(() => {});
+}
+
+// The packs every stand draws (ground, paths, hedges and their oak and beech), asked for while the page is still reading the
+// opening stand. Which species that stand holds is not known yet, so their packs wait for mount().
+export function prefetchBasePacks() {
+  readAhead(BASE_STAND_PACKS);
 }
 
 export function createView25dRenderer() {
@@ -904,6 +916,9 @@ export function createView25dRenderer() {
     if (!frame) return '';
     const areaIds = (frame.visibleAreas || []).map((a) => a.areaId).join(',');
     const structuralRev = frame.structuralRevision !== undefined ? frame.structuralRevision : frame.sceneRevision;
+    // The packs read in idle time (PRELOAD_PACKS) count only while this stand draws them. Leaving one out is safe because the
+    // scene builder then takes nothing from it either (checked by view25d-packs-table.test.mjs).
+    const wanted = standPacks(frame);
     return [
       structuralRev,
       // Felling brash freshness compares engine deathYears with the frame's ecological year.
@@ -916,15 +931,15 @@ export function createView25dRenderer() {
       // pine has its own readiness group (hidden while pending/failed), so its state is part of the key too.
       // CORE pending hides the asset species (no procedural flash); CORE failure draws them procedurally, so all three differ.
       primitives && primitives.assets ? (primitives.assets.ready ? 'assets' : primitives.assets.failed ? 'core-failed' : 'core-pending') : 'procedural',
-      primitives && primitives.assets && primitives.assets.pineState ? 'pine-' + primitives.assets.pineState : '',
+      wanted.has('pine') && primitives && primitives.assets && primitives.assets.pineState ? 'pine-' + primitives.assets.pineState : '',
       // Realistic Sitka (Pass 5) / oak / beech textures: their own group (hidden while pending, V2 fallback after a failure).
       primitives && primitives.assets && primitives.assets.treesState ? 'trees-' + primitives.assets.treesState : '',
-      primitives && primitives.assets && primitives.assets.sitkaFormsState ? 'sitkaforms-' + primitives.assets.sitkaFormsState : '',
+      wanted.has('sitkaforms') && primitives && primitives.assets && primitives.assets.sitkaFormsState ? 'sitkaforms-' + primitives.assets.sitkaFormsState : '',
       primitives?.assets?.broadleafFormsKey || '',
       // V2 deadwood texture groups, one per V2 species (B1): hidden while pending, V2 when ready, procedural only after a failure.
       primitives && primitives.assets && primitives.assets.deadwoodTextureStates
         ? 'dwv2-' + Object.values(primitives.assets.deadwoodTextureStates).join(',') : '',
-      [...primitives.assets.pendingPacks].join(','),
+      [...primitives.assets.pendingPacks].filter((name) => wanted.has(name)).join(','),
       primitives.hedgerow.state,
       primitives.hedgebank.state,
       // Workshop deadwood / regen packs: each has its own texture readiness group (drawn once 'ready').
@@ -1053,6 +1068,8 @@ export function createView25dRenderer() {
     styleStandMarks(currentBuild);
     scene.add(currentBuild.rootGroup);
     applyContours();
+    // First build: the graphics driver can compile the stand's shaders while the countryside is being built below.
+    if (force) compileVisible(currentBuild.rootGroup);
     updateSurround(frame);
     fitSunToBounds(currentBuild.bounds);
     if (renderer) renderer.shadowMap.needsUpdate = true;
@@ -1061,15 +1078,21 @@ export function createView25dRenderer() {
     if (inspection && inspection.areaKey !== visibleAreaKeyOf(frame)) finishCropInspection('stand-changed', false);
     else attachInspectionScene();
     if (inspection || !currentBuild) return; // the inspection owns the camera until it closes
+    fitCamera();
+  }
 
-    if (pendingFocusAreaId && currentBuild.areaBounds.has(pendingFocusAreaId)) {
-      frameBounds(currentBuild.areaBounds.get(pendingFocusAreaId), !hasInitialCameraFit);
-      pendingFocusAreaId = null;
-      hasInitialCameraFit = true;
-    } else if (!hasInitialCameraFit) {
-      frameBounds(currentBuild.bounds, true);
-      hasInitialCameraFit = true;
+  // Frames the rack chosen while there was nothing to frame yet, or the whole stand the first time.
+  function fitCamera() {
+    const rack = pendingFocusAreaId ? currentBuild.areaBounds.get(pendingFocusAreaId) : null;
+    if (!rack && hasInitialCameraFit) return;
+    skipChangeDraw = true; // the caller draws once the whole camera command has been applied
+    try {
+      frameBounds(rack || currentBuild.bounds, !hasInitialCameraFit);
+    } finally {
+      skipChangeDraw = false;
     }
+    if (rack) pendingFocusAreaId = null;
+    hasInitialCameraFit = true;
   }
 
   function disposeHedgerowTrees() {
@@ -1893,6 +1916,14 @@ export function createView25dRenderer() {
     }
     if (inspection && cmd.kind !== MAP_CAMERA_COMMANDS.SYNC) finishCropInspection('camera', false);
 
+    if (loading && pendingWalkView) {
+      if (cmd.kind === MAP_CAMERA_COMMANDS.FIT) pendingWalkView = null; // Reset View, or another woodland
+      else if (cmd.kind !== MAP_CAMERA_COMMANDS.SYNC) {
+        afterWalkView.push(() => setCamera(cmd));
+        return getCameraState();
+      }
+    }
+
     if (cmd.kind === MAP_CAMERA_COMMANDS.FIT) {
       resetView();
       drawNow();
@@ -2290,6 +2321,7 @@ export function createView25dRenderer() {
 
   // Unlike the public zoom readout this is unrounded. A walk can outlive a page reload.
   let pendingWalkView = null;
+  let afterWalkView = []; // camera commands given while that view waits for the stand; they are played after it
   function walkView() {
     if (!camera || !controls || loading) return null;
     const { pose, position, overhead, minPolarAngle } = workingCameraOf();
@@ -2300,7 +2332,12 @@ export function createView25dRenderer() {
     if (!view?.pose || view.position?.length !== 3 || !Array.isArray(view.position) ||
         ![...view.position, view.pose.x, view.pose.y, view.pose.z, view.pose.zoom, view.minPolarAngle].every(Number.isFinite) ||
         view.pose.zoom <= 0 || typeof view.overhead !== 'boolean') return;
-    if (loading || !camera || !controls) { pendingWalkView = view; return; }
+    if (loading || !camera || !controls) { pendingWalkView = view; afterWalkView = []; return; }
+    applyWalkView(view);
+    drawNow();
+  }
+
+  function applyWalkView(view) {
     cancelSnap();
     overhead = view.overhead;
     controls.minPolarAngle = view.minPolarAngle;
@@ -2308,12 +2345,16 @@ export function createView25dRenderer() {
     camera.position.fromArray(view.position);
     camera.zoom = view.pose.zoom;
     camera.updateProjectionMatrix();
-    controls.update();
+    skipChangeDraw = true; // the pan limits may move this view for a moment: only the exact one is drawn
+    try {
+      controls.update();
+    } finally {
+      skipChangeDraw = false;
+    }
     controls.target.set(view.pose.x, view.pose.y, view.pose.z);
     camera.position.fromArray(view.position);
     camera.updateMatrixWorld();
     applyContours();
-    drawNow();
   }
 
   function openCropInspection(spec) {
@@ -2878,6 +2919,45 @@ export function createView25dRenderer() {
     } else retries.delete(name);
   }
 
+  // Asks the driver for the shaders of everything `root` will draw. Hidden pick proxies and empty batches need none, so they
+  // are left out (renderer.compile alone would take them too). The lights and the mist come from the whole scene.
+  function compileVisible(root) {
+    const target = {
+      traverse(cb) {
+        root.traverseVisible((obj) => {
+          if (obj.isInstancedMesh && obj.count === 0) return;
+          cb(obj);
+        });
+      },
+      traverseVisible() {}, // compile() looks for extra lights here; the scene already gives them all
+    };
+    renderer.compile(target, camera, scene);
+  }
+
+  // The hedge and bank shaders are the slowest to compile and need only the kits, so the driver starts on them before the
+  // stand is built. Each stand-in mesh has the same features as the real ones (instance tint, stem-fit morph, no shadows), because
+  // three.js would otherwise compile a second version.
+  function precompileHedges() {
+    const { hedgerow, hedgebank } = primitives;
+    const models = [
+      ...(hedgerow.ready ? ['hawthorn-01', 'oak', 'beech-01'].map((name) => hedgerow.modelFor(name)) : []),
+      ...(hedgebank.ready ? [hedgebank.modelFor('full_a', 0)] : []),
+    ].filter(Boolean);
+    const group = new Group();
+    for (const { geometry, material } of models.flatMap((model) => model.primitives)) {
+      const mesh = new InstancedMesh(geometry, material, 1);
+      mesh.setColorAt(0, new Color(1, 1, 1));
+      const morphs = geometry.morphAttributes.position;
+      if (morphs) mesh.setMorphAt(0, { morphTargetInfluences: morphs.map(() => 0) });
+      group.add(mesh);
+    }
+    renderer.compile(group, camera, scene);
+    for (const mesh of group.children) mesh.dispose();
+  }
+
+  // Lets input and painting in between two long steps of the first build.
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
+
   async function prepareView(names) {
     const generation = mountGeneration;
     const active = () => mounted && generation === mountGeneration;
@@ -2903,6 +2983,9 @@ export function createView25dRenderer() {
         names = neededPacks();
       }
       installPrimitives();
+      precompileHedges();
+      await pause();
+      if (!active()) return;
       const a = primitives.assets;
       const groups = [];
       for (const name of layers) {
@@ -2915,16 +2998,15 @@ export function createView25dRenderer() {
       assetsReadyAfterMs ??= Number((performance.now() - mountStartedMs).toFixed(3));
       updateFrustum();
       rebuildSceneIfNeeded(lastFrame, true);
-      if (pendingZoom !== null) {
-        camera.zoom = pendingZoom;
-        camera.updateProjectionMatrix();
-        pendingZoom = null;
-      }
-      renderer.compile(scene, camera);
+      compileVisible(scene);
+      await pause();
+      if (!active()) return;
       loading = false;
-      if (pendingWalkView) { restoreWalkView(pendingWalkView); pendingWalkView = null; }
-      drawNow();
-      revealWhenDrawn();
+      // Draws what was built, or first catches up with a stand that changed during a pause (even one with another species,
+      // which then keeps the veil until its trees are ready). It also applies the camera chosen
+      // meanwhile: a fit, rack or zoom, or the view from before a walk.
+      render(lastFrame);
+      if (!switchingSpecies) revealWhenDrawn();
       scheduleRetries();
     } catch (error) {
       if (active()) failLoading(error);
@@ -2939,6 +3021,7 @@ export function createView25dRenderer() {
       }
     }
     if (mounted) return;
+    if (lastFrame) readAhead(standPacks(lastFrame)); // the rest of this stand's packs load while WebGL is being set up
     containerEl = container || byId('view25d-host');
     if (!containerEl) throw new Error('2.5D host container missing');
 
@@ -3254,6 +3337,22 @@ export function createView25dRenderer() {
     }
     updateFrustum();
     rebuildSceneIfNeeded(lastFrame, false);
+    // A rack, fit or zoom chosen while the first build was paused. Only now is the newest stand built, so an earlier fit would
+    // frame the one it replaced. The bounds come from the racks and the ground: a stand still waiting for models fits right too.
+    if (!inspection) fitCamera();
+    if (pendingZoom !== null) {
+      camera.zoom = pendingZoom;
+      camera.updateProjectionMatrix();
+      pendingZoom = null;
+    }
+    // The view from before a walk comes last, so that no fit replaces it. What the player chose after it still counts.
+    if (pendingWalkView) {
+      const view = pendingWalkView, commands = afterWalkView;
+      pendingWalkView = null;
+      afterWalkView = [];
+      applyWalkView(view);
+      for (const command of commands) command();
+    }
     // Inspect Stand: the page reads the engine candidate lists when the inspection opens, so they can arrive in a later frame
     // without a stand rebuild. Take the stand again (exact restore, same progress) when those inputs or the light cells change.
     if (inspection && inspection.layer && inspectStandInputsOf(lastFrame, inspection.model).key !== inspection.inputsKey) {
@@ -3296,7 +3395,9 @@ export function createView25dRenderer() {
     if (!known) return false;
     if (targetArea) {
       lastFrame = Object.freeze({ ...lastFrame, areaId, activeArea: targetArea });
-      if (loading && !keepCamera && !inspection) {
+      if (loading && pendingWalkView && !keepCamera && !inspection) {
+        afterWalkView.push(() => { pendingFocusAreaId = areaId; fitCamera(); });
+      } else if (loading && !keepCamera && !inspection) {
         pendingFocusAreaId = areaId;
         pendingZoom = null;
         camera.zoom = 1;
@@ -3321,6 +3422,7 @@ export function createView25dRenderer() {
     loading = false;
     installed.clear();
     pendingZoom = null;
+    afterWalkView = [];
     for (const retry of retries.values()) clearTimeout(retry.timer);
     retries.clear();
     for (const timer of background.values()) clearTimeout(timer);

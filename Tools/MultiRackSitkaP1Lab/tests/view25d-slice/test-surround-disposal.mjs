@@ -10,7 +10,7 @@
 //   group with a diagnostics summary; an ordinary scene rebuild keeps it (same footprint); a stand switch disposes the old
 //   layer exactly once and builds a new one; destroy() disposes the layer and the shared assets exactly once, and a second
 //   destroy() does not throw; the WebGL clear colour / scene background is the surround mist colour.
-import { browserPacks } from '../shared/woodland-packs.mjs';
+import { browserPacks, firstDraw } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -201,7 +201,7 @@ const standB = [{ ...rectArea('MA-S1', 300, 100, 60), items: [item('MA-S1-0001',
   const A = await import(adapterUrl);
   const a = A.createView25dRenderer();
   a.mount(element(), { initialFrame: frameOf(standA, 1) });
-  await flush();
+  await firstDraw(() => lastScene);
   const surroundGroup = () => lastScene.children.find((o) => o.name === 'surround');
   const d = () => A.getActiveView25dDiagnostics();
   const g1 = surroundGroup();
@@ -262,8 +262,9 @@ const standB = [{ ...rectArea('MA-S1', 300, 100, 60), items: [item('MA-S1-0001',
   ok(countsOf([...layer1, ...layer2, ...shared1]).every((n) => n === 1) && A.getActiveView25dDiagnostics() === null, 'second destroy does not throw or release anything again');
 
   // Remount: a fresh surround, released again on destroy.
+  lastScene = null;
   a.mount(element(), { initialFrame: frameOf(standA, 4) });
-  await flush();
+  await firstDraw(() => lastScene);
   const g3 = surroundGroup();
   const r3 = reachable(g3);
   const all3 = [...r3.instanced, ...r3.geometries, ...r3.materials, ...r3.textures];

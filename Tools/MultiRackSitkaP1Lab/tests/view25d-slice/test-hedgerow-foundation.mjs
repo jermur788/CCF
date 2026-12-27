@@ -11,7 +11,7 @@
 //     geometries / materials only, never floats above the drawn ground (flat and sloped), non-pickable, no shadows.
 //  5. Disposal and the mounted adapter lifecycle (no draw -> ready -> stand switch -> destroy x2 -> remount), plus payload
 //     and texture failures that leave the stand, surround and hedgerow trees untouched.
-import { browserPacks, generatedSource } from '../shared/woodland-packs.mjs';
+import { browserPacks, firstDraw, generatedSource } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -660,6 +660,7 @@ const child = (name) => lastScene && lastScene.children.find((o) => o.name === n
   ok(!lastScene && A.getActiveView25dDiagnostics().renderCount === 0 && !A.getActiveView25dDiagnostics().counts,
     'held textures leave the entire first scene undrawn');
   await drain();
+  await firstDraw(() => lastScene);
   const g1 = child('surround-hedgerow-banks');
   const d1 = A.getActiveView25dDiagnostics();
   ok(d1.renderCount === 1 && d1.assets.ready, 'one complete draw includes the stand and both hedge layers');
@@ -705,9 +706,11 @@ const child = (name) => lastScene && lastScene.children.find((o) => o.name === n
   a.destroy();
   ok(inst2.every((m) => counts.get(m) === 1) && shared1.every((o) => counts.get(o) === 1),
     `double destroy: all ${inst2.length} instanced meshes + ${shared1.length} shared kit resources disposed exactly once`);
+  lastScene = null;
   a.mount(element(), { initialFrame: frameOf(standA, 3) });
   await flush();
   await drain();
+  await firstDraw(() => lastScene);
   const g3 = child('surround-hedgerow-banks');
   const all3 = (() => { const r = reachable(g3); return [...r.instanced, ...r.geometries, ...r.materials, ...r.textures]; })();
   all3.forEach(watch);
@@ -728,8 +731,9 @@ const child = (name) => lastScene && lastScene.children.find((o) => o.name === n
   };
   const A = await import(adapterUrl + '?case=hedgebank-fetch');
   const a = A.createView25dRenderer();
+  lastScene = null;
   a.mount(element(), { initialFrame: frameOf(standA, 1) });
-  for (let i = 0; i < 4; i++) await flush();
+  await firstDraw(() => lastScene);
   const d = A.getActiveView25dDiagnostics();
   ok(d.hedgebank.state === 'unavailable' && /hedgebank.*503/.test(d.hedgebank.error) && d.hedgerowBanks.drawn === false &&
     !child('surround-hedgerow-banks') && Boolean(child('surround')) && d.hedgerowTrees.drawn === true && d.assets.ready === true && d.counts.living === 2,
@@ -757,8 +761,9 @@ const child = (name) => lastScene && lastScene.children.find((o) => o.name === n
   const io = browserPacks(FakeRenderer, { images: true });
   const A = await import(adapterUrl + '?case=hedgebank-tex-fail');
   const a = A.createView25dRenderer();
+  lastScene = null;
   a.mount(element(), { initialFrame: frameOf(standA, 1) });
-  for (let i = 0; i < 6; i++) await flush();
+  await firstDraw(() => lastScene);
   const d = A.getActiveView25dDiagnostics();
   ok(d.hedgebank.state === 'failed' && /hedgebank/.test(d.hedgebank.error || '') && d.hedgerowBanks.drawn === false && !child('surround-hedgerow-banks') &&
     d.hedgerowTrees.drawn === true && d.assets.ready === true && d.counts.living === 2,

@@ -100,13 +100,13 @@ export async function findVisibleStandTree(cdp, areaId, predicateSource = 't.isL
 // Starts a fresh isolated sitkap1-ui server on a scratch fixture copy with its own XDG_DATA_HOME, invokes work({ url, baseUrl, scratch }),
 // then stops the server on SIGINT and verifies exit 0 + empty stderr (Windows: see server-stop.mjs). A failure in work wins
 // over an unclean stop, so the real reason is the one reported.
-export async function withFreshServer(work, { extraArgs = [], env = {}, label = 'server', fixture = 'derived' } = {}) {
+export async function withFreshServer(work, { extraArgs = [], env = {}, label = 'server', fixture = 'derived', dll = DEFAULT_UI_DLL } = {}) {
   const scratch = await mkdtemp(join(tmpdir(), `ccf-drv-${label}-`));
   const fxDir = join(scratch, 'fixture');
   const xdg = join(scratch, 'xdg');
   await mkdir(xdg, { recursive: true });
   await cp(join(LAB_ROOT, 'fixtures', fixture), fxDir, { recursive: true });
-  const child = spawn(DEFAULT_DOTNET, [DEFAULT_UI_DLL, fxDir, ...extraArgs], {
+  const child = spawn(DEFAULT_DOTNET, [dll, fxDir, ...extraArgs], {
     cwd: LAB_ROOT,
     env: { ...process.env, XDG_DATA_HOME: xdg, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
