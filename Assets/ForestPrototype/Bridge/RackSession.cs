@@ -63,6 +63,27 @@ internal sealed class RackSession : IDisposable
     RackHalfBaseline earlier;
     public bool AddedCrop => FollowUp && earlier != null &&
         confirmed.Any(p => p.Value == "CropTree" && !earlier.Crop.Contains(p.Key));
+    internal const string NewCropNote = "New Crop Tree. Compare its rivals here. On this walk, mark rivals only for earlier Crop Trees.";
+    internal const string NewRivalNote = "Listed for the new Crop Tree only. On this walk, mark rivals only for earlier Crop Trees.";
+    internal bool NewCrop(string id) => FollowUp && earlier != null && !earlier.Crop.Contains(id) &&
+        confirmed.TryGetValue(id, out var mark) && mark == "CropTree";
+
+    // A shared rival still belongs to the earlier crown. Its normal limits apply.
+    internal string ComparisonNote(string id)
+    {
+        if (!FollowUp || earlier == null) return null;
+        if (NewCrop(id)) return NewCropNote;
+        if (!confirmed.TryGetValue(id, out var current) || current != "") return null;
+        bool newRival = false;
+        foreach (var group in Rivals)
+        {
+            if (!group.Value.Contains(id) || !confirmed.TryGetValue(group.Key, out var mark) || mark != "CropTree") continue;
+            if (earlier.Crop.Contains(group.Key)) return null;
+            newRival = true;
+        }
+        return newRival ? NewRivalNote : null;
+    }
+
     public bool WelcomeFirstWalk => CanMark && FirstWalk && !StartMarks.Values.Any(mark => mark != "");
     public int Rack { get; private set; }
     public bool AfterThinning { get; private set; }
@@ -631,7 +652,7 @@ internal sealed class RackSession : IDisposable
         {
             var groups = Rivals.Where(pair => earlier.Crop.Contains(pair.Key) &&
                 confirmed.TryGetValue(pair.Key, out var current) && current == "CropTree" && pair.Value.Contains(id));
-            if (!groups.Any()) return "Use F near an earlier Crop Tree to compare its ranked rivals.";
+            if (!groups.Any()) return ComparisonNote(id) ?? "Use F near an earlier Crop Tree to compare its ranked rivals.";
             if (groups.All(pair => pair.Value.Count(r => confirmed.TryGetValue(r, out var m) && m == "PendingFell") >= 2))
                 return "Two rivals are already marked here. Check another crown or leave it there.";
         }

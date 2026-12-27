@@ -801,6 +801,39 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
+    public void NewFollowUpGroupIsForComparisonAndSharedRivalsStillCountForEarlierCrowns()
+    {
+        var bridge = Woodland("s1-follow-up", (Starter, "CropTree"));
+        bridge.Data["fence"]["source"]["ecologicalYear"] = 4;
+        bridge.Data["stand"]["year"] = 4;
+        bridge.Ranking["P"] = new JArray(
+            new JObject { ["treeId"] = "p1", ["rank"] = 1 },
+            new JObject { ["treeId"] = Rival, ["rank"] = 2 });
+        Run(bridge, async walk =>
+        {
+            await walk.Mark("P", "CropTree");
+            walk.Stand.InspectAimed("P");
+            var state = walk.Frame();
+            Assert.That(state.InspectNote, Is.EqualTo(RackSession.NewCropNote));
+            Assert.That(state.Guide.How, Does.Contain("earlier Crop Trees only"));
+            walk.Stand.ClickedCrop("P");
+            var card = walk.Frame().Competitors;
+            Assert.That(card.Lead, Is.EqualTo(RackSession.NewCropNote));
+            Assert.That(card.Rows.Count, Is.EqualTo(2));
+            Assert.That(card.Rows.Any(row => row.Open), Is.False);
+            Assert.That(walk.Session.MarkHint("p1", "PendingFell"), Is.EqualTo(RackSession.NewRivalNote));
+            state = await walk.Mark("p1", "PendingFell");
+            Assert.That(state.Notice, Is.EqualTo(RackSession.NewRivalNote));
+            Assert.That(bridge.MarkOf("p1"), Is.Empty);
+            walk.Stand.ClickedCrop(Starter);
+            Assert.That(walk.Frame().Competitors.Rows.Single(row => row.Id == Rival).Open, Is.True);
+            Assert.That(walk.Session.ComparisonNote(Rival), Is.Null);
+            await walk.Mark(Rival, "PendingFell");
+            Assert.That(bridge.MarkOf(Rival), Is.EqualTo("PendingFell"));
+        }, "");
+    }
+
+    [Test]
     public void FollowUpKeepsEarlierChoicesAndOnlyOneCurrentSuggestionAcrossVisits()
     {
         var bridge = Woodland("s1-follow-up", (Starter, "CropTree"), (Kept, "HabitatTree"));

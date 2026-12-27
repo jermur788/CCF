@@ -55,7 +55,7 @@ internal static class RackCompetitors
 
     // ranked: null while no list has arrived for this Crop Tree.
     internal static CompetitorCard Build(string cropId, CompetitorTree crop, IReadOnlyList<RackRank> ranked,
-        Func<string, CompetitorTree?> find, bool canMark)
+        Func<string, CompetitorTree?> find, bool canMark, bool comparisonOnly = false)
     {
         string title = "Competitors of " + crop.Name;
         if (!crop.Living)
@@ -67,9 +67,9 @@ internal static class RackCompetitors
         if (ranked.Count == 0)
             return new CompetitorCard(cropId, title, "The Woodland Map ranks no competitors for this tree, so its crown already has room.",
                 CompetitorList.None, Array.Empty<CompetitorRow>());
-        var rows = ranked.Select(r => Row(r, find(r.Id), canMark)).ToList();
+        var rows = ranked.Select(r => Row(r, find(r.Id), canMark && !comparisonOnly)).ToList();
         string count = rows.Count == 1 ? "One tree crowds" : rows.Count + " trees crowd";
-        string lead = count + " its crown. Number 1 is the strongest competitor. The same numbers stand over the trees around you.";
+        string lead = comparisonOnly ? RackSession.NewCropNote : count + " its crown. Number 1 is the strongest competitor. The same numbers stand over the trees around you.";
         return new CompetitorCard(cropId, title, lead, CompetitorList.Ranked, rows);
     }
 

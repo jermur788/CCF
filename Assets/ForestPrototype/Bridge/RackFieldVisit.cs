@@ -96,12 +96,12 @@ internal sealed class RackFieldVisit
                 if (!checkedCrown && (close || !stump.HasValue || usedTablet) && retained.HasValue)
                     Aim(retained.Value.Point, RackCoach.Short(RackStand.Name(1, retained.Value.Id)));
                 if (checkedCrown) Aim(null, null);
-                string gap = addedCrop ? "You’ve added one Crop Tree." : candidate ?
+                string gap = addedCrop ? "The new tree’s list is for comparison." : candidate ?
                     "In a gap you may keep one amber suggestion with C and left-click." : "No new Crop Tree is needed.";
                 return Card(RackStep.FollowUp, $"Year {year} · Check the crowns",
                     (stump.HasValue && !checkedCrown ? "Look from the old stump to a blue mark. " : "") +
                     "Leave free crowns alone. Choose one or two rivals only where needed.",
-                    "T shows earlier marks. Use F nearby, E to inspect and X then left-click for a rival. " + gap + " Return when ready.",
+                    "T shows earlier marks. Use F and E nearby. X and left-click mark rivals for earlier Crop Trees only. " + gap + " Return when ready.",
                     "Branches may have grown into the space. Click a Crop Tree to follow its rivals while you look up. A walk without changes is fine.");
             case RackVisit.Gap:
                 if (!compared && close && lookY < -.35f && shade != null)

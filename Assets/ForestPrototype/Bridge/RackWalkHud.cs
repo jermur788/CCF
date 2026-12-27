@@ -443,6 +443,8 @@ internal sealed class RackWalkHud : IRackHudView
     internal static string InspectKeys(in RackHudState s)
     {
         if (!s.Marking) return null;
+        if (s.Step == RackStep.FollowUp && s.InspectNote != null)
+            return s.Inspection?.Mark == "CropTree" ? "Left-click  Compare   ·   Right-click  Clear new mark" : null;
         if (s.Badge == "Crop Tree") return s.Step == RackStep.FollowUp ? "Left-click  Compare its competitors" : "Left-click  Its competitors   ·   Right-click  Clear";
         string wanted = s.Replicate ? null : RackCoach.Kind(s.Step, null);
         string can = wanted switch {

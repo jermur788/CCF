@@ -136,6 +136,11 @@ internal sealed class RackStand
         session.Notice += text => notices.Post(text, NoticeLevel.Error);
         session.Hint += text =>
         {
+            if (text == RackSession.NewRivalNote)
+            {
+                notices.Post(text, NoticeLevel.Error);
+                return;
+            }
             int marks = markChanges;
             bool sending = session.Sending;
             Notify(text, () => marks == markChanges && sending == session.Sending);
@@ -654,7 +659,8 @@ internal sealed class RackStand
         if (session.Teaching) lesson.Confirm(id, actual);
         string before = spray;
         spray = RackGestures.AfterConfirm(spray, actual, session.UndoConfirmed, session.AutoFell);
-        notices.Post(actual == "" ? "Mark cleared." : Label(actual) + " recorded in the draft." +
+        notices.Post(session.NewCrop(id) ? RackSession.NewCropNote :
+            actual == "" ? "Mark cleared." : Label(actual) + " recorded in the draft." +
             (spray != before ? " The orange can is ready if a rival needs removing." : ""));
     }
 
@@ -811,7 +817,7 @@ internal sealed class RackStand
         if (cardFor.Equals(now)) return;
         cardFor = now;
         card = listed == null ? null : RackCompetitors.Build(listed, Competitor(listed).Value,
-            session.Ranks.TryGetValue(listed, out var ranked) ? ranked : null, Competitor, session.CanMark);
+            session.Ranks.TryGetValue(listed, out var ranked) ? ranked : null, Competitor, session.CanMark, session.NewCrop(listed));
     }
 
     (Stem Tree, object Ranks, int Marks) inspectionFor;
@@ -827,7 +833,7 @@ internal sealed class RackStand
         CompetitorCard list = null;
         if (t.living && !t.buffer && t.mark == "CropTree")
             list = RackCompetitors.Build(t.id, Competitor(t.id).Value,
-                session.Ranks.TryGetValue(t.id, out var ranked) ? ranked : null, Competitor, session.CanMark);
+                session.Ranks.TryGetValue(t.id, out var ranked) ? ranked : null, Competitor, session.CanMark, session.NewCrop(t.id));
         sheet = new RackInspection(t.name, t.species, t.mark, t.living, t.dbh, t.height, t.defect, t.quality, t.vigour, list);
         if (list == null) return sheet;
         foreach (var row in list.Rows)
@@ -1073,7 +1079,7 @@ internal sealed class RackStand
             card, badges, TracksHalf(session) || session.FollowUp ? suggested : null,
             lens,
             Cue(firstReport?.Spotlight, display.Raised || release.Listed != null),
-            inspection == null || firstReport == null ? null : RackCoach.InspectNote(firstReport, inspection.id, inspection.defect, inspection.quality, inspection.vigour),
+            inspection == null ? null : firstReport == null ? session.ComparisonNote(inspection.id) : RackCoach.InspectNote(firstReport, inspection.id, inspection.defect, inspection.quality, inspection.vigour),
             Previewing));
     }
 }
