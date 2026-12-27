@@ -35,13 +35,13 @@ public sealed class RackWalkPlayTests
     {
         var focus = Make("RackLensFocus");
         var at = new Vector2(0, 4.8f);
-        foreach (var position in new[] { Vector2.zero, Vector2.right * 2, Vector2.right * 6 })
+        foreach (var position in new[] { Vector2.zero, Vector2.right * 15, Vector2.right * 20 })
         {
             Call(focus, "Begin", true, position, position == Vector2.zero ? Vector2.up : Vector2.down);
             Call(focus, "Consider", "painted", at, true, position == Vector2.zero);
             Call(focus, "End");
             yield return null;
-            Assert.That(Get(focus, "Crop"), Is.EqualTo(position.x < 6 ? "painted" : null));
+            Assert.That(Get(focus, "Crop"), Is.EqualTo(position.x < 20 ? "painted" : null));
         }
     }
 

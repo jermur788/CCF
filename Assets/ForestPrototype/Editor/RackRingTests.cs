@@ -168,7 +168,7 @@ public sealed class RackRingTests
             Assert.That(ExpressionEvaluator.Evaluate(sum, out float half), Is.True, sum);
             Assert.That(2 * half, Is.EqualTo(least * lines / 720).Within(.01f), $"pixels at {lines} lines");
         }
-        Assert.That(text, Does.Contain("side * input.along.w * (drawn + .5)").And.Contain("o.across = float2(input.along.w * (drawn + .5), drawn)"),
+        Assert.That(text, Does.Contain("o.position = edge").And.Contain("drawn - own + .5").And.Contain("o.across = float2(input.along.w * (drawn + .5), drawn)"),
             "both the shape and its soft edge use the widened line");
         Assert.That(text, Does.Contain("ZWrite Off").And.Contain("ZTest LEqual"), "trunks and plants still stand in front of it");
         Assert.That(text, Does.Not.Contain("_Time"), "nothing in it moves by itself");

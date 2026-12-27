@@ -32,6 +32,7 @@ internal sealed class RingMesh
 {
     public readonly List<Vector3> Points = new();     // On the middle of the line, on the floor.
     public readonly List<Vector3> Ups = new();        // Straight out of the hill there. Up on flat ground.
+    public readonly List<Vector3> Edges = new();      // Actual floor point under each edge, including the small relief.
     public readonly List<Vector4> Along = new();      // The way the line runs, and which side of it the point is for (-1 or 1).
     public readonly List<Vector4> Patterns = new();   // Place in the dash pattern, drawn share of a dash, half the line's width, metres to its partner line, 0 for none or -1 for the independent cues.
     public readonly List<Color> Colours = new();
@@ -41,6 +42,7 @@ internal sealed class RingMesh
     {
         Points.Clear();
         Ups.Clear();
+        Edges.Clear();
         Along.Clear();
         Patterns.Clear();
         Colours.Clear();
@@ -54,6 +56,7 @@ internal sealed class RingMesh
         mesh.SetNormals(Ups);
         mesh.SetUVs(0, Along);
         mesh.SetUVs(1, Patterns);
+        mesh.SetUVs(2, Edges);
         mesh.SetColors(Colours);
         mesh.SetTriangles(Triangles, 0);
         mesh.RecalculateBounds();
@@ -88,7 +91,7 @@ internal static class RackRings
     };
 
     // The width of every line and of the dots, in metres, for any size of tree. Lift keeps them clear of the litter.
-    public const float Line = .035f, Dot = .07f, DotLong = .14f, Lift = .06f;
+    public const float Line = .035f, Dot = .07f, DotLong = .14f, Lift = .014f;
 
     public static RingShape Shape(RingKind kind) => kind switch {
         RingKind.Crop => new RingShape(0, 1),
@@ -104,7 +107,7 @@ internal static class RackRings
     public const float Apart = .18f;
     // From one dot to the next, and the longest straight piece of a ring. The floor is drawn as triangles about 33 cm across, so pieces must be shorter than that
     // or a big ring would cut through a rise.
-    const float DotStep = .42f, LongestPiece = .16f;
+    const float DotStep = .42f, LongestPiece = .055f;
 
     // The ring round a tree follows its own crown: the crown radius the bridge sends, seen from
     // above. A standing dead tree has no crown and arrives with 0: its ring then falls back to
@@ -152,8 +155,12 @@ internal static class RackRings
         {
             var next = At(i + 1);
             var along = (next.point - before.point).normalized;
-            foreach (int side in new[] { -1, 1 })
+            var across = Vector3.Cross(here.up, along).normalized;
+            for (int side = -1; side <= 1; side += 2)
             {
+                var edge = here.point + across * (side * width / 2);
+                edge.y = height(edge.x, edge.z) + Lift;
+                mesh.Edges.Add(edge);
                 mesh.Points.Add(here.point);
                 mesh.Ups.Add(here.up);
                 mesh.Along.Add(new Vector4(along.x, along.y, along.z, side));

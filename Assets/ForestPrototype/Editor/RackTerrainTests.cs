@@ -509,14 +509,13 @@ public sealed class RackTerrainTests
                 var p = rings.Points[i];
                 var up = rings.Ups[i];
                 Assert.That(Vector3.Dot(up, hills.Up(p.x, p.z)), Is.GreaterThan(.85f), "the line lies with the hill");
-                // Lifted straight out of the slope by 6 cm, over bumps of a few centimetres.
+                // The centre follows the slope. Both edges sample the actual drawn surface.
                 var ground = p - up * RackRings.Lift;
                 Assert.That(ground.y, Is.EqualTo(relief.Height(ground.x, ground.z)).Within(.002f), "on the drawn floor");
                 Assert.That(new Vector2(ground.x - centre.x, ground.z - centre.z).magnitude, Is.EqualTo(kind == RingKind.Habitat ? 1.89f : 1.8f).Within(.1f), "the map's own size");
                 // Neither edge of the line cuts into the hill, up, down or across it.
-                var across = Vector3.Cross(up, rings.Along[i]).normalized * RackRings.Line / 2;
-                foreach (var edge in new[] { p + across, p - across })
-                    Assert.That(edge.y - relief.Height(edge.x, edge.z), Is.InRange(.005f, .2f), $"{kind} at {edge}");
+                var edge = rings.Edges[i];
+                Assert.That(edge.y - relief.Height(edge.x, edge.z), Is.InRange(.005f, .02f), $"{kind} at {edge}");
             }
         }
     }

@@ -9,7 +9,7 @@ Shader "CCF/Rack Ring"
     Properties
     {
         _Visibility ("Visibility", Range(0, 1)) = 1
-        _LeastPixels ("Thinnest line, in pixels of a 720-line picture", Float) = 1.5
+        _LeastPixels ("Thinnest line, in pixels of a 720-line picture", Float) = 2
     }
     SubShader
     {
@@ -32,6 +32,7 @@ Shader "CCF/Rack Ring"
                 float3 up : NORMAL;             // Straight out of the hill the line lies on. Up on flat ground.
                 float4 along : TEXCOORD0;       // xyz: the way the line runs. w: which side of it this point is for, -1 or 1.
                 float4 pattern : TEXCOORD1;     // x: place in the dash pattern. y: drawn share of each dash. z: half the line's
+                float3 edge : TEXCOORD2;
                 half4 colour : COLOR;           //    width. w: partner distance, 0 for none or -1 for the white cue.
             };
 
@@ -48,24 +49,23 @@ Shader "CCF/Rack Ring"
             Varyings Vert(Attributes input)
             {
                 float4 middle = TransformWorldToHClip(input.position);
-                float2 here = Pixels(middle);
-                float3 outward = normalize(cross(input.up, input.along.xyz));
-
-                // The line's direction on screen, and how many pixels one metre across it covers there.
-                float2 run = Pixels(TransformWorldToHClip(input.position + input.along.xyz * .05)) - here;
+                float4 edge = TransformWorldToHClip(input.edge);
+                // Project the tangent analytically. A finite probe can cross the eye plane
+                // while walking through the ring and send its width across the screen.
+                float4 tangent = mul(UNITY_MATRIX_VP, float4(input.along.xyz, 0));
+                float2 run = (tangent.xy * middle.w - middle.xy * tangent.w) * _ScreenParams.xy;
                 float2 side = normalize(float2(-run.y, run.x) + float2(0, 1e-6));
-                float perMetre = abs(dot(Pixels(TransformWorldToHClip(input.position + outward * .05)) - here, side)) / .05;
-
-                float own = input.pattern.z * perMetre;
+                float2 span = Pixels(edge) - Pixels(middle);
+                float own = abs(dot(span, side));
+                float perMetre = own / input.pattern.z;
                 float drawn = max(own, .5 * _LeastPixels * _ScreenParams.y / 720);
-                float2 offset = side * input.along.w * (drawn + .5);
-                // Put the added width above the line, not below: seen this flat, the floor below it is nearer
-                // the eye and would cut it. The line keeps its own depth, so trunks still stand in front.
+                // Start at the edge's own position AND depth. Only extend for the
+                // antialiased fringe and the distant minimum, away from the floor.
+                float2 offset = side * sign(dot(span, side)) * (drawn - own + .5);
                 offset.y += (drawn - own) * abs(side.y) * sign(UNITY_MATRIX_P._m11);
-
                 Varyings o;
-                o.position = middle;
-                if (middle.w > .01) o.position.xy += offset / (.5 * _ScreenParams.xy) * middle.w;
+                o.position = edge;
+                if (edge.w > .01) o.position.xy += offset / (.5 * _ScreenParams.xy) * edge.w;
                 o.across = float2(input.along.w * (drawn + .5), drawn);
                 o.pattern = input.pattern.xy;
                 o.colour = input.colour;

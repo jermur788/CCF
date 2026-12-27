@@ -279,7 +279,8 @@ internal sealed class RackStand
     // Rebuild only when the local group, an engine ranking or a mark changes.
     readonly RackLensFocus focus = new();
     (string Crop, string Habitat, bool CropOn, bool HabitatOn, object Ranks, RackCandidates Candidates, int Marks, int Intent)? ringsFor;
-    string selected;
+    string selected, aimedGroup;
+    float aimedSeconds;
     float fade;
     MeshRenderer ringRenderer;
     static readonly int Visibility = Shader.PropertyToID("_Visibility");
@@ -363,17 +364,36 @@ internal sealed class RackStand
             var sight = target;
             if (sight == null && Cursor.lockState == CursorLockMode.Locked)
                 sight = Sighted(RackLensFocus.Reach, out _);
-            // Mere proximity to another painted tree must never start a second comparison.
-            string chosen = selected ?? release.Listed ?? (inspection?.mark == "CropTree" ? inspection.id : sight?.id);
-            if (chosen != null && byId.TryGetValue(chosen, out var crop) && crop.mark == "CropTree" && crop.living && !crop.buffer)
-                focus.Consider(crop.id, At(crop), true, true);
-            if (focus.Crop != null && focus.Crop != chosen && byId.TryGetValue(focus.Crop, out var held))
-                focus.Consider(held.id, At(held), held.mark == "CropTree", false);
+            string aimedCrop = sight?.mark == "CropTree" && !sight.buffer ? sight.id : null;
+            if (aimedCrop != aimedGroup)
+            {
+                aimedGroup = aimedCrop;
+                aimedSeconds = 0;
+            }
+            aimedSeconds += Mathf.Min(.1f, Time.unscaledDeltaTime);
+            // Passing the aim across a second blue trunk must not flash its group.
+            if (focus.Crop != null && aimedSeconds < .18f) aimedCrop = null;
+            string chosen = selected ?? aimedCrop ?? release.Listed;
+            if (chosen == null && focus.Crop == null && inspection?.mark == "CropTree") chosen = inspection.id;
+            // A list is an explicit choice. Keep its numbers and rings together.
+            if (aimedCrop != null && release.Listed != null && release.Listed != aimedCrop)
+            {
+                release.CloseList();
+                UpdateCard();
+            }
+            bool looking = Cursor.lockState == CursorLockMode.Locked;
+            foreach (var t in byId.Values)
+            {
+                if (t.buffer || !t.living || t.mark != "CropTree") continue;
+                if (looking || t.id == chosen || t.id == focus.Crop)
+                    focus.Consider(t.id, At(t), true, t.id == chosen);
+            }
         }
+        else aimedGroup = null;
         selected = null;
         focus.End();
         string habitat = firstReport?.SpotlightMark == "HabitatTree" ? firstReport.Spotlight : null;
-        if (!home || hide || habitat != null && Vector2.Distance(here, At(byId[habitat])) > 6.5f) habitat = null;
+        if (!home || hide) habitat = null;
         bool habitatOn = !hide && wildlife;
         var candidates = session.CandidatesFor(currentRack);
         var now = (focus.Crop, habitat, on, habitatOn, (object)session.Ranks, candidates, markChanges, session.IntentVersion);
@@ -417,6 +437,7 @@ internal sealed class RackStand
                 if (crop) Add(t, RingKind.CropCandidate, 0, 1);
                 if (wildlife) Add(t, RingKind.HabitatCandidate, 0, 1, crop ? RackRings.Apart : 0);
             }
+        if (focus.Crop != null) Add(byId[focus.Crop], RingKind.Crop, 0, 1);
         if (focus.Crop != null && session.Ranks.TryGetValue(focus.Crop, out var ranked))
             foreach (var rival in ranked)
                 if (byId.TryGetValue(rival.Id, out var t) && t.id != habitat && Blocked(t) == null &&

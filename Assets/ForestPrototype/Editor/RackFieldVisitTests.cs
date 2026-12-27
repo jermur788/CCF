@@ -87,7 +87,7 @@ public sealed class RackFieldVisitTests
     {
         var focus = new RackLensFocus();
         focus.Begin(true, Vector2.zero, Vector2.up);
-        focus.Consider("far", Vector2.up * 5.2f, true, true);
+        focus.Consider("far", Vector2.up * 17.2f, true, true);
         focus.Consider("behind", Vector2.down, true, false);
         focus.Consider("gap", Vector2.up * 4, false, false);
         focus.Consider("nearer", Vector2.up * 3, false, false);
@@ -105,17 +105,17 @@ public sealed class RackFieldVisitTests
     {
         var lens = new RackLensFocus();
         lens.Begin(true, Vector2.zero, Vector2.up);
-        lens.Consider("A", Vector2.up * 4.75f, true, false);
+        lens.Consider("A", Vector2.up * 16f, true, false);
         lens.End();
-        Assert.That(lens.Strength(4.75f), Is.EqualTo(.5f).Within(.001f));
-        Assert.That(lens.Strength(5), Is.Zero);
+        Assert.That(lens.Strength(16f), Is.EqualTo(.5f).Within(.001f));
+        Assert.That(lens.Strength(17), Is.Zero);
         lens.Begin(true, Vector2.zero, Vector2.up);
         lens.Consider("A", Vector2.up * 4, true, true);
         lens.End();
-        Assert.That(lens.Strength(4.5f), Is.EqualTo(1));
-        Assert.That(lens.Strength(5.05f), Is.EqualTo(.5f).Within(.001f));
-        Assert.That(lens.Strength(5.5f), Is.InRange(.001f, .05f));
-        Assert.That(lens.Strength(5.6f), Is.Zero);
+        Assert.That(lens.Strength(15), Is.EqualTo(1));
+        Assert.That(lens.Strength(17), Is.EqualTo(.5f).Within(.001f));
+        Assert.That(lens.Strength(18.6f), Is.InRange(.001f, .05f));
+        Assert.That(lens.Strength(19), Is.Zero);
     }
 
     [Test]
@@ -137,5 +137,24 @@ public sealed class RackFieldVisitTests
         Assert.That(Frame(true, "a"), Is.EqualTo("a"));
         Assert.That(Frame(false), Is.Null);
         Assert.That(Frame(true), Is.Null);
+    }
+
+    [Test]
+    public void FocusPrefersNearerTreesButDoesNotShuffleAtTheMidpoint()
+    {
+        var lens = new RackLensFocus();
+        string Frame(float a, float b, bool aimB = false)
+        {
+            lens.Begin(true, Vector2.zero, Vector2.up);
+            lens.Consider("A", Vector2.up * a, true, false);
+            lens.Consider("B", Vector2.up * b, true, aimB);
+            lens.End();
+            return lens.Crop;
+        }
+        Assert.That(Frame(7, 9), Is.EqualTo("A"));
+        Assert.That(Frame(8.1f, 7.9f), Is.EqualTo("A"));
+        Assert.That(Frame(10, 6), Is.EqualTo("B"));
+        Assert.That(Frame(4, 13, true), Is.EqualTo("B"));
+        Assert.That(Frame(4, 13), Is.EqualTo("A"));
     }
 }

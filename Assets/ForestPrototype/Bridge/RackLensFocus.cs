@@ -4,11 +4,12 @@ using UnityEngine;
 // the group while the walker looks up or circles it, until they move away.
 internal sealed class RackLensFocus
 {
-    internal const float Reach = 5, Release = 5.6f;
+    internal const float Reach = 17, Release = 19;
     string held, best, dismissed;
     bool stillFacingDismissed;
     bool enabled, stillNear;
-    float bestScore;
+    float bestScore, heldDistance;
+    bool direct;
     Vector2 here, forward;
 
     public string Crop { get; private set; }
@@ -27,6 +28,7 @@ internal sealed class RackLensFocus
         here = position;
         forward = heading.normalized;
         best = null;
+        direct = false;
         stillNear = false;
         bestScore = float.MaxValue;
         stillFacingDismissed = false;
@@ -38,12 +40,17 @@ internal sealed class RackLensFocus
         if (!enabled || !marked) return;
         var delta = at - here;
         float metres = delta.magnitude;
-        if (id == held && metres <= Release) stillNear = true;
+        if (id == held && metres <= Release)
+        {
+            stillNear = true;
+            heldDistance = metres;
+        }
         if (metres > Reach) return;
         if (aimed)
         {
             dismissed = null;
             held = id;
+            direct = true;
             stillNear = true;
             return;
         }
@@ -54,7 +61,8 @@ internal sealed class RackLensFocus
             stillFacingDismissed = true;
             return;
         }
-        float score = metres + (1 - facing) * 12;
+        // Keep the current group at ties and while crossing the mid-point.
+        float score = metres + (1 - facing) * 12 - (id == Crop ? .8f : 0);
         if (score < bestScore) (best, bestScore) = (id, score);
     }
 
@@ -62,13 +70,13 @@ internal sealed class RackLensFocus
     public float Strength(float metres)
     {
         float limit = held == null ? Reach : Release;
-        return Mathf.SmoothStep(1, 0, Mathf.InverseLerp(4.5f, limit, metres));
+        return Mathf.SmoothStep(1, 0, Mathf.InverseLerp(15f, limit, metres));
     }
 
     public void End()
     {
         if (!stillFacingDismissed) dismissed = null;
-        if (!stillNear) held = null;
+        if (!stillNear || !direct && best != held && bestScore + 1 < heldDistance) held = null;
         Crop = held ?? best;
     }
 }
