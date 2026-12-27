@@ -1,36 +1,55 @@
 #!/usr/bin/env node
-// Sitka display forms: proof that nothing outside the forms changed. Runs the (unmodified, read-only) view25d tidy behaviour
-// fingerprint against this lab with the SITKAFORMS pack failed, so living Sitka falls back to Pass 7, and compares the printed
-// digests with the ones the same fingerprint prints on the base commit cfbb8279. The only difference allowed is the three new
-// diagnostics keys (trees.sitka.displayForms / sitka displayForms, displaySample, formsState) and the new 'sitkaforms' pack entry,
-// which are stripped from an in-memory copy of the fingerprint before it runs. Equal digests mean every scene object (oak, beech,
-// pine, birch, alder, snags, stumps, marks, halos, Extend preview, ground, lines), every instance matrix / colour byte, every
-// material and the asset diagnostics are identical to base.
-// Usage (from Tools/MultiRackSitkaP1Lab): NODE_OPTIONS=--no-warnings node tests/view25d-sitka-variations/test-fallback-fingerprint.mjs
+// Living display forms: proof that nothing outside the forms changed. Runs the (unmodified, read-only) view25d tidy behaviour
+// fingerprint against this lab with the Sitka, oak and beech form packs failed, so the living trees fall back to Pass 7 and Pass 5.
+// The scene is hashed in two parts, by an in-memory change to the fingerprint:
+//   stand   every tree, pick proxy, snag, stump, shadow, ground, border and path object with every instance matrix, colour byte and
+//           material, and the build's counts and diagnostics. These digests were made by this test on cfbb8279, the commit before
+//           the display forms, and must never change with the forms.
+//   marks   the management rings, ruler, brackets and Extend preview and their diagnostics. They were redesigned on purpose after
+//           cfbb8279, so they are pinned as drawn on 946e48d0f. A comparison of the two commits object by object showed only:
+//           the thin rings on the engine crown radius, without the old Crop halo (218fdadfc); the brighter Habitat ring (9a3b8cf9f);
+//           candidate rings at 0.58 and unselected Crop rings at 0.98 (590909aa8); the marks after the paths, so that they can be
+//           updated in place (7f09fad70); and the counts of the extraction rack and snag overlays (0dfed05b4, d829789fd).
+// The only other difference allowed is the three Sitka form diagnostics keys (displayForms, displaySample, formsState) and the
+// 'sitkaforms' pack entry, which are left out. Equal digests mean the parts are identical.
+// Usage (from Tools/MultiRackSitkaP1Lab): NODE_OPTIONS=--no-warnings node tests/view25d-sitka-variations/test-fallback-fingerprint.mjs [<lab root>]
+// (default lab root: the one this file lives in; the lab of a cfbb8279 checkout passes the stand and asset checks.)
+import '../shared/fallback-tree-forms.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { failPack } from '../shared/woodland-packs.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const lab = resolve(here, '../..');
-// Printed by tests/view25d-tidy/fingerprint-stand-scene.mjs on cfbb8279 (base of this branch).
+const lab = resolve(process.argv[2] || join(here, '../..'));
 const BASE = {
-  preview: '873108aac13fcb71332c4ac1bdb980771ef1bbbb74640c5dde5d5ae3fde1f470',
-  plain: '9c4f7c4fdf8ba3542af880e755d400ba9452ff6c4419511f920958e7d8ecd945',
+  previewStand: '8d7069de1745828223fca8e6f8d2e4f8d3980ca7bdaf5d61d2fe18f28c3421de',
+  plainStand: 'baf06567a63851045a8bd3f1551fe5fe1922654290f72961ebf36e4ddb2a4718',
   assets: '3fd35bad5c5e479b82ee1599909ab086e038c20d63c02d374fa085727c72a264',
+};
+const MARKS = {
+  preview: '8e37d77b2a637a6dc3704613c614f051147ba016c338cc2beaa1cdcabd70cbd0',
+  plain: '45d16e310f47bd7c0a198467b8bd10cd50ea82d3aa74d137105a17715f446024',
 };
 const NEW_SITKA_KEYS = ['displayForms', 'displaySample', 'formsState'];
 
-let source = readFileSync(join(lab, 'tests/view25d-tidy/fingerprint-stand-scene.mjs'), 'utf8');
+let source = readFileSync(join(here, '../../tests/view25d-tidy/fingerprint-stand-scene.mjs'), 'utf8');
 const swap = (from, to) => { assert.ok(source.includes(from), 'fingerprint source still has: ' + from); source = source.replace(from, to); };
 swap('sitka: build.sitka,', 'sitka: build.sitka && Object.fromEntries(Object.entries(build.sitka).filter(([k]) => !'
   + JSON.stringify(NEW_SITKA_KEYS) + '.includes(k))),');
 swap('(/Ms$/.test(k) ? undefined : v)', "(/Ms$/.test(k) || k === 'displayForms' || k === 'sitkaforms' ? undefined : v)");
 
-failPack('sitkaforms', 'Pass 7 fallback under test');
+// Hash the stand and the marks apart. Materials are numbered within a part, so an extra ring does not renumber the trees.
+swap('function fingerprint(build) {', `const isMark = (name) => name.startsWith('mg-') || name === 'crop-halo';
+const MARK_COUNTS = /Rings$|Halos$|^(extractionRack.*|snagMarkers|brackets|overheadObjects|billboards)$/;
+function fingerprint(build, marks) {`);
+swap('    objects += 1;', '    if (isMark(o.name) !== marks) return;\n    objects += 1;');
+swap('  h.update(JSON.stringify(safe(diag)));', `  diag.counts = Object.fromEntries(Object.entries(diag.counts).filter(([k]) => MARK_COUNTS.test(k) === marks));
+  diag.meshes = diag.meshes.filter((m) => isMark(m.name) === marks);
+  h.update(JSON.stringify(safe(marks ? { counts: diag.counts, meshes: diag.meshes, management: diag.management } : { ...diag, management: null })));`);
+swap('  results[name] = fingerprint(build);', "  results['marks-' + name] = fingerprint(build, true);\n  results[name] = fingerprint(build, false);");
+
 const dir = mkdtempSync(join(tmpdir(), 'sitka-forms-fingerprint-'));
 const lines = [];
 const log = console.log;
@@ -55,7 +74,9 @@ const check = (name, actual, expected) => {
   passed += 1;
   console.log('PASS ' + name + ' ' + actual.slice(0, 16));
 };
-check('preview scene with Sitka on Pass 7 equals base', digest('FINGERPRINT preview'), BASE.preview);
-check('plain scene with Sitka on Pass 7 equals base', digest('FINGERPRINT plain'), BASE.plain);
+check('preview stand on the fallback trees equals base', digest('FINGERPRINT preview'), BASE.previewStand);
+check('plain stand on the fallback trees equals base', digest('FINGERPRINT plain'), BASE.plainStand);
 check('asset primitives diagnostics equal base', digest('ASSET-DIAGNOSTICS'), BASE.assets);
+check('preview marks and rings equal the approved thin rings', digest('FINGERPRINT marks-preview'), MARKS.preview);
+check('plain marks and rings equal the approved thin rings', digest('FINGERPRINT marks-plain'), MARKS.plain);
 console.log(`SITKA-FORMS-FALLBACK-FINGERPRINT PASS: ${passed} assertions`);
