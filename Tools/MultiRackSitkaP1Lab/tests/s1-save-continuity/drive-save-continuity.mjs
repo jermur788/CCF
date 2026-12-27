@@ -7,7 +7,7 @@
 // fresh private browser context per opened view, as ManagementView uses IsInPrivateModeEnabled) and Unity itself (this
 // driver calls the bridge routes the 3D player calls, and a small script stands in for CCF.exe).
 //
-// Flow: Scenario 1 briefing → opening walk → Woodland Map welcome → Rack 1 map half → Save before the walk → live-marking 3D
+// Flow: Scenario 1 briefing → opening walk → Woodland Map practice → Rack 1 map half → Save before the walk → live-marking 3D
 // walk → return toast → Save → Rack 2 by Extend → Save → reopen the view on the same server (Reload) → Continue → stop the server, start a fresh
 // one on the same data folder (Fresh Session) → Load → Continue → cancelled and expired walk leases → approve and execute →
 // the tutorial advances. Checks Rack 1 and Rack 2 draft marks and the Scenario 1 tutorial progression at every hop, no
@@ -32,7 +32,7 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { chromiumLaunchArgs, defaultChromiumExecutable, DEFAULT_DOTNET, LAB_ROOT } from '../shared/chromium-boot.mjs';
-import { applyOpeningMutant, beginFromBriefing, checkMarksAndContinue, noSidewaysOverflow, passMapWelcome, returnToast,
+import { applyOpeningMutant, beginFromBriefing, noSidewaysOverflow, returnToast,
   throughIntroduction } from '../shared/opening-flow.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -370,7 +370,7 @@ export async function run(output, width = 1280, height = 720) {
         !walkMessages.at(-1).arguments.includes('--observe-only'), 'launcher arguments allow live marking');
       await unity.propose('MA-A-0099', 'CropTree');
       await unity.propose('MA-A-0093', 'PendingFell', 'MA-A-0099');
-      same((await unity.propose('MA-A-0122', 'HabitatTree')).complete, true, 'pocket objective complete');
+      same((await unity.propose('MA-A-0122', 'HabitatTree')).complete, false, 'two practice choices still needed');
       await api('unlock', { leaseId: unity.leaseId });
       await unity.exitPlayer(0);
       await walkFinished(mark, 'Returned');
@@ -378,10 +378,8 @@ export async function run(output, width = 1280, height = 720) {
     await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
     same(await returnToast(page, '3 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.'),
       '3 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.', 'opening walk return toast');
-    await passMapWelcome(page);
-    await step('stand-metrics');
-    check(await checkMarksAndContinue(page, /^Checked the 3 marks that came back from your 3D walk: /), 'Check my marks covers the opening walk');
-    await step('rack1-framework');
+    await step('solo-one');
+    check(!await page.locator('#tutorial-map-welcome-start, [data-tutorial-check-marks]').count(), 'opening marks recognised without a second welcome');
     await page.locator('#view25d-host canvas').waitFor();
     await page.locator('.view25d-veil').waitFor({ state: 'hidden', timeout: 60000 });
     await loadHelpers();
@@ -405,6 +403,12 @@ export async function run(output, width = 1280, height = 720) {
       await click('#add-button');
       await page.waitForFunction(n => window.store.state.view.pending.length === n, total);
       await idle();
+      if (i === 0) await step('solo-two');
+      if (i === 1) {
+        await step('marks-above');
+        check(/R1-99/.test(await page.locator('#learn-step').innerText()), 'real return marks on map');
+        await click('#tutorial-continue');
+      }
     }
     // Four marked Crop Trees do not finish the step by themselves: the player says so (303bed0c1).
     await page.locator('#tutorial-half-done:enabled').waitFor();
@@ -450,17 +454,12 @@ export async function run(output, width = 1280, height = 720) {
         (await page.evaluate(rows => rows.map(([id, kind]) => window.store.treeLabel(id) + ' · ' + kind), added)).sort(),
         'the Work Plan lists exactly those trees and marks, and no Habitat Tree');
     }
-    // S1 reshuffle (2026-12-25): a walk that marked the second half goes straight on to the review.
-    await step('overhead-scan');
-    await click('#tutorial-continue');
-    await step('draft-review');
+    await step('walk-mark');
+    check(await page.locator('#tutorial-half-done').isEnabled(), 'walk opens independent half for review');
     await saveSlot('s1-draft-receipt');
     const afterWalk = await draftOf();
     same([afterWalk.racks[0].crop.length, afterWalk.pending.length], [8, 8], 'walk added 4 Crop Trees and 4 rivals to the draft');
-    check(await page.locator('#tutorial-continue').isDisabled(), 'draft review waits for the Work Plan');
-    await click('#workplan-open');
-    await page.locator('#pane-plan').waitFor();
-    await click('#tutorial-continue');
+    await click('#tutorial-half-done');
     await step('rack2-habitat');
     // The card lets the player choose any tree: go to Rack 2 with E, as it says, and take R2-13 from the Tree Table.
     await page.keyboard.press('e');
@@ -483,8 +482,8 @@ export async function run(output, width = 1280, height = 720) {
     const savedProgress = stageOne(await tutorialProgress());
     same(savedProgress.activeStepId, 'thinning-execute', 'launcher preferences hold the active Scenario 1 step');
     const savedCompleted = [...savedProgress.completedStepIds];
-    for (const id of ['stand-metrics', 'check-marks', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark', 'overhead-scan', 'draft-review',
-      'look-around', 'overhead-view', 'rack2-habitat', 'rack2-thinning'])
+    for (const id of ['crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above', 'rack1-framework', 'walk-mark',
+      'look-around', 'rack2-habitat', 'rack2-thinning'])
       check(savedCompleted.includes(id), 'completed before saving: ' + id);
     const slotsAfterSaves = await slotHashes(data);
     check(Object.keys(slotsAfterSaves).filter(k => /s1-/.test(k)).length >= 3, 'three slot files on disk');
@@ -635,7 +634,19 @@ export async function run(output, width = 1280, height = 720) {
     await page.locator('#execute:enabled').waitFor();
     await click('#execute');
     await step('rack2-walk');
-    await click('#tutorial-continue');
+    await idle();
+    if (await page.evaluate(() => store.state.areaId !== 'MA-B')) await page.keyboard.press('e');
+    await page.waitForFunction(() => store.state.areaId === 'MA-B' && !store.state.busy);
+    mark = host.events.length;
+    await click('#walk-rack');
+    {
+      const unity = await unityWalk(mark);
+      same(unity.snapshot.objective.id, 's1-after-thinning', 'post-work visit is registered for the lesson');
+      check(walkMessages.at(-1).json.observeOnly && !walkMessages.at(-1).json.tutorialStage, 'launcher receives only the observation mode');
+      await api('unlock', { leaseId: unity.leaseId });
+      await unity.exitPlayer(0);
+      await walkFinished(mark, 'Returned');
+    }
     await step('advance1');
     const executed = await view();
     same([executed.source.workRevision, executed.pending.length, executed.approved], [1, 0, null], 'loaded draft approved and executed');

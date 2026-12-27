@@ -21,15 +21,16 @@ const snapshot = (rack1, rack2, sessionId = 'starter') => ({
 });
 const check = { all: [{ id: 'woodlandIsStarter', params: { starter: LESSON.starter } }, cropStep.check.all[1]] };
 
-test('only a new Crop mark within Rack 1 can complete the first Crop Tree step', () => {
+test('a returned Crop Tree counts in Rack 1 only, with new marks distinguished from earlier marks', () => {
   const baseline = captureBaseline(snapshot(['old-crop'], []));
-  assert.equal(evaluateCheck(check, snapshot(['old-crop'], ['rack-2-crop']), baseline), false);
+  assert.equal(evaluateCheck(check, snapshot([], ['rack-2-crop']), baseline), false);
+  assert.equal(evaluateCheck(check, snapshot(['old-crop'], ['rack-2-crop']), baseline), true);
   assert.equal(evaluateCheck(check, snapshot(['new-crop'], []), baseline), true);
-  assert.equal(evaluateCheck(check, snapshot(['new-crop'], [], 'other-session'), baseline), false);
-  assert.equal(evaluateCheck(check, snapshot(['new-crop'], []), { ...baseline, cropTreeIds: [] }), false);
+  assert.equal(newlyMarkedCrop(snapshot(['new-crop'], [], 'other-session').view, baseline, 'first'), null);
+  assert.equal(newlyMarkedCrop(snapshot(['old-crop'], []).view, baseline, 'first'), null);
   assert.deepEqual(newlyMarkedCrop(snapshot(['new-crop'], ['rack-2-crop']).view, baseline, 'first'),
     { areaId: 'first', treeId: 'new-crop' });
-  assert.match(cropStep.prompt, /Rack 1/);
+  assert.match(cropStep.how, /Rack 1/);
 });
 
 test('R and Shift+R can reset the camera and open the Work Plan independently', () => {

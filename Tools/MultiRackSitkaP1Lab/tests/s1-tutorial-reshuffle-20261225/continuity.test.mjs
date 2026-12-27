@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { captureReadings, earlierReading, followUpCropAllowed, migrateCourse, migrateLessonEntry } from '../../src/Ui/multi/tutorial/runner.js';
+import { captureBaseline, CHECKS, workPlanEmpty } from '../../src/Ui/multi/tutorial/checks.js';
+import { RETIRED_LESSON, lessonById, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneRestartPlan } from '../../src/Ui/multi/tutorial/curriculum.js';
+import { freshState, lessonEntry, salvageState } from '../../src/Ui/multi/tutorial/persistence.js';
+import { walkSettings, walkMessage, matchesVisit } from '../../src/Ui/multi/walk.js';
+
+const [first, second, third, fourth] = scenarioOneLessonIds();
+const migrate = source => {
+  const saved = salvageState(JSON.parse(JSON.stringify(source)));
+  migrateCourse(saved);
+  for (const [id, entry] of Object.entries(saved.lessons)) {
+    if (lessonById(id)) migrateLessonEntry(lessonById(id), entry);
+  }
+  return saved;
+};
+
+for (const [stage, old, target] of [
+  [first, 'overhead-view', 'crop'], [first, 'check-marks', 'crop'], [first, 'draft-review', 'walk-mark'],
+  [first, 'walk-mark', 'walk-mark'], [first, 'rack2-thinning', 'rack2-thinning'], [first, 'growthResponse', null],
+  [second, 'compare1', 'review'], [second, 'competitors', 'review'], [second, 'wave2', 'wave2'],
+  [third, 'choose-planting', 'choose-planting'], [third, 'advance-regen', 'advance-regen'],
+  [fourth, 'quiet-review', 'final-history'], [fourth, 'plant-oak', 'cycle-rhythm'],
+  [RETIRED_LESSON, 'advance1', 'final-history'], [RETIRED_LESSON, 'compare-0-50', 'closing'],
+]) test('resume ' + stage + ' / ' + old + ' without throwing away evidence', () => {
+  const saved = freshState();
+  saved.activeLessonId = stage;
+  const entry = lessonEntry(saved, stage);
+  entry.activeStepId = old;
+  entry.baselines[old] = { sessionId: 'original', secondHalfOpen: true };
+  entry.thenSnapshot = { treeId: 'example' };
+  const migrated = migrate(saved);
+  assert.deepEqual(migrate(migrated), migrated);
+  const resumed = migrated.lessons[migrated.activeLessonId];
+  assert.equal(resumed.activeStepId, target);
+  assert.equal(scenarioOneComplete(migrated), false);
+  assert.deepEqual(migrated.lessons[stage].thenSnapshot, entry.thenSnapshot);
+  assert.deepEqual(migrated.lessons[stage].baselines[old === 'compare1' ? 'review' : old], entry.baselines[old]);
+});
+
+test('old Stage 4 is unfinished, old course completion earns replay and unrelated records survive', () => {
+  const saved = freshState();
+  for (const id of [...scenarioOneLessonIds(), 'controls']) lessonEntry(saved, id).completed = true;
+  const partial = migrate(saved);
+  assert.equal(scenarioOnePlan(partial).lessonId, fourth);
+  assert.equal(partial.lessons[fourth].activeStepId, 'final-history');
+  assert.equal(scenarioOneComplete(partial), false);
+  lessonEntry(saved, RETIRED_LESSON).completed = true;
+  const complete = migrate(saved);
+  assert.ok(scenarioOneComplete(complete));
+  assert.equal(scenarioOnePlan(complete).mode, 'replay');
+  assert.deepEqual(scenarioOnePlan(complete), scenarioOneRestartPlan());
+  for (const id of scenarioOnePlan(complete).clearLessonIds) delete complete.lessons[id];
+  assert.deepEqual(Object.keys(complete.lessons), ['controls']);
+  assert.equal(scenarioOnePlan(complete).lessonId, first);
+  assert.equal(scenarioOneComplete(complete), false);
+});
+
+const tree = (treeId, candidate = true) => ({ treeId, isLiving: true, isCropCandidate: candidate, dbhCm: 21, crownRadiusM: 2 });
+const view = () => ({ sessionId: 'same', source: { ecologicalYear: 0, areaIds: ['A', 'B'], workRevision: 3 },
+  areas: [{ areaId: 'A', cropTreeIds: ['a'], trees: [tree('a'), tree('b'), tree('c'), tree('d', false)] },
+    { areaId: 'B', cropTreeIds: ['z'], trees: [tree('z'), tree('other')] }], pending: [], approved: null, events: [] });
+
+test('same woodland, tree, rack and earlier year are required for both measurements', () => {
+  const v = view();
+  const entry = {};
+  assert.equal(captureReadings(entry, v), true);
+  v.areas[0].trees[0].dbhCm = 23;
+  assert.equal(captureReadings(entry, v), false);
+  assert.equal(earlierReading(entry, v, 'A', 'a'), null);
+  v.source.ecologicalYear = 4;
+  assert.deepEqual(earlierReading(entry, v, 'A', 'a'), { year: 0, dbhCm: 21, crownRadiusM: 2 });
+  assert.equal(earlierReading(entry, v, 'B', 'a'), null);
+  assert.equal(earlierReading(entry, v, 'A', 'b'), null);
+  assert.equal(earlierReading(entry, { ...v, sessionId: 'other' }, 'A', 'a'), null);
+  assert.equal(earlierReading({ thenSnapshot: { areaId: 'A', treeId: 'a', identity: { sessionId: 'same' },
+    then: { year: 0, tree: { dbhCm: 21 } } } }, v, 'A', 'a'), null);
+});
+
+test('at most one additional suggested Crop Tree during follow-up, including across reload', () => {
+  const v = view();
+  const baseline = captureBaseline({ view: v });
+  assert.equal(followUpCropAllowed(v, baseline, 'A', 'b'), true);
+  assert.equal(followUpCropAllowed(v, baseline, 'A', 'd'), false);
+  assert.equal(followUpCropAllowed(v, baseline, 'B', 'other'), false);
+  v.areas[0].cropTreeIds = ['b'];
+  assert.equal(followUpCropAllowed(v, JSON.parse(JSON.stringify(baseline)), 'A', 'c'), false);
+  assert.equal(followUpCropAllowed(v, baseline, 'A', 'a'), true);
+  v.areas[0].cropTreeIds = ['a'];
+  assert.equal(followUpCropAllowed(v, baseline, 'A', 'c'), true);
+});
+
+test('an empty plan is distinct from an executed cycle and includes work on both racks', () => {
+  const v = view();
+  const before = captureBaseline({ view: v });
+  assert.equal(workPlanEmpty({ view: v }), true);
+  assert.equal(CHECKS.cycleExecuted({ view: v }, {}, before), false);
+  v.source.workRevision++;
+  assert.equal(CHECKS.cycleExecuted({ view: v }, {}, before), true);
+  for (const [owner, keys] of [['stage4', ['Prunes']], ['ecology', ['Planting', 'Clear']]]) {
+    for (const key of keys) for (const prefix of ['pending', 'approved']) {
+      const snapshot = { view: v, [owner]: { [prefix + key]: [{ areaId: 'B' }] } };
+      assert.equal(workPlanEmpty(snapshot), false);
+      assert.equal(CHECKS.cycleExecuted(snapshot, {}, before), false);
+    }
+  }
+  assert.equal(workPlanEmpty({ view: { ...v, approved: { orders: [] } } }), false);
+  assert.equal(workPlanEmpty({ view: { ...v, pending: [{}] } }), false);
+  assert.equal(workPlanEmpty({ view: v, stage4: { jayWindstorms: { pendingSalvage: [{}] } } }), false);
+});
+
+for (const speciesId of ['sessile-oak', 'beech']) test(speciesId + ' needs the corresponding shelter and resolved work', () => {
+  const v = view();
+  const plant = { areaId: 'A', xm: 4, zm: 17, speciesId, kind: 'Plant' };
+  const shelter = { ...plant, kind: 'Shelter', areaId: 'B' };
+  const ecology = { pendingPlanting: [plant, shelter] };
+  assert.equal(CHECKS.shelteredPlantQueued({ ecology }), false);
+  shelter.areaId = 'A';
+  assert.equal(CHECKS.shelteredPlantQueued({ ecology }), true);
+  ecology.planted = [{ ...plant, juvenileId: 'p', isActive: false }];
+  ecology.shelters = [{ juvenileId: 'p' }];
+  assert.equal(CHECKS.shelteredPlantExecuted({ view: v, ecology }), false);
+  ecology.pendingPlanting = [];
+  assert.equal(CHECKS.shelteredPlantExecuted({ view: v, ecology }), true);
+  ecology.shelters[0].juvenileId = 'other';
+  assert.equal(CHECKS.shelteredPlantExecuted({ view: v, ecology }), false);
+});
+
+for (const [stage, rackIndex, mode] of [['pocket', 0, 'mark'], ['replicate', 0, 'mark'], ['after-thinning', 1, 'observe'],
+  ['follow-up', 0, 'mark'], ['gap', 1, 'observe'], ['closing', 0, 'observe']]) {
+  test(stage + ' accepts only the registered return and never forwards an objective to the launcher', () => {
+    const settings = walkSettings({ contract: 2, liveMarking: true }, 'rack', false, rackIndex, 'walk-mark', stage);
+    assert.equal(settings.mode, mode);
+    const record = { walkId: 'unique', sessionId: 'same', year: 0, rackIndex, stage, mode };
+    const response = { ...settings, state: 'returned', rackIndex, walkId: 'unique', changes: [] };
+    const message = walkMessage('bridge', rackIndex, 'rack', settings, { ...response, state: 'opening' }, stage);
+    assert.equal(message.tutorialStage, ['pocket', 'replicate'].includes(stage) ? stage : undefined);
+    assert.equal(message.observeOnly, mode === 'observe');
+    assert.equal(message.objective, undefined);
+    assert.equal(matchesVisit(record, response, view(), stage), true);
+    for (const changes of [{ state: 'cancelled' }, { state: 'expired' }, { state: 'opening' }, { walkId: 'other' },
+      { walkKind: 'stand' }, { rackIndex: 1 - rackIndex }, { objective: null }, { mode: mode === 'mark' ? 'observe' : 'mark' }]) {
+      assert.equal(matchesVisit(record, { ...response, ...changes }, view(), stage), false);
+    }
+    for (const changes of [{ sessionId: 'other' }, { year: 4 }, { stage: null }]) {
+      assert.equal(matchesVisit({ ...record, ...changes }, response, view(), stage), false);
+    }
+    assert.equal(matchesVisit(null, response, view(), stage), false);
+    assert.equal(matchesVisit(record, response, view(), null), false);
+  });
+}
