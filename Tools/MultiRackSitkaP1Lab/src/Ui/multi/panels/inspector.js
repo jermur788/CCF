@@ -124,7 +124,8 @@ import { renderTreePortrait } from './tree-portrait.js';
     byId('insp-role').textContent = (item.isCrop ? 'Crop Tree' : habitatRole ? 'Habitat Tree' : isReference ? 'Reference tree' : 'Selected tree') +
       ' · ' + areaName(areaId);
     byId('insp-area').textContent = areaName(areaId);
-    byId('insp-id').textContent = treeTitle(tree.treeId);
+    byId('insp-id').textContent = treeLabel(tree.treeId);
+    byId('insp-id').title = treeTitle(tree.treeId);
     const habitat = tree.isLiving && isHabitatTree(areaId, tree.treeId);
     // Scenario 2: a dead stem the engine records as still standing is named a standing snag (the engine's deadwood posture).
     const snag = isScenarioTwoWoodland() && !tree.isLiving && s4Area(areaId)

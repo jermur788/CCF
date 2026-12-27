@@ -3568,6 +3568,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       announce(TUTORIAL_CROP_RACK_NOTICE);
       return;
     }
+    if (!marked && hooks.allowFollowUpCrop?.(areaId, treeId) === false) return;
     if (cropConflictsWithFell(areaId, treeId)) { showCropFellConflict(areaId, treeId); return; }
     // A read started on the old fence (from a rack refresh or the recently closed inspection) must not publish
     // over the command result. The command starts its own reads once it has the result.

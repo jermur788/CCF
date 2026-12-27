@@ -119,10 +119,10 @@ export function initWalk(resumeWoodland, tutorialStage) {
   const life = new AbortController();
   const options = { signal: life.signal };
   let timer, openedAt, current, receiptKey;
-  let unavailableSession = null;
-  hooks.walkUnavailable = () => unavailableSession === state.view?.sessionId;
-  function setFallback(unavailable) {
-    unavailableSession = unavailable ? state.view?.sessionId : null;
+  let fallback = null;
+  hooks.walkUnavailable = stage => Boolean(stage && fallback?.stage === stage && fallback.sessionId === state.view?.sessionId);
+  function setFallback(stage) {
+    fallback = stage ? { sessionId: state.view?.sessionId, stage } : null;
     hooks.renderAll();
   }
   let checking = false;
@@ -287,7 +287,6 @@ export function initWalk(resumeWoodland, tutorialStage) {
       await reread(true);
     } finally {
       if (dialog.open) close();
-      if (result.state !== 'returned') setFallback(true);
       if (state.view !== before && state.view?.sessionId === before?.sessionId) {
         showChanges(result.changes);
         if (record?.walkId === result.walkId && record.sessionId === state.view.sessionId) hooks.restoreWalkView?.(record.camera);
@@ -299,8 +298,8 @@ export function initWalk(resumeWoodland, tutorialStage) {
       }
       if (state.view !== before && !state.lock && matchesVisit(record, result, state.view, expected)) {
         hooks.walkFinished?.(result, expected);
-      } else if (record?.stage) {
-        setFallback(true);
+      } else if (record?.stage && record.sessionId === state.view?.sessionId) {
+        setFallback(record.stage);
         notice(returnToast(result) + ' Try Walk This Rack in 3D again or use the Woodland Map.');
       }
     }
@@ -401,6 +400,7 @@ export function initWalk(resumeWoodland, tutorialStage) {
     if (starting || current) return;
     const walkKind = 'rack';
     const sessionId = state.view?.sessionId;
+    let stage = null;
     const retry = intro ? 'You can start Scenario 1 here.' : 'Please try again.';
     starting = true;
     opening = intro;
@@ -415,10 +415,10 @@ export function initWalk(resumeWoodland, tutorialStage) {
       const reason = unavailable();
       if (reason) { close(); notice(reason); return; }
       const index = intro ? 0 : rackIndex(state.areaId);
-      const stage = intro ? 'pocket' : tutorialStage(index);
+      stage = intro ? 'pocket' : tutorialStage(index);
       if (!attached) {
         if (stage) {
-          setFallback(true);
+          setFallback(stage);
           if (!intro) notice('Continue marking in 2.5D. A 3D walk needs the desktop app (CCFSimulator.exe).');
           return;
         }
@@ -451,7 +451,7 @@ export function initWalk(resumeWoodland, tutorialStage) {
       const settings = walkSettings(capabilities, walkKind, state.view.approved, index, stepId, stage);
       if (stage && !settings.objective) {
         close();
-        setFallback(true);
+        setFallback(stage);
         notice('This walk is unavailable. Try again or use the Woodland Map.');
         return;
       }
@@ -459,21 +459,25 @@ export function initWalk(resumeWoodland, tutorialStage) {
       const message = walkMessage(bridgeUrl, index, walkKind, settings, walk, stage);
       show(walk);
       if (!message || sessionId !== state.view?.sessionId) {
+        remember(null);
+        if (sessionId === state.view?.sessionId) setFallback(stage);
         await stop();
         return;
       }
       remember({ walkId: walk.walkId, mode: walk.mode, stage, rackIndex: index, sessionId,
         year: state.view.source.ecologicalYear, camera: hooks.walkView?.() });
-      setFallback(false);
+      setFallback(null);
       try {
         host.postMessage(message);
       } catch {
+        remember(null);
+        setFallback(stage);
         await stop();
         if (!dialog.open) notice('The desktop app could not open the 3D view. ' + retry);
       }
     } catch {
       close();
-      setFallback(true);
+      setFallback(stage);
       notice('Could not start the walk. ' + (intro ? retry : 'Re-read the woodland and try again.'));
       starting = false;
       await hooks.checkWalk();

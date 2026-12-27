@@ -43,7 +43,7 @@ export const STAGE_4 = Object.freeze({
     read('structure', 'Are the trees becoming more varied in size or species?',
       'Close History. Open More, then Details and Woodland structure. Compare young growth in Regeneration with the crowns across both racks.',
       'Large trees and young growth tell different parts of the story. The 10–12 m guide is for maturity.',
-      { historyTip: 'Compare the early and latest readings in Overview, then open Details and Woodland structure.' }),
+      { historyTip: 'Compare early and recent readings. Close History, then use More and Details to check Woodland structure.' }),
     decision('independent', 'cycle-rhythm'),
     action('cycle-review', { id: 'independentReview' }, 'Let one more cycle pass.',
       'Advance to the next four-year review.', 'Give your decision time to have an effect.', { time: true, decisionId: 'independent' }),
