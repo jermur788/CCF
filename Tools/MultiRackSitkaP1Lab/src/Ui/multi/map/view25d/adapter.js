@@ -404,7 +404,7 @@ export function createView25dRenderer() {
   // MG-04: one reusable hover pill (species-first short label), owned by this renderer and removed with it.
   let hoverEl = null;
   let exampleMarker = null, reservedTint = null, reservedLabel = null;
-  const markCheckPins = new Map(); // treeId -> pin, for the tutorial's "Check my marks" (frame.markCheck)
+  let proposalLabel = null;
   let tagLayer = null;
   let tagFrame = null;
   let hoverPending = null;
@@ -610,8 +610,6 @@ export function createView25dRenderer() {
       cameraUp: { x: m[4], y: m[5], z: m[6] },
       cameraDir: { x: m[8], y: m[9], z: m[10] },
       crownsSeeThrough: crownOpacityReduced,
-      // One label per checked tree. Keep the underlying management rings.
-      checkedTrees: !inspection && lastFrame?.markCheck ? new Set(lastFrame.markCheck.filter(m => m.checked).map(m => m.treeId)) : null,
     });
     lastOverlayMs = performance.now() - t0;
   }
@@ -755,103 +753,27 @@ export function createView25dRenderer() {
     node.style.top = (1 - centre.y) * 50 + '%';
   }
 
-  // Label the crown centre even at distant zooms. Reserve every visible anchor
-  // before laying out text so a close neighbour never disappears under a label.
-  function spreadCheckedLabels(points) {
-    const { w, h } = containerSize();
-    const occupied = points.map(({ x, y }) => ({ l: x - 7, r: x + 7, t: y - 7, b: y + 7 }));
-    const host = containerEl.getBoundingClientRect();
-    let minX = 4, maxX = w - 4;
-    for (const id of ['tutorial-dock', 'side', 'stand-chip', 'view25d-overhead', 'woodland-minimap', 'walk-toast']) {
-      const box = document.getElementById(id)?.getBoundingClientRect();
-      if (!box?.width) continue;
-      if (id === 'tutorial-dock') minX = Math.max(minX, box.right - host.left + 5);
-      if (id === 'side') maxX = Math.min(maxX, box.left - host.left - 5);
-      occupied.push({ l: box.left - host.left, r: box.right - host.left, t: box.top - host.top, b: box.bottom - host.top });
+  // Only the tree currently under inspection in Extend Treatment needs a label.
+  function placeProposalLabel() {
+    const proposal = !inspection && lastFrame?.proposalInspection;
+    const tree = proposal && lastFrame.visibleAreas.find(area => area.areaId === proposal.areaId)
+      ?.items.find(item => item.treeId === proposal.treeId);
+    if (!tree) {
+      proposalLabel?.remove();
+      proposalLabel = null;
+      return;
     }
-    const sizes = points.map(({ pin }) => [pin.firstChild.offsetWidth, pin.firstChild.offsetHeight]);
-    points.forEach(({ pin, x, y }, i) => {
-      const [width, height] = sizes[i];
-      const label = pin.firstChild;
-      // Try short leaders first. Keep text in the clear strip between the two panels.
-      const clampX = l => Math.max(minX, Math.min(maxX - width, l));
-      let left = clampX(x - width / 2), top = Math.max(3, y - height - 12);
-      const positions = [[-width / 2, -height - 12], [-width / 2, 12], [13, -height / 2], [-width - 13, -height / 2]];
-      for (let row = 0; row <= points.length; row++) {
-        const offset = row * (height + 4);
-        for (const dy of [-height - 12 - offset, 12 + offset]) {
-          for (const dx of [13, -width - 13, -width / 2]) positions.push([dx, dy]);
-        }
-      }
-      for (const [dx, dy] of positions) {
-        const l = clampX(x + dx);
-        const t = y + dy;
-        if (t < 3 || t + height > h - 3 || occupied.some(b => l < b.r + 3 && l + width > b.l - 3 && t < b.b + 3 && t + height > b.t - 3)) continue;
-        left = l;
-        top = t;
-        break;
-      }
-      occupied.push({ l: left, r: left + width, t: top, b: top + height });
-      label.style.left = (left - x) + 'px';
-      label.style.top = (top - y) + 'px';
-      const dx = Math.max(left + 6, Math.min(x, left + width - 6)) - x;
-      const dy = Math.max(top, Math.min(y, top + height)) - y;
-      const line = pin.lastChild;
-      line.style.width = Math.hypot(dx, dy) + 'px';
-      line.style.transform = 'rotate(' + Math.atan2(dy, dx) + 'rad)';
-    });
-  }
-
-  // Scenario 1's "Check my marks" (tutorial/runner.js): a labelled pin over each tree it checked, following the crowns through
-  // camera moves like the example pointer above. Display only: outside picking, gone during Stand Inspection and as soon as
-  // the page stops sending frame.markCheck.
-  function placeMarkCheck() {
-    const wanted = !inspection && Array.isArray(lastFrame?.markCheck) ? lastFrame.markCheck : [];
-    const seen = new Set();
-    const points = [];
-    for (const mark of wanted) {
-      const tree = lastFrame.visibleAreas.find(a => a.areaId === mark.areaId)?.items.find(t => t.treeId === mark.treeId);
-      if (!tree) continue;
-      seen.add(mark.treeId);
-      let pin = markCheckPins.get(mark.treeId);
-      if (pin && pin.classList.contains('checked-mark') !== Boolean(mark.checked)) {
-        pin.remove();
-        pin = null;
-      }
-      if (!pin) {
-        pin = document.createElement('span');
-        pin.className = 'mark-check-pin';
-        pin.setAttribute('aria-hidden', 'true');
-        pin.append(document.createElement('span'));
-        if (mark.checked) {
-          pin.classList.add('checked-mark');
-          pin.append(document.createElement('i'));
-        }
-        containerEl.append(pin);
-        markCheckPins.set(mark.treeId, pin);
-      }
-      pin.dataset.mark = mark.mark;
-      pin.dataset.treeId = mark.treeId;
-      if (pin.firstChild.textContent !== mark.label) pin.firstChild.textContent = mark.label;
-      if (!mark.checked) {
-        placePointer(pin, tree); // Extend's single suggested tree
-        continue;
-      }
-      const centre = new Vector3(tree.xM, (tree.elevationM || 0) + tree.heightM + OVERHEAD_CLEARANCE_M, sceneZFromWorldZ(tree.zM)).project(camera);
-      pin.hidden = Math.abs(centre.x) > 1 || Math.abs(centre.y) > 1;
-      if (pin.hidden) continue;
-      const { w, h } = containerSize();
-      const x = (centre.x + 1) * w / 2, y = (1 - centre.y) * h / 2;
-      pin.style.left = x + 'px';
-      pin.style.top = y + 'px';
-      points.push({ pin, x, y });
+    if (!proposalLabel) {
+      proposalLabel = document.createElement('span');
+      proposalLabel.className = 'mark-check-pin';
+      proposalLabel.setAttribute('aria-hidden', 'true');
+      proposalLabel.append(document.createElement('span'));
+      containerEl.append(proposalLabel);
     }
-    if (points.length) spreadCheckedLabels(points);
-    for (const [treeId, pin] of markCheckPins) {
-      if (seen.has(treeId)) continue;
-      pin.remove();
-      markCheckPins.delete(treeId);
-    }
+    proposalLabel.dataset.mark = 'HabitatTree';
+    proposalLabel.dataset.treeId = tree.treeId;
+    if (proposalLabel.firstChild.textContent !== proposal.label) proposalLabel.firstChild.textContent = proposal.label;
+    placePointer(proposalLabel, tree);
   }
 
   // The kit and boundary trees are instanced by model across the entire countryside. Three's default
@@ -911,7 +833,7 @@ export function createView25dRenderer() {
     updateOverlayPlacement();
     placeReservedHalf();
     placeExample();
-    placeMarkCheck();
+    placeProposalLabel();
     placeFieldTags();
     if (inspection && inspection.layer && typeof inspection.layer.renderOffscreen === 'function') {
       inspection.layer.renderOffscreen(renderer, camera);
@@ -1903,7 +1825,7 @@ export function createView25dRenderer() {
     const y = Number.isFinite(cmd.elevationM) ? cmd.elevationM : controls.target.y;
     let x = cmd.xM;
     let z = sceneZFromWorldZ(cmd.zM);
-    // Optional aimAboveM (the tutorial's "Check my marks", whose pins sit on the tree tops): centre on a point that high above
+    // Optional aimAboveM: centre on a point that high above
     // the ground. The aim itself stays on the ground (the pan limits snap it there): it slides down the line of sight instead,
     // so the raised point lands in the middle of the tilted view and nothing jumps on the next pan.
     if (Number.isFinite(cmd.aimAboveM) && cmd.aimAboveM > 0) {
@@ -1915,7 +1837,7 @@ export function createView25dRenderer() {
       }
     }
     centreOnScenePoint(x, y, z);
-    // Optional spanM (the tutorial's "Check my marks"): zoom so a group of trees that far apart fits, with room for their crowns
+    // Optional spanM: zoom so a group of trees that far apart fits, with room for their crowns
     // and labels. Never closer than the default framing would allow nor further out than the whole rack.
     if (Number.isFinite(cmd.spanM) && cmd.spanM >= 0) {
       camera.zoom = Math.min(controls.maxZoom, Math.max(1, baseHalfHeight / (cmd.spanM / 2 + 9)));
@@ -3433,7 +3355,7 @@ export function createView25dRenderer() {
     hoverPick = null;
     hideHover('destroyed');
     exampleMarker = reservedTint = reservedLabel = null;
-    markCheckPins.clear();
+    proposalLabel = null;
     tagLayer = tagFrame = null;
     hoverEl = null; // removed with the host's children below
     const crownBtn = byId('view25d-crown-opacity');

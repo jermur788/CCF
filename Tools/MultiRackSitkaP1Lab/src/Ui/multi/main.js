@@ -1072,8 +1072,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     });
     // Extend Treatment highlights only the proposed habitat tree under inspection.
     const inspecting = extendInspection();
-    const markCheck = inspecting ? [{ ...inspecting, mark: 'HabitatTree', label: treeLabel(inspecting.treeId) + ' · suggested Habitat Tree' }] : null;
-    const frame = markCheck ? Object.freeze({ ...terrainFrame, markCheck }) : terrainFrame;
+    const proposalInspection = inspecting && { ...inspecting, label: treeLabel(inspecting.treeId) + ' · suggested Habitat Tree' };
+    const frame = proposalInspection ? Object.freeze({ ...terrainFrame, proposalInspection }) : terrainFrame;
     // Extend Treatment: while a current preview is open, its proposed trees ride on the frame for the 2.5D view's read-only
     // highlight rings (geometry.js frame.extendPreview). The map contract itself is unchanged; without a preview the frame
     // is exactly the contract's frame. The Work Plan's open "Compare with proposed" shows its proposal with the same rings.
@@ -2674,20 +2674,20 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
 
   // Keyed by the active tutorial step id, observed from the card.
   const NEXT_ACTION_BY_STEP = Object.freeze({
-    'stand-metrics': () => action(byId('stand-chip')),
     // Unified Woodland View: inspecting a tree happens in the Woodland lens; the cue points at the Tree tab.
     trees: () => action(document.querySelector('[data-pane-button="tree"]')),
     crop: () => viaPane('tree', cropControl()),
     competitors: () => viaPane('tree', cropControl() || (inspectedLivingTree() ? byId('competition-content') : null)),
     mark: () => viaPane('tree', treeReleaseControl()),
-    habitat: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle'
-      : state.candidateFilter.crop ? 'cand-crop-toggle' : 'cand-habitat-toggle')),
+    habitat: () => inspectedLivingTree() ? viaPane('tree', byId('habitat-button')) : action(byId('tutorial-find-example')),
     'inspect-gap': inspectGapControl,
     'rack1-framework': draftingWaveControl,
     // The runner lights Walk This Rack in 3D until the second half is open on the map.
     'walk-mark': () => tutorialRack1Half() === 'second' ? draftingWaveControl() : null,
-    // Playtest R3: after the second 3D walk, the Overhead (T) button for one scan of the whole rack.
-    'overhead-scan': () => action(onScreen(byId('view25d-overhead')) ? byId('view25d-overhead') : null),
+    'solo-one': draftingWaveControl,
+    'solo-two': draftingWaveControl,
+    'marks-above': () => action(byId('view25d-overhead')),
+    'review-plant-plan': planControl,
     'rack2-thinning': extendTabControl,
     'thinning-execute': planControl,
     advance1: advanceControl,
@@ -3715,8 +3715,9 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const comp = state.competition;
     if (!treeId || !itemOf(areaId, treeId)?.isCrop || comp?.areaId !== areaId || comp.report?.targetTreeId !== treeId) return [];
     if (currentReport() !== comp.report || state.inspectorCollapsed || byId('side').dataset.pane !== 'tree') return [];
+    const ticks = byId('competition-content').querySelectorAll('input[data-draft]');
     return (comp.report.topFive ?? []).slice(0, 5).map((rival, index) => {
-      const tick = byId('competition-content').querySelectorAll('input[data-draft]')[index];
+      const tick = ticks[index];
       return tick?.dataset.draft === rival.treeId && !tick.disabled && tick.getClientRects().length ? rival : null;
     });
   }
@@ -4114,7 +4115,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       return;
     }
     // Keep ordinary keyboard navigation in controls, including overlay switches and rival ticks.
-    if (event.key === 'Tab' && event.target.closest?.('button, a, input, select, textarea, summary, [contenteditable], [role="button"]')) return;
+    if ((event.key === 'Tab' || event.key === ' ') &&
+        event.target.closest?.('button, a, input, select, textarea, summary, [contenteditable], [role="button"]')) return;
     // A range owns its navigation keys. Letters and the other page shortcuts still work.
     if (event.target.closest?.('#branch-controls')) {
       if (event.key === 'Tab') {
@@ -4130,10 +4132,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     // Tab / Shift+Tab cycle candidates or marked Crop Trees, but only while the map itself holds focus (after a click on it).
     // The key stays the browser's (no preventDefault) when focus is on the page body, in a control, form or dialog, or when
     // there is nothing to cycle.
-    // Every reason to do nothing (busy, empty list, focus elsewhere) is checked before preventDefault, so a Tab the map
-    // would ignore is never swallowed. Stage 1 playtest polish: while a candidate switch is on, a Tab from the page itself,
-    // the Overlays button or the open Overlays card always steps the candidates instead (candidateTabOwnsFocus), so focus
-    // never walks through the card's controls.
+    // Controls retain native Tab above. The map can move between candidates or marked trees.
     if (key === 'Tab') {
       if (candidateTabOwnsFocus(event)) {
         onCandidateTab(event);
@@ -4147,8 +4146,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
         });
         return;
       }
-      // Wave 4 strict guard: anywhere else in the workspace (a tutorial card button, a side-panel control, the page) Tab
-      // still steps the trees and focus goes back to the map, so it never walks through the card or the panel.
+      // Keep navigation on the map when the page itself has focus.
       if (!mapWorkspaceOwnsTab(env)) return;
       onWorkspaceTab(event);
       return;
@@ -4198,7 +4196,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       if (state.busy || state.lock || state.batch || state.queueRunning) return;
       const draft = draftOf(state.areaId);
       const displayed = activeCropCompetitors();
-      if (!draft.length || !draft.every(id => displayed.some(rival => rival?.treeId === id))) return;
+      const ticks = byId('competition-content').querySelectorAll('input[data-draft]');
+      if (!draft.length || !draft.every(id => displayed.some((rival, index) => rival?.treeId === id && ticks[index]?.checked))) return;
       event.preventDefault();
       spaceQueuedCompetitors = true;
       onAdd(null, { keepFocus: true });

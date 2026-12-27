@@ -264,9 +264,8 @@ export function firstCandidatePick(input) {
 }
 
 // Which list Tab cycles through. The choice is strict and exclusive, so one key press never mixes two kinds of tree:
-//   - Show Crop Candidates on: Crop candidates only, even when Habitat candidates are also shown. Crop wins because choosing
-//     Crop Trees is the stand's main decision and the Crop halo is the one the player turned on for that review; Habitat
-//     candidates stay visible and reachable from the on-screen stepper.
+//   - Show Crop Candidates on: cycle unmarked suggestions unless a retained tree is selected.
+//     If the list runs out, rackTabCycle falls back to living marked Crop Trees in the same rack.
 //   - otherwise Show Habitat Candidates on: Habitat candidates.
 //   - otherwise marked Crop Trees (the Cycles 2-5 review of trees already chosen).
 // The adapter waits for a successful read before rackTabCycle checks for exhaustion.

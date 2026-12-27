@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { captureReadings, earlierReading, followUpCropAllowed, migrateCourse, migrateLessonEntry } from '../../src/Ui/multi/tutorial/runner.js';
+import { captureReadings, earlierReading, extensionGapHint, followUpCropAllowed, migrateCourse, migrateLessonEntry } from '../../src/Ui/multi/tutorial/runner.js';
 import { captureBaseline, CHECKS, workPlanEmpty } from '../../src/Ui/multi/tutorial/checks.js';
 import { RETIRED_LESSON, lessonById, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneRestartPlan } from '../../src/Ui/multi/tutorial/curriculum.js';
 import { freshState, lessonEntry, salvageState } from '../../src/Ui/multi/tutorial/persistence.js';
@@ -83,8 +83,12 @@ test('at most one additional suggested Crop Tree during follow-up, including acr
   const baseline = captureBaseline({ view: v });
   assert.equal(followUpCropAllowed(v, baseline, 'A', 'b'), true);
   assert.equal(followUpCropAllowed(v, baseline, 'A', 'd'), false);
-  assert.equal(followUpCropAllowed(v, baseline, 'B', 'other'), false);
+  const preview = ids => ({ targets: [{ rackId: 'B', cropTreeIds: ids }] });
+  assert.equal(extensionGapHint(v, baseline, preview(['other'])), '');
+  assert.equal(extensionGapHint(v, baseline, preview([])), '');
+  assert.match(extensionGapHint(v, baseline, preview(['other', 'more'])), /review Rack 2 by hand/);
   v.areas[0].cropTreeIds = ['b'];
+  assert.match(extensionGapHint(v, baseline, preview(['other'])), /review Rack 2 by hand/);
   assert.equal(followUpCropAllowed(v, JSON.parse(JSON.stringify(baseline)), 'A', 'c'), false);
   assert.equal(followUpCropAllowed(v, baseline, 'A', 'a'), true);
   v.areas[0].cropTreeIds = ['a'];

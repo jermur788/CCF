@@ -26,15 +26,15 @@ test('replication asks for no number of Crop Trees: the player ends the half, an
   assert.equal(card.kind, 'action');
   assert.deepEqual(card.check.all.map(part => part.id), ['woodlandIsStarter']);
   assert.equal(card.confirmWhenReady, true);
-  assert.match(card.prompt, /Walk Rack 1 in 3D/);
+  assert.match(card.how, /Walk This Rack in 3D/);
   assert.deepEqual(WALK_OBJECTIVE.targets, targets);
-  assert.deepEqual(WALK_OBJECTIVE.completeAt, targets);
-  assert.doesNotMatch(WALK_OBJECTIVE.title, /\d|four/i);
+  assert.equal(WALK_OBJECTIVE.completeAt, undefined);
+  assert.doesNotMatch(WALK_OBJECTIVE.title, /four|at least/i);
   assert.ok(WALK_OBJECTIVE.title.length <= 120, 'the bridge refuses a longer title');
 });
 
 test('pocket and replication use live racks, with no tutorial objective leaked into other racks or free play', () => {
-  assert.deepEqual(POCKET_OBJECTIVE.targets, { CropTree: 1, HabitatTree: 1, PendingFell: 1 });
+  assert.deepEqual(POCKET_OBJECTIVE.targets, { CropTree: 3, HabitatTree: 1, PendingFell: 1 });
   assert.deepEqual(POCKET_OBJECTIVE.completeAt, POCKET_OBJECTIVE.targets);
   for (const [stage, objective] of [['pocket', POCKET_OBJECTIVE], ['replicate', WALK_OBJECTIVE]]) {
     const settings = walkSettings(live, 'rack', null, 0, practice.id, stage);
@@ -81,13 +81,11 @@ test('return toast reports net staged marks separately from removals and never p
 test('Overhead fallback keeps the same check, with no walk requirement or 3D-only review instructions', () => {
   const { view } = frame();
   const fallback = walkCard(practice, view);
-  assert.match(fallback.prompt, /2\.5D/);
+  assert.match(fallback.prompt, /Woodland Map/);
   assert.equal(fallback.check, practice.check);
-  assert.equal(fallback.showMe.pane, 'tree');
+  assert.match(fallback.how, /Show Crop Candidates/);
   assert.equal(fallback.kind, 'action');
-  // Track B 2026-12-23 (owner): the Habitat Tree is named by its role, not its raw tree ID.
-  assert.match(fallback.note, /Keep your Habitat Tree protected/);
-  assert.match(fallback.how, /Overhead/);
+  assert.doesNotMatch(fallback.how, /3D|WASD/);
 });
 
 test('engine-ranked pairs supplement batches through approval and execution, with duplicate and other-rack guards', () => {
@@ -124,7 +122,7 @@ test('legacy progress resumes at an existing beat and preserves later steps', t 
     globalThis.window = { localStorage: { getItem: key => key === STORAGE_KEY ? JSON.stringify(progress) : null } };
     const loaded = lessonEntry(load(), LESSON.lessonId);
     migrateLessonEntry(LESSON, loaded);
-    assert.equal(loaded.activeStepId, index < 3 ? 'look-around' : id === 'competitors' ? 'mark' : id === 'prune' ? 'thinning-execute' : id);
+    assert.equal(loaded.activeStepId, index < 3 ? 'look-around' : id === 'competitors' ? 'mark' : id === 'prune' ? 'thinning-execute' : id === 'growthResponse' ? null : id);
     assert.equal(loaded.completedStepIds.includes(practice.id), index >= 8);
   }
 });
@@ -163,6 +161,7 @@ test('each half counts its own living Crop Trees and their chosen rivals, and se
   const { view } = snapshot;
   const [rack, other] = view.areas;
   rack.cropTreeIds = [];
+  rack.habitatTreeIds = [];
   rack.trees = [];
   const base = captureBaseline(snapshot, practice.id);
   const half = id => progressFigures('rackHalf', snapshot, base, LESSON.steps.find(s => s.id === id).progress.params);
@@ -203,14 +202,12 @@ test('each half counts its own living Crop Trees and their chosen rivals, and se
   assert.equal(second(), null, 'another woodland session has no figures');
 });
 
-test('an unfinished old walk resumes on the map, completed walks retain later steps', () => {
+test('an active walk resumes with the same second-half evidence', () => {
   const entry = lessonEntry(freshState(), LESSON.lessonId);
   entry.completedStepIds = ['stand-metrics', 'crop', 'mark', 'habitat'];
   entry.activeStepId = 'walk-mark';
+  entry.baselines['walk-mark'] = { sessionId: 'original', secondHalfOpen: true };
   migrateLessonEntry(LESSON, entry);
-  assert.equal(entry.activeStepId, 'rack1-framework');
-  entry.completedStepIds.push('walk-mark');
-  entry.activeStepId = 'draft-review';
-  migrateLessonEntry(LESSON, entry);
-  assert.equal(entry.activeStepId, 'draft-review');
+  assert.equal(entry.activeStepId, 'walk-mark');
+  assert.equal(entry.baselines['walk-mark'].secondHalfOpen, true);
 });

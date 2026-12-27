@@ -1300,7 +1300,7 @@
     renderWalk: null,
     mapReceipt: null,
     walkView: null, restoreWalkView: null,
-    treeReading: null, allowLessonTime: null, allowFollowUpCrop: null,
+    treeReading: null, allowLessonTime: null, allowFollowUpCrop: null, followUpExtensionHint: null,
 
     askRackChoice: null, // commands.js askRackChoice, for panels/work-plan.js (Extend Treatment accept)
     afterInspectionExit: null, // UI Redesign Slice 3: main.js returns to the Starting Menu after a survey opened from it

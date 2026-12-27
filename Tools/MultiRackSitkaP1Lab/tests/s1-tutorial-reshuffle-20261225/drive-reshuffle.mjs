@@ -3,10 +3,10 @@
 // endpoints. No real Unity player runs here. Run from the lab after the Release UI build:
 //   PLAYWRIGHT_MODULE=<playwright-core package> node tests/s1-tutorial-reshuffle-20261225/drive-reshuffle.mjs \
 //     <output dir> <1920|1280> <acts|cancelled|browser|fewer|rings|base>
-//   acts       all four acts: a full opening walk, both halves of Rack 1, Extend, execute and the Rack 2 walk
-//   cancelled  every walk is cancelled once: 3D is offered again and the map route stays open
-//   browser    no desktop app: the 2D-only wording, start to finish of Rack 2
-//   fewer      the opening walk brings back one Crop Tree and its rival only
+//   acts       all four stages, six objective registrations, two reviewed halves and no work at Years 4 and 12
+//   cancelled  cancel both starter walks, retry, then change a no-work decision
+//   browser    no desktop, all four stages including the zero-removal proposal and manual Rack 2 route
+//   fewer      partial starter, live reload, wrong rack, Year 4 work and an optional gap choice
 //   rings      the Habitat rings on every rendered frame while clicking and toggling
 //   base       the same checks of the reported bugs, written to run on the version before this change too, where they fail
 // CCF_BREAK=ring serves a stand scene that draws a designated Habitat Tree's ring only while that tree is selected, to show that
@@ -87,10 +87,10 @@ await withFreshServer(async ({ url, baseUrl }) => {
     const snapshot = await rack();
     let { fence, walk } = snapshot;
     const registration = await api('walk');
-    assert.equal(registration.objective?.id, objective);
+    assert.equal(registration.objective?.id ?? null, objective);
     check(registration.mode === (observe ? 'observe' : 'mark') && !message.objective && registration.walkId === walk.walkId,
       objective + ' live registration, expected permissions and launcher message');
-    if (!stage) assert.deepEqual(Object.keys(registration.objective).sort(), ['id', 'title']);
+    if (!stage && objective) assert.deepEqual(Object.keys(registration.objective).sort(), ['id', 'title']);
     return { rack,
       async mark(treeId, mark, rivalOf) {
         const result = await api('proposals', { leaseId, walkId: walk.walkId, requestId: crypto.randomUUID(), fence, proposals: [{ treeId, mark, rivalOf }] });
@@ -374,7 +374,8 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await page.waitForTimeout(900);
     await page.evaluate(() => { window.act = 'before'; });
     await watchRings();
-    const suggested = await page.evaluate(() => ({ share: ringShare('MA-A-0122', [0x6f, 0xbf, 0x73], 45), solid: [...new Set(diag().meshes.filter((m) => /habitat/.test(m.name)).map((m) => m.name))] }));
+    // Sample the softened green dashes blended over this canopy, not the opaque source material.
+    const suggested = await page.evaluate(() => ({ share: ringShare('MA-A-0122', [86, 138, 84], 27), solid: [...new Set(diag().meshes.filter((m) => /habitat/.test(m.name)).map((m) => m.name))] }));
     await shot('suggested');
     await act('designate', () => press('#habitat-button'), 900);
     await page.evaluate(() => { window.act = 'settled'; });
@@ -437,18 +438,41 @@ await withFreshServer(async ({ url, baseUrl }) => {
   async function finishCourse() {
     await overlay('crop', true);
     await select('R1-99');
+    if (variant === 'browser' || variant === 'acts') {
+      await click('#overlays-toggle');
+      await shot('overlays');
+      check(await onScreen(page, '#cand-crop-toggle', { inside: '#overlays-panel' }) &&
+        await onScreen(page, '#cand-habitat-toggle', { inside: '#overlays-panel' }), 'both candidate switches are visible');
+      await click('#overlays-close');
+    }
     const start = (await view()).areas[0].trees.find(tree => tree.treeId === 'MA-A-0099');
     await panelFit('starter');
     const focus = async () => page.locator('#view25d-host').focus();
+    await page.locator('#quick-id').focus();
+    await page.keyboard.press('Tab');
+    check(await page.evaluate(() => store.selectedId()) === 'MA-A-0099', 'Tab in a form keeps ordinary keyboard navigation');
     await focus();
     await page.keyboard.press('Tab');
     const marked = await page.evaluate(() => store.selectedId());
     check(marked !== 'MA-A-0099' && (await view()).areas[0].cropTreeIds.includes(marked), 'Tab stays on marked Crop Trees with suggestions shown');
     await page.keyboard.press('Shift+Tab');
     check(await page.evaluate(() => store.selectedId()) === 'MA-A-0099', 'Shift+Tab reverses');
+    await page.waitForFunction(() => store.currentReport()?.targetTreeId === store.selectedId());
     const initial = (await view()).pending.length;
     await page.keyboard.press('Space');
     check((await view()).pending.length === initial, 'empty Space never submits');
+    if (variant === 'acts' || variant === 'browser') {
+      const firstSuggestion = await page.evaluate(() => store.treeLabel(diag().management.candidates.crop.find(t => t.areaId === 'MA-A').treeId));
+      await select(firstSuggestion);
+      await focus();
+      await page.keyboard.press('Tab');
+      const another = await page.evaluate(() => store.treeLabel(store.selectedId()));
+      check(another !== firstSuggestion && !(await view()).areas[0].cropTreeIds.includes(await page.evaluate(() => store.selectedId())),
+        'Tab on a suggestion visits another unmarked tree');
+      await page.keyboard.press('Shift+Tab');
+      check(await page.evaluate(() => store.treeLabel(store.selectedId())) === firstSuggestion, 'Shift+Tab reverses through suggestions');
+      await select('R1-99');
+    }
     await shot('first-half');
     await click('#tutorial-half-done');
     await step('walk-mark');
@@ -463,6 +487,12 @@ await withFreshServer(async ({ url, baseUrl }) => {
       await click('#walk-rack');
       const walk = await openWalk(0, 'replicate');
       if (variant === 'acts') await soloCrop(walk, 'second', 1);
+      if (variant === 'fewer') {
+        await page.reload();
+        walks = 0;
+        await page.locator('#walk-dialog').waitFor();
+        await helpers();
+      }
       await walk.home();
       const after = await pose();
       check(JSON.stringify(before) === JSON.stringify(after), 'exact angled camera after the second walk', { before, after });
@@ -523,8 +553,10 @@ await withFreshServer(async ({ url, baseUrl }) => {
       'one aligned line per pending tree across both racks', orderLayout);
     const orders = page.locator('#pending-areas .tree-order');
     await orders.first().locator('summary').click();
-    check(await orders.first().locator('details > div').isVisible() && await orders.first().getByRole('button', { name: /Remove/ }).isEnabled(), 'order details and Remove available');
+    const detailWidth = await orders.first().evaluate(row => row.querySelector('details > div').getBoundingClientRect().width / row.getBoundingClientRect().width);
+    check(detailWidth > .95 && await orders.first().locator('details > div').isVisible() && await orders.first().getByRole('button', { name: /Remove/ }).isEnabled(), 'order details and Remove available');
     await shot('details');
+    console.log('pending order types', orderLayout.types.join(', '), 'detail width fraction', detailWidth);
     await orders.first().locator('summary').click();
     await orders.last().scrollIntoViewIfNeeded();
     await shot('other-rack');
@@ -550,6 +582,13 @@ await withFreshServer(async ({ url, baseUrl }) => {
       await press('#insp-remove');
     }
     await time(4, 2);
+    if (variant === 'fewer') {
+      await step('follow-up');
+      await click('#walk-rack');
+      const ordinary = await openWalk(1, undefined, null, false);
+      await ordinary.home();
+      check(await stepNow() === 'follow-up', 'ordinary Rack 2 visit cannot count for Rack 1 follow-up');
+    }
     await changeRack(0);
     if (!live) await select('R1-99');
     await visit('follow-up', 0, undefined, 's1-follow-up', false);
@@ -560,11 +599,61 @@ await withFreshServer(async ({ url, baseUrl }) => {
     const comparison = await page.locator('#tree-comparison').innerText();
     check(comparison.includes('Year 0 → Year 4') && comparison.includes(start.dbhCm.toFixed(2) + ' → ' + now.dbhCm.toFixed(2)) &&
       comparison.includes(start.crownRadiusM.toFixed(3) + ' → ' + now.crownRadiusM.toFixed(3)), 'same-tree diameter and crown match both live years', comparison);
+    if (variant === 'fewer') {
+      const rival = page.locator('.comp-rows input[data-draft]:enabled:not(:checked)');
+      await rival.first().click();
+      await rival.first().click();
+      await press('#add-button');
+      check((await view()).pending.length === 2, 'two chosen follow-up rivals reach the draft');
+      const gap = async () => page.evaluate(() => {
+        const a = store.state.view.areas[0];
+        return store.treeLabel(a.trees.find(t => t.isLiving && t.isCropCandidate && !a.cropTreeIds.includes(t.treeId) &&
+          !a.habitatTreeIds.includes(t.treeId) && !store.state.view.pending.some(p => p.treeId === t.treeId)).treeId);
+      });
+      const before = (await view()).areas[0].cropTreeIds.length;
+      await select(await gap());
+      await press('#crop-button');
+      await select(await gap());
+      await click('#crop-button');
+      await idle();
+      check((await view()).areas[0].cropTreeIds.length === before + 1, 'a second new follow-up Crop Tree is refused');
+      await select('R1-99');
+    }
     await next();
-    await step('wave2'); await next();
+    await step('wave2');
+    if (variant === 'fewer') {
+      await click('#extend-tab');
+      await page.waitForFunction(() => store.state.extendTreatment?.preview && !store.state.extendTreatment.pending);
+      check(await page.evaluate(() => store.state.extendTreatment.preview.targets.some(t => t.rackId === 'MA-B' && t.removals.length)),
+        'follow-up offers a real sample for Rack 2');
+      check(/review Rack 2 by hand/.test(await card()) && await page.locator('#extend-accept').isDisabled(),
+        'an atomic preview cannot silently add more follow-up Crop Trees');
+      await shot('follow-up-extend');
+    } else check(/no new Rack 1 sample/.test(await card()), 'no-work route explains why there is no sample');
+    await next();
     await step('stand-scan'); await next();
-    await step('execute'); await click('#tutorial-no-work');
-    await step('advance2'); await time(8, 3);
+    await step('execute');
+    if (variant === 'fewer') {
+      check(!await page.locator('#tutorial-no-work').count(), 'no-work cannot bypass a draft');
+      await click('#workplan-open');
+      await press('#approve');
+      await click('#execute');
+    } else await click('#tutorial-no-work');
+    await step('advance2');
+    if (variant === 'cancelled') {
+      const label = await page.evaluate(() => {
+        const a = store.state.view.areas[0];
+        return store.treeLabel(a.trees.find(t => t.isLiving && !a.cropTreeIds.includes(t.treeId) && !a.habitatTreeIds.includes(t.treeId)).treeId);
+      });
+      await select(label);
+      await press('#add-reference');
+      await step('execute');
+      check(!await page.locator('#tutorial-no-work').count(), 'new work invalidates a prior no-work decision');
+      await press('#insp-remove');
+      await click('#tutorial-no-work');
+      await step('advance2');
+    }
+    await time(8, 3);
     await step('gap');
     if (live) await visit('gap', 0, undefined, 's1-gap', true);
     const point = await ground();

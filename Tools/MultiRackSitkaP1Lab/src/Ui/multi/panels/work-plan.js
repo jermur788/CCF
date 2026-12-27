@@ -848,7 +848,7 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
   export function onExtendAccept() {
     const et = state.extendTreatment;
     const p = et?.preview;
-    if (!et?.open || !p || needsForkInspection(et) || et.key !== rootKey() || state.busy || blocked() || !extendTreatmentAvailable() ||
+    if (!et?.open || !p || hooks.followUpExtensionHint?.(p) || needsForkInspection(et) || et.key !== rootKey() || state.busy || blocked() || !extendTreatmentAvailable() ||
         !et.ids.length || !(p.proposedCropTreeCount || p.proposedHabitatTreeCount || p.proposedRemovalCount) ||
         (state.view.approved && p.proposedRemovalCount)) return;
     const body = { fence: p.fence, sourceRackId: et.sourceRackId, targetRackIds: et.ids, previewKey: p.previewKey };
@@ -862,7 +862,7 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     const unknown = unknownRackChoices(p.targets.flatMap((t) => t.removals.map((r) => ({ areaId: t.rackId, treeId: r.treeId }))));
     if (unknown.length === 0) return send();
     return hooks.askRackChoice(unknown, 'Apply with this choice').then((chosen) => {
-      if (!chosen || state.extendTreatment !== et || et.key !== rootKey() || state.busy || blocked()) return;
+      if (!chosen || state.extendTreatment !== et || et.key !== rootKey() || state.busy || blocked() || hooks.followUpExtensionHint?.(p)) return;
       body.rackDispositions = unknown.map((i) => ({ areaId: i.areaId, treeId: i.treeId, disposition: chosen[i.areaId + '|' + i.treeId] }));
       return send();
     });
@@ -997,11 +997,12 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     byId('extend-preview').hidden = stale || !et.refusal || Boolean(et.noFelling);
     byId('extend-preview').disabled = blocked() || et.pending || Boolean(p && !et.ids.length);
     const inspectFirst = needsForkInspection(et);
-    byId('extend-accept').disabled = blocked() || !et.preview || !total || Boolean(approved) || Boolean(inspectFirst);
+    const gapHint = hooks.followUpExtensionHint?.(et.preview);
+    byId('extend-accept').disabled = Boolean(gapHint) || blocked() || !et.preview || !total || Boolean(approved) || Boolean(inspectFirst);
 
     const result = byId('extend-result');
     const source = p?.source;
-    const hint = stale ? 'The woodland changed. Reading the racks again…' : et.refusal ||
+    const hint = stale ? 'The woodland changed. Reading the racks again…' : et.refusal || gapHint ||
       (et.pending ? 'Reading the selected racks…' : !p ? 'Choose a rack with pending or completed felling this year.' :
         approved ? 'Cancel the approved Work Plan before staging more removals.' :
         !et.ids.length ? 'No target selected.' : !total ? 'No proposed changes.' : inspectFirst ? 'Inspect R2-13 before applying these marks.' : '');

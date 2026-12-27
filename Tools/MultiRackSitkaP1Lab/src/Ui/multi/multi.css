@@ -2954,7 +2954,7 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #walk-toast[data-leaving] { opacity: 0; }
 @keyframes walk-toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { #walk-toast { animation: none; transition: none; } }
-/* Extend uses a crown-sized ring. Check my marks uses compact pins over the existing management rings. */
+/* Extend uses a crown-sized ring on the proposal under inspection. */
 .mark-check-pin {
   position: absolute; transform: translate(-50%, -50%); pointer-events: none; z-index: 2;
   border: 2px solid #ffe29a; border-radius: 50%; box-shadow: 0 0 0 1px #10231fcc;
@@ -2965,18 +2965,6 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
   padding: 3px 8px; border-radius: 6px; background: #10231fe6; color: #ffe29a; white-space: nowrap; font-size: 12px; font-weight: 700;
 }
-.mark-check-pin.checked-mark { border: 0; transform: none; z-index: auto; color: #ffe29a; }
-.checked-mark[data-mark="HabitatTree"] { color: #9af4ae; }
-.checked-mark[data-mark="PendingFell"] { color: #ffbb84; }
-.checked-mark > i, .checked-mark::after { content: ""; position: absolute; background: currentColor; box-shadow: 0 0 0 1px #10231f; }
-.checked-mark > i { height: 2px; left: 0; top: -1px; transform-origin: left center; }
-.checked-mark::after { width: 9px; height: 9px; left: -5px; top: -5px; border-radius: 50%; }
-.checked-mark[data-mark="HabitatTree"]::after { border-radius: 1px; transform: rotate(45deg); }
-.checked-mark[data-mark="PendingFell"]::after { border-radius: 0; }
-.mark-check-pin.checked-mark > span {
-  bottom: auto; transform: none; padding: 2px 6px; background: #10231f; color: inherit; border: 1px solid; line-height: 16px; z-index: 1;
-}
-.tutorial-mark-check { margin: .5rem 0 .2rem; padding: .45rem .65rem; border-left: 3px solid var(--s2-butter); background: #f5d57a12; font-size: .9rem; line-height: 1.45; }
 #walk-changes { padding: .65rem .85rem; border-left: 3px solid var(--s2-butter); background: var(--panel-2); }
 #walk-changes h3 { margin: 0; font-size: .95rem; }
 #walk-marks { margin: .4rem 0 0; padding-left: 1.2rem; max-height: 9rem; overflow: auto; font-size: .86rem; }
@@ -3135,8 +3123,15 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .tree-order > button { grid-column: 6; grid-row: 1; min-height: 30px; padding: .18rem .3rem; font-size: inherit; }
 .tree-order details { display: contents; }
 .tree-order summary { grid-column: 5; grid-row: 1; cursor: pointer; color: #c2dcd0; }
+.tree-order details::details-content { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
 .tree-order details > div { grid-column: 1 / -1; grid-row: 2; padding: .45rem; white-space: normal; overflow-wrap: anywhere; }
 .tree-order details p { margin: 0; }
+#pane-plan .plan-metrics:has([data-metric="fells"]:first-child + [data-metric="basal"]:last-child) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+#pane-plan .plan-metrics [data-metric="fells"]:first-child + [data-metric="basal"]:last-child {
+  grid-column: 2; grid-row: 1;
+}
 @media (min-width: 1200px) and (max-height: 820px) {
   .workspace.fullscreen #tree-panel .ref-card { gap: .12rem .45rem; }
   .workspace.fullscreen #tree-panel .mark-actions button { min-height: 26px; font-size: .76rem; }
@@ -3149,7 +3144,9 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   .workspace.fullscreen #tree-panel .comp-row label { min-height: 35px; }
   .workspace.fullscreen #tree-panel .comp-line { gap: .35rem; font-size: .7rem; }
   #tree-comparison { padding: .3rem .4rem; margin-block: .15rem; font-size: .75rem; }
-  #pane-plan .tree-order { font-size: .76rem; }
+  #pane-plan .tree-order { font-size: .76rem; padding-block: .12rem; }
+  #pane-plan .plan-area { margin-block: .15rem; padding-top: .15rem; }
+  .work-plan-orders-collapse > summary { padding: .3rem .55rem; }
 }
 
 @media (min-width: 1200px) and (max-width: 1450px) {
