@@ -46,9 +46,9 @@ ok(keyFrames.every((f) => R.overlaySceneKey(f) === legacyKey(f) + '||' && X.exte
   new Set(keyFrames.map((f) => R.overlaySceneKey(f))).size === 5,
   'overlaySceneKey starts with the previous inline Extend Treatment scene key for every preview shape (so the same frames rebuild as before)');
 const strip = (westXM) => ({ westXM, eastXM: westXM + 4, southZM: 0, northZM: 60 });
-const rackKeys = [{ executed: [strip(10)] }, { staged: strip(10) }, { preview: strip(10) }, { preview: strip(20) }, { preview: { ...strip(10), trees: [t('MA-B', 1)] } }]
+const rackKeys = [{}, { executed: [strip(10)] }, { staged: strip(10) }, { preview: strip(10) }, { preview: strip(20) }, { preview: { ...strip(10), trees: [t('MA-B', 1)] } }]
   .map((extractionRacks) => R.overlaySceneKey({ extractionRacks }));
-ok(new Set(rackKeys).size === 5 && rackKeys.every((k) => /^\|[^|]+\|$/.test(k)) && R.overlaySceneKey({ snagMarkers: true }) === '||snags',
+ok(new Set(rackKeys).size === 6 && rackKeys.every((k) => /^\|[^|]+\|$/.test(k)) && R.overlaySceneKey({ snagMarkers: true }) === '||snags',
   'a cut, staged or previewed extraction rack, its previewed trees and the snag markers each change their own part of the scene key');
 const adapterText = read('adapter.js');
 ok(/^import \{ overlaySceneKey \} from '\.\/overlays\/registry\.js';$/m.test(adapterText) && /\n {6}overlaySceneKey\(frame\),\n/.test(adapterText) &&
