@@ -17,7 +17,7 @@ test('mark invites a choice without prescribing a rival or tree number', () => {
 
 test('Stage 1 and Stage 2 match the four-stage playtest wording of 2026-12-27', async () => {
   // Load the deliberate copy revision directly from Git, without a second checkout.
-  const base = '0a10119a27de47136a96d4e3d103fcab8fcb4430';
+  const base = '1807605cbf0ec07880eb5dbe9a5ea4aeb9df5e93';
   const path = 'Tools/MultiRackSitkaP1Lab/src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
   const source = execFileSync('git', ['show', base + ':' + path], { cwd: import.meta.dirname });
   assert.equal(readFileSync(new URL('../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js', import.meta.url), 'utf8'),
