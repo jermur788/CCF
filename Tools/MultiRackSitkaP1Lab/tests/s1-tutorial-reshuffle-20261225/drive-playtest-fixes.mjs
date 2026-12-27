@@ -118,7 +118,8 @@ export async function playtestFixes({ page, check, shot, step, card, next, click
   await key('F6');
   await key('Tab');
   check(await selected() === prior && await page.evaluate(() => !!document.activeElement.closest('#tutorial-dock')), 'F6 gives the card ordinary Tab');
-  await focus();
+  await click('#learn-step .tutorial-why > summary');
+  await tab('marked');
   await click('#tutorial-half-done');
   await step('walk-mark');
   check(!/WASD|Field Lens|Walk This Rack|Field Tablet/.test(await card()) && /Extend Treatment/.test(await card()), 'only the big picture before walking');

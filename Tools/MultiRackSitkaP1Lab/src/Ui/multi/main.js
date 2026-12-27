@@ -471,8 +471,6 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
 
   function wireCropInspection() {
     const controls = byId('branch-controls');
-    // A pointer press returns Tab to candidate cycling even on an already focused slider.
-    controls.addEventListener('pointerdown', () => { paneFocusFromF6 = null; });
     let pending = null;
     function refresh() {
       updateBranchLabels();
@@ -1326,8 +1324,9 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       announce('Reading the candidates. Press Tab again in a moment.');
       return;
     }
-    if (cycle.noOp) {
-      announce('No other unmarked ' + noun + 's to step to in ' + areaName(state.areaId) + '.');
+    if (!cycle.entries.length) {
+      announce(candidatesShown() ? 'No candidates or marked Crop Trees in ' + areaName(state.areaId) + '.'
+        : 'No Crop Trees to step through in ' + areaName(state.areaId) + '. Turn on Show Crop Candidates in Overlays to find some.');
       return;
     }
     const outcome = stepThrough(cycle.entries, selectedCycleKey(), direction);
@@ -1455,14 +1454,6 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     event.preventDefault();
     if (state.busy || state.batch || state.queueRunning) return;
     const cycle = tabCycleList();
-    if (cycle.reading) {
-      announce('Reading the candidates. Press Tab again in a moment.');
-      return;
-    }
-    if (cycle.entries.length === 0 && !cycle.noOp) {
-      announce('No candidates to step through here.');
-      return;
-    }
     stepTabCycle(cycle, event.shiftKey ? -1 : 1).catch(() => {
       announce('That tree could not be shown. Choose Re-read and try again.');
     });
@@ -1475,11 +1466,6 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     focusMapViewport();
     if (state.busy || state.batch || state.queueRunning) return;
     const cycle = tabCycleList();
-    if (cycle.entries.length === 0 && !cycle.noOp && !cycle.reading) {
-      announce(cycle.kind === 'crop' || cycle.kind === 'habitat' ? 'No candidates to step through here.'
-        : 'No Crop Trees to step through in ' + areaName(state.areaId) + '. Turn on Show Crop Candidates in Overlays to find some.');
-      return;
-    }
     stepTabCycle(cycle, event.shiftKey ? -1 : 1).catch(() => {
       announce('That tree could not be shown. Choose Re-read and try again.');
     });
@@ -2638,8 +2624,10 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const pane = byId('side').getAttribute('data-pane');
     if (pane !== 'extend') return { node: byId('extend-tab'), role: 'tab' };
     const et = state.extendTreatment;
-    if (et?.sourceRackId !== allAreas()[0]?.areaId) return action(byId('extend-source'));
+    if (!et) return null;
+    if (et.sourceRackId !== allAreas()[0]?.areaId) return action(byId('extend-source'));
     const target = allAreas()[1]?.areaId;
+    if (!target) return null;
     if (!et.ids.includes(target)) return action(document.querySelector('[data-include-rack="' + CSS.escape(target) + '"]'));
     const accept = byId('extend-accept');
     return !accept.disabled && et.preview?.targets.some(t => t.rackId === target && t.removals.length) ? action(accept) : null;
@@ -4111,10 +4099,6 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
         event.target.closest?.('button, a, input, select, textarea, summary, [contenteditable], [role="button"]')) return;
     // A range owns its navigation keys. Letters and the other page shortcuts still work.
     if (event.target.closest?.('#branch-controls')) {
-      if (event.key === 'Tab') {
-        if (candidatesShown()) onCandidateTab(event);
-        return;
-      }
       if (event.key === ' ' && event.target.matches('button, input[type="checkbox"]')) return;
       if (/^(Arrow|Home|End|Page)/.test(event.key)) return;
     } else if (isTypingContext(event.target) && !(event.key === 'Tab' && !isTextEntryContext(event.target))) return;
@@ -4897,7 +4881,11 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       window.addEventListener('keydown', (event) => { if (isPageZoomKey(event)) event.preventDefault(); }, { capture: true });
     }
     // Plain-node and DOM stand-in harnesses have no document listeners; the F6 pane state then simply never clears.
-    if (typeof document.addEventListener === 'function') document.addEventListener('focusin', onPaneFocusIn);
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('focusin', onPaneFocusIn);
+      // A click ends F6 navigation even inside the same pane, where focusin may never fire.
+      document.addEventListener('pointerdown', () => { paneFocusFromF6 = null; }, true);
+    }
     document.documentElement.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', () => { spaceQueuedCompetitors = false; });
     byId('legend-hide').addEventListener('click', () => setLegendExpandedState(false, true));
