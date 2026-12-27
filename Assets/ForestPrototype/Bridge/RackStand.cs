@@ -251,13 +251,13 @@ internal sealed class RackStand
     }
 
     // These are wayfinding hints, never forestry assessments or aim colliders.
-    // Only the local focus and the guided habitat cue share this mesh.
+    // Whole-rack suggestions and the teaching cue share the local rival mesh.
     MeshFilter ringFilter;
     readonly RingMesh rings = new();
     RackGround surface;
     // Rebuild only when the local group, an engine ranking or a mark changes.
     readonly RackLensFocus focus = new();
-    (string Crop, string Candidate, string Habitat, object Ranks, int Marks)? ringsFor;
+    (string Crop, string Habitat, bool CropOn, bool HabitatOn, object Ranks, RackCandidates Candidates, int Marks, int Intent)? ringsFor;
     string selected;
     float fade;
     MeshRenderer ringRenderer;
@@ -329,7 +329,7 @@ internal sealed class RackStand
     // were converted by Unity.) Without this, red rival rings show as tan and blue as pale blue.
     internal static Color VertexColour(Color colour, ColorSpace space) => space == ColorSpace.Linear ? colour.linear : colour;
 
-    void UpdateRings(RackLens lens, Vector2 here, Vector2 heading, bool hide)
+    void UpdateRings(RackLens lens, bool wildlife, Vector2 here, Vector2 heading, bool hide)
     {
         if (surface == null) return;
         bool on = !hide && lens == RackLens.On;
@@ -341,26 +341,27 @@ internal sealed class RackStand
             var sight = target;
             if (sight == null && Cursor.lockState == CursorLockMode.Locked)
                 sight = Sighted(RackLensFocus.Reach, out _);
-            foreach (var t in byId.Values)
-                if (t.mark == "CropTree" && t.living && !t.buffer)
-                    focus.Consider(t.id, At(t), true, selected != null ? selected == t.id : sight == t);
-            // A looking walk can compare existing crowns but has no new marking suggestions.
-            if (session.CanMark && !session.ReadingOwed && (firstReport == null || firstReport.NoRival || firstReport.Step is RackStep.OwnCrop or RackStep.Crop))
-                foreach (string id in suggested) focus.Consider(id, At(byId[id]), false, false);
+            // Mere proximity to another painted tree must never start a second comparison.
+            string chosen = selected ?? release.Listed ?? (inspection?.mark == "CropTree" ? inspection.id : sight?.id);
+            if (chosen != null && byId.TryGetValue(chosen, out var crop) && crop.mark == "CropTree" && crop.living && !crop.buffer)
+                focus.Consider(crop.id, At(crop), true, true);
+            if (focus.Crop != null && focus.Crop != chosen && byId.TryGetValue(focus.Crop, out var held))
+                focus.Consider(held.id, At(held), held.mark == "CropTree", false);
         }
         selected = null;
         focus.End();
         string habitat = firstReport?.SpotlightMark == "HabitatTree" ? firstReport.Spotlight : null;
         if (hide || habitat != null && Vector2.Distance(here, At(byId[habitat])) > 6.5f) habitat = null;
-        var now = (focus.Crop, focus.Candidate, habitat, (object)session.Ranks, markChanges);
+        bool habitatOn = !hide && wildlife;
+        var now = (focus.Crop, habitat, on, habitatOn, (object)session.Ranks, session.Candidates, markChanges, session.IntentVersion);
         if (!ringsFor.Equals(now))
         {
-            if (ringsFor?.Crop != focus.Crop || ringsFor?.Candidate != focus.Candidate) fade = 0;
+            if (ringsFor?.Crop != focus.Crop) fade = 0;
             ringsFor = now;
-            BuildRings(habitat);
+            BuildRings(habitat, on, habitatOn);
         }
         ringRenderer.enabled = rings.Triangles.Count > 0;
-        string group = focus.Crop ?? focus.Candidate;
+        string group = focus.Crop;
         if (!ringRenderer.enabled || group == null) return;
         float metres = Vector2.Distance(here, At(byId[group]));
         fade = Mathf.MoveTowards(fade, 1, Time.unscaledDeltaTime * 4);
@@ -370,23 +371,35 @@ internal sealed class RackStand
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_LENS {0} {1:F3} {2:F3}", group, metres, opacity);
     }
 
-    void BuildRings(string habitat)
+    void BuildRings(string habitat, bool cropOn, bool habitatOn)
     {
         rings.Clear();
-        void Add(Stem t, RingKind kind, int rank, float opacity)
+        void Add(Stem t, RingKind kind, int rank, float opacity, float apart = 0)
         {
             var tint = RingTint(kind, rank, t.mark != "");
             tint.a *= opacity;
-            RackRings.Append(rings, t.root.position, RackRings.Footprint(t.radius, t.dbh), kind,
+            RackRings.Append(rings, t.root.position, RackRings.Footprint(t.radius, t.dbh) + apart, kind,
                 VertexColour(tint, QualitySettings.activeColorSpace), surface.SurfaceHeight, hills == null ? null : surface.Up);
         }
-        if (habitat != null) Add(byId[habitat], RingKind.HabitatFocus, 0, 1);
-        if (focus.Candidate != null) Add(byId[focus.Candidate], RingKind.CropCandidate, 0, .54f);
+        if (habitat != null) Add(byId[habitat], RingKind.HabitatFocus, 0, 1, 2 * RackRings.Apart);
+        // The section on the tablet is lesson guidance. The lenses use the
+        // engine's full list, including far trees and both halves of this rack.
+        if (cropOn || habitatOn)
+            foreach (var t in byId.Values)
+            {
+                if (t.buffer || !t.living || t.mark != "" || session.Intended(t.id, t.mark) != "") continue;
+                bool crop = cropOn && session.Candidates.Crop(t.id);
+                bool wildlife = habitatOn && session.Candidates.Habitat(t.id);
+                if (crop) Add(t, RingKind.CropCandidate, 0, 1);
+                if (wildlife) Add(t, RingKind.HabitatCandidate, 0, 1, crop ? RackRings.Apart : 0);
+            }
         if (focus.Crop != null && session.Ranks.TryGetValue(focus.Crop, out var ranked))
             foreach (var rival in ranked)
                 if (byId.TryGetValue(rival.Id, out var t) && t.id != habitat && Blocked(t) == null &&
                     t.mark is "" or "PendingFell")
-                    Add(t, t.mark == "" ? RingKind.Competitor : RingKind.Pending, rival.Rank, .79f);
+                    Add(t, t.mark == "" ? RingKind.Competitor : RingKind.Pending, rival.Rank, .79f,
+                        t.mark == "" && (cropOn && session.Candidates.Crop(t.id) || habitatOn && session.Candidates.Habitat(t.id))
+                            ? 2 * RackRings.Apart : 0);
         rings.Fill(ringFilter.sharedMesh);
     }
 
@@ -660,6 +673,7 @@ internal sealed class RackStand
     {
         ApplyMark(id, actual, sprayed: !session.UndoConfirmed);
         if (session.Teaching) lesson.Confirm(id, actual);
+        if (actual == "CropTree" && !session.UndoConfirmed) selected = id;
         string before = spray;
         spray = RackGestures.AfterConfirm(spray, actual, session.UndoConfirmed, session.AutoFell);
         notices.Post(session.NewCrop(id) ? RackSession.NewCropNote :
@@ -969,7 +983,15 @@ internal sealed class RackStand
     {
         if (!display.CycleLens(currentStep)) return;
         if (display.Hud == FootHud.Hidden)
-            Notify("Field Lens " + RackLenses.Name(display.Lens(currentStep)), () => display.Hud == FootHud.Hidden);
+            Notify("Crop Lens " + RackLenses.Name(display.Lens(currentStep)), () => display.Hud == FootHud.Hidden);
+    }
+
+    public void ToggleHabitatLens(RackDisplay display)
+    {
+        if (display.Raised) return;
+        display.ToggleHabitatLens();
+        if (display.Hud == FootHud.Hidden)
+            Notify(display.HabitatLens ? "Habitat Lens on" : "Habitat Lens off", () => display.Hud == FootHud.Hidden);
     }
 
     // The marker to the guided tree. Its height is only for looking at: the tree is found by where it stands.
@@ -1055,10 +1077,10 @@ internal sealed class RackStand
         display.FollowStep(step);
         currentStep = step;
         var lens = display.Lens(step);
-        UpdateRings(lens, here, heading, display.Raised);
+        UpdateRings(lens, display.HabitatLens, here, heading, display.Raised);
         if (logField)
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_FIELD {0:F2} {1} {2} {3} {4} {5} {6} {7} {8} {9}",
-                -Mathf.Asin(forward.y) * Mathf.Rad2Deg, step, lens, focus.Crop ?? "-", focus.Candidate ?? "-",
+                -Mathf.Asin(forward.y) * Mathf.Rad2Deg, step, lens, focus.Crop ?? "-", display.HabitatLens ? "Habitat" : "-",
                 display.Raised, display.Expanded, target?.id ?? "-", ringRenderer && ringRenderer.enabled, session.CanMark);
         UpdateBadges();
         bool reachable = target != null && Blocked(target) == null;

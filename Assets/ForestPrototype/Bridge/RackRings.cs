@@ -33,7 +33,7 @@ internal sealed class RingMesh
     public readonly List<Vector3> Points = new();     // On the middle of the line, on the floor.
     public readonly List<Vector3> Ups = new();        // Straight out of the hill there. Up on flat ground.
     public readonly List<Vector4> Along = new();      // The way the line runs, and which side of it the point is for (-1 or 1).
-    public readonly List<Vector4> Patterns = new();   // Place in the dash pattern, drawn share of a dash, half the line's width, metres to its partner line, 0 for none or -1 for the independent habitat cue.
+    public readonly List<Vector4> Patterns = new();   // Place in the dash pattern, drawn share of a dash, half the line's width, metres to its partner line, 0 for none or -1 for the independent cues.
     public readonly List<Color> Colours = new();
     public readonly List<int> Triangles = new();
 
@@ -122,13 +122,13 @@ internal static class RackRings
         Func<float, float, Vector3> up = null)
     {
         var shape = Shape(kind);
-        // The white teaching cue shares the mesh but never fades with a nearby Lens group.
-        float partner = kind == RingKind.HabitatFocus ? -1 : 0;
+        // Suggestions and the teaching cue stay visible when a local rival group fades.
+        float partner = kind is RingKind.HabitatFocus or RingKind.CropCandidate or RingKind.HabitatCandidate ? -1 : 0;
         if (shape.Line) Strip(mesh, centre, radius, Line, shape.Dashes, shape.Fill, partner, colour, height, up);
         if (!shape.Dots) return;
         float at = shape.Line ? radius + Apart : radius, round = 2 * Mathf.PI * at;
         int dots = Mathf.Max(12, Mathf.RoundToInt(round / DotStep));
-        Strip(mesh, centre, at, Dot, dots, DotLong * dots / round, shape.Line ? Apart : 0, colour, height, up);
+        Strip(mesh, centre, at, Dot, dots, DotLong * dots / round, shape.Line ? Apart : partner, colour, height, up);
     }
 
     // One closed line of two rows of points. Both rows lie on its middle: the shader moves them apart.

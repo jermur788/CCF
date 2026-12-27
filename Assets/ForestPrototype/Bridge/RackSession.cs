@@ -139,6 +139,8 @@ internal sealed class RackSession : IDisposable
     // Whether the change now being confirmed came from Undo rather than from a spray.
     public bool UndoConfirmed { get; private set; }
     public event Action<string> Diagnostic;
+    // A queued mark changes the suggestion overlay before the server replies.
+    public int IntentVersion { get; private set; }
     public bool Sending => currentId != null;
     readonly Dictionary<string, string> queue = new();
     readonly Dictionary<string, string> confirmed = new();
@@ -664,6 +666,7 @@ internal sealed class RackSession : IDisposable
         if (!CanMark || !confirmed.ContainsKey(id)) return false;
         if (MarkHint(id, mark) is string reason) { Hint?.Invoke(reason); return false; }
         queue[id] = mark;
+        IntentVersion++;
         if (!Sending) delivery = Deliver();
         return true;
     }
@@ -684,6 +687,7 @@ internal sealed class RackSession : IDisposable
                 await SendGesture(item.Key, item.Value);
                 undoing = false;
                 currentId = null;
+                IntentVersion++;
             }
         }
         catch (Exception error)

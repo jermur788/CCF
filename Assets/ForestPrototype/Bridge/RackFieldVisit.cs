@@ -84,7 +84,7 @@ internal sealed class RackFieldVisit
             case RackVisit.SecondHalf:
                 return Card(usedTablet ? RackStep.HalfCrop : RackStep.Tablet, "Walk the second half",
                     "Choose where to keep a Crop Tree, protect habitat or leave a group alone. " + RackCoach.SpacingGuide,
-                    "T opens the Field Tablet. Walk with WASD. F compares crowns. Use E to inspect, C, H or X and left-click to mark. Return when ready.",
+                    "T opens the Field Tablet. Walk with WASD. F shows Crop Trees to consider. Y shows habitat suggestions. Use E to inspect, C, H or X and left-click to mark. Return when ready.",
                     "The dashed outline shows the second half. Check both halves for large openings and groups that need no work.");
             case RackVisit.AfterThinning:
                 return Card(RackStep.AfterThinning, "Look up through the canopy",

@@ -14,6 +14,8 @@ internal sealed class RackWalkHud : IRackHudView
     readonly Label guideHeading, guideTitle, guideCopy, guideHow, guideFeedback, guideHint, captionLeft, captionRight;
     readonly Button whyButton;
     readonly Label whyText;
+    readonly Button cropLens, habitatLens;
+    readonly Label cropState, habitatState;
     readonly Button[] colours = new Button[3];
     // The clicked Crop Tree's competitor list, beside the guide, and the rank numbers over the trunks.
     readonly VisualElement card, cardRows, badgeLayer;
@@ -94,6 +96,18 @@ internal sealed class RackWalkHud : IRackHudView
         species = Text(info, "", "title", "field-name");
         identity = Text(info, "", "field-trait");
         detail = Text(info, "", "field-trait");
+        Button Lens(string key, string name, RackCommand command, out Label status)
+        {
+            var button = Action(bottom, "", command, "lens-button");
+            Text(button, key, "keycap");
+            var words = Box(button, "lens-words");
+            Text(words, name, "lens-name");
+            status = Text(words, "OFF", "lens-status");
+            return button;
+        }
+        cropLens = Lens("F", "Crop Lens", RackCommand.ToggleCropLens, out cropState);
+        habitatLens = Lens("Y", "Habitat Lens", RackCommand.ToggleHabitatLens, out habitatState);
+        habitatLens.AddToClassList("wildlife");
         selectors = Box(bottom, "field-row");
         for (int i = 0; i < 3; i++)
         {
@@ -246,7 +260,7 @@ internal sealed class RackWalkHud : IRackHudView
         sight.text = s.Species + "   ·   " + s.Name + "\n" + s.Details + "\n" + status;
         sightTool.text = "C   Crop     H   Habitat     X   Fell" + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray));
         sightKeys.text = (s.Marking ? "Left   Spray    Right   Clear    U / Backspace   Undo    ·    " : "") +
-            (s.Lens is RackLens seen ? $"F   Field Lens: {RackLenses.Name(seen)}    " : "") +
+            (s.Lens is RackLens seen ? $"F Crop Lens {RackLenses.Name(seen)}   Y Habitat Lens {(s.HabitatLens ? "On" : "Off")}   " : "") +
             (s.PreviewKey == null ? "" : s.PreviewKey + "    ") +
             "Left on a Crop Tree   Competitors    E   Inspect    T   Tablet    Tab   Cursor    R   HUD    Esc   " +
             (showNotes ? "Close inspection" : s.Competitors != null ? "Close list" : RackCoach.ReturnLabel);
@@ -261,6 +275,12 @@ internal sealed class RackWalkHud : IRackHudView
         identity.text = s.Name == null ? "" : s.Name + "  ·  " + status;
         detail.text = s.Details;
         bool offer = s.Marking;
+        Visible(cropLens, s.Lens.HasValue);
+        Visible(habitatLens, s.Lens.HasValue);
+        cropLens.EnableInClassList("lit", s.Lens == RackLens.On);
+        habitatLens.EnableInClassList("lit", s.HabitatLens);
+        cropState.text = s.Lens == RackLens.On ? "ON" : "OFF";
+        habitatState.text = s.HabitatLens ? "ON" : "OFF";
         Visible(selectors, offer && !s.Raised);
         Visible(reticle, s.Reticle);
         Guide(s);
@@ -277,9 +297,7 @@ internal sealed class RackWalkHud : IRackHudView
             "PendingFell" => "X stow · Left spray", _ => "C / H / X equip or stow"
         };
         controls.text = (offer ? spray + " · Right clear\n" : "") +
-            (s.Lens is RackLens lens ? $"F Field Lens: {RackLenses.Name(lens)}" : "") +
-            (s.PreviewKey == null ? "" : (s.Lens.HasValue ? " · " : "") + s.PreviewKey) +
-            (s.Lens.HasValue || s.PreviewKey != null ? "\n" : "") +
+            (s.PreviewKey == null ? "" : s.PreviewKey + "\n") +
             "Left on a Crop Tree: its competitors\n" +
             (s.Free ? "Tab Resume look" : "Tab Free cursor") + " · E Inspect · T Tablet · R HUD\nEsc " +
             (showNotes ? "Close inspection" : s.Competitors != null ? "Close the list" : RackCoach.ReturnLabel);
@@ -307,7 +325,7 @@ internal sealed class RackWalkHud : IRackHudView
             RackStep.HalfCrop when ready => "Second half   ·   Go on as you like, or Esc → " + RackCoach.ReturnLabel,
             RackStep.HalfHabitat => "Draft ready   ·   A Habitat Tree in this half too, if you like",
             RackStep.Free => "Mark trees   ·   Draft only",
-            RackStep.OwnCrop or RackStep.OwnRival => "Your own choice   ·   F  Field Lens   ·   Draft only",
+            RackStep.OwnCrop or RackStep.OwnRival => "Your own choice   ·   F  Crop Lens   ·   Draft only",
             _ => replicate ? "Second half   ·   Your choice" : "Mark trees   ·   Draft only"
         };
 

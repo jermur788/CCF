@@ -101,6 +101,7 @@ public sealed class RackStandTests
                     var p = Place(group.Key);
                     eye.position = new Vector3(p.x, 2, p.y + 4.5f);
                     eye.rotation = Quaternion.LookRotation(Vector3.back);
+                    if (list == null && screen.State.Inspection?.Name != RackStand.Name(1, group.Key)) Stand.InspectAimed(group.Key);
                     Stand.UpdateHud(screen, true, display);
                     Assert.That(screen.State.Lens, Is.EqualTo(RackLens.On));
                     Assert.That(Ringed(), Is.EquivalentTo(group), "only the faced group gets rings");
@@ -112,6 +113,22 @@ public sealed class RackStandTests
                 Assert.That(card.Rows.Where(r => r.Status is "Not marked" or "No mark").Select(r => r.Id), Is.EquivalentTo(competitors), "the list names the ringed trees");
                 Assert.That(screen.State.Badges.Select(b => b.Rank), Is.Not.Empty.And.SubsetOf(card.Rows.Select(r => r.Rank)), "and numbers them");
             }
+        }
+
+        public void CheckOneGroup()
+        {
+            var eye = Camera.main.transform;
+            eye.position = new Vector3(4, 2, 7);
+            eye.rotation = Quaternion.LookRotation(Vector3.back);
+            Stand.CycleLens(display);
+            Stand.UpdateHud(screen, true, display);
+            Assert.That(Ringed(), Is.Empty, "free cursor and no inspection");
+            Stand.InspectAimed("A");
+            Stand.UpdateHud(screen, true, display);
+            Assert.That(Ringed(), Is.EquivalentTo(AllOfA));
+            Stand.CycleLens(display);
+            Stand.UpdateHud(screen, true, display);
+            Assert.That(Ringed(), Is.Empty);
         }
 
         public void CheckRefocus(bool inspect)
@@ -229,6 +246,15 @@ public sealed class RackStandTests
             walk.CheckRefocus(inspect);
             return Task.CompletedTask;
         });
+
+    [Test]
+    public void OnlyTheInspectedCropGetsRivalsWithBothGroupsNearby()
+    {
+        var bridge = Woodland("A", "B");
+        var b = bridge.Data["trees"].Single(t => (string)t["treeId"] == "B");
+        b["xM"] = 6;
+        Run(bridge, walk => { walk.CheckOneGroup(); return Task.CompletedTask; });
+    }
 
     // The bug: B's competitors stayed without rings until the player closed A's list.
     [Test]

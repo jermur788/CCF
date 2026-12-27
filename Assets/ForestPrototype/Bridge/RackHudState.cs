@@ -8,7 +8,7 @@ using UnityEngine;
 
 // TabletPickInSection / TabletPickElsewhere: a tree was clicked on the tablet map, inside or outside
 // the section the guide is asking about.
-internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize, ToggleGuide, TabletPickInSection, TabletPickElsewhere }
+internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize, ToggleGuide, ToggleCropLens, ToggleHabitatLens, TabletPickInSection, TabletPickElsewhere }
 internal enum RackPage { Hidden, Folded, Recognise, Why, Mark, Correct, Check, Inspect }
 
 internal enum FootHud { FieldFrame, MinimalSight, Hidden }
@@ -32,6 +32,11 @@ internal sealed class RackDisplay
     RackStep? shownStep;
     public bool TabletWalk => Raised;
     public bool ShowReticle(bool free) => !Raised && !free;
+    public bool HabitatLens { get; private set; }
+    public void ToggleHabitatLens()
+    {
+        if (!Raised) HabitatLens = !HabitatLens;
+    }
     RackLens lens;
     public RackLens Lens(RackStep step) => lens;
     public bool CycleLens(RackStep step)
@@ -255,6 +260,7 @@ internal readonly struct RackHudState
     public readonly IReadOnlyList<string> Suggested;
     // What the Lens shows, or null where it cannot be used now.
     public readonly RackLens? Lens;
+    public readonly bool HabitatLens;
     // The marker to the guided tree, if the step has one.
     public readonly RackCue Cue;
     // What the guide says about the inspected tree, or null.
@@ -280,6 +286,7 @@ internal readonly struct RackHudState
     {
         Sighted = sighted;
         Lens = lens;
+        HabitatLens = display.HabitatLens;
         Cue = cue;
         InspectNote = inspectNote;
         Previewing = previewing;

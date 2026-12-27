@@ -60,6 +60,8 @@ public sealed partial class StandaloneSessionMenu
         {
             if (IsOpen || bridge.Closing || !Application.isFocused) return;
             if (command == RackCommand.CycleHud) display.CycleHud();
+            else if (command == RackCommand.ToggleCropLens) rackStand.CycleLens(display);
+            else if (command == RackCommand.ToggleHabitatLens) rackStand.ToggleHabitatLens(display);
             else if (command == RackCommand.CycleHold) display.CycleHold();
             else if (command == RackCommand.ToggleSize) display.ToggleSize();
             else if (command == RackCommand.ToggleGuide) RackKeys.TogglePanel(display, rackStand.Teaching);
@@ -126,6 +128,7 @@ public sealed partial class StandaloneSessionMenu
             if (keyboard.mKey.wasPressedThisFrame) RackKeys.TogglePanel(display, rackStand.Teaching);
             if ((keyboard.fKey.wasPressedThisFrame || keyboard.lKey.wasPressedThisFrame) && !display.Raised)
                 rackStand.CycleLens(display);
+            if (keyboard.yKey.wasPressedThisFrame) rackStand.ToggleHabitatLens(display);
             if (keyboard.tKey.wasPressedThisFrame) ToggleTablet();
         }
         if (!Application.isFocused || display.Raised) freePointer = true;
@@ -222,7 +225,8 @@ public sealed partial class StandaloneSessionMenu
             new[] { "M", "Open or close Why does this matter? on a guided walk." }
         };
         rows.Add(new[] { "Left on Crop Tree", "On a Crop Tree's trunk: list its ranked competitors and number them. It never sprays. Click again or Esc to close." });
-        rows.Add(new[] { "F", "Field Lens. Face a nearby Crop Tree to compare its rivals. Aim at it to keep them in view as you circle." });
+        rows.Add(new[] { "F", "Crop Lens. Amber rings show suggested trees across the rack. Aim at a blue mark to compare its rivals." });
+        rows.Add(new[] { "Y", "Habitat Lens. Green dots show trees suggested for wildlife." });
         if (bridge.CanMark)
         {
             rows.Add(new[] { "C / H / X", "Equip Crop (blue), Habitat (white) or Fell (orange). Press the same key to stow." });

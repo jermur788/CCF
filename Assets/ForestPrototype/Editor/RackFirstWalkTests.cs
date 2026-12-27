@@ -87,7 +87,7 @@ public sealed class RackFirstWalkTests
         now = rack.Do(Starter, "CropTree");
         Assert.That(now.Step, Is.EqualTo(RackStep.FirstRival));
         Assert.That(now.Spotlight, Is.Null, "no prescribed rival");
-        Assert.That(Panel(now).How, Does.Contain("Field Lens").And.Contain("X"));
+        Assert.That(Panel(now).How, Does.Contain("Crop Lens").And.Contain("X"));
         now = rack.Do(Second, "PendingFell");
         Assert.That((now.Step, now.Spotlight), Is.EqualTo((RackStep.HabitatInspect, Kept)));
         rack.Guide.Inspect(Kept);
@@ -430,9 +430,14 @@ public sealed class RackFirstWalkTests
                 Panel(new RackFirstReport { Step = RackStep.OwnCrop }), lens: lens, inspectNote: note));
             return string.Join("\n", root.Query<Label>().ToList().Select(l => l.text));
         }
-        Assert.That(Drawn(RackLens.On, RackPage.Hidden, null), Does.Contain("F Field Lens: On"));
-        Assert.That(Drawn(RackLens.Off, RackPage.Hidden, null), Does.Contain("F Field Lens: Off"));
-        Assert.That(Drawn(null, RackPage.Hidden, null), Does.Not.Contain("F Field Lens: "));
+        Assert.That(Drawn(RackLens.On, RackPage.Hidden, null), Does.Contain("Crop Lens").And.Contain("Habitat Lens"));
+        var badges = root.Query<Button>(className: "lens-button").ToList();
+        Assert.That(badges.Select(b => b.Q<Label>(className: "keycap").text), Is.EqualTo(new[] { "F", "Y" }));
+        Assert.That(badges.Select(b => b.Q<Label>(className: "lens-status").text), Is.EqualTo(new[] { "ON", "OFF" }));
+        Drawn(RackLens.Off, RackPage.Hidden, null);
+        Assert.That(badges.All(b => !b.ClassListContains("lit")), Is.True);
+        Drawn(null, RackPage.Hidden, null);
+        Assert.That(badges.All(b => b.style.display.value == DisplayStyle.None), Is.True);
         Assert.That(Drawn(null, RackPage.Hidden, null), Does.Contain("FIRST THINNING"));
         // The Inspector shows its keys as pills, one per action, as the 2D panel does.
         string[] Pills() => root.Query<Label>(className: "inspection-paint").ToList().Select(l => l.text).ToArray();
@@ -582,6 +587,28 @@ public sealed class RackFirstWalkTests
             walk.Stand = new RackStand(session, art, Array.Empty<ResourceRequest>());
             return snapshot => walk.Stand.PlantRack(player, snapshot);
         }, here: true);
+    }
+
+    [Test]
+    public void HabitatIsIndependentOfCropLensAndTheCan()
+    {
+        Run(Woodland(), async walk =>
+        {
+            walk.Stand.Command(RackCommand.Habitat);
+            Assert.That(walk.Frame().HabitatLens, Is.False);
+            walk.Stand.ToggleHabitatLens(walk.Display);
+            Assert.That(walk.Frame().Lens, Is.EqualTo(RackLens.Off));
+            Assert.That(walk.Ringed(RingKind.HabitatCandidate), Is.EquivalentTo(new[] { Kept, Second }));
+            walk.Stand.CycleLens(walk.Display);
+            walk.Frame();
+            Assert.That(walk.Ringed(RingKind.CropCandidate), Is.EquivalentTo(Suggested));
+            Assert.That(walk.Ringed(RingKind.HabitatCandidate), Is.EquivalentTo(new[] { Kept, Second }));
+            await walk.Mark(Kept, "HabitatTree");
+            Assert.That(walk.Ringed(RingKind.HabitatCandidate), Is.EquivalentTo(new[] { Second }));
+            walk.Stand.ToggleHabitatLens(walk.Display);
+            Assert.That(walk.Frame().Lens, Is.EqualTo(RackLens.On));
+            Assert.That(walk.Ringed(RingKind.HabitatCandidate), Is.Empty);
+        });
     }
 
     [Test]

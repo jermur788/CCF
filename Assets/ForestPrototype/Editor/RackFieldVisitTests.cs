@@ -66,7 +66,7 @@ public sealed class RackFieldVisitTests
     }
 
     [Test]
-    public void LensPreviewNeedsFacingAndDistanceAndOnlyOneSuggestion()
+    public void LensFocusOnlyTracksMarkedTreesWithinReach()
     {
         var focus = new RackLensFocus();
         focus.Begin(true, Vector2.zero, Vector2.up);
@@ -76,13 +76,11 @@ public sealed class RackFieldVisitTests
         focus.Consider("nearer", Vector2.up * 3, false, false);
         focus.End();
         Assert.That(focus.Crop, Is.Null);
-        Assert.That(focus.Candidate, Is.EqualTo("nearer"));
         focus.Begin(true, Vector2.zero, Vector2.up);
         focus.Consider("near", Vector2.up * 4.9f, true, false);
         focus.Consider("gap", Vector2.up, false, false);
         focus.End();
         Assert.That(focus.Crop, Is.EqualTo("near"));
-        Assert.That(focus.Candidate, Is.Null);
     }
 
     [Test]
