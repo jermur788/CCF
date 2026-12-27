@@ -461,6 +461,7 @@ public sealed class RackTerrainTests
             Camera.main.transform.rotation = Quaternion.identity;
             var display = new RackDisplay();
             stand.CycleLens(display);
+            stand.InspectAimed((string)crop["treeId"]);
             stand.UpdateHud(new RackStandTests.Screen(), true, display);
             var lines = Object.FindObjectsByType<MeshFilter>().Select(f => f.sharedMesh).Single(m => m && m.name == "Tutorial base rings");
             Assert.That(lines.vertexCount, Is.GreaterThan(100));
