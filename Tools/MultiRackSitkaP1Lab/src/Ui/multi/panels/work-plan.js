@@ -722,10 +722,10 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     if (!et?.open || !extendTreatmentAvailable() || state.busy || blocked()) return;
     if (et.catalogue && et.key === rootKey()) return readProposal(et, et.ids);
     resetExtend(et.sourceRackId);
-    Object.assign(state.extendTreatment, { included: et.included, inspecting: et.inspecting, forkSeen: et.forkSeen });
+    Object.assign(state.extendTreatment, { included: et.included, inspecting: et.inspecting });
     await readProposal(state.extendTreatment, null);
     // The panel was empty for a moment and lost its place: show the tree being inspected again.
-    if (extendInspection()) showInspectionCard(null);
+    if (extendInspection()) showInspectionCard();
   }
 
   // The one engine call behind both the Extend panel and the Work Plan's comparison. Read-only.
@@ -765,7 +765,6 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
       if (et.ids.length) return readProposal(et, et.ids);
     } else if (p.targets.length === ids.length && selectedTargets(p.targets, ids).length === ids.length) {
       et.preview = p;
-      if (et.forkSeen) et.inspectedPreview = p;
     } else {
       et.refusal = 'The target racks changed. Choose Try again.';
     }
@@ -779,45 +778,30 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     if (!extendInspection()) et.inspecting = null;
   }
 
-  // Only the guided comparison needs this visit, and only when this preview actually proposes the fork. One visit is enough
-  // while the panel stays open: a later reading that still proposes the fork does not lock Apply again (forkSeen).
-  function needsForkInspection(et) {
-    return document.querySelector('#learn-step [data-tutorial-step-id="rack2-thinning"]') &&
-      et.preview && et.inspectedPreview !== et.preview &&
-      et.preview.targets.some(t => t.habitatTreeIds.some(id => treeLabel(id) === 'R2-13'));
-  }
-
-  // "Inspect R2-13": the tree's details open under its button and the map moves to it, with a labelled ring round it. The
-  // proposal and the ticked racks stay as they are. Choosing it again brings the map back to the tree.
+  // Inspection is optional and leaves the proposal and ticked racks intact.
   async function inspectProposal(areaId, treeId) {
     const et = state.extendTreatment;
     if (!et) return;
-    const unlocks = treeLabel(treeId) === 'R2-13' && Boolean(needsForkInspection(et));
     et.inspecting = { areaId, treeId, onMap: null };
-    // The woodland changed under the button before the page was drawn again: nothing can be shown, so nothing counts as seen.
+    // The woodland changed under the button before the page was drawn again: the proposal may no longer include this tree.
     if (!extendInspection()) {
       et.inspecting = null;
       hooks.renderAll();
       return;
     }
-    if (treeLabel(treeId) === 'R2-13') {
-      et.forkSeen = true;
-      et.inspectedPreview = et.preview;
-    }
     hooks.renderAll();
-    showInspectionCard(unlocks ? 'extend-accept' : null);
+    showInspectionCard();
     const onMap = await hooks.focusProposal(areaId, treeId);
     const now = state.extendTreatment;
     if (now?.inspecting?.treeId !== treeId) return; // closed, or another tree chosen, while its rack was loading
     now.inspecting = { areaId, treeId, onMap: Boolean(onMap) };
     hooks.renderAll();
-    showInspectionCard(null);
+    showInspectionCard();
     announce('Inspecting ' + treeLabel(treeId) + ' in ' + rackName(areaId) + '. ' + inspectionPlace(onMap, treeId));
   }
 
-  function showInspectionCard(focusId) {
+  function showInspectionCard() {
     byId('extend-inspection')?.scrollIntoView({ block: 'nearest' });
-    if (focusId) byId(focusId).focus({ preventScroll: true });
   }
 
   function closeInspection() {
@@ -848,7 +832,7 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
   export function onExtendAccept() {
     const et = state.extendTreatment;
     const p = et?.preview;
-    if (!et?.open || !p || hooks.followUpExtensionHint?.(p) || needsForkInspection(et) || et.key !== rootKey() || state.busy || blocked() || !extendTreatmentAvailable() ||
+    if (!et?.open || !p || hooks.followUpExtensionHint?.(p) || et.key !== rootKey() || state.busy || blocked() || !extendTreatmentAvailable() ||
         !et.ids.length || !(p.proposedCropTreeCount || p.proposedHabitatTreeCount || p.proposedRemovalCount) ||
         (state.view.approved && p.proposedRemovalCount)) return;
     const body = { fence: p.fence, sourceRackId: et.sourceRackId, targetRackIds: et.ids, previewKey: p.previewKey };
@@ -996,16 +980,15 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     // Auto-preview replaces the Preview click; the button returns only as Try again after a refusal for the current state.
     byId('extend-preview').hidden = stale || !et.refusal || Boolean(et.noFelling);
     byId('extend-preview').disabled = blocked() || et.pending || Boolean(p && !et.ids.length);
-    const inspectFirst = needsForkInspection(et);
     const gapHint = hooks.followUpExtensionHint?.(et.preview);
-    byId('extend-accept').disabled = Boolean(gapHint) || blocked() || !et.preview || !total || Boolean(approved) || Boolean(inspectFirst);
+    byId('extend-accept').disabled = Boolean(gapHint) || blocked() || !et.preview || !total || Boolean(approved);
 
     const result = byId('extend-result');
     const source = p?.source;
     const hint = stale ? 'The woodland changed. Reading the racks again…' : et.refusal || gapHint ||
       (et.pending ? 'Reading the selected racks…' : !p ? 'Choose a rack with pending or completed felling this year.' :
         approved ? 'Cancel the approved Work Plan before staging more removals.' :
-        !et.ids.length ? 'No target selected.' : !total ? 'No proposed changes.' : inspectFirst ? 'Inspect R2-13 before applying these marks.' : '');
+        !et.ids.length ? 'No target selected.' : !total ? 'No proposed changes.' : '');
     byId('extend-treatment').dataset.extendState = stale ? 'stale' : et.pending ? 'reading' : et.refusal ? 'refused' : p ? 'ready' : 'idle';
     const nodes = [snapshot(et.sourceRackId)];
     if (!stale && et.noFelling) nodes.push(el('div', { class: 'extend-advice', 'data-extend-advice': 'no-felling' },

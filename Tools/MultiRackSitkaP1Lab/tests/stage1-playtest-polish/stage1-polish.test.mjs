@@ -33,7 +33,7 @@ function check(name, body) {
 
 check('P01 two assisted choices precede the overview, both halves and a single execution', () => {
   assert.deepEqual(STAGE_1.steps.map(s => s.id), ['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'solo-two',
-    'marks-above', 'rack1-framework', 'walk-mark', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk', 'advance1']);
+    'marks-above', 'rack1-framework', 'walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk', 'advance1']);
 });
 check('P02 the opening has a desktop and a map orientation', () => {
   const opening = STAGE_1.steps[0];

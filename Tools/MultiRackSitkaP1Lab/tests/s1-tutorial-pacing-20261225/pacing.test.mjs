@@ -128,7 +128,9 @@ test('1: every key the two cards name does what the card says', () => {
   assert.equal(actionOf('e', 'KeyE').action, 'rack');
   const guide = new Map(SHORTCUTS);
   assert.match(guide.get('Right-drag'), /orbit/);
-  assert.match(guide.get('T'), /whole stand/);
+  assert.deepEqual(actionOf('o', 'KeyO'), { action: 'overhead' });
+  assert.match(guide.get('O'), /same spot/);
+  assert.equal(guide.has('T'), false);
   assert.deepEqual(actionOf('r', 'KeyR'), { action: 'resetCamera' });
   assert.match(guide.get('R'), /angled whole-stand view/);
 });
@@ -160,6 +162,11 @@ for (const count of [0, 1, 6]) {
     assert.equal(page.step(), 'walk-mark');
     page.button('tutorial-half-done').click();
     page.render();
+    assert.equal(page.step(), 'rack-overview');
+    page.render();
+    assert.equal(page.step(), 'rack-overview');
+    page.button('tutorial-continue').click();
+    page.render();
     assert.equal(page.step(), 'rack2-habitat');
   });
 }
@@ -180,6 +187,11 @@ test('2: with the desktop app, the second half offers its finish button only aft
     assert.equal(page.step(), 'walk-mark');
     page.button('tutorial-half-done').click();
     page.render();
+    assert.equal(page.step(), 'rack-overview');
+    page.render();
+    assert.equal(page.step(), 'rack-overview');
+    page.button('tutorial-continue').click();
+    page.render();
     assert.equal(page.step(), 'rack2-habitat');
   }
 });
@@ -197,7 +209,7 @@ test('3: Rack 2 has a Habitat Tree lesson and then an Extend Treatment lesson, a
   assert.match(habitat.how, /Show Habitat Candidates.*use H/);
   assert.equal(habitat.extendTreatment, undefined);
   assert.doesNotMatch([extend.title, extend.prompt, extend.note, extend.why].join('\n'), /Habitat|fork|R2-13/);
-  assert.match(extend.how, /Open Extend Treatment\..*Apply Marks & Stage Removals/s);
+  assert.match(extend.how, /Open the Extend tab\..*Apply Marks & Stage Removals/s);
   assert.equal(extend.extendTreatment, true);
 });
 
@@ -218,12 +230,12 @@ test('3: while Rack 1 has nothing to copy, the Extend card is the manual route, 
   const byHand = () => {
     assert.equal(page.step(), 'rack2-thinning');
     assert.match(page.text(), /no Rack 1 sample.*add a rival/);
-    assert.doesNotMatch(page.text(), /Open Extend Treatment|Apply Marks/);
+    assert.doesNotMatch(page.text(), /Open the Extend tab|Apply Marks/);
   };
   const extend = () => {
     assert.equal(page.step(), 'rack2-thinning');
     assert.match(page.text(), /Rack 1 as the source/);
-    assert.match(page.text(), /Open Extend Treatment\..*Apply Marks & Stage Removals/s);
+    assert.match(page.text(), /Open the Extend tab\..*Apply Marks & Stage Removals/s);
     assert.doesNotMatch(page.text(), /can’t help yet/);
   };
   byHand();
@@ -236,7 +248,7 @@ test('3: while Rack 1 has nothing to copy, the Extend card is the manual route, 
   page.woodland.approved = true;
   page.render();
   assert.match(page.text(), /Edit plan/);
-  assert.doesNotMatch(page.text(), /Open Extend Treatment|Apply Marks/);
+  assert.doesNotMatch(page.text(), /Open the Extend tab|Apply Marks/);
   page.woodland.approved = false;
   page.render();
   extend();
@@ -264,9 +276,9 @@ function panel(page, { offer = {}, ids = ['MA-B'], source = 'MA-A', eligible = t
 const isHand = page => {
   assert.equal(page.step(), 'rack2-thinning');
   assert.match(page.text(), /no usable proposals.*Inspect Rack 2 yourself/);
-  assert.doesNotMatch(page.text(), /Open Extend Treatment|Apply Marks/);
+  assert.doesNotMatch(page.text(), /Open the Extend tab|Apply Marks/);
 };
-const isExtend = page => assert.match(page.text(), /Open Extend Treatment.*Apply Marks & Stage Removals/);
+const isExtend = page => assert.match(page.text(), /Open the Extend tab.*Apply Marks & Stage Removals/);
 async function sampled() {
   const page = await start(passed('rack2-thinning'), 'rack2-thinning');
   page.woodland.fells = ['MA-A-0200'];
@@ -325,14 +337,11 @@ test('3: "nothing to offer" outlives the closed panel, until the marks it came f
   isExtend(page);
 });
 
-test('3: while Apply waits for the R2-13 inspection the card says to inspect first, and does not switch to by hand', async () => {
+test('3: a proposed R2-13 keeps the ordinary Apply guidance', async () => {
   const page = await sampled();
   const offer = { habitatTreeIds: ['MA-B-0013'], removals: fell };
   panel(page, { offer });
-  assert.match(page.text(), /Inspect the suggested Habitat Tree.*before applying/);
-  assert.doesNotMatch(page.text(), /R2-13/);
-  state.extendTreatment.inspectedPreview = state.extendTreatment.preview;
-  page.runner.tutorialAfterRender(state);
+  assert.doesNotMatch(page.text(), /R2-13|Inspect the suggested/);
   isExtend(page);
 });
 
@@ -406,7 +415,7 @@ const OLD = ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'wal
   'rack2-thinning', 'thinning-execute', 'advance1', 'historyOpen', 'growthResponse'];
 // [the card an older save was on, the card it opens on now]
 const RESUME = [['stand-metrics', 'look-around'], ['crop', 'crop'], ['mark', 'mark'], ['habitat', 'habitat'],
-  ['rack1-framework', 'rack1-framework'], ['walk-mark', 'walk-mark'], ['overhead-scan', 'rack2-habitat'], ['draft-review', 'rack2-habitat'],
+  ['rack1-framework', 'rack1-framework'], ['walk-mark', 'walk-mark'], ['overhead-scan', 'rack-overview'], ['draft-review', 'rack-overview'],
   ['rack2-thinning', 'rack2-thinning'], ['thinning-execute', 'thinning-execute'], ['advance1', 'advance1'],
   ['historyOpen', null], ['growthResponse', null]];
 test('5: an older save opens on the same card, or on the one that replaced it, and keeps what it recorded', async () => {

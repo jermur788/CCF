@@ -2637,9 +2637,12 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   function extendTabControl() {
     const pane = byId('side').getAttribute('data-pane');
     if (pane !== 'extend') return { node: byId('extend-tab'), role: 'tab' };
+    const et = state.extendTreatment;
+    if (et?.sourceRackId !== allAreas()[0]?.areaId) return action(byId('extend-source'));
+    const target = allAreas()[1]?.areaId;
+    if (!et.ids.includes(target)) return action(document.querySelector('[data-include-rack="' + CSS.escape(target) + '"]'));
     const accept = byId('extend-accept');
-    if (accept && !accept.disabled) return action(accept);
-    return action(document.querySelector('[data-inspect-proposal]'));
+    return !accept.disabled && et.preview?.targets.some(t => t.rackId === target && t.removals.length) ? action(accept) : null;
   }
   function advanceControl() {
     const skip = byId('skip-review');
@@ -2675,6 +2678,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     'solo-two': draftingWaveControl,
     'marks-above': () => action(byId('view25d-overhead')),
     'review-plant-plan': planControl,
+    'rack-overview': () => state.inspectorCollapsed ? action(byId('inspector-toggle')) :
+      { node: document.querySelector('[data-pane-button="rack"]'), role: 'tab' },
     'rack2-thinning': extendTabControl,
     'thinning-execute': planControl,
     advance1: advanceControl,

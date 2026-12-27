@@ -1511,8 +1511,6 @@ function extendOffer(view) {
     if (eligible && !et.ids.includes(rack2)) return 'rack2Left';
     const offer = eligible ? inRack2(et.preview) : null;
     ui.extendNothing = offer?.removals.length ? null : extendBasis(view);
-    // The panel keeps Apply locked until this tree has been looked at (needsForkInspection).
-    if (offer?.removals.length && et.inspectedPreview !== et.preview && offer.habitatTreeIds.some((id) => treeLabel(id) === 'R2-13')) return 'inspect';
   }
   return ui.extendNothing && sameExtendBasis(ui.extendNothing, extendBasis(view)) ? 'nothing' : null;
 }
@@ -1667,8 +1665,7 @@ function paintGuidedControl(step) {
   if (target.closest('#side') || target.id === 'tutorial-continue') target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-// "Inspect R2-13" unlocks Apply without rendering the page, so the Extend card watches Apply itself and renders when its words
-// no longer match the panel.
+// Preview and pruning results can arrive after the card was rendered.
 function refreshExtendCard() {
   const lesson = activeLesson();
   const entry = lesson && progress.lessons[lesson.lessonId];
@@ -1922,7 +1919,18 @@ export function migrateLessonEntry(lesson, entry) {
     }
   }
   if (lesson.scenarioId === 'scenario-1') {
-    if (entry.course === 4) return changed;
+    if (entry.course === 4) {
+      // The four-stage course gained a read step. An older save in Rack 2 must
+      // not wrap back to it when completeStep looks for unfinished cards.
+      if (lesson.stage === 1 && !entry.completedStepIds.includes('rack-overview')) {
+        const later = lesson.steps.slice(lesson.steps.findIndex(step => step.id === 'rack-overview') + 1);
+        if (entry.completed || later.some(step => step.id === entry.activeStepId || entry.completedStepIds.includes(step.id))) {
+          entry.completedStepIds.push('rack-overview');
+          return true;
+        }
+      }
+      return changed;
+    }
     entry.course = 4;
     // Keep completed journeys intact. Old Stage 4 alone ended before the closing review.
     if (entry.completed && lesson.stage !== 4) return true;

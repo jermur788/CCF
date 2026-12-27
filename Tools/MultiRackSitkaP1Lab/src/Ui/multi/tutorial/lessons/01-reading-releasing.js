@@ -36,9 +36,8 @@ const half = which => ({
   confirmReadyNote: 'You can leave suggestions unused.', confirmNoneNote: 'Leave this group alone if it has enough room.',
   progress: { kind: 'rackHalf', params: { half: which } }, cropRackOnly: 1, baselineFrom: 'crop',
 });
-const extend = 'Open Extend Treatment. Use Rack 1 as the source and Rack 2 as the target. Review the preview and choose Apply Marks & Stage Removals when ready.';
+const extend = 'Open the Extend tab. Use Rack 1 as the source and tick Rack 2 as the target. Check the preview, then choose Apply Marks & Stage Removals.';
 const whenExtend = {
-  inspect: { how: 'Inspect the suggested Habitat Tree in the preview before applying. You decide whether to protect it.' },
   rack2Left: { how: 'Include Rack 2 in the preview and check the proposed changes.' },
   otherSource: { how: 'Select Rack 1 as the source and Rack 2 as the target.' },
   nothing: { how: 'There are no usable proposals. Inspect Rack 2 yourself and choose removals only where crowns need room.' },
@@ -83,6 +82,7 @@ export const LESSON = Object.freeze({
       { ...half('second'), visit: 'replicate', walkRack: 1, secondHalfAfterWalk: true, spotlight: 'walk',
         mapInsteadLabel: 'Work on the Woodland Map', overhead: { prompt: 'Review the second half of Rack 1 on the Woodland Map.', how: keys, spotlight: null },
         afterWalk: { prompt: 'Are you happy with the second half?', how: 'Look across Rack 1. Change any marks you wish, then finish the second half.', spotlight: null } }),
+    read('rack-overview', 'Compare the two racks.', 'Open the Rack tab at the top right. Select Rack 1 or Rack 2, or press Q / E to switch. Compare the number of living trees and how many you’ve marked for timber or habitat.'),
     action('rack2-habitat', { id: 'rackHasHabitat', params: { rack: 2 } }, 'Protect one or more Habitat Trees in Rack 2.',
       'Select Rack 2 on the map. In Overlays, choose Show Habitat Candidates. Select a tree and use H to keep it for wildlife.',
       'Protecting it first keeps it in view when you judge the proposal.', { spotlight: 'overlays' }),

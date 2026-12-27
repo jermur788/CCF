@@ -614,6 +614,10 @@ await withFreshServer(async ({ url, baseUrl }) => {
     }
     await finishAtBottom('walk-mark');
     await click('#tutorial-half-done');
+    await step('rack-overview');
+    await click('[data-pane-button="rack"]');
+    await shot('rack-overview');
+    await next();
     await step('rack2-habitat');
     await changeRack(1);
     await overlay('habitat', true);

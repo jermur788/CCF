@@ -99,7 +99,7 @@ async function start(completedStepIds, activeStepId, { desktop = true, completed
 
 test('the first thinning has two reviewed halves and observes Rack 2 only after execution', () => {
   assert.deepEqual(ids, ['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above',
-    'rack1-framework', 'walk-mark', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk', 'advance1']);
+    'rack1-framework', 'walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk', 'advance1']);
   assert.deepEqual(LESSON.steps.filter(step => step.confirmWhenReady).map(step => step.id), ['rack1-framework', 'walk-mark']);
   assert.ok(!WALK_OBJECTIVE.completeAt);
 });
@@ -151,6 +151,9 @@ for (const [outcome, rackIndex, stage, ready] of [
     assert.equal(!!page.button('tutorial-half-done'), ready);
     if (ready) {
       page.button('tutorial-half-done').click();
+      page.render();
+      assert.equal(page.step(), 'rack-overview');
+      page.button('tutorial-continue').click();
       page.render();
       assert.equal(page.step(), 'rack2-habitat');
     }
