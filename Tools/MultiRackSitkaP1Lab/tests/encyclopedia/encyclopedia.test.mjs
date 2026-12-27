@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CATEGORIES, DEPTHS, ENCYCLOPEDIA_TEXT, TOPICS } from '../../src/Ui/multi/encyclopedia/topics.js';
 import { EXPLANATION_TOPICS, GUIDED_UNLOCKS, SPECIES_TOPICS, TUTORIAL_TOPICS } from '../../src/Ui/multi/encyclopedia/links.js';
-import { allTopicIds, guidedTopicIds, introducedBy, relatedTopicIds, searchTopics, topicById, topicForExplanation, topicForSpecies, topicForTutorialStep, visibleTopicIds } from '../../src/Ui/multi/encyclopedia/discovery.js';
+import { allTopicIds, guidedTopicIds, introducedBy, relatedTopicIds, searchTopics, setTopicScope, topicById, topicForExplanation, topicForSpecies, topicForTutorialStep, visibleTopicIds } from '../../src/Ui/multi/encyclopedia/discovery.js';
 import { initEncyclopedia, isEncyclopediaOpen, openEncyclopedia } from '../../src/Ui/multi/encyclopedia/panel.js';
 import { LESSON as CHAPTER1, STAGE_2 as STAGE2 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { LESSON as CHAPTER2, STAGE_4 as STAGE4 } from '../../src/Ui/multi/tutorial/lessons/02-next-generation.js';
 import { LESSON as CONTROLS } from '../../src/Ui/multi/tutorial/lessons/controls.js';
+import { LESSONS, lessonById, scenarioOneLessonIds } from '../../src/Ui/multi/tutorial/curriculum.js';
 
 let checks = 0;
 function ok(name) { checks += 1; console.log('PASS ' + name); }
@@ -113,26 +114,38 @@ for (const [key, topicId] of Object.entries(EXPLANATION_TOPICS)) {
   assert.equal(topicForExplanation(key), topicId);
 }
 ok('every pinned explanation (' + explanationKeys.length + ') maps to an existing topic');
-// Every "Why does this matter?" of Stage 1 and Stage 3 must deep-link to an encyclopedia topic: section 10 at the end checks that.
+// Every "Why does this matter?" of Scenario 1 must deep-link to an encyclopedia topic: section 10 at the end checks that.
 assert.equal(topicForTutorialStep('01-reading-releasing', 'crop'), 'crop-trees');
 assert.equal(topicForTutorialStep('01-reading-releasing', 'mark'), 'crown-thinning');
 assert.equal(topicForTutorialStep('01-reading-releasing', 'habitat'), 'habitat-trees');
 assert.equal(topicForTutorialStep('01-reading-releasing', 'rack1-framework'), 'crop-trees', 'Finish Rack 1 links to Crop trees');
 assert.equal(topicForTutorialStep('01-reading-releasing', 'rack2-thinning'), 'crown-thinning', 'Carry Across to Rack 2 links to Crown thinning');
 assert.equal(topicForTutorialStep('01-reading-releasing', 'thinning-execute'), 'work-plans', 'Review, Approve & Execute links to Work plans');
-// S1 card decisions (2026-12-27): only the cards with a forestry explanation keep a "Why does this matter?". The controls lesson
-// teaches no forestry and has none. A reason that is there is never blank.
-assert.deepEqual(CHAPTER1.steps.filter((s) => s.why).map((s) => s.id),
-  ['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'rack1-framework', 'rack2-thinning', 'thinning-execute']);
-assert.deepEqual(CHAPTER2.steps.filter((s) => s.why).map((s) => s.id), ['gap', 'inspect-gap', 'choose-planting', 'inspect-young-trees']);
+// The cards are read from the live course, every playable stage of Scenario 1, by the runner's own rule: a step with a `why` shows
+// "Why does this matter?", and its page is the links.js mapping or the step's own whyTopic. No list of stages is kept here.
+const runnerSource = readFileSync(new URL('../../src/Ui/multi/tutorial/runner.js', import.meta.url), 'utf8');
+assert.match(runnerSource, /\n {4}if \(step\.why\) \{\n {6}const why = el\('details', \{ class: 'tutorial-why'/, 'the runner shows a reason on every step that has one');
+assert.match(runnerSource, /const topicId = topicForTutorialStep\(lesson\.lessonId, step\.id\) \|\| step\.whyTopic;/, 'the runner finds the page this way');
+assert.doesNotMatch(runnerSource, /\bwhy:/, 'and never swaps the reason of a card');
+const reasonSteps = scenarioOneLessonIds().map(lessonById).flatMap((lesson) => lesson.steps.filter((step) => step.why).map((step) =>
+  ({ lesson, step, key: lesson.lessonId + '/' + step.id, topicId: topicForTutorialStep(lesson.lessonId, step.id) || step.whyTopic || null })));
+// S1 card decisions (2026-12-27, s1-2d-playtest-fixes2/IMPLEMENTATION-AND-VERIFICATION.md): only the cards with a forestry
+// explanation keep one. This is the approved table, so another stage or another reason fails until it is agreed too.
+assert.deepEqual(reasonSteps.map((r) => r.key), [
+  ...['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'rack1-framework', 'rack2-thinning', 'thinning-execute'].map((id) => '01-reading-releasing/' + id),
+  ...['follow-up', 'review', 'execute'].map((id) => 's1-02-second-thinning/' + id),
+  ...['gap', 'inspect-gap', 'choose-planting', 'inspect-young-trees'].map((id) => '02-bringing-on-next-generation/' + id),
+  ...['structure', 'independent'].map((id) => 's1-04-expanding-light/' + id)]);
+// The controls lesson teaches no forestry and has none.
 assert.deepEqual(CONTROLS.steps.filter((s) => s.why), []);
-const reasonSteps = [CHAPTER1, CHAPTER2].flatMap((lesson) => lesson.steps.filter((step) => step.why).map((step) =>
-  ({ lesson, step, key: lesson.lessonId + '/' + step.id, topicId: topicForTutorialStep(lesson.lessonId, step.id) || step.whyTopic })));
-for (const { step, key, topicId } of reasonSteps) {
-  assert.ok(typeof step.why === 'string' && step.why.trim(), key + ' has a reason to quote');
-  if (topicId) assert.ok(topicById(topicId), key + ' names a real topic');
-}
-ok('Chapter 1 and Chapter 2 explain exactly the agreed cards, every reason has text, and every topic they name exists');
+for (const { step, key } of reasonSteps) assert.ok(typeof step.why === 'string' && step.why.trim(), key + ' has a reason to quote');
+// A page must exist, and Scenario 1 must be able to show it: its scope hides some pages, and a card gets no link to a hidden one.
+for (const [key, topicId] of Object.entries(TUTORIAL_TOPICS)) assert.ok(topicById(topicId), key + ' names a real topic');
+setTopicScope('demo1');
+assert.equal(topicById('harvesting-lens'), null, 'the Scenario 1 scope is on');
+for (const { key, topicId } of reasonSteps) if (topicId) assert.ok(topicById(topicId), key + ' names a page that Scenario 1 can open');
+setTopicScope(null);
+ok('all four Scenario 1 stages explain exactly the agreed cards, every reason has text, and every page they name can be opened there');
 assert.equal(topicForSpecies('sitka-spruce'), 'sitka-spruce');
 assert.equal(topicForSpecies('sessile-oak'), 'sessile-oak');
 assert.equal(topicForSpecies('beech'), 'european-beech');
@@ -188,7 +201,8 @@ assert.ok(!start2.includes('harvesting-lens') && !start2.includes('habitat-lens'
 ok('Chapter 2 adds Regeneration lens, Sessile oak, European beech, Planting & Shelters and Habitat Trees on top of Chapter 1');
 for (const { lesson, step, key, topicId } of reasonSteps) {
   if (!topicId) continue; // a reason with no link at all fails in section 10
-  const open = guidedTopicIds(atStep(lesson.lessonId, lesson.steps.map((s) => s.id), step.id));
+  // As the panel does it: a stage with no unlock rules opens every page.
+  const open = visibleTopicIds(guidedTopicIds(atStep(lesson.lessonId, lesson.steps.map((s) => s.id), step.id)));
   assert.ok(open.includes(topicId), key + ' deep-links only to an opened topic');
 }
 ok('every "Why does this matter?" link points at a topic already open at that step');
@@ -248,7 +262,7 @@ assert.ok(!/History|Then vs|Review Snapshot/.test(chapter1Copy), 'Stage 1 sends 
 assert.match(STAGE2.steps.find((s) => s.id === 'review').prompt, /Compare a Crop Tree in Then vs\. Now/);
 assert.match(STAGE4.steps[0].how, /^Open History\./);
 // One link per card, in "Why does this matter?". The instructions carry none.
-assert.deepEqual([CHAPTER1, CHAPTER2, CONTROLS].flatMap((l) => l.steps).filter((s) => s.howTopic).map((s) => s.id), []);
+assert.deepEqual(LESSONS.flatMap((l) => l.steps).filter((s) => s.howTopic).map((s) => s.id), []);
 ok('Stage 1 copy: worked examples, delayed overlays, contextual keys, fast rhythm on the two halves, 20% guardrail (no floor), direct Execute and Year 4 as the end');
 
 assert.equal(guidedTopicIds(null), null, 'no lesson: every topic');
@@ -259,8 +273,8 @@ for (const lessonId of Object.keys(GUIDED_UNLOCKS)) {
   const chapter = GUIDED_UNLOCKS[lessonId];
   for (const id of [...chapter.atStart, ...Object.values(chapter.atStep).flat()]) assert.ok(topicById(id), lessonId + ' unlock ' + id + ' resolves');
   for (const stepId of Object.keys(chapter.atStep)) {
-    const lesson = [CHAPTER1, CHAPTER2].find((l) => l.lessonId === lessonId);
-    assert.ok(lesson.steps.some((s) => s.id === stepId), lessonId + ' unlock step ' + stepId + ' exists');
+    const lesson = lessonById(lessonId);
+    assert.ok(lesson && lesson.steps.some((s) => s.id === stepId), lessonId + ' unlock step ' + stepId + ' exists');
   }
 }
 assert.equal(introducedBy('habitat-trees'), 'Chapter 1');
@@ -346,10 +360,11 @@ ok('Crop Tree copy: 5–7 m framework, plain candidate rule with patch fallback,
 // ---- 10. every reason has its page, and links.js names only real steps ---------------------------------------------------
 // Last in the file on purpose: both fail while encyclopedia/links.js still describes the five-stage course, and nothing above
 // should stay unchecked because of it. See Docs/Handoffs/MultiRack-Simulation-20261227/test-suite-tidy/BUILD-HANDOFF.md.
-const allLessonSteps = [CHAPTER1, CHAPTER2, CONTROLS].flatMap((l) => l.steps.map((s) => l.lessonId + '/' + s.id));
+// Both sides come from the live course: every reason in Scenario 1, and every step of every lesson in the registry.
+const allLessonSteps = LESSONS.flatMap((l) => l.steps.map((s) => l.lessonId + '/' + s.id));
 const linkFaults = { 'a "Why does this matter?" with no encyclopedia page': reasonSteps.filter((r) => !r.topicId).map((r) => r.key),
   'a mapping for a step that no longer exists': Object.keys(TUTORIAL_TOPICS).filter((key) => !allLessonSteps.includes(key)) };
 assert.deepEqual(linkFaults, { 'a "Why does this matter?" with no encyclopedia page': [], 'a mapping for a step that no longer exists': [] });
-ok('every "Why does this matter?" of Chapter 1 and Chapter 2 deep-links to a topic, and no mapping names a missing step');
+ok('every "Why does this matter?" of Scenario 1 (' + reasonSteps.length + ') deep-links to a topic, and no mapping names a missing step');
 
 console.log('ENCYCLOPEDIA-TEST-SUMMARY checks=' + checks + ' failed=0');
