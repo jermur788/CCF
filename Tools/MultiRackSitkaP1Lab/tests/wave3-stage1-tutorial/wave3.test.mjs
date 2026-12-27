@@ -9,12 +9,12 @@ import { checkIdsOf, evaluateCheck } from '../../src/Ui/multi/tutorial/checks.js
 import { SHORTCUTS, shortcutAction } from '../../src/Ui/multi/store.js';
 
 const step = id => LESSON.steps.find(s => s.id === id);
-// Stage 1 cards. The four-stage course of 2026-12-27 (0fa08e261, script in s1-unified-2d/UNIFIED-SCRIPT-AND-PICK.md) set today's
-// fifteen cards and their copy: a guided pocket in the wood, two choices of the player's own, both halves of Rack 1, then Rack 2,
-// one shared Work Plan, a look at the result and Year 4. b1d900664 added the Rack comparison between the racks. The earlier
+// Stage 1 cards. The four-stage course of 2026-12-27 (0fa08e261, script in s1-unified-2d/UNIFIED-SCRIPT-AND-PICK.md) now has
+// fourteen cards: a guided pocket in the wood, two choices of the player's own, both halves of Rack 1, then Rack 2,
+// one shared Work Plan and Year 4. b1d900664 added the Rack comparison between the racks. The earlier
 // navigation, stand-figure, marks-check, Overhead-scan, draft-review and Snapshot cards are gone.
 const CARDS = Object.freeze(['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above', 'rack1-framework', 'walk-mark',
-  'rack-overview', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk', 'advance1']);
+  'rack-overview', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1']);
 test('Stage 1 cards in order, merged Rack 1 guidance and separate Habitat explanation', () => {
   const ids = LESSON.steps.map(s => s.id);
   assert.deepEqual(ids, CARDS);
@@ -89,13 +89,14 @@ test('no inspection hold; teach the marking keys on the two halves and carry Rac
   // Rack 2 through Extend with Rack 1 as the sample, and by hand when there is no sample. The rack keys are named on the
   // comparison card and checked in the shortcuts guide and the key map.
   const rack2 = step('rack2-thinning');
-  assert.equal(rack2.how, 'Open the Extend tab. Use Rack 1 as the source and tick Rack 2 as the target. Check the preview, then choose Apply Marks & Stage Removals.');
+  assert.equal(rack2.how, 'Extend Treatment uses your Rack 1 marks to suggest trees to keep and fell in Rack 2. ' +
+    'On larger stands, this saves you marking each rack from scratch. Open the Extend tab. Use Rack 1 as the source and tick Rack 2 as the target. Check the preview, then choose Apply Marks & Stage Removals.');
   assert.equal(rack2.why, 'Look for crowns that already have room in Rack 2. You can leave their neighbours in place.');
   assert.match(rack2.whenNoSample.how, /add a rival where a crown needs more room/);
   assert.equal(LESSON.steps[LESSON.steps.indexOf(rack2) - 1].id, 'rack2-habitat');
   assert.equal(step('rack2-habitat').extendTreatment, undefined, 'the Habitat Tree card leaves Extend for the next one');
   assert.equal(rack2.extendTreatment, true);
-  assert.match(step('rack-overview').how, /press Q \/ E to switch/);
+  assert.match(step('rack-overview').how, /Use Q \/ E to switch racks\./);
   assert.match(new Map(SHORTCUTS).get('Q / E'), /previous \/ next rack/);
   assert.deepEqual({ ...shortcutAction({ key: 'q', code: 'KeyQ' }) }, { action: 'rack', delta: -1 });
   assert.deepEqual({ ...shortcutAction({ key: 'e', code: 'KeyE' }) }, { action: 'rack', delta: 1 });

@@ -219,10 +219,10 @@ for (const { lesson, step, key, topicId } of reasonSteps) {
 ok('every "Why does this matter?" link points at a topic already open at that step');
 
 // The four-stage course (2026-12-27, UNIFIED-SCRIPT-AND-PICK.md): worked examples, two choices of the player's own, each half of
-// Rack 1, then Rack 2, the cut, a look at the openings and Year 4. The year comparison is Stage 2's 'review' card.
+// Rack 1, then Rack 2, the cut and Year 4. The year comparison is Stage 2's 'review' card.
 const ch1Order = CHAPTER1.steps.map(s => s.id);
 assert.deepEqual(ch1Order, ['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above', 'rack1-framework',
-  'walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk', 'advance1']);
+  'walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1']);
 const stepOf = id => CHAPTER1.steps.find(s => s.id === id);
 const cropStep = stepOf('crop');
 assert.doesNotMatch(JSON.stringify(cropStep), /\b(G|Tab)\b|[Hh]alo|[Oo]verlay/);
@@ -232,12 +232,12 @@ assert.match(stepOf('habitat').how, /Select R1-122 or another suitable tree and 
 assert.match(stepOf('rack1-framework').how, /^Open Overlays and choose Show Crop Candidates\./);
 assert.match(stepOf('rack2-habitat').prompt, /one or more Habitat Trees in Rack 2/);
 assert.match(stepOf('rack2-habitat').how, /Select Rack 2.*Overlays, choose Show Habitat Candidates.*use H to keep it/);
-assert.doesNotMatch(JSON.stringify([stepOf('rack2-habitat'), stepOf('rack2-walk')]), /R2-13/);
+assert.doesNotMatch(JSON.stringify(stepOf('rack2-habitat')), /R2-13/);
 for (const id of ['rack2-habitat', 'rack2-thinning']) {
   assert.doesNotMatch([stepOf(id).prompt, stepOf(id).how].join(' '), /close[ -]up|from the side|side view/i, id);
 }
 ok('the worked examples and two free choices lead into the same combined thinning and review');
-const copyOf = (s) => [s.prompt, s.note, s.how, s.why, s.overhead?.prompt, s.overhead?.how, s.afterWalk?.prompt, s.afterWalk?.how].filter(Boolean).join(' ');
+const copyOf = (s) => [s.prompt, s.note, s.how, s.why, s.overhead?.prompt, s.overhead?.note, s.overhead?.how, s.afterWalk?.prompt, s.afterWalk?.how].filter(Boolean).join(' ');
 const chapter1Copy = [CHAPTER1.blurb, ...CHAPTER1.steps.map(copyOf)].join(' ');
 // 10–12 m is only ever the guide for maturity, never a spacing to aim for now.
 assert.ok(!/10.12 m|10 to 12 m|largest fifth/.test(chapter1Copy.replaceAll('At maturity the guide is about 10–12 m.', '')),
@@ -258,7 +258,11 @@ assert.ok(ch1Order.indexOf('rack1-framework') > ch1Order.indexOf('mark') && ch1O
   'the fast rhythm step comes after the hand release and the Habitat Tree');
 assert.ok(!/CI share/.test(chapter1Copy), 'no "CI share" survives anywhere in the chapter copy');
 assert.ok(!/select 4 Crop Trees/i.test(chapter1Copy), 'the "select 4 Crop Trees" instruction is gone');
-assert.ok(!/\d\s*(%|per ?cent)/i.test(chapter1Copy), 'no thinning percentage to hit anywhere in the Stage 1 copy');
+const thinningGuide = 'About 15–20% removal is a guide for the full first thinning.';
+const walkMark = stepOf('walk-mark');
+assert.ok(walkMark.overhead.note.endsWith(thinningGuide) && walkMark.afterWalk.how.endsWith(thinningGuide));
+assert.doesNotMatch(chapter1Copy.replaceAll(thinningGuide, ''), /\d\s*(%|per ?cent)/i,
+  'no thinning percentage outside the full first thinning guide');
 const execStep = stepOf('thinning-execute');
 assert.match(execStep.how, /Check the effect on the stand and remove unwanted orders\. Choose Approve to lock the plan, then Execute to carry it out\./,
   'the combined thinning step matches direct Execute (no second modal)');

@@ -8,11 +8,11 @@ import { freshState, salvageState } from '../../src/Ui/multi/tutorial/persistenc
 import { migrateCourse } from '../../src/Ui/multi/tutorial/runner.js';
 
 const STAGE1_STEP_IDS = ['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above', 'rack1-framework', 'walk-mark',
-  'rack-overview', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk', 'advance1'];
+  'rack-overview', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1'];
 
-test('Stage 1 has its 15 step ids in order, none of them a welcome', () => {
+test('Stage 1 has its 14 step ids in order, none of them a welcome', () => {
   assert.deepEqual(LESSON.steps.map((step) => step.id), STAGE1_STEP_IDS);
-  assert.equal(CHROME.stepOf(1, LESSON.steps.length), 'Step 1 of 15');
+  assert.equal(CHROME.stepOf(1, LESSON.steps.length), 'Step 1 of 14');
 });
 
 test('progress still waiting on the old welcome loses the flag and keeps everything else', () => {

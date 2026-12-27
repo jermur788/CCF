@@ -443,7 +443,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     // Back from 3D the player still says when the half is done (four stages, 2026-12-27). Then the two racks are compared.
     if (live) {
       await step('walk-mark');
-      assert.match(await text(), /Are you happy with the second half\?/);
+      assert.match(await text(), /Check the second half of Rack 1\./);
       await click('#tutorial-half-done');
     }
     await step('rack-overview');
@@ -527,18 +527,6 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
     }
     await click('#execute');
-    await step('rack2-walk'); // Rack 2 after the cut: a visit for looking only, or the same look on the map without the desktop app
-    if (live) {
-      assert.equal(await page.locator('#tutorial-continue').isVisible(), false, 'the visit, not a Continue button, finishes this card');
-      await click('#walk-rack');
-      await page.waitForFunction(() => window.messages.length === 3);
-      const message = await page.evaluate(() => window.messages.at(-1));
-      assert.deepEqual([message.rackIndex, message.observeOnly, 'tutorialStage' in message], [1, true, false]);
-      assert.deepEqual([registrations[2].mode, registrations[2].objective.id], ['observe', 's1-after-thinning']);
-      const { leaseId } = await api('lock', {});
-      await api('unlock', { leaseId });
-      await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
-    } else await click('#tutorial-continue');
     await step('advance1');
     const executed = await view();
     assert.equal(executed.source.workRevision, 1);
@@ -576,7 +564,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     await page.getByRole('button', { name: 'Start Stage 2', exact: true }).click();
     await step('follow-up');
     assert.equal((await view()).source.ecologicalYear, 4);
-    assert.equal(registrations.length, live ? 3 : 0);
+    assert.equal(registrations.length, live ? 2 : 0);
     assert.equal(await page.evaluate(() => {
       const canvas = document.querySelector('#view25d-host canvas');
       const gl = canvas.getContext('webgl2');
@@ -588,7 +576,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       await click('#start-restart');
       await click('#app-confirm-do');
       await beginFromBriefing(page); // Restart shows the briefing again
-      await page.waitForFunction(() => window.messages.length === 4);
+      await page.waitForFunction(() => window.messages.length === 3);
       const pending = await api('walk');
       assert.equal(pending.state, 'opening');
       assert.equal(pending.mode, 'mark');
@@ -596,14 +584,14 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
       await step('look-around'); // a cancelled opening leaves its card to do
       assert.equal((await api('status')).locked, false);
-      assert.equal(await page.evaluate(() => window.messages.length), 4);
+      assert.equal(await page.evaluate(() => window.messages.length), 3);
       assert.equal((await view()).source.ecologicalYear, 0);
       await page.route('**/api/unity-bridge/status', route =>
         route.fulfill({ json: { contract: 1, liveMarking: true } }), { times: 1 });
       await click('#walk-rack');
       await page.locator('#walk-result').filter({ hasText: 'This walk is unavailable. Try again or use the Woodland Map.' }).waitFor();
-      assert.equal(registrations.length, 4);
-      assert.equal(await page.evaluate(() => window.messages.length), 4);
+      assert.equal(registrations.length, 3);
+      assert.equal(await page.evaluate(() => window.messages.length), 3);
       console.log(name, 'legacy bridge refused without opening a new walk');
       console.log(name, 'cancelled opening returned to the 2.5D view without relaunching');
     }
