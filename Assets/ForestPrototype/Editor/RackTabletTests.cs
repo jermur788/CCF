@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
@@ -8,87 +9,258 @@ public sealed class RackTabletTests
     static readonly Rect Racks = Rect.MinMaxRect(0, 0, 40, 40);
     static readonly Rect Plot = new(0, 0, 500, 400);
 
-    // Panel coordinates. The first obstacle is the player, followed by the painted symbols.
-    static void CheckNumbers(float scale, Vector2[] trunks, params Vector2[] symbols)
+    // Panel coordinates. The first disc is the player's arrow, followed by the paint badges at marked trunks.
+    // Every badge is 22 high and 58 wide, the largest the map draws.
+    static Rect?[] CheckTags(float scale, Vector2?[] trunks, params Vector2[] marks)
     {
-        var centres = new Vector2?[trunks.Length];
-        var points = System.Array.ConvertAll(trunks, t => (Vector2?)t);
-        RackTablet.PlaceNumbers(Plot, scale, points, new List<Vector2>(symbols), centres);
+        var sizes = System.Array.ConvertAll(trunks, _ => new Vector2(58, 22));
+        var discs = new List<(Vector2, float)> { (Plot.center, RackTablet.ArrowRadius(scale)) };
+        foreach (var mark in marks) discs.Add((mark, RackTablet.BadgeRadius(scale)));
+        var pills = new List<Rect> { new(8, 8, 200, 24), new(Plot.width - 60, 8, 52, 24) };
+        var boxes = new Rect?[trunks.Length];
+        RackTablet.PlaceTags(Plot, trunks, sizes, discs, pills, boxes);
         for (int i = 0; i < trunks.Length; i++)
         {
-            Assert.That(centres[i].HasValue, Is.True, $"Missing number for row {i + 1}");
-            Vector2 point = centres[i].Value;
-            float offset = Vector2.Distance(point, trunks[i]);
-            // A mark at a corner is itself moved onto the page. Allow only that extra distance.
-            Vector2 onPage = new(Mathf.Clamp(trunks[i].x, 14, Plot.width - 14),
-                Mathf.Clamp(trunks[i].y, 14, Plot.height - 14));
-            Assert.That(Vector2.Distance(point, onPage), Is.LessThanOrEqualTo(34), $"Row {i + 1} too far from trunk");
-            Assert.That(point.x, Is.InRange(14, Plot.width - 14));
-            Assert.That(point.y, Is.InRange(14, Plot.height - 14));
+            if (trunks[i] is not Vector2 trunk || !Plot.Contains(trunk))
+            {
+                Assert.That(boxes[i], Is.Null, $"Row {i + 1} is off the map");
+                continue;
+            }
+            Assert.That(boxes[i].HasValue, Is.True, $"Missing badge for row {i + 1}");
+            var box = boxes[i].Value;
+            Assert.That(box.xMin >= 1 && box.yMin >= 1 && box.xMax <= Plot.width - 1 && box.yMax <= Plot.height - 1, Is.True, $"Row {i + 1} off the glass");
+            float own = Gap(box, trunk);
+            Assert.That(own, Is.InRange(3f, 40f), $"Row {i + 1}: beside its trunk, never over it");
             for (int j = 0; j < trunks.Length; j++)
             {
-                if (j != i)
-                    Assert.That(Vector2.Distance(point, trunks[j]), Is.GreaterThan(offset), $"Row {i + 1} reads as {j + 1}");
-                if (j < i)
-                    Assert.That(Vector2.Distance(point, centres[j].Value), Is.GreaterThanOrEqualTo(28), "Numbers overlap");
+                if (j == i || trunks[j] is not Vector2 other) continue;
+                Assert.That(Gap(box, other), Is.GreaterThanOrEqualTo(3), $"Row {i + 1} covers trunk {j + 1}");
+                Assert.That(Gap(box, other), Is.GreaterThan(own), $"Row {i + 1} reads as {j + 1}");
+                if (j < i && boxes[j] is Rect earlier) Assert.That(box.Overlaps(earlier), Is.False, "Badges overlap");
             }
-            Assert.That(Vector2.Distance(point, symbols[0]), Is.GreaterThanOrEqualTo(14 + Mathf.Clamp(scale * 1.1f, 9, 19)));
-            for (int j = 1; j < symbols.Length; j++)
-                Assert.That(Vector2.Distance(point, symbols[j]), Is.GreaterThanOrEqualTo(14 + Mathf.Min(scale * .85f,
-                    Mathf.Max(9, RackTablet.SymbolSize(scale)) + 3.5f)), "Obscured paint symbol");
+            foreach (var (centre, radius) in discs)
+                Assert.That(Gap(box, centre), Is.GreaterThanOrEqualTo(radius), $"Row {i + 1} covers the arrow or a paint badge");
+            foreach (var pill in pills) Assert.That(box.Overlaps(pill), Is.False, $"Row {i + 1} under a pill");
         }
+        return boxes;
     }
 
+    static float Gap(Rect r, Vector2 p) =>
+        Vector2.Distance(p, new Vector2(Mathf.Clamp(p.x, r.xMin, r.xMax), Mathf.Clamp(p.y, r.yMin, r.yMax)));
+
     [Test]
-    public void MapNumbersKeepTheFellMarkAndItsRankTogether()
+    public void MapBadgesKeepTheFellMarkAndItsRankTogether()
     {
         var fell = new Vector2(210, 220);
-        CheckNumbers(22, new[] { fell, new Vector2(265, 214), new Vector2(157, 217) },
-            Plot.center, fell, new Vector2(209, 174));
+        CheckTags(22, new Vector2?[] { fell, new Vector2(265, 214), new Vector2(157, 217) }, fell, new Vector2(209, 174));
     }
 
     [Test]
-    public void MapNumbersFitTheDenseHillsideAroundTree145()
+    public void MapBadgesFitTheDenseHillsideAroundTree145()
     {
         // Rack 2, upright. The first competitor is a Habitat Tree beside two Crop Trees.
-        CheckNumbers(14.5f, new Vector2[] { new(208, 173), new(240, 206), new(207, 150), new(270, 202), new(232, 144) },
-            Plot.center, new Vector2(208, 173), new Vector2(235, 178), new Vector2(275, 173));
+        CheckTags(14.5f, new Vector2?[] { new Vector2(208, 173), new Vector2(240, 206), new Vector2(207, 150), new Vector2(270, 202), new Vector2(232, 144) },
+            new Vector2(208, 173), new Vector2(235, 178), new Vector2(275, 173));
     }
 
     [Test]
-    public void MapNumbersClearTheArrowWhenThePlayerIsBesideATrunk()
+    public void AllFiveBadgesShowWhenOneIsMarkedToFellAndOneIsACropTree()
     {
-        CheckNumbers(19, new[] { Plot.center + Vector2.right * 10 }, Plot.center);
+        // The second competitor is marked to fell and the fourth is itself a Crop Tree, so both carry paint
+        // badges on their trunks. Each still gets its own number.
+        var fell = new Vector2(240, 180);
+        var crop = new Vector2(205, 230);
+        var boxes = CheckTags(16, new Vector2?[] { new Vector2(222, 200), fell, new Vector2(262, 212), crop, new Vector2(250, 240) }, fell, crop);
+        Assert.That(System.Array.TrueForAll(boxes, b => b.HasValue), Is.True);
     }
 
     [Test]
-    public void MapNumbersStayInsideTheCornerEvenWithAMark()
+    public void MapBadgesClearTheArrowWhenThePlayerIsBesideATrunk()
     {
-        CheckNumbers(20, new[] { new Vector2(1, 2) }, Plot.center, new Vector2(14, 14));
+        CheckTags(19, new Vector2?[] { Plot.center + Vector2.right * 10 });
+    }
+
+    [Test]
+    public void MapBadgesStayInsideTheCornerEvenWithAMark()
+    {
+        CheckTags(20, new Vector2?[] { new Vector2(3, 390) }, new Vector2(12, 388));
     }
 
     [TestCase(22)]
     [TestCase(70)]
-    public void MapNumbersStayNearestTheirOwnTrunkWhenZooming(float scale)
+    public void MapBadgesStayNearestTheirOwnTrunkWhenZooming(float scale)
     {
-        CheckNumbers(scale, new[] { Plot.center, Plot.center + new Vector2(25, -25) }, Vector2.zero);
+        CheckTags(scale, new Vector2?[] { Plot.center + new Vector2(-40, 30), Plot.center + new Vector2(-15, 5) });
     }
 
     [Test]
-    public void MapNumbersIncludeOnlyVisibleTrunksOnTheWiderMap()
+    public void MapBadgesIncludeOnlyVisibleTrunksOnTheWiderMap()
     {
-        Vector2?[] trunks = { new Vector2(225, 195), null, new Vector2(260, 185),
-            new Vector2(260, 211), new Vector2(501, 198) };
-        var centres = new Vector2?[trunks.Length];
-        RackTablet.PlaceNumbers(Plot, 7, trunks, new List<Vector2> { Plot.center, trunks[0].Value }, centres);
-        Assert.That(centres[1], Is.Null);
-        Assert.That(centres[4], Is.Null);
-        foreach (int i in new[] { 0, 2, 3 })
+        var boxes = CheckTags(7, new Vector2?[] { new Vector2(225, 195), null, new Vector2(260, 185),
+            new Vector2(260, 211), new Vector2(501, 198) }, new Vector2(225, 195));
+        Assert.That(boxes[1], Is.Null);
+        Assert.That(boxes[4], Is.Null);
+    }
+
+    // Map sizes the L91 player logged (landscape and upright, both key heights) and rack sets from one
+    // square rack to the steep rack and three racks side by side. The pills end 39 units down (top 9, 30 tall).
+    [TestCase(421, 341)]
+    [TestCase(421, 381)]
+    [TestCase(500, 274)]
+    [TestCase(500, 311)]
+    [TestCase(500, 234)]
+    [TestCase(500, 273)]
+    public void AtTheWholeMapZoomEveryRackAndItsMarksClearThePills(float width, float height)
+    {
+        const float PillBottom = 39;
+        var plot = new Rect(0, 0, width, height);
+        var mapArea = RackTablet.UnderPills(plot);
+        foreach (var bounds in new[] { Rect.MinMaxRect(0, 0, 42, 42), Rect.MinMaxRect(0, 0, 42, 75), Rect.MinMaxRect(0, 0, 126, 42) })
         {
-            Assert.That(centres[i].HasValue, Is.True, $"Missing number for row {i + 1}");
-            Assert.That(Vector2.Distance(centres[i].Value, Plot.center), Is.GreaterThanOrEqualTo(19));
-            Assert.That(Vector2.Distance(centres[i].Value, trunks[0].Value), Is.GreaterThanOrEqualTo(16));
+            var view = RackTabletView.Fit(bounds);
+            float scale = view.Scale(mapArea, bounds);
+            float reach = Mathf.Max(RackTablet.RingRadius(scale), RackTablet.BadgeRadius(scale), RackTablet.TagHeight(scale) / 2);
+            var north = view.Project(new Vector2(bounds.xMin, bounds.yMax), mapArea, bounds);
+            var south = view.Project(new Vector2(bounds.xMax, bounds.yMin), mapArea, bounds);
+            Assert.That(north.y - reach, Is.GreaterThanOrEqualTo(PillBottom), $"{bounds} at {width}x{height}");
+            Assert.That(south.y, Is.LessThanOrEqualTo(height), $"{bounds} at {width}x{height}");
+            Assert.That(north.x >= 0 && south.x <= width, Is.True, $"{bounds} at {width}x{height}");
         }
+    }
+
+    // Rack 2's Trees 92 and 95 in the mixed walk: two Crop Trees, each one of the other's competitors. One frame of
+    // the tablet, in its own order: the pointer names a tree using the badges placed last frame, the map works out
+    // which Crop Tree it ranks, then places that tree's badges. With the pointer held still nothing may change.
+    sealed class TwoCropTrees
+    {
+        public readonly MapPointer Pointer = new();
+        public string Focus;
+        public string[] Ids;
+        public Rect?[] Boxes = new Rect?[5];
+        readonly Dictionary<string, Vector2> at = new()
+        {
+            ["A"] = new(20, 20), ["B"] = new(21.6f, 20.4f), ["c"] = new(18.6f, 21.2f), ["d"] = new(20.8f, 18.4f),
+            ["e"] = new(18.8f, 18.6f), ["f"] = new(21.2f, 22), ["g"] = new(23.2f, 19.2f), ["h"] = new(22.8f, 21.8f),
+        };
+        readonly Dictionary<string, string[]> ranks = new()
+        {
+            ["A"] = new[] { "c", "d", "B", "e", "f" },
+            ["B"] = new[] { "g", "A", "h", "d", "f" },
+        };
+        readonly RackTabletView view = new RackTabletView(4, new Vector2(20.5f, 20)).Clamped(Racks);
+        Rect Area => RackTablet.UnderPills(Plot);
+
+        public TwoCropTrees() => Place();
+
+        public Vector2 Trunk(string id) => view.Project(at[id], Area, Racks);
+
+        public void Frame(Vector2 point, bool click = false)
+        {
+            float scale = view.Scale(Area, Racks);
+            string under = RackTablet.Pick(point, Boxes, Ids, at.Select(t => (t.Key, Trunk(t.Key), Mathf.Max(14, 1.5f * scale))));
+            if (click) Pointer.Click(under, point);
+            else Pointer.Point(under, point);
+            Place();
+        }
+
+        void Place()
+        {
+            // The walk has no list open, so without a pick the map ranks the Crop Tree nearest the player, A.
+            Focus = Pointer.Focus(ranks.ContainsKey, () => "A");
+            Ids = ranks[Focus];
+            float scale = view.Scale(Area, Racks);
+            var trunks = System.Array.ConvertAll(Ids, id => (Vector2?)Trunk(id));
+            var sizes = System.Array.ConvertAll(Ids, _ => new Vector2(58, RackTablet.TagHeight(scale)));
+            var discs = new List<(Vector2, float)> { (view.Project(new Vector2(20.5f, 17), Area, Racks), RackTablet.ArrowRadius(scale)),
+                (Trunk("A"), RackTablet.BadgeRadius(scale)), (Trunk("B"), RackTablet.BadgeRadius(scale)) };
+            var pills = new List<Rect> { new(9, 9, 220, 30), new(Plot.width - 60, 9, 51, 30) };
+            Boxes = new Rect?[5];
+            RackTablet.PlaceTags(Plot, trunks, sizes, discs, pills, Boxes);
+        }
+
+        public string Picture() => Focus + ":" + string.Join(",", Ids) + ":" + string.Join(";", System.Array.ConvertAll(Boxes, b => b?.ToString() ?? "-"));
+    }
+
+    [Test]
+    public void AStillPointerOnACropTreesBadgeGivesAStillMap()
+    {
+        var map = new TwoCropTrees();
+        Assert.That(map.Focus, Is.EqualTo("A"));
+        // Badge 3 of Crop Tree A belongs to B, itself a Crop Tree.
+        var onBadge = map.Boxes[2].Value.center;
+        string first = map.Picture();
+        for (int frame = 0; frame < 30; frame++)
+        {
+            map.Frame(onBadge);
+            Assert.That(map.Pointer.Hovered, Is.EqualTo("B"), $"frame {frame}: the badge names its own tree");
+            Assert.That(map.Focus, Is.EqualTo("A"), $"frame {frame}: pointing does not re-rank the map");
+            Assert.That(map.Picture(), Is.EqualTo(first), $"frame {frame}: the badges stay put");
+        }
+
+        // A click picks B, which now ranks its own competitors; another of the new badges may lie under the pointer.
+        map.Frame(onBadge, click: true);
+        Assert.That(map.Pointer.Picked, Is.EqualTo("B"));
+        string picked = map.Picture();
+        Assert.That(map.Focus, Is.EqualTo("B"));
+        for (int frame = 0; frame < 30; frame++)
+        {
+            map.Frame(onBadge);
+            Assert.That(map.Focus, Is.EqualTo("B"), $"frame {frame} after the click: the pick keeps the map");
+            Assert.That(map.Pointer.Hovered, Is.Null, $"frame {frame} after the click: the card keeps the tree just picked");
+            Assert.That(map.Picture(), Is.EqualTo(picked), $"frame {frame} after the click: the badges stay put");
+        }
+
+        // Moved on, the pointer names what is under it again, and still never re-ranks the map.
+        foreach (var crop in new[] { "A", "B" })
+        {
+            var trunk = map.Trunk(crop);
+            for (int frame = 0; frame < 30; frame++)
+            {
+                map.Frame(trunk);
+                Assert.That(map.Pointer.Hovered, Is.EqualTo(crop), $"frame {frame} on Crop Tree {crop}'s trunk");
+                Assert.That(map.Picture(), Is.EqualTo(picked), $"frame {frame} on Crop Tree {crop}'s trunk: still B's badges");
+            }
+        }
+    }
+
+    [Test]
+    public void AStillPointerOnACropTreesOwnTrunkGivesAStillMap()
+    {
+        foreach (var crop in new[] { "A", "B" })
+        {
+            var map = new TwoCropTrees();
+            string first = map.Picture();
+            for (int frame = 0; frame < 30; frame++)
+            {
+                map.Frame(map.Trunk(crop));
+                Assert.That(map.Pointer.Hovered, Is.EqualTo(crop), $"frame {frame} on {crop}");
+                Assert.That(map.Picture(), Is.EqualTo(first), $"frame {frame} on {crop}: the map keeps ranking A");
+            }
+        }
+    }
+
+    [Test]
+    public void PointingAtAMovedBadgeNamesItsOwnTree()
+    {
+        // Two trunks close together, under a metre apart at this zoom.
+        Vector2 first = new(250, 200), second = new(276, 200);
+        var boxes = CheckTags(30, new Vector2?[] { first, second });
+        var trees = new[] { ("first", first, 40f), ("second", second, 40f) };
+        var ids = new[] { "first", "second" };
+        for (int i = 0; i < 2; i++)
+        {
+            var box = boxes[i].Value;
+            foreach (var point in new[] { box.center, box.min + Vector2.one, box.max - Vector2.one })
+                Assert.That(RackTablet.Pick(point, boxes, ids, trees), Is.EqualTo(ids[i]), $"a point on badge {i + 1}");
+        }
+        Assert.That(RackTablet.Pick(first + Vector2.up * 2, boxes, ids, trees), Is.EqualTo("first"), "off a badge, the nearest crown");
+        Assert.That(RackTablet.Pick(new Vector2(5, 380), boxes, ids, trees), Is.Null, "nothing in reach");
+        // A badge moved so far that its middle is nearer the other tree's trunk still names its own tree.
+        var moved = new Rect?[] { null, new Rect(200, 215, 58, 22) };
+        Vector2 middle = moved[1].Value.center;
+        Assert.That(Vector2.Distance(middle, first), Is.LessThan(Vector2.Distance(middle, second)));
+        Assert.That(RackTablet.Pick(middle, new Rect?[2], ids, trees), Is.EqualTo("first"), "without the badge, the crown nearest");
+        Assert.That(RackTablet.Pick(middle, moved, ids, trees), Is.EqualTo("second"));
     }
 
     [TestCase(0, 1, "N", 0)]
@@ -102,7 +274,7 @@ public sealed class RackTabletTests
         var heading = new Vector2(east, north);
         var arrow = RackTabletView.Arrow(heading);
         Assert.That(arrow, Is.EqualTo(new Vector2(east, -north).normalized));
-        Assert.That(RackTabletView.Bearing(heading), Is.EqualTo($"North up   ·   Facing {compass}   {angle:000}°"));
+        Assert.That(RackTabletView.Bearing(heading), Is.EqualTo($"North up · Facing {compass} {angle:000}°"));
         Assert.That(RackTabletView.North, Is.EqualTo(Vector2.down));
         var tree = view.Project(Racks.center + new Vector2(3, 5), Plot, Racks);
         Assert.That(tree, Is.EqualTo(Plot.center + new Vector2(3, -5) * view.Scale(Plot, Racks)));

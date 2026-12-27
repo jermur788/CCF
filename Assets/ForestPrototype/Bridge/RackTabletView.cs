@@ -33,7 +33,7 @@ internal readonly struct RackTabletView
     {
         var d = Arrow(heading);
         int angle = (Mathf.RoundToInt(Mathf.Atan2(d.x, -d.y) * Mathf.Rad2Deg) + 360) % 360;
-        return $"North up   ·   Facing {Points[(angle + 22) / 45 % 8]}   {angle:000}°";
+        return $"North up · Facing {Points[(angle + 22) / 45 % 8]} {angle:000}°";
     }
 
     public Vector2 Project(Vector2 world, Rect area, Rect bounds)

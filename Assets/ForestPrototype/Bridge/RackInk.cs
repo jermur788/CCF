@@ -117,62 +117,6 @@ internal static class RackInk
         }
     }
 
-    // A crown for the tablet's stand map, after the 2.5D overhead's dark, layered canopy: three
-    // tiers of the species shape from shade to light, a dark rim so touching crowns stay separate,
-    // and a little tone and turn from the tree's id so a stand does not look stamped.
-    internal static void TabletCrown(Painter2D p, Vector2 c, float radius, string species, int seed)
-    {
-        bool spruce = species == "sitka-spruce";
-        bool oak = species == "sessile-oak";
-        float tone = .9f + (seed % 23) / 22f * .2f;
-        float turn = (seed / 23 % 360) * Mathf.Deg2Rad;
-        Color Tone(Color32 c32) => new(c32.r / 255f * tone, c32.g / 255f * tone, c32.b / 255f * tone, 1);
-        Color rim = new Color32(6, 14, 9, 255);
-        Color[] tiers = spruce
-            ? new[] { Tone(new Color32(30, 58, 42, 255)), Tone(new Color32(52, 90, 60, 255)), Tone(new Color32(88, 128, 84, 255)), Tone(new Color32(136, 168, 116, 255)) }
-            : oak
-                ? new[] { Tone(new Color32(62, 82, 38, 255)), Tone(new Color32(96, 118, 54, 255)), Tone(new Color32(138, 156, 76, 255)), Tone(new Color32(184, 196, 112, 255)) }
-                : new[] { Tone(new Color32(104, 74, 36, 255)), Tone(new Color32(146, 106, 52, 255)), Tone(new Color32(190, 146, 74, 255)), Tone(new Color32(228, 190, 116, 255)) };
-        int lobes = spruce ? 11 : oak ? 7 : 0;
-        void Outline(Vector2 centre, float r, float spin)
-        {
-            p.BeginPath();
-            if (lobes == 0) { p.Arc(centre, r, Angle.Degrees(0), Angle.Degrees(360)); return; }
-            Vector2 Point(int i, float length)
-            {
-                float a = turn + spin + i * Mathf.PI / lobes;
-                return centre + new Vector2(Mathf.Sin(a), -Mathf.Cos(a)) * length;
-            }
-            p.MoveTo(Point(0, r * .76f));
-            for (int i = 1; i < lobes * 2; i += 2)
-            {
-                if (oak) p.QuadraticCurveTo(Point(i, r * 1.24f), Point(i + 1, r * .76f));
-                else { p.LineTo(Point(i, r)); p.LineTo(Point(i + 1, r * .76f)); }
-            }
-            p.ClosePath();
-        }
-        Outline(c, radius, 0);
-        p.fillColor = tiers[0];
-        p.Fill();
-        if (radius >= 4)
-        {
-            p.lineWidth = Mathf.Clamp(radius * .07f, 1, 2.4f);
-            p.strokeColor = rim;
-            p.Stroke();
-        }
-        // Lit from the upper left, as the overhead's sun.
-        var light = new Vector2(-.1f, -.13f) * radius;
-        float half = lobes == 0 ? 0 : Mathf.PI / lobes;
-        Outline(c + light * .6f, radius * .74f, half);
-        p.fillColor = tiers[1];
-        p.Fill();
-        if (radius < 5) return;
-        Outline(c + light * 1.2f, radius * .48f, 0);
-        p.fillColor = tiers[2];
-        p.Fill();
-        Disc(p, c + light * 2.1f, radius * .17f, tiers[3]);
-    }
-
     // The guide panel's drawings, one per key idea, on a pale card. Text sits in labels beside them.
     public static void Diagram(Painter2D p, Rect area, RackDiagram kind)
     {

@@ -86,64 +86,143 @@
 .compact .walk-welcome-body { font-size: 22px; }
 .compact .walk-welcome-start { font-size: 22px; }
 
-/* The glass is 800 by 500 panel units. Turn the page upright and the detail
-   column moves below the map so both keep their reading width. */
-.tablet { flex-grow: 1; background-color: #faf8ef; color: #173c32; font-size: 22px; padding: 5px 12px; }
-.tablet-head, .tablet-tools, .tablet-maptools, .tablet-selection, .tablet-footer {
-    flex-direction: row; align-items: center; justify-content: space-between;
+/* The Field Tablet, in the 2D game's dark green panels with Newsreader headings and Figtree text.
+   The glass is 800 by 500 panel units, where the approved mockup draws it 1023 by 640 pixels, so each
+   size below is the mockup's times 0.78. Upright, the page is 500 by 800 and the details go under the map. */
+.tablet { flex-grow: 1; background-color: #12302b; color: #eef3e6; font-size: 14px; -unity-font-style: normal; -unity-font-definition: resource("TabletFonts/Figtree-Medium"); }
+.tablet-head {
+    flex-direction: row; align-items: center; height: 45px; padding: 0 16px; flex-shrink: 0;
+    background-color: #10231f; border-bottom-width: 1px; border-bottom-color: #2f5750;
 }
-.tablet-head { height: 48px; border-bottom-width: 2px; border-bottom-color: #bbcbbf; }
-.tablet-title { font-size: 26px; -unity-font-style: bold; color: #173c32; }
-.tablet-lower { font-size: 23px; -unity-font-style: bold; }
-.tablet-accent { font-size: 19px; color: #315d50; -unity-font-style: bold; }
-.tablet-content { flex-grow: 1; flex-basis: 0; flex-direction: row; padding: 5px 0; }
-.tablet-map { flex-grow: 1; flex-basis: 0; }
-.tablet-action { font-size: 23px; background-color: #dce8df; color: #143b30; padding: 4px 11px; border-radius: 6px; -unity-font-style: bold; }
-.tablet-action.tablet-selected { color: #fffdf6; background-color: #154438; }
-.tablet-small { font-size: 20px; padding: 3px 7px; }
-.tablet-plot { flex-grow: 1; background-color: #091f19; overflow: hidden; }
-.tablet-maptools { padding: 0 0 4px; }
-.tablet-buttons { flex-direction: row; align-items: center; }
-.tablet-buttons > * { margin-left: 4px; }
-.tablet-zoom { width: 36px; -unity-text-align: middle-center; padding: 1px 0; font-size: 25px; }
-.tablet-north { font-size: 22px; padding: 0 24px 0 3px; }
-.tablet-caption { font-size: 20px; }
-.tablet-rank, .tablet-number {
-    width: 28px; height: 28px; border-radius: 14px; font-size: 20px;
-    -unity-font-style: bold; -unity-text-align: middle-center; padding: 0;
-    border-width: 2px; border-color: #10171a;
+.tablet-title { font-size: 21px; margin-right: 23px; -unity-font-definition: resource("TabletFonts/Newsreader-Medium"); }
+.tablet-tab {
+    height: 45px; margin-right: 23px; padding: 3px 0 0; font-size: 15.6px; color: #c9d6c9; -unity-text-align: middle-center;
+    border-bottom-width: 3px; border-bottom-color: rgba(0, 0, 0, 0); -unity-font-definition: resource("TabletFonts/Figtree-SemiBold");
 }
-.tablet-rank { position: absolute; }
-.tablet-card { width: 368px; padding-left: 10px; margin-left: 10px; border-left-width: 2px; border-left-color: #bbcbbf; }
-.tablet-selection { height: 30px; }
-.tablet-info { flex-grow: 1; flex-basis: 0; }
-.tablet-map > .tablet-facts { height: 45px; }
-.tablet-caption, .tablet-plan, .tablet-facts, .tablet-name { -unity-font-style: bold; }
-.tablet-facts { font-size: 20px; white-space: normal; }
-.tablet-key { flex-direction: row; flex-wrap: wrap; background-color: #173c32; padding: 4px 8px; border-radius: 8px; }
-.tablet-key-entry { flex-direction: row; align-items: center; width: 49%; height: 29px; }
-.tablet-key-icon { width: 27px; height: 27px; margin-right: 6px; }
-.tablet-key-text { font-size: 20px; color: #fffdf6; }
-.tablet-bearing { font-size: 20px; color: #173c32; -unity-font-style: bold; }
-.tablet-ranked-title { font-size: 19px; -unity-font-style: bold; margin: 3px 0; }
-.tablet-competitor { flex-direction: row; align-items: center; height: 29px; }
-.tablet-name { margin-left: 10px; font-size: 21px; }
-.tablet-page { flex-grow: 1; padding: 10px 16px; }
-.tablet-page .tablet-facts { font-size: 26px; margin: 10px 0; }
-.tablet-footer { height: 36px; border-top-width: 2px; border-top-color: #bbcbbf; }
-.tablet-plan { font-size: 21px; }
+.tablet-tab.tablet-selected { color: #eef3e6; border-bottom-color: #f2d472; }
+.tablet-gap { flex-grow: 1; }
+.tablet-lower { font-size: 14.9px; color: #c9d6c9; }
+.tablet-content { flex-grow: 1; flex-basis: 0; flex-direction: row; }
+.tablet-map { width: 422px; flex-shrink: 0; border-right-width: 1px; border-right-color: #2f5750; }
+.tablet-plot { flex-grow: 1; overflow: hidden; background-color: #0e211d; }
+.tablet-layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.tablet-pill {
+    position: absolute; top: 9px; flex-direction: row; align-items: center; height: 30px; padding: 0 11px;
+    border-radius: 15px; border-width: 1px; border-color: #2f5750; background-color: rgba(16, 35, 31, 0.97);
+}
+.tablet-tools-pill { left: 9px; }
+.tablet-north { right: 9px; }
+.tablet-pill-text, .tablet-pill-button { font-size: 14px; color: #eef3e6; padding: 0; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
+.tablet-pill-gold { font-size: 14px; color: #f2d472; padding: 0; -unity-font-definition: resource("TabletFonts/Figtree-Bold"); }
+.tablet-tools-pill > * { margin-right: 11px; }
+.tablet-tools-pill > .tablet-zoom { width: 14px; margin-right: 6px; font-size: 16px; -unity-text-align: middle-center; }
+.tablet-north > .tablet-pill-text { margin-right: 5px; }
+.tablet-north-arrow { width: 10px; height: 10px; }
+/* The mockup's four entries fit one row. With Active half and Suggested as well, the landscape map column
+   is too narrow for six, so the strip wraps to a second row rather than squeezing the words together. */
+.tablet-key {
+    flex-direction: row; flex-wrap: wrap; justify-content: space-around; align-items: center; min-height: 36px; padding: 3px 6px; flex-shrink: 0;
+    background-color: #10231f; border-top-width: 1px; border-top-color: #2f5750;
+}
+.tablet-key-entry { flex-direction: row; align-items: center; flex-shrink: 0; margin: 1px 7px; }
+.tablet-key-icon { width: 20px; height: 20px; margin-right: 5px; flex-shrink: 0; }
+.tablet-key-text { font-size: 14px; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
+.portrait .tablet-key-entry { margin: 1px 4px; }
+.tablet-distance {
+    position: absolute; width: 46px; height: 21px; padding: 0; border-radius: 5.5px; background-color: rgba(8, 23, 18, 0.93);
+    font-size: 13.3px; color: #eef3e6; -unity-text-align: middle-center; -unity-font-definition: resource("TabletFonts/Figtree-Bold");
+}
+.field-tag { flex-shrink: 0; }
+.tablet-map-tag { position: absolute; }
+.field-tag-number { position: absolute; margin: 0; padding: 0; -unity-text-align: middle-center; -unity-font-definition: resource("TabletFonts/Figtree-ExtraBold"); }
+.tablet-card { flex-grow: 1; flex-basis: 0; padding: 11px 14px 0; overflow: hidden; }
+/* Every part of the details side keeps its full height, so nothing is squeezed below its text, and its labels
+   drop the default theme's margins and padding, as the mockup's text has none. A rule below that spaces one of
+   these labels names .tablet-card first, so it still wins. The parts are sized to fit the longest real content
+   in both holds; RackTabletFitTests and the player's CCF_TABLET_FIT line check it. */
+.tablet-card > * { flex-shrink: 0; }
+.tablet-card .unity-label { margin: 0; padding: 0; }
+.tablet-tree { flex-direction: row; align-items: center; }
+.tablet-portrait, .inspection-portrait {
+    flex-shrink: 0; border-width: 1px; border-color: #80ae91; border-radius: 8px; background-color: #193a34;
+    -unity-background-scale-mode: scale-and-crop;
+}
+.tablet-portrait { width: 52px; height: 64px; margin-right: 12.5px; }
+.tablet-identity { flex-grow: 1; flex-shrink: 1; }
+.tablet-kicker { font-size: 12.5px; letter-spacing: 1.1px; color: #c9d6c9; -unity-font-definition: resource("TabletFonts/Figtree-Bold"); }
+.tablet-tree-name { font-size: 25px; white-space: nowrap; -unity-font-definition: resource("TabletFonts/Newsreader-Medium"); }
+.tablet-chip, .inspection-chip { -unity-font-style: normal; flex-direction: row; align-self: flex-start; margin-top: 3px; border-width: 1.2px; border-radius: 5px; border-color: #f2d472; }
+.tablet-chip { padding: 0 6px; }
+.tablet-chip-text, .inspection-chip-text { color: #f2d472; margin-right: 3px; -unity-font-definition: resource("TabletFonts/Figtree-Bold"); }
+.tablet-chip-text { font-size: 12.5px; }
+.tablet-card .tablet-chip-text { margin-right: 3px; }
+.chip-crop { border-color: #f2d472; }
+.chip-crop > .unity-label { color: #f2d472; }
+.chip-habitat { border-color: #50e38b; }
+.chip-habitat > .unity-label { color: #50e38b; }
+.chip-fell { border-color: #edc774; }
+.chip-fell > .unity-label { color: #edc774; }
+.chip-none { border-color: #2f5750; }
+.chip-none > .unity-label { color: #c9d6c9; }
+.tablet-where { align-self: flex-start; align-items: flex-end; }
+.tablet-card .tablet-clear { margin-top: 4px; padding: 2px 8px; border-radius: 10px; border-width: 1px; border-color: #80ae91; background-color: #254f43; font-size: 12.5px; }
+.tablet-stats { flex-direction: row; margin: 9px -7px 0 0; }
+.tablet-stat { flex-grow: 1; flex-basis: 0; margin-right: 7px; padding: 4px 8.6px; background-color: #193a34; border-width: 1px; border-color: #2f5750; border-radius: 8px; }
+.tablet-stat-value, .inspection-stat-value { flex-direction: row; align-items: flex-end; }
+.tablet-figure { font-size: 20.3px; -unity-font-definition: resource("TabletFonts/Newsreader-SemiBold"); }
+.tablet-unit { font-size: 11.8px; color: #c9d6c9; }
+.tablet-card .tablet-unit { margin: 0 0 3px 3px; }
+.tablet-form { flex-direction: row; flex-wrap: wrap; margin-top: 7px; }
+.tablet-form-text { font-size: 14px; color: #c9d6c9; }
+.tablet-form-strong { font-size: 14px; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
+.tablet-card .tablet-form-text, .tablet-card .tablet-form-strong { margin-right: 4px; }
+.tablet-note { font-size: 14px; color: #c9d6c9; white-space: normal; }
+.tablet-card .tablet-note { margin-top: 4px; }
+.tablet-list-head {
+    flex-direction: row; justify-content: space-between; align-items: flex-end;
+    margin-top: 7px; padding-top: 6px; border-top-width: 1px; border-top-color: #2f5750;
+}
+.tablet-list-title { font-size: 18px; -unity-font-definition: resource("TabletFonts/Newsreader-SemiBold"); }
+.tablet-columns { letter-spacing: 0; }
+.tablet-row {
+    flex-direction: row; align-items: center; height: 28px; margin-top: 3px; padding: 0 7.8px;
+    border-width: 1px; border-color: #2f5750; border-radius: 7px; background-color: #17372f;
+}
+/* The tree on the card above, when it is in this list: the list says whose competitor it is. */
+.tablet-row.tablet-row-shown { border-color: #f2d472; }
+.tablet-row > .field-tag { margin-right: 11px; }
+.tablet-row-name { flex-grow: 1; flex-shrink: 1; font-size: 14px; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
+.tablet-row-figure { width: 58px; font-size: 14px; color: #c9d6c9; -unity-text-align: middle-right; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
+.tablet-row-distance { width: 50px; }
+/* Badge, name and figures share one centre line: each text fills the row's height with no label margin
+   and is centred in it, so a font's own line spacing cannot push the name down. */
+.tablet-row > .unity-label, .inspection-row > .unity-label {
+    align-self: stretch; margin: 0; padding: 0; -unity-text-align: middle-left; white-space: nowrap; overflow: hidden; -unity-text-overflow-position: end; text-overflow: ellipsis;
+}
+.tablet-row > .tablet-row-figure, .inspection-row > .inspection-number { -unity-text-align: middle-right; }
+.inspection-rank { align-self: center; flex-direction: row; align-items: center; }
+.tablet-symbols, .inspection-symbols { flex-direction: row; flex-wrap: wrap; margin-top: 7px; }
+.symbol-entry { flex-direction: row; align-items: center; margin: 0 10px 3px 0; flex-shrink: 0; }
+.symbol-icon { width: 11px; height: 15.6px; margin-right: 3px; flex-shrink: 0; }
+.symbol-text { font-size: 12.5px; color: #c9d6c9; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
+.tablet-footer {
+    flex-direction: row; justify-content: space-between; align-items: center; height: 34px; padding: 0 16px; flex-shrink: 0;
+    background-color: #10231f; border-top-width: 1px; border-top-color: #2f5750;
+}
+.tablet-draft { flex-direction: row; }
+.tablet-muted { font-size: 14px; color: #c9d6c9; }
+.tablet-strong { font-size: 14px; margin-left: 6px; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
+.tablet-page { flex-grow: 1; padding: 14px 20px 12px; }
+.tablet-page-title { font-size: 25px; margin-bottom: 8px; -unity-font-definition: resource("TabletFonts/Newsreader-Medium"); }
+.tablet-entries { font-size: 17px; white-space: normal; }
+.tablet-pages { flex-direction: row; align-items: center; justify-content: space-between; }
+.tablet-page-button { padding: 4px 14px; border-radius: 14px; border-width: 1px; border-color: #80ae91; background-color: #254f43; font-size: 15px; }
+.tablet-page-number { font-size: 15px; color: #c9d6c9; }
 .portrait .tablet-content { flex-direction: column; }
-.portrait .tablet-card { width: auto; height: 284px; margin: 5px 0 0; padding: 0; border-left-width: 0; }
-.portrait .tablet-brand { display: none; }
-.portrait .tablet-title { font-size: 23px; }
-.portrait .tablet-head .tablet-action, .portrait .tablet-lower { font-size: 20px; padding: 4px 5px; }
-.portrait .tablet-key-entry { width: 33%; height: 25px; }
-.portrait .tablet-key { flex-shrink: 0; }
-.portrait .tablet-key-text { font-size: 18px; }
-.portrait .tablet-key-icon { margin-right: 3px; }
-.portrait .tablet-rankings { flex-direction: row; flex-wrap: wrap; }
-.portrait .tablet-competitor { width: 49%; height: 28px; }
-.portrait .tablet-plan { font-size: 19px; }
+/* Upright, the map gives up 40 units of its height so the details below fit the longest content; the map stays
+   about as large as the sideways one (500 wide by about 274 tall against 421 by 341). */
+.portrait .tablet-map { width: auto; height: 310px; border-right-width: 0; border-bottom-width: 1px; border-bottom-color: #2f5750; }
+.portrait .tablet-card { padding-top: 9px; }
 .tablet-bar { position: absolute; left: 22px; bottom: 12px; background-color: #17130f; border-radius: 8px; padding: 6px; }
 .full-map { position: absolute; top: 0; left: 0; width: 100%; background-color: #faf8ef; }
 .tablet-bar.tablet-full { left: 0; bottom: 0; width: 100%; height: 8%; justify-content: center; border-radius: 0; }
@@ -222,11 +301,6 @@
 .compact .card-rank { width: 32px; height: 32px; border-radius: 16px; font-size: 18px; }
 .compact .rank-badge { width: 40px; height: 40px; border-radius: 20px; margin: 0 0 -20px -20px; font-size: 22px; }
 
-.tablet-distance {
-    position: absolute; padding: 0 5px; font-size: 17px; color: #eef3e6; background-color: rgba(8, 23, 18, 0.88);
-    border-radius: 5px; -unity-font-style: bold; height: 26px; -unity-text-align: middle-center;
-}
-
 /* The marker to the guided tree: a dark plate with a gold arrow, over the trunk or at the side to turn to. */
 .tree-cue {
     position: absolute; flex-direction: column-reverse; align-items: center; padding: 6px 12px; border-radius: 10px;
@@ -240,55 +314,70 @@
 .cue-right .cue-arrow { width: 26px; height: 30px; margin-left: 8px; }
 .compact .cue-words { font-size: 20px; }
 
-/* Right of the reticle, between the top and bottom bands in both HUD scales. */
+/* The Tree Inspector, right of the reticle between the top and bottom bands, in the tablet's 2D style.
+   Session panel units are the mockup's pixels times 0.83 at both sizes, as the approved 720p picture is the 1080p one scaled. */
 .rack-hud .field-notes.inspector {
-    top: 70px; left: auto; right: 28px; width: 510px; padding: 0;
-    border-width: 0; border-radius: 16px; background-color: #faf8ef; color: #173c32; font-size: 19px;
+    top: 70px; left: auto; right: 28px; width: 510px; padding: 18px 22px 12px;
+    border-width: 1px; border-color: #2f5750; border-radius: 15px; background-color: #12302b; color: #eef3e6;
+    font-size: 17.5px; -unity-font-style: normal; -unity-font-definition: resource("TabletFonts/Figtree-Medium");
 }
-.compact .rack-hud .field-notes.inspector { width: 560px; font-size: 21px; }
-.inspection-head {
-    background-color: #154438; color: #fffdf6; border-top-left-radius: 16px; border-top-right-radius: 16px;
-    padding: 12px 24px; -unity-font-style: bold;
+.inspection-profile { align-items: center; }
+.inspection-portrait { width: 77px; height: 95px; margin-right: 13px; }
+.inspection-identity { flex-grow: 1; flex-shrink: 1; }
+.inspection-kicker { font-size: 14px; letter-spacing: 1.3px; color: #c9d6c9; -unity-font-definition: resource("TabletFonts/Figtree-Bold"); }
+.inspection-name { font-size: 33px; white-space: normal; -unity-font-definition: resource("TabletFonts/Newsreader-Medium"); }
+.inspection-chip { padding: 0 7.5px; }
+.inspection-chip-text { font-size: 14px; }
+.inspection-stats { margin: 10px -7.5px 0 0; }
+.inspection-stat { flex-grow: 1; flex-basis: 0; margin-right: 7.5px; padding: 5px 9px; background-color: #193a34; border-width: 1px; border-color: #2f5750; border-radius: 8px; }
+.inspection-figure { font-size: 28px; -unity-font-definition: resource("TabletFonts/Newsreader-SemiBold"); }
+.inspection-unit { font-size: 16px; color: #c9d6c9; margin: 0 0 4px 4px; }
+.inspection-form { flex-wrap: wrap; margin-top: 8px; }
+.inspection-form-text { font-size: 17.5px; color: #c9d6c9; margin-right: 5px; }
+.inspection-form-strong { font-size: 17.5px; margin-right: 5px; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
+.inspection-competitors { margin-top: 8px; padding-top: 7px; border-top-width: 1px; border-top-color: #2f5750; }
+.inspection-list-head { align-items: flex-end; }
+.inspection-list-title { font-size: 23px; -unity-font-definition: resource("TabletFonts/Newsreader-SemiBold"); }
+.inspection-columns { letter-spacing: 0; margin-left: 14px; }
+.inspection-message { font-size: 17.5px; color: #c9d6c9; margin-top: 5px; white-space: normal; }
+.inspection-row {
+    height: 37px; margin-top: 4px; padding: 0 8px; border-width: 1px; border-color: #2f5750; border-radius: 7.5px; background-color: #17372f;
 }
-.inspection-heading { font-size: 26px; }
-.inspection-page { padding: 0 24px 12px; }
-.inspection-profile { padding: 10px 0; }
-.inspection-portrait {
-    width: 120px; height: 150px; flex-shrink: 0; margin-right: 22px;
-    background-color: #e4e0c8; border-color: #bf9845; border-width: 2px; border-radius: 6px;
-}
-.inspection-identity { flex-shrink: 1; }
-.inspection-species { font-size: 31px; -unity-font-style: bold; white-space: normal; }
-.inspection-defect { white-space: normal; margin: 8px 0; }
-.inspection-shield { width: 30px; height: 34px; margin-right: 7px; }
-.inspection-letter { color: #fffdf6; font-size: 16px; -unity-text-align: middle-center; -unity-font-style: bold; height: 32px; }
-.inspection-rule, .inspection-competitors, .inspect-note { border-top-width: 1px; border-top-color: #b6c8bc; padding: 6px 0; }
-.inspection-left { width: 43%; }
-.inspection-right { width: 51%; }
-.inspection-bold { -unity-font-style: bold; }
-.inspection-columns { color: #426259; font-size: 17px; margin: 8px 0 2px; -unity-font-style: bold; }
-.inspection-row { height: 35px; }
-.inspection-rank { width: 15%; }
-.inspection-tree { flex-grow: 1; }
-.inspection-number { width: 22%; -unity-text-align: middle-right; }
-.inspect-note { white-space: normal; font-size: 18px; }
+.inspection-rank { width: 73px; flex-shrink: 0; }
+.inspection-tree { flex-grow: 1; flex-shrink: 1; font-size: 17.5px; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
+.inspection-number { width: 83px; font-size: 17.5px; color: #c9d6c9; -unity-text-align: middle-right; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
+.inspection-distance { width: 67px; }
+.inspection-symbols .symbol-icon { width: 13.3px; height: 16.7px; }
+.inspection-symbols .symbol-text { font-size: 15px; }
+.inspection-symbols .symbol-entry { margin-right: 15px; }
+.inspect-note { font-size: 15px; color: #c9d6c9; white-space: normal; margin-top: 10px; }
+.inspection-actions { flex-wrap: wrap; margin-top: 11px; }
 .inspection-paint {
-    padding: 8px 10px; white-space: normal; background-color: #e2ebdf;
-    font-size: 18px; -unity-font-style: bold; border-radius: 5px;
+    margin: 0 7.5px 6px 0; padding: 6px 12px; border-radius: 16px; border-width: 1px; border-color: #80ae91; background-color: #254f43;
+    font-size: 14px; color: #eef3e6; white-space: nowrap; -unity-font-definition: resource("TabletFonts/Figtree-Bold");
 }
-.inspector .inspection-close {
-    align-self: flex-start; margin-top: 9px; color: #173c32; border-color: #173c32;
-    background-color: #faf8ef; font-size: 17px; border-radius: 6px; padding: 5px 12px;
+.inspection-paint-first { background-color: #f2d472; border-color: #f2d472; color: #12302b; }
+.rack-hud .inspector .inspection-close {
+    margin: 0 0 6px 0; padding: 6px 12px; min-height: 0; border-radius: 16px; border-width: 1px; border-color: #80ae91;
+    background-color: #254f43; color: #eef3e6; font-size: 14px; -unity-font-definition: resource("TabletFonts/Figtree-Bold");
 }
-.inspector .inspection-close:hover { background-color: #e2ebdf; }
-.with-coaching .inspection-head { padding: 6px 24px; }
-.with-coaching .inspection-page { padding-bottom: 6px; }
-.with-coaching .inspection-defect { margin: 2px 0; }
-.with-coaching .inspection-close { margin-top: 5px; }
-.with-coaching .inspection-portrait { width: 72px; height: 90px; }
-.with-coaching .inspection-profile, .with-coaching .inspection-rule, .with-coaching .inspection-competitors { padding: 3px 0; }
-.with-coaching .inspection-row { height: 32px; }
-.with-coaching .inspect-note { font-size: 16px; padding: 3px 0; }
+.rack-hud .inspector .inspection-close:hover { background-color: #2f5f50; }
+/* With the guide's note as well, every part tightens so the panel still ends above the bottom band. */
+.rack-hud .field-notes.inspector.with-coaching { top: 60px; padding-top: 14px; padding-bottom: 10px; }
+.with-coaching .inspection-portrait { width: 60px; height: 74px; }
+.with-coaching .inspection-name { font-size: 27px; }
+.with-coaching .inspection-stat { padding-top: 3px; padding-bottom: 3px; }
+.with-coaching .inspection-figure { font-size: 24px; }
+.with-coaching .inspection-row { height: 31px; margin-top: 2px; }
+.with-coaching .inspection-stats, .with-coaching .inspection-form, .with-coaching .inspection-competitors { margin-top: 5px; }
+.with-coaching .inspection-symbols { margin-top: 4px; }
+.with-coaching .inspect-note { font-size: 14px; margin-top: 6px; }
+.with-coaching .inspection-actions { margin-top: 7px; }
+.with-coaching .inspection-form-text, .with-coaching .inspection-form-strong { font-size: 16px; }
+/* At 720p small text sets a little wider, so the coached panel gives up a few more units. */
+.compact .with-coaching .inspection-portrait { width: 52px; height: 64px; }
+.compact .with-coaching .inspection-name { font-size: 25px; }
+.compact .with-coaching .inspection-row { height: 29px; }
 .inspecting .field-notice { left: 28px; max-width: 570px; }
 .inspecting .sight-tool { left: 28px; }
 
