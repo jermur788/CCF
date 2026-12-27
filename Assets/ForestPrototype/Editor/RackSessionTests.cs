@@ -133,9 +133,9 @@ public sealed class RackSessionTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             string route = request.RequestUri.Segments.Last();
-            if (route == "rack-snapshot" && request.RequestUri.Query == "?rack=1&bufferM=0" && Neighbour != null)
+            if (route == "rack-snapshot" && request.RequestUri.Query.EndsWith("&bufferM=0"))
             {
-                var other = Neighbour(++ExtraReads);
+                var other = Neighbour?.Invoke(++ExtraReads);
                 return other == null ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) :
                     new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(other.ToString()) };
             }

@@ -72,7 +72,7 @@ internal static class RackFloorCues
                 }
                 string key = FormattableString.Invariant($"{band.Species}/{band.OriginYear}/{band.EstablishYear}");
                 keys[key] = keys.TryGetValue(key, out int twins) ? twins + 1 : 0;
-                bands.Add((band, $"{stand}/band/{cell.Column}/{cell.Row}/{key}/{keys[key]}"));
+                bands.Add((band, $"{cell.AreaId ?? stand}/band/{cell.Column}/{cell.Row}/{key}/{keys[key]}"));
             }
             // Every band shows its first plant before any band shows a second one.
             int left = Mathf.Max(MostPerCell, bands.Count), first = shown.Count;
@@ -186,7 +186,7 @@ internal static class RackFloorCues
                 float reach = RackUndergrowthSites.Reach(bramble ? Kind.BrambleArch : Kind.BrackenSpread) * full * Filled;
                 int clumps = Mathf.Min(MostClumps, Mathf.FloorToInt(cover * report.CellM * report.CellM / (Mathf.PI * reach * reach) + rounding));
                 for (int clump = 0; clump < clumps; clump++)
-                    if (Clump(bramble, full, cell, area, relief, trunks, cuts, seedlings, report, sites, first, new Dice($"{stand}/{bramble}/{cell.Column}/{cell.Row}/{clump}")) is Site site)
+                    if (Clump(bramble, full, cell, area, relief, trunks, cuts, seedlings, report, sites, first, new Dice($"{cell.AreaId ?? stand}/{bramble}/{cell.Column}/{cell.Row}/{clump}")) is Site site)
                     {
                         sites.Add(site);
                         claims.Add(-clump - claim);  // The first clumps of every cell are the last to go.

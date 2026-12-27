@@ -234,7 +234,7 @@ internal sealed class RackSession : IDisposable
     }
 
     // quiet: a refusal is the caller's own affair and never becomes the walk's Problem.
-    async Task<JObject> Request(string route, JObject body = null, bool quiet = false)
+    async Task<JObject> Request(string route, JObject body = null, bool quiet = false, int timeoutMs = 0)
     {
         using var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, route);
         if (body != null)
@@ -260,6 +260,7 @@ internal sealed class RackSession : IDisposable
         }
         else if (Closing) deadline.CancelAfter(3000);
         else if (route == "proposals") deadline.CancelAfter(1500);
+        if (timeoutMs > 0) deadline.CancelAfter(timeoutMs);
         using var response = await client.SendAsync(request, deadline.Token);
         if ((int)response.StatusCode != 200)
         {
@@ -397,6 +398,7 @@ internal sealed class RackSession : IDisposable
     {
         // The stand itself changed, so a list ranked before that proves nothing now.
         if (fence != null && !JToken.DeepEquals(next["source"], fence["source"])) knownRivals.Clear();
+        if (!JToken.DeepEquals(fence, next)) nearby.Clear();
         fence = next;
     }
 
@@ -543,23 +545,61 @@ internal sealed class RackSession : IDisposable
     }
 
     // Candidate flags are display data too, so an odd one is only a missing hint.
-    void ReadCandidates(JObject data)
+    readonly Dictionary<int, RackCandidates> nearby = new();
+    int[] neighbours = Array.Empty<int>();
+
+    public RackCandidates CandidatesFor(int rack) => rack == Rack ? Candidates :
+        nearby.TryGetValue(rack, out var suggestions) ? suggestions : RackCandidates.None;
+
+    // Start these reads while Unity is planting the buffered trees. The registered
+    // snapshot alone controls the lease, objectives, ranks, preferences and marks.
+    public Task<JObject[]> ReadScenery(IReadOnlyList<RackMapSummary> maps)
     {
-        if (data["trees"] is not JArray trees) return;
+        neighbours = maps.Where(map => map.Rack != Rack).Select(map => map.Rack).ToArray();
+        return Task.WhenAll(neighbours.Select(ReadNeighbour));
+    }
+
+    async Task<JObject> ReadNeighbour(int rack)
+    {
+        var asked = fence;
+        try
+        {
+            for (int attempt = 0; attempt < 2 && !Closing; attempt++)
+            {
+                var data = await Request($"rack-snapshot?rack={rack}&bufferM=0", quiet: true, timeoutMs: 750);
+                if (Closing || !JToken.DeepEquals(asked, fence)) return null;
+                if (!JToken.DeepEquals(data["fence"], asked)) continue;
+                if ((int?)data["rack"]?["index"] != rack || data["rack"]["areaId"]?.Type != JTokenType.String ||
+                    data["trees"] is not JArray) break;
+                nearby[rack] = Suggestions(data, rack);
+                return data;
+            }
+        }
+        catch (Exception) { /* A missing display layer cannot invalidate the walk. */ }
+        if (!Closing) UnityEngine.Debug.Log($"CCF_NEIGHBOUR_UNAVAILABLE rack={rack + 1}");
+        return null;
+    }
+
+    void ReadCandidates(JObject data) => Candidates = Suggestions(data, Rack);
+
+    static RackCandidates Suggestions(JObject data, int rack)
+    {
+        if (data["trees"] is not JArray trees) return RackCandidates.None;
         var crop = new HashSet<string>();
         var habitat = new HashSet<string>();
         var cropTrees = new HashSet<string>();
         var marked = new HashSet<string>();
         foreach (var tree in trees.OfType<JObject>())
         {
-            if (tree["treeId"]?.Type != JTokenType.String) continue;
+            if (tree["treeId"]?.Type != JTokenType.String || IsTrue(tree["inBuffer"]) ||
+                (int?)tree["rackIndex"] != rack || !IsTrue(tree["isLiving"])) continue;
             if (IsTrue(tree["cropTree"])) cropTrees.Add((string)tree["treeId"]);
             if (IsTrue(tree["habitatTree"]) || IsTrue(tree["pendingFell"]) || IsTrue(tree["approvedFell"])) marked.Add((string)tree["treeId"]);
             if (tree["candidate"] is not JObject candidate) continue;
             if (IsTrue(candidate["crop"])) crop.Add((string)tree["treeId"]);
             if (IsTrue(candidate["habitat"])) habitat.Add((string)tree["treeId"]);
         }
-        Candidates = new RackCandidates(crop, habitat, cropTrees, marked);
+        return new RackCandidates(crop, habitat, cropTrees, marked);
     }
 
     static bool IsTrue(JToken value) => value?.Type == JTokenType.Boolean && (bool)value;
@@ -606,7 +646,8 @@ internal sealed class RackSession : IDisposable
                 {
                     ReadRivalsOf(data);
                     ReadCandidates(data);
-                    rivalsWanted = false;
+                    await Task.WhenAll(neighbours.Select(ReadNeighbour));
+                    if (JToken.DeepEquals(data["fence"], fence)) rivalsWanted = false;
                 }
             }
             catch (Exception)

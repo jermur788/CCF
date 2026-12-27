@@ -28,6 +28,7 @@ internal sealed class RackRegeneration
     internal sealed class Cell
     {
         public int Column, Row;
+        public string AreaId;
         public Vector2 Centre;
         // Light is a modelled index of the current canopy, not a measured percentage.
         public float? Light, Bramble, Bracken;
@@ -76,6 +77,23 @@ internal sealed class RackRegeneration
         if (data["naturalPlants"] is JArray plants) foreach (var item in plants) read.AddPlant(item);
         else if (data["naturalPlants"] is { Type: not JTokenType.Null }) read.Odd++;
         return read;
+    }
+
+    // Merge only cells on the same lattice. Keep the original reading in
+    // any overlap. Individual plants are already included in the tree buffer.
+    public bool Include(RackRegeneration other, RackMapSummary map, string areaId)
+    {
+        if (other.CellM <= 0 || CellM > 0 && Mathf.Abs(other.CellM - CellM) > .00001f) return false;
+        int previous = Cells.Count;
+        foreach (var cell in other.Cells)
+        {
+            if (!map.Bounds.Contains(cell.Centre) || lattice.ContainsKey((cell.Column, cell.Row))) continue;
+            CellM = other.CellM;
+            cell.AreaId = areaId;
+            lattice.Add((cell.Column, cell.Row), cell);
+            Cells.Add(cell);
+        }
+        return Cells.Count > previous;
     }
 
     // The engine lays every rack on one grid from the world's origin: the centre of a cell is its

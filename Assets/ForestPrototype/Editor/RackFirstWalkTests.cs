@@ -665,6 +665,48 @@ public sealed class RackFirstWalkTests
         }, "");
     }
 
+    [TestCase("retry", 2, true)]
+    [TestCase("wrong", 2, false)]
+    [TestCase("missing", 1, false)]
+    [TestCase("offline", 1, false)]
+    public void ExtraReadingCannotTakeOverTheWalk(string mode, int reads, bool available)
+    {
+        var bridge = TwoRacks();
+        var other = bridge.Neighbour(1);
+        bridge.Neighbour = attempt =>
+        {
+            if (mode == "offline") return null;
+            if (mode == "missing") return new JObject();
+            other["fence"]["planStateRevision"] = mode == "retry" && attempt == 2 ? 1 : 2;
+            return other;
+        };
+        Run(bridge, walk =>
+        {
+            Assert.That(bridge.ExtraReads, Is.EqualTo(reads));
+            Assert.That(walk.Session.CandidatesFor(1).Crop("Far"), Is.EqualTo(available));
+            Assert.That(walk.Session.CanMark, Is.True);
+            Assert.That(walk.Session.Visit, Is.EqualTo(RackVisit.FollowUp));
+            Assert.That(walk.Session.Progress.Crop, Is.Zero);
+            Assert.That(walk.Session.Candidates.Crop(Starter), Is.True);
+            return Task.CompletedTask;
+        }, "");
+    }
+
+    [Test]
+    public void ExtraReadingDropsStaleSuggestionsWhenAMarkChangesTheDraft()
+    {
+        var bridge = TwoRacks();
+        bridge.Data["objective"] = null;
+        bridge.Suggest = null;
+        Run(bridge, async walk =>
+        {
+            Assert.That(walk.Session.CandidatesFor(1).Habitat("Far"), Is.True);
+            await walk.Mark(Starter, "CropTree");
+            Assert.That(walk.Session.CandidatesFor(1).Habitat("Far"), Is.False);
+            Assert.That(bridge.ExtraReads, Is.EqualTo(3));
+        }, "");
+    }
+
     [Test]
     public void HabitatIsIndependentOfCropLensAndTheCan()
     {

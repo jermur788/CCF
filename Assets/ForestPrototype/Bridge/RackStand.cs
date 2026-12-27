@@ -128,6 +128,7 @@ internal sealed class RackStand
     public IEnumerator<float> PlantRack(ForestPlayer player, JObject snapshot)
     {
         maps = new RackMaps(snapshot);
+        var neighbours = session.ReadScenery(maps.Summaries);
         // Read once. The ground of a woodland never changes: another woodland is another session, which ends this walk.
         hills = RackTerrain.Read(snapshot["stand"]["elevationGrid"]);
         if (session.FirstWalk) first = new RackFirstWalk();
@@ -195,6 +196,17 @@ internal sealed class RackStand
         // The engine's young trees, bramble, bracken and light on the floor, if it sent any. Drawn once:
         // a year cannot pass during a walk, and a later reading only brings marks, ranks and candidates.
         var report = RackRegeneration.Read(snapshot["regeneration"]);
+        // The main 25 m buffer already includes trees, stumps, planted saplings
+        // and individual natural plants. Only the ground grid stops at the rack.
+        while (!neighbours.IsCompleted) yield return .9f;
+        foreach (var other in neighbours.Result)
+        {
+            if (other == null) continue;
+            var map = maps.Get((int)other["rack"]["index"]);
+            var extra = RackRegeneration.Read(other["regeneration"]);
+            if (extra == null || !(report ??= new RackRegeneration()).Include(extra, map, (string)other["rack"]["areaId"]))
+                Debug.Log($"CCF_NEIGHBOUR_FLOOR_UNAVAILABLE rack={map.Rack + 1}");
+        }
         ground.Lighten(report);
         if (session.Visit is not (RackVisit.Free or RackVisit.First))
             field = new RackFieldVisit(session.Visit, session.Year, active, snapshot, report);
@@ -336,9 +348,10 @@ internal sealed class RackStand
     {
         if (surface == null) return;
         bool on = !hide && lens == RackLens.On;
-        focus.Begin(on, here, heading);
+        bool home = currentRack == session.Rack;
+        focus.Begin(on && home, here, heading);
         Vector2 At(Stem t) => new(t.foot.x, t.foot.z);
-        if (on)
+        if (on && home)
         {
             // Lens focus reaches a little beyond paint. Never extend the spray ray.
             var sight = target;
@@ -354,14 +367,15 @@ internal sealed class RackStand
         selected = null;
         focus.End();
         string habitat = firstReport?.SpotlightMark == "HabitatTree" ? firstReport.Spotlight : null;
-        if (hide || habitat != null && Vector2.Distance(here, At(byId[habitat])) > 6.5f) habitat = null;
+        if (!home || hide || habitat != null && Vector2.Distance(here, At(byId[habitat])) > 6.5f) habitat = null;
         bool habitatOn = !hide && wildlife;
-        var now = (focus.Crop, habitat, on, habitatOn, (object)session.Ranks, session.Candidates, markChanges, session.IntentVersion);
+        var candidates = session.CandidatesFor(currentRack);
+        var now = (focus.Crop, habitat, on, habitatOn, (object)session.Ranks, candidates, markChanges, session.IntentVersion);
         if (!ringsFor.Equals(now))
         {
             if (ringsFor?.Crop != focus.Crop) fade = 0;
             ringsFor = now;
-            BuildRings(habitat, on, habitatOn);
+            BuildRings(habitat, on, habitatOn, candidates);
         }
         ringRenderer.enabled = rings.Triangles.Count > 0;
         string group = focus.Crop;
@@ -374,7 +388,7 @@ internal sealed class RackStand
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_LENS {0} {1:F3} {2:F3}", group, metres, opacity);
     }
 
-    void BuildRings(string habitat, bool cropOn, bool habitatOn)
+    void BuildRings(string habitat, bool cropOn, bool habitatOn, RackCandidates candidates)
     {
         rings.Clear();
         void Add(Stem t, RingKind kind, int rank, float opacity, float apart = 0)
@@ -390,9 +404,10 @@ internal sealed class RackStand
         if (cropOn || habitatOn)
             foreach (var t in byId.Values)
             {
-                if (t.buffer || !t.living || t.mark != "" || session.Intended(t.id, t.mark) != "") continue;
-                bool crop = cropOn && session.Candidates.Crop(t.id);
-                bool wildlife = habitatOn && session.Candidates.Habitat(t.id);
+                if (t.rack != currentRack + 1 || !t.living || t.mark != "" || candidates.Marked(t.id) ||
+                    session.Intended(t.id, t.mark) != "") continue;
+                bool crop = cropOn && candidates.Crop(t.id);
+                bool wildlife = habitatOn && candidates.Habitat(t.id);
                 if (crop) Add(t, RingKind.CropCandidate, 0, 1);
                 if (wildlife) Add(t, RingKind.HabitatCandidate, 0, 1, crop ? RackRings.Apart : 0);
             }
@@ -401,7 +416,7 @@ internal sealed class RackStand
                 if (byId.TryGetValue(rival.Id, out var t) && t.id != habitat && Blocked(t) == null &&
                     t.mark is "" or "PendingFell")
                     Add(t, t.mark == "" ? RingKind.Competitor : RingKind.Pending, rival.Rank, .79f,
-                        t.mark == "" && (cropOn && session.Candidates.Crop(t.id) || habitatOn && session.Candidates.Habitat(t.id))
+                        t.mark == "" && (cropOn && candidates.Crop(t.id) || habitatOn && candidates.Habitat(t.id))
                             ? 2 * RackRings.Apart : 0);
         rings.Fill(ringFilter.sharedMesh);
     }
@@ -1108,7 +1123,8 @@ internal sealed class RackStand
             guide = new RackGuide(guide.Step, $"Rack {currentRack + 1} · Look around",
                 $"You’ve crossed into Rack {currentRack + 1}. Your walk started in Rack {session.Rack + 1}.",
                 null, null, false, default,
-                $"Use E to inspect or T to see the map. Head back to Rack {session.Rack + 1} to continue the lesson.");
+                session.CanMark ? $"Use E to inspect or T for the map. Return to Rack {session.Rack + 1} to mark trees and continue." :
+                    $"This walk is for looking only. Return to Rack {session.Rack + 1} to continue.");
         var step = session.Teaching ? guide.Step : RackStep.Free;
         display.FollowStep(step);
         currentStep = step;
