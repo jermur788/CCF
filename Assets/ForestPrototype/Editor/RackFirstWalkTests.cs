@@ -621,6 +621,67 @@ public sealed class RackFirstWalkTests
         return bridge;
     }
 
+    [TestCase(3, 20)]
+    [TestCase(4, 10)]
+    public void PartialRackHasItsOwnBannerMapSuggestionsAndFloor(int count, int width)
+    {
+        var bridge = TwoRacks();
+        var data = bridge.Data;
+        int edge = (count - 1) * width;
+        data["stand"]["rackCount"] = count;
+        data["stand"]["bounds"]["maxXM"] = width * count;
+        data["rack"]["bounds"]["maxXM"] = width;
+        foreach (var corner in data["rack"]["polygon"])
+            if ((int)corner["xM"] > 0) corner["xM"] = width;
+        foreach (var tree in data["trees"])
+        {
+            if ((string)tree["treeId"] != "Far") { tree["xM"] = (float)tree["xM"] * width / 20; continue; }
+            tree["rackIndex"] = count - 1;
+            tree["xM"] = edge + 3;
+            tree["areaId"] = "Area" + (count - 1);
+        }
+        bridge.ByRack = index =>
+        {
+            var other = (JObject)bridge.Neighbour(1).DeepClone();
+            other["rack"] = JObject.FromObject(new { index, areaId = "Area" + index,
+                bounds = new { minXM = index * width, maxXM = (index + 1) * width, minZM = 0, maxZM = 40 } });
+            if (index != count - 1) other["trees"] = new JArray();
+            else
+            {
+                other["trees"][0]["rackIndex"] = index;
+                other["trees"][0]["xM"] = edge + 3;
+            }
+            var cell = other["regeneration"]["cells"][0];
+            cell["column"] = index * width * 2 / 5;
+            cell["centreXM"] = index * width + 1.25;
+            return other;
+        };
+        string floor = null;
+        void Observe(string message, string trace, LogType type)
+        {
+            if (message.StartsWith("CCF_RACK_REGENERATION ")) floor = message;
+        }
+        Application.logMessageReceived += Observe;
+        try
+        {
+            Run(bridge, walk =>
+            {
+                Camera.main.transform.position = new Vector3(edge - 2, 2, 20);
+                Assert.That(walk.Frame().Occupied, Is.EqualTo(count - 2));
+                Camera.main.transform.position = new Vector3(edge + 2, 2, 20);
+                walk.Stand.CycleLens(walk.Display);
+                var state = walk.Frame();
+                Assert.That(state.Occupied, Is.EqualTo(count - 1), floor);
+                Assert.That(state.Summaries.Single(m => m.Rack == count - 1).Bounds, Is.EqualTo(new Rect(edge, 0, width, 40)));
+                Assert.That(floor, Does.Contain($"cells={count}").And.Contain($"bands={count - 1}"));
+                Assert.That(walk.Session.CandidatesFor(count - 1).Crop("Far"), Is.True);
+                Assert.That(walk.Session.Propose("Far", "CropTree"), Is.False);
+                return Task.CompletedTask;
+            }, "");
+        }
+        finally { Application.logMessageReceived -= Observe; }
+    }
+
     [Test]
     public void NeighbouringGroundReachesTheRendererOnTheSameFence()
     {

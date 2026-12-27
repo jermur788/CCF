@@ -57,7 +57,7 @@ public sealed class RackSessionTests
         public readonly JObject Data = Snapshot();
         // Rack snapshots after the first one, when set (a later read of the same walk).
         public JObject Later;
-        public Func<int, JObject> Neighbour;
+        public Func<int, JObject> Neighbour, ByRack;
         public int ExtraReads;
         int snapshots;
         public bool EmptyAfterLock, Retry, Stale, RestrictAfterLock, Echo;
@@ -135,7 +135,8 @@ public sealed class RackSessionTests
             string route = request.RequestUri.Segments.Last();
             if (route == "rack-snapshot" && request.RequestUri.Query.EndsWith("&bufferM=0"))
             {
-                var other = Neighbour?.Invoke(++ExtraReads);
+                var other = ByRack == null ? Neighbour?.Invoke(++ExtraReads) :
+                    ByRack(int.Parse(request.RequestUri.Query.Split('=', '&')[1]));
                 return other == null ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) :
                     new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(other.ToString()) };
             }
