@@ -18,7 +18,8 @@ test('Stage 1 has its 15 step ids in order, none of them a welcome', () => {
 test('progress still waiting on the old welcome loses the flag and keeps everything else', () => {
   const lessons = { [LESSON.lessonId]: { completedStepIds: ['crop'], completed: false, activeStepId: 'mark',
     baselines: { crop: { sessionId: 's', year: 0 } }, thenSnapshot: null } };
-  const saved = salvageState({ ...freshState(), activeLessonId: LESSON.lessonId, lessons, mapWelcomePending: true });
+  // A separate copy goes in, so a value changed on the way cannot change the expectation with it.
+  const saved = salvageState({ ...freshState(), activeLessonId: LESSON.lessonId, lessons: structuredClone(lessons), mapWelcomePending: true });
   assert.equal(saved.mapWelcomePending, true);
   assert.equal(migrateCourse(saved), true);
   assert.equal('mapWelcomePending' in saved, false);

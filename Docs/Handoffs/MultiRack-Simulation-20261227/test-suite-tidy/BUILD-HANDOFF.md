@@ -1,7 +1,8 @@
 # Test suite tidy: build handoff
 
 Date: 2026-12-27. Branch: `chore/2d-stale-test-suite-tidy-20261227`, from `946e48d0f`.
-Tested code commit: `942b43925`. The only commit after it adds this file.
+Tested code commit: `e947265b2`. The only commit after it updates this file. The browser scripts were last run at `942b43925`;
+neither they nor their shared helpers have changed since.
 
 This is a test-only change. Nothing under `src/`, `build/` or any other product folder was edited. All paths below are under
 `Tools/MultiRackSitkaP1Lab/`, and test paths are under its `tests/` folder, unless they say otherwise.
@@ -22,13 +23,48 @@ are not in the solution file. `build/2d-gate/module-graph.mjs` passes. No C# cha
 **`encyclopedia/encyclopedia.test.mjs`, last section.** `src/Ui/multi/encyclopedia/links.js` still describes the old five-stage
 course. Everything above that section passes; the section is last so that it hides nothing.
 
-- Three "Why does this matter?" cards have no encyclopedia page: Stage 1 `look-around` and `solo-one`, and Stage 2 `gap`.
-- Seven mappings name steps that no longer exist. Stage 1: `stand-metrics`, `draft-review`, `historyOpen`, `overhead-scan` and
-  `growthResponse`. Planting lesson: `regen-lens` and `chapter2-complete`.
+Eight "Why does this matter?" cards have no encyclopedia page. The reason is shown, but the button to read more is missing.
+
+| Stage | Lesson | Cards that need a page |
+|---|---|---|
+| 1 | `01-reading-releasing` | `look-around`, `solo-one` |
+| 2 | `s1-02-second-thinning` | `follow-up`, `review`, `execute` |
+| 3 | `02-bringing-on-next-generation` | `gap` |
+| 4 | `s1-04-expanding-light` | `structure`, `independent` |
+
+Seven mappings name steps that no longer exist.
+
+- `01-reading-releasing`: `stand-metrics`, `draft-review`, `historyOpen`, `overhead-scan`, `growthResponse`
+- `02-bringing-on-next-generation`: `regen-lens`, `chapter2-complete`
 
 To reproduce it, run `node tests/encyclopedia/encyclopedia.test.mjs` from the lab folder. The redesign's own audit asked for
-this update (`../s1-unified-2d/AUDIT-ASTRA.md`), so I believe it was missed. The fix belongs in a product packet: choose a page
-for each of the three cards and remove the seven old mappings. The test turns green when both are done.
+this update (`../s1-unified-2d/AUDIT-ASTRA.md`), so I believe it was missed. The fix belongs in a product packet. Which page suits
+each of the eight cards is a choice for the owner or that packet; the test does not suggest one. It only requires a real page
+that Scenario 1 can open at that step. The test turns green when all eight have one and the seven old mappings are gone.
+
+## Repair after independent review
+
+The review returned NEEDS CHANGES. This round changed tests and this file only.
+
+| Finding | Reproduced | Change |
+|---|---|---|
+| B1: the encyclopedia test read only Stages 1 and 3 | Yes. A partial fix to `links.js` passed with five links missing, and a complete fix failed because five live steps were called obsolete | Cards now come from the live course, by the runner's own rule, for every playable Scenario 1 stage. Mappings are compared with every lesson in the registry. The approved card table is pinned for all four stages, so a new stage or reason also fails |
+| N1: the welcome test shared its expected baselines with the migrated progress | Yes, with the review's fault | The migration now gets its own copy, and the fault is caught |
+| N2: the split fingerprint could not see marks moving in front of the stand | Yes, with the review's fault | The test now also checks that every mark comes after the whole stand. The digests are unchanged |
+
+**Proof for B1, in a scratch copy.** Today's product fails naming exactly the eight cards and seven mappings above. A complete
+fix turns the whole file green. Leaving out any one of the eight links, or leaving in any one of the seven old mappings, fails
+and names only that one. A page that does not exist, a page hidden in Scenario 1, or a page not yet open at that step also fails.
+The pages in this proof were stand-ins, not suggestions.
+
+**The same weakness elsewhere.** I checked every repaired file for hand-kept lists that cover only part of the course. Three had
+one. Each now reads all lessons, and each caught a fault placed in a Stage 3 card.
+
+- `playtest-fixes-20261217/playtest-fixes`: "no card names a panel title that is gone" read only Stages 1 and 2.
+- `playtest-ch1-ch2-fixes/fixes`: the cards that point at History were read only from Stage 4.
+- `wave4-cleanup/wave4-cleanup`: "each Execute step" was a list of three. There are six. This list was older than this branch.
+
+The other repaired files either read the whole course already or say that they cover a single stage.
 
 ## Why the tests had gone stale
 
@@ -53,17 +89,17 @@ for each of the three cards and remove the seven old mappings. The test turns gr
 | File | Cause | What it asserts now | Fault caught |
 |---|---|---|---|
 | `b11-playtest-fixes-20261218/controls` | A, D | When candidates run out, Tab goes to this rack's living marked trees, in both directions. The stages are exactly 1 to 4 | Tab fallback removed |
-| `encyclopedia/encyclopedia` | A | The explained cards are exactly the agreed list, with the approved copy and unlock rules. Its last section is red, see above | A card pointed at the wrong page. This failed a different assertion from the red one |
-| `map-welcome-intro/map-welcome` | A | There are 15 Stage 1 steps and no welcome copy. Old saves lose only the welcome flag | Old welcome flag kept |
-| `playtest-ch1-ch2-fixes/fixes` | A | The approved wording, and which cards show map overlays | The card that explains the overlays no longer points at them |
-| `playtest-fixes-20261217/playtest-fixes` | A | Restart clears every Scenario 1 record, including the retired Stage 5 | Restart left the Stage 5 record |
+| `encyclopedia/encyclopedia` | A | In all four stages the explained cards are exactly the approved table, with the approved copy and unlock rules. Its last section is red, see above | A card pointed at the wrong page. This failed a different assertion from the red one. See also the repair section |
+| `map-welcome-intro/map-welcome` | A | There are 15 Stage 1 steps and no welcome copy. Old saves lose only the welcome flag | Old welcome flag kept; saved baseline years changed |
+| `playtest-ch1-ch2-fixes/fixes` | A | The approved wording, and which cards show map overlays | A Habitat card no longer points at Overlays; a History cue on a Stage 3 card |
+| `playtest-fixes-20261217/playtest-fixes` | A | Restart clears every Scenario 1 record, including the retired Stage 5. No card in any lesson names the old panel title | Restart left the Stage 5 record; old panel title on a Stage 3 card |
 | `playtest-tidy/tutorial-restart` | A | Only a first start of Stage 1 resets the camera | Every first start of a stage reset the camera |
 | `s1-final-behaviour/history-progress` | A | Year 4 closes Stage 1, and progress saved on a removed card is recovered | Old History card not recovered |
 | `tutorial-planting/chapter2` | A | Planting, shelter and fell checks in the new Stage 3, plus three new live cases. The old whole-woodland rules are tested on a fixture lesson | A shelter counted at any point; planting counted while still a draft |
 | `tutorial-stage1-ladder/ladder` | A | Old drafts resume at `thinning-execute`. The first thinning needs real felling in both racks | One thinned rack was enough |
 | `wave2-stand-inspection/wave2-stand-inspection` | B | Suggestions are softer than committed marks and keep the approved colours | Suggestion rings at full strength |
 | `wave3-stage1-tutorial/wave3` | A | The card order and approved wording. One case needs an outside SVG and is skipped, as before | Lesson wording changed |
-| `wave4-cleanup/wave4-cleanup` | D | The key help matches the Tab behaviour; F6 order is unchanged | The F6 sentence dropped from the key help |
+| `wave4-cleanup/wave4-cleanup` | D | The key help matches the Tab behaviour; F6 order is unchanged | The F6 sentence dropped from the key help; Execute dropped from a Stage 3 card |
 
 ### Older 2.5D files
 
@@ -82,7 +118,7 @@ display forms have their own tests, which already passed: `test-forms-node`, `te
 | `view25d-slice/test-light-overlay` | H | The real key function: light or stand data rebuilds the stand, and a mark alone does not | Light overlay left out of the key |
 | `view25d-slice/test-camera-controls` | The hover label now checks what is under the pointer (`764f2c0b1`) | The same assertions. Only the mock document gained `elementFromPoint` | Left and right mouse drag swapped; a glide continuing behind an open dialog |
 | `view25d-management-graphics/test-mg-units` | C | Overhead keeps the zoom and the ground at the centre, or moves to the inspected tree | Overhead recentred on the stand |
-| `view25d-sitka-variations/test-fallback-fingerprint` | F, H, I | Two digests per scene, one for the stand and one for the marks. See below | Wrong trunk size (stand); suggestion rings at full strength (marks) |
+| `view25d-sitka-variations/test-fallback-fingerprint` | F, H, I | Two digests per scene, one for the stand and one for the marks, and the marks come after the stand. See below | Wrong trunk size (stand); suggestion rings at full strength (marks); marks placed before the stand |
 | `view25d-tidy/test-overlay-seam` | H, I | Exactly three overlays in order, and every rack and snag state, including none, has its own key | An overlay dropped; a staged rack left out of the key |
 | `view25d-tidy/test-scene-material-guard` | I | After teardown only the path and road objects are missing | Material created after teardown; materials leaked with each build |
 
@@ -123,6 +159,14 @@ No whole file was retired. I confirmed that each feature below is gone from the 
 - When the opening 3D walk returns several Crop Trees at once, "Then vs. Now" follows the first in the engine's list. In my run
   that was R1-69, not R1-99. The script only says to compare one of your Crop Trees, so I don't count it as a fault.
 - No document states the first-start camera rule directly. I took it from the code change in `0fa08e261`.
+
+- Ten mappings in `links.js` name real steps that no longer show a reason: Stage 1 `walk-mark` and `advance1`, Stage 3
+  `review-plant-plan` and `advance-regen`, and all six controls steps. They do nothing today, and the test does not count them as
+  faults.
+- Encyclopedia unlock rules exist only for Stages 1 and 3. Every page is therefore open in Stage 2, including those that Stage 3
+  is meant to introduce. A product packet could decide whether that is wanted.
+- The twelve Scenario 2 reasons have no encyclopedia page either. The old test never covered them, and I found no document that
+  asks for the links, so I only report it.
 
 ## What was not run
 

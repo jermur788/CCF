@@ -148,7 +148,7 @@ await check('I11 the results open on the right by themselves after a year or a r
   const advance = src('commands.js').match(/export function sendAdvance\(consent\) \{[\s\S]*?\n {2}\}/)[0];
   assert.match(advance, /' → ' \+ record\.yearAfter[\s\S]*showPane\('history'\);/, 'Advance Year');
   assert.match(src('panels/time-history.js'), /applyPayload\(p, false\);\n {4}\}\n {4}showPane\('history'\);/, 'Skip to Review');
-  assert.doesNotMatch(JSON.stringify([lessons.LESSON, lessons.STAGE_2]), /Review Snapshot|opens automatically/, 'no card names a panel title that is gone');
+  assert.doesNotMatch(JSON.stringify(curriculum.LESSONS), /Review Snapshot|opens automatically/, 'no card names a panel title that is gone');
   assert.equal(lessons.LESSON.steps.at(-1).id, 'advance1');
   assert.equal(lessons.STAGE_2.steps.at(-1).id, 'advance2');
   assert.match(lessons.STAGE_2.steps.find((s) => s.id === 'review').prompt, /Then vs\. Now/);
