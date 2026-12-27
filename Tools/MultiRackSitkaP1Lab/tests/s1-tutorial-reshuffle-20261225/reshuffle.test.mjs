@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { LESSON, WALK_OBJECTIVE } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
+import { LESSON as TIMBER, S2_MIXED_SPECIES } from '../../src/Ui/multi/tutorial/lessons/03-timber-habitat.js';
 import { CHROME } from '../../src/Ui/multi/tutorial/curriculum.js';
 import { captureBaseline, secondHalfMarksSince } from '../../src/Ui/multi/tutorial/checks.js';
 import * as g from '../../src/Ui/multi/map/view25d/geometry.js';
@@ -102,6 +103,23 @@ test('the first thinning has two reviewed halves and goes straight from executio
     'rack1-framework', 'walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1']);
   assert.deepEqual(LESSON.steps.filter(step => step.confirmWhenReady).map(step => step.id), ['rack1-framework', 'walk-mark']);
   assert.ok(!WALK_OBJECTIVE.completeAt);
+});
+
+test('review spacing and protected habitat before introducing Extend for Rack 2', () => {
+  assert.doesNotMatch(JSON.stringify(LESSON.steps.slice(0, ids.indexOf('rack2-thinning'))), /Extend Treatment|Extend tab/);
+  const walk = stepOf('walk-mark');
+  assert.match(walk.how, /3D.*second half of Rack 1/);
+  assert.doesNotMatch(walk.how, /Extend|Rack 2/);
+  for (const copy of [walk.afterWalk.how, walk.overhead.note])
+    assert.match(copy, /5–7 m.*Habitat Tree.*protected.*Work Plan.*Basal area.*both racks.*15–20%.*guide/);
+  assert.match(stepOf('rack-overview').how, /side by side.*marks you made in Rack 1/);
+  assert.match(stepOf('rack2-thinning').how, /Extend Treatment.*suggest.*larger stands.*saves.*Apply Marks/);
+});
+
+test('timber and habitat prompts use plain tree words', () => {
+  const prompts = [...TIMBER.steps, ...S2_MIXED_SPECIES.steps].map(step => step.prompt).join(' ');
+  assert.doesNotMatch(prompts, /\bstems?\b/i);
+  assert.match(prompts, /felled trunk.*tree worth keeping.*trees that could shelter/);
 });
 
 for (const [name, completed, active, options, expected] of [

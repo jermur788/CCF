@@ -123,7 +123,7 @@ test('the overview of current marks replaces the separate check and review promp
     ['marks-above', 'rack1-framework', 'walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning']);
   assert.doesNotMatch(JSON.stringify(LESSON), /check-marks|\bpins\b|draft-review|receipt/i);
   const walk = LESSON.steps.find(step => step.id === 'walk-mark');
-  assert.match(walk.how, /second half in 3D.*Extend Treatment.*Rack 2/);
+  assert.match(walk.how, /3D.*second half of Rack 1/);
   assert.doesNotMatch(walk.how, /Field Tablet|Field Lens|WASD/);
   assert.match(walk.overhead.how, /Show Crop Candidates/);
   assert.match(walk.afterWalk.prompt, /second half/);
