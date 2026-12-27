@@ -155,6 +155,26 @@ export function cameraRelativePanDirection(heldKeys, azimuthRad) {
   return { x: x / len, z: z / len };
 }
 
+// A pan can leave the orbit target above or below the ground. Follow the
+// centre ray to the nearest terrain surface, ignoring crowns and marks.
+export function overheadGroundPoint(camera, target, groundMeshes, sampleHeight) {
+  camera.updateMatrixWorld();
+  const raycaster = new Raycaster();
+  raycaster.setFromCamera(new Vector2(0, 0), camera);
+  const hit = raycaster.intersectObjects(groundMeshes, false)[0];
+  if (hit) return hit.point;
+
+  // Beyond the pickable racks use the surrounding countryside's height.
+  const point = target.clone();
+  const look = raycaster.ray.direction;
+  for (let i = 0; i < 8; i++) {
+    const dy = sampleHeight(point.x, point.z) - point.y;
+    if (Math.abs(dy) < 0.001) break;
+    point.addScaledVector(look, dy / look.y);
+  }
+  return point;
+}
+
 // Overhead snap (O) zoom, playtest controls pass 2026-12-14. The fit used for the angled view leaves room for crowns
 // projecting upwards at 40 degrees, which from straight overhead reads as a zoomed-out view of the countryside round a small
 // stand. Overhead, the zoom instead fits the stand's footprint (as turned on screen by the camera's compass direction) to
@@ -411,7 +431,7 @@ export function createView25dRenderer() {
   let hoverRaf = 0;
   let hoverInfo = { visible: false, text: '', areaId: null, treeId: null, lastHideReason: 'init', rect: null, apexPx: null };
   let hoverPick = null; // the frame record the pill currently names
-  // A camera snap (T) keeps the tree that was hovered when it started: the pill follows that crown while the camera tilts and
+  // A camera snap (O) keeps the tree that was hovered when it started: the pill follows that crown while the camera tilts and
   // stays on it afterwards. The pointer has not moved, so the tree now under it is not the player's choice; hit-based hover
   // resumes only when the pointer really moves (or on leave, press, rebuild, mode change or any other camera move).
   let hoverHold = null; // { pick, x, y } while held
@@ -1387,7 +1407,7 @@ export function createView25dRenderer() {
     if (!cursorRaf && typeof requestAnimationFrame === 'function') cursorRaf = requestAnimationFrame(runCursor);
   }
 
-  // During a T snap the held tree's pill follows its crown; any other camera move hides the pill (anchored to a crown that
+  // During an Overhead snap the held tree's pill follows its crown; any other camera move hides the pill (anchored to a crown that
   // just moved on screen), ends the hold and names whatever is now under a still pointer.
   function followCameraMoveWithHover() {
     if (hoverHold && snapInfo.animating) { showHoverFor(hoverHold.pick); return; }
@@ -1398,7 +1418,7 @@ export function createView25dRenderer() {
 
   // Any other camera move under a still pointer (rack focus, centring on a selection, key panning, zoom, R): the named crown
   // has moved, so the pill was hidden; name whatever is under the pointer now, once per frame, as a pointer move would. Not
-  // during a drag, an inspection, a T snap (it keeps its own hold) or while anything covers the canvas at the pointer.
+  // during a drag, an inspection, an Overhead snap (it keeps its own hold) or while anything covers the canvas at the pointer.
   function reapplyHoverSoon() {
     if (!pointerOverCanvas || !treeCursorAllowed() || snapInfo.animating) return;
     if (document.elementFromPoint(lastPointer.x, lastPointer.y) !== canvasEl) return;
@@ -1767,28 +1787,6 @@ export function createView25dRenderer() {
     }
   }
 
-  // A pan can leave the orbit target above or below the ground. Slide along the
-  // viewing ray before tilting, so the ground under the centre stays put.
-  function centreOnGround() {
-    camera.updateMatrixWorld();
-    raycaster.setFromCamera(ndc.set(0, 0), camera);
-    const hit = raycaster.intersectObjects(currentBuild.pickableGroundMeshes, false)[0];
-    if (hit) {
-      centreOnScenePoint(hit.point.x, hit.point.y, hit.point.z);
-      return;
-    }
-    // Outside the pickable racks, use the surrounding countryside's height.
-    const point = controls.target.clone();
-    const look = raycaster.ray.direction;
-    for (let i = 0; i < 8; i++) {
-      const dy = sampleTargetGroundY(point.x, point.z) - point.y;
-      if (Math.abs(dy) < 0.001) break;
-      point.addScaledVector(look, dy / look.y);
-    }
-    centreOnScenePoint(point.x, point.y, point.z);
-  }
-
-
   // The animation runs on requestAnimationFrame, but its end state never depends on frame cadence: a large software-rendered
   // canvas (e.g. SwiftShader at 1920x1080) can take longer than the whole animation per frame, or frames can stop entirely
   // (hidden tab). A completion timer at the animation's duration therefore applies the final angle and ends the snap if the
@@ -1809,7 +1807,10 @@ export function createView25dRenderer() {
     applyContours();
     if (overhead && currentBuild) {
       if (Number.isFinite(cmd.xM) && Number.isFinite(cmd.zM)) focusPoint(cmd);
-      else centreOnGround();
+      else {
+        const point = overheadGroundPoint(camera, controls.target, currentBuild.pickableGroundMeshes, sampleTargetGroundY);
+        centreOnScenePoint(point.x, point.y, point.z);
+      }
     }
     // Widen the orbit limit first so the controls never clamp the animation; narrow it again once back at 40 degrees.
     controls.minPolarAngle = OVERHEAD_POLAR_RAD;

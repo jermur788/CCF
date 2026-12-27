@@ -2,7 +2,8 @@
 // The desktop host is a stand-in (window.chrome.webview) and the test plays the 3D player's part over the real local bridge
 // endpoints. No real Unity player runs here. Run from the lab after the Release UI build:
 //   PLAYWRIGHT_MODULE=<playwright-core package> node tests/s1-tutorial-reshuffle-20261225/drive-reshuffle.mjs \
-//     <output dir> <1920|1280> <acts|cancelled|browser|fewer|rings|base>
+//     <output dir> <1920|1280> <acts|cancelled|browser|fewer|rings|base|focused>
+//   focused    map keyboard, camera anchors, Rack overview and optional inspection
 //   acts       all four stages, six objective registrations, two reviewed halves and no work at Years 4 and 12
 //   cancelled  cancel both starter walks, retry, then change a no-work decision
 //   browser    no desktop, all four stages including the zero-removal proposal and manual Rack 2 route
@@ -12,6 +13,7 @@
 // CCF_BREAK=ring serves a stand scene that draws a designated Habitat Tree's ring only while that tree is selected, to show that
 // the frame-by-frame ring checks (rings) really fail when a designated ring vanishes.
 import assert from 'node:assert/strict';
+import { playtestFixes } from './drive-playtest-fixes.mjs';
 import { mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -24,7 +26,7 @@ const SIZES = { 1920: 1080, 1280: 720 };
 const [output, widthArg, variant] = process.argv.slice(2);
 const width = Number(widthArg);
 const height = SIZES[width];
-assert.ok(output && height && ['acts', 'cancelled', 'browser', 'fewer', 'rings', 'base'].includes(variant), 'usage: see the file header');
+assert.ok(output && height && ['acts', 'cancelled', 'browser', 'fewer', 'rings', 'base', 'focused'].includes(variant), 'usage: see the file header');
 await mkdir(output, { recursive: true });
 const live = variant !== 'browser';
 
@@ -851,7 +853,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await beginFromBriefing(page);
 
     // Act 1: the opening walk of Rack 1.
-    if (variant === 'acts') {
+    if (variant === 'acts' || variant === 'focused') {
       const walk = await openWalk(0, 'pocket');
       await walk.mark('MA-A-0099', 'CropTree');
       await walk.mark('MA-A-0093', 'PendingFell', 'MA-A-0099');
@@ -867,7 +869,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
     } else if (live) await cancelWalk(0, 'pocket');
     await page.locator('#opening-veil').waitFor({ state: 'hidden', timeout: 60000 });
     await helpers();
-    if (variant !== 'acts' && variant !== 'fewer') {
+    if (!['acts', 'focused', 'fewer'].includes(variant)) {
       await step('look-around');
       if (live) await click('#walk-dismiss');
       else {
@@ -888,7 +890,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
         await press('#add-button');
       }
     }
-    if (variant !== 'acts') {
+    if (!['acts', 'focused'].includes(variant)) {
       await step('habitat');
       if (['rings', 'base'].includes(variant)) await ringChecks();
       else { await select('R1-122'); await press('#habitat-button'); }
@@ -949,7 +951,8 @@ await withFreshServer(async ({ url, baseUrl }) => {
       await click('#map-key-toggle');
     }
 
-    if (!['rings', 'base'].includes(variant)) await finishCourse();
+    if (variant === 'focused') await playtestFixes({ page, check, shot, step, card, next, click, view, idle, select, press, overlay, openWalk });
+    else if (!['rings', 'base'].includes(variant)) await finishCourse();
     check(errors.length === 0, 'no console, page, HTTP or CSP errors', errors);
   } catch (error) {
     failed.push('run: ' + error.message);

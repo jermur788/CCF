@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
+import { overheadGroundPoint } from '../../src/Ui/multi/map/view25d/adapter.js';
+import { Mesh, OrthographicCamera, PlaneGeometry, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import { lessonIcons } from '../../src/Ui/multi/tutorial/runner.js';
 import { LESSON } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { decorateControls, LESSONS } from '../../src/Ui/multi/tutorial/curriculum.js';
@@ -116,9 +118,27 @@ test('item 8: Overhead keeps zoom and uses the centre ground ray unless explicit
   const snap = adapter.slice(adapter.indexOf('function snapOverhead('), adapter.indexOf('function focusPoint('));
   assert.equal((snap.match(/camera\.zoom\s*=/g) || []).length, 0);
   assert.match(snap, /if \(Number\.isFinite\(cmd\.xM\) && Number\.isFinite\(cmd\.zM\)\) focusPoint\(cmd\);/);
-  assert.match(snap, /else centreOnGround\(\);/);
-  assert.match(adapter, /setFromCamera\(ndc.set\(0, 0\), camera\);\s+const hit = raycaster.intersectObjects\(currentBuild.pickableGroundMeshes/);
+  assert.match(snap, /overheadGroundPoint\(camera, controls.target, currentBuild.pickableGroundMeshes, sampleTargetGroundY\)/);
   assert.doesNotMatch(snap, /bounds\.cx/);
+});
+
+test('Overhead finds the centre of a sloping surface above or below the orbit target', () => {
+  const ground = new Mesh(new PlaneGeometry(100, 100));
+  ground.rotation.x = -Math.PI / 3;
+  ground.updateMatrixWorld();
+  const camera = new OrthographicCamera(-12, 12, 8, -8, .1, 200);
+  const centre = new Vector3(3, -2 / Math.sqrt(3), 2);
+  camera.position.copy(centre).add(new Vector3(6, 40, 13));
+  camera.zoom = 2;
+  camera.updateProjectionMatrix();
+  for (const drift of [-.2, .2]) {
+    const aim = centre.clone().lerp(camera.position, drift);
+    camera.lookAt(aim);
+    const anchor = overheadGroundPoint(camera, aim, [ground], () => assert.fail('missed the visible slope'));
+    assert.ok(anchor.distanceTo(centre) < 1e-8);
+    const outside = overheadGroundPoint(camera, aim, [], () => centre.y);
+    assert.ok(outside.distanceTo(centre) < 1e-8);
+  }
 });
 
 test('item 9: the map workspace owns Tab except in a modal dialog or a text field', () => {
