@@ -4,7 +4,7 @@ import { captureReadings, earlierReading, linkSavedReadings, linkLoadedReadings,
 import { captureBaseline, CHECKS, workPlanEmpty } from '../../src/Ui/multi/tutorial/checks.js';
 import { RETIRED_LESSON, lessonById, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneRestartPlan } from '../../src/Ui/multi/tutorial/curriculum.js';
 import { freshState, lessonEntry, salvageState } from '../../src/Ui/multi/tutorial/persistence.js';
-import { walkSettings, walkMessage, matchesVisit } from '../../src/Ui/multi/walk.js';
+import { walkTarget, walkSettings, walkMessage, matchesVisit } from '../../src/Ui/multi/walk.js';
 
 const [first, second, third, fourth] = scenarioOneLessonIds();
 const migrate = source => {
@@ -207,3 +207,12 @@ for (const [stage, rackIndex, mode] of [['pocket', 0, 'mark'], ['replicate', 0, 
     assert.equal(matchesVisit(record, response, view(), null), false);
   });
 }
+
+test('only the guided follow-up redirects a Rack 2 launch to Rack 1', () => {
+  for (const stage of ['follow-up', 'pocket', 'replicate', null]) {
+    const target = walkTarget(1, index => index === 0 ? stage : null);
+    assert.deepEqual(target, stage === 'follow-up' ? { index: 0, stage } : { index: 1, stage: null });
+  }
+  assert.deepEqual(walkTarget(1, () => 'gap'), { index: 1, stage: 'gap' });
+  assert.equal(walkSettings({ contract: 2, liveMarking: true }, 'rack', true, 0, 'follow-up', 'follow-up').objective, null);
+});

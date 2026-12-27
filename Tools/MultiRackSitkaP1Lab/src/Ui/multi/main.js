@@ -5093,7 +5093,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     closeStartMenu(false);
     state.woodlandChosen = true;
     return scenarioOneMenuState().mode === 'start';
-  }, scenarioWalkStage);
+  }, scenarioWalkStage, showArea);
   initSymbolArt();
   initExplainPopover();
   wire();

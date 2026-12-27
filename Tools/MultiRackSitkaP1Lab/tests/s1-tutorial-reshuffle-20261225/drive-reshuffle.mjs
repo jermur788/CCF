@@ -7,7 +7,7 @@
 //   acts       all four stages, five distinct objectives, two reviewed halves and no work at Years 4 and 12
 //   cancelled  cancel both starter walks, retry, then change a no-work decision
 //   browser    no desktop, all four stages including the zero-removal proposal and manual Rack 2 route
-//   fewer      partial starter, live reload, wrong rack, Year 4 work and an optional gap choice
+//   fewer      partial starter, live reload, follow-up from Rack 2, Year 4 work and an optional gap choice
 //   rings      the Habitat rings on every rendered frame while clicking and toggling
 //   base       the same checks of the reported bugs, written to run on the version before this change too, where they fail
 // CCF_BREAK=ring serves a stand scene that draws a designated Habitat Tree's ring only while that tree is selected, to show that
@@ -699,17 +699,55 @@ await withFreshServer(async ({ url, baseUrl }) => {
       await press('#insp-remove');
     }
     await time(4, 2);
-    if (variant === 'fewer') {
-      await step('follow-up');
-      await click('#walk-rack');
-      const ordinary = await openWalk(1, undefined, null, false);
-      await ordinary.home();
-      check(await stepNow() === 'follow-up', 'ordinary Rack 2 visit cannot count for Rack 1 follow-up');
+    await step('follow-up');
+    if (live) {
+      for (const reload of variant === 'acts' ? [false, true] : [false]) {
+        if (reload) {
+          await page.reload();
+          walks = 0;
+          await throughIntroduction(page);
+          await click('#start-resume');
+          await helpers();
+          await step('follow-up');
+        }
+        await changeRack(1);
+        assert.equal(await page.locator('#walk-rack').innerText(), 'Walk Rack 1 in 3D');
+        await click('#walk-rack');
+        await page.waitForFunction(n => window.messages.length === n, ++walks);
+        const context = await page.evaluate(() => ({
+          message: window.messages.at(-1), active: store.state.areaId,
+          record: JSON.parse(sessionStorage.getItem('ccf.multi.walk-active.v1')),
+        }));
+        assert.deepEqual(context.message, { type: 'ccf-walk-rack-3d', bridgeUrl: baseUrl + 'api/unity-bridge/',
+          rackIndex: 0, observeOnly: false, walkKind: 'rack' });
+        const reg = await api('walk');
+        assert.deepEqual(reg.objective, { id: 's1-follow-up', title: 'Revisit your marked Crop Trees' });
+        assert.deepEqual([reg.rackIndex, reg.mode, reg.walkKind, context.active], [0, 'mark', 'rack', 'MA-A']);
+        assert.deepEqual([context.record.walkId, context.record.stage, context.record.rackIndex, context.record.year],
+          [reg.walkId, 'follow-up', 0, 4]);
+        check(reg.walkId && context.record.stage === 'follow-up', 'Rack 2 active → Year 4 Rack 1 follow-up registration and launcher fields, reload=' + reload);
+        if (!reload && variant === 'acts') {
+          await click('#walk-cancel');
+          await click('#walk-dismiss');
+          await step('follow-up');
+        } else {
+          const { leaseId } = await api('lock', {});
+          const snapshot = await api('rack-snapshot?rack=0');
+          assert.equal(snapshot.stand.year, 4);
+          assert.deepEqual(snapshot.objective, reg.objective);
+          await api('unlock', { leaseId });
+          await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
+          await idle();
+          assert.equal(await page.evaluate(() => store.state.areaId), 'MA-A');
+        }
+      }
+    } else {
+      await changeRack(0);
+      await select('R1-99');
+      await next();
     }
-    await changeRack(0);
-    if (!live) await select('R1-99');
-    await visit('follow-up', 0, undefined, 's1-follow-up', false);
     await step('review');
+    assert.equal(await page.locator('#walk-rack').innerText(), 'Walk This Rack in 3D');
     await select('R1-99');
     await panelFit('then-now');
     const now = (await view()).areas[0].trees.find(tree => tree.treeId === start.treeId);

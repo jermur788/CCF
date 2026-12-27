@@ -1,7 +1,7 @@
 import { announce, currentFence } from './api.js';
 import { POCKET_OBJECTIVE, WALK_OBJECTIVE } from './tutorial/lessons/01-reading-releasing.js';
 import { reread } from './commands.js';
-import { byId, hooks, rackIndex, rackName, readAutoSwitchToFell, rootKey, state, treeLabel, whenIdle } from './store.js';
+import { allAreas, byId, hooks, rackIndex, rackName, readAutoSwitchToFell, rootKey, state, treeLabel, whenIdle } from './store.js';
 import { loadingScreenShown, setLoadingScreenStatus } from './intro/intro.js';
 
 const markNames = { CropTree: 'Crop Tree', HabitatTree: 'Habitat Tree', PendingFell: 'Pending Fell' };
@@ -105,9 +105,15 @@ function unavailable() {
   return '';
 }
 
+// Only the guided follow-up overrides the player's rack. Keep the return check rack-specific.
+export function walkTarget(active, tutorialStage) {
+  const index = tutorialStage(0) === 'follow-up' ? 0 : active;
+  return { index, stage: tutorialStage(index) };
+}
+
 // resumeWoodland shows the woodland under a walk that is already live, and returns true when Scenario 1 is still at its very
 // start, so that walk is its opening one. initWalk returns the function that starts Scenario 1's opening walk.
-export function initWalk(resumeWoodland, tutorialStage) {
+export function initWalk(resumeWoodland, tutorialStage, showArea) {
   const button = byId('walk-rack');
   const dialog = byId('walk-dialog');
   const cancel = byId('walk-cancel');
@@ -231,7 +237,9 @@ export function initWalk(resumeWoodland, tutorialStage) {
   hooks.renderWalk = () => {
     const reason = unavailable();
     button.disabled = Boolean(reason);
-    byId('walk-reason').textContent = button.title = reason || 'Walk ' + rackName(state.areaId) + ' in 3D';
+    const followUp = tutorialStage(0) === 'follow-up';
+    button.textContent = followUp ? 'Walk Rack 1 in 3D' : 'Walk This Rack in 3D';
+    byId('walk-reason').textContent = button.title = reason || (followUp ? button.textContent : 'Walk ' + rackName(state.areaId) + ' in 3D');
     if (receiptKey && receiptKey !== rootKey()) {
       receiptKey = null;
       byId('walk-changes').hidden = true;
@@ -412,11 +420,12 @@ export function initWalk(resumeWoodland, tutorialStage) {
       const host = window.chrome?.webview;
       const attached = typeof host?.postMessage === 'function';
       // Without the desktop app Scenario 1 simply begins. Nor does its walk ever open on another woodland.
-      if (intro && state.view?.sessionId !== sessionId) return;
+      if (state.view?.sessionId !== sessionId) return;
       const reason = unavailable();
       if (reason) { close(); notice(reason); return; }
-      const index = intro ? 0 : rackIndex(state.areaId);
-      stage = intro ? 'pocket' : tutorialStage(index);
+      const target = intro ? { index: 0, stage: 'pocket' } : walkTarget(rackIndex(state.areaId), tutorialStage);
+      const index = target.index;
+      stage = target.stage;
       if (!attached) {
         if (stage) {
           setFallback(stage);
@@ -439,6 +448,15 @@ export function initWalk(resumeWoodland, tutorialStage) {
         dialog.showModal();
         back.focus();
         return;
+      }
+      if (stage === 'follow-up' && rackIndex(state.areaId) !== index) {
+        await showArea(allAreas()[index].areaId);
+        await pageIdle();
+        if (state.view?.sessionId !== sessionId || tutorialStage(index) !== stage) return;
+        if (rackIndex(state.areaId) !== index || unavailable() || state.view.approved) {
+          notice('Check Rack 1 and the Work Plan before starting the walk.');
+          return;
+        }
       }
       title.textContent = openingTitle(index);
       status.textContent = 'Checking the woodland…';

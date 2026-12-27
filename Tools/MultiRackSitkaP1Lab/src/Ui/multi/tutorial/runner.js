@@ -1539,7 +1539,7 @@ function guidedControl(step) {
     const overhead = byId('view25d-overhead');
     return visible(overhead) && overhead.getAttribute('aria-pressed') !== 'true' ? overhead : byId('tutorial-continue');
   }
-  if (spot === 'walk') return byId(!step.walkRack || state.areaId === rackIdsOf(state.view)?.[step.walkRack - 1] ? 'walk-rack' : 'woodland-minimap');
+  if (spot === 'walk') return byId(step.visit === 'follow-up' || !step.walkRack || state.areaId === rackIdsOf(state.view)?.[step.walkRack - 1] ? 'walk-rack' : 'woodland-minimap');
   const rack2Habitat = step.id === 'rack2-habitat';
   if (rack2Habitat && state.areaId !== rackIdsOf(state.view)?.[1]) return byId('woodland-minimap');
   const filter = rack2Habitat ? 'habitat' : step.id;
@@ -2490,6 +2490,7 @@ export function tutorialAfterRender(st) {
   if (key !== ui.renderKey) {
     ui.renderKey = key;
     renderStepCard(lesson, entry, step, snapshot);
+    hooks.renderWalk?.();
     decorateControls(byId('learn-step'));
     const sidePane = byId('side')?.getAttribute('data-pane') || null;
     const openPane = !sidePane ? null : (state.inspectorCollapsed ? null : sidePane);

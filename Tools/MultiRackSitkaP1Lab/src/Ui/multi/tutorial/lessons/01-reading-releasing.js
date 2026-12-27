@@ -106,7 +106,7 @@ export const STAGE_2 = Object.freeze({
     nextLessonId: '02-bringing-on-next-generation', nextLabel: 'Start Stage 3', pauseLabel: 'Explore this woodland' },
   steps: [
     visit('follow-up', 'follow-up', 1, 'Walk Rack 1 again. Which crowns have grown into the space?',
-      'Choose Walk This Rack in 3D. Use T to find earlier marks. Face a blue Crop Tree nearby and press F. Use E to inspect. Leave a free crown alone. For a crowded one, choose one or two rivals with X and left-click. Keep at most one new tree in a genuine gap.',
+      'Choose Walk Rack 1 in 3D. Use T to find earlier marks. Face a blue Crop Tree nearby and press F. Use E to inspect. Leave a free crown alone. For a crowded one, choose one or two rivals with X and left-click. Keep at most one new tree in a genuine gap.',
       'A crown that needed help four years ago may have enough light now.',
       'Revisit the marked Crop Trees in Rack 1.', 'Use Overhead (O) and Select Tree. Turn off candidate rings to Tab through your Crop Trees. Check rivals in the Tree panel. Leave free crowns alone or choose one or two rivals. Keep at most one new tree in a suggested gap.'),
     read('review', 'Compare a Crop Tree in Then vs. Now.', 'Select an earlier Crop Tree. Compare diameter and crown radius for the two years. With candidate rings off, Tab visits the next marked tree.',
