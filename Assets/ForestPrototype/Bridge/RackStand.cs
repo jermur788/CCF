@@ -96,7 +96,7 @@ internal sealed class RackStand
     };
     // Transient messages, on a clock that runs only while the walk is on screen.
     readonly RackNotices notices = new();
-    // The Crop Trees being given room, whose ranked competitors stay ringed.
+    // The current Crop Tree and the open list, separate from the local Lens overlay.
     readonly RackRelease release = new();
     // What the open competitor list says (release.Listed is its Crop Tree), or null.
     CompetitorCard card;
@@ -654,7 +654,7 @@ internal sealed class RackStand
         string before = spray;
         spray = RackGestures.AfterConfirm(spray, actual, session.UndoConfirmed, session.AutoFell);
         notices.Post(actual == "" ? "Mark cleared." : Label(actual) + " recorded in the draft." +
-            (spray != before ? " Your orange Fell can is ready for its competitors." : ""));
+            (spray != before ? " The orange can is ready if a rival needs removing." : ""));
     }
 
     static string Blocked(Stem tree) =>

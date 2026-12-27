@@ -665,8 +665,10 @@ internal sealed class RackSession : IDisposable
                 currentId = null;
             }
         }
-        catch (Exception)
+        catch (Exception error)
         {
+            // Keep the failure category for verification without exposing request data.
+            Diagnostic?.Invoke("CCF_BRIDGE_DELIVERY_STOP " + error.GetType().Name);
             Problem ??= "A change could not be confirmed. Check the draft on the Woodland Map.";
             BeginClose();
         }

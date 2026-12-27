@@ -87,11 +87,9 @@ internal sealed class RackTablet
     string picked, hovered;
     TabletScope framing = OpeningScope;
     MapGesture gesture;
-    // Set when the racks shown change or the tablet turns between upright and sideways: the
-    // opening frame needs the map's new laid-out size, which arrives a frame or two later.
+    // Choose the initial scale after layout. Expanding or rotating the same
+    // map keeps the player's centre, zoom and selection.
     bool frameOnLayout;
-    bool? framedUpright;
-    float widthBeforeTurn;
     // The engine's best (lowest) rank for each competitor of a Crop Tree in this rack.
     object rankedFrom;
     readonly Dictionary<string, (int Rank, string Crop)> competitorRank = new();
@@ -268,7 +266,6 @@ internal sealed class RackTablet
         {
             view = RackTabletView.Fit(next);
             frameOnLayout = true;
-            widthBeforeTurn = float.NaN;
         }
         bounds = next;
         view = view.Clamped(bounds);
@@ -293,16 +290,7 @@ internal sealed class RackTablet
         else body.Present(state.Hold, true, GuideLeft);
         if (changed || visible == null) Fit();
         if (!ReferenceEquals(rankedFrom, state.Ranks)) IndexCompetitors();
-        bool upright = !state.Expanded && state.Hold == TabletHold.Portrait;
-        if (framedUpright.HasValue && framedUpright != upright)
-        {
-            frameOnLayout = true;
-            widthBeforeTurn = canvas.contentRect.width;
-        }
-        framedUpright = upright;
-        // Upright and sideways maps differ in width by hundreds of panel units; wait for the new one.
-        bool laidOutAfresh = !(Mathf.Abs(canvas.contentRect.width - widthBeforeTurn) < 50);
-        if (frameOnLayout && laidOutAfresh && canvas.contentRect.width > 0 && canvas.contentRect.height > 0)
+        if (frameOnLayout && canvas.contentRect.width > 0 && canvas.contentRect.height > 0)
         {
             view = Opening(framing, canvas.contentRect, bounds, state.Position);
             frameOnLayout = false;
