@@ -257,6 +257,7 @@ internal readonly struct RackHudState
     public readonly RackInspection Inspection;
     public readonly IReadOnlyList<RackMapSummary> Summaries;
     public readonly int Occupied, Available, RackCount;
+    public readonly bool PartialRack;
     public readonly bool Replicate, Marking, Teaching, Complete, Free, InReach, Sending;
     public readonly string Name, Species, Details, Form, Badge, Notice, Spray, LessonTree, LessonMark;
     public readonly RackPage Page;
@@ -285,7 +286,7 @@ internal readonly struct RackHudState
     public readonly bool Previewing;
     // The id of the trunk in sight, or null, so the tablet can show it from the map's own facts.
     public readonly string Sighted;
-    public string PreviewKey => Marking && Draft.Fell > 0 && !Raised && Competitors == null
+    public string PreviewKey => Marking && !PartialRack && Draft.Fell > 0 && !Raised && Competitors == null
         ? Previewing ? "[Q] Gap preview: on" : "[Q] Gap preview: off"
         : null;
 
@@ -330,6 +331,10 @@ internal readonly struct RackHudState
         TabletWalk = display.TabletWalk;
         Expanded = display.Expanded;
         Summaries = summaries;
+        PartialRack = false;
+        if (summaries != null)
+            for (int i = 0; i < summaries.Count; i++)
+                if (summaries[i].Rack == occupied) { PartialRack = summaries[i].Partial; break; }
         Occupied = occupied;
         Available = available;
         RackCount = rackCount;

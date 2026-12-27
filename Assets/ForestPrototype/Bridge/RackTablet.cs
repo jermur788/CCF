@@ -368,7 +368,7 @@ internal sealed class RackTablet
             frameOnLayout = false;
         }
         var staged = state.Summaries.First(m => m.Rack == state.Occupied).Draft;
-        int lastPage = Mathf.Max(0, (staged.Count - 1) / PageSize);
+        int lastPage = state.PartialRack ? 0 : Mathf.Max(0, (staged.Count - 1) / PageSize);
         page = Mathf.Min(page, lastPage);
         bool complete = Complete;
         var mouse = Mouse.current;
@@ -408,20 +408,24 @@ internal sealed class RackTablet
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_MAP_VIEW {0:F3} {1:F3} {2:F3} {3} {4}",
                 view.Centre.x, view.Centre.y, view.Zoom, pointing.Picked ?? "-", showPlan);
         scope.text = framing == TabletScope.Rack ? "Wider view" : "This rack";
-        coverage.text = framing == TabletScope.Rack ? $"Rack {state.Occupied + 1}" :
+        bool partial = visible.Any(m => m.Partial);
+        coverage.text = framing == TabletScope.Rack ? $"Rack {state.Occupied + 1}" + (partial ? " · Partial" : "") :
+            partial ? "Partial map" :
             visible.Length == state.RackCount && visible.Length > 1 ? "All racks" :
             "Racks " + string.Join(" and ", visible.Select(m => m.Rack + 1));
         zoomLabel.text = FormattableString.Invariant($"×{view.Zoom:0.0}");
         var d = state.Draft;
-        draftCounts.text = $"Crop {d.Crop} · Habitat {d.Habitat} · Fell {d.Fell}";
-        facing.text = RackTabletView.Bearing(state.Heading) + " · Read only";
+        draftCounts.text = state.PartialRack ? "Marks unavailable" : $"Crop {d.Crop} · Habitat {d.Habitat} · Fell {d.Fell}";
+        facing.text = partial && !showPlan ? "Stripes · trees not fully loaded" : RackTabletView.Bearing(state.Heading) + " · Read only";
         content.style.display = showPlan ? DisplayStyle.None : DisplayStyle.Flex;
         plan.style.display = showPlan ? DisplayStyle.Flex : DisplayStyle.None;
         inspectTab.EnableInClassList("tablet-selected", !showPlan);
         planTab.EnableInClassList("tablet-selected", showPlan);
         if (showPlan)
         {
-            entries.text = staged.Count == 0 ? "No marks in this rack yet." :
+            entries.text = state.PartialRack ?
+                $"Rack {state.Occupied + 1} is not fully loaded in this walk. Start a walk there to see all its marks." :
+                staged.Count == 0 ? "No marks in this rack yet." :
                 string.Join("\n", staged.Skip(page * PageSize).Take(PageSize).Select(t =>
                     RackStand.Name(state.Occupied + 1, t.Id) + "  ·  " + RackInspection.Status(t.Mark)));
             previous.style.opacity = page > 0 ? 1 : .4f;
@@ -819,12 +823,14 @@ internal sealed class RackTablet
             bool listed = rows != null && rows.Any(r => r.Id == f.Tree.Id);
             if (!listed && f.Map.Rack == state.Occupied && competitorRank.TryGetValue(f.Tree.Id, out var competitor))
                 note = $"Competitor {competitor.Rank} of {RackCoach.Short(RackStand.Name(f.Map.Rack + 1, competitor.Crop))}";
-            card.Tree(f.Map.Rack + 1, f.Tree, where, note, picked != null);
+            card.Tree(f.Map.Rack + 1, f.Tree, f.Tree.MapOnly ? "Outside this walk" : where, note, picked != null);
         }
         else if (shown == null && state.Name != null)
             // In sight but not on the map, such as a standing dead tree: the walk's own words.
             card.Words(where, state.Species, state.Name, string.Join("\n", new[] { state.Form, state.Badge ?? "No mark", state.Details }
                 .Where(line => !string.IsNullOrEmpty(line))), picked != null);
+        else if (state.PartialRack)
+            card.Words("", null, $"Rack {state.Occupied + 1}", "Trees and marks are not fully loaded. Start a walk here to see them all.", picked != null);
         else card.Words("", null, "Stand map", "Point at a tree on the map.", picked != null);
 
         var crop = focus == null ? null : FindAnywhere(focus);
@@ -894,9 +900,21 @@ internal sealed class RackTablet
         Rect area = canvas.contentRect, mapArea = UnderPills(area);
         if (visible == null || view.Scale(mapArea, bounds) <= 0) return;
         Vector2 Project(Vector2 point) => view.Project(point, mapArea, bounds);
-        // Bare brown earth between the crowns, darker in a rack the player is not in.
+        // A striped rack shows only the trunks present in this walk. Keep the
+        // stripe spacing in screen pixels so a close zoom cannot look like empty soil.
         foreach (var map in visible)
-            RackInk.Stroke(p, map.Rack == state.Occupied ? RackMapInk.Soil : new Color32(60, 48, 31, 255), 0, Corners(map.Bounds).Take(4).ToArray());
+        {
+            var corners = Corners(map.Bounds);
+            Color soil = map.Rack == state.Occupied ? RackMapInk.Soil : new Color32(60, 48, 31, 255);
+            RackInk.Stroke(p, map.Partial ? new Color32(37, 57, 70, 255) : soil, 0, corners.Take(4).ToArray());
+            if (!map.Partial) continue;
+            var topLeft = corners[1];
+            float width = corners[2].x - topLeft.x, height = corners[0].y - topLeft.y;
+            for (float offset = 16; offset < width + height; offset += 16)
+                RackInk.Stroke(p, new Color32(71, 96, 109, 255), 3,
+                    topLeft + new Vector2(Mathf.Max(0, offset - height), Mathf.Min(height, offset)),
+                    topLeft + new Vector2(Mathf.Min(width, offset), Mathf.Max(0, offset - width)));
+        }
         void Strip(float left, float right, float bottom, float top, Color colour)
         {
             var a = Project(new Vector2(left, bottom));

@@ -351,7 +351,8 @@ internal sealed class RackWalkHud : IRackHudView
             s.Raised ? "Field Tablet   ·   Read only" :
             ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready));
         Competitors(s);
-        draft.text = s.Marking ? $"DRAFT WORK PLAN     Crop {s.Draft.Crop}    Habitat {s.Draft.Habitat}    Fell {s.Draft.Fell}" :
+        draft.text = s.Marking && s.PartialRack ? "DRAFT WORK PLAN     Marks unavailable · Rack not fully loaded" :
+            s.Marking ? $"DRAFT WORK PLAN     Crop {s.Draft.Crop}    Habitat {s.Draft.Habitat}    Fell {s.Draft.Fell}" :
             s.ReadOnlyReason ?? "[E]   Inspect   ·   [T]   Tablet";
         species.text = s.Species;
         identity.text = s.Name == null ? "" : s.Name + "  ·  " + status;

@@ -169,6 +169,18 @@ public sealed class RackHudTests
         Assert.That(maps.Summaries[0].Counts.Crop, Is.EqualTo(1));
         Assert.That(before[0].Counts.Crop, Is.Zero);
         Assert.That(maps.Summaries[1], Is.SameAs(before[1]));
+
+        var pin = new RackWaypoint();
+        pin.Set(1, maps.Get(1).Crowns.Single());
+        Assert.That(pin.Id, Is.EqualTo("buffer"));
+        data["trees"][2].Remove();
+        var outside = new RackMaps(data);
+        Assert.That(outside.Get(1).Counts.Crop, Is.EqualTo(1));
+        Assert.That(outside.Get(1).WalkLimited, Is.True);
+        pin.Check(outside.Summaries);
+        Assert.That(pin.Id, Is.Null, "the map still shows the tree but the walk has no trunk for it");
+        pin.Set(1, outside.Get(1).Crowns.Single());
+        Assert.That(pin.Id, Is.Null);
     }
 
     [Test]

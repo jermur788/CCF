@@ -10,6 +10,7 @@ internal sealed class RackWaypoint
     public string Label { get; private set; }
     public void Set(int rack, RackCrown tree)
     {
+        if (tree.MapOnly) { Clear(); return; }
         Id = tree.Id;
         Point = tree.Point;
         Label = "Pin · " + RackCoach.Short(RackStand.Name(rack + 1, tree.Id));

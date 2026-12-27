@@ -16,23 +16,26 @@ internal interface IRackMapSummaryProvider
 internal readonly struct RackCrown
 {
     public readonly string Id, Species, Mark;
+    public readonly bool MapOnly;
     public readonly Vector2 Point;
     // Crown radius and height in metres, and stem diameter at breast height in cm (0 when a summary omits it).
     public readonly float Radius, Dbh, Height;
     // The engine's own words for the stem, or null when a summary omits them: defect note, timber class, crown class.
     public readonly string Defect, Quality, Vigour;
     public RackCrown(string id, string species, string mark, Vector2 point, float radius, float dbh = 0, float height = 0,
-        string defect = null, string quality = null, string vigour = null) =>
-        (Id, Species, Mark, Point, Radius, Dbh, Height, Defect, Quality, Vigour) =
-        (id, species, mark, point, radius, dbh, height, defect, quality, vigour);
+        string defect = null, string quality = null, string vigour = null, bool mapOnly = false) =>
+        (Id, Species, Mark, Point, Radius, Dbh, Height, Defect, Quality, Vigour, MapOnly) =
+        (id, species, mark, point, radius, dbh, height, defect, quality, vigour, mapOnly);
 
-    public RackCrown WithMark(string mark) => new(Id, Species, mark, Point, Radius, Dbh, Height, Defect, Quality, Vigour);
+    public RackCrown WithMark(string mark) => new(Id, Species, mark, Point, Radius, Dbh, Height, Defect, Quality, Vigour, MapOnly);
 }
 
 internal sealed class RackMapSummary
 {
     public readonly int Rack;
     public readonly Rect Bounds;
+    // A rack outline can be known even when the walk ends partway through its trees.
+    public readonly bool Partial, WalkLimited;
     readonly Vector2[] polygon;
     public readonly IReadOnlyList<RackCrown> Crowns;
     public readonly RackCounts Counts;
@@ -42,18 +45,20 @@ internal sealed class RackMapSummary
     // an arrival bearing. It never limits where a player may walk or paint.
     public int ForwardSign => Draft.Count(t => t.Point.y > Bounds.center.y) > Draft.Count / 2 ? -1 : 1;
 
-    public RackMapSummary(int rack, Rect bounds, IEnumerable<RackCrown> trees, Vector2[] polygon = null)
+    public RackMapSummary(int rack, Rect bounds, IEnumerable<RackCrown> trees, Vector2[] polygon = null, bool partial = false)
     {
         Rack = rack;
         Bounds = bounds;
         this.polygon = polygon;
         Crowns = Array.AsReadOnly(trees.ToArray());
+        Partial = partial;
+        WalkLimited = partial || Crowns.Any(t => t.MapOnly);
         Draft = Array.AsReadOnly(Crowns.Where(t => t.Mark is "CropTree" or "HabitatTree" or "PendingFell").ToArray());
         Counts = new RackCounts(Crowns.Count(t => t.Mark == "CropTree"),
             Crowns.Count(t => t.Mark == "HabitatTree"), Crowns.Count(t => t.Mark == "PendingFell"));
     }
     public RackMapSummary WithMark(string id, string mark) => new(Rack, Bounds,
-        Crowns.Select(t => t.Id == id ? t.WithMark(mark) : t), polygon);
+        Crowns.Select(t => t.Id == id ? t.WithMark(mark) : t), polygon, Partial);
 
     // Keep the walker's previous rack within a small distance of a shared edge.
     // Ground cells and plant sites use the actual edge, without the walking margin.
@@ -105,13 +110,15 @@ internal sealed class RackMaps : IRackMapSummaryProvider
     static Rect Bounds(JToken data) => Rect.MinMaxRect(RackStand.Number(data, "minXM"),
         RackStand.Number(data, "minZM"), RackStand.Number(data, "maxXM"), RackStand.Number(data, "maxZM"));
 
-    static RackCrown Crown(JToken tree) => new(RackStand.Text(tree, "treeId"), RackStand.Text(tree, "speciesId"),
+    static RackCrown Crown(JToken tree) => Crown(tree, false);
+
+    static RackCrown Crown(JToken tree, bool mapOnly) => new(RackStand.Text(tree, "treeId"), RackStand.Text(tree, "speciesId"),
         RackSession.Mark(tree), new Vector2(RackStand.Number(tree, "xM"), RackStand.Number(tree, "zM")),
         // Optional neighbouring summaries may omit dimensions and form.
         tree["crownRadiusM"] == null ? 0 : RackStand.Number(tree, "crownRadiusM"),
         tree["dbhCm"] == null ? 0 : RackStand.Number(tree, "dbhCm"),
         tree["heightM"] == null ? 0 : RackStand.Number(tree, "heightM"),
-        Words(tree, "defectNote"), Words(tree, "timberQualityClass"), Words(tree, "crownVigor"));
+        Words(tree, "defectNote"), Words(tree, "timberQualityClass"), Words(tree, "crownVigor"), mapOnly);
 
     static string Words(JToken tree, string key) => tree["form"] is JObject form && form[key]?.Type == JTokenType.String ? (string)form[key] : null;
 
@@ -137,7 +144,7 @@ internal sealed class RackMaps : IRackMapSummaryProvider
             var bounds = Bounds(rack["bounds"]);
             var crowns = maps.TryGetValue(index, out var map) ? map.Crowns :
                 trees.Where(t => (int)t["rackIndex"] == index && RackStand.Flag(t, "isLiving")).Select(Crown);
-            maps[index] = new RackMapSummary(index, bounds, crowns, Polygon(rack, bounds));
+            maps[index] = new RackMapSummary(index, bounds, crowns, Polygon(rack, bounds), map == null || map.Partial);
         }
         Publish();
     }
@@ -184,18 +191,21 @@ internal sealed class RackMaps : IRackMapSummaryProvider
                 bool complete = Math.Max(active.xMin - area.xMin, area.xMax - active.xMax) <= (float)data["bufferM"];
                 var neighbours = trees.Where(t => (int)t["rackIndex"] == i).ToArray();
                 if (neighbours.All(t => RackStand.Flag(t, "inBuffer") && area.Contains(Crown(t).Point)))
-                    (complete ? maps : partial).Add(i, new RackMapSummary(i, area, neighbours.Select(Crown)));
+                    (complete ? maps : partial).Add(i, new RackMapSummary(i, area, neighbours.Select(Crown), partial: !complete));
             }
         }
         // Optional additive summaries are display data only, never aim targets.
         if (data["rackSummaries"] is JArray summaries)
+        {
+            var present = trees.Select(t => (string)t["treeId"]).ToHashSet();
             foreach (var item in summaries)
             {
                 int i = (int)item["index"];
                 if (i != occupied && i >= 0 && i < count && (bool?)item["complete"] == true)
                     maps[i] = new RackMapSummary(i, Bounds(item["bounds"]), item["trees"].Where(t =>
-                        RackStand.Flag(t, "isLiving")).Select(Crown));
+                        RackStand.Flag(t, "isLiving")).Select(t => Crown(t, !present.Contains((string)t["treeId"]))));
             }
+        }
         Publish();
     }
 }

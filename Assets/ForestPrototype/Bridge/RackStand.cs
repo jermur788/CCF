@@ -1153,8 +1153,13 @@ internal sealed class RackStand
             !session.CanMark ? "View only" :
             tree.mark == "HabitatTree" ? "Protected" : "In reach";
         string notice = notices.Current;
-        if (notice == null && (lens == RackLens.On || display.HabitatLens) && session.CandidatesFor(currentRack) == RackCandidates.None)
-            notice = $"Suggestions are unavailable for Rack {currentRack + 1}.";
+        if (notice == null && (lens == RackLens.On || display.HabitatLens))
+        {
+            if (maps.Get(currentRack).WalkLimited)
+                notice = $"Rack {currentRack + 1} is not fully loaded. Some suggestions may be missing.";
+            else if (session.CandidatesFor(currentRack) == RackCandidates.None)
+                notice = $"Suggestions are unavailable for Rack {currentRack + 1}.";
+        }
         string inspectNote = inspection == null ? null :
             inspection.buffer ? (session.CanMark ? $"You can only mark trees in Rack {session.Rack + 1}, where you started." : null) :
             firstReport == null ? session.ComparisonNote(inspection.id) :
