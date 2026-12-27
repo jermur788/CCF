@@ -640,7 +640,7 @@ internal sealed class RackStand
     }
 
     // Retain the original engine term for badge classification.
-    internal static string PlainForm(string text) => text?.Replace("stem", "trunk").Replace("Stem", "Trunk");
+    internal static string PlainForm(string text) => text?.Replace("stem", "trunk").Replace("Stem", "Trunk").Replace("Straight bole", "Straight trunk");
 
     internal static string Species(string species) => species switch {
         "sitka-spruce" => "Sitka spruce", "beech" => "European beech", "sessile-oak" => "Sessile oak",
@@ -1131,7 +1131,7 @@ internal sealed class RackStand
         else if (tree != null && tree.height < RackPaintMarks.MinimumMarkableStem) detail += " · Below 0.8 m";
         if (tree?.fallback == true) detail += " · Stand-in model";
         string eligibility = tree == null ? "" : tree.buffer ? "Buffer" : !tree.living ? "Standing dead" :
-            !reachable ? "Too short" : tree.mark == "CropTree" ? "Left-click for its competitors" :
+            !reachable ? "Too short" : tree.mark == "CropTree" ? "Click for rivals" :
             !session.CanMark ? "View only" :
             tree.mark == "HabitatTree" ? "Protected" : "In reach";
         hud.Render(new RackHudState(currentRack, maps.Count, maps.RackCount, session.CanMark, session.Teaching,

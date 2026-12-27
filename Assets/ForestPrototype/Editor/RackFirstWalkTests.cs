@@ -773,7 +773,7 @@ public sealed class RackFirstWalkTests
             new RackWalkHud(root).Render(state);
             var sheet = root.Q(className: "inspector");
             var words = sheet.Query<Label>().ToList().Select(l => l.text).ToArray();
-            foreach (string fact in new[] { "Rack 1 · Tree 99", "SITKA SPRUCE · LIVING", "· Straight bole",
+            foreach (string fact in new[] { "Rack 1 · Tree 99", "SITKA SPRUCE · LIVING", "· Straight trunk",
                 "Class A", "Co-dominant", "Crop Tree", "C" })
                 Assert.That(words, Does.Contain(fact));
             // The three size boxes, in the 2D panel's order: each name, then its figure and unit.
@@ -782,7 +782,7 @@ public sealed class RackFirstWalkTests
             Assert.That(stats, Is.EqualTo(new[] { "DIAMETER 24.7 cm", "HEIGHT 18.4 m", "CROWN RADIUS 1.5 m" }));
             // Then the stem form and crown class, then the defect note, each separator starting the words after it.
             Assert.That(sheet.Q(className: "inspection-form").Query<Label>().ToList().Select(l => l.text),
-                Is.EqualTo(new[] { "Trunk form", "Class A", "· Crown", "Co-dominant", "· Straight bole" }));
+                Is.EqualTo(new[] { "Trunk form", "Class A", "· Crown", "Co-dominant", "· Straight trunk" }));
             var rows = sheet.Query(className: "inspection-row").ToList();
             Assert.That(rows, Has.Count.EqualTo(2));
             string[] Cells(int index) => rows[index].Query<Label>().ToList().Select(l => l.text).ToArray();

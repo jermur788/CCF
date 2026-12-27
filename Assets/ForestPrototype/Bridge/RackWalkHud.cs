@@ -307,7 +307,7 @@ internal sealed class RackWalkHud : IRackHudView
             ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready);
         Competitors(s);
         draft.text = s.Marking ? $"DRAFT WORK PLAN     Crop {s.Draft.Crop}    Habitat {s.Draft.Habitat}    Fell {s.Draft.Fell}" :
-            s.ReadOnlyReason ?? "E   Inspect   ·   T   Tablet";
+            s.ReadOnlyReason ?? "[E]   Inspect   ·   [T]   Tablet";
         species.text = s.Species;
         identity.text = s.Name == null ? "" : s.Name + "  ·  " + status;
         detail.text = s.Details;
@@ -350,12 +350,12 @@ internal sealed class RackWalkHud : IRackHudView
         !marking ? "Look only   ·   [E] Inspect   ·   [T] Field Tablet" : step switch {
             RackStep.LookAround => "First thinning   ·   Look around",
             RackStep.FollowUp => "Follow-up thinning   ·   Draft only",
-            RackStep.Review => "Draft ready   ·   Esc → " + RackCoach.ReturnLabel,
-            RackStep.Tablet => ready ? "Draft ready   ·   Press T to check the half on your Field Tablet"
-                : "Second half   ·   Press T to raise your Field Tablet",
+            RackStep.Review => "Draft ready   ·   [Esc] → " + RackCoach.ReturnLabel,
+            RackStep.Tablet => ready ? "Draft ready   ·   Press [T] to check the half on your Field Tablet"
+                : "Second half   ·   Press [T] to raise your Field Tablet",
             RackStep.TabletInspect => "Second half   ·   Check the tablet’s dashed outline",
             // The player decides when the half is finished. The candidates left are only suggestions.
-            RackStep.HalfCrop when ready => "Second half   ·   Go on as you like, or Esc → " + RackCoach.ReturnLabel,
+            RackStep.HalfCrop when ready => "Second half   ·   Go on as you like, or [Esc] → " + RackCoach.ReturnLabel,
             RackStep.HalfHabitat => "Draft ready   ·   A Habitat Tree in this half too, if you like",
             RackStep.Free => "Mark trees   ·   Draft only",
             RackStep.OwnCrop or RackStep.OwnRival => "Your own choice   ·   [F] Crop Lens   ·   Draft only",
@@ -397,8 +397,8 @@ internal sealed class RackWalkHud : IRackHudView
         if (!show) return;
         var list = s.Competitors;
         cardHow.text = (!s.Marking || !System.Linq.Enumerable.Any(list.Rows, r => r.Open) ? "" : s.Spray == "PendingFell" ? "Orange can in hand   ·   Left-click a listed trunk to mark it to fell\n" :
-                "X  Orange can, then left-click a listed trunk to mark it to fell\n") +
-            "Click the Crop Tree again or press Esc to close";
+                "[X]  Orange can, then left-click a listed trunk to mark it to fell\n") +
+            "Click the Crop Tree again or press [Esc] to close";
         if (cardKey == list.Key) return;
         cardKey = list.Key;
         cardTitle.text = list.Title;
@@ -504,7 +504,7 @@ internal sealed class RackWalkHud : IRackHudView
         if (s.Badge == "Crop Tree") return s.Step == RackStep.FollowUp ? "Left-click  Compare its competitors" : "Left-click  Its competitors   ·   Right-click  Clear";
         string wanted = s.Replicate ? null : RackCoach.Kind(s.Step, null);
         string can = wanted switch {
-            "CropTree" => "C  Blue can", "HabitatTree" => "H  White can", "PendingFell" => "X  Orange can", _ => "C / H / X  Choose a can"
+            "CropTree" => "C  Blue can", "HabitatTree" => "H  White can", "PendingFell" => "[X]  Orange can", _ => "C / H / X  Choose a can"
         };
         string held = s.Spray switch { "CropTree" => "Blue", "HabitatTree" => "White", "PendingFell" => "Orange", _ => null };
         if (held == null) return can + "   ·   Left-click  Spray";

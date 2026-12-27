@@ -135,7 +135,7 @@ public sealed class RackCompetitorTests
                 hud.Render(State(Card(open ? Ranks(("2", 1), ("1", 2)) : Ranks(("2", 1), ("3", 2), ("4", 3), ("5", 4), ("8", 5))), badges, spray: can));
                 var said = box.Query<Label>().ToList().Where(Shown).Select(l => l.text).ToList();
                 Assert.That(said.Any(w => w.Contains("listed trunk")), Is.EqualTo(open), $"can {can}, one free to mark: {open}");
-                Assert.That(said.Any(w => w.Contains("press Esc to close")), Is.True);
+                Assert.That(said.Any(w => w.Contains("press [Esc] to close")), Is.True);
             }
         // Holding a can builds the real one under the camera, so take that away for the other tests.
         var held = Camera.main ? Camera.main.transform.Find(RackCanister.AnchorName) : null;
