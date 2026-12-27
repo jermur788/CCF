@@ -207,7 +207,7 @@ internal readonly struct RankBadge
 internal sealed class RackInspection
 {
     public readonly string Name, Species, Mark, Defect, Stem, Crown, Dbh, Height, Radius, Portrait;
-    public readonly bool Living, Assessed, Neighbour;
+    public readonly bool Living, Assessed, Paintable;
     public readonly CompetitorCard Competitors;
     public readonly Dictionary<string, (string Dbh, string Distance)> Measurements = new();
     // Each listed competitor's badge, from the engine's form words and heights (the 2D game's rule).
@@ -220,7 +220,7 @@ internal sealed class RackInspection
         Species = RackStand.Species(species);
         Mark = mark;
         Living = living;
-        Neighbour = neighbour;
+        Paintable = RackStand.Blocked(neighbour, living, height) == null;
         Assessed = living && (defect != null || quality != null || vigour != null);
         Defect = !living ? "Standing dead" : defect ?? "Form not assessed";
         Stem = quality?.Replace("Class", "Class ") ?? "—";
@@ -286,6 +286,8 @@ internal readonly struct RackHudState
     public readonly bool Previewing;
     // The id of the trunk in sight, or null, so the tablet can show it from the map's own facts.
     public readonly string Sighted;
+    // The Inspector can stay on one tree as the player aims at another.
+    public bool OfferPaint => Marking && (Name == null || InReach) && (Page != RackPage.Inspect || Inspection?.Paintable != false);
     public string PreviewKey => Marking && !PartialRack && Draft.Fell > 0 && !Raised && Competitors == null
         ? Previewing ? "[Q] Gap preview: on" : "[Q] Gap preview: off"
         : null;

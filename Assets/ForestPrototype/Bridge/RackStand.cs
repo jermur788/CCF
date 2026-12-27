@@ -708,10 +708,12 @@ internal sealed class RackStand
             (spray != before ? " The orange can is ready if a rival needs removing." : ""));
     }
 
-    static string Blocked(Stem tree) =>
-        tree.buffer ? "You can only mark trees in the rack where you started." :
-        !tree.living ? "Standing dead. Choose a living tree." :
-        tree.height < RackPaintMarks.MinimumMarkableStem ? "Too short for paint clear of the soil (under 0.8 m)." : null;
+    static string Blocked(Stem tree) => Blocked(tree.buffer, tree.living, tree.height);
+
+    internal static string Blocked(bool neighbour, bool living, float height) =>
+        neighbour ? "You can only mark trees in the rack where you started." :
+        !living ? "Standing dead. Choose a living tree." :
+        height < RackPaintMarks.MinimumMarkableStem ? "Too short for paint clear of the soil (under 0.8 m)." : null;
 
     public void Command(RackCommand command)
     {

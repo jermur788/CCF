@@ -342,7 +342,7 @@ internal sealed class RackWalkHud : IRackHudView
         sight.text = s.Species + "   ·   " + s.Name + "\n" + s.Details + "\n" + status;
         Prompt(sightTool, "[C] Crop    [H] Habitat    [X] Fell" + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray)));
         const string rivals = "Left-click a Crop Tree for rivals";
-        Prompt(sightActions, (s.Marking ? "Left Spray    Right Clear    [U] Undo    " : "") +
+        Prompt(sightActions, (s.OfferPaint ? "Left Spray    Right Clear    " : "") + (s.Marking ? "[U] Undo    " : "") +
             $"[F] Crop Lens {RackLenses.Name(s.Lens ?? RackLens.Off)}   [Y] Habitat Lens {(s.HabitatLens ? "On" : "Off")}   " +
             s.PreviewKey);
         Prompt(sightShortcuts, rivals + "    [E] Inspect    [T] Tablet    [Tab] Cursor    [R] HUD    [Esc] Close / pause    [F10] Return to map");
@@ -377,7 +377,7 @@ internal sealed class RackWalkHud : IRackHudView
         escapeHint.text = showNotes || s.Competitors != null ? "Close" : "Pause";
         Visible(previewKeys, s.PreviewKey != null);
         previewHint.text = s.Previewing ? "Restore" : "Preview";
-        sprayHint.text = offer && s.Spray != null ? "Left-click to spray   ·   Right-click to clear" : rivals;
+        sprayHint.text = s.OfferPaint && s.Spray != null ? "Left-click to spray   ·   Right-click to clear" : rivals;
         Visible(notice, !s.Raised && s.Notice != null);
         notice.text = s.Notice ?? "";
         Visible(notes, showNotes);
@@ -441,7 +441,7 @@ internal sealed class RackWalkHud : IRackHudView
         }
         if (!show) return;
         var list = s.Competitors;
-        Prompt(cardHow, (!s.Marking || !System.Linq.Enumerable.Any(list.Rows, r => r.Open) ? "" : s.Spray == "PendingFell" ? "Orange can in hand   ·   Left-click a listed trunk to mark it to fell. " :
+        Prompt(cardHow, (!s.OfferPaint || !System.Linq.Enumerable.Any(list.Rows, r => r.Open) ? "" : s.Spray == "PendingFell" ? "Orange can in hand   ·   Left-click a listed trunk to mark it to fell. " :
                 "[X]  Orange can, then left-click a listed trunk to mark it to fell. ") +
             "Click the Crop Tree again or press [Esc] to close", true);
         if (cardKey == list.Key) return;
@@ -499,8 +499,11 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(ringKey, g.Diagram == RackDiagram.Competitors);
         guideTitle.text = g.Title ?? "";
         Prompt(guideCopy, g.Copy, true);
-        Prompt(guideWords, KeyNames(g.How), true);
-        Visible(guideHow, !string.IsNullOrEmpty(g.How));
+        string how = g.How;
+        if (!s.OfferPaint && how?.Contains("click", StringComparison.OrdinalIgnoreCase) == true)
+            how = "Use E to inspect. You can’t mark this tree.";
+        Prompt(guideWords, KeyNames(how), true);
+        Visible(guideHow, !string.IsNullOrEmpty(how));
         string feedback = Feedback(s);
         guideFeedback.text = feedback ?? "";
         Visible(guideFeedback, feedback != null);
@@ -524,7 +527,7 @@ internal sealed class RackWalkHud : IRackHudView
     // the tablet never reaches. A mark that landed on the lesson tree with the wrong colour says how
     // to put it right.
     internal static string Feedback(in RackHudState s) =>
-        s.Raised ? s.Notice : s.Guide.Warning ??
+        s.Raised ? s.Notice : !s.OfferPaint ? null : s.Guide.Warning ??
         (s.Page == RackPage.Correct && s.LessonTree != null && s.Step == RackStep.Crop
             ? RecoveryText(s.LessonTree, s.LessonMark) : null);
 
@@ -543,7 +546,7 @@ internal sealed class RackWalkHud : IRackHudView
     // list instead, and over a guided tree the wrong can names the right one.
     internal static string InspectKeys(in RackHudState s)
     {
-        if (!s.Marking || s.Inspection?.Neighbour == true) return null;
+        if (!s.OfferPaint) return null;
         if (s.Step == RackStep.FollowUp && s.InspectNote != null)
             return s.Inspection?.Mark == "CropTree" ? "Left-click  Compare   ·   Right-click  Clear new mark" : null;
         if (s.Badge == "Crop Tree") return s.Step == RackStep.FollowUp ? "Left-click  Compare its competitors" : "Left-click  Its competitors   ·   Right-click  Clear";
