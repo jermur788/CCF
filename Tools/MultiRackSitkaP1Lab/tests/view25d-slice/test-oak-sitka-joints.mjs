@@ -1,5 +1,6 @@
 // The two opaque meshes meet at a ring, not necessarily at the lowest foliage.
 // Exercise the instanced morph weights and matrices actually handed to Three.js, including inspection copies.
+import '../shared/fallback-tree-forms.mjs';
 import assert from 'node:assert/strict';
 import { Matrix4, Mesh, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import { buildStandScene, createSharedPrimitives, visualHash } from '../../src/Ui/multi/map/view25d/geometry.js';

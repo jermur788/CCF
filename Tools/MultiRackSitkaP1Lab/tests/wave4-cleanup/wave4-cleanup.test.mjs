@@ -13,8 +13,10 @@ import { competitionRaceRig } from '../wave4-followup/competition-rig.mjs';
 import { fieldTagData, iconDescription, STEM_PATHS } from '../../src/Ui/multi/map/map-key.js';
 import { SHORTCUTS } from '../../src/Ui/multi/store.js';
 import { freshState, isStorageAvailable, load, save, STORAGE_KEY } from '../../src/Ui/multi/tutorial/persistence.js';
-import { LESSON as STAGE_1, STAGE_2 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
+import { LESSON as STAGE_1 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { LESSON as CONTROLS } from '../../src/Ui/multi/tutorial/lessons/controls.js';
+import { LESSONS } from '../../src/Ui/multi/tutorial/curriculum.js';
+import { checkIdsOf } from '../../src/Ui/multi/tutorial/checks.js';
 
 const multiDir = fileURLToPath(new URL('../../src/Ui/multi/', import.meta.url));
 const src = (path) => readFileSync(join(multiDir, path), 'utf8');
@@ -53,8 +55,9 @@ test('F-03: no lesson, help or encyclopedia copy asks for a second Execute confi
     for (const s of strings) for (const pattern of stale) assert.doesNotMatch(s, pattern, file + ': ' + s.slice(0, 80));
   }
   // Each Execute step still asks for Execute, and says why there is no second step.
-  const execSteps = [STAGE_1.steps.find((s) => s.id === 'thinning-execute'), STAGE_2.steps.find((s) => s.id === 'execute'),
-    CONTROLS.steps.find((s) => s.id === 'execute')];
+  // They are found in the live course by what they wait for, so a new one is covered too.
+  const execSteps = LESSONS.flatMap((l) => l.steps).filter((s) => s.check && checkIdsOf(s.check).some((id) => /Executed|firstThinningDone/.test(id)));
+  assert.deepEqual(execSteps.map((s) => s.id), ['execute', 'thinning-execute', 'execute', 'review-plant-plan', 'independent', 's2-execute-and-settle']);
   for (const s of execSteps) assert.match(s.note + ' ' + s.how, /Execute/, s.id);
   assert.match(CONTROLS.steps.find((s) => s.id === 'execute').how, /there is no second dialog/);
 });
@@ -120,7 +123,9 @@ test('owner decision: F6 / Shift+F6 cycle map → dock → inspector, skipping h
   const help = new Map(SHORTCUTS).get('F6 / Shift + F6');
   assert.match(help, /map, the tutorial card .* and the right-hand panel/);
   assert.match(help, /hidden panes are skipped/);
-  assert.match(new Map(SHORTCUTS).get('Tab / Shift + Tab'), /after F6/);
+  // 67f9a2fd7 shortened the Tab entry; it points to F6, whose own entry says what Tab does inside a pane and how to get back.
+  assert.match(new Map(SHORTCUTS).get('Tab / Shift + Tab'), /^Step forward or back in the current rack\..* F6 moves between panels\.$/);
+  assert.match(help, /Inside the card or the panel, Tab and Shift \+ Tab move between its buttons and stay inside it; F6 back to the map .* returns Tab to stepping through trees\.$/);
   assert.match(CONTROLS.steps.find((s) => s.id === 'select-rack').how, /F6 moves keyboard focus to the tutorial card, then the right-hand panel, then back to the map \(Shift\+F6 goes the other way\)/);
   assert.equal(CONTROLS.steps.length, 6, 'the Controls lesson keeps its six steps');
 });

@@ -39,3 +39,13 @@ Evidence is under `~/ccf-scratch/s1-2d-fixes3-20261227/evidence/`. BASE is its `
 | Diff whitespace and privacy scan | Clean |
 
 The acts route checks cancellation and retry after reload from Rack 2, actual desktop message fields, live registration, Year 4 snapshot and return. Both marking routes sample white dashes and gaps in screenshots. See `*-second-half.png`, `*-rack-overview.png`, `*-extend.png` and `*-stand-snapshot.png`. The desktop host and 3D player were simulated against the real HTTP bridge. No native Windows or Unity run, other historical browser drivers, independent review or integration.
+
+## Follow-up
+
+Merged `integration/2d-sim` at `1203dcb4979fe3e9efc591e58abcb33e34e059d0` in `526e44062`. Open **Work Plan → Compare with proposed** while marking Rack 1. The early return for a tutorial half discarded `extendPreview`. It now carries the rings alongside the outline and reserved tint. Both extraction racks and snag markers require Scenario 2. Stage 2 still uses the registered `s1-follow-up` objective and omits `tutorialStage` from the desktop message.
+
+At 1280×720 before the fix, the new `acts` checks found 0/8, 0/8 and 0/10 proposed rings in the first, closed and second states. After the fix the checks match Rack 2 tree IDs by ring type and sample the white dashes in the second-half screenshot. See `evidence/followup/` under the scratch directory above for logs and `*-compare-second.png`.
+
+Updated the 14-card Stage 1 expectations, including the Extend and Q / E wording and the 15–20% guide for the full first thinning. At 1280×720, `drive-flow-a` passed both routes. `drive-final-behaviour` and `drive-pacing` (`few`) still stop before the edited steps at the obsolete welcome assertion in `shared/opening-flow.mjs`. Both failures reproduced on the shared tip with its original drivers and with the updated drivers. The current course goes straight to the first card.
+
+Both Release builds were clean and the module graph passed. Across all 59 Node files, 293 passed and zero failed. One optional check skipped because the original SVGs were unavailable. The 1280×720 `acts` run passed 49 checks. The final rerun logs for both sizes and the exact commit are in the same evidence directory.

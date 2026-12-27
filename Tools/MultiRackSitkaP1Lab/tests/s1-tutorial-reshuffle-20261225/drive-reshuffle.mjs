@@ -466,7 +466,9 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await page.waitForFunction(() => diag().management.candidates.habitat.length > 0);
     await select('R1-122');
     // Close up from straight above, so a dash and its gap are several pixels long.
+    // Overhead and the zoom keep the middle of the view where it is, so the card's own button brings the tree there first.
     await click('#view25d-overhead');
+    await click('#tutorial-find-example');
     for (let i = 0; i < 4; i++) await click('#zoom-in');
     await page.waitForTimeout(900);
     await page.evaluate(() => { window.act = 'before'; });
@@ -532,6 +534,30 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await page.waitForFunction(() => !!store.state.cellDetail?.cohorts);
     return point;
   }
+  async function compareHalf(half) {
+    await click('#workplan-open');
+    await click('#plan-compare-toggle');
+    await page.waitForFunction(() => store.state.planCompare?.proposal);
+    const screen = await shot('compare-' + half);
+    const rings = await page.evaluate(() => {
+      const target = store.state.planCompare.proposal.targets.find(t => t.rackId === 'MA-B');
+      const drawn = diag().management.extendPreview;
+      const matches = (kind, ids) => {
+        const trees = new Set(drawn[kind].filter(r => r.areaId === target.rackId).map(r => r.treeId));
+        return drawn[kind].length === ids.length && ids.every(id => trees.has(id));
+      };
+      return { expected: target.cropTreeIds.length + target.habitatTreeIds.length + target.removals.length,
+        drawn: drawn.crop.length + drawn.habitat.length + drawn.removal.length,
+        match: matches('crop', target.cropTreeIds) && matches('habitat', target.habitatTreeIds) &&
+          matches('removal', target.removals.map(r => r.treeId)),
+        outline: document.querySelector('.tutorial-half-outline')?.dataset.half ?? 'none',
+        tint: !!document.querySelector('.tutorial-reserved-half') };
+    });
+    check(rings.expected > 0 && rings.match && rings.outline === half && rings.tint === (half !== 'second'),
+      'Compare with proposed draws ' + rings.drawn + '/' + rings.expected + ' Rack 2 rings and preserves Rack 1 markings (' + half + ')', rings);
+    return screen;
+  }
+
   async function finishCourse() {
     await overlay('crop', true);
     await select('R1-99');
@@ -584,8 +610,16 @@ await withFreshServer(async ({ url, baseUrl }) => {
     }
     await page.locator('.tutorial-half-outline[data-half="first"] polygon').waitFor();
     await shot('first-half');
+    if (variant === 'acts') {
+      await compareHalf('first');
+      await click('[data-pane-button="tree"]');
+    }
     await click('#tutorial-half-done');
     await step('walk-mark');
+    if (variant === 'acts') {
+      await compareHalf('none');
+      await click('[data-pane-button="tree"]');
+    }
     if (live) {
       await page.evaluate(() => diag().frameWorldPoint(11, 8, 24, { zoom: 1.7, polarDeg: 44, azimuthDeg: 27 }));
       const pose = () => page.evaluate(() => store.hooks.walkView());
@@ -618,7 +652,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
       await shot('second-half-return');
       await click('#zoom-fit');
     }
-    const screen = await shot('second-half');
+    const screen = variant === 'acts' ? await compareHalf('second') : await shot('second-half');
     // Sample along the projected perimeter in Chromium's composited screenshot, including the gaps.
     const outline = await page.evaluate(async png => {
       const polygon = document.querySelector('.tutorial-half-outline polygon');
@@ -644,6 +678,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
     }, screen.toString('base64'));
     check(outline.corners === 4 && outline.dashes >= 6 && outline.stroke === 'rgb(255, 255, 255)' && !outline.tint,
       'white dashes visible on the open second half', outline);
+    if (variant === 'acts') await click('[data-pane-button="tree"]');
     await click('#tutorial-half-done');
     await step('rack-overview');
     await page.locator('.tutorial-half-outline').waitFor({ state: 'detached' });

@@ -13,13 +13,14 @@
 //   E. picking and diagnostics report pass5, tier 0, source GLB, openCrownMaxStretch; Crown Transparency scales 0.50 cutoff and
 //      restores 0.50 exactly;
 //   F. TREES texture failure falls back cleanly to V2 living oak.
+import { FORM_PACKS } from '../shared/fallback-tree-forms.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setImmediate as flush } from 'node:timers/promises';
-import { browserPacks } from '../shared/woodland-packs.mjs';
+import { browserPacks, firstDraw } from '../shared/woodland-packs.mjs';
 import { registerHooks } from 'node:module';
 import { Matrix4, OrthographicCamera, Raycaster, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import { assertTreeTransform } from '../view25d-assets/assert-tree-transform.mjs';
@@ -602,7 +603,7 @@ const oakV2Deadwood = (b) => b.meshes.filter((m) => /^(stump-fresh|snag|fallen-l
   globalThis.document = { ...evt, createElement: element, getElementById: () => null };
   globalThis.getComputedStyle = (x) => x.style;
   const mocks = installMockImages(() => 'hold');
-  const io = browserPacks(FakeRenderer, { images: true, fail: ['deadwood'] });
+  const io = browserPacks(FakeRenderer, { images: true, fail: ['deadwood', ...FORM_PACKS] });
   const A = await import(adapterUrl + '?case=oak5-adapter');
   const a = A.createView25dRenderer();
   a.mount(element(), { initialFrame: dwFrame });
@@ -615,6 +616,7 @@ const oakV2Deadwood = (b) => b.meshes.filter((m) => /^(stump-fresh|snag|fallen-l
   const q1 = A.getActiveView25dDiagnostics();
   ok(q1.renderCount === 0 && !q1.counts && !q1.assets, 'no partial stand while tree images are parked');
   await mocks.release('trees');
+  await firstDraw(() => A.getActiveView25dDiagnostics().renderCount);
   const q2 = A.getActiveView25dDiagnostics();
   ok(q2.renderCount === 1 && q2.assets.ready && q2.assets.trees.state === 'ready', 'one complete first draw');
   const tier = q2.assetTierOf('OAK-DW-L1');

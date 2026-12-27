@@ -66,7 +66,10 @@ await check('I4 Restart Scenario 1 replays from Stage 1 with a fresh starter and
   const plan = curriculum.scenarioOneRestartPlan();
   assert.ok(Object.isFrozen(plan));
   assert.equal(plan.lessonId, curriculum.scenarioOneLessonIds()[0]);
-  assert.deepEqual([...plan.clearLessonIds].sort(), [...curriculum.scenarioOneLessonIds()].sort());
+  // 0fa08e261 retired Stage 5; a restart also clears the record an older save may still hold for it, and nothing else.
+  assert.equal(curriculum.RETIRED_LESSON, 's1-05-fifty-year-woodland');
+  assert.equal(curriculum.lessonById(curriculum.RETIRED_LESSON), null, 'the retired stage is not in the course');
+  assert.deepEqual([...plan.clearLessonIds].sort(), [...curriculum.scenarioOneLessonIds(), 's1-05-fifty-year-woodland'].sort());
   assert.equal(plan.freshStarter, true);
   const html = src('multi.html');
   assert.match(html, /id="start-restart"[^>]*hidden/);
@@ -88,7 +91,11 @@ await check('I6 Scenario 1 copy: a uniform, even-aged plantation competing for s
   // 7ae5b06a1 gave the briefing's opening paragraph to the Rack 1 task; its "Initial state" panel describes the plantation.
   assert.match(html, /<div><b>INITIAL STATE<\/b><span class="sub">Even-aged Sitka plantation<\/span><\/div>/);
   assert.match(html, /<h4>Initial state<\/h4><ul><li>Largely one species<\/li><li>Similar ages and sizes<\/li><li>Regular plantation spacing<\/li><\/ul>/);
-  assert.match(lessons.LESSON.intro, /uniform, even-aged plantation whose trees compete for space and light/);
+  // The four-stage course has no lesson introduction: the opening card gives the setting and the mark card the competition.
+  const steps = Object.fromEntries(lessons.LESSON.steps.map((s) => [s.id, s]));
+  assert.equal(steps['look-around'].overhead.prompt, 'You’re taking over two racks of Sitka spruce. Start in Rack 1.');
+  assert.equal(steps.mark.prompt, 'Which crowns crowd your Crop Tree?');
+  assert.match(steps.mark.why, /^Removing a competing neighbour to give the crown room is called releasing it\./);
   for (const text of [html, src('tutorial/lessons/01-reading-releasing.js')]) assert.doesNotMatch(text, /closed canopy|dark (plantation|stand|forest)/i);
 });
 
@@ -135,14 +142,16 @@ await check('I10 Skip to Review: one short line, no small print', () => {
   assert.match(history, /byId\('skip-note'\)\.hidden = !copy\.note;/);
 });
 
-await check('I11 the review steps say the review panel opens on the right by itself', () => {
-  const steps = Object.fromEntries([...lessons.LESSON.steps, ...lessons.STAGE_2.steps].map((s) => [s.id, s]));
-  assert.match(steps.advance1.note, /Review Snapshot opens automatically on the right/);
-  // Sub-Job 2B (2026-12-25): the first review is the Review Snapshot only. "More, then Results" is hidden while controls are
-  // simplified, so a closed panel is opened again with Show me how, which goes to the Results pane.
-  assert.match(steps.growthResponse.note, /The Review Snapshot is open in Results on the right\. If you closed it, choose Show me how to open it again\./);
-  assert.equal(steps.growthResponse.showMe.pane, 'history', 'Show me how opens the Results pane');
-  assert.match(steps.advance2.note, /Review Snapshot opens automatically on the right/);
+await check('I11 the results open on the right by themselves after a year or a review skip; the cards no longer send the player there', () => {
+  // The four-stage course (0fa08e261) ends each stage on its advance step and compares trees at the start of the next, so the
+  // cards stopped describing the panel. It still opens by itself, which is what the player relied on.
+  const advance = src('commands.js').match(/export function sendAdvance\(consent\) \{[\s\S]*?\n {2}\}/)[0];
+  assert.match(advance, /' → ' \+ record\.yearAfter[\s\S]*showPane\('history'\);/, 'Advance Year');
+  assert.match(src('panels/time-history.js'), /applyPayload\(p, false\);\n {4}\}\n {4}showPane\('history'\);/, 'Skip to Review');
+  assert.doesNotMatch(JSON.stringify(curriculum.LESSONS), /Review Snapshot|opens automatically/, 'no card names a panel title that is gone');
+  assert.equal(lessons.LESSON.steps.at(-1).id, 'advance1');
+  assert.equal(lessons.STAGE_2.steps.at(-1).id, 'advance2');
+  assert.match(lessons.STAGE_2.steps.find((s) => s.id === 'review').prompt, /Then vs\. Now/);
 });
 
 await check('I12 Tab: a tick box, radio or slider does not keep Tab; text fields, selects and editable text do', () => {
@@ -165,10 +174,12 @@ await check('I12 Tab: a tick box, radio or slider does not keep Tab; text fields
 
 await check('I13 Stage 2 keeps Extend Treatment available while marking and executing; the tab follows the card at once', () => {
   const byId = Object.fromEntries(lessons.STAGE_2.steps.map((s) => [s.id, s]));
-  assert.equal(byId.wave2.extendTreatment, true);
-  assert.equal(byId.execute.extendTreatment, true);
-  assert.equal(byId.review.extendTreatment, undefined, 'reading steps keep the lesson focused');
-  assert.match(byId.wave2.how, /open the Extend tab on the right/);
+  // 0fa08e261 moved the flag from single cards to the lesson, so no Stage 2 card can lose the tab.
+  assert.equal(lessons.STAGE_2.extendTreatment, true);
+  assert.match(src('tutorial/runner.js'), /'data-tutorial-extend': lesson\.extendTreatment \|\| step\.extendTreatment \? 'true' : null,/, 'the card carries the lesson flag');
+  assert.match(byId.wave2.how, /^Open the Extend tab\. Use Rack 1 as the source and tick Rack 2 as the target\./);
+  assert.equal(lessons.LESSON.extendTreatment, undefined, 'Stage 1 still opens Extend only on its own cards');
+  assert.deepEqual(lessons.LESSON.steps.filter((s) => s.extendTreatment).map((s) => s.id), ['rack2-thinning', 'thinning-execute']);
   assert.equal(lessons.LESSON.steps.find((s) => s.id === 'rack2-thinning').extendTreatment, true, 'Stage 1 unchanged');
   const main = src('main.js');
   assert.match(main, /tutorialAfterRender\(state\);\n {4}syncTutorialDock\(\);\n(?: {4}\/\/.*\n)+ {4}if \(byId\('extend-tab'\)\.disabled === extendTreatmentAvailable\(\)\) renderExtendTreatment\(\);/);
@@ -189,8 +200,9 @@ await check('B1 Skip to Review replies carry the unsaved-work flag; Quit asks th
 
 await check('B2 Extend stays available on advance2, after the Rack 1 plan is executed and before the year moves on', () => {
   const byId = Object.fromEntries(lessons.STAGE_2.steps.map((s) => [s.id, s]));
-  assert.equal(byId.advance2.extendTreatment, true);
-  assert.match(byId.advance2.how, /open the Extend tab on the right/);
+  assert.ok(byId.advance2, 'the year step is part of Stage 2');
+  assert.equal(lessons.STAGE_2.extendTreatment || byId.advance2.extendTreatment, true, 'the lesson flag covers it');
+  assert.equal(lessons.STAGE_2.steps.find((s) => s.extendTreatment === false), undefined, 'and no card switches it off');
   // Eligibility stays Core's: the page only opens the tab; the preview and accept routes are unchanged.
   assert.match(src('panels/work-plan.js'), /\(!guidedTutorialActive\(\) \|\| tutorialStepAllowsExtend\(\)\)\);/);
 });
@@ -217,11 +229,18 @@ await check('N2 only loadable or recoverable saves count against a phantom Conti
   assert.match(src('main.js'), /slots\.filter\(\(slot\) => slot && \(slot\.canLoad === true \|\| slot\.recoverable === true\)\)\.length/);
 });
 
-await check('N3 Stage 2 says Spacebar adds from the map; a focused tick box keeps its own Spacebar', () => {
-  const wave2 = lessons.STAGE_2.steps.find((s) => s.id === 'wave2');
-  assert.match(wave2.note, /click Add to Fell plan/);
-  assert.doesNotMatch(wave2.note, /press Spacebar/);
-  assert.match(wave2.how, /From the map, press 1 to 5 to tick rivals, then Spacebar to add them\. \(When a tick box has focus, Spacebar ticks or unticks it\.\)/);
+await check('N3 Spacebar adds ticks from the map and the lesson says so once; a focused tick box keeps its own Spacebar', () => {
+  // Stage 1 teaches the keys on the two halves of Rack 1. Stage 2 chooses rivals in the Tree panel and does not repeat them.
+  assert.match(lessons.LESSON.steps.find((s) => s.id === 'rack1-framework').how, /Use 1–5 to tick rivals and Spacebar to add just those ticks\.$/);
+  assert.doesNotMatch(JSON.stringify(lessons.STAGE_2), /Spacebar/);
+  assert.match(lessons.STAGE_2.steps.find((s) => s.id === 'follow-up').overhead.how, /Check rivals in the Tree panel\./);
+  assert.match(new Map(store.SHORTCUTS).get('Spacebar'), /^Add the ticked competitors to the Fell Plan .* Keyboard focus stays on the map/);
+  // The page leaves every key but Tab to a focused input, tick boxes included, so Space ticks or unticks it.
+  const main = src('main.js');
+  const typing = new Function('document', 'return ' + main.match(/function isTypingContext\(target\) \{[\s\S]*?\n {2}\}/)[0])({});
+  assert.equal(typing({ localName: 'input', type: 'checkbox' }), true, 'a tick box');
+  assert.equal(typing({ localName: 'button', closest: () => null }), false, 'not a button');
+  assert.match(main, /\} else if \(isTypingContext\(event\.target\) && !\(event\.key === 'Tab' && !isTextEntryContext\(event\.target\)\)\) return;/);
 });
 
 // ---- Repair round 2 (2026-12-18) --------------------------------------------------------------------------------------------

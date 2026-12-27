@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // view25d tidy-up: the stand-view overlay plug-in seam (src/Ui/multi/map/view25d/overlays/registry.js) and the Extend Treatment
 // overlay moved behind it (overlays/extend-treatment-overlay.js). Deterministic Node checks (no browser, no GPU):
-//   A. registry: one line per overlay; the adapter's scene key comes from it and equals the previous inline Extend Treatment key;
+//   A. registry: one line per overlay; the adapter's scene key comes from it, and its Extend Treatment part equals the previous inline key;
 //      a probe overlay registers in one line and gets sync / clear / dispose / counts in registry order;
 //   B. lifecycle on a real stand build's ctx: 25 syncs over changing previews keep at most three batches on the three shared mount
 //      materials (steady material count, never disposed); clear() empties; dispose() removes for good and later syncs do nothing;
@@ -17,6 +17,8 @@ import { fileURLToPath } from 'node:url';
 import { Group, InstancedMesh, Matrix4 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import * as R from '../../src/Ui/multi/map/view25d/overlays/registry.js';
 import * as X from '../../src/Ui/multi/map/view25d/overlays/extend-treatment-overlay.js';
+import * as E from '../../src/Ui/multi/map/view25d/overlays/extraction-rack-overlay.js';
+import * as N from '../../src/Ui/multi/map/view25d/overlays/snag-marker-overlay.js';
 import { buildStandScene, createSharedPrimitives } from '../../src/Ui/multi/map/view25d/geometry.js';
 
 let passed = 0;
@@ -25,9 +27,12 @@ const dir = join(dirname(fileURLToPath(import.meta.url)), '../../src/Ui/multi/ma
 const read = (f) => readFileSync(join(dir, f), 'utf8');
 
 // ---- A. Registry ---------------------------------------------------------------------------------------------------------
-ok(R.STAND_OVERLAYS.length === 1 && R.STAND_OVERLAYS[0].name === 'extend-treatment' && R.STAND_OVERLAYS[0].create === X.createExtendTreatmentOverlay &&
-  Object.isFrozen(R.STAND_OVERLAYS) && /^ {2}Object\.freeze\(\{ name: 'extend-treatment', create: createExtendTreatmentOverlay, sceneKey: extendPreviewSceneKey \}\),$/m.test(read('overlays/registry.js')),
-  'the registry is a frozen list with one line per overlay (Extend Treatment)');
+const OVERLAYS = [['extend-treatment', 'createExtendTreatmentOverlay', 'extendPreviewSceneKey', X], ['extraction-rack', 'createExtractionRackOverlay', 'extractionRackSceneKey', E],
+  ['snag-marker', 'createSnagMarkerOverlay', 'snagMarkerSceneKey', N]];
+ok(R.STAND_OVERLAYS.length === OVERLAYS.length && Object.isFrozen(R.STAND_OVERLAYS) && OVERLAYS.every(([name, create, key, from], i) =>
+  R.STAND_OVERLAYS[i].name === name && R.STAND_OVERLAYS[i].create === from[create] && R.STAND_OVERLAYS[i].sceneKey === from[key] &&
+  read('overlays/registry.js').includes(`\n  Object.freeze({ name: '${name}', create: ${create}, sceneKey: ${key} }),\n`)),
+  'the registry is a frozen list with one line per overlay (Extend Treatment, extraction racks, standing snags)');
 // The adapter's previous inline key (adapter.js before this task), kept here as the reference.
 const legacyKey = (frame) => {
   const ext = frame.extendPreview;
@@ -36,9 +41,15 @@ const legacyKey = (frame) => {
 const t = (a, n) => ({ areaId: a, treeId: a + '-' + n });
 const keyFrames = [{}, { extendPreview: null }, { extendPreview: { crop: [], habitat: [], removal: [] } }, { extendPreview: { crop: [t('MA-B', 1), t('MA-B', 2)] } },
   { extendPreview: { crop: [t('MA-B', 1)], habitat: [t('MA-A', 7)], removal: [t('MA-B', 3), t('MA-C', 4)] } }, { extendPreview: { removal: [t('MA-B', 9)] } }];
-ok(keyFrames.every((f) => R.overlaySceneKey(f) === legacyKey(f) && X.extendPreviewSceneKey(f) === legacyKey(f)) && R.overlaySceneKey(null) === '' &&
+// One part per overlay, in registry order; the extraction rack and snag parts are empty while the frame asks for neither.
+ok(keyFrames.every((f) => R.overlaySceneKey(f) === legacyKey(f) + '||' && X.extendPreviewSceneKey(f) === legacyKey(f)) && R.overlaySceneKey(null) === '||' &&
   new Set(keyFrames.map((f) => R.overlaySceneKey(f))).size === 5,
-  'overlaySceneKey equals the previous inline Extend Treatment scene key for every preview shape (so the same frames rebuild as before)');
+  'overlaySceneKey starts with the previous inline Extend Treatment scene key for every preview shape (so the same frames rebuild as before)');
+const strip = (westXM) => ({ westXM, eastXM: westXM + 4, southZM: 0, northZM: 60 });
+const rackKeys = [{}, { executed: [strip(10)] }, { staged: strip(10) }, { preview: strip(10) }, { preview: strip(20) }, { preview: { ...strip(10), trees: [t('MA-B', 1)] } }]
+  .map((extractionRacks) => R.overlaySceneKey({ extractionRacks }));
+ok(new Set(rackKeys).size === 6 && rackKeys.every((k) => /^\|[^|]+\|$/.test(k)) && R.overlaySceneKey({ snagMarkers: true }) === '||snags',
+  'a cut, staged or previewed extraction rack, its previewed trees and the snag markers each change their own part of the scene key');
 const adapterText = read('adapter.js');
 ok(/^import \{ overlaySceneKey \} from '\.\/overlays\/registry\.js';$/m.test(adapterText) && /\n {6}overlaySceneKey\(frame\),\n/.test(adapterText) &&
   !/extendPreview\b(?!\))/.test(adapterText.replace(/frame\.extendPreview\)/g, '')) && !adapterText.includes("['crop', 'habitat', 'removal']"),
@@ -66,10 +77,10 @@ set.clear();
 set.dispose();
 set.dispose();
 set.sync({ frame: {}, primitives: mount, anchors: [], addOverhead, management: {} });
-ok(JSON.stringify(set.names) === '["extend-treatment","probe-a","probe-b"]' &&
+ok(JSON.stringify(set.names) === '["extend-treatment","extraction-rack","snag-marker","probe-a","probe-b"]' &&
   JSON.stringify(calls) === '["a:sync:0","b:sync:0","a:clear","b:clear","a:dispose","b:dispose"]' && set.disposed &&
-  JSON.stringify(set.counts()) === '{"extendCropRings":0,"extendHabitatRings":0,"extendRemovalRings":0,"aCount":7,"bCount":7}' &&
-  R.overlaySceneKey({ probe: true }, custom) === '||P' && JSON.stringify(set.stats()['probe-b']) === '{"tag":"b"}',
+  JSON.stringify(set.counts()) === '{"extendCropRings":0,"extendHabitatRings":0,"extendRemovalRings":0,"extractionRacksCut":0,"extractionRackStaged":0,"extractionRackPreview":0,"extractionRackPreviewRings":0,"snagMarkers":0,"aCount":7,"bCount":7}' &&
+  R.overlaySceneKey({ probe: true }, custom) === '||||P' && JSON.stringify(set.stats()['probe-b']) === '{"tag":"b"}',
   'a probe overlay registers in one line: sync / clear / dispose run in registry order, dispose once, no sync after dispose; counts, stats and scene keys merge');
 
 // ---- B. Lifecycle with a real ctx: steady materials, clear, dispose ---------------------------------------------------------
@@ -141,7 +152,7 @@ ok(crop.length === 2 && crop.every((e) => e.radiusM === crownR(e.treeId)) && bui
   build.management.extendPreview.removal[0].radiusM === crownR('MA-B-4') && build.counts.extendRemovalRings === 1 && build.counts.extendCropRings === 2 &&
   build.counts.extendHabitatRings === 1 && crop.every((e) => Math.abs(e.overheadY - (15 + (Number(e.treeId.slice(5)) - 1) * 0.5 + 0.5 + 0.07)) < 1e-9),
   'every proposal ring lies on the engine crown radius, 0.07 m above the canopy mark level; the felled tree gets no ring; counts as before');
-ok(JSON.stringify(build.overlays.names) === '["extend-treatment"]' && build.overlays.stats()['extend-treatment'].meshes === 3 && build.overlays.stats()['extend-treatment'].syncs === 1,
+ok(JSON.stringify(build.overlays.names) === '["extend-treatment","extraction-rack","snag-marker"]' && build.overlays.stats()['extend-treatment'].meshes === 3 && build.overlays.stats()['extend-treatment'].syncs === 1,
   'the build exposes its overlays (names, read-only stats)');
 const overheadNames = build.overheadObjects.map((o) => o.name);
 const at = (n) => overheadNames.indexOf(n);
@@ -161,14 +172,16 @@ mount.dispose();
 ok(shared.every((m) => disposals.get(m) === 1), 'mount teardown releases each shared ring material exactly once');
 
 // ---- D. Framework-free, code moved out ---------------------------------------------------------------------------------
-const overlayFiles = ['overlays/registry.js', 'overlays/extend-treatment-overlay.js'].map(read);
+const overlayFiles = ['overlays/registry.js', 'overlays/extend-treatment-overlay.js', 'overlays/extraction-rack-overlay.js', 'overlays/snag-marker-overlay.js'].map(read);
 ok(overlayFiles.every((src) => !/\bclass\s|EventTarget|addEventListener|dispatchEvent|import\s*\(|\brequire\(/.test(src) &&
-  src.split('\n').filter((l) => /^import\b/.test(l)).every((l) => /^import \{ [^}]+ \} from '\.\/[a-z-]+\.js';$/.test(l))) &&
-  !/^import\b/m.test(overlayFiles[1]),
+  src.split('\n').filter((l) => /^import\b/.test(l)).every((l) => /^import \{ [^}]+ \} from '\.\/[a-z-]+\.js';$/.test(l) ||
+    l === "import { Color } from '../vendor/three.module.min.js';")) &&
+  !/^import\b/m.test(overlayFiles[1]) && !/^import\b/m.test(overlayFiles[3]),
   'the overlay modules are plain ES modules: one-line named imports only, no classes, events, dynamic import or require');
 const geometryText = read('geometry.js');
 const geometryCode = geometryText.slice(0, geometryText.indexOf('// ==== BEGIN GENERATED ASSET PAYLOAD'));
-ok(!/extend(Crop|Habitat|Removal)Rings(\.push|\.length| =)|extend(Crop|Habitat|Removal)Keys|'mg-extend-(crop|habitat|removal)-ring'/.test(geometryCode) && geometryCode.includes('overlays.sync({ frame, primitives, anchors: overlayAnchors, addOverhead, management: mg });'),
+ok(!/extend(Crop|Habitat|Removal)Rings(\.push|\.length| =)|extend(Crop|Habitat|Removal)Keys|'mg-extend-(crop|habitat|removal)-ring'/.test(geometryCode) && geometryCode.split('overlays.sync(').length === 2 &&
+  geometryCode.includes('overlays.sync({ frame: nextFrame, primitives, anchors: overlayAnchors, snagAnchors: overlaySnagAnchors, addOverhead: addOverlayOverhead, addDrapedRects, drapedBoundsM, management: nextMg });'),
   'geometry.js no longer draws the Extend Treatment rings itself; buildStandScene syncs the overlays once at the canopy layer');
 
 console.log(`OVERLAY-SEAM PASS: ${passed} assertions`);

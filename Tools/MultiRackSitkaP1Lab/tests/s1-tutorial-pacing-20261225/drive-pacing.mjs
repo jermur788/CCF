@@ -668,8 +668,6 @@ await withFreshServer(async ({ url }) => {
     await click('#execute');
 
     // ---- 4. the first review is the Snapshot only ----------------------------------------------------------------------------
-    await step('rack2-walk');
-    await next();
     await step('advance1');
     await click('#advance-more');
     await click('#skip-review');

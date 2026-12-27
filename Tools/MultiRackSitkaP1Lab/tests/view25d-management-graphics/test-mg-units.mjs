@@ -596,15 +596,16 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   ok(contract.MAP_CAMERA_COMMANDS.FOCUS === 'focus' && contract.MAP_CAMERA_COMMANDS.OVERHEAD === 'overhead' && Object.isFrozen(contract.MAP_CAMERA_COMMANDS),
     'UC-U08 camera commands include focus and overhead (frozen)');
   const snap = adapterSrc.slice(adapterSrc.indexOf('function snapOverhead('), adapterSrc.indexOf('function focusPoint('));
-  // Wave 4 (2026-12-15): entering overhead keeps the player's exact zoom (no camera.zoom write) and only pans (focusPoint on the
-  // selected tree, else centreOnScenePoint on the woodland's centre); the animation itself still only moves the polar angle.
-  // (This check already failed on the Wave 3 base, which pinned the earlier footprint-fit zoom wording.)
+  // Wave 4 (2026-12-15): entering overhead keeps the player's exact zoom (no camera.zoom write) and only pans; the animation
+  // itself still only moves the polar angle. Since 2026-12-27 the pan keeps the ground under the centre of the view (it no longer
+  // goes to the woodland's centre), unless the page names a point: the tree of an open inspection.
+  // The point itself (overheadGroundPoint) is checked on real terrain in wave4-stage1-fixes/wave4.test.mjs.
   const snapZoom = snap.match(/camera\.zoom\s*=[^\n]*/g) || [];
   ok(/const OVERHEAD_POLAR_RAD = 1e-4;/.test(adapterSrc) && snap.length > 200 && !/controls\.target\.(set|copy)|rebuildSceneIfNeeded|emitIntent/.test(snap) &&
-    snapZoom.length === 0 && /focusPoint\(cmd\)/.test(snap) && /centreOnScenePoint\(currentBuild\.bounds\.cx, currentBuild\.bounds\.cy, currentBuild\.bounds\.cz\)/.test(snap) &&
-    /if \(overhead && currentBuild\) \{/.test(snap) &&
+    snapZoom.length === 0 && !/bounds/.test(snap) && snap.split('centreOnScenePoint(').length === 2 &&
+    /if \(overhead && currentBuild\) \{\n\s*if \(Number\.isFinite\(cmd\.xM\) && Number\.isFinite\(cmd\.zM\)\) focusPoint\(cmd\);\n\s*else \{\n\s*const point = overheadGroundPoint\(camera, controls\.target, currentBuild\.pickableGroundMeshes, sampleTargetGroundY\);\n\s*centreOnScenePoint\(point\.x, point\.y, point\.z\);/.test(snap) &&
     /controls\.minPolarAngle = OVERHEAD_POLAR_RAD/.test(snap) && /if \(!overhead\) controls\.minPolarAngle = MIN_POLAR_RAD/.test(snap),
-    'UC-U09 overhead snap keeps the zoom and only pans to the selected tree or the woodland centre, then animates only the polar angle (scene untouched, no intent); the orbit limit widens to a tiny non-zero angle and is restored at 40 degrees');
+    'UC-U09 overhead snap keeps the zoom and the ground under the centre of the view (or pans to the inspected tree), then animates only the polar angle (scene untouched, no intent); the orbit limit widens to a tiny non-zero angle and is restored at 40 degrees');
   const mainSrc3 = readFileSync(join(here, '../../src/Ui/multi/main.js'), 'utf8');
   const storeSrc3 = readFileSync(join(here, '../../src/Ui/multi/store.js'), 'utf8');
   const kd = mainSrc3.slice(mainSrc3.indexOf('function onKeyDown('), mainSrc3.indexOf('const TIME_CONTROL_IDS'));

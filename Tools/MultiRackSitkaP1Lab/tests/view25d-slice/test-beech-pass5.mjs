@@ -21,13 +21,14 @@
 //      shared beech leaves; the countryside hedgerow beeches draw the woodland form with its crown inside their clearance envelope;
 //   E2. mounted adapter: diagnostics.beech follows the cold mount (no draw -> pass5) and assetTierOf reports each drawn form;
 //   F. a TREES texture failure falls back cleanly to the V2 living beech; diagnostics say 'v2-fallback'.
+import { FORM_PACKS } from '../shared/fallback-tree-forms.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setImmediate as flush } from 'node:timers/promises';
-import { browserPacks } from '../shared/woodland-packs.mjs';
+import { browserPacks, firstDraw } from '../shared/woodland-packs.mjs';
 import { registerHooks } from 'node:module';
 import { Matrix4, OrthographicCamera, Raycaster, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import { assertTreeTransform } from '../view25d-assets/assert-tree-transform.mjs';
@@ -233,7 +234,7 @@ ok(Object.entries(OTHER_TREES).every(([k, digest]) => modelDigest(trees.models[k
   'all 7 Sitka spruce Pass 7 and oak Pass 5 TREES models decode as pinned, and the 4 beech Pass 5 keys decode to their pinned digests');
 const geometryCode = codeText;
 ok(G.beechGrowthFormAt === undefined && G.BEECH_OPEN_VARIANT === undefined && !/beechGrowthFormAt|BEECH_EDGE_|BEECH_OPEN_|BEECH_EXPOSURE|beech:edge|beech_interior/.test(geometryCode) &&
-  geometryCode.includes('const exposedFormSpecies = sid === OAK_SPECIES_ID || sid === BEECH_SPECIES_ID;') &&
+  geometryCode.includes('const exposedFormSpecies = !displayForm && (sid === OAK_SPECIES_ID || sid === BEECH_SPECIES_ID);') &&
   (geometryCode.match(/variantForForm\(BEECH_SPECIES_ID, 'open'\)/g) || []).length === 2 && !geometryCode.includes('surround.js'),
   'beech uses the oak exposed-boundary rule (one rule, oakGrowthFormAt + rackExposedEdges; no separate beech rule or constant), its open variant comes from the tree manifest, and the code never names the countryside surround module file');
 
@@ -572,7 +573,7 @@ const beechV2Deadwood = (b) => b.meshes.filter((m) => /^(stump-fresh|snag|fallen
   globalThis.document = { ...evt, createElement: element, getElementById: () => null };
   globalThis.getComputedStyle = (x) => x.style;
   const mocks = installMockImages(() => 'hold');
-  const io = browserPacks(FakeRenderer, { images: true, fail: ['deadwood'] });
+  const io = browserPacks(FakeRenderer, { images: true, fail: ['deadwood', ...FORM_PACKS] });
   const A = await import(adapterUrl + '?case=beech-adapter');
   const a = A.createView25dRenderer();
   const edgeFrame = { ...dwFrame, visibleAreas: [{ ...dwArea, items: [...dwArea.items, beechItem('BCH-DW-E1', 1.5, 20)] }] };
@@ -586,6 +587,7 @@ const beechV2Deadwood = (b) => b.meshes.filter((m) => /^(stump-fresh|snag|fallen
   const q1 = A.getActiveView25dDiagnostics();
   ok(q1.renderCount === 0 && !q1.counts && !q1.assets, 'no partial stand while tree images are parked');
   await mocks.release('trees');
+  await firstDraw(() => A.getActiveView25dDiagnostics().renderCount);
   const q2 = A.getActiveView25dDiagnostics();
   ok(q2.renderCount === 1 && q2.assets.ready && q2.assets.trees.state === 'ready', 'one complete first draw');
   const beechDw = q2.meshes.filter(m => /^(stump-fresh|snag|fallen-log):beech:/.test(m.name));

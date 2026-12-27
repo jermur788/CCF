@@ -6,27 +6,31 @@
 // Tutorial "Why does this matter?" deep links: '<lessonId>/<stepId>' -> topic id. The tutorial card quotes the step's own
 // `why` text at the top of the page, so the reason is never written twice.
 export const TUTORIAL_TOPICS = Object.freeze({
-  '01-reading-releasing/stand-metrics': 'basal-area',
-  '01-reading-releasing/draft-review': 'work-plans',
-  '01-reading-releasing/historyOpen': 'average-dbh',
+  // Stage 1: First Thinning (tutorial/lessons/01-reading-releasing.js)
+  '01-reading-releasing/look-around': 'trees-lens',
   '01-reading-releasing/crop': 'crop-trees',
   '01-reading-releasing/walk-mark': 'crown-thinning',
-  '01-reading-releasing/overhead-scan': 'crop-trees',
   '01-reading-releasing/mark': 'crown-thinning',
   '01-reading-releasing/habitat': 'habitat-trees',
+  '01-reading-releasing/solo-one': 'crop-trees',
   '01-reading-releasing/rack1-framework': 'crop-trees',
   '01-reading-releasing/rack2-thinning': 'crown-thinning',
   '01-reading-releasing/thinning-execute': 'work-plans',
   '01-reading-releasing/advance1': 'basal-area',
-  '01-reading-releasing/growthResponse': 'average-dbh',
-  // Chapter 2: Bringing On the Next Generation (tutorial/lessons/02-next-generation.js)
-  '02-bringing-on-next-generation/regen-lens': 'regeneration-lens',
+  // Stage 2: Follow-Up Thinning (tutorial/lessons/01-reading-releasing.js)
+  's1-02-second-thinning/follow-up': 'crown-thinning',
+  's1-02-second-thinning/review': 'average-dbh',
+  's1-02-second-thinning/execute': 'crown-thinning',
+  // Stage 3: Regeneration and Underplanting (tutorial/lessons/02-next-generation.js)
+  '02-bringing-on-next-generation/gap': 'regeneration-lens',
   '02-bringing-on-next-generation/inspect-gap': 'regeneration-lens',
   '02-bringing-on-next-generation/choose-planting': 'planting-shelters',
   '02-bringing-on-next-generation/review-plant-plan': 'work-plans',
   '02-bringing-on-next-generation/advance-regen': 'planting-shelters',
   '02-bringing-on-next-generation/inspect-young-trees': 'planting-shelters',
-  '02-bringing-on-next-generation/chapter2-complete': 'ccf',
+  // Stage 4: Multi-Cycle Transformation Review (tutorial/lessons/02-next-generation.js)
+  's1-04-expanding-light/structure': 'ccf',
+  's1-04-expanding-light/independent': 'crown-thinning',
   // Just Show Me the Controls (tutorial/lessons/controls.js)
   'controls/select-rack': 'extraction-racks',
   'controls/lenses-tools': 'woodland-lens',

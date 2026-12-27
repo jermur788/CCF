@@ -65,10 +65,11 @@ await check('R1 candidate rings are one solid thin line on the ring radius, with
   assert.equal(prim.materials.candidateCropHaloTop.userData.lineWidthPx, g.RING_STROKE_PX);
 });
 
-await check('R2 candidate ring materials are bright, fully opaque and not vertex-faded; Crop amber vs Habitat green', () => {
+await check('R2 candidate ring materials are bright, softer than the committed marks and not vertex-faded; Crop amber vs Habitat green', () => {
   for (const [name, hex] of [['candidateCropHaloTop', g.MG_COLOURS.candidateAmber], ['candidateHabitatHaloTop', g.MG_COLOURS.candidateHabitatGreen]]) {
     const m = prim.materials[name];
-    assert.equal(m.opacity, 1, name + ' opacity 1');
+    // The approved Scenario 1 script (2026-12-27): "Keep committed marks bold ... and suggestions softer" (590909aa8).
+    assert.equal(m.opacity, 0.58, name + ' one even, softer opacity');
     assert.equal(m.vertexColors, false, name + ' no vertex colours');
     assert.equal(m.color.getHex(), hex, name + ' colour');
     // Brighter than the old candidate colours (#f0a63a amber, #3f9b54 forest green): higher relative luminance.
@@ -77,6 +78,9 @@ await check('R2 candidate ring materials are bright, fully opaque and not vertex
     const OldColor = m.color.constructor;
     assert.ok(lum(m.color) > lum(new OldColor(old)), name + ' brighter than before');
   }
+  assert.equal(prim.materials.cropRingSoftTop.opacity, 0.98, 'an unselected Crop Tree ring stays bold');
+  assert.equal(prim.materials.cropRingSelectedTop.opacity, 1, 'a selected Crop Tree ring is solid');
+  assert.equal(prim.materials.habitatRingTop.opacity, 0.95, 'a designated Habitat Tree ring stays bold');
   assert.notEqual(g.MG_COLOURS.candidateHabitatGreen, g.MG_COLOURS.habitatGreen, 'the designated Habitat Tree keeps its own green');
 });
 
@@ -227,7 +231,9 @@ await check('L4 cycling uses the active rack and routes through a renderer retar
   const tabs = functionSource(mainSrc, 'tabCycleList');
   assert.match(tabs, /const areaId = state.areaId/);
   // Playtest controls pass: the rack filter and the unmarked / no-op rules live in candidate-cycling.js rackTabCycle.
-  assert.match(tabs, /rackTabCycle\(\{ source, areaId, isLiving: \(treeId\) => livingIn\(areaId, treeId\)/);
+  // 67f9a2fd7: with no suggestion left to visit, the same call falls back to the marked Crop Trees of the active rack only.
+  assert.match(tabs, /const cropIds = areaView\(areaId\)\?\.cropTreeIds \|\| \[\];\s*const markedCropTrees = cropIds\.map\(treeId => \(\{ areaId, treeId \}\)\);/);
+  assert.match(tabs, /rackTabCycle\(\{ source, areaId, markedCropTrees, isLiving: treeId => livingIn\(areaId, treeId\),\s*isMarked: treeId => cropIds\.includes\(treeId\) \|\| isHabitatTree\(areaId, treeId\) \}\);/);
   assert.doesNotMatch(tabs, /cropInspection|'living'/, 'the same list in the stand view and inside Stand Inspection');
   const step = functionSource(mainSrc, 'stepTabCycle');
   assert.match(step, /stepThrough\(cycle.entries, selectedCycleKey\(\), direction\)/);
@@ -304,10 +310,11 @@ const { TOPICS } = await import(new URL('encyclopedia/topics.js', multiUrl).href
 const stepOf = (id) => LESSON.steps.find((s) => s.id === id);
 
 // Wave 4 (2026-12-15): Stand Inspection is removed from Stage 1 (it stays in free play: I, middle click, Inspect).
-await check('T1 Stage 1 order: habitat -> Finish Rack 1 in Overhead; no Stand Inspection step; the check stays for free play', () => {
+await check('T1 Stage 1 order: habitat -> own choices -> Overhead -> Finish Rack 1; no Stand Inspection step; the check stays for free play', () => {
   const ids = LESSON.steps.map((s) => s.id);
   assert.equal(ids.includes('inspect'), false);
-  assert.equal(ids.indexOf('rack1-framework'), ids.indexOf('habitat') + 1);
+  // The four-stage course (0fa08e261) puts two choices of the player's own and the marks from above before the first half.
+  assert.deepEqual(ids.slice(ids.indexOf('habitat'), ids.indexOf('rack1-framework') + 1), ['habitat', 'solo-one', 'solo-two', 'marks-above', 'rack1-framework']);
   assert.ok(LESSON.steps.every((s) => !JSON.stringify(s.check || {}).includes('standInspectionOpened')));
   assert.ok(Object.hasOwn(CHECKS, 'standInspectionOpened'));
   assert.equal(TUTORIAL_TOPICS['01-reading-releasing/inspect'], undefined);
@@ -331,8 +338,9 @@ await check('T3 Stage 1 copy no longer sends the player into Stand Inspection; t
   const mark = stepOf('mark');
   const s1 = JSON.stringify(LESSON);
   assert.doesNotMatch(s1, /Visit your Habitat Tree|We’ll visit it in Stand Inspection|Return to Overhead/);
-  assert.match(mark.note, /Add 1 to Fell plan/);
-  assert.ok(!/\blanes?\b|\bareas?\b/i.test(mark.note.replace(/basal area/gi, '')), 'rack terminology: never lane or area');
+  assert.equal(mark.how, 'Select the marked tree. Tick one rival in the Tree panel, or two if needed. Choose Add to Fell Plan.');
+  const copy = [mark.prompt, mark.how, mark.why].join(' ');
+  assert.ok(!/\blanes?\b|\bareas?\b/i.test(copy.replace(/basal area/gi, '')), 'rack terminology: never lane or area');
 });
 
 await check('T4 controls copy follows the new behaviour: M shows all racks; no 10 m spacing ring is promised', () => {
@@ -342,7 +350,7 @@ await check('T4 controls copy follows the new behaviour: M shows all racks; no 1
   const racksTopic = JSON.stringify(TOPICS.find((t) => t.id === 'extraction-racks'));
   assert.ok(racksTopic.includes('Press M to show the focused rack on its own. Press M again to show all racks.'));
   assert.deepEqual({ ...store.shortcutAction({ key: 'm', code: 'KeyM' }) }, { action: 'singleRack' });
-  assert.ok(!/10 m spacing ring/.test(stepOf('crop').how + stepOf('crop').note));
+  assert.ok(!/10 m spacing ring/.test(stepOf('crop').how + stepOf('crop').why));
   assert.ok(!/10 m spacing ring/.test(JSON.stringify(LESSON) + racksTopic), 'no Stage 1 card or racks topic promises the ring');
   assert.match(new Map(store.SHORTCUTS).get('M'), /all racks/);
 });
