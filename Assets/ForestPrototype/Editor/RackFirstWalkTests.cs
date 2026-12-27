@@ -591,7 +591,7 @@ public sealed class RackFirstWalkTests
             walk.Session = session;
             walk.Stand = new RackStand(session, art, Array.Empty<ResourceRequest>());
             return snapshot => walk.Stand.PlantRack(player, snapshot);
-        }, here: true);
+        }, here: true, rack: (int)bridge.Data["rack"]["index"]);
     }
 
     static Bridge TwoRacks()
@@ -1394,5 +1394,96 @@ public sealed class RackFirstWalkTests
                 return Task.CompletedTask;
             });
         }
+    }
+
+    [TestCase(0, false)]
+    [TestCase(1, false)]
+    [TestCase(1, true)]
+    public void YearFourMissingObjectiveUsesOnlyTheStarter(int rack, bool replica)
+    {
+        var bridge = TwoRacks();
+        var data = bridge.Data;
+        data["objective"] = null;
+        bridge.WoodlandView = JObject.FromObject(new {
+            view = data["fence"], economyEnabled = false,
+            experimentBadge = replica ? "Scenario 1 Replica · Forest maker" : "Forest maker",
+            recipe = new { widthM = 40, lengthM = 40, laneCount = 2, startAgeYears = 25, stemsPerHa = 1800,
+                seed = 20261130, speciesMix = "PureSitka", oakPercent = 0, beechPercent = 0, presetId = (string)null }
+        });
+        if (rack == 1)
+        {
+            var west = (JObject)data.DeepClone();
+            data["rack"] = bridge.Neighbour(1)["rack"].DeepClone();
+            foreach (var t in data["trees"]) t["inBuffer"] = (int)t["rackIndex"] == 0;
+            bridge.Neighbour = _ => west;
+            bridge.Suggest = null;
+        }
+        Run(bridge, walk =>
+        {
+            var root = new VisualElement();
+            var hud = new RackWalkHud(root);
+            foreach (int side in new[] { rack, 1 - rack, rack })
+            {
+                Camera.main.transform.position = new Vector3(10 + 20 * side, 2, 20);
+                var state = walk.Frame();
+                hud.Render(state);
+                Assert.That(state.Step, Is.EqualTo(replica ? RackStep.Free : RackStep.FollowUp));
+                Assert.That(root.Q<Label>(className: "field-name").text, Is.EqualTo($"Rack {side + 1}"));
+                Assert.That(walk.Session.Rack, Is.EqualTo(rack));
+                Assert.That(walk.Session.ObjectiveId, Is.Null);
+                if (!replica)
+                {
+                    Assert.That(root.Q("walk-guide").style.display.value, Is.EqualTo(DisplayStyle.Flex));
+                    Assert.That(state.Guide.Title, Does.Contain("Stage 2"));
+                    if (rack == 1) Assert.That(state.Guide.How, Does.Contain("Rack 1").And.Contain("Esc"));
+                }
+                walk.Display.Toggle();
+            }
+            return Task.CompletedTask;
+        }, "");
+    }
+
+    [Test]
+    public void RestoredMarksCannotSkipTabletReview()
+    {
+        var bridge = Woodland("s1-pocket", (Starter, "CropTree"), (Rival, "PendingFell"), (Kept, "HabitatTree"),
+            ("Q", "CropTree"), ("P", "CropTree"));
+        Run(bridge, walk =>
+        {
+            Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.Tablet));
+            Assert.That(walk.Frame().Complete, Is.False);
+            walk.Display.Toggle();
+            Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.TabletInspect));
+            walk.Display.Toggle();
+            Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.Review));
+            return Task.CompletedTask;
+        });
+    }
+
+    [Test]
+    public void InspectorClosesBeyondTwelveMetres()
+    {
+        Run(Woodland(), walk =>
+        {
+            Camera.main.transform.position = new Vector3(5, 2, 21);
+            walk.Stand.InspectAimed(Starter);
+            Assert.That(walk.Frame().Inspection, Is.Not.Null);
+            Camera.main.transform.position = new Vector3(5, 2, 19);
+            Assert.That(walk.Frame().Inspection, Is.Null);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Test]
+    public void RivalsStayClearAtFifteenMetres()
+    {
+        var lens = new RackLensFocus();
+        lens.Begin(true, Vector2.zero, Vector2.up);
+        lens.Consider("crop", Vector2.up * 15, true, true);
+        lens.End();
+        Assert.That(lens.Crop, Is.EqualTo("crop"));
+        Assert.That(lens.Strength(15), Is.EqualTo(1));
+        Assert.That(RackLensFocus.Reach, Is.GreaterThanOrEqualTo(15));
+        Assert.That(RackLensFocus.Release, Is.GreaterThanOrEqualTo(16.8f));
     }
 }

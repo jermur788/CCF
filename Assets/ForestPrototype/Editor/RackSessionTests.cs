@@ -56,7 +56,7 @@ public sealed class RackSessionTests
         public readonly List<JObject> Proposals = new();
         public readonly JObject Data = Snapshot();
         // Rack snapshots after the first one, when set (a later read of the same walk).
-        public JObject Later;
+        public JObject Later, WoodlandView;
         public Func<int, JObject> Neighbour, ByRack;
         public int ExtraReads;
         int snapshots;
@@ -166,6 +166,9 @@ public sealed class RackSessionTests
             var status = HttpStatusCode.OK;
             switch (route)
             {
+                case "view":
+                    reply = WoodlandView;
+                    break;
                 case "walk":
                     reply = Locked && EmptyAfterLock ? new JObject() : new {
                         walkId = nth == ReplaceAt ? Guid.NewGuid().ToString("D") : WalkId,
