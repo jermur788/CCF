@@ -161,6 +161,7 @@ for (const [outcome, rackIndex, stage, ready] of [
       page.button('tutorial-half-done').click();
       page.render();
       assert.equal(page.step(), 'rack-overview');
+      assert.equal(page.runner.tutorialRack1Half(), null);
       page.button('tutorial-continue').click();
       page.render();
       assert.equal(page.step(), 'rack2-habitat');
@@ -174,6 +175,7 @@ for (const id of ['rack1-framework', 'walk-mark']) {
     assert.match(page.text(), /Show Crop Candidates/);
     assert.doesNotMatch(page.text(), /Walk This Rack in 3D/);
     assert.equal(page.step(), id);
+    assert.equal(page.runner.tutorialRack1Half(), id === 'walk-mark' ? 'second' : 'first');
     page.button('tutorial-half-done').click();
     page.render();
     assert.equal(page.step(), ids[ids.indexOf(id) + 1]);

@@ -582,6 +582,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
       check(await page.evaluate(() => store.treeLabel(store.selectedId())) === firstSuggestion, 'Shift+Tab reverses through suggestions');
       await select('R1-99');
     }
+    await page.locator('.tutorial-half-outline[data-half="first"] polygon').waitFor();
     await shot('first-half');
     await click('#tutorial-half-done');
     await step('walk-mark');
@@ -612,8 +613,36 @@ await withFreshServer(async ({ url, baseUrl }) => {
       check(await stepNow() === 'walk-mark', 'even a changed walk requires an explicit finish');
     }
     await finishAtBottom('walk-mark');
+    await page.locator('.tutorial-half-outline[data-half="second"] polygon').waitFor();
+    const screen = await shot('second-half');
+    // Sample along the projected perimeter in Chromium's composited screenshot, including the gaps.
+    const outline = await page.evaluate(async png => {
+      const polygon = document.querySelector('.tutorial-half-outline polygon');
+      const style = getComputedStyle(polygon);
+      const canvas = document.createElement('canvas');
+      canvas.width = innerWidth;
+      canvas.height = innerHeight;
+      const ctx = canvas.getContext('2d');
+      const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0));
+      ctx.drawImage(await createImageBitmap(new Blob([bytes], { type: 'image/png' })), 0, 0);
+      const pixels = ctx.getImageData(0, 0, innerWidth, innerHeight).data;
+      const white = distance => {
+        const p = polygon.getPointAtLength(distance).matrixTransform(polygon.getScreenCTM());
+        const i = 4 * (Math.floor(p.y) * innerWidth + Math.floor(p.x));
+        return p.x >= 0 && p.x < innerWidth && p.y >= 0 && p.y < innerHeight &&
+          pixels[i] > 232 && pixels[i + 1] > 232 && pixels[i + 2] > 232;
+      };
+      let dashes = 0;
+      for (let at = 0; at + 12 < polygon.getTotalLength(); at += 15) {
+        if (white(at + 4) && !white(at + 12)) dashes++;
+      }
+      return { dashes, stroke: style.stroke, corners: polygon.points.length, tint: !!document.querySelector('.tutorial-reserved-half') };
+    }, screen.toString('base64'));
+    check(outline.corners === 4 && outline.dashes >= 6 && outline.stroke === 'rgb(255, 255, 255)' && !outline.tint,
+      'white dashes visible on the open second half', outline);
     await click('#tutorial-half-done');
     await step('rack-overview');
+    await page.locator('.tutorial-half-outline').waitFor({ state: 'detached' });
     await click('[data-pane-button="rack"]');
     await shot('rack-overview');
     await next();

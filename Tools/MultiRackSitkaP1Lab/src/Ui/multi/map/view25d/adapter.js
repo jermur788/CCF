@@ -435,7 +435,7 @@ export function createView25dRenderer() {
   let lastOverlayMs = 0;
   // MG-04: one reusable hover pill (species-first short label), owned by this renderer and removed with it.
   let hoverEl = null;
-  let exampleMarker = null, reservedTint = null, reservedLabel = null;
+  let exampleMarker = null, halfOutline = null, reservedTint = null, reservedLabel = null;
   let proposalLabel = null;
   let tagLayer = null;
   let tagFrame = null;
@@ -713,9 +713,29 @@ export function createView25dRenderer() {
     }
   }
 
-  function placeReservedHalf() {
-    const mid = !inspection && lastFrame?.reservedHalf;
-    if (!mid) {
+  function placeRackHalf() {
+    const half = !inspection && lastFrame?.rack1Half;
+    const mid = lastFrame?.rackMidpoint;
+    const project = (x, z) => new Vector3(x, 0, sceneZFromWorldZ(z)).project(camera);
+    const square = z => [project(0, z), project(0, z + mid), project(mid, z + mid), project(mid, z)];
+    const { w, h } = containerSize();
+    if (half === 'first' || half === 'second') {
+      if (!halfOutline) {
+        const ns = 'http://www.w3.org/2000/svg';
+        halfOutline = document.createElementNS(ns, 'svg');
+        halfOutline.setAttribute('class', 'tutorial-half-outline');
+        halfOutline.setAttribute('aria-hidden', 'true');
+        halfOutline.append(document.createElementNS(ns, 'polygon'));
+        containerEl.append(halfOutline);
+      }
+      halfOutline.dataset.half = half;
+      const corners = square(half === 'first' ? mid : 0);
+      halfOutline.firstChild.setAttribute('points', corners.map(p => (p.x + 1) * w / 2 + ',' + (1 - p.y) * h / 2).join(' '));
+    } else {
+      halfOutline?.remove();
+      halfOutline = null;
+    }
+    if (!half || !lastFrame.reservedHalfLabel) {
       reservedTint?.remove();
       reservedLabel?.remove();
       reservedTint = reservedLabel = null;
@@ -728,17 +748,13 @@ export function createView25dRenderer() {
       reservedLabel.className = 'tutorial-reserved-label';
       containerEl.append(reservedTint, reservedLabel);
     }
-    const labelText = lastFrame.reservedHalfLabel || 'Saved for the second half';
-    if (reservedLabel.textContent !== labelText) reservedLabel.textContent = labelText;
-    // Project the starter's 20 m square with the map camera, including orbit and zoom.
-    const project = (x, z) => new Vector3(x, 0, sceneZFromWorldZ(z)).project(camera);
-    const points = [project(0, 0), project(0, mid), project(20, mid), project(20, 0)];
+    if (reservedLabel.textContent !== lastFrame.reservedHalfLabel) reservedLabel.textContent = lastFrame.reservedHalfLabel;
+    const points = square(0);
     reservedTint.style.clipPath = 'polygon(' + points.map(p => (p.x + 1) * 50 + '% ' + (1 - p.y) * 50 + '%').join(',') + ')';
-    const centre = project(10, mid / 2);
+    const centre = project(mid / 2, mid / 2);
     // Never leave half a word at the viewport edge or label a different patch when panned away.
     reservedLabel.hidden = Math.abs(centre.x) > 1 || Math.abs(centre.y) > 1;
     if (reservedLabel.hidden) return;
-    const { w, h } = containerSize();
     const insetX = reservedLabel.offsetWidth / 2 + 4;
     const insetY = reservedLabel.offsetHeight / 2 + 4;
     reservedLabel.style.left = Math.max(insetX, Math.min(w - insetX, (centre.x + 1) * w / 2)) + 'px';
@@ -863,7 +879,7 @@ export function createView25dRenderer() {
     updateAssetLod();
     cullHedgerows();
     updateOverlayPlacement();
-    placeReservedHalf();
+    placeRackHalf();
     placeExample();
     placeProposalLabel();
     placeFieldTags();
@@ -3477,7 +3493,7 @@ export function createView25dRenderer() {
     hoverHold = null;
     hoverPick = null;
     hideHover('destroyed');
-    exampleMarker = reservedTint = reservedLabel = null;
+    exampleMarker = halfOutline = reservedTint = reservedLabel = null;
     proposalLabel = null;
     tagLayer = tagFrame = null;
     hoverEl = null; // removed with the host's children below

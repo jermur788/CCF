@@ -1079,10 +1079,11 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     // Scenario 1, Rack 1: tint the half that is not open yet (the second half, until the walk step opens it). The label says
     // what it is waiting for in words that are true with and without the desktop app.
     const rack1Half = rackIndex(state.areaId) === 0 ? tutorialRack1Half() : null;
-    if (rack1Half === 'first' || rack1Half === 'none') {
+    if (rack1Half) {
       const reservedHalfLabel = rack1Half === 'none' ? 'Opens after your 3D walk'
         : desktopHost() ? 'Saved for your 3D walk' : 'Saved for the second half';
-      return Object.freeze({ ...frame, reservedHalf: RACK_MIDPOINT, reservedHalfLabel });
+      return Object.freeze({ ...frame, rack1Half, rackMidpoint: RACK_MIDPOINT,
+        reservedHalfLabel: rack1Half === 'second' ? null : reservedHalfLabel });
     }
     // Scenario 2: the cut, staged and previewed extraction racks for the 2.5D overlay (null, and absent, on other woodlands).
     const extractionRacks = extractionRackFrame();
