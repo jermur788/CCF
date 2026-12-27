@@ -85,6 +85,40 @@ two runs of the same version.
 reviewer's. The other two each remove one of two repeated "is this view still open?" checks after a pause; the later check does the same job,
 so nothing changes. For the label, the old code and the new code without its early repaint both fail `cell-refusal-recovery.test.mjs`.
 
+## Final camera repair (2026-12-27)
+
+Built on `ca5f9be50`. Code and tests: `197e35632`, which is also the commit every check below ran on. Builder: Claude Opus 5.6.
+
+**Fault.** If Scenario 2 arrived during the second pause of the opening, `prepareView` used up its request to be fitted on the woodland
+already built. The new woodland was built straight afterwards and kept the old framing until Reset View.
+
+**Change**, in `adapter.js` only. A fit, rack or zoom chosen during a pause is now applied in `render`, after the newest woodland is
+built and before it is drawn. The framing comes from the rack outlines and the ground, not from tree models, so it is already
+right while the new woodland's models are being read under the cover. A fit does not draw by itself; the one draw that follows
+shows it. An ordinary rebuild without a fit leaves the camera alone.
+
+| Scenario 2 reply delivered in the second pause, Chromium, 1920x1080 | Visible height | Centre |
+|---|---|---|
+| Before (`ca5f9be50`), first view | 69.4 m | [20, 0, -20] |
+| After, first view | 123.8 m | [30, 3.47, -40] |
+| Reset View, and a page opened on Scenario 2 | 123.8 m | [30, 3.47, -40] |
+
+The check also passes at 1280x720 after the repair. The fault was not reproduced at that size.
+
+**Tests.** `view25d-opening.test.mjs` (now 37 assertions) sends a larger woodland with a fit after every shader request of the opening, with its
+models loaded and not loaded, alone and with a zoom before, a zoom after or a rack after. On `ca5f9be50` both model cases fail
+(56.4 m instead of 123.8 m). `new-woodland-camera-browser.mjs` is the table above; it fails on `ca5f9be50` with 69.4 m.
+
+**Loading and drawing.** Not changed: 3 shader requests and one draw before the cover comes off, before and after, with and without a fit in the
+pause. The timing runs were therefore not repeated.
+
+**Checks.** Release build of the solution and the page server: 0 warnings, 0 errors. Module graph: PASS, 55 modules. Node: 57 of 57
+`*.test.mjs` files pass. Chromium at 1280x720 and 1920x1080, all pass: the new camera check, `idle-models-browser.mjs` (all five cases, in
+two parts), `late-species-browser.mjs` and `browser-acceptance.mjs`.
+
+Not tested: Windows, Edge, Unity, and how often the fault happened in normal play. The browser check starts Scenario 2 through the
+page's own function, not with a click on the menu.
+
 ## What changed
 
 All paths are under `Tools/MultiRackSitkaP1Lab/src/Ui/multi/`.

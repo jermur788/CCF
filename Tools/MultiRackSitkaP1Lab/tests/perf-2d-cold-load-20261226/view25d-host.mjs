@@ -35,9 +35,11 @@ function submitted(scene) {
 globalThis.__HostRenderer = class {
   constructor() { this.shadowMap = {}; this.info = { memory: {}, render: {} }; }
   setSize() {} setPixelRatio() {} dispose() {} forceContextLoss() {} setClearColor() {} initTexture() {}
-  render(scene) {
+  render(scene, camera) {
     scene.updateMatrixWorld(true);
-    page.events.push({ kind: 'draw', frame: page.frame, covered: page.covered(), ...submitted(scene) });
+    const { u, v } = page.view.getCameraState().centre;
+    const framing = [(camera.top - camera.bottom) / camera.zoom, camera.zoom, u, v].map((n) => Number(n.toFixed(3))); // visible height, zoom, centre
+    page.events.push({ kind: 'draw', frame: page.frame, covered: page.covered(), framing, ...submitted(scene) });
   }
   // A microtask runs as soon as the first build pauses, exactly when a real page could deliver a click or a new stand.
   compile() { const n = ++page.compiles; if (page.onCompile) queueMicrotask(() => page?.onCompile(n)); }
