@@ -21,6 +21,19 @@ F starts off. It also works on look-only walks, which show competitors without o
 
 With T raised, walk with WASD, pan with arrows or drag, and zoom with the wheel. Click Full screen or use B, restore, rotate with G and press Esc. The first Esc lowers the tablet without pausing. Try both Inspector and Work Plan tabs. F10 returns directly. Esc on foot closes an inspection or list before the pause menu.
 
+## Bounded repair after independent review
+
+Reviewed build L97 at `bd002db7863b2cd8234872c5615024d215810777` received NEEDS CHANGES in review `45073074a5a2866fcee3984d55a2c7f1a33da27e`. The builder reproduced the stuck group on L97 at 720p. R1-99 stayed held at a 172.4° angle while inspecting R1-83. The original probe clicked after E, so the repair check acquires a fresh lock before each action.
+
+| Finding | Required result on the repaired player |
+| --- | --- |
+| F1 | Passing an unrelated trunk keeps the group. E or an empty-handed click on that trunk releases it. Facing the old crop behind the trunk cannot immediately restore the preview. Direct aim or selection can restore it. A ranked rival stays in the comparison. |
+| F2 | Approve locks the whole plan. Only Execute cuts. Check the marking footer beside the open Inspector and explanation. |
+| F3 | Compare the new Crop Tree’s rivals in the Lens, Inspector or list. Only earlier crowns qualify for removals in this walk. Refusal of R1-94 when listed only for new R1-90 is expected. The original probe’s informational acceptance check has the opposite expectation. A rival shared with an earlier crown remains eligible under that crown’s usual limits. |
+| F4 | A held group softens from 4.5 m to zero at 5.6 m. A facing preview fades by 5 m. The single ring mesh tags the white teaching cue separately so distance to a Crop Tree cannot dim it. Opt-in frame diagnostics record distance and opacity sent to the material. |
+
+The probe results for the repaired SHA belong in its `repair` directory under the same evidence root as the ordinary walks. The external builder probe uses independent focus actions, records the refusal and checks distance samples. No change to forestry calculations, saved woodland records, the 2D host or the independent review.
+
 ## Verification and reproduction
 
 Use Unity 6000.6.0f1 with URP 17.6.0 on the verification host. From this clean checkout the external evidence store is located as follows.
@@ -39,8 +52,9 @@ The SHA directory holds aggregate test and build reports, the scope and privacy 
 bash "$tools/run-gate" broad broad
 bash "$tools/run-gate" play play
 # Only for a fresh build, with an unused sequence during the authorised window
-bash "$tools/build" L97
+bash "$tools/build" L98
 for size in 1280x720 1920x1080; do
+    bash "$tools/repair-display" "$size" repair-recheck focus rules recover
     bash "$tools/display" "$size" recheck pocket replicate after-thinning follow-up gap gap-first closing free
 done
 bash "$tools/audit"
