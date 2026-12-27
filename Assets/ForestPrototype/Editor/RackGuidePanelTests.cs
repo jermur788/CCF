@@ -151,6 +151,13 @@ public sealed class RackGuidePanelTests
     }
 
     [Test]
+    public void DraftGuideDistinguishesApprovalFromExecution()
+    {
+        var hint = RackWalkHud.GuideHint(State(RackStep.FirstRival, new RackDisplay()));
+        Assert.That(hint, Does.Contain("Approve locks the plan").And.Contain("Only Execute cuts"));
+    }
+
+    [Test]
     public void RaisedTabletAlwaysShowsHowToLowerIt()
     {
         var display = new RackDisplay();

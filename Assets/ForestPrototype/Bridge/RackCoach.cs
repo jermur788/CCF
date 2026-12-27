@@ -232,7 +232,7 @@ internal static class RackCoach
             case RackStep.Competitors:
                 return ("Give it room to grow",
                     "Competitors are neighbouring trees whose crowns crowd your Crop Tree and take its light. " + RingWords +
-                    " Look up to see whose branches press into its crown, then mark one to remove. Nothing is cut until the plan is approved.");
+                    " Look up to see whose branches press into its crown, then mark one to remove. Approve locks the whole plan. Only Execute cuts trees.");
             case RackStep.Habitat:
                 return ("Keep a Habitat Tree",
                     "A Habitat Tree stays standing for wildlife. Look for an older tree with holes, cracks, dead branches or " +
@@ -273,10 +273,10 @@ internal static class RackCoach
                 if (ready)
                     return ("Check the half you marked",
                         MapWords + "The dashed gold outline is the half you have just marked. Click a tree inside it to check " +
-                        "its marks, or return whenever you like. Nothing is cut until you approve the plan.");
+                        "its marks, or return whenever you like. Approve locks the whole plan. Only Execute cuts trees.");
                 return ("Find the half still to mark",
                     MapWords + "The dashed gold outline is the second half. Click a tree inside it to check its status, " +
-                    "then plan where to walk. Nothing is cut until you approve the plan.");
+                    "then plan where to walk. Approve locks the whole plan. Only Execute cuts trees.");
             default:
                 return ("Return to the Woodland Map",
                     (half != null ? "Your marks in the second half of Rack 1 are in the draft, and the Woodland Map suggests no more Crop Trees here. " : "Your Crop Tree, its competitors and a Habitat Tree are marked. ") +

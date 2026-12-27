@@ -416,7 +416,7 @@ internal sealed class RackWalkHud : IRackHudView
         s.Raised ? LowerTablet :
             s.Free ? "Tab to resume looking" :
             s.Step is RackStep.Review ? "Draft only   ·   No trees cut" :
-            s.Marking ? "Draft only   ·   Nothing is cut until the plan is approved" : "Tab   Free cursor";
+            s.Marking ? "Draft · Approve locks the plan. Only Execute cuts." : "Tab   Free cursor";
 
     // The panel's feedback line. While the tablet is up the floating notice box is hidden behind
     // it, so a notice then (such as a tablet click outside the dashed outline) is written here, where
