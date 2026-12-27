@@ -68,7 +68,7 @@ check('P06 sequential release highlight: Crop Tree button, then the five-competi
   assert.match(main, /mark: \(\) => viaPane\('tree', treeReleaseControl\(\)\),/, 'the first release step (mark) uses it');
 });
 
-check('P07 paragraphs: runner.js splits note, Show me how, Why, intro and completion text on blank lines into <p> elements', () => {
+check('P07 paragraphs: runner.js splits note, guidance, Why, intro and completion text on blank lines into <p> elements', () => {
   const runner = src('tutorial/runner.js');
   assert.match(runner, /export function paragraphsOf\(text\) \{\n\s*return String\(text \|\| ''\)\.split\(\/\\n\\s\*\\n\/\)/);
   assert.match(runner, /\.\.\.paragraphs\(step\.note, \{ class: 'tutorial-step-note' \}\)/);
@@ -124,8 +124,8 @@ check('P11 tutorial card fonts are one step up (+.1rem body, +.12rem heading); n
     [/\.tutorial-dock \.tutorial-dock-title \{ color: var\(--s2-butter\); font-size: \.82rem;/, 'kicker .72 -> .82rem'],
     [/\.tutorial-dock \.tutorial-step-prompt \{[^}]*font-size: 1\.54rem; font-weight: 500; line-height: 1\.2; \}/, 'heading 1.42 -> 1.54rem'],
     [/\.tutorial-dock \.tutorial-step-note \{ color: var\(--muted\); font-size: \.96rem; line-height: 1\.5; \}/, 'note .86 -> .96rem'],
-    [/\.tutorial-dock \.tutorial-why > summary \{ min-height: 32px;[^}]*font-size: \.94rem;/, 'Show me how / Why .84 -> .94rem'],
-    [/\.tutorial-dock \.tutorial-step \.actions:not\(\.tutorial-step-actions\) button \{ min-height: 32px; font-size: \.96rem; \}/, 'card buttons .86 -> .96rem'],
+    [/\.tutorial-dock \.tutorial-why > summary \{ min-height: 32px;[^}]*font-size: \.94rem;/, 'Why .84 -> .94rem'],
+    [/\.tutorial-dock \.tutorial-step \.actions button \{ min-height: 32px; font-size: \.96rem; \}/, 'card buttons .86 -> .96rem'],
     [/\.tutorial-dock \.tutorial-why\[open\] > p \{[^}]*font-size: \.94rem; \}/, 'why text .84 -> .94rem'],
     [/\.tutorial-dock \.tutorial-how \{[^}]*font-size: \.94rem; \}/, 'how text .84 -> .94rem'],
     [/\.tutorial-dock \.tutorial-check-status \{[^}]*font-size: \.9rem; \}/, 'status line .8 -> .9rem'],

@@ -9,8 +9,7 @@ import { el, explainTrigger, fixed } from '../dom.js';
 import { topicById, topicForTutorialStep } from '../encyclopedia/discovery.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { createStarterWoodland } from '../dialogs/woodland.js';
-import { setLens } from '../modes/interactive.js';
-import { currentPlanProjection, isPlanOverlayOpen, showPane } from '../panels/work-plan.js';
+import { currentPlanProjection, isPlanOverlayOpen } from '../panels/work-plan.js';
 import { competitorTag } from '../panels/fell-draft.js';
 import { fieldIcon, fieldTagData, iconDescription } from '../map/map-key.js';
 import { STAND_INSPECTION_RING_LEGEND } from '../map/view25d/turntable.js';
@@ -20,8 +19,6 @@ let progress = null;
 const ui = {
   openingShown: false,
   spotlightHiddenFor: null, // step key whose spotlight Escape (or Show all controls) hid
-  how: null, // null starts expanded, before the first press runs the step’s action
-  howShowedSpotlightFor: null, // step key whose hidden spotlight that press showed again
   resetAsked: false,
   news: false,
   renderKey: null,
@@ -367,7 +364,6 @@ function restartFromStep(lesson, entry, owner, snapshot) {
   entry.completedStepIds = entry.completedStepIds.filter((id) => lesson.steps.findIndex((s) => s.id === id) < index);
   // Later steps' stored baselines need no clearing: every route into a step (activateStep) captures a fresh one.
   activateStep(lesson, entry, owner, snapshot);
-  ui.how = null;
   ui.spotlightHiddenFor = null;
   ui.renderKey = null;
 }
@@ -405,7 +401,6 @@ function startLesson(lessonId) {
   if (starting) {
     activateStep(lesson, entry, firstOpenStep(lesson, entry), state.view ? snapshotOf(state) : null);
   }
-  ui.how = null;
   ui.spotlightHiddenFor = null;
   ui.renderKey = null;
   persist();
@@ -437,7 +432,6 @@ function completeStep(lesson, entry, step, snapshot) {
   const next = lesson.steps.slice(index + 1).find((candidate) => !entry.completedStepIds.includes(candidate.id)) ||
     firstOpenStep(lesson, entry);
   activateStep(lesson, entry, next, snapshot);
-  ui.how = null;
   ui.spotlightHiddenFor = null;
   if (byId('side').getAttribute('data-pane') !== 'learn') ui.news = true;
 }
@@ -480,32 +474,6 @@ function onContinue(lessonId, stepId) {
   completeStep(lesson, entry, step, snapshotOf(state));
   ui.renderKey = null;
   persist();
-  queueRender();
-}
-
-// "Show me how": presentation only — reveal the how text, re-show the spotlight, switch lens or pane, scroll into view.
-// It never selects a tree, marks, adds, approves, executes or advances. The second press only folds the text away again: the
-// lens, pane and scroll position stay, and a spotlight the player had hidden with Esc, shown again by the first press, goes.
-function onShowMeHow(lesson, step) {
-  const key = stepKey(lesson, step);
-  ui.renderKey = null;
-  if (ui.how?.key === key && !ui.how.folded) {
-    ui.how = { key, folded: true };
-    if (ui.howShowedSpotlightFor === key) ui.spotlightHiddenFor = key;
-    ui.howShowedSpotlightFor = null;
-    queueRender();
-    return;
-  }
-  ui.how = { key, folded: false };
-  ui.howShowedSpotlightFor = ui.spotlightHiddenFor === key ? key : null;
-  ui.spotlightHiddenFor = null;
-  const show = step.showMe || {};
-  if (show.lens && show.lens !== state.lens) setLens(show.lens, false);
-  if (show.pane) showPane(show.pane);
-  if (show.focusId) {
-    const target = byId(show.focusId);
-    if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }
   queueRender();
 }
 
@@ -1138,7 +1106,6 @@ function renderStepCard(lesson, entry, step, snapshot) {
   } else {
     const index = lesson.steps.indexOf(step);
     step = stepCard(entry, step, snapshot.view);
-    const key = stepKey(lesson, step);
     parts.push(el('p', { class: 'small-note tutorial-progress', 'data-step-index': String(index + 1),
       'data-step-total': String(lesson.steps.length) }, CHROME.stepOf(index + 1, lesson.steps.length)));
     // cropRackOnly: the page (main.js tutorialCropRackOnly) refuses a new Crop Tree outside that rack while this step shows.
@@ -1195,38 +1162,27 @@ function renderStepCard(lesson, entry, step, snapshot) {
     }
     const howParts = paragraphs(step.how);
     const how = el('div', { id: 'tutorial-how', class: 'tutorial-how' }, ...howParts);
-    if (lesson.scenarioId === 'scenario-1') {
-      how.prepend(el('strong', null, CHROME.showMeHow));
-    } else {
-      const folded = ui.how?.key === key && ui.how.folded;
-      const howBtn = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-show-how', 'data-focus-key': 'tutorial-show-how',
-        'aria-expanded': String(!folded), 'aria-controls': 'tutorial-how' }, ui.how?.key === key && !folded ? 'Hide instructions' : CHROME.showMeHow);
-      howBtn.addEventListener('click', () => onShowMeHow(lesson, step));
-      card.append(el('p', { class: 'actions tutorial-step-actions' }, howBtn));
-      how.hidden = folded;
-    }
     card.append(how);
-    // Playtest fixes 20261207: a second, direct way into the Encyclopedia from inside "Show me how" (the crowding read on the
-    // competitor-marking step). Same deep link as the "Why does this matter?" button, so the reason is quoted once, on top of
-    // the topic page. It travels with the how text, so it is only shown when that text is.
     const howTopic = step.howTopic ? topicById(step.howTopic) : null;
     if (howTopic) {
       (howParts[howParts.length - 1] || how).append(' ', el('button', { type: 'button', class: 'link-button small-link tutorial-how-ency-link',
         'data-encyclopedia-topic': howTopic.id, 'data-encyclopedia-step': lesson.lessonId + '/' + step.id,
         'aria-controls': 'encyclopedia', 'data-focus-key': 'tutorial-how-ency-link' }, CHROME.encyclopediaLink(howTopic.title)));
     }
-    const why = el('details', { class: 'tutorial-why', 'data-focus-key': 'tutorial-why' }, el('summary', null, CHROME.whyMatters),
-      ...paragraphs(step.why));
-    if (step.explainId && EXPLANATIONS[step.explainId]) why.append(el('p', null, explainTrigger(step.explainId, CHROME.explainMore)));
-    // UI Redesign Slice 4: a deep link to the step's encyclopedia page; main.js opens it with this step's reason quoted on top.
-    const topicId = topicForTutorialStep(lesson.lessonId, step.id) || step.whyTopic;
-    const topic = topicId ? topicById(topicId) : null;
-    if (topic) {
-      why.append(el('p', { class: 'tutorial-why-more' }, el('button', { type: 'button', class: 'link-button small-link tutorial-ency-link',
-        'data-encyclopedia-topic': topic.id, 'data-encyclopedia-step': lesson.lessonId + '/' + step.id, 'aria-controls': 'encyclopedia',
-        'data-focus-key': 'tutorial-ency-link' }, CHROME.encyclopediaLink(topic.title))));
+    if (step.why) {
+      const why = el('details', { class: 'tutorial-why', 'data-focus-key': 'tutorial-why' }, el('summary', null, CHROME.whyMatters),
+        ...paragraphs(step.why));
+      if (step.explainId && EXPLANATIONS[step.explainId]) why.append(el('p', null, explainTrigger(step.explainId, CHROME.explainMore)));
+      // UI Redesign Slice 4: a deep link to the step's encyclopedia page; main.js opens it with this step's reason quoted on top.
+      const topicId = topicForTutorialStep(lesson.lessonId, step.id) || step.whyTopic;
+      const topic = topicId ? topicById(topicId) : null;
+      if (topic) {
+        why.append(el('p', { class: 'tutorial-why-more' }, el('button', { type: 'button', class: 'link-button small-link tutorial-ency-link',
+          'data-encyclopedia-topic': topic.id, 'data-encyclopedia-step': lesson.lessonId + '/' + step.id, 'aria-controls': 'encyclopedia',
+          'data-focus-key': 'tutorial-ency-link' }, CHROME.encyclopediaLink(topic.title))));
+      }
+      card.append(why);
     }
-    if (step.why) card.append(why);
     // TUTORIAL-POLISH-20261202 (Repair 1): the starter woodland is now created quietly as Step 1 (a read step) opens, so a
     // failed create must leave a retry right here; read steps used to offer only Continue.
     const needsStarter = Boolean(lesson.starter) && !ui.starterLoading && !CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter });
@@ -1354,7 +1310,6 @@ function renderMenu() {
     onConfirmReset: () => {
       progress = reset();
       ui.resetAsked = false;
-      ui.how = null;
       ui.spotlightHiddenFor = null;
       ui.news = false;
       ui.renderKey = null;
@@ -1452,16 +1407,8 @@ export function tutorialRack1Half() {
 // Plan step when Rack 2 has nothing left to fell, and Stage 2's first cards while there is no Crop Tree at all.
 function stepCard(entry, step, view) {
   if (!step) return step;
-  if (step.id === 'marks-above') {
-    const rack = view.areas.find(area => area.areaId === rackIdsOf(view)?.[0]);
-    const labels = ids => ids.slice(0, 4).map(treeLabel).join(', ') + (ids.length > 4 ? '…' : '');
-    if (rack) return { ...step, note: [
-      ['Crop', rack.cropTreeIds], ['Habitat', rack.habitatTreeIds],
-      ['Fell', [...view.pending, ...(view.approved?.orders || [])].filter(o => o.areaId === rack.areaId).map(o => o.treeId)],
-    ].filter(([, ids]) => ids.length).map(([name, ids]) => name + ' · ' + labels(ids)).join('\n\n') };
-  }
   if (step.exampleTree && !exampleTreeOf(step, view)) return { ...step, prompt: 'The example tree is unavailable.',
-    how: step.id === 'crop' ? 'Choose another promising stem in Rack 1 and press C.' : 'Protect another suitable tree in Rack 1 with H.' };
+    how: step.id === 'crop' ? 'Choose another promising tree in Rack 1 and press C.' : 'Protect another suitable tree in Rack 1 with H.' };
   if (step.id === 'thinning-execute') {
     const prune = state.batchPruneQuote;
     const available = prune?.key === rootKey() && prune.quote?.eligibleCount > 0 && !prune.quote.blockedCode && !view.approved;
@@ -1571,26 +1518,26 @@ function visible(node) {
 
 // Pruning and young-tree inspection have no competing page cue, so keep their original card ids.
 const PAGE_CUE_OVERRIDES = ['overlays', 'advance-more', 'release', 'follow-up', 'history', 'by-hand', 'edit-plan'];
-const OWN_CUES = ['prune', 'mode-tree', 'overhead', 'snapshot', 'walk'];
+const OWN_CUES = ['prune', 'mode-tree', 'overhead', 'walk'];
 function hasGuidedControl(step) {
-  return PAGE_CUE_OVERRIDES.includes(step?.spotlight) || OWN_CUES.includes(step?.spotlight);
-}
-
-function snapshotOpen() {
-  return !state.inspectorCollapsed && byId('side').getAttribute('data-pane') === 'history';
+  return Boolean(step?.guide && !step.spotlight) || PAGE_CUE_OVERRIDES.includes(step?.spotlight) || OWN_CUES.includes(step?.spotlight);
 }
 
 function guidedControl(step) {
   const spot = step.spotlight;
+  // Point to the next control without switching the player's lens or panel.
+  if (!spot && step.guide) {
+    const { lens, pane, focusId } = step.guide;
+    if (lens && lens !== state.lens) return document.querySelector('[data-lens-btn="' + lens + '"]');
+    if (pane && state.inspectorCollapsed) return byId('inspector-toggle');
+    if (pane && (byId('side').dataset.pane !== pane || !focusId)) return document.querySelector('[data-pane-button="' + pane + '"]');
+    return focusId ? byId(focusId) : null;
+  }
   if (spot === 'advance-more' || spot === 'mode-tree') return byId(spot);
   if (spot === 'history') return byId(byId('history-drawer').hidden ? 'history-open' : 'history-then-now');
   if (spot === 'overhead') {
     const overhead = byId('view25d-overhead');
     return visible(overhead) && overhead.getAttribute('aria-pressed') !== 'true' ? overhead : byId('tutorial-continue');
-  }
-  // While controls are simplified the page hides the Results tab, so a closed snapshot is reopened with Show me how.
-  if (spot === 'snapshot') {
-    return byId(snapshotOpen() ? 'year-heading' : 'tutorial-show-how');
   }
   if (spot === 'walk') return byId(!step.walkRack || state.areaId === rackIdsOf(state.view)?.[step.walkRack - 1] ? 'walk-rack' : 'woodland-minimap');
   const rack2Habitat = step.id === 'rack2-habitat';
@@ -1646,12 +1593,6 @@ function refreshGuidedControl() {
   const lesson = activeLesson();
   const entry = lesson && progress.lessons[lesson.lessonId];
   const step = stepCard(entry, currentStep(lesson, entry), state.view);
-  // Closing the snapshot re-arms the button without folding the instructions.
-  if (step?.spotlight === 'snapshot' && ui.how?.key === stepKey(lesson, step) && !ui.how.folded && !snapshotOpen()) {
-    ui.how = null;
-    ui.renderKey = null;
-    queueRender();
-  }
   if (hasGuidedControl(step) && ui.spotlightHiddenFor !== stepKey(lesson, step)) paintGuidedControl(step);
 }
 
@@ -1689,7 +1630,7 @@ function watchGuidedControls() {
 function applySpotlight(lesson, entry, step) {
   let halo = null;
   const key = stepKey(lesson, step);
-  const show = step?.spotlight && ui.spotlightHiddenFor !== key;
+  const show = (step?.spotlight || step?.guide) && ui.spotlightHiddenFor !== key;
   if (show && hasGuidedControl(step)) paintGuidedControl(step);
   else clearSpotlights();
   if (show && !hasGuidedControl(step)) {
@@ -2540,7 +2481,7 @@ export function tutorialAfterRender(st) {
   if (!step?.holdInspection || (sessionChanged && !snapshot.standInspection)) ui.inspectionVisit = null;
   updateReleaseExample(step, snapshot);
 
-  const key = JSON.stringify([progress, card?.prompt, card?.note, step?.time && hasDraftWork(st.view), readReady(step), card?.how, state.areaId, hooks.walkUnavailable?.(step?.visit), step?.iconKey ? selectedId() : null, ui.inspectionVisit, ui.exampleRead?.example, ui.how, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
+  const key = JSON.stringify([progress, card?.prompt, card?.note, step?.time && hasDraftWork(st.view), readReady(step), card?.how, state.areaId, hooks.walkUnavailable?.(step?.visit), step?.iconKey ? selectedId() : null, ui.inspectionVisit, ui.exampleRead?.example, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
     step?.progress?.kind === 'planExecution' ? snapshot.planProjection : null, st.view.woodlandSummary, st.recipe, st.economyEnabled, Boolean(st.economy && st.economy.activeQuote), st.competition && st.competition.report ? st.competition.report.targetTreeId : null]);
   if (key !== ui.renderKey) {
     ui.renderKey = key;

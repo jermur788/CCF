@@ -59,7 +59,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
       const ready = await page.evaluate(() => {
         const btn = document.querySelector('#tutorial-continue, #tutorial-half-done');
         const b = btn?.getBoundingClientRect();
-        return !document.querySelector('#tutorial-how').hidden && !document.querySelector('.tutorial-why').open &&
+        return !document.querySelector('#tutorial-how').hidden && !document.querySelector('.tutorial-why')?.open && !document.querySelector('#tutorial-show-how') &&
           (!btn || btn.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)));
       });
       check(ready, id + ': instructions open, Why folded, main action in view');
@@ -397,13 +397,13 @@ await withFreshServer(async ({ url, baseUrl }) => {
     if ((await page.locator(button).getAttribute('aria-pressed')) !== String(on)) await click(button);
     await click('#overlays-close');
   };
-  // The finish button is the last thing on the card, under the shortcuts, hints and Show me how, and can be clicked there.
+  // The finish button is the last thing on the card, under the shortcuts, hints and instructions, and can be clicked there.
   async function finishAtBottom(id) {
     const place = await page.evaluate(() => {
       const done = document.querySelector('#tutorial-half-done');
       const step = document.querySelector('#learn-step .tutorial-step');
-      const after = ['.tutorial-rhythm', '.tutorial-stem-icons', '#tutorial-show-how', '#tutorial-how', '.tutorial-why'].map((s) => step.querySelector(s)).filter(Boolean);
-      return { last: step.lastElementChild.contains(done), below: after.length >= 2 && after.every((n) => n.compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING) };
+      const after = ['.tutorial-rhythm', '.tutorial-stem-icons', '#tutorial-how', '.tutorial-why'].map((s) => step.querySelector(s)).filter(Boolean);
+      return { last: step.lastElementChild.contains(done), below: step.querySelector('#tutorial-how') != null && after.every((n) => n.compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING) };
     });
     check(place.last && place.below, id + ': the finish button is at the bottom of the card, below shortcuts and hints', place);
     check(await onScreen(page, '#tutorial-half-done', { inside: '#learn-step', timeout: 3000 }), id + ': the finish button can be seen and clicked without hunting for it at ' + width + 'x' + height);
@@ -906,7 +906,8 @@ await withFreshServer(async ({ url, baseUrl }) => {
       await press('#crop-button');
     }
     await step('marks-above');
-    check(/R1-99/.test(await card()) && /R1-122/.test(await card()) && !await page.locator('#tutorial-show-how, .mark-check-pin').count(), 'actual return overview without a duplicate welcome or check');
+    check(/gold rings.*green rings.*amber rings.*Click any marked tree/s.test(await card()) && !/R1-\d+|Show me how/.test(await card()) &&
+      !await page.locator('#tutorial-show-how, .mark-check-pin').count(), 'ring guide without an ID list, toggle or duplicate check');
     await shot('marks-above');
     await next();
     await step('rack1-framework');

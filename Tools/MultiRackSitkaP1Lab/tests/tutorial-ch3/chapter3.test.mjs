@@ -188,12 +188,12 @@ assert.equal(step('propose-release').title, 'Balancing Timber Income & Contracto
 assert.equal(step('review-quote').title, 'Checking Income, Costs & Basal Area');
 assert.equal(step('execute-plan').title, 'Financial Settlement & Stand Response');
 assert.equal(step('advance-and-review').title, 'Reading the Results in History');
-assert.deepEqual(step('stand-economics').showMe, { pane: 'plan' });
-assert.deepEqual(step('execute-plan').showMe, { pane: 'plan' });
+assert.deepEqual(step('stand-economics').guide, { pane: 'plan' });
+assert.deepEqual(step('execute-plan').guide, { pane: 'plan' });
 assert.equal(step('execute-plan').explainId, 'work-plan-gate');
-assert.deepEqual(step('advance-and-review').showMe, { focusId: 'advance' });
-assert.deepEqual(step('habitat-and-deadwood').showMe, { lens: 'habitat' });
-ok('step headlines and Show me how targets');
+assert.deepEqual(step('advance-and-review').guide, { focusId: 'advance' });
+assert.deepEqual(step('habitat-and-deadwood').guide, { lens: 'habitat' });
+ok('step headlines and control highlights');
 
 // ---- 4. engine checks ------------------------------------------------------------------------------------------------
 

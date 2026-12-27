@@ -53,7 +53,7 @@ assert.deepEqual(OPENING_CHOICES.map((c) => c.key), ['guided', 'controls', 'none
 ok('one Money-off, storms-off, 2-rack Sitka starter; lens limits per stage; the opening choices are unchanged');
 
 // Lesson card shape (the shape every existing card and the copy editor already use). All player strings live in the data.
-const STEP_FIELDS = ['prompt', 'how', 'why'];
+const STEP_FIELDS = ['prompt', 'how'];
 for (const lesson of LESSONS) {
   assert.equal(lesson.schemaVersion, 1, lesson.lessonId);
   assert.ok(['available', 'parked', 'outline'].includes(lesson.availability), lesson.lessonId + ' availability');
@@ -61,6 +61,7 @@ for (const lesson of LESSONS) {
   assert.ok(Array.isArray(lesson.steps));
   assert.equal(new Set(lesson.steps.map((s) => s.id)).size, lesson.steps.length, lesson.lessonId + ' step ids are unique');
   for (const step of lesson.steps) {
+    if (step.why != null) assert.ok(typeof step.why === 'string' && step.why.trim(), step.id + ' has a non-empty reason');
     for (const field of STEP_FIELDS) assert.ok(typeof step[field] === 'string' && step[field].trim(), lesson.lessonId + '/' + step.id + ' ' + field);
     assert.ok(['read', 'action'].includes(step.kind), lesson.lessonId + '/' + step.id + ' kind');
     if (step.kind === 'action') assert.ok(step.check, lesson.lessonId + '/' + step.id + ' action has a check');

@@ -181,7 +181,8 @@ test('2: with the desktop app, the second half offers its finish button only aft
     hooks.walkFinished({ rackIndex: 0, state: 'cancelled' }, 'replicate');
     page.render();
     assert.equal(page.button('tutorial-half-done'), undefined);
-    assert.match(page.text(), /Walk This Rack in 3D/);
+    assert.match(page.text(), /second half in 3D.*Extend Treatment/);
+    assert.doesNotMatch(page.text(), /WASD|Field Tablet|Walk This Rack in 3D/);
     open(page);
     page.render();
     assert.equal(page.step(), 'walk-mark');

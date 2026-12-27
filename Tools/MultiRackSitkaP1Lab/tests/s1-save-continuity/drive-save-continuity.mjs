@@ -406,7 +406,8 @@ export async function run(output, width = 1280, height = 720) {
       if (i === 0) await step('solo-two');
       if (i === 1) {
         await step('marks-above');
-        check(/R1-99/.test(await page.locator('#learn-step').innerText()), 'real return marks on map');
+        check(/Double gold rings.*double green rings/s.test(await page.locator('#learn-step').innerText()) &&
+          (await draftOf()).racks[0].crop.includes('MA-A-0099'), 'the return explains rings and retains the actual Crop Tree');
         await click('#tutorial-continue');
       }
     }
@@ -460,6 +461,8 @@ export async function run(output, width = 1280, height = 720) {
     const afterWalk = await draftOf();
     same([afterWalk.racks[0].crop.length, afterWalk.pending.length], [8, 8], 'walk added 4 Crop Trees and 4 rivals to the draft');
     await click('#tutorial-half-done');
+    await step('rack-overview');
+    await click('#tutorial-continue');
     await step('rack2-habitat');
     // The card lets the player choose any tree: go to Rack 2 with E, as it says, and take R2-13 from the Tree Table.
     await page.keyboard.press('e');
@@ -483,7 +486,7 @@ export async function run(output, width = 1280, height = 720) {
     same(savedProgress.activeStepId, 'thinning-execute', 'launcher preferences hold the active Scenario 1 step');
     const savedCompleted = [...savedProgress.completedStepIds];
     for (const id of ['crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above', 'rack1-framework', 'walk-mark',
-      'look-around', 'rack2-habitat', 'rack2-thinning'])
+      'look-around', 'rack-overview', 'rack2-habitat', 'rack2-thinning'])
       check(savedCompleted.includes(id), 'completed before saving: ' + id);
     const slotsAfterSaves = await slotHashes(data);
     check(Object.keys(slotsAfterSaves).filter(k => /s1-/.test(k)).length >= 3, 'three slot files on disk');

@@ -151,7 +151,6 @@ export const CHROME = Object.freeze({
   aboutLesson: 'About this lesson',
   stepOf: (n, total) => 'Step ' + n + ' of ' + total,
   lessonComplete: 'Lesson complete. Well done.',
-  showMeHow: 'Show me how',
   whyMatters: 'Why does this matter?',
   // Scenario 1 walk step (runner.js, before the 3D walk): a short recap of the first half of Rack 1 from engine counts.
   firstHalfRecap: ({ crop, rivals, habitat }) => 'Your first half of Rack 1 · ' + crop + (crop === 1 ? ' Crop Tree' : ' Crop Trees') + ' · ' +

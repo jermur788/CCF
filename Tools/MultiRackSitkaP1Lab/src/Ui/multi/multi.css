@@ -1724,10 +1724,9 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   width: .8rem; height: .8rem; flex: none; border: 2px solid var(--tutorial-ring-colour); border-radius: 50%;
 }
 .tutorial-dock .tutorial-ring-swatch[data-dashed] { border-style: dashed; }
-.tutorial-dock .tutorial-step-actions { display: inline-flex; margin: .3rem .4rem .15rem 0; }
-.tutorial-dock .tutorial-step-actions button, .tutorial-dock .tutorial-why > summary { min-height: 32px; padding: .3rem .9rem; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text); font-size: .94rem; font-weight: 600; text-decoration: none; }
-/* The card's main buttons (Continue, the starter retry, Stage complete): .86 -> .96rem. Show me how keeps its own size below. */
-.tutorial-dock .tutorial-step .actions:not(.tutorial-step-actions) button { min-height: 32px; font-size: .96rem; }
+.tutorial-dock .tutorial-why > summary { min-height: 32px; padding: .3rem .9rem; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text); font-size: .94rem; font-weight: 600; text-decoration: none; }
+/* The card's main buttons (Continue, the starter retry, Stage complete): .86 -> .96rem. */
+.tutorial-dock .tutorial-step .actions button { min-height: 32px; font-size: .96rem; }
 .tutorial-dock .tutorial-why { display: inline-block; margin: .3rem 0 .15rem; vertical-align: top; }
 .tutorial-dock .tutorial-why > summary { display: inline-flex; align-items: center; list-style: none; cursor: pointer; }
 .tutorial-dock .tutorial-why > summary::-webkit-details-marker { display: none; }
@@ -2884,7 +2883,7 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 @media (max-width: 1440px), (max-height: 780px) {
   /* Playtest fixes 2026-12-17: the card may run down to one gap above the lens bar (the same cap as on large screens), so
      a long step at 1280 x 720 or 125-150% scaling scrolls less. The lens bar and the map controls stay below it. */
-  .tutorial-dock .tutorial-step-actions button, .tutorial-dock .tutorial-why > summary {
+  .tutorial-dock .tutorial-why > summary {
     padding-inline: .5rem; font-size: .83rem;
   }
   .tutorial-dock .tutorial-check-status { font-size: .8rem; }
@@ -2910,10 +2909,9 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   .tutorial-dock .tutorial-step-prompt { margin: .1rem 0 .2rem; line-height: 1.15; }
   .tutorial-dock .tutorial-step-note { line-height: 1.35; }
   .tutorial-dock .tutorial-step-note + .tutorial-step-note { margin-top: .2rem; }
-  .tutorial-dock .tutorial-step-actions { margin-block: .15rem .1rem; }
   .tutorial-dock .tutorial-why { margin-block: .15rem .1rem; }
-  .tutorial-dock .tutorial-step-actions button, .tutorial-dock .tutorial-why > summary { min-height: 28px; padding-block: .15rem; }
-  .tutorial-dock .tutorial-step .actions:not(.tutorial-step-actions) button { min-height: 30px; }
+  .tutorial-dock .tutorial-why > summary { min-height: 28px; padding-block: .15rem; }
+  .tutorial-dock .tutorial-step .actions button { min-height: 30px; }
 }
 
 [data-progress-key="rack-half"] { font-size: .82rem; text-wrap: balance; }

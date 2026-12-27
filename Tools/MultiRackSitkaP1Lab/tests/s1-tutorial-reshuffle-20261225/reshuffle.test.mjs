@@ -124,16 +124,24 @@ test('saved progress: a finished Stage 1 stays finished', async () => {
   assert.equal(page.entry().completedStepIds.includes('check-marks'), false);
 });
 
-for (const id of ['look-around', 'crop', 'rack1-framework', 'walk-mark', 'rack2-walk']) {
+for (const id of ['look-around', 'crop', 'marks-above', 'rack1-framework', 'walk-mark', 'rack-overview', 'rack2-walk']) {
   test(id + ' has plain inline instructions with only Why folded', async () => {
     const page = await start(passed(id), id);
     assert.equal(page.button('tutorial-show-how'), undefined);
     const card = document.getElementById('learn-step');
     const details = findAll(card, node => node.tagName === 'DETAILS');
-    assert.equal(details.length, 1);
-    assert.equal(details[0].open, false);
-    assert.match(textOf(details[0]), /Why does this matter/);
-    assert.match(page.text(), /Show me how/);
+    const hasWhy = ['look-around', 'crop', 'rack1-framework'].includes(id);
+    assert.equal(details.length, hasWhy ? 1 : 0);
+    if (hasWhy) {
+      assert.equal(details[0].open, false);
+      assert.match(textOf(details[0]), /Why does this matter/);
+    }
+    assert.doesNotMatch(page.text(), /Show me how|Hide instructions/);
+    assert.ok(textOf(page.button('tutorial-how')).trim());
+    if (id === 'marks-above') {
+      assert.doesNotMatch(page.text(), /R1-\d+/);
+      assert.match(page.text(), /Double gold rings.*double green rings.*Dashed amber rings.*Click any marked tree/);
+    }
   });
 }
 

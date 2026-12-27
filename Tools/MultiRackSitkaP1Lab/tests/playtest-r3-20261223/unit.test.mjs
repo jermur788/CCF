@@ -120,10 +120,11 @@ function rackView({ crop = [], habitat = [], rivals = [], sessionId = 's1' } = {
 test('the overview of current marks replaces the separate check and review prompts', () => {
   const ids = LESSON.steps.map(step => step.id);
   assert.deepEqual(ids.slice(ids.indexOf('marks-above'), ids.indexOf('rack2-thinning') + 1),
-    ['marks-above', 'rack1-framework', 'walk-mark', 'rack2-habitat', 'rack2-thinning']);
+    ['marks-above', 'rack1-framework', 'walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning']);
   assert.doesNotMatch(JSON.stringify(LESSON), /check-marks|\bpins\b|draft-review|receipt/i);
   const walk = LESSON.steps.find(step => step.id === 'walk-mark');
-  assert.match(walk.how, /Field Tablet.*Field Lens/);
+  assert.match(walk.how, /second half in 3D.*Extend Treatment.*Rack 2/);
+  assert.doesNotMatch(walk.how, /Field Tablet|Field Lens|WASD/);
   assert.match(walk.overhead.how, /Show Crop Candidates/);
   assert.match(walk.afterWalk.prompt, /second half/);
   assert.match(LESSON.steps.find(step => step.id === 'mark').why, /You decide/);
@@ -140,7 +141,7 @@ test('older stored progress migrates without jumping back or sticking', () => {
   const before = (id) => LESSON.steps.slice(0, LESSON.steps.findIndex(step => step.id === id)).map(step => step.id).filter(s => s !== 'overhead-scan');
   const onReview = entry('draft-review', [...before('walk-mark'), 'walk-mark']);
   migrateLessonEntry(LESSON, onReview);
-  assert.equal(onReview.activeStepId, 'rack2-habitat');
+  assert.equal(onReview.activeStepId, 'rack-overview');
   // On Extend Treatment already.
   const onExtend = entry('rack2-thinning', before('rack2-thinning'));
   migrateLessonEntry(LESSON, onExtend);
