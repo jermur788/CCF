@@ -8,11 +8,12 @@ internal sealed class RackWalkHud : IRackHudView
 {
     public event Action<RackCommand> Command;
     readonly VisualElement layer, top, bottom, notes, selectors, reticle;
-    readonly Label rack, objective, draft, species, identity, detail, notice, cursorHint, previewHint, sprayHint, escapeHint;
+    readonly Label rack, draft, species, identity, detail, notice, cursorHint, previewHint, sprayHint, escapeHint;
     readonly VisualElement previewKeys;
     readonly VisualElement guide, guideBody, guideArt, artCaptions, ringKey;
     RackDiagram? drawnDiagram;
-    readonly Label guideHeading, guideTitle, guideCopy, guideHow, guideFeedback, guideHint, captionLeft, captionRight;
+    readonly Label guideHeading, guideTitle, guideFeedback, captionLeft, captionRight;
+    readonly VisualElement objective, guideCopy, guideHow, guideWords, guideHint;
     readonly Button whyButton;
     readonly Label whyText;
     readonly Button cropLens, habitatLens;
@@ -37,7 +38,7 @@ internal sealed class RackWalkHud : IRackHudView
     readonly Button size;
     readonly Image fullMap;
     RackTablet tablet;
-    Label tabletHint;
+    readonly VisualElement tabletHelp, tabletHints, rotate;
     internal const string LowerTablet = "T / Esc   Lower";
     RackCanister canister;
     RackHudState state;
@@ -64,11 +65,40 @@ internal sealed class RackWalkHud : IRackHudView
 
     Button Action(VisualElement parent, string text, RackCommand command, string style)
     {
-        var button = new Button(() => Command?.Invoke(command)) { text = text, focusable = false };
+        var button = new Button(() => Command?.Invoke(command)) { focusable = false };
+        if (text.Contains("[")) Prompt(button, text);
+        else button.text = text;
         button.AddToClassList("field-button");
         button.AddToClassList(style);
         parent.Add(button);
         return button;
+    }
+
+    // Keep a key and its caption distinct, including on the tablet's second panel.
+    // Only the guide wraps within a sentence. Reuse its labels until the advice changes.
+    static readonly System.Text.RegularExpressions.Regex Badges = new(@"(\[[a-zA-Z0-9]+\])");
+    internal static void Prompt(VisualElement row, string words, bool wrap = false)
+    {
+        words ??= "";
+        if (row.userData is string last && last == words) return;
+        row.userData = words;
+        row.Clear();
+        row.AddToClassList("prompt");
+        row.EnableInClassList("prompt-wrap", wrap);
+        foreach (var part in Badges.Split(words))
+        {
+            if (string.IsNullOrWhiteSpace(part)) continue;
+            if (part.StartsWith("[") && part.EndsWith("]"))
+                Text(row, part.Substring(1, part.Length - 2), "keycap").pickingMode = PickingMode.Ignore;
+            else if (!wrap)
+                Text(row, part.Trim(), "prompt-text").pickingMode = PickingMode.Ignore;
+            else
+                foreach (string word in part.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var label = Text(row, word, "prompt-text");
+                    if (word is "," or "." or "?") label.AddToClassList("punctuation");
+                }
+        }
     }
 
     static void Visible(VisualElement element, bool show) =>
@@ -98,7 +128,7 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(pin, false);
         top = Box(layer, "field-row", "field-band", "field-top");
         rack = Text(top, "", "title", "field-name");
-        objective = Text(top, "", "field-objective");
+        objective = Box(top, "field-objective");
         draft = Text(top, "", "field-draft");
 
         bottom = Box(layer, "field-row", "field-band", "field-bottom");
@@ -174,12 +204,14 @@ internal sealed class RackWalkHud : IRackHudView
                 Mathf.Min(swatch.contentRect.width, swatch.contentRect.height) * .32f, colour);
         }
         Text(ringKey, RackCoach.RingKeyWeak, "guide-caption");
-        guideCopy = Text(guideBody, "", "field-copy", "guide-copy");
-        guideHow = Text(guideBody, "", "guide-how");
+        guideCopy = Box(guideBody, "field-copy", "guide-copy");
+        guideHow = Box(guideBody, "guide-how");
+        Text(guideHow, "Show me how", "prompt-title");
+        guideWords = Box(guideHow, "guide-words");
         guideFeedback = Text(guideBody, "", "guide-feedback");
-        whyButton = Action(guideBody, Why, RackCommand.ToggleGuide, "field-fold");
+        whyButton = Action(guideBody, "", RackCommand.ToggleGuide, "field-fold");
         whyText = Text(guideBody, "", "guide-why");
-        guideHint = Text(guideBody, "", "guide-hint");
+        guideHint = Box(guideBody, "guide-hint");
         card = Box(layer, "field-card");
         card.name = "competitor-card";
         Text(card, "RANKED COMPETITORS", "field-gold");
@@ -204,7 +236,16 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(fullMap, false);
         tabletBar = Box(layer, "field-row", "tablet-bar");
         size = Action(tabletBar, "", RackCommand.ToggleSize, "tablet-size");
-        tabletHint = Text(tabletBar, "", "tablet-hint");
+        tabletHelp = Box(tabletBar, "field-row", "tablet-help");
+        Text(tabletHelp, "Click a tree to inspect it and set a pin. Drag to pan. Scroll to zoom.", "tablet-hint");
+        tabletHints = Box(tabletBar, "field-row");
+        foreach (string hint in new[] { "Click to pin", "Drag to pan", "Scroll to zoom" })
+            Text(tabletHints, hint, "tablet-hint");
+        Prompt(Box(tabletBar, "tablet-hint"), "[WASD] Walk");
+        rotate = Box(tabletBar, "tablet-hint");
+        Prompt(rotate, "[G] Rotate");
+        Prompt(Box(tabletBar, "tablet-hint"), "[T] / [Esc] Lower");
+        Prompt(Box(tabletBar, "tablet-hint"), "[F10] Return to map");
         dismissHelp = Action(tabletBar, "[Enter]  Got it", RackCommand.DismissTabletHelp, "tablet-dismiss");
         clearWaypoint = Action(tabletBar, "[Del]  Clear pin", RackCommand.ClearWaypoint, "clear-pin");
         Visible(tabletBar, false);
@@ -269,11 +310,10 @@ internal sealed class RackWalkHud : IRackHudView
             fullMap.image = s.Expanded ? tablet.ScreenImage : null;
             Visible(clearWaypoint, s.Waypoint.Id != null);
             Visible(dismissHelp, s.TabletHelp);
-            tabletHint.text = s.TabletHelp
-                ? "Click a tree to inspect it and set a pin. Drag to pan. Scroll to zoom.\n[WASD] Walk    [G] Rotate    [T] Lower    [F10] Return to Woodland Map"
-                : "[T] / [Esc] Lower    [WASD] Walk    Wheel Zoom    Drag Pan    Click to pin" +
-                    (s.Expanded ? "" : "    [G] Rotate") + "    [F10] Return to map";
-            size.text = s.Expanded ? "[B]   Restore" : "[B]   Full screen";
+            Visible(tabletHelp, s.TabletHelp);
+            Visible(tabletHints, !s.TabletHelp);
+            Visible(rotate, !s.Expanded);
+            Prompt(size, s.Expanded ? "[B] Restore" : "[B] Full screen");
         }
         else if (state.Raised) tablet?.Hide();
         if (state.Spray != s.Spray || state.InReach != s.InReach) reticle.MarkDirtyRepaint();
@@ -303,9 +343,9 @@ internal sealed class RackWalkHud : IRackHudView
             (s.PreviewKey == null ? "" : s.PreviewKey + "    ") +
             rivals + "    [E] Inspect    [T] Tablet    [Tab] Cursor    [R] HUD    [Esc] Close / pause    [F10] Return to map";
         rack.text = $"Rack {s.Occupied + 1}";
-        objective.text = s.Previewing ? "Canopy gap preview   ·   [Q] Restore trees   ·   No growth or light forecast" :
+        Prompt(objective, s.Previewing ? "Canopy gap preview   ·   [Q] Restore trees   ·   No growth or light forecast" :
             s.Raised ? "Field Tablet   ·   Read only" :
-            ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready);
+            ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready));
         Competitors(s);
         draft.text = s.Marking ? $"DRAFT WORK PLAN     Crop {s.Draft.Crop}    Habitat {s.Draft.Habitat}    Fell {s.Draft.Fell}" :
             s.ReadOnlyReason ?? "[E]   Inspect   ·   [T]   Tablet";
@@ -453,18 +493,18 @@ internal sealed class RackWalkHud : IRackHudView
         captionRight.text = right;
         Visible(ringKey, g.Diagram == RackDiagram.Competitors);
         guideTitle.text = g.Title ?? "";
-        guideCopy.text = g.Copy ?? "";
-        guideHow.text = "Show me how\n" + KeyNames(g.How);
+        Prompt(guideCopy, g.Copy, true);
+        Prompt(guideWords, KeyNames(g.How), true);
         Visible(guideHow, !string.IsNullOrEmpty(g.How));
         string feedback = Feedback(s);
         guideFeedback.text = feedback ?? "";
         Visible(guideFeedback, feedback != null);
         bool hasWhy = !string.IsNullOrEmpty(g.Why);
         Visible(whyButton, hasWhy);
-        whyButton.text = "[M]   " + Why + (s.WhyOpen ? "   −" : "   +");
+        Prompt(whyButton, "[M] " + Why + (s.WhyOpen ? "   −" : "   +"));
         whyText.text = g.Why ?? "";
         Visible(whyText, hasWhy && s.WhyOpen);
-        guideHint.text = KeyNames(GuideHint(s));
+        Prompt(guideHint, KeyNames(GuideHint(s)), true);
     }
 
     internal static string GuideHint(in RackHudState s) =>
@@ -605,7 +645,8 @@ internal sealed class RackWalkHud : IRackHudView
         {
             var parts = paint.Split(new[] { "   ·   " }, StringSplitOptions.None);
             for (int i = 0; i < parts.Length; i++)
-                Text(actions, KeyNames(parts[i].Replace("  ", " · ")), "inspection-paint", i == 0 ? "inspection-paint-first" : "inspection-paint-more");
+                Prompt(Box(actions, "inspection-paint", i == 0 ? "inspection-paint-first" : "inspection-paint-more"),
+                    KeyNames(parts[i].Replace("  ", " · ")));
         }
         Action(actions, "[E] Close", RackCommand.CloseInspect, "inspection-close");
     }

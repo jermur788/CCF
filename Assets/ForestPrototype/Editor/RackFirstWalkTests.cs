@@ -440,7 +440,8 @@ public sealed class RackFirstWalkTests
         Assert.That(badges.All(b => b.style.display.value == DisplayStyle.None), Is.True);
         Assert.That(Drawn(null, RackPage.Hidden, null), Does.Contain("FIRST THINNING"));
         // The Inspector shows its keys as pills, one per action, as the 2D panel does.
-        string[] Pills() => root.Query<Label>(className: "inspection-paint").ToList().Select(l => l.text).ToArray();
+        string[] Pills() => root.Query(className: "inspection-paint").ToList()
+            .Select(p => string.Join(" ", p.Query<Label>().ToList().Select(l => l.ClassListContains("keycap") ? $"[{l.text}]" : l.text))).ToArray();
         Assert.That(Drawn(RackLens.Off, RackPage.Inspect, "CropTree", "Why"), Does.Contain("Why"));
         Assert.That(Pills(), Is.EqualTo(new[] { "Blue can in hand", "Left-click · Spray" }));
         Drawn(RackLens.Off, RackPage.Inspect, null);
@@ -451,7 +452,9 @@ public sealed class RackFirstWalkTests
         Assert.That(Pills(), Is.EqualTo(new[] { "Orange can in hand", "Left-click · Spray" }), "any other tree is the player's choice");
         Drawn(null, RackPage.Inspect, "PendingFell", "Why", "Crop Tree", RackStep.FirstRival);
         Assert.That(Pills(), Is.EqualTo(new[] { "Left-click · Its competitors", "Right-click · Clear" }), "a click on a Crop Tree opens its list");
-        Assert.That(root.Query<Button>(className: "inspection-close").ToList().Select(b => b.text), Is.EqualTo(new[] { "[E] Close" }));
+        var close = root.Query<Button>(className: "inspection-close").ToList().Single();
+        Assert.That(close.Q<Label>(className: "keycap").text, Is.EqualTo("E"));
+        Assert.That(close.Q<Label>(className: "prompt-text").text, Is.EqualTo("Close"));
     }
 
     // A planted walk, from the bridge to the rings on the floor. The stand-in for the engine withdraws

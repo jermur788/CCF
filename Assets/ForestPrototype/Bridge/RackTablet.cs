@@ -173,7 +173,7 @@ internal sealed class RackTablet
         inspectTab = Text(header, "Inspect", "tablet-tab");
         planTab = Text(header, "Work Plan", "tablet-tab");
         Row(header, "tablet-gap");
-        Text(header, "[T] / [Esc] Lower", "tablet-lower");
+        RackWalkHud.Prompt(Row(header, "tablet-lower"), "[T] / [Esc] Lower");
         content = Row(root, "tablet-content");
         var map = Row(content, "tablet-map");
         plot = Row(map, "tablet-plot");

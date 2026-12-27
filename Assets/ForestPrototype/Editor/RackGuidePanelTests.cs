@@ -94,10 +94,13 @@ public sealed class RackGuidePanelTests
                 var guide = root.Q("walk-guide");
                 Assert.That(Shown(guide), Is.True);
                 Assert.That(guide.Q<Label>(className: "guide-title").text, Is.EqualTo(expected.Title));
-                var how = guide.Q<Label>(className: "guide-how");
+                var how = guide.Q(className: "guide-how");
                 Assert.That(Shown(how), Is.True);
-                Assert.That(how.text, Is.EqualTo("Show me how\n" + RackWalkHud.KeyNames(expected.How)));
-                Assert.That(guide.Query<Button>().ToList().Single().text, Does.Contain(RackWalkHud.Why));
+                var words = string.Concat(how.Query<Label>().ToList().Select(l => l.ClassListContains("keycap") ? $"[{l.text}]" : l.text));
+                Assert.That(words.Replace(" ", ""), Is.EqualTo("Showmehow" + RackWalkHud.KeyNames(expected.How).Replace(" ", "")));
+                var why = guide.Query<Button>().ToList().Single();
+                Assert.That(why.Q<Label>(className: "keycap").text, Is.EqualTo("M"));
+                Assert.That(why.Q<Label>(className: "prompt-text").text, Does.Contain(RackWalkHud.Why));
                 Assert.That(Shown(guide.Q(className: "guide-why")), Is.EqualTo(open));
                 Assert.That(guide.Q<Label>(className: "guide-why").text, Is.EqualTo(expected.Why));
             }
