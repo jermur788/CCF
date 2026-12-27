@@ -399,13 +399,13 @@ internal sealed class RackWalkHud : IRackHudView
         if (!shown) return;
         guide.EnableInClassList("guide-raised", s.Raised);
         var g = s.Guide;
-        guideHeading.text = s.Step switch {
+        guideHeading.text = $"RACK {s.Occupied + 1}   ·   " + (s.Step switch {
             RackStep.AfterThinning => "AFTER THINNING",
             RackStep.FollowUp => "FOLLOW-UP THINNING",
             RackStep.Gap or RackStep.Shade => "REGENERATION",
             RackStep.Closing => "WOODLAND REVIEW",
             _ => s.Replicate ? "SECOND HALF" : "FIRST THINNING"
-        };
+        });
         if (drawnDiagram != g.Diagram || guideArt.contentRect.width <= 0) guideArt.MarkDirtyRepaint();
         drawnDiagram = g.Diagram;
         bool art = g.Diagram != RackDiagram.None && !s.Raised && !s.WhyOpen;
@@ -431,6 +431,7 @@ internal sealed class RackWalkHud : IRackHudView
     }
 
     internal static string GuideHint(in RackHudState s) =>
+        s.Step is RackStep.AfterThinning or RackStep.FollowUp ? (s.Raised ? LowerTablet + "  ·  " : "") + "[F10]  Return to Woodland Map" :
         s.Raised ? LowerTablet :
             s.Free ? "Tab to resume looking" :
             s.Step is RackStep.Review ? "Draft only   ·   No trees cut" :

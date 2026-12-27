@@ -507,8 +507,8 @@ internal sealed class RackSession : IDisposable
     {
         "s1-pocket" when rack == 0 && year == 0 && !observe && !replicate => RackVisit.First,
         "s1-replicate" when rack == 0 && year == 0 && !observe && !pocket => RackVisit.SecondHalf,
-        "s1-after-thinning" when rack == 1 && year == 0 && observe => RackVisit.AfterThinning,
-        "s1-follow-up" when rack == 0 && year == 4 && !observe => RackVisit.FollowUp,
+        "s1-after-thinning" when (rack == 1 && year == 0 || year == 4) && observe => RackVisit.AfterThinning,
+        "s1-follow-up" when year == 4 => RackVisit.FollowUp,
         "s1-gap" when year >= 8 && observe => RackVisit.Gap,
         "s1-closing" when observe => RackVisit.Closing,
         _ => RackVisit.Free

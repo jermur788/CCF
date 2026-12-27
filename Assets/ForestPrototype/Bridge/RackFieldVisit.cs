@@ -8,11 +8,11 @@ using UnityEngine;
 internal sealed class RackFieldVisit
 {
     readonly RackVisit visit;
-    readonly int year;
+    readonly int year, rack;
     readonly RackRegeneration.Cell bright, shade;
     readonly Vector2? stump;
     readonly RackCrown? retained;
-    bool compared, checkedCrown, usedTablet;
+    bool compared, reachedStump, checkedCrown, usedTablet;
     public Vector2? Destination { get; private set; }
     public string Label { get; private set; }
 
@@ -20,6 +20,7 @@ internal sealed class RackFieldVisit
     {
         this.visit = visit;
         this.year = year;
+        rack = map.Rack;
         var centre = map.Bounds.center;
         if (snapshot["stumps"] is JArray stumps)
             stump = stumps.Where(t => (int?)t["rackIndex"] == map.Rack && (bool?)t["inBuffer"] == false)
@@ -72,13 +73,26 @@ internal sealed class RackFieldVisit
         return string.Join(" · ", facts);
     }
 
-    public RackGuide Guide(Vector2 here, float lookY, bool tablet, bool cropInView, bool addedCrop, bool candidate, Rect section)
+    public RackGuide Guide(Vector2 here, float lookY, bool tablet, Vector2 heading, bool addedCrop, bool candidate, Rect section,
+        bool marking = true, bool inRack = true)
     {
         usedTablet |= tablet;
-        checkedCrown |= cropInView;
+        // Walking past the stump or opening a list is not a crown check.
+        if (inRack && !tablet && visit is (RackVisit.AfterThinning or RackVisit.FollowUp))
+        {
+            reachedStump |= !stump.HasValue || Vector2.Distance(here, stump.Value) < 3;
+            if (reachedStump && !checkedCrown && retained is RackCrown crop)
+            {
+                Aim(crop.Point, RackCoach.Short(RackStand.Name(rack + 1, crop.Id)));
+                var delta = crop.Point - here;
+                checkedCrown = lookY > .55f && delta.magnitude <= 6 &&
+                    (delta.magnitude < 1 || Vector2.Dot(heading, delta.normalized) > .65f);
+                if (checkedCrown) Aim(null, null);
+            }
+        }
         bool close = Destination.HasValue && (Destination.Value - here).sqrMagnitude < 9;
         RackGuide Card(RackStep step, string title, string copy, string how, string why) =>
-            new(step, title, copy, null, null, false, section, how, why: why);
+            new(step, title, copy, null, null, checkedCrown, section, how, why: why);
         switch (visit)
         {
             case RackVisit.SecondHalf:
@@ -87,22 +101,22 @@ internal sealed class RackFieldVisit
                     "T opens the Field Tablet. Walk with WASD. F shows Crop Trees to consider. Y shows habitat suggestions. Use E to inspect, C, H or X and left-click to mark. Return when ready.",
                     "The dashed outline shows the second half. Check both halves for large openings and groups that need no work.");
             case RackVisit.AfterThinning:
-                return Card(RackStep.AfterThinning, "Look up through the canopy",
-                    stump.HasValue ? "Find the stump. Which crowns have more space now?" :
-                    "There’s no stump recorded here. Look between the crowns for openings.",
-                    "Walk with WASD. Move the mouse to look up. This visit is for looking only. " + RackCoach.ReturnHow,
-                    "Looking up from below lets you judge the space between branches.");
             case RackVisit.FollowUp:
-                if (!checkedCrown && (close || !stump.HasValue || usedTablet) && retained.HasValue)
-                    Aim(retained.Value.Point, RackCoach.Short(RackStand.Name(1, retained.Value.Id)));
-                if (checkedCrown) Aim(null, null);
-                string gap = addedCrop ? "The new tree’s list is for comparison." : candidate ?
-                    "In a gap you may keep one amber suggestion with C and left-click." : "No new Crop Tree is needed.";
-                return Card(RackStep.FollowUp, $"Year {year} · Check the crowns",
-                    (stump.HasValue && !checkedCrown ? "Look from the old stump to a blue mark. " : "") +
-                    "Leave free crowns alone. Choose one or two rivals only where needed.",
-                    "T shows earlier marks. Use F and E nearby. X and left-click mark rivals for earlier Crop Trees only. " + gap + " Return when ready.",
-                    "Branches may have grown into the space. Click a Crop Tree to follow its rivals while you look up. A walk without changes is fine.");
+                bool follow = visit == RackVisit.FollowUp;
+                var step = follow ? RackStep.FollowUp : RackStep.AfterThinning;
+                string where = !stump.HasValue ? "There’s no stump recorded here. " : !reachedStump ? "Walk to the stump. " : "";
+                string check = retained == null ? "Look up between the crowns for openings." :
+                    checkedCrown ? "Has the Crop Tree’s crown still got room to grow?" :
+                    "Look up the blue-marked trunk. Is there more space around the Crop Tree’s crown?";
+                string how = "Use E to inspect and T to see earlier marks. This walk is for looking only.";
+                if (follow && marking)
+                {
+                    string gap = addedCrop ? "Compare the new tree’s rivals without marking them." : candidate ?
+                        "You can keep one new suggestion with C and a click." : "You can leave the plan as it is.";
+                    how = "Use F for the Crop Lens and E to inspect. X and a click mark rivals for earlier Crop Trees only. " + gap;
+                }
+                return Card(step, follow ? $"Year {year} · Check the crowns" : "Check the canopy", where + check, how,
+                    "Look for branches growing into the gap. If the crown has room, leave its neighbours alone.");
             case RackVisit.Gap:
                 if (!compared && close && lookY < -.35f && shade != null)
                 {

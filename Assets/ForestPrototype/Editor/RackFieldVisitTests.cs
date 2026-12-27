@@ -9,7 +9,7 @@ public sealed class RackFieldVisitTests
     });
 
     static RackGuide Read(RackFieldVisit visit, Vector2 foot = default, float look = 0, bool tablet = false) =>
-        visit.Guide(foot, look, tablet, false, false, false, new Rect(0, 0, 20, 20));
+        visit.Guide(foot, look, tablet, Vector2.up, false, false, new Rect(0, 0, 20, 20));
 
     [Test]
     public void GapComparesActualLightAndOnlyDescribesRepresentedPlants()
@@ -53,6 +53,23 @@ public sealed class RackFieldVisitTests
         var empty = new RackFieldVisit(RackVisit.AfterThinning, 0, map, new JObject(), null);
         Assert.That(Read(empty).Copy, Does.Contain("no stump"));
         Assert.That(empty.Destination, Is.EqualTo(new Vector2(6, 9)));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void LookUpTowardsTheRetainedCrownAfterFindingTheStump(bool follow)
+    {
+        var cut = JObject.Parse("{stumps:[{rackIndex:1,inBuffer:false,xM:6,zM:6}]}");
+        var visit = new RackFieldVisit(follow ? RackVisit.FollowUp : RackVisit.AfterThinning, 4, map, cut, null);
+        var here = new Vector2(6, 6);
+        Assert.That(Read(visit, here).Copy, Does.Contain("Crop Tree’s crown"));
+        Assert.That(visit.Destination, Is.EqualTo(new Vector2(6, 9)));
+        Assert.That(Read(visit, here, .8f, true).Ready, Is.False);
+        Assert.That(visit.Guide(here, .8f, false, Vector2.down, false, false, default).Ready, Is.False);
+        Assert.That(Read(visit, here, 0).Ready, Is.False);
+        Assert.That(Read(visit, here, .8f).Ready, Is.True);
+        Assert.That(visit.Destination, Is.Null);
+        Assert.That(Read(visit, here).Ready, Is.True);
     }
 
     [Test]

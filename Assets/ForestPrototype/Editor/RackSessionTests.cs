@@ -350,8 +350,10 @@ public sealed class RackSessionTests
     [TestCase("s1-after-thinning", 1, 0, true, "AfterThinning")]
     [TestCase("s1-after-thinning", 0, 0, true, "Free")]
     [TestCase("s1-follow-up", 0, 4, false, "FollowUp")]
-    [TestCase("s1-follow-up", 1, 4, false, "Free")]
-    [TestCase("s1-follow-up", 0, 4, true, "Free")]
+    [TestCase("s1-follow-up", 1, 4, false, "FollowUp")]
+    [TestCase("s1-follow-up", 0, 4, true, "FollowUp")]
+    [TestCase("s1-after-thinning", 0, 4, true, "AfterThinning")]
+    [TestCase("s1-after-thinning", 1, 4, true, "AfterThinning")]
     [TestCase("s1-gap", 1, 8, true, "Gap")]
     [TestCase("s1-gap", 0, 8, true, "Gap")]
     [TestCase("s1-gap", 0, 4, true, "Free")]
@@ -363,6 +365,7 @@ public sealed class RackSessionTests
         Assert.That(RackSession.ResolveVisit(id, rack, year, observe, false, false).ToString(), Is.EqualTo(expected));
     }
 
+    [TestCase("s1-follow-up", 1, 4)]
     [TestCase("s1-after-thinning", 1, 0)]
     [TestCase("s1-gap", 1, 8)]
     [TestCase("s1-closing", 0, 16)]

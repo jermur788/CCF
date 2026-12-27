@@ -352,7 +352,8 @@ internal sealed class RackTablet
     {
         // Before this frame changes any text, so the texts and the layout checked belong together.
         LogFit();
-        bool changed = state.Summaries != next.Summaries;
+        bool changed = state.Summaries != next.Summaries || state.Occupied != next.Occupied;
+        if (state.Occupied != next.Occupied) { page = 0; gesture.Cancel(); }
         state = next;
         if (state.Expanded) body.FullMap();
         else body.Present(state.Hold, true, GuideLeft);

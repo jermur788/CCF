@@ -100,6 +100,8 @@ internal sealed class RackStand
     readonly RackRelease release = new();
     // What the open competitor list says (release.Listed is its Crop Tree), or null.
     CompetitorCard card;
+    // Where the walker stands is independent of the host's fixed permission to mark.
+    int currentRack;
     Rect rackArea;
     float middle;
     RackFieldVisit field;
@@ -129,6 +131,7 @@ internal sealed class RackStand
         // Read once. The ground of a woodland never changes: another woodland is another session, which ends this walk.
         hills = RackTerrain.Read(snapshot["stand"]["elevationGrid"]);
         if (session.FirstWalk) first = new RackFirstWalk();
+        currentRack = session.Rack;
         rackArea = maps.Get(session.Rack).Bounds;
         middle = rackArea.center.y;
         session.Confirmed += Confirm;
@@ -1030,6 +1033,17 @@ internal sealed class RackStand
             ? FormattableString.Invariant($"{Mathf.Min(0.79f, Mathf.Floor(heightM * 100f) / 100f):F2}")
             : FormattableString.Invariant($"{heightM:F1}");
 
+    void TrackRack(Vector2 here)
+    {
+        // Keep the last known rack until both feet have crossed the shared edge.
+        const float margin = .25f;
+        var last = maps.Get(currentRack).Bounds;
+        if (here.x >= last.xMin - margin && here.x <= last.xMax + margin &&
+            here.y >= last.yMin - margin && here.y <= last.yMax + margin) return;
+        foreach (var map in maps.Summaries)
+            if (map.Bounds.Contains(here)) { currentRack = map.Rack; return; }
+    }
+
     public void UpdateHud(IRackHudView hud, bool free, RackDisplay display)
     {
         var keys = Keyboard.current;
@@ -1064,6 +1078,7 @@ internal sealed class RackStand
         var forward = view.transform.forward;
         var here = new Vector2(pos.x, pos.z);
         var heading = new Vector2(forward.x, forward.z).normalized;
+        TrackRack(here);
         Suggestions();
         firstReport = FirstReport();
         if (opening && (inspection != null || markChanges > 0 || Vector3.Angle(forward, startDirection) > 16 ||
@@ -1071,13 +1086,20 @@ internal sealed class RackStand
         var section = TracksHalf(session) ? Rect.MinMaxRect(rackArea.xMin, rackArea.yMin, rackArea.xMax, middle) : default;
         var guide = opening ? RackCoach.Opening() :
             firstReport != null ? RackCoach.FirstGuide(firstReport, id => byId[id].name, spray) :
-            field != null ? field.Guide(here, forward.y, display.Raised, tree?.mark == "CropTree" || release.Listed != null,
-                session.AddedCrop, suggested.Count > 0, section) : default;
+            field != null ? field.Guide(here, forward.y, display.Raised, heading,
+                session.AddedCrop, suggested.Count > 0, section, session.CanMark, currentRack == session.Rack) : default;
+        if (session.Teaching && currentRack != session.Rack)
+            guide = new RackGuide(guide.Step, $"Rack {currentRack + 1} · Look around",
+                $"You’ve crossed into Rack {currentRack + 1}. Your walk started in Rack {session.Rack + 1}.",
+                null, null, false, default,
+                $"Use E to inspect or T to see the map. Head back to Rack {session.Rack + 1} to continue the lesson.");
         var step = session.Teaching ? guide.Step : RackStep.Free;
         display.FollowStep(step);
         currentStep = step;
         var lens = display.Lens(step);
         UpdateRings(lens, display.HabitatLens, here, heading, display.Raised);
+        if (logField)
+            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_RACK_VIEW {0} {1} {2}", currentRack + 1, session.Teaching, guide.Ready);
         if (logField)
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_FIELD {0:F2} {1} {2} {3} {4} {5} {6} {7} {8} {9}",
                 -Mathf.Asin(forward.y) * Mathf.Rad2Deg, step, lens, focus.Crop ?? "-", display.HabitatLens ? "Habitat" : "-",
@@ -1096,14 +1118,14 @@ internal sealed class RackStand
             !reachable ? "Too short" : tree.mark == "CropTree" ? "Left-click for its competitors" :
             !session.CanMark ? "View only" :
             tree.mark == "HabitatTree" ? "Protected" : "In reach";
-        hud.Render(new RackHudState(session.Rack, maps.Count, maps.RackCount, session.CanMark, session.Teaching,
+        hud.Render(new RackHudState(currentRack, maps.Count, maps.RackCount, session.CanMark, session.Teaching,
             firstReport?.Complete ?? false,
             !locked, reachable, session.Sending, tree?.name, tree == null ? "No tree in reach" : Species(tree.species),
             detail, tree?.assessment, Label(tree?.mark), notices.Current, session.CanMark ? spray : null,
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),
-            session.Progress, maps.Get(session.Rack).Counts,
+            session.Progress, maps.Get(currentRack).Counts,
             new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, Inspection(), strokes, aimed, guide, session.Ranks,
-            card, badges, TracksHalf(session) || session.FollowUp ? suggested : null,
+            card, badges, currentRack == session.Rack && (TracksHalf(session) || session.FollowUp) ? suggested : null,
             lens,
             Cue(firstReport?.Spotlight, display.Raised || release.Listed != null),
             inspection == null ? null : firstReport == null ? session.ComparisonNote(inspection.id) : RackCoach.InspectNote(firstReport, inspection.id, inspection.defect, inspection.quality, inspection.vigour),
