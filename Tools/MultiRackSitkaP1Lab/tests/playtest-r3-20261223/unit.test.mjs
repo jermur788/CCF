@@ -1,13 +1,13 @@
 // Playtest R3 (2026-12-23) unit tests: quote rotation, the auto-Fell setting, the walk preferences payload, the return toast,
-// "Check my marks" and the Stage 1 lesson copy and migration. Pure node, no server or browser.
+// the Stage 1 lesson copy and migration. Pure node, no server or browser.
 // Run from Tools/MultiRackSitkaP1Lab:  NODE_OPTIONS=--no-warnings node --test tests/playtest-r3-20261223/unit.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FORESTRY_QUOTES } from '../../src/Ui/multi/forestry-quotes.js';
 import { QUOTE_STORAGE_KEY, chooseQuote, readQuoteMemory, writeQuoteMemory } from '../../src/Ui/multi/intro/intro.js';
 import { readAutoSwitchToFell, saveAutoSwitchToFell } from '../../src/Ui/multi/store.js';
-import { WALK_RETURN_STORAGE_KEY, readWalkReturn, returnToast, walkMessage, walkPreferences, walkReturnRecord } from '../../src/Ui/multi/walk.js';
-import { firstHalfRecap, marksToCheck } from '../../src/Ui/multi/tutorial/checks.js';
+import { returnToast, walkMessage, walkPreferences } from '../../src/Ui/multi/walk.js';
+import { firstHalfRecap } from '../../src/Ui/multi/tutorial/checks.js';
 import { migrateLessonEntry } from '../../src/Ui/multi/tutorial/runner.js';
 import { LESSON } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 
@@ -83,13 +83,13 @@ test('walk preferences go in the HTTP registration only, and never in the deskto
   assert.deepEqual(walkPreferences({ contract: 2, walkPreferences: true }, false), { preferences: { autoSwitchToFellAfterCropMark: false } });
   assert.deepEqual(walkPreferences({ contract: 2 }, false), {}, 'an older server that does not read preferences gets none');
   assert.deepEqual(walkPreferences(null, true), {});
-  const walk = { mode: 'mark', walkKind: 'rack', state: 'opening', rackIndex: 0 };
-  const message = walkMessage('http://127.0.0.1:1/api/unity-bridge/', 0, 'rack', { mode: 'mark' }, walk, 'pocket');
+  const walk = { mode: 'mark', walkKind: 'rack', state: 'opening', rackIndex: 0, objective: { id: 's1-pocket' } };
+  const message = walkMessage('http://127.0.0.1:1/api/unity-bridge/', 0, 'rack', { mode: 'mark', objective: walk.objective }, walk, 'pocket');
   assert.deepEqual(Object.keys(message), ['type', 'bridgeUrl', 'rackIndex', 'observeOnly', 'walkKind', 'tutorialStage']);
   assert.deepEqual(Object.keys(walkMessage('u', 1, 'rack', { mode: 'observe' }, walk, null)), ['type', 'bridgeUrl', 'rackIndex', 'observeOnly', 'walkKind']);
 });
 
-// ---- Deliverable 2: the toast and "Check my marks" ---------------------------------------------------------------------
+// ---- Deliverable 2: the walk return toast ---------------------------------------------------------------------
 test('the return toast says how many draft marks arrived', () => {
   const add = (treeId, after) => ({ treeId, before: null, after });
   const walk = (changes, extra = {}) => ({ mode: 'mark', walkKind: 'rack', state: 'returned', rackIndex: 0, changes, ...extra });
@@ -105,17 +105,6 @@ test('the return toast says how many draft marks arrived', () => {
   assert.match(returnToast({ ...walk([]), state: 'expired' }), /^The 3D view stopped responding/);
 });
 
-test('the walk return record survives a reload and rejects junk', () => {
-  const record = walkReturnRecord({ rackIndex: 0, state: 'returned', changes: [{ treeId: 'MA-A-0099', before: null, after: 'CropTree', extra: 1 }, null] }, 's1');
-  assert.deepEqual(record, { sessionId: 's1', rackIndex: 0, outcome: 'returned', mapOnly: false, changes: [{ treeId: 'MA-A-0099', before: null, after: 'CropTree' }] });
-  const storage = memoryStorage({ [WALK_RETURN_STORAGE_KEY]: JSON.stringify(record) });
-  assert.deepEqual(readWalkReturn(storage), record);
-  assert.equal(readWalkReturn(memoryStorage({ [WALK_RETURN_STORAGE_KEY]: '{' })), null);
-  assert.equal(readWalkReturn(memoryStorage({ [WALK_RETURN_STORAGE_KEY]: '{"sessionId":1}' })), null);
-  assert.equal(readWalkReturn(blockedStorage), null);
-  assert.equal(walkReturnRecord(null, 's1'), null);
-});
-
 function rackView({ crop = [], habitat = [], rivals = [], sessionId = 's1' } = {}) {
   const tree = (treeId, zm) => ({ treeId, zm, xm: 1, isLiving: true });
   return {
@@ -128,75 +117,17 @@ function rackView({ crop = [], habitat = [], rivals = [], sessionId = 's1' } = {
     pending: rivals.map(treeId => ({ areaId: 'A', treeId })),
   };
 }
-const pocketReturn = { sessionId: 's1', rackIndex: 0, outcome: 'returned', changes: [
-  { treeId: 'MA-A-0099', before: null, after: 'CropTree' },
-  { treeId: 'MA-A-0093', before: null, after: 'PendingFell' },
-  { treeId: 'MA-A-0122', before: null, after: 'HabitatTree' },
-] };
-
-test('Check my marks covers the returned 3D marks that are still there', () => {
-  const view = rackView({ crop: ['MA-A-0099'], habitat: ['MA-A-0122'], rivals: ['MA-A-0093'] });
-  const check = marksToCheck(view, pocketReturn);
-  assert.equal(check.source, 'walk');
-  assert.deepEqual(check.marks.map(m => m.treeId + ':' + m.mark), ['MA-A-0099:CropTree', 'MA-A-0093:PendingFell', 'MA-A-0122:HabitatTree']);
-  assert.equal(check.undone, 0);
-});
-
-test('Check my marks edge cases: undone, none returned, no walk, another woodland', () => {
-  const undone = marksToCheck(rackView({ crop: ['MA-A-0099'] }), pocketReturn);
-  assert.deepEqual([undone.marks.length, undone.arrived, undone.undone], [1, 3, 2]);
-  const none = marksToCheck(rackView(), { ...pocketReturn, changes: [] });
-  assert.deepEqual([none.source, none.marks.length, none.arrived], ['walk', 0, 0]);
-  const noWalk = marksToCheck(rackView({ crop: ['MA-A-0099'], rivals: ['MA-A-0093'] }), null);
-  assert.deepEqual([noWalk.source, noWalk.marks.length], ['rack', 2]);
-  const otherWoodland = marksToCheck(rackView({ crop: ['MA-A-0099'], sessionId: 's2' }), pocketReturn);
-  assert.equal(otherWoodland.source, 'rack', 'a walk from another woodland session is ignored');
-  assert.equal(marksToCheck(rackView({ crop: ['MA-A-0099'] }), { ...pocketReturn, rackIndex: 1 }).source, 'rack', 'a Rack 2 walk is ignored');
-  assert.equal(marksToCheck(null, pocketReturn), null);
-});
-
-// ---- Deliverable 3: copy, the walk-step wrap-up and the Overhead beat ----------------------------------------------------
-const stepOf = id => LESSON.steps.find(step => step.id === id);
-const allText = step => [step.prompt, step.note, step.how, step.why, step.continueLabel,
-  ...[step.overhead, step.afterWalk].filter(Boolean).flatMap(v => [v.prompt, v.note, v.how])].filter(Boolean).join('\n');
-
-test('Check my marks really checks, and no copy points at the old receipt', () => {
-  // S1 reshuffle (2026-12-25): the check has its own card, after the one about the stand figures.
-  assert.equal(stepOf('stand-metrics').checkMarks, undefined);
-  assert.equal(stepOf('check-marks').checkMarks, true);
-  assert.equal(stepOf('check-marks').continueLabel, 'Check my marks');
-  for (const step of LESSON.steps) assert.doesNotMatch(allText(step), /Return Receipt/, step.id);
-  for (const step of LESSON.steps) assert.doesNotMatch(allText(step), /corridor/i, step.id);
-});
-
-test('walk-mark: a short wrap-up before 3D, the 3D-only steps moved after the walk, the no-3D route kept', () => {
-  const walk = stepOf('walk-mark');
-  assert.match(walk.note, /^Choose Walk This Rack in 3D\. You will see your map marks painted on the real trunks/);
-  assert.doesNotMatch(walk.note + walk.how, /press Esc|amber rings/);
-  assert.ok(walk.note.length < 260, 'concise');
-  assert.equal(walk.firstHalfRecap, true);
-  assert.match(walk.afterWalk.note, /second half of Rack 1 is open/);
-  assert.match(walk.how, /Mark it on the Woodland Map instead/);
-  assert.equal(walk.mapInsteadLabel, 'Mark it on the Woodland Map instead');
-  assert.match(walk.overhead.note, /second half of Rack 1 is open/);
-});
-
-test('the crop and rival "why" copy names the forester signs and frames the choice as judgement', () => {
-  const crop = stepOf('crop').why;
-  for (const words of [/straight stem/, /dominant height/, /balanced crown/, /judgement/]) assert.match(crop, words);
-  const mark = stepOf('mark').why;
-  for (const words of [/main canopy/, /crowding distance/, /crown overlaps/, /shades/, /judgement, not one right answer/]) assert.match(mark, words);
-});
-
-test('the Overhead beat sits after the second walk and before Rack 2 (Habitat Tree, then Extend Treatment)', () => {
+test('the overview of current marks replaces the separate check and review prompts', () => {
   const ids = LESSON.steps.map(step => step.id);
-  assert.deepEqual(ids.slice(ids.indexOf('walk-mark'), ids.indexOf('rack2-thinning') + 1), ['walk-mark', 'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning']);
-  const scan = stepOf('overhead-scan');
-  assert.equal(scan.kind, 'read');
-  assert.match(scan.note, /Overhead \(T\)/);
-  assert.match(scan.note, /press T/);
-  assert.match(scan.note, /gaps/);
-  assert.match(scan.note, /competitor/);
+  assert.deepEqual(ids.slice(ids.indexOf('marks-above'), ids.indexOf('rack2-thinning') + 1),
+    ['marks-above', 'rack1-framework', 'walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning']);
+  assert.doesNotMatch(JSON.stringify(LESSON), /check-marks|\bpins\b|draft-review|receipt/i);
+  const walk = LESSON.steps.find(step => step.id === 'walk-mark');
+  assert.match(walk.how, /second half in 3D.*Extend Treatment.*Rack 2/);
+  assert.doesNotMatch(walk.how, /Field Tablet|Field Lens|WASD/);
+  assert.match(walk.overhead.how, /Show Crop Candidates/);
+  assert.match(walk.afterWalk.prompt, /second half/);
+  assert.match(LESSON.steps.find(step => step.id === 'mark').why, /You decide/);
 });
 
 test('first-half recap counts only first-half marks', () => {
@@ -208,11 +139,9 @@ test('first-half recap counts only first-half marks', () => {
 test('older stored progress migrates without jumping back or sticking', () => {
   const entry = (activeStepId, completedStepIds) => ({ completedStepIds: [...completedStepIds], completed: false, activeStepId, baselines: {}, thenSnapshot: null });
   const before = (id) => LESSON.steps.slice(0, LESSON.steps.findIndex(step => step.id === id)).map(step => step.id).filter(s => s !== 'overhead-scan');
-  // A player on draft-review in an older version: overhead-scan is marked passed; they stay on draft-review.
-  const onReview = entry('draft-review', before('draft-review'));
+  const onReview = entry('draft-review', [...before('walk-mark'), 'walk-mark']);
   migrateLessonEntry(LESSON, onReview);
-  assert.equal(onReview.activeStepId, 'draft-review');
-  assert.ok(onReview.completedStepIds.includes('overhead-scan'));
+  assert.equal(onReview.activeStepId, 'rack-overview');
   // On Extend Treatment already.
   const onExtend = entry('rack2-thinning', before('rack2-thinning'));
   migrateLessonEntry(LESSON, onExtend);
@@ -220,7 +149,8 @@ test('older stored progress migrates without jumping back or sticking', () => {
   // Past the first thinning: completed steps from FIRST_THINNING_DONE pass it too.
   const later = entry('growthResponse', before('growthResponse'));
   migrateLessonEntry(LESSON, later);
-  assert.equal(later.activeStepId, 'growthResponse');
+  assert.equal(later.activeStepId, null);
+  assert.ok(later.completed);
   // A finished Stage 1 stays finished.
   const done = { completedStepIds: LESSON.steps.map(s => s.id).filter(s => s !== 'overhead-scan'), completed: true, activeStepId: null, baselines: {}, thenSnapshot: null };
   migrateLessonEntry(LESSON, done);

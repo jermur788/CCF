@@ -107,6 +107,7 @@ import { showPane } from './work-plan.js';
 
   export async function onSkipReview() {
     if (!state.view || state.inspection || state.busy || state.batch || state.queueRunning || refusedByLock('Skip to review')) return;
+    if (hooks.allowLessonTime?.() === false) return;
     state.busy = true;
     document.documentElement.classList.add('busy');
     const previewOutcome = await jsonCall('api/multi/year/preview-review', 'POST', { fence: currentFence() });
@@ -170,7 +171,8 @@ import { showPane } from './work-plan.js';
   // It opens with focus on Cancel; Cancel and Esc (the dialog's cancel event) close it with nothing sent. Only the confirm
   // button sends the skip, and only while the woodland is still at the year the player was shown.
   function openSkipDialog(pending, title, copy) {
-    state.skipPending = pending;
+    if (hooks.allowLessonTime?.() === false) return;
+    state.skipPending = { ...pending, planRevision: state.view.planStateRevision, workRevision: state.view.source.workRevision };
     byId('skip-title').textContent = title;
     byId('skip-text').textContent = copy.text;
     byId('skip-note').textContent = copy.note;
@@ -193,9 +195,10 @@ import { showPane } from './work-plan.js';
     state.skipPending = null;
     const dialog = byId('skip-dialog');
     if (dialog && dialog.open) dialog.close();
-    if (!pending) return;
+    if (!pending || hooks.allowLessonTime?.() === false) return;
     // The woodland must still be the one, and at the year, the player was shown; otherwise ask again with the new target.
-    if (!state.view || state.view.sessionId !== pending.sessionId || state.view.source.ecologicalYear !== pending.startYear) {
+    if (!state.view || state.view.sessionId !== pending.sessionId || state.view.source.ecologicalYear !== pending.startYear ||
+        state.view.planStateRevision !== pending.planRevision || state.view.source.workRevision !== pending.workRevision) {
       if (pending.kind === 'cycles') { showCycleRefusal(pending.cycles, 'InvalidTargetYear'); return; }
       showAlert([el('p', { class: 'alert-title' }, 'Could not skip to review'),
         el('p', null, 'The woodland changed after the skip was offered. Open the time menu again to see the new review year.'),
@@ -396,6 +399,7 @@ import { showPane } from './work-plan.js';
     const what = 'Skip ' + cycles + ' cycles';
     if (!CYCLE_CHOICES.includes(cycles) || !multiCycleSkipAvailable()) return;
     if (!state.view || state.inspection || state.busy || state.batch || state.queueRunning || refusedByLock(what)) return;
+    if (hooks.allowLessonTime?.() === false) return;
     state.busy = true;
     document.documentElement.classList.add('busy');
     const previewOutcome = await jsonCall('api/multi/year/preview-review', 'POST', { fence: currentFence() });

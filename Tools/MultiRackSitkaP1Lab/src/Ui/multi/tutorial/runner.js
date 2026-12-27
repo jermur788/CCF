@@ -1,16 +1,15 @@
 // Tutorial runner (SPEC-multi-2d-tutorial-part1-v1 §5.1, §5.2, TUT-P1-R03, R06, R08–R14, R22).
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
-import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, extendBasis, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, marksToCheck, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackHasFellingThisYear, rackIdsOf, rackThinningUnderWay, reductionPercent, reviewTargetOf, sameExtendBasis, secondHalfMarksSince, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
-import { CHROME, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneReplayReady, scenarioOneRestartPlan, staleScenarioOneProgress } from './curriculum.js';
+import { CHECKS, workPlanEmpty, wasThinned, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, extendBasis, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackHasFellingThisYear, rackIdsOf, rackThinningUnderWay, reductionPercent, reviewTargetOf, sameExtendBasis, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
+import { CHROME, RETIRED_LESSON, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneReplayReady, scenarioOneRestartPlan, staleScenarioOneProgress } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
 import { el, explainTrigger, fixed } from '../dom.js';
 import { topicById, topicForTutorialStep } from '../encyclopedia/discovery.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { createStarterWoodland } from '../dialogs/woodland.js';
-import { setLens } from '../modes/interactive.js';
-import { currentPlanProjection, isPlanOverlayOpen, showPane } from '../panels/work-plan.js';
+import { currentPlanProjection, isPlanOverlayOpen } from '../panels/work-plan.js';
 import { competitorTag } from '../panels/fell-draft.js';
 import { fieldIcon, fieldTagData, iconDescription } from '../map/map-key.js';
 import { STAND_INSPECTION_RING_LEGEND } from '../map/view25d/turntable.js';
@@ -20,8 +19,6 @@ let progress = null;
 const ui = {
   openingShown: false,
   spotlightHiddenFor: null, // step key whose spotlight Escape (or Show all controls) hid
-  how: null, // null starts expanded, before the first press runs the step’s action
-  howShowedSpotlightFor: null, // step key whose hidden spotlight that press showed again
   resetAsked: false,
   news: false,
   renderKey: null,
@@ -35,12 +32,8 @@ const ui = {
   releaseBatchResult: null,
   inspectionVisit: null,
   exampleRead: null,
-  markCheck: null, // "Check my marks" done on this page: { key: step key, sessionId, walk, text } (a reload asks again)
-  coverWatch: null, // MutationObserver that re-renders when the loading screen or introduction stops covering the map welcome
-  failedReplay: null, // the pendingReplay whose starter create ended with no new woodland on screen (it no longer covers the map welcome)
-  openingWalkRan: false, // the opening walk of this Scenario 1 start was launched in this page, so marks on arrival came from it
+  shownHow: null, shownNote: null,
   extendNothing: null, // checks.js extendBasis when Extend Treatment last had nothing to fell to offer for Rack 2
-  welcomeMarks: null, // the map welcome's first-line wording, fixed when the card first shows ('3d', 'some' or 'none')
 };
 
 // ---- small helpers -------------------------------------------------------------------------------------------------
@@ -332,6 +325,7 @@ function latchSeen(baseline, ids, snapshot) {
 // ---- lesson control ------------------------------------------------------------------------------------------------
 
 function activateStep(lesson, entry, step, snapshot) {
+  if (lesson.scenarioId === 'scenario-1') entry.course = 4;
   entry.activeStepId = step ? step.id : null;
   if (!step) {
     entry.completed = true;
@@ -370,14 +364,16 @@ function restartFromStep(lesson, entry, owner, snapshot) {
   entry.completedStepIds = entry.completedStepIds.filter((id) => lesson.steps.findIndex((s) => s.id === id) < index);
   // Later steps' stored baselines need no clearing: every route into a step (activateStep) captures a fresh one.
   activateStep(lesson, entry, owner, snapshot);
-  ui.how = null;
   ui.spotlightHiddenFor = null;
   ui.renderKey = null;
 }
 
 // The lesson list, completion card and stored progress must respect the same review.
 function stageFourWait(lesson) {
-  if (lesson?.scenarioId !== 'scenario-1' || lesson.stage !== 4) return '';
+  if (lesson?.scenarioId !== 'scenario-1') return '';
+  const required = { 2: 4, 3: 8 }[lesson.stage];
+  if (required && state.view?.source?.ecologicalYear < required) return 'Advance to Year ' + required + ' to start Stage ' + lesson.stage + '.';
+  if (lesson.stage !== 4) return '';
   const baseline = progress.lessons['02-bringing-on-next-generation']?.baselines?.['advance-regen'];
   const year = stageFourYear(baseline?.sessionId === state.view?.sessionId ? baseline : null);
   return state.view?.source?.ecologicalYear >= year ? '' : 'Advance to Year ' + year + ' to start Stage 4.';
@@ -400,12 +396,11 @@ function startLesson(lessonId) {
   const entry = lessonEntry(progress, lesson.lessonId);
   const starting = !entry.completed && !currentStep(lesson, entry);
   state.candidateFilter = { crop: false, habitat: false };
-  state.tutorialViewReset = true;
+  state.tutorialViewReset = lesson.stage === 1 && starting;
   progress.activeLessonId = lesson.lessonId;
   if (starting) {
     activateStep(lesson, entry, firstOpenStep(lesson, entry), state.view ? snapshotOf(state) : null);
   }
-  ui.how = null;
   ui.spotlightHiddenFor = null;
   ui.renderKey = null;
   persist();
@@ -437,78 +432,36 @@ function completeStep(lesson, entry, step, snapshot) {
   const next = lesson.steps.slice(index + 1).find((candidate) => !entry.completedStepIds.includes(candidate.id)) ||
     firstOpenStep(lesson, entry);
   activateStep(lesson, entry, next, snapshot);
-  ui.how = null;
   ui.spotlightHiddenFor = null;
   if (byId('side').getAttribute('data-pane') !== 'learn') ui.news = true;
 }
 
+function siteUnavailable() {
+  const refusal = state.plantResult?.refused;
+  return refusal?.kind === 'Plant' && ['PlantSpacingTooClose', 'PlantTooCloseToAdult'].includes(refusal.code);
+}
+
 function readReady(step) {
-  if (step?.id === 'draft-review') return isPlanOverlayOpen();
-  if (step?.checkMarks) return markCheckDone(activeLesson(), step);
-  return true;
-}
-
-// ---- Scenario 1 "Check my marks" (playtest R3, 2026-12-23) --------------------------------------------------------------
-// A read step with checkMarks shows its continueLabel ("Check my marks") until the player uses it on this page, in this
-// woodland session. The check pins the marks on the map (state.markCheck, drawn by the 2.5D view), pans and zooms the map
-// to them (main.js hooks.focusMarkCheck) and says in the card which trees and marks it looked at. Only then does the same
-// button become Continue. Every case ends with Continue, so nobody is held here: no marks came back, no 3D walk (the browser
-// fallback), marks undone since, a reload, or another woodland. Presentation only: it never marks or unmarks a tree.
-function markCheckDone(lesson, step) {
-  return Boolean(step?.checkMarks && ui.markCheck && ui.markCheck.key === stepKey(lesson, step) &&
-    ui.markCheck.sessionId === state.view?.sessionId);
-}
-
-// main.js shows this notice instead of the stand when the 2.5D view cannot be drawn (no WebGL2, or the graphics were lost).
-function mapMissing() {
-  return document.querySelector('#view25d-notice:not([hidden])') !== null;
-}
-
-const MARK_CHECK_NAMES_SHOWN = 6;
-function markCheckText(result, onMap) {
-  if (!result) return CHROME.markCheckNone;
-  const shown = result.marks.slice(0, MARK_CHECK_NAMES_SHOWN).map((mark) => treeLabel(mark.treeId) + ' (' + CHROME.markCheckName[mark.mark] + ')');
-  if (result.marks.length > shown.length) shown.push(CHROME.markCheckMore(result.marks.length - shown.length));
-  const names = shown.join(', ');
-  if (result.source === 'walk') {
-    if (!result.arrived) return CHROME.markCheckNoneFromWalk;
-    if (!result.marks.length) return CHROME.markCheckAllUndone(result.arrived);
-    return CHROME.markCheckWalk(result.marks.length, names, onMap) + (result.undone ? ' ' + CHROME.markCheckUndone(result.undone) : '');
+  if (!step) return false;
+  if (step.visit) {
+    if (desktopHost() && !hooks.walkUnavailable?.(step?.visit)) return false;
+    if (step.walkRack && rackIdsOf(state.view)?.[step.walkRack - 1] !== state.areaId) return false;
+    if (step.visit === 'gap' && !wasThinned(state.view, rackIdsOf(state.view)?.indexOf(state.areaId) + 1)) return false;
+    if (step.visit === 'follow-up') {
+      const area = state.view.areas.find(area => area.areaId === state.areaId);
+      return !area?.cropTreeIds.length || area.cropTreeIds.includes(selectedId());
+    }
   }
-  return result.marks.length ? CHROME.markCheckRack(result.marks.length, names, onMap) : CHROME.markCheckNone;
-}
-// The card text and the pins for the marks as they are now. walk is the walk record the player checked.
-const PIN_NAMES = { CropTree: 'Crop', PendingFell: 'Fell', HabitatTree: 'Habitat' };
-function readMarkCheck(walk) {
-  const result = marksToCheck(state.view, walk);
-  const marks = result ? result.marks : [];
-  return { text: markCheckText(result, !mapMissing()), pins: marks.length ? { sessionId: state.view.sessionId,
-    marks: marks.map((mark) => ({ ...mark, checked: true, label: PIN_NAMES[mark.mark] + ' · ' + treeLabel(mark.treeId) })) } : null };
-}
-// A mark removed or changed after the check (review note R-01): the card and pins follow it, without moving the map again.
-// Returns true when the pins changed, so the map needs one more render.
-function refreshMarkCheck(lesson, step) {
-  if (!markCheckDone(lesson, step)) return false;
-  const { text, pins } = readMarkCheck(ui.markCheck.walk);
-  ui.markCheck.text = text;
-  if (JSON.stringify(pins) === JSON.stringify(state.markCheck)) return false;
-  state.markCheck = pins;
+  if (step.visit === 'gap' || step.id === 'inspect-gap') return state.lens === 'regeneration' && Boolean(state.cellDetail?.cohorts);
+  if (step.id === 'inspect-young-trees') {
+    const entry = progress?.lessons['02-bringing-on-next-generation'];
+    if (entry?.baselines['choose-planting']?.revisit) return state.lens === 'regeneration' && Boolean(state.cellDetail?.cohorts);
+  }
+  if (step.id === 'review') {
+    const crops = state.view?.areas.flatMap(area => area.cropTreeIds);
+    return !crops?.length || (crops.includes(selectedId()) && byId('side').dataset.pane === 'tree' && !state.inspectorCollapsed);
+  }
   return true;
-}
-
-function onCheckMarks(lessonId, stepId) {
-  const lesson = activeLesson();
-  if (!lesson || lesson.lessonId !== lessonId || !state.view) return;
-  const step = currentStep(lesson, lessonEntry(progress, lesson.lessonId));
-  if (!step || step.id !== stepId || !step.checkMarks) return;
-  const lastWalk = typeof hooks.lastWalkReturn === 'function' ? hooks.lastWalkReturn() : null;
-  const { text, pins } = readMarkCheck(lastWalk);
-  ui.markCheck = { key: stepKey(lesson, step), sessionId: state.view.sessionId, walk: lastWalk, text };
-  state.markCheck = pins;
-  if (state.markCheck && typeof hooks.focusMarkCheck === 'function') hooks.focusMarkCheck(state.markCheck.marks);
-  announce(text);
-  ui.renderKey = null;
-  queueRender();
 }
 
 function onContinue(lessonId, stepId) {
@@ -516,36 +469,11 @@ function onContinue(lessonId, stepId) {
   if (!lesson || lesson.lessonId !== lessonId || !state.view) return;
   const entry = lessonEntry(progress, lesson.lessonId);
   const step = currentStep(lesson, entry);
-  if (!step || step.id !== stepId || step.kind !== 'read' || !readReady(step)) return;
+  if (!step || step.id !== stepId || step.kind !== 'read' || !readReady(step) || state.busy || state.batch || state.queueRunning) return;
+  if (lesson.scenarioId === 'scenario-1' && !CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter })) return;
   completeStep(lesson, entry, step, snapshotOf(state));
   ui.renderKey = null;
   persist();
-  queueRender();
-}
-
-// "Show me how": presentation only — reveal the how text, re-show the spotlight, switch lens or pane, scroll into view.
-// It never selects a tree, marks, adds, approves, executes or advances. The second press only folds the text away again: the
-// lens, pane and scroll position stay, and a spotlight the player had hidden with Esc, shown again by the first press, goes.
-function onShowMeHow(lesson, step) {
-  const key = stepKey(lesson, step);
-  ui.renderKey = null;
-  if (ui.how?.key === key && !ui.how.folded) {
-    ui.how = { key, folded: true };
-    if (ui.howShowedSpotlightFor === key) ui.spotlightHiddenFor = key;
-    ui.howShowedSpotlightFor = null;
-    queueRender();
-    return;
-  }
-  ui.how = { key, folded: false };
-  ui.howShowedSpotlightFor = ui.spotlightHiddenFor === key ? key : null;
-  ui.spotlightHiddenFor = null;
-  const show = step.showMe || {};
-  if (show.lens && show.lens !== state.lens) setLens(show.lens, false);
-  if (show.pane) showPane(show.pane);
-  if (show.focusId) {
-    const target = byId(show.focusId);
-    if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }
   queueRender();
 }
 
@@ -590,6 +518,89 @@ function pictureOf(st, areaId, treeId) {
   };
 }
 
+// A load renews the command session. Only the exact saved slot and checksum can
+// associate the new session with earlier observations. Never re-use a command fence.
+function historySession(entry, view) {
+  const link = entry?.readingSource;
+  return link && link.sessionId === view?.sessionId ? link.origin : view?.sessionId;
+}
+
+// Freeze which observations existed at Save. A later choice in the same Year 0
+// session must not travel back into an earlier slot.
+function readingOrigin(entry, view, areaId, treeId) {
+  const link = entry?.readingSource;
+  const source = link?.sessionId === view.sessionId && link?.trees?.[JSON.stringify([areaId, treeId])];
+  return source || view.sessionId;
+}
+
+export function linkSavedReadings(course, view, saved) {
+  const first = course.lessons['01-reading-releasing'];
+  if (!first || !view?.sessionId || !view.experiment?.manifestContentHash || !saved?.slot || !saved.checksum ||
+      saved.ecologicalYear !== view.source.ecologicalYear) return false;
+  const origin = historySession(first, view);
+  const followUp = course.lessons['s1-02-second-thinning']?.baselines?.['follow-up'];
+  const trees = {};
+  for (const rack of view.areas) {
+    for (const id of rack.cropTreeIds) {
+      const source = readingOrigin(first, view, rack.areaId, id);
+      if (first.readings?.[JSON.stringify([source, rack.areaId, id])]) trees[JSON.stringify([rack.areaId, id])] = source;
+    }
+  }
+  if (!Object.keys(trees).length && first.thenSnapshot?.identity?.sessionId !== origin &&
+      followUp?.sessionId !== view.sessionId) return false;
+  first.savedReadings ??= {};
+  first.savedReadings[saved.slot] = {
+    checksum: saved.checksum, origin, trees, year: saved.ecologicalYear,
+    experimentId: view.experiment.experimentId, manifest: view.experiment.manifestContentHash,
+    ...(followUp?.sessionId === view.sessionId ? { followUp: structuredClone(followUp) } : {}),
+  };
+  return true;
+}
+
+export function linkLoadedReadings(course, view, slot, restored) {
+  const first = course.lessons['01-reading-releasing'];
+  const saved = first?.savedReadings?.[slot];
+  if (!saved?.origin || !restored?.checksum || saved.checksum !== restored.checksum || !view?.sessionId ||
+      saved.year !== view.source.ecologicalYear || !saved.manifest || saved.manifest !== view.experiment?.manifestContentHash ||
+      saved.experimentId !== view.experiment.experimentId) return false;
+  first.readingSource = { sessionId: view.sessionId, origin: saved.origin, trees: saved.trees };
+  const second = course.lessons['s1-02-second-thinning'];
+  if (second && Array.isArray(saved.followUp?.cropTreeIds)) {
+    second.baselines['follow-up'] = { ...structuredClone(saved.followUp), sessionId: view.sessionId };
+  }
+  return true;
+}
+
+// Store the actual pre-work crown and stem for each retained tree. A new session cannot
+// borrow the readings of an unrelated woodland, even when both use the same starter seed.
+export function captureReadings(entry, view) {
+  if (view.source.ecologicalYear !== 0) return false;
+  let changed = false;
+  for (const rack of view.areas) {
+    for (const tree of rack.trees) {
+      if (!rack.cropTreeIds.includes(tree.treeId) || !Number.isFinite(tree.dbhCm) || !Number.isFinite(tree.crownRadiusM)) continue;
+      const key = JSON.stringify([readingOrigin(entry, view, rack.areaId, tree.treeId), rack.areaId, tree.treeId]);
+      entry.readings ??= {};
+      if (!entry.readings[key]) {
+        entry.readings[key] = { year: 0, dbhCm: tree.dbhCm, crownRadiusM: tree.crownRadiusM };
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
+export function earlierReading(entry, view, areaId, treeId) {
+  const snapshot = entry?.thenSnapshot;
+  const origin = historySession(entry, view);
+  const legacy = snapshot?.identity?.sessionId === origin && snapshot.areaId === areaId && snapshot.treeId === treeId
+    ? { year: snapshot.then?.year, ...snapshot.then?.tree } : null;
+  const key = JSON.stringify([readingOrigin(entry, view, areaId, treeId), areaId, treeId]);
+  const reading = entry?.readings?.[key] ?? legacy;
+  return reading && Number.isInteger(reading.year) && reading.year < view.source.ecologicalYear &&
+    Number.isFinite(reading.dbhCm) && Number.isFinite(reading.crownRadiusM) ? reading : null;
+}
+
 function captureThenIfNeeded(st, lesson, entry, step, snapshot) {
   if (!step.capturesThen || entry.thenSnapshot) return false;
   if (lesson.starter && !CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter })) return false;
@@ -608,7 +619,7 @@ function captureThenIfNeeded(st, lesson, entry, step, snapshot) {
   if (competition) then.competition = competition;
   entry.thenSnapshot = {
     identity: { experimentId: st.view.experiment.experimentId, manifestContentHash: st.view.experiment.manifestContentHash,
-      sessionId: st.view.sessionId },
+      sessionId: historySession(entry, st.view) },
     areaId: focal.areaId,
     treeId: focal.treeId,
     then,
@@ -705,7 +716,8 @@ function renderThenNowInto(box, lesson, entry) {
     return;
   }
   const view = state.view;
-  const sameWoodland = view?.experiment && typeof snap.identity?.manifestContentHash === 'string' &&
+  const source = lesson.thenNowFrom ? progress.lessons[lesson.thenNowFrom] : entry;
+  const sameWoodland = snap.identity?.sessionId === historySession(source, view) && view?.experiment && typeof snap.identity?.manifestContentHash === 'string' &&
     snap.identity.experimentId === view.experiment.experimentId &&
     snap.identity.manifestContentHash === view.experiment.manifestContentHash && snap.then?.tree && snap.then.summary;
   if (!sameWoodland) { box.replaceChildren(heading, el('p', { class: 'small-note', 'data-then-now': 'other' }, CHROME.thenNowOther)); return; }
@@ -715,9 +727,9 @@ function renderThenNowInto(box, lesson, entry) {
   const rows = [
     [CHROME.rowYear, String(then.year), String(now.year)],
     [CHROME.rowStatus, statusWord(then), statusWord(now)],
-    [CHROME.rowDbh, fmt(then.tree && then.tree.dbhCm, 1, 'cm'), fmt(now.tree && now.tree.dbhCm, 1, 'cm')],
+    [CHROME.rowDbh, fmt(then.tree && then.tree.dbhCm, 2, 'cm'), fmt(now.tree && now.tree.dbhCm, 2, 'cm')],
     [CHROME.rowHeight, fmt(then.tree && then.tree.heightM, 1, 'm'), fmt(now.tree && now.tree.heightM, 1, 'm')],
-    [CHROME.rowCrown, fmt(then.tree && then.tree.crownRadiusM, 1, 'm'), fmt(now.tree && now.tree.crownRadiusM, 1, 'm')],
+    [CHROME.rowCrown, fmt(then.tree && then.tree.crownRadiusM, 3, 'm'), fmt(now.tree && now.tree.crownRadiusM, 3, 'm')],
     [CHROME.rowAvgDbh, fmt(then.summary && then.summary.averageDbhCm, 1, 'cm'), fmt(now.summary && now.summary.averageDbhCm, 1, 'cm')],
     [CHROME.rowBasal, fmt(then.summary && then.summary.basalAreaM2PerHa, 1, 'm²/ha'), fmt(now.summary && now.summary.basalAreaM2PerHa, 1, 'm²/ha')],
     [CHROME.rowLiving, then.summary ? String(then.summary.livingCount) : '–', now.summary ? String(now.summary.livingCount) : '–'],
@@ -751,9 +763,7 @@ function renderThenNowInto(box, lesson, entry) {
     tnCard('basal', CHROME.rowBasal, 'm²/ha', 1, then.summary && then.summary.basalAreaM2PerHa, now.summary && now.summary.basalAreaM2PerHa,
       thenLabel, nowLabel, 'Two recorded readings, not a trend line.'));
   const details = el('details', { class: 'more tn-details' }, el('summary', null, 'All readings (height, crown, living trees, Crop Trees)'), table);
-  // replaceChildren() would print a null argument as the text "null", so the caution is only passed when shown.
-  if (view.sessionId !== snap.identity.sessionId) box.replaceChildren(heading, graphs, details, el('p', { class: 'small-note' }, CHROME.thenNowCaution));
-  else box.replaceChildren(heading, graphs, details);
+  box.replaceChildren(heading, graphs, details);
 }
 
 // ---- the Learn pane and chrome -------------------------------------------------------------------------------------
@@ -778,6 +788,11 @@ function habitatExampleId(view) {
 function exampleTreeOf(step, view) {
   const areaId = rackIdsOf(view)?.[step.exampleTree.rack - 1];
   const rack = view?.areas?.find((area) => area.areaId === areaId);
+  if (step.exampleTree.label) {
+    const tree = rack?.trees?.find(t => t.isLiving && treeLabel(t.treeId) === step.exampleTree.label);
+    return tree && !rack.cropTreeIds.includes(tree.treeId) && !rack.habitatTreeIds.includes(tree.treeId) &&
+      !view.pending.some(order => order.treeId === tree.treeId) ? { areaId, treeId: tree.treeId } : null;
+  }
   const tree = rack?.trees?.find((item) => item.isLiving && rack.habitatTreeIds.includes(item.treeId)) ||
     rack?.trees?.find((item) => item.isLiving);
   return tree ? { areaId, treeId: tree.treeId } : null;
@@ -1091,7 +1106,6 @@ function renderStepCard(lesson, entry, step, snapshot) {
   } else {
     const index = lesson.steps.indexOf(step);
     step = stepCard(entry, step, snapshot.view);
-    const key = stepKey(lesson, step);
     parts.push(el('p', { class: 'small-note tutorial-progress', 'data-step-index': String(index + 1),
       'data-step-total': String(lesson.steps.length) }, CHROME.stepOf(index + 1, lesson.steps.length)));
     // cropRackOnly: the page (main.js tutorialCropRackOnly) refuses a new Crop Tree outside that rack while this step shows.
@@ -1107,14 +1121,10 @@ function renderStepCard(lesson, entry, step, snapshot) {
       'aria-labelledby': 'tutorial-step-prompt' },
       el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step)),
       ...paragraphs(step.note, { class: 'tutorial-step-note' }));
-    if (step.id === 'advance1' && hasDraftWork(snapshot.view)) {
-      card.append(el('p', { class: 'tutorial-draft-warning', role: 'alert' },
-        'Unapproved draft marks won’t be cut. In Work Plan, approve and execute the work or clear it before you skip to Year 4.'));
-    }
-    if (step.id === 'stand-metrics' && snapshot.view.woodlandSummary) {
-      const summary = snapshot.view.woodlandSummary;
-      card.append(el('p', { class: 'tutorial-rank-key' },
-        'Average DBH · ' + fmt(summary.averageDbhCm, 1, 'cm') + '   /   Basal Area · ' + fmt(summary.basalAreaM2PerHa, 1, 'm²/ha')));
+    if (step.time && (snapshot.view.approved || hasDraftWork(snapshot.view))) {
+      const approved = Boolean(snapshot.view.approved);
+      card.append(el('p', { class: approved ? 'tutorial-approved-warning' : 'tutorial-draft-warning', role: 'alert' },
+        approved ? approvedAdvice : draftAdvice));
     }
     if (step.firstHalfRecap && !rack1SecondHalfOpen(entry, step, snapshot.view)) {
       const recap = firstHalfRecap(snapshot.view);
@@ -1150,36 +1160,29 @@ function renderStepCard(lesson, entry, step, snapshot) {
       next.addEventListener('click', () => byId('crop-inspect-close').click());
       card.append(el('p', { class: 'actions' }, next));
     }
-    const folded = ui.how?.key === key && ui.how.folded;
-    const howBtn = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-show-how', 'data-focus-key': 'tutorial-show-how',
-      'aria-expanded': String(!folded), 'aria-controls': 'tutorial-how' }, ui.how?.key === key && !folded ? 'Hide instructions' : CHROME.showMeHow);
-    howBtn.addEventListener('click', () => onShowMeHow(lesson, step));
-    card.append(el('p', { class: 'actions tutorial-step-actions' }, howBtn));
     const howParts = paragraphs(step.how);
     const how = el('div', { id: 'tutorial-how', class: 'tutorial-how' }, ...howParts);
-    how.hidden = folded;
     card.append(how);
-    // Playtest fixes 20261207: a second, direct way into the Encyclopedia from inside "Show me how" (the crowding read on the
-    // competitor-marking step). Same deep link as the "Why does this matter?" button, so the reason is quoted once, on top of
-    // the topic page. It travels with the how text, so it is only shown when that text is.
     const howTopic = step.howTopic ? topicById(step.howTopic) : null;
     if (howTopic) {
       (howParts[howParts.length - 1] || how).append(' ', el('button', { type: 'button', class: 'link-button small-link tutorial-how-ency-link',
         'data-encyclopedia-topic': howTopic.id, 'data-encyclopedia-step': lesson.lessonId + '/' + step.id,
         'aria-controls': 'encyclopedia', 'data-focus-key': 'tutorial-how-ency-link' }, CHROME.encyclopediaLink(howTopic.title)));
     }
-    const why = el('details', { class: 'tutorial-why', 'data-focus-key': 'tutorial-why' }, el('summary', null, CHROME.whyMatters),
-      ...paragraphs(step.why));
-    if (step.explainId && EXPLANATIONS[step.explainId]) why.append(el('p', null, explainTrigger(step.explainId, CHROME.explainMore)));
-    // UI Redesign Slice 4: a deep link to the step's encyclopedia page; main.js opens it with this step's reason quoted on top.
-    const topicId = topicForTutorialStep(lesson.lessonId, step.id) || step.whyTopic;
-    const topic = topicId ? topicById(topicId) : null;
-    if (topic) {
-      why.append(el('p', { class: 'tutorial-why-more' }, el('button', { type: 'button', class: 'link-button small-link tutorial-ency-link',
-        'data-encyclopedia-topic': topic.id, 'data-encyclopedia-step': lesson.lessonId + '/' + step.id, 'aria-controls': 'encyclopedia',
-        'data-focus-key': 'tutorial-ency-link' }, CHROME.encyclopediaLink(topic.title))));
+    if (step.why) {
+      const why = el('details', { class: 'tutorial-why', 'data-focus-key': 'tutorial-why' }, el('summary', null, CHROME.whyMatters),
+        ...paragraphs(step.why));
+      if (step.explainId && EXPLANATIONS[step.explainId]) why.append(el('p', null, explainTrigger(step.explainId, CHROME.explainMore)));
+      // UI Redesign Slice 4: a deep link to the step's encyclopedia page; main.js opens it with this step's reason quoted on top.
+      const topicId = topicForTutorialStep(lesson.lessonId, step.id) || step.whyTopic;
+      const topic = topicId ? topicById(topicId) : null;
+      if (topic) {
+        why.append(el('p', { class: 'tutorial-why-more' }, el('button', { type: 'button', class: 'link-button small-link tutorial-ency-link',
+          'data-encyclopedia-topic': topic.id, 'data-encyclopedia-step': lesson.lessonId + '/' + step.id, 'aria-controls': 'encyclopedia',
+          'data-focus-key': 'tutorial-ency-link' }, CHROME.encyclopediaLink(topic.title))));
+      }
+      card.append(why);
     }
-    card.append(why);
     // TUTORIAL-POLISH-20261202 (Repair 1): the starter woodland is now created quietly as Step 1 (a read step) opens, so a
     // failed create must leave a retry right here; read steps used to offer only Continue.
     const needsStarter = Boolean(lesson.starter) && !ui.starterLoading && !CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter });
@@ -1189,16 +1192,11 @@ function renderStepCard(lesson, entry, step, snapshot) {
       : ui.starterTransportLost ? el('p', { class: 'small-note', role: 'alert', 'data-tutorial-starter-error': 'transport' }, CHROME.starterTransport)
         : ui.starterWaitExpired ? starterWaitNote() : null;
     if (step.kind === 'read') {
-      // "Check my marks": the button checks first, then the same button continues (see markCheckDone).
-      const checking = Boolean(step.checkMarks) && !markCheckDone(lesson, step);
-      const label = step.checkMarks ? (checking ? step.continueLabel : CHROME.continue) : step.continueLabel || CHROME.continue;
+      const label = step.visit ? 'I’ve reviewed this on the Woodland Map' : step.continueLabel || CHROME.continue;
       const cont = el('button', { type: 'button', class: 'primary small', id: 'tutorial-continue', 'data-focus-key': 'tutorial-continue' }, label);
-      cont.disabled = !checking && !readReady(step);
-      if (checking) cont.setAttribute('data-tutorial-check-marks', '');
-      cont.addEventListener('click', () => (checking ? onCheckMarks : onContinue)(lesson.lessonId, step.id));
-      if (step.checkMarks && !checking) {
-        card.append(el('p', { class: 'tutorial-mark-check', 'data-tutorial-mark-check': '' }, ui.markCheck.text));
-      }
+      cont.disabled = !readReady(step);
+      cont.hidden = step.visit && desktopHost() && !hooks.walkUnavailable?.(step?.visit);
+      cont.addEventListener('click', () => onContinue(lesson.lessonId, step.id));
       const starterText = lesson.scenarioId === 'scenario-2' ? CHROME.scenarioTwoStarterNeeded : CHROME.starterNeeded;
       if (needsStarter) {
         card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': 'starter', role: 'status' }, starterText));
@@ -1214,11 +1212,40 @@ function renderStepCard(lesson, entry, step, snapshot) {
       const text = status === 'starter' ? starterText : status === 'uncheckable' ? CHROME.cannotCheck : CHROME.waiting;
       // Nothing is being waited for while the player marks a half: the finish button below ends it.
       if (!marking && (!step.holdInspection || !ui.inspectionVisit)) card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': status, role: 'status' }, text));
-      if (step.secondHalfAfterWalk && status === 'waiting' && !rack1SecondHalfOpen(entry, step, snapshot.view)) {
+      if (step.secondHalfAfterWalk && hooks.walkUnavailable?.(step?.visit) && status === 'waiting' && !rack1SecondHalfOpen(entry, step, snapshot.view)) {
         const instead = el('button', { type: 'button', class: 'link-button small-link', id: 'tutorial-map-instead',
           'data-focus-key': 'tutorial-map-instead' }, step.mapInsteadLabel);
         instead.addEventListener('click', () => openRack1SecondHalf(lesson.lessonId, step.id));
         card.append(el('p', { class: 'tutorial-map-instead-row' }, instead));
+      }
+      if (status === 'waiting' && step.id === 'choose-planting' && siteUnavailable() && workPlanEmpty(snapshot)) {
+        const fence = JSON.stringify(currentFence());
+        const later = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-revisit' }, 'Revisit this patch at the next review');
+        later.addEventListener('click', () => {
+          if (state.busy || state.lock || state.batch || state.queueRunning || activeLesson() !== lesson ||
+              entry.activeStepId !== step.id || fence !== JSON.stringify(currentFence()) ||
+              !siteUnavailable() || !workPlanEmpty(snapshotOf(state))) return;
+          entry.baselines[step.id].revisit = true;
+          markStepComplete(progress, lesson.lessonId, 'review-plant-plan');
+          completeStep(lesson, entry, lesson.steps[index], snapshotOf(state));
+          persist();
+          queueRender();
+        });
+        card.append(el('p', { class: 'actions' }, later));
+      }
+      if (status === 'waiting' && step.decision && workPlanEmpty(snapshot)) {
+        const fence = JSON.stringify(currentFence());
+        const none = el('button', { id: 'tutorial-no-work', class: 'primary small', type: 'button' }, 'No work needed this time');
+        none.addEventListener('click', () => {
+          if (state.busy || state.lock || state.batch || state.queueRunning || activeLesson() !== lesson ||
+              entry.activeStepId !== step.id || fence !== JSON.stringify(currentFence()) || !workPlanEmpty(snapshotOf(state))) return;
+          entry.baselines[step.id].noWork = { sessionId: state.view.sessionId, year: state.view.source.ecologicalYear,
+            revision: state.view.planStateRevision };
+          completeStep(lesson, entry, lesson.steps[index], snapshotOf(state));
+          persist();
+          queueRender();
+        });
+        card.append(el('p', { class: 'actions' }, none));
       }
       if (status === 'waiting' && step.progress && step.progress.kind !== 'rackHalf') {
         const progressBox = renderProgress(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
@@ -1257,130 +1284,8 @@ function renderStepCard(lesson, entry, step, snapshot) {
   box.replaceChildren(...parts);
 }
 
-// ---- "Welcome to the Woodland Map" (Playtest Round 2, Phase 2) ---------------------------------------------------------
-// A one-time card shown in place of Step 1 when Scenario 1 starts, after the opening walk (or straight away when there is no 3D
-// walk). It is NOT a lesson step: Step 1 keeps its number, the step count stays the same, and Step 1's baseline is captured
-// behind it exactly as before. The stored flag progress.mapWelcomePending is set by applyScenarioOnePlan and cleared by the
-// card's button, so a reload before the button shows it again, and a reload or walk after it does not. Progress saved without
-// the flag never shows it, so a player already past the start is never sent back.
-function isMapWelcomeLesson(lesson) {
-  return Boolean(lesson && lesson.scenarioId === 'scenario-1' && lesson.stage === 1);
-}
-
-function startsAtMapWelcome(lessonId) {
-  const entry = progress.lessons[lessonId];
-  return isMapWelcomeLesson(lessonById(lessonId)) &&
-    (!entry || (entry.completed !== true && !(Array.isArray(entry.completedStepIds) && entry.completedStepIds.length > 0)));
-}
-
-// True while something still covers the map: the opening walk or its starter woodland, any 3D walk, the loading screen, the
-// painted introduction or the New Woodland question. The card waits (hidden) until all of these are gone. A pending Replay or
-// Restart counts only until its create ends: one that was refused or failed (ui.failedReplay) no longer covers the card.
-function openingCovers() {
-  const shown = (id, open) => {
-    const node = document.getElementById(id);
-    return Boolean(node && (open ? node.open : !node.hidden));
-  };
-  const replayWaiting = Boolean(ui.pendingReplay && ui.pendingReplay !== ui.failedReplay);
-  return Boolean(ui.openingWalk || replayWaiting || ui.starterLoading || ui.startSent ||
-    (typeof hooks.walkActive === 'function' && hooks.walkActive()) ||
-    shown('opening-veil', false) || shown('intro-screen', true) || shown('woodland-dialog', true));
-}
-
-// null when no welcome is due; 'waiting' while the opening still covers the map; 'shown' when the card is on screen.
-// Only on Stage 1's first step with nothing completed. While the map is covered the card waits (so Step 1 never flashes up
-// under the loading screen); once uncovered it shows only on the starter woodland. Otherwise, and whenever the starter create
-// needs the player, Step 1's own card is drawn, because it carries "Create the starter woodland".
-function mapWelcomeOf(lesson, entry, step, snapshot) {
-  if (!progress.mapWelcomePending || !isMapWelcomeLesson(lesson) || !entry || entry.completed ||
-      entry.completedStepIds.length > 0 || !step || step !== lesson.steps[0]) return null;
-  if (ui.starterWaitExpired || ui.starterTransportLost) return null;
-  const covered = openingCovers();
-  if (covered) return 'waiting';
-  return CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter || null }) ? 'shown' : null;
-}
-
-// The loading screen comes down on a timer in main.js without a render, so the waiting card watches it (and the introduction
-// and walk dialog) and asks for one render when any of them changes. Disconnected once nothing is waiting.
-function watchOpeningCover(on) {
-  if (!on) {
-    if (ui.coverWatch) ui.coverWatch.disconnect();
-    ui.coverWatch = null;
-    return;
-  }
-  if (ui.coverWatch || typeof MutationObserver !== 'function') return;
-  ui.coverWatch = new MutationObserver(() => queueRender());
-  for (const id of ['opening-veil', 'intro-screen', 'walk-dialog', 'woodland-dialog']) {
-    const node = document.getElementById(id);
-    if (node) ui.coverWatch.observe(node, { attributes: true, attributeFilter: ['hidden', 'open'] });
-  }
-}
-
 function desktopHost() {
   return typeof globalThis.window?.chrome?.webview?.postMessage === 'function';
-}
-
-// Which marks the first line may mention: '3d' (the woodland has marks, the desktop app is attached and this start's opening
-// walk ran in this page, so they came from it), 'some' (marks from anywhere else, or after a reload) or 'none'. Engine lists
-// only: Crop and Habitat Trees and Fell orders.
-function welcomeMarks(view) {
-  const areas = Array.isArray(view?.areas) ? view.areas : [];
-  const marked = areas.some((area) => (Array.isArray(area.cropTreeIds) && area.cropTreeIds.length > 0) ||
-    (Array.isArray(area.habitatTreeIds) && area.habitatTreeIds.length > 0)) || (Array.isArray(view?.pending) && view.pending.length > 0);
-  if (!marked) return 'none';
-  return desktopHost() && ui.openingWalkRan ? '3d' : 'some';
-}
-
-// The wording is fixed the first time the card is on screen, so a tree marked on the map while the welcome is up is never
-// described as marked on the 3D walk. Reset when the welcome is armed again or dismissed.
-function shownWelcomeMarks(view) {
-  if (!ui.welcomeMarks) ui.welcomeMarks = welcomeMarks(view);
-  return ui.welcomeMarks;
-}
-
-function forgetWelcomeWording() {
-  ui.welcomeMarks = null;
-  ui.openingWalkRan = false;
-}
-
-function renderMapWelcome(lesson, welcome, marks) {
-  const historyTip = byId('history-tutorial-tip');
-  if (historyTip) {
-    historyTip.hidden = true;
-    historyTip.textContent = '';
-  }
-  // Same shape and classes as a step card. Its focus key matches Step 1's Continue, so a keyboard player lands there next.
-  const start = el('button', { type: 'button', class: 'primary small', id: 'tutorial-map-welcome-start', 'data-focus-key': 'tutorial-continue' },
-    CHROME.mapWelcomeStart);
-  start.addEventListener('click', onMapWelcomeStart);
-  const card = el('section', { class: 'tutorial-step tutorial-map-welcome', id: 'tutorial-map-welcome', 'data-tutorial-step': 'map-welcome',
-    'aria-labelledby': 'tutorial-step-prompt' },
-    el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, CHROME.mapWelcomeTitle),
-    el('p', { class: 'tutorial-step-note' }, CHROME.mapWelcomeWhat(marks)),
-    el('p', { class: 'tutorial-step-note' }, CHROME.mapWelcomeDo),
-    el('p', { class: 'tutorial-step-note' }, CHROME.mapWelcomePair(desktopHost())),
-    el('p', { class: 'actions' }, start));
-  card.hidden = welcome === 'waiting';
-  byId('learn-step').replaceChildren(el('p', { class: 'eyebrow tutorial-lesson-name', 'data-chapter-label': lesson.chapterLabel || '' }, lesson.title), card);
-}
-
-// main.js raises the loading screen at once when Scenario 1 is started or restarted, but the next render comes a frame later:
-// hide a welcome already on screen now, so it is never left under that screen. The next render draws it again if it is due.
-function hideMapWelcomeNow() {
-  const card = document.getElementById('tutorial-map-welcome');
-  if (!card || card.hidden) return;
-  card.hidden = true;
-  ui.renderKey = null;
-  queueRender();
-}
-
-function onMapWelcomeStart() {
-  if (!progress || !progress.mapWelcomePending) return;
-  forgetWelcomeWording();
-  delete progress.mapWelcomePending;
-  ui.renderKey = null;
-  persist();
-  queueRender();
 }
 
 function renderMenu() {
@@ -1405,7 +1310,6 @@ function renderMenu() {
     onConfirmReset: () => {
       progress = reset();
       ui.resetAsked = false;
-      ui.how = null;
       ui.spotlightHiddenFor = null;
       ui.news = false;
       ui.renderKey = null;
@@ -1468,28 +1372,15 @@ function openRack1SecondHalf(lessonId, stepId) {
   queueRender();
 }
 
-// Every finished walk comes here from walk.js, whatever its outcome. On the walk step:
-// - returned with new marks in the second half: the walk did what the card asks, so go on to the review from above. The next two
-//   cards still let the player change any mark;
-// - returned without any, or stopped after marking there: open the half on the map, to finish it there or on another walk;
-// - cancelled or stopped responding with nothing marked there: keep asking for the walk. It can be tried again, and "Mark it on
-//   the Woodland Map instead" stays on the card.
-// A returned walk of Rack 2 likewise closes the card that asked for it.
-function afterRackWalk(result) {
+// walk.js has checked the original registration, including the walk ID, mode, session and year.
+function afterRackWalk(result, stage) {
   const lesson = activeLesson();
-  if (!lesson || !state.view || !result) return;
+  if (!lesson || !state.view || result?.state !== 'returned' || scenarioWalkStage(result.rackIndex) !== stage) return;
   const entry = lessonEntry(progress, lesson.lessonId);
   const step = currentStep(lesson, entry);
-  const returned = result.state === 'returned';
-  const rack = result.rackIndex + 1;
-  if (step?.secondHalfAfterWalk && rack === 1) {
-    const marked = secondHalfMarksSince(state.view, entry.baselines[step.id]) > 0;
-    if (!returned && !marked) return;
-    if (!returned || !marked) { openRack1SecondHalf(null, null); return; }
-  } else if (!returned || !step?.walkRack || step.walkRack !== rack) return;
-  const snapshot = snapshotOf(state);
-  if (step.check && !evaluateCheck(bindCheck(step.check, lesson), snapshot, checkInputOf(entry, step, state.view.sessionId))) return;
-  completeStep(lesson, entry, step, snapshot);
+  if (!step?.visit || step.visit !== stage) return;
+  if (step.secondHalfAfterWalk) { openRack1SecondHalf(lesson.lessonId, step.id); return; }
+  completeStep(lesson, entry, step, snapshotOf(state));
   ui.renderKey = null;
   persist();
   queueRender();
@@ -1515,14 +1406,40 @@ export function tutorialRack1Half() {
 // Some steps also have a card for a woodland their usual text does not fit: the Extend step while Extend cannot help, the Work
 // Plan step when Rack 2 has nothing left to fell, and Stage 2's first cards while there is no Crop Tree at all.
 function stepCard(entry, step, view) {
-  if (step?.whenPlanApproved && view.approved) return { ...step, ...step.whenPlanApproved };
+  if (!step) return step;
+  if (step.exampleTree && !exampleTreeOf(step, view)) return { ...step, prompt: 'The example tree is unavailable.',
+    how: step.id === 'crop' ? 'Choose another promising tree in Rack 1 and press C.' : 'Protect another suitable tree in Rack 1 with H.' };
+  if (step.id === 'thinning-execute') {
+    const prune = state.batchPruneQuote;
+    const available = prune?.key === rootKey() && prune.quote?.eligibleCount > 0 && !prune.quote.blockedCode && !view.approved;
+    const missing = [2, 1].find(rack => !rackThinningUnderWay(view, rack, entry.baselines.crop) && !wasThinned(view, rack));
+    if (missing) return { ...step,
+      how: 'Rack ' + missing + ' has no removals. ' + (view.approved ? 'Choose Edit plan in Work Plan. ' : '') +
+        'Check the crowns there and choose a rival by hand before your first thinning.' };
+    if (available) return { ...step, note: 'To approve all eligible Crop Trees for pruning, first choose Prune All Eligible Crop Trees. That adds optional pruning orders for review.' };
+    if (view.approved) return { ...step, how: 'Choose Execute to carry out the approved plan or Edit plan to change it.' };
+  }
+  if (step.id === 'review' && !view.areas.some(area => area.cropTreeIds.length)) return { ...step,
+    how: 'There are no marked Crop Trees. Read a living tree in the Tree panel and compare the crowns you can see.' };
+  if (step.id === 'choose-planting' && siteUnavailable()) return { ...step,
+    how: 'There’s no room at that point. Try another patch or come back after a growing period.' };
+  if (step.id === 'inspect-young-trees' && entry.baselines['choose-planting']?.revisit) return { ...step,
+    prompt: 'Has the patch changed?', how: 'Return to Regeneration. Use Inspect Cell to check light and young growth again.' };
+  if (step.id === 'choose-planting' && state.ecology?.planted?.some(tree => tree.isActive)) return { ...step,
+    how: 'An earlier planting is here. Select a sapling in Regeneration and queue a shelter if needed. Review any planting orders in Work Plan.' };
+  if (step.id === 'review-plant-plan' && !CHECKS.shelteredPlantQueued(snapshotOf(state))) return { ...step,
+    how: 'Check the planting and shelter orders. Add a missing shelter or queue a sheltered oak or beech planting, then Approve and Execute.' };
+  if (step.visit && hooks.walkUnavailable?.(step?.visit) && desktopHost() && !step.secondHalfAfterWalk)
+    return { ...step, note: 'Try the walk again, or use the Woodland Map.', how: step.overhead.how };
+  if (step.id === 'wave2' && state.extendTreatment?.open && state.extendTreatment.key === rootKey()) {
+    const hint = hooks.followUpExtensionHint?.(state.extendTreatment.preview);
+    if (hint) return { ...step, how: hint };
+  }
+  if (step.whenExtend && view.approved) return { ...step,
+    how: 'The plan is approved. Choose Edit plan in Work Plan before changing or extending the draft.' };
   if (step?.whenNoSample && !rackHasFellingThisYear(view, 1)) return { ...step, ...step.whenNoSample };
   const offer = step?.whenExtend ? extendOffer(view) : null;
   if (offer && step.whenExtend[offer]) return { ...step, ...step.whenExtend[offer] };
-  if (step?.whenRack2Dropped && !rackThinningUnderWay(view, 2, checkBaselineOf(entry, step, view.sessionId))) {
-    return { ...step, ...(view.approved ? step.whenRack2DroppedApproved : step.whenRack2Dropped) };
-  }
-  if (step?.whenNoCropTrees && view.areas.every((area) => area.cropTreeIds.length === 0)) return { ...step, ...step.whenNoCropTrees };
   const card = walkCard(step);
   if (card === step && step?.afterWalk && rack1SecondHalfOpen(entry, step, view)) return { ...step, ...step.afterWalk };
   return card;
@@ -1541,17 +1458,13 @@ function extendOffer(view) {
     if (eligible && !et.ids.includes(rack2)) return 'rack2Left';
     const offer = eligible ? inRack2(et.preview) : null;
     ui.extendNothing = offer?.removals.length ? null : extendBasis(view);
-    // The panel keeps Apply locked until this tree has been looked at (needsForkInspection).
-    if (offer?.removals.length && et.inspectedPreview !== et.preview && offer.habitatTreeIds.some((id) => treeLabel(id) === 'R2-13')) return 'inspect';
   }
   return ui.extendNothing && sameExtendBasis(ui.extendNothing, extendBasis(view)) ? 'nothing' : null;
 }
 
-// The 2D-only card is for a page with no desktop app behind it, and nothing else. A walk that was cancelled, stopped responding
-// or could not start says nothing about the next one (walk.js marks the whole session as "unavailable" after any of them), so the
-// card keeps offering 3D, and walk.js explains each failure itself.
+// Desktop launch failures keep the walk available for retry.
 export function walkCard(step) {
-  if (step?.overhead && typeof globalThis.window?.chrome?.webview?.postMessage !== 'function') return { ...step, ...step.overhead };
+  if (step?.overhead && !desktopHost()) return { ...step, ...step.overhead };
   return step;
 }
 
@@ -1605,36 +1518,34 @@ function visible(node) {
 
 // Pruning and young-tree inspection have no competing page cue, so keep their original card ids.
 const PAGE_CUE_OVERRIDES = ['overlays', 'advance-more', 'release', 'follow-up', 'history', 'by-hand', 'edit-plan'];
-const OWN_CUES = ['prune', 'mode-tree', 'overhead', 'snapshot', 'walk-rack-2'];
+const OWN_CUES = ['prune', 'mode-tree', 'overhead', 'walk'];
 function hasGuidedControl(step) {
-  return PAGE_CUE_OVERRIDES.includes(step?.spotlight) || OWN_CUES.includes(step?.spotlight);
-}
-
-function snapshotOpen() {
-  return !state.inspectorCollapsed && byId('side').getAttribute('data-pane') === 'history';
+  return Boolean(step?.guide && !step.spotlight) || PAGE_CUE_OVERRIDES.includes(step?.spotlight) || OWN_CUES.includes(step?.spotlight);
 }
 
 function guidedControl(step) {
   const spot = step.spotlight;
+  // Point to the next control without switching the player's lens or panel.
+  if (!spot && step.guide) {
+    const { lens, pane, focusId } = step.guide;
+    if (lens && lens !== state.lens) return document.querySelector('[data-lens-btn="' + lens + '"]');
+    if (pane && state.inspectorCollapsed) return byId('inspector-toggle');
+    if (pane && (byId('side').dataset.pane !== pane || !focusId)) return document.querySelector('[data-pane-button="' + pane + '"]');
+    return focusId ? byId(focusId) : null;
+  }
   if (spot === 'advance-more' || spot === 'mode-tree') return byId(spot);
   if (spot === 'history') return byId(byId('history-drawer').hidden ? 'history-open' : 'history-then-now');
   if (spot === 'overhead') {
     const overhead = byId('view25d-overhead');
     return visible(overhead) && overhead.getAttribute('aria-pressed') !== 'true' ? overhead : byId('tutorial-continue');
   }
-  // While controls are simplified the page hides the Results tab, so a closed snapshot is reopened with Show me how.
-  if (spot === 'snapshot') {
-    return byId(snapshotOpen() ? 'year-heading' : 'tutorial-show-how');
-  }
-  if (spot === 'walk-rack-2') return byId(state.areaId === rackIdsOf(state.view)?.[1] ? 'walk-rack' : 'tutorial-find-example');
+  if (spot === 'walk') return byId(!step.walkRack || state.areaId === rackIdsOf(state.view)?.[step.walkRack - 1] ? 'walk-rack' : 'woodland-minimap');
   const rack2Habitat = step.id === 'rack2-habitat';
+  if (rack2Habitat && state.areaId !== rackIdsOf(state.view)?.[1]) return byId('woodland-minimap');
   const filter = rack2Habitat ? 'habitat' : step.id;
   if (step.habitatExample && selectedId() && treeLabel(selectedId()) === step.habitatExample) return byId('habitat-button');
   if (spot === 'overlays' && !state.candidateFilter?.[filter]) {
     return byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-' + filter + '-toggle');
-  }
-  if (rack2Habitat && state.areaId !== rackIdsOf(state.view)?.[1]) {
-    return byId('learn-step').querySelector('.tutorial-step-note [data-tutorial-icon="e"]')?.parentElement;
   }
   if (state.inspectorCollapsed) return byId('inspector-toggle');
   const pane = byId('side').getAttribute('data-pane');
@@ -1682,12 +1593,6 @@ function refreshGuidedControl() {
   const lesson = activeLesson();
   const entry = lesson && progress.lessons[lesson.lessonId];
   const step = stepCard(entry, currentStep(lesson, entry), state.view);
-  // Closing the snapshot re-arms the button without folding the instructions.
-  if (step?.spotlight === 'snapshot' && ui.how?.key === stepKey(lesson, step) && !ui.how.folded && !snapshotOpen()) {
-    ui.how = null;
-    ui.renderKey = null;
-    queueRender();
-  }
   if (hasGuidedControl(step) && ui.spotlightHiddenFor !== stepKey(lesson, step)) paintGuidedControl(step);
 }
 
@@ -1701,18 +1606,20 @@ function paintGuidedControl(step) {
   if (target.closest('#side') || target.id === 'tutorial-continue') target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-// "Inspect R2-13" unlocks Apply without rendering the page, so the Extend card watches Apply itself and renders when its words
-// no longer match the panel.
+// Preview and pruning results can arrive after the card was rendered.
 function refreshExtendCard() {
   const lesson = activeLesson();
   const entry = lesson && progress.lessons[lesson.lessonId];
   const step = currentStep(lesson, entry);
-  if (state.view && step?.whenExtend && stepCard(entry, step, state.view).prompt !== ui.promptKey) queueRender();
+  if (!state.view || !(step?.whenExtend || step?.id === 'thinning-execute')) return;
+  const card = stepCard(entry, step, state.view);
+  if (ui.shownHow !== card.how || ui.shownNote !== card.note) queueRender();
 }
 
 function watchGuidedControls() {
   if (typeof MutationObserver !== 'function') return;
   new MutationObserver(refreshExtendCard).observe(byId('extend-accept'), { attributeFilter: ['disabled'] });
+  new MutationObserver(refreshExtendCard).observe(byId('batch-prune-queue'), { attributeFilter: ['disabled'] });
   const observer = new MutationObserver(refreshGuidedControl);
   for (const id of ['side', 'workspace', 'overlays-panel', 'batch-result', 'batch-prune-queue', 'history-drawer']) {
     observer.observe(byId(id), { attributeFilter: ['data-pane', 'data-inspector', 'hidden', 'disabled'] });
@@ -1723,7 +1630,7 @@ function watchGuidedControls() {
 function applySpotlight(lesson, entry, step) {
   let halo = null;
   const key = stepKey(lesson, step);
-  const show = step?.spotlight && ui.spotlightHiddenFor !== key;
+  const show = (step?.spotlight || step?.guide) && ui.spotlightHiddenFor !== key;
   if (show && hasGuidedControl(step)) paintGuidedControl(step);
   else clearSpotlights();
   if (show && !hasGuidedControl(step)) {
@@ -1816,7 +1723,7 @@ function showStarterState() {
 // New Woodland dialog. Only the listed recipe fields are ever sent, so neither flag reaches the server as a recipe field.
 // Repair round (B-1): whatever way a create ends without a new woodland on screen (refused, server error, view too large, lost
 // connection, an expired wait, or handed to the New Woodland question, which covers the card by itself while open), a pending
-// Replay or Restart is kept as before, so a later new session can still complete it, but it stops covering the map welcome.
+// Replay or Restart is kept as before, so a later new session can still complete it.
 async function createStarterQuietly(starter) {
   if (!starter || ui.starterLoading) return;
   const fromSessionId = state.view ? state.view.sessionId : null;
@@ -1824,7 +1731,6 @@ async function createStarterQuietly(starter) {
     await sendStarterCreate(starter);
   } finally {
     if (ui.pendingReplay && (state.view ? state.view.sessionId : null) === fromSessionId) {
-      ui.failedReplay = ui.pendingReplay;
       queueRender();
     }
   }
@@ -1953,12 +1859,45 @@ export function migrateLessonEntry(lesson, entry) {
       changed = true;
     }
   }
-  // Stage 1 used to open on the metrics card. Progress that had only opened it, with nothing done, starts at the navigation
-  // cards instead of being counted as past them, and keeps the marks recorded when it began.
-  if (lesson.lessonId === '01-reading-releasing' && entry.activeStepId === 'stand-metrics' && entry.completedStepIds.length === 0) {
-    entry.activeStepId = 'look-around';
-    if (entry.baselines['stand-metrics']) entry.baselines['look-around'] = entry.baselines['stand-metrics'];
-    changed = true;
+  if (lesson.scenarioId === 'scenario-1') {
+    if (entry.course === 4) {
+      // The four-stage course gained a read step. An older save in Rack 2 must
+      // not wrap back to it when completeStep looks for unfinished cards.
+      if (lesson.stage === 1 && !entry.completedStepIds.includes('rack-overview')) {
+        const later = lesson.steps.slice(lesson.steps.findIndex(step => step.id === 'rack-overview') + 1);
+        if (entry.completed || later.some(step => step.id === entry.activeStepId || entry.completedStepIds.includes(step.id))) {
+          entry.completedStepIds.push('rack-overview');
+          return true;
+        }
+      }
+      return changed;
+    }
+    entry.course = 4;
+    // Keep completed journeys intact. Old Stage 4 alone ended before the closing review.
+    if (entry.completed && lesson.stage !== 4) return true;
+    const old = entry.activeStepId;
+    const destinations = {
+      1: { 'stand-metrics': 'look-around', 'overhead-view': 'crop', 'check-marks': 'crop',
+        competitors: 'mark', prune: 'thinning-execute', execute1: 'thinning-execute',
+        'overhead-scan': 'walk-mark', 'draft-review': 'walk-mark', historyOpen: null, growthResponse: null },
+      2: { competitors: 'review', wave2: 'wave2', execute: 'execute' },
+      3: { compare1: 'gap', 'regen-lens': 'inspect-gap', 'chapter2-complete': 'inspect-young-trees' },
+      4: { wave3: 'cycle-rhythm', 'plant-oak': 'cycle-rhythm', 'execute-oak': 'cycle-rhythm',
+        advance1: 'cycle-rhythm', advance2: 'final-history', 'quiet-review': 'final-history', finalReview: 'final-history' },
+    }[lesson.stage];
+    if (lesson.stage === 1 && old === 'stand-metrics' && entry.baselines[old]) entry.baselines['look-around'] ??= entry.baselines[old];
+    const afterCut = lesson.stage === 1 && ['execute1', 'advance1', 'historyOpen', 'growthResponse'].some(id => entry.completedStepIds.includes(id));
+    const target = afterCut ? 'advance1' : entry.completed ? 'final-history' : Object.hasOwn(destinations, old) ? destinations[old] : old;
+    const index = target === null && (old === 'growthResponse' || old === 'historyOpen') ? lesson.steps.length : lesson.steps.findIndex(step => step.id === target);
+    if (index >= 0) {
+      for (const step of lesson.steps.slice(0, index)) {
+        if (!entry.completedStepIds.includes(step.id)) entry.completedStepIds.push(step.id);
+      }
+    }
+    const open = firstOpenStep(lesson, entry);
+    entry.activeStepId = open?.id ?? null;
+    entry.completed = !open;
+    return true;
   }
   for (const [index, step] of lesson.steps.entries()) {
     if (entry.completedStepIds.includes(step.id)) continue;
@@ -1998,23 +1937,108 @@ export function migrateLessonEntry(lesson, entry) {
   return changed;
 }
 
+export function migrateCourse(saved) {
+  const retired = saved.lessons[RETIRED_LESSON];
+  const finalId = 's1-04-expanding-light';
+  const legacy = retired && (retired.completed || retired.activeStepId || retired.completedStepIds.length);
+  let changed = Boolean(saved.mapWelcomePending);
+  delete saved.mapWelcomePending;
+  if ((legacy || saved.activeLessonId === RETIRED_LESSON) && saved.lessons[finalId]?.course !== 4) {
+    const entry = lessonEntry(saved, finalId);
+    entry.completed = Boolean(retired?.completed);
+    const step = entry.completed ? null : retired?.activeStepId === 'compare-0-50' ||
+      retired?.completedStepIds.includes('historyOpen') ? 'closing' : 'final-history';
+    entry.activeStepId = step;
+    const lesson = lessonById(finalId);
+    for (const card of lesson.steps) {
+      if (card.id === step) break;
+      markStepComplete(saved, finalId, card.id);
+    }
+    entry.course = 4;
+    if (saved.activeLessonId === RETIRED_LESSON) saved.activeLessonId = finalId;
+    changed = true;
+  }
+  return changed;
+}
+
+// The engine supplies the spacing advice. Count additions against the original marks even after undo or reload.
+export function followUpCropAllowed(view, baseline, areaId, id) {
+  const prior = area => baseline?.cropTreeIds?.find(rack => rack.areaId === area)?.ids;
+  if (!Array.isArray(view?.areas) || !view.areas.every(area => Array.isArray(prior(area.areaId)))) return false;
+  if (prior(areaId)?.includes(id)) return true;
+  const tree = view.areas.find(area => area.areaId === areaId)?.trees.find(tree => tree.treeId === id);
+  return tree?.isLiving === true && tree.isCropCandidate === true &&
+    view.areas.every(area => area.cropTreeIds.every(crop => prior(area.areaId).includes(crop)));
+}
+
+// Extend is atomic. Never accept a larger set of marks and silently undo some of them.
+export function extensionGapHint(view, baseline, preview) {
+  const crops = preview.targets.flatMap(rack => rack.cropTreeIds.map(id => [rack.rackId, id]));
+  if (!crops.length || (crops.length === 1 && followUpCropAllowed(view, baseline, ...crops[0]))) return '';
+  return 'Keep at most one new Crop Tree in a suggested gap. This proposal goes beyond that. Dismiss it and review Rack 2 by hand.';
+}
+
+const approvedAdvice = 'Work is approved. Open Work Plan and choose Execute or Cancel approved plan.';
+const draftAdvice = 'Unapproved draft marks won’t be cut. In Work Plan, approve and execute the work or clear the orders before advancing.';
+
+// Keep the reason in view until the next interaction, even when the guide is minimised.
+function refuseLessonAction(message) {
+  const notice = byId('lesson-refusal');
+  notice.textContent = message;
+  notice.hidden = false;
+  announce(message);
+  return false;
+}
+
 export function initTutorial() {
+  const clearReason = () => { byId('lesson-refusal').hidden = true; };
+  document.addEventListener?.('click', clearReason, true);
+  document.addEventListener?.('keydown', clearReason, true);
   progress = load();
   watchGuidedControls();
   hooks.cancelPendingReplay = () => {
     if (ui.startSent) return; // too late to cancel: sendFromWoodlandDialog settles it
     ui.pendingReplay = null; ui.openingWalk = null;
-    queueRender(); // the map welcome may have been waiting for this question to close
+    queueRender();
   };
   hooks.exitGuidedTutorial = exitScenarioOneStage;
   hooks.walkFinished = afterRackWalk;
-  let changed = false;
+  hooks.lessonSaved = (view, saved) => { if (linkSavedReadings(progress, view, saved)) persist(); };
+  hooks.lessonLoaded = (view, slot, restored) => { if (linkLoadedReadings(progress, view, slot, restored)) persist(); };
+  hooks.treeReading = (areaId, id) => earlierReading(progress.lessons['01-reading-releasing'], state.view, areaId, id);
+  hooks.followUpExtensionHint = preview => {
+    const lesson = activeLesson();
+    if (lesson?.lessonId !== 's1-02-second-thinning' || !preview?.proposedCropTreeCount) return '';
+    const entry = progress.lessons[lesson.lessonId];
+    if (!currentStep(lesson, entry)) return '';
+    return extensionGapHint(state.view, entry.baselines['follow-up'], preview);
+  };
+  hooks.allowFollowUpCrop = (areaId, id) => {
+    const lesson = activeLesson();
+    if (lesson?.lessonId !== 's1-02-second-thinning') return true;
+    const entry = progress.lessons[lesson.lessonId];
+    if (!currentStep(lesson, entry)) return true;
+    const allowed = followUpCropAllowed(state.view, entry.baselines['follow-up'], areaId, id);
+    return allowed || refuseLessonAction('You can keep at most one new Crop Tree at follow-up. Use Show Crop Candidates to find a gap. To change your choice, unmark the new tree first.');
+  };
+  hooks.allowLessonTime = () => {
+    const lesson = activeLesson();
+    if (lesson?.scenarioId !== 'scenario-1') return true;
+    const step = currentStep(lesson, progress.lessons[lesson.lessonId]);
+    if (!step) return true;
+    if (state.view?.approved) return refuseLessonAction(approvedAdvice);
+    if (!workPlanEmpty(snapshotOf(state))) return refuseLessonAction(draftAdvice);
+    return Boolean(step.time) || refuseLessonAction('Finish the current step before advancing time, or open Learn and choose Pause this lesson.');
+  };
+  let changed = migrateCourse(progress);
   for (const [lessonId, entry] of Object.entries(progress.lessons)) {
     const lesson = lessonById(lessonId);
     if (!isStartable(lesson)) continue;
     if (migrateLessonEntry(lesson, lessonEntry(progress, lessonId))) changed = true;
   }
   if (changed) persist();
+  // Replay can clear the only proof of completion before the first woodland is chosen.
+  recordScenarioOneUnlock();
   byId('learn-storage-note').textContent = CHROME.storageNote;
 }
 
@@ -2065,7 +2089,7 @@ export function chooseOpening(key) {
 export function scenarioOneMenuState() {
   return scenarioOneButton(progress);
 }
-// Starts the stage the Scenario 1 button names. Replay clears only the five Scenario 1 stage records (the Woodland Builder
+// Starts the stage the Scenario 1 button names. Replay clears only the Scenario 1 stage records (the Woodland Builder
 // unlock is kept in its own storage key, so it stays) and starts Stage 1 again on a fresh starter woodland.
 // options.discardConfirmed: the player has already agreed, in the Scenario 1 question main.js asks at Begin (repair round 2,
 // owner decision Q4), to lose the open Scenario 1 woodland's unsaved progress, so the New Woodland question is not asked again.
@@ -2135,13 +2159,11 @@ export function scenarioOneUnderWay() {
 // any other woodland opening instead drops the walk, so it can never turn up later.
 export function beginScenarioOne(startWalk, options = {}) {
   if (!progress || ui.startSent) return; // sent already: one start is enough
-  hideMapWelcomeNow();
   ui.openingWalk = { startWalk, fromSessionId: state.view ? state.view.sessionId : null };
   chooseScenarioOne(options);
   if (creatingStarter()) return;
   ui.openingWalk = null; // nothing to create: the untouched starter woodland was already open
   if (scenarioOneWoodlandOpen(state)) {
-    ui.openingWalkRan = true;
     window.setTimeout(startWalk, 0);
   }
 }
@@ -2153,7 +2175,6 @@ export function restartScenarioOne(startWalk) {
   const plan = scenarioOneRestartPlan();
   const lesson = lessonById(plan.lessonId);
   if (!lesson || !lesson.starter) return;
-  hideMapWelcomeNow();
   const fromSessionId = state.view ? state.view.sessionId : null;
   ui.pendingReplay = Object.freeze({ plan, fromSessionId });
   ui.openingWalk = { startWalk, fromSessionId };
@@ -2166,11 +2187,10 @@ export function settleStaleScenarioOne(context) {
   if (!progress) return 'keep';
   const verdict = staleScenarioOneProgress(progress, context);
   if (verdict !== 'drop') return verdict;
-  const ids = scenarioOneLessonIds();
+  const ids = [...scenarioOneLessonIds(), RETIRED_LESSON];
   for (const id of ids) delete progress.lessons[id];
   if (ids.includes(progress.activeLessonId)) progress.activeLessonId = null;
   delete progress.mapWelcomePending;
-  forgetWelcomeWording();
   persist();
   ui.renderKey = null;
   return verdict;
@@ -2196,7 +2216,7 @@ export async function sendFromWoodlandDialog(send) {
   ui.startSent = true;
   await whenIdle();
   ui.startSent = false;
-  queueRender(); // the map welcome may have been waiting for this send
+  queueRender();
   if (byId('woodland-dialog').open) return;
   if (ui.pendingReplay === pendingReplay) ui.pendingReplay = null;
   if (ui.openingWalk === openingWalk) ui.openingWalk = null;
@@ -2210,12 +2230,15 @@ function scenarioOneWoodlandOpen(st) {
   return Boolean(lesson && lesson.starter && CHECKS.woodlandIsStarter(snapshotOf(st), { starter: lesson.starter }));
 }
 export function scenarioWalkStage(index) {
-  // A paused lesson still belongs to the starter woodland. Builder replicas remain free play.
-  if (!state.scenarioOneWoodland) return null;
   const lesson = activeLesson();
-  const entry = lesson?.stage === 1 && lesson.scenarioId === 'scenario-1' && lessonEntry(progress, lesson.lessonId);
-  return index === 0 && ['look-around', 'overhead-view', 'stand-metrics', 'check-marks', 'crop', 'mark', 'habitat', 'rack1-framework'].includes(entry?.activeStepId)
-    ? 'pocket' : 'replicate';
+  if (!state.scenarioOneWoodland || lesson?.scenarioId !== 'scenario-1' || index < 0 ||
+      !CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter })) return null;
+  const step = currentStep(lesson, lessonEntry(progress, lesson.lessonId));
+  const rack = rackIdsOf(state.view)?.[index];
+  if (!step?.visit || !rack || !state.view.areas.some(area => area.areaId === rack) ||
+      (step.walkRack && step.walkRack !== index + 1)) return null;
+  if (step.visit === 'gap' && !wasThinned(state.view, index + 1)) return null;
+  return step.visit;
 }
 
 // Runs on every tutorial render, after completePendingReplay.
@@ -2229,7 +2252,6 @@ function settleOpeningWalk(st) {
   if (!ready && walk.fromSessionId === null) { walk.fromSessionId = st.view.sessionId; return; }
   ui.openingWalk = null;
   if (ready) {
-    ui.openingWalkRan = true;
     window.setTimeout(walk.startWalk, 0);
   }
 }
@@ -2237,11 +2259,6 @@ function settleOpeningWalk(st) {
 function applyScenarioOnePlan(plan) {
   for (const id of plan.clearLessonIds) delete progress.lessons[id];
   progress.opening = 'guided';
-  // A Scenario 1 start, Replay or Restart that begins Stage 1 from its first step arms the one-time map welcome.
-  if (startsAtMapWelcome(plan.lessonId)) {
-    progress.mapWelcomePending = true;
-    forgetWelcomeWording();
-  }
   persist();
   startLesson(plan.lessonId);
 }
@@ -2253,7 +2270,6 @@ function completePendingReplay(st) {
   // Chosen before the page's first read: that read only shows which woodland was already open.
   if (pending.fromSessionId === null) {
     ui.pendingReplay = Object.freeze({ ...pending, fromSessionId: st.view.sessionId });
-    if (ui.failedReplay === pending) ui.failedReplay = ui.pendingReplay; // its create has still ended
     return false;
   }
   ui.pendingReplay = null; // any other new session (a Load, another woodland) also ends the pending Replay
@@ -2332,7 +2348,7 @@ export function tutorialAfterRender(st) {
   if (sessionChanged && !ui.starterLoading && !ui.pendingReplay && isFreePlayBuilderStand(st)) exitScenarioOneStage();
   else if (sessionChanged && !ui.starterLoading && !ui.pendingReplay && isScenarioTwoStand(st)) exitScenarioOneStage();
   // The unchosen Year 0 view supplies the menu's commands, not a year or baseline for Stage 4.
-  if (!st.woodlandChosen && activeLesson()?.stage === 4) return;
+  if (!st.woodlandChosen && activeLesson()?.scenarioId === 'scenario-1') return;
   const wait = stageFourWait(activeLesson());
   if (wait) {
     pauseLesson();
@@ -2345,16 +2361,36 @@ export function tutorialAfterRender(st) {
   const lesson = activeLesson();
   const entry = lesson ? lessonEntry(progress, lesson.lessonId) : null;
   let step = currentStep(lesson, entry);
+  if (step && lesson.scenarioId === 'scenario-1' && st.woodlandChosen && CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter })) {
+    const year = st.view.source.ecologicalYear;
+    if (lesson.stage === 2 && entry.baselines['follow-up']?.sessionId !== st.view.sessionId) {
+      entry.baselines['follow-up'] = entry.baselines.review?.sessionId === st.view.sessionId
+        ? entry.baselines.review : captureBaseline(snapshot, 'follow-up');
+      dirty = true;
+    }
+    const noWork = entry.baselines[step.decisionId]?.noWork;
+    if (step.decisionId && (!workPlanEmpty(snapshot) || (noWork && year <= noWork.year &&
+        (noWork.sessionId !== st.view.sessionId || noWork.revision !== st.view.planStateRevision)))) {
+      restartFromStep(lesson, entry, lesson.steps.find(card => card.id === step.decisionId), snapshot);
+      step = currentStep(lesson, entry);
+      dirty = true;
+    }
+    // A continuation can already contain the cut. Don't ask for the same orders again.
+    if (lesson.stage === 1 && CHECKS.firstThinningDone(snapshot) &&
+        lesson.steps.indexOf(step) < lesson.steps.findIndex(card => card.id === 'rack2-walk')) {
+      while (step && step.id !== 'rack2-walk' && !step.time) {
+        completeStep(lesson, entry, step, snapshot);
+        step = currentStep(lesson, entry);
+      }
+      dirty = true;
+    }
+    if (lesson.stage === 1 && year === 0 && captureReadings(entry, st.view)) dirty = true;
+  }
   const finishedBatch = st.batchResult !== ui.releaseBatchResult ? st.batchResult : null;
   ui.releaseBatchResult = st.batchResult;
   if (lesson && entry && !entry.completed && !step) {
     activateStep(lesson, entry, firstOpenStep(lesson, entry), snapshot);
     step = currentStep(lesson, entry);
-    dirty = true;
-  }
-  const welcome = mapWelcomeOf(lesson, entry, step, snapshot);
-  if (progress.mapWelcomePending && isMapWelcomeLesson(lesson) && entry && (entry.completed || entry.completedStepIds.length > 0)) {
-    delete progress.mapWelcomePending; // Stage 1 is already under way: the welcome can never be due again for this start
     dirty = true;
   }
   if (step) {
@@ -2372,7 +2408,11 @@ export function tutorialAfterRender(st) {
     const cropBaselineMissing = cropRack && !hasCropBaseline;
     if (!baseline || baseline.sessionId !== st.view.sessionId || cropBaselineMissing || (step.id === 'walk-mark' && !baseline.rackMarks)) {
       // A different session (new woodland, Load): re-capture the baseline; nothing is completed by the switch itself.
+      const prior = baseline;
       baseline = captureBaseline(snapshot, step.id);
+      if (prior && lesson.scenarioId === 'scenario-1' && Number.isInteger(prior.year) && prior.year <= baseline.year) {
+        if (step.id === 'advance-regen' || step.id === 'cycle-review') baseline.year = prior.year;
+      }
       entry.baselines[step.id] = baseline;
       dirty = true;
     } else if (baseline.reviewTargetYear === null) {
@@ -2418,7 +2458,7 @@ export function tutorialAfterRender(st) {
       ready = !snapshot.standInspection && ui.inspectionVisit === st.view.sessionId &&
         CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter });
     }
-    if (welcome) ready = false; // nothing completes behind the map welcome
+    if (step.time && !workPlanEmpty(snapshot)) ready = false;
     if (ready) {
       completeStep(lesson, entry, step, snapshot);
       step = currentStep(lesson, entry);
@@ -2430,24 +2470,22 @@ export function tutorialAfterRender(st) {
   if (dirty) persist();
   recordScenarioOneUnlock();
 
-  // Chrome follows the active step (or the map welcome, which has no floating prompt or spotlight).
-  const card = welcome ? null : stepCard(entry, step, st.view);
+  const card = stepCard(entry, step, st.view);
+  ui.shownHow = card?.how;
+  ui.shownNote = card?.note;
   renderPrompt(card);
-  watchOpeningCover(welcome === 'waiting');
   renderLearnTab();
   const simplify = Boolean(lesson && lesson.simplify && entry && !entry.completed && !progress.simplifyOverride);
   setFlagAttribute(document.body, 'data-tutorial-simplify', simplify);
   const lensLimitChanged = applyLensLimit(lensLimitOf(lesson, entry));
   if (!step?.holdInspection || (sessionChanged && !snapshot.standInspection)) ui.inspectionVisit = null;
   updateReleaseExample(step, snapshot);
-  const pinsChanged = refreshMarkCheck(lesson, step);
-  const marks = welcome === 'shown' ? shownWelcomeMarks(st.view) : welcome ? welcomeMarks(st.view) : null;
-  const key = JSON.stringify([progress, welcome, marks, card?.prompt, card?.note, step?.id === 'advance1' && hasDraftWork(st.view), readReady(step), markCheckDone(lesson, step) ? ui.markCheck.text : null, step?.iconKey ? selectedId() : null, ui.inspectionVisit, ui.exampleRead?.example, ui.how, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
+
+  const key = JSON.stringify([progress, card?.prompt, card?.note, step?.time && hasDraftWork(st.view), readReady(step), card?.how, state.areaId, hooks.walkUnavailable?.(step?.visit), step?.iconKey ? selectedId() : null, ui.inspectionVisit, ui.exampleRead?.example, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
     step?.progress?.kind === 'planExecution' ? snapshot.planProjection : null, st.view.woodlandSummary, st.recipe, st.economyEnabled, Boolean(st.economy && st.economy.activeQuote), st.competition && st.competition.report ? st.competition.report.targetTreeId : null]);
   if (key !== ui.renderKey) {
     ui.renderKey = key;
-    if (welcome) renderMapWelcome(lesson, welcome, marks);
-    else renderStepCard(lesson, entry, step, snapshot);
+    renderStepCard(lesson, entry, step, snapshot);
     decorateControls(byId('learn-step'));
     const sidePane = byId('side')?.getAttribute('data-pane') || null;
     const openPane = !sidePane ? null : (state.inspectorCollapsed ? null : sidePane);
@@ -2466,10 +2504,6 @@ export function tutorialAfterRender(st) {
       ui.menuDirty = true;
     }
   }
-  // The "Check my marks" pins stay only while their step is on screen in the woodland they were checked in.
-  const keepPins = Boolean(state.markCheck && markCheckDone(lesson, step) && state.markCheck.sessionId === st.view.sessionId);
-  const pinsCleared = Boolean(state.markCheck) && !keepPins;
-  if (pinsCleared) state.markCheck = null;
   const halo = applySpotlight(lesson, entry, card);
   const ring = Boolean(step && step.ringWhileSelecting);
   const half = tutorialRack1Half();
@@ -2477,7 +2511,7 @@ export function tutorialAfterRender(st) {
   ui.mapHalf = half;
   state.tutorialRingWhileSelecting = ring;
   state.tutorialHalo = halo;
-  if (mapChanged || lensLimitChanged || pinsCleared || pinsChanged) queueRender();
+  if (mapChanged || lensLimitChanged) queueRender();
 }
 
 // Flushes deferred Learn menu / Then & Now renders the moment the Learn pane, History pane, or History drawer opens.

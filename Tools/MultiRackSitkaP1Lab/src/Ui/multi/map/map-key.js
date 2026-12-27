@@ -467,10 +467,10 @@ function baseLegendEntries(spec) {
       svg('circle', { class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1.25, 'stroke-width': 0.18 }),
       svg('circle', { class: 'legend-habitat-disc', cx: 0, cy: 0, r: 0.8, 'stroke-width': 0.14 }),
       svg('text', { class: 'legend-habitat-letter', x: 0, y: 0.38, 'font-size': 1.05, 'text-anchor': 'middle' }, 'H')] },
-    { key: 'crop-candidate', name: 'Crop candidate', short: 'Crop cand.', description: 'Amber ring · a stem the simulator suggests (G or Overlays)', draw: () => [
+    { key: 'crop-candidate', name: 'Crop candidate', short: 'Crop cand.', description: 'Amber ring · a tree the simulator suggests (G or Overlays)', draw: () => [
       ...legendCrown('sitka-spruce', 1.45),
       svg('circle', { class: 'legend-candidate-ring is-crop', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.2 })] },
-    { key: 'habitat-candidate', name: 'Habitat candidate', short: 'Habitat cand.', description: 'Dashed green ring, no letter · a stem the simulator suggests for wildlife (G or Overlays)', draw: () => [
+    { key: 'habitat-candidate', name: 'Habitat candidate', short: 'Habitat cand.', description: 'Dashed green ring, no letter · a tree the simulator suggests for wildlife (G or Overlays)', draw: () => [
       ...legendCrown('sitka-spruce', 1.45),
       svg('circle', { class: 'legend-candidate-ring is-habitat', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.2 })] },
     { key: 'reference', name: 'Reference · R / Comp. 1–5', short: 'Ref · R', description: 'Pinned reference & top 5', draw: (item, mpp) => [...legendCrown('sitka-spruce', 1.0), ...referenceMarks(item, mpp)] },
@@ -543,7 +543,7 @@ function renderCompactLegend(frame) {
   host.replaceChildren(...chips);
   const ctx = byId('legend-context-label');
   // Unified Woodland View: the compact key lists what is on the map now (contextual chips come and go with the selection).
-  if (ctx) ctx.textContent = expanded ? 'Every symbol on the map' : 'Symbols on the map now · ' + spec.lensLabel;
+  if (ctx) ctx.textContent = (expanded ? 'Every symbol on the map' : 'Symbols on the map now · ' + spec.lensLabel) + ' · Overhead (O)';
   const toggle = byId('legend-toggle');
   // Slice 3: "Show all symbols" is a switch with a fixed label; aria-expanded carries its state (and its look).
   if (toggle) toggle.setAttribute('aria-expanded', String(expanded));

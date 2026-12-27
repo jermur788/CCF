@@ -73,7 +73,7 @@ export const LESSON = Object.freeze({
       note: 'Continuous-cover forestry earns income from periodic thinnings while keeping the growing trees—your capital—on site. Before planning any work, read the top bar: your cash, your landowner hours and how dense the stand is.\n\nA newly created starter woodland opens with the game\'s default €12,000 of cash and 40 landowner hours a year; if you are reusing a starter woodland you have already worked in, your cash may be different, so read the figure that is actually there. Felling trees of this size is contractor work, not a job for the landowner, and every felling Work Plan you execute carries the contractor\'s €2,500 minimum job fee.',
       how: 'If the panel offers Create the starter woodland, click it first (the game asks before discarding unsaved work). Look at the top bar for cash and landowner hours, and at the stand numbers beside them.\n\nThen open the Work Plan tab (top right): with nothing marked yet it is empty, but this is where the contractor quote will appear once you choose trees to fell.',
       why: 'Knowing your budget before you mark a single tree keeps the thinning honest. Landowner hours pay for jobs you can do yourself; felling is always paid for in cash, and a small cut can cost more than the timber it brings in.',
-      showMe: Object.freeze({ pane: 'plan' }),
+      guide: Object.freeze({ pane: 'plan' }),
     }),
     Object.freeze({
       id: 'three-destinations',
@@ -83,7 +83,7 @@ export const LESSON = Object.freeze({
       note: 'Not every felled stem leaves on a lorry. Each tree in the Work Plan can be set to one of three destinations. Sell & Extract sells the timber at the price book, with extraction included in the contractor job.\n\nKeep for Own Use keeps the engine-graded timber for yourself: it brings no cash. Leave as Deadwood earns nothing and keeps no timber; the stem stays in the woodland as fallen deadwood.\n\nWhichever you choose, every stem is felled by the same grouped contractor job at the same rate and under the same €2,500 minimum—felling is never free. The game does not rate a felled stem for its wildlife value.',
       how: 'This step is a read. Choose Harvesting in the lens bar (or hold Shift and press 3), select a tree and look at its timber in the Tree panel.\n\nIn the Work Plan tab, a Fell row that is still pending shows destination buttons, compactly labelled Sell, Keep and Deadwood (the full names are read out by a screen reader and appear as tooltips). A new Fell order starts on Sell & Extract.\n\nIf your Work Plan is empty, no Fell row appears until you queue one in step 4. If it already holds orders, open it and inspect them; once a plan is approved, each Fell row shows its destination read-only instead of as buttons.',
       why: 'The destination changes what the thinning earns, not what it costs. Selling contributes towards the visit; keeping timber or leaving deadwood gives up that income for your own use or for the woodland, so decide which stems are worth more where they lie.',
-      showMe: Object.freeze({ pane: 'plan', lens: 'harvesting' }),
+      guide: Object.freeze({ pane: 'plan', lens: 'harvesting' }),
     }),
     Object.freeze({
       id: 'habitat-and-deadwood',
@@ -93,7 +93,7 @@ export const LESSON = Object.freeze({
       note: 'Dead and dying wood supports insects, fungi and nesting birds. While a tree is designated as a Habitat Tree, the game refuses to fell or prune that stem; you can remove the designation later. A Habitat Tree cannot also be a Crop Tree.\n\nThe game does not automatically protect the trees around it: release is planned around Crop Trees, so a forester decides deliberately which neighbours of a Habitat Tree to leave.\n\nYou have a range of options: designate a poor-form stem as a Habitat Tree, or set a small competitor in the Work Plan to Leave as Deadwood. This starter woodland may show little or no deadwood yet. The game records deadwood but does not score biodiversity, so the choice is yours to weigh.',
       how: 'Choose Habitat in the lens bar (or hold Shift and press 4) and look over the stand. Open Overlays and turn on Show Habitat Candidates to find coarse, forked or damaged stems, then select one and read its stem form in the Tree panel.\n\nDesignate as Habitat Tree is in the Tree panel if you decide to keep it, and the same button becomes Remove Habitat Designation once it is marked.',
       why: 'Keeping some poor timber trees and some deadwood is a deliberate trade: you give up that wood\'s value in exchange for structure and shelter in the woodland. Choosing those stems on purpose is better than leaving it to chance.',
-      showMe: Object.freeze({ lens: 'habitat' }),
+      guide: Object.freeze({ lens: 'habitat' }),
     }),
     Object.freeze({
       id: 'propose-release',
@@ -106,7 +106,7 @@ export const LESSON = Object.freeze({
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK,
         Object.freeze({ id: 'cropTreeCountAtLeast', params: Object.freeze({ min: 3 }) }),
         Object.freeze({ id: 'pendingFellPresent' })]) }),
-      showMe: Object.freeze({ pane: 'tree', focusId: 'crop-button' }),
+      guide: Object.freeze({ pane: 'tree', focusId: 'crop-button' }),
       explainId: 'crop-tree',
     }),
     Object.freeze({
@@ -119,7 +119,7 @@ export const LESSON = Object.freeze({
       why: 'Approving freezes the quote, so this is the moment to check that the visit is worth paying for and that the cut is not too heavy for the stand. Changing the plan is easy now and impossible once the work is done.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'quoteShown' }), Object.freeze({ id: 'planApproved' })]) }),
       spotlight: 'workplan',
-      showMe: Object.freeze({ pane: 'plan' }),
+      guide: Object.freeze({ pane: 'plan' }),
       explainId: 'work-plan-gate',
     }),
     // Steps 6 and 7 are split on purpose (Repair R2): the engine's suggested review year moves when the fell is executed
@@ -136,7 +136,7 @@ export const LESSON = Object.freeze({
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'fellExecutedSinceBaseline' })]) }),
       // Reads the pre-work revision captured at propose-release, so a fell executed during step 4 or 5 is still proven.
       baselineFrom: 'propose-release',
-      showMe: Object.freeze({ pane: 'plan' }),
+      guide: Object.freeze({ pane: 'plan' }),
       explainId: 'work-plan-gate',
     }),
     Object.freeze({
@@ -151,7 +151,7 @@ export const LESSON = Object.freeze({
         Object.freeze({ id: 'historyOpened' })]) }),
       // No baselineFrom: this step's own baseline is captured when it opens, after the fell, so only a year advanced after
       // execution counts.
-      showMe: Object.freeze({ focusId: 'advance' }),
+      guide: Object.freeze({ focusId: 'advance' }),
     }),
   ]),
 });
@@ -194,17 +194,17 @@ export const S2_HILLSIDE_GROUND = Object.freeze({
       note: 'This is a made-up woodland, not a surveyed Irish site. The ground falls east and south from a drier, more exposed west ridge down to a moister lower slope.\n\nScots pine stands mostly on the drier upper ridge, sessile oak and European beech sit lower down on fresher, moister ground, and Sitka spruce fills the middle. Open the Rack panel to read the server\'s elevation, slope, exposure and moisture summary for each species.',
       how: 'Open the Rack panel on the right-hand side and read the Scenario 2 · Hillside & site section. It lists the ground fall, each species\' average elevation, slope, exposure and dry or wet share, and which systems are switched on.',
       why: 'Reading the ground before marking trees stops you treating a dry, exposed ridge the same way as a sheltered, moist lower slope.',
-      showMe: Object.freeze({ pane: 'rack' }),
+      guide: Object.freeze({ pane: 'rack' }),
     }),
     Object.freeze({
       id: 's2-contours-and-slope',
       kind: 'read',
       title: 'Contours & Ground Cells',
       prompt: 'Show the contour lines and inspect a ground cell.',
-      note: 'Contour lines join places at the same height. They start off in the angled view and on in Overhead (T). Each view remembers your choice.\n\nUse Inspect Cell on the tools rail to read any 2.5 m spot\'s elevation, slope, exposure, moisture and simulated light, or toggle Soil Moisture inside Overlays.',
+      note: 'Contour lines join places at the same height. They start off in the angled view and on in Overhead (O). Each view remembers your choice.\n\nUse Inspect Cell on the tools rail to read any 2.5 m spot\'s elevation, slope, exposure, moisture and simulated light, or toggle Soil Moisture inside Overlays.',
       how: 'If the lines are hidden, click Contours at the bottom of the map. Follow a line across the hillside. Choose Inspect Cell on the left and click near the high west edge, then lower down on the east side. Compare the heights and slopes. Press Esc to return to Select Tree.',
       why: 'Ground shape controls where water sheds or gathers and which trees catch the wind, so checking both contours and individual cells grounds every marking choice.',
-      showMe: Object.freeze({ focusId: 'view25d-contours' }),
+      guide: Object.freeze({ focusId: 'view25d-contours' }),
     }),
     Object.freeze({
       id: 's2-starting-racks',
@@ -214,7 +214,7 @@ export const S2_HILLSIDE_GROUND = Object.freeze({
       note: 'Racks 1–3 are the 20 m management strips you plan by. Extraction racks are the 4 m cleared tracks that follow the slope so harvesting machines can reach the timber.\n\nTwo starting extraction racks are already cleared at 20 m and 40 m from the west edge. Check their slope access in the Rack panel or in Work Plan → Cut New Extraction Rack: the 20 m track has good going, while the 40 m track has a slower stretch, and any new extraction rack must stay at least 14 m from an existing one.',
       how: 'Open the Work Plan tab and expand Cut New Extraction Rack to see the starting extraction racks, the allowed new positions (6 m and 54 m) and the slope access advice for each.',
       why: 'On sloping ground, machine access depends on slope along and across the track as well as rack spacing. Checking access early avoids planning timber extraction where machines struggle.',
-      showMe: Object.freeze({ pane: 'plan' }),
+      guide: Object.freeze({ pane: 'plan' }),
     }),
     Object.freeze({
       id: 's2-first-crop-mark',
@@ -226,7 +226,7 @@ export const S2_HILLSIDE_GROUND = Object.freeze({
       why: 'Marking your chosen Crop Trees first gives the thinning a clear framework before you decide which neighbours to remove.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK,
         Object.freeze({ id: 'cropTreeCountAtLeast', params: Object.freeze({ min: 1 }) })]) }),
-      showMe: Object.freeze({ pane: 'tree', focusId: 'crop-button' }),
+      guide: Object.freeze({ pane: 'tree', focusId: 'crop-button' }),
       explainId: 'crop-tree',
     }),
   ]),
@@ -260,7 +260,7 @@ export const S2_MIXED_SPECIES = Object.freeze({
       note: 'Sitka spruce and Scots pine put on height and diameter faster on average than sessile oak and European beech. On the moister lower slope, vigorous spruce crowns can quickly overtop oak and beech pockets unless you give promising broadleaves crown space.\n\nUp on the drier west ridge, light-demanding Scots pine also needs overhead room to keep a healthy crown. You decide how much of the stand to favour for conifers and how much for broadleaves.',
       how: 'Click a Sitka spruce or Scots pine and then a sessile oak or European beech on the map. Compare their DBH, height, crown radius and ground elevation in the Tree panel.',
       why: 'A mixed woodland stays mixed only when thinning balances the faster growth of conifers against the slower pace of oak and beech.',
-      showMe: Object.freeze({ pane: 'tree' }),
+      guide: Object.freeze({ pane: 'tree' }),
     }),
     Object.freeze({
       id: 's2-inspect-competitors',
@@ -272,7 +272,7 @@ export const S2_MIXED_SPECIES = Object.freeze({
       why: 'Looking at each Crop Tree\'s immediate crown rivals shows whether a fast conifer is pinching a slower broadleaf or another crop stem.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK,
         Object.freeze({ id: 'competitionShownForCropTree' })]) }),
-      showMe: Object.freeze({ pane: 'tree' }),
+      guide: Object.freeze({ pane: 'tree' }),
       explainId: 'hegyi-ci',
     }),
     Object.freeze({
@@ -291,7 +291,7 @@ export const S2_MIXED_SPECIES = Object.freeze({
         note: 'Your Work Plan is already approved, so new draft marks are locked until you unlock it. Open Work Plan and click Edit plan (or Cancel approved plan) to return orders to draft, then keep at least two Crop Trees and stage a selective Fell order of your choice.',
         how: 'Open Work Plan, click Edit plan (or Cancel approved plan), mark at least two Crop Trees (C) if needed, and queue a rival or any living tree you choose to fell.',
       }),
-      showMe: Object.freeze({ pane: 'tree', focusId: 'crop-button' }),
+      guide: Object.freeze({ pane: 'tree', focusId: 'crop-button' }),
       explainId: 'crop-tree',
     }),
     Object.freeze({
@@ -302,7 +302,7 @@ export const S2_MIXED_SPECIES = Object.freeze({
       note: 'Switch to the Habitat lens to read deadwood records and sensitive ground. Designating a coarse, forked or cavity stem as a Habitat Tree protects it from felling and pruning while the mark stays on, and you can remove the mark later.\n\nStanding deadwood and natural old-age death are on in Scenario 2; standing snags appear only as trees die naturally over time, and the simulator records deadwood without assigning a biodiversity score.',
       how: 'Choose Habitat in the lens bar (or Shift + 4). Open Overlays → Show Habitat Candidates if you want to mark a defective tree with Designate as Habitat Tree (H).',
       why: 'Keeping a few ecological stems and fallen logs on the slope is a deliberate management choice alongside timber production.',
-      showMe: Object.freeze({ lens: 'habitat' }),
+      guide: Object.freeze({ lens: 'habitat' }),
     }),
   ]),
 });
@@ -335,7 +335,7 @@ export const S2_TIMBER_QUOTES_EXTEND = Object.freeze({
       note: 'Switch to the Harvesting lens and compare a Sitka spruce, a Scots pine and a broadleaf in the Tree panel to see how the engine grades each species.\n\nIn a pending Work Plan, each felled stem can be set to Sell & Extract, Keep for Own Use, or Leave as Fallen Deadwood. Every stem shares the same contractor visit and the €2,500 minimum call-out fee — felling is never free, and choosing Keep or Fallen Deadwood gives up cash revenue for timber you keep or wood left on the slope.',
       how: 'Choose Harvesting in the lens bar (Shift + 3), click a tree to check its grade, then open the Work Plan tab and inspect the Sell, Keep and Deadwood buttons on each pending Fell row.',
       why: 'Sorting which stems go to roadside sale, own use or fallen deadwood lets you balance cash flow against domestic timber and deadwood.',
-      showMe: Object.freeze({ pane: 'plan', lens: 'harvesting' }),
+      guide: Object.freeze({ pane: 'plan', lens: 'harvesting' }),
       explainId: 'felling-choices',
     }),
     Object.freeze({
@@ -347,7 +347,7 @@ export const S2_TIMBER_QUOTES_EXTEND = Object.freeze({
       how: 'Open the Extend tab on the right-hand panel. Check the Source sample rack and read each target rack\'s card; untick any rack that does not match before deciding whether to apply.',
       why: 'Copying a ridge-pine cut blindly onto a moist oak-and-beech lower slope can strip the wrong species or open ground unevenly.',
       extendTreatment: true,
-      showMe: Object.freeze({ pane: 'extend' }),
+      guide: Object.freeze({ pane: 'extend' }),
     }),
     Object.freeze({
       id: 's2-review-quote-approve',
@@ -366,7 +366,7 @@ export const S2_TIMBER_QUOTES_EXTEND = Object.freeze({
         how: 'Open the Work Plan tab and click Edit plan (or Cancel approved plan) to unlock editing. Select any living non-Crop tree on the map and click Fell this tree (or queue a Crop Tree rival with Add to Fell plan), review the contractor quote and click Approve.',
       }),
       spotlight: 'workplan',
-      showMe: Object.freeze({ pane: 'plan' }),
+      guide: Object.freeze({ pane: 'plan' }),
       explainId: 'work-plan-gate',
     }),
     Object.freeze({
@@ -376,11 +376,10 @@ export const S2_TIMBER_QUOTES_EXTEND = Object.freeze({
       prompt: 'Execute the approved Work Plan.',
       note: 'Execute carries out the approved thinning and settles the money: sold stems are credited, kept timber is added to Retained in the top bar, fallen deadwood stays on the slope, and the contractor is paid.',
       how: 'In the Work Plan tab, click Execute. Watch cash, retained timber and the stand update from the engine. (If you cancelled the approved plan or have no approved Fell order open, queue a Fell order on any living tree you choose, click Approve and then Execute.)',
-      why: 'Separating Approve from Execute ensures work happens only when you choose it, and lets you watch the settled cash and stand change together.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK,
         Object.freeze({ id: 'fellExecutedSinceBaseline' })]) }),
       baselineFrom: 's2-review-quote-approve',
-      showMe: Object.freeze({ pane: 'plan' }),
+      guide: Object.freeze({ pane: 'plan' }),
       explainId: 'work-plan-gate',
     }),
     Object.freeze({
@@ -394,7 +393,7 @@ export const S2_TIMBER_QUOTES_EXTEND = Object.freeze({
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK,
         Object.freeze({ id: 'yearAdvancedSinceBaseline' }),
         Object.freeze({ id: 'historyOpened' })]) }),
-      showMe: Object.freeze({ focusId: 'advance' }),
+      guide: Object.freeze({ focusId: 'advance' }),
     }),
   ]),
 });

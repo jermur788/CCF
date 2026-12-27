@@ -372,8 +372,8 @@
     ['X', 'Toggle crown see-through in the 2.5D stand view (display only).'],
     ['I', 'Open the Stand Inspection on the selected living tree to look at its crown and neighbours (+ / - zoom it, arrows walk round it). It keeps your viewing angle. Shift + T switches between hover and ranked tags. Add to Fell plan, the competitor ticks and every other button keep working inside it. I again, Esc or Close returns at once to exactly the view you left.'],
     ['M', 'Toggle single-rack focus vs all racks of the woodland'],
-    ['T', 'Look straight down at the selected tree or, with nothing selected, the whole stand. R restores the angled view.'],
-    ['Tab / Shift + Tab', 'After clicking the map: next / previous unmarked Crop candidate when Show Crop Candidates is on (trees already kept as Crop or Habitat Trees are skipped); unmarked Habitat candidate when Show Habitat Candidates is on; otherwise your marked Crop Trees. Always within the active rack, wrapping at both ends, and the same in Stand Inspection. Turn off both switches to review your marked Crop Trees when suggestions run out. While a candidate switch is on, Tab also steps through the candidates from the open Overlays box (never through its buttons). While the map is active, Tab steps trees from anywhere on the page and keyboard focus returns to the map; it keeps its usual job in dialogs, menus and text boxes, and inside the tutorial card or right-hand panel after F6.'],
+    ['O', 'Overhead looks straight down at the same spot or the tree you’re inspecting. R restores the angled view.'],
+    ['Tab / Shift + Tab', 'Step forward or back in the current rack. Tab visits visible unmarked Crop Candidates first, then Habitat Candidates. When none are shown, it visits your marked Crop Trees. F6 moves between panels.'],
     ['F6 / Shift + F6', 'Move keyboard focus between the map, the tutorial card (when one is shown) and the right-hand panel (when it is open): F6 goes forward, Shift + F6 goes back, and hidden panes are skipped. Inside the card or the panel, Tab and Shift + Tab move between its buttons and stay inside it; F6 back to the map (or a click on it) returns Tab to stepping through trees.'],
     ['History', 'Click History (top right) to open or close the Woodland History drawer. It has no keyboard shortcut.'],
     ['Advance Year', 'Time moves only from the Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles buttons (top right); none of them has a keyboard shortcut, and Skip to Review and both Skip cycles buttons ask you to confirm. If one of those buttons has keyboard focus, Enter or Space presses it once (holding the key never repeats it), and focus then returns to the map.'],
@@ -412,6 +412,7 @@
     g: Object.freeze({ action: 'rings' }),
     x: Object.freeze({ action: 'seeThrough' }),
     m: Object.freeze({ action: 'singleRack' }),
+    o: Object.freeze({ action: 'overhead' }),
     t: Object.freeze({ action: 'overhead' }),
     // Wave 2: I opens the Stand Inspection on the selected Crop Tree (main.js openOrFocusStandInspection).
     i: Object.freeze({ action: 'inspect' }),
@@ -722,7 +723,7 @@
     // Tutorial (TUT-P1): presentation flags the runner sets and the map renderer reads (the renderer never imports it).
     tutorialRingWhileSelecting: false,
     tutorialHalo: null, // { areaId, treeId } of the focal Crop Tree while its spotlight shows, or null
-    markCheck: null, // Scenario 1 "Check my marks": { sessionId, marks: [{ areaId, treeId, mark, label }] } pinned on the map, or null
+
     // UI & map controls: candidate filters (map halos per rack; Tab steps through them), the engine candidate
     // lists keyed by the root they were read from, the inspector's growth-history cache, the batch-prune quote cache and the 2.5D overhead snap.
     // All presentation state: every list, figure and eligibility comes from the engine.
@@ -935,7 +936,7 @@
     state.replacedSessionId = state.view?.sessionId;
     // The next view will initialise focus from its first rack, even if it reuses the old rack IDs.
     state.candidateFilter = { crop: false, habitat: false };
-    state.markCheck = null;
+
     state.activeRackId = null;
     state.selected = {};
     state.selectedJuvenile = null;
@@ -1299,8 +1300,10 @@
     walkUnavailable: null,
     renderWalk: null,
     mapReceipt: null,
-    lastWalkReturn: null, // walk.js: the last finished walk's returned marks for this tab ({ sessionId, rackIndex, changes, ... }) or null
-    focusMarkCheck: null, // main.js: pan and zoom the stand view onto the trees "Check my marks" pinned
+    walkView: null, restoreWalkView: null,
+    lessonSaved: null, lessonLoaded: null,
+    treeReading: null, allowLessonTime: null, allowFollowUpCrop: null, followUpExtensionHint: null,
+
     askRackChoice: null, // commands.js askRackChoice, for panels/work-plan.js (Extend Treatment accept)
     afterInspectionExit: null, // UI Redesign Slice 3: main.js returns to the Starting Menu after a survey opened from it
     clearCompetition: null,

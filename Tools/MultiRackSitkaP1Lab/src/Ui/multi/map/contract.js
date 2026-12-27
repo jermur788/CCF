@@ -191,7 +191,7 @@ export const MAP_CAMERA_COMMANDS = Object.freeze({
   SET: 'set',
   // UI & map controls. focus: {kind, areaId, u, v, xM, zM, elevationM} centres the view on one recorded tree position
   // without changing the view angle; optional spanM (zoom so trees that far apart fit) and aimAboveM (centre on a point that
-  // high above the ground, such as tree tops) serve the tutorial's "Check my marks". overhead: {kind, on, xM?, zM?} looks down at a tree or fits the stand.
+  // high above the ground) can frame crowns. overhead: {kind, on, xM?, zM?} looks down at a tree or fits the stand.
   FOCUS: 'focus',
   OVERHEAD: 'overhead',
 });

@@ -85,7 +85,7 @@ function woodland({ fells = ['MA-A-0093'], areas } = {}) {
       hooks.renderAll();
       for (let i = 0; i < 6; i++) await turn();
     },
-    // The tutorial's Extend card is up, which locks Apply until R2-13 has been looked at.
+    // Run with the tutorial’s Extend card on screen.
     lesson: () => { globalThis.document.querySelector = (selector) => (/rack2-thinning/.test(selector) ? new FakeNode() : null); },
     tick: async (checked) => {
       panel.onExtendTargetChange({ target: { checked, value: 'MA-B', matches: () => true } });
@@ -143,13 +143,13 @@ test('Close ends the inspection; an edit elsewhere keeps it', async () => {
   assert.equal(page.card(), null, 'and it stays closed');
 });
 
-test('with Rack 2 unticked and nothing inspected yet, Inspect shows the tree; only then does ticking Rack 2 find Apply unlocked', async () => {
+test('ticking Rack 2 enables Apply with or without a voluntary inspection', async () => {
   const page = woodland();
   page.lesson();
   await page.openExtend();
   await page.tick(false);
   await page.tick(true);
-  assert.equal(page.locked(), true, 'unticking and ticking is not a look at the tree');
+  assert.equal(page.locked(), false, 'a valid proposal needs no inspection');
   assert.equal(page.card(), null);
   await page.tick(false);
   await page.inspect().click();
@@ -230,7 +230,7 @@ test('a click that can show nothing counts for nothing', async () => {
   assert.deepEqual(page.looks, [], 'the map does not move either');
   for (let i = 0; i < 8; i++) await turn();
   assert.equal(page.card(), null);
-  assert.equal(page.locked(), true);
+  assert.equal(page.locked(), false, 'the fresh proposal is ready without inspection');
 });
 
 test('an inspection whose tree is no longer suggested, or whose reading failed, does not come back by itself', async () => {

@@ -384,30 +384,6 @@ function rackMarks(view, rack) {
     rivals: view.pending.filter(order => order.areaId === areaId).map(order => order.treeId) };
 }
 
-// Scenario 1 "Check my marks" (Stage 1, first step): which Rack 1 marks to show. walkReturn is the last finished walk's
-// record for this tab (walk.js): when it belongs to this woodland session and Rack 1, the check covers the marks that walk
-// brought back and that are still on those trees now (an undo or a later change drops one). Otherwise (no 3D walk, the
-// desktop app missing, another woodland) it covers every draft mark in Rack 1 now. Engine facts only; null without a view.
-// Returns { source: 'walk' | 'rack', marks: [{ areaId, treeId, mark }], arrived, undone }.
-export function marksToCheck(view, walkReturn) {
-  const now = rackMarks(view, 1);
-  if (!now) return null;
-  const markOf = (treeId) => now.crop.includes(treeId) ? 'CropTree' : now.habitat.includes(treeId) ? 'HabitatTree' :
-    now.rivals.includes(treeId) ? 'PendingFell' : null;
-  const fromWalk = walkReturn && walkReturn.sessionId === view.sessionId && walkReturn.rackIndex === 0 &&
-    Array.isArray(walkReturn.changes) ? walkReturn.changes.filter((change) => change && typeof change.treeId === 'string' && change.after) : null;
-  if (fromWalk) {
-    const kept = fromWalk.filter((change) => markOf(change.treeId) === change.after);
-    return { source: 'walk', marks: kept.map((change) => ({ areaId: now.areaId, treeId: change.treeId, mark: change.after })),
-      arrived: fromWalk.length, undone: fromWalk.length - kept.length };
-  }
-  const marks = [];
-  for (const [key, mark] of [['crop', 'CropTree'], ['rivals', 'PendingFell'], ['habitat', 'HabitatTree']]) {
-    for (const treeId of new Set(now[key])) marks.push({ areaId: now.areaId, treeId, mark });
-  }
-  return { source: 'rack', marks, arrived: marks.length, undone: 0 };
-}
-
 // Scenario 1 walk-step wrap-up: what the player has marked so far in the first half of Rack 1 (rack1HalfOf), counted from
 // engine IDs only. Null without a view or without tree positions, so nothing misleading is shown.
 // Returns { crop, rivals, habitat } where habitat is true while the starter Habitat Tree is still protected.
@@ -574,7 +550,7 @@ export function rack1HalfOf(zm) {
 }
 function rack1Habitat({ view }) {
   const rack = view?.areas?.find(area => area.areaId === rackIdsOf(view)?.[0]);
-  return Boolean(rack?.habitatTreeIds?.includes('MA-A-0122'));
+  return Boolean(rack?.habitatTreeIds?.length);
 }
 
 // What the player has marked so far in one half of Rack 1 (params.half). Counts for the card only: there is no target, and
@@ -671,10 +647,60 @@ function pruningOrders(snapshot) {
   return (snapshot.stage4?.pendingPrunes?.length || 0) + (snapshot.stage4?.approvedPrunes?.length || 0);
 }
 
-function workPlanEmpty(snapshot) {
-  const view = snapshot && snapshot.view;
-  return Boolean(view) && Array.isArray(view.pending) && view.pending.length === 0 && pruningOrders(snapshot) === 0 &&
-    (view.approved === null || view.approved === undefined);
+export function workPlanEmpty(snapshot) {
+  const { view, stage4, ecology } = snapshot;
+  const natural = stage4?.jayWindstorms;
+  const orders = [stage4?.pendingPrunes, stage4?.approvedPrunes, ecology?.pendingPlanting, ecology?.approvedPlanting,
+    ecology?.pendingClear, ecology?.approvedClear, natural?.pendingSalvage, natural?.approvedSalvage];
+  return Array.isArray(view?.pending) && view.pending.length === 0 && !view.approved &&
+    orders.every(list => list == null || (Array.isArray(list) && list.length === 0));
+}
+
+function rackOneCrops({ view }, params) {
+  const rack = view?.areas?.find(area => area.areaId === rackIdsOf(view)?.[0]);
+  return rack?.cropTreeIds?.length >= params.min;
+}
+
+export function wasThinned(view, rack) {
+  const id = rackIdsOf(view)?.[rack - 1];
+  return Boolean(view?.areas?.find(area => area.areaId === id)?.trees?.some(tree =>
+    tree.death?.cause === 'fell' && tree.death.mechanism === 'manual-work-plan') ||
+    view?.events?.some(event => event.areas?.some(area => area.areaId === id && area.fells?.length)));
+}
+
+function firstThinningDone(snapshot) {
+  return workPlanEmpty(snapshot) && wasThinned(snapshot.view, 1) && wasThinned(snapshot.view, 2);
+}
+
+function cycleExecuted(snapshot, params, baseline) {
+  const { view } = snapshot;
+  return workPlanEmpty(snapshot) && baseline?.sessionId === view.sessionId &&
+    (view.source.workRevision > baseline.workRevision || view.events?.some(event =>
+      event.ecologicalYear === baseline.year && event.workRevision <= view.source.workRevision));
+}
+
+export function shelteredPlant(snapshot) {
+  const { ecology } = snapshot;
+  const shelters = listOf(ecology, 'shelters');
+  return listOf(ecology, 'planted').find(tree => speciesWanted(null, tree.speciesId) && tree.juvenileId &&
+    shelters.some(item => item.juvenileId === tree.juvenileId));
+}
+
+function shelteredPlantQueued(snapshot) {
+  if (shelteredPlant(snapshot)) return true;
+  const { ecology } = snapshot;
+  const orders = [...listOf(ecology, 'pendingPlanting'), ...listOf(ecology, 'approvedPlanting')];
+  const plants = [...orders.filter(order => order.kind === 'Plant'), ...listOf(ecology, 'planted')];
+  return plants.some(tree => speciesWanted(null, tree.speciesId) && Number.isFinite(tree.xm) && Number.isFinite(tree.zm) &&
+    orders.some(order => order.kind === 'Shelter' && order.areaId === tree.areaId && order.xm === tree.xm && order.zm === tree.zm));
+}
+
+function shelteredPlantExecuted(snapshot) {
+  return Boolean(shelteredPlant(snapshot)) && workPlanEmpty(snapshot);
+}
+
+function independentReview(snapshot, params, baseline) {
+  return isCount(baseline?.year) && yearAtLeast(snapshot, { year: baseline.year + 4 });
 }
 
 // The engine's own review year, captured when the step began (DR-07: no year arithmetic in the browser).
@@ -716,7 +742,7 @@ function habitatTreeCountAtLeast(snapshot, params) {
 }
 
 export const CHECKS = Object.freeze({
-  woodlandIsStarter,
+  woodlandIsStarter, rackOneCrops, firstThinningDone, cycleExecuted, shelteredPlantQueued, shelteredPlantExecuted, independentReview,
   cropTreeCountIncreased,
   cropTreeCountAtLeast,
   competitionShownForCropTree,

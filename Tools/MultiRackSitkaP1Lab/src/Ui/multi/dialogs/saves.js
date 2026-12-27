@@ -196,11 +196,13 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
     }
     state.busy = true;
     document.documentElement.classList.add('busy');
+    const view = state.view;
     const outcome = await jsonCall('api/multi/save', 'POST', { fence: currentFence(), slot, replaceExisting: Boolean(existing) });
     state.busy = false;
     document.documentElement.classList.remove('busy');
     if (outcome.kind === 'ok' && outcome.payload && outcome.payload.saved) {
       const saved = outcome.payload.saved;
+      hooks.lessonSaved?.(view, saved);
       const durable = saved.status === 'durablyCommitted';
       saveStatus('Saved "' + saved.slot + '" · year ' + saved.ecologicalYear + ' · ' + saved.savedUtc + ' · ' +
         (durable ? label('MultiSavesDurable') : label('MultiSavesDurabilityUnconfirmed')), durable ? 'ok' : 'warn');
@@ -245,6 +247,8 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
     if (outcome.kind === 'ok' && outcome.payload && outcome.payload.view) {
       const useLaneReads = outcome.payload.view.areas && outcome.payload.view.areas.length >= 3;
       resetForLoad();
+      // Bind only a confirmed load, before applyPayload renders the new session.
+      hooks.lessonLoaded?.(outcome.payload.view, slot, outcome.payload.restored);
       byId('saves-dialog').close();
       if (useLaneReads) {
         const frame = await refreshMultiStandFrame(null, false, 'Load saved woodland');

@@ -24,7 +24,7 @@ const TERRAIN_PICK_OCCLUSION_M = 0.05;
 const DEFAULT_POLAR_RAD = (40 * Math.PI) / 180; // ~40 deg off vertical (within 35-45 deg requirement)
 const DEFAULT_AZIMUTH_RAD = (22 * Math.PI) / 180;
 const MIN_POLAR_RAD = 0.08;
-// Overhead snap (T): OrbitControls gimbal-locks at a polar angle of exactly 0, so "straight down" is this tiny angle off
+// Overhead snap (O): OrbitControls gimbal-locks at a polar angle of exactly 0, so "straight down" is this tiny angle off
 // vertical (0.006 deg). The azimuth is kept, so the screen orientation (camera up projected on the ground) does not flip.
 const OVERHEAD_POLAR_RAD = 1e-4;
 const SNAP_DURATION_MS = 420;
@@ -155,14 +155,34 @@ export function cameraRelativePanDirection(heldKeys, azimuthRad) {
   return { x: x / len, z: z / len };
 }
 
-// Overhead snap (T) zoom, playtest controls pass 2026-12-14. The fit used for the angled view leaves room for crowns
+// A pan can leave the orbit target above or below the ground. Follow the
+// centre ray to the nearest terrain surface, ignoring crowns and marks.
+export function overheadGroundPoint(camera, target, groundMeshes, sampleHeight) {
+  camera.updateMatrixWorld();
+  const raycaster = new Raycaster();
+  raycaster.setFromCamera(new Vector2(0, 0), camera);
+  const hit = raycaster.intersectObjects(groundMeshes, false)[0];
+  if (hit) return hit.point;
+
+  // Beyond the pickable racks use the surrounding countryside's height.
+  const point = target.clone();
+  const look = raycaster.ray.direction;
+  for (let i = 0; i < 8; i++) {
+    const dy = sampleHeight(point.x, point.z) - point.y;
+    if (Math.abs(dy) < 0.001) break;
+    point.addScaledVector(look, dy / look.y);
+  }
+  return point;
+}
+
+// Overhead snap (O) zoom, playtest controls pass 2026-12-14. The fit used for the angled view leaves room for crowns
 // projecting upwards at 40 degrees, which from straight overhead reads as a zoomed-out view of the countryside round a small
 // stand. Overhead, the zoom instead fits the stand's footprint (as turned on screen by the camera's compass direction) to
 // the view with a small margin, capped at OVERHEAD_MAX_ZOOM_GAIN. An elongated rack may need more room after an orbit.
 // Pure: bounds { spanX, spanZ }, aspect = width / height, baseHalfHeightM = the angled fit's half-height.
 export const OVERHEAD_FIT_MARGIN = 1.08;
 export const OVERHEAD_MAX_ZOOM_GAIN = 2;
-// Wave 4: the T snap no longer changes the zoom (it keeps the player's zoom); this fit stays exported for its unit checks.
+// Wave 4: the Overhead snap no longer changes the zoom (it keeps the player's zoom); this fit stays exported for its unit checks.
 export function overheadFitZoom(bounds, aspect, azimuthRad, baseHalfHeightM) {
   if (!bounds || !(baseHalfHeightM > 0)) return 1;
   const a = Number.isFinite(aspect) && aspect > 0.2 ? aspect : 1.6;
@@ -404,14 +424,14 @@ export function createView25dRenderer() {
   // MG-04: one reusable hover pill (species-first short label), owned by this renderer and removed with it.
   let hoverEl = null;
   let exampleMarker = null, reservedTint = null, reservedLabel = null;
-  const markCheckPins = new Map(); // treeId -> pin, for the tutorial's "Check my marks" (frame.markCheck)
+  let proposalLabel = null;
   let tagLayer = null;
   let tagFrame = null;
   let hoverPending = null;
   let hoverRaf = 0;
   let hoverInfo = { visible: false, text: '', areaId: null, treeId: null, lastHideReason: 'init', rect: null, apexPx: null };
   let hoverPick = null; // the frame record the pill currently names
-  // A camera snap (T) keeps the tree that was hovered when it started: the pill follows that crown while the camera tilts and
+  // A camera snap (O) keeps the tree that was hovered when it started: the pill follows that crown while the camera tilts and
   // stays on it afterwards. The pointer has not moved, so the tree now under it is not the player's choice; hit-based hover
   // resumes only when the pointer really moves (or on leave, press, rebuild, mode change or any other camera move).
   let hoverHold = null; // { pick, x, y } while held
@@ -610,8 +630,6 @@ export function createView25dRenderer() {
       cameraUp: { x: m[4], y: m[5], z: m[6] },
       cameraDir: { x: m[8], y: m[9], z: m[10] },
       crownsSeeThrough: crownOpacityReduced,
-      // One label per checked tree. Keep the underlying management rings.
-      checkedTrees: !inspection && lastFrame?.markCheck ? new Set(lastFrame.markCheck.filter(m => m.checked).map(m => m.treeId)) : null,
     });
     lastOverlayMs = performance.now() - t0;
   }
@@ -755,103 +773,27 @@ export function createView25dRenderer() {
     node.style.top = (1 - centre.y) * 50 + '%';
   }
 
-  // Label the crown centre even at distant zooms. Reserve every visible anchor
-  // before laying out text so a close neighbour never disappears under a label.
-  function spreadCheckedLabels(points) {
-    const { w, h } = containerSize();
-    const occupied = points.map(({ x, y }) => ({ l: x - 7, r: x + 7, t: y - 7, b: y + 7 }));
-    const host = containerEl.getBoundingClientRect();
-    let minX = 4, maxX = w - 4;
-    for (const id of ['tutorial-dock', 'side', 'stand-chip', 'view25d-overhead', 'woodland-minimap', 'walk-toast']) {
-      const box = document.getElementById(id)?.getBoundingClientRect();
-      if (!box?.width) continue;
-      if (id === 'tutorial-dock') minX = Math.max(minX, box.right - host.left + 5);
-      if (id === 'side') maxX = Math.min(maxX, box.left - host.left - 5);
-      occupied.push({ l: box.left - host.left, r: box.right - host.left, t: box.top - host.top, b: box.bottom - host.top });
+  // Only the tree currently under inspection in Extend Treatment needs a label.
+  function placeProposalLabel() {
+    const proposal = !inspection && lastFrame?.proposalInspection;
+    const tree = proposal && lastFrame.visibleAreas.find(area => area.areaId === proposal.areaId)
+      ?.items.find(item => item.treeId === proposal.treeId);
+    if (!tree) {
+      proposalLabel?.remove();
+      proposalLabel = null;
+      return;
     }
-    const sizes = points.map(({ pin }) => [pin.firstChild.offsetWidth, pin.firstChild.offsetHeight]);
-    points.forEach(({ pin, x, y }, i) => {
-      const [width, height] = sizes[i];
-      const label = pin.firstChild;
-      // Try short leaders first. Keep text in the clear strip between the two panels.
-      const clampX = l => Math.max(minX, Math.min(maxX - width, l));
-      let left = clampX(x - width / 2), top = Math.max(3, y - height - 12);
-      const positions = [[-width / 2, -height - 12], [-width / 2, 12], [13, -height / 2], [-width - 13, -height / 2]];
-      for (let row = 0; row <= points.length; row++) {
-        const offset = row * (height + 4);
-        for (const dy of [-height - 12 - offset, 12 + offset]) {
-          for (const dx of [13, -width - 13, -width / 2]) positions.push([dx, dy]);
-        }
-      }
-      for (const [dx, dy] of positions) {
-        const l = clampX(x + dx);
-        const t = y + dy;
-        if (t < 3 || t + height > h - 3 || occupied.some(b => l < b.r + 3 && l + width > b.l - 3 && t < b.b + 3 && t + height > b.t - 3)) continue;
-        left = l;
-        top = t;
-        break;
-      }
-      occupied.push({ l: left, r: left + width, t: top, b: top + height });
-      label.style.left = (left - x) + 'px';
-      label.style.top = (top - y) + 'px';
-      const dx = Math.max(left + 6, Math.min(x, left + width - 6)) - x;
-      const dy = Math.max(top, Math.min(y, top + height)) - y;
-      const line = pin.lastChild;
-      line.style.width = Math.hypot(dx, dy) + 'px';
-      line.style.transform = 'rotate(' + Math.atan2(dy, dx) + 'rad)';
-    });
-  }
-
-  // Scenario 1's "Check my marks" (tutorial/runner.js): a labelled pin over each tree it checked, following the crowns through
-  // camera moves like the example pointer above. Display only: outside picking, gone during Stand Inspection and as soon as
-  // the page stops sending frame.markCheck.
-  function placeMarkCheck() {
-    const wanted = !inspection && Array.isArray(lastFrame?.markCheck) ? lastFrame.markCheck : [];
-    const seen = new Set();
-    const points = [];
-    for (const mark of wanted) {
-      const tree = lastFrame.visibleAreas.find(a => a.areaId === mark.areaId)?.items.find(t => t.treeId === mark.treeId);
-      if (!tree) continue;
-      seen.add(mark.treeId);
-      let pin = markCheckPins.get(mark.treeId);
-      if (pin && pin.classList.contains('checked-mark') !== Boolean(mark.checked)) {
-        pin.remove();
-        pin = null;
-      }
-      if (!pin) {
-        pin = document.createElement('span');
-        pin.className = 'mark-check-pin';
-        pin.setAttribute('aria-hidden', 'true');
-        pin.append(document.createElement('span'));
-        if (mark.checked) {
-          pin.classList.add('checked-mark');
-          pin.append(document.createElement('i'));
-        }
-        containerEl.append(pin);
-        markCheckPins.set(mark.treeId, pin);
-      }
-      pin.dataset.mark = mark.mark;
-      pin.dataset.treeId = mark.treeId;
-      if (pin.firstChild.textContent !== mark.label) pin.firstChild.textContent = mark.label;
-      if (!mark.checked) {
-        placePointer(pin, tree); // Extend's single suggested tree
-        continue;
-      }
-      const centre = new Vector3(tree.xM, (tree.elevationM || 0) + tree.heightM + OVERHEAD_CLEARANCE_M, sceneZFromWorldZ(tree.zM)).project(camera);
-      pin.hidden = Math.abs(centre.x) > 1 || Math.abs(centre.y) > 1;
-      if (pin.hidden) continue;
-      const { w, h } = containerSize();
-      const x = (centre.x + 1) * w / 2, y = (1 - centre.y) * h / 2;
-      pin.style.left = x + 'px';
-      pin.style.top = y + 'px';
-      points.push({ pin, x, y });
+    if (!proposalLabel) {
+      proposalLabel = document.createElement('span');
+      proposalLabel.className = 'mark-check-pin';
+      proposalLabel.setAttribute('aria-hidden', 'true');
+      proposalLabel.append(document.createElement('span'));
+      containerEl.append(proposalLabel);
     }
-    if (points.length) spreadCheckedLabels(points);
-    for (const [treeId, pin] of markCheckPins) {
-      if (seen.has(treeId)) continue;
-      pin.remove();
-      markCheckPins.delete(treeId);
-    }
+    proposalLabel.dataset.mark = 'HabitatTree';
+    proposalLabel.dataset.treeId = tree.treeId;
+    if (proposalLabel.firstChild.textContent !== proposal.label) proposalLabel.firstChild.textContent = proposal.label;
+    placePointer(proposalLabel, tree);
   }
 
   // The kit and boundary trees are instanced by model across the entire countryside. Three's default
@@ -911,7 +853,7 @@ export function createView25dRenderer() {
     updateOverlayPlacement();
     placeReservedHalf();
     placeExample();
-    placeMarkCheck();
+    placeProposalLabel();
     placeFieldTags();
     if (inspection && inspection.layer && typeof inspection.layer.renderOffscreen === 'function') {
       inspection.layer.renderOffscreen(renderer, camera);
@@ -1465,7 +1407,7 @@ export function createView25dRenderer() {
     if (!cursorRaf && typeof requestAnimationFrame === 'function') cursorRaf = requestAnimationFrame(runCursor);
   }
 
-  // During a T snap the held tree's pill follows its crown; any other camera move hides the pill (anchored to a crown that
+  // During an Overhead snap the held tree's pill follows its crown; any other camera move hides the pill (anchored to a crown that
   // just moved on screen), ends the hold and names whatever is now under a still pointer.
   function followCameraMoveWithHover() {
     if (hoverHold && snapInfo.animating) { showHoverFor(hoverHold.pick); return; }
@@ -1476,7 +1418,7 @@ export function createView25dRenderer() {
 
   // Any other camera move under a still pointer (rack focus, centring on a selection, key panning, zoom, R): the named crown
   // has moved, so the pill was hidden; name whatever is under the pointer now, once per frame, as a pointer move would. Not
-  // during a drag, an inspection, a T snap (it keeps its own hold) or while anything covers the canvas at the pointer.
+  // during a drag, an inspection, an Overhead snap (it keeps its own hold) or while anything covers the canvas at the pointer.
   function reapplyHoverSoon() {
     if (!pointerOverCanvas || !treeCursorAllowed() || snapInfo.animating) return;
     if (document.elementFromPoint(lastPointer.x, lastPointer.y) !== canvasEl) return;
@@ -1845,8 +1787,6 @@ export function createView25dRenderer() {
     }
   }
 
-  // Wave 4: entering overhead keeps the player's exact zoom. It pans to centre on the selected tree (or the whole woodland's
-  // centre when none is selected), then tilts. Returning to the angled view keeps the current framing too.
   // The animation runs on requestAnimationFrame, but its end state never depends on frame cadence: a large software-rendered
   // canvas (e.g. SwiftShader at 1920x1080) can take longer than the whole animation per frame, or frames can stop entirely
   // (hidden tab). A completion timer at the animation's duration therefore applies the final angle and ends the snap if the
@@ -1867,7 +1807,10 @@ export function createView25dRenderer() {
     applyContours();
     if (overhead && currentBuild) {
       if (Number.isFinite(cmd.xM) && Number.isFinite(cmd.zM)) focusPoint(cmd);
-      else centreOnScenePoint(currentBuild.bounds.cx, currentBuild.bounds.cy, currentBuild.bounds.cz);
+      else {
+        const point = overheadGroundPoint(camera, controls.target, currentBuild.pickableGroundMeshes, sampleTargetGroundY);
+        centreOnScenePoint(point.x, point.y, point.z);
+      }
     }
     // Widen the orbit limit first so the controls never clamp the animation; narrow it again once back at 40 degrees.
     controls.minPolarAngle = OVERHEAD_POLAR_RAD;
@@ -1903,7 +1846,7 @@ export function createView25dRenderer() {
     const y = Number.isFinite(cmd.elevationM) ? cmd.elevationM : controls.target.y;
     let x = cmd.xM;
     let z = sceneZFromWorldZ(cmd.zM);
-    // Optional aimAboveM (the tutorial's "Check my marks", whose pins sit on the tree tops): centre on a point that high above
+    // Optional aimAboveM: centre on a point that high above
     // the ground. The aim itself stays on the ground (the pan limits snap it there): it slides down the line of sight instead,
     // so the raised point lands in the middle of the tilted view and nothing jumps on the next pan.
     if (Number.isFinite(cmd.aimAboveM) && cmd.aimAboveM > 0) {
@@ -1915,7 +1858,7 @@ export function createView25dRenderer() {
       }
     }
     centreOnScenePoint(x, y, z);
-    // Optional spanM (the tutorial's "Check my marks"): zoom so a group of trees that far apart fits, with room for their crowns
+    // Optional spanM: zoom so a group of trees that far apart fits, with room for their crowns
     // and labels. Never closer than the default framing would allow nor further out than the whole rack.
     if (Number.isFinite(cmd.spanM) && cmd.spanM >= 0) {
       camera.zoom = Math.min(controls.maxZoom, Math.max(1, baseHalfHeight / (cmd.spanM / 2 + 9)));
@@ -2343,6 +2286,34 @@ export function createView25dRenderer() {
   function workingCameraOf() {
     return { pose: poseNow(), position: camera.position.clone(), distance: camera.position.distanceTo(controls.target),
       overhead, minPolarAngle: controls.minPolarAngle };
+  }
+
+  // Unlike the public zoom readout this is unrounded. A walk can outlive a page reload.
+  let pendingWalkView = null;
+  function walkView() {
+    if (!camera || !controls || loading) return null;
+    const { pose, position, overhead, minPolarAngle } = workingCameraOf();
+    return { pose, position: position.toArray(), overhead, minPolarAngle };
+  }
+
+  function restoreWalkView(view) {
+    if (!view?.pose || view.position?.length !== 3 || !Array.isArray(view.position) ||
+        ![...view.position, view.pose.x, view.pose.y, view.pose.z, view.pose.zoom, view.minPolarAngle].every(Number.isFinite) ||
+        view.pose.zoom <= 0 || typeof view.overhead !== 'boolean') return;
+    if (loading || !camera || !controls) { pendingWalkView = view; return; }
+    cancelSnap();
+    overhead = view.overhead;
+    controls.minPolarAngle = view.minPolarAngle;
+    controls.target.set(view.pose.x, view.pose.y, view.pose.z);
+    camera.position.fromArray(view.position);
+    camera.zoom = view.pose.zoom;
+    camera.updateProjectionMatrix();
+    controls.update();
+    controls.target.set(view.pose.x, view.pose.y, view.pose.z);
+    camera.position.fromArray(view.position);
+    camera.updateMatrixWorld();
+    applyContours();
+    drawNow();
   }
 
   function openCropInspection(spec) {
@@ -2951,6 +2922,7 @@ export function createView25dRenderer() {
       }
       renderer.compile(scene, camera);
       loading = false;
+      if (pendingWalkView) { restoreWalkView(pendingWalkView); pendingWalkView = null; }
       drawNow();
       revealWhenDrawn();
       scheduleRetries();
@@ -3404,7 +3376,7 @@ export function createView25dRenderer() {
     hoverPick = null;
     hideHover('destroyed');
     exampleMarker = reservedTint = reservedLabel = null;
-    markCheckPins.clear();
+    proposalLabel = null;
     tagLayer = tagFrame = null;
     hoverEl = null; // removed with the host's children below
     const crownBtn = byId('view25d-crown-opacity');
@@ -3803,6 +3775,7 @@ export function createView25dRenderer() {
     hitTestClientPoint,
     setCamera,
     getCameraState,
+    walkView, restoreWalkView,
     getDiagnostics,
     // Optional extension beyond the MapRenderer contract (the 2D renderer has none of these; main.js checks before use).
     openCropInspection,

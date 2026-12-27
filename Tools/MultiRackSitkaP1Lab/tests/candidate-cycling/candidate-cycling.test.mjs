@@ -140,7 +140,7 @@ check('b1 Crop ON beats Habitat ON', () => {
   assert.deepEqual(pick.entries, CROP);
 });
 
-check('b2 Habitat ON is used only when Crop is OFF', () => {
+check('b2 Habitat ON is used when Crop is OFF', () => {
   const pick = chooseTabCycleSource({ cropOn: false, habitatOn: true, cropCandidates: CROP, habitatCandidates: HABITAT,
     markedCropTrees: MARKED });
   assert.equal(pick.kind, 'habitat');
@@ -162,15 +162,14 @@ check('b4 nothing available returns an empty, no-op list', () => {
   assert.deepEqual(chooseTabCycleSource(undefined), { kind: 'none', entries: [] });
 });
 
-check('b5 a filter that is ON never falls through while its list is empty (reading or refused)', () => {
-  const crop = chooseTabCycleSource({ cropOn: true, habitatOn: true, cropCandidates: [], habitatCandidates: HABITAT,
-    markedCropTrees: MARKED });
-  assert.equal(crop.kind, 'crop');
-  assert.deepEqual(crop.entries, []);
-  const habitat = chooseTabCycleSource({ cropOn: false, habitatOn: true, cropCandidates: CROP, habitatCandidates: null,
-    markedCropTrees: MARKED });
-  assert.equal(habitat.kind, 'habitat');
-  assert.deepEqual(habitat.entries, []);
+check('b5 the visible list wins even after C, then Habitat, then the marked trees', () => {
+  const options = { cropOn: true, habitatOn: true, selectedId: 'M-1', markedCropTrees: MARKED,
+    cropCandidates: CROP, habitatCandidates: HABITAT };
+  assert.deepEqual(chooseTabCycleSource(options), { kind: 'crop', entries: CROP });
+  options.cropCandidates = [];
+  assert.deepEqual(chooseTabCycleSource(options), { kind: 'habitat', entries: HABITAT });
+  options.habitatCandidates = [];
+  assert.deepEqual(chooseTabCycleSource(options), { kind: 'marked', entries: MARKED });
 });
 
 // ---- (c) wrap-around and stepping ---------------------------------------------------------------------------------------
@@ -958,10 +957,21 @@ check('p1 Crop candidates on: only unmarked candidates of the active rack (marke
 check('p2 single Crop candidate remains reachable, Habitat stays separate and no step crosses racks', () => {
   for (const kind of ['crop', 'habitat']) {
     const one = rackCycle(kind, [pc('C1', 1), pc('K1', 2), pc('X9', 1, 'area-2'), pc('X8', 2, 'area-2')], ['C1']);
-    assert.deepEqual(one, kind === 'crop' ? { kind, entries: [pc('K1', 2)], noOp: false } : { kind, entries: [], noOp: true });
+    assert.deepEqual(one, { kind, entries: [pc('K1', 2)], noOp: false });
     const none = rackCycle(kind, [pc('C1', 1)], ['C1']);
     assert.deepEqual(none, { kind, entries: [], noOp: true }, kind + ': none unmarked');
     assert.deepEqual(rackCycle(kind, []), { kind, entries: [], noOp: true }, kind + ': empty or still reading');
+  }
+});
+
+check('p2b either exhausted overlay steps living marked Crop Trees in this rack, both ways', () => {
+  const markedCropTrees = [pc('a', 1), pc('b', 3), pc('dead', 4), pc('foreign', 5, 'area-2')];
+  for (const kind of ['crop', 'habitat']) {
+    const cycle = rackTabCycle({ source: { kind, entries: markedCropTrees }, areaId: 'area-1', markedCropTrees,
+      isLiving: id => id !== 'dead', isMarked: () => true });
+    assert.equal(cycle.kind, 'marked');
+    assert.deepEqual(ids(cycle.entries), ['area-1:a', 'area-1:b']);
+    for (const dir of [-1, 1]) assert.equal(stepThrough(cycle.entries, pc('clicked', 2), dir).entry.treeId, dir > 0 ? 'b' : 'a');
   }
 });
 

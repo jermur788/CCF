@@ -120,11 +120,12 @@ import { renderTreePortrait } from './tree-portrait.js';
     const spName = speciesLabel(sp);
     const isReference = referenceIn(areaId) === id;
     const habitatRole = tree.isLiving && isHabitatTree(areaId, tree.treeId);
-    // Slice 2 Tree tab label: what the tree is to the player, its rack, and its species ("Crop Tree · Rack 1 · Sitka spruce").
+    // Species has its own link below the title.
     byId('insp-role').textContent = (item.isCrop ? 'Crop Tree' : habitatRole ? 'Habitat Tree' : isReference ? 'Reference tree' : 'Selected tree') +
-      ' · ' + areaName(areaId) + ' · ' + spName;
+      ' · ' + areaName(areaId);
     byId('insp-area').textContent = areaName(areaId);
-    byId('insp-id').textContent = treeTitle(tree.treeId);
+    byId('insp-id').textContent = treeLabel(tree.treeId);
+    byId('insp-id').title = treeTitle(tree.treeId);
     const habitat = tree.isLiving && isHabitatTree(areaId, tree.treeId);
     // Scenario 2: a dead stem the engine records as still standing is named a standing snag (the engine's deadwood posture).
     const snag = isScenarioTwoWoodland() && !tree.isLiving && s4Area(areaId)
@@ -132,7 +133,7 @@ import { renderTreePortrait } from './tree-portrait.js';
         deadwoodIsActive(d.life))
       : false;
     const chip = byId('insp-chip');
-    chip.textContent = item.isCrop ? 'C · ' + label('CropRetained') : habitat ? 'H · Habitat Tree'
+    chip.textContent = item.isCrop ? 'C · Retained' : habitat ? 'H · Habitat Tree'
       : snag ? 'Standing snag · ' + baseStatusText(item) : baseStatusText(item);
     chip.setAttribute('class', 'chip s-' + item.status + (item.isCrop ? ' crop' : '') + (habitat ? ' habitat' : '') + (snag ? ' snag' : ''));
     if (snag) chip.setAttribute('data-standing-snag', 'true');
@@ -154,9 +155,22 @@ import { renderTreePortrait } from './tree-portrait.js';
       keyFact('Diameter', fixed(tree.dbhCm, 1), 'cm'),
       keyFact('Height', fixed(tree.heightM, 1), 'm'),
       keyFact('Crown radius', fixed(tree.crownRadiusM, 1), 'm'));
+    const compare = byId('tree-comparison');
+    const year = state.view.source.ecologicalYear;
+    compare.hidden = !tree.isLiving || year === 0;
+    if (!compare.hidden) {
+      const earlier = hooks.treeReading?.(areaId, id);
+      const metric = (name, old, now, digits, unit) => el('span', null, name + ' ',
+        el('b', null, fixed(old, digits)), ' → ', el('strong', null, fixed(now, digits) + ' ' + unit));
+      compare.replaceChildren(el('strong', null, 'Then vs. Now'),
+        ...(earlier ? [el('span', null, 'Year ' + earlier.year + ' → Year ' + year),
+          metric('Diameter', earlier.dbhCm, tree.dbhCm, 2, 'cm'),
+          metric('Crown radius', earlier.crownRadiusM, tree.crownRadiusM, 3, 'm')]
+          : [el('span', null, 'No earlier reading for this tree')]));
+    }
     renderFormLine(tree, item.isCrop, habitat);
     byId('inspect-close').setAttribute('aria-label', 'Close inspection of ' + treeLabel(tree.treeId) + ' (Escape)');
-    byId('insp-pinned').textContent = isReference ? 'Reference stays pinned while choosing' : '';
+    byId('insp-pinned').textContent = isReference ? 'Your selection stays in view while you choose rivals.' : '';
     const facts = [
       pair('Species', spName + ' (' + sp + ')'),
       pair('DBH', fixed(tree.dbhCm, 2) + ' cm'),
@@ -238,7 +252,8 @@ import { renderTreePortrait } from './tree-portrait.js';
     }
     byId('insp-facts').replaceChildren(...facts);
     const crop = byId('crop-button');
-    crop.textContent = label(item.isCrop ? 'MultiUnmarkCrop' : 'MultiMarkCrop');
+    crop.textContent = item.isCrop ? 'Unmark Crop' : 'Mark as Crop';
+    crop.setAttribute('aria-label', label(item.isCrop ? 'MultiUnmarkCrop' : 'MultiMarkCrop'));
     crop.hidden = !tree.isLiving;
     byId('crop-note').textContent = item.isCrop ? label('MultiCropFellRefused') + '.' :
       item.status === 'PendingFell' ? 'This tree is in your Fell Plan. Choose Remove from Fell Plan, or ' + label('MultiMarkCrop') + ' to swap the Fell mark for a Crop mark.' :
@@ -296,7 +311,7 @@ import { renderTreePortrait } from './tree-portrait.js';
     button.hidden = !tree.isLiving;
     note.hidden = !tree.isLiving;
     if (!tree.isLiving) return;
-    button.textContent = habitat ? 'Remove Habitat Designation' : 'Designate as Habitat Tree';
+    button.textContent = habitat ? 'Unmark Habitat' : 'Mark as Habitat';
     button.setAttribute('aria-pressed', String(habitat));
     button.setAttribute('aria-label', habitat ? 'Remove the Habitat Tree designation of ' + treeLabel(tree.treeId)
       : 'Designate ' + treeLabel(tree.treeId) + ' as a retained Habitat Tree');
@@ -334,6 +349,10 @@ import { renderTreePortrait } from './tree-portrait.js';
     const box = byId('insp-growth');
     const list = byId('insp-growth-list');
     const note = byId('insp-growth-note');
+    if (box.dataset.tree !== tree.treeId) {
+      box.open = false;
+      box.dataset.tree = tree.treeId;
+    }
     const detail = treeHistoryDetail(areaId, tree.treeId);
     box.hidden = false;
     if (detail.pending || detail.refusal) {
@@ -362,7 +381,7 @@ import { renderTreePortrait } from './tree-portrait.js';
 
   function renderPruneBox(areaId, tree, item, ps) {
     const box = byId('prune-box');
-    box.hidden = !tree.isLiving || !ps;
+    byId('tree-pruning').hidden = box.hidden = !tree.isLiving || !ps;
     if (box.hidden) return;
     byId('prune-lifts').textContent = speciesLabel(ps.speciesId) + ' · ' + ps.lifts + ' / ' + ps.maxLifts + ' lifts (' + ps.minIntervalYears + '-yr wait)';
     let status;

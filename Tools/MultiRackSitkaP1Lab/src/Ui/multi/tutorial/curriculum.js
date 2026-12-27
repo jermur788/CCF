@@ -3,19 +3,19 @@
 // LESSONS entry here; a brand-new module file also needs route/resource registration (src/Ui/MultiRoutes.cs, the csproj).
 // Every tutorial string that is not lesson copy lives in CHROME, so a later language pack can replace it.
 //
-// S1-50YR: Scenario 1 is one 5-stage, 50-year pure-forestry journey on the 0.16 ha, 2-rack Sitka starter (Money off). The
+// S1-50YR: Scenario 1 is one four-stage pure-forestry journey on the 0.16 ha, 2-rack Sitka starter (Money off). The
 // menu is grouped by scenario: Scenario 1 live, Scenario 2 "Working Mixed Forest" and Scenario 3 "New Farm Woodland" as
 // slots. A lesson joins a scenario through its own `scenarioId`; the parked Timber, Costs & Woodland Habitat card already sits
 // in Scenario 2 and becomes playable by changing its own availability.
 import { el, svg } from '../dom.js';
 import { LESSON as LESSON_CONTROLS } from './lessons/controls.js';
 import { LESSON as STAGE_1, STAGE_2 } from './lessons/01-reading-releasing.js';
-import { LESSON as STAGE_3, STAGE_4, STAGE_5 } from './lessons/02-next-generation.js';
+import { LESSON as STAGE_3, STAGE_4 } from './lessons/02-next-generation.js';
 import { S2_HILLSIDE_GROUND, S2_MIXED_SPECIES, S2_TIMBER_QUOTES_EXTEND } from './lessons/03-timber-habitat.js';
 import { LESSON as SCENARIO_3_OUTLINE } from './lessons/04-whole-woodland.js';
 
-// The controls fast path, the five Scenario 1 stages in order, the three Scenario 2 hillside lessons, then Scenario 3.
-export const LESSONS = Object.freeze([LESSON_CONTROLS, STAGE_1, STAGE_2, STAGE_3, STAGE_4, STAGE_5,
+// The controls fast path, the four Scenario 1 stages in order, the three Scenario 2 hillside lessons, then Scenario 3.
+export const LESSONS = Object.freeze([LESSON_CONTROLS, STAGE_1, STAGE_2, STAGE_3, STAGE_4,
   S2_HILLSIDE_GROUND, S2_MIXED_SPECIES, S2_TIMBER_QUOTES_EXTEND, SCENARIO_3_OUTLINE]);
 
 // The scenario ladder. Titles and notes are in CHROME.scenarios (keyed by scenarioId).
@@ -39,7 +39,8 @@ export function lessonsOfScenario(scenarioId) {
 }
 
 // ---- Scenario 1 status for the Starting Menu (Demo 1 Woodland Builder packet) ------------------------------------------
-// Scenario 1 is finished when its last stage (the 50-year woodland) is complete. Pure: reads tutorial progress only.
+// Scenario 1 is finished when its last stage is complete. Pure: reads tutorial progress only.
+export const RETIRED_LESSON = 's1-05-fifty-year-woodland';
 export function scenarioOneLessonIds() {
   return lessonsOfScenario('scenario-1').filter(isStartable).map((lesson) => lesson.lessonId);
 }
@@ -47,7 +48,8 @@ export function scenarioOneComplete(progress) {
   const ids = scenarioOneLessonIds();
   const last = ids[ids.length - 1];
   const entry = progress && progress.lessons ? progress.lessons[last] : null;
-  return Boolean(entry && entry.completed === true);
+  return progress?.lessons?.[RETIRED_LESSON]?.completed === true ||
+    Boolean(entry?.completed && entry.completedStepIds?.includes('finish'));
 }
 // The lesson the adaptive Scenario 1 button opens: the stage already running, else the first unfinished stage, else Stage 1
 // again (Replay).
@@ -60,19 +62,19 @@ export function scenarioOneTarget(progress) {
 }
 // What the adaptive Scenario 1 button does (Repair 1, finding 1). Decided BEFORE any record is cleared, so Replay can never
 // fall back to the still-active final stage: Replay always means Stage 1 on a fresh starter woodland (freshStarter: the
-// starter is created even if the open woodland has the starter's recipe, e.g. the 50-year woodland at a later year).
+// starter is created even if the open woodland has the starter's recipe, e.g. a woodland at a later year).
 export function scenarioOnePlan(progress) {
   const ids = scenarioOneLessonIds();
   if (scenarioOneComplete(progress)) {
-    return Object.freeze({ mode: 'replay', lessonId: ids[0], clearLessonIds: Object.freeze(ids.slice()), freshStarter: true });
+    return Object.freeze({ mode: 'replay', lessonId: ids[0], clearLessonIds: Object.freeze([...ids, RETIRED_LESSON]), freshStarter: true });
   }
   return Object.freeze({ mode: 'continue-or-start', lessonId: scenarioOneTarget(progress), clearLessonIds: Object.freeze([]), freshStarter: false });
 }
 // Restart Scenario 1 (playtest 2026-12-17, Starting Menu): the Replay plan whatever the stored progress says, so Stage 1 starts
-// again on a fresh Year-0 starter woodland and the five stage records are cleared only once that woodland exists.
+// again on a fresh Year-0 starter woodland and including retired stage records are cleared only once that woodland exists.
 export function scenarioOneRestartPlan() {
   const ids = scenarioOneLessonIds();
-  return Object.freeze({ mode: 'replay', lessonId: ids[0], clearLessonIds: Object.freeze(ids.slice()), freshStarter: true });
+  return Object.freeze({ mode: 'replay', lessonId: ids[0], clearLessonIds: Object.freeze([...ids, RETIRED_LESSON]), freshStarter: true });
 }
 // No phantom Continue (playtest 2026-12-17). Stage progress lives in browser storage (and the desktop app's preferences file),
 // but the woodland it belongs to lives only in the page server's memory until the player saves it. When the page opens on a
@@ -149,30 +151,14 @@ export const CHROME = Object.freeze({
   aboutLesson: 'About this lesson',
   stepOf: (n, total) => 'Step ' + n + ' of ' + total,
   lessonComplete: 'Lesson complete. Well done.',
-  showMeHow: 'Show me how',
   whyMatters: 'Why does this matter?',
-  // Scenario 1 "Check my marks" (runner.js renderMarkCheck): what the check looked at, in plain words. names is a short list
-  // such as "R1-99 (Crop Tree), R1-93 (rival to fell)". onMap is false when the 2.5D view cannot be drawn, so no pins exist.
-  markCheckNoMap: 'The map can’t be shown here, so nothing is pinned.',
-  markCheckName: { CropTree: 'Crop Tree', PendingFell: 'rival to fell', HabitatTree: 'Habitat Tree' },
-  markCheckWalk: (count, names, onMap = true) => 'Checked the ' + (count === 1 ? 'mark' : count + ' marks') + ' that came back from your 3D walk: ' +
-    names + '. ' + (count === 1 ? 'It is' : 'They are') + (onMap ? ' pinned on the map, and still only a draft.' : ' still only a draft. ' + CHROME.markCheckNoMap),
-  markCheckRack: (count, names, onMap = true) => 'No 3D walk came back in this woodland, so these are the draft marks in Rack 1 now: ' + names +
-    '. ' + (onMap ? (count === 1 ? 'It is' : 'They are') + ' pinned on the map.' : CHROME.markCheckNoMap),
-  markCheckUndone: (count) => (count === 1 ? 'One mark from the walk has' : count + ' marks from the walk have') + ' been undone or changed since.',
-  markCheckAllUndone: (count) => (count === 1 ? 'The mark' : 'All ' + count + ' marks') + ' from your 3D walk ' + (count === 1 ? 'has' : 'have') +
-    ' been undone or changed since, so there is nothing to check. You can mark trees in the next steps.',
-  markCheckNoneFromWalk: 'No draft marks came back from your 3D walk, so there is nothing to check. That’s fine: the next steps show you how to mark from the map.',
-  markCheckNone: 'No 3D walk came back in this woodland and Rack 1 has no draft marks yet, so there is nothing to check. You’ll mark your first Crop Tree in the next step.',
-  markCheckMore: (count) => 'and ' + count + ' more',
   // Scenario 1 walk step (runner.js, before the 3D walk): a short recap of the first half of Rack 1 from engine counts.
   firstHalfRecap: ({ crop, rivals, habitat }) => 'Your first half of Rack 1 · ' + crop + (crop === 1 ? ' Crop Tree' : ' Crop Trees') + ' · ' +
     rivals + (rivals === 1 ? ' rival' : ' rivals') + ' to fell · Habitat Tree ' + (habitat ? 'protected' : 'not protected'),
   // Scenario 1, the two halves of Rack 1: what is marked so far (engine counts). There is no target and nothing is graded.
   halfCounts: (crops, withRival) => (crops ? 'In this half: ' + crops + (crops === 1 ? ' Crop Tree' : ' Crop Trees') + ', ' +
     withRival + ' with a rival to fell.' : 'You have no Crop Trees in this half yet.'),
-  halfNoRival: (count) => (count === 1 ? 'One Crop Tree has no rival to fell. You can pick one or two.'
-    : count + ' Crop Trees have no rival to fell. You can pick one or two for each.'),
+  halfNoRival: count => count === 1 ? 'One crown has no rival chosen.' : count + ' crowns have no rival chosen.',
   halfHabitatGone: 'Your Habitat Tree is no longer protected. You can protect it again.',
   halfShowHabitat: 'Show my Habitat Tree',
   halfShowNoRival: (count) => (count === 1 ? 'Show it' : 'Show the first one'),
@@ -180,18 +166,6 @@ export const CHROME = Object.freeze({
   // UI Redesign Slice 4: the "Why does this matter?" deep link into the In-Game Encyclopedia (topic from encyclopedia/links.js).
   encyclopediaLink: (title) => 'Read “' + title + '” in the Encyclopedia',
   continue: 'Continue',
-  // Playtest Round 2, Phase 2: the one-time "Welcome to the Woodland Map" card shown before Step 1 of Stage 1 (runner.js
-  // renderMapWelcome). It is not a lesson step, so step numbers and counts are unchanged. The first line names only marks the
-  // player really has: the 3D walk's marks when the woodland has marks and the desktop app is attached, otherwise a neutral
-  // wording; the third line says a 3D walk needs the desktop app when the page runs without it.
-  mapWelcomeTitle: 'Welcome to the Woodland Map',
-  mapWelcomeWhat: (marks) => 'This is your whole woodland: both extraction racks, every tree crown and ' +
-    (marks === '3d' ? 'the marks you made on your 3D walk.' : marks === 'some' ? 'the marks you have made.' : 'any marks you add.'),
-  mapWelcomeDo: 'Here you can check tree measurements and stand figures, plan thinning across a whole rack quickly, extend a treatment to other racks and advance the years to watch the woodland grow.',
-  mapWelcomePair: (desktop) => 'Use the map for the big picture and spacing. ' + (desktop
-    ? 'Take a 3D walk whenever you want to judge trunks and crowns at eye level.'
-    : 'In the desktop app, a 3D walk lets you judge trunks and crowns at eye level.'),
-  mapWelcomeStart: 'Start Step 1',
   waiting: 'Waiting for this to happen in the woodland…',
   cannotCheck: 'This step cannot be checked right now.',
   starterNeeded: 'This lesson uses its own small starter woodland. Your current woodland is a different one.',
@@ -207,7 +181,7 @@ export const CHROME = Object.freeze({
   quickStartHeading: 'Quick start',
   scenarios: Object.freeze({
     'scenario-1': Object.freeze({ title: 'Scenario 1: Inherited Sitka Plantation',
-      note: 'Five stages over 50 years on a small two-rack Sitka spruce plot. Pure forestry. Start any stage at any time.' }),
+      note: 'Four stages in a two-rack Sitka woodland. Follow the trees from first thinning to independent management.' }),
     'scenario-2': Object.freeze({ title: 'Scenario 2: Working Mixed Forest',
       note: 'Three lessons on a made-up 0.48 ha hillside mixed woodland (Sitka spruce, Scots pine, sessile oak, European beech) with contours, extraction racks and money. Start any lesson at any time.' }),
     'scenario-3': Object.freeze({ title: 'Scenario 3: New Farm Woodland', note: 'Planned—not available yet.' }),
@@ -411,7 +385,7 @@ export function controlIcon(name) {
 
 // Match only controls, never a Class C stem, a rack number, a year or the article “A”. Wave 4: a free-standing + or − / -
 // (spaces around it, never Shift + n or a hyphenated word) is the zoom key, and “arrow keys” is drawn as the four arrows.
-const references = /(?<=^|[\s(])(?<!Shift )[+−-](?=[\s),]|$)|\b(?:arrow keys|W A S D|Tab|Space(?:bar)?|[GHTQE]|(?<!Class )C|1(?:–|-| to )5|(?<=Shift \+ |Shift and press )[1-5]|[Ll]eft-click|[Rr]ight-click|(?:scroll )?wheel|left mouse button|right button to orbit|Overlays|Rack(?= tab)|Retain as Crop Tree|Extend Treatment|Work Plan|Advance Year)\b/g;
+const references = /(?<=^|[\s(])(?<!Shift )[+−-](?=[\s),]|$)|\b(?:arrow keys|W A S D|Tab|Space(?:bar)?|[GHOTQE]|(?<!Class )C|1(?:–|-| to )5|(?<=Shift \+ |Shift and press )[1-5]|[Ll]eft-click|[Rr]ight-click|(?:scroll )?wheel|left mouse button|right button to orbit|Overlays|Rack(?= tab)|Retain as Crop Tree|Extend Treatment|Work Plan|Advance Year)\b/g;
 function controlNames(reference) {
   if (reference === '+') return ['plus'];
   if (reference === '−' || reference === '-') return ['minus'];

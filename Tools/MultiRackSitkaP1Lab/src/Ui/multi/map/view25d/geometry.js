@@ -1227,7 +1227,7 @@ export const EXTEND_PREVIEW_COLOURS = Object.freeze({
   removal: 0xff5c4d,
 });
 // MG-01: stroke strengths for ordinary and selected Crop Trees. A thin line needs more strength than the old wide band (0.46).
-export const CROP_RING_SOFT_OPACITY = 0.85;
+export const CROP_RING_SOFT_OPACITY = 0.98;
 export const CROP_RING_SELECTED_OPACITY = 1.0;
 // MG-02: the teaching ring radius (spec A-05). Guidance only: the lower end of the owner's 10-12 m rule of thumb, never an
 // eligibility test. The stand view no longer draws this ring (Wave 2, 2026-12-11); the value stays for diagnostics/tests.
@@ -1830,9 +1830,9 @@ export function createSharedPrimitives() {
     stake: new MeshLambertMaterial({ color: 0x6b5034 }),
     collar: new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide }),
     // Candidate filters (engine Crop / Habitat candidates) and the retained Habitat Tree ring. Display only.
-    // Solid, unfilled and fully opaque (Wave 2): one even band, no vertex-colour fade.
-    candidateCropHalo: new MeshBasicMaterial({ color: MG_COLOURS.candidateAmber, transparent: true, opacity: 1, depthWrite: false, side: DoubleSide }),
-    candidateHabitatHalo: new MeshBasicMaterial({ color: MG_COLOURS.candidateHabitatGreen, transparent: true, opacity: 1, depthWrite: false, side: DoubleSide }),
+    // The thin suggestions blend into the stand. Retained trees keep a bold double stroke and badge.
+    candidateCropHalo: new MeshBasicMaterial({ color: MG_COLOURS.candidateAmber, transparent: true, opacity: 0.58, depthWrite: false, side: DoubleSide }),
+    candidateHabitatHalo: new MeshBasicMaterial({ color: MG_COLOURS.candidateHabitatGreen, transparent: true, opacity: 0.58, depthWrite: false, side: DoubleSide }),
     habitatRing: new MeshBasicMaterial({ color: MG_COLOURS.habitatGreen, transparent: true, opacity: 0.95, depthWrite: false, side: DoubleSide }),
   };
   for (const [name, m] of Object.entries(materials)) if (!m.name) m.name = name;
@@ -6516,7 +6516,7 @@ function placeBillboards(layer, view) {
     // between it and the camera (another tree, often in a nearer rack) can hide it, and then the whole symbol is hidden.
     const occlusionApplies = testOcclusion && !r.fixed;
     if (onScreen[i] && occlusionApplies && pointOccluded(r.x, r.y, r.z, r.anchorKey, occluders, dir)) hidden = true;
-    if (onScreen[i] && !hidden && !view.checkedTrees?.has(r.treeId)) {
+    if (onScreen[i] && !hidden) {
       const fx = r.footprintM * view.pxPerM;
       const fy = fx * cosPolar;
       const gap = 4;

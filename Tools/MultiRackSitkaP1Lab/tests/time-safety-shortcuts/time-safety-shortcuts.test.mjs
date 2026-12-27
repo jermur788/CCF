@@ -152,7 +152,7 @@ check('K02 Shift + n switches to the n-th lens of the lens bar by event.code (US
 });
 
 check('K03 letters C H Z R Q E G X M T and [ ] map to their actions (either case); W A S D N and arrows pan; E is not pan-east', () => {
-  const expect = { c: 'crop', h: 'habitat', z: 'undo', r: 'resetCamera', q: 'rack', e: 'rack', g: 'rings', x: 'seeThrough', m: 'singleRack', t: 'overhead',
+  const expect = { c: 'crop', h: 'habitat', z: 'undo', r: 'resetCamera', q: 'rack', e: 'rack', g: 'rings', x: 'seeThrough', m: 'singleRack', o: 'overhead', t: 'overhead',
     '[': 'rack', ']': 'rack' };
   for (const [key, action] of Object.entries(expect)) {
     assert.equal(shortcutAction({ key }).action, action, key);
@@ -331,35 +331,29 @@ const { LESSON: STAGE_1, STAGE_2 } = await import(new URL('tutorial/lessons/01-r
 const { LESSON: CONTROLS } = await import(new URL('tutorial/lessons/controls.js', multiUrl).href);
 const curriculum = await import(new URL('tutorial/curriculum.js', multiUrl).href);
 const step = (lesson, id) => lesson.steps.find((s) => s.id === id);
-// Wave 4 (2026-12-15): the fast workflow is one Option 1 block on Finish Rack 1 (data: FAST_RHYTHM). This check and T02 were
-// already failing on the Wave 3 base (they pinned copy an earlier pass had replaced); they now pin the Wave 4 rows.
-check('T01 Scenario 1 fast-workflow rows: Tab to step, C or right-click to retain, Shift+Tab to go back', () => {
-  const fast = step(STAGE_1, 'rack1-framework').fastRhythm;
-  assert.deepEqual(fast.rows[0].keys, ['Tab']);
-  assert.deepEqual(fast.rows[1].keys, ['C', 'or', 'right-click']);
-  assert.equal(fast.rows[1].action, 'Retain as Crop Tree');
-  assert.equal(fast.back.keys, 'Shift+Tab');
+check('T01 Scenario 1 teaches Tab, Shift+Tab and retaining a Crop Tree inline', () => {
+  const fast = step(STAGE_1, 'rack1-framework');
+  assert.match(fast.how, /Tab visits suggestions.*Shift\+Tab.*C keeps/);
   assert.match(rows.get('Right-drag'), /rotation and never changes a mark/);
   assert.match(rows.get('Z'), /Undo your last mark/);
   assert.equal(step(STAGE_2, 'crop'), undefined, 'Stage 2 no longer re-teaches the Crop Tree mark');
-  assert.match(step(STAGE_2, 'wave2').note, /still mark a Crop Tree in an open gap even if it has no halo/);
+  assert.match(step(STAGE_2, 'follow-up').how, /at most one new tree in a genuine gap/);
 });
 
-check('T02 Scenario 1 teaches 1-5 as ticks only, Shift + 1-5 as lenses, Q / E for racks and keeps the 5-stage arc', () => {
+check('T02 Scenario 1 teaches 1-5 as ticks only, Shift + 1-5 as lenses, Q / E for racks and keeps the 4-stage arc', () => {
   const fast = step(STAGE_1, 'rack1-framework');
-  assert.deepEqual(fast.fastRhythm.rows.slice(2).map((row) => [row.action, row.keys]),
-    [['Pick 1 or 2 rivals to fell', ['1–5']], ['Add rivals to draft Work Plan', ['Spacebar']]]);
+  assert.match(fast.how, /1–5 to tick rivals and Spacebar to add just those ticks/);
   assert.match(rows.get('1 – 5'), /number keys never switch lens/);
   assert.match(rows.get('Shift + 1 – 2'), /Switch lens/);
   assert.doesNotMatch(fast.how, /otherwise they switch lens/);
   assert.equal(step(STAGE_2, 'mark'), undefined, 'Stage 2 has no separate marking step');
-  // e1c8f8ccd removed Stage 1's camera step. Q / E is taught by the controls lesson, the ? card and Stage 2's marking step.
+  // e1c8f8ccd removed Stage 1's camera step. Q / E is taught by the controls lesson, the ? card and the rack shortcuts.
   assert.equal(step(STAGE_1, 'camera'), undefined);
   assert.match(step(CONTROLS, 'select-rack').how, /press Q and E to step between racks/);
   assert.equal(rows.get('Q / E'), 'Focus the previous / next rack ([ and ] do the same).');
-  assert.match(step(STAGE_2, 'wave2').how, /Press Q or E to switch racks\./);
+  assert.match(step(STAGE_2, 'wave2').how, /Rack 1 as the source.*Rack 2 as the target/);
   const s1 = curriculum.LESSONS.filter((lesson) => lesson.scenarioId === 'scenario-1');
-  assert.deepEqual(s1.map((lesson) => lesson.stage), [1, 2, 3, 4, 5], 'the 5-stage Scenario 1 arc is intact');
+  assert.deepEqual(s1.map((lesson) => lesson.stage), [1, 2, 3, 4], 'the 4-stage Scenario 1 arc is intact');
   assert.equal(curriculum.SCENARIOS[0].scenarioId, 'scenario-1');
 });
 
@@ -392,16 +386,15 @@ check('T03 "Just show me the controls" names the locked keys and the right-click
 check('T04 no player-facing tutorial copy keeps a stale key (H History, W Work Plan, E pan, bare-number lens, flat 2D)', () => {
   const lessonText = curriculum.LESSONS.flatMap((lesson) => [lesson.title, lesson.blurb, lesson.intro,
     ...(lesson.steps || []).flatMap((s) => [s.prompt, s.note, s.how, s.why])]).filter(Boolean).join('\n');
-  // 303bed0c1 reworded the one Habitat instruction, so H is allowed only straight after the Designate button's name.
-  assert.match(step(STAGE_1, 'habitat').note, /choose Designate as Habitat Tree or press H\./);
-  const stale = [/(?<!Designate as Habitat Tree or )press H\b/i, /\bH\b (opens|toggles|for) (the )?(Woodland )?History/i, /History \(H\)/, /press W\b/i, /\bW\b (opens|for) (the )?Work Plan/i,
+  assert.match(step(STAGE_1, 'habitat').how, /press H/);
+  const stale = [/\bH\b (opens|toggles|for) (the )?(Woodland )?History/i, /History \(H\)/, /press W\b/i, /\bW\b (opens|for) (the )?Work Plan/i,
     /Work Plan \(W\)/, /W, N, S and E/, /\bE\b (pans|for) east/i, /or press [1-5]\b(?! to 5)/, /press [1-5] while/, /otherwise they switch lens/,
     /flat 2D|2D map|switch to 2D/i, /\[ or \]/];
   for (const pattern of stale) assert.ok(!pattern.test(lessonText), 'stale copy matches ' + pattern);
   // The parked Scenario 2 card uses the Shift lens keys too.
   // Unified Woodland View: the numbers follow each lens bar (Scenario 2+: Harvesting is 3rd; Demo 1 Stage 3: Regeneration is 2nd).
   assert.match(srcOf('tutorial/lessons/03-timber-habitat.js'), /Harvesting in the lens bar \(or hold Shift and press 3\)/);
-  assert.match(srcOf('tutorial/lessons/02-next-generation.js'), /Regeneration in the lens bar at the foot of the map \(or hold Shift and press 2\)/);
+  assert.match(srcOf('tutorial/lessons/02-next-generation.js'), /Regeneration \(Shift\+2\)/);
 });
 
 // ---- Static audit of every confirmation that can skip time or discard work --------------------------------------------------
@@ -631,6 +624,13 @@ function freshWoodland() {
   // Closed by default, as on the real page: the Starting Menu, the floating menus and cards, and the pinned explanation.
   for (const id of ['start-menu', 'advance-menu', 'side-more-menu', 'overlays-panel', 'map-key-panel', 'explain-popover', 'map-key-legend']) byIdFake(id).hidden = true;
   byIdFake('side').setAttribute('data-pane', 'tree');
+  byIdFake('side').dataset.pane = 'tree';
+  state.inspectorCollapsed = false;
+  const rivals = state.competition.report.topFive.map(({ treeId }) => ({
+    dataset: { draft: treeId }, getClientRects() { return [{}]; },
+    get checked() { return state.drafts.r1?.ids?.includes(treeId); },
+  }));
+  byIdFake('competition-content').querySelectorAll = selector => selector === 'input[data-draft]' ? rivals : [];
   main.__setStandView(true);
   main.__setCropInspection(null);
   host.hidden = false;
@@ -651,7 +651,8 @@ check('H01 SAVED: 1-5 tick or untick the selected Crop Tree\'s rivals and switch
   assert.deepEqual(callsOf('toggleDraft').map(([, id, on]) => [id, on]), [['K1', true], ['K2', true], ['K3', true], ['K4', true], ['K5', true], ['K3', true]]);
   assert.equal(callsOf('setLens').length, 0, 'zero lens switches while ticking');
   // No Crop Tree selected, or no competitor list: the number keys still never switch lens; they explain what they do.
-  for (const setup of [() => { state.selected = {}; }, () => { state.competition = null; }, () => { state.scenes.r1[0].isCrop = false; }]) {
+  for (const setup of [() => { state.selected = {}; }, () => { state.competition = null; }, () => { state.scenes.r1[0].isCrop = false; },
+    () => { state.inspectorCollapsed = true; }, () => { byIdFake('side').dataset.pane = 'rack'; } ]) {
     freshWoodland();
     setup();
     for (let n = 1; n <= 5; n += 1) press({ key: String(n), code: 'Digit' + n });
@@ -660,7 +661,14 @@ check('H01 SAVED: 1-5 tick or untick the selected Crop Tree\'s rivals and switch
     assert.ok(callsOf('announce').some(([, text]) => /hold Shift and press the lens number/.test(text)), 'the key explains the Shift lens switch');
   }
   freshWoodland();
-  assert.equal(state.lens, state.lens);
+  const ticks = byIdFake('competition-content').querySelectorAll('input[data-draft]');
+  ticks[0].disabled = true;
+  ticks[1].dataset.draft = 'K3';
+  ticks[2].getClientRects = () => [];
+  for (const key of ['1', '2', '3']) press({ key, code: 'Digit' + key });
+  assert.equal(callsOf('toggleDraft').length, 0, 'disabled, mismatched and hidden ranks cannot be ticked');
+  assert.equal(callsOf('setLens').length, 0);
+  freshWoodland();
   press({ key: '1', code: 'Digit1', repeat: true });
   assert.equal(callsOf('setLens').length, 0);
 });
@@ -1033,6 +1041,21 @@ check('H13 a held (auto-repeated) Enter or Space on any time control is dropped,
   freshWoodland();
   const repeatOnMenuToggle = press({ key: 'Enter', repeat: true }, byIdFake('advance-more'));
   assert.equal(repeatOnMenuToggle.defaultPrevented, false, 'the menu toggle itself is not a time control');
+});
+
+check('Space cannot submit unseen, unchecked or mismatched ticks', () => {
+  for (const alter of [
+    tick => { tick.getClientRects = () => []; },
+    tick => { Object.defineProperty(tick, 'checked', { value: false }); },
+    tick => { tick.dataset.draft = 'K3'; },
+    tick => { tick.disabled = true; },
+  ]) {
+    freshWoodland();
+    state.drafts.r1 = { ref: 'C1', ids: ['K1', 'K2'] };
+    alter(byIdFake('competition-content').querySelectorAll('input[data-draft]')[1]);
+    press({ key: ' ' });
+    assert.equal(callsOf('onAdd').length, 0, 'one stale tick blocks the whole submission');
+  }
 });
 
 check('F01 Spacebar queues the ticked rivals with focus kept on the map, so Tab keeps cycling (no extra click)', () => {
@@ -1563,6 +1586,7 @@ check('W2-K09 Tab selects the last unmarked candidate on the active rack and sta
   for (const inspecting of [false, true]) {
     freshWoodland();
     readyInspectionTrees();
+    state.selected.r1 = 'K2';
     state.view.areas[0].cropTreeIds = ['C1', 'K3'];
     state.candidateFilter.crop = true;
     state.candidates = { key: store.rootKey(), crop: [
@@ -1582,9 +1606,10 @@ check('W2-K09 Tab selects the last unmarked candidate on the active rack and sta
   // Right after a mark the candidate list is read again: Tab keeps the key and says it is reading, never "no other".
   freshWoodland();
   state.candidateFilter.crop = true;
+  state.selected.r1 = 'K2';
   state.candidates = null;
   assert.ok(press({ key: 'Tab' }).defaultPrevented);
-  assert.equal(state.selected.r1, 'C1');
+  assert.equal(state.selected.r1, 'K2');
   assert.ok(announced().some((t) => /^Reading the candidates/.test(t)) && !announced().some((t) => /No other unmarked/.test(t)));
 });
 
@@ -1793,7 +1818,7 @@ checkAsync('W2-K15 bounce-out root cause: selecting a tree in another rack chang
   assert.match(adapter, /pendingFocusAreaId = keepCamera \? null : areaId;/);
 });
 
-checkAsync('W2-K16 overhead T zoom fits the stand footprint: up to twice as close, with room for an orbited long stand', async () => {
+checkAsync('W2-K16 the standalone overhead zoom calculation fits the stand footprint: up to twice as close, with room for an orbited long stand', async () => {
   const { overheadFitZoom, OVERHEAD_MAX_ZOOM_GAIN } = await import(adapterUrl);
   assert.equal(OVERHEAD_MAX_ZOOM_GAIN, 2);
   // Scenario 1 starter (40 x 40 m) and a 3-rack Builder stand (60 x 80 m) at 16:9, with the angled-fit half-heights

@@ -198,10 +198,10 @@ await check('U03 flag false: locked until Scenario 1 is finished, then unlocked 
   // Scenario 1 not finished: the runner records nothing.
   const progress = { schemaVersion: 1, lessons: {} };
   const ids = curriculum.scenarioOneLessonIds();
-  assert.deepEqual(ids, ['01-reading-releasing', 's1-02-second-thinning', '02-bringing-on-next-generation', 's1-04-expanding-light', 's1-05-fifty-year-woodland']);
+  assert.deepEqual(ids, ['01-reading-releasing', 's1-02-second-thinning', '02-bringing-on-next-generation', 's1-04-expanding-light']);
   for (const id of ids.slice(0, 4)) progress.lessons[id] = { completed: true, completedStepIds: ['x'] };
-  assert.equal(curriculum.scenarioOneComplete(progress), false, 'four of five stages is not finished');
-  progress.lessons[ids[4]] = { completed: true, completedStepIds: ['x'] };
+  assert.equal(curriculum.scenarioOneComplete(progress), false, 'old Stage 4 without a closing visit has not earned completion');
+  progress.lessons[ids[3]].completedStepIds.push('finish');
   assert.equal(curriculum.scenarioOneComplete(progress), true);
   assert.equal(recordBuilderUnlock(storage), true, 'stored');
   assert.equal(storage.map.get(DEMO1_UNLOCK_STORAGE_KEY), 'scenario-1-complete');
@@ -232,8 +232,8 @@ await check('U04 Starting Menu: unlocked Woodland Builder card, adaptive Start /
   const start = curriculum.scenarioOneButton({ lessons: {} });
   assert.deepEqual([start.mode, start.title], ['start', 'Start Scenario 1 (Guided Tutorial)']); // renamed in 4b2fdf2f2
   const cont = curriculum.scenarioOneButton({ activeLessonId: 's1-02-second-thinning', lessons: { '01-reading-releasing': { completed: true, completedStepIds: ['a'] }, 's1-02-second-thinning': { completed: false, completedStepIds: ['b'] } } });
-  assert.deepEqual([cont.mode, cont.title, cont.sub], ['continue', 'Continue Scenario 1', 'Stage 2 of 5 · Transforming a Sitka Plantation']);
-  const all = Object.fromEntries(curriculum.scenarioOneLessonIds().map((id) => [id, { completed: true, completedStepIds: ['z'] }]));
+  assert.deepEqual([cont.mode, cont.title, cont.sub], ['continue', 'Continue Scenario 1', 'Stage 2 of 4 · Transforming a Sitka Plantation']);
+  const all = Object.fromEntries(curriculum.scenarioOneLessonIds().map((id) => [id, { completed: true, completedStepIds: ['finish'] }]));
   const replay = curriculum.scenarioOneButton({ lessons: all });
   assert.deepEqual([replay.mode, replay.title], ['replay', 'Replay Scenario 1']);
   assert.equal(curriculum.scenarioOneTarget({ lessons: all }), '01-reading-releasing', 'Replay starts Stage 1');
@@ -448,8 +448,8 @@ await check('W04 Scenario 1, "Just show me the controls" and the encyclopedia: z
   // e1c8f8ccd: the separate "trees" step is gone; the first Crop Tree step reads the tree in the Tree tab instead.
   assert.equal(stage1.steps.find((s) => s.id === 'trees'), undefined);
   const inspect = stage1.steps.find((s) => s.id === 'crop');
-  assert.match(inspect.note, /In the Tree tab on the right, read its diameter, stem form and crown\./);
-  assert.deepEqual({ ...inspect.showMe }, { pane: 'tree', focusId: 'crop-button' });
+  assert.match(inspect.how, /Select R1-99 and press C/);
+  assert.match(stage1.steps[0].overhead.how, /Select Tree.*Tree panel/);
   assert.deepEqual([...stage1.lenses], ['woodland']);
   const controls = curriculum.LESSONS.find((l) => l.lessonId === 'controls');
   assert.match(controls.steps.find((s) => s.id === 'lenses-tools').how, /Shift \+ 1 Woodland, Shift \+ 2 Regeneration/);
@@ -519,14 +519,14 @@ await check('C02 every token the new CSS reads is defined by the live theme (so 
 // =========================================================================================================================
 await check('R1 Replay resolves to Stage 1 with a fresh starter, never the still-active final stage', () => {
   const ids = curriculum.scenarioOneLessonIds();
-  const done = () => ({ activeLessonId: ids[4], lessons: Object.fromEntries(ids.map((id) => [id, { completed: true, completedStepIds: ['z'] }])) });
+  const done = () => ({ activeLessonId: ids[3], lessons: Object.fromEntries(ids.map((id) => [id, { completed: true, completedStepIds: ['finish'] }])) });
   const plan = curriculum.scenarioOnePlan(done());
   assert.deepEqual([plan.mode, plan.lessonId, plan.freshStarter], ['replay', ids[0], true]);
-  assert.deepEqual([...plan.clearLessonIds], ids, 'the five stage records are cleared, after the target is fixed');
-  // The old order (clear first, then resolve) would land on the still-active Stage 5: the regression this guards against.
+  assert.deepEqual([...plan.clearLessonIds], [...ids, curriculum.RETIRED_LESSON], 'the live and retired stage records are cleared, after the target is fixed');
+  // The old order (clear first, then resolve) would land on the still-active Stage 4: the regression this guards against.
   const old = done();
   for (const id of ids) delete old.lessons[id];
-  assert.equal(curriculum.scenarioOneTarget(old), ids[4], 'clearing first really does reopen Stage 5');
+  assert.equal(curriculum.scenarioOneTarget(old), ids[3], 'clearing first really does reopen Stage 4');
   // Continue keeps its stage and does not force a new woodland.
   const cont = curriculum.scenarioOnePlan({ activeLessonId: ids[2], lessons: { [ids[0]]: { completed: true }, [ids[1]]: { completed: true }, [ids[2]]: { completed: false, completedStepIds: ['a'] } } });
   assert.deepEqual([cont.lessonId, cont.freshStarter, cont.clearLessonIds.length], [ids[2], false, 0]);

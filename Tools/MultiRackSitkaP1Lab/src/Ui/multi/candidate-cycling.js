@@ -263,23 +263,13 @@ export function firstCandidatePick(input) {
   return { action: 'select', entry: list[0] };
 }
 
-// Which list Tab cycles through. The choice is strict and exclusive, so one key press never mixes two kinds of tree:
-//   - Show Crop Candidates on: Crop candidates only, even when Habitat candidates are also shown. Crop wins because choosing
-//     Crop Trees is the stand's main decision and the Crop halo is the one the player turned on for that review; Habitat
-//     candidates stay visible and reachable from the on-screen stepper.
-//   - otherwise Show Habitat Candidates on: Habitat candidates.
-//   - otherwise marked Crop Trees (the Cycles 2-5 review of trees already chosen).
-// The adapter waits for a successful read before rackTabCycle checks for exhaustion.
-//   input: { cropOn, habitatOn, cropCandidates, habitatCandidates, markedCropTrees } (lists of { areaId, treeId, ... }).
-// Returns { kind: 'crop' | 'habitat' | 'marked' | 'none', entries }. kind 'none' (and any empty entries) means Tab does
-// nothing and keeps its browser job.
-export function chooseTabCycleSource(input) {
-  const source = input || {};
-  const list = (value) => (Array.isArray(value) ? value : []);
-  if (source.cropOn) return { kind: 'crop', entries: list(source.cropCandidates) };
-  if (source.habitatOn) return { kind: 'habitat', entries: list(source.habitatCandidates) };
-  const marked = list(source.markedCropTrees);
-  if (marked.length > 0) return { kind: 'marked', entries: marked };
+// The adapter supplies the visible rings after the current read. Selection only
+// sets the starting position, even when the player just marked that tree.
+export function chooseTabCycleSource(input = {}) {
+  const { cropOn, habitatOn, cropCandidates, habitatCandidates, markedCropTrees } = input;
+  if (cropOn && cropCandidates?.length) return { kind: 'crop', entries: cropCandidates };
+  if (habitatOn && habitatCandidates?.length) return { kind: 'habitat', entries: habitatCandidates };
+  if (markedCropTrees?.length) return { kind: 'marked', entries: markedCropTrees };
   return { kind: 'none', entries: [] };
 }
 
@@ -292,23 +282,16 @@ export function guidedCropCandidates(unmarked, half, halfOf) {
   return preferred.length || half === 'first' ? preferred : unmarked;
 }
 
-// Filter in the active rack before testing exhaustion. A single remaining Crop
-// candidate is still reachable from a just-marked tree. Habitat keeps its own list.
-export function rackTabCycle(input) {
-  const source = (input && input.source) || { kind: 'none', entries: [] };
-  const areaId = input && input.areaId;
-  const isLiving = input && typeof input.isLiving === 'function' ? input.isLiving : () => true;
-  const isMarked = input && typeof input.isMarked === 'function' ? input.isMarked : () => false;
-  const kind = source.kind || 'none';
-  const inRack = (Array.isArray(source.entries) ? source.entries : [])
-    .filter((entry) => entry && entry.areaId === areaId && isLiving(entry.treeId));
-  if (kind === 'crop' || kind === 'habitat') {
-    const unmarked = inRack.filter((entry) => !isMarked(entry.treeId));
-    if (kind === 'crop') return { kind, entries: unmarked, noOp: !unmarked.length };
-    return unmarked.length <= 1 ? { kind, entries: [], noOp: true } : { kind, entries: unmarked, noOp: false };
-  }
-  if (kind === 'marked') return { kind, entries: inRack, noOp: false };
-  return { kind: 'none', entries: [], noOp: false };
+// Filter before testing exhaustion. A single suggestion is still reachable.
+export function rackTabCycle({ source, areaId, markedCropTrees = [], isLiving = () => true, isMarked = () => false }) {
+  const active = entry => entry.areaId === areaId && isLiving(entry.treeId);
+  const { kind, entries } = source;
+  const local = entries.filter(active);
+  if (kind === 'marked' || kind === 'none') return { kind, entries: local, noOp: false };
+  const unmarked = local.filter(entry => !isMarked(entry.treeId));
+  if (unmarked.length) return { kind, entries: unmarked, noOp: false };
+  const marked = markedCropTrees.filter(active);
+  return marked.length ? { kind: 'marked', entries: marked, noOp: false } : { kind, entries: [], noOp: true };
 }
 
 // The stand view host contains the canvas. A pointer press there enables tree cycling while focus stays inside.

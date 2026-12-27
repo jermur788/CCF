@@ -1559,7 +1559,7 @@ body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: 152px; }
 .habitat-note { margin: .1rem 0 0; }
 #tree-panel { overflow-anchor: none; }
 .insp-growth { margin: .45rem 0; padding: .4rem .6rem; border: 1px solid var(--edge); border-radius: 12px; background: var(--panel-2); }
-.insp-growth h3 { margin: 0 0 .2rem; }
+.insp-growth summary { cursor: pointer; }
 .insp-growth p { margin: .2rem 0 0; }
 .growth-list { display: grid; gap: .16rem; margin: 0; padding: 0; list-style: none; }
 .growth-row { display: grid; grid-template-columns: minmax(7.4rem, auto) 1fr auto; align-items: center; gap: .45rem; font-size: .78rem; }
@@ -1645,12 +1645,12 @@ body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: 152px; }
 .panel-badge { display: inline-grid; place-items: center; min-width: 1.35rem; height: 1.35rem; margin-left: .15rem; padding: 0 .3rem; border-radius: 999px; background: var(--pending); color: #231e11; font-size: .72rem; font-weight: 800; }
 .advance-pill { position: relative; display: flex; gap: 8px; height: var(--s2-bar-h); padding: 0; border: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
 .advance-pill > button { display: inline-flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; height: 100%; margin: 0; border: 2px solid transparent; border-radius: 999px; box-shadow: var(--s2-shadow); }
-.advance-pill .advance { gap: .55rem; padding: 0 1.1rem; background: var(--s2-butter); color: var(--s2-butter-ink); font-size: .98rem; font-weight: 700; }
+.advance-pill .advance { gap: .55rem; padding: 0 1.1rem; background: #254637; color: #eef5e5; border-color: #577461; font-size: .98rem; font-weight: 700; }
 .advance-pill .advance .btn-title { white-space: nowrap; }
 .advance-pill .advance-icon { font-size: 1.05rem; line-height: 1; }
 .advance-pill .advance-more { width: 44px; padding: 0; border-color: var(--ov-edge); background: var(--ov-bg); color: var(--text); }
 .advance-pill > button:is(:hover:enabled, :focus-visible), .advance-pill .advance-more[aria-expanded="true"] { border-color: var(--text); }
-.advance-pill .advance:hover:enabled { background: var(--s2-butter-hover); }
+.advance-pill .advance:hover:enabled { background: #355d48; }
 .advance-pill > button:disabled { border-color: var(--line); background: var(--panel-2); color: var(--faint); }
 .advance-pill > button[data-next-action] { border-color: var(--s2-butter-ink); background: var(--s2-butter) !important; color: var(--s2-butter-ink); }
 .ov-top-right:has(#advance-menu:not([hidden])) { z-index: 7; }
@@ -1724,10 +1724,9 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   width: .8rem; height: .8rem; flex: none; border: 2px solid var(--tutorial-ring-colour); border-radius: 50%;
 }
 .tutorial-dock .tutorial-ring-swatch[data-dashed] { border-style: dashed; }
-.tutorial-dock .tutorial-step-actions { display: inline-flex; margin: .3rem .4rem .15rem 0; }
-.tutorial-dock .tutorial-step-actions button, .tutorial-dock .tutorial-why > summary { min-height: 32px; padding: .3rem .9rem; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text); font-size: .94rem; font-weight: 600; text-decoration: none; }
-/* The card's main buttons (Continue, the starter retry, Stage complete): .86 -> .96rem. Show me how keeps its own size below. */
-.tutorial-dock .tutorial-step .actions:not(.tutorial-step-actions) button { min-height: 32px; font-size: .96rem; }
+.tutorial-dock .tutorial-why > summary { min-height: 32px; padding: .3rem .9rem; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text); font-size: .94rem; font-weight: 600; text-decoration: none; }
+/* The card's main buttons (Continue, the starter retry, Stage complete): .86 -> .96rem. */
+.tutorial-dock .tutorial-step .actions button { min-height: 32px; font-size: .96rem; }
 .tutorial-dock .tutorial-why { display: inline-block; margin: .3rem 0 .15rem; vertical-align: top; }
 .tutorial-dock .tutorial-why > summary { display: inline-flex; align-items: center; list-style: none; cursor: pointer; }
 .tutorial-dock .tutorial-why > summary::-webkit-details-marker { display: none; }
@@ -1739,7 +1738,7 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .tutorial-dock .tutorial-check-status { display: flex; align-items: baseline; gap: .45rem; color: var(--muted); font-size: .9rem; }
 .tutorial-dock .tutorial-check-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--s2-butter); }
 .tutorial-dock .tutorial-step .actions .primary { border-color: var(--s2-butter); background: var(--s2-butter); color: var(--s2-butter-ink); }
-.tutorial-draft-warning { margin: .4rem 0; padding: .5rem; border-left: 3px solid #ffbc79; background: #482d19; color: #fff3da; }
+.tutorial-approved-warning, .tutorial-draft-warning { margin: .4rem 0; padding: .5rem; border-left: 3px solid #ffbc79; background: #482d19; color: #fff3da; }
 .tutorial-step > .actions:has(#tutorial-continue, #tutorial-next), .tutorial-map-instead-row {
   position: sticky; bottom: 0; z-index: 1; background: var(--panel); padding-block: .2rem;
 }
@@ -1904,7 +1903,6 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
      Retained rivals' three-line rows. Nothing is hidden. */
   .workspace.fullscreen #tree-panel { margin-top: .15rem; padding-top: .3rem; }
   .workspace.fullscreen #tree-panel .insp-growth { margin: .25rem 0; padding: .25rem .6rem; }
-  .workspace.fullscreen #tree-panel .insp-growth h3 { margin: 0 0 .1rem; }
   .workspace.fullscreen #tree-panel .growth-list { gap: 0; }
   .workspace.fullscreen #tree-panel .growth-row { line-height: 1.15; }
   .workspace.fullscreen #tree-panel #insp-growth-note { margin: 0; line-height: 1.2; }
@@ -2885,7 +2883,7 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 @media (max-width: 1440px), (max-height: 780px) {
   /* Playtest fixes 2026-12-17: the card may run down to one gap above the lens bar (the same cap as on large screens), so
      a long step at 1280 x 720 or 125-150% scaling scrolls less. The lens bar and the map controls stay below it. */
-  .tutorial-dock .tutorial-step-actions button, .tutorial-dock .tutorial-why > summary {
+  .tutorial-dock .tutorial-why > summary {
     padding-inline: .5rem; font-size: .83rem;
   }
   .tutorial-dock .tutorial-check-status { font-size: .8rem; }
@@ -2911,10 +2909,9 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   .tutorial-dock .tutorial-step-prompt { margin: .1rem 0 .2rem; line-height: 1.15; }
   .tutorial-dock .tutorial-step-note { line-height: 1.35; }
   .tutorial-dock .tutorial-step-note + .tutorial-step-note { margin-top: .2rem; }
-  .tutorial-dock .tutorial-step-actions { margin-block: .15rem .1rem; }
   .tutorial-dock .tutorial-why { margin-block: .15rem .1rem; }
-  .tutorial-dock .tutorial-step-actions button, .tutorial-dock .tutorial-why > summary { min-height: 28px; padding-block: .15rem; }
-  .tutorial-dock .tutorial-step .actions:not(.tutorial-step-actions) button { min-height: 30px; }
+  .tutorial-dock .tutorial-why > summary { min-height: 28px; padding-block: .15rem; }
+  .tutorial-dock .tutorial-step .actions button { min-height: 30px; }
 }
 
 [data-progress-key="rack-half"] { font-size: .82rem; text-wrap: balance; }
@@ -2936,6 +2933,12 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #walk-dialog h2 { font: 500 1.65rem var(--font-display); margin: 0; }
 #walk-dialog::backdrop { background: rgba(6, 24, 21, .68); }
 #walk-status { line-height: 1.5; color: var(--text); }
+#lesson-refusal {
+  width: max-content; max-width: 100%; margin: 0; padding: .65rem .9rem; white-space: normal;
+  background: #482d19; color: #fff3da; border-left: 3px solid #ffbc79; border-radius: .8rem;
+  font-size: .92rem; font-weight: 600; line-height: 1.4; pointer-events: none;
+}
+#insp-form [data-insp-vigor] { white-space: nowrap; }
 #walk-banner {
   display: flex; align-items: center; gap: .75rem; width: max-content; max-width: 100%;
   padding: .6rem .7rem .6rem 1rem; border-radius: 1rem; background: var(--panel); font-weight: 600;
@@ -2954,7 +2957,7 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #walk-toast[data-leaving] { opacity: 0; }
 @keyframes walk-toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { #walk-toast { animation: none; transition: none; } }
-/* Extend uses a crown-sized ring. Check my marks uses compact pins over the existing management rings. */
+/* Extend uses a crown-sized ring on the proposal under inspection. */
 .mark-check-pin {
   position: absolute; transform: translate(-50%, -50%); pointer-events: none; z-index: 2;
   border: 2px solid #ffe29a; border-radius: 50%; box-shadow: 0 0 0 1px #10231fcc;
@@ -2965,18 +2968,6 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
   padding: 3px 8px; border-radius: 6px; background: #10231fe6; color: #ffe29a; white-space: nowrap; font-size: 12px; font-weight: 700;
 }
-.mark-check-pin.checked-mark { border: 0; transform: none; z-index: auto; color: #ffe29a; }
-.checked-mark[data-mark="HabitatTree"] { color: #9af4ae; }
-.checked-mark[data-mark="PendingFell"] { color: #ffbb84; }
-.checked-mark > i, .checked-mark::after { content: ""; position: absolute; background: currentColor; box-shadow: 0 0 0 1px #10231f; }
-.checked-mark > i { height: 2px; left: 0; top: -1px; transform-origin: left center; }
-.checked-mark::after { width: 9px; height: 9px; left: -5px; top: -5px; border-radius: 50%; }
-.checked-mark[data-mark="HabitatTree"]::after { border-radius: 1px; transform: rotate(45deg); }
-.checked-mark[data-mark="PendingFell"]::after { border-radius: 0; }
-.mark-check-pin.checked-mark > span {
-  bottom: auto; transform: none; padding: 2px 6px; background: #10231f; color: inherit; border: 1px solid; line-height: 16px; z-index: 1;
-}
-.tutorial-mark-check { margin: .5rem 0 .2rem; padding: .45rem .65rem; border-left: 3px solid var(--s2-butter); background: #f5d57a12; font-size: .9rem; line-height: 1.45; }
 #walk-changes { padding: .65rem .85rem; border-left: 3px solid var(--s2-butter); background: var(--panel-2); }
 #walk-changes h3 { margin: 0; font-size: .95rem; }
 #walk-marks { margin: .4rem 0 0; padding-left: 1.2rem; max-height: 9rem; overflow: auto; font-size: .86rem; }
@@ -3086,3 +3077,86 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .s2-systems-details { margin-top: .55rem; }
 .s2-lessons-row { margin: .6rem 0 0; }
 .rack-cut-starting { padding: .4rem .55rem; border-radius: 8px; background: var(--panel-3); border: 1px solid var(--line); }
+
+/* Split tree view. The camera, toolbar and minimap use the same inset as the panel. */
+@media (min-width: 1200px) {
+  .workspace:has(#side[data-pane="tree"]) { --s2-panel-w: clamp(444px, 28vw, 538px); }
+  .workspace:has(#side[data-pane="plan"]) { --s2-panel-w: clamp(438px, 28.125vw, 540px); }
+  .workspace.fullscreen #tree-panel .ref-card {
+    display: grid; grid-template-columns: minmax(0, 1fr) clamp(152px, 10vw, 182px);
+    grid-template-areas: "identity actions" "form actions" "metrics metrics";
+    align-items: center; gap: .25rem .7rem;
+  }
+  .workspace.fullscreen #tree-panel .ref-head { grid-area: identity; position: relative; padding-right: 1.65rem; }
+  .workspace.fullscreen #tree-panel #inspect-close { right: -.25rem; top: -.1rem; }
+  .workspace.fullscreen #tree-panel #insp-role { letter-spacing: .05em; }
+  .workspace.fullscreen #tree-panel .insp-form { grid-area: form; }
+  .workspace.fullscreen #tree-panel .key-facts { grid-area: metrics; }
+  .workspace.fullscreen #tree-panel .mark-actions { grid-area: actions; display: grid; gap: 4px; margin: 0; align-content: center; }
+  .workspace.fullscreen #tree-panel .mark-actions p { margin: 0; }
+  .workspace.fullscreen #tree-panel .mark-actions button {
+    display: flex; width: 100%; justify-content: center; align-items: center; min-height: 34px;
+    background: #254639; border: 1px solid #547060; border-radius: 9px; color: #e6f4df;
+    font: 600 .84rem/1.1 var(--font-body); text-decoration: none; padding: 3px;
+  }
+  .workspace.fullscreen #tree-panel .mark-actions button:hover:enabled { background: #39614e; }
+  .workspace.fullscreen #tree-panel .mark-actions button:disabled { opacity: .6; }
+  .workspace.fullscreen #tree-panel .mark-actions .fell-self-button { background: #423527; border-color: #8e7555; color: #ffe4c1; }
+  #tree-panel .mark-actions .fell-self-note { display: none; }
+  .workspace.fullscreen #tree-panel .comp-row label { grid-template-columns: 24px 83px minmax(0,1fr) 4.5rem 5.2rem; }
+  .workspace.fullscreen #tree-panel .comp-head { grid-template-columns: 112px minmax(0,1fr) 4.5rem 5.2rem; }
+  .workspace.fullscreen #tree-panel .comp-line { display: flex; gap: .5rem; overflow: visible; }
+  .workspace.fullscreen #tree-panel .comp-why { color: #ffd89a; }
+}
+#tree-comparison {
+  display: grid; grid-template-columns: auto auto; justify-content: space-between; gap: .25rem;
+  margin: .25rem; padding: .5rem; background: #1c332d; border: 1px solid #416458; border-radius: 10px;
+  font-variant-numeric: tabular-nums; font-size: .85rem;
+}
+#tree-comparison b { color: #b7d9ed; }
+#tree-comparison strong { color: #c3eccb; }
+#tree-comparison span:nth-child(even) { text-align: right; }
+.pending-trees { padding: 0; margin: 0; list-style: none; }
+#pane-plan .tree-order {
+  display: grid; grid-template-columns: 1fr 1.12fr .83fr 1.1fr 1.15fr 1.34fr; gap: 0 .25rem; align-items: center;
+  font-size: .83rem; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--edge);
+  padding-block: .22rem; white-space: nowrap;
+}
+.tree-order .order-kind { color: #f7d492; font-weight: 650; }
+.tree-order > button { grid-column: 6; grid-row: 1; min-height: 30px; padding: .18rem .3rem; font-size: inherit; }
+.tree-order details { display: contents; }
+.tree-order summary { grid-column: 5; grid-row: 1; cursor: pointer; color: #c2dcd0; }
+.tree-order details::details-content { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+.tree-order details > div { grid-column: 1 / -1; grid-row: 2; padding: .45rem; white-space: normal; overflow-wrap: anywhere; }
+.tree-order details p { margin: 0; }
+#pane-plan .plan-metrics:has([data-metric="fells"]:first-child + [data-metric="basal"]:last-child) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+#pane-plan .plan-metrics [data-metric="fells"]:first-child + [data-metric="basal"]:last-child {
+  grid-column: 2; grid-row: 1;
+}
+@media (min-width: 1200px) and (max-height: 820px) {
+  .workspace.fullscreen #tree-panel .ref-card { gap: .12rem .45rem; }
+  .workspace.fullscreen #tree-panel .mark-actions button { min-height: 26px; font-size: .76rem; }
+  .workspace.fullscreen #tree-panel .tree-portrait ~ .ref-id .ref-title h2 { font-size: 1.2rem; line-height: 1.18; }
+  .workspace.fullscreen #tree-panel #insp-role { font-size: .61rem; }
+  .workspace.fullscreen #tree-panel .ref-sub, .workspace.fullscreen #tree-panel .insp-form { font-size: .75rem; }
+  .workspace.fullscreen #tree-panel .key-facts { margin: .15rem 0; }
+  .workspace.fullscreen #tree-panel .key-facts > div { padding: .15rem .5rem; }
+  .workspace.fullscreen #tree-panel #competition-heading { margin: .15rem 0; }
+  .workspace.fullscreen #tree-panel .comp-row label { min-height: 35px; }
+  .workspace.fullscreen #tree-panel .comp-line { gap: .35rem; font-size: .7rem; }
+  #tree-comparison { padding: .3rem .4rem; margin-block: .15rem; font-size: .75rem; }
+  #pane-plan .tree-order { font-size: .76rem; padding-block: .12rem; }
+  #pane-plan .plan-area { margin-block: .15rem; padding-top: .15rem; }
+  .work-plan-orders-collapse > summary { padding: .3rem .55rem; }
+}
+
+@media (min-width: 1200px) and (max-width: 1450px) {
+  .ov-foot-pops > #view25d-tools {
+    translate: 0 0; align-self: flex-start; margin-left: calc(var(--s2-rail-w) + 2 * var(--s2-card-gap) + var(--s2-card-w));
+    gap: 0; padding: 2px;
+  }
+  #view25d-tools .stand-display-btn, #view25d-tools #active-rack { font-size: .73rem; padding-inline: .33rem; }
+  .ov-top-centre { max-width: calc(100% - var(--s2-panel-w) - 460px); }
+}
