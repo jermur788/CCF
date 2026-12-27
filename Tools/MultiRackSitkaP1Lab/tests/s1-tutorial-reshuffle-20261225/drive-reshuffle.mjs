@@ -638,10 +638,13 @@ await withFreshServer(async ({ url, baseUrl }) => {
     const removals = await page.evaluate(() => store.state.extendTreatment.preview.targets[0]?.removals.length);
     await shot('extend');
     console.log('Rack 2 removals', removals);
+    if (variant === 'browser') assert.equal(removals, 0, 'map-only sample exercises the manual route');
     if (removals) {
       await click('#extend-accept');
     } else {
-      check(/no usable proposals/.test(await card()), 'empty preview gives manual guidance');
+      const marks = await page.evaluate(() => store.state.extendTreatment.preview.targets[0].cropTreeIds.length);
+      check((variant !== 'browser' || marks > 0) && /Extend suggests no removals for Rack 2.*Check the crowns yourself/.test(await card()),
+        'a preview with Crop marks but no removals gives manual guidance');
       const label = await page.evaluate(() => {
         const a = store.state.view.areas[1];
         return store.treeLabel(a.trees.find(t => t.isLiving && t.isCropCandidate && !a.habitatTreeIds.includes(t.treeId)).treeId);

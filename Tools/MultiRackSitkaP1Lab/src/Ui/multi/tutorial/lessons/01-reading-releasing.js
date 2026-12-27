@@ -40,7 +40,7 @@ const extend = 'Open the Extend tab. Use Rack 1 as the source and tick Rack 2 as
 const whenExtend = {
   rack2Left: { how: 'Include Rack 2 in the preview and check the proposed changes.' },
   otherSource: { how: 'Select Rack 1 as the source and Rack 2 as the target.' },
-  nothing: { how: 'There are no usable proposals. Inspect Rack 2 yourself and choose removals only where crowns need room.' },
+  nothing: { how: 'Extend suggests no removals for Rack 2. Check the crowns yourself and choose rivals only where a tree needs room.' },
 };
 const first = { cropRackOnly: 1, baselineFrom: 'crop' };
 const base = { schemaVersion: 1, availability: 'available', scenarioId: 'scenario-1', starter: STARTER, lenses: ['woodland'] };

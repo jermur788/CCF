@@ -276,7 +276,7 @@ function panel(page, { offer = {}, ids = ['MA-B'], source = 'MA-A', eligible = t
 }
 const isHand = page => {
   assert.equal(page.step(), 'rack2-thinning');
-  assert.match(page.text(), /no usable proposals.*Inspect Rack 2 yourself/);
+  assert.match(page.text(), /Extend suggests no removals for Rack 2.*Check the crowns yourself/);
   assert.doesNotMatch(page.text(), /Open the Extend tab|Apply Marks/);
 };
 const isExtend = page => assert.match(page.text(), /Open the Extend tab.*Apply Marks & Stage Removals/);
