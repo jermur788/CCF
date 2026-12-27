@@ -699,16 +699,13 @@ public sealed class RackFirstWalkTests
             string wider = Read("coverage"), key = Read("facing");
             typeof(RackTablet).GetField("showPlan", flags).SetValue(tablet, true);
             tablet.Render(state);
-            Assert.Multiple(() =>
-            {
-                Assert.That(coverage, Does.Contain("Partial"));
-                Assert.That(wider, Does.Not.Contain("All racks").And.Contain("Partial"));
-                Assert.That(key, Does.Contain("not fully loaded"));
-                Assert.That(counts, Does.Contain("unavailable").And.Not.Contain("Crop 0"));
-                Assert.That(Read("entries"), Does.Contain("not fully loaded").And.Not.Contain("No marks"));
-                Assert.That(root.Query<Label>().ToList().Select(l => l.text), Has.Some.Contains("Marks unavailable"));
-                Assert.That(state.Notice, Does.Contain("not fully loaded"));
-            });
+            string entries = Read("entries");
+            string hud = string.Join(" ", root.Query<Label>().ToList().Select(l => l.text));
+            Assert.That(new[] { coverage.Contains("Partial"), wider.Contains("Partial") && !wider.Contains("All racks"),
+                key.Contains("not fully loaded"), counts.Contains("unavailable") && !counts.Contains("Crop 0"),
+                entries.Contains("not fully loaded") && !entries.Contains("No marks"), hud.Contains("Marks unavailable"),
+                state.Notice?.Contains("not fully loaded") == true }, Is.All.EqualTo(true),
+                $"{coverage} / {wider} / {key} / {counts} / {entries} / {state.Notice} / {hud}");
             return Task.CompletedTask;
         }, "");
     }
@@ -733,14 +730,9 @@ public sealed class RackFirstWalkTests
                 display, Array.Empty<RackMapSummary>(), RackStep.Free, false, null, null, tree, 0, Vector3.zero);
             hud.Render(state);
             string words = string.Join(" ", root.Query<Label>().ToList().Select(l => l.text));
-            Assert.Multiple(() =>
-            {
-                Assert.That(words.Contains("Left-click to spray"), Is.EqualTo(allowed));
-                Assert.That(words.Contains("Right-click to clear"), Is.EqualTo(allowed));
-                Assert.That(words.Contains("Left Spray"), Is.EqualTo(allowed));
-                Assert.That(words.Contains("Right Clear"), Is.EqualTo(allowed));
-                Assert.That(RackWalkHud.InspectKeys(state) != null, Is.EqualTo(allowed));
-            });
+            Assert.That(new[] { words.Contains("Left-click to spray"), words.Contains("Right-click to clear"),
+                words.Contains("Left Spray"), words.Contains("Right Clear"), RackWalkHud.InspectKeys(state) != null },
+                Is.All.EqualTo(allowed), words);
         }
     }
 
