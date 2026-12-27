@@ -1,142 +1,154 @@
-// Opening the 2.5D woodland (2026-12-26): what is read before the first draw, and what happens when the stand changes or a
-// model pack fails at an awkward moment. Runs under plain node: the real adapter.js and geometry.js, a fake WebGLRenderer and
-// the real pack bytes through the browser loader.
+// Opening the 2.5D woodland (2026-12-26): what is read before the first draw, and what happens when the stand changes, the
+// player gives a camera command, the view is closed or a model pack fails at an awkward moment. Runs under plain node on the
+// recording renderer of view25d-host.mjs: every claim about what is shown is about what a draw was really given.
 //   node tests/perf-2d-cold-load-20261226/view25d-opening.test.mjs
-// - a Sitka stand opens without the 19 MB stand-in models, and is drawn complete;
-// - a stand that changes while the first build has paused (to let input through) is the one shown, even with other species;
+// - a Sitka stand opens without the 19 MB stand-in models, and is drawn whole before its cover comes off;
+// - a stand that changes while the first build has paused (to let input through) is the one drawn, even with other species;
+// - a rack, fit or zoom chosen during a pause gives the same view as one chosen after the opening, then and later;
+// - a view closed during a pause draws nothing more, and opens again;
 // - when the Sitka display forms cannot be read, the stand-in models are read and drawn, and the forms take over on a retry.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
-import { setImmediate as flush } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
-import { browserPacks } from '../shared/woodland-packs.mjs';
+import { openPage, treesMissing, turns, until } from './view25d-host.mjs';
+import { standFrames } from './view25d-frames.mjs';
 
-const adapterUrl = new URL('../../src/Ui/multi/map/view25d/adapter.js', import.meta.url).href;
 let passed = 0;
 const ok = (value, message, detail) => {
   assert.ok(value, message + (detail === undefined ? '' : ' ' + JSON.stringify(detail)));
   passed += 1;
   console.log('PASS ' + message);
 };
-
-const uncovered = () => veils.every((veil) => veil.removed);
-let compiles = 0, onCompile = null, shownDraws = [];
-globalThis.__OpeningFakeRenderer = class {
-  constructor() { this.shadowMap = {}; this.info = { memory: {}, render: {} }; }
-  setSize() {} setPixelRatio() {} dispose() {} forceContextLoss() {} setClearColor() {} initTexture() {}
-  render(scene) { scene.updateMatrixWorld(true); }
-  // A microtask runs as soon as the first build pauses, exactly when a real page could deliver a new stand.
-  compile() { compiles += 1; const n = compiles; if (onCompile) queueMicrotask(() => onCompile(n)); }
+const { sitka, everything } = standFrames();
+const shown = (page) => page.draws().length > 0 && !page.covered();
+const opened = (page, what = 'opening') => until(() => shown(page), what);
+// The cover may come off only when the last draw under it was the stand asked for, with every tree in it.
+const revealFault = (page, frame) => {
+  const draws = page.reveals();
+  if (!draws.length) return 'never uncovered';
+  if (draws.some((draw) => !draw)) return 'uncovered without a draw';
+  const last = draws.at(-1);
+  if (last.frame !== frame) return 'uncovered on a draw of another stand';
+  const lacking = draws.flatMap((draw) => treesMissing(draw.frame, draw)).concat(treesMissing(frame, last));
+  const bare = page.draws().filter((draw) => !draw.covered).flatMap((draw) => treesMissing(draw.frame, draw));
+  return lacking.length ? 'uncovered without ' + lacking : bare.length ? 'shown without ' + bare : null;
 };
-registerHooks({
-  load(url, context, next) {
-    if (!url.split('?')[0].endsWith('/view25d/adapter.js')) return next(url, context);
-    const source = readFileSync(fileURLToPath(url), 'utf8');
-    assert.ok(source.includes(', WebGLRenderer }') && source.includes('new WebGLRenderer('), 'adapter hook anchors present');
-    return { format: 'module', shortCircuit: true,
-      source: source.replace(', WebGLRenderer }', ' }').replace('new WebGLRenderer(', 'new globalThis.__OpeningFakeRenderer(') };
-  },
-});
-
-const noop = () => {};
-const evt = { addEventListener: noop, removeEventListener: noop };
-const rect = { left: 0, top: 0, width: 800, height: 600 };
-let veils = [];
-const element = () => {
-  const node = {
-    ...evt, style: {}, classList: { toggle: noop, remove: noop, add: noop }, setAttribute: noop, replaceChildren: noop,
-    appendChild: noop, querySelectorAll: () => [], clientWidth: 800, clientHeight: 600, getBoundingClientRect: () => rect,
-    getContext: () => new Proxy({ createRadialGradient: () => ({ addColorStop: noop }), createLinearGradient: () => ({ addColorStop: noop }) }, { get: (o, k) => o[k] ?? noop }),
-    getRootNode: () => globalThis.document, ownerDocument: globalThis.document, removed: false,
-    remove() { node.removed = true; },
-  };
-  let name = '';
-  Object.defineProperty(node, 'className', { get: () => name, set: (v) => { name = v; if (v === 'view25d-veil') veils.push(node); } });
-  return node;
-};
-globalThis.window = { ...evt, devicePixelRatio: 1 };
-globalThis.document = { ...evt, createElement: element, getElementById: () => null, hidden: false };
-globalThis.getComputedStyle = (x) => x.style;
-globalThis.requestAnimationFrame = () => 0;
-globalThis.cancelAnimationFrame = noop;
-globalThis.Image = class { set src(_s) {} decode() { return Promise.resolve(); } }; // the page can decode pictures
-const realSetTimeout = globalThis.setTimeout;
-globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === 2000 ? 40 : ms, ...rest); // the first retry
-const settle = async (n = 60) => { for (let i = 0; i < n; i++) { await flush(); await new Promise((r) => realSetTimeout(r, 1)); } };
-
-const corners = [[0, 0], [40, 0], [40, 40], [0, 40]].map(([xm, zm]) => ({ xm, zm }));
-const stand = (areaId, speciesIds, revision) => {
-  const area = { areaId, extent: { minXM: 0, minZM: 0, sideM: 40 }, polygon: corners, groundElevations: [], planted: [],
-    items: speciesIds.map((speciesId, i) => ({ treeId: `${areaId}-000${i + 1}`, speciesId, status: 'Living', u: 8 + i * 8, v: 20,
-      xM: 8 + i * 8, zM: 20, elevationM: 0, dbhCm: 30, heightM: 18, crownBaseM: 9, radiusM: 2.5, isCrop: false })) };
-  return { areaId, sceneRevision: revision, mapMode: 'tree', selection: null, draftIds: [], visibleAreas: [area], activeArea: area };
-};
-const sitka = stand('MA-S1', ['sitka-spruce', 'sitka-spruce'], 1);
-const mixed = stand('MA-M1', ['sitka-spruce', 'scots-pine', 'beech'], 2);
-
-let modules = 0;
-async function open(frame, { fail = [], change = null } = {}) {
-  veils = [];
-  shownDraws = [];
-  compiles = 0;
-  const io = browserPacks(globalThis.__OpeningFakeRenderer, { fail });
-  const A = await import(adapterUrl + '?opening=' + ++modules);
-  const view = A.createView25dRenderer();
-  const drawn = () => Object.fromEntries((A.getActiveView25dDiagnostics()?.species || []).map((s) => [s.speciesId, s.renderPath]));
-  // Every time the page could paint: a stand without its cover must have no hidden tree.
-  const watch = setInterval(() => { if (veils.length && uncovered()) shownDraws.push(drawn()); }, 1);
-  onCompile = change && ((n) => change(n, view));
-  view.mount(element(), { initialFrame: frame });
-  return { io, drawn, source: (id) => A.getActiveView25dDiagnostics().assets.livingDrawSource[id],
-    close() { clearInterval(watch); onCompile = null; view.destroy(); io.restore(); } };
-}
-const noHidden = () => shownDraws.every((species) => !Object.values(species).includes('hidden'));
+const species = (draw) => Object.keys(draw.trees).sort().join();
 
 // ---- 1. The plain opening ---------------------------------------------------------------------------------------------------
+let calls = 0;
 {
-  const page = await open(sitka);
-  await settle();
-  ok(uncovered() && page.source('sitka-spruce') === 'forms', 'a Sitka stand opens with its display forms', page.drawn());
-  ok(!page.io.requests.includes('sitka-spruce') && !page.io.requests.includes('pine'), 'without reading models it does not draw', page.io.requests);
-  ok(new Set(page.io.requests).size === page.io.requests.length, 'each pack is read once');
+  const page = await openPage(sitka, { onCompile: (n) => { calls = n; } });
+  await opened(page);
+  ok(revealFault(page, sitka) === null, 'a Sitka stand is drawn whole before its cover comes off', revealFault(page, sitka));
+  ok(page.lastDraw().parts.some((p) => p.startsWith('asset-tree:sitka-spruce:form:')), 'with its display forms');
+  const { asked } = page.events.find((e) => e.kind === 'reveal');
+  ok(!asked.includes('sitka-spruce') && !asked.includes('pine'), 'without reading models it does not draw', asked);
+  ok(new Set(asked).size === asked.length, 'each pack is read once');
+  ok(calls > 0, 'the first build asks for shaders', { calls });
   page.close();
 }
 
 // ---- 2. The stand changes during each pause of the first build ----------------------------------------------------------------
+for (let at = 1; at <= calls; at++) {
+  const page = await openPage(sitka, { onCompile: (n) => { if (n === at) page.show(everything); } });
+  await until(() => page.frame === everything && shown(page), 'changed stand');
+  ok(revealFault(page, everything) === null, `a stand that arrives after shader request ${at} is drawn whole before the cover comes off`, revealFault(page, everything));
+  ok(species(page.reveals().at(-1)) === 'beech,built-in shape,scots-pine,sessile-oak,sitka-spruce', 'with every species', species(page.reveals().at(-1)));
+  page.close();
+}
 {
-  let calls = 0;
-  const count = await open(sitka, { change: (n) => { calls = n; } });
-  await settle();
-  count.close();
-  ok(calls > 0, 'the first build asks for shaders', { calls });
+  // Same species, other trees: nothing has to be read, so only the draw itself can bring them in.
+  const smaller = { ...sitka, structuralRevision: 'one rack', visibleAreas: sitka.visibleAreas.slice(0, 1) };
   for (let at = 1; at <= calls; at++) {
-    const page = await open(sitka, { change: (n, view) => { if (n === at) view.render(mixed); } });
-    await settle(120);
-    const species = page.drawn();
-    ok(uncovered() && Object.keys(species).sort().join() === 'beech,scots-pine,sitka-spruce' && Object.values(species).every((p) => p === 'asset'),
-      `a stand that arrives after shader request ${at} is the one shown, with every species`, species);
-    ok(noHidden(), 'and it is never shown with a species missing', shownDraws.find((s) => Object.values(s).includes('hidden')));
+    const page = await openPage(smaller, { onCompile: (n) => { if (n === at) page.show(sitka); } });
+    await until(() => page.frame === sitka && shown(page), 'changed racks');
+    ok(revealFault(page, sitka) === null, `racks that arrive after shader request ${at} are drawn before the cover comes off`, revealFault(page, sitka));
     page.close();
   }
 }
 
-// ---- 3. The Sitka display forms cannot be read --------------------------------------------------------------------------------
+// ---- 3. Camera commands during each pause -------------------------------------------------------------------------------------
+{
+  const zoom = (page) => page.view.setCamera({ kind: 'zoom', step: 1 });
+  const rack = (page) => page.view.focusArea('MA-B', { redraw: false });
+  const commands = { 'choosing a rack': rack, 'choosing a rack, then zooming': (page) => { rack(page); zoom(page); }, zooming: zoom, 'fitting the view': (page) => page.view.setCamera({ kind: 'fit' }) };
+  const view = (page) => { const { zoom: z, centre } = page.view.getCameraState(); return JSON.stringify([z, centre]); };
+  // The view at once, and after the player has moved it and the stand is built again (the next year).
+  const views = async (page) => {
+    await turns(3);
+    const first = view(page);
+    page.view.setCamera({ kind: 'pan', east: 1, south: 0 });
+    const moved = view(page);
+    page.show({ ...sitka, structuralRevision: 'next year' });
+    await turns(3);
+    return [first, moved, view(page)];
+  };
+  for (const [name, command] of Object.entries(commands)) {
+    const after = await openPage(sitka);
+    await opened(after);
+    command(after);
+    const want = await views(after);
+    after.close();
+    assert.equal(want[2], want[1], 'a rebuild leaves the camera alone');
+    const got = [];
+    for (let at = 1; at <= calls; at++) {
+      const page = await openPage(sitka, { onCompile: (n) => { if (n === at) command(page); } });
+      await opened(page);
+      got.push(await views(page));
+      page.close();
+    }
+    ok(got.every((g) => g.join() === want.join()), `${name} during any pause gives the same view as afterwards, and it stays`, { want, got });
+  }
+}
+
+// ---- 4. The view is closed during each pause, and opened again ------------------------------------------------------------------
+for (let at = 1; at <= calls; at++) {
+  let closedAt = null;
+  const page = await openPage(sitka, { onCompile: (n) => { if (n === at) { page.view.destroy(); closedAt = page.events.length; } } });
+  await until(() => closedAt !== null, 'closed');
+  await turns(20);
+  const quiet = page.events.length === closedAt;
+  page.frame = everything;
+  page.mount(everything);
+  await until(() => page.draws().length > 0 && shown(page), 'opened again');
+  ok(quiet && revealFault(page, everything) === null, `a view closed after shader request ${at} draws nothing more and opens again whole`, { quiet, fault: revealFault(page, everything) });
+  page.close();
+}
+
+// Closed and opened at once: the first build must not go on with the second view's stand.
+for (let at = 1; at <= calls; at++) {
+  let again = 0;
+  const page = await openPage(sitka, { onCompile: (n) => {
+    if (n !== at) return;
+    page.view.destroy();
+    page.frame = everything;
+    page.mount(everything);
+    again = page.events.length;
+  } });
+  await until(() => again && page.events.slice(again).some((e) => e.kind === 'reveal'), 'opened again');
+  await turns(20);
+  const later = page.events.slice(again - 1);
+  ok(revealFault(page, everything) === null && later.filter((e) => e.kind === 'reveal').length === 1 && later.filter((e) => e.kind === 'cover').length === 1,
+    `a view closed and opened again after shader request ${at} is covered once, drawn whole and uncovered once`, { fault: revealFault(page, everything), kinds: later.map((e) => e.kind) });
+  page.close();
+}
+
+// ---- 5. The Sitka display forms cannot be read --------------------------------------------------------------------------------
 {
   const realError = console.error;
   const logged = [];
   console.error = (...a) => logged.push(a.map(String).join(' '));
   const fail = ['sitkaforms'];
-  const page = await open(sitka, { fail });
+  const page = await openPage(sitka, { fail });
   try {
-    for (let i = 0; i < 400 && !(veils.length && uncovered()); i++) await settle(1);
-    const first = page.source('sitka-spruce');
-    ok(first === 'trees' && page.io.requests.includes('sitka-spruce'), 'the stand opens with the stand-in models', { first });
+    await opened(page);
+    const first = page.lastDraw();
+    ok(page.requests.includes('sitka-spruce') && !first.parts.some((p) => p.includes(':form:')) && treesMissing(sitka, first).length === 0,
+      'the stand opens with the stand-in models', first.trees);
     ok(logged.some((line) => line.includes('Woodland pack unavailable: sitkaforms')), 'the failure is logged');
     fail.length = 0;
-    await settle(150);
-    ok(page.source('sitka-spruce') === 'forms', 'the display forms take over once they can be read', page.source('sitka-spruce'));
-    ok(noHidden(), 'and no tree is missing in between');
+    page.retryNow();
+    await until(() => page.lastDraw().parts.some((p) => p.startsWith('asset-tree:sitka-spruce:form:')), 'the display forms take over');
+    ok(revealFault(page, sitka) === null, 'the display forms take over once they can be read, and no tree is missing in between', revealFault(page, sitka));
   } finally {
     console.error = realError;
     page.close();
