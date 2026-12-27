@@ -45,7 +45,7 @@ internal sealed class RackHalfBaseline
 
 internal sealed class RackHalfReport
 {
-    public int Target, Marked, FirstCount;
+    public int Target, Marked, FirstCount, WithOneOrTwo;
     // Marks changed since the step began, anywhere in this rack: a Crop Tree, Habitat Tree or fell
     // that was not marked that way at the start, or a starting mark since cleared or changed.
     // The walk's tablet job leads the guide only while this is 0.
@@ -141,6 +141,7 @@ internal static class RackHalf
             var rivals = RivalsOf(crop.Id).ToList();
             bool linked = rivals.Any(r => fells.Contains(r) && Fresh(r, "PendingFell", baseline.Fell));
             if (linked) report.Marked++;
+            if (rivals.Count(fells.Contains) is 1 or 2) report.WithOneOrTwo++;
             else
             {
                 report.Unpaired.Add(crop.Id);
@@ -168,7 +169,7 @@ internal static class RackHalf
         report.Changed = trees.Count(t => t.Mark == "CropTree" && !baseline.Crop.Contains(t.Id) ||
                 t.Mark == "HabitatTree" && !baseline.Habitat.Contains(t.Id) || t.Mark == "PendingFell" && !baseline.Fell.Contains(t.Id)) +
             Gone(baseline.Crop, "CropTree") + Gone(baseline.Habitat, "HabitatTree") + Gone(baseline.Fell, "PendingFell");
-        report.HalfHabitat = trees.Any(t => t.Mark == "HabitatTree" && t.Z < middle);
+        report.HalfHabitat = trees.Any(t => t.Living && t.Mark == "HabitatTree" && t.Z < middle);
         report.HabitatAvailable = trees.Any(t => t.Living && t.Markable && t.Mark == "" && t.Z < middle);
         report.Complete = !approved && !report.HabitatUnknown && report.ClearedHabitat.Count == 0 && !report.DeadCrop &&
             report.Unpaired.Count == 0 && report.OldUnpaired.Count == 0 &&

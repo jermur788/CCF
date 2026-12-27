@@ -60,7 +60,9 @@ public sealed class RackFieldVisitTests
     public void LookUpTowardsTheRetainedCrownAfterFindingTheStump(bool follow)
     {
         var cut = JObject.Parse("{stumps:[{rackIndex:1,inBuffer:false,xM:6,zM:6}]}");
-        var visit = new RackFieldVisit(follow ? RackVisit.FollowUp : RackVisit.AfterThinning, 4, map, cut, null);
+        var home = follow ? new RackMapSummary(0, map.Bounds, map.Crowns) : map;
+        if (follow) cut["stumps"][0]["rackIndex"] = 0;
+        var visit = new RackFieldVisit(follow ? RackVisit.FollowUp : RackVisit.AfterThinning, 4, home, cut, null);
         var here = new Vector2(6, 6);
         Assert.That(Read(visit, here).Copy, Does.Contain("Crop Tree’s crown"));
         Assert.That(visit.Destination, Is.EqualTo(new Vector2(6, 9)));
@@ -73,13 +75,16 @@ public sealed class RackFieldVisitTests
     }
 
     [Test]
-    public void SecondHalfOffersTheTabletWithoutRequiringAPickOrAQuota()
+    public void SecondHalfChecklistIntroducesHabitatWithoutRequiringAPickOrAQuota()
     {
         var walk = new RackFieldVisit(RackVisit.SecondHalf, 0, map, new JObject(), null);
-        Assert.That(Read(walk).How, Does.Contain("T opens").And.Contain("Return when ready"));
+        Assert.That(Read(walk).How, Does.Not.Contain("T opens").And.Contain("Return when ready"));
         Assert.That(Read(walk, tablet: true).Step, Is.EqualTo(RackStep.HalfCrop));
-        Assert.That(Read(walk).Copy, Does.Contain("leave a group alone").And.Contain("5–7 m").And.Contain("10–12 m"));
+        Assert.That(Read(walk).Copy, Does.Contain("Leave a crown alone"));
         Assert.That(Read(walk).HasSection, Is.True);
+        var guide = walk.Guide(default, 0, false, Vector2.up, false, false, default, half: new RackHalfReport { HabitatAvailable = true });
+        Assert.That(guide.Checks[2], Does.Contain("Habitat Lens"));
+        Assert.That(guide.Why, Does.Contain("5–7 m").And.Contain("10–12 m"));
     }
 
     [Test]

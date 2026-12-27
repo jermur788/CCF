@@ -1254,6 +1254,7 @@ public sealed class RackFirstWalkTests
     [Test]
     public void InspectAnotherTrunkWithOnePress() => Run(Woodland(), walk =>
     {
+        walk.Stand.DismissIntroduction();
         walk.Stand.InspectAimed(Rival);
         Assert.That(walk.Frame().Inspection.Name, Does.Contain("Tree 93"));
         walk.Stand.InspectAimed(Starter);
@@ -1277,6 +1278,9 @@ public sealed class RackFirstWalkTests
             var now = walk.Frame();
             Assert.That((now.Step, now.Lens), Is.EqualTo((RackStep.LookAround, (RackLens?)RackLens.Off)));
             Assert.That(now.Cue.Shown, Is.False);
+            Assert.That(now.Guide.Copy, Does.Contain("crown").And.Contain("Crop Tree"));
+            Assert.That(now.Guide.How, Does.Contain("Enter").And.Contain("R1-99"));
+            walk.Stand.DismissIntroduction();
             walk.Stand.Look(Starter);
             now = walk.Frame();
             Assert.That((now.Step, now.Page), Is.EqualTo((RackStep.FirstCrop, RackPage.Inspect)));
@@ -1288,6 +1292,7 @@ public sealed class RackFirstWalkTests
             Assert.That(walk.Ringed(RingKind.Crop), Is.Empty);
             now = await walk.Mark(Second, "PendingFell");
             Assert.That((now.Step, now.Cue.Tree), Is.EqualTo((RackStep.HabitatInspect, "R1-122")));
+            Assert.That(now.Guide.Copy, Does.Contain("coarse branching").And.Contain("wildlife"));
             now = await walk.Mark(Kept, "HabitatTree");
             Assert.That(walk.Session.Complete, Is.True);
             Assert.That(now.Complete, Is.False, "two choices still to make");
@@ -1298,6 +1303,11 @@ public sealed class RackFirstWalkTests
         {
             Assert.That(walk.Frame().Guide.Title, Does.Contain("one more"));
             var now = await walk.Mark("P", "CropTree");
+            Assert.That(now.Step, Is.EqualTo(RackStep.Tablet));
+            walk.Display.Toggle();
+            Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.TabletInspect));
+            walk.Display.Toggle();
+            now = walk.Frame();
             Assert.That((now.Step, now.Complete, now.Guide.Ready), Is.EqualTo((RackStep.Review, true, true)));
             Assert.That((await walk.Mark(Second, "")).Step, Is.EqualTo(RackStep.FirstRival));
         });
@@ -1324,7 +1334,18 @@ public sealed class RackFirstWalkTests
             walk.Frame();
             walk.Display.Toggle();
             now = walk.Frame();
-            Assert.That(now.Guide.Checks, Is.Null);
+            Assert.That(now.Guide.Done, Is.EqualTo(new[] { true, false, false }));
+            Assert.That(now.Guide.Checks[2], Does.Contain("no suggestions"));
+            now = await walk.Mark("q1", "PendingFell");
+            Assert.That(now.Guide.Done[1], Is.True);
+            now = await walk.Mark("q2", "HabitatTree");
+            Assert.That(now.Guide.Done, Is.All.EqualTo(true));
+            now = await walk.Mark("q2", "");
+            Assert.That(now.Guide.Done[2], Is.False);
+            now = await walk.Mark("q1", "");
+            Assert.That(now.Guide.Done[1], Is.False);
+            now = await walk.Mark("Q", "");
+            Assert.That(now.Guide.Done, Is.All.EqualTo(false));
             Assert.That(now.Step, Is.EqualTo(RackStep.HalfCrop));
         }, "replicate");
     }
@@ -1433,6 +1454,9 @@ public sealed class RackFirstWalkTests
                 var now = walk.Frame();
                 Assert.That(now.Step, Is.EqualTo(RackStep.LookAround));
                 Camera.main.transform.Rotate(0, 40, 0);
+                Camera.main.transform.position += Vector3.right * 3;
+                Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.LookAround));
+                walk.Stand.DismissIntroduction();
                 now = walk.Frame();
                 Assert.That(now.Step, Is.EqualTo(any ? RackStep.FirstInspect : RackStep.Crop));
                 Assert.That(now.Cue.Shown, Is.EqualTo(any));

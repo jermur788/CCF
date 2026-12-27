@@ -12,7 +12,7 @@ internal sealed class RackFieldVisit
     readonly RackRegeneration.Cell bright, shade;
     readonly Vector2? stump;
     readonly RackCrown? retained;
-    bool compared, reachedStump, checkedCrown, usedTablet;
+    bool compared, reachedStump, checkedCrown;
     public Vector2? Destination { get; private set; }
     public string Label { get; private set; }
 
@@ -75,7 +75,7 @@ internal sealed class RackFieldVisit
     }
 
     public RackGuide Guide(Vector2 here, float lookY, bool tablet, Vector2 heading, bool addedCrop, bool candidate, Rect section,
-        bool marking = true, bool inRack = true)
+        bool marking = true, bool inRack = true, RackHalfReport half = null, bool registered = true)
     {
         if (visit == RackVisit.FollowUp && rack != 0)
             return new RackGuide(RackStep.FollowUp, "Stage 2 · Check Rack 1",
@@ -83,7 +83,6 @@ internal sealed class RackFieldVisit
                     "You’re in Rack 1. Look up at the crowns. You can’t mark trees here on this walk.",
                 null, null, false, default,
                 "To mark in Rack 1, press Esc, choose Return to Map, select Rack 1 and walk again.");
-        usedTablet |= tablet;
         // Walking past the stump or opening a list is not a crown check.
         if (inRack && !tablet && visit is (RackVisit.AfterThinning or RackVisit.FollowUp))
         {
@@ -103,10 +102,19 @@ internal sealed class RackFieldVisit
         switch (visit)
         {
             case RackVisit.SecondHalf:
-                return Card(usedTablet ? RackStep.HalfCrop : RackStep.Tablet, "Walk the second half",
-                    "Choose where to keep a Crop Tree, protect habitat or leave a group alone. " + RackCoach.SpacingGuide,
-                    "T opens the Field Tablet. Walk with WASD. F shows Crop Trees to consider. Y shows habitat suggestions. Use E to inspect, C, H or X and left-click to mark. Return when ready.",
-                    "The dashed outline shows the second half. Check both halves for large openings and groups that need no work.");
+                half ??= new RackHalfReport();
+                bool habitat = half.HalfHabitat || half.HabitatAvailable;
+                return new RackGuide(RackStep.HalfCrop, "Your second half",
+                    "Spread your choices across the dashed half of Rack 1. Leave a crown alone if it has room.",
+                    new[] {
+                        $"Mark well-spaced Crop Trees · {half.New} marked",
+                        half.New == 0 ? "Mark 1–2 rivals where needed." :
+                            $"Mark 1–2 rivals where needed · {half.WithOneOrTwo}/{half.New} groups",
+                        habitat ? "Cycle F to Habitat Lens and protect a Habitat Tree." : "F · Habitat Lens has no suggestions left here."
+                    },
+                    new[] { half.New > 0, half.New > 0 && half.WithOneOrTwo == half.New, half.HalfHabitat },
+                    false, section, "Return when ready. " + RackCoach.ReturnHow,
+                    why: "Green dots are habitat suggestions. " + RackCoach.SpacingGuide);
             case RackVisit.AfterThinning:
             case RackVisit.FollowUp:
                 bool follow = visit == RackVisit.FollowUp;
@@ -119,11 +127,13 @@ internal sealed class RackFieldVisit
                 if (follow && !inRack)
                     return Card(step, "Stage 2 · Check Rack 1", "Walk west back into Rack 1 to check the crowns.",
                         marking ? "You can only mark trees in Rack 1." : "This walk is for looking only.", null);
-                if (follow && marking)
+                if (follow && marking && !registered)
+                    how = "Use E to inspect. Start a guided walk from Rack 1 to record this visit.";
+                if (follow && marking && registered)
                 {
                     string gap = addedCrop ? "Compare the new tree’s rivals without marking them." : candidate ?
                         "You can keep one new suggestion with C and a click." : "You can leave the plan as it is.";
-                    how = "Use F for the Crop Lens and E to inspect. X and a click mark rivals for earlier Crop Trees only. " + gap;
+                    how = "Cycle to Crop Lens with F. Inspect with E. Use X and a click for rivals of earlier Crop Trees only. " + gap;
                 }
                 return Card(step, follow ? $"Stage 2 · Year {year} crowns" : "Check the canopy", where + check, how,
                     "Look for branches growing into the gap. If the crown has room, leave its neighbours alone.");

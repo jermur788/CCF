@@ -94,6 +94,8 @@ public sealed class RackGuidePanelTests
                 var guide = root.Q("walk-guide");
                 Assert.That(Shown(guide), Is.True);
                 Assert.That(guide.Q<Label>(className: "guide-title").text, Is.EqualTo(expected.Title));
+                var body = string.Join(" ", guide.Query<Label>().ToList().Select(l => l.text));
+                Assert.That(body, Does.Not.Contain("Habitat Lens").And.Not.Contain("Show me how").And.Not.Contain("F10"));
                 var how = guide.Q(className: "guide-how");
                 Assert.That(Shown(how), Is.True);
                 var words = string.Concat(how.Query<Label>().ToList().Select(l => l.ClassListContains("keycap") ? $"[{l.text}]" : l.text));
@@ -134,7 +136,7 @@ public sealed class RackGuidePanelTests
     }
 
     [Test]
-    public void FirstWalkReviewNeedsNoTablet()
+    public void FirstWalkReviewExplainsTheNextView()
     {
         var guide = GuideFor(RackStep.Review);
         Assert.That(guide.How, Does.Contain(RackCoach.ReturnHow));

@@ -108,10 +108,14 @@ internal static class RackCoach
 #endif
 
     internal const string SpacingGuide = "Aim for about 5–7 m at first thinning and 10–12 m at maturity.";
-    internal static RackGuide Opening() => new(RackStep.LookAround, "Take a moment to look around",
-        "Look up the trunk to its crown. Where do the branches meet?", null, null, false, default,
-        "Walk with WASD. Move the mouse to look up and around. Press E near a trunk to inspect it.",
-        why: "The trunk tells you about timber quality. The crown shows how much room the tree has.");
+    internal static RackGuide Opening() => Introduction("R1-99");
+
+    internal static RackGuide Introduction(string example) => new(RackStep.LookAround, "Choose a tree to keep",
+        "A crown is the branches and needles above the trunk. A Crop Tree is one you keep to grow good timber.",
+        null, null, false, default,
+        "Press Enter to start. " + (example == null ? "Look for a strong crown." : $"Follow the marker to {example}.") +
+        " Walk with WASD and look around with the mouse.",
+        why: "Look up to see whether neighbouring crowns are crowding the tree.");
 
     internal static RackGuide FirstGuide(RackFirstReport first, Func<string, string> name, string spray)
     {
@@ -144,24 +148,33 @@ internal static class RackCoach
                     "Press F for the Crop Lens. Aim at the blue mark up close.", "The rankings come from this woodland.");
                 return Card($"Give {tree} room",
                     "Which crowns press into it? Choose one rival to remove. A second is optional.",
-                    $"Use F for the Crop Lens. Aim at the blue mark to see its rivals. Click to list them. {Can("PendingFell", "X")} your choice.",
+                    $"Cycle to Crop Lens with F. Aim at the blue mark to see its rivals. Click to list them. {Can("PendingFell", "X")} your choice.",
                     "Removing a competing neighbour releases the crown. Deeper red means stronger competition. You decide which side needs space.");
             case RackStep.HabitatInspect:
             case RackStep.HabitatMark:
                 return Card($"Find {Tree(first.HabitatTree)}",
                     (first.HabitatTree == RackFirstWalk.StarterHabitatTree ? "" : "The usual example is unavailable. ") +
-                    "Follow the white ring. [Y] shows other habitat suggestions. Look at the branches and keep this tree for wildlife.",
-                    $"Aim and press E to inspect. {Can("HabitatTree", "H")} for the white Habitat Tree mark.",
+                    (first.CoarseBranches ? "See the heavy side branches? This coarse branching gives the tree a spreading shape and can shelter wildlife." :
+                        "Look at its shape and branches. A Habitat Tree can give wildlife shelter."),
+                    (first.Step == RackStep.HabitatInspect ? "Follow the white ring. Press E to inspect. " : "") +
+                    $"{Can("HabitatTree", "H")} to protect this Habitat Tree.",
                     "Heavy branches and other unusual features can provide shelter even if a trunk makes poor timber.");
             case RackStep.OwnCrop:
                 return Card(first.Own == 0 ? "Choose your own Crop Tree" : "Choose one more Crop Tree",
                     "Look for a full crown and a straight trunk. " + SpacingGuide,
-                    $"F shows suggestions across the rack. Use E to inspect. {Can("CropTree", "C")} to keep it. Use X only if a rival needs removing.",
+                    $"Use F to cycle to Crop Lens. Use E to inspect. {Can("CropTree", "C")} to keep it. Use X only if a rival needs removing.",
                     "Amber rings are suggestions. You can choose another tree. Leave free crowns alone.");
+            case RackStep.Tablet:
+                return Card("Check your marks", "Your draft has the trees you need for this example.",
+                    "Press T to raise the Field Tablet. Look at how your marks are spaced.",
+                    "The tablet shows the same trees from above.");
+            case RackStep.TabletInspect:
+                return Card("Look at the spacing", "Can you find the trees you marked on the tablet?",
+                    "When you’re ready, press T to lower it.", "You can still change any mark before leaving.");
             case RackStep.Review:
                 return Card("See your work from above",
-                    $"Check your draft on the Woodland Map, then finish the first half of {first.Rack}.",
-                    "Lower the tablet if it’s up. " + ReturnHow,
+                    "Next is the Woodland Map. It shows the whole woodland and your draft marks from above.",
+                    ReturnHow,
                     "Looking down on the same trees makes their spacing easier to judge.");
             case RackStep.Habitat:
                 return Card("Keep a Habitat Tree", "The usual example is unavailable. Look for heavy branches or holes.",

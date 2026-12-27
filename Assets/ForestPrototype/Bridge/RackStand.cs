@@ -84,7 +84,6 @@ internal sealed class RackStand
     readonly Dictionary<string, Stem> byId = new();
     readonly RackLesson lesson = new();
     readonly bool logField = Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
-    Vector3 startPosition, startDirection;
     // The shape of the ground, or null where it is flat.
     RackTerrain hills;
     RackMaps maps;
@@ -106,6 +105,9 @@ internal sealed class RackStand
     float middle;
     RackFieldVisit field;
     bool opening;
+    internal void DismissIntroduction() => opening = false;
+    RackHalfReport half;
+    (object Rivals, object Candidates, int Marks)? halfFor;
     IReadOnlyList<string> suggested = Array.Empty<string>();
     (object Candidates, int Marks, bool Added)? suggestedFor;
     // The first walk of Rack 1, or null on any other walk.
@@ -264,8 +266,6 @@ internal sealed class RackStand
             player.LookToward(OnGround(new Vector3(place.x, 0, place.y)) + Vector3.up * .55f);
         else if (returning) player.LookToward(OnGround(start + alongRack * 4) + Vector3.up * 1.4f);
         else if (nearest != null) player.LookToward(nearest.root.position + Vector3.up * 1.4f);
-        startPosition = view.transform.position;
-        startDirection = view.transform.forward;
         GuideRings(ground);
         opening = first != null && !session.StartMarks.Values.Any(mark => mark != "");
         Debug.Log($"CCF_BRIDGE_STAND rack={session.Rack} stems={stems.Count} buffer={buffer} approved={session.Approved}");
@@ -997,6 +997,21 @@ internal sealed class RackStand
             .Select(t => t.id).ToArray();
     }
 
+    RackHalfReport SecondHalf()
+    {
+        if (!TracksHalf(session)) return null;
+        var now = ((object)session.Rivals, (object)session.Candidates, markChanges);
+        if (halfFor.Equals(now)) return half;
+        halfFor = now;
+        var trees = byId.Values.Where(t => !t.buffer).Select(t => new RackHalfTree(t.id, t.foot.z, t.living, t.mark,
+            Blocked(t) == null, session.Candidates.Crop(t.id))).ToList();
+        // Count the current draft, including marks still there on a return walk.
+        // The old quota-based completion flag is not part of this lesson.
+        half = RackHalf.Evaluate(trees, new RackHalfBaseline(null, null, null), session.Rivals, middle, 0, session.Approved);
+        half.HabitatAvailable = trees.Any(t => t.Markable && t.Z < middle && t.Mark == "" && session.Candidates.Habitat(t.Id));
+        return half;
+    }
+
     // Where the first walk stands, or null on any other. Made again only when something it reads has changed.
     RackFirstReport FirstReport()
     {
@@ -1008,6 +1023,7 @@ internal sealed class RackStand
             session.Candidates.Crop(t.id), session.Candidates.Habitat(t.id), t.vigour is "Dominant" or "CoDominant")).ToList();
         var report = first.Follow(trees, session.Rivals, release.Active);
         report.Rack = $"Rack {session.Rack + 1}";
+        report.CoarseBranches = report.HabitatTree != null && byId[report.HabitatTree].defect == "Coarse branching";
         return report;
     }
 
@@ -1150,14 +1166,16 @@ internal sealed class RackStand
         TrackRack(here);
         Suggestions();
         firstReport = FirstReport();
-        if (opening && (inspection != null || markChanges > 0 || Vector3.Angle(forward, startDirection) > 16 ||
-            Vector3.ProjectOnPlane(pos - startPosition, Vector3.up).sqrMagnitude > 2.25f)) opening = false;
+        if (opening && !display.Raised && Application.isFocused &&
+            (keys?.enterKey.wasPressedThisFrame == true || keys?.numpadEnterKey.wasPressedThisFrame == true))
+            DismissIntroduction();
+        if (firstReport != null) first.Review(firstReport, display.Raised && !opening, markChanges);
         var section = TracksHalf(session) ? Rect.MinMaxRect(rackArea.xMin, rackArea.yMin, rackArea.xMax, middle) : default;
-        var guide = opening ? RackCoach.Opening() :
+        var guide = opening ? RackCoach.Introduction(firstReport?.Starter == null ? null : RackCoach.Short(byId[firstReport.Starter].name)) :
             firstReport != null ? RackCoach.FirstGuide(firstReport, id => byId[id].name, spray) :
             field != null ? field.Guide(here, forward.y, display.Raised, heading,
-                session.AddedCrop, suggested.Count > 0, section, session.CanMark, currentRack == session.Rack) : default;
-        if (session.Teaching && currentRack != session.Rack && guide.Step != RackStep.FollowUp)
+                session.AddedCrop, suggested.Count > 0, section, session.CanMark, currentRack == session.Rack, SecondHalf(), session.FollowUp) : default;
+        if (!opening && session.Teaching && currentRack != session.Rack && guide.Step != RackStep.FollowUp)
             guide = new RackGuide(guide.Step, $"Rack {currentRack + 1} · Look around",
                 $"You’ve crossed into Rack {currentRack + 1}. Your walk started in Rack {session.Rack + 1}.",
                 null, null, false, default,

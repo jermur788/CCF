@@ -433,3 +433,6 @@
 }
 .compact .walk-guide .keycap { font-size: 18px; }
 .walk-guide .guide-how { -unity-font-style: normal; }
+.check-row { margin-bottom: 8px; }
+.check-label { white-space: normal; flex-shrink: 1; font-size: 16px; }
+.compact .check-label { font-size: 18px; }

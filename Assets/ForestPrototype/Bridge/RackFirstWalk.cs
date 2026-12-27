@@ -44,7 +44,7 @@ internal sealed class RackFirstReport
     public string WrongMark;
     // One linked release demonstrates the technique. Further choices need no removal.
     public int Released, Own;
-    public bool HabitatKept;
+    public bool HabitatKept, CoarseBranches;
     public bool Complete => Step == RackStep.Review;
     // 1 to 3, for the panel's heading.
     public int Part => Step is RackStep.FirstInspect or RackStep.FirstCrop or RackStep.FirstRival or RackStep.Crop ? 1 :
@@ -62,6 +62,26 @@ internal sealed class RackFirstWalk
     readonly HashSet<string> inspected = new(), suggested = new(), passedOver = new();
 
     public void Inspect(string id) => inspected.Add(id);
+
+    // Reopening a draft restores choices, never a tablet action. A change to
+    // the marks invalidates the review even when the totals stay the same.
+    bool raisedLastFrame, reviewed;
+    int reviewedVersion = -1;
+    public void Review(RackFirstReport report, bool raised, int version)
+    {
+        if (report.Step is RackStep.Review or RackStep.Tablet or RackStep.TabletInspect)
+        {
+            if (version != reviewedVersion) reviewed = false;
+            if (raised && !raisedLastFrame)
+            {
+                reviewed = true;
+                reviewedVersion = version;
+            }
+            report.Step = !reviewed ? RackStep.Tablet : raised ? RackStep.TabletInspect : RackStep.Review;
+        }
+        else reviewed = false;
+        raisedLastFrame = raised;
+    }
 
     // The lesson's own tree wherever the engine suggests it. On any other stand it is the first tree the engine lists
     // that is still free. The choice then stays, so the marker does not jump about while the lists are read again.

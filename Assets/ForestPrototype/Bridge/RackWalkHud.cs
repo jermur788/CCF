@@ -15,6 +15,9 @@ internal sealed class RackWalkHud : IRackHudView
     readonly Label guideHeading, guideTitle, guideFeedback, captionLeft, captionRight;
     readonly VisualElement objective, guideCopy, guideHow, guideWords, guideHint;
     readonly Button whyButton;
+    readonly VisualElement checks;
+    readonly Label[] items = new Label[3];
+    readonly VisualElement[] ticks = new VisualElement[3];
     readonly Label whyText;
     readonly Button lensButton;
     readonly Label lensState, tabletAction, expandedVisit;
@@ -199,6 +202,20 @@ internal sealed class RackWalkHud : IRackHudView
         }
         Text(ringKey, RackCoach.RingKeyWeak, "guide-caption");
         guideCopy = Box(guideBody, "field-copy", "guide-copy");
+        checks = Box(guideBody, "guide-checks");
+        for (int i = 0; i < items.Length; i++)
+        {
+            var row = Box(checks, "field-row", "check-row");
+            var tick = ticks[i] = Box(row, "guide-tick");
+            tick.generateVisualContent += ctx =>
+            {
+                bool done = tick.ClassListContains("guide-done");
+                var colour = done ? new Color32(158, 232, 174, 255) : new Color32(207, 224, 213, 255);
+                if (done) RackInk.Stroke(ctx.painter2D, colour, 2, new(1, 7), new(6, 12), new(15, 2));
+                else RackInk.Disc(ctx.painter2D, new(8, 7), 5, colour, 1);
+            };
+            items[i] = Text(row, "", "check-label");
+        }
         guideHow = Box(guideBody, "guide-how");
         guideWords = Box(guideHow, "guide-words");
         guideFeedback = Text(guideBody, "", "guide-feedback");
@@ -495,6 +512,19 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(ringKey, g.Diagram == RackDiagram.Competitors);
         guideTitle.text = g.Title ?? "";
         Prompt(guideCopy, g.Copy, true);
+        Visible(checks, g.Checks != null);
+        if (g.Checks != null)
+            for (int i = 0; i < items.Length; i++)
+            {
+                bool present = i < g.Checks.Length;
+                Visible(items[i].parent, present);
+                if (!present) continue;
+                items[i].text = g.Checks[i];
+                items[i].EnableInClassList("guide-done", g.Done[i]);
+                if (ticks[i].ClassListContains("guide-done") == g.Done[i]) continue;
+                ticks[i].EnableInClassList("guide-done", g.Done[i]);
+                ticks[i].MarkDirtyRepaint();
+            }
         string how = g.How;
         if (!s.OfferPaint && how?.Contains("click", StringComparison.OrdinalIgnoreCase) == true)
             how = "Use E to inspect. You can’t mark this tree.";
