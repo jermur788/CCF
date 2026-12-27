@@ -101,7 +101,7 @@ public sealed class RackStandTests
                     var p = Place(group.Key);
                     eye.position = new Vector3(p.x, 2, p.y + 4.5f);
                     eye.rotation = Quaternion.LookRotation(Vector3.back);
-                    if (list == null && screen.State.Inspection?.Name != RackStand.Name(1, group.Key)) Stand.InspectAimed(group.Key);
+                    if (list == null) Stand.Look(group.Key);
                     Stand.UpdateHud(screen, true, display);
                     Assert.That(screen.State.Lens, Is.EqualTo(RackLens.On));
                     Assert.That(Ringed(), Is.EquivalentTo(group), "only the faced group gets rings");
@@ -164,7 +164,7 @@ public sealed class RackStandTests
         public string Status(string id) => screen.State.Competitors.Rows.Single(r => r.Id == id).Status;
 
         // The trees with a line of a competitor's colour, for their rank, along the edge of their crown.
-        static string[] Ringed()
+        string[] Ringed()
         {
             var rings = GameObject.Find("Tutorial base rings");
             if (!rings.GetComponent<MeshRenderer>().enabled) return Array.Empty<string>();
@@ -176,7 +176,8 @@ public sealed class RackStandTests
                 var at = Place(id);
                 var ink = RackStand.VertexColour(RackStand.RingTint(RingKind.Competitor, int.Parse(id.Substring(1)), false), QualitySettings.activeColorSpace);
                 ink.a *= .79f;
-                return points.Where((p, i) => Mathf.Abs(Vector2.Distance(new Vector2(p.x, p.z), at) - Crown) < .01f &&
+                float radius = Crown + (Session.Candidates.Crop(id) ? 2 * RackRings.Apart : 0);
+                return points.Where((p, i) => Mathf.Abs(Vector2.Distance(new Vector2(p.x, p.z), at) - radius) < .01f &&
                     ((Vector4)(colours[i] - ink)).magnitude < .02f).Count() > 40;
             }
             return Places.Keys.SelectMany(crop => Enumerable.Range(1, 5).Select(i => crop.ToLowerInvariant() + i)).Where(Has).ToArray();
