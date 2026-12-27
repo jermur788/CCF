@@ -14,9 +14,10 @@
 //      transparency scales Sitka 0.45 cutoff and restores 0.45 exactly;
 //   F. TREES texture failure falls back cleanly to V2 living Sitka; CORE + TREES failing restores procedural safety net;
 //   G. (Repair 1, B1) Sitka V2 deadwood gates on its own V2 textures only (unaffected by held/failing ground images).
+import { FORM_PACKS } from '../shared/fallback-tree-forms.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { browserPacks } from '../shared/woodland-packs.mjs';
+import { browserPacks, firstDraw } from '../shared/woodland-packs.mjs';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -409,12 +410,14 @@ const v2SitkaDeadwood = (q) => q.meshes.filter((m) => /^(stump-fresh|snag|fallen
 {
   const HELD_GROUND = 'sitka-rack-roughness';
   const mocks = installMockImages((group, key) => (group === 'core' && key === HELD_GROUND ? { how: 'hold', park: 'ground' } : 'hold'));
-  const io = browserPacks(FakeRenderer, { images: true, fail: ['deadwood'] });
+  const io = browserPacks(FakeRenderer, { images: true, fail: ['deadwood', ...FORM_PACKS] });
   const A = await import(adapterUrl + '?case=s6-b1-ground-held');
   const a = A.createView25dRenderer();
   a.mount(element(), { initialFrame: dwFrame });
   await flush();
-  ok(mocks.loadedCoreKeys.length === 17 && mocks.parked.trees.length === 12, 'all 17 CORE and 12 tree images requested');
+  // The Pass 7 pack stands in for the display forms, so its 4 images are asked for only after those have failed (below).
+  ok(mocks.loadedCoreKeys.length === 17 && mocks.parked.trees.length === 8 && io.requests.includes('sitkaforms') && !io.requests.includes('sitka-spruce'),
+    'all 17 CORE and the 8 oak and beech images requested, with the Sitka display forms and not yet their stand-in');
   const q0 = A.getActiveView25dDiagnostics();
   ok(q0.renderCount === 0 && !q0.counts && !q0.assets, 'held images leave the first frame undrawn');
   await mocks.release('core');
@@ -425,6 +428,11 @@ const v2SitkaDeadwood = (q) => q.meshes.filter((m) => /^(stump-fresh|snag|fallen
   await mocks.release('trees');
   ok(A.getActiveView25dDiagnostics().renderCount === 0, 'a held ground image also keeps the entire stand behind the veil');
   await mocks.release('ground');
+  await firstDraw(() => mocks.parked.trees.length);
+  ok(io.requests.filter((name) => name === 'sitka-spruce').length === 1 && mocks.parked.trees.length === 4 &&
+    A.getActiveView25dDiagnostics().renderCount === 0, 'the lost display forms bring in the 4 Pass 7 images, and the stand waits for them too');
+  await mocks.release('trees');
+  await firstDraw(() => A.getActiveView25dDiagnostics().renderCount);
   const q2 = A.getActiveView25dDiagnostics();
   ok(q2.renderCount === 1 && q2.assets.ready && q2.assets.trees.state === 'ready', 'one complete first draw');
   ok(q2.assets.v2Deadwood[SITKA].state === 'ready' && v2SitkaDeadwood(q2) >= 3 && proceduralDeadwood(q2).length === 0,

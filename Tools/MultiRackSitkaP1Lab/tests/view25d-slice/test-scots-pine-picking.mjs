@@ -10,6 +10,7 @@
 //   empty-space ray misses;
 // - lookup alignment holds after setHidden rewrites the instances; V2 species and foliage are never pick batches;
 // - hover and click both raycast the same list with the same lookup contract (adapter source).
+import '../shared/fallback-tree-forms.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
