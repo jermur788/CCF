@@ -579,6 +579,8 @@ public sealed class RackFirstWalkTests
         Clear();
         var walk = new Walk();
         if (!Camera.main) new GameObject("Eye", typeof(Camera)) { tag = "MainCamera" };
+        // The test eye is separate from the walker. Start each launch inside the registered rack.
+        Camera.main.transform.position = new Vector3(10, 2, 20);
         var player = new GameObject("Walker", typeof(CharacterController), typeof(ForestPlayer)).GetComponent<ForestPlayer>();
         var art = new GameObject("Art", typeof(ForestTreeSpawner)).GetComponent<ForestTreeSpawner>();
         RackSessionTests.Run(bridge, session => play(walk), stage, plant: session =>

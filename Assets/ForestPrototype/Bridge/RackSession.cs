@@ -488,7 +488,7 @@ internal sealed class RackSession : IDisposable
             StepIdentity = $"{stand}|{ObjectiveId}";
             // Remember the original framework across retries of this review only.
             // PlayerPrefs is a guide aid, never an input to the simulation.
-            if (FollowUp) earlier = RackHalfMemory.Recall(RankIdentity, StartMarks);
+            if (FollowUp && !ObserveOnly) earlier = RackHalfMemory.Recall(RankIdentity, StartMarks);
         }
         foreach (var pair in marks)
         {
