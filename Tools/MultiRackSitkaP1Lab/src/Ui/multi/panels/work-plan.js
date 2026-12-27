@@ -887,11 +887,12 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     const site = state.ecology?.scotsPine?.site ?? state.ecology?.birchAlder?.site;
     if (!classes.size && site?.mode === 'Whole' && site.wholeClass) classes.add(site.wholeClass);
     const moisture = [...classes].map(c => c === 'NeutralLegacy' ? 'Unclassified' : c.replace(/([a-z])([A-Z])/g, '$1 $2'));
-    return el('div', { class: 'rack-snapshot' },
-      el('div', null, 'Live mix · ' + (species || (mix ? 'No living adults' : missing))),
-      el('div', null, reading(area.stand.stemsPerHa, 0, ' stems/ha') + ' · Mean DBH ' +
-        reading(area.stand.quadraticMeanDbhCm, 1, ' cm')),
-      el('div', null, 'Soil moisture · ' + (moisture.join(', ') || missing)));
+    const fact = (name, value) => el('div', null, el('dt', null, name), el('dd', null, value));
+    return el('dl', { class: 'rack-snapshot' },
+      fact('Live mix', species || (mix ? 'No living adults' : missing)),
+      fact('Trees/ha', reading(area.stand.stemsPerHa, 0)),
+      fact('Mean DBH', reading(area.stand.quadraticMeanDbhCm, 1, ' cm')),
+      fact('Soil moisture', moisture.join(', ') || missing));
   }
 
   // Wave 4: the graphical target card (Wave 2A Option 1 design). Three count tiles with the map's proposal swatches, then a
@@ -1016,17 +1017,21 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
         approved ? 'Cancel the approved Work Plan before staging more removals.' :
         !et.ids.length ? 'No target selected.' : !total ? 'No proposed changes.' : '');
     byId('extend-treatment').dataset.extendState = stale ? 'stale' : et.pending ? 'reading' : et.refusal ? 'refused' : p ? 'ready' : 'idle';
-    const nodes = [snapshot(et.sourceRackId)];
+    const nodes = [];
+    const sample = [snapshot(et.sourceRackId)];
     if (!stale && et.noFelling) nodes.push(el('div', { class: 'extend-advice', 'data-extend-advice': 'no-felling' },
       el('p', null, el('strong', null, 'Nothing to copy from ' + rackName(et.sourceRackId) + ' yet')), el('p', null, noFellingAdvice(et.sourceRackId))));
     if (source) {
-      nodes.push(el('p', { class: 'extend-source-summary' }, source.cropTreeCount + ' Crop · ' +
-        source.habitatTreeCount + ' Habitat · ' + source.removedTreeCount + ' removals · ' + source.windowText),
-        el('p', null, 'Sample pattern · ' + source.tendencyText));
-      if (source.sampleAboveSafeguard) nodes.push(el('p', null, 'Sample above the 40% basal area safeguard.'));
+      const count = (value, label) => el('div', { class: 'extend-stat' }, el('strong', null, value), el('span', null, label));
+      sample.push(el('div', { class: 'extend-stats extend-source-summary' },
+        count(source.cropTreeCount, 'Crop'), count(source.habitatTreeCount, 'Habitat'), count(source.removedTreeCount, 'Removals')),
+        el('p', { class: 'extend-window' }, source.windowText),
+        el('p', null, el('strong', null, 'Sample pattern · '), source.tendencyText));
+      if (source.sampleAboveSafeguard) sample.push(el('p', null, 'Sample above the 40% basal area safeguard.'));
       nodes.push(el('ul', { class: 'extend-targets' }, ...p.targets.map(t =>
         extendTargetNode(shownTarget(et, t.rackId), et))));
     }
+    byId('extend-sample').replaceChildren(...sample);
     result.replaceChildren(...nodes);
     const subtotal = (kind, name) => el('span', { 'data-subtotal': kind },
       el('i', { class: 'extend-swatch is-' + kind, 'aria-hidden': 'true' }), (lists?.[kind].length ?? 0) + ' ' + name);

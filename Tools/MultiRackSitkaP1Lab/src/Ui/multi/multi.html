@@ -1094,7 +1094,10 @@
     <section id="pane-extend" class="pane" aria-labelledby="extend-heading">
       <h2 id="extend-heading">Extend Treatment</h2>
       <div id="extend-treatment" class="extend-treatment">
-        <div class="extend-source-row"><label for="extend-source">Source sample</label><select id="extend-source"></select></div>
+        <section class="extend-source-card" aria-labelledby="extend-source-label">
+          <div class="extend-source-row"><label id="extend-source-label" for="extend-source">Source sample</label><select id="extend-source"></select></div>
+          <div id="extend-sample" aria-live="polite"></div>
+        </section>
         <div id="extend-result" aria-live="polite"></div>
       </div>
       <footer class="extend-footer">

@@ -675,6 +675,18 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await page.waitForFunction(() => store.state.extendTreatment?.preview && !store.state.extendTreatment.pending);
     const removals = await page.evaluate(() => store.state.extendTreatment.preview.targets[0]?.removals.length);
     await shot('extend');
+    const target = page.locator('.extend-target .rack-snapshot').first();
+    await target.scrollIntoViewIfNeeded();
+    await shot('stand-snapshot');
+    const cards = await page.evaluate(() => [...document.querySelectorAll('.extend-source-card, .extend-target')].map(card => {
+      const rows = [...card.querySelectorAll('.rack-snapshot > div')];
+      return { radius: getComputedStyle(card).borderRadius, counts: card.querySelectorAll('.extend-stats > .extend-stat').length,
+        fields: rows.map(row => row.firstChild.innerText), fits: rows.every(row =>
+          getComputedStyle(row).display === 'grid' && row.firstChild.getBoundingClientRect().right < row.lastChild.getBoundingClientRect().left &&
+          row.lastChild.scrollWidth <= row.lastChild.clientWidth + 1) };
+    }));
+    check(cards.length === 2 && cards.every(c => c.radius !== '0px' && c.counts === 3 && c.fits &&
+      c.fields.join() === 'Live mix,Trees/ha,Mean DBH,Soil moisture'), 'styled source and target cards with separated readings', cards);
     console.log('Rack 2 removals', removals);
     if (variant === 'browser') assert.equal(removals, 0, 'map-only sample exercises the manual route');
     if (removals) {

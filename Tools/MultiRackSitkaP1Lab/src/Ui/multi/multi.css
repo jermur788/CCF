@@ -2683,7 +2683,7 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #rack-selector { display: flex; gap: .3rem; margin-top: .75rem; }
 #rack-selector button { flex: 1; min-width: 0; padding: .3rem; border-radius: 12px; }
 #rack-selector button[aria-pressed="true"] { color: var(--s2-butter-ink); background: var(--s2-butter); }
-.rack-block, .extend-target { border-radius: 14px; padding: .9rem; margin-top: .75rem; background: var(--panel-2); border: 1px solid var(--edge); font-variant-numeric: tabular-nums; }
+.rack-block, .extend-source-card, .extend-target { border-radius: 14px; padding: .9rem; margin-top: .75rem; background: var(--panel-2); border: 1px solid var(--edge); font-variant-numeric: tabular-nums; }
 .rack-block h3 { margin: 0 0 .45rem; color: var(--s2-butter); font-size: .77rem; text-transform: uppercase; letter-spacing: .08em; }
 .rack-block p, .extend-treatment p, #extend-totals p { margin: .35rem 0 0; font-size: .87rem; line-height: 1.35; }
 .rack-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
@@ -2694,7 +2694,12 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .crown-space meter::-webkit-meter-bar { background: #3f9b54; border: 0; }
 .crown-space meter::-webkit-meter-optimum-value { background: var(--s2-cream); }
 .extend-treatment { flex: 1; overflow-y: auto; min-height: 0; overscroll-behavior: contain; padding: 0 1rem 1rem; overflow-wrap: anywhere; }
-.extend-source-row { font-weight: 700; color: var(--s2-butter); }
+.extend-source-card { margin-top: 0; }
+.extend-source-row label { font-size: .94rem; font-weight: 700; color: var(--s2-butter); }
+.extend-source-summary { margin-top: .55rem; }
+.extend-source-summary .extend-stat { grid-template-columns: 1fr; min-width: 0; }
+.extend-window { color: var(--muted); }
+.extend-window::first-letter { text-transform: uppercase; }
 .extend-source-row select { width: 52%; min-width: 0; }
 .extend-source-row label { white-space: nowrap; }
 .extend-target input[type="checkbox"] { min-height: 18px; }
@@ -2704,11 +2709,14 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #extend-accept:disabled, #extend-accept:disabled:hover { border: 1px dashed var(--line); background: transparent; color: var(--faint); }
 #year-latest { color: var(--muted); font-size: .82rem; margin-top: .6rem; }
 #recovery .rack-tiles { grid-template-columns: 1.25fr 1fr; }
-.rack-snapshot { line-height: 1.4; margin-top: .35rem; }
+.rack-snapshot { margin: .5rem 0 0; padding: .2rem .55rem; border-radius: 10px; background: #0000001f; border: 1px solid var(--edge); }
+.rack-snapshot div { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: .6rem; padding: .28rem 0; }
+.rack-snapshot div + div { border-top: 1px solid var(--edge); }
+.rack-snapshot dd { margin: 0; text-align: right; color: var(--text); font-weight: 600; }
 .extend-targets { list-style: none; margin: 0; padding: 0; }
 .extend-target[data-included="true"] { border-color: var(--s2-butter); }
 .extend-target h4 { margin: clamp(.7rem, 1.7vh, 1.3rem) 0 .45rem; padding-top: .65rem; border-top: 1px solid var(--edge); color: var(--s2-butter); font-size: .94rem; }
-.extend-target .rack-snapshot, .extend-target .extend-notes { font-size: .9rem; line-height: 1.5; }
+.extend-treatment .rack-snapshot, .extend-target .extend-notes { font-size: .86rem; line-height: 1.35; }
 .extend-target .extend-notes { margin-top: .8rem; }
 .extend-target-head { font-size: 1.15rem; display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
 .extend-target input { accent-color: var(--s2-butter); margin: 0; width: 18px; height: 18px; }
@@ -2743,7 +2751,9 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 @media (max-width: 1599px) {
   .workspace.fullscreen .side .view-tabs > .view-tab { font-size: .82rem; padding: 0 3px; }
   .workspace.fullscreen .side[data-pane="rack"] #pane-rack, .extend-footer { padding: .65rem .75rem; }
-  .rack-block, .extend-target { margin-top: .5rem; padding: .6rem; }
+  .rack-block, .extend-source-card, .extend-target { margin-top: .5rem; padding: .6rem; }
+  .extend-source-card { margin-top: 0; }
+  .extend-source-summary .extend-stat span { font-size: .78rem; }
   .rack-tiles strong { font-size: 1.5rem; }
   .rack-block h3 { margin-bottom: .25rem; }
   .rack-block p, .extend-treatment p, #extend-totals p, .extend-key { font-size: .79rem; }

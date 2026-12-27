@@ -180,7 +180,7 @@ test('item 10: Extend inside the lesson: tab cue, card stays, Rack 1 source, aut
     assert.deepEqual(strings.filter((s) => /Quadratic/.test(s)), [], file);
   }
   assert.match(src('panels/work-plan.js'), /tile\('Mean DBH', reading\(stand\.quadraticMeanDbhCm/);
-  assert.match(src('panels/work-plan.js'), /' · Mean DBH ' \+/);
+  assert.match(src('panels/work-plan.js'), /fact\('Mean DBH', reading\(area\.stand\.quadraticMeanDbhCm/);
 });
 
 test('item 11: Execute runs directly; the last step teaches the real time control', () => {
