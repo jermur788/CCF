@@ -3,7 +3,7 @@
 // written into, or read from, any saved game. Every storage error falls back to a fresh in-memory state, so the tutorial
 // keeps working and never throws.
 //
-// S1-50YR: lessons and step ids change between builds (Scenario 1 became five stages), so load() keeps what it can instead of
+// S1-50YR: lessons and step ids change between builds, so load() keeps what it can instead of
 // discarding everything for one bad field. It knows nothing about lessons: a step id or lesson id the current build does not
 // have is simply kept, and the runner ignores it (an unknown activeStepId makes the runner open the first unfinished step; a
 // lesson that is no longer startable is treated as no running lesson). Only a value that is not tutorial progress at all —
@@ -55,6 +55,8 @@ function salvageLesson(entry) {
     activeStepId: typeof entry.activeStepId === 'string' ? entry.activeStepId : null,
     baselines: isPlainObject(entry.baselines) ? entry.baselines : {},
     thenSnapshot: isPlainObject(entry.thenSnapshot) ? entry.thenSnapshot : null,
+    ...(entry.course === 4 ? { course: 4 } : {}),
+    ...(isPlainObject(entry.readings) ? { readings: entry.readings } : {}),
   };
 }
 

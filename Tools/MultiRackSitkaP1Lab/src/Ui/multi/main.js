@@ -1070,12 +1070,9 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       structuralRevision,
       ...(state.view && state.view.terrain ? { terrain: state.view.terrain } : {}),
     });
-    // Scenario 1 "Check my marks" (tutorial/runner.js): the checked trees ride on the frame for the 2.5D view's labelled pins
-    // (adapter.js placeMarkCheck). Like terrain, outside the map contract; absent when nothing is being checked.
-    // The tree being inspected in the Extend panel gets the same kind of labelled pin.
+    // Extend Treatment highlights only the proposed habitat tree under inspection.
     const inspecting = extendInspection();
-    const markCheck = state.markCheck && state.view && state.markCheck.sessionId === state.view.sessionId ? state.markCheck.marks
-      : inspecting ? [{ ...inspecting, mark: 'HabitatTree', label: treeLabel(inspecting.treeId) + ' · suggested Habitat Tree' }] : null;
+    const markCheck = inspecting ? [{ ...inspecting, mark: 'HabitatTree', label: treeLabel(inspecting.treeId) + ' · suggested Habitat Tree' }] : null;
     const frame = markCheck ? Object.freeze({ ...terrainFrame, markCheck }) : terrainFrame;
     // Extend Treatment: while a current preview is open, its proposed trees ride on the frame for the 2.5D view's read-only
     // highlight rings (geometry.js frame.extendPreview). The map contract itself is unchanged; without a preview the frame
@@ -2696,7 +2693,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     advance1: advanceControl,
     // Then vs. Now lives in History (the drawer): its button until the drawer is open, then the comparison itself.
     compare1: () => action(state.historyOpen && inDom(byId('history-then-now')) ? byId('history-then-now') : byId('history-open')),
-    wave2: approvingWaveControl,
+    'cycle-review': advanceControl,
+    independent: planControl,
     advance2: advanceControl,
     wave3: approvingWaveControl,
     finalReview: advanceControl,
@@ -5070,23 +5068,6 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.FOCUS, areaId, xM: tree.xm, zM: tree.zm,
       elevationM: elevationOf(tree), aimAboveM: tree.heightM, spanM: 6 }));
     return true;
-  };
-  // "Check my marks": make the checked trees' rack the active one without a jump, then centre the view on them and zoom so
-  // they all fit. Camera only: no tree is selected and nothing is marked.
-  hooks.focusMarkCheck = async (marks) => {
-    if (!standViewAvailable || !Array.isArray(marks) || !marks.length) return;
-    const areaId = marks[0].areaId;
-    if (state.areaId !== areaId) await showArea(areaId, { keepCamera: true });
-    const trees = marks.map((mark) => treeIn(mark.areaId, mark.treeId)).filter(Boolean);
-    if (!trees.length) return;
-    const xs = trees.map((tree) => tree.xm), zs = trees.map((tree) => tree.zm);
-    const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
-    // The pins sit on the tree tops, so the view centres on their average height above the ground (aimAboveM): in the
-    // tilted 2.5D view a ground-level centre would leave them near the top edge.
-    const heights = trees.map((tree) => (Number.isFinite(tree.heightM) ? tree.heightM : 0));
-    closeCropInspection({ quiet: true });
-    renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.FOCUS, areaId, xM: (minX + maxX) / 2, zM: (minZ + maxZ) / 2,
-      aimAboveM: heights.reduce((sum, h) => sum + h, 0) / heights.length, spanM: Math.max(maxX - minX, maxZ - minZ) }));
   };
   hooks.focusTutorialExample = (tree) => {
     if (selectAndCentreTree(tree)) showOverheadView();

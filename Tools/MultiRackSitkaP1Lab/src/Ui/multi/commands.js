@@ -1479,6 +1479,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
   }
 
   export function sendAdvance(consent) {
+    if (hooks.allowLessonTime?.() === false) return;
     run('api/multi/year/advance', { fence: currentFence(), consentToCancelWork: consent }, advanceYearLabel(), (payload) => {
       const drafts = draftTotal();
       state.drafts = {};
@@ -1501,6 +1502,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
   }
 
   export function onAdvance() {
+    if (hooks.allowLessonTime?.() === false) return;
     const view = state.view;
     if (!view || state.inspection || state.batch || state.queueRunning || refusedByLock(advanceYearLabel())) return;
     const work = view.pending.length > 0 || view.approved !== null || pendingPrunes().length > 0 || pendingSalvage().length > 0 ||

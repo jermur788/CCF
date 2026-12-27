@@ -722,7 +722,7 @@
     // Tutorial (TUT-P1): presentation flags the runner sets and the map renderer reads (the renderer never imports it).
     tutorialRingWhileSelecting: false,
     tutorialHalo: null, // { areaId, treeId } of the focal Crop Tree while its spotlight shows, or null
-    markCheck: null, // Scenario 1 "Check my marks": { sessionId, marks: [{ areaId, treeId, mark, label }] } pinned on the map, or null
+
     // UI & map controls: candidate filters (map halos per rack; Tab steps through them), the engine candidate
     // lists keyed by the root they were read from, the inspector's growth-history cache, the batch-prune quote cache and the 2.5D overhead snap.
     // All presentation state: every list, figure and eligibility comes from the engine.
@@ -935,7 +935,7 @@
     state.replacedSessionId = state.view?.sessionId;
     // The next view will initialise focus from its first rack, even if it reuses the old rack IDs.
     state.candidateFilter = { crop: false, habitat: false };
-    state.markCheck = null;
+
     state.activeRackId = null;
     state.selected = {};
     state.selectedJuvenile = null;
