@@ -61,6 +61,13 @@ internal sealed class RackLensFocus
         if (!marked && score < gapScore) (gap, gapScore) = (id, score);
     }
 
+    // A held group can travel a little farther than a facing preview.
+    public float Strength(float metres)
+    {
+        float limit = held == null ? Reach : Release;
+        return Mathf.SmoothStep(1, 0, Mathf.InverseLerp(4.5f, limit, metres));
+    }
+
     public void End()
     {
         if (!stillFacingDismissed) dismissed = null;

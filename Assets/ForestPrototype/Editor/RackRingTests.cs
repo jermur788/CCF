@@ -99,6 +99,14 @@ public sealed class RackRingTests
     // Deliberate change (thin rings, 2026-12-25): the mesh now holds the middle of each line, and
     // RackRing.shader gives it its width. So every point lies on the ring itself, not in a band round it.
     [Test]
+    public void WhiteTeachingCueAloneBypassesLensFade()
+    {
+        Assert.That(Drawn(RingKind.HabitatFocus, 2).Patterns.All(p => p.w < 0), Is.True);
+        foreach (var kind in new[] { RingKind.CropCandidate, RingKind.Pending, RingKind.Competitor })
+            Assert.That(Drawn(kind, 2).Patterns.All(p => p.w >= 0), Is.True);
+    }
+
+    [Test]
     public void RingsLieFlatOnTheFloorAtTheirRadius()
     {
         var centre = new Vector3(4, 0, 7);

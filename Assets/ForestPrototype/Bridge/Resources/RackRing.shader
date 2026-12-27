@@ -32,7 +32,7 @@ Shader "CCF/Rack Ring"
                 float3 up : NORMAL;             // Straight out of the hill the line lies on. Up on flat ground.
                 float4 along : TEXCOORD0;       // xyz: the way the line runs. w: which side of it this point is for, -1 or 1.
                 float4 pattern : TEXCOORD1;     // x: place in the dash pattern. y: drawn share of each dash. z: half the line's
-                half4 colour : COLOR;           //    width. w: metres to a line this one goes with, or 0.
+                half4 colour : COLOR;           //    width. w: partner distance, 0 for none or -1 for the white cue.
             };
 
             struct Varyings
@@ -69,6 +69,7 @@ Shader "CCF/Rack Ring"
                 o.across = float2(input.along.w * (drawn + .5), drawn);
                 o.pattern = input.pattern.xy;
                 o.colour = input.colour;
+                if (input.pattern.w >= 0) o.colour.a *= _Visibility;
                 // A dotted ring beside a line fades where the two are too close on screen to tell apart.
                 if (input.pattern.w > 0) o.colour.a *= saturate(input.pattern.w * perMetre / 2 - .5);
                 return o;
@@ -82,7 +83,7 @@ Shader "CCF/Rack Ring"
                 float cover = saturate(i.across.y - abs(i.across.x) + .5);
                 float pixel = max(length(float2(ddx(i.pattern.x), ddy(i.pattern.x))), 1e-5);
                 float dash = i.pattern.y >= 1 ? 1 : saturate((Drawn(i.pattern.x + .5 * pixel, i.pattern.y) - Drawn(i.pattern.x - .5 * pixel, i.pattern.y)) / pixel);
-                return half4(i.colour.rgb, i.colour.a * cover * dash * _Visibility);
+                return half4(i.colour.rgb, i.colour.a * cover * dash);
             }
             ENDHLSL
         }

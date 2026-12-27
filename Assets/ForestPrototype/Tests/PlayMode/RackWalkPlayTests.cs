@@ -46,6 +46,21 @@ public sealed class RackWalkPlayTests
     }
 
     [UnityTest]
+    public IEnumerator ExplicitFocusChangeSuppressesTheOldPreviewUntilReaim()
+    {
+        var focus = Make("RackLensFocus");
+        for (int frame = 0; frame < 5; frame++)
+        {
+            if (frame == 1) Call(focus, "Dismiss");
+            Call(focus, "Begin", true, Vector2.zero, Vector2.up);
+            Call(focus, "Consider", "painted", Vector2.up * 4, true, frame == 0 || frame == 4);
+            Call(focus, "End");
+            yield return null;
+            Assert.That(Get(focus, "Crop"), Is.EqualTo(frame == 0 || frame == 4 ? "painted" : null));
+        }
+    }
+
+    [UnityTest]
     public IEnumerator ExpandedMapUsesTheWholePageAndRestoresTheHeldModel()
     {
         if (!Camera.main) cameraObject = new GameObject("Test eye", typeof(Camera)) { tag = "MainCamera" };

@@ -355,16 +355,19 @@ internal sealed class RackStand
         var now = (focus.Crop, focus.Candidate, habitat, (object)session.Ranks, markChanges);
         if (!ringsFor.Equals(now))
         {
+            if (ringsFor?.Crop != focus.Crop || ringsFor?.Candidate != focus.Candidate) fade = 0;
             ringsFor = now;
             BuildRings(habitat);
-            fade = 0;
         }
         ringRenderer.enabled = rings.Triangles.Count > 0;
-        if (ringRenderer.enabled && fade < 1)
-        {
-            fade = Mathf.MoveTowards(fade, 1, Time.unscaledDeltaTime * 4);
-            ringRenderer.sharedMaterial.SetFloat(Visibility, Mathf.SmoothStep(0, 1, fade));
-        }
+        string group = focus.Crop ?? focus.Candidate;
+        if (!ringRenderer.enabled || group == null) return;
+        float metres = Vector2.Distance(here, At(byId[group]));
+        fade = Mathf.MoveTowards(fade, 1, Time.unscaledDeltaTime * 4);
+        float opacity = Mathf.SmoothStep(0, 1, fade) * focus.Strength(metres);
+        ringRenderer.sharedMaterial.SetFloat(Visibility, opacity);
+        if (logField)
+            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_LENS {0} {1:F3} {2:F3}", group, metres, opacity);
     }
 
     void BuildRings(string habitat)

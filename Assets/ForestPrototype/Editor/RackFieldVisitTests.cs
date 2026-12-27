@@ -86,6 +86,24 @@ public sealed class RackFieldVisitTests
     }
 
     [Test]
+    public void PreviewAndHeldGroupsFadeTowardsTheirOwnReleaseDistances()
+    {
+        var lens = new RackLensFocus();
+        lens.Begin(true, Vector2.zero, Vector2.up);
+        lens.Consider("A", Vector2.up * 4.75f, true, false);
+        lens.End();
+        Assert.That(lens.Strength(4.75f), Is.EqualTo(.5f).Within(.001f));
+        Assert.That(lens.Strength(5), Is.Zero);
+        lens.Begin(true, Vector2.zero, Vector2.up);
+        lens.Consider("A", Vector2.up * 4, true, true);
+        lens.End();
+        Assert.That(lens.Strength(4.5f), Is.EqualTo(1));
+        Assert.That(lens.Strength(5.05f), Is.EqualTo(.5f).Within(.001f));
+        Assert.That(lens.Strength(5.5f), Is.InRange(.001f, .05f));
+        Assert.That(lens.Strength(5.6f), Is.Zero);
+    }
+
+    [Test]
     public void LockSwitchesAndCannotSurviveTurningOffOrLosingTheMark()
     {
         var focus = new RackLensFocus();
