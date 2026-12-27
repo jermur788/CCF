@@ -349,6 +349,10 @@ import { renderTreePortrait } from './tree-portrait.js';
     const box = byId('insp-growth');
     const list = byId('insp-growth-list');
     const note = byId('insp-growth-note');
+    if (box.dataset.tree !== tree.treeId) {
+      box.open = false;
+      box.dataset.tree = tree.treeId;
+    }
     const detail = treeHistoryDetail(areaId, tree.treeId);
     box.hidden = false;
     if (detail.pending || detail.refusal) {
@@ -377,7 +381,7 @@ import { renderTreePortrait } from './tree-portrait.js';
 
   function renderPruneBox(areaId, tree, item, ps) {
     const box = byId('prune-box');
-    box.hidden = !tree.isLiving || !ps;
+    byId('tree-pruning').hidden = box.hidden = !tree.isLiving || !ps;
     if (box.hidden) return;
     byId('prune-lifts').textContent = speciesLabel(ps.speciesId) + ' · ' + ps.lifts + ' / ' + ps.maxLifts + ' lifts (' + ps.minIntervalYears + '-yr wait)';
     let status;

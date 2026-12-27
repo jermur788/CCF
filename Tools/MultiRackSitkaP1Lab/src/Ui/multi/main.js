@@ -4984,6 +4984,15 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       const pl = event.target.closest('[data-planting-remove]');
       if (pl) removePlanting(pl.getAttribute('data-planting-remove'));
     });
+    byId('tree-pruning').addEventListener('click', () => {
+      const box = byId('prune-box');
+      box.focus({ preventScroll: true });
+      box.scrollIntoView({ block: 'center' });
+    });
+    byId('prune-back').addEventListener('click', () => {
+      byId('tree-pruning').focus({ preventScroll: true });
+      byId('pane-tree').scrollTop = 0;
+    });
     byId('prune-add').addEventListener('click', onPruneAdd);
     byId('prune-remove').addEventListener('click', () => removePrune(state.areaId, selectedId()));
     byId('approve').addEventListener('click', approveFromPlan);

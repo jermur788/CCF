@@ -83,13 +83,13 @@ test('walk preferences go in the HTTP registration only, and never in the deskto
   assert.deepEqual(walkPreferences({ contract: 2, walkPreferences: true }, false), { preferences: { autoSwitchToFellAfterCropMark: false } });
   assert.deepEqual(walkPreferences({ contract: 2 }, false), {}, 'an older server that does not read preferences gets none');
   assert.deepEqual(walkPreferences(null, true), {});
-  const walk = { mode: 'mark', walkKind: 'rack', state: 'opening', rackIndex: 0 };
-  const message = walkMessage('http://127.0.0.1:1/api/unity-bridge/', 0, 'rack', { mode: 'mark' }, walk, 'pocket');
+  const walk = { mode: 'mark', walkKind: 'rack', state: 'opening', rackIndex: 0, objective: { id: 's1-pocket' } };
+  const message = walkMessage('http://127.0.0.1:1/api/unity-bridge/', 0, 'rack', { mode: 'mark', objective: walk.objective }, walk, 'pocket');
   assert.deepEqual(Object.keys(message), ['type', 'bridgeUrl', 'rackIndex', 'observeOnly', 'walkKind', 'tutorialStage']);
   assert.deepEqual(Object.keys(walkMessage('u', 1, 'rack', { mode: 'observe' }, walk, null)), ['type', 'bridgeUrl', 'rackIndex', 'observeOnly', 'walkKind']);
 });
 
-// ---- Deliverable 2: the toast and "Check my marks" ---------------------------------------------------------------------
+// ---- Deliverable 2: the walk return toast ---------------------------------------------------------------------
 test('the return toast says how many draft marks arrived', () => {
   const add = (treeId, after) => ({ treeId, before: null, after });
   const walk = (changes, extra = {}) => ({ mode: 'mark', walkKind: 'rack', state: 'returned', rackIndex: 0, changes, ...extra });

@@ -411,6 +411,9 @@ await withFreshServer(async ({ url, baseUrl }) => {
     if (!live) { await next(); return; }
     await click('#walk-rack');
     const walk = await openWalk(rack, stage, objective, observe);
+    if (objective === 's1-after-thinning' && variant === 'acts') {
+      check((await walk.rack()).trees.some(t => t.habitatTree && t.treeId.endsWith('0060')), 'Rack 2 observation contains the actual protected stem');
+    }
     await walk.home();
   }
   async function ground() {
@@ -447,6 +450,14 @@ await withFreshServer(async ({ url, baseUrl }) => {
     }
     const start = (await view()).areas[0].trees.find(tree => tree.treeId === 'MA-A-0099');
     await panelFit('starter');
+    if (variant === 'acts' || variant === 'browser') {
+      await click('#tree-pruning');
+      check(await onScreen(page, '#prune-status', { inside: '#pane-tree' }) &&
+        await onScreen(page, '#prune-back', { inside: '#pane-tree' }), 'Pruning opens the existing lift and eligibility record');
+      await click('#prune-back');
+      check(await page.evaluate(() => document.activeElement.id === 'tree-pruning' && !document.querySelector('#pane-tree').scrollTop &&
+        store.selectedId() === 'MA-A-0099'), 'Back to tree restores focus and the same five ranks');
+    }
     const focus = async () => page.locator('#view25d-host').focus();
     await page.locator('#quick-id').focus();
     await page.keyboard.press('Tab');
@@ -486,7 +497,11 @@ await withFreshServer(async ({ url, baseUrl }) => {
       }
       await click('#walk-rack');
       const walk = await openWalk(0, 'replicate');
-      if (variant === 'acts') await soloCrop(walk, 'second', 1);
+      if (variant === 'acts') {
+        check((await walk.rack()).trees.filter(t => t.cropTree).length === (await view()).areas[0].cropTreeIds.length,
+          'the second walk opens with every confirmed Crop Tree');
+        await soloCrop(walk, 'second', 1);
+      }
       if (variant === 'fewer') {
         await page.reload();
         walks = 0;
@@ -505,7 +520,12 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await overlay('habitat', true);
     await page.waitForFunction(() => diag().management.candidates.habitat.length > 0);
     const habitat = await page.evaluate(() => store.treeLabel(diag().management.candidates.habitat[0].treeId));
+    if (variant === 'acts') {
+      const suggestions = await page.evaluate(() => diag().management.candidates.habitat.map(t => store.treeLabel(t.treeId)));
+      check(['R2-13', 'R2-60', 'R2-96'].every(id => suggestions.includes(id)), 'all three live Rack 2 habitat suggestions are visible', suggestions);
+    }
     await select(variant === 'acts' ? 'R2-60' : habitat);
+    if (variant === 'acts') check(/Coarse branching/i.test(await page.locator('#insp-form').innerText()), 'R2-60 shows the engine’s branching assessment');
     await press('#habitat-button');
     await step('rack2-thinning');
     await click('#extend-tab');
@@ -596,6 +616,12 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await select('R1-99');
     await panelFit('then-now');
     const now = (await view()).areas[0].trees.find(tree => tree.treeId === start.treeId);
+    if (variant === 'browser') {
+      await click('#insp-growth-heading');
+      await page.waitForFunction(() => document.querySelector('#insp-growth').dataset.growthRows);
+      check(/year 4/i.test(await page.locator('#insp-growth').innerText()), 'full growth record remains available');
+      await click('#insp-growth-heading');
+    }
     const comparison = await page.locator('#tree-comparison').innerText();
     check(comparison.includes('Year 0 → Year 4') && comparison.includes(start.dbhCm.toFixed(2) + ' → ' + now.dbhCm.toFixed(2)) &&
       comparison.includes(start.crownRadiusM.toFixed(3) + ' → ' + now.crownRadiusM.toFixed(3)), 'same-tree diameter and crown match both live years', comparison);

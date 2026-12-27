@@ -44,14 +44,16 @@ export function walkPreferences(capabilities, autoSwitchToFell) {
 
 export function walkMessage(bridgeUrl, rackIndex, walkKind, settings, walk, stage) {
   const marking = walkKind === 'rack' && settings.mode === 'mark' && walk.mode === 'mark' && walk.walkKind === 'rack';
-  if (stage && settings.objective && (walk.objective?.id !== settings.objective.id || walk.mode !== settings.mode ||
-      walk.state !== 'opening' || walk.rackIndex !== rackIndex || walk.walkKind !== 'rack')) return null;
-  if (visits[stage]) {
-    if (settings.objective?.id !== 's1-' + stage) return null;
-    stage = null;
+  if (stage) {
+    if (settings.objective?.id !== 's1-' + stage || walk.objective?.id !== settings.objective.id ||
+        walk.mode !== settings.mode || walk.state !== 'opening' || walk.rackIndex !== rackIndex ||
+        walk.walkKind !== 'rack' || walkKind !== 'rack') return null;
+    const visit = visits[stage];
+    if (visit) {
+      if ((visit.rack != null && visit.rack !== rackIndex) || marking !== Boolean(visit.mark)) return null;
+      stage = null;
+    } else if (!marking || rackIndex !== 0 || !['pocket', 'replicate'].includes(stage)) return null;
   }
-  if (stage && (!marking || walk.state !== 'opening' || walk.rackIndex !== rackIndex ||
-      !(stage === 'replicate' || (stage === 'pocket' && rackIndex === 0)))) return null;
   return { type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex, observeOnly: !marking, walkKind, ...(stage ? { tutorialStage: stage } : {}) };
 }
 

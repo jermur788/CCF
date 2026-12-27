@@ -42,8 +42,10 @@ test('pocket and replication use live racks, with no tutorial objective leaked i
     const reply = { ...settings, state: 'opening', rackIndex: 0 };
     const message = walkMessage('', 0, 'rack', settings, reply, stage);
     assert.equal(message.observeOnly, false);
+    assert.equal(walkMessage('', 0, 'rack', { mode: 'mark' }, reply, stage), null);
+    assert.equal(walkMessage('', 1, 'rack', settings, { ...reply, rackIndex: 1 }, stage), null);
     assert.equal(message.tutorialStage, stage);
-    for (const bad of [{ mode: 'observe' }, { state: 'returned' }, { walkKind: 'intro' }, { rackIndex: 1 }]) {
+    for (const bad of [{ objective: null }, { objective: { id: 's1-gap' } }, { mode: 'observe' }, { state: 'returned' }, { walkKind: 'intro' }, { rackIndex: 1 }]) {
       assert.equal(walkMessage('', 0, 'rack', settings, { ...reply, ...bad }, stage), null);
     }
     assert.equal(walkSettings(live, 'rack', null, 1, practice.id, stage).objective, null);
