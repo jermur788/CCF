@@ -585,6 +585,94 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
+    public void CandidateRingsSpanBothHalvesAndTrackUnansweredMarks()
+    {
+        var bridge = Woodland();
+        bridge.RefuseTree = "Q";
+        var reply = bridge.Hold("proposals", 1);
+        Run(bridge, async walk =>
+        {
+            foreach (var can in new[] { RackCommand.Crop, RackCommand.Fell, RackCommand.Habitat })
+            {
+                walk.Stand.Command(can);
+                Assert.That(walk.Frame().Lens, Is.EqualTo(RackLens.Off));
+                Assert.That(walk.Ringed(RingKind.CropCandidate), Is.Empty);
+                Assert.That(walk.Ringed(RingKind.HabitatCandidate), Is.Empty);
+            }
+            walk.Stand.CycleLens(walk.Display);
+            walk.Frame();
+            Assert.That(walk.Ringed(RingKind.CropCandidate), Is.EquivalentTo(Suggested));
+            try
+            {
+                Assert.That(walk.Session.Propose("Q", "CropTree"), Is.True);
+                walk.Frame();
+                Assert.That(walk.Session.Sending, Is.True);
+                Assert.That(walk.Ringed(RingKind.CropCandidate), Is.EquivalentTo(Suggested.Except(new[] { "Q" })));
+            }
+            finally { reply.TrySetResult(true); }
+            await RackSessionTests.WaitFor(() => !walk.Session.Sending);
+            walk.Frame();
+            Assert.That(walk.Ringed(RingKind.CropCandidate), Is.EquivalentTo(Suggested));
+            await walk.Mark("P", "CropTree");
+            Assert.That(walk.Ringed(RingKind.CropCandidate), Does.Not.Contain("P"));
+            walk.Session.Undo();
+            await RackSessionTests.WaitFor(() => !walk.Session.Sending && !walk.Session.ReadingOwed);
+            walk.Frame();
+            Assert.That(walk.Ringed(RingKind.CropCandidate), Is.EquivalentTo(Suggested));
+        });
+    }
+
+    [Test]
+    public void RackBannerFollowsFeetAcrossTheBoundaryAndResetsOnRelaunch()
+    {
+        for (int launch = 0; launch < 2; launch++)
+        {
+            var bridge = Woodland("s1-follow-up", (Starter, "CropTree"));
+            bridge.Data["stand"]["year"] = 4;
+            Run(bridge, walk =>
+            {
+                var root = new VisualElement();
+                var hud = new RackWalkHud(root);
+                void At(float x, int number)
+                {
+                    Camera.main.transform.position = new Vector3(x, 2, 20);
+                    var state = walk.Frame();
+                    hud.Render(state);
+                    Assert.That(root.Q<Label>(className: "field-name").text, Is.EqualTo($"Rack {number}"));
+                    Assert.That(state.Occupied, Is.EqualTo(number - 1));
+                    Assert.That(state.Step, Is.EqualTo(RackStep.FollowUp));
+                    Assert.That(root.Q("walk-guide").style.display.value, Is.EqualTo(DisplayStyle.Flex));
+                    Assert.That(walk.Session.Rack, Is.Zero, "walking cannot move the write lease");
+                }
+                At(12, 1);
+                At(20.05f, 1);
+                At(22, 2);
+                At(19.95f, 2);
+                At(18, 1);
+                At(24, 2);
+                return Task.CompletedTask;
+            }, "");
+        }
+    }
+
+    [Test]
+    public void YearFourCardHasADirectWayBackEvenWithTheInspectorOpen()
+    {
+        var bridge = Woodland("s1-follow-up", (Starter, "CropTree"));
+        bridge.Data["stand"]["year"] = 4;
+        Run(bridge, walk =>
+        {
+            walk.Stand.InspectAimed(Starter);
+            var root = new VisualElement();
+            new RackWalkHud(root).Render(walk.Frame());
+            var card = root.Q("walk-guide");
+            Assert.That(card.style.display.value, Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(string.Join(" ", card.Query<Label>().ToList().Select(l => l.text)), Does.Contain("F10").And.Contain("Woodland Map"));
+            return Task.CompletedTask;
+        }, "");
+    }
+
+    [Test]
     public void PreviewFollowsOnlyConfirmedFellsAndRestoresEveryRenderer()
     {
         var bridge = Woodland();
