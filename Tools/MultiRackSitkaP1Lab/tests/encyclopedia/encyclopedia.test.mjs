@@ -121,6 +121,17 @@ assert.equal(topicForTutorialStep('01-reading-releasing', 'habitat'), 'habitat-t
 assert.equal(topicForTutorialStep('01-reading-releasing', 'rack1-framework'), 'crop-trees', 'Finish Rack 1 links to Crop trees');
 assert.equal(topicForTutorialStep('01-reading-releasing', 'rack2-thinning'), 'crown-thinning', 'Carry Across to Rack 2 links to Crown thinning');
 assert.equal(topicForTutorialStep('01-reading-releasing', 'thinning-execute'), 'work-plans', 'Review, Approve & Execute links to Work plans');
+// The eight cards the four-stage course added (2026-12-27, encyclopedia-links/BUILD-HANDOFF.md).
+for (const [key, topicId] of Object.entries({
+  '01-reading-releasing/look-around': 'trees-lens',
+  '01-reading-releasing/solo-one': 'crop-trees',
+  's1-02-second-thinning/follow-up': 'crown-thinning',
+  's1-02-second-thinning/review': 'average-dbh',
+  's1-02-second-thinning/execute': 'crown-thinning',
+  '02-bringing-on-next-generation/gap': 'regeneration-lens',
+  's1-04-expanding-light/structure': 'ccf',
+  's1-04-expanding-light/independent': 'crown-thinning',
+})) assert.equal(topicForTutorialStep(...key.split('/')), topicId, key + ' opens its page');
 // The cards are read from the live course, every playable stage of Scenario 1, by the runner's own rule: a step with a `why` shows
 // "Why does this matter?", and its page is the links.js mapping or the step's own whyTopic. No list of stages is kept here.
 const runnerSource = readFileSync(new URL('../../src/Ui/multi/tutorial/runner.js', import.meta.url), 'utf8');
@@ -358,8 +369,8 @@ assert.ok(!/\blanes?\b/i.test(TOPICS.map((t) => DEPTHS.flatMap((d) => t.levels[d
 ok('Crop Tree copy: 5–7 m framework, plain candidate rule with patch fallback, two rivals for 15–20 %, one as a lighter cut, racks only');
 
 // ---- 10. every reason has its page, and links.js names only real steps ---------------------------------------------------
-// Last in the file on purpose: both fail while encyclopedia/links.js still describes the five-stage course, and nothing above
-// should stay unchecked because of it. See Docs/Handoffs/MultiRack-Simulation-20261227/test-suite-tidy/BUILD-HANDOFF.md.
+// Last in the file on purpose: a course change that forgets encyclopedia/links.js fails here, and nothing above should stay
+// unchecked because of it.
 // Both sides come from the live course: every reason in Scenario 1, and every step of every lesson in the registry.
 const allLessonSteps = LESSONS.flatMap((l) => l.steps.map((s) => l.lessonId + '/' + s.id));
 const linkFaults = { 'a "Why does this matter?" with no encyclopedia page': reasonSteps.filter((r) => !r.topicId).map((r) => r.key),
