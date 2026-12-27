@@ -621,9 +621,7 @@ public sealed class RackFirstWalkTests
         return bridge;
     }
 
-    [TestCase(3, 20)]
-    [TestCase(4, 10)]
-    public void PartialRackHasItsOwnBannerMapSuggestionsAndFloor(int count, int width)
+    static Bridge WiderWoodland(int count, int width)
     {
         var bridge = TwoRacks();
         var data = bridge.Data;
@@ -656,6 +654,102 @@ public sealed class RackFirstWalkTests
             cell["centreXM"] = index * width + 1.25;
             return other;
         };
+        return bridge;
+    }
+
+    [TestCase(3, 20)]
+    [TestCase(6, 15)]
+    public void FarRackWithMarksOutsideTheWalkNeverReadsAsEmpty(int count, int width)
+    {
+        var bridge = WiderWoodland(count, width);
+        int edge = (count - 1) * width;
+        var buffered = bridge.Data["trees"].Single(t => (string)t["treeId"] == "Far");
+        if (edge > width + 25) buffered.Remove();
+        var read = bridge.ByRack;
+        bridge.ByRack = index =>
+        {
+            var other = read(index);
+            if (index != count - 1) return other;
+            var trees = (JArray)other["trees"];
+            var crop = trees[0].DeepClone();
+            crop["treeId"] = "Distant crop";
+            crop["xM"] = edge + width - 2;
+            crop["cropTree"] = true;
+            ((JArray)other["trees"]).Add(crop);
+            return other;
+        };
+        Assert.That(RackSession.Mark(bridge.ByRack(count - 1)["trees"].Last), Is.EqualTo("CropTree"));
+        Run(bridge, walk =>
+        {
+            Camera.main.transform.position = new Vector3(edge + 3, 2, 20);
+            walk.Stand.CycleLens(walk.Display);
+            var state = walk.Frame();
+            Assert.That(state.Occupied, Is.EqualTo(count - 1));
+            var root = new VisualElement();
+            new RackWalkHud(root).Render(state);
+            var tablet = new RackTablet();
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            string Read(string field) => ((Label)typeof(RackTablet).GetField(field, flags).GetValue(tablet)).text;
+            walk.Display.Toggle();
+            state = walk.Frame();
+            tablet.Render(state);
+            string coverage = Read("coverage"), counts = Read("draftCounts");
+            typeof(RackTablet).GetMethod("Frame", flags).Invoke(tablet, new object[] { TabletScope.Plantation });
+            tablet.Render(state);
+            string wider = Read("coverage"), key = Read("facing");
+            typeof(RackTablet).GetField("showPlan", flags).SetValue(tablet, true);
+            tablet.Render(state);
+            Assert.Multiple(() =>
+            {
+                Assert.That(coverage, Does.Contain("Partial"));
+                Assert.That(wider, Does.Not.Contain("All racks").And.Contain("Partial"));
+                Assert.That(key, Does.Contain("not fully loaded"));
+                Assert.That(counts, Does.Contain("unavailable").And.Not.Contain("Crop 0"));
+                Assert.That(Read("entries"), Does.Contain("not fully loaded").And.Not.Contain("No marks"));
+                Assert.That(root.Query<Label>().ToList().Select(l => l.text), Has.Some.Contains("Marks unavailable"));
+                Assert.That(state.Notice, Does.Contain("not fully loaded"));
+            });
+            return Task.CompletedTask;
+        }, "");
+    }
+
+    [TestCase(true, true, 12f, true)]
+    [TestCase(false, false, 12f, true)]
+    [TestCase(false, true, .5f, true)]
+    [TestCase(false, true, 12f, false)]
+    [TestCase(false, true, 12f, true)]
+    public void PaintHintsMatchTheAimedAndInspectedTrunk(bool neighbour, bool living, float height, bool marking)
+    {
+        var root = new VisualElement();
+        var hud = new RackWalkHud(root);
+        var display = new RackDisplay();
+        var tree = new RackInspection("A", "sitka-spruce", "", living, 20, height, null, null, null, null, 2, neighbour);
+        bool inReach = !neighbour && living && height >= RackPaintMarks.MinimumMarkableStem;
+        bool allowed = marking && inReach;
+        for (int i = 0; i < 2; i++, display.CycleHud())
+        {
+            var state = new RackHudState(0, 1, 1, marking, false, false, false, inReach, false, "A", "Spruce", null, null,
+                null, null, marking ? "CropTree" : null, null, null, RackPage.Inspect, default, default, default, Vector2.up,
+                display, Array.Empty<RackMapSummary>(), RackStep.Free, false, null, null, tree, 0, Vector3.zero);
+            hud.Render(state);
+            string words = string.Join(" ", root.Query<Label>().ToList().Select(l => l.text));
+            Assert.Multiple(() =>
+            {
+                Assert.That(words.Contains("Left-click to spray"), Is.EqualTo(allowed));
+                Assert.That(words.Contains("Right-click to clear"), Is.EqualTo(allowed));
+                Assert.That(words.Contains("Left Spray"), Is.EqualTo(allowed));
+                Assert.That(words.Contains("Right Clear"), Is.EqualTo(allowed));
+                Assert.That(RackWalkHud.InspectKeys(state) != null, Is.EqualTo(allowed));
+            });
+        }
+    }
+
+    [TestCase(3, 20)]
+    [TestCase(4, 10)]
+    public void PartialRackHasItsOwnBannerMapSuggestionsAndFloor(int count, int width)
+    {
+        var bridge = WiderWoodland(count, width);
+        int edge = (count - 1) * width;
         string floor = null;
         void Observe(string message, string trace, LogType type)
         {
