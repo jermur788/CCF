@@ -110,7 +110,7 @@ public sealed class RackWalkPlayTests
             "step" => Enum.Parse(Runtime("RackStep"), "LookAround"),
             "guide" => opening,
             "inspection" => Make("RackInspection", "R1-99", "sitka-spruce", "", true, 26f, 18f,
-                "Straight bole", "ClassA", "Dominant", null, 1.5f),
+                "Straight bole", "ClassA", "Dominant", null, 1.5f, false),
             _ => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null
         }).ToArray();
         foreach (bool compact in new[] { false, true })
