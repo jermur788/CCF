@@ -559,10 +559,14 @@ await withFreshServer(async ({ url, baseUrl }) => {
     check(await page.evaluate(() => store.selectedId()) === 'MA-A-0099', 'Tab in a form keeps ordinary keyboard navigation');
     await focus();
     await page.keyboard.press('Tab');
-    const marked = await page.evaluate(() => store.selectedId());
-    check(marked !== 'MA-A-0099' && (await view()).areas[0].cropTreeIds.includes(marked), 'Tab stays on marked Crop Trees with suggestions shown');
+    const candidates = await page.evaluate(() => diag().management.candidates.crop.filter(t => t.areaId === 'MA-A').map(t => t.treeId));
+    const suggestion = await page.evaluate(() => store.selectedId());
+    check(candidates.includes(suggestion) && suggestion !== 'MA-A-0099', 'Tab from a marked Crop Tree visits a visible suggestion');
     await page.keyboard.press('Shift+Tab');
-    check(await page.evaluate(() => store.selectedId()) === 'MA-A-0099', 'Shift+Tab reverses');
+    const previous = await page.evaluate(() => store.selectedId());
+    check(candidates.includes(previous) && previous !== suggestion, 'Shift+Tab stays among unmarked suggestions');
+    await select('R1-99');
+    await focus();
     await page.waitForFunction(() => store.currentReport()?.targetTreeId === store.selectedId());
     const initial = (await view()).pending.length;
     await page.keyboard.press('Space');

@@ -1293,34 +1293,22 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     return orderSpatially(placed, allAreas().map((area) => area.areaId));
   }
 
-  // Playtest controls pass: the same list in the stand view and inside Stand Inspection, always within the active rack
-  // (candidate-cycling.js rackTabCycle). A selected Crop Tree keeps Tab on the marked list.
+  // Use exactly the rings on the map, including the guided half and Habitat example.
   function tabCycleList() {
     const areaId = state.areaId;
-    const area = areaView(areaId);
-    const candidates = currentCandidates();
-    const cropIds = area?.cropTreeIds || [];
-    const markedCropTrees = cropIds.map((treeId) => ({ areaId, treeId }));
-    const source = chooseTabCycleSource({
-      cropOn: !state.extendTreatment?.open && state.candidateFilter.crop,
-      habitatOn: !state.extendTreatment?.open && state.candidateFilter.habitat,
-      cropCandidates: candidates?.crop,
-      habitatCandidates: candidates?.habitat,
-      markedCropTrees, selectedId: selectedId(),
-    });
-    // A candidate switch is on but the list for this woodland state is still being read (it is read again after every
-    // mark): Tab waits and says so rather than reporting "no other candidates".
-    if ((source.kind === 'crop' || source.kind === 'habitat') && !candidates) return { kind: source.kind, entries: [], noOp: false, reading: true };
-    // The legacy cycle treats a lone Habitat candidate as exhausted. A one-item
-    // cycle must still re-centre the tree, even after the switch auto-selected it.
-    if (source.kind === 'habitat') {
-      const entries = spatialOrder(candidateHaloLists().habitat);
-      return { kind: source.kind, entries, noOp: entries.length === 0, reading: false };
+    const cropIds = areaView(areaId)?.cropTreeIds || [];
+    const markedCropTrees = cropIds.map(treeId => ({ areaId, treeId }));
+    // A mark starts a new read. Never mistake an in-flight list for exhaustion.
+    if (candidatesShown() && !currentCandidates() && !state.candidates?.refusal) {
+      return { kind: 'none', entries: [], reading: true };
     }
-    const cycle = rackTabCycle({ source, areaId, markedCropTrees, isLiving: (treeId) => livingIn(areaId, treeId),
-      half: rackIndex(areaId) === 0 ? tutorialRack1Half() : null,
-      halfOf: entry => rack1HalfOf(treeIn(areaId, entry.treeId)?.zm),
-      isMarked: (treeId) => cropIds.includes(treeId) || isHabitatTree(areaId, treeId) });
+    const rings = candidateHaloLists();
+    const source = chooseTabCycleSource({
+      cropOn: state.candidateFilter.crop, habitatOn: state.candidateFilter.habitat,
+      cropCandidates: rings.crop, habitatCandidates: rings.habitat, markedCropTrees,
+    });
+    const cycle = rackTabCycle({ source, areaId, markedCropTrees, isLiving: treeId => livingIn(areaId, treeId),
+      isMarked: treeId => cropIds.includes(treeId) || isHabitatTree(areaId, treeId) });
     return { ...cycle, entries: spatialOrder(cycle.entries), reading: false };
   }
 
@@ -4114,8 +4102,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       if (paneFocusFromF6 !== 'branches') onPaneTab(event);
       return;
     }
-    // Keep ordinary keyboard navigation in controls, including overlay switches and rival ticks.
-    if ((event.key === 'Tab' || event.key === ' ') &&
+    // Space activates the focused control. Tab after a pointer click still steps trees.
+    if (event.key === ' ' &&
         event.target.closest?.('button, a, input, select, textarea, summary, [contenteditable], [role="button"]')) return;
     // A range owns its navigation keys. Letters and the other page shortcuts still work.
     if (event.target.closest?.('#branch-controls')) {
@@ -4129,10 +4117,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (!state.view || !state.woodlandChosen) return;
 
     const key = event.key;
-    // Tab / Shift+Tab cycle candidates or marked Crop Trees, but only while the map itself holds focus (after a click on it).
-    // The key stays the browser's (no preventDefault) when focus is on the page body, in a control, form or dialog, or when
-    // there is nothing to cycle.
-    // Controls retain native Tab above. The map can move between candidates or marked trees.
+    // Text fields, dialogs and panes reached with F6 keep native navigation.
     if (key === 'Tab') {
       if (candidateTabOwnsFocus(event)) {
         onCandidateTab(event);
