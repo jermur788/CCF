@@ -15,6 +15,7 @@
 //   DBH, crown base and crown radius exactly (per-form references for Sitka), the trunk foot sits on the drawn ground;
 // - draw calls: aliased art variants (the oak interior form) share one bucket group; each Sitka form is its own group;
 // - disposal: every realistic geometry, material and texture is released exactly once.
+import '../shared/fallback-tree-forms.mjs';
 import { generatedSource, failPack } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

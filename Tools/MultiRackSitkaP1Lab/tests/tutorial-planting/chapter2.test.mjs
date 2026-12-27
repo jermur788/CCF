@@ -36,9 +36,8 @@ const R4_ONLY = process.env.CHAPTER2_R4_ONLY === '1';
 let n = 0;
 const ok = (name) => { n++; console.log('ok - ' + name); };
 
-const EXPECTED_STEPS = ['compare1', 'regen-lens', 'inspect-gap', 'choose-planting', 'review-plant-plan', 'advance-regen',
-  'inspect-young-trees', 'chapter2-complete'];
-const MAX_PROMPT = 55;
+const EXPECTED_STEPS = ['gap', 'inspect-gap', 'choose-planting', 'review-plant-plan', 'advance-regen', 'inspect-young-trees'];
+const MAX_PROMPT = 100; // the four-stage script's prompts are whole questions; the longest is 88 characters
 const RACKS = ['MA-A', 'MA-B', 'MA-C'];
 
 function staticSuite() {
@@ -48,59 +47,59 @@ function staticSuite() {
   assert.equal(LESSON.schemaVersion, 1);
   assert.equal(LESSON.availability, 'available');
   // S1-50YR: this chapter is now Scenario 1 Stage 3 (same lessonId and step ids, so links and stored progress still match).
-  assert.ok(LESSON.title.startsWith('Stage 3:'));
+  assert.equal(LESSON.title, 'Stage 3 · Regeneration and Underplanting');
   assert.equal(LESSON.chapterLabel, 'Stage 3');
   assert.equal(LESSON.scenarioId, 'scenario-1');
   assert.equal(LESSON.stage, 3);
   ok('lesson identity, schema, availability and its place as Scenario 1 Stage 3');
 
-  assert.equal(LESSON.steps.length, 8);
+  // The four-stage course of 2026-12-27 (s1-unified-2d/UNIFIED-SCRIPT-AND-PICK.md) opens on a gap visit and has no separate
+  // comparison, lens or closing card. Its copy lives in prompt, how and (where useful) why; intro and note are gone.
+  assert.equal(LESSON.steps.length, 6);
   assert.deepEqual(LESSON.steps.map((step) => step.id), EXPECTED_STEPS);
-  ok('exactly eight steps in the agreed order');
+  ok('exactly six steps in the agreed order');
 
+  assert.equal('intro' in LESSON, false);
   for (const step of LESSON.steps) {
     assert.equal(typeof step.prompt, 'string');
     assert.ok(step.prompt.length > 0, step.id + ' has a prompt');
     assert.ok(step.prompt.length <= MAX_PROMPT, step.id + ' prompt is <= ' + MAX_PROMPT + ' characters: ' + step.prompt);
-    for (const field of ['note', 'how', 'why']) {
-      assert.equal(typeof step[field], 'string', step.id + ' has ' + field);
-      assert.ok(step[field].trim().length > 0, step.id + ' ' + field + ' is not empty');
-    }
+    assert.equal(typeof step.how, 'string', step.id + ' has how');
+    assert.ok(step.how.trim().length > 0, step.id + ' how is not empty');
+    assert.equal('note' in step, false, step.id + ' has no separate note');
+    if (step.why != null) assert.ok(typeof step.why === 'string' && step.why.trim().length > 0, step.id + ' why is text or absent');
     assert.ok(['read', 'action'].includes(step.kind), step.id + ' has a known kind');
     assert.ok(!/correct spot/i.test(step.prompt), step.id + ' does not grade a single correct spot');
-    assert.ok(!/\bSPEC-|\bTUT-|https?:\/\/|§/.test(step.prompt + step.note + step.how + step.why),
+    const overhead = step.overhead ? step.overhead.prompt + step.overhead.how : '';
+    assert.ok(!/\bSPEC-|\bTUT-|https?:\/\/|§/.test(step.prompt + step.how + (step.why ?? '') + overhead),
       step.id + ' avoids internal tags and citations');
   }
+  assert.deepEqual(LESSON.steps.filter((step) => step.why == null).map((step) => step.id), ['review-plant-plan', 'advance-regen'],
+    'only the two routine cards have no reason to give');
   ok('every step has complete plain-language copy and a short top-bar prompt');
 
-  assert.deepEqual(LESSON.steps.map((step) => step.kind),
-    ['read', 'read', 'read', 'action', 'action', 'action', 'read', 'read']);
-  ok('step kinds: reading, planning, executing and advancing are actions');
+  assert.deepEqual(LESSON.steps.map((step) => step.kind), ['read', 'read', 'action', 'action', 'action', 'read']);
+  assert.equal(LESSON.steps[0].visit, 'gap', 'the first card is the 3D visit');
+  assert.ok(LESSON.steps[0].overhead.prompt && /Light Guide and Inspect Cell/.test(LESSON.steps[0].overhead.how), 'with a map route');
+  ok('step kinds: planning, executing and advancing are actions; the opening visit has a map route');
 
-  // S1-50YR Stage 3: early underplanting with shade-tolerant beech in dappled pockets, with the early-oak trade-off stated
-  // openly. The earlier "fell a few more crowns to brighten a dark gap" advice is replaced on purpose: opening a wide early gap
-  // in tall Sitka is the wind and bramble risk this stage teaches. The engine light figures are asserted in
-  // tests/playtest-ch1-ch2-fixes/fixes.test.mjs and tests/tutorial-s1-50yr/stages.test.mjs.
-  const intro = LESSON.intro;
-  assert.ok(/next generation underneath the old one/i.test(intro), 'the introduction frames underplanting as continuous cover');
-  assert.ok(/European beech—a tree that copes with shade/i.test(intro) && /8-year tree shelters/i.test(intro),
-    'the introduction names beech, its shade tolerance and the shelters');
-  assert.ok(/Sessile oak needs far brighter light/i.test(intro) && /You can still plant oak now/i.test(intro),
-    'the introduction states the oak trade-off without locking oak out');
-  assert.ok(/Scenario 1 starter woodland/i.test(intro), 'the introduction names the required woodland');
-  const inspectGap = LESSON.steps.find((step) => step.id === 'inspect-gap');
-  assert.ok(/dappled pockets of Low to Moderate light suit beech now; oak needs much brighter light/i.test(inspectGap.note),
-    'the gap step matches each species to the light it needs');
-  assert.ok(/not the darkest ground, and not a wide-open hole/i.test(inspectGap.how), 'the gap step steers away from both extremes');
-  const plantStep = LESSON.steps.find((step) => step.id === 'choose-planting');
-  assert.ok(/pick European beech/i.test(plantStep.note) && /Add 8-year shelter/.test(plantStep.how), 'beech with a shelter');
-  assert.ok(/oak needs much brighter light than this canopy gives/i.test(plantStep.note), 'oak needs a brighter opening');
-  assert.ok(/windthrow is a real risk/i.test(plantStep.note) && /bramble and bracken grow thick/i.test(plantStep.note),
-    'the early-oak trade-off names wind exposure and bramble');
-  const finishStep = LESSON.steps.find((step) => step.id === 'chapter2-complete');
-  assert.ok(/Keep thinning on your review cycle/i.test(finishStep.note) && /releases your Crop Trees/i.test(finishStep.note),
-    'the closing step keeps the thinning cycle going');
-  ok('Stage 3 teaches beech underplanting in dappled light, states the early-oak trade-off and keeps the thinning cycle going');
+  // The stage teaches a sheltered planting matched to its light, with both species open and no single right answer. The engine
+  // light figures are asserted in tests/playtest-ch1-ch2-fixes/fixes.test.mjs.
+  const stepById = (id) => LESSON.steps.find((step) => step.id === id);
+  const inspectGap = stepById('inspect-gap');
+  assert.equal(inspectGap.prompt, 'Compare a bright patch with a shaded one.');
+  assert.match(inspectGap.how, /Light Guide\. Use Inspect Cell to read the light, seedlings, bramble and bracken\./);
+  assert.equal(inspectGap.why, 'A gap may already have young trees. Other plants can compete for the same space.');
+  const plantStep = stepById('choose-planting');
+  assert.match(plantStep.how, /Select Sessile oak or European beech, tick Add 8-year shelter and choose Queue to Work Plan\./,
+    'both species are offered, with a shelter');
+  assert.match(plantStep.how, /If the point is unsuitable, compare another patch or return at a later review\./, 'planting can wait');
+  assert.equal(plantStep.why, 'In this model oak needs a brighter place. Beech tolerates more shade. A shelter helps protect a young tree from browsing.');
+  assert.match(stepById('review-plant-plan').how, /If a sapling has no shelter, select it to add one\./);
+  assert.equal(stepById('inspect-young-trees').why, 'A young tree can grow, struggle or die. All three outcomes tell you something about the place you chose.');
+  assert.deepEqual({ ...LESSON.completion }, { title: 'Stage 3 complete', note: 'Step back and consider the woodland as a whole.',
+    nextLessonId: 's1-04-expanding-light', nextLabel: 'Start Stage 4', pauseLabel: 'Explore this woodland' });
+  ok('Stage 3 compares light, offers oak or beech with a shelter, lets planting wait and reads every outcome');
 
   // Chapter 2 must never replace the player's woodland or hide the controls it asks them to use.
   assert.equal(LESSON.starter.economyEnabled, false);
@@ -124,11 +123,9 @@ function staticSuite() {
   const choose = LESSON.steps.find((step) => step.id === 'choose-planting');
   const review = LESSON.steps.find((step) => step.id === 'review-plant-plan');
   const advance = LESSON.steps.find((step) => step.id === 'advance-regen');
-  assert.equal(choose.check.all[1].id, 'broadleafPlantQueued');
-  assert.equal(review.check.all[1].id, 'plantingCompletedSinceBaseline');
-  assert.equal(review.baselineFrom, 'choose-planting');
-  assert.equal(review.progress.kind, 'plantExecution');
-  assert.equal(advance.check.all[1].id, 'stageThreeReviewComplete');
+  assert.deepEqual([choose, review, advance].map((step) => step.check.all.map((check) => check.id)), [
+    ['woodlandIsStarter', 'shelteredPlantQueued'], ['woodlandIsStarter', 'shelteredPlantExecuted'], ['woodlandIsStarter', 'stageThreeReviewComplete']]);
+  assert.equal(advance.time, true, 'the review waits for an empty Work Plan');
   ok('planting, execution and review checks use engine-backed check ids');
 
   // ---- 3. check behaviour on synthetic engine snapshots ----------------------------------------------------------------
@@ -302,11 +299,31 @@ function staticSuite() {
   // The chapter's own check specs, evaluated exactly as the runner evaluates them.
   const bindStarter = (spec) => ({ all: spec.all.map((check) => check.id === 'woodlandIsStarter'
     ? { id: check.id, params: { starter: LESSON.starter } } : check) });
-  assert.equal(evaluateCheck(bindStarter(choose.check), snapshotOf({ pendingPlanting: [] }), null), false);
-  assert.equal(evaluateCheck(bindStarter(choose.check), snapshotOf({ pendingPlanting: [{ kind: 'Plant', speciesId: 'beech' }] }), null), true);
-  assert.equal(evaluateCheck(bindStarter(review.check), executed(), stepBaseline), true);
+  const plantAt = (over = {}) => ({ kind: 'Plant', speciesId: 'beech', areaId: 'MA-B', xm: 4, zm: 5, ...over });
+  const shelterAt = (over = {}) => ({ kind: 'Shelter', areaId: 'MA-B', xm: 4, zm: 5, ...over });
+  const chosen = (orders, extra = {}) => evaluateCheck(bindStarter(choose.check), snapshotOf({ pendingPlanting: orders, approvedPlanting: [], planted: [], shelters: [], ...extra }), null);
+  assert.equal(chosen([]), false);
+  assert.equal(chosen([plantAt()]), false, 'a planting without its shelter');
+  assert.equal(chosen([shelterAt()]), false, 'a shelter without a planting');
+  assert.equal(chosen([plantAt(), shelterAt({ xm: 9 })]), false, 'a shelter at another point');
+  assert.equal(chosen([plantAt(), shelterAt({ areaId: 'MA-A' })]), false, 'a shelter on another rack');
+  assert.equal(chosen([plantAt({ speciesId: 'scots-pine' }), shelterAt()]), false, 'another species');
+  assert.equal(chosen([plantAt(), shelterAt()]), true);
+  assert.equal(chosen([plantAt({ speciesId: 'sessile-oak' })], { approvedPlanting: [shelterAt()] }), true, 'oak counts too, pending or approved');
+  const carried = (ecology, over = {}) => evaluateCheck(bindStarter(review.check),
+    snapshotOf({ pendingPlanting: [], approvedPlanting: [], planted: [juvenile()], shelters: [{ juvenileId: 'PJ0001' }], ...ecology }, over), stepBaseline);
+  assert.equal(carried({}), true);
+  assert.equal(carried({ planted: [] }), false, 'nothing planted');
+  assert.equal(carried({ shelters: [] }), false, 'the sapling has no shelter');
+  assert.equal(carried({ shelters: [{ juvenileId: 'PJ0002' }] }), false, 'the shelter belongs to another sapling');
+  assert.equal(carried({ planted: [juvenile({ speciesId: 'scots-pine' })] }), false, 'another species');
+  assert.equal(carried({ pendingPlanting: [plantAt()] }), false, 'planting is still in the draft');
+  assert.equal(carried({ approvedPlanting: [plantAt()] }), false, 'planting is approved, not executed');
+  assert.equal(carried({}, { pending: [{ treeId: 't' }] }), false, 'other work is still in the plan');
   assert.equal(evaluateCheck(bindStarter(advance.check), snapshotOf(null, { source: { ecologicalYear: 45, annualRevision: 2, workRevision: 4 } }),
     { year: 41, reviewTargetYear: 42 }), true);
+  assert.equal(evaluateCheck(bindStarter(advance.check), snapshotOf(null, { source: { ecologicalYear: 44, annualRevision: 2, workRevision: 4 } }),
+    { year: 41, reviewTargetYear: 42 }), false, 'three years is not a four-year review');
   assert.equal(evaluateCheck(bindStarter(advance.check), snapshotOf(null, { source: { ecologicalYear: 41, annualRevision: 2, workRevision: 4 } }),
     { year: 41, reviewTargetYear: 42 }), false);
   ok('the chapter check specs pass only on the intended engine state');
@@ -423,29 +440,28 @@ function staticSuite() {
   const ch1Text = JSON.stringify(CHAPTER1);
   assert.ok(!/walk the plot/i.test(ch1Text) && !/walk the plot/i.test(runner) && !/walk the plot/i.test(curriculum),
     'no "walk the plot" in Chapter 1, runner or curriculum');
-  // e1c8f8ccd and 4b2fdf2f2 replaced the camera, observe, trees and competitors steps: Step 1 reads the stand figures and
-  // Step 2 opens on a highlighted tree. 303bed0c1 and 852f60af6 gave both their present Woodland Map wording.
-  assert.deepEqual(['camera', 'observe', 'trees', 'competitors'].filter((id) => ch1(id)), [], 'the four retired steps stay retired');
-  const metrics = ch1('stand-metrics');
-  assert.equal(metrics.prompt, 'Read the two figures at the top of the map.');
-  assert.ok(metrics.note.startsWith('Avg diameter and Basal area stay at the top of the page all the time'));
-  assert.ok(metrics.note.includes('Average DBH is the average width of the trunks at breast height. Basal Area adds up their cross sections at that height per hectare.'));
-  assert.equal(metrics.how, 'Look for Avg diameter and Basal area at the top left. Compare these readings again after thinning: basal area drops when trees are felled.');
+  // The four-stage course of 2026-12-27 opens in the wood: the stand-figure and marks-check cards joined the earlier retired steps.
+  assert.deepEqual(['camera', 'observe', 'trees', 'competitors', 'stand-metrics', 'check-marks', 'overhead-scan', 'draft-review'].filter((id) => ch1(id)), [],
+    'the retired steps stay retired');
+  const look = ch1('look-around');
+  assert.equal(look.prompt, 'Take a moment to look up into the crowns in Rack 1.');
+  assert.equal(look.overhead.prompt, 'You’re taking over two racks of Sitka spruce. Start in Rack 1.');
+  assert.equal(look.overhead.how, 'Use Overhead (O) to see where crowns meet. Choose Select Tree and click a trunk to open the Tree panel. Choose some to grow on and keep others for wildlife.');
   assert.ok(!/Make sure the Woodland lens is active/.test(ch1Text), 'no step asks for the Woodland lens');
-  assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id), ['rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk'],
-    'only the three Rack 2 cards and the shared-plan step have their own titles');
-  ok('Chapter 1 Step 1 copy: prompt and the two stand figures; no "walk the plot"');
+  assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id), [], 'every card is headed by its own prompt');
+  ok('Chapter 1 opens on the crowns with a map route; no "walk the plot"');
 
-  assert.equal(ch1('crop').how, 'Click the example link to centre the tree. Roll the mouse wheel to zoom and drag with the left button to pan.',
-    'left-drag pans, wheel zooms');
+  assert.equal(ch1('crop').how, 'Select R1-99 and press C to keep it as a Crop Tree. You can also choose another promising tree in Rack 1.');
+  assert.match(new Map(SHORTCUTS).get('Left-drag'), /^Pan across/, 'the ? card names left-drag');
   assert.match(new Map(SHORTCUTS).get('Right-drag'), /^Rotate \(orbit\) the 2\.5D stand view\./, 'the ? card names right-drag');
   assert.ok(!/left (mouse )?button to turn/.test(ch1Text) && !/right button to slide/.test(ch1Text), 'the inverted wording is gone');
-  ok('Chapter 1 names pan and zoom with the first tree');
+  ok('Chapter 1 marks its first tree by name and the ? card owns pan and rotate');
 
   assert.equal(ch1('crop').spotlight, undefined, 'the Crop Tree step no longer spotlights Overlays');
-  assert.equal(ch1('crop').releaseExample, true, 'it highlights the example tree instead');
-  assert.equal(ch1('habitat').spotlight, 'overlays', 'the Habitat Tree step spotlights Overlays');
-  assert.equal(ch1('mark').releaseExample, true, 'the first release carries the optional example');
+  assert.deepEqual({ ...ch1('crop').exampleTree }, { rack: 1, label: 'R1-99', button: 'Find R1-99' }, 'it offers the example tree instead');
+  assert.deepEqual({ ...ch1('habitat').exampleTree }, { rack: 1, label: 'R1-122', button: 'Find R1-122' }, 'so does the first Habitat Tree step');
+  assert.equal(ch1('habitat').spotlight, undefined);
+  assert.equal(ch1('rack2-habitat').spotlight, 'overlays', 'the Rack 2 Habitat Tree step, which has no example, spotlights Overlays');
   // The guided control follows the player from the closed panel to the correct switch.
   assert.match(runner, /spot === 'overlays' && !state\.candidateFilter\?\.\[filter\][\s\S]{0,80}byId\('overlays-panel'\)\.hidden \? 'overlays-toggle' : 'cand-' \+ filter \+ '-toggle'/);
   assert.match(runner, /if \(show && hasGuidedControl\(step\)\) paintGuidedControl\(step\);\s*else clearSpotlights\(\);/);
@@ -457,18 +473,17 @@ function staticSuite() {
   assert.ok(escapeSrc && escapeSrc[1].includes('clearSpotlights();'), 'tutorialEscape uses the shared clear path');
   ok('Overlays spotlight tracks the guided control and Escape clears it');
 
-  // Step 2 reads one tree in the Tree tab. Step 3 names the numbered rivals on the map and in the panel. Show Crop Candidates
-  // and Tab wait for Step 5, where there are several candidates to step through.
+  // The first tree is named, its rivals are ticked in the Tree panel, and Show Crop Candidates waits until the player chooses alone.
   const cropStep = ch1('crop');
-  assert.deepEqual(CHAPTER1.steps.slice(CHAPTER1.steps.indexOf(metrics), CHAPTER1.steps.indexOf(cropStep) + 1).map((s) => s.id), ['stand-metrics', 'check-marks', 'crop']);
-  assert.match(cropStep.note, /Click the highlighted tree in Rack 1\. In the Tree tab on the right, read its diameter, stem form and crown\./);
-  assert.ok(!/candidate halos|Show Crop Candidates|lens/.test(cropStep.note + cropStep.how), 'no Overlays passage or lens switch in the first Crop Tree step');
-  assert.deepEqual({ ...cropStep.showMe }, { pane: 'tree', focusId: 'crop-button' });
+  assert.deepEqual(CHAPTER1.steps.slice(0, 6).map((s) => s.id), ['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'solo-two']);
+  assert.ok(!/candidate|Overlays|lens/i.test(cropStep.prompt + cropStep.how + ch1('mark').how), 'no Overlays passage or lens switch in the guided Crop Tree cards');
   assert.equal(cropStep.kind, 'action');
-  assert.match(ch1('mark').note, /rivals get numbered rings: red for the strongest, then orange and yellow\..*Tick #1 in Competitors/);
-  assert.match(ch1('rack1-framework').how, /Open Overlays and turn on Show Crop Candidates:/);
-  assert.match(ch1('rack1-framework').how, /Click a candidate or press Tab to step through them and Shift\+Tab to go back, even inside Overlays\./);
-  ok('Steps 2, 3 and 5 cover the Tree tab, the numbered rivals, Show Crop Candidates and Tab');
+  assert.equal(ch1('mark').how, 'Select the marked tree. Tick one rival in the Tree panel, or two if needed. Choose Add to Fell Plan.');
+  assert.match(ch1('solo-one').how, /^In Overlays, turn on Show Crop Candidates\./);
+  assert.equal(ch1('rack1-framework').how, 'Open Overlays and choose Show Crop Candidates. Tab visits suggestions in this rack. With none showing, it visits marked Crop Trees. ' +
+    'Shift+Tab goes back. C keeps a tree. Use 1–5 to tick rivals and Spacebar to add just those ticks.');
+  assert.equal(ch1('walk-mark').overhead.how, ch1('rack1-framework').how, 'both halves teach the same keys');
+  ok('the guided cards use the Tree panel; Show Crop Candidates and Tab arrive with the player\'s own choices');
 
   assert.ok(runner.includes("{ id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step))"), 'card headline uses stepHeadline');
   assert.ok(/const text = step \? step\.prompt : ''/.test(runner), 'top-bar prompt keeps rendering step.prompt');
@@ -481,18 +496,14 @@ function staticSuite() {
   ok('optional step title is the Learn-card headline, falling back to the prompt');
 
   const habitatStep = ch1('habitat');
-  assert.match(habitatStep.why, /^While marked, the game will not fell it or prune it for timber\. For either action, remove the mark first\./);
-  assert.match(habitatStep.how, /To undo a mark, choose Remove Habitat Designation\.$/);
-  assert.match(habitatStep.note, /^A Habitat Tree is kept for wildlife, not for timber\./);
-  // Wave 4: the fast rhythm is one data block (Option 1 numbered rows) on Finish Rack 1: Tab, C or right-click, 1–5, Spacebar.
-  const fastRhythm = ch1('rack1-framework').fastRhythm;
-  assert.deepEqual(fastRhythm.rows.map((row) => row.keys), [['Tab'], ['C', 'or', 'right-click'], ['1–5'], ['Spacebar']]);
-  assert.equal(fastRhythm.rows[3].action, 'Add rivals to draft Work Plan', 'the rhythm only drafts');
-  assert.ok(!/right-click/i.test(ch1('mark').how + ch1('mark').note), 'the first, hand release stays on the panel route');
+  assert.equal(habitatStep.prompt, 'Look at the branches of R1-122. Keep a tree for wildlife.');
+  assert.equal(habitatStep.how, 'Select R1-122 or another suitable tree and press H. On the map a dashed green ring suggests a tree. The unbroken double ring shows your choice.');
+  assert.equal(habitatStep.why, 'Heavy branches and unusual features can provide shelter.');
+  // The keyboard rhythm is one sentence on each half of Rack 1 (pinned above). It only drafts, and right-click stays off the cards.
+  assert.deepEqual(CHAPTER1.steps.filter((s) => /Spacebar/.test(s.how + (s.overhead?.how ?? ''))).map((s) => s.id), ['rack1-framework', 'walk-mark']);
+  assert.ok(!/right-click/i.test(ch1Text), 'the first releases stay on the panel route');
   assert.equal(STAGE_2.steps.find((s) => s.id === 'crop'), undefined, 'Stage 2 has no new-Crop-Tree step');
-  assert.match(ch1('rack1-framework').how, /Show Crop Candidates/);
-  assert.ok(/from above/.test(ch1('check-marks').prompt) && /Tree tab/.test(cropStep.note), 'overview first, then a tree read in the Tree tab (one Woodland view)');
-  ok('Stage 1 Habitat Tree context, fast-rhythm right-click and panel route, no Stage 2 marking step, and the overview-first order are present');
+  ok('Stage 1 Habitat Tree wording, one keyboard rhythm on the two halves, and no Stage 2 marking step');
 }
 
 // ---- 5. rack-switch regressions through the real runner ------------------------------------------------------------------
@@ -542,6 +553,25 @@ function findNode(root, test) {
   return null;
 }
 
+// The live Stage 3 judges planting by the sheltered sapling itself (shelteredPlantQueued / shelteredPlantExecuted), so no lesson
+// asks for the whole-woodland evidence any more. The runner still carries that reader, its baseline repair and the history
+// fallback, and any lesson can switch them on by naming plantingCompletedSinceBaseline. These cases therefore run the real runner
+// on this fixture, which has the planting steps the checks were written for, put in the lesson's place while they run.
+const starterCheck = { id: 'woodlandIsStarter' };
+const fixtureStep = (id, check, extra = {}) => ({ id, kind: check ? 'action' : 'read', prompt: id, how: id, why: null,
+  ...(check ? { check: { all: [starterCheck, check] } } : {}), ...extra });
+const EVIDENCE_STEPS = [
+  fixtureStep('compare1'), fixtureStep('regen-lens'), fixtureStep('inspect-gap'),
+  fixtureStep('choose-planting', { id: 'broadleafPlantQueued' }),
+  fixtureStep('review-plant-plan', { id: 'plantingCompletedSinceBaseline' }, { baselineFrom: 'choose-planting', progress: { kind: 'plantExecution' } }),
+  fixtureStep('advance-regen', { id: 'stageThreeReviewComplete' }),
+  fixtureStep('inspect-young-trees'),
+];
+async function withEvidenceLesson(body) {
+  const live = LESSON.steps.splice(0, LESSON.steps.length, ...EVIDENCE_STEPS);
+  try { await body(); } finally { LESSON.steps.splice(0, LESSON.steps.length, ...live); }
+}
+
 function installBrowserStandIn() {
   const nodes = new Map();
   const memory = new Map();
@@ -583,6 +613,7 @@ function makeWorld() {
     approved: [],
     planted: [{ juvenileId: 'PJ0001', areaId: 'MA-A', speciesId: 'sessile-oak', isActive: true }], // an older oak on rack A
     nextJuvenile: 2,
+    shelters: [], // {shelterId, juvenileId, areaId}: made when an executed Shelter order matches a planting at the same point
     reads: [], // {lane, workRevision}
     refusals: [], // {lane, code}: every stand read the server answered 409
     failNext: new Set(), // lane ids whose next read is answered with HTTP 503
@@ -610,7 +641,7 @@ function makeWorld() {
   world.fence = () => ({ sessionId: world.sessionId, source: world.source(), planStateRevision: world.planStateRevision });
   world.ecologyFor = (lanes) => ({
     planted: world.planted.filter((row) => lanes.includes(row.areaId)).map((row) => ({ ...row })),
-    shelters: [], patches: [],
+    shelters: world.shelters.map((row) => ({ ...row })), patches: [],
     pendingPlanting: world.pending.map((order) => ({ ...order })), // whole-stand, never rack-filtered (MultiApi.Stand.cs)
     approvedPlanting: world.approved.map((order) => ({ ...order })),
   });
@@ -620,7 +651,7 @@ function makeWorld() {
       pending: [], approved: null, events: [], experiment: { experimentId: 'x', manifestContentHash: 'h' } },
     ecology: world.ecologyFor(shown),
   });
-  world.queue = (kind, areaId, speciesId) => { world.pending.push({ orderId: 'O' + (world.pending.length + world.approved.length + 1), kind, areaId, ...(speciesId ? { speciesId } : {}) }); world.planStateRevision++; };
+  world.queue = (kind, areaId, speciesId, at = {}) => { world.pending.push({ orderId: 'O' + (world.pending.length + world.approved.length + 1), kind, areaId, ...(speciesId ? { speciesId } : {}), ...at }); world.planStateRevision++; };
   world.cancel = () => { world.pending = []; world.approved = []; world.planStateRevision++; };
   world.approve = () => { world.approved = world.approved.concat(world.pending); world.pending = []; world.planStateRevision++; };
   world.execute = () => {
@@ -631,6 +662,9 @@ function makeWorld() {
       if (order.kind === 'Plant') {
         record.juvenileId = 'PJ' + String(world.nextJuvenile++).padStart(4, '0');
         world.planted.push({ juvenileId: record.juvenileId, areaId: order.areaId, speciesId: order.speciesId, isActive: true });
+        if (world.approved.some((other) => other.kind === 'Shelter' && other.areaId === order.areaId && other.xm === order.xm && other.zm === order.zm)) {
+          world.shelters.push({ shelterId: 'SH' + record.juvenileId, juvenileId: record.juvenileId, areaId: order.areaId });
+        }
       }
       world.workLog.push(record);
     }
@@ -784,7 +818,9 @@ async function startCase(label, lessons = {}) {
   globalThis.fetch = world.fetch;
   browser.memory.set(STORAGE_KEY, JSON.stringify({ schemaVersion: 1, opening: 'none', activeLessonId: LESSON.lessonId, lessons, simplifyOverride: false }));
   const runner = await import('../../src/Ui/multi/tutorial/runner.js?case=' + encodeURIComponent(label));
-  Object.assign(state, { economyEnabled: false, economy: null, recipe: { presetId: null, ...LESSON.starter }, reviewPreview: null, competition: null, scenes: {}, standOverview: null });
+  Object.assign(state, { lens: 'woodland', cellDetail: null });
+  // woodlandChosen: the tutorial waits on the unchosen start-up woodland; these players have picked theirs.
+  Object.assign(state, { woodlandChosen: true, economyEnabled: false, economy: null, recipe: { presetId: null, ...LESSON.starter }, reviewPreview: null, competition: null, scenes: {}, standOverview: null });
   const ctx = { world, browser, runner, shown: ['MA-A'] };
   // ctx.pinned: a tab that has not re-read the woodland keeps publishing the frame it holds (R4: the original tab while a second tab
   // loads a save into the same session). Unset (default) the page always shows the current world, as every earlier case assumes.
@@ -823,7 +859,10 @@ async function startCase(label, lessons = {}) {
   return ctx;
 }
 
+const INSPECTED_CELL = { lens: 'regeneration', cellDetail: { cohorts: [] } };
+
 async function readPlantingIntro(ctx) {
+  Object.assign(state, INSPECTED_CELL); // 'inspect-gap' counts only once a patch has been read in Regeneration
   for (const step of ['compare1', 'regen-lens', 'inspect-gap']) {
     assert.equal(ctx.step(), step);
     await ctx.continue();
@@ -962,7 +1001,7 @@ async function evidenceTimingCases() {
 const r1BaselineOnRackB = () => ({ sessionId: 'session-reg', workRevision: 3, year: 40, cropTreeCount: 0,
   cropTreeIds: [{ areaId: 'MA-B', ids: [] }], plantedIds: [], reviewTargetYear: null, seen: {} });
 const storedProgress = (completedStepIds, activeStepId, baselines) =>
-  ({ [LESSON.lessonId]: { completedStepIds, completed: false, activeStepId, baselines, thenSnapshot: null } });
+  ({ [LESSON.lessonId]: { course: 4, completedStepIds, completed: false, activeStepId, baselines, thenSnapshot: null } });
 const baselineOf = (ctx, stepId) => ctx.progress().lessons[LESSON.lessonId].baselines[stepId];
 
 async function r3Regressions() {
@@ -1436,19 +1475,90 @@ async function r4Cases() {
   }
 }
 
+// ---- 8. the live Stage 3 through the real runner -----------------------------------------------------------------------------
+async function liveLessonCases() {
+  const begun = () => storedProgress(['gap', 'inspect-gap'], 'choose-planting', {});
+  const at = { areaId: 'MA-B', xm: 4, zm: 5 };
+  const settleWith = async (ctx) => ctx.show(['MA-A', 'MA-B', 'MA-C']);
+
+  await regressionCase('Stage 3: the comparison card needs a patch read in Regeneration before it can be left', async () => {
+    const ctx = await startCase('live-inspect-gap', storedProgress(['gap'], 'inspect-gap', {}));
+    await settleWith(ctx);
+    for (const seen of [{}, { lens: 'regeneration' }, { lens: 'woodland', cellDetail: { cohorts: [] } }]) {
+      Object.assign(state, { lens: 'woodland', cellDetail: null }, seen);
+      await settleWith(ctx);
+      await ctx.continue();
+      assert.equal(ctx.step(), 'inspect-gap', 'no patch read yet: ' + JSON.stringify(seen));
+    }
+    Object.assign(state, INSPECTED_CELL);
+    await settleWith(ctx);
+    await ctx.continue();
+    assert.equal(ctx.step(), 'choose-planting');
+  });
+
+  await regressionCase('Stage 3: an unsheltered planting, a cancelled plan and a Spot Clear do not finish the planting steps', async () => {
+    const ctx = await startCase('live-false-completion', begun());
+    const { world } = ctx; // the older oak on rack A has no shelter
+    await settleWith(ctx);
+    assert.equal(ctx.step(), 'choose-planting');
+    world.queue('Plant', 'MA-B', 'beech', at);
+    await settleWith(ctx);
+    assert.equal(ctx.step(), 'choose-planting', 'a planting without a shelter leaves the card open');
+    world.queue('Shelter', 'MA-B', null, at);
+    await settleWith(ctx);
+    assert.equal(ctx.step(), 'review-plant-plan', 'planting and shelter at one point finish it');
+    world.approve();
+    await settleWith(ctx);
+    assert.equal(ctx.step(), 'review-plant-plan', 'approval is not execution');
+    world.cancel();
+    world.queue('SpotClear', 'MA-B');
+    world.approve();
+    world.execute();
+    await settleWith(ctx);
+    assert.equal(ctx.step(), 'review-plant-plan', 'the older oak and a Spot Clear are not a sheltered planting');
+  });
+
+  await regressionCase('Stage 3: a sheltered planting that is carried out moves on once, then waits for the four-year review', async () => {
+    const ctx = await startCase('live-genuine', begun());
+    const { world } = ctx;
+    await settleWith(ctx);
+    world.queue('Plant', 'MA-B', 'beech', at);
+    world.queue('Shelter', 'MA-B', null, at);
+    await settleWith(ctx);
+    world.approve();
+    world.execute();
+    await settleWith(ctx);
+    assert.equal(ctx.step(), 'advance-regen');
+    assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['gap', 'inspect-gap', 'choose-planting', 'review-plant-plan']);
+    world.year = 43;
+    world.annualRevision += 3;
+    await settleWith(ctx);
+    assert.equal(ctx.step(), 'advance-regen', 'three years is not the review');
+    world.year = 44;
+    world.annualRevision += 1;
+    await settleWith(ctx);
+    assert.equal(ctx.step(), 'inspect-young-trees');
+    assert.equal(world.historyRequests.length, 0);
+    assert.deepEqual(world.reads, [], 'the live lesson asks for no whole-woodland read');
+  });
+}
+
 if (R4_ONLY) {
-  await r4Cases();
+  await withEvidenceLesson(r4Cases);
 } else if (R3_ONLY) {
-  await r3Regressions();
+  await withEvidenceLesson(r3Regressions);
 } else {
   if (!REGRESSIONS_ONLY) staticSuite();
-  await regressions();
-  if (!REGRESSIONS_ONLY) {
-    await evidenceTimingCases();
-    await r3Regressions();
-    await r3ExtraCases();
-    await r4Cases();
-  }
+  await withEvidenceLesson(async () => {
+    await regressions();
+    if (!REGRESSIONS_ONLY) {
+      await evidenceTimingCases();
+      await r3Regressions();
+      await r3ExtraCases();
+      await r4Cases();
+    }
+  });
+  if (!REGRESSIONS_ONLY) await liveLessonCases();
 }
 
 const failed = caseResults.filter((result) => !result.pass);

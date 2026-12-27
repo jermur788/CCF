@@ -1,7 +1,7 @@
 // Mounted first-frame ordering, failure isolation and recovery with real binary packs and controlled images.
 // Each order runs in a fresh process. Geometry, picking and individual group states are also checked directly
 // by test-scots-pine-readiness.mjs and test-tree-readiness-no-flash.mjs.
-import { browserPacks } from '../shared/woodland-packs.mjs';
+import { browserPacks, firstDraw } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { registerHooks } from 'node:module';
@@ -17,6 +17,10 @@ const adapterUrl = pathToFileURL(join(dir, 'adapter.js')).href;
 
 const prov = JSON.parse(readFileSync(join(dir, 'assets/pine-provenance.json'), 'utf8'));
 const pineUriLens = new Set(prov.embeddedTextures.map((t) => ('data:' + t.mime + ';base64,').length + 4 * Math.ceil(t.bytes / 3)));
+// The Sitka display forms (part of the common bucket) use the pine's own bark normal map, byte for byte.
+const formsProv = JSON.parse(readFileSync(join(dir, 'assets/sitka-forms-provenance.json'), 'utf8'));
+const uriLen = (t) => ('data:' + t.mime + ';base64,').length + 4 * Math.ceil(t.bytes / 3);
+const [formsBark, formsBarkNormal] = formsProv.embeddedTextures;
 const packUriLens = new Set(['deadwood-provenance.json', 'regen-provenance.json']
   .flatMap((f) => JSON.parse(readFileSync(join(dir, 'assets', f), 'utf8')).embeddedTextures.map((t) => t.base64Bytes)));
 // Path / road textures: data: URI lengths derived from paths-road-provenance.json exactly as for pine.
@@ -46,6 +50,8 @@ if (!requestedCase) {
   assert.equal(pathsProv.embeddedTextures.length, 6, 'paths-road provenance lists six textures');
   assert.equal(pathsUriLens.size, 6, 'paths-road texture URI lengths are distinct');
   assert.ok([...pathsUriLens].every((n) => !pineUriLens.has(n)), 'paths-road and pine texture URI lengths do not collide');
+  assert.deepEqual(formsProv.embeddedTextures.filter((t) => pineUriLens.has(uriLen(t))), [formsBarkNormal], 'the bark normal map is the only image the Sitka forms share with the pine');
+  assert.ok(formsBark.key === 'sitkaforms-bark' && formsBarkNormal.sha256 === prov.embeddedTextures.find((t) => t.key === 'scots-pine-bark-normal').sha256, 'and it is the same file');
   // The classifier checks pine, then paths, then packs: no workshop pack texture may share a length with either earlier group.
   assert.ok([...packUriLens].every((n) => !pathsUriLens.has(n) && !pineUriLens.has(n)), 'workshop pack texture URI lengths collide with neither paths-road nor pine');
 
@@ -133,9 +139,13 @@ async function mountCase(mode) {
   let recovered = false;
   const fails = (src, group) => !recovered && ((mode === 'jpeg-fail' && group === 'pine' && src.startsWith('data:image/jpeg')) || (mode === 'v2-fail' && group === 'core') ||
     (mode === 'paths-fail' && group === 'paths'));
+  let before = 0;
   globalThis.Image = class {
     set src(s) {
-      const group = pineUriLens.has(s.length) ? 'pine' : pathsUriLens.has(s.length) ? 'paths' : packUriLens.has(s.length) ? 'packs' : 'core';
+      // A pack asks for its images in one go, so the shared bark normal map belongs to the pack whose bark came just before it.
+      const forms = s.length === uriLen(formsBarkNormal) && before === uriLen(formsBark);
+      before = s.length;
+      const group = pineUriLens.has(s.length) && !forms ? 'pine' : pathsUriLens.has(s.length) ? 'paths' : packUriLens.has(s.length) ? 'packs' : 'core';
       if (group === 'core') parked.coreLens.push(s.length);
       parked[group].push(() => (fails(s, group) ? this.onerror && this.onerror(new Error('mock')) : this.onload && this.onload()));
     }
@@ -176,7 +186,11 @@ async function mountCase(mode) {
       pineAssetBatches: q.assets.treeLayer && q.assets.treeLayer.bySpecies && q.assets.treeLayer.bySpecies[PINE()] ? q.assets.treeLayer.bySpecies[PINE()].drawnBatches : 0,
     };
   };
-  const release = async (group) => { for (const f of parked[group].splice(0)) f(); await flush(); await flush(); };
+  // The first build pauses twice before it draws: wait past that, so that a draw which should not happen is seen too.
+  const release = async (group) => {
+    for (const f of parked[group].splice(0)) f();
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  };
   const covered = () => renderCalls === 0 && !d().counts && !d().assets && !globalThis.__pineDrawnScene;
   const retry = async group => {
     recovered = true;
@@ -203,14 +217,17 @@ async function order(mode, groups) {
   const treesProv = JSON.parse(readFileSync(join(dir, 'assets/trees-provenance.json'), 'utf8'));
   const treesUriLens = new Set(treesProv.embeddedTextures.filter(t => t.embedded).map(t => ('data:' + t.mime + ';base64,').length + 4 * Math.ceil(t.bytes / 3)));
   const trees = c.parked.coreLens.filter(n => treesUriLens.has(n)).length;
-  // The common bucket now also holds the two hawthorn and three bank images.
-  ok(c.parked.core.length === 29 + 5 && trees === 12 && c.parked.pine.length === 6 && c.parked.paths.length === 6 &&
+  // The common bucket holds the 17 CORE images, 8 of oak and beech, the 4 of the Sitka display forms, two hawthorn and three bank
+  // images. The Sitka stand-in (Pass 7) is not asked for while its display forms are on their way.
+  ok(c.parked.core.length === 29 + 5 && trees === 8 && c.requests.includes('sitkaforms') && !c.requests.includes('sitka-spruce') &&
+    c.parked.pine.length === 6 && c.parked.paths.length === 6 &&
     c.parked.packs.length === 0 && c.covered(), mode + ': all required images parked, no unused pack or partial draw');
   for (const group of groups.slice(0, -1)) {
     await c.release(group);
     ok(c.covered(), mode + ': no scene or fallback draw after ' + group);
   }
   await c.release(groups.at(-1));
+  await firstDraw(() => renderCalls);
   ok(renderCalls === 1 && complete(c), mode + ': one complete draw with textured ground, road, path and supplied trees');
   c.a.destroy();
 }

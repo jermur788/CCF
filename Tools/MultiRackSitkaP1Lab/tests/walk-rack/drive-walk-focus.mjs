@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { withFreshServer, chromiumLaunchArgs, defaultChromiumExecutable } from '../shared/chromium-boot.mjs';
-import { beginFromBriefing, checkMarksAndContinue, passMapWelcome, throughIntroduction } from '../shared/opening-flow.mjs';
+import { beginFromBriefing, throughIntroduction } from '../shared/opening-flow.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
@@ -28,7 +28,7 @@ async function play({ url, baseUrl }, width, height) {
     assert.equal(response.status, 200, path + ' ' + data.error?.code);
     return data;
   }
-  const welcome = page.locator('#tutorial-map-welcome-start');
+  const step = id => page.locator('#learn-step [data-tutorial-step-id="' + id + '"]').waitFor();
   let passed = 0;
   const missed = [];
   async function focusIs(expected, label) {
@@ -65,16 +65,24 @@ async function play({ url, baseUrl }, width, height) {
     await beginFromBriefing(page);
     await walkAndReturn();
     await focusIs('map-heading', 'Scenario 1 opening walk');
-    await welcome.waitFor();
+    await step('crop'); // the walk was the first card's visit, so the lesson is under way
     await clickWalk();
-    await focusIs('walk-rack', 'walk started from the button while the map welcome is up');
-    await welcome.waitFor();
-    await reloadDuringWalk();
-    await focusIs('map-heading', 'opening walk found after a reload, map welcome due');
-    await passMapWelcome(page);
+    await focusIs('walk-rack', 'walk on the second card');
+
+    // Restart: a reload in the middle of the opening walk, which the player then cancels, is still the opening.
+    await page.locator('#menu-open').click();
+    await page.locator('#start-restart').click();
+    await page.locator('#app-confirm-do').click();
+    await beginFromBriefing(page);
+    await page.locator('#walk-dialog').waitFor();
+    while ((await api('walk')).state !== 'opening') await page.waitForTimeout(50);
+    await page.reload();
+    await page.locator('#walk-cancel').click();
+    await focusIs('map-heading', 'opening walk found after a reload');
+    await step('look-around');
     await clickWalk();
-    await focusIs('walk-rack', 'walk on Step 1');
-    await checkMarksAndContinue(page);
+    await focusIs('walk-rack', 'walk started from the button on the first card');
+    await step('crop');
     await clickWalk();
     await focusIs('walk-rack', 'ordinary walk');
     await reloadDuringWalk();

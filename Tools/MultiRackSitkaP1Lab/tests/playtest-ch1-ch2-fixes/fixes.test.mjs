@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { LESSON as chapter1 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
-import { LESSON as chapter2 } from '../../src/Ui/multi/tutorial/lessons/02-next-generation.js';
+import { LESSON as chapter2, STAGE_4 as stage4 } from '../../src/Ui/multi/tutorial/lessons/02-next-generation.js';
+import { LESSONS } from '../../src/Ui/multi/tutorial/curriculum.js';
+import { TOPICS } from '../../src/Ui/multi/encyclopedia/topics.js';
+import { CHECKS } from '../../src/Ui/multi/tutorial/checks.js';
 import { lightWord } from '../../src/Ui/multi/store.js';
 
 const source = (path) => readFileSync(new URL('../../src/Ui/multi/' + path, import.meta.url), 'utf8');
@@ -33,45 +36,58 @@ assert.match(dockRule, /position: fixed/);
 assert.ok(Number(dockRule.match(/z-index: (\d+)/)[1]) > Number(css.match(/\.history-drawer \{[^}]+z-index: (\d+)/)[1]));
 assert.match(css, /#history-drawer:not\(\[hidden\]\) \{\s*left: max\(calc\(var\(--history-tutorial-width\) \+ 1\.5rem\)/);
 assert.match(css, /@media \(max-width: 68rem\) \{[\s\S]*?height: var\(--history-tutorial-height\);[\s\S]*?#history-drawer:not\(\[hidden\]\) \{\s*top: calc\(var\(--history-tutorial-height\) \+ 1\.5rem\)/);
-assert.ok(chapter1.steps.some((step) => step.id === 'growthResponse'));
+// 0fa08e261: History is compared at the start of a stage, not on a last Stage 1 card. Stage 4 opens the drawer beside its card.
+assert.equal(chapter1.steps.at(-1).id, 'advance1');
+assert.deepEqual(LESSONS.flatMap((lesson) => lesson.steps.filter((step) => step.spotlight === 'history').map((step) => lesson.lessonId + '/' + step.id)),
+  [stage4.lessonId + '/cycle-rhythm', stage4.lessonId + '/final-history']);
 
-assert.equal(chapter1.steps.find((step) => step.id === 'habitat').spotlight, 'overlays');
+// The first Habitat Tree card names R1-122 and points at its Find button; Rack 2's card, with no example, lights Overlays.
+assert.equal(chapter1.steps.find((step) => step.id === 'habitat').exampleTree.button, 'Find R1-122');
+assert.equal(chapter1.steps.find((step) => step.id === 'rack2-habitat').spotlight, 'overlays');
 assert.match(runner, /const PAGE_CUE_OVERRIDES = \['overlays'/);
 assert.match(runner, /if \(show && hasGuidedControl\(step\)\) paintGuidedControl\(step\)/);
 assert.match(css, /body:has\(\[data-next-action\]\) \.tutorial-spotlight:not\(\[data-next-action\]\) \{ outline: none/);
-assert.match(main, /habitat: \(\) => action\(byId\(byId\('overlays-panel'\)\.hidden \? 'overlays-toggle'\s*:\s*state\.candidateFilter\.crop \? 'cand-crop-toggle' : 'cand-habitat-toggle'\)\)/);
+assert.match(main, /habitat: \(\) => inspectedLivingTree\(\) \? viaPane\('tree', byId\('habitat-button'\)\) : action\(byId\('tutorial-find-example'\)\),/);
+assert.match(runner, /if \(spot === 'overlays' && !state\.candidateFilter\?\.\[filter\][\s\S]{0,80}byId\('overlays-panel'\)\.hidden \? 'overlays-toggle' : 'cand-' \+ filter \+ '-toggle'/);
 assert.match(main, /if \(popupId === 'overlays-panel'\) refreshNextAction\(\);/);
 assert.match(main, /'inspect-gap': inspectGapControl/);
 assert.match(main, /function inspectGapControl\(\) \{\s*if \(state\.lens !== 'regeneration'\) return regenerationControl\(\);\s*if \(state\.overlay !== 'light' && state\.overlay !== 'undergrowth'\) return action\(byId\('overlays-toggle'\)\);\s*return action\(byId\('mode-cell'\)\);/);
 assert.match(main, /function regenerationControl\(\) \{\s*return action\(document\.querySelector\('\[data-lens-btn="regeneration"\]'\)\)/);
 
-// S1-50YR: Stage 3 (formerly Chapter 2) states the engine's own light figures (Phase2Models.cs growth tables, Phase2Rules.cs
-// promotion, store.js lightWord) instead of the earlier invented 0.20–0.40 / 0.40–0.60 planting ranges, and teaches finding
-// dappled pockets for beech rather than felling a wide gap; turning off Crop Candidates moved to the lens step.
+// Stage 3 of the four-stage course (0fa08e261) compares patches with the Light Guide and says in plain words which species needs
+// more light. The engine's own light figures (Phase2Models.cs growth tables, Phase2Rules.cs promotion) are in the two
+// encyclopedia topics, so they are checked there. No planting range is invented anywhere.
+const topicText = (id) => JSON.stringify(TOPICS.find((topic) => topic.id === id).levels.technical);
+assert.match(topicText('european-beech'), /about 35 % of full growth at 0\.1, 65 % at 0\.2 and full growth from 0\.35 upwards/);
+assert.match(topicText('european-beech'), /full tree on the map at 3\.5 m tall, with no minimum light/);
+assert.match(topicText('sessile-oak'), /about 30 % of full growth at 0\.2, 60 % at 0\.3 and full growth from 0\.5 upwards/);
+assert.match(topicText('sessile-oak'), /with no loss to shade from 0\.2 upwards/);
+assert.match(topicText('sessile-oak'), /3\.5 m tall and its spot has a light index of at least 0\.2/);
+const lessonText = JSON.stringify(chapter2);
+assert.ok(!/0\.20–0\.40|0\.40–0\.60/.test(lessonText + topicText('european-beech') + topicText('sessile-oak')), 'no invented planting ranges');
+assert.doesNotMatch(lessonText, /\b0\.\d/, 'the cards leave the index figures to the Light Guide and the encyclopedia');
 const gap = chapter2.steps.find((step) => step.id === 'inspect-gap');
-assert.match(gap.note, /Light Index from 0 \(deep shade\) to 1 \(open ground\).*under 0\.10 Very shaded, 0\.10–0\.35 Low, 0\.35–0\.65 Moderate and 0\.65 or more Bright/);
-assert.match(gap.note, /European beech reaches its full growth rate from an index of about 0\.35.*two-thirds of it at 0\.2.*a third at 0\.1/);
-assert.match(gap.note, /Sessile oak needs about 0\.5 for full growth.*about 30% at 0\.2.*losing trees to shade below 0\.2.*full tree where the index is at least 0\.2/);
-assert.ok(!/0\.20–0\.40|0\.40–0\.60/.test(gap.note), 'no invented planting ranges');
-assert.match(gap.how, /Light Guide overlay.*Inspect Cell/);
-const lensStep = chapter2.steps.find((step) => step.id === 'regen-lens');
-assert.ok(/switch off Show Crop Candidates/.test(lensStep.how) && /candidate rings make the ground harder to read/.test(lensStep.note),
-  'the lens step turns Crop Candidates off so ground light reads clearly');
+assert.equal(gap.how, 'Choose Regeneration (Shift+2). In Overlays, choose Light Guide. Use Inspect Cell to read the light, seedlings, bramble and bracken.');
 const planting = chapter2.steps.find((step) => step.id === 'choose-planting');
-assert.match(planting.note, /pick European beech and tick Add 8-year shelter.*first 8 years/);
-assert.match(planting.note, /you can choose Sessile oak instead—the game never stops you/);
-assert.match(planting.note, /exposed to wind \(storms are switched off in this scenario, but windthrow is a real risk, and later scenarios test it\)/);
-assert.match(planting.note, /bramble and bracken grow thick/);
-assert.deepEqual(planting.check, { all: [{ id: 'woodlandIsStarter' }, { id: 'broadleafPlantQueued' }] }, 'either broadleaf completes the planting step: oak is never locked out');
+assert.match(planting.how, /Select Sessile oak or European beech, tick Add 8-year shelter/, 'oak is never locked out');
+assert.equal(planting.why, 'In this model oak needs a brighter place. Beech tolerates more shade. A shelter helps protect a young tree from browsing.');
+assert.deepEqual(planting.check, { all: [{ id: 'woodlandIsStarter' }, { id: 'shelteredPlantQueued' }] }, 'the check names no species');
+for (const speciesId of ['sessile-oak', 'beech']) {
+  const at = { areaId: 'MA-A', xm: 1, zm: 2 };
+  assert.equal(CHECKS.shelteredPlantQueued({ ecology: { pendingPlanting: [{ kind: 'Plant', speciesId, ...at }, { kind: 'Shelter', ...at }] } }), true,
+    speciesId + ' completes the planting step');
+}
 assert.deepEqual([.099, .10, .349, .35, .649, .65, 1].map(lightWord),
   ['Very shaded', 'Low', 'Low', 'Moderate', 'Moderate', 'Bright', 'Bright']);
 assert.match(interactive, /Simulated light \(Light Index 0\.0–1\.0\) · < 0\.10 Very shaded · 0\.10–< 0\.35 Low · 0\.35–< 0\.65 Moderate · ≥ 0\.65 Bright/);
 
 const young = chapter2.steps.find((step) => step.id === 'inspect-young-trees');
-assert.ok(young.note.includes('Advancing time allowed your saplings to take root, but a review cycle belongs to the whole woodland. In practice, this is when a forester checks whether overstorey Crop Trees have closed their crowns and need another light release to keep both their timber growing and light feeding the young broadleaves below.'));
-assert.match(young.how, /Select Tree.*click the sapling.*click one of your original Crop Trees on the map and look at its crown/);
+assert.equal(young.how, 'In Regeneration, select a sapling or open More, then Tree list and Planted saplings. Check height, shelter and browsing. Inspect the patch again.');
+assert.equal(young.why, 'A young tree can grow, struggle or die. All three outcomes tell you something about the place you chose.');
+// The review belongs to the whole woodland: the stage hands on to the course's own overstorey review.
+assert.equal(chapter2.completion.note, 'Step back and consider the woodland as a whole.');
+assert.match(stage4.steps.find((step) => step.id === 'structure').how, /Compare young growth in Regeneration with the crowns across both racks\./);
 assert.doesNotMatch(young.how, /Trees lens/, 'Unified Woodland View: no Trees lens prompt');
-assert.deepEqual(young.showMe, { lens: 'regeneration', focusId: 'mode-tree' });
 
 const radius = Number(adapter.match(/const SAPLING_PICK_RADIUS_PX = (\d+);/)[1]);
 assert.ok(radius >= 12 && radius <= 16);

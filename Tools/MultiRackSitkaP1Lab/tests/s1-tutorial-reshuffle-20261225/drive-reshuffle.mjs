@@ -466,7 +466,9 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await page.waitForFunction(() => diag().management.candidates.habitat.length > 0);
     await select('R1-122');
     // Close up from straight above, so a dash and its gap are several pixels long.
+    // Overhead and the zoom keep the middle of the view where it is, so the card's own button brings the tree there first.
     await click('#view25d-overhead');
+    await click('#tutorial-find-example');
     for (let i = 0; i < 4; i++) await click('#zoom-in');
     await page.waitForTimeout(900);
     await page.evaluate(() => { window.act = 'before'; });
