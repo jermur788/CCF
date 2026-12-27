@@ -114,6 +114,36 @@ public sealed class RackStandTests
             }
         }
 
+        public void CheckRefocus(bool inspect)
+        {
+            var eye = Camera.main.transform;
+            eye.position = new Vector3(4, 2, 7);
+            eye.rotation = Quaternion.LookRotation(Vector3.back);
+            Stand.CycleLens(display);
+            Click("A");
+            Stand.UpdateHud(screen, true, display);
+            Assert.That(Ringed(), Is.EquivalentTo(AllOfA));
+            eye.rotation = Quaternion.LookRotation(Vector3.forward);
+            Stand.UpdateHud(screen, true, display);
+            Assert.That(Ringed(), Is.EquivalentTo(AllOfA), "circling keeps the comparison");
+            void Select(string id)
+            {
+                if (inspect) Stand.InspectAimed(id);
+                else Assert.That(Stand.ClickedCrop(id), Is.False);
+                Stand.UpdateHud(screen, true, display);
+            }
+            Select("a1");
+            Assert.That(Ringed(), Is.EquivalentTo(AllOfA), "a ranked rival belongs to the group");
+            eye.rotation = Quaternion.LookRotation(Vector3.back);
+            Select("b1");
+            Stand.UpdateHud(screen, true, display);
+            Assert.That(Ringed(), Is.Empty, "the old crop is still in the facing cone");
+            Assert.That(screen.State.Competitors, Is.Null);
+            Click("A");
+            Stand.UpdateHud(screen, true, display);
+            Assert.That(Ringed(), Is.EquivalentTo(AllOfA), "explicitly selecting the crop restores it");
+        }
+
         public string Status(string id) => screen.State.Competitors.Rows.Single(r => r.Id == id).Status;
 
         // The trees with a line of a competitor's colour, for their rank, along the edge of their crown.
@@ -190,6 +220,15 @@ public sealed class RackStandTests
             yield return rack.Current;
         }
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void InspectOrEmptyHandedClickChangesFocusOnlyOutsideTheGroup(bool inspect) =>
+        Run(Woodland("A"), walk =>
+        {
+            walk.CheckRefocus(inspect);
+            return Task.CompletedTask;
+        });
 
     // The bug: B's competitors stayed without rings until the player closed A's list.
     [Test]

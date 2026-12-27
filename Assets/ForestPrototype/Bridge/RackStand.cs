@@ -773,7 +773,11 @@ internal sealed class RackStand
     internal bool ClickedCrop(string id)
     {
         var tree = byId[id];
-        if (!RackCompetitors.Inspects(tree.mark, session.Intended(id, tree.mark), tree.buffer)) return false;
+        if (!RackCompetitors.Inspects(tree.mark, session.Intended(id, tree.mark), tree.buffer))
+        {
+            if (spray == null) FocusTrunk(id);
+            return false;
+        }
         // The list lies where the Tree Inspector does.
         inspection = null;
         EndPreview();
@@ -922,7 +926,25 @@ internal sealed class RackStand
         return report;
     }
 
-    internal void InspectAimed(string id) => Look(inspection?.id == id ? null : id);
+    // Only deliberate input changes the comparison. The Inspector can also
+    // follow the can automatically as the walker looks from rival to rival.
+    void FocusTrunk(string id)
+    {
+        if (byId[id].mark == "CropTree" && !byId[id].buffer)
+        {
+            selected = id;
+            return;
+        }
+        bool RivalOf(string crop) => session.Rivals.TryGetValue(crop, out var group) && group.Contains(id);
+        if (focus.Crop != null && !RivalOf(focus.Crop)) focus.Dismiss();
+        if (release.Listed != null && !RivalOf(release.Listed)) release.CloseList();
+    }
+
+    internal void InspectAimed(string id)
+    {
+        if (id != null && inspection?.id != id) FocusTrunk(id);
+        Look(inspection?.id == id ? null : id);
+    }
 
     internal void Look(string id)
     {

@@ -5,13 +5,23 @@ using UnityEngine;
 internal sealed class RackLensFocus
 {
     internal const float Reach = 5, Release = 5.6f;
-    string held, best, gap;
+    string held, best, gap, dismissed;
+    bool stillFacingDismissed;
     bool enabled, stillNear;
     float bestScore, gapScore;
     Vector2 here, forward;
 
     public string Crop { get; private set; }
     public string Candidate { get; private set; }
+
+    // Dismissing a group also suppresses its facing preview until the walker
+    // turns away or aims directly at the painted trunk again.
+    public void Dismiss()
+    {
+        dismissed = Crop;
+        held = null;
+    }
+
     public void Begin(bool on, Vector2 position, Vector2 heading)
     {
         enabled = on;
@@ -20,7 +30,8 @@ internal sealed class RackLensFocus
         best = gap = null;
         stillNear = false;
         bestScore = gapScore = float.MaxValue;
-        if (!on) held = null;
+        stillFacingDismissed = false;
+        if (!on) held = dismissed = null;
     }
 
     public void Consider(string id, Vector2 at, bool marked, bool aimed)
@@ -32,6 +43,7 @@ internal sealed class RackLensFocus
         if (metres > Reach) return;
         if (marked && aimed)
         {
+            dismissed = null;
             held = id;
             stillNear = true;
             return;
@@ -39,6 +51,11 @@ internal sealed class RackLensFocus
         float facing = Vector2.Dot(forward, delta.normalized);
         // Keep amber quieter and closer to the line of sight than a marked crown.
         if (facing < (marked ? .77f : .91f)) return;
+        if (marked && id == dismissed)
+        {
+            stillFacingDismissed = true;
+            return;
+        }
         float score = metres + (1 - facing) * 12;
         if (marked && score < bestScore) (best, bestScore) = (id, score);
         if (!marked && score < gapScore) (gap, gapScore) = (id, score);
@@ -46,6 +63,7 @@ internal sealed class RackLensFocus
 
     public void End()
     {
+        if (!stillFacingDismissed) dismissed = null;
         if (!stillNear) held = null;
         Crop = held ?? best;
         Candidate = Crop == null ? gap : null;
