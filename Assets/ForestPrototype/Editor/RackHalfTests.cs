@@ -92,12 +92,12 @@ public sealed class RackHalfTests
         foreach (var id in new[] { "SR1", "X1" })
         {
             rack.Mark(id, "PendingFell");
-            Assert.That(rack.Report().WithOneOrTwo, Is.One);
+            Assert.That(rack.Report().WithOneOrTwo, Is.EqualTo(1));
         }
         rack.Mark("X2", "PendingFell");
         Assert.That(rack.Report().WithOneOrTwo, Is.Zero);
         rack.Trees["X1"] = (15, "PendingFell", false);
-        Assert.That(rack.Report().WithOneOrTwo, Is.One);
+        Assert.That(rack.Report().WithOneOrTwo, Is.EqualTo(1));
     }
 
     [Test]
