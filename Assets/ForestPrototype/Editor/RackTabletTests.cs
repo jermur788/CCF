@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
@@ -107,6 +108,8 @@ public sealed class RackTabletTests
     [TestCase(421, 381)]
     [TestCase(500, 274)]
     [TestCase(500, 311)]
+    [TestCase(500, 234)]
+    [TestCase(500, 273)]
     public void AtTheWholeMapZoomEveryRackAndItsMarksClearThePills(float width, float height)
     {
         const float PillBottom = 39;
@@ -122,6 +125,117 @@ public sealed class RackTabletTests
             Assert.That(north.y - reach, Is.GreaterThanOrEqualTo(PillBottom), $"{bounds} at {width}x{height}");
             Assert.That(south.y, Is.LessThanOrEqualTo(height), $"{bounds} at {width}x{height}");
             Assert.That(north.x >= 0 && south.x <= width, Is.True, $"{bounds} at {width}x{height}");
+        }
+    }
+
+    // Rack 2's Trees 92 and 95 in the mixed walk: two Crop Trees, each one of the other's competitors. One frame of
+    // the tablet, in its own order: the pointer names a tree using the badges placed last frame, the map works out
+    // which Crop Tree it ranks, then places that tree's badges. With the pointer held still nothing may change.
+    sealed class TwoCropTrees
+    {
+        public readonly MapPointer Pointer = new();
+        public string Focus;
+        public string[] Ids;
+        public Rect?[] Boxes = new Rect?[5];
+        readonly Dictionary<string, Vector2> at = new()
+        {
+            ["A"] = new(20, 20), ["B"] = new(21.6f, 20.4f), ["c"] = new(18.6f, 21.2f), ["d"] = new(20.8f, 18.4f),
+            ["e"] = new(18.8f, 18.6f), ["f"] = new(21.2f, 22), ["g"] = new(23.2f, 19.2f), ["h"] = new(22.8f, 21.8f),
+        };
+        readonly Dictionary<string, string[]> ranks = new()
+        {
+            ["A"] = new[] { "c", "d", "B", "e", "f" },
+            ["B"] = new[] { "g", "A", "h", "d", "f" },
+        };
+        readonly RackTabletView view = new RackTabletView(4, new Vector2(20.5f, 20)).Clamped(Racks);
+        Rect Area => RackTablet.UnderPills(Plot);
+
+        public TwoCropTrees() => Place();
+
+        public Vector2 Trunk(string id) => view.Project(at[id], Area, Racks);
+
+        public void Frame(Vector2 point, bool click = false)
+        {
+            float scale = view.Scale(Area, Racks);
+            string under = RackTablet.Pick(point, Boxes, Ids, at.Select(t => (t.Key, Trunk(t.Key), Mathf.Max(14, 1.5f * scale))));
+            if (click) Pointer.Click(under, point);
+            else Pointer.Point(under, point);
+            Place();
+        }
+
+        void Place()
+        {
+            // The walk has no list open, so without a pick the map ranks the Crop Tree nearest the player, A.
+            Focus = Pointer.Focus(ranks.ContainsKey, () => "A");
+            Ids = ranks[Focus];
+            float scale = view.Scale(Area, Racks);
+            var trunks = System.Array.ConvertAll(Ids, id => (Vector2?)Trunk(id));
+            var sizes = System.Array.ConvertAll(Ids, _ => new Vector2(58, RackTablet.TagHeight(scale)));
+            var discs = new List<(Vector2, float)> { (view.Project(new Vector2(20.5f, 17), Area, Racks), RackTablet.ArrowRadius(scale)),
+                (Trunk("A"), RackTablet.BadgeRadius(scale)), (Trunk("B"), RackTablet.BadgeRadius(scale)) };
+            var pills = new List<Rect> { new(9, 9, 220, 30), new(Plot.width - 60, 9, 51, 30) };
+            Boxes = new Rect?[5];
+            RackTablet.PlaceTags(Plot, trunks, sizes, discs, pills, Boxes);
+        }
+
+        public string Picture() => Focus + ":" + string.Join(",", Ids) + ":" + string.Join(";", System.Array.ConvertAll(Boxes, b => b?.ToString() ?? "-"));
+    }
+
+    [Test]
+    public void AStillPointerOnACropTreesBadgeGivesAStillMap()
+    {
+        var map = new TwoCropTrees();
+        Assert.That(map.Focus, Is.EqualTo("A"));
+        // Badge 3 of Crop Tree A belongs to B, itself a Crop Tree.
+        var onBadge = map.Boxes[2].Value.center;
+        string first = map.Picture();
+        for (int frame = 0; frame < 30; frame++)
+        {
+            map.Frame(onBadge);
+            Assert.That(map.Pointer.Hovered, Is.EqualTo("B"), $"frame {frame}: the badge names its own tree");
+            Assert.That(map.Focus, Is.EqualTo("A"), $"frame {frame}: pointing does not re-rank the map");
+            Assert.That(map.Picture(), Is.EqualTo(first), $"frame {frame}: the badges stay put");
+        }
+
+        // A click picks B, which now ranks its own competitors; another of the new badges may lie under the pointer.
+        map.Frame(onBadge, click: true);
+        Assert.That(map.Pointer.Picked, Is.EqualTo("B"));
+        string picked = map.Picture();
+        Assert.That(map.Focus, Is.EqualTo("B"));
+        for (int frame = 0; frame < 30; frame++)
+        {
+            map.Frame(onBadge);
+            Assert.That(map.Focus, Is.EqualTo("B"), $"frame {frame} after the click: the pick keeps the map");
+            Assert.That(map.Pointer.Hovered, Is.Null, $"frame {frame} after the click: the card keeps the tree just picked");
+            Assert.That(map.Picture(), Is.EqualTo(picked), $"frame {frame} after the click: the badges stay put");
+        }
+
+        // Moved on, the pointer names what is under it again, and still never re-ranks the map.
+        foreach (var crop in new[] { "A", "B" })
+        {
+            var trunk = map.Trunk(crop);
+            for (int frame = 0; frame < 30; frame++)
+            {
+                map.Frame(trunk);
+                Assert.That(map.Pointer.Hovered, Is.EqualTo(crop), $"frame {frame} on Crop Tree {crop}'s trunk");
+                Assert.That(map.Picture(), Is.EqualTo(picked), $"frame {frame} on Crop Tree {crop}'s trunk: still B's badges");
+            }
+        }
+    }
+
+    [Test]
+    public void AStillPointerOnACropTreesOwnTrunkGivesAStillMap()
+    {
+        foreach (var crop in new[] { "A", "B" })
+        {
+            var map = new TwoCropTrees();
+            string first = map.Picture();
+            for (int frame = 0; frame < 30; frame++)
+            {
+                map.Frame(map.Trunk(crop));
+                Assert.That(map.Pointer.Hovered, Is.EqualTo(crop), $"frame {frame} on {crop}");
+                Assert.That(map.Picture(), Is.EqualTo(first), $"frame {frame} on {crop}: the map keeps ranking A");
+            }
         }
     }
 

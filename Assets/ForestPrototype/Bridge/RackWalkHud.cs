@@ -536,22 +536,18 @@ internal sealed class RackWalkHud : IRackHudView
             }
             Text(chip, RackInspection.Status(tree.Mark), "inspection-chip-text");
             var stats = Box(page, "field-row", "inspection-stats");
-            Stat(stats, "Diameter", tree.Dbh);
-            Stat(stats, "Height", tree.Height);
-            Stat(stats, "Crown radius", tree.Radius);
+            Stat(stats, "DIAMETER", tree.Dbh);
+            Stat(stats, "HEIGHT", tree.Height);
+            Stat(stats, "CROWN RADIUS", tree.Radius);
             var form = Box(page, "field-row", "inspection-form");
             if (tree.Assessed)
             {
                 Text(form, "Stem form", "inspection-form-text");
                 Text(form, tree.Stem, "inspection-form-strong");
-                Text(form, "·", "inspection-form-text");
-                Text(form, "Crown", "inspection-form-text");
+                // Each separator starts the words after it, so a wrap never leaves a lone dot at a line end.
+                Text(form, "· Crown", "inspection-form-text");
                 Text(form, tree.Crown, "inspection-form-strong");
-                if (tree.Defect != "Form not assessed")
-                {
-                    Text(form, "·", "inspection-form-text");
-                    Text(form, tree.Defect, "inspection-form-text");
-                }
+                if (tree.Defect != "Form not assessed") Text(form, "· " + tree.Defect, "inspection-form-text");
             }
             else Text(form, tree.Defect, "inspection-form-text");
             if (tree.Competitors != null) InspectionRows(page, tree);
@@ -605,14 +601,16 @@ internal sealed class RackWalkHud : IRackHudView
         var columns = Box(head, "field-row", "inspection-columns");
         Text(columns, "Diameter", "inspection-kicker", "inspection-column");
         Text(columns, "Distance", "inspection-kicker", "inspection-column");
-        var used = new System.Collections.Generic.HashSet<StemIcon>();
+        var stems = new System.Collections.Generic.HashSet<StemIcon>();
+        var heights = new System.Collections.Generic.HashSet<HeightIcon>();
         foreach (var row in list.Rows)
         {
             var line = Box(section, "field-row", "inspection-row");
             var tag = new RackFieldTag();
             var value = tree.Tags.TryGetValue(row.Id, out var known) ? known : new FieldTag(row.Rank, StemIcon.Unrecorded, HeightIcon.None);
             tag.Set(value, InspectorTag);
-            used.Add(value.Stem);
+            stems.Add(value.Stem);
+            heights.Add(value.Height);
             var cell = Box(line, "inspection-rank");
             cell.Add(tag);
             Text(line, row.Name, "inspection-tree");
@@ -621,6 +619,6 @@ internal sealed class RackWalkHud : IRackHudView
             Text(line, measure.Distance, "inspection-number", "inspection-distance");
         }
         string drawn = null;
-        TabletCard.Symbols(Box(section, "inspection-symbols"), used, ref drawn);
+        TabletCard.Symbols(Box(section, "inspection-symbols"), stems, heights, ref drawn);
     }
 }

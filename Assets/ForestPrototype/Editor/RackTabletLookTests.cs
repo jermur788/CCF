@@ -61,9 +61,14 @@ public sealed class RackTabletLookTests
     {
         var into = new VisualElement();
         string drawn = null;
-        TabletCard.Symbols(into, new[] { StemIcon.Cavity, StemIcon.Straight, StemIcon.Unrecorded }, ref drawn);
+        TabletCard.Symbols(into, new[] { StemIcon.Cavity, StemIcon.Straight, StemIcon.Unrecorded },
+            new[] { HeightIcon.Shorter, HeightIcon.None, HeightIcon.Taller }, ref drawn);
+        // Each icon in use once, in the key's fixed order, and no icon that is not in use.
         Assert.That(into.Query<Label>().ToList().Select(l => l.text),
-            Is.EqualTo(new[] { "Straight", "Sweep", "Cavity", "Not recorded", "Taller", "Level", "Shorter" }));
+            Is.EqualTo(new[] { "Straight", "Cavity", "Not recorded", "Taller", "Shorter" }));
+        Assert.That(into.Query(className: "symbol-icon").ToList(), Has.Count.EqualTo(5), "an icon beside every name");
+        TabletCard.Symbols(into, new[] { StemIcon.Sweep }, new[] { HeightIcon.Level }, ref drawn);
+        Assert.That(into.Query<Label>().ToList().Select(l => l.text), Is.EqualTo(new[] { "Sweep", "Level" }), "redrawn for a new list");
         foreach (StemIcon stem in System.Enum.GetValues(typeof(StemIcon)))
             Assert.That(RackMapInk.Name(stem), Is.Not.Empty);
     }

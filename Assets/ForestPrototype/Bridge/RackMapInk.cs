@@ -81,10 +81,6 @@ internal static class RackMapInk
         HeightIcon.Taller => "Taller", HeightIcon.Level => "Level", HeightIcon.Shorter => "Shorter", _ => ""
     };
 
-    // The icons the symbol key always names, as the 2D key does, then any other that is in use.
-    internal static readonly StemIcon[] UsualStems = { StemIcon.Straight, StemIcon.Sweep };
-    internal static readonly HeightIcon[] Heights = { HeightIcon.Taller, HeightIcon.Level, HeightIcon.Shorter };
-
     // ---- Crown pictures ------------------------------------------------------------------------------------
     static readonly HashSet<string> Pictured = new() { "sitka-spruce", "sessile-oak", "beech", "scots-pine", "downy-birch", "common-alder" };
     static readonly Dictionary<string, Texture2D> pictures = new();
