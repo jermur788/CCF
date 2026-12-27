@@ -96,12 +96,26 @@ test('stale, future or different-session receipts cannot advance B–D', () => {
   assert.equal(passes(carry, view({ sessionId: 'elsewhere', events: [execution(8, B, ['rival1'])] }), base), false);
 });
 
-test('legacy executed progress reaches Year 4 while a legacy draft still needs Rack 1 marks', () => {
+// The four-stage course (2026-12-27) resumes an unexecuted legacy draft on the shared Work Plan step. That step reads felling
+// in both racks from the engine, so nothing the old draft recorded can finish the first thinning.
+test('legacy executed progress reaches Year 4 while a legacy draft still needs felling in both racks', () => {
   const before = LESSON.steps.slice(0, LESSON.steps.findIndex((step) => step.id === 'walk-mark')).map((step) => step.id);
   const draft = { completed: false, activeStepId: 'execute1', completedStepIds: [...before, 'inspect', 'wave1', 'thin20'] };
   const executed = { ...draft, activeStepId: 'advance1', completedStepIds: [...draft.completedStepIds, 'execute1'] };
-  migrateLessonEntry(LESSON, draft);
-  assert.equal(draft.completedStepIds.includes('walk-mark'), false);
+  assert.equal(migrateLessonEntry(LESSON, draft), true);
+  assert.equal(draft.activeStepId, 'thinning-execute');
+  assert.equal(draft.completed, false);
+  for (const id of ['thinning-execute', 'rack2-walk', 'advance1']) assert.equal(draft.completedStepIds.includes(id), false, id + ' is still open');
+  const { check: { all } } = LESSON.steps.find((step) => step.id === 'thinning-execute');
+  assert.deepEqual(all.map((part) => part.id), ['woodlandIsStarter', 'firstThinningDone']);
+  const thinned = (events, over = {}) => passes(all[1], view({ events, ...over }), baseline());
+  const both = [execution(8, A, ['rival1']), execution(8, B, ['rival2'])];
+  assert.equal(thinned([], { pending: [order('rival1'), order('rival2', B)] }), false, 'a draft is not felling');
+  assert.equal(thinned([], { approved: { orders: [order('rival1'), order('rival2', B)] } }), false, 'an approved plan is not felling');
+  assert.equal(thinned([both[0]]), false, 'Rack 1 alone');
+  assert.equal(thinned([both[1]]), false, 'Rack 2 alone still needs Rack 1');
+  assert.equal(thinned(both, { pending: [order('rival3')] }), false, 'work is still waiting in the plan');
+  assert.equal(thinned(both), true);
   assert.equal(migrateLessonEntry(LESSON, executed), true);
   assert.equal(executed.activeStepId, 'advance1');
   assert.ok(['walk-mark', 'rack2-thinning'].every((id) => executed.completedStepIds.includes(id)));

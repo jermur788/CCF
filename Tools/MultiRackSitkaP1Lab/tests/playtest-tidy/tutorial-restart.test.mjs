@@ -59,14 +59,21 @@ function loadStarter() {
   return runner.completePendingReplay(state);
 }
 
-test('starting and restarting a lesson resets both candidate switches with the camera', (t) => {
+// 0fa08e261 (2026-12-27): only a first start of Stage 1 moves the camera. Resuming it, or going on to a later stage of the same
+// woodland, keeps the player's view. Restart and Replay arrive as a new starter woodland and reset it (the next test).
+test('starting and resuming a lesson resets both candidate switches; only a first start of Stage 1 resets the camera', (t) => {
   setup(t, false);
-  for (const kind of ['crop', 'habitat']) {
-    state.candidateFilter = { ...off, [kind]: true };
-    state.tutorialViewReset = false;
-    runner.startLesson(first);
-    assert.deepEqual(state.candidateFilter, off);
-    assert.equal(state.tutorialViewReset, true);
+  for (const [lessonId, viewReset] of [[first, true], [first, false], [ids[1], false], [first, false]]) {
+    state.view.source.ecologicalYear = lessonId === first ? 0 : 4; // Stage 2 opens at Year 4
+    for (const kind of ['crop', 'habitat']) {
+      state.candidateFilter = { ...off, [kind]: true };
+      state.tutorialViewReset = !viewReset;
+      if (viewReset) delete runner.progress.lessons[lessonId]; // each kind meets a real first start
+      runner.startLesson(lessonId);
+      assert.equal(runner.progress.activeLessonId, lessonId);
+      assert.deepEqual(state.candidateFilter, off);
+      assert.equal(state.tutorialViewReset, viewReset, lessonId);
+    }
   }
 });
 
