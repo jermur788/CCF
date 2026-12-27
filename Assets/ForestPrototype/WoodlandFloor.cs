@@ -126,7 +126,11 @@ public sealed class WoodlandFloor : MonoBehaviour
                     StampBase(tree.transform.position, tree.Diameter);
                     if (tree.IsStump) DressStump(tree);
                 }
-            foreach (var stem in stems) StampBase(stem.position, stem.diameter);
+            foreach (var stem in stems)
+            {
+                StampBase(stem.position, stem.diameter);
+                if (Rack != null) StampRootMoss(stem.position, stem.diameter);
+            }
             if (Rack != null)
             {
                 // Reach the nearby grid vertices even between samples, with
@@ -152,6 +156,19 @@ public sealed class WoodlandFloor : MonoBehaviour
             cover[index].b = (byte)Mathf.RoundToInt(255 * tone * known);
             cover[index].a = (byte)Mathf.RoundToInt(255 * known);
         }
+    }
+
+    // Live racks only. Feather the floor's own moss into the bark at the soil line.
+    // Offset a smaller patch to break up the outline. The litter shader lets needles
+    // show through both patches and keeps the pressed extraction racks clear.
+    void StampRootMoss(Vector3 foot, float diameter)
+    {
+        float variation = Mathf.PerlinNoise(foot.x * .73f + 32, foot.z * .73f + 7);
+        float angle = Mathf.PerlinNoise(foot.z + 17, foot.x + 43) * (4 * Mathf.PI);
+        var side = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
+        float reach = .41f + Mathf.Min(.23f, diameter * .006f);
+        Stamp(foot, reach, root: false, strength: .78f + .2f * variation);
+        Stamp(foot + side * (.58f * reach), reach * .79f, root: false, strength: .43f + .35f * variation);
     }
 
     void StampBase(Vector3 position, float diameter) =>
