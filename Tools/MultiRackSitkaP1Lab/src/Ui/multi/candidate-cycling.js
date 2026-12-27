@@ -296,7 +296,7 @@ export function guidedCropCandidates(unmarked, half, halfOf) {
 }
 
 // Filter in the active rack before testing exhaustion. A single remaining Crop
-// candidate is still reachable from a just-marked tree. Habitat keeps its own list.
+// candidate is still reachable from an unmarked tree. Habitat keeps its own list.
 export function rackTabCycle(input) {
   const source = (input && input.source) || { kind: 'none', entries: [] };
   const areaId = input && input.areaId;

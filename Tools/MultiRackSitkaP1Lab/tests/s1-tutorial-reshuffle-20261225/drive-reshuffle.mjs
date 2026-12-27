@@ -681,7 +681,10 @@ await withFreshServer(async ({ url, baseUrl }) => {
     }
     await time(8, 3);
     await step('gap');
-    if (live) await visit('gap', 0, undefined, 's1-gap', true);
+    if (live) {
+      await visit('gap', variant === 'acts' && width === 1920 ? 1 : 0, undefined, 's1-gap', true);
+      await changeRack(0);
+    }
     const point = await ground();
     if (!live) await next();
     await step('inspect-gap'); await shot('ground'); await next();
@@ -703,6 +706,11 @@ await withFreshServer(async ({ url, baseUrl }) => {
     check(await page.locator('#approve').isHidden() && await page.locator('#execute').isHidden() &&
       !await page.locator('#pending-areas .tree-order').count() && !/pending orders|ready to review/i.test(await page.locator('#plan-heading').innerText()),
       'opening Work Plan at Year 12 shows no stale planting work', await page.locator('#plan-heading').innerText());
+    await click('#side-more'); await click('#side-more-menu [data-pane-button="trees"]');
+    const juvenile = await page.evaluate(() => store.state.ecology.planted[0].juvenileId);
+    await click('#planted-list [data-pj-select="' + juvenile + '"]');
+    check(await page.locator('#pj-id').innerText() === juvenile && await page.locator('#pj-shelter-state').isVisible(),
+      'Year 12 review opens the original sapling and shelter record');
     await shot('growth'); await next();
     await page.getByRole('button', { name: 'Start Stage 4', exact: true }).click();
     await step('cycle-rhythm'); await click('#history-open');
@@ -713,7 +721,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await step('independent'); await click('#tutorial-no-work');
     await step('cycle-review'); await time(16);
     await step('final-history'); await click('#history-open'); await click('#history-close');
-    await visit('closing', 0, undefined, 's1-closing', true);
+    await visit('closing', variant === 'acts' ? 1 : 0, undefined, 's1-closing', true);
     await step('finish'); await next();
     await page.getByRole('button', { name: 'Continue in free play' }).waitFor();
     await shot('complete');

@@ -26,7 +26,7 @@ export const LESSON = Object.freeze({
     action('advance-regen', { id: 'stageThreeReviewComplete' }, 'Give the young trees a growing period.',
       'Advance to the next four-year review.', 'The response may differ from one patch to another.', { time: true }),
     read('inspect-young-trees', 'What happened to the young trees?',
-      'Select a sapling in Regeneration or open its record. Check height, shelter and browsing. Inspect the patch again.',
+      'In Regeneration, select a sapling or open More, then Tree list and Planted saplings. Check height, shelter and browsing. Inspect the patch again.',
       'A young tree can grow, struggle or die. All three outcomes tell you something about the place you chose.'),
   ],
 });
