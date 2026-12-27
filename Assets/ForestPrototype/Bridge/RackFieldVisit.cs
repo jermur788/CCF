@@ -40,6 +40,7 @@ internal sealed class RackFieldVisit
                 shade = cells.Where(c => c.Light < bright.Light)
                     .OrderBy(c => (c.Centre - bright.Centre).sqrMagnitude).ThenBy(c => c.Light).FirstOrDefault();
         }
+        if (visit == RackVisit.FollowUp && rack != 0) return;
         switch (visit)
         {
             case RackVisit.AfterThinning:
@@ -76,6 +77,12 @@ internal sealed class RackFieldVisit
     public RackGuide Guide(Vector2 here, float lookY, bool tablet, Vector2 heading, bool addedCrop, bool candidate, Rect section,
         bool marking = true, bool inRack = true)
     {
+        if (visit == RackVisit.FollowUp && rack != 0)
+            return new RackGuide(RackStep.FollowUp, "Stage 2 · Check Rack 1",
+                inRack ? "This walk started in Rack 2. Walk west into Rack 1 to look at the crowns." :
+                    "You’re in Rack 1. Look up at the crowns. You can’t mark trees here on this walk.",
+                null, null, false, default,
+                "To mark in Rack 1, press Esc, choose Return to Map, select Rack 1 and walk again.");
         usedTablet |= tablet;
         // Walking past the stump or opening a list is not a crown check.
         if (inRack && !tablet && visit is (RackVisit.AfterThinning or RackVisit.FollowUp))
@@ -109,16 +116,19 @@ internal sealed class RackFieldVisit
                     checkedCrown ? "Has the Crop Tree’s crown still got room to grow?" :
                     "Look up the blue-marked trunk. Is there more space around the Crop Tree’s crown?";
                 string how = "Use E to inspect and T to see earlier marks. This walk is for looking only.";
+                if (follow && !inRack)
+                    return Card(step, "Stage 2 · Check Rack 1", "Walk west back into Rack 1 to check the crowns.",
+                        marking ? "You can only mark trees in Rack 1." : "This walk is for looking only.", null);
                 if (follow && marking)
                 {
                     string gap = addedCrop ? "Compare the new tree’s rivals without marking them." : candidate ?
                         "You can keep one new suggestion with C and a click." : "You can leave the plan as it is.";
                     how = "Use F for the Crop Lens and E to inspect. X and a click mark rivals for earlier Crop Trees only. " + gap;
                 }
-                return Card(step, follow ? $"Year {year} · Check the crowns" : "Check the canopy", where + check, how,
+                return Card(step, follow ? $"Stage 2 · Year {year} crowns" : "Check the canopy", where + check, how,
                     "Look for branches growing into the gap. If the crown has room, leave its neighbours alone.");
             case RackVisit.Gap:
-                if (!compared && close && lookY < -.35f && shade != null)
+                if (inRack && !tablet && !compared && close && lookY < -.35f && shade != null)
                 {
                     compared = true;
                     Aim(shade.Centre, "Less light");

@@ -1124,7 +1124,7 @@ internal sealed class RackStand
             firstReport != null ? RackCoach.FirstGuide(firstReport, id => byId[id].name, spray) :
             field != null ? field.Guide(here, forward.y, display.Raised, heading,
                 session.AddedCrop, suggested.Count > 0, section, session.CanMark, currentRack == session.Rack) : default;
-        if (session.Teaching && currentRack != session.Rack)
+        if (session.Teaching && currentRack != session.Rack && guide.Step != RackStep.FollowUp)
             guide = new RackGuide(guide.Step, $"Rack {currentRack + 1} · Look around",
                 $"You’ve crossed into Rack {currentRack + 1}. Your walk started in Rack {session.Rack + 1}.",
                 null, null, false, default,

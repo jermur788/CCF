@@ -58,7 +58,8 @@ internal sealed class RackSession : IDisposable
     public RackVisit Visit { get; private set; }
     public bool Replicate => Visit == RackVisit.SecondHalf;
     public bool FirstWalk => Visit == RackVisit.First;
-    public bool FollowUp => Visit == RackVisit.FollowUp;
+    // Only a registered follow-up carries the extra marking rules.
+    public bool FollowUp => Visit == RackVisit.FollowUp && ObjectiveId == "s1-follow-up";
     public int Year { get; private set; }
     RackHalfBaseline earlier;
     public bool AddedCrop => FollowUp && earlier != null &&
@@ -466,7 +467,15 @@ internal sealed class RackSession : IDisposable
         // launcher hint can turn a refused or read-only walk into a marking walk.
         if (ObjectiveId is "s1-after-thinning" or "s1-gap" or "s1-closing")
             Restrict("Look only");
-        Visit = ResolveVisit(ObjectiveId, Rack, Year, ObserveOnly, pocket, replicate);
+        // Preserve the entry decision through a stale-fence refresh. Never change the
+        // objective, registration, progress or marking permissions to show a card.
+        if (!refresh)
+        {
+            Visit = ResolveVisit(ObjectiveId, Rack, Year, ObserveOnly, pocket, replicate);
+            if (ObjectiveId == null && Year == 4 && Rack is 0 or 1 &&
+                (int?)data["stand"]?["rackCount"] == 2 && await StarterWoodland(next))
+                Visit = RackVisit.FollowUp;
+        }
         AfterThinning = Visit == RackVisit.AfterThinning;
         Teaching = Visit != RackVisit.Free;
         if (Teaching && ObserveOnly) ReadOnlyReason = "Look only   ·   No marking";
@@ -503,6 +512,33 @@ internal sealed class RackSession : IDisposable
             }
         }
         return data;
+    }
+
+    // The free-play Replica has exactly the same tree IDs, recipe and manifest.
+    // Only the Woodland Map view distinguishes it. Match the map's starter check
+    // and reject a view for another session, year or draft.
+    async Task<bool> StarterWoodland(JObject snapshotFence)
+    {
+        try
+        {
+            var data = await Request("../multi/view", quiet: true);
+            if (data["view"] is not JObject view || data["recipe"] is not JObject recipe ||
+                data["experimentBadge"]?.Type != JTokenType.String ||
+                ((string)data["experimentBadge"]).StartsWith("Scenario 1 Replica", StringComparison.Ordinal) ||
+                (bool?)data["economyEnabled"] != false) return false;
+            foreach (var field in snapshotFence)
+                if (!JToken.DeepEquals(view[field.Key], field.Value)) return false;
+            return recipe["presetId"]?.Type == JTokenType.Null &&
+                (int?)recipe["widthM"] == 40 && (int?)recipe["lengthM"] == 40 && (int?)recipe["laneCount"] == 2 &&
+                (int?)recipe["startAgeYears"] == 25 && (int?)recipe["stemsPerHa"] == 1800 &&
+                (int?)recipe["seed"] == 20261130 && (string)recipe["speciesMix"] == "PureSitka" &&
+                (int?)recipe["oakPercent"] == 0 && (int?)recipe["beechPercent"] == 0;
+        }
+        catch (Exception)
+        {
+            Diagnostic?.Invoke("CCF_STARTER_VIEW_UNAVAILABLE");
+            return false;
+        }
     }
 
     internal static RackVisit ResolveVisit(string id, int rack, int year, bool observe, bool pocket, bool replicate) => id switch
