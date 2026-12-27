@@ -107,6 +107,7 @@ import { showPane } from './work-plan.js';
 
   export async function onSkipReview() {
     if (!state.view || state.inspection || state.busy || state.batch || state.queueRunning || refusedByLock('Skip to review')) return;
+    if (hooks.allowLessonTime?.() === false) return;
     state.busy = true;
     document.documentElement.classList.add('busy');
     const previewOutcome = await jsonCall('api/multi/year/preview-review', 'POST', { fence: currentFence() });
@@ -398,6 +399,7 @@ import { showPane } from './work-plan.js';
     const what = 'Skip ' + cycles + ' cycles';
     if (!CYCLE_CHOICES.includes(cycles) || !multiCycleSkipAvailable()) return;
     if (!state.view || state.inspection || state.busy || state.batch || state.queueRunning || refusedByLock(what)) return;
+    if (hooks.allowLessonTime?.() === false) return;
     state.busy = true;
     document.documentElement.classList.add('busy');
     const previewOutcome = await jsonCall('api/multi/year/preview-review', 'POST', { fence: currentFence() });

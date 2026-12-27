@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { captureReadings, earlierReading, extensionGapHint, followUpCropAllowed, migrateCourse, migrateLessonEntry } from '../../src/Ui/multi/tutorial/runner.js';
+import { captureReadings, earlierReading, linkSavedReadings, linkLoadedReadings, extensionGapHint, followUpCropAllowed, migrateCourse, migrateLessonEntry } from '../../src/Ui/multi/tutorial/runner.js';
 import { captureBaseline, CHECKS, workPlanEmpty } from '../../src/Ui/multi/tutorial/checks.js';
 import { RETIRED_LESSON, lessonById, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneRestartPlan } from '../../src/Ui/multi/tutorial/curriculum.js';
 import { freshState, lessonEntry, salvageState } from '../../src/Ui/multi/tutorial/persistence.js';
@@ -76,6 +76,59 @@ test('same woodland, tree, rack and earlier year are required for both measureme
   assert.equal(earlierReading(entry, { ...v, sessionId: 'other' }, 'A', 'a'), null);
   assert.equal(earlierReading({ thenSnapshot: { areaId: 'A', treeId: 'a', identity: { sessionId: 'same' },
     then: { year: 0, tree: { dbhCm: 21 } } } }, v, 'A', 'a'), null);
+});
+
+test('a renewed session needs the exact saved slot, bytes, year and experiment for readings and follow-up', () => {
+  const saved = freshState();
+  const entry = lessonEntry(saved, first);
+  const v = view();
+  v.experiment = { experimentId: 'recipe', manifestContentHash: 'manifest' };
+  captureReadings(entry, v);
+  v.source.ecologicalYear = 4;
+  lessonEntry(saved, second).baselines['follow-up'] = captureBaseline({ view: v });
+  const slot = { slot: 'first', checksum: 'version1', ecologicalYear: 4 };
+  assert.ok(linkSavedReadings(saved, v, slot));
+  v.areas[0].cropTreeIds.push('b');
+  assert.ok(linkSavedReadings(saved, v, { ...slot, slot: 'later', checksum: 'version2' }));
+  const loaded = { ...v, sessionId: 'new' };
+  for (const [stand, name, result] of [
+    [loaded, 'other', slot], [loaded, 'first', {}], [loaded, 'first', { checksum: 'version2' }],
+    [{ ...loaded, source: { ecologicalYear: 0 } }, 'first', slot],
+    [{ ...loaded, experiment: { ...v.experiment, manifestContentHash: 'different' } }, 'first', slot],
+    [{ ...loaded, experiment: { ...v.experiment, experimentId: 'different' } }, 'first', slot],
+  ]) {
+    assert.equal(linkLoadedReadings(saved, stand, name, result), false);
+    assert.equal(earlierReading(entry, loaded, 'A', 'a'), null);
+  }
+  const restart = migrate(saved);
+  assert.ok(linkLoadedReadings(restart, loaded, 'later', { checksum: 'version2' }));
+  const reloaded = migrate(restart);
+  assert.deepEqual(earlierReading(reloaded.lessons[first], loaded, 'A', 'a'), { year: 0, dbhCm: 21, crownRadiusM: 2 });
+  assert.equal(followUpCropAllowed(loaded, reloaded.lessons[second].baselines['follow-up'], 'A', 'c'), false);
+  assert.ok(linkSavedReadings(reloaded, loaded, { ...slot, checksum: 'replacement' }));
+  const next = { ...loaded, sessionId: 'another' };
+  assert.equal(linkLoadedReadings(reloaded, next, 'first', slot), false, 'rolling a replaced slot back is unverified');
+  assert.equal(earlierReading(reloaded.lessons[first], next, 'A', 'a'), null);
+  assert.ok(linkLoadedReadings(reloaded, next, 'first', { checksum: 'replacement' }));
+  assert.equal(earlierReading(reloaded.lessons[first], next, 'A', 'a').crownRadiusM, 2);
+  assert.equal(earlierReading(reloaded.lessons[first], { ...next, sessionId: 'same-seed-replay' }, 'A', 'a'), null);
+});
+
+test('a Year 0 rollback cannot inherit a later mark from the same original session', () => {
+  const saved = freshState();
+  const entry = lessonEntry(saved, first);
+  const v = view();
+  v.experiment = { experimentId: 'recipe', manifestContentHash: 'manifest' };
+  captureReadings(entry, v);
+  const receipt = { slot: 'early', checksum: 'earlier', ecologicalYear: 0 };
+  assert.ok(linkSavedReadings(saved, v, receipt));
+  const rollback = { ...structuredClone(v), sessionId: 'restored' };
+  v.areas[0].cropTreeIds.push('b');
+  captureReadings(entry, v);
+  assert.ok(linkLoadedReadings(saved, rollback, 'early', receipt));
+  rollback.source.ecologicalYear = 4;
+  assert.equal(earlierReading(entry, rollback, 'A', 'a').dbhCm, 21);
+  assert.equal(earlierReading(entry, rollback, 'A', 'b'), null);
 });
 
 test('at most one additional suggested Crop Tree during follow-up, including across reload', () => {

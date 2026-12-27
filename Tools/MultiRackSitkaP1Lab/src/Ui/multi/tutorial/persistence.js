@@ -57,6 +57,8 @@ function salvageLesson(entry) {
     thenSnapshot: isPlainObject(entry.thenSnapshot) ? entry.thenSnapshot : null,
     ...(entry.course === 4 ? { course: 4 } : {}),
     ...(isPlainObject(entry.readings) ? { readings: entry.readings } : {}),
+    ...(isPlainObject(entry.readingSource) ? { readingSource: entry.readingSource } : {}),
+    ...(isPlainObject(entry.savedReadings) ? { savedReadings: entry.savedReadings } : {}),
   };
 }
 

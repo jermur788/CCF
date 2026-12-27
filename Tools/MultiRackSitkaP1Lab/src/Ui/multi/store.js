@@ -1300,6 +1300,7 @@
     renderWalk: null,
     mapReceipt: null,
     walkView: null, restoreWalkView: null,
+    lessonSaved: null, lessonLoaded: null,
     treeReading: null, allowLessonTime: null, allowFollowUpCrop: null, followUpExtensionHint: null,
 
     askRackChoice: null, // commands.js askRackChoice, for panels/work-plan.js (Extend Treatment accept)

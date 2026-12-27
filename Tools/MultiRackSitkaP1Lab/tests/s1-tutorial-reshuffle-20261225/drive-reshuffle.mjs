@@ -254,6 +254,92 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await press('#insp-remove');
   }
 
+  async function denied(selector, expected, screenshot) {
+    const before = await view();
+    await click(selector);
+    await page.locator('#lesson-refusal').waitFor();
+    const message = await page.locator('#lesson-refusal').innerText();
+    await page.waitForFunction(text => document.querySelector('#announce').textContent === text, message);
+    const visible = await page.locator('#lesson-refusal').evaluate(n => {
+      const r = n.getBoundingClientRect();
+      return n.checkVisibility({ checkOpacity: true }) && r.width > 0 && r.height > 0 && r.top > 0 &&
+        r.bottom <= innerHeight && r.left >= document.querySelector('#learn-step').getBoundingClientRect().right &&
+        r.right <= document.querySelector('#side').getBoundingClientRect().left && n.scrollWidth <= n.clientWidth + 1;
+    });
+    const after = await view();
+    check(visible && expected.test(message) && !await page.locator('dialog[open]').count() &&
+      before.planStateRevision === after.planStateRevision && before.source.ecologicalYear === after.source.ecologicalYear,
+      screenshot + ' is visible, announced and leaves the plan and year unchanged', message);
+    await shot(screenshot);
+  }
+
+  async function savedReview() {
+    const slot = 'year-four';
+    const original = await view();
+    const cropIds = await page.evaluate(() => store.state.view.areas.flatMap(a => a.cropTreeIds.map(store.treeLabel)));
+    const comparison = async label => {
+      await select(label);
+      return page.locator('#tree-comparison').innerText();
+    };
+    const readings = new Map();
+    for (const id of cropIds) readings.set(id, await comparison(id));
+    const save = async name => {
+      await click('#menu-open'); await click('#saves-open');
+      await page.locator('#save-slot').fill(name);
+      await click('#save-do');
+      await page.locator('#saves-status.ok').filter({ hasText: 'Saved' }).waitFor();
+      await click('#saves-close'); await click('#start-resume');
+    };
+    const load = async name => {
+      await click('#menu-open'); await click('#saves-open');
+      await click('[data-load="' + name + '"]'); await click('#load-do');
+      await page.locator('#saves-dialog').waitFor({ state: 'hidden' });
+      if (await page.locator('#start-menu').isVisible()) await click('#start-guided');
+      await idle(); await step('review');
+    };
+    await save(slot);
+    await load(slot);
+    check((await view()).sessionId !== original.sessionId, 'Year 4 load renews the session');
+    for (const [id, text] of readings) {
+      check(text.includes('Crown radius') && await comparison(id) === text, id + ' keeps the exact diameter and crown readings');
+    }
+    await select('R1-99'); await shot('restored');
+    await click('#history-open');
+    check(await page.locator('#history-then-now [data-then-now="graph"]').isVisible() &&
+      /R1-99/.test(await page.locator('#history-then-now').innerText()), 'History recognises the same saved woodland');
+    await page.locator('#history-then-now .tn-details summary').click();
+    const history = await page.locator('#history-then-now table').innerText();
+    check(['26.20 cm', '28.09 cm', '2.036 m', '2.099 m'].every(value => history.includes(value)),
+      'History details preserve both precise measurements for R1-99', history);
+    await shot('restored-history');
+    await click('#history-close');
+    const gap = () => page.evaluate(() => {
+      const a = store.state.view.areas[0];
+      return store.treeLabel(a.trees.find(t => t.isLiving && t.isCropCandidate && !a.cropTreeIds.includes(t.treeId) &&
+        !a.habitatTreeIds.includes(t.treeId)).treeId);
+    });
+    await select(await gap());
+    await press('#crop-button');
+    check((await view()).areas[0].cropTreeIds.length === original.areas[0].cropTreeIds.length + 1,
+      'a first new suggested Crop Tree is possible after load');
+    await save('with-choice');
+    // Simulate another client replacing the first slot using a real, differently marked Year 4 save.
+    const changed = await view();
+    const response = await api('../multi/save', { slot, replaceExisting: true, fence: {
+      sessionId: changed.sessionId, source: changed.source, planStateRevision: changed.planStateRevision } });
+    assert.ok(response.saved);
+    await load(slot);
+    check(/No earlier reading/.test(await comparison('R1-99')), 'a replaced slot cannot borrow readings even with the same seed and year');
+    await click('#history-open');
+    check(!await page.locator('#history-then-now [data-then-now="graph"]').count(), 'a mismatched slot cannot supply History');
+    await click('#history-close');
+    await load('with-choice');
+    check(await comparison('R1-99') === readings.get('R1-99'), 'saving again after load keeps the original measurements');
+    await select(await gap());
+    await denied('#crop-button', /at most one new Crop Tree.*unmark/, 'blocked-crop');
+    await select('R1-99');
+  }
+
   async function pendingWarning() {
     const warning = page.locator('.tutorial-draft-warning');
     check(!await warning.count(), 'no draft warning after execution');
@@ -270,14 +356,23 @@ await withFreshServer(async ({ url, baseUrl }) => {
       'the pending tree and its portrait are back in view after an individual order');
     check(await onScreen(page, '.tutorial-draft-warning', { inside: '#learn-step' }) && /approve and execute.*clear/.test(await warning.innerText()), 'a real pending Fell shows the warning');
     await shot('draft-warning');
+    await denied('#advance', /approve and execute.*clear/, 'blocked-draft');
     await press('#insp-remove');
     check(!await warning.count(), 'clearing the draft removes the warning');
-    await press('#add-reference');
+    await click('#advance-more');
+    await click('#skip-review');
+    await page.locator('#skip-confirm').waitFor();
+    // Simulate work arriving between preview and confirmation using the same real command as Fell this tree.
+    await page.evaluate(async () => (await import('./multi/commands.js')).onAddReference());
+    await page.waitForFunction(() => store.state.view.pending.length === 1 && !store.state.busy && !store.state.batch);
+    await denied('#skip-confirm', /approve and execute.*clear/, 'blocked-confirm');
     await click('#workplan-open');
     await press('#approve');
     check(!await warning.count() && (await view()).approved, 'approval removes the draft warning');
     await page.waitForFunction(() => store.state.reviewPreview?.stopReason === 'WorkPlanOpen');
-    await click('#advance');
+    await denied('#advance', /Execute or Cancel approved plan/, 'blocked-approved');
+    await click('#advance-more');
+    await denied('#skip-review', /Execute or Cancel approved plan/, 'blocked-approved-skip');
     assert.ok(!await page.locator('#consent-dialog').isVisible());
     check((await view()).source.ecologicalYear === 0 && (await view()).approved, 'keeping unexecuted work stays in Year 0');
   }
@@ -586,7 +681,11 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await step('rack2-walk');
     await changeRack(1);
     if (live) {
-      await click('#walk-rack'); await cancelWalk(1, undefined); await click('#walk-dismiss');
+      await click('#walk-rack');
+      await cancelWalk(1, undefined);
+      await page.locator('#walk-dismiss').waitFor();
+      assert.match(await page.locator('#walk-result').innerText(), /cancelled\. Try Walk This Rack/);
+      await click('#walk-dismiss');
       check(await stepNow() === 'rack2-walk', 'cancelled observation still requires a visit');
       await click('#view25d-overhead');
       await page.waitForFunction(() => !diag().camera.snap.animating);
@@ -625,6 +724,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
     const comparison = await page.locator('#tree-comparison').innerText();
     check(comparison.includes('Year 0 → Year 4') && comparison.includes(start.dbhCm.toFixed(2) + ' → ' + now.dbhCm.toFixed(2)) &&
       comparison.includes(start.crownRadiusM.toFixed(3) + ' → ' + now.crownRadiusM.toFixed(3)), 'same-tree diameter and crown match both live years', comparison);
+    if (variant === 'browser') await savedReview();
     if (variant === 'fewer') {
       const rival = page.locator('.comp-rows input[data-draft]:enabled:not(:checked)');
       await rival.first().click();
@@ -640,7 +740,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
       await select(await gap());
       await press('#crop-button');
       await select(await gap());
-      await click('#crop-button');
+      await denied('#crop-button', /at most one new Crop Tree.*unmark/, 'blocked-second');
       await idle();
       check((await view()).areas[0].cropTreeIds.length === before + 1, 'a second new follow-up Crop Tree is refused');
       await select('R1-99');
@@ -762,6 +862,13 @@ await withFreshServer(async ({ url, baseUrl }) => {
     if (variant !== 'acts' && variant !== 'fewer') {
       await step('look-around');
       if (live) await click('#walk-dismiss');
+      else {
+        await denied('#advance', /Finish the current step.*Pause/, 'blocked-early');
+        await click('#advance-more');
+        await denied('#advance-menu-year', /Finish the current step/, 'blocked-increment');
+        await click('#advance-more');
+        await denied('#skip-review', /Finish the current step/, 'blocked-skip');
+      }
       await next();
       await step('crop');
       await select('R1-99');

@@ -550,6 +550,59 @@ function pictureOf(st, areaId, treeId) {
   };
 }
 
+// A load renews the command session. Only the exact saved slot and checksum can
+// associate the new session with earlier observations. Never re-use a command fence.
+function historySession(entry, view) {
+  const link = entry?.readingSource;
+  return link && link.sessionId === view?.sessionId ? link.origin : view?.sessionId;
+}
+
+// Freeze which observations existed at Save. A later choice in the same Year 0
+// session must not travel back into an earlier slot.
+function readingOrigin(entry, view, areaId, treeId) {
+  const link = entry?.readingSource;
+  const source = link?.sessionId === view.sessionId && link?.trees?.[JSON.stringify([areaId, treeId])];
+  return source || view.sessionId;
+}
+
+export function linkSavedReadings(course, view, saved) {
+  const first = course.lessons['01-reading-releasing'];
+  if (!first || !view?.sessionId || !view.experiment?.manifestContentHash || !saved?.slot || !saved.checksum ||
+      saved.ecologicalYear !== view.source.ecologicalYear) return false;
+  const origin = historySession(first, view);
+  const followUp = course.lessons['s1-02-second-thinning']?.baselines?.['follow-up'];
+  const trees = {};
+  for (const rack of view.areas) {
+    for (const id of rack.cropTreeIds) {
+      const source = readingOrigin(first, view, rack.areaId, id);
+      if (first.readings?.[JSON.stringify([source, rack.areaId, id])]) trees[JSON.stringify([rack.areaId, id])] = source;
+    }
+  }
+  if (!Object.keys(trees).length && first.thenSnapshot?.identity?.sessionId !== origin &&
+      followUp?.sessionId !== view.sessionId) return false;
+  first.savedReadings ??= {};
+  first.savedReadings[saved.slot] = {
+    checksum: saved.checksum, origin, trees, year: saved.ecologicalYear,
+    experimentId: view.experiment.experimentId, manifest: view.experiment.manifestContentHash,
+    ...(followUp?.sessionId === view.sessionId ? { followUp: structuredClone(followUp) } : {}),
+  };
+  return true;
+}
+
+export function linkLoadedReadings(course, view, slot, restored) {
+  const first = course.lessons['01-reading-releasing'];
+  const saved = first?.savedReadings?.[slot];
+  if (!saved?.origin || !restored?.checksum || saved.checksum !== restored.checksum || !view?.sessionId ||
+      saved.year !== view.source.ecologicalYear || !saved.manifest || saved.manifest !== view.experiment?.manifestContentHash ||
+      saved.experimentId !== view.experiment.experimentId) return false;
+  first.readingSource = { sessionId: view.sessionId, origin: saved.origin, trees: saved.trees };
+  const second = course.lessons['s1-02-second-thinning'];
+  if (second && Array.isArray(saved.followUp?.cropTreeIds)) {
+    second.baselines['follow-up'] = { ...structuredClone(saved.followUp), sessionId: view.sessionId };
+  }
+  return true;
+}
+
 // Store the actual pre-work crown and stem for each retained tree. A new session cannot
 // borrow the readings of an unrelated woodland, even when both use the same starter seed.
 export function captureReadings(entry, view) {
@@ -558,7 +611,7 @@ export function captureReadings(entry, view) {
   for (const rack of view.areas) {
     for (const tree of rack.trees) {
       if (!rack.cropTreeIds.includes(tree.treeId) || !Number.isFinite(tree.dbhCm) || !Number.isFinite(tree.crownRadiusM)) continue;
-      const key = JSON.stringify([view.sessionId, rack.areaId, tree.treeId]);
+      const key = JSON.stringify([readingOrigin(entry, view, rack.areaId, tree.treeId), rack.areaId, tree.treeId]);
       entry.readings ??= {};
       if (!entry.readings[key]) {
         entry.readings[key] = { year: 0, dbhCm: tree.dbhCm, crownRadiusM: tree.crownRadiusM };
@@ -571,9 +624,11 @@ export function captureReadings(entry, view) {
 
 export function earlierReading(entry, view, areaId, treeId) {
   const snapshot = entry?.thenSnapshot;
-  const legacy = snapshot?.identity?.sessionId === view.sessionId && snapshot.areaId === areaId && snapshot.treeId === treeId
+  const origin = historySession(entry, view);
+  const legacy = snapshot?.identity?.sessionId === origin && snapshot.areaId === areaId && snapshot.treeId === treeId
     ? { year: snapshot.then?.year, ...snapshot.then?.tree } : null;
-  const reading = entry?.readings?.[JSON.stringify([view.sessionId, areaId, treeId])] ?? legacy;
+  const key = JSON.stringify([readingOrigin(entry, view, areaId, treeId), areaId, treeId]);
+  const reading = entry?.readings?.[key] ?? legacy;
   return reading && Number.isInteger(reading.year) && reading.year < view.source.ecologicalYear &&
     Number.isFinite(reading.dbhCm) && Number.isFinite(reading.crownRadiusM) ? reading : null;
 }
@@ -596,7 +651,7 @@ function captureThenIfNeeded(st, lesson, entry, step, snapshot) {
   if (competition) then.competition = competition;
   entry.thenSnapshot = {
     identity: { experimentId: st.view.experiment.experimentId, manifestContentHash: st.view.experiment.manifestContentHash,
-      sessionId: st.view.sessionId },
+      sessionId: historySession(entry, st.view) },
     areaId: focal.areaId,
     treeId: focal.treeId,
     then,
@@ -693,7 +748,8 @@ function renderThenNowInto(box, lesson, entry) {
     return;
   }
   const view = state.view;
-  const sameWoodland = snap.identity?.sessionId === view?.sessionId && view?.experiment && typeof snap.identity?.manifestContentHash === 'string' &&
+  const source = lesson.thenNowFrom ? progress.lessons[lesson.thenNowFrom] : entry;
+  const sameWoodland = snap.identity?.sessionId === historySession(source, view) && view?.experiment && typeof snap.identity?.manifestContentHash === 'string' &&
     snap.identity.experimentId === view.experiment.experimentId &&
     snap.identity.manifestContentHash === view.experiment.manifestContentHash && snap.then?.tree && snap.then.summary;
   if (!sameWoodland) { box.replaceChildren(heading, el('p', { class: 'small-note', 'data-then-now': 'other' }, CHROME.thenNowOther)); return; }
@@ -703,9 +759,9 @@ function renderThenNowInto(box, lesson, entry) {
   const rows = [
     [CHROME.rowYear, String(then.year), String(now.year)],
     [CHROME.rowStatus, statusWord(then), statusWord(now)],
-    [CHROME.rowDbh, fmt(then.tree && then.tree.dbhCm, 1, 'cm'), fmt(now.tree && now.tree.dbhCm, 1, 'cm')],
+    [CHROME.rowDbh, fmt(then.tree && then.tree.dbhCm, 2, 'cm'), fmt(now.tree && now.tree.dbhCm, 2, 'cm')],
     [CHROME.rowHeight, fmt(then.tree && then.tree.heightM, 1, 'm'), fmt(now.tree && now.tree.heightM, 1, 'm')],
-    [CHROME.rowCrown, fmt(then.tree && then.tree.crownRadiusM, 1, 'm'), fmt(now.tree && now.tree.crownRadiusM, 1, 'm')],
+    [CHROME.rowCrown, fmt(then.tree && then.tree.crownRadiusM, 3, 'm'), fmt(now.tree && now.tree.crownRadiusM, 3, 'm')],
     [CHROME.rowAvgDbh, fmt(then.summary && then.summary.averageDbhCm, 1, 'cm'), fmt(now.summary && now.summary.averageDbhCm, 1, 'cm')],
     [CHROME.rowBasal, fmt(then.summary && then.summary.basalAreaM2PerHa, 1, 'm²/ha'), fmt(now.summary && now.summary.basalAreaM2PerHa, 1, 'm²/ha')],
     [CHROME.rowLiving, then.summary ? String(then.summary.livingCount) : '–', now.summary ? String(now.summary.livingCount) : '–'],
@@ -739,9 +795,7 @@ function renderThenNowInto(box, lesson, entry) {
     tnCard('basal', CHROME.rowBasal, 'm²/ha', 1, then.summary && then.summary.basalAreaM2PerHa, now.summary && now.summary.basalAreaM2PerHa,
       thenLabel, nowLabel, 'Two recorded readings, not a trend line.'));
   const details = el('details', { class: 'more tn-details' }, el('summary', null, 'All readings (height, crown, living trees, Crop Trees)'), table);
-  // replaceChildren() would print a null argument as the text "null", so the caution is only passed when shown.
-  if (view.sessionId !== snap.identity.sessionId) box.replaceChildren(heading, graphs, details, el('p', { class: 'small-note' }, CHROME.thenNowCaution));
-  else box.replaceChildren(heading, graphs, details);
+  box.replaceChildren(heading, graphs, details);
 }
 
 // ---- the Learn pane and chrome -------------------------------------------------------------------------------------
@@ -2000,6 +2054,8 @@ export function initTutorial() {
   };
   hooks.exitGuidedTutorial = exitScenarioOneStage;
   hooks.walkFinished = afterRackWalk;
+  hooks.lessonSaved = (view, saved) => { if (linkSavedReadings(progress, view, saved)) persist(); };
+  hooks.lessonLoaded = (view, slot, restored) => { if (linkLoadedReadings(progress, view, slot, restored)) persist(); };
   hooks.treeReading = (areaId, id) => earlierReading(progress.lessons['01-reading-releasing'], state.view, areaId, id);
   hooks.followUpExtensionHint = preview => {
     const lesson = activeLesson();
@@ -2358,8 +2414,9 @@ export function tutorialAfterRender(st) {
   let step = currentStep(lesson, entry);
   if (step && lesson.scenarioId === 'scenario-1' && st.woodlandChosen && CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter })) {
     const year = st.view.source.ecologicalYear;
-    if (lesson.stage === 2 && !entry.baselines['follow-up']) {
-      entry.baselines['follow-up'] = entry.baselines.review ?? captureBaseline(snapshot, 'follow-up');
+    if (lesson.stage === 2 && entry.baselines['follow-up']?.sessionId !== st.view.sessionId) {
+      entry.baselines['follow-up'] = entry.baselines.review?.sessionId === st.view.sessionId
+        ? entry.baselines.review : captureBaseline(snapshot, 'follow-up');
       dirty = true;
     }
     const noWork = entry.baselines[step.decisionId]?.noWork;
@@ -2405,7 +2462,6 @@ export function tutorialAfterRender(st) {
       const prior = baseline;
       baseline = captureBaseline(snapshot, step.id);
       if (prior && lesson.scenarioId === 'scenario-1' && Number.isInteger(prior.year) && prior.year <= baseline.year) {
-        if (step.id === 'follow-up' && Array.isArray(prior.cropTreeIds)) baseline.cropTreeIds = prior.cropTreeIds;
         if (step.id === 'advance-regen' || step.id === 'cycle-review') baseline.year = prior.year;
       }
       entry.baselines[step.id] = baseline;

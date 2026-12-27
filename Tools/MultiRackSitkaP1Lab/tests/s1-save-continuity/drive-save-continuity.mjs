@@ -655,6 +655,44 @@ export async function run(output, width = 1280, height = 720) {
     check(stageOne(await tutorialProgress()).completedStepIds.includes('thinning-execute'), 'tutorial advanced past thinning-execute');
     await shot('b1-advance');
 
+    // The slot and tutorial progress take different routes through a real server restart.
+    await click('#advance-more'); await click('#skip-review'); await click('#skip-confirm');
+    await page.getByRole('button', { name: 'Start Stage 2', exact: true }).click();
+    await step('follow-up');
+    const compare = async () => {
+      if (!await page.locator('#quick-id').isVisible()) await click('[data-pane-button="tree"]');
+      await page.locator('#quick-id').fill('R1-99');
+      await page.locator('#quick-id').press('Enter');
+      await page.waitForFunction(() => window.store.selectedId() === 'MA-A-0099' && !window.store.state.busy);
+      return page.locator('#tree-comparison').innerText();
+    };
+    const previous = await compare();
+    check(previous.includes('Diameter 26.20') && previous.includes('Crown radius 2.036'), 'real Year 0 evidence before saving Year 4');
+    const previousSession = (await view()).sessionId;
+    await saveSlot('year-four');
+    check(Boolean(stageOne(await tutorialProgress()).savedReadings?.['year-four']), 'launcher stored the Year 4 link');
+    await context.close();
+    context = null;
+    await stopServer();
+    await startServer('C');
+    await openView('C1');
+    await throughIntroToMenu();
+    await click('#start-guided');
+    await click('[data-load="year-four"]');
+    await click('#load-do');
+    await page.locator('#saves-dialog').waitFor({ state: 'hidden' });
+    if (await page.locator('#start-menu').isVisible()) await click('#start-guided');
+    await step('follow-up');
+    await loadHelpers();
+    check((await view()).sessionId !== previousSession, 'fresh server and private view use a renewed session');
+    same(await compare(), previous, 'same diameter and crown on opening the Year 4 slot in a fresh process');
+    await shot('c1-tree');
+    await click('#history-open');
+    check(await page.locator('#history-then-now [data-then-now="graph"]').isVisible() &&
+      /R1-99/.test(await page.locator('#history-then-now').innerText()), 'History kept the original Crop Tree across a fresh process');
+    await shot('c1-history');
+    await click('#history-close');
+
     await noSidewaysOverflow(page, width, 'end');
     same(errors, [], 'zero console, page and HTTP errors');
     console.log('PASS', counts.checks, 'checks');
