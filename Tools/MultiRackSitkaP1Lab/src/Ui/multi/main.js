@@ -352,7 +352,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     refreshTutorialAfterInspection();
   }
 
-  // The camera after the inspection may be straight overhead or angled; the T button follows it.
+  // The camera after the inspection may be straight overhead or angled; the Overhead button follows it.
   function syncOverheadAfterInspection() {
     const camera = mapRenderer.getCameraState();
     if (camera) state.overheadView = camera.overhead;
@@ -1645,18 +1645,17 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     announce(state.moistureHidden ? 'Soil Moisture overlay hidden.' : 'Soil Moisture overlay shown.');
   }
 
-  // ---- 2.5D overhead snap (T) ---------------------------------------------------------------------------------------------
-  function showOverheadView() {
+  // ---- 2.5D overhead snap (O) ---------------------------------------------------------------------------------------------
+  function showOverheadView(focus = cropInspection || extendInspection()) {
     if (!standViewAvailable) return;
+    const tree = focus && treeIn(focus.areaId, focus.treeId);
     closeCropInspection({ quiet: true });
-    const inspecting = extendInspection();
-    const tree = inspecting ? treeIn(inspecting.areaId, inspecting.treeId) : treeIn(state.areaId, selectedId());
     state.overheadView = true;
     const cam = mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.OVERHEAD, on: true, xM: tree?.xm, zM: tree?.zm });
     renderMapControls(cam);
     renderOverheadButton();
     refreshNextAction();
-    announce(tree ? 'Overhead view centred on the ' + (inspecting ? 'tree you are inspecting.' : 'selected tree.') : 'Overhead view of the whole stand.');
+    announce(tree ? 'Overhead view centred on ' + treeLabel(focus.treeId) + '.' : 'Looking straight down at the same spot.');
   }
 
   function resetStandView() {
@@ -3997,7 +3996,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   // 8) PJ sapling inspection closes back to adult tree inspector WITHOUT clearing draft Fell ticks;
   // 9) adult tree selection closes. Work Plan is NEVER mutated by Escape.
   // Safe hotkeys (the locked left-hand key map in store.js shortcutAction: 1-5, Shift+1-5, Space, C, H, Z, R, Q, E, G, X,
-  // W A S D / arrows, N, [ ], M, T, plus ? and Tab) are strictly ignored in text-entry/input/select/textarea/contenteditable
+  // W A S D / arrows, N, [ ], M, O, plus ? and Tab) are strictly ignored in text-entry/input/select/textarea/contenteditable
   // contexts and whenever a modal dialog (every confirmation is one) is open; zero unguarded shortcuts exist for Approve,
   // Execute, Advance Year, Skip or session reset.
   function onKeyDown(event) {
@@ -4246,7 +4245,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       event.preventDefault();
       toggleSingleLaneMode();
     },
-    // T: overhead snap.
+    // O: overhead snap.
     overhead(shortcut, event) {
       event.preventDefault();
       showOverheadView();
@@ -4674,7 +4673,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       const pill = event.target.closest('[data-strip-lane]');
       if (pill) showArea(pill.getAttribute('data-strip-lane'));
     });
-    byId('view25d-overhead').addEventListener('click', showOverheadView);
+    byId('view25d-overhead').addEventListener('click', () => showOverheadView());
     byId('cand-crop-toggle').addEventListener('click', () => onCandidateToggle('crop'));
     byId('cand-habitat-toggle').addEventListener('click', () => onCandidateToggle('habitat'));
     makeMapFocusable();
@@ -5064,7 +5063,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     return true;
   };
   hooks.focusTutorialExample = (tree) => {
-    if (selectAndCentreTree(tree)) showOverheadView();
+    if (selectAndCentreTree(tree)) showOverheadView(tree);
   };
   hooks.focusMapAfterTimeStep = focusMapViewport;
   hooks.rack1HalfCandidatesLeft = rack1HalfCandidatesLeft;

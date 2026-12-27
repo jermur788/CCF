@@ -372,7 +372,7 @@
     ['X', 'Toggle crown see-through in the 2.5D stand view (display only).'],
     ['I', 'Open the Stand Inspection on the selected living tree to look at its crown and neighbours (+ / - zoom it, arrows walk round it). It keeps your viewing angle. Shift + T switches between hover and ranked tags. Add to Fell plan, the competitor ticks and every other button keep working inside it. I again, Esc or Close returns at once to exactly the view you left.'],
     ['M', 'Toggle single-rack focus vs all racks of the woodland'],
-    ['T', 'Look straight down at the selected tree or, with nothing selected, the whole stand. R restores the angled view.'],
+    ['O', 'Overhead looks straight down at the same spot or the tree you’re inspecting. R restores the angled view.'],
     ['Tab / Shift + Tab', 'Step forward or back in the current rack. Tab visits visible unmarked Crop Candidates first, then Habitat Candidates. When none are shown, it visits your marked Crop Trees. F6 moves between panels.'],
     ['F6 / Shift + F6', 'Move keyboard focus between the map, the tutorial card (when one is shown) and the right-hand panel (when it is open): F6 goes forward, Shift + F6 goes back, and hidden panes are skipped. Inside the card or the panel, Tab and Shift + Tab move between its buttons and stay inside it; F6 back to the map (or a click on it) returns Tab to stepping through trees.'],
     ['History', 'Click History (top right) to open or close the Woodland History drawer. It has no keyboard shortcut.'],
@@ -412,6 +412,7 @@
     g: Object.freeze({ action: 'rings' }),
     x: Object.freeze({ action: 'seeThrough' }),
     m: Object.freeze({ action: 'singleRack' }),
+    o: Object.freeze({ action: 'overhead' }),
     t: Object.freeze({ action: 'overhead' }),
     // Wave 2: I opens the Stand Inspection on the selected Crop Tree (main.js openOrFocusStandInspection).
     i: Object.freeze({ action: 'inspect' }),

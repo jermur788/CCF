@@ -24,7 +24,7 @@ const TERRAIN_PICK_OCCLUSION_M = 0.05;
 const DEFAULT_POLAR_RAD = (40 * Math.PI) / 180; // ~40 deg off vertical (within 35-45 deg requirement)
 const DEFAULT_AZIMUTH_RAD = (22 * Math.PI) / 180;
 const MIN_POLAR_RAD = 0.08;
-// Overhead snap (T): OrbitControls gimbal-locks at a polar angle of exactly 0, so "straight down" is this tiny angle off
+// Overhead snap (O): OrbitControls gimbal-locks at a polar angle of exactly 0, so "straight down" is this tiny angle off
 // vertical (0.006 deg). The azimuth is kept, so the screen orientation (camera up projected on the ground) does not flip.
 const OVERHEAD_POLAR_RAD = 1e-4;
 const SNAP_DURATION_MS = 420;
@@ -155,14 +155,14 @@ export function cameraRelativePanDirection(heldKeys, azimuthRad) {
   return { x: x / len, z: z / len };
 }
 
-// Overhead snap (T) zoom, playtest controls pass 2026-12-14. The fit used for the angled view leaves room for crowns
+// Overhead snap (O) zoom, playtest controls pass 2026-12-14. The fit used for the angled view leaves room for crowns
 // projecting upwards at 40 degrees, which from straight overhead reads as a zoomed-out view of the countryside round a small
 // stand. Overhead, the zoom instead fits the stand's footprint (as turned on screen by the camera's compass direction) to
 // the view with a small margin, capped at OVERHEAD_MAX_ZOOM_GAIN. An elongated rack may need more room after an orbit.
 // Pure: bounds { spanX, spanZ }, aspect = width / height, baseHalfHeightM = the angled fit's half-height.
 export const OVERHEAD_FIT_MARGIN = 1.08;
 export const OVERHEAD_MAX_ZOOM_GAIN = 2;
-// Wave 4: the T snap no longer changes the zoom (it keeps the player's zoom); this fit stays exported for its unit checks.
+// Wave 4: the Overhead snap no longer changes the zoom (it keeps the player's zoom); this fit stays exported for its unit checks.
 export function overheadFitZoom(bounds, aspect, azimuthRad, baseHalfHeightM) {
   if (!bounds || !(baseHalfHeightM > 0)) return 1;
   const a = Number.isFinite(aspect) && aspect > 0.2 ? aspect : 1.6;
@@ -1767,8 +1767,28 @@ export function createView25dRenderer() {
     }
   }
 
-  // Wave 4: entering overhead keeps the player's exact zoom. It pans to centre on the selected tree (or the whole woodland's
-  // centre when none is selected), then tilts. Returning to the angled view keeps the current framing too.
+  // A pan can leave the orbit target above or below the ground. Slide along the
+  // viewing ray before tilting, so the ground under the centre stays put.
+  function centreOnGround() {
+    camera.updateMatrixWorld();
+    raycaster.setFromCamera(ndc.set(0, 0), camera);
+    const hit = raycaster.intersectObjects(currentBuild.pickableGroundMeshes, false)[0];
+    if (hit) {
+      centreOnScenePoint(hit.point.x, hit.point.y, hit.point.z);
+      return;
+    }
+    // Outside the pickable racks, use the surrounding countryside's height.
+    const point = controls.target.clone();
+    const look = raycaster.ray.direction;
+    for (let i = 0; i < 8; i++) {
+      const dy = sampleTargetGroundY(point.x, point.z) - point.y;
+      if (Math.abs(dy) < 0.001) break;
+      point.addScaledVector(look, dy / look.y);
+    }
+    centreOnScenePoint(point.x, point.y, point.z);
+  }
+
+
   // The animation runs on requestAnimationFrame, but its end state never depends on frame cadence: a large software-rendered
   // canvas (e.g. SwiftShader at 1920x1080) can take longer than the whole animation per frame, or frames can stop entirely
   // (hidden tab). A completion timer at the animation's duration therefore applies the final angle and ends the snap if the
@@ -1789,7 +1809,7 @@ export function createView25dRenderer() {
     applyContours();
     if (overhead && currentBuild) {
       if (Number.isFinite(cmd.xM) && Number.isFinite(cmd.zM)) focusPoint(cmd);
-      else centreOnScenePoint(currentBuild.bounds.cx, currentBuild.bounds.cy, currentBuild.bounds.cz);
+      else centreOnGround();
     }
     // Widen the orbit limit first so the controls never clamp the animation; narrow it again once back at 40 degrees.
     controls.minPolarAngle = OVERHEAD_POLAR_RAD;

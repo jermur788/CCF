@@ -152,7 +152,7 @@ check('K02 Shift + n switches to the n-th lens of the lens bar by event.code (US
 });
 
 check('K03 letters C H Z R Q E G X M T and [ ] map to their actions (either case); W A S D N and arrows pan; E is not pan-east', () => {
-  const expect = { c: 'crop', h: 'habitat', z: 'undo', r: 'resetCamera', q: 'rack', e: 'rack', g: 'rings', x: 'seeThrough', m: 'singleRack', t: 'overhead',
+  const expect = { c: 'crop', h: 'habitat', z: 'undo', r: 'resetCamera', q: 'rack', e: 'rack', g: 'rings', x: 'seeThrough', m: 'singleRack', o: 'overhead', t: 'overhead',
     '[': 'rack', ']': 'rack' };
   for (const [key, action] of Object.entries(expect)) {
     assert.equal(shortcutAction({ key }).action, action, key);
@@ -1818,7 +1818,7 @@ checkAsync('W2-K15 bounce-out root cause: selecting a tree in another rack chang
   assert.match(adapter, /pendingFocusAreaId = keepCamera \? null : areaId;/);
 });
 
-checkAsync('W2-K16 overhead T zoom fits the stand footprint: up to twice as close, with room for an orbited long stand', async () => {
+checkAsync('W2-K16 the standalone overhead zoom calculation fits the stand footprint: up to twice as close, with room for an orbited long stand', async () => {
   const { overheadFitZoom, OVERHEAD_MAX_ZOOM_GAIN } = await import(adapterUrl);
   assert.equal(OVERHEAD_MAX_ZOOM_GAIN, 2);
   // Scenario 1 starter (40 x 40 m) and a 3-rack Builder stand (60 x 80 m) at 16:9, with the angled-fit half-heights

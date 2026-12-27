@@ -111,12 +111,14 @@ test('item 7: inline map instructions teach explicit ticks without duplicate seq
   assert.match(src('multi.css'), /\.tutorial-rhythm-keys \{[^}]*margin-left: auto;[^}]*white-space: nowrap;/s);
 });
 
-test('item 8: T keeps the zoom and only pans to the selected tree or the woodland centre', () => {
+test('item 8: Overhead keeps zoom and uses the centre ground ray unless explicitly focused', () => {
   const adapter = src('map/view25d/adapter.js');
   const snap = adapter.slice(adapter.indexOf('function snapOverhead('), adapter.indexOf('function focusPoint('));
   assert.equal((snap.match(/camera\.zoom\s*=/g) || []).length, 0);
   assert.match(snap, /if \(Number\.isFinite\(cmd\.xM\) && Number\.isFinite\(cmd\.zM\)\) focusPoint\(cmd\);/);
-  assert.match(snap, /else centreOnScenePoint\(currentBuild\.bounds\.cx, currentBuild\.bounds\.cy, currentBuild\.bounds\.cz\);/);
+  assert.match(snap, /else centreOnGround\(\);/);
+  assert.match(adapter, /setFromCamera\(ndc.set\(0, 0\), camera\);\s+const hit = raycaster.intersectObjects\(currentBuild.pickableGroundMeshes/);
+  assert.doesNotMatch(snap, /bounds\.cx/);
 });
 
 test('item 9: the map workspace owns Tab except in a modal dialog or a text field', () => {

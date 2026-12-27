@@ -386,7 +386,7 @@ export function controlIcon(name) {
 
 // Match only controls, never a Class C stem, a rack number, a year or the article “A”. Wave 4: a free-standing + or − / -
 // (spaces around it, never Shift + n or a hyphenated word) is the zoom key, and “arrow keys” is drawn as the four arrows.
-const references = /(?<=^|[\s(])(?<!Shift )[+−-](?=[\s),]|$)|\b(?:arrow keys|W A S D|Tab|Space(?:bar)?|[GHTQE]|(?<!Class )C|1(?:–|-| to )5|(?<=Shift \+ |Shift and press )[1-5]|[Ll]eft-click|[Rr]ight-click|(?:scroll )?wheel|left mouse button|right button to orbit|Overlays|Rack(?= tab)|Retain as Crop Tree|Extend Treatment|Work Plan|Advance Year)\b/g;
+const references = /(?<=^|[\s(])(?<!Shift )[+−-](?=[\s),]|$)|\b(?:arrow keys|W A S D|Tab|Space(?:bar)?|[GHOTQE]|(?<!Class )C|1(?:–|-| to )5|(?<=Shift \+ |Shift and press )[1-5]|[Ll]eft-click|[Rr]ight-click|(?:scroll )?wheel|left mouse button|right button to orbit|Overlays|Rack(?= tab)|Retain as Crop Tree|Extend Treatment|Work Plan|Advance Year)\b/g;
 function controlNames(reference) {
   if (reference === '+') return ['plus'];
   if (reference === '−' || reference === '-') return ['minus'];

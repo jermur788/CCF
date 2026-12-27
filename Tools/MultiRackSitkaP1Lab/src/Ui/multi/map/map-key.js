@@ -543,7 +543,7 @@ function renderCompactLegend(frame) {
   host.replaceChildren(...chips);
   const ctx = byId('legend-context-label');
   // Unified Woodland View: the compact key lists what is on the map now (contextual chips come and go with the selection).
-  if (ctx) ctx.textContent = expanded ? 'Every symbol on the map' : 'Symbols on the map now · ' + spec.lensLabel;
+  if (ctx) ctx.textContent = (expanded ? 'All symbols' : spec.lensLabel) + ' · Overhead (O)';
   const toggle = byId('legend-toggle');
   // Slice 3: "Show all symbols" is a switch with a fixed label; aria-expanded carries its state (and its look).
   if (toggle) toggle.setAttribute('aria-expanded', String(expanded));
