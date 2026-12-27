@@ -1020,6 +1020,19 @@ internal sealed class RackStand
             point = tree.root.position + Vector3.up * Mathf.Min(CueHeight, tree.height);
             label = RackCoach.Short(tree.name);
         }
+        return ProjectCue(point, label);
+    }
+
+    RackCue Pin(RackDisplay display)
+    {
+        var pin = display.Waypoint;
+        if (display.Raised || pin.Id == null) return default;
+        var point = pin.Point;
+        return ProjectCue(new Vector3(point.x, surface.SurfaceHeight(point.x, point.y) + CueHeight, point.y), pin.Label);
+    }
+
+    RackCue ProjectCue(Vector3 point, string label)
+    {
         var towards = Vector3.ProjectOnPlane(point - view.transform.position, Vector3.up);
         var facing = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up);
         return new RackCue(label, towards.magnitude, view.WorldToViewportPoint(point), Vector3.SignedAngle(facing, towards, Vector3.up));
@@ -1129,6 +1142,6 @@ internal sealed class RackStand
             lens,
             Cue(firstReport?.Spotlight, display.Raised || release.Listed != null),
             inspection == null ? null : firstReport == null ? session.ComparisonNote(inspection.id) : RackCoach.InspectNote(firstReport, inspection.id, inspection.defect, inspection.quality, inspection.vigour),
-            Previewing, tree?.id));
+            Previewing, tree?.id, Pin(display)));
     }
 }

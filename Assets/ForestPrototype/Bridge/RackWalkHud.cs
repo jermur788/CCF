@@ -29,7 +29,10 @@ internal sealed class RackWalkHud : IRackHudView
     // The marker to the guided tree.
     readonly VisualElement cue, cueArrow;
     readonly Label cueWords;
-    CueSide cueSide;
+    readonly VisualElement pin, pinArrow;
+    readonly Label pinWords;
+    readonly Button clearWaypoint, dismissHelp;
+    CueSide cueSide, pinSide;
     readonly Button size;
     readonly Image fullMap;
     RackTablet tablet;
@@ -86,6 +89,12 @@ internal sealed class RackWalkHud : IRackHudView
         cueWords = Text(cue, "", "cue-words");
         cueWords.pickingMode = PickingMode.Ignore;
         Visible(cue, false);
+        pin = Box(layer, "tree-cue", "waypoint");
+        pin.pickingMode = PickingMode.Ignore;
+        pinArrow = Box(pin, "cue-arrow");
+        pinArrow.generateVisualContent += ctx => RackInk.Pointer(ctx.painter2D, pinArrow.contentRect, pinSide, true);
+        pinWords = Text(pin, "", "cue-words");
+        Visible(pin, false);
         top = Box(layer, "field-row", "field-band", "field-top");
         rack = Text(top, "", "title", "field-name");
         objective = Text(top, "", "field-objective");
@@ -173,6 +182,8 @@ internal sealed class RackWalkHud : IRackHudView
         tabletBar = Box(layer, "field-row", "tablet-bar");
         size = Action(tabletBar, "", RackCommand.ToggleSize, "tablet-size");
         tabletHint = Text(tabletBar, "", "tablet-hint");
+        dismissHelp = Action(tabletBar, "[Enter]  Got it", RackCommand.DismissTabletHelp, "tablet-dismiss");
+        clearWaypoint = Action(tabletBar, "[Del]  Clear pin", RackCommand.ClearWaypoint, "clear-pin");
         Visible(tabletBar, false);
         root.RegisterCallback<DetachFromPanelEvent>(_ =>
         {
@@ -233,8 +244,12 @@ internal sealed class RackWalkHud : IRackHudView
                 ? guide.worldBound.xMin / width : 1;
             tablet.Render(s);
             fullMap.image = s.Expanded ? tablet.ScreenImage : null;
-            tabletHint.text = LowerTablet + "   ·   WASD  Walk   ·   Wheel  Zoom   ·   Drag / arrows  Pan" +
-                (s.Expanded ? "" : "   ·   G  Rotate");
+            Visible(clearWaypoint, s.Waypoint.Id != null);
+            Visible(dismissHelp, s.TabletHelp);
+            tabletHint.text = s.TabletHelp
+                ? "Click a tree to inspect it and set a pin. Drag to pan. Scroll to zoom.\n[WASD] Walk    [G] Rotate    [T] Lower    [F10] Return to Woodland Map"
+                : "[T] / [Esc] Lower    [WASD] Walk    Wheel Zoom    Drag Pan    Click to pin" +
+                    (s.Expanded ? "" : "    [G] Rotate") + "    [F10] Return to map";
             size.text = s.Expanded ? "B   Restore" : "B   Full screen";
         }
         else if (state.Raised) tablet?.Hide();
@@ -303,8 +318,9 @@ internal sealed class RackWalkHud : IRackHudView
             (showNotes ? "Close inspection" : s.Competitors != null ? "Close the list" : RackCoach.ReturnLabel);
         Visible(notice, !s.Raised && s.Notice != null);
         notice.text = s.Notice ?? "";
-        Cue(s);
         Visible(notes, showNotes);
+        var target = PlaceCue(s.Cue, cue, cueWords, cueArrow, ref cueSide, default);
+        PlaceCue(s.Pin, pin, pinWords, pinArrow, ref pinSide, target);
         if (!showNotes) return;
         var key = (s.Inspection, s.InspectNote, InspectKeys(s));
         if (noteKey.Equals(key)) return;
@@ -478,15 +494,16 @@ internal sealed class RackWalkHud : IRackHudView
     // The marker keeps to the part of the view no panel covers. Everything is measured in the panel's own units.
     const float CueMargin = 14;
 
-    void Cue(in RackHudState s)
+    Rect PlaceCue(RackCue marker, VisualElement plate, Label words, VisualElement arrow,
+        ref CueSide previous, Rect avoid)
     {
         float width = layer.layout.width, height = layer.layout.height;
-        bool show = s.Cue.Shown && width > 0 && height > 0;
-        Visible(cue, show);
-        if (!show) return;
-        cueWords.text = RackCues.Words(s.Cue);
+        bool show = marker.Shown && width > 0 && height > 0;
+        Visible(plate, show);
+        if (!show) return default;
+        words.text = RackCues.Words(marker);
         // Its size is known from the second frame on. A guess serves the first.
-        var size = new Vector2(cue.layout.width > 0 ? cue.layout.width : 200, cue.layout.height > 0 ? cue.layout.height : 46);
+        var size = new Vector2(plate.layout.width > 0 ? plate.layout.width : 200, plate.layout.height > 0 ? plate.layout.height : 46);
         bool Showing(VisualElement item) => item.resolvedStyle.display != DisplayStyle.None && item.layout.width > 0;
         float left = CueMargin, right = width - CueMargin, bottom = 0;
         if (Showing(guide)) left = Mathf.Max(left, guide.layout.xMax + CueMargin);
@@ -494,13 +511,17 @@ internal sealed class RackWalkHud : IRackHudView
         if (Showing(notes)) right = Mathf.Min(right, notes.layout.xMin - CueMargin);
         float ceiling = (Showing(top) ? top.layout.yMax : 0) + CueMargin;
         var free = Rect.MinMaxRect(left / width, bottom / height, right / width, 1 - ceiling / height);
-        var (side, centre) = RackCues.Place(s.Cue, cueSide, size / new Vector2(width, height), free);
-        if (side != cueSide) cueArrow.MarkDirtyRepaint();
-        cueSide = side;
-        cue.EnableInClassList("cue-left", side == CueSide.Left);
-        cue.EnableInClassList("cue-right", side == CueSide.Right);
-        cue.style.left = centre.x * width - size.x / 2;
-        cue.style.top = (1 - centre.y) * height - size.y / 2;
+        var (side, centre) = RackCues.Place(marker, previous, size / new Vector2(width, height), free);
+        if (side != previous) arrow.MarkDirtyRepaint();
+        previous = side;
+        plate.EnableInClassList("cue-left", side == CueSide.Left);
+        plate.EnableInClassList("cue-right", side == CueSide.Right);
+        var box = new Rect(centre.x * width - size.x / 2, (1 - centre.y) * height - size.y / 2, size.x, size.y);
+        if (box.Overlaps(avoid))
+            box.y = avoid.yMin - size.y - 8 >= ceiling ? avoid.yMin - size.y - 8 : avoid.yMax + 8;
+        plate.style.left = box.x;
+        plate.style.top = box.y;
+        return box;
     }
 
     // The Tree Inspector, as the 2D game's tree panel: the portrait and name, three size boxes, the stem

@@ -9,6 +9,66 @@ public sealed class RackTabletTests
     static readonly Rect Racks = Rect.MinMaxRect(0, 0, 40, 40);
     static readonly Rect Plot = new(0, 0, 500, 400);
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void EitherButtonPicksButADragCannotMoveThePin(bool right)
+    {
+        var display = new RackDisplay();
+        var gesture = new MapGesture();
+        var a = new RackCrown("A-1", "sitka-spruce", "", Vector2.up, 2);
+        var b = new RackCrown("A-2", "sitka-spruce", "", Vector2.right, 2);
+        var pin = display.Waypoint;
+        display.Toggle();
+        gesture.Press(Vector2.zero, right);
+        Assert.That(gesture.Right, Is.EqualTo(right));
+        Assert.That(gesture.Release(), Is.True);
+        pin.Set(0, a);
+        gesture.Press(Vector2.zero, right);
+        gesture.Hold(Vector2.up * 12);
+        gesture.Hold(Vector2.zero);
+        Assert.That(gesture.Release(), Is.False);
+        Assert.That(pin.Id, Is.EqualTo(a.Id));
+        pin.Set(0, b);
+        display.Toggle();
+        Assert.That(pin.Point, Is.EqualTo(b.Point));
+        Assert.That(new RackDisplay().Waypoint.Id, Is.Null);
+        pin.Clear();
+        Assert.That(pin.Id, Is.Null);
+        pin.Set(0, b);
+        pin.Check(new[] { new RackMapSummary(0, Racks, new[] { a }) });
+        Assert.That(pin.Id, Is.Null);
+    }
+
+    [Test]
+    public void TabletControlsAreDismissibleAndRememberedAcrossWalks()
+    {
+        int saved = PlayerPrefs.GetInt(RackDisplay.HelpKey, -1);
+        try
+        {
+            PlayerPrefs.DeleteKey(RackDisplay.HelpKey);
+            var display = new RackDisplay();
+            display.Toggle();
+            display.ShowTabletHelpOnce();
+            Assert.That(display.TabletHelp, Is.True);
+            display.DismissTabletHelp();
+            Assert.That(display.TabletHelp, Is.False);
+            display.Toggle();
+            display.Toggle();
+            display.ShowTabletHelpOnce();
+            Assert.That(display.TabletHelp, Is.False);
+            var second = new RackDisplay();
+            second.Toggle();
+            second.ShowTabletHelpOnce();
+            Assert.That(second.TabletHelp, Is.False);
+        }
+        finally
+        {
+            if (saved == -1) PlayerPrefs.DeleteKey(RackDisplay.HelpKey);
+            else PlayerPrefs.SetInt(RackDisplay.HelpKey, saved);
+            PlayerPrefs.Save();
+        }
+    }
+
     // Panel coordinates. The first disc is the player's arrow, followed by the paint badges at marked trunks.
     // Every badge is 22 high and 58 wide, the largest the map draws.
     static Rect?[] CheckTags(float scale, Vector2?[] trunks, params Vector2[] marks)

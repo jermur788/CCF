@@ -63,6 +63,8 @@ public sealed partial class StandaloneSessionMenu
             else if (command == RackCommand.ToggleCropLens) rackStand.CycleLens(display);
             else if (command == RackCommand.ToggleHabitatLens) rackStand.ToggleHabitatLens(display);
             else if (command == RackCommand.CycleHold) display.CycleHold();
+            else if (command == RackCommand.ClearWaypoint) display.Waypoint.Clear();
+            else if (command == RackCommand.DismissTabletHelp) display.DismissTabletHelp();
             else if (command == RackCommand.ToggleSize) display.ToggleSize();
             else if (command == RackCommand.ToggleGuide) RackKeys.TogglePanel(display, rackStand.Teaching);
             else if (command is RackCommand.TabletPickInSection or RackCommand.TabletPickElsewhere)
@@ -93,6 +95,7 @@ public sealed partial class StandaloneSessionMenu
         rackStand.SuspendInput();
         if (display.Raised)
         {
+            display.ShowTabletHelpOnce();
             walkYaw = player.transform.rotation;
             walkPitch = player.LookPitch;
         }
@@ -122,6 +125,8 @@ public sealed partial class StandaloneSessionMenu
         // hooks, including the two frames of warp protection on re-enable.
         if (Application.isFocused && keyboard != null)
         {
+            if (keyboard.deleteKey.wasPressedThisFrame) display.Waypoint.Clear();
+            if (display.TabletHelp && keyboard.enterKey.wasPressedThisFrame) display.DismissTabletHelp();
             if (keyboard.rKey.wasPressedThisFrame) display.CycleHud();
             if (keyboard.gKey.wasPressedThisFrame && display.Raised && !display.Expanded) display.CycleHold();
             if (keyboard.bKey.wasPressedThisFrame) display.ToggleSize();
@@ -219,7 +224,7 @@ public sealed partial class StandaloneSessionMenu
             WalkControls[0], WalkControls[1],
             new[] { "E", "Inspect the aimed tree. Aim at another and press E to switch. On the same tree or empty ground, E closes the card." },
             new[] { "T", "Raise or lower the read-only tablet. Lower it to look around." },
-            new[] { "Tablet map", "WASD walks. Wheel zooms. Drag or use arrows to pan. Click a tree for details." },
+            new[] { "Tablet map", "WASD walks. Wheel zooms. Drag or use arrows to pan. Click a tree for details and a waypoint. Delete clears the waypoint." },
             new[] { "G / B / R", "Change hold / expand or restore the tablet / cycle HUD." },
             new[] { "Tab", "On foot: free the cursor for buttons or return to looking. A click in the woodland also returns." },
             new[] { "M", "Open or close Why does this matter? on a guided walk." }

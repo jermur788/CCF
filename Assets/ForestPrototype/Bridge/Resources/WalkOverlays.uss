@@ -315,6 +315,10 @@
     background-color: rgba(16, 41, 33, 0.94); border-width: 2px; border-color: #f7d983;
 }
 .cue-words { color: #fff5dc; font-size: 17px; -unity-font-style: bold; white-space: nowrap; -unity-text-align: middle-center; }
+.tree-cue.waypoint { border-color: #6ff0ff; background-color: #082939; }
+.waypoint .cue-words { color: #a4f6ff; }
+.tablet-bar .clear-pin { color: #a4f6ff; border-color: #6ff0ff; margin-left: 8px; }
+.tablet-bar .tablet-dismiss { color: #172621; background-color: #f7d983; }
 .cue-arrow { width: 24px; height: 20px; }
 .tree-cue.cue-left { flex-direction: row; }
 .tree-cue.cue-right { flex-direction: row-reverse; }

@@ -173,25 +173,25 @@ internal static class RackMapInk
         }
     }
 
-    // The 2D map's round, dark "C" badge with a gold rim. The letter is an open arc rather than
-    // text, so it stays centred at every zoom and keeps its place in the drawing order.
-    internal static void CropBadge(Painter2D p, Vector2 c, float r)
+    internal static readonly Color32 Pin = new(111, 240, 255, 255);
+
+    internal static void Waypoint(Painter2D p, Vector2 trunk)
     {
-        RackInk.Disc(p, c, r, Tag);
-        RackInk.Disc(p, c, r, CropGold, Mathf.Max(1.6f, r * .16f));
-        Arc(p, c, r * .42f, .13f, .87f, Mathf.Max(1.6f, r * .18f), TagText);
+        var top = trunk + Vector2.down * 19;
+        RackInk.Stroke(p, Tag, 7, trunk, top);
+        RackInk.Stroke(p, Pin, 3, trunk, top);
+        RackInk.Disc(p, top, 11, Tag);
+        RackInk.Disc(p, top, 8, Pin);
+        RackInk.Disc(p, top, 3.5f, Tag);
     }
 
     internal static void HabitatBadge(Painter2D p, Vector2 c, float r)
     {
-        RackInk.Disc(p, c, r, Tag);
-        RackInk.Disc(p, c, r, HabitatGreen, Mathf.Max(1.6f, r * .16f));
-        var x = Vector2.right * r * .32f;
-        var y = Vector2.up * r * .48f;
-        float width = Mathf.Max(1.6f, r * .18f);
-        RackInk.Stroke(p, TagText, width, c - x - y, c - x + y);
-        RackInk.Stroke(p, TagText, width, c + x - y, c + x + y);
-        RackInk.Stroke(p, TagText, width, c - x, c + x);
+        var left = c + new Vector2(-.8f, .55f) * r;
+        var right = c + new Vector2(.8f, .55f) * r;
+        var top = c + Vector2.down * r;
+        RackInk.Stroke(p, Tag, 5, left, top, right, left);
+        RackInk.Stroke(p, HabitatGreen, 2.5f, left, top, right, left);
     }
 
     // A tree to fell: two amber slashes on a dark disc.
@@ -311,7 +311,7 @@ internal static class RackMapInk
         var c = box.center;
         switch (kind)
         {
-            case "Crop": CropBadge(p, c, 15 * k); break;
+            case "Crop": Crop(p, c, 12 * k); break;
             case "Habitat": HabitatBadge(p, c, 15 * k); break;
             case "Fell":
                 Dashed(p, c, 13 * k, PendingAmber, 3.2f * k, 8 * k, 5 * k);

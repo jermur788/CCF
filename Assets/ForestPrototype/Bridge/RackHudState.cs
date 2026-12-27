@@ -8,7 +8,7 @@ using UnityEngine;
 
 // TabletPickInSection / TabletPickElsewhere: a tree was clicked on the tablet map, inside or outside
 // the section the guide is asking about.
-internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize, ToggleGuide, ToggleCropLens, ToggleHabitatLens, TabletPickInSection, TabletPickElsewhere }
+internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize, ToggleGuide, ToggleCropLens, ToggleHabitatLens, ClearWaypoint, DismissTabletHelp, TabletPickInSection, TabletPickElsewhere }
 internal enum RackPage { Hidden, Folded, Recognise, Why, Mark, Correct, Check, Inspect }
 
 internal enum FootHud { FieldFrame, MinimalSight, Hidden }
@@ -24,6 +24,19 @@ internal static class RackLenses
 // These choices live for one walk. Changing the grip never changes the HUD.
 internal sealed class RackDisplay
 {
+    public readonly RackWaypoint Waypoint = new();
+    public bool TabletHelp { get; private set; }
+    internal const string HelpKey = "CCF.RackTablet.Controls.v1";
+
+    public void ShowTabletHelpOnce()
+    {
+        if (!Raised || PlayerPrefs.HasKey(HelpKey)) return;
+        TabletHelp = true;
+        PlayerPrefs.SetInt(HelpKey, 1);
+        PlayerPrefs.Save();
+    }
+    public void DismissTabletHelp() => TabletHelp = false;
+
     public FootHud Hud { get; private set; }
     public TabletHold Hold { get; private set; }
     public bool Raised { get; private set; }
@@ -56,6 +69,7 @@ internal sealed class RackDisplay
     public void Toggle()
     {
         Raised = !Raised;
+        if (!Raised) DismissTabletHelp();
         Expanded = false;
     }
     public void CycleHud() => Hud = (FootHud)(((int)Hud + 1) % 3);
@@ -262,7 +276,9 @@ internal readonly struct RackHudState
     public readonly RackLens? Lens;
     public readonly bool HabitatLens;
     // The marker to the guided tree, if the step has one.
-    public readonly RackCue Cue;
+    public readonly RackCue Cue, Pin;
+    public readonly RackWaypoint Waypoint;
+    public readonly bool TabletHelp;
     // What the guide says about the inspected tree, or null.
     public readonly string InspectNote;
     public readonly bool Previewing;
@@ -282,8 +298,11 @@ internal readonly struct RackHudState
         IReadOnlyDictionary<string, IReadOnlyList<RackRank>> ranks = null,
         CompetitorCard competitors = null, IReadOnlyList<RankBadge> badges = null,
         IReadOnlyList<string> suggested = null, RackLens? lens = null, RackCue cue = default,
-        string inspectNote = null, bool previewing = false, string sighted = null)
+        string inspectNote = null, bool previewing = false, string sighted = null, RackCue pin = default)
     {
+        Waypoint = display.Waypoint;
+        Pin = pin;
+        TabletHelp = display.TabletHelp;
         Sighted = sighted;
         Lens = lens;
         HabitatLens = display.HabitatLens;

@@ -19,9 +19,11 @@ internal struct MapGesture
     Vector2 last;
     public bool Dragging { get; private set; }
     public bool Held => pressedAt.HasValue;
+    public bool Right { get; private set; }
 
-    public void Press(Vector2 point)
+    public void Press(Vector2 point, bool right = false)
     {
+        Right = right;
         pressedAt = last = point;
         Dragging = false;
     }
@@ -357,6 +359,7 @@ internal sealed class RackTablet
         state = next;
         if (state.Expanded) body.FullMap();
         else body.Present(state.Hold, true, GuideLeft);
+        if (changed) state.Waypoint.Check(state.Summaries);
         if (changed || visible == null) Fit();
         if (!ReferenceEquals(rankedFrom, state.Ranks)) IndexCompetitors();
         if (frameOnLayout && canvas.contentRect.width > 0 && canvas.contentRect.height > 0)
@@ -388,10 +391,19 @@ internal sealed class RackTablet
                 if (view.Zoom <= RackTabletView.MinZoom && framing == TabletScope.Rack) Frame(Wider(framing, complete));
                 else ZoomBy(1 / RackTabletView.WheelStep, null);
             }
-            else if (pointing.Picked != null && card.Clear.worldBound.Contains(point)) pointing.ClearPick();
+            else if (pointing.Picked != null && card.Clear.worldBound.Contains(point))
+            {
+                pointing.ClearPick();
+                state.Waypoint.Clear();
+            }
             else if (OverMap(point)) gesture.Press(point);
         }
+        if (!showPlan && pointer && mouse.rightButton.wasPressedThisFrame && OverMap(point))
+            gesture.Press(point, right: true);
         if (!showPlan) MapInput(pointer, mouse, point);
+        else gesture.Cancel();
+        if (logFrames)
+            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_TABLET_PIN {0} {1}", state.Waypoint.Id ?? "-", state.TabletHelp);
         if (logFrames)
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_MAP_VIEW {0:F3} {1:F3} {2:F3} {3} {4}",
                 view.Centre.x, view.Centre.y, view.Zoom, pointing.Picked ?? "-", showPlan);
@@ -435,7 +447,7 @@ internal sealed class RackTablet
             grain.MarkDirtyRepaint();
             crowns.MarkDirtyRepaint();
         }
-        var key = (view.Zoom, view.Centre, canvas.contentRect, state.Position, state.Heading, pointing.Hovered, pointing.Picked,
+        var key = (view.Zoom, view.Centre, canvas.contentRect, state.Position, state.Heading, pointing.Hovered, pointing.Picked, state.Waypoint.Id,
             state.Summaries, state.Ranks, state.Guide.Section, visible, focus, state.Suggested);
         if (!key.Equals(drawn))
         {
@@ -452,7 +464,7 @@ internal sealed class RackTablet
         Rect area = canvas.contentRect, mapArea = UnderPills(area);
         bool over = pointer && OverMap(point);
         var local = canvas.WorldToLocal(point);
-        if (pointer && gesture.Held && mouse.leftButton.isPressed)
+        if (pointer && gesture.Held && (gesture.Right ? mouse.rightButton : mouse.leftButton).isPressed)
         {
             if (point.x >= 0)
             {
@@ -463,10 +475,16 @@ internal sealed class RackTablet
         else if (gesture.Held)
         {
             // Released: a press that never became a drag picks the tree under it (or clears the pick).
+            // The final movement and release may arrive in the same frame.
+            if (pointer) gesture.Hold(point);
             if (gesture.Release() && pointer && over)
             {
                 pointing.Click(Nearest(local, area), point);
-                if (pointing.Picked != null && Find(pointing.Picked) is { } hit) Picked?.Invoke(hit.Tree.Point);
+                if (pointing.Picked != null && Find(pointing.Picked) is { } hit)
+                {
+                    state.Waypoint.Set(hit.Map.Rack, hit.Tree);
+                    Picked?.Invoke(hit.Tree.Point);
+                }
             }
         }
         if (over)
@@ -676,7 +694,7 @@ internal sealed class RackTablet
         if (crop != null) state.Ranks.TryGetValue(crop, out rows);
         var cropTree = crop == null ? null : Find(crop);
         float height = TagHeight(scale);
-        var placeKey = (view.Zoom, view.Centre, area, state.Position, rows, state.Summaries, visible, height, mapTools.layout, northPill.layout);
+        var placeKey = (view.Zoom, view.Centre, area, state.Position, rows, state.Summaries, visible, height, mapTools.layout, northPill.layout, state.Waypoint.Id);
         bool again = !placeKey.Equals(placedFor);
         placedFor = placeKey;
         for (int i = 0; i < tags.Length; i++)
@@ -699,6 +717,8 @@ internal sealed class RackTablet
         {
             discs.Clear();
             discs.Add((view.Project(state.Position, mapArea, bounds), ArrowRadius(scale)));
+            if (state.Waypoint.Id != null)
+                discs.Add((view.Project(state.Waypoint.Point, mapArea, bounds) + Vector2.down * 19, 12));
             float badge = BadgeRadius(scale);
             foreach (var tree in drawOrder)
             {
@@ -1035,7 +1055,7 @@ internal sealed class RackTablet
             RackInk.Dashed(p, RackMapInk.Tag, 7, box, 15, 8);
             RackInk.Dashed(p, gold, 3.5f, box, 15, 8);
         }
-        // Selection brackets sit behind the symbols so a pick cannot cross out a letter or the arrow.
+        // Selection brackets sit behind the symbols so a pick cannot cover a mark or the arrow.
         foreach (var (id, width) in new[] { (pointing.Picked, 3.5f), (pointing.Hovered, 2.2f) })
             if (id != null && Find(id) is { } found)
                 RackMapInk.Brackets(p, Project(found.Tree.Point),
@@ -1091,17 +1111,19 @@ internal sealed class RackTablet
             RackInk.Stroke(p, RackMapInk.Tag, 4, end, trunk);
             RackInk.Stroke(p, RackMapInk.TagText, 1.6f, end, trunk);
         }
-        // Each mark can be read without colour, including the C at the centre of a Crop Tree.
+        // Leave the canopy visible inside the gold Crop Tree ring.
         float radius = BadgeRadius(scale);
         foreach (var tree in marked)
         {
             var c = Project(tree.Point);
             if (!area.Contains(c)) continue;
             c = OnPage(c, area, radius);
-            if (!Chipped(tree.Mark)) RackMapInk.CropBadge(p, c, radius);
-            else if (tree.Mark == "HabitatTree") RackMapInk.HabitatBadge(p, c, radius);
+            if (!Chipped(tree.Mark)) continue;
+            if (tree.Mark == "HabitatTree") RackMapInk.HabitatBadge(p, c, radius);
             else RackMapInk.FellBadge(p, c, radius);
         }
+        if (state.Waypoint.Id != null && Find(state.Waypoint.Id) is { } pin)
+            RackMapInk.Waypoint(p, Project(pin.Tree.Point));
         // The player: a gold arrow on a dark chip, pointing the way they face.
         RackInk.Disc(p, at, arrow, RackMapInk.Tag);
         RackInk.Disc(p, at, arrow, gold, 2.4f);

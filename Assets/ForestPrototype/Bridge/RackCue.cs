@@ -1,6 +1,30 @@
 using System;
 using UnityEngine;
 
+// A pin belongs to one walk. Panning away, lowering the map and reaching
+// the trunk all keep it. A new woodland snapshot can retire a missing tree.
+internal sealed class RackWaypoint
+{
+    public string Id { get; private set; }
+    public Vector2 Point { get; private set; }
+    public string Label { get; private set; }
+    public void Set(int rack, RackCrown tree)
+    {
+        Id = tree.Id;
+        Point = tree.Point;
+        Label = "Pin · " + RackCoach.Short(RackStand.Name(rack + 1, tree.Id));
+    }
+    public void Clear() => Id = Label = null;
+    public void Check(System.Collections.Generic.IReadOnlyList<RackMapSummary> maps)
+    {
+        if (Id == null) return;
+        foreach (var map in maps)
+            foreach (var tree in map.Crowns)
+                if (tree.Id == Id) { Set(map.Rack, tree); return; }
+        Clear();
+    }
+}
+
 // The marker that points the player to the one tree a guided step is about: over the trunk while it is in view, and at the
 // side of the view to turn to while it is not. It moves only as the player does, and never flashes.
 internal readonly struct RackCue
