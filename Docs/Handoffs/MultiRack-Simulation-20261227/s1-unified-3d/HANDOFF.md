@@ -17,7 +17,7 @@ Use the host's registered rack walk. The snapshot supplies the objective ID, rac
 
 Look-only registrations cannot write. The guide chooses positions and prompts, never progress on the map. A missing light reading or stump is described as missing. Spacing advice is about 5–7 m at first thinning and 10–12 m at maturity. The host supplies a spacing-filtered Crop Candidate flag, with no separate gap flag. Unity uses only current unmarked suggestions for the optional addition. Earlier marks are remembered locally for the same woodland session, rack, objective and source. A new source or cleared preferences cannot reconstruct earlier decisions from the snapshot alone.
 
-F starts off. Face a marked Crop Tree from within 5 m. Aim or select it to hold one group while looking up or circling. Move beyond 5.6 m, change focus or switch off to clear it. The white habitat example is independent. A nearby amber suggestion is optional. Moss uses the existing floor material and vertex colours in live racks, with no new geometry, package, scene, prefab, engine rule or save format.
+F starts off. It also works on look-only walks, which show competitors without offering new marks. Face a marked Crop Tree from within 5 m. Aim or select it to hold one group while looking up or circling. Move beyond 5.6 m, change focus or switch off to clear it. The white habitat example is independent. A nearby amber suggestion is optional. Moss uses the existing floor material and vertex colours in live racks, with no new geometry, package, scene, prefab, engine rule or save format.
 
 With T raised, walk with WASD, pan with arrows or drag, and zoom with the wheel. Click Full screen or use B, restore, rotate with G and press Esc. The first Esc lowers the tablet without pausing. Try both Inspector and Work Plan tabs. F10 returns directly. Esc on foot closes an inspection or list before the pause menu.
 
@@ -33,20 +33,22 @@ tools="$out/tools"
 ls "$out/$sha"
 ```
 
-The SHA directory holds aggregate test and build reports, the scope audit and player captures under each resolution. The matching Linux executable is in `builds/CCF-S1-20261227-L*-<first seven SHA characters>-Linux-x64/CCF.x86_64`. The build identity must match all 40 characters. Run one gate at a time with the shared Editor lock, no running Editor or player, the verified art pack and at least 15 GiB free on each drive. Inspect the external scripts first. Reuse an existing matching build for player rechecks. Use a fresh tag for captures.
+The SHA directory holds aggregate test and build reports, the scope and privacy audits and player captures in `final/1280x720` and `final/1920x1080`. Use `verified.json` for the individual accepted run paths if a repeat was needed. The matching Linux executable is in `builds/CCF-S1-20261227-L*-<first seven SHA characters>-Linux-x64/CCF.x86_64`. The build identity must match all 40 characters. Run one gate at a time with the shared Editor lock, no running Editor or player, the verified art pack and at least 15 GiB free on each drive. Inspect the external scripts first. Reuse an existing matching build for player rechecks. Use a fresh tag for captures.
 
 ```bash
 bash "$tools/run-gate" broad broad
 bash "$tools/run-gate" play play
 # Only for a fresh build, with an unused sequence during the authorised window
-bash "$tools/build" L96
+bash "$tools/build" L97
 for size in 1280x720 1920x1080; do
     bash "$tools/display" "$size" recheck pocket replicate after-thinning follow-up gap gap-first closing free
 done
 bash "$tools/audit"
+python3 -IB "$tools/verified.py" recheck
+python3 -IB "$tools/private.py"
 ```
 
-The test-only assembly uses reflection to exercise the predefined Unity assembly. No test startup is shipped. The display harness uses a private Xephyr display and disposable data against the prebuilt Phase 2 Release host. It checks walk identity, input, proposal outcomes, return and unlock. Screenshots include `pocket-inspector`, `pocket-ranked`, `pocket-moss`, `pocket-away`, `replicate-tablet`, `replicate-expanded`, `after-thinning-stump`, `follow-up-existing`, `gap-ground-reading` and `closing-floor`. Frame samples include capture overhead and are local observations.
+The test-only assembly uses reflection to exercise the predefined Unity assembly. No test startup is shipped. The display harness uses a private Xephyr display and disposable data against the prebuilt Phase 2 Release host. It checks walk identity, input, proposal outcomes, return and unlock. Screenshots include `pocket-inspector`, `pocket-ranked`, `pocket-moss`, `pocket-away`, `replicate-tablet`, `replicate-expanded`, `after-thinning-stump`, `after-thinning-look-lens`, `follow-up-existing`, `gap-ground-reading` and `closing-floor`. Frame samples include capture overhead and are local observations.
 
 The base passed 430 focused EditMode cases. An intermediate candidate passed 535 focused EditMode and three PlayMode cases. Live testing found a glass edge under the bezel and an unwanted map reset on resizing. The final code moves the displayed glass and click plane together and preserves the map view. One intermediate 1080p run lost host confirmation. Its repeat returned and unlocked. Consult the exact-commit reports before accepting the branch.
 

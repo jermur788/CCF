@@ -215,18 +215,18 @@ public sealed partial class StandaloneSessionMenu
         var rows = new System.Collections.Generic.List<string[]> {
             WalkControls[0], WalkControls[1],
             new[] { "E", "Inspect the aimed tree. Aim at another and press E to switch. On the same tree or empty ground, E closes the card." },
-            new[] { "T", "Raise or lower the read-only tablet. Lower it to look and mark." },
+            new[] { "T", "Raise or lower the read-only tablet. Lower it to look around." },
             new[] { "Tablet map", "WASD walks. Wheel zooms. Drag or use arrows to pan. Click a tree for details." },
             new[] { "G / B / R", "Change hold / expand or restore the tablet / cycle HUD." },
             new[] { "Tab", "On foot: free the cursor for buttons or return to looking. A click in the woodland also returns." },
             new[] { "M", "Open or close Why does this matter? on a guided walk." }
         };
         rows.Add(new[] { "Left on Crop Tree", "On a Crop Tree's trunk: list its ranked competitors and number them. It never sprays. Click again or Esc to close." });
+        rows.Add(new[] { "F", "Field Lens. Face a nearby Crop Tree to compare its rivals. Aim at it to keep them in view as you circle." });
         if (bridge.CanMark)
         {
             rows.Add(new[] { "C / H / X", "Equip Crop (blue), Habitat (white) or Fell (orange). Press the same key to stow." });
             rows.Add(new[] { "Left-click", "Spray the selected colour on a trunk within 4 m, also with the Tree Inspector open." });
-            rows.Add(new[] { "F", "Field Lens. Face a nearby Crop Tree to compare its rivals. Aim at it to keep them in view as you circle." });
             rows.Add(new[] { "Q", "Preview the canopy gap above orange Fell marks. Q restores the trees. This shows no future growth or light levels." });
             rows.Add(new[] { "Right-click", "Clear the aimed mark; a Crop Tree too, before giving it another. Backspace or U undoes the last confirmed change." });
             rows.Add(new[] { "Draft", "Confirmed marks go to the Woodland Map. Habitat marks are session-only and disappear on reload." });

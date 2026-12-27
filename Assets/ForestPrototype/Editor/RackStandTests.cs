@@ -93,7 +93,7 @@ public sealed class RackStandTests
             Assert.That(card?.CropId, Is.EqualTo(list), "the open list");
             Assert.That(Ringed(), Is.Empty, "the distant floor stays quiet even with the list open");
             // Move to each group in turn. No neighbour of a second group may be ringed.
-            if (Session.CanMark && competitors.Length > 0)
+            if (competitors.Length > 0)
             {
                 if (display.Lens(screen.State.Step) == RackLens.Off) Stand.CycleLens(display);
                 foreach (var group in competitors.GroupBy(id => id.Substring(0, 1).ToUpperInvariant()))
@@ -102,6 +102,7 @@ public sealed class RackStandTests
                     eye.position = new Vector3(p.x, 2, p.y + 4.5f);
                     eye.rotation = Quaternion.LookRotation(Vector3.back);
                     Stand.UpdateHud(screen, true, display);
+                    Assert.That(screen.State.Lens, Is.EqualTo(RackLens.On));
                     Assert.That(Ringed(), Is.EquivalentTo(group), "only the faced group gets rings");
                 }
             }
@@ -316,7 +317,7 @@ public sealed class RackStandTests
     });
 
     [Test]
-    public void ALookingWalkShowsOnlyTheOpenList()
+    public void ALookingWalkCanCompareCrownGroupsWithoutAllowingMarks()
     {
         var bridge = Woodland("A", "B");
         bridge.Data["observeOnly"] = true;
@@ -328,6 +329,7 @@ public sealed class RackStandTests
             walk.Shows("A", AllOfA);
             walk.Click("B");
             walk.Shows("B", AllOfB);
+            Assert.That(walk.Session.Propose("b1", "PendingFell"), Is.False);
             walk.Click("B");
             walk.Shows(null);
             return Task.CompletedTask;

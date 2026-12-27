@@ -327,7 +327,7 @@ internal sealed class RackStand
     void UpdateRings(RackLens lens, Vector2 here, Vector2 heading, bool hide)
     {
         if (surface == null) return;
-        bool on = !hide && lens == RackLens.On && session.CanMark;
+        bool on = !hide && lens == RackLens.On;
         focus.Begin(on, here, heading);
         Vector2 At(Stem t) => new(t.foot.x, t.foot.z);
         if (on)
@@ -339,7 +339,8 @@ internal sealed class RackStand
             foreach (var t in byId.Values)
                 if (t.mark == "CropTree" && t.living && !t.buffer)
                     focus.Consider(t.id, At(t), true, selected != null ? selected == t.id : sight == t);
-            if (!session.ReadingOwed && (firstReport == null || firstReport.NoRival || firstReport.Step is RackStep.OwnCrop or RackStep.Crop))
+            // A looking walk can compare existing crowns but has no new marking suggestions.
+            if (session.CanMark && !session.ReadingOwed && (firstReport == null || firstReport.NoRival || firstReport.Step is RackStep.OwnCrop or RackStep.Crop))
                 foreach (string id in suggested) focus.Consider(id, At(byId[id]), false, false);
         }
         selected = null;
@@ -933,7 +934,7 @@ internal sealed class RackStand
 
     public void CycleLens(RackDisplay display)
     {
-        if (!session.CanMark || !display.CycleLens(currentStep)) return;
+        if (!display.CycleLens(currentStep)) return;
         if (display.Hud == FootHud.Hidden)
             Notify("Field Lens " + RackLenses.Name(display.Lens(currentStep)), () => display.Hud == FootHud.Hidden);
     }
@@ -1048,7 +1049,7 @@ internal sealed class RackStand
             session.Progress, maps.Get(session.Rack).Counts,
             new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, Inspection(), strokes, aimed, guide, session.Ranks,
             card, badges, TracksHalf(session) || session.FollowUp ? suggested : null,
-            session.CanMark ? lens : null,
+            lens,
             Cue(firstReport?.Spotlight, display.Raised || release.Listed != null),
             inspection == null || firstReport == null ? null : RackCoach.InspectNote(firstReport, inspection.id, inspection.defect, inspection.quality, inspection.vigour),
             Previewing));
