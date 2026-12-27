@@ -172,7 +172,10 @@ async function round(dll, name) {
 
 let failed = 0;
 for (const name of opt('stand', Object.keys(STANDS).join()).split(',')) {
-  const [a, b] = await Promise.all([round(builds.base, name), round(builds.new, name)]);
+  // Both sides end, and close their browser and server, before a failure on either is reported.
+  const ended = await Promise.allSettled([round(builds.base, name), round(builds.new, name)]);
+  for (const side of ended) if (side.status === 'rejected') throw side.reason;
+  const [a, b] = ended.map((side) => side.value);
   const differ = b.out.filter((s, i) => s.step !== a.out[i]?.step || s.hash !== a.out[i].hash || s.drawn !== a.out[i].drawn)
     .map((s) => { const o = a.out.find((x) => x.step === s.step); return `${s.step} (${o ? (o.hash === s.hash ? 'picture same' : 'PICTURE') + (o.drawn === s.drawn ? '' : ', DRAWN LIST') : 'step missing in base'})`; });
   if (args.includes('--notes')) for (const n of b.notes) console.log('  ' + n);
