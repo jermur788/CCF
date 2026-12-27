@@ -1227,7 +1227,7 @@ export const EXTEND_PREVIEW_COLOURS = Object.freeze({
   removal: 0xff5c4d,
 });
 // MG-01: stroke strengths for ordinary and selected Crop Trees. A thin line needs more strength than the old wide band (0.46).
-export const CROP_RING_SOFT_OPACITY = 0.85;
+export const CROP_RING_SOFT_OPACITY = 0.98;
 export const CROP_RING_SELECTED_OPACITY = 1.0;
 // MG-02: the teaching ring radius (spec A-05). Guidance only: the lower end of the owner's 10-12 m rule of thumb, never an
 // eligibility test. The stand view no longer draws this ring (Wave 2, 2026-12-11); the value stays for diagnostics/tests.
@@ -1831,8 +1831,8 @@ export function createSharedPrimitives() {
     collar: new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide }),
     // Candidate filters (engine Crop / Habitat candidates) and the retained Habitat Tree ring. Display only.
     // Solid, unfilled and fully opaque (Wave 2): one even band, no vertex-colour fade.
-    candidateCropHalo: new MeshBasicMaterial({ color: MG_COLOURS.candidateAmber, transparent: true, opacity: 1, depthWrite: false, side: DoubleSide }),
-    candidateHabitatHalo: new MeshBasicMaterial({ color: MG_COLOURS.candidateHabitatGreen, transparent: true, opacity: 1, depthWrite: false, side: DoubleSide }),
+    candidateCropHalo: new MeshBasicMaterial({ color: MG_COLOURS.candidateAmber, transparent: true, opacity: 0.58, depthWrite: false, side: DoubleSide }),
+    candidateHabitatHalo: new MeshBasicMaterial({ color: MG_COLOURS.candidateHabitatGreen, transparent: true, opacity: 0.58, depthWrite: false, side: DoubleSide }),
     habitatRing: new MeshBasicMaterial({ color: MG_COLOURS.habitatGreen, transparent: true, opacity: 0.95, depthWrite: false, side: DoubleSide }),
   };
   for (const [name, m] of Object.entries(materials)) if (!m.name) m.name = name;

@@ -6,13 +6,33 @@ import { loadingScreenShown, setLoadingScreenStatus } from './intro/intro.js';
 
 const markNames = { CropTree: 'Crop Tree', HabitatTree: 'Habitat Tree', PendingFell: 'Pending Fell' };
 
-// Older servers accept only rackIndex and fence. Both the request and the server reply must permit marking.
+const visits = {
+  'after-thinning': { rack: 1, title: 'Look up through the opening in Rack 2' },
+  'follow-up': { rack: 0, title: 'Revisit your marked Crop Trees', mark: true },
+  gap: { title: 'Compare the ground in a gap and under a crown' },
+  closing: { title: 'Look for different layers of growth' },
+};
+
+// Only the two original starter walks take launcher flags. The others are rack objectives.
 export function walkSettings(capabilities, walkKind, approved, rackIndex, stepId, stage) {
   if (capabilities?.contract !== 2) return {};
-  const marking = walkKind === 'rack' && capabilities.liveMarking === true && !approved;
-  const objective = !marking || rackIndex !== 0 ? null : stage === 'pocket' ? POCKET_OBJECTIVE :
-    stage === 'replicate' && stepId === 'walk-mark' ? WALK_OBJECTIVE : null;
+  const visit = visits[stage];
+  const marking = walkKind === 'rack' && capabilities.liveMarking === true && !approved && (!visit || visit.mark === true);
+  let objective = null;
+  if (visit && walkKind === 'rack' && (visit.rack == null || visit.rack === rackIndex) && (!visit.mark || marking)) {
+    objective = { id: 's1-' + stage, title: visit.title };
+  } else if (marking && rackIndex === 0) {
+    if (stage === 'pocket') objective = POCKET_OBJECTIVE;
+    if (stage === 'replicate' && stepId === 'walk-mark') objective = WALK_OBJECTIVE;
+  }
   return { walkKind, mode: marking ? 'mark' : 'observe', objective };
+}
+
+export function matchesVisit(record, result, view, stage) {
+  return Boolean(record?.walkId && result?.state === 'returned' && result.walkId === record.walkId &&
+    result.walkKind === 'rack' && record.rackIndex === result.rackIndex && record.mode === result.mode &&
+    record.sessionId === view?.sessionId && record.year === view?.source?.ecologicalYear && stage &&
+    record.stage === stage && result.objective?.id === 's1-' + stage);
 }
 
 // The player's 3D preferences, sent with the walk registration only to a server that says it reads them (status
@@ -24,6 +44,12 @@ export function walkPreferences(capabilities, autoSwitchToFell) {
 
 export function walkMessage(bridgeUrl, rackIndex, walkKind, settings, walk, stage) {
   const marking = walkKind === 'rack' && settings.mode === 'mark' && walk.mode === 'mark' && walk.walkKind === 'rack';
+  if (stage && settings.objective && (walk.objective?.id !== settings.objective.id || walk.mode !== settings.mode ||
+      walk.state !== 'opening' || walk.rackIndex !== rackIndex || walk.walkKind !== 'rack')) return null;
+  if (visits[stage]) {
+    if (settings.objective?.id !== 's1-' + stage) return null;
+    stage = null;
+  }
   if (stage && (!marking || walk.state !== 'opening' || walk.rackIndex !== rackIndex ||
       !(stage === 'replicate' || (stage === 'pocket' && rackIndex === 0)))) return null;
   return { type: 'ccf-walk-rack-3d', bridgeUrl, rackIndex, observeOnly: !marking, walkKind, ...(stage ? { tutorialStage: stage } : {}) };
@@ -48,21 +74,7 @@ export function returnToast(walk) {
 // How long the return toast stays before it fades by itself, and the fade. It never takes focus or blocks a click.
 export const TOAST_SHOW_MS = 3400;
 export const TOAST_FADE_MS = 450;
-// The last finished walk's returned marks, for Scenario 1's "Check my marks" (tutorial/runner.js), kept per tab so a reload
-// between the return and the check still knows them. Blocked or corrupt storage simply leaves only this page's copy.
-export const WALK_RETURN_STORAGE_KEY = 'ccf.multi.walk-return.v1';
-export function walkReturnRecord(result, sessionId) {
-  if (!result || !Array.isArray(result.changes) || typeof sessionId !== 'string') return null;
-  return { sessionId, rackIndex: result.rackIndex, outcome: result.state, mapOnly: Boolean(result.mapOnly),
-    changes: result.changes.filter(change => change && typeof change.treeId === 'string')
-      .map(({ treeId, before, after }) => ({ treeId, before: before ?? null, after: after ?? null })) };
-}
-export function readWalkReturn(storage) {
-  try {
-    const value = JSON.parse(storage?.getItem(WALK_RETURN_STORAGE_KEY) ?? 'null');
-    return value && typeof value.sessionId === 'string' && Number.isInteger(value.rackIndex) && Array.isArray(value.changes) ? value : null;
-  } catch { return null; }
-}
+const REGISTRATION_KEY = 'ccf.multi.walk-active.v1';
 
 export function walkSummary({ state: outcome, changes }) {
   const title = outcome === 'expired' ? 'The 3D view stopped responding' :
@@ -199,16 +211,18 @@ export function initWalk(resumeWoodland, tutorialStage) {
     }, reduced ? TOAST_SHOW_MS + TOAST_FADE_MS : TOAST_SHOW_MS);
   }
 
-  // The last finished walk's returned marks, in this page and in this tab's sessionStorage (see WALK_RETURN_STORAGE_KEY).
-  let lastReturn = null;
-  function tabStorage() {
-    try { return window.sessionStorage || null; } catch { return null; }
+  let registration = null;
+  try {
+    window.sessionStorage.removeItem('ccf.multi.walk-return.v1');
+    registration = JSON.parse(window.sessionStorage.getItem(REGISTRATION_KEY));
+  } catch { /* An uninterrupted walk still works without storage. */ }
+  function remember(record) {
+    registration = record;
+    try {
+      if (record) window.sessionStorage.setItem(REGISTRATION_KEY, JSON.stringify(record));
+      else window.sessionStorage.removeItem(REGISTRATION_KEY);
+    } catch { /* Keep this page's registration. */ }
   }
-  function rememberReturn(result) {
-    lastReturn = walkReturnRecord(result, state.view?.sessionId);
-    try { tabStorage()?.setItem(WALK_RETURN_STORAGE_KEY, JSON.stringify(lastReturn)); } catch { /* storage blocked: this page keeps it */ }
-  }
-  hooks.lastWalkReturn = () => lastReturn || readWalkReturn(tabStorage());
 
   // main.js keeps Scenario 1's opening veil up while a walk is starting, opening or open.
   hooks.walkActive = () => starting || Boolean(current) || dialog.open;
@@ -262,6 +276,9 @@ export function initWalk(resumeWoodland, tutorialStage) {
     back.focus();
     status.textContent = 'Refreshing the woodland…';
     const before = state.view;
+    const record = registration;
+    const expected = currentVisit(result);
+    remember(null);
     try {
       await pageIdle();
       // An old undo entry must not reverse a later decision made on the same tree in 3D.
@@ -273,16 +290,24 @@ export function initWalk(resumeWoodland, tutorialStage) {
       if (result.state !== 'returned') setFallback(true);
       if (state.view !== before && state.view?.sessionId === before?.sessionId) {
         showChanges(result.changes);
-        rememberReturn(result);
+        if (record?.walkId === result.walkId && record.sessionId === state.view.sessionId) hooks.restoreWalkView?.(record.camera);
         // A normal return is a calm toast; a cancelled or expired walk keeps the notice the player dismisses.
         if (result.state === 'returned') toast(returnToast(result));
         else notice(returnToast(result));
       } else {
         notice('Walk ended. Re-read the woodland to check the current Work Plan.');
       }
-      // Every finished walk, whatever its outcome: the tutorial opens Rack 1's second half after a walk of Rack 1.
-      if (typeof hooks.walkFinished === 'function') hooks.walkFinished(result);
+      if (state.view !== before && !state.lock && matchesVisit(record, result, state.view, expected)) {
+        hooks.walkFinished?.(result, expected);
+      } else if (record?.stage) {
+        setFallback(true);
+        notice(returnToast(result) + ' Try Walk This Rack in 3D again or use the Woodland Map.');
+      }
     }
+  }
+
+  function currentVisit(result) {
+    return tutorialStage(result.rackIndex);
   }
 
   function openingTitle(index) {
@@ -319,9 +344,10 @@ export function initWalk(resumeWoodland, tutorialStage) {
     try {
       const walk = await request('walk');
       if (!current || current !== asked || cancel.disabled) return;
-      if (walk.state === 'opening' || walk.state === 'walking') show(walk);
+      if (walk.walkId === current.walkId && (walk.state === 'opening' || walk.state === 'walking')) show(walk);
       else if (walk.walkId === current.walkId) await finish(walk);
       else {
+        remember(null);
         close();
         await reread(true);
         notice('The walk changed. Check the current Work Plan.');
@@ -339,7 +365,8 @@ export function initWalk(resumeWoodland, tutorialStage) {
     cancel.disabled = true;
     try {
       const result = await request('walk/cancel', { walkId: current.walkId });
-      if (current) await finish(result);
+      if (current && result.walkId === current.walkId) await finish(result);
+      else throw Error('Walk changed');
     } catch {
       if (!current || life.signal.aborted) return;
       cancel.disabled = false;
@@ -357,7 +384,10 @@ export function initWalk(resumeWoodland, tutorialStage) {
     try {
       const walk = await request('walk');
       if (current || starting) return;
-      if (walk.state === 'opening' || walk.state === 'walking') {
+      if (registration?.walkId && registration.walkId === walk.walkId && ['returned', 'cancelled', 'expired'].includes(walk.state)) {
+        resumeWoodland();
+        await finish(walk);
+      } else if (walk.state === 'opening' || walk.state === 'walking') {
         opening = resumeWoodland();
         if (typeof hooks.showLoadingScreen === 'function') hooks.showLoadingScreen(opening ? 'Opening the woodland in 3D…' : openingTitle(walk.rackIndex));
         show(walk);
@@ -395,7 +425,7 @@ export function initWalk(resumeWoodland, tutorialStage) {
         notice('To walk a rack in 3D, please open the unified desktop app (CCFSimulator.exe).');
         return;
       }
-      if (stage && state.view.approved) {
+      if (stage && (!visits[stage] || visits[stage].mark) && state.view.approved) {
         close();
         notice('Finish or cancel the approved Work Plan before marking in 3D.');
         return;
@@ -419,10 +449,10 @@ export function initWalk(resumeWoodland, tutorialStage) {
       const capabilities = await bridgeRequest('status').catch(() => null);
       const stepId = byId('learn-step').querySelector('[data-tutorial-step-id]')?.dataset.tutorialStepId;
       const settings = walkSettings(capabilities, walkKind, state.view.approved, index, stepId, stage);
-      if (stage && settings.mode !== 'mark') {
+      if (stage && !settings.objective) {
         close();
         setFallback(true);
-        notice('Live marking is unavailable. Continue in 2.5D.');
+        notice('This walk is unavailable. Try again or use the Woodland Map.');
         return;
       }
       const walk = await request('walk', { rackIndex: index, fence, ...settings, ...walkPreferences(capabilities, readAutoSwitchToFell()) });
@@ -432,7 +462,9 @@ export function initWalk(resumeWoodland, tutorialStage) {
         await stop();
         return;
       }
-      setFallback(message.observeOnly);
+      remember({ walkId: walk.walkId, mode: walk.mode, stage, rackIndex: index, sessionId,
+        year: state.view.source.ecologicalYear, camera: hooks.walkView?.() });
+      setFallback(false);
       try {
         host.postMessage(message);
       } catch {

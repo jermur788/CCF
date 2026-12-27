@@ -1297,7 +1297,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   }
 
   // Playtest controls pass: the same list in the stand view and inside Stand Inspection, always within the active rack
-  // (candidate-cycling.js rackTabCycle). Only turning both filters off returns to marked trees.
+  // (candidate-cycling.js rackTabCycle). A selected Crop Tree keeps Tab on the marked list.
   function tabCycleList() {
     const areaId = state.areaId;
     const area = areaView(areaId);
@@ -1309,7 +1309,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       habitatOn: !state.extendTreatment?.open && state.candidateFilter.habitat,
       cropCandidates: candidates?.crop,
       habitatCandidates: candidates?.habitat,
-      markedCropTrees,
+      markedCropTrees, selectedId: selectedId(),
     });
     // A candidate switch is on but the list for this woodland state is still being read (it is read again after every
     // mark): Tab waits and says so rather than reporting "no other candidates".
@@ -1320,10 +1320,11 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       const entries = spatialOrder(candidateHaloLists().habitat);
       return { kind: source.kind, entries, noOp: entries.length === 0, reading: false };
     }
-    const cycle = rackTabCycle({ source, areaId, isLiving: (treeId) => livingIn(areaId, treeId),
+    const cycle = rackTabCycle({ source, areaId, markedCropTrees, isLiving: (treeId) => livingIn(areaId, treeId),
+      half: rackIndex(areaId) === 0 ? tutorialRack1Half() : null,
+      halfOf: entry => rack1HalfOf(treeIn(areaId, entry.treeId)?.zm),
       isMarked: (treeId) => cropIds.includes(treeId) || isHabitatTree(areaId, treeId) });
-    const entries = cycle.kind === 'crop' ? guidedCandidates(cycle.entries) : cycle.entries;
-    return { kind: cycle.kind, entries: spatialOrder(entries), noOp: cycle.noOp || (cycle.kind === 'crop' && !entries.length), reading: false };
+    return { ...cycle, entries: spatialOrder(cycle.entries), reading: false };
   }
 
   // The selected tree with its position along the rack, so a Tab from a tree that just left the list (it was marked)
@@ -1469,7 +1470,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     event.preventDefault();
     if (state.busy || state.batch || state.queueRunning) return;
     const cycle = tabCycleList();
-    if (!currentCandidates()) {
+    if (cycle.reading) {
       announce('Reading the candidates. Press Tab again in a moment.');
       return;
     }
@@ -3701,7 +3702,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (item.isCrop) {
       const competitors = activeCropCompetitors();
       const draft = draftOf(areaId);
-      if (competitors.some(({ treeId }) => draft.includes(treeId))) { onAdd(); return; }
+      if (competitors.some(rival => rival && draft.includes(rival.treeId))) { onAdd(); return; }
       showAlert([el('p', { class: 'alert-title' }, 'Not sent: Fell ' + treeLabel(treeId)), el('p', null, recoveryFor('CropTreeRetained'))]);
       return;
     }
@@ -3714,7 +3715,11 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const treeId = referenceIn(areaId);
     const comp = state.competition;
     if (!treeId || !itemOf(areaId, treeId)?.isCrop || comp?.areaId !== areaId || comp.report?.targetTreeId !== treeId) return [];
-    return comp.report.topFive ?? [];
+    if (currentReport() !== comp.report || state.inspectorCollapsed || byId('side').dataset.pane !== 'tree') return [];
+    return (comp.report.topFive ?? []).slice(0, 5).map((rival, index) => {
+      const tick = byId('competition-content').querySelectorAll('input[data-draft]')[index];
+      return tick?.dataset.draft === rival.treeId && !tick.disabled && tick.getClientRects().length ? rival : null;
+    });
   }
 
   // Number key 1-5: tick or untick that competitor of the selected Crop Tree. Returns false when there are no competitors.
@@ -4109,6 +4114,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       if (paneFocusFromF6 !== 'branches') onPaneTab(event);
       return;
     }
+    // Keep ordinary keyboard navigation in controls, including overlay switches and rival ticks.
+    if (event.key === 'Tab' && event.target.closest?.('button, a, input, select, textarea, summary, [contenteditable], [role="button"]')) return;
     // A range owns its navigation keys. Letters and the other page shortcuts still work.
     if (event.target.closest?.('#branch-controls')) {
       if (event.key === 'Tab') {
@@ -4191,7 +4198,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       spaceQueuedCompetitors = false;
       if (state.busy || state.lock || state.batch || state.queueRunning) return;
       const draft = draftOf(state.areaId);
-      if (!activeCropCompetitors().some(({ treeId }) => draft.includes(treeId))) return;
+      const displayed = activeCropCompetitors();
+      if (!draft.length || !draft.every(id => displayed.some(rival => rival?.treeId === id))) return;
       event.preventDefault();
       spaceQueuedCompetitors = true;
       onAdd(null, { keepFocus: true });
@@ -5104,6 +5112,14 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   hooks.flushDirtyPane = flushDirtyPane;
   hooks.flushTutorialPanels = flushTutorialPanels;
   hooks.syncTutorialDock = syncTutorialDock;
+  hooks.walkView = mapRenderer.walkView;
+  hooks.restoreWalkView = view => {
+    if (!view) return;
+    mapRenderer.restoreWalkView(view);
+    state.overheadView = view.overhead;
+    renderOverheadButton();
+    renderMapControls(mapRenderer.getCameraState());
+  };
   const startOpeningWalk = initWalk(() => {
     // A reload during a walk resumes the live session under the modal.
     byId('intro-screen').close();

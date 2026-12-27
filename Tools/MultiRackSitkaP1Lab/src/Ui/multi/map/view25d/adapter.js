@@ -2345,6 +2345,33 @@ export function createView25dRenderer() {
       overhead, minPolarAngle: controls.minPolarAngle };
   }
 
+  // Unlike the public zoom readout this is unrounded. A walk can outlive a page reload.
+  let pendingWalkView = null;
+  function walkView() {
+    if (!camera || !controls || loading) return null;
+    const { pose, position, overhead, minPolarAngle } = workingCameraOf();
+    return { pose, position: position.toArray(), overhead, minPolarAngle };
+  }
+
+  function restoreWalkView(view) {
+    if (!view?.pose || view.position?.length !== 3 || !Array.isArray(view.position) ||
+        ![...view.position, view.pose.x, view.pose.y, view.pose.z, view.pose.zoom, view.minPolarAngle].every(Number.isFinite) ||
+        view.pose.zoom <= 0 || typeof view.overhead !== 'boolean') return;
+    if (loading || !camera || !controls) { pendingWalkView = view; return; }
+    cancelSnap();
+    overhead = view.overhead;
+    controls.minPolarAngle = view.minPolarAngle;
+    controls.target.set(view.pose.x, view.pose.y, view.pose.z);
+    camera.position.fromArray(view.position);
+    camera.zoom = view.pose.zoom;
+    camera.updateProjectionMatrix();
+    controls.update();
+    camera.position.fromArray(view.position);
+    camera.updateMatrixWorld();
+    applyContours();
+    drawNow();
+  }
+
   function openCropInspection(spec) {
     if (!mounted || !camera || !controls || !scene || !currentBuild || inspection) return false;
     if (!spec || !spec.model || !spec.model.crop) return false;
@@ -2951,6 +2978,7 @@ export function createView25dRenderer() {
       }
       renderer.compile(scene, camera);
       loading = false;
+      if (pendingWalkView) { restoreWalkView(pendingWalkView); pendingWalkView = null; }
       drawNow();
       revealWhenDrawn();
       scheduleRetries();
@@ -3803,6 +3831,7 @@ export function createView25dRenderer() {
     hitTestClientPoint,
     setCamera,
     getCameraState,
+    walkView, restoreWalkView,
     getDiagnostics,
     // Optional extension beyond the MapRenderer contract (the 2D renderer has none of these; main.js checks before use).
     openCropInspection,

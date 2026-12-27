@@ -276,7 +276,11 @@ export function firstCandidatePick(input) {
 export function chooseTabCycleSource(input) {
   const source = input || {};
   const list = (value) => (Array.isArray(value) ? value : []);
-  if (source.cropOn) return { kind: 'crop', entries: list(source.cropCandidates) };
+  if (source.cropOn) {
+    const marked = list(source.markedCropTrees);
+    if (marked.some(tree => tree.treeId === source.selectedId)) return { kind: 'marked', entries: marked };
+    return { kind: 'crop', entries: list(source.cropCandidates) };
+  }
   if (source.habitatOn) return { kind: 'habitat', entries: list(source.habitatCandidates) };
   const marked = list(source.markedCropTrees);
   if (marked.length > 0) return { kind: 'marked', entries: marked };
@@ -304,7 +308,12 @@ export function rackTabCycle(input) {
     .filter((entry) => entry && entry.areaId === areaId && isLiving(entry.treeId));
   if (kind === 'crop' || kind === 'habitat') {
     const unmarked = inRack.filter((entry) => !isMarked(entry.treeId));
-    if (kind === 'crop') return { kind, entries: unmarked, noOp: !unmarked.length };
+    if (kind === 'crop') {
+      const entries = guidedCropCandidates(unmarked, input.half, input.halfOf);
+      const marked = (input.markedCropTrees || []).filter(tree => tree.areaId === areaId && isLiving(tree.treeId));
+      if (!entries.length && marked.length) return { kind: 'marked', entries: marked, noOp: false };
+      return { kind, entries, noOp: !entries.length };
+    }
     return unmarked.length <= 1 ? { kind, entries: [], noOp: true } : { kind, entries: unmarked, noOp: false };
   }
   if (kind === 'marked') return { kind, entries: inRack, noOp: false };
