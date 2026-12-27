@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 
 import { LESSON as chapter1 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { LESSON as chapter2, STAGE_4 as stage4 } from '../../src/Ui/multi/tutorial/lessons/02-next-generation.js';
+import { LESSONS } from '../../src/Ui/multi/tutorial/curriculum.js';
 import { TOPICS } from '../../src/Ui/multi/encyclopedia/topics.js';
 import { CHECKS } from '../../src/Ui/multi/tutorial/checks.js';
 import { lightWord } from '../../src/Ui/multi/store.js';
@@ -37,7 +38,8 @@ assert.match(css, /#history-drawer:not\(\[hidden\]\) \{\s*left: max\(calc\(var\(
 assert.match(css, /@media \(max-width: 68rem\) \{[\s\S]*?height: var\(--history-tutorial-height\);[\s\S]*?#history-drawer:not\(\[hidden\]\) \{\s*top: calc\(var\(--history-tutorial-height\) \+ 1\.5rem\)/);
 // 0fa08e261: History is compared at the start of a stage, not on a last Stage 1 card. Stage 4 opens the drawer beside its card.
 assert.equal(chapter1.steps.at(-1).id, 'advance1');
-assert.deepEqual(stage4.steps.filter((step) => step.spotlight === 'history').map((step) => step.id), ['cycle-rhythm', 'final-history']);
+assert.deepEqual(LESSONS.flatMap((lesson) => lesson.steps.filter((step) => step.spotlight === 'history').map((step) => lesson.lessonId + '/' + step.id)),
+  [stage4.lessonId + '/cycle-rhythm', stage4.lessonId + '/final-history']);
 
 // The first Habitat Tree card names R1-122 and points at its Find button; Rack 2's card, with no example, lights Overlays.
 assert.equal(chapter1.steps.find((step) => step.id === 'habitat').exampleTree.button, 'Find R1-122');

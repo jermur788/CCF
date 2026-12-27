@@ -13,8 +13,10 @@ import { competitionRaceRig } from '../wave4-followup/competition-rig.mjs';
 import { fieldTagData, iconDescription, STEM_PATHS } from '../../src/Ui/multi/map/map-key.js';
 import { SHORTCUTS } from '../../src/Ui/multi/store.js';
 import { freshState, isStorageAvailable, load, save, STORAGE_KEY } from '../../src/Ui/multi/tutorial/persistence.js';
-import { LESSON as STAGE_1, STAGE_2 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
+import { LESSON as STAGE_1 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { LESSON as CONTROLS } from '../../src/Ui/multi/tutorial/lessons/controls.js';
+import { LESSONS } from '../../src/Ui/multi/tutorial/curriculum.js';
+import { checkIdsOf } from '../../src/Ui/multi/tutorial/checks.js';
 
 const multiDir = fileURLToPath(new URL('../../src/Ui/multi/', import.meta.url));
 const src = (path) => readFileSync(join(multiDir, path), 'utf8');
@@ -53,8 +55,9 @@ test('F-03: no lesson, help or encyclopedia copy asks for a second Execute confi
     for (const s of strings) for (const pattern of stale) assert.doesNotMatch(s, pattern, file + ': ' + s.slice(0, 80));
   }
   // Each Execute step still asks for Execute, and says why there is no second step.
-  const execSteps = [STAGE_1.steps.find((s) => s.id === 'thinning-execute'), STAGE_2.steps.find((s) => s.id === 'execute'),
-    CONTROLS.steps.find((s) => s.id === 'execute')];
+  // They are found in the live course by what they wait for, so a new one is covered too.
+  const execSteps = LESSONS.flatMap((l) => l.steps).filter((s) => s.check && checkIdsOf(s.check).some((id) => /Executed|firstThinningDone/.test(id)));
+  assert.deepEqual(execSteps.map((s) => s.id), ['execute', 'thinning-execute', 'execute', 'review-plant-plan', 'independent', 's2-execute-and-settle']);
   for (const s of execSteps) assert.match(s.note + ' ' + s.how, /Execute/, s.id);
   assert.match(CONTROLS.steps.find((s) => s.id === 'execute').how, /there is no second dialog/);
 });
