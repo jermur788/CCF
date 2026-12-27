@@ -140,7 +140,7 @@ export async function playtestFixes({ page, check, shot, step, card, next, click
   await click('[data-rack-focus="MA-B"]');
   await page.waitForFunction(() => store.state.areaId === 'MA-B' && !store.state.busy);
   await step('rack-overview');
-  check(/Living stems/.test(await page.locator('#pane-rack').innerText()), 'Rack overview stays through Q, E and a rack click until Continue');
+  check(/Living trees/.test(await page.locator('#pane-rack').innerText()), 'Rack overview stays through Q, E and a rack click until Continue');
   await next();
   await step('rack2-habitat');
   await overlay('habitat', true);

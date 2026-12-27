@@ -644,6 +644,18 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await step('rack-overview');
     await page.locator('.tutorial-half-outline').waitFor({ state: 'detached' });
     await click('[data-pane-button="rack"]');
+    const comparison = await page.locator('.rack-comparison').evaluate(table => {
+      const rows = [...table.rows].map(row => [...row.cells].map(cell => cell.innerText));
+      const expected = store.state.view.areas.map(a => [a.stand.livingCount, Math.round(a.stand.stemsPerHa),
+        a.stand.quadraticMeanDbhCm.toFixed(1), a.stand.basalAreaM2PerHa.toFixed(1), a.cropTreeIds.length, a.habitatTreeIds.length]);
+      const icon = document.querySelector('[data-pane-button="rack"] svg path');
+      return { rows, expected, icon: icon?.getBoundingClientRect().width, text: document.querySelector('#rack-readings').innerText };
+    });
+    assert.deepEqual(comparison.rows[0].slice(1), ['Rack 1', 'Rack 2']);
+    for (const [i, values] of comparison.expected.entries())
+      assert.deepEqual(comparison.rows.slice(1).map(row => parseFloat(row[i + 1].replaceAll(',', ''))), values);
+    check(comparison.icon > 10 && /DBH.*1.3 m.*15–20%.*both racks/s.test(comparison.text) &&
+      !/stems/i.test(comparison.text), 'Rack icon and both sets of measured readings with first thinning guide');
     await shot('rack-overview');
     await next();
     await step('rack2-habitat');

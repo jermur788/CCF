@@ -2671,6 +2671,12 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .workspace.fullscreen .side[data-pane="extend"] #pane-extend { display: flex; flex-direction: column; padding: 0; overflow: hidden; gap: 0; scrollbar-gutter: auto; }
 #pane-rack h2, #pane-extend h2 { font: 500 1.8rem/1.1 var(--font-display); margin: 0; }
 #pane-extend h2 { padding: 1rem 1rem .5rem; }
+.rack-icon { width: 1.35rem; height: 1.35rem; margin-right: .18rem; }
+.rack-comparison { font-size: .9rem; }
+.rack-comparison thead th { position: static; color: var(--s2-butter); }
+.rack-comparison tbody th { color: var(--muted); font-weight: 500; }
+.rack-comparison td, .rack-comparison thead th + th { text-align: right; font-weight: 700; }
+.rack-comparison tbody tr:last-child > * { border-bottom: 0; }
 .rack-help { margin: .35rem 0 .65rem; color: var(--muted); font-size: .84rem; line-height: 1.4; }
 .rack-heading, .crown-space > div, .extend-source-row, .extend-key { display: flex; align-items: center; justify-content: space-between; gap: .3rem; }
 .rack-heading span, .crown-space small, .rack-tiles span, .rack-snapshot, .extend-notes { color: var(--muted); font-size: .82rem; }

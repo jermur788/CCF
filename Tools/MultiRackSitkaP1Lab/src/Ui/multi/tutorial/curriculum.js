@@ -325,7 +325,7 @@ const controlButtons = new Map([
   ['Retain as Crop Tree', [145, 'M8 2 4 8h2l-4 5h10L9 8h3zM8 13v3m4-11 2 2 3-4']],
   ['Work Plan', [96, 'M6 4H3v12h12V4h-3M6 2h6v4H6zM6 9h6m-6 3h4']],
   ['Advance Year', [115, 'M3 3l6 6-6 6M10 3l6 6-6 6']],
-  ['Rack', [62, 'M2 3h14v12H2zM7 3v12m4-12v12']],
+  ['Rack', [62, 'M7 2 2 10h3l-3 4h10l-3-4h3ZM7 14v2M14 3l2 13M12 16l2-13']],
   ['Extend Treatment', [138, 'M2 3h5v12H2zM9 9h8m-4-4 4 4-4 4']],
 ]);
 const gold = '#f5d57a';

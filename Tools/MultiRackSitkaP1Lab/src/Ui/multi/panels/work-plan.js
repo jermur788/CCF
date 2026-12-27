@@ -570,6 +570,21 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
       ...parts);
   }
 
+  function compareRacks(racks) {
+    const row = (name, value) => el('tr', null, el('th', { scope: 'row' }, name),
+      ...racks.map(rack => el('td', null, value(rack) ?? missing)));
+    return el('table', { class: 'rack-comparison', 'aria-label': 'Compare both racks' },
+      el('thead', null, el('tr', null, el('th', { scope: 'col' }, 'Stand readings'),
+        ...racks.map(rack => el('th', { scope: 'col' }, rackName(rack.areaId))))),
+      el('tbody', null,
+        row('Living trees', rack => rack.stand.livingCount),
+        row('Trees/ha', rack => reading(rack.stand.stemsPerHa, 0)),
+        row('Mean DBH', rack => reading(rack.stand.quadraticMeanDbhCm, 1, ' cm')),
+        row('Basal area · m²/ha', rack => reading(rack.stand.basalAreaM2PerHa, 1)),
+        row('Crop Trees', rack => rack.cropTreeIds?.length),
+        row('Habitat Trees', rack => rack.habitatTreeIds?.length)));
+  }
+
   export function renderRack() {
     const area = overviewArea(state.activeRackId);
     if (!area) return;
@@ -580,10 +595,21 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
       'aria-pressed': String(a.areaId === area.areaId), 'aria-label': rackName(a.areaId)
     }, i + 1)));
     const block = (name, ...children) => el('section', { class: 'rack-block' }, el('h3', null, name), ...children);
+    const racks = allAreas();
+    if (state.scenarioOneWoodland && racks.length === 2) {
+      byId('rack-readings').replaceChildren(
+        el('section', { class: 'rack-block' }, compareRacks(racks)),
+        block('First thinning guide',
+          el('p', null, 'DBH is trunk width at 1.3 m. Larger trees count more in this mean. Watch for growth in the trees you keep.'),
+          el('p', null, 'Basal area adds up trunk cross-sections per hectare. A guide for the first cut is ', el('strong', null, '15–20%'),
+            ' removal across both racks. Check the percentage in Work Plan.')),
+        block(rackName(area.areaId), crownSpace(area), el('p', null, 'Mapped service area · ' + reading(area.areaHa, 3, ' ha'))));
+      return;
+    }
     const s2Block = scenarioTwoSiteBlock();
     byId('rack-readings').replaceChildren(
-      block('Inventory', pairTiles(tile('Living stems', stand.livingCount ?? missing),
-        tile('Stems/ha', reading(stand.stemsPerHa, 0))),
+      block('Inventory', pairTiles(tile('Living trees', stand.livingCount ?? missing),
+        tile('Trees/ha', reading(stand.stemsPerHa, 0))),
         el('p', null, 'Mapped service area · ' + reading(area.areaHa, 3, ' ha'))),
       block('Stand condition', pairTiles(tile('Basal area · m²/ha', reading(stand.basalAreaM2PerHa, 1)),
         tile('Mean DBH', reading(stand.quadraticMeanDbhCm, 1, ' cm'))), crownSpace(area)),
