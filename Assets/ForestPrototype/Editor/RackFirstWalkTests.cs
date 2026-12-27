@@ -300,6 +300,8 @@ public sealed class RackFirstWalkTests
         Assert.That(display.CycleLens(step), Is.False);
         display.Toggle();
         display.CycleLens(step);
+        Assert.That(display.Lens(step), Is.EqualTo(RackLens.Habitat));
+        display.CycleLens(step);
         Assert.That(display.Lens(step), Is.EqualTo(RackLens.Off));
     }
 
@@ -410,11 +412,55 @@ public sealed class RackFirstWalkTests
         Assert.That(RackGestures.CanSpray(true, true, true, menuKey: true), Is.False);
         Assert.That(RackGestures.CanSpray(true, false, true, false), Is.False, "a free cursor clicks buttons");
         Assert.That(RackGestures.CanSpray(true, true, false, false), Is.False, "the first frame back from the menu");
-        Assert.That(RackGestures.Inspected("A", "B", "CropTree", false), Is.EqualTo("B"), "with a can in hand the readout is of the aimed tree");
-        Assert.That(RackGestures.Inspected("A", "B", null, true), Is.EqualTo("B"), "so is a click that clears a mark");
-        Assert.That(RackGestures.Inspected("A", "B", null, false), Is.EqualTo("A"));
-        Assert.That(RackGestures.Inspected("A", null, "CropTree", true), Is.EqualTo("A"), "looking up into the crown");
-        Assert.That(RackGestures.Inspected(null, "B", "CropTree", true), Is.Null, "nothing opens by itself");
+    }
+
+    [Test]
+    public void InspectorTracksSettledAimOrAClickOnlyWhileOpen() => Run(Woodland(), walk =>
+    {
+        walk.Stand.FollowInspection(Rival, true, .1f);
+        Assert.That(walk.Frame().Inspection, Is.Null);
+        walk.Stand.InspectAimed(Starter);
+        walk.Stand.FollowInspection(Rival, false, .09f);
+        walk.Stand.FollowInspection(null, false, .1f);
+        Assert.That(walk.Frame().Inspection.Name, Does.Contain("Tree 99"));
+        for (int i = 0; i < 3; i++) walk.Stand.FollowInspection(Rival, false, .08f);
+        Assert.That(walk.Frame().Inspection.Name, Does.Contain("Tree 93"));
+        walk.Stand.Command(RackCommand.Crop);
+        walk.Stand.FollowInspection(Starter, true, .01f);
+        Assert.That(walk.Frame().Inspection.Name, Does.Contain("Tree 99"));
+        return Task.CompletedTask;
+    });
+
+    [Test]
+    public void TabletKeepsMouseLookUntilTabOrFullMap()
+    {
+        var display = new RackDisplay();
+        display.Toggle();
+        Assert.That(RackKeys.Pointer(display, false, false, false), Is.False);
+        Assert.That(RackKeys.Pointer(display, false, true, false), Is.True);
+        Assert.That(RackKeys.Pointer(display, true, true, false), Is.False);
+        Assert.That(RackKeys.Pointer(display, false, false, true), Is.True);
+        Assert.That(display.Expanded, Is.True);
+        Assert.That(RackKeys.Pointer(display, true, true, false), Is.False);
+        Assert.That(display.Expanded, Is.False);
+    }
+
+    [Test]
+    public void WheelCountsWholeNotchesAndNeverSharesMapZoom()
+    {
+        float remainder = 0;
+        string can = null;
+        string Turn(float delta, bool mark = true, bool map = false) =>
+            can = RackGestures.Scroll(can, delta, ref remainder, mark, map);
+        Assert.That(Turn(1, false), Is.Null);
+        Assert.That(Turn(.4f), Is.Null);
+        Assert.That(Turn(.6f), Is.EqualTo("CropTree"));
+        Assert.That(Turn(1), Is.EqualTo("HabitatTree"));
+        Assert.That(Turn(1), Is.EqualTo("PendingFell"));
+        Assert.That(Turn(1), Is.EqualTo("CropTree"));
+        Assert.That(Turn(-1), Is.EqualTo("PendingFell"));
+        Assert.That(Turn(-2), Is.EqualTo("CropTree"));
+        Assert.That(Turn(1, map: true), Is.EqualTo("CropTree"));
     }
 
     [Test]
@@ -430,10 +476,10 @@ public sealed class RackFirstWalkTests
                 Panel(new RackFirstReport { Step = RackStep.OwnCrop }), lens: lens, inspectNote: note));
             return string.Join("\n", root.Query<Label>().ToList().Select(l => l.text));
         }
-        Assert.That(Drawn(RackLens.On, RackPage.Hidden, null), Does.Contain("Crop Lens").And.Contain("Habitat Lens"));
+        Assert.That(Drawn(RackLens.On, RackPage.Hidden, null), Does.Contain("Crop Lens").And.Not.Contain("Habitat Lens"));
         var badges = root.Query<Button>(className: "lens-button").ToList();
-        Assert.That(badges.Select(b => b.Q<Label>(className: "keycap").text), Is.EqualTo(new[] { "F", "Y" }));
-        Assert.That(badges.Select(b => b.Q<Label>(className: "lens-status").text), Is.EqualTo(new[] { "ON", "OFF" }));
+        Assert.That(badges.Select(b => b.Q<Label>(className: "keycap").text), Is.EqualTo(new[] { "F" }));
+        Assert.That(badges.Select(b => b.Q<Label>(className: "lens-name").text), Is.EqualTo(new[] { "Crop Lens" }));
         Drawn(RackLens.Off, RackPage.Hidden, null);
         Assert.That(badges.All(b => !b.ClassListContains("lit")), Is.True);
         Drawn(null, RackPage.Hidden, null);
@@ -583,7 +629,7 @@ public sealed class RackFirstWalkTests
         var walk = new Walk();
         if (!Camera.main) new GameObject("Eye", typeof(Camera)) { tag = "MainCamera" };
         // The test eye is separate from the walker. Start each launch inside the registered rack.
-        Camera.main.transform.position = new Vector3(10, 2, 20);
+        Camera.main.transform.position = new Vector3(8, 2, 28);
         var player = new GameObject("Walker", typeof(CharacterController), typeof(ForestPlayer)).GetComponent<ForestPlayer>();
         var art = new GameObject("Art", typeof(ForestTreeSpawner)).GetComponent<ForestTreeSpawner>();
         RackSessionTests.Run(bridge, session => play(walk), stage, plant: session =>
@@ -825,7 +871,6 @@ public sealed class RackFirstWalkTests
         Run(bridge, walk =>
         {
             walk.Stand.CycleLens(walk.Display);
-            walk.Stand.ToggleHabitatLens(walk.Display);
             walk.Frame();
             Assert.That(walk.Ringed(RingKind.CropCandidate), Is.EquivalentTo(Suggested));
             Camera.main.transform.position = new Vector3(26, 2, 20);
@@ -880,7 +925,6 @@ public sealed class RackFirstWalkTests
             walk.Stand.CycleLens(walk.Display);
             Assert.That(walk.Frame().Notice, Does.Contain("unavailable for Rack 2"));
             walk.Stand.CycleLens(walk.Display);
-            walk.Stand.ToggleHabitatLens(walk.Display);
             Assert.That(walk.Frame().Notice, Does.Contain("unavailable for Rack 2"));
             walk.Stand.Look("Far");
             var state = walk.Frame();
@@ -908,23 +952,24 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
-    public void HabitatIsIndependentOfCropLensAndTheCan()
+    public void HabitatAndCropAreExclusiveAndIndependentOfTheCan()
     {
         Run(Woodland(), async walk =>
         {
             walk.Stand.Command(RackCommand.Habitat);
             Assert.That(walk.Frame().HabitatLens, Is.False);
-            walk.Stand.ToggleHabitatLens(walk.Display);
-            Assert.That(walk.Frame().Lens, Is.EqualTo(RackLens.Off));
-            Assert.That(walk.Ringed(RingKind.HabitatCandidate), Is.EquivalentTo(new[] { Kept, Second }));
             walk.Stand.CycleLens(walk.Display);
-            walk.Frame();
+            Assert.That(walk.Frame().Lens, Is.EqualTo(RackLens.On));
             Assert.That(walk.Ringed(RingKind.CropCandidate), Is.EquivalentTo(Suggested));
+            Assert.That(walk.Ringed(RingKind.HabitatCandidate), Is.Empty);
+            walk.Stand.CycleLens(walk.Display);
+            Assert.That(walk.Frame().HabitatLens, Is.True);
+            Assert.That(walk.Ringed(RingKind.CropCandidate), Is.Empty);
             Assert.That(walk.Ringed(RingKind.HabitatCandidate), Is.EquivalentTo(new[] { Kept, Second }));
             await walk.Mark(Kept, "HabitatTree");
             Assert.That(walk.Ringed(RingKind.HabitatCandidate), Is.EquivalentTo(new[] { Second }));
-            walk.Stand.ToggleHabitatLens(walk.Display);
-            Assert.That(walk.Frame().Lens, Is.EqualTo(RackLens.On));
+            walk.Stand.CycleLens(walk.Display);
+            Assert.That(walk.Frame().Lens, Is.EqualTo(RackLens.Off));
             Assert.That(walk.Ringed(RingKind.HabitatCandidate), Is.Empty);
         });
     }
@@ -1014,7 +1059,7 @@ public sealed class RackFirstWalkTests
             new RackWalkHud(root).Render(walk.Frame());
             var card = root.Q("walk-guide");
             Assert.That(card.style.display.value, Is.EqualTo(DisplayStyle.Flex));
-            Assert.That(string.Join(" ", card.Query<Label>().ToList().Select(l => l.text)), Does.Contain("F10").And.Contain("Woodland Map"));
+            Assert.That(string.Join(" ", card.Query<Label>().ToList().Select(l => l.text)), Does.Contain("Esc").And.Contain("Return to Map").And.Not.Contain("F10"));
             return Task.CompletedTask;
         }, "");
     }

@@ -8,17 +8,19 @@ using UnityEngine;
 
 // TabletPickInSection / TabletPickElsewhere: a tree was clicked on the tablet map, inside or outside
 // the section the guide is asking about.
-internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize, ToggleGuide, ToggleCropLens, ToggleHabitatLens, ClearWaypoint, DismissTabletHelp, TabletPickInSection, TabletPickElsewhere }
+internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize, ToggleGuide, CycleLens, ClearWaypoint, DismissTabletHelp, TabletPickInSection, TabletPickElsewhere }
 internal enum RackPage { Hidden, Folded, Recognise, Why, Mark, Correct, Check, Inspect }
 
 internal enum FootHud { FieldFrame, MinimalSight, Hidden }
 internal enum TabletHold { Portrait, Straight, Towards, Away }
 
-internal enum RackLens { Off, On }
+internal enum RackLens { Off, On, Habitat }
 
 internal static class RackLenses
 {
-    internal static string Name(RackLens lens) => lens == RackLens.On ? "On" : "Off";
+    internal static string Name(RackLens lens) => lens switch {
+        RackLens.On => "Crop Lens", RackLens.Habitat => "Habitat Lens", _ => "Lens: Off"
+    };
 }
 
 // These choices live for one walk. Changing the grip never changes the HUD.
@@ -45,17 +47,13 @@ internal sealed class RackDisplay
     RackStep? shownStep;
     public bool TabletWalk => Raised;
     public bool ShowReticle(bool free) => !Raised && !free;
-    public bool HabitatLens { get; private set; }
-    public void ToggleHabitatLens()
-    {
-        if (!Raised) HabitatLens = !HabitatLens;
-    }
+    public bool HabitatLens => lens == RackLens.Habitat;
     RackLens lens;
     public RackLens Lens(RackStep step) => lens;
     public bool CycleLens(RackStep step)
     {
         if (Raised) return false;
-        lens = lens == RackLens.On ? RackLens.Off : RackLens.On;
+        lens = (RackLens)(((int)lens + 1) % 3);
         return true;
     }
 
@@ -188,7 +186,21 @@ internal static class RackKeys
         return true;
     }
 
-    // The map owns the pointer and arrow keys. WASD always walks.
+    // Raising the tablet keeps mouse-look. Tab gives the pointer to the map
+    // and takes it back. Expanding the map also asks for a pointer.
+    public static bool Pointer(RackDisplay display, bool free, bool tab, bool expand)
+    {
+        if (expand && display.Raised)
+        {
+            display.ToggleSize();
+            return true;
+        }
+        if (!tab) return free;
+        if (display.Expanded) display.ToggleSize();
+        return !free;
+    }
+
+    // Only the free pointer needs a separate WASD movement path.
     public static bool TabletWalks(RackDisplay display) => display.Raised;
 
 }
@@ -309,7 +321,7 @@ internal readonly struct RackHudState
         TabletHelp = display.TabletHelp;
         Sighted = sighted;
         Lens = lens;
-        HabitatLens = display.HabitatLens;
+        HabitatLens = lens == RackLens.Habitat;
         Cue = cue;
         InspectNote = inspectNote;
         Previewing = previewing;
@@ -435,10 +447,21 @@ internal static class RackGestures
     public static bool CanSpray(bool focused, bool locked, bool lockedLastFrame, bool menuKey, bool tabletRaised = false) =>
         !tabletRaised && focused && locked && lockedLastFrame && !menuKey;
 
-    // The tree an open Tree Inspector shows next. With a can in hand, or on a click, the aimed tree is the one that gets the
-    // paint, so the readout may not go on describing another. Looking away, up into a crown for instance, keeps it.
-    public static string Inspected(string inspected, string aimed, string spray, bool clicked) =>
-        inspected != null && aimed != null && (spray != null || clicked) ? aimed : inspected;
+    // The Input System normalises wheel movement to one unit per notch.
+    public static string Scroll(string can, float delta, ref float remainder, bool marking, bool mapPointer)
+    {
+        if (!marking || mapPointer)
+        {
+            remainder = 0;
+            return can;
+        }
+        remainder += delta;
+        int steps = (int)remainder;
+        if (steps == 0) return can;
+        remainder -= steps;
+        int index = can switch { "CropTree" => 0, "HabitatTree" => 1, "PendingFell" => 2, _ => steps > 0 ? -1 : 0 };
+        return ((index + steps % 3 + 3) % 3) switch { 0 => "CropTree", 1 => "HabitatTree", _ => "PendingFell" };
+    }
 
     public static string Equip(string spray, string key) => key == spray ? null : key;
 

@@ -34,11 +34,9 @@
 .field-colour { width: 131px; height: 59px; margin-right: 7px; padding-left: 26px; }
 .field-colour .field-icon { position: absolute; left: 5px; top: 18px; }
 .field-clear { width: 66px; align-items: center; -unity-text-align: middle-center; color: #e3d7c0; }
-.lens-button { flex-direction: row; align-items: center; justify-content: center; width: 143px; height: 60px; padding: 2px; margin-right: 5px; background-color: #222b29; border-color: #586760; }
+.lens-button { flex-direction: row; align-items: center; justify-content: center; width: 166px; height: 60px; padding: 2px; margin-right: 5px; background-color: #222b29; border-color: #586760; }
 .keycap { background-color: #f9f0d7; color: #172621; border-radius: 5px; border-bottom-width: 3px; border-bottom-color: #b6aa89; min-width: 26px; padding: 2px 5px; -unity-text-align: middle-center; -unity-font-style: bold; font-size: 15px; }
-.lens-words { align-items: center; margin-left: 3px; }
-.lens-name, .lens-status { margin: 0; font-size: 15px; color: #e4e6d9; }
-.lens-status { color: #a7b3ae; -unity-font-style: bold; }
+.lens-name { margin-left: 6px; font-size: 16px; color: #c4d2cb; -unity-font-style: bold; }
 .lens-button.lit { background-color: #ffcd64; border-color: #ffe4a8; }
 .lens-button.wildlife.lit { background-color: #80e9af; border-color: #abf9c9; }
 .lens-button.lit Label { color: #102921; }
@@ -426,3 +424,12 @@
 .rack-hud .guide-how { font-size: 16px; padding: 9px 12px; }
 .compact .rack-hud .guide-how { font-size: 18px; }
 .rack-hud .guide-hint { color: #cfe0d5; }
+
+
+/* Keys read as part of the sentence. Keep the tool bar's physical keycaps. */
+.walk-guide .keycap, .field-card .keycap {
+    background-color: transparent; border-width: 0; padding: 0; min-width: 0;
+    margin: 0 4px 0 0; color: #ffda80; font-size: 16px; -unity-font-style: bold;
+}
+.compact .walk-guide .keycap { font-size: 18px; }
+.walk-guide .guide-how { -unity-font-style: normal; }

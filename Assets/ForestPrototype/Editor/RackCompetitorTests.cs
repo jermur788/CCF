@@ -172,7 +172,8 @@ public sealed class RackCompetitorTests
         var root = new VisualElement();
         new RackWalkHud(root).Render(State(null, null));
         var keys = root.Q(className: "sight-keys").Query<Label>(className: "keycap").ToList();
-        Assert.That(keys.Select(l => l.text), Is.SupersetOf(new[] { "F", "Y", "E", "T", "Tab", "R", "Esc", "F10" }));
+        Assert.That(keys.Select(l => l.text), Is.SupersetOf(new[] { "F", "E", "T", "Tab", "R", "Esc" }));
+        Assert.That(keys.Select(l => l.text), Has.None.EqualTo("Y").And.None.EqualTo("F10"));
         Assert.That(root.Query<Label>().ToList().Count(l => (l.text ?? "").Contains("Left-click a Crop Tree for rivals")), Is.EqualTo(2), "the bottom bar and the Minimal Sight keys");
     }
 }

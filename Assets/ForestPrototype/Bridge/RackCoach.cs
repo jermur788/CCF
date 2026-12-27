@@ -50,7 +50,7 @@ internal readonly struct RackGuide
 // doing now. Nothing here is a forestry judgement: candidates, competitors and their ranks are the engine's.
 internal static class RackCoach
 {
-    internal const string ReturnLabel = "Return to Woodland Map";
+    internal const string ReturnLabel = "Return to Map";
     internal const string ReturnHow = "Press Esc, then choose " + ReturnLabel + ".";
     // The ground-ring key on the competitor steps, strongest first.
     internal const string RingKeyStrong = "Stronger competitor", RingKeyWeak = "Weaker";

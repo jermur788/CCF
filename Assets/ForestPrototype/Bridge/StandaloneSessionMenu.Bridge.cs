@@ -10,8 +10,6 @@ public sealed partial class StandaloneSessionMenu
     RackStand rackStand;
     IRackHudView rackHud;
     readonly RackDisplay display = new();
-    Quaternion walkYaw;
-    float walkPitch;
     bool freePointer;
     bool noticeShown;
     float quitStarted;
@@ -60,8 +58,7 @@ public sealed partial class StandaloneSessionMenu
         {
             if (IsOpen || bridge.Closing || !Application.isFocused) return;
             if (command == RackCommand.CycleHud) display.CycleHud();
-            else if (command == RackCommand.ToggleCropLens) rackStand.CycleLens(display);
-            else if (command == RackCommand.ToggleHabitatLens) rackStand.ToggleHabitatLens(display);
+            else if (command == RackCommand.CycleLens) rackStand.CycleLens(display);
             else if (command == RackCommand.CycleHold) display.CycleHold();
             else if (command == RackCommand.ClearWaypoint) display.Waypoint.Clear();
             else if (command == RackCommand.DismissTabletHelp) display.DismissTabletHelp();
@@ -93,14 +90,8 @@ public sealed partial class StandaloneSessionMenu
     {
         display.Toggle();
         rackStand.SuspendInput();
-        if (display.Raised)
-        {
-            display.ShowTabletHelpOnce();
-            walkYaw = player.transform.rotation;
-            walkPitch = player.LookPitch;
-        }
-        else player.RestoreLook(walkYaw, walkPitch);
-        freePointer = display.Raised;
+        if (display.Raised) display.ShowTabletHelpOnce();
+        freePointer = false;
     }
 
     void UpdateRackPointer()
@@ -129,23 +120,21 @@ public sealed partial class StandaloneSessionMenu
             if (display.TabletHelp && keyboard.enterKey.wasPressedThisFrame) display.DismissTabletHelp();
             if (keyboard.rKey.wasPressedThisFrame) display.CycleHud();
             if (keyboard.gKey.wasPressedThisFrame && display.Raised && !display.Expanded) display.CycleHold();
-            if (keyboard.bKey.wasPressedThisFrame) display.ToggleSize();
+            freePointer = RackKeys.Pointer(display, freePointer, keyboard.tabKey.wasPressedThisFrame, keyboard.bKey.wasPressedThisFrame);
             if (keyboard.mKey.wasPressedThisFrame) RackKeys.TogglePanel(display, rackStand.Teaching);
-            if ((keyboard.fKey.wasPressedThisFrame || keyboard.lKey.wasPressedThisFrame) && !display.Raised)
+            if (keyboard.fKey.wasPressedThisFrame && !display.Raised)
                 rackStand.CycleLens(display);
-            if (keyboard.yKey.wasPressedThisFrame) rackStand.ToggleHabitatLens(display);
             if (keyboard.tKey.wasPressedThisFrame) ToggleTablet();
         }
-        if (!Application.isFocused || display.Raised) freePointer = true;
-        else if (keyboard?.tabKey.wasPressedThisFrame == true) freePointer = !freePointer;
-        else if (freePointer && mouse?.leftButton.wasPressedThisFrame == true &&
+        if (!Application.isFocused) freePointer = true;
+        else if (!display.Raised && freePointer && mouse?.leftButton.wasPressedThisFrame == true &&
             !rackHud.ContainsPointer(mouse.position.ReadValue())) freePointer = false;
         if (player.enabled == freePointer)
         {
             rackStand.SuspendInput();
             player.enabled = !freePointer;
         }
-        if (RackKeys.TabletWalks(display))
+        if (freePointer && RackKeys.TabletWalks(display))
         {
             UnityEngine.Cursor.lockState = CursorLockMode.None;
             UnityEngine.Cursor.visible = true;
@@ -161,7 +150,7 @@ public sealed partial class StandaloneSessionMenu
         float x = keys.dKey.ReadValue() - keys.aKey.ReadValue();
         float z = keys.wKey.ReadValue() - keys.sKey.ReadValue();
         float speed = keys.leftShiftKey.isPressed || keys.rightShiftKey.isPressed ? 7f : 4f;
-        var pace = walkYaw * Vector3.ClampMagnitude(new Vector3(x, 0, z), 1) * speed;
+        var pace = player.transform.rotation * Vector3.ClampMagnitude(new Vector3(x, 0, z), 1) * speed;
         player.Travel(pace, false, Time.deltaTime);
     }
 
@@ -222,25 +211,26 @@ public sealed partial class StandaloneSessionMenu
     {
         var rows = new System.Collections.Generic.List<string[]> {
             WalkControls[0], WalkControls[1],
-            new[] { "E", "Inspect the aimed tree. Aim at another and press E to switch. On the same tree or empty ground, E closes the card." },
-            new[] { "T", "Raise or lower the read-only tablet. Lower it to look around." },
-            new[] { "Tablet map", "WASD walks. Wheel zooms. Drag or use arrows to pan. Click a tree for details and a waypoint. Delete clears the waypoint." },
+            new[] { "E", "Inspect a tree. Hold aim on another to switch. E closes the card. It closes beyond 12 m." },
+            new[] { "T", "Raise or lower the read-only tablet. Keep looking with the mouse. Tab frees the cursor." },
+            new[] { "Tablet map", "WASD walks. With the cursor free, scroll over the map to zoom. Drag or use arrows to pan. Click a tree for details and a waypoint. Delete clears the waypoint." },
             new[] { "G / B / R", "Change hold / expand or restore the tablet / cycle HUD." },
-            new[] { "Tab", "On foot: free the cursor for buttons or return to looking. A click in the woodland also returns." },
+            new[] { "Tab", "Free the cursor or return to mouse-look. B opens the full map with the cursor free." },
             new[] { "M", "Open or close Why does this matter? on a guided walk." }
         };
         rows.Add(new[] { "Left on Crop Tree", "On a Crop Tree's trunk: list its ranked competitors and number them. It never sprays. Click again or Esc to close." });
-        rows.Add(new[] { "F", "Crop Lens. Amber rings show suggested trees across the rack. Aim at a blue mark to compare its rivals." });
-        rows.Add(new[] { "Y", "Habitat Lens. Green dots show trees suggested for wildlife." });
+        rows.Add(new[] { "F", bridge.FirstWalk
+            ? "Cycle lenses. In Crop Lens, aim at a blue mark to compare rivals. Amber rings show suggestions."
+            : "Cycle Crop Lens, Habitat Lens and Off. Amber rings suggest Crop Trees. Green dots suggest Habitat Trees." });
         if (bridge.CanMark)
         {
-            rows.Add(new[] { "C / H / X", "Equip Crop (blue), Habitat (white) or Fell (orange). Press the same key to stow." });
+            rows.Add(new[] { "C / H / X", "Equip Crop (blue), Habitat (white) or Fell (orange). Scroll to change cans. Press the same key to stow." });
             rows.Add(new[] { "Left-click", "Spray the selected colour on a trunk within 4 m, also with the Tree Inspector open." });
             rows.Add(new[] { "Q", "Preview the canopy gap above orange Fell marks. Q restores the trees. This shows no future growth or light levels." });
             rows.Add(new[] { "Right-click", "Clear the aimed mark; a Crop Tree too, before giving it another. Backspace or U undoes the last confirmed change." });
             rows.Add(new[] { "Draft", "Confirmed marks go to the Woodland Map. Habitat marks are session-only and disappear on reload." });
         }
-        rows.Add(new[] { "Esc / F10", "Esc lowers the tablet, closes an inspection or list, then pauses on the next press. F10 returns directly to the Woodland Map." });
+        rows.Add(new[] { "Esc", "Close the tablet or Inspector, then pause and choose Return to Map." });
         ShowControls(rows, PauseCard);
     }
 }

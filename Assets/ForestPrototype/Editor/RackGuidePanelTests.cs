@@ -77,7 +77,7 @@ public sealed class RackGuidePanelTests
     }
 
     [Test]
-    public void ShowMeHowStaysInlineWhileOnlyWhyFolds()
+    public void ControlsStayInlineWhileOnlyWhyFolds()
     {
         var root = new VisualElement();
         var hud = new RackWalkHud(root);
@@ -97,7 +97,7 @@ public sealed class RackGuidePanelTests
                 var how = guide.Q(className: "guide-how");
                 Assert.That(Shown(how), Is.True);
                 var words = string.Concat(how.Query<Label>().ToList().Select(l => l.ClassListContains("keycap") ? $"[{l.text}]" : l.text));
-                Assert.That(words.Replace(" ", ""), Is.EqualTo("Showmehow" + RackWalkHud.KeyNames(expected.How).Replace(" ", "")));
+                Assert.That(words.Replace(" ", ""), Is.EqualTo(RackWalkHud.KeyNames(expected.How).Replace(" ", "")));
                 var why = guide.Query<Button>().ToList().Single();
                 Assert.That(why.Q<Label>(className: "keycap").text, Is.EqualTo("M"));
                 Assert.That(why.Q<Label>(className: "prompt-text").text, Does.Contain(RackWalkHud.Why));
@@ -154,10 +154,10 @@ public sealed class RackGuidePanelTests
     }
 
     [Test]
-    public void DraftGuideDistinguishesApprovalFromExecution()
+    public void DraftGuideLeavesMapTasksForTheMap()
     {
         var hint = RackWalkHud.GuideHint(State(RackStep.FirstRival, new RackDisplay()));
-        Assert.That(hint, Does.Contain("Approve locks the plan").And.Contain("Only Execute cuts"));
+        Assert.That(hint, Does.Contain("No trees cut").And.Not.Contain("Execute"));
     }
 
     [Test]

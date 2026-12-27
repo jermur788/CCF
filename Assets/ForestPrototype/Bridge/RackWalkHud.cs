@@ -9,15 +9,15 @@ internal sealed class RackWalkHud : IRackHudView
     public event Action<RackCommand> Command;
     readonly VisualElement layer, top, bottom, notes, selectors, reticle;
     readonly Label rack, draft, species, identity, detail, notice, cursorHint, previewHint, sprayHint, escapeHint;
-    readonly VisualElement previewKeys;
+    readonly VisualElement previewKeys, wheelKeys;
     readonly VisualElement guide, guideBody, guideArt, artCaptions, ringKey;
     RackDiagram? drawnDiagram;
     readonly Label guideHeading, guideTitle, guideFeedback, captionLeft, captionRight;
     readonly VisualElement objective, guideCopy, guideHow, guideWords, guideHint;
     readonly Button whyButton;
     readonly Label whyText;
-    readonly Button cropLens, habitatLens;
-    readonly Label cropState, habitatState;
+    readonly Button lensButton;
+    readonly Label lensState, tabletAction, expandedVisit;
     readonly Button[] colours = new Button[3];
     // The clicked Crop Tree's competitor list, beside the guide, and the rank numbers over the trunks.
     readonly VisualElement card, cardRows, badgeLayer;
@@ -138,18 +138,9 @@ internal sealed class RackWalkHud : IRackHudView
         species = Text(info, "", "title", "field-name");
         identity = Text(info, "", "field-trait");
         detail = Text(info, "", "field-trait");
-        Button Lens(string key, string name, RackCommand command, out Label status)
-        {
-            var button = Action(bottom, "", command, "lens-button");
-            Text(button, key, "keycap");
-            var words = Box(button, "lens-words");
-            Text(words, name, "lens-name");
-            status = Text(words, "OFF", "lens-status");
-            return button;
-        }
-        cropLens = Lens("F", "Crop Lens", RackCommand.ToggleCropLens, out cropState);
-        habitatLens = Lens("Y", "Habitat Lens", RackCommand.ToggleHabitatLens, out habitatState);
-        habitatLens.AddToClassList("wildlife");
+        lensButton = Action(bottom, "", RackCommand.CycleLens, "lens-button");
+        Text(lensButton, "F", "keycap");
+        lensState = Text(lensButton, "Lens: Off", "lens-name");
         selectors = Box(bottom, "field-row");
         for (int i = 0; i < 3; i++)
         {
@@ -180,7 +171,8 @@ internal sealed class RackWalkHud : IRackHudView
         previewKeys = Box(leave, "field-row");
         previewHint = Key(previewKeys, "Q", "Preview");
         escapeHint = Key(leave, "Esc", "Pause");
-        Key(leave, "F10", "Return to map");
+        wheelKeys = Box(leave, "field-row");
+        Key(wheelKeys, "Wheel", "Cans");
         sprayHint = Text(controls, "", "key-action");
 
         reticle = Box(layer, "field-reticle");
@@ -208,7 +200,6 @@ internal sealed class RackWalkHud : IRackHudView
         Text(ringKey, RackCoach.RingKeyWeak, "guide-caption");
         guideCopy = Box(guideBody, "field-copy", "guide-copy");
         guideHow = Box(guideBody, "guide-how");
-        Text(guideHow, "Show me how", "prompt-title");
         guideWords = Box(guideHow, "guide-words");
         guideFeedback = Text(guideBody, "", "guide-feedback");
         whyButton = Action(guideBody, "", RackCommand.ToggleGuide, "field-fold");
@@ -241,15 +232,15 @@ internal sealed class RackWalkHud : IRackHudView
         tabletBar = Box(layer, "field-row", "tablet-bar");
         size = Action(tabletBar, "", RackCommand.ToggleSize, "tablet-size");
         tabletHelp = Box(tabletBar, "field-row", "tablet-help");
-        Text(tabletHelp, "Click a tree to inspect it and set a pin. Drag to pan. Scroll to zoom.", "tablet-hint");
+        Text(tabletHelp, "With cursor free, click to pin, drag to pan and scroll to zoom.", "tablet-hint");
         tabletHints = Box(tabletBar, "field-row");
-        foreach (string hint in new[] { "Click to pin", "Drag to pan", "Scroll to zoom" })
-            Text(tabletHints, hint, "tablet-hint");
+        Text(tabletHints, "Click to pin · Drag to pan · Scroll to zoom", "tablet-hint");
+        expandedVisit = Text(tabletBar, "", "tablet-hint");
+        tabletAction = Text(tabletBar, "", "tablet-hint");
         Prompt(Box(tabletBar, "tablet-hint"), "[WASD] Walk");
         rotate = Box(tabletBar, "tablet-hint");
         Prompt(rotate, "[G] Rotate");
         Prompt(Box(tabletBar, "tablet-hint"), "[T] / [Esc] Lower");
-        Prompt(Box(tabletBar, "tablet-hint"), "[F10] Return to map");
         dismissHelp = Action(tabletBar, "[Enter]  Got it", RackCommand.DismissTabletHelp, "tablet-dismiss");
         clearWaypoint = Action(tabletBar, "[Del]  Clear pin", RackCommand.ClearWaypoint, "clear-pin");
         Visible(tabletBar, false);
@@ -314,8 +305,12 @@ internal sealed class RackWalkHud : IRackHudView
             fullMap.image = s.Expanded ? tablet.ScreenImage : null;
             Visible(clearWaypoint, s.Waypoint.Id != null);
             Visible(dismissHelp, s.TabletHelp);
-            Visible(tabletHelp, s.TabletHelp);
-            Visible(tabletHints, !s.TabletHelp);
+            bool compactVisit = s.Step == RackStep.FollowUp && s.Expanded;
+            Visible(expandedVisit, compactVisit);
+            expandedVisit.text = $"Rack {s.Occupied + 1} · Stage 2 · Check crowns in Rack 1";
+            Visible(tabletHelp, s.TabletHelp && !compactVisit);
+            Visible(tabletHints, !s.TabletHelp && s.Free && !compactVisit);
+            tabletAction.text = s.Free ? "Tab · Resume looking" : "Tab · Use tablet cursor";
             Visible(rotate, !s.Expanded);
             Prompt(size, s.Expanded ? "[B] Restore" : "[B] Full screen");
         }
@@ -331,7 +326,7 @@ internal sealed class RackWalkHud : IRackHudView
         state = s;
         bool frame = s.Hud == FootHud.FieldFrame;
         bool minimal = s.Hud == FootHud.MinimalSight;
-        Visible(top, frame || !s.Marking || s.Previewing);
+        Visible(top, frame || !s.Marking || s.Previewing || s.Step == RackStep.FollowUp);
         Visible(bottom, frame && !s.Raised);
         bool showNotes = !s.Raised && s.Page == RackPage.Inspect;
         layer.EnableInClassList("inspecting", showNotes);
@@ -343,9 +338,9 @@ internal sealed class RackWalkHud : IRackHudView
         Prompt(sightTool, "[C] Crop    [H] Habitat    [X] Fell" + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray)));
         const string rivals = "Left-click a Crop Tree for rivals";
         Prompt(sightActions, (s.OfferPaint ? "Left Spray    Right Clear    " : "") + (s.Marking ? "[U] Undo    " : "") +
-            $"[F] Crop Lens {RackLenses.Name(s.Lens ?? RackLens.Off)}   [Y] Habitat Lens {(s.HabitatLens ? "On" : "Off")}   " +
+            $"[F] {RackLenses.Name(s.Lens ?? RackLens.Off)}   " +
             s.PreviewKey);
-        Prompt(sightShortcuts, rivals + "    [E] Inspect    [T] Tablet    [Tab] Cursor    [R] HUD    [Esc] Close / pause    [F10] Return to map");
+        Prompt(sightShortcuts, rivals + "    [E] Inspect    [T] Tablet    [Tab] Cursor    [R] HUD    [Esc] Close / pause → Return to Map");
         rack.text = $"Rack {s.Occupied + 1}";
         Prompt(objective, s.Previewing ? "Canopy gap preview   ·   [Q] Restore trees   ·   No growth or light forecast" :
             s.Raised ? "Field Tablet   ·   Read only" :
@@ -358,12 +353,11 @@ internal sealed class RackWalkHud : IRackHudView
         identity.text = s.Name == null ? "" : s.Name + "  ·  " + status;
         detail.text = s.Details;
         bool offer = s.Marking;
-        Visible(cropLens, s.Lens.HasValue);
-        Visible(habitatLens, s.Lens.HasValue);
-        cropLens.EnableInClassList("lit", s.Lens == RackLens.On);
-        habitatLens.EnableInClassList("lit", s.HabitatLens);
-        cropState.text = s.Lens == RackLens.On ? "ON" : "OFF";
-        habitatState.text = s.HabitatLens ? "ON" : "OFF";
+        Visible(lensButton, s.Lens.HasValue);
+        lensButton.EnableInClassList("lit", s.Lens.HasValue && s.Lens != RackLens.Off);
+        lensButton.EnableInClassList("wildlife", s.HabitatLens);
+        lensState.text = RackLenses.Name(s.Lens ?? RackLens.Off);
+        Visible(wheelKeys, offer);
         Visible(selectors, offer && !s.Raised);
         Visible(reticle, s.Reticle);
         Guide(s);
@@ -396,8 +390,10 @@ internal sealed class RackWalkHud : IRackHudView
             RackStep.LookAround => "First thinning   ·   Look around",
             RackStep.FollowUp => "Follow-up thinning   ·   Draft only",
             RackStep.Review => "Draft ready   ·   [Esc] → " + RackCoach.ReturnLabel,
+            RackStep.Tablet when !replicate => "Check your marks   ·   [T] Field Tablet",
             RackStep.Tablet => ready ? "Draft ready   ·   Press [T] to check the half on your Field Tablet"
                 : "Second half   ·   Press [T] to raise your Field Tablet",
+            RackStep.TabletInspect when !replicate => "Check your draft   ·   [T] Lower",
             RackStep.TabletInspect => "Second half   ·   Check the tablet’s dashed outline",
             // The player decides when the half is finished. The candidates left are only suggestions.
             RackStep.HalfCrop when ready => "Second half   ·   Go on as you like, or [Esc] → " + RackCoach.ReturnLabel,
@@ -470,7 +466,7 @@ internal sealed class RackWalkHud : IRackHudView
     }
 
     // Only decorate the game's own control hints. Host text stays literal.
-    static readonly System.Text.RegularExpressions.Regex Keys = new(@"(?<!\[)\b(WASD|F10|Tab|Esc|[CHXYFTEQUBGMR])\b");
+    static readonly System.Text.RegularExpressions.Regex Keys = new(@"(?<!\[)\b(WASD|Enter|Tab|Esc|[CHXFTEQUBGMR])\b");
     internal static string KeyNames(string words) => words == null ? "" : Keys.Replace(words, "[$1]");
 
     void Guide(in RackHudState s)
@@ -516,11 +512,12 @@ internal sealed class RackWalkHud : IRackHudView
     }
 
     internal static string GuideHint(in RackHudState s) =>
-        s.Step is RackStep.AfterThinning or RackStep.FollowUp ? (s.Raised ? LowerTablet + "  ·  " : "") + "[F10]  Return to Woodland Map" :
+        s.Step is RackStep.AfterThinning or RackStep.FollowUp ? (s.Raised ? LowerTablet + "  ·  " : "") + "[Esc] → Return to Map" :
         s.Raised ? LowerTablet :
             s.Free ? "Tab to resume looking" :
             s.Step is RackStep.Review ? "Draft only   ·   No trees cut" :
-            s.Marking ? "Draft · Approve locks the plan. Only Execute cuts." : "Tab   Free cursor";
+            s.Replicate ? "Your choice   ·   Return at any time" :
+            s.Marking ? "Draft only   ·   No trees cut" : "Tab   Free cursor";
 
     // The panel's feedback line. While the tablet is up the floating notice box is hidden behind
     // it, so a notice then (such as a tablet click outside the dashed outline) is written here, where

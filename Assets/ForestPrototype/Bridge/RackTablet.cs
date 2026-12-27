@@ -373,7 +373,7 @@ internal sealed class RackTablet
         bool complete = Complete;
         var mouse = Mouse.current;
         var point = mouse == null ? new Vector2(-1, -1) : body.Hit(mouse.position.ReadValue());
-        bool pointer = Application.isFocused && mouse != null;
+        bool pointer = state.Free && Application.isFocused && mouse != null;
         if (pointer && mouse.leftButton.wasPressedThisFrame)
         {
             if (planTab.worldBound.Contains(point)) showPlan = true;

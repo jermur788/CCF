@@ -797,10 +797,20 @@ internal sealed class RackStand
         else if (left && spray != null) Notify("Already marked " + Label(spray) + ".", Same);
     }
 
-    internal void FollowInspection(bool clicked)
+    string pendingInspection;
+    float aimSeconds, wheelRemainder;
+
+    internal void FollowInspection(string aimedId, bool clicked, float elapsed)
     {
-        string next = RackGestures.Inspected(inspection?.id, target?.id, spray, clicked);
-        if (next != inspection?.id) Look(next);
+        if (inspection == null) return;
+        if (aimedId != pendingInspection)
+        {
+            pendingInspection = aimedId;
+            aimSeconds = 0;
+        }
+        if (aimedId == null || aimedId == inspection.id) return;
+        aimSeconds += Mathf.Min(elapsed, .1f);
+        if (clicked || aimSeconds >= .22f) Look(aimedId, deliberate: false);
     }
 
     public void SuspendInput() => lockedLastFrame = false;
@@ -1021,10 +1031,12 @@ internal sealed class RackStand
         Look(inspection?.id == id ? null : id);
     }
 
-    internal void Look(string id)
+    internal void Look(string id, bool deliberate = true)
     {
+        pendingInspection = null;
+        aimSeconds = 0;
         inspection = id == null ? null : byId[id];
-        if (inspection == null || first == null) return;
+        if (!deliberate || inspection == null || first == null) return;
         first.Inspect(id);
         looked++;
     }
@@ -1033,15 +1045,7 @@ internal sealed class RackStand
     {
         if (!display.CycleLens(currentStep)) return;
         if (display.Hud == FootHud.Hidden)
-            Notify("Crop Lens " + RackLenses.Name(display.Lens(currentStep)), () => display.Hud == FootHud.Hidden);
-    }
-
-    public void ToggleHabitatLens(RackDisplay display)
-    {
-        if (display.Raised) return;
-        display.ToggleHabitatLens();
-        if (display.Hud == FootHud.Hidden)
-            Notify(display.HabitatLens ? "Habitat Lens on" : "Habitat Lens off", () => display.Hud == FootHud.Hidden);
+            Notify(RackLenses.Name(display.Lens(currentStep)), () => display.Hud == FootHud.Hidden);
     }
 
     // The marker to the guided tree. Its height is only for looking at: the tree is found by where it stands.
@@ -1118,12 +1122,20 @@ internal sealed class RackStand
         if (Application.isFocused && !menu && !display.Raised && keys?.qKey.wasPressedThisFrame == true)
             TogglePreview(display);
         bool inspect = keys?.eKey.wasPressedThisFrame == true;
-        if (locked && Application.isFocused && !menu && inspect) InspectAimed(target?.id);
-        if (RackGestures.CanSpray(Application.isFocused, locked, lockedLastFrame, menu || inspect, display.Raised) &&
-            !ClickedCrop(Mouse.current) && session.CanMark)
+        var mouse = Mouse.current;
+        bool walking = locked && Application.isFocused && !menu && !display.Raised;
+        if (walking && inspect) InspectAimed(target?.id);
+        if (Application.isFocused && !menu)
+            spray = RackGestures.Scroll(spray, mouse?.scroll.ReadValue().y ?? 0, ref wheelRemainder,
+                session.CanMark, display.Raised && free);
+        bool gesture = RackGestures.CanSpray(Application.isFocused, locked, lockedLastFrame, menu || inspect, display.Raised);
+        if (gesture && !ClickedCrop(mouse) && session.CanMark) Gesture(keys, mouse);
+        if (inspection != null)
         {
-            Gesture(keys, Mouse.current);
-            FollowInspection(Mouse.current?.leftButton.wasPressedThisFrame == true || Mouse.current?.rightButton.wasPressedThisFrame == true);
+            bool clicked = gesture && (mouse?.leftButton.wasPressedThisFrame == true || mouse?.rightButton.wasPressedThisFrame == true);
+            FollowInspection(walking && !inspect ? target?.id : null, clicked, Time.unscaledDeltaTime);
+            var delta = view.transform.position - inspection.foot;
+            if (delta.x * delta.x + delta.z * delta.z > 12 * 12) CloseInspection();
         }
         notices.Advance(Time.unscaledDeltaTime, session.Sending);
         KeepReading(Mathf.Min(Time.unscaledDeltaTime, RackNotices.LongestFrame));
@@ -1162,6 +1174,8 @@ internal sealed class RackStand
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_FIELD {0:F2} {1} {2} {3} {4} {5} {6} {7} {8} {9}",
                 -Mathf.Asin(forward.y) * Mathf.Rad2Deg, step, lens, focus.Crop ?? "-", display.HabitatLens ? "Habitat" : "-",
                 display.Raised, display.Expanded, target?.id ?? "-", ringRenderer && ringRenderer.enabled, session.CanMark);
+        if (logField)
+            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_TOOLS {0} {1} {2}", spray ?? "-", inspection?.id ?? "-", free);
         UpdateBadges();
         bool reachable = target != null && Blocked(target) == null;
         if (session.Teaching && inspection == null)

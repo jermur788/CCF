@@ -301,7 +301,7 @@ public sealed class RackHalfTests
         Assert.That(openTitle, Is.EqualTo("Raise your Field Tablet [T]"));
         Assert.That(openCopy, Does.Contain("first half").And.Contain("dashed gold"));
         Assert.That(inspectCopy, Does.Contain("Crop Trees").And.Contain("Habitat Trees").And.Contain("planned removals").And.Contain("Click a tree inside it"));
-        Assert.That(returnCopy, Does.Contain("Esc, then choose Return to Woodland Map"));
+        Assert.That(returnCopy, Does.Contain("Esc, then choose Return to Map"));
         foreach (var text in new[] { openTitle, openCopy, inspectTitle, inspectCopy, returnTitle, returnCopy })
             Assert.That(text, Does.Not.Contain(" or press Esc"));
     }
@@ -448,7 +448,7 @@ public sealed class RackHalfTests
                         found.Add(Path.GetFileName(file) + ": " + literal.Value);
             }
         Assert.That(found, Is.Empty);
-        Assert.That(RackCoach.ReturnLabel, Is.EqualTo("Return to Woodland Map"));
+        Assert.That(RackCoach.ReturnLabel, Is.EqualTo("Return to Map"));
     }
 
     [Test]
