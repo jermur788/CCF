@@ -147,24 +147,16 @@ public sealed class RackTabletTests
     }
 
     [Test]
-    public void TabLocksTheCursorToWalkAndLoweringFreesItAgain()
+    public void WasdWalksImmediatelyWithTheTabletAtEitherSize()
     {
         var display = new RackDisplay();
         Assert.That(RackKeys.TabletWalks(display), Is.False);
-        Assert.That(RackKeys.TabletPans(display), Is.False, "the map keys do nothing on foot");
         display.Toggle();
-        Assert.That(RackKeys.TabletPans(display), Is.True, "raised, the cursor starts free on the map");
-        Assert.That(RackKeys.TabletWalks(display), Is.False);
-        RackKeys.ToggleTabletWalk(display);
         Assert.That(RackKeys.TabletWalks(display), Is.True);
-        Assert.That(RackKeys.TabletPans(display), Is.False, "with the cursor locked, WASD walks");
+        display.ToggleSize();
+        Assert.That(RackKeys.TabletWalks(display), Is.True);
         display.Toggle();
-        Assert.That(display.TabletWalk, Is.False, "lowering returns to normal looking");
-        display.Toggle();
-        Assert.That(RackKeys.TabletPans(display), Is.True);
-        display.Toggle();
-        RackKeys.ToggleTabletWalk(display);
-        Assert.That(display.TabletWalk, Is.False, "Tab on foot is the cursor key, not the tablet's");
+        Assert.That(RackKeys.TabletWalks(display), Is.False);
     }
 
     // The can and tablet hang from whichever camera is Camera.main. The test scene may already

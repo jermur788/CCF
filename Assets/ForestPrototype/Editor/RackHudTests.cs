@@ -106,27 +106,17 @@ public sealed class RackHudTests
     }
 
     [Test]
-    public void SizeBelongsToTheRaisedHoldAndSurvivesHudChanges()
+    public void ExpandOnlyAppliesToTheRaisedTabletAndResetsWhenLowered()
     {
         var display = new RackDisplay();
-        display.CycleHold();
         display.ToggleSize();
-        Assert.That(display.Expanded, Is.True);
+        Assert.That(display.Expanded, Is.False);
         display.Toggle();
         display.ToggleSize();
         display.CycleHud();
-        Assert.That(display.Expanded, Is.False);
-        Assert.That(display.Hold, Is.EqualTo(TabletHold.Straight));
-        display.CycleHold();
         Assert.That(display.Expanded, Is.True);
-        display.CycleHold();
-        Assert.That(display.Expanded, Is.False);
-        display.ToggleSize();
         display.Toggle();
         display.Toggle();
-        Assert.That(display.Expanded, Is.True);
-        display.CycleHold();
-        display.CycleHold();
         Assert.That(display.Expanded, Is.False);
         Assert.That(display.Hud, Is.EqualTo(FootHud.MinimalSight));
     }

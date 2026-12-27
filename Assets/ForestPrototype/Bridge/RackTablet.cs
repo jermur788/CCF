@@ -61,13 +61,14 @@ internal struct MapGesture
 // The stand map is the tablet's main content, drawn north up like the Woodland Map. It opens
 // on the rack the player is in; "Wider view" (or − at the widest zoom) shows the neighbouring rack
 // or the whole plantation. While the tablet is raised with the cursor free: the wheel zooms about
-// the pointer, a drag or WASD/arrow keys pan, and pointing at a crown shows that tree in the details
+// the pointer, a drag or arrow keys pan, and pointing at a crown shows that tree in the details
 // on the page (a click keeps it). Zoom and pan stay inside the racks.
 internal sealed class RackTablet
 {
     internal const TabletScope OpeningScope = TabletScope.Rack;
 
     readonly RackTabletBody body = new();
+    public RenderTexture ScreenImage => body.ScreenImage;
     readonly VisualElement plot, canvas, content, plan;
     readonly Label inspectTab, planTab, entries, previous, nextPage, pageNumber;
     bool showPlan;
@@ -112,7 +113,7 @@ internal sealed class RackTablet
         UiKit.Add(header, "Field Tablet", "tablet-title", "tablet-brand");
         inspectTab = UiKit.Add(header, "Inspect", "tablet-action");
         planTab = UiKit.Add(header, "Work Plan", "tablet-action");
-        UiKit.Add(header, "Press T to lower", "tablet-lower");
+        UiKit.Add(header, "T / Esc to lower", "tablet-lower");
         var footer = UiKit.Box("tablet-footer");
         draft = UiKit.Add(footer, "", "tablet-plan");
         UiKit.Add(footer, "READ ONLY", "tablet-accent");
@@ -286,10 +287,11 @@ internal sealed class RackTablet
     {
         bool changed = state.Summaries != next.Summaries;
         state = next;
-        body.Present(state.Hold, state.Expanded, GuideLeft);
+        if (state.Expanded) body.FullMap();
+        else body.Present(state.Hold, true, GuideLeft);
         if (changed || visible == null) Fit();
         if (!ReferenceEquals(rankedFrom, state.Ranks)) IndexCompetitors();
-        bool upright = state.Hold == TabletHold.Portrait;
+        bool upright = !state.Expanded && state.Hold == TabletHold.Portrait;
         if (framedUpright.HasValue && framedUpright != upright)
         {
             frameOnLayout = true;
@@ -309,8 +311,7 @@ internal sealed class RackTablet
         bool complete = Complete;
         var mouse = Mouse.current;
         var point = mouse == null ? new Vector2(-1, -1) : body.Hit(mouse.position.ReadValue());
-        // With the cursor locked for walking, the pointer is hidden and means nothing on the map.
-        bool pointer = Application.isFocused && mouse != null && !state.TabletWalk;
+        bool pointer = Application.isFocused && mouse != null;
         if (pointer && mouse.leftButton.wasPressedThisFrame)
         {
             if (planTab.worldBound.Contains(point)) showPlan = true;
@@ -328,7 +329,7 @@ internal sealed class RackTablet
                 if (view.Zoom <= RackTabletView.MinZoom && framing == TabletScope.Rack) Frame(Wider(framing, complete));
                 else ZoomBy(1 / RackTabletView.WheelStep, null);
             }
-            else if (back.worldBound.Contains(point)) picked = null;
+            else if (picked != null && back.worldBound.Contains(point)) picked = null;
             else if (plot.worldBound.Contains(point)) gesture.Press(point);
         }
         if (!showPlan) MapInput(pointer, mouse, point);
@@ -403,13 +404,13 @@ internal sealed class RackTablet
             hovered = next;
         }
         else hovered = null;
-        // Keys pan only while the cursor is free: with it locked, WASD walks instead.
+        // WASD belongs to the walker, including when a map tree is selected.
         var keys = Keyboard.current;
-        if (Application.isFocused && keys != null && !state.TabletWalk)
+        if (Application.isFocused && keys != null)
         {
             var axis = new Vector2(
-                Key(keys.dKey) + Key(keys.rightArrowKey) - Key(keys.aKey) - Key(keys.leftArrowKey),
-                Key(keys.wKey) + Key(keys.upArrowKey) - Key(keys.sKey) - Key(keys.downArrowKey));
+                Key(keys.rightArrowKey) - Key(keys.leftArrowKey),
+                Key(keys.upArrowKey) - Key(keys.downArrowKey));
             if (axis != Vector2.zero)
             {
                 float window = Mathf.Max(bounds.width, bounds.height) / view.Zoom;
@@ -640,11 +641,10 @@ internal sealed class RackTablet
     {
         string shown = hovered ?? picked;
         back.style.display = picked == null ? DisplayStyle.None : DisplayStyle.Flex;
-        bool showForm = state.Expanded && state.Hold != TabletHold.Portrait;
+        bool showForm = state.Expanded;
         // Reserve the same two lines below the map for hover, pick and aim.
         form.style.display = showForm ? DisplayStyle.Flex : DisplayStyle.None;
         form.text = shown == null && state.Form != null ? state.Form :
-            state.TabletWalk ? "WASD to walk. Press Tab to use the map." :
             "Click a crown to keep its details. Drag or use the arrow keys to pan.";
         if (shown != null && Find(shown) is { } found)
         {

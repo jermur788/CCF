@@ -45,9 +45,7 @@ internal sealed class RackDisplay
     // guide step starts (FollowStep), so every step's explanation is seen at least once.
     public bool Collapsed { get; set; }
     RackStep? shownStep;
-    // Raised tablet only: true while Tab has locked the cursor so WASD walks; false while the
-    // cursor is free to use the map (WASD and the arrow keys pan it).
-    public bool TabletWalk { get; set; }
+    public bool TabletWalk => Raised;
     public bool ShowReticle(bool free) => !Raised && !free;
     // Null until the player presses L: the Lens then shows what the step opens with.
     RackLens? lens;
@@ -60,17 +58,17 @@ internal sealed class RackDisplay
         return true;
     }
 
-    readonly bool[] expanded = { true, true, true, false };
-    public bool Expanded => expanded[(int)Hold];
+    public bool Expanded { get; private set; }
+
     public void ToggleSize()
     {
-        if (Raised) expanded[(int)Hold] = !Expanded;
+        if (Raised) Expanded = !Expanded;
     }
 
     public void Toggle()
     {
         Raised = !Raised;
-        TabletWalk = false;
+        Expanded = false;
     }
     public void CycleHud() => Hud = (FootHud)(((int)Hud + 1) % 3);
 
@@ -198,14 +196,9 @@ internal static class RackKeys
     // look-only walk). A lesson's panel stays, as it always has, and M can still fold it.
     public static bool GuideShown(FootHud hud, bool teaching) => teaching || hud != FootHud.Hidden;
 
-    // Tab with the tablet raised swaps between using the map (cursor free) and walking (cursor locked).
-    public static void ToggleTabletWalk(RackDisplay display)
-    {
-        if (display.Raised) display.TabletWalk = !display.TabletWalk;
-    }
+    // The map owns the pointer and arrow keys. WASD always walks.
+    public static bool TabletWalks(RackDisplay display) => display.Raised;
 
-    public static bool TabletWalks(RackDisplay display) => display.Raised && display.TabletWalk;
-    public static bool TabletPans(RackDisplay display) => display.Raised && !display.TabletWalk;
 }
 
 // A rank number over a competitor's trunk, as fractions of the screen from the bottom left.

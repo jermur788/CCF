@@ -46,7 +46,7 @@ internal sealed class RackTabletBody
 {
     internal const string AnchorName = "TabletHandAnchor";
     // The delivered case and its 16:10 glass, in metres.
-    internal static readonly Vector2 Case = new(.27f, .185f), Glass = new(.216f, .135f);
+    internal static readonly Vector2 Case = new(.27f, .185f), Glass = new(.250f, .163f);
     const float HalfThickness = .009f;  // Includes the rubber bumpers.
     const float GlassDepth = .0062f;  // The glass sits this far in front of the case centre.
     // Panel units along the glass. Text sizes in WalkOverlays.uss are in these.
@@ -77,6 +77,9 @@ internal sealed class RackTabletBody
         body.transform.localScale = Vector3.one;
         if (hand) grip = Object.Instantiate(hand, anchor.transform, false).transform;
         var glass = body.transform.Find("TabletScreen").GetComponent<MeshRenderer>();
+        // Widen just this instance's glass. Hit uses the same dimensions, including
+        // in portrait. The prefabs, grip, and the paint tools keep their original scale.
+        glass.transform.localScale = new Vector3(Glass.x / .216f, Glass.y / .135f, 1);
         display = new Material(glass.sharedMaterial);
         glass.sharedMaterial = display;
         panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("ScenarioOneUiTheme");
@@ -101,8 +104,25 @@ internal sealed class RackTabletBody
     // The size of the glass on screen in pixels, as last presented.
     public Vector2 GlassPixels { get; private set; }
 
+    bool full;
+    public RenderTexture ScreenImage => screen;
+
+    // The full page is the same live document, drawn edge to edge above the key strip.
+    public void FullMap()
+    {
+        full = true;
+        anchor.SetActive(false);
+        Root.style.display = DisplayStyle.Flex;
+        Root.EnableInClassList("portrait", false);
+        GlassPixels = new Vector2(Screen.width, Screen.height * MapHeight);
+        Resize(false, Screen.width);
+    }
+
+    public const float MapHeight = .92f;
+
     public void Present(TabletHold hold, bool expanded, float guideLeft = 1)
     {
+        full = false;
         bool portrait = hold == TabletHold.Portrait;
         if (grip)
         {
@@ -169,6 +189,8 @@ internal sealed class RackTabletBody
 
     public Vector2 Hit(Vector2 pointer)
     {
+        if (full)
+            return new Vector2(pointer.x / GlassPixels.x, (Screen.height - pointer.y) / GlassPixels.y) * pageSize;
         var ray = eye.ScreenPointToRay(pointer);
         var plane = new Plane(body.transform.forward, body.transform.TransformPoint(new Vector3(0, 0, -GlassDepth)));
         if (!plane.Raycast(ray, out float distance)) return new Vector2(-1, -1);
@@ -179,14 +201,18 @@ internal sealed class RackTabletBody
 
     // Two texels for every pixel the glass covers, so text stays sharp at any
     // window size and in each hold.
+    Vector2 pageSize;
     void Resize(bool portrait, float pixels)
     {
         int along = Mathf.Clamp(Mathf.RoundToInt(pixels / 40) * 80, 640, 2560), across = along * ShortSide / LongSide;
-        if (screen && portrait == upright && Mathf.Max(screen.width, screen.height) == along) return;
+        if (full) across = Mathf.RoundToInt(along * GlassPixels.y / GlassPixels.x);
+        pageSize = full ? new Vector2(1080, 1080f * across / along) : new Vector2(LongSide, ShortSide);
+        panel.scale = along / pageSize.x;
+        if (screen && portrait == upright && screen.width == (portrait ? across : along) &&
+            screen.height == (portrait ? along : across)) return;
         var old = screen;
         upright = portrait;
         screen = new RenderTexture(portrait ? across : along, portrait ? along : across, 24) { name = "Tablet page", wrapMode = TextureWrapMode.Clamp };
-        panel.scale = along / (float)LongSide;
         panel.targetTexture = screen;
         display.mainTexture = screen;
         display.SetFloat(Turned, portrait ? 1 : 0);

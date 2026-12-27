@@ -12,7 +12,6 @@ public sealed partial class StandaloneSessionMenu
     readonly RackDisplay display = new();
     Quaternion walkYaw;
     float walkPitch;
-    CharacterController tabletWalker;
     bool freePointer;
     bool noticeShown;
     float quitStarted;
@@ -57,7 +56,6 @@ public sealed partial class StandaloneSessionMenu
     void RackHud()
     {
         rackHud = new RackWalkHud(document.rootVisualElement);
-        tabletWalker = player.GetComponent<CharacterController>();
         rackHud.Command += command =>
         {
             if (IsOpen || bridge.Closing || !Application.isFocused) return;
@@ -87,13 +85,34 @@ public sealed partial class StandaloneSessionMenu
         rackHud?.Show(active);
     }
 
+    void ToggleTablet()
+    {
+        display.Toggle();
+        rackStand.SuspendInput();
+        if (display.Raised)
+        {
+            walkYaw = player.transform.rotation;
+            walkPitch = player.LookPitch;
+        }
+        else player.RestoreLook(walkYaw, walkPitch);
+        freePointer = display.Raised;
+    }
+
     void UpdateRackPointer()
     {
         var keyboard = Keyboard.current;
         var mouse = Mouse.current;
         if (keyboard?.escapeKey.wasPressedThisFrame == true)
         {
-            // An open inspection closes first. Otherwise Esc pauses at once; the guide panel never takes it.
+            // Consume this frame even if the tablet was expanded or an Inspector is behind it.
+            if (display.Raised)
+            {
+                escapeHandledFrame = Time.frameCount;
+                ToggleTablet();
+                player.enabled = Application.isFocused;
+                rackStand.UpdateHud(rackHud, freePointer, display);
+                return;
+            }
             if (Application.isFocused && rackStand.Escape(display)) escapeHandledFrame = Time.frameCount;
             return;
         }
@@ -102,26 +121,13 @@ public sealed partial class StandaloneSessionMenu
         if (Application.isFocused && keyboard != null)
         {
             if (keyboard.rKey.wasPressedThisFrame) display.CycleHud();
-            if (keyboard.gKey.wasPressedThisFrame) display.CycleHold();
+            if (keyboard.gKey.wasPressedThisFrame && display.Raised && !display.Expanded) display.CycleHold();
             if (keyboard.bKey.wasPressedThisFrame) display.ToggleSize();
             if (keyboard.mKey.wasPressedThisFrame) RackKeys.TogglePanel(display, rackStand.Teaching);
-            // Not under the tablet. The pause menu, the opening screen and the closing notice never get this far.
-            if (keyboard.lKey.wasPressedThisFrame && !display.Raised) rackStand.CycleLens(display);
-            if (keyboard.tKey.wasPressedThisFrame)
-            {
-                display.Toggle();
-                rackStand.SuspendInput();
-                if (display.Raised)
-                {
-                    walkYaw = player.transform.rotation;
-                    walkPitch = player.LookPitch;
-                }
-                else player.RestoreLook(walkYaw, walkPitch);
-                freePointer = display.Raised;
-            }
+            if ((keyboard.fKey.wasPressedThisFrame || keyboard.lKey.wasPressedThisFrame) && !display.Raised)
+                rackStand.CycleLens(display);
+            if (keyboard.tKey.wasPressedThisFrame) ToggleTablet();
         }
-        if (display.Raised && Application.isFocused && keyboard?.tabKey.wasPressedThisFrame == true)
-            RackKeys.ToggleTabletWalk(display);
         if (!Application.isFocused || display.Raised) freePointer = true;
         else if (keyboard?.tabKey.wasPressedThisFrame == true) freePointer = !freePointer;
         else if (freePointer && mouse?.leftButton.wasPressedThisFrame == true &&
@@ -131,14 +137,11 @@ public sealed partial class StandaloneSessionMenu
             rackStand.SuspendInput();
             player.enabled = !freePointer;
         }
-        // The walker stays disabled while the tablet is up. Tab locks the cursor for walking with
-        // WASD, or frees it so the map can be zoomed, dragged and panned with WASD or the arrows.
-        if (display.Raised)
+        if (RackKeys.TabletWalks(display))
         {
-            bool walk = RackKeys.TabletWalks(display) && Application.isFocused;
-            UnityEngine.Cursor.lockState = walk ? CursorLockMode.Locked : CursorLockMode.None;
-            UnityEngine.Cursor.visible = !walk;
-            if (walk && keyboard != null) WalkWithTablet(keyboard);
+            UnityEngine.Cursor.lockState = CursorLockMode.None;
+            UnityEngine.Cursor.visible = true;
+            if (Application.isFocused && keyboard != null) WalkWithTablet(keyboard);
         }
         rackStand.UpdateHud(rackHud, freePointer, display);
     }
@@ -151,8 +154,7 @@ public sealed partial class StandaloneSessionMenu
         float z = keys.wKey.ReadValue() - keys.sKey.ReadValue();
         float speed = keys.leftShiftKey.isPressed || keys.rightShiftKey.isPressed ? 7f : 4f;
         var pace = walkYaw * Vector3.ClampMagnitude(new Vector3(x, 0, z), 1) * speed;
-        if (player.Hilly) player.Travel(pace, false, Time.deltaTime);
-        else tabletWalker.SimpleMove(pace);
+        player.Travel(pace, false, Time.deltaTime);
     }
 
     bool BridgeUpdate()
@@ -214,22 +216,22 @@ public sealed partial class StandaloneSessionMenu
             WalkControls[0], WalkControls[1],
             new[] { "E", "Inspect the aimed tree. Aim at another and press E to switch. On the same tree or empty ground, E closes the card." },
             new[] { "T", "Raise or lower the read-only tablet. Lower it to look and mark." },
-            new[] { "Tablet map", "Wheel zooms, drag or WASD/arrows pan, point at a tree for its details. Tab locks the cursor so WASD walks." },
-            new[] { "G / B / R", "Change hold / resize the raised tablet / cycle Field Frame, Minimal Sight or Hidden." },
+            new[] { "Tablet map", "WASD walks. Wheel zooms. Drag or use arrows to pan. Click a tree for details." },
+            new[] { "G / B / R", "Change hold / expand or restore the tablet / cycle HUD." },
             new[] { "Tab", "On foot: free the cursor for buttons or return to looking. A click in the woodland also returns." },
-            new[] { "M", "Fold the guide panel to a slim pill, or open it again. A new step opens it. The cursor stays where it is." }
+            new[] { "M", "Open or close Why does this matter? on a guided walk." }
         };
         rows.Add(new[] { "Left on Crop Tree", "On a Crop Tree's trunk: list its ranked competitors and number them. It never sprays. Click again or Esc to close." });
         if (bridge.CanMark)
         {
             rows.Add(new[] { "C / H / X", "Equip Crop (blue), Habitat (white) or Fell (orange). Press the same key to stow." });
             rows.Add(new[] { "Left-click", "Spray the selected colour on a trunk within 4 m, also with the Tree Inspector open." });
-            rows.Add(new[] { "L", "Lens: ring the Woodland Map's Crop Candidates, then its Habitat Candidates, then none. Marks and competitors stay." });
+            rows.Add(new[] { "F", "Field Lens. Face a nearby Crop Tree to compare its rivals. Aim at it to keep them in view as you circle." });
             rows.Add(new[] { "Q", "Preview the canopy gap above orange Fell marks. Q restores the trees. This shows no future growth or light levels." });
             rows.Add(new[] { "Right-click", "Clear the aimed mark; a Crop Tree too, before giving it another. Backspace or U undoes the last confirmed change." });
             rows.Add(new[] { "Draft", "Confirmed marks go to the Woodland Map. Habitat marks are session-only and disappear on reload." });
         }
-        rows.Add(new[] { "Esc / F10", "Esc closes an open inspection or competitor list, otherwise pauses. F10 returns directly to the Woodland Map." });
+        rows.Add(new[] { "Esc / F10", "Esc lowers the tablet, closes an inspection or list, then pauses on the next press. F10 returns directly to the Woodland Map." });
         ShowControls(rows, PauseCard);
     }
 }
