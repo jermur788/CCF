@@ -110,7 +110,7 @@ internal sealed class RackFieldVisit
                         $"Mark well-spaced Crop Trees · {half.New} marked",
                         half.New == 0 ? "Mark 1–2 rivals where needed." :
                             $"Mark 1–2 rivals where needed · {half.WithOneOrTwo}/{half.New} groups",
-                        habitat ? "Cycle F to Habitat Lens and protect a Habitat Tree." : "F · Habitat Lens has no suggestions left here."
+                        habitat ? "Cycle F to Habitat Lens and protect a Habitat Tree." : "F · Habitat Lens has no suggestions. Protect a tree if you find one."
                     },
                     new[] { half.New > 0, half.New > 0 && half.WithOneOrTwo == half.New, half.HalfHabitat },
                     false, section, "Return when ready. " + RackCoach.ReturnHow,

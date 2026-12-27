@@ -31,9 +31,9 @@ Shader "CCF/Rack Ring"
                 float3 position : POSITION;     // On the middle of the line, in world metres.
                 float3 up : NORMAL;             // Straight out of the hill the line lies on. Up on flat ground.
                 float4 along : TEXCOORD0;       // xyz: the way the line runs. w: which side of it this point is for, -1 or 1.
-                float4 pattern : TEXCOORD1;     // x: place in the dash pattern. y: drawn share of each dash. z: half the line's
-                float3 edge : TEXCOORD2;
-                half4 colour : COLOR;           //    width. w: partner distance, 0 for none or -1 for the white cue.
+                float4 pattern : TEXCOORD1;     // Dash position, fill, half-width and partner distance (-1 for independent cues).
+                float3 edge : TEXCOORD2;        // Sampled on this side of the line.
+                half4 colour : COLOR;
             };
 
             struct Varyings

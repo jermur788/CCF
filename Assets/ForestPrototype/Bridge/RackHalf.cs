@@ -140,8 +140,9 @@ internal static class RackHalf
         {
             var rivals = RivalsOf(crop.Id).ToList();
             bool linked = rivals.Any(r => fells.Contains(r) && Fresh(r, "PendingFell", baseline.Fell));
+            if (rivals.Count(id => fells.Contains(id) && byId[id].Living && byId[id].Z < middle) is 1 or 2)
+                report.WithOneOrTwo++;
             if (linked) report.Marked++;
-            if (rivals.Count(fells.Contains) is 1 or 2) report.WithOneOrTwo++;
             else
             {
                 report.Unpaired.Add(crop.Id);

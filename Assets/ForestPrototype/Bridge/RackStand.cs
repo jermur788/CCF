@@ -1052,7 +1052,9 @@ internal sealed class RackStand
         pendingInspection = null;
         aimSeconds = 0;
         inspection = id == null ? null : byId[id];
-        if (!deliberate || inspection == null || first == null) return;
+        if (!deliberate || inspection == null) return;
+        if (inspection.mark == "CropTree" && !inspection.buffer) selected = id;
+        if (first == null) return;
         first.Inspect(id);
         looked++;
     }

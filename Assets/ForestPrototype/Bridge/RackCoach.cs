@@ -249,7 +249,7 @@ internal static class RackCoach
             case RackStep.Habitat:
                 return ("Keep a Habitat Tree",
                     "A Habitat Tree stays standing for wildlife. Look for an older tree with holes, cracks, dead branches or " +
-                    "heavy side limbs, which can give wildlife food or shelter. Press Y for the Habitat Lens. Green dotted rings on the ground show trees " +
+                    "heavy side limbs, which can give wildlife food or shelter. Cycle to Habitat Lens with F. Green dotted rings on the ground show trees " +
                     "the Woodland Map suggests you check.");
             case RackStep.HalfCrop:
                 return ("Choose Crop Trees in the second half", HalfCrop(half, name) + notes);

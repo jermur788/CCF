@@ -134,7 +134,7 @@ internal static class RackRings
         Strip(mesh, centre, at, Dot, dots, DotLong * dots / round, shape.Line ? Apart : partner, colour, height, up);
     }
 
-    // One closed line of two rows of points. Both rows lie on its middle: the shader moves them apart.
+    // Both sides share a centreline for antialiasing. Sample each edge separately for depth.
     static void Strip(RingMesh mesh, Vector3 centre, float radius, float width, int dashes, float fill, float partner, Color colour,
         Func<float, float, float> height, Func<float, float, Vector3> up)
     {

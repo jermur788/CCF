@@ -920,7 +920,7 @@ public sealed class RackFirstWalkTests
         bridge.Neighbour = _ => null;
         Run(bridge, walk =>
         {
-            Camera.main.transform.position = new Vector3(26, 2, 20);
+            Camera.main.transform.position = new Vector3(28, 2, 32);
             Assert.That(walk.Frame().Notice, Is.Null);
             walk.Stand.CycleLens(walk.Display);
             Assert.That(walk.Frame().Notice, Does.Contain("unavailable for Rack 2"));
@@ -1509,6 +1509,23 @@ public sealed class RackFirstWalkTests
                 walk.Display.Toggle();
             }
             return Task.CompletedTask;
+        }, "");
+    }
+
+    [Test]
+    public void FollowUpStaysInRackOneThroughAStaleDraftRefresh()
+    {
+        var bridge = TwoRacks();
+        bridge.Apply(Starter, "CropTree");
+        Run(bridge, async walk =>
+        {
+            Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.FollowUp));
+            bridge.Apply("q2", "PendingFell");
+            var now = await walk.Mark(Rival, "PendingFell");
+            Assert.That(bridge.Count("proposals"), Is.EqualTo(2), "stale proposal and retry");
+            Assert.That(now.Occupied, Is.Zero);
+            Assert.That(now.Step, Is.EqualTo(RackStep.FollowUp));
+            Assert.That(now.Guide.Title, Does.Contain("Stage 2"));
         }, "");
     }
 

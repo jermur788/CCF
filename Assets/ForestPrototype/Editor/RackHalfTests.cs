@@ -83,6 +83,24 @@ public sealed class RackHalfTests
     }
 
     [Test]
+    public void SecondHalfChecklistIgnoresFirstHalfAndCountsOnlyOneOrTwoLivingRivals()
+    {
+        var rack = new Rack();
+        rack.Mark("S1", "CropTree");
+        rack.Rivals["S1"] = new[] { "FR1", "SR1", "X1", "X2" };
+        Assert.That(rack.Report().WithOneOrTwo, Is.Zero);
+        foreach (var id in new[] { "SR1", "X1" })
+        {
+            rack.Mark(id, "PendingFell");
+            Assert.That(rack.Report().WithOneOrTwo, Is.One);
+        }
+        rack.Mark("X2", "PendingFell");
+        Assert.That(rack.Report().WithOneOrTwo, Is.Zero);
+        rack.Trees["X1"] = (15, "PendingFell", false);
+        Assert.That(rack.Report().WithOneOrTwo, Is.One);
+    }
+
+    [Test]
     public void FourNewReleasedCropTreesInTheSecondHalfPass()
     {
         var rack = new Rack();
