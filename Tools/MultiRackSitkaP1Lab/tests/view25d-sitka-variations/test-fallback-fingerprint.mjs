@@ -48,6 +48,9 @@ swap('    objects += 1;', '    if (isMark(o.name) !== marks) return;\n    object
 swap('  h.update(JSON.stringify(safe(diag)));', `  diag.counts = Object.fromEntries(Object.entries(diag.counts).filter(([k]) => MARK_COUNTS.test(k) === marks));
   diag.meshes = diag.meshes.filter((m) => isMark(m.name) === marks);
   h.update(JSON.stringify(safe(marks ? { counts: diag.counts, meshes: diag.meshes, management: diag.management } : { ...diag, management: null })));`);
+swap('  results[name] = fingerprint(build);', `  const order = build.rootGroup.children.map((o) => isMark(o.name));
+  console.log('ORDER ' + name + ' marks=' + order.filter(Boolean).length + ' first-mark=' + order.indexOf(true) + ' last-stand=' + order.lastIndexOf(false));
+  results[name] = fingerprint(build);`);
 swap('  results[name] = fingerprint(build);', "  results['marks-' + name] = fingerprint(build, true);\n  results[name] = fingerprint(build, false);");
 
 const dir = mkdtempSync(join(tmpdir(), 'sitka-forms-fingerprint-'));
@@ -79,4 +82,12 @@ check('plain stand on the fallback trees equals base', digest('FINGERPRINT plain
 check('asset primitives diagnostics equal base', digest('ASSET-DIAGNOSTICS'), BASE.assets);
 check('preview marks and rings equal the approved thin rings', digest('FINGERPRINT marks-preview'), MARKS.preview);
 check('plain marks and rings equal the approved thin rings', digest('FINGERPRINT marks-plain'), MARKS.plain);
+// The two digests cannot see how the parts are ordered against each other: every mark comes after the whole stand (7f09fad70).
+for (const [name, count] of [['preview', 12], ['plain', 5]]) {
+  const [marks, first, last] = lines.find((l) => l.startsWith('ORDER ' + name)).match(/-?\d+/g).map(Number);
+  assert.equal(marks, count, name + ' marks counted');
+  assert.equal(first, last + 1, name + ' marks are drawn after the whole stand');
+  passed += 1;
+  console.log('PASS ' + name + ' marks come after the whole stand');
+}
 console.log(`SITKA-FORMS-FALLBACK-FINGERPRINT PASS: ${passed} assertions`);
