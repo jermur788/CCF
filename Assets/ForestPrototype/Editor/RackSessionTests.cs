@@ -57,6 +57,8 @@ public sealed class RackSessionTests
         public readonly JObject Data = Snapshot();
         // Rack snapshots after the first one, when set (a later read of the same walk).
         public JObject Later;
+        public Func<int, JObject> Neighbour;
+        public int ExtraReads;
         int snapshots;
         public bool EmptyAfterLock, Retry, Stale, RestrictAfterLock, Echo;
         public bool Locked, ValidUnlock;
@@ -131,6 +133,12 @@ public sealed class RackSessionTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             string route = request.RequestUri.Segments.Last();
+            if (route == "rack-snapshot" && request.RequestUri.Query == "?rack=1&bufferM=0" && Neighbour != null)
+            {
+                var other = Neighbour(++ExtraReads);
+                return other == null ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) :
+                    new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(other.ToString()) };
+            }
             Calls.Add(request.Method.Method + " " + route);
             int nth = counts[route] = Count(route) + 1;
             var body = request.Content == null ? null : JObject.Parse(await request.Content.ReadAsStringAsync());

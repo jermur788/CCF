@@ -591,6 +591,80 @@ public sealed class RackFirstWalkTests
         }, here: true);
     }
 
+    static Bridge TwoRacks()
+    {
+        var bridge = Woodland("s1-follow-up");
+        var data = bridge.Data;
+        data["stand"]["year"] = data["fence"]["source"]["ecologicalYear"] = 4;
+        data["regeneration"] = JObject.Parse("{gridCellM:2.5,cells:[{column:0,row:0,centreXM:1.25,centreZM:1.25,light:0.1}]}");
+        var tree = (JObject)data["trees"][0].DeepClone();
+        tree["treeId"] = "Far";
+        tree["areaId"] = "MA-B";
+        tree["rackIndex"] = 1;
+        tree["inBuffer"] = true;
+        tree["xM"] = 30;
+        tree["candidate"] = null;
+        ((JArray)data["trees"]).Add(tree);
+        var other = (JObject)data.DeepClone();
+        other["rack"] = JObject.Parse("{index:1,areaId:'MA-B',bounds:{minXM:20,minZM:0,maxXM:40,maxZM:40}}");
+        other["objective"] = null;
+        other["observeOnly"] = true;
+        other["trees"] = new JArray(tree.DeepClone());
+        other["trees"][0]["inBuffer"] = false;
+        other["trees"][0]["candidate"] = JObject.Parse("{crop:true,habitat:true}");
+        other["regeneration"] = JObject.Parse("{gridCellM:2.5,cells:[{column:10,row:3,centreXM:26.25,centreZM:8.75,light:0.9," +
+            "bands:[{speciesId:'sitka-spruce',heightM:0.8,originYear:1,establishYear:1,abundance:0.1,represented:true}]}]}");
+        bridge.Neighbour = _ => other;
+        return bridge;
+    }
+
+    [Test]
+    public void NeighbouringGroundReachesTheRendererOnTheSameFence()
+    {
+        var bridge = TwoRacks();
+        string floor = null;
+        void Observe(string message, string trace, LogType type)
+        {
+            if (message.StartsWith("CCF_RACK_REGENERATION ")) floor = message;
+        }
+        Application.logMessageReceived += Observe;
+        try
+        {
+            Run(bridge, walk =>
+            {
+                Assert.That(floor, Does.Contain("cells=2").And.Contain("bands=1").And.Not.Contain("seedlings=0"));
+                Assert.That(walk.Session.Visit, Is.EqualTo(RackVisit.FollowUp));
+                Assert.That(walk.Session.CanMark, Is.True);
+                Assert.That(walk.Session.StartMarks.ContainsKey("Far"), Is.False);
+                return Task.CompletedTask;
+            }, "");
+        }
+        finally { Application.logMessageReceived -= Observe; }
+    }
+
+    [Test]
+    public void CrossingReplacesBothSetsOfCandidateRingsWithoutMovingTheLease()
+    {
+        var bridge = TwoRacks();
+        Run(bridge, walk =>
+        {
+            walk.Stand.CycleLens(walk.Display);
+            walk.Stand.ToggleHabitatLens(walk.Display);
+            walk.Frame();
+            Assert.That(walk.Ringed(RingKind.CropCandidate), Is.EquivalentTo(Suggested));
+            Camera.main.transform.position = new Vector3(26, 2, 20);
+            var state = walk.Frame();
+            Assert.That(state.Occupied, Is.EqualTo(1));
+            Assert.That(walk.Ringed(RingKind.CropCandidate), Is.Empty);
+            var mesh = GameObject.Find("Tutorial base rings").GetComponent<MeshFilter>().sharedMesh;
+            Assert.That(mesh.vertexCount, Is.GreaterThan(100));
+            Assert.That(mesh.vertices.All(p => p.x > 20), Is.True);
+            Assert.That(walk.Session.Rack, Is.Zero);
+            Assert.That(walk.Session.Propose("Far", "CropTree"), Is.False);
+            return Task.CompletedTask;
+        }, "");
+    }
+
     [Test]
     public void HabitatIsIndependentOfCropLensAndTheCan()
     {
