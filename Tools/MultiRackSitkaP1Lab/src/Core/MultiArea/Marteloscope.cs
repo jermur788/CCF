@@ -259,13 +259,15 @@ internal static class MarteloscopeRules
         float cropMinDbh = rows[byDbh[cropCut]].Tree.DbhCm;
 
         var woodland = CrownModel.Woodland(rows.Select(row => row.Tree));
+        var woodlandGrid = new CompetitionSpatialGrid(woodland);
+        int[] competitionScratch = Array.Empty<int>();
         var ci = new float[n];
         var spread = new double[n];
         var slender = new double[n];
         for (int i = 0; i < n; i++)
         {
             var tree = rows[i].Tree;
-            ci[i] = AnnualRules.Competition(tree, woodland).Ci;
+            ci[i] = woodlandGrid.Competition(tree, ref competitionScratch).Ci;
             spread[i] = tree.HeightM > 0f ? 2.0 * tree.CrownRadiusM / tree.HeightM : 0.0;
             slender[i] = tree.DbhCm > 0f ? 100.0 * tree.HeightM / tree.DbhCm : 0.0;
         }
@@ -343,27 +345,50 @@ internal static class MarteloscopeRules
     internal static HashSet<int> ReleaseRivals(MarteloscopeTreeAssessment[] rows, CropCandidateStem[] stems)
     {
         var cleared = new HashSet<int>();
-        foreach (var rack in Enumerable.Range(0, rows.Length).GroupBy(i => rows[i].AreaId))
+        var xs = new float[stems.Length];
+        var zs = new float[stems.Length];
+        for (int k = 0; k < stems.Length; k++) { xs[k] = stems[k].XM; zs[k] = stems[k].ZM; }
+        int[] candidateScratch = Array.Empty<int>();
+        foreach (var rackGroup in Enumerable.Range(0, rows.Length).GroupBy(i => rows[i].AreaId))
         {
+            var rack = rackGroup.ToArray();
             var rivals = rack.Where(i => rows[i] is
             {
                 IsHabitatTree: false, DefectNote: DefectNotes.CoarseBranching or DefectNotes.ForkedStem,
                 Vigor: CrownVigor.Dominant or CrownVigor.CoDominant,
             }).ToHashSet();
             if (rivals.Count == 0) continue;
+            var rackGrid = CompetitionSpatialGrid.FromPositions(rack, xs, zs);
             foreach (int i in rack)
             {
                 var focal = rows[i];
                 if (!focal.IsCropTree && !focal.IsCropCandidate) continue;
                 var neighbours = new List<(int Index, float Pressure, float Distance)>();
-                foreach (int j in rack)
+                rackGrid.CollectCandidateIndices(stems[i].XM, stems[i].ZM, ref candidateScratch, out int candidateCount, out bool scanAll);
+                if (scanAll)
                 {
-                    if (i == j) continue;
-                    float dx = stems[i].XM - stems[j].XM, dz = stems[i].ZM - stems[j].ZM;
-                    float distance = (float)Math.Sqrt(dx * dx + dz * dz);
-                    if (distance > ReleaseRivalNeighbourRadiusM) continue;
-                    float pressure = (rows[j].DbhCm / MathF.Max(1f, focal.DbhCm)) / MathF.Max(0.5f, distance);
-                    neighbours.Add((j, pressure, distance));
+                    foreach (int j in rack)
+                    {
+                        if (i == j) continue;
+                        float dx = stems[i].XM - stems[j].XM, dz = stems[i].ZM - stems[j].ZM;
+                        float distance = (float)Math.Sqrt(dx * dx + dz * dz);
+                        if (distance > ReleaseRivalNeighbourRadiusM) continue;
+                        float pressure = (rows[j].DbhCm / MathF.Max(1f, focal.DbhCm)) / MathF.Max(0.5f, distance);
+                        neighbours.Add((j, pressure, distance));
+                    }
+                }
+                else
+                {
+                    for (int k = 0; k < candidateCount; k++)
+                    {
+                        int j = candidateScratch[k];
+                        if (i == j) continue;
+                        float dx = stems[i].XM - stems[j].XM, dz = stems[i].ZM - stems[j].ZM;
+                        float distance = (float)Math.Sqrt(dx * dx + dz * dz);
+                        if (distance > ReleaseRivalNeighbourRadiusM) continue;
+                        float pressure = (rows[j].DbhCm / MathF.Max(1f, focal.DbhCm)) / MathF.Max(0.5f, distance);
+                        neighbours.Add((j, pressure, distance));
+                    }
                 }
                 // A marked Crop is already a player choice. Automatic focal trees need the tutorial's
                 // 5% advantage over every living neighbour in the report, including those outside the top five.

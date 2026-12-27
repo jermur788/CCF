@@ -36,6 +36,38 @@ public static class StormAdapter
         if (storm is null)
             return new StormResult(null, request.Model, false, null, Array.Empty<WindthrowVictim>(), exposure, rng.DrawCount);
 
+        return ResolveVictims(request, trees, index, exposure, storm, rng);
+    }
+
+    /// <summary>
+    /// Resolves a WindthrowV1 storm whose occurrence roll already succeeded on <paramref name="rng"/>,
+    /// without drawing or logging <see cref="NaturalProcessStreams.StormOccurs"/> a second time.
+    /// </summary>
+    internal static StormResult ResolveTriggered(StormRequest request, NaturalProcessRandom rng)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(rng);
+        if (request.Model == StormModelVersion.StormFree)
+            return new StormResult(null, request.Model, true, null, Array.Empty<WindthrowVictim>(), Array.Empty<TreeExposureFeedback>(), 0);
+        if (request.Model != StormModelVersion.WindthrowV1)
+            return Refused(request.Model, NaturalProcessRefusalCode.UnknownStormModel, NaturalProcessText.RefusalUnknownStormModel);
+
+        NaturalProcessRefusal? refusal = Validate(request);
+        if (refusal is not null) return Refused(request.Model, refusal.Code, refusal.Detail);
+
+        StormTreeInput[] trees = request.Trees.OrderBy(t => t.TreeId, StringComparer.Ordinal).ToArray();
+
+        // Pass 1: every index is computed from pre-storm state before any roll or removal.
+        float[] index = trees.Select(StormVulnerability.Index).ToArray();
+        TreeExposureFeedback[] exposure = trees.Select((t, i) => Feedback(t.TreeId, index[i])).ToArray();
+
+        StormEvent storm = SampleTriggeredEvent(rng, request.Year, request.Seed);
+        return ResolveVictims(request, trees, index, exposure, storm, rng);
+    }
+
+    private static StormResult ResolveVictims(StormRequest request, StormTreeInput[] trees, float[] index,
+        TreeExposureFeedback[] exposure, StormEvent storm, NaturalProcessRandom rng)
+    {
         // Pass 2: one ID-keyed roll per tree against the frozen failure chance.
         var victims = new List<WindthrowVictim>();
         for (int i = 0; i < trees.Length; i++)
@@ -58,9 +90,11 @@ public static class StormAdapter
     /// </summary>
     public static double FallGlyphOrientation(double directionDegrees) => directionDegrees;
 
-    internal static StormEvent? SampleEvent(NaturalProcessRandom rng, int year, int seed)
+    internal static bool RollStormOccurs(NaturalProcessRandom rng, int year, int seed) =>
+        rng.Roll(NaturalProcessStreams.StormOccurs, year, seed) < StormVulnerability.AnnualProbability;
+
+    internal static StormEvent SampleTriggeredEvent(NaturalProcessRandom rng, int year, int seed)
     {
-        if (rng.Roll(NaturalProcessStreams.StormOccurs, year, seed) >= StormVulnerability.AnnualProbability) return null;
         float[] w = StormVulnerability.Weights;
         float total = w[0] + w[1] + w[2];
         float roll = rng.Roll(NaturalProcessStreams.StormSeverity, year, seed) * total;
@@ -70,6 +104,9 @@ public static class StormAdapter
         double direction = u * 360.0;
         return new StormEvent(year, level, StormVulnerability.Severities[level], direction, FallGlyphOrientation(direction));
     }
+
+    internal static StormEvent? SampleEvent(NaturalProcessRandom rng, int year, int seed) =>
+        RollStormOccurs(rng, year, seed) ? SampleTriggeredEvent(rng, year, seed) : null;
 
     private static TreeExposureFeedback Feedback(string treeId, float index)
     {

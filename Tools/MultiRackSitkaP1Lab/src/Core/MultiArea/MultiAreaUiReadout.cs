@@ -401,20 +401,39 @@ internal static class MultiAreaUiReadouts
     internal static IReadOnlyList<MultiAreaGroundCell> GroundOf(MultiAreaAreaView area, CanopyAreaReport report,
         IReadOnlyList<AnnualTree> woodland, bool? customLane = null)
     {
+        var lightCells = report.Light.Cells;
+        if (lightCells.Count == 0) return Array.Empty<MultiAreaGroundCell>();
+        int minC = int.MaxValue, maxC = int.MinValue, minR = int.MaxValue, maxR = int.MinValue;
+        for (int i = 0; i < lightCells.Count; i++)
+        {
+            var lc = lightCells[i];
+            if (lc.Column < minC) minC = lc.Column;
+            if (lc.Column > maxC) maxC = lc.Column;
+            if (lc.Row < minR) minR = lc.Row;
+            if (lc.Row > maxR) maxR = lc.Row;
+        }
+        var grid = CanopyLightGrid.Build(woodland, report.Light.CellM, minC, maxC, minR, maxR, includeCellCorners: true);
+        return GroundOf(area, report, woodland, grid, customLane);
+    }
+
+    internal static IReadOnlyList<MultiAreaGroundCell> GroundOf(MultiAreaAreaView area, CanopyAreaReport report,
+        IReadOnlyList<AnnualTree> woodland, CanopyLightGrid lightGrid, bool? customLane = null)
+    {
         var polygon = SimpleLanePolygon.ForOrigin(SimpleLanePolygon.ToCanopy(area.Polygon), customLane, area.AreaId);
         double cell = report.Light.CellM;
         var cells = new MultiAreaGroundCell[report.Light.Cells.Count];
+        var coverScratch = new List<AnnualTree>(32);
         for (int i = 0; i < cells.Length; i++)
         {
             var light = report.Light.Cells[i];
             var shape = CanopyLightEvaluator.ClippedSquare(polygon, light.Column * cell, light.Row * cell,
                 (light.Column + 1) * cell, (light.Row + 1) * cell);
-            var (covered, _) = CanopyLightEvaluator.CellCover(polygon, woodland, light.Column, light.Row, cell);
+            var (covered, _) = CanopyLightEvaluator.CellCover(polygon, woodland, lightGrid, light.Column, light.Row, cell, coverScratch);
             cells[i] = new MultiAreaGroundCell(light.Column, light.Row, light.CentreXM, light.CentreZM,
                 MapU(area.Extent, light.CentreXM), MapV(area.Extent, light.CentreZM), light.ClippedAreaM2,
                 Array.AsReadOnly(shape.Select(p => new MultiAreaGroundVertex(p.XM, p.ZM, MapU(area.Extent, p.XM), MapV(area.Extent, p.ZM))).ToArray()),
                 light.LightIndex, light.ClippedAreaM2 > 0 ? Math.Min(1.0, covered / light.ClippedAreaM2) : 0.0, light.CrossBorderTrees,
-                CanopyLightEvaluator.ContributorsAt(light.CentreXM, light.CentreZM, woodland));
+                CanopyLightEvaluator.ContributorsAt(light.CentreXM, light.CentreZM, woodland, lightGrid, light.Column, light.Row));
         }
         return Array.AsReadOnly(cells);
     }

@@ -22,9 +22,17 @@ internal static class AnnualRules
         CrownModel.RequireKnown(crownModel);
         if (crownModel != CrownModelVersion.LegacyFrozen && woodland is null)
             throw new P1Refusal("CrownWoodlandRequired", "CrownModel 1 needs the connected-woodland neighbourhood");
-        Func<AnnualTree, float, AnnualTree> grow = crownModel == CrownModelVersion.LegacyFrozen
-            ? (tree, ci) => Grow(tree, ci)
-            : (tree, ci) => GrowC2(tree, ci, Competition(tree, woodland!).Ci);
+        Func<AnnualTree, float, AnnualTree> grow;
+        if (crownModel == CrownModelVersion.LegacyFrozen)
+        {
+            grow = (tree, ci) => Grow(tree, ci);
+        }
+        else
+        {
+            var woodlandGrid = new CompetitionSpatialGrid(woodland!);
+            int[] woodlandScratch = Array.Empty<int>();
+            grow = (tree, ci) => GrowC2(tree, ci, woodlandGrid.Competition(tree, ref woodlandScratch).Ci);
+        }
         return CalculateCore(state, simulationSeed, areaHa, grow, LegacyDeathCause);
     }
 
@@ -42,9 +50,11 @@ internal static class AnnualRules
         Func<string, int> pruningLiftsOf, Stage4Options options)
     {
         ArgumentNullException.ThrowIfNull(woodland);
+        var woodlandGrid = new CompetitionSpatialGrid(woodland);
+        int[] woodlandScratch = Array.Empty<int>();
         return CalculateCore(state, simulationSeed, areaHa,
-            (tree, _) => GrowStage4(tree, Competition(tree, woodland).Ci, options.SiteAt(tree), options.GrowthAgePhases,
-                pruningLiftsOf(tree.TreeId)),
+            (tree, _) => GrowStage4(tree, woodlandGrid.Competition(tree, ref woodlandScratch).Ci, options.SiteAt(tree),
+                options.GrowthAgePhases, pruningLiftsOf(tree.TreeId)),
             LifeStates.DensitySuppression);
     }
 
@@ -58,7 +68,11 @@ internal static class AnnualRules
     {
         int year = checked(state.EcologicalYear + 1);
         var before = state.Trees.Where(tree => tree.IsLiving).OrderBy(tree => tree.TreeId, StringComparer.Ordinal).ToArray();
-        var competition = before.Select(tree => Competition(tree, before)).ToArray();
+        var beforeGrid = new CompetitionSpatialGrid(before);
+        int[] beforeScratch = Array.Empty<int>();
+        var competition = new (float Ci, int Neighbours)[before.Length];
+        for (int i = 0; i < before.Length; i++)
+            competition[i] = beforeGrid.Competition(before[i], ref beforeScratch);
         var grown = before.Select((tree, i) => grow(tree, competition[i].Ci)).ToArray();
         var postGrowth = Stand(grown, areaHa);
         double pressure = SitkaGrowthModel.DensityPressure(postGrowth.RelativeDensity);
