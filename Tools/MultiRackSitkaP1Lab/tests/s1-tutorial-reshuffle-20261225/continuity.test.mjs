@@ -184,7 +184,7 @@ for (const speciesId of ['sessile-oak', 'beech']) test(speciesId + ' needs the c
   assert.equal(CHECKS.shelteredPlantExecuted({ view: v, ecology }), false);
 });
 
-for (const [stage, rackIndex, mode] of [['pocket', 0, 'mark'], ['replicate', 0, 'mark'], ['after-thinning', 1, 'observe'],
+for (const [stage, rackIndex, mode] of [['pocket', 0, 'mark'], ['replicate', 0, 'mark'],
   ['follow-up', 0, 'mark'], ['gap', 1, 'observe'], ['closing', 0, 'observe']]) {
   test(stage + ' accepts only the registered return and never forwards an objective to the launcher', () => {
     const settings = walkSettings({ contract: 2, liveMarking: true }, 'rack', false, rackIndex, 'walk-mark', stage);

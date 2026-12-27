@@ -4,7 +4,7 @@
 //   PLAYWRIGHT_MODULE=<playwright-core package> node tests/s1-tutorial-reshuffle-20261225/drive-reshuffle.mjs \
 //     <output dir> <1920|1280> <acts|cancelled|browser|fewer|rings|base|focused>
 //   focused    map keyboard, camera anchors, Rack overview and optional inspection
-//   acts       all four stages, six objective registrations, two reviewed halves and no work at Years 4 and 12
+//   acts       all four stages, five distinct objectives, two reviewed halves and no work at Years 4 and 12
 //   cancelled  cancel both starter walks, retry, then change a no-work decision
 //   browser    no desktop, all four stages including the zero-removal proposal and manual Rack 2 route
 //   fewer      partial starter, live reload, wrong rack, Year 4 work and an optional gap choice
@@ -508,9 +508,6 @@ await withFreshServer(async ({ url, baseUrl }) => {
     if (!live) { await next(); return; }
     await click('#walk-rack');
     const walk = await openWalk(rack, stage, objective, observe);
-    if (objective === 's1-after-thinning' && variant === 'acts') {
-      check((await walk.rack()).trees.some(t => t.habitatTree && t.treeId.endsWith('0060')), 'Rack 2 observation contains the actual protected stem');
-    }
     await walk.home();
   }
   async function ground() {
@@ -690,23 +687,11 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await shot('other-rack');
     check(await onScreen(page, '#approve', { inside: '#pane-plan' }), 'approval stays visible while inspecting the end of the draft');
     await press('#approve');
+    const launches = await page.evaluate(() => window.messages?.length ?? 0);
     await click('#execute');
-    await step('rack2-walk');
-    await changeRack(1);
-    if (live) {
-      await click('#walk-rack');
-      await cancelWalk(1, undefined);
-      await page.locator('#walk-dismiss').waitFor();
-      assert.match(await page.locator('#walk-result').innerText(), /cancelled\. Try Walk This Rack/);
-      await click('#walk-dismiss');
-      check(await stepNow() === 'rack2-walk', 'cancelled observation still requires a visit');
-      await click('#view25d-overhead');
-      await page.waitForFunction(() => !diag().camera.snap.animating);
-      const pose = await page.evaluate(() => store.hooks.walkView());
-      await visit('rack2-walk', 1, undefined, 's1-after-thinning', true);
-      assert.deepEqual(await page.evaluate(() => store.hooks.walkView()), pose, 'overhead camera restored');
-    } else await next();
     await step('advance1');
+    check(seen.at(-2) === 'thinning-execute' && launches === await page.evaluate(() => window.messages?.length ?? 0),
+      'execution goes directly to Advance without a walk');
     if (!live) {
       await pendingWarning();
       await press('#edit-approved');

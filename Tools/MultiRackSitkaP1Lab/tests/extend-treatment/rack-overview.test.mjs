@@ -5,6 +5,7 @@ import { freshState, lessonEntry, salvageState } from '../../src/Ui/multi/tutori
 import { migrateCourse, migrateLessonEntry } from '../../src/Ui/multi/tutorial/runner.js';
 
 const previous = LESSON.steps.map(step => step.id).filter(id => id !== 'rack-overview');
+previous.splice(previous.indexOf('advance1'), 0, 'rack2-walk');
 for (const active of ['walk-mark', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk', 'advance1', null]) {
   test('four-stage progress resumes at ' + (active || 'the next stage'), () => {
     const saved = freshState();
@@ -18,7 +19,7 @@ for (const active of ['walk-mark', 'rack2-habitat', 'rack2-thinning', 'thinning-
     migrateCourse(loaded);
     const resumed = loaded.lessons[LESSON.lessonId];
     migrateLessonEntry(LESSON, resumed);
-    assert.equal(resumed.activeStepId, active);
+    assert.equal(resumed.activeStepId, active === 'rack2-walk' ? 'advance1' : active);
     assert.equal(resumed.completed, !active);
     assert.equal(resumed.completedStepIds.includes('rack-overview'), active !== 'walk-mark');
     assert.deepEqual(resumed.completedStepIds.filter(id => id !== 'rack-overview'), entry.completedStepIds);

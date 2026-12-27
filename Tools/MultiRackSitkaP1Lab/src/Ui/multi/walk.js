@@ -7,7 +7,6 @@ import { loadingScreenShown, setLoadingScreenStatus } from './intro/intro.js';
 const markNames = { CropTree: 'Crop Tree', HabitatTree: 'Habitat Tree', PendingFell: 'Pending Fell' };
 
 const visits = {
-  'after-thinning': { rack: 1, title: 'Look up through the opening in Rack 2' },
   'follow-up': { rack: 0, title: 'Revisit your marked Crop Trees', mark: true },
   gap: { title: 'Compare the ground in a gap and under a crown' },
   closing: { title: 'Look for different layers of growth' },

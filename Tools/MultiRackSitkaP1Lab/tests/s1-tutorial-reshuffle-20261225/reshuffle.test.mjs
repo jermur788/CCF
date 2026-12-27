@@ -97,9 +97,9 @@ async function start(completedStepIds, activeStepId, { desktop = true, completed
   return page;
 }
 
-test('the first thinning has two reviewed halves and observes Rack 2 only after execution', () => {
+test('the first thinning has two reviewed halves and goes straight from execution to the year choice', () => {
   assert.deepEqual(ids, ['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above',
-    'rack1-framework', 'walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk', 'advance1']);
+    'rack1-framework', 'walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1']);
   assert.deepEqual(LESSON.steps.filter(step => step.confirmWhenReady).map(step => step.id), ['rack1-framework', 'walk-mark']);
   assert.ok(!WALK_OBJECTIVE.completeAt);
 });
@@ -109,7 +109,7 @@ for (const [name, completed, active, options, expected] of [
   ['a save on the old combined card', ['look-around', 'overhead-view'], 'stand-metrics', {}, 'crop'],
   ['a save that had passed the old combined card', ['look-around', 'overhead-view', 'stand-metrics'], 'crop', {}, 'crop'],
   ['a save in the first half of Rack 1', ['look-around', 'overhead-view', 'stand-metrics', 'crop', 'mark', 'habitat'], 'rack1-framework', {}, 'rack1-framework'],
-  ['a save on the old advance card, after the cut', [...ids.slice(0, ids.indexOf('rack2-walk')).filter((id) => id !== 'check-marks')], 'advance1', {}, 'advance1'],
+  ['a save on the old advance card, after the cut', [...ids.slice(0, ids.indexOf('advance1')).filter((id) => id !== 'check-marks')], 'advance1', {}, 'advance1'],
 ]) {
   test('saved progress: ' + name + ' opens on ' + expected, async () => {
     const page = await start(completed, active, options);
@@ -124,7 +124,7 @@ test('saved progress: a finished Stage 1 stays finished', async () => {
   assert.equal(page.entry().completedStepIds.includes('check-marks'), false);
 });
 
-for (const id of ['look-around', 'crop', 'marks-above', 'rack1-framework', 'walk-mark', 'rack-overview', 'rack2-walk']) {
+for (const id of ['look-around', 'crop', 'marks-above', 'rack1-framework', 'walk-mark', 'rack-overview', 'advance1']) {
   test(id + ' has plain inline instructions with only Why folded', async () => {
     const page = await start(passed(id), id);
     assert.equal(page.button('tutorial-show-how'), undefined);
@@ -191,30 +191,13 @@ test('secondHalfMarksSince counts only new marks in the second half, and nothing
   assert.equal(secondHalfMarksSince(view(['a2'], []), null), 0);
 });
 
-// ---- Act 4: the Rack 2 walk ------------------------------------------------------------------------------------------------
-test('a normal or cancelled visit cannot satisfy the post-work look', async () => {
-  const page = await start(passed('rack2-walk'), 'rack2-walk');
-  for (const [state, rackIndex, stage] of [['returned', 1, null], ['cancelled', 1, 'after-thinning'], ['returned', 0, 'after-thinning']]) {
-    hooks.walkFinished({ state, rackIndex }, stage);
-    page.render();
-    assert.equal(page.step(), 'rack2-walk');
-    assert.ok(page.button('tutorial-continue').hidden);
-  }
-  hooks.walkFinished({ state: 'returned', rackIndex: 1 }, 'after-thinning');
-  page.render();
-  assert.equal(page.step(), 'advance1');
-});
-
-test('the map equivalent requires Rack 2', async () => {
-  const page = await start(passed('rack2-walk'), 'rack2-walk', { desktop: false });
-  page.button('tutorial-continue').click();
-  assert.equal(page.step(), 'rack2-walk');
-  state.areaId = 'MA-B';
-  page.render();
-  page.button('tutorial-continue').click();
-  page.render();
-  assert.equal(page.step(), 'advance1');
-});
+for (const desktop of [true, false]) {
+  test('a retired Rack 2 visit resumes at the year choice, desktop=' + desktop, async () => {
+    const page = await start(passed('advance1'), 'rack2-walk', { desktop });
+    assert.equal(page.step(), 'advance1');
+    assert.equal(page.runner.scenarioWalkStage(1), null);
+  });
+}
 
 test('advance1 distinguishes approved work from pending orders, including non-felling orders', async () => {
   const page = await start(passed('advance1'), 'advance1');
