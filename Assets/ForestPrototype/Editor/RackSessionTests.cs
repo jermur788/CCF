@@ -333,6 +333,7 @@ public sealed class RackSessionTests
     public void WelcomeOnlyOnAnUnmarkedFirstWalk(string stage, bool marked, bool welcome)
     {
         var bridge = new Bridge();
+        if (stage != "") bridge.Data["objective"]["id"] = "s1-" + stage;
         if (!marked) bridge.Apply("B", "ClearMark");
         Run(bridge, session =>
         {
@@ -341,35 +342,48 @@ public sealed class RackSessionTests
         }, stage);
     }
 
-    [TestCase("replicate", 1, 0, 1, 1, true)]
-    [TestCase("replicate", 1, 0, 1, 0, false)]
-    [TestCase("replicate", 1, 0, 0, 1, false)]
-    [TestCase("replicate", 1, 1, 1, 1, false)]
-    [TestCase("replicate", 0, 0, 1, 0, false)]
-    [TestCase("", 1, 0, 1, 1, false)]
-    public void OnlyGuidedRackTwoAfterLocalFellingIsReadOnly(string stage, int rack, int year, int work, int cut, bool observe)
+    [TestCase("s1-pocket", 0, 0, false, "First")]
+    [TestCase("s1-replicate", 0, 0, false, "SecondHalf")]
+    [TestCase("s1-replicate", 1, 0, false, "Free")]
+    [TestCase("s1-replicate", 0, 4, false, "Free")]
+    [TestCase("s1-pocket", 0, 0, true, "Free")]
+    [TestCase("s1-after-thinning", 1, 0, true, "AfterThinning")]
+    [TestCase("s1-after-thinning", 0, 0, true, "Free")]
+    [TestCase("s1-follow-up", 0, 4, false, "FollowUp")]
+    [TestCase("s1-follow-up", 1, 4, false, "Free")]
+    [TestCase("s1-follow-up", 0, 4, true, "Free")]
+    [TestCase("s1-gap", 1, 8, true, "Gap")]
+    [TestCase("s1-gap", 0, 8, true, "Gap")]
+    [TestCase("s1-gap", 0, 4, true, "Free")]
+    [TestCase("s1-closing", 1, 16, true, "Closing")]
+    [TestCase(null, 0, 4, false, "Free")]
+    [TestCase(null, 1, 0, true, "Free")]
+    public void TheCurrentRegistrationChoosesTheGuide(string id, int rack, int year, bool observe, string expected)
+    {
+        Assert.That(RackSession.ResolveVisit(id, rack, year, observe, false, false).ToString(), Is.EqualTo(expected));
+    }
+
+    [TestCase("s1-after-thinning", 1, 0)]
+    [TestCase("s1-gap", 1, 8)]
+    [TestCase("s1-closing", 0, 16)]
+    public void ALookOnlyGuideNeverOpensTheWritePath(string id, int rack, int year)
     {
         var bridge = new Bridge();
-        var data = bridge.Data;
-        data["rack"]["index"] = rack;
-        data["trees"][2]["inBuffer"] = rack != 1;
-        data["objective"] = null;
-        data["fence"]["source"]["ecologicalYear"] = year;
-        data["fence"]["source"]["workRevision"] = work;
-        data["stumps"] = JArray.FromObject(new[] { new { rackIndex = cut, fellYear = 0, inBuffer = rack != cut } });
+        bridge.Data["rack"]["index"] = rack;
+        bridge.Data["trees"][2]["inBuffer"] = rack != 1;
+        bridge.Data["objective"] = JObject.FromObject(new { id, title = "Look around" });
+        bridge.Data["fence"]["source"]["ecologicalYear"] = year;
+        bridge.Data["walk"]["mode"] = "observe";
         Run(bridge, session =>
         {
-            Assert.That(bridge.Locked, Is.True, "the page must leave its opening state");
-            Assert.That(session.AfterThinning, Is.EqualTo(observe));
-            Assert.That(session.CanMark, Is.EqualTo(!observe));
-            if (observe)
-            {
-                session.Propose("buffer", "PendingFell");
-                Assert.That(bridge.Proposals, Is.Empty);
-                Assert.That(session.Teaching, Is.False);
-            }
+            Assert.That(session.Teaching && session.ObserveOnly && !session.CanMark, Is.True);
+            Assert.That(session.Replicate || session.FirstWalk, Is.False);
+            session.Propose(rack == 1 ? "buffer" : "A", "PendingFell");
+            session.Undo();
+            Assert.That(bridge.Proposals, Is.Empty);
             return Task.CompletedTask;
-        }, stage, rack: rack);
+        }, rack: rack);
+        Assert.That(bridge.ValidUnlock, Is.True);
     }
 
     [TestCase("explicit")]
@@ -378,15 +392,15 @@ public sealed class RackSessionTests
     [TestCase("observe")]
     [TestCase("pocket")]
     [TestCase("replicate")]
-    public void LiveRegistrationEnablesBothStagesAndSupersedesLegacyLauncherHints(string mode)
+    public void UnrelatedOrMissingObjectiveAllowsFreeMarkingWithoutALesson(string mode)
     {
         var bridge = new Bridge { Echo = true };
         if (mode is "pocket" or "replicate") bridge.Data.Remove("objective");
         bridge.Release.SetResult(true);
         Run(bridge, async session =>
         {
-            Assert.That(session.CanMark && session.Teaching, Is.True);
-            Assert.That(session.Replicate, Is.EqualTo(mode == "replicate"));
+            Assert.That(session.CanMark && !session.Teaching, Is.True);
+            Assert.That(session.Replicate || session.FirstWalk, Is.False);
             session.Propose("A", "CropTree");
             await WaitFor(() => !session.Sending);
         }, mode);
@@ -463,7 +477,7 @@ public sealed class RackSessionTests
         bool marking = false;
         Run(bridge, session =>
         {
-            marking = session.CanMark && session.Teaching;
+            marking = session.CanMark;
             foreach (string id in new[] { "buffer", "dead", "short", "unknown" })
             {
                 session.Propose(id, "CropTree");

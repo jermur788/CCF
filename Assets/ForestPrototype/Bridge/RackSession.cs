@@ -31,6 +31,8 @@ internal sealed class RackCandidates
     public bool Habitat(string id) => habitat.Contains(id);
 }
 
+internal enum RackVisit { Free, First, SecondHalf, AfterThinning, FollowUp, Gap, Closing }
+
 // One session per opt-in walk. Never carry a fence or a proposal to a new lease.
 internal sealed class RackSession : IDisposable
 {
@@ -48,16 +50,19 @@ internal sealed class RackSession : IDisposable
     {
         this.arguments = arguments;
         this.transport = transport;
-        // Old launcher hints no longer divide the walk into viewing and marking.
-        // Management still owns the lease and must authorise every live walk.
-        Replicate = Array.IndexOf(arguments, "--ccf-tutorial-stage=replicate") >= 0;
-        Pocket = !Replicate && Array.IndexOf(arguments, "--ccf-tutorial-stage=pocket") >= 0;
+        pocket = Array.IndexOf(arguments, "--ccf-tutorial-stage=pocket") >= 0;
+        replicate = Array.IndexOf(arguments, "--ccf-tutorial-stage=replicate") >= 0;
     }
 
-    public bool Replicate { get; }
-    readonly bool Pocket;
-    // Scenario 1's first walk: the guided Crop Tree and Habitat Tree, then two Crop Trees of the player's own (RackFirstWalk).
-    public bool FirstWalk => !Replicate && (Pocket || ObjectiveId == "s1-pocket");
+    readonly bool pocket, replicate;
+    public RackVisit Visit { get; private set; }
+    public bool Replicate => Visit == RackVisit.SecondHalf;
+    public bool FirstWalk => Visit == RackVisit.First;
+    public bool FollowUp => Visit == RackVisit.FollowUp;
+    public int Year { get; private set; }
+    RackHalfBaseline earlier;
+    public bool AddedCrop => FollowUp && earlier != null &&
+        confirmed.Any(p => p.Value == "CropTree" && !earlier.Crop.Contains(p.Key));
     public bool WelcomeFirstWalk => CanMark && FirstWalk && !StartMarks.Values.Any(mark => mark != "");
     public int Rack { get; private set; }
     public bool AfterThinning { get; private set; }
@@ -427,18 +432,18 @@ internal sealed class RackSession : IDisposable
         if (Approved) { ObserveOnly = true; ReadOnlyReason = "Work Plan already approved"; }
         else if (!ObserveOnly && data.ContainsKey("observeOnly") && RackStand.Flag(data, "observeOnly"))
             Restrict("The Woodland Map opened this walk for looking only");
-        // Only guided Scenario 1 sends replicate for Rack 2. A work revision alone can
-        // belong to the other rack. Buffer stumps and a later year's visit do not count.
-        if (!ObserveOnly && Replicate && Rack == 1 && data["objective"] is not JObject &&
-            (int)next["source"]["ecologicalYear"] == 0 && (long)next["source"]["workRevision"] > 0 &&
-            data["stumps"] is JArray stumps && stumps.OfType<JObject>().Any(stump =>
-                (int?)stump["rackIndex"] == Rack && (bool?)stump["inBuffer"] == false && (int?)stump["fellYear"] == 0))
-        {
-            AfterThinning = true;
-            Restrict("After thinning   ·   Look for gaps above the stumps");
-        }
-        Teaching = !ObserveOnly && (Replicate || Pocket || data["objective"] is JObject);
+        string previous = ObjectiveId;
         ReadObjective(data["objective"] as JObject);
+        Year = (int)next["source"]["ecologicalYear"];
+        if (refresh) Check(previous == ObjectiveId && JToken.DeepEquals(fence["source"], next["source"]));
+        // A registered observation can only narrow access. Neither an objective nor a
+        // launcher hint can turn a refused or read-only walk into a marking walk.
+        if (ObjectiveId is "s1-after-thinning" or "s1-gap" or "s1-closing")
+            Restrict("Look only");
+        Visit = ResolveVisit(ObjectiveId, Rack, Year, ObserveOnly, pocket, replicate);
+        AfterThinning = Visit == RackVisit.AfterThinning;
+        Teaching = Visit != RackVisit.Free;
+        if (Teaching && ObserveOnly) ReadOnlyReason = "Look only   ·   No marking";
         Follow(next);
         ReadProgress(data);
         ReadRivalsOf(data);
@@ -457,6 +462,9 @@ internal sealed class RackSession : IDisposable
             StartMarks = new Dictionary<string, string>(marks);
             stand = $"{(string)fence["sessionId"]}|{(string)data["rack"]["areaId"]}";
             StepIdentity = $"{stand}|{ObjectiveId}";
+            // Remember the original framework across retries of this review only.
+            // PlayerPrefs is a guide aid, never an input to the simulation.
+            if (FollowUp) earlier = RackHalfMemory.Recall(RankIdentity, StartMarks);
         }
         foreach (var pair in marks)
         {
@@ -470,6 +478,17 @@ internal sealed class RackSession : IDisposable
         }
         return data;
     }
+
+    internal static RackVisit ResolveVisit(string id, int rack, int year, bool observe, bool pocket, bool replicate) => id switch
+    {
+        "s1-pocket" when rack == 0 && year == 0 && !observe && !replicate => RackVisit.First,
+        "s1-replicate" when rack == 0 && year == 0 && !observe && !pocket => RackVisit.SecondHalf,
+        "s1-after-thinning" when rack == 1 && year == 0 && observe => RackVisit.AfterThinning,
+        "s1-follow-up" when rack == 0 && year == 4 && !observe => RackVisit.FollowUp,
+        "s1-gap" when year >= 8 && observe => RackVisit.Gap,
+        "s1-closing" when observe => RackVisit.Closing,
+        _ => RackVisit.Free
+    };
 
     void ReadObjective(JObject objective)
     {
@@ -588,9 +607,37 @@ internal sealed class RackSession : IDisposable
         Propose(last.Id, last.Before);
     }
 
+    // A follow-up is a review of the existing framework. The engine already filters
+    // crop suggestions against retained neighbours. Never infer a gap from diameter,
+    // a circle drawn by the Lens, or a stale suggestion after a mark.
+    internal string FollowUpHint(string id, string mark)
+    {
+        if (!FollowUp || undoing) return null;
+        if (earlier.Crop.Contains(id) || earlier.Habitat.Contains(id))
+            return "Keep your earlier Crop Trees and Habitat Trees. Check the crowns around them.";
+        if (mark == "") return null;
+        if (mark == "CropTree")
+        {
+            if (AddedCrop) return "You’ve added one Crop Tree. Clear that choice first to change it.";
+            if (ReadingOwed) return "Wait for the Woodland Map to update its suggestions.";
+            if (!Candidates.Crop(id) || confirmed[id] != "")
+                return "Choose an unmarked tree suggested in a gap, or leave things as they are.";
+        }
+        if (mark == "PendingFell")
+        {
+            var groups = Rivals.Where(pair => earlier.Crop.Contains(pair.Key) &&
+                confirmed.TryGetValue(pair.Key, out var current) && current == "CropTree" && pair.Value.Contains(id));
+            if (!groups.Any()) return "Use F near an earlier Crop Tree to compare its ranked rivals.";
+            if (groups.All(pair => pair.Value.Count(r => confirmed.TryGetValue(r, out var m) && m == "PendingFell") >= 2))
+                return "Two rivals are already marked here. Check another crown or leave it there.";
+        }
+        return null;
+    }
+
     public void Propose(string id, string mark)
     {
         if (!CanMark || !confirmed.ContainsKey(id)) return;
+        if (FollowUpHint(id, mark) is string reason) { Hint?.Invoke(reason); return; }
         queue[id] = mark;
         if (!Sending) delivery = Deliver();
     }
@@ -631,6 +678,8 @@ internal sealed class RackSession : IDisposable
         body["proposals"] = new JArray(new JObject { ["treeId"] = id, ["mark"] = mark });
         for (int attempt = 0; attempt < 2; attempt++)
         {
+            // A queued click or a stale-fence retry can follow another accepted choice.
+            if (FollowUpHint(id, intent) is string reason) { Hint?.Invoke(reason); return; }
             body["fence"] = fence;
             JObject reply;
             try { reply = await Request("proposals", body); }
