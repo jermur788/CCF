@@ -21,13 +21,15 @@ internal sealed class RackWalkHud : IRackHudView
     readonly Button[] colours = new Button[3];
     // The clicked Crop Tree's competitor list, beside the guide, and the rank numbers over the trunks.
     readonly VisualElement card, cardRows, badgeLayer;
-    readonly Label cardTitle, cardLead, cardHow;
+    readonly Label cardTitle, cardLead;
+    readonly VisualElement cardHow;
     readonly System.Collections.Generic.List<Label> badgeLabels = new();
     string cardKey;
     static readonly string[] Kinds = { "CropTree", "HabitatTree", "PendingFell" };
     static readonly string[] Names = { "Crop", "Habitat", "Fell" };
     readonly VisualElement tabletBar;
-    readonly Label sight, sightTool, sightKeys;
+    readonly Label sight;
+    readonly VisualElement sightTool, sightKeys, sightActions, sightShortcuts;
     // The marker to the guided tree.
     readonly VisualElement cue, cueArrow;
     readonly Label cueWords;
@@ -218,14 +220,16 @@ internal sealed class RackWalkHud : IRackHudView
         cardTitle = Text(card, "", "title", "guide-title");
         cardLead = Text(card, "", "field-copy", "guide-copy");
         cardRows = Box(card, "card-rows");
-        cardHow = Text(card, "", "guide-how");
+        cardHow = Box(card, "guide-how");
         Action(card, "[Esc]  Close the list", RackCommand.CloseInspect, "field-primary");
         Visible(card, false);
         notice = Text(layer, "", "field-notice");
         notes = Box(layer, "field-notes", "inspector");
         sight = Text(layer, "", "sight-chip", "sight-tree");
-        sightTool = Text(layer, "", "sight-chip", "sight-tool");
-        sightKeys = Text(layer, "", "sight-chip", "sight-keys");
+        sightTool = Box(layer, "sight-chip", "sight-tool");
+        sightKeys = Box(layer, "sight-chip", "sight-keys");
+        sightActions = Box(sightKeys);
+        sightShortcuts = Box(sightKeys);
         Visible(sight, false);
         Visible(sightTool, false);
         Visible(sightKeys, false);
@@ -336,12 +340,12 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(sightKeys, minimal && !s.Raised);
         string status = s.Name == null ? "" : (s.Badge ?? "No mark") + "  ·  " + s.Eligibility;
         sight.text = s.Species + "   ·   " + s.Name + "\n" + s.Details + "\n" + status;
-        sightTool.text = "[C] Crop    [H] Habitat    [X] Fell" + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray));
+        Prompt(sightTool, "[C] Crop    [H] Habitat    [X] Fell" + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray)));
         const string rivals = "Left-click a Crop Tree for rivals";
-        sightKeys.text = (s.Marking ? "Left Spray    Right Clear    [U] Undo    " : "") +
+        Prompt(sightActions, (s.Marking ? "Left Spray    Right Clear    [U] Undo    " : "") +
             $"[F] Crop Lens {RackLenses.Name(s.Lens ?? RackLens.Off)}   [Y] Habitat Lens {(s.HabitatLens ? "On" : "Off")}   " +
-            (s.PreviewKey == null ? "" : s.PreviewKey + "    ") +
-            rivals + "    [E] Inspect    [T] Tablet    [Tab] Cursor    [R] HUD    [Esc] Close / pause    [F10] Return to map";
+            s.PreviewKey);
+        Prompt(sightShortcuts, rivals + "    [E] Inspect    [T] Tablet    [Tab] Cursor    [R] HUD    [Esc] Close / pause    [F10] Return to map");
         rack.text = $"Rack {s.Occupied + 1}";
         Prompt(objective, s.Previewing ? "Canopy gap preview   ·   [Q] Restore trees   ·   No growth or light forecast" :
             s.Raised ? "Field Tablet   ·   Read only" :
@@ -436,9 +440,9 @@ internal sealed class RackWalkHud : IRackHudView
         }
         if (!show) return;
         var list = s.Competitors;
-        cardHow.text = (!s.Marking || !System.Linq.Enumerable.Any(list.Rows, r => r.Open) ? "" : s.Spray == "PendingFell" ? "Orange can in hand   ·   Left-click a listed trunk to mark it to fell\n" :
-                "[X]  Orange can, then left-click a listed trunk to mark it to fell\n") +
-            "Click the Crop Tree again or press [Esc] to close";
+        Prompt(cardHow, (!s.Marking || !System.Linq.Enumerable.Any(list.Rows, r => r.Open) ? "" : s.Spray == "PendingFell" ? "Orange can in hand   ·   Left-click a listed trunk to mark it to fell. " :
+                "[X]  Orange can, then left-click a listed trunk to mark it to fell. ") +
+            "Click the Crop Tree again or press [Esc] to close", true);
         if (cardKey == list.Key) return;
         cardKey = list.Key;
         cardTitle.text = list.Title;

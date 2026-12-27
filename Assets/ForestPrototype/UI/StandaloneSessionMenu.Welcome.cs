@@ -42,7 +42,9 @@ public sealed partial class StandaloneSessionMenu
             WalkTheStand.IntroWalk ? IntroBody : RackBody, "body", "walk-welcome-body");
         bool start = false;
         // The button takes no keyboard focus. The keys are read below, so one press counts once.
-        panel.Add(UiKit.Button(first ? "Start walking  [Enter]" : "Start Walking", () => start = true, true, "btn-primary", "walk-welcome-start"));
+        var button = UiKit.Button(first ? "" : "Start Walking", () => start = true, true, "btn-primary", "walk-welcome-start");
+        if (first) RackWalkHud.Prompt(button, "[Enter] Start walking");
+        panel.Add(button);
         Debug.Log("CCF_WALK_WELCOME_SHOWN kind=" + (WalkTheStand.IntroWalk ? "intro" : "rack"));
 
         float shown = Time.realtimeSinceStartup;

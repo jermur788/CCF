@@ -268,8 +268,9 @@
     color: #fff5dc; font-size: 18px; border-radius: 10px;
 }
 .sight-tree { left: 53%; top: 50%; margin-top: -22px; white-space: normal; max-width: 432px; }
-.sight-tool { bottom: 76px; color: #f7d983; }
-.sight-keys { bottom: 24px; }
+.sight-tool { bottom: 80px; padding: 6px 12px; color: #f7d983; }
+.sight-keys { bottom: 14px; align-items: center; padding: 5px 12px; font-size: 16px; }
+.sight-chip .keycap { margin-left: 8px; }
 
 /* The guide panel: a tall card at the left, open on every new step, with the whole explanation,
    a drawing and the keys in one layout. It trades sides with the tablet, and never reaches the

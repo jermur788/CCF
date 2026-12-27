@@ -120,7 +120,7 @@ public sealed class RackCompetitorTests
             var words = box.Query<Label>().ToList().Where(Shown).Select(l => l.text).ToList();
             foreach (var want in new[] { "Competitors of Rack 1 · Tree C", "Rack 1 · Tree 1", "Marked to fell", "1", "2" })
                 Assert.That(words, Has.Member(want));
-            Assert.That(words.Any(w => w.Contains("Orange can")), Is.EqualTo(marking), "no spray advice when only looking");
+            Assert.That(string.Join(" ", words).Contains("Orange can"), Is.EqualTo(marking), "no spray advice when only looking");
             var numbers = root.Query<Label>(className: "rank-badge").ToList().Where(Shown).ToList();
             Assert.That(numbers.Select(n => n.text), Is.EqualTo(new[] { "1", "2" }));
             Assert.That(numbers[0].style.backgroundColor.value, Is.EqualTo((Color)RackRings.RivalColour(1)), "the floor ring's own colour");
@@ -134,8 +134,9 @@ public sealed class RackCompetitorTests
             {
                 hud.Render(State(Card(open ? Ranks(("2", 1), ("1", 2)) : Ranks(("2", 1), ("3", 2), ("4", 3), ("5", 4), ("8", 5))), badges, spray: can));
                 var said = box.Query<Label>().ToList().Where(Shown).Select(l => l.text).ToList();
-                Assert.That(said.Any(w => w.Contains("listed trunk")), Is.EqualTo(open), $"can {can}, one free to mark: {open}");
-                Assert.That(said.Any(w => w.Contains("press [Esc] to close")), Is.True);
+                Assert.That(string.Join(" ", said).Contains("listed trunk"), Is.EqualTo(open), $"can {can}, one free to mark: {open}");
+                Assert.That(string.Join(" ", said), Does.Contain("press Esc to close"));
+                Assert.That(box.Query<Label>(className: "keycap").ToList().Any(l => l.text == "Esc"), Is.True);
             }
         // Holding a can builds the real one under the camera, so take that away for the other tests.
         var held = Camera.main ? Camera.main.transform.Find(RackCanister.AnchorName) : null;
@@ -170,6 +171,8 @@ public sealed class RackCompetitorTests
         Assert.That(RackCoach.Text(RackStep.HalfRival, half, true, id => id, _ => "").copy, Does.Contain("Left-click the Crop Tree itself"));
         var root = new VisualElement();
         new RackWalkHud(root).Render(State(null, null));
+        var keys = root.Q(className: "sight-keys").Query<Label>(className: "keycap").ToList();
+        Assert.That(keys.Select(l => l.text), Is.SupersetOf(new[] { "F", "Y", "E", "T", "Tab", "R", "Esc", "F10" }));
         Assert.That(root.Query<Label>().ToList().Count(l => (l.text ?? "").Contains("Left-click a Crop Tree for rivals")), Is.EqualTo(2), "the bottom bar and the Minimal Sight keys");
     }
 }
