@@ -1,0 +1,779 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scenario One · Tree and Work Plan layouts</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  --ink: #12302b; --paper: #f9f8ef; --cream: #eef3e6; --muted: #c1d3c8;
+  --line: #395951; --lift: #1c4038; --gold: #f2d472; --mint: #a4e0bb; --blue: #a1d6f1;
+  --serif: Georgia, "Liberation Serif", serif;
+  font: 15px/1.3 "Figtree", "Segoe UI", "Liberation Sans", Arial, sans-serif;
+  color: var(--ink);
+}
+body, h1, h2, h3, p, ol, dl, dd, figure { margin: 0 }
+body { background: linear-gradient(117deg, #f8f6e8, #e6eadc 46%, #cbd9c7) }
+button, select, input { font: inherit; color: inherit; cursor: pointer }
+button {
+  background: none; border: 0; padding: 0; font-weight: 600; white-space: nowrap;
+  display: inline-flex; gap: .38em; justify-content: center; align-items: center;
+}
+button:disabled, input:disabled { cursor: default }
+button:not(:disabled):hover { filter: brightness(1.13) }
+:focus-visible { outline: 3px solid #056ca8; outline-offset: 2px }
+.panel :focus-visible { outline-color: #fff3ae }
+svg { flex: none; display: block }
+.ico { width: 1.15em; height: 1.15em; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round }
+.caps { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .12em }
+#viewer { height: 100dvh; display: flex; flex-direction: column }
+.toolbar, .brand, .switches, .switch { display: flex; align-items: center }
+.toolbar {
+  z-index: 1; background: var(--paper); min-height: 52px; margin-bottom: 8px; padding: 5px clamp(14px, 2.8vw, 58px);
+  justify-content: space-between; gap: 8px; border-bottom: 1px solid #b7c4b8;
+}
+body[data-size="1920"] .toolbar { min-height: 60px; margin-bottom: 12px }
+.brand { gap: 12px; font: bold 23px/1 var(--serif) }
+.brand .caps { font-family: "Liberation Sans", sans-serif; font-size: 11px; color: #536a60; border-left: 1px solid #b6c3b6; padding: 4px 0 4px 14px }
+.switches { gap: 18px }
+.switch { gap: 2px; padding: 3px; border-radius: 9px; background: #e6eadf }
+.switch button { padding: 0 14px; height: 32px; border-radius: 6px; font-size: 14px }
+.switch button[aria-pressed=true] { color: white; background: #1e493e; box-shadow: 0 1px 3px #102e2526 }
+.switch button[aria-pressed=false]:hover, .choice:hover { background: #ffffffa6 }
+#zoom { font-variant-numeric: tabular-nums; min-width: 44px; margin-right: -10px; text-align: right; color: #4b6257 }
+@media (max-width: 880px) {
+  .brand .caps, #zoom { display: none }
+  .switches { gap: 6px }
+  .switch button { padding-inline: 8px; font-size: 13px }
+}
+@media (max-width: 637px) {
+  .brand { display: none }
+  .toolbar { justify-content: center; padding-inline: 2px }
+  .switch button { padding-inline: 5px; font-size: 12px }
+}
+#viewport { overflow: auto; flex: 1; min-height: 0; position: relative; overscroll-behavior: contain }
+#bounds { position: relative; margin: auto; overflow: clip }
+#board {
+  width: 1280px; height: 660px; padding: 0 32px 12px 0; position: relative; isolation: isolate;
+  display: grid; grid-template-columns: 1fr auto auto; column-gap: 24px;
+  transform-origin: top left; background: linear-gradient(117deg, #f8f6e8, #e6eadc 46%, #cbd9c7);
+  --tree: 320px; --plan: 320px; --gap: 9px; --pad: 12px; --type: 14px; --small: 13px;
+}
+#board[data-layout=B] { --tree: 444px; --plan: 438px }
+#board[data-layout=C] { --tree: 384px; --plan: 352px }
+#board.large {
+  width: 1920px; height: 1008px; padding-right: 72px; padding-bottom: 16px; column-gap: 48px;
+  --tree: 380px; --plan: 380px; --gap: 16px; --pad: 18px; --type: 16px; --small: 15px;
+}
+#board.large[data-layout=B] { --tree: 538px; --plan: 540px }
+#board.large[data-layout=C] { --tree: 462px; --plan: 426px }
+#landscape { position: absolute; inset: auto 0 0; width: 100%; height: 49%; z-index: -1 }
+.guide {
+  max-width: 382px; width: calc(100% - 32px); justify-self: center; align-self: start;
+  margin-top: 40px; display: grid; gap: 18px; font-size: 15px;
+}
+.large .guide { max-width: 492px; margin-top: 92px; gap: 28px; font-size: 18px }
+.guide h1 { font: 500 2.5em/1.05 var(--serif); letter-spacing: -.035em; margin-bottom: 7px }
+.guide p { color: #40594e; line-height: 1.4 }
+.choices { display: grid; gap: 8px }
+.choice {
+  border-radius: 13px; padding: .8em; gap: .8em; white-space: normal; text-align: left;
+  background: #fafbf3a8; border: 1px solid #bdcabb; justify-content: start; font-weight: 400;
+}
+.choice[aria-pressed=true] { background: #fffcf0; box-shadow: inset 0 0 0 1px #275d4a, 0 4px 10px #263e3110; border-color: #275d4a }
+.choice .letter { border-radius: 9px; font: bold 1.35em var(--serif); width: 2em; height: 2.2em; display: grid; place-items: center; background: #e1e9db; flex: none }
+.choice[aria-pressed=true] .letter { color: #f7de8c; background: #214e41 }
+.choice b { font-size: 1.1em }
+.choice small { display: block; color: #385448; font-size: .94em; margin-top: .2em }
+.sample { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; font-weight: 600 }
+select { min-width: 0; padding: .55em .7em; background: #fffcf0; border: 1px solid #98ac9c; border-radius: 8px }
+.guide .caption { font-size: .93em; color: #243f33; background: #f8f7e9d9; padding: .75em .9em; border-radius: 10px }
+.caption strong { display: block; margin-bottom: 4px; font-variant-numeric: tabular-nums }
+[data-layout=B]:not(.large) .guide { margin-top: 20px; gap: 13px; font-size: 14px }
+.panel {
+  display: flex; flex-direction: column; min-width: 0; color: var(--cream); background: var(--ink);
+  height: 648px; border: 1px solid #446459; border-radius: 18px; box-shadow: 0 7px 18px #091f1730;
+  font-size: var(--type); font-variant-numeric: tabular-nums; line-height: 1.2;
+}
+.large .panel { height: 992px; border-radius: 22px }
+#plan { width: var(--plan) }
+#tree { width: var(--tree) }
+.tabs {
+  display: flex; justify-content: space-between; align-items: stretch; height: 42px; flex: none;
+  padding-inline: var(--pad); border-bottom: 1px solid var(--line); font-size: var(--small);
+  font-weight: 600; color: var(--muted);
+}
+.tabs > span { display: flex; align-items: center; gap: 4px; white-space: nowrap; border-bottom: 2px solid transparent }
+.tabs .active { color: var(--cream); border-color: var(--gold) }
+.large .tabs { height: 54px }
+.count { font-size: .94em; background: var(--gold); color: var(--ink); display: inline-grid; place-items: center; border-radius: 50%; width: 1.45em; height: 1.45em }
+.panel h2 { font: 600 1.5em/1.1 var(--serif) }
+.panel h3 { font: 600 1.23em/1.1 var(--serif) }
+.panel .sub { font-size: var(--small); color: var(--muted) }
+.section-title, .line { display: flex; align-items: center; justify-content: space-between; gap: 4px }
+.section-title { min-height: 24px }
+.large .section-title { min-height: 32px }
+.body { flex: 1; display: flex; flex-direction: column; justify-content: space-between; padding: var(--gap) var(--pad); gap: 5px }
+.tree-head { display: flex; align-items: center; gap: 10px }
+.portrait { flex: none; width: 49px; height: 59px; border-radius: 9px; background: #21483d; border: 1px solid #719180 }
+[data-state=crop] .portrait { border-color: #e5c27b }
+.portrait svg { width: 100%; height: 100%; border-radius: inherit }
+.large .portrait { width: 72px; height: 88px }
+.identity { flex: 1; display: grid; gap: 2px }
+.eyebrow { color: var(--gold); font-weight: 700; font-size: var(--small) }
+.close { width: 27px; height: 27px; align-self: start; border: 1px solid #577268; border-radius: 50% }
+.link { font-size: var(--small); font-weight: 600; min-height: 24px; color: var(--cream); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #90b8a4 }
+.species { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #94b5a6; font-weight: 600 }
+.traits { display: flex; align-items: center; justify-content: space-between; font-size: var(--small); min-height: 24px; color: var(--cream); font-weight: 600 }
+.traits > span + span { padding-left: 10px; border-left: 1px solid #66877b }
+.traits i { font-style: normal; color: var(--muted); font-weight: 400 }
+.facts, .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px }
+.facts div, .stats div { padding: 5px 6px; background: var(--lift); border-radius: 8px; display: grid; gap: 1px }
+dt { color: var(--muted); font-size: var(--small) }
+dd { font: bold 1.25em/1.1 var(--serif) }
+dd small { font: 500 var(--small) "Liberation Sans", sans-serif }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 5px }
+.ghost, .actions button { font-size: var(--small); border: 1px solid #628276; min-height: 30px; border-radius: 8px; background: #ffffff06 }
+.actions button:hover, .ghost:hover, .remove:hover, .close:hover { background: #30584b }
+.actions button:disabled { color: #adc0b3; border-color: #46655a; background: #133129 }
+.actions [data-action=crop] { color: var(--gold); border-color: #b7a568 }
+.actions [data-action=fell] { color: #ffce9d }
+.large .body { gap: 10px }
+.large .identity { gap: 5px }
+.large .traits { min-height: 34px }
+.large .facts div, .large .stats div { padding: 11px 8px; gap: 6px }
+.large .actions { gap: 8px }
+.large :is(.actions button,.ghost) { min-height: 42px }
+.large .link { min-height: 32px }
+.large .close { height: 32px; width: 32px }
+.large h2 { font-size: 1.75em }
+.large h3 { font-size: 1.35em }
+/* Tree readings, competition and draft */
+.rivals { display: grid; gap: 2px }
+.rival {
+  display: grid; grid-template-columns: 19px 24px 1fr auto auto; column-gap: 5px;
+  align-items: center; min-height: 36px; border-top: 1px solid var(--line); cursor: pointer;
+  font-size: var(--small); white-space: nowrap; padding: 2px 3px; border-radius: 4px;
+}
+.rival:has(:checked) { background: #294d40; box-shadow: inset 2px 0 var(--gold) }
+.rival:has(:disabled) { cursor: default }
+.rival:hover:has(:enabled) { background: #335949 }
+.rival input { accent-color: var(--gold); width: 16px; height: 16px; margin: 0 }
+.rival input, .rank { grid-row: 1/3 }
+.rank { display: grid; place-items: center; width: 22px; height: 24px; background: var(--rank); color: #0c201a; border-radius: 5px; font-size: 14px }
+.rival .tree-label { grid-area: 1/3; font-size: var(--type) }
+.meta { grid-area: 2/3/3/5; color: var(--muted) }
+.distance { grid-area: 1/4; text-align: right }
+.ci { grid-area: 1/5; text-align: right }
+.strength { grid-area: 2/5; color: var(--rank); text-align: right; font-weight: 600 }
+.bar { display: inline-block; vertical-align: middle; height: 4px; background: #446458; border-radius: 3px; width: 35px; margin-left: 5px }
+.bar::after { content: ""; display: block; width: var(--pct); background: var(--rank); border-radius: inherit; height: 100% }
+.large .rivals { gap: 6px }
+.large .rival { min-height: 53px; column-gap: 8px; padding: 4px 5px }
+.large .rank { height: 30px; width: 25px; font-size: 16px }
+.large .rival input { width: 18px; height: 18px }
+.large .bar { width: 42px }
+.section-title h3 { display: flex; align-items: center; gap: 5px }
+.help { border: 1px solid #76978a; font: bold 13px "Liberation Sans", sans-serif; width: 22px; height: 22px; border-radius: 50% }
+.history table, .record { border-collapse: collapse; width: 100%; font-size: var(--small) }
+.history td, .history th, .record :is(td,th) { text-align: right; font-weight: 400; padding: 1px 0 }
+.history th:first-child, .record th:first-child { text-align: left; color: var(--muted) }
+.history thead th { color: var(--muted) }
+[data-layout=A] .history .link { font: 600 1.28em var(--serif); color: var(--cream); text-decoration: none }
+[data-layout=A] .history th:first-child { width: 43% }
+[data-layout=A] .rivals { gap: 0 }
+[data-layout=A] .history td, [data-layout=A] .history th { padding-block: 0 }
+[data-layout=A].large .history td, [data-layout=A].large .history th { padding-block: 3px }
+[data-layout=A]:not(.large) .body { padding-block: 6px }
+[data-layout=A]:not(.large) .rival { min-height: 35px; padding-block: 1px }
+[data-layout=A]:not(.large) .traits { min-height: 20px }
+[data-layout=A]:not(.large) .facts div { padding-block: 4px }
+[data-layout=A]:not(.large) .draft-note { display: none }
+[data-layout=A].large .rival { min-height: 50px }
+[data-layout=A] .rival { column-gap: 7px }
+[data-layout=A].large .rival { column-gap: 10px }
+[data-layout=A] .bar { width: 29px }
+[data-layout=A].large .bar { width: 37px }
+[data-layout=C].large .rival { column-gap: 8px }
+.history tbody tr.current td, .history .current, [data-layout=A] .history td:last-child, .record td:last-child { color: var(--mint); font-weight: bold }
+.history { border-top: 1px solid var(--line); padding-top: 3px }
+.large .history { padding-top: 10px }
+.large .history td, .large .history th { padding-block: 4px }
+.dock {
+  background: #102b26; border-top: 1px solid var(--line); border-radius: 0 0 18px 18px; padding: 6px var(--pad) 8px;
+  display: grid; gap: 4px; flex: none;
+}
+.large .dock { padding-block: 13px 15px; gap: 10px; border-radius: 0 0 22px 22px }
+.dock .line { gap: 10px }
+.primary { background: var(--gold); color: var(--ink); min-height: 35px; border-radius: 24px; flex: 1; font-size: var(--type); font-weight: bold }
+.primary:disabled { background: #345148; color: #d3ddcf }
+.large .primary { min-height: 46px }
+.dock .link:disabled { color: var(--muted); text-decoration: none }
+.dock .line .link { min-width: 42px }
+.secondary-links { display: flex; gap: 9px; justify-content: space-between }
+.draft-note { text-align: center; font-size: var(--small); color: var(--muted) }
+#tree .dock { padding-top: 3px }
+.large #tree .dock { padding-top: 8px }
+
+/* Work Plan */
+.stages { display: flex; align-items: center; padding: 0; list-style: none; font-size: var(--small); color: var(--muted) }
+.stages li { display: flex; align-items: center; gap: 4px; white-space: nowrap }
+.stages li + li { flex: 1 }
+.stages li + li::before { content: ""; height: 1px; background: #709486; flex: 1; margin-left: 4px }
+.stages b { width: 1.45em; height: 1.45em; border: 1px solid currentColor; border-radius: 50%; display: grid; place-items: center }
+.stages .done b { background: var(--muted); color: var(--ink); border-color: var(--muted) }
+.stages [aria-current] { color: var(--gold); font-weight: bold }
+.steps-heading { display: grid; gap: 4px }
+.stats { grid-template-columns: auto 1fr; margin-top: 5px }
+.stats div { padding: 6px 9px }
+.orders { display: grid; gap: 5px }
+.orders .section-title { margin-bottom: 1px }
+.group { display: grid; font-size: var(--small) }
+.group-title {
+  color: #c9ded1; background: #25493f; padding: 4px 7px; border-radius: 5px; font-weight: 600;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.group-title span:last-child { padding-right: 28px }
+.large .group-title span:last-child { padding-right: 31px }
+.order {
+  display: grid; grid-template-columns: 76px 1fr 61px 28px; align-items: center; gap: 4px;
+  min-height: 34px; border-bottom: 1px solid var(--line); padding-left: 4px; white-space: nowrap;
+}
+.order strong { display: flex; align-items: center; gap: 5px; font-size: var(--type) }
+.order strong .ico { color: var(--gold) }
+.order .dbh { text-align: right; font-variant-numeric: tabular-nums }
+.order .sp { color: var(--muted) }
+.remove { min-height: 28px; border-radius: 6px; color: #ffc8ab; font-size: var(--small) }
+.remove .ico { width: 17px; height: 17px }
+.plan-tools { display: flex; gap: 5px }
+.plan-tools .ghost { flex: 1; padding-inline: 5px }
+#plan .primary { background: var(--blue); width: 100% }
+#plan .dock { text-align: center; padding-block: 9px }
+#plan .dock p { line-height: 1.35 }
+#plan .dock .sub { text-wrap: balance }
+.large .order { min-height: 51px; grid-template-columns: 90px 1fr 70px 32px }
+.large .group-title { padding: 8px 10px }
+.large .orders { gap: 12px }
+.large .steps-heading { gap: 8px }
+.large .stats { margin-top: 10px }
+.large .remove { min-height: 34px }
+.large #plan .dock { padding-block: 18px }
+.large .stages b { width: 1.5em; height: 1.5em }
+
+/* B gives the actions their own column and aligns measurements by heading. */
+.split { display: grid; grid-template-columns: 1fr 152px; gap: 14px; align-items: center }
+.split .traits { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; margin-top: 6px }
+.split .traits > span + span { padding: 0; border: 0 }
+.split .traits span:last-child { padding-left: 9px; border-left: 1px solid #6a8b7f }
+.split .traits span:nth-child(2) { grid-row: 2; grid-column: span 2 }
+.split .actions { grid-template-columns: 1fr }
+.large .split { grid-template-columns: 1fr 182px; gap: 20px }
+[data-layout=B] .facts { gap: 0; background: var(--lift); border-radius: 9px; padding: 6px 0 }
+[data-layout=B] .facts div { border-radius: 0; background: transparent; padding: 1px 12px }
+[data-layout=B] .facts div + div { border-left: 1px solid #47685d }
+[data-layout=B] .rival, .rival-head { grid-template-columns: 20px 24px 1fr 58px 55px 47px 58px 64px; column-gap: 4px }
+[data-layout=B] .rival > * { grid-area: auto }
+[data-layout=B] .rival { min-height: 31px }
+[data-layout=B] .rival .distance { grid-column: 5 }
+[data-layout=B] .rival .share { grid-area: 1/6 }
+[data-layout=B] .rival .ci { grid-area: 1/7 }
+[data-layout=B] .rival .strength { grid-area: 1/8 }
+[data-layout=B] .rival > span { text-align: right }
+.rival-head { display: grid; text-align: right; padding: 2px 3px; font-size: var(--small); color: var(--muted) }
+.rival-head span:first-child { grid-column: 1/4; text-align: left }
+[data-layout=B].large :is(.rival,.rival-head) { grid-template-columns: 22px 30px 1fr 70px 64px 60px 66px 76px; padding-inline: 5px }
+[data-layout=B].large .rival { min-height: 47px }
+.pairs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 4px }
+.pairs div { display: grid; grid-template-columns: 1fr auto; column-gap: 6px; align-items: center; row-gap: 3px; font-size: var(--small) }
+.pairs b { grid-column: span 2; color: var(--muted); font-weight: 500 }
+.pairs i { height: 6px; background: linear-gradient(to right, var(--tone) var(--pct), #35594b var(--pct)); border-radius: 4px }
+.large .pairs div { row-gap: 9px }
+[data-layout=B] .order { grid-template-columns: 44px 1fr 1.5fr .85fr 95px; gap: 8px; padding: 0 4px 0 8px }
+[data-layout=B] .order.remove-header { min-height: 26px; border-bottom: 0; background: var(--lift); color: var(--muted); border-radius: 5px }
+[data-layout=B] .order + .order:nth-child(5) { border-top: 2px solid #82a799 }
+[data-layout=B] .remove { justify-self: end; padding-inline: 5px }
+[data-layout=B] .order strong { gap: 0 }
+[data-layout=B] .order { min-height: 38px }
+[data-layout=B].large .order { min-height: 58px }
+[data-layout=B].large .order.remove-header { min-height: 35px }
+[data-layout=B] .impact { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px }
+[data-layout=B] .stats { margin: 0 }
+[data-layout=B] .stats div { padding: 8px 12px }
+[data-layout=B] .impact h3 { max-width: 105px }
+[data-layout=B].large .stats div { padding: 14px 18px }
+[data-layout=B] .stages { gap: 6px }
+[data-layout=B] .stages b { width: 1.8em; height: 1.8em }
+
+/* C uses the Now row as the live measurements and frees space for paired rival cards. */
+.card-head { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center }
+.card-head .traits { display: grid; gap: 3px; padding-left: 10px; border-left: 1px solid #517166 }
+.card-head .traits > span + span { padding: 0; border: 0 }
+[data-layout=C] .actions { grid-template-columns: 1fr 1fr }
+[data-layout=C] .rivals { grid-template-columns: 1fr 1fr; gap: 6px }
+[data-layout=C] .rival {
+  grid-template-columns: 18px 23px 1fr auto; grid-template-rows: auto auto auto; gap: 2px 4px;
+  padding: 5px 6px; border: 1px solid #41675a; border-radius: 8px; min-height: 66px;
+}
+[data-layout=C] .rival :is(.rank,input) { grid-row: 1 }
+[data-layout=C] .rival .rank { height: 20px }
+[data-layout=C] .rival .meta { grid-area: 2/1/3/5 }
+[data-layout=C] .rival .ci { grid-area: 3/1/4/4; text-align: left }
+[data-layout=C] .rival .strength { grid-area: 3/3/4/5 }
+[data-layout=C] .rival:has(:checked) { border-color: #e3c772 }
+[data-layout=C].large .rival { min-height: 99px; padding: 10px 8px }
+[data-layout=C].large .rival .rank { height: 25px }
+.selection { border: 1px dashed #668779; border-radius: 8px; display: grid; text-align: center; align-content: center; justify-items: center; font-size: var(--small); gap: 4px }
+.selection b { font-size: 1.18em; color: var(--gold) }
+[data-layout=C] .history { background: var(--lift); padding: 6px 8px; border: 0; border-radius: 10px }
+[data-layout=C] .history table { margin-top: 4px }
+[data-layout=C].large .history { padding: 12px 10px }
+[data-layout=C] .history td { padding-top: 3px }
+[data-layout=C] .history th { vertical-align: bottom }
+[data-layout=C] .history th span { display: block }
+[data-layout=C] .history th[scope=row] { font-weight: 600 }
+[data-layout=C] .history .current th { color: var(--mint) }
+[data-layout=C]:not(.large) .rival { padding-block: 4px }
+[data-layout=C]:not(.large) .history { padding-block: 4px }
+[data-layout=C] .stats { background: var(--lift); border-radius: 8px; padding: 2px 0; gap: 0 }
+[data-layout=C] .stats div { background: none }
+[data-layout=C] .stats div + div { border-left: 1px solid #517568 }
+.filters { display: flex; gap: 6px; margin: 2px 0 }
+.filters button { flex: 1; border-radius: 20px; font-size: var(--small); border: 1px solid #66877a; min-height: 28px }
+.filters [aria-pressed=true] { background: var(--cream); color: var(--ink) }
+[data-layout=C] .order { grid-template-columns: 76px 1fr 42px 58px 28px; min-height: 35px }
+[data-layout=C].large .order { grid-template-columns: 90px 1fr 52px 72px 32px; min-height: 55px }
+[data-layout=C].large .filters button { min-height: 40px }
+[data-layout=C] .group { align-content: start; min-height: 210px }
+[data-layout=C].large .group { min-height: 330px }
+[data-layout=C] .order .bar { width: 100%; margin: 0; --rank: #a4d5b6; height: 6px }
+dialog { width: min(460px,92vw); background: var(--ink); color: var(--cream); border: 1px solid #59796b; border-radius: 16px; padding: 21px; line-height: 1.5 }
+dialog::backdrop { background: #071f19a6 }
+dialog h2 { font: bold 25px var(--serif) }
+dialog p { margin-top: 12px }
+dialog button { padding: 7px }
+dialog :focus-visible { outline-color: var(--gold) }
+.record { font-size: 15px; margin-top: 12px }
+.record :is(td,th) { border-bottom: 1px solid #486b60; padding-block: 6px }
+</style>
+</head>
+<body>
+<div id="viewer">
+  <header class="toolbar">
+    <div class="brand">
+      <svg width="35" height="38" viewBox="0 0 36 40" aria-hidden="true">
+        <path fill="#285342" d="M18 0 8 15h4L4 26h6L1 36h15v4h4v-4h15l-9-10h6l-8-11h4z"/>
+        <path fill="none" stroke="#f8f6df" stroke-width="1.5" d="M18 9v27m-6-18 6 5 6-5m-15 7 9 6 9-6"/>
+      </svg>
+      Scenario One <span class="caps">Interface study</span>
+    </div>
+    <div class="switches">
+      <div role="group" aria-label="Game resolution" class="switch">
+        <button data-size="1920">1920 × 1080</button>
+        <button data-size="1280">1280 × 720</button>
+      </div>
+      <output id="zoom" aria-label="Preview scale"></output>
+      <div role="group" aria-label="View scale" class="switch">
+        <button data-scale="fit">Fit</button>
+        <button data-scale="actual" title="Actual size · pan the page on smaller screens">1:1</button>
+      </div>
+    </div>
+  </header>
+  <div id="viewport" tabindex="0" aria-label="Layout preview">
+    <div id="bounds">
+      <main id="board">
+        <svg id="landscape" viewBox="0 0 1280 324" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <path id="spruce" d="M0 0 -3 13 -1 12 -6 22 -2 20 -9 32 -4 30 -12 43 -5 39 -14 54 -6 50 -17 67 -8 63 -19 78 -9 74 -23 92 -3 88 -2 100 2 100 3 88 22 92 11 76 18 78 7 62 16 66 6 49 14 54 4 38 11 42 3 29 8 32 2 20 5 22 1 12 3 13Z"/>
+            <linearGradient id="fog" x2="0" y2="1">
+              <stop stop-color="#f8f6e8" stop-opacity="0"/>
+              <stop offset="1" stop-color="#dae4d3"/>
+            </linearGradient>
+          </defs>
+          <circle cx="368" cy="134" r="67" fill="#f3d996" opacity=".66"/>
+          <path fill="#c6d6c6" d="M0 105 85 67 110 75 174 60 280 100 343 88 401 102 531 53 710 112 880 35 1280 147V324H0Z"/>
+          <path fill="#afc7b7" d="M0 144 68 117 95 125 142 122 236 157 374 100 447 80 560 126 774 90 1067 158 1280 67V324H0Z"/>
+          <g id="woods"></g>
+        </svg>
+        <section class="guide" aria-labelledby="heading">
+          <div>
+            <h1 id="heading">Panel layouts</h1>
+            <p>Compare the two tabs side by side with sample readings. Both open on the right in play.</p>
+          </div>
+          <div class="choices" role="group" aria-label="Layout option">
+            <button class="choice" data-option="A"><span class="letter">A</span><span><b>Stacked</b>
+              <small>Keep the current width. Group orders under each rack.</small></span></button>
+            <button class="choice" data-option="B"><span class="letter">B</span><span><b>Split view</b>
+              <small>Put actions beside the tree. Align all orders in one table.</small></span></button>
+            <button class="choice" data-option="C"><span class="letter">C</span><span><b>Field cards</b>
+              <small>Compare rivals in pairs. Filter the orders by rack.</small></span></button>
+          </div>
+          <label class="sample">Tree state
+            <select id="state">
+              <option value="crop">Crop Tree</option>
+              <option value="living">Reference tree</option>
+              <option value="pending">Pending Fell</option>
+              <option value="habitat">Habitat Tree</option>
+            </select>
+          </label>
+          <p class="caption"><strong id="dimensions"></strong>Try the rival ticks or change the tree state. Work Plan actions are illustrative.</p>
+        </section>
+        <article class="panel" id="plan" aria-label="Work Plan"></article>
+        <article class="panel" id="tree" aria-label="Tree inspector"></article>
+      </main>
+    </div>
+  </div>
+</div>
+<dialog id="detail" aria-labelledby="detail-title">
+  <div class="line"><h2 id="detail-title"></h2><form method="dialog"><button class="ghost">Close</button></form></div>
+  <div id="detail-content"></div>
+</dialog>
+<!-- Static Sitka illustrations from the game's multi/panels/tree-illustrations.js. -->
+<template id="crop-art"><svg aria-hidden="true" viewBox="0 0 112 132" overflow="hidden" stroke-linecap="round" stroke-linejoin="round"><defs><linearGradient id="ccf-ti-sitka-a-crop-csa" gradientUnits="userSpaceOnUse" x1="39" y1="74" x2="73" y2="73"><stop offset="0%" stop-color="#715141"/><stop offset="17%" stop-color="#c08e6b"/><stop offset="33%" stop-color="#d4b089"/><stop offset="50%" stop-color="#b48367"/><stop offset="67%" stop-color="#7c5a4b"/><stop offset="83%" stop-color="#584039"/><stop offset="100%" stop-color="#3f312e"/></linearGradient><linearGradient id="ccf-ti-sitka-a-crop-csb" gradientUnits="userSpaceOnUse" x1="27" y1="43" x2="26" y2="52"><stop offset="0%" stop-color="#edc99a"/><stop offset="50%" stop-color="#af7955"/><stop offset="100%" stop-color="#4c3127"/></linearGradient><linearGradient id="ccf-ti-sitka-a-crop-csc" gradientUnits="userSpaceOnUse" x1="83" y1="36" x2="87" y2="45"><stop offset="0%" stop-color="#ddb885"/><stop offset="50%" stop-color="#906648"/><stop offset="100%" stop-color="#533629"/></linearGradient><g id="ccf-ti-sitka-a-crop-csr"><path fill="#684334" d="M2 0L6 3 5 9 2 11 3 6ZM8 10L11 7 12 16 9 19 10 14 7 13ZM0 14L4 13 7 18 4 25 3 19Z"/><path fill="none" stroke="#ffe0ad" stroke-width="0.85" d="M1 1L4 4 3 8M7 10L11 7M0 16L4 14M6 22L8 16"/><path fill="none" stroke="#392920" stroke-width="0.77" d="M-2 2L0 8 -2 11M6 10L6 14M13 1L9 4 10 6M9 22L13 19"/></g><g id="ccf-ti-sitka-a-crop-csn"><path fill="#46776b" d="M0 0Q11 -13 30 -9L41 -4Q20 4 0 0"/><path fill="none" stroke="#bcab7e" stroke-width="1.35" d="M0 0Q22 -11 43 -5"/><path fill="none" stroke="#88b5a0" stroke-width="1.62" d="M4 -2L7 -12M8 -3L13 -12M12 -5L18 -16M17 -5L24 -14M21 -6L31 -15M25 -6L36 -12M30 -6L40 -10M34 -6L45 -8M35 -5L42 -2M30 -5L39 0M26 -6L34 2M21 -6L29 3M17 -5L22 3M12 -4L17 4M8 -3L10 3"/><path fill="none" stroke="#c3d1aa" stroke-width="0.97" d="M12 -4L15 -13M18 -6L23 -13M25 -6L33 -13M29 -6L38 -10M37 -6L46 -7M26 -5L34 0M33 -5L40 -1M15 -4L20 0"/></g><path id="ccf-ti-sitka-a-crop-cso" d="M37 141C41 109 40 77 41 65Q42 55 36 53C25 49 14 52 3 48L-6 44 -5 39Q8 44 14 43Q24 42 36 44Q44 47 44 40L45 23Q44 16 32 14L-5 5 -4 1Q15 7 28 7Q37 7 42 9Q46 10 46 7L47 -8H66L67 7Q68 12 74 9L86 3 114 -7 116 -3Q96 5 89 9L74 17Q67 19 68 27L69 38Q69 43 75 40Q85 35 94 34L116 23 119 27Q99 41 90 42C78 45 70 50 71 60Q71 102 76 139Z"/><clipPath id="ccf-ti-sitka-a-crop-csx"><use href="#ccf-ti-sitka-a-crop-cso"/></clipPath></defs><g opacity=".56"><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(54 25) rotate(202)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(43 30) rotate(155) scale(0.9)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(64 22) rotate(-14)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(46 15) rotate(224)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(71 14) rotate(-26)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(47 7) rotate(-154)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(65 32) rotate(-10) scale(0.7)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(19 49) rotate(111) scale(0.78)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(93 40) rotate(72) scale(0.72)"/></g><path fill="none" stroke="#a98659" stroke-width="2" d="M36 46Q21 39 12 32M26 48Q24 62 12 70M72 44Q90 49 103 58M95 34L112 16M38 10Q22 13 8 24"/><g clip-path="url(#ccf-ti-sitka-a-crop-csx)"><use href="#ccf-ti-sitka-a-crop-cso" fill="url(#ccf-ti-sitka-a-crop-csa)"/><path fill="url(#ccf-ti-sitka-a-crop-csb)" d="M-8 36L24 40 40 43Q49 50 40 57L-7 52Z"/><path fill="url(#ccf-ti-sitka-a-crop-csc)" d="M65 39L120 20 122 39 69 55Q61 53 65 39"/><path fill="#82593e" d="M-8 1L42 7Q51 11 43 21L-10 10M64 15L116 -13 116 5 66 23Z"/><path fill="#573a2b" d="M39 10Q50 10 45 24L43 17 35 13M67 28Q66 16 80 13L99 3 106 5 74 19ZM41 64Q41 52 28 51Q36 49 42 52L46 49ZM72 49Q77 43 87 42L111 33 90 48 73 59Z"/><path fill="#976b50" d="M44 21Q54 18 49 11L48 7Q56 16 52 32L47 50 45 65 42 93 47 80 47 106 43 127 48 138 38 139ZM57 67L61 83 58 99 60 119 53 116 55 96 53 90Z"/><path fill="#e2bf8d" d="M2 42Q22 45 37 45Q48 45 46 58Q44 48 33 48L22 46 10 47ZM41 56Q48 55 47 40Q52 55 45 66L42 87ZM64 45Q70 38 74 39L96 33 79 41 70 43 64 54Z"/><path fill="#d5ab76" d="M1 3L35 8 45 12 29 10 15 8ZM66 14L102 -2 90 7 77 11Z"/><g opacity=".72"><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(48 -3) rotate(3) scale(0.8)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(58 6) rotate(-5) scale(0.74)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(46 21) rotate(-4)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(58 24) rotate(7) scale(0.91)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(50 44) rotate(-6) scale(0.78)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(61 56) rotate(1) scale(0.73)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(45 64) rotate(5)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(54 74) rotate(-8) scale(0.9)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(43 91) rotate(-6)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(59 97) rotate(-7) scale(1.05)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(45 116) rotate(7)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(54 124) rotate(-4)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(78 39) rotate(68) scale(0.49)"/><use href="#ccf-ti-sitka-a-crop-csr" transform="translate(32 44) rotate(90) scale(0.5)"/></g><path fill="none" stroke="#392920" stroke-width="1.17" d="M1 6L28 12Q42 12 45 18M41 8Q53 12 46 22M72 12L96 2M77 14Q65 15 66 28M51 19L50 28 47 33M56 3L54 9 55 13M53 39L56 35 55 29M62 36L65 29M63 40L60 43 58 55M66 54Q69 44 80 42L95 37M65 39Q59 50 63 58L66 74M39 44Q52 50 43 60M6 45L15 46 24 45 30 47Q47 47 43 56M36 50L43 53M41 62Q47 58 48 51M45 73L46 63M49 89L52 79 54 62M66 71L65 84 68 96M42 117L45 106 44 95M47 132L52 116 51 108M55 108L58 94 56 88M65 113L66 128M63 137L61 123"/><path fill="none" stroke="#ffe0ad" stroke-width="1.26" d="M11 43L20 44 28 44M33 45Q44 45 46 52M42 65Q49 56 48 49M43 69L42 81M64 49Q69 41 77 40L88 37M49 8L48 3M43 10L33 8M46 39L47 25M49 47L51 39M71 12L84 6M48 78L51 68M49 101L48 93M44 122L46 114M55 123L53 114M59 81L59 86"/><path fill="none" stroke="#392920" stroke-width="0.72" d="M28 49L30 47M31 49L33 48M34 50L36 48M36 51L39 49M39 52L41 50M43 55L47 52M43 58L48 55M68 47L66 45M71 45L69 43M74 43L72 42M77 42L75 41M64 58L69 54M65 60L69 57M66 63L69 61M65 79L68 76M65 82L69 78M65 85L69 81M63 103L69 98M64 105L70 100M66 107L70 103M67 110L71 106M40 118L45 113M42 120L45 116M53 129L57 125"/></g><use href="#ccf-ti-sitka-a-crop-cso" fill="none" stroke="#241e19" stroke-width="1.25"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(38 9) rotate(192) scale(0.87)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(28 8) rotate(157) scale(0.88)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(19 4) rotate(126) scale(0.66)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(34 9) rotate(223) scale(0.74)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(36 46) rotate(206) scale(0.79)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(23 45) rotate(165) scale(0.88)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(17 49) rotate(123) scale(0.88)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(8 62) rotate(102) scale(0.64)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(25 49) rotate(103) scale(0.71)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(79 12) rotate(-7) scale(0.88)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(86 8) rotate(35) scale(0.81)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(85 6) rotate(-38) scale(0.8)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(82 39) rotate(23) scale(0.81)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(87 42) rotate(65) scale(0.82)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(92 37) rotate(-11) scale(0.92)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(98 54) rotate(89) scale(0.63)"/><use href="#ccf-ti-sitka-a-crop-csn" transform="translate(100 35) rotate(47) scale(0.85)"/></svg></template>
+<template id="living-art"><svg viewBox="0 0 96 120" role="img" aria-labelledby="ccf-ti-sitka-a-woodland-sa0title" stroke-linecap="round" stroke-linejoin="round">
+  <title id="ccf-ti-sitka-a-woodland-sa0title">Sitka spruce · Woodland</title>
+  <desc>A single pointed leader rises above a narrow crown. Short shaded boughs hang low beside the straight stem.</desc>
+  <defs>
+    <linearGradient id="ccf-ti-sitka-a-woodland-sa0wash" x2=".18" y2="1"><stop offset="0" stop-color="#c1c887"/><stop offset="0.33" stop-color="#7ba272"/><stop offset="0.67" stop-color="#487b5e"/><stop offset="1" stop-color="#315440"/></linearGradient>
+    <g id="ccf-ti-sitka-a-woodland-sa0spray"><path fill="url(#ccf-ti-sitka-a-woodland-sa0wash)" d="M-2-4Q4-2 6 1L6-2 10 3 12 1 15 5 17 4 21 7 24 7 25 9 31 7 27 12 28 14 24 13 23 17 21 12 18 15 18 12 15 14 13 10 11 13 10 10 8 12 6 8 3 10 2 6-2 8Z"/><path fill="#88a769" d="M0 2Q7 0 15 7L12 3 21 8 24 8 29 7 25 10 24 12 22 9 21 13 18 9 16 11 15 9 13 10 11 7 10 9 6 5 4 8Z" opacity=".6"/><path fill="none" d="M-1 0Q20 13 29 9M6 4L6 10M10 6L9 12M14 8L13 13M19 9L18 15M21 10L23 16M24 10L27 14M26 10L31 11M3 2L5 0M11 5L13 3M17 8L19 5" stroke="#152f2b" stroke-width="0.86"/><path fill="none" d="M-1 0L6 2 4-1M8 3L13 6 10 2M15 6L18 8 17 5M21 8L24 9 23 7M26 9L30 7M27 11L31 9M19 12L19 14M12 9L11 12M5 6L4 9" stroke="#c6ce8e" stroke-width="0.86" opacity="0.86"/><path fill="none" d="M12 5L17 4M20 7L22 4M24 9L29 5M27 10L33 8M9 5L11 1M9 9L7 12M15 10L13 14M21 12L20 16M28 11L31 13" stroke="#93b17d" stroke-width="0.54"/></g>
+    <g id="ccf-ti-sitka-a-woodland-sa0fan"><path fill="#315d48" d="M0-4L6 6 3 5 8 13 4 11 5 16 1 13-1 18-3 13-6 15-4 9-8 12-4 5-6 6Z"/><path fill="#749865" d="M0-2L2 6 0 5 3 12-1 9-2 14-4 9-6 11-2 3Z"/><path fill="none" d="M0 0L-2 11M0 3L-5 8M0 7L3 11" stroke="#b3c58a" stroke-width="0.84"/></g>
+  </defs>
+  <g aria-label="Ground">
+    <ellipse cx="48" cy="111" rx="24" ry="2.4" fill="#10231f"/>
+  </g>
+  <g aria-label="Stem">
+    <path fill="#ab9274" d="M35 111Q44 108 44 103L47.6 6 49 16 51 100Q51 107 61 111L50 110 47 113 45 110Z"/><path fill="#594b40" d="M48 38L47 106 45 110 49 109 61 111 52 106Z"/><path fill="#e7c793" d="M39 110L45 105 46 79 46 106Z"/><path fill="none" d="M43 108L45 100M47 109L48 88M49 105L49 74M51 108L50 96M52 105L56 109M45 95L47 65" stroke="#302f2b" stroke-width="0.72"/><path fill="none" d="M47 81L37 86 31 86 27 84M40 85L39 88M49 85L57 88 64 86M34 86L31 88M60 87L63 88" stroke="#aa9578" stroke-width="0.8"/>
+  </g>
+  <g aria-label="Crown">
+    <path fill="#203e33" d="M48 10L64 69 50 79 32 68Z"/>
+    <use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(49 72) rotate(4) scale(-0.6 0.78)"/><use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(47 70) rotate(-3) scale(0.47 0.61)"/><use href="#ccf-ti-sitka-a-woodland-sa0fan" transform="translate(48 73) rotate(-6) scale(0.78 0.78)"/>
+    <use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(49 64) scale(-0.77 1)"/><use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(47 66) rotate(5) scale(0.67 0.87)"/><use href="#ccf-ti-sitka-a-woodland-sa0fan" transform="translate(51 65) rotate(8) scale(1 1)"/><use href="#ccf-ti-sitka-a-woodland-sa0fan" transform="translate(40 67) rotate(26) scale(0.52 0.67)"/><use href="#ccf-ti-sitka-a-woodland-sa0fan" transform="translate(56 66) rotate(-25) scale(0.63 0.74)"/>
+    <use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(49 56) rotate(6) scale(-0.83 1.09)"/><use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(47 54) rotate(-5) scale(0.8 1.04)"/><use href="#ccf-ti-sitka-a-woodland-sa0fan" transform="translate(46 57) rotate(-6) scale(1 1)"/><use href="#ccf-ti-sitka-a-woodland-sa0fan" transform="translate(41 59) rotate(26) scale(0.52 0.67)"/><use href="#ccf-ti-sitka-a-woodland-sa0fan" transform="translate(56 58) rotate(-25) scale(0.63 0.74)"/>
+    <use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(49 48) rotate(-3) scale(-0.7 0.91)"/><use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(47 50) rotate(2) scale(0.77 1)"/><use href="#ccf-ti-sitka-a-woodland-sa0fan" transform="translate(48 49) rotate(8) scale(0.91 0.91)"/><use href="#ccf-ti-sitka-a-woodland-sa0fan" transform="translate(39 51) rotate(26) scale(0.52 0.67)"/><use href="#ccf-ti-sitka-a-woodland-sa0fan" transform="translate(56 50) rotate(-25) scale(0.63 0.74)"/>
+    <use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(49 41) rotate(4) scale(-0.63 0.83)"/><use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(47 39) rotate(-3) scale(0.57 0.74)"/><use href="#ccf-ti-sitka-a-woodland-sa0fan" transform="translate(51 42) rotate(-6) scale(0.83 0.83)"/><use href="#ccf-ti-sitka-a-woodland-sa0fan" transform="translate(40 44) rotate(26) scale(0.52 0.67)"/>
+    <use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(49 34) scale(-0.57 0.74)"/><use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(47 36) rotate(5) scale(0.6 0.78)"/><use href="#ccf-ti-sitka-a-woodland-sa0fan" transform="translate(46 35) rotate(8) scale(0.74 0.74)"/>
+    <use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(49 27) rotate(6) scale(-0.47 0.61)"/><use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(47 25) rotate(-5) scale(0.4 0.52)"/><use href="#ccf-ti-sitka-a-woodland-sa0fan" transform="translate(48 28) rotate(-6) scale(0.61 0.61)"/>
+    <use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(49 21) rotate(-3) scale(-0.37 0.48)"/><use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(47 23) rotate(2) scale(0.33 0.43)"/><use href="#ccf-ti-sitka-a-woodland-sa0fan" transform="translate(51 22) rotate(8) scale(0.48 0.48)"/>
+    <use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(49 15) rotate(4) scale(-0.27 0.35)"/><use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(47 13) rotate(-3) scale(0.23 0.3)"/><use href="#ccf-ti-sitka-a-woodland-sa0fan" transform="translate(46 16) rotate(-6) scale(0.35 0.35)"/>
+    <use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(49 10) scale(-0.17 0.22)"/><use href="#ccf-ti-sitka-a-woodland-sa0spray" transform="translate(47 12) rotate(5) scale(0.13 0.17)"/><use href="#ccf-ti-sitka-a-woodland-sa0fan" transform="translate(48 11) rotate(8) scale(0.22 0.22)"/>
+  </g>
+  <g aria-label="Upper shoots">
+    <path fill="#739b68" d="M48 3L50 12 54 17 49 15 48 20 46 14 42 17 46 10Z"/><path fill="none" d="M48 4V14M48 7L45 11M48 9L51 11M47 11L42 15M48 12L53 15" stroke="#bfd18b" stroke-width="1.1"/><path fill="none" d="M48 4L46 8M48 6L51 9M46 10L42 11M44 13L41 13M51 12L55 13M50 9L54 10" stroke="#9ebb79" stroke-width="0.75"/>
+  </g>
+  <g aria-label="Stem detail and roots">
+    <path fill="none" d="M20 111L32 110 27 109M38 112L47 111M49 113L62 112M58 110H74M32 113H37M23 113H26M63 109L68 106 66 109 72 108M35 110L32 106 36 109 36 104 38 110" stroke="#9ba480" stroke-width="0.83"/>
+  </g>
+</svg></template>
+<template id="habitat-art"><svg aria-hidden="true" viewBox="0 0 112 132" overflow="hidden" stroke-linecap="round" stroke-linejoin="round"><defs><linearGradient id="ccf-ti-sitka-a-habitat-sp1a" gradientUnits="userSpaceOnUse" x1="27" y1="78" x2="79" y2="73"><stop offset="0%" stop-color="#715749"/><stop offset="20%" stop-color="#c29573"/><stop offset="40%" stop-color="#dcb890"/><stop offset="60%" stop-color="#9e725b"/><stop offset="80%" stop-color="#634439"/><stop offset="100%" stop-color="#40322d"/></linearGradient><linearGradient id="ccf-ti-sitka-a-habitat-sp1b" gradientUnits="userSpaceOnUse" x1="3" y1="34" x2="-7" y2="57"><stop offset="0%" stop-color="#edcc9d"/><stop offset="33%" stop-color="#b78969"/><stop offset="67%" stop-color="#614236"/><stop offset="100%" stop-color="#422f28"/></linearGradient><linearGradient id="ccf-ti-sitka-a-habitat-sp1c" gradientUnits="userSpaceOnUse" x1="87" y1="65" x2="98" y2="83"><stop offset="0%" stop-color="#ecd1a3"/><stop offset="50%" stop-color="#a97b59"/><stop offset="100%" stop-color="#553b2f"/></linearGradient><g id="ccf-ti-sitka-a-habitat-sp1r"><path fill="#5a3b30" d="M1 0L6 4 5 10 2 13 3 6ZM9 6L14 0 13 11 9 17 10 12 7 11ZM0 16L4 14 8 18 3 25 4 20Z"/><path fill="none" stroke="#ffe1ad" stroke-width="0.9" d="M1 2L4 6 3 10M8 5L12 1M9 8L10 11M0 17L4 15M4 23L8 18"/><path fill="none" stroke="#37241f" stroke-width="0.8" d="M-1 6L0 12 -3 16M14 13L11 20 12 24M7 0L8 3"/></g><g id="ccf-ti-sitka-a-habitat-sp1h"><path fill="none" stroke="#37241f" stroke-width="0.65" d="M0 5Q2 1 4 0M1 7L6 1M3 8L8 3M5 10L11 4M8 11L13 6M11 12L14 10"/></g><path id="ccf-ti-sitka-a-habitat-sp1o" d="M29 163C33 139 33 126 31 116Q27 109 31 99C34 93 33 83 26 78Q23 77 21 73C9 64 6 55 -5 51Q-21 45 -47 32L-43 23Q-32 31 -19 31Q-12 30 -17 24L-23 13 -20 11 -16 15 -18 8 -14 10Q-9 25 4 33C14 37 19 48 28 47Q32 47 30 39C28 28 21 21 25 12L27 6Q29 -3 24 -14Q22 -28 9 -55L33 -60Q45 -42 49 -20C53 -6 47 7 52 14Q54 22 58 22Q65 18 70 7L78 3Q84 1 87 -9L92 -19 90 -44 103 -48Q109 -28 102 -4Q98 10 92 14Q84 19 83 25C81 36 73 43 73 47Q69 57 72 67C76 77 86 67 90 61L102 52L98 60L108 54L104 64L110 62L98 78Q89 91 80 95Q74 101 77 115Q77 138 89 162Z"/><clipPath id="ccf-ti-sitka-a-habitat-sp1x"><use href="#ccf-ti-sitka-a-habitat-sp1o"/></clipPath></defs><g clip-path="url(#ccf-ti-sitka-a-habitat-sp1x)"><use href="#ccf-ti-sitka-a-habitat-sp1o" fill="url(#ccf-ti-sitka-a-habitat-sp1a)"/><path fill="#563a31" d="M25 -63Q36 -34 39 -12T53 24L62 21Q73 8 94 -45L105 -35 99 22 63 55 59 80Q58 62 47 43L42 18Z"/><path fill="#b58768" d="M57 30Q64 15 75 4L85 0Q91 -31 99 -39Q98 4 88 11L82 14Q75 29 68 38Q60 47 56 60L52 48Z"/><path fill="#e5c599" d="M57 32Q69 11 76 8L87 1Q94 -17 94 -31L98 -15Q96 4 86 9L75 14 69 26 63 30 55 48Z"/><path fill="#402a24" d="M47 6Q56 28 59 22L67 16Q58 27 53 47L54 33 50 26Z"/><path fill="url(#ccf-ti-sitka-a-habitat-sp1b)" d="M-50 30L-25 -8 7 28 28 38C47 47 55 77 32 83L26 87 -42 56Z"/><path fill="#734e3d" d="M-13 40C17 46 9 61 29 63Q44 65 36 78C31 70 17 74 8 56L-14 49Z"/><path fill="#493028" d="M-8 47C9 47 12 65 27 68Q38 70 35 78L30 79Q20 78 15 73L-5 56Z"/><path fill="#d6ad85" d="M-12 30Q11 36 18 45Q23 49 29 47L30 44Q46 48 45 70C42 58 33 54 28 55Q17 56 9 43L-11 38Z"/><path fill="#824f3b" d="M23 45Q30 49 29 38L38 44 43 55Q33 49 23 45"/><path fill="#edc89e" d="M30 80Q43 82 44 59Q48 76 41 84L36 93 37 85Z"/><path fill="url(#ccf-ti-sitka-a-habitat-sp1c)" d="M60 103Q56 74 72 68L114 42 123 75 78 105 65 104Z"/><path fill="#664534" d="M63 93Q70 79 82 79L94 73Q79 86 76 86Q66 90 66 98L62 104Z"/><path fill="#372620" d="M60 88Q60 77 70 69L74 70Q66 73 60 88M64 101Q70 89 79 90Q87 87 101 74L90 97 76 103 69 114 72 99Z"/><path fill="#bd8a61" d="M57 125Q50 96 63 79L69 75Q58 92 62 101L62 110Z"/><path fill="#f2d29a" d="M78 77L88 61 108 44 118 63 98 77 103 66 92 74 97 64Z"/><path fill="#956d4a" d="M81 75L99 57 93 65 97 64 85 76 89 69M98 73L106 59 103 69Z"/><g opacity=".68"><use href="#ccf-ti-sitka-a-habitat-sp1r" transform="translate(19 -22) rotate(-9)"/><use href="#ccf-ti-sitka-a-habitat-sp1r" transform="translate(26 1) rotate(-9)"/><use href="#ccf-ti-sitka-a-habitat-sp1r" transform="translate(33 23) rotate(-14) scale(0.88)"/><use href="#ccf-ti-sitka-a-habitat-sp1r" transform="translate(69 20) rotate(29) scale(0.83)"/><use href="#ccf-ti-sitka-a-habitat-sp1r" transform="translate(84 -4) rotate(18)"/><use href="#ccf-ti-sitka-a-habitat-sp1r" transform="translate(43 49) rotate(-7) scale(0.89)"/><use href="#ccf-ti-sitka-a-habitat-sp1r" transform="translate(39 78) rotate(-15) scale(0.77)"/><use href="#ccf-ti-sitka-a-habitat-sp1r" transform="translate(37 118) rotate(-4)"/><use href="#ccf-ti-sitka-a-habitat-sp1r" transform="translate(59 109) rotate(-10)"/><use href="#ccf-ti-sitka-a-habitat-sp1r" transform="translate(45 141)"/><use href="#ccf-ti-sitka-a-habitat-sp1r" transform="translate(23 49) rotate(111) scale(0.81)"/><use href="#ccf-ti-sitka-a-habitat-sp1r" transform="translate(35 52) rotate(80) scale(0.72)"/><use href="#ccf-ti-sitka-a-habitat-sp1r" transform="translate(81 73) rotate(55) scale(0.52)"/></g><path fill="none" stroke="#37241f" stroke-width="1.25" d="M33 -10Q34 -2 29 12L30 21 34 25L33 36 40 43M40 -3L42 10 47 18M51 31Q56 42 51 49M77 20L65 40 61 54M90 10L78 36 71 43M67 52L64 68 60 72M71 112L69 122 73 137M48 109L51 124 48 141M36 116L36 145"/><path fill="none" stroke="#37241f" stroke-width="0.8" d="M-7 39C15 41 12 62 30 60Q40 61 40 72M23 46Q39 50 42 61M32 40Q47 47 46 65Q45 80 36 85M4 49Q17 67 22 65L30 66 35 70M18 45L21 50M9 43L15 51M22 72L28 74M30 78L35 81M38 85L36 96M42 86L40 97M54 82L58 73M54 95Q55 78 67 71M61 112Q59 88 71 80Q83 77 91 66M64 102Q66 92 75 88L85 85M74 99L79 94M90 78L99 69M78 75L86 67M65 124L62 116"/><path fill="none" stroke="#ffe1ad" stroke-width="1.5" d="M-7 34Q4 36 12 44T27 51Q40 51 44 63M15 56Q23 62 30 62M25 47L31 48M34 87Q42 83 44 76M37 -8L35 4 29 15 33 24M38 32L42 37M54 54L60 42M72 28L79 16M54 103Q52 81 66 70M65 83Q74 76 80 76L91 66M89 71L98 62M62 112L67 104M39 121L40 135"/><path fill="#795341" d="M30 121Q27 100 38 94L40 88Q44 98 49 100Q54 117 40 124L36 130Z"/><path fill="#d2a679" d="M30 114Q29 98 39 96Q49 97 48 110L40 122Q30 122 30 114"/><path fill="#372925" d="M32 107Q33 102 38 100L43 101Q48 106 44 112L39 117 35 116Q30 113 32 107"/><path fill="none" stroke="#ffe1ad" stroke-width="1.2" d="M31 106Q35 94 43 98M34 110L35 104 39 102M34 121Q43 124 49 112"/><path fill="none" stroke="#37241f" stroke-width="0.8" d="M43 93Q54 101 50 113M43 99Q55 111 37 121M36 116L33 118M39 116L40 119M35 102L32 100M39 99L39 95"/><path fill="#986b4a" d="M35 113L33 109 37 103 41 103 43 106 39 104 37 107 40 109 40 113Z"/><path fill="none" stroke="#37241f" stroke-width="0.8" d="M29 12L40 9 43 4M31 16L36 15 41 13M74 12Q88 9 90 2M90 11L84 13 79 22M50 46Q58 34 57 25M37 99L38 102M40 118L44 114M36 116L39 112 39 108M44 74L39 79 32 79M31 75Q33 75 34 72M26 70L27 73M22 66L19 67M64 87L70 83 76 82M70 87L72 86M76 90L82 88M84 73L89 69M98 73L96 78 90 82"/><path fill="none" stroke="#ffe1ad" stroke-width="1.14" d="M26 13L33 11M69 18L74 12 82 8M86 10L92 4M36 109L38 105M31 76Q37 80 40 73"/><g opacity=".8"><path fill="#ad774a" d="M76 73Q83 77 95 60L91 69 85 75 86 72 80 77 76 83 74 77 71 80Z"/><path fill="none" stroke="#37241f" stroke-width="0.72" d="M83 76L92 68 101 60M96 69L102 64M96 73L100 69M93 75L85 80M86 71L96 61M70 78Q72 74 76 73"/></g><g opacity=".5"><path fill="none" stroke="#d6d5bd" stroke-width="1.36" d="M35 60L32 58 28 58M71 106L70 111M67 42L64 47M48 51L48 46M30 4L32 -3M30 19L33 22M67 35L70 30M44 90L41 95M87 84L83 86M50 114L47 121"/></g><g opacity=".75"><use href="#ccf-ti-sitka-a-habitat-sp1h" transform="translate(11 57) rotate(-6)"/><use href="#ccf-ti-sitka-a-habitat-sp1h" transform="translate(25 65) rotate(-4) scale(0.79)"/><use href="#ccf-ti-sitka-a-habitat-sp1h" transform="translate(40 49) rotate(-57)"/><use href="#ccf-ti-sitka-a-habitat-sp1h" transform="translate(63 100) rotate(-69)"/><use href="#ccf-ti-sitka-a-habitat-sp1h" transform="translate(77 86) rotate(-66) scale(0.94)"/><use href="#ccf-ti-sitka-a-habitat-sp1h" transform="translate(54 33) rotate(-40) scale(0.95)"/><use href="#ccf-ti-sitka-a-habitat-sp1h" transform="translate(63 122) rotate(-52)"/><use href="#ccf-ti-sitka-a-habitat-sp1h" transform="translate(49 120) rotate(23) scale(0.9)"/><use href="#ccf-ti-sitka-a-habitat-sp1h" transform="translate(26 16) rotate(-24) scale(0.72)"/><use href="#ccf-ti-sitka-a-habitat-sp1h" transform="translate(39 116) rotate(-30) scale(0.62)"/><use href="#ccf-ti-sitka-a-habitat-sp1h" transform="translate(69 49) rotate(-44)"/><use href="#ccf-ti-sitka-a-habitat-sp1h" transform="translate(81 22) rotate(-37)"/></g><g opacity=".66"><path fill="none" stroke="#37241f" stroke-width="0.7" d="M17 47Q28 54 32 51M29 41Q44 47 45 59M35 38L38 44M27 81Q39 83 43 69M24 72Q34 74 34 78M32 89Q42 84 47 72L50 64M51 71Q48 88 43 91M65 70Q55 74 53 88M74 68Q66 73 65 79M66 107Q68 98 76 96M85 81L90 79M50 46Q56 34 52 24M45 25L50 36 48 43M57 59Q59 45 75 30M44 97Q51 102 49 108M48 120L53 114 55 106M41 126L39 132"/></g><g opacity=".7"><path fill="none" stroke="#d3c7b1" stroke-width="1.8" d="M15 57L20 60M24 61L27 63M47 42L45 37M46 30L44 25M53 107L52 114M67 52L63 67M70 111L74 120M70 93L77 90M83 69L87 66M29 15L33 23M37 68L38 69M50 131L52 124"/></g></g><use href="#ccf-ti-sitka-a-habitat-sp1o" fill="none" stroke="#241e19" stroke-width="1.25"/></svg></template>
+<script>
+"use strict";
+const $ = selector => document.querySelector(selector);
+const board = $("#board");
+const viewport = $("#viewport");
+const state = $("#state");
+let size = innerWidth >= 1920 && innerHeight >= 1080 ? "1920" : "1280";
+let scale = "fit";
+let option = "A";
+let rack = "all";
+let chosen = new Set([1, 2]);
+
+// Each tree line is drawn once. The silhouette is decorative and independent of the panels.
+const woods = $("#woods");
+["#9cb7a5", "#719585", "#476e5f", "#245345"].forEach((colour, layer) => {
+  const edge = x => 163 + layer * 47 + Math.sin(x / 113 + layer * 1.4) * 25 + Math.sin(x / 43) * 5;
+  let ridge = "M0 330";
+  let trees = "";
+  for (let x = -6; x <= 1290; x += 3 + layer * 2) {
+    const height = (15 + layer * 14) * (1.1 + .42 * Math.sin(x * 91.37));
+    trees += '<use href="#spruce" transform="translate(' + x + ' ' + (edge(x) - height * .74) + ') scale(' + height / 108 + ' ' + height / 100 + ')"/>';
+    ridge += " L" + x + " " + edge(x);
+  }
+  woods.insertAdjacentHTML("beforeend", '<g fill="' + colour + '">' + trees + '<path d="' + ridge + ' V330Z"/></g>' +
+    (layer < 3 ? '<rect width="1280" height="324" fill="url(#fog)" opacity=".55"/>' : ""));
+});
+
+const icons = {
+  close: "M5 5l14 14M19 5 5 19",
+  down: "m6 9 6 6 6-6",
+  crop: "M12 2 5 11h4l-6 7h18l-6-7h4ZM12 18v4",
+  habitat: "M4 13c1-8 9-7 16-10 1 13-6 18-14 14M3 21 15 9",
+  stand: "m2 16 3-10h4l1 7h4l1-7h4l3 10M2 16a4 4 0 1 0 8 0 4 4 0 1 0-8 0m12 0a4 4 0 1 0 8 0 4 4 0 1 0-8 0",
+  prune: "M5 3l14 14M19 3 5 17M3 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0m12 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
+  fell: "M4 20 17 4l3 2L7 22ZM12 5 9 3 3 8l5 4M17 10l3 3 2-4-3-3",
+  plus: "M4 12h16M12 4v16",
+  check: "m5 12 4 4L19 6",
+  next: "m9 6 6 6-6 6"
+};
+function icon(key) {
+  return `<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[key]}"/></svg>`;
+}
+const rivals = [
+  ["R1-20","21.3","2.82","10.7","0.3110","Strong","#ffa098"],
+  ["R1-4","16.1","2.29","10.0","0.2898","Strong","#ffac7e"],
+  ["R1-13","18.2","2.69","9.6","0.2784","Moderate","#ffc077"],
+  ["R1-21","24.0","3.83","8.9","0.2582","Moderate","#ffd581"],
+  ["R1-3","16.3","3.06","7.6","0.2193","Moderate","#f4e288"]
+];
+const readings = [
+  ["Diameter", "18.6 cm", "24.3 cm", 77, 100],
+  ["Crowding", "3.524", "2.899", 100, 82],
+  ["Basal area", "51.2 m²/ha", "50.3 m²/ha", 100, 98]
+];
+function tabs(current) {
+  return '<div class="tabs">' + ["Tree","Rack","Extend","Work Plan","More"].map(name =>
+    `<span ${name === current ? 'class="active" aria-current="page"' : ""}>${name}${name === "Work Plan" ? '<b class="count">6</b>' : name === "More" ? icon("down") : ""}</span>`
+  ).join("") + "</div>";
+}
+function control(action, text, label, symbol, disabled = false) {
+  return `<button data-action="${action}" title="${label}" aria-label="${label}" ${disabled ? "disabled" : ""}>${symbol ? icon(symbol) : ""}${text}</button>`;
+}
+function link(action, text) {
+  return `<button class="link" data-action="${action}">${text}</button>`;
+}
+function treeHeader() {
+  const role = {crop: "Crop Tree", living: "Reference tree", pending: "Pending Fell", habitat: "Habitat Tree"}[state.value];
+  const art = state.value === "pending" ? "living" : state.value;
+  const title = `<div class="tree-head">
+    <div class="portrait" aria-hidden="true">${$("#" + art + "-art").innerHTML}</div>
+    <div class="identity"><span class="eyebrow">${role}</span><h2>${option === "A" ? "Rack 1 · Tree 100" : "R1-100"}</h2>
+      <div class="sub"><button class="species" data-action="species">Sitka spruce</button> · Living</div>
+    </div>
+    <button class="close" data-action="close" aria-label="Close inspection">${icon("close")}</button>
+  </div>`;
+  const traits = `<div class="traits"><span title="Stem form">Class A</span><span><i>Crown</i> Dominant</span><span>Straight bole</span></div>`;
+  const facts = `<dl class="facts">
+    <div><dt>Diameter</dt><dd>24.3 <small>cm</small></dd></div>
+    <div><dt>Height</dt><dd>17.1 <small>m</small></dd></div>
+    <div><dt>Crown radius</dt><dd>2.2 <small>m</small></dd></div>
+  </dl>`;
+  const crop = state.value === "crop";
+  const habitat = state.value === "habitat";
+  const pending = state.value === "pending";
+  const actions = '<div class="actions">' +
+    control("crop", crop ? "Unmark Crop" : "Mark as Crop", crop ? "Remove Crop designation" : "Mark as Crop Tree", "crop") +
+    control("habitat", habitat ? "Unmark Habitat" : "Mark as Habitat", habitat ? "Remove Habitat Designation" : "Designate as Habitat Tree", "habitat", pending) +
+    (crop ? control("stand", "Inspect in stand", "Inspect in the stand", "stand") :
+      control("fell", pending ? "Undo Fell" : "Fell this tree", pending ? "Remove from Fell Plan" : "Fell this tree", pending ? "close" : "fell", habitat)) +
+    control("prune", "Pruning", "Pruning status and Add to Prune plan", "prune") + "</div>";
+  if (option === "B") return `<div class="split"><div>${title}${traits}</div>${actions}</div>${facts}`;
+  if (option === "C") return `<div class="card-head">${title}${traits}</div>${historyBlock()}${actions}`;
+  return title + traits + facts + actions;
+}
+function rivalRow([id, dbh, distance, share, ci, strength, colour], index) {
+  const rank = index + 1;
+  const bar = `<i class="bar" aria-hidden="true" style="--pct:${[100,93,90,83,71][index]}%"></i>`;
+  return `<label class="rival" data-rank="${rank}" style="--rank:${colour}">
+    <input type="checkbox" value="${rank}" ${chosen.has(rank) ? "checked" : ""} ${state.value !== "crop" ? "disabled" : ""}
+      aria-label="Choose competitor ${rank}, ${id}, Sitka spruce, ${dbh} cm, ${distance} m away, ${share}% share, crowding ${ci}, ${strength}">
+    <b class="rank">${rank}</b><strong class="tree-label">${id}</strong>
+    ${option === "B" ? `<span>${dbh} cm</span><span class="share">${share}%</span>` :
+      `<span class="meta">S · ${dbh} cm · ${share}%${bar}</span>`}
+    <span class="distance">${distance} m</span><span class="ci">${ci}</span><span class="strength">${strength}</span>
+  </label>`;
+}
+function competition() {
+  return `<section class="competition">
+    <div class="section-title"><h3>Competitors for Fell <button class="help" aria-label="Explain competitor readings" data-action="competition">?</button></h3>
+      <span class="sub">16 within 8 m</span></div>
+    ${option === "B" ? '<div class="rival-head"><span>Tree · Sitka</span><span>DBH</span><span>Away</span><span>Share</span><span>Index</span><span>Strength</span></div>' : ""}
+    <div class="rivals">${rivals.map(rivalRow).join("")}
+      ${option === "C" ? '<div class="selection"><b id="chosen"></b><span>Draft only</span></div>' : ""}
+    </div></section>`;
+}
+function historyBlock() {
+  const head = `<div class="section-title"><h3>Then vs. Now</h3>${link("history", "All readings")}</div>`;
+  let content;
+  if (option === "B") {
+    content = `<div class="pairs">${readings.map(([label,then,now,a,b]) =>
+      `<div><b>${label}</b><i style="--pct:${a}%;--tone:var(--blue)"></i><span>${then}</span>
+       <i style="--pct:${b}%;--tone:var(--mint)"></i><span class="current">${now}</span></div>`).join("")}</div>`;
+  } else if (option === "C") {
+    content = `<table><thead><tr><th>Year</th><th>DBH<span>cm</span></th><th>Height<span>m</span></th>
+      <th>Crown<span>radius m</span></th><th>Crowding<span>index</span></th><th>Basal<span>m²/ha</span></th></tr></thead>
+      <tbody><tr><th scope="row">0</th><td>18.6</td><td>16.1</td><td>1.4</td><td>3.524</td><td>51.2</td></tr>
+      <tr class="current"><th scope="row">10</th><td>24.3</td><td>17.1</td><td>2.2</td><td>2.899</td><td>50.3</td></tr></tbody></table>`;
+  } else {
+    content = `<table><thead><tr><th><button data-action="history" class="link" aria-label="Then vs. Now · All readings">Then vs. Now ${icon("next")}</button></th><th>Year 0</th><th>Year 10</th></tr></thead>
+      <tbody>${readings.map(([label,a,b]) => `<tr><th>${label}</th><td>${a}</td><td>${b}</td></tr>`).join("")}</tbody></table>`;
+  }
+  return `<section class="history">${option === "A" ? "" : option === "B" ? head.replace("</h3>", ' <span class="sub">· Years 0 → 10</span></h3>') : head}${content}</section>`;
+}
+function renderTree() {
+  $("#tree").innerHTML = tabs("Tree") + `<div class="body">
+    ${treeHeader()}${competition()}${option !== "C" ? historyBlock() : ""}
+    </div><footer class="dock">
+      <div class="secondary-links">${link("reason","Fell reason")}${link("record","Tree record")}${link("plan","View Work Plan")}</div>
+      <div class="line"><button class="primary" data-action="add"></button><button class="link" data-action="clear">Clear</button></div>
+      <p class="draft-note" aria-live="polite"></p></footer>`;
+  updateDraft();
+}
+function updateDraft() {
+  const n = chosen.size;
+  if ($("#chosen")) $("#chosen").textContent = n + " chosen";
+  const add = $('[data-action="add"]');
+  add.innerHTML = icon("plus") + (n ? "Add " + n + " to Fell plan" : "Add to Fell plan");
+  add.disabled = !n;
+  add.title = "Draft only · Approve and Execute separately.";
+  if (state.value !== "crop" && size === "1280" && option === "A") {
+    add.textContent = "Mark as Crop to choose rivals";
+  }
+  $('[data-action="clear"]').disabled = !n;
+  $(".draft-note").textContent = state.value === "crop" ?
+    "Draft only · Approve and Execute separately." : "Mark as Crop to choose competitors.";
+}
+function orderRow([id, dbh]) {
+  const remove = `<button class="remove" data-action="remove" data-tree="${id}" title="Remove ${id} from Work Plan" aria-label="Remove ${id} from Work Plan">${icon("close")}${option === "B" ? "Remove" : ""}</button>`;
+  return `<div class="order" data-order="${id}">
+    ${option === "B" ? "<span>" + id[1] + "</span>" : ""}
+    <strong title="Owner-selected felling">${option === "B" ? "" : icon("fell")}${id}</strong>
+    <span class="sp">Sitka spruce</span>
+    ${option === "C" ? `<i class="bar" aria-hidden="true" style="--pct:${Number(dbh) / 30 * 100}%"></i>` : ""}
+    <span class="dbh">${dbh} cm</span>${remove}</div>`;
+}
+function orderGroups() {
+  const first = [["R1-62","21.3"],["R1-94","18.7"],state.value === "pending" ? ["R1-100","24.3"] : ["R1-108","24.3"]];
+  const second = [["R2-38","16.8"],["R2-117","20.5"],["R2-215","19.2"]];
+  const all = first.concat(second);
+  if (option === "B") return `<div class="group">
+    <div class="order remove-header"><span>Rack</span><span>Tree</span><span>Species</span><span class="dbh">DBH</span><span></span></div>
+    ${all.map(orderRow).join("")}</div>`;
+  if (option === "C") {
+    const rows = rack === "all" ? all : rack === "1" ? first : second;
+    return `<div class="filters" role="group" aria-label="Filter orders by rack">
+      ${["all","1","2"].map(key => `<button data-rack="${key}" aria-pressed="${key === rack}">${key === "all" ? "All racks · 6" : "Rack " + key + " · 3"}</button>`).join("")}
+      </div><div class="group">${rows.map(orderRow).join("")}</div>`;
+  }
+  return [first,second].map((rows,index) => `<section class="group" aria-label="Rack ${index + 1}">
+    <div class="group-title"><span>Rack ${index + 1} · 3 Fell</span><span>DBH</span></div>${rows.map(orderRow).join("")}</section>`).join("");
+}
+function renderPlan() {
+  $("#plan").innerHTML = tabs("Work Plan") + `<div class="body">
+    <header class="steps-heading"><div class="line"><span class="eyebrow">Work Plan · All racks</span>${link("quick","Quick-Mark")}</div>
+      <h2>6 trees marked to fell</h2></header>
+    <ol class="stages"><li class="done"><b>${icon("check")}</b>Mark</li><li class="done"><b>${icon("check")}</b>Review</li>
+      <li aria-current="step"><b>3</b>Approve</li><li><b>4</b>Execute</li></ol>
+    <section class="impact"><h3>Impact on the stand</h3>
+      <dl class="stats"><div><dt>Fell</dt><dd>6 <small>trees</small></dd></div>
+      <div><dt>Basal area before → after</dt><dd>50.3 → 49.6 <small>m²/ha</small></dd></div></dl></section>
+    <section class="orders"><div class="section-title"><h3>Pending Tree Orders (6)</h3>
+      <button class="help" aria-label="Explain pending orders" data-action="orders">?</button></div>
+      ${orderGroups()}</section>
+    <div class="plan-tools"><button class="ghost" data-action="compare">Compare with proposed</button>
+      <button class="ghost" data-action="batch" title="Prune All Eligible Crop Trees">Prune eligible</button></div></div>
+    <footer class="dock"><p>Draft · 6 pending · 0 trees felled</p>
+      <button class="primary" data-action="approve">Approve whole two-rack Work Plan</button>
+      <p class="sub">Approval locks edits. Execute cuts the trees.</p></footer>`;
+}
+
+// These are disposable display states. No product code, storage or network calls.
+function pressed(attribute, current) {
+  document.querySelectorAll("button[data-" + attribute + "]").forEach(button =>
+    button.setAttribute("aria-pressed", String(button.dataset[attribute] === current)));
+}
+function resize() {
+  const w = board.offsetWidth, h = board.offsetHeight;
+  const factor = scale === "fit" ? Math.min(1, viewport.clientWidth / w, viewport.clientHeight / h) : 1;
+  board.style.transform = "scale(" + factor + ")";
+  $("#bounds").style.width = Math.ceil(w * factor) + "px";
+  $("#bounds").style.height = Math.ceil(h * factor) + "px";
+  $("#zoom").textContent = Math.round(factor * 100) + "%";
+}
+function render() {
+  document.body.dataset.size = size;
+  board.classList.toggle("large", size === "1920");
+  board.dataset.state = state.value;
+  board.dataset.layout = option;
+  pressed("size", size);
+  pressed("option", option);
+  pressed("scale", scale);
+  renderPlan();
+  renderTree();
+  $("#dimensions").textContent = "Tree " + $("#tree").offsetWidth + " × " + $("#tree").offsetHeight +
+    "   ·   Plan " + $("#plan").offsetWidth + " × " + $("#plan").offsetHeight + " px";
+  resize();
+}
+function show(title, text) {
+  $("#detail-title").textContent = title;
+  $("#detail-content").innerHTML = text;
+  $("#detail").showModal();
+}
+const notes = {
+  competition: ["Competitors for Fell", "Rank 1 is the strongest competitor. S means Sitka spruce. DBH is diameter at breast height. Each row gives the distance, share of crowding, crowding contribution and strength. A tick is a draft choice only."],
+  record: ["Tree record · R1-100", "Sitka spruce · Living. Stem form Class A, straight bole. Dominant crown. Diameter 24.3 cm, height 17.1 m and crown radius 2.2 m. The tree record also holds the diameter at each thinning."],
+  reason: ["Fell reason", "Owner-selected felling. In play you can record a release for a Crop Tree or add an optional note to an order."],
+  plan: ["View Work Plan", "The Work Plan is already open beside this tree for comparison. Unsent competitor ticks are excluded."],
+  orders: ["Pending Tree Orders", "Each line gives the tree, species and diameter at breast height (DBH). The cross removes a draft order. Approval covers both racks, even when the list is filtered."],
+  prune: ["Pruning", "The pruning control opens lift history, eligibility and Add to Prune plan or Remove Prune from Work Plan."],
+  quick: ["Quick-Mark", "Preview this rack or the whole stand before staging orders in the Work Plan."],
+  compare: ["Compare with proposed", "In play, compare your draft marks with the proposed treatment."],
+  batch: ["Prune All Eligible Crop Trees", "Review eligible trees before adding their pruning orders to the Work Plan."],
+  approve: ["Approve whole two-rack Work Plan", "Approval locks all six orders. No tree is cut until Execute. This preview leaves the draft unchanged."],
+  add: ["Add to Fell plan", "In play, the selected competitors become pending Fell orders. This preview keeps the same six sample orders across layouts."],
+  close: ["Close inspection", "In play this returns to the stand. Both panels stay open here for comparison."],
+  species: ["Sitka spruce", "In play the species link opens its encyclopedia entry."],
+  stand: ["Inspect in the stand", "In play this opens the stand inspection for the retained Crop Tree."]
+};
+function changeState(next) {
+  state.value = next;
+  chosen = new Set(next === "crop" ? [1,2] : []);
+  render();
+}
+state.addEventListener("change", () => changeState(state.value));
+board.addEventListener("change", event => {
+  if (!event.target.matches(".rival input")) return;
+  const rank = Number(event.target.value);
+  if (event.target.checked) chosen.add(rank);
+  else chosen.delete(rank);
+  updateDraft();
+});
+document.addEventListener("click", event => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  const data = button.dataset;
+  if (data.size || data.option || data.scale) {
+    if (data.option && option !== data.option) rack = "all";
+    size = data.size || size;
+    option = data.option || option;
+    scale = data.scale || scale;
+    render();
+    // At 1:1, bring the inspectors into view first. The guide remains reachable by panning left.
+    viewport.scrollTo(scale === "actual" ? viewport.scrollWidth : 0, 0);
+    return;
+  }
+  if (data.rack) {
+    rack = data.rack;
+    renderPlan();
+    $('[data-rack="' + rack + '"]').focus({preventScroll:true});
+    return;
+  }
+  const action = data.action;
+  if (action === "clear") {
+    chosen.clear();
+    document.querySelectorAll(".rival input").forEach(box => box.checked = false);
+    updateDraft();
+    $(".rival input").focus({preventScroll:true});
+  } else if (action === "crop" || action === "habitat" || action === "fell") {
+    const next = action === "fell" ? "pending" : action;
+    changeState(state.value === next ? "living" : next);
+    buttonFor(action).focus({preventScroll:true});
+  } else if (action === "history") {
+    const rows = readings.concat([["Height","16.1 m","17.1 m"],["Crown radius","1.4 m","2.2 m"],
+      ["Mean DBH","20.2 cm","22.7 cm"],["Living trees","384","329"],["Crop Trees","1","12"]]);
+    show("Then vs. Now · R1-100", '<table class="record"><thead><tr><th>Reading</th><th>Year 0</th><th>Year 10</th></tr></thead><tbody>' +
+      rows.map(([name,a,b]) => `<tr><th>${name}</th><td>${a}</td><td>${b}</td></tr>`).join("") +
+      '</tbody></table><p>DBH is diameter at breast height. CI is the crowding index. Basal area (BA) is for the whole woodland. Both years show recorded values, excluding proposed work.</p>');
+  } else if (action === "remove") {
+    show("Remove " + data.tree + " from Work Plan", "<p>In play this removes one pending Fell order. All six example orders stay visible in this study.</p>");
+  } else if (notes[action]) {
+    const [title, text] = notes[action];
+    show(title, "<p>" + text + "</p>");
+  }
+});
+function buttonFor(action) {
+  return document.querySelector('[data-action="' + action + '"]') || state;
+}
+new ResizeObserver(resize).observe(viewport);
+render();
+</script>
+</body>
+</html>
