@@ -101,7 +101,7 @@ public sealed class RackCompetitorTests
     }
 
     [Test]
-    public void TheCardTakesTheGuidesPlaceAndClosingBringsTheGuideBack()
+    public void TheGuideStaysBesideTheCompetitorList()
     {
         var root = new VisualElement();
         var hud = new RackWalkHud(root);
@@ -110,13 +110,13 @@ public sealed class RackCompetitorTests
         hud.Render(State(null, null));
         Assert.That(Shown(guide) && !Shown(box), Is.True);
         hud.Render(State(null, null, marking: false));
-        Assert.That(guide.Query<Label>().ToList().Where(Shown).Any(l => l.text.Contains("Left-click a Crop Tree  Its competitors")), Is.True,
+        Assert.That(root.Query<Label>().ToList().Where(Shown).Any(l => l.text.Contains("Left on a Crop Tree")), Is.True,
             "a walk for looking only names the click too");
         var badges = new[] { new RankBadge(1, new Vector2(.4f, .6f)), new RankBadge(2, new Vector2(.7f, .5f), true) };
         foreach (bool marking in new[] { true, false })
         {
             hud.Render(State(Card(Ranks(("1", 1), ("2", 2)), marking), badges, marking: marking));
-            Assert.That(!Shown(guide) && Shown(box), Is.True);
+            Assert.That(Shown(guide) && Shown(box), Is.True);
             var words = box.Query<Label>().ToList().Where(Shown).Select(l => l.text).ToList();
             foreach (var want in new[] { "Competitors of Rack 1 · Tree C", "Rack 1 · Tree 1", "Marked to fell", "1", "2" })
                 Assert.That(words, Has.Member(want));

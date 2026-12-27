@@ -182,33 +182,15 @@ public sealed class RackHudTests
         Assert.That(RackTablet.VisibleMaps(new[] { maps[0], maps[3] }, 0, false), Is.EqualTo(new[] { maps[0] }));
     }
 
-    // The tablet is a sequence, never "tablet or return": the top bar offers the way back only at
-    // Review, after the tablet check, and before that agrees with the guide card. Both guided walks.
     [TestCase(false)]
     [TestCase(true)]
-    public void TheTopBarOffersTheReturnOnlyAfterTheTabletCheck(bool secondHalf)
+    public void TheTopBarMatchesTheWalkWithoutImposingATabletCheck(bool secondHalf)
     {
-        foreach (var step in new[] { RackStep.HalfHabitat, RackStep.Tablet, RackStep.TabletInspect, RackStep.Review })
-        {
-            string line = RackWalkHud.ObjectiveLine(true, step, secondHalf);
-            if (step == RackStep.Review)
-                Assert.That(line, Does.Contain("Esc").And.Contain(RackCoach.ReturnLabel), $"{step}");
-            else
-                Assert.That(line, Does.Not.Contain("Esc").And.Not.Contain("Return"), $"{step}: {line}");
-        }
-        Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.Tablet, secondHalf), Does.Contain("T"));
-        Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.Tablet, secondHalf), Does.Contain("Field Tablet"));
-        Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.TabletInspect, secondHalf), Does.Contain("tablet"));
-        // The tablet job also comes after finished marks on the second-half walk: still no way back offered.
-        foreach (var step in new[] { RackStep.Tablet, RackStep.TabletInspect })
-        {
-            Assert.That(RackWalkHud.ObjectiveLine(true, step, secondHalf, ready: true), Does.Contain("Draft ready").And.Not.Contain("Esc").And.Not.Contain("Return"));
-            Assert.That(RackWalkHud.ObjectiveLine(true, step, secondHalf, ready: false), Does.Not.Contain("ready").And.Not.Contain("Return"));
-        }
-        Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.HalfHabitat, secondHalf), Does.Contain("Habitat Tree"));
-        // Unfinished marking steps never say the draft is ready.
-        foreach (var step in new[] { RackStep.Crop, RackStep.HalfCrop, RackStep.HalfRival, RackStep.HalfFix })
-            Assert.That(RackWalkHud.ObjectiveLine(true, step, secondHalf), Does.Not.Contain("Return").And.Not.Contain("ready"), $"{step}");
+        Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.Review, secondHalf), Does.Contain(RackCoach.ReturnLabel));
+        Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.Tablet, true), Does.Contain("T").And.Contain("Field Tablet"));
+        Assert.That(RackWalkHud.ObjectiveLine(true, RackStep.HalfCrop, true), Does.Contain("Your choice"));
+        foreach (var step in new[] { RackStep.Gap, RackStep.Closing, RackStep.AfterThinning })
+            Assert.That(RackWalkHud.ObjectiveLine(false, step, secondHalf), Does.Contain("Look only").And.Not.Contain("Draft"));
     }
 
     [Test]

@@ -46,7 +46,8 @@ internal sealed class RackTabletBody
 {
     internal const string AnchorName = "TabletHandAnchor";
     // The delivered case and its 16:10 glass, in metres.
-    internal static readonly Vector2 Case = new(.27f, .185f), Glass = new(.250f, .163f);
+    internal static readonly Vector2 Case = new(.27f, .185f), Glass = new(.256f, .160f);
+    internal static readonly Vector3 GlassScale = new(Glass.x / .216f, Glass.y / .135f, 1);
     const float HalfThickness = .009f;  // Includes the rubber bumpers.
     const float GlassDepth = .0062f;  // The glass sits this far in front of the case centre.
     // Panel units along the glass. Text sizes in WalkOverlays.uss are in these.
@@ -79,7 +80,7 @@ internal sealed class RackTabletBody
         var glass = body.transform.Find("TabletScreen").GetComponent<MeshRenderer>();
         // Widen just this instance's glass. Hit uses the same dimensions, including
         // in portrait. The prefabs, grip, and the paint tools keep their original scale.
-        glass.transform.localScale = new Vector3(Glass.x / .216f, Glass.y / .135f, 1);
+        glass.transform.localScale = GlassScale;
         display = new Material(glass.sharedMaterial);
         glass.sharedMaterial = display;
         panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("ScenarioOneUiTheme");

@@ -434,8 +434,9 @@ internal sealed class RackSession : IDisposable
             Restrict("The Woodland Map opened this walk for looking only");
         string previous = ObjectiveId;
         ReadObjective(data["objective"] as JObject);
-        Year = (int)next["source"]["ecologicalYear"];
-        if (refresh) Check(previous == ObjectiveId && JToken.DeepEquals(fence["source"], next["source"]));
+        int year = (int)next["source"]["ecologicalYear"];
+        if (refresh) Check(previous == ObjectiveId && Year == year);
+        Year = year;
         // A registered observation can only narrow access. Neither an objective nor a
         // launcher hint can turn a refused or read-only walk into a marking walk.
         if (ObjectiveId is "s1-after-thinning" or "s1-gap" or "s1-closing")
@@ -610,9 +611,12 @@ internal sealed class RackSession : IDisposable
     // A follow-up is a review of the existing framework. The engine already filters
     // crop suggestions against retained neighbours. Never infer a gap from diameter,
     // a circle drawn by the Lens, or a stale suggestion after a mark.
-    internal string FollowUpHint(string id, string mark)
+    internal string MarkHint(string id, string mark)
     {
-        if (!FollowUp || undoing) return null;
+        if (undoing) return null;
+        if (Replicate && StartMarks.TryGetValue(id, out var initial) && initial == "HabitatTree")
+            return "Keep the earlier Habitat Tree. Choose another tree in this half.";
+        if (!FollowUp) return null;
         if (earlier.Crop.Contains(id) || earlier.Habitat.Contains(id))
             return "Keep your earlier Crop Trees and Habitat Trees. Check the crowns around them.";
         if (mark == "") return null;
@@ -634,12 +638,13 @@ internal sealed class RackSession : IDisposable
         return null;
     }
 
-    public void Propose(string id, string mark)
+    public bool Propose(string id, string mark)
     {
-        if (!CanMark || !confirmed.ContainsKey(id)) return;
-        if (FollowUpHint(id, mark) is string reason) { Hint?.Invoke(reason); return; }
+        if (!CanMark || !confirmed.ContainsKey(id)) return false;
+        if (MarkHint(id, mark) is string reason) { Hint?.Invoke(reason); return false; }
         queue[id] = mark;
         if (!Sending) delivery = Deliver();
+        return true;
     }
 
     // Only one proposal uses the current fence. While it travels the latest
@@ -679,7 +684,7 @@ internal sealed class RackSession : IDisposable
         for (int attempt = 0; attempt < 2; attempt++)
         {
             // A queued click or a stale-fence retry can follow another accepted choice.
-            if (FollowUpHint(id, intent) is string reason) { Hint?.Invoke(reason); return; }
+            if (MarkHint(id, intent) is string reason) { Hint?.Invoke(reason); return; }
             body["fence"] = fence;
             JObject reply;
             try { reply = await Request("proposals", body); }

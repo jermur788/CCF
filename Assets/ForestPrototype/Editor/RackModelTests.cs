@@ -913,7 +913,7 @@ public sealed class RackModelTests
     {
         var part = Resources.Load<GameObject>("HeroTools/FieldTablet").transform.Find("TabletScreen");
         var mesh = part.GetComponent<MeshFilter>().sharedMesh;
-        var corners = Read(mesh).points.Select(p => part.localRotation * p).ToArray();
+        var corners = Read(mesh).points.Select(p => part.localRotation * Vector3.Scale(p, RackTabletBody.GlassScale)).ToArray();
         using var data = MeshUtility.AcquireReadOnlyMeshData(mesh);
         var uv = new Unity.Collections.NativeArray<Vector2>(mesh.vertexCount, Unity.Collections.Allocator.Temp);
         data[0].GetUVs(0, uv);

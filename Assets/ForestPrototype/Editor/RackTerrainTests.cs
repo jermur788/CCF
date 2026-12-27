@@ -439,7 +439,14 @@ public sealed class RackTerrainTests
     {
         var grid = Captured(RollingHills);
         var hills = RackTerrain.Read(grid);
-        Walk(Wood(grid, rack), (session, stand) =>
+        var bridge = Wood(grid, rack);
+        var trees = bridge.Data["trees"].Where(t => !(bool)t["inBuffer"] && (bool)t["isLiving"]).ToList();
+        var crop = trees.First(t => (bool)t["cropTree"]);
+        var rivals = trees.Where(t => !(bool)t["cropTree"] && !(bool)t["habitatTree"])
+            .OrderByDescending(t => Vector3.Angle(hills.Up((float)t["xM"], (float)t["zM"]), Vector3.up)).Take(5);
+        bridge.Data["rivalsOf"] = new JObject { [(string)crop["treeId"]] = new JArray(rivals.Select((r, i) =>
+            JObject.FromObject(new { treeId = (string)r["treeId"], rank = i + 1 }))) };
+        Walk(bridge, (session, stand) =>
         {
             Assert.That(session.Rack, Is.EqualTo(rack));
             var relief = Floor();
@@ -449,8 +456,12 @@ public sealed class RackTerrainTests
             Assert.That(p.x, rack == 0 ? Is.InRange(5f, 15f) : Is.InRange(25f, 35f), "the walk starts in its own rack");
             Assert.That(p.y - hills.Height(p.x, p.z), Is.InRange(0f, .15f), "with the feet on the ground");
             Assert.That(relief.Height(p.x, p.z), Is.EqualTo(hills.Height(p.x, p.z)).Within(.35f));
-            // The walk's own ring lines, round the marked trees, lie with the hill.
-            stand.UpdateHud(new RackStandTests.Screen(), true, new RackDisplay());
+            // The five ranked rivals of one nearby Crop Tree follow the hill.
+            Camera.main.transform.position = new Vector3((float)crop["xM"], 2, (float)crop["zM"] - 3);
+            Camera.main.transform.rotation = Quaternion.identity;
+            var display = new RackDisplay();
+            stand.CycleLens(display);
+            stand.UpdateHud(new RackStandTests.Screen(), true, display);
             var lines = Object.FindObjectsByType<MeshFilter>().Select(f => f.sharedMesh).Single(m => m && m.name == "Tutorial base rings");
             Assert.That(lines.vertexCount, Is.GreaterThan(100));
             var (points, ups) = (lines.vertices, lines.normals);

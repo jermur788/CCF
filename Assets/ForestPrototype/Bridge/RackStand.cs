@@ -238,7 +238,7 @@ internal sealed class RackStand
             player.LookToward(OnGround(new Vector3(place.x, 0, place.y)) + Vector3.up * .55f);
         else if (returning) player.LookToward(OnGround(start + alongRack * 4) + Vector3.up * 1.4f);
         else if (nearest != null) player.LookToward(nearest.root.position + Vector3.up * 1.4f);
-        startPosition = start;
+        startPosition = view.transform.position;
         startDirection = view.transform.forward;
         GuideRings(ground);
         opening = first != null && !session.StartMarks.Values.Any(mark => mark != "");
@@ -246,7 +246,7 @@ internal sealed class RackStand
     }
 
     // These are wayfinding hints, never forestry assessments or aim colliders.
-    // Floor rings, drawn as one mesh (see RackRings). RackRingPlan chooses the trees.
+    // Only the local focus and the guided habitat cue share this mesh.
     MeshFilter ringFilter;
     readonly RingMesh rings = new();
     RackGround surface;
@@ -710,8 +710,7 @@ internal sealed class RackStand
         var intent = RackGestures.Intent(current, spray, left, right);
         if (intent != null)
         {
-            session.Propose(tree.id, intent);
-            if (intent != "") strokes++;
+            if (session.Propose(tree.id, intent) && intent != "") strokes++;
         }
         else if (right) Notify("No mark to clear.", Same);
         else if (left && spray != null) Notify("Already marked " + Label(spray) + ".", Same);

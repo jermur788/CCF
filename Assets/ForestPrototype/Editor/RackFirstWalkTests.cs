@@ -600,7 +600,7 @@ public sealed class RackFirstWalkTests
             Assert.That(walk.Frame().PreviewKey, Does.Contain("on"));
             Assert.That(rival.All(r => r.forceRenderingOff), Is.True);
             Assert.That(other.Any(r => r.forceRenderingOff), Is.False);
-            Assert.That(walk.Ringed(RingKind.Pending, rank: 1), Does.Contain(Rival));
+            Assert.That(walk.Ringed(RingKind.Pending, rank: 1), Is.Empty, "Q previews the canopy without a persistent ring");
             Assert.That(bridge.Proposals.Count, Is.EqualTo(sent));
             await walk.Mark(Second, "PendingFell");
             Assert.That(other.All(r => r.forceRenderingOff), Is.True);
@@ -786,6 +786,8 @@ public sealed class RackFirstWalkTests
             Assert.That(now.Guide.How, Does.Contain("Return when ready"));
             Assert.That(walk.Ringed(RingKind.Crop), Is.Empty);
             Assert.That(now.Suggested, Is.EquivalentTo(new[] { "Q", "n2" }));
+            await walk.Mark(Kept, "");
+            Assert.That(bridge.MarkOf(Kept), Is.EqualTo("HabitatTree"));
             now = await walk.Mark("Q", "CropTree");
             Assert.That(now.Step, Is.Not.EqualTo(RackStep.HalfRival));
             Assert.That(now.Suggested, Is.Empty);

@@ -91,7 +91,20 @@ public sealed class RackStandTests
             Stand.UpdateHud(screen, true, display);
             var card = screen.State.Competitors;
             Assert.That(card?.CropId, Is.EqualTo(list), "the open list");
-            Assert.That(Ringed(), Is.EquivalentTo(competitors), "competitors ringed on the floor");
+            Assert.That(Ringed(), Is.Empty, "the distant floor stays quiet even with the list open");
+            // Move to each group in turn. No neighbour of a second group may be ringed.
+            if (Session.CanMark && competitors.Length > 0)
+            {
+                if (display.Lens(screen.State.Step) == RackLens.Off) Stand.CycleLens(display);
+                foreach (var group in competitors.GroupBy(id => id.Substring(0, 1).ToUpperInvariant()))
+                {
+                    var p = Place(group.Key);
+                    eye.position = new Vector3(p.x, 2, p.y + 4.5f);
+                    eye.rotation = Quaternion.LookRotation(Vector3.back);
+                    Stand.UpdateHud(screen, true, display);
+                    Assert.That(Ringed(), Is.EquivalentTo(group), "only the faced group gets rings");
+                }
+            }
             if (list == null) Assert.That(screen.State.Badges, Is.Empty, "no numbers without a list");
             else
             {
@@ -114,6 +127,7 @@ public sealed class RackStandTests
             {
                 var at = Place(id);
                 var ink = RackStand.VertexColour(RackStand.RingTint(RingKind.Competitor, int.Parse(id.Substring(1)), false), QualitySettings.activeColorSpace);
+                ink.a *= .79f;
                 return points.Where((p, i) => Mathf.Abs(Vector2.Distance(new Vector2(p.x, p.z), at) - Crown) < .01f &&
                     ((Vector4)(colours[i] - ink)).magnitude < .02f).Count() > 40;
             }
