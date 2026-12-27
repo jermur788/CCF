@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromiumLaunchArgs, defaultChromiumExecutable, withFreshServer } from '../shared/chromium-boot.mjs';
 import { snapshotOnScreen } from '../shared/on-screen.mjs';
-import { applyOpeningMutant, beginFromBriefing, checkMarksAndContinue, passMapWelcome, returnToast, throughIntroduction,
+import { applyOpeningMutant, beginFromBriefing, passFirstCard, returnToast, throughIntroduction,
   toastGone } from '../shared/opening-flow.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -78,6 +78,13 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     await idle();
   }
   const free = t => !t.inBuffer && t.isLiving && !t.cropTree && !t.habitatTree && !t.pendingFell;
+  // Suggested trees in the first half of Rack 1, for the Crop Trees the player chooses alone.
+  const own = [];
+  async function ownChoices(count) {
+    const chosen = (await rack()).trees.filter(t => free(t) && t.candidate.crop && t.zM >= 20).slice(0, count).map(t => t.treeId);
+    own.push(...chosen);
+    return chosen;
+  }
   async function launch(index, stage) {
     const kind = 'rack';
     await page.waitForFunction(n => window.messages.length === n, index + 1);
@@ -157,7 +164,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     } });
     if (live) {
       const { leaseId, snapshot, propose } = await launch(0, 'pocket');
-      const targets = { CropTree: 1, HabitatTree: 1, PendingFell: 1 };
+      const targets = { CropTree: 3, HabitatTree: 1, PendingFell: 1 };
       assert.deepEqual(snapshot.objective.completeAt, targets);
       assert.deepEqual(snapshot.objective.targets, targets);
       await fit('pocket');
@@ -165,31 +172,29 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       assert.equal((await api('status')).locked, true);
       assert.equal((await propose('MA-A-0099', 'CropTree')).complete, false);
       assert.equal((await propose('MA-A-0093', 'PendingFell', 'MA-A-0099')).complete, false);
-      assert.deepEqual(await propose('MA-A-0122', 'HabitatTree'), { ...targets, complete: true });
+      assert.equal((await propose('MA-A-0122', 'HabitatTree')).complete, false);
+      const [second, third] = await ownChoices(2);
+      assert.equal((await propose(second, 'CropTree')).complete, false);
+      assert.deepEqual(await propose(third, 'CropTree'), { ...targets, complete: true });
       await api('unlock', { leaseId });
       await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
-      await returnToast(page, '3 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.');
-      await page.locator('#tutorial-map-welcome-start').waitFor();
+      await returnToast(page, '5 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.');
+      // The whole first group came back, so the lesson goes on to finding the marks from above.
+      await step('marks-above');
       await shot('pocket-toast');
       await toastGone(page);
-    } else assert.equal(await page.evaluate(() => window.chrome?.webview), undefined);
-    await passMapWelcome(page, { async onWelcome() {
-      await fit('map welcome');
-      await shot('map-welcome');
-    } });
-    await step('stand-metrics');
+      assert.match(await page.locator('#learn-step').innerText(), /gold rings show Crop Trees.*green rings show Habitat Trees/s);
+      await click('#tutorial-continue');
+    } else {
+      assert.equal(await page.evaluate(() => window.chrome?.webview), undefined);
+      await passFirstCard(page, { async onCard() {
+        await fit('first card');
+        await shot('first-card');
+      } });
+    }
     assert.equal((await api('status')).locked, false);
-    assert.match(await page.locator('#learn-step').innerText(), /Average DBH.*breast height.*Basal Area.*per hectare/s);
-    await shot('metrics');
-    const checked = await checkMarksAndContinue(page, live
-      ? /^Checked the 3 marks that came back from your 3D walk: .*R1-99 \(Crop Tree\).* pinned on the map/
-      : /^No 3D walk came back in this woodland and Rack 1 has no draft marks yet/, { async onChecked() {
-      if (!live) return assert.equal(await page.locator('.mark-check-pin').count(), 0);
-      await page.waitForFunction(() => document.querySelectorAll('.mark-check-pin').length === 3);
-      await shot('marks-checked');
-    } });
-    if (live) for (const mark of ['R1-93 (rival to fell)', 'R1-122 (Habitat Tree)']) assert.ok(checked.includes(mark), mark);
     await step(live ? 'rack1-framework' : 'crop');
+    const firstCrop = live ? 'R1-' + Number((await view()).areas[0].cropTreeIds[0].slice(-4)) : 'R1-99';
     await page.locator('#view25d-host canvas').waitFor();
     await page.locator('.view25d-veil').waitFor({ state: 'hidden', timeout: 45000 });
     await page.evaluate(async () => { window.store = await import('./multi/store.js'); });
@@ -237,7 +242,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       }
       console.log(name, label, kind, 'ring on/off/on, form and transform stable');
     }
-    if (!live) await page.locator('.tutorial-example-marker').waitFor();
+
     await page.waitForFunction(() => diag()?.sitka?.displaySample?.length === 246);
     const initial = await view();
     assert.equal(initial.source.ecologicalYear, 0);
@@ -251,12 +256,14 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       console.log(name, label, shape.form);
     }
     if (!live) {
-      assert.equal(await page.evaluate(() => store.treeLabel(store.state.tutorialHalo.treeId)), 'R1-99');
+      // The card's own button points to the example tree. No ring marks it on the map.
+      assert.equal(await page.locator('#tutorial-find-example').innerText(), 'Find R1-99');
+      assert.equal(await page.evaluate(() => store.state.tutorialHalo), null);
       assert.deepEqual(await page.evaluate(() => diag().management.candidates), { crop: [], habitat: [] });
       assert.doesNotMatch(await text(), /\b(G|Tab)\b|[Hh]alo|[Oo]verlay/);
-      console.log(name, '246 living stems, 123 per rack, R1-99 highlighted without candidate halos');
+      console.log(name, '246 living stems, 123 per rack, a button to find R1-99, no candidate halos');
       await shot('01-crop');
-      await click('#tutorial-example');
+      await click('#tutorial-find-example');
       await page.waitForFunction(() => store.treeLabel(store.selectedId()) === 'R1-99' && !diag().camera.snap.animating);
       const start = await rack();
       const candidates = start.trees.filter(t => free(t) && t.candidate.crop);
@@ -274,8 +281,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       await exerciseMark('R1-99', 'crop', shapes['R1-99']);
       await step('mark');
       await page.locator('.comp-rows [data-rank="1"] input:enabled').waitFor();
-      await page.locator('.tutorial-example p').waitFor();
-      assert.match(await text(), /R1-93 · #1 · coarse branching ● level/);
+
       const first = page.locator('.comp-rows [data-rank="1"]');
       assert.equal(await first.locator('.comp-id').textContent(), 'R1-93');
       assert.equal(await first.locator('[data-stem="coarse"], [data-crown="level"]').count(), 2);
@@ -322,11 +328,23 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       await click('#habitat-button');
       await idle();
       assert.deepEqual(await physical('R1-122'), shapes['R1-122']);
+      // Two more Crop Trees of the player's own choice, each on its own card.
+      for (const card of ['solo-one', 'solo-two']) {
+        await step(card);
+        const [tree] = await ownChoices(1);
+        const label = await page.evaluate(id => store.treeLabel(id), tree);
+        await page.locator('#quick-id').fill(label);
+        await page.locator('#quick-id').press('Enter');
+        await page.waitForFunction(label => store.treeLabel(store.selectedId()) === label && !store.state.busy, label);
+        await click('#crop-button');
+        await idle();
+      }
+      await step('marks-above');
+      await click('#tutorial-continue');
     }
     await step('rack1-framework');
     assert.deepEqual((await view()).areas[0].habitatTreeIds, [await id('R1-122')]);
-    // "Check my marks" zoomed the map onto the three marks; zoom back out, as a player would, to see the reserved half.
-    if (live) await click('#zoom-fit');
+
     await page.locator('.tutorial-reserved-label').waitFor();
     // Track B 20261223: without the desktop app the second half is marked on the map, not on a 3D walk.
     assert.equal(await page.locator('.tutorial-reserved-label').innerText(), live ? 'Saved for your 3D walk' : 'Saved for the second half');
@@ -349,7 +367,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       return shown.length && shown.every(t => store.treeIn(store.state.areaId, t.treeId).zm >= 20);
     });
     // Sub-Job 2B 20261225: a plain count, no target. The finish button is the player's from the start.
-    assert.match(await text(), /In this half: 1 Crop Tree, 1 with a rival to fell\./);
+    assert.match(await text(), /In this half: 3 Crop Trees, 1 with a rival to fell\./);
     assert.ok(await page.locator('#tutorial-half-done').isEnabled());
     await shot('04-half');
     async function markHalf(second, count, propose) {
@@ -364,7 +382,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
           const rival = retained.rivalsOf[crop.treeId].find(r => retained.trees.some(t => t.treeId === r.treeId && free(t)));
           assert.ok(rival);
           const progress = await propose(rival.treeId, 'PendingFell', crop.treeId);
-          assert.equal(progress.complete, true, 'the 3D objective asks for the smallest number, one of each');
+          assert.equal(progress.complete, false, 'the second half has no number to reach: the player says when it is done');
         } else {
           await page.locator('#quick-id').fill('R1-' + Number(crop.treeId.slice(-4)));
           await page.locator('#quick-id').press('Enter');
@@ -400,21 +418,21 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     }
     await shot('05-practice');
     const before = await view();
-    assert.equal(before.areas[0].cropTreeIds.length, 4);
+    assert.equal(before.areas[0].cropTreeIds.length, 6);
     assert.equal(before.pending.length, 4);
     if (live) {
       await click('#walk-rack');
       const { leaseId, snapshot, propose } = await launch(1, 'replicate');
       const targets = { CropTree: 1, PendingFell: 1 };
-      assert.deepEqual(snapshot.objective.completeAt, targets);
+      assert.equal(snapshot.objective.completeAt, undefined);
       assert.deepEqual(snapshot.objective.targets, targets);
-      assert.equal(snapshot.trees.filter(t => t.cropTree && t.zM >= 20).length, 4);
+      assert.equal(snapshot.trees.filter(t => t.cropTree && t.zM >= 20).length, 6);
       assert.equal(snapshot.trees.filter(t => t.pendingFell).length, 4);
       assert.equal(snapshot.trees.filter(t => t.habitatTree).length, 1);
       await markHalf(true, 4, propose);
       await api('unlock', { leaseId });
     } else {
-      assert.match(await text(), /second half of Rack 1 in 2.5D/);
+      assert.match(await text(), /Review the second half of Rack 1 on the Woodland Map\./);
       await markHalf(true, 4);
       await click('#tutorial-half-done'); // the toast sums up the half when the player ends it
     }
@@ -422,18 +440,19 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       : '8 draft marks added in 2.5D to Rack 1. Nothing was approved or felled.');
     await shot('toast');
     await toastGone(page);
-    // Back from 3D with marks in the second half, the page goes straight on (S1 reshuffle, 2026-12-25).
-    // The overhead scan is a read card of its own between marking and the draft review.
-    await step('overhead-scan');
-    await click('#tutorial-continue');
-    await step('draft-review');
+    // Back from 3D the player still says when the half is done (four stages, 2026-12-27). Then the two racks are compared.
+    if (live) {
+      await step('walk-mark');
+      assert.match(await text(), /Are you happy with the second half\?/);
+      await click('#tutorial-half-done');
+    }
+    await step('rack-overview');
     const synced = await page.evaluate(() => window.store.state.view);
     assert.equal(synced.approved, null);
     assert.deepEqual(synced.source, before.source);
     assert.deepEqual(synced.pending, (await view()).pending);
     assert.equal(synced.pending.filter(o => o.reason.includes('marked in 3D')).length, live ? 5 : 0);
     assert.equal((await api('status')).locked, false);
-    assert.ok(await page.locator('#tutorial-continue').isDisabled());
     await click('#workplan-open');
     await page.locator('#pane-plan').waitFor();
     const reviewed = await view();
@@ -445,7 +464,9 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     assert.deepEqual((await page.locator('#walk-marks li').allTextContents()).sort(),
       (await page.evaluate(rows => rows.map(([id, kind]) => store.treeLabel(id) + ' · ' + kind), added)).sort());
     const ranked = (await rack()).rivalsOf;
-    for (const crop of reviewed.areas[0].cropTreeIds) {
+    // Every Crop Tree marked with a rival still has it. The two chosen alone on their own cards were given none.
+    assert.equal(own.length, 2);
+    for (const crop of reviewed.areas[0].cropTreeIds.filter(id => !own.includes(id))) {
       assert.ok(ranked[crop].some(r => reviewed.pending.some(o => o.treeId === r.treeId)), crop + ' has a rival');
     }
     await fit('draft');
@@ -496,15 +517,28 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     await page.locator('#execute:enabled').waitFor();
     assert.ok((await view()).approved);
     if (live) {
+      // No walk belongs to this card, so the page offers an ordinary one without marking, and opens nothing by itself.
       await click('#walk-rack');
-      await page.locator('#walk-result').filter({ hasText: 'approved Work Plan' }).waitFor();
+      await page.locator('#walk-title').filter({ hasText: 'Your Work Plan is approved' }).waitFor();
+      assert.match(await page.locator('#walk-status').innerText(), /you cannot add marks until you cancel the approved Work Plan/);
       assert.equal(registrations.length, 2);
       assert.equal(await page.evaluate(() => window.messages.length), 2);
-      await click('#walk-dismiss');
+      await click('#walk-back');
+      await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
     }
     await click('#execute');
-    await step('rack2-walk'); // Rack 2 on foot after the cut: offered, never required
-    await click('#tutorial-continue');
+    await step('rack2-walk'); // Rack 2 after the cut: a visit for looking only, or the same look on the map without the desktop app
+    if (live) {
+      assert.equal(await page.locator('#tutorial-continue').isVisible(), false, 'the visit, not a Continue button, finishes this card');
+      await click('#walk-rack');
+      await page.waitForFunction(() => window.messages.length === 3);
+      const message = await page.evaluate(() => window.messages.at(-1));
+      assert.deepEqual([message.rackIndex, message.observeOnly, 'tutorialStage' in message], [1, true, false]);
+      assert.deepEqual([registrations[2].mode, registrations[2].objective.id], ['observe', 's1-after-thinning']);
+      const { leaseId } = await api('lock', {});
+      await api('unlock', { leaseId });
+      await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
+    } else await click('#tutorial-continue');
     await step('advance1');
     const executed = await view();
     assert.equal(executed.source.workRevision, 1);
@@ -516,31 +550,33 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     await click('#advance-more');
     await click('#skip-review');
     await click('#skip-confirm');
-    // The first review is the Review Snapshot only. History stays there for a player who opens it, with no tutorial tip.
-    await step('growthResponse');
+    // Year 4 closes the stage. The Review Snapshot opens by itself. History stays there for a player who opens it, with no
+    // tutorial tip.
+    const complete = page.locator('[data-tutorial-state="complete"]');
+    await complete.waitFor();
     assert.equal((await view()).source.ecologicalYear, 4);
     assert.ok(await snapshotOnScreen(page), 'the Review Snapshot is on screen');
-    assert.doesNotMatch(await text(), /History|Then vs/);
+    assert.match(await complete.innerText(), /Return to your Crop Trees and see how their crowns responded\./);
+    assert.doesNotMatch(await complete.innerText(), /History|Then vs/);
     await shot('year-4');
     await click('#history-open');
     await page.locator('#history-then-now').waitFor();
     assert.ok(await page.locator('#history-tutorial-tip').isHidden());
-    assert.match(await page.locator('#history-then-now').textContent(), /R1-99/);
+    // The comparison follows the first Crop Tree of the stage. A walk brings three back at once: then it is the first the woodland lists.
+    assert.match(await page.locator('#history-then-now').textContent(), new RegExp('Crop Tree ' + firstCrop + ' '));
     const years = await page.locator('#history-then-now tbody tr:first-child td').allTextContents();
     assert.deepEqual(years, ['0', '4']);
     await page.locator('#history-then-now').scrollIntoViewIfNeeded();
     await fit('history');
     await shot('history');
     await click('#history-close');
-    await step('growthResponse');
-    await click('#tutorial-continue');
-    await page.locator('[data-tutorial-state="complete"]').waitFor();
+    await complete.waitFor();
     await fit('complete');
     await shot('complete');
     await page.getByRole('button', { name: 'Start Stage 2', exact: true }).click();
-    await step('review');
+    await step('follow-up');
     assert.equal((await view()).source.ecologicalYear, 4);
-    assert.equal(registrations.length, live ? 2 : 0);
+    assert.equal(registrations.length, live ? 3 : 0);
     assert.equal(await page.evaluate(() => {
       const canvas = document.querySelector('#view25d-host canvas');
       const gl = canvas.getContext('webgl2');
@@ -552,23 +588,22 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       await click('#start-restart');
       await click('#app-confirm-do');
       await beginFromBriefing(page); // Restart shows the briefing again
-      await page.waitForFunction(() => window.messages.length === 3);
+      await page.waitForFunction(() => window.messages.length === 4);
       const pending = await api('walk');
       assert.equal(pending.state, 'opening');
       assert.equal(pending.mode, 'mark');
       await api('walk/cancel', { walkId: pending.walkId });
       await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
-      await passMapWelcome(page); // Restart arms the one-time Woodland Map welcome again
-      await step('stand-metrics');
+      await step('look-around'); // a cancelled opening leaves its card to do
       assert.equal((await api('status')).locked, false);
-      assert.equal(await page.evaluate(() => window.messages.length), 3);
+      assert.equal(await page.evaluate(() => window.messages.length), 4);
       assert.equal((await view()).source.ecologicalYear, 0);
       await page.route('**/api/unity-bridge/status', route =>
         route.fulfill({ json: { contract: 1, liveMarking: true } }), { times: 1 });
       await click('#walk-rack');
-      await page.locator('#walk-result').filter({ hasText: 'Live marking is unavailable' }).waitFor();
-      assert.equal(registrations.length, 3);
-      assert.equal(await page.evaluate(() => window.messages.length), 3);
+      await page.locator('#walk-result').filter({ hasText: 'This walk is unavailable. Try again or use the Woodland Map.' }).waitFor();
+      assert.equal(registrations.length, 4);
+      assert.equal(await page.evaluate(() => window.messages.length), 4);
       console.log(name, 'legacy bridge refused without opening a new walk');
       console.log(name, 'cancelled opening returned to the 2.5D view without relaunching');
     }

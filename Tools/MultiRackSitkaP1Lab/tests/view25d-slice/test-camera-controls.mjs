@@ -180,7 +180,8 @@ let modal = null;
 const body = { nodeType: 1, localName: 'body', parentElement: null, getAttribute: () => null };
 globalThis.window = { ...eventTarget(), devicePixelRatio: 1 };
 globalThis.document = { ...eventTarget(), body, documentElement: { nodeType: 1, localName: 'html' }, activeElement: body,
-  createElement: element, getElementById: () => null, querySelector: (sel) => (sel === P.MODAL_LAYER_SELECTOR ? modal : null) };
+  createElement: element, getElementById: () => null, querySelector: (sel) => (sel === P.MODAL_LAYER_SELECTOR ? modal : null),
+  elementFromPoint: () => modal || canvas };
 globalThis.getComputedStyle = (x) => x.style || {};
 const rafQueue = [];
 globalThis.requestAnimationFrame = (fn) => { rafQueue.push(fn); return rafQueue.length; };

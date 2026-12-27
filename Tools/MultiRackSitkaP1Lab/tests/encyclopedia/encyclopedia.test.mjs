@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CATEGORIES, DEPTHS, ENCYCLOPEDIA_TEXT, TOPICS } from '../../src/Ui/multi/encyclopedia/topics.js';
 import { EXPLANATION_TOPICS, GUIDED_UNLOCKS, SPECIES_TOPICS, TUTORIAL_TOPICS } from '../../src/Ui/multi/encyclopedia/links.js';
-import { allTopicIds, guidedTopicIds, introducedBy, relatedTopicIds, searchTopics, topicById, topicForExplanation, topicForSpecies, topicForTutorialStep, visibleTopicIds } from '../../src/Ui/multi/encyclopedia/discovery.js';
+import { allTopicIds, guidedTopicIds, introducedBy, relatedTopicIds, searchTopics, setTopicScope, topicById, topicForExplanation, topicForSpecies, topicForTutorialStep, visibleTopicIds } from '../../src/Ui/multi/encyclopedia/discovery.js';
 import { initEncyclopedia, isEncyclopediaOpen, openEncyclopedia } from '../../src/Ui/multi/encyclopedia/panel.js';
-import { LESSON as CHAPTER1 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
-import { LESSON as CHAPTER2 } from '../../src/Ui/multi/tutorial/lessons/02-next-generation.js';
+import { LESSON as CHAPTER1, STAGE_2 as STAGE2 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
+import { LESSON as CHAPTER2, STAGE_4 as STAGE4 } from '../../src/Ui/multi/tutorial/lessons/02-next-generation.js';
 import { LESSON as CONTROLS } from '../../src/Ui/multi/tutorial/lessons/controls.js';
+import { LESSONS, lessonById, scenarioOneLessonIds } from '../../src/Ui/multi/tutorial/curriculum.js';
 
 let checks = 0;
 function ok(name) { checks += 1; console.log('PASS ' + name); }
@@ -113,34 +114,38 @@ for (const [key, topicId] of Object.entries(EXPLANATION_TOPICS)) {
   assert.equal(topicForExplanation(key), topicId);
 }
 ok('every pinned explanation (' + explanationKeys.length + ') maps to an existing topic');
-// Every step of Stage 1, Stage 3 (Chapter 2) and the controls lesson must deep-link to an encyclopedia topic.
+// Every "Why does this matter?" of Scenario 1 must deep-link to an encyclopedia topic: section 10 at the end checks that.
+assert.equal(topicForTutorialStep('01-reading-releasing', 'crop'), 'crop-trees');
+assert.equal(topicForTutorialStep('01-reading-releasing', 'mark'), 'crown-thinning');
+assert.equal(topicForTutorialStep('01-reading-releasing', 'habitat'), 'habitat-trees');
 assert.equal(topicForTutorialStep('01-reading-releasing', 'rack1-framework'), 'crop-trees', 'Finish Rack 1 links to Crop trees');
 assert.equal(topicForTutorialStep('01-reading-releasing', 'rack2-thinning'), 'crown-thinning', 'Carry Across to Rack 2 links to Crown thinning');
 assert.equal(topicForTutorialStep('01-reading-releasing', 'thinning-execute'), 'work-plans', 'Review, Approve & Execute links to Work plans');
-assert.equal(topicForTutorialStep('01-reading-releasing', 'stand-metrics'), 'basal-area');
-assert.equal(topicForTutorialStep('01-reading-releasing', 'draft-review'), 'work-plans');
-assert.equal(topicForTutorialStep('01-reading-releasing', 'historyOpen'), 'average-dbh');
-assert.equal(CHAPTER2.steps.find(s => s.id === 'compare1').whyTopic, 'average-dbh');
-for (const lesson of [CHAPTER1, CHAPTER2, CONTROLS]) {
-  for (const step of lesson.steps) {
-    const topicId = topicForTutorialStep(lesson.lessonId, step.id) || step.whyTopic;
-    assert.ok(topicId && topicById(topicId), lesson.lessonId + '/' + step.id + ' has a "Why does this matter?" topic');
-    assert.ok(typeof step.why === 'string' && step.why.trim(), lesson.lessonId + '/' + step.id + ' has a reason to quote');
-  }
-}
-// Sub-Job 2B (2026-12-25) removed Stage 1's History card. encyclopedia/links.js was outside that job's files, so its one
-// unused mapping stays until that file is next edited. It is the only exception, and it must stay unused.
-const RETIRED_STEP_KEYS = ['01-reading-releasing/historyOpen'];
-for (const key of RETIRED_STEP_KEYS) {
-  assert.ok(Object.hasOwn(TUTORIAL_TOPICS, key), key + ' is gone from links.js: remove it from this exception list too');
-  assert.ok(!CHAPTER1.steps.some((s) => key.endsWith('/' + s.id)), key + ' has a step again: remove it from this exception list');
-}
-for (const key of Object.keys(TUTORIAL_TOPICS).filter((k) => !RETIRED_STEP_KEYS.includes(k))) {
-  const [lessonId, stepId] = key.split('/');
-  const lesson = [CHAPTER1, CHAPTER2, CONTROLS].find((l) => l.lessonId === lessonId);
-  assert.ok(lesson && lesson.steps.some((s) => s.id === stepId), key + ' names a real tutorial step');
-}
-ok('every tutorial step of Chapter 1, Chapter 2 and the controls lesson deep-links to a topic, and no mapping but the one retired History card names a missing step');
+// The cards are read from the live course, every playable stage of Scenario 1, by the runner's own rule: a step with a `why` shows
+// "Why does this matter?", and its page is the links.js mapping or the step's own whyTopic. No list of stages is kept here.
+const runnerSource = readFileSync(new URL('../../src/Ui/multi/tutorial/runner.js', import.meta.url), 'utf8');
+assert.match(runnerSource, /\n {4}if \(step\.why\) \{\n {6}const why = el\('details', \{ class: 'tutorial-why'/, 'the runner shows a reason on every step that has one');
+assert.match(runnerSource, /const topicId = topicForTutorialStep\(lesson\.lessonId, step\.id\) \|\| step\.whyTopic;/, 'the runner finds the page this way');
+assert.doesNotMatch(runnerSource, /\bwhy:/, 'and never swaps the reason of a card');
+const reasonSteps = scenarioOneLessonIds().map(lessonById).flatMap((lesson) => lesson.steps.filter((step) => step.why).map((step) =>
+  ({ lesson, step, key: lesson.lessonId + '/' + step.id, topicId: topicForTutorialStep(lesson.lessonId, step.id) || step.whyTopic || null })));
+// S1 card decisions (2026-12-27, s1-2d-playtest-fixes2/IMPLEMENTATION-AND-VERIFICATION.md): only the cards with a forestry
+// explanation keep one. This is the approved table, so another stage or another reason fails until it is agreed too.
+assert.deepEqual(reasonSteps.map((r) => r.key), [
+  ...['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'rack1-framework', 'rack2-thinning', 'thinning-execute'].map((id) => '01-reading-releasing/' + id),
+  ...['follow-up', 'review', 'execute'].map((id) => 's1-02-second-thinning/' + id),
+  ...['gap', 'inspect-gap', 'choose-planting', 'inspect-young-trees'].map((id) => '02-bringing-on-next-generation/' + id),
+  ...['structure', 'independent'].map((id) => 's1-04-expanding-light/' + id)]);
+// The controls lesson teaches no forestry and has none.
+assert.deepEqual(CONTROLS.steps.filter((s) => s.why), []);
+for (const { step, key } of reasonSteps) assert.ok(typeof step.why === 'string' && step.why.trim(), key + ' has a reason to quote');
+// A page must exist, and Scenario 1 must be able to show it: its scope hides some pages, and a card gets no link to a hidden one.
+for (const [key, topicId] of Object.entries(TUTORIAL_TOPICS)) assert.ok(topicById(topicId), key + ' names a real topic');
+setTopicScope('demo1');
+assert.equal(topicById('harvesting-lens'), null, 'the Scenario 1 scope is on');
+for (const { key, topicId } of reasonSteps) if (topicId) assert.ok(topicById(topicId), key + ' names a page that Scenario 1 can open');
+setTopicScope(null);
+ok('all four Scenario 1 stages explain exactly the agreed cards, every reason has text, and every page they name can be opened there');
 assert.equal(topicForSpecies('sitka-spruce'), 'sitka-spruce');
 assert.equal(topicForSpecies('sessile-oak'), 'sessile-oak');
 assert.equal(topicForSpecies('beech'), 'european-beech');
@@ -188,79 +193,77 @@ assert.ok(atHabitat.includes('stand-stability'), 'the earlier competitors unlock
 const ch1Done = guidedTopicIds({ lessonId: CH1, activeStepId: null, completedStepIds: ch1Steps, completed: true });
 assert.ok(ch1Done.includes('stand-stability') && !ch1Done.includes('regeneration-lens'));
 ok('Chapter 1 opens Habitat Trees at its habitat step and Stand Stability & Wind at its competitors step; Chapter 2 topics stay closed');
-const start2 = guidedTopicIds(atStep(CH2, ch2Steps, 'regen-lens'));
+assert.equal(ch2Steps[0], 'gap');
+const start2 = guidedTopicIds(atStep(CH2, ch2Steps, 'gap'));
 for (const id of ['regeneration-lens', 'sessile-oak', 'european-beech', 'planting-shelters', 'habitat-trees']) assert.ok(start2.includes(id), 'Chapter 2 opens ' + id);
 for (const id of ch1Done) assert.ok(start2.includes(id), 'Chapter 2 keeps Chapter 1 topic ' + id);
 assert.ok(!start2.includes('harvesting-lens') && !start2.includes('habitat-lens'), 'Harvesting and Habitat lenses stay outside Scenario 1');
 ok('Chapter 2 adds Regeneration lens, Sessile oak, European beech, Planting & Shelters and Habitat Trees on top of Chapter 1');
-for (const lesson of [CHAPTER1, CHAPTER2]) {
-  for (const step of lesson.steps) {
-    const open = guidedTopicIds(atStep(lesson.lessonId, lesson.steps.map((s) => s.id), step.id));
-    assert.ok(open.includes(topicForTutorialStep(lesson.lessonId, step.id) || step.whyTopic), lesson.lessonId + '/' + step.id + ' deep-links only to an opened topic');
-  }
+for (const { lesson, step, key, topicId } of reasonSteps) {
+  if (!topicId) continue; // a reason with no link at all fails in section 10
+  // As the panel does it: a stage with no unlock rules opens every page.
+  const open = visibleTopicIds(guidedTopicIds(atStep(lesson.lessonId, lesson.steps.map((s) => s.id), step.id)));
+  assert.ok(open.includes(topicId), key + ' deep-links only to an opened topic');
 }
 ok('every "Why does this matter?" link points at a topic already open at that step');
 
-// Two navigation cards and six opening beats followed by the combined Work Plan and Year 4 review.
+// The four-stage course (2026-12-27, UNIFIED-SCRIPT-AND-PICK.md): worked examples, two choices of the player's own, each half of
+// Rack 1, then Rack 2, the cut, a look at the openings and Year 4. The year comparison is Stage 2's 'review' card.
 const ch1Order = CHAPTER1.steps.map(s => s.id);
-// Playtest R3 (2026-12-23): 'overhead-scan' (the Overhead look along Rack 1 after the second 3D walk) before draft-review.
-// Sub-Job 2B (2026-12-25): 'look-around' and 'overhead-view' come first, Rack 2's Habitat Tree is its own card before Extend
-// Treatment, and Stage 1 has no History card.
-// S1 reshuffle (2026-12-25): the stand figures and Check my marks are two cards, and Rack 2 is walked after the cut.
-assert.deepEqual(ch1Order, ['look-around', 'overhead-view', 'stand-metrics', 'check-marks', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
-  'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk',
-  'advance1', 'growthResponse']);
+assert.deepEqual(ch1Order, ['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above', 'rack1-framework',
+  'walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk', 'advance1']);
 const stepOf = id => CHAPTER1.steps.find(s => s.id === id);
 const cropStep = stepOf('crop');
 assert.doesNotMatch(JSON.stringify(cropStep), /\b(G|Tab)\b|[Hh]alo|[Oo]verlay/);
-// Track B 2026-12-23 (owner): no raw tree IDs in these prompts, and no eye-level cue on a 2D card.
-assert.match(cropStep.note, /highlighted tree.*Tree tab.*Retain as Crop Tree/);
-assert.match(stepOf('habitat').note, /Show Habitat Candidates.*dashed green ring/);
-assert.match(stepOf('rack1-framework').how, /Show Crop Candidates/);
-assert.match(stepOf('rack1-framework').note, /Open Overlays and turn on Show Crop Candidates/);
-assert.match(stepOf('rack2-habitat').note, /Press E.*Overlays.*Show Habitat Candidates.*dashed green rings/);
-assert.match(stepOf('rack2-habitat').how, /forked stem or coarse branches.*different tree.*more than one/);
+// The unified script names R1-99 and R1-122 as worked examples again. Each card still lets the player choose another tree.
+assert.match(cropStep.how, /Select R1-99 and press C to keep it as a Crop Tree\. You can also choose another promising tree/);
+assert.match(stepOf('habitat').how, /Select R1-122 or another suitable tree and press H\..*dashed green ring suggests a tree.*unbroken double ring shows your choice/);
+assert.match(stepOf('rack1-framework').how, /^Open Overlays and choose Show Crop Candidates\./);
+assert.match(stepOf('rack2-habitat').prompt, /one or more Habitat Trees in Rack 2/);
+assert.match(stepOf('rack2-habitat').how, /Select Rack 2.*Overlays, choose Show Habitat Candidates.*use H to keep it/);
 assert.doesNotMatch(JSON.stringify([stepOf('rack2-habitat'), stepOf('rack2-walk')]), /R2-13/);
 for (const id of ['rack2-habitat', 'rack2-thinning']) {
-  assert.doesNotMatch([stepOf(id).note, stepOf(id).how].join(' '), /close[ -]up|from the side|side view/i, id);
+  assert.doesNotMatch([stepOf(id).prompt, stepOf(id).how].join(' '), /close[ -]up|from the side|side view/i, id);
 }
-ok('six focused beats lead into the same combined thinning and review');
-assert.ok(!/10.12 m|10 to 12 m|largest fifth/.test(CHAPTER1.intro + ' ' + CHAPTER1.steps.map((s) => [s.note, s.how, s.why].join(' ')).join(' ')),
-  'no 10–12 m spacing or "largest fifth" wording survives in Stage 1');
-assert.ok(/5 to 7 metres apart/.test(CHAPTER1.intro) && /5 to 7 metres/.test(stepOf('rack1-framework').note), 'Stage 1 suggests a roughly 5 to 7 m Crop Tree framework');
+ok('the worked examples and two free choices lead into the same combined thinning and review');
+const copyOf = (s) => [s.prompt, s.note, s.how, s.why, s.overhead?.prompt, s.overhead?.how, s.afterWalk?.prompt, s.afterWalk?.how].filter(Boolean).join(' ');
+const chapter1Copy = [CHAPTER1.blurb, ...CHAPTER1.steps.map(copyOf)].join(' ');
+// 10–12 m is only ever the guide for maturity, never a spacing to aim for now.
+assert.ok(!/10.12 m|10 to 12 m|largest fifth/.test(chapter1Copy.replaceAll('At maturity the guide is about 10–12 m.', '')),
+  'no 10–12 m spacing for this thinning and no "largest fifth" wording in Stage 1');
+for (const id of ['solo-one', 'rack1-framework']) {
+  assert.match(stepOf(id).why, /^Aim for roughly 5–7 m between Crop Trees at first thinning\. At maturity the guide is about 10–12 m\./, id);
+}
 const markingStep = stepOf('mark');
-assert.match(markingStep.note, /Tick #1.*Add 1 to Fell plan/);
+assert.match(markingStep.how, /Tick one rival in the Tree panel, or two if needed\. Choose Add to Fell Plan\./);
 assert.equal(markingStep.iconKey, 'release');
 assert.equal(stepOf('habitat').iconKey, 'habitat');
-assert.ok(stepOf('rack1-framework').fastRhythm, 'Finish Rack 1 shows the fast marking rhythm');
-assert.deepEqual(CHAPTER1.steps.filter((s) => s.fastRhythm).map((s) => s.id), ['rack1-framework'],
-  'Stage 1 shows the fast rhythm block only once, on Finish Rack 1');
+// The marking rhythm is plain text now: the two halves of Rack 1 on the map, and no card before them.
+const rhythm = /Tab visits suggestions.*C keeps a tree\. Use 1–5 to tick rivals and Spacebar to add just those ticks/;
+assert.deepEqual(CHAPTER1.steps.filter((s) => rhythm.test(copyOf(s))).map((s) => s.id), ['rack1-framework', 'walk-mark'],
+  'Stage 1 shows the fast rhythm only on the two halves of Rack 1');
+assert.deepEqual(CHAPTER1.steps.filter((s) => /Spacebar|1–5/.test(copyOf(s))).map((s) => s.id), ['rack1-framework', 'walk-mark']);
 assert.ok(ch1Order.indexOf('rack1-framework') > ch1Order.indexOf('mark') && ch1Order.indexOf('rack1-framework') > ch1Order.indexOf('habitat'),
   'the fast rhythm step comes after the hand release and the Habitat Tree');
-assert.equal(markingStep.howTopic, 'crown-thinning');
-assert.equal(topicForTutorialStep(CH1, 'mark'), markingStep.howTopic, 'the how link and the reason link agree');
-const chapter1Copy = CHAPTER1.steps.map((s) => [s.prompt, s.note, s.how, s.why].join(' ')).join(' ');
 assert.ok(!/CI share/.test(chapter1Copy), 'no "CI share" survives anywhere in the chapter copy');
 assert.ok(!/select 4 Crop Trees/i.test(chapter1Copy), 'the "select 4 Crop Trees" instruction is gone');
-assert.ok(!/at least 15%|15–25%|15\.0%/.test(chapter1Copy), 'no 15% thinning floor anywhere in the Stage 1 copy');
+assert.ok(!/\d\s*(%|per ?cent)/i.test(chapter1Copy), 'no thinning percentage to hit anywhere in the Stage 1 copy');
 const execStep = stepOf('thinning-execute');
-assert.ok(/15–20%/.test(execStep.note) && /7–12%/.test(execStep.note),
-  'the combined thinning step frames 15–20% as a standard guide and 7–12% as a lighter pass');
-assert.ok(/Approve is your confirmation: Execute carries out the approved plan straight away/.test(execStep.note),
+assert.match(execStep.how, /Check the effect on the stand and remove unwanted orders\. Choose Approve to lock the plan, then Execute to carry it out\./,
   'the combined thinning step matches direct Execute (no second modal)');
 assert.equal(execStep.baselineFrom, 'crop', 'the thinning step counts every execution since the first Crop Tree step');
 assert.equal(execStep.check.all.some((part) => part.id === 'thinningReductionReached'), false,
   'the thinning step no longer checks a minimum reduction');
 assert.equal(execStep.progress.params.guardrail, 20, 'the thinning step carries the 20% guardrail for its caution');
-const growth = stepOf('growthResponse');
-assert.ok(/Review Snapshot/.test(growth.note) && /in Results on the right/.test(growth.note), 'the post-advance read points at the Review Snapshot in Results');
-assert.ok(!/History|Then vs/.test([growth.prompt, growth.note, growth.how, growth.why].join(' ')), 'and not at History, which waits for Stage 3');
-for (const step of CHAPTER1.steps) {
-  if (!step.howTopic) continue;
-  const open = guidedTopicIds(atStep(CH1, ch1Steps, step.id));
-  assert.ok(open.includes(step.howTopic), 'Chapter 1/' + step.id + ' how link points at an opened topic');
-}
-ok('Stage 1 copy: first example, delayed overlays, contextual keys, fast rhythm once, 20% guardrail (no floor), direct Execute and the Review Snapshot pointer');
+// Stage 1 ends when the woodland reaches Year 4. The Crop Tree is compared in Stage 2, and History waits for Stage 4.
+assert.equal(ch1Order.at(-1), 'advance1');
+assert.match(CHAPTER1.completion.note, /Return to your Crop Trees and see how their crowns responded/);
+assert.ok(!/History|Then vs|Review Snapshot/.test(chapter1Copy), 'Stage 1 sends nobody to History or to a comparison');
+assert.match(STAGE2.steps.find((s) => s.id === 'review').prompt, /Compare a Crop Tree in Then vs\. Now/);
+assert.match(STAGE4.steps[0].how, /^Open History\./);
+// One link per card, in "Why does this matter?". The instructions carry none.
+assert.deepEqual(LESSONS.flatMap((l) => l.steps).filter((s) => s.howTopic).map((s) => s.id), []);
+ok('Stage 1 copy: worked examples, delayed overlays, contextual keys, fast rhythm on the two halves, 20% guardrail (no floor), direct Execute and Year 4 as the end');
 
 assert.equal(guidedTopicIds(null), null, 'no lesson: every topic');
 assert.equal(guidedTopicIds({ lessonId: CONTROLS.lessonId, activeStepId: CONTROLS.steps[0].id, completedStepIds: [], completed: false }), null, 'controls lesson: every topic');
@@ -270,8 +273,8 @@ for (const lessonId of Object.keys(GUIDED_UNLOCKS)) {
   const chapter = GUIDED_UNLOCKS[lessonId];
   for (const id of [...chapter.atStart, ...Object.values(chapter.atStep).flat()]) assert.ok(topicById(id), lessonId + ' unlock ' + id + ' resolves');
   for (const stepId of Object.keys(chapter.atStep)) {
-    const lesson = [CHAPTER1, CHAPTER2].find((l) => l.lessonId === lessonId);
-    assert.ok(lesson.steps.some((s) => s.id === stepId), lessonId + ' unlock step ' + stepId + ' exists');
+    const lesson = lessonById(lessonId);
+    assert.ok(lesson && lesson.steps.some((s) => s.id === stepId), lessonId + ' unlock step ' + stepId + ' exists');
   }
 }
 assert.equal(introducedBy('habitat-trees'), 'Chapter 1');
@@ -353,5 +356,15 @@ assert.ok(/15–20 % of the basal area/.test(topicText('basal-area')) && !/15–
 assert.ok(!/\blanes?\b/i.test(TOPICS.map((t) => DEPTHS.flatMap((d) => t.levels[d.id].map(blockText)).join(' ')).join(' ')),
   'no player-facing "lane" in any topic (extraction corridors are racks)');
 ok('Crop Tree copy: 5–7 m framework, plain candidate rule with patch fallback, two rivals for 15–20 %, one as a lighter cut, racks only');
+
+// ---- 10. every reason has its page, and links.js names only real steps ---------------------------------------------------
+// Last in the file on purpose: both fail while encyclopedia/links.js still describes the five-stage course, and nothing above
+// should stay unchecked because of it. See Docs/Handoffs/MultiRack-Simulation-20261227/test-suite-tidy/BUILD-HANDOFF.md.
+// Both sides come from the live course: every reason in Scenario 1, and every step of every lesson in the registry.
+const allLessonSteps = LESSONS.flatMap((l) => l.steps.map((s) => l.lessonId + '/' + s.id));
+const linkFaults = { 'a "Why does this matter?" with no encyclopedia page': reasonSteps.filter((r) => !r.topicId).map((r) => r.key),
+  'a mapping for a step that no longer exists': Object.keys(TUTORIAL_TOPICS).filter((key) => !allLessonSteps.includes(key)) };
+assert.deepEqual(linkFaults, { 'a "Why does this matter?" with no encyclopedia page': [], 'a mapping for a step that no longer exists': [] });
+ok('every "Why does this matter?" of Scenario 1 (' + reasonSteps.length + ') deep-links to a topic, and no mapping names a missing step');
 
 console.log('ENCYCLOPEDIA-TEST-SUMMARY checks=' + checks + ' failed=0');

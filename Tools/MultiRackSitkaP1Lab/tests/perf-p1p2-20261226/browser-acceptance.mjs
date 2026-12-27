@@ -355,7 +355,9 @@ await withFreshServer(async ({ baseUrl }) => {
     // The card must already be the new tree's when the click returns: focus lands on its heading at that moment.
     const card = await evalJs(send, `(() => { const b = document.querySelectorAll('#pane-trees tbody [data-select]')[1]; b.click();
       return [b.getAttribute('data-select'), document.getElementById('insp-id').textContent, document.activeElement.id]; })()`);
-    assert.deepEqual([card[1].replace(/.*Tree /, ''), card[2]], [String(Number(card[0].split('-').pop())), 'inspector-heading'], 'card drawn at once: ' + card);
+    // The heading names the tree with its rack, e.g. R1-2 for MA-A-0002.
+    const [, rack, number] = card[0].match(/^MA-([A-Z])-(\d+)$/);
+    assert.deepEqual([card[1], card[2]], ['R' + (rack.charCodeAt(0) - 64) + '-' + Number(number), 'inspector-heading'], 'card drawn at once: ' + card);
     await waitIdle(send);
     await sleep(150);
     assert.deepEqual(await evalJs(send, `[document.activeElement.id, document.getElementById('side').getAttribute('data-pane')]`), ['inspector-heading', 'tree']);

@@ -6,6 +6,7 @@
 // - placed instances reproduce the authoritative crown radius, tree height and crown base exactly;
 // - Scots pine, Downy birch, Common alder and an unknown species (default silhouette) build without errors;
 // - building and disposing a scene twice is deterministic (identical instance matrices).
+import '../shared/fallback-tree-forms.mjs';
 import assert from 'node:assert/strict';
 import { Box3, Matrix4, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import {

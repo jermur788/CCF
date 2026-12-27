@@ -14,6 +14,7 @@
 // - LOD0-only contract (inspect-cleanup-closeup-trees, 2026-12-11): every living asset tree draws its one LOD0 model at
 //   every zoom, off screen and in a 400-tree stand (no projected-size LOD policy, no LOD0 budget, no LOD API);
 // - disposal: scene-local instance data disposed per build, shared asset geometry disposed exactly once.
+import '../shared/fallback-tree-forms.mjs';
 import { generatedSource } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

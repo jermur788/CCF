@@ -12,6 +12,7 @@
 // - pick proxies still cover every pine tree; pine deadwood stays procedural; rebuild is deterministic and the shared
 //   pine GPU resources are released exactly once.
 // In Node there is no Image decoder, so assets are geometry-only (untextured) and ready synchronously.
+import '../shared/fallback-tree-forms.mjs';
 import { failPack } from '../shared/woodland-packs.mjs';
 import assert from 'node:assert/strict';
 import { assertTreeTransform } from '../view25d-assets/assert-tree-transform.mjs';
