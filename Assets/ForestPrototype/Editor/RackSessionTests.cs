@@ -998,7 +998,7 @@ public sealed class RackSessionTests
 
     [TestCase(true)]
     [TestCase(false)]
-    public void AReturnWithACompetitorFreeSuggestsTheTreeAgain(bool onTheMap) => WithSavedRanks(() =>
+    public void OnlyTheMapCanReopenAnEarlierHabitatChoice(bool onTheMap) => WithSavedRanks(() =>
     {
         var bridge = SecondHalf();
         var first = FirstWalk(bridge);
@@ -1013,7 +1013,7 @@ public sealed class RackSessionTests
         Assert.That(again.RankIdentity, Is.EqualTo(first.RankIdentity), "a mark does not make a ranking old");
         RackRankMemory.Recall(again, Stands);
         Assert.That(again.KnownRivals["A"], Is.EqualTo(new[] { "B", "dead" }));
-        Assert.That(Suggested(bridge, again), Is.EqualTo(new[] { "A", "B" }));
+        Assert.That(Suggested(bridge, again), Is.EqualTo(onTheMap ? new[] { "A", "B" } : Array.Empty<string>()));
         bridge.Apply("B", "HabitatTree");
         Assert.That(Suggested(bridge, again), Is.Empty, "and not once it is protected again");
     });
