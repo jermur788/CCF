@@ -648,6 +648,40 @@ public sealed class RackRegenerationTests
     }
 
     [Test]
+    public void AcrossRacksTheWalkCapCannotStarveOneSide()
+    {
+        var ranks = new List<(int rack, int member, float claim)>();
+        for (int i = 0; i < 1400; i++) ranks.Add((1, 0, .9f));
+        for (int i = 0; i < 30; i++) ranks.Add((0, 0, .01f));
+        var kept = RackFloorCues.WithinLimit(ranks);
+        Assert.That(kept.Count, Is.EqualTo(1000));
+        Assert.That(kept.Count(i => ranks[i].rack == 0), Is.EqualTo(30));
+        for (int i = 0; i < 800; i++) ranks.Add((0, 1, .95f));
+        kept = RackFloorCues.WithinLimit(ranks);
+        Assert.That(kept.Count(i => ranks[i].rack == 0), Is.EqualTo(500));
+        Assert.That(kept.Count(i => ranks[i].rack == 0 && ranks[i].member == 0), Is.EqualTo(30));
+    }
+
+    [Test]
+    public void NeighbouringCellsLightTheirOwnGroundWithoutMovingTheLessonOrDuplicatingTheBuffer()
+    {
+        var floor = Read(Floor());
+        var home = new RackMapSummary(0, new Rect(0, 0, 20, 40), Array.Empty<RackCrown>());
+        var other = new RackMapSummary(1, new Rect(20, 0, 20, 40), Array.Empty<RackCrown>());
+        var before = new RackFieldVisit(RackVisit.Gap, 8, home, new JObject(), floor);
+        var extra = RackRegeneration.Read(JObject.Parse("{gridCellM:2.5,cells:[{column:8,row:0,centreXM:21.25,centreZM:1.25,light:1}]," +
+            "naturalPlants:[{id:'P',speciesId:'scots-pine',xM:22,zM:12,heightM:1}]}"));
+        int plants = floor.Plants.Count;
+        Assert.That(floor.Include(extra, other, "MA-B"), Is.True);
+        Assert.That(floor.Include(extra, other, "MA-B"), Is.False);
+        Assert.That(floor.Cells.Count, Is.EqualTo(129));
+        Assert.That(floor.Plants.Count, Is.EqualTo(plants));
+        Assert.That(floor.Brightness(21.25f, 1.25f).known, Is.EqualTo(1));
+        Assert.That(floor.At(21.25f, 1.25f).Light, Is.EqualTo(1));
+        Assert.That(new RackFieldVisit(RackVisit.Gap, 8, home, new JObject(), floor).Destination, Is.EqualTo(before.Destination));
+    }
+
+    [Test]
     public void ClosedCanopyIsDarkerThanTheGapAndUnreportedGroundIsLeftAlone()
     {
         var report = Read(Floor());

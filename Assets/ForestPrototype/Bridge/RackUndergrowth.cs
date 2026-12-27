@@ -80,9 +80,11 @@ public sealed class RackUndergrowth : MonoBehaviour
     Vector3 lastCentre = Vector3.positiveInfinity;
 
     internal static void Plant(JObject snapshot, Rect area, RackRelief relief, List<RackUndergrowthSites.Trunk> trunks,
-        bool matureStand, RackRegeneration report, bool mixedWood = false, float? gate = null)
+        bool matureStand, RackRegeneration report, bool mixedWood = false, float? gate = null,
+        IReadOnlyList<RackMapSummary> maps = null)
     {
         var view = Instantiate(Resources.Load<GameObject>("Woodland/RackUndergrowth")).GetComponent<RackUndergrowth>();
+        if (view.logFrames) view.auditMaps = maps;
         var cuts = RackStumps.Cuts(snapshot);
         if (relief.Hills != null) view.shadowDrop += relief.Hills.Highest - relief.Hills.Lowest;
 
@@ -316,14 +318,22 @@ public sealed class RackUndergrowth : MonoBehaviour
 
     readonly bool logFrames = Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
 
+    IReadOnlyList<RackMapSummary> auditMaps;
+
     // Count instances once, before the bark/leaf passes and without shadow copies.
-    static int YoungTrees(List<Batch> source, int count)
+    static int YoungTrees(List<Batch> source, int count, Rect? bounds = null)
     {
         int total = 0;
         for (int i = 0; i < count; i++)
         {
             int model = source[i].kind - RackUndergrowthSites.Kinds;
-            if (model >= 0 && model < RackUndergrowthSites.Saplings) total += source[i].count;
+            if (model < 0 || model >= RackUndergrowthSites.Saplings) continue;
+            if (bounds == null) total += source[i].count;
+            else for (int j = 0; j < source[i].count; j++)
+            {
+                var plant = source[i].matrices[j];
+                if (bounds.Value.Contains(new Vector2(plant.m03, plant.m23))) total++;
+            }
         }
         return total;
     }
@@ -345,8 +355,14 @@ public sealed class RackUndergrowth : MonoBehaviour
             lastView = view;
         }
         if (logFrames && eye == Camera.main)
+        {
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_SEEDLING_VIEW {0} {1}",
                 YoungTrees(batches, used), YoungTrees(seen.batches, seen.used));
+            if (auditMaps != null)
+                foreach (var map in auditMaps)
+                    Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_SEEDLING_RACK {0} {1} {2}",
+                        map.Rack + 1, YoungTrees(batches, used, map.Bounds), YoungTrees(seen.batches, seen.used, map.Bounds));
+        }
         Draw(eye, seen, ShadowCastingMode.Off);
         Draw(eye, shading, ShadowCastingMode.ShadowsOnly);
     }

@@ -27,7 +27,7 @@ internal sealed class RackRegeneration
 
     internal sealed class Cell
     {
-        public int Column, Row;
+        public int Column, Row, Rack;
         public string AreaId;
         public Vector2 Centre;
         // Light is a modelled index of the current canopy, not a measured percentage.
@@ -89,6 +89,7 @@ internal sealed class RackRegeneration
         {
             if (!map.Bounds.Contains(cell.Centre) || lattice.ContainsKey((cell.Column, cell.Row))) continue;
             CellM = other.CellM;
+            cell.Rack = map.Rack;
             cell.AreaId = areaId;
             lattice.Add((cell.Column, cell.Row), cell);
             Cells.Add(cell);

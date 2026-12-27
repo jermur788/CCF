@@ -196,6 +196,7 @@ internal sealed class RackStand
         // The engine's young trees, bramble, bracken and light on the floor, if it sent any. Drawn once:
         // a year cannot pass during a walk, and a later reading only brings marks, ranks and candidates.
         var report = RackRegeneration.Read(snapshot["regeneration"]);
+        if (report != null) foreach (var cell in report.Cells) cell.Rack = session.Rack;
         // The main 25 m buffer already includes trees, stumps, planted saplings
         // and individual natural plants. Only the ground grid stops at the rack.
         while (!neighbours.IsCompleted) yield return .9f;
@@ -221,7 +222,7 @@ internal sealed class RackStand
         // Gap plants and loose floor pieces are scenery too, and follow the crowns, stumps and saplings above.
         RackUndergrowth.Plant(snapshot, area, ground.Relief, stems.Values.Select(stem => new RackUndergrowthSites.Trunk(
             stem.root.position, stem.dbh, stem.radius, stem.living, stem.species == "sitka-spruce", stem.species)).ToList(),
-            OldStand(stems.Values.Where(stem => stem.living).Select(stem => stem.height)), report, mixedWood, ground.Gate);
+            OldStand(stems.Values.Where(stem => stem.living).Select(stem => stem.height)), report, mixedWood, ground.Gate, maps.Summaries);
         if (ground.Gate is float gate) RackHarvestDressing.Enter(ground.Area, gate, ground.Relief, RackStumps.Cuts(snapshot));
         yield return .95f;
         ground.Show();

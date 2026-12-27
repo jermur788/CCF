@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using Dice = RackUndergrowthSites.Dice;
 using Kind = RackUndergrowthSites.Kind;
@@ -55,11 +56,12 @@ internal static class RackFloorCues
         }
 
         bool audit = Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
-        int requested = 0, unplaced = 0, outside = 0;
+        var statistics = new Dictionary<int, (int cells, int bands, int requested, int unplaced, int outside, int placed)>();
         int own = shown.Count;
-        var order = new List<(int member, float claim)>();
+        var order = new List<(int rack, int member, float claim)>();
         foreach (var cell in report.Cells)
         {
+            statistics.TryGetValue(cell.Rack, out var counts);
             var bands = new List<(RackRegeneration.Band band, string key)>();
             var keys = new Dictionary<string, int>();
             foreach (var band in cell.Bands)
@@ -67,8 +69,8 @@ internal static class RackFloorCues
                 if (!band.Represented) continue;
                 if (audit)
                 {
-                    requested += Shown(band.Abundance, report.CellM);
-                    if (!area.Contains(cell.Centre)) outside++;
+                    counts.requested += Shown(band.Abundance, report.CellM);
+                    if (!area.Contains(cell.Centre)) counts.outside++;
                 }
                 string key = FormattableString.Invariant($"{band.Species}/{band.OriginYear}/{band.EstablishYear}");
                 keys[key] = keys.TryGetValue(key, out int twins) ? twins + 1 : 0;
@@ -82,29 +84,50 @@ internal static class RackFloorCues
                     if (left == 0 || member >= Shown(band.Abundance, report.CellM)) continue;
                     if (Place(band, key, member, cell, area, relief, trunks, cuts, shown, first, report) is not Seedling plant)
                     {
-                        unplaced++;
+                        counts.unplaced++;
                         continue;
                     }
                     shown.Add(plant);
-                    order.Add((member, band.Abundance));
+                    order.Add((cell.Rack, member, band.Abundance));
                     left--;
                 }
+            if (audit)
+            {
+                counts.cells++;
+                counts.bands += bands.Count;
+                counts.placed += shown.Count - first;
+                statistics[cell.Rack] = counts;
+            }
         }
-        if (audit)
-            Debug.Log($"CCF_SEEDLING_LAYOUT requested={requested} outsideCentres={outside} unplaced={unplaced} " +
-                $"cellCap={requested - unplaced - order.Count} walkCap={Math.Max(0, order.Count - MostSeedlings)}");
-        if (shown.Count <= own + MostSeedlings) return shown;
-
-        // Over the limit: every band loses its later plants first, then the thinnest bands go.
-        var kept = new List<int>();
-        for (int i = 0; i < order.Count; i++) kept.Add(i);
-        kept.Sort((a, b) => order[a].member != order[b].member ? order[a].member.CompareTo(order[b].member) :
-            order[a].claim != order[b].claim ? order[b].claim.CompareTo(order[a].claim) : a.CompareTo(b));
-        kept.RemoveRange(MostSeedlings, kept.Count - MostSeedlings);
-        kept.Sort();
+        var kept = order.Count > MostSeedlings ? WithinLimit(order) : null;
+        foreach (var (rack, c) in statistics)
+        {
+            int final = kept == null ? c.placed : kept.Count(i => order[i].rack == rack);
+            Debug.Log($"CCF_SEEDLING_LAYOUT rack={rack + 1} cells={c.cells} bands={c.bands} requested={c.requested} " +
+                $"outsideCentres={c.outside} unplaced={c.unplaced} cellCap={c.requested - c.unplaced - c.placed} " +
+                $"walkCap={c.placed - final} placed={final}");
+        }
+        if (kept == null) return shown;
         var fewer = shown.GetRange(0, own);
         foreach (int i in kept) fewer.Add(shown[own + i]);
         return fewer;
+    }
+
+    // Share the walk budget in turns. A sparse rack gives its unused places
+    // to the others. Within each rack keep the first plant of each band first.
+    internal static List<int> WithinLimit(List<(int rack, int member, float claim)> order)
+    {
+        var racks = Enumerable.Range(0, order.Count).GroupBy(i => order[i].rack).OrderBy(g => g.Key)
+            .Select(g => new Queue<int>(g.OrderBy(i => order[i].member).ThenByDescending(i => order[i].claim))).ToList();
+        var kept = new List<int>();
+        while (kept.Count < Math.Min(MostSeedlings, order.Count))
+            foreach (var rack in racks)
+            {
+                if (kept.Count == MostSeedlings) break;
+                if (rack.Count > 0) kept.Add(rack.Dequeue());
+            }
+        kept.Sort();
+        return kept;
     }
 
     static float Light(RackRegeneration report, float x, float z)

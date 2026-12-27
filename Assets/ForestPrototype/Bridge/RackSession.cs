@@ -568,6 +568,7 @@ internal sealed class RackSession : IDisposable
             {
                 var data = await Request($"rack-snapshot?rack={rack}&bufferM=0", quiet: true, timeoutMs: 750);
                 if (Closing || !JToken.DeepEquals(asked, fence)) return null;
+                if (data["fence"] is not JObject) break;
                 if (!JToken.DeepEquals(data["fence"], asked)) continue;
                 if ((int?)data["rack"]?["index"] != rack || data["rack"]["areaId"]?.Type != JTokenType.String ||
                     data["trees"] is not JArray) break;
