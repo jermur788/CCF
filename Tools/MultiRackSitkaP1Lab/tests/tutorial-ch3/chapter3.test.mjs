@@ -372,9 +372,9 @@ for (const l of [S2_HILLSIDE_GROUND, S2_MIXED_SPECIES, S2_TIMBER_QUOTES_EXTEND])
   assert.equal(lessonById(l.lessonId), l, l.lessonId + ' registered');
   assert.equal(isStartable(l), true, l.lessonId + ' startable');
 }
-const stage5Index = LESSONS.findIndex((lesson) => lesson.lessonId === 's1-05-fifty-year-woodland');
-assert.ok(stage5Index >= 0, 'Scenario 1 Stage 5 is registered');
-assert.equal(LESSONS[stage5Index + 1], S2_HILLSIDE_GROUND, 'Scenario 2 lessons come straight after the last Scenario 1 stage');
+const stage4Index = LESSONS.findIndex((lesson) => lesson.lessonId === 's1-04-expanding-light');
+assert.ok(stage4Index >= 0, 'Scenario 1 Stage 4 is registered');
+assert.equal(LESSONS[stage4Index + 1], S2_HILLSIDE_GROUND, 'Scenario 2 lessons come straight after the last Scenario 1 stage');
 // Plugging it into Scenario 2 is a data change only: the same card with availability 'available' is startable, and every one
 // of its check specs is known to the unchanged checks.js.
 const plugged = { ...LESSON, availability: 'available' };

@@ -76,8 +76,8 @@ async function start(completedStepIds, activeStepId, { desktop = false, baseline
     ...(desktop ? { chrome: { webview: { postMessage() {} } } } : {}) };
   const runner = await import('../../src/Ui/multi/tutorial/runner.js?pacing=' + runs++);
   Object.assign(state, { woodlandChosen: true, scenarioOneWoodland: true, areaId: 'MA-A', economyEnabled: false, economy: null, recipe: { presetId: null, ...STAGE_1.starter }, reviewPreview: null,
-    extendTreatment: null, competition: null, scenes: {}, ecology: null, historyOpen: false, standInspection: null, batchResult: null });
-  const woodland = { year: lesson === STAGE_2 ? 4 : 0, crop: [], habitat, habitat2: [], fells: [], approved: false, felledIn: null };
+    extendTreatment: null, competition: null, scenes: {}, ecology: null, historyOpen: false, standInspection: null, batchResult: null, plantResult: null, cellDetail: null });
+  const woodland = { year: lesson === STAGE_2 ? 4 : lesson === STAGE_3 ? 8 : 0, crop: [], habitat, habitat2: [], fells: [], approved: false, felledIn: null };
   const all = (side) => Array.from({ length: 6 }, (_, i) => ({ treeId: 'MA-A-0' + side + '0' + i, isLiving: true, zm: side === 1 ? 30 : 10 }));
   const trees = [...all(1), ...all(2), { treeId: 'MA-A-0122', isLiving: true, zm: 30 }];
   const page = { runner, woodland, card: () => byId('learn-step'), text: () => textOf(byId('learn-step')),
@@ -435,4 +435,32 @@ test('5: a player who had finished Stage 1 stays finished', async () => {
   const page = await start(OLD, null, { completed: true });
   assert.equal(page.entry().completed, true);
   assert.equal(page.entry().activeStepId, null);
+});
+
+test('A refused site can be revisited only with an empty plan and a fresh inspection after growth', async () => {
+  const page = await start(['gap', 'inspect-gap'], 'choose-planting', { lesson: STAGE_3 });
+  assert.equal(page.step(), 'choose-planting');
+  assert.equal(page.button('tutorial-revisit'), undefined);
+  state.plantResult = { refused: { kind: 'Plant', code: 'PlantTooCloseToAdult' } };
+  page.render();
+  const previous = page.button('tutorial-revisit');
+  assert.ok(previous);
+  page.woodland.fells = ['MA-A-0200'];
+  page.render();
+  assert.equal(page.button('tutorial-revisit'), undefined);
+  previous.click();
+  assert.equal(page.step(), 'choose-planting');
+  page.woodland.fells = [];
+  page.render();
+  page.button('tutorial-revisit').click();
+  page.render();
+  assert.equal(page.step(), 'advance-regen');
+  page.woodland.year = 12;
+  page.render();
+  assert.equal(page.step(), 'inspect-young-trees');
+  assert.ok(page.button('tutorial-continue').disabled);
+  state.lens = 'regeneration';
+  state.cellDetail = { cohorts: [] };
+  page.render();
+  assert.equal(page.button('tutorial-continue').disabled, false);
 });

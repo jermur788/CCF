@@ -56,7 +56,7 @@ const {
 } = store;
 
 const allStagesDone = () => Object.fromEntries(curriculum.scenarioOneLessonIds().map((id) => [id, {
-  completedStepIds: ['done'], completed: true, activeStepId: null, baselines: {}, thenSnapshot: null,
+  completedStepIds: ['finish'], completed: true, activeStepId: null, baselines: {}, thenSnapshot: null,
 }]));
 
 // ---- R1: open playtest access and preserved permanent unlock --------------------------------------------------------------
@@ -164,7 +164,7 @@ await check('R1-05 open-access copy and safe fallback: no stale lock text; locke
     'locked fallback: only the card opens, on Back');
   assert.ok(!/jsonCall/.test(lockedBranch), 'locked fallback: nothing is requested');
   const lessons = srcOf('tutorial/lessons/02-next-generation.js');
-  assert.match(lessons, /try Scenario 2 \(Working Mixed Forest\), or open the Woodland Builder/);
+  assert.match(lessons, /Choose Finish Scenario 1 to continue in free play/);
 });
 
 // ---- R2: Demo 1 scope is one scope for Scenario 1 and the Woodland Builder -----------------------------------------------
@@ -337,7 +337,7 @@ await check('F02-05 pausing keeps progress: the Scenario 1 button then offers Co
   progress.activeLessonId = null; // what pauseLesson does
   const after = curriculum.scenarioOneButton(progress);
   assert.deepEqual([after.mode, after.title, after.sub], [before.mode, before.title, before.sub]);
-  assert.deepEqual([after.mode, after.sub], ['continue', 'Stage 2 of 5 · Transforming a Sitka Plantation']);
+  assert.deepEqual([after.mode, after.sub], ['continue', 'Stage 2 of 4 · Transforming a Sitka Plantation']);
 });
 
 await check('F02-06 Extend Treatment and Multi-Cycle Skip follow the free-play rule on the replica', () => {
