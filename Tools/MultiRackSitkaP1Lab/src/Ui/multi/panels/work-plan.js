@@ -579,7 +579,7 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
       el('tbody', null,
         row('Living trees', rack => rack.stand.livingCount),
         row('Trees/ha', rack => reading(rack.stand.stemsPerHa, 0)),
-        row('Mean DBH', rack => reading(rack.stand.quadraticMeanDbhCm, 1, ' cm')),
+        row('Mean DBH · cm', rack => reading(rack.stand.quadraticMeanDbhCm, 1)),
         row('Basal area · m²/ha', rack => reading(rack.stand.basalAreaM2PerHa, 1)),
         row('Crop Trees', rack => rack.cropTreeIds?.length),
         row('Habitat Trees', rack => rack.habitatTreeIds?.length)));
