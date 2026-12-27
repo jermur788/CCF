@@ -878,7 +878,7 @@ internal sealed class RackStand
         if (t.living && !t.buffer && t.mark == "CropTree")
             list = RackCompetitors.Build(t.id, Competitor(t.id).Value,
                 session.Ranks.TryGetValue(t.id, out var ranked) ? ranked : null, Competitor, session.CanMark, session.NewCrop(t.id));
-        sheet = new RackInspection(t.name, t.species, t.mark, t.living, t.dbh, t.height, t.defect, t.quality, t.vigour, list, t.radius);
+        sheet = new RackInspection(t.name, t.species, t.mark, t.living, t.dbh, t.height, t.defect, t.quality, t.vigour, list, t.radius, t.buffer);
         if (list == null) return sheet;
         foreach (var row in list.Rows)
         {
@@ -1146,24 +1146,30 @@ internal sealed class RackStand
         var example = lesson.Tree == null ? null : byId[lesson.Tree];
         string detail = tree == null ? "Aim at a trunk within 4 m" :
             Measurements(tree);
-        if (tree?.buffer == true) detail += " · Neighbouring rack · Look only";
-        else if (tree != null && tree.height < RackPaintMarks.MinimumMarkableStem) detail += " · Below 0.8 m";
+        if (tree != null && tree.height < RackPaintMarks.MinimumMarkableStem) detail += " · Below 0.8 m";
         if (tree?.fallback == true) detail += " · Stand-in model";
-        string eligibility = tree == null ? "" : tree.buffer ? "Buffer" : !tree.living ? "Standing dead" :
+        string eligibility = tree == null ? "" : tree.buffer ? "Look only" : !tree.living ? "Standing dead" :
             !reachable ? "Too short" : tree.mark == "CropTree" ? "Click for rivals" :
             !session.CanMark ? "View only" :
             tree.mark == "HabitatTree" ? "Protected" : "In reach";
+        string notice = notices.Current;
+        if (notice == null && (lens == RackLens.On || display.HabitatLens) && session.CandidatesFor(currentRack) == RackCandidates.None)
+            notice = $"Suggestions are unavailable for Rack {currentRack + 1}.";
+        string inspectNote = inspection == null ? null :
+            inspection.buffer ? (session.CanMark ? $"You can only mark trees in Rack {session.Rack + 1}, where you started." : null) :
+            firstReport == null ? session.ComparisonNote(inspection.id) :
+            RackCoach.InspectNote(firstReport, inspection.id, inspection.defect, inspection.quality, inspection.vigour);
         hud.Render(new RackHudState(currentRack, maps.Count, maps.RackCount, session.CanMark, session.Teaching,
             firstReport?.Complete ?? false,
             !locked, reachable, session.Sending, tree?.name, tree == null ? "No tree in reach" : Species(tree.species),
-            detail, PlainForm(tree?.assessment), Label(tree?.mark), notices.Current, session.CanMark ? spray : null,
+            detail, PlainForm(tree?.assessment), Label(tree?.mark), notice, session.CanMark ? spray : null,
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),
             session.Progress, maps.Get(currentRack).Counts,
             new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, Inspection(), strokes, aimed, guide, session.Ranks,
             card, badges, currentRack == session.Rack && (TracksHalf(session) || session.FollowUp) ? suggested : null,
             lens,
             Cue(firstReport?.Spotlight, display.Raised || release.Listed != null),
-            inspection == null ? null : firstReport == null ? session.ComparisonNote(inspection.id) : RackCoach.InspectNote(firstReport, inspection.id, inspection.defect, inspection.quality, inspection.vigour),
+            inspectNote,
             Previewing, tree?.id, Pin(display)));
     }
 }

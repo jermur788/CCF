@@ -33,7 +33,7 @@ internal sealed class RackPaintMarks
     // The shortest pigment tile still drawn. A stem with less room on its
     // single-stem bark above the soil skips the stroke the same way.
     const float MinimumStroke = .05f;
-    const string NoRoom = "No room for a whole stroke on single-stem bark clear of the soil.";
+    const string NoRoom = "There isn’t enough clear trunk above the ground for a full paint mark.";
     readonly Dictionary<(Mesh, int), Bark> surfaces = new();
     readonly Dictionary<string, Material> paints = new();
     readonly HashSet<string> reportedFailures = new();

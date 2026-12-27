@@ -207,19 +207,20 @@ internal readonly struct RankBadge
 internal sealed class RackInspection
 {
     public readonly string Name, Species, Mark, Defect, Stem, Crown, Dbh, Height, Radius, Portrait;
-    public readonly bool Living, Assessed;
+    public readonly bool Living, Assessed, Neighbour;
     public readonly CompetitorCard Competitors;
     public readonly Dictionary<string, (string Dbh, string Distance)> Measurements = new();
     // Each listed competitor's badge, from the engine's form words and heights (the 2D game's rule).
     public readonly Dictionary<string, FieldTag> Tags = new();
 
     public RackInspection(string name, string species, string mark, bool living, float dbh, float height,
-        string defect, string quality, string vigour, CompetitorCard competitors, float radius = float.NaN)
+        string defect, string quality, string vigour, CompetitorCard competitors, float radius = float.NaN, bool neighbour = false)
     {
         Name = name;
         Species = RackStand.Species(species);
         Mark = mark;
         Living = living;
+        Neighbour = neighbour;
         Assessed = living && (defect != null || quality != null || vigour != null);
         Defect = !living ? "Standing dead" : defect ?? "Form not assessed";
         Stem = quality?.Replace("Class", "Class ") ?? "—";

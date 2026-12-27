@@ -542,7 +542,7 @@ internal sealed class RackWalkHud : IRackHudView
     // list instead, and over a guided tree the wrong can names the right one.
     internal static string InspectKeys(in RackHudState s)
     {
-        if (!s.Marking) return null;
+        if (!s.Marking || s.Inspection?.Neighbour == true) return null;
         if (s.Step == RackStep.FollowUp && s.InspectNote != null)
             return s.Inspection?.Mark == "CropTree" ? "Left-click  Compare   ·   Right-click  Clear new mark" : null;
         if (s.Badge == "Crop Tree") return s.Step == RackStep.FollowUp ? "Left-click  Compare its competitors" : "Left-click  Its competitors   ·   Right-click  Clear";

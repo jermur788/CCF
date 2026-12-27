@@ -783,6 +783,30 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
+    public void UnavailableSuggestionsExplainBothLensesAndTheInspectorOffersNoPaint()
+    {
+        var bridge = TwoRacks();
+        bridge.Neighbour = _ => null;
+        Run(bridge, walk =>
+        {
+            Camera.main.transform.position = new Vector3(26, 2, 20);
+            Assert.That(walk.Frame().Notice, Is.Null);
+            walk.Stand.CycleLens(walk.Display);
+            Assert.That(walk.Frame().Notice, Does.Contain("unavailable for Rack 2"));
+            walk.Stand.CycleLens(walk.Display);
+            walk.Stand.ToggleHabitatLens(walk.Display);
+            Assert.That(walk.Frame().Notice, Does.Contain("unavailable for Rack 2"));
+            walk.Stand.Look("Far");
+            var state = walk.Frame();
+            Assert.That(state.InspectNote, Does.Contain("Rack 1, where you started"));
+            Assert.That(RackWalkHud.InspectKeys(state), Is.Null);
+            Camera.main.transform.position = new Vector3(10, 2, 20);
+            Assert.That(walk.Frame().Notice, Is.Null);
+            return Task.CompletedTask;
+        }, "");
+    }
+
+    [Test]
     public void ExtraReadingDropsStaleSuggestionsWhenAMarkChangesTheDraft()
     {
         var bridge = TwoRacks();
