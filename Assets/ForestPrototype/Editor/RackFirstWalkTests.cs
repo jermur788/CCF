@@ -628,6 +628,7 @@ public sealed class RackFirstWalkTests
         for (int launch = 0; launch < 2; launch++)
         {
             var bridge = Woodland("s1-follow-up", (Starter, "CropTree"));
+            bridge.Data["fence"]["source"]["ecologicalYear"] = 4;
             bridge.Data["stand"]["year"] = 4;
             Run(bridge, walk =>
             {
@@ -659,6 +660,7 @@ public sealed class RackFirstWalkTests
     public void YearFourCardHasADirectWayBackEvenWithTheInspectorOpen()
     {
         var bridge = Woodland("s1-follow-up", (Starter, "CropTree"));
+        bridge.Data["fence"]["source"]["ecologicalYear"] = 4;
         bridge.Data["stand"]["year"] = 4;
         Run(bridge, walk =>
         {
