@@ -9,10 +9,11 @@ import {gitSources} from './source.mjs';
 export async function apply(input,roots,dryRun=true) {
   const data=await catalog(), edits=Object.create(null);
   if(!Array.isArray(input?.changes) || !input.changes.length) throw Error('Empty or invalid bundle');
+  const keys=new Map(Object.entries(data.fields).map(([key,f])=>[f.fieldId,key]));
   for(const {fieldId,newText} of input.changes) {
-    if(typeof newText!=='string' || typeof fieldId!=='string' || Object.hasOwn(edits,fieldId)
-        || !Object.hasOwn(data.fields,fieldId)) throw Error('Unknown or duplicate field');
-    edits[fieldId]=newText;
+    if(typeof newText!=='string' || typeof fieldId!=='string' || Object.hasOwn(edits,keys.get(fieldId))
+        || !keys.has(fieldId)) throw Error('Unknown or duplicate field');
+    edits[keys.get(fieldId)]=newText;
   }
   // Never trust a path, offset, expression or replacement supplied by a download.
   const verified=bundle(data,edits);
@@ -25,7 +26,7 @@ export async function apply(input,roots,dryRun=true) {
       if(realpathSync(file)!==file || !lstatSync(file).isFile() || lstatSync(file).nlink!==1)
         throw Error('Unsafe file '+path);
       const text=readFileSync(file,'utf8');
-      if(text!==originals[fieldId[0]]) throw Error('Checkout differs from snapshot in '+path);
+      if(text!==originals[keys.get(fieldId)[0]]) throw Error('Checkout differs from snapshot in '+path);
       files.set(path,{file,text,patches:[]});
     }
     files.get(path).patches.push({...locator,replacement});

@@ -33,10 +33,10 @@ export function encode(field, text) {
 
 export function bundle(data, edits) {
   const changes = [];
-  for (const field of Object.values(data.fields)) {
+  for (const [key,field] of Object.entries(data.fields)) {
     const {cardId,fieldId,surface,sourceCommit,path,locator,original} = field;
-    if (!Object.hasOwn(edits,fieldId) || edits[fieldId] === original) continue;
-    const newText = edits[fieldId];
+    if (!Object.hasOwn(edits,key) || edits[key] === original) continue;
+    const newText = edits[key];
     changes.push({cardId,fieldId,surface,sourceCommit,path,locator,original,newText,replacement:encode(field,newText)});
   }
   return {format:'ccf-tutorial-copy-v1',changes};

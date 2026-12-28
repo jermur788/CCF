@@ -37,14 +37,24 @@ const expressions = {
   'half.WithOneOrTwo':'groups with rivals', 's.Occupied + 1':'rack number',
   'currentRack + 1':'current rack', 'session.Rack + 1':'starting rack',
   'cell.Light.Value:0.000':'light index','bright.Light.Value:0.000':'first reading',
+  's.Draft.Crop':'crop count','s.Draft.Habitat':'habitat count','s.Draft.Fell':'fell count',
   'Can("CropTree", "C")':'blue can prompt','Can("HabitatTree", "H")':'white can prompt',
   'Can("PendingFell", "X")':'orange can prompt'
 };
 // Keep operators, expressions and shared labels outside the author's control.
 const joins = {
-  A36:['half'], G54:['return button'], C152:['step'], R375:['year','stage'], R379_2:['year'],
+  S806:['mark'],A36:['half'], G54:['return button'], C152:['step'], R375:['year','stage'], R379_2:['year'],
   R751:['tree name','earlier reading'], R1417:['rack number'], W70:['rack name'],
   C139:['percent'], C142:['percent'], C167:['topic']
+};
+// Values concatenated outside the selected source span stay visibly locked.
+// They belong in the preview but must never be written into the literal.
+const edges={
+  C132:['','{reduction}'],C133:['','{reduction}'],C134:['','{reduction}'],C136:['{increase}',''],
+  C152:['','{total}'],C159:['','{crop count}'],C160:['{rival count}',''],C161_2:['{crown count}',''],
+  K60:['','{tree name}'],K71_2:['{rival count}',''],S737_3:['{mark}',''],V71:['','{species}'],
+  W67:['{count}',''],W67_2:['{count}',''],W68_2:['{count}',''],W68_3:['{count}',''],
+  W69:['{draft marks}','{rack name}.'],W71:['{draft marks}','{rack name}.'],H409:['','{return button}']
 };
 export function locate(sources,key) {
   const [,file,number,ordinal] = key.match(/^([A-Z])(\d+)(?:_(\d+))?$/);
@@ -74,5 +84,5 @@ export function locate(sources,key) {
     original+=token(name,row.slice(a.index+a[0].length-1,b.index+1))+decode(b[0]);
   });
   const offset=lines.slice(0,line-1).reduce((sum,l)=>sum+l.length+1,0)+start;
-  return {surface,sourceCommit:refs[surface],path,locator:{line,column:start+1,offset,raw},original,quote,interpolated,tokens};
+  return {edges:edges[key]||null,surface,sourceCommit:refs[surface],path,locator:{line,column:start+1,offset,raw},original,quote,interpolated,tokens};
 }

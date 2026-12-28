@@ -15,15 +15,19 @@ try {
         await pause(900);
         for (const screen of ['title','loading']) {
           if (screen === 'loading') {
-            // Re-display the prepared startup veil, with the same art, status, progress and current quote.
-            await p.js(`document.querySelector('#intro-screen').close(); document.querySelector('#opening-veil').hidden=false`);
+            // Show the production loading screen in its 3D transition state without starting a walk.
+            await p.js(`(async()=>{
+              document.querySelector('#intro-screen').close();
+              (await import('./multi/intro/intro.js')).showLoadingScreen('Opening the woodland in 3D…','walk');
+            })()`);
             await p.wait("document.querySelector('#opening-veil .art').naturalWidth > 0");
             await pause(500);
           }
           const prefix = screen === 'title' ? '#intro-screen' : '#opening-veil';
           const rects = await p.js(`(()=>{
             const root=document.querySelector('${prefix}'), q=root.querySelector('figure');
-            const r=q.getBoundingClientRect();
+            const box=q.getBoundingClientRect(), backing=getComputedStyle(q,'::before');
+            const r=${before}?box:new DOMRect(box.x+parseFloat(backing.left),box.y+parseFloat(backing.top),parseFloat(backing.width),parseFloat(backing.height));
             if(!q.checkVisibility() || !q.innerText.includes('silviculturist') || r.x<0 || r.y<0 || r.right>innerWidth || r.bottom>innerHeight) throw Error('missing or clipped quote');
             window.checkClash=()=>[...document.querySelectorAll('.title0,.title-load,progress,[data-intro-next],#walk-dialog')].filter(n=>{
               const a=n.getBoundingClientRect();
@@ -36,7 +40,8 @@ try {
           const name = [before?'before':'after',screen,width].join('-');
           await writeFile(join(output,name+'.webp'),Buffer.from(await capture({format:'webp',quality:76}),'base64'));
           await p.js(`
-            for(const n of document.querySelector('${prefix} figure').children){n.style.color='transparent'; n.style.textShadow='none'}`);
+            for(const n of document.querySelector('${prefix} figure').children){n.style.color='transparent'; n.style.textShadow='none';
+              if(getComputedStyle(n).color!=='rgba(0, 0, 0, 0)' || getComputedStyle(n).textShadow!=='none') throw Error('Text still painted')}`);
           const png=await capture({format:'png'});
           const ratios=await p.js(`(async()=>{
             const img=new Image(); img.src='data:image/png;base64,${png}'; await img.decode();

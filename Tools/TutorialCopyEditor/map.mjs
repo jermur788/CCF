@@ -72,7 +72,7 @@ const readings={
   'Then vs. Now · missing data':{Labels:'C205 R749 R750_2 R751 R756_3'}
 };
 const receipt={
-  'Walk returned with draft marks':{Singular:'W67',Plural:'W67_2',Message:'W71 W72'},
+  'Walk returned with draft marks':{Singular:'W67',Plural:'W67_2',Message:'W71 W72',Heading:'W259'},
   'Walk returned without marks':{Message:'W70'},
   'Removed marks':{Singular:'W68_2',Plural:'W68_3',Suffix:'W68_4'}
 };
@@ -99,6 +99,9 @@ export async function mapCards(sources,add,visit) {
         variants['Example unavailable']={Heading:'R1410',Body:id==='crop'?'R1411_2':'R1411_3',Button:null};
       }
       if(step.visit) {
+        variants['Walk button on the map']={Button:step.visit==='follow-up'?'W241':'W241_2'};
+        variants['Walk cancelled or expired']={Cancelled:'W82_2',Expired:'W81_2'};
+        if(step.visit==='gap'||step.visit==='closing') variants['Observation finished']={Message:'W82_3'};
         variants['Overhead · browser only']={Heading:s.overhead.prompt,Note:s.overhead.note,Body:s.overhead.how,Button:'R1195'};
         if(step.secondHalfAfterWalk) {
           variants['Overhead · browser only'].Button='A36';
@@ -115,25 +118,26 @@ export async function mapCards(sources,add,visit) {
       if(step.confirmWhenReady && !step.visit) {
         main.Button='A36'; main.Note='A37'; half(variants);
       }
-      if(id==='marks-above'||id==='review') Object.assign(variants,receipt);
+      if(['look-around','marks-above','review'].includes(id)) Object.assign(variants,receipt);
       if(step.why) variants['Why section']={Label:'C154',Link:'C167'};
       if(step.kind==='action') variants['Waiting for an action']={Status:'C169',Unavailable:'C170'};
       if(stage===2) variants['New Crop Tree refused']={Warning:'R2027'};
       if(!step.time) variants['Time advanced too early']={Warning:'R2036'};
       variants['Pending or approved work blocks time']={Draft:'R1987',Approved:'R1986'};
       variants['Starter woodland missing']={Note:'C171',Button:'C172',Loading:'C114',Timeout:'C116',Connection:'C117'};
-      variants['Lesson controls']={Progress:'C152',Pause:'C175',Controls:'C176 C177 C178'};
+      variants['Lesson controls']={Progress:'C152',Pause:'C175',...(stage===1?{Controls:'C176 C177 C178'}:{})};
       variants['Stage menu']={Title:t.title,Label:t.chapterLabel,Description:t.blurb};
       if(['crop','review'].includes(id)) Object.assign(variants,readings,{'No earlier reading':{Note:stage===1?'C203':'C204'}});
       const optional=['look-around','crop','mark','habitat','solo-one','solo-two'].includes(id);
       const act=stage!==1?null:id==='look-around'?1:index<8?2:index===8?3:4;
-      add(id,stage,act,contexts[id],main,variants,optional);
+      const progress={step:index+1,total:lesson.steps.length};
+      add(id,stage,act,contexts[id],main,variants,optional,progress);
       if(step.visit && step.visit!=='pocket') visit(step.visit);
       if(step.secondHalfAfterWalk) {
-        const choices={...receipt,'Finished on map':{Message:'W69 W69_3'}};
+        const choices={'Lesson controls':variants['Lesson controls'],'Stage menu':variants['Stage menu'],...receipt,'Finished on map':{Message:'W69 W69_3',Heading:'W255'}};
         half(choices);
         add('second-half-return',1,4,'The walk ended or you chose the map. Confirm this half before comparing racks.',
-          {Heading:s.afterWalk.prompt,Body:s.afterWalk.how,Note:'A37',Button:'A36'},choices);
+          {Heading:s.afterWalk.prompt,Body:s.afterWalk.how,Note:'A37',Button:'A36'},choices,false,progress);
       }
     }
     const c=t.completion;

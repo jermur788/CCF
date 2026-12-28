@@ -29,7 +29,7 @@ const marking={
 };
 const tablet={
   'Tablet · first use':{Help:'H252',Dismiss:'H261',Hint:'H47'},
-  'Tablet · controls':{Hint:'H254',Cursor:'H330 H330_2',Rotate:'H259',Pin:'H262',Size:'H332 H332_2',Status:'H363'}
+  'Tablet · controls':{Walk:'H257_2',Lower:'H260_2',Hint:'H254',Cursor:'H330 H330_2',Rotate:'H259',Pin:'H262',Size:'H332 H332_2',Status:'H363'}
 };
 
 export function walkCards(visit,add) {
@@ -37,10 +37,15 @@ export function walkCards(visit,add) {
     const stage={pocket:1,replicate:1,'follow-up':2,gap:3,closing:4}[visit];
     const act=stage===1?(visit==='pocket'?1:3):null;
     const mark=stage<=2;
-    const shared={...tablet};
+    const shared={...tablet,
+      'Inspector · rival list':{Waiting:'H711',Empty:'H711_2',Close:'H686'},
+      'Shortcuts · looking at a tree':{Rivals:'H356',Keys:'H360',Aim:'S1215',Lens:'D22 D22_2 D22_3'}};
     if(id!=='welcome' && stage!==2) shared['Crossed into the other rack']={
       Heading:'S1192',Body:'S1193',Prompt:mark?'S1195':'S1196',Why:null,...(mark?{Inspector:'S1232'}:{})};
-    if(mark && id!=='welcome') Object.assign(shared,marking);
+    if(mark && id!=='welcome') Object.assign(shared,marking,{
+      'Shortcuts · marking':{Tools:'H355',Spray:'H357',Undo:'H357_3',Help:'H391'},
+      'Canopy preview':{Status:'H362',Toggle:'D304 D304_2'},
+      'Work plan totals':{Status:'H367',Incomplete:'H366'}});
     if(Why) shared['Why section']={Key:'H538',Label:'H52',Open:'H538_2',Closed:'H538_3'};
     const label=stage===1?(act===1?'H502_2':'H502'):['','','H499','H500','H501'][stage];
     shared['Guide heading and hints']={Rack:'H497',Stage:label,Cursor:'H547',Hint:stage===2?'H545_3':
