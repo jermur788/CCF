@@ -1313,6 +1313,38 @@ public sealed class RackFirstWalkTests
         });
     }
 
+    [TestCase(Second)]
+    [TestCase("q2")]
+    [TestCase(null)]
+    public void HabitatChecklistMatchesTheRingsAcrossBothHalves(string suggestion)
+    {
+        var bridge = Woodland("s1-replicate", (Kept, "HabitatTree"));
+        foreach (var tree in bridge.Data["trees"])
+            tree["candidate"]["habitat"] = (string)tree["treeId"] == suggestion;
+        Run(bridge, walk =>
+        {
+            string item = walk.Frame().Guide.Checks[2];
+            walk.Stand.CycleLens(walk.Display);
+            walk.Stand.CycleLens(walk.Display);
+            var state = walk.Frame();
+            Assert.That(state.HabitatLens, Is.True);
+            Assert.That(state.Guide.Checks[2], Is.EqualTo(item));
+            Assert.That(state.Guide.Done[2], Is.False, "a first-half mark never ticks this item");
+            var rings = walk.Ringed(RingKind.HabitatCandidate);
+            Assert.That(rings, Is.EquivalentTo(suggestion == null ? Array.Empty<string>() : new[] { suggestion }));
+            Assert.That(item.Contains("no suggestions"), Is.EqualTo(rings.Length == 0), item);
+            if (rings.Any(id => Places[id].y < 20))
+                Assert.That(item, Does.Contain("green rings in this half"));
+            else
+            {
+                if (rings.Length > 0) Assert.That(item, Does.Contain("only in the first half"));
+                Assert.That(item, Does.Contain("heavy side branches"));
+            }
+            Assert.That(item, Does.Contain("Press F").And.Contain("Habitat Lens").And.Contain("Protect a Habitat Tree"));
+            return Task.CompletedTask;
+        }, "replicate");
+    }
+
     [Test]
     public void TheReturnWalkNeedsNoExtraMarkOrTabletPick()
     {
@@ -1335,7 +1367,7 @@ public sealed class RackFirstWalkTests
             walk.Display.Toggle();
             now = walk.Frame();
             Assert.That(now.Guide.Done, Is.EqualTo(new[] { true, false, false }));
-            Assert.That(now.Guide.Checks[2], Does.Contain("no suggestions"));
+            Assert.That(now.Guide.Checks[2], Does.Contain("only in the first half"));
             now = await walk.Mark("q1", "PendingFell");
             Assert.That(now.Guide.Done[1], Is.True);
             now = await walk.Mark("q2", "HabitatTree");
