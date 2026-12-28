@@ -82,7 +82,7 @@ export const LESSON = Object.freeze({
       { ...half('second'), visit: 'replicate', walkRack: 1, secondHalfAfterWalk: true, spotlight: 'walk',
         mapInsteadLabel: 'Work on the Stand Map', overhead: { prompt: 'Review the second half of Rack 1 on the Stand Map.', note: checkHalf, how: keys, spotlight: null },
         afterWalk: { prompt: 'Check the second half of Rack 1.', how: checkHalf, spotlight: null } }),
-    read('rack-overview', 'Compare the two racks.', 'Open the Rack tab. Compare living trees, trunk size and basal area side by side. Look at the Crop and Habitat marks you made in Rack 1. Use Q / E to switch racks.'),
+    read('rack-overview', 'Compare the two racks.', 'Open the Rack tab. Compare living trees, trunk size and basal area side by side. Look at the Crop and Habitat marks you made in Rack 1. Use the mini-map to switch racks.'),
     action('rack2-habitat', { id: 'rackHasHabitat', params: { rack: 2 } }, 'Protect one or more Habitat Trees in Rack 2.',
       'Select Rack 2 on the map. In Overlays, choose Show Habitat Candidates. Select a tree and use H to keep it for wildlife.',
       null, { spotlight: 'overlays' }),

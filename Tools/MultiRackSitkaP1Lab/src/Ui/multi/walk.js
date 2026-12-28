@@ -66,7 +66,7 @@ export function returnToast(walk) {
   const staged = walk.changes.length - removed;
   const marks = n => n + (n === 1 ? ' draft mark' : ' draft marks');
   const less = removed ? ' ' + removed + (removed === 1 ? ' mark was' : ' marks were') + ' removed.' : '';
-  if (walk.mapOnly) return marks(staged) + ' added in 2.5D to ' + rack + '.' + less + ' Nothing was approved or felled.';
+  if (walk.mapOnly) return marks(staged) + ' added on the Stand Map to ' + rack + '.' + less + ' Nothing was approved or felled.';
   if (!walk.changes.length) return 'Back from your 3D walk of ' + rack + '. No draft marks came back.';
   return marks(staged) + ' arrived from your 3D walk of ' + rack + '.' + less +
     ' Nothing was approved or felled.';
@@ -252,7 +252,7 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
   // dialog closes. Never overwrite the list for the same draft.
   hooks.mapReceipt = changes => {
     if (dialog.open || receiptKey === rootKey() || !changes?.length) return;
-    showChanges(changes, 'Draft changes from marking in 2.5D');
+    showChanges(changes, 'Draft changes from marking on the Stand Map');
     toast(returnToast({ rackIndex: 0, mode: 'mark', walkKind: 'rack', state: 'returned', changes, mapOnly: true }));
   };
 
@@ -429,7 +429,7 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
       if (!attached) {
         if (stage) {
           setFallback(stage);
-          if (!intro) notice('Continue marking in 2.5D. A 3D walk needs the desktop app (CCFSimulator.exe).');
+          if (!intro) notice('Continue marking on the Stand Map. A 3D walk needs the desktop app (CCFSimulator.exe).');
           return;
         }
         notice('To walk a rack in 3D, please open the unified desktop app (CCFSimulator.exe).');

@@ -376,7 +376,7 @@ export async function run(output, width = 1280, height = 720) {
     await sleep(800);
     check(await stepNow() === 'walk-mark', 'four marks do not finish walk-mark by themselves either');
     await click('#tutorial-half-done');
-    await returnToast(page, '8 draft marks added in 2.5D to Rack 1. Nothing was approved or felled.');
+    await returnToast(page, '8 draft marks added on the Stand Map to Rack 1. Nothing was approved or felled.');
     check(await settleOn(['rack-overview']) === 'rack-overview', 'the second half leads to the rack comparison');
     {
       const v = await view();

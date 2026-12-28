@@ -86,8 +86,8 @@ test('no inspection hold; teach the marking keys on the two halves and carry Rac
   assert.match(step('marks-above').how, /^Choose Overhead \(O\)\./, 'Overhead is taught before the player works alone');
   assert.doesNotMatch(JSON.stringify(LESSON), /Tab → C/, 'the old arrow sequence is gone');
   assert.ok(LESSON.steps.every(s => !checkIdsOf(s.check).includes('standInspectionOpened')));
-  // Rack 2 through Extend with Rack 1 as the sample, and by hand when there is no sample. The rack keys are named on the
-  // comparison card and checked in the shortcuts guide and the key map.
+  // Rack 2 through Extend with Rack 1 as the sample, and by hand when there is no sample. Check the mini-map prompt
+  // and keep both keyboard alternatives in the shortcuts guide and key map.
   const rack2 = step('rack2-thinning');
   assert.equal(rack2.how, 'Extend Treatment uses your Rack 1 marks to suggest trees to keep and fell in Rack 2. ' +
     'On larger stands, this saves you marking each rack from scratch. Open the Extend tab. Use Rack 1 as the source and tick Rack 2 as the target. Check the preview, then choose Apply Marks & Stage Removals.');
@@ -96,7 +96,7 @@ test('no inspection hold; teach the marking keys on the two halves and carry Rac
   assert.equal(LESSON.steps[LESSON.steps.indexOf(rack2) - 1].id, 'rack2-habitat');
   assert.equal(step('rack2-habitat').extendTreatment, undefined, 'the Habitat Tree card leaves Extend for the next one');
   assert.equal(rack2.extendTreatment, true);
-  assert.match(step('rack-overview').how, /Use Q \/ E to switch racks\./);
+  assert.match(step('rack-overview').how, /Use the mini-map to switch racks\./);
   assert.match(new Map(SHORTCUTS).get('Q / E'), /previous \/ next rack/);
   assert.deepEqual({ ...shortcutAction({ key: 'q', code: 'KeyQ' }) }, { action: 'rack', delta: -1 });
   assert.deepEqual({ ...shortcutAction({ key: 'e', code: 'KeyE' }) }, { action: 'rack', delta: 1 });

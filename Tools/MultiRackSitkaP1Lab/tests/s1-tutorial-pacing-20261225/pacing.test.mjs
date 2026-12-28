@@ -136,6 +136,30 @@ test('1: every key the two cards name does what the card says', () => {
   assert.match(guide.get('R'), /angled whole-stand view/);
 });
 
+test('only the named control advances the reading, and a later action still needs evidence', async () => {
+  const page = await start(passed('rack-overview'), 'rack-overview');
+  hooks.tutorialControl('pane-plan');
+  page.render();
+  assert.equal(page.step(), 'rack-overview');
+  hooks.tutorialControl('pane-rack');
+  page.render();
+  assert.equal(page.step(), 'rack2-habitat');
+  hooks.tutorialControl('overlays');
+  page.render();
+  assert.equal(page.step(), 'rack2-habitat');
+  assert.equal(page.entry().activeStepId, 'rack2-habitat');
+});
+
+test('the map cannot stand in for an available desktop walk', async () => {
+  const page = await start([], null, { desktop: true });
+  hooks.tutorialControl('overhead');
+  page.render();
+  assert.equal(page.step(), 'look-around');
+  hooks.walkFinished({ rackIndex: 0, state: 'returned' }, 'pocket');
+  page.render();
+  assert.equal(page.step(), 'crop');
+});
+
 test('2: both halves are ended by the player without rival quotas', () => {
   for (const id of ['rack1-framework', 'walk-mark']) {
     const step = stepOf(STAGE_1, id);

@@ -27,7 +27,7 @@ const ui = {
   starterLoading: false, // a quiet starter-woodland create is waiting for the page or the server
   starterTransportLost: false, // the last quiet starter-woodland create got no answer from the page server
   comparison: null,
-  welcomeSession: null,
+  welcomeRoot: null,
   openingWalk: null, // Scenario 1's opening walk, waiting for its starter woodland to be the open one
   startSent: false, // the New Woodland dialog has sent the create a Scenario 1 start is waiting for
   starterWaitExpired: false, // the last quiet starter-woodland create gave up waiting for the page's start-up read
@@ -1182,7 +1182,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
       'aria-labelledby': 'tutorial-step-prompt' },
       el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step)),
       ...paragraphs(step.note, { class: 'tutorial-step-note' }));
-    if (lesson.openingTargets && ui.welcomeSession === snapshot.view.sessionId &&
+    if (lesson.openingTargets && ui.welcomeRoot === rootKey() &&
         ['crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above'].includes(step.id)) {
       card.prepend(el('p', { class: 'tutorial-step-note' }, 'Welcome to the Stand Map. Here you can see both racks and check your marks.'));
     }
@@ -1449,7 +1449,8 @@ function afterRackWalk(result, stage) {
   const entry = lessonEntry(progress, lesson.lessonId);
   const step = currentStep(lesson, entry);
   if (!step?.visit || step.visit !== stage) return;
-  if (stage === 'pocket') ui.welcomeSession = state.view.sessionId;
+  // Keep the welcome through any already-completed steps, until the player changes the returned plan.
+  if (stage === 'pocket') ui.welcomeRoot = rootKey();
   if (step.secondHalfAfterWalk) { openRack1SecondHalf(lesson.lessonId, step.id); return; }
   completeStep(lesson, entry, step, snapshotOf(state));
   ui.renderKey = null;

@@ -504,7 +504,7 @@ export async function play({ url, baseUrl }, width, height, live, output, option
     const walked = live && walkOutcome === 'return';
     if (!walked) await shot('step6-second-half');
     // Watch for the toast from here: on a slow machine it can be gone again before this loop has noticed that the step is done.
-    const returned = walked ? null : returnToast(page, /^\d+ draft marks added in 2\.5D to Rack 1\. Nothing was approved or felled\.$/, 180000);
+    const returned = walked ? null : returnToast(page, /^\d+ draft marks added on the Stand Map to Rack 1\. Nothing was approved or felled\.$/, 180000);
     returned?.catch(() => {}); // reported below, where it is awaited
     // Mark the second half on the map: Retain each ring's tree and add its strongest free rival. The step stays until the
     // player ends it.

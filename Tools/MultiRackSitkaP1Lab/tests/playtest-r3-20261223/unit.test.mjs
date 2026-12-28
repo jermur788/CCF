@@ -98,7 +98,7 @@ test('the return toast says how many draft marks arrived', () => {
   assert.equal(returnToast(walk([add('a', 'CropTree'), { treeId: 'b', before: 'PendingFell', after: null }])),
     '1 draft mark arrived from your 3D walk of Rack 1. 1 mark was removed. Nothing was approved or felled.');
   assert.equal(returnToast(walk([])), 'Back from your 3D walk of Rack 1. No draft marks came back.');
-  assert.match(returnToast(walk([add('a', 'CropTree')], { mapOnly: true })), /^1 draft mark added in 2\.5D to Rack 1\./);
+  assert.match(returnToast(walk([add('a', 'CropTree')], { mapOnly: true })), /^1 draft mark added on the Stand Map to Rack 1\./);
   assert.doesNotMatch(returnToast(walk([add('a', 'CropTree')])), /Receipt/);
   // Cancelled and expired walks are not toasts: they keep the persistent summary wording.
   assert.match(returnToast({ ...walk([add('a', 'CropTree')]), state: 'cancelled' }), /^3D walk cancelled/);
