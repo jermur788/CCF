@@ -15,9 +15,9 @@ test('mark invites a choice without prescribing a rival or tree number', () => {
   assert.equal(mark.note, undefined);
 });
 
-test('Stage 1 and Stage 2 match the four-stage playtest wording of 2026-12-27', async () => {
+test('Stage 1 and Stage 2 match the Stand Map playtest wording of 2026-12-28', async () => {
   // Load the deliberate copy revision directly from Git, without a second checkout.
-  const base = 'fe0593ce07b7d611b28ed67ca0a855194d4bd4be';
+  const base = '1f500472e753500636b1a33e9e13197b457f8228';
   const path = 'Tools/MultiRackSitkaP1Lab/src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
   const source = execFileSync('git', ['show', base + ':' + path], { cwd: import.meta.dirname });
   assert.equal(readFileSync(new URL('../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js', import.meta.url), 'utf8'),
@@ -25,9 +25,15 @@ test('Stage 1 and Stage 2 match the four-stage playtest wording of 2026-12-27', 
   const approved = await import('data:text/javascript;base64,' + source.toString('base64'));
   assert.deepEqual(LESSON.steps, approved.LESSON.steps);
 
-  // The new copy and the retired walk are the only intentional changes to the earlier lesson.
+  // The opening walk keeps its checks, rack and visit. Only the player-facing guidance changed.
+  const opening = lesson => {
+    const { how, overhead, ...other } = lesson.steps[0];
+    return { ...other, spotlightOnMap: overhead.spotlight };
+  };
+  // Compare all the other unchanged cards with the earlier lesson.
   const earlier = execFileSync('git', ['show', '1807605cbf0ec07880eb5dbe9a5ea4aeb9df5e93:' + path], { cwd: import.meta.dirname });
   const old = await import('data:text/javascript;base64,' + earlier.toString('base64'));
-  const unchanged = steps => steps.filter(step => !['walk-mark', 'rack-overview', 'rack2-thinning', 'rack2-walk', 'follow-up'].includes(step.id));
+  assert.deepEqual(opening(approved.LESSON), opening(old.LESSON));
+  const unchanged = steps => steps.filter(step => !['look-around', 'walk-mark', 'rack-overview', 'rack2-thinning', 'rack2-walk', 'follow-up'].includes(step.id));
   for (const key of ['LESSON', 'STAGE_2']) assert.deepEqual(unchanged(approved[key].steps), unchanged(old[key].steps));
 });
