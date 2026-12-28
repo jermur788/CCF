@@ -85,17 +85,17 @@ Shader "CCF/Woodland/Spruce"
             #include "WoodlandMoss.hlsl"
             TEXTURE2D(_Moss);
             TEXTURE2D(_Relief);
-            half RootMoss(float3 p, half3 normal, half3 tint, inout SurfaceData surface)
+            void RootMoss(float3 p, half3 normal, half3 tint, inout SurfaceData surface, inout half contact)
             {
                 // The walk sends one decision for every distance of the model.
                 // Zero is reserved for displays outside the walk.
                 float4 ground = UNITY_ACCESS_INSTANCED_PROP(Spruce, _RootGround);
                 bool rack = ground.w != 0;
                 if (rack) surface.albedo *= tint;
-                UNITY_BRANCH if (ground.w < 0) return 0;
+                UNITY_BRANCH if (ground.w < 0) return;
                 float soil = rack ? dot(ground.xy, p.xz) + ground.z : GetObjectToWorldMatrix()._m13;
                 float height = p.y - soil;
-                UNITY_BRANCH if (height > 1.18) return 0;
+                UNITY_BRANCH if (height > 1.18) return;
 
                 // Shared across the fitted parts of one tree, independent of scale.
                 float seed = UNITY_ACCESS_INSTANCED_PROP(Spruce, _TreeData).z;
@@ -115,13 +115,13 @@ Shader "CCF/Woodland/Spruce"
                     // The bark meets the apron even on a face with little moss above it.
                     half foot = 1 - smoothstep(.055h, .29h, height);
                     WoodlandMoss(moss, max(foot, cover * .95h), surface);
-                    return foot;
+                    contact = foot;
+                    return;
                 }
                 // Keep the older displays and their vertex tint unchanged.
                 half3 velvet = moss * half3(1.25h, 1.04h, 1.14h) + half3(.012h, .018h, .009h);
                 surface.albedo = lerp(surface.albedo, velvet, .88h * cover);
                 surface.smoothness = lerp(surface.smoothness, .075h, cover);
-                return 0;
             }
             #endif
 
@@ -189,7 +189,8 @@ Shader "CCF/Woodland/Spruce"
                     lighting.normalWS = BeechBark(p, normalize(input.normalWS), surface);
                 #endif
                 #if defined(_ROOT_MOSS) && !defined(_ALPHATEST_ON)
-                    half contact = RootMoss(input.positionWS, normalize(input.normalWS), tint, surface);
+                    half contact = 0;
+                    RootMoss(input.positionWS, normalize(input.normalWS), tint, surface, contact);
                     if (UNITY_ACCESS_INSTANCED_PROP(Spruce, _RootGround).w == 0) surface.albedo *= tint;
                 #else
                     surface.albedo *= tint;
