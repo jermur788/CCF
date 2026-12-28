@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
-using Object = UnityEngine.Object;
 
 // Copy only the bark faces crossing the stroke. Pigment uses a repeating
 // cutout along the circumference and clamps to transparent above and below.
@@ -356,8 +355,8 @@ internal sealed class RackPaintMarks
     public void Remove(GameObject paint)
     {
         paint.SetActive(false);
-        foreach (var part in paint.GetComponentsInChildren<MeshFilter>(true)) Object.Destroy(part.sharedMesh);
-        Object.Destroy(paint);
+        foreach (var part in paint.GetComponentsInChildren<MeshFilter>(true)) CoreUtils.Destroy(part.sharedMesh);
+        CoreUtils.Destroy(paint);
     }
 
     // The lowest height at which a forked trunk's second leg shows outside the
