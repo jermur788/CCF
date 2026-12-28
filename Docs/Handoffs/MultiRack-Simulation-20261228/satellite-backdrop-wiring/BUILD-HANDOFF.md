@@ -1,0 +1,115 @@
+# Map Backdrop in the live woodland
+
+Built locally on `feat/multi-2d-satellite-backdrop-wiring-20261228` from `aed74120cb2d133e0fcd34a9919999e80631ce61`. No push, merge, acceptance or integration claim. Two inherited checks remain red, detailed below.
+
+## Player behaviour
+
+Open Overlays → Map Backdrop. Clean Woodland starts selected. Choose **Load local imagery**, select one PNG and one location JSON together, and choose **Satellite / Map Backdrop**. Either order works. **Backdrop Opacity** starts at 65% and goes from 0% to 100%. The controls support Tab, arrow keys, Home, End and Enter. Image credit is plain text at the map edge and disappears at 0% or on Clean Woodland.
+
+A missing location, incomplete pair, unreadable file or unavailable map display gives a short message in the panel. A refused replacement leaves the current image and selection alone. No file goes to the server. Only style and integer opacity go into sessionStorage under `ccf.map-backdrop`. Reload keeps those settings but clears the files. Another woodland drops the files even if its layout is identical. A rack change inside the same woodland keeps them. No save format, simulation, server API or localStorage change.
+
+## Location file
+
+Example only, using a synthetic test anchor. The app supplies no coordinates. Use your own surveyed values and imagery you have permission to use.
+
+```json
+{
+  "geoAnchor": {
+    "originKind": "site-origin",
+    "lonDeg": -8,
+    "latDeg": 52,
+    "localOriginXM": 0,
+    "localOriginZM": 0,
+    "bearingDeg": 23
+  },
+  "bounds": { "minXM": -4, "minZM": -4, "maxXM": 44, "maxZM": 44 },
+  "attribution": "Synthetic test image"
+}
+```
+
+- UTF-8 JSON, maximum 8 KiB. All fields shown are required. Numbers must be finite JSON numbers. The player explicitly binds the files to the current session ID and woodland polygon data. A file cannot override that binding.
+- `originKind` is `survey-corner`, `survey-point` or `site-origin`. WGS84 longitude and latitude identify the point at the stated local X and Z in metres. Bearing is the clockwise angle of local +Z from true north, within ±360°. Optional ellipsoid `heightM` defaults to zero, within ±10,000 m. A centroid is not an anchor. The adapter rejects footprints crossing the date line or Web Mercator latitude limit, including its 50 m safety margin.
+- Bounds are the image edges in local metres. Right is +X and top is +Z. Each span must be 1–10,000 m, with the lower corner within 20,000 m of the anchor along each axis. The bounding rectangles of image and woodland must overlap. This check cannot prove the supplied survey is accurate or that every point inside an irregular boundary is covered.
+- Attribution is a nonblank single line of up to 120 characters, subject to the adapter's existing text policy. PNG only, maximum 24 MiB, 8,192 pixels per side and 16,777,216 pixels total. The signature and header are checked before decode. Source canvas size is capped at the smaller of 4,096 pixels and the live GPU texture limit. The snapshot needs 1,536 pixels per side. Very wide or narrow images and close zooms can lose detail.
+
+## Rendering and lifetime
+
+The live renderer remains three.js. The adapter's new imagery-only entry point uses its local loader, worker URL, display probe, ellipsoidal bridge and a worker-tiled footprint. After the player chooses Satellite with a valid pair, the browser decodes the picked PNG into a canvas through the File API. MapLibre renders a single north-up, transparent view in an inert off-screen host. The adapter captures the raster and four projected corners, then removes the map and its WebGL context immediately. A 15-second deadline covers a stalled module or worker. Switching style or woodland aborts outstanding work and late results cannot replace newer choices.
+
+The existing flat and relief floor materials map local X and negated scene Z into the projected image. The shader blends just the surface colour before lighting and shadows. This keeps the original meshes, terrain elevations, picking, tree geometry, rack surfaces, ground overlays, contour lines and camera. Clean Woodland restores the original material hooks and disposes the extra texture. The decoded source can be reused on this page. The static graph still loads the small adapter modules and adapter CSS. The vendor bundle, loader, vendor CSS and worker load only on demand. No flat map or SVG crowns are mounted.
+
+No tile service, remote provider, location lookup, imagery URL, blob fetch or policy change. A tile server on another port is unsupported by the current connection policy. The local-file workflow works offline while the simulator itself is running locally.
+
+## Changes since the adapter approval
+
+Commit `e8b2f0b91` copied only the two approved directories, with one changed line in the 30 files from `5ad9d8b54cc3866da8a9ad114757b99f2c4b9ffa`. The default evidence path in `tests/maplibre-adapter/run.sh` now uses the temporary directory. No vendored byte changed. Subsequent changes within those directories are limited to the following files.
+
+- `map/maplibre/adapter.js` adds the one-shot canvas renderer. The original flat renderer remains unused by the live page.
+- `map/maplibre/imagery-policy.js` exports its existing credit filter for reuse.
+- `tests/maplibre-adapter/drive-maplibre-cdp.mjs` honours CCF_ANGLE and records the existing B01 contract exception as a failure so B02–B32 also run.
+- `tests/maplibre-adapter/verify-staging.mjs` accepts the external manifest path via CCF_MAPLIBRE_MANIFEST for B32. No condition or expected result changed.
+
+Outside those directories, the lab changes are static registrations in `src/Ui/MultiRoutes.cs` and `src/Ui/SitkaP1.Ui.csproj`, controls and binding in `src/Ui/multi/{main.js,multi.html,multi.css,map/backdrop.js}`, floor support in `src/Ui/multi/map/view25d/{adapter.js,geometry.js}` and `tests/satellite-backdrop/{unit.mjs,e2e.mjs}`.
+
+## Verification
+
+Release build and real loopback server, .NET 8.0.133, Chromium with CCF_ANGLE=gl and a 180-second timeout per browser process. The only test imagery is synthetic. The live test uses two independent viewport runs. The evidence folder is `~/ccf-scratch/overnight-2d-20261228-evidence/t1`. No protected listener or personal save was used.
+
+| Check | Result |
+| --- | --- |
+| Release UI build | PASS, 0 warnings, 0 errors |
+| Module graph | PASS, 63 modules (55 on base), acyclic, all reachable, 1 module script |
+| Vendor integrity / geo oracle / B24 attempts / split-session cancellation | PASS 18/18, 38/38, 31/31, 16/16 |
+| Standalone adapter browser matrix | **31/32**, B01 fails on the changed contract. B02–B32 pass. Zero console errors, policy violations, failed requests, non-loopback requests or skipped self-tests |
+| Staging, branch mode | Part 1 PASS, 7/7 modules. Integration pending 1, problems 0 |
+| Staging, candidate mode | **FAIL**, 30/31 present, 1 pending, 1 problem. Exact diagnostic below |
+| Backdrop unit checks | PASS 59/59 |
+| Live /multi at 1280×720 and 1920×1080 | PASS 47/47 each. Zero console errors, page exceptions, policy violations, HTTP errors or requests outside loopback |
+| Intentional faults in served test responses only, 1280×720 | Both detected, each exit 1. Horizontal reflection gives [0,0,0,0,0] matching samples at the first pose. Leaving the credit visible fails “0% hides attribution” |
+| Existing Node regression scripts | PASS 58/58 on base and candidate, same exit and PASS-line counts. 44 view25d test scripts plus 14 tests covering the panel, overlay controls or Map Key |
+
+The pixel test uses a 23° bearing, four distinct colour regions and a separate landmark at (12, 26) m. It reads the live WebGL framebuffer at projected world points at 9° and 42° from vertical with different headings and zooms. It compares clean, 65%, 100% and 0% and checks the image against the elevation grid on Rolling Hills. It also checks tree selection, Crop Tree marking, moisture, Map Key, minimap, contours, texture release, invalid replacements, session boundaries, WebGL refusal, a silent worker and an empty loader.
+
+The first exploratory run using the older default-woodland helper timed out entering the woodland. A direct run succeeded and the repeatable test now creates a sparse stand through the real API before opening the page. A 1280×720 exploratory mouse click at the centre of the existing Contours button hit the navigation pill with the inspector open. The final test uses keyboard activation for Contours. No existing toolbar layout was changed. A partial archive for baseline comparisons lacked the server DLL and some unchanged source references. The server-dependent west-approach baseline ran in the supplied worktree before UI edits. The other scripts ran against the base archive with the missing unchanged sources made available. An early candidate-cycling failure from DOM access during module import was fixed by binding the controls at page startup.
+
+### Remaining checks
+
+The standalone B01 test originally stopped the suite on `MapRenderer missing required method: hitTestClientPoint`. The current shell requires eight methods including hit testing and camera control. The original flat adapter still has its approved five. No placeholder methods or contract changes were added to make B01 pass. The live renderer passes the actual contract and handles those interactions itself.
+
+Exact candidate output for the remaining registration follows.
+
+```text
+FAIL    [csp] PlayerApi.cs PagePolicy img-src includes data: blob: 'self' - missing blob: 'self' (have "img-src data:")
+FAIL not integrated: PlayerApi.cs PagePolicy img-src includes data: blob: 'self' - missing blob: 'self' (have "img-src data:")
+DIRECT MERGE NOT AUTHORISED: 1 Part 2 registration(s) pending (see PENDING lines). Part 1 is not mergeable alone; combine it with the Part 2 registrations or obtain an integrator-approved waiver.
+STAGING_SUMMARY: part1=PASS, integration=FAIL, pending=1, problems=1
+```
+
+The test applies the Part 1 URL-image requirements. The live canvas route passed under the original policy. Integrator disposition is still needed. No independent review, full integration gate, real survey accuracy test, cross-browser test or Clean Woodland performance benchmark is claimed. Stand Inspection is disabled in this base. Its existing Node tests ran, with no attempt to enable it. Attribution stays on while an image is enabled above zero opacity even if the player pans away from its footprint.
+
+### Reproduction
+
+From the repository root with the supplied environment loaded, build with `dotnet build Tools/MultiRackSitkaP1Lab/src/Ui/SitkaP1.Ui.csproj -c Release` and run `NODE_OPTIONS=--no-warnings node Tools/MultiRackSitkaP1Lab/build/2d-gate/module-graph.mjs`. Lab-relative browser and unit commands follow. PLAYWRIGHT_MODULE points to the Playwright folder. Repeat the browser command at 1920x1080. Use BACKDROP_MUTATE=mirror or BACKDROP_MUTATE=credit for the two negative runs.
+
+```sh
+node tests/satellite-backdrop/unit.mjs
+CCF_ANGLE=gl timeout 180s node tests/satellite-backdrop/e2e.mjs 1280x720
+```
+
+For the adapter, the manifest comes from `git show 5ad9d8b54cc3866da8a9ad114757b99f2c4b9ffa:specs/multi-2d-maplibre-adapter-v1/integration-staging.json` in external scratch storage. Set CCF_MAPLIBRE_MANIFEST to that exact file. Run the individual scripts from the lab to keep output within the task fence. The old run.sh writes its summary to a different handoff folder.
+
+```sh
+for check in verify-vendor test-geo-anchor test-b24-attempts test-split-session-cancel verify-staging
+do
+  node "tests/maplibre-adapter/$check.mjs"
+done
+node tests/maplibre-adapter/verify-staging.mjs --candidate . --manifest "$CCF_MAPLIBRE_MANIFEST"
+CCF_ANGLE=gl timeout 180s node tests/maplibre-adapter/drive-maplibre-cdp.mjs --out "$E/adapter"
+```
+
+### Screenshots
+
+| Viewport | Overlays at 65% | Rotated ground at 100% |
+| --- | --- | --- |
+| 1280×720 | [Controls](1280x720-controls.jpg) | [Ground](1280x720-ground.jpg) |
+| 1920×1080 | [Controls](1920x1080-controls.jpg) | [Ground](1920x1080-ground.jpg) |
