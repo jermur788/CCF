@@ -15,7 +15,8 @@ for (const direction of [1, -1]) {
     const halfOf = t => ['a', 'd', 'e'].includes(t.treeId) ? 'second' : 'first';
     const visit = (list, half) => stepThrough(guidedCropCandidates(cycle(list).entries, half, halfOf), null, direction)?.entry.treeId;
     assert.equal(visit(trees, 'second'), direction > 0 ? 'd' : 'e');
-    assert.equal(visit(trees.filter(t => !['d', 'e'].includes(t.treeId)), 'second'), direction > 0 ? 'f' : 'g');
+    assert.equal(visit(trees.filter(t => !['d', 'e'].includes(t.treeId)), 'second'), undefined);
+    assert.equal(visit(trees.filter(t => !['f', 'g'].includes(t.treeId)), 'first'), undefined);
     assert.equal(visit(trees, 'first'), direction > 0 ? 'f' : 'g');
     assert.equal(visit(trees, 'none'), undefined);
     assert.equal(visit(trees, null), direction > 0 ? 'd' : 'g');
