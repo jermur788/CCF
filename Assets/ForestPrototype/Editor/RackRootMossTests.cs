@@ -104,6 +104,87 @@ public sealed class RackRootMossTests
         StringAssert.Contains("if (ground.w < 0) return;", shader);
         StringAssert.Contains("RootMoss(input.positionWS", shader);
         StringAssert.Contains("WoodlandMoss(moss, max(foot, cover", shader);
+        if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+        {
+            Ground();
+            CheckRenderedFoot(Plant(Selected), true);
+            CheckRenderedFoot(Plant(Clean), false);
+        }
+    }
+
+    // A card at the soil line avoids depending on a particular model's UVs or
+    // silhouette. Changing only the moss texture must affect only selected bark.
+    void CheckRenderedFoot(Transform tree, bool selected)
+    {
+        var bark = tree.GetComponentsInChildren<Renderer>(true)
+            .First(r => r.sharedMaterials.Any(m => m && m.IsKeywordEnabled("_ROOT_MOSS")));
+        var material = new Material(bark.sharedMaterials.First(m => m && m.IsKeywordEnabled("_ROOT_MOSS")));
+        var block = new MaterialPropertyBlock();
+        bark.GetPropertyBlock(block);
+        var soil = block.GetVector("_RootGround");
+        var card = GameObject.CreatePrimitive(PrimitiveType.Plane);
+        card.transform.SetParent(stand);
+        card.layer = 28;
+        card.transform.position = Foot + Vector3.up * (soil.x * Foot.x + soil.y * Foot.z + soil.z + .02f);
+        var renderer = card.GetComponent<Renderer>();
+        renderer.sharedMaterial = material;
+        renderer.SetPropertyBlock(block);
+        var eye = new GameObject("Test eye").AddComponent<Camera>();
+        eye.transform.SetParent(stand);
+        eye.enabled = false;
+        eye.cullingMask = 1 << card.layer;
+        eye.transform.position = card.transform.position + Vector3.up;
+        eye.transform.rotation = Quaternion.Euler(90, 0, 0);
+        eye.orthographic = true;
+        eye.orthographicSize = .1f;
+        var target = RenderTexture.GetTemporary(32, 32, 24);
+        var pixel = new Texture2D(1, 1);
+        var previous = RenderTexture.active;
+        bool asyncBefore = UnityEditor.ShaderUtil.allowAsyncCompilation;
+        Color Sample(Texture mossTexture)
+        {
+            material.SetTexture("_Moss", mossTexture);
+            eye.Render();
+            RenderTexture.active = target;
+            pixel.ReadPixels(new Rect(16, 16, 1, 1), 0, 0);
+            return pixel.GetPixel(0, 0);
+        }
+        try
+        {
+            UnityEditor.ShaderUtil.allowAsyncCompilation = false;
+            eye.targetTexture = target;
+            float change = Sample(Texture2D.whiteTexture).grayscale - Sample(Texture2D.blackTexture).grayscale;
+            if (selected) Assert.That(change, Is.GreaterThan(.1f));
+            else Assert.That(Mathf.Abs(change), Is.LessThan(.02f));
+        }
+        finally
+        {
+            UnityEditor.ShaderUtil.allowAsyncCompilation = asyncBefore;
+            RenderTexture.active = previous;
+            eye.targetTexture = null;
+            RenderTexture.ReleaseTemporary(target);
+            Object.DestroyImmediate(pixel);
+            Object.DestroyImmediate(material);
+            Object.DestroyImmediate(card);
+        }
+    }
+
+    [Test]
+    public void DistantTuftsSinkAndReturnWithoutChangingTheApron()
+    {
+        Ground();
+        Plant(Selected);
+        var cover = moss.Mask.GetRawTextureData();
+        var points = moss.Mesh.vertices;
+        var triangles = moss.Mesh.triangles;
+        moss.ShowNear(Foot + 10 * Vector3.right);
+        Assert.That(moss.Mesh.vertices[0].y, Is.LessThan(points[0].y));
+        moss.ShowNear(Foot + 18 * Vector3.right);
+        Assert.That(moss.Mesh.triangles, Is.Empty);
+        moss.ShowNear(Foot);
+        CollectionAssert.AreEqual(triangles, moss.Mesh.triangles);
+        CollectionAssert.AreEqual(points, moss.Mesh.vertices);
+        CollectionAssert.AreEqual(cover, moss.Mask.GetRawTextureData());
     }
 
     [TestCase(true)]
