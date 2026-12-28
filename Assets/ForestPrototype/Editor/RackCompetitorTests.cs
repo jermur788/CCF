@@ -28,7 +28,7 @@ public sealed class RackCompetitorTests
         // Every other tree keeps its spray, whatever can is in hand.
         foreach (var mark in new[] { "", "HabitatTree", "PendingFell", "ApprovedFell" })
             Assert.That(RackCompetitors.Inspects(mark, mark, false), Is.False, mark);
-        Assert.That(RackCompetitors.Inspects("", "CropTree", false), Is.False, "not until the Woodland Map has confirmed it");
+        Assert.That(RackCompetitors.Inspects("", "CropTree", false), Is.False, "not until the Stand Map has confirmed it");
         Assert.That(RackCompetitors.Inspects("HabitatTree", "CropTree", false), Is.False, "nor while it changes from another mark");
         Assert.That(RackCompetitors.Inspects("CropTree", "", false), Is.False, "nor while its mark is being cleared");
         Assert.That(RackCompetitors.Inspects("CropTree", "CropTree", buffer: true), Is.False, "the bridge ranks this rack only");
@@ -172,7 +172,7 @@ public sealed class RackCompetitorTests
         var root = new VisualElement();
         new RackWalkHud(root).Render(State(null, null));
         var keys = root.Q(className: "sight-keys").Query<Label>(className: "keycap").ToList();
-        Assert.That(keys.Select(l => l.text), Is.SupersetOf(new[] { "F", "E", "T", "Tab", "R", "Esc" }));
+        Assert.That(keys.Select(l => l.text), Is.SupersetOf(new[] { "F", "E", "V", "Tab", "R", "Esc" }));
         Assert.That(keys.Select(l => l.text), Has.None.EqualTo("Y").And.None.EqualTo("F10"));
         Assert.That(root.Query<Label>().ToList().Count(l => (l.text ?? "").Contains("Left-click a Crop Tree for rivals")), Is.EqualTo(2), "the bottom bar and the Minimal Sight keys");
     }

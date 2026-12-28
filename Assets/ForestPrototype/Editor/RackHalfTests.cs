@@ -242,7 +242,7 @@ public sealed class RackHalfTests
         Assert.That(report.Complete && report.HabitatAvailable && !report.HalfHabitat, Is.True);
         var guide = Guide(tutorial, rack);
         Assert.That(guide.Step, Is.EqualTo(RackStep.HalfHabitat));
-        Assert.That(guide.Ready, Is.True, "the Woodland Map check already passes");
+        Assert.That(guide.Ready, Is.True, "the Stand Map check already passes");
         Assert.That(guide.Copy, Does.Contain("optional").And.Contain("return whenever you like").And.Contain("press T"));
         // Deliberate change (round 3): the tablet job is already done on this walk, so raising the
         // tablet again moves straight on to finishing, with or without the extra Habitat Tree.
@@ -286,7 +286,7 @@ public sealed class RackHalfTests
         var report = rack.Report();
         Assert.That(report.DeadCrop, Is.True);
         Assert.That(report.FirstCount, Is.EqualTo(4));
-        Assert.That(report.Complete, Is.False, "the Woodland Map counts every marked Crop Tree, and a dead one never passes");
+        Assert.That(report.Complete, Is.False, "the Stand Map counts every marked Crop Tree, and a dead one never passes");
     }
 
     // Deliberate change (round 3): the Field Tablet lesson moved from the opening walk to the start
@@ -316,10 +316,10 @@ public sealed class RackHalfTests
         var (openTitle, openCopy) = RackCoach.Text(RackStep.Tablet, rack.Report(), true, Name, _ => "");
         var (inspectTitle, inspectCopy) = RackCoach.Text(RackStep.TabletInspect, rack.Report(), true, Name, _ => "");
         var (returnTitle, returnCopy) = RackCoach.Text(RackStep.Review, rack.Report(), true, Name, _ => "");
-        Assert.That(openTitle, Is.EqualTo("Raise your Field Tablet [T]"));
+        Assert.That(openTitle, Is.EqualTo("Raise your Field Tablet [Tab]"));
         Assert.That(openCopy, Does.Contain("first half").And.Contain("dashed gold"));
         Assert.That(inspectCopy, Does.Contain("Crop Trees").And.Contain("Habitat Trees").And.Contain("planned removals").And.Contain("Click a tree inside it"));
-        Assert.That(returnCopy, Does.Contain("Esc, then choose Return to Map"));
+        Assert.That(returnCopy, Does.Contain("Esc, then choose Return to Stand Map"));
         foreach (var text in new[] { openTitle, openCopy, inspectTitle, inspectCopy, returnTitle, returnCopy })
             Assert.That(text, Does.Not.Contain(" or press Esc"));
     }
@@ -352,7 +352,7 @@ public sealed class RackHalfTests
         Assert.That(report.Complete && report.HalfHabitat, Is.True);
         var guide = Guide(tutorial, rack);
         Assert.That(guide.Step, Is.EqualTo(RackStep.Tablet));
-        Assert.That(guide.Ready, Is.True, "the guide and the Woodland Map agree the half is done");
+        Assert.That(guide.Ready, Is.True, "the guide and the Stand Map agree the half is done");
         Assert.That(guide.Title, Is.EqualTo("Check the half on your Field Tablet"));
         Assert.That(RackWalkHud.ObjectiveLine(true, guide.Step, true, guide.Ready), Does.Not.Contain("Return").And.Not.Contain("Esc"));
         Assert.That(tutorial.Step(report, raised: true), Is.EqualTo(RackStep.TabletInspect));
@@ -466,7 +466,7 @@ public sealed class RackHalfTests
                         found.Add(Path.GetFileName(file) + ": " + literal.Value);
             }
         Assert.That(found, Is.Empty);
-        Assert.That(RackCoach.ReturnLabel, Is.EqualTo("Return to Map"));
+        Assert.That(RackCoach.ReturnLabel, Is.EqualTo("Return to Stand Map"));
     }
 
     [Test]
@@ -525,7 +525,7 @@ public sealed class RackHalfTests
         {
             var report = rack.Report();
             Assert.That((report.Marked, report.Full, report.Remaining.Count), Is.EqualTo((done, 6, 6 - done)));
-            Assert.That(report.Complete, Is.EqualTo(done >= Target), "the Woodland Map's own check is unchanged");
+            Assert.That(report.Complete, Is.EqualTo(done >= Target), "the Stand Map's own check is unchanged");
             Assert.That(report.Finished, Is.False);
             var guide = Guide(tutorial, rack);
             Assert.That(guide.Step, Is.EqualTo(RackStep.HalfCrop), $"after {done}");

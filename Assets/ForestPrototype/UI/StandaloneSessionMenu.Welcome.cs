@@ -15,13 +15,13 @@ public sealed partial class StandaloneSessionMenu
     private const string IntroBody = "Walk the plantation at eye level and notice how dark and crowded it is. "
         + "Look at the trunks. Most are straight. A few fork or have heavy side branches. This walk is for looking. "
         + "Later in Stage 1 you'll come back to Rack 1 with a spray can and mark trees yourself. "
-        + "Press Esc and choose Continue to Woodland Map when you're ready.";
+        + "Press Esc and choose Continue to Stand Map when you're ready.";
     private const string ThinnedBody = "The Work Plan has been carried out. Walk with W, A, S and D. "
         + "At a stump, look up. Is there more room around the Crop Tree’s crown? Look for white triangles on the Habitat Trees. "
         + "Press E to inspect a tree or Esc to go back.";
     private const string RackTitle = "Walking This Rack (Look Only)";
     private const string RackBody = "Explore the woodland at eye level. Press E to inspect a tree. "
-        + "Press Esc and choose Return to Woodland Map when you're ready.";
+        + "Press Esc and choose Return to Stand Map when you're ready.";
 
     private VisualElement welcome;
 

@@ -59,7 +59,6 @@ public sealed partial class StandaloneSessionMenu
             if (IsOpen || bridge.Closing || !Application.isFocused) return;
             if (command == RackCommand.CycleHud) display.CycleHud();
             else if (command == RackCommand.CycleLens) rackStand.CycleLens(display);
-            else if (command == RackCommand.CycleHold) display.CycleHold();
             else if (command == RackCommand.ReadPlan) bridge.ReadPlan();
             else if (command == RackCommand.ClearWaypoint) display.Waypoint.Clear();
             else if (command == RackCommand.DismissTabletHelp) display.DismissTabletHelp();
@@ -87,59 +86,65 @@ public sealed partial class StandaloneSessionMenu
         rackHud?.Show(active);
     }
 
-    void ToggleTablet()
+    bool released;
+
+    void OnApplicationFocus(bool focused)
     {
-        display.Toggle();
+        if (bridge == null || rackHud == null || IsOpen || startupScreen || bridge.Closing) return;
+        // A window switch can swallow the release half of a click or a drag.
         rackStand.SuspendInput();
-        if (display.Raised) display.ShowTabletHelpOnce();
-        freePointer = false;
+        if (!focused)
+        {
+            player.enabled = false;
+            UnityEngine.Cursor.lockState = CursorLockMode.None;
+            UnityEngine.Cursor.visible = true;
+        }
     }
 
     void UpdateRackPointer()
     {
-        var keyboard = Keyboard.current;
-        var mouse = Mouse.current;
-        if (keyboard?.escapeKey.wasPressedThisFrame == true)
+        var keys = Keyboard.current;
+        bool focused = Application.isFocused;
+        if (focused && keys != null)
         {
-            // Consume this frame even if the tablet was expanded or an Inspector is behind it.
-            if (display.Raised)
+            if (keys.escapeKey.wasPressedThisFrame)
             {
+                if (display.Raised) rackStand.Lower(display);
+                else if (!rackStand.Escape(display)) return;
                 escapeHandledFrame = Time.frameCount;
-                ToggleTablet();
-                player.enabled = Application.isFocused;
-                rackStand.UpdateHud(rackHud, freePointer, display);
-                return;
             }
-            if (Application.isFocused && rackStand.Escape(display)) escapeHandledFrame = Time.frameCount;
-            return;
+            else if (RackKeys.MapKey(keys.tabKey.wasPressedThisFrame, keys.altKey.isPressed))
+            {
+                display.Open(TabletPage.Map);
+                display.ShowTabletHelpOnce();
+                released = false;
+            }
+            else if (keys.eKey.wasPressedThisFrame && rackStand.OpenTree(display, rackStand.SightedTree))
+                released = false;
+            else if (!display.Raised && keys.vKey.wasPressedThisFrame) released = !released;
+
+            if (keys.deleteKey.wasPressedThisFrame) display.Waypoint.Clear();
+            if (display.TabletHelp && keys.enterKey.wasPressedThisFrame) display.DismissTabletHelp();
+            if (keys.rKey.wasPressedThisFrame) display.CycleHud();
+            if (keys.nKey.wasPressedThisFrame) RackPreferences.Toggle(RackPreferences.MiniKey);
+            if (keys.bKey.wasPressedThisFrame) display.ToggleSize();
+            if (keys.mKey.wasPressedThisFrame) RackKeys.TogglePanel(display, rackStand.Teaching);
+            if (keys.fKey.wasPressedThisFrame) rackStand.CycleLens(display);
+            var mouse = Mouse.current;
+            if (released && mouse?.leftButton.wasPressedThisFrame == true &&
+                !rackHud.ContainsPointer(mouse.position.ReadValue())) released = false;
         }
-        // Disabling the walker uses its normal cursor release and recapture
-        // hooks, including the two frames of warp protection on re-enable.
-        if (Application.isFocused && keyboard != null)
-        {
-            if (keyboard.deleteKey.wasPressedThisFrame) display.Waypoint.Clear();
-            if (display.TabletHelp && keyboard.enterKey.wasPressedThisFrame) display.DismissTabletHelp();
-            if (keyboard.rKey.wasPressedThisFrame) display.CycleHud();
-            if (keyboard.gKey.wasPressedThisFrame && display.Raised && !display.Expanded) display.CycleHold();
-            freePointer = RackKeys.Pointer(display, freePointer, keyboard.tabKey.wasPressedThisFrame, keyboard.bKey.wasPressedThisFrame);
-            if (keyboard.mKey.wasPressedThisFrame) RackKeys.TogglePanel(display, rackStand.Teaching);
-            if (keyboard.fKey.wasPressedThisFrame && !display.Raised)
-                rackStand.CycleLens(display);
-            if (keyboard.tKey.wasPressedThisFrame) ToggleTablet();
-        }
-        if (!Application.isFocused) freePointer = true;
-        else if (!display.Raised && freePointer && mouse?.leftButton.wasPressedThisFrame == true &&
-            !rackHud.ContainsPointer(mouse.position.ReadValue())) freePointer = false;
+        freePointer = RackKeys.FreePointer(display, focused, released);
         if (player.enabled == freePointer)
         {
             rackStand.SuspendInput();
             player.enabled = !freePointer;
         }
-        if (freePointer && RackKeys.TabletWalks(display))
+        if (freePointer)
         {
             UnityEngine.Cursor.lockState = CursorLockMode.None;
             UnityEngine.Cursor.visible = true;
-            if (Application.isFocused && keyboard != null) WalkWithTablet(keyboard);
+            if (focused && keys != null && RackKeys.TabletWalks(display)) WalkWithTablet(keys);
         }
         rackStand.UpdateHud(rackHud, freePointer, display);
     }
@@ -208,30 +213,48 @@ public sealed partial class StandaloneSessionMenu
         Debug.Log("CCF_BRIDGE_NOTICE");
     }
 
+    void RackSettings()
+    {
+        card.Clear();
+        var column = StartupColumn();
+        StartupLabel(column, "Settings", 34, true, 18);
+        StartupLabel(column, "Show the Crop Lens after spraying a Crop Tree.", 18, false, 8);
+        void Change(string key)
+        {
+            RackPreferences.Toggle(key);
+            RackSettings();
+        }
+        var auto = StartupButton(column, "Auto-show competitors   " + (RackPreferences.AutoShow ? "On" : "Off"),
+            () => Change(RackPreferences.AutoKey), false);
+        StartupButton(column, "Corner minimap   " + (RackPreferences.Minimap ? "On" : "Off"),
+            () => Change(RackPreferences.MiniKey), false);
+        StartupButton(column, "Back", PauseCard, true);
+        FocusWhenReady(auto);
+    }
+
     void RackControls()
     {
         var rows = new System.Collections.Generic.List<string[]> {
             WalkControls[0], WalkControls[1],
-            new[] { "E", "Inspect a tree. Hold aim on another to switch. E closes the card. It closes beyond 12 m." },
-            new[] { "T", "Raise or lower the read-only tablet. Keep looking with the mouse. Tab frees the cursor." },
-            new[] { "Tablet map", "WASD walks. With the cursor free, scroll over the map to zoom. Drag or use arrows to pan. Click a tree for details and a waypoint. Delete clears the waypoint." },
-            new[] { "G / B / R", "Change hold / expand or restore the tablet / cycle HUD." },
-            new[] { "Tab", "Free the cursor or return to mouse-look. B opens the full map with the cursor free." },
+            new[] { "Tab / E", "Open the Field Tablet on Map / aim at a trunk within 4 m for Tree Info. Esc lowers the tablet." },
+            new[] { "Tablet", "Click tabs or a tree. Scroll to zoom, drag to pan. Set Waypoint pins a tree. Delete clears the pin." },
+            new[] { "B / N", "Expand or restore the tablet / toggle the corner minimap." },
+            new[] { "V / R", "Free or lock the cursor on foot / cycle the HUD." },
             new[] { "M", "Open or close Why does this matter? on a guided walk." }
         };
         rows.Add(new[] { "Left on Crop Tree", "On a Crop Tree's trunk: list its ranked competitors and number them. It never sprays. Click again or Esc to close." });
         rows.Add(new[] { "F", bridge.FirstWalk
-            ? "Cycle lenses. In Crop Lens, aim at a blue mark to compare rivals. Amber rings show suggestions."
+            ? "Cycle lenses, including on the tablet. In Crop Lens, aim at a blue mark to compare rivals. Amber rings show suggestions."
             : "Cycle Crop Lens, Habitat Lens and Off. Amber rings suggest Crop Trees. Green dots suggest Habitat Trees." });
         if (bridge.CanMark)
         {
             rows.Add(new[] { "C / H / X", "Equip Crop (blue), Habitat (white) or Fell (orange). Scroll to change cans. Press the same key to stow." });
-            rows.Add(new[] { "Left-click", "Spray the selected colour on a trunk within 4 m, also with the Tree Inspector open." });
-            rows.Add(new[] { "Q", "Preview the canopy gap above orange Fell marks. Q restores the trees. This shows no future growth or light levels." });
+            rows.Add(new[] { "Left-click", "Spray the selected colour on a trunk within 4 m, with the tablet lowered." });
+            rows.Add(new[] { "Q", "Outline the crowns marked to fell on the ground. Press Q again to hide the outlines." });
             rows.Add(new[] { "Right-click", "Clear the aimed mark; a Crop Tree too, before giving it another. Backspace or U undoes the last confirmed change." });
-            rows.Add(new[] { "Draft", "Confirmed marks go to the Woodland Map. Habitat marks are session-only and disappear on reload." });
+            rows.Add(new[] { "Draft", "Confirmed marks go to the Stand Map. Habitat marks are session-only and disappear on reload." });
         }
-        rows.Add(new[] { "Esc", "Close the tablet or Inspector, then pause and choose Return to Map." });
+        rows.Add(new[] { "Esc", "Close the tablet or list, then pause and choose Return to Stand Map." });
         ShowControls(rows, PauseCard);
     }
 }

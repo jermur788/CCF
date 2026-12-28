@@ -1,32 +1,6 @@
 using UnityEngine;
 using UnityEngine.UIElements;
 
-// Viewport fractions include the rubber bumpers. The compact size keeps the aim in the middle of
-// the view clear; the expanded size gives the map most of the window. Neither may reach the guide
-// card on the right: `guideLeft` is that card's left edge as a fraction of the window width.
-internal readonly struct TabletDock
-{
-    // The gap kept before the guide card, and the narrowest the tablet becomes beside a wide guide.
-    public const float GuideGap = .015f, Narrowest = .25f;
-    public readonly float Left, Right, Height, DepthOffset;
-
-    public TabletDock(TabletHold hold, bool expanded, float guideLeft = 1)
-    {
-        bool portrait = hold == TabletHold.Portrait;
-        float right = expanded ? (portrait ? .62f : .95f) : .47f;
-        Right = Mathf.Max(Narrowest, Mathf.Min(right, guideLeft - GuideGap));
-        // Move right first. When the guide or the aim limits travel, give up at most
-        // 11.2% of the old span for the grip, preserving the narrowest dock.
-        float oldRight = portrait ? (expanded ? .42f : .36f) : (expanded ? .74f : .47f);
-        float oldWidth = Mathf.Min(oldRight, Right) - .02f;
-        float minWidth = Mathf.Max(Narrowest - .02f, oldWidth * .888f);
-        float gripSpace = portrait ? (expanded ? .22f : .165f) : (expanded ? .25f : .072f);
-        Left = Mathf.Min(gripSpace, Right - minWidth);
-        Height = expanded ? .86f : .78f;
-        DepthOffset = hold == TabletHold.Towards ? .11f : hold == TabletHold.Away ? -.11f : 0;
-    }
-}
-
 // The hero tablet in front of the camera, with the live panel on its TabletScreen
 // part. No physics layer or collider is needed. A pointer is read from the actual
 // plane of the glass.
@@ -48,7 +22,6 @@ internal sealed class RackTabletBody
     // The delivered case and its 16:10 glass, in metres.
     internal static readonly Vector2 Case = new(.27f, .185f), Glass = new(.256f, .160f);
     internal static readonly Vector3 GlassScale = new(Glass.x / .216f, Glass.y / .135f, 1);
-    const float HalfThickness = .009f;  // Includes the rubber bumpers.
     internal const float GlassDepth = .0092f;  // In front of the raised rim as well as the old recess.
     // Panel units along the glass. Text sizes in WalkOverlays.uss are in these.
     internal const int LongSide = 800, ShortSide = 500;
@@ -124,65 +97,32 @@ internal sealed class RackTabletBody
 
     public const float MapHeight = .92f;
 
-    public void Present(TabletHold hold, bool expanded, float guideLeft = 1)
+    // One upright grip, left of the sightline. FullMap uses the entire window instead.
+    public void Present(float guideLeft = 1)
     {
         full = false;
-        bool portrait = hold == TabletHold.Portrait;
         if (grip)
         {
-            // Keep the lower left corner under the palm as the case turns. The
-            // rear shell needs 0.15 mm of depth adjustment along the new edge.
             float inset = (Case.x - Case.y) / 2;
-            if (portrait)
-                grip.SetLocalPositionAndRotation(new Vector3(-inset, -inset, .00015f), Quaternion.Euler(0, 0, -90));
-            else
-                grip.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+            grip.SetLocalPositionAndRotation(new Vector3(-inset, -inset, .00015f), Quaternion.Euler(0, 0, -90));
         }
         anchor.SetActive(true);
         Root.style.display = DisplayStyle.Flex;
-        Root.EnableInClassList("portrait", portrait);
+        Root.EnableInClassList("portrait", true);
         rise = Mathf.MoveTowards(rise, 1, Time.unscaledDeltaTime * 4);
-        var dock = new TabletDock(hold, expanded, guideLeft);
-        float depth = Mathf.Max(.65f, eye.nearClipPlane * 2);
-        float lift = Mathf.SmoothStep(1, 0, rise);
-        // Project both ends of the case at their actual depths. Rotating a
-        // centred mesh after translating it would skew the off-axis face.
-        Vector3 Edge(float x, float offset) =>
-            eye.ViewportToWorldPoint(new Vector3(x, .5f, depth * (1 + offset)));
-        // Keep the fitted span. Leave a walking sightline beside the upright case,
-        // and keep the landscape map near its position with a notification showing.
-        // Shift both ends before projecting so the tilt still fits the guide.
-        float shift = 0;
-        if (expanded)
-        {
-            float excess = portrait ? dock.Left - .145f : (dock.Left + dock.Right) / 2 - .405f;
-            shift = Mathf.Max(0, excess);
-        }
-        float right = dock.Right - shift;
-        var left = Edge(dock.Left - shift, -dock.DepthOffset);
-        var across = Edge(right, dock.DepthOffset) - left;
-        var up = eye.transform.up;
+        const float left = .075f;
+        float depth = Mathf.Max(.82f, eye.nearClipPlane * 2);
         float viewHeight = 2 * depth * Mathf.Tan(eye.fieldOfView * Mathf.Deg2Rad / 2);
-        Vector2 size = portrait ? new Vector2(Case.y, Case.x) : Case;
-        // One scale for both ways, so the case and its page are never stretched.
-        float scale = Mathf.Min(across.magnitude / size.x,
-            viewHeight * (1 - Mathf.Abs(dock.DepthOffset)) * dock.Height / size.y);
-        var middle = left + across.normalized * (scale * size.x / 2);
-        var forward = Vector3.Cross(across.normalized, up);
-        // The dock is measured halfway through the case. Slide left just enough
-        // to keep both faces of the right bumper behind the same sight line.
-        var rim = middle + across.normalized * (scale * size.x / 2);
-        float slope = (right - .5f) * viewHeight * eye.aspect / depth;
-        var normal = eye.transform.right - slope * eye.transform.forward;
-        float overhang = Vector3.Dot(rim - eye.transform.position, normal)
-            + Mathf.Abs(Vector3.Dot(forward, normal)) * scale * HalfThickness;
-        middle -= eye.transform.right * Mathf.Max(0, overhang);
-        anchor.transform.SetPositionAndRotation(middle - up * (lift * viewHeight),
-            Quaternion.LookRotation(forward, up) * Quaternion.Euler(0, 0, portrait ? 90 : 0));
+        float available = Mathf.Clamp(guideLeft - left - .02f, .16f, .35f);
+        float scale = viewHeight * Mathf.Min(.72f / Case.x, available * eye.aspect / Case.y);
+        float x = left + scale * Case.y / (2 * viewHeight * eye.aspect);
+        float y = .49f - Mathf.SmoothStep(1, 0, rise);
+        anchor.transform.SetPositionAndRotation(eye.ViewportToWorldPoint(new Vector3(x, y, depth)),
+            eye.transform.rotation * Quaternion.Euler(0, 0, 90));
         anchor.transform.localScale = Vector3.one * scale;
         float pixels = Glass.x * scale / viewHeight * Screen.height;
-        GlassPixels = portrait ? new Vector2(pixels * Glass.y / Glass.x, pixels) : new Vector2(pixels, pixels * Glass.y / Glass.x);
-        Resize(portrait, pixels);
+        GlassPixels = new Vector2(pixels * Glass.y / Glass.x, pixels);
+        Resize(true, pixels);
     }
 
     // Where a point on the glass lies on the page. Both run from 0 to 1, the glass

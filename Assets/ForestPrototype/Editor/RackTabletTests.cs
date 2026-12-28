@@ -420,21 +420,18 @@ public sealed class RackTabletTests
             Assert.That(anchor.name, Is.EqualTo("TabletHandAnchor"));
             var model = anchor.Find("Field tablet");
             Assert.That(model, Is.Not.Null);
-            foreach (var hold in new[] { TabletHold.Straight, TabletHold.Portrait })
-            {
-                tablet.Present(hold, false);
-                Assert.That(anchor.gameObject.activeSelf, Is.True);
-                Assert.That(model.localPosition, Is.EqualTo(Vector3.zero));
-                Assert.That(model.localRotation, Is.EqualTo(Quaternion.identity));
-                Assert.That(model.localScale, Is.EqualTo(Vector3.one));
-                // The anchor carries one uniform scale, so a real-size hand stays in proportion.
-                var s = anchor.localScale;
-                Assert.That(s.x, Is.GreaterThan(0));
-                Assert.That(s.y, Is.EqualTo(s.x).Within(1e-5f));
-                Assert.That(s.z, Is.EqualTo(s.x).Within(1e-5f));
-                // +Z points away from the player, so the glass faces the camera.
-                Assert.That(Vector3.Dot(anchor.forward, eye.forward), Is.GreaterThan(.5f));
-            }
+            tablet.Present();
+            Assert.That(anchor.gameObject.activeSelf, Is.True);
+            Assert.That(model.localPosition, Is.EqualTo(Vector3.zero));
+            Assert.That(model.localRotation, Is.EqualTo(Quaternion.identity));
+            Assert.That(model.localScale, Is.EqualTo(Vector3.one));
+            // The anchor carries one uniform scale, so a real-size hand stays in proportion.
+            var s = anchor.localScale;
+            Assert.That(s.x, Is.GreaterThan(0));
+            Assert.That(s.y, Is.EqualTo(s.x).Within(1e-5f));
+            Assert.That(s.z, Is.EqualTo(s.x).Within(1e-5f));
+            // +Z points away from the player, so the glass faces the camera.
+            Assert.That(Vector3.Dot(anchor.forward, eye.forward), Is.GreaterThan(.5f));
             tablet.Hide();
             Assert.That(anchor.gameObject.activeSelf, Is.False);
         }

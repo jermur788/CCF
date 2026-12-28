@@ -31,6 +31,25 @@ public sealed class RackWalkPlayTests
     }
 
     [UnityTest]
+    public IEnumerator TabletPagesKeepThePlayersLensAndReleaseThePointer()
+    {
+        var display = Make("RackDisplay");
+        var step = Enum.Parse(Runtime("RackStep"), "FirstCrop");
+        Call(display, "CycleLens", step);
+        foreach (var name in new[] { "Tree", "Map", "Plan" })
+        {
+            Call(display, "Open", Enum.Parse(Runtime("TabletPage"), name));
+            yield return null;
+            Assert.That(Get(display, "Page").ToString(), Is.EqualTo(name));
+            Assert.That(Get(display, "Raised"), Is.True);
+            Assert.That(Call(display, "Lens", step).ToString(), Is.EqualTo("On"));
+            Assert.That(Runtime("RackKeys").GetMethod("FreePointer").Invoke(null, new[] { display, true, false }), Is.True);
+        }
+        Call(display, "CycleLens", step);
+        Assert.That(Call(display, "Lens", step).ToString(), Is.EqualTo("Habitat"));
+    }
+
+    [UnityTest]
     public IEnumerator FocusSurvivesCirclingAndReleasesOnDeparture()
     {
         var focus = Make("RackLensFocus");
@@ -67,8 +86,7 @@ public sealed class RackWalkPlayTests
         var body = Make("RackTabletBody");
         try
         {
-            var portrait = Enum.Parse(Runtime("TabletHold"), "Portrait");
-            Call(body, "Present", portrait, true, .7f);
+            Call(body, "Present", .7f);
             yield return null;
             var anchor = Camera.main.transform.Find("TabletHandAnchor");
             Assert.That(anchor.gameObject.activeSelf, Is.True);
@@ -81,7 +99,7 @@ public sealed class RackWalkPlayTests
             Assert.That(top.sqrMagnitude, Is.LessThan(.001f));
             Assert.That(bottom.x, Is.EqualTo(1080).Within(.1f));
             Assert.That(bottom.y, Is.GreaterThan(0));
-            Call(body, "Present", portrait, true, .7f);
+            Call(body, "Present", .7f);
             yield return null;
             Assert.That(anchor.gameObject.activeSelf, Is.True);
         }
@@ -123,6 +141,14 @@ public sealed class RackWalkPlayTests
             Call(hud, "Render", ctor.Invoke(values));
             yield return null;
             yield return null;
+            var why = root.Q(className: "field-fold");
+            var key = why.Q<Label>(className: "keycap");
+            Assert.That(key.text, Is.EqualTo("M"));
+            Assert.That(key.resolvedStyle.backgroundColor.a, Is.GreaterThan(.9f));
+            Assert.That(key.resolvedStyle.color.grayscale, Is.LessThan(.4f));
+            var caption = why.Q<Label>(className: "prompt-text");
+            Assert.That(caption.text, Is.EqualTo("Why does this matter?"));
+            Assert.That(caption.worldBound.xMin, Is.GreaterThan(key.worldBound.xMax));
             var left = root.Q("walk-guide").worldBound;
             var right = root.Q(className: "inspector").worldBound;
             var tools = root.Q(className: "field-bottom").worldBound;

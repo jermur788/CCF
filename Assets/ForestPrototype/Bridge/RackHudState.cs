@@ -8,11 +8,11 @@ using UnityEngine;
 
 // TabletPickInSection / TabletPickElsewhere: a tree was clicked on the tablet map, inside or outside
 // the section the guide is asking about.
-internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize, ToggleGuide, ReadPlan, CycleLens, ClearWaypoint, DismissTabletHelp, TabletPickInSection, TabletPickElsewhere }
+internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Crop, Habitat, Fell, CloseInspect, CycleHud, ToggleSize, ToggleGuide, ReadPlan, CycleLens, ClearWaypoint, DismissTabletHelp, TabletPickInSection, TabletPickElsewhere }
 internal enum RackPage { Hidden, Folded, Recognise, Why, Mark, Correct, Check, Inspect }
 
 internal enum FootHud { FieldFrame, MinimalSight, Hidden }
-internal enum TabletHold { Straight, Towards, Away, Portrait }
+internal enum TabletPage { Map, Tree, Plan }
 
 internal enum RackLens { Off, On, Habitat }
 
@@ -23,7 +23,22 @@ internal static class RackLenses
     };
 }
 
-// These choices live for one walk. Changing the grip never changes the HUD.
+// Display preferences stay on this device. They never enter a woodland save.
+internal static class RackPreferences
+{
+    internal const string AutoKey = "CCF.RackWalk.AutoCompetitors";
+    internal const string MiniKey = "CCF.RackWalk.Minimap";
+    internal static bool AutoShow => PlayerPrefs.GetInt(AutoKey, 1) != 0;
+    internal static bool Minimap => PlayerPrefs.GetInt(MiniKey, 0) != 0;
+
+    internal static void Toggle(string key)
+    {
+        bool on = key == AutoKey ? AutoShow : Minimap;
+        PlayerPrefs.SetInt(key, on ? 0 : 1);
+        PlayerPrefs.Save();
+    }
+}
+
 internal sealed class RackDisplay
 {
     public readonly RackWaypoint Waypoint = new();
@@ -40,7 +55,13 @@ internal sealed class RackDisplay
     public void DismissTabletHelp() => TabletHelp = false;
 
     public FootHud Hud { get; private set; }
-    public TabletHold Hold { get; private set; }
+    public TabletPage Page { get; private set; }
+    public void Open(TabletPage page)
+    {
+        if (!Raised) Toggle();
+        Page = page;
+    }
+    public void ShowCompetitors() => lens = RackLens.On;
     public bool Raised { get; private set; }
     // Only the optional explanation can fold. The task and controls stay visible.
     public bool WhyOpen { get; set; }
@@ -52,7 +73,6 @@ internal sealed class RackDisplay
     public RackLens Lens(RackStep step) => lens;
     public bool CycleLens(RackStep step)
     {
-        if (Raised) return false;
         lens = (RackLens)(((int)lens + 1) % 3);
         return true;
     }
@@ -66,6 +86,7 @@ internal sealed class RackDisplay
 
     public void Toggle()
     {
+        Page = TabletPage.Map;
         Raised = !Raised;
         if (!Raised) DismissTabletHelp();
         Expanded = false;
@@ -77,7 +98,6 @@ internal sealed class RackDisplay
         if (shownStep != step) WhyOpen = false;
         shownStep = step;
     }
-    public void CycleHold() => Hold = (TabletHold)(((int)Hold + 1) % 4);
 }
 
 internal interface IRackHudView
@@ -186,19 +206,10 @@ internal static class RackKeys
         return true;
     }
 
-    // Raising the tablet keeps mouse-look. Tab gives the pointer to the map
-    // and takes it back. Expanding the map also asks for a pointer.
-    public static bool Pointer(RackDisplay display, bool free, bool tab, bool expand)
-    {
-        if (expand && display.Raised)
-        {
-            display.ToggleSize();
-            return true;
-        }
-        if (!tab) return free;
-        if (display.Expanded) display.ToggleSize();
-        return !free;
-    }
+    public static bool MapKey(bool tab, bool alt) => tab && !alt;
+
+    public static bool FreePointer(RackDisplay display, bool focused, bool released) =>
+        !focused || display.Raised || released;
 
     // Only the free pointer needs a separate WASD movement path.
     public static bool TabletWalks(RackDisplay display) => display.Raised;
@@ -247,7 +258,9 @@ internal sealed class RackInspection
 internal readonly struct RackHudState
 {
     public readonly FootHud Hud;
-    public readonly TabletHold Hold;
+    public readonly RackDisplay Display;
+    public readonly string InspectedId, LensCrop;
+    public readonly bool Minimap;
     public readonly bool Raised, Expanded, Reticle, WhyOpen, TabletWalk;
     public readonly RackStep Step;
     public readonly string ReadOnlyReason, Eligibility;
@@ -300,7 +313,8 @@ internal readonly struct RackHudState
         IReadOnlyDictionary<string, IReadOnlyList<RackRank>> ranks = null,
         CompetitorCard competitors = null, IReadOnlyList<RankBadge> badges = null,
         IReadOnlyList<string> suggested = null, RackLens? lens = null, RackCue cue = default,
-        string inspectNote = null, bool previewing = false, string sighted = null, RackProjection projection = default)
+        string inspectNote = null, bool previewing = false, string sighted = null, RackProjection projection = default,
+        string inspectedId = null, string lensCrop = null)
     {
         Waypoint = display.Waypoint;
         Projection = projection;
@@ -326,7 +340,10 @@ internal readonly struct RackHudState
         Reticle = display.ShowReticle(free);
         WhyOpen = display.WhyOpen;
         Hud = display.Hud;
-        Hold = display.Hold;
+        Display = display;
+        Minimap = RackPreferences.Minimap;
+        InspectedId = inspectedId;
+        LensCrop = lensCrop;
         Raised = display.Raised;
         TabletWalk = display.TabletWalk;
         Expanded = display.Expanded;

@@ -28,7 +28,7 @@ internal sealed class RackNotices
     internal const float LongestFrame = .25f;
     // The answer usually arrives within a frame or two. Say "checking" only when it does not.
     internal const float SendingDelay = .6f;
-    internal const string SendingText = "Checking with the Woodland Map…";
+    internal const string SendingText = "Checking with the Stand Map…";
 
     // Long enough to read once; the box is not replaced by an equal or lesser message before then.
     internal static float ReadTime(string text) =>

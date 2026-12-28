@@ -263,6 +263,7 @@ internal sealed class RackStand
     readonly RackLensFocus focus = new();
     (string Crop, string Habitat, bool CropOn, bool HabitatOn, object Ranks, RackCandidates Candidates, int Marks, int Intent)? ringsFor;
     string selected, aimedGroup;
+    string showAfterSpray;
     float aimedSeconds;
     float fade;
     MeshRenderer ringRenderer;
@@ -334,10 +335,10 @@ internal sealed class RackStand
     // were converted by Unity.) Without this, red rival rings show as tan and blue as pale blue.
     internal static Color VertexColour(Color colour, ColorSpace space) => space == ColorSpace.Linear ? colour.linear : colour;
 
-    void UpdateRings(RackLens lens, bool wildlife, Vector2 here, Vector2 heading, bool hide, bool guideVisible)
+    void UpdateRings(RackLens lens, bool wildlife, Vector2 here, Vector2 heading, bool guideVisible)
     {
         if (surface == null) return;
-        bool on = !hide && lens == RackLens.On;
+        bool on = lens == RackLens.On;
         bool home = currentRack == session.Rack;
         focus.Begin(on && home, here, heading);
         Vector2 At(Stem t) => new(t.foot.x, t.foot.z);
@@ -376,8 +377,8 @@ internal sealed class RackStand
         selected = null;
         focus.End();
         string habitat = firstReport?.SpotlightMark == "HabitatTree" ? firstReport.Spotlight : null;
-        if (!home || hide || !guideVisible) habitat = null;
-        bool habitatOn = !hide && wildlife;
+        if (!home || !guideVisible) habitat = null;
+        bool habitatOn = wildlife;
         var candidates = session.CandidatesFor(currentRack);
         var now = (focus.Crop, habitat, on, habitatOn, (object)session.Ranks, candidates, markChanges, session.IntentVersion);
         if (!ringsFor.Equals(now))
@@ -709,7 +710,11 @@ internal sealed class RackStand
     {
         ApplyMark(id, actual, sprayed: !session.UndoConfirmed);
         if (session.Teaching) lesson.Confirm(id, actual);
-        if (actual == "CropTree" && !session.UndoConfirmed) selected = id;
+        if (actual == "CropTree" && !session.UndoConfirmed)
+        {
+            selected = id;
+            if (RackPreferences.AutoShow) showAfterSpray = id;
+        }
         string before = spray;
         spray = RackGestures.AfterConfirm(spray, actual, session.UndoConfirmed, session.AutoFell);
         notices.Post(session.NewCrop(id) ? RackSession.NewCropNote :
@@ -956,6 +961,21 @@ internal sealed class RackStand
             Notify("The dashed outline shows the second half.", () => display.Raised);
     }
 
+    (RackCandidates Source, int Rack, int Marks, int Intent)? lensFor;
+    string[] lensSuggestions;
+    IReadOnlyList<string> LensSuggestions()
+    {
+        var candidates = session.CandidatesFor(currentRack);
+        var key = (candidates, currentRack, markChanges, session.IntentVersion);
+        if (!lensFor.Equals(key))
+        {
+            lensFor = key;
+            lensSuggestions = byId.Values.Where(t => CanShowSuggestion(t, currentRack, candidates) && candidates.Crop(t.id))
+                .Select(t => t.id).ToArray();
+        }
+        return lensSuggestions;
+    }
+
     void Suggestions()
     {
         var now = ((object)session.Candidates, markChanges, session.AddedCrop);
@@ -1029,6 +1049,22 @@ internal sealed class RackStand
         if (first == null) return;
         first.Inspect(id);
         looked++;
+    }
+
+    public bool OpenTree(RackDisplay display, string id)
+    {
+        if (id == null || !byId.ContainsKey(id)) return false;
+        FocusTrunk(id);
+        Look(id);
+        display.Open(TabletPage.Tree);
+        return true;
+    }
+
+    public void Lower(RackDisplay display)
+    {
+        Look(null);
+        if (display.Raised) display.Toggle();
+        SuspendInput();
     }
 
     public void CycleLens(RackDisplay display)
@@ -1129,13 +1165,12 @@ internal sealed class RackStand
         bool inspect = keys?.eKey.wasPressedThisFrame == true;
         var mouse = Mouse.current;
         bool walking = locked && Application.isFocused && !menu && !display.Raised;
-        if (walking && inspect) InspectAimed(target?.id);
         if (Application.isFocused && !menu)
             spray = RackGestures.Scroll(spray, mouse?.scroll.ReadValue().y ?? 0, ref wheelRemainder,
                 session.CanMark, display.Raised && free);
         bool gesture = RackGestures.CanSpray(Application.isFocused, locked, lockedLastFrame, menu || inspect, display.Raised);
         if (gesture && !ClickedCrop(mouse) && session.CanMark) Gesture(keys, mouse);
-        if (inspection != null)
+        if (inspection != null && !display.Raised)
         {
             bool clicked = gesture && (mouse?.leftButton.wasPressedThisFrame == true || mouse?.rightButton.wasPressedThisFrame == true);
             FollowInspection(walking && !inspect ? target?.id : null, clicked, Time.unscaledDeltaTime);
@@ -1158,7 +1193,7 @@ internal sealed class RackStand
         if (opening && !display.Raised && Application.isFocused &&
             (keys?.enterKey.wasPressedThisFrame == true || keys?.numpadEnterKey.wasPressedThisFrame == true))
             DismissIntroduction();
-        if (firstReport != null) first.Review(firstReport, display.Raised && !opening, markChanges);
+        if (firstReport != null) first.Review(firstReport, display.Raised && display.Page == TabletPage.Map && !opening, markChanges);
         var section = TracksHalf(session) ? Rect.MinMaxRect(rackArea.xMin, rackArea.yMin, rackArea.xMax, middle) : default;
         var guide = opening ? RackCoach.Introduction(firstReport?.Starter == null ? null : RackCoach.Short(byId[firstReport.Starter].name)) :
             firstReport != null ? RackCoach.FirstGuide(firstReport, id => byId[id].name, spray) :
@@ -1168,14 +1203,19 @@ internal sealed class RackStand
             guide = new RackGuide(guide.Step, $"Rack {currentRack + 1} · Look around",
                 $"You’ve crossed into Rack {currentRack + 1}. Your walk started in Rack {session.Rack + 1}.",
                 null, null, false, default,
-                session.CanMark ? $"Use E to inspect or T for the map. Return to Rack {session.Rack + 1} to mark trees and continue." :
+                session.CanMark ? $"Use E to inspect or Tab for the map. Return to Rack {session.Rack + 1} to mark trees and continue." :
                     $"This walk is for looking only. Return to Rack {session.Rack + 1} to continue.");
         var step = session.Teaching ? guide.Step : RackStep.Free;
         display.FollowStep(step);
         currentStep = step;
+        if (showAfterSpray != null)
+        {
+            if (byId[showAfterSpray].mark == "CropTree") display.ShowCompetitors();
+            showAfterSpray = null;
+        }
         var lens = display.Lens(step);
         var destination = Destination(display, here, heading);
-        UpdateRings(lens, display.HabitatLens, here, heading, display.Raised,
+        UpdateRings(lens, display.HabitatLens, here, heading,
             display.Hud != FootHud.Hidden && display.Waypoint.Id == null);
         ShowDestination(destination);
         if (logField)
@@ -1218,10 +1258,11 @@ internal sealed class RackStand
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),
             session.Progress, maps.Get(currentRack).Counts,
             new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, Inspection(), strokes, aimed, guide, session.Ranks,
-            card, badges, currentRack == session.Rack && (TracksHalf(session) || session.FollowUp) ? suggested : null,
+            card, badges, lens == RackLens.On ? LensSuggestions() :
+                currentRack == session.Rack && (TracksHalf(session) || session.FollowUp) ? suggested : null,
             lens,
             destination,
             inspectNote,
-            Previewing, tree?.id, session.Projection));
+            Previewing, tree?.id, session.Projection, inspection?.id, focus.Crop));
     }
 }

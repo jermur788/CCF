@@ -297,9 +297,8 @@ public sealed class RackFirstWalkTests
         Assert.That(display.CycleLens(step), Is.True);
         Assert.That(display.Lens(step), Is.EqualTo(RackLens.On));
         display.Toggle();
-        Assert.That(display.CycleLens(step), Is.False);
+        Assert.That(display.CycleLens(step), Is.True);
         display.Toggle();
-        display.CycleLens(step);
         Assert.That(display.Lens(step), Is.EqualTo(RackLens.Habitat));
         display.CycleLens(step);
         Assert.That(display.Lens(step), Is.EqualTo(RackLens.Off));
@@ -431,17 +430,86 @@ public sealed class RackFirstWalkTests
     });
 
     [Test]
-    public void TabletKeepsMouseLookUntilTabOrFullMap()
+    public void FocusReturnRecapturesOnlyMouseLook()
     {
         var display = new RackDisplay();
-        display.Toggle();
-        Assert.That(RackKeys.Pointer(display, false, false, false), Is.False);
-        Assert.That(RackKeys.Pointer(display, false, true, false), Is.True);
-        Assert.That(RackKeys.Pointer(display, true, true, false), Is.False);
-        Assert.That(RackKeys.Pointer(display, false, false, true), Is.True);
-        Assert.That(display.Expanded, Is.True);
-        Assert.That(RackKeys.Pointer(display, true, true, false), Is.False);
-        Assert.That(display.Expanded, Is.False);
+        Assert.That(RackKeys.MapKey(true, true), Is.False, "Alt+Tab belongs to the window manager");
+        Assert.That(RackKeys.MapKey(true, false), Is.True);
+        Assert.That(RackKeys.FreePointer(display, false, false), Is.True);
+        Assert.That(RackKeys.FreePointer(display, true, false), Is.False);
+        Assert.That(RackKeys.FreePointer(display, true, true), Is.True);
+        display.Open(TabletPage.Map);
+        Assert.That(RackKeys.FreePointer(display, true, false), Is.True);
+        Assert.That(RackGestures.CanSpray(true, true, false, false), Is.False);
+    }
+
+    [Test]
+    public void TreeKeyOpensInfoAndMapKeyReturnsToMapWithoutSpraying()
+    {
+        var bridge = Woodland();
+        Run(bridge, walk =>
+        {
+            Assert.That(walk.Stand.OpenTree(walk.Display, null), Is.False);
+            Assert.That(walk.Display.Raised, Is.False);
+            Assert.That(walk.Stand.OpenTree(walk.Display, Starter), Is.True);
+            Assert.That(walk.Frame().InspectedId, Is.EqualTo(Starter));
+            Assert.That(walk.Display.Raised, Is.True);
+            Assert.That(walk.Display.Page, Is.EqualTo(TabletPage.Tree));
+            walk.Display.Open(TabletPage.Map);
+            Assert.That(walk.Display.Page, Is.EqualTo(TabletPage.Map));
+            Assert.That(walk.Display.Raised, Is.True);
+            walk.Stand.Lower(walk.Display);
+            Assert.That(walk.Display.Raised, Is.False);
+            Assert.That(walk.Frame().Inspection, Is.Null);
+            Assert.That(bridge.Proposals, Is.Empty);
+            return Task.CompletedTask;
+        });
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ConfirmedCropRespectsAutoShowAndKeepsRingsOnTablet(bool automatic)
+    {
+        PlayerPrefs.DeleteKey(RackPreferences.AutoKey);
+        Assert.That(RackPreferences.AutoShow, Is.True);
+        if (!automatic) RackPreferences.Toggle(RackPreferences.AutoKey);
+        Run(Woodland(), async walk =>
+        {
+            walk.Stand.DismissIntroduction();
+            var state = await walk.Mark(Starter, "CropTree");
+            Assert.That(state.Lens, Is.EqualTo(automatic ? RackLens.On : RackLens.Off));
+            Assert.That(state.LensCrop, Is.EqualTo(automatic ? Starter : null));
+            if (!automatic) walk.Stand.CycleLens(walk.Display);
+            walk.Stand.OpenTree(walk.Display, Starter);
+            walk.Display.Open(TabletPage.Map);
+            state = walk.Frame();
+            Assert.That(state.LensCrop, Is.EqualTo(Starter));
+            Assert.That(state.Ranks[Starter].Select(r => r.Id), Does.Contain(Rival));
+            Assert.That(walk.Ringed(RingKind.Crop), Does.Contain(Starter));
+            walk.Stand.CycleLens(walk.Display);
+            Assert.That(walk.Frame().Lens, Is.EqualTo(RackLens.Habitat));
+            Assert.That(walk.Ringed(RingKind.Crop), Is.Empty);
+        });
+    }
+
+    [Test]
+    public void CornerMapOptInShowsOneOrTwoRacksAndHidesAgain()
+    {
+        var root = new VisualElement();
+        var hud = new RackWalkHud(root);
+        PlayerPrefs.DeleteKey(RackPreferences.MiniKey);
+        Run(Woodland(), walk =>
+        {
+            var mini = root.Q(className: "corner-map");
+            foreach (bool on in new[] { false, true, false })
+            {
+                hud.Render(walk.Frame());
+                Assert.That(mini.style.display.value, Is.EqualTo(on ? DisplayStyle.Flex : DisplayStyle.None));
+                if (on) Assert.That(RackTablet.VisibleMaps(walk.Frame().Summaries, 0, false).Length, Is.InRange(1, 2));
+                RackPreferences.Toggle(RackPreferences.MiniKey);
+            }
+            return Task.CompletedTask;
+        });
     }
 
     [Test]
@@ -578,6 +646,13 @@ public sealed class RackFirstWalkTests
     HashSet<GameObject> before;
     readonly List<string> errors = new();
     string kept, half;
+    int automatic, minimap;
+
+    static void RestoreSetting(string key, int value)
+    {
+        if (value == -1) PlayerPrefs.DeleteKey(key);
+        else PlayerPrefs.SetInt(key, value);
+    }
 
     void Note(string text, string trace, LogType type)
     {
@@ -589,6 +664,10 @@ public sealed class RackFirstWalkTests
     {
         before = new HashSet<GameObject>(Object.FindObjectsByType<GameObject>(FindObjectsInactive.Include));
         errors.Clear();
+        automatic = PlayerPrefs.GetInt(RackPreferences.AutoKey, -1);
+        minimap = PlayerPrefs.GetInt(RackPreferences.MiniKey, -1);
+        PlayerPrefs.SetInt(RackPreferences.AutoKey, 0);
+        PlayerPrefs.SetInt(RackPreferences.MiniKey, 0);
         kept = PlayerPrefs.GetString(RackSpacing.Key, "");
         half = PlayerPrefs.GetString(RackHalfMemory.Key, "");
         PlayerPrefs.DeleteKey(RackSpacing.Key);
@@ -599,6 +678,8 @@ public sealed class RackFirstWalkTests
     [TearDown] public void Close()
     {
         Application.logMessageReceived -= Note;
+        RestoreSetting(RackPreferences.AutoKey, automatic);
+        RestoreSetting(RackPreferences.MiniKey, minimap);
         PlayerPrefs.SetString(RackSpacing.Key, kept);
         PlayerPrefs.SetString(RackHalfMemory.Key, half);
         Clear();
@@ -1047,7 +1128,7 @@ public sealed class RackFirstWalkTests
             new RackWalkHud(root).Render(walk.Frame());
             var card = root.Q("walk-guide");
             Assert.That(card.style.display.value, Is.EqualTo(DisplayStyle.Flex));
-            Assert.That(string.Join(" ", card.Query<Label>().ToList().Select(l => l.text)), Does.Contain("Esc").And.Contain("Return to Map").And.Not.Contain("F10"));
+            Assert.That(string.Join(" ", card.Query<Label>().ToList().Select(l => l.text)), Does.Contain("Esc").And.Contain("Return to Stand Map").And.Not.Contain("F10"));
             return Task.CompletedTask;
         }, "");
     }
@@ -1327,7 +1408,7 @@ public sealed class RackFirstWalkTests
             walk.Stand.InspectAimed("P");
             var state = walk.Frame();
             Assert.That(state.InspectNote, Is.EqualTo(RackSession.NewCropNote));
-            Assert.That(state.Guide.How, Does.Contain("earlier Crop Trees only"));
+            Assert.That(state.Guide.How, Does.Contain("earlier Crop Trees only").And.Contain("mark one or two rivals here").And.Contain("without marking them"));
             walk.Stand.ClickedCrop("P");
             var card = walk.Frame().Competitors;
             Assert.That(card.Lead, Is.EqualTo(RackSession.NewCropNote));

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using System.Linq;
 using System.Reflection;
@@ -79,7 +80,37 @@ public sealed class RackTabletFitTests
         }
     }
 
-    // Clear pin lives in the HUD strip, shared by all four grips, outside the tablet texture.
+    [TestCase(500, 800)]
+    [TestCase(1080, 559)]
+    public void TreeTabFitsFiveRankedIconsDistancesAndDiameters(int width, int height)
+    {
+        var book = Open(width, height);
+        var trees = Enumerable.Range(0, 6).Select(i => new RackCrown("MA-A-000" + i, "beech",
+            i == 0 ? "CropTree" : "", new Vector2(3 * i, 4 * i), 2, 20 + i, 15, "Straight bole", "ClassA")).ToArray();
+        var ranks = new Dictionary<string, IReadOnlyList<RackRank>> {
+            [trees[0].Id] = trees.Skip(1).Select((t, i) => new RackRank(t.Id, i + 1)).ToArray()
+        };
+        book.Press(Button("Tree Info"), new MapPointer(), null, new RackWaypoint());
+        book.TreeInfo(trees[0].Id, new[] { Map(0, trees) }, ranks);
+        LayOut(page);
+        Assert.That(book.Page, Is.EqualTo(TabletPage.Tree));
+        var lines = page.Query(className: "tree-row").ToList();
+        Assert.That(lines.Count, Is.EqualTo(5));
+        for (int i = 1; i <= 5; i++)
+        {
+            var row = lines[i - 1];
+            Assert.That(row.Q<RackFieldTag>().Value.Rank, Is.EqualTo(i));
+            Assert.That(row.Q<Label>(className: "tree-distance").text, Is.EqualTo((5 * i) + ".0 m"));
+            Assert.That(row.Q<Label>(className: "tree-dbh").text, Is.EqualTo((20 + i) + ".0 cm"));
+            Assert.That(row.worldBound.yMax, Is.LessThanOrEqualTo(page.worldBound.yMax));
+            foreach (var label in row.Query<Label>().ToList())
+                Assert.That(label.worldBound.xMax, Is.LessThanOrEqualTo(page.worldBound.xMax));
+        }
+        book.Press(Button("Map"), new MapPointer(), null, new RackWaypoint());
+        Assert.That(book.Mapping, Is.True);
+    }
+
+    // Clear pin lives in the HUD strip, outside the tablet texture.
     [TestCase(false)]
     [TestCase(true)]
     public void ClearPinFitsTheHeldAndFullScreenToolbars(bool full)
@@ -95,7 +126,7 @@ public sealed class RackTabletFitTests
         // After Enter the cursor hints replace the first-use help.
         bar.Q(className: "tablet-help").style.display = DisplayStyle.None;
         bar.Q(className: "tablet-dismiss").style.display = DisplayStyle.None;
-        bar.Children().OfType<Label>().Last().text = "Tab · Resume looking";
+        bar.Children().OfType<Label>().Last().style.display = DisplayStyle.None;
         LayOut(root);
         var clear = bar.Q(className: "clear-pin");
         CheckLabels(clear, "Del", "Clear pin");
@@ -104,7 +135,6 @@ public sealed class RackTabletFitTests
             Assert.That(clear.worldBound.Overlaps(other.worldBound), Is.False);
     }
 
-    // Straight, towards and away share one landscape texture. Only its angle changes.
     [TestCase(800, 500)]
     [TestCase(500, 800)]
     [TestCase(1080, 559)]
@@ -164,7 +194,7 @@ public sealed class RackTabletFitTests
         LayOut(page);
         string[] Words() => page.Q(className: "tablet-plan").Query<Label>().ToList().Select(l => l.text).ToArray();
         Assert.That(Words(), Does.Contain("Proposed Marks").And.Contain("Basal Area Impact")
-            .And.Contain("No marks yet.").And.Contain("Reading the Woodland Map…"));
+            .And.Contain("No marks yet.").And.Contain("Reading the Stand Map…"));
         var maps = new[] {
             Map(1, Tree("B-1", "PendingFell"), Tree("B-2", "CropTree"), Tree("B-3", "HabitatTree"), Tree("B-4", "HabitatTree")),
             Map(0, Tree("A-1", "PendingFell"), Tree("A-2", "CropTree"))

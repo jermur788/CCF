@@ -12,7 +12,7 @@ public sealed class RackFieldVisitTests
         visit.Guide(foot, look, tablet, Vector2.up, false, false, new Rect(0, 0, 20, 20));
 
     [Test]
-    public void GapComparesActualLightAndOnlyDescribesRepresentedPlants()
+    public void GroundCheckExplainsTheGapAndTabletThenPointsToShade()
     {
         var soil = new RackRegeneration();
         var bright = new RackRegeneration.Cell { Centre = new Vector2(9, 10), Light = .875f, Bramble = .05f };
@@ -22,11 +22,15 @@ public sealed class RackFieldVisitTests
         soil.Cells.AddRange(new[] { bright, shade, new RackRegeneration.Cell { Centre = new Vector2(-4, 0), Light = 1 } });
         var gap = new RackFieldVisit(RackVisit.Gap, 8, map, new JObject(), soil);
         Assert.That(gap.Destination, Is.EqualTo(bright.Centre));
-        Assert.That(Read(gap, default, -1).Copy, Does.Contain("0.875").And.Contain("bramble").And.Not.Contain("young"));
+        var first = Read(gap, default, -1);
+        Assert.That(first.Copy, Does.Contain("thinned gap").And.Contain("untouched canopy").And.Not.Contain("0.875"));
+        Assert.That(first.How, Does.Contain("Tab").And.Contain("crowns").And.Contain("Stand Map"));
+        Assert.That(first.Copy + first.How, Does.Not.Contain("Light index").And.Not.Contain("if shown"));
+        Assert.That(Read(gap, bright.Centre, -.6f, true).Step, Is.EqualTo(RackStep.Gap));
         Assert.That(Read(gap, bright.Centre).Step, Is.EqualTo(RackStep.Gap));
         Assert.That(Read(gap, bright.Centre, -.6f).Step, Is.EqualTo(RackStep.Shade));
         Assert.That(gap.Destination, Is.EqualTo(shade.Centre));
-        Assert.That(Read(gap).Copy, Does.Contain("0.100").And.Contain("young").And.Not.Contain("bramble"));
+        Assert.That(Read(gap).Copy, Does.Contain("shade").And.Not.Contain("0.100"));
         var closing = new RackFieldVisit(RackVisit.Closing, 12, map, new JObject(), soil);
         Assert.That(closing.Destination, Is.EqualTo(shade.Centre));
         Assert.That(Read(closing).Step, Is.EqualTo(RackStep.Closing));

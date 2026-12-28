@@ -134,7 +134,7 @@ internal sealed class RackTablet
     RackTabletView view;
     readonly MapPointer pointing = new();
     // The Crop Tree the map ranks this frame, worked out once so the badges, rings, lines and list all agree.
-    string focused;
+    string focused, infoTree;
     TabletScope framing = OpeningScope;
     MapGesture gesture;
     // Choose the initial scale after layout. Expanding or rotating the same
@@ -181,6 +181,7 @@ internal sealed class RackTablet
     {
         Book.Lower();
         pointing.Reset();
+        infoTree = null;
         gesture.Cancel();
         laidOut = null;
         body.Hide();
@@ -262,7 +263,14 @@ internal sealed class RackTablet
         if (state.Occupied != next.Occupied) gesture.Cancel();
         state = next;
         if (state.Expanded) body.FullMap();
-        else body.Present(state.Hold, true, GuideLeft);
+        else body.Present(GuideLeft);
+        if (next.InspectedId != null && state.Display.Page == TabletPage.Tree &&
+            Keyboard.current?.eKey.wasPressedThisFrame == true) infoTree = next.InspectedId;
+        if (Book.Page != state.Display.Page)
+        {
+            Book.Tab(state.Display.Page);
+            gesture.Cancel();
+        }
         if (changed) state.Waypoint.Check(state.Summaries);
         if (changed || visible == null) Fit();
         if (frameOnLayout && canvas.contentRect.width > 0 && canvas.contentRect.height > 0)
@@ -276,7 +284,8 @@ internal sealed class RackTablet
         if (pointer && mouse.leftButton.wasPressedThisFrame)
         {
             Book.Press(point, pointing, Find(pointing.Picked), state.Waypoint);
-            if (!Book.Planning)
+            state.Display.Open(Book.Page);
+            if (Book.Mapping)
             {
                 if (Book.Scope.worldBound.Contains(point)) Frame(Wider(framing, Complete));
                 else if (Book.ZoomIn.worldBound.Contains(point)) ZoomBy(RackTabletView.WheelStep, null);
@@ -288,9 +297,9 @@ internal sealed class RackTablet
                 else if (plot.worldBound.Contains(point)) gesture.Press(point);
             }
         }
-        if (!Book.Planning && pointer && mouse.rightButton.wasPressedThisFrame && plot.worldBound.Contains(point))
+        if (Book.Mapping && pointer && mouse.rightButton.wasPressedThisFrame && plot.worldBound.Contains(point))
             gesture.Press(point, right: true);
-        if (!Book.Planning) MapInput(pointer, mouse, point);
+        if (Book.Mapping) MapInput(pointer, mouse, point);
         else gesture.Cancel();
         if (logFrames)
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_TABLET_PIN {0} {1}", state.Waypoint.Id ?? "-", state.TabletHelp);
@@ -308,6 +317,12 @@ internal sealed class RackTablet
             Book.Plan(state.Summaries, state.RackCount, state.Projection);
             return;
         }
+        if (!Book.Mapping)
+        {
+            string id = infoTree ?? state.InspectedId ?? pointing.Picked ?? state.Sighted;
+            Book.TreeInfo(id, state.Summaries, state.Ranks, id == state.InspectedId ? state.Inspection : null);
+            return;
+        }
         Book.Drawer(Find(pointing.Picked), state.Waypoint, Time.unscaledDeltaTime);
         PlaceTags(focus);
         LogLayout();
@@ -321,7 +336,7 @@ internal sealed class RackTablet
             crowns.MarkDirtyRepaint();
         }
         var key = (view.Zoom, view.Centre, canvas.contentRect, state.Position, state.Heading, pointing.Hovered, pointing.Picked, state.Waypoint.Id,
-            state.Summaries, state.Ranks, state.Guide.Section, visible, focus, state.Suggested);
+            state.Summaries, state.Ranks, state.Guide.Section, visible, focus, state.Suggested, state.Cue.Point, state.Cue.Shown);
         if (!key.Equals(drawn))
         {
             drawn = key;
@@ -355,6 +370,7 @@ internal sealed class RackTablet
                     // A change of aspect ratio at high zoom can crop the south
                     // edge. Centre the pick before the plot starts shrinking.
                     if (view.Zoom > 1) view = new RackTabletView(view.Zoom, hit.Tree.Point).Clamped(bounds);
+                    infoTree = hit.Tree.Id;
                     Picked?.Invoke(hit.Tree.Point);
                 }
             }
@@ -411,7 +427,7 @@ internal sealed class RackTablet
     {
         if (state.Ranks == null) return null;
         return pointing.Focus(id => Find(id) is { } f && f.Tree.Mark == "CropTree" &&
-            f.Map.Rack == state.Occupied && state.Ranks.ContainsKey(id), () => state.Competitors?.CropId);
+            f.Map.Rack == state.Occupied && state.Ranks.ContainsKey(id), () => state.LensCrop ?? state.Competitors?.CropId);
     }
 
     // ---- Competitor badges on the map -----------------------------------------------------------------------
@@ -576,7 +592,7 @@ internal sealed class RackTablet
         var map = plot.layout;
         if (!(map.width > 0) || !(page.width > 0)) return;
         string line = FormattableString.Invariant(
-            $"CCF_TABLET_LAYOUT hold={state.Hold} expanded={state.Expanded} page={page.width:0}x{page.height:0} map={map.width:0}x{map.height:0} share={map.width * map.height / (page.width * page.height):0.00} glass={body.GlassPixels.x:0}x{body.GlassPixels.y:0} screen={Screen.width}x{Screen.height}");
+            $"CCF_TABLET_LAYOUT pageName={Book.Page} expanded={state.Expanded} page={page.width:0}x{page.height:0} map={map.width:0}x{map.height:0} share={map.width * map.height / (page.width * page.height):0.00} glass={body.GlassPixels.x:0}x{body.GlassPixels.y:0} screen={Screen.width}x{Screen.height}");
         if (line == laidOut) return;
         laidOut = line;
         Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", line);
@@ -745,6 +761,11 @@ internal sealed class RackTablet
     {
         Rect area = canvas.contentRect;
         if (visible == null || view.Scale(area, bounds) <= 0) return;
+        DrawCanopy(ctx, area, view, bounds, drawOrder);
+    }
+
+    internal static void DrawCanopy(MeshGenerationContext ctx, Rect area, RackTabletView view, Rect bounds, RackCrown[] drawOrder)
+    {
         float scale = view.Scale(area, bounds);
         var cull = new Rect(area.position - Vector2.one * 80, area.size + Vector2.one * 160);
         // The pictures leave a little transparent margin round the crown, as on the 2D map.
@@ -875,7 +896,15 @@ internal sealed class RackTablet
         }
         if (state.Waypoint.Id != null && Find(state.Waypoint.Id) is { } pin)
             RackMapInk.Waypoint(p, Project(pin.Tree.Point));
-        // The player: a gold arrow on a dark chip, pointing the way they face.
+        else if (state.Cue.Shown && bounds.Contains(state.Cue.Point))
+            RackMapInk.Solid(p, Project(state.Cue.Point), 14, gold, 3);
+        PlayerArrow(p, at, d, arrow);
+    }
+
+    internal static void PlayerArrow(Painter2D p, Vector2 at, Vector2 d, float arrow)
+    {
+        Color gold = RackMapInk.CropGold;
+        var side = new Vector2(-d.y, d.x);
         RackInk.Disc(p, at, arrow, RackMapInk.Tag);
         RackInk.Disc(p, at, arrow, gold, 2.4f);
         RackInk.Stroke(p, gold, 0, at + d * (.65f * arrow), at + (side * .48f - d * .5f) * arrow,

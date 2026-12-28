@@ -59,13 +59,13 @@ internal static class RackCompetitors
     {
         string title = "Competitors of " + crop.Name;
         if (!crop.Living)
-            return new CompetitorCard(cropId, title, "This Crop Tree has died, so the Woodland Map no longer ranks competitors for it." +
+            return new CompetitorCard(cropId, title, "This Crop Tree has died, so the Stand Map no longer ranks competitors for it." +
                 (canMark ? " Right-click it to clear its mark." : ""), CompetitorList.None, Array.Empty<CompetitorRow>());
         if (ranked == null)
-            return new CompetitorCard(cropId, title, "The Woodland Map is still ranking the trees around it. The list appears here as soon as it arrives.",
+            return new CompetitorCard(cropId, title, "The Stand Map is still ranking the trees around it. The list appears here as soon as it arrives.",
                 CompetitorList.Waiting, Array.Empty<CompetitorRow>());
         if (ranked.Count == 0)
-            return new CompetitorCard(cropId, title, "The Woodland Map ranks no competitors for this tree, so its crown already has room.",
+            return new CompetitorCard(cropId, title, "The Stand Map ranks no competitors for this tree, so its crown already has room.",
                 CompetitorList.None, Array.Empty<CompetitorRow>());
         var rows = ranked.Select(r => Row(r, find(r.Id), canMark && !comparisonOnly)).ToList();
         string count = rows.Count == 1 ? "One tree crowds" : rows.Count + " trees crowd";

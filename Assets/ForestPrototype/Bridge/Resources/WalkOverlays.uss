@@ -327,3 +327,25 @@
 .check-row { margin-bottom: 8px; }
 .check-label { white-space: normal; flex-shrink: 1; font-size: 16px; }
 .compact .check-label { font-size: 18px; }
+
+.walk-guide .field-fold .keycap {
+    min-width: 26px; padding: 1px 5px; margin-right: 9px; color: #172621;
+    background-color: #fff3d4; border-radius: 5px; border-bottom-width: 3px; border-bottom-color: #b6aa89;
+}
+.walk-guide .field-fold .prompt-text { color: #ffda80; }
+.portrait .book-tabs { flex-direction: column; height: 128px; }
+.portrait .tablet-tab { width: 100%; height: 40px; font-size: 19px; }
+.tablet-info { padding: 14px; }
+.tablet-info .tree-copy { white-space: normal; margin-bottom: 4px; }
+.tablet-info .tree-heading { margin: 14px 0 6px; font-size: 20px; }
+.tree-header { color: #addcc2; height: 28px; }
+.tree-row { height: 40px; border-top-width: 1px; border-top-color: #36534a; }
+.tree-icon { width: 72px; }
+.tree-distance { width: 78px; }
+.tree-dbh { width: 75px; -unity-text-align: middle-right; }
+.portrait .tablet-info { padding: 14px 8px; font-size: 18px; }
+.portrait .tree-row { height: 56px; }
+.corner-map {
+    position: absolute; right: 22px; top: 72px; width: 245px; height: 245px; overflow: hidden;
+    background-color: #182f26; border-color: #c9c4a0; border-width: 2px; border-radius: 10px;
+}

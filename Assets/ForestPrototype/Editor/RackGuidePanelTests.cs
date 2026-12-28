@@ -167,7 +167,7 @@ public sealed class RackGuidePanelTests
     {
         var display = new RackDisplay();
         foreach (var step in new[] { RackStep.Tablet, RackStep.HalfCrop, RackStep.Free })
-            Assert.That(RackWalkHud.GuideHint(State(step, display, true)), Does.Contain("T / Esc"));
+            Assert.That(RackWalkHud.GuideHint(State(step, display, true)), Does.Contain("Esc").And.Contain("Lower").And.Not.Contain("T /"));
     }
 
     // Deliberate change (thin rings, 2026-12-25): the Crop Tree's soft 25 cm halo is now one thin line, and

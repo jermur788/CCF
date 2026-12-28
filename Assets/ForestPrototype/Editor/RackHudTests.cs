@@ -7,7 +7,7 @@ public sealed class RackHudTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public void ReticleFollowsCaptureAcrossAllHudsAndHolds(bool marking)
+    public void ReticleFollowsCaptureAcrossAllHuds(bool marking)
     {
         var display = new RackDisplay();
         foreach (FootHud hud in Enum.GetValues(typeof(FootHud)))
@@ -16,14 +16,9 @@ public sealed class RackHudTests
             Assert.That(display.ShowReticle(false), Is.True);
             Assert.That(display.ShowReticle(true), Is.False);
             display.Toggle();
-            foreach (TabletHold hold in Enum.GetValues(typeof(TabletHold)))
-            {
-                Assert.That(display.Hold, Is.EqualTo(hold));
-                Assert.That(display.ShowReticle(false), Is.False);
-                Assert.That(marking && RackGestures.CanSpray(true, true, true, false, display.Raised), Is.False);
-                display.ToggleSize();
-                display.CycleHold();
-            }
+            Assert.That(display.ShowReticle(false), Is.False);
+            Assert.That(marking && RackGestures.CanSpray(true, true, true, false, display.Raised), Is.False);
+            display.ToggleSize();
             display.Toggle();
             Assert.That(display.ShowReticle(false), Is.True);
             display.CycleHud();
@@ -61,51 +56,6 @@ public sealed class RackHudTests
     // sizes are larger than at base. The compact size still keeps the aim in the middle of the view
     // clear; the expanded size may cover it, and neither may reach the guide card (see below).
     [Test]
-    public void CompactLeavesTheAimClearAndExpandedIsMuchLargerForEveryHold()
-    {
-        foreach (TabletHold hold in Enum.GetValues(typeof(TabletHold)))
-        {
-            var small = new TabletDock(hold, false);
-            var large = new TabletDock(hold, true);
-            Assert.That(small.Left, Is.GreaterThanOrEqualTo(.07f));
-            Assert.That(large.Left, Is.GreaterThanOrEqualTo(.22f));
-            Assert.That(small.Right, Is.LessThanOrEqualTo(.47f), $"{hold} compact keeps the aim clear");
-            Assert.That(small.Height, Is.GreaterThanOrEqualTo(.75f), $"{hold} compact is a large map");
-            Assert.That(large.Right, Is.LessThanOrEqualTo(.95f));
-            Assert.That(large.Height, Is.LessThanOrEqualTo(.9f), "room is left for the tablet bar");
-            Assert.That(large.Height, Is.GreaterThan(1.08f * small.Height));
-            Assert.That(large.Right - large.Left, Is.GreaterThan(1.1f * (small.Right - small.Left)));
-            Assert.That(small.DepthOffset, Is.EqualTo(large.DepthOffset));
-            Assert.That(Math.Abs(large.DepthOffset), Is.LessThan(.13f));
-        }
-    }
-
-    [Test]
-    public void TheTabletStopsShortOfTheGuideCard()
-    {
-        foreach (TabletHold hold in Enum.GetValues(typeof(TabletHold)))
-            foreach (bool expanded in new[] { false, true })
-            {
-                Assert.That(new TabletDock(hold, expanded, .6f).Right, Is.LessThanOrEqualTo(.6f - TabletDock.GuideGap + 1e-6f), $"{hold} {expanded}");
-                Assert.That(new TabletDock(hold, expanded, .6f).Height, Is.EqualTo(new TabletDock(hold, expanded).Height));
-                // A guide far to the right changes nothing, and a strange one never collapses the tablet.
-                Assert.That(new TabletDock(hold, expanded, .99f).Right, Is.EqualTo(new TabletDock(hold, expanded).Right));
-                Assert.That(new TabletDock(hold, expanded, .05f).Right, Is.EqualTo(TabletDock.Narrowest));
-            }
-    }
-
-    [Test]
-    public void GripsHaveDistinctDefaultProfilesAndOpposingTilts()
-    {
-        Assert.That(new TabletDock(TabletHold.Portrait, true).Right,
-            Is.LessThan(new TabletDock(TabletHold.Straight, true).Right));
-        Assert.That(new TabletDock(TabletHold.Portrait, true).DepthOffset, Is.Zero);
-        Assert.That(new TabletDock(TabletHold.Straight, true).DepthOffset, Is.Zero);
-        Assert.That(new TabletDock(TabletHold.Towards, true).DepthOffset, Is.Positive);
-        Assert.That(new TabletDock(TabletHold.Away, false).DepthOffset, Is.Negative);
-    }
-
-    [Test]
     public void ExpandOnlyAppliesToTheRaisedTabletAndResetsWhenLowered()
     {
         var display = new RackDisplay();
@@ -119,28 +69,6 @@ public sealed class RackHudTests
         display.Toggle();
         Assert.That(display.Expanded, Is.False);
         Assert.That(display.Hud, Is.EqualTo(FootHud.MinimalSight));
-    }
-
-    [Test]
-    public void EveryHoldWorksWithEveryHudAndSurvivesLowering()
-    {
-        var display = new RackDisplay();
-        Assert.That(display.Raised, Is.False);
-        foreach (FootHud hud in Enum.GetValues(typeof(FootHud)))
-        {
-            foreach (TabletHold hold in Enum.GetValues(typeof(TabletHold)))
-            {
-                display.Toggle();
-                Assert.That(display.Hud, Is.EqualTo(hud));
-                Assert.That(display.Hold, Is.EqualTo(hold));
-                display.CycleHold();
-                Assert.That(display.Raised, Is.True);
-                display.Toggle();
-            }
-            display.CycleHud();
-        }
-        Assert.That(display.Hud, Is.EqualTo(FootHud.FieldFrame));
-        Assert.That(display.Hold, Is.EqualTo(TabletHold.Straight));
     }
 
     [Test]

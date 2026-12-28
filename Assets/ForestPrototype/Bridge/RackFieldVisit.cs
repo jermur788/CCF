@@ -61,19 +61,6 @@ internal sealed class RackFieldVisit
 
     void Aim(Vector2? point, string label) => (Destination, Label) = (point, label);
 
-    internal static string Reading(RackRegeneration.Cell cell)
-    {
-        if (cell?.Light == null) return "No light reading here.";
-        var facts = new System.Collections.Generic.List<string> {
-            FormattableString.Invariant($"Light index {cell.Light.Value:0.000}")
-        };
-        var band = cell.Bands.FirstOrDefault(b => b.Represented);
-        if (band.Species != null) facts.Add("young " + RackStand.Species(band.Species));
-        if (cell.Bramble > 0) facts.Add("bramble");
-        if (cell.Bracken > 0) facts.Add("bracken");
-        return string.Join(" · ", facts);
-    }
-
     public RackGuide Guide(Vector2 here, float lookY, bool tablet, Vector2 heading, bool addedCrop, bool candidate, Rect section,
         bool marking = true, bool inRack = true, RackHalfReport half = null, bool registered = true)
     {
@@ -84,7 +71,7 @@ internal sealed class RackFieldVisit
             return new RackGuide(RackStep.FollowUp, "Stage 2 · Check the crowns",
                 inRack ? directions : "You’re in Rack 1. Look up at the crowns. You can’t mark trees here on this walk.",
                 null, null, false, default,
-                "To mark in Rack 1, press Esc, choose Return to Map, select Rack 1 and walk again.");
+                "To mark in Rack 1, press Esc, choose Return to Stand Map, select Rack 1 and walk again.");
         }
         // Walking past the stump or opening a list is not a crown check.
         if (inRack && !tablet && visit is (RackVisit.AfterThinning or RackVisit.FollowUp))
@@ -128,7 +115,7 @@ internal sealed class RackFieldVisit
                 string check = retained == null ? "Look up between the crowns for openings." :
                     checkedCrown ? "Has the Crop Tree’s crown still got room to grow?" :
                     "Look up the blue-marked trunk. Is there more space around the Crop Tree’s crown?";
-                string how = "Use E to inspect and T to see earlier marks. This walk is for looking only.";
+                string how = "Use E to inspect and Tab to see earlier marks. This walk is for looking only.";
                 if (follow && !inRack)
                     return Card(step, "Stage 2 · Check Rack 1", "Walk west back into Rack 1 to check the crowns.",
                         marking ? "You can only mark trees in Rack 1." : "This walk is for looking only.", null);
@@ -137,8 +124,8 @@ internal sealed class RackFieldVisit
                 if (follow && marking && registered)
                 {
                     string gap = addedCrop ? "Compare the new tree’s rivals without marking them." : candidate ?
-                        "You can keep one new suggestion with C and a click." : "You can leave the plan as it is.";
-                    how = "Cycle to Crop Lens with F. Inspect with E. Use X and a click for rivals of earlier Crop Trees only. " + gap;
+                        "You can keep one new suggestion with C and a click." : "";
+                    how = "Use F for Crop Lens and E to inspect. For earlier Crop Trees only, mark one or two rivals here with X and a click if crowded. Leave free crowns alone. " + gap;
                 }
                 return Card(step, follow ? $"Stage 2 · Year {year} crowns" : "Check the canopy", where + check, how,
                     "Look for branches growing into the gap. If the crown has room, leave its neighbours alone.");
@@ -148,16 +135,21 @@ internal sealed class RackFieldVisit
                     compared = true;
                     Aim(shade.Centre, "Less light");
                 }
+                string ground = compared
+                    ? "Look down at the second gold marker. Are there fewer seedlings or different plants in the shade?"
+                    : bright == null ? "No light reading here. Find an opening and look for seedlings and low plants."
+                    : "Look down at the gold marker. What’s growing in the brighter ground?";
+                if (!compared && shade == null) ground += " Compare it with shade under a nearby crown.";
                 return Card(compared ? RackStep.Shade : RackStep.Gap,
-                    compared ? "Compare the shade" : "Look down at the woodland floor",
-                    (compared ? FormattableString.Invariant($"The first patch read {bright.Light.Value:0.000}. At the marker • ") :
-                        "Can you see seedlings or low plants? ") + Reading(compared ? shade : bright),
-                    "Follow the marker if shown. Compare the ground under a nearby crown. T opens the Field Tablet. " + RackCoach.ReturnHow,
-                    "The modelled light index describes this patch. Young trees and other plants may share the space.");
+                    compared ? "Compare the shade" : "Stage 3 · Check the ground",
+                    ground + " Compare a thinned gap with shade under an untouched canopy. How does light affect what grows?",
+                    (tablet ? "Find your position among the crowns. Press Esc to lower the tablet. " :
+                        "Press Tab to see where you stand relative to the crowns. ") + RackCoach.ReturnHow,
+                    "Look for young trees as well as plants competing for the same space. This walk is for looking only.");
             case RackVisit.Closing:
                 return Card(RackStep.Closing, "Look for woodland layers",
                     "Look up at the crowns, between the trunks and down to the ground. What’s growing beneath the canopy?",
-                    "Use T to revisit a familiar place. This visit is for looking only. " + RackCoach.ReturnHow,
+                    "Use Tab to revisit a familiar place. This visit is for looking only. " + RackCoach.ReturnHow,
                     "Several heights of growth can show how the woodland is changing. Some places may need more time.");
             default: return default;
         }

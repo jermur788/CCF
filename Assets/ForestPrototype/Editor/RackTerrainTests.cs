@@ -485,7 +485,7 @@ public sealed class RackTerrainTests
         var art = new GameObject("Art", typeof(ForestTreeSpawner)).GetComponent<ForestTreeSpawner>();
         session = RackSessionTests.Run(Wood(grid), null, plant: open => snapshot => new RackStand(open, art, Array.Empty<ResourceRequest>()).PlantRack(walker, snapshot), here: true);
         Assert.That(session.Ready, Is.False);
-        Assert.That(session.Problem, Does.Contain("incomplete woodland data").And.Contain("Woodland Map"));
+        Assert.That(session.Problem, Does.Contain("incomplete woodland data").And.Contain("Stand Map"));
         Assert.That(Object.FindObjectsByType<Transform>().Any(t => t.name == "Rack stem"), Is.False, "nothing was planted");
     }
 

@@ -220,8 +220,9 @@ public sealed partial class StandaloneSessionMenu
             StartupLabel(column, "Spray: " + rackStand.Spray + ". Confirmed marks stay in the draft.", 18, false, 8);
         Button resume = StartupButton(column, "Resume", Close, true);
         bool observe = Observing;
+        if (bridge != null) StartupButton(column, "Settings", RackSettings, false);
         StartupButton(column, "Controls", bridge != null ? RackControls : observe ? ObserveControls : WalkControlsCard, false);
-        string exit = observe && WalkTheStand.IntroWalk ? "Continue to Woodland Map" : !observe && bridge == null ? "Quit" : RackCoach.ReturnLabel;
+        string exit = observe && WalkTheStand.IntroWalk ? "Continue to Stand Map" : !observe && bridge == null ? "Quit" : RackCoach.ReturnLabel;
         StartupButton(column, exit, observe ? ContinueToManagement : bridge == null ? Quit : ReturnToManagement, false);
         StartupLabel(column, identity.buildId, 15, false, 0);
         FocusWhenReady(resume);
