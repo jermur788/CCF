@@ -125,7 +125,7 @@ async function launchChromium() {
   const child = spawn(CHROMIUM, [
     '--headless=new',
     '--use-gl=angle',
-    '--use-angle=swiftshader',
+    '--use-angle=' + (process.env.CCF_ANGLE || 'swiftshader'),
     '--enable-unsafe-swiftshader',
     '--no-first-run',
     '--no-default-browser-check',
@@ -607,8 +607,11 @@ async function main() {
       const h = window.__CCF_HARNESS__;
       const a = h.adapter();
       const keys = Object.keys(a).sort();
+      // Report a changed live contract as a failed B01 and still exercise B02-B32.
+      let asserted = false, contractError = '';
+      try { asserted = h.assertMapRenderer(a) === a; } catch (error) { contractError = error.message; }
       return {
-        asserted: h.assertMapRenderer(a) === a,
+        asserted, contractError,
         keys,
         names: Object.getOwnPropertyNames(a).sort(),
         expected: [...h.MAP_RENDERER_METHODS].sort(),
@@ -621,7 +624,7 @@ async function main() {
     record('B01', b01.asserted && JSON.stringify(b01.keys) === JSON.stringify(b01.expected) && JSON.stringify(b01.names) === JSON.stringify(b01.expected)
       && JSON.stringify(b01.plainAdapterKeys) === JSON.stringify(b01.expected) && b01.frozen
       && JSON.stringify(b01.debugSymbols) === '["ccf.maplibre.debug","ccf.maplibre.debug.actions"]' && !b01.debugSymbolsEnumerable,
-      `assertMapRenderer passes; production adapter Reflect.ownKeys=[${b01.plainAdapterKeys}] (exactly five string-keyed methods, no symbols); debug-enabled adapter: string-keyed own properties=[${b01.names}] plus opt-in non-enumerable symbols [${b01.debugSymbols}]; frozen=${b01.frozen}`);
+      `assertMapRenderer ${b01.asserted ? "passes" : "fails: " + b01.contractError}; production adapter Reflect.ownKeys=[${b01.plainAdapterKeys}] (exactly five string-keyed methods, no symbols); debug-enabled adapter: string-keyed own properties=[${b01.names}] plus opt-in non-enumerable symbols [${b01.debugSymbols}]; frozen=${b01.frozen}`);
 
     // B02 frame immutability
     const b02 = await evaluate(`(() => {

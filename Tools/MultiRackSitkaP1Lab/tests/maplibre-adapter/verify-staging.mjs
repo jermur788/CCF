@@ -35,7 +35,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const LAB_ROOT = resolve(HERE, '../..');
 export const REPO_ROOT = resolve(LAB_ROOT, '../..');
-export const MANIFEST_PATH = join(REPO_ROOT, 'specs/multi-2d-maplibre-adapter-v1/integration-staging.json');
+export const MANIFEST_PATH = process.env.CCF_MAPLIBRE_MANIFEST || join(REPO_ROOT, 'specs/multi-2d-maplibre-adapter-v1/integration-staging.json');
 const PART1_DIR = 'map/maplibre';
 
 /** Same comment/string stripper as module-graph.mjs at 135b8561 (so dynamic import / re-export are judged alike). */
