@@ -265,9 +265,13 @@ async function runViewport(width, height) {
       ok(cancelled.banner && !cancelled.toast, width + ' a cancelled walk keeps a persistent notice, not a toast', cancelled);
       await p.js("document.getElementById('walk-dismiss')?.click()");
 
+      // Cancellation can close the dialog before the transition veil releases keyboard focus.
+      await p.wait("document.getElementById('opening-veil').hidden && document.getElementById('walk-banner').hidden",
+        'back on the interactive map', 30000);
       // Complete both practice choices with the real Tree controls, then inspect the rings from above.
       for (const [label, next] of [['R1-15', 'solo-two'], ['R1-4', 'marks-above']]) {
         await p.click('#quick-id');
+        await p.wait("document.activeElement === document.getElementById('quick-id')", 'tree search has focus', 5000);
         await p.js("document.getElementById('quick-id').select()");
         await p.cdp.send('Input.insertText', { text: label });
         await p.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
