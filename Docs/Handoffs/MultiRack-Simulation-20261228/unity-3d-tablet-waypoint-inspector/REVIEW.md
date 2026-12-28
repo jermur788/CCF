@@ -1,53 +1,55 @@
-# Independent review · Field Tablet, waypoint, Inspector and moss
+# Independent re-review · Upright tree card repair
 
-Reviewed code commit `de148a64b4df2b59cba851a005630986f190688c` and tip `029e4640728520ec253b9f663d2e323d9e2fc8b6` (documents only after the code commit), against base `9684229f3f`. Player under test: L116 on Linux, Intel UHD 630, Vulkan, private display, real mouse and keyboard input.
+Narrow review of `029e4640728520ec253b9f663d2e323d9e2fc8b6..94c8bd1a957b1d8b5e3579520c189b408089746a`. The code commit is `d35c669868b38422e66358e572b23aff30563044`; only documents follow it. The first review is in [REVIEW-1.md](REVIEW-1.md). Player under test: L117 on Linux, Intel UHD 630, Vulkan, private display, real mouse and keyboard input.
 
-One blocking defect: in the upright tablet grip, the tree card's text runs underneath its own button. Everything else requested works.
+The blocking defect is fixed. I found no new blocking problem.
 
 ## Findings
 
-### 1. BLOCKING · The tree card cannot be read in the upright grip
+### 1. RESOLVED (was blocking) · The tree card can be read in the upright grip
 
-- **Where:** `Assets/ForestPrototype/Bridge/Resources/WalkOverlays.uss:156-158` (`.portrait .tree-drawer` rules) and `Assets/ForestPrototype/Editor/RackTabletFitTests.cs`, `FullHeightMapOnlyOpensADrawerOnPickAndClosingKeepsTheExplicitPin(500,800)`.
-- **Reproduce:** raise the tablet with T, press G three times, press Tab, click any tree. Same result at 1920 × 1080 and 1280 × 720 on a freshly opened card. At 1080p I also saw it on a card already open when the tablet was turned.
-- **Observed:** Set Waypoint covers the end of both lines. The player sees "R1-99 · Sitka spru" and "26.2 cm DBH · Crop T…", or "R1-5 · European b" and "22.2 cm DBH · No ma…". Longer marks such as "Approved to fell" lose more.
-- **Expected:** requirement A asks for a card with the essentials. Species and mark must be readable in every grip the G key offers.
-- **Cause:** the upright rules intend the text to take its own line above the buttons, but it does not wrap. The text gets 142 units and the longest second line needs 215.
-- **The test does not catch it:** the 500 × 800 case checks only that the buttons lie inside the card. I added one temporary overlap assertion. That case then failed while 800 × 500 and 1080 × 559 passed. The assertion was removed. The 22 retired card-fit cases included real cut-off and overlap checks in both grips, and nothing replaced those for this card. The repair should include such a check.
+- **Player:** at 1920 × 1080 and 1280 × 720, both text lines now sit above Set Waypoint and ×, with nothing covered or cut off. The longest live card I opened was "R1-112 · European beech" and "24.9 cm DBH · Marked to fell".
+- **Test:** I put the old style line back and ran the eight tablet-fit cases. Only the upright case failed: the text needed at least 247 units and had 142. With the fix restored, all eight passed.
+- **Reach:** the one style line that changed applies only to the upright grip.
 
-The other three grips and full screen show the card correctly.
+### 2. Note · The upright card is snug
 
-### 2. Note · The default tablet costs frame time
+The two lines and the button row nearly fill the card. Nothing is clipped, but a third line or larger text would need a taller card. No change needed now.
 
-Medians at 1080p, new build against base, in two pairs: 130.7 against 121.2 ms, and 193.5 against 178.8 ms in an opened-up view. That is about 8% slower with the tablet raised, in line with the reported 118.0 to 133.8 ms. It follows from the larger landscape glass. On this computer the walk already runs at 5 to 9 frames a second, so the player loses less than one frame a second, and only while the tablet is up. Walking views were level: 108 to 109 ms against 109 to 111 ms standing, and 114.6 against 114.2 ms at a moss collar.
+The other notes in the first review still stand. They were deliberately left alone.
 
-### 3. Note · The crown chevron is rarely seen
+## Checked in the player
 
-In closed canopy the crown top is normally outside the view or behind foliage. In my walks the player was guided by the compass and the ground ring, not the chevron. The requirement allows either, and nothing clipped through nearer stems.
+| Check | 1280 × 720 | 1920 × 1080 |
+|---|---|---|
+| ID, species, DBH and mark readable in all four grips and full screen | Yes | Yes |
+| Southern tree R1-6 visible above the card | Yes | Yes |
+| Set Waypoint changes to "Waypoint set" and drops the pin | Yes | Yes |
+| × closes the card (upright grip) | Yes, pin kept | Yes, no pin set |
+| Clear pin | Del key, held and full screen | Mouse click, full screen |
+| Zoom and pan with the card open, upright | Yes | Yes |
+| Work Plan tab, upright | Yes | Yes |
+| Return to Map from the pause menu, marks kept | Crop 72, Habitat 86, Fell 73 and 6 | Crop 72, Habitat 86, Fell 112 and 6 |
+| Player exceptions | 0 | 0 |
 
-### 4. Note · One moss test only reads the shader text
+At 1080p I also closed the card with × in full screen and opened the card of a tree in the second rack. The other three grips and full screen keep their earlier layout, with text on the left and buttons on the right.
 
-`RackRootMossTests.ContactFillAndTuftDetailAreConfinedToTheMossCollar` searches the shader source for certain lines. It cannot tell whether the dark rim is visible. I judged that from pictures instead.
+## Build, records and files
 
-## Requirement by requirement
-
-- **A. Tablet:** met except finding 1. The map fills the glass height, the old bottom panel is gone, marks are crisp, and the active half is outlined. The north arrow and facing agree with the view. A southern edge tree stayed visible with the card open, at normal zoom and at ×4.8. Walking worked with the cursor free, and mouse-look worked with it captured. Esc lowered the tablet with the card open, and × closed only the card.
-- **B. Work Plan:** met at both sizes and in the upright grip, with 2, 3, 8 and 13 marks and with page changes. Opening it straight after a mark showed the waiting message, then the right figure. A slow answer waited. A missing route, an unreadable reply, a stale revision, a wrong fell count, a missing number and a hung request each showed "Projection unavailable". The next good answer recovered, and the walk went on normally. That marking stays available after a failure rests on the recorded session test, and the empty plan on the recorded layout test.
-- **C. Waypoint:** met. The compass wrapped correctly at north and showed an edge arrow for targets behind. A dropped pin replaced the lesson target, and Delete brought the lesson back. Hidden HUD removed the compass. Hiding the pinned tree with Q left only the compass, and restoring it brought the ring back.
-- **D. Inspector:** met. It is 402 units wide against 510, about 21% slimmer, and clear of the hand and the controls at both sizes, also beside the tutorial. Auto-switch on aiming and auto-close on walking away worked. The lesson, rival rings, lens and separate rivals list still work, and no text points at the removed list.
-- **E. Moss:** met. In shade, the dark rim is gone on beech, Sitka and oak, with no pale rim. In sun, some dark areas remain on the shaded side of roots. They are ordinary cast shadow and also appear in the base. The collar has more visible grain and merges with the floor. The change in texture is real but modest, most noticeable within a few metres.
-
-## Tests and guardrails
-
-I read the full change and the recorded results: EditMode 903 passed, PlayMode 4, Vulkan 25, all at the code commit. Of the 42 test names that disappeared, most cover removed features or were renamed. The card-fit cases are the real loss (finding 1). All changed files are inside the allowed paths, each commit has an `Executed-By:` line, and I found no personal names, host paths, "corridor" wording or forestry calculation in Unity.
+- The player's identity file and its pause menu both name `d35c669`. All 187 packaged files match the manifest checksums.
+- I inspected the recorded results at the code commit and did not repeat them: EditMode 905 of 905, PlayMode 4 of 4, Vulkan 27 of 27, no skips.
+- Every file changed in `9684229f3..94c8bd1a9` is under `Assets/` or this handoff folder. I found no personal names, handles or absolute host paths in the text changes or in the readable text inside the pictures.
 
 ## What I ran
 
-- Eight walks: six on L116 (two sizes, free, tutorial and second-half) and two on the base. All returned to the map, with **0 exceptions**. After the first 1080p walk I confirmed that the Crop, Habitat and Fell marks were kept on the map.
-- One Unity run of the six tablet-fit cases with the temporary assertion.
+- Two walks on L117, one at each size. Both returned to the map, with **0 exceptions** in total.
+- Two Unity runs of the eight tablet-fit cases, one with the old style line and one with the fix.
+- The 2D host was a disposable build of `origin/integration/2d-sim` at `418ce94c8`, since removed. My rebuild of its older core library did not match the expected checksum, so I used an existing local copy that did.
 
 ## Not tested
 
-In the player: an empty Work Plan, a new mark after a failed projection, and the longest Inspector text. Also Windows, other graphics hardware, hills, live window resizing, a pin on a neighbouring rack's tree, a pinned tree that has actually been felled, and Q preview hitches. I did not repeat the full test suites.
+- In the player: "Approved to fell", five-digit tree numbers and trees marked "Outside this walk". The fit test covers the first two.
+- The tutorial walk, frame times, Windows, other graphics hardware and live window resizing.
+- The full test suites and the compiler warning count, which I did not repeat or recount.
 
-INTEGRATION DECISION: NEEDS CHANGES
+INTEGRATION DECISION: APPROVED
