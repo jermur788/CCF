@@ -572,6 +572,8 @@
   const LIGHT_STOPS = [[0x7f, 0x3b, 0x4a], [0xda, 0x79, 0x6d], [0xff, 0xd9, 0xbd]];
   const LIGHT_EASE = 0.65;
   const LIGHT_ALPHA_MAX = 0.9;
+  export const PLANTING_LIGHT_GUIDE = 'Choose Moderate or Bright for sessile oak. European beech can grow in Low light and grows faster in Moderate light. ' +
+    'Very shaded is poor for both. If every square is Very shaded, you can still try a sheltered beech where there’s room. It may die.';
   const LIGHT_WORDS = [[0.1, 'Very shaded'], [0.35, 'Low'], [0.65, 'Moderate'], [Infinity, 'Bright']];
   export const SLATE = [0x1b, 0x24, 0x30];
   export const STATEMENTS = ['MultiSyntheticStatement', 'MultiNotComparable', 'MultiSiteUnknown', 'MultiEdgeExcluded',

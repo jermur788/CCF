@@ -1,3 +1,4 @@
+import { PLANTING_LIGHT_GUIDE } from '../../store.js';
 import { STARTER, action, decision, read, visit } from './01-reading-releasing.js';
 
 const base = { schemaVersion: 1, availability: 'available', scenarioId: 'scenario-1', starter: STARTER,
@@ -18,8 +19,8 @@ export const LESSON = Object.freeze({
       'Open Overlays and choose Light Guide. The colours show how much light reaches each ground square.',
       'A gap may already have young trees. Other plants can compete for the same space.'),
     action('choose-planting', { id: 'shelteredPlantQueued' }, 'Try a sheltered planting in a suitable patch.',
-      'In Regeneration (Shift+2), choose Plant and click a ground square to plant. Select Sessile oak or European beech, tick Add 8-year shelter and choose Queue to Work Plan. If there is no room, try another square or return at a later review.',
-      'In this model oak needs a brighter place. Beech tolerates more shade. A shelter helps protect a young tree from browsing.'),
+      PLANTING_LIGHT_GUIDE + '\n\nIn Regeneration (Shift+2), choose Plant and click a ground square to plant. Select Sessile oak or European beech, tick Add 8-year shelter and choose Queue to Work Plan. If there is no room, try another square or return at a later review.',
+      'A shelter helps protect a young tree from browsing. It cannot give the tree more light.'),
     action('review-plant-plan', { id: 'shelteredPlantExecuted' }, 'Check the planting and its shelter.',
       'Review Work Plan. Choose Approve and Execute. Find the new planting in Regeneration. If a sapling has no shelter, select it to add one.'),
     action('advance-regen', { id: 'stageThreeReviewComplete' }, 'Give the young trees a growing period.',

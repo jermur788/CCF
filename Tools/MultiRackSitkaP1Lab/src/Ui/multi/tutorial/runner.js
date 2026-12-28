@@ -13,7 +13,7 @@ import { currentPlanProjection, isPlanOverlayOpen } from '../panels/work-plan.js
 import { competitorTag } from '../panels/fell-draft.js';
 import { fieldIcon, fieldTagData, iconDescription } from '../map/map-key.js';
 import { STAND_INSPECTION_RING_LEGEND } from '../map/view25d/turntable.js';
-import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, isScenarioTwoWoodland, itemOf, livingIn, pendingClears, pendingPlantings, pendingPrunes, pendingSalvage, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel, whenIdle } from '../store.js';
+import { EXPLANATIONS, PLANTING_LIGHT_GUIDE, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, isScenarioTwoWoodland, itemOf, livingIn, pendingClears, pendingPlantings, pendingPrunes, pendingSalvage, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel, whenIdle } from '../store.js';
 
 let progress = null;
 const ui = {
@@ -1483,7 +1483,7 @@ function stepCard(entry, step, view) {
     if (!byId('overlays-panel').hidden) return { ...step, how: 'Choose Light Guide to see how much light reaches each ground square.' };
   }
   if (step.id === 'choose-planting' && state.lens !== 'regeneration' && !siteUnavailable()) return { ...step,
-    how: 'Choose Regeneration (Shift+2) to plant. Sessile oak needs a brighter square. European beech grows better in shade than oak.' };
+    how: 'Choose Regeneration (Shift+2) to plant. ' + PLANTING_LIGHT_GUIDE };
   if (step.id === 'choose-planting' && siteUnavailable()) return { ...step,
     how: 'There’s no room in that square. Try another patch or come back after a growing period.' };
   if (step.id === 'inspect-young-trees' && entry.baselines['choose-planting']?.revisit) return { ...step,

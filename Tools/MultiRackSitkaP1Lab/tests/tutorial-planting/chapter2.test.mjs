@@ -94,7 +94,8 @@ function staticSuite() {
   assert.match(plantStep.how, /Select Sessile oak or European beech, tick Add 8-year shelter and choose Queue to Work Plan\./,
     'both species are offered, with a shelter');
   assert.match(plantStep.how, /If there is no room, try another square or return at a later review\./, 'planting can wait');
-  assert.equal(plantStep.why, 'In this model oak needs a brighter place. Beech tolerates more shade. A shelter helps protect a young tree from browsing.');
+  assert.match(plantStep.how, /Moderate or Bright for sessile oak.*European beech.*Low light.*Moderate light.*Very shaded.*try a sheltered beech/);
+  assert.equal(plantStep.why, 'A shelter helps protect a young tree from browsing. It cannot give the tree more light.');
   assert.match(stepById('review-plant-plan').how, /If a sapling has no shelter, select it to add one\./);
   assert.equal(stepById('inspect-young-trees').why, 'A young tree can grow, struggle or die. All three outcomes tell you something about the place you chose.');
   assert.deepEqual({ ...LESSON.completion }, { title: 'Stage 3 complete', note: 'Step back and consider the woodland as a whole.',

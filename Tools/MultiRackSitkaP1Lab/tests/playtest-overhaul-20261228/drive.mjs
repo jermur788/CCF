@@ -254,6 +254,21 @@ await withFreshServer(async ({ url }) => {
     assert.notDeepEqual(await readCell(points.at(-1)), first);
     await step('choose-planting');
     check(await page.evaluate(() => !!store.state.cellDetail?.cohorts), 'real cell detail');
+    const guide = /Moderate or Bright for sessile oak.*European beech.*Low light.*Moderate light.*Very shaded.*try a sheltered beech.*may die/s;
+    const checkGuide = async selector => {
+      const node = page.locator(selector);
+      check(await node.isVisible() && guide.test(await node.innerText()), 'light guidance visible in ' + selector);
+    };
+    await checkGuide('#learn-step');
+    await key('Shift+1');
+    await checkGuide('#learn-step');
+    await key('Shift+2');
+    await click('#mode-plant');
+    await page.mouse.click(...points[0]);
+    for (const species of ['sessile-oak', 'beech']) {
+      await page.selectOption('#plant-species', species);
+      await checkGuide('#plant-species-note');
+    }
     assert.deepEqual(errors, []);
     console.log('PASS', width, height, checks, 'checks, zero console, page and HTTP errors');
   } catch (error) {

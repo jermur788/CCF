@@ -72,7 +72,8 @@ const gap = chapter2.steps.find((step) => step.id === 'inspect-gap');
 assert.equal(gap.how, 'Open Overlays and choose Light Guide. The colours show how much light reaches each ground square.');
 const planting = chapter2.steps.find((step) => step.id === 'choose-planting');
 assert.match(planting.how, /Select Sessile oak or European beech, tick Add 8-year shelter/, 'oak is never locked out');
-assert.equal(planting.why, 'In this model oak needs a brighter place. Beech tolerates more shade. A shelter helps protect a young tree from browsing.');
+assert.match(planting.how, /Moderate or Bright for sessile oak.*European beech.*Low light.*Moderate light.*Very shaded.*try a sheltered beech/);
+assert.equal(planting.why, 'A shelter helps protect a young tree from browsing. It cannot give the tree more light.');
 assert.deepEqual(planting.check, { all: [{ id: 'woodlandIsStarter' }, { id: 'shelteredPlantQueued' }] }, 'the check names no species');
 for (const speciesId of ['sessile-oak', 'beech']) {
   const at = { areaId: 'MA-A', xm: 1, zm: 2 };
