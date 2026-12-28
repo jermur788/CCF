@@ -94,6 +94,7 @@ The 1280×720 review probes went from 1/4 to 4/4 credit checks, 0/1 to 1/1 PNG p
 - The old build reversed north and south with PNG eXIf 3 and rotated the rows with eXIf 6. Native Chromium applied both tags. It left the tested raw EXIF profiles inside tEXt, zTXt and iTXt alone. All five filtered files decoded with the expected corner colours. Both eXIf cases also matched all four regions and the off-centre landmark on the actual ground.
 - Previously, switching to Satellite immediately after choosing a 4096×4096 image lost the files and reported a missing location. The live test holds the location file read open across the style change, checks the note, releases the read and sees the chosen credit.
 - The old credit remained after stand context loss and reappeared on a style toggle. A forced WebGL context loss now clears it immediately and the toggle cannot restart rendering.
+- A regression run caught a stand startup failure before page controls were wired. The isolated mounting test stopped after 89 assertions because the failure handler referenced an uninitialised backdrop. The handler now tolerates missing controls. The unchanged inspection test passed all 93 assertions, including startup without WebGL2 and loss of a running context.
 - The controls and ground screenshots below were recaptured after the repairs. The alignment instructions, tile limitation and Tab behaviour above describe the current page.
 
 ### Remaining checks
