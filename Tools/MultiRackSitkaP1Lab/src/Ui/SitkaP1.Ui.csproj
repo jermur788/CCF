@@ -60,6 +60,19 @@
     <EmbeddedResource Include="multi/map/contract.js" LogicalName="SitkaP1.Ui.multi.map.contract.js" />
     <EmbeddedResource Include="multi/map/minimap.js" LogicalName="SitkaP1.Ui.multi.map.minimap.js" />
     <EmbeddedResource Include="multi/map/map-key.js" LogicalName="SitkaP1.Ui.multi.map.map-key.js" />
+    <EmbeddedResource Include="multi/map/maplibre/adapter.js" LogicalName="SitkaP1.Ui.multi.map.maplibre.adapter.js" />
+    <EmbeddedResource Include="multi/map/maplibre/clean-woodland.js" LogicalName="SitkaP1.Ui.multi.map.maplibre.clean-woodland.js" />
+    <EmbeddedResource Include="multi/map/maplibre/frame-projector.js" LogicalName="SitkaP1.Ui.multi.map.maplibre.frame-projector.js" />
+    <EmbeddedResource Include="multi/map/maplibre/geo-anchor.js" LogicalName="SitkaP1.Ui.multi.map.maplibre.geo-anchor.js" />
+    <EmbeddedResource Include="multi/map/maplibre/imagery-policy.js" LogicalName="SitkaP1.Ui.multi.map.maplibre.imagery-policy.js" />
+    <EmbeddedResource Include="multi/map/maplibre/layer-stack.js" LogicalName="SitkaP1.Ui.multi.map.maplibre.layer-stack.js" />
+    <EmbeddedResource Include="multi/map/maplibre/overlay-layers.js" LogicalName="SitkaP1.Ui.multi.map.maplibre.overlay-layers.js" />
+    <EmbeddedResource Include="multi/map/backdrop.js" LogicalName="SitkaP1.Ui.multi.map.backdrop.js" />
+    <EmbeddedResource Include="multi/map/maplibre/adapter.css" LogicalName="SitkaP1.Ui.multi.map.maplibre.adapter.css" />
+    <EmbeddedResource Include="multi/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl-loader.mjs" LogicalName="SitkaP1.Ui.multi.map.maplibre.vendor.maplibre-gl-6.20.0.maplibre-gl-loader.mjs" />
+    <EmbeddedResource Include="multi/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl.mjs" LogicalName="SitkaP1.Ui.multi.map.maplibre.vendor.maplibre-gl-6.20.0.maplibre-gl.mjs" />
+    <EmbeddedResource Include="multi/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl-worker.mjs" LogicalName="SitkaP1.Ui.multi.map.maplibre.vendor.maplibre-gl-6.20.0.maplibre-gl-worker.mjs" />
+    <EmbeddedResource Include="multi/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl.css" LogicalName="SitkaP1.Ui.multi.map.maplibre.vendor.maplibre-gl-6.20.0.maplibre-gl.css" />
     <EmbeddedResource Include="multi/map/view25d/adapter.js" LogicalName="SitkaP1.Ui.multi.map.view25d.adapter.js" />
     <EmbeddedResource Include="multi/map/view25d/packs.js" LogicalName="SitkaP1.Ui.multi.map.view25d.packs.js" />
     <EmbeddedResource Include="multi/map/view25d/packs/*.bin" LogicalName="SitkaP1.Ui.multi.map.view25d.packs.%(Filename)%(Extension)" />

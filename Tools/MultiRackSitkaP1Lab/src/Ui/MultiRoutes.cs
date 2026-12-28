@@ -80,6 +80,14 @@ internal sealed partial class PlayerApi
         ("multi/map/contract.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.contract.js")),
         ("multi/map/minimap.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.minimap.js")),
         ("multi/map/map-key.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.map-key.js")),
+        ("multi/map/maplibre/adapter.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.maplibre.adapter.js")),
+        ("multi/map/maplibre/clean-woodland.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.maplibre.clean-woodland.js")),
+        ("multi/map/maplibre/frame-projector.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.maplibre.frame-projector.js")),
+        ("multi/map/maplibre/geo-anchor.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.maplibre.geo-anchor.js")),
+        ("multi/map/maplibre/imagery-policy.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.maplibre.imagery-policy.js")),
+        ("multi/map/maplibre/layer-stack.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.maplibre.layer-stack.js")),
+        ("multi/map/maplibre/overlay-layers.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.maplibre.overlay-layers.js")),
+        ("multi/map/backdrop.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.backdrop.js")),
         ("multi/map/view25d/adapter.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.adapter.js")),
         ("multi/map/view25d/packs.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.packs.js")),
         ("multi/map/view25d/geometry.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.geometry.js")),
@@ -208,6 +216,11 @@ internal sealed partial class PlayerApi
     {
         routes.Add("multi", new("GET", context => WriteAssetAsync(context, MultiPageHtml, "text/html; charset=utf-8")));
         routes.Add("multi.css", new("GET", context => WriteAssetAsync(context, MultiPageCss, "text/css; charset=utf-8")));
+        routes.Add("multi/map/maplibre/adapter.css", new("GET", context => WriteAssetAsync(context, MultiEmbeddedAsset("SitkaP1.Ui.multi.map.maplibre.adapter.css"), "text/css; charset=utf-8")));
+        routes.Add("multi/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl-loader.mjs", new("GET", context => WriteAssetAsync(context, MultiEmbeddedAsset("SitkaP1.Ui.multi.map.maplibre.vendor.maplibre-gl-6.20.0.maplibre-gl-loader.mjs"), "text/javascript; charset=utf-8")));
+        routes.Add("multi/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl.mjs", new("GET", context => WriteAssetAsync(context, MultiEmbeddedAsset("SitkaP1.Ui.multi.map.maplibre.vendor.maplibre-gl-6.20.0.maplibre-gl.mjs"), "text/javascript; charset=utf-8")));
+        routes.Add("multi/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl-worker.mjs", new("GET", context => WriteAssetAsync(context, MultiEmbeddedAsset("SitkaP1.Ui.multi.map.maplibre.vendor.maplibre-gl-6.20.0.maplibre-gl-worker.mjs"), "text/javascript; charset=utf-8")));
+        routes.Add("multi/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl.css", new("GET", context => WriteAssetAsync(context, MultiEmbeddedAsset("SitkaP1.Ui.multi.map.maplibre.vendor.maplibre-gl-6.20.0.maplibre-gl.css"), "text/css; charset=utf-8")));
         foreach (var (route, asset) in MultiPageModules)
             routes.Add(route, new("GET", context => WriteAssetAsync(context, asset, "text/javascript; charset=utf-8")));
         const string packPrefix = "SitkaP1.Ui.multi.map.view25d.packs.";

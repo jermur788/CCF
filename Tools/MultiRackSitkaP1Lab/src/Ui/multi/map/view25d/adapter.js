@@ -3893,6 +3893,12 @@ export function createView25dRenderer() {
     hitTestClientPoint,
     setCamera,
     getCameraState,
+    backdropLimit: () => renderer?.capabilities.maxTextureSize || 0,
+    setBackdrop(snapshot, opacity) {
+      if (!primitives) return;
+      primitives.setBackdrop(snapshot, opacity);
+      drawNow();
+    },
     walkView, restoreWalkView,
     getDiagnostics,
     // Optional extension beyond the MapRenderer contract (the 2D renderer has none of these; main.js checks before use).
