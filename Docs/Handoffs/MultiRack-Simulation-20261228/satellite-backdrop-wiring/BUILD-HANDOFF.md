@@ -4,7 +4,9 @@ Built locally on `feat/multi-2d-satellite-backdrop-wiring-20261228` from `aed741
 
 ## Player behaviour
 
-Open Overlays → Map Backdrop. Clean Woodland starts selected. Choose **Load local imagery**, select one JPEG or PNG and one location JSON together, and choose **Satellite / Map Backdrop**. Either order works. **Backdrop Opacity** starts at 65% and goes from 0% to 100%. The controls support Tab, arrow keys, Home, End and Enter. Image credit is plain text at the map edge and disappears at 0% or on Clean Woodland.
+Open Overlays → Map Backdrop. Clean Woodland starts selected. Choose **Load local imagery**, select one JPEG or PNG and one location JSON together, and choose **Satellite / Map Backdrop**. Either order works. **Backdrop Opacity** starts at 65% and goes from 0% to 100%. Once focused, the selector and slider respond to arrow keys, Home and End. Enter activates the file picker. There is a keyboard navigation limitation in this page. Enter on Overlays focuses the panel, then Tab returns focus to the stand instead of visiting the controls. The tests focus individual controls directly. Page-wide key handling is unchanged.
+
+Image credit is plain text in a wrapping row below the lens bar. Clicks pass through to the stand. Credit disappears at 0%, on Clean Woodland and if the stand loses its graphics context.
 
 A missing location, incomplete pair, unreadable file or unavailable map display gives a short message in the panel. A refused replacement leaves the current image and selection alone. No file goes to the server. Only style and integer opacity go into sessionStorage under `ccf.map-backdrop`. Reload keeps those settings but clears the files. Another woodland drops the files even if its layout is identical. A rack change inside the same woodland keeps them. No save format, simulation, server API or localStorage change.
 
@@ -29,22 +31,24 @@ Example only, using a synthetic test anchor. The app supplies no coordinates. Us
 
 - UTF-8 JSON, maximum 8 KiB. All fields shown are required. Numbers must be finite JSON numbers. The player explicitly binds the files to the current session ID and woodland polygon data. A file cannot override that binding.
 - `originKind` is `survey-corner`, `survey-point` or `site-origin`. WGS84 longitude and latitude identify the point at the stated local X and Z in metres. Bearing is the clockwise angle of local +Z from true north, within ±360°. Optional ellipsoid `heightM` defaults to zero, within ±10,000 m. A centroid is not an anchor. The adapter rejects footprints crossing the date line or Web Mercator latitude limit, including its 50 m safety margin.
-- Bounds are the image edges in local metres. Right is +X and top is +Z. Each span must be 1–10,000 m, with the lower corner within 20,000 m of the anchor along each axis. The bounding rectangles of image and woodland must overlap. This check cannot prove the supplied survey is accurate or that every point inside an irregular boundary is covered.
+- The photo must already be aligned with the woodland’s local axes. Right is +X and top is +Z. The bounds place its edges in local metres. The anchor coordinates and bearing locate the footprint geographically. They do not rotate the photo relative to the woodland or correct a misaligned export. Each span must be 1–10,000 m, with the lower corner within 20,000 m of the anchor along each axis. The bounding rectangles of image and woodland must overlap. This check cannot prove the supplied survey is accurate or that every point inside an irregular boundary is covered.
 - Attribution is a nonblank single line of up to 120 characters, subject to the adapter's existing text policy. JPEG (.jpg or .jpeg) and PNG (.png) have the same limits of 24 MiB, 8,192 pixels per side and 16,777,216 pixels total. The file signature and header determine the format before decode. A PNG renamed .jpg still uses the PNG dimension check. Source canvas size is capped at the smaller of 4,096 pixels and the live GPU texture limit. The snapshot needs 1,536 pixels per side. Very wide or narrow images and close zooms can lose detail.
 
-### JPEG orientation and limits
+### Stored pixels and orientation
 
 The bounds describe stored pixel rows and columns. For JPEG, the reader walks at most 512 segments within the first 1 MiB, checks the lengths of the frame and first scan headers and accepts 8-bit sequential or progressive frames (SOF0, SOF1, SOF2). Missing dimensions, a truncated header, unsupported frame types or an excessive metadata prefix are refused before decoding. The decoder still checks the compressed image itself.
 
-The browser receives an in-memory copy with APP1 metadata removed before the first scan. This explicitly ignores EXIF rotation and mirroring. The original file is untouched. If an export depends on an orientation tag, bake its orientation into the pixels before supplying the corresponding bounds.
+For JPEG the browser receives an in-memory copy with APP1 metadata removed before the first scan. This explicitly ignores EXIF rotation and mirroring. The original file is untouched. If an export depends on an orientation tag, bake its orientation into the pixels before supplying the corresponding bounds.
+
+For PNG the reader walks at most 8,192 chunks in the bounded file. It checks lengths, type codes, checksums, image data continuity and the final chunk. The decode copy keeps only image, palette, transparency and colour information. It drops eXIf and text chunks, including compressed raw EXIF profiles, without decompressing them. Chromium handles the compressed pixel data. These checks do not certify every aspect of a PNG or JPEG as standards compliant.
 
 ## Rendering and lifetime
 
-The live renderer remains three.js. The adapter's new imagery-only entry point uses its local loader, worker URL, display probe, ellipsoidal bridge and a worker-tiled footprint. After the player chooses Satellite with a valid pair, the browser decodes the picked image into a canvas through the File API. MapLibre renders a single north-up, transparent view in an inert off-screen host. The adapter captures the raster and four projected corners, then removes the map and its WebGL context immediately. A 15-second deadline covers a stalled module or worker. Switching style or woodland aborts outstanding work and late results cannot replace newer choices.
+The live renderer remains three.js. The adapter's new imagery-only entry point uses its local loader, worker URL, display probe, ellipsoidal bridge and a worker-tiled footprint. The browser reads and decodes the selected files locally even if the style changes during the read. Once Satellite is selected with a valid pair, MapLibre renders a single north-up, transparent view in an inert off-screen host. The adapter captures the raster and four projected corners, then removes the map and its WebGL context immediately. A 15-second deadline covers a stalled module or worker. Switching to Clean Woodland aborts map preparation. A newer selection or a new woodland invalidates any earlier file read. Losing the stand context also drops the files and prevents new rendering until reload.
 
 The existing flat and relief floor materials map local X and negated scene Z into the projected image. The shader blends just the surface colour before lighting and shadows. This keeps the original meshes, terrain elevations, picking, tree geometry, rack surfaces, ground overlays, contour lines and camera. Clean Woodland restores the original material hooks and disposes the extra texture. The decoded source can be reused on this page. The static graph still loads the small adapter modules and adapter CSS. The vendor bundle, loader, vendor CSS and worker load only on demand. No flat map or SVG crowns are mounted.
 
-No tile service, remote provider, location lookup, imagery URL, blob fetch or policy change. A tile server on another port is unsupported by the current connection policy. The local-file workflow works offline while the simulator itself is running locally.
+Tile sources are not supported, including local tile servers. The current connection policy also blocks other ports. The page uses no remote provider, location lookup, imagery URL or blob fetch. The policy is unchanged. The local-file workflow works offline while the simulator itself is running locally.
 
 ## Changes since the adapter approval
 
@@ -55,7 +59,7 @@ Commit `e8b2f0b91` copied only the two approved directories, with one changed li
 - `tests/maplibre-adapter/drive-maplibre-cdp.mjs` honours CCF_ANGLE and records the existing B01 contract exception as a failure so B02–B32 also run.
 - `tests/maplibre-adapter/verify-staging.mjs` accepts the external manifest path via CCF_MAPLIBRE_MANIFEST for B32. No condition or expected result changed.
 
-Outside those directories, the lab changes are static registrations in `src/Ui/MultiRoutes.cs` and `src/Ui/SitkaP1.Ui.csproj`, controls and binding in `src/Ui/multi/{main.js,multi.html,multi.css,map/backdrop.js}`, floor support in `src/Ui/multi/map/view25d/{adapter.js,geometry.js}` and `tests/satellite-backdrop/{unit.mjs,e2e.mjs}`.
+Outside those directories, the lab changes are static registrations in `src/Ui/MultiRoutes.cs` and `src/Ui/SitkaP1.Ui.csproj`, controls and binding in `src/Ui/multi/{main.js,multi.html,multi.css,map/backdrop.js}`, floor support in `src/Ui/multi/map/view25d/{adapter.js,geometry.js}` and `tests/satellite-backdrop/{unit.mjs,e2e.mjs,credit.mjs,png.mjs}`.
 
 ## Verification
 
@@ -69,18 +73,28 @@ Release build and real loopback server, .NET 8.0.133, Chromium with CCF_ANGLE=gl
 | Standalone adapter browser matrix | **31/32**, B01 fails on the changed contract. B02–B32 pass. Zero console errors, policy violations, failed requests, non-loopback requests or skipped self-tests |
 | Staging, branch mode | Part 1 PASS, 7/7 modules. Integration pending 1, problems 0 |
 | Staging, candidate mode | **FAIL**, 30/31 present, 1 pending, 1 problem. Exact diagnostic below |
-| Backdrop unit checks | PASS 81/81 |
-| Live /multi at 1280×720 and 1920×1080 | PASS 48/48 each. Zero console errors, page exceptions, policy violations, HTTP errors or requests outside loopback |
+| Backdrop unit checks | PASS 96/96 |
+| Live /multi at 1280×720 and 1920×1080 | PASS 67/67 each. Zero console errors, page exceptions, policy violations, HTTP errors or requests outside loopback |
 | Intentional faults in served test responses only, 1280×720 | Both detected, each exit 1. Horizontal reflection gives [0,0,0,0,0] matching samples at the first pose. Leaving the credit visible fails “0% hides attribution” |
-| Existing Node regression scripts | PASS 58/58 on base and candidate, same exit and PASS-line counts. 44 view25d test scripts plus 14 tests covering the panel, overlay controls or Map Key |
+| Existing Node regression scripts | PASS 58/58 on base and candidate, same exit and PASS-line counts (2,017 PASS lines per sweep). 44 view25d test scripts plus 14 tests covering the panel, overlay controls or Map Key |
 
 The pixel test renders a PNG and replaces it with a real JPEG encoded by Chromium. The JPEG swaps the east and west colours and carries EXIF orientation 6 (90° clockwise). All four regions and the landmark match the stored pixels at both screen sizes. The test uses a 23° bearing, four distinct colour regions and a separate landmark at (12, 26) m. It reads the live WebGL framebuffer at projected world points at 9° and 42° from vertical with different headings and zooms. It compares clean, 65%, 100% and 0% and checks the image against the elevation grid on Rolling Hills. It also checks tree selection, Crop Tree marking, moisture, Map Key, minimap, contours, texture release, invalid replacements, session boundaries, WebGL refusal, a silent worker and an empty loader.
 
-The first exploratory run using the older default-woodland helper timed out entering the woodland. A direct run succeeded and the repeatable test now creates a sparse stand through the real API before opening the page. A 1280×720 exploratory mouse click at the centre of the existing Contours button hit the navigation pill with the inspector open. The final test uses keyboard activation for Contours. No existing toolbar layout was changed. A partial archive for baseline comparisons lacked the server DLL and some unchanged source references. The server-dependent west-approach baseline ran in the supplied worktree before UI edits. The other scripts ran against the base archive with the missing unchanged sources made available. An early candidate-cycling failure from DOM access during module import was fixed by binding the controls at page startup.
+The first exploratory run using the older default-woodland helper timed out entering the woodland. A direct run succeeded and the repeatable test now creates a sparse stand through the real API before opening the page. A 1280×720 exploratory mouse click at the centre of the existing Contours button hit the navigation pill with the inspector open. The final test uses keyboard activation for Contours. This measurement predated the repair that added a credit row to the footer. The Contours test still uses Enter. A partial archive for baseline comparisons lacked the server DLL and some unchanged source references. The server-dependent west-approach baseline ran in the supplied worktree before UI edits. The other scripts ran against the base archive with the missing unchanged sources made available. An early candidate-cycling failure from DOM access during module import was fixed by binding the controls at page startup.
 
 The first post-build regression sweep overlapping browser work lost its wrapper to SIGTERM. Two hedge tests stopped during texture-failure checks at 35/36 and 258/259. Running them alone passed 36/36 and 259/259, and a lower-concurrency rerun matched all 58 base scripts. Both attempts remain in the external evidence folder.
 
 The pre-review privacy repair rewrote only the local task commits following the base. The seven original steps retained their identities, trailers and order. The branch patch history was checked for the local account name, repository handle and absolute home or media paths. No matches remained. The adapter runner now defaults to a folder under TMPDIR or the system temporary directory.
+
+### Repair evidence against reviewed build 77deac5c6
+
+The 1280×720 review probes went from 1/4 to 4/4 credit checks, 0/1 to 1/1 PNG placement checks and 8/9 to 9/9 lifecycle checks. The context-loss probe also recorded no credit, live context, worker or staging host either immediately after the loss or after the subsequent style toggle.
+
+- At 1280×720 the lens bar covered three of four ordinary credits. The new test on the old layout failed at (256, 682) on the 71-character credit with the inspector and Overlays open. At 1920×1080 the old layout passed. The replacement row passed at both sizes with the same credit and 120 unbroken wide characters. Each size covers all four inspector and Overlays combinations for each credit. A DOM range measures every rendered line against the window and the credit box. The test checks the pointer target at each CSS pixel of those lines.
+- The old build reversed north and south with PNG eXIf 3 and rotated the rows with eXIf 6. Native Chromium applied both tags. It left the tested raw EXIF profiles inside tEXt, zTXt and iTXt alone. All five filtered files decoded with the expected corner colours. Both eXIf cases also matched all four regions and the off-centre landmark on the actual ground.
+- Previously, switching to Satellite immediately after choosing a 4096×4096 image lost the files and reported a missing location. The live test holds the location file read open across the style change, checks the note, releases the read and sees the chosen credit.
+- The old credit remained after stand context loss and reappeared on a style toggle. A forced WebGL context loss now clears it immediately and the toggle cannot restart rendering.
+- The controls and ground screenshots below were recaptured after the repairs. The alignment instructions, tile limitation and Tab behaviour above describe the current page.
 
 ### Remaining checks
 
@@ -95,7 +109,7 @@ DIRECT MERGE NOT AUTHORISED: 1 Part 2 registration(s) pending (see PENDING lines
 STAGING_SUMMARY: part1=PASS, integration=FAIL, pending=1, problems=1
 ```
 
-The test applies the Part 1 URL-image requirements. The live canvas route passed under the original policy. Integrator disposition is still needed. No independent review, full integration gate, real survey accuracy test, cross-browser test or Clean Woodland performance benchmark is claimed. Stand Inspection is disabled in this base. Its existing Node tests ran, with no attempt to enable it. Attribution stays on while an image is enabled above zero opacity even if the player pans away from its footprint.
+The test applies the Part 1 URL-image requirements. The live canvas route passed under the original policy. Integrator disposition is still needed. The earlier independent review requested the repairs above. No post-repair approval, full integration gate, real survey accuracy test, cross-browser test or Clean Woodland performance benchmark is claimed. Stand Inspection is disabled in this base. Its existing Node tests ran, with no attempt to enable it. Attribution stays on while an image is enabled above zero opacity even if the player pans away from its footprint.
 
 ### Reproduction
 
