@@ -22,11 +22,11 @@ internal sealed class RackFieldVisit
         this.year = year;
         rack = map.Rack;
         var centre = map.Bounds.center;
-        if (snapshot["stumps"] is JArray stumps)
-            stump = stumps.Where(t => (int?)t["rackIndex"] == map.Rack && (bool?)t["inBuffer"] == false)
-                .Select(t => new Vector2((float)t["xM"], (float)t["zM"]))
-                .Where(p => map.Bounds.Contains(p)).OrderBy(p => (p - centre).sqrMagnitude)
-                .Select(p => (Vector2?)p).FirstOrDefault();
+        var cuts = (snapshot["stumps"] as JArray ?? new JArray())
+            .Where(t => (int?)t["rackIndex"] == map.Rack && (bool?)t["inBuffer"] == false)
+            .Select(t => new Vector2((float)t["xM"], (float)t["zM"]))
+            .Where(p => map.Bounds.Contains(p)).ToList();
+        stump = cuts.OrderBy(p => (p - centre).sqrMagnitude).Select(p => (Vector2?)p).FirstOrDefault();
 
         retained = map.Crowns.Where(t => t.Mark == "CropTree" && t.Radius > 0)
             .OrderBy(t => (t.Point - (stump ?? centre)).sqrMagnitude).Select(t => (RackCrown?)t).FirstOrDefault();
@@ -34,11 +34,17 @@ internal sealed class RackFieldVisit
         if (floor != null)
         {
             var cells = floor.Cells.Where(c => c.Light.HasValue && map.Bounds.Contains(c.Centre)).ToList();
-            bright = cells.OrderByDescending(c => c.Light).ThenByDescending(c => c.Bands.Any(b => b.Represented))
+            // The brightest cell in the rack may simply be at its edge. Prefer a
+            // recorded cut with a darker comparison, then a standing crown away from cuts.
+            var cutCells = cuts.Select(p => floor.At(p.x, p.y)).Where(c => c != null).ToHashSet();
+            float? darkest = cells.Count > 0 ? cells.Min(c => c.Light) : null;
+            bright = cells.OrderByDescending(c => cutCells.Contains(c) && c.Light > darkest)
+                .ThenByDescending(c => c.Light).ThenByDescending(c => c.Bands.Any(b => b.Represented))
                 .ThenBy(c => (c.Centre - centre).sqrMagnitude).FirstOrDefault();
             if (bright != null)
-                shade = cells.Where(c => c.Light < bright.Light)
-                    .OrderBy(c => (c.Centre - bright.Centre).sqrMagnitude).ThenBy(c => c.Light).FirstOrDefault();
+                shade = cells.Where(c => c.Light < bright.Light && !cutCells.Contains(c))
+                    .OrderByDescending(c => map.Crowns.Any(t => (t.Point - c.Centre).sqrMagnitude <= t.Radius * t.Radius))
+                    .ThenBy(c => (c.Centre - bright.Centre).sqrMagnitude).ThenBy(c => c.Light).FirstOrDefault();
         }
         if (visit == RackVisit.FollowUp && rack != 0) return;
         switch (visit)

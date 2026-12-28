@@ -37,6 +37,21 @@ public sealed class RackFieldVisitTests
     }
 
     [Test]
+    public void GroundCheckPrefersTheThinningToAnEvenBrighterRackEdge()
+    {
+        var floor = RackRegeneration.Read(JObject.Parse(@"{gridCellM:2,cells:[
+            {column:0,row:0,centreXM:1,centreZM:1,light:0.9},
+            {column:5,row:4,centreXM:11,centreZM:9,light:0.6},
+            {column:5,row:5,centreXM:11,centreZM:11,light:0.5},
+            {column:3,row:4,centreXM:7,centreZM:9,light:0.1}]}"));
+        var cut = JObject.Parse("{stumps:[{rackIndex:1,inBuffer:false,xM:11,zM:9}]}");
+        var gap = new RackFieldVisit(RackVisit.Gap, 8, map, cut, floor);
+        Assert.That(gap.Destination, Is.EqualTo(new Vector2(11, 9)));
+        Read(gap, gap.Destination.Value, -.6f);
+        Assert.That(gap.Destination, Is.EqualTo(new Vector2(7, 9)));
+    }
+
+    [Test]
     public void NoReadingMeansNoClaimOfLightOrSeedlings()
     {
         var gap = new RackFieldVisit(RackVisit.Gap, 8, map, new JObject(), null);

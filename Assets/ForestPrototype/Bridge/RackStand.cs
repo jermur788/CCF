@@ -1112,9 +1112,8 @@ internal sealed class RackStand
             holder.transform.SetParent(ringFilter.transform, false);
             holder.AddComponent<MeshFilter>().sharedMesh = RackRings.Barrel();
             waypointRenderer = holder.AddComponent<MeshRenderer>();
-            var gold = new Material(ringRenderer.sharedMaterial);
+            var gold = new Material(Resources.Load<Shader>("RackWaypoint"));
             gold.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.Always);
-            gold.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent + 10;
             waypointRenderer.sharedMaterial = gold;
             waypointRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             waypointRenderer.receiveShadows = false;

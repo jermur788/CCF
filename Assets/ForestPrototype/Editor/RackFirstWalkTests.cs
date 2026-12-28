@@ -1147,6 +1147,7 @@ public sealed class RackFirstWalkTests
                 Assert.That(barrel, Is.Not.Null);
                 var renderer = barrel.GetComponent<MeshRenderer>();
                 Assert.That(renderer.enabled, Is.True);
+                Assert.That(renderer.sharedMaterial.shader, Is.EqualTo(Resources.Load<Shader>("RackWaypoint")));
                 Assert.That(renderer.sharedMaterial.GetInt("_ZTest"), Is.EqualTo((int)UnityEngine.Rendering.CompareFunction.Always));
                 var bounds = renderer.bounds;
                 Assert.That(bounds.size.y, Is.GreaterThan(1.8f));
