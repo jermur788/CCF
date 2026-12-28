@@ -3179,3 +3179,20 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   #view25d-tools .stand-display-btn, #view25d-tools #active-rack { font-size: .73rem; padding-inline: .33rem; }
   .ov-top-centre { max-width: calc(100% - var(--s2-panel-w) - 460px); }
 }
+
+/* The one-shot, north-up MapLibre render has a real layout box, outside the playable view. */
+.backdrop-stage.maplibregl-map, .backdrop-stage {
+  position: fixed; left: -1600px; top: 0; width: 1536px; height: 1536px;
+  pointer-events: none; visibility: hidden;
+}
+.overlays-panel .backdrop-controls { display: grid; gap: .38rem; font-size: .82rem; }
+.backdrop-controls label { display: flex; align-items: center; gap: .5rem; }
+.backdrop-controls select, .backdrop-controls button { width: 100%; min-height: 32px; font-size: inherit; }
+.backdrop-controls input[type=range] { min-width: 0; flex: 1; width: 5rem; accent-color: var(--s2-cream); }
+.backdrop-controls output { min-width: 4ch; text-align: right; }
+.backdrop-controls .pop-label, .backdrop-controls p { margin: 0; }
+#backdrop-credit {
+  position: absolute; bottom: 3px; left: 5px; z-index: 3; pointer-events: none;
+  padding: 2px 6px; border-radius: 4px; background: var(--ov-bg); color: var(--text);
+  font-size: .72rem; max-width: 25vw; overflow-wrap: anywhere;
+}

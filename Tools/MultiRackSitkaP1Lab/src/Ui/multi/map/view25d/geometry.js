@@ -1731,6 +1731,68 @@ function lazyTable(specs, build) {
   return { table, made };
 }
 
+// The same world coordinates feed both the flat floor and the detailed terrain skin.
+// Keep their lighting, shadows and the moss shader. Only their surface colour changes.
+function groundBackdrop() {
+  const originals = new Map();
+  const uniforms = {
+    backdropMap: { value: null }, backdropAlpha: { value: 0 },
+    backdropRect: { value: new Vector4() }, backdropTop: { value: new Vector4() }, backdropBottom: { value: new Vector4() },
+  };
+  function attach(key, material) {
+    if (!uniforms.backdropMap.value || !/^ground(?:-relief)?:/.test(key) || originals.has(material)) return;
+    const { onBeforeCompile, customProgramCacheKey } = material;
+    const cacheKey = material.customProgramCacheKey();
+    originals.set(material, { onBeforeCompile, customProgramCacheKey });
+    material.customProgramCacheKey = () => cacheKey + '-backdrop';
+    material.onBeforeCompile = function (shader, renderer) {
+      onBeforeCompile.call(this, shader, renderer);
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = 'varying vec2 standMetres;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>', '#include <begin_vertex>\nstandMetres = vec2(position.x, -position.z);');
+      shader.fragmentShader = `
+        varying vec2 standMetres;
+        uniform vec4 backdropRect, backdropTop, backdropBottom;
+        uniform sampler2D backdropMap;
+        uniform float backdropAlpha;
+      ` + shader.fragmentShader.replace('#include <color_fragment>', `
+        #include <color_fragment>
+        vec2 st = (standMetres - backdropRect.xy) / backdropRect.zw;
+        vec2 topUv = mix(backdropTop.xy, backdropTop.zw, st.x);
+        vec2 bottomUv = mix(backdropBottom.xy, backdropBottom.zw, st.x);
+        vec4 photo = texture2D(backdropMap, mix(bottomUv, topUv, st.y));
+        if (all(greaterThanEqual(st, vec2(0.0))) && all(lessThanEqual(st, vec2(1.0)))) {
+          diffuseColor.rgb = mix(diffuseColor.rgb, photo.rgb, photo.a * backdropAlpha);
+        }
+      `);
+    };
+    material.needsUpdate = true;
+  }
+  function set(snapshot, opacity, materials) {
+    const current = uniforms.backdropMap;
+    uniforms.backdropAlpha.value = opacity;
+    if (snapshot && current.value?.image === snapshot.image) return;
+    current.value?.dispose();
+    current.value = null;
+    if (!snapshot) {
+      for (const [material, original] of originals) {
+        Object.assign(material, original);
+        material.needsUpdate = true;
+      }
+      originals.clear();
+      return;
+    }
+    const { image, corners: [nw, ne, se, sw], bounds: b } = snapshot;
+    current.value = new CanvasTexture(image);
+    current.value.colorSpace = SRGBColorSpace;
+    uniforms.backdropRect.value.set(b.minXM, b.minZM, b.maxXM - b.minXM, b.maxZM - b.minZM);
+    uniforms.backdropTop.value.set(...nw, ...ne);
+    uniforms.backdropBottom.value.set(...sw, ...se);
+    for (const [key, material] of materials) attach(key, material);
+  }
+  return { set, attach };
+}
+
 // Shared unit geometries + materials owned by the renderer for its mount lifetime.
 export function createSharedPrimitives() {
   // The procedural crowns take the longest of these shapes to build. A stand uses only a few kinds (most of them just as pick
@@ -1931,6 +1993,7 @@ export function createSharedPrimitives() {
   // getProgramInfoLog / getShaderInfoLog. They are now made once per mount, keyed by everything that shapes them (colour,
   // opacity, textures, focus), reused by every build and disposed only with the mount below.
   const sceneMaterials = new Map();
+  const backdrop = groundBackdrop();
   let competitorBadgeMaterial = null;
 
   let disposed = false;
@@ -1982,8 +2045,12 @@ export function createSharedPrimitives() {
       if (!m) {
         m = create();
         sceneMaterials.set(key, m);
+        backdrop.attach(key, m);
       }
       return m;
+    },
+    setBackdrop(snapshot, opacity) {
+      backdrop.set(snapshot, opacity, sceneMaterials);
     },
     // The mount's competitor badge material; each badge layer points its atlas uniform at its own texture.
     get competitorBadgeMaterial() {
@@ -1997,6 +2064,7 @@ export function createSharedPrimitives() {
     dispose() {
       if (disposed) return; // shared resources are released exactly once
       disposed = true;
+      backdrop.set(null, 0);
       for (const m of sceneMaterials.values()) m.dispose();
       sceneMaterials.clear();
       if (competitorBadgeMaterial) competitorBadgeMaterial.dispose();

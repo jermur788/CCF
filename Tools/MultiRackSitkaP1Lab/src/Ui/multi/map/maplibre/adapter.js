@@ -895,3 +895,76 @@ export function createMapLibreAdapter(options = {}) {
 
 // Plain local exports (the /multi module-graph gate forbids re-exports with "from").
 export { DEFAULT_CANVAS_COLOR, DEFAULT_IMAGERY_OPACITY, DEFAULT_MAP_STYLE, FALLBACK_COPY, LAYER_STACK };
+
+// The live stand needs only layer 2. Render it once, north up, without mounting the flat
+// renderer or its pointer handlers. The projected corners register the snapshot to local metres.
+export function renderLocalBackdrop({ canvas, bridge, bounds }, signal) {
+  return new Promise((resolve, reject) => {
+    const host = htmlEl('div', { class: 'backdrop-stage', inert: '', 'aria-hidden': 'true' });
+    let map;
+    let done = false;
+    const fail = () => finish(null);
+    const timer = setTimeout(fail, DEFAULT_LOAD_TIMEOUT_MS);
+    function finish(snapshot) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', fail);
+      if (snapshot) resolve(snapshot);
+      else reject(new Error('Map display unavailable'));
+      // Leave the render event before disposing its WebGL context.
+      queueMicrotask(() => {
+        try { map?.remove(); } finally { host.remove(); }
+      });
+    }
+    if (signal.aborted || !webglAvailable()) return fail();
+    signal.addEventListener('abort', fail, { once: true });
+    ensureMapLibreStylesheet();
+    loadVendoredMapLibre().then((mod) => {
+      if (done) return;
+      mod.setWorkerUrl(MAPLIBRE_WORKER_URL);
+      document.body.append(host);
+      const { minXM, minZM, maxXM, maxZM } = bounds;
+      const coordinates = bridge.boundsToWgs84Quad(minXM, minZM, maxXM, maxZM);
+      const box = new mod.LngLatBounds();
+      for (const point of coordinates) box.extend(point);
+      // The invisible footprint uses the same worker readiness check as the standalone adapter.
+      const footprint = { type: 'Polygon', coordinates: [[...coordinates, coordinates[0]]] };
+      map = new mod.Map({
+        container: host, interactive: false, attributionControl: false, renderWorldCopies: false,
+        pixelRatio: 1, fadeDuration: 0, bounds: box, fitBoundsOptions: { padding: 4 }, maxZoom: 24,
+        canvasContextAttributes: { preserveDrawingBuffer: true },
+        style: {
+          version: 8,
+          sources: { [EXTENT_SOURCE_ID]: { type: 'geojson', data: footprint } },
+          layers: [{ id: EXTENT_LAYER_ID, type: 'fill', source: EXTENT_SOURCE_ID, paint: { 'fill-opacity': 0 } }],
+        },
+      });
+      map.on('error', fail);
+      map.on('webglcontextlost', fail);
+      map.once('load', () => {
+        if (done) return;
+        try {
+          map.addSource(IMAGERY_SOURCE_ID, { type: 'canvas', canvas, coordinates, animate: false });
+          map.addLayer({ id: IMAGERY_LAYER_ID, type: 'raster', source: IMAGERY_SOURCE_ID, paint: { 'raster-fade-duration': 0 } });
+        } catch { fail(); }
+      });
+      map.on('idle', () => {
+        if (done || !map.getSource(IMAGERY_SOURCE_ID)) return;
+        try {
+          if (!map.isSourceLoaded(EXTENT_SOURCE_ID) || !map.isSourceLoaded(IMAGERY_SOURCE_ID)) return;
+          const image = document.createElement('canvas');
+          image.width = host.clientWidth;
+          image.height = host.clientHeight;
+          const ctx = image.getContext('2d');
+          ctx.drawImage(map.getCanvas(), 0, 0, image.width, image.height);
+          const corners = coordinates.map((point) => {
+            const p = map.project(point);
+            return [p.x / image.width, 1 - p.y / image.height];
+          });
+          finish({ image, corners, bounds });
+        } catch { fail(); }
+      });
+    }).catch(fail);
+  });
+}

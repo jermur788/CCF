@@ -18,6 +18,7 @@ import { ENCYCLOPEDIA_TEXT } from './encyclopedia/topics.js';
 import { MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, assertMapRenderer, createMapFrame, createMapSelection, elevationOf } from './map/contract.js';
 import { renderMinimap } from './map/minimap.js';
 import { initSymbolArt, renderMapKey, setMapKeyExpanded } from './map/map-key.js';
+import { wireBackdrop } from './map/backdrop.js';
 import { createView25dRenderer, prefetchBasePacks } from './map/view25d/adapter.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_LIGHT_MODE, LIGHT_MODES, STAND_INSPECTION_RING_LEGEND, buildTurntableModel, cameraKeyStep, contextCaveat, ghostOpacityOffsetOf } from './map/view25d/turntable.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
@@ -2806,6 +2807,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   }
 
   function renderAll() {
+    bindBackdrop(state.view?.sessionId);
     if (!state.view || !state.labels) return;
     updateWoodlandChosen();
     syncStartMenuAfterRender();
@@ -5095,6 +5097,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     state.woodlandChosen = true;
     return scenarioOneMenuState().mode === 'start';
   }, scenarioWalkStage, showArea);
+  const bindBackdrop = wireBackdrop(mapRenderer, allAreas);
   initSymbolArt();
   initExplainPopover();
   wire();
