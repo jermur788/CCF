@@ -41,6 +41,47 @@ internal static class LocalWoodlandUploadServiceTests
             }
         });
 
+        TestRunner.Add(Suite, "a 15 MiB comma-only header is refused promptly with bounded allocations", () =>
+        {
+            byte[] bytes = new byte[15 * 1024 * 1024];
+            Array.Fill(bytes, (byte)',');
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            LocalWoodlandUploadResult result = Upload(bytes, "commas.csv");
+            timer.Stop();
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Console.WriteLine($"Comma-only upload: {bytes.Length} bytes, {timer.Elapsed.TotalMilliseconds:F1} ms, {allocated} bytes allocated");
+            TestRunner.Eq(WoodlandReadiness.Refused, result.Readiness, "refused");
+            TestRunner.True(HasIssue(result.ImportResult, UploadIssueCodes.MalformedDelimitedText), "typed width refusal");
+            TestRunner.True(timer.Elapsed < TimeSpan.FromSeconds(2), "refusal took too long");
+            TestRunner.True(allocated < 80L * 1024 * 1024, "excessive parser allocation");
+        });
+
+        TestRunner.Add(Suite, "wide survey retains extra attributes and quoted delimiters", () =>
+        {
+            string columns = string.Join(",", Enumerable.Range(1, 125).Select(n => $"survey_note_{n}"));
+            string values = string.Join(",", Enumerable.Repeat("\"oak, beech\"", 125));
+            var survey = Upload(Utf8($"tree_id,x_m,z_m,{columns}\nA,1,1,{values}\n"), "survey.csv");
+            TestRunner.True(survey.Readiness != WoodlandReadiness.Refused, Codes(survey.ImportResult));
+            TestRunner.Eq("oak, beech", Tree(survey.ImportResult, "A").ExtraAttributes["upload:survey_note_125"], "last column");
+        });
+
+        TestRunner.Add(Suite, "header and record widths are checked before parsing the remaining fields", () =>
+        {
+            foreach (char separator in new[] { ',', '\t' })
+            {
+                string columns = string.Join(separator, Enumerable.Range(1, 512).Select(n => $"col_{n}"));
+                var issues = new List<ImportValidationIssue>();
+                TestRunner.True(DelimitedTextParser.TryParse(columns, 1, issues, out _), "512 columns allowed");
+                var tooWide = Upload(Utf8(columns + separator + "extra"), "survey.csv");
+                TestRunner.True(HasIssue(tooWide.ImportResult, UploadIssueCodes.MalformedDelimitedText), "513 columns refused");
+                string row = $"tree_id{separator}x_m{separator}z_m\nA{separator}1{separator}1{separator}\"unclosed";
+                TestRunner.True(HasIssue(Upload(Utf8(row), "long.csv").ImportResult, UploadIssueCodes.RowFieldCountMismatch), "extra field");
+            }
+            var invalid = Upload(Utf8("tree_id,x_m,x_m\n\"unclosed"), "duplicate.csv");
+            TestRunner.True(HasIssue(invalid.ImportResult, UploadIssueCodes.DuplicateColumn), "invalid header precedes bad data");
+        });
+
         TestRunner.Add(Suite, "declared format must agree with content; an ITD CSV without marker columns can be declared", () =>
         {
             const string plainItd = "tree_id,x_m,z_m,height_m,crown_radius_m\nD1,1,1,20,2\n";

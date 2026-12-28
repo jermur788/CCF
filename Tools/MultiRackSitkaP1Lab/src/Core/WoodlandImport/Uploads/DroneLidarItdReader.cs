@@ -122,11 +122,7 @@ public sealed class DroneLidarItdReader : IWoodlandImportReader
             return (UploadStandAssembler.Refused(issues), format, null);
         }
 
-        Dictionary<string, int>? map = UploadFieldParsing.BuildHeaderMap(table.Header, issues);
-        if (map is null)
-        {
-            return (UploadStandAssembler.Refused(issues), format, null);
-        }
+        Dictionary<string, int> map = table.HeaderMap;
 
         foreach (string required in new[] { GenericTreeListCsvReader.TreeIdColumn, GenericTreeListCsvReader.XColumn })
         {

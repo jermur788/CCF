@@ -109,7 +109,7 @@ public sealed class LocalWoodlandUploadService
             return RefusedResult(displayName, WoodlandUploadFormat.Unknown, sha256, bytesRead, DroneLidarItdReader.PointCloudRefusal());
         }
 
-        if (!TryClassifyContent(bytes, out ContentKind kind, out ImportValidationIssue? kindIssue))
+        if (!TryClassifyContent(bytes, out ContentKind kind, out string text, out ImportValidationIssue? kindIssue))
         {
             return RefusedResult(displayName, WoodlandUploadFormat.Unknown, sha256, bytesRead, kindIssue!);
         }
@@ -119,7 +119,23 @@ public sealed class LocalWoodlandUploadService
             return RefusedResult(displayName, WoodlandUploadFormat.Unknown, sha256, bytesRead, extensionIssue!);
         }
 
-        WoodlandUploadFormat format = DetectFormat(kind, bytes);
+        WoodlandUploadFormat format;
+        if (kind == ContentKind.Delimited)
+        {
+            // Validate just the header using the text already decoded for classification.
+            var issues = new List<ImportValidationIssue>();
+            if (!DelimitedTextParser.TryParse(text.TrimStart('\r', '\n'), 0, issues, out var header, headerOnly: true))
+            {
+                return RefusedResult(displayName, WoodlandUploadFormat.GenericTreeListCsv, sha256, bytesRead, issues[0]);
+            }
+
+            bool itd = header!.HeaderMap.Keys.Any(h => DroneLidarItdReader.ItdMarkerColumns.Contains(h, StringComparer.Ordinal));
+            format = itd ? WoodlandUploadFormat.DroneLidarItdCsv : WoodlandUploadFormat.GenericTreeListCsv;
+        }
+        else
+        {
+            format = kind == ContentKind.Zip ? WoodlandUploadFormat.IntegrateMarteloscopeZip : WoodlandUploadFormat.DroneLidarItdGeoJson;
+        }
         WoodlandUploadFormat? declared = choices.DeclaredFormat is WoodlandUploadFormat.Unknown ? null : choices.DeclaredFormat;
         if (declared is not null)
         {
@@ -309,9 +325,10 @@ public sealed class LocalWoodlandUploadService
             ? $"The file is larger than the {maxBytes}-byte upload cap; reading stopped at the cap."
             : $"The file is {knownSize} bytes, larger than the {maxBytes}-byte upload cap.");
 
-    private static bool TryClassifyContent(byte[] bytes, out ContentKind kind, out ImportValidationIssue? issue)
+    private static bool TryClassifyContent(byte[] bytes, out ContentKind kind, out string text, out ImportValidationIssue? issue)
     {
         kind = ContentKind.Delimited;
+        text = string.Empty;
         issue = null;
 
         if (bytes.Length >= 4 && bytes[0] == (byte)'P' && bytes[1] == (byte)'K' &&
@@ -329,7 +346,7 @@ public sealed class LocalWoodlandUploadService
             return false;
         }
 
-        if (!UploadFieldParsing.TryDecodeUtf8(bytes, out string text))
+        if (!UploadFieldParsing.TryDecodeUtf8(bytes, out text))
         {
             issue = new ImportValidationIssue(UploadIssueCodes.UploadNotUtf8, IssueSeverity.Refusal,
                 "The file is not valid UTF-8 text. Save the tree list as UTF-8 CSV.");
@@ -382,22 +399,6 @@ public sealed class LocalWoodlandUploadService
         }
 
         return true;
-    }
-
-    private static WoodlandUploadFormat DetectFormat(ContentKind kind, byte[] bytes)
-    {
-        switch (kind)
-        {
-            case ContentKind.Zip:
-                return WoodlandUploadFormat.IntegrateMarteloscopeZip;
-            case ContentKind.Json:
-                return WoodlandUploadFormat.DroneLidarItdGeoJson;
-            default:
-                UploadFieldParsing.TryDecodeUtf8(bytes, out string text);
-                IReadOnlyList<string> header = DelimitedTextParser.ReadHeaderNames(text.TrimStart('\r', '\n'));
-                bool itd = header.Any(h => DroneLidarItdReader.ItdMarkerColumns.Contains(h, StringComparer.Ordinal));
-                return itd ? WoodlandUploadFormat.DroneLidarItdCsv : WoodlandUploadFormat.GenericTreeListCsv;
-        }
     }
 
     private static ContentKind? KindOf(WoodlandUploadFormat format) => format switch

@@ -5,7 +5,7 @@ namespace SitkaP1.Core.WoodlandImport.Uploads;
 /// <summary>A parsed CSV/TSV table: one header row plus data rows that all have the header's field count.</summary>
 internal sealed record DelimitedTextTable(
     char Delimiter,
-    IReadOnlyList<string> Header,
+    Dictionary<string, int> HeaderMap,
     IReadOnlyList<string[]> Rows,
     IReadOnlyList<int> RowLineNumbers);
 
@@ -16,18 +16,22 @@ internal sealed record DelimitedTextTable(
 /// </summary>
 internal static class DelimitedTextParser
 {
+    // Survey exports may carry many extra attributes. Bound field allocations even for a line of empty cells.
+    private const int MaxColumns = 512;
+
     public static bool TryParse(
         string text,
         int maxDataRows,
         List<ImportValidationIssue> issues,
-        out DelimitedTextTable? table)
+        out DelimitedTextTable? table,
+        bool headerOnly = false)
     {
         table = null;
         char delimiter = DetectDelimiter(text);
 
         var rows = new List<string[]>();
         var lineNumbers = new List<int>();
-        string[]? header = null;
+        Dictionary<string, int>? header = null;
 
         var field = new StringBuilder();
         var current = new List<string>();
@@ -79,6 +83,16 @@ internal static class DelimitedTextParser
             bool isRowEnd = atEnd || c == '\n' || c == '\r';
             if (c == delimiter && !atEnd)
             {
+                // This separator starts another field, even if it is followed immediately by a newline.
+                if (current.Count + 1 >= (header?.Count ?? MaxColumns))
+                {
+                    issues.Add(header is null
+                        ? Refusal($"The header on line {rowStartLine} exceeds the limit of {MaxColumns} columns.")
+                        : new ImportValidationIssue(UploadIssueCodes.RowFieldCountMismatch, IssueSeverity.Refusal,
+                            $"Row on line {rowStartLine} has more than the header's {header.Count} fields."));
+                    return false;
+                }
+
                 current.Add(field.ToString());
                 field.Clear();
                 fieldWasQuoted = false;
@@ -95,16 +109,18 @@ internal static class DelimitedTextParser
                     current.Add(field.ToString());
                     if (header is null)
                     {
-                        header = current.ToArray();
+                        header = UploadFieldParsing.BuildHeaderMap(current, issues);
+                        if (header is null) return false;
+                        if (headerOnly) break;
                     }
                     else
                     {
-                        if (current.Count != header.Length)
+                        if (current.Count != header.Count)
                         {
                             issues.Add(new ImportValidationIssue(
                                 UploadIssueCodes.RowFieldCountMismatch,
                                 IssueSeverity.Refusal,
-                                $"Row on line {rowStartLine} has {current.Count} fields but the header has {header.Length}."));
+                                $"Row on line {rowStartLine} has {current.Count} fields but the header has {header.Count}."));
                             return false;
                         }
 
@@ -204,28 +220,6 @@ internal static class DelimitedTextParser
         }
 
         return ',';
-    }
-
-    /// <summary>Returns the trimmed, lower-case header line fields without parsing data rows (used for format detection).</summary>
-    internal static IReadOnlyList<string> ReadHeaderNames(string text)
-    {
-        var issues = new List<ImportValidationIssue>();
-        int end = 0;
-        bool inQuotes = false;
-        while (end < text.Length)
-        {
-            char c = text[end];
-            if (c == '"') inQuotes = !inQuotes;
-            else if (!inQuotes && (c == '\n' || c == '\r')) break;
-            end++;
-        }
-
-        if (!TryParse(text[..end], 0, issues, out DelimitedTextTable? table) || table is null)
-        {
-            return Array.Empty<string>();
-        }
-
-        return table.Header.Select(UploadFieldParsing.NormalizeHeader).ToArray();
     }
 
     private static ImportValidationIssue Refusal(string message) =>
