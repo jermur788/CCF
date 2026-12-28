@@ -1,6 +1,7 @@
 // From the lab after a Release build: CCF_ANGLE=gl timeout 180s node tests/satellite-backdrop/e2e.mjs 1280x720
 // Repeat for 1920x1080. Optional BACKDROP_SHOTS directory or BACKDROP_MUTATE=mirror|credit.
 import { coveredCredit } from './credit.mjs';
+import { taggedPng } from './png.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -233,10 +234,36 @@ async function run(browser, url) {
     await choose([image, location({ ...metadata, geoAnchor: null })]);
     await message('Check the location file');
     check(await credit.isVisible() && (await pixels(angles[0])).filter((v) => matches(v, 0)).length >= 3, 'bad replacements keep the old image');
+    // Probe the browser decoder directly as well as the actual files passed to it by the page.
+    for (const [kind, tag] of [['eXIf', 3], ['eXIf', 6], ['tEXt', 6], ['zTXt', 6], ['iTXt', 6]]) {
+      const probe = await page.evaluate(async (data) => {
+        const { checkImage } = await import('./multi/map/backdrop.js');
+        const original = new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/png' });
+        async function corners(source) {
+          const bitmap = await createImageBitmap(source);
+          const canvas = document.createElement('canvas');
+          canvas.width = canvas.height = 2;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(bitmap, 0, 0, 2, 2);
+          bitmap.close();
+          return [...ctx.getImageData(0, 0, 2, 2).data];
+        }
+        return { native: await corners(original), local: await corners((await checkImage(original, 4096)).source) };
+      }, taggedPng(image.buffer, kind, tag).toString('base64'));
+      console.log('PNG native RGBA', kind, tag, probe.native.join(','));
+      check(probe.local.join(',') === '255,0,0,255,0,255,255,255,0,0,255,255,255,255,0,255',
+        'decoded PNG keeps stored corners with ' + kind + ' orientation ' + tag, probe);
+    }
+    let orientation = 3;
     for (const attribution of ['Contains Ordnance Survey data © Crown copyright and database right 2026', 'W'.repeat(120)]) {
       await panel(true);
-      await choose([image, location({ ...metadata, attribution })]);
+      await choose([{ ...image, buffer: taggedPng(image.buffer, 'eXIf', orientation) }, location({ ...metadata, attribution })]);
       await page.waitForFunction((text) => document.getElementById('backdrop-credit').textContent === text, attribution);
+      const tagged = await pixels(angles[0]);
+      const counts = [0, 1, 2, 3, 4].map((k) =>
+        tagged.slice(k * 25, k * 25 + 25).filter((rgb) => matches(rgb, k)).length);
+      check(counts.every((n) => n >= 3), 'PNG ground placement and landmark with eXIf orientation ' + orientation, counts);
+      orientation = 6;
       const inspector = el('inspector-toggle');
       const original = await inspector.getAttribute('aria-expanded');
       for (const side of ['true', 'false']) {

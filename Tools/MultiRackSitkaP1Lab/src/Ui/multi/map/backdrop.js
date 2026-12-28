@@ -88,6 +88,46 @@ function jpegSource(file, bytes) {
   throw new FileProblem(BAD_IMAGE);
 }
 
+// Keep pixel, transparency and colour chunks only. An orientation can live in
+// eXIf or a text profile. Never parse or inflate metadata to find it.
+const PNG_CHUNKS = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'sRGB', 'gAMA', 'cHRM', 'iCCP', 'cICP']);
+
+function pngSource(buffer) {
+  const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
+    for (let bit = 0; bit < 8; bit++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0);
+    return value;
+  });
+  const view = new DataView(buffer);
+  const bytes = new Uint8Array(buffer);
+  const parts = [bytes.subarray(0, 8)];
+  let pos = 8, dataBytes = 0, previous, seenData = false;
+  for (let count = 0; count < 8192 && pos + 12 <= bytes.length; count++) {
+    const length = view.getUint32(pos);
+    const crcOffset = pos + 8 + length;
+    if (crcOffset + 4 > bytes.length) break;
+    const type = String.fromCharCode(...bytes.subarray(pos + 4, pos + 8));
+    if (!/^[A-Za-z]{2}[A-Z][A-Za-z]$/.test(type) || (type === 'IHDR') !== (pos === 8)) break;
+    let crc = 0xffffffff;
+    for (let i = pos + 4; i < crcOffset; i++) crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[i]) & 255];
+    if ((~crc >>> 0) !== view.getUint32(crcOffset)) break;
+    if (type === 'IDAT') {
+      if (seenData && previous !== 'IDAT') break;
+      seenData = true;
+      dataBytes += length;
+    }
+    const end = crcOffset + 4;
+    if (PNG_CHUNKS.has(type)) parts.push(bytes.subarray(pos, end));
+    else if (/^[A-Z]/.test(type)) break; // Unknown critical chunk.
+    if (type === 'IEND') {
+      if (length || !dataBytes || end !== bytes.length) break;
+      return new Blob(parts, { type: 'image/png' });
+    }
+    previous = type;
+    pos = end;
+  }
+  throw new FileProblem(BAD_IMAGE);
+}
+
 export async function checkImage(file, limit) {
   if (!file || !file.size) throw new FileProblem(BAD_IMAGE);
   if (file.size > 24 * 1024 * 1024) throw new FileProblem('Choose an image no larger than 24 MB.');
@@ -97,7 +137,6 @@ export async function checkImage(file, limit) {
       header.getUint32(8) === 13 && header.getUint32(12) === 0x49484452) {
     w = header.getUint32(16);
     h = header.getUint32(20);
-    source = file.slice(0, file.size, 'image/png');
   } else if (header.byteLength >= 2 && header.getUint16(0) === 0xffd8) {
     const bytes = new DataView(await file.slice(0, 1024 * 1024).arrayBuffer());
     ({ w, h, source } = jpegSource(file, bytes));
@@ -106,6 +145,7 @@ export async function checkImage(file, limit) {
   }
   if (!w || !h || Math.max(w, h) > 8192 || w * h > 16777216) throw new FileProblem('Choose a smaller image (up to 16 megapixels and 8192 pixels per side).');
   if (limit < 1536) throw new FileProblem(DISPLAY_FAILED);
+  if (!source) source = pngSource(await file.arrayBuffer());
   const scale = Math.min(1, limit / Math.max(w, h), 4096 / Math.max(w, h));
   return { source, width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) };
 }

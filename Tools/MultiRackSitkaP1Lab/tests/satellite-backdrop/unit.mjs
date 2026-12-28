@@ -1,3 +1,4 @@
+import { chunk, taggedPng } from './png.mjs';
 import assert from 'node:assert/strict';
 import { checkImage, locationFor, readPreference, remember } from '../../src/Ui/multi/map/backdrop.js';
 import { generateSyntheticWoodlandPng } from '../maplibre-adapter/synthetic-png.mjs';
@@ -30,11 +31,30 @@ const header = (w, h) => {
   const bytes = generateSyntheticWoodlandPng(1, 1);
   bytes.writeUInt32BE(w, 16);
   bytes.writeUInt32BE(h, 20);
-  return new Blob([bytes]);
+  return new Blob([bytes.subarray(0, 8), chunk('IHDR', bytes.subarray(16, 29)), bytes.subarray(33)]);
 };
 for (const file of [null, new Blob(), new Blob(['not a PNG']), new Blob([new Uint8Array(24)]),
   { size: 25 * 1024 * 1024 }, header(0, 4), header(8193, 10), header(4097, 4096)]) {
   await assert.rejects(checkImage(file, 8192), /image|PNG/);
+  passed++;
+}
+const png = generateSyntheticWoodlandPng(42, 17);
+for (const kind of ['eXIf', 'zTXt', 'tEXt', 'iTXt']) {
+  const { source } = await checkImage(new Blob([taggedPng(png, kind)]), 4096);
+  check(Buffer.from(await source.arrayBuffer()), png);
+}
+const badCrc = Buffer.from(png);
+badCrc[32] ^= 1;
+const beforeData = png.subarray(0, 33), dataEnd = png.subarray(33);
+for (const parts of [
+  [badCrc], [png.subarray(0, -1)], [png.subarray(0, -12)], [png, chunk('IEND')],
+  [beforeData, chunk('IEND')], [beforeData, chunk('IDAT'), chunk('IEND')],
+  [beforeData, png.subarray(8, 33), dataEnd], [beforeData, chunk('ABCD'), dataEnd],
+  [beforeData, Buffer.from('ffffffff65584966', 'hex'), dataEnd],
+  [beforeData, chunk('IDAT'), chunk('tEXt'), dataEnd],
+  [beforeData, Buffer.concat(Array(8192).fill(chunk('tEXt'))), dataEnd],
+]) {
+  await assert.rejects(checkImage(new Blob(parts), 4096), /image/);
   passed++;
 }
 async function dimensions(file, limit = 4096) {
