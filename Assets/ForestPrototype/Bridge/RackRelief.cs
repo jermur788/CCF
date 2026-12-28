@@ -20,6 +20,8 @@ internal sealed class RackRelief
 
     // Contact shade only. These small plants never reshape the floor like adult roots.
     public readonly List<(Vector3 position, bool sheltered)> SaplingBases = new();
+    // Visual edge of each clump, used for short blades among the lower fronds.
+    public readonly List<(Vector3 centre, float reach)> Fronds = new();
     // Ground already taken by a fallen log. Plants and loose pieces keep off it.
     public readonly List<(Vector3 position, float radius)> Obstacles = new();
     // Whether the delivered stems leave a rack this floor could find and wear down.
@@ -28,7 +30,7 @@ internal sealed class RackRelief
     // `feet` are the shallow bases that need level ground: where each stands and how far its foot spreads.
     // Trunks and feet are given from the ground's own level, so their Y does not hold the height of a hill.
     public RackRelief(Transform ground, List<(Vector3 position, float dbh)> trunks, Texture2D relief,
-        List<(Vector3 position, float radius)> feet = null, RackTerrain hills = null)
+        List<(Vector3 position, float radius)> feet = null, RackTerrain hills = null, RackFloorLayer layer = null)
     {
         Hills = hills;
         corner = ground.position - ground.lossyScale * .5f;
@@ -66,7 +68,9 @@ internal sealed class RackRelief
             float distance = Distance(x, z);
             float wheel = 1 - Mathf.SmoothStep(0, 1, Mathf.Abs(distance + .68f) / .49f);
             float rut = .006f + .06f * sway - wheel * (.048f + clump * .04f);
-            heights[Index(col, row)] = Mathf.Lerp(rut, rise, Mathf.SmoothStep(0, 1, distance + .45f));
+            heights[Index(col, row)] = layer == null
+                ? Mathf.Lerp(rut, rise, Mathf.SmoothStep(0, 1, distance + .45f))
+                : RackFloorLayer.Surface(x, z, distance, rise, rut, wheel);
         }
 
         foreach (var stem in trunks) Root(stem.position, stem.dbh);
@@ -223,11 +227,14 @@ internal sealed class RackRelief
     // How a stiff round base rests here: the ground's upright under it (levelled
     // where `lean` is below 1), and the drop from the centre height at which no
     // drawn triangle under the base is left below it.
-    public (Vector3 up, float drop) Rest(float x, float z, float radius, float lean)
+    public (Vector3 up, float drop) Rest(float x, float z, float radius, float lean, float maxSlope = float.PositiveInfinity)
     {
         float span = Mathf.Max(radius, .1f);
         float dx = lean * (Height(x + span, z) - Height(x - span, z)) / (2 * span);
         float dz = lean * (Height(x, z + span) - Height(x, z - span)) / (2 * span);
+        // Limit the lean before measuring the rim, so a stiffer base still meets
+        // every downhill triangle when a steep bank crosses a small mound.
+        var slope = Vector2.ClampMagnitude(new Vector2(dx, dz), maxSlope);
         float centre = Height(x, z), drop = 0;
         // On a hill the triangles bend more sharply against one another, so look closer.
         int rings = Hills == null ? 3 : 6, spokes = Hills == null ? 16 : 48;
@@ -236,9 +243,9 @@ internal sealed class RackRelief
         {
             float angle = i * 2 * Mathf.PI / spokes, r = radius * ring / rings;
             float ox = r * Mathf.Cos(angle), oz = r * Mathf.Sin(angle);
-            drop = Mathf.Max(drop, centre + dx * ox + dz * oz - Height(x + ox, z + oz));
+            drop = Mathf.Max(drop, centre + slope.x * ox + slope.y * oz - Height(x + ox, z + oz));
         }
-        return (new Vector3(-dx, 1, -dz).normalized, drop);
+        return (new Vector3(-slope.x, 1, -slope.y).normalized, drop);
     }
 
     // How far the snag and young models reach below their own pivot, and how far

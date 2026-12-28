@@ -27,6 +27,7 @@ public sealed class WoodlandFloor : MonoBehaviour
     readonly List<(Vector3 position, float diameter)> stems = new List<(Vector3, float)>();
     internal RackRelief Rack { get; private set; }
     internal RackRootMoss RootMoss;
+    internal RackFloorLayer Layer;
     // The rack walk's reported light, if Management sent any.
     internal RackRegeneration Report;
     bool refreshCover;
@@ -63,12 +64,13 @@ public sealed class WoodlandFloor : MonoBehaviour
     // The same floor for a rectangular stand described by its ground box
     // alone. RackHedge draws the bank that closes it all the way round.
     internal static WoodlandFloor Enclose(Transform ground, IEnumerable<(Vector3 position, float dbh)> trunks,
-        List<(Vector3 position, float radius)> feet, RackTerrain hills = null)
+        List<(Vector3 position, float radius)> feet, RackTerrain hills = null, RackFloorLayer layer = null)
     {
         var floor = Create(null, ground);
         if (!floor) return null;
         floor.stems.AddRange(trunks);
-        floor.Rack = new RackRelief(ground, floor.stems, floor.relief, feet, hills);
+        floor.Rack = new RackRelief(ground, floor.stems, floor.relief, feet, hills, layer);
+        floor.Layer = layer;
         return floor;
     }
 
@@ -128,6 +130,9 @@ public sealed class WoodlandFloor : MonoBehaviour
                     if (tree.IsStump) DressStump(tree);
                 }
             foreach (var stem in stems) StampBase(stem.position, stem.diameter);
+            if (Layer != null)
+                foreach (var cut in Layer.Cuts)
+                    Stamp(cut.position, .39f + Mathf.Min(.38f, cut.dbh * .008f), root: true, strength: .93f);
             if (Rack != null)
             {
                 // Reach the nearby grid vertices even between samples, with
@@ -245,7 +250,8 @@ public sealed class WoodlandFloor : MonoBehaviour
         var positions = new List<Vector3>();
         var groundMask = new List<Vector2>();
         var indices = new List<int>();
-        scatter = new WoodlandScatter(scatterMeshes, scatterMaterial, Rack);
+        scatter?.Dispose();
+        scatter = new WoodlandScatter(scatterMeshes, scatterMaterial, Rack, Layer);
         AddGrid(ground, positions, groundMask, indices);
         if (forecourt) AddGrid(forecourt, positions, groundMask, indices);
 
@@ -339,6 +345,8 @@ public sealed class WoodlandFloor : MonoBehaviour
 
     void OnDestroy()
     {
+        Layer?.Dispose();
+        scatter?.Dispose();
         RootMoss?.Dispose();
         if (surface) Destroy(surface);
     }
