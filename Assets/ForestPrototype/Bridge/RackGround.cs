@@ -48,7 +48,10 @@ internal sealed class RackGround
         floor = WoodlandFloor.Enclose(ground, trunks, feet, hills);
         if (!floor) throw new InvalidOperationException();
         floor.enabled = false;
-        floor.GetComponent<MeshRenderer>().material.renderQueue = GroundQueue;
+        var litter = floor.GetComponent<MeshRenderer>().material;
+        litter.renderQueue = GroundQueue;
+        floor.RootMoss = new RackRootMoss(floor, area, litter);
+        floor.scatterMaterial = floor.RootMoss.Scatter;
         Area = area;
         // Where the entry gate stands, in a wood that has one. The walls behind it do not open.
         Gate = gate?.Invoke(area);
@@ -66,6 +69,7 @@ internal sealed class RackGround
 
     // The drawn floor's height, so things placed on it stand on the litter.
     public RackRelief Relief => floor.Rack;
+    public RackRootMoss RootMoss => floor.RootMoss;
     public float SurfaceHeight(float x, float z) => floor.SurfaceHeight(x, z);
     // Straight out of the hill at a place.
     public Vector3 Up(float x, float z) => Relief.Hills == null ? Vector3.up : Relief.Hills.Up(x, z);

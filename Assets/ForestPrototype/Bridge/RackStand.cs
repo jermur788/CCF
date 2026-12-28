@@ -59,10 +59,12 @@ internal sealed class RackStand
             parts.Add(part);
         }
         hidden.Add(stem, parts);
+        if (surface != null) surface.RootMoss.Dirty = true;
     }
 
-    static void RestoreModel(List<Renderer> parts)
+    void RestoreModel(List<Renderer> parts)
     {
+        if (surface != null) surface.RootMoss.Dirty = true;
         foreach (var part in parts)
             if (part) part.forceRenderingOff = false;
     }
@@ -187,8 +189,11 @@ internal sealed class RackStand
             cutTrees.Any(cut => cut["speciesId"]?.Value<string>() is string species && species != "sitka-spruce");
         var ground = new RackGround(area, trunks, feet, view, mixedWood ? bank => RackHarvestDressing.GateX(bank, rackArea, trunks) : null, hills);
         foreach (var stem in stems.Values)
+        {
             if (hills != null) StandOnHill(stem, ground.Relief);
             else if (stem.burial > 0) stem.root.position += Vector3.up * ground.Relief.Lift(stem.root.position, stem.burial);
+            ground.RootMoss.Add(stem.root, stem.id, stem.dbh, stem.living);
+        }
         float steepest = 0;
         foreach (var (p, radius) in feet) steepest = Mathf.Max(steepest, ground.Relief.SteepestSlope(p.x, p.z, radius));
         Debug.Log(FormattableString.Invariant($"CCF_RACK_FEET count={feet.Count} steepest={steepest:F4} covered={RackRelief.CoveredM:F3}"));
@@ -229,7 +234,7 @@ internal sealed class RackStand
         // Gap plants and loose floor pieces are scenery too, and follow the crowns, stumps and saplings above.
         RackUndergrowth.Plant(snapshot, area, ground.Relief, stems.Values.Select(stem => new RackUndergrowthSites.Trunk(
             stem.root.position, stem.dbh, stem.radius, stem.living, stem.species == "sitka-spruce", stem.species)).ToList(),
-            OldStand(stems.Values.Where(stem => stem.living).Select(stem => stem.height)), report, mixedWood, ground.Gate, maps.Summaries);
+            OldStand(stems.Values.Where(stem => stem.living).Select(stem => stem.height)), report, mixedWood, ground.Gate, maps.Summaries, ground.RootMoss.Cushion);
         if (ground.Gate is float gate) RackHarvestDressing.Enter(ground.Area, gate, ground.Relief, RackStumps.Cuts(snapshot));
         yield return .95f;
         ground.Show();

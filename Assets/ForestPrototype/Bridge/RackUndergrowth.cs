@@ -12,7 +12,7 @@ using Site = RackUndergrowthSites.Site;
 public sealed class RackUndergrowth : MonoBehaviour
 {
     // In the order of RackUndergrowthSites.Kind. Plants have a stem and a leaf
-    // submesh; the loose pieces share one atlas, with a warmer tint for moss.
+    // submesh. In the walk, loose moss uses the same surface as the roots.
     public Mesh[] meshes;
     public Material stems, leaves, pieces, moss;
 
@@ -81,9 +81,10 @@ public sealed class RackUndergrowth : MonoBehaviour
 
     internal static void Plant(JObject snapshot, Rect area, RackRelief relief, List<RackUndergrowthSites.Trunk> trunks,
         bool matureStand, RackRegeneration report, bool mixedWood = false, float? gate = null,
-        IReadOnlyList<RackMapSummary> maps = null)
+        IReadOnlyList<RackMapSummary> maps = null, Material cushion = null)
     {
         var view = Instantiate(Resources.Load<GameObject>("Woodland/RackUndergrowth")).GetComponent<RackUndergrowth>();
+        if (cushion) view.moss = cushion;
         if (view.logFrames) view.auditMaps = maps;
         var cuts = RackStumps.Cuts(snapshot);
         if (relief.Hills != null) view.shadowDrop += relief.Hills.Highest - relief.Hills.Lowest;
