@@ -364,7 +364,7 @@ internal static class RackCoach
         RackStep.Crop or RackStep.HalfCrop or RackStep.FirstInspect or RackStep.FirstCrop or RackStep.OwnCrop => RackDiagram.CropForm,
         RackStep.Competitors or RackStep.HalfRival or RackStep.FirstRival or RackStep.OwnRival => RackDiagram.Competitors,
         RackStep.Habitat or RackStep.HalfHabitat or RackStep.HabitatInspect or RackStep.HabitatMark => RackDiagram.Habitat,
-        RackStep.Tablet or RackStep.TabletInspect => RackDiagram.HalfMap,
+        RackStep.Tablet or RackStep.TabletInspect when half != null => RackDiagram.HalfMap,
         RackStep.HalfFix => Kind(step, half) switch {
             "HabitatTree" => RackDiagram.Habitat,
             "PendingFell" => RackDiagram.Competitors,

@@ -324,7 +324,7 @@ internal sealed class RackWalkHud : IRackHudView
             Visible(dismissHelp, s.TabletHelp);
             bool compactVisit = s.Step == RackStep.FollowUp && s.Expanded;
             Visible(expandedVisit, compactVisit);
-            expandedVisit.text = $"Rack {s.Occupied + 1} · Stage 2 · Check crowns in Rack 1";
+            expandedVisit.text = $"Rack {s.Occupied + 1} · Stage 2 · Check the crowns";
             Visible(tabletHelp, s.TabletHelp && !compactVisit);
             Visible(tabletHints, !s.TabletHelp && s.Free && !compactVisit);
             tabletAction.text = s.Free ? "Tab · Resume looking" : "Tab · Use tablet cursor";

@@ -69,6 +69,8 @@ internal sealed class RackHalfReport
     public bool DeadCrop;
     // Second-half Habitat Tree: never required by the Woodland Map, asked for by the owner.
     public bool HalfHabitat, HabitatAvailable;
+    // The lens can still suggest trees outside the half that counts towards the tick.
+    public bool HabitatInFirstHalf;
     // The Woodland Map's own check passes. Returning is worthwhile from here on.
     public bool Complete;
 

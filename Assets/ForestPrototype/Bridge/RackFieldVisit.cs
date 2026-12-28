@@ -78,11 +78,14 @@ internal sealed class RackFieldVisit
         bool marking = true, bool inRack = true, RackHalfReport half = null, bool registered = true)
     {
         if (visit == RackVisit.FollowUp && rack != 0)
-            return new RackGuide(RackStep.FollowUp, "Stage 2 · Check Rack 1",
-                inRack ? "This walk started in Rack 2. Walk west into Rack 1 to look at the crowns." :
-                    "You’re in Rack 1. Look up at the crowns. You can’t mark trees here on this walk.",
+        {
+            string directions = registered ? "Walk west into Rack 1 to look at the crowns." :
+                "Stage 2 starts in Rack 1. Walk west to look there. If you’ve already checked Rack 1, look around here in Rack 2.";
+            return new RackGuide(RackStep.FollowUp, "Stage 2 · Check the crowns",
+                inRack ? directions : "You’re in Rack 1. Look up at the crowns. You can’t mark trees here on this walk.",
                 null, null, false, default,
                 "To mark in Rack 1, press Esc, choose Return to Map, select Rack 1 and walk again.");
+        }
         // Walking past the stump or opening a list is not a crown check.
         if (inRack && !tablet && visit is (RackVisit.AfterThinning or RackVisit.FollowUp))
         {
@@ -103,14 +106,16 @@ internal sealed class RackFieldVisit
         {
             case RackVisit.SecondHalf:
                 half ??= new RackHalfReport();
-                bool habitat = half.HalfHabitat || half.HabitatAvailable;
+                string habitat = half.HabitatAvailable ? "Look for green rings in this half." :
+                    half.HabitatInFirstHalf ? "Green rings are only in the first half. Look for heavy side branches here." :
+                    "There are no suggestions in this rack. Look for heavy side branches.";
                 return new RackGuide(RackStep.HalfCrop, "Your second half",
                     "Spread your choices across the dashed half of Rack 1. Leave a crown alone if it has room.",
                     new[] {
                         $"Mark well-spaced Crop Trees · {half.New} marked",
                         half.New == 0 ? "Mark 1–2 rivals where needed." :
                             $"Mark 1–2 rivals where needed · {half.WithOneOrTwo}/{half.New} groups",
-                        habitat ? "Cycle F to Habitat Lens and protect a Habitat Tree." : "F · Habitat Lens has no suggestions. Protect a tree if you find one."
+                        "Press F until the badge says Habitat Lens. Protect a Habitat Tree in this half. " + habitat
                     },
                     new[] { half.New > 0, half.New > 0 && half.WithOneOrTwo == half.New, half.HalfHabitat },
                     false, section, "Return when ready. " + RackCoach.ReturnHow,
@@ -128,7 +133,7 @@ internal sealed class RackFieldVisit
                     return Card(step, "Stage 2 · Check Rack 1", "Walk west back into Rack 1 to check the crowns.",
                         marking ? "You can only mark trees in Rack 1." : "This walk is for looking only.", null);
                 if (follow && marking && !registered)
-                    how = "Use E to inspect. Start a guided walk from Rack 1 to record this visit.";
+                    how = "Use E to inspect. You can mark trees in Rack 1. Marks stay in the draft.";
                 if (follow && marking && registered)
                 {
                     string gap = addedCrop ? "Compare the new tree’s rivals without marking them." : candidate ?

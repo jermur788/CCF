@@ -107,7 +107,7 @@ internal sealed class RackStand
     bool opening;
     internal void DismissIntroduction() => opening = false;
     RackHalfReport half;
-    (object Rivals, object Candidates, int Marks)? halfFor;
+    (object Rivals, object Candidates, int Marks, int Intent)? halfFor;
     IReadOnlyList<string> suggested = Array.Empty<string>();
     (object Candidates, int Marks, bool Added)? suggestedFor;
     // The first walk of Rack 1, or null on any other walk.
@@ -414,6 +414,11 @@ internal sealed class RackStand
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_LENS {0} {1:F3} {2:F3}", group, metres, opacity);
     }
 
+    // Keep the checklist and the lens in sync even while a mark is awaiting confirmation.
+    bool CanShowSuggestion(Stem tree, int rack, RackCandidates candidates) =>
+        tree.rack == rack + 1 && tree.living && tree.mark == "" && !candidates.Marked(tree.id) &&
+        session.Intended(tree.id, tree.mark) == "";
+
     void BuildRings(string habitat, bool cropOn, bool habitatOn, RackCandidates candidates)
     {
         rings.Clear();
@@ -430,8 +435,7 @@ internal sealed class RackStand
         if (cropOn || habitatOn)
             foreach (var t in byId.Values)
             {
-                if (t.rack != currentRack + 1 || !t.living || t.mark != "" || candidates.Marked(t.id) ||
-                    session.Intended(t.id, t.mark) != "") continue;
+                if (!CanShowSuggestion(t, currentRack, candidates)) continue;
                 bool crop = cropOn && candidates.Crop(t.id);
                 bool wildlife = habitatOn && candidates.Habitat(t.id);
                 if (crop) Add(t, RingKind.CropCandidate, 0, 1);
@@ -1000,7 +1004,7 @@ internal sealed class RackStand
     RackHalfReport SecondHalf()
     {
         if (!TracksHalf(session)) return null;
-        var now = ((object)session.Rivals, (object)session.Candidates, markChanges);
+        var now = ((object)session.Rivals, (object)session.Candidates, markChanges, session.IntentVersion);
         if (halfFor.Equals(now)) return half;
         halfFor = now;
         var trees = byId.Values.Where(t => !t.buffer).Select(t => new RackHalfTree(t.id, t.foot.z, t.living, t.mark,
@@ -1008,7 +1012,9 @@ internal sealed class RackStand
         // Count the current draft, including marks still there on a return walk.
         // The old quota-based completion flag is not part of this lesson.
         half = RackHalf.Evaluate(trees, new RackHalfBaseline(null, null, null), session.Rivals, middle, 0, session.Approved);
-        half.HabitatAvailable = trees.Any(t => t.Markable && t.Z < middle && t.Mark == "" && session.Candidates.Habitat(t.Id));
+        bool Ringed(Stem tree) => CanShowSuggestion(tree, session.Rack, session.Candidates) && session.Candidates.Habitat(tree.id);
+        half.HabitatAvailable = byId.Values.Any(t => t.foot.z < middle && Ringed(t));
+        half.HabitatInFirstHalf = byId.Values.Any(t => t.foot.z >= middle && Ringed(t));
         return half;
     }
 

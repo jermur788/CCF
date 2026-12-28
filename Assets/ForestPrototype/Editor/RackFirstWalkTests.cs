@@ -1536,7 +1536,13 @@ public sealed class RackFirstWalkTests
                 {
                     Assert.That(root.Q("walk-guide").style.display.value, Is.EqualTo(DisplayStyle.Flex));
                     Assert.That(state.Guide.Title, Does.Contain("Stage 2"));
-                    if (rack == 1) Assert.That(state.Guide.How, Does.Contain("Rack 1").And.Contain("Esc"));
+                    if (rack == 1)
+                    {
+                        Assert.That(state.Guide.How, Does.Contain("Rack 1").And.Contain("Esc"));
+                        if (side == 1) Assert.That(state.Guide.Copy, Does.Contain("starts in Rack 1").And.Contain("already checked"));
+                    }
+                    else if (side == 0)
+                        Assert.That(state.Guide.How, Does.Contain("can mark trees in Rack 1").And.Not.Contain("Start a guided walk"));
                 }
                 walk.Display.Toggle();
             }
@@ -1569,6 +1575,7 @@ public sealed class RackFirstWalkTests
         Run(bridge, walk =>
         {
             Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.Tablet));
+            Assert.That(walk.Frame().Guide.Diagram, Is.EqualTo(RackDiagram.None));
             Assert.That(walk.Frame().Complete, Is.False);
             walk.Display.Toggle();
             Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.TabletInspect));
