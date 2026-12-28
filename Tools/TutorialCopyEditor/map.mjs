@@ -56,6 +56,9 @@ const extras={
     'No removals in a rack':{Body:'R1417 R1418'},
     'No removals and already approved':{Body:'R1417 R1417_3 R1418'},
     'Pruning is available':{Note:'R1419'},'Approved plan':{Body:'R1420'},
+    'Work Plan · waiting':{Message:'C144'},
+    'Work Plan · executed':{Message:'C146 C146_2'},
+    'Work Plan · not yet executed':{Message:'C146 C146_3'},
     'Basal area readings':{Progress:'C132 C133 C134 C135 C136 C137'},
     'Plan exceeds the guide':{Warning:'C138 C139 C140 C141'},
     'Completed work exceeds the guide':{Warning:'C138 C142 C143'}},
@@ -93,6 +96,12 @@ export async function mapCards(sources,add,visit) {
       const id=step.id, s=t.steps[index];
       const main={Heading:s.prompt,Body:s.how,Why:s.why};
       const variants={...extras[id]};
+      if(step.cropRackOnly) variants['Crop Tree outside Rack 1']={Title:'M3551_3',Warning:'M2439'};
+      if(id==='rack1-framework') {
+        variants['Shaded half · desktop']={Label:'M1087'};
+        variants['Shaded half · browser']={Label:'M1087_2'};
+      }
+      if(step.secondHalfAfterWalk) variants['Shaded half · waiting for walk']={Label:'M1086_2'};
       if(step.kind==='read' && !step.visit) main.Button=s.continueLabel||'C168';
       if(step.exampleTree) {
         main.Button=s.exampleTree.button;
@@ -101,7 +110,13 @@ export async function mapCards(sources,add,visit) {
       if(step.visit) {
         variants['Walk button on the map']={Button:step.visit==='follow-up'?'W241':'W241_2'};
         variants['Walk cancelled or expired']={Cancelled:'W82_2',Expired:'W81_2'};
-        if(step.visit==='gap'||step.visit==='closing') variants['Observation finished']={Message:'W82_3'};
+        variants['Walk could not be matched']={Message:'W312_2'};
+        if(step.visit==='gap'||step.visit==='closing') {
+          variants['Observation opening']={Message:'W339'};
+          variants['Still waiting after 20 seconds']={Message:'W340 W340_3'};
+          variants['Walk has opened']={Message:'W337'};
+          variants['Observation finished']={Message:'W82_3'};
+        }
         variants['Overhead · browser only']={Heading:s.overhead.prompt,Note:s.overhead.note,Body:s.overhead.how,Button:'R1195'};
         if(step.secondHalfAfterWalk) {
           variants['Overhead · browser only'].Button='A36';
@@ -124,7 +139,7 @@ export async function mapCards(sources,add,visit) {
       if(stage===2) variants['New Crop Tree refused']={Warning:'R2027'};
       if(!step.time) variants['Time advanced too early']={Warning:'R2036'};
       variants['Pending or approved work blocks time']={Draft:'R1987',Approved:'R1986'};
-      variants['Starter woodland missing']={Note:'C171',Button:'C172',Loading:'C114',Timeout:'C116',Connection:'C117'};
+      variants['Starter woodland missing']={Note:'C171',Button:'C172',Loading:'C114',Title:'C115',Timeout:'C116',Connection:'C117'};
       variants['Lesson controls']={Progress:'C152',Pause:'C175',...(stage===1?{Controls:'C176 C177 C178'}:{})};
       variants['Stage menu']={Title:t.title,Label:t.chapterLabel,Description:t.blurb};
       if(['crop','review'].includes(id)) Object.assign(variants,readings,{'No earlier reading':{Note:stage===1?'C203':'C204'}});
@@ -135,6 +150,7 @@ export async function mapCards(sources,add,visit) {
       if(step.visit && step.visit!=='pocket') visit(step.visit);
       if(step.secondHalfAfterWalk) {
         const choices={'Lesson controls':variants['Lesson controls'],'Stage menu':variants['Stage menu'],...receipt,'Finished on map':{Message:'W69 W69_3',Heading:'W255'}};
+        choices['Crop Tree outside Rack 1']=variants['Crop Tree outside Rack 1'];
         half(choices);
         add('second-half-return',1,4,'The walk ended or you chose the map. Confirm this half before comparing racks.',
           {Heading:s.afterWalk.prompt,Body:s.afterWalk.how,Note:'A37',Button:'A36'},choices,false,progress);

@@ -7,6 +7,7 @@ import {gitSources,paths,surfaceOf,here} from '../source.mjs';
 // control-flow changes, including in files which have no authored player text.
 // Also account for individual strings so removing a mapping fails the gate.
 const excluded={
+  ...JSON.parse(readFileSync(new URL("./map-exclusions.json",import.meta.url))),
   G:[
     ['59-108 207-360 376-409','UNITY_EDITOR only'],
     ['54','Punctuation inside the combined return instruction'],
@@ -49,24 +50,120 @@ assert.equal(cards[cards.findIndex(c=>c.id==='walk-half')+1].id,'second-half-ret
 assert.equal(cards[cards.findIndex(c=>c.id==='closing')+1].id,'walk-layers');
 const accounted=new Set(cards.flatMap(c=>c.groups.flatMap(g=>g.entries.map(e=>e.key))));
 assert.deepEqual(new Set(Object.keys(fields)),accounted);
-for(const [file,path] of Object.entries(paths)) {
-  if(surfaceOf(path)==='2D') {
-    assert.equal(readFileSync(here+'../../'+path,'utf8')===sources[file],true,'Working copy needs review in '+path);
-    continue;
-  }
+for(const [id,key,next] of [['pocket','A9_2','welcome'],['replicate','A10_2','half'],['follow-up','W10_2','crowns']]) {
+  const index=cards.findIndex(c=>c.id==='walk-'+next);
+  assert.equal(cards[index-1].id,'opening-'+id);
+  assert.equal(cards[index-1].groups[0].entries[0].key,key);
+  assert.ok(fields[key].objective);
+}
+
+const csLiteral=/\$?"(?:\\.|\{Can\("[A-Za-z]+", "[A-Z]"\)\}|[^"\\])*"/g;
+const jsLiteral=/'(?:\\.|[^'\\])*'/g;
+const coordinate=(file,n,i)=>file+n+(i?'_'+(i+1):'');
+function checkFile(file,source,keys) {
+  const map=surfaceOf(paths[file])==='2D';
+  // A line number covers a non-copy line. On mixed map lines only the
+  // specified occurrences (line_ordinal, both 1-based) may be omitted.
   const reviewed=excluded[file].flatMap(([ranges,reason])=>ranges.split(' ').map(range=>{
-    const [a,b=a]=range.split('-').map(Number);
-    return {a,b,reason};
+    const [lines,ordinal]=range.split('_');
+    const [a,b=a]=lines.split('-').map(Number);
+    return {a,b,ordinal:Number(ordinal),reason};
   }));
-  for(const [index,line] of sources[file].split('\n').entries()) {
+  for(const [index,line] of source.split('\n').entries()) {
     if(/^\s*\/\//.test(line)) continue;
     const n=index+1;
-    const strings=line.match(/\$?"(?:\\.|\{Can\("[A-Za-z]+", "[A-Z]"\)\}|[^"\\])*"/g)||[];
+    const strings=line.match(map?jsLiteral:csLiteral)||[];
     for(const [i,raw] of strings.entries()) {
-      if(raw==='""') continue;
-      const key=file+n+(i?'_'+(i+1):'');
-      if(!accounted.has(key)) assert.ok(reviewed.some(r=>n>=r.a && n<=r.b && r.reason),key+' unaccounted '+raw);
+      if(raw==='""'||raw==="''") continue;
+      const key=coordinate(file,n,i);
+      const reason=reviewed.find(r=>n>=r.a && n<=r.b && (!r.ordinal || r.ordinal===i+1))?.reason;
+      if(!keys.has(key)) assert.ok(reason,key+' unaccounted '+raw);
+      else if(map) assert.ok(!reason,key+' is both mapped and excluded');
     }
   }
 }
-console.log('PASS walk order and reviewed exclusions across',Object.keys(excluded).length,'bridge files');
+for(const [file,path] of Object.entries(paths)) {
+  if(surfaceOf(path)==='2D')
+    assert.equal(readFileSync(here+'../../'+path,'utf8')===sources[file],true,'Working copy needs review in '+path);
+  checkFile(file,sources[file],accounted);
+}
+for(const key of ['C162','R1983','R2027','W10_2','M2439']) {
+  const missing=new Set(accounted);
+  missing.delete(key);
+  assert.throws(()=>checkFile(key[0],sources[key[0]],missing),/unaccounted/);
+}
+assert.throws(()=>checkFile('A',sources.A+"\nconst newInstruction = 'New tutorial message';",accounted),/unaccounted/);
+
+// Derive roles from RackGuide and each local Card signature. Mask literals
+// before splitting arguments so commas in prose, nested calls and checklists
+// cannot change the argument positions.
+function argumentsOf(code,start) {
+  const args=[];
+  let depth=0,from=start;
+  for(let i=start;i<code.length;i++) {
+    const ch=code[i];
+    if(!depth && (ch===','||ch===')')) {
+      args.push(code.slice(from,i).trim());
+      if(ch===')') return args;
+      from=i+1;
+    } else if('({['.includes(ch)) depth++;
+    else if(')}]'.includes(ch)) depth--;
+  }
+  throw Error('Unclosed guide call');
+}
+function parameters(code,name) {
+  const start=code.indexOf(name);
+  assert.ok(start>=0);
+  return argumentsOf(code,start+name.length).map(p=>p.split(' =')[0].split(' ').at(-1));
+}
+const guide=parameters(sources.G,'public RackGuide(');
+function mask(file) {
+  return sources[file].split('\n').map((line,i)=>{
+    let j=0;
+    return line.replace(csLiteral,()=>coordinate(file,i+1,j++));
+  }).join('\n');
+}
+const calls=[];
+for(const file of ['G','V']) {
+  const local=parameters(sources[file],'RackGuide Card(');
+  const code=mask(file);
+  for(const match of code.matchAll(/(?:return |=> )(Card|new RackGuide|new)\(/g)) {
+    const signature=match[1]==='Card'?local:guide;
+    const call={};
+    for(const [i,arg] of argumentsOf(code,match.index+match[0].length).entries()) {
+      const key=arg.match(/^(\w+):/)?.[1]||signature[i];
+      call[key]=arg;
+    }
+    // Resolve shared constants, the checklist and the follow-up's local
+    // variables from their source assignments, including conditional branches.
+    for(const variable of ['where','check','how','gap','habitat','ReturnHow','SpacingGuide']) {
+      const owner=['ReturnHow','SpacingGuide'].includes(variable)?'G':'V';
+      const assignments=[...mask(owner).matchAll(new RegExp('\\b'+variable+' = [^;]+;', 'g'))];
+      for(const role of Object.keys(call)) if(new RegExp('\\b'+variable+'\\b').test(call[role]))
+        call[role]+=' '+assignments.map(m=>m[0]).join(' ');
+    }
+    if(call.copy?.includes('Reading(')) call.copy+=mask('V').split('string Reading(')[1].split('void ')[0].split('internal RackGuide')[0];
+    calls.push(call);
+  }
+}
+function checkRoles(cards) {
+  const roles={Heading:['title'],Body:['copy','checks'],Prompt:['how'],Why:['why']};
+  for(const card of cards) {
+    const entries=card.groups[0].entries;
+    const title=entries.find(e=>e.role==='Heading').key;
+    const call=calls.find(c=>c.title?.split(/\W+/).includes(title));
+    assert.ok(call,'Missing source call for '+card.id);
+    for(const [role,names] of Object.entries(roles)) {
+      const actual=entries.filter(e=>e.role===role);
+      assert.ok(actual.length,card.id+' missing '+role);
+      const expected=names.map(n=>call[n]).join(' ').split(/\W+/);
+      for(const {key} of actual) assert.ok(expected.includes(key),card.id+' wrong '+role+' for '+key);
+    }
+  }
+}
+checkRoles(walk);
+const swapped=structuredClone(walk);
+for(const card of swapped) for(const entry of card.groups[0].entries)
+  entry.role=({Body:'Prompt',Prompt:'Body'})[entry.role]||entry.role;
+assert.throws(()=>checkRoles(swapped),/wrong Body/);
+console.log('PASS map + walk order, literal exclusions, C# roles and negative mutations across',Object.keys(paths).length,'files');

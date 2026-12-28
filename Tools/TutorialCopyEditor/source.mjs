@@ -9,7 +9,8 @@ const map = 'Tools/MultiRackSitkaP1Lab/src/Ui/multi/';
 const walk = 'Assets/ForestPrototype/Bridge/';
 export const paths = {
   A:map+'tutorial/lessons/01-reading-releasing.js', B:map+'tutorial/lessons/02-next-generation.js',
-  C:map+'tutorial/curriculum.js', R:map+'tutorial/runner.js', W:map+'walk.js',
+  C:map+'tutorial/curriculum.js', R:map+'tutorial/runner.js', W:map+'walk.js', M:map+'main.js',
+  T:map+'tutorial/checks.js', P:map+'tutorial/persistence.js',
   G:walk+'RackCoach.cs', V:walk+'RackFieldVisit.cs', H:walk+'RackWalkHud.cs',
   S:walk+'RackStand.cs', J:walk+'RackSession.cs', K:walk+'RackCompetitors.cs',
   F:walk+'RackFirstWalk.cs', L:walk+'RackHalf.cs', D:walk+'RackHudState.cs'
@@ -50,7 +51,7 @@ const joins = {
 // Values concatenated outside the selected source span stay visibly locked.
 // They belong in the preview but must never be written into the literal.
 const edges={
-  C132:['','{reduction}'],C133:['','{reduction}'],C134:['','{reduction}'],C136:['{increase}',''],
+  C144:['','{waiting count}'],C132:['','{reduction}'],C133:['','{reduction}'],C134:['','{reduction}'],C136:['{increase}',''],
   C152:['','{total}'],C159:['','{crop count}'],C160:['{rival count}',''],C161_2:['{crown count}',''],
   K60:['','{tree name}'],K71_2:['{rival count}',''],S737_3:['{mark}',''],V71:['','{species}'],
   W67:['{count}',''],W67_2:['{count}',''],W68_2:['{count}',''],W68_3:['{count}',''],
@@ -84,5 +85,6 @@ export function locate(sources,key) {
     original+=token(name,row.slice(a.index+a[0].length-1,b.index+1))+decode(b[0]);
   });
   const offset=lines.slice(0,line-1).reduce((sum,l)=>sum+l.length+1,0)+start;
-  return {edges:edges[key]||null,surface,sourceCommit:refs[surface],path,locator:{line,column:start+1,offset,raw},original,quote,interpolated,tokens};
+  const objective=['A9_2','A10_2','W10_2'].includes(key);
+  return {...(objective?{objective:true}:{}),edges:edges[key]||null,surface,sourceCommit:refs[surface],path,locator:{line,column:start+1,offset,raw},original,quote,interpolated,tokens};
 }

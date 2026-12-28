@@ -26,7 +26,23 @@ export async function catalog() {
     }
     cards.push({id,stage,act,surface,optional,progress,context,groups});
   }
-  const visit=name=>walkCards(name,add);
+  // walk.js shows the marking objective while waiting, before Unity takes over.
+  const openings={
+    pocket:['A9_2',1,1,'Begin Scenario 1 on desktop. The map shows this for up to 20 seconds before the first walk.'],
+    replicate:['A10_2',1,3,'After confirming the first half, start the next walk. This appears for up to 20 seconds before marking.'],
+    'follow-up':['W10_2',2,null,'Start the Year 4 marking visit in Rack 1. This appears for up to 20 seconds before the crown check.']
+  };
+  function visit(name) {
+    if(openings[name]) {
+      const [key,stage,act,context]=openings[name];
+      add('opening-'+name,stage,act,context,{Heading:key},{
+        ...(name==='pocket'?{'Opening dialog title':{Title:'W322'},'Desktop could not open':{Message:'W495 W413'}}:{}),
+        'Still waiting after 20 seconds':{Message:name==='pocket'?'W340 W340_2':'W340 W340_3'},
+        'Walk has opened':{Message:'W337'}
+      });
+    }
+    walkCards(name,add);
+  }
   visit('pocket');
   await mapCards(sources,add,visit);
   return {refs,fields,cards};

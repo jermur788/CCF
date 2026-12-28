@@ -1,5 +1,8 @@
 // Shared verbatim by the offline page and the command-line validator.
 export function checkTokens(field, text) {
+  // MultiApi.UnityBridge.Live validates .NET string length and Char.IsControl.
+  if (field.objective && (!text.length || text.length>120 || /[\x00-\x1f\x7f-\x9f]/.test(text)))
+    return 'Walk instructions need 1–120 characters without line breaks, tabs or other control characters.';
   let offset = 0;
   for (const {label} of field.tokens) {
     const index = text.indexOf(label, offset);

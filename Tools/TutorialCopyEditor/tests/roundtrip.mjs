@@ -31,7 +31,7 @@ try {
   const original=await import(pathToFileURL(target('C')));
   const lessons=original.LESSONS.filter(l=>l.scenarioId==='scenario-1');
   const steps=lessons.flatMap(l=>l.steps);
-  assert.deepEqual(data.cards.filter(c=>c.surface==='2D' && !c.id.startsWith('complete-') && c.id!=='second-half-return').map(c=>c.id),steps.map(s=>s.id));
+  assert.deepEqual(data.cards.filter(c=>c.surface==='2D' && c.progress && c.id!=='second-half-return').map(c=>c.id),steps.map(s=>s.id));
   for (const step of steps) {
     const card=data.cards.find(c=>c.id===step.id);
     for(const [role,text] of [['Heading',step.prompt],['Body',step.how],['Why',step.why]]) {
@@ -45,9 +45,21 @@ try {
     assert.equal(sources[key[0]].slice(offset,offset+raw.length),raw);
     assert.deepEqual(locate(sources,key),((({fieldId,cardId,...rest})=>rest)(field)));
     assert.ok(field.original.trim(),key);
-    edits[key]=field.original+' "it\'s" \\ \n {forest} $ ${test} ` </script> '+key;
+    edits[key]=field.objective?'Walk '+key+' "it\'s" \\ {forest} $':field.original+' "it\'s" \\ \n {forest} $ ${test} ` </script> '+key;
   }
   const input=JSON.parse(JSON.stringify(bundle(data,edits)));
+  for(const key of ['A9_2','A10_2','W10_2']) {
+    assert.ok(data.fields[key].objective);
+    for(const value of ['x','🌲'.repeat(60)]) assert.equal(bundle(data,{[key]:value}).changes.length,1);
+    for(const value of ['', '🌲'.repeat(60)+'x', 'a\nb','x\t','\r','\x00','\x7f','\x9f'])
+      assert.throws(()=>bundle(data,{[key]:value}),/1–120/);
+    const invalid=structuredClone(input);
+    const entry=invalid.changes.find(c=>c.fieldId===data.fields[key].fieldId);
+    entry.newText='x'.repeat(121);
+    entry.replacement="'"+entry.newText+"'";
+    await assert.rejects(apply(invalid,roots,false),/1–120/);
+    assert.deepEqual(read(),sources);
+  }
   const bad=structuredClone(input);
   bad.changes.at(-1).original+='!';
   await assert.rejects(apply(bad,roots,false),/differs/);
@@ -66,6 +78,8 @@ try {
   for(const [key,value] of Object.entries(edits)) assert.equal(locate(after,key).original,value,key);
   for(const key of Object.keys(paths)) if(!files.includes(paths[key])) assert.equal(after[key],sources[key]);
   execFileSync(process.execPath,['--input-type=module','-e','for (const url of process.argv.slice(1)) await import(url)',...['A','B','C','W','R'].map(key=>pathToFileURL(target(key)).href)],{stdio:'inherit'});
+  // The main entry point bootstraps the DOM, so syntax-check it separately.
+  execFileSync(process.execPath,['--check',target('M')],{stdio:'inherit'});
   // Parse the modified files with the SDK's own Roslyn, without building any game code.
   const lab=join(here,'../MultiRackSitkaP1Lab');
   const sdk=execFileSync('dotnet',['--list-sdks'],{cwd:lab,encoding:'utf8'}).match(/^8\.0\.133 \[(.*)\]/m);
