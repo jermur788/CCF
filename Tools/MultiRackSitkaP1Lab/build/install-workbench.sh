@@ -7,6 +7,8 @@ HOME_DIR="${CCF_WORKBENCH_HOME:-$HOME/.local/share/ccf-calibration-workbench}"
 [ -x "$HOME_DIR/launch.sh" ] || { echo "The workbench is not set up on this computer." >&2; exit 1; }
 [ -z "$(git status --porcelain -- .)" ] || { echo "Commit your changes first: what is installed must be a commit." >&2; exit 1; }
 COMMIT="$(git rev-parse HEAD)"
+TOP="$(git rev-parse --show-toplevel)"
+LAB="$(git rev-parse --show-prefix)"
 NEW="$(mktemp -d "$HOME_DIR/new-XXXXXX")"
 trap 'rm -rf "$NEW"' EXIT
 
@@ -14,9 +16,9 @@ dotnet publish src/Ui/SitkaP1.Ui.csproj -c Release --nodeReuse:false -o "$NEW/ap
 
 # The source the chat assistant can read: code and documents, no pictures or other large files.
 mkdir "$NEW/source"
-git archive "HEAD:$(git rev-parse --show-prefix)" src tests/Core tests/Core.Tests README.md |
+git -C "$TOP" archive "HEAD:$LAB" src tests/Core tests/Core.Tests README.md |
   tar -x -C "$NEW/source" --exclude='*.bin' --exclude='*.png' --exclude='*.webp' --exclude='*.woff2' --exclude='vendor'
-git -C "$(git rev-parse --show-toplevel)" archive HEAD Docs | tar -x -C "$NEW/source"
+git -C "$TOP" archive HEAD Docs | tar -x -C "$NEW/source"
 find "$NEW/source" -type f \( -size +2M -o -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' -o -iname '*.pdf' -o -iname '*.zip' \) -delete
 
 # Start the new copy once, on a throwaway basis, before it replaces anything.
