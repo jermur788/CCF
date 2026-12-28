@@ -85,7 +85,7 @@ test('return toast reports net staged marks separately from removals and never p
 test('Overhead fallback keeps the same check, with no walk requirement or 3D-only review instructions', () => {
   const { view } = frame();
   const fallback = walkCard(practice, view);
-  assert.match(fallback.prompt, /Woodland Map/);
+  assert.match(fallback.prompt, /Stand Map/);
   assert.equal(fallback.check, practice.check);
   assert.match(fallback.how, /Show Crop Candidates/);
   assert.equal(fallback.kind, 'action');

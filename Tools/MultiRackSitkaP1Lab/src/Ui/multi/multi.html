@@ -130,7 +130,7 @@
   <!-- CCF-2D-FULLSCREEN (spec multi-2d-fullscreen-map-layout-v1): the map fills the window edge to edge. Every control floats
        over it in semi-transparent pills; the overlay wrappers take no pointer events, so the open map stays clickable. -->
   <section class="map-panel" aria-labelledby="map-heading">
-    <h2 id="map-heading" class="sr-only" tabindex="-1">Stand map</h2>
+    <h2 id="map-heading" class="sr-only" tabindex="-1">Stand Map</h2>
     <p id="map-subtitle" class="sr-only"></p>
     <p id="announce" class="announce sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
     <div id="map-pane" class="map-pane" data-lens="woodland">
@@ -640,7 +640,7 @@
         <!-- Pop-ups that belong to the lens bar: the 2.5D display aid, the Overlays menu and the Map Key. -->
         <div class="ov-foot-pops">
           <!-- MG-06: display-only inspection aid of the 2.5D Stand view (shown by the 2.5D renderer only; opaque by default). -->
-          <div id="view25d-tools" class="ov-pill view25d-tools" role="group" aria-label="2.5D Stand view display" hidden>
+          <div id="view25d-tools" class="ov-pill view25d-tools" role="group" aria-label="2.5D Stand Map display" hidden>
             <span id="active-rack" role="status" title="Q for previous rack, E for next rack"></span>
             <button type="button" id="view25d-crown-opacity" class="stand-display-btn" aria-pressed="false" title="See the ground under dense crowns (display only)">Reduce crown opacity</button>
             <button type="button" id="view25d-overhead" class="stand-display-btn" aria-pressed="false" aria-keyshortcuts="O" title="Look straight down at the same spot or the tree you’re inspecting (O)">Overhead (O)</button>
@@ -756,11 +756,11 @@
                 <button type="button" id="zoom-fit" class="nav-btn nav-fit" aria-label="Fit the racks shown (reset view)"><span aria-hidden="true">⤢</span></button>
               </div>
               <div class="nav-pad" role="group" aria-label="Pan the map">
-                <button type="button" id="pan-west" class="nav-btn pad-up" aria-label="Pan the stand view west" title="Pan the stand view west">W</button>
-                <button type="button" id="pan-south" class="nav-btn pad-left" aria-label="Pan the stand view south" title="Pan the stand view south">S</button>
+                <button type="button" id="pan-west" class="nav-btn pad-up" aria-label="Pan the Stand Map west" title="Pan the Stand Map west">W</button>
+                <button type="button" id="pan-south" class="nav-btn pad-left" aria-label="Pan the Stand Map south" title="Pan the Stand Map south">S</button>
                 <span class="pad-hub" aria-hidden="true"></span>
-                <button type="button" id="pan-north" class="nav-btn pad-right" aria-label="Pan the stand view north" title="Pan the stand view north">N</button>
-                <button type="button" id="pan-east" class="nav-btn pad-down" aria-label="Pan the stand view east" title="Pan the stand view east">E</button>
+                <button type="button" id="pan-north" class="nav-btn pad-right" aria-label="Pan the Stand Map north" title="Pan the Stand Map north">N</button>
+                <button type="button" id="pan-east" class="nav-btn pad-down" aria-label="Pan the Stand Map east" title="Pan the Stand Map east">E</button>
               </div>
             </div>
           </div>
@@ -772,7 +772,7 @@
         <div class="ov-pill crop-inspect-pill">
           <h2 id="crop-inspect-heading" class="crop-inspect-heading">Inspecting <span id="crop-inspect-subject"></span></h2>
           <span id="crop-inspect-counts" class="sr-only"></span>
-          <button type="button" id="crop-inspect-close" class="crop-inspect-close" aria-keyshortcuts="Escape" aria-label="Close the inspection and return to the stand view (Escape)" title="Close and return to the stand view (Esc)">Close</button>
+          <button type="button" id="crop-inspect-close" class="crop-inspect-close" aria-keyshortcuts="Escape" aria-label="Close the inspection and return to the Stand Map (Escape)" title="Close and return to the Stand Map (Esc)">Close</button>
         </div>
         <p id="crop-inspect-context" class="ov-pill crop-inspect-note crop-inspect-context" hidden></p>
       </section>
@@ -1389,13 +1389,13 @@
       </div>
       <!-- Display sliders (saved in this browser only; store.js BRIGHTNESS / INSPECT_CONTRAST, wired in main.js). -->
       <div class="start-setting start-setting-slider">
-        <label for="brightness-range">Stand view brightness</label>
+        <label for="brightness-range">Stand Map brightness</label>
         <span class="setting-slider-row">
           <input type="range" id="brightness-range" class="setting-range" min="0.75" max="1.45" step="0.05" value="1" aria-describedby="brightness-note">
           <output id="brightness-value" class="setting-value" for="brightness-range">100%</output>
           <button type="button" id="brightness-reset" class="secondary small">Reset to default</button>
         </span>
-        <p id="brightness-note" class="small-note">Lightens or darkens the woodland view on darker screens. Panels and text are not changed.</p>
+        <p id="brightness-note" class="small-note">Lightens or darkens the Stand Map on darker screens. Panels and text are not changed.</p>
       </div>
       <div class="start-setting start-setting-slider">
         <label for="inspect-contrast-range">Stand Inspection contrast</label>
@@ -1976,7 +1976,7 @@
   <h2 id="walk-title"></h2>
   <p id="walk-status" role="status" aria-atomic="true"></p>
   <div class="actions">
-    <button type="button" class="secondary" id="walk-back" hidden>Back to the Woodland Map</button>
+    <button type="button" class="secondary" id="walk-back" hidden>Back to the Stand Map</button>
     <button type="button" id="walk-continue" hidden>Walk without marking</button>
     <button type="button" id="walk-cancel">Unlock &amp; Cancel Walk</button>
   </div>

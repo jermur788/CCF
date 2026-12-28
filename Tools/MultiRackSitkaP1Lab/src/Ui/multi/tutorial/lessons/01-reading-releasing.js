@@ -54,7 +54,7 @@ export const LESSON = Object.freeze({
     nextLessonId: 's1-02-second-thinning', nextLabel: 'Start Stage 2', pauseLabel: 'Explore this woodland' },
   steps: [
     visit('look-around', 'pocket', 1, 'Take a moment to look up into the crowns in Rack 1.',
-      'Choose Walk This Rack in 3D. Move with WASD. Find R1-99 and use F for the Field Lens. Return to Woodland Map when ready.',
+      'Choose Walk This Rack in 3D. Move with WASD. Find R1-99 and use F for the Field Lens. Return to Stand Map when ready.',
       'The shape of the trunk gives clues to timber quality. The crown shows how much room the tree has.',
       'You’re taking over two racks of Sitka spruce. Start in Rack 1.',
       'Use Overhead (O) to see where crowns meet. Choose Select Tree and click a trunk to open the Tree panel. Choose some to grow on and keep others for wildlife.'),
@@ -80,7 +80,7 @@ export const LESSON = Object.freeze({
       'Go back into 3D to finish marking the second half of Rack 1.',
       null,
       { ...half('second'), visit: 'replicate', walkRack: 1, secondHalfAfterWalk: true, spotlight: 'walk',
-        mapInsteadLabel: 'Work on the Woodland Map', overhead: { prompt: 'Review the second half of Rack 1 on the Woodland Map.', note: checkHalf, how: keys, spotlight: null },
+        mapInsteadLabel: 'Work on the Stand Map', overhead: { prompt: 'Review the second half of Rack 1 on the Stand Map.', note: checkHalf, how: keys, spotlight: null },
         afterWalk: { prompt: 'Check the second half of Rack 1.', how: checkHalf, spotlight: null } }),
     read('rack-overview', 'Compare the two racks.', 'Open the Rack tab. Compare living trees, trunk size and basal area side by side. Look at the Crop and Habitat marks you made in Rack 1. Use Q / E to switch racks.'),
     action('rack2-habitat', { id: 'rackHasHabitat', params: { rack: 2 } }, 'Protect one or more Habitat Trees in Rack 2.',

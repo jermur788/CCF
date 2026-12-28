@@ -308,7 +308,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     focusMapViewport();
     syncCropInspectButton();
     renderInspectLightChoices();
-    announce('Inspecting ' + byId('crop-inspect-subject').textContent + '. Press Esc or Close to return to the stand view.');
+    announce('Inspecting ' + byId('crop-inspect-subject').textContent + '. Press Esc or Close to return to the Stand Map.');
     refreshTutorialAfterInspection();
     return true;
   }
@@ -350,8 +350,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (cropInspection !== ins) return;
     endCropInspectionUi();
     syncOverheadAfterInspection();
-    if (reason === 'stand-changed') announce('The racks shown changed, so the inspection closed. Back to the stand view.');
-    else if (reason !== 'destroyed') announce('Inspection closed. Back to the stand view.');
+    if (reason === 'stand-changed') announce('The racks shown changed, so the inspection closed. Back to the Stand Map.');
+    else if (reason !== 'destroyed') announce('Inspection closed. Back to the Stand Map.');
     refreshTutorialAfterInspection();
   }
 
@@ -371,7 +371,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     mapRenderer.closeCropInspection({ immediate: true, reason: o.reason || 'closed' });
     endCropInspectionUi();
     syncOverheadAfterInspection();
-    if (!o.quiet) announce('Inspection closed. Back to the stand view.');
+    if (!o.quiet) announce('Inspection closed. Back to the Stand Map.');
     refreshTutorialAfterInspection();
   }
 
@@ -379,7 +379,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   function openOrFocusStandInspection() {
     if (!STAND_INSPECTION_ENABLED) return false; // hidden for this build (store.js)
     if (!standViewAvailable) {
-      announce('The Stand Inspection needs the woodland stand view, which is not available here.');
+      announce('The Stand Inspection needs the Stand Map, which is not available here.');
       return false;
     }
     const target = cropInspectTarget();

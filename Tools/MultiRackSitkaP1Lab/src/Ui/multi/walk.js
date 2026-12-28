@@ -309,7 +309,7 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
         hooks.walkFinished?.(result, expected);
       } else if (record?.stage && record.sessionId === state.view?.sessionId) {
         setFallback(record.stage);
-        notice(returnToast(result).replace(/\.$/, '') + '. Try Walk This Rack in 3D again or use the Woodland Map.');
+        notice(returnToast(result).replace(/\.$/, '') + '. Try Walk This Rack in 3D again or use the Stand Map.');
       }
     }
   }
@@ -334,7 +334,7 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
     const waiting = walk.state === 'opening';
     title.textContent = waiting ? openingTitle(walk.rackIndex) : 'Walking ' + (opening ? 'the woodland' : rack) + ' in 3D…';
     // The 3D menu's own button may still carry an older name, so describe the choice rather than quote it.
-    const message = !waiting ? 'When you’re finished, press Esc (or F10) and choose to return to the Woodland Map.' :
+    const message = !waiting ? 'Return to the Stand Map when you’re ready.' :
       Date.now() - openedAt < 20000 ? (walk.mode === 'mark' ? walk.objective?.title || 'Your marks go into the draft Work Plan as you spray them.' :
         'The 3D view is opening. You can cancel at any time.') :
         'The 3D view has not opened yet. You can wait' + (opening ? ', or cancel to start Scenario 1.' : ' or cancel and try again.');
@@ -471,7 +471,7 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
       if (stage && !settings.objective) {
         close();
         setFallback(stage);
-        notice('This walk is unavailable. Try again or use the Woodland Map.');
+        notice('This walk is unavailable. Try again or use the Stand Map.');
         return;
       }
       const walk = await request('walk', { rackIndex: index, fence, ...settings, ...walkPreferences(capabilities, readAutoSwitchToFell()) });

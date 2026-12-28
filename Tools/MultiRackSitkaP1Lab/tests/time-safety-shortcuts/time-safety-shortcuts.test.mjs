@@ -372,7 +372,7 @@ check('T03 "Just show me the controls" names the locked keys and the right-click
   assert.match(text, /click History/);
   assert.match(text, /Skip to Review, which asks you to confirm/);
   // X (crown see-through) is taught with the view controls; the time copy is accurate about focused buttons.
-  assert.match(step(CONTROLS, 'select-rack').how, /X turns crown see-through on and off in the stand view/);
+  assert.match(step(CONTROLS, 'select-rack').how, /X turns crown see-through on and off in the Stand Map/);
   const advance = step(CONTROLS, 'advance-history').how;
   assert.ok(!/Time never moves from a key press/.test(advance), 'the old overclaim is gone');
   assert.match(advance, /Time moves only from the Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles buttons; none of them has a keyboard shortcut/);

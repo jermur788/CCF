@@ -241,7 +241,7 @@ async function play({ url, baseUrl }, width, height) {
     // An ordinary walk of Rack 2 offers to look around without marking. Nothing opens until the player chooses.
     await page.locator('#walk-title').filter({ hasText: 'Your Work Plan is approved' }).waitFor();
     assert.equal(await page.locator('#walk-status').innerText(), 'You can walk this rack, but you cannot add marks until you cancel the approved Work Plan.');
-    assert.deepEqual(await page.locator(dialog + ' button:visible').allInnerTexts(), ['Back to the Woodland Map', 'Walk without marking']);
+    assert.deepEqual(await page.locator(dialog + ' button:visible').allInnerTexts(), ['Back to the Stand Map', 'Walk without marking']);
     assert.equal(await page.evaluate(() => document.activeElement.id), 'walk-back');
     await click('#walk-back');
     await page.locator(dialog).waitFor({ state: 'hidden' });

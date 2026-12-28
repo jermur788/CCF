@@ -144,7 +144,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
         showAlert([
           el('p', { class: 'alert-title' }, 'Refused: Inspect cell'),
           el('p', { 'data-refusal-code': refusal.code }, rackText(refusal.message)),
-          el('p', null, 'Could not refresh the current woodland view; re-read before trying again.'),
+          el('p', null, 'Could not refresh the current Stand Map; re-read before trying again.'),
           rereadButton(),
         ]);
       }

@@ -19,7 +19,7 @@ export const FALLBACK_CODES = Object.freeze({
 export const FALLBACK_COPY = Object.freeze({
   [FALLBACK_CODES.NONE]: '',
   [FALLBACK_CODES.NO_LOCATION]: 'No map location set. Showing Clean Woodland.',
-  [FALLBACK_CODES.IMAGERY_UNAVAILABLE]: 'Imagery unavailable. Showing woodland map.',
+  [FALLBACK_CODES.IMAGERY_UNAVAILABLE]: 'Imagery unavailable. Showing the Stand Map.',
   [FALLBACK_CODES.DISPLAY_UNAVAILABLE]: 'Map display unavailable. Showing Clean Woodland.',
 });
 

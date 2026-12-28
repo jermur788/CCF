@@ -1192,7 +1192,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
       : ui.starterTransportLost ? el('p', { class: 'small-note', role: 'alert', 'data-tutorial-starter-error': 'transport' }, CHROME.starterTransport)
         : ui.starterWaitExpired ? starterWaitNote() : null;
     if (step.kind === 'read') {
-      const label = step.visit ? 'I’ve reviewed this on the Woodland Map' : step.continueLabel || CHROME.continue;
+      const label = step.visit ? 'I’ve reviewed this on the Stand Map' : step.continueLabel || CHROME.continue;
       const cont = el('button', { type: 'button', class: 'primary small', id: 'tutorial-continue', 'data-focus-key': 'tutorial-continue' }, label);
       cont.disabled = !readReady(step);
       cont.hidden = step.visit && desktopHost() && !hooks.walkUnavailable?.(step?.visit);
@@ -1430,7 +1430,7 @@ function stepCard(entry, step, view) {
   if (step.id === 'review-plant-plan' && !CHECKS.shelteredPlantQueued(snapshotOf(state))) return { ...step,
     how: 'Check the planting and shelter orders. Add a missing shelter or queue a sheltered oak or beech planting, then Approve and Execute.' };
   if (step.visit && hooks.walkUnavailable?.(step?.visit) && desktopHost() && !step.secondHalfAfterWalk)
-    return { ...step, note: 'Try the walk again, or use the Woodland Map.', how: step.overhead.how };
+    return { ...step, note: 'Try the walk again, or use the Stand Map.', how: step.overhead.how };
   if (step.id === 'wave2' && state.extendTreatment?.open && state.extendTreatment.key === rootKey()) {
     const hint = hooks.followUpExtensionHint?.(state.extendTreatment.preview);
     if (hint) return { ...step, how: hint };

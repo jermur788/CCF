@@ -444,7 +444,7 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       const card = await page.locator('#learn-step').innerText();
       assert.match(card, /Choose Walk This Rack in 3D\. You will see your map marks painted on the real trunks\./);
       assert.match(card, new RegExp('Your first half of Rack 1 · ' + await crops() + ' Crop Trees'));
-      assert.match(card, /Mark it on the Woodland Map instead/);
+      assert.match(card, /Mark it on the Stand Map instead/);
       await click('#walk-rack');
       await page.waitForFunction(() => window.messages.length === 2);
       await loadingScreen('3D entry', /^walk$/, /Rack 1|3D/);

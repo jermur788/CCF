@@ -715,7 +715,7 @@ export function createMapLibreAdapter(options = {}) {
     stageEl = htmlEl('div', { class: 'ccf-ml-stage' });
     canvasEl = htmlEl('div', { class: 'ccf-ml-canvas', 'data-layer-index': 1, 'data-layer-id': 'woodland-canvas' });
     imageryStateEl = htmlEl('div', { class: 'ccf-ml-imagery-state', 'data-layer-index': 2, 'data-layer-id': 'georeferenced-imagery', 'aria-hidden': 'true' });
-    overlayEl = svgEl('svg', { class: 'ccf-ml-overlay', role: 'img', 'aria-label': 'Woodland stand map' });
+    overlayEl = svgEl('svg', { class: 'ccf-ml-overlay', role: 'img', 'aria-label': 'Stand Map' });
     worldEl = svgEl('g', { class: 'ccf-ml-world' });
     layerGroups = createLayerGroups();
     worldEl.append(...layerGroups);
