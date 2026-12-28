@@ -297,7 +297,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
       await click('[data-load="' + name + '"]'); await click('#load-do');
       await page.locator('#saves-dialog').waitFor({ state: 'hidden' });
       if (await page.locator('#start-menu').isVisible()) await click('#start-guided');
-      await idle(); await step('review');
+      await idle(); await step('wave2');
     };
     await save(slot);
     await load(slot);
@@ -700,7 +700,6 @@ await withFreshServer(async ({ url, baseUrl }) => {
     check(rackReadings.icon > 10 && /DBH.*1.3 m.*15–20%.*both racks/s.test(rackReadings.text) &&
       !/stems/i.test(rackReadings.text), 'Rack icon and both sets of measured readings with first thinning guide');
     await shot('rack-overview');
-    await next();
     await step('rack2-habitat');
     await changeRack(1);
     await overlay('habitat', true);
@@ -840,7 +839,6 @@ await withFreshServer(async ({ url, baseUrl }) => {
     } else {
       await changeRack(0);
       await select('R1-99');
-      await next();
     }
     await step('review');
     assert.equal(await page.locator('#walk-rack').innerText(), 'Walk This Rack in 3D');
@@ -877,7 +875,6 @@ await withFreshServer(async ({ url, baseUrl }) => {
       check((await view()).areas[0].cropTreeIds.length === before + 1, 'a second new follow-up Crop Tree is refused');
       await select('R1-99');
     }
-    await next();
     await step('wave2');
     if (variant === 'fewer') {
       await click('#extend-tab');
@@ -888,8 +885,8 @@ await withFreshServer(async ({ url, baseUrl }) => {
         'an atomic preview cannot silently add more follow-up Crop Trees');
       await shot('follow-up-extend');
     } else check(/no new Rack 1 sample/.test(await card()), 'no-work route explains why there is no sample');
-    await next();
-    await step('stand-scan'); await next();
+    if (variant !== 'fewer') await next();
+    await step('stand-scan'); await click('#workplan-open');
     await step('execute');
     if (variant === 'fewer') {
       check(!await page.locator('#tutorial-no-work').count(), 'no-work cannot bypass a draft');
@@ -943,13 +940,13 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await click('#planted-list [data-pj-select="' + juvenile + '"]');
     check(await page.locator('#pj-id').innerText() === juvenile && await page.locator('#pj-shelter-state').isVisible(),
       'Year 12 review opens the original sapling and shelter record');
-    await shot('growth'); await next();
+    await shot('growth');
     await page.getByRole('button', { name: 'Start Stage 4', exact: true }).click();
     await step('cycle-rhythm'); await click('#history-open');
     await click('#history-close');
     await step('structure');
     await click('#side-more'); await click('#side-more-menu [data-pane-button="details"]');
-    await page.locator('#structure-heading').waitFor(); await shot('structure'); await next();
+    await page.locator('#structure-heading').waitFor(); await shot('structure');
     await step('independent'); await click('#tutorial-no-work');
     await step('cycle-review'); await time(16);
     await step('final-history'); await click('#history-open'); await click('#history-close');

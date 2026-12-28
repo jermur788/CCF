@@ -365,6 +365,7 @@ function onStage(centre) {
 export function wireExtractionRack() {
   byId('rack-cut-toggle').addEventListener('click', () => {
     chooser.open = !chooser.open;
+    if (chooser.open) hooks.tutorialControl?.('rack-positions');
     if (!chooser.open) choose(null);
     hooks.renderAll();
   });

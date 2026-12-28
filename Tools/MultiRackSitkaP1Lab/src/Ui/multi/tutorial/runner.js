@@ -13,7 +13,7 @@ import { currentPlanProjection, isPlanOverlayOpen } from '../panels/work-plan.js
 import { competitorTag } from '../panels/fell-draft.js';
 import { fieldIcon, fieldTagData, iconDescription } from '../map/map-key.js';
 import { STAND_INSPECTION_RING_LEGEND } from '../map/view25d/turntable.js';
-import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, isScenarioTwoWoodland, itemOf, livingIn, pendingClears, pendingPlantings, pendingPrunes, pendingSalvage, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel, whenIdle } from '../store.js';
+import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, isScenarioTwoWoodland, itemOf, livingIn, pendingClears, pendingPlantings, pendingPrunes, pendingSalvage, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, speciesOf, state, treeLabel, whenIdle } from '../store.js';
 
 let progress = null;
 const ui = {
@@ -26,6 +26,7 @@ const ui = {
   seenSessionId: null, // the woodland session the last render saw (a Scenario 1 Replica arriving pauses Scenario 1)
   starterLoading: false, // a quiet starter-woodland create is waiting for the page or the server
   starterTransportLost: false, // the last quiet starter-woodland create got no answer from the page server
+  comparison: null,
   welcomeSession: null,
   openingWalk: null, // Scenario 1's opening walk, waiting for its starter woodland to be the open one
   startSent: false, // the New Woodland dialog has sent the create a Scenario 1 start is waiting for
@@ -463,6 +464,63 @@ function readReady(step) {
     return !crops?.length || (crops.includes(selectedId()) && byId('side').dataset.pane === 'tree' && !state.inspectorCollapsed);
   }
   return true;
+}
+
+// The action handlers report successful operations, including the keyboard paths. Only a
+// reading card can finish here. Marks, execution, time and walks keep their own checks.
+function tutorialControl(control) {
+  const lesson = activeLesson();
+  if (!lesson || !state.view || state.lock) return;
+  const entry = lessonEntry(progress, lesson.lessonId);
+  const step = currentStep(lesson, entry);
+  if (!step || step.kind !== 'read') return;
+  const pane = byId('side').getAttribute('data-pane');
+  const tree = control === 'tree' && selectedId() && pane === 'tree';
+  // These comparisons need two observations, not two clicks on the same item.
+  if (step.id === 's2-species-pace' && tree) {
+    const species = speciesOf(selectedId());
+    if (['sitka-spruce', 'scots-pine'].includes(species)) ui.comparison = { entry, step, session: state.view.sessionId };
+    if (!['sessile-oak', 'beech'].includes(species) || ui.comparison?.entry !== entry ||
+        ui.comparison.step !== step || ui.comparison.session !== state.view.sessionId) return;
+    ui.comparison = null;
+    onContinue(lesson.lessonId, step.id);
+    return;
+  }
+  if (step.id === 's2-contours-and-slope' && control === 'cell') {
+    const cell = state.cellDetail;
+    const prior = ui.comparison;
+    ui.comparison = { entry, step, session: state.view.sessionId, cell };
+    if (prior?.entry !== entry || prior.step !== step || prior.session !== state.view.sessionId ||
+        (prior.cell.areaId === cell.areaId && prior.cell.column === cell.column && prior.cell.row === cell.row)) return;
+    ui.comparison = null;
+    onContinue(lesson.lessonId, step.id);
+    return;
+  }
+  const actions = {
+    'select-rack': control === 'zoom',
+    'lenses-tools': control === 'lens',
+    'look-around': control === 'overhead' || tree,
+    'marks-above': control === 'overhead',
+    'rack-overview': control === 'pane-rack',
+    'follow-up': tree,
+    review: tree,
+    wave2: control === 'pane-extend' && rackHasFellingThisYear(state.view, 1),
+    'stand-scan': control === 'pane-plan',
+    gap: control === 'overlays',
+    'inspect-gap': control === 'cell',
+    'inspect-young-trees': control === 'sapling' || (entry.baselines['choose-planting']?.revisit && control === 'cell'),
+    structure: control === 'pane-details',
+    closing: control === 'overhead' || (control === 'lens' && state.lens === 'regeneration'),
+    'stand-economics': control === 'pane-plan',
+    'three-destinations': tree && state.lens === 'harvesting',
+    'habitat-and-deadwood': tree && state.lens === 'habitat' && state.candidateFilter.habitat,
+    's2-hillside-overview': control === 'pane-rack',
+    's2-starting-racks': control === 'rack-positions',
+    's2-habitat-trade': control === 'lens' && state.lens === 'habitat',
+    's2-timber-destinations': control === 'pane-plan' && state.lens === 'harvesting' && selectedId(),
+    's2-extend-comparable': control === 'pane-extend',
+  };
+  if (actions[step.id]) onContinue(lesson.lessonId, step.id);
 }
 
 function onContinue(lessonId, stepId) {
@@ -2019,6 +2077,7 @@ export function initTutorial() {
   };
   hooks.exitGuidedTutorial = exitScenarioOneStage;
   hooks.walkFinished = afterRackWalk;
+  hooks.tutorialControl = tutorialControl;
   hooks.lessonSaved = (view, saved) => { if (linkSavedReadings(progress, view, saved)) persist(); };
   hooks.lessonLoaded = (view, slot, restored) => { if (linkLoadedReadings(progress, view, slot, restored)) persist(); };
   hooks.treeReading = (areaId, id) => earlierReading(progress.lessons['01-reading-releasing'], state.view, areaId, id);

@@ -14,6 +14,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     if (!LENS_IDS.includes(lensId)) return;
     const lens = LENSES[lensId];
     state.lens = lensId;
+    hooks.tutorialControl?.('lens');
     if (state.overlay === 'off' || !state.overlay) state.overlay = lens.defaultOverlay;
     state.mapMode = 'tree';
     state.cellPick += 1;
@@ -96,6 +97,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
       showPane('tree', { callerDraws: true });
       hooks.renderAll();
       byId('cell-heading').focus();
+      hooks.tutorialControl?.('cell');
       announce('No modelled 2.5 m cell at that point; nothing is estimated.');
       return;
     }
@@ -115,6 +117,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
       if (moved || isMultiLaneStand()) hooks.renderAll();
       else applyPayload(outcome.payload, false);
       byId('cell-heading').focus();
+      hooks.tutorialControl?.('cell');
       const d = outcome.payload.cell;
       announce('Inspected cell (' + d.column + ', ' + d.row + ') in ' + areaName(d.areaId) + ': light ' + lightIndexText(d.lightIndex) +
         ', cohorts ' + d.cohorts.length + '. Read-only; draft Fell ticks unchanged.');

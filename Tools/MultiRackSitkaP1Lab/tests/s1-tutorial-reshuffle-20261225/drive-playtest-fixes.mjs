@@ -131,17 +131,17 @@ export async function playtestFixes({ page, check, shot, step, card, next, click
   await step('rack-overview');
   check(await page.locator(rackTab).getAttribute('data-next-action') === 'tab', 'Rack tab highlighted');
   await click(rackTab);
+  await step('rack2-habitat');
   await layout('rack-overview');
   for (const [press, area] of [['e', 'MA-B'], ['q', 'MA-A']]) {
     await key(press);
     await page.waitForFunction(area => store.state.areaId === area && !store.state.busy, area);
-    await step('rack-overview');
+    await step('rack2-habitat');
   }
   await click('[data-rack-focus="MA-B"]');
   await page.waitForFunction(() => store.state.areaId === 'MA-B' && !store.state.busy);
-  await step('rack-overview');
-  check(/Living trees/.test(await page.locator('#pane-rack').innerText()), 'Rack overview stays through Q, E and a rack click until Continue');
-  await next();
+  await step('rack2-habitat');
+  check(/Living trees/.test(await page.locator('#pane-rack').innerText()), 'Rack panel stays open through Q, E and a rack click after automatic advancement');
   await step('rack2-habitat');
   await overlay('habitat', true);
   await tab('habitat');
