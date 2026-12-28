@@ -15,6 +15,7 @@ Shader "CCF/Woodland/Spruce"
         _Cutoff("Alpha threshold", Range(0,1)) = 0.45
         [Enum(UnityEngine.Rendering.CullMode)] _Cull("Cull", Float) = 2
         [PerRendererData] _TreeData("Stem fit, light, bark offset, warmth", Vector) = (1,1,0,0)
+        [PerRendererData] _RootGround("Soil plane and rack moss selection", Vector) = (0,0,0,0)
         [PerRendererData] _RootSlope("Ground slope east and north", Vector) = (0,0,0,0)
     }
     SubShader
@@ -34,6 +35,7 @@ Shader "CCF/Woodland/Spruce"
         UNITY_INSTANCING_BUFFER_START(Spruce)
             UNITY_DEFINE_INSTANCED_PROP(float4, _TreeData)
             UNITY_DEFINE_INSTANCED_PROP(float4, _RootSlope)
+            UNITY_DEFINE_INSTANCED_PROP(float4, _RootGround)
         UNITY_INSTANCING_BUFFER_END(Spruce)
 
         // The GLB splits the stem across Trunk and Crown. Both sides of the
@@ -78,11 +80,19 @@ Shader "CCF/Woodland/Spruce"
 
             // Spray marks can inherit bark properties but use the cutout pass.
             #if defined(_ROOT_MOSS) && !defined(_ALPHATEST_ON)
+            #include "WoodlandMoss.hlsl"
             TEXTURE2D(_Moss);
             TEXTURE2D(_Relief);
-            void RootMoss(float3 p, half3 normal, inout SurfaceData surface)
+            void RootMoss(float3 p, half3 normal, half3 tint, inout SurfaceData surface)
             {
-                float height = p.y - GetObjectToWorldMatrix()._m13;
+                // The walk sends one decision for every distance of the model.
+                // Zero is reserved for displays outside the walk.
+                float4 ground = UNITY_ACCESS_INSTANCED_PROP(Spruce, _RootGround);
+                bool rack = ground.w != 0;
+                if (rack) surface.albedo *= tint;
+                UNITY_BRANCH if (ground.w < 0) return;
+                float soil = rack ? dot(ground.xy, p.xz) + ground.z : GetObjectToWorldMatrix()._m13;
+                float height = p.y - soil;
                 UNITY_BRANCH if (height > 1.18) return;
 
                 // Shared across the fitted parts of one tree, independent of scale.
@@ -91,11 +101,18 @@ Shader "CCF/Woodland/Spruce"
                 float2 uv = p.xz + height * float2(.53, -.71);
                 half patches = SAMPLE_TEXTURE2D(_Relief, sampler_BaseMap, uv * .71).r;
                 half flecks = SAMPLE_TEXTURE2D(_Relief, sampler_BaseMap, (p.zx + height * float2(.18, .63)) * 3.2).r;
-                half3 moss = SAMPLE_TEXTURE2D(_Moss, sampler_BaseMap, uv * 1.58).rgb;
+                half3 moss = SAMPLE_TEXTURE2D(_Moss, sampler_BaseMap, rack ? MossUV(uv) : uv * 1.58).rgb;
                 half edge = .06h + .41h * seed + .33h * shade
                     + (patches - .46h) * 1.3h + (flecks - .46h) * .63h + (moss.g - .13h) * .69h;
                 half cover = smoothstep(-.13h, .12h, edge - height) * (1 - smoothstep(.89h, 1.18h, height));
-                // Keep the ridges of the original bark visible between tufts.
+                if (rack)
+                {
+                    // The bark meets the apron even on a face with little moss above it.
+                    half foot = 1 - smoothstep(.055h, .24h, height);
+                    WoodlandMoss(moss, max(foot, cover * .95h), surface);
+                    return;
+                }
+                // Keep the older displays and their vertex tint unchanged.
                 half3 velvet = moss * half3(1.25h, 1.04h, 1.14h) + half3(.012h, .018h, .009h);
                 surface.albedo = lerp(surface.albedo, velvet, .88h * cover);
                 surface.smoothness = lerp(surface.smoothness, .075h, cover);
@@ -166,9 +183,11 @@ Shader "CCF/Woodland/Spruce"
                     lighting.normalWS = BeechBark(p, normalize(input.normalWS), surface);
                 #endif
                 #if defined(_ROOT_MOSS) && !defined(_ALPHATEST_ON)
-                    RootMoss(input.positionWS, normalize(input.normalWS), surface);
+                    RootMoss(input.positionWS, normalize(input.normalWS), tint, surface);
+                    if (UNITY_ACCESS_INSTANCED_PROP(Spruce, _RootGround).w == 0) surface.albedo *= tint;
+                #else
+                    surface.albedo *= tint;
                 #endif
-                surface.albedo *= tint;
                 InitializeBakedGIData(input, lighting);
                 #if defined(_ALPHATEST_ON)
                     // Diffuse sky fill and a little sunlight through the back of a spray.
