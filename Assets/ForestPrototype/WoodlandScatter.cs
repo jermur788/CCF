@@ -25,7 +25,7 @@ internal sealed class WoodlandScatter
         scatterMaterial = material;
         if (layer != null)
         {
-            details = new RackFloorDetails();
+            details = new RackFloorDetails(material);
             oak = meshes.Length;
             beech = oak + 1;
             shoots = oak + 2;
@@ -236,7 +236,7 @@ internal sealed class WoodlandScatter
             bool fine = details != null && i >= oak;
             bool leaf = fine && i <= beech;
             if (leaf && !details.Leaves) continue;
-            draw.material = leaf ? details.Leaves : scatterMaterial;
+            draw.material = !fine ? scatterMaterial : leaf ? details.Leaves : details.Upright;
             List<Matrix4x4> batch = nearby[i];
             if (refresh)
             {

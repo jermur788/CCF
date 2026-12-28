@@ -69,11 +69,14 @@ public sealed class RackFloorLayerTests
     [Test]
     public void GeneratedLeavesStayInTheirOwnAtlasHalves()
     {
-        var details = new RackFloorDetails();
+        var floor = Resources.Load<GameObject>("Woodland/ForestFloor").GetComponent<WoodlandFloor>();
+        var details = new RackFloorDetails(floor.scatterMaterial);
         try
         {
             Assert.That(details.Leaves, Is.Not.Null);
             Assert.IsTrue(details.Leaves.enableInstancing);
+            Assert.IsTrue(details.Upright.enableInstancing);
+            foreach (var normal in details.Shoots.normals) Assert.That(normal.y, Is.GreaterThan(.9f));
             foreach (var uv in details.Oak.uv) Assert.That(uv.x, Is.LessThan(.5f));
             foreach (var uv in details.Beech.uv) Assert.That(uv.x, Is.GreaterThan(.5f));
             Assert.That(details.Shoots.bounds.min.y, Is.Negative);

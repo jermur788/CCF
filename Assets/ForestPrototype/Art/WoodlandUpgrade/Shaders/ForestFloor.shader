@@ -220,7 +220,14 @@ Shader "CCF/Woodland/Forest Floor"
                             surface.occlusion *= 1 - .2h * cover.y;
                         }
                     }
-                    input.normalWS *= IS_FRONT_VFACE(face, 1, -1);
+                    if (_Cushion > 1.5)
+                    {
+                        // Both sides of a tiny shoot share the tilted-up tuft normal.
+                        // A face flip would turn the back half of each tuft black.
+                        surface.normalTS = half3(0, 0, 1);
+                        surface.albedo *= lerp(half3(.82,.83,.70), half3(1.38,1.31,.96), saturate((input.uv.y - .17) * 6));
+                    }
+                    else input.normalWS *= IS_FRONT_VFACE(face, 1, -1);
                 #else
                     // On hills and raised tufts the UV holds the floor bump plus 3.
                     float bump = input.uv.y > 1.5 ? input.uv.y - 3 : input.positionWS.y;

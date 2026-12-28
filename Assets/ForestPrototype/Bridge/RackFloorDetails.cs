@@ -13,16 +13,22 @@ internal sealed class RackFloorDetails
     float Unit() => (float)random.NextDouble();
 
     public readonly Mesh Oak, Beech, Shoots, Blades;
-    public readonly Material Leaves;
+    public readonly Material Leaves, Upright;
 
-    public RackFloorDetails()
+    public RackFloorDetails(Material scatter)
     {
+        Upright = new Material(scatter) { name = "Upright moss and blades" };
+        Upright.SetFloat("_Cushion", 2);
         var catalog = SectionFiveVisualCatalog.Load();
         if (catalog && catalog.oakLitter)
         {
             foreach (var renderer in catalog.oakLitter.GetComponentsInChildren<MeshRenderer>(true))
             foreach (var material in renderer.sharedMaterials)
-                if (material && material.name == "Broadleaf_Litter") Leaves = material;
+                if (!Leaves && material && material.name == "Broadleaf_Litter")
+                {
+                    Leaves = new Material(material) { name = "Weathered leaf litter" };
+                    Leaves.SetColor("_BaseColor", new Color(.78f, .75f, .71f));
+                }
         }
         Oak = LeavesFor(0);
         Beech = LeavesFor(.5f);
@@ -37,7 +43,8 @@ internal sealed class RackFloorDetails
             float angle = Unit() * 2 * Mathf.PI;
             var axis = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
             var across = new Vector3(-axis.z, 0, axis.x);
-            var centre = axis * (.12f * Unit()) + Vector3.up * (.001f * i);
+            // Leaf direction is independent of its position in the handful.
+            var centre = new Vector3((Unit() - .5f) * .32f, .0006f * i, (Unit() - .5f) * .19f);
             float length = (.073f + Unit() * .047f) * (u == 0 ? 1 : .83f);
             float v = Unit() < .5f ? 0 : .5f;
             for (int row = 0; row < 3; row++)
@@ -65,7 +72,7 @@ internal sealed class RackFloorDetails
             var axis = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
             var side = new Vector3(-axis.z, 0, axis.x) * (.0025f + .0045f * Unit());
             var foot = axis * (.107f * Mathf.Sqrt(Unit())) - Vector3.up * .016f;
-            var tip = foot + axis * (.026f * Unit()) + Vector3.up * (.037f + .039f * Unit());
+            var tip = foot + axis * (.026f * Unit()) + Vector3.up * (.032f + .032f * Unit());
             int a = points.Count;
             points.Add(foot - side);
             points.Add(foot + side);
@@ -85,7 +92,15 @@ internal sealed class RackFloorDetails
             triangles.Add(a + 2); triangles.Add(a + 1); triangles.Add(a + 3);
             triangles.Add(a + 2); triangles.Add(a + 3); triangles.Add(a + 4);
         }
-        return Finish(arch ? "Fine ground blades" : "Moss shoot tuft");
+        var mesh = Finish(arch ? "Fine ground blades" : "Moss shoot tuft");
+        // The soft pile catches skylight on both sides. Lean the lighting normals
+        // towards the ground normal while retaining some variation between tips.
+        var normals = mesh.normals;
+        for (int i = 0; i < normals.Length; i++)
+            normals[i] = (Vector3.up + .24f * normals[i]).normalized;
+        mesh.normals = normals;
+        mesh.RecalculateTangents();
+        return mesh;
     }
 
     void Quad(int k, int stride)
@@ -108,6 +123,8 @@ internal sealed class RackFloorDetails
 
     public void Dispose()
     {
+        CoreUtils.Destroy(Leaves);
+        CoreUtils.Destroy(Upright);
         CoreUtils.Destroy(Oak);
         CoreUtils.Destroy(Beech);
         CoreUtils.Destroy(Shoots);
