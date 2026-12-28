@@ -319,7 +319,7 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
   }
 
   function openingTitle(index) {
-    return opening ? 'Rack 1 · Mark your first group in 3D' : 'Opening ' + (index == null ? 'the woodland' : 'Rack ' + (index + 1)) + ' in 3D…';
+    return opening ? 'Rack 1 · Choose trees in 3D' : 'Opening ' + (index == null ? 'the woodland' : 'Rack ' + (index + 1)) + ' in 3D…';
   }
 
   function show(walk) {

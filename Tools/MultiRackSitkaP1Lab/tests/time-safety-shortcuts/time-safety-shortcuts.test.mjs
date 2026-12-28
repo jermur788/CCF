@@ -210,7 +210,7 @@ check('K05b + / = / NumpadAdd zoom in and - / NumpadSubtract zoom out; never wit
   }
   assert.equal(shortcutAction({ key: '_', code: 'Minus', shiftKey: true }), null, 'Shift + minus (_) is not a zoom key');
   const row = SHORTCUTS.find(([keys]) => keys === '+ / -');
-  assert.ok(row && /Zoom the 2\.5D stand view in/.test(row[1]) && /number-pad/.test(row[1]), 'the ? card lists + / -');
+  assert.ok(row && /Zoom the 2\.5D Stand Map in/.test(row[1]) && /number-pad/.test(row[1]), 'the ? card lists + / -');
 });
 
 check('K06 G cycles the rings off -> Crop -> Habitat -> off; both on counts as Crop', () => {
@@ -1582,7 +1582,7 @@ inspectionCheck('W2-K07 Tab steps the unmarked Crop candidates of the active rac
   assert.equal(callsOf('retargetCropInspection').length, 3, 'the same tree keeps its model during a report re-read');
 });
 
-check('W2-K09 Tab selects the last unmarked candidate on the active rack and stays there', () => {
+checkAsync('W2-K09 Tab selects the last unmarked candidate on the active rack and stays there', async () => {
   for (const inspecting of [false, true]) {
     freshWoodland();
     readyInspectionTrees();
@@ -1610,6 +1610,7 @@ check('W2-K09 Tab selects the last unmarked candidate on the active rack and sta
   state.candidates = null;
   assert.ok(press({ key: 'Tab' }).defaultPrevented);
   assert.equal(state.selected.r1, 'K2');
+  await Promise.resolve(); // Let Tab resume after the stubbed candidate read.
   assert.ok(announced().some((t) => /^Reading the candidates/.test(t)) && !announced().some((t) => /No other unmarked/.test(t)));
 });
 

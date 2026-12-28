@@ -376,7 +376,7 @@ function cropTreesMarkedAndReleased(snapshot, params, baseline) {
 }
 
 // view.pending contains Fell orders only. The other kinds of work have separate engine lists.
-function rackMarks(view, rack) {
+export function rackMarks(view, rack) {
   const areaId = rackIdsOf(view)?.[rack - 1];
   const area = view?.areas?.find(a => a.areaId === areaId);
   if (!areaId || !Array.isArray(area?.cropTreeIds) || !Array.isArray(area.habitatTreeIds) || !Array.isArray(view.pending)) return null;

@@ -749,7 +749,6 @@ dialog .actions { justify-content: flex-end; margin-top: 1rem; }
   .partial-list button { min-height: 28px; padding: .1rem .5rem; font-size: .76rem; }
   .crop-note { display: none; }
   .competition .small-note { margin-bottom: .3rem; }
-  #insp-pinned { display: none; }
   #add-caption { display: none; }
   .ref-card { padding: .38rem .8rem .28rem; }
   .crop-action { min-height: 28px; }

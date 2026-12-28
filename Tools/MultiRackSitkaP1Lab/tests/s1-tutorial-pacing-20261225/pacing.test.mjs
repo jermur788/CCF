@@ -117,7 +117,8 @@ test('1: the opening offers a walk and an honest map equivalent', async () => {
   page.render();
   assert.equal(page.step(), 'crop');
   const desktop = await start([], null, { desktop: true });
-  assert.match(desktop.text(), /Walk This Rack in 3D.*WASD/);
+  assert.match(desktop.text(), /Walk This Rack in 3D.*Stand Map/);
+  assert.doesNotMatch(desktop.text(), /WASD|Field Lens|tablet/i);
   assert.ok(desktop.button('tutorial-continue').hidden);
 });
 

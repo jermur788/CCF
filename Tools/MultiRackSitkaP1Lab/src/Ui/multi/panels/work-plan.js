@@ -1460,8 +1460,7 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
       order.deadwoodId + ' · ' + salvageLabel(order.choice) + (approvedS.length ? ' · approved' : ' · pending'),
       approvedS.length ? null : el('button', { type: 'button', class: 'secondary small', 'data-salvage-remove': order.deadwoodId }, 'Remove'))));
     renderPlanStages(plan, pendingCount, pendingP.length + pendingC.length + pendingPl.length + pendingS.length);
-    const planScope = allAreas().length > 2 ? 'One Work Plan covers all racks' : label('MultiOnePlan');
-    byId('plan-scope').textContent = planScope + '. ' + label('MultiLastLivingRefused') + '.';
+    byId('plan-scope').textContent = label('MultiLastLivingRefused') + '.';
     byId('readout-unavailable').hidden = readoutState() !== 'unavailable';
     renderEconomyQuote();
     byId('pending-total').textContent = pendingCount === 0 ? 'No pending orders' : pendingS.length > 0 ?

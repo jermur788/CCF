@@ -1,7 +1,7 @@
 // Tutorial runner (SPEC-multi-2d-tutorial-part1-v1 §5.1, §5.2, TUT-P1-R03, R06, R08–R14, R22).
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
-import { CHECKS, workPlanEmpty, wasThinned, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, extendBasis, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackHasFellingThisYear, rackIdsOf, rackThinningUnderWay, reductionPercent, reviewTargetOf, sameExtendBasis, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
+import { CHECKS, workPlanEmpty, wasThinned, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, extendBasis, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackHasFellingThisYear, rackIdsOf, rackMarks, rackThinningUnderWay, reductionPercent, reviewTargetOf, sameExtendBasis, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
 import { CHROME, RETIRED_LESSON, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneReplayReady, scenarioOneRestartPlan, staleScenarioOneProgress } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
@@ -26,6 +26,7 @@ const ui = {
   seenSessionId: null, // the woodland session the last render saw (a Scenario 1 Replica arriving pauses Scenario 1)
   starterLoading: false, // a quiet starter-woodland create is waiting for the page or the server
   starterTransportLost: false, // the last quiet starter-woodland create got no answer from the page server
+  welcomeSession: null,
   openingWalk: null, // Scenario 1's opening walk, waiting for its starter woodland to be the open one
   startSent: false, // the New Woodland dialog has sent the create a Scenario 1 start is waiting for
   starterWaitExpired: false, // the last quiet starter-woodland create gave up waiting for the page's start-up read
@@ -1121,6 +1122,15 @@ function renderStepCard(lesson, entry, step, snapshot) {
       'aria-labelledby': 'tutorial-step-prompt' },
       el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step)),
       ...paragraphs(step.note, { class: 'tutorial-step-note' }));
+    if (lesson.openingTargets && ui.welcomeSession === snapshot.view.sessionId &&
+        ['crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above'].includes(step.id)) {
+      card.prepend(el('p', { class: 'tutorial-step-note' }, 'Welcome to the Stand Map. Here you can see both racks and check your marks.'));
+    }
+    if (lesson.openingTargets && index < lesson.steps.findIndex(item => item.id === 'rack1-framework')) {
+      const marks = rackMarks(snapshot.view, 1);
+      if (marks) card.append(el('p', { class: 'tutorial-rank-key', role: 'status', 'data-progress-key': 'objectives' },
+        CHROME.openingObjectives(marks, lesson.openingTargets)));
+    }
     if (step.time && (snapshot.view.approved || hasDraftWork(snapshot.view))) {
       const approved = Boolean(snapshot.view.approved);
       card.append(el('p', { class: approved ? 'tutorial-approved-warning' : 'tutorial-draft-warning', role: 'alert' },
@@ -1379,6 +1389,7 @@ function afterRackWalk(result, stage) {
   const entry = lessonEntry(progress, lesson.lessonId);
   const step = currentStep(lesson, entry);
   if (!step?.visit || step.visit !== stage) return;
+  if (stage === 'pocket') ui.welcomeSession = state.view.sessionId;
   if (step.secondHalfAfterWalk) { openRack1SecondHalf(lesson.lessonId, step.id); return; }
   completeStep(lesson, entry, step, snapshotOf(state));
   ui.renderKey = null;
@@ -1416,7 +1427,7 @@ function stepCard(entry, step, view) {
     if (missing) return { ...step,
       how: 'Rack ' + missing + ' has no removals. ' + (view.approved ? 'Choose Edit plan in Work Plan. ' : '') +
         'Check the crowns there and choose a rival by hand before your first thinning.' };
-    if (available) return { ...step, note: 'To approve all eligible Crop Trees for pruning, first choose Prune All Eligible Crop Trees. That adds optional pruning orders for review.' };
+    if (available) return { ...step, note: 'Pruning removes the lower branches of a growing tree. The trunk can then grow clear wood with fewer knots, which can increase its timber value. Choose Prune All Eligible Crop Trees to add optional orders for review.' };
     if (view.approved) return { ...step, how: 'Choose Execute to carry out the approved plan or Edit plan to change it.' };
   }
   if (step.id === 'review' && !view.areas.some(area => area.cropTreeIds.length)) return { ...step,

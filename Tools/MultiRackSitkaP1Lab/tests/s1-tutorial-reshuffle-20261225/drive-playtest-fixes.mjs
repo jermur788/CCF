@@ -122,7 +122,7 @@ export async function playtestFixes({ page, check, shot, step, card, next, click
   await tab('marked');
   await click('#tutorial-half-done');
   await step('walk-mark');
-  check(!/WASD|Field Lens|Walk This Rack|Field Tablet|Extend/.test(await card()) && /3D.*second half of Rack 1/.test(await card()), 'only the second half before walking');
+  check(!/WASD|Field Lens|Walk This Rack|Field Tablet/.test(await card()) && /3D.*second half of Rack 1.*Extend tool.*Rack 2/.test(await card()), 'second half and Extend handoff before walking');
   await layout('walk-mark');
   await click('#walk-rack');
   const walk = await openWalk(0, 'replicate');
