@@ -109,12 +109,16 @@ public sealed class RackWalkPlayTests
             "page" => Enum.Parse(Runtime("RackPage"), "Inspect"),
             "step" => Enum.Parse(Runtime("RackStep"), "LookAround"),
             "guide" => opening,
+            "cue" => Make("RackCue", "R1-99", "MA-A-0099", Vector2.up * 15, Vector2.zero, Vector2.up),
             "inspection" => Make("RackInspection", "Rack 12 · Tree P12345", "beech", "ApprovedFell", true, 126.7f, 38.3f,
                 "Coarse branching and forked stem", "ClassC", "CoDominant", 12.5f, false),
             _ => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null
         }).ToArray();
         foreach (bool compact in new[] { false, true })
         {
+            // The HUD scales from a 1600 × 900 reference. Exercise both
+            // physical sizes, including the compact guide at 720p.
+            panel.scale = compact ? .8f : 1.2f;
             root.EnableInClassList("compact", compact);
             Call(hud, "Render", ctor.Invoke(values));
             yield return null;
@@ -122,6 +126,14 @@ public sealed class RackWalkPlayTests
             var left = root.Q("walk-guide").worldBound;
             var right = root.Q(className: "inspector").worldBound;
             var tools = root.Q(className: "field-bottom").worldBound;
+            var compass = root.Q(className: "walk-compass").worldBound;
+            Assert.That(compass.width, Is.GreaterThan(300));
+            Assert.That(compass.xMin, Is.GreaterThan(left.xMax));
+            Assert.That(compass.xMax, Is.LessThan(right.xMin));
+            Assert.That(compass.yMin, Is.GreaterThan(root.Q(className: "field-top").worldBound.yMax));
+            var radius = root.Q(className: "inspection-radius");
+            var label = radius.Q<Label>();
+            Assert.That(label.worldBound.xMax, Is.LessThanOrEqualTo(radius.worldBound.xMax));
             Assert.That(Mathf.Min(left.width, right.width), Is.GreaterThan(250));
             Assert.That(right.width, Is.LessThanOrEqualTo(410));
             Assert.That(right.yMin, Is.InRange(55, 66));

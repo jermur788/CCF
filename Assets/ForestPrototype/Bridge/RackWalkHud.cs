@@ -318,8 +318,8 @@ internal sealed class RackWalkHud : IRackHudView
             bool compactVisit = s.Step == RackStep.FollowUp && s.Expanded;
             Visible(expandedVisit, compactVisit);
             expandedVisit.text = $"Rack {s.Occupied + 1} · Stage 2 · Check the crowns";
-            Visible(tabletHelp, s.TabletHelp && !compactVisit);
-            Visible(tabletHints, !s.TabletHelp && s.Free && !compactVisit);
+            Visible(tabletHelp, s.TabletHelp && !compactVisit && !tablet.Book.Planning);
+            Visible(tabletHints, !s.TabletHelp && s.Free && !compactVisit && !tablet.Book.Planning);
             tabletAction.text = s.Free ? "Tab · Resume looking" : "Tab · Use tablet cursor";
             Visible(rotate, !s.Expanded);
             Prompt(size, s.Expanded ? "[B] Restore" : "[B] Full screen");
@@ -589,7 +589,7 @@ internal sealed class RackWalkHud : IRackHudView
         for (int i = 0; i < directions.Length; i++)
         {
             float delta = Mathf.DeltaAngle(cue.Heading, i * 45);
-            Visible(directions[i], Mathf.Abs(delta) < RackCue.HalfSpan - 5);
+            Visible(directions[i], Mathf.Abs(delta) < RackCue.HalfSpan - 10);
             directions[i].style.left = Length.Percent(50 + delta * 50 / RackCue.HalfSpan);
         }
         scale.MarkDirtyRepaint();
@@ -606,11 +606,11 @@ internal sealed class RackWalkHud : IRackHudView
         {
             float delta = Mathf.DeltaAngle(cue.Heading, degrees);
             if (Mathf.Abs(delta) > RackCue.HalfSpan) continue;
-            var tick = new Vector2(r.center.x + delta * r.width / (2 * RackCue.HalfSpan), 21);
-            RackInk.Stroke(p, Color.white, 1.5f, tick, tick + Vector2.down * (degrees % 45 == 0 ? 8 : 4));
+            var tick = new Vector2(r.center.x + delta * r.width / (2 * RackCue.HalfSpan), 19);
+            RackInk.Stroke(p, Color.white, 1.5f, tick, tick + Vector2.up * (degrees % 45 == 0 ? 7 : 4));
         }
-        RackInk.Stroke(p, Color.white, 2, new Vector2(r.center.x, 19), new Vector2(r.center.x, 30));
-        var at = new Vector2(Mathf.Lerp(0, r.width, cue.Fraction), 33);
+        RackInk.Stroke(p, Color.white, 2, new Vector2(r.center.x, 19), new Vector2(r.center.x, 27));
+        var at = new Vector2(Mathf.Lerp(0, r.width, cue.Fraction), 34);
         if (cue.AtEdge)
         {
             float side = Mathf.Sign(cue.Turn);
@@ -648,7 +648,7 @@ internal sealed class RackWalkHud : IRackHudView
             var stats = Box(page, "field-row", "inspection-stats");
             Stat(stats, "DBH", tree.Dbh);
             Stat(stats, "HEIGHT", tree.Height);
-            Stat(stats, "CROWN RADIUS", tree.Radius);
+            Stat(stats, "CROWN RADIUS", tree.Radius).AddToClassList("inspection-radius");
             var form = Box(page, "field-row", "inspection-form");
             if (tree.Assessed)
             {
@@ -664,7 +664,7 @@ internal sealed class RackWalkHud : IRackHudView
     }
 
     // One size box: the measure's name, then its figure large and its unit small.
-    static void Stat(VisualElement stats, string name, string measure)
+    static VisualElement Stat(VisualElement stats, string name, string measure)
     {
         var box = Box(stats, "inspection-stat");
         Text(box, name, "inspection-kicker");
@@ -672,5 +672,6 @@ internal sealed class RackWalkHud : IRackHudView
         int space = measure.LastIndexOf(' ');
         Text(value, space > 0 ? measure.Substring(0, space) : measure, "inspection-figure");
         if (space > 0) Text(value, measure.Substring(space + 1), "inspection-unit");
+        return box;
     }
 }

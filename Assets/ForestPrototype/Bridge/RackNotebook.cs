@@ -164,7 +164,7 @@ internal sealed class RackNotebook
     {
         if (pick is not { } hit) { HideDrawer(); return; }
         var tree = hit.Tree;
-        identity.text = Short(hit.Map.Rack, tree) + "   " + RackStand.Species(tree.Species);
+        identity.text = Short(hit.Map.Rack, tree) + "  ·  " + RackStand.Species(tree.Species);
         detail.text = (tree.Dbh > 0 ? FormattableString.Invariant($"{tree.Dbh:F1} cm DBH   ·   ") : "") +
             (tree.MapOnly ? "Outside this walk" : RackInspection.Status(tree.Mark));
         Show(set, !tree.MapOnly);

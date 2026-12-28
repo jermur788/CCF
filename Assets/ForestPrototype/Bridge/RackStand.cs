@@ -356,7 +356,7 @@ internal sealed class RackStand
     // were converted by Unity.) Without this, red rival rings show as tan and blue as pale blue.
     internal static Color VertexColour(Color colour, ColorSpace space) => space == ColorSpace.Linear ? colour.linear : colour;
 
-    void UpdateRings(RackLens lens, bool wildlife, Vector2 here, Vector2 heading, bool hide)
+    void UpdateRings(RackLens lens, bool wildlife, Vector2 here, Vector2 heading, bool hide, bool guideVisible)
     {
         if (surface == null) return;
         bool on = !hide && lens == RackLens.On;
@@ -398,7 +398,7 @@ internal sealed class RackStand
         selected = null;
         focus.End();
         string habitat = firstReport?.SpotlightMark == "HabitatTree" ? firstReport.Spotlight : null;
-        if (!home || hide) habitat = null;
+        if (!home || hide || !guideVisible) habitat = null;
         bool habitatOn = !hide && wildlife;
         var candidates = session.CandidatesFor(currentRack);
         var now = (focus.Crop, habitat, on, habitatOn, (object)session.Ranks, candidates, markChanges, session.IntentVersion);
@@ -1221,7 +1221,8 @@ internal sealed class RackStand
         currentStep = step;
         var lens = display.Lens(step);
         var destination = Destination(display, here, heading);
-        UpdateRings(lens, display.HabitatLens, here, heading, display.Raised);
+        UpdateRings(lens, display.HabitatLens, here, heading, display.Raised,
+            display.Hud != FootHud.Hidden && display.Waypoint.Id == null);
         ShowDestination(destination);
         if (logField)
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_RACK_VIEW {0} {1} {2}", currentRack + 1, session.Teaching, guide.Ready);

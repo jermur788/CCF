@@ -232,8 +232,8 @@ internal sealed class RackInspection
         Defect = !living ? "Standing dead" : defect ?? "Form not assessed";
         Stem = quality?.Replace("Class", "Class ") ?? "—";
         Crown = vigour?.Replace("CoDominant", "Co-dominant") ?? "—";
-        Dbh = FormattableString.Invariant($"{dbh:F1} cm");
-        Height = RackStand.FormatHeight(height) + " m";
+        Dbh = float.IsFinite(dbh) && dbh > 0 ? FormattableString.Invariant($"{dbh:F1} cm") : "—";
+        Height = float.IsFinite(height) && height > 0 ? RackStand.FormatHeight(height) + " m" : "—";
         Radius = float.IsFinite(radius) && radius > 0 ? FormattableString.Invariant($"{radius:F1} m") : "—";
     }
 
