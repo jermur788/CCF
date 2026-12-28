@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEngine;
@@ -228,7 +229,8 @@ public sealed class RackRootMossTests
         floor.Report = RackRegeneration.Read(data["regeneration"]);
         Plant(Selected);
         moss.Dirty = true;
-        floor.SendMessage("LateUpdate");
+        // SendMessage asserts on Unity callbacks outside Play Mode.
+        typeof(WoodlandFloor).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(floor, null);
         var surface = floor.GetComponent<MeshFilter>().sharedMesh;
         try
         {
