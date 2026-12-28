@@ -33,6 +33,37 @@ internal sealed class RackCandidates
 
 internal enum RackVisit { Free, First, SecondHalf, AfterThinning, FollowUp, Gap, Closing }
 
+// A read-only answer for the entire woodland. A missing or mismatched
+// answer must never be shown as zero, or as the previous draft.
+internal readonly struct RackProjection
+{
+    internal readonly bool Waiting;
+    readonly int fellCount;
+    readonly string figures;
+
+    RackProjection(bool waiting, int count, string text) =>
+        (Waiting, fellCount, figures) = (waiting, count, text);
+
+    public static RackProjection Pending => new(true, 0, null);
+
+    public string Describe(int displayedFells) => Waiting ? "Reading the Woodland Map…" :
+        figures != null && displayedFells == fellCount ? figures : "Projection unavailable";
+
+    internal static RackProjection Read(JObject reply, JObject fence)
+    {
+        foreach (var member in fence)
+            if (!JToken.DeepEquals(member.Value, reply[member.Key])) return default;
+        if (reply["fellCount"]?.Type != JTokenType.Integer || (int)reply["fellCount"] < 0) return default;
+        static double Figure(JToken value) => value?.Type is JTokenType.Integer or JTokenType.Float
+            ? (double)value : double.NaN;
+        double before = Figure(reply["before"]?["basalAreaM2PerHa"]);
+        double after = Figure(reply["after"]?["basalAreaM2PerHa"]);
+        if (!double.IsFinite(before) || !double.IsFinite(after) || before < 0 || after < 0) return default;
+        return new RackProjection(false, (int)reply["fellCount"],
+            FormattableString.Invariant($"{before:F1}  →  {after:F1} m²/ha"));
+    }
+}
+
 // One session per opt-in walk. Never carry a fence or a proposal to a new lease.
 internal sealed class RackSession : IDisposable
 {
@@ -399,8 +430,44 @@ internal sealed class RackSession : IDisposable
     {
         // The stand itself changed, so a list ranked before that proves nothing now.
         if (fence != null && !JToken.DeepEquals(next["source"], fence["source"])) knownRivals.Clear();
-        if (!JToken.DeepEquals(fence, next)) nearby.Clear();
+        if (!JToken.DeepEquals(fence, next))
+        {
+            nearby.Clear();
+            projection = default;
+            projectionRequest++;
+        }
         fence = next;
+    }
+
+    RackProjection projection;
+    int projectionRequest;
+    bool planRequested;
+    public RackProjection Projection => Sending ? RackProjection.Pending : projection;
+
+    // First read on opening Work Plan, then once after a batch of marks.
+    // The edit queue and the lease never wait for this optional read.
+    public void ReadPlan()
+    {
+        planRequested = true;
+        if (!Ready || Closing || Sending || projection.Waiting) return;
+        projection = RackProjection.Pending;
+        _ = ProjectPlan(fence, ++projectionRequest);
+    }
+
+    async Task ProjectPlan(JObject asked, int request)
+    {
+        RackProjection answer = default;
+        try
+        {
+            var reply = await Request("../multi/plan/projection", new JObject { ["fence"] = asked },
+                quiet: true, timeoutMs: 3000);
+            answer = RackProjection.Read(reply, asked);
+        }
+        catch (Exception)
+        {
+            // Older hosts, cancellation and unreadable replies affect this card only.
+        }
+        if (!Closing && request == projectionRequest) projection = answer;
     }
 
     static string Refusal(string code) => code switch {
@@ -778,6 +845,7 @@ internal sealed class RackSession : IDisposable
         }
         finally { currentId = null; }
         StartReading();
+        if (planRequested) ReadPlan();
     }
 
     async Task SendGesture(string id, string intent)

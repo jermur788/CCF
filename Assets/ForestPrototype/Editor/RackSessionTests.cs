@@ -53,6 +53,8 @@ public sealed class RackSessionTests
     internal sealed class Bridge : HttpMessageHandler
     {
         public readonly List<string> Calls = new();
+        public readonly List<(Uri Address, JObject Body)> Plans = new();
+        public bool WrongPlan, FailPlan;
         public readonly List<JObject> Proposals = new();
         public readonly JObject Data = Snapshot();
         // Rack snapshots after the first one, when set (a later read of the same walk).
@@ -143,6 +145,18 @@ public sealed class RackSessionTests
             Calls.Add(request.Method.Method + " " + route);
             int nth = counts[route] = Count(route) + 1;
             var body = request.Content == null ? null : JObject.Parse(await request.Content.ReadAsStringAsync());
+            if (route == "projection" && request.Method == HttpMethod.Post)
+            {
+                Plans.Add((request.RequestUri, body));
+                if (FailPlan) return new HttpResponseMessage(HttpStatusCode.NotFound);
+                var result = (JObject)Data["fence"].DeepClone();
+                if (WrongPlan) result["planStateRevision"] = -1;
+                result["before"] = new JObject { ["basalAreaM2PerHa"] = 48.21 };
+                result["after"] = new JObject { ["basalAreaM2PerHa"] = 48.21 - nth };
+                result["fellCount"] = 0;
+                if (Held.TryGetValue(route + nth, out var pause)) await pause.Task;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(result.ToString()) };
+            }
             if (Live && (route is "proposals" or "rack-snapshot"))
             {
                 Rank();
@@ -961,6 +975,53 @@ public sealed class RackSessionTests
         new string[0], session.KnownRivals, 20);
 
     static Task Look(RackSession session) => Task.CompletedTask;
+
+    [Test]
+    public void WorkPlanWaitsForConfirmedMarksAndDiscardsAnOvertakenAnswer()
+    {
+        var host = new Bridge { Live = true };
+        var first = host.Hold("projection", 1);
+        var accepted = host.Hold("proposals", 1);
+        Run(host, async session =>
+        {
+            session.ReadPlan();
+            Assert.That(session.Projection.Describe(0), Does.StartWith("Reading"));
+            var request = host.Plans.Single();
+            Assert.That(request.Address.AbsoluteUri, Is.EqualTo("http://127.0.0.1:1/s/" + new string('b', 64) + "/api/multi/plan/projection"));
+            Assert.That(JToken.DeepEquals(request.Body, new JObject { ["fence"] = host.Data["fence"] }), Is.True);
+            Assert.That(session.Propose("A", "CropTree"), Is.True);
+            session.ReadPlan();
+            Assert.That(host.Plans.Count, Is.EqualTo(1));
+            accepted.SetResult(true);
+            await WaitFor(() => host.Plans.Count == 2 && !session.Projection.Waiting);
+            Assert.That((int)host.Plans[1].Body["fence"]["planStateRevision"], Is.EqualTo(2));
+            Assert.That(session.Projection.Describe(0), Is.EqualTo("48.2  →  46.2 m²/ha"));
+            Assert.That(session.Projection.Describe(1), Does.Contain("unavailable"));
+            first.SetResult(true);
+            await Task.Delay(50);
+            Assert.That(session.Projection.Describe(0), Is.EqualTo("48.2  →  46.2 m²/ha"));
+        });
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void WorkPlanFailureOrStaleFenceOnlyAffectsTheProjection(bool missingRoute)
+    {
+        var host = new Bridge { Live = true };
+        Run(host, async session =>
+        {
+            session.ReadPlan();
+            await WaitFor(() => !session.Projection.Waiting);
+            Assert.That(session.Projection.Describe(0), Does.Contain("47.2"));
+            host.WrongPlan = !missingRoute;
+            host.FailPlan = missingRoute;
+            await Spray(session, "A", "CropTree");
+            await WaitFor(() => !session.Projection.Waiting);
+            Assert.That(session.Projection.Describe(0), Does.Contain("unavailable"));
+            Assert.That(session.CanMark, Is.True);
+            Assert.That(session.Problem, Is.Null);
+        });
+    }
 
     static async Task Spray(RackSession session, string id, string mark)
     {
