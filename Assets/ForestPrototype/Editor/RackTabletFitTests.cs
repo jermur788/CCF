@@ -59,6 +59,52 @@ public sealed class RackTabletFitTests
     static RackMapSummary Map(int rack, params RackCrown[] trees) => new(rack, new Rect(0, 0, 20, 40), trees);
     Vector2 Button(string text) => page.Query<Label>().ToList().Single(l => l.text == text && !l.ClassListContains("book-title")).worldBound.center;
 
+    static void CheckLabels(VisualElement container, params string[] expected)
+    {
+        var labels = container.Query<Label>().ToList();
+        Assert.That(labels.Select(l => l.text), Is.EquivalentTo(expected));
+        foreach (var label in labels)
+        {
+            // A label can fit inside the drawer while its text runs underneath the next button.
+            var size = label.MeasureTextSize(label.text, 0, VisualElement.MeasureMode.Undefined,
+                0, VisualElement.MeasureMode.Undefined);
+            Assert.That(label.contentRect.width, Is.GreaterThanOrEqualTo(size.x - 1), label.text);
+            Assert.That(label.contentRect.height, Is.GreaterThanOrEqualTo(size.y - 1), label.text);
+            var bounds = label.worldBound;
+            Assert.That(container.worldBound.Contains(bounds.min), Is.True, label.text);
+            Assert.That(bounds.xMax, Is.LessThanOrEqualTo(container.worldBound.xMax), label.text);
+            Assert.That(bounds.yMax, Is.LessThanOrEqualTo(container.worldBound.yMax), label.text);
+            foreach (var other in labels.Where(l => l != label))
+                Assert.That(bounds.Overlaps(other.worldBound), Is.False, label.text + " / " + other.text);
+        }
+    }
+
+    // Clear pin lives in the HUD strip, shared by all four grips, outside the tablet texture.
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ClearPinFitsTheHeldAndFullScreenToolbars(bool full)
+    {
+        Open(800, 500);
+        var root = page.parent;
+        root.style.width = 1600;
+        root.style.height = 900;
+        new RackWalkHud(root);
+        var bar = root.Q(className: "tablet-bar");
+        bar.style.display = DisplayStyle.Flex;
+        bar.EnableInClassList("tablet-full", full);
+        // After Enter the cursor hints replace the first-use help.
+        bar.Q(className: "tablet-help").style.display = DisplayStyle.None;
+        bar.Q(className: "tablet-dismiss").style.display = DisplayStyle.None;
+        bar.Children().OfType<Label>().Last().text = "Tab · Resume looking";
+        LayOut(root);
+        var clear = bar.Q(className: "clear-pin");
+        CheckLabels(clear, "Del", "Clear pin");
+        Assert.That(clear.worldBound.xMax, Is.LessThanOrEqualTo(root.worldBound.xMax));
+        foreach (var other in bar.Children().Where(child => child != clear))
+            Assert.That(clear.worldBound.Overlaps(other.worldBound), Is.False);
+    }
+
+    // Straight, towards and away share one landscape texture. Only its angle changes.
     [TestCase(800, 500)]
     [TestCase(500, 800)]
     [TestCase(1080, 559)]
@@ -67,8 +113,8 @@ public sealed class RackTabletFitTests
         var book = Open(width, height);
         var pointer = new MapPointer();
         var pin = new RackWaypoint();
-        var tree = Tree("MA-A-0145", "ApprovedFell");
-        var map = Map(0, tree);
+        var tree = Tree("PL-99999", "ApprovedFell");
+        var map = Map(11, tree);
         var drawer = page.Q(className: "tree-drawer");
         pointer.Point(tree.Id, Vector2.zero);
         book.Drawer(null, pin, 1);
@@ -86,12 +132,16 @@ public sealed class RackTabletFitTests
         LayOut(page);
         Assert.That(pin.Id, Is.Null);
         Assert.That(drawer.worldBound.yMin, Is.EqualTo(book.Plot.worldBound.yMax).Within(1));
-        Assert.That(drawer.worldBound.Contains(Button("Set Waypoint")), Is.True);
-        Assert.That(drawer.worldBound.Contains(Button("×")), Is.True);
+        void CheckDrawer(string waypoint) => CheckLabels(drawer, "R12-P99999  ·  European beech",
+            "125.6 cm DBH   ·   Approved to fell", waypoint, "×");
+        CheckDrawer("Set Waypoint");
         var south = RackTabletView.Fit(map.Bounds).Project(tree.Point, book.Plot.worldBound, map.Bounds);
         Assert.That(book.Plot.worldBound.Contains(south), Is.True);
         book.Press(Button("Set Waypoint"), pointer, (map, tree), pin);
         Assert.That(pin.Id, Is.EqualTo(tree.Id));
+        book.Drawer((map, tree), pin, 1);
+        LayOut(page);
+        CheckDrawer("Waypoint set");
         book.Press(Button("×"), pointer, (map, tree), pin);
         Assert.That(pointer.Picked, Is.Null);
         Assert.That(pin.Id, Is.EqualTo(tree.Id));

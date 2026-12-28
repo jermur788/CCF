@@ -1,6 +1,16 @@
 # Rack walk · Field Tablet, waypoint and Inspector
 
-Local branch `feat/unity-3d-tablet-waypoint-inspector-20261228` on `9684229f3`. Linux player L116 uses `de148a64b4df2b59cba851a005630986f190688c`. Awaiting independent review and integration.
+Local branch `feat/unity-3d-tablet-waypoint-inspector-20261228` on `9684229f3`. Linux player L117 uses `d35c669868b38422e66358e572b23aff30563044`. Awaiting review of the repair and integration.
+
+## Upright tablet repair · L117
+
+Press T, G three times, then Tab. Pick a tree at the southern edge. In the [upright grip](upright.jpg) the two lines of facts now take the full width above Set Waypoint and ×. The old layout let the text shrink under the buttons. The card stays the same height, leaving the selected tree in view.
+
+The new fit check measured 248 units for “R12-P99999 · European beech” with only 142 available before the fix. Only the upright case failed in `logs/repair-red.xml`. The tests now check text size, clipping and overlap before and after pinning, including “125.6 cm DBH · Approved to fell”. Two more cases check Clear pin in the bottom bar.
+
+L117 passed 905 EditMode, four PlayMode and 27 Vulkan tablet and collar cases, with no skips (`logs/repair-edit.xml`, `repair-play.xml`, `repair-gfx.xml`). All three assemblies compiled with zero errors and the same 272 warning lines. No shader warnings or errors. The required art files matched despite the existing whole-pack warning.
+
+At 1280 × 720 and 1920 × 1080 I sprayed Crop 68, selected southern beech R1-6, cycled all four grips with G and used B for full screen. I checked the card with and without a pin, clicked Clear pin and ×, then returned to the Woodland Map. Both walks kept Crop 68, Habitat 86 and Fell 73 and 6 with zero player exceptions. All 30 captures are in `play/runs/repair720/` and `play/runs/repair1080/`. The timings below are from L116 and were not repeated for this layout repair.
 
 ## Try it in a marking walk
 
@@ -17,7 +27,7 @@ Local branch `feat/unity-3d-tablet-waypoint-inspector-20261228` on `9684229f3`. 
 
 A Vulkan probe traced the black seam to screen-space ambient occlusion (SSAO). Sampling a clear area of its buffer removed it. A vertical normal alone did not. The shaders restore a limited share of diffuse sky light where SSAO over-darkens the moss contact. Direct shadows and the earlier floor tint stay. Stronger normals, smoother highlights and a second scale of Moss002 add texture without changing forestry rules.
 
-## Checks
+## Earlier checks · L116
 
 Unity 6000.6.0f1. Base passed 926 EditMode and four PlayMode. L116 passed 903 and four, no skips. Comparing names, 42 old cases left and 19 entered, including renames and replacements for retired controls. The Vulkan run passed 25 collar and tablet cases. All three C# assemblies compiled with the same 272 warning lines. No shader warnings or errors. Both builds reported a whole-pack checksum difference with all required art files matching.
 
@@ -42,4 +52,4 @@ Alternated base and L116 twice per resolution, pooling 12 s per fixed view and 9
 
 Both builds run slowly here. The default landscape glass costs more than the old portrait grip. At equal glass size the 1080p tablet median rose 1.4 ms. Q peaks were also higher. One 720p L116 opening reached 169.7 ms, followed by 9.4 ms, against a 90.6 ms base maximum. This spike did not recur in 16 further openings. The earlier 70 ms figure came from other hardware. These samples cannot establish unchanged hitch cost.
 
-Evidence under `~/ccf-scratch/tablet-waypoint-20261228/` includes the base player, inputs and PNGs in `play/runs/`, and XML, compilation and timing logs in `logs/`. The disposable host used `434bb4819`. The final export is in `~/ccf-builds/TabletWaypoint-20261228/`.
+Evidence under `~/ccf-scratch/tablet-waypoint-20261228/` includes the base player, inputs and PNGs in `play/runs/`, and XML, compilation and timing logs in `logs/`. The disposable host used `434bb4819`. The verified player is `~/ccf-builds/TabletWaypoint-20261228/CCF-S1-20261228-L117-d35c669-Linux-x64/CCF.x86_64`.
