@@ -1321,7 +1321,18 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     return key ? { ...key, zM: screenXKeyM(treeIn(key.areaId, key.treeId)) } : null;
   }
 
+  let pendingCropSave = null;
   async function stepTabCycle(cycle, direction) {
+    // Each press waits on the same save and candidate read, in arrival order. Rebuild the list and read
+    // the selection at landing time so consecutive presses step from one another, even after a refusal.
+    if (pendingCropSave || cycle.reading) {
+      const areaId = state.areaId;
+      const sessionId = state.view?.sessionId;
+      if (pendingCropSave) await pendingCropSave;
+      if (candidatesShown()) await ensureCandidates();
+      if (state.lock || state.areaId !== areaId || state.view?.sessionId !== sessionId) return;
+      cycle = tabCycleList();
+    }
     if (state.busy || state.batch || state.queueRunning) return;
     const noun = cycle.kind === 'crop' ? 'Crop candidate' : cycle.kind === 'habitat' ? 'Habitat candidate' : 'Crop Tree';
     if (cycle.reading) {
@@ -1452,11 +1463,9 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       focus: candidateTabFocus(),
     });
   }
-  // The Tab press itself: always taken from the browser (focus never walks into the card), and a step happens only when the
-  // page is free and the list has a tree in it; otherwise the player hears why nothing moved.
+  // Take the key immediately so focus never walks into the card while a mark is being saved.
   function onCandidateTab(event) {
     event.preventDefault();
-    if (state.busy || state.batch || state.queueRunning) return;
     const cycle = tabCycleList();
     stepTabCycle(cycle, event.shiftKey ? -1 : 1).catch(() => {
       announce('That tree could not be shown. Choose Re-read and try again.');
@@ -1466,13 +1475,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   // Wave 4: a Tab the map workspace owns (candidate-cycling.js mapWorkspaceOwnsTab). The browser never moves focus; the active
   // list (candidates while a switch is on, otherwise the rack's Crop Trees) steps, and the map takes focus back.
   function onWorkspaceTab(event) {
-    event.preventDefault();
     focusMapViewport();
-    if (state.busy || state.batch || state.queueRunning) return;
-    const cycle = tabCycleList();
-    stepTabCycle(cycle, event.shiftKey ? -1 : 1).catch(() => {
-      announce('That tree could not be shown. Choose Re-read and try again.');
-    });
+    onCandidateTab(event);
   }
 
   // ---- F6 / Shift+F6: move keyboard focus between the map, the tutorial card and the inspector (Wave 4 review cleanup) -----
@@ -3559,7 +3563,12 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     // over the command result. The command starts its own reads once it has the result.
     state.laneRequest += 1;
     const previousRead = ++state.competitionRequest;
-    await onCrop();
+    pendingCropSave = onCrop();
+    try {
+      await pendingCropSave;
+    } finally {
+      pendingCropSave = null;
+    }
     if (!state.lock && state.competitionRequest === previousRead && state.competitionTarget && !currentReport()) {
       refreshCompetition();
     }

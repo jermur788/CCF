@@ -508,7 +508,11 @@ checkAsync('j6 Q and E select the previous and next rack', async () => {
 
 const moduleFrom = (source) => 'data:text/javascript,' + encodeURIComponent(source);
 
-checkAsync('j7 Tab and Shift+Tab wrap inside the active rack until Q or E changes it', async () => {
+checkAsync('j7 Tab and Shift+Tab wrap inside the active rack until Q or E changes it', () => exerciseAdapter(false));
+checkAsync('j8 immediate Tab and Shift+Tab survive a Crop save, candidate refresh and failed save', () => exerciseAdapter(true));
+
+async function exerciseAdapter(testSave) {
+  const mainUrl = new URL('../../src/Ui/multi/main.js?save=' + testSave, import.meta.url);
   const { rootKey, state, shortcutAction } = await import(new URL('./store.js', mainUrl));
   const { MAP_RENDERER_METHODS } = await import(new URL('./map/contract.js', mainUrl));
   const a = e('r1', 'A');
@@ -525,7 +529,7 @@ checkAsync('j7 Tab and Shift+Tab wrap inside the active rack until Q or E change
   const camera = [];
   const announcements = [];
   // Keep the real selection and shortcut handlers, replacing only UI and API boundaries.
-  const bridgeUrl = moduleFrom('export const bindings = {};');
+  const bridgeUrl = moduleFrom('export const bindings = {};') + '#' + testSave;
   const { bindings } = await import(bridgeUrl);
   Object.assign(bindings, {
     announce(message) { announcements.push(message); },
@@ -537,6 +541,7 @@ checkAsync('j7 Tab and Shift+Tab wrap inside the active rack until Q or E change
       return { kind: 'ok' };
     },
     refreshCompetition() {},
+    onCrop() { return bindings.saveCrop(); },
     createView25dRenderer: () => ({
       ...Object.fromEntries(MAP_RENDERER_METHODS.map((method) => [method, () => {}])),
       setSelection({ areaId, id }) { selections.push(e(areaId, id)); },
@@ -545,6 +550,7 @@ checkAsync('j7 Tab and Shift+Tab wrap inside the active rack until Q or E change
   });
   const stubs = new Map([
     ['./api.js', ['announce', 'refreshMultiStandFrame']],
+    ['./commands.js', ['onCrop']],
     ['./map/view25d/adapter.js', ['createView25dRenderer']],
     ['./panels/fell-draft.js', ['refreshCompetition']],
   ].map(([specifier, names]) => [specifier, moduleFrom(
@@ -563,7 +569,7 @@ checkAsync('j7 Tab and Shift+Tab wrap inside the active rack until Q or E change
       // Expose the private entry points and stop before the page bootstrap. Their bodies are untouched.
       const bootstrap = /^[ \t]*\/\/\s*S0c\s+P4\s+hook\s+assignments\b/m.exec(source);
       assert.ok(bootstrap, 'main.js bootstrap marker missing');
-      return { format: 'module', source: source.slice(0, bootstrap.index) + '\nexport { stepTabCycle, tabCycleList, SHORTCUT_HANDLERS };' };
+      return { format: 'module', source: source.slice(0, bootstrap.index) + '\nexport { stepTabCycle, tabCycleList, onCropRequest, onCandidateTab, SHORTCUT_HANDLERS };' };
     },
   });
 
@@ -591,49 +597,99 @@ checkAsync('j7 Tab and Shift+Tab wrap inside the active rack until Q or E change
       scenes: { r2: [{ treeId: 'B' }, { treeId: 'D' }] },
     });
     state.candidates = { key: rootKey(), crop: [a, b, c, d], habitat: [a, b, c, d] };
-    for (const kind of ['crop', 'habitat']) {
-      state.candidateFilter = { crop: kind === 'crop', habitat: kind === 'habitat' };
-      const cycle = adapter.tabCycleList();
-      assert.equal(cycle.kind, kind);
-      assert.deepEqual(cycle.entries.map(({ treeId }) => treeId), ['B', 'D']);
-      await adapter.stepTabCycle(cycle, 1);
-      assert.equal(state.selected.r2, 'B');
-      await adapter.stepTabCycle(cycle, -1);
-      assert.equal(state.selected.r2, 'D');
-      assert.equal(state.areaId, 'r2');
-    }
-    assert.deepEqual(selections, [b, d, b, d]);
-    assert.deepEqual(camera.map(({ kind, areaId }) => [kind, areaId]), Array(4).fill(['focus', 'r2']));
-    // The map adapter uses the visible Habitat list even when the legacy helper would return noOp.
-    for (const kind of ['crop', 'habitat']) {
-      state.candidateFilter = { crop: kind === 'crop', habitat: kind === 'habitat' };
-      state.candidates[kind] = [a, b, c];
-      state.selected.r2 = 'D';
-      for (const direction of [1, -1, 1]) {
+    if (!testSave) {
+      for (const kind of ['crop', 'habitat']) {
+        state.candidateFilter = { crop: kind === 'crop', habitat: kind === 'habitat' };
         const cycle = adapter.tabCycleList();
-        assert.equal(cycle.noOp, false);
-        assert.deepEqual(cycle.entries.map(t => t.treeId), ['B']);
-        await adapter.stepTabCycle(cycle, direction);
+        assert.equal(cycle.kind, kind);
+        assert.deepEqual(cycle.entries.map(({ treeId }) => treeId), ['B', 'D']);
+        await adapter.stepTabCycle(cycle, 1);
         assert.equal(state.selected.r2, 'B');
+        await adapter.stepTabCycle(cycle, -1);
+        assert.equal(state.selected.r2, 'D');
+        assert.equal(state.areaId, 'r2');
       }
+      assert.deepEqual(selections, [b, d, b, d]);
+      assert.deepEqual(camera.map(({ kind, areaId }) => [kind, areaId]), Array(4).fill(['focus', 'r2']));
+      // The map adapter uses the visible Habitat list even when the legacy helper would return noOp.
+      for (const kind of ['crop', 'habitat']) {
+        state.candidateFilter = { crop: kind === 'crop', habitat: kind === 'habitat' };
+        state.candidates[kind] = [a, b, c];
+        state.selected.r2 = 'D';
+        for (const direction of [1, -1, 1]) {
+          const cycle = adapter.tabCycleList();
+          assert.equal(cycle.noOp, false);
+          assert.deepEqual(cycle.entries.map(t => t.treeId), ['B']);
+          await adapter.stepTabCycle(cycle, direction);
+          assert.equal(state.selected.r2, 'B');
+        }
+      }
+      assert.deepEqual(selections.slice(4), Array(6).fill(b));
+      assert.deepEqual(camera.slice(4).map(({ kind, areaId }) => [kind, areaId]), Array(6).fill(['focus', 'r2']));
+      assert.deepEqual(loads, []);
+      for (const [key, expected] of [['q', 'r1'], ['e', 'r2']]) {
+        state.selected = {};
+        const shortcut = shortcutAction({ key });
+        adapter.SHORTCUT_HANDLERS[shortcut.action](shortcut, { preventDefault() {} });
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(state.areaId, expected);
+      }
+      assert.deepEqual(loads, ['r1', 'r2']);
+      return;
     }
-    assert.deepEqual(selections.slice(4), Array(6).fill(b));
-    assert.deepEqual(camera.slice(4).map(({ kind, areaId }) => [kind, areaId]), Array(6).fill(['focus', 'r2']));
-    assert.deepEqual(loads, []);
-    for (const [key, expected] of [['q', 'r1'], ['e', 'r2']]) {
-      state.selected = {};
-      const shortcut = shortcutAction({ key });
-      adapter.SHORTCUT_HANDLERS[shortcut.action](shortcut, { preventDefault() {} });
-      await new Promise((resolve) => setImmediate(resolve));
-      assert.equal(state.areaId, expected);
-    }
-    assert.deepEqual(loads, ['r1', 'r2']);
+
+    // Exercise the real Crop and Tab adapters with independently delayed command and candidate replies.
+    const rack = areas[1];
+    rack.trees.push({ treeId: 'E', isLiving: true, zm: 3 }, { treeId: 'F', isLiving: true, zm: 4 });
+    rack.cropTreeIds = [];
+    state.selected.r2 = 'D';
+    state.candidateFilter = { crop: true, habitat: false };
+    const candidates = { key: rootKey(), crop: [a, b, c, d, e('r2', 'E'), e('r2', 'F')], habitat: [] };
+    state.candidates = candidates;
+    const save = Promise.withResolvers();
+    const refresh = Promise.withResolvers();
+    bindings.saveCrop = async () => {
+      state.busy = true;
+      await save.promise;
+      rack.cropTreeIds = ['D'];
+      state.candidates = { pending: rootKey(), read: refresh.promise };
+      state.busy = false;
+    };
+    const press = (shiftKey = false) => adapter.onCandidateTab({ shiftKey, preventDefault() {} });
+    const before = selections.length;
+    const marking = adapter.onCropRequest();
+    assert.equal(state.busy, true);
+    press();
+    press();
+    press(true);
+    save.resolve();
+    await marking;
+    press(true);
+    assert.equal(selections.length, before);
+    state.candidates = candidates;
+    refresh.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(selections.slice(before).map(entry => entry.treeId), ['E', 'F', 'E', 'B']);
+
+    // The command layer resolves a refusal without changing the list. A thrown error must also release the wait.
+    bindings.saveCrop = () => Promise.resolve();
+    const refused = adapter.onCropRequest();
+    press(true);
+    await refused;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(state.selected.r2, 'F');
+    bindings.saveCrop = () => Promise.reject(new Error('save failed'));
+    const failed = adapter.onCropRequest();
+    press();
+    await assert.rejects(failed, /save failed/);
+    press();
+    assert.equal(state.selected.r2, 'B');
   } finally {
     Object.assign(state, savedState);
     if (savedDocument === undefined) delete globalThis.document;
     else globalThis.document = savedDocument;
   }
-});
+}
 
 // ---- (f) the first-candidate pick when a filter is turned on ------------------------------------------------------------
 const PICK_LIST = [{ areaId: 'r1', treeId: 'C-2' }, { areaId: 'r2', treeId: 'C-1' }];
