@@ -351,7 +351,7 @@ export const TOPICS = Object.freeze([
         { h: 'Reading it around a thinning' },
         'The average can jump or dip on the day of a thinning simply because of which trees were removed: taking out small trees raises it, taking out large ones lowers it. The growth response shows over the following years.',
         'After Thinning 1 the status bar also shows the change since that thinning, for example “+1.8 cm since Thinning 1”.',
-        { h: 'What to watch over a 5-year review' },
+        { h: 'What to watch over a four-year review' },
         { list: [
           'Read it together with Basal Area.',
           'Look at your Crop Trees too: a stand average can hide strong growth on your best trees.',
@@ -391,7 +391,7 @@ export const TOPICS = Object.freeze([
           'Too much at once: the remaining trees lose shelter and are more exposed to wind, and the sudden light favours bramble and bracken.',
           'Little and often is the steadier route.',
         ] },
-        { h: 'What to watch over a 5-year review' },
+        { h: 'What to watch over a four-year review' },
         'Has basal area climbed back towards its level before the thinning? Then the crowns are closing again and another light thinning may be due.',
       ],
       technical: [
@@ -452,7 +452,7 @@ export const TOPICS = Object.freeze([
         { list: [
           'Choose Crop Trees and a Habitat Tree before cutting anything.',
           'Thin a little around each Crop Tree rather than opening the whole stand.',
-          'Come back on a regular review (the tutorial uses a 5-year cycle) and judge the response before the next cut.',
+          'Come back on a regular review (the tutorial uses a four-year cycle) and judge the response before the next cut.',
           'Bring on a new generation by planting, or by natural seedlings where there is enough light.',
         ] },
         { h: 'Trade-offs' },
@@ -527,7 +527,7 @@ export const TOPICS = Object.freeze([
         { h: 'Choosing them' },
         { list: [
           'Strong, straight, healthy, dominant trees with full crowns; stem-form Class A is ideal.',
-          'A well-spaced framework roughly 5 to 7 m apart, so no wide patch of the stand is left without one.',
+          'At first thinning, choose Crop Trees roughly 5 to 7 m apart across the stand. As their crowns grow, they need more room. The course guideline for mature Crop Trees is 10–12 m apart.',
           'Spread across both racks.',
         ] },
         { h: 'In the game' },
