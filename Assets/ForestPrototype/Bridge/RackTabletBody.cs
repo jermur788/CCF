@@ -125,6 +125,19 @@ internal sealed class RackTabletBody
         Resize(true, pixels);
     }
 
+    // The upright glass stays parallel to the camera even while the hand rises.
+    // Give the waypoint shader the same rectangle the pointer uses, in viewport units.
+    internal static Vector4 GlassBounds(Camera eye)
+    {
+        var held = eye.transform.Find(AnchorName);
+        if (!held || !held.gameObject.activeInHierarchy) return default;
+        Vector3 Corner(float side) => eye.WorldToViewportPoint(held.TransformPoint(
+            new Vector3(side * Glass.x, -side * Glass.y, -GlassDepth)));
+        var low = Corner(-.5f);
+        var high = Corner(.5f);
+        return new Vector4(low.x, low.y, high.x, high.y);
+    }
+
     // Where a point on the glass lies on the page. Both run from 0 to 1, the glass
     // from its lower left corner and the page from its upper left. The upright case
     // is turned a quarter anticlockwise, and HeldScreen.shader turns the page back.

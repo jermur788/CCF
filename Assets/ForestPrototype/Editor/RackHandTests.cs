@@ -148,6 +148,7 @@ public sealed class RackHandTests
         Assert.That(Vector3.Dot(hand.up, eye.transform.up), Is.GreaterThan(.9999f));
         tablet.Hide();
         Assert.That(hand.gameObject.activeInHierarchy, Is.False);
+        Assert.That(RackTabletBody.GlassBounds(eye), Is.EqualTo(Vector4.zero));
     }
 
     [TestCase(1280, 720)]
@@ -182,6 +183,8 @@ public sealed class RackHandTests
         {
             tablet.Present(guide);
             var glass = anchor.Find("Field tablet/TabletScreen");
+            var bounds = RackTabletBody.GlassBounds(eye);
+            Assert.That(bounds.z, Is.LessThan(.45f));
             Assert.That(glass.localScale, Is.EqualTo(RackTabletBody.GlassScale));
             Assert.That(.0062f - glass.localPosition.z, Is.EqualTo(RackTabletBody.GlassDepth).Within(.00001f));
             Assert.That(RackTabletBody.GlassDepth, Is.GreaterThan(.009f), "screen clears the solid case");
@@ -190,6 +193,9 @@ public sealed class RackHandTests
             {
                 var point = new Vector3((x - .5f) * RackTabletBody.Glass.x, (y - .5f) * RackTabletBody.Glass.y, -RackTabletBody.GlassDepth);
                 var pointer = eye.WorldToScreenPoint(anchor.TransformPoint(point));
+                var viewport = eye.ScreenToViewportPoint(pointer);
+                Assert.That(viewport.x, Is.InRange(bounds.x, bounds.z));
+                Assert.That(viewport.y, Is.InRange(bounds.y, bounds.w));
                 var expected = new Vector2((1 - y) * 500, (1 - x) * 800);
                 Assert.That(Vector2.Distance(tablet.Hit(pointer), expected), Is.LessThan(.1f));
             }

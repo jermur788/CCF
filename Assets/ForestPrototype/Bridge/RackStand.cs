@@ -1099,7 +1099,7 @@ internal sealed class RackStand
 
     // A hollow gold sleeve. Its own material can see through intervening bark without
     // changing the depth test or the fade on any of the ground rings.
-    void ShowDestination(RackCue cue)
+    void ShowDestination(RackCue cue, bool held)
     {
         if (!cue.Shown)
         {
@@ -1131,6 +1131,7 @@ internal sealed class RackStand
         float height = tree == null ? .85f : Mathf.Lerp(2.45f, .46f, approach);
         marker.position = new Vector3(point.x, surface.SurfaceHeight(point.x, point.y) + 1.24f * approach, point.y);
         marker.localScale = new Vector3(radius, height, radius);
+        waypointRenderer.sharedMaterial.SetVector("_GlassBounds", held ? RackTabletBody.GlassBounds(view) : Vector4.zero);
         waypointRenderer.enabled = true;
     }
 
@@ -1221,7 +1222,6 @@ internal sealed class RackStand
         var destination = Destination(display, here, heading);
         UpdateRings(lens, display.HabitatLens, here, heading,
             display.Hud != FootHud.Hidden && display.Waypoint.Id == null);
-        ShowDestination(destination);
         if (logField)
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_RACK_VIEW {0} {1} {2}", currentRack + 1, session.Teaching, guide.Ready);
         if (logField)
@@ -1268,5 +1268,7 @@ internal sealed class RackStand
             destination,
             inspectNote,
             Previewing, tree?.id, session.Projection, inspection?.id, focus.Crop));
+        // The HUD has now placed the tablet for this frame.
+        ShowDestination(destination, display.Raised && !display.Expanded);
     }
 }
