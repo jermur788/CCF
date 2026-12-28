@@ -44,8 +44,10 @@ public sealed class RackFloorLayerTests
     public void FreshCutsHaveNoExtraCarpet()
     {
         var layer = new RackFloorLayer(Area, new(), new() {
-            new Cut(Vector3.left * 2, 25, 0), new Cut(Vector3.right * 2, 25, RackStumps.FreshForYears) });
+            new Cut(Vector3.left * 2, 25, 0), new Cut(Vector3.zero, 25, RackStumps.FreshForYears),
+            new Cut(Vector3.right * 2, 25, RackStumps.FreshForYears + 1) });
         Assert.AreEqual(0, layer.At(-2, 0).b);
+        Assert.AreEqual(0, layer.At(0, 0).b);
         Assert.AreEqual(255, layer.At(2, 0).b);
     }
 

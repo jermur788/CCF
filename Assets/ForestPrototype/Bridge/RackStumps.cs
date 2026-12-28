@@ -7,6 +7,10 @@ using Object = UnityEngine.Object;
 // Scenery only. A harvested stump never enters the aim, collision or mark lists.
 internal static class RackStumps
 {
+    // A sawn stem stays closer to upright than loose litter. Even in a steep
+    // valley its cut face tilts no more than about 49 degrees.
+    const float MaxStumpSlope = 1.15f;
+
     // The delivered stumps as places on the floor.
     internal static List<RackUndergrowthSites.Cut> Cuts(JObject snapshot)
     {
@@ -88,7 +92,7 @@ internal static class RackStumps
             {
                 // On a hill an upright stump would vanish on its uphill side. Lean it part of the way, as the mossy ones
                 // do, and let its 7 cm skirt cover what is left of the drop.
-                var (up, drop) = ground.Relief.Rest(x, z, radius, .6f);
+                var (up, drop) = ground.Relief.Rest(x, z, radius, .6f, MaxStumpSlope);
                 seat -= Mathf.Max(0, drop + .015f - .07f * height * up.y);
                 lean = Quaternion.FromToRotation(Vector3.up, up);
             }
@@ -111,7 +115,7 @@ internal static class RackStumps
     // then sink until the whole foot is covered.
     internal static (float seat, Quaternion lean) SeatAged(RackRelief relief, float x, float z, float width, float height, float foot = AgedFoot)
     {
-        var (up, drop) = relief.Rest(x, z, foot * width, .6f);
+        var (up, drop) = relief.Rest(x, z, foot * width, .6f, MaxStumpSlope);
         float cover = (foot == AgedFoot ? .002f : .006f) + (relief.Hills == null ? 0 : .012f);
         return (relief.Height(x, z) - Mathf.Max(0, drop + cover - .016f * height * up.y), Quaternion.FromToRotation(Vector3.up, up));
     }

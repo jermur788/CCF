@@ -227,11 +227,14 @@ internal sealed class RackRelief
     // How a stiff round base rests here: the ground's upright under it (levelled
     // where `lean` is below 1), and the drop from the centre height at which no
     // drawn triangle under the base is left below it.
-    public (Vector3 up, float drop) Rest(float x, float z, float radius, float lean)
+    public (Vector3 up, float drop) Rest(float x, float z, float radius, float lean, float maxSlope = float.PositiveInfinity)
     {
         float span = Mathf.Max(radius, .1f);
         float dx = lean * (Height(x + span, z) - Height(x - span, z)) / (2 * span);
         float dz = lean * (Height(x, z + span) - Height(x, z - span)) / (2 * span);
+        // Limit the lean before measuring the rim, so a stiffer base still meets
+        // every downhill triangle when a steep bank crosses a small mound.
+        var slope = Vector2.ClampMagnitude(new Vector2(dx, dz), maxSlope);
         float centre = Height(x, z), drop = 0;
         // On a hill the triangles bend more sharply against one another, so look closer.
         int rings = Hills == null ? 3 : 6, spokes = Hills == null ? 16 : 48;
@@ -240,9 +243,9 @@ internal sealed class RackRelief
         {
             float angle = i * 2 * Mathf.PI / spokes, r = radius * ring / rings;
             float ox = r * Mathf.Cos(angle), oz = r * Mathf.Sin(angle);
-            drop = Mathf.Max(drop, centre + dx * ox + dz * oz - Height(x + ox, z + oz));
+            drop = Mathf.Max(drop, centre + slope.x * ox + slope.y * oz - Height(x + ox, z + oz));
         }
-        return (new Vector3(-dx, 1, -dz).normalized, drop);
+        return (new Vector3(-slope.x, 1, -slope.y).normalized, drop);
     }
 
     // How far the snag and young models reach below their own pivot, and how far

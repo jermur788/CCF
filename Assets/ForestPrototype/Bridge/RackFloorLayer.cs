@@ -34,7 +34,7 @@ internal sealed class RackFloorLayer
             Spread(tree.position, radius, channel);
         }
         foreach (var cut in cuts)
-            if (cut.years >= RackStumps.FreshForYears) Spread(cut.position, .85f + cut.dbh * .008f, 2);
+            if (cut.years > RackStumps.FreshForYears) Spread(cut.position, .85f + cut.dbh * .008f, 2);
     }
 
     void Spread(Vector3 p, float radius, int channel)
