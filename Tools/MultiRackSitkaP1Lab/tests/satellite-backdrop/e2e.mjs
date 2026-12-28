@@ -224,10 +224,22 @@ async function run(browser, url) {
     await page.mouse.click(tree.x, tree.y);
     await page.waitForFunction(async (id) => (await import('./multi/store.js')).selectedId() === id, tree.treeId);
     check(await credit.isVisible(), 'real tree click with imagery on');
+    await el('crop-button').click();
+    await page.waitForFunction(async (id) => {
+      const store = await import('./multi/store.js');
+      return !store.state.busy && store.currentArea().cropTreeIds.includes(id);
+    }, tree.treeId);
+    check(await credit.isVisible(), 'Crop Tree mark applied with the image on');
     await el('map-key-toggle').click();
     check(await el('map-key-panel').isVisible(), 'Map Key opens over the live stand');
     await el('map-key-toggle').click();
     await panel(true);
+    const moisture = el('overlay-moisture');
+    const before = await moisture.getAttribute('aria-pressed');
+    await moisture.click();
+    check(await moisture.getAttribute('aria-pressed') !== before && await credit.isVisible(), 'ground overlay changes independently');
+    await moisture.click();
+    await ready();
     const textures = () => page.evaluate(async () => (await import('./multi/map/view25d/adapter.js')).getActiveView25dDiagnostics().memory.textures);
     const withImage = await textures();
     await style.selectOption('clean');
@@ -250,6 +262,11 @@ async function run(browser, url) {
     await setOpacity('ArrowLeft');
     check(await slider.inputValue() === '99', 'slider keyboard steps');
     await panel(false);
+    const neighbour = page.locator('.minimap-lane.neighbour').first();
+    const rack = await neighbour.getAttribute('data-minimap-lane');
+    await neighbour.press('Enter');
+    await page.waitForFunction(async (id) => (await import('./multi/store.js')).state.areaId === id, rack);
+    check(await credit.isVisible(), 'minimap rack change keeps the same woodland image');
     await page.click('#menu-open');
     await page.click('#woodland-open');
     await page.selectOption('#demo1-terrain', 'RollingHills');
