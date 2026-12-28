@@ -1,0 +1,32 @@
+# Forest Floor Overhaul V1 · Linux candidate L114
+
+**For independent review and owner playtesting. No integration or merge.**
+
+The candidate is on `feat/unity-3d-forest-floor-overhaul-v1`. Build source is `9d0af815ff78a60e87415d8534167fa9fcba50a9`. The later handoff commit changes documentation only. Linux player `CCF-S1-20261228-L114-9d0af81-Linux-x64` was built with Unity 6000.6.0f1 and URP 17.6.0. The external package pairs it with the existing L112 management host. Run `playtest-L114/playtest.sh` from the external evidence directory. Each launch uses new disposable data.
+
+The parent is the moss branch at `9684229f3fa28fe57c9344b7428c74ff79095c20`. Its player source matches L112 at `713aab2ab78581fe1f9b69435775b1c08176bee2`. The 3D integration ref remained at `acaa375c80e84600b4a33a3aea8836ac1c1bd5a1`. During the build a separate tablet branch appeared at `94c8bd1a957b1d8b5e3579520c189b408089746a`. Its L117 repair awaits review. This candidate uses the common base tablet. Both branches touch ForestFloor.shader and RackStand.cs in different sections. Review the combined result separately, particularly root contact shading, inspection, tablet selection and waypoint visibility. No combined player has been tested. Use the full build ID and SHA to distinguish these branches.
+
+## Implementation
+
+* `64939a32f` adds nested ground folds and hummocks to the existing three-samples-per-metre surface. Existing root and shallow-foot adjustments still run, followed by the delivered hill. Gameplay terrain, walking and collision remain unchanged. A bounded linear map connects crown footprints, moss cover, older cuts and variable rack wear to the shader and instanced detail. Needle colour, normals and roughness share the rotated texture blend. Local daylight changes are scoped to the walk.
+* The same commit adds four generated meshes. Small oak and beech groups use separate atlas columns. Moss tips grow in the same patches as the shader. Low blades use existing plant locations. The scatter pass adds seeded tangles and limits the range of fine detail. The only new files under Assets are source, tests and matching metadata. No new binary assets, packages, scene edits, management contracts, simulation or persistence changes. The owner photographs remain private reference material.
+* `cec28a388` limits the lean of a stump before recalculating the rim clearance and honours the full two-year fresh-cut interval. L113 had failed one original steep-valley test at 54.16°. No existing assertion changed.
+* `9d0af815f` gives upright shoots the same upward lighting on both faces after the first player showed black spikes. It varies leaf position independently of orientation and darkens the leaf material instance. No source material or prefab was modified.
+
+## Verification and limits
+
+All 932 EditMode and four PlayMode cases passed. A separate Vulkan run passed six floor tests, both stump slope cases and a disposable allocation probe. All 187 player files and the manifest verified. The compiler reported 272 distinct project warning lines, none attributed to a changed script. The four baseline warnings for stripped URP post-processing passes persist on launch.
+
+The 34 matched 1920 × 1080 pairs cover both scenarios, 49 fresh and then aged cuts, the separate hillside rack with 58 cuts and a repeat entry. All candidate screenshot walks returned to management and released the lock. The initial and repeat Sitka scatter layout matched exactly. No elevated scatter pivots were logged. Marking, inspection, Q preview and restore, tablet selection, pin and clear, slope walking, sprint and jump inputs were exercised. Horizontal telemetry cannot measure jump apex. No new shader error or observed pink material. Disposable saves reloaded with identical trees, stumps and regeneration. The same 723 seedlings were shown at year three. Visual clump counts can differ as the existing placement checks re-seat fallen wood and plants. At year three L114 shows two more bramble and one more bracken clump. The cut hillside shows one fewer bramble clump.
+
+The clearest improvements are the broadleaf drifts under beech and oak, connected moss over the Sitka floor, and crossing debris. Rack centres are still fairly smooth at a distance. Isolated cushion edges and repeated leaf groups can still be visible. Check transitions in motion during owner review. The references have denser lower branches and more intertwined ground vegetation. Retained stubs and crown silhouette work belong in **Woodland Tree Structure V1**.
+
+Eight stationary 1080p Vulkan comparisons on GTX 980M sampled 3,644 L112 and 3,477 L114 frames. Median paired changes were +0.73 ms median and +0.50 ms p95. Worst changes were +1.22 and +1.32 ms under oak, inside the proposed +2 and +3 ms limits. No-present timing excludes desktop presentation waits. The screenshots use normal presentation. The warmed scatter draw path measured 0 managed bytes on the calling thread in 32 stationary calls and 32 forced refreshes. The known preview hitch remains, up to 118.34 ms here versus 115.89 ms in L112. Loading, every viewpoint and long-session peaks are outside these short samples.
+
+Separate normally presented runs sampled the player PID three times per view. NVIDIA reported exactly +10 MiB for each of the eight pairs, with maximum observed use increasing from 1,570 to 1,580 MiB. Whole-device memory fluctuated independently. The launcher's management page and external walk relay script both returned HTTP 200 in a disposable startup check. The walkthroughs used the real player and host API with automated input, without driving a desktop browser.
+
+## Evidence and next decision
+
+The durable evidence directory is `CCF/Verification/unity3d-forest-floor-overhaul-v1` on Files. The local shortcut is `~/ccf-scratch/3d-forest-floor-overhaul-v1/`. Open `GALLERY.html`, then compare Shade, Collar, Beech, Oak litter, Wheels and Slope cut. The folder contains original PNGs under `views/base` and `views/candidate`, plus `REFERENCE-ANALYSIS.md`, `ASSET-MANIFEST.md`, `VISUAL-REVIEW.md`, `REGRESSION.md` and `PERFORMANCE.md`. These large local files and photographs are outside Git. The local launcher is `~/ccf-playtest-20261228-L114/playtest.sh`.
+
+Owner approved the temporary Files checkout for this task while ZX20 was disconnected. The original coordination checkout and unrelated changes were left alone. No integration ref changed. Independent review, owner visual acceptance and explicit authorisation are still required before merge.
