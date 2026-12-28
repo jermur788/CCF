@@ -1466,6 +1466,10 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   // Take the key immediately so focus never walks into the card while a mark is being saved.
   function onCandidateTab(event) {
     event.preventDefault();
+    requestTabStep(event);
+  }
+
+  function requestTabStep(event) {
     const cycle = tabCycleList();
     stepTabCycle(cycle, event.shiftKey ? -1 : 1).catch(() => {
       announce('That tree could not be shown. Choose Re-read and try again.');
@@ -1475,8 +1479,9 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   // Wave 4: a Tab the map workspace owns (candidate-cycling.js mapWorkspaceOwnsTab). The browser never moves focus; the active
   // list (candidates while a switch is on, otherwise the rack's Crop Trees) steps, and the map takes focus back.
   function onWorkspaceTab(event) {
+    event.preventDefault();
     focusMapViewport();
-    onCandidateTab(event);
+    requestTabStep(event);
   }
 
   // ---- F6 / Shift+F6: move keyboard focus between the map, the tutorial card and the inspector (Wave 4 review cleanup) -----
