@@ -16,4 +16,19 @@ void WoodlandMoss(half3 sampleColour, half cover, inout SurfaceData surface)
     surface.smoothness = lerp(surface.smoothness, .075h, cover);
     surface.metallic = 0;
 }
+
+// The depth buffer sees the narrow hollows between the fitted roots and
+// the ground as nearly closed. Return only the missing diffuse sky light
+// below this threshold. Keep sun shadows and the floor's own contact tint.
+void MossContact(half amount, InputData lighting, inout SurfaceData surface)
+{
+    #if defined(_SCREEN_SPACE_OCCLUSION)
+        UNITY_BRANCH if (amount > 0)
+        {
+            half sky = GetScreenSpaceAmbientOcclusion(lighting.normalizedScreenSpaceUV).indirectAmbientOcclusion;
+            half lost = max(0, .72h - sky) * amount;
+            surface.emission += surface.albedo * lighting.bakedGI * lost * .96h;
+        }
+    #endif
+}
 #endif

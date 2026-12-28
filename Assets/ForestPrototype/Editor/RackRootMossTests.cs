@@ -104,7 +104,7 @@ public sealed class RackRootMossTests
         string shader = File.ReadAllText("Assets/ForestPrototype/Art/WoodlandUpgrade/Shaders/Spruce.shader");
         StringAssert.Contains("#if defined(_ROOT_MOSS) && !defined(_ALPHATEST_ON)", shader);
         StringAssert.Contains("float4 ground = UNITY_ACCESS_INSTANCED_PROP(Spruce, _RootGround);", shader);
-        StringAssert.Contains("if (ground.w < 0) return;", shader);
+        StringAssert.Contains("if (ground.w < 0) return 0;", shader);
         StringAssert.Contains("RootMoss(input.positionWS", shader);
         StringAssert.Contains("WoodlandMoss(moss, max(foot, cover", shader);
         if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
@@ -113,6 +113,19 @@ public sealed class RackRootMossTests
             CheckRenderedFoot(Plant(Selected), true);
             CheckRenderedFoot(Plant(Clean), false);
         }
+    }
+
+    [Test]
+    public void ContactFillAndTuftDetailAreConfinedToTheMossCollar()
+    {
+        const string folder = "Assets/ForestPrototype/Art/WoodlandUpgrade/Shaders/";
+        string bark = File.ReadAllText(folder + "Spruce.shader");
+        string soil = File.ReadAllText(folder + "ForestFloor.shader");
+        string shared = File.ReadAllText(folder + "WoodlandMoss.hlsl");
+        Assert.That(bark, Does.Contain("return foot;").And.Contain("MossContact(contact, lighting, surface)"));
+        Assert.That(soil, Does.Contain("MossContact(root, lighting, surface)").And.Contain("mossNormal.xy *=")
+            .And.Contain("Luminance(tufts)").And.Contain("lerp(.63h, .24h, root)"));
+        Assert.That(shared, Does.Contain("max(0, .72h - sky) * amount").And.Contain("surface.albedo * lighting.bakedGI * lost"));
     }
 
     // A card at the soil line avoids depending on a particular model's UVs or

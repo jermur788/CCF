@@ -65,7 +65,16 @@ Shader "CCF/Woodland/Forest Floor"
                 half3 mossNormal = SampleNormal(p, TEXTURE2D_ARGS(_MossNormal, sampler_BumpMap), .85h);
                 half density = amount + (Luminance(moss) - .09h) * 2.9h;
                 half coverage = max(root, smoothstep(.16h, .97h, density));
+                // Keep the continuous fine grain. A second, coarser scale of
+                // the same moss breaks up the even green between root toes.
+                UNITY_BRANCH if (root > 0)
+                {
+                    half3 tufts = SAMPLE_TEXTURE2D(_Moss, sampler_BaseMap, p * .41).rgb;
+                    moss *= 1 + root * clamp((Luminance(tufts) - .105h) * 5, -.38h, .65h);
+                    mossNormal.xy *= 1 + root * .85h;
+                }
                 WoodlandMoss(moss, coverage, surface);
+                surface.smoothness += root * .065h;
                 surface.normalTS = normalize(lerp(surface.normalTS, mossNormal, coverage));
             }
 
@@ -220,6 +229,9 @@ Shader "CCF/Woodland/Forest Floor"
                 InputData lighting;
                 InitializeInputData(input, surface.normalTS, lighting);
                 InitializeBakedGIData(input, lighting);
+                #if !defined(_ALPHATEST_ON)
+                    MossContact(root, lighting, surface);
+                #endif
                 half4 result = UniversalFragmentPBR(lighting, surface);
                 result.rgb = MixFog(result.rgb, lighting.fogCoord);
                 return result;
