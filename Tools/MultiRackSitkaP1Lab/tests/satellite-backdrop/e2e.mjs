@@ -1,5 +1,6 @@
 // From the lab after a Release build: CCF_ANGLE=gl timeout 180s node tests/satellite-backdrop/e2e.mjs 1280x720
 // Repeat for 1920x1080. Optional BACKDROP_SHOTS directory or BACKDROP_MUTATE=mirror|credit.
+import { coveredCredit } from './credit.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -232,6 +233,26 @@ async function run(browser, url) {
     await choose([image, location({ ...metadata, geoAnchor: null })]);
     await message('Check the location file');
     check(await credit.isVisible() && (await pixels(angles[0])).filter((v) => matches(v, 0)).length >= 3, 'bad replacements keep the old image');
+    for (const attribution of ['Contains Ordnance Survey data © Crown copyright and database right 2026', 'W'.repeat(120)]) {
+      await panel(true);
+      await choose([image, location({ ...metadata, attribution })]);
+      await page.waitForFunction((text) => document.getElementById('backdrop-credit').textContent === text, attribution);
+      const inspector = el('inspector-toggle');
+      const original = await inspector.getAttribute('aria-expanded');
+      for (const side of ['true', 'false']) {
+        if (await inspector.getAttribute('aria-expanded') !== side) await inspector.click();
+        for (const overlays of [true, false]) {
+          await panel(overlays);
+          await ready();
+          assert.equal(await inspector.getAttribute('aria-expanded'), side);
+          assert.equal(await el('overlays-panel').isVisible(), overlays);
+          const obstruction = await coveredCredit(credit);
+          check(!obstruction, `${attribution.length} character credit clear and click-through, inspector ${side}, overlays ${overlays}`, obstruction);
+        }
+      }
+      if (await inspector.getAttribute('aria-expanded') !== original) await inspector.click();
+      await panel(true);
+    }
     const photoCredit = 'Synthetic JPEG with rotation tag';
     await choose([photo, location({ ...metadata, attribution: photoCredit })]);
     await page.waitForFunction((text) => document.getElementById('backdrop-credit').textContent === text, photoCredit);
