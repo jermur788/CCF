@@ -13,7 +13,7 @@ import { currentPlanProjection, isPlanOverlayOpen } from '../panels/work-plan.js
 import { competitorTag } from '../panels/fell-draft.js';
 import { fieldIcon, fieldTagData, iconDescription } from '../map/map-key.js';
 import { STAND_INSPECTION_RING_LEGEND } from '../map/view25d/turntable.js';
-import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, isScenarioTwoWoodland, itemOf, livingIn, pendingClears, pendingPlantings, pendingPrunes, pendingSalvage, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, speciesOf, state, treeLabel, whenIdle } from '../store.js';
+import { EXPLANATIONS, byId, hooks, isHabitatTree, isMultiLaneStand, isScenarioOneReplica, isScenarioTwoWoodland, itemOf, livingIn, pendingClears, pendingPlantings, pendingPrunes, pendingSalvage, pruneStatusOf, recordBuilderUnlock, resetSessionUiState, rootKey, selectedId, state, treeLabel, whenIdle } from '../store.js';
 
 let progress = null;
 const ui = {
@@ -26,7 +26,7 @@ const ui = {
   seenSessionId: null, // the woodland session the last render saw (a Scenario 1 Replica arriving pauses Scenario 1)
   starterLoading: false, // a quiet starter-woodland create is waiting for the page or the server
   starterTransportLost: false, // the last quiet starter-woodland create got no answer from the page server
-  comparison: null,
+  firstGapCell: null,
   welcomeRoot: null,
   openingWalk: null, // Scenario 1's opening walk, waiting for its starter woodland to be the open one
   startSent: false, // the New Woodland dialog has sent the create a Scenario 1 start is waiting for
@@ -429,6 +429,7 @@ function exitScenarioOneStage() {
 }
 
 function completeStep(lesson, entry, step, snapshot) {
+  if (step.id === 'inspect-gap') ui.firstGapCell = null;
   markStepComplete(progress, lesson.lessonId, step.id);
   const index = lesson.steps.indexOf(step);
   const next = lesson.steps.slice(index + 1).find((candidate) => !entry.completedStepIds.includes(candidate.id)) ||
@@ -475,53 +476,34 @@ function tutorialControl(control) {
   const entry = lessonEntry(progress, lesson.lessonId);
   const step = currentStep(lesson, entry);
   if (!step || step.kind !== 'read') return;
-  const pane = byId('side').getAttribute('data-pane');
-  const tree = control === 'tree' && selectedId() && pane === 'tree';
-  // These comparisons need two observations, not two clicks on the same item.
-  if (step.id === 's2-species-pace' && tree) {
-    const species = speciesOf(selectedId());
-    if (['sitka-spruce', 'scots-pine'].includes(species)) ui.comparison = { entry, step, session: state.view.sessionId };
-    if (!['sessile-oak', 'beech'].includes(species) || ui.comparison?.entry !== entry ||
-        ui.comparison.step !== step || ui.comparison.session !== state.view.sessionId) return;
-    ui.comparison = null;
-    onContinue(lesson.lessonId, step.id);
+  if (lesson.scenarioId === 'scenario-2' && !CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter })) return;
+  // The first successful read leaves the instructions alongside the reading. Continue
+  // is still available if the player cannot find a brighter square.
+  if (step.id === 'inspect-gap' && control === 'cell' && readReady(step)) {
+    const { areaId, column, row } = state.cellDetail;
+    const first = ui.firstGapCell;
+    if (!first || first.entry !== entry || first.session !== state.view.sessionId) {
+      ui.firstGapCell = { entry, session: state.view.sessionId, areaId, column, row };
+      return;
+    }
+    if (first.areaId !== areaId || first.column !== column || first.row !== row) onContinue(lesson.lessonId, step.id);
     return;
   }
-  if (step.id === 's2-contours-and-slope' && control === 'cell') {
-    const cell = state.cellDetail;
-    const prior = ui.comparison;
-    ui.comparison = { entry, step, session: state.view.sessionId, cell };
-    if (prior?.entry !== entry || prior.step !== step || prior.session !== state.view.sessionId ||
-        (prior.cell.areaId === cell.areaId && prior.cell.column === cell.column && prior.cell.row === cell.row)) return;
-    ui.comparison = null;
-    onContinue(lesson.lessonId, step.id);
-    return;
-  }
-  const actions = {
-    'select-rack': control === 'zoom',
-    'lenses-tools': control === 'lens',
-    'look-around': control === 'overhead' || tree,
-    'marks-above': control === 'overhead',
-    'rack-overview': control === 'pane-rack',
-    'follow-up': tree,
-    review: tree,
-    wave2: control === 'pane-extend' && rackHasFellingThisYear(state.view, 1),
-    'stand-scan': control === 'pane-plan',
-    gap: control === 'overlays',
-    'inspect-gap': control === 'cell',
-    'inspect-young-trees': control === 'sapling' || (entry.baselines['choose-planting']?.revisit && control === 'cell'),
-    structure: control === 'pane-details',
-    closing: control === 'overhead' || (control === 'lens' && state.lens === 'regeneration'),
-    'stand-economics': control === 'pane-plan',
-    'three-destinations': tree && state.lens === 'harvesting',
-    'habitat-and-deadwood': tree && state.lens === 'habitat' && state.candidateFilter.habitat,
-    's2-hillside-overview': control === 'pane-rack',
-    's2-starting-racks': control === 'rack-positions',
-    's2-habitat-trade': control === 'lens' && state.lens === 'habitat',
-    's2-timber-destinations': control === 'pane-plan' && state.lens === 'harvesting' && selectedId(),
-    's2-extend-comparable': control === 'pane-extend',
+  // An inspection or comparison still needs time to read after its panel opens.
+  // Only list controls that complete the task in their own right.
+  const target = {
+    'lenses-tools': 'lens',
+    'look-around': 'overhead',
+    'marks-above': 'overhead',
+    'rack-overview': 'pane-rack',
+    wave2: 'extend-applied',
+    'stand-scan': 'pane-plan',
+    gap: 'overlays',
+    'stand-economics': 'pane-plan',
+    's2-hillside-overview': 'pane-rack',
+    's2-starting-racks': 'rack-positions',
   };
-  if (actions[step.id]) onContinue(lesson.lessonId, step.id);
+  if (target[step.id] === control) onContinue(lesson.lessonId, step.id);
 }
 
 function onContinue(lessonId, stepId) {
@@ -1497,7 +1479,7 @@ function stepCard(entry, step, view) {
     if (state.overlay === 'light') return { ...step,
       prompt: 'Inspect Cell shows what is growing in one ground square.',
       how: (state.mapMode === 'cell' ? '' : 'Choose Inspect Cell. ') +
-        'Click a ground square and read the light level first. Then check for seedlings, bramble and bracken.' };
+        'Click a ground square and read the light level first. Then check for seedlings, bramble and bracken. Choose a different square to compare, or choose Continue.' };
     if (!byId('overlays-panel').hidden) return { ...step, how: 'Choose Light Guide to see how much light reaches each ground square.' };
   }
   if (step.id === 'choose-planting' && state.lens !== 'regeneration' && !siteUnavailable()) return { ...step,
@@ -1512,7 +1494,7 @@ function stepCard(entry, step, view) {
     how: 'Check the planting and shelter orders. Add a missing shelter or queue a sheltered oak or beech planting, then Approve and Execute.' };
   if (step.visit && hooks.walkUnavailable?.(step?.visit) && desktopHost() && !step.secondHalfAfterWalk)
     return { ...step, ...step.overhead, note: 'Try the walk again, or use the Stand Map.' };
-  if (['wave2', 'stand-scan'].includes(step.id) && state.extendTreatment?.open && state.extendTreatment.key === rootKey()) {
+  if (step.id === 'wave2' && state.extendTreatment?.open && state.extendTreatment.key === rootKey()) {
     const hint = hooks.followUpExtensionHint?.(state.extendTreatment.preview);
     if (hint) return { ...step, how: hint };
   }

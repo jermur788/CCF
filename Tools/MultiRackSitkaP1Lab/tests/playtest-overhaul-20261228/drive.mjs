@@ -136,6 +136,12 @@ await withFreshServer(async ({ url }) => {
     await select('R2-13');
     await click('#habitat-button');
     await step('rack2-thinning');
+    // Transfer the Crop marks now so the Year 4 sample can be applied without
+    // exceeding the one-new-Crop limit. This first sample has no removals.
+    await click('#extend-tab');
+    await click('#extend-accept:enabled');
+    await page.waitForFunction(() => !store.state.busy && store.state.view.areas[1].cropTreeIds.length);
+    await step('rack2-thinning');
     await select('R2-12');
     await click('#add-reference');
     await step('thinning-execute');
@@ -146,11 +152,45 @@ await withFreshServer(async ({ url }) => {
     await step('advance1');
     await advance(2);
     await step('follow-up');
+    if (await page.evaluate(() => store.state.areaId !== 'MA-A')) await key('q');
+    await page.waitForFunction(() => store.state.areaId === 'MA-A' && !store.state.busy);
+    const visitNext = async id => {
+      const before = await page.evaluate(() => store.selectedId());
+      await key('Tab');
+      await page.waitForFunction(last => store.selectedId() && store.selectedId() !== last && !store.state.busy, before);
+      await step(id);
+    };
+    await visitNext('follow-up');
+    await visitNext('follow-up');
     await select('R1-99');
+    await step('follow-up');
+    await click('#tutorial-continue');
+    await step('review');
+    await visitNext('review');
+    await select('R1-99');
+    await step('review');
+    await page.locator('.comp-rows input[data-draft]:enabled').first().click();
+    await click('#add-button');
+    await page.waitForFunction(() => !store.state.busy && store.state.view.pending.length);
     await step('review');
     await click('#tutorial-continue');
     await step('wave2');
-    await click('#tutorial-continue');
+    await click('#extend-tab');
+    await page.locator('#extend-accept:enabled').waitFor();
+    await step('wave2');
+    check(await page.evaluate(() => store.state.extendTreatment.preview.proposedRemovalCount > 0),
+      'a genuine follow-up preview is ready');
+    await click('#extend-accept');
+    await step('stand-scan');
+    const pending = await page.evaluate(() => store.state.view.pending.map(order => store.treeLabel(order.treeId)));
+    check(pending.some(id => id.startsWith('R2-')), 'Apply staged Rack 2 removals before advancing');
+    // Keep the no-work decision and the same Year 8 stand as the original test.
+    for (const id of pending) {
+      await select(id);
+      await click('#insp-remove:enabled');
+      await page.waitForFunction(label => !store.state.busy &&
+        !store.state.view.pending.some(p => store.treeLabel(p.treeId) === label), id);
+    }
     await step('stand-scan');
     await key('Shift+r');
     await step('execute');
@@ -184,18 +224,34 @@ await withFreshServer(async ({ url }) => {
     check(/light level first/.test(await page.innerText('#tutorial-how')), 'inspect light first');
     await click('#zoom-fit');
     await page.waitForFunction(() => !diag().camera.snap.animating);
-    const point = await page.evaluate(() => {
+    const points = await page.evaluate(() => {
+      const visible = [];
       const area = store.currentArea();
       for (const cell of store.s4Area(area.areaId).ground) {
         const p = diag().projectWorldToClient(area.extent.minXM + cell.centreU, cell.elevationM || 0,
           area.extent.minZM + area.extent.sideM - cell.centreV);
         if (!p || document.elementFromPoint(p.clientX, p.clientY)?.tagName !== 'CANVAS') continue;
         const hit = diag().hitTestClientPoint(p.clientX, p.clientY);
-        if (hit?.hitKind === 'ground' && hit.areaId === area.areaId) return [p.clientX, p.clientY];
+        if (hit?.hitKind === 'ground' && hit.areaId === area.areaId) visible.push([p.clientX, p.clientY]);
       }
+      return visible;
     });
-    assert.ok(point);
-    await page.mouse.click(...point);
+    assert.ok(points.length > 1);
+    const readCell = async point => {
+      const pick = await page.evaluate(() => store.state.cellPick);
+      await page.mouse.click(...point);
+      await page.waitForFunction(last => store.state.cellPick > last && !store.state.cellLoading && store.state.cellDetail?.cohorts, pick);
+      return page.evaluate(() => {
+        const { areaId, column, row } = store.state.cellDetail;
+        return [areaId, column, row];
+      });
+    };
+    const first = await readCell(points[0]);
+    await step('inspect-gap');
+    check(/light level first.*seedlings, bramble and bracken/.test(await page.innerText('#tutorial-how')), 'first reading retains instructions');
+    assert.deepEqual(await readCell(points[0]), first);
+    await step('inspect-gap');
+    assert.notDeepEqual(await readCell(points.at(-1)), first);
     await step('choose-planting');
     check(await page.evaluate(() => !!store.state.cellDetail?.cohorts), 'real cell detail');
     assert.deepEqual(errors, []);

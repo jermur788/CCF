@@ -13,8 +13,9 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
   export function setLens(lensId, moveFocus) {
     if (!LENS_IDS.includes(lensId)) return;
     const lens = LENSES[lensId];
+    const changed = state.lens !== lensId;
     state.lens = lensId;
-    hooks.tutorialControl?.('lens');
+    if (changed) hooks.tutorialControl?.('lens');
     if (state.overlay === 'off' || !state.overlay) state.overlay = lens.defaultOverlay;
     state.mapMode = 'tree';
     state.cellPick += 1;

@@ -3501,7 +3501,6 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (state.competitionTarget) {
       // The tree's own card is drawn at once: callers focus its heading straight away and must not find the previous tree there.
       renderTreeDetailsOnly();
-      hooks.tutorialControl?.('tree');
       const pickSeq = state.mapPick;
       chooseTreeRenderTimer = setTimeout(() => {
         chooseTreeRenderTimer = 0;
@@ -3536,7 +3535,6 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     renderAll();
     byId('pane-tree').scrollTop = 0;
     byId('pj-heading').focus();
-    hooks.tutorialControl?.('sapling');
     announce('Selected planted sapling ' + j.juvenileId + ' (' + speciesLabel(j.speciesId) + ') in ' + areaName(j.areaId) + '. Draft Fell ticks preserved.');
   }
 
@@ -5032,10 +5030,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       if (button) showPane(button.getAttribute('data-pane-button'));
     });
     byId('skip-trees').addEventListener('click', () => showPane('trees'));
-    byId('zoom-in').addEventListener('click', () => {
-      renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.ZOOM, step: 1 }));
-      hooks.tutorialControl?.('zoom');
-    });
+    byId('zoom-in').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.ZOOM, step: 1 })));
     byId('zoom-out').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.ZOOM, step: -1 })));
     byId('zoom-fit').addEventListener('click', resetStandView);
     byId('pan-north').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.PAN, east: 0, south: -1 })));

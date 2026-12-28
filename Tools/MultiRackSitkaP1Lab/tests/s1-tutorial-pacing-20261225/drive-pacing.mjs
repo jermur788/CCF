@@ -375,7 +375,8 @@ await withFreshServer(async ({ url }) => {
     if (await page.evaluate(() => store.state.areaId !== 'MA-A')) await page.keyboard.press('q');
     await page.waitForFunction(() => store.state.areaId === 'MA-A' && !store.state.busy);
     if ((await view()).areas[0].cropTreeIds.length) await select('R1-99');
-    else await next();
+    assert.equal(await stepNow(), 'follow-up');
+    await next();
     if (fault) await page.addStyleTag({ content: '#tutorial-step-prompt { ' + (fault === 'offscreen' ? 'transform:translateX(-300vw)' : 'opacity:0') + ' !important }' });
     check(/Then vs. Now/.test(await step('review')), 'follow-up leads to the tree comparison');
     await next();

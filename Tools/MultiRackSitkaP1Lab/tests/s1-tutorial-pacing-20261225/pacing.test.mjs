@@ -77,7 +77,7 @@ async function start(completedStepIds, activeStepId, { desktop = false, baseline
   const runner = await import('../../src/Ui/multi/tutorial/runner.js?pacing=' + runs++);
   Object.assign(state, { woodlandChosen: true, scenarioOneWoodland: true, areaId: 'MA-A', economyEnabled: false, economy: null, recipe: { presetId: null, ...STAGE_1.starter }, reviewPreview: null,
     extendTreatment: null, competition: null, scenes: {}, ecology: null, historyOpen: false, standInspection: null, batchResult: null, plantResult: null, cellDetail: null });
-  const woodland = { year: lesson === STAGE_2 ? 4 : lesson === STAGE_3 ? 8 : 0, crop: [], habitat, habitat2: [], fells: [], approved: false, felledIn: null };
+  const woodland = { year: lesson === STAGE_2 ? 4 : lesson === STAGE_3 ? 8 : lesson === STAGE_4 ? 12 : 0, crop: [], habitat, habitat2: [], fells: [], approved: false, felledIn: null };
   const all = (side) => Array.from({ length: 6 }, (_, i) => ({ treeId: 'MA-A-0' + side + '0' + i, isLiving: true, zm: side === 1 ? 30 : 10 }));
   const trees = [...all(1), ...all(2), { treeId: 'MA-A-0122', isLiving: true, zm: 30 }];
   const page = { runner, woodland, card: () => byId('learn-step'), text: () => textOf(byId('learn-step')),
@@ -428,6 +428,20 @@ test('2: with both first marks gone, the finish button still comes last on the c
   const buttons = findAll(page.card(), (node) => node.tagName === 'BUTTON').map((node) => node.getAttribute('id'));
   assert.ok(buttons.includes('tutorial-find-habitat'));
   assert.ok(buttons.indexOf('tutorial-half-done') > buttons.indexOf('tutorial-find-habitat'), buttons.join());
+});
+
+test('Stage 4 keeps the structure and closing comparisons open until the player finishes reading', async () => {
+  for (const [id, control] of [['structure', 'pane-details'], ['closing', 'overhead']]) {
+    const ids = STAGE_4.steps.map(item => item.id);
+    const page = await start(ids.slice(0, ids.indexOf(id)), id, { lesson: STAGE_4 });
+    assert.equal(page.step(), id);
+    hooks.tutorialControl(control);
+    page.render();
+    assert.equal(page.step(), id);
+    page.button('tutorial-continue').click();
+    page.render();
+    assert.equal(page.step(), ids[ids.indexOf(id) + 1]);
+  }
 });
 
 test('4: History and structure belong to the independent review', () => {

@@ -863,7 +863,11 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
         (state.view.approved && p.proposedRemovalCount)) return;
     const body = { fence: p.fence, sourceRackId: et.sourceRackId, targetRackIds: et.ids, previewKey: p.previewKey };
     const send = () => run('api/multi/extend-treatment/accept', body, 'Apply marks and stage removals', () => {
+      // Open the result before advancing. The automatic pane change must not also
+      // complete the next card, which asks the player to review the plan.
       if (state.extendTreatment === et) showPane('plan');
+      const [rack1, rack2] = allAreas();
+      if (et.sourceRackId === rack1?.areaId && et.ids.includes(rack2?.areaId)) hooks.tutorialControl?.('extend-applied');
       announce('Applied ' + p.proposedCropTreeCount + ' Crop and ' + p.proposedHabitatTreeCount + ' Habitat marks. ' +
         p.proposedRemovalCount + ' removals pending. No trees cut.');
     }, 'plan-heading');
