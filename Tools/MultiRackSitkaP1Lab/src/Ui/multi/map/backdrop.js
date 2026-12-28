@@ -5,9 +5,9 @@ import { checkWebMercatorFootprint, createGeoAnchorBridge, validateGeoAnchor } f
 
 const KEY = 'ccf.map-backdrop';
 const NO_LOCATION = 'No map location set. Showing Clean Woodland.';
-const NO_IMAGE = 'No imagery loaded. Choose a PNG and its location file together.';
+const NO_IMAGE = 'No imagery loaded. Choose a JPEG or PNG and its location file together.';
 const DISPLAY_FAILED = 'The map display could not start. Showing Clean Woodland.';
-const BAD_IMAGE = 'The image could not be read. Choose a valid PNG.';
+const BAD_IMAGE = 'The image could not be read. Choose a valid JPEG or PNG.';
 const BAD_LOCATION = 'Check the location file. It needs a valid map anchor, bounds and credit.';
 
 export function readPreference(page) {
@@ -48,32 +48,80 @@ export function locationFor(data, binding, stand) {
   return { bridge, bounds, attribution: attribution.trim() };
 }
 
-// PNG has fixed unsigned dimensions in the first chunk. Check them before allocating a bitmap.
+// Read at most 1 MiB and 512 segments, including the first scan header. Only a
+// complete frame can supply dimensions. Never follow offsets inside EXIF data.
+function jpegSource(file, bytes) {
+  let pos = 2, keepFrom = 0, w, h, components;
+  const parts = [];
+  for (let count = 0; count < 512 && pos < bytes.byteLength; count++) {
+    const start = pos;
+    if (bytes.getUint8(pos++) !== 0xff) break;
+    while (pos < bytes.byteLength && bytes.getUint8(pos) === 0xff) pos++;
+    if (pos + 3 > bytes.byteLength) break;
+    const marker = bytes.getUint8(pos++);
+    const length = bytes.getUint16(pos);
+    const end = pos + length;
+    if (length < 2 || end > bytes.byteLength) break;
+
+    if (marker === 0xe1) {
+      // Remove APP1 from the decode copy. The browser must use the stored rows
+      // and columns, even when a camera asks viewers to rotate or mirror them.
+      parts.push(file.slice(keepFrom, start));
+      keepFrom = end;
+    } else if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+      if (components || length < 8 || bytes.getUint8(pos + 2) !== 8) break;
+      h = bytes.getUint16(pos + 3);
+      w = bytes.getUint16(pos + 5);
+      components = bytes.getUint8(pos + 7);
+      if (![1, 3, 4].includes(components) || length !== 8 + 3 * components) break;
+    } else if (marker === 0xda) {
+      if (!components || length < 6 || end >= file.size) break;
+      const channels = bytes.getUint8(pos + 2);
+      if (!channels || channels > components || length !== 6 + 2 * channels) break;
+      parts.push(file.slice(keepFrom));
+      return { w, h, source: new Blob(parts, { type: 'image/jpeg' }) };
+    } else if (!(marker >= 0xe0 && marker <= 0xef) && ![0xc4, 0xdb, 0xdd, 0xfe].includes(marker)) {
+      break; // Unrecognised frame type, standalone marker or image end before a scan.
+    }
+    pos = end;
+  }
+  throw new FileProblem(BAD_IMAGE);
+}
+
 export async function checkImage(file, limit) {
   if (!file || !file.size) throw new FileProblem(BAD_IMAGE);
-  if (file.size > 24 * 1024 * 1024) throw new FileProblem('Choose a PNG no larger than 24 MB.');
+  if (file.size > 24 * 1024 * 1024) throw new FileProblem('Choose an image no larger than 24 MB.');
   const header = new DataView(await file.slice(0, 24).arrayBuffer());
-  if (header.byteLength < 24 || header.getUint32(0) !== 0x89504e47 || header.getUint32(4) !== 0x0d0a1a0a ||
-      header.getUint32(8) !== 13 || header.getUint32(12) !== 0x49484452) throw new FileProblem(BAD_IMAGE);
-  const w = header.getUint32(16), h = header.getUint32(20);
-  if (!w || !h || Math.max(w, h) > 8192 || w * h > 16777216) throw new FileProblem('Choose a smaller PNG (up to 16 megapixels and 8192 pixels per side).');
+  let w, h, source;
+  if (header.byteLength === 24 && header.getUint32(0) === 0x89504e47 && header.getUint32(4) === 0x0d0a1a0a &&
+      header.getUint32(8) === 13 && header.getUint32(12) === 0x49484452) {
+    w = header.getUint32(16);
+    h = header.getUint32(20);
+    source = file.slice(0, file.size, 'image/png');
+  } else if (header.byteLength >= 2 && header.getUint16(0) === 0xffd8) {
+    const bytes = new DataView(await file.slice(0, 1024 * 1024).arrayBuffer());
+    ({ w, h, source } = jpegSource(file, bytes));
+  } else {
+    throw new FileProblem(BAD_IMAGE);
+  }
+  if (!w || !h || Math.max(w, h) > 8192 || w * h > 16777216) throw new FileProblem('Choose a smaller image (up to 16 megapixels and 8192 pixels per side).');
   if (limit < 1536) throw new FileProblem(DISPLAY_FAILED);
   const scale = Math.min(1, limit / Math.max(w, h), 4096 / Math.max(w, h));
-  return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) };
+  return { source, width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) };
 }
 
 async function readPair(files, binding, stand, limit) {
   const json = files.find((f) => /\.json$/i.test(f.name));
-  const png = files.find((f) => /\.png$/i.test(f.name));
-  if (!json) throw new FileProblem('No location file. Choose the JSON file with the PNG.');
+  const image = files.find((f) => /\.(png|jpe?g)$/i.test(f.name));
+  if (!json) throw new FileProblem('No location file. Choose the JSON file with the image.');
   if (json.size > 8192) throw new FileProblem('Choose a location file no larger than 8 KB.');
   let data;
   try { data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await json.arrayBuffer())); } catch { throw new FileProblem(BAD_LOCATION); }
   const location = locationFor(data, binding, stand);
-  if (!png) throw new FileProblem(files.length === 1 ? NO_IMAGE : BAD_IMAGE);
-  if (files.length !== 2) throw new FileProblem('Choose just one PNG and one location file.');
-  const { width, height } = await checkImage(png, limit);
-  const bitmap = await createImageBitmap(png, { resizeWidth: width, resizeHeight: height });
+  if (!image) throw new FileProblem(files.length === 1 ? NO_IMAGE : BAD_IMAGE);
+  if (files.length !== 2) throw new FileProblem('Choose just one image and one location file.');
+  const { source, width, height } = await checkImage(image, limit);
+  const bitmap = await createImageBitmap(source, { resizeWidth: width, resizeHeight: height });
   try {
     const canvas = document.createElement('canvas');
     canvas.width = width;

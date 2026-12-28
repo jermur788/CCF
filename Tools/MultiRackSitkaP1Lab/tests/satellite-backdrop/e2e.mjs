@@ -126,7 +126,7 @@ async function run(browser, url) {
   };
 
   // Four distinct corners and an off-centre magenta landmark at (12, 26) m. Positive Z goes up the image.
-  const png = await page.evaluate(() => {
+  const { png, jpeg } = await page.evaluate(() => {
     const c = document.createElement('canvas');
     c.width = c.height = 480;
     const ctx = c.getContext('2d');
@@ -136,10 +136,24 @@ async function run(browser, url) {
     }
     ctx.fillStyle = '#ff00ff';
     ctx.fillRect(145, 165, 30, 30);
-    return c.toDataURL().split(',')[1];
+    const png = c.toDataURL().split(',')[1];
+    // Exchange the east/west colours so reusing the old PNG would fail this check.
+    for (const [i, colour] of ['#00ffff', '#ff0000', '#ffff00', '#0000ff'].entries()) {
+      ctx.fillStyle = colour;
+      ctx.fillRect(i % 2 * 240, Math.floor(i / 2) * 240, 240, 240);
+    }
+    ctx.fillStyle = '#ff00ff';
+    ctx.fillRect(145, 165, 30, 30);
+    return { png, jpeg: c.toDataURL('image/jpeg', 0.96).split(',')[1] };
   });
   const image = { name: 'map.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') };
   const pair = [image, location(metadata)];
+  const encoded = Buffer.from(jpeg, 'base64');
+  assert.equal(encoded.readUInt16BE(), 0xffd8);
+  // EXIF IFD0 orientation 6 (rotate 90° clockwise). Bounds describe stored pixels.
+  const exif = Buffer.from('ffe1002245786966000049492a0008000000010012010300010000000600000000000000', 'hex');
+  const photo = { name: 'photo.jpeg', mimeType: 'image/jpeg',
+    buffer: Buffer.concat([encoded.subarray(0, 2), exif, encoded.subarray(2)]) };
   const angles = [{ polarDeg: 9, azimuthDeg: 0, zoom: 1.4 }, { polarDeg: 42, azimuthDeg: 112, zoom: 1.7 }];
   const pixels = (angle) => page.evaluate(async (pose) => {
     const d = (await import('./multi/map/view25d/adapter.js')).getActiveView25dDiagnostics();
@@ -218,6 +232,14 @@ async function run(browser, url) {
     await choose([image, location({ ...metadata, geoAnchor: null })]);
     await message('Check the location file');
     check(await credit.isVisible() && (await pixels(angles[0])).filter((v) => matches(v, 0)).length >= 3, 'bad replacements keep the old image');
+    const photoCredit = 'Synthetic JPEG with rotation tag';
+    await choose([photo, location({ ...metadata, attribution: photoCredit })]);
+    await page.waitForFunction((text) => document.getElementById('backdrop-credit').textContent === text, photoCredit);
+    const photoRows = await pixels(angles[0]);
+    const photoCounts = [1, 0, 3, 2, 4].map((group, k) =>
+      photoRows.slice(k * 25, k * 25 + 25).filter((rgb) => matches(rgb, group)).length);
+    console.log('JPEG placement', photoCounts);
+    check(photoCounts.every((n) => n >= 3), 'JPEG stored orientation and landmark at (12, 26) m despite EXIF', photoCounts);
     await panel(false);
     const tree = await findVisibleStandTree(cdp);
     check(tree, 'pickable tree under pointer');

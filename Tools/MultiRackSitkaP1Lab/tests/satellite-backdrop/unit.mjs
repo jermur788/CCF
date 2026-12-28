@@ -37,10 +37,43 @@ for (const file of [null, new Blob(), new Blob(['not a PNG']), new Blob([new Uin
   await assert.rejects(checkImage(file, 8192), /image|PNG/);
   passed++;
 }
-check(await checkImage(header(8192, 1024), 2048), { width: 2048, height: 256 });
-check(await checkImage(header(256, 512), 4096), { width: 256, height: 512 });
+async function dimensions(file, limit = 4096) {
+  const { width, height } = await checkImage(file, limit);
+  return { width, height };
+}
+check(await dimensions(header(8192, 1024), 2048), { width: 2048, height: 256 });
+check(await dimensions(header(256, 512), 4096), { width: 256, height: 512 });
 await assert.rejects(checkImage(header(256, 512), 512), /display/);
 passed++;
+// Handwritten header-only fixtures exercise the preflight independently of the browser decoder.
+const start = Buffer.from([255, 216]);
+const app = Buffer.from([255, 225, 0, 6, 255, 192, 255, 218]); // marker-looking bytes inside metadata
+const scan = Buffer.from([255, 218, 0, 8, 1, 1, 0, 0, 63, 0, 1, 255, 217]);
+function frame(w = 600, h = 300, kind = 0xc0) {
+  const bytes = Buffer.from([255, kind, 0, 11, 8, 0, 0, 0, 0, 1, 1, 17, 0]);
+  bytes.writeUInt16BE(w, 7);
+  bytes.writeUInt16BE(h, 5);
+  return bytes;
+}
+const jpeg = (...segments) => new File([start, ...segments], 'map.jpeg', { type: 'image/jpeg' });
+check(await dimensions(jpeg(app, frame(), scan)), { width: 600, height: 300 });
+check(await dimensions(jpeg(frame(8192, 2048, 0xc2), app, scan), 2048), { width: 2048, height: 512 });
+const filtered = await checkImage(jpeg(app, frame(), app, scan), 4096);
+check(Buffer.from(await filtered.source.arrayBuffer()), Buffer.concat([start, frame(), scan]));
+const renamed = new File([generateSyntheticWoodlandPng(30, 20)], 'image.jpg', { type: 'image/jpeg' });
+check((await checkImage(renamed, 4096)).source.type, 'image/png');
+check(await dimensions(renamed), { width: 30, height: 20 });
+for (const file of [
+  jpeg(), jpeg(app, scan), jpeg(frame()), jpeg(frame().subarray(0, 10)), jpeg(frame(), scan.subarray(0, 5)),
+  jpeg(frame(), frame(), scan), jpeg(frame(0), scan), jpeg(frame(8193), scan), jpeg(frame(4097, 4096), scan),
+  jpeg(frame(200, 300, 0xc3), scan), jpeg(Buffer.from([255, 225, 0, 0]), frame(), scan),
+  jpeg(Buffer.from([255, 225, 0, 1]), frame(), scan), jpeg(Buffer.from([255, 225, 255, 255]), frame(), scan),
+  jpeg(Buffer.alloc(1024 * 1024, 255), frame(), scan), jpeg(...Array(512).fill(app), frame(), scan),
+  jpeg(Buffer.from([255, 217]), frame(), scan), jpeg(Buffer.from([255, 192, 0, 8, 8, 0, 1, 0, 1, 3]), scan),
+]) {
+  await assert.rejects(checkImage(file, 8192), /image/);
+  passed++;
+}
 let saved;
 const page = { sessionStorage: { getItem: () => saved, setItem: (_, s) => { saved = s; } } };
 const clean = { style: 'clean', opacity: 65 };

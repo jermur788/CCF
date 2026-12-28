@@ -666,11 +666,11 @@
               </select>
               <label>Backdrop Opacity <input type="range" id="backdrop-opacity" min="0" max="100" value="65" aria-label="Backdrop Opacity"><output id="backdrop-percent" for="backdrop-opacity">65%</output></label>
               <button type="button" id="backdrop-load" aria-describedby="backdrop-help">Load local imagery</button>
-              <input type="file" id="backdrop-files" multiple accept=".png,.json" aria-label="Local image and location file" hidden>
-              <p class="pop-empty" id="backdrop-help">Choose a PNG and a JSON file with its map anchor, bounds in metres and credit. Reloading or changing woodland clears both.</p>
+              <input type="file" id="backdrop-files" multiple accept=".jpg,.jpeg,.png,.json" aria-label="Local image and location file" hidden>
+              <p class="pop-empty" id="backdrop-help">Choose a JPEG or PNG plus JSON with its map anchor, bounds in metres and credit. Reloading or changing woodland clears both.</p>
               <details class="pop-empty">
                 <summary>Location file fields</summary>
-                Use a geoAnchor object with originKind (“site-origin”, “survey-point” or “survey-corner”), WGS84 lonDeg and latDeg, localOriginXM, localOriginZM and bearingDeg clockwise from north. Add a bounds object with minXM, minZM, maxXM and maxZM, and attribution as plain text. Image top is local +Z.
+                Use a geoAnchor object with originKind (“site-origin”, “survey-point” or “survey-corner”), WGS84 lonDeg and latDeg, localOriginXM, localOriginZM and bearingDeg clockwise from north. Add a bounds object with minXM, minZM, maxXM and maxZM, and attribution as plain text. Image top is local +Z. JPEG rotation tags are ignored.
               </details>
               <p id="backdrop-note" role="status" hidden></p>
             </div>
