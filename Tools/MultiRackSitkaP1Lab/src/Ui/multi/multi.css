@@ -3192,7 +3192,11 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .backdrop-controls output { min-width: 4ch; text-align: right; }
 .backdrop-controls .pop-label, .backdrop-controls p { margin: 0; }
 #backdrop-credit {
-  position: absolute; bottom: 3px; left: 5px; z-index: 3; pointer-events: none;
+  align-self: flex-start; margin-left: var(--s2-gap); pointer-events: none;
   padding: 2px 6px; border-radius: 4px; background: var(--ov-bg); color: var(--text);
-  font-size: .72rem; max-width: 25vw; overflow-wrap: anywhere;
+  font-size: .72rem; max-width: calc(100% - 2 * var(--s2-gap)); overflow-wrap: anywhere;
 }
+
+/* The credit has its own row below the lens bar. Let an open panel scroll within the remaining height. */
+.ov-foot:has(> #backdrop-credit:not([hidden])) { max-height: calc(100% - var(--s2-panel-top) - 2 * var(--s2-gap)); }
+.ov-foot:has(> #backdrop-credit:not([hidden])) .ov-foot-pops { min-height: 0; }

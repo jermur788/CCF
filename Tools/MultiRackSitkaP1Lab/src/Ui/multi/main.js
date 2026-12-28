@@ -41,6 +41,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   // The loading screen's forestry quote, before anything else (intro/intro.js).
   useQuoteBank(FORESTRY_QUOTES);
   const mapRenderer = assertMapRenderer(createView25dRenderer());
+  let backdrop; // Controls are wired during page startup, independently of stand mounting.
   let standViewStarted = false;
   let standViewAvailable = false;
   let cameraSessionId = null;
@@ -50,6 +51,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   function showStandViewUnavailable(contextLost) {
     const restoreFocus = endCropInspectionUi() || byId('view25d-host').contains(document.activeElement);
     standViewAvailable = false;
+    backdrop?.standUnavailable();
     mapRenderer.destroy();
     syncCropInspectButton();
     renderMapControls(mapRenderer.getCameraState());
@@ -2807,7 +2809,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   }
 
   function renderAll() {
-    bindBackdrop(state.view?.sessionId);
+    backdrop.bind(state.view?.sessionId);
     if (!state.view || !state.labels) return;
     updateWoodlandChosen();
     syncStartMenuAfterRender();
@@ -5097,7 +5099,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     state.woodlandChosen = true;
     return scenarioOneMenuState().mode === 'start';
   }, scenarioWalkStage, showArea);
-  const bindBackdrop = wireBackdrop(mapRenderer, allAreas);
+  backdrop = wireBackdrop(mapRenderer, allAreas);
   initSymbolArt();
   initExplainPopover();
   wire();

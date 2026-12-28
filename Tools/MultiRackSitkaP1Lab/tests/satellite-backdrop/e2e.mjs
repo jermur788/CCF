@@ -1,5 +1,7 @@
 // From the lab after a Release build: CCF_ANGLE=gl timeout 180s node tests/satellite-backdrop/e2e.mjs 1280x720
 // Repeat for 1920x1080. Optional BACKDROP_SHOTS directory or BACKDROP_MUTATE=mirror|credit.
+import { coveredCredit } from './credit.mjs';
+import { taggedPng } from './png.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -232,6 +234,52 @@ async function run(browser, url) {
     await choose([image, location({ ...metadata, geoAnchor: null })]);
     await message('Check the location file');
     check(await credit.isVisible() && (await pixels(angles[0])).filter((v) => matches(v, 0)).length >= 3, 'bad replacements keep the old image');
+    // Probe the browser decoder directly as well as the actual files passed to it by the page.
+    for (const [kind, tag] of [['eXIf', 3], ['eXIf', 6], ['tEXt', 6], ['zTXt', 6], ['iTXt', 6]]) {
+      const probe = await page.evaluate(async (data) => {
+        const { checkImage } = await import('./multi/map/backdrop.js');
+        const original = new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/png' });
+        async function corners(source) {
+          const bitmap = await createImageBitmap(source);
+          const canvas = document.createElement('canvas');
+          canvas.width = canvas.height = 2;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(bitmap, 0, 0, 2, 2);
+          bitmap.close();
+          return [...ctx.getImageData(0, 0, 2, 2).data];
+        }
+        return { native: await corners(original), local: await corners((await checkImage(original, 4096)).source) };
+      }, taggedPng(image.buffer, kind, tag).toString('base64'));
+      console.log('PNG native RGBA', kind, tag, probe.native.join(','));
+      check(probe.local.join(',') === '255,0,0,255,0,255,255,255,0,0,255,255,255,255,0,255',
+        'decoded PNG keeps stored corners with ' + kind + ' orientation ' + tag, probe);
+    }
+    let orientation = 3;
+    for (const attribution of ['Contains Ordnance Survey data © Crown copyright and database right 2026', 'W'.repeat(120)]) {
+      await panel(true);
+      await choose([{ ...image, buffer: taggedPng(image.buffer, 'eXIf', orientation) }, location({ ...metadata, attribution })]);
+      await page.waitForFunction((text) => document.getElementById('backdrop-credit').textContent === text, attribution);
+      const tagged = await pixels(angles[0]);
+      const counts = [0, 1, 2, 3, 4].map((k) =>
+        tagged.slice(k * 25, k * 25 + 25).filter((rgb) => matches(rgb, k)).length);
+      check(counts.every((n) => n >= 3), 'PNG ground placement and landmark with eXIf orientation ' + orientation, counts);
+      orientation = 6;
+      const inspector = el('inspector-toggle');
+      const original = await inspector.getAttribute('aria-expanded');
+      for (const side of ['true', 'false']) {
+        if (await inspector.getAttribute('aria-expanded') !== side) await inspector.click();
+        for (const overlays of [true, false]) {
+          await panel(overlays);
+          await ready();
+          assert.equal(await inspector.getAttribute('aria-expanded'), side);
+          assert.equal(await el('overlays-panel').isVisible(), overlays);
+          const obstruction = await coveredCredit(credit);
+          check(!obstruction, `${attribution.length} character credit clear and click-through, inspector ${side}, overlays ${overlays}`, obstruction);
+        }
+      }
+      if (await inspector.getAttribute('aria-expanded') !== original) await inspector.click();
+      await panel(true);
+    }
     const photoCredit = 'Synthetic JPEG with rotation tag';
     await choose([photo, location({ ...metadata, attribution: photoCredit })]);
     await page.waitForFunction((text) => document.getElementById('backdrop-credit').textContent === text, photoCredit);
@@ -303,8 +351,24 @@ async function run(browser, url) {
     await panel(true);
     await message('No map location');
     check(!await credit.isVisible(), 'different woodland drops imagery');
-    await choose(pair);
-    await credit.waitFor();
+    await style.selectOption('clean');
+    // Hold a real File read across a style change.
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function () {
+        delete File.prototype.arrayBuffer;
+        await new Promise((resolve) => { window.finishRead = resolve; });
+        return read.call(this);
+      };
+    });
+    const slowCredit = 'Loaded across style change';
+    await choose([image, location({ ...metadata, attribution: slowCredit })]);
+    await page.waitForFunction(() => window.finishRead);
+    await style.selectOption('satellite');
+    check(!/No map location/.test(await note.textContent()), 'no missing location warning during a file read');
+    await page.evaluate(() => window.finishRead());
+    await page.waitForFunction((text) => document.getElementById('backdrop-credit').textContent === text, slowCredit);
+    check(await credit.isVisible(), 'style change during a file read keeps the new pair');
     await panel(false);
     await el('view25d-contours').press('Enter');
     check(await page.evaluate(async () => (await import('./multi/map/view25d/adapter.js')).getActiveView25dDiagnostics().contours.drawnInScene),
@@ -323,6 +387,17 @@ async function run(browser, url) {
     });
     check(onHill.filter((v, i) => matches(v, (i % 16 < 8 ? 2 : 0) + (i >= 128 ? 1 : 0))).length > 8,
       'the same image follows the engine terrain');
+    await page.evaluate(() => {
+      const gl = document.querySelector('#view25d-host canvas').getContext('webgl2');
+      gl.getExtension('WEBGL_lose_context').loseContext();
+    });
+    await el('view25d-notice').waitFor();
+    check(!await credit.isVisible(), 'stand context loss removes credit');
+    await panel(true);
+    await style.selectOption('clean');
+    await style.selectOption('satellite');
+    check(!await credit.isVisible() && !await page.locator('.backdrop-stage').count() &&
+      !/Preparing/.test(await note.textContent()), 'style changes cannot restart a lost stand');
     await page.reload();
     await enter();
     await panel(true);

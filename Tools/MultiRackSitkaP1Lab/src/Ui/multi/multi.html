@@ -541,7 +541,6 @@
         </defs>
       </svg>
       <div id="view25d-host" class="view25d-host" hidden></div>
-      <span id="backdrop-credit" hidden></span>
       <p id="view25d-notice" class="ov-pill view25d-notice" role="status" tabindex="-1" hidden></p>
       <!-- UI Redesign Slice 2 (Fable blend): the map fills the window and everything floats over it in rounded groups. Top left:
            status bar. Top right: panel buttons and the butter Advance Year pill. Left: the tools rail and the tutorial card.
@@ -667,10 +666,10 @@
               <label>Backdrop Opacity <input type="range" id="backdrop-opacity" min="0" max="100" value="65" aria-label="Backdrop Opacity"><output id="backdrop-percent" for="backdrop-opacity">65%</output></label>
               <button type="button" id="backdrop-load" aria-describedby="backdrop-help">Load local imagery</button>
               <input type="file" id="backdrop-files" multiple accept=".jpg,.jpeg,.png,.json" aria-label="Local image and location file" hidden>
-              <p class="pop-empty" id="backdrop-help">Choose a JPEG or PNG plus JSON with its map anchor, bounds in metres and credit. Reloading or changing woodland clears both.</p>
+              <p class="pop-empty" id="backdrop-help">Choose a JPEG or PNG and a JSON file with its map anchor, bounds in metres and credit. Align the image first (+Z up, +X right).</p>
               <details class="pop-empty">
                 <summary>Location file fields</summary>
-                Use a geoAnchor object with originKind (“site-origin”, “survey-point” or “survey-corner”), WGS84 lonDeg and latDeg, localOriginXM, localOriginZM and bearingDeg clockwise from north. Add a bounds object with minXM, minZM, maxXM and maxZM, and attribution as plain text. Image top is local +Z. JPEG rotation tags are ignored.
+                Use a geoAnchor object with originKind (“site-origin”, “survey-point” or “survey-corner”), WGS84 lonDeg and latDeg, localOriginXM, localOriginZM and bearingDeg clockwise from north. Add a bounds object with minXM, minZM, maxXM and maxZM, and attribution as plain text. The anchor and bearing do not rotate your image. Rotation tags are ignored. Reloading or changing woodland clears both files.
               </details>
               <p id="backdrop-note" role="status" hidden></p>
             </div>
@@ -766,6 +765,7 @@
             </div>
           </div>
         </div>
+        <span id="backdrop-credit" hidden></span>
       </div>
       <!-- Display controls use the live stand camera. The page still owns marking and the Fell plan. -->
       <section id="crop-inspect-bar" class="map-overlay ov-inspect" aria-labelledby="crop-inspect-heading" hidden>
