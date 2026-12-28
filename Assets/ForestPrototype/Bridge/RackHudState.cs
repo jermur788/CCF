@@ -43,7 +43,7 @@ internal sealed class RackDisplay
 {
     public readonly RackWaypoint Waypoint = new();
     public bool TabletHelp { get; private set; }
-    internal const string HelpKey = "CCF.RackTablet.Controls.v1";
+    internal const string HelpKey = "CCF.RackTablet.Controls.v2";
 
     public void ShowTabletHelpOnce()
     {

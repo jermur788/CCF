@@ -135,7 +135,7 @@ internal static class RackCoach
                 return Card($"Keep {Tree(first.Starter)} for timber",
                     (first.Starter == RackFirstWalk.StarterCropTree ? "" : "The usual example is unavailable. ") +
                     "Look at its trunk and upper crown. Keep it as your first Crop Tree.",
-                    (first.Step == RackStep.FirstInspect ? "Aim nearby and press E to inspect. " : "Lower the tablet with Esc. ") +
+                    (first.Step == RackStep.FirstInspect ? "Aim nearby and press E to inspect. " : "") +
                     $"{Can("CropTree", "C")} the trunk to paint it blue.",
                     "A Crop Tree is one you choose to grow on for timber. Painting records your choice. Nothing is cut here.");
             case RackStep.FirstRival:

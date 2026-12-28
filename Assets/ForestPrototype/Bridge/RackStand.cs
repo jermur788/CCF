@@ -1123,9 +1123,14 @@ internal sealed class RackStand
         if (cue.Id != null) byId.TryGetValue(cue.Id, out tree);
         var point = cue.Point;
         var marker = waypointRenderer.transform;
-        marker.position = new Vector3(point.x, surface.SurfaceHeight(point.x, point.y), point.y);
-        float radius = Mathf.Max(.65f, (tree?.dbh ?? 0) * .005f + .38f);
-        marker.localScale = new Vector3(radius, tree == null ? .85f : 2.45f, radius);
+        // At arm's length keep both rims in view around the paint. A full-size
+        // barrel here would put the eye inside the gold wall and tint the tablet.
+        float approach = tree == null ? 0 : Mathf.InverseLerp(3, .7f, cue.DistanceM);
+        float bark = (tree?.dbh ?? 0) * .005f;
+        float radius = Mathf.Lerp(Mathf.Max(.65f, bark + .38f), bark + .07f, approach);
+        float height = tree == null ? .85f : Mathf.Lerp(2.45f, .46f, approach);
+        marker.position = new Vector3(point.x, surface.SurfaceHeight(point.x, point.y) + 1.24f * approach, point.y);
+        marker.localScale = new Vector3(radius, height, radius);
         waypointRenderer.enabled = true;
     }
 

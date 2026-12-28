@@ -1156,6 +1156,12 @@ public sealed class RackFirstWalkTests
                 Assert.That(Vector2.Distance(Places[Rival], new Vector2(bounds.center.x, bounds.center.z)), Is.LessThan(.01f));
                 walk.Display.Toggle();
             }
+            Camera.main.transform.position = new Vector3(5, 1.6f, 28.3f);
+            Assert.That(walk.Frame().Cue.Id, Is.EqualTo(Rival));
+            var close = GameObject.Find("Waypoint").GetComponent<MeshRenderer>();
+            Assert.That(close.enabled, Is.True);
+            Assert.That(close.bounds.size.x, Is.InRange(.21f, .5f), "Clear the 20 cm trunk without engulfing the eye");
+            Assert.That(close.bounds.size.y, Is.InRange(.35f, .6f));
             return Task.CompletedTask;
         });
     }
