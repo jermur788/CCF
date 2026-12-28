@@ -2,7 +2,7 @@
 
 [Root detail](root-detail.jpg) · [Under-canopy repair](shaded-feet.jpg) · [Inspect, spray, preview and revisit](mark-and-return.jpg)
 
-**Performance remains open.** The pale rims have gone. The 1080p median increase was small but every clock-matched pair was slower. See [measurements](#frame-times).
+**The small frame cost is an owner-accepted risk, not a pass.** The pale rims have gone. The 1080p median increase was small but every clock-matched pair was slower. See [the decision](#accepted-risk) and [measurements](#frame-times).
 
 Linux **CCF-S1-20261228-L112-713aab2** uses `713aab2ab78581fe1f9b69435775b1c08176bee2`. L109 (`f845a52cd`) differs from base `68c70188d` only in documentation. Only this handoff folder changes after the build commit. Run `git log -1 --format=%H -- HANDOFF.md` here for the handoff SHA. Both identities are in the verification record.
 
@@ -117,6 +117,17 @@ Linux Vulkan on GTX 980M, highest quality, identical stands, poses and real inpu
 | 1080p | 10/22 | 10 | +0.135 / +0.090 | 0.337 (1 view) | 0.411 |
 
 Both paired shifts fit inside observed baseline variation. The consistent slowdown at 1080p blocks acceptance. Only two pairs qualified at 720p, too few for confidence. Across all views, comparing the mean of each build’s two medians per view, 8/11 were slower at each resolution. Median shifts were +0.166 and +0.194 ms. Mean sampled clocks were 842 versus 832 MHz and 817 versus 814 MHz. No further cycles were added.
+
+## Accepted risk
+
+On 2026-12-28 the owner accepted two costs of L112 and chose not to run a second repair:
+
+* **Frame time at 1080p:** about 0.14 ms, or 0.7% (paired median +0.135 ms, all 10 matched pairs slower).
+* **Q gap preview:** a hitch of about 70 ms on each press. The reviewer measured slowest frames of 69–74 ms against about 25 ms in L109. The builder's 1080p capture above peaked at 130.9 ms.
+
+The timing rule still failed, and the independent review of `376e0b675` still reads `INTEGRATION DECISION: NEEDS CHANGES`, for frame time only. It is in `REVIEW.md` on `review/unity-3d-trunk-moss-grounding-20261228` (`1461137a4`). This acceptance does not turn it into an approval.
+
+**The merge into `integration/unity-3d` is on hold until the owner has played L112.**
 
 ## Evidence and limits
 
