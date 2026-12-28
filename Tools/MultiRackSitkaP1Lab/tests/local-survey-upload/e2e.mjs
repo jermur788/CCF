@@ -252,7 +252,12 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
     check(await oneWindow('inspect-dialog', 'inspect-upload') && await $('inspect-choice-1').isChecked(),
       action + ' returns to the upload button with Mersch still selected');
   }
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await $('inspect-dialog').waitFor({ state: 'hidden' });
+  check(await eventually(() => page.evaluate(() => document.activeElement.id), id => id === 'start-survey-upload') === 'start-survey-upload',
+    'leaving the catalogue returns focus to the original menu control');
+  await $('start-inspect').evaluate(button => button.click());
+  await upload.click();
   await $('survey-upload-dialog').waitFor();
   await give('catalogue.csv', files.TREE_LIST_CSV);
   await plots().first().waitFor();
@@ -376,7 +381,11 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
     && /Year-0/.test(await $('inspection-map-heading').innerText()) && /read-only/.test(await $('inspection-banner-title').innerText())
     && /diameter/i.test(await $('inspection-blockers').innerText()), 'read-only Year 0 shows disabled Advance and the diameter blocker', await $('inspection-banner').innerText());
   if (SHOTS) {
-    await page.locator('#inspection-tree [data-insp-field="heightM"]').evaluate(row => row.scrollIntoView({ block: 'center' }));
+    // Show all three kinds of measurement below the sticky table heading, keeping the map in view.
+    await page.locator('#inspection-tree [data-insp-field="dbhCm"]').evaluate(row => {
+      const side = row.closest('.inspection-side');
+      side.scrollTop += row.getBoundingClientRect().top - side.getBoundingClientRect().top - row.closest('table').tHead.offsetHeight - 4;
+    });
     await shot('15-drone-missing');
   }
   const start = await viewBox();
