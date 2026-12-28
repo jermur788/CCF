@@ -69,6 +69,8 @@
             <div class="row">
               <button type="submit" class="btn btn-primary" id="chat-send">Send</button>
               <button type="button" class="btn" id="chat-send-screen" title="Sends your message with a picture of this workbench (nothing else on your computer)">Send with my screen</button>
+              <button type="button" class="btn" id="chat-mic" aria-pressed="false">🎤 Speak</button>
+              <meter id="chat-mic-level" min="0" max="1" aria-label="Microphone level" hidden></meter>
               <button type="button" class="btn" id="copy-bundle">Copy context</button>
               <button type="button" class="btn" id="clear-chat">Clear</button>
             </div>
@@ -86,6 +88,19 @@
       <div class="row">
         <button type="submit" class="btn btn-primary" id="casebook-confirm" value="save">Save</button>
         <button type="button" class="btn" id="casebook-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="build-dialog" class="dialog build-dialog" aria-label="Build this">
+    <form method="dialog" class="dialog-form" id="build-form">
+      <h2>Build this?</h2>
+      <p>A separate Claude makes this change on its own copy and tests it. It then shows you the result in T3 Code and asks before installing anything. It uses your Claude plan, like any T3 Code thread.</p>
+      <label class="dialog-field">What to build (edit it if you like) <textarea id="build-request" rows="12" maxlength="5000"></textarea></label>
+      <p class="build-error" id="build-error" role="alert"></p>
+      <div class="row">
+        <button type="submit" class="btn btn-primary" id="build-confirm">Start building</button>
+        <button type="button" class="btn" id="build-cancel">Cancel</button>
       </div>
     </form>
   </dialog>

@@ -31,8 +31,9 @@ internal static class CalibrationContext
         "what they are looking at, so use it to work out what \"this\", \"here\" or \"that button\" means and to judge layout, but take " +
         "every figure from the context, not from the picture (it leaves out the mouse pointer and open drop-down lists). Without one, answer from the context; suggest that button only if you truly need to see the screen. The game's map and " +
         "panels are on the left and this workbench panel on the right. When the owner wants the workbench or the game itself " +
-        "changed, talk it through, then write a short change note they can hand to the builder: what is on screen now, what " +
-        "should change, and the files concerned if you know them. Keep replies under about 250 words unless asked for more.";
+        "changed, talk it through, then write a short, complete change note: what is on screen now, what " +
+        "should change, and the files concerned if you know them. A \"Build this\" button under your newest reply hands that reply to a separate Claude that " +
+        "makes the change, so put the whole note in one reply and tell them they can press it. Keep replies under about 250 words unless asked for more.";
 
     /// <summary>Added for a route that can read files: what is there to look up.</summary>
     internal static string FileInstructions(string? source) =>

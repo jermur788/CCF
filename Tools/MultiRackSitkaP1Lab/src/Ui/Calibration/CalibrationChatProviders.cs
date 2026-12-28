@@ -269,21 +269,9 @@ internal static class CalibrationProcess
         TimeSpan timeout, CancellationToken cancel, IReadOnlyDictionary<string, string>? files = null, byte[]? screen = null)
     {
         var workDir = CalibrationFileSeam.CreateCliWorkFolder();
-        var start = new ProcessStartInfo(executable)
-        {
-            WorkingDirectory = workDir.FullName,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-        };
+        var start = Start(executable);
+        start.WorkingDirectory = workDir.FullName;
         foreach (string arg in arguments) start.ArgumentList.Add(arg);
-        start.Environment.Clear();
-        foreach (string name in AllowedEnvironment)
-            if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value) start.Environment[name] = value;
         start.Environment["TMPDIR"] = workDir.FullName;
         start.Environment["TERM"] = "dumb";
         start.Environment["NO_COLOR"] = "1";
@@ -328,6 +316,25 @@ internal static class CalibrationProcess
         }
     }
 
+    /// <summary>A child with all its pipes redirected and only the allow-listed environment.</summary>
+    internal static ProcessStartInfo Start(string executable)
+    {
+        var start = new ProcessStartInfo(executable)
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        start.Environment.Clear();
+        foreach (string name in AllowedEnvironment)
+            if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value) start.Environment[name] = value;
+        return start;
+    }
+
     private static async Task Drain(StreamReader reader, StringBuilder? into, CancellationToken cancel, Action? overflow = null)
     {
         var buffer = new char[4096];
@@ -345,7 +352,7 @@ internal static class CalibrationProcess
         }
     }
 
-    private static void Kill(Process process)
+    internal static void Kill(Process process)
     {
         try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
         catch (InvalidOperationException) { }

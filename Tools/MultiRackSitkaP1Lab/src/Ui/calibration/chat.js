@@ -6,10 +6,13 @@ import { api } from './api.js';
 import { byId, el, clear, setStatus } from './dom.js';
 import { markdown } from './markdown.js';
 import { captureView } from './view.js';
+import { initVoice } from './voice.js';
 
 let options = []; // { value, provider, model, kind }
 let fallback = '';
 let busy = false;
+let build = { available: false, status: '' };
+let started = ''; // the newest change handed to the builder
 let lastPicture = ''; // what the assistant was shown with the newest message
 
 export async function initChat() {
@@ -28,6 +31,11 @@ export async function initChat() {
   byId('clear-chat').addEventListener('click', () => void clearChat());
   byId('copy-bundle').addEventListener('click', () => void copyBundle());
   byId('bundle-close').addEventListener('click', () => byId('bundle-dialog').close());
+  byId('build-cancel').addEventListener('click', () => byId('build-dialog').close());
+  byId('build-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    void startBuild();
+  });
   await loadProviders();
 }
 
@@ -43,6 +51,8 @@ async function loadProviders() {
     payload = { providers: [], anyAvailable: false, fallback: '' };
   }
   fallback = payload.fallback;
+  build = payload.build ?? build;
+  initVoice(payload.voice ?? { available: false, status: 'The microphone is not available.' });
   for (const p of payload.providers) {
     const group = el('optgroup', { label: p.label + ' [' + p.kind.toUpperCase() + ']' + (p.available ? '' : ' — unavailable') });
     if (p.available) {
@@ -100,9 +110,45 @@ export function renderThread(turns) {
   }
   const newest = turns.findLast((t) => t.role === 'user');
   if (newest?.screen && lastPicture) [...thread.querySelectorAll('.turn.user')].at(-1).append(shown(lastPicture));
+  const answer = thread.querySelector('.turn.assistant:last-child');
+  if (answer) answer.append(buildButton(turns.at(-1).text));
+  if (started) thread.append(el('div', { className: 'turn system', id: 'build-started', text: started }));
   // A long reply is read from its start: the newest question goes to the top.
   const question = [...thread.querySelectorAll('.turn.user')].at(-1);
   if (question) thread.scrollTop += question.getBoundingClientRect().top - thread.getBoundingClientRect().top;
+}
+
+function buildButton(text) {
+  const button = el('button', { type: 'button', className: 'btn', text: 'Build this…', title: build.status, disabled: !build.available });
+  button.addEventListener('click', () => {
+    byId('build-request').value = text.slice(0, 5000);
+    byId('build-error').textContent = '';
+    byId('build-dialog').showModal();
+  });
+  return el('div', { className: 'turn-build' }, button);
+}
+
+async function startBuild() {
+  const confirm = byId('build-confirm');
+  const request = byId('build-request').value.trim();
+  if (confirm.disabled || request.length === 0) return;
+  confirm.disabled = true;
+  confirm.textContent = 'Starting…';
+  byId('build-error').textContent = '';
+  try {
+    const { title } = await api.build(request);
+    started = 'Building has started. Open T3 Code and look for “' + title + '”: you can watch it, talk to it, and decide there whether to install the result.';
+    document.getElementById('build-started')?.remove();
+    const thread = byId('chat-thread');
+    thread.append(el('div', { className: 'turn system', id: 'build-started', text: started }));
+    thread.scrollTop = thread.scrollHeight;
+    byId('build-dialog').close();
+  } catch (error) {
+    byId('build-error').textContent = 'Not started: ' + error.message;
+  } finally {
+    confirm.disabled = false;
+    confirm.textContent = 'Start building';
+  }
 }
 
 function shown(picture) {
@@ -136,7 +182,7 @@ async function send(withScreen = false) {
     thread.append(waiting);
     thread.scrollTop = thread.scrollHeight;
     const result = await api.chat(pick.provider, pick.model, message, screenId);
-    input.value = '';
+    if (input.value.trim() === message) input.value = ''; // keep anything typed or spoken meanwhile
     renderThread(result.chat);
     setStatus('Reply received from ' + pick.model + '.');
   } catch (error) {
@@ -167,6 +213,7 @@ async function clearChat() {
   try {
     const result = await api.clearChat();
     lastPicture = '';
+    started = '';
     renderThread(result.chat);
     setStatus('Chat cleared.');
   } catch (error) {

@@ -18,7 +18,7 @@ internal sealed partial class PlayerApi
     private static readonly byte[] CalibrationPageHtml = MultiEmbeddedAsset("SitkaP1.Ui.calibration.calibration.html");
     private static readonly byte[] CalibrationPageCss = MultiEmbeddedAsset("SitkaP1.Ui.calibration.calibration.css");
     private static readonly string[] CalibrationModules =
-        { "api.js", "dom.js", "game.js", "inspector.js", "chat.js", "markdown.js", "view.js", "whatif.js", "main.js" };
+        { "api.js", "dom.js", "game.js", "inspector.js", "chat.js", "markdown.js", "view.js", "voice.js", "voice-worklet.js", "whatif.js", "main.js" };
 
     private CalibrationService? calibration;
 
@@ -64,6 +64,8 @@ internal sealed partial class PlayerApi
             WriteJsonAsync(context, StatusCodes.Status200OK, Calibration.Providers()))));
         routes.Add("api/calibration/chat", new("POST", CalibrationChatAsync));
         routes.Add("api/calibration/chat/screen", new("POST", CalibrationScreenAsync));
+        routes.Add("api/calibration/voice", new("POST", CalibrationVoiceAsync));
+        routes.Add("api/calibration/build", new("POST", CalibrationBuildAsync));
         routes.Add("api/calibration/chat/clear", new("POST", CalibrationChatClearAsync));
         routes.Add("api/calibration/context", new("GET", context => Calibrated(context, () =>
             WriteJsonAsync(context, StatusCodes.Status200OK, Calibration.ContextBundle()))));
@@ -157,20 +159,64 @@ internal sealed partial class PlayerApi
             await WriteErrorAsync(context, StatusCodes.Status415UnsupportedMediaType, "UnsupportedMediaType", "the picture must be image/jpeg");
             return;
         }
-        // Above our own limit, so this method (not the web server) explains an oversized picture.
+        if (await ReadCalibrationUploadAsync(context, CalibrationService.MaxScreenBytes) is not { } picture)
+        {
+            await WriteErrorAsync(context, StatusCodes.Status413PayloadTooLarge, "ChatScreenTooLarge", "the picture of the workbench is too large");
+            return;
+        }
+        await Calibrated(context, () => WriteJsonAsync(context, StatusCodes.Status200OK, new { screenId = Calibration.KeepScreen(picture) }));
+    }
+
+    /// <summary>
+    /// The microphone: a recording as 16 kHz mono 32-bit floats, answered with its words and then forgotten. An empty body
+    /// only gets the voice engine ready.
+    /// </summary>
+    private async Task CalibrationVoiceAsync(HttpContext context)
+    {
+        if (!string.Equals(context.Request.ContentType, "application/octet-stream", StringComparison.OrdinalIgnoreCase))
+        {
+            await WriteErrorAsync(context, StatusCodes.Status415UnsupportedMediaType, "UnsupportedMediaType", "the recording must be application/octet-stream");
+            return;
+        }
+        if (await ReadCalibrationUploadAsync(context, CalibrationVoice.MaxBytes) is not { } recording)
+        {
+            await WriteErrorAsync(context, StatusCodes.Status413PayloadTooLarge, "VoiceTooLong", "the recording is too long; keep it under three minutes");
+            return;
+        }
+        await Calibrated(context, async () =>
+        {
+            string text = await Calibration.Voice.TranscribeAsync(recording);
+            await WriteJsonAsync(context, StatusCodes.Status200OK, new { text });
+        });
+    }
+
+    /// <summary>The owner's Build button: hands the agreed change to a separate Claude in T3 Code.</summary>
+    private async Task CalibrationBuildAsync(HttpContext context)
+    {
+        var request = await ReadMultiRequestAsync<CalibrationBuildRequest>(context, ["request"]);
+        if (request is null) return;
+        await Calibrated(context, async () =>
+        {
+            string title = await Calibration.BuildAsync(request.Request ?? "");
+            await WriteJsonAsync(context, StatusCodes.Status200OK, new { title });
+        });
+    }
+
+    /// <summary>A raw body up to <paramref name="most"/> bytes, or null when it is larger.</summary>
+    private static async Task<byte[]?> ReadCalibrationUploadAsync(HttpContext context, int most)
+    {
+        // Above our own limit, so the caller (not the web server) explains an oversized body.
         var limit = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
-        if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = CalibrationService.MaxScreenBytes + 65_536;
-        using var picture = new MemoryStream();
+        if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = most + 65_536;
+        using var body = new MemoryStream();
         var chunk = new byte[65_536];
         int read;
         while ((read = await context.Request.Body.ReadAsync(chunk, context.RequestAborted)) > 0)
         {
-            picture.Write(chunk, 0, read);
-            if (picture.Length <= CalibrationService.MaxScreenBytes) continue;
-            await WriteErrorAsync(context, StatusCodes.Status413PayloadTooLarge, "ChatScreenTooLarge", "the picture of the workbench is too large");
-            return;
+            // The rest of an oversized body is read and dropped: answering while the page still sends can lose the answer.
+            if (body.Length <= most) body.Write(chunk, 0, read);
         }
-        await Calibrated(context, () => WriteJsonAsync(context, StatusCodes.Status200OK, new { screenId = Calibration.KeepScreen(picture.ToArray()) }));
+        return body.Length <= most ? body.ToArray() : null;
     }
 
     private async Task CalibrationChatClearAsync(HttpContext context)
@@ -226,6 +272,8 @@ internal sealed partial class PlayerApi
     private sealed record CalibrationCasebookRequest(string? Note);
 
     private sealed record CalibrationChatRequest(string? Provider, string? Model, string? Message, string? ScreenId);
+
+    private sealed record CalibrationBuildRequest(string? Request);
 
     private sealed record CalibrationEmptyRequest();
 }

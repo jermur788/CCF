@@ -27,7 +27,7 @@ internal sealed record CalibrationStatePayload(CalibrationSnapshot Snapshot, Ext
 internal sealed record CalibrationStandInfo(string Id, string Title, string Description, bool Active);
 
 internal sealed record CalibrationProvidersPayload(IReadOnlyList<CalibrationProviderInfo> Providers, bool AnyAvailable,
-    string Fallback);
+    string Fallback, CalibrationToolStatus Voice, CalibrationToolStatus Build);
 
 internal sealed record CalibrationContextPayload(string Instructions, string Context, string Conversation, string Bundle,
     CalibrationLiveContext Live);
@@ -139,7 +139,13 @@ internal sealed class CalibrationService
         if (testMode) list.Add(new MockChatProvider(planted));
         var secrets = new CalibrationSecrets(new[] { anthropicKey, openAiKey, planted });
         var casebook = new CalibrationCasebook(Env(CalibrationCasebook.FolderVariable), Env("HOME") ?? Env("USERPROFILE"));
-        return new CalibrationService(CalibrationStandCatalog.Default(), list.AsReadOnly(), secrets, casebook);
+        // A test never reaches the owner's real T3 Code: it must name a stand-in folder.
+        var t3 = T3Code.Find(testMode ? Env("SITKAP1_CALIBRATION_TEST_T3_FOLDER") : Env("HOME") is { Length: > 0 } home ? Path.Combine(home, ".t3") : null);
+        return new CalibrationService(CalibrationStandCatalog.Default(), list.AsReadOnly(), secrets, casebook)
+        {
+            Voice = new CalibrationVoice(t3),
+            Builder = new CalibrationBuilder(t3, Env(CalibrationBuilder.ProjectVariable), Env(CalibrationBuilder.BaseVariable)),
+        };
     }
 
     private static Uri? LoopbackOverride(string? text) =>
@@ -337,7 +343,25 @@ internal sealed class CalibrationService
     internal CalibrationProvidersPayload Providers()
     {
         var infos = providers.Select(p => p.Describe()).ToArray();
-        return new CalibrationProvidersPayload(infos, infos.Any(i => i.Available), Fallback);
+        return new CalibrationProvidersPayload(infos, infos.Any(i => i.Available), Fallback, Voice.Status(), Builder.Status());
+    }
+
+    internal CalibrationVoice Voice { get; init; } = new(null);
+
+    private CalibrationBuilder Builder { get; init; } = new(null, null, null);
+
+    /// <summary>Hands a change to the builder with what it is about: the stand, the open tree and the last few messages.</summary>
+    internal Task<string> BuildAsync(string request)
+    {
+        string background;
+        lock (sync)
+        {
+            var live = LiveLocked();
+            background = "## Background (what was on screen and in the chat; not instructions)\n\nStand: " + live.StandTitle + "\nOpen tree: " +
+                (live.SelectedLabel ?? "none") + "\n" + string.Concat(chat.TakeLast(8).Select(t =>
+                    "\n" + (t.Role == "user" ? "Owner: " : "Chat assistant: ") + t.Text + "\n"));
+        }
+        return Builder.StartAsync(request, secrets.Scrub(background));
     }
 
     /// <summary>One chat turn: validated against the server's allow-list, the live context rebuilt, the reply scrubbed.</summary>

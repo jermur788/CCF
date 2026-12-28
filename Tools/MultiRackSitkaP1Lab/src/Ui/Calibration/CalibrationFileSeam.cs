@@ -7,10 +7,10 @@ namespace SitkaP1.Ui.Calibration;
 /// <list type="number">
 /// <item>the casebook folder (created owner-only; a symbolic-link folder is refused) and its new entry files (created with
 /// CreateNew, owner-only, so an existing file is never overwritten). The server alone chooses the folder and the names;</item>
-/// <item>a temporary work folder for each local-CLI chat call, holding a read-out of the test stand and the picture of the workbench for that call only,
+/// <item>a temporary work folder for each local-CLI call: for a chat it holds a read-out of the test stand and the picture of the workbench for that call only, for the Build button nothing. It is
 /// deleted when the call ends.</item>
 /// </list>
-/// Nothing here reads or writes the player's /multi session or save slots.
+/// It also reads T3 Code's own start command, to find that program. Nothing here reads or writes the player's /multi session or save slots.
 /// </summary>
 internal static class CalibrationFileSeam
 {
@@ -62,6 +62,9 @@ internal static class CalibrationFileSeam
             throw new P1Refusal("CasebookWriteFailed", "the casebook folder is not writable; nothing was written");
         }
     }
+
+    /// <summary>Reads a small text file (only T3 Code's own start command).</summary>
+    internal static string ReadSmallText(string path) => File.ReadAllText(path);
 
     /// <summary>A new, empty temporary folder for one local-CLI chat call (its working directory and TMPDIR).</summary>
     internal static DirectoryInfo CreateCliWorkFolder() => Directory.CreateTempSubdirectory("ccf-calib-cli-");

@@ -91,6 +91,13 @@ td, th { text-align: left; padding: 4px 4px; border-top: 1px solid var(--line); 
 .turn-who { display: block; font-size: 11px; color: var(--muted); }
 .chat-form { display: flex; flex-direction: column; gap: 6px; }
 .chat-form textarea { width: 100%; resize: vertical; }
+.turn-build { margin-top: 6px; }
+#chat-mic[aria-pressed="true"] { background: var(--bad-bg); color: var(--bad); border-color: currentColor; }
+#chat-mic-level { width: 60px; }
+.build-dialog { width: min(640px, 92vw); max-width: none; }
+.build-dialog textarea { width: 100%; resize: vertical; }
+.build-error { color: var(--bad); }
+.build-error:empty { display: none; }
 .badge { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; }
 .tag-entry { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding: 6px 0; font-size: 13px; }
 

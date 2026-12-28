@@ -9,6 +9,7 @@ import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromiumLaunchArgs, defaultChromiumExecutable, findVisibleStandTree, noOverflowExpr, withFreshServer } from '../shared/chromium-boot.mjs';
+import { fakeT3 } from './fake-t3.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf('--' + name); return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback; };
@@ -16,6 +17,8 @@ const SHOTS = opt('shots', '');
 const SIZES = opt('sizes', '1920x1080,1280x720').split(',').map((s) => s.split('x').map(Number));
 const PROTECTED_PORTS = ['34567', '33767', '43649', '46593'];
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+
+const FAKE_MICROPHONE = ['--use-fake-device-for-media-stream']; // Chromium's own beeps
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let passes = 0;
@@ -71,7 +74,7 @@ async function launchChromium(width, height) {
   const port = await freePort();
   const profile = join(tmpdir(), 'ccf-calib-chromium-' + process.pid + '-' + Date.now());
   mkdirSync(profile, { recursive: true });
-  const child = spawn(chromiumExecutable(), [...chromiumLaunchArgs(width, height), '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
+  const child = spawn(chromiumExecutable(), [...chromiumLaunchArgs(width, height), ...FAKE_MICROPHONE, '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
   let target = null;
   for (let i = 0; i < 200 && !target; i++) {
     await sleep(100);
@@ -95,6 +98,7 @@ async function runSize(width, height) {
   label = `${width}x${height}`;
   const casebook = await mkdtemp(join(tmpdir(), 'ccf-calib-cb-'));
   const emptyBin = await mkdtemp(join(tmpdir(), 'ccf-calib-bin-'));
+  const t3 = await fakeT3(emptyBin);
   try {
     await withFreshServer(async ({ baseUrl }) => {
       const { cdp, stop } = await launchChromium(width, height);
@@ -179,7 +183,7 @@ async function runSize(width, height) {
         const rowsInView = () => run(`(() => { const doc = ${GAME}; const rows = [...doc.querySelectorAll('#competition-content .comp-row')];
           return { rows: rows.length, whole: rows.filter((row) => { const r = row.getBoundingClientRect();
             return [r.top + 2, r.bottom - 2].every((y) => row.contains(doc.elementFromPoint(r.x + r.width / 2, y))); }).length }; })()`);
-        await journey({ rowsInView, cdp, baseUrl, run, inGame, waitFor, shot, click, clickTree, text, gameText, state, gameState, ready, fits, casebook });
+        await journey({ rowsInView, cdp, baseUrl, run, inGame, waitFor, shot, click, clickTree, text, gameText, state, gameState, ready, fits, casebook, t3 });
         // The journey types one wrong tree name on purpose: that one refusal, and Chromium's own line about it, are expected.
         const wrongName = errors.filter((e) => /^http 409 .*compare\?a=.*&b=R9-99$/.test(e)).length;
         // The compared competitor is felled in the journey; a read already on its way for it may be refused (the page copes).
@@ -189,7 +193,7 @@ async function runSize(width, height) {
         check(wrongName === 1, 'only the wrong tree name was refused', wrongName);
         check(real.length === 0, 'no console, network or policy error in the whole run', real.slice(0, 6));
       } finally { await stop(); }
-    }, { label: 'calib', env: { SITKAP1_CALIBRATION_TEST_MODE: 'mock-chat-provider', SITKAP1_CALIBRATION_TEST_CLI_PATH: emptyBin, ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', CCF_CALIBRATION_CASEBOOK_DIR: join(casebook, 'book') } });
+    }, { label: 'calib', env: { SITKAP1_CALIBRATION_TEST_MODE: 'mock-chat-provider', SITKAP1_CALIBRATION_TEST_CLI_PATH: emptyBin, SITKAP1_CALIBRATION_TEST_T3_FOLDER: t3.folder, CCF_BUILD_PROJECT: t3.folder, CCF_BUILD_BASE: 'b'.repeat(40), ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', CCF_CALIBRATION_CASEBOOK_DIR: join(casebook, 'book') } });
   } finally {
     rmSync(casebook, { recursive: true, force: true });
     rmSync(emptyBin, { recursive: true, force: true });
@@ -197,7 +201,7 @@ async function runSize(width, height) {
 }
 
 async function journey(t) {
-  const { rowsInView, cdp, baseUrl, run, waitFor, shot, click, clickTree, text, gameText, state, gameState, ready, fits, casebook } = t;
+  const { rowsInView, cdp, baseUrl, run, waitFor, shot, click, clickTree, text, gameText, state, gameState, ready, fits, casebook, t3 } = t;
   await cdp.send('Page.navigate', { url: baseUrl + 'calibration' });
   await ready();
   check(await gameState('state.candidateFilter.crop && state.view.areas.length === 2 && !document.getElementById("intro-screen").open && document.getElementById("start-menu").hidden'),
@@ -374,6 +378,32 @@ async function journey(t) {
   check(/Screen: none/.test(await text('.turn.assistant:last-child')), 'the ordinary Send button sends no picture');
   await fits('Chat');
   await shot('8-chat');
+  // Speak: the words join what is already typed, and nothing is sent.
+  await run(`document.getElementById('chat-input').value = 'Typed first.'; document.getElementById('chat-input').setSelectionRange(12, 12)`);
+  await cdp.send('Browser.grantPermissions', { origin: new URL(baseUrl).origin, permissions: ['audioCapture'] });
+  await click('#chat-mic');
+  await waitFor(`document.getElementById('chat-mic').getAttribute('aria-pressed') === 'true' && document.getElementById('chat-mic-level').value > 0.01`, 'the microphone level');
+  await sleep(1500);
+  await fits('Listening');
+  await shot('9-listening');
+  await click('#chat-mic');
+  await waitFor(`/heard/.test(document.getElementById('chat-input').value)`, 'the spoken words');
+  const spoken = await run(`document.getElementById('chat-input').value`);
+  const seconds = Number((/^Typed first\. heard ([\d.]+) seconds, with sound/.exec(spoken) || [])[1]);
+  check(seconds >= 1.2 && seconds < 10 && (await run(`document.getElementById('chat-mic-level').hidden && document.querySelectorAll('.turn.user').length`)) === 2,
+    'Speak adds the words to the message box and sends nothing', spoken);
+  // Build: only the newest reply offers it, the owner can change the words, and it starts after a second press.
+  check((await run(`document.querySelectorAll('.turn-build button').length`)) === 1, 'the newest reply offers Build this');
+  await click('.turn-build button');
+  check(/MOCK REPLY/.test(await run(`document.getElementById('build-request').value`)), 'Build this opens with the reply, ready to edit');
+  await run(`document.getElementById('build-request').value = 'Make the panel wider'`);
+  await shot('10-build');
+  check(!(await t3.thread().catch(() => null)), 'nothing starts before the owner confirms');
+  await click('#build-confirm');
+  await waitFor(`/Workbench: Make the panel wider/.test(document.getElementById('chat-thread').textContent)`, 'the build message');
+  check((await t3.thread()).brief.includes('Make the panel wider') && !(await run(`document.getElementById('build-dialog').open`)), 'Start building hands over the edited request and says where to look');
+  await fits('Build');
+  await shot('11-started');
   const before = await run(`document.getElementById('game').clientWidth`);
   await click('#panel-toggle');
   check((await run(`document.getElementById('game').clientWidth`)) > before + 300, 'Hide panel gives the map the whole window');

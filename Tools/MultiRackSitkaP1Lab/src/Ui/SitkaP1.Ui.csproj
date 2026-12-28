@@ -36,6 +36,10 @@
     <EmbeddedResource Include="calibration/calibration.css" LogicalName="SitkaP1.Ui.calibration.calibration.css" />
     <EmbeddedResource Include="calibration/*.js" LogicalName="SitkaP1.Ui.calibration.%(Filename)%(Extension)" />
     <EmbeddedResource Include="calibration/game.css" LogicalName="SitkaP1.Ui.calibration.game.css" />
+    <EmbeddedResource Include="calibration/voice/t3-pcm-worklet.js" LogicalName="SitkaP1.Ui.calibration.voice-worklet.js" />
+    <EmbeddedResource Include="Calibration/builder-brief.md" LogicalName="SitkaP1.Ui.Calibration.builder-brief.md" />
+    <!-- The microphone's speech engine runs outside this program, so its scripts sit beside it as files. -->
+    <Content Include="calibration/voice/**" Link="voice/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

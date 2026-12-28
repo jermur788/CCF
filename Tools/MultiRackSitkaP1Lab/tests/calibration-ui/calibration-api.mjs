@@ -16,6 +16,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, delimiter, dirname } from 'node:path';
 import { withFreshServer, DEFAULT_DOTNET } from '../shared/chromium-boot.mjs';
+import { fakeT3 } from './fake-t3.mjs';
 
 const PLANTED_KEY = 'sk-ant-PLANTED-calibration-test-key-0123456789abcdef';
 const PLANTED_SECRET = 'PLANTED-MOCK-SECRET-9f8e7d6c5b4a';
@@ -343,6 +344,41 @@ async function phaseTwo(http, fenceOf, casebookDir) {
   await http('api/calibration/session', { standId: 'scenario1-two-rack' });
 }
 
+// The microphone and Build buttons against a stand-in T3 Code: nothing real is started.
+const BASE = 'a'.repeat(40);
+async function toolChecks(http, ok, baseUrl, t3) {
+  const tools = (await http('api/calibration/providers')).payload;
+  ok(tools.voice.available && tools.build.available, 'tools: both offered when T3 Code is there', JSON.stringify([tools.voice, tools.build]));
+  const speak = (body, type = 'application/octet-stream') => fetch(baseUrl + 'api/calibration/voice', { method: 'POST', headers: { 'Content-Type': type, Origin: new URL(baseUrl).origin }, body })
+    .then(async (r) => ({ status: r.status, payload: await r.json() }));
+  const sound = (samples, level) => Buffer.from(new Float32Array(samples).fill(level).buffer);
+  const [ready, first] = await Promise.all([speak(Buffer.alloc(0)), speak(sound(32_000, 0.5))]);
+  const second = await speak(sound(16_000, 0));
+  const engine = (r) => r.payload.text.split(' ').at(-1);
+  ok(ready.payload.text === '' && first.payload.text.startsWith('heard 2.0 seconds, with sound') && second.payload.text.startsWith('heard 1.0 seconds, silent') && engine(first) === engine(second),
+    'voice: a recording comes back as words, from one engine, without any key', JSON.stringify([ready, first, second]));
+  const stopped = await speak(sound(7, 0.5));
+  const again = await speak(sound(16_000, 0.5));
+  ok(stopped.status === 409 && stopped.payload.error.code === 'VoiceFailed' && again.status === 200 && engine(again) !== engine(first), 'voice: an engine that stops is said plainly and replaced', JSON.stringify([stopped, again]));
+  const refused = [await speak(Buffer.alloc(6)), await speak(sound(10, 2)), await speak(sound(10, NaN)), await speak(Buffer.alloc(8), 'audio/wav'), await speak(Buffer.alloc(16_000 * 4 * 185 + 4))].map((r) => r.status);
+  ok(refused.join() === '409,409,409,415,413', 'voice: anything but a short 16 kHz recording is refused', refused.join());
+
+  await http('api/calibration/chat', { provider: 'mock', model: 'mock-echo', message: 'Could the panel be wider?' });
+  const wish = '## Change note\n--worktree main; $(touch x) Make the panel “wider”';
+  const built = await http('api/calibration/build', { request: wish });
+  const { args, brief, secrets } = await t3.thread();
+  const value = (flag) => args[args.indexOf(flag) + 1];
+  ok(built.status === 200 && built.payload.title === 'Workbench: Change note' && value('--title') === built.payload.title && args.slice(0, 2).join(' ') === 'thread start' &&
+    value('--provider') === 'claudeAgent' && value('--model') === 'claude-opus-5-6' && value('--worktree') === BASE && /^feat\/workbench-build-\d{8}-\d{6}$/.test(value('--branch')) &&
+    args.at(-2) === t3.folder && args.at(-1) === '-' && args.length === 15 && secrets.length === 0, 'build: one thread, on its own branch, from the version in use', JSON.stringify(args.slice(0, 13)));
+  ok(brief.includes('## What the owner asked for\n\n' + wish) && brief.includes('Owner: Could the panel be wider?') && brief.includes('Chat assistant: MOCK REPLY') && brief.includes('Never merge') &&
+    brief.includes('ask whether to install it') && !brief.includes(PLANTED_SECRET), 'build: the brief holds the request, the chat and the rules', brief.slice(-600));
+  const empty = await http('api/calibration/build', { request: '  ' });
+  await t3.refuse();
+  const failedBuild = await http('api/calibration/build', { request: 'Again' });
+  ok(empty.payload.error.code === 'BuildRequestInvalid' && failedBuild.status === 409 && failedBuild.payload.error.code === 'BuildFailed', 'build: an empty request, or T3 Code not answering, is said plainly', failedBuild.text);
+}
+
 const scratch = await mkdtemp(join(tmpdir(), 'ccf-calib-api-'));
 const casebookDir = join(scratch, 'casebook');
 const emptyBin = join(scratch, 'empty-bin');
@@ -376,11 +412,11 @@ try {
       'page: no inline script, inline style, inline handler or external URL');
     let assets = 0;
     for (const asset of ['calibration/calibration.css', 'calibration/main.js', 'calibration/api.js', 'calibration/dom.js',
-      'calibration/game.js', 'calibration/inspector.js', 'calibration/chat.js', 'calibration/markdown.js', 'calibration/view.js', 'calibration/whatif.js']) {
+      'calibration/game.js', 'calibration/inspector.js', 'calibration/chat.js', 'calibration/markdown.js', 'calibration/view.js', 'calibration/voice.js', 'calibration/voice-worklet.js', 'calibration/whatif.js']) {
       const r = await http(asset);
       if (r.status === 200 && !/innerHTML|outerHTML|insertAdjacentHTML|document\.write|https?:\/\/(?!www\.w3\.org)/.test(r.text)) assets += 1;
     }
-    ok(assets === 10, 'page: all 10 assets served, none writes HTML or names an external URL', assets);
+    ok(assets === 12, 'page: all 12 assets served, none writes HTML or names an external URL', assets);
 
     const stands = (await http('api/calibration/stands')).payload.stands;
     ok(stands.length === 2 && stands[0].id === 'scenario1-two-rack' &&
@@ -521,7 +557,7 @@ try {
     const again = await http('api/calibration/chat', { provider: 'mock', model: 'mock-echo', message: 'And now?', screenId: kept.payload.screenId });
     ok(kept.status === 200 && withScreen.payload.chat.at(-1).text.includes('Screen: ' + jpeg.length + ' bytes') && withScreen.payload.chat.at(-2).screen === true &&
       again.payload.error.code === 'ChatScreenRefused', 'chat: a picture reaches the model once and is then gone', again.text);
-    const refusedPictures = [await upload(Buffer.from('not a picture')), await upload(jpeg, 'image/png'), await upload(Buffer.concat([jpeg, Buffer.alloc(4 * 1024 * 1024)]))].map((r) => r.status);
+    const refusedPictures = [await upload(Buffer.from('not a picture')), await upload(jpeg, 'image/png'), await upload(Buffer.concat([jpeg, Buffer.alloc(4 * 1024 * 1024 + 1 - jpeg.length)]))].map((r) => r.status);
     ok(refusedPictures.join() === '409,415,413', 'chat: anything but a JPEG of at most 4 MB is refused', refusedPictures.join());
     const seenId = (await upload(jpeg)).payload.screenId;
     await http('api/calibration/chat', { provider: 'anthropic-api', model: 'claude-haiku-5-5', message: 'Look at this.', screenId: seenId });
@@ -612,6 +648,15 @@ try {
   });
   ok(true, 'server 1: exit 0 with empty stderr (no key or trace logged)');
 
+  const t3 = await fakeT3(join(scratch, 't3'));
+  await withFreshServer(({ baseUrl }) => toolChecks(client(baseUrl, []), ok, baseUrl, t3), {
+    label: 'calib-api-tools',
+    env: {
+      SITKAP1_CALIBRATION_TEST_MODE: 'mock-chat-provider', SITKAP1_CALIBRATION_TEST_PLANTED_SECRET: PLANTED_SECRET, SITKAP1_CALIBRATION_TEST_CLI_PATH: emptyBin,
+      SITKAP1_CALIBRATION_TEST_T3_FOLDER: t3.folder, CCF_BUILD_PROJECT: t3.folder, CCF_BUILD_BASE: BASE, ANTHROPIC_API_KEY: PLANTED_KEY, OPENAI_API_KEY: '',
+    },
+  });
+
   // ------------------------------------------------------------------------------------------------ run 2
   const bodies2 = [];
   await withFreshServer(async ({ baseUrl }) => {
@@ -621,6 +666,10 @@ try {
       'fallback: no keys and no CLI → nothing offered, and no mock outside test mode');
     ok(prov.fallback.includes('Set ANTHROPIC_API_KEY / OPENAI_API_KEY') && prov.fallback.includes('local claude CLI') &&
       prov.fallback.includes('Copy Context Bundle'), 'fallback: the message names both keys, the CLI and Copy Context Bundle');
+    const noVoice = await fetch(baseUrl + 'api/calibration/voice', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Origin: new URL(baseUrl).origin }, body: '' }).then((r) => r.json());
+    const noBuild = await http('api/calibration/build', { request: 'x' });
+    ok(!prov.voice.available && !prov.build.available && noVoice.error.code === 'VoiceUnavailable' && noBuild.payload.error.code === 'BuildUnavailable',
+      'fallback: without T3 Code the microphone and Build say so', JSON.stringify([prov.voice, prov.build]));
     const mock = await http('api/calibration/chat', { provider: 'mock', model: 'mock-echo', message: 'hi' });
     ok(mock.status === 409 && mock.payload.error.code === 'ChatProviderRefused', 'fallback: the mock route is unreachable in normal use');
     const ctx = await http('api/calibration/context');
@@ -631,6 +680,8 @@ try {
     label: 'calib-api-2',
     env: {
       PATH: dotnetDir(),
+      HOME: scratch,
+      CCF_BUILD_PROJECT: '',
       ANTHROPIC_API_KEY: '',
       OPENAI_API_KEY: '',
       SITKAP1_CALIBRATION_TEST_MODE: '',
