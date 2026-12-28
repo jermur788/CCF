@@ -179,6 +179,7 @@ export function wireBackdrop(renderer, areas) {
   style.value = initial.style;
   slider.value = initial.opacity;
   let woodland, pair, snapshot, pending, drawn;
+  let reading, preparing, unavailable = false;
   function message(text) {
     note.textContent = text;
     note.hidden = !text;
@@ -194,28 +195,48 @@ export function wireBackdrop(renderer, areas) {
   function cancel() {
     pending?.abort();
     pending = null;
+    preparing = null;
   }
-  async function show(selection) {
+  // The chosen files belong to the woodland. A style change can cancel a
+  // MapLibre render, but the file read still finishes under the latest style.
+  async function load(selection) {
+    if (unavailable) return;
     cancel();
-    const request = new AbortController();
-    pending = request;
-    let candidate = pair;
-    if (selection) {
-      const racks = areas();
-      const binding = { sourceId: woodland, geometryDigest: JSON.stringify(racks.map((a) => a.polygon)) };
-      try {
-        candidate = await readPair(selection, binding, areasBounds(racks), renderer.backdropLimit());
-      } catch (error) {
-        if (!request.signal.aborted) message(error instanceof FileProblem ? error.message : BAD_IMAGE);
-        return;
-      }
-      if (request.signal.aborted) return;
+    reading = selection;
+    message('Reading the image and location file…');
+    const racks = areas();
+    const binding = { sourceId: woodland, geometryDigest: JSON.stringify(racks.map((a) => a.polygon)) };
+    let candidate;
+    try {
+      candidate = await readPair(selection, binding, areasBounds(racks), renderer.backdropLimit());
+    } catch (error) {
+      if (reading !== selection) return;
+      reading = null;
+      message(error instanceof FileProblem ? error.message : BAD_IMAGE);
+      return;
     }
+    if (reading !== selection) return;
+    reading = null;
+    show(candidate);
+  }
+  async function show(candidate = preparing || pair) {
+    if (unavailable) return;
+    if (reading) {
+      if (style.value === 'clean') {
+        snapshot = null;
+        paint();
+      }
+      return;
+    }
+    cancel();
     if (style.value === 'clean' || !candidate) {
       pair = candidate;
       snapshot = null;
       message(pair ? 'Imagery ready. Choose Satellite / Map Backdrop.' : style.value === 'clean' ? '' : NO_LOCATION);
     } else {
+      const request = new AbortController();
+      pending = request;
+      preparing = candidate;
       message('Preparing the map…');
       try {
         const next = await renderLocalBackdrop(candidate, request.signal);
@@ -228,6 +249,8 @@ export function wireBackdrop(renderer, areas) {
         if (!snapshot) pair = candidate;
         message(snapshot ? 'Could not display the new image. Keeping the current one.' : DISPLAY_FAILED);
       }
+      preparing = null;
+      pending = null;
     }
     paint();
   }
@@ -235,7 +258,7 @@ export function wireBackdrop(renderer, areas) {
   files.addEventListener('change', () => {
     const chosen = Array.from(files.files);
     files.value = '';
-    if (chosen.length) show(chosen);
+    if (chosen.length) load(chosen);
   });
   style.addEventListener('change', () => {
     remember(window, style.value, slider.valueAsNumber);
@@ -245,13 +268,25 @@ export function wireBackdrop(renderer, areas) {
     remember(window, style.value, slider.valueAsNumber);
     paint();
   });
-  return (sessionId) => {
-    if (woodland === sessionId) return;
+  function reset() {
     cancel();
-    woodland = sessionId;
+    reading = null;
     pair = null;
     snapshot = null;
-    message(style.value === 'clean' ? '' : NO_LOCATION);
     paint();
+  }
+  return {
+    bind(sessionId) {
+      if (unavailable || woodland === sessionId) return;
+      woodland = sessionId;
+      reset();
+      message(style.value === 'clean' ? '' : NO_LOCATION);
+    },
+    standUnavailable() {
+      unavailable = true;
+      drawn = false; // The stand owns disposal. Do not draw again on the lost context.
+      reset();
+      message('Reload the woodland to use the map backdrop.');
+    },
   };
 }

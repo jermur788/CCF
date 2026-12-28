@@ -351,8 +351,24 @@ async function run(browser, url) {
     await panel(true);
     await message('No map location');
     check(!await credit.isVisible(), 'different woodland drops imagery');
-    await choose(pair);
-    await credit.waitFor();
+    await style.selectOption('clean');
+    // Hold a real File read across a style change.
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function () {
+        delete File.prototype.arrayBuffer;
+        await new Promise((resolve) => { window.finishRead = resolve; });
+        return read.call(this);
+      };
+    });
+    const slowCredit = 'Loaded across style change';
+    await choose([image, location({ ...metadata, attribution: slowCredit })]);
+    await page.waitForFunction(() => window.finishRead);
+    await style.selectOption('satellite');
+    check(!/No map location/.test(await note.textContent()), 'no missing location warning during a file read');
+    await page.evaluate(() => window.finishRead());
+    await page.waitForFunction((text) => document.getElementById('backdrop-credit').textContent === text, slowCredit);
+    check(await credit.isVisible(), 'style change during a file read keeps the new pair');
     await panel(false);
     await el('view25d-contours').press('Enter');
     check(await page.evaluate(async () => (await import('./multi/map/view25d/adapter.js')).getActiveView25dDiagnostics().contours.drawnInScene),
@@ -371,6 +387,17 @@ async function run(browser, url) {
     });
     check(onHill.filter((v, i) => matches(v, (i % 16 < 8 ? 2 : 0) + (i >= 128 ? 1 : 0))).length > 8,
       'the same image follows the engine terrain');
+    await page.evaluate(() => {
+      const gl = document.querySelector('#view25d-host canvas').getContext('webgl2');
+      gl.getExtension('WEBGL_lose_context').loseContext();
+    });
+    await el('view25d-notice').waitFor();
+    check(!await credit.isVisible(), 'stand context loss removes credit');
+    await panel(true);
+    await style.selectOption('clean');
+    await style.selectOption('satellite');
+    check(!await credit.isVisible() && !await page.locator('.backdrop-stage').count() &&
+      !/Preparing/.test(await note.textContent()), 'style changes cannot restart a lost stand');
     await page.reload();
     await enter();
     await panel(true);
