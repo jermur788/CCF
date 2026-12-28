@@ -103,3 +103,14 @@ td, th { text-align: left; padding: 4px 4px; border-top: 1px solid var(--line); 
 .panel .error { color: var(--bad); }
 #compare-form { flex-wrap: nowrap; }
 #compare-name { flex: 1; min-width: 0; }
+.turn.assistant { white-space: normal; }
+.turn.assistant > * + * { margin-top: 6px; }
+.turn.assistant :is(ul, ol) { margin-bottom: 0; padding-left: 20px; }
+.turn.assistant li + li { margin-top: 3px; }
+.turn.assistant p { white-space: pre-line; }
+.turn.assistant h3 { color: var(--text); }
+.turn.assistant code { background: var(--page); border-radius: 4px; padding: 0 4px; font-size: 12px; }
+.turn.assistant pre { overflow-x: auto; background: var(--page); border-radius: 6px; padding: 6px 8px; }
+.turn-screen summary { font-size: 12px; cursor: pointer; }
+.turn-screen img { display: block; width: 100%; margin-top: 4px; border-radius: 4px; }
+.turn.assistant hr { width: 100%; border: 0; border-top: 1px solid var(--line); }

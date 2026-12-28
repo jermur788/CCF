@@ -1,12 +1,16 @@
 // Chat pane: the model picker (the server's allow-list only), the thread, the live-context indicator, Copy Context
-// Bundle and Clear Chat. The server builds the context for every turn; the page sends only the typed message.
+// Bundle and Clear Chat. The server builds the context for every turn; the page sends the typed message
+// and, unless the owner switches it off, a picture of the workbench as it looks at that moment.
 
 import { api } from './api.js';
 import { byId, el, clear, setStatus } from './dom.js';
+import { markdown } from './markdown.js';
+import { captureView } from './view.js';
 
 let options = []; // { value, provider, model, kind }
 let fallback = '';
 let busy = false;
+let lastPicture = ''; // what the assistant was shown with the newest message
 
 export async function initChat() {
   byId('chat-form').addEventListener('submit', (event) => {
@@ -85,10 +89,19 @@ export function renderThread(turns) {
     thread.append(el('div', { className: 'turn system', text: options.length === 0 ? fallback : 'Ask about any tree by name (R1-2), a comparison, a rule, or how the simulator works.' }));
   }
   for (const t of turns) {
-    thread.append(el('div', { className: 'turn ' + (t.role === 'user' ? 'user' : 'assistant') },
-      el('span', { className: 'turn-who', text: t.role === 'user' ? 'You' : 'Assistant' }), t.text));
+    const mine = t.role === 'user';
+    thread.append(el('div', { className: 'turn ' + (mine ? 'user' : 'assistant') },
+      el('span', { className: 'turn-who', text: mine ? (t.screen ? 'You · with your screen' : 'You') : 'Assistant' }), mine ? t.text : markdown(t.text)));
   }
-  thread.scrollTop = thread.scrollHeight;
+  const newest = turns.findLast((t) => t.role === 'user');
+  if (newest?.screen && lastPicture) [...thread.querySelectorAll('.turn.user')].at(-1).append(shown(lastPicture));
+  // A long reply is read from its start: the newest question goes to the top.
+  const question = [...thread.querySelectorAll('.turn.user')].at(-1);
+  if (question) thread.scrollTop += question.getBoundingClientRect().top - thread.getBoundingClientRect().top;
+}
+
+function shown(picture) {
+  return el('details', { className: 'turn-screen' }, el('summary', { text: 'What it saw' }), el('img', { src: picture, alt: 'The workbench as sent to the assistant' }));
 }
 
 export function renderLive(live) {
@@ -113,11 +126,12 @@ async function send() {
   sendButton.disabled = true;
   const thread = byId('chat-thread');
   thread.append(el('div', { className: 'turn user' }, el('span', { className: 'turn-who', text: 'You' }), message));
-  const waiting = el('div', { className: 'turn system', id: 'chat-waiting', text: pick.kind === 'cli' ? 'Looking it up… this can take a minute or two if it reads the code.' : 'Waiting for ' + pick.model + '…' });
-  thread.append(waiting);
-  thread.scrollTop = thread.scrollHeight;
+  const waiting = el('div', { className: 'turn system', id: 'chat-waiting', text: pick.kind === 'cli' ? 'Looking… this can take a minute or two if it reads the code.' : 'Waiting for ' + pick.model + '…' });
   try {
-    const result = await api.chat(pick.provider, pick.model, message);
+    const screenId = byId('chat-screen').checked ? await sendScreen(waiting) : null;
+    thread.append(waiting);
+    thread.scrollTop = thread.scrollHeight;
+    const result = await api.chat(pick.provider, pick.model, message, screenId);
     input.value = '';
     renderThread(result.chat);
     setStatus('Reply received from ' + pick.model + '.');
@@ -131,9 +145,24 @@ async function send() {
   }
 }
 
+// A message still goes when the picture cannot be made; the owner is told, so nobody thinks the assistant saw the screen.
+async function sendScreen(waiting) {
+  lastPicture = '';
+  try {
+    const picture = await captureView();
+    const { screenId } = await api.screen(picture.blob);
+    lastPicture = picture.url;
+    return screenId;
+  } catch (error) {
+    waiting.textContent = 'Your screen could not be sent (' + error.message + '), so the assistant only has the tree data. ' + waiting.textContent;
+    return null;
+  }
+}
+
 async function clearChat() {
   try {
     const result = await api.clearChat();
+    lastPicture = '';
     renderThread(result.chat);
     setStatus('Chat cleared.');
   } catch (error) {

@@ -13,8 +13,8 @@ internal sealed record CalibrationModelOption(string Id, string Label);
 internal sealed record CalibrationProviderInfo(string Id, string Label, string Kind, bool Available, string Status,
     IReadOnlyList<CalibrationModelOption> Models);
 
-/// <summary>One turn of the server-side conversation ("user" or "assistant").</summary>
-internal sealed record CalibrationChatTurn(string Role, string Text);
+/// <summary>One turn of the server-side conversation ("user" or "assistant"); Screen: sent with a picture of the workbench.</summary>
+internal sealed record CalibrationChatTurn(string Role, string Text, bool Screen = false);
 
 /// <summary>A chat failure whose message is safe to show (no key, no raw provider body, no path).</summary>
 internal sealed class CalibrationChatException(string safeMessage) : Exception(safeMessage);
@@ -35,9 +35,10 @@ internal interface ICalibrationChatProvider
     /// <summary>True when the route can look things up in the stand files; the others get an empty set.</summary>
     bool ReadsFiles => false;
 
-    /// <summary>Sends the fixed instructions, the live context block and the conversation; returns the reply text.</summary>
+    /// <summary>Sends the fixed instructions, the live context block and the conversation; returns the reply text. <paramref name="screen"/> is
+    /// a JPEG of the workbench as the owner saw it when sending the last message, or null.</summary>
     Task<string> SendAsync(string modelId, string instructions, string context, IReadOnlyList<CalibrationChatTurn> turns,
-        IReadOnlyDictionary<string, string> files, CancellationToken cancel);
+        IReadOnlyDictionary<string, string> files, byte[]? screen, CancellationToken cancel);
 }
 
 /// <summary>Shared limits of every route.</summary>
@@ -82,7 +83,7 @@ internal sealed class AnthropicChatProvider : ICalibrationChatProvider
         : new(Id, "Anthropic API", "api", true, "API key set on the server (never sent to the page).", Models);
 
     public async Task<string> SendAsync(string modelId, string instructions, string context,
-        IReadOnlyList<CalibrationChatTurn> turns, IReadOnlyDictionary<string, string> files, CancellationToken cancel)
+        IReadOnlyList<CalibrationChatTurn> turns, IReadOnlyDictionary<string, string> files, byte[]? screen, CancellationToken cancel)
     {
         if (key is null) throw new CalibrationChatException("The Anthropic API is not configured on this server.");
         var body = new JsonObject
@@ -90,7 +91,11 @@ internal sealed class AnthropicChatProvider : ICalibrationChatProvider
             ["model"] = modelId,
             ["max_tokens"] = CalibrationChatLimits.MaxOutputTokens,
             ["system"] = instructions + "\n\n" + context,
-            ["messages"] = new JsonArray(turns.Select(t => (JsonNode)new JsonObject { ["role"] = t.Role, ["content"] = t.Text }).ToArray()),
+            ["messages"] = CalibrationHttp.Messages(turns, screen, "text", data => new JsonObject
+            {
+                ["type"] = "image",
+                ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = "image/jpeg", ["data"] = data },
+            }),
         };
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(endpoint, "v1/messages"))
         {
@@ -139,7 +144,7 @@ internal sealed class OpenAiChatProvider : ICalibrationChatProvider
         : new(Id, "OpenAI API", "api", true, "API key set on the server (never sent to the page).", Models);
 
     public async Task<string> SendAsync(string modelId, string instructions, string context,
-        IReadOnlyList<CalibrationChatTurn> turns, IReadOnlyDictionary<string, string> files, CancellationToken cancel)
+        IReadOnlyList<CalibrationChatTurn> turns, IReadOnlyDictionary<string, string> files, byte[]? screen, CancellationToken cancel)
     {
         if (key is null) throw new CalibrationChatException("The OpenAI API is not configured on this server.");
         var body = new JsonObject
@@ -148,7 +153,11 @@ internal sealed class OpenAiChatProvider : ICalibrationChatProvider
             ["instructions"] = instructions + "\n\n" + context,
             ["max_output_tokens"] = CalibrationChatLimits.MaxOutputTokens,
             ["store"] = false,
-            ["input"] = new JsonArray(turns.Select(t => (JsonNode)new JsonObject { ["role"] = t.Role, ["content"] = t.Text }).ToArray()),
+            ["input"] = CalibrationHttp.Messages(turns, screen, "input_text", data => new JsonObject
+            {
+                ["type"] = "input_image",
+                ["image_url"] = "data:image/jpeg;base64," + data,
+            }),
         };
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(endpoint, "v1/responses"))
         {
@@ -171,6 +180,15 @@ internal sealed class OpenAiChatProvider : ICalibrationChatProvider
 /// <summary>Bounded HTTPS exchange: status only on failure (a provider body is never passed through), capped body size.</summary>
 internal static class CalibrationHttp
 {
+    /// <summary>The conversation as API messages; the picture goes in front of the last (the owner's) message.</summary>
+    internal static JsonArray Messages(IReadOnlyList<CalibrationChatTurn> turns, byte[]? screen, string textType, Func<string, JsonObject> image)
+    {
+        var messages = new JsonArray(turns.Select(t => (JsonNode)new JsonObject { ["role"] = t.Role, ["content"] = t.Text }).ToArray());
+        if (screen is not null)
+            messages[^1]!["content"] = new JsonArray(image(Convert.ToBase64String(screen)), new JsonObject { ["type"] = textType, ["text"] = turns[^1].Text });
+        return messages;
+    }
+
     internal static async Task<JsonDocument> SendAsync(HttpClient http, HttpRequestMessage request, string name, CancellationToken cancel)
     {
         HttpResponseMessage response;
@@ -242,12 +260,13 @@ internal sealed record CalibrationProcessResult(int ExitCode, string StdOut, boo
 internal static class CalibrationProcess
 {
     internal const int MaxOutputChars = 65_536;
+    internal const string ScreenFile = "screen.jpg";
 
     // Only these variables reach a child; every *_API_KEY, token and the rest of the server's environment is dropped.
     private static readonly string[] AllowedEnvironment = { "HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "TZ", "XDG_CONFIG_HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot" };
 
     internal static async Task<CalibrationProcessResult> RunAsync(string executable, IReadOnlyList<string> arguments, string stdin,
-        TimeSpan timeout, CancellationToken cancel, IReadOnlyDictionary<string, string>? files = null)
+        TimeSpan timeout, CancellationToken cancel, IReadOnlyDictionary<string, string>? files = null, byte[]? screen = null)
     {
         var workDir = CalibrationFileSeam.CreateCliWorkFolder();
         var start = new ProcessStartInfo(executable)
@@ -279,6 +298,7 @@ internal static class CalibrationProcess
         try
         {
             if (files is not null) CalibrationFileSeam.WriteWorkFiles(workDir, files);
+            if (screen is not null) CalibrationFileSeam.WriteNewFile(Path.Combine(workDir.FullName, ScreenFile), screen);
             process.Start();
             var stderr = Drain(process.StandardError, null, limit.Token);
             var stdout = Drain(process.StandardOutput, output, limit.Token, () =>
@@ -336,7 +356,7 @@ internal static class CalibrationProcess
 /// <summary>
 /// The local <c>claude</c> CLI (Claude Code), offered only when it is on PATH and <c>claude auth status</c> reports a
 /// signed-in claude.ai subscription. Every call runs <c>claude -p</c> with only the read-only Read, Grep and Glob tools. In
-/// <c>dontAsk</c> mode they reach just the call's temporary folder (the stand read-out) and the simulator's source folder;
+/// <c>dontAsk</c> mode they reach just the call's temporary folder (the stand read-out and the picture of the workbench) and the simulator's source folder;
 /// anything else on the computer is refused, links included. There is no shell, web or editing tool,
 /// no MCP servers (<c>--strict-mcp-config</c>), no user/project/local settings (<c>--setting-sources ""</c>, so a host
 /// setting that bypasses permissions is never loaded), <c>--permission-mode dontAsk</c>, no slash commands, no saved
@@ -416,19 +436,21 @@ internal sealed class ClaudeCliChatProvider : ICalibrationChatProvider
     }
 
     public async Task<string> SendAsync(string modelId, string instructions, string context,
-        IReadOnlyList<CalibrationChatTurn> turns, IReadOnlyDictionary<string, string> files, CancellationToken cancel)
+        IReadOnlyList<CalibrationChatTurn> turns, IReadOnlyDictionary<string, string> files, byte[]? screen, CancellationToken cancel)
     {
         if (executable is null) throw new CalibrationChatException("The local claude CLI is not available.");
         var prompt = new StringBuilder();
         prompt.Append(context).Append("\n\n<conversation>\n");
         foreach (var turn in turns)
             prompt.Append(turn.Role == "user" ? "Owner: " : "Assistant: ").Append(turn.Text).Append("\n\n");
-        prompt.Append("</conversation>\n\nReply to the owner's last message as the Assistant.");
+        prompt.Append("</conversation>\n\n").Append(screen is null ? "No picture of the owner's screen came with the last message.\n"
+            : "What the owner had on screen when sending the last message is in " + CalibrationProcess.ScreenFile + ": Read it before you answer.\n")
+            .Append("Reply to the owner's last message as the Assistant.");
         CalibrationProcessResult result;
         try
         {
             result = await CalibrationProcess.RunAsync(executable, Arguments(modelId, instructions, source), prompt.ToString(),
-                Timeout, cancel, files);
+                Timeout, cancel, files, screen);
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
         {
@@ -460,7 +482,7 @@ internal sealed class CodexCliChatProvider(string? executable) : ICalibrationCha
             Array.Empty<CalibrationModelOption>());
 
     public Task<string> SendAsync(string modelId, string instructions, string context, IReadOnlyList<CalibrationChatTurn> turns,
-        IReadOnlyDictionary<string, string> files, CancellationToken cancel) => throw new CalibrationChatException("The local codex CLI is not offered by this workbench.");
+        IReadOnlyDictionary<string, string> files, byte[]? screen, CancellationToken cancel) => throw new CalibrationChatException("The local codex CLI is not offered by this workbench.");
 }
 
 /// <summary>
@@ -476,12 +498,12 @@ internal sealed class MockChatProvider(string? plantedSecret) : ICalibrationChat
         "Test mode only: answers locally without any model.", new[] { new CalibrationModelOption("mock-echo", "Mock echo") });
 
     public Task<string> SendAsync(string modelId, string instructions, string context, IReadOnlyList<CalibrationChatTurn> turns,
-        IReadOnlyDictionary<string, string> files, CancellationToken cancel)
+        IReadOnlyDictionary<string, string> files, byte[]? screen, CancellationToken cancel)
     {
         var sections = context.Split('\n').Where(l => l.StartsWith("## ", StringComparison.Ordinal)).Select(l => l[3..].Trim());
         string selected = context.Split('\n').FirstOrDefault(l => l.StartsWith("## Selected tree", StringComparison.Ordinal)) ?? "";
         return Task.FromResult("MOCK REPLY (no model was called). Context sections: " + string.Join(" | ", sections) +
             ". " + selected + ". Turns: " + turns.Count + ". Instructions mention honesty: " +
-            instructions.Contains("never invent numbers", StringComparison.Ordinal) + ". Echo of a server secret: " + (plantedSecret ?? "none") + ".");
+            instructions.Contains("never invent numbers", StringComparison.Ordinal) + ". Screen: " + (screen is null ? "none" : screen.Length + " bytes") + ". Echo of a server secret: " + (plantedSecret ?? "none") + ".");
     }
 }

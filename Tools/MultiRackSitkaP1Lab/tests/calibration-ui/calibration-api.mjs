@@ -376,11 +376,11 @@ try {
       'page: no inline script, inline style, inline handler or external URL');
     let assets = 0;
     for (const asset of ['calibration/calibration.css', 'calibration/main.js', 'calibration/api.js', 'calibration/dom.js',
-      'calibration/game.js', 'calibration/inspector.js', 'calibration/chat.js', 'calibration/whatif.js']) {
+      'calibration/game.js', 'calibration/inspector.js', 'calibration/chat.js', 'calibration/markdown.js', 'calibration/view.js', 'calibration/whatif.js']) {
       const r = await http(asset);
       if (r.status === 200 && !/innerHTML|outerHTML|insertAdjacentHTML|document\.write|https?:\/\/(?!www\.w3\.org)/.test(r.text)) assets += 1;
     }
-    ok(assets === 8, 'page: all 8 assets served, none writes HTML or names an external URL', assets);
+    ok(assets === 10, 'page: all 10 assets served, none writes HTML or names an external URL', assets);
 
     const stands = (await http('api/calibration/stands')).payload.stands;
     ok(stands.length === 2 && stands[0].id === 'scenario1-two-rack' &&
@@ -513,6 +513,21 @@ try {
     'chat (API): instructions, live context and the conversation are injected');
     const reply2 = chat2.payload.chat[chat2.payload.chat.length - 1].text;
     ok(reply2.includes('[redacted]') && !reply2.includes(PLANTED_KEY), 'chat (API): the echoed key is scrubbed from the reply', reply2);
+    // The picture of the workbench: a JPEG kept for one message, sent to the model in front of the owner's words.
+    const upload = (body, type = 'image/jpeg') => fetch(baseUrl + 'api/calibration/chat/screen', { method: 'POST', headers: { 'Content-Type': type, Origin: new URL(baseUrl).origin }, body }).then(async (r) => ({ status: r.status, payload: await r.json() }));
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200_000, 7)]);
+    const kept = await upload(jpeg);
+    const withScreen = await http('api/calibration/chat', { provider: 'mock', model: 'mock-echo', message: 'What is this?', screenId: kept.payload.screenId });
+    const again = await http('api/calibration/chat', { provider: 'mock', model: 'mock-echo', message: 'And now?', screenId: kept.payload.screenId });
+    ok(kept.status === 200 && withScreen.payload.chat.at(-1).text.includes('Screen: ' + jpeg.length + ' bytes') && withScreen.payload.chat.at(-2).screen === true &&
+      again.payload.error.code === 'ChatScreenRefused', 'chat: a picture reaches the model once and is then gone', again.text);
+    const refusedPictures = [await upload(Buffer.from('not a picture')), await upload(jpeg, 'image/png'), await upload(Buffer.concat([jpeg, Buffer.alloc(4 * 1024 * 1024)]))].map((r) => r.status);
+    ok(refusedPictures.join() === '409,415,413', 'chat: anything but a JPEG of at most 4 MB is refused', refusedPictures.join());
+    const seenId = (await upload(jpeg)).payload.screenId;
+    await http('api/calibration/chat', { provider: 'anthropic-api', model: 'claude-haiku-5-5', message: 'Look at this.', screenId: seenId });
+    const pictured = fake.seen.at(-1).body.messages.at(-1).content;
+    ok(pictured[0].type === 'image' && pictured[0].source.media_type === 'image/jpeg' && pictured[0].source.data === jpeg.toString('base64') && pictured[1].text === 'Look at this.',
+      'chat (API): the picture goes with the last message only');
     fake.setMode('fail');
     const chat3 = await http('api/calibration/chat', { provider: 'anthropic-api', model: 'claude-haiku-5-5', message: 'Hello?' });
     fake.setMode('echo');
@@ -524,7 +539,7 @@ try {
     ok(refusedModel.payload.error.code === 'ChatModelRefused' && refusedProvider.payload.error.code === 'ChatProviderRefused' &&
       refusedCli.payload.error.code === 'ChatProviderUnavailable', 'chat: models and routes outside the allow-list are refused');
     const afterChat = (await http('api/calibration/state')).payload;
-    ok(afterChat.chat.length === 4, 'chat: the thread holds the two answered exchanges only', afterChat.chat.length);
+    ok(afterChat.chat.length === 8, 'chat: the thread holds the four answered exchanges only', afterChat.chat.length);
 
     // Reused guards.
     const noOrigin = await http('api/calibration/mark', { action: 'reset' }, { origin: false });
@@ -637,6 +652,7 @@ const dir = args[args.indexOf('--add-dir') + 1];
 const system = args[args.indexOf('--system-prompt') + 1];
 fs.writeFileSync(${JSON.stringify(join(scratch, 'cli-seen.json'))}, JSON.stringify({ args, cwd: process.cwd(), dir, system, prompt,
   source: fs.existsSync(dir + '/src/Core/MultiArea') && fs.existsSync(dir + '/src/Ui/multi/main.js'),
+  screen: fs.existsSync('screen.jpg') ? fs.readFileSync('screen.jpg').length : 0,
   files: fs.readdirSync('stand', { recursive: true }).map(String), table: fs.readFileSync('stand/all-trees.tsv', 'utf8'),
   tree: fs.readFileSync('stand/trees/R1-2.md', 'utf8'), engine: JSON.parse(fs.readFileSync('stand/engine-state.json', 'utf8')) }));
 console.log('See ' + dir + '/src/Core/X.cs and ' + process.cwd() + '/stand/trees/R1-2.md');
@@ -649,7 +665,8 @@ console.log('See ' + dir + '/src/Core/X.cs and ' + process.cwd() + '/stand/trees
       await http('api/calibration/session', { standId: stand });
       if (first) await http('api/calibration/mark', { action: 'crop', treeId: first });
       const began = Date.now();
-      const chat = await http('api/calibration/chat', { provider: 'claude-cli', model: 'claude-haiku-5-5', message: 'How is a Crop Tree chosen?' });
+      const screenId = first ? JSON.parse(await (await fetch(baseUrl + 'api/calibration/chat/screen', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', Origin: new URL(baseUrl).origin }, body: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]) })).text()).screenId : undefined;
+      const chat = await http('api/calibration/chat', { provider: 'claude-cli', model: 'claude-haiku-5-5', message: 'How is a Crop Tree chosen?', screenId });
       const took = Date.now() - began;
       const seen = JSON.parse(await readFile(join(scratch, 'cli-seen.json'), 'utf8'));
       const trees = (await http('api/calibration/state')).payload.snapshot.trees;
@@ -662,6 +679,7 @@ console.log('See ' + dir + '/src/Core/X.cs and ' + process.cwd() + '/stand/trees
       console.log('  info ' + stand + ': message ' + seen.prompt.length + ' characters, prepared in ' + took + ' ms');
       const reply = chat.payload.chat.at(-1).text;
       ok(reply === 'See src/Core/X.cs and stand/trees/R1-2.md', 'CLI: ' + stand + ': the reply carries no path of this computer', reply);
+      ok(seen.screen === (first ? 6 : 0) && seen.prompt.includes(first ? 'is in screen.jpg: Read it' : 'No picture of the owner'), 'CLI: ' + stand + ': the picture is there when one was sent, and only then', seen.screen);
       ok(!existsSync(seen.cwd), 'CLI: ' + stand + ': its temporary folder is gone afterwards');
     }
   }, { label: 'calib-cli', env: { SITKAP1_CALIBRATION_TEST_MODE: 'mock-chat-provider', SITKAP1_CALIBRATION_TEST_CLI_PATH: cliBin, ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '', CCF_CALIBRATION_CASEBOOK_DIR: '' } });

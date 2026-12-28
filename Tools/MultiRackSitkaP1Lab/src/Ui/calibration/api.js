@@ -11,8 +11,9 @@ export class ApiError extends Error {
 async function call(method, path, body) {
   const init = { method, headers: { Accept: 'application/json' }, cache: 'no-store', credentials: 'same-origin' };
   if (body !== undefined) {
-    init.headers['Content-Type'] = 'application/json';
-    init.body = JSON.stringify(body);
+    const picture = body instanceof Blob;
+    init.headers['Content-Type'] = picture ? body.type : 'application/json';
+    init.body = picture ? body : JSON.stringify(body);
   }
   let response;
   try {
@@ -49,7 +50,8 @@ export const api = {
   removeTag: (number) => call('POST', 'api/calibration/tag/remove', { number }),
   casebook: (note) => call('POST', 'api/calibration/casebook', note ? { note } : {}),
   providers: () => call('GET', 'api/calibration/providers'),
-  chat: (provider, model, message) => call('POST', 'api/calibration/chat', { provider, model, message }),
+  chat: (provider, model, message, screenId) => call('POST', 'api/calibration/chat', screenId ? { provider, model, message, screenId } : { provider, model, message }),
+  screen: (picture) => call('POST', 'api/calibration/chat/screen', picture),
   clearChat: () => call('POST', 'api/calibration/chat/clear', {}),
   context: () => call('GET', 'api/calibration/context'),
 };

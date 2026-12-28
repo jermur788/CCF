@@ -7,7 +7,7 @@ namespace SitkaP1.Ui.Calibration;
 /// <list type="number">
 /// <item>the casebook folder (created owner-only; a symbolic-link folder is refused) and its new entry files (created with
 /// CreateNew, owner-only, so an existing file is never overwritten). The server alone chooses the folder and the names;</item>
-/// <item>a temporary work folder for each local-CLI chat call, holding a read-out of the test stand for that call only,
+/// <item>a temporary work folder for each local-CLI chat call, holding a read-out of the test stand and the picture of the workbench for that call only,
 /// deleted when the call ends.</item>
 /// </list>
 /// Nothing here reads or writes the player's /multi session or save slots.
@@ -42,14 +42,16 @@ internal static class CalibrationFileSeam
     }
 
     /// <summary>Writes a brand-new file. If a file of that name exists, nothing is overwritten and the write is refused.</summary>
-    internal static void WriteNewFile(string path, string text)
+    internal static void WriteNewFile(string path, string text) => WriteNewFile(path, new System.Text.UTF8Encoding(false).GetBytes(text));
+
+    internal static void WriteNewFile(string path, byte[] bytes)
     {
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
         if (!OperatingSystem.IsWindows()) options.UnixCreateMode = OwnerFile;
         try
         {
             using var stream = new FileStream(path, options);
-            stream.Write(new System.Text.UTF8Encoding(false).GetBytes(text));
+            stream.Write(bytes);
         }
         catch (IOException)
         {

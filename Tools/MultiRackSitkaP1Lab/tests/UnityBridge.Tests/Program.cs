@@ -153,7 +153,7 @@ var writes = shared.Concat(shared.Concat(new[] { "save", "load", "saves/recover"
 // The Calibration Workbench POSTs do write, but only to the workbench's own in-memory stand and casebook. PlayerApi
 // registers them after the walk lock wrapper on purpose, so the lock does not refuse them. The check after
 // the guard loop proves that they leave the walked woodland alone.
-var workbench = new[] { "session", "mark", "tag", "tag/remove", "casebook", "chat", "chat/clear", "tuning" }
+var workbench = new[] { "session", "mark", "tag", "tag/remove", "casebook", "chat", "chat/screen", "chat/clear", "tuning" }
     .Select(p => "calibration/" + p).ToArray();
 string[] inventory = [.. reads, .. writes, .. workbench, acquire, release, submit, walk, cancel];
 Check(h.Posts().Order().SequenceEqual(inventory.Order()), "registered POST inventory: not listed here [" +
@@ -164,7 +164,8 @@ foreach (string path in writes)
     Check(Code(refusal) == "UnityBridgeLocked" && JsonNode.DeepEquals(refusal["error"], refusal["refusal"]) &&
         refusal["error"]!["message"]!.ToString().Contains("3D view"), "guard " + path);
 }
-foreach (string path in reads.Concat(workbench)) await h.Call(path, "{", 400);
+// The workbench picture is a JPEG body, so a JSON one is refused by its type; still not by the walk.
+foreach (string path in reads.Concat(workbench)) await h.Call(path, "{", path.EndsWith("chat/screen") ? 415 : 400);
 var walkedWoodland = await h.Call("multi/view");
 var walkedRack = await h.Call(snapshot + "0");
 await h.Call("calibration/session", new { standId = (await h.Call("calibration/stands"))["stands"]![0]!["id"] });

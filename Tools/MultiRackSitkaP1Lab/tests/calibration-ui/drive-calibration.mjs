@@ -349,9 +349,31 @@ async function journey(t) {
   check((await readdir(join(casebook, 'book'))).length === 2, 'Save to Casebook writes its two files');
   await click('.tab[data-panel="chat"]');
   await run(`document.getElementById('chat-input').value = 'Why is this tree not a candidate?'`);
+  // The picture sent with a message is what is really on screen: compared with a true screenshot, dot by dot.
+  const likeness = async () => {
+    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    return run(`(async () => { const { captureView } = await import(new URL('calibration/view.js', location.href)); const made = await captureView();
+      const dots = async (src) => { const i = new Image(); i.src = src; await i.decode(); const c = document.createElement('canvas'); c.width = 480; c.height = 270;
+        const g = c.getContext('2d'); g.drawImage(i, 0, 0, 480, 270); return g.getImageData(0, 0, 480, 270).data; };
+      const [a, b] = [await dots(made.url), await dots(${JSON.stringify('data:image/png;base64,' + data)})];
+      let sum = 0, off = 0; for (let k = 0; k < a.length; k += 4) { const d = (Math.abs(a[k] - b[k]) + Math.abs(a[k + 1] - b[k + 1]) + Math.abs(a[k + 2] - b[k + 2])) / 3; sum += d; if (d > 40) off++; }
+      return { mean: sum / (a.length / 4), offPercent: 400 * off / a.length, bytes: made.blob.size, url: made.url }; })()`);
+  };
+  const like = await likeness();
+  if (SHOTS) await writeFile(join(SHOTS, `${label}-8-sent-picture.jpg`), Buffer.from(like.url.split(',')[1], 'base64'));
+  delete like.url;
+  check(like.mean < 6 && like.offPercent < 3 && like.bytes > 50000, 'the picture for the assistant matches the real screen', like);
   check(/^MOCK$/.test(await text('#chat-badge')), 'only the mock model is offered to this test');
   await click('#chat-send');
   await waitFor(`/MOCK REPLY/.test(document.getElementById('chat-thread').textContent)`, 'the mock reply');
+  check(/Screen: \d{5,} bytes/.test(await text('#chat-thread')) && /with your screen/.test(await text('#chat-thread')) &&
+    (await run(`document.querySelectorAll('.turn-screen img').length`)) === 1, 'a message carries the picture by itself, and the chat shows what was sent');
+  await click('#chat-screen');
+  await run(`document.getElementById('chat-input').value = 'And without a picture?'`);
+  await click('#chat-send');
+  await waitFor(`document.querySelectorAll('.turn.assistant').length === 2`, 'the second mock reply');
+  check(/Screen: none/.test(await text('.turn.assistant:last-child')), 'with the box unticked no picture is sent');
+  await click('#chat-screen');
   await fits('Chat');
   await shot('8-chat');
   const before = await run(`document.getElementById('game').clientWidth`);

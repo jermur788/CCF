@@ -65,7 +65,8 @@
           <details class="muted"><summary>What the assistant can see</summary><p id="live-text">Loading…</p></details>
           <div class="chat-thread" id="chat-thread" aria-live="polite"></div>
           <form class="chat-form" id="chat-form">
-            <textarea id="chat-input" rows="3" maxlength="2000" placeholder="Ask why a tree passed or failed, or suggest a rule change…" aria-label="Message"></textarea>
+            <textarea id="chat-input" rows="3" maxlength="5000" placeholder="Ask about anything on the screen, a tree, a rule or how something works…" aria-label="Message"></textarea>
+            <label class="muted"><input type="checkbox" id="chat-screen" checked> Let it see my screen (only this workbench)</label>
             <div class="row">
               <button type="submit" class="btn btn-primary" id="chat-send">Send</button>
               <button type="button" class="btn" id="copy-bundle">Copy context</button>

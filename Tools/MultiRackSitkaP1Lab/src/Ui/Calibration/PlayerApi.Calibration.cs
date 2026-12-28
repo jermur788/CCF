@@ -18,7 +18,7 @@ internal sealed partial class PlayerApi
     private static readonly byte[] CalibrationPageHtml = MultiEmbeddedAsset("SitkaP1.Ui.calibration.calibration.html");
     private static readonly byte[] CalibrationPageCss = MultiEmbeddedAsset("SitkaP1.Ui.calibration.calibration.css");
     private static readonly string[] CalibrationModules =
-        { "api.js", "dom.js", "game.js", "inspector.js", "chat.js", "whatif.js", "main.js" };
+        { "api.js", "dom.js", "game.js", "inspector.js", "chat.js", "markdown.js", "view.js", "whatif.js", "main.js" };
 
     private CalibrationService? calibration;
 
@@ -63,6 +63,7 @@ internal sealed partial class PlayerApi
         routes.Add("api/calibration/providers", new("GET", context => Calibrated(context, () =>
             WriteJsonAsync(context, StatusCodes.Status200OK, Calibration.Providers()))));
         routes.Add("api/calibration/chat", new("POST", CalibrationChatAsync));
+        routes.Add("api/calibration/chat/screen", new("POST", CalibrationScreenAsync));
         routes.Add("api/calibration/chat/clear", new("POST", CalibrationChatClearAsync));
         routes.Add("api/calibration/context", new("GET", context => Calibrated(context, () =>
             WriteJsonAsync(context, StatusCodes.Status200OK, Calibration.ContextBundle()))));
@@ -143,9 +144,33 @@ internal sealed partial class PlayerApi
         if (request is null) return;
         await Calibrated(context, async () =>
         {
-            var chat = await Calibration.ChatAsync(request.Provider ?? "", request.Model ?? "", request.Message ?? "", context.RequestAborted);
+            var chat = await Calibration.ChatAsync(request.Provider ?? "", request.Model ?? "", request.Message ?? "", request.ScreenId, context.RequestAborted);
             await WriteJsonAsync(context, StatusCodes.Status200OK, new { chat });
         });
+    }
+
+    /// <summary>The page's own picture of the workbench for the next message: a JPEG body, kept in memory only.</summary>
+    private async Task CalibrationScreenAsync(HttpContext context)
+    {
+        if (!string.Equals(context.Request.ContentType, "image/jpeg", StringComparison.OrdinalIgnoreCase))
+        {
+            await WriteErrorAsync(context, StatusCodes.Status415UnsupportedMediaType, "UnsupportedMediaType", "the picture must be image/jpeg");
+            return;
+        }
+        // Above our own limit, so this method (not the web server) explains an oversized picture.
+        var limit = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+        if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = CalibrationService.MaxScreenBytes + 65_536;
+        using var picture = new MemoryStream();
+        var chunk = new byte[65_536];
+        int read;
+        while ((read = await context.Request.Body.ReadAsync(chunk, context.RequestAborted)) > 0)
+        {
+            picture.Write(chunk, 0, read);
+            if (picture.Length <= CalibrationService.MaxScreenBytes) continue;
+            await WriteErrorAsync(context, StatusCodes.Status413PayloadTooLarge, "ChatScreenTooLarge", "the picture of the workbench is too large");
+            return;
+        }
+        await Calibrated(context, () => WriteJsonAsync(context, StatusCodes.Status200OK, new { screenId = Calibration.KeepScreen(picture.ToArray()) }));
     }
 
     private async Task CalibrationChatClearAsync(HttpContext context)
@@ -200,7 +225,7 @@ internal sealed partial class PlayerApi
 
     private sealed record CalibrationCasebookRequest(string? Note);
 
-    private sealed record CalibrationChatRequest(string? Provider, string? Model, string? Message);
+    private sealed record CalibrationChatRequest(string? Provider, string? Model, string? Message, string? ScreenId);
 
     private sealed record CalibrationEmptyRequest();
 }

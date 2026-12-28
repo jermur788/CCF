@@ -43,7 +43,8 @@ internal sealed class CalibrationService
     internal const string MockMode = "mock-chat-provider";
     internal const int MaxTags = 200;
     internal const int MaxNoteChars = 200;
-    internal const int MaxMessageChars = 2000;
+    internal const int MaxMessageChars = 5000;
+    internal const int MaxScreenBytes = 4 * 1024 * 1024;
     internal const int MaxChatTurns = 24;
     internal const int MaxLog = 40;
     internal const string Fallback =
@@ -77,6 +78,7 @@ internal sealed class CalibrationService
     private readonly List<CalibrationTag> tags = new();
     private readonly List<CalibrationLogEntry> log = new();
     private readonly List<CalibrationChatTurn> chat = new();
+    private (string Id, byte[] Jpeg)? screen;
     private DeltaSummary? latest;
     private string? selected;
     private string? compareA;
@@ -340,8 +342,9 @@ internal sealed class CalibrationService
 
     /// <summary>One chat turn: validated against the server's allow-list, the live context rebuilt, the reply scrubbed.</summary>
     internal async Task<IReadOnlyList<CalibrationChatTurn>> ChatAsync(string providerId, string modelId, string message,
-        CancellationToken cancel)
+        string? screenId, CancellationToken cancel)
     {
+        byte[]? picture = TakeScreen(screenId);
         var provider = providers.FirstOrDefault(p => p.Id == providerId)
             ?? throw new P1Refusal("ChatProviderRefused", "choose one of the listed chat routes");
         var info = provider.Describe();
@@ -349,7 +352,7 @@ internal sealed class CalibrationService
         if (!info.Models.Any(m => m.Id == modelId)) throw new P1Refusal("ChatModelRefused", "choose one of the listed models for this route");
         string text = message.Trim();
         if (text.Length == 0 || text.Length > MaxMessageChars)
-            throw new P1Refusal("ChatMessageInvalid", "a message must be 1-2000 characters");
+            throw new P1Refusal("ChatMessageInvalid", "a message must be 1-5000 characters");
         if (!await chatGate.WaitAsync(0, cancel))
             throw new P1Refusal("ChatBusy", "the assistant is still answering the previous message");
         try
@@ -360,7 +363,7 @@ internal sealed class CalibrationService
             lock (sync)
             {
                 var wb = Workbench();
-                turns = chat.Append(new CalibrationChatTurn("user", text)).ToList();
+                turns = chat.Append(new CalibrationChatTurn("user", text, picture is not null)).ToList();
                 context = ContextLocked(turns);
                 files = provider.ReadsFiles ? standFiles.Build(wb, context, latest, log) : new Dictionary<string, string>();
             }
@@ -369,7 +372,7 @@ internal sealed class CalibrationService
             string reply;
             try
             {
-                reply = await provider.SendAsync(modelId, CalibrationContext.Instructions, context, turns, files, timeout.Token);
+                reply = await provider.SendAsync(modelId, CalibrationContext.Instructions, context, turns, files, picture, timeout.Token);
             }
             catch (CalibrationChatException failure)
             {
@@ -388,7 +391,7 @@ internal sealed class CalibrationService
             if (reply.Length > CalibrationChatLimits.MaxReplyChars) reply = reply[..CalibrationChatLimits.MaxReplyChars] + " …";
             lock (sync)
             {
-                chat.Add(new CalibrationChatTurn("user", text));
+                chat.Add(new CalibrationChatTurn("user", text, picture is not null));
                 chat.Add(new CalibrationChatTurn("assistant", reply));
                 if (chat.Count > MaxChatTurns) chat.RemoveRange(0, chat.Count - MaxChatTurns);
                 return chat.ToArray();
@@ -397,6 +400,29 @@ internal sealed class CalibrationService
         finally
         {
             chatGate.Release();
+        }
+    }
+
+    /// <summary>Keeps one picture of the workbench, in memory only, for the message sent next.</summary>
+    internal string KeepScreen(byte[] jpeg)
+    {
+        if (jpeg.Length < 4 || jpeg[0] != 0xFF || jpeg[1] != 0xD8 || jpeg[2] != 0xFF)
+            throw new P1Refusal("ChatScreenRefused", "the picture of the workbench must be a JPEG");
+        string id = Guid.NewGuid().ToString("N");
+        lock (sync) screen = (id, jpeg);
+        return id;
+    }
+
+    // Used once: whatever happens to this message, the picture is never sent with a later one.
+    private byte[]? TakeScreen(string? id)
+    {
+        lock (sync)
+        {
+            var kept = screen;
+            screen = null;
+            if (id is null) return null;
+            return kept is { } k && k.Id == id ? k.Jpeg
+                : throw new P1Refusal("ChatScreenRefused", "the picture for this message is no longer here; send the message again");
         }
     }
 
