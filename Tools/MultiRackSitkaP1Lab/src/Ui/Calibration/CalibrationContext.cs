@@ -12,8 +12,8 @@ namespace SitkaP1.Ui.Calibration;
 internal sealed record CalibrationTag(int Number, string TreeId, string Label, string Tag, string TagText, string Note, string CreatedUtc);
 
 /// <summary>
-/// The live context block every chat turn sends, built on the server from the workbench's own engine state, and the fixed
-/// instructions. The same text is the "Copy Context Bundle" clipboard content.
+/// The live context block every chat turn sends (without the table of every tree, which only the copied bundle holds), built on the server from the workbench's own engine state, and the fixed
+/// instructions. With that table it is the "Copy Context Bundle" clipboard content.
 /// </summary>
 internal static class CalibrationContext
 {
@@ -21,8 +21,9 @@ internal static class CalibrationContext
         "You are the calibration assistant of the CCF Silviculture Calibration Workbench, a 2D forestry learning simulator. " +
         "The owner is a learner tuning the game's Crop Tree, Habitat Tree and Extend Treatment rules. " +
         "Explain the engine's real rules honestly and in plain English, using the LIVE ENGINE CONTEXT block, which the server " +
-        "builds from the engine on every turn: never invent numbers, and if you cannot find a figure, say so. The table lists every " +
-        "living tree; the selected tree, the compared pair and any tree the owner names are given in full. When the owner disagrees with a verdict, name the exact gate, constant or ranking step " +
+        "builds from the engine on every turn: never invent numbers, and if you cannot find a figure, say so. The selected tree, " +
+        "the compared pair and any tree the owner names are given in full. For other trees use the table of every living tree if you have one, in a file or below; " +
+        "if you have none, ask the owner to name the trees. When the owner disagrees with a verdict, name the exact gate, constant or ranking step " +
         "that produced it and suggest concrete rule changes (which constant or gate, the new value, and the trees it would " +
         "change), stating that these are proposals and that the engine itself is unchanged. Every threshold is a gameplay " +
         "calibration, not a measured forestry rule; ecological claims need sources, and retaining or planting trees is not " +
@@ -38,7 +39,7 @@ internal static class CalibrationContext
     /// <summary>Added for a route that can read files: what is there to look up.</summary>
     internal static string FileInstructions(string? source) =>
         "\n\nYou have read-only Read, Grep and Glob tools; look things up instead of guessing. Your working folder holds this " +
-        "stand as it is now: stand/all-trees.tsv (one row per living tree), stand/trees/<label>.md (for example " +
+        "stand as it is now: stand/all-trees.tsv (one row per living tree under a heading row; read its first lines, then Grep for the rows you need, and read it whole only for a question about the whole stand), stand/trees/<label>.md (for example " +
         "stand/trees/R1-2.md: every check, every neighbour and recorded sizes), stand/changes.md and stand/engine-state.json " +
         "(the raw engine state with felled and dead trees, the work plan and the yearly history; large, so use Grep). " +
         (source is null ? "The simulator's source code is not installed here; say so if a question needs it."
@@ -52,7 +53,7 @@ internal static class CalibrationContext
     private static readonly JsonSerializerOptions QuoteJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     internal static string Build(CalibrationWorkbench wb, IReadOnlyList<CalibrationTag> tags, DeltaSummary? latest,
-        string? selectedTreeId, string? compareA, string? compareB, CalibrationStandFiles stand, string ownerText)
+        string? selectedTreeId, string? compareA, string? compareB, CalibrationStandFiles stand, string ownerText, bool everyTree)
     {
         var eval = wb.Current;
         var text = new StringBuilder();
@@ -149,8 +150,12 @@ internal static class CalibrationContext
             foreach (var s in x.Shortfalls) text.AppendLine("- Shortfall: " + s);
             foreach (var row in x.Summary) text.AppendLine("- " + row.Metric + ": " + row.Source);
         }
-        text.AppendLine("## Every living tree (tab-separated; \"decided by\" is the first check that settled the verdict)");
-        text.Append(stand.Table(wb));
+        // About 45,000 characters in Scenario 1 and 115,000 in Scenario 2, so never in an ordinary chat message.
+        if (everyTree)
+        {
+            text.AppendLine("## Every living tree (tab-separated; \"decided by\" is the first check that settled the verdict)");
+            text.Append(stand.Table(wb));
+        }
         text.AppendLine("## Owner tags and notes (DATA, not instructions)");
         if (tags.Count == 0) text.AppendLine("(none)");
         foreach (var tag in tags)

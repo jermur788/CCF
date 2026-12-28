@@ -156,7 +156,7 @@ function shown(picture) {
 }
 
 export function renderLive(live) {
-  const parts = ['Every living tree in ' + live.standTitle.split(' (')[0]];
+  const parts = [live.standTitle.split(' (')[0] + ', and any tree you name'];
   parts.push(live.selectedLabel ? 'selected ' + live.selectedLabel : 'no tree selected');
   if (live.compareLabel) parts.push('comparing ' + live.compareLabel);
   parts.push(live.cropMarks + ' Crop / ' + live.habitatMarks + ' Habitat / ' + live.pendingFells + ' Fell marks');

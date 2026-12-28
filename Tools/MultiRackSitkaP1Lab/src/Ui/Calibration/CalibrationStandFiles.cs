@@ -9,7 +9,7 @@ using SitkaP1.Core.Calibration;
 namespace SitkaP1.Ui.Calibration;
 
 /// <summary>
-/// What the assistant can look up about the whole test stand: one table row per living tree (sent with every message), and the
+/// What the assistant can look up about the whole test stand: one table row per living tree (a file, not part of the message), and the
 /// files a file-reading route gets (every tree's full explanation, the changes and the raw engine state). Every value is read
 /// from the engine; nothing is computed here. Explanations are kept until the stand or the rules change.
 /// </summary>

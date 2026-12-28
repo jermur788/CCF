@@ -726,7 +726,7 @@ console.log('See ' + dir + '/src/Core/X.cs and ' + process.cwd() + '/stand/trees
         !seen.args.some((a) => /allowed|bypass|skip-permissions/i.test(a)), 'CLI: ' + stand + ': only the three read-only tools, nothing pre-approved', chat.text.slice(0, 200));
       ok(seen.source && seen.system.includes('source code is in ' + seen.dir) && seen.files.filter((f) => /trees.R\d+-\d+\.md$/.test(f)).length === trees.length &&
         /## Neighbours within/.test(seen.tree) && seen.engine.areas.length > 0, 'CLI: ' + stand + ': it gets the source, a file per tree and the engine state');
-      ok(!seen.table.includes('undefined') && rowCount(seen.table) === trees.length && seen.prompt.includes(seen.table.trim().split('\n').at(-1)), 'CLI: ' + stand + ': the table is in the message too', 'message ' + seen.prompt.length + ' characters, ' + took + ' ms');
+      ok(!seen.table.includes('undefined') && rowCount(seen.table) === trees.length && rowCount(seen.prompt) === 0 && seen.prompt.length < 20_000, 'CLI: ' + stand + ': the table of every tree is a file to look up, not part of the message', 'message ' + seen.prompt.length + ' characters, ' + took + ' ms');
       console.log('  info ' + stand + ': message ' + seen.prompt.length + ' characters, prepared in ' + took + ' ms');
       const reply = chat.payload.chat.at(-1).text;
       ok(reply === 'See src/Core/X.cs and stand/trees/R1-2.md', 'CLI: ' + stand + ': the reply carries no path of this computer', reply);

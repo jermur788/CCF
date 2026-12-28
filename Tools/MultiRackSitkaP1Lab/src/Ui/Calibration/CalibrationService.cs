@@ -331,7 +331,7 @@ internal sealed class CalibrationService
     {
         lock (sync)
         {
-            string context = ContextLocked(chat);
+            string context = ContextLocked(chat, everyTree: true);
             string conversation = ConversationText(chat);
             string bundle = "# CCF Silviculture Calibration Workbench — context bundle\n\n## Instructions for the assistant\n" +
                 CalibrationContext.Instructions + "\n\n" + context + "\n## Conversation so far\n" +
@@ -388,7 +388,7 @@ internal sealed class CalibrationService
             {
                 var wb = Workbench();
                 turns = chat.Append(new CalibrationChatTurn("user", text, picture is not null)).ToList();
-                context = ContextLocked(turns);
+                context = ContextLocked(turns, everyTree: false);
                 files = provider.ReadsFiles ? standFiles.Build(wb, context, latest, log) : new Dictionary<string, string>();
             }
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
@@ -597,9 +597,9 @@ internal sealed class CalibrationService
     }
 
     // The trees named in the owner's last few messages, newest first, so "and why not that one?" still has its figures.
-    private string ContextLocked(IEnumerable<CalibrationChatTurn> turns) =>
+    private string ContextLocked(IEnumerable<CalibrationChatTurn> turns, bool everyTree) =>
         secrets.Scrub(CalibrationContext.Build(Workbench(), tags, latest, selected, compareA, compareB, standFiles,
-            string.Join("\n", turns.Where(t => t.Role == "user").Reverse().Take(3).Select(t => t.Text))));
+            string.Join("\n", turns.Where(t => t.Role == "user").Reverse().Take(3).Select(t => t.Text)), everyTree));
 
     private CalibrationLiveContext LiveLocked()
     {
