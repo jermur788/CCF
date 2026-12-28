@@ -1,10 +1,10 @@
 # Connected moss in the rack walk
 
-[Compare the roots at native resolution](root-detail.jpg) · [Inspect, spray, preview and revisit](mark-and-return.jpg)
+[Root detail](root-detail.jpg) · [Under-canopy repair](shaded-feet.jpg) · [Inspect, spray, preview and revisit](mark-and-return.jpg)
 
-**One requirement remains open.** Median frame time rose slightly in both resolutions. See [measurements](#frame-times).
+**Performance remains open.** The pale rims have gone. The 1080p median increase was small but every clock-matched pair was slower. See [measurements](#frame-times).
 
-Linux **CCF-S1-20261228-L111-12067cb** uses `12067cb6ea0d8a48f6332c6913dea526c0cc4540`. L109 (`f845a52cd`) differs from base `68c70188d` only in documentation. The handoff commit adds only documentation and captures. Run `git log -1 --format=%H -- HANDOFF.md` in this folder for that SHA. Both identities are in the verification record.
+Linux **CCF-S1-20261228-L112-713aab2** uses `713aab2ab78581fe1f9b69435775b1c08176bee2`. L109 (`f845a52cd`) differs from base `68c70188d` only in documentation. Only this handoff folder changes after the build commit. Run `git log -1 --format=%H -- HANDOFF.md` here for the handoff SHA. Both identities are in the verification record.
 
 ## Why the soil line showed
 
@@ -35,10 +35,10 @@ The first eight rows cover all ten enabled bark materials. Class A engine CropIn
 
 * `RackRootMoss.Add` selects living, opaque `_ROOT_MOSS` bark when `WoodlandSpruce.Variation(id + "/moss") % 100 < 62`. This is a visual choice. All bark detail levels get that decision in `_RootGround.w`. Positive enables moss with a local soil plane, negative skips it and zero preserves standalone behaviour. Paint remains separate.
 * One feathered mask covers the actual floor triangles. Lobes vary by seed and diameter at breast height. Needles break up the margins. The mask uses 20 samples/m up to 4096 per side, about 640 KB per copy for a 40 m square.
-* One mesh without colliders holds 2–5 cushions per selected tree. Pockets follow gaps measured in the lowest 42 cm of 21 forms and rotate with each tree. Older models use seeded angles. Vertices follow the visible relief with a 3 cm buried skirt and 3.2–5.5 cm crowns. Mesh and mask rebuild on entry and preview changes. Hidden or missing trees drop out on refresh.
-* `WoodlandMoss.hlsl` shares grain, olive colour and finish across the selected bases, aprons, mounds, rack scatter moss and existing rack cushions. Solid cushions use the floor shader including DepthNormals. No changes to lighting, simulation, saves, marks, quality settings or game binaries in source control.
+* One mesh without colliders holds 2–5 cushions per selected tree. Pockets follow gaps measured in the lowest 42 cm of 21 forms and rotate with each tree. Older models use seeded angles. Vertices follow the visible relief with a 3 cm buried skirt and 3.2–5.5 cm crowns. The mask and geometry rebuild on entry and preview changes. Once per metre of movement, tufts 7–14 m away gradually sink into their aprons. Beyond 14 m they drop out of both depth and colour draws. Hidden or missing trees drop out on refresh.
+* `WoodlandMoss.hlsl` shares grain, olive colour and finish across the selected bases, aprons, mounds, rack scatter moss and existing rack cushions. Tufts share the rack floor material, including depth normals. Instanced mounds sample the same light grid. The rack litter shader compiles separately so the GPU can skip the older bake. No changes to lighting, simulation, saves, marks, quality settings or game binaries in source control.
 
-In the same URP swatches, all ten selected barks, the apron, the mound and rack scatter measured **.925 roughness, zero metallic**. The apron gave 145/163/70 and 66/89/35. Cushions gave 145/164/71 and 69/92/36. Beech P5 gave 146/165/71 and 69/92/36. Sitka B11 retained stronger dark relief at 133/151/62 and 55/74/29. Clean Sitka and a copy with the keyword disabled matched pixel for pixel in both lights.
+In matching URP swatches, the apron and root cushion now give identical medians of **149/156/79** in direct light and **69/84/39** in reduced light. Beech P5 gave 150/158/81 and 72/87/42. Sitka B11 kept its darker bark relief at 137/144/71 and 58/69/34. All ten selected barks, apron, tuft and scatter measured .925 roughness and zero metallic. Clean Sitka and a copy with the keyword disabled matched pixel for pixel in both lights.
 
 | Flat stand, including buffer | Standing | Before | After | Clean now |
 |---|---:|---:|---:|---:|
@@ -49,13 +49,30 @@ In the same URP swatches, all ten selected barks, the apron, the mound and rack 
 
 The original count includes enabled bark with an appreciable shader response. Four directions on diameter-scaled test trunks over the stand relief gave at least 5% of the lower 75 cm above half coverage for every eligible ID. This estimates presence. The new count uses renderer settings on all 299 fitted models. This stand produced 564 cushions, 28,200 triangles in one mesh and an 840 × 840 mask.
 
+## Shade at the roots
+
+L111 skipped both contact darkening and the walk's reported light on the raised tufts. The new lighting test found 0 of 93 expected vertex colours there. Every tuft vertex now interpolates shade, reported light and litter coordinates on the underlying floor triangle. The same texture continues up each shoulder and its normal softens at the buried rim. The shared colour uses the original floor moss’s 28% desaturation.
+
+Median linear luminance of the crown divided by that of the apron just ahead, measured in 11–17 px squares on the 1080p PNGs. One means equal brightness. For the [review trees](shaded-feet.jpg), repeat the visits in seed 7341. Walk to about 1.9 m and aim down 38°. Camera positions in the two visits differ by up to 42 cm, so I matched visible features by hand. The other views use seed 20261 with fixed cameras.
+
+| Tree and patch | L111 | L112 |
+|---|---:|---:|
+| Sitka 76, front / right | 1.76 / 2.57 | 1.06 / 1.23 |
+| Oak 94, left | 1.92 | 1.13 |
+| Beech 95, downhill | 1.26 | 0.59 |
+| Sitka 68 / beech 86, canopy | 1.79 / 1.46 | 1.08 / 0.92 |
+| Same trees, opening | 1.03 / 0.63 | 0.86 / 0.56 |
+| Same trees, hillside | 1.53 / 1.38 | 0.92 / 0.75 |
+
+The pale rims have gone. The crowns still rise between the roots, subtler in deep shade. The downhill pocket on beech 95 stays dark. The beech 86 gap sample straddles the shadow of the trunk. Beside Sitka 76, the older scatter mound went from 80/103/40 against 61/79/32 to 66/82/39 against 62/72/35 (33 px squares, sRGB). Its raised side still catches more light.
+
 ## Checks and replay
 
-Unity 6000.6.0f1 compiled cleanly. The Linux build matched all 272 existing project warning lines with zero new ones, zero compiler or shader errors and zero shader warnings. **924/924 EditMode** (906 original plus 18 new) and **4/4 PlayMode** passed. For the targeted set use EditMode `-testFilter "RackRootMossTests|RootCushions"`. It checks models, property blocks, the shader guard, seed and diameter, missing and dead trees, preview, flat and sloping vertices and normals, colliders and a real ray through the crowns.
+The Unity 6000.6.0f1 compile matched all 272 baseline project warning lines. There were no new warnings, compiler errors, shader errors or shader warnings. The first build supervisor stopped while Unity ran. A supervised repeat on the same clean commit passed the package and identity checks. **926/926 EditMode** (906 original plus 20 new) and **4/4 PlayMode** passed. For the targeted set use EditMode `-testFilter "RackRootMossTests|RootCushions"`. It checks real models, shader decisions, variation, missing and dead trees, preview, flat and sloping vertices, normals, distance fade, colliders and a real ray through the crowns. With graphics, switching the moss texture from black to white on a bark card must change only the selected tree. This passed on Vulkan. Headless runs check the shader guard and property blocks.
 
-Reversing selection caused 13 failures, raising the mesh 25 cm caused 2, adding a collider intercepted the ray and caused 1, and bypassing the clean-bark guard caused 1. Each change was removed separately. The restored targeted run passed 18/18 before the full suites.
+Reversing selection caused 15 failures. Raising the mesh 25 cm caused two. Removing floor colours, adding a collider or bypassing the clean-bark guard each caused one. Each change was removed separately. The restored targeted run passed 20/20 before the full suites.
 
-Use a disposable copy of 2D host `aed74120c`, Scenario 2, year 0, seed 20261, 40 × 40 m, two racks, 20% each oak and beech, no mature edge. Enter Rack 1 for marking. Use W to walk, mouse to aim and R twice for the clear view. Keep the starting eye height and fixed daylight. Each link compares L109 on the left with L111 on the right.
+Use a disposable copy of 2D host `aed74120c`, Scenario 2, year 0, seed 20261, 40 × 40 m, two racks, 20% each oak and beech, no mature edge. Enter Rack 1 for marking. Use W to walk, mouse to aim and R twice for the clear view. Keep the starting eye height and fixed daylight. Each link compares L109 on the left with L112 on the right.
 
 | View | 1280 × 720 | 1920 × 1080 |
 |---|---|---|
@@ -65,33 +82,46 @@ Use a disposable copy of 2D host `aed74120c`, Scenario 2, year 0, seed 20261, 40
 | SteepMountainSide | [Hill](hills-1280x720.jpg) | [Hill](hills-1920x1080.jpg) |
 | Hold D across the slope, seven consecutive frames | [Motion](moving-1280x720.jpg) | [Motion](moving-1920x1080.jpg) |
 
-The beech’s diagonal band gives way to streaks and a shaded pocket between roots. I saw no detached edge, circular stamp or flicker. The small Sitka tufts show best in shade. Stationary cameras matched to logged precision. Moving passes differ by up to 4.2 cm at 720p and 3.1 cm at 1080p. The aim label briefly covers part of the root.
+I reviewed all sheets. The steep beech’s diagonal band gives way to uneven streaks above the pockets. I saw no detached edge, circular stamp or flicker at the roots or wheel ruts. Stationary cameras matched to logged precision. Moving passes differed by up to 4.2 cm at 720p and 2.2 cm at 1080p. The aim label briefly covers part of the root.
 
-Aim low on 68, press E, close with Escape, press X and click, then F for the lens. The Inspector names tree 68. The orange slash and ring stay readable. Q hides the tree and its moss, Q restores both. F10 returns to Management. Execute the cut and re-enter to see the stump without a collar.
+Aim low on 68, press E, close with Escape, press X and click, then F for the lens. The Inspector names tree 68. The orange slash and ring stay readable. Q hides the tree and its moss. Press Q again to restore both. F10 returns to Management. Execute the cut and re-enter to see the stump without a collar.
+
+The Q toggle in the 299-tree wood has a one-off hitch. The slowest frame around hiding tree 68 was 102.5 ms at 720p and 130.9 ms at 1080p, including presentation and the rest of the preview. Nearby frame medians were 36.3 and 62.7 ms. Two isolated Editor rebuilds, including filtering the visible triangles, took 64.6 and 65.8 ms on the same stand. Larger masks were not timed.
 
 ## Frame times
 
-Linux Vulkan on GTX 980M, highest quality, identical stands, poses and real input. Each resolution had two warm L109, L111, L111, L109 cycles with `CCF_NOPRESENT=1`. Rehearse each view for 1.6 s, settle for 2 s and sample 9 s of unscaled frame times. There were 49,206 warm frames at 720p and 38,512 at 1080p. The earlier 720p warm-up cycle (26,351 frames, 14.85 / 21.34 to 16.56 / 22.48 ms) is separate because the first baseline started at 1037 MHz and the GPU later settled near 810 MHz.
+L111 cost 0.15 ms at 720p and 0.21 ms at 1080p at matched clocks. A 1920 × 1080 Editor probe isolated the floor. Adding L111's mask and shader changes took the median from 5.61 to 5.77 ms, then the full mesh took it to 5.87. Specialising the rack bake saved about 0.07 ms. Forcing a shader branch barely helped. The starting view submits 8,150 tuft triangles after distance filtering. These probes guided the changes. Only the player results below count for the timing check.
 
-| Median / p95 in ms | L109 720p | L111 720p | L109 1080p | L111 1080p |
+Linux Vulkan on GTX 980M, highest quality, identical stands, poses and real input. Rehearse all four layouts on L109 at 720p to warm the GPU. Use `CCF_NOPRESENT=1` for one complete L109, L112, L112, L109 cycle at each size as fixed before the runs. Rehearse each view for 1.6 s, settle for 2 s and sample 9 s of unscaled frame times. The 720p runs contributed 25,752 measured frames and the 1080p runs 19,746.
+
+| Median / p95 in ms | L109 720p | L112 720p | L109 1080p | L112 1080p |
 |---|---:|---:|---:|---:|
-| Canopy, Sitka | 18.71 / 20.02 | 18.90 / 20.27 | 22.84 / 25.05 | 23.09 / 24.85 |
-| Canopy, beech | 12.92 / 13.68 | 13.06 / 13.75 | 17.01 / 17.89 | 17.21 / 18.21 |
-| Canopy, stand | 18.90 / 20.41 | 18.98 / 20.60 | 23.41 / 25.31 | 23.87 / 25.60 |
-| Gap, Sitka | 17.80 / 19.32 | 18.04 / 19.35 | 22.23 / 24.40 | 22.83 / 24.82 |
-| Gap, beech | 12.37 / 13.11 | 12.54 / 13.20 | 16.50 / 17.33 | 16.79 / 17.46 |
-| Gap, stand | 16.72 / 17.55 | 16.82 / 17.77 | 20.85 / 22.96 | 21.18 / 23.36 |
-| Slope, Sitka | 24.09 / 26.66 | 23.90 / 25.38 | 28.47 / 30.34 | 28.31 / 29.98 |
-| Slope, beech | 11.83 / 12.87 | 12.02 / 13.09 | 15.76 / 16.36 | 15.84 / 16.38 |
-| Ruts | 16.34 / 17.55 | 17.40 / 18.53 | 21.25 / 23.39 | 21.67 / 23.22 |
-| Rack, Sitka | 17.23 / 18.33 | 18.03 / 19.46 | 21.91 / 23.89 | 22.16 / 23.70 |
-| Rack, oak | 17.62 / 18.89 | 18.33 / 19.73 | 22.08 / 24.27 | 22.29 / 23.77 |
-| **All warm frames** | 16.76 / 22.92 | 17.42 / 22.90 | 21.32 / 27.70 | 21.62 / 27.67 |
+| Canopy, Sitka | 18.19 / 19.90 | 18.25 / 19.87 | 22.50 / 24.14 | 22.63 / 24.19 |
+| Canopy, beech | 12.28 / 13.01 | 12.71 / 13.43 | 16.63 / 17.30 | 16.65 / 17.10 |
+| Canopy, stand | 18.35 / 20.16 | 18.42 / 20.42 | 23.00 / 25.00 | 23.74 / 25.13 |
+| Gap, Sitka | 16.70 / 17.71 | 16.67 / 18.11 | 21.42 / 23.04 | 22.11 / 23.44 |
+| Gap, beech | 11.60 / 12.51 | 12.27 / 12.97 | 16.11 / 16.61 | 16.25 / 16.77 |
+| Gap, stand | 15.93 / 16.41 | 16.66 / 18.21 | 20.60 / 22.77 | 20.44 / 21.99 |
+| Slope, Sitka | 24.03 / 25.47 | 24.24 / 26.20 | 28.86 / 31.68 | 27.79 / 28.99 |
+| Slope, beech | 11.02 / 12.02 | 11.63 / 12.22 | 15.84 / 16.48 | 15.53 / 16.08 |
+| Ruts | 16.05 / 16.75 | 15.70 / 16.32 | 19.89 / 21.67 | 20.94 / 22.95 |
+| Rack, Sitka | 16.82 / 17.58 | 16.67 / 17.49 | 20.98 / 23.24 | 21.39 / 23.37 |
+| Rack, oak | 17.10 / 17.95 | 17.43 / 18.70 | 21.41 / 23.40 | 21.56 / 23.56 |
+| **All measured frames** | 16.08 / 23.03 | 16.36 / 23.21 | 20.49 / 27.75 | 21.00 / 27.02 |
 
-**The no-regression check did not pass.** Pooled p95 barely changed. Some 720p rack views ran at lower GPU clocks on L111. Even comparing only neighbouring A/B views where all six clock readings matched, 18/20 pairs at 720p and 19/23 at 1080p had slower medians. Median paired increases were 0.15 and 0.21 ms respectively. The measurements do not separate the cost of the new mesh from the shader work.
+**Timing rule failed at 1080p.** Pair adjacent A/B or B/A views only when all six sampled GPU clocks agree. Compare the median change with the median absolute L109-to-L109 difference in the same cycle. The change must fit inside that noise and pairs must not be consistently slower.
+
+| Size | Matched pairs | Slower | Paired median / p95 change (ms) | L109 noise at equal clocks | L109 noise, all 11 views |
+|---|---:|---:|---:|---:|---:|
+| 720p | 2/22 | 0 | −0.146 / +0.042 | 0.397 (3 views) | 0.635 |
+| 1080p | 10/22 | 10 | +0.135 / +0.090 | 0.337 (1 view) | 0.411 |
+
+Both paired shifts fit inside observed baseline variation. The consistent slowdown at 1080p blocks acceptance. Only two pairs qualified at 720p, too few for confidence. Across all views, comparing the mean of each build’s two medians per view, 8/11 were slower at each resolution. Median shifts were +0.166 and +0.194 ms. Mean sampled clocks were 842 versus 832 MHz and 817 versus 814 MHz. No further cycles were added.
 
 ## Evidence and limits
 
-100 walks (20 visual and 80 timed) returned normally with zero exceptions. Both builds logged the same four stripped URP post-processing warnings per walk. All 88 player images were reviewed. The 12 JPEGs here are 5,723,901 bytes from those captures. Verification covers one GPU, the listed woods and these viewpoints. Other seeds, every possible root intersection and other hardware remain unverified.
+**59 completed walks, 99 screenshots reviewed, zero exceptions in the completed logs.** This includes 20 matched visual walks (88 images), two more walks to the review trees (8 images), one replaced L109 gap pass (3 images, pitch differed by 0.12°), four warm-ups and 32 measured walks. A warm-up process stopped before the second layout completed. The three remaining layouts ran before the measured cycle. The 13 JPEGs here total 6,578,581 bytes.
 
-Build folder `CCF-Builds/MossGrounding-20261228/CCF-S1-20261228-L111-12067cb-Linux-x64`. In `CCF/Verification/unity3d-moss-grounding-20261228`, see `commit.txt`, `base-render-2` and the code SHA folder for test XML, player logs, measured swatches and timings. The replay recipes are in `tools/stands.py` and `tools/visit.py`. Use the separate disposable host, private display and Unity lock. The opening retains 68, 72 and 86 and cuts eligible Rack 1 neighbours where `hypot(0.85 × (x − 13), z − 21) < 7.8`.
+One GPU and the listed woods and viewpoints. Other seeds, every possible root intersection and other hardware remain unverified. No new game binary asset. The JPEG sheets come from the player captures.
+
+Build folder `CCF-Builds/MossGrounding-20261228/CCF-S1-20261228-L112-713aab2-Linux-x64`. In `CCF/Verification/unity3d-moss-grounding-20261228`, see `commit.txt`, `base-render-2` and the code SHA folder for XML, build and swatches. Under `repair`, see `protocol.txt`, the code SHA folder and `tools/{stands,visit,look,ratios}.py` for live data, timings and replay. Use the separate disposable host, private display and Unity lock. The opening retains 68, 72 and 86 and cuts eligible Rack 1 neighbours where `hypot(0.85 × (x − 13), z − 21) < 7.8`.
