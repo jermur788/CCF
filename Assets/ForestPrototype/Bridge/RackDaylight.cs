@@ -11,11 +11,11 @@ using UnityEngine.Rendering.Universal;
 public sealed class RackDaylight : MonoBehaviour
 {
     // Haze: how thick, and its colour. The far trees fade towards this colour.
-    internal const float Haze = .005f;
+    internal const float Haze = .0075f;
     internal static readonly Color HazeColour = new(.60f, .71f, .80f);
-    internal const float Sun = 3;
+    internal const float Sun = 2.75f;
     // The finished picture: exposure in stops, then contrast and colour strength in percent.
-    internal const float Exposure = .5f, Contrast = 14, Saturation = 6;
+    internal const float Exposure = .4f, Contrast = 9, Saturation = 3;
 
     float haze, sunBefore;
     Color hazeColour;

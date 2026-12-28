@@ -187,7 +187,10 @@ internal sealed class RackStand
         // follows from that alone, so a pure Sitka stand looks as it always has.
         bool mixedWood = stems.Values.Any(stem => stem.species != "sitka-spruce") || snapshot["stumps"] is JArray cutTrees &&
             cutTrees.Any(cut => cut["speciesId"]?.Value<string>() is string species && species != "sitka-spruce");
-        var ground = new RackGround(area, trunks, feet, view, mixedWood ? bank => RackHarvestDressing.GateX(bank, rackArea, trunks) : null, hills);
+        var canopyTrees = stems.Values.Select(stem => new RackUndergrowthSites.Trunk(
+            stem.foot, stem.dbh, stem.radius, stem.living, stem.species == "sitka-spruce", stem.species)).ToList();
+        var ground = new RackGround(area, trunks, feet, view, canopyTrees, RackStumps.Cuts(snapshot),
+            mixedWood ? bank => RackHarvestDressing.GateX(bank, rackArea, trunks) : null, hills);
         foreach (var stem in stems.Values)
         {
             if (hills != null) StandOnHill(stem, ground.Relief);

@@ -25,7 +25,8 @@ internal sealed class RackGround
     // needs it moves out, and the size stays on the floor's third-metre grid.
     // `feet` are the shallow bases that stand on level ground (RackRelief).
     public RackGround(Rect stand, IEnumerable<(Vector3 position, float dbh)> trunks,
-        List<(Vector3 position, float radius)> feet, Camera view, Func<Rect, float> gate = null, RackTerrain hills = null)
+        List<(Vector3 position, float radius)> feet, Camera view,
+        List<RackUndergrowthSites.Trunk> canopyTrees, List<RackUndergrowthSites.Cut> cuts, Func<Rect, float> gate = null, RackTerrain hills = null)
     {
         Vector2 min = stand.min, max = stand.max;
         foreach (var (position, dbh) in trunks)
@@ -45,7 +46,8 @@ internal sealed class RackGround
         ground.localScale = new Vector3(size.x, 1, size.y);
         Colliders(area, hills);
         Surround(area, hills);
-        floor = WoodlandFloor.Enclose(ground, trunks, feet, hills);
+        var layer = new RackFloorLayer(area, canopyTrees, cuts);
+        floor = WoodlandFloor.Enclose(ground, trunks, feet, hills, layer);
         if (!floor) throw new InvalidOperationException();
         floor.enabled = false;
         var litter = floor.GetComponent<MeshRenderer>().material;
@@ -75,7 +77,11 @@ internal sealed class RackGround
     public Vector3 Up(float x, float z) => Relief.Hills == null ? Vector3.up : Relief.Hills.Up(x, z);
 
     // The engine's light on the floor, or null for the look without a report. Call before Show.
-    public void Lighten(RackRegeneration report) => floor.Report = report;
+    public void Lighten(RackRegeneration report)
+    {
+        floor.Report = report;
+        floor.Layer.Bind(Relief, report, floor.GetComponent<MeshRenderer>().sharedMaterial);
+    }
 
     // Builds the floor and its cover in the component's next LateUpdate.
     public void Show() => floor.enabled = true;

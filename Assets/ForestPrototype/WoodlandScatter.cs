@@ -9,13 +9,33 @@ internal sealed class WoodlandScatter
     readonly System.Random random = new System.Random(71203);
     readonly Mesh[] meshes;
     readonly RackRelief rack;
+    readonly RackFloorLayer layer;
+    readonly RackFloorDetails details;
+    readonly System.Random decoration = new(48931);
+    readonly int oak, beech, shoots, blades;
+    readonly Material scatterMaterial;
     bool report;
     readonly List<Matrix4x4>[] all, nearby;
     RenderParams draw;
     Vector3 lastCentre = Vector3.positiveInfinity;
 
-    public WoodlandScatter(Mesh[] meshes, Material material, RackRelief rack)
+    public WoodlandScatter(Mesh[] meshes, Material material, RackRelief rack, RackFloorLayer layer = null)
     {
+        this.layer = layer;
+        scatterMaterial = material;
+        if (layer != null)
+        {
+            details = new RackFloorDetails();
+            oak = meshes.Length;
+            beech = oak + 1;
+            shoots = oak + 2;
+            blades = oak + 3;
+            System.Array.Resize(ref meshes, meshes.Length + 4);
+            meshes[oak] = details.Oak;
+            meshes[beech] = details.Beech;
+            meshes[shoots] = details.Shoots;
+            meshes[blades] = details.Blades;
+        }
         this.meshes = meshes;
         this.rack = rack;
         report = rack != null && System.Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
@@ -26,6 +46,7 @@ internal sealed class WoodlandScatter
             all[i] = new List<Matrix4x4>();
             nearby[i] = new List<Matrix4x4>(256);
         }
+        if (layer != null) PlantEdges();
         draw = new RenderParams(material)
         {
             receiveShadows = true,
@@ -35,6 +56,26 @@ internal sealed class WoodlandScatter
         };
     }
 
+    void PlantEdges()
+    {
+        var seed = new System.Random(71259);
+        float Pick() => (float)seed.NextDouble();
+        foreach (var (centre, reach) in rack.Fronds)
+        {
+            float turn = Pick() * Mathf.PI * 2;
+            int count = 3 + seed.Next(7);
+            for (int i = 0; i < count; i++)
+            {
+                float angle = turn + 2.4f * Pick();
+                float radius = reach * (.32f + .7f * Pick());
+                float x = centre.x + radius * Mathf.Cos(angle), z = centre.z + radius * Mathf.Sin(angle);
+                if (rack.Distance(x, z) > .25f) Seat(blades, x, z, Pick() * 360, .48f + Pick() * .66f);
+            }
+        }
+    }
+
+    public void Dispose() => details?.Dispose();
+
     float Unit() => (float)random.NextDouble();
 
     const int FirstCushion = 8;
@@ -42,7 +83,7 @@ internal sealed class WoodlandScatter
 
     public void ClearMoss()
     {
-        for (int i = FirstCushion; i < all.Length; i++) all[i].Clear();
+        for (int i = FirstCushion; i < FirstCushion + 3; i++) all[i].Clear();
         lastCentre = Vector3.positiveInfinity;
     }
 
@@ -72,6 +113,7 @@ internal sealed class WoodlandScatter
         float shelter = rack.Shelter(x, z);
         float drift = Mathf.PerlinNoise(74 + x * .49f, 19 + z * .49f) + .28f * (shelter - .36f);
         float yaw = 360 * Unit();
+        if (layer != null) Dress(x, z, distance, drift, yaw);
         if (distance > -.25f && Unit() < .10f + .38f * shelter)
             Seat(random.Next(3), x, z, yaw, .83f + Unit() * .52f);
 
@@ -91,8 +133,35 @@ internal sealed class WoodlandScatter
             float px = x + (Unit() - .5f) * .63f;
             float pz = z + (Unit() - .5f) * .63f;
             float wheel = Mathf.Abs(rack.Distance(px, pz) + .68f);
-            if (wheel < .35f && Unit() < .76f) continue;
+            if (wheel < .35f && Unit() < .82f * RackFloorLayer.Pressure(px, pz)) continue;
             Seat(3 + random.Next(3), px, pz, yaw + (Unit() - .5f) * 112, .85f + .75f * Unit());
+        }
+    }
+
+    // The original scatter stream stays independent of these extra drifts.
+    void Dress(float x, float z, float distance, float drift, float yaw)
+    {
+        if (distance < .06f) return;
+        Color32 mix = layer.At(x, z);
+        float Pick() => (float)decoration.NextDouble();
+        float cover = mix.b / 255f;
+        int leaves = Mathf.RoundToInt(Mathf.Max(mix.r, mix.g) / 255f * (1 - .72f * cover) * (2 + 5 * drift));
+        if (details.Leaves)
+            for (int i = 0; i < leaves; i++)
+                Seat(Pick() * (mix.r + mix.g) < mix.r ? oak : beech,
+                    x + Pick() * .55f - .275f, z + Pick() * .55f - .275f, Pick() * 360, .72f + Pick() * .58f);
+        if (cover > .56f)
+        {
+            int count = 2 + Mathf.RoundToInt(cover * 6);
+            for (int i = 0; i < count; i++)
+                Seat(shoots, x + Pick() * .44f - .22f, z + Pick() * .44f - .22f, Pick() * 360, .55f + Pick());
+        }
+        if (distance > .4f && drift > .58f && Pick() < .43f)
+        {
+            // Crossed forks buried at the ends, with fine twigs across them.
+            for (int i = 0; i < 8; i++)
+                Seat(i < 2 ? 7 : 3 + i % 3, x + Pick() * .55f - .275f, z + Pick() * .4f - .2f,
+                    yaw + Pick() * 122 - 61, i < 2 ? .42f + .48f * Pick() : 1 + Pick());
         }
     }
 
@@ -108,7 +177,7 @@ internal sealed class WoodlandScatter
         float dz = rack.Height(x, z + radius) - rack.Height(x, z - radius);
         var normal = new Vector3(-dx, 2 * radius, -dz).normalized;
         Quaternion slope = Quaternion.FromToRotation(Vector3.up, normal);
-        float sink = mesh switch
+        float sink = details != null && mesh >= oak ? 0 : mesh switch
         {
             7 => .007f,
             >= FirstCushion => .024f,
@@ -124,7 +193,7 @@ internal sealed class WoodlandScatter
         }
         var point = new Vector3(x, height - sink * size, z);
         var scale = Vector3.one * size;
-        if (mesh >= FirstCushion) scale.y *= .86f;
+        if (layer != null && mesh >= FirstCushion && mesh < oak) scale.y *= .7f;
         if (mesh >= 3 && mesh <= 5) scale.y *= 1.45f;
         // Squash the broken branch pieces into short, wide bark flakes.
         if (mesh == 7 && size < .3f) scale.z *= 2.4f;
@@ -164,6 +233,10 @@ internal sealed class WoodlandScatter
         draw.camera = eye;
         for (int i = 0; i < meshes.Length; i++)
         {
+            bool fine = details != null && i >= oak;
+            bool leaf = fine && i <= beech;
+            if (leaf && !details.Leaves) continue;
+            draw.material = leaf ? details.Leaves : scatterMaterial;
             List<Matrix4x4> batch = nearby[i];
             if (refresh)
             {
@@ -172,12 +245,21 @@ internal sealed class WoodlandScatter
                 // Keep the larger branches and cushions visible farther out.
                 float radius = i < 6 ? 10f : 17f;
                 if (rack != null) radius = i < 6 ? 7f : 13f;
+                if (fine) radius = i == shoots ? 5f : 8f;
                 foreach (var matrix in all[i])
                     if ((matrix.GetPosition() - centre).sqrMagnitude < radius * radius)
-                        batch.Add(matrix);
+                    {
+                        if (!fine) batch.Add(matrix);
+                        else
+                        {
+                            float t = Vector3.Distance(matrix.GetPosition(), centre) / radius;
+                            float fade = Mathf.SmoothStep(1, 0, (t - .7f) / .3f);
+                            batch.Add(matrix * Matrix4x4.Scale(Vector3.one * Mathf.Max(.01f, fade)));
+                        }
+                    }
             }
             // Skip shadow-caster draws for tiny litter. It still receives canopy shade.
-            draw.shadowCastingMode = rack != null && i < 6 ? ShadowCastingMode.Off : ShadowCastingMode.On;
+            draw.shadowCastingMode = rack != null && (i < 6 || fine) ? ShadowCastingMode.Off : ShadowCastingMode.On;
             // Each non-uniform instance carries both its matrix and inverse.
             const int limit = 500;
             for (int start = 0; start < batch.Count; start += limit)

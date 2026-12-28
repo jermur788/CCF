@@ -127,6 +127,8 @@ public sealed class RackUndergrowth : MonoBehaviour
                 $"seedlings={seedlings.Count(s => !s.own)} natural={seedlings.Count(s => s.own)} bramble={reported.Count(s => s.kind == RackUndergrowthSites.Kind.BrambleArch)} " +
                 $"bracken={reported.Count(s => s.kind != RackUndergrowthSites.Kind.BrambleArch)} unknown={report.Unknown} odd={report.Odd} layout={Layout(reported, young):X8}");
         }
+        foreach (var plant in plants)
+            relief.Fronds.Add((plant.position, Mathf.Min(plant.Reach, .68f)));
         view.Show(plants);
         if (mixedWood)
         {

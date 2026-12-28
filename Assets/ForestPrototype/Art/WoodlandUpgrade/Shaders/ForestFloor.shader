@@ -10,6 +10,7 @@ Shader "CCF/Woodland/Forest Floor"
         _Smoothness("Smoothness multiplier", Range(0,1)) = 1
         _Moss("Moss colour", 2D) = "white" {}
         [Normal] _MossNormal("Moss detail", 2D) = "bump" {}
+        _FloorLayer("Oak, beech, moss and pine / wear", 2D) = "black" {}
         _RootMask("Rack root aprons", 2D) = "black" {}
         _MoundLight("Rack mound light", 2D) = "black" {}
         _Cushion("Instanced moss", Float) = 0
@@ -43,6 +44,8 @@ Shader "CCF/Woodland/Forest Floor"
             #define _NORMALMAP 1
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitForwardPass.hlsl"
             #include "WoodlandMoss.hlsl"
+            TEXTURE2D(_FloorLayer);
+            float4 _FloorLayer_ST;
             TEXTURE2D(_RootMask);
             SAMPLER(sampler_RootMask);
             float4 _RootMask_ST;
@@ -109,11 +112,12 @@ Shader "CCF/Woodland/Forest Floor"
                 surface = (SurfaceData)0;
                 surface.normalTS = normalize(lerp(normalA, normalB, blend));
                 half compression = worn * .70h;
-                surface.smoothness = (1 - SAMPLE_TEXTURE2D(_Roughness, sampler_BaseMap, a).r) * _Smoothness;
+                if (!rack) surface.smoothness = (1 - SAMPLE_TEXTURE2D(_Roughness, sampler_BaseMap, a).r) * _Smoothness;
                 surface.occlusion = lerp(.75h,1.0h,saturate(macro * 1.6h));
                 surface.alpha = 1;
                 if (rack)
                 {
+                    half4 layer = SAMPLE_TEXTURE2D(_FloorLayer, sampler_RootMask, TRANSFORM_TEX(p, _FloorLayer));
                     half chips = (first.r - second.r) * 1.65h;
                     // Match the visible ridges and depressions. Break up the
                     // contour with the relief bake and individual bits of litter.
@@ -121,21 +125,37 @@ Shader "CCF/Woodland/Forest Floor"
                     half dampness = saturate(low * .78h + (.65h - macro) * .81h);
                     half humus = smoothstep(.32h, .84h, dampness + chips - detail * .32h);
                     half3 darkEarth = soil * half3(.39h, .38h, .35h);
-                    half3 dry = needles * half3(1.34h, 1.10h, .86h);
+                    half pine = saturate((layer.a * 255 - 128) / 127);
+                    half wear = saturate((128 - layer.a * 255) / 127);
+                    half3 dry = needles * lerp(half3(1.04h, .96h, .87h), half3(1.34h, 1.06h, .76h), pine);
+                    // The carpet carries the same chestnut oak and amber beech hues
+                    // as the curled leaves after their silhouettes fade away.
+                    half broad = saturate(layer.r + layer.g);
+                    half beech = layer.g / max(.01h, layer.g + layer.r);
+                    half3 leaves = lerp(half3(.66h,.46h,.38h), half3(1.23h,.85h,.52h), beech);
+                    dry = lerp(dry, (soil + needles) * .5h * leaves, broad * (1 - worn));
+                    half roughA = SAMPLE_TEXTURE2D(_Roughness, sampler_BaseMap, a).r;
+                    half roughB = SAMPLE_TEXTURE2D(_Roughness, sampler_BaseMap, b).r;
+                    surface.smoothness = (1 - lerp(roughA, roughB, blend)) * _Smoothness + .04h * humus;
+                    float2 toEye = _WorldSpaceCameraPos.xz - p;
+                    half nearDetail = 1 - smoothstep(4, 36, dot(toEye, toEye));
+                    half3 grain = SampleNormal(p * .91 + shift, TEXTURE2D_ARGS(_BumpMap, sampler_BumpMap), 1);
+                    surface.normalTS = normalize(half3(surface.normalTS.xy + grain.xy * nearDetail * (.42h + humus * .39h), surface.normalTS.z));
                     surface.albedo = lerp(dry, darkEarth, humus * .84h) * damp;
 
                     // Signed distance to the verge in metres. Let needles and
                     // small flecks of soil cross both sides of each impression.
                     half fringe = SAMPLE_TEXTURE2D(_Relief, sampler_Relief, p / 2.91).r;
-                    half rut = 1 - smoothstep(.07h, .46h, abs(mask.x + .68h) + edge * .33h);
-                    half pressure = saturate(.77h + fringe - detail + chips);
+                    half rut = wear * (1 - smoothstep(.045h, .27h + .22h * wear, abs(mask.x + .68h) + edge * .33h));
+                    half pressure = saturate(.31h + .55h * wear + fringe - detail + chips);
                     half pressed = worn * saturate(pressure + rut * .44h);
                     half3 brash = lerp(needles, soil * half3(1.28h, 1.12h, .98h), .34h + rut * .45h);
                     surface.albedo = lerp(surface.albedo, brash * (1 - .28h * rut), pressed);
                     compression = pressed * (.24h + .44h * rut);
                     surface.occlusion *= 1 - .21h * humus - .16h * rut;
                     half mat = mask.y * .74h + (fringe - .46h) * .74h + (detail - macro) * .8h;
-                    half moss = max(mat, (dampness + fringe - 1.01h) * 1.42h);
+                    half carpet = layer.b * 1.19h + (fringe - .46h) * .67h + chips * .52h;
+                    half moss = max(carpet, max(mat, (dampness + fringe - 1.01h) * 1.42h));
                     mask.y = saturate(moss - pressed);
                 }
                 else

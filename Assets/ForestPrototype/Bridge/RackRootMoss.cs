@@ -316,8 +316,8 @@ internal sealed class RackRootMoss
             float a = i * (2 * Mathf.PI / Sides);
             float lobe = 1 + .21f * Mathf.Cos(3 * a + shape * 6) + .1f * Mathf.Sin(4 * a);
             var spoke = way * Mathf.Cos(a) + across * (Mathf.Sin(a) * (.58f + .34f * shape));
-            Point(centre + spoke * (radius * lobe * (.48f + .26f * ring)), ring == 2 ? -.03f : height * (.76f - .36f * ring),
-                ring == 2 ? 0 : ring == 0 ? .27f : .14f);
+            Point(centre + spoke * (radius * lobe * (.43f + .285f * ring)), ring == 2 ? -.03f : height * (.76f - .36f * ring),
+                ring == 2 ? 0 : ring == 0 ? .27f : .09f);
             int current = points.Count - 1, next = i == Sides - 1 ? current + 1 - Sides : current + 1;
             int inner = ring == 0 ? top : current - Sides;
             triangles.Add(inner);
