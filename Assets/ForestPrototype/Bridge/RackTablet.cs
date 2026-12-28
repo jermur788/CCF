@@ -116,28 +116,17 @@ internal sealed class MapPointer
 // This screen receives display summaries only. A map pick is local to the
 // tablet and can never become a physics target or a proposal.
 //
-// The stand map is the tablet's main content, drawn north up like the Woodland Map, with the 2D game's
-// own crown pictures over the bare floor. It opens on the rack the player is in; "Wider view" (or − at
-// the widest zoom) shows the neighbouring rack or the whole plantation. While the tablet is raised with
-// the cursor free: the wheel zooms about the pointer, a drag or arrow keys pan, and pointing at a
-// crown or a competitor badge shows that tree on the right of the page (a click keeps it, and a click on a
-// Crop Tree badges its own competitors). Zoom and pan stay inside the racks.
+// Every layer and every pointer gesture uses the same north-up plot.
+// The notebook gives that plot all the space above the sliding drawer.
 internal sealed class RackTablet
 {
-    internal const TabletScope OpeningScope = TabletScope.Rack;
+    internal const TabletScope OpeningScope = TabletScope.Plantation;
 
     readonly RackTabletBody body = new();
     public RenderTexture ScreenImage => body.ScreenImage;
-    readonly VisualElement plot, ground, grain, crowns, canvas, content, plan, mapTools, northPill;
-    readonly Label inspectTab, planTab, entries, previous, nextPage, pageNumber;
-    bool showPlan;
-    int page;
-    const int PageSize = 5;
-    readonly Label coverage, zoomLabel, scope, zoomOut, zoomIn, draftCounts, facing;
-    readonly TabletCard card;
-    readonly VisualElement halfKey, suggestedKey;
+    readonly VisualElement plot, ground, grain, crowns, canvas;
+    internal readonly RackNotebook Book;
     readonly RackFieldTag[] tags = new RackFieldTag[5];
-    readonly Label[] distances = new Label[12];
     RackHudState state;
     RackMapSummary[] visible;
     RackCrown[] drawOrder = Array.Empty<RackCrown>();
@@ -151,11 +140,8 @@ internal sealed class RackTablet
     // Choose the initial scale after layout. Expanding or rotating the same
     // map keeps the player's centre, zoom and selection.
     bool frameOnLayout;
-    // The engine's best (lowest) rank for each competitor of a Crop Tree in this rack.
-    object rankedFrom;
-    readonly Dictionary<string, (int Rank, string Crop)> competitorRank = new();
     object drawn, grounded, placedFor;
-    string laidOut, fitLogged;
+    string laidOut;
 
     // A click that picked a tree on the map, with the tree's position in metres (x, z). The
     // second-half walk's tablet job asks for one inside the half still to mark.
@@ -166,17 +152,8 @@ internal sealed class RackTablet
 
     public RackTablet()
     {
-        var root = body.Root;
-        root.AddToClassList("tablet");
-        var header = Row(root, "tablet-head");
-        Text(header, "Field Tablet", "tablet-title");
-        inspectTab = Text(header, "Inspect", "tablet-tab");
-        planTab = Text(header, "Work Plan", "tablet-tab");
-        Row(header, "tablet-gap");
-        RackWalkHud.Prompt(Row(header, "tablet-lower"), "[T] / [Esc] Lower");
-        content = Row(root, "tablet-content");
-        var map = Row(content, "tablet-map");
-        plot = Row(map, "tablet-plot");
+        Book = new RackNotebook(body.Root);
+        plot = Book.Plot;
         // Floor, grain, crowns, then marks: each on its own layer, so the drawing order never depends
         // on how one element mixes pictures and vector strokes. The plot's overflow clip trims them all.
         ground = Layer(DrawGround);
@@ -189,70 +166,6 @@ internal sealed class RackTablet
             tags[i].AddToClassList("tablet-map-tag");
             plot.Add(tags[i]);
         }
-        // Distance along the rack, as the Woodland Map's edge tags show it.
-        for (int i = 0; i < distances.Length; i++)
-        {
-            distances[i] = Text(plot, "", "tablet-distance");
-            distances[i].pickingMode = PickingMode.Ignore;
-        }
-        // The map's controls float on it in two pills, so the map keeps the whole column.
-        mapTools = Row(plot, "tablet-pill", "tablet-tools-pill");
-        coverage = Text(mapTools, "", "tablet-pill-text");
-        zoomLabel = Text(mapTools, "", "tablet-pill-gold");
-        scope = Text(mapTools, "", "tablet-pill-button");
-        zoomOut = Text(mapTools, "−", "tablet-pill-button", "tablet-zoom");
-        zoomIn = Text(mapTools, "+", "tablet-pill-button", "tablet-zoom");
-        northPill = Row(plot, "tablet-pill", "tablet-north");
-        Text(northPill, "N", "tablet-pill-text");
-        var arrow = Row(northPill, "tablet-north-arrow");
-        arrow.generateVisualContent += ctx =>
-        {
-            var r = arrow.contentRect;
-            var c = r.center;
-            float s = Mathf.Min(r.width, r.height) / 2;
-            var d = RackTabletView.North;
-            var side = new Vector2(-d.y, d.x);
-            RackInk.Stroke(ctx.painter2D, RackMapInk.TagText, 0, c + d * s, c - d * s * .7f + side * s * .8f, c - d * s * .7f - side * s * .8f);
-        };
-        var key = Row(map, "tablet-key");
-        foreach (var (kind, text) in new[] { ("Crop", "Crop"), ("Habitat", "Habitat"), ("Fell", "Fell"),
-            ("Competitor", "Competitors"), ("Half", "Active half"), ("Candidate", "Suggested") })
-        {
-            var entry = Row(key, "tablet-key-entry");
-            var icon = Row(entry, "tablet-key-icon");
-            icon.generateVisualContent += ctx => RackMapInk.Key(ctx.painter2D, icon.contentRect, kind);
-            Text(entry, text, "tablet-key-text");
-            if (kind == "Candidate") suggestedKey = entry;
-            if (kind == "Half") halfKey = entry;
-        }
-        card = new TabletCard(Row(content, "tablet-card"));
-        plan = Row(root, "tablet-page");
-        Text(plan, "Draft marks", "tablet-page-title");
-        entries = Text(plan, "", "tablet-entries");
-        entries.style.flexGrow = 1;
-        var pages = Row(plan, "tablet-pages");
-        previous = Text(pages, "Previous", "tablet-pill-button", "tablet-page-button");
-        pageNumber = Text(pages, "", "tablet-page-number");
-        nextPage = Text(pages, "Next", "tablet-pill-button", "tablet-page-button");
-        var footer = Row(root, "tablet-footer");
-        var draftLine = Row(footer, "tablet-draft");
-        Text(draftLine, "Draft", "tablet-muted");
-        draftCounts = Text(draftLine, "", "tablet-strong");
-        facing = Text(footer, "", "tablet-muted");
-    }
-
-    static VisualElement Row(VisualElement parent, params string[] style)
-    {
-        var row = UiKit.Box(style);
-        parent.Add(row);
-        return row;
-    }
-
-    static Label Text(VisualElement parent, string value, params string[] style)
-    {
-        var label = UiKit.Add(parent, value, style);
-        label.enableRichText = false;
-        return label;
     }
 
     VisualElement Layer(Action<MeshGenerationContext> draw)
@@ -266,6 +179,7 @@ internal sealed class RackTablet
 
     public void Hide()
     {
+        Book.Lower();
         pointing.Reset();
         gesture.Cancel();
         laidOut = null;
@@ -304,14 +218,6 @@ internal sealed class RackTablet
     }
 
     internal const float OpeningZoomLimit = 4;
-
-    // The tool and north pills sit over the top of the map (9 units down, 30 tall in WalkOverlays.uss).
-    // The map is fitted and centred in the part below them, so at the whole-map zoom every rack and its
-    // marks are clear of the pills. Zoomed in, the map may still pass under them.
-    internal const float PillBand = 44;
-    internal static Rect UnderPills(Rect plot) => plot.height > PillBand + 44
-        ? Rect.MinMaxRect(plot.xMin, plot.yMin + PillBand, plot.xMax, plot.yMax)
-        : plot;
 
     // A drag of `moved` panel units carries the map with it: what was under the pointer stays under it.
     internal static RackTabletView Dragged(RackTabletView view, Vector2 moved, Rect area, Rect bounds)
@@ -352,95 +258,58 @@ internal sealed class RackTablet
 
     public void Render(in RackHudState next)
     {
-        // Before this frame changes any text, so the texts and the layout checked belong together.
-        LogFit();
         bool changed = state.Summaries != next.Summaries || state.Occupied != next.Occupied;
-        if (state.Occupied != next.Occupied) { page = 0; gesture.Cancel(); }
+        if (state.Occupied != next.Occupied) gesture.Cancel();
         state = next;
         if (state.Expanded) body.FullMap();
         else body.Present(state.Hold, true, GuideLeft);
         if (changed) state.Waypoint.Check(state.Summaries);
         if (changed || visible == null) Fit();
-        if (!ReferenceEquals(rankedFrom, state.Ranks)) IndexCompetitors();
         if (frameOnLayout && canvas.contentRect.width > 0 && canvas.contentRect.height > 0)
         {
-            view = Opening(framing, UnderPills(canvas.contentRect), bounds, state.Position);
+            view = Opening(framing, canvas.contentRect, bounds, state.Position);
             frameOnLayout = false;
         }
-        var staged = state.Summaries.First(m => m.Rack == state.Occupied).Draft;
-        int lastPage = state.PartialRack ? 0 : Mathf.Max(0, (staged.Count - 1) / PageSize);
-        page = Mathf.Min(page, lastPage);
-        bool complete = Complete;
         var mouse = Mouse.current;
         var point = mouse == null ? new Vector2(-1, -1) : body.Hit(mouse.position.ReadValue());
         bool pointer = state.Free && Application.isFocused && mouse != null;
         if (pointer && mouse.leftButton.wasPressedThisFrame)
         {
-            if (planTab.worldBound.Contains(point)) showPlan = true;
-            else if (inspectTab.worldBound.Contains(point)) showPlan = false;
-            else if (showPlan)
+            Book.Press(point, pointing, Find(pointing.Picked), state.Waypoint);
+            if (!Book.Planning)
             {
-                if (page > 0 && previous.worldBound.Contains(point)) page--;
-                if (page < lastPage && nextPage.worldBound.Contains(point)) page++;
+                if (Book.Scope.worldBound.Contains(point)) Frame(Wider(framing, Complete));
+                else if (Book.ZoomIn.worldBound.Contains(point)) ZoomBy(RackTabletView.WheelStep, null);
+                else if (Book.ZoomOut.worldBound.Contains(point))
+                {
+                    if (view.Zoom <= RackTabletView.MinZoom && framing == TabletScope.Rack) Frame(Wider(framing, Complete));
+                    else ZoomBy(1 / RackTabletView.WheelStep, null);
+                }
+                else if (plot.worldBound.Contains(point)) gesture.Press(point);
             }
-            else if (scope.worldBound.Contains(point)) Frame(Wider(framing, complete));
-            else if (zoomIn.worldBound.Contains(point)) ZoomBy(RackTabletView.WheelStep, null);
-            else if (zoomOut.worldBound.Contains(point))
-            {
-                // At the widest zoom of one rack, − steps out to the wider view.
-                if (view.Zoom <= RackTabletView.MinZoom && framing == TabletScope.Rack) Frame(Wider(framing, complete));
-                else ZoomBy(1 / RackTabletView.WheelStep, null);
-            }
-            else if (pointing.Picked != null && card.Clear.worldBound.Contains(point))
-            {
-                pointing.ClearPick();
-                state.Waypoint.Clear();
-            }
-            else if (OverMap(point)) gesture.Press(point);
         }
-        if (!showPlan && pointer && mouse.rightButton.wasPressedThisFrame && OverMap(point))
+        if (!Book.Planning && pointer && mouse.rightButton.wasPressedThisFrame && plot.worldBound.Contains(point))
             gesture.Press(point, right: true);
-        if (!showPlan) MapInput(pointer, mouse, point);
+        if (!Book.Planning) MapInput(pointer, mouse, point);
         else gesture.Cancel();
         if (logFrames)
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_TABLET_PIN {0} {1}", state.Waypoint.Id ?? "-", state.TabletHelp);
         if (logFrames)
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_MAP_VIEW {0:F3} {1:F3} {2:F3} {3} {4}",
-                view.Centre.x, view.Centre.y, view.Zoom, pointing.Picked ?? "-", showPlan);
-        scope.text = framing == TabletScope.Rack ? "Wider view" : "This rack";
+                view.Centre.x, view.Centre.y, view.Zoom, pointing.Picked ?? "-", Book.Planning);
         bool partial = visible.Any(m => m.Partial);
-        coverage.text = framing == TabletScope.Rack ? $"Rack {state.Occupied + 1}" + (partial ? " · Partial" : "") :
-            partial ? "Partial map" :
-            visible.Length == state.RackCount && visible.Length > 1 ? "All racks" :
+        string extent = framing == TabletScope.Rack ? $"Rack {state.Occupied + 1}" :
+            visible.Length == state.RackCount ? "All racks" :
             "Racks " + string.Join(" and ", visible.Select(m => m.Rack + 1));
-        zoomLabel.text = FormattableString.Invariant($"×{view.Zoom:0.0}");
-        var d = state.Draft;
-        draftCounts.text = state.PartialRack ? "Marks unavailable" : $"Crop {d.Crop} · Habitat {d.Habitat} · Fell {d.Fell}";
-        facing.text = partial && !showPlan ? "Stripes · trees not fully loaded" : RackTabletView.Bearing(state.Heading) + " · Read only";
-        content.style.display = showPlan ? DisplayStyle.None : DisplayStyle.Flex;
-        plan.style.display = showPlan ? DisplayStyle.Flex : DisplayStyle.None;
-        inspectTab.EnableInClassList("tablet-selected", !showPlan);
-        planTab.EnableInClassList("tablet-selected", showPlan);
-        if (showPlan)
+        string focus = focused = FocusCrop();
+        Book.Index(state, framing, view.Zoom, extent, partial, focus != null);
+        if (Book.Planning)
         {
-            entries.text = state.PartialRack ?
-                $"Rack {state.Occupied + 1} is not fully loaded in this walk. Start a walk there to see all its marks." :
-                staged.Count == 0 ? "No marks in this rack yet." :
-                string.Join("\n", staged.Skip(page * PageSize).Take(PageSize).Select(t =>
-                    RackStand.Name(state.Occupied + 1, t.Id) + "  ·  " + RackInspection.Status(t.Mark)));
-            previous.style.opacity = page > 0 ? 1 : .4f;
-            nextPage.style.opacity = page < lastPage ? 1 : .4f;
-            pageNumber.text = $"{page + 1} / {lastPage + 1}";
+            Book.Plan(state.Summaries, state.RackCount, state.Projection);
             return;
         }
-        zoomIn.style.opacity = view.Zoom < RackTabletView.MaxZoom ? 1 : .4f;
-        zoomOut.style.opacity = view.Zoom > RackTabletView.MinZoom || framing == TabletScope.Rack ? 1 : .4f;
-        halfKey.style.display = state.Guide.HasSection ? DisplayStyle.Flex : DisplayStyle.None;
-        suggestedKey.style.display = state.Suggested?.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
-        string focus = focused = FocusCrop();
+        Book.Drawer(Find(pointing.Picked), state.Waypoint, Time.unscaledDeltaTime);
         PlaceTags(focus);
-        PlaceDistances();
-        ShowCard(focus);
         LogLayout();
         // Redraw only when something on the map changed; the canopy is many pictures.
         var floorKey = (view.Zoom, view.Centre, canvas.contentRect, visible, state.Summaries);
@@ -460,20 +329,17 @@ internal sealed class RackTablet
         }
     }
 
-    // The plot, less the two pills that float on it.
-    bool OverMap(Vector2 point) => plot.worldBound.Contains(point) && !mapTools.worldBound.Contains(point) && !northPill.worldBound.Contains(point);
-
     void MapInput(bool pointer, Mouse mouse, Vector2 point)
     {
-        Rect area = canvas.contentRect, mapArea = UnderPills(area);
-        bool over = pointer && OverMap(point);
+        Rect area = canvas.contentRect;
+        bool over = pointer && plot.worldBound.Contains(point);
         var local = canvas.WorldToLocal(point);
         if (pointer && gesture.Held && (gesture.Right ? mouse.rightButton : mouse.leftButton).isPressed)
         {
             if (point.x >= 0)
             {
                 var moved = gesture.Hold(point);
-                if (moved != Vector2.zero) Move(Dragged(view, moved, mapArea, bounds));
+                if (moved != Vector2.zero) Move(Dragged(view, moved, area, bounds));
             }
         }
         else if (gesture.Held)
@@ -486,7 +352,9 @@ internal sealed class RackTablet
                 pointing.Click(Nearest(local, area), point);
                 if (pointing.Picked != null && Find(pointing.Picked) is { } hit)
                 {
-                    state.Waypoint.Set(hit.Map.Rack, hit.Tree);
+                    // A change of aspect ratio at high zoom can crop the south
+                    // edge. Centre the pick before the plot starts shrinking.
+                    if (view.Zoom > 1) view = new RackTabletView(view.Zoom, hit.Tree.Point).Clamped(bounds);
                     Picked?.Invoke(hit.Tree.Point);
                 }
             }
@@ -523,21 +391,10 @@ internal sealed class RackTablet
     // Zoom about the pointer, or about the middle of the map for the buttons.
     void ZoomBy(float factor, Vector2? local)
     {
-        Rect area = canvas.contentRect, mapArea = UnderPills(area);
-        var anchor = local.HasValue ? view.Unproject(local.Value, mapArea, bounds) : view.Centre;
+        Rect area = canvas.contentRect;
+        var anchor = local.HasValue ? view.Unproject(local.Value, area, bounds) : view.Centre;
         var next = view.ZoomAt(factor, anchor, bounds);
         view = next;
-    }
-
-    void IndexCompetitors()
-    {
-        rankedFrom = state.Ranks;
-        competitorRank.Clear();
-        if (state.Ranks == null) return;
-        foreach (var pair in state.Ranks)
-            foreach (var row in pair.Value)
-                if (!competitorRank.TryGetValue(row.Id, out var known) || row.Rank < known.Rank)
-                    competitorRank[row.Id] = (row.Rank, pair.Key);
     }
 
     (RackMapSummary Map, RackCrown Tree)? Find(string id)
@@ -549,28 +406,12 @@ internal sealed class RackTablet
         return null;
     }
 
-    // Any rack's summary, shown or not: a competitor list can name a tree in the rack next door.
-    (RackMapSummary Map, RackCrown Tree)? FindAnywhere(string id)
-    {
-        if (Find(id) is { } shown) return shown;
-        foreach (var map in state.Summaries)
-            foreach (var tree in map.Crowns)
-                if (tree.Id == id) return (map, tree);
-        return null;
-    }
-
-    // The Crop Tree whose ranked competitors get badges: the one picked, then the one whose list is open on
-    // the walk, otherwise the one nearest the player in this rack. Pointing alone never changes it (MapPointer).
+    // A quiet map until the player explicitly chooses a Crop Tree.
     string FocusCrop()
     {
         if (state.Ranks == null) return null;
-        return pointing.Focus(id => Find(id) is { } f && f.Tree.Mark == "CropTree" && f.Map.Rack == state.Occupied, () =>
-        {
-            if (state.Competitors != null && state.Ranks.ContainsKey(state.Competitors.CropId)) return state.Competitors.CropId;
-            var here = visible.FirstOrDefault(m => m.Rack == state.Occupied);
-            return here?.Crowns.Where(t => t.Mark == "CropTree" && state.Ranks.ContainsKey(t.Id))
-                .OrderBy(t => (t.Point - state.Position).sqrMagnitude).Select(t => t.Id).FirstOrDefault();
-        });
+        return pointing.Focus(id => Find(id) is { } f && f.Tree.Mark == "CropTree" &&
+            f.Map.Rack == state.Occupied && state.Ranks.ContainsKey(id), () => state.Competitors?.CropId);
     }
 
     // ---- Competitor badges on the map -----------------------------------------------------------------------
@@ -579,7 +420,6 @@ internal sealed class RackTablet
     readonly string[] tagIds = new string[5];
     readonly Vector2[] tagSizes = new Vector2[5];
     readonly List<(Vector2 Centre, float Radius)> discs = new();
-    readonly List<Rect> blocks = new();
     static readonly Vector2[] Directions = Enumerable.Range(0, 24)
         .Select(i => new Vector2(Mathf.Cos(i * Mathf.PI / 12), Mathf.Sin(i * Mathf.PI / 12))).ToArray();
 
@@ -676,29 +516,15 @@ internal sealed class RackTablet
         Mathf.Clamp(centre.x, radius + 1, area.width - radius - 1),
         Mathf.Clamp(centre.y, radius + 1, area.height - radius - 1));
 
-    // The pills, in the map's own coordinates.
-    void PillBlocks(List<Rect> into)
-    {
-        into.Clear();
-        foreach (var pill in new[] { mapTools, northPill })
-        {
-            var r = pill.worldBound;
-            if (!(r.width > 0)) continue;
-            var a = canvas.WorldToLocal(r.min);
-            var b = canvas.WorldToLocal(r.max);
-            into.Add(Rect.MinMaxRect(a.x, a.y, b.x, b.y));
-        }
-    }
-
     void PlaceTags(string crop)
     {
-        Rect area = canvas.contentRect, mapArea = UnderPills(area);
-        float scale = view.Scale(mapArea, bounds);
+        Rect area = canvas.contentRect;
+        float scale = view.Scale(area, bounds);
         IReadOnlyList<RackRank> rows = null;
         if (crop != null) state.Ranks.TryGetValue(crop, out rows);
         var cropTree = crop == null ? null : Find(crop);
         float height = TagHeight(scale);
-        var placeKey = (view.Zoom, view.Centre, area, state.Position, rows, state.Summaries, visible, height, mapTools.layout, northPill.layout, state.Waypoint.Id);
+        var placeKey = (view.Zoom, view.Centre, area, state.Position, rows, state.Summaries, visible, height, state.Waypoint.Id);
         bool again = !placeKey.Equals(placedFor);
         placedFor = placeKey;
         for (int i = 0; i < tags.Length; i++)
@@ -715,23 +541,22 @@ internal sealed class RackTablet
                 : new FieldTag(row.Rank, StemIcon.Unrecorded, HeightIcon.None);
             tags[i].Set(tag, height);
             tagSizes[i] = new Vector2(tags[i].Width, height);
-            if (found.HasValue) rankTrunks[i] = view.Project(found.Value.Tree.Point, mapArea, bounds);
+            if (found.HasValue) rankTrunks[i] = view.Project(found.Value.Tree.Point, area, bounds);
         }
         if (again)
         {
             discs.Clear();
-            discs.Add((view.Project(state.Position, mapArea, bounds), ArrowRadius(scale)));
+            discs.Add((view.Project(state.Position, area, bounds), ArrowRadius(scale)));
             if (state.Waypoint.Id != null)
-                discs.Add((view.Project(state.Waypoint.Point, mapArea, bounds) + Vector2.down * 19, 12));
+                discs.Add((view.Project(state.Waypoint.Point, area, bounds) + Vector2.down * 19, 12));
             float badge = BadgeRadius(scale);
             foreach (var tree in drawOrder)
             {
                 if (string.IsNullOrEmpty(tree.Mark)) continue;
-                var centre = view.Project(tree.Point, mapArea, bounds);
+                var centre = view.Project(tree.Point, area, bounds);
                 if (area.Contains(centre)) discs.Add((OnPage(centre, area, badge), badge));
             }
-            PillBlocks(blocks);
-            PlaceTags(area, rankTrunks, tagSizes, discs, blocks, tagBoxes);
+            PlaceTags(area, rankTrunks, tagSizes, discs, Array.Empty<Rect>(), tagBoxes);
         }
         for (int i = 0; i < tags.Length; i++)
         {
@@ -742,37 +567,6 @@ internal sealed class RackTablet
             tags[i].style.left = box.x + canvas.layout.x;
             tags[i].style.top = box.y + canvas.layout.y;
         }
-    }
-
-    // A tag every 10 m up the left edge, held inside the glass when the map is zoomed in.
-    void PlaceDistances()
-    {
-        Rect area = canvas.contentRect, mapArea = UnderPills(area);
-        for (int i = 0; i < distances.Length; i++)
-        {
-            float metres = i * 10;
-            var at = view.Project(new Vector2(bounds.xMin, bounds.yMin + metres), mapArea, bounds);
-            bool shown = area.width > 0 && metres <= bounds.height + .01f && at.y > 14 && at.y < area.height - 14;
-            float left = Mathf.Max(6, at.x - 50);
-            var label = new Rect(left, at.y - 11, 46, 22);
-            shown &= label.xMax < area.width && Clear(label);
-            distances[i].style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
-            if (!shown) continue;
-            distances[i].text = FormattableString.Invariant($"{metres:0} m");
-            distances[i].style.left = left + canvas.layout.x;
-            distances[i].style.top = at.y - 11 + canvas.layout.y;
-        }
-    }
-
-    bool Clear(Rect label)
-    {
-        foreach (var (centre, radius) in discs)
-            if (Gap(label, centre) < radius + 3) return false;
-        foreach (var block in blocks)
-            if (label.Overlaps(block)) return false;
-        foreach (var box in tagBoxes)
-            if (box is Rect r && label.Overlaps(r)) return false;
-        return true;
     }
 
     // A record of the map's share of the page in each hold and size, for checking the layout in a player.
@@ -788,73 +582,12 @@ internal sealed class RackTablet
         Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", line);
     }
 
-    // A record of whether the details side fits, each time what it shows or its size changes: what it shows, the
-    // faults FitFaults finds, the space left under the last part, and the lines the stem form and the symbol key take.
-    void LogFit()
-    {
-        if (showPlan || visible == null || Time.frameCount % 15 != 0) return;
-        var root = card.Root;
-        if (root.resolvedStyle.display == DisplayStyle.None || !(root.layout.height > 0)) return;
-        string what = FormattableString.Invariant($"hold={state.Hold} expanded={state.Expanded} card={root.layout.width:0}x{root.layout.height:0} ") + card.Describe();
-        if (what == fitLogged) return;
-        fitLogged = what;
-        var faults = TabletCard.FitFaults(root);
-        float bottom = root.Children().Where(e => e.resolvedStyle.display != DisplayStyle.None)
-            .Select(e => e.layout.yMax + e.resolvedStyle.marginBottom).DefaultIfEmpty(0).Max();
-        string line = "CCF_TABLET_FIT " + what + FormattableString.Invariant(
-            $" bottom={bottom:0.0} spare={root.layout.height - bottom:0.0} formLines={card.FormLines} keyLines={card.KeyLines} faults={faults.Count}") +
-            (faults.Count > 0 ? " first=" + string.Join(" | ", faults.Take(3)) : "");
-        Debug.LogFormat(faults.Count > 0 ? LogType.Warning : LogType.Log, LogOption.NoStacktrace, null, "{0}", line);
-    }
-
-    // The right of the page: the tree pointed at, picked or in sight, then the competitors of the Crop Tree in question.
-    void ShowCard(string focus)
-    {
-        string picked = pointing.Picked, shown = pointing.Hovered ?? picked;
-        var found = shown != null ? Find(shown) : state.Sighted != null ? Find(state.Sighted) : null;
-        string where = shown == null ? "In sight" : shown == picked ? "Map pick" : "On the map";
-        IReadOnlyList<RackRank> rows = null;
-        if (focus != null) state.Ranks.TryGetValue(focus, out rows);
-        if (found is { } f)
-        {
-            // Which Crop Tree this tree competes with. The list below already says so when it is that Crop
-            // Tree's list: its row is outlined there instead.
-            string note = null;
-            bool listed = rows != null && rows.Any(r => r.Id == f.Tree.Id);
-            if (!listed && f.Map.Rack == state.Occupied && competitorRank.TryGetValue(f.Tree.Id, out var competitor))
-                note = $"Competitor {competitor.Rank} of {RackCoach.Short(RackStand.Name(f.Map.Rack + 1, competitor.Crop))}";
-            card.Tree(f.Map.Rack + 1, f.Tree, f.Tree.MapOnly ? "Outside this walk" : where, note, picked != null);
-        }
-        else if (shown == null && state.Name != null)
-            // In sight but not on the map, such as a standing dead tree: the walk's own words.
-            card.Words(where, state.Species, state.Name, string.Join("\n", new[] { state.Form, state.Badge ?? "No mark", state.Details }
-                .Where(line => !string.IsNullOrEmpty(line))), picked != null);
-        else if (state.PartialRack)
-            card.Words("", null, $"Rack {state.Occupied + 1}", "Trees and marks are not fully loaded. Start a walk here to see them all.", picked != null);
-        else card.Words("", null, "Stand map", "Point at a tree on the map.", picked != null);
-
-        var crop = focus == null ? null : FindAnywhere(focus);
-        string title = focus == null ? null : focus == (found?.Tree.Id) ? "Competitors" : "Competitors of " + RackCoach.Short(RackStand.Name(state.Occupied + 1, focus));
-        card.List(title, rows, found?.Tree.Id, row =>
-        {
-            var other = FindAnywhere(row.Id);
-            if (other is not { } o || crop is not { } c)
-                return (new FieldTag(row.Rank, StemIcon.Unrecorded, HeightIcon.None), RackStand.Name(0, row.Id).Replace("Rack 0 · ", ""), "—", "—");
-            float metres = Vector2.Distance(o.Tree.Point, c.Tree.Point);
-            return (RackMapInk.TagOf(row.Rank, o.Tree.Quality, o.Tree.Defect, o.Tree.Height, c.Tree.Height),
-                RackStand.Name(o.Map.Rack + 1, row.Id),
-                o.Tree.Dbh > 0 ? FormattableString.Invariant($"{o.Tree.Dbh:F1} cm") : "—",
-                FormattableString.Invariant($"{metres:F1} m"));
-        });
-    }
-
     string Nearest(Vector2 local, Rect area)
     {
-        Rect mapArea = UnderPills(area);
         // Within a crown, or near a small one: a fixed reach in panel units.
-        float scale = view.Scale(mapArea, bounds);
+        float scale = view.Scale(area, bounds);
         return Pick(local, tagBoxes, tagIds, visible.SelectMany(map => map.Crowns).Select(tree =>
-            (tree.Id, view.Project(tree.Point, mapArea, bounds), Mathf.Max(14, tree.Radius * scale))));
+            (tree.Id, view.Project(tree.Point, area, bounds), Mathf.Max(14, tree.Radius * scale))));
     }
 
     // Marker sizes in panel units for a map scale (panel units per metre). They never shrink below
@@ -874,9 +607,9 @@ internal sealed class RackTablet
 
     Vector2[] Corners(Rect r)
     {
-        Rect area = canvas.contentRect, mapArea = UnderPills(area);
-        var a = view.Project(r.min, mapArea, bounds);
-        var b = view.Project(r.max, mapArea, bounds);
+        Rect area = canvas.contentRect;
+        var a = view.Project(r.min, area, bounds);
+        var b = view.Project(r.max, area, bounds);
         return new[] { a, new Vector2(a.x, b.y), b, new Vector2(b.x, a.y), a };
     }
 
@@ -897,9 +630,9 @@ internal sealed class RackTablet
     void DrawGround(MeshGenerationContext ctx)
     {
         var p = ctx.painter2D;
-        Rect area = canvas.contentRect, mapArea = UnderPills(area);
-        if (visible == null || view.Scale(mapArea, bounds) <= 0) return;
-        Vector2 Project(Vector2 point) => view.Project(point, mapArea, bounds);
+        Rect area = canvas.contentRect;
+        if (visible == null || view.Scale(area, bounds) <= 0) return;
+        Vector2 Project(Vector2 point) => view.Project(point, area, bounds);
         // A striped rack shows only the trunks present in this walk. Keep the
         // stripe spacing in screen pixels so a close zoom cannot look like empty soil.
         foreach (var map in visible)
@@ -993,26 +726,26 @@ internal sealed class RackTablet
 
     void DrawGrain(MeshGenerationContext ctx)
     {
-        Rect area = canvas.contentRect, mapArea = UnderPills(area);
-        if (visible == null || view.Scale(mapArea, bounds) <= 0) return;
+        Rect area = canvas.contentRect;
+        if (visible == null || view.Scale(area, bounds) <= 0) return;
         var picture = GrainPicture();
-        float scale = view.Scale(mapArea, bounds);
-        var lo = view.Unproject(Vector2.zero, mapArea, bounds);
-        var hi = view.Unproject(area.size, mapArea, bounds);
+        float scale = view.Scale(area, bounds);
+        var lo = view.Unproject(Vector2.zero, area, bounds);
+        var hi = view.Unproject(area.size, area, bounds);
         var seen = Rect.MinMaxRect(Mathf.Max(bounds.xMin, Mathf.Min(lo.x, hi.x)), Mathf.Max(bounds.yMin, Mathf.Min(lo.y, hi.y)),
             Mathf.Min(bounds.xMax, Mathf.Max(lo.x, hi.x)), Mathf.Min(bounds.yMax, Mathf.Max(lo.y, hi.y)));
         for (float x = Mathf.Floor(seen.xMin / GrainTileM) * GrainTileM; x < seen.xMax; x += GrainTileM)
             for (float z = Mathf.Floor(seen.yMin / GrainTileM) * GrainTileM; z < seen.yMax; z += GrainTileM)
-                Quad(ctx, picture, view.Project(new Vector2(x + GrainTileM / 2, z + GrainTileM / 2), mapArea, bounds), GrainTileM * scale / 2, 0, new Color32(255, 255, 255, 255));
+                Quad(ctx, picture, view.Project(new Vector2(x + GrainTileM / 2, z + GrainTileM / 2), area, bounds), GrainTileM * scale / 2, 0, new Color32(255, 255, 255, 255));
     }
 
     // Each crown is the 2D game's own picture for its species, at its real radius, turned by the tree so
     // neighbours differ, with a soft shadow in its own shape. A species without pictures gets a plain crown.
     void DrawCrowns(MeshGenerationContext ctx)
     {
-        Rect area = canvas.contentRect, mapArea = UnderPills(area);
-        if (visible == null || view.Scale(mapArea, bounds) <= 0) return;
-        float scale = view.Scale(mapArea, bounds);
+        Rect area = canvas.contentRect;
+        if (visible == null || view.Scale(area, bounds) <= 0) return;
+        float scale = view.Scale(area, bounds);
         var cull = new Rect(area.position - Vector2.one * 80, area.size + Vector2.one * 160);
         // The pictures leave a little transparent margin round the crown, as on the 2D map.
         const float Margin = 1.12f;
@@ -1022,7 +755,7 @@ internal sealed class RackTablet
             var picture = RackMapInk.CrownPicture(tree.Species, Seed(tree.Id));
             if (!picture) continue;
             float r = Mathf.Max(2.5f, tree.Radius * scale * Margin);
-            var at = view.Project(tree.Point, mapArea, bounds);
+            var at = view.Project(tree.Point, area, bounds);
             if (!cull.Contains(at)) continue;
             Quad(ctx, picture, at + shadow * r, r, Seed(tree.Id) * 67 % 360 * Mathf.Deg2Rad, new Color32(0, 0, 0, 150));
         }
@@ -1031,7 +764,7 @@ internal sealed class RackTablet
             var picture = RackMapInk.CrownPicture(tree.Species, Seed(tree.Id));
             if (!picture) continue;
             float r = Mathf.Max(2.5f, tree.Radius * scale * Margin);
-            var at = view.Project(tree.Point, mapArea, bounds);
+            var at = view.Project(tree.Point, area, bounds);
             if (!cull.Contains(at)) continue;
             Quad(ctx, picture, at, r, Seed(tree.Id) * 67 % 360 * Mathf.Deg2Rad, RackMapInk.CrownTint(tree.Species));
         }
@@ -1042,10 +775,10 @@ internal sealed class RackTablet
     void Draw(MeshGenerationContext ctx)
     {
         var p = ctx.painter2D;
-        Rect area = canvas.contentRect, mapArea = UnderPills(area);
-        if (visible == null || view.Scale(mapArea, bounds) <= 0) return;
-        float scale = view.Scale(mapArea, bounds);
-        Vector2 Project(Vector2 point) => view.Project(point, mapArea, bounds);
+        Rect area = canvas.contentRect;
+        if (visible == null || view.Scale(area, bounds) <= 0) return;
+        float scale = view.Scale(area, bounds);
+        Vector2 Project(Vector2 point) => view.Project(point, area, bounds);
         Color gold = RackMapInk.CropGold;
         // Crowns of a species without pictures.
         foreach (var tree in drawOrder)
@@ -1147,282 +880,5 @@ internal sealed class RackTablet
         RackInk.Disc(p, at, arrow, gold, 2.4f);
         RackInk.Stroke(p, gold, 0, at + d * (.65f * arrow), at + (side * .48f - d * .5f) * arrow,
             at - d * (.24f * arrow), at - (side * .48f + d * .5f) * arrow);
-    }
-}
-
-// The right of the tablet page: one tree's facts in the 2D game's tree panel, then the ranked competitors.
-internal sealed class TabletCard
-{
-    readonly VisualElement root, portrait, chip, stats, form, listHead, symbols;
-    readonly Label where, kicker, name, letter, dot, status, note, listTitle, listColumns, message;
-    readonly Label[] figures = new Label[3], units = new Label[3];
-    // Stem form, its class, crown, its class, the defect note, and which Crop Tree it competes with.
-    readonly Label[] formWords = new Label[6];
-    readonly (VisualElement Row, RackFieldTag Tag, Label Name, Label Dbh, Label Distance)[] rows = new (VisualElement, RackFieldTag, Label, Label, Label)[5];
-    public readonly Label Clear;
-    public VisualElement Root => root;
-    string symbolKey;
-    // A badge in the list: the 2D panel's 26-unit badge at 1.06, on a page of 800 units for 1023 pixels.
-    const float TagSize = 21.5f;
-
-    static Label Text(VisualElement parent, string value, params string[] style)
-    {
-        var label = UiKit.Add(parent, value, style);
-        label.enableRichText = false;
-        return label;
-    }
-
-    static VisualElement Box(VisualElement parent, params string[] style)
-    {
-        var box = UiKit.Box(style);
-        parent.Add(box);
-        return box;
-    }
-
-    static void Show(VisualElement element, bool shown) => element.style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
-
-    public TabletCard(VisualElement card)
-    {
-        root = card;
-        var head = Box(card, "tablet-tree");
-        portrait = Box(head, "tablet-portrait");
-        var identity = Box(head, "tablet-identity");
-        kicker = Text(identity, "", "tablet-kicker");
-        name = Text(identity, "", "tablet-tree-name");
-        chip = Box(identity, "tablet-chip");
-        letter = Text(chip, "", "tablet-chip-text");
-        dot = Text(chip, "·", "tablet-chip-text");
-        status = Text(chip, "", "tablet-chip-text");
-        var side = Box(head, "tablet-where");
-        where = Text(side, "", "tablet-kicker");
-        Clear = Text(side, "Clear pick", "tablet-pill-button", "tablet-clear");
-        stats = Box(card, "tablet-stats");
-        string[] heads = { "DIAMETER", "HEIGHT", "CROWN R." };
-        for (int i = 0; i < 3; i++)
-        {
-            var cell = Box(stats, "tablet-stat");
-            Text(cell, heads[i], "tablet-kicker");
-            var value = Box(cell, "tablet-stat-value");
-            figures[i] = Text(value, "", "tablet-figure");
-            units[i] = Text(value, "", "tablet-unit");
-        }
-        form = Box(card, "tablet-form");
-        for (int i = 0; i < formWords.Length; i++)
-            formWords[i] = Text(form, "", i % 2 == 1 ? "tablet-form-strong" : "tablet-form-text");
-        note = Text(card, "", "tablet-note");
-        listHead = Box(card, "tablet-list-head");
-        listTitle = Text(listHead, "", "tablet-list-title");
-        listColumns = Text(listHead, "Diameter · Distance", "tablet-kicker", "tablet-columns");
-        message = Text(card, "", "tablet-note");
-        for (int i = 0; i < rows.Length; i++)
-        {
-            var row = Box(card, "tablet-row");
-            var tag = new RackFieldTag();
-            row.Add(tag);
-            rows[i] = (row, tag, Text(row, "", "tablet-row-name"), Text(row, "", "tablet-row-figure"), Text(row, "", "tablet-row-figure", "tablet-row-distance"));
-        }
-        symbols = Box(card, "tablet-symbols");
-    }
-
-    void Mark(string mark)
-    {
-        bool marked = !string.IsNullOrEmpty(mark);
-        letter.text = mark switch { "CropTree" => "C", "HabitatTree" => "H", "PendingFell" or "ApprovedFell" => "X", _ => "" };
-        Show(letter, marked);
-        Show(dot, marked);
-        status.text = RackInspection.Status(mark);
-        chip.EnableInClassList("chip-crop", mark == "CropTree");
-        chip.EnableInClassList("chip-habitat", mark == "HabitatTree");
-        chip.EnableInClassList("chip-fell", mark is "PendingFell" or "ApprovedFell");
-        chip.EnableInClassList("chip-none", !marked);
-    }
-
-    static (string Value, string Unit) Figure(float value, string unit) =>
-        value > 0 ? (FormattableString.Invariant($"{value:F1}"), unit) : ("—", "");
-
-    public void Tree(int rack, RackCrown tree, string seen, string competitorNote, bool canClear)
-    {
-        string path = RackInspection.PortraitPath(tree.Species, true, tree.Mark == "HabitatTree", tree.Mark == "CropTree", 0);
-        var picture = path == null ? null : Resources.Load<Texture2D>(path);
-        Show(portrait, picture);
-        if (picture) portrait.style.backgroundImage = picture;
-        kicker.text = (RackStand.Species(tree.Species) + " · Living").ToUpperInvariant();
-        Show(kicker, true);
-        name.text = RackStand.Name(rack, tree.Id);
-        Show(chip, true);
-        Mark(tree.Mark);
-        where.text = seen.ToUpperInvariant();
-        Show(Clear, canClear);
-        Show(stats, true);
-        var values = new[] { Figure(tree.Dbh, "cm"), Figure(tree.Height, "m"), Figure(tree.Radius, "m") };
-        for (int i = 0; i < 3; i++) (figures[i].text, units[i].text) = values[i];
-        bool assessed = tree.Quality != null || tree.Vigour != null || tree.Defect != null;
-        Show(form, true);
-        // One flowing line, as the mockup draws it. Each separator starts the words after it, so a wrap never
-        // leaves a lone dot at a line end; the competitor note rides at the end rather than taking a line of its own.
-        string after = competitorNote == null ? "" : "· " + competitorNote;
-        string[] words = assessed
-            ? new[] { "Trunk form", tree.Quality?.Replace("Class", "Class ") ?? "—", "· Crown", tree.Vigour?.Replace("CoDominant", "Co-dominant") ?? "—",
-                tree.Defect == null ? "" : "· " + RackStand.PlainForm(tree.Defect), after }
-            : new[] { "Form not assessed", "", "", "", "", after };
-        for (int i = 0; i < formWords.Length; i++)
-        {
-            formWords[i].text = words[i];
-            Show(formWords[i], words[i] != "");
-        }
-        Show(note, false);
-    }
-
-    // A card without the map's facts: the stand map's own prompt, or a tree in sight that the map does not show.
-    public void Words(string seen, string species, string title, string details, bool canClear)
-    {
-        Show(portrait, false);
-        kicker.text = species == null ? "" : species.ToUpperInvariant();
-        Show(kicker, species != null);
-        name.text = title;
-        Show(chip, false);
-        where.text = seen.ToUpperInvariant();
-        Show(Clear, canClear);
-        Show(stats, false);
-        Show(form, false);
-        note.text = details;
-        Show(note, true);
-    }
-
-    // shownId: the tree on the card above, whose row (if listed) is outlined.
-    public void List(string title, IReadOnlyList<RackRank> ranked, string shownId, Func<RackRank, (FieldTag Tag, string Name, string Dbh, string Distance)> row)
-    {
-        bool any = title != null;
-        Show(listHead, any);
-        listTitle.text = title ?? "";
-        bool listed = any && ranked != null && ranked.Count > 0;
-        Show(listColumns, listed);
-        message.text = !any ? "" : ranked == null ? "Competitors still being ranked." : ranked.Count == 0 ? "No ranked competitors." : "";
-        Show(message, message.text != "");
-        var stems = new HashSet<StemIcon>();
-        var heights = new HashSet<HeightIcon>();
-        for (int i = 0; i < rows.Length; i++)
-        {
-            bool shown = listed && i < ranked.Count;
-            Show(rows[i].Row, shown);
-            if (!shown) continue;
-            var (tag, label, dbh, distance) = row(ranked[i]);
-            rows[i].Row.EnableInClassList("tablet-row-shown", shownId != null && ranked[i].Id == shownId);
-            rows[i].Tag.Set(tag, TagSize);
-            rows[i].Name.text = label;
-            rows[i].Dbh.text = dbh;
-            rows[i].Distance.text = distance;
-            stems.Add(tag.Stem);
-            heights.Add(tag.Height);
-        }
-        Show(symbols, listed);
-        if (listed) Symbols(symbols, stems, heights, ref symbolKey);
-    }
-
-    // The small key under a competitor list: every stem and height icon the list uses, each with its name, and
-    // no other, so the key stays one short line where it can.
-    internal static void Symbols(VisualElement into, ICollection<StemIcon> stemsUsed, ICollection<HeightIcon> heightsUsed, ref string drawnKey)
-    {
-        var stems = Enum.GetValues(typeof(StemIcon)).Cast<StemIcon>().Where(stemsUsed.Contains).ToArray();
-        var heights = Enum.GetValues(typeof(HeightIcon)).Cast<HeightIcon>().Where(h => h != HeightIcon.None && heightsUsed.Contains(h)).ToArray();
-        string key = string.Join(",", stems) + "|" + string.Join(",", heights);
-        if (key == drawnKey) return;
-        drawnKey = key;
-        into.Clear();
-        foreach (var stem in stems)
-        {
-            var icon = SymbolEntry(into, RackMapInk.Name(stem));
-            icon.generateVisualContent += ctx => RackMapInk.DrawStem(ctx.painter2D, Vector2.zero, icon.contentRect.height / 20, stem, RackMapInk.TagText);
-        }
-        foreach (var height in heights)
-        {
-            var icon = SymbolEntry(into, RackMapInk.Name(height));
-            icon.generateVisualContent += ctx => RackMapInk.DrawHeight(ctx.painter2D, Vector2.zero, icon.contentRect.height / 20, height, RackMapInk.TagText);
-        }
-    }
-
-    // What does not fit on the details side as it is laid out now: a label too narrow or too short for its text
-    // (cut, wrapped out of sight or squeezed), two parts on top of each other, or a part reaching past the card.
-    // Empty when everything shown fits. Used by the player's CCF_TABLET_FIT line and by RackTabletFitTests.
-    internal static List<string> FitFaults(VisualElement card)
-    {
-        var faults = new List<string>();
-        var edge = card.worldBound;
-        if (!(edge.width > 0) || !(edge.height > 0))
-        {
-            faults.Add("not laid out");
-            return faults;
-        }
-        // The parts a player can see: every shown label, badge, icon and portrait. A badge's own number sits inside it.
-        var parts = card.Query<VisualElement>().Where(e => e != card && Shown(e, card) && !(e.parent is RackFieldTag) &&
-            (e is Label { text: { Length: > 0 } } || e is RackFieldTag || e.ClassListContains("symbol-icon") || e.ClassListContains("tablet-portrait"))).ToList();
-        foreach (var part in parts)
-        {
-            var r = part.worldBound;
-            string what = Describe(part);
-            if (float.IsNaN(r.x) || float.IsNaN(r.height)) faults.Add(what + " not laid out");
-            else if (r.yMax > edge.yMax + .5f || r.xMax > edge.xMax + .5f || r.xMin < edge.xMin - .5f || r.yMin < edge.yMin - .5f)
-                faults.Add(what + " past the card");
-            if (part is Label label)
-            {
-                bool wraps = label.resolvedStyle.whiteSpace == WhiteSpace.Normal;
-                var box = label.contentRect;
-                var need = label.MeasureTextSize(label.text, wraps ? box.width : float.NaN, wraps ? VisualElement.MeasureMode.Exactly : VisualElement.MeasureMode.Undefined,
-                    float.NaN, VisualElement.MeasureMode.Undefined);
-                if (need.y > box.height + .5f) faults.Add(FormattableString.Invariant($"{what} squeezed ({box.height:0.0} for {need.y:0.0})"));
-                if (!wraps && need.x > box.width + .5f) faults.Add(FormattableString.Invariant($"{what} cut ({box.width:0.0} for {need.x:0.0})"));
-            }
-        }
-        for (int i = 0; i < parts.Count; i++)
-            for (int j = i + 1; j < parts.Count; j++)
-            {
-                if (parts[i].Contains(parts[j]) || parts[j].Contains(parts[i])) continue;
-                var a = parts[i].worldBound;
-                var b = parts[j].worldBound;
-                float across = Mathf.Min(a.xMax, b.xMax) - Mathf.Max(a.xMin, b.xMin), down = Mathf.Min(a.yMax, b.yMax) - Mathf.Max(a.yMin, b.yMin);
-                if (across > .5f && down > .5f) faults.Add(Describe(parts[i]) + " over " + Describe(parts[j]));
-            }
-        return faults;
-    }
-
-    static bool Shown(VisualElement element, VisualElement card)
-    {
-        for (var e = element; e != null && e != card; e = e.parent)
-            if (e.resolvedStyle.display == DisplayStyle.None || e.resolvedStyle.visibility == Visibility.Hidden) return false;
-        return true;
-    }
-
-    static string Describe(VisualElement e) => e is Label label ? $"\"{label.text}\"" : e is RackFieldTag tag ? $"badge {tag.Value.Rank}" : e.GetClasses().FirstOrDefault() ?? "part";
-
-    // How many lines the shown children of a wrapping row take.
-    internal static int Lines(VisualElement row) =>
-        row.Children().Where(c => c.resolvedStyle.display != DisplayStyle.None && c.layout.width > 0).Select(c => Mathf.Round(c.layout.y)).Distinct().Count();
-
-    public int FormLines => Lines(form);
-
-    // What the card shows, in one line for the player log.
-    public string Describe()
-    {
-        static string Words(IEnumerable<VisualElement> parts) => string.Join(" ", parts.OfType<Label>()
-            .Where(l => l.resolvedStyle.display != DisplayStyle.None && l.text != "").Select(l => l.text.Replace("\n", " / ")));
-        bool shown(VisualElement e) => e.resolvedStyle.display != DisplayStyle.None;
-        int listed = rows.Count(r => shown(r.Row));
-        int outlined = Array.FindIndex(rows, r => shown(r.Row) && r.Row.ClassListContains("tablet-row-shown")) + 1;
-        return $"where=\"{(shown(where) ? where.text : "")}\" tree=\"{name.text}\" chip=\"{(shown(chip) ? status.text : "")}\" " +
-            $"form=\"{(shown(form) ? Words(form.Children()) : "")}\" note=\"{(shown(note) ? note.text.Replace("\n", " / ") : "")}\" " +
-            $"list=\"{(shown(listHead) ? listTitle.text : "")}\" message=\"{(shown(message) ? message.text : "")}\" rows={listed} outlined={outlined} " +
-            $"key=\"{(shown(symbols) ? Words(symbols.Query<Label>().ToList()) : "")}\"";
-    }
-    public int KeyLines => Lines(symbols);
-
-    static VisualElement SymbolEntry(VisualElement into, string text)
-    {
-        var entry = UiKit.Box("symbol-entry");
-        into.Add(entry);
-        var icon = UiKit.Box("symbol-icon");
-        entry.Add(icon);
-        var label = UiKit.Add(entry, text, "symbol-text");
-        label.enableRichText = false;
-        return icon;
     }
 }

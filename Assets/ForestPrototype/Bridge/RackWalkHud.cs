@@ -33,13 +33,10 @@ internal sealed class RackWalkHud : IRackHudView
     readonly VisualElement tabletBar;
     readonly Label sight;
     readonly VisualElement sightTool, sightKeys, sightActions, sightShortcuts;
-    // The marker to the guided tree.
-    readonly VisualElement cue, cueArrow;
-    readonly Label cueWords;
-    readonly VisualElement pin, pinArrow;
-    readonly Label pinWords;
+    readonly VisualElement compass, scale;
+    readonly Label destination, metres;
+    readonly Label[] directions = new Label[8];
     readonly Button clearWaypoint, dismissHelp;
-    CueSide cueSide, pinSide;
     readonly Button size;
     readonly Image fullMap;
     RackTablet tablet;
@@ -47,7 +44,7 @@ internal sealed class RackWalkHud : IRackHudView
     internal const string LowerTablet = "T / Esc   Lower";
     RackCanister canister;
     RackHudState state;
-    (RackInspection Tree, string Note, string Paint) noteKey;
+    RackInspection noteKey;
     readonly bool logFrames = Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
     internal const string Why = "Why does this matter?";
     // The competitor ring key, strongest first: the very constants the floor rings use.
@@ -116,21 +113,16 @@ internal sealed class RackWalkHud : IRackHudView
         // Under everything else, so a number never covers a panel.
         badgeLayer = Box(layer, "rank-layer");
         badgeLayer.pickingMode = PickingMode.Ignore;
-        cue = Box(layer, "tree-cue");
-        cue.name = "tree-cue";
-        cue.pickingMode = PickingMode.Ignore;
-        cueArrow = Box(cue, "cue-arrow");
-        cueArrow.pickingMode = PickingMode.Ignore;
-        cueArrow.generateVisualContent += ctx => RackInk.Pointer(ctx.painter2D, cueArrow.contentRect, cueSide);
-        cueWords = Text(cue, "", "cue-words");
-        cueWords.pickingMode = PickingMode.Ignore;
-        Visible(cue, false);
-        pin = Box(layer, "tree-cue", "waypoint");
-        pin.pickingMode = PickingMode.Ignore;
-        pinArrow = Box(pin, "cue-arrow");
-        pinArrow.generateVisualContent += ctx => RackInk.Pointer(ctx.painter2D, pinArrow.contentRect, pinSide, true);
-        pinWords = Text(pin, "", "cue-words");
-        Visible(pin, false);
+        compass = Box(layer, "field-row", "walk-compass");
+        compass.pickingMode = PickingMode.Ignore;
+        destination = Text(compass, "", "compass-name");
+        scale = Box(compass, "compass-scale");
+        scale.generateVisualContent += DrawScale;
+        var points = new[] { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+        for (int i = 0; i < directions.Length; i++)
+            directions[i] = Text(scale, points[i], "compass-heading");
+        metres = Text(compass, "", "compass-metres");
+        Visible(compass, false);
         top = Box(layer, "field-row", "field-band", "field-top");
         rack = Text(top, "", "title", "field-name");
         objective = Box(top, "field-objective");
@@ -249,9 +241,9 @@ internal sealed class RackWalkHud : IRackHudView
         tabletBar = Box(layer, "field-row", "tablet-bar");
         size = Action(tabletBar, "", RackCommand.ToggleSize, "tablet-size");
         tabletHelp = Box(tabletBar, "field-row", "tablet-help");
-        Text(tabletHelp, "With cursor free, click to pin, drag to pan and scroll to zoom.", "tablet-hint");
+        Text(tabletHelp, "Click a tree for details · Drag to pan · Scroll to zoom", "tablet-hint");
         tabletHints = Box(tabletBar, "field-row");
-        Text(tabletHints, "Click to pin · Drag to pan · Scroll to zoom", "tablet-hint");
+        Text(tabletHints, "Click a tree · Drag to pan · Scroll to zoom", "tablet-hint");
         expandedVisit = Text(tabletBar, "", "tablet-hint");
         tabletAction = Text(tabletBar, "", "tablet-hint");
         Prompt(Box(tabletBar, "tablet-hint"), "[WASD] Walk");
@@ -311,6 +303,7 @@ internal sealed class RackWalkHud : IRackHudView
             if (tablet == null)
             {
                 tablet = new RackTablet();
+                tablet.Book.ReadPlan += () => Command?.Invoke(RackCommand.ReadPlan);
                 tablet.Picked += point => Command?.Invoke(state.Guide.HasSection && state.Guide.Section.Contains(point)
                     ? RackCommand.TabletPickInSection : RackCommand.TabletPickElsewhere);
             }
@@ -388,16 +381,15 @@ internal sealed class RackWalkHud : IRackHudView
         escapeHint.text = showNotes || s.Competitors != null ? "Close" : "Pause";
         Visible(previewKeys, s.PreviewKey != null);
         previewHint.text = s.Previewing ? "Restore" : "Preview";
-        sprayHint.text = s.OfferPaint && s.Spray != null ? "Left-click to spray   ·   Right-click to clear" : rivals;
+        sprayHint.text = showNotes && InspectKeys(s) is string keys ? keys :
+            s.OfferPaint && s.Spray != null ? "Left-click to spray   ·   Right-click to clear" : rivals;
         Visible(notice, !s.Raised && s.Notice != null);
         notice.text = s.Notice ?? "";
         Visible(notes, showNotes);
-        var target = PlaceCue(s.Cue, cue, cueWords, cueArrow, ref cueSide, default);
-        PlaceCue(s.Pin, pin, pinWords, pinArrow, ref pinSide, target);
+        Compass(s.Cue);
         if (!showNotes) return;
-        var key = (s.Inspection, s.InspectNote, InspectKeys(s));
-        if (noteKey.Equals(key)) return;
-        noteKey = key;
+        if (noteKey == s.Inspection && notes.childCount > 0) return;
+        noteKey = s.Inspection;
         Notes(s);
     }
 
@@ -533,10 +525,11 @@ internal sealed class RackWalkHud : IRackHudView
         string feedback = Feedback(s);
         guideFeedback.text = feedback ?? "";
         Visible(guideFeedback, feedback != null);
-        bool hasWhy = !string.IsNullOrEmpty(g.Why);
+        string reason = s.Page == RackPage.Inspect && !s.Raised ? s.InspectNote ?? g.Why : g.Why;
+        bool hasWhy = !string.IsNullOrEmpty(reason);
         Visible(whyButton, hasWhy);
         Prompt(whyButton, "[M] " + Why + (s.WhyOpen ? "   −" : "   +"));
-        whyText.text = g.Why ?? "";
+        whyText.text = reason ?? "";
         Visible(whyText, hasWhy && s.WhyOpen);
         Prompt(guideHint, KeyNames(GuideHint(s)), true);
     }
@@ -587,55 +580,60 @@ internal sealed class RackWalkHud : IRackHudView
             ? can + " for this tree" : "Left-click  Spray");
     }
 
-    // The marker keeps to the part of the view no panel covers. Everything is measured in the panel's own units.
-    const float CueMargin = 14;
-
-    Rect PlaceCue(RackCue marker, VisualElement plate, Label words, VisualElement arrow,
-        ref CueSide previous, Rect avoid)
+    void Compass(RackCue cue)
     {
-        float width = layer.layout.width, height = layer.layout.height;
-        bool show = marker.Shown && width > 0 && height > 0;
-        Visible(plate, show);
-        if (!show) return default;
-        words.text = RackCues.Words(marker);
-        // Its size is known from the second frame on. A guess serves the first.
-        var size = new Vector2(plate.layout.width > 0 ? plate.layout.width : 200, plate.layout.height > 0 ? plate.layout.height : 46);
-        bool Showing(VisualElement item) => item.resolvedStyle.display != DisplayStyle.None && item.layout.width > 0;
-        float left = CueMargin, right = width - CueMargin, bottom = 0;
-        if (Showing(guide)) left = Mathf.Max(left, guide.layout.xMax + CueMargin);
-        if (Showing(card)) right = Mathf.Min(right, card.layout.xMin - CueMargin);
-        if (Showing(notes)) right = Mathf.Min(right, notes.layout.xMin - CueMargin);
-        float ceiling = (Showing(top) ? top.layout.yMax : 0) + CueMargin;
-        var free = Rect.MinMaxRect(left / width, bottom / height, right / width, 1 - ceiling / height);
-        var (side, centre) = RackCues.Place(marker, previous, size / new Vector2(width, height), free);
-        if (side != previous) arrow.MarkDirtyRepaint();
-        previous = side;
-        plate.EnableInClassList("cue-left", side == CueSide.Left);
-        plate.EnableInClassList("cue-right", side == CueSide.Right);
-        var box = new Rect(centre.x * width - size.x / 2, (1 - centre.y) * height - size.y / 2, size.x, size.y);
-        if (box.Overlaps(avoid))
-            box.y = avoid.yMin - size.y - 8 >= ceiling ? avoid.yMin - size.y - 8 : avoid.yMax + 8;
-        plate.style.left = box.x;
-        plate.style.top = box.y;
-        return box;
+        Visible(compass, cue.Shown);
+        if (!cue.Shown) return;
+        destination.text = cue.Tree;
+        metres.text = cue.Metres;
+        for (int i = 0; i < directions.Length; i++)
+        {
+            float delta = Mathf.DeltaAngle(cue.Heading, i * 45);
+            Visible(directions[i], Mathf.Abs(delta) < RackCue.HalfSpan - 5);
+            directions[i].style.left = Length.Percent(50 + delta * 50 / RackCue.HalfSpan);
+        }
+        scale.MarkDirtyRepaint();
     }
 
-    // The Tree Inspector, as the 2D game's tree panel: the portrait and name, three size boxes, the stem
-    // form, the ranked competitors with their badges, then the guide's note and what a click does.
+    void DrawScale(MeshGenerationContext ctx)
+    {
+        var cue = state.Cue;
+        var r = scale.contentRect;
+        if (!cue.Shown || r.width <= 0) return;
+        var p = ctx.painter2D;
+        Color gold = RackMapInk.CropGold;
+        for (int degrees = 0; degrees < 360; degrees += 15)
+        {
+            float delta = Mathf.DeltaAngle(cue.Heading, degrees);
+            if (Mathf.Abs(delta) > RackCue.HalfSpan) continue;
+            var tick = new Vector2(r.center.x + delta * r.width / (2 * RackCue.HalfSpan), 21);
+            RackInk.Stroke(p, Color.white, 1.5f, tick, tick + Vector2.down * (degrees % 45 == 0 ? 8 : 4));
+        }
+        RackInk.Stroke(p, Color.white, 2, new Vector2(r.center.x, 19), new Vector2(r.center.x, 30));
+        var at = new Vector2(Mathf.Lerp(0, r.width, cue.Fraction), 33);
+        if (cue.AtEdge)
+        {
+            float side = Mathf.Sign(cue.Turn);
+            at.y = r.center.y;
+            RackInk.Stroke(p, gold, 3, at + new Vector2(-side * 8, -8), at, at + new Vector2(-side * 8, 8));
+        }
+        else
+            RackInk.Stroke(p, gold, 0, at + Vector2.up * 7, at + new Vector2(7, 0),
+                at + Vector2.down * 7, at + new Vector2(-7, 0));
+    }
+
     void Notes(in RackHudState s)
     {
         notes.Clear();
         var tree = s.Inspection;
-        notes.EnableInClassList("with-coaching", s.InspectNote != null && tree?.Competitors != null);
         var page = Box(notes, "inspection-page");
         if (tree != null)
         {
-            var profile = Box(page, "field-row", "inspection-profile");
-            if (tree.Portrait != null)
-                Box(profile, "inspection-portrait").style.backgroundImage = Resources.Load<Texture2D>(tree.Portrait);
+            var profile = Box(page, "field-row", "field-spread");
             var identity = Box(profile, "inspection-identity");
             Text(identity, (tree.Species + " · " + (tree.Living ? "Living" : "Standing dead")).ToUpperInvariant(), "inspection-kicker");
             Text(identity, tree.Name, "inspection-name");
+            Action(profile, "[E] Close", RackCommand.CloseInspect, "inspection-close");
             var chip = Box(identity, "field-row", "inspection-chip");
             bool marked = !string.IsNullOrEmpty(tree.Mark);
             chip.AddToClassList(tree.Mark switch {
@@ -648,7 +646,7 @@ internal sealed class RackWalkHud : IRackHudView
             }
             Text(chip, RackInspection.Status(tree.Mark), "inspection-chip-text");
             var stats = Box(page, "field-row", "inspection-stats");
-            Stat(stats, "DIAMETER", tree.Dbh);
+            Stat(stats, "DBH", tree.Dbh);
             Stat(stats, "HEIGHT", tree.Height);
             Stat(stats, "CROWN RADIUS", tree.Radius);
             var form = Box(page, "field-row", "inspection-form");
@@ -662,28 +660,7 @@ internal sealed class RackWalkHud : IRackHudView
                 if (tree.Defect != "Form not assessed") Text(form, "· " + RackStand.PlainForm(tree.Defect), "inspection-form-text");
             }
             else Text(form, tree.Defect, "inspection-form-text");
-            if (tree.Competitors != null) InspectionRows(page, tree);
         }
-        if (s.InspectNote != null)
-        {
-            // The guide's reason, with its opening words in bold as the 2D panel shows them.
-            var note = Text(page, "", "inspect-note");
-            int colon = s.InspectNote.IndexOf(':');
-            note.enableRichText = colon > 0 && colon < 60;
-            note.text = note.enableRichText
-                ? "<b><color=#EEF3E6>" + s.InspectNote.Substring(0, colon + 1) + "</color></b>" + s.InspectNote.Substring(colon + 1)
-                : s.InspectNote;
-        }
-        var actions = Box(page, "field-row", "inspection-actions");
-        string paint = InspectKeys(s);
-        if (paint != null)
-        {
-            var parts = paint.Split(new[] { "   ·   " }, StringSplitOptions.None);
-            for (int i = 0; i < parts.Length; i++)
-                Prompt(Box(actions, "inspection-paint", i == 0 ? "inspection-paint-first" : "inspection-paint-more"),
-                    KeyNames(parts[i].Replace("  ", " · ")));
-        }
-        Action(actions, "[E] Close", RackCommand.CloseInspect, "inspection-close");
     }
 
     // One size box: the measure's name, then its figure large and its unit small.
@@ -695,43 +672,5 @@ internal sealed class RackWalkHud : IRackHudView
         int space = measure.LastIndexOf(' ');
         Text(value, space > 0 ? measure.Substring(0, space) : measure, "inspection-figure");
         if (space > 0) Text(value, measure.Substring(space + 1), "inspection-unit");
-    }
-
-    // A badge in the Inspector's list: the 2D panel's 26-unit badge at 1.25, in session panel units.
-    const float InspectorTag = 27;
-
-    static void InspectionRows(VisualElement page, RackInspection tree)
-    {
-        var list = tree.Competitors;
-        var section = Box(page, "inspection-competitors");
-        var head = Box(section, "field-row", "field-spread", "inspection-list-head");
-        Text(head, "Competitors", "inspection-list-title");
-        if (list.State != CompetitorList.Ranked)
-        {
-            Text(section, list.State == CompetitorList.Waiting ? "Competitors are still being ranked." : "No ranked competitors.", "inspection-message");
-            return;
-        }
-        var columns = Box(head, "field-row", "inspection-columns");
-        Text(columns, "Diameter", "inspection-kicker", "inspection-column");
-        Text(columns, "Distance", "inspection-kicker", "inspection-column");
-        var stems = new System.Collections.Generic.HashSet<StemIcon>();
-        var heights = new System.Collections.Generic.HashSet<HeightIcon>();
-        foreach (var row in list.Rows)
-        {
-            var line = Box(section, "field-row", "inspection-row");
-            var tag = new RackFieldTag();
-            var value = tree.Tags.TryGetValue(row.Id, out var known) ? known : new FieldTag(row.Rank, StemIcon.Unrecorded, HeightIcon.None);
-            tag.Set(value, InspectorTag);
-            stems.Add(value.Stem);
-            heights.Add(value.Height);
-            var cell = Box(line, "inspection-rank");
-            cell.Add(tag);
-            Text(line, row.Name, "inspection-tree");
-            var measure = tree.Measurements[row.Id];
-            Text(line, measure.Dbh, "inspection-number");
-            Text(line, measure.Distance, "inspection-number", "inspection-distance");
-        }
-        string drawn = null;
-        TabletCard.Symbols(Box(section, "inspection-symbols"), stems, heights, ref drawn);
     }
 }

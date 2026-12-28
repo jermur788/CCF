@@ -8,11 +8,11 @@ using UnityEngine;
 
 // TabletPickInSection / TabletPickElsewhere: a tree was clicked on the tablet map, inside or outside
 // the section the guide is asking about.
-internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize, ToggleGuide, CycleLens, ClearWaypoint, DismissTabletHelp, TabletPickInSection, TabletPickElsewhere }
+internal enum RackCommand { Fold, Explain, ShowHow, Guide, Retry, Crop, Habitat, Fell, CloseInspect, CycleHud, CycleHold, ToggleSize, ToggleGuide, ReadPlan, CycleLens, ClearWaypoint, DismissTabletHelp, TabletPickInSection, TabletPickElsewhere }
 internal enum RackPage { Hidden, Folded, Recognise, Why, Mark, Correct, Check, Inspect }
 
 internal enum FootHud { FieldFrame, MinimalSight, Hidden }
-internal enum TabletHold { Portrait, Straight, Towards, Away }
+internal enum TabletHold { Straight, Towards, Away, Portrait }
 
 internal enum RackLens { Off, On, Habitat }
 
@@ -218,15 +218,10 @@ internal readonly struct RankBadge
 // Facts about the inspected trunk stay together even when the player looks away.
 internal sealed class RackInspection
 {
-    public readonly string Name, Species, Mark, Defect, Stem, Crown, Dbh, Height, Radius, Portrait;
+    public readonly string Name, Species, Mark, Defect, Stem, Crown, Dbh, Height, Radius;
     public readonly bool Living, Assessed, Paintable;
-    public readonly CompetitorCard Competitors;
-    public readonly Dictionary<string, (string Dbh, string Distance)> Measurements = new();
-    // Each listed competitor's badge, from the engine's form words and heights (the 2D game's rule).
-    public readonly Dictionary<string, FieldTag> Tags = new();
-
     public RackInspection(string name, string species, string mark, bool living, float dbh, float height,
-        string defect, string quality, string vigour, CompetitorCard competitors, float radius = float.NaN, bool neighbour = false)
+        string defect, string quality, string vigour, float radius = float.NaN, bool neighbour = false)
     {
         Name = name;
         Species = RackStand.Species(species);
@@ -239,10 +234,7 @@ internal sealed class RackInspection
         Crown = vigour?.Replace("CoDominant", "Co-dominant") ?? "—";
         Dbh = FormattableString.Invariant($"{dbh:F1} cm");
         Height = RackStand.FormatHeight(height) + " m";
-        Radius = float.IsFinite(radius) ? FormattableString.Invariant($"{radius:F1} m") : "—";
-        // Walk snapshots do not carry pruning history.
-        Portrait = PortraitPath(species, living, mark == "HabitatTree", mark == "CropTree", lifts: 0);
-        Competitors = competitors;
+        Radius = float.IsFinite(radius) && radius > 0 ? FormattableString.Invariant($"{radius:F1} m") : "—";
     }
 
     internal static string Status(string mark) => mark switch {
@@ -250,13 +242,6 @@ internal sealed class RackInspection
         _ => RackStand.Label(mark) ?? "No mark"
     };
 
-    internal static string PortraitPath(string species, bool living, bool habitat, bool crop, int lifts)
-    {
-        if (!living || species is not ("sitka-spruce" or "sessile-oak" or "beech" or "scots-pine" or "downy-birch" or "common-alder"))
-            return null;
-        string state = habitat ? "habitat" : crop ? "crop" : lifts > 0 ? "pruned" : "woodland";
-        return $"TreePortraits/{species}-{state}";
-    }
 }
 
 internal readonly struct RackHudState
@@ -290,7 +275,8 @@ internal readonly struct RackHudState
     public readonly RackLens? Lens;
     public readonly bool HabitatLens;
     // The marker to the guided tree, if the step has one.
-    public readonly RackCue Cue, Pin;
+    public readonly RackCue Cue;
+    public readonly RackProjection Projection;
     public readonly RackWaypoint Waypoint;
     public readonly bool TabletHelp;
     // What the guide says about the inspected tree, or null.
@@ -314,10 +300,10 @@ internal readonly struct RackHudState
         IReadOnlyDictionary<string, IReadOnlyList<RackRank>> ranks = null,
         CompetitorCard competitors = null, IReadOnlyList<RankBadge> badges = null,
         IReadOnlyList<string> suggested = null, RackLens? lens = null, RackCue cue = default,
-        string inspectNote = null, bool previewing = false, string sighted = null, RackCue pin = default)
+        string inspectNote = null, bool previewing = false, string sighted = null, RackProjection projection = default)
     {
         Waypoint = display.Waypoint;
-        Pin = pin;
+        Projection = projection;
         TabletHelp = display.TabletHelp;
         Sighted = sighted;
         Lens = lens;

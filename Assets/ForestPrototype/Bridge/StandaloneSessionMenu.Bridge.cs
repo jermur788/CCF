@@ -60,6 +60,7 @@ public sealed partial class StandaloneSessionMenu
             if (command == RackCommand.CycleHud) display.CycleHud();
             else if (command == RackCommand.CycleLens) rackStand.CycleLens(display);
             else if (command == RackCommand.CycleHold) display.CycleHold();
+            else if (command == RackCommand.ReadPlan) bridge.ReadPlan();
             else if (command == RackCommand.ClearWaypoint) display.Waypoint.Clear();
             else if (command == RackCommand.DismissTabletHelp) display.DismissTabletHelp();
             else if (command == RackCommand.ToggleSize) display.ToggleSize();

@@ -109,8 +109,8 @@ public sealed class RackWalkPlayTests
             "page" => Enum.Parse(Runtime("RackPage"), "Inspect"),
             "step" => Enum.Parse(Runtime("RackStep"), "LookAround"),
             "guide" => opening,
-            "inspection" => Make("RackInspection", "R1-99", "sitka-spruce", "", true, 26f, 18f,
-                "Straight bole", "ClassA", "Dominant", null, 1.5f, false),
+            "inspection" => Make("RackInspection", "Rack 12 · Tree P12345", "beech", "ApprovedFell", true, 126.7f, 38.3f,
+                "Coarse branching and forked stem", "ClassC", "CoDominant", 12.5f, false),
             _ => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null
         }).ToArray();
         foreach (bool compact in new[] { false, true })
@@ -123,6 +123,11 @@ public sealed class RackWalkPlayTests
             var right = root.Q(className: "inspector").worldBound;
             var tools = root.Q(className: "field-bottom").worldBound;
             Assert.That(Mathf.Min(left.width, right.width), Is.GreaterThan(250));
+            Assert.That(right.width, Is.LessThanOrEqualTo(410));
+            Assert.That(right.yMin, Is.InRange(55, 66));
+            Assert.That(right.yMax, Is.LessThan(420), "Keep clear of the spray hand");
+            Assert.That(root.Q(className: "inspection-competitors"), Is.Null);
+            Assert.That(root.Q(className: "inspection-portrait"), Is.Null);
             Assert.That(left.xMax, Is.LessThan(right.xMin));
             Assert.That(Mathf.Max(left.yMax, right.yMax), Is.LessThan(tools.yMin));
         }

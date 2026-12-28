@@ -140,7 +140,7 @@ public sealed class RackHudTests
             display.CycleHud();
         }
         Assert.That(display.Hud, Is.EqualTo(FootHud.FieldFrame));
-        Assert.That(display.Hold, Is.EqualTo(TabletHold.Portrait));
+        Assert.That(display.Hold, Is.EqualTo(TabletHold.Straight));
     }
 
     [Test]
@@ -224,12 +224,12 @@ public sealed class RackHudTests
     }
 
     [Test]
-    public void TheMapOpensOnTheOccupiedRackWithTheWiderViewOneStepAway()
+    public void TheMapOpensOnTheWholeStandWithTheOccupiedRackOneStepAway()
     {
         var maps = Enumerable.Range(0, 4)
             .Select(i => new RackMapSummary(i, default, Array.Empty<RackCrown>())).ToArray();
-        Assert.That(RackTablet.OpeningScope, Is.EqualTo(TabletScope.Rack));
-        Assert.That(RackTablet.Framed(maps, 2, RackTablet.OpeningScope, true), Is.EqualTo(new[] { maps[2] }));
+        Assert.That(RackTablet.OpeningScope, Is.EqualTo(TabletScope.Plantation));
+        Assert.That(RackTablet.Framed(maps, 2, RackTablet.OpeningScope, true), Is.EqualTo(maps));
         // One step out: the whole plantation when every rack is known, else the neighbouring rack.
         Assert.That(RackTablet.Wider(TabletScope.Rack, true), Is.EqualTo(TabletScope.Plantation));
         Assert.That(RackTablet.Wider(TabletScope.Rack, false), Is.EqualTo(TabletScope.Neighbours));

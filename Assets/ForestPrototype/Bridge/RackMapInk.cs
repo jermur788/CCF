@@ -72,15 +72,6 @@ internal static class RackMapInk
     internal static FieldTag TagOf(int rank, string quality, string defect, float height, float cropHeight) =>
         new(rank, StemOf(quality, defect), HeightOf(height, cropHeight));
 
-    // The names the symbol key gives each icon (FIELD_ICONS, shortened to one word or two).
-    internal static string Name(StemIcon icon) => icon switch {
-        StemIcon.Straight => "Straight", StemIcon.Sweep => "Sweep", StemIcon.Forked => "Forked", StemIcon.Coarse => "Coarse",
-        StemIcon.Cavity => "Cavity", StemIcon.Defect => "Other defect", _ => "Not recorded"
-    };
-    internal static string Name(HeightIcon icon) => icon switch {
-        HeightIcon.Taller => "Taller", HeightIcon.Level => "Level", HeightIcon.Shorter => "Shorter", _ => ""
-    };
-
     // ---- Crown pictures ------------------------------------------------------------------------------------
     static readonly HashSet<string> Pictured = new() { "sitka-spruce", "sessile-oak", "beech", "scots-pine", "downy-birch", "common-alder" };
     static readonly Dictionary<string, Texture2D> pictures = new();

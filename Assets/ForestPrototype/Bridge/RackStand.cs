@@ -906,36 +906,18 @@ internal sealed class RackStand
             session.Ranks.TryGetValue(listed, out var ranked) ? ranked : null, Competitor, session.CanMark, session.NewCrop(listed));
     }
 
-    (Stem Tree, object Ranks, int Marks) inspectionFor;
+    (Stem Tree, int Marks) inspectionFor;
     RackInspection sheet;
 
     RackInspection Inspection()
     {
         var t = inspection;
         if (t == null) return null;
-        var now = (t, (object)session.Ranks, markChanges);
+        var now = (t, markChanges);
         if (inspectionFor.Equals(now)) return sheet;
         inspectionFor = now;
-        CompetitorCard list = null;
-        if (t.living && !t.buffer && t.mark == "CropTree")
-            list = RackCompetitors.Build(t.id, Competitor(t.id).Value,
-                session.Ranks.TryGetValue(t.id, out var ranked) ? ranked : null, Competitor, session.CanMark, session.NewCrop(t.id));
-        sheet = new RackInspection(t.name, t.species, t.mark, t.living, t.dbh, t.height, t.defect, t.quality, t.vigour, list, t.radius, t.buffer);
-        if (list == null) return sheet;
-        foreach (var row in list.Rows)
-        {
-            if (!byId.TryGetValue(row.Id, out var other))
-            {
-                sheet.Measurements.Add(row.Id, ("—", "—"));
-                sheet.Tags.Add(row.Id, new FieldTag(row.Rank, StemIcon.Unrecorded, HeightIcon.None));
-                continue;
-            }
-            sheet.Tags.Add(row.Id, RackMapInk.TagOf(row.Rank, other.quality, other.defect, other.height, t.height));
-            // Horizontal trunk spacing in the same X/Z plane as the map.
-            var delta = other.foot - t.foot;
-            float metres = new Vector2(delta.x, delta.z).magnitude;
-            sheet.Measurements.Add(row.Id, (FormattableString.Invariant($"{other.dbh:F1} cm"), FormattableString.Invariant($"{metres:F1} m")));
-        }
+        sheet = new RackInspection(t.name, t.species, t.mark, t.living, t.dbh, t.height,
+            t.defect, t.quality, t.vigour, t.radius, t.buffer);
         return sheet;
     }
 
@@ -1077,45 +1059,85 @@ internal sealed class RackStand
             Notify(RackLenses.Name(display.Lens(currentStep)), () => display.Hud == FootHud.Hidden);
     }
 
-    // The marker to the guided tree. Its height is only for looking at: the tree is found by where it stands.
-    const float CueHeight = 3.2f;
-
-    RackCue Cue(string id, bool hide)
+    RackCue Destination(RackDisplay display, Vector2 here, Vector2 heading)
     {
-        if (hide) return default;
-        Vector3 point;
-        string label;
-        if (field?.Destination is Vector2 place)
+        if (display.Raised || display.Hud == FootHud.Hidden) return default;
+        RackCue lesson = default;
+        if (!opening && release.Listed == null)
         {
-            // Leave a clear view of the canopy when the walker has reached the marker.
-            var eye = view.transform.position;
-            if (view.transform.forward.y > .3f && (place - new Vector2(eye.x, eye.z)).sqrMagnitude < 16) return default;
-            point = new Vector3(place.x, surface.SurfaceHeight(place.x, place.y) + .4f, place.y);
-            label = field.Label;
+            if (field?.Destination is Vector2 place)
+            {
+                if (view.transform.forward.y <= .3f || (place - here).sqrMagnitude >= 16)
+                    lesson = new RackCue(field.Label, null, place, here, heading);
+            }
+            else if (firstReport?.Spotlight is string id && inspection?.id != id)
+            {
+                var t = byId[id];
+                lesson = new RackCue(RackCoach.Short(t.name), id, new Vector2(t.foot.x, t.foot.z), here, heading);
+            }
         }
-        else
-        {
-            if (id == null || inspection?.id == id || opening) return default;
-            var tree = byId[id];
-            point = tree.root.position + Vector3.up * Mathf.Min(CueHeight, tree.height);
-            label = RackCoach.Short(tree.name);
-        }
-        return ProjectCue(point, label);
-    }
-
-    RackCue Pin(RackDisplay display)
-    {
         var pin = display.Waypoint;
-        if (display.Raised || pin.Id == null) return default;
-        var point = pin.Point;
-        return ProjectCue(new Vector3(point.x, surface.SurfaceHeight(point.x, point.y) + CueHeight, point.y), pin.Label);
+        var chosen = pin.Id == null ? default : new RackCue(pin.Label, pin.Id, pin.Point, here, heading);
+        return RackCue.Choose(lesson, chosen, display.Hud);
     }
 
-    RackCue ProjectCue(Vector3 point, string label)
+    MeshRenderer waypointRenderer;
+    Mesh waypointMesh;
+    RackCue placedCue;
+
+    // Separate from the lens mesh so changing direction never rebuilds the
+    // competitor rings. Both cues use the same depth-tested, unlit material.
+    void ShowDestination(RackCue cue)
     {
-        var towards = Vector3.ProjectOnPlane(point - view.transform.position, Vector3.up);
-        var facing = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up);
-        return new RackCue(label, towards.magnitude, view.WorldToViewportPoint(point), Vector3.SignedAngle(facing, towards, Vector3.up));
+        if (!cue.Shown)
+        {
+            if (waypointRenderer) waypointRenderer.enabled = false;
+            return;
+        }
+        if (!waypointRenderer)
+        {
+            var holder = new GameObject("Waypoint");
+            holder.transform.SetParent(ringFilter.transform, false);
+            waypointMesh = new Mesh { name = "Waypoint" };
+            holder.AddComponent<MeshFilter>().sharedMesh = waypointMesh;
+            waypointRenderer = holder.AddComponent<MeshRenderer>();
+            waypointRenderer.sharedMaterial = ringRenderer.sharedMaterial;
+            waypointRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            waypointRenderer.receiveShadows = false;
+        }
+        Stem tree = null;
+        if (cue.Id != null) byId.TryGetValue(cue.Id, out tree);
+        var centre = new Vector3(cue.Point.x, surface.SurfaceHeight(cue.Point.x, cue.Point.y), cue.Point.y);
+        // Keep only the compass when the target is previewed away or a
+        // foreground trunk blocks the sightline. Depth covers partial occlusion.
+        waypointRenderer.enabled = tree == null || !hidden.ContainsKey(tree) &&
+            !Hidden(tree, centre + Vector3.up * Mathf.Min(1.4f, tree.height));
+        if (placedCue.Shown && placedCue.Point == cue.Point && placedCue.Id == cue.Id) return;
+        placedCue = cue;
+        var shape = new RingMesh();
+        var gold = VertexColour(new Color32(255, 215, 111, 202), QualitySettings.activeColorSpace);
+        RackRings.Append(shape, centre, Mathf.Max(.65f, (tree?.dbh ?? 0) * .005f + .38f),
+            RingKind.HabitatFocus, gold, surface.SurfaceHeight, hills == null ? null : surface.Up);
+        if (tree != null)
+        {
+            // Anchor above the highest fitted renderer. Never clamp a high
+            // crown down into view, where the symbol would lie on the bark.
+            var top = centre + Vector3.up * tree.height;
+            foreach (var part in tree.root.GetComponentsInChildren<MeshRenderer>())
+                top.y = Mathf.Max(top.y, part.bounds.max.y);
+            int start = shape.Points.Count;
+            foreach (var offset in new[] { new Vector2(-9, 15), new Vector2(0, 5), new Vector2(9, 15), new Vector2(0, 11) })
+            {
+                shape.Points.Add(top);
+                shape.Ups.Add(Vector3.up);
+                shape.Edges.Add(top);
+                shape.Along.Add(new Vector4(offset.x, offset.y, 0, 0));
+                shape.Patterns.Add(new Vector4(0, 1, 1, -2));
+                shape.Colours.Add(gold);
+            }
+            shape.Triangles.AddRange(new[] { start, start + 1, start + 3, start + 3, start + 1, start + 2 });
+        }
+        shape.Fill(waypointMesh);
     }
 
     static string Measurements(Stem tree) =>
@@ -1198,7 +1220,9 @@ internal sealed class RackStand
         display.FollowStep(step);
         currentStep = step;
         var lens = display.Lens(step);
+        var destination = Destination(display, here, heading);
         UpdateRings(lens, display.HabitatLens, here, heading, display.Raised);
+        ShowDestination(destination);
         if (logField)
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_RACK_VIEW {0} {1} {2}", currentRack + 1, session.Teaching, guide.Ready);
         if (logField)
@@ -1241,8 +1265,8 @@ internal sealed class RackStand
             new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, Inspection(), strokes, aimed, guide, session.Ranks,
             card, badges, currentRack == session.Rack && (TracksHalf(session) || session.FollowUp) ? suggested : null,
             lens,
-            Cue(firstReport?.Spotlight, display.Raised || release.Listed != null),
+            destination,
             inspectNote,
-            Previewing, tree?.id, Pin(display)));
+            Previewing, tree?.id, session.Projection));
     }
 }

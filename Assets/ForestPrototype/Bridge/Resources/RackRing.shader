@@ -49,6 +49,19 @@ Shader "CCF/Rack Ring"
             Varyings Vert(Attributes input)
             {
                 float4 middle = TransformWorldToHClip(input.position);
+                // Crown chevron. Offset in screen pixels while retaining the
+                // actual crown depth for occlusion by nearer stems and foliage.
+                if (input.pattern.w < -1.5)
+                {
+                    Varyings marker;
+                    marker.position = middle;
+                    marker.position.xy += input.along.xy * float2(_ScreenParams.y / _ScreenParams.x, UNITY_MATRIX_P._m11 < 0 ? -1 : 1)
+                        * (middle.w / 360);
+                    marker.across = float2(0, 1);
+                    marker.pattern = float2(0, 1);
+                    marker.colour = input.colour;
+                    return marker;
+                }
                 float4 edge = TransformWorldToHClip(input.edge);
                 // Project the tangent analytically. A finite probe can cross the eye plane
                 // while walking through the ring and send its width across the screen.
