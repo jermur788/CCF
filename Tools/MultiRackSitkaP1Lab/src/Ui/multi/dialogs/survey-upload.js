@@ -205,6 +205,8 @@ async function onPlotPicked() {
 
 function setOpening(active) {
   opening = active;
+  // A repeated Escape can force a native close even after a cancelled close request.
+  byId('survey-upload-dialog').setAttribute('closedby', active ? 'none' : 'closerequest');
   state.busy = active;
   for (const id of ['survey-upload-cancel', 'survey-upload-file']) byId(id).disabled = active;
   for (const input of document.querySelectorAll('input[name="survey-plot"]')) {
@@ -272,16 +274,13 @@ export function wireSurveyUpload() {
   const upload = byId('inspect-upload');
   upload.addEventListener('click', () => {
     if (state.busy) return;
-    // Wait for each dialog's shared close handler to return focus before setting the next opener.
-    // Reuse the catalogue so Cancel and Escape also preserve the selected built-in plot.
-    inspect.addEventListener('close', () => {
-      openSurveyUpload();
-      if (!dialog.open) return;
-      dialog.addEventListener('close', () => {
-        if (!state.inspection) openDialog(inspect, upload);
-      }, { once: true });
-    }, { once: true });
+    // Switch modals in one click. Waiting for the queued close event lets a second click hit the menu.
     inspect.close();
+    openSurveyUpload();
+    if (!dialog.open) return;
+    dialog.addEventListener('close', () => {
+      if (!state.inspection) openDialog(inspect, upload);
+    }, { once: true });
   });
   byId('survey-upload-menu').addEventListener('click', () => {
     openSurveyUpload();

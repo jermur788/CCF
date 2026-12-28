@@ -347,8 +347,13 @@ function renderSpecies() {
     el('td', { class: 'num' }, String(c.totalTrees)),
     el('td', { class: 'num' }, String(c.livingTrees)),
     el('td', { class: 'small-note' }, labels.speciesCategoryNotes[c.category])));
+  // One row can group trees whose species names came from different sources.
+  const inferred = new Set(treesOf().filter(t => t.speciesName.provenance === 'Inferred').map(t => t.speciesRawName));
+  const recorded = new Set(treesOf().filter(t => t.speciesName.provenance === 'Observed').map(t => t.speciesRawName));
   const speciesRows = breakdown.species.map((row) => el('tr', null,
-    el('th', { scope: 'row' }, el('em', null, row.rawName)),
+    el('th', { scope: 'row' }, el('em', null, row.rawName),
+      inferred.has(row.rawName) ? el('span', { class: 'tag survey-badge estimated' },
+        recorded.has(row.rawName) ? 'Estimated for some trees' : 'Estimated') : null),
     el('td', null, labels.speciesCategories[row.category]),
     el('td', { class: 'num' }, String(row.totalTrees)),
     el('td', { class: 'num' }, String(row.livingTrees))));

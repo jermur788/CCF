@@ -4,7 +4,7 @@
 //
 // Run from the lab after a Release build of the UI:
 //   DOTNET=<dotnet> CHROMIUM=/usr/bin/chromium-browser CCF_ANGLE=gl PLAYWRIGHT_MODULE=<playwright>/index.js \
-//     timeout 180s node tests/local-survey-upload/e2e.mjs [--shots <dir>] [--sizes 1920x1080,1280x720] [--parts import,return]
+//     timeout 180s node tests/local-survey-upload/e2e.mjs [--shots <dir>] [--sizes 1920x1080,1280x720] [--parts import,return,handover]
 //
 // Mutation self-test: SURVEY_MUTATE=<name> breaks one thing in the served page, from this driver only; the run must then fail.
 // Timing self-test: SURVEY_LATE_CLOSE=<ms> makes the import window's close event arrive that much later; the run must still pass.
@@ -21,7 +21,7 @@ const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf('--' + name); return i >= 0 ? args[i + 1] : fallback; };
 const SHOTS = opt('shots', '');
 const SIZES = opt('sizes', '1920x1080,1280x720').split(',').map((s) => s.split('x').map(Number));
-const PARTS = opt('parts', 'import,return').split(',');
+const PARTS = opt('parts', 'import,return,handover').split(',');
 const LOAD = '/api/multi/woodland/inspection/load';
 
 // [served module, exact text, replacement, …more text and replacements]: each undoes one promise this feature makes.
@@ -214,6 +214,68 @@ async function run(browser, steps, width, height, baseUrl) {
   }
 }
 
+// Exercise the gap between a native dialog closing and its queued close event.
+async function handoverSteps({ page, $, closed, give, plots, leave, openImport }) {
+  const catalogue = async () => {
+    await $('start-inspect').evaluate(button => button.click());
+    await $('inspect-choice-1').waitFor();
+  };
+  await catalogue();
+  for (const delay of [0, 100]) {
+    await $('inspect-upload').evaluate((button, delay) => {
+      window.menuHits = [];
+      const record = e => {
+        if (e.isTrusted && e.target.closest('#start-menu')) {
+          window.menuHits.push(e.target.closest('button')?.id || e.target.tagName);
+          e.stopImmediatePropagation(); // report a leaked click without starting a game
+        }
+      };
+      document.addEventListener('click', record, true);
+      button.addEventListener('click', () => {
+        window.pickerAtClick = document.getElementById('survey-upload-dialog').open;
+        // Hold the page's main thread while the second physical click arrives.
+        if (delay) { const until = performance.now() + 300; while (performance.now() < until) {} }
+      }, { once: true });
+      window.stopRecording = () => document.removeEventListener('click', record, true);
+    }, delay);
+    await $('inspect-upload').dblclick({ delay });
+    await $('survey-upload-dialog').waitFor();
+    const result = await page.evaluate(() => { window.stopRecording(); return [window.pickerAtClick, window.menuHits]; });
+    check(result[0] && !result[1].length, 'double click with ' + delay + ' ms delay never exposes the Starting Menu', result);
+    await $('survey-upload-cancel').click();
+    await closed();
+  }
+  for (const from of ['Inspect', 'menu']) {
+    await openImport(from === 'Inspect' ? 'inspect-upload' : 'start-survey-upload');
+    await give('flight.geojson', files.DRONE_GEOJSON);
+    await plots().first().waitFor();
+    let release;
+    const hold = new Promise(resolve => { release = resolve; });
+    const path = '**/inspection/load?step=open*';
+    await page.route(path, async route => {
+      const response = await route.fetch();
+      await hold;
+      await route.fulfill({ response });
+    });
+    try {
+      const sent = page.waitForRequest(path);
+      await $('survey-upload-open').click();
+      await sent;
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      check(await $('survey-upload-dialog').isVisible(), from + ': repeated Escape keeps the pending upload open');
+    } finally { release(); }
+    await $('inspection-view').waitFor();
+    await closed();
+    await page.unroute(path);
+    check(await page.locator('dialog[open]').count() === 0 && await $('inspection-banner-title').evaluate(n => n === document.activeElement),
+      from + ': the loaded survey has focus and no catalogue on top');
+    if (await $('inspect-dialog').isVisible()) await $('inspect-cancel').click();
+    await leave();
+    await $('start-menu').waitFor();
+  }
+}
+
 // Choosing a file, its plots, the map, and the read-only rule.
 async function importSteps({ page, width, height, expected, $, shot, noOverflow, give, problem, answered, plots, serverSays, woodland, saves, open, viewBox, mapCentre,
   lens, openFromDetails, reloadPage, leave, arrivesAt, eventually, closed, openImport }) {
@@ -377,6 +439,8 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   const listRow = page.locator('#inspection-tree-list tr').filter({ has: page.locator('[data-insp-select="L2"]') });
   const marked = await listRow.locator('td').evaluateAll(cells => cells.filter(cell => cell.querySelector('.survey-badge.estimated')).map(cell => cell.cellIndex));
   check(marked.join() === '1,3', 'the list marks L2 species and diameter as estimated, leaving recorded height unmarked', await listRow.innerText());
+  const species = await $('inspection-species').innerText();
+  check(/Picea sitchensis\s*Estimated/i.test(species), 'species mapping flags the inferred species', species);
   const source = await $('inspection-source').innerText();
   check(/drone.geojson/.test(source) && /SHA-256/.test(source) && /small trees under it are usually missed/.test(source),
     'the drone source identifies the file and warns about missed trees below the canopy', source);
@@ -683,7 +747,7 @@ const browser = await chromium.launch({ executablePath: defaultChromiumExecutabl
 try {
   await Promise.all(SIZES.map(([width, height]) => lane.run(width + 'x' + height, async () => {
     for (const part of PARTS) {
-      const steps = { import: importSteps, return: returnSteps }[part];
+      const steps = { import: importSteps, return: returnSteps, handover: handoverSteps }[part];
       try { await withFreshServer(({ baseUrl }) => run(browser, steps, width, height, baseUrl), { label: 'survey-e2e' }); } catch (error) {
         check(false, 'the ' + part + ' part finished', String(error && error.message || error).replace(/\/s\/[0-9a-f]{64}/g, '/s/<cap>').slice(0, 480));
       }
