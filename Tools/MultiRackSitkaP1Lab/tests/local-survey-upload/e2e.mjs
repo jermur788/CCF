@@ -7,6 +7,7 @@
 //     timeout 180s node tests/local-survey-upload/e2e.mjs [--shots <dir>] [--sizes 1920x1080,1280x720] [--parts import,return,handover]
 //
 // Mutation self-test: SURVEY_MUTATE=<name> breaks one thing in the served page, from this driver only; the run must then fail.
+// Paint self-test: SURVEY_PAINT_FAULT=covered with --parts paint runs just the drone display checks under a served CSS fault.
 // Timing self-test: SURVEY_LATE_CLOSE=<ms> makes the import window's close event arrive that much later; the run must still pass.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync } from 'node:fs';
@@ -15,6 +16,7 @@ import { join } from 'node:path';
 import { chromiumLaunchArgs, defaultChromiumExecutable, withFreshServer } from '../shared/chromium-boot.mjs';
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
 import * as files from './fixtures.mjs';
+import { painted } from './painted.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const args = process.argv.slice(2);
@@ -50,6 +52,19 @@ const MUTATIONS = {
     "if (child instanceof Node) node.append(child); else node.insertAdjacentHTML('beforeend', String(child));"],
 };
 const MUTATE = process.env.SURVEY_MUTATE || '';
+// Serve the same fault on independent labels in the list, species mapping and tree details.
+const PAINT_FAULTS = {
+  hidden: 'display: none',
+  invisible: 'visibility: hidden',
+  opacity: 'opacity: 0',
+  transparent: 'color: transparent',
+  contrast: 'color: #3a3018 !important; background: #3a3018',
+  displaced: 'text-indent: -5000px',
+  offscreen: 'transform: translateX(5000px)',
+  covered: 'position: relative',
+};
+const PAINT_FAULT = process.env.SURVEY_PAINT_FAULT;
+if (PAINT_FAULT && !Object.hasOwn(PAINT_FAULTS, PAINT_FAULT)) throw new Error('unknown paint fault ' + PAINT_FAULT);
 const LATE_CLOSE_MS = Number(process.env.SURVEY_LATE_CLOSE || 0);
 if (MUTATE && !MUTATIONS[MUTATE]) throw new Error('unknown SURVEY_MUTATE ' + MUTATE);
 
@@ -76,6 +91,16 @@ async function run(browser, steps, width, height, baseUrl) {
     page.on('pageerror', (error) => pageErrors.push(String(error)));
     page.on('response', (r) => { if (r.status() >= 400) httpErrors.push(r.status() + ' ' + new URL(r.url()).pathname.split('/').slice(3).join('/')); });
     page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+    if (PAINT_FAULT) {
+      const labels = ':is(#inspection-tree-list .survey-badge, #inspection-species .survey-badge, #inspection-tree [data-insp-field="ageYears"] .not-recorded)';
+      let css = labels + ' { ' + PAINT_FAULTS[PAINT_FAULT] + ' !important; }';
+      if (PAINT_FAULT === 'covered') css += labels + '::after { content: ""; position: absolute; inset: 0; background: #142a21; z-index: 20; pointer-events: none; }';
+      await page.route('**/multi.css', async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, body: await response.text() + '\n' + css });
+        console.log('Served paint fault: ' + PAINT_FAULT);
+      });
+    }
     if (MUTATE) {
       const [module, ...edits] = MUTATIONS[MUTATE];
       await page.route('**/multi/' + module, async (route) => {
@@ -123,6 +148,15 @@ async function run(browser, steps, width, height, baseUrl) {
     }, LATE_CLOSE_MS);
 
     const $ = (id) => page.locator('#' + id);
+    const shown = async (target, words) => {
+      const ok = await painted(page, target, words);
+      if (!ok) console.log('Not painted: ' + target + ' ' + (words || ''));
+      return ok;
+    };
+    const field = (name, column, words) => shown(`#inspection-tree [data-insp-field="${name}"] td:${column}-of-type`, words);
+    const missing = async name => await field(name, 'first', 'Not recorded') && await field(name, 'last', 'Not recorded in the file');
+    const sourceShown = words => shown('#inspection-source', words);
+    const display = { page, $, shown, field, missing, sourceShown };
     // Reads until the value is the wanted one, for at most five seconds, and returns the last value read for the check to judge.
     const eventually = async (read, wanted) => {
       const until = Date.now() + 5000;
@@ -199,7 +233,7 @@ async function run(browser, steps, width, height, baseUrl) {
     const policy = response.headers()['content-security-policy'] || '';
     check(/script-src 'self'(?:;|$)/.test(policy) && /style-src 'self'(?:;|$)/.test(policy), 'only local scripts and styles are allowed', policy);
     await enter();
-    await steps({ page, width, height, expected, $, shot, noOverflow, give, problem, answered, plots, serverSays, woodland, saves, open, viewBox, mapCentre,
+    await steps({ display, page, width, height, expected, $, shot, noOverflow, give, problem, answered, plots, serverSays, woodland, saves, open, viewBox, mapCentre,
       lens, importFile, openFromDetails, enter, reloadPage, reloadDuringSurvey, leave, arrivesAt, eventually, closed, openImport, mapSettled });
 
     check(outside.length === 0, 'all page requests stay on the local server', outside);
@@ -238,7 +272,13 @@ async function handoverSteps({ page, $, closed, give, plots, leave, openImport }
       }, { once: true });
       window.stopRecording = () => document.removeEventListener('click', record, true);
     }, delay);
-    await $('inspect-upload').dblclick({ delay });
+    const box = await $('inspect-upload').boundingBox();
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    if (delay === 0) await page.mouse.dblclick(x, y);
+    else {
+      // Schedule the second click from the driver, without waiting for the browser to finish the first.
+      await Promise.all([page.mouse.click(x, y), page.waitForTimeout(delay).then(() => page.mouse.click(x, y))]);
+    }
     await $('survey-upload-dialog').waitFor();
     const result = await page.evaluate(() => { window.stopRecording(); return [window.pickerAtClick, window.menuHits]; });
     check(result[0] && !result[1].length, 'double click with ' + delay + ' ms delay never exposes the Starting Menu', result);
@@ -263,22 +303,55 @@ async function handoverSteps({ page, $, closed, give, plots, leave, openImport }
       await sent;
       await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');
-      check(await $('survey-upload-dialog').isVisible(), from + ': repeated Escape keeps the pending upload open');
+      check(await painted(page, '#survey-upload-status', 'Opening the survey'), from + ': repeated Escape keeps the pending upload open');
     } finally { release(); }
     await $('inspection-view').waitFor();
     await closed();
     await page.unroute(path);
-    check(await page.locator('dialog[open]').count() === 0 && await $('inspection-banner-title').evaluate(n => n === document.activeElement),
-      from + ': the loaded survey has focus and no catalogue on top');
+    await $('opening-veil').waitFor({ state: 'hidden' });
+    check(await page.locator('dialog[open]').count() === 0 && await $('inspection-banner-title').evaluate(n => n === document.activeElement)
+      && await painted(page, '#inspection-banner-title', 'read-only'), from + ': the loaded survey has focus and no catalogue on top');
     if (await $('inspect-dialog').isVisible()) await $('inspect-cancel').click();
     await leave();
     await $('start-menu').waitFor();
   }
 }
 
+// A short path for deliberate stylesheet faults. It shares the import journey's actual checks.
+async function paintSteps({ display, openImport, importFile }) {
+  await openImport('start-survey-upload');
+  await importFile('drone.geojson', files.DRONE_GEOJSON);
+  await display.$('opening-veil').waitFor({ state: 'hidden' });
+  await checkDroneDisplay(display);
+}
+
+async function checkDroneDisplay({ page, $, field, missing, sourceShown, shown }) {
+  check(await missing('dbhCm') && await missing('ageYears'), 'L1 shows no invented stem diameter or age', await $('inspection-tree').innerText());
+  check(await field('heightM', 'first', '21 m') && await field('heightM', 'last', 'Recorded in the file')
+    && await field('crownRadiusM', 'first', 'Estimated') && await field('crownRadiusM', 'last', 'Estimated, not measured'),
+    'L1 distinguishes recorded height from radius estimated from crown area', await $('inspection-tree').innerText());
+  const listRow = page.locator('#inspection-tree-list tr').filter({ has: page.locator('[data-insp-select="L2"]') });
+  const speciesBadge = await shown(listRow.locator('td:nth-child(2) .estimated'), 'Estimated');
+  const diameterBadge = await shown(listRow.locator('td:nth-child(4) .estimated'), 'Estimated');
+  check(speciesBadge && diameterBadge && await listRow.locator('.estimated').count() === 2
+    && await shown(listRow.locator('td:nth-child(2)'), 'Picea sitchensis') && await shown(listRow.locator('td:nth-child(4)'), '25 cm')
+    && await shown(listRow.locator('td:nth-child(5)'), '17.5 m'),
+    'the list marks L2 species and diameter as estimated, leaving recorded height unmarked', await listRow.innerText());
+  const species = page.locator('#inspection-species th').filter({ hasText: 'Picea sitchensis' });
+  check(await shown(species.locator('em'), 'Picea sitchensis') && await shown(species.locator('.estimated'), 'Estimated'),
+    'species mapping flags the inferred species');
+  check(await sourceShown('drone.geojson') && await sourceShown('SHA-256') && await sourceShown('small trees under it are usually missed'),
+    'the drone source identifies the file and warns about missed trees below the canopy');
+  check(await shown('#insp-lock-advance', 'Advance one year') && await $('insp-lock-advance').isDisabled()
+    && await shown('#inspection-map-heading', 'Year-0') && await shown('#inspection-banner-title', 'read-only')
+    && await shown('#inspection-blockers li:first-child strong', 'diameter'),
+    'read-only Year 0 shows disabled Advance and the diameter blocker', await $('inspection-banner').innerText());
+}
+
 // Choosing a file, its plots, the map, and the read-only rule.
-async function importSteps({ page, width, height, expected, $, shot, noOverflow, give, problem, answered, plots, serverSays, woodland, saves, open, viewBox, mapCentre,
+async function importSteps({ display, page, width, height, expected, $, shot, noOverflow, give, problem, answered, plots, serverSays, woodland, saves, open, viewBox, mapCentre,
   lens, openFromDetails, reloadPage, leave, arrivesAt, eventually, closed, openImport }) {
+  const { shown, sourceShown, missing } = display;
   const woodlandBefore = await woodland();
   const savesBefore = await saves();
 
@@ -295,7 +368,8 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   await $('inspect-choice-1').check();
   const upload = page.getByRole('button', { name: 'Upload Local Survey or Drone/LiDAR File', exact: true });
   const catalogue = await $('inspect-choices').innerText();
-  check(/Donadea/.test(catalogue) && /Mersch/.test(catalogue) && await upload.isVisible(), 'upload sits beside both built-in plots', catalogue);
+  check(/Donadea/.test(catalogue) && /Mersch/.test(catalogue) && await shown('#inspect-choices label:nth-child(1) strong', 'Donadea')
+    && await shown('#inspect-choices label:nth-child(2) strong', 'Mersch') && await shown(upload), 'upload sits beside both built-in plots', catalogue);
   await noOverflow('Inspect a real woodland');
   if (SHOTS) await $('inspect-dialog').screenshot({ path: join(SHOTS, `14-inspect-${width}x${height}.png`) });
   const oneWindow = async (id, focus) => page.evaluate(([id, focus]) => {
@@ -306,12 +380,12 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
     if (action === 'mouse') await upload.click();
     else await page.keyboard.press('Enter');
     const opened = await eventually(() => oneWindow('survey-upload-dialog', 'survey-upload-file'), Boolean);
-    check(opened, action + ' opens only the import window with focus on the file');
+    check(opened && await shown('label[for="survey-upload-file"]', 'Survey file'), action + ' opens only the import window with focus on the file');
     if (!opened) return;
     if (action === 'mouse') await $('survey-upload-cancel').click();
     else await page.keyboard.press('Escape');
     await closed();
-    check(await oneWindow('inspect-dialog', 'inspect-upload') && await $('inspect-choice-1').isChecked(),
+    check(await oneWindow('inspect-dialog', 'inspect-upload') && await $('inspect-choice-1').isChecked() && await shown(upload),
       action + ' returns to the upload button with Mersch still selected');
   }
   await page.keyboard.press('Escape');
@@ -324,13 +398,15 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   await give('catalogue.csv', files.TREE_LIST_CSV);
   await plots().first().waitFor();
   await open();
+  // On a cold start the woodland loading screen can still cover the first survey.
+  await $('opening-veil').waitFor({ state: 'hidden' });
   check(await page.locator('dialog[open]').count() === 0 && await $('inspection-banner-title').evaluate(n => n === document.activeElement)
-    && await $('inspection-map').isVisible(), 'opening from Inspect goes straight to the survey with focus on the banner');
+    && await shown('#inspection-banner-title', 'read-only') && await shown('[data-insp-tree="S1"] .insp-marker'), 'opening from Inspect goes straight to the survey with focus on the banner');
   await leave();
   await arrivesAt('menu', 'leaving the survey opened from Inspect returns to the menu');
   await openImport('start-survey-upload');
-  check(/up to 16 MB/.test(await $('survey-upload-dialog').innerText()), 'the window states the size limit up front');
-  for (const ending of ['.csv', '.tsv', '.geojson', '.json', '.zip']) check((await $('survey-upload-types').innerText()).includes(ending), 'the window names ' + ending + ' files up front');
+  check(await shown('label[for="survey-upload-file"]', 'up to 16 MB'), 'the window states the size limit up front');
+  for (const ending of ['.csv', '.tsv', '.geojson', '.json', '.zip']) check(await shown('#survey-upload-types', ending), 'the window names ' + ending + ' files up front');
   check(await $('survey-upload-open').isDisabled(), 'nothing can be opened before a file is chosen');
   await noOverflow('import window');
   await shot('1-import-window');
@@ -355,7 +431,8 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
     check((await reply).status() === 409, 'EXPECTED refusal: the server answers 409 for ' + name);
     expected.http++;
     const text = await problem();
-    check(words.test(text) && await $('survey-upload-open').isDisabled(), name + ' is explained in plain words and cannot open', text);
+    check(words.test(text) && await shown('#survey-upload-problem strong') && await shown('#survey-upload-problem p:first-of-type')
+      && await $('survey-upload-open').isDisabled() && await shown('#survey-upload-open'), name + ' is explained in plain words and cannot open', text);
     if (SHOTS && name === 'large.zip') await $('survey-upload-dialog').screenshot({ path: join(SHOTS, `16-limit-${width}x${height}.png`) });
     check(!/[a-z][A-Z][a-z]+[A-Z]|Exception|409/.test(text), name + ' shows no code', text);
   }
@@ -399,8 +476,8 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   check((await $('inspection-banner-plot').innerText()).includes('IPlus_Birchfield — second.zip'), 'the banner names the plot and its file');
   check(await page.locator('#inspection-map .insp-tree').count() === 2, 'the chosen plot’s two trees are drawn');
   const credit = await $('inspection-source').innerText();
-  check(/second.zip/.test(credit) && /Publisher/.test(credit) && /INRAE/.test(credit) && /Licence/.test(credit)
-    && /Citation/.test(credit) && /does not read them from your file/.test(credit), 'archive credit explains its source and limits', credit);
+  check(await sourceShown('second.zip') && await sourceShown('Publisher') && await sourceShown('INRAE') && await sourceShown('Licence')
+    && await sourceShown('Citation') && await sourceShown('does not read them from your file'), 'archive credit explains its source and limits', credit);
   check(!(await $('start-menu').isVisible()), 'the Starting Menu steps aside');
   await openImport('survey-upload-switch');
   check((await $('survey-upload-plots').innerText()).includes('IPlus_Birchfield (on screen now)'), 'the open plot is marked in the list');
@@ -430,23 +507,8 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   await shot('4-drone-file');
   await open();
   check(await page.locator('.insp-boundary').count() === 1, 'the plot boundary from the file is drawn');
-  check(await page.locator('#inspection-banner-plot .survey-badge.estimated').count() === 1, 'the banner keeps the estimate mark');
-  const field = name => page.locator(`#inspection-tree [data-insp-field="${name}"]`).innerText();
-  check(/Not recorded\s+Not recorded in the file/i.test(await field('dbhCm')) && /Not recorded in the file/i.test(await field('ageYears')),
-    'L1 shows no invented stem diameter or age', await $('inspection-tree').innerText());
-  check(/21 m\s+Recorded in the file/i.test(await field('heightM')) && /Estimated, not measured/i.test(await field('crownRadiusM')),
-    'L1 distinguishes recorded height from radius estimated from crown area', await $('inspection-tree').innerText());
-  const listRow = page.locator('#inspection-tree-list tr').filter({ has: page.locator('[data-insp-select="L2"]') });
-  const marked = await listRow.locator('td').evaluateAll(cells => cells.filter(cell => cell.querySelector('.survey-badge.estimated')).map(cell => cell.cellIndex));
-  check(marked.join() === '1,3', 'the list marks L2 species and diameter as estimated, leaving recorded height unmarked', await listRow.innerText());
-  const species = await $('inspection-species').innerText();
-  check(/Picea sitchensis\s*Estimated/i.test(species), 'species mapping flags the inferred species', species);
-  const source = await $('inspection-source').innerText();
-  check(/drone.geojson/.test(source) && /SHA-256/.test(source) && /small trees under it are usually missed/.test(source),
-    'the drone source identifies the file and warns about missed trees below the canopy', source);
-  check(await $('insp-lock-advance').isVisible() && await $('insp-lock-advance').isDisabled()
-    && /Year-0/.test(await $('inspection-map-heading').innerText()) && /read-only/.test(await $('inspection-banner-title').innerText())
-    && /diameter/i.test(await $('inspection-blockers').innerText()), 'read-only Year 0 shows disabled Advance and the diameter blocker', await $('inspection-banner').innerText());
+  check(await shown('#inspection-banner-plot .survey-badge.estimated', 'Some values are estimated'), 'the banner keeps the estimate mark');
+  await checkDroneDisplay(display);
   if (SHOTS) {
     // Show all three kinds of measurement below the sticky table heading, keeping the map in view.
     await page.locator('#inspection-tree [data-insp-field="dbhCm"]').evaluate(row => {
@@ -525,7 +587,7 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   await plots().first().waitFor();
   await open();
   await page.locator('[data-insp-tree="S3"]').click();
-  check(/Not recorded in the file/i.test(await field('heightM')) && /Not recorded in the file/i.test(await field('crownRadiusM')),
+  check(await missing('heightM') && await missing('crownRadiusM'),
     'a CSV tree with no height or crown radius keeps both missing');
   await reloadPage();
   await $('inspection-view').waitFor();
@@ -747,7 +809,7 @@ const browser = await chromium.launch({ executablePath: defaultChromiumExecutabl
 try {
   await Promise.all(SIZES.map(([width, height]) => lane.run(width + 'x' + height, async () => {
     for (const part of PARTS) {
-      const steps = { import: importSteps, return: returnSteps, handover: handoverSteps }[part];
+      const steps = { import: importSteps, return: returnSteps, handover: handoverSteps, paint: paintSteps }[part];
       try { await withFreshServer(({ baseUrl }) => run(browser, steps, width, height, baseUrl), { label: 'survey-e2e' }); } catch (error) {
         check(false, 'the ' + part + ' part finished', String(error && error.message || error).replace(/\/s\/[0-9a-f]{64}/g, '/s/<cap>').slice(0, 480));
       }
