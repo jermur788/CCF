@@ -6,22 +6,22 @@
 // Proves: the Scenario 1 briefing shows only after Start Scenario 1 (never before, never on a reload, and again after
 // Restart); the loading and 3D transition screens carry the Morozov quote on a first launch (localStorage flag); the walk
 // registration carries preferences.autoSwitchToFellAfterCropMark (on and off) while the desktop message keeps its shape;
-// the return toast fades by itself without blocking clicks; "Check my marks" pins the returned marks, zooms the map to
-// them and says what it checked before the step can move on; the Overhead beat card renders.
+// the return toast fades without blocking the next task. Three returned marks go straight to solo practice,
+// survive a reload, and lead to the ring guide and Overhead control after two more choices.
 //
 // Run from Tools/MultiRackSitkaP1Lab after a Release build of src/Ui:
 //   NODE_OPTIONS=--no-warnings node tests/playtest-r3-20261223/drive.mjs [out-dir] [--no-shots] [--only=1920|1280]
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { lab, makeScratch, pause, until, withPage, withServer } from '../tutorial-flow-fix/harness.mjs';
+import { makeScratch, pause, until, withPage, withServer } from '../tutorial-flow-fix/harness.mjs';
 
 const args = process.argv.slice(2);
 const shotsOn = !args.includes('--no-shots');
 const only = args.find(a => a.startsWith('--only='))?.slice(7);
 const scratch = await makeScratch();
 const out = args.find(a => !a.startsWith('--')) || join(scratch, 'out');
-const shotsDir = join(lab, '../../Docs/Handoffs/MultiRack-Simulation-20261223/playtest-r3-2d-ui-quotes/screenshots');
+const shotsDir = join(out, 'screenshots');
 await mkdir(out, { recursive: true });
 if (shotsOn) await mkdir(shotsDir, { recursive: true });
 
@@ -198,50 +198,18 @@ async function runViewport(width, height) {
       const live = await p.js("({ text: document.getElementById('walk-toast-live').textContent, polite: document.getElementById('walk-toast-live').getAttribute('aria-live'), role: document.getElementById('walk-toast-live').getAttribute('role') })");
       ok(live.text === toast.text && live.polite === 'polite' && live.role === 'status', width + ' toast is announced to screen readers (its own polite live region)', live);
 
-      // ---- 6. Check my marks, while the toast is still up --------------------------------------------------------------
-      // Playtest Round 2 Phase 2: the one-time Woodland Map welcome comes before Step 1.
-      await p.wait("document.getElementById('tutorial-map-welcome')?.checkVisibility() && document.getElementById('opening-veil').hidden", 'Woodland Map welcome', 30000);
-      await p.click('#tutorial-map-welcome-start');
-      // The two navigation cards (Sub-Job 2B) and the stand figures (S1 reshuffle, 2026-12-25) come before Check my marks.
-      for (const id of ['look-around', 'overhead-view', 'stand-metrics']) {
-        await p.wait("document.querySelector('#learn-step [data-tutorial-step-id]')?.dataset.tutorialStepId === '" + id + "' && document.getElementById('opening-veil').hidden", id + ' card', 30000);
-        await p.click('#learn-step #tutorial-continue');
-      }
-      await p.wait("document.querySelector('#learn-step [data-tutorial-step-id=\"check-marks\"]') && document.getElementById('opening-veil').hidden", 'check-marks card', 30000);
-      const checkBtn = await p.js("(() => { const b = document.querySelector('#learn-step [data-tutorial-check-marks]'); return b ? { text: b.textContent.trim(), pins: document.querySelectorAll('.mark-check-pin').length, nav: ['zoom-in', 'zoom-out', 'pan-north', 'pan-south', 'pan-west', 'pan-east'].map(id => document.getElementById(id).disabled) } : null; })()");
-      ok(checkBtn && checkBtn.text === 'Check my marks' && checkBtn.pins === 0, width + ' check-marks offers Check my marks, nothing pinned yet', checkBtn);
-      await p.click('#learn-step [data-tutorial-check-marks]');
-      await p.wait("document.querySelectorAll('.mark-check-pin').length === 3", 'three pins', 10000);
-      await pause(700);
-      const checked = await p.js(`(() => { const host = document.getElementById('view25d-host').getBoundingClientRect();
-        const pins = [...document.querySelectorAll('.mark-check-pin')].map(n => ({ mark: n.dataset.mark, text: n.textContent.trim(), r: n.getBoundingClientRect().toJSON() }));
-        const toastNode = document.getElementById('walk-toast');
-        return { host: host.toJSON(), pins, toastRect: toastNode.hidden ? null : toastNode.getBoundingClientRect().toJSON(), text: document.querySelector('[data-tutorial-mark-check]')?.textContent || '',
-          next: document.querySelector('#learn-step #tutorial-continue')?.textContent.trim(), stillCheck: Boolean(document.querySelector('[data-tutorial-check-marks]')),
-          nav: ['zoom-in', 'zoom-out', 'pan-north', 'pan-south', 'pan-west', 'pan-east'].map(id => document.getElementById(id).disabled), step: document.querySelector('#learn-step [data-tutorial-step-id]')?.dataset.tutorialStepId }; })()`);
-      const inside = checked.pins.every(pin => pin.r.left >= checked.host.left && pin.r.right <= checked.host.right && pin.r.top >= checked.host.top && pin.r.bottom <= checked.host.bottom);
-      const cx = checked.pins.reduce((s, pin) => s + pin.r.x + pin.r.width / 2, 0) / checked.pins.length;
-      const cy = checked.pins.reduce((s, pin) => s + pin.r.y + pin.r.height / 2, 0) / checked.pins.length;
-      const centred = Math.abs(cx - (checked.host.left + checked.host.width / 2)) < checked.host.width * 0.3 &&
-        Math.abs(cy - (checked.host.top + checked.host.height / 2)) < checked.host.height * 0.25;
-      const underToast = checked.pins.filter(pin => overlaps(pin.r, checked.toastRect)).map(pin => pin.text);
-      ok(inside && centred && !underToast.length, width + ' the returned marks are pinned, the map is centred on them and the toast hides none', { pins: checked.pins, host: checked.host, cx, cy, underToast });
-      // Zoom oracle: pixels per metre between two pinned trees, at the check's camera and after R resets to the whole stand.
-      const spread = () => p.js(`(() => { const pins = [...document.querySelectorAll('.mark-check-pin')].map(n => n.getBoundingClientRect());
-        let best = 0; for (const a of pins) for (const b of pins) best = Math.max(best, Math.hypot(a.x - b.x, a.y - b.y)); return best; })()`);
-      const zoomedSpread = await spread();
-      const toastUpAtCheck = await visible('#walk-toast');
-      if (shotsOn) await shot('05-toast-check-marks');
-      await p.js("document.activeElement?.blur()");
-      await p.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'r', code: 'KeyR', text: 'r' });
-      await p.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'r', code: 'KeyR' });
-      await pause(900);
-      const fitSpread = await spread();
-      ok(zoomedSpread > fitSpread * 1.3, width + ' the map zoomed in on the marks (pins spread wider than in the whole-stand view)', { zoomedSpread, fitSpread });
-      ok(/R1-99.*Crop Tree/.test(checked.text) && /R1-93.*rival to fell/.test(checked.text) && /R1-122.*Habitat Tree/.test(checked.text) && /3D walk/.test(checked.text),
-        width + ' the card says which trees and marks were checked', checked.text);
-      ok(checked.step === 'check-marks' && !checked.stillCheck && checked.next === 'Continue', width + ' only after the check does the step offer Continue', checked);
-      ok(toastUpAtCheck, width + ' Check my marks worked while the toast was showing (it blocks nothing)', Date.now() - toastAt);
+      // Three returned marks satisfy the guided choices. The two practice choices still belong to the player.
+      const returned = async () => p.js(`import('./multi/store.js').then(({ state }) => {
+        const rack = state.view.areas[0];
+        return rack.cropTreeIds.includes('MA-A-0099') && rack.habitatTreeIds.includes('MA-A-0122') &&
+          state.view.pending.some(o => o.treeId === 'MA-A-0093') && !state.view.approved;
+      })`);
+      ok(await stepId() === 'solo-one' && await returned(), width + ' three draft marks lead directly to the first practice choice');
+      ok(!await visible('#tutorial-map-welcome') && !await visible('[data-tutorial-check-marks]'), width + ' no extra welcome or mark check');
+      await p.click('#view25d-overhead');
+      ok(await p.js("document.getElementById('view25d-overhead').getAttribute('aria-pressed') === 'true'") &&
+        await visible('#walk-toast'), width + ' Overhead works through the toast', Date.now() - toastAt);
+      await shot('05-toast-practice');
       await until(async () => !(await visible('#walk-toast')), 'toast fades', 6000);
       const toastLog = await p.js('window.__toast');
       const shownAt = toastLog.find(e => e.s === 'shown')?.t;
@@ -249,7 +217,7 @@ async function runViewport(width, height) {
       console.log('toast log', JSON.stringify(toastLog.map(e => [e.t, e.s])));
       ok(shownAt && goneAt && goneAt - shownAt >= 3000 && goneAt - shownAt <= 4600, width + ' the toast fades by itself after about 3–4 s', { shownAt, goneAt, ms: goneAt - shownAt });
 
-      // ---- 7. Reload between return and check: the check still knows the walk ------------------------------------------
+      // Reload before practising. The card and actual draft must both survive.
       await p.cdp.send('Page.reload', {});
       await p.wait("document.querySelector('#intro-screen')?.open", 'intro after reload', 30000);
       await pause(700);
@@ -260,8 +228,6 @@ async function runViewport(width, height) {
         await pause(250);
       }
       await p.wait("!document.getElementById('start-menu').hidden", 'Starting Menu after reload');
-      // Stage 1 has no finished step yet, so the menu offers Start again (no save to continue); the open woodland is one
-      // click away with Back to the woodland. Either way, no briefing appears.
       const continueTitle = await p.js("document.getElementById('start-guided-title').textContent");
       ok(await visible('#start-resume'), width + ' after a reload the menu offers Back to the woodland', continueTitle);
       await p.click('#start-resume');
@@ -270,18 +236,7 @@ async function runViewport(width, height) {
       const reloadFrames = await frames();
       ok(!reloadFrames.some(f => f[1]), width + ' returning with stored progress never shows the briefing', { continueTitle, frames: reloadFrames.filter(f => f[1]) });
       const afterReload = await stepId();
-      if (afterReload === 'check-marks') {
-        await p.click('#learn-step [data-tutorial-check-marks]');
-        await p.wait("document.querySelector('[data-tutorial-mark-check]')", 'check after reload', 30000).catch(async (error) => {
-          console.log('after-reload state', JSON.stringify(await p.js("({ card: document.querySelector('#learn-step')?.innerText.slice(0, 400), pins: document.querySelectorAll('.mark-check-pin').length, ret: sessionStorage.getItem('ccf.multi.walk-return.v1') })")));
-          throw error;
-        });
-        const reloadCheck = await p.js("document.querySelector('[data-tutorial-mark-check]').textContent");
-        ok(/came back from your 3D walk/.test(reloadCheck) && /R1-99/.test(reloadCheck), width + ' after a reload, Check my marks still covers the 3D walk', reloadCheck);
-      } else ok(false, width + ' reload keeps the check-marks step', afterReload);
-      await p.click('#learn-step #tutorial-continue');
-      await p.wait("document.querySelector('#learn-step [data-tutorial-step-id]')?.dataset.tutorialStepId !== 'check-marks'", 'next step', 20000);
-      ok(true, width + ' Continue after the check moves the lesson on (now ' + await stepId() + ')');
+      ok(afterReload === 'solo-one' && await returned(), width + ' reload keeps the practice card and the three marks', afterReload);
 
       // ---- 8. Setting OFF reaches the next walk's registration --------------------------------------------------------
       await p.click('#menu-open');
@@ -310,35 +265,26 @@ async function runViewport(width, height) {
       ok(cancelled.banner && !cancelled.toast, width + ' a cancelled walk keeps a persistent notice, not a toast', cancelled);
       await p.js("document.getElementById('walk-dismiss')?.click()");
 
-      // ---- 9. Overhead beat: seed stored progress at the step after the second walk, from an older version ----------------
-      await p.js(`(() => { const key = 'ccf.multi.tutorial.v1'; const progress = JSON.parse(localStorage.getItem(key));
-        const entry = progress.lessons['01-reading-releasing'];
-        const before = ['stand-metrics', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark'];
-        entry.completedStepIds = [...new Set([...entry.completedStepIds, ...before])].filter(id => id !== 'overhead-scan');
-        entry.activeStepId = 'overhead-scan';
-        localStorage.setItem(key, JSON.stringify(progress)); })()`);
-      await p.cdp.send('Page.reload', {});
-      await p.wait("document.querySelector('#intro-screen')?.open", 'intro after second reload', 30000);
-      for (let i = 0; i < 4 && await p.js("document.querySelector('#intro-screen').open"); i++) {
-        await p.click('#intro-screen [data-intro-page]:not([hidden]) :is([data-intro-next],[data-intro-begin])');
-        await pause(250);
+      // Complete both practice choices with the real Tree controls, then inspect the rings from above.
+      for (const [label, next] of [['R1-15', 'solo-two'], ['R1-4', 'marks-above']]) {
+        await p.click('#quick-id');
+        await p.js("document.getElementById('quick-id').select()");
+        await p.cdp.send('Input.insertText', { text: label });
+        await p.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+        await p.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+        await p.wait(`import('./multi/store.js').then(s => s.selectedId() && s.treeLabel(s.selectedId()) === '${label}')`, label, 15000);
+        await p.click('#crop-button');
+        await p.wait(`document.querySelector('[data-tutorial-step-id="${next}"]')`, next, 15000);
+        ok(await stepId() === next, width + ' choosing ' + label + ' reaches ' + next);
       }
-      await p.wait("!document.getElementById('start-menu').hidden", 'menu before overhead');
-      await p.click('#start-guided');
-      await p.wait("document.querySelector('#learn-step [data-tutorial-step-id=\"overhead-scan\"]')", 'Overhead beat card', 30000);
-      await pause(800);
-      const beat = await p.js(`({ text: document.querySelector('#learn-step').innerText, button: document.getElementById('view25d-overhead')?.textContent.trim(),
-        cue: document.getElementById('view25d-overhead')?.matches('.next-action, [data-next-action], .tutorial-spotlight') || document.querySelector('[data-next-action-target="view25d-overhead"]') !== null,
-        cont: document.querySelector('#learn-step #tutorial-continue')?.textContent.trim() })`);
-      ok(/Scan Rack 1 from overhead/.test(beat.text) && /Overhead/.test(beat.text) && /gaps/.test(beat.text) && beat.button === 'Overhead (T)' && beat.cont === 'Continue',
-        width + ' the Overhead beat card renders with the real button label', { ...beat, text: beat.text.slice(0, 300) });
+      const beat = await p.js("document.getElementById('learn-step').innerText");
+      ok(/gold rings.*green rings.*amber rings/s.test(beat), width + ' the guide explains retained and pending marks', beat);
       await p.click('#view25d-overhead');
-      await pause(700);
-      ok((await p.js("document.getElementById('view25d-overhead').getAttribute('aria-pressed')")) === 'true', width + ' Overhead (T) switches the view');
+      ok(await p.js("document.getElementById('view25d-overhead').getAttribute('aria-pressed') === 'true'"), width + ' Overhead switches the view');
       await shot('06-overhead-beat');
       await p.click('#learn-step #tutorial-continue');
-      await p.wait("document.querySelector('#learn-step [data-tutorial-step-id]')?.dataset.tutorialStepId === 'draft-review'", 'draft-review after the beat', 15000);
-      ok(true, width + ' Continue on the Overhead beat leads to the draft review, before Extend Treatment');
+      await p.wait("document.querySelector('[data-tutorial-step-id=rack1-framework]')", 'first half', 15000);
+      ok(await stepId() === 'rack1-framework', width + ' Continue on the ring guide opens the first half');
 
       // ---- 10. Restart Scenario 1 shows the briefing again --------------------------------------------------------------
       await p.js('window.__frames = []');
@@ -351,7 +297,7 @@ async function runViewport(width, height) {
         const regsBefore = await p.js('window.__regs.length');
         await p.click('[data-briefing-back]');
         await pause(500);
-        ok((await p.js('window.__regs.length')) === regsBefore && (await stepId()) === 'draft-review', width + ' Restart -> briefing; Back restarts nothing');
+        ok((await p.js('window.__regs.length')) === regsBefore && (await stepId()) === 'rack1-framework', width + ' Restart -> briefing; Back restarts nothing');
       } else ok(false, width + ' Restart Scenario 1 is offered on the in-game menu');
 
       const problems = p.problems().filter(line => !/favicon/.test(line));
