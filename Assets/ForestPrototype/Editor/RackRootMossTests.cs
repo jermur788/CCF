@@ -138,6 +138,39 @@ public sealed class RackRootMossTests
     }
 
     [Test]
+    public void CushionsInheritShadeAndReportedLightFromTheirFloorTriangle()
+    {
+        Ground(true);
+        var data = JObject.Parse(File.ReadAllText("Assets/ForestPrototype/Editor/Fixtures/RackFloorFixture.json"));
+        floor.Report = RackRegeneration.Read(data["regeneration"]);
+        Plant(Selected);
+        moss.Dirty = true;
+        floor.SendMessage("LateUpdate");
+        var surface = floor.GetComponent<MeshFilter>().sharedMesh;
+        try
+        {
+            var colours = surface.colors;
+            var nap = moss.Mesh.colors;
+            var points = moss.Mesh.vertices;
+            Assert.That(nap.Length, Is.EqualTo(points.Length).And.Positive);
+            Assert.That(nap.Any(c => c.g > .5f && c.a > .9f), "missing contact shade or light report");
+            for (int i = 0; i < points.Length; i++)
+            {
+                // A 10 m square with three steps per metre, split southwest to northeast.
+                float x = 3 * points[i].x, z = 3 * points[i].z;
+                int sw = (int)z * 31 + (int)x;
+                x -= (int)x;
+                z -= (int)z;
+                Color floorColour = colours[sw] * (1 - Mathf.Max(x, z)) + colours[sw + 32] * Mathf.Min(x, z)
+                    + colours[sw + (x > z ? 1 : 31)] * Mathf.Abs(x - z);
+                for (int channel = 1; channel <= 3; channel++)
+                    Assert.That(nap[i][channel], Is.EqualTo(floorColour[channel]).Within(.004f), $"vertex {i}, channel {channel}");
+            }
+        }
+        finally { Object.DestroyImmediate(surface); }
+    }
+
+    [Test]
     public void ReplayingASeedRebuildsTheSameShapeAndSizeFollowsGirth()
     {
         Ground();
