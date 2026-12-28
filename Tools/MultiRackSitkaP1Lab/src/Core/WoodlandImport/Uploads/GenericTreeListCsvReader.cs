@@ -71,11 +71,7 @@ public sealed class GenericTreeListCsvReader : IWoodlandImportReader
             return UploadStandAssembler.Refused(issues);
         }
 
-        Dictionary<string, int>? map = UploadFieldParsing.BuildHeaderMap(table.Header, issues);
-        if (map is null)
-        {
-            return UploadStandAssembler.Refused(issues);
-        }
+        Dictionary<string, int> map = table.HeaderMap;
 
         string? zColumn = ResolveHeaders(map, issues);
         if (zColumn is null || issues.Any(i => i.Severity == IssueSeverity.Refusal))

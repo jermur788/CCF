@@ -367,6 +367,29 @@ test('leaving the Work Plan or opening another woodland hides the comparison aga
   assert.equal(state.planCompare, null);
 });
 
+test('finishing either guided half clears the comparison, its rings and any late reply', async () => {
+  const page = woodland();
+  page.byId('side').setAttribute('data-pane', 'plan');
+  for (const [half, next] of [['first', 'none'], ['first', 'second'], ['second', null]]) {
+    await page.compare();
+    assert.ok(panel.planCompareHighlights());
+    assert.equal(panel.closeCompareAfterHalf(half, half), false);
+    assert.ok(state.planCompare);
+    assert.equal(panel.closeCompareAfterHalf(half, next), true);
+    assert.equal(state.planCompare, null);
+    assert.equal(panel.planCompareHighlights(), null);
+    assert.equal(page.byId('plan-compare-body').hidden, true);
+    assert.equal(page.byId('plan-compare-body').textContent, '');
+    assert.equal(page.byId('plan-compare-toggle').getAttribute('aria-expanded'), 'false');
+    assert.equal(page.byId('side').dataset.pane, 'plan');
+  }
+  panel.togglePlanCompare();
+  panel.closeCompareAfterHalf('second', null);
+  await turn();
+  assert.equal(state.planCompare, null);
+  assert.equal(panel.planCompareHighlights(), null);
+});
+
 test('a refused proposal gives the reason, and does not ask again by itself', async () => {
   const page = woodland();
   page.refuse = 'The woodland changed.';

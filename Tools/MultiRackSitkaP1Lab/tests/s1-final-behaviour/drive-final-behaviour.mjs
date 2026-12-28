@@ -1,5 +1,5 @@
-// Scenario 1 final behaviour fixes (2026-12-22): retain-only quick marks on both Rack 1 marking steps, and the Stage 1 first
-// review card (the History card until 2026-12-25) restored across a reload and across a fresh server plus Load.
+// Scenario 1 final behaviour fixes (2026-12-22): retain-only quick marks on both Rack 1 marking steps, and the Stage 2
+// follow-up at Year 4 restored across a reload and across a fresh server plus Load.
 //
 // Real parts: the Release UI server (started by the launcher's Children.StartServerAsync through the test-only LauncherHost
 // from tests/s1-save-continuity), the /multi page in headless Chromium, the launcher's Preferences.Bootstrap / Store for the
@@ -18,7 +18,7 @@
 // into Scenario 1 (tests/shared/opening-flow.mjs); the run must then fail. Linux or Windows. On Linux Chromium needs a short
 // TMPDIR for its sockets.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -26,8 +26,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromiumLaunchArgs, defaultChromiumExecutable } from '../shared/chromium-boot.mjs';
 import { chosenSizes, prepareInstall, startHost } from '../s1-save-continuity/drive-save-continuity.mjs';
-import { snapshotOnScreen } from '../shared/on-screen.mjs';
-import { applyOpeningMutant, beginFromBriefing, checkMarksAndContinue, noSidewaysOverflow, passMapWelcome, returnToast,
+import { applyOpeningMutant, beginFromBriefing, noSidewaysOverflow, returnToast,
   throughIntroduction } from '../shared/opening-flow.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -123,24 +122,6 @@ export async function run(output, width = 1280, height = 720) {
     const values = await preferences();
     return values[TUTORIAL_KEY] ? JSON.parse(values[TUTORIAL_KEY]).lessons?.[STAGE_ONE] ?? null : null;
   };
-  // Writes tutorial progress into the launcher's stored preferences, as an older build would have left it (edit), or puts back
-  // a stored copy (raw). Only while no view is open, so the page cannot overwrite it.
-  async function storeProgress(edit, raw = null) {
-    assert.equal(context, null, 'no view open while the stored progress is replaced');
-    const file = join(data, 'preferences.json');
-    const values = JSON.parse(await readFile(file, 'utf8'));
-    if (raw === null) {
-      const progress = JSON.parse(values[TUTORIAL_KEY]);
-      edit(progress.lessons[STAGE_ONE]);
-      values[TUTORIAL_KEY] = JSON.stringify(progress);
-    } else values[TUTORIAL_KEY] = raw;
-    await writeFile(file, JSON.stringify(values));
-  }
-  const storedProgress = async () => (await preferences())[TUTORIAL_KEY];
-  async function closeView() {
-    if (context) { await context.close(); context = null; }
-  }
-
   async function throughIntroToMenu() {
     await page.locator('#intro-progress, #start-menu:not([hidden])').first().waitFor();
     if (await page.locator('#intro-progress').isVisible().catch(() => false)) await throughIntroduction(page);
@@ -294,30 +275,18 @@ export async function run(output, width = 1280, height = 720) {
     // Deliberate removal still works through the Tree panel buttons.
     const removable = await candidateIn(second, [kept]);
     await retainWithC(removable);
-    await page.locator('#crop-button').filter({ hasText: /Remove Crop designation/ }).waitFor();
+    await page.locator('#crop-button').filter({ hasText: /Unmark Crop/ }).waitFor();
     await click('#crop-button');
     const removed = await until(id => !window.store.state.view.areas[0].cropTreeIds.includes(id) && !window.store.state.busy, removable);
     check(removed && !(await view()).areas[0].cropTreeIds.includes(removable), stepId + ': the Tree panel button still removes a Crop Tree');
     await select(habitatId);
-    await page.locator('#habitat-button').filter({ hasText: 'Remove Habitat Designation' }).waitFor();
+    await page.locator('#habitat-button').filter({ hasText: 'Unmark Habitat' }).waitFor();
     await click('#habitat-button');
     const unmarked = await until(id => !window.store.state.view.areas[0].habitatTreeIds.includes(id) && !window.store.state.busy, habitatId);
     check(unmarked && !(await view()).areas[0].habitatTreeIds.includes(habitatId), stepId + ': the Tree panel button still removes a Habitat Tree');
     await click('#habitat-button');
     await page.waitForFunction(id => window.store.state.view.areas[0].habitatTreeIds.includes(id) && !window.store.state.busy, habitatId);
     return kept;
-  }
-
-  // The first review (Sub-Job 2B 20261225): the Review Snapshot in the Results pane, and no word about History.
-  async function firstReviewState() {
-    return page.evaluate(() => ({
-      step: document.querySelector('[data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') ?? null,
-      continueShown: Boolean(document.querySelector('#tutorial-continue')),
-      card: document.querySelector('#learn-step').textContent,
-      tipShown: !document.querySelector('#history-tutorial-tip').hidden,
-      historyOpen: window.store.state.historyOpen,
-      historyCue: document.querySelector('#history-open').classList.contains('tutorial-spotlight'),
-    }));
   }
 
   try {
@@ -348,29 +317,30 @@ export async function run(output, width = 1280, height = 720) {
     }
     await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
     await returnToast(page, '3 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.');
-    await passMapWelcome(page);
-    await step('stand-metrics');
-    await checkMarksAndContinue(page, /^Checked the 3 marks that came back from your 3D walk: /);
-    await step('rack1-framework');
+    await step('solo-one');
+    check(!await page.locator('#tutorial-map-welcome, [data-tutorial-check-marks]').count(),
+      'three returned marks count immediately and leave the first practice choice to the player');
     await page.locator('#view25d-host canvas').waitFor();
     await page.locator('.view25d-veil').waitFor({ state: 'hidden', timeout: 60000 });
     await loadHelpers();
     const habitatId = (await view()).areas[0].habitatTreeIds[0];
     assert.equal(habitatId, 'MA-A-0122');
-    // "Check my marks" zoomed the map onto the three marks; zoom back out so every tree of Rack 1 can be right-clicked.
-    await click('#zoom-fit');
     await showCandidates('crop', true);
     await click('#view25d-overhead');
     await page.waitForFunction(() => window.diag().management.candidates.crop.length > 0);
 
-    // ---- 1. retain-only on the map half (rack1-framework) -------------------------------------------------------------------
-    await retainOnlyOn('rack1-framework', false, habitatId);
-    await shot('rack1-framework-kept');
-    for (let i = 0; i < 2; i++) {
+    for (const id of ['solo-two', 'marks-above']) {
       const crop = await candidateIn(false);
       await retainWithC(crop);
       await addOneRival(crop);
+      await step(id);
     }
+    check(/gold rings.*green rings.*amber rings/s.test(await page.locator('#learn-step').innerText()),
+      'the ring guide distinguishes the three kinds of marks');
+    await click('#tutorial-continue');
+    await step('rack1-framework');
+    await retainOnlyOn('rack1-framework', false, habitatId);
+    await shot('rack1-framework-kept');
     // Since 303bed0c1 the player ends this step. Since Sub-Job 2B 20261225 no number of marks is asked for.
     check(await page.locator('#tutorial-half-done:enabled').waitFor({ timeout: 15000 }).then(() => true, () => false),
       '"done" is open to the player on rack1-framework');
@@ -380,9 +350,20 @@ export async function run(output, width = 1280, height = 720) {
     check(await settleOn(['walk-mark']) === 'walk-mark', 'the player finishes rack1-framework');
 
     // ---- 2. retain-only on the walk half (walk-mark), marked in 2.5D --------------------------------------------------------
-    // In the desktop app the second half opens after a 3D walk of Rack 1, or when the player chooses the map instead.
-    check(await page.evaluate(() => window.diag().management.candidates.crop.length) === 0, 'the walk half waits for the walk or the map choice');
-    await click('#tutorial-map-instead');
+    // Return from the second walk with no new marks, then review and mark the half on the map.
+    check(await page.evaluate(() => window.diag().management.candidates.crop.length) === 0, 'the second half waits for the walk');
+    mark = host.events.length;
+    await click('#walk-rack');
+    await host.event('hide', mark);
+    const { leaseId } = await api('lock', {});
+    const second = await api('rack-snapshot?rack=0');
+    check(second.objective.id === 's1-replicate', 'the second walk opens the correct task');
+    await api('unlock', { leaseId });
+    await writeFile(join(data, 'finish'), '0');
+    await host.event('walk', mark);
+    await host.event('restore', mark);
+    await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
+    await page.locator('#tutorial-half-done:enabled').waitFor();
     await showCandidates('crop', true);
     await page.waitForFunction(() => window.diag().management.candidates.crop.length > 0);
     await retainOnlyOn('walk-mark', true, habitatId);
@@ -396,9 +377,7 @@ export async function run(output, width = 1280, height = 720) {
     check(await stepNow() === 'walk-mark', 'four marks do not finish walk-mark by themselves either');
     await click('#tutorial-half-done');
     await returnToast(page, '8 draft marks added in 2.5D to Rack 1. Nothing was approved or felled.');
-    check(await settleOn(['overhead-scan']) === 'overhead-scan', 'the player finishes walk-mark');
-    await click('#tutorial-continue');
-    check(await settleOn(['draft-review']) === 'draft-review', 'the overhead scan leads to the draft review');
+    check(await settleOn(['rack-overview']) === 'rack-overview', 'the second half leads to the rack comparison');
     {
       const v = await view();
       check(v.areas[0].cropTreeIds.length === 8 && v.areas[0].habitatTreeIds.length === 1 && v.pending.length === 8 && v.approved === null,
@@ -442,111 +421,26 @@ export async function run(output, width = 1280, height = 720) {
     await click('#skip-review');
     await click('#skip-confirm');
     await page.waitForFunction(() => window.store.state.view.source.ecologicalYear === 4);
-    check(await settleOn(['historyOpen', 'growthResponse']) === 'growthResponse', 'Year 4 opens the Review Snapshot card, not a History card');
-
-    // ---- 3. the first review is the Review Snapshot, a saved read card ---------------------------------------------------------
-    {
-      const card = await firstReviewState();
-      check(card.continueShown && await snapshotOnScreen(page) && !card.historyOpen, 'the card offers Continue with the Review Snapshot open');
-      check(!/History|Then vs/.test(card.card) && !card.tipShown && !card.historyCue, 'nothing on the first review sends the player to History');
-      // History still opens for a player who looks for it. The tutorial adds no tip there and the card stays unfinished.
-      await click('#history-open');
-      await page.locator('#history-then-now').waitFor();
-      await sleep(800);
-      const open = await firstReviewState();
-      check(open.step === 'growthResponse' && open.historyOpen && !open.tipShown, 'opening History by hand shows no tutorial tip and leaves the card open');
-      // Continue stays in reach beside the drawer.
-      const reach = await page.evaluate(() => {
-        const button = document.querySelector('#tutorial-continue');
-        const drawer = document.querySelector('#history-drawer').getBoundingClientRect();
-        button.scrollIntoView({ block: 'nearest' });
-        const box = button.getBoundingClientRect();
-        const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-        return { onTop: top === button || button.contains(top), clear: box.right <= drawer.left || box.left >= drawer.right ||
-          box.bottom <= drawer.top || box.top >= drawer.bottom };
-      });
-      check(open.continueShown && reach.onTop && reach.clear, 'with History open, Continue is clickable beside the drawer');
-      await shot('first-review-history-by-hand');
-      await click('#history-close');
-      check(await stepNow() === 'growthResponse', 'closing History leaves the first review unfinished');
-    }
-    const notDone = await stageOne();
-    check(notDone.activeStepId === 'growthResponse' && !notDone.completedStepIds.includes('growthResponse') &&
-      !notDone.completedStepIds.includes('historyOpen'), 'stored progress: first review active and not completed, no History card recorded');
-    await saveSlot('s1-first-review');
-
-    // Reload before completing: the card comes back, never skipped.
-    await reopenAndContinue('A2');
-    check(await settleOn(['historyOpen', 'growthResponse']) === 'growthResponse', 'reload before Continue returns to the first review');
-    await loadHelpers();
-    check((await firstReviewState()).continueShown, 'the reloaded first review offers Continue');
-
-    // Fresh server plus Load before completing.
-    await freshServerAndLoad('B1', 's1-first-review');
-    check(await settleOn(['historyOpen', 'growthResponse']) === 'growthResponse', 'fresh server + Load before Continue returns to the first review');
-    check((await view()).source.ecologicalYear === 4, 'the loaded woodland is at Year 4');
-
-    // Older saved entries. Their lists hold none of the ids this pass added; the History card they knew is gone.
-    const NEW_IDS = ['look-around', 'overhead-view', 'check-marks', 'rack2-habitat'];
-    const current = await storedProgress();
-    const olderEntry = async (tag, active, completed, dropped, expected, message) => {
-      await closeView();
-      await storeProgress(null, current);
-      await storeProgress(entry => {
-        const drop = new Set([...NEW_IDS, ...dropped]);
-        entry.completedStepIds = [...new Set([...entry.completedStepIds, ...completed])].filter(id => !drop.has(id));
-        entry.activeStepId = active;
-      });
-      await reopenAndContinue(tag);
-      check(await settleOn(['historyOpen', 'advance1', 'growthResponse', ...NEW_IDS], 20000) === expected, message);
-      await sleep(800);
-      check(await stepNow() === expected, message + ' (and stays there)');
-    };
-    // Part-finished at advance1 with Year 4 already reached: advance1 completes and the first review follows.
-    await olderEntry('B2', 'advance1', [], ['advance1', 'historyOpen'], 'growthResponse',
-      'older entry at advance1 lands on the first review, not past it');
-    // Saved on the old History card, unread: that card is gone, so the first review follows.
-    await olderEntry('B3', 'historyOpen', ['advance1'], ['historyOpen'], 'growthResponse',
-      'older entry on the removed History card lands on the first review');
-    // Already past the old History card, with it recorded or not: not sent back.
-    await olderEntry('B4', 'growthResponse', ['advance1', 'historyOpen'], [], 'growthResponse',
-      'older entry at growthResponse stays on growthResponse');
-    // Back to this player's real progress.
-    await closeView();
-    await storeProgress(null, current);
-    await reopenAndContinue('B5');
-    check(await settleOn(['historyOpen', 'growthResponse']) === 'growthResponse', 'restored progress is back on the first review');
-    await loadHelpers();
-
-    // Older Stage 1 finished with the old steps: stays complete, and shows neither a new card nor the removed one.
-    await closeView();
-    await storeProgress(entry => {
-      entry.completedStepIds = entry.completedStepIds.filter(id => !NEW_IDS.includes(id)).concat(['historyOpen', 'growthResponse']);
-      entry.completed = true;
-      entry.activeStepId = null;
-    });
-    await openView('C2');
-    await throughIntroToMenu();
-    {
-      const after = await page.evaluate(key => JSON.parse(window.localStorage.getItem(key)).lessons, TUTORIAL_KEY);
-      await click('#start-guided');
-      await sleep(1500);
-      const migrated = await stageOne();
-      const shown = await page.evaluate(() => document.querySelector('[data-tutorial-step-id]')?.getAttribute('data-tutorial-step-id') ?? null);
-      check(after[STAGE_ONE].completed === true && migrated.completed === true && migrated.activeStepId === null &&
-        ![...NEW_IDS, 'historyOpen'].includes(shown), 'older completed Stage 1 stays complete and shows no new or removed card');
-    }
-    await closeView();
-    await storeProgress(null, current);
-
-    // ---- on to Stage 2 ---------------------------------------------------------------------------------------------------------
-    await reopenAndContinue('C3');
-    await step('growthResponse');
-    await click('#tutorial-continue');
-    await page.locator('[data-tutorial-state="complete"]').waitFor();
     await page.getByRole('button', { name: 'Start Stage 2', exact: true }).click();
-    check(await settleOn(['review']) === 'review', 'Stage 1 completes and Stage 2 starts on its review card');
-    check((await view()).source.ecologicalYear === 4, 'Stage 2 starts at Year 4');
+    await step('follow-up');
+    const completed = await stageOne();
+    check(completed.completed && completed.completedStepIds.includes('advance1') &&
+      !completed.completedStepIds.some(id => ['historyOpen', 'growthResponse'].includes(id)),
+      'Year 4 completes Stage 1 without an extra History or snapshot card');
+    const checkFollowUp = async label => {
+      await step('follow-up');
+      const progress = JSON.parse((await preferences())[TUTORIAL_KEY]).lessons['s1-02-second-thinning'];
+      check(progress.activeStepId === 'follow-up' && !progress.completedStepIds.includes('follow-up') &&
+        (await view()).source.ecologicalYear === 4, label + ' keeps the Year 4 follow-up unfinished');
+      check(await page.locator('#walk-rack').isEnabled() && !await page.locator('#tutorial-map-welcome').count(),
+        label + ' offers the next walk directly');
+    };
+    await checkFollowUp('Stage 2');
+    await saveSlot('s1-first-review');
+    await reopenAndContinue('A2');
+    await checkFollowUp('Reload');
+    await freshServerAndLoad('B1', 's1-first-review');
+    await checkFollowUp('Fresh server and Load');
     await shot('stage-2');
 
     await noSidewaysOverflow(page, width, 'end');

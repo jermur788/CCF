@@ -345,13 +345,20 @@ ok('topics.js and links.js are pure data (no imports, functions, DOM, storage or
 
 // ---- 9. Crop Tree copy tidy (locked first-thinning framework calibration, 2026-12-13) --------------------------------------
 // Plain wording that matches the engine's candidate coverage rules (CropCandidateSpacing): a 5–7 m framework, the patch
-// fallback, what is never offered, two rivals for the 15–20% band and one as a lighter cut. No 10–12 m spacing, no
+// fallback, what is never offered, two rivals for the 15–20% band and one as a lighter cut. No
 // "largest fifth" jargon, and no promise of the 10 m spacing ring that Wave 2 removed from the stand view.
 const topicText = (id) => DEPTHS.flatMap((d) => topicById(id).levels[d.id].map(blockText)).join(' ');
 const cropTopics = ['trees-lens', 'crop-trees', 'crown-thinning'].map(topicText).join(' ');
-assert.ok(!/10 to 12 m|10–12 m|largest fifth|70–100 Crop Trees|10 m ring/.test(cropTopics),
-  'no 10–12 m spacing, "largest fifth", 70–100 per hectare or 10 m ring copy in the Crop Tree topics');
+assert.ok(!/largest fifth|70–100 Crop Trees|10 m ring/.test(cropTopics),
+  'no "largest fifth", 70–100 per hectare or 10 m ring copy in the Crop Tree topics');
 assert.ok(/5 to 7 m apart/.test(topicText('trees-lens')) && /5 to 7 m apart/.test(topicText('crop-trees')), 'both Crop Tree pages suggest a 5–7 m framework');
+assert.match(topicText('crop-trees'), /first thinning.*5 to 7 m apart.*course guideline for mature Crop Trees is 10–12 m apart/);
+ok('Crop Tree spacing distinguishes first thinning from the mature course guideline');
+for (const id of ['average-dbh', 'basal-area', 'ccf']) {
+  assert.match(topicText(id), /four-year (review|cycle)/);
+  assert.doesNotMatch(topicText(id), /\b(5|five)[ -]years?\b/i);
+}
+ok('DBH, Basal Area and CCF use the four-year review cycle');
 for (const id of ['trees-lens', 'crop-trees']) {
   const text = topicText(id);
   assert.ok(/biggest, straightest trees with strong crowns/.test(text), id + ' names the base candidate rule plainly');
