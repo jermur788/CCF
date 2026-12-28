@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Scenario 1 · Tutorial copy editor</title>
+<style>
+*{box-sizing:border-box}
+:root{color:#202b3c;background:#f7f6f1;font:15px/1.45 system-ui,sans-serif;--line:#d6d7d4;--ink:#17263a;--muted:#526073;--gold:#ffce70}
+body,h1,h2,h3,p{margin:0}
+body{height:100dvh;display:flex;flex-direction:column}
+button,select,textarea{font:inherit;color:inherit}
+button,select{cursor:pointer;background:white;border:1px solid #b5bdc6;border-radius:7px;padding:8px 13px;font-size:14px;font-weight:600}
+button:hover,select:hover{background:#e8eef5}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #0074b8;outline-offset:2px}
+header,footer,.row,.tools,.tagline{display:flex;align-items:center;gap:12px}
+header{background:var(--ink);color:#fff;padding:16px 2vw}
+header svg{color:var(--gold);width:40px}
+h1{font:normal 27px Georgia,serif}
+header small{color:#ced8e7}
+header button{background:transparent;color:#fff;border-color:#96a4b7}
+header button:hover{background:#354359}
+#export{color:#17263a;background:var(--gold);border-color:transparent}
+#export:hover{background:#ffdf9a}
+.grow{flex:1}
+#save,#count{font-size:14px}
+#save{color:#d3dfea}
+#count{font-weight:650}
+#alert{color:#6b2613;background:#ffe5cb;padding:7px 2vw}
+main{flex:1;min-height:0;display:grid;grid-template-columns:clamp(282px,22vw,375px) minmax(397px,1fr) clamp(486px,33vw,570px)}
+aside,section,article{overflow:auto;scrollbar-color:#b0b8c0 transparent}
+aside{display:flex;flex-direction:column;background:#fff;border-right:1px solid var(--line)}
+nav{overflow:auto;flex:1;padding:0 12px 20px}
+.tools{flex-wrap:wrap;gap:8px;padding:16px;border-bottom:1px solid var(--line)}
+#filters,#stages{display:flex;width:100%;gap:3px;align-items:center}
+.tools button{padding:7px 6px;border-color:transparent;font-size:13px;flex:auto}
+.tools [aria-pressed=true]{background:var(--ink);color:white}
+#stages{font-size:13px;color:var(--muted)}
+#stages button{padding:3px;background:#eef0f4;color:var(--ink)}
+#stages button:hover{background:#d8e2f5}
+#stages .current{box-shadow:inset 0 -3px #be7418}
+nav button{display:grid;grid-template-columns:auto 1fr;gap:4px 9px;width:100%;padding:10px;text-align:left;background:transparent;border:1px solid transparent;font-weight:500;line-height:1.35}
+nav button[aria-current]{background:#fff2d6;border-color:#e3bc76}
+nav .num{grid-row:span 2;color:var(--muted);font:13px/1.6 monospace}
+nav .name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+nav .tagline{font-size:12px;gap:8px;color:#62513c}
+.badge{display:inline-block;font:700 12px/1.6 system-ui;border-radius:4px;background:#dce7fe;color:#223f76;padding:1px 7px}
+.walk{background:#f1e2d5;color:#793911}
+.kicker,nav h3{font:bold 12px/1.4 system-ui;letter-spacing:.11em;text-transform:uppercase;color:var(--muted)}
+nav h3{margin:20px 10px 6px}
+section,article{padding:clamp(20px,2.1vw,38px)}
+section{background:#fffefa}
+article{border-left:1px solid var(--line);background:#eeefec}
+h2{font:normal clamp(23px,1.65vw,31px)/1.16 Georgia,serif;margin:12px 0 8px;overflow-wrap:anywhere}
+#context{color:#425166;max-width:68ch}
+select{max-width:100%;width:100%;margin:16px 0 0;background:#f0f3f7}
+label{display:block;margin:19px 0 6px;font-size:14px;font-weight:700}
+textarea{display:block;width:100%;min-height:42px;padding:10px 12px;border:1px solid #9da9b7;border-radius:7px;line-height:1.45;resize:vertical;overflow:auto;background:white}
+textarea[aria-invalid=true]{border:2px solid #a13218}
+small,summary,.meta{font-size:13px;color:var(--muted)}
+summary{cursor:pointer}
+details{margin-top:5px}
+details p{white-space:pre-wrap;overflow-wrap:anywhere}
+.error,#save.error,#fit.error{color:#9e3016;font-weight:700}
+#save.error{color:#ffd69a}
+#preview{width:372px;max-width:100%;font:16px/1.35 Arial,sans-serif;margin:22px auto 15px;padding:12px 16px;background:#102921;color:#e2ede5;box-shadow:0 4px 16px #13294116;border-radius:14px;overflow-wrap:anywhere}
+#preview.map{background:#10231f;color:#eef3e6;width:352px;padding:14px 16px}
+#preview div{margin-bottom:9px;white-space:pre-wrap}
+#preview.map div{white-space:normal}
+#preview.map p{margin:0}
+#preview.map p+p{margin-top:.65em}
+#scope{display:block;text-align:center;margin-top:8px}
+#preview .Heading{font:bold 23px/1.2 Arial,sans-serif;color:#fff5dc}
+#preview.map .Heading{font:500 24.64px/1.2 Georgia,serif}
+#preview .eyebrow,#preview .whyLabel{color:#f7d983;font-size:14px;font-weight:700}
+#preview .Prompt,.map .Body{border-left:3px solid #f7d983;padding:9px 12px;background:#214739;border-radius:4px;color:#fff5dc}
+#preview.map .Body{background:#214740;font:15.04px/1.45 system-ui}
+#preview .Why{color:#d3e6da}
+#preview .Button,#preview .Explore{background:#f2d472;color:#12302b;border-radius:18px;padding:6px 12px;font-weight:bold;display:inline-block}
+#preview .Hint{font-size:14px;color:#cfe0d5}
+#preview .extra{border-top:1px solid #6f9187;padding-top:7px}
+#fit{margin-top:12px;font-weight:600;text-align:center;color:#394b5e}
+#measure{font-size:13px;text-align:center;margin:6px 0 14px;color:var(--muted)}
+footer{border-top:1px solid var(--line);background:white;padding:10px 2vw}
+footer button{padding:6px 13px}
+#next{background:var(--ink);color:white}
+#summary{width:100%;height:45vh}
+dialog{max-width:680px;width:80vw;border:0;border-radius:14px;padding:24px}
+dialog::backdrop{background:#10203066}
+[hidden]{display:none!important}
+@media(max-width:1599px){
+ header{padding:11px 20px}
+ section,article{padding:19px 22px}
+ #preview.map{width:276px;padding:10px 12px}
+ #preview.map .Heading{font-size:18.88px}
+ #preview:not(.map){width:440px;font-size:18px;padding:10px 17px}
+ #preview:not(.map) .Heading{font-size:26px}
+ label{margin-top:13px}
+ textarea{padding:8px 10px}
+ .tools{padding:10px}
+ nav button{padding:7px}
+}
+@media(max-width:1120px){
+ main{grid-template-columns:245px minmax(340px,1fr) minmax(320px,40%)}
+ header{flex-wrap:wrap}
+ .tools button{padding:4px 2px}
+}
+</style>
+<body>
+<header>
+ <svg viewBox="0 0 48 52" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M22 3 10 20h6L5 34h13L9 43h26l-9-9h13L28 20h6Z"/><path d="M22 15v35m-8-22 8 6 8-6"/></svg>
+ <div class="grow"><h1>Tutorial copy editor</h1><small>Scenario 1 · Sitka plantation</small></div>
+ <span id="save" role="status"></span><span id="count"></span>
+ <button id="copy">Copy summary</button><button id="export">Export Updated Copy ↓</button>
+</header>
+<div id="alert" role="alert" hidden></div>
+<main>
+ <aside>
+  <div class="tools">
+   <div id="filters" aria-label="Filter cards"></div>
+   <div id="stages">Jump to stage</div>
+  </div>
+  <nav aria-label="Playthrough order"></nav>
+ </aside>
+ <section aria-label="Edit card">
+  <div id="position" class="row"></div>
+  <h2 id="title"></h2>
+  <p id="context"></p>
+  <select id="variant" aria-label="Choose a version or related message"></select>
+  <div id="fields"></div>
+ </section>
+ <article aria-label="Preview">
+  <div class="row"><span class="kicker grow">Live preview</span><small>Approximate</small></div>
+
+  <small id="scope"></small>
+  <div id="fit" role="status"></div>
+  <div id="measure"></div><div id="preview"></div>
+  <small>Walk diagrams are excluded from the height estimate. Fonts, inserted values and key badges can change wrapping.</small>
+ </article>
+</main>
+<footer><button id="all">Reset all</button><button id="reset">Reset card</button>
+ <span class="grow meta" id="status"></span>
+ <button id="previous">← Previous</button><button id="next">Next card →</button></footer>
+<dialog><h2>Copy summary</h2><p>Select and copy the text below if clipboard access is blocked.</p><textarea id="summary" readonly aria-label="Before and after"></textarea><form method="dialog"><button>Close</button></form></dialog>
+<script>
+const data=/*DATA*/;
+/*CHANGES*/
+/*EDITOR*/
+</script>
+</body>
+</html>
