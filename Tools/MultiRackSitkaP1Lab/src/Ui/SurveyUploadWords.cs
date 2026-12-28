@@ -92,6 +92,17 @@ internal static class SurveyUploadWords
             ["SurveyPositionsTooLarge"] = ("The positions are too large to be metres on a map",
                 "The numbers are larger than any map position in metres, so they may be damaged or use another unit. Correct the file and " +
                 "choose it again. For example:"),
+            ["CapLivingStemsExceeded"] = (
+                FormattableString.Invariant($"More than {WoodlandImportOptions.DefaultMaxLivingStems:N0} living trees in this plot"),
+                "Trees with no recorded status count as living. Export a smaller part of the plot and try again."),
+            ["CapTotalRecordsExceeded"] = (
+                FormattableString.Invariant($"More than {WoodlandImportOptions.DefaultMaxTotalRecords:N0} tree records in this file"),
+                "This count includes dead trees. Export fewer records in each file and try again."),
+            ["CapUncompressedBytesExceeded"] = (
+                FormattableString.Invariant($"The archive exceeds {WoodlandImportOptions.DefaultMaxUncompressedBytes / (1024 * 1024)} MiB after unzipping"),
+                "The limit applies to all files inside the ZIP together. Export a smaller archive and try again."),
+            [UploadIssueCodes.PlotSelectionRequired] = ("This file holds several plots",
+                "Choose one plot from the list to inspect its trees. CCF keeps the plots separate."),
             ["TargetPlotNotFound"] = ("That plot is not in this file",
                 "Choose one of the plots listed for the file."),
         };

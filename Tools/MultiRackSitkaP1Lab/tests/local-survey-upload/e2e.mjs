@@ -279,13 +279,17 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
 
   // ---- refusals from the server, and no answer at all
   for (const [name, bytes, words] of [['drone.geojson', files.GEOJSON_NO_UNITS, /does not say its positions are in metres/],
+    ['living.csv', files.manyTreesCsv(3001, 3001), /3,000 living trees[\s\S]*Export a smaller part/],
+    ['records.csv', files.manyTreesCsv(20001), /20,000 tree records[\s\S]*Export fewer records/],
+    ['large.zip', files.sizeLimitArchive(true), /64 MiB after unzipping[\s\S]*Export a smaller archive/],
     ['broken.csv', Buffer.from('tree_id,x_m,z_m\nA,1\n'), /row does not match/]]) {
     const reply = answered();
     await give(name, bytes);
     check((await reply).status() === 409, 'EXPECTED refusal: the server answers 409 for ' + name);
     expected.http++;
     const text = await problem();
-    check(words.test(text), name + ' is explained in plain words', text);
+    check(words.test(text) && await $('survey-upload-open').isDisabled(), name + ' is explained in plain words and cannot open', text);
+    if (SHOTS && name === 'large.zip') await $('survey-upload-dialog').screenshot({ path: join(SHOTS, `16-limit-${width}x${height}.png`) });
     check(!/[a-z][A-Z][a-z]+[A-Z]|Exception|409/.test(text), name + ' shows no code', text);
   }
   await shot('2-refused-file');
@@ -371,7 +375,10 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   check(await $('insp-lock-advance').isVisible() && await $('insp-lock-advance').isDisabled()
     && /Year-0/.test(await $('inspection-map-heading').innerText()) && /read-only/.test(await $('inspection-banner-title').innerText())
     && /diameter/i.test(await $('inspection-blockers').innerText()), 'read-only Year 0 shows disabled Advance and the diameter blocker', await $('inspection-banner').innerText());
-  await shot('15-drone-missing');
+  if (SHOTS) {
+    await page.locator('#inspection-tree [data-insp-field="heightM"]').evaluate(row => row.scrollIntoView({ block: 'center' }));
+    await shot('15-drone-missing');
+  }
   const start = await viewBox();
   await $('inspection-zoom-in').click();
   check((await viewBox())[2] < start[2] * 0.8, 'the + button zooms in');
