@@ -239,6 +239,52 @@ public sealed class RackStandTests
         }
     }
 
+    [Test]
+    public void RootCushionsLeaveTheRealTrunkAimable() => Run(Woodland(), walk =>
+    {
+        var floor = Object.FindAnyObjectByType<WoodlandFloor>();
+        var moss = floor.RootMoss;
+        moss.Refresh();
+        var centre = new Vector3(Places["C"].x, 0, Places["C"].y);
+        var crowns = moss.Mesh.vertices.Where((p, i) => i % RackRootMoss.VerticesPerCushion == 0 &&
+            Vector2.Distance(new Vector2(p.x, p.z), Places["C"]) < .5f).ToArray();
+        Assert.That(crowns.Length, Is.InRange(2, 5));
+        Physics.SyncTransforms();
+        foreach (var crown in crowns)
+        {
+            centre.y = crown.y - .012f;
+            var toward = (centre - (crown - Vector3.up * .012f)).normalized;
+            Assert.That(Physics.Raycast(centre - toward, toward, out var hit, 1.1f));
+            Assert.That(hit.collider, Is.TypeOf<CapsuleCollider>());
+            Assert.That(hit.transform.name, Is.EqualTo("Rack stem"));
+            Assert.That(hit.transform.position.x, Is.EqualTo(centre.x));
+            Assert.That(hit.transform.position.z, Is.EqualTo(centre.z));
+        }
+        Assert.That(floor.GetComponentsInChildren<Collider>(true), Is.Empty);
+        return Task.CompletedTask;
+    });
+
+    [Test]
+    public void RootCushionsFollowTheGapPreviewAndReturnWithTheTree() => Run(Woodland(), async walk =>
+    {
+        var moss = Object.FindAnyObjectByType<WoodlandFloor>().RootMoss;
+        moss.Refresh();
+        var points = moss.Mesh.vertices;
+        var cover = moss.Mask.GetRawTextureData();
+        await walk.Mark("C", "PendingFell");
+        var display = new RackDisplay();
+        walk.Stand.TogglePreview(display);
+        Assert.That(walk.Stand.Previewing && moss.Dirty);
+        moss.Refresh();
+        Assert.That(moss.Mesh.vertexCount, Is.LessThan(points.Length));
+        Assert.That(moss.Mask.GetRawTextureData().Count(b => b > 128), Is.LessThan(cover.Count(b => b > 128)));
+        walk.Stand.EndPreview();
+        Assert.That(moss.Dirty);
+        moss.Refresh();
+        CollectionAssert.AreEqual(points, moss.Mesh.vertices);
+        CollectionAssert.AreEqual(cover, moss.Mask.GetRawTextureData());
+    });
+
     [TestCase(true)]
     [TestCase(false)]
     public void InspectOrEmptyHandedClickChangesFocusOnlyOutsideTheGroup(bool inspect) =>
