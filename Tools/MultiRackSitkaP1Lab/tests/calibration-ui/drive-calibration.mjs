@@ -175,7 +175,11 @@ async function runSize(width, height) {
           const side = await run(`(() => { const s = document.querySelector('.side-body'); return s.scrollWidth <= s.clientWidth + 1; })()`);
           check(page.ok && side, what + ': nothing runs off the page or the panel', { page, side });
         };
-        await journey({ cdp, baseUrl, run, inGame, waitFor, shot, click, clickTree, text, gameText, state, gameState, ready, fits, casebook });
+        // Rows of the game's competitor list that show whole, as the player first sees them: not under the Fell foot, not scrolled.
+        const rowsInView = () => run(`(() => { const doc = ${GAME}; const rows = [...doc.querySelectorAll('#competition-content .comp-row')];
+          return { rows: rows.length, whole: rows.filter((row) => { const r = row.getBoundingClientRect();
+            return [r.top + 2, r.bottom - 2].every((y) => row.contains(doc.elementFromPoint(r.x + r.width / 2, y))); }).length }; })()`);
+        await journey({ rowsInView, cdp, baseUrl, run, inGame, waitFor, shot, click, clickTree, text, gameText, state, gameState, ready, fits, casebook });
         // The journey types one wrong tree name on purpose: that one refusal, and Chromium's own line about it, are expected.
         const wrongName = errors.filter((e) => /^http 409 .*compare\?a=.*&b=R9-99$/.test(e)).length;
         // The compared competitor is felled in the journey; a read already on its way for it may be refused (the page copes).
@@ -193,7 +197,7 @@ async function runSize(width, height) {
 }
 
 async function journey(t) {
-  const { cdp, baseUrl, run, waitFor, shot, click, clickTree, text, gameText, state, gameState, ready, fits, casebook } = t;
+  const { rowsInView, cdp, baseUrl, run, waitFor, shot, click, clickTree, text, gameText, state, gameState, ready, fits, casebook } = t;
   await cdp.send('Page.navigate', { url: baseUrl + 'calibration' });
   await ready();
   check(await gameState('state.candidateFilter.crop && state.view.areas.length === 2 && !document.getElementById("intro-screen").open && document.getElementById("start-menu").hidden'),
@@ -212,11 +216,18 @@ async function journey(t) {
   await waitFor(`(document.getElementById('inspect-title') || {}).textContent?.startsWith(${JSON.stringify(cropLabel + ' ')})`, 'the panel to follow the tree clicked on the map');
   check(/main competitors/.test(await text('#bigger-competitors')), 'the panel says at a glance whether its competitors are bigger', await text('#bigger-competitors'));
   check(/Crop candidate\? Yes/.test(await text('#crop-verdict')), 'the panel says why the clicked tree is a candidate');
+  await waitFor(`${GAME}.querySelectorAll('#competition-content .comp-row').length > 0`, 'the competitors before marking');
+  await sleep(800);
+  await shot('1b-selected');
+  const clicked = await rowsInView();
+  check(clicked.rows === 5 && clicked.whole === 5, 'a tree just clicked shows its five competitors without scrolling', clicked);
   await click('#crop-button', true);
   await waitFor(`document.getElementById('latest').textContent.includes(${JSON.stringify('Marked ' + cropLabel + ' as a Crop Tree')})`, 'the mark made in the game reported by the panel');
   await waitFor(`${GAME}.querySelectorAll('#competition-content input[data-draft]').length > 0`, 'the competitor list');
   await sleep(1200);
   await shot('2-crop-and-competitors');
+  const marked = await rowsInView();
+  check(marked.rows === 5 && marked.whole === 5, 'a marked Crop Tree shows its five competitors without scrolling', marked);
   check((await text('#latest')).length < 160, 'what just changed fits in a short card, not a paragraph', await text('#latest'));
 
   // Compare it with one of its own numbered competitors: on the map, in the game's list, as a chip and by name. On the map and
@@ -276,6 +287,11 @@ async function journey(t) {
     check((await gameState('state.view.source.ecologicalYear')) === year, `year ${year}: the map and the panel agree on the year`);
     await sleep(1200);
     await shot(`${n + 2}-year-${year}`);
+    await run(`${GAME}.querySelector('[data-pane-button="tree"]').click()`);
+    await sleep(500);
+    await shot(`${n + 2}-year-${year}-tree`);
+    const later = await rowsInView();
+    check(later.rows > 0 && later.whole === later.rows, `year ${year}: its competitors still all show without scrolling`, later);
   }
   await click('.tab[data-panel="log"]');
   check((await run(`document.querySelectorAll('#panel-log .history').length`)) >= 5, 'Changes lists every step so far');

@@ -9,6 +9,7 @@ const origin = window.location.origin;
 const byId = (id) => document.getElementById(id);
 let opened = false;
 let sent = '';
+let shownTree = null;
 
 function tell(message) {
   if (window.parent !== window) window.parent.postMessage({ source: 'ccf-calibration-game', ...message }, origin);
@@ -33,11 +34,24 @@ function open() {
   tell({ type: 'ready' });
 }
 
+// A newly chosen tree, or the Tree tab opened again, starts at its competitors, not wherever the last tree was scrolled to.
+function treeTabToTop() {
+  for (let box = byId('tree-panel'); box; box = box.parentElement) box.scrollTop = 0;
+}
+
+window.addEventListener('click', (event) => {
+  if (event.target instanceof Element && event.target.closest('[data-pane-button="tree"]')) window.setTimeout(treeTabToTop, 0);
+});
+
 function report() {
   if (!opened) { open(); return; }
   const now = rootKey() + '|' + (state.view?.source?.ecologicalYear ?? '') + '|' + (selectedId() || '');
   if (now === sent) return;
   sent = now;
+  if (selectedId() !== shownTree) {
+    shownTree = selectedId();
+    treeTabToTop();
+  }
   tell({ type: 'changed', treeId: selectedId(), year: state.view?.source?.ecologicalYear ?? 0 });
 }
 
