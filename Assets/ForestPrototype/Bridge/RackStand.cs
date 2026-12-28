@@ -33,46 +33,21 @@ internal sealed class RackStand
     // 1.5–2 m, and the crown's higher branches stay out of the way.
     const float AimedBranchHeight = 2.5f;
     readonly RackPaintMarks marks = new();
-    // Only the renderers this preview hid. Paint lives beside the model and keeps showing.
-    // Leaving the GameObjects active preserves collision, aim, LOD selection and the mark itself.
-    readonly Dictionary<Stem, List<Renderer>> hidden = new();
     public bool Previewing { get; private set; }
+
+    bool HasProposedGap() => byId.Values.Any(t => t.living && !t.buffer && t.mark == "PendingFell");
 
     public void TogglePreview(RackDisplay display)
     {
         if (Previewing) { EndPreview(); return; }
-        if (!session.CanMark || display.Raised || release.Listed != null) return;
-        foreach (var stem in byId.Values)
-            if (stem.mark == "PendingFell") HideModel(stem);
-        Previewing = hidden.Count > 0;
-    }
-
-    void HideModel(Stem stem)
-    {
-        if (!stem.living || stem.buffer || hidden.ContainsKey(stem)) return;
-        var parts = new List<Renderer>();
-        foreach (var part in stem.root.GetComponentsInChildren<Renderer>(true))
-        {
-            if (part.forceRenderingOff || stem.paint && part.transform.IsChildOf(stem.paint.transform)) continue;
-            // URP skips both colour and shadow passes, including for currently inactive LODs.
-            part.forceRenderingOff = true;
-            parts.Add(part);
-        }
-        hidden.Add(stem, parts);
-        if (surface != null) surface.RootMoss.Dirty = true;
-    }
-
-    void RestoreModel(List<Renderer> parts)
-    {
-        if (surface != null) surface.RootMoss.Dirty = true;
-        foreach (var part in parts)
-            if (part) part.forceRenderingOff = false;
+        if (!session.CanMark || display.Raised || release.Listed != null || !HasProposedGap()) return;
+        Previewing = true;
+        ringsFor = null;
     }
 
     public void EndPreview()
     {
-        foreach (var parts in hidden.Values) RestoreModel(parts);
-        hidden.Clear();
+        if (Previewing) ringsFor = null;
         Previewing = false;
     }
 
@@ -435,7 +410,8 @@ internal sealed class RackStand
             var tint = RingTint(kind, rank, t.mark != "");
             tint.a *= opacity;
             RackRings.Append(rings, t.root.position, RackRings.Footprint(t.radius, t.dbh) + apart, kind,
-                VertexColour(tint, QualitySettings.activeColorSpace), surface.SurfaceHeight, hills == null ? null : surface.Up);
+                VertexColour(tint, QualitySettings.activeColorSpace), surface.SurfaceHeight, hills == null ? null : surface.Up,
+                independent: kind == RingKind.Pending && rank == 0);
         }
         if (habitat != null) Add(byId[habitat], RingKind.HabitatFocus, 0, 1, 2 * RackRings.Apart);
         // The section on the tablet is lesson guidance. The lenses use the
@@ -457,6 +433,11 @@ internal sealed class RackStand
                     Add(t, t.mark == "" ? RingKind.Competitor : RingKind.Pending, rival.Rank, .79f,
                         t.mark == "" && (cropOn && candidates.Crop(t.id) || habitatOn && candidates.Habitat(t.id))
                             ? 2 * RackRings.Apart : 0);
+        // A plan footprint, not a prediction of light. Keep the whole tree, its paint and its shadow.
+        if (Previewing)
+            foreach (var t in byId.Values)
+                if (t.living && !t.buffer && t.mark == "PendingFell")
+                    Add(t, RingKind.Pending, 0, 1);
         rings.Fill(ringFilter.sharedMesh);
     }
 
@@ -675,11 +656,6 @@ internal sealed class RackStand
     void Paint(Stem stem, string mark)
     {
         // The same path handles initial planting, a confirmed spray, undo and a refreshed snapshot.
-        if (Previewing)
-        {
-            if (mark == "PendingFell") HideModel(stem);
-            else if (hidden.Remove(stem, out var parts)) RestoreModel(parts);
-        }
         if (stem.paint) marks.Remove(stem.paint);
         stem.paint = mark == "" ? null : marks.Apply(stem.root, stem.height, stem.dbh, mark, art.BarkMaterial);
     }
@@ -1064,16 +1040,15 @@ internal sealed class RackStand
 
     RackCue Destination(RackDisplay display, Vector2 here, Vector2 heading)
     {
-        if (display.Raised || display.Hud == FootHud.Hidden) return default;
+        if (display.Hud == FootHud.Hidden) return default;
         RackCue lesson = default;
-        if (!opening && release.Listed == null)
+        if (!opening)
         {
             if (field?.Destination is Vector2 place)
             {
-                if (view.transform.forward.y <= .3f || (place - here).sqrMagnitude >= 16)
-                    lesson = new RackCue(field.Label, null, place, here, heading);
+                lesson = new RackCue(field.Label, null, place, here, heading);
             }
-            else if (firstReport?.Spotlight is string id && inspection?.id != id)
+            else if (firstReport?.Spotlight is string id)
             {
                 var t = byId[id];
                 lesson = new RackCue(RackCoach.Short(t.name), id, new Vector2(t.foot.x, t.foot.z), here, heading);
@@ -1085,11 +1060,9 @@ internal sealed class RackStand
     }
 
     MeshRenderer waypointRenderer;
-    Mesh waypointMesh;
-    RackCue placedCue;
 
-    // Separate from the lens mesh so changing direction never rebuilds the
-    // competitor rings. Both cues use the same depth-tested, unlit material.
+    // A hollow gold sleeve. Its own material can see through intervening bark without
+    // changing the depth test or the fade on any of the ground rings.
     void ShowDestination(RackCue cue)
     {
         if (!cue.Shown)
@@ -1101,46 +1074,24 @@ internal sealed class RackStand
         {
             var holder = new GameObject("Waypoint");
             holder.transform.SetParent(ringFilter.transform, false);
-            waypointMesh = new Mesh { name = "Waypoint" };
-            holder.AddComponent<MeshFilter>().sharedMesh = waypointMesh;
+            holder.AddComponent<MeshFilter>().sharedMesh = RackRings.Barrel();
             waypointRenderer = holder.AddComponent<MeshRenderer>();
-            waypointRenderer.sharedMaterial = ringRenderer.sharedMaterial;
+            var gold = new Material(ringRenderer.sharedMaterial);
+            gold.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.Always);
+            gold.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent + 10;
+            waypointRenderer.sharedMaterial = gold;
             waypointRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             waypointRenderer.receiveShadows = false;
+            waypointRenderer.allowOcclusionWhenDynamic = false;
         }
         Stem tree = null;
         if (cue.Id != null) byId.TryGetValue(cue.Id, out tree);
-        var centre = new Vector3(cue.Point.x, surface.SurfaceHeight(cue.Point.x, cue.Point.y), cue.Point.y);
-        // Keep only the compass when the target is previewed away or a
-        // foreground trunk blocks the sightline. Depth covers partial occlusion.
-        waypointRenderer.enabled = tree == null || !hidden.ContainsKey(tree) &&
-            !Hidden(tree, centre + Vector3.up * Mathf.Min(1.4f, tree.height));
-        if (placedCue.Shown && placedCue.Point == cue.Point && placedCue.Id == cue.Id) return;
-        placedCue = cue;
-        var shape = new RingMesh();
-        var gold = VertexColour(new Color32(255, 215, 111, 202), QualitySettings.activeColorSpace);
-        RackRings.Append(shape, centre, Mathf.Max(.65f, (tree?.dbh ?? 0) * .005f + .38f),
-            RingKind.HabitatFocus, gold, surface.SurfaceHeight, hills == null ? null : surface.Up);
-        if (tree != null)
-        {
-            // Anchor above the highest fitted renderer. Never clamp a high
-            // crown down into view, where the symbol would lie on the bark.
-            var top = centre + Vector3.up * tree.height;
-            foreach (var part in tree.root.GetComponentsInChildren<MeshRenderer>())
-                top.y = Mathf.Max(top.y, part.bounds.max.y);
-            int start = shape.Points.Count;
-            foreach (var offset in new[] { new Vector2(-9, 15), new Vector2(0, 5), new Vector2(9, 15), new Vector2(0, 11) })
-            {
-                shape.Points.Add(top);
-                shape.Ups.Add(Vector3.up);
-                shape.Edges.Add(top);
-                shape.Along.Add(new Vector4(offset.x, offset.y, 0, 0));
-                shape.Patterns.Add(new Vector4(0, 1, 1, -2));
-                shape.Colours.Add(gold);
-            }
-            shape.Triangles.AddRange(new[] { start, start + 1, start + 3, start + 3, start + 1, start + 2 });
-        }
-        shape.Fill(waypointMesh);
+        var point = cue.Point;
+        var marker = waypointRenderer.transform;
+        marker.position = new Vector3(point.x, surface.SurfaceHeight(point.x, point.y), point.y);
+        float radius = Mathf.Max(.65f, (tree?.dbh ?? 0) * .005f + .38f);
+        marker.localScale = new Vector3(radius, tree == null ? .85f : 2.45f, radius);
+        waypointRenderer.enabled = true;
     }
 
     static string Measurements(Stem tree) =>
@@ -1172,7 +1123,7 @@ internal sealed class RackStand
         }
         // A refresh may remove the last old mark before it supplies the new ones.
         // End only after the whole batch has been applied.
-        if (Previewing && (hidden.Count == 0 || !session.CanMark || display.Raised)) EndPreview();
+        if (Previewing && (!HasProposedGap() || !session.CanMark || display.Raised)) EndPreview();
         if (Application.isFocused && !menu && !display.Raised && keys?.qKey.wasPressedThisFrame == true)
             TogglePreview(display);
         bool inspect = keys?.eKey.wasPressedThisFrame == true;

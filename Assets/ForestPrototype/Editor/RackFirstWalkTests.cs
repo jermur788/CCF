@@ -1053,7 +1053,33 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
-    public void PreviewFollowsOnlyConfirmedFellsAndRestoresEveryRenderer()
+    public void GoldBarrelSurroundsThePinnedTreeEvenInPreviewAndBehindTheTablet()
+    {
+        Run(Woodland("s1-pocket", (Rival, "PendingFell")), walk =>
+        {
+            walk.Display.Waypoint.Set(0, new RackCrown(Rival, "sitka-spruce", "PendingFell", Places[Rival], 1.5f));
+            walk.Stand.TogglePreview(walk.Display);
+            for (int i = 0; i < 2; i++)
+            {
+                Assert.That(walk.Frame().Cue.Id, Is.EqualTo(Rival));
+                var barrel = GameObject.Find("Waypoint");
+                Assert.That(barrel, Is.Not.Null);
+                var renderer = barrel.GetComponent<MeshRenderer>();
+                Assert.That(renderer.enabled, Is.True);
+                Assert.That(renderer.sharedMaterial.GetInt("_ZTest"), Is.EqualTo((int)UnityEngine.Rendering.CompareFunction.Always));
+                var bounds = renderer.bounds;
+                Assert.That(bounds.size.y, Is.GreaterThan(1.8f));
+                Assert.That(bounds.size.x, Is.GreaterThan(1));
+                Assert.That(bounds.size.z, Is.EqualTo(bounds.size.x).Within(.01f));
+                Assert.That(Vector2.Distance(Places[Rival], new Vector2(bounds.center.x, bounds.center.z)), Is.LessThan(.01f));
+                walk.Display.Toggle();
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Test]
+    public void GapOutlinesKeepEveryMarkedModelSolidEvenOnRefresh()
     {
         var bridge = Woodland();
         Run(bridge, async walk =>
@@ -1072,13 +1098,15 @@ public sealed class RackFirstWalkTests
             int sent = bridge.Proposals.Count;
             walk.Stand.TogglePreview(walk.Display);
             Assert.That(walk.Frame().PreviewKey, Does.Contain("on"));
-            Assert.That(rival.All(r => r.forceRenderingOff), Is.True);
+            Assert.That(rival.Any(r => r.forceRenderingOff), Is.False);
             Assert.That(other.Any(r => r.forceRenderingOff), Is.False);
-            Assert.That(walk.Ringed(RingKind.Pending, rank: 1), Is.Empty, "Q previews the canopy without a persistent ring");
+            Assert.That(walk.Ringed(RingKind.Pending), Does.Contain(Rival));
             Assert.That(bridge.Proposals.Count, Is.EqualTo(sent));
             await walk.Mark(Second, "PendingFell");
-            Assert.That(other.All(r => r.forceRenderingOff), Is.True);
+            Assert.That(other.Any(r => r.forceRenderingOff), Is.False);
+            Assert.That(walk.Ringed(RingKind.Pending), Does.Contain(Second));
             await walk.Mark(Rival, "");
+            Assert.That(walk.Ringed(RingKind.Pending), Does.Not.Contain(Rival));
             Assert.That(rival.Select(r => (r.enabled, r.forceRenderingOff, r.shadowCastingMode)), Is.EqualTo(original));
             Assert.That(walk.Stand.Previewing, Is.True);
             walk.Stand.TogglePreview(walk.Display);
@@ -1092,7 +1120,7 @@ public sealed class RackFirstWalkTests
             bridge.Apply("q2", "PendingFell");
             await walk.Mark("P", "CropTree"); // the stale revision forces a snapshot refresh
             Assert.That(walk.Stand.Previewing, Is.True);
-            Assert.That(Model("q2").All(r => r.forceRenderingOff), Is.True);
+            Assert.That(Model("q2").Any(r => r.forceRenderingOff), Is.False);
             await walk.Mark("q2", "");
             Assert.That(walk.Stand.Previewing, Is.False);
             Assert.That(other.Any(r => r.forceRenderingOff), Is.False);

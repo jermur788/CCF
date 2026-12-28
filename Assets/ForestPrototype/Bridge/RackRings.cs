@@ -65,6 +65,31 @@ internal sealed class RingMesh
 
 internal static class RackRings
 {
+    internal static Mesh Barrel()
+    {
+        const int sides = 48;
+        var vertices = new Vector3[(sides + 1) * 2];
+        var uv = new Vector2[vertices.Length];
+        var triangles = new int[sides * 6];
+        for (int i = 0; i <= sides; i++)
+        {
+            float turn = (float)i / sides;
+            float angle = turn * 2 * Mathf.PI;
+            int k = i * 2;
+            vertices[k] = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
+            vertices[k + 1] = vertices[k] + Vector3.up;
+            uv[k] = new Vector2(turn, 0);
+            uv[k + 1] = new Vector2(turn, 1);
+            if (i == sides) break;
+            int t = i * 6;
+            triangles[t] = k;
+            triangles[t + 1] = triangles[t + 3] = k + 1;
+            triangles[t + 2] = triangles[t + 4] = k + 2;
+            triangles[t + 5] = k + 3;
+        }
+        return new Mesh { name = "Gold waypoint", vertices = vertices, uv = uv, triangles = triangles };
+    }
+
     // Rivals by the engine's rank, strongest first: a deep, muted crimson that fades through softer
     // reds to a light warm tint at rank 5. Strength reads as deeper and more opaque (RackStand.RingTint).
     // Every step stays within a few degrees of red, so none can be mistaken for the amber Crop
@@ -122,11 +147,11 @@ internal static class RackRings
     // Adds one ring that follows the floor. height(x, z) gives the floor height, and up(x, z) the way out of a hill
     // (none: the ground is flat). Seen from above, a ring on a hill has the same size and place as on the map.
     public static void Append(RingMesh mesh, Vector3 centre, float radius, RingKind kind, Color colour, Func<float, float, float> height,
-        Func<float, float, Vector3> up = null)
+        Func<float, float, Vector3> up = null, bool independent = false)
     {
         var shape = Shape(kind);
         // Suggestions and the teaching cue stay visible when a local rival group fades.
-        float partner = kind is RingKind.HabitatFocus or RingKind.CropCandidate or RingKind.HabitatCandidate ? -1 : 0;
+        float partner = independent || kind is RingKind.HabitatFocus or RingKind.CropCandidate or RingKind.HabitatCandidate ? -1 : 0;
         if (shape.Line) Strip(mesh, centre, radius, Line, shape.Dashes, shape.Fill, partner, colour, height, up);
         if (!shape.Dots) return;
         float at = shape.Line ? radius + Apart : radius, round = 2 * Mathf.PI * at;

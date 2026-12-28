@@ -265,7 +265,7 @@ public sealed class RackStandTests
     });
 
     [Test]
-    public void RootCushionsFollowTheGapPreviewAndReturnWithTheTree() => Run(Woodland(), async walk =>
+    public void RootCushionsStayUnderMarkedTreesDuringGapPreview() => Run(Woodland(), async walk =>
     {
         var moss = Object.FindAnyObjectByType<WoodlandFloor>().RootMoss;
         moss.Refresh();
@@ -274,12 +274,12 @@ public sealed class RackStandTests
         await walk.Mark("C", "PendingFell");
         var display = new RackDisplay();
         walk.Stand.TogglePreview(display);
-        Assert.That(walk.Stand.Previewing && moss.Dirty);
+        Assert.That(walk.Stand.Previewing && !moss.Dirty);
         moss.Refresh();
-        Assert.That(moss.Mesh.vertexCount, Is.LessThan(points.Length));
-        Assert.That(moss.Mask.GetRawTextureData().Count(b => b > 128), Is.LessThan(cover.Count(b => b > 128)));
+        Assert.That(moss.Mesh.vertexCount, Is.EqualTo(points.Length));
+        Assert.That(moss.Mask.GetRawTextureData().Count(b => b > 128), Is.EqualTo(cover.Count(b => b > 128)));
         walk.Stand.EndPreview();
-        Assert.That(moss.Dirty);
+        Assert.That(moss.Dirty, Is.False);
         moss.Refresh();
         CollectionAssert.AreEqual(points, moss.Mesh.vertices);
         CollectionAssert.AreEqual(cover, moss.Mask.GetRawTextureData());

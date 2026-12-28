@@ -352,7 +352,7 @@ internal sealed class RackWalkHud : IRackHudView
             s.PreviewKey);
         Prompt(sightShortcuts, rivals + "    [E] Inspect    [T] Tablet    [Tab] Cursor    [R] HUD    [Esc] Close / pause → Return to Map");
         rack.text = $"Rack {s.Occupied + 1}";
-        Prompt(objective, s.Previewing ? "Canopy gap preview   ·   [Q] Restore trees   ·   No growth or light forecast" :
+        Prompt(objective, s.Previewing ? "Orange outlines show proposed gaps   ·   [Q] Hide outlines" :
             s.Raised ? "Field Tablet   ·   Read only" :
             ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready));
         Competitors(s);
@@ -380,7 +380,7 @@ internal sealed class RackWalkHud : IRackHudView
         cursorHint.text = s.Free ? "Resume" : "Cursor";
         escapeHint.text = showNotes || s.Competitors != null ? "Close" : "Pause";
         Visible(previewKeys, s.PreviewKey != null);
-        previewHint.text = s.Previewing ? "Restore" : "Preview";
+        previewHint.text = s.Previewing ? "Hide gaps" : "Preview";
         sprayHint.text = showNotes && InspectKeys(s) is string keys ? keys :
             s.OfferPaint && s.Spray != null ? "Left-click to spray   ·   Right-click to clear" : rivals;
         Visible(notice, !s.Raised && s.Notice != null);

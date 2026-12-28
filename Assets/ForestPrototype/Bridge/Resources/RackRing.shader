@@ -8,6 +8,7 @@ Shader "CCF/Rack Ring"
 {
     Properties
     {
+        _ZTest ("Depth test", Float) = 4
         _Visibility ("Visibility", Range(0, 1)) = 1
         _LeastPixels ("Thinnest line, in pixels of a 720-line picture", Float) = 2
     }
@@ -17,14 +18,14 @@ Shader "CCF/Rack Ring"
         Pass
         {
             // Lies on the floor behind trunks, plants and stumps: tested against depth, never written to it.
-            ZWrite Off ZTest LEqual Cull Off
+            ZWrite Off ZTest [_ZTest] Cull Off
             Blend SrcAlpha OneMinusSrcAlpha
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
-            float _LeastPixels, _Visibility;
+            float _LeastPixels, _Visibility, _ZTest;
 
             struct Attributes
             {
@@ -49,17 +50,14 @@ Shader "CCF/Rack Ring"
             Varyings Vert(Attributes input)
             {
                 float4 middle = TransformWorldToHClip(input.position);
-                // Crown chevron. Offset in screen pixels while retaining the
-                // actual crown depth for occlusion by nearer stems and foliage.
-                if (input.pattern.w < -1.5)
+                // Only the barrel uses ordinary local-space vertices and UVs.
+                if (_ZTest == 8)
                 {
                     Varyings marker;
-                    marker.position = middle;
-                    marker.position.xy += input.along.xy * float2(_ScreenParams.y / _ScreenParams.x, UNITY_MATRIX_P._m11 < 0 ? -1 : 1)
-                        * (middle.w / 360);
-                    marker.across = float2(0, 1);
+                    marker.position = TransformObjectToHClip(input.position);
+                    marker.across = input.along.xy;
                     marker.pattern = float2(0, 1);
-                    marker.colour = input.colour;
+                    marker.colour = half4(1, .63, .065, 1);
                     return marker;
                 }
                 float4 edge = TransformWorldToHClip(input.edge);
@@ -93,6 +91,14 @@ Shader "CCF/Rack Ring"
 
             half4 Frag(Varyings i) : SV_Target
             {
+                if (_ZTest == 8)
+                {
+                    float rim = min(i.across.y, 1 - i.across.y);
+                    float band = max(.022, fwidth(i.across.y) * 1.6);
+                    float stave = abs(frac(i.across.x * 12 + .5) - .5);
+                    float alpha = rim < band ? .94 : stave < .025 ? .48 : .055;
+                    return half4(i.colour.rgb, alpha);
+                }
                 float cover = saturate(i.across.y - abs(i.across.x) + .5);
                 float pixel = max(length(float2(ddx(i.pattern.x), ddy(i.pattern.x))), 1e-5);
                 float dash = i.pattern.y >= 1 ? 1 : saturate((Drawn(i.pattern.x + .5 * pixel, i.pattern.y) - Drawn(i.pattern.x - .5 * pixel, i.pattern.y)) / pixel);
