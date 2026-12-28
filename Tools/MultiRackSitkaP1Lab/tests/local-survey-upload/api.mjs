@@ -22,6 +22,7 @@ const same = (actual, expected, title) => check(JSON.stringify(actual) === JSON.
 
 await withFreshServer(async ({ baseUrl, scratch }) => {
   const base = new URL(baseUrl);
+  same(base.hostname, '127.0.0.1', 'the survey endpoint runs on IPv4 loopback');
   // Plain node:http, so a test can leave out or falsify any header and can send a body of undeclared length.
   const call = (method, path, { body, type, origin = base.origin, cap = base.pathname } = {}) => new Promise((resolve, reject) => {
     const all = {};
@@ -96,6 +97,9 @@ await withFreshServer(async ({ baseUrl, scratch }) => {
   const drone = await upload('open', 'drone.geojson', files.DRONE_GEOJSON);
   same(drone.json.upload.plot.estimates.map((e) => [e.label, e.trees]), [['Species', 1], ['Stem diameter (DBH)', 1], ['Crown radius', 1]], 'the drone file’s estimated values are counted');
   check(drone.json.upload.plot.detectedFromAir === true && /0\.25 ha/.test(drone.json.upload.plot.sizeText), 'it is marked as seen from the air, with the size of its boundary', drone.json.upload.plot);
+  const view = drone.json.current.view;
+  check(view.readiness === 'InventoryOnly' && view.canAdvanceTime === false && drone.json.inspection.canAdvanceTime === false
+    && view.blockerChecklist.length > 0, 'an inventory-only file opens with time locked and the reasons listed');
   const l1 = drone.json.current.view.observedYear0.trees.find((t) => t.sourceTreeId === 'L1');
   check(l1.dbhCm.value === null && l1.status?.value !== 'Alive', 'a tree with no diameter or status keeps them blank', l1);
   const marked = plot0(await upload('check', 'trees.csv', files.TREE_LIST_CSV));
@@ -116,7 +120,7 @@ await withFreshServer(async ({ baseUrl, scratch }) => {
   }
   const settled = JSON.stringify(await current());
   const unchosen = await upload('open', 'two.zip', files.TWO_PLOT_ZIP);
-  check(unchosen.status === 409 && typeof unchosen.json.refusal.message === 'string', 'opening without choosing a plot is refused', unchosen.json);
+  check(unchosen.status === 409 && unchosen.json.refusal.code === 'PlotSelectionRequired' && /choose one plot/i.test(unchosen.json.refusal.message), 'opening without choosing a plot is refused', unchosen.json);
   const missing = await upload('open', 'two.zip', files.TWO_PLOT_ZIP, 'IPlus_Nowhere');
   check(missing.status === 409 && /not in this file/.test(missing.json.refusal.title), 'a plot that is not in the file is refused', missing.json);
   const many = await upload('check', 'many.zip', files.manyPlotsArchive(201, 1));
@@ -182,6 +186,22 @@ await withFreshServer(async ({ baseUrl, scratch }) => {
   }
   await upload('open', 'two.zip', files.TWO_PLOT_ZIP, 'IPlus_Alderwood');
   check(JSON.stringify(await current()) === settled, 'the earlier survey is open again for the next checks');
+
+  // The compressed requests fit the HTTP limit. Check both steps independently, including direct open without a preview.
+  for (const [name, bytes, code, limit] of [
+    ['living.csv', files.manyTreesCsv(3001, 3001), 'CapLivingStemsExceeded', /3,000 living trees/],
+    ['records.csv', files.manyTreesCsv(20001), 'CapTotalRecordsExceeded', /20,000 (tree )?records/],
+    ['large.zip', files.sizeLimitArchive(true), 'CapUncompressedBytesExceeded', /64 MiB (after unzipping|unzipped)/],
+    ['false-size.zip', files.sizeLimitArchive(true, true), 'CapUncompressedBytesExceeded', /64 MiB (after unzipping|unzipped)/]]) {
+    for (const step of ['check', 'open']) {
+      const reply = await upload(step, name, bytes);
+      const refusal = reply.json?.refusal;
+      const shown = refusal && [refusal.title, refusal.message, ...refusal.details].join(' ');
+      check(reply.status === 409 && refusal?.code === code && limit.test(shown) && /export/i.test(refusal.message)
+        && !LEAK.test(shown) && !shown.includes(code), name + ' (' + step + ') gives the typed refusal, limit and remedy', [reply.status, refusal]);
+    }
+  }
+  check(JSON.stringify(await current()) === settled, 'all four limit refusals leave the open survey unchanged');
 
   // ---- size limits
   const big = Buffer.alloc(LIMIT + 1, 65);
@@ -259,6 +279,18 @@ await withFreshServer(async ({ baseUrl, scratch }) => {
   });
   await new Promise((resolve) => setTimeout(resolve, 200));
   check((await current()).inspection.active === false, 'an upload that is cut off opens nothing');
+
+  // Keep the large replies separate and release each survey before opening the next one.
+  for (const [name, bytes, count] of [['living.csv', files.manyTreesCsv(3000, 3000), 3000],
+    ['records.csv', files.manyTreesCsv(20000), 20000], ['exact.zip', files.sizeLimitArchive(), 1]]) {
+    const checked = await upload('check', name, bytes);
+    check(checked.status === 200 && plot0(checked)?.treeCount === count && plot0(checked).canOpen,
+      name + ' at the limit lists the whole plot', checked.text.slice(0, 250));
+    const opened = await upload('open', name, bytes);
+    check(opened.status === 200 && opened.json.current.view.observedYear0.trees.length === count
+      && opened.json.inspection.canAdvanceTime === false, name + ' at the limit opens read-only without truncation', opened.text.slice(0, 250));
+    await exit();
+  }
 
   // ---- large files stay quick enough to use
   const began = Date.now();

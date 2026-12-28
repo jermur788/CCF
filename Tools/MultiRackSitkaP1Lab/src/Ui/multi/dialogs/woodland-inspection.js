@@ -270,6 +270,13 @@ function fieldValueText(name, field) {
   return num(field.value) + (unit ? ' ' + unit : '');
 }
 
+// Keep an estimate labelled even when the player reads the list without selecting the tree.
+function fieldCell(name, field, recordedClass) {
+  const value = fieldValueText(name, field);
+  return el('td', { class: value === null ? 'not-recorded' : recordedClass }, value === null ? labelsOf().notRecorded : value,
+    value !== null && field.provenance === 'Inferred' ? el('span', { class: 'tag survey-badge estimated' }, 'Estimated') : null);
+}
+
 function fieldSourceText(field) {
   const labels = labelsOf();
   const parts = [labels.provenance[field.provenance] || labels.notRecorded];
@@ -289,11 +296,9 @@ function renderTreeInspector() {
   }
   const rows = TREE_FIELDS.map((name) => {
     const field = tree[name];
-    const value = fieldValueText(name, field);
     return el('tr', { 'data-insp-field': name },
       el('th', { scope: 'row' }, labels.fields[name]),
-      el('td', { class: value === null ? 'not-recorded' : 'recorded' }, value === null ? labels.notRecorded : value,
-        value !== null && field.provenance === 'Inferred' ? el('span', { class: 'tag survey-badge estimated' }, 'Estimated') : null),
+      fieldCell(name, field, 'recorded'),
       el('td', { class: 'small-note' }, fieldSourceText(field)));
   });
   const origin = state.inspection.view.observedYear0.coordinateOrigin;
@@ -313,21 +318,16 @@ function renderTreeInspector() {
 }
 
 function renderTreeList() {
-  const labels = labelsOf();
   const trees = treesOf();
   const rows = trees.slice(0, listShown).map((t) => {
     const selected = t.sourceTreeId === state.inspection.selectedTreeId;
-    const cell = (name) => {
-      const value = fieldValueText(name, t[name]);
-      return el('td', { class: value === null ? 'not-recorded' : 'num' }, value === null ? labels.notRecorded : value);
-    };
     return el('tr', { class: selected ? 'selected' : null },
       el('td', null, el('button', { type: 'button', class: 'small link-like', 'data-insp-select': t.sourceTreeId,
         'data-focus-key': 'insp-list:' + t.sourceTreeId, 'aria-pressed': String(selected) }, t.sourceTreeId)),
-      el('td', null, t.speciesName.value || labels.notRecorded),
-      el('td', null, t.vitalStatus.value ? labels.vitalStatus[t.vitalStatus.value] : labels.notRecorded),
-      cell('dbhCm'),
-      cell('heightM'),
+      fieldCell('speciesName', t.speciesName, null),
+      fieldCell('vitalStatus', t.vitalStatus, null),
+      fieldCell('dbhCm', t.dbhCm, 'num'),
+      fieldCell('heightM', t.heightM, 'num'),
       el('td', null, t.positionLocalM.value === null ? 'No position recorded' : mapDrawn ? 'Plotted' : 'Not drawn'));
   });
   const more = trees.length - rows.length;
@@ -347,8 +347,13 @@ function renderSpecies() {
     el('td', { class: 'num' }, String(c.totalTrees)),
     el('td', { class: 'num' }, String(c.livingTrees)),
     el('td', { class: 'small-note' }, labels.speciesCategoryNotes[c.category])));
+  // One row can group trees whose species names came from different sources.
+  const inferred = new Set(treesOf().filter(t => t.speciesName.provenance === 'Inferred').map(t => t.speciesRawName));
+  const recorded = new Set(treesOf().filter(t => t.speciesName.provenance === 'Observed').map(t => t.speciesRawName));
   const speciesRows = breakdown.species.map((row) => el('tr', null,
-    el('th', { scope: 'row' }, el('em', null, row.rawName)),
+    el('th', { scope: 'row' }, el('em', null, row.rawName),
+      inferred.has(row.rawName) ? el('span', { class: 'tag survey-badge estimated' },
+        recorded.has(row.rawName) ? 'Estimated for some trees' : 'Estimated') : null),
     el('td', null, labels.speciesCategories[row.category]),
     el('td', { class: 'num' }, String(row.totalTrees)),
     el('td', { class: 'num' }, String(row.livingTrees))));

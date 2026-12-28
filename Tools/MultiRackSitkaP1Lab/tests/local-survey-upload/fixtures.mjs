@@ -1,7 +1,7 @@
 // Small synthetic survey files for the Import Local Survey / Drone-LiDAR Woodland tests. Every tree here is invented for
 // testing; no value describes a real woodland. The two real plots (tests/Core/WoodlandImport/Fixtures/Qualified) are only read.
 import { readFileSync } from 'node:fs';
-import { crc32 } from 'node:zlib';
+import { crc32, deflateRawSync } from 'node:zlib';
 
 export const QUALIFIED_DONADEA = readFileSync(
   new URL('../Core/WoodlandImport/Fixtures/Qualified/ie-donadea-mhf-subset.dwca.zip', import.meta.url));
@@ -70,32 +70,34 @@ export const boundaryGeoJson = (corners, ...trees) => collection([
   ...trees.map(([x, y], i) => point('P' + (i + 1), x, y, { height_m: 10 })),
 ]);
 
-export function manyTreesCsv(count) {
+export function manyTreesCsv(count, living = 2900) {
   const rows = ['tree_id,x_m,z_m,species,dbh_cm,height_m,status'];
   const species = ['Picea sitchensis', 'Fagus sylvatica', 'Betula pendula', 'Quercus petraea'];
   for (let i = 0; i < count; i++) {
     rows.push(['M' + String(i).padStart(5, '0'), (i % 60) * 2.5, Math.floor(i / 60) * 2.5, species[i % 4], 8 + (i % 50), 6 + (i % 25),
-      i >= 2900 ? 'dead' : 'alive'].join(','));
+      i >= living ? 'dead' : 'alive'].join(','));
   }
   return Buffer.from(rows.join('\n') + '\n');
 }
 
-// ---- Integrate+ / TreMs Darwin Core archive (a stored, uncompressed zip) ------------------------------------------------
+// ---- Integrate+ / TreMs Darwin Core archive (stored by default) ------------------------------------------------
 
 export function zipOf(entries) {
   const locals = [];
   const central = [];
   let offset = 0;
-  for (const [name, content] of entries) {
+  for (const [name, content, compress, declaredSize] of entries) {
     const nameBytes = Buffer.from(name);
-    const data = Buffer.from(content);
-    const crc = crc32(data);
+    const raw = Buffer.isBuffer(content) ? content : Buffer.from(content);
+    const data = compress ? deflateRawSync(raw) : raw;
+    const size = declaredSize ?? raw.length;
+    const crc = crc32(raw);
     const head = Buffer.alloc(30);
     head.writeUInt32LE(0x04034b50, 0); head.writeUInt16LE(20, 4); head.writeUInt16LE(0x5c21, 12);
-    head.writeUInt32LE(crc, 14); head.writeUInt32LE(data.length, 18); head.writeUInt32LE(data.length, 22); head.writeUInt16LE(nameBytes.length, 26);
+    head.writeUInt16LE(compress ? 8 : 0, 8); head.writeUInt32LE(crc, 14); head.writeUInt32LE(data.length, 18); head.writeUInt32LE(size, 22); head.writeUInt16LE(nameBytes.length, 26);
     const dir = Buffer.alloc(46);
     dir.writeUInt32LE(0x02014b50, 0); dir.writeUInt16LE(20, 4); dir.writeUInt16LE(20, 6); dir.writeUInt16LE(0x5c21, 14);
-    dir.writeUInt32LE(crc, 16); dir.writeUInt32LE(data.length, 20); dir.writeUInt32LE(data.length, 24); dir.writeUInt16LE(nameBytes.length, 28);
+    dir.writeUInt16LE(compress ? 8 : 0, 10); dir.writeUInt32LE(crc, 16); dir.writeUInt32LE(data.length, 20); dir.writeUInt32LE(size, 24); dir.writeUInt16LE(nameBytes.length, 28);
     dir.writeUInt32LE(offset, 42);
     locals.push(head, nameBytes, data);
     central.push(dir, nameBytes);
@@ -114,6 +116,16 @@ const META = '<?xml version="1.0" encoding="UTF-8"?><archive xmlns="http://rs.td
   table('core', 'Occurrence', 'occurrence.txt', 'id', ['occurrenceID', 'scientificName', 'verbatimCoordinates', 'countryCode']) +
   table('extension', 'MeasurementOrFact', 'measurementorfact.txt', 'coreid',
     ['measurementType', 'measurementRemarks', 'measurementValue', 'measurementUnit', 'measurementMethod']) + '</archive>';
+
+// Pad the last table the reader actually inflates. Short blank lines add bytes without adding records.
+// For the false-size case both ZIP headers say the total is exactly 64 MiB. The CRC covers the real data.
+export function sizeLimitArchive(over = false, understate = false) {
+  const core = 'occurrenceID\tscientificName\tverbatimCoordinates\tcountryCode\n101_IPlus_Wood\tAlnus glutinosa\t1, 1\tIE\n';
+  const remaining = 64 * 1024 * 1024 - Buffer.byteLength(META) - Buffer.byteLength(core);
+  const facts = Buffer.alloc(remaining + Number(over), ' '.repeat(4095) + '\n');
+  facts.write('occurrenceID\tmeasurementType\tmeasurementRemarks\tmeasurementValue\tmeasurementUnit\tmeasurementMethod\n');
+  return zipOf([['meta.xml', META], ['occurrence.txt', core], ['measurementorfact.txt', facts, true, understate ? remaining : undefined]]);
+}
 
 /** trees: [occurrenceId, species, "x, y", dbhCm|null, heightM|null, status ("1" living, "0" dead)|null] */
 export function surveyArchive(trees) {

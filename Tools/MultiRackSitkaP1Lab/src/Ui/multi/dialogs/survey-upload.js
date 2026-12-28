@@ -205,6 +205,8 @@ async function onPlotPicked() {
 
 function setOpening(active) {
   opening = active;
+  // A repeated Escape can force a native close even after a cancelled close request.
+  byId('survey-upload-dialog').setAttribute('closedby', active ? 'none' : 'closerequest');
   state.busy = active;
   for (const id of ['survey-upload-cancel', 'survey-upload-file']) byId(id).disabled = active;
   for (const input of document.querySelectorAll('input[name="survey-plot"]')) {
@@ -268,6 +270,18 @@ export function openSurveyUpload() {
 
 export function wireSurveyUpload() {
   const dialog = byId('survey-upload-dialog');
+  const inspect = byId('inspect-dialog');
+  const upload = byId('inspect-upload');
+  upload.addEventListener('click', () => {
+    if (state.busy) return;
+    // Switch modals in one click. Waiting for the queued close event lets a second click hit the menu.
+    inspect.close();
+    openSurveyUpload();
+    if (!dialog.open) return;
+    dialog.addEventListener('close', () => {
+      if (!state.inspection) openDialog(inspect, upload);
+    }, { once: true });
+  });
   byId('survey-upload-menu').addEventListener('click', () => {
     openSurveyUpload();
     // Woodland details closes as this window opens, so its own button cannot take the keyboard back; the More button led there.

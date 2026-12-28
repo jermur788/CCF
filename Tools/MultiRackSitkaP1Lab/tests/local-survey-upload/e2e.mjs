@@ -4,9 +4,10 @@
 //
 // Run from the lab after a Release build of the UI:
 //   DOTNET=<dotnet> CHROMIUM=/usr/bin/chromium-browser CCF_ANGLE=gl PLAYWRIGHT_MODULE=<playwright>/index.js \
-//     timeout 180s node tests/local-survey-upload/e2e.mjs [--shots <dir>] [--sizes 1920x1080,1280x720] [--parts import,return]
+//     timeout 180s node tests/local-survey-upload/e2e.mjs [--shots <dir>] [--sizes 1920x1080,1280x720] [--parts import,return,handover]
 //
 // Mutation self-test: SURVEY_MUTATE=<name> breaks one thing in the served page, from this driver only; the run must then fail.
+// Paint self-test: SURVEY_PAINT_FAULT=covered with --parts paint runs just the drone display checks under a served CSS fault.
 // Timing self-test: SURVEY_LATE_CLOSE=<ms> makes the import window's close event arrive that much later; the run must still pass.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync } from 'node:fs';
@@ -15,17 +16,19 @@ import { join } from 'node:path';
 import { chromiumLaunchArgs, defaultChromiumExecutable, withFreshServer } from '../shared/chromium-boot.mjs';
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
 import * as files from './fixtures.mjs';
+import { painted } from './painted.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf('--' + name); return i >= 0 ? args[i + 1] : fallback; };
 const SHOTS = opt('shots', '');
 const SIZES = opt('sizes', '1920x1080,1280x720').split(',').map((s) => s.split('x').map(Number));
-const PARTS = opt('parts', 'import,return').split(',');
+const PARTS = opt('parts', 'import,return,handover').split(',');
 const LOAD = '/api/multi/woodland/inspection/load';
 
 // [served module, exact text, replacement, …more text and replacements]: each undoes one promise this feature makes.
 const MUTATIONS = {
+  'inspect-upload-disconnected': ['dialogs/survey-upload.js', "upload.addEventListener('click'", "upload.addEventListener('dblclick'"],
   'stale-reply': ['dialogs/survey-upload.js', "if (mine !== request) return; // the player has already chosen another file or closed the window", '',
     'if (checking) checking.abort();', ''],
   'no-zoom': ['dialogs/survey-map.js', 'map.zoom = clamp(map.zoom * factor, 1, map.maxZoom);', ''],
@@ -49,6 +52,19 @@ const MUTATIONS = {
     "if (child instanceof Node) node.append(child); else node.insertAdjacentHTML('beforeend', String(child));"],
 };
 const MUTATE = process.env.SURVEY_MUTATE || '';
+// Serve the same fault on independent labels in the list, species mapping and tree details.
+const PAINT_FAULTS = {
+  hidden: 'display: none',
+  invisible: 'visibility: hidden',
+  opacity: 'opacity: 0',
+  transparent: 'color: transparent',
+  contrast: 'color: #3a3018 !important; background: #3a3018',
+  displaced: 'text-indent: -5000px',
+  offscreen: 'transform: translateX(5000px)',
+  covered: 'position: relative',
+};
+const PAINT_FAULT = process.env.SURVEY_PAINT_FAULT;
+if (PAINT_FAULT && !Object.hasOwn(PAINT_FAULTS, PAINT_FAULT)) throw new Error('unknown paint fault ' + PAINT_FAULT);
 const LATE_CLOSE_MS = Number(process.env.SURVEY_LATE_CLOSE || 0);
 if (MUTATE && !MUTATIONS[MUTATE]) throw new Error('unknown SURVEY_MUTATE ' + MUTATE);
 
@@ -69,10 +85,22 @@ async function run(browser, steps, width, height, baseUrl) {
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     const consoleErrors = [], pageErrors = [], httpErrors = [];
+    const outside = [];
+    page.on('request', (r) => { if (new URL(r.url()).origin !== new URL(baseUrl).origin) outside.push(r.url()); });
     const expected = { http: 0, drops: 0 }; // refusals this test causes on purpose; each is also asserted where it happens
     page.on('pageerror', (error) => pageErrors.push(String(error)));
     page.on('response', (r) => { if (r.status() >= 400) httpErrors.push(r.status() + ' ' + new URL(r.url()).pathname.split('/').slice(3).join('/')); });
     page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+    if (PAINT_FAULT) {
+      const labels = ':is(#inspection-tree-list .survey-badge, #inspection-species .survey-badge, #inspection-tree [data-insp-field="ageYears"] .not-recorded)';
+      let css = labels + ' { ' + PAINT_FAULTS[PAINT_FAULT] + ' !important; }';
+      if (PAINT_FAULT === 'covered') css += labels + '::after { content: ""; position: absolute; inset: 0; background: #142a21; z-index: 20; pointer-events: none; }';
+      await page.route('**/multi.css', async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, body: await response.text() + '\n' + css });
+        console.log('Served paint fault: ' + PAINT_FAULT);
+      });
+    }
     if (MUTATE) {
       const [module, ...edits] = MUTATIONS[MUTATE];
       await page.route('**/multi/' + module, async (route) => {
@@ -120,6 +148,15 @@ async function run(browser, steps, width, height, baseUrl) {
     }, LATE_CLOSE_MS);
 
     const $ = (id) => page.locator('#' + id);
+    const shown = async (target, words) => {
+      const ok = await painted(page, target, words);
+      if (!ok) console.log('Not painted: ' + target + ' ' + (words || ''));
+      return ok;
+    };
+    const field = (name, column, words) => shown(`#inspection-tree [data-insp-field="${name}"] td:${column}-of-type`, words);
+    const missing = async name => await field(name, 'first', 'Not recorded') && await field(name, 'last', 'Not recorded in the file');
+    const sourceShown = words => shown('#inspection-source', words);
+    const display = { page, $, shown, field, missing, sourceShown };
     // Reads until the value is the wanted one, for at most five seconds, and returns the last value read for the check to judge.
     const eventually = async (read, wanted) => {
       const until = Date.now() + 5000;
@@ -192,11 +229,14 @@ async function run(browser, steps, width, height, baseUrl) {
       check(at === where, title, at);
     };
 
-    await page.goto(baseUrl + 'multi');
+    const response = await page.goto(baseUrl + 'multi');
+    const policy = response.headers()['content-security-policy'] || '';
+    check(/script-src 'self'(?:;|$)/.test(policy) && /style-src 'self'(?:;|$)/.test(policy), 'only local scripts and styles are allowed', policy);
     await enter();
-    await steps({ page, width, height, expected, $, shot, noOverflow, give, problem, answered, plots, serverSays, woodland, saves, open, viewBox, mapCentre,
+    await steps({ display, page, width, height, expected, $, shot, noOverflow, give, problem, answered, plots, serverSays, woodland, saves, open, viewBox, mapCentre,
       lens, importFile, openFromDetails, enter, reloadPage, reloadDuringSurvey, leave, arrivesAt, eventually, closed, openImport, mapSettled });
 
+    check(outside.length === 0, 'all page requests stay on the local server', outside);
     check(pageErrors.length === 0, 'no page errors', pageErrors);
     check(httpErrors.length === expected.http && httpErrors.every((e) => e.startsWith('409 ')), 'no unexpected HTTP errors', { httpErrors, expected });
     const refusedLines = consoleErrors.filter((t) => /status of 409/.test(t)).length;
@@ -208,9 +248,110 @@ async function run(browser, steps, width, height, baseUrl) {
   }
 }
 
+// Exercise the gap between a native dialog closing and its queued close event.
+async function handoverSteps({ page, $, closed, give, plots, leave, openImport }) {
+  const catalogue = async () => {
+    await $('start-inspect').evaluate(button => button.click());
+    await $('inspect-choice-1').waitFor();
+  };
+  await catalogue();
+  for (const delay of [0, 100]) {
+    await $('inspect-upload').evaluate((button, delay) => {
+      window.menuHits = [];
+      const record = e => {
+        if (e.isTrusted && e.target.closest('#start-menu')) {
+          window.menuHits.push(e.target.closest('button')?.id || e.target.tagName);
+          e.stopImmediatePropagation(); // report a leaked click without starting a game
+        }
+      };
+      document.addEventListener('click', record, true);
+      button.addEventListener('click', () => {
+        window.pickerAtClick = document.getElementById('survey-upload-dialog').open;
+        // Hold the page's main thread while the second physical click arrives.
+        if (delay) { const until = performance.now() + 300; while (performance.now() < until) {} }
+      }, { once: true });
+      window.stopRecording = () => document.removeEventListener('click', record, true);
+    }, delay);
+    const box = await $('inspect-upload').boundingBox();
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    if (delay === 0) await page.mouse.dblclick(x, y);
+    else {
+      // Schedule the second click from the driver, without waiting for the browser to finish the first.
+      await Promise.all([page.mouse.click(x, y), page.waitForTimeout(delay).then(() => page.mouse.click(x, y))]);
+    }
+    await $('survey-upload-dialog').waitFor();
+    const result = await page.evaluate(() => { window.stopRecording(); return [window.pickerAtClick, window.menuHits]; });
+    check(result[0] && !result[1].length, 'double click with ' + delay + ' ms delay never exposes the Starting Menu', result);
+    await $('survey-upload-cancel').click();
+    await closed();
+  }
+  for (const from of ['Inspect', 'menu']) {
+    await openImport(from === 'Inspect' ? 'inspect-upload' : 'start-survey-upload');
+    await give('flight.geojson', files.DRONE_GEOJSON);
+    await plots().first().waitFor();
+    let release;
+    const hold = new Promise(resolve => { release = resolve; });
+    const path = '**/inspection/load?step=open*';
+    await page.route(path, async route => {
+      const response = await route.fetch();
+      await hold;
+      await route.fulfill({ response });
+    });
+    try {
+      const sent = page.waitForRequest(path);
+      await $('survey-upload-open').click();
+      await sent;
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      check(await painted(page, '#survey-upload-status', 'Opening the survey'), from + ': repeated Escape keeps the pending upload open');
+    } finally { release(); }
+    await $('inspection-view').waitFor();
+    await closed();
+    await page.unroute(path);
+    await $('opening-veil').waitFor({ state: 'hidden' });
+    check(await page.locator('dialog[open]').count() === 0 && await $('inspection-banner-title').evaluate(n => n === document.activeElement)
+      && await painted(page, '#inspection-banner-title', 'read-only'), from + ': the loaded survey has focus and no catalogue on top');
+    if (await $('inspect-dialog').isVisible()) await $('inspect-cancel').click();
+    await leave();
+    await $('start-menu').waitFor();
+  }
+}
+
+// A short path for deliberate stylesheet faults. It shares the import journey's actual checks.
+async function paintSteps({ display, openImport, importFile }) {
+  await openImport('start-survey-upload');
+  await importFile('drone.geojson', files.DRONE_GEOJSON);
+  await display.$('opening-veil').waitFor({ state: 'hidden' });
+  await checkDroneDisplay(display);
+}
+
+async function checkDroneDisplay({ page, $, field, missing, sourceShown, shown }) {
+  check(await missing('dbhCm') && await missing('ageYears'), 'L1 shows no invented stem diameter or age', await $('inspection-tree').innerText());
+  check(await field('heightM', 'first', '21 m') && await field('heightM', 'last', 'Recorded in the file')
+    && await field('crownRadiusM', 'first', 'Estimated') && await field('crownRadiusM', 'last', 'Estimated, not measured'),
+    'L1 distinguishes recorded height from radius estimated from crown area', await $('inspection-tree').innerText());
+  const listRow = page.locator('#inspection-tree-list tr').filter({ has: page.locator('[data-insp-select="L2"]') });
+  const speciesBadge = await shown(listRow.locator('td:nth-child(2) .estimated'), 'Estimated');
+  const diameterBadge = await shown(listRow.locator('td:nth-child(4) .estimated'), 'Estimated');
+  check(speciesBadge && diameterBadge && await listRow.locator('.estimated').count() === 2
+    && await shown(listRow.locator('td:nth-child(2)'), 'Picea sitchensis') && await shown(listRow.locator('td:nth-child(4)'), '25 cm')
+    && await shown(listRow.locator('td:nth-child(5)'), '17.5 m'),
+    'the list marks L2 species and diameter as estimated, leaving recorded height unmarked', await listRow.innerText());
+  const species = page.locator('#inspection-species th').filter({ hasText: 'Picea sitchensis' });
+  check(await shown(species.locator('em'), 'Picea sitchensis') && await shown(species.locator('.estimated'), 'Estimated'),
+    'species mapping flags the inferred species');
+  check(await sourceShown('drone.geojson') && await sourceShown('SHA-256') && await sourceShown('small trees under it are usually missed'),
+    'the drone source identifies the file and warns about missed trees below the canopy');
+  check(await shown('#insp-lock-advance', 'Advance one year') && await $('insp-lock-advance').isDisabled()
+    && await shown('#inspection-map-heading', 'Year-0') && await shown('#inspection-banner-title', 'read-only')
+    && await shown('#inspection-blockers li:first-child strong', 'diameter'),
+    'read-only Year 0 shows disabled Advance and the diameter blocker', await $('inspection-banner').innerText());
+}
+
 // Choosing a file, its plots, the map, and the read-only rule.
-async function importSteps({ page, width, height, expected, $, shot, noOverflow, give, problem, answered, plots, serverSays, woodland, saves, open, viewBox, mapCentre,
+async function importSteps({ display, page, width, height, expected, $, shot, noOverflow, give, problem, answered, plots, serverSays, woodland, saves, open, viewBox, mapCentre,
   lens, openFromDetails, reloadPage, leave, arrivesAt, eventually, closed, openImport }) {
+  const { shown, sourceShown, missing } = display;
   const woodlandBefore = await woodland();
   const savesBefore = await saves();
 
@@ -219,9 +360,53 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   const menu = await page.locator('.start-menu-panel').boundingBox();
   check(menu.y >= 0 && menu.y + menu.height <= height, 'the Starting Menu still fits the screen', menu);
   await shot('0-starting-menu');
+  // Demo 1 hides both catalogue launchers in every mode. Invoke the existing handler without changing the scope.
+  check(await page.evaluate(() => ['start-inspect', 'inspect-open'].every(id =>
+    getComputedStyle(document.getElementById(id)).display === 'none')), 'the two Inspect entries stay hidden');
+  await $('start-survey-upload').focus();
+  await $('start-inspect').evaluate(button => button.click());
+  await $('inspect-choice-1').check();
+  const upload = page.getByRole('button', { name: 'Upload Local Survey or Drone/LiDAR File', exact: true });
+  const catalogue = await $('inspect-choices').innerText();
+  check(/Donadea/.test(catalogue) && /Mersch/.test(catalogue) && await shown('#inspect-choices label:nth-child(1) strong', 'Donadea')
+    && await shown('#inspect-choices label:nth-child(2) strong', 'Mersch') && await shown(upload), 'upload sits beside both built-in plots', catalogue);
+  await noOverflow('Inspect a real woodland');
+  if (SHOTS) await $('inspect-dialog').screenshot({ path: join(SHOTS, `14-inspect-${width}x${height}.png`) });
+  const oneWindow = async (id, focus) => page.evaluate(([id, focus]) => {
+    const windows = document.querySelectorAll('dialog[open]');
+    return windows.length === 1 && windows[0].id === id && document.activeElement.id === focus;
+  }, [id, focus]);
+  for (const action of ['mouse', 'keyboard']) {
+    if (action === 'mouse') await upload.click();
+    else await page.keyboard.press('Enter');
+    const opened = await eventually(() => oneWindow('survey-upload-dialog', 'survey-upload-file'), Boolean);
+    check(opened && await shown('label[for="survey-upload-file"]', 'Survey file'), action + ' opens only the import window with focus on the file');
+    if (!opened) return;
+    if (action === 'mouse') await $('survey-upload-cancel').click();
+    else await page.keyboard.press('Escape');
+    await closed();
+    check(await oneWindow('inspect-dialog', 'inspect-upload') && await $('inspect-choice-1').isChecked() && await shown(upload),
+      action + ' returns to the upload button with Mersch still selected');
+  }
+  await page.keyboard.press('Escape');
+  await $('inspect-dialog').waitFor({ state: 'hidden' });
+  check(await eventually(() => page.evaluate(() => document.activeElement.id), id => id === 'start-survey-upload') === 'start-survey-upload',
+    'leaving the catalogue returns focus to the original menu control');
+  await $('start-inspect').evaluate(button => button.click());
+  await upload.click();
+  await $('survey-upload-dialog').waitFor();
+  await give('catalogue.csv', files.TREE_LIST_CSV);
+  await plots().first().waitFor();
+  await open();
+  // On a cold start the woodland loading screen can still cover the first survey.
+  await $('opening-veil').waitFor({ state: 'hidden' });
+  check(await page.locator('dialog[open]').count() === 0 && await $('inspection-banner-title').evaluate(n => n === document.activeElement)
+    && await shown('#inspection-banner-title', 'read-only') && await shown('[data-insp-tree="S1"] .insp-marker'), 'opening from Inspect goes straight to the survey with focus on the banner');
+  await leave();
+  await arrivesAt('menu', 'leaving the survey opened from Inspect returns to the menu');
   await openImport('start-survey-upload');
-  check(/up to 16 MB/.test(await $('survey-upload-dialog').innerText()), 'the window states the size limit up front');
-  for (const ending of ['.csv', '.tsv', '.geojson', '.zip']) check((await $('survey-upload-types').innerText()).includes(ending), 'the window names ' + ending + ' files up front');
+  check(await shown('label[for="survey-upload-file"]', 'up to 16 MB'), 'the window states the size limit up front');
+  for (const ending of ['.csv', '.tsv', '.geojson', '.json', '.zip']) check(await shown('#survey-upload-types', ending), 'the window names ' + ending + ' files up front');
   check(await $('survey-upload-open').isDisabled(), 'nothing can be opened before a file is chosen');
   await noOverflow('import window');
   await shot('1-import-window');
@@ -237,13 +422,18 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
 
   // ---- refusals from the server, and no answer at all
   for (const [name, bytes, words] of [['drone.geojson', files.GEOJSON_NO_UNITS, /does not say its positions are in metres/],
+    ['living.csv', files.manyTreesCsv(3001, 3001), /3,000 living trees[\s\S]*Export a smaller part/],
+    ['records.csv', files.manyTreesCsv(20001), /20,000 tree records[\s\S]*Export fewer records/],
+    ['large.zip', files.sizeLimitArchive(true), /64 MiB after unzipping[\s\S]*Export a smaller archive/],
     ['broken.csv', Buffer.from('tree_id,x_m,z_m\nA,1\n'), /row does not match/]]) {
     const reply = answered();
     await give(name, bytes);
     check((await reply).status() === 409, 'EXPECTED refusal: the server answers 409 for ' + name);
     expected.http++;
     const text = await problem();
-    check(words.test(text), name + ' is explained in plain words', text);
+    check(words.test(text) && await shown('#survey-upload-problem strong') && await shown('#survey-upload-problem p:first-of-type')
+      && await $('survey-upload-open').isDisabled() && await shown('#survey-upload-open'), name + ' is explained in plain words and cannot open', text);
+    if (SHOTS && name === 'large.zip') await $('survey-upload-dialog').screenshot({ path: join(SHOTS, `16-limit-${width}x${height}.png`) });
     check(!/[a-z][A-Z][a-z]+[A-Z]|Exception|409/.test(text), name + ' shows no code', text);
   }
   await shot('2-refused-file');
@@ -285,6 +475,9 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   await open();
   check((await $('inspection-banner-plot').innerText()).includes('IPlus_Birchfield — second.zip'), 'the banner names the plot and its file');
   check(await page.locator('#inspection-map .insp-tree').count() === 2, 'the chosen plot’s two trees are drawn');
+  const credit = await $('inspection-source').innerText();
+  check(await sourceShown('second.zip') && await sourceShown('Publisher') && await sourceShown('INRAE') && await sourceShown('Licence')
+    && await sourceShown('Citation') && await sourceShown('does not read them from your file'), 'archive credit explains its source and limits', credit);
   check(!(await $('start-menu').isVisible()), 'the Starting Menu steps aside');
   await openImport('survey-upload-switch');
   check((await $('survey-upload-plots').innerText()).includes('IPlus_Birchfield (on screen now)'), 'the open plot is marked in the list');
@@ -314,7 +507,16 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   await shot('4-drone-file');
   await open();
   check(await page.locator('.insp-boundary').count() === 1, 'the plot boundary from the file is drawn');
-  check(await page.locator('#inspection-banner-plot .survey-badge.estimated').count() === 1, 'the banner keeps the estimate mark');
+  check(await shown('#inspection-banner-plot .survey-badge.estimated', 'Some values are estimated'), 'the banner keeps the estimate mark');
+  await checkDroneDisplay(display);
+  if (SHOTS) {
+    // Show all three kinds of measurement below the sticky table heading, keeping the map in view.
+    await page.locator('#inspection-tree [data-insp-field="dbhCm"]').evaluate(row => {
+      const side = row.closest('.inspection-side');
+      side.scrollTop += row.getBoundingClientRect().top - side.getBoundingClientRect().top - row.closest('table').tHead.offsetHeight - 4;
+    });
+    await shot('15-drone-missing');
+  }
   const start = await viewBox();
   await $('inspection-zoom-in').click();
   check((await viewBox())[2] < start[2] * 0.8, 'the + button zooms in');
@@ -384,6 +586,9 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
   await give('my survey.csv', files.TREE_LIST_CSV);
   await plots().first().waitFor();
   await open();
+  await page.locator('[data-insp-tree="S3"]').click();
+  check(await missing('heightM') && await missing('crownRadiusM'),
+    'a CSV tree with no height or crown radius keeps both missing');
   await reloadPage();
   await $('inspection-view').waitFor();
   check((await $('inspection-banner-plot').innerText()).includes('my survey.csv') && await $('survey-upload-another').isVisible() && !(await $('survey-upload-switch').isVisible()),
@@ -604,7 +809,7 @@ const browser = await chromium.launch({ executablePath: defaultChromiumExecutabl
 try {
   await Promise.all(SIZES.map(([width, height]) => lane.run(width + 'x' + height, async () => {
     for (const part of PARTS) {
-      const steps = { import: importSteps, return: returnSteps }[part];
+      const steps = { import: importSteps, return: returnSteps, handover: handoverSteps, paint: paintSteps }[part];
       try { await withFreshServer(({ baseUrl }) => run(browser, steps, width, height, baseUrl), { label: 'survey-e2e' }); } catch (error) {
         check(false, 'the ' + part + ' part finished', String(error && error.message || error).replace(/\/s\/[0-9a-f]{64}/g, '/s/<cap>').slice(0, 480));
       }
