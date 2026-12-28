@@ -94,7 +94,6 @@ public sealed class WoodlandFloor : MonoBehaviour
     void LateUpdate()
     {
         if (!ground) return;
-        if (RootMoss?.Dirty == true) RootMoss.Refresh();
         bool active = scenario && scenario.RackPlanningV2Active;
         if (width != ground.lossyScale.x || approachRevision != StandApproachPath.Version || headland != active)
         {
@@ -138,8 +137,12 @@ public sealed class WoodlandFloor : MonoBehaviour
             }
             if (Rack != null && Report != null) Lighten();
             surface.colors32 = cover;
+            RootMoss?.SetFloor(cover, surface.uv);
             refreshCover = false;
         }
+        // The soft tufts need the same contact shade and light report as the
+        // litter. Both channels are ready only after the floor has been built.
+        if (RootMoss?.Dirty == true) RootMoss.Refresh();
     }
 
     void Lighten()
@@ -200,7 +203,9 @@ public sealed class WoodlandFloor : MonoBehaviour
 
     void DrawScatter(ScriptableRenderContext context, Camera eye)
     {
-        if (eye.cameraType == CameraType.Game) scatter?.Draw(eye);
+        if (eye.cameraType != CameraType.Game) return;
+        RootMoss?.ShowNear(eye.transform.position);
+        scatter?.Draw(eye);
     }
 
     void Rebuild()

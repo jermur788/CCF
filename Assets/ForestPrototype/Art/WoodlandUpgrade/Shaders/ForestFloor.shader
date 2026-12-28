@@ -11,7 +11,8 @@ Shader "CCF/Woodland/Forest Floor"
         _Moss("Moss colour", 2D) = "white" {}
         [Normal] _MossNormal("Moss detail", 2D) = "bump" {}
         _RootMask("Rack root aprons", 2D) = "black" {}
-        _Cushion("Solid moss cushion", Float) = 0
+        _MoundLight("Rack mound light", 2D) = "black" {}
+        _Cushion("Instanced moss", Float) = 0
         _Soil("Exposed track soil", 2D) = "white" {}
         _Relief("Hummocks and hollows", 2D) = "gray" {}
         [Toggle(_ALPHATEST_ON)] _AlphaClip("Scatter atlas", Float) = 0
@@ -44,6 +45,9 @@ Shader "CCF/Woodland/Forest Floor"
             TEXTURE2D(_RootMask);
             SAMPLER(sampler_RootMask);
             float4 _RootMask_ST;
+            TEXTURE2D(_MoundLight);
+            SAMPLER(sampler_MoundLight);
+            float4 _MoundLight_ST;
             float _Cushion;
             TEXTURE2D(_Moss);
             TEXTURE2D(_MossNormal);
@@ -58,13 +62,17 @@ Shader "CCF/Woodland/Forest Floor"
             {
                 half3 moss = SAMPLE_TEXTURE2D(_Moss, sampler_BaseMap, p).rgb;
                 half3 mossNormal = SampleNormal(p, TEXTURE2D_ARGS(_MossNormal, sampler_BumpMap), .85h);
-                half3 fresh = moss;
-                half brightness = Luminance(moss);
-                moss = lerp(moss, brightness.xxx, .28h) * half3(1.07h, .84h, .83h);
-                half coverage = smoothstep(.16h, .97h, amount + (brightness - .09h) * 2.9h);
-                surface.albedo = lerp(surface.albedo, moss, coverage);
-                WoodlandMoss(fresh, root, surface);
-                surface.normalTS = normalize(lerp(surface.normalTS, mossNormal, max(root, coverage)));
+                half density = amount + (Luminance(moss) - .09h) * 2.9h;
+                half coverage = max(root, smoothstep(.16h, .97h, density));
+                WoodlandMoss(moss, coverage, surface);
+                surface.normalTS = normalize(lerp(surface.normalTS, mossNormal, coverage));
+            }
+
+            // Blue already holds tone times reported weight. Expanding the
+            // two lerps avoids dividing and multiplying by that weight again.
+            half3 FloorLight(half4 cover)
+            {
+                return 1 + half3(-.30h, -.24h, -.20h) * cover.a + half3(.72h, .56h, .28h) * cover.b;
             }
 
             // The grid carries signed track distance in metres. Blend two
@@ -147,8 +155,27 @@ Shader "CCF/Woodland/Forest Floor"
 
             Varyings FloorVertex(Attributes input, half4 colours : COLOR, out half4 cover : TEXCOORD9)
             {
+                Varyings output = LitPassVertex(input);
                 cover = colours;
-                return LitPassVertex(input);
+                // Older mounds share instanced meshes. Sample light once per
+                // vertex. Other scatter atlas quadrants keep their own tint.
+                #if defined(_ALPHATEST_ON)
+                    bool mound = _Cushion > .5 && input.texcoord.x > .5 && input.texcoord.y < .5;
+                #else
+                    bool mound = _Cushion > .5;
+                #endif
+                UNITY_BRANCH if (mound)
+                {
+                    float2 uv = TRANSFORM_TEX(output.positionWS.xz, _MoundLight);
+                    cover = SAMPLE_TEXTURE2D_LOD(_MoundLight, sampler_MoundLight, uv, 0);
+                    #if !defined(_ALPHATEST_ON)
+                        // A solid hummock, clear of the wheel ruts. Use the same
+                        // litter shading with full moss cover on its surface.
+                        output.uv = float2(10, 3);
+                        cover.r = 4;
+                    #endif
+                }
+                return output;
             }
 
             half4 FloorFragment(Varyings input, half4 cover : TEXCOORD9,
@@ -162,29 +189,22 @@ Shader "CCF/Woodland/Forest Floor"
                     surface.smoothness *= 1 - SAMPLE_TEXTURE2D(_Roughness, sampler_BaseMap, input.uv).r;
                     // The lower right quadrant of the scatter atlas holds only moss.
                     if (input.uv.x > .5 && input.uv.y < .5)
-                        Moss(MossUV(input.positionWS.xz), 1, _Cushion, surface);
+                    {
+                        Moss(MossUV(input.positionWS.xz), 1, 0, surface);
+                        if (_Cushion > .5)
+                        {
+                            surface.albedo *= FloorLight(cover) * (1 - .63h * cover.y * cover.y);
+                            surface.occlusion *= 1 - .2h * cover.y;
+                        }
+                    }
                     input.normalWS *= IS_FRONT_VFACE(face, 1, -1);
                 #else
-                    UNITY_BRANCH if (_Cushion > .5)
-                    {
-                        surface = (SurfaceData)0;
-                        surface.alpha = surface.occlusion = 1;
-                        surface.normalTS = half3(0,0,1);
-                        Moss(MossUV(input.positionWS.xz), 1, 1, surface);
-                    }
-                    else
-                    {
-                        // On a hill the rack floor sends its own bumps, plus 3, beside the track distance (WoodlandFloor).
-                        float bump = input.uv.y > 1.5 ? input.uv.y - 3 : input.positionWS.y;
-                        half root = input.uv.y > .5 ? SAMPLE_TEXTURE2D(_RootMask, sampler_RootMask, TRANSFORM_TEX(input.positionWS.xz, _RootMask)).r : 0;
-                        Litter(input.positionWS.xz, bump, float2(input.uv.x, cover.x), input.uv.y > .5, root, surface);
-                        surface.albedo *= 1 - lerp(.63h, .24h, root) * cover.y * cover.y;
-                        surface.occlusion *= 1 - .2h * cover.y;
-                        // The rack walk's reported light: blue holds the tone times how far it is known, and
-                        // alpha how far. A floor without a report has zero in both and keeps its colours.
-                        half tone = saturate(cover.b / max(cover.a, .004h));
-                        surface.albedo *= lerp(half3(1,1,1), lerp(half3(.70h,.76h,.80h), half3(1.42h,1.32h,1.08h), tone), cover.a);
-                    }
+                    // On hills and raised tufts the UV holds the floor bump plus 3.
+                    float bump = input.uv.y > 1.5 ? input.uv.y - 3 : input.positionWS.y;
+                    half root = SAMPLE_TEXTURE2D(_RootMask, sampler_RootMask, TRANSFORM_TEX(input.positionWS.xz, _RootMask)).r;
+                    Litter(input.positionWS.xz, bump, float2(input.uv.x, cover.x), input.uv.y > .5, root, surface);
+                    surface.albedo *= FloorLight(cover) * (1 - lerp(.63h, .24h, root) * cover.y * cover.y);
+                    surface.occlusion *= 1 - .2h * cover.y;
                 #endif
                 surface.smoothness = clamp(surface.smoothness, .04h, .15h);
                 InputData lighting;

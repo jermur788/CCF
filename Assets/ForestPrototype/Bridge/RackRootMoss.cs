@@ -68,6 +68,14 @@ internal sealed class RackRootMoss
     readonly List<Vector3> normals = new();
     readonly List<Vector4> tangents = new();
     readonly List<int> triangles = new();
+    readonly List<Color32> colours = new();
+    readonly List<Vector2> litterUV = new();
+    readonly Texture2D lighting;
+    Color32[] floorColours;
+    Vector2[] floorUV;
+    readonly List<Vector3> visible = new();
+    readonly List<int> indices = new();
+    Vector3 lastEye = Vector3.positiveInfinity;
 
     internal RackRootMoss(WoodlandFloor floor, Rect area, Material litter)
     {
@@ -92,13 +100,57 @@ internal sealed class RackRootMoss
         Cushion = new Material(litter) { name = "Root cushions", enableInstancing = true, renderQueue = 2000 };
         Cushion.SetFloat("_Cushion", 1);
         Cushion.SetTexture("_BumpMap", litter.GetTexture("_MossNormal"));
+        // The older instanced mounds have shared vertices. Give them a small
+        // copy of the floor grid to look up their own light at draw time.
+        int cols = Mathf.RoundToInt(area.width * WoodlandFloor.StepsPerMetre) + 1;
+        int rows = Mathf.RoundToInt(area.height * WoodlandFloor.StepsPerMetre) + 1;
+        lighting = new Texture2D(cols, rows, TextureFormat.RGBA32, false, true)
+            { name = "Mound light", wrapMode = TextureWrapMode.Clamp };
+        var step = new Vector2(WoodlandFloor.StepsPerMetre / (float)cols, WoodlandFloor.StepsPerMetre / (float)rows);
+        void Bind(Material material)
+        {
+            material.SetTexture("_MoundLight", lighting);
+            material.SetTextureScale("_MoundLight", step);
+            material.SetTextureOffset("_MoundLight", new Vector2(.5f / cols, .5f / rows) - Vector2.Scale(origin, step));
+        }
+        Bind(Cushion);
+        Bind(Scatter);
         var holder = new GameObject("Root cushions");
         holder.transform.SetParent(floor.transform, false);
         Mesh = new Mesh { name = "Root cushions", indexFormat = IndexFormat.UInt32 };
         holder.AddComponent<MeshFilter>().sharedMesh = Mesh;
         var renderer = holder.AddComponent<MeshRenderer>();
-        renderer.sharedMaterial = Cushion;
+        // Draw root tufts as part of the litter, with exactly the same world
+        // texture, mask and lighting on both sides of their buried rim.
+        renderer.sharedMaterial = litter;
         renderer.shadowCastingMode = ShadowCastingMode.Off;
+    }
+
+    internal void SetFloor(Color32[] cover, Vector2[] uv)
+    {
+        floorColours = cover;
+        floorUV = uv;
+        lighting.SetPixelData(cover, 0);
+        lighting.Apply(false);
+        Dirty = true;
+    }
+
+    // Match the southwest-to-northeast split of WoodlandFloor.AddGrid. Sample
+    // both light and bump at the buried footprint, not at the raised crown.
+    void SampleFloor(Vector2 p, float groundY)
+    {
+        if (floorColours == null) return;
+        int stride = lighting.width;
+        Vector2 grid = (p - origin) * WoodlandFloor.StepsPerMetre;
+        int col = Mathf.Clamp((int)grid.x, 0, stride - 2);
+        int row = Mathf.Clamp((int)grid.y, 0, lighting.height - 2);
+        float x = Mathf.Clamp01(grid.x - col), z = Mathf.Clamp01(grid.y - row);
+        int sw = row * stride + col, ne = sw + stride + 1, side = sw + (x > z ? 1 : stride);
+        float a = 1 - Mathf.Max(x, z), b = Mathf.Min(x, z), c = Mathf.Abs(x - z);
+        colours.Add((Color)floorColours[sw] * a + (Color)floorColours[ne] * b + (Color)floorColours[side] * c);
+        Vector2 uv = floorUV[sw] * a + floorUV[ne] * b + floorUV[side] * c;
+        if (ground.Hills == null) uv.y = groundY + 3;
+        litterUV.Add(uv);
     }
 
     // Only bark that actually runs RootMoss can own an apron. This also covers
@@ -151,6 +203,9 @@ internal sealed class RackRootMoss
         normals.Clear();
         tangents.Clear();
         triangles.Clear();
+        colours.Clear();
+        litterUV.Clear();
+        lastEye = Vector3.positiveInfinity;
         foreach (var root in roots)
             if (root.bark && root.bark.gameObject.activeInHierarchy && !root.bark.forceRenderingOff)
                 Spread(root);
@@ -160,7 +215,33 @@ internal sealed class RackRootMoss
         Mesh.SetVertices(points);
         Mesh.SetNormals(normals);
         Mesh.SetTangents(tangents);
+        Mesh.SetUVs(0, litterUV);
+        Mesh.SetColors(colours);
         Mesh.SetTriangles(triangles, 0);
+        visible.Clear();
+        visible.AddRange(points);
+        if (indices.Capacity < triangles.Count) indices.Capacity = triangles.Count;
+    }
+
+    // Like rack scatter, update the visible set only after walking a metre.
+    // From 7 to 14 m lower each tuft into its apron before omitting it from
+    // both depth and colour. The full-detail positions never accumulate drift.
+    internal void ShowNear(Vector3 eye)
+    {
+        if ((eye - lastEye).sqrMagnitude < 1 || points.Count == 0) return;
+        lastEye = eye;
+        indices.Clear();
+        const int stride = Sides * 5 * 3;
+        for (int i = 0, start = 0; i < points.Count; i += VerticesPerCushion, start += stride)
+        {
+            float distance = (points[i] - eye).sqrMagnitude;
+            if (distance >= 14 * 14) continue;
+            float sink = .09f * Mathf.SmoothStep(0, 1, (Mathf.Sqrt(distance) - 7) / 7);
+            for (int k = i; k < i + VerticesPerCushion; k++) visible[k] = points[k] - Vector3.up * sink;
+            for (int k = start; k < start + stride; k++) indices.Add(triangles[k]);
+        }
+        Mesh.SetVertices(visible);
+        Mesh.SetTriangles(indices, 0, false);
     }
 
     void Spread(Root root)
@@ -221,7 +302,9 @@ internal sealed class RackRootMoss
             var outward = new Vector3(offset.x, Vector2.Dot(slope, offset), offset.y).normalized;
             var normal = (up + roll * outward).normalized;
             var east = Vector3.ProjectOnPlane(new Vector3(1, slope.x, 0), normal).normalized;
-            points.Add(new Vector3(p.x, ground.Height(p.x, p.y) + rise / up.y, p.y));
+            float groundY = ground.Height(p.x, p.y);
+            SampleFloor(p, groundY);
+            points.Add(new Vector3(p.x, groundY + rise / up.y, p.y));
             normals.Add(normal);
             tangents.Add(new Vector4(east.x, east.y, 0, -1));
         }
@@ -233,7 +316,7 @@ internal sealed class RackRootMoss
             float lobe = 1 + .21f * Mathf.Cos(3 * a + shape * 6) + .1f * Mathf.Sin(4 * a);
             var spoke = way * Mathf.Cos(a) + across * (Mathf.Sin(a) * (.58f + .34f * shape));
             Point(centre + spoke * (radius * lobe * (.48f + .26f * ring)), ring == 2 ? -.03f : height * (.76f - .36f * ring),
-                ring == 2 ? 0 : .21f + .19f * ring);
+                ring == 2 ? 0 : ring == 0 ? .27f : .14f);
             int current = points.Count - 1, next = i == Sides - 1 ? current + 1 - Sides : current + 1;
             int inner = ring == 0 ? top : current - Sides;
             triangles.Add(inner);
@@ -250,6 +333,7 @@ internal sealed class RackRootMoss
     {
         CoreUtils.Destroy(Mesh);
         CoreUtils.Destroy(Mask);
+        CoreUtils.Destroy(lighting);
         CoreUtils.Destroy(Cushion);
         CoreUtils.Destroy(Scatter);
     }
