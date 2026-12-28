@@ -192,7 +192,7 @@ internal sealed class RackStand
         {
             if (hills != null) StandOnHill(stem, ground.Relief);
             else if (stem.burial > 0) stem.root.position += Vector3.up * ground.Relief.Lift(stem.root.position, stem.burial);
-            ground.RootMoss.Add(stem.root, stem.id, stem.dbh, stem.living);
+            ground.RootMoss.Add(stem.root, stem.id, stem.dbh, stem.living, stem.form);
         }
         float steepest = 0;
         foreach (var (p, radius) in feet) steepest = Mathf.Max(steepest, ground.Relief.SteepestSlope(p.x, p.z, radius));

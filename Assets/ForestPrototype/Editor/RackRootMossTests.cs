@@ -45,7 +45,7 @@ public sealed class RackRootMossTests
         var tree = Object.Instantiate(Resources.Load<GameObject>(model), stand).transform;
         tree.position = Foot + Vector3.up * floor.Rack.Land(Foot.x, Foot.z);
         tree.GetComponent<WoodlandSpruce>()?.Fit(id, 17, 1.8f, dbh, 1);
-        moss.Add(tree, id, dbh, living);
+        moss.Add(tree, id, dbh, living, Path.GetFileName(model).Replace("Sitka", ""));
         moss.Refresh();
         return tree;
     }
@@ -131,7 +131,9 @@ public sealed class RackRootMossTests
                 Assert.That(Vector3.Dot(n[i], up), Is.GreaterThan(.97f));
                 Assert.That(Cover(p), Is.GreaterThan(.95f), "bare soil under crown");
             }
-            Assert.That(Vector3.Dot(n[i], up), Is.Positive, $"inverted face {i}");
+            float alignment = Vector3.Dot(n[i], up);
+            Assert.That(alignment, Is.GreaterThan(.92f), $"tilted shoulder {i}");
+            if (k > 2 * RackRootMoss.Sides) Assert.That(alignment, Is.GreaterThan(.999f), $"rim {i}");
         }
     }
 

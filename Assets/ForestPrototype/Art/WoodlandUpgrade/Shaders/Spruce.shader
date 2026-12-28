@@ -99,7 +99,10 @@ Shader "CCF/Woodland/Spruce"
                 float seed = UNITY_ACCESS_INSTANCED_PROP(Spruce, _TreeData).z;
                 half shade = saturate(.5h - .5h * dot(normal, _MainLightPosition.xyz));
                 float2 uv = p.xz + height * float2(.53, -.71);
-                half patches = SAMPLE_TEXTURE2D(_Relief, sampler_BaseMap, uv * .71).r;
+                // Let the larger patches climb with the grain. Projecting
+                // both masks diagonally can leave a stripe around a pale bole.
+                float2 reachUV = rack ? p.xz * 1.12 + height * float2(.08, -.12) : uv * .71;
+                half patches = SAMPLE_TEXTURE2D(_Relief, sampler_BaseMap, reachUV).r;
                 half flecks = SAMPLE_TEXTURE2D(_Relief, sampler_BaseMap, (p.zx + height * float2(.18, .63)) * 3.2).r;
                 half3 moss = SAMPLE_TEXTURE2D(_Moss, sampler_BaseMap, rack ? MossUV(uv) : uv * 1.58).rgb;
                 half edge = .06h + .41h * seed + .33h * shade
@@ -108,7 +111,7 @@ Shader "CCF/Woodland/Spruce"
                 if (rack)
                 {
                     // The bark meets the apron even on a face with little moss above it.
-                    half foot = 1 - smoothstep(.055h, .24h, height);
+                    half foot = 1 - smoothstep(.055h, .29h, height);
                     WoodlandMoss(moss, max(foot, cover * .95h), surface);
                     return;
                 }
