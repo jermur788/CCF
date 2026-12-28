@@ -25,7 +25,7 @@ import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, rende
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, competitorTag, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
-import { renderPlanCompare, renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, extendInspection, planCompareHighlights, togglePlanCompare, renderRack, renderExtendTreatment, extendTreatmentAvailable, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
+import { closeCompareAfterHalf, renderPlanCompare, renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, extendInspection, planCompareHighlights, togglePlanCompare, renderRack, renderExtendTreatment, extendTreatmentAvailable, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { decorateControls, lessonById } from './tutorial/curriculum.js';
 import { extractionRackFrame, onExtractionRackPaneChange, renderExtractionRack, startScenarioTwo, wireExtractionRack } from './panels/extraction-rack.js';
 import { initIntro } from './intro/intro.js';
@@ -2431,6 +2431,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   // starts, and moves the yellow-gold next-action highlight. The runner's own "Pause this lesson" control still hides the
   // card, because the card then goes idle. Everything here is read from the rendered card; nothing in tutorial/ is changed.
   let lastTutorialStepKey = null;
+  let lastRackHalf = null;
   // The rack (1-based) a guided step keeps new Crop Trees to (lesson data cropRackOnly, drawn by the runner on the step card),
   // or null. Free play, the Woodland Builder and every other step return null: no restriction.
   function tutorialCropRackOnly() {
@@ -2453,6 +2454,12 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const dock = byId('tutorial-dock');
     const box = byId('learn-step');
     if (!dock || !box) return;
+    const half = tutorialRack1Half();
+    if (closeCompareAfterHalf(lastRackHalf, half) && standViewAvailable) {
+      // The map may already have drawn this turn with the previous proposal rings.
+      mapRenderer.render(buildMapFrame({ mapOnly: true }));
+    }
+    lastRackHalf = half;
     const running = box.childElementCount > 0 && box.querySelector('[data-tutorial-state="idle"]') === null;
     if (dock.getAttribute('data-tutorial-active') !== String(running)) {
       dock.setAttribute('data-tutorial-active', String(running));

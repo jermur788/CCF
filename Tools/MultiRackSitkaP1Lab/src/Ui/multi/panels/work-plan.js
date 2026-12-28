@@ -1095,6 +1095,14 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     hooks.renderAll();
   }
 
+  // The guided walk has a recap between the two marking halves. Leave ordinary plan edits alone.
+  export function closeCompareAfterHalf(previous, current) {
+    if (!state.planCompare || previous === current || (previous !== 'first' && previous !== 'second')) return false;
+    state.planCompare = null;
+    renderPlanCompare();
+    return true;
+  }
+
   async function readPlanCompare(compare) {
     const source = allAreas().find(a => rackHasFelling(a.areaId));
     Object.assign(compare, { key: rootKey(), proposal: null, message: null });
