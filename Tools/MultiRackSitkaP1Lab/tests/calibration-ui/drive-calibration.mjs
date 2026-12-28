@@ -364,16 +364,14 @@ async function journey(t) {
   delete like.url;
   check(like.mean < 6 && like.offPercent < 3 && like.bytes > 50000, 'the picture for the assistant matches the real screen', like);
   check(/^MOCK$/.test(await text('#chat-badge')), 'only the mock model is offered to this test');
-  await click('#chat-send');
+  await click('#chat-send-screen');
   await waitFor(`/MOCK REPLY/.test(document.getElementById('chat-thread').textContent)`, 'the mock reply');
   check(/Screen: \d{5,} bytes/.test(await text('#chat-thread')) && /with your screen/.test(await text('#chat-thread')) &&
-    (await run(`document.querySelectorAll('.turn-screen img').length`)) === 1, 'a message carries the picture by itself, and the chat shows what was sent');
-  await click('#chat-screen');
+    (await run(`document.querySelectorAll('.turn-screen img').length`)) === 1, 'Send with my screen adds the picture, and the chat shows what was sent');
   await run(`document.getElementById('chat-input').value = 'And without a picture?'`);
   await click('#chat-send');
   await waitFor(`document.querySelectorAll('.turn.assistant').length === 2`, 'the second mock reply');
-  check(/Screen: none/.test(await text('.turn.assistant:last-child')), 'with the box unticked no picture is sent');
-  await click('#chat-screen');
+  check(/Screen: none/.test(await text('.turn.assistant:last-child')), 'the ordinary Send button sends no picture');
   await fits('Chat');
   await shot('8-chat');
   const before = await run(`document.getElementById('game').clientWidth`);

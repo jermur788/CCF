@@ -1,6 +1,6 @@
 // Chat pane: the model picker (the server's allow-list only), the thread, the live-context indicator, Copy Context
 // Bundle and Clear Chat. The server builds the context for every turn; the page sends the typed message
-// and, unless the owner switches it off, a picture of the workbench as it looks at that moment.
+// and, only with the "Send with my screen" button, a picture of the workbench as it looks at that moment.
 
 import { api } from './api.js';
 import { byId, el, clear, setStatus } from './dom.js';
@@ -23,6 +23,7 @@ export async function initChat() {
       void send();
     }
   });
+  byId('chat-send-screen').addEventListener('click', () => void send(true));
   byId('chat-model').addEventListener('change', updateBadge);
   byId('clear-chat').addEventListener('click', () => void clearChat());
   byId('copy-bundle').addEventListener('click', () => void copyBundle());
@@ -57,11 +58,15 @@ async function loadProviders() {
   }
   if (options.length > 0) select.value = options[0].value;
   updateBadge();
-  const send = byId('chat-send');
-  send.disabled = options.length === 0;
+  enableSending(options.length > 0);
   if (options.length === 0) {
     showSystem(fallback);
   }
+}
+
+function enableSending(on) {
+  byId('chat-send').disabled = !on;
+  byId('chat-send-screen').disabled = !on;
 }
 
 function selected() {
@@ -115,20 +120,19 @@ export function renderLive(live) {
   byId('live-text').textContent = parts.join(' · ');
 }
 
-async function send() {
+async function send(withScreen = false) {
   if (busy) return;
   const pick = selected();
   const input = byId('chat-input');
   const message = input.value.trim();
   if (!pick || message.length === 0) return;
   busy = true;
-  const sendButton = byId('chat-send');
-  sendButton.disabled = true;
+  enableSending(false);
   const thread = byId('chat-thread');
   thread.append(el('div', { className: 'turn user' }, el('span', { className: 'turn-who', text: 'You' }), message));
   const waiting = el('div', { className: 'turn system', id: 'chat-waiting', text: pick.kind === 'cli' ? 'Looking… this can take a minute or two if it reads the code.' : 'Waiting for ' + pick.model + '…' });
   try {
-    const screenId = byId('chat-screen').checked ? await sendScreen(waiting) : null;
+    const screenId = withScreen ? await sendScreen(waiting) : null;
     thread.append(waiting);
     thread.scrollTop = thread.scrollHeight;
     const result = await api.chat(pick.provider, pick.model, message, screenId);
@@ -141,7 +145,7 @@ async function send() {
     thread.scrollTop = thread.scrollHeight;
   } finally {
     busy = false;
-    sendButton.disabled = options.length === 0;
+    enableSending(options.length > 0);
   }
 }
 
