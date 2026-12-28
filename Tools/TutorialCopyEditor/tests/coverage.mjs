@@ -123,10 +123,12 @@ function mask(file) {
     return line.replace(csLiteral,()=>coordinate(file,i+1,j++));
   }).join('\n');
 }
+const masked={G:mask('G'),V:mask('V')};
+const reading=masked.V.match(/string Reading\([^]*?\n    }/)[0];
 const calls=[];
 for(const file of ['G','V']) {
   const local=parameters(sources[file],'RackGuide Card(');
-  const code=mask(file);
+  const code=masked[file];
   for(const match of code.matchAll(/(?:return |=> )(Card|new RackGuide|new)\(/g)) {
     const signature=match[1]==='Card'?local:guide;
     const call={};
@@ -138,11 +140,11 @@ for(const file of ['G','V']) {
     // variables from their source assignments, including conditional branches.
     for(const variable of ['where','check','how','gap','habitat','ReturnHow','SpacingGuide']) {
       const owner=['ReturnHow','SpacingGuide'].includes(variable)?'G':'V';
-      const assignments=[...mask(owner).matchAll(new RegExp('\\b'+variable+' = [^;]+;', 'g'))];
+      const assignments=[...masked[owner].matchAll(new RegExp('\\b'+variable+' = [^;]+;', 'g'))];
       for(const role of Object.keys(call)) if(new RegExp('\\b'+variable+'\\b').test(call[role]))
         call[role]+=' '+assignments.map(m=>m[0]).join(' ');
     }
-    if(call.copy?.includes('Reading(')) call.copy+=mask('V').split('string Reading(')[1].split('void ')[0].split('internal RackGuide')[0];
+    if(call.copy?.includes('Reading(')) call.copy+=' '+reading;
     calls.push(call);
   }
 }

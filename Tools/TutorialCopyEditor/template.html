@@ -67,6 +67,10 @@ details p{white-space:pre-wrap;overflow-wrap:anywhere}
 #preview{width:372px;max-width:100%;font:16px/1.35 Arial,sans-serif;margin:22px auto 15px;padding:12px 16px;background:#102921;color:#e2ede5;box-shadow:0 4px 16px #13294116;border-radius:14px;overflow-wrap:anywhere}
 #preview.map{background:#10231f;color:#eef3e6;width:352px;padding:14px 16px}
 #preview div{margin-bottom:9px;white-space:pre-wrap}
+#preview.map div{white-space:normal}
+#preview.map p{margin:0}
+#preview.map p+p{margin-top:.65em}
+#scope{display:block;text-align:center;margin-top:8px}
 #preview .Heading{font:bold 23px/1.2 Arial,sans-serif;color:#fff5dc}
 #preview.map .Heading{font:500 24.64px/1.2 Georgia,serif}
 #preview .eyebrow,#preview .whyLabel{color:#f7d983;font-size:14px;font-weight:700}
@@ -129,9 +133,10 @@ dialog::backdrop{background:#10203066}
  <article aria-label="Preview">
   <div class="row"><span class="kicker grow">Live preview</span><small>Approximate</small></div>
 
+  <small id="scope"></small>
   <div id="fit" role="status"></div>
   <div id="measure"></div><div id="preview"></div>
-  <small>Fonts, inserted values and key badges can change wrapping in the game. Check long cards in play.</small>
+  <small>Walk diagrams are excluded from the height estimate. Fonts, inserted values and key badges can change wrapping.</small>
  </article>
 </main>
 <footer><button id="all">Reset all</button><button id="reset">Reset card</button>

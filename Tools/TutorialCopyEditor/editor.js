@@ -15,6 +15,7 @@ const stage=card=>'Stage '+card.stage+(card.act?' · Act '+card.act:'');
 const heading=card=>card.groups[0].entries[0].key;
 const name=card=>number(card)+' · '+fields[heading(card)].original;
 const storageKey='ccf.scenario1.tutorial.draft';
+let saved=null, conflict=false, focusKey;
 let edits={}, current=cards[0], group=0, filter='All', canSave=true;
 const has=key=>Object.hasOwn(edits,key);
 const text=key=>has(key)?edits[key]:fields[key].original;
@@ -26,7 +27,6 @@ function warning(message) {
   $('#alert').textContent=message;
 }
 function restore() {
-  let saved;
   try {saved=localStorage.getItem(storageKey);} catch {canSave=false;return;}
   if(!saved) return;
   try {
@@ -40,16 +40,33 @@ function restore() {
     warning('A different or unreadable draft is preserved in this browser. Nothing was loaded. Export your work before leaving, or Reset all to replace that draft.');
   }
 }
+function newerDraft() {
+  conflict=true;
+  canSave=false;
+  warning('Another tab changed the draft. Saving here is paused. Export any edits in this tab, then reload to see the saved draft.');
+  $('#all').disabled=true;
+}
+window.addEventListener('storage',event=>{
+  if((event.key===storageKey || event.key===null) && event.newValue!==saved) {
+    newerDraft();
+    update();
+  }
+});
 function persist() {
   if(!canSave) return;
   try {
+    // Also check synchronously in case the other tab's event is still queued.
+    if(conflict || localStorage.getItem(storageKey)!==saved) return newerDraft();
     const draft=Object.fromEntries(Object.entries(edits).map(([k,value])=>[k,{text:value,original:fields[k].original,raw:fields[k].locator.raw,ref:fields[k].sourceCommit}]));
-    localStorage.setItem(storageKey,JSON.stringify({edits:draft}));
+    const value=JSON.stringify({edits:draft});
+    localStorage.setItem(storageKey,value);
+    saved=value;
   } catch {canSave=false;}
 }
 function select(card,index=0) {
   current=card;
   group=index;
+  focusKey=null;
   draw();
   update();
   $('section').scrollTop=$('article').scrollTop=0;
@@ -102,7 +119,7 @@ function draw() {
     area.rows=1;
     label.htmlFor=area.id;
     const siblings=entries.filter(e=>e.role===role);
-    const title=role==='Why'?'Why does this matter?':role;
+    const title=field.objective?'Walk instruction':role==='Why'?'Why does this matter?':role;
     label.textContent=title+(siblings.length>1?' · '+(siblings.indexOf(entries[i])+1)+' of '+siblings.length:'');
     const count=node('small','','meta');
     const error=node('small','','error');
@@ -122,11 +139,13 @@ function draw() {
       area.setAttribute('aria-invalid',String(!!issue));
       error.textContent=issue?' · '+issue:'';
       const lines=Math.round((area.scrollHeight-parseFloat(getComputedStyle(area).paddingTop)*2)/parseFloat(getComputedStyle(area).lineHeight));
-      count.textContent=[...area.value].length+' characters · '+lines+(lines===1?' line':' lines')+(field.tokens.length?' · Keep '+field.tokens.map(t=>t.label).join(', '):'');
+      count.textContent=(field.objective?area.value.length+' / 120':[...area.value].length)+' characters · '+lines+(lines===1?' line':' lines')+(field.tokens.length?' · Keep '+field.tokens.map(t=>t.label).join(', '):'');
       original.hidden=!has(key);
     }
     size();
+    area.onfocus=()=>{focusKey=key;renderPreview();};
     area.oninput=()=>{
+      focusKey=key;
       if(area.value===field.original) delete edits[key]; else edits[key]=area.value;
       persist();
       size();
@@ -137,7 +156,22 @@ function draw() {
 function renderPreview() {
   const preview=$('#preview'), map=current.surface==='2D';
   const base=current.groups[0], selected=current.groups[group];
-  const lines=group?[...base.entries.filter(e=>!selected.replaces.includes(e.role)),...selected.entries]:base.entries;
+  const active=selected.entries.find(e=>e.key===focusKey)||selected.entries[0];
+  const inCard=role=>['Heading','Body','Prompt','Why','Note','Button','Explore'].includes(role);
+  // A list of alternative refusals, HUD captions or readings isn't a guide
+  // card. Show the selected message alone, preserving its joined fragments.
+  const replacesCopy=selected.replaces.includes('Body') || selected.replaces.includes('Prompt');
+  const replacesControl=selected.replaces.includes('Button') && selected.entries.every(e=>inCard(e.role));
+  const standalone=group && (!inCard(active.role) || !(replacesCopy || replacesControl));
+  let lines=base.entries;
+  if(standalone) {
+    const fragments=['W340','W495','W71','C146','C138','G201_2','G202'];
+    const sameRole=selected.entries.filter(e=>e.role===active.role);
+    lines=fragments.includes(sameRole[0].key)?sameRole:[active];
+  } else if(group) {
+    lines=[...base.entries.filter(e=>!selected.replaces.includes(e.role)),...selected.entries.filter(e=>inCard(e.role))];
+  }
+  $('#scope').textContent=standalone && lines.length<selected.entries.length?'Showing one message. Select another field to preview it.':'';
   const parts={};
   for(const {role,key} of lines) {
     const [before,after]=fields[key].edges||['',''];
@@ -156,7 +190,7 @@ function renderPreview() {
   const progress=current.progress;
   const stepText=progress?' · '+text('C152').replace('{step}',String(progress.step))+progress.total:'';
   const banner=map?(stageLabel?text(stageLabel.key)+stepText:'Stage '+current.stage):text('H497')+text(current.stage===1?(current.act===1?'H502_2':'H502'):['','','H499','H500','H501'][current.stage]);
-  preview.append(node('div',banner,'eyebrow'));
+  if(!standalone) preview.append(node('div',banner,'eyebrow'));
   if(current.id==='walk-half' && parts.Body) {
     const [intro,crops,rivals,habitat,where]=parts.Body;
     if(where) parts.Body=[intro,'\n• '+crops,'\n• '+rivals,'\n• '+habitat,where];
@@ -164,16 +198,22 @@ function renderPreview() {
   for(const role of ['Heading','Body','Prompt','Why','Note','Button','Explore']) {
     if(read(role)) {
       if(role==='Why') preview.append(node('div',text(map?'C154':'H52'),'whyLabel'));
-      preview.append(node('div',sample(read(role)),role));
+      const content=sample(read(role));
+      const block=node('div',content,role);
+      if(map && ['Body','Why'].includes(role)) {
+        const paragraphs=content.split(/\n\s*\n/).map(p=>p.trim()).filter(Boolean);
+        block.replaceChildren(...paragraphs.map(p=>node('p',p)));
+      }
+      preview.append(block);
     }
     delete parts[role];
   }
-  if(!map && !parts.Hint) {
+  if(!standalone && !map && !parts.Hint) {
     const hints=current.groups.find(g=>g.name==='Guide heading and hints');
     const key=hints.entries.find(e=>e.role==='Hint').key;
     preview.append(node('div',text(current.id==='walk-lower'?'H47':key),'Hint'));
   }
-  for(const [role,values] of Object.entries(parts)) preview.append(node('div',values.join('\n'),'extra '+role));
+  for(const [role,values] of Object.entries(parts)) preview.append(node('div',values.join(''),'extra '+role));
   const narrow=innerWidth<1600;
   const height=map?innerHeight-(narrow?132:160):narrow?716:738;
   const count=[...preview.children].reduce((n,el)=>{
@@ -197,7 +237,7 @@ function update() {
   $('#export').disabled=!total||!!invalid();
   $('#copy').disabled=!total;
   const issue=invalid();
-  $('#status').textContent=issue?'Fix placeholders on '+name(cards.find(c=>c.id===fields[issue].cardId)):items.length+' cards shown · Shared wording changes everywhere it appears.';
+  $('#status').textContent=issue?'Fix '+(fields[issue].objective?'walk instruction':'placeholders')+' on '+name(cards.find(c=>c.id===fields[issue].cardId)):items.length+' cards shown · Shared wording changes everywhere it appears.';
   if(!current) return;
   $('#title').textContent=text(heading(current))||'Untitled';
   for(const [i,g] of current.groups.entries()) $('#variant').options[i].textContent=g.name+(g.entries.some(e=>has(e.key))?' • Edited':'');
@@ -227,7 +267,7 @@ $('#reset').onclick=()=>{
   persist();select(filtered().includes(current)?current:filtered()[0]);
 };
 $('#all').onclick=()=>{
-  if(!confirm('Discard all changes, including any older draft in this browser?')) return;
+  if(conflict || !confirm('Discard all changes, including any older draft in this browser?')) return;
   edits={};canSave=true;warning('');persist();filter='All';select(cards[0]);
 };
 $('#export').onclick=()=>{
