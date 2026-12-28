@@ -8,7 +8,7 @@ Open Overlays → Map Backdrop. Clean Woodland starts selected. Choose **Load lo
 
 Image credit is plain text in a wrapping row below the lens bar. Clicks pass through to the stand. Credit disappears at 0%, on Clean Woodland and if the stand loses its graphics context.
 
-A missing location, incomplete pair, unreadable file or unavailable map display gives a short message in the panel. A refused replacement leaves the current image and selection alone. No file goes to the server. Only style and integer opacity go into sessionStorage under `ccf.map-backdrop`. Reload keeps those settings but clears the files. Another woodland drops the files even if its layout is identical. A rack change inside the same woodland keeps them. No save format, simulation, server API or localStorage change.
+A missing location, incomplete pair, unreadable file or unavailable map display gives a short message in the panel. A refused replacement normally leaves the image and selection alone. If you switch to Clean Woodland and back to Satellite while a bad file is being read, the ground can stay clean after the refusal. Switching styles again restores the previous image (review note N-2). No file goes to the server. Only style and integer opacity go into sessionStorage under `ccf.map-backdrop`. Reload keeps those settings but clears the files. Another woodland drops the files even if its layout is identical. A rack change inside the same woodland keeps them. No save format, simulation, server API or localStorage change.
 
 ## Location file
 
@@ -48,7 +48,7 @@ The live renderer remains three.js. The adapter's new imagery-only entry point u
 
 The existing flat and relief floor materials map local X and negated scene Z into the projected image. The shader blends just the surface colour before lighting and shadows. This keeps the original meshes, terrain elevations, picking, tree geometry, rack surfaces, ground overlays, contour lines and camera. Clean Woodland restores the original material hooks and disposes the extra texture. The decoded source can be reused on this page. The static graph still loads the small adapter modules and adapter CSS. The vendor bundle, loader, vendor CSS and worker load only on demand. No flat map or SVG crowns are mounted.
 
-Tile sources are not supported, including local tile servers. The current connection policy also blocks other ports. The page uses no remote provider, location lookup, imagery URL or blob fetch. The policy is unchanged. The local-file workflow works offline while the simulator itself is running locally.
+On 2026-12-28 the owner confirmed the scope of one local image plus its location file. External and separate local tile servers are out of scope. The current connection policy also blocks other ports. The page uses no remote provider, location lookup, imagery URL or blob fetch. The policy is unchanged. The local-file workflow works offline while the simulator itself is running locally.
 
 ## Changes since the adapter approval
 
@@ -63,7 +63,7 @@ Outside those directories, the lab changes are static registrations in `src/Ui/M
 
 ## Verification
 
-Release build and real loopback server, .NET 8.0.133, Chromium with CCF_ANGLE=gl and a 180-second timeout per browser process. The only test imagery is synthetic. The live test uses two independent viewport runs. The evidence folder is `~/ccf-scratch/overnight-2d-20261228-evidence/t1`. No protected listener or personal save was used.
+Release build and real loopback server, .NET 8.0.133, Chromium with CCF_ANGLE=gl and a 180-second timeout per browser process. The only test imagery is synthetic. The original evidence is in `~/ccf-scratch/overnight-2d-20261228-evidence/t1`. The second repair's build, module graph, unit, browser and fault logs and screenshots are in the sibling `t1-repair2` folder. Adapter and regression sweep results below are from earlier runs. No protected listener or personal save was used.
 
 | Check | Result |
 | --- | --- |
@@ -74,8 +74,9 @@ Release build and real loopback server, .NET 8.0.133, Chromium with CCF_ANGLE=gl
 | Staging, branch mode | Part 1 PASS, 7/7 modules. Integration pending 1, problems 0 |
 | Staging, candidate mode | **FAIL**, 30/31 present, 1 pending, 1 problem. Exact diagnostic below |
 | Backdrop unit checks | PASS 96/96 |
-| Live /multi at 1280×720 and 1920×1080 | PASS 67/67 each. Zero console errors, page exceptions, policy violations, HTTP errors or requests outside loopback |
-| Intentional faults in served test responses only, 1280×720 | Both detected, each exit 1. Horizontal reflection gives [0,0,0,0,0] matching samples at the first pose. Leaving the credit visible fails “0% hides attribution” |
+| Live /multi at 1280×720 and 1920×1080 | PASS 77/77 twice at each size, 47–49 seconds per run. Zero console errors, page exceptions, policy violations, HTTP errors or requests outside loopback |
+| Credit paint faults in served CSS | 13/13 detected, 7 at 1280×720 and 6 at 1920×1080. See B-1 below |
+| Original faults in served test responses only, 1280×720 | Both detected, each exit 1. Horizontal reflection gives [0,0,0,0,0] matching samples at the first pose. Leaving the credit visible fails “0% hides attribution” |
 | Existing Node regression scripts | PASS 58/58 on base and candidate, same exit and PASS-line counts (2,017 PASS lines per sweep). 44 view25d test scripts plus 14 tests covering the panel, overlay controls or Map Key |
 
 The pixel test renders a PNG and replaces it with a real JPEG encoded by Chromium. The JPEG swaps the east and west colours and carries EXIF orientation 6 (90° clockwise). All four regions and the landmark match the stored pixels at both screen sizes. The test uses a 23° bearing, four distinct colour regions and a separate landmark at (12, 26) m. It reads the live WebGL framebuffer at projected world points at 9° and 42° from vertical with different headings and zooms. It compares clean, 65%, 100% and 0% and checks the image against the elevation grid on Rolling Hills. It also checks tree selection, Crop Tree marking, moisture, Map Key, minimap, contours, texture release, invalid replacements, session boundaries, WebGL refusal, a silent worker and an empty loader.
@@ -97,11 +98,33 @@ The 1280×720 review probes went from 1/4 to 4/4 credit checks, 0/1 to 1/1 PNG p
 - A regression run caught a stand startup failure before page controls were wired. The isolated mounting test stopped after 89 assertions because the failure handler referenced an uninitialised backdrop. The handler now tolerates missing controls. The unchanged inspection test passed all 93 assertions, including startup without WebGL2 and loss of a running context.
 - The controls and ground screenshots below were recaptured after the repairs. The alignment instructions, tile limitation and Tab behaviour above describe the current page.
 
-### Remaining checks
+### Credit paint repair against 1af95e4e1 (B-1)
 
-The standalone B01 test originally stopped the suite on `MapRenderer missing required method: hitTestClientPoint`. The current shell requires eight methods including hit testing and camera control. The original flat adapter still has its approved five. No placeholder methods or contract changes were added to make B01 pass. The live renderer passes the actual contract and handles those interactions itself.
+Test commit `113d1610c` keeps the clipping and pointer checks and adds nine paint checks per run. Both the 71-character and 120-character credits run with the inspector and Overlays independently open and closed. The ordinary JPEG credit also gets both checks. That adds ten assertions to the previous 67.
 
-Exact candidate output for the remaining registration follows.
+The probe places a still copy of the current WebGL frame immediately above the live canvas and below the footer so ground and tree movement cannot count as ink. It captures the actual credit with and without the text. Each non-space character needs at least two pixels with a luminance contrast ratio of 3:1 or higher against the same background. Two further captures change the credit background from black to white with the text hidden. Every pixel in every line rectangle must change by at least 153 out of 255 in each colour channel. This allows for the soft shadow of the lens bar and catches even small opaque covers that ignore clicks. A `finally` block removes the temporary canvas and stylesheet.
+
+Every CSS fault passed the pointer and clipping check, then exited 1 at “painted and readable” with one served edit and no page errors. Both sizes ran each fault except `second`, which targets the wrapped layout at 1280×720. The two faults from B-1 use the reviewer's exact CSS.
+
+| BACKDROP_MUTATE | Served fault | Paint check that failed |
+| --- | --- | --- |
+| `transparent` | Transparent text, no background (B-1) | Insufficient text contrast, zero qualifying pixels |
+| `identical` | Text and background both #262626 | Insufficient text contrast, zero qualifying pixels |
+| `faded` | Credit opacity 0.01 | Obscured line 1 |
+| `ancestor` | Footer opacity 0.01 | Obscured line 1 |
+| `cover` | Full black click-through strip (B-1) | Obscured line 1 |
+| `partial` | Six-pixel click-through strip across the lower part of the text | Obscured line 1 |
+| `second` | 18×6 pixel click-through patch over the 120-character credit | Obscured line 2 at (40, 693) |
+
+These thresholds test the supplied literal text at Chromium's 1× pixel scale. A light veil can pass, and the contrast samples cannot establish that every stroke is legible. A full accessibility assessment would require separate checks. Other fonts, complex scripts, other screen scales and the History drawer were outside this repair.
+
+### Known adapter failures
+
+B01 remains a known harmless failure in the standalone adapter suite. The test originally stopped the suite on `MapRenderer missing required method: hitTestClientPoint`. The current shell requires eight methods including hit testing and camera control. The original flat adapter still has its older five-method contract. No placeholder methods or contract changes were added to make B01 pass. The live renderer passes the actual contract and handles those interactions itself.
+
+On 2026-12-28 the owner accepted the old adapter's candidate staging failure (30/31) as an exception and kept the page's stricter `img-src data:` rule. The older check expects `img-src data: blob: 'self'` for URL images. The live page draws the one locally decoded image from a canvas and uses no tile server, so it needs neither extra source. Keep `PlayerApi.cs` unchanged. The decision covers only the image rule.
+
+The candidate check still reports the following output.
 
 ```text
 FAIL    [csp] PlayerApi.cs PagePolicy img-src includes data: blob: 'self' - missing blob: 'self' (have "img-src data:")
@@ -110,11 +133,11 @@ DIRECT MERGE NOT AUTHORISED: 1 Part 2 registration(s) pending (see PENDING lines
 STAGING_SUMMARY: part1=PASS, integration=FAIL, pending=1, problems=1
 ```
 
-The test applies the Part 1 URL-image requirements. The live canvas route passed under the original policy. Integrator disposition is still needed. The earlier independent review requested the repairs above. No post-repair approval, full integration gate, real survey accuracy test, cross-browser test or Clean Woodland performance benchmark is claimed. Stand Inspection is disabled in this base. Its existing Node tests ran, with no attempt to enable it. Attribution stays on while an image is enabled above zero opacity even if the player pans away from its footprint.
+The earlier independent review requested the repairs above. No post-repair approval, full integration gate, real survey accuracy test, cross-browser test or Clean Woodland performance benchmark is claimed. Stand Inspection is disabled in this base. Its existing Node tests ran, with no attempt to enable it. Attribution stays on while an image is enabled above zero opacity even if the player pans away from its footprint.
 
 ### Reproduction
 
-From the repository root with the supplied environment loaded, build with `dotnet build Tools/MultiRackSitkaP1Lab/src/Ui/SitkaP1.Ui.csproj -c Release` and run `NODE_OPTIONS=--no-warnings node Tools/MultiRackSitkaP1Lab/build/2d-gate/module-graph.mjs`. Lab-relative browser and unit commands follow. PLAYWRIGHT_MODULE points to the Playwright folder. Repeat the browser command at 1920x1080. Use BACKDROP_MUTATE=mirror or BACKDROP_MUTATE=credit for the two negative runs.
+From the repository root with the supplied environment loaded, build with `dotnet build Tools/MultiRackSitkaP1Lab/src/Ui/SitkaP1.Ui.csproj -c Release` and run `NODE_OPTIONS=--no-warnings node Tools/MultiRackSitkaP1Lab/build/2d-gate/module-graph.mjs`. Lab-relative browser and unit commands follow. PLAYWRIGHT_MODULE points to the Playwright folder. Run the browser command twice at each size, 1280x720 and 1920x1080. Set `BACKDROP_MUTATE` to one name in the fault table for a negative run at 1280x720. Each must exit 1 with the listed assertion. The older `mirror` and `credit` mutations exercise ground placement and credit removal at 0% respectively.
 
 ```sh
 node tests/satellite-backdrop/unit.mjs

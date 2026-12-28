@@ -1,6 +1,6 @@
 // From the lab after a Release build: CCF_ANGLE=gl timeout 180s node tests/satellite-backdrop/e2e.mjs 1280x720
-// Repeat for 1920x1080. Optional BACKDROP_SHOTS directory or BACKDROP_MUTATE=mirror|credit.
-import { coveredCredit } from './credit.mjs';
+// Repeat for 1920x1080. Optional BACKDROP_SHOTS directory or BACKDROP_MUTATE (edits and paintFaults below).
+import { coveredCredit, paintedCredit } from './credit.mjs';
 import { taggedPng } from './png.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
@@ -19,6 +19,15 @@ const mutation = process.env.BACKDROP_MUTATE;
 const edits = {
   mirror: ['map/view25d/geometry.js', 'position.x, -position.z', '40.0 - position.x, -position.z'],
   credit: ['map/backdrop.js', 'credit.hidden = !snapshot || !opacity;', 'credit.hidden = !snapshot;'],
+};
+const paintFaults = {
+  transparent: '#backdrop-credit{color:transparent!important;background:none!important}',
+  identical: '#backdrop-credit{color:#262626!important;background:#262626!important}',
+  faded: '#backdrop-credit{opacity:0.01}',
+  ancestor: '.ov-foot{opacity:0.01}',
+  cover: '.ov-foot-row::after{content:"";position:absolute;left:0;right:0;bottom:-60px;height:60px;background:#000}',
+  partial: '.ov-foot-row::after{content:"";position:absolute;left:0;right:0;top:calc(100% + 18px);height:6px;background:#000}',
+  second: '.ov-foot-row::after{content:"";position:absolute;left:40px;width:18px;top:calc(100% + 30px);height:6px;background:#000}',
 };
 let passed = 0;
 function check(value, title, detail = '') {
@@ -72,7 +81,13 @@ async function run(browser, url) {
     });
     await page.exposeFunction('recordViolation', (directive) => errors.push(directive));
     await page.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => window.recordViolation(e.effectiveDirective)));
-    if (mutation) {
+    if (Object.hasOwn(paintFaults, mutation)) {
+      await page.route('**/multi.css', async route => {
+        const response = await route.fetch();
+        editsMade++;
+        await route.fulfill({ response, body: await response.text() + '\n' + paintFaults[mutation] });
+      });
+    } else if (mutation) {
       const [path, from, to] = edits[mutation];
       await page.route('**/multi/' + path, async (route) => {
         const response = await route.fetch();
@@ -89,6 +104,12 @@ async function run(browser, url) {
   const cdp = await page.context().newCDPSession(page);
   const el = (id) => page.locator('#' + id);
   const style = el('backdrop-style'), slider = el('backdrop-opacity'), note = el('backdrop-note'), credit = el('backdrop-credit');
+  async function checkCredit(label) {
+    const obstruction = await coveredCredit(credit);
+    check(!obstruction, label + ' clear and click-through', obstruction);
+    const paint = await paintedCredit(page, credit);
+    check(!paint, label + ' painted and readable', paint);
+  }
   const shot = async (label) => {
     if (!shots || mutation) return;
     mkdirSync(shots, { recursive: true });
@@ -273,8 +294,7 @@ async function run(browser, url) {
           await ready();
           assert.equal(await inspector.getAttribute('aria-expanded'), side);
           assert.equal(await el('overlays-panel').isVisible(), overlays);
-          const obstruction = await coveredCredit(credit);
-          check(!obstruction, `${attribution.length} character credit clear and click-through, inspector ${side}, overlays ${overlays}`, obstruction);
+          await checkCredit(`${attribution.length} character credit, inspector ${side}, overlays ${overlays}`);
         }
       }
       if (await inspector.getAttribute('aria-expanded') !== original) await inspector.click();
@@ -283,6 +303,8 @@ async function run(browser, url) {
     const photoCredit = 'Synthetic JPEG with rotation tag';
     await choose([photo, location({ ...metadata, attribution: photoCredit })]);
     await page.waitForFunction((text) => document.getElementById('backdrop-credit').textContent === text, photoCredit);
+    await ready();
+    await checkCredit('JPEG credit');
     const photoRows = await pixels(angles[0]);
     const photoCounts = [1, 0, 3, 2, 4].map((group, k) =>
       photoRows.slice(k * 25, k * 25 + 25).filter((rgb) => matches(rgb, group)).length);
