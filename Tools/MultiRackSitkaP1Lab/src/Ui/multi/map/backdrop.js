@@ -1,4 +1,5 @@
 import { renderLocalBackdrop } from './maplibre/adapter.js';
+import { GUARDRAIL7_FORBIDDEN_RE } from './maplibre/imagery-policy.js';
 import { areasBounds } from './maplibre/frame-projector.js';
 import { checkWebMercatorFootprint, createGeoAnchorBridge, validateGeoAnchor } from './maplibre/geo-anchor.js';
 
@@ -31,7 +32,8 @@ export function locationFor(data, binding, stand) {
   const { minXM, minZM, maxXM, maxZM } = bounds || {};
   if (!validateGeoAnchor(anchor, binding).valid || ![anchor.localOriginXM, anchor.localOriginZM,
     minXM, minZM, maxXM, maxZM].every(Number.isFinite) || Math.abs(anchor.bearingDeg) > 360 ||
-    typeof attribution !== 'string' || !attribution.trim() || attribution.length > 120 || /[\u0000-\u001f]/.test(attribution)) {
+    typeof attribution !== 'string' || !attribution.trim() || attribution.length > 120 ||
+    GUARDRAIL7_FORBIDDEN_RE.test(attribution) || /[\u0000-\u001f]/.test(attribution)) {
     throw new FileProblem(BAD_LOCATION);
   }
   const width = maxXM - minXM, height = maxZM - minZM;

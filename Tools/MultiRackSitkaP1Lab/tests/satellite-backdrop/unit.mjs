@@ -15,7 +15,7 @@ check(valid.bridge.anchor.geometryDigest, binding.geometryDigest);
 check(valid.bridge.localToWgs84(1, 3).map((v) => v.toFixed(5)), ['-8.00000', '52.00000']);
 for (const patch of [
   { geoAnchor: null }, { bounds: null }, { attribution: '' }, { attribution: '  ' }, { attribution: 12 },
-  { attribution: 'a'.repeat(121) }, { attribution: 'a\nb' },
+  { attribution: '[C] test' }, { attribution: 'calibration disclaimer' }, { attribution: 'a'.repeat(121) }, { attribution: 'a\nb' },
   ...[{ latDeg: '52' }, { lonDeg: 181 }, { latDeg: 86 }, { originKind: 'centroid' }, { isCentroid: true },
     { lonDeg: 179.99999 }, { localOriginXM: undefined }, { localOriginZM: Infinity }, { bearingDeg: undefined },
     { heightM: 1e5 }, { bearingDeg: 361 }, { localOriginZM: 99999 }].map((p) => ({ geoAnchor: { ...geoAnchor, ...p } })),

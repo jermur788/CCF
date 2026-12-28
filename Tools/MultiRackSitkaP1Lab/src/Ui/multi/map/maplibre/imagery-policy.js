@@ -24,7 +24,7 @@ export const FALLBACK_COPY = Object.freeze({
 });
 
 // Guardrail 7: evidence tags and calibration disclaimers never appear on the live screen.
-const GUARDRAIL7_FORBIDDEN_RE = /(\[(?:C|E)\]|calibration disclaimer|not empirically validated)/i;
+export const GUARDRAIL7_FORBIDDEN_RE = /(\[(?:C|E)\]|calibration disclaimer|not empirically validated)/i;
 
 /** Anything other than an explicit 'satellite' means the session default, Clean Woodland. */
 export function normalizeMapStyle(raw) {
