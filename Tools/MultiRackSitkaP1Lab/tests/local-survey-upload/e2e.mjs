@@ -374,6 +374,9 @@ async function importSteps({ page, width, height, expected, $, shot, noOverflow,
     'L1 shows no invented stem diameter or age', await $('inspection-tree').innerText());
   check(/21 m\s+Recorded in the file/i.test(await field('heightM')) && /Estimated, not measured/i.test(await field('crownRadiusM')),
     'L1 distinguishes recorded height from radius estimated from crown area', await $('inspection-tree').innerText());
+  const listRow = page.locator('#inspection-tree-list tr').filter({ has: page.locator('[data-insp-select="L2"]') });
+  const marked = await listRow.locator('td').evaluateAll(cells => cells.filter(cell => cell.querySelector('.survey-badge.estimated')).map(cell => cell.cellIndex));
+  check(marked.join() === '1,3', 'the list marks L2 species and diameter as estimated, leaving recorded height unmarked', await listRow.innerText());
   const source = await $('inspection-source').innerText();
   check(/drone.geojson/.test(source) && /SHA-256/.test(source) && /small trees under it are usually missed/.test(source),
     'the drone source identifies the file and warns about missed trees below the canopy', source);
