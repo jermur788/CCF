@@ -93,7 +93,7 @@ await check('I6 Scenario 1 copy: a uniform, even-aged plantation competing for s
   assert.match(html, /<h4>Initial state<\/h4><ul><li>Largely one species<\/li><li>Similar ages and sizes<\/li><li>Regular plantation spacing<\/li><\/ul>/);
   // The four-stage course has no lesson introduction: the opening card gives the setting and the mark card the competition.
   const steps = Object.fromEntries(lessons.LESSON.steps.map((s) => [s.id, s]));
-  assert.equal(steps['look-around'].overhead.prompt, 'You’re taking over two racks of Sitka spruce. Start in Rack 1.');
+  assert.equal(steps['look-around'].overhead.prompt, 'Welcome to the Stand Map.');
   assert.equal(steps.mark.prompt, 'Which crowns crowd your Crop Tree?');
   assert.match(steps.mark.why, /^Removing a competing neighbour to give the crown room is called releasing it\./);
   for (const text of [html, src('tutorial/lessons/01-reading-releasing.js')]) assert.doesNotMatch(text, /closed canopy|dark (plantation|stand|forest)/i);

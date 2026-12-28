@@ -103,14 +103,14 @@ export async function beginFromBriefing(page, { onBriefing } = {}) {
 // Scenario 1 opens straight on its first card, "look around" (four stages, 2026-12-27: no welcome card in front of it, and no
 // separate Overhead, readouts or "Check my marks" cards after it). Its Continue leads to choosing the first Crop Tree, or, when a
 // walk brought marks back, to whatever is still to do: `next`. onCard runs while the first card is on screen.
-export async function passFirstCard(page, { onCard, next = 'crop' } = {}) {
+export async function passFirstCard(page, { onCard, next = 'crop', useContinue = true } = {}) {
   await page.locator('#opening-veil').waitFor({ state: 'hidden', timeout: 60000 });
   const card = page.locator('#learn-step [data-tutorial-step-id]');
   await card.first().waitFor({ timeout: 60000 });
   assert.equal(await card.getAttribute('data-tutorial-step-id'), 'look-around', 'Scenario 1 opens on its first card');
   assert.equal(await page.locator('#tutorial-map-welcome').count(), 0, 'nothing stands in front of it');
   if (onCard) await onCard();
-  await page.locator('#tutorial-continue').click();
+  if (useContinue) await page.locator('#tutorial-continue').click();
   await appears(page.locator('#learn-step [data-tutorial-step-id="' + next + '"]'), 'looking around leads to ' + next);
 }
 

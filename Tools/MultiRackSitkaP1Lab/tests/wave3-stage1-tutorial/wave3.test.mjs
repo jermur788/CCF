@@ -30,7 +30,7 @@ test('Stage 1 cards in order, merged Rack 1 guidance and separate Habitat explan
   assert.equal(step('habitat').how, 'Select R1-122 or another suitable tree and press H. On the map a dashed green ring suggests a tree. The unbroken double ring shows your choice.');
   assert.equal(step('habitat').why, 'Heavy branches and unusual features can provide shelter.');
   // The two named examples belong to the guided cards. From the first choice of the player's own, no card names a tree.
-  assert.deepEqual(LESSON.steps.filter(s => /R\d-\d/.test(JSON.stringify(s))).map(s => s.id), ['look-around', 'crop', 'habitat']);
+  assert.deepEqual(LESSON.steps.filter(s => /R\d-\d/.test(JSON.stringify(s))).map(s => s.id), ['crop', 'habitat']);
   assert.ok(LESSON.steps.every(s => s.id !== 'camera'), 'no separate camera card');
   // 2198d73bb: O is the Overhead key the guide and the cards name, and it keeps the ground under the centre. T still works.
   assert.equal(new Map(SHORTCUTS).get('O'), 'Overhead looks straight down at the same spot or the tree you’re inspecting. R restores the angled view.');
@@ -86,8 +86,8 @@ test('no inspection hold; teach the marking keys on the two halves and carry Rac
   assert.match(step('marks-above').how, /^Choose Overhead \(O\)\./, 'Overhead is taught before the player works alone');
   assert.doesNotMatch(JSON.stringify(LESSON), /Tab → C/, 'the old arrow sequence is gone');
   assert.ok(LESSON.steps.every(s => !checkIdsOf(s.check).includes('standInspectionOpened')));
-  // Rack 2 through Extend with Rack 1 as the sample, and by hand when there is no sample. The rack keys are named on the
-  // comparison card and checked in the shortcuts guide and the key map.
+  // Rack 2 through Extend with Rack 1 as the sample, and by hand when there is no sample. Check the mini-map prompt
+  // and keep both keyboard alternatives in the shortcuts guide and key map.
   const rack2 = step('rack2-thinning');
   assert.equal(rack2.how, 'Extend Treatment uses your Rack 1 marks to suggest trees to keep and fell in Rack 2. ' +
     'On larger stands, this saves you marking each rack from scratch. Open the Extend tab. Use Rack 1 as the source and tick Rack 2 as the target. Check the preview, then choose Apply Marks & Stage Removals.');
@@ -96,7 +96,7 @@ test('no inspection hold; teach the marking keys on the two halves and carry Rac
   assert.equal(LESSON.steps[LESSON.steps.indexOf(rack2) - 1].id, 'rack2-habitat');
   assert.equal(step('rack2-habitat').extendTreatment, undefined, 'the Habitat Tree card leaves Extend for the next one');
   assert.equal(rack2.extendTreatment, true);
-  assert.match(step('rack-overview').how, /Use Q \/ E to switch racks\./);
+  assert.match(step('rack-overview').how, /Use the mini-map to switch racks\./);
   assert.match(new Map(SHORTCUTS).get('Q / E'), /previous \/ next rack/);
   assert.deepEqual({ ...shortcutAction({ key: 'q', code: 'KeyQ' }) }, { action: 'rack', delta: -1 });
   assert.deepEqual({ ...shortcutAction({ key: 'e', code: 'KeyE' }) }, { action: 'rack', delta: 1 });
@@ -143,10 +143,10 @@ const art = new Map(controls(LESSONS.flatMap(l => [l.intro, ...(l.steps || []).f
 // (2198d73bb) and the Rack tab (b1d900664). Its opening no longer teaches the wheel or the right-button orbit, so no lesson
 // names those two; their badges are still drawn and are checked below.
 const CONTROL_ICONS = Object.freeze(['1', '2', '3', '4', '5', 'a', 'advance-year', 'arrow-down', 'arrow-left', 'arrow-right',
-  'arrow-up', 'c', 'd', 'e', 'extend-treatment', 'g', 'h', 'left-click', 'minus', 'o', 'overlays', 'plus', 'q', 'rack', 'retain-as-crop-tree',
-  'right-click', 's', 'spacebar', 't', 'tab', 'w', 'work-plan']);
-test('all lessons share 32 styled controls without treating ordinary letters and years as keys', () => {
-  assert.equal(art.size, 32);
+  'arrow-up', 'c', 'd', 'e', 'extend-treatment', 'g', 'h', 'minus', 'o', 'overlays', 'plus', 'q', 'rack', 'retain-as-crop-tree',
+  'right-click', 's', 'spacebar', 'tab', 'w', 'work-plan']);
+test('all lessons share 30 styled controls without treating ordinary letters and years as keys', () => {
+  assert.equal(art.size, 30);
   assert.deepEqual([...art.keys()].sort(), [...CONTROL_ICONS]);
   for (const name of ['plus', 'minus', 'arrow-up', 'arrow-left', 'arrow-down', 'arrow-right']) assert.ok(art.has(name), name);
   assert.equal(controls('Class C • Year 1 • A crop • Rack 2 • 5 metres').length, 0);

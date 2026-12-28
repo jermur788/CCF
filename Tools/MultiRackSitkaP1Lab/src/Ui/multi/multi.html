@@ -130,7 +130,7 @@
   <!-- CCF-2D-FULLSCREEN (spec multi-2d-fullscreen-map-layout-v1): the map fills the window edge to edge. Every control floats
        over it in semi-transparent pills; the overlay wrappers take no pointer events, so the open map stays clickable. -->
   <section class="map-panel" aria-labelledby="map-heading">
-    <h2 id="map-heading" class="sr-only" tabindex="-1">Stand map</h2>
+    <h2 id="map-heading" class="sr-only" tabindex="-1">Stand Map</h2>
     <p id="map-subtitle" class="sr-only"></p>
     <p id="announce" class="announce sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
     <div id="map-pane" class="map-pane" data-lens="woodland">
@@ -640,7 +640,7 @@
         <!-- Pop-ups that belong to the lens bar: the 2.5D display aid, the Overlays menu and the Map Key. -->
         <div class="ov-foot-pops">
           <!-- MG-06: display-only inspection aid of the 2.5D Stand view (shown by the 2.5D renderer only; opaque by default). -->
-          <div id="view25d-tools" class="ov-pill view25d-tools" role="group" aria-label="2.5D Stand view display" hidden>
+          <div id="view25d-tools" class="ov-pill view25d-tools" role="group" aria-label="2.5D Stand Map display" hidden>
             <span id="active-rack" role="status" title="Q for previous rack, E for next rack"></span>
             <button type="button" id="view25d-crown-opacity" class="stand-display-btn" aria-pressed="false" title="See the ground under dense crowns (display only)">Reduce crown opacity</button>
             <button type="button" id="view25d-overhead" class="stand-display-btn" aria-pressed="false" aria-keyshortcuts="O" title="Look straight down at the same spot or the tree you’re inspecting (O)">Overhead (O)</button>
@@ -657,22 +657,6 @@
               <button type="button" class="explain-btn pop-help" data-explain="lenses-tools" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain lenses versus active tools">?</button>
               <button type="button" id="overlays-close" class="pop-close" aria-label="Close overlays" title="Close overlays"><span aria-hidden="true">×</span></button>
             </header>
-            <div class="pop-section backdrop-controls">
-              <label for="backdrop-style" class="pop-label">Map Backdrop</label>
-              <select id="backdrop-style">
-                <option value="clean">Clean Woodland</option>
-                <option value="satellite">Satellite / Map Backdrop</option>
-              </select>
-              <label>Backdrop Opacity <input type="range" id="backdrop-opacity" min="0" max="100" value="65" aria-label="Backdrop Opacity"><output id="backdrop-percent" for="backdrop-opacity">65%</output></label>
-              <button type="button" id="backdrop-load" aria-describedby="backdrop-help">Load local imagery</button>
-              <input type="file" id="backdrop-files" multiple accept=".jpg,.jpeg,.png,.json" aria-label="Local image and location file" hidden>
-              <p class="pop-empty" id="backdrop-help">Choose a JPEG or PNG and a JSON file with its map anchor, bounds in metres and credit. Align the image first (+Z up, +X right).</p>
-              <details class="pop-empty">
-                <summary>Location file fields</summary>
-                Use a geoAnchor object with originKind (“site-origin”, “survey-point” or “survey-corner”), WGS84 lonDeg and latDeg, localOriginXM, localOriginZM and bearingDeg clockwise from north. Add a bounds object with minXM, minZM, maxXM and maxZM, and attribution as plain text. The anchor and bearing do not rotate your image. Rotation tags are ignored. Reloading or changing woodland clears both files.
-              </details>
-              <p id="backdrop-note" role="status" hidden></p>
-            </div>
             <div class="pop-section" role="group" aria-labelledby="overlay-ground-label">
               <p id="overlay-ground-label" class="pop-label">Ground</p>
               <div id="overlay-choices" class="overlay-choices" role="radiogroup" aria-labelledby="overlay-ground-label">
@@ -705,6 +689,22 @@
                 <button type="button" class="overlay-choice" role="radio" data-inspect-light="shafts" aria-checked="false"><span class="oc-swatch oc-light" aria-hidden="true"></span><span class="oc-text"><span class="oc-name">Light + Sun Shafts</span><span class="oc-sub">Shafts on the brightest cells</span></span></button>
               </div>
               <p id="inspect-light-note" class="pop-empty" hidden>No light data for this stand, so the inspection can draw no floor light.</p>
+            </div>
+            <div class="pop-section backdrop-controls">
+              <label for="backdrop-style" class="pop-label">Map background</label>
+              <select id="backdrop-style">
+                <option value="clean">Clean Woodland</option>
+                <option value="satellite">Satellite image</option>
+              </select>
+              <label>Image opacity <input type="range" id="backdrop-opacity" min="0" max="100" value="65" aria-label="Image opacity"><output id="backdrop-percent" for="backdrop-opacity">65%</output></label>
+              <button type="button" id="backdrop-load" aria-describedby="backdrop-help">Load an image</button>
+              <input type="file" id="backdrop-files" multiple accept=".jpg,.jpeg,.png,.json" aria-label="Local image and location file" hidden>
+              <p class="pop-empty" id="backdrop-help">Choose a JPEG or PNG and a JSON file with its map anchor, bounds in metres and credit. Align the image first (+Z up, +X right).</p>
+              <details class="pop-empty">
+                <summary>Location file fields</summary>
+                Use a geoAnchor object with originKind (“site-origin”, “survey-point” or “survey-corner”), WGS84 lonDeg and latDeg, localOriginXM, localOriginZM and bearingDeg clockwise from north. Add a bounds object with minXM, minZM, maxXM and maxZM, and attribution as plain text. The anchor and bearing do not rotate your image. Rotation tags are ignored. Reloading or changing woodland clears both files.
+              </details>
+              <p id="backdrop-note" role="status" hidden></p>
             </div>
           </section>
           <!-- UI Redesign Slice 3: the Map Key. A compact floating legend of the symbols the current lens uses, with one switch to
@@ -756,11 +756,11 @@
                 <button type="button" id="zoom-fit" class="nav-btn nav-fit" aria-label="Fit the racks shown (reset view)"><span aria-hidden="true">⤢</span></button>
               </div>
               <div class="nav-pad" role="group" aria-label="Pan the map">
-                <button type="button" id="pan-west" class="nav-btn pad-up" aria-label="Pan the stand view west" title="Pan the stand view west">W</button>
-                <button type="button" id="pan-south" class="nav-btn pad-left" aria-label="Pan the stand view south" title="Pan the stand view south">S</button>
+                <button type="button" id="pan-west" class="nav-btn pad-up" aria-label="Pan the Stand Map west" title="Pan the Stand Map west">W</button>
+                <button type="button" id="pan-south" class="nav-btn pad-left" aria-label="Pan the Stand Map south" title="Pan the Stand Map south">S</button>
                 <span class="pad-hub" aria-hidden="true"></span>
-                <button type="button" id="pan-north" class="nav-btn pad-right" aria-label="Pan the stand view north" title="Pan the stand view north">N</button>
-                <button type="button" id="pan-east" class="nav-btn pad-down" aria-label="Pan the stand view east" title="Pan the stand view east">E</button>
+                <button type="button" id="pan-north" class="nav-btn pad-right" aria-label="Pan the Stand Map north" title="Pan the Stand Map north">N</button>
+                <button type="button" id="pan-east" class="nav-btn pad-down" aria-label="Pan the Stand Map east" title="Pan the Stand Map east">E</button>
               </div>
             </div>
           </div>
@@ -772,7 +772,7 @@
         <div class="ov-pill crop-inspect-pill">
           <h2 id="crop-inspect-heading" class="crop-inspect-heading">Inspecting <span id="crop-inspect-subject"></span></h2>
           <span id="crop-inspect-counts" class="sr-only"></span>
-          <button type="button" id="crop-inspect-close" class="crop-inspect-close" aria-keyshortcuts="Escape" aria-label="Close the inspection and return to the stand view (Escape)" title="Close and return to the stand view (Esc)">Close</button>
+          <button type="button" id="crop-inspect-close" class="crop-inspect-close" aria-keyshortcuts="Escape" aria-label="Close the inspection and return to the Stand Map (Escape)" title="Close and return to the Stand Map (Esc)">Close</button>
         </div>
         <p id="crop-inspect-context" class="ov-pill crop-inspect-note crop-inspect-context" hidden></p>
       </section>
@@ -860,9 +860,9 @@
           <p class="eyebrow">Plant · draft</p>
           <button type="button" id="plant-close" class="close-inspect" aria-keyshortcuts="Escape" title="Return to Select Tree mode (Esc)"><span aria-hidden="true">×</span> <span class="close-word">Exit Plant mode</span></button>
         </div>
-        <h2 id="plant-heading" tabindex="-1">Place a planting point</h2>
+        <h2 id="plant-heading" tabindex="-1">Choose where to plant</h2>
         <div id="plant-result" class="drawer-result" tabindex="-1" hidden></div>
-        <p id="plant-coords" class="drawer-coords">Click the map to preview a planting point.</p>
+        <p id="plant-coords" class="drawer-coords">Click a ground square to plant. You can check your choice before queuing it.</p>
         <div class="field">
           <label for="plant-species">Species (0.6 m sapling, age 3)</label>
           <select id="plant-species">
@@ -989,7 +989,6 @@
               <p id="reason-preview" class="small-note" aria-live="polite"></p>
             </details>
             <div class="ref-actions">
-              <p id="insp-pinned" class="small-note"></p>
             </div>
             <p id="crop-note" class="small-note crop-note"></p>
             <p id="habitat-note" class="small-note habitat-note" hidden></p>
@@ -1223,6 +1222,7 @@
           </details>
           <!-- Review R4: after the marked trees and the live Quote, the optional "Prune All Eligible Crop Trees": the engine's batch quote (count, contractor cost, landowner hours) and ONE queue. -->
           <section id="batch-prune" class="batch-prune" aria-labelledby="batch-prune-heading" hidden>
+            <p class="small-note">Pruning removes the lower branches of a growing tree. The trunk can then grow clear wood with fewer knots, which can increase its timber value.</p>
             <h3 id="batch-prune-heading">Prune All Eligible Crop Trees</h3>
             <p id="batch-prune-metrics" class="batch-prune-metrics" aria-live="polite"></p>
             <p id="batch-prune-excluded" class="small-note"></p>
@@ -1230,7 +1230,6 @@
             <p id="batch-prune-why" class="small-note"></p>
           </section>
           <p id="plan-scope" class="small-note"></p>
-          <p class="advisory">Advancing a year is a separate action. If work remains unexecuted, explicit cancellation consent is required.</p>
           <section class="panel plan-receipt" aria-labelledby="receipt-heading">
             <h2 id="receipt-heading" tabindex="-1">Latest receipt</h2>
             <div id="receipt"></div>
@@ -1389,13 +1388,13 @@
       </div>
       <!-- Display sliders (saved in this browser only; store.js BRIGHTNESS / INSPECT_CONTRAST, wired in main.js). -->
       <div class="start-setting start-setting-slider">
-        <label for="brightness-range">Stand view brightness</label>
+        <label for="brightness-range">Stand Map brightness</label>
         <span class="setting-slider-row">
           <input type="range" id="brightness-range" class="setting-range" min="0.75" max="1.45" step="0.05" value="1" aria-describedby="brightness-note">
           <output id="brightness-value" class="setting-value" for="brightness-range">100%</output>
           <button type="button" id="brightness-reset" class="secondary small">Reset to default</button>
         </span>
-        <p id="brightness-note" class="small-note">Lightens or darkens the woodland view on darker screens. Panels and text are not changed.</p>
+        <p id="brightness-note" class="small-note">Lightens or darkens the Stand Map on darker screens. Panels and text are not changed.</p>
       </div>
       <div class="start-setting start-setting-slider">
         <label for="inspect-contrast-range">Stand Inspection contrast</label>
@@ -1961,7 +1960,7 @@
           <div class="idea"><h4>Key idea</h4><p>Transformation is gradual. Repeat management cycles, observe the forest's response and adapt your next decisions.</p></div>
           <div><h4>Target state</h4><ul><li>Productive Sitka retained</li><li>Both Oak and Beech established</li><li>Varied ages and sizes</li><li>Regeneration beneath and between trees</li><li>Continuous cover and varied structure</li></ul></div></div>
         <div class="foot">
-          <p>Keep checking how the woodland responds. Some groups may need no work.</p>
+          <p>Rack 1 objectives · Keep 3 Crop Trees, protect 1 Habitat Tree and mark 1 rival to fell.</p>
           <button class="btn ghost" type="button" data-briefing-back>Back</button>
           <button class="btn" type="button" data-briefing-begin>Begin Scenario 1</button>
         </div>
@@ -1976,7 +1975,7 @@
   <h2 id="walk-title"></h2>
   <p id="walk-status" role="status" aria-atomic="true"></p>
   <div class="actions">
-    <button type="button" class="secondary" id="walk-back" hidden>Back to the Woodland Map</button>
+    <button type="button" class="secondary" id="walk-back" hidden>Back to the Stand Map</button>
     <button type="button" id="walk-continue" hidden>Walk without marking</button>
     <button type="button" id="walk-cancel">Unlock &amp; Cancel Walk</button>
   </div>

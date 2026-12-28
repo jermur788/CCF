@@ -3043,7 +3043,7 @@ export function createView25dRenderer() {
 
     canvasEl = document.createElement('canvas');
     canvasEl.className = 'view25d-canvas';
-    canvasEl.setAttribute('aria-label', 'Woodland stand view');
+    canvasEl.setAttribute('aria-label', 'Stand Map');
     canvasEl.setAttribute('aria-describedby', 'map-subtitle map-note');
     const gl = typeof canvasEl.getContext === 'function'
       ? canvasEl.getContext('webgl2', { antialias: true, alpha: false, preserveDrawingBuffer: true })

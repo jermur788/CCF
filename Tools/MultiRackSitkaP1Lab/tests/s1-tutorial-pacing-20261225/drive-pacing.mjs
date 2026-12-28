@@ -239,7 +239,7 @@ await withFreshServer(async ({ url }) => {
     await beginFromBriefing(page);
     await helpers();
 
-    await passFirstCard(page, { onCard: async () => {
+    await passFirstCard(page, { useContinue: false, onCard: async () => {
       await page.locator('#view25d-host canvas').waitFor();
       await page.locator('.view25d-veil').waitFor({ state: 'hidden', timeout: 60000 });
       const opening = await step('look-around');
@@ -260,7 +260,7 @@ await withFreshServer(async ({ url }) => {
       check(!await overheadOn() && Math.abs((await camera()).azimuth - start.azimuth) < 0.5, 'R restores the opening angle');
       await page.keyboard.press('o');
       await still();
-      check(await overheadOn() && await stepNow() === 'look-around', 'O opens Overhead without advancing the course');
+      check(await overheadOn() && await stepNow() === 'crop', 'O opens Overhead and advances the welcome once');
     } });
     await step('crop');
     await select('R1-99');
@@ -308,7 +308,6 @@ await withFreshServer(async ({ url }) => {
       'both halves retain exactly the chosen Crop Trees');
     await click('[data-pane-button="rack"]');
     check(await page.locator('.rack-comparison').isVisible(), 'Rack tab compares the two racks');
-    await next();
     const habitat = await step('rack2-habitat');
     check(/Show Habitat Candidates/.test(habitat), 'Rack 2 invites a separate Habitat choice');
     await page.locator('#view25d-host').focus();
@@ -376,6 +375,7 @@ await withFreshServer(async ({ url }) => {
     if (await page.evaluate(() => store.state.areaId !== 'MA-A')) await page.keyboard.press('q');
     await page.waitForFunction(() => store.state.areaId === 'MA-A' && !store.state.busy);
     if ((await view()).areas[0].cropTreeIds.length) await select('R1-99');
+    assert.equal(await stepNow(), 'follow-up');
     await next();
     if (fault) await page.addStyleTag({ content: '#tutorial-step-prompt { ' + (fault === 'offscreen' ? 'transform:translateX(-300vw)' : 'opacity:0') + ' !important }' });
     check(/Then vs. Now/.test(await step('review')), 'follow-up leads to the tree comparison');
@@ -383,7 +383,8 @@ await withFreshServer(async ({ url }) => {
     check(/no new Rack 1 sample/.test(await step('wave2')), 'no new work means no sample to extend');
     await next();
     await step('stand-scan');
-    await next();
+    await page.locator('#view25d-host').focus();
+    await page.keyboard.press('Shift+r');
     await step('execute');
     await click('#tutorial-no-work');
     await step('advance2');

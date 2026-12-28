@@ -353,12 +353,12 @@
   export const SHORTCUTS = Object.freeze(withoutStandInspection([
     ['Left-drag', 'Pan across the woodland floor.'],
     ['Right-click', 'Right-clicking anywhere on the map toggles a mark on the currently selected tree, following what you are choosing: Habitat Tree while Show Habitat Candidates is on (or, with no candidate switch on, in the Habitat lens); otherwise Crop Tree. It never marks the tree under the pointer, so it pairs cleanly with Tab / Shift + Tab: click the map, Tab to a tree, right-click to keep it. C and H always toggle Crop Tree and Habitat Tree directly.'],
-    ['Right-drag', 'Rotate (orbit) the 2.5D stand view. A right press that moves more than 6 px is a rotation and never changes a mark.'],
+    ['Right-drag', 'Rotate (orbit) the 2.5D Stand Map. A right press that moves more than 6 px is a rotation and never changes a mark.'],
     ['Middle-click', 'Middle-click a tree on the map to open the Stand Inspection on it (a close look at a living tree and its neighbours), or open ground to inspect the selected tree. Middle-click again to close it, like I. Every panel and button keeps working inside it.'],
-    ['Mouse wheel', 'Zoom the 2.5D stand view in or out.'],
-    ['+ / -', 'Zoom the 2.5D stand view in (+, also = and the number-pad +) or out (-, also the number-pad -), the same as the + and − zoom buttons.'],
-    ['W A S D / Arrows', 'Pan. When the page handles the key and the matching on-screen pad button is enabled, one press steps that pad button once along the fixed map directions (up, left, down, right = west, south, east, north). While the stand view has the keys (click the view or keep the pointer over it, with no dialog open and not typing in a box), they instead glide the camera forward, left, back and right.'],
-    ['N', 'Pan north (the N pad button; the N S E W pad also pans the 2.5D stand view).'],
+    ['Mouse wheel', 'Zoom the 2.5D Stand Map in or out.'],
+    ['+ / -', 'Zoom the 2.5D Stand Map in (+, also = and the number-pad +) or out (-, also the number-pad -), the same as the + and − zoom buttons.'],
+    ['W A S D / Arrows', 'Pan. When the page handles the key and the matching on-screen pad button is enabled, one press steps that pad button once along the fixed map directions (up, left, down, right = west, south, east, north). While the Stand Map has the keys (click the view or keep the pointer over it, with no dialog open and not typing in a box), they instead glide the camera forward, left, back and right.'],
+    ['N', 'Pan north (the N pad button; the N S E W pad also pans the 2.5D Stand Map).'],
     ['1 – 5', 'Tick or untick competitor 1–5 of the selected Crop Tree (a number past the last listed competitor does nothing). The number keys never switch lens.'],
     lensShortcutText(ACTIVE_SCENARIO_SCOPE),
     ['Spacebar', 'Add the ticked competitors to the Fell Plan (a Crop Tree must be selected with at least one competitor ticked). Keyboard focus stays on the map, so Tab / Shift + Tab keep cycling.'],
@@ -369,7 +369,7 @@
     ['Shift + R', 'Open or close the Work Plan.'],
     ['Q / E', 'Focus the previous / next rack ([ and ] do the same).'],
     ['G', 'Cycle the candidate rings: off → Crop candidates → Habitat candidates → off.'],
-    ['X', 'Toggle crown see-through in the 2.5D stand view (display only).'],
+    ['X', 'Toggle crown see-through in the 2.5D Stand Map (display only).'],
     ['I', 'Open the Stand Inspection on the selected living tree to look at its crown and neighbours (+ / - zoom it, arrows walk round it). It keeps your viewing angle. Shift + T switches between hover and ranked tags. Add to Fell plan, the competitor ticks and every other button keep working inside it. I again, Esc or Close returns at once to exactly the view you left.'],
     ['M', 'Toggle single-rack focus vs all racks of the woodland'],
     ['O', 'Overhead looks straight down at the same spot or the tree you’re inspecting. R restores the angled view.'],
@@ -572,6 +572,8 @@
   const LIGHT_STOPS = [[0x7f, 0x3b, 0x4a], [0xda, 0x79, 0x6d], [0xff, 0xd9, 0xbd]];
   const LIGHT_EASE = 0.65;
   const LIGHT_ALPHA_MAX = 0.9;
+  export const PLANTING_LIGHT_GUIDE = 'Choose Moderate or Bright for sessile oak. European beech can grow in Low light and grows faster in Moderate light. ' +
+    'Very shaded is poor for both. If every square is Very shaded, you can still try a sheltered beech where there’s room. It may die.';
   const LIGHT_WORDS = [[0.1, 'Very shaded'], [0.35, 'Low'], [0.65, 'Moderate'], [Infinity, 'Bright']];
   export const SLATE = [0x1b, 0x24, 0x30];
   export const STATEMENTS = ['MultiSyntheticStatement', 'MultiNotComparable', 'MultiSiteUnknown', 'MultiEdgeExcluded',
@@ -1339,6 +1341,7 @@
     syncTutorialDock: null, // INTRO-LAUNCH-FIX-20261204: tutorial/runner.js shows its start-up waiting card before the first read
     toggleDraft: null,
     walkActive: null, // walk.js: true while a 3D walk is starting, opening or open (main.js keeps the loading screen up)
+    tutorialControl: null, // successful map or panel action, shared by pointer and keyboard
     walkFinished: null, // tutorial/runner.js: walk.js reports every finished walk (the walk step opens Rack 1's second half)
     showLoadingScreen: null, // main.js: walk.js raises the page's one loading screen for a 3D walk
     rack1HalfCandidatesLeft: null, // main.js: unmarked candidates left in the tutorial's guided half of Rack 1, or null

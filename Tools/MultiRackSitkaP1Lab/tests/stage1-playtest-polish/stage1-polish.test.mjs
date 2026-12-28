@@ -37,7 +37,8 @@ check('P01 two assisted choices precede the overview, both halves and a single e
 });
 check('P02 the opening has a desktop and a map orientation', () => {
   const opening = STAGE_1.steps[0];
-  assert.match(opening.how, /WASD.*Field Lens/);
+  assert.match(opening.how, /Walk This Rack in 3D.*Stand Map/);
+  assert.doesNotMatch(opening.how, /WASD|Field Lens|tablet/i);
   assert.match(opening.overhead.how, /Overhead.*Select Tree/);
 });
 check('P03 marking teaches a decision about a rival', () => {

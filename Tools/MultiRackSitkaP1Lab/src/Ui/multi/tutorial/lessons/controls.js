@@ -14,7 +14,7 @@ export const LESSON = Object.freeze({
       id: 'select-rack',
       kind: 'read',
       prompt: 'Pick a rack and zoom in.',
-      how: 'Click a rack in the mini-map above the zoom pill at the foot of the map (or press Q and E to step between racks), then zoom with its + and − buttons. W A S D or the arrow keys pan, X turns crown see-through on and off in the stand view (display only), and ? lists every key.\n\nWhile the map is active, Tab and Shift+Tab step through trees and never leave the map. F6 moves keyboard focus to the tutorial card, then the right-hand panel, then back to the map (Shift+F6 goes the other way); inside the card or the panel, Tab moves between its buttons as usual.',
+      how: 'Click a rack in the mini-map above the zoom pill at the foot of the map (or press Q and E to step between racks), then zoom with its + and − buttons. W A S D or the arrow keys pan, X turns crown see-through on and off in the Stand Map (display only), and ? lists every key.\n\nWhile the map is active, Tab and Shift+Tab step through trees and never leave the map. F6 moves keyboard focus to the tutorial card, then the right-hand panel, then back to the map (Shift+F6 goes the other way); inside the card or the panel, Tab moves between its buttons as usual.',
     }),
     Object.freeze({
       id: 'lenses-tools',

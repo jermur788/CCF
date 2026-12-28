@@ -274,12 +274,11 @@ export function chooseTabCycleSource(input = {}) {
 }
 
 // Apply this after dropping marked trees. The walk opens the rest of Rack 1.
-// Once the second half runs out, remaining suggestions in the first are still available.
+// An exhausted half stays empty, even when the other half still has suggestions.
 export function guidedCropCandidates(unmarked, half, halfOf) {
   if (!half) return unmarked;
   if (half === 'none') return [];
-  const preferred = unmarked.filter(entry => halfOf(entry) === half);
-  return preferred.length || half === 'first' ? preferred : unmarked;
+  return unmarked.filter(entry => halfOf(entry) === half);
 }
 
 // Filter before testing exhaustion. A single suggestion is still reachable.

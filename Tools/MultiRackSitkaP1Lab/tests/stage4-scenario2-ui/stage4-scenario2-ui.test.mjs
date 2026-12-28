@@ -381,6 +381,48 @@ await check('T3-03 Scenario 2 lessons survive pause, resume, reload, and non-hil
   assert.equal(afterResume.lessons['s2-01-hillside-ground'].completed, true, 'resumed on hillside v2 and completed Lesson 1');
 });
 
+await check('T3-04 only a matching hillside control completes an opening task, and comparisons stay open', () => {
+  storage.clear();
+  resetSessionUiState();
+  state.woodlandChosen = true;
+  state.economyEnabled = true;
+  state.view = {
+    sessionId: 's-hill', planStateRevision: 0,
+    source: { ecologicalYear: 0, annualRevision: 0, workRevision: 0, areaIds: 'MA-A,MA-B' },
+    areas: [{ areaId: 'MA-A', cropTreeIds: [], habitatTreeIds: [], trees: [] }],
+    woodlandSummary: { cropTreeCount: 0, basalAreaM2PerHa: 45 },
+    pending: [], approved: null, events: [],
+  };
+  const hill = lessons03.S2_HILLSIDE_GROUND;
+  for (const [lesson, id, control, next] of [
+    [hill, 's2-hillside-overview', 'pane-rack', 's2-contours-and-slope'],
+    [hill, 's2-starting-racks', 'rack-positions', 's2-first-crop-mark'],
+    [hill, 's2-contours-and-slope', 'cell'],
+    [lessons03.S2_MIXED_SPECIES, 's2-habitat-trade', 'lens'],
+    [lessons03.S2_TIMBER_QUOTES_EXTEND, 's2-extend-comparable', 'pane-extend'],
+  ]) {
+    const seeded = persistence.load();
+    const done = lesson.steps.slice(0, lesson.steps.findIndex(step => step.id === id)).map(step => step.id);
+    seeded.activeLessonId = lesson.lessonId;
+    seeded.lessons[lesson.lessonId] = { completedStepIds: done, activeStepId: id, completed: false, baselines: {}, thenSnapshot: null };
+    persistence.save(seeded);
+    runner.initTutorial({ renderAll: () => {}, showPane: () => {} });
+    const current = () => persistence.load().lessons[lesson.lessonId].activeStepId;
+    state.recipe = { presetId: 'working-mixed-forest-v1' };
+    hooks.tutorialControl(control);
+    assert.equal(current(), id, 'wrong starter');
+    state.recipe = { presetId: 'working-mixed-forest-v2' };
+    state.lens = 'habitat';
+    state.cellDetail = { areaId: 'MA-A', row: 1, column: 1 };
+    hooks.tutorialControl(control);
+    if (control === 'cell') {
+      state.cellDetail = { ...state.cellDetail, column: 2 };
+      hooks.tutorialControl(control);
+    }
+    assert.equal(current(), next || id, id);
+  }
+});
+
 // ---- T4: Thin display readouts and CSP / HTML hygiene ---------------------------------------------------------------------
 await check('T4-01 scenarioTwoGroundCellAt returns only the site readings from the server ground arrays', () => {
   const ground = {

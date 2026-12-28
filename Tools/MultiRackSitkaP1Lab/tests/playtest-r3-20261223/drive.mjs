@@ -211,6 +211,8 @@ async function runViewport(width, height) {
         await visible('#walk-toast'), width + ' Overhead works through the toast', Date.now() - toastAt);
       await shot('05-toast-practice');
       await until(async () => !(await visible('#walk-toast')), 'toast fades', 6000);
+      // DOM visibility can change before the frame recorder observes it. Wait for that sample, then test its timestamp.
+      await p.wait("window.__toast.at(-1)?.s.startsWith('gone')", 'recorded toast disappearance', 1500);
       const toastLog = await p.js('window.__toast');
       const shownAt = toastLog.find(e => e.s === 'shown')?.t;
       const goneAt = toastLog.filter(e => e.s.startsWith('gone')).map(e => e.t).find(t => t > shownAt);
@@ -286,9 +288,8 @@ async function runViewport(width, height) {
       await p.click('#view25d-overhead');
       ok(await p.js("document.getElementById('view25d-overhead').getAttribute('aria-pressed') === 'true'"), width + ' Overhead switches the view');
       await shot('06-overhead-beat');
-      await p.click('#learn-step #tutorial-continue');
       await p.wait("document.querySelector('[data-tutorial-step-id=rack1-framework]')", 'first half', 15000);
-      ok(await stepId() === 'rack1-framework', width + ' Continue on the ring guide opens the first half');
+      ok(await stepId() === 'rack1-framework', width + ' Overhead opens the first half without Continue');
 
       // ---- 10. Restart Scenario 1 shows the briefing again --------------------------------------------------------------
       await p.js('window.__frames = []');

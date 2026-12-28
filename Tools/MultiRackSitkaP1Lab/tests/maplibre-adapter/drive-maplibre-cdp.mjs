@@ -578,7 +578,7 @@ async function main() {
     const SELECT = `window.__CCF_HARNESS__.adapter().setSelection({ kind: 'tree', areaId: 'MA-C', id: 'MA-C-T02' })`;
     const COPY = {
       noLocation: 'No map location set. Showing Clean Woodland.',
-      imagery: 'Imagery unavailable. Showing woodland map.',
+      imagery: 'Imagery unavailable. Showing the Stand Map.',
       display: 'Map display unavailable. Showing Clean Woodland.',
     };
     const marginPixel = async () => evaluate('window.__CCF_HARNESS__.actions().project(-12, 40)');

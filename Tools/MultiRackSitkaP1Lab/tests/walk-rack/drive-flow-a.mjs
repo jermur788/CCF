@@ -432,12 +432,12 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       await markHalf(true, 4, propose);
       await api('unlock', { leaseId });
     } else {
-      assert.match(await text(), /Review the second half of Rack 1 on the Woodland Map\./);
+      assert.match(await text(), /Review the second half of Rack 1 on the Stand Map\./);
       await markHalf(true, 4);
       await click('#tutorial-half-done'); // the toast sums up the half when the player ends it
     }
     await returnToast(page, live ? '8 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.'
-      : '8 draft marks added in 2.5D to Rack 1. Nothing was approved or felled.');
+      : '8 draft marks added on the Stand Map to Rack 1. Nothing was approved or felled.');
     await shot('toast');
     await toastGone(page);
     // Back from 3D the player still says when the half is done (four stages, 2026-12-27). Then the two racks are compared.
@@ -589,7 +589,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       await page.route('**/api/unity-bridge/status', route =>
         route.fulfill({ json: { contract: 1, liveMarking: true } }), { times: 1 });
       await click('#walk-rack');
-      await page.locator('#walk-result').filter({ hasText: 'This walk is unavailable. Try again or use the Woodland Map.' }).waitFor();
+      await page.locator('#walk-result').filter({ hasText: 'This walk is unavailable. Try again or use the Stand Map.' }).waitFor();
       assert.equal(registrations.length, 3);
       assert.equal(await page.evaluate(() => window.messages.length), 3);
       console.log(name, 'legacy bridge refused without opening a new walk');

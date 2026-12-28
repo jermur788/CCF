@@ -1780,9 +1780,9 @@ import { drawLateData, badgeAfterReply, rackText, approvedSalvage, pendingSalvag
       case 'Phase2SpeciesUnknown':
         return 'Choose Sessile Oak (sessile-oak) or European Beech (beech) and try again.';
       case 'PlantSpacingTooClose':
-        return 'Choose a planting point further away from existing planted saplings or queued Plant orders.';
+        return 'Click a ground square further from other saplings and planned plantings.';
       case 'PlantTooCloseToAdult':
-        return 'Choose a planting point further away from living adult stems.';
+        return 'Click a ground square further from living adult trees.';
       case 'ShelterNoTarget':
         return 'A shelter requires a living planted sapling (PJ) or a queued Plant order at that point.';
       case 'ShelterAlreadyPresent':

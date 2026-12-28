@@ -630,7 +630,7 @@ export const TOPICS = Object.freeze([
         { h: 'Choices when planting' },
         { list: [
           'Add 8-year shelter: protects the sapling from deer while it is small.',
-          'Spot-clear ~1 m²: clears bramble and bracken around the planting point and spares natural seedlings.',
+          'Spot-clear ~1 m²: clears bramble and bracken around the new sapling and spares natural seedlings.',
           'Each has a cost, so decide what the spot needs.',
         ] },
         { h: 'After planting' },

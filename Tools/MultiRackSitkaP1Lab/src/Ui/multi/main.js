@@ -308,7 +308,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     focusMapViewport();
     syncCropInspectButton();
     renderInspectLightChoices();
-    announce('Inspecting ' + byId('crop-inspect-subject').textContent + '. Press Esc or Close to return to the stand view.');
+    announce('Inspecting ' + byId('crop-inspect-subject').textContent + '. Press Esc or Close to return to the Stand Map.');
     refreshTutorialAfterInspection();
     return true;
   }
@@ -350,8 +350,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (cropInspection !== ins) return;
     endCropInspectionUi();
     syncOverheadAfterInspection();
-    if (reason === 'stand-changed') announce('The racks shown changed, so the inspection closed. Back to the stand view.');
-    else if (reason !== 'destroyed') announce('Inspection closed. Back to the stand view.');
+    if (reason === 'stand-changed') announce('The racks shown changed, so the inspection closed. Back to the Stand Map.');
+    else if (reason !== 'destroyed') announce('Inspection closed. Back to the Stand Map.');
     refreshTutorialAfterInspection();
   }
 
@@ -371,7 +371,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     mapRenderer.closeCropInspection({ immediate: true, reason: o.reason || 'closed' });
     endCropInspectionUi();
     syncOverheadAfterInspection();
-    if (!o.quiet) announce('Inspection closed. Back to the stand view.');
+    if (!o.quiet) announce('Inspection closed. Back to the Stand Map.');
     refreshTutorialAfterInspection();
   }
 
@@ -379,7 +379,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   function openOrFocusStandInspection() {
     if (!STAND_INSPECTION_ENABLED) return false; // hidden for this build (store.js)
     if (!standViewAvailable) {
-      announce('The Stand Inspection needs the woodland stand view, which is not available here.');
+      announce('The Stand Inspection needs the Stand Map, which is not available here.');
       return false;
     }
     const target = cropInspectTarget();
@@ -1653,6 +1653,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const cam = mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.OVERHEAD, on: true, xM: tree?.xm, zM: tree?.zm });
     renderMapControls(cam);
     renderOverheadButton();
+    hooks.tutorialControl?.('overhead');
     refreshNextAction();
     announce(tree ? 'Overhead view centred on ' + treeLabel(focus.treeId) + '.' : 'Looking straight down at the same spot.');
   }
@@ -2245,7 +2246,11 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (!toggle || !popup) return;
     popup.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
-    if (popupId === 'overlays-panel') refreshNextAction();
+    if (popupId === 'overlays-panel') {
+      if (open) hooks.tutorialControl?.('overlays');
+      if (tutorialStepOnScreen() === 'inspect-gap') tutorialAfterRender(state);
+      refreshNextAction();
+    }
   }
   // Slice 3: the Overlays menu and the Map Key are floating cards of the same family, so Esc and an outside click close them
   // too. Focus that was inside a closing card goes back to the button that opened it.
@@ -2661,13 +2666,12 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     return action(menuClosed ? more : skip);
   }
   const action = (node) => (node ? { node, role: 'action' } : null);
-  function regenerationControl() {
-    return action(document.querySelector('[data-lens-btn="regeneration"]'));
-  }
   function inspectGapControl() {
-    if (state.lens !== 'regeneration') return regenerationControl();
-    if (state.overlay !== 'light' && state.overlay !== 'undergrowth') return action(byId('overlays-toggle'));
-    return action(byId('mode-cell'));
+    if (state.overlay !== 'light') {
+      const choice = document.querySelector('[data-overlay-choice="light"]');
+      return action(byId('overlays-panel').hidden ? byId('overlays-toggle') : choice);
+    }
+    return state.mapMode === 'cell' ? null : action(byId('mode-cell'));
   }
 
   // Keyed by the active tutorial step id, observed from the card.
@@ -2678,7 +2682,11 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     competitors: () => viaPane('tree', cropControl() || (inspectedLivingTree() ? byId('competition-content') : null)),
     mark: () => viaPane('tree', treeReleaseControl()),
     habitat: () => inspectedLivingTree() ? viaPane('tree', byId('habitat-button')) : action(byId('tutorial-find-example')),
+    gap: () => scenarioWalkStage(rackIndex(state.areaId)) && window.chrome?.webview && !hooks.walkUnavailable?.('gap')
+      ? null : action(byId('overlays-toggle')),
     'inspect-gap': inspectGapControl,
+    'choose-planting': () => state.lens !== 'regeneration' ? action(document.querySelector('[data-lens-btn="regeneration"]'))
+      : state.mapMode !== 'plant' ? action(byId('mode-plant')) : null,
     'rack1-framework': draftingWaveControl,
     // The runner lights Walk This Rack in 3D until the second half is open on the map.
     'walk-mark': () => tutorialRack1Half() === 'second' ? draftingWaveControl() : null,
@@ -2730,6 +2738,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const node = target && target.node && target.node.isConnected ? target.node : null;
     for (const old of document.querySelectorAll('[data-next-action], .next-action')) if (old !== node) clearNextAction(old);
     if (node) markNextAction(node, target.role);
+    if (node?.dataset?.overlayChoice === 'light') node.scrollIntoView({ block: 'nearest' });
   }
 
   // ---- Screen polish R3.1: no stray "null" text --------------------------------------------------------------------------
@@ -4615,6 +4624,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       });
     }
     onPaneChange((pane) => {
+      hooks.tutorialControl?.('pane-' + pane);
       renderMoreTab(pane);
       onExtractionRackPaneChange();
       if (tutorialStepOnScreen() === 'draft-review') tutorialAfterRender(state);

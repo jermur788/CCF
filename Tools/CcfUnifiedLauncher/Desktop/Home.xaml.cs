@@ -146,7 +146,7 @@ public partial class Home : Window
         bool newSession = session == null;
         starting = true;
         RestartButton.Visibility = Visibility.Hidden;
-        Status.Text = "Opening the woodland map…";
+        Status.Text = "Opening the Stand Map…";
         ManagementView? browser = null;
         try
         {
@@ -186,7 +186,7 @@ public partial class Home : Window
         }
         catch (WebView2RuntimeNotFoundException)
         {
-            await StartFailed(browser, newSession, "Install Microsoft Edge WebView2 Runtime to open the woodland map, then try again.");
+            await StartFailed(browser, newSession, "Install Microsoft Edge WebView2 Runtime to open the Stand Map, then try again.");
         }
         catch (Exception)
         {

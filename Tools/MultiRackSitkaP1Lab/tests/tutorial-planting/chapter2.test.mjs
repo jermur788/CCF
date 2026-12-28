@@ -80,7 +80,7 @@ function staticSuite() {
 
   assert.deepEqual(LESSON.steps.map((step) => step.kind), ['read', 'read', 'action', 'action', 'action', 'read']);
   assert.equal(LESSON.steps[0].visit, 'gap', 'the first card is the 3D visit');
-  assert.ok(LESSON.steps[0].overhead.prompt && /Light Guide and Inspect Cell/.test(LESSON.steps[0].overhead.how), 'with a map route');
+  assert.ok(LESSON.steps[0].overhead.prompt && /Open Overlays.*light reaches the ground/.test(LESSON.steps[0].overhead.how), 'with a map route');
   ok('step kinds: planning, executing and advancing are actions; the opening visit has a map route');
 
   // The stage teaches a sheltered planting matched to its light, with both species open and no single right answer. The engine
@@ -88,17 +88,18 @@ function staticSuite() {
   const stepById = (id) => LESSON.steps.find((step) => step.id === id);
   const inspectGap = stepById('inspect-gap');
   assert.equal(inspectGap.prompt, 'Compare a bright patch with a shaded one.');
-  assert.match(inspectGap.how, /Light Guide\. Use Inspect Cell to read the light, seedlings, bramble and bracken\./);
+  assert.match(inspectGap.how, /Overlays and choose Light Guide\..*light reaches each ground square/);
   assert.equal(inspectGap.why, 'A gap may already have young trees. Other plants can compete for the same space.');
   const plantStep = stepById('choose-planting');
   assert.match(plantStep.how, /Select Sessile oak or European beech, tick Add 8-year shelter and choose Queue to Work Plan\./,
     'both species are offered, with a shelter');
-  assert.match(plantStep.how, /If the point is unsuitable, compare another patch or return at a later review\./, 'planting can wait');
-  assert.equal(plantStep.why, 'In this model oak needs a brighter place. Beech tolerates more shade. A shelter helps protect a young tree from browsing.');
+  assert.match(plantStep.how, /If there is no room, try another square or return at a later review\./, 'planting can wait');
+  assert.match(plantStep.how, /Moderate or Bright for sessile oak.*European beech.*Low light.*Moderate light.*Very shaded.*try a sheltered beech/);
+  assert.equal(plantStep.why, 'A shelter helps protect a young tree from browsing. It cannot give the tree more light.');
   assert.match(stepById('review-plant-plan').how, /If a sapling has no shelter, select it to add one\./);
   assert.equal(stepById('inspect-young-trees').why, 'A young tree can grow, struggle or die. All three outcomes tell you something about the place you chose.');
   assert.deepEqual({ ...LESSON.completion }, { title: 'Stage 3 complete', note: 'Step back and consider the woodland as a whole.',
-    nextLessonId: 's1-04-expanding-light', nextLabel: 'Start Stage 4', pauseLabel: 'Explore this woodland' });
+    nextLessonId: 's1-04-expanding-light', nextLabel: 'Start Stage 4', pauseLabel: 'Pause this lesson' });
   ok('Stage 3 compares light, offers oak or beech with a shelter, lets planting wait and reads every outcome');
 
   // Chapter 2 must never replace the player's woodland or hide the controls it asks them to use.
@@ -445,15 +446,15 @@ function staticSuite() {
     'the retired steps stay retired');
   const look = ch1('look-around');
   assert.equal(look.prompt, 'Take a moment to look up into the crowns in Rack 1.');
-  assert.equal(look.overhead.prompt, 'You’re taking over two racks of Sitka spruce. Start in Rack 1.');
-  assert.equal(look.overhead.how, 'Use Overhead (O) to see where crowns meet. Choose Select Tree and click a trunk to open the Tree panel. Choose some to grow on and keep others for wildlife.');
+  assert.equal(look.overhead.prompt, 'Welcome to the Stand Map.');
+  assert.equal(look.overhead.how, 'These two racks are your stand. Start in Rack 1. Overhead (O) shows where crowns meet. Select Tree shows each tree’s details in the Tree panel.');
   assert.ok(!/Make sure the Woodland lens is active/.test(ch1Text), 'no step asks for the Woodland lens');
   assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id), [], 'every card is headed by its own prompt');
   ok('Chapter 1 opens on the crowns with a map route; no "walk the plot"');
 
   assert.equal(ch1('crop').how, 'Select R1-99 and press C to keep it as a Crop Tree. You can also choose another promising tree in Rack 1.');
   assert.match(new Map(SHORTCUTS).get('Left-drag'), /^Pan across/, 'the ? card names left-drag');
-  assert.match(new Map(SHORTCUTS).get('Right-drag'), /^Rotate \(orbit\) the 2\.5D stand view\./, 'the ? card names right-drag');
+  assert.match(new Map(SHORTCUTS).get('Right-drag'), /^Rotate \(orbit\) the 2\.5D Stand Map\./, 'the ? card names right-drag');
   assert.ok(!/left (mouse )?button to turn/.test(ch1Text) && !/right button to slide/.test(ch1Text), 'the inverted wording is gone');
   ok('Chapter 1 marks its first tree by name and the ? card owns pan and rotate');
 
@@ -859,7 +860,7 @@ async function startCase(label, lessons = {}) {
   return ctx;
 }
 
-const INSPECTED_CELL = { lens: 'regeneration', cellDetail: { cohorts: [] } };
+const INSPECTED_CELL = { lens: 'regeneration', overlay: 'light', mapMode: 'cell', cellDetail: { areaId: state.areaId, cohorts: [] } };
 
 async function readPlantingIntro(ctx) {
   Object.assign(state, INSPECTED_CELL); // 'inspect-gap' counts only once a patch has been read in Regeneration

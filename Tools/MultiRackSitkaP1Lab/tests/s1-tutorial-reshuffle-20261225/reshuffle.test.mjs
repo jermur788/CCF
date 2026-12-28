@@ -109,7 +109,7 @@ test('review spacing and protected habitat before introducing Extend for Rack 2'
   assert.doesNotMatch(JSON.stringify(LESSON.steps.slice(0, ids.indexOf('rack2-thinning'))), /Extend Treatment|Extend tab/);
   const walk = stepOf('walk-mark');
   assert.match(walk.how, /3D.*second half of Rack 1/);
-  assert.doesNotMatch(walk.how, /Extend|Rack 2/);
+  assert.equal(walk.how, "Return to the 3D woodland to finish marking the second half of Rack 1. After that, you'll use the Extend tool to carry your Rack 1 treatment straight over to Rack 2.");
   for (const copy of [walk.afterWalk.how, walk.overhead.note])
     assert.match(copy, /5–7 m.*Habitat Tree.*protected.*Work Plan.*Basal area.*both racks.*15–20%.*guide/);
   assert.match(stepOf('rack-overview').how, /side by side.*marks you made in Rack 1/);

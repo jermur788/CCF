@@ -6,8 +6,8 @@ export const STARTER = Object.freeze({
 });
 
 const pocket = { CropTree: 3, HabitatTree: 1, PendingFell: 1 };
-export const POCKET_OBJECTIVE = Object.freeze({ id: 's1-pocket', title: 'Find R1-99, choose a rival and protect R1-122. Keep two more Crop Trees.', targets: pocket, completeAt: pocket });
-export const WALK_OBJECTIVE = Object.freeze({ id: 's1-replicate', title: 'Review the second half of Rack 1. Leave groups alone where there is room.', targets: { CropTree: 1, PendingFell: 1 } });
+export const POCKET_OBJECTIVE = Object.freeze({ id: 's1-pocket', title: 'Rack 1 objectives · Keep 3 Crop Trees, protect 1 Habitat Tree and mark 1 rival to fell. Try R1-99 and R1-122.', targets: pocket, completeAt: pocket });
+export const WALK_OBJECTIVE = Object.freeze({ id: 's1-replicate', title: 'Finish the second half of Rack 1. Leave a tree alone if its crown has room. There is no set number of groups.', targets: { CropTree: 1, PendingFell: 1 } });
 
 export function read(id, prompt, how, why, options = {}) {
   return Object.freeze({ id, kind: 'read', prompt, how, why, ...options });
@@ -47,17 +47,17 @@ const first = { cropRackOnly: 1, baselineFrom: 'crop' };
 const base = { schemaVersion: 1, availability: 'available', scenarioId: 'scenario-1', starter: STARTER, lenses: ['woodland'] };
 
 export const LESSON = Object.freeze({
-  ...base, lessonId: '01-reading-releasing', stage: 1, title: 'Stage 1 · First Thinning', chapterLabel: 'Stage 1',
+  ...base, openingTargets: POCKET_OBJECTIVE.targets, lessonId: '01-reading-releasing', stage: 1, title: 'Stage 1 · First Thinning', chapterLabel: 'Stage 1',
   blurb: 'Year 0 to 4. Choose Crop Trees, protect habitat and plan a first thinning across two racks.',
   simplify: { chapter: 1 }, tracksRackReleases: true,
   completion: { title: 'Stage 1 complete', note: 'Return to your Crop Trees and see how their crowns responded.',
-    nextLessonId: 's1-02-second-thinning', nextLabel: 'Start Stage 2', pauseLabel: 'Explore this woodland' },
+    nextLessonId: 's1-02-second-thinning', nextLabel: 'Start Stage 2', pauseLabel: 'Pause this lesson' },
   steps: [
     visit('look-around', 'pocket', 1, 'Take a moment to look up into the crowns in Rack 1.',
-      'Choose Walk This Rack in 3D. Move with WASD. Find R1-99 and use F for the Field Lens. Return to Woodland Map when ready.',
+      'Choose Walk This Rack in 3D. Look for a strong tree and a neighbour that crowds its crown. Return to the Stand Map when ready.',
       'The shape of the trunk gives clues to timber quality. The crown shows how much room the tree has.',
-      'You’re taking over two racks of Sitka spruce. Start in Rack 1.',
-      'Use Overhead (O) to see where crowns meet. Choose Select Tree and click a trunk to open the Tree panel. Choose some to grow on and keep others for wildlife.'),
+      'Welcome to the Stand Map.',
+      'These two racks are your stand. Start in Rack 1. Overhead (O) shows where crowns meet. Select Tree shows each tree’s details in the Tree panel.'),
     action('crop', { id: 'rackOneCrops', params: { min: 1 } }, 'Find R1-99. Look up the straight trunk to its crown.',
       'Select R1-99 and press C to keep it as a Crop Tree. You can also choose another promising tree in Rack 1.',
       'A Crop Tree is one you choose to grow on for timber. Nothing is cut yet.',
@@ -77,12 +77,12 @@ export const LESSON = Object.freeze({
     read('marks-above', 'Find your marks from above.', 'Choose Overhead (O). Double gold rings show Crop Trees and double green rings show Habitat Trees. Dashed amber rings show pending work. Click any marked tree to take a closer look.'),
     action('rack1-framework', null, 'Finish the first half of Rack 1. Leave the shaded half for later.', keys, spread, half('first')),
     action('walk-mark', null, 'You’ve finished the first half of Rack 1.',
-      'Go back into 3D to finish marking the second half of Rack 1.',
+      "Return to the 3D woodland to finish marking the second half of Rack 1. After that, you'll use the Extend tool to carry your Rack 1 treatment straight over to Rack 2.",
       null,
       { ...half('second'), visit: 'replicate', walkRack: 1, secondHalfAfterWalk: true, spotlight: 'walk',
-        mapInsteadLabel: 'Work on the Woodland Map', overhead: { prompt: 'Review the second half of Rack 1 on the Woodland Map.', note: checkHalf, how: keys, spotlight: null },
+        mapInsteadLabel: 'Work on the Stand Map', overhead: { prompt: 'Review the second half of Rack 1 on the Stand Map.', note: checkHalf, how: keys, spotlight: null },
         afterWalk: { prompt: 'Check the second half of Rack 1.', how: checkHalf, spotlight: null } }),
-    read('rack-overview', 'Compare the two racks.', 'Open the Rack tab. Compare living trees, trunk size and basal area side by side. Look at the Crop and Habitat marks you made in Rack 1. Use Q / E to switch racks.'),
+    read('rack-overview', 'Compare the two racks.', 'Open the Rack tab. Compare living trees, trunk size and basal area side by side. Look at the Crop and Habitat marks you made in Rack 1. Use the mini-map to switch racks.'),
     action('rack2-habitat', { id: 'rackHasHabitat', params: { rack: 2 } }, 'Protect one or more Habitat Trees in Rack 2.',
       'Select Rack 2 on the map. In Overlays, choose Show Habitat Candidates. Select a tree and use H to keep it for wildlife.',
       null, { spotlight: 'overlays' }),
@@ -105,12 +105,12 @@ export const STAGE_2 = Object.freeze({
   blurb: 'Year 4 to 8. Revisit your Crop Trees and decide where another release would help.',
   thenNowFrom: LESSON.lessonId, extendTreatment: true,
   completion: { title: 'Stage 2 complete', note: 'Look beneath the canopy for the next generation.',
-    nextLessonId: '02-bringing-on-next-generation', nextLabel: 'Start Stage 3', pauseLabel: 'Explore this woodland' },
+    nextLessonId: '02-bringing-on-next-generation', nextLabel: 'Start Stage 3', pauseLabel: 'Pause this lesson' },
   steps: [
     visit('follow-up', 'follow-up', 1, 'Walk Rack 1 again. Which crowns have grown into the space?',
-      'Choose Walk Rack 1 in 3D. Use T to find earlier marks. Face a blue Crop Tree nearby and press F. Use E to inspect. Leave a free crown alone. For a crowded one, choose one or two rivals with X and left-click. Keep at most one new tree in a genuine gap.',
+      'Choose Walk Rack 1 in 3D. Leave a tree alone if its crown has room. Where it is crowded, choose one or two rivals. Keep at most one new tree in a genuine gap.',
       'A crown that needed help four years ago may have enough light now.',
-      'Revisit the marked Crop Trees in Rack 1.', 'Use Overhead (O) and Select Tree. Turn off candidate rings to Tab through your Crop Trees. Check rivals in the Tree panel. Leave free crowns alone or choose one or two rivals. Keep at most one new tree in a suggested gap.'),
+      'Revisit the marked Crop Trees in Rack 1.', 'Use Overhead (O) and Select Tree. Turn off candidate rings to Tab through your Crop Trees. Check rivals in the Tree panel. Leave a tree alone if its crown has room. Otherwise choose one or two rivals. Keep at most one new tree in a suggested gap.'),
     read('review', 'Compare a Crop Tree in Then vs. Now.', 'Select an earlier Crop Tree. Compare diameter and crown radius for the two years. With candidate rings off, Tab visits the next marked tree.',
       'A stand average can hide what happened to a particular crown.'),
     read('wave2', 'How much of this treatment belongs in Rack 2?', extend, null,

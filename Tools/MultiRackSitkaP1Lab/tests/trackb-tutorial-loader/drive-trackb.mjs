@@ -444,7 +444,7 @@ export async function play({ url, baseUrl }, width, height, live, output, option
       const card = await page.locator('#learn-step').innerText();
       assert.match(card, /Choose Walk This Rack in 3D\. You will see your map marks painted on the real trunks\./);
       assert.match(card, new RegExp('Your first half of Rack 1 · ' + await crops() + ' Crop Trees'));
-      assert.match(card, /Mark it on the Woodland Map instead/);
+      assert.match(card, /Mark it on the Stand Map instead/);
       await click('#walk-rack');
       await page.waitForFunction(() => window.messages.length === 2);
       await loadingScreen('3D entry', /^walk$/, /Rack 1|3D/);
@@ -504,7 +504,7 @@ export async function play({ url, baseUrl }, width, height, live, output, option
     const walked = live && walkOutcome === 'return';
     if (!walked) await shot('step6-second-half');
     // Watch for the toast from here: on a slow machine it can be gone again before this loop has noticed that the step is done.
-    const returned = walked ? null : returnToast(page, /^\d+ draft marks added in 2\.5D to Rack 1\. Nothing was approved or felled\.$/, 180000);
+    const returned = walked ? null : returnToast(page, /^\d+ draft marks added on the Stand Map to Rack 1\. Nothing was approved or felled\.$/, 180000);
     returned?.catch(() => {}); // reported below, where it is awaited
     // Mark the second half on the map: Retain each ring's tree and add its strongest free rival. The step stays until the
     // player ends it.

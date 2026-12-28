@@ -2,7 +2,7 @@
 import { announce, applyPayload, call, clearAlert, currentFence, refreshMultiStandFrame, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
 import { el, fixed, lightIndexText, pair, plural, svg, table } from '../dom.js';
 import { showPane } from '../panels/work-plan.js';
-import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, rootKey, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, rackText, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, speciesLabel, state, treeLabel, whenIdle } from '../store.js';
+import { PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, rootKey, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, rackText, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, speciesLabel, state, treeLabel, whenIdle } from '../store.js';
   // ---- Task-focused Lenses (strictly separate from active tools; Option B) & Interactive modes ------------------------
 
   // Switching lenses changes presentation/overlay defaults and available tools ONLY:
@@ -13,7 +13,9 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
   export function setLens(lensId, moveFocus) {
     if (!LENS_IDS.includes(lensId)) return;
     const lens = LENSES[lensId];
+    const changed = state.lens !== lensId;
     state.lens = lensId;
+    if (changed) hooks.tutorialControl?.('lens');
     if (state.overlay === 'off' || !state.overlay) state.overlay = lens.defaultOverlay;
     state.mapMode = 'tree';
     state.cellPick += 1;
@@ -62,7 +64,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     const msgs = {
       tree: 'Select Tree mode active: clicking a crown or planted sapling inspects it. Draft Fell ticks preserved.',
       cell: 'Inspect Cell mode active: click any 2.5 m cell inside the rack to inspect or queue ClearUndergrowth. Draft Fell ticks preserved; press Escape to return.',
-      plant: 'Choose a planting point on the map, then Queue to Work Plan. Press Escape to return to Select Tree.',
+      plant: 'Click a ground square to plant, then choose Queue to Work Plan. Press Escape to return to Select Tree.',
       spot: 'Spot Clear mode active (snap OFF): click any point on the map for a provisional seedling-free 0.564 m preview, then Queue Spot Clear. Draft Fell ticks preserved; press Escape to return.',
     };
     announce(msgs[mode]);
@@ -115,6 +117,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
       if (moved || isMultiLaneStand()) hooks.renderAll();
       else applyPayload(outcome.payload, false);
       byId('cell-heading').focus();
+      hooks.tutorialControl?.('cell');
       const d = outcome.payload.cell;
       announce('Inspected cell (' + d.column + ', ' + d.row + ') in ' + areaName(d.areaId) + ': light ' + lightIndexText(d.lightIndex) +
         ', cohorts ' + d.cohorts.length + '. Read-only; draft Fell ticks unchanged.');
@@ -144,7 +147,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
         showAlert([
           el('p', { class: 'alert-title' }, 'Refused: Inspect cell'),
           el('p', { 'data-refusal-code': refusal.code }, rackText(refusal.message)),
-          el('p', null, 'Could not refresh the current woodland view; re-read before trying again.'),
+          el('p', null, 'Could not refresh the current Stand Map; re-read before trying again.'),
           rereadButton(),
         ]);
       }
@@ -295,10 +298,10 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     if (state.mapMode !== 'plant') return;
     const d = state.plantDraft && state.plantDraft.areaId === state.areaId ? state.plantDraft : null;
     const planLocked = Boolean(state.view && state.view.approved);
-    byId('plant-heading').textContent = d ? areaName(d.areaId) + ' · planting preview' : areaName(state.areaId) + ' · place a planting point';
+    byId('plant-heading').textContent = d ? areaName(d.areaId) + ' · planting preview' : areaName(state.areaId) + ' · choose where to plant';
     byId('plant-coords').textContent = d
       ? 'Click elsewhere to move this point before queueing it.'
-      : 'Click the map to preview a planting point.';
+      : 'Click a ground square to plant. You can check your choice before queuing it.';
     byId('plant-clear-draft').hidden = !d;
     // Playtest R6: the Scenario 1 tutorial starter offers Sessile oak and European beech only, even though its Forest Maker
     // ecology also carries Scots pine, Downy birch and Common alder. Scenario 2 and custom woodlands keep every species their
@@ -328,7 +331,8 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     const speciesNote = byId('plant-species-note');
     if (speciesNote) {
       const selected = byId('plant-species').value;
-      let note = '';
+      let note = selected === 'sessile-oak' || selected === 'beech'
+        ? PLANTING_LIGHT_GUIDE : '';
       if (selected === 'scots-pine' && pine) {
         note = pine.plant.note + ' Site at this woodland: ' + pine.site.wholeStandLabel + '.' +
           (pine.site.habitatCaution ? ' ' + pine.site.habitatCautionText : '');

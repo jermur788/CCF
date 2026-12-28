@@ -170,7 +170,6 @@ import { renderTreePortrait } from './tree-portrait.js';
     }
     renderFormLine(tree, item.isCrop, habitat);
     byId('inspect-close').setAttribute('aria-label', 'Close inspection of ' + treeLabel(tree.treeId) + ' (Escape)');
-    byId('insp-pinned').textContent = isReference ? 'Your selection stays in view while you choose rivals.' : '';
     const facts = [
       pair('Species', spName + ' (' + sp + ')'),
       pair('DBH', fixed(tree.dbhCm, 2) + ' cm'),
@@ -255,7 +254,7 @@ import { renderTreePortrait } from './tree-portrait.js';
     crop.textContent = item.isCrop ? 'Unmark Crop' : 'Mark as Crop';
     crop.setAttribute('aria-label', label(item.isCrop ? 'MultiUnmarkCrop' : 'MultiMarkCrop'));
     crop.hidden = !tree.isLiving;
-    byId('crop-note').textContent = item.isCrop ? label('MultiCropFellRefused') + '.' :
+    byId('crop-note').textContent = item.isCrop ? '' :
       item.status === 'PendingFell' ? 'This tree is in your Fell Plan. Choose Remove from Fell Plan, or ' + label('MultiMarkCrop') + ' to swap the Fell mark for a Crop mark.' :
       item.status === 'ApprovedFell' ? 'Choose Edit plan in Work Plan before marking this tree as a Crop Tree.' :
         tree.isLiving ? label('MultiCropSeparate') + '.' : 'Dead trees cannot retain a Crop designation.';

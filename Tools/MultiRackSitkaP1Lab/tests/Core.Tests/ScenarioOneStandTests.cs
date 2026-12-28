@@ -17,6 +17,31 @@ internal static class ScenarioOneStandTests
 
     internal static void Register()
     {
+        T.Add("Stand v2: Crop suggestions across the Rack 1 halfway line use the whole stand", () =>
+        {
+            const string inside = "MA-A-0065", outside = "MA-A-0057";
+            var c = Fresh();
+            var view = c.ReadView();
+            var inputs = MultiAreaContinuation.MarteloscopeInputsOf(view);
+            var (assessment, selection) = MarteloscopeRules.AssessWithCropSelection(inputs);
+            var firstHalf = inputs.Single(r => r.AreaId == "MA-A").Trees
+                .Where(t => t.ZM >= 20).Select(t => t.TreeId).ToHashSet();
+            T.True(firstHalf.Contains(inside) && !firstHalf.Contains(outside), "opposite sides of the guide");
+            T.Eq(outside, selection.Pockets.Single(p => p.DroppedIds.Contains(inside)).LeaderId, "leader across boundary");
+            T.Eq(CropPocketDropReason.PocketFull, selection.PocketDropReasons[inside], "three better choices");
+            var displayed = CropCandidateDisplay.Filter(view, assessment);
+            T.True(displayed.Find(outside)!.IsCropCandidate && !displayed.Find(inside)!.IsCropCandidate, "whole stand");
+            T.True(!c.GetCropTreeCandidates().Any(r => firstHalf.Contains(r.TreeId) && r.TreeId == inside), "visible subset");
+
+            // Negative control. Cutting the input in half before assessment creates the unwanted suggestion.
+            var clipped = inputs.Select(r => r with { Trees = r.Trees.Where(t => t.ZM >= 20).ToArray() }).ToArray();
+            T.True(MarteloscopeRules.AssessWithCropSelection(clipped).CropSelection.IsCandidate(inside), "clipping changes the result");
+
+            // A real mark can free a pocket slot. This is a new whole-stand result, independent of visibility.
+            c.MarkCrop(Fence(view), "MA-A", "MA-A-0069");
+            var revised = c.GetCropTreeCandidates().Select(r => r.TreeId).ToHashSet();
+            T.True(revised.Contains(outside) && revised.Contains(inside), "both close contenders after marking R1-69");
+        });
         T.Add("Stand v2: optional canonical version, exact genesis and six stable ID gaps", () =>
         {
             var legacy = Starter() with { ClearYear0RackCorridor = true };
