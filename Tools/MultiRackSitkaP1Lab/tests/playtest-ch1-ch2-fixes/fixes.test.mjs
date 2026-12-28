@@ -49,10 +49,12 @@ assert.match(runner, /if \(show && hasGuidedControl\(step\)\) paintGuidedControl
 assert.match(css, /body:has\(\[data-next-action\]\) \.tutorial-spotlight:not\(\[data-next-action\]\) \{ outline: none/);
 assert.match(main, /habitat: \(\) => inspectedLivingTree\(\) \? viaPane\('tree', byId\('habitat-button'\)\) : action\(byId\('tutorial-find-example'\)\),/);
 assert.match(runner, /if \(spot === 'overlays' && !state\.candidateFilter\?\.\[filter\][\s\S]{0,80}byId\('overlays-panel'\)\.hidden \? 'overlays-toggle' : 'cand-' \+ filter \+ '-toggle'/);
-assert.match(main, /if \(popupId === 'overlays-panel'\) refreshNextAction\(\);/);
+assert.match(main, /if \(popupId === 'overlays-panel'\) \{[^}]*refreshNextAction\(\);/);
 assert.match(main, /'inspect-gap': inspectGapControl/);
-assert.match(main, /function inspectGapControl\(\) \{\s*if \(state\.lens !== 'regeneration'\) return regenerationControl\(\);\s*if \(state\.overlay !== 'light' && state\.overlay !== 'undergrowth'\) return action\(byId\('overlays-toggle'\)\);\s*return action\(byId\('mode-cell'\)\);/);
-assert.match(main, /function regenerationControl\(\) \{\s*return action\(document\.querySelector\('\[data-lens-btn="regeneration"\]'\)\)/);
+const lightCue = main.slice(main.indexOf('function inspectGapControl()'), main.indexOf('const NEXT_ACTION_BY_STEP'));
+assert.match(lightCue, /state\.overlay !== 'light'[\s\S]*data-overlay-choice="light"[\s\S]*byId\('overlays-panel'\)\.hidden \? byId\('overlays-toggle'\) : choice[\s\S]*byId\('mode-cell'\)/);
+assert.doesNotMatch(lightCue, /regeneration|undergrowth/);
+assert.match(main, /'choose-planting': .*state\.lens !== 'regeneration'.*data-lens-btn="regeneration"/);
 
 // Stage 3 of the four-stage course (0fa08e261) compares patches with the Light Guide and says in plain words which species needs
 // more light. The engine's own light figures (Phase2Models.cs growth tables, Phase2Rules.cs promotion) are in the two
@@ -67,7 +69,7 @@ const lessonText = JSON.stringify(chapter2);
 assert.ok(!/0\.20–0\.40|0\.40–0\.60/.test(lessonText + topicText('european-beech') + topicText('sessile-oak')), 'no invented planting ranges');
 assert.doesNotMatch(lessonText, /\b0\.\d/, 'the cards leave the index figures to the Light Guide and the encyclopedia');
 const gap = chapter2.steps.find((step) => step.id === 'inspect-gap');
-assert.equal(gap.how, 'Choose Regeneration (Shift+2). In Overlays, choose Light Guide. Use Inspect Cell to read the light, seedlings, bramble and bracken.');
+assert.equal(gap.how, 'Open Overlays and choose Light Guide. The colours show how much light reaches each ground square.');
 const planting = chapter2.steps.find((step) => step.id === 'choose-planting');
 assert.match(planting.how, /Select Sessile oak or European beech, tick Add 8-year shelter/, 'oak is never locked out');
 assert.equal(planting.why, 'In this model oak needs a brighter place. Beech tolerates more shade. A shelter helps protect a young tree from browsing.');

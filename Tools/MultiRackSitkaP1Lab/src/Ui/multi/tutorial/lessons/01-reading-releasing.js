@@ -6,7 +6,7 @@ export const STARTER = Object.freeze({
 });
 
 const pocket = { CropTree: 3, HabitatTree: 1, PendingFell: 1 };
-export const POCKET_OBJECTIVE = Object.freeze({ id: 's1-pocket', title: 'Rack 1 objectives · Keep 3 Crop Trees including R1-99, protect R1-122 for wildlife and mark 1 rival to fell.', targets: pocket, completeAt: pocket });
+export const POCKET_OBJECTIVE = Object.freeze({ id: 's1-pocket', title: 'Rack 1 objectives · Keep 3 Crop Trees, protect 1 Habitat Tree and mark 1 rival to fell. Try R1-99 and R1-122.', targets: pocket, completeAt: pocket });
 export const WALK_OBJECTIVE = Object.freeze({ id: 's1-replicate', title: 'Finish the second half of Rack 1. Leave a tree alone if its crown has room. There is no set number of groups.', targets: { CropTree: 1, PendingFell: 1 } });
 
 export function read(id, prompt, how, why, options = {}) {
@@ -57,7 +57,7 @@ export const LESSON = Object.freeze({
       'Choose Walk This Rack in 3D. Look for a strong tree and a neighbour that crowds its crown. Return to the Stand Map when ready.',
       'The shape of the trunk gives clues to timber quality. The crown shows how much room the tree has.',
       'Welcome to the Stand Map.',
-      'These two racks are your stand. Start in Rack 1. Overhead (O) shows where crowns meet. Select Tree lets you see the details of each tree.'),
+      'These two racks are your stand. Start in Rack 1. Overhead (O) shows where crowns meet. Select Tree shows each tree’s details in the Tree panel.'),
     action('crop', { id: 'rackOneCrops', params: { min: 1 } }, 'Find R1-99. Look up the straight trunk to its crown.',
       'Select R1-99 and press C to keep it as a Crop Tree. You can also choose another promising tree in Rack 1.',
       'A Crop Tree is one you choose to grow on for timber. Nothing is cut yet.',

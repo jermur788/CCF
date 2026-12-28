@@ -657,22 +657,6 @@
               <button type="button" class="explain-btn pop-help" data-explain="lenses-tools" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain lenses versus active tools">?</button>
               <button type="button" id="overlays-close" class="pop-close" aria-label="Close overlays" title="Close overlays"><span aria-hidden="true">×</span></button>
             </header>
-            <div class="pop-section backdrop-controls">
-              <label for="backdrop-style" class="pop-label">Map Backdrop</label>
-              <select id="backdrop-style">
-                <option value="clean">Clean Woodland</option>
-                <option value="satellite">Satellite / Map Backdrop</option>
-              </select>
-              <label>Backdrop Opacity <input type="range" id="backdrop-opacity" min="0" max="100" value="65" aria-label="Backdrop Opacity"><output id="backdrop-percent" for="backdrop-opacity">65%</output></label>
-              <button type="button" id="backdrop-load" aria-describedby="backdrop-help">Load local imagery</button>
-              <input type="file" id="backdrop-files" multiple accept=".jpg,.jpeg,.png,.json" aria-label="Local image and location file" hidden>
-              <p class="pop-empty" id="backdrop-help">Choose a JPEG or PNG and a JSON file with its map anchor, bounds in metres and credit. Align the image first (+Z up, +X right).</p>
-              <details class="pop-empty">
-                <summary>Location file fields</summary>
-                Use a geoAnchor object with originKind (“site-origin”, “survey-point” or “survey-corner”), WGS84 lonDeg and latDeg, localOriginXM, localOriginZM and bearingDeg clockwise from north. Add a bounds object with minXM, minZM, maxXM and maxZM, and attribution as plain text. The anchor and bearing do not rotate your image. Rotation tags are ignored. Reloading or changing woodland clears both files.
-              </details>
-              <p id="backdrop-note" role="status" hidden></p>
-            </div>
             <div class="pop-section" role="group" aria-labelledby="overlay-ground-label">
               <p id="overlay-ground-label" class="pop-label">Ground</p>
               <div id="overlay-choices" class="overlay-choices" role="radiogroup" aria-labelledby="overlay-ground-label">
@@ -705,6 +689,22 @@
                 <button type="button" class="overlay-choice" role="radio" data-inspect-light="shafts" aria-checked="false"><span class="oc-swatch oc-light" aria-hidden="true"></span><span class="oc-text"><span class="oc-name">Light + Sun Shafts</span><span class="oc-sub">Shafts on the brightest cells</span></span></button>
               </div>
               <p id="inspect-light-note" class="pop-empty" hidden>No light data for this stand, so the inspection can draw no floor light.</p>
+            </div>
+            <div class="pop-section backdrop-controls">
+              <label for="backdrop-style" class="pop-label">Map background</label>
+              <select id="backdrop-style">
+                <option value="clean">Clean Woodland</option>
+                <option value="satellite">Satellite image</option>
+              </select>
+              <label>Image opacity <input type="range" id="backdrop-opacity" min="0" max="100" value="65" aria-label="Image opacity"><output id="backdrop-percent" for="backdrop-opacity">65%</output></label>
+              <button type="button" id="backdrop-load" aria-describedby="backdrop-help">Load an image</button>
+              <input type="file" id="backdrop-files" multiple accept=".jpg,.jpeg,.png,.json" aria-label="Local image and location file" hidden>
+              <p class="pop-empty" id="backdrop-help">Choose a JPEG or PNG and a JSON file with its map anchor, bounds in metres and credit. Align the image first (+Z up, +X right).</p>
+              <details class="pop-empty">
+                <summary>Location file fields</summary>
+                Use a geoAnchor object with originKind (“site-origin”, “survey-point” or “survey-corner”), WGS84 lonDeg and latDeg, localOriginXM, localOriginZM and bearingDeg clockwise from north. Add a bounds object with minXM, minZM, maxXM and maxZM, and attribution as plain text. The anchor and bearing do not rotate your image. Rotation tags are ignored. Reloading or changing woodland clears both files.
+              </details>
+              <p id="backdrop-note" role="status" hidden></p>
             </div>
           </section>
           <!-- UI Redesign Slice 3: the Map Key. A compact floating legend of the symbols the current lens uses, with one switch to
@@ -860,9 +860,9 @@
           <p class="eyebrow">Plant · draft</p>
           <button type="button" id="plant-close" class="close-inspect" aria-keyshortcuts="Escape" title="Return to Select Tree mode (Esc)"><span aria-hidden="true">×</span> <span class="close-word">Exit Plant mode</span></button>
         </div>
-        <h2 id="plant-heading" tabindex="-1">Place a planting point</h2>
+        <h2 id="plant-heading" tabindex="-1">Choose where to plant</h2>
         <div id="plant-result" class="drawer-result" tabindex="-1" hidden></div>
-        <p id="plant-coords" class="drawer-coords">Click the map to preview a planting point.</p>
+        <p id="plant-coords" class="drawer-coords">Click a ground square to plant. You can check your choice before queuing it.</p>
         <div class="field">
           <label for="plant-species">Species (0.6 m sapling, age 3)</label>
           <select id="plant-species">

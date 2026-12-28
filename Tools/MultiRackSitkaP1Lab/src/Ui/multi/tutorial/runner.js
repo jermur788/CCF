@@ -454,7 +454,8 @@ function readReady(step) {
       return !area?.cropTreeIds.length || area.cropTreeIds.includes(selectedId());
     }
   }
-  if (step.visit === 'gap' || step.id === 'inspect-gap') return state.lens === 'regeneration' && Boolean(state.cellDetail?.cohorts);
+  if (step.id === 'inspect-gap') return state.overlay === 'light' && state.mapMode === 'cell' &&
+    state.cellDetail?.areaId === state.areaId && !state.cellLoading && Boolean(state.cellDetail?.cohorts);
   if (step.id === 'inspect-young-trees') {
     const entry = progress?.lessons['02-bringing-on-next-generation'];
     if (entry?.baselines['choose-planting']?.revisit) return state.lens === 'regeneration' && Boolean(state.cellDetail?.cohorts);
@@ -1174,6 +1175,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
     const presentation = PAGE_CUE_OVERRIDES.includes(step.spotlight) ? 'guided-' + step.id : step.id;
     const card = el('section', { class: 'tutorial-step', 'data-tutorial-step': presentation,
       'data-tutorial-extend': lesson.extendTreatment || step.extendTreatment ? 'true' : null,
+      'data-tutorial-stage': lesson.scenarioId === 'scenario-1' && lesson.stage ? String(lesson.stage) : null,
       'data-tutorial-step-id': step.id, 'data-tutorial-kind': step.kind,
       'data-habitat-example': step.habitatExample || null,
       'data-tutorial-crop-rack': Number.isInteger(step.cropRackOnly) ? step.cropRackOnly : null,
@@ -1490,8 +1492,17 @@ function stepCard(entry, step, view) {
   }
   if (step.id === 'review' && !view.areas.some(area => area.cropTreeIds.length)) return { ...step,
     how: 'There are no marked Crop Trees. Read a living tree in the Tree panel and compare the crowns you can see.' };
+  if (step.id === 'inspect-gap') {
+    if (state.overlay === 'light') return { ...step,
+      prompt: 'Inspect Cell shows what is growing in one ground square.',
+      how: (state.mapMode === 'cell' ? '' : 'Choose Inspect Cell. ') +
+        'Click a ground square and read the light level first. Then check for seedlings, bramble and bracken.' };
+    if (!byId('overlays-panel').hidden) return { ...step, how: 'Choose Light Guide to see how much light reaches each ground square.' };
+  }
+  if (step.id === 'choose-planting' && state.lens !== 'regeneration' && !siteUnavailable()) return { ...step,
+    how: 'Choose Regeneration (Shift+2) to plant. Sessile oak needs a brighter square. European beech grows better in shade than oak.' };
   if (step.id === 'choose-planting' && siteUnavailable()) return { ...step,
-    how: 'There’s no room at that point. Try another patch or come back after a growing period.' };
+    how: 'There’s no room in that square. Try another patch or come back after a growing period.' };
   if (step.id === 'inspect-young-trees' && entry.baselines['choose-planting']?.revisit) return { ...step,
     prompt: 'Has the patch changed?', how: 'Return to Regeneration. Use Inspect Cell to check light and young growth again.' };
   if (step.id === 'choose-planting' && state.ecology?.planted?.some(tree => tree.isActive)) return { ...step,
@@ -1499,8 +1510,8 @@ function stepCard(entry, step, view) {
   if (step.id === 'review-plant-plan' && !CHECKS.shelteredPlantQueued(snapshotOf(state))) return { ...step,
     how: 'Check the planting and shelter orders. Add a missing shelter or queue a sheltered oak or beech planting, then Approve and Execute.' };
   if (step.visit && hooks.walkUnavailable?.(step?.visit) && desktopHost() && !step.secondHalfAfterWalk)
-    return { ...step, note: 'Try the walk again, or use the Stand Map.', how: step.overhead.how };
-  if (step.id === 'wave2' && state.extendTreatment?.open && state.extendTreatment.key === rootKey()) {
+    return { ...step, ...step.overhead, note: 'Try the walk again, or use the Stand Map.' };
+  if (['wave2', 'stand-scan'].includes(step.id) && state.extendTreatment?.open && state.extendTreatment.key === rootKey()) {
     const hint = hooks.followUpExtensionHint?.(state.extendTreatment.preview);
     if (hint) return { ...step, how: hint };
   }

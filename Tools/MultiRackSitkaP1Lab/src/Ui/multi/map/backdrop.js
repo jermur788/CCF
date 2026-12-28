@@ -232,7 +232,7 @@ export function wireBackdrop(renderer, areas) {
     if (style.value === 'clean' || !candidate) {
       pair = candidate;
       snapshot = null;
-      message(pair ? 'Imagery ready. Choose Satellite / Map Backdrop.' : style.value === 'clean' ? '' : NO_LOCATION);
+      message(pair ? 'Imagery ready. Choose Satellite image.' : style.value === 'clean' ? '' : NO_LOCATION);
     } else {
       const request = new AbortController();
       pending = request;
@@ -286,7 +286,7 @@ export function wireBackdrop(renderer, areas) {
       unavailable = true;
       drawn = false; // The stand owns disposal. Do not draw again on the lost context.
       reset();
-      message('Reload the woodland to use the map backdrop.');
+      message('Reload the woodland to use the map background.');
     },
   };
 }

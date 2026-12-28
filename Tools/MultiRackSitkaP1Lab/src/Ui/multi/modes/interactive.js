@@ -63,7 +63,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     const msgs = {
       tree: 'Select Tree mode active: clicking a crown or planted sapling inspects it. Draft Fell ticks preserved.',
       cell: 'Inspect Cell mode active: click any 2.5 m cell inside the rack to inspect or queue ClearUndergrowth. Draft Fell ticks preserved; press Escape to return.',
-      plant: 'Choose a planting point on the map, then Queue to Work Plan. Press Escape to return to Select Tree.',
+      plant: 'Click a ground square to plant, then choose Queue to Work Plan. Press Escape to return to Select Tree.',
       spot: 'Spot Clear mode active (snap OFF): click any point on the map for a provisional seedling-free 0.564 m preview, then Queue Spot Clear. Draft Fell ticks preserved; press Escape to return.',
     };
     announce(msgs[mode]);
@@ -97,7 +97,6 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
       showPane('tree', { callerDraws: true });
       hooks.renderAll();
       byId('cell-heading').focus();
-      hooks.tutorialControl?.('cell');
       announce('No modelled 2.5 m cell at that point; nothing is estimated.');
       return;
     }
@@ -298,10 +297,10 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     if (state.mapMode !== 'plant') return;
     const d = state.plantDraft && state.plantDraft.areaId === state.areaId ? state.plantDraft : null;
     const planLocked = Boolean(state.view && state.view.approved);
-    byId('plant-heading').textContent = d ? areaName(d.areaId) + ' · planting preview' : areaName(state.areaId) + ' · place a planting point';
+    byId('plant-heading').textContent = d ? areaName(d.areaId) + ' · planting preview' : areaName(state.areaId) + ' · choose where to plant';
     byId('plant-coords').textContent = d
       ? 'Click elsewhere to move this point before queueing it.'
-      : 'Click the map to preview a planting point.';
+      : 'Click a ground square to plant. You can check your choice before queuing it.';
     byId('plant-clear-draft').hidden = !d;
     // Playtest R6: the Scenario 1 tutorial starter offers Sessile oak and European beech only, even though its Forest Maker
     // ecology also carries Scots pine, Downy birch and Common alder. Scenario 2 and custom woodlands keep every species their
@@ -331,7 +330,8 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approved
     const speciesNote = byId('plant-species-note');
     if (speciesNote) {
       const selected = byId('plant-species').value;
-      let note = '';
+      let note = selected === 'sessile-oak' || selected === 'beech'
+        ? 'Sessile oak needs brighter ground. European beech tolerates more shade.' : '';
       if (selected === 'scots-pine' && pine) {
         note = pine.plant.note + ' Site at this woodland: ' + pine.site.wholeStandLabel + '.' +
           (pine.site.habitatCaution ? ' ' + pine.site.habitatCautionText : '');

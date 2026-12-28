@@ -2248,6 +2248,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     toggle.setAttribute('aria-expanded', String(open));
     if (popupId === 'overlays-panel') {
       if (open) hooks.tutorialControl?.('overlays');
+      if (tutorialStepOnScreen() === 'inspect-gap') tutorialAfterRender(state);
       refreshNextAction();
     }
   }
@@ -2665,13 +2666,12 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     return action(menuClosed ? more : skip);
   }
   const action = (node) => (node ? { node, role: 'action' } : null);
-  function regenerationControl() {
-    return action(document.querySelector('[data-lens-btn="regeneration"]'));
-  }
   function inspectGapControl() {
-    if (state.lens !== 'regeneration') return regenerationControl();
-    if (state.overlay !== 'light' && state.overlay !== 'undergrowth') return action(byId('overlays-toggle'));
-    return action(byId('mode-cell'));
+    if (state.overlay !== 'light') {
+      const choice = document.querySelector('[data-overlay-choice="light"]');
+      return action(byId('overlays-panel').hidden ? byId('overlays-toggle') : choice);
+    }
+    return state.mapMode === 'cell' ? null : action(byId('mode-cell'));
   }
 
   // Keyed by the active tutorial step id, observed from the card.
@@ -2682,7 +2682,11 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     competitors: () => viaPane('tree', cropControl() || (inspectedLivingTree() ? byId('competition-content') : null)),
     mark: () => viaPane('tree', treeReleaseControl()),
     habitat: () => inspectedLivingTree() ? viaPane('tree', byId('habitat-button')) : action(byId('tutorial-find-example')),
+    gap: () => scenarioWalkStage(rackIndex(state.areaId)) && window.chrome?.webview && !hooks.walkUnavailable?.('gap')
+      ? null : action(byId('overlays-toggle')),
     'inspect-gap': inspectGapControl,
+    'choose-planting': () => state.lens !== 'regeneration' ? action(document.querySelector('[data-lens-btn="regeneration"]'))
+      : state.mapMode !== 'plant' ? action(byId('mode-plant')) : null,
     'rack1-framework': draftingWaveControl,
     // The runner lights Walk This Rack in 3D until the second half is open on the map.
     'walk-mark': () => tutorialRack1Half() === 'second' ? draftingWaveControl() : null,
@@ -2734,6 +2738,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const node = target && target.node && target.node.isConnected ? target.node : null;
     for (const old of document.querySelectorAll('[data-next-action], .next-action')) if (old !== node) clearNextAction(old);
     if (node) markNextAction(node, target.role);
+    if (node?.dataset?.overlayChoice === 'light') node.scrollIntoView({ block: 'nearest' });
   }
 
   // ---- Screen polish R3.1: no stray "null" text --------------------------------------------------------------------------

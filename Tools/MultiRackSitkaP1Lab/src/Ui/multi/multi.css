@@ -3184,6 +3184,24 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   position: fixed; left: -1600px; top: 0; width: 1536px; height: 1536px;
   pointer-events: none; visibility: hidden;
 }
+/* Stage 3 puts the tools below the lesson and keeps the central ground visible
+   while the player chooses a light overlay. Both panels can scroll independently. */
+@media (min-width: 1024px) {
+  .ov-left:has([data-tutorial-stage="3"]) {
+    flex-direction: column-reverse;
+    height: calc(100% - var(--s2-rail-top) - var(--s2-foot-h) - 2 * var(--s2-gap));
+    justify-content: flex-end;
+  }
+  .ov-left:has([data-tutorial-stage="3"]) .tools-rail {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    max-height: 55%;
+    overflow-y: auto;
+  }
+  .workspace:has([data-tutorial-stage="3"]) .ov-foot-pops > .overlays-panel {
+    max-height: calc(40vh - var(--s2-foot-h) - var(--s2-gap));
+  }
+}
 .overlays-panel .backdrop-controls { display: grid; gap: .38rem; font-size: .82rem; }
 .backdrop-controls label { display: flex; align-items: center; gap: .5rem; }
 .backdrop-controls select, .backdrop-controls button { width: 100%; min-height: 32px; font-size: inherit; }

@@ -914,9 +914,12 @@ await withFreshServer(async ({ url, baseUrl }) => {
       await visit('gap', variant === 'acts' && width === 1920 ? 1 : 0, undefined, 's1-gap', true);
       await changeRack(0);
     }
+    await click('#overlays-toggle');
+    await step('inspect-gap');
+    await click('[data-overlay-choice="light"]');
+    await click('#overlays-close');
     const point = await ground();
-    if (!live) await next();
-    await step('inspect-gap'); await shot('ground'); await next();
+    await shot('ground');
     await step('choose-planting');
     await click('#mode-plant');
     await page.mouse.click(...point);
