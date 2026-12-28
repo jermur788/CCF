@@ -268,6 +268,21 @@ export function openSurveyUpload() {
 
 export function wireSurveyUpload() {
   const dialog = byId('survey-upload-dialog');
+  const inspect = byId('inspect-dialog');
+  const upload = byId('inspect-upload');
+  upload.addEventListener('click', () => {
+    if (state.busy) return;
+    // Wait for each dialog's shared close handler to return focus before setting the next opener.
+    // Reuse the catalogue so Cancel and Escape also preserve the selected built-in plot.
+    inspect.addEventListener('close', () => {
+      openSurveyUpload();
+      if (!dialog.open) return;
+      dialog.addEventListener('close', () => {
+        if (!state.inspection) openDialog(inspect, upload);
+      }, { once: true });
+    }, { once: true });
+    inspect.close();
+  });
   byId('survey-upload-menu').addEventListener('click', () => {
     openSurveyUpload();
     // Woodland details closes as this window opens, so its own button cannot take the keyboard back; the More button led there.
