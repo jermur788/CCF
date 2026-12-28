@@ -35,7 +35,9 @@ Shader "CCF/Woodland/Spruce"
         UNITY_INSTANCING_BUFFER_START(Spruce)
             UNITY_DEFINE_INSTANCED_PROP(float4, _TreeData)
             UNITY_DEFINE_INSTANCED_PROP(float4, _RootSlope)
-            UNITY_DEFINE_INSTANCED_PROP(float4, _RootGround)
+            #if !defined(_ALPHATEST_ON)
+                UNITY_DEFINE_INSTANCED_PROP(float4, _RootGround)
+            #endif
         UNITY_INSTANCING_BUFFER_END(Spruce)
 
         // The GLB splits the stem across Trunk and Crown. Both sides of the

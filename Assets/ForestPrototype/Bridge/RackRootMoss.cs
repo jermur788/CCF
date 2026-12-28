@@ -122,6 +122,7 @@ internal sealed class RackRootMoss
         var renderer = holder.AddComponent<MeshRenderer>();
         // Draw root tufts as part of the litter, with exactly the same world
         // texture, mask and lighting on both sides of their buried rim.
+        litter.EnableKeyword("_RACK_LITTER");
         renderer.sharedMaterial = litter;
         renderer.shadowCastingMode = ShadowCastingMode.Off;
     }

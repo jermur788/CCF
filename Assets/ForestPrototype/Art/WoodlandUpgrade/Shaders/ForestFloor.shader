@@ -34,6 +34,7 @@ Shader "CCF/Woodland/Forest Floor"
             #pragma fragment FloorFragment
             #pragma multi_compile_instancing
             #pragma shader_feature_local _ALPHATEST_ON
+            #pragma multi_compile_local _ _RACK_LITTER
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
@@ -159,7 +160,9 @@ Shader "CCF/Woodland/Forest Floor"
                 cover = colours;
                 // Older mounds share instanced meshes. Sample light once per
                 // vertex. Other scatter atlas quadrants keep their own tint.
-                #if defined(_ALPHATEST_ON)
+                #if defined(_RACK_LITTER)
+                    bool mound = false;
+                #elif defined(_ALPHATEST_ON)
                     bool mound = _Cushion > .5 && input.texcoord.x > .5 && input.texcoord.y < .5;
                 #else
                     bool mound = _Cushion > .5;
@@ -202,7 +205,14 @@ Shader "CCF/Woodland/Forest Floor"
                     // On hills and raised tufts the UV holds the floor bump plus 3.
                     float bump = input.uv.y > 1.5 ? input.uv.y - 3 : input.positionWS.y;
                     half root = SAMPLE_TEXTURE2D(_RootMask, sampler_RootMask, TRANSFORM_TEX(input.positionWS.xz, _RootMask)).r;
-                    Litter(input.positionWS.xz, bump, float2(input.uv.x, cover.x), input.uv.y > .5, root, surface);
+                    // Resolve the rack bake at compile time for the floor and
+                    // root tufts. The other materials also serve older displays.
+                    #if defined(_RACK_LITTER)
+                        const bool rack = true;
+                    #else
+                        bool rack = input.uv.y > .5;
+                    #endif
+                    Litter(input.positionWS.xz, bump, float2(input.uv.x, cover.x), rack, root, surface);
                     surface.albedo *= FloorLight(cover) * (1 - lerp(.63h, .24h, root) * cover.y * cover.y);
                     surface.occlusion *= 1 - .2h * cover.y;
                 #endif

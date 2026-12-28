@@ -81,6 +81,8 @@ public sealed class RackRootMossTests
             Assert.That(block.GetVector("_TreeData").x, Is.Positive, "stem fit lost");
         }
         Assert.That(found, Is.EqualTo(selected || id == Clean));
+        Assert.That(litter.IsKeywordEnabled("_RACK_LITTER"), Is.True);
+        Assert.That(moss.Cushion.IsKeywordEnabled("_RACK_LITTER"), Is.False);
         Assert.That(litter.GetTexture("_RootMask"), Is.SameAs(moss.Mask));
         Assert.That(Cover(Foot), Is.EqualTo(selected ? 1 : 0));
         Assert.That(moss.Mesh.vertexCount % RackRootMoss.VerticesPerCushion, Is.Zero);
