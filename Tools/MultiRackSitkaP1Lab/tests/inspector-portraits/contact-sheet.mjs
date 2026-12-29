@@ -23,7 +23,8 @@ const PANEL = '#12302B';
 const PANEL_2 = '#193a34';
 const EDGE = '#2f5750';
 const NAMES = { 'sitka-spruce': 'Sitka spruce', 'sessile-oak': 'Sessile oak', beech: 'European beech', 'scots-pine': 'Scots pine', 'downy-birch': 'Downy birch', 'common-alder': 'Common alder' };
-const STATE_LABEL = { woodland: 'Woodland', crop: 'Crop Tree', pruned: 'Pruned', habitat: 'Habitat Tree' };
+const STATE_LABEL = { woodland: 'Woodland', crop: 'Crop Tree', pruned: 'Pruned', habitat: 'Habitat Tree',
+  coarse: 'Coarse', forked: 'Forked', cavity: 'Cavity', sweep: 'Sweep' };
 
 const dataUri = (svg) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 const frame = (svg, st, w, h, grey) =>
@@ -61,7 +62,7 @@ const scratch = mkdtempSync(join(tmpdir(), 'ccf-sheet-'));
 try {
   const page = join(scratch, 'sheet.html');
   writeFileSync(page, html);
-  const width = scale > 0 ? Math.round(150 + 4 * (64 * scale + 10)) : 1240;
+  const width = scale > 0 ? Math.round(160 + ILLUSTRATION_STATES.length * (64 * scale + 12)) : 160 + ILLUSTRATION_STATES.length * 280;
   const height = scale > 0 ? Math.round(60 + speciesList.length * (76 * scale + 10)) : 50 + speciesList.length * 86;
   execFileSync(process.env.CHROMIUM || '/usr/bin/chromium-browser', [
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',

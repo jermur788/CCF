@@ -1,16 +1,15 @@
 // Inspector tree portrait: a small Botanical Ink & Wash illustration of the selected tree beside its title.
-// Presentation only: the picture is chosen from what the engine already records for the tree (Habitat Tree designation,
-// Crop Tree designation, pruning lifts). The page does no forestry calculation here.
+// The stem icon and portrait both read the same recorded form, regardless of candidate shields.
+import { fieldTagData } from '../map/map-key.js';
 import { isHabitatTree, pruneStatusOf, s4Tree, speciesOf, state } from '../store.js';
-import { TREE_ILLUSTRATIONS } from './tree-illustrations.js';
+import { STEM_FORMS, TREE_ILLUSTRATIONS } from './tree-illustrations.js';
 
-// Which of the four pictures fits the tree. Habitat Tree wins, then Crop Tree, then a tree with any recorded pruning lift,
-// otherwise the standard woodland picture.
 export function portraitState(facts) {
   // Habitat Tree is checked before Crop Tree on purpose: a retained Habitat Tree that is also a Crop Tree shows the
   // Habitat portrait, even where a badge elsewhere in the inspector highlights its Crop Tree status.
   if (facts.isHabitat) return 'habitat';
   if (facts.isCrop) return 'crop';
+  if (STEM_FORMS.includes(facts.stem)) return facts.stem;
   if (facts.prunedLifts > 0) return 'pruned';
   return 'woodland';
 }
@@ -50,6 +49,7 @@ export function portraitFor(areaId, tree, item) {
   const stateName = portraitState({
     isHabitat: isHabitatTree(areaId, tree.treeId),
     isCrop: Boolean(item.isCrop),
+    stem: fieldTagData(null, tree, null).stem,
     prunedLifts: recordedLifts(areaId, tree.treeId),
   });
   const markup = portraitSvg(speciesId, stateName);
