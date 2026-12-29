@@ -107,7 +107,7 @@ check('pages 1-3 keep the shared footer at the stage bottom (.pv .foot bottom:0,
   count(cssBare, /\.foot\b[^{]*\{[^}]*bottom:/g) === 1,
   cssRule('.pv .foot'));
 check('intro.js loads all four paintings by page number (0-3)',
-  [0, 1, 2, 3].every((n) => js.includes(`{ page: ${n}, route: 'multi/intro/art/ccf-intro-page-${n === 0 ? '0-title' : n}-2560x1440.webp' }`)) &&
+  [0, 1, 2, 3].every((n) => js.includes(`{ page: ${n}, route: 'multi/intro/art/ccf-intro-page-${n === 0 ? '0-title' : n}-2560x1440.webp${n ? '?v=20261229' : ''}' }`)) &&
   js.includes(`'[data-intro-art="' + page + '"]'`));
 check('the Starting Menu backdrop still copies page 1\'s painting', html.includes('<img class="start-menu-art" data-intro-art-copy="1"'));
 const wording = [
@@ -185,13 +185,11 @@ check('intro.js converts paintings with FileReader.readAsDataURL', js.includes('
 
 // ---- assets: exact bytes and pinned hashes ----
 const assets = [
-  // The V4e early-autumn opening title painting (replaces the earlier V2 title painting) and the owner-approved V3b
-  // early-autumn pages 1-3 (pages 1-3 sizes and hashes in
-  // Docs/Handoffs/MultiRack-Simulation-20261211/intro-v3b-autumn/BUILD-HANDOFF.md).
+  // Original title and approved 2026-12-29 introduction paintings.
   ['art/ccf-intro-page-0-title-2560x1440.webp', 799962, 'fb6d605f2a3394b0733d525a878efce0760df082e48837d168b8c0be7a016118', 'image/webp'],
-  ['art/ccf-intro-page-1-2560x1440.webp', 459434, '4893e4feb95e7f874d2df981b0719aa0dc272ad4b6cfb550f4f5a60b2da47d45', 'image/webp'],
-  ['art/ccf-intro-page-2-2560x1440.webp', 465648, 'fbd4ffed8765e378f087fad654a26197fb3b5eae457a0e557ef534e96b809ef3', 'image/webp'],
-  ['art/ccf-intro-page-3-2560x1440.webp', 457026, 'c9cb9f3d5039b332885cb17deabc37bd9e6999e7b2cd838619aed4dd8b48dcc5', 'image/webp'],
+  ['art/ccf-intro-page-1-2560x1440.webp', 3922640, '4c5c8d275d0aac487fa8285021eec110d1498c261391da426b7d8f35d1e3de71', 'image/webp'],
+  ['art/ccf-intro-page-2-2560x1440.webp', 3849462, 'd7727d1956974e17b7296fab32736161d2c8a5fa96790367801d60d23acddf2f', 'image/webp'],
+  ['art/ccf-intro-page-3-2560x1440.webp', 3623896, '614953d672e30f767af242ede92d2d23d966a4a9e8da5d8ee0bb08ef8f2b176f', 'image/webp'],
   ['fonts/newsreader-latin-roman.woff2', 132000, '6e4f2958c3a7c4a80acde4e5a679abe7e01bc1e30b92be3c7a8b696ef401d101', 'font/woff2'],
   ['fonts/newsreader-latin-italic.woff2', 146872, '5dfcd10d24af8c82927ba57f7983dd997f7b200594c09c35a1b1ed9fc4597506', 'font/woff2'],
   ['fonts/figtree-latin.woff2', 20156, '4ba7d3d096695818fe0686be4f1e82c6b05134e18a22260336130335027462dd', 'font/woff2'],
