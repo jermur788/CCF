@@ -395,6 +395,10 @@ internal sealed class RackStand
         {
             ShowSnag(stem);
         }
+        else if (RackTreeGenBeech.Shows(stem.species, stem.rack, stem.living))
+        {
+            RackTreeGenBeech.Create(stem.id, stem.height, stem.radius, stem.root, out stem.form);
+        }
         else if (RackYoungForms.Pick(stem.species, stem.height, visualForm, habitat) is string young)
         {
             stem.form = "Young" + young;

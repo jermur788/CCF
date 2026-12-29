@@ -124,7 +124,7 @@ internal sealed class RackPaintMarks
             {
                 if (!materials[i] || materials[i].name is not ("SessileOakP5Foliage" or "BeechP5Foliage" or "SitkaDefectFoliage"
                     or "YoungSitkaFoliage" or "YoungOakFoliage" or "YoungBeechFoliage" or "OakHabitatFoliage" or "BeechHabitatFoliage"
-                    or "ScotsPineFoliage" or "DownyBirchFoliage" or "CommonAlderFoliage")) continue;
+                    or "ScotsPineFoliage" or "DownyBirchFoliage" or "CommonAlderFoliage" or "leaf")) continue;
                 var bounds = mesh.GetSubMesh(i).bounds;
                 if (bounds.size == Vector3.zero) bounds = mesh.bounds;
                 float y = toSpace.MultiplyPoint3x4(new Vector3(0, bounds.min.y, 0)).y;
@@ -221,7 +221,7 @@ internal sealed class RackPaintMarks
 
     // The barks whose trunk mesh also holds twigs, roots, fungi or limbs as loose pieces.
     internal static bool Pieced(string bark) => bark is "BeechBark" or "OakBark" or "SessileOakP5Bark" or "BeechP5Bark" or "SitkaDefectBark"
-        or "OakHabitatBark" or "BeechHabitatBark" or "ScotsPineBark" or "DownyBirchBark" or "CommonAlderBark";
+        or "OakHabitatBark" or "BeechHabitatBark" or "ScotsPineBark" or "DownyBirchBark" or "CommonAlderBark" or "bark";
 
     // How high up the Habitat oak and beech, in metres of the model, the lowest limb leaves the trunk. Limb and
     // trunk are one piece there, so Pieces cannot tell them apart. On a small tree that is below the usual mark.
@@ -311,7 +311,7 @@ internal sealed class RackPaintMarks
             if (!wood) throw new InvalidOperationException("Missing mesh renderer.");
             var materials = wood.sharedMaterials;
             int part = filter.name == "Trunk" || filter.name == "Cylinder" ? 0 :
-                System.Array.FindIndex(materials, m => m && (m.name == "BeechBark" || m.name == "OakBark"));
+                System.Array.FindIndex(materials, m => m && (m.name == "BeechBark" || m.name == "OakBark" || m.name == "bark"));
             if (part < 0) continue;
 
             if (!filter.sharedMesh || part >= materials.Length || !materials[part])
