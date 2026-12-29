@@ -295,11 +295,12 @@ public sealed class RackTabletFitTests
     }
 
     // Compare the actual vector paths and colours with the upright map's lettered discs.
+    [TestCase("Competitor", true)]
     [TestCase("Crop", false)]
     [TestCase("Habitat", false)]
     [TestCase("Crop", true)]
     [TestCase("Habitat", true)]
-    public void FullScreenMapAndKeyUseTheSameLetteredDisc(string kind, bool key)
+    public void MapKeyShowsRoleLettersAndAnUnnumberedRivalRing(string kind, bool key)
     {
         string Drawing(Action<Painter2D> draw)
         {
@@ -314,7 +315,9 @@ public sealed class RackTabletFitTests
             finally { Object.DestroyImmediate(image); }
         }
         var centre = new Vector2(17, 17);
-        string expected = Drawing(p => RackMapInk.RoleBadge(p, centre, key ? 14 : 11, kind == "Crop"));
+        string expected = kind == "Competitor"
+            ? Drawing(p => RackMapInk.Dashed(p, centre, 13, RackMapInk.CompetitorColour(1), 3.2f, 8, 5))
+            : Drawing(p => RackMapInk.RoleBadge(p, centre, key ? 14 : 11, kind == "Crop"));
         string actual = key ? Drawing(p => RackMapInk.Key(p, new Rect(0, 0, 34, 34), kind))
             : Drawing(p => RackTablet.DrawBadge(p, centre, new Rect(0, 0, 34, 34), RackTablet.BadgeRadius(2), kind + "Tree"));
         Assert.That(actual, Is.EqualTo(expected), key ? "Key and Work Plan" : "Stand Map");

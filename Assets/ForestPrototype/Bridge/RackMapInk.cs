@@ -303,14 +303,8 @@ internal static class RackMapInk
                 Slashes(p, c, 10 * k);
                 break;
             case "Competitor":
-            {
-                RoundRect(p, new Rect(c.x - 14 * k, c.y - 13 * k, 28 * k, 26 * k), 6 * k);
-                p.fillColor = CompetitorColour(1);
-                p.Fill();
-                // A plain "1", drawn because these icons carry no text.
-                RackInk.Stroke(p, Color.white, 3 * k, c + new Vector2(-4, -4) * k, c + new Vector2(1, -8) * k, c + new Vector2(1, 8) * k);
+                Dashed(p, c, 13 * k, CompetitorColour(1), 3.2f * k, 8 * k, 5 * k);
                 break;
-            }
             case "Half": RackInk.Dashed(p, CropGold, 2.5f * k, new Rect(c.x - 13 * k, c.y - 10 * k, 26 * k, 20 * k), 6 * k, 4 * k); break;
             case "Candidate": Arc(p, c, 12 * k, 0, 1, 2.4f * k, CandidateAmber); break;
         }
@@ -318,7 +312,7 @@ internal static class RackMapInk
 }
 
 // A competitor badge as an element: the drawn frame and icons, with the rank number as a label on top.
-// The same element serves the map, the tablet's list and the Tree Inspector's list.
+// Only the detailed comparison on the Tree Info page uses this symbol.
 internal sealed class RackFieldTag : VisualElement
 {
     readonly Label number;

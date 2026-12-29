@@ -309,7 +309,7 @@ public sealed partial class StandaloneSessionMenu
             new[] { "V / R", "Free or lock the cursor on foot / cycle the HUD." },
             new[] { "M", "Open or close Why does this matter? on a guided walk." }
         };
-        rows.Add(new[] { "Left on Crop Tree", "Show rival rings on the ground, even with Crop Lens off. This click never sprays." });
+        rows.Add(new[] { "Crop Tree", "Left-click a blue trunk to see rival rings even with Crop Lens off. This click never sprays." });
         rows.Add(new[] { "F", bridge.FirstWalk
             ? "Cycle lenses, including on the tablet. In Crop Lens, aim at a blue mark to compare rivals. Amber rings show suggestions."
             : "Cycle Crop Lens, Habitat Lens and Off. Amber rings suggest Crop Trees. Green dots suggest Habitat Trees." });
