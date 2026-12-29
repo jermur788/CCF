@@ -65,6 +65,7 @@ internal sealed class RackStand
     // The shape of the ground, or null where it is flat.
     RackTerrain hills;
     RackMaps maps;
+    readonly HashSet<string> lifted = new();
     Stem inspection, target;
     string spray;
     bool lockedLastFrame;
@@ -110,7 +111,7 @@ internal sealed class RackStand
     {
         maps = new RackMaps(snapshot);
         var neighbours = session.ReadScenery(maps.RackCount);
-        var pruning = session.ReadPrunedHeights();
+        var pruning = session.ReadPrunedHeights(lifted);
         // Read once. The ground of a woodland never changes: another woodland is another session, which ends this walk.
         hills = RackTerrain.Read(snapshot["stand"]["elevationGrid"]);
         if (session.FirstWalk) first = new RackFirstWalk();
@@ -148,6 +149,7 @@ internal sealed class RackStand
         foreach (JObject item in trees)
         {
             var stem = Plant(item, prunedHeights);
+            if (RackSession.HasLift(item)) lifted.Add(stem.id);
             if (!ids.Add(stem.id)) throw new FormatException();
             byId.Add(stem.id, stem);
             if (stem.buffer) buffer++;
@@ -1289,7 +1291,7 @@ internal sealed class RackStand
             lens,
             destination,
             inspectNote,
-            Previewing, tree?.id, session.Projection, inspection?.id, focus.Crop, candidatesFor));
+            Previewing, tree?.id, session.Projection, inspection?.id, focus.Crop, candidatesFor, lifted));
         ShowDestination(destination);
     }
 }

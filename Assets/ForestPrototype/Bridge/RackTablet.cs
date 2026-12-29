@@ -346,7 +346,8 @@ internal sealed class RackTablet
         if (!Book.Mapping)
         {
             string id = infoTree ?? state.InspectedId ?? pointing.Picked ?? state.Sighted;
-            Book.TreeInfo(id, state.Summaries, state.Ranks, id == state.InspectedId ? state.Inspection : null, state.CandidatesFor);
+            Book.TreeInfo(id, state.Summaries, state.Ranks, id == state.InspectedId ? state.Inspection : null,
+                state.CandidatesFor, id != null && state.Lifted?.Contains(id) == true);
             return;
         }
         Book.Drawer(Find(pointing.Picked), state.Waypoint, Time.unscaledDeltaTime);

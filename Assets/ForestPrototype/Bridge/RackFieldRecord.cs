@@ -4,25 +4,25 @@ using System.Linq;
 using UnityEngine;
 using UnityEngine.UIElements;
 
-// The field record shares the map's recorded stem and rival symbols. The walk
-// has no pruning lifts, so an otherwise unclassified tree uses woodland.
+// The field record shares the map's recorded stem and rival symbols. Only a
+// completed lift changes the portrait. A planned operation has no effect.
 internal sealed partial class RackNotebook
 {
-    (string Id, object Maps, object Ranks, RackInspection Inspection, RackCandidates Candidates) infoFor;
+    (string Id, object Maps, object Ranks, RackInspection Inspection, RackCandidates Candidates, bool Pruned) infoFor;
 
-    internal static string Portrait(bool habitat, bool crop, StemIcon stem)
+    internal static string Portrait(bool habitat, bool crop, StemIcon stem, bool pruned = false)
     {
         if (habitat) return "habitat";
         if (crop) return "crop";
         return stem switch {
             StemIcon.Coarse => "coarse", StemIcon.Cavity => "cavity",
-            StemIcon.Forked => "forked", StemIcon.Sweep => "sweep", _ => "woodland"
+            StemIcon.Forked => "forked", StemIcon.Sweep => "sweep", _ => pruned ? "pruned" : "woodland"
         };
     }
 
     internal void TreeInfo(string id, IReadOnlyList<RackMapSummary> maps,
         IReadOnlyDictionary<string, IReadOnlyList<RackRank>> ranks, RackInspection inspection = null,
-        Func<int, RackCandidates> candidatesFor = null)
+        Func<int, RackCandidates> candidatesFor = null, bool pruned = false)
     {
         (int Rack, RackCrown Tree)? Find(string target)
         {
@@ -34,7 +34,7 @@ internal sealed partial class RackNotebook
         }
         var found = Find(id);
         var candidates = found.HasValue ? candidatesFor?.Invoke(found.Value.Rack) : null;
-        var key = (id, (object)maps, (object)ranks, inspection, candidates);
+        var key = (id, (object)maps, (object)ranks, inspection, candidates, pruned);
         if (info.childCount > 0 && infoFor.Equals(key)) return;
         infoFor = key;
         info.Clear();
@@ -68,7 +68,7 @@ internal sealed partial class RackNotebook
         bool crop = facts.Mark == "CropTree";
         var stem = RackMapInk.StemOf(facts.Quality, facts.Defect);
         record.EnableInClassList("crop-record", crop);
-        Identity(record, id, facts, stem, candidates);
+        Identity(record, id, facts, stem, candidates, pruned);
         Measures(record, facts, stem, crop);
         if (!crop) return;
 
@@ -118,13 +118,13 @@ internal sealed partial class RackNotebook
         }
     }
 
-    static void Identity(VisualElement record, string id, RackInspection facts, StemIcon stem, RackCandidates candidates)
+    static void Identity(VisualElement record, string id, RackInspection facts, StemIcon stem, RackCandidates candidates, bool pruned)
     {
         var head = Box(record, "book-line", "record-head");
         bool crop = facts.Mark == "CropTree", habitat = facts.Mark == "HabitatTree";
         if (RackMapInk.CrownPath(facts.SpeciesId, 0) != null)
         {
-            var picture = Resources.Load<Texture2D>($"TreePortraits/{facts.SpeciesId}-{Portrait(habitat, crop, stem)}");
+            var picture = Resources.Load<Texture2D>($"TreePortraits/{facts.SpeciesId}-{Portrait(habitat, crop, stem, pruned)}");
             if (picture) Box(head, "tree-portrait").style.backgroundImage = picture;
         }
         var name = Box(head, "book-grow");

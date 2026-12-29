@@ -146,6 +146,29 @@ public sealed class RackTabletFitTests
     }
 
     [Test]
+    public void HeldSitkaPortraitChangesWithTheRecordAndConfirmedRole()
+    {
+        var book = Open(500, 800);
+        book.Tab(TabletPage.Tree);
+        var coarse = new RackCrown("A-1", "sitka-spruce", "", Vector2.zero, 2, 21, 15, "Coarse branching", "ClassC", "CoDominant");
+        var straight = new RackCrown("A-2", "sitka-spruce", "", Vector2.up, 1.5f, 15, 12, "Straight bole", "ClassA", "Subdominant");
+        void Check(RackCrown tree, bool lifted, string state)
+        {
+            book.TreeInfo(tree.Id, new[] { Map(0, tree) }, null, pruned: lifted);
+            LayOut(page);
+            var portrait = page.Q(className: "tree-portrait");
+            Assert.That(portrait.resolvedStyle.backgroundImage.texture.name, Is.EqualTo("sitka-spruce-" + state));
+            if (tree.Mark == "") Assert.That(portrait.resolvedStyle.width, Is.GreaterThanOrEqualTo(160));
+        }
+        Check(coarse, false, "coarse");
+        Check(straight, false, "woodland");
+        Check(coarse, true, "coarse");
+        Check(straight, true, "pruned");
+        Check(coarse.WithMark("HabitatTree"), true, "habitat");
+        Check(straight.WithMark("CropTree"), true, "crop");
+    }
+
+    [Test]
     public void IncompleteOrRetiredRecordsNeverKeepTheLastPortraitOrRanks()
     {
         var book = Open(500, 800);

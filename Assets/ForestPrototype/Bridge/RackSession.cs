@@ -656,9 +656,12 @@ internal sealed class RackSession : IDisposable
 
     // A plan, a Crop designation or a lift count alone gives no cut height.
     // The stand owns the schedule. Never infer it from the visible green crown.
+    internal static bool HasLift(JObject tree) =>
+        tree["pruningLifts"]?.Type == JTokenType.Integer && (double)tree["pruningLifts"] > 0;
+
     internal static float PrunedHeight(JObject tree)
     {
-        bool executed = tree["pruningLifts"]?.Type == JTokenType.Integer && (double)tree["pruningLifts"] > 0 ||
+        bool executed = HasLift(tree) ||
             tree["pruned"]?.Type == JTokenType.Boolean && (bool)tree["pruned"] ||
             tree["isPruned"]?.Type == JTokenType.Boolean && (bool)tree["isPruned"];
         var value = tree["crownBaseHeightM"];
@@ -667,7 +670,7 @@ internal sealed class RackSession : IDisposable
         return float.IsFinite(metres) && metres > 0 ? metres : 0;
     }
 
-    internal static Dictionary<string, float> PrunedHeights(JObject reply, JObject fence)
+    internal static Dictionary<string, float> PrunedHeights(JObject reply, JObject fence, ISet<string> lifted = null)
     {
         if (fence == null || reply?["stage4"] is not JObject state || state["areas"] is not JArray areas)
             return null;
@@ -680,6 +683,8 @@ internal sealed class RackSession : IDisposable
                 foreach (var item in trees)
                     if (item is JObject tree && tree["treeId"]?.Type == JTokenType.String)
                     {
+                        // Tree Info needs only the recorded lift. Branch geometry also needs a measured height.
+                        if (HasLift(tree)) lifted?.Add((string)tree["treeId"]);
                         float metres = PrunedHeight(tree);
                         if (metres > 0) heights[(string)tree["treeId"]] = metres;
                     }
@@ -688,7 +693,7 @@ internal sealed class RackSession : IDisposable
 
     // A rack snapshot has marks but no completed lifts. Read the matching
     // stand once on entry, including pruned neighbours in the tree buffer.
-    internal async Task<Dictionary<string, float>> ReadPrunedHeights()
+    internal async Task<Dictionary<string, float>> ReadPrunedHeights(ISet<string> lifted)
     {
         var asked = fence;
         if ((long?)asked?["source"]?["workRevision"] == 0) return null;
@@ -696,7 +701,7 @@ internal sealed class RackSession : IDisposable
         {
             var data = await Request("../multi/view", quiet: true, timeoutMs: 1500);
             if (Closing || !JToken.DeepEquals(asked, fence)) return null;
-            var heights = PrunedHeights(data, asked);
+            var heights = PrunedHeights(data, asked, lifted);
             if (heights != null) return heights;
         }
         catch (Exception) { /* Optional scenery must not interrupt a walk. */ }

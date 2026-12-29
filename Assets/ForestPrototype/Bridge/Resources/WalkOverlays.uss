@@ -370,7 +370,8 @@
 .role-shield { margin-left: 4px; }
 .role-shield .book-bold { -unity-text-align: middle-center; font-size: 17px; height: 32px; color: #eef3e6; }
 .tree-portrait { width: 160px; height: 200px; margin-right: 16px; background-color: #18372e; border-width: 1px; border-color: #587261; border-radius: 16px; }
-.portrait .tree-portrait { width: 120px; height: 150px; }
+.portrait .tree-portrait { width: 168px; height: 210px; flex-shrink: 0; }
+.portrait .record-head .long-species { font-size: 30px; }
 .crop-record .tree-portrait { border-color: #f5d57a; }
 .record-row { flex-grow: 1; border-top-width: 1px; border-top-color: #36584d; font-size: 24px; }
 .record-label { flex-grow: 1; color: #c1d9cf; font-size: 21px; }
