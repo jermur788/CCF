@@ -57,10 +57,7 @@ internal struct MapGesture
     }
 }
 
-// What the pointer names on the map, and which Crop Tree's competitors the map ranks. Pointing never changes
-// the ranked Crop Tree: if it did, pointing at a badge whose tree is itself a Crop Tree would replace the badges
-// under a still pointer, and the next frame could point at another tree. A click picks; until the pointer then
-// moves a few units it names nothing new, so a badge that the new pick brings under it does not take the card.
+// Hovering never changes which Crop Tree is selected.
 internal sealed class MapPointer
 {
     public string Hovered { get; private set; }
@@ -107,8 +104,6 @@ internal sealed class MapPointer
         if (Hovered != null && !shown(Hovered)) Hovered = null;
     }
 
-    // The Crop Tree whose ranked competitors get badges: the picked tree if it is a ranked Crop Tree here,
-    // otherwise `fallback` (the one whose list is open on the walk, or the one nearest the player).
     public string Focus(Predicate<string> rankedCropHere, Func<string> fallback) =>
         Picked != null && rankedCropHere(Picked) ? Picked : fallback();
 }
@@ -128,21 +123,20 @@ internal sealed class RackTablet
     public bool Contains(Vector2 pointer) => body.Contains(pointer);
     readonly VisualElement plot, ground, grain, crowns, canvas;
     internal readonly RackNotebook Book;
-    readonly RackFieldTag[] tags = new RackFieldTag[5];
     RackHudState state;
     RackMapSummary[] visible;
     RackCrown[] drawOrder = Array.Empty<RackCrown>();
     Rect bounds;
     RackTabletView view;
     readonly MapPointer pointing = new();
-    // The Crop Tree the map ranks this frame, worked out once so the badges, rings, lines and list all agree.
+    // The Crop Tree the map ranks this frame, worked out once so the rings and lines agree.
     string focused, infoTree;
     TabletScope framing = OpeningScope;
     MapGesture gesture;
     // Choose the initial scale after layout. Expanding or rotating the same
     // map keeps the player's centre, zoom and selection.
     bool frameOnLayout, adjusted;
-    object drawn, grounded, placedFor;
+    object drawn, grounded;
     string laidOut;
 
     // A click that picked a tree on the map, with the tree's position in metres (x, z). The
@@ -163,12 +157,6 @@ internal sealed class RackTablet
         grain = Layer(DrawGrain);
         crowns = Layer(DrawCrowns);
         canvas = Layer(Draw);
-        for (int i = 0; i < tags.Length; i++)
-        {
-            tags[i] = new RackFieldTag();
-            tags[i].AddToClassList("tablet-map-tag");
-            plot.Add(tags[i]);
-        }
     }
 
     VisualElement Layer(Action<MeshGenerationContext> draw)
@@ -352,7 +340,6 @@ internal sealed class RackTablet
             return;
         }
         Book.Drawer(Find(pointing.Picked), state.Waypoint, Time.unscaledDeltaTime);
-        PlaceTags(focus);
         LogLayout();
         float density = state.Expanded ? Screen.width / 1080f : body.GlassPixels.x / RackTabletBody.ShortSide;
         if (overhead.Update(canvas.contentRect, view, bounds, visible, state.Summaries, state.Occupied, density)) crowns.MarkDirtyRepaint();
@@ -459,97 +446,13 @@ internal sealed class RackTablet
             f.Map.Rack == state.Occupied && state.Ranks.ContainsKey(id), () => state.LensCrop ?? state.Competitors?.CropId);
     }
 
-    // ---- Competitor badges on the map -----------------------------------------------------------------------
-    readonly Vector2?[] rankTrunks = new Vector2?[5];
-    readonly Rect?[] tagBoxes = new Rect?[5];
-    readonly string[] tagIds = new string[5];
-    readonly Vector2[] tagSizes = new Vector2[5];
-    readonly List<(Vector2 Centre, float Radius)> discs = new();
-    static readonly Vector2[] Directions = Enumerable.Range(0, 24)
-        .Select(i => new Vector2(Mathf.Cos(i * Mathf.PI / 12), Mathf.Sin(i * Mathf.PI / 12))).ToArray();
-
     internal static float ArrowRadius(float scale) => Mathf.Clamp(scale * 1.1f, 9, 15);
     // Reserve room for a legible C or H even at the full-screen overview scale.
     const float MinRoleRadius = 11;
     internal static float BadgeRadius(float scale) => Mathf.Clamp(scale * .55f, 6, 11.7f);
-    // A badge on the map is 26 drawing units high in the 2D game; here it shrinks a little when zoomed out.
-    internal static float TagHeight(float scale) => Mathf.Clamp(14 + scale * .45f, 18, 22);
-
-    static float Gap(Rect r, Vector2 p) => Vector2.Distance(p, new Vector2(Mathf.Clamp(p.x, r.xMin, r.xMax), Mathf.Clamp(p.y, r.yMin, r.yMax)));
-
-    // Places each visible competitor's badge beside its own trunk: never over a trunk, the arrow, a paint
-    // badge, a pill or an earlier badge, inside the map, and nearer its own trunk than any other competitor's
-    // where the space allows. A trunk off the map gets no badge; a trunk on it always gets one.
-    internal static void PlaceTags(Rect area, Vector2?[] trunks, Vector2[] sizes, IReadOnlyList<(Vector2 Centre, float Radius)> discs,
-        IReadOnlyList<Rect> blocks, Rect?[] boxes)
+    // A mark or a rival line never moves a tree's click target away from its crown.
+    internal static string Pick(Vector2 local, IEnumerable<(string Id, Vector2 At, float Reach)> trees)
     {
-        var placed = new List<Rect>();
-        for (int i = 0; i < trunks.Length; i++)
-        {
-            boxes[i] = null;
-            if (trunks[i] is not Vector2 trunk || !area.Contains(trunk)) continue;
-            var box = TagPosition(area, trunks, i, sizes[i], discs, blocks, placed);
-            if (!box.HasValue) continue;
-            placed.Add(box.Value);
-            boxes[i] = box;
-        }
-    }
-
-    static Rect? TagPosition(Rect area, Vector2?[] trunks, int index, Vector2 size, IReadOnlyList<(Vector2 Centre, float Radius)> discs,
-        IReadOnlyList<Rect> blocks, List<Rect> placed)
-    {
-        Vector2 trunk = trunks[index].Value;
-        Rect Around(Vector2 c) => new(c - size / 2, size);
-        Rect? best = null;
-        float bestCost = float.PositiveInfinity;
-        for (float distance = 0; distance < area.size.magnitude && distance < bestCost; distance += 2)
-        {
-            // At no distance every direction gives the same box, so it is tried once.
-            for (int k = 0; k < (distance == 0 ? 1 : Directions.Length); k++)
-            {
-                var box = Around(trunk + Directions[k] * distance);
-                if (box.xMin < 1 || box.yMin < 1 || box.xMax > area.width - 1 || box.yMax > area.height - 1) continue;
-                bool clear = true;
-                // No badge covers a listed trunk, its own included, so each stays visible under its ring.
-                for (int j = 0; j < trunks.Length && clear; j++)
-                    if (trunks[j] is Vector2 other && Gap(box, other) < 6) clear = false;
-                for (int j = 0; j < discs.Count && clear; j++)
-                    if (Gap(box, discs[j].Centre) < discs[j].Radius + 1.5f) clear = false;
-                for (int j = 0; j < blocks.Count && clear; j++)
-                    if (box.Overlaps(new Rect(blocks[j].position - Vector2.one * 2, blocks[j].size + Vector2.one * 4))) clear = false;
-                for (int j = 0; j < placed.Count && clear; j++)
-                    if (box.Overlaps(new Rect(placed[j].position - Vector2.one * 2, placed[j].size + Vector2.one * 4))) clear = false;
-                if (!clear) continue;
-                // A badge should read as its own tree's: closer to that trunk than to another listed one.
-                float own = Gap(box, trunk), nearest = float.PositiveInfinity;
-                for (int j = 0; j < trunks.Length; j++)
-                    if (j != index && trunks[j] is Vector2 other) nearest = Mathf.Min(nearest, Gap(box, other));
-                float cost = distance + 2 * Mathf.Max(0, own + 5 - nearest);
-                if (cost >= bestCost) continue;
-                best = box;
-                bestCost = cost;
-                if (cost == distance) return box;
-            }
-        }
-        // Dense marks can block every radial sample. A leader may pass a
-        // mark, but a tag must never cover a ranked trunk or another tag.
-        if (best.HasValue) return best;
-        for (float y = 1; y + size.y < area.height; y += 4)
-            for (float x = 1; x + size.x < area.width; x += 4)
-            {
-                var box = new Rect(new Vector2(x, y), size);
-                if (!placed.Any(r => r.Overlaps(box)) && !trunks.Any(t => t.HasValue && Gap(box, t.Value) < 6))
-                    return box;
-            }
-        return null;
-    }
-
-    // The tree a point on the map names: a competitor badge first, wherever it has moved to, then the
-    // nearest crown within reach.
-    internal static string Pick(Vector2 local, Rect?[] boxes, string[] ids, IEnumerable<(string Id, Vector2 At, float Reach)> trees)
-    {
-        for (int i = boxes.Length - 1; i >= 0; i--)
-            if (boxes[i] is Rect box && ids[i] != null && box.Contains(local)) return ids[i];
         string best = null;
         float nearest = float.MaxValue;
         foreach (var (id, at, reach) in trees)
@@ -571,59 +474,6 @@ internal sealed class RackTablet
         Mathf.Clamp(centre.x, radius + 1, area.width - radius - 1),
         Mathf.Clamp(centre.y, radius + 1, area.height - radius - 1));
 
-    void PlaceTags(string crop)
-    {
-        Rect area = canvas.contentRect;
-        float scale = view.Scale(area, bounds);
-        IReadOnlyList<RackRank> rows = null;
-        if (crop != null) state.Ranks.TryGetValue(crop, out rows);
-        var cropTree = crop == null ? null : Find(crop);
-        float height = state.Expanded ? TagHeight(scale) : 34;
-        var placeKey = (view.Zoom, view.Centre, area, state.Position, rows, state.Summaries, visible, height, state.Waypoint.Id);
-        bool again = !placeKey.Equals(placedFor);
-        placedFor = placeKey;
-        for (int i = 0; i < tags.Length; i++)
-        {
-            rankTrunks[i] = null;
-            tagIds[i] = null;
-            bool shown = rows != null && i < rows.Count;
-            if (!shown) continue;
-            var row = rows[i];
-            tagIds[i] = row.Id;
-            var found = Find(row.Id);
-            var tag = found is { } f && cropTree is { } c
-                ? RackMapInk.TagOf(row.Rank, f.Tree.Quality, f.Tree.Defect, f.Tree.Height, c.Tree.Height)
-                : new FieldTag(row.Rank, StemIcon.Unrecorded, HeightIcon.None);
-            tags[i].Set(tag, height);
-            tagSizes[i] = new Vector2(tags[i].Width, height);
-            if (found.HasValue) rankTrunks[i] = view.Project(found.Value.Tree.Point, area, bounds);
-        }
-        if (again)
-        {
-            discs.Clear();
-            discs.Add((view.Project(state.Position, area, bounds), ArrowRadius(scale)));
-            if (state.Waypoint.Id != null)
-                discs.Add((view.Project(state.Waypoint.Point, area, bounds) + Vector2.down * 19, 12));
-            float badge = Mathf.Max(MinRoleRadius, BadgeRadius(scale));
-            foreach (var tree in drawOrder)
-            {
-                if (string.IsNullOrEmpty(tree.Mark)) continue;
-                var centre = view.Project(tree.Point, area, bounds);
-                if (area.Contains(centre)) discs.Add((OnPage(centre, area, badge), badge));
-            }
-            PlaceTags(area, rankTrunks, tagSizes, discs, Array.Empty<Rect>(), tagBoxes);
-        }
-        for (int i = 0; i < tags.Length; i++)
-        {
-            bool shown = tagIds[i] != null && tagBoxes[i].HasValue && rankTrunks[i].HasValue;
-            tags[i].style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
-            if (!shown) continue;
-            var box = tagBoxes[i].Value;
-            tags[i].style.left = box.x + canvas.layout.x;
-            tags[i].style.top = box.y + canvas.layout.y;
-        }
-    }
-
     // A record of the map's share of the page in each hold and size, for checking the layout in a player.
     void LogLayout()
     {
@@ -641,7 +491,7 @@ internal sealed class RackTablet
     {
         // Within a crown, or near a small one: a fixed reach in panel units.
         float scale = view.Scale(area, bounds);
-        return Pick(local, tagBoxes, tagIds, visible.SelectMany(map => map.Crowns).Select(tree =>
+        return Pick(local, visible.SelectMany(map => map.Crowns).Select(tree =>
             (tree.Id, view.Project(tree.Point, area, bounds), Mathf.Max(14, tree.Radius * scale))));
     }
 
@@ -888,14 +738,6 @@ internal sealed class RackTablet
                 case "ApprovedFell": RackMapInk.Solid(p, c, Size(RackMapInk.FellScale), RackMapInk.ApprovedBlue); break;
                 default: RackMapInk.Dashed(p, c, Size(RackMapInk.FellScale), RackMapInk.PendingAmber); break;
             }
-        }
-        // A badge that had to move off its trunk points back to it.
-        for (int i = 0; i < tagBoxes.Length; i++)
-        {
-            if (tagBoxes[i] is not Rect box || rankTrunks[i] is not Vector2 trunk || tagIds[i] == null || Gap(box, trunk) <= 6) continue;
-            var end = new Vector2(Mathf.Clamp(trunk.x, box.xMin, box.xMax), Mathf.Clamp(trunk.y, box.yMin, box.yMax));
-            RackInk.Stroke(p, RackMapInk.Tag, 4, end, trunk);
-            RackInk.Stroke(p, RackMapInk.TagText, 1.6f, end, trunk);
         }
         float radius = BadgeRadius(scale);
         foreach (var tree in marked)

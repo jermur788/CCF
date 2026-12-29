@@ -234,7 +234,6 @@ public sealed class RackHudTests
         Assert.That(RackTablet.RingRadius(scale), Is.InRange(11f, 26f));
         Assert.That(RackTablet.BadgeRadius(scale), Is.InRange(6f, 11.7f));
         Assert.That(RackTablet.BadgeRadius(scale), Is.LessThan(RackTablet.RingRadius(scale)), "the paint badge sits inside its ring");
-        Assert.That(RackTablet.TagHeight(scale), Is.InRange(18f, 22f));
     }
 
     [TestCase(0.78f, "0.78")]

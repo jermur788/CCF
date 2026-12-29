@@ -133,7 +133,6 @@
 .tablet-plot { overflow: hidden; background-color: #0e211d; }
 .tablet-layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
 .field-tag { flex-shrink: 0; }
-.tablet-map-tag { position: absolute; }
 .field-tag-number { position: absolute; margin: 0; padding: 0; -unity-text-align: middle-center; -unity-font-definition: resource("TabletFonts/Figtree-ExtraBold"); }
 .tree-drawer { overflow: hidden; background-color: #15362f; border-top-width: 2px; border-top-color: #f6d575; padding: 0 14px; flex-shrink: 0; }
 .tree-drawer .book-bold { font-size: 18px; }
