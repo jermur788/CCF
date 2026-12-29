@@ -1,4 +1,4 @@
-// Inspector tree portraits (Botanical Ink & Wash): the 24 offline SVGs and the state mapping read from engine records.
+// Inspector tree portraits (Botanical Ink & Wash): the 48 offline SVGs and the state mapping read from engine records.
 // Runs under plain Linux node with no packages: node tests/inspector-portraits/inspector-portraits.test.mjs
 // The strict XML check runs each SVG through python3's standard-library expat parser (xml.dom.minidom), so python3 must be on
 // PATH; the Chromium driver (live-check.mjs) repeats the check with DOMParser('image/svg+xml').
@@ -30,7 +30,14 @@ function check(name, body) {
 const ORIGINAL_SPECIES = ['sitka-spruce', 'sessile-oak', 'beech'];
 const NEW_SPECIES = ['scots-pine', 'downy-birch', 'common-alder'];
 const SPECIES = [...ORIGINAL_SPECIES, ...NEW_SPECIES];
-const STATES = ['woodland', 'crop', 'pruned', 'habitat'];
+const ORIGINAL_STATES = ['woodland', 'crop', 'pruned', 'habitat'];
+const FORMS = {
+  coarse: { timberQualityClass: 'ClassC', defectNote: 'Coarse branching' },
+  forked: { timberQualityClass: 'ClassC', defectNote: 'Forked stem' },
+  cavity: { timberQualityClass: 'ClassC', defectNote: 'Trunk cavity' },
+  sweep: { timberQualityClass: 'ClassB' },
+};
+const STATES = [...ORIGINAL_STATES, ...Object.keys(FORMS)];
 // Id namespace of each species' drawings (Sitka spruce and Sessile oak were renamed on extraction; the others arrived namespaced).
 const ID_PREFIX = { 'sitka-spruce': 'ccf-ti-sitka-a-', 'sessile-oak': 'ccf-ti-oak-a-', beech: 'ccf-beech-a-',
   'scots-pine': 'ccf-pine-a-', 'downy-birch': 'ccf-birch-a-', 'common-alder': 'ccf-alder-a-' };
@@ -58,43 +65,67 @@ const ART_HASHES = {
   },
 };
 
-// sha256 of every exact module string, all 24 (the 12 original strings must stay byte-identical; the 12 new ones are pinned too).
+// sha256 of every exact module string, including the 24 approved stem forms.
 const EXACT_HASHES = {
   'sitka-spruce': {
     woodland: 'ca493743360c66b6ad7e304b964ccb148a568e3242fa4688fa71709b64a5d156',
     crop: 'd95c8015b5fd7d808e73168431116df198fd63b67f5d5b2525eb3206e25759cd',
     pruned: '5718f8cd0d9bdfc7b4ebed560bb6df43bd3f8ea0539359c7e0241bdb17912739',
     habitat: 'f3ea96db444a151e4e0976f91f51759fd2e3be25a148411e504d81e1deccd9b1',
+    coarse: 'b4689105ee4c8bc093cc7be5256c777c8154d978c8b6386390b2d9f60738217f',
+    forked: '9e32bc29362e3544ee672f3ef9cce8848577677138fb9c64690ab23fb0e9e17e',
+    cavity: '90e1acf84a7f4a760063aa765e008f77766ffeca7a0269d40fcdaccbe83cc282',
+    sweep: 'b7ebc50e2bbbfb1718567573ddf68da7da391b5368261e1cde481fba7bc8b6c5',
   },
   'sessile-oak': {
     woodland: '91ea1a530dbbce0a8c1bbbc3667406aeb6e7ee61430b6908d01526f579b17842',
     crop: '41b9aa71fc4ad9af214f886fbaadf3c2339c5cfdcf0676afaf879b3448f12157',
     pruned: '8b819cf41b0ec21b89ef2371a81b264a425f134b43df2c47d2d8c7d9985225a3',
     habitat: '1341be1057bf602b0a8d378c7cc59687fa9188c186a54aa27503b86df47dcf78',
+    coarse: '309dcd4b0786971b01de41365e40d24beff7aeeddc7b97bcaae0ffdf2536c1e2',
+    forked: '7bcdec6d24563ba98af732935b1878b0e937e0136f4c4302ba43c9799baa23b6',
+    cavity: 'b8a413f26229df4b8e294629d67d529be553ae2a57bc45a1108d21f5c265e85f',
+    sweep: 'ef6ac3f4130386aab3d5ff641ebaddeb90647d22c1eb625fef75f4c42448bb4b',
   },
   beech: {
     woodland: 'b432fca95e2cfdd97d7942f2d08b3435fb771691cd4e3c71b9f1feb47c7b30c1',
     crop: 'fe5220c6f0507db32916f3d9e0c5d096f38134d83851fc97154c47d03436b5ff',
     pruned: '3437921931ac0e16a571c6f125881ad475920eb14daca0a94205870e75a1a8be',
     habitat: 'beea4cf0b0e77709b680ae6808bd664d55ca12e4159f547ac0a1e332ab4fcc9c',
+    coarse: '6e6e7d5d54d420d3897c6b17bac46a29e9161ea476ef2e1a897135c127c8bd53',
+    forked: '34e3ce40c729c1ee36fae754f1ed7344c55569d92fd9dbaae491ac44c4d9def5',
+    cavity: '689b99c5810f9228e24ae23e5cdcd9afe16e8ca4f3b08ecf320942ed41d63f99',
+    sweep: 'd21ca9042a6cf1445a8e88f41c91ab7cec8aada37f8962b06026daf903b80262',
   },
   'scots-pine': {
     woodland: '6e31f1563bad9dcb945e1b716862fb15c557e51e7a8810a8f5e73a624c52955c',
     crop: 'ca0cc06fa31a1cfc81c7cfcd7dca61c92fbb0a2b75ada9c0e5533e2bdd50dcd3',
     pruned: '3c4365510fa4105456a23a7fee650477b9cbc70ae69783423c4e60e0070723e2',
     habitat: '546387c66979fcb410cfe98ceaca9cf0b9dd1895f635c839de87ca6a8be6d03d',
+    coarse: '94b2dd5c45ad21a6bdd4baf8a2a2d215255b316bb00aeceabb24389ca363685f',
+    forked: 'd3f5ffdbcba1e5300f17812bee6ffc4fb667a0c97b6c342c07f6491aac9c51e4',
+    cavity: '8e842e23494031c6328dd0e5261380397af3a9311e1af98cf95012a9b5b000d3',
+    sweep: '87843d510b6a2505886f39288ef9c77dbb4bc0b768a4ca8f5d2995eefec0b805',
   },
   'downy-birch': {
     woodland: 'f98ee4ad7f7e238dbccf3c742efefee5aa9b02bc3d3216388fe97936ba893ece',
     crop: 'f7388125beb758265ab1a6faa6586d5567578a7c81454064b01f74e30e51e39f',
     pruned: 'db980ef3d707046a45271cbf47776f0b5f22eb8ff881a1d770faa0d9976890a5',
     habitat: 'cd2c318fe23cdddcedf7f5709b230c9d69b406bc0fa11586cc9e1d17fd517f46',
+    coarse: 'ee9ac01401d051d52c02fe8a71b28d46a7aeffc9a891e526f0fdaa2255df2f00',
+    forked: 'a5ef19612de4f918aefbc78346c71cbb23f29e9268a660c38364821aa2f31a62',
+    cavity: 'f7202b023758edf299f542a783713724ffdd31202b80c3a2c26423095d4da250',
+    sweep: '72c72e4ef692b672513b1b8645750ec96da3d6d8d32c5084181033de23873290',
   },
   'common-alder': {
     woodland: 'bca6ecf630423c5db5cfe7ab13ea743b1e767b9931db555244b363b82159114e',
     crop: '0677d7dd1a7cd42ce6337a1017a47cea1ea0bf75ac03ff3b9b1948d1c89baa0b',
     pruned: 'f413484a49f7a8306ad7e8084b3bb5769a429c658dc6036bdcfcec9074c35f58',
     habitat: '6da805f85be0350252442714ea14368a6a07672a401e474224c505520532c1dc',
+    coarse: '8d4524e41b668820bc14106e5d3c02d702f94929c7562bed2592dee4dcb84b38',
+    forked: 'e97c09c8023d09f34ad947ef32a4edf2f812d85536e253867826555bb5c90f67',
+    cavity: '283a40f9d7b6da3361cfe1f14c0c7a64f9fb426a25f4dd29e2f3a67a7722f031',
+    sweep: '42defbe695f78f5eecbda8bc130b5865d7a30321ec784a3d571b597ff050d112',
   },
 };
 // Byte size window for each SVG string (the original set runs 4,627 to 9,329 bytes).
@@ -113,7 +144,7 @@ function assertLocalReferences(svg, ids, label) {
   assert.doesNotMatch(svg, /href="(?!#)/, label + ': no external href');
 }
 
-check('exactly 24 portraits: six species, four states each', () => {
+check('exactly 48 portraits: six species, eight states each', () => {
   assert.deepEqual([...ILLUSTRATION_STATES], STATES);
   assert.deepEqual(Object.keys(TREE_ILLUSTRATIONS).sort(), [...SPECIES].sort());
   let count = 0;
@@ -128,11 +159,11 @@ check('exactly 24 portraits: six species, four states each', () => {
       count += 1;
     }
   }
-  assert.equal(count, 24);
+  assert.equal(count, 48);
 });
 
 for (const sp of ORIGINAL_SPECIES) {
-  for (const st of STATES) {
+  for (const st of ORIGINAL_STATES) {
     check(sp + ' ' + st + ' matches its pinned vector content', () => {
       let markup = TREE_ILLUSTRATIONS[sp][st];
       if (isRevised(st)) {
@@ -144,7 +175,7 @@ for (const sp of ORIGINAL_SPECIES) {
   }
 }
 
-check('every one of the 24 exact module strings matches its pinned sha256 (original 12 byte-identical, new 12 pinned)', () => {
+check('every one of the 48 exact module strings matches its pinned sha256', () => {
   for (const sp of SPECIES) {
     for (const st of STATES) {
       assert.equal(createHash('sha256').update(TREE_ILLUSTRATIONS[sp][st]).digest('hex'), EXACT_HASHES[sp][st], sp + ' ' + st);
@@ -177,7 +208,7 @@ check('every SVG is well-formed XML under a strict parser (python3 stdlib expat 
     'print(json.dumps(out))',
   ].join('\n');
   const result = JSON.parse(execFileSync('python3', ['-I', '-c', script], { input: JSON.stringify(list), encoding: 'utf8' }));
-  assert.equal(result.length, 24);
+  assert.equal(result.length, 48);
   for (const [name, tag, ns] of result) {
     assert.equal(tag, 'svg', name + ': ' + ns);
     assert.equal(ns, 'http://www.w3.org/2000/svg', name);
@@ -194,7 +225,7 @@ check('no blur filters, external URLs, fonts or text in any SVG', () => {
   }
 });
 
-check('ids are unique across all 24 SVGs and every url(#...) / href="#..." resolves inside its own SVG', () => {
+check('ids are unique across all 48 SVGs and every url(#...) / href="#..." resolves inside its own SVG', () => {
   const seen = new Set();
   for (const sp of SPECIES) {
     for (const st of STATES) {
@@ -202,7 +233,8 @@ check('ids are unique across all 24 SVGs and every url(#...) / href="#..." resol
       const ids = idsOf(svg);
       assert.ok(ids.length > 0, sp + ' ' + st + ' has ids');
       for (const id of ids) {
-        assert.ok(id.startsWith(ID_PREFIX[sp] + st + '-'), sp + ' ' + st + ': namespaced id ' + id);
+        const prefix = FORMS[st] ? 'ccf-ti-' + sp + '-a-' : ID_PREFIX[sp];
+        assert.ok(id.startsWith(prefix + st + '-'), sp + ' ' + st + ': namespaced id ' + id);
         assert.ok(!seen.has(id), 'duplicate id ' + id);
         seen.add(id);
       }
