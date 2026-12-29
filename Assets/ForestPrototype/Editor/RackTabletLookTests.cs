@@ -108,6 +108,24 @@ public sealed class RackTabletLookTests
     }
 
     [Test]
+    public void TracksFollowBothSharedEdgesOfThreeEastWestRacks()
+    {
+        using var cache = new RackOverhead();
+        var maps = Enumerable.Range(0, 3).Select(i => new RackMapSummary(i, new Rect(0, 16 * i, 48, 16),
+            new RackCrown[0], partial: true)).ToArray();
+        Assert.That(RackTablet.SharedEdges(maps).ToArray(), Is.EqualTo(new[] {
+            (new Vector2(0, 16), new Vector2(48, 16)), (new Vector2(0, 32), new Vector2(48, 32))
+        }));
+        var bounds = new Rect(0, 0, 48, 48);
+        cache.Update(new Rect(0, 0, 640, 640), RackTabletView.Fit(bounds), bounds, maps, maps, 1, 1);
+        var target = Field<RenderTexture>(cache, "image");
+        int Pixel(float metres) => Mathf.RoundToInt((metres + 3) / 54 * target.width);
+        foreach (int z in new[] { 16, 32 })
+            Assert.That(Read(target, Pixel(12), Pixel(z))[0].a, Is.GreaterThan(.9f));
+        Assert.That(Read(target, Pixel(20), Pixel(24))[0].a, Is.Zero);
+    }
+
+    [Test]
     public void PlantedBroadleavesUseTheSharedBoundaryAsWoodlandAndTheOutsideAsOpen()
     {
         using var assets = new StandMapAssets();

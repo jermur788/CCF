@@ -148,10 +148,11 @@ Shader "Hidden/CCF/StandOverhead"
             float2 p = i.world.xz - _StandBounds.xy;
             float3 soil = tex2D(_Albedo, p / 4).rgb;
             if (_Surface == 1) soil *= float3(.39676,.43415,.38133);
-            if (_Surface == 2)
+            if (_Surface >= 2)
             {
-                clip(min(p.x, _StandBounds.z - p.x));
-                soil = tex2D(_Ruts, float2((i.world.x - _Strip.x) / _Strip.z, p.y / 4)).rgb;
+                clip(min(p, _StandBounds.zw - p));
+                float2 uv = _Surface == 2 ? float2(i.world.x - _Strip.x, p.y) : float2(i.world.z - _Strip.y, p.x);
+                soil = tex2D(_Ruts, uv / 4).rgb;
             }
             return float4(soil * Light(i.world, float3(0,1,0), true), 1);
         }

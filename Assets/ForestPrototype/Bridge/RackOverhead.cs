@@ -82,9 +82,13 @@ internal sealed class RackOverhead : IDisposable
         // Leave the tablet's warning stripes visible beneath incomplete racks.
         foreach (var map in visible)
             if (!map.Partial) Strip(map.Bounds, map.Rack == occupied ? 0 : 1);
-        foreach (var (x, bottom, top) in RackTablet.SharedEdges(stand))
-            if (top > bottom && x >= bounds.xMin && x <= bounds.xMax)
-                Strip(new Rect(x - 2, bottom, 4, top - bottom), 2);
+        foreach (var (start, end) in RackTablet.SharedEdges(stand))
+        {
+            bool vertical = start.x == end.x;
+            var halfWidth = vertical ? Vector2.right * 2 : Vector2.up * 2;
+            var track = new Rect(start - halfWidth, end - start + halfWidth * 2);
+            if (bounds.Overlaps(track)) Strip(track, vertical ? 2 : 3);
+        }
     }
 
     static Vector4 Extent(Rect r) => new(r.x, r.y, r.width, r.height);

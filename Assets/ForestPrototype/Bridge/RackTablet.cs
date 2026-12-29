@@ -659,14 +659,34 @@ internal sealed class RackTablet
 
     // The extraction racks run along the edges two racks share. The 3D floor wears a strip there with two
     // wheel ruts (RackRelief: 1.65 m to each side, ruts 0.68 m from the middle); the map draws the same.
-    internal static IEnumerable<(float X, float Bottom, float Top)> SharedEdges(IReadOnlyList<RackMapSummary> maps)
+    // Woodland Builder cuts east-west bands, including across tapered fields.
+    // Intersect the actual outline segments so a track ends at the shorter edge.
+    internal static IEnumerable<(Vector2 Start, Vector2 End)> SharedEdges(IReadOnlyList<RackMapSummary> maps)
     {
         foreach (var a in maps)
-            foreach (var b in maps)
-                if (a.Rack < b.Rack && Mathf.Abs(a.Bounds.xMax - b.Bounds.xMin) < .01f)
-                    yield return (a.Bounds.xMax, Mathf.Max(a.Bounds.yMin, b.Bounds.yMin), Mathf.Min(a.Bounds.yMax, b.Bounds.yMax));
-                else if (a.Rack < b.Rack && Mathf.Abs(b.Bounds.xMax - a.Bounds.xMin) < .01f)
-                    yield return (a.Bounds.xMin, Mathf.Max(a.Bounds.yMin, b.Bounds.yMin), Mathf.Min(a.Bounds.yMax, b.Bounds.yMax));
+        foreach (var b in maps)
+        {
+            if (a.Rack >= b.Rack) continue;
+            for (int i = 0; i < a.Outline.Count; i++)
+            for (int j = 0; j < b.Outline.Count; j++)
+            {
+                var p = a.Outline[i];
+                var q = a.Outline[(i + 1) % a.Outline.Count];
+                var r = b.Outline[j];
+                var s = b.Outline[(j + 1) % b.Outline.Count];
+                int across = Mathf.Abs(q.x - p.x) < .01f ? 0 : 1;
+                int along = 1 - across;
+                if (Mathf.Abs(q[across] - p[across]) > .01f || Mathf.Abs(r[across] - p[across]) > .01f ||
+                    Mathf.Abs(s[across] - p[across]) > .01f) continue;
+                float lo = Mathf.Max(Mathf.Min(p[along], q[along]), Mathf.Min(r[along], s[along]));
+                float hi = Mathf.Min(Mathf.Max(p[along], q[along]), Mathf.Max(r[along], s[along]));
+                if (hi <= lo) continue;
+                p[along] = lo;
+                q[across] = p[across];
+                q[along] = hi;
+                yield return (p, q);
+            }
+        }
     }
 
     internal const float WornHalfWidth = 1.65f, RutOffset = .68f, RutHalfWidth = .25f;
@@ -692,18 +712,19 @@ internal sealed class RackTablet
                     topLeft + new Vector2(Mathf.Max(0, offset - height), Mathf.Min(height, offset)),
                     topLeft + new Vector2(Mathf.Min(width, offset), Mathf.Max(0, offset - width)));
         }
-        void Strip(float left, float right, float bottom, float top, Color colour)
+        foreach (var (start, end) in SharedEdges(state.Summaries))
         {
-            var a = Project(new Vector2(left, bottom));
-            var b = Project(new Vector2(right, top));
-            RackInk.Stroke(p, colour, 0, a, new Vector2(a.x, b.y), b, new Vector2(b.x, a.y));
-        }
-        foreach (var (x, bottom, top) in SharedEdges(state.Summaries))
-        {
-            if (!visible.Any(m => m.Bounds.xMin - .01f <= x && x <= m.Bounds.xMax + .01f)) continue;
-            Strip(x - WornHalfWidth, x + WornHalfWidth, bottom, top, RackMapInk.Worn);
-            foreach (float side in new[] { -RutOffset, RutOffset })
-                Strip(x + side - RutHalfWidth, x + side + RutHalfWidth, bottom, top, RackMapInk.Rut);
+            var across = start.x == end.x ? Vector2.right : Vector2.up;
+            void Strip(float offset, float halfWidth, Color colour)
+            {
+                var low = across * (offset - halfWidth);
+                var high = across * (offset + halfWidth);
+                RackInk.Stroke(p, colour, 0, Project(start + low), Project(start + high),
+                    Project(end + high), Project(end + low));
+            }
+            Strip(0, WornHalfWidth, RackMapInk.Worn);
+            Strip(-RutOffset, RutHalfWidth, RackMapInk.Rut);
+            Strip(RutOffset, RutHalfWidth, RackMapInk.Rut);
         }
     }
 

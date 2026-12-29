@@ -20,7 +20,8 @@ a sharp cache without rendering the stand during every pan frame.
 Only the background under the existing symbols changed. The player,
 marks, lens, competitor badges, picking, Tree Info portraits and walk
 models keep their existing controls and data. Shared rack edges determine
-the tracks. Partial racks keep their warning stripes. Map-only crowns
+the tracks for both north–south and east–west racks. Partial racks keep
+their warning stripes. Map-only crowns
 remain display data. The old 18 pictures and their loader are gone.
 
 The seven new data files total 40,520,338 bytes. See
@@ -63,6 +64,9 @@ commit so the player and tests can use the same clean Git revision.
   passed in `logs/restored.xml`. These tests read back rendered pixels,
   check actual resource destruction and check allocations in the still
   cache update. They do not measure allocations across the entire HUD.
+- The first pass cleared 991 edit-mode cases and 5 walk tests. The final
+  pass adds a rendered test for the two east–west tracks in a three-rack
+  Woodland Builder stand. See `logs/before-axis/` for the first pass.
 - Final gates use `logs/final-edit.xml`, `logs/final-play.xml`, the three
   compiler outputs under `final/`, and the Unity build log under `build/`.
   Compare the commit files in `logs/` with the player's build identity.
