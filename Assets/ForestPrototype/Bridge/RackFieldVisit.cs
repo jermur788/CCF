@@ -11,7 +11,7 @@ internal sealed class RackFieldVisit
     readonly int year, rack;
     readonly RackRegeneration.Cell bright, shade;
     readonly Vector2? stump;
-    readonly RackCrown? retained;
+    RackCrown? retained;
     bool compared, reachedStump, checkedCrown;
     RackHalfReport shownHalf;
     RackGuide halfGuide;
@@ -30,8 +30,7 @@ internal sealed class RackFieldVisit
             .Where(p => map.Bounds.Contains(p)).ToList();
         stump = cuts.OrderBy(p => (p - centre).sqrMagnitude).Select(p => (Vector2?)p).FirstOrDefault();
 
-        retained = map.Crowns.Where(t => t.Mark == "CropTree" && t.Radius > 0)
-            .OrderBy(t => (t.Point - (stump ?? centre)).sqrMagnitude).Select(t => (RackCrown?)t).FirstOrDefault();
+        retained = NearestCrop(map);
 
         if (floor != null)
         {
@@ -65,6 +64,21 @@ internal sealed class RackFieldVisit
                 Aim(young?.Centre ?? retained?.Point ?? bright?.Centre ?? stump, young != null ? "Young growth" : "Look around");
                 break;
         }
+    }
+
+    RackCrown? NearestCrop(RackMapSummary map) =>
+        map.Crowns.Where(t => t.Mark == "CropTree" && t.Radius > 0)
+            .OrderBy(t => (t.Point - (stump ?? map.Bounds.center)).sqrMagnitude)
+            .Select(t => (RackCrown?)t).FirstOrDefault();
+
+    public void RefreshCrop(RackMapSummary map)
+    {
+        if (visit != RackVisit.FollowUp || rack != 0) return;
+        var next = NearestCrop(map);
+        if (next?.Id == retained?.Id) return;
+        retained = next;
+        checkedCrown = false;
+        if (reachedStump || !stump.HasValue) Aim(retained?.Point, "Crop Tree");
     }
 
     void Aim(Vector2? point, string label) => (Destination, Label) = (point, label);
@@ -144,7 +158,7 @@ internal sealed class RackFieldVisit
                 {
                     string gap = addedCrop ? "Compare the new tree’s rivals without marking them." : candidate ?
                         "You can keep one new suggestion with C and a click." : "";
-                    how = "Use F for Crop Lens and E to inspect. For earlier Crop Trees only, mark one or two rivals here with X and a click if crowded. Leave free crowns alone. " + gap;
+                    how = "Use C or H and click to change a mark. Right-click to clear. For earlier Crop Trees only, mark one or two rivals here with X if crowded. " + gap;
                 }
                 return Card(step, follow ? $"Stage 2 · Year {year} crowns" : "Check the canopy", where + check, how,
                     "Look for branches growing into the gap. If the crown has room, leave its neighbours alone.");

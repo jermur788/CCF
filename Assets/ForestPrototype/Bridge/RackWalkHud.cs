@@ -513,9 +513,10 @@ internal sealed class RackWalkHud : IRackHudView
     internal static string InspectKeys(in RackHudState s)
     {
         if (!s.OfferPaint) return null;
-        if (s.Step == RackStep.FollowUp && s.InspectNote != null)
-            return s.Inspection?.Mark == "CropTree" ? "Left-click  Compare   ·   Right-click  Clear new mark" : null;
-        if (s.Badge == "Crop Tree") return s.Step == RackStep.FollowUp ? "Left-click  Compare its competitors" : "Left-click  Its competitors   ·   Right-click  Clear";
+        if (s.Badge == "Crop Tree")
+            return s.Step == RackStep.FollowUp && s.Spray is "HabitatTree" or "PendingFell" ? "Left-click  Replace   ·   Right-click  Clear" :
+                "Left-click  Its competitors   ·   Right-click  Clear";
+        if (s.Step == RackStep.FollowUp && s.InspectNote != null) return null;
         string wanted = s.Replicate ? null : RackCoach.Kind(s.Step, null);
         string can = wanted switch {
             "CropTree" => "C  Blue can", "HabitatTree" => "H  White can", "PendingFell" => "[X]  Orange can", _ => "C / H / X  Choose a can"

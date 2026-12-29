@@ -707,6 +707,7 @@ internal sealed class RackStand
         stem.mark = actual;
         release.Marked(id, actual, sprayed, crop => byId[crop].mark == "CropTree" && byId[crop].living);
         maps.Confirm(id, actual);
+        field?.RefreshCrop(maps.Get(session.Rack));
         Paint(stem, actual);
     }
 
@@ -857,10 +858,15 @@ internal sealed class RackStand
         return true;
     }
 
-    // A Crop Tree click selects the group without spraying, even beyond paint reach.
+    // A later visit can repaint a blue trunk within normal spray reach.
+    // Outside that reach the same click still compares its group.
+    bool RepaintingCrop(Stem tree) => session.CanMark && session.Year > 0 &&
+        tree?.mark == "CropTree" && spray is "HabitatTree" or "PendingFell";
+
     bool ClickedCrop(Mouse mouse)
     {
         if (mouse?.leftButton.wasPressedThisFrame != true) return false;
+        if (RepaintingCrop(target)) return false;
         var tree = target ?? Sighted(RackCompetitors.Reach, out _);
         return tree != null && ClickedCrop(tree.id);
     }
@@ -1230,7 +1236,8 @@ internal sealed class RackStand
         if (tree != null && tree.height < RackPaintMarks.MinimumMarkableStem) detail += " · Below 0.8 m";
         if (tree?.fallback == true) detail += " · Stand-in model";
         string eligibility = tree == null ? "" : tree.buffer ? "Look only" : !tree.living ? "Standing dead" :
-            !reachable ? "Too short" : tree.mark == "CropTree" ? "Click for rivals" :
+            !reachable ? "Too short" : RepaintingCrop(tree) ? "Click to replace" :
+            tree.mark == "CropTree" ? "Click for rivals" :
             !session.CanMark ? "View only" :
             tree.mark == "HabitatTree" ? "Protected" :
             spray == "HabitatTree" && TracksHalf(session) ? (tree.foot.z < middle ? "Second half" : "First half") : "In reach";

@@ -841,17 +841,19 @@ internal sealed class RackSession : IDisposable
         if (Replicate && StartMarks.TryGetValue(id, out var initial) && initial == "HabitatTree")
             return "Keep the earlier Habitat Tree. Choose another tree in this half.";
         if (!FollowUp) return null;
-        if (earlier.Crop.Contains(id) || earlier.Habitat.Contains(id))
-            return "Keep your earlier Crop Trees and Habitat Trees. Check the crowns around them.";
-        if (mark == "") return null;
+        // Keep the entry baseline intact for Undo and repeat visits. Restoring an
+        // original Crop Tree does not use this visit's one additional choice.
         if (mark == "CropTree")
         {
+            if (earlier.Crop.Contains(id)) return null;
             if (AddedCrop) return "You’ve added one Crop Tree. Clear that choice first to change it.";
+            if (earlier.Habitat.Contains(id) || confirmed[id] == "HabitatTree") return null;
             if (ReadingOwed) return "Wait for the Stand Map to update its suggestions.";
             if (!Candidates.Crop(id) || confirmed[id] != "")
                 return "Choose an unmarked tree suggested in a gap, or leave things as they are.";
         }
-        if (mark == "PendingFell")
+        // The bridge decides whether an existing mark can become a felling order.
+        if (mark == "PendingFell" && confirmed[id] == "")
         {
             var groups = Rivals.Where(pair => earlier.Crop.Contains(pair.Key) &&
                 confirmed.TryGetValue(pair.Key, out var current) && current == "CropTree" && pair.Value.Contains(id));

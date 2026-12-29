@@ -1647,7 +1647,7 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
-    public void FollowUpKeepsEarlierChoicesAndOnlyOneCurrentSuggestionAcrossVisits()
+    public void FollowUpAllowsEarlierEditsAndOnlyOneAdditionalCropAcrossVisits()
     {
         var bridge = Woodland("s1-follow-up", (Starter, "CropTree"), (Kept, "HabitatTree"));
         bridge.Data["fence"]["source"]["ecologicalYear"] = 4;
@@ -1658,18 +1658,38 @@ public sealed class RackFirstWalkTests
             var now = walk.Frame();
             Assert.That(now.Step, Is.EqualTo(RackStep.FollowUp));
             Assert.That(now.Guide.HasSection, Is.False);
-            await walk.Mark(Starter, "");
+            walk.Stand.ClickedCrop(Starter);
+            walk.Stand.Look(Starter);
+            now = await walk.Mark(Starter, "HabitatTree");
+            Assert.That(now.Inspection.Mark, Is.EqualTo("HabitatTree"));
+            Assert.That(walk.Ringed(RingKind.Crop), Does.Not.Contain(Starter));
+            Assert.That(walk.Session.MarkHint(Rival, "PendingFell"), Is.Not.Null);
+            now = await walk.Mark(Kept, "CropTree");
+            Assert.That((now.Draft.Crop, now.Draft.Habitat), Is.EqualTo((1, 1)));
+            Assert.That(walk.Session.NewCrop(Kept), Is.True);
+            Assert.That(walk.Session.MarkHint(Kept, "PendingFell"), Is.Null);
             await walk.Mark(Kept, "");
+            Assert.That(bridge.MarkOf(Kept), Is.Empty);
+            for (int i = 0; i < 3; i++)
+            {
+                walk.Session.Undo();
+                await RackSessionTests.WaitFor(() => !walk.Session.Sending && !walk.Session.ReadingOwed);
+                if (i == 0) Assert.That(bridge.MarkOf(Kept), Is.EqualTo("CropTree"));
+            }
+            Assert.That(bridge.MarkOf(Starter), Is.EqualTo("CropTree"));
+            Assert.That(bridge.MarkOf(Kept), Is.EqualTo("HabitatTree"));
+            Assert.That(walk.Session.AddedCrop, Is.False);
+            int edits = bridge.Proposals.Count;
             await walk.Mark("n1", "CropTree");
             await walk.Mark("q1", "PendingFell");
-            Assert.That(bridge.Proposals, Is.Empty);
+            Assert.That(bridge.Proposals.Count, Is.EqualTo(edits));
             await walk.Mark(Rival, "PendingFell");
             await walk.Mark(Second, "PendingFell");
-            Assert.That(bridge.Proposals.Count, Is.EqualTo(2));
+            Assert.That(bridge.Proposals.Count, Is.EqualTo(edits + 2));
             await walk.Mark("P", "CropTree");
             Assert.That(walk.Session.AddedCrop, Is.True);
             await walk.Mark("Q", "CropTree");
-            Assert.That(bridge.Proposals.Count, Is.EqualTo(3));
+            Assert.That(bridge.Proposals.Count, Is.EqualTo(edits + 3));
         }, "");
         Run(bridge, async walk =>
         {
