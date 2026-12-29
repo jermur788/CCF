@@ -790,7 +790,8 @@ internal sealed class RackStand
         spray = RackGestures.AfterConfirm(spray, actual, session.UndoConfirmed, session.AutoFell);
         notices.Post(session.NewCrop(id) ? RackSession.NewCropNote :
             actual == "" ? "Mark cleared." : Label(actual) + " recorded in the draft." +
-            (spray != before ? " The orange can is ready if a rival needs removing." : ""));
+            (spray != before ? " The orange can is ready if a rival needs removing." : ""),
+            applies: () => byId[id].mark == actual);
     }
 
     static string Blocked(Stem tree) => Blocked(tree.buffer, tree.living, tree.height);
@@ -1262,7 +1263,8 @@ internal sealed class RackStand
         }
         var guide = opening ? RackCoach.Introduction(firstReport?.Starter == null ? null : RackCoach.Short(byId[firstReport.Starter].name)) :
             firstReport != null ? RackCoach.FirstGuide(firstReport, id => byId[id].name, spray, display.Lens(firstReport.Step)) :
-            field != null ? field.Guide(here, forward.y, display.Raised, heading,
+            field != null ? field.Guide(here, forward.y,
+                display.Raised && (!session.Replicate || display.Page == TabletPage.Map), heading,
                 session.AddedCrop, suggested.Count > 0, section, session.CanMark, currentRack == session.Rack, SecondHalf(), session.FollowUp) : default;
         if (!opening && session.Teaching && currentRack != session.Rack && guide.Step != RackStep.FollowUp)
             guide = new RackGuide(guide.Step, $"Rack {currentRack + 1} · Look around",

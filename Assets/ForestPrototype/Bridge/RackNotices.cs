@@ -49,7 +49,7 @@ internal sealed class RackNotices
 
     public string Current => shown?.Text ?? (sendingFor >= SendingDelay ? SendingText : null);
 
-    // applies: whether the message is still true, asked on every frame while it waits. Null: always.
+    // applies: whether the message is still true, asked on every frame while waiting and for displayed mark confirmations.
     public void Post(string text, NoticeLevel level = NoticeLevel.Note, Func<bool> applies = null)
     {
         if (string.IsNullOrEmpty(text)) return;
@@ -78,15 +78,17 @@ internal sealed class RackNotices
         now += step;
         sendingFor = sending ? sendingFor + step : 0;
         if (shown is not Entry current) return;
+        // A swap or Undo can immediately contradict an earlier confirmation.
+        bool replaced = current.Level == NoticeLevel.Note && current.Applies?.Invoke() == false;
         float age = now - current.At;
         if (waiting is Entry old && OutOfDate(old)) waiting = null;
-        if (waiting is Entry next && age >= ReadTime(current.Text))
+        if (waiting is Entry next && (replaced || age >= ReadTime(current.Text)))
         {
             waiting = null;
             shown = new Entry(next.Text, next.Level, now, next.Applies);
             return;
         }
-        if (age >= ShowTime(current.Text)) shown = null;
+        if (replaced || age >= ShowTime(current.Text)) shown = null;
     }
 
     // A refusal is always worth reading.

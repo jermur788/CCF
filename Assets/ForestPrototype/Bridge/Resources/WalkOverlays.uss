@@ -298,10 +298,9 @@
     background-color: #254f43; color: #eef3e6; font-size: 14px; -unity-font-definition: resource("TabletFonts/Figtree-Bold");
 }
 .rack-hud .inspector .inspection-close:hover { background-color: #2f5f50; }
-.inspecting .field-notice { left: 28px; max-width: 570px; }
 .inspecting .sight-tool { left: 28px; }
 
-.rack-hud .field-notice { max-width: 430px; bottom: 125px; }
+.rack-hud .field-notice { left: 28px; max-width: 430px; bottom: 125px; }
 .rack-hud .guide-how { font-size: 16px; padding: 9px 12px; }
 .compact .rack-hud .guide-how { font-size: 18px; }
 .rack-hud .guide-hint { color: #cfe0d5; }

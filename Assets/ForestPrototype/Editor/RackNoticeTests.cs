@@ -6,6 +6,21 @@ public sealed class RackNoticeTests
     const string Crop = "Crop Tree recorded in the draft.";
     const string Long = "This is a Crop Tree. Clear the blue ring before marking it to fell, then choose another tree from the draft Work Plan.";
 
+    [Test]
+    public void UndoAndResprayRetireOldMarkConfirmationsImmediately()
+    {
+        var notices = new RackNotices();
+        string mark = "CropTree";
+        notices.Post(Crop, applies: () => mark == "CropTree");
+        mark = "HabitatTree";
+        notices.Post("Habitat Tree", applies: () => mark == "HabitatTree");
+        notices.Advance(.02f);
+        Assert.That(notices.Current, Is.EqualTo("Habitat Tree"));
+        mark = "";
+        notices.Advance(.02f);
+        Assert.That(notices.Current, Is.Null);
+    }
+
     // Runs the clock at 60 frames a second and returns how long the text stayed on screen.
     static float Watch(RackNotices notices, float seconds, string text, bool sending = false)
     {

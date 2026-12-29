@@ -320,7 +320,7 @@ internal sealed class RackWalkHud : IRackHudView
         if (s.Marking && !s.Raised && s.Spray != null)
         {
             canister ??= new RackCanister();
-            canister.Hold(s.Spray, s.Hud == FootHud.FieldFrame);
+            canister.Hold(s.Spray, s.Hud == FootHud.FieldFrame, s.Teaching);
             if (s.Strokes != state.Strokes) canister.Spray(s.Spray, s.Aimed);
         }
         else canister?.Hide();

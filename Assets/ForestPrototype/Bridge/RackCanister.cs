@@ -122,7 +122,7 @@ internal sealed class RackCanister
 
     // Show the can for the equipped colour, or nothing. Beside the Field Frame's
     // map it stands further in, so the map never covers the nozzle.
-    public void Hold(string spray, bool besideMap)
+    public void Hold(string spray, bool besideMap, bool besideGuide = false)
     {
         if (!can) return;
         string model = Model(spray);
@@ -142,8 +142,10 @@ internal sealed class RackCanister
         spraying = Mathf.MoveTowards(spraying, 0, Time.unscaledDeltaTime);
         float kick = spraying > 0 ? .006f * Mathf.Sin(Time.unscaledTime * 90) : 0;
         float view = 2 * Depth * Mathf.Tan(eye.fieldOfView * Mathf.Deg2Rad / 2);
-        var place = new Vector3((besideMap ? .235f : .3f) * view * eye.aspect,
-            -.215f * view - .5f * view * Mathf.SmoothStep(1, 0, raised), Depth + kick);
+        // Leave the right column clear even for the longest expanded lesson.
+        float across = besideGuide ? .11f : besideMap ? .235f : .3f;
+        var place = new Vector3(across * view * eye.aspect,
+            (besideGuide ? -.25f : -.215f) * view - .5f * view * Mathf.SmoothStep(1, 0, raised), Depth + kick);
         // Point the spray hole at the middle of the sight, a little way off.
         var look = Quaternion.LookRotation(new Vector3(0, .02f, 2.4f) - place) * Quaternion.Euler(0, 0, 5);
         anchor.transform.SetLocalPositionAndRotation(place, look);
