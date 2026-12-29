@@ -214,7 +214,7 @@ internal sealed class RackStand
             centre = new Vector3(approach.x, 0, approach.y);
         }
         // Gap plants and loose floor pieces are scenery too, and follow the crowns, stumps and saplings above.
-        RackUndergrowth.Plant(snapshot, area, ground.Relief, stems.Values.Select(stem => new RackUndergrowthSites.Trunk(
+        undergrowth = RackUndergrowth.Plant(snapshot, area, ground.Relief, stems.Values.Select(stem => new RackUndergrowthSites.Trunk(
             stem.root.position, stem.dbh, stem.radius, stem.living, stem.species == "sitka-spruce", stem.species)).ToList(),
             OldStand(stems.Values.Where(stem => stem.living).Select(stem => stem.height)), report, mixedWood, ground.Gate, maps.Summaries, ground.RootMoss.Cushion);
         if (ground.Gate is float gate) RackHarvestDressing.Enter(ground.Area, gate, ground.Relief, cuts);
@@ -328,6 +328,7 @@ internal sealed class RackStand
     float aimedSeconds;
     float fade;
     MeshRenderer ringRenderer;
+    RackUndergrowth undergrowth;
     static readonly int Visibility = Shader.PropertyToID("_Visibility");
     int markChanges;
 
@@ -448,6 +449,7 @@ internal sealed class RackStand
         }
         ringRenderer.enabled = rings.Triangles.Count > 0;
         string group = RingCrop;
+        undergrowth.ShowRingCover = group != null && ringRenderer.enabled;
         if (!ringRenderer.enabled || group == null) return;
         float metres = Vector2.Distance(here, At(byId[group]));
         fade = Mathf.MoveTowards(fade, 1, Time.unscaledDeltaTime * 4);

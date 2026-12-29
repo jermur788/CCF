@@ -14,14 +14,10 @@ Shader "CCF/Rack Ring"
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "Queue"="Transparent" "RenderType"="Transparent" }
-        Pass
-        {
-            // Lies on the floor behind trunks, plants and stumps: tested against depth, never written to it.
-            ZWrite Off ZTest LEqual Cull Off
-            Blend SrcAlpha OneMinusSrcAlpha
-            HLSLPROGRAM
-            #pragma vertex Vert
-            #pragma fragment Frag
+        ZWrite Off Cull Off
+        Blend SrcAlpha OneMinusSrcAlpha
+
+        HLSLINCLUDE
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             float _LeastPixels, _Visibility;
@@ -107,6 +103,27 @@ Shader "CCF/Rack Ring"
                 float dash = i.pattern.y >= 1 ? 1 : saturate((Drawn(i.pattern.x + .5 * pixel, i.pattern.y) - Drawn(i.pattern.x - .5 * pixel, i.pattern.y)) / pixel);
                 return half4(i.colour.rgb, i.colour.a * cover * dash);
             }
+        ENDHLSL
+
+        Pass
+        {
+            // Normal depth against the forest floor, trunks and foreground objects.
+            ZTest LEqual
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            ENDHLSL
+        }
+        Pass
+        {
+            // Complete only the missing pixels where the visible surface was
+            // low ground cover. RackRingCover writes this single stencil bit.
+            Tags { "LightMode"="UniversalForward" }
+            Stencil { Ref 1 ReadMask 1 Comp Equal }
+            ZTest Greater
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
             ENDHLSL
         }
     }

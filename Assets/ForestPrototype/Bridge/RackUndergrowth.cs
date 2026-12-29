@@ -15,6 +15,8 @@ public sealed class RackUndergrowth : MonoBehaviour
     // submesh. In the walk, loose moss uses the same surface as the roots.
     public Mesh[] meshes;
     public Material stems, leaves, pieces, moss;
+    Material ringCover;
+    internal bool ShowRingCover { get; set; }
 
     const float PlantView = 30, PieceView = 13, SmallView = 7;
     const float PlantShadow = 11, PieceShadow = 8;
@@ -79,7 +81,7 @@ public sealed class RackUndergrowth : MonoBehaviour
     float shadowDrop = RackSight.Drop;
     Vector3 lastCentre = Vector3.positiveInfinity;
 
-    internal static void Plant(JObject snapshot, Rect area, RackRelief relief, List<RackUndergrowthSites.Trunk> trunks,
+    internal static RackUndergrowth Plant(JObject snapshot, Rect area, RackRelief relief, List<RackUndergrowthSites.Trunk> trunks,
         bool matureStand, RackRegeneration report, bool mixedWood = false, float? gate = null,
         IReadOnlyList<RackMapSummary> maps = null, Material cushion = null)
     {
@@ -149,11 +151,12 @@ public sealed class RackUndergrowth : MonoBehaviour
         var loose = RackUndergrowthSites.Pieces(stand, known, relief, trunks, cuts);
         view.Show(loose);
         Debug.Log($"CCF_RACK_UNDERGROWTH plants={plants.Count} pieces={loose.Count} kinds={view.Counts()} layout={Layout(plants, loose):X8}");
-        if (Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") != "1") return;
+        if (!view.logFrames) return view;
         foreach (var group in new[] { plants, young, loose })
         foreach (var site in group)
             Debug.Log(FormattableString.Invariant(
                 $"CCF_RACK_UNDERGROWTH_SITE {site.kind} {site.position.x:F3} {site.position.y:F3} {site.position.z:F3} {site.scale:F3} track={relief.Distance(site.position.x, site.position.z) - site.Reach:F3} clear={canopy.Clearance(site.position.x, site.position.z):F2}"));
+        return view;
     }
 
     void Show(List<Site> added)
@@ -227,6 +230,7 @@ public sealed class RackUndergrowth : MonoBehaviour
 
     void OnEnable() => RenderPipelineManager.beginCameraRendering += Draw;
     void OnDisable() => RenderPipelineManager.beginCameraRendering -= Draw;
+    void OnDestroy() => CoreUtils.Destroy(ringCover);
 
     void Refresh(Vector3 centre)
     {
@@ -379,6 +383,14 @@ public sealed class RackUndergrowth : MonoBehaviour
             {
                 Draw(eye, batch, meshes[batch.kind], stems, 0, shadows);
                 Draw(eye, batch, meshes[batch.kind], leaves, 1, shadows);
+                // Only low bracken, ferns and bramble. Never tag saplings, trunks,
+                // or shadow casters. Reuse the visible instances and their transforms.
+                if (ShowRingCover && shadows == ShadowCastingMode.Off)
+                {
+                    if (!ringCover) ringCover = new Material(Resources.Load<Shader>("RackRingCover")) { enableInstancing = true };
+                    Draw(eye, batch, meshes[batch.kind], ringCover, 0, shadows);
+                    Draw(eye, batch, meshes[batch.kind], ringCover, 1, shadows);
+                }
             }
             else if (batch.kind >= RackUndergrowthSites.Kinds)
                 DrawOwn(eye, batch, shadows);

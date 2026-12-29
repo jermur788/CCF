@@ -175,6 +175,11 @@ public sealed class RackRingTests
         Assert.That(shader.isSupported, Is.True);
         Assert.That(UnityEditor.ShaderUtil.GetShaderMessages(shader).Where(m => m.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error).Select(m => m.message),
             Is.Empty, "a shader that does not compile draws no rings at all");
+        var cover = Resources.Load<Shader>("RackRingCover");
+        Assert.That(cover && cover.isSupported, Is.True);
+        Assert.That(UnityEditor.ShaderUtil.ShaderHasError(cover), Is.False);
+        Assert.That(cover.renderQueue, Is.LessThan(shader.renderQueue));
+        Assert.That(shader.passCount, Is.EqualTo(2));
         float least = shader.GetPropertyDefaultFloatValue(shader.FindPropertyIndex("_LeastPixels"));
         Assert.That(least, Is.InRange(1f, 2f), "thin, but more than one pixel");
         var text = System.IO.File.ReadAllText(UnityEditor.AssetDatabase.GetAssetPath(shader));
