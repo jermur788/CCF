@@ -1063,12 +1063,26 @@ internal sealed class RackStand
         looked++;
     }
 
+    // Only on a click. Ignore low branch colliders, but never pick through terrain or a nearer trunk.
+    internal string TrunkUnder(Vector2 pointer)
+    {
+        float nearest = 40;
+        string id = null;
+        foreach (var hit in Physics.RaycastAll(view.ScreenPointToRay(pointer), nearest))
+        {
+            if (hit.distance >= nearest || branches.ContainsKey(hit.collider)) continue;
+            nearest = hit.distance;
+            id = stems.TryGetValue(hit.collider, out var stem) ? stem.id : null;
+        }
+        return id;
+    }
+
     public bool OpenTree(RackDisplay display, string id)
     {
         if (id == null || !byId.ContainsKey(id)) return false;
         FocusTrunk(id);
         Look(id);
-        display.Open(TabletPage.Tree);
+        display.Inspect(id);
         return true;
     }
 

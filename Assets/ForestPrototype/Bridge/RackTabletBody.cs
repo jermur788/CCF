@@ -144,6 +144,15 @@ internal sealed class RackTabletBody
     internal static Vector2 Page(Vector2 onGlass, bool upright) =>
         upright ? new Vector2(1 - onGlass.y, 1 - onGlass.x) : new Vector2(onGlass.x, 1 - onGlass.y);
 
+    // The bezel owns a press too, even though only the glass has controls.
+    public bool Contains(Vector2 pointer)
+    {
+        if (full) return true;
+        var page = Hit(pointer);
+        return Mathf.Abs(page.x / ShortSide - .5f) <= .5f * Case.y / Glass.y &&
+            Mathf.Abs(page.y / LongSide - .5f) <= .5f * Case.x / Glass.x;
+    }
+
     public Vector2 Hit(Vector2 pointer)
     {
         if (full)

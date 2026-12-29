@@ -124,6 +124,7 @@ internal sealed class RackTablet
 
     readonly RackTabletBody body = new();
     public RenderTexture ScreenImage => body.ScreenImage;
+    public bool Contains(Vector2 pointer) => body.Contains(pointer);
     readonly VisualElement plot, ground, grain, crowns, canvas;
     internal readonly RackNotebook Book;
     readonly RackFieldTag[] tags = new RackFieldTag[5];
@@ -282,8 +283,7 @@ internal sealed class RackTablet
         state = next;
         if (state.Expanded) body.FullMap();
         else body.Present(GuideLeft);
-        if (next.InspectedId != null && state.Display.Page == TabletPage.Tree &&
-            Keyboard.current?.eKey.wasPressedThisFrame == true) infoTree = next.InspectedId;
+        if (state.Display.TakeInspection() is string requested) infoTree = requested;
         if (Book.Page != state.Display.Page)
         {
             Book.Tab(state.Display.Page);
@@ -304,7 +304,7 @@ internal sealed class RackTablet
         }
         var mouse = Mouse.current;
         var point = mouse == null ? new Vector2(-1, -1) : body.Hit(mouse.position.ReadValue());
-        bool pointer = state.Free && Application.isFocused && mouse != null;
+        bool pointer = state.Free && !state.Display.Looking && Application.isFocused && mouse != null;
         if (pointer && mouse.leftButton.wasPressedThisFrame)
         {
             bool hadPick = pointing.Picked != null;

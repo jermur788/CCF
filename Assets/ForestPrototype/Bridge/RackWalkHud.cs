@@ -43,6 +43,7 @@ internal sealed class RackWalkHud : IRackHudView
     RackTablet tablet;
     readonly RackMinimap minimap = new();
     readonly VisualElement tabletHelp, tabletHints;
+    readonly Label tabletControls;
     internal const string LowerTablet = "Esc   Lower";
     RackCanister canister;
     RackHudState state;
@@ -246,7 +247,7 @@ internal sealed class RackWalkHud : IRackHudView
         tabletHelp = Box(tabletBar, "field-row", "tablet-help");
         Text(tabletHelp, "Click a tree · Drag to pan · Scroll to zoom", "tablet-hint");
         tabletHints = Box(tabletBar, "field-row");
-        Text(tabletHints, "Click a tree · Drag to pan · Scroll to zoom", "tablet-hint");
+        tabletControls = Text(tabletHints, "", "tablet-hint");
         expandedVisit = Text(tabletBar, "", "tablet-hint");
         tabletAction = Box(tabletBar, "tablet-hint");
         Prompt(Box(tabletBar, "tablet-hint"), "[WASD] Walk");
@@ -286,6 +287,7 @@ internal sealed class RackWalkHud : IRackHudView
         var point = RuntimePanelUtils.ScreenToPanel(layer.panel,
             new Vector2(screenPosition.x, Screen.height - screenPosition.y));
         bool Over(VisualElement item) => item.resolvedStyle.display != DisplayStyle.None && item.worldBound.Contains(point);
+        if (state.Raised && (state.Expanded || Over(tabletBar) || tablet.Contains(screenPosition))) return true;
         return Over(top) || Over(bottom) || Over(notes) || Over(guide) || Over(card) || Over(notice) ||
             Over(sight) || Over(sightTool) || Over(sightKeys);
     }
@@ -320,7 +322,9 @@ internal sealed class RackWalkHud : IRackHudView
             Visible(expandedVisit, compactVisit);
             expandedVisit.text = $"Rack {s.Occupied + 1} · Stage 2 · Check the crowns";
             Visible(tabletHelp, s.TabletHelp && !compactVisit && tablet.Book.Mapping);
-            Visible(tabletHints, !s.TabletHelp && s.Free && !compactVisit && tablet.Book.Mapping);
+            Visible(tabletHints, (!s.TabletHelp || !tablet.Book.Mapping) && s.Free && !compactVisit);
+            tabletControls.text = s.Expanded ? "Click a tree · Drag to pan · Scroll to zoom" :
+                "3D: Right-drag to look · Left-click a trunk to inspect";
             Prompt(tabletAction, "[F] " + RackLenses.Name(s.Lens ?? RackLens.Off));
             Prompt(size, s.Expanded ? "[B] Restore" : "[B] Full screen");
         }

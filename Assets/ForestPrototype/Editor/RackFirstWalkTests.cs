@@ -1134,6 +1134,26 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
+    public void TabletPicksTheNearestTrunkBeyondPaintReachAndReplacesTheOpenRecord()
+    {
+        Run(Woodland(), walk =>
+        {
+            var eye = Camera.main;
+            eye.transform.SetPositionAndRotation(new Vector3(5, 1.6f, 22), Quaternion.identity);
+            Physics.SyncTransforms();
+            var pointer = eye.WorldToScreenPoint(new Vector3(5, 1.6f, 29));
+            walk.Stand.OpenTree(walk.Display, Kept);
+            Assert.That(walk.Stand.OpenTree(walk.Display, walk.Stand.TrunkUnder(pointer)), Is.True);
+            Assert.That(walk.Display.Page, Is.EqualTo(TabletPage.Tree));
+            Assert.That(walk.Display.TakeInspection(), Is.EqualTo(Rival));
+            Assert.That(walk.Display.TakeInspection(), Is.Null);
+            Assert.That(walk.Frame().InspectedId, Is.EqualTo(Rival));
+            Assert.That(walk.Frame().Strokes, Is.Zero);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Test]
     public void RootRingKeepsDepthTestingAndStaysVisibleRightUpToTheTrunk()
     {
         Run(Woodland("s1-pocket", (Rival, "PendingFell")), walk =>

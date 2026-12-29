@@ -90,7 +90,11 @@ public sealed class RackWalkPlayTests
             yield return null;
             var anchor = Camera.main.transform.Find("TabletHandAnchor");
             Assert.That(anchor.gameObject.activeSelf, Is.True);
+            var outside = new Vector2(Screen.width * .75f, Screen.height * .5f);
+            Assert.That(Call(body, "Contains", outside), Is.False);
+            Assert.That(Call(body, "Contains", (Vector2)Camera.main.WorldToScreenPoint(anchor.position)), Is.True);
             Call(body, "FullMap");
+            Assert.That(Call(body, "Contains", outside), Is.True);
             yield return null;
             Assert.That(anchor.gameObject.activeSelf, Is.False);
             Assert.That(((RenderTexture)Get(body, "ScreenImage")).width, Is.GreaterThan(0));

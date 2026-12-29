@@ -79,6 +79,7 @@ public sealed partial class StandaloneSessionMenu
         root.Q<ScrollView>(className: "session-scroll").style.display = active ? DisplayStyle.None : DisplayStyle.Flex;
         if (!active)
         {
+            EndTabletLook(false);
             rackStand?.SuspendInput();
             rackStand?.EndPreview();
         }
@@ -91,6 +92,7 @@ public sealed partial class StandaloneSessionMenu
     void OnApplicationFocus(bool focused)
     {
         if (bridge == null || rackHud == null || IsOpen || startupScreen || bridge.Closing) return;
+        EndTabletLook(false);
         // A window switch can swallow the release half of a click or a drag.
         rackStand.SuspendInput();
         if (!focused)
@@ -103,6 +105,7 @@ public sealed partial class StandaloneSessionMenu
 
     void UpdateRackPointer()
     {
+        bool wasRaised = display.Raised;
         var keys = Keyboard.current;
         bool focused = Application.isFocused;
         if (focused && keys != null)
@@ -134,6 +137,7 @@ public sealed partial class StandaloneSessionMenu
             if (released && mouse?.leftButton.wasPressedThisFrame == true &&
                 !rackHud.ContainsPointer(mouse.position.ReadValue())) released = false;
         }
+        TabletPointer(wasRaised && focused && display.Raised && !display.Expanded);
         freePointer = RackKeys.FreePointer(display, focused, released);
         if (player.enabled == freePointer)
         {
@@ -142,11 +146,51 @@ public sealed partial class StandaloneSessionMenu
         }
         if (freePointer)
         {
-            UnityEngine.Cursor.lockState = CursorLockMode.None;
-            UnityEngine.Cursor.visible = true;
+            UnityEngine.Cursor.lockState = display.Looking ? CursorLockMode.Locked : CursorLockMode.None;
+            UnityEngine.Cursor.visible = !display.Looking;
             if (focused && keys != null && RackKeys.TabletWalks(display)) WalkWithTablet(keys);
         }
         rackStand.UpdateHud(rackHud, freePointer, display);
+    }
+
+    Vector2 beforeLook;
+    int lookStarted;
+
+    void EndTabletLook(bool restore)
+    {
+        if (!display.Looking) return;
+        display.Looking = false;
+        UnityEngine.Cursor.lockState = CursorLockMode.None;
+        UnityEngine.Cursor.visible = true;
+        if (restore) Mouse.current?.WarpCursorPosition(beforeLook);
+    }
+
+    void TabletPointer(bool held)
+    {
+        var mouse = Mouse.current;
+        if (display.Looking)
+        {
+            if (!held || mouse == null || !mouse.rightButton.isPressed)
+            {
+                EndTabletLook(Application.isFocused && display.Raised);
+                return;
+            }
+            // Locking can produce a synthetic jump to the centre on the following frame.
+            if (Time.frameCount <= lookStarted + 1) return;
+            Vector2 look = mouse.delta.ReadValue() * .12f;
+            player.RestoreLook(player.transform.rotation * Quaternion.Euler(0, look.x, 0), player.LookPitch - look.y);
+            return;
+        }
+        if (!held || mouse == null || (!mouse.rightButton.wasPressedThisFrame && !mouse.leftButton.wasPressedThisFrame)) return;
+        var point = mouse.position.ReadValue();
+        if (rackHud.ContainsPointer(point)) return;
+        if (mouse.rightButton.wasPressedThisFrame)
+        {
+            beforeLook = point;
+            lookStarted = Time.frameCount;
+            display.Looking = true;
+        }
+        else rackStand.OpenTree(display, rackStand.TrunkUnder(point));
     }
 
     // ForestPlayer captures on every click, and gates movement on capture.

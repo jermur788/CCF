@@ -61,6 +61,23 @@ internal sealed class RackDisplay
         if (!Raised) Toggle();
         Page = page;
     }
+    public bool Looking { get; set; }
+    string requestedTree;
+
+    public void Inspect(string id)
+    {
+        Open(TabletPage.Tree);
+        requestedTree = id;
+    }
+
+    // Consume a deliberate E or world click once. Later map picks can then take precedence.
+    public string TakeInspection()
+    {
+        var id = requestedTree;
+        requestedTree = null;
+        return id;
+    }
+
     public void ShowCompetitors() => lens = RackLens.On;
     public bool Raised { get; private set; }
     // Only the optional explanation can fold. The task and controls stay visible.
@@ -88,6 +105,7 @@ internal sealed class RackDisplay
     {
         Page = TabletPage.Map;
         Raised = !Raised;
+        requestedTree = null;
         if (!Raised) DismissTabletHelp();
         Expanded = false;
     }
