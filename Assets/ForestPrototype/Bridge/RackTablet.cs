@@ -443,7 +443,7 @@ internal sealed class RackTablet
     {
         if (state.Ranks == null) return null;
         return pointing.Focus(id => Find(id) is { } f && f.Tree.Mark == "CropTree" &&
-            f.Map.Rack == state.Occupied && state.Ranks.ContainsKey(id), () => state.LensCrop ?? state.Competitors?.CropId);
+            f.Map.Rack == state.Occupied && state.Ranks.ContainsKey(id), () => state.LensCrop);
     }
 
     internal static float ArrowRadius(float scale) => Mathf.Clamp(scale * 1.1f, 9, 15);

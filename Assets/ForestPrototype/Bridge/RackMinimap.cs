@@ -31,7 +31,7 @@ internal sealed class RackMinimap : VisualElement
 
     public void Render(in RackHudState next)
     {
-        bool show = next.Minimap && !next.Raised && next.Hud != FootHud.Hidden && next.Competitors == null &&
+        bool show = next.Minimap && !next.Raised && next.Hud != FootHud.Hidden &&
             next.Page != RackPage.Inspect && next.Summaries?.Count > 0;
         style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
         if (!show) return;

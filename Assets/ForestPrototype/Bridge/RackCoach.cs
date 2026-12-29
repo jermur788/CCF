@@ -164,7 +164,7 @@ internal static class RackCoach
                     $"{cropLens} Aim at the blue mark up close.", "The rankings come from this woodland.");
                 return Card($"Give {tree} room",
                     "Which crowns press into it? Choose one rival to remove. A second is optional.",
-                    $"{cropLens} Click the blue trunk to list rivals. {Can("PendingFell", "X")} your choice.",
+                    $"{cropLens} Click the blue trunk for rival rings. {Can("PendingFell", "X")} your choice.",
                     "Removing a competing neighbour releases the crown. Deeper red means stronger competition. You decide which side needs space.");
             case RackStep.HabitatInspect:
             case RackStep.HabitatMark:
@@ -230,8 +230,8 @@ internal static class RackCoach
 
     // How the competitor rings read, said the same way on every step that shows them.
     internal const string RingWords =
-        "Turn on the Crop Lens with F and aim at the Crop Tree. Coloured rings on the ground mark its ranked competitors. The deeper the red, the stronger the competitor crowding " +
-        "its crown; a lighter, softer red marks a weaker competitor. Left-click the Crop Tree itself to list and number them.";
+        "Left-click the Crop Tree itself to see ground rings around its rivals, even with Crop Lens off. " +
+        "Deeper red means stronger competition. Lighter rings show weaker competition.";
 
     internal static (string title, string copy) Text(RackStep step, RackHalfReport half, bool replicate,
         Func<string, string> name, Func<string, string> markOf, bool ready = false)

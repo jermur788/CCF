@@ -69,7 +69,7 @@ public sealed class RackReleaseTests
             var step = tutorial.Step(half, false);
             if (marking) Release.Add(RackRelease.Named(step, half));
             var trees = Marks.Select(p => new RingTree(p.Key, p.Value, new Vector3(5, 0, Z(p.Key)), 2, 20, false, true, Z(p.Key) < Middle, false));
-            return RackRingPlan.Rings(trees, step, half.Remaining, Release.Competitors(Ranks), _ => 0, Release.Listed, marking);
+            return RackRingPlan.Rings(trees, step, half.Remaining, Release.Competitors(Ranks), _ => 0, Release.Compared, marking);
         }
 
         public string[] Competitors() => Rings().Where(r => r.Kind == RingKind.Competitor)
@@ -153,19 +153,19 @@ public sealed class RackReleaseTests
     }
 
     [Test]
-    public void OpeningAnotherCropTreesListTurnsToThatTree()
+    public void SelectingAnotherCropTreeTurnsToThatTree()
     {
         var walk = Releasing("A");
         walk.Confirm("a1", "PendingFell");
-        walk.Release.ClickList("F1", true);
+        walk.Release.Compare("F1", true);
         Assert.That(walk.Competitors(), Is.EqualTo(new[] { "g1" }));
-        walk.Release.ClickList("F1", true);
-        Assert.That(walk.Competitors(), Is.EqualTo(new[] { "g1" }), "and closing the list leaves them ringed");
-        // Looking only: an open list shows its trees, and nothing stays afterwards.
+        walk.Release.Compare("F1", true);
+        Assert.That(walk.Competitors(), Is.EqualTo(new[] { "g1" }), "a repeat click keeps them ringed");
+        // Looking only: a click shows its trees, and nothing stays afterwards.
         var looking = new Walk();
-        looking.Release.ClickList("F1", false);
+        looking.Release.Compare("F1", false);
         Assert.That(looking.Rings(marking: false).Any(r => r.Tree.Id == "g1"), Is.True);
-        looking.Release.CloseList();
+        looking.Release.EndComparison();
         Assert.That(looking.Rings(marking: false), Is.Empty);
     }
 
@@ -212,7 +212,7 @@ public sealed class RackReleaseTests
         var release = new RackRelease();
         release.Marked("A", "CropTree", true, _ => true);
         int version = release.Version;
-        release.ClickList("A", true);
+        release.Compare("A", true);
         release.Add("A");
         release.Add(null);
         release.Marked("a1", "PendingFell", true, _ => true);

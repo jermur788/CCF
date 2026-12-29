@@ -9,9 +9,7 @@ using UnityEngine.TestTools;
 using Bridge = RackSessionTests.Bridge;
 using Object = UnityEngine.Object;
 
-// The open competitor list, the numbers over the trunks and the rings on the floor must always tell the same
-// story. These tests plant a small stand and run the walk's own code: a mark goes through RackSession to a
-// stand-in Woodland Map and back, a click opens a list, and the rings are read from the mesh that is drawn.
+// Read rival colours and positions from the actual ring mesh after bridge confirmations.
 public sealed class RackStandTests
 {
     // Crop Trees A, B and C with room between them, each with its own ranked competitors around it.
@@ -64,6 +62,7 @@ public sealed class RackStandTests
         public RackStand Stand;
         readonly Screen screen = new();
         readonly RackDisplay display = new();
+        public RackCounts Draft => screen.State.Draft;
 
         public async Task Mark(string id, string mark)
         {
@@ -80,39 +79,53 @@ public sealed class RackStandTests
         // Answered, and the ranked lists read again.
         public Task Settled() => RackSessionTests.WaitFor(() => !Session.Sending && !Session.ReadingOwed);
 
-        public void Click(string crop) => Assert.That(Stand.ClickedCrop(crop), Is.True, "a click on a Crop Tree is always about its list");
+        public void Click(string crop) => Assert.That(Stand.ClickedCrop(crop), Is.True, "a Crop Tree click is consumed without spraying");
 
-        // One drawn frame, checked: which list is open, and which trees have a competitor's ring.
-        public void Shows(string list, params string[] competitors)
+        public void Shows(string clicked, params string[] competitors)
         {
             var eye = Camera.main.transform;
             eye.position = new Vector3(9.5f, 3, 24);
-            eye.rotation = Quaternion.LookRotation(new Vector3(9.5f, 1, 4) - eye.position);
+            eye.rotation = Quaternion.LookRotation(Vector3.back);
             Stand.UpdateHud(screen, true, display);
-            var card = screen.State.Competitors;
-            Assert.That(card?.CropId, Is.EqualTo(list), "the open list");
-            Assert.That(Ringed(), Is.Empty, "the distant floor stays quiet even with the list open");
-            // Move to each group in turn. No neighbour of a second group may be ringed.
-            if (competitors.Length > 0)
+            if (clicked != null)
             {
-                if (display.Lens(screen.State.Step) == RackLens.Off) Stand.CycleLens(display);
-                foreach (var group in competitors.GroupBy(id => id.Substring(0, 1).ToUpperInvariant()))
-                {
-                    var p = Place(group.Key);
-                    eye.position = new Vector3(p.x, 2, p.y + 4.5f);
-                    eye.rotation = Quaternion.LookRotation(Vector3.back);
-                    if (list == null) Stand.Look(group.Key);
-                    Stand.UpdateHud(screen, true, display);
-                    Assert.That(screen.State.Lens, Is.EqualTo(RackLens.On));
-                    Assert.That(Ringed(), Is.EquivalentTo(group), "only the faced group gets rings");
-                }
+                Assert.That(screen.State.LensCrop, Is.EqualTo(clicked));
+                Assert.That(Ringed(), Is.EquivalentTo(competitors));
+                Assert.That(Stand.Escape(display), Is.False, "no panel to close");
+                return;
             }
-            if (list == null) Assert.That(screen.State.Badges, Is.Empty, "no numbers without a list");
-            else
+            Assert.That(Ringed(), Is.Empty, "the distant floor stays quiet");
+            if (competitors.Length == 0) return;
+            if (display.Lens(screen.State.Step) == RackLens.Off) Stand.CycleLens(display);
+            foreach (var group in competitors.GroupBy(id => id.Substring(0, 1).ToUpperInvariant()))
             {
-                Assert.That(card.Rows.Where(r => r.Status is "Not marked" or "No mark").Select(r => r.Id), Is.EquivalentTo(competitors), "the list names the ringed trees");
-                Assert.That(screen.State.Badges.Select(b => b.Rank), Is.Not.Empty.And.SubsetOf(card.Rows.Select(r => r.Rank)), "and numbers them");
+                var p = Place(group.Key);
+                eye.position = new Vector3(p.x, 2, p.y + 4.5f);
+                Stand.Look(group.Key);
+                Stand.UpdateHud(screen, true, display);
+                Assert.That(screen.State.Lens, Is.EqualTo(RackLens.On));
+                Assert.That(Ringed(), Is.EquivalentTo(group), "only the faced group gets rings");
             }
+        }
+
+        public void CompareWithoutLens()
+        {
+            var eye = Camera.main.transform;
+            eye.position = new Vector3(4, 2, 7);
+            eye.rotation = Quaternion.LookRotation(Vector3.back);
+            Stand.UpdateHud(screen, true, display);
+            Assert.That(Ringed(), Is.Empty);
+            for (int click = 0; click < 2; click++)
+            {
+                Click("A");
+                Stand.UpdateHud(screen, true, display);
+                Assert.That(screen.State.Lens, Is.EqualTo(RackLens.Off));
+                Assert.That(Ringed(), Is.EquivalentTo(AllOfA));
+                Assert.That(Stand.Escape(display), Is.False);
+            }
+            eye.position += Vector3.forward * 26;
+            Stand.UpdateHud(screen, true, display);
+            Assert.That(Ringed(), Is.Empty);
         }
 
         public void CheckOneGroup()
@@ -155,13 +168,11 @@ public sealed class RackStandTests
             Select("b1");
             Stand.UpdateHud(screen, true, display);
             Assert.That(Ringed(), Is.Empty, "the old crop is still in the facing cone");
-            Assert.That(screen.State.Competitors, Is.Null);
+            Assert.That(screen.State.LensCrop, Is.Null);
             Click("A");
             Stand.UpdateHud(screen, true, display);
             Assert.That(Ringed(), Is.EquivalentTo(AllOfA), "explicitly selecting the crop restores it");
         }
-
-        public string Status(string id) => screen.State.Competitors.Rows.Single(r => r.Id == id).Status;
 
         // The trees with a line of a competitor's colour, for their rank, along the edge of their crown.
         string[] Ringed()
@@ -176,7 +187,7 @@ public sealed class RackStandTests
                 var at = Place(id);
                 var ink = RackStand.VertexColour(RackStand.RingTint(RingKind.Competitor, int.Parse(id.Substring(1)), false), QualitySettings.activeColorSpace);
                 ink.a *= .79f;
-                float radius = Crown + (Session.Candidates.Crop(id) ? 2 * RackRings.Apart : 0);
+                float radius = Crown + (screen.State.Lens == RackLens.On && Session.Candidates.Crop(id) ? 2 * RackRings.Apart : 0);
                 return points.Where((p, i) => Mathf.Abs(Vector2.Distance(new Vector2(p.x, p.z), at) - radius) < .01f &&
                     ((Vector4)(colours[i] - ink)).magnitude < .02f).Count() > 40;
             }
@@ -339,9 +350,22 @@ public sealed class RackStandTests
         Run(bridge, walk => { walk.CheckOneGroup(); return Task.CompletedTask; });
     }
 
-    // The bug: B's competitors stayed without rings until the player closed A's list.
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ClickShowsOnlyTheChosenRingsWithTheLensOff(bool observe)
+    {
+        var bridge = Woodland("A", "B");
+        bridge.Data["observeOnly"] = observe;
+        Run(bridge, walk =>
+        {
+            walk.CompareWithoutLens();
+            Assert.That(bridge.Proposals, Is.Empty);
+            return Task.CompletedTask;
+        });
+    }
+
     [Test]
-    public void ANewCropTreeClosesTheOpenListAndShowsItsOwnCompetitors() => Run(Woodland(), async walk =>
+    public void ANewCropTreeReplacesThePreviousComparison() => Run(Woodland(), async walk =>
     {
         await walk.Mark("A", "CropTree");
         walk.Shows(null, AllOfA);
@@ -375,7 +399,7 @@ public sealed class RackStandTests
     }
 
     [Test]
-    public void ARefusedMarkKeepsTheListOpen()
+    public void ARefusedMarkKeepsTheSelectedRings()
     {
         var bridge = Woodland();
         bridge.RefuseTree = "B";
@@ -390,13 +414,13 @@ public sealed class RackStandTests
     }
 
     [Test]
-    public void SprayingACompetitorKeepsTheListOpen() => Run(Woodland(), async walk =>
+    public void SprayingACompetitorKeepsTheOtherRings() => Run(Woodland(), async walk =>
     {
         await walk.Mark("A", "CropTree");
         walk.Click("A");
         await walk.Mark("a2", "PendingFell");
         walk.Shows("A", "a1", "a3", "a4", "a5");
-        Assert.That(walk.Status("a2"), Is.EqualTo("Marked to fell"));
+        Assert.That(walk.Draft.Fell, Is.EqualTo(1));
         await walk.Mark("b1", "HabitatTree");
         walk.Shows("A", "a1", "a3", "a4", "a5");
         await walk.Undo();
@@ -406,8 +430,8 @@ public sealed class RackStandTests
         walk.Session.RequestRivals();
         await walk.Settled();
         walk.Shows("A", AllOfA);
-        walk.Stand.Command(RackCommand.CloseInspect);
-        walk.Shows(null, AllOfA);
+        walk.Click("A");
+        walk.Shows("A", AllOfA);
     });
 
     [Test]
@@ -479,7 +503,7 @@ public sealed class RackStandTests
             walk.Shows("B", AllOfB);
             Assert.That(walk.Session.Propose("b1", "PendingFell"), Is.False);
             walk.Click("B");
-            walk.Shows(null);
+            walk.Shows("B", AllOfB);
             return Task.CompletedTask;
         });
     }

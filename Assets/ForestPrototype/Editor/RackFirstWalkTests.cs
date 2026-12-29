@@ -1633,16 +1633,13 @@ public sealed class RackFirstWalkTests
             Assert.That(state.InspectNote, Is.EqualTo(RackSession.NewCropNote));
             Assert.That(state.Guide.How, Does.Contain("earlier Crop Trees only").And.Contain("mark one or two rivals here").And.Contain("without marking them"));
             walk.Stand.ClickedCrop("P");
-            var card = walk.Frame().Competitors;
-            Assert.That(card.Lead, Is.EqualTo(RackSession.NewCropNote));
-            Assert.That(card.Rows.Count, Is.EqualTo(2));
-            Assert.That(card.Rows.Any(row => row.Open), Is.False);
+            Assert.That(walk.Frame().Ranks["P"].Count, Is.EqualTo(2));
             Assert.That(walk.Session.MarkHint("p1", "PendingFell"), Is.EqualTo(RackSession.NewRivalNote));
             state = await walk.Mark("p1", "PendingFell");
             Assert.That(state.Notice, Is.EqualTo(RackSession.NewRivalNote));
             Assert.That(bridge.MarkOf("p1"), Is.Empty);
             walk.Stand.ClickedCrop(Starter);
-            Assert.That(walk.Frame().Competitors.Rows.Single(row => row.Id == Rival).Open, Is.True);
+            Assert.That(walk.Frame().Ranks[Starter].Select(row => row.Id), Does.Contain(Rival));
             Assert.That(walk.Session.ComparisonNote(Rival), Is.Null);
             await walk.Mark(Rival, "PendingFell");
             Assert.That(bridge.MarkOf(Rival), Is.EqualTo("PendingFell"));
@@ -1686,7 +1683,7 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
-    public void AClickOnACropTreeOpensItsListAndShutsTheInspector() => Run(Woodland(), async walk =>
+    public void AClickOnACropTreeSelectsRingsAndShutsTheInspector() => Run(Woodland(), async walk =>
     {
         walk.Frame();
         await walk.Mark(Starter, "CropTree");
@@ -1696,11 +1693,11 @@ public sealed class RackFirstWalkTests
         Assert.That(walk.Frame().Page, Is.EqualTo(RackPage.Inspect));
         Assert.That(walk.Stand.ClickedCrop(Starter), Is.True);
         var now = walk.Frame();
-        Assert.That((now.Page == RackPage.Inspect, now.Competitors?.CropId, walk.Session.Sending), Is.EqualTo((false, Starter, false)));
+        Assert.That((now.Page == RackPage.Inspect, now.LensCrop, walk.Session.Sending), Is.EqualTo((false, Starter, false)));
         Assert.That(now.Cue.Shown, Is.False);
         walk.Display.FollowStep(RackStep.OwnCrop);
         walk.Stand.CycleLens(walk.Display);
-        Assert.That(walk.Display.Lens(RackStep.OwnCrop), Is.EqualTo(RackLens.On), "F still works with a list open");
+        Assert.That(walk.Display.Lens(RackStep.OwnCrop), Is.EqualTo(RackLens.On), "F still works after clicking");
     });
 
     [Test]

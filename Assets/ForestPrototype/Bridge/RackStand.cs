@@ -40,7 +40,7 @@ internal sealed class RackStand
     public void TogglePreview(RackDisplay display)
     {
         if (Previewing) { EndPreview(); return; }
-        if (!session.CanMark || display.Raised || release.Listed != null || !HasProposedGap()) return;
+        if (!session.CanMark || display.Raised || !HasProposedGap()) return;
         Previewing = true;
         ringsFor = null;
     }
@@ -74,10 +74,8 @@ internal sealed class RackStand
     };
     // Transient messages, on a clock that runs only while the walk is on screen.
     readonly RackNotices notices = new();
-    // The current Crop Tree and the open list, separate from the local Lens overlay.
     readonly RackRelease release = new();
-    // What the open competitor list says (release.Listed is its Crop Tree), or null.
-    CompetitorCard card;
+    string RingCrop => release.Compared ?? focus.Crop;
     // Where the walker stands is independent of the host's fixed permission to mark.
     int currentRack;
     Rect rackArea;
@@ -363,14 +361,9 @@ internal sealed class RackStand
             aimedSeconds += Mathf.Min(.1f, Time.unscaledDeltaTime);
             // Passing the aim across a second blue trunk must not flash its group.
             if (focus.Crop != null && aimedSeconds < .18f) aimedCrop = null;
-            string chosen = selected ?? aimedCrop ?? release.Listed;
+            string chosen = selected ?? aimedCrop;
             if (chosen == null && focus.Crop == null && inspection?.mark == "CropTree") chosen = inspection.id;
-            // A list is an explicit choice. Keep its numbers and rings together.
-            if (aimedCrop != null && release.Listed != null && release.Listed != aimedCrop)
-            {
-                release.CloseList();
-                UpdateCard();
-            }
+            if (aimedCrop != null && aimedCrop != release.Compared) release.EndComparison();
             bool looking = Cursor.lockState == CursorLockMode.Locked;
             foreach (var t in byId.Values)
             {
@@ -386,19 +379,22 @@ internal sealed class RackStand
         if (!home || !guideVisible) habitat = null;
         bool habitatOn = wildlife;
         var candidates = session.CandidatesFor(currentRack);
-        var now = (focus.Crop, habitat, on, habitatOn, (object)session.Ranks, candidates, markChanges, session.IntentVersion);
+        // An explicit trunk click works without enabling the lens or its candidate rings.
+        if (release.Compared is string crop && (!home || Vector2.Distance(here, At(byId[crop])) > RackCompetitors.Reach))
+            release.EndComparison();
+        var now = (RingCrop, habitat, on, habitatOn, (object)session.Ranks, candidates, markChanges, session.IntentVersion);
         if (!ringsFor.Equals(now))
         {
-            if (ringsFor?.Crop != focus.Crop) fade = 0;
+            if (ringsFor?.Crop != RingCrop) fade = 0;
             ringsFor = now;
             BuildRings(habitat, on, habitatOn, candidates);
         }
         ringRenderer.enabled = rings.Triangles.Count > 0;
-        string group = focus.Crop;
+        string group = RingCrop;
         if (!ringRenderer.enabled || group == null) return;
         float metres = Vector2.Distance(here, At(byId[group]));
         fade = Mathf.MoveTowards(fade, 1, Time.unscaledDeltaTime * 4);
-        float opacity = Mathf.SmoothStep(0, 1, fade) * focus.Strength(metres);
+        float opacity = Mathf.SmoothStep(0, 1, fade) * (release.Compared != null ? 1 : focus.Strength(metres));
         ringRenderer.sharedMaterial.SetFloat(Visibility, opacity);
         if (logField)
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_LENS {0} {1:F3} {2:F3}", group, metres, opacity);
@@ -434,8 +430,8 @@ internal sealed class RackStand
                 if (crop) Add(t, RingKind.CropCandidate, 0, 1);
                 if (wildlife) Add(t, RingKind.HabitatCandidate, 0, 1, crop ? RackRings.Apart : 0);
             }
-        if (focus.Crop != null) Add(byId[focus.Crop], RingKind.Crop, 0, 1);
-        if (focus.Crop != null && session.Ranks.TryGetValue(focus.Crop, out var ranked))
+        if (RingCrop != null) Add(byId[RingCrop], RingKind.Crop, 0, 1);
+        if (RingCrop != null && session.Ranks.TryGetValue(RingCrop, out var ranked))
             foreach (var rival in ranked)
                 if (byId.TryGetValue(rival.Id, out var t) && t.id != habitat && Blocked(t) == null &&
                     t.mark is "" or "PendingFell")
@@ -852,25 +848,16 @@ internal sealed class RackStand
 
     public bool Inspecting => inspection != null;
 
-    // The Tree Inspector lies over an open competitor list, so it closes first.
-    void CloseInspection()
-    {
-        if (inspection != null) inspection = null;
-        else release.CloseList();
-    }
+    void CloseInspection() => inspection = null;
 
-    // Esc closes an open inspection first, then an open competitor list. Returns true when it closed
-    // one. The guide panel never takes Esc.
     public bool Escape(RackDisplay display)
     {
-        if (RackKeys.Escape((inspection != null || release.Listed != null) && !display.Raised) != RackEscape.CloseInspection) return false;
+        if (RackKeys.Escape(inspection != null && !display.Raised) != RackEscape.CloseInspection) return false;
         CloseInspection();
         return true;
     }
 
-    // A left click on a Crop Tree opens its competitor list, or closes it again. True when the click
-    // was used, so it can never spray as well. It works from further off than spraying does: the
-    // player picks out a painted trunk down the rack without walking to it.
+    // A Crop Tree click selects the group without spraying, even beyond paint reach.
     bool ClickedCrop(Mouse mouse)
     {
         if (mouse?.leftButton.wasPressedThisFrame != true) return false;
@@ -886,10 +873,9 @@ internal sealed class RackStand
             if (spray == null) FocusTrunk(id);
             return false;
         }
-        // The list lies where the Tree Inspector does.
         inspection = null;
         EndPreview();
-        release.ClickList(id, session.CanMark);
+        release.Compare(id, session.CanMark);
         selected = id;
         return true;
     }
@@ -905,23 +891,6 @@ internal sealed class RackStand
     const float MarkingReach = 4;
     internal string SightedTree => Sighted(MarkingReach, out _)?.id;
 
-    CompetitorTree? Competitor(string id) => byId.TryGetValue(id, out var t)
-        ? new CompetitorTree(t.name, Species(t.species) + "  ·  " + Measurements(t), t.mark, t.living, t.buffer,
-            t.height >= RackPaintMarks.MinimumMarkableStem) : null;
-
-    // The open list is written again only when its tree, a mark or the engine's lists have changed.
-    (string Tree, object Ranks, int Marks) cardFor;
-
-    void UpdateCard()
-    {
-        string listed = release.Listed;
-        var now = (listed, (object)session.Ranks, markChanges);
-        if (cardFor.Equals(now)) return;
-        cardFor = now;
-        card = listed == null ? null : RackCompetitors.Build(listed, Competitor(listed).Value,
-            session.Ranks.TryGetValue(listed, out var ranked) ? ranked : null, Competitor, session.CanMark, session.NewCrop(listed));
-    }
-
     (Stem Tree, int Marks) inspectionFor;
     RackInspection sheet;
 
@@ -935,40 +904,6 @@ internal sealed class RackStand
         sheet = new RackInspection(t.name, t.species, t.mark, t.living, t.dbh, t.height,
             t.defect, t.quality, t.vigour, t.radius, t.buffer);
         return sheet;
-    }
-
-    // Rank numbers over the listed competitors' trunks, at a height that stays in view from close by
-    // and does not cover the bark.
-    const float BadgeHeight = 2.4f, LeastBadgeHeight = 1.2f, BadgeCeiling = .88f;
-    readonly List<RankBadge> badges = new();
-
-    void UpdateBadges()
-    {
-        badges.Clear();
-        if (card == null || card.State != CompetitorList.Ranked) return;
-        foreach (var row in card.Rows)
-        {
-            if (!byId.TryGetValue(row.Id, out var tree)) continue;
-            // Close to a tree its usual height is under the title bar, so the number slides down the trunk.
-            Vector3 point, at;
-            float height = Mathf.Min(BadgeHeight, tree.height);
-            do
-            {
-                point = tree.root.position + Vector3.up * height;
-                at = view.WorldToViewportPoint(point);
-                height -= .1f;
-            } while (at.z > .2f && at.y > BadgeCeiling && height >= LeastBadgeHeight);
-            if (at.z > .2f && at.x is > 0 and < 1 && at.y is > 0 and < 1) badges.Add(new RankBadge(row.Rank, at, Hidden(tree, point)));
-        }
-        // Numbers in plain sight go on top of the ones behind a trunk.
-        badges.Sort((a, b) => a.Behind != b.Behind ? (a.Behind ? -1 : 1) : a.Rank.CompareTo(b.Rank));
-    }
-
-    // Whether another trunk is in the way, so its number must not look like that trunk's own.
-    bool Hidden(Stem tree, Vector3 point)
-    {
-        var from = view.transform.position;
-        return Physics.Linecast(from, point, out var hit) && stems.TryGetValue(hit.collider, out var stem) && stem != tree;
     }
 
     // A Crop Tree whose list has not arrived, or a reading a newer mark overtook, is asked for again
@@ -1057,12 +992,13 @@ internal sealed class RackStand
     {
         if (byId[id].mark == "CropTree" && !byId[id].buffer)
         {
+            if (release.Compared != id) release.EndComparison();
             selected = id;
             return;
         }
         bool RivalOf(string crop) => session.Rivals.TryGetValue(crop, out var group) && group.Contains(id);
         if (focus.Crop != null && !RivalOf(focus.Crop)) focus.Dismiss();
-        if (release.Listed != null && !RivalOf(release.Listed)) release.CloseList();
+        if (release.Compared != null && !RivalOf(release.Compared)) release.EndComparison();
     }
 
     internal void InspectAimed(string id)
@@ -1129,6 +1065,7 @@ internal sealed class RackStand
     public void CycleLens(RackDisplay display)
     {
         if (!display.CycleLens(currentStep)) return;
+        release.EndComparison();
         if (display.Hud == FootHud.Hidden)
             Notify(RackLenses.Name(display.Lens(currentStep)), () => display.Hud == FootHud.Hidden);
     }
@@ -1239,7 +1176,6 @@ internal sealed class RackStand
         }
         notices.Advance(Time.unscaledDeltaTime, session.Sending);
         KeepReading(Mathf.Min(Time.unscaledDeltaTime, RackNotices.LongestFrame));
-        UpdateCard();
         lockedLastFrame = locked && Application.isFocused && !menu;
 
         var tree = target;
@@ -1281,11 +1217,10 @@ internal sealed class RackStand
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_RACK_VIEW {0} {1} {2}", currentRack + 1, session.Teaching, guide.Ready);
         if (logField)
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_FIELD {0:F2} {1} {2} {3} {4} {5} {6} {7} {8} {9}",
-                -Mathf.Asin(forward.y) * Mathf.Rad2Deg, step, lens, focus.Crop ?? "-", display.HabitatLens ? "Habitat" : "-",
+                -Mathf.Asin(forward.y) * Mathf.Rad2Deg, step, lens, RingCrop ?? "-", display.HabitatLens ? "Habitat" : "-",
                 display.Raised, display.Expanded, target?.id ?? "-", ringRenderer && ringRenderer.enabled, session.CanMark);
         if (logField)
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_TOOLS {0} {1} {2}", spray ?? "-", inspection?.id ?? "-", free);
-        UpdateBadges();
         bool reachable = target != null && Blocked(target) == null;
         if (session.Teaching && inspection == null)
             lesson.Follow(reachable ? target.id : null, target?.mark);
@@ -1318,12 +1253,12 @@ internal sealed class RackStand
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),
             session.Progress, maps.Get(currentRack).Counts,
             new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, Inspection(), strokes, aimed, guide, session.Ranks,
-            card, badges, lens is RackLens.On or RackLens.Habitat ? LensSuggestions(lens == RackLens.Habitat) :
+            lens is RackLens.On or RackLens.Habitat ? LensSuggestions(lens == RackLens.Habitat) :
                 currentRack == session.Rack && (TracksHalf(session) || session.FollowUp) ? suggested : null,
             lens,
             destination,
             inspectNote,
-            Previewing, tree?.id, session.Projection, inspection?.id, focus.Crop, candidatesFor, lifted));
+            Previewing, tree?.id, session.Projection, inspection?.id, RingCrop, candidatesFor, lifted));
         ShowDestination(destination);
     }
 }

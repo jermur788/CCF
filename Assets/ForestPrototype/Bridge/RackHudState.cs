@@ -250,16 +250,6 @@ internal static class RackKeys
 
 }
 
-// A rank number over a competitor's trunk, as fractions of the screen from the bottom left.
-internal readonly struct RankBadge
-{
-    public readonly int Rank;
-    public readonly Vector2 At;
-    // Another trunk stands between the player and this tree.
-    public readonly bool Behind;
-    public RankBadge(int rank, Vector2 at, bool behind = false) => (Rank, At, Behind) = (rank, at, behind);
-}
-
 // Facts about the inspected trunk stay together even when the player looks away.
 internal sealed class RackInspection
 {
@@ -319,9 +309,6 @@ internal readonly struct RackHudState
     public readonly RackGuide Guide;
     // The engine's ranked rivals (rank 1 first) for each Crop Tree in the rack, for the tablet map.
     public readonly IReadOnlyDictionary<string, IReadOnlyList<RackRank>> Ranks;
-    // The clicked Crop Tree's competitor list, or null, and where its rank numbers stand on screen.
-    public readonly CompetitorCard Competitors;
-    public readonly IReadOnlyList<RankBadge> Badges;
     // Crop Candidates still to look at in the guide's section, for the tablet map.
     public readonly IReadOnlyList<string> Suggested;
     // What the Lens shows, or null where it cannot be used now.
@@ -341,7 +328,7 @@ internal readonly struct RackHudState
     public readonly ISet<string> Lifted;
     // The Inspector can stay on one tree as the player aims at another.
     public bool OfferPaint => Marking && (Name == null || InReach) && (Page != RackPage.Inspect || Inspection?.Paintable != false);
-    public string PreviewKey => Marking && !PartialRack && Draft.Fell > 0 && !Raised && Competitors == null
+    public string PreviewKey => Marking && !PartialRack && Draft.Fell > 0 && !Raised
         ? Previewing ? "[Q] Gap preview: on" : "[Q] Gap preview: off"
         : null;
 
@@ -353,7 +340,6 @@ internal readonly struct RackHudState
         RackStep step, bool replicate, string readOnlyReason, string eligibility, RackInspection inspection,
         int strokes, Vector3 aimed, RackGuide guide = default,
         IReadOnlyDictionary<string, IReadOnlyList<RackRank>> ranks = null,
-        CompetitorCard competitors = null, IReadOnlyList<RankBadge> badges = null,
         IReadOnlyList<string> suggested = null, RackLens? lens = null, RackCue cue = default,
         string inspectNote = null, bool previewing = false, string sighted = null, RackProjection projection = default,
         string inspectedId = null, string lensCrop = null, Func<int, RackCandidates> candidatesFor = null, ISet<string> lifted = null)
@@ -369,8 +355,6 @@ internal readonly struct RackHudState
         Cue = cue;
         InspectNote = inspectNote;
         Previewing = previewing;
-        Competitors = competitors;
-        Badges = badges;
         Suggested = suggested;
         Guide = guide;
         Ranks = ranks;

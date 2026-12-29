@@ -42,8 +42,6 @@ internal sealed class RackObjectiveList : VisualElement
     {
         bool active = s.ShortObjectives && !s.Expanded;
         string message = active ? RackWalkHud.Feedback(s) : null;
-        // E opens Tree Info on the tablet. The separate rival panel is on the
-        // right while walking, so the checklist can stay visible on the left.
         bool inspecting = s.Raised ? s.Display.Page == TabletPage.Tree : s.Page == RackPage.Inspect;
         bool tasks = active && !inspecting;
         Show(this, tasks || message != null);

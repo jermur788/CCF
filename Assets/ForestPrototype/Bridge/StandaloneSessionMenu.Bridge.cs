@@ -309,7 +309,7 @@ public sealed partial class StandaloneSessionMenu
             new[] { "V / R", "Free or lock the cursor on foot / cycle the HUD." },
             new[] { "M", "Open or close Why does this matter? on a guided walk." }
         };
-        rows.Add(new[] { "Left on Crop Tree", "On a Crop Tree's trunk: list its ranked competitors and number them. It never sprays. Click again or Esc to close." });
+        rows.Add(new[] { "Left on Crop Tree", "Show rival rings on the ground, even with Crop Lens off. This click never sprays." });
         rows.Add(new[] { "F", bridge.FirstWalk
             ? "Cycle lenses, including on the tablet. In Crop Lens, aim at a blue mark to compare rivals. Amber rings show suggestions."
             : "Cycle Crop Lens, Habitat Lens and Off. Amber rings suggest Crop Trees. Green dots suggest Habitat Trees." });
@@ -321,7 +321,7 @@ public sealed partial class StandaloneSessionMenu
             rows.Add(new[] { "Right-click", "Clear the aimed mark; a Crop Tree too, before giving it another. Backspace or U undoes the last confirmed change." });
             rows.Add(new[] { "Draft", "Confirmed marks go to the Stand Map. Habitat marks are session-only and disappear on reload." });
         }
-        rows.Add(new[] { "Esc", "Close the tablet or list, then pause and choose Return to Stand Map." });
+        rows.Add(new[] { "Esc", "Close the tablet, then pause and choose Return to Stand Map." });
         ShowControls(rows, PauseCard);
     }
 }
