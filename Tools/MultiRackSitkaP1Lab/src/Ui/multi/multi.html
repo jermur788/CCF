@@ -1178,6 +1178,10 @@
             <p id="rack-cut-summary" class="small-note"></p>
             <div id="rack-cut-body" class="rack-cut-body" hidden></div>
           </section>
+          <section id="plan-finances" hidden>
+            <h3 class="plan-quote-heading">Quote and impact</h3>
+            <dl id="plan-money" class="plan-metrics"></dl>
+          </section>
           <div id="plan-recovery"></div>
           <details class="work-plan-orders-collapse" open>
             <summary id="pending-orders-summary">Pending Tree Orders (0)</summary>
@@ -1187,10 +1191,6 @@
               <div id="pending-areas" class="plan-racks"></div>
             </div>
           </details>
-          <section id="plan-compare" class="plan-compare" aria-label="Comparison with the proposal">
-            <button type="button" id="plan-compare-toggle" class="secondary small" aria-expanded="false" aria-controls="plan-compare-body">Compare with proposed</button>
-            <div id="plan-compare-body" aria-live="polite" hidden></div>
-          </section>
           <p id="approved-empty" class="note small-note">No approved plan.</p>
           <div id="approved-box" hidden>
             <div class="approved-state">
@@ -1199,10 +1199,6 @@
             </div>
             <div id="approved-areas" class="plan-racks"></div>
           </div>
-          <section id="plan-finances" hidden>
-            <h3 class="plan-quote-heading">Quote and impact</h3>
-            <dl id="plan-money" class="plan-metrics"></dl>
-          </section>
           <details id="plan-quote-details" class="more plan-quote-details" hidden data-scope-hide="demo1">
             <summary>Quote details · labour, materials, retained timber and timber grades</summary>
             <section id="economy-quote-panel" class="economy-quote" aria-labelledby="economy-quote-heading" hidden>
@@ -1219,6 +1215,10 @@
               <p id="economy-disclaimer" class="small-note econ-disclaimer"></p>
             </section>
           </details>
+          <section id="plan-compare" class="plan-compare" aria-label="Comparison with the proposal">
+            <button type="button" id="plan-compare-toggle" class="secondary small" aria-expanded="false" aria-controls="plan-compare-body">Compare with proposed</button>
+            <div id="plan-compare-body" aria-live="polite" hidden></div>
+          </section>
           <p id="plan-scope" class="small-note"></p>
           <section class="panel plan-receipt" aria-labelledby="receipt-heading">
             <h2 id="receipt-heading" tabindex="-1">Latest receipt</h2>

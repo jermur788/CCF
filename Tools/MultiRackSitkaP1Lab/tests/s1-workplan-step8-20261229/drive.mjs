@@ -89,6 +89,7 @@ async function run({ url, baseUrl }) {
   async function plan(name, width) {
     await at('[data-metric="basal"][data-projection="current"]').waitFor();
     await at('#batch-prune[data-eligible]').waitFor();
+    assert.equal(await at('#plan-metrics .plan-metric-value').count(), 3);
     const panel = await fit(width, '#side');
     assert.equal(panel.width, width === 1920 ? 414 : 376);
     const approved = name === 'approved';
@@ -110,6 +111,11 @@ async function run({ url, baseUrl }) {
     assert.ok(gap >= 10 && a.y === b.y && Math.abs(a.width - b.width) < 1);
     if (approved) assert.ok(c.y - b.bottom >= 10 && c.x === a.x && c.right === b.right);
     await shot(name, width, '#side', { boxes, gap });
+    if (name === 'draft') {
+      const body = await at('#plan-sheet-body').boundingBox();
+      const last = await at('.tree-order').last().boundingBox();
+      assert.ok(last.y + last.height <= body.y + body.height + 1, 'four rows fit before scrolling');
+    }
     if (name === 'long') {
       const last = at('.tree-order').last();
       const top = await at('#plan-metrics').boundingBox();

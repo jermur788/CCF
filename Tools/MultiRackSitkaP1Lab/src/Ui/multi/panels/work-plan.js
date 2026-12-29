@@ -1065,7 +1065,9 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
     const p = currentPlanProjection();
     const counts = (kind, count, text, attrs) => el('span', attrs,
       el('i', { class: 'extend-swatch is-' + kind, 'aria-hidden': 'true' }), el('strong', null, count), text);
-    const marks = key => allAreas().reduce((total, area) => total + (area[key]?.length ?? 0), 0);
+    const areas = allAreas();
+    const marks = key => areas.every(area => Array.isArray(area[key]))
+      ? areas.reduce((total, area) => total + area[key].length, 0) : '–';
     const strip = el('div', { class: 'plan-counts' }, counts('crop', marks('cropTreeIds'), 'Crop'),
       counts('habitat', marks('habitatTreeIds'), 'Habitat'), counts('removal', fells, 'Fell', { 'data-metric': 'fells' }));
     const basal = el('section', { 'data-metric': 'basal', 'data-projection': p ? 'current' : 'unavailable' },
@@ -1479,7 +1481,10 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
     const pendingCount = view.pending.length + pendingP.length + pendingC.length + pendingPl.length + pendingS.length;
     byId('pending-orders-summary').textContent = 'Pending Tree Orders (' + pendingCount + ')';
     const rack = overviewArea(state.areaId);
-    byId('plan-recovery').replaceChildren(...(rack ? [recoveryCard(rack, true)] : []));
+    const recovery = byId('plan-recovery');
+    const card = rack ? recoveryCard(rack, true) : null;
+    if (card?.tagName === 'DETAILS' && recovery.querySelector('details[open]')) card.open = true;
+    recovery.replaceChildren(...(card ? [card] : []));
     const salvageHost = byId('salvage-work-orders');
     const salvageSection = byId(plan ? 'approved-box' : 'pending-box');
     if (salvageHost.parentElement !== salvageSection) salvageSection.append(salvageHost);
@@ -1499,6 +1504,7 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
     // R4: racks with work get a compact section; racks without work are listed on one line instead of one block each.
     const pendingEmpty = [];
     const pendingSections = [];
+    let singleRack = '';
     for (const area of allAreas()) {
       const orders = ordersIn(view.pending, area.areaId);
       const prunes = ordersIn(pendingP, area.areaId);
@@ -1506,11 +1512,13 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
       const plants = ordersIn(pendingPl, area.areaId);
       const n = orders.length + prunes.length + clears.length + plants.length;
       if (n === 0) { pendingEmpty.push(areaName(area.areaId)); continue; }
+      if (n === pendingCount) singleRack = areaName(area.areaId);
       pendingSections.push(el('section', { class: 'plan-area', 'aria-label': 'Pending in ' + areaName(area.areaId) },
-        el('h4', null, areaName(area.areaId) + ' · ' + plural(n, 'pending order', 'pending orders')),
+        singleRack ? null : el('h4', null, areaName(area.areaId) + ' · ' + plural(n, 'pending order', 'pending orders')),
         pendingTrees(area.areaId, orders, prunes),
         ecoOrderList(clears, plants, false, true)));
     }
+    byId('pending-orders-summary').setAttribute('data-rack', singleRack);
     if (pendingEmpty.length > 0 && pendingCount > 0) {
       pendingSections.push(el('p', { class: 'small-note plan-empty-racks' }, 'No pending orders in ' + pendingEmpty.join(', ') + '.'));
     }
