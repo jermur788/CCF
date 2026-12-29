@@ -338,6 +338,8 @@ export async function run(output, width = 1280, height = 720) {
     check(/gold rings.*green rings.*amber rings/s.test(await page.locator('#learn-step').innerText()),
       'the ring guide distinguishes the three kinds of marks');
     await click('#tutorial-continue');
+    await step('competitor-icons');
+    await click('#tutorial-continue');
     await step('rack1-framework');
     await retainOnlyOn('rack1-framework', false, habitatId);
     await shot('rack1-framework-kept');

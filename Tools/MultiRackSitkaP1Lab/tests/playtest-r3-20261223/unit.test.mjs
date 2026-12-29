@@ -120,7 +120,7 @@ function rackView({ crop = [], habitat = [], rivals = [], sessionId = 's1' } = {
 test('the overview of current marks replaces the separate check and review prompts', () => {
   const ids = LESSON.steps.map(step => step.id);
   assert.deepEqual(ids.slice(ids.indexOf('marks-above'), ids.indexOf('rack2-thinning') + 1),
-    ['marks-above', 'rack1-framework', 'walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning']);
+    ['marks-above', 'competitor-icons', 'rack1-framework', 'walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning']);
   assert.doesNotMatch(JSON.stringify(LESSON), /check-marks|\bpins\b|draft-review|receipt/i);
   const walk = LESSON.steps.find(step => step.id === 'walk-mark');
   assert.match(walk.how, /3D.*second half of Rack 1/);

@@ -221,7 +221,7 @@ ok('every "Why does this matter?" link points at a topic already open at that st
 // The four-stage course (2026-12-27, UNIFIED-SCRIPT-AND-PICK.md): worked examples, two choices of the player's own, each half of
 // Rack 1, then Rack 2, the cut and Year 4. The year comparison is Stage 2's 'review' card.
 const ch1Order = CHAPTER1.steps.map(s => s.id);
-assert.deepEqual(ch1Order, ['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above', 'rack1-framework',
+assert.deepEqual(ch1Order, ['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above', 'competitor-icons', 'rack1-framework',
   'walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1']);
 const stepOf = id => CHAPTER1.steps.find(s => s.id === id);
 const cropStep = stepOf('crop');

@@ -99,7 +99,7 @@ async function start(completedStepIds, activeStepId, { desktop = true, completed
 }
 
 test('the first thinning has two reviewed halves and goes straight from execution to the year choice', () => {
-  assert.deepEqual(ids, ['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above',
+  assert.deepEqual(ids, ['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above', 'competitor-icons',
     'rack1-framework', 'walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1']);
   assert.deepEqual(LESSON.steps.filter(step => step.confirmWhenReady).map(step => step.id), ['rack1-framework', 'walk-mark']);
   assert.ok(!WALK_OBJECTIVE.completeAt);
@@ -142,7 +142,7 @@ test('saved progress: a finished Stage 1 stays finished', async () => {
   assert.equal(page.entry().completedStepIds.includes('check-marks'), false);
 });
 
-for (const id of ['look-around', 'crop', 'marks-above', 'rack1-framework', 'walk-mark', 'rack-overview', 'advance1']) {
+for (const id of ['look-around', 'crop', 'marks-above', 'competitor-icons', 'rack1-framework', 'walk-mark', 'rack-overview', 'advance1']) {
   test(id + ' has plain inline instructions with only Why folded', async () => {
     const page = await start(passed(id), id);
     assert.equal(page.button('tutorial-show-how'), undefined);

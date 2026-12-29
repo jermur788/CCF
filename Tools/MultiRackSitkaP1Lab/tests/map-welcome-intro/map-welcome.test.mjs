@@ -7,12 +7,12 @@ import { LESSON } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing
 import { freshState, salvageState } from '../../src/Ui/multi/tutorial/persistence.js';
 import { migrateCourse } from '../../src/Ui/multi/tutorial/runner.js';
 
-const STAGE1_STEP_IDS = ['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above', 'rack1-framework', 'walk-mark',
+const STAGE1_STEP_IDS = ['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above', 'competitor-icons', 'rack1-framework', 'walk-mark',
   'rack-overview', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'advance1'];
 
-test('Stage 1 has its 14 step ids in order, none of them a welcome', () => {
+test('Stage 1 has its 15 step ids in order, none of them a welcome', () => {
   assert.deepEqual(LESSON.steps.map((step) => step.id), STAGE1_STEP_IDS);
-  assert.equal(CHROME.stepOf(1, LESSON.steps.length), 'Step 1 of 14');
+  assert.equal(CHROME.stepOf(1, LESSON.steps.length), 'Step 1 of 15');
 });
 
 test('progress still waiting on the old welcome loses the flag and keeps everything else', () => {
@@ -45,7 +45,7 @@ test('existing mid-lesson progress saved before this change loads exactly as it 
 test('no welcome copy is left behind, and the card after the walk explains the marks without one', () => {
   assert.deepEqual(Object.keys(CHROME).filter((key) => /welcome/i.test(key)), []);
   const back = LESSON.steps.find((step) => step.id === 'marks-above');
-  assert.match(back.prompt, /Find your marks from above/);
+  assert.match(back.prompt, /Find your marks on the Stand Map/);
   assert.match(back.how, /Double gold rings show Crop Trees and double green rings show Habitat Trees\. Dashed amber rings show pending work\./);
   assert.doesNotMatch(back.prompt + ' ' + back.how, /welcome|Step \d+ of|\bManagement\b/i);
 });
