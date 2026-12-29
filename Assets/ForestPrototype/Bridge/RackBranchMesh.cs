@@ -8,9 +8,11 @@ internal sealed class RackBranchMesh
     readonly List<Vector3> points = new();
     readonly List<Vector3> normals = new();
     readonly List<Vector2> uv = new();
+    readonly List<Vector2> collars = new();
     readonly List<Color32> colours = new();
     readonly List<int> triangles = new();
     readonly System.Random random;
+    float collarHeight;
     // Reuse a short path while building all the limbs in this mesh.
     readonly Vector3[] path = new Vector3[4];
 
@@ -26,6 +28,7 @@ internal sealed class RackBranchMesh
         mesh.SetNormals(wood.normals);
         mesh.SetColors(wood.colours);
         mesh.SetUVs(0, wood.uv);
+        mesh.SetUVs(3, wood.collars);
         mesh.SetTriangles(wood.triangles, 0);
         mesh.RecalculateTangents();
         return mesh;
@@ -62,6 +65,8 @@ internal sealed class RackBranchMesh
     // on the centreline of the main branch so there are no detached twigs.
     void Limb(float angle, float y, float length, bool broken)
     {
+        // Every lateral, spur and end cap belongs to the same cut at the stem.
+        collarHeight = y;
         Vector3 along = new(Mathf.Cos(angle), 0, Mathf.Sin(angle));
         Vector3 side = Vector3.Cross(Vector3.up, along);
         var start = Vector3.up * y;
@@ -150,6 +155,7 @@ internal sealed class RackBranchMesh
         points.Add(position);
         normals.Add(normal);
         uv.Add(texcoord);
+        collars.Add(new Vector2(collarHeight, 1));
         colours.Add(tint);
     }
 

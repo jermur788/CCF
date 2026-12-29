@@ -13,7 +13,7 @@ public sealed class RackBranchesPlayTests
     GameObject root;
     CapsuleCollider bark;
 
-    Transform Plant(bool pruned)
+    Transform Plant(float cutM = 0)
     {
         root = new GameObject("Rack stem");
         root.transform.position = new Vector3(300, 0, 300);
@@ -26,7 +26,7 @@ public sealed class RackBranchesPlayTests
         spruce.GetType().GetMethod("Fit", new[] { typeof(string), typeof(float), typeof(float), typeof(float), typeof(float) })
             .Invoke(spruce, new object[] { "MA-A-0073", 17f, 2.2f, 24f, 1f });
         Runtime("RackDeadBranches").GetMethod("Attach", BindingFlags.Static | BindingFlags.NonPublic)
-            .Invoke(null, new object[] { spruce, "MA-A-0073", "CropInteriorB", 24f, pruned });
+            .Invoke(null, new object[] { spruce, "MA-A-0073", "CropInteriorB", 24f, cutM });
         return tree.transform.Find("Crown/Dead Crown");
     }
 
@@ -40,7 +40,7 @@ public sealed class RackBranchesPlayTests
     [UnityTest]
     public IEnumerator OnlyTheTrunkCanBeHitEvenWhenAimingThroughTheWhorls()
     {
-        var wood = Plant(false);
+        var wood = Plant();
         yield return null;
         Assert.That(wood, Is.Not.Null);
         Assert.That(root.GetComponentsInChildren<Collider>(true), Is.EqualTo(new Collider[] { bark }));
@@ -79,9 +79,32 @@ public sealed class RackBranchesPlayTests
     }
 
     [UnityTest]
-    public IEnumerator NoLooseBranchesAfterFellingAndNoWhorlsOnAPrunedStem()
+    public IEnumerator TheFirstLiftLeavesTheUpperWhorlsAndTheBarkTargetInPlace()
     {
-        var wood = Plant(false);
+        var wood = Plant(2.5f);
+        yield return null;
+        Assert.That(wood && wood.gameObject.activeInHierarchy);
+        var block = new MaterialPropertyBlock();
+        wood.GetComponent<Renderer>().GetPropertyBlock(block);
+        var cut = block.GetVector("_PruneCut");
+        Assert.That(cut.x, Is.EqualTo(2.5f));
+        Assert.That(wood.TransformPoint(0, cut.y, 0).y, Is.EqualTo(2.5f).Within(.0001f));
+        var tags = wood.GetComponent<MeshFilter>().sharedMesh.uv4;
+        Assert.That(Array.Exists(tags, tag => tag.y == 1 && tag.x > cut.y));
+        Assert.That(root.GetComponentsInChildren<Collider>(true), Is.EqualTo(new Collider[] { bark }));
+        Physics.SyncTransforms();
+        foreach (float height in new[] { 1.3f, 2.5f, 4.5f })
+        {
+            var origin = root.transform.position + Vector3.up * height - Vector3.forward * 2.5f;
+            Assert.That(Physics.Raycast(origin, Vector3.forward, out var hit, 4));
+            Assert.That(hit.collider, Is.SameAs(bark));
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator NoLooseBranchesAfterFellingOrAfterALiftPastTheLastWhorl()
+    {
+        var wood = Plant();
         yield return null;
         Assert.That(wood && wood.gameObject.activeInHierarchy);
         var crown = root.transform.GetChild(0).Find("Crown").gameObject;
@@ -95,7 +118,7 @@ public sealed class RackBranchesPlayTests
         Object.Destroy(root);
         yield return null;
         Assert.That(wood == null, Is.True);
-        Assert.That(Plant(true), Is.Null);
+        Assert.That(Plant(9), Is.Null);
         Assert.That(bark.enabled);
     }
 }

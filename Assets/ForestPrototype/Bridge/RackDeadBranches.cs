@@ -11,6 +11,7 @@ internal static class RackDeadBranches
     internal const float ClearBole = 2.3f;
     const int Variants = 8;
     static readonly Dictionary<(int whorls, int variant), Mesh> shapes = new();
+    static readonly int PruneCut = Shader.PropertyToID("_PruneCut");
     static Material deadwood;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -31,7 +32,18 @@ internal static class RackDeadBranches
         return (leaves.size.y > 0 ? leaves : crown.bounds).min.y * tree.transform.localScale.y;
     }
 
-    internal static void Attach(WoodlandSpruce tree, string id, string form, float dbhCm, bool pruned)
+    // A shared mesh keeps its original pose. Compare collars in mesh space
+    // so drooping tips survive even when they hang below the cut.
+    static void Prune(Renderer wood, float heightM, float localCut, int slot = -1)
+    {
+        var block = new MaterialPropertyBlock();
+        wood.GetPropertyBlock(block);
+        block.SetVector(PruneCut, new Vector4(heightM, localCut, 0, 0));
+        if (slot < 0) wood.SetPropertyBlock(block);
+        else wood.SetPropertyBlock(block, slot);
+    }
+
+    internal static void Attach(WoodlandSpruce tree, string id, string form, float dbhCm, float prunedHeightM)
     {
         if (!tree || form == null) return;
         bool pine = form is "PineInterior" or "PineEdge" or "PineOpen";
@@ -45,27 +57,17 @@ internal static class RackDeadBranches
             var spruce = Resources.Load<GameObject>("SitkaB11/SitkaCropInterior");
             deadwood = spruce.transform.Find("Trunk").GetComponent<MeshRenderer>().sharedMaterials[1];
         }
-        if (pruned)
+        Vector3 scale = tree.transform.localScale;
+        if (prunedHeightM > 0)
         {
-            // B11 also carries older dead stubs in a dedicated material slot.
-            // Suppress that slot alone, keeping bark, live limbs and fractures.
+            // The authored B11 stubs use the same material as the new whorls.
             var trunk = tree.transform.Find("Trunk").GetComponent<MeshRenderer>();
             int slot = System.Array.IndexOf(trunk.sharedMaterials, deadwood);
-            if (slot >= 0)
-            {
-                var block = new MaterialPropertyBlock();
-                trunk.GetPropertyBlock(block);
-                var style = block.GetVector("_TreeData");
-                style.x = -style.x;
-                block.SetVector("_TreeData", style);
-                trunk.SetPropertyBlock(block, slot);
-            }
-            return;
+            if (slot >= 0) Prune(trunk, prunedHeightM, prunedHeightM / scale.y, slot);
         }
 
         uint seed = WoodlandSpruce.Variation(id + "/deadwood");
         float Unit(int shift) => ((seed >> shift) & 255) / 255f;
-        Vector3 scale = tree.transform.localScale;
         float height = tree.sourceHeight * scale.y;
         float crown = CrownBase(tree);
         // Keep the entire attachment on the single bole below each B11 fork.
@@ -76,7 +78,7 @@ internal static class RackDeadBranches
         };
         top -= .07f + .13f * Unit(8);
         float bottom = ClearBole + .24f * Unit(16);
-        if (top - bottom < .5f) return;
+        if (top - bottom < .5f || prunedHeightM >= top) return;
 
         float crownRatio = 1 - crown / height;
         float width = Mathf.Clamp(.52f + dbhCm * .021f, .68f, 1.28f) * Mathf.Lerp(.86f, 1.16f, Unit(0));
@@ -121,5 +123,7 @@ internal static class RackDeadBranches
         var wood = holder.AddComponent<MeshRenderer>();
         wood.sharedMaterial = deadwood;
         WoodlandSpruce.StyleExisting(wood, id);
+        if (prunedHeightM > 0)
+            Prune(wood, prunedHeightM, (prunedHeightM - origin.y * scale.y) / vertical);
     }
 }

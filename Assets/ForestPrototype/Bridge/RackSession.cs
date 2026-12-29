@@ -654,32 +654,41 @@ internal sealed class RackSession : IDisposable
     public RackCandidates CandidatesFor(int rack) => rack == Rack ? Candidates :
         nearby.TryGetValue(rack, out var suggestions) ? suggestions : RackCandidates.None;
 
-    // Only completed work counts. A Crop designation and a planned lift
-    // both leave the uncut branches in place.
-    internal static bool Pruned(JObject tree) =>
-        tree["pruningLifts"]?.Type == JTokenType.Integer && (long)tree["pruningLifts"] > 0 ||
-        tree["pruned"]?.Type == JTokenType.Boolean && (bool)tree["pruned"] ||
-        tree["isPruned"]?.Type == JTokenType.Boolean && (bool)tree["isPruned"];
+    // A plan, a Crop designation or a lift count alone gives no cut height.
+    // The stand owns the schedule. Never infer it from the visible green crown.
+    internal static float PrunedHeight(JObject tree)
+    {
+        bool executed = tree["pruningLifts"]?.Type == JTokenType.Integer && (double)tree["pruningLifts"] > 0 ||
+            tree["pruned"]?.Type == JTokenType.Boolean && (bool)tree["pruned"] ||
+            tree["isPruned"]?.Type == JTokenType.Boolean && (bool)tree["isPruned"];
+        var value = tree["crownBaseHeightM"];
+        if (!executed || value?.Type is not (JTokenType.Integer or JTokenType.Float)) return 0;
+        float metres = (float)value;
+        return float.IsFinite(metres) && metres > 0 ? metres : 0;
+    }
 
-    internal static HashSet<string> PrunedIds(JObject reply, JObject fence)
+    internal static Dictionary<string, float> PrunedHeights(JObject reply, JObject fence)
     {
         if (fence == null || reply?["stage4"] is not JObject state || state["areas"] is not JArray areas)
             return null;
         foreach (var field in fence)
             if (!JToken.DeepEquals(state[field.Key], field.Value)) return null;
 
-        var ids = new HashSet<string>();
+        var heights = new Dictionary<string, float>();
         foreach (var area in areas)
             if (area is JObject rack && rack["trees"] is JArray trees)
                 foreach (var item in trees)
-                    if (item is JObject tree && tree["treeId"]?.Type == JTokenType.String && Pruned(tree))
-                        ids.Add((string)tree["treeId"]);
-        return ids;
+                    if (item is JObject tree && tree["treeId"]?.Type == JTokenType.String)
+                    {
+                        float metres = PrunedHeight(tree);
+                        if (metres > 0) heights[(string)tree["treeId"]] = metres;
+                    }
+        return heights;
     }
 
     // A rack snapshot has marks but no completed lifts. Read the matching
     // stand once on entry, including pruned neighbours in the tree buffer.
-    internal async Task<HashSet<string>> ReadPruned()
+    internal async Task<Dictionary<string, float>> ReadPrunedHeights()
     {
         var asked = fence;
         if ((long?)asked?["source"]?["workRevision"] == 0) return null;
@@ -687,8 +696,8 @@ internal sealed class RackSession : IDisposable
         {
             var data = await Request("../multi/view", quiet: true, timeoutMs: 1500);
             if (Closing || !JToken.DeepEquals(asked, fence)) return null;
-            var ids = PrunedIds(data, asked);
-            if (ids != null) return ids;
+            var heights = PrunedHeights(data, asked);
+            if (heights != null) return heights;
         }
         catch (Exception) { /* Optional scenery must not interrupt a walk. */ }
         if (!Closing) Diagnostic?.Invoke("CCF_PRUNING_VIEW_UNAVAILABLE");
