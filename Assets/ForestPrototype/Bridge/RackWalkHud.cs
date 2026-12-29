@@ -337,7 +337,8 @@ internal sealed class RackWalkHud : IRackHudView
         string status = s.Name == null ? "" : (s.Badge ?? "No mark") + "  ·  " + s.Eligibility;
         sight.text = s.Species + "   ·   " + s.Name + "\n" + s.Details + "\n" + status;
         Prompt(sightTool, "[C] Crop    [H] Habitat    [X] Fell    ·    Scroll to cycle cans" + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray)));
-        const string rivals = "Click a Crop Tree for ground rings";
+        string rivals = s.Step == RackStep.FollowUp && s.Spray is "HabitatTree" or "PendingFell"
+            ? "Stow the can to click for rivals" : "Click a Crop Tree for ground rings";
         Prompt(sightActions, (s.OfferPaint ? "Left Spray    Right Clear    " : "") + (s.Marking ? "[U] Undo    " : "") +
             $"[F] {RackLenses.Name(s.Lens ?? RackLens.Off)}   " +
             s.PreviewKey);

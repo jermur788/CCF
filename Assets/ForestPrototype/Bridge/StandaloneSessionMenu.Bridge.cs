@@ -309,7 +309,9 @@ public sealed partial class StandaloneSessionMenu
             new[] { "V / R", "Free or lock the cursor on foot / cycle the HUD." },
             new[] { "M", "Open or close Why does this matter? on a guided walk." }
         };
-        rows.Add(new[] { "Crop Tree", "Left-click a blue trunk to see rival rings even with Crop Lens off. This click never sprays." });
+        rows.Add(new[] { "Crop Tree", bridge.Year > 0 && bridge.CanMark
+            ? "Stow the can and click a blue trunk for rival rings. To change it to Habitat, press H and click within 4 m."
+            : "Left-click a blue trunk to see rival rings even with Crop Lens off. This click never sprays." });
         rows.Add(new[] { "F", bridge.FirstWalk
             ? "Cycle lenses, including on the tablet. In Crop Lens, aim at a blue mark to compare rivals. Amber rings show suggestions."
             : "Cycle Crop Lens, Habitat Lens and Off. Amber rings suggest Crop Trees. Green dots suggest Habitat Trees." });
@@ -318,7 +320,7 @@ public sealed partial class StandaloneSessionMenu
             rows.Add(new[] { "C / H / X", "Equip Crop (blue), Habitat (white) or Fell (orange). Scroll to change cans. Press the same key to stow." });
             rows.Add(new[] { "Left-click", "Spray the selected colour on a trunk within 4 m, with the tablet lowered." });
             rows.Add(new[] { "Q", "Outline the crowns marked to fell on the ground. Press Q again to hide the outlines." });
-            rows.Add(new[] { "Right-click", "Clear the aimed mark; a Crop Tree too, before giving it another. Backspace or U undoes the last confirmed change." });
+            rows.Add(new[] { "Right-click", "Clear the aimed mark. Backspace or U undoes the last confirmed change." });
             rows.Add(new[] { "Draft", "Confirmed marks go to the Stand Map. Habitat marks are session-only and disappear on reload." });
         }
         rows.Add(new[] { "Esc", "Close the tablet, then pause and choose Return to Stand Map." });
