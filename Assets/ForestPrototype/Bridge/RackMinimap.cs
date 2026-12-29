@@ -6,19 +6,22 @@ using UnityEngine.UIElements;
 // while only the player's position and heading change.
 internal sealed class RackMinimap : VisualElement
 {
+    readonly RackOverhead overhead;
+    RackMapSummary[] maps;
     readonly VisualElement symbols;
     RackHudState state;
     RackCrown[] trees;
     Rect bounds;
     RackTabletView view;
 
-    public RackMinimap()
+    public RackMinimap(RackOverhead overhead)
     {
+        this.overhead = overhead;
         AddToClassList("corner-map");
         pickingMode = PickingMode.Ignore;
         generateVisualContent += ctx =>
         {
-            if (trees != null) RackTablet.DrawCanopy(ctx, contentRect, view, bounds, trees);
+            if (trees != null) overhead.Paint(ctx, contentRect, view, bounds);
         };
         symbols = new VisualElement { pickingMode = PickingMode.Ignore };
         symbols.AddToClassList("tablet-layer");
@@ -34,15 +37,15 @@ internal sealed class RackMinimap : VisualElement
         if (!show) return;
         if (state.Summaries != next.Summaries || state.Occupied != next.Occupied)
         {
-            var maps = RackTablet.VisibleMaps(next.Summaries, next.Occupied, false);
+            maps = RackTablet.VisibleMaps(next.Summaries, next.Occupied, false);
             if (maps.Length == 0) return;
             bounds = Rect.MinMaxRect(maps.Min(m => m.Bounds.xMin), maps.Min(m => m.Bounds.yMin),
                 maps.Max(m => m.Bounds.xMax), maps.Max(m => m.Bounds.yMax));
             view = RackTabletView.Fit(bounds);
-            trees = maps.SelectMany(m => m.Crowns).OrderBy(t => t.Height > 0 ? t.Height : t.Radius * 6)
-                .ThenBy(t => t.Radius).ToArray();
+            trees = maps.SelectMany(m => m.Crowns).ToArray();
             MarkDirtyRepaint();
         }
+        if (overhead.Update(contentRect, view, bounds, maps, next.Summaries, next.Occupied, 2)) MarkDirtyRepaint();
         state = next;
         symbols.MarkDirtyRepaint();
     }

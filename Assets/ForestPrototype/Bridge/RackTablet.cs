@@ -123,6 +123,7 @@ internal sealed class RackTablet
     internal const TabletScope OpeningScope = TabletScope.Plantation;
 
     readonly RackTabletBody body = new();
+    readonly RackOverhead overhead;
     public RenderTexture ScreenImage => body.ScreenImage;
     public bool Contains(Vector2 pointer) => body.Contains(pointer);
     readonly VisualElement plot, ground, grain, crowns, canvas;
@@ -151,8 +152,9 @@ internal sealed class RackTablet
     // The left edge of the guide card as a fraction of the window width; the tablet stays left of it.
     public float GuideLeft { get; set; } = 1;
 
-    public RackTablet()
+    public RackTablet(RackOverhead overhead = null)
     {
+        this.overhead = overhead ?? new RackOverhead();
         Book = new RackNotebook(body.Root);
         plot = Book.Plot;
         // Floor, grain, crowns, then marks: each on its own layer, so the drawing order never depends
@@ -188,7 +190,7 @@ internal sealed class RackTablet
         body.Hide();
     }
 
-    public void Dispose() => body.Dispose();
+    public void Dispose() { overhead.Dispose(); body.Dispose(); }
 
     internal static RackMapSummary[] VisibleMaps(IReadOnlyList<RackMapSummary> maps, int occupied, bool whole)
     {
@@ -244,8 +246,7 @@ internal sealed class RackTablet
     {
         visible = Framed(state.Summaries, state.Occupied, framing, Complete);
         if (visible.Length == 0) visible = VisibleMaps(state.Summaries, state.Occupied, false);
-        // Short trees first, so the taller crowns lie on top as they do in the canopy.
-        drawOrder = visible.SelectMany(m => m.Crowns).OrderBy(t => t.Height > 0 ? t.Height : t.Radius * 6).ThenBy(t => t.Radius).ToArray();
+        drawOrder = visible.SelectMany(m => m.Crowns).ToArray();
         var next = Rect.MinMaxRect(visible.Min(m => m.Bounds.xMin), visible.Min(m => m.Bounds.yMin),
             visible.Max(m => m.Bounds.xMax), visible.Max(m => m.Bounds.yMax));
         // A new mark keeps the view; a different set of racks starts from the opening frame.
@@ -353,7 +354,8 @@ internal sealed class RackTablet
         Book.Drawer(Find(pointing.Picked), state.Waypoint, Time.unscaledDeltaTime);
         PlaceTags(focus);
         LogLayout();
-        // Redraw only when something on the map changed; the canopy is many pictures.
+        float density = state.Expanded ? Screen.width / 1080f : body.GlassPixels.x / RackTabletBody.ShortSide;
+        if (overhead.Update(canvas.contentRect, view, bounds, visible, state.Summaries, state.Occupied, density)) crowns.MarkDirtyRepaint();
         var floorKey = (view.Zoom, view.Centre, canvas.contentRect, visible, state.Summaries);
         if (!floorKey.Equals(grounded))
         {
@@ -647,16 +649,6 @@ internal sealed class RackTablet
     // a size that reads at 1280x720, and never swamp a crown when zoomed in.
     internal static float RingRadius(float scale) => Mathf.Clamp(scale * .95f, 11, 26);
 
-    internal static int Seed(string id)
-    {
-        unchecked
-        {
-            int h = 17;
-            foreach (char c in id) h = h * 31 + c;
-            return h & 0x7fffffff;
-        }
-    }
-
     Vector2[] Corners(Rect r)
     {
         Rect area = canvas.contentRect;
@@ -791,60 +783,7 @@ internal sealed class RackTablet
                 Quad(ctx, picture, view.Project(new Vector2(x + GrainTileM / 2, z + GrainTileM / 2), area, bounds), GrainTileM * scale / 2, 0, new Color32(255, 255, 255, 255));
     }
 
-    // Each crown is the 2D game's own picture for its species, at its real radius, turned by the tree so
-    // neighbours differ, with a soft shadow in its own shape. Taller trees shade their neighbours.
-    void DrawCrowns(MeshGenerationContext ctx)
-    {
-        Rect area = canvas.contentRect;
-        if (visible == null || view.Scale(area, bounds) <= 0) return;
-        DrawCanopy(ctx, area, view, bounds, drawOrder);
-    }
-
-    internal static void DrawCanopy(MeshGenerationContext ctx, Rect area, RackTabletView view, Rect bounds, RackCrown[] drawOrder)
-    {
-        float scale = view.Scale(area, bounds);
-        // Paint in height order. A shadow below the entire stand disappears wherever crowns overlap.
-        foreach (var tree in drawOrder)
-        {
-            float radius = Mathf.Max(3, tree.Radius * scale);
-            var at = view.Project(tree.Point, area, bounds);
-            if (!area.Overlaps(new Rect(at - Vector2.one * (radius * 1.7f), Vector2.one * (radius * 3.4f)))) continue;
-            int seed = Seed(tree.Id);
-            var picture = RackMapInk.CrownPicture(tree.Species, seed);
-            if (!picture) continue;
-            float angle = seed % 360 * 67 * Mathf.Deg2Rad;
-            Quad(ctx, picture, at + new Vector2(.22f, -.1f) * radius, radius * 1.08f, angle, new Color32(0, 0, 0, 195));
-            Crown(ctx, picture, at, radius, angle);
-        }
-    }
-
-    // The Stand Map's light comes from the west-south-west. Keep it fixed as
-    // individual pictures turn. Four triangles share a sunlit tip over darker skirts.
-    static void Crown(MeshGenerationContext ctx, Texture2D picture, Vector2 centre, float radius, float angle)
-    {
-        var mesh = ctx.Allocate(5, 12, picture);
-        var x = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-        var y = new Vector2(-x.y, x.x);
-        void Corner(Vector2 side, float u, float v)
-        {
-            byte light = (byte)(97 - 42 * side.x + 19 * side.y);
-            var point = centre + side * radius;
-            mesh.SetNextVertex(new Vertex { position = new Vector3(point.x, point.y, Vertex.nearZ),
-                tint = new Color32(light, light, light, 255), uv = new Vector2(u, v) });
-        }
-        Corner(-x - y, 0, 1);
-        Corner(x - y, 1, 1);
-        Corner(x + y, 1, 0);
-        Corner(-x + y, 0, 0);
-        mesh.SetNextVertex(new Vertex { position = new Vector3(centre.x, centre.y, Vertex.nearZ),
-            tint = new Color32(255, 255, 244, 255), uv = new Vector2(.5f, .5f) });
-        for (ushort i = 0; i < 4; i++)
-        {
-            mesh.SetNextIndex(i);
-            mesh.SetNextIndex((ushort)((i + 1) % 4));
-            mesh.SetNextIndex(4);
-        }
-    }
+    void DrawCrowns(MeshGenerationContext ctx) => overhead.Paint(ctx, canvas.contentRect, view, bounds);
 
     // Drawn over the crowns in the Woodland Map's order: rack edges, then marks, with the tree in question
     // on top. RackMapInk holds the colours and where they come from.

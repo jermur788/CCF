@@ -4,8 +4,8 @@ using UnityEngine;
 using UnityEngine.TextCore.LowLevel;
 using UnityEngine.UIElements;
 
-// The 2D look of the Field Tablet and Tree Inspector: badge icons by the 2D game's rules, the crown
-// pictures and the two bundled fonts.
+// The 2D look of the Field Tablet and Tree Inspector: badge icons by the 2D game's rules, the Stand Map
+// renderer and the two bundled fonts.
 public sealed class RackTabletLookTests
 {
     // map-key.js fieldTagData: Class A is straight and Class B sweep whatever the note says; Class C takes
@@ -56,37 +56,197 @@ public sealed class RackTabletLookTests
         Assert.That(RackMapInk.CompetitorColour(5), Is.EqualTo(new Color32(0xee, 0xd2, 0x68, 255)));
     }
 
-    [TestCase("sitka-spruce")]
-    [TestCase("sessile-oak")]
-    [TestCase("beech")]
-    [TestCase("scots-pine")]
-    [TestCase("downy-birch")]
-    [TestCase("common-alder")]
-    public void EachSpeciesHasItsOwnCrownPictures(string species)
+    [TestCase("sitka-spruce", "Habitat")]
+    [TestCase("sessile-oak", "habitat_cavity")]
+    [TestCase("beech", "habitat_rot_fungi")]
+    [TestCase("scots-pine", "mature")]
+    [TestCase("downy-birch", "cluster")]
+    [TestCase("common-alder", "cluster")]
+    public void StandMapResolvesTheSpeciesOwnModelWithMissingDimensions(string species, string form)
     {
-        var seen = new System.Collections.Generic.HashSet<string>();
-        for (int seed = 0; seed < 6; seed++)
+        using var assets = new StandMapAssets();
+        var crown = new RackCrown("sample2", species, "HabitatTree", Vector2.zero, 0);
+        var tree = new StandMapTree(assets, crown, null, null);
+        Assert.That(tree.Form, Is.EqualTo(form));
+        Assert.That(tree.Model.Parts.Count, Is.GreaterThanOrEqualTo(2));
+        foreach (var part in tree.Model.Parts)
         {
-            string path = RackMapInk.CrownPath(species, seed);
-            Assert.That(path, Is.EqualTo($"TabletCrowns/{species}-{seed % 3 + 1}"));
-            var picture = RackMapInk.CrownPicture(species, seed);
-            Assert.That(picture, Is.Not.Null, path);
-            Assert.That(picture.name, Is.EqualTo($"{species}-{seed % 3 + 1}"));
-            Assert.That(picture.mipmapCount, Is.GreaterThan(1), "mipmaps keep small crowns smooth");
-            seen.Add(path);
+            Assert.That(part.mesh.name, Is.EqualTo(species + "/" + form));
+            Assert.That(part.mesh.GetIndexCount(0), Is.GreaterThan(0));
+            Assert.That(part.material.shader.name, Is.EqualTo("Hidden/CCF/StandOverhead"));
         }
-        Assert.That(seen, Has.Count.EqualTo(3));
+        Assert.That(tree.Crown.determinant, Is.GreaterThan(0));
+        Assert.That(tree.Trunk.determinant, Is.GreaterThan(0));
     }
 
-    [TestCase("norway-maple")]
-    [TestCase("")]
-    [TestCase(null)]
-    public void AnUnknownSpeciesStillHasTexturedFoliage(string species)
+    [Test]
+    public void PlantedBroadleavesUseTheSharedBoundaryAsWoodlandAndTheOutsideAsOpen()
     {
-        Assert.That(RackMapInk.CrownPath(species, 7), Is.Null);
-        var picture = RackMapInk.CrownPicture(species, 7);
-        Assert.That(picture, Is.SameAs(Resources.Load<Texture2D>("TabletCrowns/sitka-spruce-2")));
-        Assert.That(picture.mipmapCount, Is.GreaterThan(1));
+        using var assets = new StandMapAssets();
+        var a = new RackMapSummary(0, new Rect(0, 0, 16, 40), new RackCrown[0]);
+        var b = new RackMapSummary(1, new Rect(16, 0, 16, 40), new RackCrown[0]);
+        foreach (string species in new[] { "beech", "sessile-oak" })
+        {
+            StandMapTree At(float x) => new(assets, new RackCrown("PL-1", species, "", new Vector2(x, 10), 1),
+                a, new[] { a, b });
+            Assert.That(At(15).Form, Is.EqualTo("mature"));
+            Assert.That(At(2).Form, Is.EqualTo("open"));
+        }
+    }
+
+    static T Field<T>(object target, string name) =>
+        (T)target.GetType().GetField(name, System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic).GetValue(target);
+
+    static Color[] Read(RenderTexture target, int x, int y, int size = 1)
+    {
+        var before = RenderTexture.active;
+        var pixels = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        try
+        {
+            RenderTexture.active = target;
+            pixels.ReadPixels(new Rect(x, y, size, size), 0, 0);
+            return pixels.GetPixels();
+        }
+        finally
+        {
+            RenderTexture.active = before;
+            Object.DestroyImmediate(pixels);
+        }
+    }
+
+    [Test]
+    public void EveryLivingTreeDrawsInPartialRacksIncludingMapOnlyTrees()
+    {
+        using var cache = new RackOverhead();
+        string[] species = { "sitka-spruce", "sessile-oak", "beech", "scots-pine", "downy-birch", "common-alder" };
+        var crowns = species.Select((sp, i) => new RackCrown("tree-" + i, sp, "",
+            new Vector2(4 + i * 6, 12), 0, mapOnly: i >= 3)).ToArray();
+        // Partial racks keep the floor transparent for the warning stripes. Only
+        // actual geometry can contribute opaque pixels around each missing-dimension stem.
+        var maps = new[] {
+            new RackMapSummary(0, new Rect(0, 0, 18, 36), crowns.Take(3), partial: true),
+            new RackMapSummary(1, new Rect(18, 0, 18, 36), crowns.Skip(3), partial: true)
+        };
+        var bounds = new Rect(0, 0, 36, 36);
+        cache.Update(new Rect(0, 0, 600, 600), RackTabletView.Fit(bounds), bounds, maps, maps, 0, 1);
+        var target = Field<RenderTexture>(cache, "image");
+        var frame = Field<Rect>(cache, "frame");
+        int Pixel(float metres) => Mathf.RoundToInt((metres - frame.x) / frame.width * target.width);
+        foreach (var tree in crowns)
+        {
+            var patch = Read(target, Pixel(tree.Point.x) - 48, Pixel(tree.Point.y) - 48, 96);
+            Assert.That(patch.Count(c => c.a > .99f && c.g > c.r && c.g > c.b), Is.GreaterThan(350), tree.Species);
+        }
+        Assert.That(Read(target, Pixel(18), Pixel(30))[0].a, Is.GreaterThan(.9f), "rack at 18 m");
+        Assert.That(Read(target, Pixel(23), Pixel(30))[0].a, Is.Zero, "no invented floor in a partial rack");
+    }
+
+    [Test]
+    public void CacheKeepsSmallPansAndRefreshesDetailMarksLostTargetsAndReplacementStands()
+    {
+        using var cache = new RackOverhead();
+        var area = new Rect(0, 0, 800, 800);
+        var bounds = new Rect(0, 0, 40, 40);
+        var crown = new RackCrown("A", "sitka-spruce", "", bounds.center, 2, visualForm: "Wolf");
+        var maps = new[] { new RackMapSummary(0, bounds, new[] { crown }) };
+        bool Update(float zoom, float x = 20) =>
+            cache.Update(area, new RackTabletView(zoom, new Vector2(x, 20)), bounds, maps, maps, 0, 1);
+        Update(1);
+        var image = Field<RenderTexture>(cache, "image");
+        var shadows = Field<RenderTexture>(cache, "shadows");
+        var assets = Field<StandMapAssets>(cache, "assets");
+        var part = assets.Get("sitka-spruce", "Wolf").Parts[0];
+        var texture = part.material.GetTexture("_Bump");
+        Assert.That(texture, Is.Not.Null);
+        // A sentinel pixel distinguishes an actual GPU redraw from moving the UI quad.
+        void Clear()
+        {
+            var old = RenderTexture.active;
+            RenderTexture.active = image;
+            GL.Clear(true, true, Color.magenta);
+            RenderTexture.active = old;
+        }
+        Color Centre() => Read(image, image.width / 2, image.height / 2)[0];
+        Clear();
+        Update(5);
+        Assert.That(Centre().b, Is.LessThan(.95f), "sharper zoom");
+        Clear();
+        Update(5, 21);
+        Assert.That(Centre().b, Is.GreaterThan(.99f), "within cached ground");
+        Assert.That(Update(5, 21), Is.False);
+        long start = System.GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 50; i++) Update(5, 21);
+        long allocated = System.GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.That(allocated, Is.Zero, "stationary map cache");
+        Update(5, 34);
+        Assert.That(Centre().b, Is.LessThan(.95f), "outside cached ground");
+        Update(5);
+        var before = Read(image, 960, 960, 128);
+        maps = new[] { maps[0].WithMark("A", "PendingFell") };
+        Update(5);
+        var marked = Read(image, 960, 960, 128);
+        Assert.That(marked.Average(c => c.r), Is.GreaterThan(before.Average(c => c.r)));
+        Assert.That(marked.Average(c => c.b), Is.LessThan(before.Average(c => c.b)));
+        Assert.That(Field<StandMapAssets>(cache, "assets"), Is.SameAs(assets));
+        image.Release();
+        Assert.That(Update(5) && image.IsCreated(), Is.True);
+        Assert.That(Centre().g, Is.GreaterThan(.01f));
+        shadows.Release();
+        Assert.That(Update(5) && shadows.IsCreated(), Is.True);
+        maps = new[] { new RackMapSummary(0, bounds, new RackCrown[0], partial: true) };
+        Update(5);
+        Assert.That(Read(Field<RenderTexture>(cache, "image"), 1024, 1024)[0].a, Is.Zero);
+        Assert.That(!image && !shadows && !part.mesh && !texture && !part.material, Is.True);
+        var final = Field<RenderTexture>(cache, "image");
+        cache.Dispose();
+        Assert.That(!final, Is.True);
+    }
+
+    [Test]
+    public void CutoutNeedlesIgnoreReceivedShadowsWhileWoodAndSoilDarken()
+    {
+        using var commands = new UnityEngine.Rendering.CommandBuffer();
+        var mat = new Material(Resources.Load<Shader>("StandOverhead"));
+        var plane = new Mesh {
+            vertices = new[] { Vector3.zero, Vector3.right, Vector3.right + Vector3.back, Vector3.back },
+            normals = Enumerable.Repeat(Vector3.up, 4).ToArray(),
+            colors = Enumerable.Repeat(Color.gray, 4).ToArray(), triangles = new[] { 0, 1, 2, 0, 2, 3 }
+        };
+        var target = RenderTexture.GetTemporary(32, 32, 24);
+        try
+        {
+            mat.SetVector("_Stem", new Vector4(1, 0, 0, 0));
+            mat.SetVector("_Tint", Vector4.one);
+            mat.SetVector("_Strip", new Vector4(0, 0, 1, 1));
+            mat.SetTexture("_Albedo", Texture2D.grayTexture);
+            float Sample(bool shade, float threshold, int pass)
+            {
+                mat.SetFloat("_Threshold", threshold);
+                mat.SetFloat("_Foliage", threshold > 0 ? 1 : 0);
+                mat.SetTexture("_StandShadow", shade ? Texture2D.whiteTexture : Texture2D.blackTexture);
+                commands.Clear();
+                commands.SetGlobalVector("_StandBounds", new Vector4(0, 0, 1, 1));
+                commands.SetGlobalVector("_StandFrame", new Vector4(0, 0, 1, 1));
+                commands.SetRenderTarget(target);
+                commands.ClearRenderTarget(true, true, Color.clear);
+                commands.DrawMesh(plane, Matrix4x4.identity, mat, 0, pass);
+                Graphics.ExecuteCommandBuffer(commands);
+                return Read(target, 16, 16)[0].g;
+            }
+            float needles = Sample(false, .45f, 1);
+            Assert.That(needles, Is.GreaterThan(.05f));
+            Assert.That(Sample(true, .45f, 1), Is.EqualTo(needles).Within(.01f));
+            Assert.That(Sample(true, 0, 1), Is.LessThan(Sample(false, 0, 1) - .05f));
+            plane.vertices = new[] { Vector3.zero, Vector3.right, Vector3.one, Vector3.up };
+            Assert.That(Sample(true, 0, 2), Is.LessThan(Sample(false, 0, 2) - .05f));
+        }
+        finally
+        {
+            RenderTexture.ReleaseTemporary(target);
+            Object.DestroyImmediate(mat);
+            Object.DestroyImmediate(plane);
+        }
     }
 
     // Every character the two screens print, in both fonts.

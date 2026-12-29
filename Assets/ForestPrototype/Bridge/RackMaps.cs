@@ -15,19 +15,19 @@ internal interface IRackMapSummaryProvider
 
 internal readonly struct RackCrown
 {
-    public readonly string Id, Species, Mark;
+    public readonly string Id, Species, Mark, VisualForm;
     public readonly bool MapOnly;
     public readonly Vector2 Point;
     // Crown radius and height in metres, and stem diameter at breast height in cm (0 when a summary omits it).
-    public readonly float Radius, Dbh, Height;
+    public readonly float Radius, Dbh, Height, CrownBase;
     // The engine's own words for the stem, or null when a summary omits them: defect note, timber class, crown class.
     public readonly string Defect, Quality, Vigour;
     public RackCrown(string id, string species, string mark, Vector2 point, float radius, float dbh = 0, float height = 0,
-        string defect = null, string quality = null, string vigour = null, bool mapOnly = false) =>
-        (Id, Species, Mark, Point, Radius, Dbh, Height, Defect, Quality, Vigour, MapOnly) =
-        (id, species, mark, point, radius, dbh, height, defect, quality, vigour, mapOnly);
+        string defect = null, string quality = null, string vigour = null, bool mapOnly = false, string visualForm = null, float crownBase = 0) =>
+        (Id, Species, Mark, Point, Radius, Dbh, Height, Defect, Quality, Vigour, MapOnly, VisualForm, CrownBase) =
+        (id, species, mark, point, radius, dbh, height, defect, quality, vigour, mapOnly, visualForm, crownBase);
 
-    public RackCrown WithMark(string mark) => new(Id, Species, mark, Point, Radius, Dbh, Height, Defect, Quality, Vigour, MapOnly);
+    public RackCrown WithMark(string mark) => new(Id, Species, mark, Point, Radius, Dbh, Height, Defect, Quality, Vigour, MapOnly, VisualForm, CrownBase);
 }
 
 internal sealed class RackMapSummary
@@ -37,6 +37,8 @@ internal sealed class RackMapSummary
     // A rack outline can be known even when the walk ends partway through its trees.
     public readonly bool Partial, WalkLimited;
     readonly Vector2[] polygon;
+    // Shared by successive mark edits, replaced with the snapshot.
+    internal IReadOnlyList<Vector2> Outline { get; private set; }
     public readonly IReadOnlyList<RackCrown> Crowns;
     public readonly RackCounts Counts;
     public readonly IReadOnlyList<RackCrown> Draft;
@@ -50,6 +52,8 @@ internal sealed class RackMapSummary
         Rack = rack;
         Bounds = bounds;
         this.polygon = polygon;
+        Outline = polygon ?? new[] { bounds.min, new Vector2(bounds.xMax, bounds.yMin),
+            bounds.max, new Vector2(bounds.xMin, bounds.yMax) };
         Crowns = Array.AsReadOnly(trees.ToArray());
         Partial = partial;
         WalkLimited = partial || Crowns.Any(t => t.MapOnly);
@@ -58,7 +62,7 @@ internal sealed class RackMapSummary
             Crowns.Count(t => t.Mark == "HabitatTree"), Crowns.Count(t => t.Mark == "PendingFell"));
     }
     public RackMapSummary WithMark(string id, string mark) => new(Rack, Bounds,
-        Crowns.Select(t => t.Id == id ? t.WithMark(mark) : t), polygon, Partial);
+        Crowns.Select(t => t.Id == id ? t.WithMark(mark) : t), polygon, Partial) { Outline = Outline };
 
     // Keep the walker's previous rack within a small distance of a shared edge.
     // Ground cells and plant sites use the actual edge, without the walking margin.
@@ -115,10 +119,14 @@ internal sealed class RackMaps : IRackMapSummaryProvider
     static RackCrown Crown(JToken tree, bool mapOnly) => new(RackStand.Text(tree, "treeId"), RackStand.Text(tree, "speciesId"),
         RackSession.Mark(tree), new Vector2(RackStand.Number(tree, "xM"), RackStand.Number(tree, "zM")),
         // Optional neighbouring summaries may omit dimensions and form.
-        tree["crownRadiusM"] == null ? 0 : RackStand.Number(tree, "crownRadiusM"),
-        tree["dbhCm"] == null ? 0 : RackStand.Number(tree, "dbhCm"),
-        tree["heightM"] == null ? 0 : RackStand.Number(tree, "heightM"),
-        Words(tree, "defectNote"), Words(tree, "timberQualityClass"), Words(tree, "crownVigor"), mapOnly);
+        Dimension(tree, "crownRadiusM"),
+        Dimension(tree, "dbhCm"),
+        Dimension(tree, "heightM"),
+        Words(tree, "defectNote"), Words(tree, "timberQualityClass"), Words(tree, "crownVigor"), mapOnly,
+        (string)tree["sitkaVisualForm"], Dimension(tree, "crownBaseM"));
+
+    static float Dimension(JToken tree, string key) =>
+        tree[key] == null || tree[key].Type == JTokenType.Null ? 0 : RackStand.Number(tree, key);
 
     static string Words(JToken tree, string key) => tree["form"] is JObject form && form[key]?.Type == JTokenType.String ? (string)form[key] : null;
 

@@ -41,7 +41,8 @@ internal sealed class RackWalkHud : IRackHudView
     readonly Button size;
     readonly Image fullMap;
     RackTablet tablet;
-    readonly RackMinimap minimap = new();
+    readonly RackOverhead overhead = new();
+    readonly RackMinimap minimap;
     readonly VisualElement tabletHelp, tabletHints;
     readonly Label tabletControls;
     internal const string LowerTablet = "Esc   Lower";
@@ -115,6 +116,7 @@ internal sealed class RackWalkHud : IRackHudView
         layer = Box(root, "rack-hud");
         // Under everything else, so a number never covers a panel.
         badgeLayer = Box(layer, "rank-layer");
+        minimap = new RackMinimap(overhead);
         layer.Add(minimap);
         badgeLayer.pickingMode = PickingMode.Ignore;
         compass = Box(layer, "field-row", "walk-compass");
@@ -257,7 +259,8 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(tabletBar, false);
         root.RegisterCallback<DetachFromPanelEvent>(_ =>
         {
-            tablet?.Dispose();
+            if (tablet == null) overhead.Dispose();
+            else tablet.Dispose();
             canister?.Dispose();
         });
         // Never flash marking controls before the first state arrives.
@@ -298,6 +301,7 @@ internal sealed class RackWalkHud : IRackHudView
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_WALK_FRAME {0} {1} {2} {3} {4} {5} {6}",
                 Time.frameCount, Time.unscaledDeltaTime, s.Position.x, s.Position.y, s.Heading.x, s.Heading.y, Camera.main.transform.position.y);
 
+        overhead.SetStand(s.Summaries);
         Visible(fullMap, s.Raised && s.Expanded);
         Visible(tabletBar, s.Raised);
         tabletBar.EnableInClassList("tablet-full", s.Expanded);
@@ -305,7 +309,7 @@ internal sealed class RackWalkHud : IRackHudView
         {
             if (tablet == null)
             {
-                tablet = new RackTablet();
+                tablet = new RackTablet(overhead);
                 tablet.Book.ReadPlan += () => Command?.Invoke(RackCommand.ReadPlan);
                 tablet.Picked += point => Command?.Invoke(state.Guide.HasSection && state.Guide.Section.Contains(point)
                     ? RackCommand.TabletPickInSection : RackCommand.TabletPickElsewhere);

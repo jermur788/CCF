@@ -26,7 +26,6 @@ internal readonly struct FieldTag
 //   map/view25d/geometry.js  MG_COLOURS and the marker radii
 //   map/view25d/contract.js  COMPETITOR_COLOURS
 //   map/map-key.js           STEM_PATHS, fieldTagData and fieldTag: the competitor badge and its rules
-//   art/crowns/*.png         the top-down crown pictures (Resources/TabletCrowns)
 // These differ on purpose from the floor rings and the paint cans in the 3D walk: there a mark
 // matches the paint on the bark, here it matches the map. The tablet's key names each one.
 internal static class RackMapInk
@@ -72,36 +71,8 @@ internal static class RackMapInk
     internal static FieldTag TagOf(int rank, string quality, string defect, float height, float cropHeight) =>
         new(rank, StemOf(quality, defect), HeightOf(height, cropHeight));
 
-    // ---- Crown pictures ------------------------------------------------------------------------------------
-    static readonly HashSet<string> Pictured = new() { "sitka-spruce", "sessile-oak", "beech", "scots-pine", "downy-birch", "common-alder" };
-    static readonly Dictionary<string, Texture2D> pictures = new();
-
-    // Three pictures per species, chosen by the tree, so a stand does not look stamped. Null for a species
-    // without pictures. Tree Info also uses this to avoid mislabelling a species.
-    internal static string CrownPath(string species, int seed) =>
-        species != null && Pictured.Contains(species) ? $"TabletCrowns/{species}-{seed % 3 + 1}" : null;
-
-    internal static Texture2D CrownPicture(string species, int seed)
-    {
-        var picture = Load(CrownPath(species, seed));
-        if (picture) return picture;
-        // A missing variant or an incomplete summary still gets textured foliage.
-        // Leave the actual species untouched for Tree Info.
-        for (int i = 0; i < 3; i++)
-        {
-            picture = Load(CrownPath("sitka-spruce", seed % 3 + i));
-            if (picture) return picture;
-        }
-        return Load("TabletCrowns/scots-pine-1");
-    }
-
-    static Texture2D Load(string path)
-    {
-        if (path == null) return null;
-        if (!pictures.TryGetValue(path, out var picture))
-            pictures[path] = picture = Resources.Load<Texture2D>(path);
-        return picture;
-    }
+    static readonly HashSet<string> Portraits = new() { "sitka-spruce", "sessile-oak", "beech", "scots-pine", "downy-birch", "common-alder" };
+    internal static bool HasPortrait(string species) => Portraits.Contains(species);
 
     // ---- Rings and badges on the map ------------------------------------------------------------------------
     // Ring radii as multiples of the marker's base radius: the crown, a little proud of its edge.

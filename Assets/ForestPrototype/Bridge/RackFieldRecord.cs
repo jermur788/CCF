@@ -122,7 +122,7 @@ internal sealed partial class RackNotebook
     {
         var head = Box(record, "book-line", "record-head");
         bool crop = facts.Mark == "CropTree", habitat = facts.Mark == "HabitatTree";
-        if (RackMapInk.CrownPath(facts.SpeciesId, 0) != null)
+        if (RackMapInk.HasPortrait(facts.SpeciesId))
         {
             var picture = Resources.Load<Texture2D>($"TreePortraits/{facts.SpeciesId}-{Portrait(habitat, crop, stem, pruned)}");
             if (picture) Box(head, "tree-portrait").style.backgroundImage = picture;
