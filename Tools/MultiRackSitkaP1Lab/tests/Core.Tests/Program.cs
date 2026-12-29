@@ -516,7 +516,9 @@ HabitatCandidateBarTests.Register();
 PerfP1Tests.Register();
 PerfCoreEngineTests.Register();
 PerfCoreDamagedTreeTests.Register();
-int result = args is ["--habitat-bar-report", ..] ? HabitatCandidateBarReport.Run(args.Length > 1 ? args[1] : null) :
+T.Add("Scenario 1 R1-124 pocket", StarterPocketTests.Check);
+int result = args is ["--s1-pocket"] ? T.RunAll(name => name == "Scenario 1 R1-124 pocket") :
+    args is ["--habitat-bar-report", ..] ? HabitatCandidateBarReport.Run(args.Length > 1 ? args[1] : null) :
     args is ["--perf-p1"] ? T.RunAll(name => name.StartsWith("perf-p1", StringComparison.Ordinal)) :
     args is ["--perf-core"] ? T.RunAll(name => name.StartsWith("perf-core", StringComparison.Ordinal)) :
     args is ["--habitat-bar"] ? T.RunAll(name => name.StartsWith("Habitat bar", StringComparison.Ordinal)) :
