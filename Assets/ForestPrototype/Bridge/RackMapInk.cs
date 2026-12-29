@@ -185,9 +185,16 @@ internal static class RackMapInk
         {
             var half = Vector2.right * r * .37f;
             var upright = Vector2.up * r * .55f;
-            RackInk.Stroke(p, TagText, 2.4f, c - half - upright, c - half + upright);
-            RackInk.Stroke(p, TagText, 2.4f, c + half - upright, c + half + upright);
-            RackInk.Stroke(p, TagText, 2.4f, c - half, c + half);
+            p.BeginPath();
+            p.MoveTo(c - half - upright);
+            p.LineTo(c - half + upright);
+            p.MoveTo(c + half - upright);
+            p.LineTo(c + half + upright);
+            p.MoveTo(c - half);
+            p.LineTo(c + half);
+            p.lineWidth = 2.4f;
+            p.strokeColor = TagText;
+            p.Stroke();
         }
     }
 
@@ -317,8 +324,8 @@ internal static class RackMapInk
         var c = box.center;
         switch (kind)
         {
-            case "Crop": Crop(p, c, 12 * k); break;
-            case "Habitat": HabitatBadge(p, c, 15 * k); break;
+            case "Crop":
+            case "Habitat": RoleBadge(p, c, 14 * k, kind == "Crop"); break;
             case "Fell":
                 Dashed(p, c, 13 * k, PendingAmber, 3.2f * k, 8 * k, 5 * k);
                 Slashes(p, c, 10 * k);

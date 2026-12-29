@@ -39,17 +39,17 @@ internal sealed partial class RackNotebook
         infoFor = key;
         info.Clear();
         var record = Box(info, "record", "book-grow");
-        if (found is not { } entry || entry.Tree.Mark == "Felled")
+        // A missing rack reading can leave a real trunk off the map. Only the matching
+        // inspection is passed here. An explicit removal still overrides that inspection.
+        var facts = inspection;
+        if (found is { } entry)
         {
-            // Standing dead stems can be inspected on foot but have no map crown.
-            if (inspection is { Living: false })
-            {
-                Text(record, inspection.Name, "book-kicker");
-                Text(record, inspection.Species, "book-title");
-                Text(record, "Standing dead", "book-gold");
-                Measures(record, inspection, StemIcon.Unrecorded, false);
-                return;
-            }
+            var tree = entry.Tree;
+            facts = new RackInspection(RackStand.Name(entry.Rack + 1, id), tree.Species, tree.Mark, true,
+                tree.Dbh, tree.Height, tree.Defect, tree.Quality, tree.Vigour, tree.Radius);
+        }
+        if (id == null || facts == null || facts.Mark is "Felled" or "Removed" or "Retired")
+        {
             Text(record, "Field record", "book-title");
             Text(record, id == null ? "Choose a tree" : "Tree no longer available", "book-gold");
             Text(record, "On the Stand Map, pick a tree and open Tree Info.", "tree-copy", "plan-card");
@@ -57,13 +57,18 @@ internal sealed partial class RackNotebook
             Text(record, "Choose a Crop Tree to compare its ranked competitors.", "tree-copy", "plan-card");
             return;
         }
-        var tree = entry.Tree;
-        var facts = new RackInspection(RackStand.Name(entry.Rack + 1, id), tree.Species, tree.Mark, true,
-            tree.Dbh, tree.Height, tree.Defect, tree.Quality, tree.Vigour, tree.Radius);
-        bool crop = tree.Mark == "CropTree";
-        var stem = RackMapInk.StemOf(tree.Quality, tree.Defect);
+        if (!facts.Living)
+        {
+            Text(record, facts.Name, "book-kicker");
+            Text(record, facts.Species, "book-title");
+            Text(record, "Standing dead", "book-gold");
+            Measures(record, facts, StemIcon.Unrecorded, false);
+            return;
+        }
+        bool crop = facts.Mark == "CropTree";
+        var stem = RackMapInk.StemOf(facts.Quality, facts.Defect);
         record.EnableInClassList("crop-record", crop);
-        Identity(record, tree, facts, stem, candidates);
+        Identity(record, id, facts, stem, candidates);
         Measures(record, facts, stem, crop);
         if (!crop) return;
 
@@ -87,10 +92,12 @@ internal sealed partial class RackNotebook
             var tag = new RackFieldTag();
             Box(row, "tree-icon").Add(tag);
             var other = rival?.Tree;
-            tag.Set(RackMapInk.TagOf(rank.Rank, other?.Quality, other?.Defect, other?.Height ?? 0, tree.Height), 37);
+            tag.Set(RackMapInk.TagOf(rank.Rank, other?.Quality, other?.Defect, other?.Height ?? 0, facts.HeightMetres), 37);
             if (!stems.Contains(tag.Value.Stem)) stems.Add(tag.Value.Stem);
             Text(row, rival.HasValue ? Short(rival.Value.Rack, rival.Value.Tree) : "Unavailable", "book-grow");
-            Text(row, other.HasValue ? FormattableString.Invariant($"{Vector2.Distance(tree.Point, other.Value.Point):0.0} m") : "—", "tree-distance");
+            Text(row, found.HasValue && other.HasValue
+                ? FormattableString.Invariant($"{Vector2.Distance(found.Value.Tree.Point, other.Value.Point):0.0} m")
+                : "—", "tree-distance");
             Text(row, other?.Dbh > 0 ? FormattableString.Invariant($"{other.Value.Dbh:0.0} cm") : "—", "tree-dbh");
         }
         list.EnableInClassList("many-forms", stems.Count >= 4);
@@ -111,13 +118,13 @@ internal sealed partial class RackNotebook
         }
     }
 
-    static void Identity(VisualElement record, RackCrown tree, RackInspection facts, StemIcon stem, RackCandidates candidates)
+    static void Identity(VisualElement record, string id, RackInspection facts, StemIcon stem, RackCandidates candidates)
     {
         var head = Box(record, "book-line", "record-head");
-        bool crop = tree.Mark == "CropTree", habitat = tree.Mark == "HabitatTree";
-        if (RackMapInk.CrownPath(tree.Species, 0) != null)
+        bool crop = facts.Mark == "CropTree", habitat = facts.Mark == "HabitatTree";
+        if (RackMapInk.CrownPath(facts.SpeciesId, 0) != null)
         {
-            var picture = Resources.Load<Texture2D>($"TreePortraits/{tree.Species}-{Portrait(habitat, crop, stem)}");
+            var picture = Resources.Load<Texture2D>($"TreePortraits/{facts.SpeciesId}-{Portrait(habitat, crop, stem)}");
             if (picture) Box(head, "tree-portrait").style.backgroundImage = picture;
         }
         var name = Box(head, "book-grow");
@@ -125,7 +132,7 @@ internal sealed partial class RackNotebook
         var species = Text(name, facts.Species, "book-title");
         if (facts.Species.Length > 13) species.AddToClassList("long-species");
         var status = Box(name, "book-line", "record-status");
-        if (!crop && !habitat) Text(status, RackInspection.Status(tree.Mark), "book-muted");
+        if (!crop && !habitat) Text(status, RackInspection.Status(facts.Mark), "book-muted");
         void Shield(bool isCrop, bool marked)
         {
             var role = Box(status, "book-line", "record-role", isCrop ? "crop-role" : "habitat-role");
@@ -140,8 +147,8 @@ internal sealed partial class RackNotebook
             Text(badge, isCrop ? "C" : "H", "book-bold");
             Text(role, (isCrop ? "Crop" : "Habitat") + (marked ? " Tree" : " Candidate"), "book-bold");
         }
-        if (crop || candidates?.Crop(tree.Id) == true) Shield(true, crop);
-        if (habitat || candidates?.Habitat(tree.Id) == true) Shield(false, habitat);
+        if (crop || candidates?.Crop(id) == true) Shield(true, crop);
+        if (habitat || candidates?.Habitat(id) == true) Shield(false, habitat);
     }
 
     static void StemSymbol(VisualElement parent, StemIcon stem)

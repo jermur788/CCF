@@ -230,11 +230,17 @@ internal readonly struct RankBadge
 internal sealed class RackInspection
 {
     public readonly string Name, Species, Mark, Defect, Stem, Crown, Dbh, Height, Radius;
+    // Keep the source values for the portrait and stem symbol when a rack summary is missing.
+    public readonly string SpeciesId, Quality;
+    public readonly float HeightMetres;
     public readonly bool Living, Assessed, Paintable;
     public RackInspection(string name, string species, string mark, bool living, float dbh, float height,
         string defect, string quality, string vigour, float radius = float.NaN, bool neighbour = false)
     {
         Name = name;
+        SpeciesId = species;
+        Quality = quality;
+        HeightMetres = height;
         Species = RackStand.Species(species);
         Mark = mark;
         Living = living;

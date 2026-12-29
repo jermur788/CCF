@@ -160,12 +160,100 @@ public sealed class RackTabletFitTests
         Assert.That(panel.Query(className: "tree-row").ToList(), Has.Count.EqualTo(1));
         book.TreeInfo("A-1", maps, null);
         Assert.That(Words(), Does.Contain("Rankings unavailable."));
-        book.TreeInfo("A-1", new[] { Map(0) }, null, new RackInspection("Old", "beech", "", true, 10, 5, null, null, null));
-        Assert.That(Words(), Does.Contain("no longer available").And.Not.Contain("Old"));
+        var empty = new[] { Map(0) };
+        var inspected = new RackInspection("Rack 1 · Tree 1", "beech", "", true, 10, 5, null, null, null);
+        book.TreeInfo("A-1", empty, null, inspected);
+        Assert.That(Words(), Does.Contain("European beech").And.Contain("10.0 cm").And.Contain("Unrecorded").And.Contain("—"));
+        Assert.That(panel.Q<RackFieldTag>(), Is.Null);
+        Assert.That(panel.Q(className: "tree-portrait").style.backgroundImage.value.texture.name, Is.EqualTo("beech-woodland"));
+
+        book.TreeInfo("A-1", empty, null);
+        Assert.That(Words(), Does.Contain("no longer available").And.Not.Contain("European beech"));
         Assert.That(panel.Q(className: "tree-portrait"), Is.Null);
         Assert.That(panel.Q<RackFieldTag>(), Is.Null);
         book.TreeInfo(null, null, null);
         Assert.That(Words(), Does.Contain("Choose a tree"));
+    }
+
+    [TestCase(500, 800)]
+    [TestCase(1080, 559)]
+    public void MissingNeighbourMapStillShowsTheInspectedTrunk(int width, int height)
+    {
+        var book = Open(width, height);
+        book.Tab(TabletPage.Tree);
+        var panel = page.Q(className: "tablet-info");
+        var trunk = new RackInspection("Rack 2 · Tree 76", "sitka-spruce", "", true, 23.2f, 16.4f,
+            "Forked stem", "ClassC", "CoDominant", 1.9f, neighbour: true);
+        book.TreeInfo("B-76", new[] { Map(0) }, null, trunk);
+        var words = panel.Query<Label>().ToList().Select(l => l.text).ToArray();
+        CollectionAssert.IsSubsetOf(new[] { "RACK 2 · TREE 76", "Sitka spruce", "No mark", "23.2 cm",
+            "16.4 m", "1.9 m", "Co-dominant", "Class C", "Forked stem" }, words);
+        Assert.That(panel.Q(className: "tree-portrait").style.backgroundImage.value.texture.name, Is.EqualTo("sitka-spruce-forked"));
+    }
+
+    [Test]
+    public void InspectionWithoutAMapPositionCanCompareHeightsButNotDistance()
+    {
+        var book = Open(500, 800);
+        book.Tab(TabletPage.Tree);
+        var panel = page.Q(className: "tablet-info");
+        var trunk = new RackInspection("Rack 2 · Tree 76", "beech", "CropTree", true, 23, 16, null, null, null);
+        var rival = new RackCrown("A-1", "beech", "", Vector2.one, 3, 25, 20);
+        var ranks = new Dictionary<string, IReadOnlyList<RackRank>> { ["B-76"] = new[] { new RackRank("A-1", 1) } };
+        book.TreeInfo("B-76", new[] { Map(0, rival) }, ranks, trunk);
+        Assert.That(panel.Q<RackFieldTag>().Value.Height, Is.EqualTo(HeightIcon.Taller));
+        Assert.That(panel.Q(className: "tree-row").Q<Label>(className: "tree-distance").text, Is.EqualTo("—"));
+
+        var dead = new RackInspection("Rack 2 · Tree 77", "beech", "", false, 14, 8, null, null, null);
+        book.TreeInfo("B-77", null, null, dead);
+        Assert.That(panel.Query<Label>().ToList().Select(l => l.text), Does.Contain("Standing dead"));
+        Assert.That(panel.Q(className: "tree-portrait"), Is.Null);
+        Assert.That(panel.Q<RackFieldTag>(), Is.Null);
+    }
+
+    [TestCase("Felled")]
+    [TestCase("Removed")]
+    [TestCase("Retired")]
+    public void GoneTreeOverridesAnOldInspectionAndRanks(string mark)
+    {
+        var book = Open(500, 800);
+        book.Tab(TabletPage.Tree);
+        var panel = page.Q(className: "tablet-info");
+        var ranks = new Dictionary<string, IReadOnlyList<RackRank>> { ["A-1"] = new[] { new RackRank("A-2", 1) } };
+        var old = new RackInspection("Rack 1 · Tree 1", "beech", "CropTree", true, 10, 5, null, null, null);
+        book.TreeInfo("A-1", new[] { Map(0, Tree("A-1", "CropTree")) }, ranks, old);
+        Assert.That(panel.Q<RackFieldTag>(), Is.Not.Null);
+        book.TreeInfo("A-1", new[] { Map(0, Tree("A-1", mark)) }, ranks, old);
+        string words = string.Join(" ", panel.Query<Label>().ToList().Select(l => l.text));
+        Assert.That(words, Does.Contain("no longer available").And.Not.Contain("European beech").And.Not.Contain("10.0 cm"));
+        Assert.That(panel.Q(className: "tree-portrait"), Is.Null);
+        Assert.That(panel.Q<RackFieldTag>(), Is.Null);
+    }
+
+    // Compare the actual vector paths and colours with the upright map's lettered discs.
+    [TestCase("Crop", false)]
+    [TestCase("Habitat", false)]
+    [TestCase("Crop", true)]
+    [TestCase("Habitat", true)]
+    public void FullScreenMapAndKeyUseTheSameLetteredDisc(string kind, bool key)
+    {
+        string Drawing(Action<Painter2D> draw)
+        {
+            using var painter = new Painter2D();
+            var image = ScriptableObject.CreateInstance<VectorImage>();
+            try
+            {
+                draw(painter);
+                Assert.That(painter.SaveToVectorImage(image), Is.True);
+                return UnityEditor.EditorJsonUtility.ToJson(image);
+            }
+            finally { Object.DestroyImmediate(image); }
+        }
+        var centre = new Vector2(17, 17);
+        string expected = Drawing(p => RackMapInk.RoleBadge(p, centre, key ? 14 : 11, kind == "Crop"));
+        string actual = key ? Drawing(p => RackMapInk.Key(p, new Rect(0, 0, 34, 34), kind))
+            : Drawing(p => RackTablet.DrawBadge(p, centre, new Rect(0, 0, 34, 34), RackTablet.BadgeRadius(2), kind + "Tree"));
+        Assert.That(actual, Is.EqualTo(expected), key ? "Key and Work Plan" : "Stand Map");
     }
 
     [TestCase(500, 800)]

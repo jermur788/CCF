@@ -466,7 +466,8 @@ internal sealed class RackTablet
         .Select(i => new Vector2(Mathf.Cos(i * Mathf.PI / 12), Mathf.Sin(i * Mathf.PI / 12))).ToArray();
 
     internal static float ArrowRadius(float scale) => Mathf.Clamp(scale * 1.1f, 9, 15);
-    // The C, H and Fell badges at a trunk: 15 of the 2D map's units across at full size.
+    // Reserve room for a legible C or H even at the full-screen overview scale.
+    const float MinRoleRadius = 11;
     internal static float BadgeRadius(float scale) => Mathf.Clamp(scale * .55f, 6, 11.7f);
     // A badge on the map is 26 drawing units high in the 2D game; here it shrinks a little when zoomed out.
     internal static float TagHeight(float scale) => Mathf.Clamp(14 + scale * .45f, 18, 22);
@@ -600,7 +601,7 @@ internal sealed class RackTablet
             discs.Add((view.Project(state.Position, area, bounds), ArrowRadius(scale)));
             if (state.Waypoint.Id != null)
                 discs.Add((view.Project(state.Waypoint.Point, area, bounds) + Vector2.down * 19, 12));
-            float badge = state.Expanded ? BadgeRadius(scale) : Mathf.Max(11, BadgeRadius(scale));
+            float badge = Mathf.Max(MinRoleRadius, BadgeRadius(scale));
             foreach (var tree in drawOrder)
             {
                 if (string.IsNullOrEmpty(tree.Mark)) continue;
@@ -644,7 +645,6 @@ internal sealed class RackTablet
     // Marker sizes in panel units for a map scale (panel units per metre). They never shrink below
     // a size that reads at 1280x720, and never swamp a crown when zoomed in.
     internal static float RingRadius(float scale) => Mathf.Clamp(scale * .95f, 11, 26);
-    internal static bool Chipped(string mark) => !string.IsNullOrEmpty(mark) && mark != "CropTree";
 
     internal static int Seed(string id)
     {
@@ -921,27 +921,28 @@ internal sealed class RackTablet
             RackInk.Stroke(p, RackMapInk.Tag, 4, end, trunk);
             RackInk.Stroke(p, RackMapInk.TagText, 1.6f, end, trunk);
         }
-        // Keep the original open gold ring on the expanded map.
         float radius = BadgeRadius(scale);
         foreach (var tree in marked)
         {
             var c = Project(tree.Point);
             if (!area.Contains(c)) continue;
-            c = OnPage(c, area, radius);
-            if (!state.Expanded && tree.Mark is "CropTree" or "HabitatTree")
-            {
-                RackMapInk.RoleBadge(p, c, Mathf.Max(11, radius), tree.Mark == "CropTree");
-                continue;
-            }
-            if (!Chipped(tree.Mark)) continue;
-            if (tree.Mark == "HabitatTree") RackMapInk.HabitatBadge(p, c, radius);
-            else RackMapInk.FellBadge(p, c, radius);
+            DrawBadge(p, c, area, radius, tree.Mark);
         }
         if (state.Waypoint.Id != null && Find(state.Waypoint.Id) is { } pin)
             RackMapInk.Waypoint(p, Project(pin.Tree.Point));
         else if (state.Cue.Shown && bounds.Contains(state.Cue.Point))
             RackMapInk.Solid(p, Project(state.Cue.Point), 14, gold, 3);
         PlayerArrow(p, at, d, arrow);
+    }
+
+    internal static void DrawBadge(Painter2D p, Vector2 c, Rect area, float radius, string mark)
+    {
+        if (mark is "CropTree" or "HabitatTree")
+        {
+            radius = Mathf.Max(MinRoleRadius, radius);
+            RackMapInk.RoleBadge(p, OnPage(c, area, radius), radius, mark == "CropTree");
+        }
+        else RackMapInk.FellBadge(p, OnPage(c, area, radius), radius);
     }
 
     internal static void PlayerArrow(Painter2D p, Vector2 at, Vector2 d, float arrow)

@@ -189,8 +189,5 @@ public sealed class RackGuidePanelTests
         }
         // A marked tree's ring steps back a little behind the trees still being asked about.
         Assert.That(RackStand.RingTint(RingKind.Crop, 0, true).a, Is.LessThan(RackStand.RingTint(RingKind.Crop, 0, false).a));
-        // On the tablet the halo ring is the Crop Tree's whole marker: no dark chip inside it.
-        Assert.That(RackTablet.Chipped("CropTree"), Is.False);
-        Assert.That(RackTablet.Chipped("HabitatTree") && RackTablet.Chipped("PendingFell"), Is.True);
     }
 }
