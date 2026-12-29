@@ -1134,13 +1134,13 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
-    public void RootRingTestsDepthAndClearsTheSprayTargetWithoutClearingTheCompass()
+    public void RootRingKeepsDepthTestingAndStaysVisibleRightUpToTheTrunk()
     {
         Run(Woodland("s1-pocket", (Rival, "PendingFell")), walk =>
         {
             walk.Display.Waypoint.Set(0, new RackCrown(Rival, "sitka-spruce", "PendingFell", Places[Rival], 1.5f));
             walk.Stand.TogglePreview(walk.Display);
-            foreach (float metres in new[] { 13f, 6f, 5.5f, 4.5f, 4f, .7f, 4.5f, 5.5f })
+            foreach (float metres in new[] { 13f, 6f, 5.5f, 4.5f, 4f, 1.5f, .7f, 4.5f, 5.5f })
             {
                 Camera.main.transform.position = new Vector3(5, 1.6f, 29 - metres);
                 Assert.That(walk.Frame().Cue.Id, Is.EqualTo(Rival));
@@ -1148,10 +1148,10 @@ public sealed class RackFirstWalkTests
                 var material = renderer.sharedMaterial;
                 Assert.That(material.shader, Is.EqualTo(Resources.Load<Shader>("RackWaypoint")));
                 Assert.That(material.GetInt("_ZTest"), Is.EqualTo((int)UnityEngine.Rendering.CompareFunction.LessEqual));
-                Assert.That(renderer.enabled, Is.EqualTo(metres > 4));
+                Assert.That(renderer.enabled, Is.True);
                 if (renderer.enabled)
                 {
-                    Assert.That(material.GetFloat("_Opacity"), Is.EqualTo(metres < 5 ? .5f : 1f).Within(.001));
+                    Assert.That(material.GetFloat("_Opacity"), Is.EqualTo(1f).Within(.001));
                     Assert.That(material.GetFloat("_Width"), Is.EqualTo(metres == 13 ? 3.2f : 2f).Within(.001));
                     Assert.That(renderer.bounds.center.x, Is.EqualTo(5).Within(.01));
                     Assert.That(renderer.bounds.center.z, Is.EqualTo(29).Within(.01));
@@ -1159,6 +1159,21 @@ public sealed class RackFirstWalkTests
                 walk.Display.Toggle();
             }
             return Task.CompletedTask;
+        });
+    }
+
+    [Test]
+    public void OnlyTheConfirmedTargetMarkRetiresThePin()
+    {
+        Run(Woodland(), async walk =>
+        {
+            var pin = walk.Display.Waypoint;
+            pin.Set(0, new RackCrown(Kept, "sitka-spruce", "", Places[Kept], 1.5f));
+            Assert.That((await walk.Mark(Starter, "CropTree")).Cue.Id, Is.EqualTo(Kept));
+            var renderer = GameObject.Find("Waypoint").GetComponent<MeshRenderer>();
+            await walk.Mark(Kept, "HabitatTree");
+            Assert.That(pin.Id, Is.Null);
+            Assert.That(renderer.enabled, Is.False);
         });
     }
 
@@ -1173,9 +1188,6 @@ public sealed class RackFirstWalkTests
             Assert.That(mesh.vertexCount, Is.GreaterThan(120));
             foreach (var p in mesh.vertices)
                 Assert.That(p.y, Is.EqualTo(Slope(p.x, p.z) + RackRings.Lift).Within(.001));
-            Assert.That(RackRings.WaypointAlpha(0, false), Is.EqualTo(1));
-            Assert.That(RackRings.WaypointAlpha(3, false), Is.EqualTo(1));
-            Assert.That(RackRings.WaypointAlpha(4.1f, true), Is.InRange(.001f, .05f));
             Assert.That(RackRings.WaypointWidth(9), Is.InRange(2.1f, 3.1f));
             RackRings.RootRing(mesh, Vector2.zero, .1f, Slope, null);
             Assert.That(mesh.vertices.Count(p => p.y > 1), Is.EqualTo(4));

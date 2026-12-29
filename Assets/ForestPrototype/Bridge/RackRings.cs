@@ -65,10 +65,6 @@ internal sealed class RingMesh
 
 internal static class RackRings
 {
-    // A ground lesson has no bark to aim at. Its ring stays visible underfoot.
-    internal static float WaypointAlpha(float metres, bool tree) =>
-        tree ? Mathf.SmoothStep(0, 1, Mathf.InverseLerp(4, 5, metres)) : 1;
-
     internal static float WaypointWidth(float metres) =>
         Mathf.SmoothStep(2, 3.2f, Mathf.InverseLerp(6, 13, metres));
 
@@ -80,7 +76,9 @@ internal static class RackRings
         var line = new RingMesh();
         var centre = new Vector3(point.x, 0, point.y);
         float radius = Mathf.Max(.65f, (barkRadius ?? 0) + .38f);
-        Strip(line, centre, radius, .022f, 0, 1, 0, Color.white, height, up);
+        // Lift the tree strip over the moss skirt. Ground lessons stay on the surface.
+        float Floor(float x, float z) => height(x, z) + (barkRadius.HasValue ? .045f : 0);
+        Strip(line, centre, radius, .022f, 0, 1, 0, Color.white, Floor, up);
         if (barkRadius.HasValue)
         {
             centre.y = height(point.x, point.y) + 1.24f;

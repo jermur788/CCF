@@ -1088,6 +1088,8 @@ internal sealed class RackStand
 
     RackCue Destination(RackDisplay display, Vector2 here, Vector2 heading)
     {
+        var pin = display.Waypoint;
+        if (pin.Id != null && byId.TryGetValue(pin.Id, out var pinned)) pin.CheckMark(pinned.mark);
         if (display.Hud == FootHud.Hidden) return default;
         RackCue lesson = default;
         if (!opening)
@@ -1102,7 +1104,6 @@ internal sealed class RackStand
                 lesson = new RackCue(RackCoach.Short(t.name), id, new Vector2(t.foot.x, t.foot.z), here, heading);
             }
         }
-        var pin = display.Waypoint;
         var chosen = pin.Id == null ? default : new RackCue(pin.Label, pin.Id, pin.Point, here, heading);
         return RackCue.Choose(lesson, chosen, display.Hud);
     }
@@ -1114,8 +1115,7 @@ internal sealed class RackStand
 
     void ShowDestination(RackCue cue)
     {
-        float alpha = RackRings.WaypointAlpha(cue.DistanceM, cue.Id != null);
-        if (!cue.Shown || alpha <= 0)
+        if (!cue.Shown)
         {
             if (waypointRenderer) waypointRenderer.enabled = false;
             return;
@@ -1139,7 +1139,6 @@ internal sealed class RackStand
             RackRings.RootRing(waypointMesh, cue.Point, bark, surface.SurfaceHeight, surface.Up);
             waypointFor = key;
         }
-        waypointRenderer.sharedMaterial.SetFloat("_Opacity", alpha);
         waypointRenderer.sharedMaterial.SetFloat("_Width", RackRings.WaypointWidth(cue.DistanceM));
         waypointRenderer.enabled = true;
     }

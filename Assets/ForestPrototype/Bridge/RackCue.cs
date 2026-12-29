@@ -8,9 +8,19 @@ internal sealed class RackWaypoint
     public string Id { get; private set; }
     public Vector2 Point { get; private set; }
     public string Label { get; private set; }
+    string markAtPin;
+
+    // An existing mark is a valid destination. Only a new, confirmed mark finishes the trip.
+    public void CheckMark(string mark)
+    {
+        if (!string.IsNullOrEmpty(mark) && mark != markAtPin) Clear();
+        markAtPin = mark;
+    }
+
     public void Set(int rack, RackCrown tree)
     {
         if (tree.MapOnly) { Clear(); return; }
+        markAtPin = tree.Mark;
         Id = tree.Id;
         Point = tree.Point;
         Label = RackCoach.Short(RackStand.Name(rack + 1, tree.Id));
