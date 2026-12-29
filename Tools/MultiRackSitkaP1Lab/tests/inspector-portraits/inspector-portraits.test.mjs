@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 const multiDir = new URL('../../src/Ui/multi/', import.meta.url);
 const { ILLUSTRATION_STATES, TREE_ILLUSTRATIONS } = await import(new URL('panels/tree-illustrations.js', multiDir).href);
 const { portraitFor, portraitState, portraitSvg, renderTreePortrait } = await import(new URL('panels/tree-portrait.js', multiDir).href);
+const { fieldTagData } = await import(new URL('map/map-key.js', multiDir).href);
 const { state } = await import(new URL('store.js', multiDir).href);
 
 let passed = 0;
@@ -271,11 +272,12 @@ check('portrait frame uses exact Crop and Habitat tokens and a neutral default',
   assert.match(css, /#tree-panel \.ref-card\s*\{\s*border-radius: 12px;/);
 });
 
-check('state priority: Habitat Tree > Crop Tree > recorded pruning lift > standard woodland', () => {
-  assert.equal(portraitState({ isHabitat: true, isCrop: true, prunedLifts: 2 }), 'habitat');
-  assert.equal(portraitState({ isHabitat: false, isCrop: true, prunedLifts: 2 }), 'crop');
+check('state priority: Habitat Tree > Crop Tree > recorded stem form > recorded pruning lift > standard woodland', () => {
+  assert.equal(portraitState({ isHabitat: true, isCrop: true, stem: 'sweep', prunedLifts: 2 }), 'habitat');
+  assert.equal(portraitState({ isHabitat: false, isCrop: true, stem: 'sweep', prunedLifts: 2 }), 'crop');
   assert.equal(portraitState({ isHabitat: false, isCrop: false, prunedLifts: 1 }), 'pruned');
   assert.equal(portraitState({ isHabitat: false, isCrop: false, prunedLifts: 0 }), 'woodland');
+  assert.equal(portraitState({ stem: 'forked', prunedLifts: 1 }), 'forked');
   assert.equal(portraitSvg(UNSUPPORTED, 'woodland'), null);
   assert.equal(portraitSvg('toString', 'woodland'), null);
   for (const sp of SPECIES) for (const st of STATES) assert.equal(portraitSvg(sp, st), TREE_ILLUSTRATIONS[sp][st], sp + ' ' + st);
@@ -307,7 +309,7 @@ state.ecology = ECOLOGY;
 const tree = (treeId, isLiving = true) => ({ treeId, isLiving });
 const item = (isCrop = false, status = 'Living') => ({ isCrop, status });
 
-check('all four states resolve for all six species from engine records, in Habitat > Crop > Pruned > Woodland order', () => {
+check('the four original states still resolve for all six species without a recorded form', () => {
   const cases = [
     ['S-plain', item(), 'sitka-spruce', 'woodland'], ['S-crop', item(true), 'sitka-spruce', 'crop'],
     ['S-pruned', item(), 'sitka-spruce', 'pruned'], ['S-hab', item(), 'sitka-spruce', 'habitat'],
@@ -330,6 +332,32 @@ check('all four states resolve for all six species from engine records, in Habit
     assert.equal(p.speciesId, sp, id);
     assert.equal(p.stateName, st, id);
     assert.equal(p.markup, TREE_ILLUSTRATIONS[sp][st], id);
+  }
+});
+
+check('every recorded form agrees with the stem icon, including pruned trees and candidates', () => {
+  for (const [stem, form] of Object.entries(FORMS)) {
+    for (const suffix of ['plain', 'pruned']) {
+      const t = { ...tree('S-' + suffix), ...form, isCropCandidate: true, isHabitatCandidate: true };
+      const tag = fieldTagData(null, t, null);
+      assert.equal(tag.stem, stem);
+      assert.deepEqual(tag.shields, ['Crop Candidate', 'Habitat Candidate']);
+      assert.equal(portraitFor(AREA, t, item()).stateName, tag.stem);
+    }
+    assert.equal(portraitFor(AREA, { ...tree('S-hab'), ...form }, item()).stateName, 'habitat');
+    assert.equal(portraitFor(AREA, { ...tree('S-crop'), ...form }, item(true)).stateName, 'crop');
+  }
+});
+
+check('straight, unspecified defect and unrecorded stems fall through to pruning or woodland', () => {
+  for (const [stem, fields] of [
+    ['straight', { timberQualityClass: 'ClassA', defectNote: 'Coarse branching' }],
+    ['defect', { timberQualityClass: 'ClassC', defectNote: 'Other' }],
+    ['unrecorded', { defectNote: 'Trunk cavity' }],
+  ]) {
+    assert.equal(fieldTagData(null, fields, null).stem, stem);
+    assert.equal(portraitFor(AREA, { ...tree('S-pruned'), ...fields }, item()).stateName, 'pruned');
+    assert.equal(portraitFor(AREA, { ...tree('S-plain'), ...fields }, item()).stateName, 'woodland');
   }
 });
 
@@ -425,9 +453,11 @@ check('repeated mounts of every SVG use disjoint IDs and keep all fragment refer
   const seen = new Set();
   withFakeDom((head, boxOf) => {
     for (const [sp, initial] of [['sitka-spruce', 'S'], ['sessile-oak', 'O'], ['beech', 'B'], ['scots-pine', 'P'], ['downy-birch', 'D'], ['common-alder', 'A']]) {
-      for (const [st, suffix] of [['woodland', 'plain'], ['crop', 'crop'], ['pruned', 'pruned'], ['habitat', 'hab']]) {
+      for (const st of STATES) {
+        const suffix = { habitat: 'hab', crop: 'crop', pruned: 'pruned' }[st] || 'plain';
+        const selected = { ...tree(initial + '-' + suffix), ...FORMS[st] };
         for (let mount = 0; mount < 2; mount += 1) {
-          renderTreePortrait(AREA, tree(initial + '-' + suffix), item(st === 'crop'));
+          renderTreePortrait(AREA, selected, item(st === 'crop'));
           assertShown(boxOf(), sp, st);
           const svg = boxOf().firstChild;
           const ids = idsOf(svg.markup);
@@ -439,12 +469,27 @@ check('repeated mounts of every SVG use disjoint IDs and keep all fragment refer
           }
           assert.equal(svg.getAttribute('aria-hidden'), 'true');
           assert.equal(svg.getAttribute('focusable'), 'false');
-          renderTreePortrait(AREA, tree(initial + '-' + suffix), item(st === 'crop'));
+          renderTreePortrait(AREA, selected, item(st === 'crop'));
           assert.equal(boxOf().firstChild, svg, 'same selection reuses the mounted SVG');
           renderTreePortrait(AREA, null, null);
         }
       }
     }
+  });
+});
+
+check('the same tree refreshes when marks or the recorded form change, then clears on death', () => {
+  withFakeDom((head, boxOf) => {
+    const t = tree('S-plain');
+    for (const [form, crop, expected] of [
+      ['sweep', false, 'sweep'], ['sweep', true, 'crop'], ['sweep', false, 'sweep'],
+      ['cavity', false, 'cavity'], ['unrecorded', false, 'woodland'],
+    ]) {
+      renderTreePortrait(AREA, { ...t, ...FORMS[form] }, item(crop));
+      assertShown(boxOf(), 'sitka-spruce', expected);
+    }
+    renderTreePortrait(AREA, { ...t, ...FORMS.cavity, isLiving: false }, item(false, 'NaturalDead'));
+    assert.equal(boxOf(), null);
   });
 });
 
