@@ -472,25 +472,35 @@ internal sealed class RackLesson
     }
 }
 
-// A mouse notch is one Input System unit. A touchpad can send fractions,
-// several units in a frame, then a long tail. Wait for quiet after that first step.
+// X11 reports a swipe as the same whole steps as a mouse wheel. Group by time
+// even when a frame contains just one step. Allow for a blank frame at 6 fps.
 internal struct RackCanWheel
 {
-    const float QuietSeconds = .18f;
-    float lastEvent, sum;
-    bool stepped;
+    const float QuietSeconds = .35f;
+    const float HoldSeconds = 1.6f;
+    float lastEvent, lastStep, sum;
+    int lastDirection;
+    bool reversed;
 
     public string Scroll(string can, float delta, float now)
     {
         if (delta == 0) return can;
         if (now - lastEvent >= QuietSeconds) this = default;
         lastEvent = now;
-        if (stepped) return can;
-        bool notch = sum == 0 && Mathf.Abs(delta) == 1;
+
+        int direction = delta > 0 ? 1 : -1;
+        if (sum * delta < 0) sum = 0;
+        // Let the player correct once, then ignore any trailing ticks in
+        // either direction. Suppressed motion never counts towards a repeat.
+        bool holding = lastDirection != 0 && now - lastStep < HoldSeconds;
+        if (holding && (direction == lastDirection || reversed)) return can;
+
         sum += delta;
         if (Mathf.Abs(sum) < .999f) return can;
-        int direction = sum > 0 ? 1 : -1;
-        stepped = !notch;
+
+        reversed = holding;
+        lastDirection = direction;
+        lastStep = now;
         sum = 0;
         int index = can switch { "CropTree" => 0, "HabitatTree" => 1, "PendingFell" => 2, _ => direction > 0 ? -1 : 0 };
         return ((index + direction + 3) % 3) switch { 0 => "CropTree", 1 => "HabitatTree", _ => "PendingFell" };

@@ -513,26 +513,90 @@ public sealed class RackFirstWalkTests
         });
     }
 
+    [TestCase(-1, .01f)]
+    [TestCase(1, .03f)]
+    [TestCase(-1, 1f / 6)]
+    [TestCase(1, 1f / 6)]
+    public void WheelWholeStepSwipeStopsAtCropEvenWhenFramesCombineEvents(int direction, float frame)
+    {
+        RackCanWheel wheel = default;
+        string can = direction < 0 ? "HabitatTree" : "PendingFell";
+        float now = 0;
+        foreach (float amount in new[] { 1f, 1, 1, 3, 2, 1, .7f, .4f })
+        {
+            can = wheel.Scroll(can, direction * amount, now);
+            Assert.That(can, Is.EqualTo("CropTree"));
+            now += frame;
+        }
+        // A sparse final tick can arrive after an empty frame at 6 fps.
+        Assert.That(wheel.Scroll(can, direction, now + frame), Is.EqualTo("CropTree"));
+        Assert.That(wheel.Scroll(can, 0, now + 5), Is.EqualTo("CropTree"));
+    }
+
     [Test]
-    public void WheelCountsNotchesAndCapsEachTouchpadBurstIncludingItsTail()
+    public void WheelCountsSeparateNotchesBothWaysAndDiscardsExcessMotion()
     {
         RackCanWheel wheel = default;
         string can = null;
-        float now = 1;
+        float now = 0;
+        string Turn(float delta) => can = wheel.Scroll(can, delta, now += .4f);
+        Assert.That(Turn(1), Is.EqualTo("CropTree"));
+        Assert.That(Turn(1), Is.EqualTo("HabitatTree"));
+        Assert.That(Turn(1), Is.EqualTo("PendingFell"));
+        Assert.That(Turn(-1), Is.EqualTo("HabitatTree"));
+        Assert.That(Turn(-1), Is.EqualTo("CropTree"));
+        Assert.That(Turn(-8), Is.EqualTo("PendingFell"));
+        Assert.That(Turn(.4f), Is.EqualTo("PendingFell"));
+        Assert.That(Turn(.6f), Is.EqualTo("PendingFell"));
+    }
+
+    [Test]
+    public void WheelFractionalSwipeAndTailMoveOnce()
+    {
+        RackCanWheel wheel = default;
+        string can = null;
+        float now = 0;
         string Turn(float delta) => can = wheel.Scroll(can, delta, now += .03f);
         Assert.That(Turn(.4f), Is.Null);
         Assert.That(Turn(.6f), Is.EqualTo("CropTree"));
         foreach (float tail in new[] { 1f, 4f, .8f, .4f, .2f, .1f, .1f })
             Assert.That(Turn(tail), Is.EqualTo("CropTree"));
-        now += .25f;
-        Assert.That(Turn(1), Is.EqualTo("HabitatTree"));
-        Assert.That(Turn(1), Is.EqualTo("PendingFell"));
-        Assert.That(Turn(1), Is.EqualTo("CropTree"));
-        Assert.That(Turn(-1), Is.EqualTo("PendingFell"));
-        Assert.That(Turn(-2), Is.EqualTo("HabitatTree"));
-        now += .25f;
+        now += .4f;
         for (int i = 0; i < 50; i++) Turn(-.1f);
+        Assert.That(can, Is.EqualTo("PendingFell"));
+    }
+
+    [Test]
+    public void WheelReversesOnceWithoutBouncingBackOnOldTail()
+    {
+        RackCanWheel wheel = default;
+        string can = wheel.Scroll("HabitatTree", -2, 0);
         Assert.That(can, Is.EqualTo("CropTree"));
+        Assert.That(wheel.Scroll(can, .9f, .01f), Is.EqualTo("CropTree"));
+        Assert.That(wheel.Scroll(can, -1, .02f), Is.EqualTo("CropTree"));
+        Assert.That(wheel.Scroll(can, .2f, .04f), Is.EqualTo("CropTree"));
+        can = wheel.Scroll(can, .8f, .08f);
+        Assert.That(can, Is.EqualTo("HabitatTree"));
+        Assert.That(wheel.Scroll(can, -1, .12f), Is.EqualTo("HabitatTree"));
+        Assert.That(wheel.Scroll(can, -3, .23f), Is.EqualTo("HabitatTree"));
+        Assert.That(wheel.Scroll(can, -1, .63f), Is.EqualTo("CropTree"));
+    }
+
+    [Test]
+    public void WheelSustainedSlowMotionCanRepeatButCannotBankSteps()
+    {
+        RackCanWheel wheel = default;
+        string can = "HabitatTree";
+        for (int i = 0; i < 8; i++)
+        {
+            can = wheel.Scroll(can, -1, i * .2f);
+            Assert.That(can, Is.EqualTo("CropTree"));
+        }
+        Assert.That(wheel.Scroll(can, 0, 1.61f), Is.EqualTo("CropTree"));
+        Assert.That(wheel.Scroll(can, -.2f, 1.65f), Is.EqualTo("CropTree"));
+        can = wheel.Scroll(can, -.8f, 1.85f);
+        Assert.That(can, Is.EqualTo("PendingFell"));
+        Assert.That(wheel.Scroll(can, 0, 5), Is.EqualTo("PendingFell"));
     }
 
     [Test]
