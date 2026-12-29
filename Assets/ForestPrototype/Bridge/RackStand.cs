@@ -1097,11 +1097,13 @@ internal sealed class RackStand
 
     MeshRenderer waypointRenderer;
 
-    // A hollow gold sleeve. Its own material can see through intervening bark without
-    // changing the depth test or the fade on any of the ground rings.
-    void ShowDestination(RackCue cue, bool held)
+    Mesh waypointMesh;
+    (string Id, Vector2 Point)? waypointFor;
+
+    void ShowDestination(RackCue cue)
     {
-        if (!cue.Shown)
+        float alpha = RackRings.WaypointAlpha(cue.DistanceM, cue.Id != null);
+        if (!cue.Shown || alpha <= 0)
         {
             if (waypointRenderer) waypointRenderer.enabled = false;
             return;
@@ -1110,28 +1112,23 @@ internal sealed class RackStand
         {
             var holder = new GameObject("Waypoint");
             holder.transform.SetParent(ringFilter.transform, false);
-            holder.AddComponent<MeshFilter>().sharedMesh = RackRings.Barrel();
+            waypointMesh = new Mesh { name = "Root ring" };
+            holder.AddComponent<MeshFilter>().sharedMesh = waypointMesh;
             waypointRenderer = holder.AddComponent<MeshRenderer>();
-            var gold = new Material(Resources.Load<Shader>("RackWaypoint"));
-            gold.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.Always);
-            waypointRenderer.sharedMaterial = gold;
+            waypointRenderer.sharedMaterial = new Material(Resources.Load<Shader>("RackWaypoint"));
             waypointRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             waypointRenderer.receiveShadows = false;
-            waypointRenderer.allowOcclusionWhenDynamic = false;
+            waypointFor = null;
         }
-        Stem tree = null;
-        if (cue.Id != null) byId.TryGetValue(cue.Id, out tree);
-        var point = cue.Point;
-        var marker = waypointRenderer.transform;
-        // At arm's length keep both rims in view around the paint. A full-size
-        // barrel here would put the eye inside the gold wall and tint the tablet.
-        float approach = tree == null ? 0 : Mathf.InverseLerp(3, .7f, cue.DistanceM);
-        float bark = (tree?.dbh ?? 0) * .005f;
-        float radius = Mathf.Lerp(Mathf.Max(.65f, bark + .38f), bark + .07f, approach);
-        float height = tree == null ? .85f : Mathf.Lerp(2.45f, .46f, approach);
-        marker.position = new Vector3(point.x, surface.SurfaceHeight(point.x, point.y) + 1.24f * approach, point.y);
-        marker.localScale = new Vector3(radius, height, radius);
-        waypointRenderer.sharedMaterial.SetVector("_GlassBounds", held ? RackTabletBody.GlassBounds(view) : Vector4.zero);
+        var key = (cue.Id, cue.Point);
+        if (!waypointFor.Equals(key))
+        {
+            float? bark = cue.Id != null && byId.TryGetValue(cue.Id, out var tree) ? tree.dbh * .005f : null;
+            RackRings.RootRing(waypointMesh, cue.Point, bark, surface.SurfaceHeight, surface.Up);
+            waypointFor = key;
+        }
+        waypointRenderer.sharedMaterial.SetFloat("_Opacity", alpha);
+        waypointRenderer.sharedMaterial.SetFloat("_Width", RackRings.WaypointWidth(cue.DistanceM));
         waypointRenderer.enabled = true;
     }
 
@@ -1268,7 +1265,6 @@ internal sealed class RackStand
             destination,
             inspectNote,
             Previewing, tree?.id, session.Projection, inspection?.id, focus.Crop));
-        // The HUD has now placed the tablet for this frame.
-        ShowDestination(destination, display.Raised && !display.Expanded);
+        ShowDestination(destination);
     }
 }

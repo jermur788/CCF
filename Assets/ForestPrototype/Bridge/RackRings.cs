@@ -65,29 +65,41 @@ internal sealed class RingMesh
 
 internal static class RackRings
 {
-    internal static Mesh Barrel()
+    // A ground lesson has no bark to aim at. Its ring stays visible underfoot.
+    internal static float WaypointAlpha(float metres, bool tree) =>
+        tree ? Mathf.SmoothStep(0, 1, Mathf.InverseLerp(4, 5, metres)) : 1;
+
+    internal static float WaypointWidth(float metres) =>
+        Mathf.SmoothStep(2, 3.2f, Mathf.InverseLerp(6, 13, metres));
+
+    // The ground strip uses the same terrain samples as the lens. One extra
+    // quad carries the front of the collar and its diamond, facing the viewer.
+    internal static void RootRing(Mesh mesh, Vector2 point, float? barkRadius,
+        Func<float, float, float> height, Func<float, float, Vector3> up)
     {
-        const int sides = 48;
-        var vertices = new Vector3[(sides + 1) * 2];
-        var uv = new Vector2[vertices.Length];
-        var triangles = new int[sides * 6];
-        for (int i = 0; i <= sides; i++)
+        var line = new RingMesh();
+        var centre = new Vector3(point.x, 0, point.y);
+        float radius = Mathf.Max(.65f, (barkRadius ?? 0) + .38f);
+        Strip(line, centre, radius, .022f, 0, 1, 0, Color.white, height, up);
+        if (barkRadius.HasValue)
         {
-            float turn = (float)i / sides;
-            float angle = turn * 2 * Mathf.PI;
-            int k = i * 2;
-            vertices[k] = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
-            vertices[k + 1] = vertices[k] + Vector3.up;
-            uv[k] = new Vector2(turn, 0);
-            uv[k + 1] = new Vector2(turn, 1);
-            if (i == sides) break;
-            int t = i * 6;
-            triangles[t] = k;
-            triangles[t + 1] = triangles[t + 3] = k + 1;
-            triangles[t + 2] = triangles[t + 4] = k + 2;
-            triangles[t + 5] = k + 3;
+            centre.y = height(point.x, point.y) + 1.24f;
+            int first = line.Points.Count;
+            for (int i = 0; i < 4; i++)
+            {
+                line.Points.Add(centre);
+                line.Edges.Add(centre);
+                line.Ups.Add(Vector3.up);
+                line.Along.Add(new Vector4(i % 2 * 2 - 1, i / 2 * 2 - 1, 0, 0));
+                line.Patterns.Add(new Vector4(0, 0, 0, barkRadius.Value + .04f));
+                line.Colours.Add(Color.white);
+            }
+            line.Triangles.AddRange(new[] { first, first + 1, first + 2, first + 2, first + 1, first + 3 });
         }
-        return new Mesh { name = "Gold waypoint", vertices = vertices, uv = uv, triangles = triangles };
+        line.Fill(mesh);
+        var bounds = mesh.bounds;
+        bounds.Expand(.4f);
+        mesh.bounds = bounds;
     }
 
     // Rivals by the engine's rank, strongest first: a deep, muted crimson that fades through softer

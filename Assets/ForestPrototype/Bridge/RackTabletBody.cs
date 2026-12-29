@@ -126,7 +126,7 @@ internal sealed class RackTabletBody
     }
 
     // The upright glass stays parallel to the camera even while the hand rises.
-    // Give the waypoint shader the same rectangle the pointer uses, in viewport units.
+    // The corner tests compare this rectangle with the pointer hit plane.
     internal static Vector4 GlassBounds(Camera eye)
     {
         var held = eye.transform.Find(AnchorName);
