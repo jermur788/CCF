@@ -1887,6 +1887,8 @@ import { drawLateData, badgeAfterReply, rackText, approvedSalvage, pendingSalvag
       const node = byId(id);
       if (node) node.disabled = blocked;
     }
+    // The Work Plan shows Execute alongside Approve while the orders are still a draft.
+    if (!planLocked) byId('execute').disabled = true;
     if (readoutState() === 'unavailable') for (const id of ['approve', 'execute']) byId(id).disabled = true;
     const econBlocked = isEconomyEnabled() && (!state.economy || (state.economy.activeQuote && !state.economy.activeQuote.isEligible));
     if (econBlocked) {

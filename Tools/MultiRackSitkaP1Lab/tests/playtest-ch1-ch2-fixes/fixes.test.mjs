@@ -18,11 +18,12 @@ const geometry = source('map/view25d/geometry.js');
 const interactive = source('modes/interactive.js');
 const runner = source('tutorial/runner.js');
 
-assert.match(html, /id="plan-sheet-body"[^>]*>[\s\S]*?<h3 class="plan-quote-heading">Quote and impact<\/h3>\s*<dl id="plan-metrics"[^>]*aria-label="Work Plan summary"[^>]*><\/dl>\s*<details class="work-plan-orders-collapse">\s*<summary id="pending-orders-summary">Pending Tree Orders \(0\)<\/summary>\s*<div id="pending-box">[\s\S]*?id="pending-total"[\s\S]*?id="pending-areas"[\s\S]*?<\/details>[\s\S]*?id="approved-box"[\s\S]*?id="approved-areas"/);
+assert.match(html, /id="plan-metrics"[^>]*aria-label="Work Plan summary"[\s\S]*?id="plan-sheet-body"[\s\S]*?<details class="work-plan-orders-collapse" open>\s*<summary id="pending-orders-summary">Pending Tree Orders \(0\)<\/summary>\s*<div id="pending-box">[\s\S]*?id="pending-total"[\s\S]*?id="pending-areas"[\s\S]*?<\/details>[\s\S]*?id="approved-box"[\s\S]*?id="approved-areas"[\s\S]*?id="plan-money"/);
 assert.match(plan, /const pendingCount = view\.pending\.length \+ pendingP\.length \+ pendingC\.length \+ pendingPl\.length \+ pendingS\.length;/);
 assert.match(plan, /byId\('pending-orders-summary'\)\.textContent = 'Pending Tree Orders \(' \+ pendingCount \+ '\)'/);
 assert.match(plan, /byId\(plan \? 'approved-box' : 'pending-box'\)/);
-assert.match(plan, /basalAreaChange\(p\.before\.basalAreaM2PerHa, p\.after\.basalAreaM2PerHa, 1\)/);
+assert.match(plan, /const before = p\.before\.basalAreaM2PerHa;\s*const after = p\.after\.basalAreaM2PerHa;\s*const reduction = basalAreaReduction\(before, after\);/);
+assert.match(plan, /metric\('Before', fixed\(before, 1\)\), metric\('After', fixed\(after, 1\)\),[\s\S]*?percentForThreshold\(Math.abs\(reduction\)\)/);
 for (const metric of ['fells', 'volume', 'basal', 'contractor', 'income', 'net']) {
   assert.ok(plan.includes("'data-metric': '" + metric + "'"), metric);
 }

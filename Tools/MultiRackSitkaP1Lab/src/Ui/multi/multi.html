@@ -1127,15 +1127,14 @@
       </footer>
     </section>
 
-    <!-- UI Redesign Slice 2: the Work Plan is a tab of the floating right-hand panel (it used to be a sheet over the dimmed
-         map). The state heading and the four stages stay at the top, the commitment bar stays fixed at the foot, and only
-         .plan-sheet-body scrolls. Approve fells nothing; Execute carries out the approved plan (Wave 4: no second confirmation) and never advances the year. -->
+    <!-- The summary and commitment buttons stay in view while the orders scroll. -->
     <div id="pane-plan" class="pane plan-tab" role="region" aria-labelledby="plan-heading">
       <section class="panel plan-sheet" aria-labelledby="plan-heading">
         <header class="plan-sheet-head">
           <div class="plan-sheet-title">
             <p class="ref-top">
               <span class="eyebrow">Work Plan · All racks</span>
+              <span id="plan-pill">Draft</span>
               <button type="button" class="small" id="quick-mark-open" aria-controls="quick-mark" aria-expanded="false" hidden>Quick-Mark</button>
             </p>
             <div class="heading-with-help">
@@ -1143,12 +1142,13 @@
               <button type="button" class="explain-btn explain-btn-xs" data-explain="work-plan-gate" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain Work Plan commitment gate">?</button>
             </div>
           </div>
-          <ol class="stepper plan-stages" aria-label="Work Plan stages">
-            <li id="step-mark" data-stage="todo"><span class="stage-dot" aria-hidden="true">1</span><span class="stage-name">Mark</span></li>
-            <li id="step-quote" data-stage="todo"><span class="stage-dot" aria-hidden="true">2</span><span class="stage-name">Quote</span></li>
-            <li id="step-approve" data-stage="todo"><span class="stage-dot" aria-hidden="true">3</span><span class="stage-name">Approve</span></li>
-            <li id="step-execute" data-stage="todo"><span class="stage-dot" aria-hidden="true">4</span><span class="stage-name">Execute</span></li>
+          <ol class="sr-only" aria-label="Work Plan stages">
+            <li id="step-mark" data-stage="todo"><span class="stage-name">Mark</span></li>
+            <li id="step-quote" data-stage="todo"><span class="stage-name">Quote</span></li>
+            <li id="step-approve" data-stage="todo"><span class="stage-name">Approve</span></li>
+            <li id="step-execute" data-stage="todo"><span class="stage-name">Execute</span></li>
           </ol>
+          <div id="plan-metrics" role="group" aria-label="Work Plan summary"></div>
         </header>
         <div id="readout-unavailable" class="warning readout-unavailable" hidden>
           <p>Some readings did not arrive — choose Re-read. Prune orders, Approve and Execute will be available when the readings return.</p>
@@ -1178,15 +1178,11 @@
             <p id="rack-cut-summary" class="small-note"></p>
             <div id="rack-cut-body" class="rack-cut-body" hidden></div>
           </section>
-          <h3 class="plan-quote-heading">Quote and impact</h3>
-          <dl id="plan-metrics" class="plan-metrics" aria-label="Work Plan summary"></dl>
-          <details class="work-plan-orders-collapse">
+          <div id="plan-recovery"></div>
+          <details class="work-plan-orders-collapse" open>
             <summary id="pending-orders-summary">Pending Tree Orders (0)</summary>
             <div id="pending-box">
-              <div class="plan-state pending-state">
-                <p id="pending-total" class="plan-total"></p>
-                <p class="small-note">Pending orders change zero ecology. Approving changes zero ecology and locks editing.</p>
-              </div>
+              <p id="pending-total" class="sr-only"></p>
               <div id="salvage-work-orders" hidden></div>
               <div id="pending-areas" class="plan-racks"></div>
             </div>
@@ -1197,13 +1193,16 @@
           </section>
           <p id="approved-empty" class="note small-note">No approved plan.</p>
           <div id="approved-box" hidden>
-            <div class="plan-state approved-state">
+            <div class="approved-state">
               <p id="approved-total" class="plan-total"></p>
               <p id="approved-sub" class="small-note"></p>
             </div>
             <div id="approved-areas" class="plan-racks"></div>
-            <p class="small-note">One shared plan. Each rack’s tree IDs and outcomes remain separate.</p>
           </div>
+          <section id="plan-finances" hidden>
+            <h3 class="plan-quote-heading">Quote and impact</h3>
+            <dl id="plan-money" class="plan-metrics"></dl>
+          </section>
           <details id="plan-quote-details" class="more plan-quote-details" hidden data-scope-hide="demo1">
             <summary>Quote details · labour, materials, retained timber and timber grades</summary>
             <section id="economy-quote-panel" class="economy-quote" aria-labelledby="economy-quote-heading" hidden>
@@ -1220,33 +1219,33 @@
               <p id="economy-disclaimer" class="small-note econ-disclaimer"></p>
             </section>
           </details>
-          <!-- Review R4: after the marked trees and the live Quote, the optional "Prune All Eligible Crop Trees": the engine's batch quote (count, contractor cost, landowner hours) and ONE queue. -->
-          <section id="batch-prune" class="batch-prune" aria-labelledby="batch-prune-heading" hidden>
-            <p class="small-note">Pruning removes the lower branches of a growing tree. The trunk can then grow clear wood with fewer knots, which can increase its timber value.</p>
-            <h3 id="batch-prune-heading">Prune All Eligible Crop Trees</h3>
-            <p id="batch-prune-metrics" class="batch-prune-metrics" aria-live="polite"></p>
-            <p id="batch-prune-excluded" class="small-note"></p>
-            <p class="batch-prune-actions"><button type="button" id="batch-prune-queue" class="small prune-add"><svg class="btn-icon" data-btn-icon="ccf-action-prune" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-prune" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Prune All Eligible Crop Trees</span></button></p>
-            <p id="batch-prune-why" class="small-note"></p>
-          </section>
           <p id="plan-scope" class="small-note"></p>
           <section class="panel plan-receipt" aria-labelledby="receipt-heading">
             <h2 id="receipt-heading" tabindex="-1">Latest receipt</h2>
             <div id="receipt"></div>
           </section>
         </div>
+        <section id="batch-prune" class="batch-prune" aria-labelledby="batch-prune-heading" hidden>
+          <svg class="btn-icon" data-btn-icon="ccf-action-prune" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true" focusable="false"><use href="#ccf-action-prune" width="32" height="32"></use></svg>
+          <details>
+            <summary><span id="batch-prune-heading">Prune Crop Trees</span><span id="batch-prune-metrics" aria-live="polite"></span></summary>
+            <p id="batch-prune-excluded"></p>
+            <p id="batch-prune-why"></p>
+            <p>Pruning removes the lower branches of a growing tree. The trunk can then grow clear wood with fewer knots, which can increase its timber value.</p>
+          </details>
+          <button type="button" id="batch-prune-queue" class="small prune-add" aria-label="Prune All Eligible Crop Trees">Prune all</button>
+        </section>
         <footer class="plan-commit-bar" aria-label="Plan commitment">
-          <p id="plan-commit-status" class="plan-commit-status" role="status" aria-live="polite"></p>
+          <p id="plan-commit-status" class="sr-only" role="status" aria-live="polite"></p>
           <!-- Money on, after a Load (dialogs/saves.js): saves do not keep felling choices, so they are all Sell & Extract now. -->
           <p id="plan-choices-reset" class="warning plan-choices-reset" data-choices-reset hidden></p>
+          <p id="execute-note" class="plan-commit-note"></p>
           <div class="plan-commit-actions">
-            <button type="button" id="cancel-approved" class="secondary" hidden></button>
-            <!-- Edit plan (Repair 2 R1-02): back to draft with every order and its saved choices kept (commands.js). -->
             <button type="button" id="edit-approved" class="secondary" hidden aria-label="Edit plan: return the approved Work Plan to draft, keeping every order and its saved choices">Edit plan</button>
-            <button type="button" id="approve" class="primary" hidden></button>
-            <button type="button" id="execute" class="execute" hidden aria-describedby="execute-note"></button>
+            <button type="button" id="cancel-approved" class="secondary" hidden></button>
+            <button type="button" id="approve" class="primary" hidden>Approve plan</button>
+            <button type="button" id="execute" class="execute" hidden aria-describedby="execute-note">Execute</button>
           </div>
-          <p id="execute-note" class="small-note plan-commit-note">Approve locks the plan; Execute then carries it out straight away. Nothing runs automatically and the year does not change.</p>
         </footer>
       </section>
     </div>
