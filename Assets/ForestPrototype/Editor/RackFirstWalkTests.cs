@@ -465,6 +465,26 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
+    public void FirstLessonInspectsOnFootAndTabStillOpensTheMap()
+    {
+        Run(Woodland(), walk =>
+        {
+            walk.Stand.DismissIntroduction();
+            Camera.main.transform.SetPositionAndRotation(new Vector3(5, 1.6f, 26), Quaternion.identity);
+            Physics.SyncTransforms();
+            Assert.That(walk.Stand.TabletKey(walk.Display, TabletPage.Tree), Is.True);
+            Assert.That(walk.Frame().InspectedId, Is.EqualTo(Rival));
+            Assert.That(walk.Display.Raised, Is.False);
+            Assert.That(walk.Stand.TabletKey(walk.Display, TabletPage.Tree), Is.True);
+            Assert.That(walk.Stand.Inspecting, Is.False);
+            walk.Stand.TabletKey(walk.Display, TabletPage.Map);
+            Assert.That(walk.Display.Raised, Is.True);
+            Assert.That(walk.Display.Page, Is.EqualTo(TabletPage.Map));
+            return Task.CompletedTask;
+        });
+    }
+
+    [Test]
     public void TreeKeyOpensInfoAndMapTabReturnsToMapWithoutSpraying()
     {
         var bridge = Woodland();

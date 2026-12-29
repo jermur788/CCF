@@ -1113,6 +1113,15 @@ internal sealed class RackStand
             Lower(display);
             return true;
         }
+        // The first lesson asks for E before it introduces the Field Tablet.
+        // Keep the measurements on foot. Tab still opens the map at any time.
+        if (key == TabletPage.Tree && first != null && !display.Raised)
+        {
+            string tree = SightedTree;
+            if (tree == null && !Inspecting) return false;
+            InspectAimed(tree);
+            return true;
+        }
         if (key == TabletPage.Tree) return OpenTree(display, SightedTree);
         display.Open(TabletPage.Map);
         display.ShowTabletHelpOnce();

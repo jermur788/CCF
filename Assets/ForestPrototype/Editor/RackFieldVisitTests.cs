@@ -94,6 +94,25 @@ public sealed class RackFieldVisitTests
     }
 
     [Test]
+    public void FollowUpWithoutAStumpTracksTheCurrentCropAndHandlesAnEmptyDraft()
+    {
+        var crop = new RackMapSummary(0, map.Bounds, map.Crowns);
+        var empty = new RackMapSummary(0, map.Bounds, System.Array.Empty<RackCrown>());
+        var walk = new RackFieldVisit(RackVisit.FollowUp, 4, crop, new JObject(), null);
+        Assert.That(walk.Destination, Is.EqualTo(new Vector2(6, 9)));
+        walk.RefreshCrop(empty);
+        Assert.That(walk.Destination, Is.Null);
+        Assert.That(Read(walk).Copy, Does.Contain("no stump").And.Not.Contain("blue-marked"));
+        walk.RefreshCrop(crop);
+        Assert.That(walk.Destination, Is.EqualTo(walk.CropPoint));
+        Assert.That(Read(walk).Copy, Does.Contain("blue-marked"));
+        var cut = JObject.Parse("{stumps:[{rackIndex:0,inBuffer:false,xM:6,zM:6}]}");
+        var stumpOnly = new RackFieldVisit(RackVisit.FollowUp, 4, empty, cut, null);
+        Assert.That(stumpOnly.Destination, Is.EqualTo(new Vector2(6, 6)));
+        Assert.That(stumpOnly.CropPoint, Is.Null);
+    }
+
+    [Test]
     public void SecondHalfChecklistIntroducesHabitatWithoutRequiringAPickOrAQuota()
     {
         var walk = new RackFieldVisit(RackVisit.SecondHalf, 0, map, new JObject(), null);
