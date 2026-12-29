@@ -654,6 +654,47 @@ internal sealed class RackSession : IDisposable
     public RackCandidates CandidatesFor(int rack) => rack == Rack ? Candidates :
         nearby.TryGetValue(rack, out var suggestions) ? suggestions : RackCandidates.None;
 
+    // Only completed work counts. A Crop designation and a planned lift
+    // both leave the uncut branches in place.
+    internal static bool Pruned(JObject tree) =>
+        tree["pruningLifts"]?.Type == JTokenType.Integer && (long)tree["pruningLifts"] > 0 ||
+        tree["pruned"]?.Type == JTokenType.Boolean && (bool)tree["pruned"] ||
+        tree["isPruned"]?.Type == JTokenType.Boolean && (bool)tree["isPruned"];
+
+    internal static HashSet<string> PrunedIds(JObject reply, JObject fence)
+    {
+        if (fence == null || reply?["stage4"] is not JObject state || state["areas"] is not JArray areas)
+            return null;
+        foreach (var field in fence)
+            if (!JToken.DeepEquals(state[field.Key], field.Value)) return null;
+
+        var ids = new HashSet<string>();
+        foreach (var area in areas)
+            if (area is JObject rack && rack["trees"] is JArray trees)
+                foreach (var item in trees)
+                    if (item is JObject tree && tree["treeId"]?.Type == JTokenType.String && Pruned(tree))
+                        ids.Add((string)tree["treeId"]);
+        return ids;
+    }
+
+    // A rack snapshot has marks but no completed lifts. Read the matching
+    // stand once on entry, including pruned neighbours in the tree buffer.
+    internal async Task<HashSet<string>> ReadPruned()
+    {
+        var asked = fence;
+        if ((long?)asked?["source"]?["workRevision"] == 0) return null;
+        try
+        {
+            var data = await Request("../multi/view", quiet: true, timeoutMs: 1500);
+            if (Closing || !JToken.DeepEquals(asked, fence)) return null;
+            var ids = PrunedIds(data, asked);
+            if (ids != null) return ids;
+        }
+        catch (Exception) { /* Optional scenery must not interrupt a walk. */ }
+        if (!Closing) Diagnostic?.Invoke("CCF_PRUNING_VIEW_UNAVAILABLE");
+        return null;
+    }
+
     // Start these reads while Unity is planting the buffered trees. The registered
     // snapshot alone controls the lease, objectives, ranks, preferences and marks.
     public Task<JObject[]> ReadScenery(int rackCount)

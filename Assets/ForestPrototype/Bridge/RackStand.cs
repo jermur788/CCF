@@ -108,6 +108,7 @@ internal sealed class RackStand
     {
         maps = new RackMaps(snapshot);
         var neighbours = session.ReadScenery(maps.RackCount);
+        var pruning = session.ReadPruned();
         // Read once. The ground of a woodland never changes: another woodland is another session, which ends this walk.
         hills = RackTerrain.Read(snapshot["stand"]["elevationGrid"]);
         if (session.FirstWalk) first = new RackFirstWalk();
@@ -138,12 +139,13 @@ internal sealed class RackStand
         float width = Number(bounds, "maxXM") - Number(bounds, "minXM");
         float depth = Number(bounds, "maxZM") - Number(bounds, "minZM");
         if (width <= 0 || depth <= 0 || !(snapshot["trees"] is JArray trees)) throw new FormatException();
-        while (Array.Exists(preload, request => !request.isDone)) yield return 0f;
+        while (!pruning.IsCompleted || Array.Exists(preload, request => !request.isDone)) yield return 0f;
+        var pruned = pruning.Result;
         var ids = new HashSet<string>();
         int buffer = 0;
         foreach (JObject item in trees)
         {
-            var stem = Plant(item);
+            var stem = Plant(item, pruned);
             if (!ids.Add(stem.id)) throw new FormatException();
             byId.Add(stem.id, stem);
             if (stem.buffer) buffer++;
@@ -488,7 +490,7 @@ internal sealed class RackStand
         item[key]?.Type == JTokenType.String && !string.IsNullOrWhiteSpace((string)item[key])
             ? (string)item[key] : throw new FormatException();
 
-    Stem Plant(JObject item)
+    Stem Plant(JObject item, HashSet<string> pruned)
     {
         var stem = new Stem {
             id = Text(item, "treeId"), species = Text(item, "speciesId"), height = Number(item, "heightM"),
@@ -568,6 +570,12 @@ internal sealed class RackStand
                 spruce.Fit(stem.id, stem.height, stem.radius, stem.dbh, 1);
                 AimAtBark(spruce, trunk, stem);
             }
+        }
+        if (stem.living && stem.species is "sitka-spruce" or "scots-pine")
+        {
+            var tree = stem.root.GetComponentInChildren<WoodlandSpruce>();
+            RackDeadBranches.Attach(tree, stem.id, stem.form, stem.dbh,
+                RackSession.Pruned(item) || pruned?.Contains(stem.id) == true);
         }
         if (!session.ObserveOnly && stem.living && stem.mark == "" && !stem.buffer) marks.Warm(stem.root);
         Paint(stem, stem.mark);

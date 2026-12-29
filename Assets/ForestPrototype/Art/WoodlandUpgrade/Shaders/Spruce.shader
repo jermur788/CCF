@@ -46,6 +46,18 @@ Shader "CCF/Woodland/Spruce"
         void FitStem(inout float4 positionOS)
         {
             float fit = UNITY_ACCESS_INSTANCED_PROP(Spruce, _TreeData).x;
+            // Only a pruned tree's baked deadwood slot requests a negative fit.
+            // The B11 stubs end by 10.09 model metres. The broken leader shares
+            // this slot but starts above 14.93 m. Cut between the two islands.
+            if (fit < 0)
+            {
+                if (positionOS.y < 12.0)
+                {
+                    positionOS.xyz = 0;
+                    return;
+                }
+                fit = -fit;
+            }
             float bough = smoothstep(0.35, 1.15, length(positionOS.xz));
             positionOS.xz *= lerp(fit, 1, bough);
 

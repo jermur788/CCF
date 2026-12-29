@@ -240,6 +240,36 @@ public sealed class RackStandTests
     }
 
     [Test]
+    public void TheWalkOnlyDressesLivingUnprunedTreesIncludingTreesMarkedToFell()
+    {
+        var bridge = Woodland("A", "B");
+        var state = (JObject)bridge.Data["fence"].DeepClone();
+        state["areas"] = JArray.Parse(@"[{ 'trees': [
+            { 'treeId':'A', 'pruningLifts':1 }, { 'treeId':'B', 'pruningLifts':0, 'prunePlanState':'Pending' }] }]");
+        bridge.WoodlandView = new JObject { ["stage4"] = state };
+        var trees = (JArray)bridge.Data["trees"];
+        JToken Tree(string id) => trees.Single(t => (string)t["treeId"] == id);
+        Tree("a2")["isLiving"] = false;
+        Tree("b1")["pruned"] = true;
+        Tree("C")["pendingFell"] = true;
+        var cut = Tree("a1");
+        cut.Remove();
+        cut["fellYear"] = 6;
+        bridge.Data["stumps"] = new JArray(cut);
+        Run(bridge, walk =>
+        {
+            Assert.That(bridge.Calls.Count(c => c == "GET view"), Is.EqualTo(1));
+            var wood = Object.FindObjectsByType<MeshFilter>().Where(f => f.name == "Retained dead branches")
+                .Select(f => f.transform.root.position).Select(p => new Vector2(p.x, p.z)).ToArray();
+            Assert.That(wood, Is.EquivalentTo(trees.Where(t => (string)t["treeId"] is not ("A" or "a2" or "b1"))
+                .Select(t => Place((string)t["treeId"]))));
+            Assert.That(GameObject.Find("Rack stumps").GetComponentsInChildren<MeshFilter>()
+                .Any(f => f.name == "Retained dead branches"), Is.False);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Test]
     public void RootCushionsLeaveTheRealTrunkAimable() => Run(Woodland(), walk =>
     {
         var floor = Object.FindAnyObjectByType<WoodlandFloor>();
