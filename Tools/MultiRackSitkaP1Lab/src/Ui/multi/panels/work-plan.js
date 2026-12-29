@@ -1,8 +1,9 @@
 // S0c provenance: panels/work-plan.js [L4] — section(s) 14 from multi.js
+import { fieldIcon, fieldTag, fieldTagData, iconDescription } from '../map/map-key.js';
 import { announce, currentFence, ensureScenarioTwo, readOnlyPost, run } from '../api.js';
 import { load as loadTutorialProgress } from '../tutorial/persistence.js';
 import { svg, actionIcon, approvePlanLabel, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
-import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, unknownRackChoices, visibleLaneIds } from '../store.js';
+import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, unknownRackChoices, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -294,7 +295,7 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     excluded.textContent = d.excludedByReason.length === 0 ? 'No Crop Tree is left out.'
       : 'Left out: ' + d.excludedByReason.map((r) => r.count + ' ' + batchExclusionWords(r.reasonCode, d)).join(' · ') + '.';
     excluded.setAttribute('data-excluded-codes', d.excludedByReason.map((r) => r.reasonCode).join(' '));
-    why.textContent = q.blockedCode === 'WorkPlanAlreadyApproved' ? 'The plan is approved, so editing is locked. Cancel the approved plan to change it.'
+    why.textContent = q.blockedCode === 'WorkPlanAlreadyApproved' ? 'The plan is approved, so editing is locked. Choose Edit plan to change it.'
       : q.blockedCode === 'BatchPruneNothingEligible' ? 'No retained Crop Tree is eligible for a pruning lift now.'
         : 'One click adds every eligible tree as a pending Prune order. Nothing is cut until you approve and execute.';
     button.disabled = busy || q.blockedCode !== null && q.blockedCode !== undefined;
@@ -1062,26 +1063,43 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     const notQuoted = !econOn ? 'Not quoted' : !econ ? 'Re-read needed' : 'No quote yet';
     const offNote = !econOn ? 'Money Off' : '';
     const p = currentPlanProjection();
-    const baValue = p ? basalAreaChange(p.before.basalAreaM2PerHa, p.after.basalAreaM2PerHa, 1) : 'Projection unavailable';
-    const baNote = p ? 'm²/ha · whole woodland · ' + (p.fellSet === 'None' ? 'no Fell planned' : p.fellSet.toLowerCase() + ' Fell set')
-      : state.planProjectionError ? 'Not current: the projection could not be read' : 'Reading the server projection…';
-    const floorNote = h ? (h.minimumJobFloorApplied ? 'Minimum fee applied (' + econ.minimumHarvestFloorDisplay + ')' : 'Minimum fee not applied') : offNote;
+    const counts = (kind, count, text, attrs) => el('span', attrs,
+      el('i', { class: 'extend-swatch is-' + kind, 'aria-hidden': 'true' }), el('strong', null, count), text);
+    const areas = allAreas();
+    const marks = key => areas.every(area => Array.isArray(area[key]))
+      ? areas.reduce((total, area) => total + area[key].length, 0) : '–';
+    const strip = el('div', { class: 'plan-counts' }, counts('crop', marks('cropTreeIds'), 'Crop'),
+      counts('habitat', marks('habitatTreeIds'), 'Habitat'), counts('removal', fells, 'Fell', { 'data-metric': 'fells' }));
+    const basal = el('section', { 'data-metric': 'basal', 'data-projection': p ? 'current' : 'unavailable' },
+      el('div', { class: 'ref-top' }, el('h3', null, 'Basal area'), el('span', null, 'Whole woodland · m²/ha')));
+    if (p) {
+      const before = p.before.basalAreaM2PerHa;
+      const after = p.after.basalAreaM2PerHa;
+      const reduction = basalAreaReduction(before, after);
+      basal.append(el('dl', { class: 'plan-metrics' },
+        metric('Before', fixed(before, 1)), metric('After', fixed(after, 1)),
+        metric(reduction < 0 ? 'Increase' : 'Reduction', reduction === null ? '–' : percentForThreshold(Math.abs(reduction)) + '%')));
+    } else {
+      basal.append(el('p', { class: 'small-note' }, state.planProjectionError
+        ? 'Projection unavailable · Not current: the projection could not be read' : 'Reading the server projection…'));
+    }
+    const finances = byId('plan-finances');
+    const figures = byId('plan-money');
+    box.replaceChildren(strip, basal);
     if (!scopeShowsMoney()) {
-      // Demo 1 (pure forestry): the trees and their effect on the stand only; no money rows, not even "Not quoted".
-      box.replaceChildren(
-        metric('Trees marked for Fell', String(fells), plan ? 'approved plan' : 'pending', { 'data-metric': 'fells' }),
-        metric('Basal area before → after', baValue, baNote, { 'data-metric': 'basal', 'data-projection': p ? 'current' : 'unavailable' }));
+      finances.hidden = true;
+      figures.replaceChildren();
       return;
     }
-    box.replaceChildren(
-      metric('Trees marked for Fell', String(fells), plan ? 'approved plan' : 'pending', { 'data-metric': 'fells' }),
+    finances.hidden = false;
+    const floorNote = h ? (h.minimumJobFloorApplied ? 'Minimum fee applied (' + econ.minimumHarvestFloorDisplay + ')' : 'Minimum fee not applied') : offNote;
+    figures.replaceChildren(
       metric('Estimated timber volume', h ? h.totalStemVolumeDisplay : q ? 'No Fell quoted' : notQuoted, h ? 'engine-graded stem volume' : offNote, { 'data-metric': 'volume' }),
       metric('Contractor cost', q ? q.contractorHarvestCostDisplay : notQuoted, floorNote,
         { 'data-metric': 'contractor', title: h ? h.minimumJobFloorHighlight : null, 'data-floor-applied': h ? String(Boolean(h.minimumJobFloorApplied)) : null }),
       metric('Expected timber income', q ? q.timberSaleRevenueDisplay : notQuoted, offNote, { 'data-metric': 'income' }),
       metric('Net cash impact', q ? q.netCashDeltaDisplay : notQuoted, offNote,
-        { 'data-metric': 'net', class: 'plan-metric' + (q ? (q.netCashIsLoss ? ' econ-loss' : ' econ-gain') : '') }),
-      metric('Basal area before → after', baValue, baNote, { 'data-metric': 'basal', 'data-projection': p ? 'current' : 'unavailable' }));
+        { 'data-metric': 'net', class: 'plan-metric' + (q ? (q.netCashIsLoss ? ' econ-loss' : ' econ-gain') : '') }));
   }
 
   // ---- "Compare with proposed": hidden until the player asks for it ----------------------------------------------------------
@@ -1212,11 +1230,17 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
   // full reasons and engine measurements one disclosure away, including with Money on.
   function pendingTrees(areaId, fells, prunes) {
     if (!fells.length && !prunes.length) return null;
+    const report = areaId === state.areaId ? currentReport() : null;
     const row = (order, kind) => {
       const fell = kind === 'Fell';
       const tree = treeIn(areaId, order.treeId);
       const name = treeLabel(order.treeId);
       const dbh = Number.isFinite(tree?.dbhCm) ? fixed(tree.dbhCm, 1) + ' cm' : '–';
+      const rank = (report?.topFive?.findIndex(rival => rival.treeId === order.treeId) ?? -1) + 1;
+      const focal = rank ? treeIn(areaId, report.targetTreeId) : null;
+      const tag = fieldTagData(rank, tree, focal);
+      const symbol = rank ? fieldTag(tag) : fieldIcon(tag.stem);
+      const form = iconDescription(tag.stem).split(' · ')[0];
       const detail = fell ? orderReasonText(order.reason) : 'One lift · crown base to ' + fixed(order.targetCrownBaseHeightM, 1) + ' m';
       const details = el('details', { class: 'order-details' },
         el('summary', { 'aria-label': 'Details for ' + kind + ' ' + name }, 'Details'),
@@ -1228,8 +1252,10 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
         'data-focus-key': (fell ? 'remove:' : 'prune-remove:') + order.treeId,
         'aria-label': 'Remove ' + kind + ' order for ' + name }, 'Remove');
       return el('li', { class: 'tree-order', 'data-plan-row': order.treeId, 'data-area': areaId },
-        el('span', null, rackName(areaId)), el('strong', { class: 'mono' }, name),
-        el('span', { class: 'order-kind' }, kind), el('span', null, dbh), details, remove);
+        el('div', { class: 'order-symbol' }, symbol),
+        el('div', { class: 'order-tree' }, el('strong', null, name), ' ', form,
+          el('div', { class: 'order-action' }, actionIcon(fell ? 'ccf-action-fell' : 'ccf-action-prune'),
+            el('span', { class: 'order-kind' }, kind), ' · ' + dbh)), details, remove);
     };
     return el('ul', { class: 'pending-trees', 'aria-label': 'Pending trees in ' + rackName(areaId) },
       ...fells.map(order => row(order, 'Fell')), ...prunes.map(order => row(order, 'Prune')));
@@ -1408,10 +1434,7 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     body.replaceChildren(...parts);
   }
 
-  // Slice 2: the Work Plan always names the same four stages, Mark → Quote → Approve → Execute. Done stages are ticked and the
-  // next one is highlighted. "Mark" and "Quote" are done once orders are pending (the quote is the server's live quote);
-  // "Approve" once the plan is approved; "Execute" once work was executed this year and nothing new is marked.
-  // The heading states the plan in plain words. Counts come from the server's orders; nothing is calculated here.
+  // Keep the four stages and aria-current available alongside the shorter visual status.
   function renderPlanStages(plan, pendingCount, nonFellPending) {
     const view = state.view;
     const latest = view.events.at(-1);
@@ -1432,7 +1455,8 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
       else node.removeAttribute('aria-current');
     });
     const approvedCount = plan ? plan.orders.length + approvedPrunes().length + approvedClears().length + approvedPlantings().length + approvedSalvage().length : 0;
-    byId('plan-heading').textContent = plan ? 'Plan approved · ' + plural(approvedCount, 'order', 'orders')
+    byId('plan-pill').textContent = plan ? 'Approved' : justExecuted ? 'Executed' : 'Draft';
+    byId('plan-heading').textContent = plan ? plural(approvedCount, 'approved order', 'approved orders')
       : pendingCount > 0 ? (nonFellPending === 0 ? plural(view.pending.length, 'tree marked to fell', 'trees marked to fell') : plural(pendingCount, 'order in the plan', 'orders in the plan'))
         : justExecuted ? 'Work carried out · recorded in History' : 'Nothing marked yet';
   }
@@ -1456,6 +1480,11 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     const approvedS = approvedSalvage();
     const pendingCount = view.pending.length + pendingP.length + pendingC.length + pendingPl.length + pendingS.length;
     byId('pending-orders-summary').textContent = 'Pending Tree Orders (' + pendingCount + ')';
+    const rack = overviewArea(state.areaId);
+    const recovery = byId('plan-recovery');
+    const card = rack ? recoveryCard(rack, true) : null;
+    if (card?.tagName === 'DETAILS' && recovery.querySelector('details[open]')) card.open = true;
+    recovery.replaceChildren(...(card ? [card] : []));
     const salvageHost = byId('salvage-work-orders');
     const salvageSection = byId(plan ? 'approved-box' : 'pending-box');
     if (salvageHost.parentElement !== salvageSection) salvageSection.append(salvageHost);
@@ -1475,6 +1504,7 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     // R4: racks with work get a compact section; racks without work are listed on one line instead of one block each.
     const pendingEmpty = [];
     const pendingSections = [];
+    let singleRack = '';
     for (const area of allAreas()) {
       const orders = ordersIn(view.pending, area.areaId);
       const prunes = ordersIn(pendingP, area.areaId);
@@ -1482,11 +1512,13 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
       const plants = ordersIn(pendingPl, area.areaId);
       const n = orders.length + prunes.length + clears.length + plants.length;
       if (n === 0) { pendingEmpty.push(areaName(area.areaId)); continue; }
+      if (n === pendingCount) singleRack = areaName(area.areaId);
       pendingSections.push(el('section', { class: 'plan-area', 'aria-label': 'Pending in ' + areaName(area.areaId) },
-        el('h4', null, areaName(area.areaId) + ' · ' + plural(n, 'pending order', 'pending orders')),
+        singleRack ? null : el('h4', null, areaName(area.areaId) + ' · ' + plural(n, 'pending order', 'pending orders')),
         pendingTrees(area.areaId, orders, prunes),
         ecoOrderList(clears, plants, false, true)));
     }
+    byId('pending-orders-summary').setAttribute('data-rack', singleRack);
     if (pendingEmpty.length > 0 && pendingCount > 0) {
       pendingSections.push(el('p', { class: 'small-note plan-empty-racks' }, 'No pending orders in ' + pendingEmpty.join(', ') + '.'));
     }
@@ -1504,13 +1536,18 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
       pending.replaceChildren(...pendingSections);
     }
     const approve = byId('approve');
-    approve.textContent = approvePlanLabel() + ' · ' + plural(pendingCount, 'order', 'orders');
+    approve.setAttribute('aria-label', approvePlanLabel() + ' · ' + plural(pendingCount, 'order', 'orders'));
     approve.hidden = pendingCount === 0 || plan !== null;
     byId('approved-empty').hidden = plan !== null || pendingCount > 0;
     if (plan && byId('approved-box').hidden) byId('plan-sheet-body').scrollTop = 0;
     byId('approved-box').hidden = plan === null;
     byId('pending-orders-summary').parentElement.hidden = Boolean(plan);
-    byId('execute').hidden = plan === null;
+    const execute = byId('execute');
+    execute.hidden = !plan && !pendingCount;
+    if (!plan) {
+      execute.disabled = true;
+      execute.setAttribute('aria-label', 'Execute after approval');
+    }
     byId('cancel-approved').hidden = plan === null;
     byId('edit-approved').hidden = plan === null;
     renderPlanMetrics();
@@ -1522,6 +1559,8 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     const statusBox = byId('plan-commit-status');
     const q = isEconomyEnabled() && state.economy ? state.economy.activeQuote : null;
     const verdict = q && !q.isEligible && q.upfrontCashVerdict ? ' · ' + q.upfrontCashVerdict : '';
+    byId('execute-note').textContent = (plan ? 'Execute carries out the plan now. The year stays the same.'
+      : pendingCount ? 'Approval locks the plan. Execute carries it out.' : 'No pending orders.') + verdict;
     if (plan === null) {
       statusBox.textContent = (pendingCount === 0
         ? 'No pending orders'
@@ -1559,8 +1598,8 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     if (approvedEmpty.length > 0) approvedSections.push(el('p', { class: 'small-note plan-empty-racks' }, 'No approved orders in ' + approvedEmpty.join(', ') + '.'));
     byId('approved-areas').replaceChildren(...approvedSections, technicalPlan(plan.planId, plan.executionKey));
     byId('cancel-approved').textContent = label('MultiCancelApproved');
-    byId('execute').textContent = readoutState() === 'unavailable' ? label('MultiExecute') + ' · re-read needed' :
-      label('MultiExecute') + ' · ' + plural(approvedCount, 'order', 'orders');
+    execute.setAttribute('aria-label', label('MultiExecute') + ' · ' + (readoutState() === 'unavailable'
+      ? 're-read needed' : plural(approvedCount, 'order', 'orders')));
   }
 
   export function renderReceipt() {
@@ -1678,10 +1717,12 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     return chart;
   }
 
-  function recoveryCard(area) {
+  function recoveryCard(area, compact = false) {
     const view = state.view;
     const history = state.standOverview ?? view;
     const trace = recoveryTrace(area, history.events ?? view.events, history.annualHistory ?? view.annualHistory, view.source.ecologicalYear);
+    if (compact && !trace) return el('p', { class: 'small-note' }, el('strong', null, rackName(area.areaId)),
+      state.historyTruncated ? ' · No thinning cut in this history excerpt.' : ' · No thinning cut recorded yet.');
     const card = el('article', { class: 'rack-block', 'data-recovery': area.areaId },
       el('h3', null, rackName(area.areaId) + (trace ? ' · Last cut in Year ' + trace.year : '')));
     if (!trace) {
@@ -1692,7 +1733,7 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
     card.append(el('p', null, 'Recovery line · Basal area (m²/ha)'),
       recoveryLine(trace.points), pairTiles(tile('Mean DBH gain', gain), tile('Stems removed', trace.removed)),
       crownSpace(area));
-    return card;
+    return compact ? el('details', null, el('summary', null, rackName(area.areaId) + ' · Recovery since thinning'), card) : card;
   }
 
   export function renderHistory() {
@@ -1711,7 +1752,7 @@ import { drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonTex
       }
       truncNote.textContent = parts.join(' ');
     }
-    byId('history').replaceChildren(...allAreas().map(recoveryCard));
+    byId('history').replaceChildren(...allAreas().map(area => recoveryCard(area)));
     const last = years[years.length - 1];
     byId('year-latest').textContent = last ? 'Latest year ' + last.yearBefore + ' → ' + last.yearAfter +
       (last.cancelledUnexecutedWork ? ' · Unexecuted work cancelled.' : '') : '';

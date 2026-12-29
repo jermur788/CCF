@@ -76,8 +76,14 @@ export const LESSON = Object.freeze({
       null, first),
     read('marks-above', 'Find your marks on the Stand Map.', 'Choose Overhead (O). Double gold rings show Crop Trees and double green rings show Habitat Trees. Dashed amber rings show pending work. Click any marked tree to take a closer look.'),
     read('competitor-icons', 'Read Competitors for Fell in the Tree panel.',
-      'The trunk shows stem shape. A triangle points up for a higher crown or down for a lower one. A circle means the two trees are within a metre in height. Shields flag candidates and marked trees. Gold means Crop and green means Habitat.',
-      null, { guide: { pane: 'tree', focusId: 'competition-content' } }),
+      'Shields flag candidates and marked trees.', null, {
+        guide: { pane: 'tree', focusId: 'competition-content' },
+        iconRows: [
+          { keys: ['straight', 'sweep'], text: 'Stem form · Straight or slightly bent.' },
+          { keys: ['upper', 'level', 'below'], text: 'Crown height · Up means taller, down means shorter. A circle means within a metre in height.' },
+          { keys: ['Crop', 'Habitat'], text: 'Gold for Crop, green for Habitat.' },
+        ],
+      }),
     action('rack1-framework', null, 'Finish the first half of Rack 1. Leave the shaded half for later.', keys, spread, half('first')),
     action('walk-mark', null, 'You’ve finished the first half of Rack 1.',
       "Return to the 3D woodland to finish marking the second half of Rack 1. After that, you'll use the Extend tool to carry your Rack 1 treatment straight over to Rack 2.",

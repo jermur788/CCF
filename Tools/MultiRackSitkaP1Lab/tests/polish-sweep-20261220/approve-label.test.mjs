@@ -1,7 +1,7 @@
 // 2D polish sweep (2026-12-20) item 1: the "Approve whole ... Work Plan" button names the real rack count.
 // Runs under plain node with no packages: node tests/polish-sweep-20261220/approve-label.test.mjs
 // Core's MultiApprove label always says "two-area"; the page's approvePlanLabel() (dom.js) keeps Scenario 1's two-rack text
-// and rewrites only the rack phrase on one-rack and three-or-more-rack stands. The three call sites (approve button text,
+// and rewrites only the rack phrase on one-rack and three-or-more-rack stands. The three call sites (approve button accessible name,
 // busy text and the "Done:" announcement) must all use that one helper.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -77,7 +77,7 @@ check('AL-07 player text never says areas / lanes / corridors', () => {
 check('AL-08 approve button, busy text and announcement all use approvePlanLabel()', () => {
   const workPlan = readFileSync(new URL('panels/work-plan.js', multiUrl), 'utf8');
   const commands = readFileSync(new URL('commands.js', multiUrl), 'utf8');
-  assert.match(workPlan, /approve\.textContent = approvePlanLabel\(\) \+ ' · ' \+ plural\(pendingCount, 'order', 'orders'\);/);
+  assert.match(workPlan, /approve\.setAttribute\('aria-label', approvePlanLabel\(\) \+ ' · ' \+ plural\(pendingCount, 'order', 'orders'\)\);/);
   assert.match(commands, /run\('api\/multi\/plan\/approve', \{ fence: currentFence\(\) \}, approvePlanLabel\(\),/);
   assert.match(commands, /announce\('Done: ' \+ approvePlanLabel\(\) \+ '\. Approved: '/);
   for (const [name, text] of [['work-plan.js', workPlan], ['commands.js', commands]]) {

@@ -473,18 +473,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .ids .id { white-space: nowrap; }
 
 /* ---- side panel: Work Plan, receipts, tables ------------------------------------------------------------------- */
-.stepper { display: flex; flex-wrap: wrap; gap: .3rem; margin: 0 0 .6rem; padding: 0; list-style: none; counter-reset: step; font-size: .74rem; color: var(--muted); }
-.stepper li { counter-increment: step; }
-.stepper li::before { content: counter(step) " "; }
-.stepper li + li::before { content: "→ " counter(step) " "; }
-.stepper li.now { color: var(--text); font-weight: 700; }
-.plan-state { margin: .3rem 0 .5rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: 6px; }
-.pending-state { border-color: var(--pending); border-style: dashed; background: #25231a; }
-.approved-state { border-color: #5b8fa6; background: #1b3a40; }
-.plan-total { margin: 0; font-size: 1.1rem; font-weight: 650; }
-.plan-actions { margin: .5rem 0; }
-.plan-area { margin: .5rem 0; padding-top: .4rem; border-top: 1px solid var(--edge); }
-.plan-area h4 { margin: .1rem 0 .3rem; color: var(--muted); font-weight: 500; }
 .orders li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .15rem .6rem; padding: .35rem 0; border-bottom: 1px solid var(--edge); }
 .orders li:last-child { border-bottom: 0; }
 .orders .mono { font-weight: 650; }
@@ -1281,57 +1269,15 @@ button.fell-self-button { display: inline-flex; align-items: center; gap: .35rem
   .st-alert { min-height: 28px; margin: 0 .2rem 0 .3rem; padding: .05rem .4rem; font-size: .74rem; }
 }
 
-/* ==== CCF-2D-UI-REDESIGN (spec multi-2d-ui-redesign-v1) ============================================================== */
-/* R1 (superseded by UI Redesign Slice 2): the Work Plan is a tab of the floating right-hand panel; these are its shared
-   metric, rack-table and commitment styles. The Slice 2 block at the end of this file lays the tab out. */
-.plan-metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .4rem; margin: 0; }
-.plan-metric { min-width: 0; margin: 0; padding: .35rem .55rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); }
-.plan-metric dt { color: var(--muted); font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-.plan-metric dd { margin: 0; }
-.plan-metric-value { color: var(--text); font-family: var(--font-display); font-size: 1.05rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.plan-metric-note { color: var(--faint); font-size: .7rem; line-height: 1.25; }
-.plan-metric[data-floor-applied="true"] { border-color: var(--gold); }
-.plan-metric.econ-loss .plan-metric-value { color: #ffb4a8; }
-.plan-metric.econ-gain .plan-metric-value { color: #a9e5b9; }
-.plan-metric[data-projection="unavailable"] .plan-metric-value { color: var(--faint); font-size: .9rem; }
-.plan-racks { display: grid; grid-template-columns: repeat(auto-fit, minmax(25rem, 1fr)); gap: .5rem .8rem; align-items: start; }
-.plan-racks > .plan-empty-racks, .plan-racks > details, .plan-racks > section.plan-area:only-of-type { grid-column: 1 / -1; }
-.plan-area { min-width: 0; overflow-x: auto; }
-.plan-area h4 { margin: .15rem 0 .2rem; font-size: .84rem; }
-.plan-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
-.plan-table caption { caption-side: top; }
-.plan-table th, .plan-table td { padding: .12rem .35rem; border-bottom: 1px solid rgba(61, 84, 109, .55); text-align: left; vertical-align: middle; white-space: nowrap; }
-.plan-table thead th { color: var(--muted); font-size: .66rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
-.plan-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .plan-tree { font-weight: 700; }
 .plan-fell-icon { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: .3rem; padding: 0; border-radius: 5px; vertical-align: middle; }
 .plan-fell-icon.wp-pending { border: 1.5px dashed var(--pending); background: transparent; }
 .disp-compact { display: inline-flex; flex-wrap: nowrap; gap: 2px; }
 .disp-compact .disp-btn { min-width: 0; min-height: 24px; padding: .05rem .4rem; font-size: .72rem; }
-.plan-table .exec-pill { padding: .02rem .4rem; font-size: .68rem; }
-button.plan-remove { display: inline-flex; align-items: center; gap: .25rem; min-width: 0; min-height: 24px; padding: .05rem .45rem; font-size: .72rem; }
 .plan-receipt { margin-top: .6rem; }
 .plan-receipt table { table-layout: fixed; overflow-wrap: anywhere; }
 .plan-receipt th, .plan-receipt td { padding-inline: .2rem; }
 .plan-quote-details { margin: .5rem 0; }
-.plan-commit-status { margin: 0; color: var(--text); font-size: .86rem; font-weight: 600; }
-.plan-commit-status[data-plan-state="approved"] { color: var(--approved); }
-.plan-commit-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .45rem; }
-.plan-commit-actions button { min-height: 38px; }
-.plan-commit-note { grid-column: 1 / -1; margin: 0; }
-@media (max-width: 1599px) {
-  .plan-metric-value { font-size: .95rem; }
-  /* Two racks side by side only when each keeps its full compact row; narrower (tutorial card beside it) they stack. */
-  .plan-racks { grid-template-columns: repeat(auto-fit, minmax(30rem, 1fr)); }
-  .plan-remove-word { display: none; }
-  .plan-table th, .plan-table td { padding: .1rem .2rem; }
-  .plan-table { font-size: .76rem; }
-  .disp-compact .disp-btn { padding: .02rem .28rem; font-size: .68rem; }
-  .plan-table .exec-pill { padding: 0 .3rem; font-size: .64rem; }
-  button.plan-remove { padding: .02rem .35rem; }
-  .plan-fell-icon { width: 17px; height: 17px; margin-right: .2rem; }
-  .plan-fell-icon svg { width: 13px; height: 13px; }
-}
 
 /* Then vs. Now inside History, under the recorded years (tutorial/runner.js fills #history-then-now). It scrolls on its own
    and takes at most about half the column, so the year list stays usable; the bar rows are narrowed to fit the column. */
@@ -1570,10 +1516,6 @@ body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: 152px; }
 .candidate-tools.ov-pill { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 3px; }
 .cand-crop[aria-pressed="true"] { background: #4a3510; color: #ffd27a; box-shadow: inset 0 0 0 1px #f0a63a; }
 .cand-habitat[aria-pressed="true"] { background: #16351d; color: #a6e3ad; box-shadow: inset 0 0 0 1px #3f9b54; }
-.batch-prune { margin: .45rem 0 .6rem; padding: .55rem .75rem; border: 1px solid var(--line); border-left: 4px solid #8fd18f; border-radius: 7px; background: var(--panel-2); }
-.batch-prune h3 { margin: 0 0 .25rem; font-size: .95rem; }
-.batch-prune p { margin: .15rem 0; }
-.batch-prune-metrics strong { font-variant-numeric: tabular-nums; }
 /* Scenario 1 Replica card in the Woodland Builder: one full-width row under the three presets. */
 .demo1-builder .d1-preset-replica { grid-column: 1 / -1; border-left: 4px solid #2fd3e6; }
 
@@ -1913,31 +1855,102 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   .workspace.fullscreen .add-dock .draft-line { line-height: 1.25; }
 }
 
-/* Work Plan tab: state heading, four stages, the marked trees, the quote, then the fixed commitment foot. */
-.workspace.fullscreen .side[data-pane="plan"] #pane-plan { display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; }
-#pane-plan .plan-sheet { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; margin: 0; padding: 0; border: 0; background: transparent; }
-#pane-plan .plan-sheet-head { flex: none; padding: .75rem 1rem .3rem; }
-#pane-plan .plan-sheet-title .ref-top { margin: 0; }
-#pane-plan .plan-sheet-title h2 { margin: .1rem 0 0; font-family: var(--font-display); font-size: 1.7rem; font-weight: 500; line-height: 1.15; }
-.plan-stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: .7rem 0 .2rem; padding: 0; list-style: none; counter-reset: none; }
-.plan-stages li { position: relative; display: grid; justify-items: center; gap: .25rem; margin: 0; padding: 0; border: 0; background: transparent; color: var(--faint); font-size: .8rem; font-weight: 700; }
-.plan-stages li::before { content: ""; position: absolute; top: 13px; left: -50%; right: 50%; height: 1px; background: var(--line); }
-.plan-stages li:first-child::before { display: none; }
-.plan-stages .stage-dot { position: relative; z-index: 1; display: grid; place-items: center; width: 26px; height: 26px; border: 1.5px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--faint); font-size: .74rem; }
-.plan-stages li[data-stage="done"] { color: var(--text); }
-.plan-stages li[data-stage="done"] .stage-dot { border-color: var(--muted); background: var(--muted); color: var(--panel); }
-.plan-stages li[data-stage="done"] .stage-dot::after { content: "✓"; position: absolute; }
-.plan-stages li[data-stage="done"] .stage-dot { color: transparent; }
-.plan-stages li[data-stage="done"] .stage-dot::after { color: var(--panel); }
-.plan-stages li[data-stage="now"] { color: var(--s2-butter); }
-.plan-stages li[data-stage="now"] .stage-dot { border-color: var(--s2-butter); color: var(--s2-butter); }
-#pane-plan .readout-unavailable { flex: none; margin: .3rem 1rem 0; }
-#pane-plan .plan-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: .35rem .7rem .6rem 1rem; }
-#pane-plan .plan-racks { grid-template-columns: minmax(0, 1fr); }
-#pane-plan .plan-area { overflow-x: auto; }
-#pane-plan .plan-state { margin: 0 0 .35rem; padding: .2rem 0; border: 0; background: transparent; }
-#pane-plan .plan-state .plan-total { font-size: .9rem; }
-#pane-plan .plan-state .small-note { margin: 0; font-size: .74rem; }
+/* Work Plan. Keep the camera and minimap inset in sync with this tab alone. */
+@media (min-width: 1200px) {
+  .workspace:has(#side[data-pane="plan"]) { --s2-panel-w: clamp(376px, 22vw, 414px); }
+}
+.workspace.fullscreen .side[data-pane="plan"] #pane-plan { display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; scrollbar-gutter: auto; }
+#pane-plan .plan-sheet {
+  --plan-gap: 1rem;
+  display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--plan-gap); min-height: 0;
+  margin: 0; padding: 1.1rem; border: 0; background: transparent; overflow-wrap: anywhere; overflow-y: auto;
+}
+.plan-sheet-head, .plan-commit-bar { flex: none; }
+.plan-sheet-title .ref-top, #plan-metrics .ref-top { margin: 0; gap: .45rem; align-items: center; }
+.plan-sheet-title .eyebrow { margin-right: auto; color: var(--s2-butter); }
+#plan-pill { border: 1px solid var(--gold-edge); border-radius: 6px; padding: .2rem .55rem; font-size: .75rem; font-weight: 700; color: var(--s2-butter); background: var(--panel); }
+#plan-heading { margin: 0; font-size: 1.85rem; font-weight: 500; line-height: 1.12; }
+#plan-metrics { display: grid; gap: var(--plan-gap); margin-top: var(--plan-gap); }
+.plan-counts { display: flex; align-items: center; background: rgba(0,0,0,.24); padding: .6rem 0; border-radius: 9px; }
+.plan-counts > span { flex: 1; display: flex; gap: .35rem; align-items: center; justify-content: center; font-size: .92rem; }
+.plan-counts > span + span { border-left: 1px solid var(--line); }
+#plan-metrics .ref-top { color: var(--muted); font-size: .88rem; }
+#plan-metrics h3, .work-plan-orders-collapse > summary { margin: 0; font: 500 1.35rem/1.2 var(--font-display); color: var(--text); }
+.plan-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .38rem; margin: .35rem 0 0; }
+.plan-metric { padding: .55rem; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); }
+.plan-metric dt { color: var(--muted); font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.plan-metric dd { margin: 0; }
+#pane-plan .plan-metric-value { white-space: normal; overflow-wrap: anywhere; font: 500 1.85rem/1.15 var(--font-display); font-variant-numeric: tabular-nums; }
+#plan-metrics .plan-metric:last-child dd { color: #b6eaca; }
+#plan-money { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#pane-plan #plan-money dd { font-size: 1.05rem; }
+#pane-plan #plan-money .plan-metric-note { color: var(--muted); font-size: .75rem; }
+.plan-metric[data-floor-applied="true"] { border-color: var(--gold); }
+.plan-metric.econ-loss .plan-metric-value { color: #ffb4a8; }
+.plan-metric.econ-gain .plan-metric-value { color: #a9e5b9; }
+#pane-plan .readout-unavailable { margin: 0; max-height: 20vh; overflow-y: auto; }
+.plan-sheet-body { flex: 1 1 auto; min-height: 5rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--muted) var(--edge); }
+#plan-recovery > p, #plan-recovery > details { margin: 0 0 var(--plan-gap); font-size: .9rem; }
+.work-plan-orders-collapse > summary { cursor: pointer; padding: .15rem 0; }
+.work-plan-orders-collapse > summary:focus-visible { outline: 2px solid var(--gold-edge); outline-offset: -2px; }
+#pending-orders-summary::after { content: attr(data-rack); float: right; color: var(--s2-butter); font: 600 .85rem/1.5 var(--font-body); }
+.plan-area h4 { margin: .25rem 0; color: var(--s2-butter); font: 600 .85rem/1.3 var(--font-body); }
+.pending-trees { padding: 0; margin: 0; list-style: none; border-top: 1px solid var(--line); }
+.tree-order {
+  display: grid; grid-template-columns: 58px minmax(0, 1fr) auto auto; gap: 0 .4rem; align-items: center;
+  font-size: .91rem; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--line); padding-block: .58rem;
+}
+.order-symbol { display: flex; justify-content: center; }
+.order-symbol svg { max-width: 100%; }
+.order-tree { color: var(--muted); }
+.order-tree strong { margin-right: .25rem; color: var(--text); white-space: nowrap; }
+.order-action { display: flex; align-items: center; gap: .25rem; }
+.order-kind { color: #f7d492; }
+.tree-order > button { grid-column: 4; grid-row: 1; min-height: 32px; padding: .15rem .45rem; font-size: .84rem; }
+.tree-order details { display: contents; }
+.tree-order summary { grid-column: 3; grid-row: 1; cursor: pointer; color: var(--approved); list-style: none; padding-block: .4rem; font-weight: 650; }
+.tree-order details[open] summary, .tree-order summary:hover { text-decoration: underline; }
+.tree-order details::details-content, .tree-order details > div { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+.tree-order details > div { padding: .45rem; background: var(--panel-2); border-radius: 6px; }
+.tree-order details p, .approved-state p { margin: .2rem 0; }
+.plan-total { font-weight: 650; color: var(--approved); }
+.plan-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .82rem; }
+.plan-table th, .plan-table td { padding: .25rem .1rem; border-bottom: 1px solid var(--edge); text-align: left; }
+.plan-table :is(.exec-pill, .disp-pill) { white-space: normal; padding: 0; }
+#pane-plan .disp-compact { flex-wrap: wrap; }
+#pane-plan .economy-quote table, #pane-plan .plan-compare-table { table-layout: fixed; width: 100%; }
+#pane-plan .plan-compare-count, #pane-plan .economy-quote :is(td, th) { white-space: normal; }
+.batch-prune {
+  display: grid; flex: none; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .45rem;
+  padding: .6rem; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); font-size: .85rem;
+  max-height: 20vh; overflow-y: auto;
+}
+.batch-prune summary { cursor: pointer; }
+#batch-prune-heading { font: 500 1.18rem/1.2 var(--font-display); }
+#batch-prune-metrics { display: block; color: var(--muted); }
+.batch-prune p { margin: .35rem 0; }
+#batch-prune-queue { min-height: 32px; padding: .25rem .45rem; }
+.plan-commit-note { margin: 0 0 .55rem; font-size: .88rem; color: var(--muted); }
+.plan-commit-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.plan-commit-actions button { min-width: 0; min-height: 44px; padding: .4rem .2rem; font-size: .94rem; font-weight: 700; overflow-wrap: normal; }
+#pane-plan #approve:enabled { border-color: var(--approved); background: var(--approved); color: #071928; }
+#pane-plan #approve:enabled:hover { background: #a3d3ef; }
+#approve[hidden] + #execute { grid-column: 1 / -1; }
+@media (max-height: 820px), (max-width: 1599px) {
+  #pane-plan .plan-sheet { --plan-gap: .5rem; padding: .65rem .85rem; }
+  #plan-heading { font-size: 1.52rem; }
+  .plan-counts { padding: .35rem 0; }
+  .plan-counts > span, #plan-metrics .ref-top, #plan-recovery > p { font-size: .82rem; }
+  #plan-metrics h3, .work-plan-orders-collapse > summary { font-size: 1.15rem; }
+  .plan-metric { padding: .32rem .48rem; }
+  #pane-plan .plan-metric-value { font-size: 1.55rem; }
+  .tree-order { font-size: .82rem; padding-block: .28rem; gap: 0 .25rem; }
+  .tree-order > button, #batch-prune-queue { font-size: .78rem; min-height: 30px; }
+  .batch-prune { padding: .35rem .45rem; font-size: .78rem; }
+  #batch-prune-heading { font-size: 1.05rem; }
+  .plan-commit-note { font-size: .8rem; margin-bottom: .35rem; }
+  .plan-commit-actions button { min-height: 38px; font-size: .86rem; }
+}
 #quick-mark-open { min-height: 28px; border-radius: 999px; padding: .15rem .65rem; }
 #quick-mark, #quick-mark-done { padding: .6rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); font-size: .85rem; }
 .quick-mark-scopes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
@@ -1947,32 +1960,6 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .quick-mark-row { display: flex; justify-content: space-between; gap: .4rem; }
 #quick-mark-stage:enabled { color: var(--gold-text); border-color: var(--s2-butter); background: var(--s2-butter); }
 #quick-mark-stage:enabled:hover { background: var(--gold-edge); }
-.plan-quote-heading { margin: .7rem 0 .35rem; font-family: var(--font-display); font-size: 1.1rem; font-weight: 600; }
-#pane-plan .plan-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; padding: 0; border: 0; }
-#pane-plan .plan-metric { border-radius: 12px; background: var(--panel-2); }
-#pane-plan .plan-metric-value { white-space: normal; overflow-wrap: anywhere; }
-.work-plan-orders-collapse { margin: .55rem 0; min-width: 0; }
-.work-plan-orders-collapse > summary { padding: .5rem .65rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel-2); cursor: pointer; font-weight: 600; }
-.work-plan-orders-collapse > summary:focus-visible { outline: 2px solid var(--gold-edge); outline-offset: -2px; }
-.work-plan-orders-collapse[open] > summary { margin-bottom: .35rem; }
-#pane-plan .plan-commit-bar { display: grid; flex: none; grid-template-columns: minmax(0, 1fr); gap: .35rem; margin: 0; padding: .7rem 1rem .8rem; border-top: 1px solid var(--edge); background: var(--plan-overlay-bg); }
-/* Keep approval controls fixed above the scrollable orders, with basal area in the first metric row. */
-#pane-plan .plan-sheet:has([data-plan-state="approved"]) .plan-sheet-body { order: 1; }
-#pane-plan .plan-sheet:has([data-plan-state="approved"]) [data-metric="basal"] { order: -1; }
-#pane-plan .plan-commit-actions { justify-content: stretch; }
-#pane-plan .plan-commit-actions button { flex: 1 1 auto; min-height: 44px; border-radius: 999px; font-weight: 700; }
-#pane-plan #approve { border-color: var(--approved); background: var(--approved); color: #071928; }
-#pane-plan #approve:hover { background: #a3d3ef; }
-#pane-plan .plan-commit-status { font-size: .8rem; }
-#pane-plan .plan-commit-note { font-size: .72rem; }
-@media (max-width: 1599px) {
-  #pane-plan .plan-sheet-head { padding: .6rem .8rem .2rem; }
-  #pane-plan .plan-sheet-title h2 { font-size: 1.35rem; }
-  #pane-plan .plan-sheet-body { padding: .3rem .55rem .5rem .8rem; }
-  #pane-plan .plan-commit-bar { padding: .55rem .8rem .65rem; }
-  #pane-plan .plan-commit-actions button { min-height: 38px; }
-  .plan-stages { margin-top: .5rem; }
-}
 
 /* ---- Blank start: until a woodland is chosen the map and the woodland chrome stay hidden (the Starting Menu covers it). ---- */
 .workspace[data-blank-start] .ov-top-left,
@@ -2046,29 +2033,6 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 }
 
 /* ---- Slice 2 polish ---- */
-/* The four Work Plan stages replace the old three-step stepper text (no counter or arrows). */
-.plan-stages li::before { content: ""; }
-.plan-stages li + li::before { content: ""; }
-.plan-stages li:first-child::before { display: none; }
-/* Marked trees as compact cards in the 400 / 320 px tab: tree, species and diameter, Sell / Keep / Deadwood, Remove. The
-   contractor-only executor note stays in each row's tooltip and in the quote details. */
-#pane-plan .plan-table, #pane-plan .plan-table tbody { display: block; width: 100%; }
-#pane-plan .plan-table thead { display: none; }
-#pane-plan .plan-table tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "tree tree disp rm" "sp dbh disp rm"; align-items: center; column-gap: .45rem; margin: .35rem 0; padding: .45rem .55rem; border: 1px solid var(--edge); border-radius: 12px; background: var(--panel-2); }
-#pane-plan .plan-table th, #pane-plan .plan-table td { padding: 0; border: 0; }
-#pane-plan .plan-table tr > :nth-child(1) { grid-area: tree; font-size: .86rem; }
-#pane-plan .plan-table tr > :nth-child(2) { grid-area: sp; color: var(--muted); font-size: .74rem; }
-#pane-plan .plan-table tr > :nth-child(3) { grid-area: dbh; color: var(--muted); font-size: .74rem; text-align: left; }
-#pane-plan .plan-table tr > :nth-child(3)::before { content: "· "; }
-#pane-plan .plan-table tr > :nth-child(3)::after { content: " cm"; }
-#pane-plan .plan-table td:has(.disp-compact) { grid-area: disp; }
-#pane-plan .plan-table td:has(.exec-pill) { display: none; }
-#pane-plan .plan-table td:has(.plan-remove) { grid-area: rm; }
-#pane-plan .plan-table .disp-compact { padding: 2px; border: 1px solid var(--edge); border-radius: 999px; }
-#pane-plan .plan-table .disp-compact .disp-btn { min-height: 26px; padding: 0 .5rem; border: 0; border-radius: 999px; font-size: .72rem; }
-#pane-plan .plan-remove-word { display: none; }
-#pane-plan button.plan-remove { width: 28px; min-height: 28px; padding: 0; justify-content: center; border-radius: 999px; }
-#pane-plan .plan-area { overflow-x: visible; }
 /* The tutorial card keeps to the step itself; Pause this lesson and Show all controls live in the lessons list (Learn). */
 .tutorial-dock .tutorial-simplify-row, .tutorial-dock .tutorial-pause-row { display: none; }
 .tutorial-menu-running { margin: .2rem 0 .5rem; font-size: .84rem; }
@@ -2101,28 +2065,6 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   .workspace.fullscreen #tree-panel .key-facts dt { font-size: .56rem; letter-spacing: .06em; }
   .ov-foot .woodland-minimap { padding: 3px 5px; }
   .ov-foot .minimap-svg, .ov-foot .woodland-minimap.compact .minimap-svg { height: 52px; }
-  #pane-plan .plan-commit-status { font-size: .72rem; }
-  #pane-plan .plan-commit-note { font-size: .66rem; }
-}
-/* Review R4 (1280x720): the marked trees and the live Quote read first and fit above the fixed approval foot. Laptop widths
-   only: two-line row cards (tree, Sell/Keep/Deadwood and remove, then species and diameter), compact quote tiles. The
-   pending-state note is left to the foot, whose status line and Approve label already say that nothing is felled yet, and
-   the "No pending orders in Rack N" line to the plan total above, which already gives each rack's count. */
-@media (max-width: 1599px) {
-  #pane-plan .plan-table tr { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "tree disp rm" "sp dbh dbh"; row-gap: 0; column-gap: .3rem; margin: .25rem 0; padding: .25rem .4rem; }
-  #pane-plan .plan-table td:has(.disp-compact) { justify-self: end; }
-  #pane-plan .plan-table .disp-compact .disp-btn { min-height: 24px; padding: 0 .4rem; font-size: .68rem; }
-  #pane-plan button.plan-remove { width: 24px; min-height: 24px; }
-  #pane-plan .plan-state { margin: 0 0 .15rem; padding: 0; }
-  #pane-plan .pending-state .small-note { display: none; }
-  #pane-plan .plan-area h3, #pane-plan .plan-area h4 { margin: .15rem 0 0; font-size: .9rem; }
-  #pane-plan .plan-empty-racks { display: none; }
-  #pane-plan .plan-quote-heading { margin: .35rem 0 .25rem; font-size: 1rem; }
-  #pane-plan .plan-metrics { gap: .3rem; }
-  #pane-plan .plan-metric { padding: .25rem .45rem; border-radius: 10px; }
-  #pane-plan .plan-metric dt { font-size: .56rem; letter-spacing: .03em; line-height: 1.25; }
-  #pane-plan .plan-metric-value { font-size: .92rem; line-height: 1.2; }
-  #pane-plan .plan-metric-note { font-size: .6rem; line-height: 1.2; }
 }
 
 /* ==== UI Redesign Slice 3 (Overlays menu, Map Key, More views, Ground / Plant / Spot Clear, utility controls) ============ */
@@ -2517,9 +2459,6 @@ body[data-encyclopedia="open"] .start-menu-panel, body[data-encyclopedia="open"]
 /* ---- Playtest fixes lane 2 (controls, undo Fell, Work Plan, Growth & Response) ---- */
 .crop-conflict-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0 0; }
 .insp-remove-row { margin-top: .35rem; }
-/* R4: the whole "before → after · x.x % reduction" reading stays visible: it wraps instead of ending in an ellipsis. */
-.plan-metric[data-metric="basal"] { grid-column: 1 / -1; }
-.plan-metric[data-metric="basal"] .plan-metric-value { overflow: visible; white-space: normal; text-overflow: clip; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 /* R5: Growth & Response in History. The note shows only until the lesson runner fills the comparison. */
 #learn-then-now:not([hidden]) + .growth-response-empty { display: none; }
 
@@ -2895,6 +2834,9 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 
 .tutorial-tag-key { display: grid; gap: .35rem; margin-block: .6rem; font-size: .82rem; }
 .tutorial-tag-key [data-tag-item] { display: flex; align-items: center; gap: .5rem; }
+.competitor-key { padding: 0; gap: .5rem; list-style: none; line-height: 1.35; }
+.competitor-key li { display: grid; grid-template-columns: 72px 1fr; gap: .55rem; align-items: center; }
+.competitor-key li > span:first-child { display: flex; gap: 3px; justify-content: center; }
 
 @media (max-width: 1440px), (max-height: 780px) {
   /* Playtest fixes 2026-12-17: the card may run down to one gap above the lens bar (the same cap as on large screens), so
@@ -3099,7 +3041,6 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 /* Split tree view. The camera, toolbar and minimap use the same inset as the panel. */
 @media (min-width: 1200px) {
   .workspace:has(#side[data-pane="tree"]) { --s2-panel-w: clamp(444px, 28vw, 538px); }
-  .workspace:has(#side[data-pane="plan"]) { --s2-panel-w: clamp(438px, 28.125vw, 540px); }
   .workspace.fullscreen #tree-panel .ref-card {
     display: grid; grid-template-columns: minmax(0, 1fr) clamp(152px, 10vw, 182px);
     grid-template-areas: "identity actions" "form actions" "metrics metrics";
@@ -3134,25 +3075,6 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #tree-comparison b { color: #b7d9ed; }
 #tree-comparison strong { color: #c3eccb; }
 #tree-comparison span:nth-child(even) { text-align: right; }
-.pending-trees { padding: 0; margin: 0; list-style: none; }
-#pane-plan .tree-order {
-  display: grid; grid-template-columns: 1fr 1.12fr .83fr 1.1fr 1.15fr 1.34fr; gap: 0 .25rem; align-items: center;
-  font-size: .83rem; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--edge);
-  padding-block: .22rem; white-space: nowrap;
-}
-.tree-order .order-kind { color: #f7d492; font-weight: 650; }
-.tree-order > button { grid-column: 6; grid-row: 1; min-height: 30px; padding: .18rem .3rem; font-size: inherit; }
-.tree-order details { display: contents; }
-.tree-order summary { grid-column: 5; grid-row: 1; cursor: pointer; color: #c2dcd0; }
-.tree-order details::details-content { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
-.tree-order details > div { grid-column: 1 / -1; grid-row: 2; padding: .45rem; white-space: normal; overflow-wrap: anywhere; }
-.tree-order details p { margin: 0; }
-#pane-plan .plan-metrics:has([data-metric="fells"]:first-child + [data-metric="basal"]:last-child) {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-}
-#pane-plan .plan-metrics [data-metric="fells"]:first-child + [data-metric="basal"]:last-child {
-  grid-column: 2; grid-row: 1;
-}
 @media (min-width: 1200px) and (max-height: 820px) {
   .workspace.fullscreen #tree-panel .ref-card { gap: .12rem .45rem; }
   .workspace.fullscreen #tree-panel .mark-actions button { min-height: 26px; font-size: .76rem; }
@@ -3165,9 +3087,6 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   .workspace.fullscreen #tree-panel .comp-row label { min-height: 35px; }
   .workspace.fullscreen #tree-panel .comp-line { gap: .35rem; font-size: .7rem; }
   #tree-comparison { padding: .3rem .4rem; margin-block: .15rem; font-size: .75rem; }
-  #pane-plan .tree-order { font-size: .76rem; padding-block: .12rem; }
-  #pane-plan .plan-area { margin-block: .15rem; padding-top: .15rem; }
-  .work-plan-orders-collapse > summary { padding: .3rem .55rem; }
 }
 
 @media (min-width: 1200px) and (max-width: 1450px) {

@@ -1215,6 +1215,11 @@ function renderStepCard(lesson, entry, step, snapshot) {
     }
     const howParts = paragraphs(step.how);
     const how = el('div', { id: 'tutorial-how', class: 'tutorial-how' }, ...howParts);
+    // The full reading key stays the same even with no tree or competition report selected.
+    if (step.iconRows) how.prepend(el('ul', { class: 'tutorial-tag-key competitor-key', 'data-no-controls': '' },
+      ...step.iconRows.map(({ keys, text }) => el('li', null,
+        el('span', null, ...keys.map(key => el('span', { 'data-tag-item': key }, fieldIcon(key)))),
+        el('span', null, text)))));
     card.append(how);
     const howTopic = step.howTopic ? topicById(step.howTopic) : null;
     if (howTopic) {
