@@ -78,7 +78,16 @@ Shader "CCF/Rack Ring"
                 offset.y += (drawn - own) * abs(side.y) * sign(UNITY_MATRIX_P._m11);
                 Varyings o;
                 o.position = edge;
-                if (edge.w > .01) o.position.xy += offset / (.5 * _ScreenParams.xy) * edge.w;
+                if (edge.w > .01)
+                {
+                    o.position.xy += offset / (.5 * _ScreenParams.xy) * edge.w;
+                    // Keep the projected edge on the sampled floor. Test it a little
+                    // nearer along the same sightline to clear moss, twigs and loose
+                    // litter. Cap the allowance so nearer trunks still hide the line.
+                    float allowance = min(.30, edge.w * .035);
+                    float4 nearer = mul(UNITY_MATRIX_P, float4(0, 0, allowance - edge.w, 1));
+                    o.position.z = nearer.z * (edge.w / nearer.w);
+                }
                 o.across = float2(input.along.w * (drawn + .5), drawn);
                 o.pattern = input.pattern.xy;
                 o.colour = input.colour;

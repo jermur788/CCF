@@ -179,6 +179,22 @@ public sealed class RackFieldVisitTests
         Assert.That(Frame(8.1f, 7.9f), Is.EqualTo("A"));
         Assert.That(Frame(10, 6), Is.EqualTo("B"));
         Assert.That(Frame(4, 13, true), Is.EqualTo("B"));
-        Assert.That(Frame(4, 13), Is.EqualTo("A"));
+        Assert.That(Frame(4, 13), Is.EqualTo("B"), "Facing a nearer tree is not a new aim");
+        Assert.That(Frame(4, 20), Is.EqualTo("A"));
+    }
+
+    [Test]
+    public void TurningAndWalkingAcrossAnotherGroupKeepsTheAimedCrop()
+    {
+        var lens = new RackLensFocus();
+        for (int distance = 1; distance <= 15; distance++)
+        {
+            lens.Begin(true, Vector2.zero, distance % 2 == 0 ? Vector2.left : Vector2.right);
+            lens.Consider("held", Vector2.up * distance, true, distance == 1);
+            lens.Consider("other", Vector2.right, true, false);
+            lens.End();
+            Assert.That(lens.Crop, Is.EqualTo("held"));
+            Assert.That(lens.Strength(distance), Is.EqualTo(1));
+        }
     }
 }

@@ -59,7 +59,11 @@ internal sealed class RingMesh
         mesh.SetUVs(2, Edges);
         mesh.SetColors(Colours);
         mesh.SetTriangles(Triangles, 0);
-        mesh.RecalculateBounds();
+        // The vertices are centre lines. Include both edges and the extra
+        // screen-space width at the limit of a trunk click.
+        var bounds = mesh.bounds;
+        bounds.Expand(.24f);
+        mesh.bounds = bounds;
     }
 }
 
@@ -126,7 +130,7 @@ internal static class RackRings
     };
 
     // The width of every line and of the dots, in metres, for any size of tree. Lift keeps them clear of the litter.
-    public const float Line = .035f, Dot = .07f, DotLong = .14f, Lift = .014f;
+    public const float Line = .035f, Dot = .07f, DotLong = .14f, Lift = .028f;
 
     public static RingShape Shape(RingKind kind) => kind switch {
         RingKind.Crop => new RingShape(0, 1),

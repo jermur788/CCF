@@ -8,8 +8,7 @@ internal sealed class RackLensFocus
     string held, best, dismissed;
     bool stillFacingDismissed;
     bool enabled, stillNear;
-    float bestScore, heldDistance;
-    bool direct;
+    float bestScore;
     Vector2 here, forward;
 
     public string Crop { get; private set; }
@@ -28,7 +27,6 @@ internal sealed class RackLensFocus
         here = position;
         forward = heading.normalized;
         best = null;
-        direct = false;
         stillNear = false;
         bestScore = float.MaxValue;
         stillFacingDismissed = false;
@@ -40,17 +38,12 @@ internal sealed class RackLensFocus
         if (!enabled || !marked) return;
         var delta = at - here;
         float metres = delta.magnitude;
-        if (id == held && metres <= Release)
-        {
-            stillNear = true;
-            heldDistance = metres;
-        }
+        if (id == held && metres <= Release) stillNear = true;
         if (metres > Reach) return;
         if (aimed)
         {
             dismissed = null;
             held = id;
-            direct = true;
             stillNear = true;
             return;
         }
@@ -76,7 +69,8 @@ internal sealed class RackLensFocus
     public void End()
     {
         if (!stillFacingDismissed) dismissed = null;
-        if (!stillNear || !direct && best != held && bestScore + 1 < heldDistance) held = null;
+        // A nearer facing preview must not steal a deliberate aim as we circle it.
+        if (!stillNear) held = null;
         Crop = held ?? best;
     }
 }

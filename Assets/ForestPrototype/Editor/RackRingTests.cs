@@ -108,6 +108,24 @@ public sealed class RackRingTests
     }
 
     [Test]
+    public void CullingBoundsIncludeBothEdgesOnUnevenGround()
+    {
+        float Surface(float x, float z) => .08f * Mathf.Sin(x * 4 + z) + .1f * z;
+        var line = Drawn(RingKind.Crop, 2, Surface);
+        var mesh = new Mesh();
+        try
+        {
+            line.Fill(mesh);
+            foreach (var edge in line.Edges)
+            {
+                Assert.That(edge.y - Surface(edge.x, edge.z), Is.EqualTo(RackRings.Lift).Within(.0001f));
+                Assert.That(mesh.bounds.Contains(edge), Is.True);
+            }
+        }
+        finally { UnityEngine.Object.DestroyImmediate(mesh); }
+    }
+
+    [Test]
     public void RingsLieFlatOnTheFloorAtTheirRadius()
     {
         var centre = new Vector3(4, 0, 7);
