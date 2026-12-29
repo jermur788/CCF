@@ -139,7 +139,7 @@ internal sealed class RackTablet
     MapGesture gesture;
     // Choose the initial scale after layout. Expanding or rotating the same
     // map keeps the player's centre, zoom and selection.
-    bool frameOnLayout;
+    bool frameOnLayout, adjusted;
     object drawn, grounded, placedFor;
     string laidOut;
 
@@ -250,6 +250,7 @@ internal sealed class RackTablet
         // A new mark keeps the view; a different set of racks starts from the opening frame.
         if (next != bounds)
         {
+            adjusted = false;
             view = RackTabletView.Fit(next);
             frameOnLayout = true;
         }
@@ -275,6 +276,9 @@ internal sealed class RackTablet
             gesture.Cancel();
             frameOnLayout = true;
         }
+        // An untouched map opens to the working section in the hand and
+        // all racks in full screen. Keep a deliberate pan or zoom in both.
+        if (state.Expanded != next.Expanded && !adjusted) frameOnLayout = true;
         state = next;
         if (state.Expanded) body.FullMap();
         else body.Present(GuideLeft);
@@ -287,7 +291,9 @@ internal sealed class RackTablet
         }
         if (changed) state.Waypoint.Check(state.Summaries);
         if (changed || visible == null) Fit();
-        if (frameOnLayout && canvas.contentRect.width > 0 && canvas.contentRect.height > 0)
+        bool laidOutForMode = state.Expanded ? canvas.contentRect.width > RackTabletBody.ShortSide + 1 :
+            Mathf.Abs(canvas.contentRect.width - RackTabletBody.ShortSide) < 1;
+        if (Book.Mapping && frameOnLayout && laidOutForMode && canvas.contentRect.height > 0)
         {
             var rack = visible.FirstOrDefault(m => m.Rack == state.Occupied);
             Rect section = state.Guide.HasSection ? state.Guide.Section : rack?.Bounds ?? bounds;
@@ -390,7 +396,7 @@ internal sealed class RackTablet
                 {
                     // A change of aspect ratio at high zoom can crop the south
                     // edge. Centre the pick before the plot starts shrinking.
-                    if (view.Zoom > 1) view = new RackTabletView(view.Zoom, hit.Tree.Point).Clamped(bounds);
+                    if (view.Zoom > 1) Move(new RackTabletView(view.Zoom, hit.Tree.Point).Clamped(bounds));
                     Picked?.Invoke(hit.Tree.Point);
                 }
             }
@@ -421,6 +427,7 @@ internal sealed class RackTablet
 
     void Move(RackTabletView next)
     {
+        adjusted = true;
         view = next;
     }
 
@@ -429,8 +436,7 @@ internal sealed class RackTablet
     {
         Rect area = canvas.contentRect;
         var anchor = local.HasValue ? view.Unproject(local.Value, area, bounds) : view.Centre;
-        var next = view.ZoomAt(factor, anchor, bounds);
-        view = next;
+        Move(view.ZoomAt(factor, anchor, bounds));
     }
 
     (RackMapSummary Map, RackCrown Tree)? Find(string id)

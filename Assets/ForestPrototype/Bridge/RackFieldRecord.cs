@@ -93,6 +93,7 @@ internal sealed partial class RackNotebook
             Text(row, other.HasValue ? FormattableString.Invariant($"{Vector2.Distance(tree.Point, other.Value.Point):0.0} m") : "—", "tree-distance");
             Text(row, other?.Dbh > 0 ? FormattableString.Invariant($"{other.Value.Dbh:0.0} cm") : "—", "tree-dbh");
         }
+        list.EnableInClassList("many-forms", stems.Count >= 4);
         var forms = Box(list, "book-line", "record-key");
         Text(forms, "Stem", "book-bold", "key-title");
         foreach (var form in stems)

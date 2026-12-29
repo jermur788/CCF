@@ -243,8 +243,16 @@ internal sealed partial class RackNotebook
     internal void Index(in RackHudState s, TabletScope scope, float scale, string extent, bool partial, bool rivals)
     {
         bool upright = root.ClassListContains("portrait");
-        if (upright && tools.parent != footer) footer.Add(tools);
-        if (!upright && tools.parent != ledger) ledger.Insert(ledger.IndexOf(lower), tools);
+        if (upright && tools.parent != footer)
+        {
+            footer.Add(tools);
+            tools.Insert(0, ZoomOut);
+        }
+        if (!upright && tools.parent != ledger)
+        {
+            ledger.Insert(ledger.IndexOf(lower), tools);
+            tools.Insert(0, Scope);
+        }
         title.text = $"Rack {s.Occupied + 1}";
         countsTitle.text = s.PartialRack ? "Marks unavailable" : "RACK MARKS";
         counts[0].text = s.PartialRack ? "—" : s.Draft.Crop.ToString();

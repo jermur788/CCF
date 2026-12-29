@@ -169,18 +169,22 @@
 .map-footer .book-tools .book-grow { flex-basis: auto; }
 .map-footer .book-tools .book-gold { display: none; }
 .portrait .rack-counts { display: flex; margin-top: 9px; font-size: 18px; }
-.portrait .tree-drawer { flex-wrap: wrap; padding: 0 8px; }
-.portrait .tree-drawer .book-grow { min-width: 100%; }
-.portrait .tree-drawer .book-button { height: 30px; }
+.portrait .tree-drawer { padding: 0 10px; }
+.portrait .tree-drawer .book-bold { font-size: 19px; }
+.portrait .tree-drawer .book-muted { font-size: 17px; }
+.portrait .tree-drawer .book-button { height: 45px; font-size: 19px; padding: 0 8px; }
+.portrait .tree-drawer .book-close { width: 40px; font-size: 24px; }
 .portrait .tablet-plan { padding: 18px; font-size: 20px; }
 .portrait .plan-head { flex-direction: column; align-items: flex-start; }
 .portrait .plan-head .book-grow { flex-basis: auto; }
 .portrait .plan-card { padding: 9px 6px; }
 .portrait .plan-count { font-size: 18px; }
 .portrait .plan-row { height: 50px; }
+.portrait .plan-row .book-muted { font-size: 18px; }
+.portrait .plan-rack { font-size: 17px; }
 .portrait .plan-species { display: none; }
 .portrait .plan-id { flex-grow: 1; width: auto; }
-.tablet.portrait .plan-badge { font-size: 14px; width: 98px; margin-right: 7px; }
+.tablet.portrait .plan-badge { font-size: 18px; width: 124px; margin-right: 7px; }
 
 .inspection-chip { align-self: flex-start; margin-top: 3px; border-width: 1px; border-radius: 5px; }
 .inspection-chip-text { margin-right: 3px; -unity-font-definition: resource("TabletFonts/Figtree-Bold"); }
@@ -387,6 +391,7 @@
 .record-key .key-title { width: 74px; }
 .record-key .key-word { margin-right: 12px; }
 .portrait .competitors { margin-left: 0; }
+.portrait .competitors.many-forms .tree-row { height: 51px; }
 .portrait .crop-record { flex-grow: 0; flex-basis: auto; margin-bottom: 10px; }
 .portrait .crop-record .tree-portrait { width: 98px; height: 122px; }
 .portrait .crop-record .record-head { min-height: 122px; }

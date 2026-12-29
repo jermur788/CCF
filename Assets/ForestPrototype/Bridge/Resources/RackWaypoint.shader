@@ -56,7 +56,7 @@ Shader "CCF/Rack Waypoint"
                     float2 run = (tangent.xy * clip.w - clip.xy * tangent.w) * _ScreenParams.xy;
                     float2 side = normalize(float2(-run.y, run.x) + float2(0, 1e-6));
                     float2 offset = side * along.w * width;
-                    offset.y += abs(side.y) * width * sign(UNITY_MATRIX_P._m11);
+                    offset.y += width * sign(UNITY_MATRIX_P._m11);
                     o.position = clip;
                     o.position.xy += offset * 2 / _ScreenParams.xy * clip.w;
                     o.pixel = float2(0, along.w * width);
@@ -76,8 +76,8 @@ Shader "CCF/Rack Waypoint"
                     softness = 1 - .5 * smoothstep(.5, 1, abs(i.pixel.x) / i.collar);
                 }
                 float cover = saturate(.5 + scale - distance);
-                half3 gold = half3(1, .71, .24) + half3(0, .07, .08) * (_Width - 2);
-                return half4(lerp(half3(.055,.032,.009), gold, saturate(.5 - distance)), cover * _Opacity * softness);
+                half3 gold = half3(1.15, .76, .25) + half3(.15, .11, .08) * (_Width - 2);
+                return half4(lerp(half3(.016,.01,.004), gold, saturate(.5 - distance)), cover * _Opacity * softness);
             }
             ENDHLSL
         }
