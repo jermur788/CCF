@@ -3,7 +3,7 @@ using System.Linq;
 using UnityEngine;
 
 // What the walk guide says, built from the walk's state alone so it can be read and tested
-// without a scene. Player-facing text says "Woodland Map" for the 2D game; code keeps
+// without a scene. Player-facing text says "Stand Map" for the 2D game; code keeps
 // "Management" for the server it talks to.
 
 // The small drawing at the top of the guide panel, one per key idea (see RackInk.Diagram).
@@ -180,13 +180,6 @@ internal static class RackCoach
                     "Look for a full crown and a straight trunk. " + SpacingGuide,
                     $"{cropLens} Use E to inspect. {Can("CropTree", "C")} to keep it. Use X only if a rival needs removing.",
                     "Amber rings are suggestions. You can choose another tree. Leave free crowns alone.");
-            case RackStep.Tablet:
-                return Card("Check your marks", "Your draft has the trees you need for this example.",
-                    "Press Tab to raise the Field Tablet. Look at how your marks are spaced.",
-                    "The tablet shows the same trees from above.");
-            case RackStep.TabletInspect:
-                return Card("Look at the spacing", "Can you find the trees you marked on the tablet?",
-                    "When you’re ready, press Esc to lower it.", "You can still change any mark before leaving.");
             case RackStep.Review:
                 return Card("See your work from above",
                     "Next is the Stand Map. It shows the whole woodland and your draft marks from above.",

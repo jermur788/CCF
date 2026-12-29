@@ -12,7 +12,8 @@ internal sealed class RackFieldVisit
     readonly RackRegeneration.Cell bright, shade;
     readonly Vector2? stump;
     RackCrown? retained;
-    bool compared, reachedStump, checkedCrown;
+    internal Vector2? CropPoint => retained?.Point;
+    bool compared, reachedStump, checkedCrown, mapSeen;
     RackHalfReport shownHalf;
     RackGuide halfGuide;
     public Vector2? Destination { get; private set; }
@@ -115,6 +116,11 @@ internal sealed class RackFieldVisit
         {
             case RackVisit.SecondHalf:
                 // RackStand replaces the report when marks, rivals or suggestions change.
+                if (tablet && !mapSeen)
+                {
+                    mapSeen = true;
+                    shownHalf = null;
+                }
                 if (half != null && half == shownHalf && section == halfGuide.Section) return halfGuide;
                 half ??= new RackHalfReport();
                 shownHalf = half;
@@ -124,7 +130,8 @@ internal sealed class RackFieldVisit
                     "Protect a Habitat Tree. Aim at any unmarked living trunk in the dashed half. Press H and left-click." +
                     (half.HabitatSuggested ? " Press F for green rings in Habitat Lens." : " No green ring needed.");
                 halfGuide = new RackGuide(RackStep.HalfCrop, "Your second half",
-                    "Spread your choices across the dashed half of Rack 1. Leave a crown alone if it has room.",
+                    mapSeen ? "Spread your choices across the dashed half of Rack 1. Leave a crown alone if it has room." :
+                        "Your Field Tablet shows Rack 1 from above. The dashed outline marks the half ahead of you.",
                     new[] {
                         $"Mark well-spaced Crop Trees · {half.New} marked",
                         half.New == 0 ? "Mark 1–2 rivals where needed." :
@@ -132,7 +139,8 @@ internal sealed class RackFieldVisit
                         habitat
                     },
                     new[] { half.New > 0, half.New > 0 && half.WithOneOrTwo == half.New, half.HalfHabitat },
-                    false, section, "Return when ready. " + RackCoach.ReturnHow,
+                    false, section, mapSeen ? "Return when ready. " + RackCoach.ReturnHow :
+                        "Press Tab to raise the Field Tablet. Find the dashed half, then press Tab to lower it.",
                     why: "Green dots are habitat suggestions. " + RackCoach.SpacingGuide,
                     shortChecks: new[] {
                         new RackCheck("Mark Crop Trees", half.New.ToString()),

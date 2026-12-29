@@ -397,10 +397,8 @@ internal sealed class RackWalkHud : IRackHudView
             RackStep.LookAround => "First thinning   ·   Look around",
             RackStep.FollowUp => "Follow-up thinning   ·   Draft only",
             RackStep.Review => "Draft ready   ·   [Esc] → " + RackCoach.ReturnLabel,
-            RackStep.Tablet when !replicate => "Check your marks   ·   [Tab] Field Tablet",
             RackStep.Tablet => ready ? "Draft ready   ·   Press [Tab] to check the half on your Field Tablet"
                 : "Second half   ·   Press [Tab] to raise your Field Tablet",
-            RackStep.TabletInspect when !replicate => "Check your draft   ·   [Esc] Lower",
             RackStep.TabletInspect => "Second half   ·   Check the tablet’s dashed outline",
             // The player decides when the half is finished. The candidates left are only suggestions.
             RackStep.HalfCrop when ready => "Second half   ·   Go on as you like, or [Esc] → " + RackCoach.ReturnLabel,

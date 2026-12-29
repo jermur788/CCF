@@ -1477,9 +1477,9 @@ public sealed class RackFirstWalkTests
         {
             Assert.That(walk.Frame().Guide.Title, Does.Contain("one more"));
             var now = await walk.Mark("P", "CropTree");
-            Assert.That(now.Step, Is.EqualTo(RackStep.Tablet));
+            Assert.That(now.Step, Is.EqualTo(RackStep.Review));
             walk.Display.Toggle();
-            Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.TabletInspect));
+            Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.Review));
             walk.Display.Toggle();
             now = walk.Frame();
             Assert.That((now.Step, now.Complete, now.Guide.Ready), Is.EqualTo((RackStep.Review, true, true)));
@@ -1588,7 +1588,8 @@ public sealed class RackFirstWalkTests
         {
             var now = walk.Frame();
             Assert.That(now.Guide.HasSection, Is.True);
-            Assert.That(now.Guide.How, Does.Contain("Return when ready"));
+            Assert.That(now.Guide.How, Does.Contain("Press Tab"));
+            Assert.That(now.Raised, Is.False);
             Assert.That(walk.Ringed(RingKind.Crop), Is.Empty);
             Assert.That(now.Suggested, Is.EquivalentTo(new[] { "Q", "n2" }));
             await walk.Mark(Kept, "");
@@ -1819,17 +1820,17 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
-    public void RestoredMarksCannotSkipTabletReview()
+    public void RestoredFirstWalkGoesDirectlyToReviewEvenWithOptionalTablet()
     {
         var bridge = Woodland("s1-pocket", (Starter, "CropTree"), (Rival, "PendingFell"), (Kept, "HabitatTree"),
             ("Q", "CropTree"), ("P", "CropTree"));
         Run(bridge, walk =>
         {
-            Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.Tablet));
+            Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.Review));
             Assert.That(walk.Frame().Guide.Diagram, Is.EqualTo(RackDiagram.None));
-            Assert.That(walk.Frame().Complete, Is.False);
+            Assert.That(walk.Frame().Complete, Is.True);
             walk.Display.Toggle();
-            Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.TabletInspect));
+            Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.Review));
             walk.Display.Toggle();
             Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.Review));
             return Task.CompletedTask;

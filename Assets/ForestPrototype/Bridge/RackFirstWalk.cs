@@ -63,26 +63,6 @@ internal sealed class RackFirstWalk
 
     public void Inspect(string id) => inspected.Add(id);
 
-    // Reopening a draft restores choices, never a tablet action. A change to
-    // the marks invalidates the review even when the totals stay the same.
-    bool raisedLastFrame, reviewed;
-    int reviewedVersion = -1;
-    public void Review(RackFirstReport report, bool raised, int version)
-    {
-        if (report.Step is RackStep.Review or RackStep.Tablet or RackStep.TabletInspect)
-        {
-            if (version != reviewedVersion) reviewed = false;
-            if (raised && !raisedLastFrame)
-            {
-                reviewed = true;
-                reviewedVersion = version;
-            }
-            report.Step = !reviewed ? RackStep.Tablet : raised ? RackStep.TabletInspect : RackStep.Review;
-        }
-        else reviewed = false;
-        raisedLastFrame = raised;
-    }
-
     // The lesson's own tree wherever the engine suggests it. On any other stand it is the first tree the engine lists
     // that is still free. The choice then stays, so the marker does not jump about while the lists are read again.
     static string Choose(string now, string named, ref bool wasSuggested, Dictionary<string, RackFirstTree> byId,

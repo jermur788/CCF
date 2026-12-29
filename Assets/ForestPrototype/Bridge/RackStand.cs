@@ -134,9 +134,8 @@ internal sealed class RackStand
         var rack = snapshot["rack"]["bounds"];
         var centre = Centre(rack);
         var active = maps.Get(session.Rack);
-        bool returning = session.Replicate && active.Draft.Count > 0;
-        var alongRack = Vector3.forward * active.ForwardSign;
-        if (returning) centre -= alongRack * Mathf.Min(3, active.Bounds.height * .2f);
+        // The dashed half is always south of the middle, even on an empty draft.
+        if (session.Replicate) centre.z += Mathf.Min(5.5f, active.Bounds.height * .2f);
         float width = Number(bounds, "maxXM") - Number(bounds, "minXM");
         float depth = Number(bounds, "maxZM") - Number(bounds, "minZM");
         if (width <= 0 || depth <= 0 || !(snapshot["trees"] is JArray trees)) throw new FormatException();
@@ -168,7 +167,8 @@ internal sealed class RackStand
             cutTrees.Any(cut => cut["speciesId"]?.Value<string>() is string species && species != "sitka-spruce");
         var canopyTrees = stems.Values.Select(stem => new RackUndergrowthSites.Trunk(
             stem.foot, stem.dbh, stem.radius, stem.living, stem.species == "sitka-spruce", stem.species)).ToList();
-        var ground = new RackGround(area, trunks, feet, view, canopyTrees, RackStumps.Cuts(snapshot),
+        var cuts = RackStumps.Cuts(snapshot);
+        var ground = new RackGround(area, trunks, feet, view, canopyTrees, cuts,
             mixedWood ? bank => RackHarvestDressing.GateX(bank, rackArea, trunks) : null, hills);
         foreach (var stem in stems.Values)
         {
@@ -217,20 +217,39 @@ internal sealed class RackStand
         RackUndergrowth.Plant(snapshot, area, ground.Relief, stems.Values.Select(stem => new RackUndergrowthSites.Trunk(
             stem.root.position, stem.dbh, stem.radius, stem.living, stem.species == "sitka-spruce", stem.species)).ToList(),
             OldStand(stems.Values.Where(stem => stem.living).Select(stem => stem.height)), report, mixedWood, ground.Gate, maps.Summaries, ground.RootMoss.Cushion);
-        if (ground.Gate is float gate) RackHarvestDressing.Enter(ground.Area, gate, ground.Relief, RackStumps.Cuts(snapshot));
+        if (ground.Gate is float gate) RackHarvestDressing.Enter(ground.Area, gate, ground.Relief, cuts);
         yield return .95f;
         ground.Show();
         yield return 1f;
         Physics.SyncTransforms();
-        // Start near the rack centre, clear of stems and facing a nearby tree.
-        Vector3 start = OnGround(centre);
-        for (int i = 0; i < 256; i++)
+        // Stumps and fallen logs are scenery without walk colliders.
+        bool Clear(Vector3 point)
         {
-            float angle = i * 2.4f;
-            start = OnGround(centre + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * (.25f * Mathf.Sqrt(i)));
-            // On a steep place, look a little higher, so that the hill itself does not count as an obstacle.
-            if (!Physics.CheckSphere(start + Vector3.up * Mathf.Max(1, .65f / ground.Up(start.x, start.z).y), .6f)) break;
+            if (session.Replicate || session.Visit == RackVisit.FollowUp)
+            {
+                if (point.x < rackArea.xMin + 1 || point.x > rackArea.xMax - 1 ||
+                    point.z < rackArea.yMin + 1 || point.z > rackArea.yMax - 1 ||
+                    session.Replicate && point.z < middle) return false;
+                foreach (var cut in cuts)
+                    if (Vector2.Distance(new(point.x, point.z), new(cut.position.x, cut.position.z)) < 1 + cut.dbh / 200) return false;
+                foreach (var (log, radius) in ground.Relief.Obstacles)
+                    if (Vector2.Distance(new(point.x, point.z), new(log.x, log.z)) < .65f + radius) return false;
+            }
+            float height = Mathf.Max(1, .65f / ground.Up(point.x, point.z).y);
+            return !Physics.CheckSphere(point + Vector3.up * height, .6f);
         }
+
+        Vector3 start = OnGround(centre);
+        if (session.Visit == RackVisit.FollowUp && field.Destination is Vector2 goal &&
+            FollowUpStart(goal, field.CropPoint, Clear) is Vector3 viewpoint)
+            start = viewpoint;
+        else
+            for (int i = 0; i < 256; i++)
+            {
+                float angle = i * 2.4f;
+                start = OnGround(centre + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * (.25f * Mathf.Sqrt(i)));
+                if (Clear(start)) break;
+            }
         // The eye is inside the walker's body, and a steep look down at a low mark would land on it.
         player.gameObject.layer = LayerMask.NameToLayer("Ignore Raycast");
         var capsule = player.GetComponent<CharacterController>();
@@ -251,11 +270,49 @@ internal sealed class RackStand
         }
         if (field?.Destination is Vector2 place)
             player.LookToward(OnGround(new Vector3(place.x, 0, place.y)) + Vector3.up * .55f);
-        else if (returning) player.LookToward(OnGround(start + alongRack * 4) + Vector3.up * 1.4f);
+        else if (session.Replicate) player.LookToward(OnGround(start + Vector3.back * 5) + Vector3.up * 1.1f);
         else if (nearest != null) player.LookToward(nearest.root.position + Vector3.up * 1.4f);
         GuideRings(ground);
         opening = first != null && !session.StartMarks.Values.Any(mark => mark != "");
         Debug.Log($"CCF_BRIDGE_STAND rack={session.Rack} stems={stems.Count} buffer={buffer} approved={session.Approved}");
+    }
+
+    // Look past the stump to the retained trunk, a little to the left of the
+    // reticle. Prefer a clear view of both over any particular compass bearing.
+    Vector3? FollowUpStart(Vector2 goal, Vector2? crop, Func<Vector3, bool> clear)
+    {
+        bool Visible(Vector3 from, Vector2 point)
+        {
+            var eye = from + Vector3.up * 1.65f;
+            var ray = OnGround(new Vector3(point.x, 0, point.y)) + Vector3.up - eye;
+            return !Physics.SphereCast(eye, .28f, ray.normalized, out _, ray.magnitude - .7f);
+        }
+
+        Vector3? best = null;
+        float score = float.MaxValue;
+        for (int i = 0; i < 48; i++)
+        {
+            float angle = i * Mathf.PI / 24;
+            var back = new Vector2(Mathf.Sin(angle), Mathf.Cos(angle));
+            for (float distance = 5.5f; distance >= 4; distance -= .5f)
+            {
+                var point = goal + back * distance;
+                var foot = OnGround(new Vector3(point.x, 0, point.y));
+                if (!clear(foot)) continue;
+                float cost = 5.5f - distance + .02f * Vector2.Distance(point, rackArea.center);
+                if (!Visible(foot, goal)) cost += 100;
+                if (crop is Vector2 tree && tree != goal)
+                {
+                    float bearing = Vector2.SignedAngle(-back, tree - point);
+                    cost += Mathf.Abs(bearing - 10) * .25f;
+                    if (!Visible(foot, tree)) cost += 50;
+                }
+                if (cost >= score) continue;
+                best = foot;
+                score = cost;
+            }
+        }
+        return best;
     }
 
     // These are wayfinding hints, never forestry assessments or aim colliders.
@@ -1195,7 +1252,6 @@ internal sealed class RackStand
         if (opening && !display.Raised && Application.isFocused &&
             (keys?.enterKey.wasPressedThisFrame == true || keys?.numpadEnterKey.wasPressedThisFrame == true))
             DismissIntroduction();
-        if (firstReport != null) first.Review(firstReport, display.Raised && display.Page == TabletPage.Map && !opening, markChanges);
         var section = TracksHalf(session) ? Rect.MinMaxRect(rackArea.xMin, rackArea.yMin, rackArea.xMax, middle) : default;
         if (showAfterSpray != null)
         {

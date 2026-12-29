@@ -97,9 +97,11 @@ public sealed class RackFieldVisitTests
     public void SecondHalfChecklistIntroducesHabitatWithoutRequiringAPickOrAQuota()
     {
         var walk = new RackFieldVisit(RackVisit.SecondHalf, 0, map, new JObject(), null);
-        Assert.That(Read(walk).How, Does.Not.Contain("T opens").And.Contain("Return when ready"));
+        Assert.That(Read(walk).How, Does.Contain("Press Tab to raise the Field Tablet"));
+        Assert.That(Read(walk).Copy, Does.Contain("dashed outline"));
         Assert.That(Read(walk, tablet: true).Step, Is.EqualTo(RackStep.HalfCrop));
         Assert.That(Read(walk).Copy, Does.Contain("Leave a crown alone"));
+        Assert.That(Read(walk).How, Does.Contain("Return when ready"));
         Assert.That(Read(walk).HasSection, Is.True);
         var guide = walk.Guide(default, 0, false, Vector2.up, false, false, default, half: new RackHalfReport { HabitatAvailable = true, HabitatSuggested = true });
         Assert.That(guide.Checks[2], Does.Contain("Habitat Lens"));
