@@ -1484,16 +1484,46 @@ public sealed class RackFirstWalkTests
             Assert.That(state.Guide.Checks[2], Is.EqualTo(item));
             Assert.That(state.Guide.Done[2], Is.False, "a first-half mark never ticks this item");
             var rings = walk.Ringed(RingKind.HabitatCandidate);
-            Assert.That(rings, Is.EquivalentTo(suggestion == null ? Array.Empty<string>() : new[] { suggestion }));
-            Assert.That(item.Contains("no suggestions"), Is.EqualTo(rings.Length == 0), item);
-            if (rings.Any(id => Places[id].y < 20))
-                Assert.That(item, Does.Contain("green rings in this half"));
-            else
-            {
-                if (rings.Length > 0) Assert.That(item, Does.Contain("only in the first half"));
-                Assert.That(item, Does.Contain("heavy side branches"));
-            }
-            Assert.That(item, Does.Contain("Press F").And.Contain("Habitat Lens").And.Contain("Protect a Habitat Tree"));
+            bool inside = suggestion != null && Places[suggestion].y < 20;
+            Assert.That(rings, Is.EquivalentTo(inside ? new[] { suggestion } : Array.Empty<string>()));
+            Assert.That(state.Suggested, Is.EquivalentTo(rings));
+            Assert.That(item, Does.Contain(inside ? "Habitat Lens" : "No green ring needed"));
+            Assert.That(item, Does.Contain("any unmarked living trunk").And.Contain("Press H"));
+            return Task.CompletedTask;
+        }, "replicate");
+    }
+
+    [TestCase(19.999f, true)]
+    [TestCase(20f, false)]
+    [TestCase(20.001f, false)]
+    public void HabitatSprayAndChecklistUseTheSameSideOfTheLine(float z, bool inside)
+    {
+        var bridge = Woodland("s1-replicate", (Kept, "HabitatTree"));
+        bridge.Data["trees"].Single(t => (string)t["treeId"] == "q2")["zM"] = z;
+        Run(bridge, async walk =>
+        {
+            Assert.That(walk.Frame().Guide.Done[2], Is.False);
+            walk.Stand.SprayTree("q2", "HabitatTree");
+            await RackSessionTests.WaitFor(() => !walk.Session.Sending && !walk.Session.ReadingOwed);
+            var state = walk.Frame();
+            Assert.That(bridge.Proposals.Count, Is.EqualTo(inside ? 1 : 0));
+            Assert.That(state.Draft.Habitat, Is.EqualTo(inside ? 2 : 1));
+            Assert.That(state.Guide.Done[2], Is.EqualTo(inside));
+            if (!inside) return;
+            walk.Session.Undo();
+            await RackSessionTests.WaitFor(() => !walk.Session.Sending && !walk.Session.ReadingOwed);
+            Assert.That(walk.Frame().Guide.Done[2], Is.False);
+        }, "replicate");
+    }
+
+    [Test]
+    public void ReturningToAProtectedTreeKeepsTheHabitatTick()
+    {
+        var bridge = Woodland("s1-replicate", (Kept, "HabitatTree"), ("q2", "HabitatTree"));
+        Run(bridge, walk =>
+        {
+            Assert.That(walk.Frame().Guide.Done[2], Is.True);
+            Assert.That(walk.Session.Propose(Kept, ""), Is.False);
             return Task.CompletedTask;
         }, "replicate");
     }
@@ -1550,7 +1580,7 @@ public sealed class RackFirstWalkTests
             walk.Display.Toggle();
             now = walk.Frame();
             Assert.That(now.Guide.Done, Is.EqualTo(new[] { true, false, false }));
-            Assert.That(now.Guide.Checks[2], Does.Contain("only in the first half"));
+            Assert.That(now.Guide.Checks[2], Does.Contain("No green ring needed"));
             now = await walk.Mark("q1", "PendingFell");
             Assert.That(now.Guide.Done[1], Is.True);
             now = await walk.Mark("q2", "HabitatTree");

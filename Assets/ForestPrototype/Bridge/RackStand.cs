@@ -409,6 +409,10 @@ internal sealed class RackStand
         tree.rack == rack + 1 && tree.living && tree.mark == "" && !candidates.Marked(tree.id) &&
         session.Intended(tree.id, tree.mark) == "";
 
+    // During this lesson the Habitat Lens should never direct a spray outside the dashed half.
+    bool HabitatSuggestion(Stem tree, RackCandidates candidates) =>
+        candidates.Habitat(tree.id) && (!TracksHalf(session) || tree.buffer || tree.foot.z < middle);
+
     void BuildRings(string habitat, bool cropOn, bool habitatOn, RackCandidates candidates)
     {
         rings.Clear();
@@ -421,14 +425,12 @@ internal sealed class RackStand
                 independent: kind == RingKind.Pending && rank == 0);
         }
         if (habitat != null) Add(byId[habitat], RingKind.HabitatFocus, 0, 1, 2 * RackRings.Apart);
-        // The section on the tablet is lesson guidance. The lenses use the
-        // engine's full list, including far trees and both halves of this rack.
         if (cropOn || habitatOn)
             foreach (var t in byId.Values)
             {
                 if (!CanShowSuggestion(t, currentRack, candidates)) continue;
                 bool crop = cropOn && candidates.Crop(t.id);
-                bool wildlife = habitatOn && candidates.Habitat(t.id);
+                bool wildlife = habitatOn && HabitatSuggestion(t, candidates);
                 if (crop) Add(t, RingKind.CropCandidate, 0, 1);
                 if (wildlife) Add(t, RingKind.HabitatCandidate, 0, 1, crop ? RackRings.Apart : 0);
             }
@@ -438,7 +440,7 @@ internal sealed class RackStand
                 if (byId.TryGetValue(rival.Id, out var t) && t.id != habitat && Blocked(t) == null &&
                     t.mark is "" or "PendingFell")
                     Add(t, t.mark == "" ? RingKind.Competitor : RingKind.Pending, rival.Rank, .79f,
-                        t.mark == "" && (cropOn && candidates.Crop(t.id) || habitatOn && candidates.Habitat(t.id))
+                        t.mark == "" && (cropOn && candidates.Crop(t.id) || habitatOn && HabitatSuggestion(t, candidates))
                             ? 2 * RackRings.Apart : 0);
         // A plan footprint, not a prediction of light. Keep the whole tree, its paint and its shadow.
         if (Previewing)
@@ -797,10 +799,22 @@ internal sealed class RackStand
         var intent = RackGestures.Intent(current, spray, left, right);
         if (intent != null)
         {
-            if (session.Propose(tree.id, intent) && intent != "") strokes++;
+            SprayTree(tree.id, intent);
         }
         else if (right) Notify("No mark to clear.", Same);
         else if (left && spray != null) Notify("Already marked " + Label(spray) + ".", Same);
+    }
+
+    internal void SprayTree(string id, string intent)
+    {
+        // Use the trunk base, even if the player is standing across the line.
+        // Leave clears, undo and the existing protection for earlier marks alone.
+        if (intent == "HabitatTree" && TracksHalf(session) && byId[id].foot.z >= middle)
+        {
+            notices.Post("First half. Choose an unmarked tree inside the dashed half on the tablet.", NoticeLevel.Error);
+            return;
+        }
+        if (session.Propose(id, intent) && intent != "") strokes++;
     }
 
     string pendingInspection;
@@ -989,7 +1003,7 @@ internal sealed class RackStand
         {
             lensFor = key;
             lensSuggestions = byId.Values.Where(t => CanShowSuggestion(t, currentRack, candidates) &&
-                (habitat ? candidates.Habitat(t.id) : candidates.Crop(t.id)))
+                (habitat ? HabitatSuggestion(t, candidates) : candidates.Crop(t.id)))
                 .Select(t => t.id).ToArray();
         }
         return lensSuggestions;
@@ -1017,9 +1031,8 @@ internal sealed class RackStand
         // Count the current draft, including marks still there on a return walk.
         // The old quota-based completion flag is not part of this lesson.
         half = RackHalf.Evaluate(trees, new RackHalfBaseline(null, null, null), session.Rivals, middle, 0, session.Approved);
-        bool Ringed(Stem tree) => CanShowSuggestion(tree, session.Rack, session.Candidates) && session.Candidates.Habitat(tree.id);
-        half.HabitatAvailable = byId.Values.Any(t => t.foot.z < middle && Ringed(t));
-        half.HabitatInFirstHalf = byId.Values.Any(t => t.foot.z >= middle && Ringed(t));
+        half.HabitatSuggested = byId.Values.Any(t => CanShowSuggestion(t, session.Rack, session.Candidates) &&
+            HabitatSuggestion(t, session.Candidates));
         return half;
     }
 
@@ -1271,7 +1284,8 @@ internal sealed class RackStand
         string eligibility = tree == null ? "" : tree.buffer ? "Look only" : !tree.living ? "Standing dead" :
             !reachable ? "Too short" : tree.mark == "CropTree" ? "Click for rivals" :
             !session.CanMark ? "View only" :
-            tree.mark == "HabitatTree" ? "Protected" : "In reach";
+            tree.mark == "HabitatTree" ? "Protected" :
+            spray == "HabitatTree" && TracksHalf(session) ? (tree.foot.z < middle ? "Second half" : "First half") : "In reach";
         string notice = notices.Current;
         if (notice == null && (lens == RackLens.On || display.HabitatLens))
         {

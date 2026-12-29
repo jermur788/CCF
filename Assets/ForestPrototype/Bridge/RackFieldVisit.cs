@@ -105,16 +105,17 @@ internal sealed class RackFieldVisit
                 half ??= new RackHalfReport();
                 shownHalf = half;
                 string groups = half.New == 0 ? null : $"{half.WithOneOrTwo}/{half.New}";
-                string habitat = half.HabitatAvailable ? "Look for green rings in this half." :
-                    half.HabitatInFirstHalf ? "Green rings are only in the first half. Look for heavy side branches here." :
-                    "There are no suggestions in this rack. Look for heavy side branches.";
+                string habitat = half.HalfHabitat ? "Habitat Tree protected in the dashed half." :
+                    !half.HabitatAvailable ? "No unmarked trees left in the dashed half." :
+                    "Protect a Habitat Tree. Aim at any unmarked living trunk in the dashed half. Press H and left-click." +
+                    (half.HabitatSuggested ? " Press F for green rings in Habitat Lens." : " No green ring needed.");
                 halfGuide = new RackGuide(RackStep.HalfCrop, "Your second half",
                     "Spread your choices across the dashed half of Rack 1. Leave a crown alone if it has room.",
                     new[] {
                         $"Mark well-spaced Crop Trees · {half.New} marked",
                         half.New == 0 ? "Mark 1–2 rivals where needed." :
                             $"Mark 1–2 rivals where needed · {groups} groups",
-                        "Press F until the badge says Habitat Lens. Protect a Habitat Tree in this half. " + habitat
+                        habitat
                     },
                     new[] { half.New > 0, half.New > 0 && half.WithOneOrTwo == half.New, half.HalfHabitat },
                     false, section, "Return when ready. " + RackCoach.ReturnHow,
