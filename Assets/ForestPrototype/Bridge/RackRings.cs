@@ -130,7 +130,7 @@ internal static class RackRings
     };
 
     // The width of every line and of the dots, in metres, for any size of tree. Lift keeps them clear of the litter.
-    public const float Line = .035f, Dot = .07f, DotLong = .14f, Lift = .028f;
+    public const float Line = .035f, Dot = .07f, DotLong = .14f, Lift = .019f;
 
     public static RingShape Shape(RingKind kind) => kind switch {
         RingKind.Crop => new RingShape(0, 1),
