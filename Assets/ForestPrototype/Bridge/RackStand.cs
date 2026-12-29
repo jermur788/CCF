@@ -1097,6 +1097,19 @@ internal sealed class RackStand
         return id;
     }
 
+    internal bool TabletKey(RackDisplay display, TabletPage key)
+    {
+        if (display.Raised && (key == TabletPage.Map || display.Page == key))
+        {
+            Lower(display);
+            return true;
+        }
+        if (key == TabletPage.Tree) return OpenTree(display, SightedTree);
+        display.Open(TabletPage.Map);
+        display.ShowTabletHelpOnce();
+        return true;
+    }
+
     public bool OpenTree(RackDisplay display, string id)
     {
         if (id == null || !byId.ContainsKey(id)) return false;

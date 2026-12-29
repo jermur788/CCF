@@ -251,7 +251,7 @@ internal sealed class RackWalkHud : IRackHudView
         tabletBar = Box(layer, "field-row", "tablet-bar");
         size = Action(tabletBar, "", RackCommand.ToggleSize, "tablet-size");
         tabletHelp = Box(tabletBar, "field-row", "tablet-help");
-        Text(tabletHelp, "Click a tree · Drag to pan · Scroll to zoom", "tablet-hint");
+        Text(tabletHelp, "Drag map to pan · Left-drag outside to look", "tablet-hint");
         tabletHints = Box(tabletBar, "field-row");
         tabletControls = Text(tabletHints, "", "tablet-hint");
         expandedVisit = Text(tabletBar, "", "tablet-hint");
@@ -333,7 +333,7 @@ internal sealed class RackWalkHud : IRackHudView
             Visible(tabletHelp, s.TabletHelp && !compactVisit && tablet.Book.Mapping);
             Visible(tabletHints, (!s.TabletHelp || !tablet.Book.Mapping) && s.Free && !compactVisit);
             tabletControls.text = s.Expanded ? "Click a tree · Drag to pan · Scroll to zoom" :
-                "3D: Right-drag to look · Left-click a trunk to inspect";
+                "Left-drag to look · Click a trunk to inspect";
             Prompt(tabletAction, "[F] " + RackLenses.Name(s.Lens ?? RackLens.Off));
             Prompt(size, s.Expanded ? "[B] Restore" : "[B] Full screen");
         }

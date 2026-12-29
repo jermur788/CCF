@@ -9,6 +9,23 @@ public sealed class RackTabletTests
     static readonly Rect Racks = Rect.MinMaxRect(0, 0, 40, 40);
     static readonly Rect Plot = new(0, 0, 500, 400);
 
+    [TestCase(6, true)]
+    [TestCase(7, false)]
+    public void WorldPressOnlyPicksIfItNeverCrossedTheDragThreshold(int travel, bool picks)
+    {
+        var press = new MapGesture();
+        var start = new Vector2(640, 360);
+        press.Press(start);
+        var delta = press.Hold(start + Vector2.right * travel);
+        Assert.That(delta.x, Is.EqualTo(picks ? 0 : travel));
+        press.Hold(start);
+        Assert.That(press.Release(), Is.EqualTo(picks));
+        press.Press(start);
+        press.Cancel();
+        Assert.That(press.Release(), Is.False);
+        Assert.That(RackGestures.CanSpray(true, true, true, false, true), Is.False);
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void EitherButtonPicksButADragCannotMoveThePin(bool right)

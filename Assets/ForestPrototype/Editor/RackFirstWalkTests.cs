@@ -443,8 +443,29 @@ public sealed class RackFirstWalkTests
         Assert.That(RackGestures.CanSpray(true, true, false, false), Is.False);
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TabletAndTreeKeysLowerTheirOwnPagesWithoutAnotherTarget(bool expanded)
+    {
+        Run(Woodland(), walk =>
+        {
+            foreach (var page in new[] { TabletPage.Map, TabletPage.Plan, TabletPage.Tree })
+            {
+                walk.Display.Open(page);
+                if (expanded) walk.Display.ToggleSize();
+                Assert.That(walk.Stand.TabletKey(walk.Display, TabletPage.Map), Is.True);
+                Assert.That(walk.Display.Raised || walk.Display.Expanded, Is.False);
+            }
+            walk.Stand.OpenTree(walk.Display, Starter);
+            if (expanded) walk.Display.ToggleSize();
+            Assert.That(walk.Stand.TabletKey(walk.Display, TabletPage.Tree), Is.True);
+            Assert.That(walk.Display.Raised || walk.Display.Expanded || walk.Stand.Inspecting, Is.False);
+            return Task.CompletedTask;
+        });
+    }
+
     [Test]
-    public void TreeKeyOpensInfoAndMapKeyReturnsToMapWithoutSpraying()
+    public void TreeKeyOpensInfoAndMapTabReturnsToMapWithoutSpraying()
     {
         var bridge = Woodland();
         Run(bridge, walk =>

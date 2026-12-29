@@ -118,11 +118,10 @@ public sealed partial class StandaloneSessionMenu
             }
             else if (RackKeys.MapKey(keys.tabKey.wasPressedThisFrame, keys.altKey.isPressed))
             {
-                display.Open(TabletPage.Map);
-                display.ShowTabletHelpOnce();
+                rackStand.TabletKey(display, TabletPage.Map);
                 released = false;
             }
-            else if (keys.eKey.wasPressedThisFrame && rackStand.OpenTree(display, rackStand.SightedTree))
+            else if (keys.eKey.wasPressedThisFrame && rackStand.TabletKey(display, TabletPage.Tree))
                 released = false;
             else if (!display.Raised && keys.vKey.wasPressedThisFrame) released = !released;
 
@@ -154,11 +153,13 @@ public sealed partial class StandaloneSessionMenu
         rackStand.UpdateHud(rackHud, freePointer, display);
     }
 
+    MapGesture worldPress;
     Vector2 beforeLook;
     int lookStarted;
 
     void EndTabletLook(bool restore)
     {
+        worldPress.Cancel();
         if (!display.Looking) return;
         display.Looking = false;
         UnityEngine.Cursor.lockState = CursorLockMode.None;
@@ -169,29 +170,50 @@ public sealed partial class StandaloneSessionMenu
     void TabletPointer(bool held)
     {
         var mouse = Mouse.current;
-        if (display.Looking)
+        if (!held || mouse == null)
         {
-            if (!held || mouse == null || !mouse.rightButton.isPressed)
-            {
-                EndTabletLook(Application.isFocused && display.Raised);
-                return;
-            }
-            // Locking can produce a synthetic jump to the centre on the following frame.
-            if (Time.frameCount <= lookStarted + 1) return;
-            Vector2 look = mouse.delta.ReadValue() * .12f;
-            player.RestoreLook(player.transform.rotation * Quaternion.Euler(0, look.x, 0), player.LookPitch - look.y);
+            EndTabletLook(Application.isFocused && display.Raised);
             return;
         }
-        if (!held || mouse == null || (!mouse.rightButton.wasPressedThisFrame && !mouse.leftButton.wasPressedThisFrame)) return;
+
+        // Ownership follows the press, even if a drag crosses the bezel.
         var point = mouse.position.ReadValue();
-        if (rackHud.ContainsPointer(point)) return;
-        if (mouse.rightButton.wasPressedThisFrame)
+        if (!worldPress.Held)
         {
+            bool right = mouse.rightButton.wasPressedThisFrame;
+            if ((!right && !mouse.leftButton.wasPressedThisFrame) || rackHud.ContainsPointer(point)) return;
             beforeLook = point;
-            lookStarted = Time.frameCount;
-            display.Looking = true;
+            worldPress.Press(point, right);
         }
-        else rackStand.OpenTree(display, rackStand.TrunkUnder(point));
+        var button = worldPress.Right ? mouse.rightButton : mouse.leftButton;
+        if (display.Looking)
+        {
+            // Locking can produce a synthetic jump to the centre on the following frame.
+            if (Time.frameCount > lookStarted + 1) TurnWithTablet(mouse.delta.ReadValue());
+            if (!button.isPressed) EndTabletLook(true);
+            return;
+        }
+
+        // A short drag can finish on the frame that first crosses the threshold.
+        var movement = worldPress.Hold(point);
+        if (worldPress.Dragging)
+        {
+            TurnWithTablet(movement);
+            display.Looking = true;
+            lookStarted = Time.frameCount;
+            if (!button.isPressed) EndTabletLook(true);
+        }
+        else if (!button.isPressed)
+        {
+            bool inspect = !worldPress.Right && button.wasReleasedThisFrame;
+            if (worldPress.Release() && inspect) rackStand.OpenTree(display, rackStand.TrunkUnder(beforeLook));
+        }
+    }
+
+    void TurnWithTablet(Vector2 movement)
+    {
+        Vector2 look = movement * .12f;
+        player.RestoreLook(player.transform.rotation * Quaternion.Euler(0, look.x, 0), player.LookPitch - look.y);
     }
 
     // ForestPlayer captures on every click, and gates movement on capture.
@@ -281,8 +303,8 @@ public sealed partial class StandaloneSessionMenu
     {
         var rows = new System.Collections.Generic.List<string[]> {
             WalkControls[0], WalkControls[1],
-            new[] { "Tab / E", "Open the Field Tablet on Map / aim at a trunk within 4 m for Tree Info. Esc lowers the tablet." },
-            new[] { "Tablet", "Click tabs or a tree. Scroll to zoom, drag to pan. Set Waypoint pins a tree. Delete clears the pin." },
+            new[] { "Tab / E", "Tab opens or lowers the tablet. E inspects a trunk within 4 m or closes Tree Info." },
+            new[] { "Tablet", "Left-drag outside to look. Click a trunk to inspect. Drag the map to pan. Scroll to zoom." },
             new[] { "B / N", "Expand or restore the tablet / toggle the corner minimap." },
             new[] { "V / R", "Free or lock the cursor on foot / cycle the HUD." },
             new[] { "M", "Open or close Why does this matter? on a guided walk." }
