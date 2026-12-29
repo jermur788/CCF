@@ -139,7 +139,16 @@ public sealed class RackTabletFitTests
             LayOut(page);
             Assert.That(page.Q(className: "ledger").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
             Assert.That(panel.Query(className: "tree-row").ToList().Count, Is.EqualTo(mark == "CropTree" ? 5 : 0));
-            var portrait = panel.Q(className: "tree-portrait").resolvedStyle.backgroundImage.texture;
+            var picture = panel.Q(className: "tree-portrait");
+            if (full)
+            {
+                var record = panel.Q(className: "record").worldBound;
+                Assert.That(record.width, Is.InRange(470f, 561f));
+                if (mark != "CropTree") Assert.That(record.center.x, Is.EqualTo(panel.worldBound.center.x).Within(1));
+                Assert.That(picture.worldBound.width, Is.EqualTo(152).Within(1));
+                Assert.That(picture.worldBound.height, Is.EqualTo(190).Within(1));
+            }
+            var portrait = picture.resolvedStyle.backgroundImage.texture;
             Assert.That(portrait, Is.Not.Null);
             Assert.That(portrait.name, Is.EqualTo("beech-" + RackNotebook.Portrait(mark == "HabitatTree",
                 mark == "CropTree", RackMapInk.StemOf(quality, form))));
@@ -425,6 +434,8 @@ public sealed class RackTabletFitTests
         Assert.That(book.Planning, Is.True);
         book.Plan(new[] { Map(0) }, 1, RackProjection.Pending);
         LayOut(page);
+        Assert.That(page.Q(className: "ledger").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+        Assert.That(page.Q(className: "tablet-plan").worldBound.center.x, Is.EqualTo(page.worldBound.center.x).Within(1));
         string[] Words() => page.Q(className: "tablet-plan").Query<Label>().ToList().Select(l => l.text).ToArray();
         Assert.That(Words(), Does.Contain("Proposed Marks").And.Contain("Basal Area Impact")
             .And.Contain("No marks yet.").And.Contain("Reading the Stand Map…"));

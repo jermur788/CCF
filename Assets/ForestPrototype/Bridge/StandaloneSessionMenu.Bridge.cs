@@ -305,7 +305,7 @@ public sealed partial class StandaloneSessionMenu
             WalkControls[0], WalkControls[1],
             new[] { "Tab / E", "Tab opens or lowers the tablet. E inspects a trunk within 4 m or closes Tree Info." },
             new[] { "Tablet", "Left-drag outside to look. Click a trunk to inspect. Drag the map to pan. Scroll to zoom." },
-            new[] { "B / N", "Expand or restore the tablet / toggle the corner minimap." },
+            new[] { "N", "Toggle the corner minimap. Click Expand or Collapse to resize the tablet. Delete clears a waypoint." },
             new[] { "V / R", "Free or lock the cursor on foot / cycle the HUD." },
             new[] { "M", "Open or close Why does this matter? on a guided walk." }
         };

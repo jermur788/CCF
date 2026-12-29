@@ -173,7 +173,7 @@ internal sealed partial class RackNotebook
 
     internal void Tab(TabletPage page)
     {
-        root.EnableInClassList("reading", page == TabletPage.Tree);
+        root.EnableInClassList("reading", page != TabletPage.Map);
         Page = page;
         Show(map, Mapping);
         Show(plan, Planning);

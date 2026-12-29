@@ -326,16 +326,17 @@ internal sealed class RackWalkHud : IRackHudView
             tablet.Render(s);
             fullMap.image = s.Expanded ? tablet.ScreenImage : null;
             Visible(clearWaypoint, s.Waypoint.Id != null);
-            Visible(dismissHelp, s.TabletHelp);
+            Visible(dismissHelp, s.TabletHelp && !s.Expanded && tablet.Book.Mapping);
             bool compactVisit = s.Step == RackStep.FollowUp && s.Expanded;
             Visible(expandedVisit, compactVisit);
             expandedVisit.text = $"Rack {s.Occupied + 1} · Stage 2 · Check the crowns";
-            Visible(tabletHelp, s.TabletHelp && !compactVisit && tablet.Book.Mapping);
-            Visible(tabletHints, (!s.TabletHelp || !tablet.Book.Mapping) && s.Free && !compactVisit);
+            bool help = s.TabletHelp && !s.Expanded && tablet.Book.Mapping;
+            Visible(tabletHelp, help);
+            Visible(tabletHints, !help && s.Free && !compactVisit && (!s.Expanded || tablet.Book.Mapping));
             tabletControls.text = s.Expanded ? "Click a tree · Drag to pan · Scroll to zoom" :
                 "Left-drag to look · Click a trunk to inspect";
             Prompt(tabletAction, "[F] " + RackLenses.Name(s.Lens ?? RackLens.Off));
-            Prompt(size, s.Expanded ? "[B] Restore" : "[B] Full screen");
+            size.text = s.Expanded ? "Collapse" : "Expand";
         }
         else if (state.Raised) tablet?.Hide();
         if (state.Spray != s.Spray || state.InReach != s.InReach) reticle.MarkDirtyRepaint();
