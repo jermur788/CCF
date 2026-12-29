@@ -13,6 +13,8 @@ internal sealed class RackFieldVisit
     readonly Vector2? stump;
     readonly RackCrown? retained;
     bool compared, reachedStump, checkedCrown;
+    RackHalfReport shownHalf;
+    RackGuide halfGuide;
     public Vector2? Destination { get; private set; }
     public string Label { get; private set; }
 
@@ -98,21 +100,31 @@ internal sealed class RackFieldVisit
         switch (visit)
         {
             case RackVisit.SecondHalf:
+                // RackStand replaces the report when marks, rivals or suggestions change.
+                if (half != null && half == shownHalf && section == halfGuide.Section) return halfGuide;
                 half ??= new RackHalfReport();
+                shownHalf = half;
+                string groups = half.New == 0 ? null : $"{half.WithOneOrTwo}/{half.New}";
                 string habitat = half.HabitatAvailable ? "Look for green rings in this half." :
                     half.HabitatInFirstHalf ? "Green rings are only in the first half. Look for heavy side branches here." :
                     "There are no suggestions in this rack. Look for heavy side branches.";
-                return new RackGuide(RackStep.HalfCrop, "Your second half",
+                halfGuide = new RackGuide(RackStep.HalfCrop, "Your second half",
                     "Spread your choices across the dashed half of Rack 1. Leave a crown alone if it has room.",
                     new[] {
                         $"Mark well-spaced Crop Trees · {half.New} marked",
                         half.New == 0 ? "Mark 1–2 rivals where needed." :
-                            $"Mark 1–2 rivals where needed · {half.WithOneOrTwo}/{half.New} groups",
+                            $"Mark 1–2 rivals where needed · {groups} groups",
                         "Press F until the badge says Habitat Lens. Protect a Habitat Tree in this half. " + habitat
                     },
                     new[] { half.New > 0, half.New > 0 && half.WithOneOrTwo == half.New, half.HalfHabitat },
                     false, section, "Return when ready. " + RackCoach.ReturnHow,
-                    why: "Green dots are habitat suggestions. " + RackCoach.SpacingGuide);
+                    why: "Green dots are habitat suggestions. " + RackCoach.SpacingGuide,
+                    shortChecks: new[] {
+                        new RackCheck("Mark Crop Trees", half.New.ToString()),
+                        new RackCheck("Mark 1–2 rivals", groups),
+                        new RackCheck("Protect a Habitat Tree")
+                    });
+                return halfGuide;
             case RackVisit.AfterThinning:
             case RackVisit.FollowUp:
                 bool follow = visit == RackVisit.FollowUp;

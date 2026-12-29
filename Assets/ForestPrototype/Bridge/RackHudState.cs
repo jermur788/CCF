@@ -80,7 +80,17 @@ internal sealed class RackDisplay
 
     public void ShowCompetitors() => lens = RackLens.On;
     public bool Raised { get; private set; }
-    // Only the optional explanation can fold. The task and controls stay visible.
+    bool hasChecks;
+    public bool ShortObjectives { get; private set; }
+
+    public bool ToggleObjectives()
+    {
+        if (!hasChecks || Expanded) return false;
+        ShortObjectives = !ShortObjectives;
+        WhyOpen = false;
+        return true;
+    }
+
     public bool WhyOpen { get; set; }
     RackStep? shownStep;
     public bool TabletWalk => Raised;
@@ -111,9 +121,14 @@ internal sealed class RackDisplay
     }
     public void CycleHud() => Hud = (FootHud)(((int)Hud + 1) % 3);
 
-    public void FollowStep(RackStep step)
+    public void FollowStep(RackStep step, bool checklist = false)
     {
-        if (shownStep != step) WhyOpen = false;
+        hasChecks = checklist;
+        if (shownStep != step)
+        {
+            WhyOpen = false;
+            ShortObjectives = false;
+        }
         shownStep = step;
     }
 }
@@ -220,6 +235,7 @@ internal static class RackKeys
     public static bool TogglePanel(RackDisplay display, bool teaching)
     {
         if (!teaching || display.Expanded) return false;
+        if (display.ShortObjectives) display.ToggleObjectives();
         display.WhyOpen = !display.WhyOpen;
         return true;
     }
@@ -285,7 +301,7 @@ internal readonly struct RackHudState
     public readonly RackDisplay Display;
     public readonly string InspectedId, LensCrop;
     public readonly bool Minimap;
-    public readonly bool Raised, Expanded, Reticle, WhyOpen, TabletWalk;
+    public readonly bool Raised, Expanded, Reticle, WhyOpen, TabletWalk, ShortObjectives;
     public readonly RackStep Step;
     public readonly string ReadOnlyReason, Eligibility;
     public readonly RackInspection Inspection;
@@ -367,6 +383,7 @@ internal readonly struct RackHudState
         Inspection = inspection;
         Reticle = display.ShowReticle(free);
         WhyOpen = display.WhyOpen;
+        ShortObjectives = teaching && guide.Checks is { Length: > 0 } && display.ShortObjectives;
         Hud = display.Hud;
         Display = display;
         Minimap = RackPreferences.Minimap;

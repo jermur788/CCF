@@ -9,6 +9,13 @@ using UnityEngine;
 // The small drawing at the top of the guide panel, one per key idea (see RackInk.Diagram).
 internal enum RackDiagram { None, CropForm, Competitors, Habitat, HalfMap }
 
+// Short wording for a card item. Both views use the same Done flag.
+internal readonly struct RackCheck
+{
+    public readonly string Label, Count;
+    public RackCheck(string label, string count = null) => (Label, Count) = (label, count);
+}
+
 internal readonly struct RackGuide
 {
     public readonly RackStep Step;
@@ -22,6 +29,8 @@ internal readonly struct RackGuide
     public readonly int Part;
     public readonly string[] Checks;
     public readonly bool[] Done;
+    readonly RackCheck[] shortChecks;
+    public RackCheck ShortCheck(int index) => shortChecks == null ? new RackCheck(Checks[index]) : shortChecks[index];
     // The guide's own goal is met: for the second half this is the Woodland Map's rule, not the counts.
     public readonly bool Ready;
     // The part of the rack the guide is asking about, in metres (x, z). Zero size when none.
@@ -29,8 +38,10 @@ internal readonly struct RackGuide
     public bool HasSection => Section.width > 0 && Section.height > 0;
 
     public RackGuide(RackStep step, string title, string copy, string[] checks, bool[] done, bool ready, Rect section,
-        string how = null, RackDiagram diagram = RackDiagram.None, string warning = null, int part = 0, string why = null)
+        string how = null, RackDiagram diagram = RackDiagram.None, string warning = null, int part = 0, string why = null,
+        RackCheck[] shortChecks = null)
     {
+        this.shortChecks = shortChecks;
         Why = why;
         Warning = warning;
         Part = part;
