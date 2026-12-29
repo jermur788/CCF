@@ -11,6 +11,7 @@ Shader "CCF/Rack Ring Cover"
             Cull Off ZWrite Off ZTest Equal
             Stencil { Ref 1 WriteMask 1 Comp Always Pass Replace }
             HLSLPROGRAM
+            #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing

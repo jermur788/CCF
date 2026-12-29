@@ -179,7 +179,10 @@ public sealed class RackRingTests
         Assert.That(cover && cover.isSupported, Is.True);
         Assert.That(UnityEditor.ShaderUtil.ShaderHasError(cover), Is.False);
         Assert.That(cover.renderQueue, Is.LessThan(shader.renderQueue));
-        Assert.That(shader.passCount, Is.EqualTo(2));
+        var mask = Resources.Load<Material>("RackRingCoverInk");
+        Assert.That(mask.shader, Is.EqualTo(cover));
+        Assert.That(mask.enableInstancing, Is.True, "Keep the instanced plant variant in the player.");
+        Assert.That(shader.FindPropertyIndex("_CoverTest"), Is.GreaterThanOrEqualTo(0));
         float least = shader.GetPropertyDefaultFloatValue(shader.FindPropertyIndex("_LeastPixels"));
         Assert.That(least, Is.InRange(1f, 2f), "thin, but more than one pixel");
         var text = System.IO.File.ReadAllText(UnityEditor.AssetDatabase.GetAssetPath(shader));
@@ -193,7 +196,9 @@ public sealed class RackRingTests
         }
         Assert.That(text, Does.Contain("o.position = edge").And.Contain("drawn - own + .5").And.Contain("o.across = float2(input.along.w * (drawn + .5), drawn)"),
             "both the shape and its soft edge use the widened line");
-        Assert.That(text, Does.Contain("ZWrite Off").And.Contain("ZTest LEqual"), "trunks and plants still stand in front of it");
+        Assert.That(text, Does.Contain("ZWrite Off").And.Contain("ZTest [_DepthTest]").And.Contain("Comp [_CoverTest]"));
+        Assert.That(shader.GetPropertyDefaultFloatValue(shader.FindPropertyIndex("_DepthTest")),
+            Is.EqualTo((float)UnityEngine.Rendering.CompareFunction.LessEqual), "ordinary rings respect solid foreground depth");
         Assert.That(text, Does.Not.Contain("_Time"), "nothing in it moves by itself");
     }
 

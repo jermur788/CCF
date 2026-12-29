@@ -329,6 +329,7 @@ internal sealed class RackStand
     float fade;
     MeshRenderer ringRenderer;
     RackUndergrowth undergrowth;
+    Material overPlants;
     static readonly int Visibility = Shader.PropertyToID("_Visibility");
     int markChanges;
 
@@ -340,7 +341,12 @@ internal sealed class RackStand
         ringFilter = holder.AddComponent<MeshFilter>();
         ringFilter.sharedMesh = new Mesh { name = "Tutorial base rings", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
         var renderer = ringRenderer = holder.AddComponent<MeshRenderer>();
-        renderer.sharedMaterial = ink;
+        // Unity draws the last submesh once per extra material. The second
+        // draw fills only fragments hidden by visible low plants (stencil 1).
+        overPlants = new Material(ink);
+        overPlants.SetInt("_DepthTest", (int)UnityEngine.Rendering.CompareFunction.Greater);
+        overPlants.SetInt("_CoverTest", (int)UnityEngine.Rendering.CompareFunction.Equal);
+        renderer.sharedMaterials = new[] { ink, overPlants };
         renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         renderer.receiveShadows = false;
         renderer.enabled = false;
@@ -455,6 +461,7 @@ internal sealed class RackStand
         fade = Mathf.MoveTowards(fade, 1, Time.unscaledDeltaTime * 4);
         float opacity = Mathf.SmoothStep(0, 1, fade) * (release.Compared != null ? 1 : focus.Strength(metres));
         ringRenderer.sharedMaterial.SetFloat(Visibility, opacity);
+        overPlants.SetFloat(Visibility, opacity);
         if (logField)
             Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_LENS {0} {1:F3} {2:F3}", group, metres, opacity);
     }

@@ -8,6 +8,8 @@ Shader "CCF/Rack Ring"
 {
     Properties
     {
+        [HideInInspector] _DepthTest ("Depth test", Float) = 4
+        [HideInInspector] _CoverTest ("Cover test", Float) = 8
         _Visibility ("Visibility", Range(0, 1)) = 1
         _LeastPixels ("Thinnest line, in pixels of a 720-line picture", Float) = 2
     }
@@ -17,7 +19,13 @@ Shader "CCF/Rack Ring"
         ZWrite Off Cull Off
         Blend SrcAlpha OneMinusSrcAlpha
 
-        HLSLINCLUDE
+        Pass
+        {
+            ZTest [_DepthTest]
+            Stencil { Ref 1 ReadMask 1 Comp [_CoverTest] }
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             float _LeastPixels, _Visibility;
@@ -103,27 +111,6 @@ Shader "CCF/Rack Ring"
                 float dash = i.pattern.y >= 1 ? 1 : saturate((Drawn(i.pattern.x + .5 * pixel, i.pattern.y) - Drawn(i.pattern.x - .5 * pixel, i.pattern.y)) / pixel);
                 return half4(i.colour.rgb, i.colour.a * cover * dash);
             }
-        ENDHLSL
-
-        Pass
-        {
-            // Normal depth against the forest floor, trunks and foreground objects.
-            ZTest LEqual
-            HLSLPROGRAM
-            #pragma vertex Vert
-            #pragma fragment Frag
-            ENDHLSL
-        }
-        Pass
-        {
-            // Complete only the missing pixels where the visible surface was
-            // low ground cover. RackRingCover writes this single stencil bit.
-            Tags { "LightMode"="UniversalForward" }
-            Stencil { Ref 1 ReadMask 1 Comp Equal }
-            ZTest Greater
-            HLSLPROGRAM
-            #pragma vertex Vert
-            #pragma fragment Frag
             ENDHLSL
         }
     }

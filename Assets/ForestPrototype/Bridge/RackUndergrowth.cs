@@ -230,7 +230,6 @@ public sealed class RackUndergrowth : MonoBehaviour
 
     void OnEnable() => RenderPipelineManager.beginCameraRendering += Draw;
     void OnDisable() => RenderPipelineManager.beginCameraRendering -= Draw;
-    void OnDestroy() => CoreUtils.Destroy(ringCover);
 
     void Refresh(Vector3 centre)
     {
@@ -387,7 +386,7 @@ public sealed class RackUndergrowth : MonoBehaviour
                 // or shadow casters. Reuse the visible instances and their transforms.
                 if (ShowRingCover && shadows == ShadowCastingMode.Off)
                 {
-                    if (!ringCover) ringCover = new Material(Resources.Load<Shader>("RackRingCover")) { enableInstancing = true };
+                    if (!ringCover) ringCover = Resources.Load<Material>("RackRingCoverInk");
                     Draw(eye, batch, meshes[batch.kind], ringCover, 0, shadows);
                     Draw(eye, batch, meshes[batch.kind], ringCover, 1, shadows);
                 }
