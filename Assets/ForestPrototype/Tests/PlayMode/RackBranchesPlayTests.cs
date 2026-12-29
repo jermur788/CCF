@@ -27,7 +27,7 @@ public sealed class RackBranchesPlayTests
             .Invoke(spruce, new object[] { "MA-A-0073", 17f, 2.2f, 24f, 1f });
         Runtime("RackDeadBranches").GetMethod("Attach", BindingFlags.Static | BindingFlags.NonPublic)
             .Invoke(null, new object[] { spruce, "MA-A-0073", "CropInteriorB", 24f, pruned });
-        return tree.transform.Find("Retained dead branches");
+        return tree.transform.Find("Crown/Dead Crown");
     }
 
     [UnityTearDown]
@@ -60,7 +60,7 @@ public sealed class RackBranchesPlayTests
         if (SystemInfo.supportsAsyncGPUReadback)
         {
             var marks = Activator.CreateInstance(Runtime("RackPaintMarks"), true);
-            var template = wood.parent.Find("Trunk").GetComponent<Renderer>().sharedMaterial;
+            var template = root.transform.GetChild(0).Find("Trunk").GetComponent<Renderer>().sharedMaterial;
             foreach (string mark in new[] { "CropTree", "HabitatTree", "PendingFell" })
             {
                 var painted = (GameObject)marks.GetType().GetMethod("Apply").Invoke(marks,
@@ -84,6 +84,12 @@ public sealed class RackBranchesPlayTests
         var wood = Plant(false);
         yield return null;
         Assert.That(wood && wood.gameObject.activeInHierarchy);
+        var crown = root.transform.GetChild(0).Find("Crown").gameObject;
+        crown.SetActive(false);
+        Assert.That(wood.gameObject.activeInHierarchy, Is.False);
+        Assert.That(bark.enabled);
+        crown.SetActive(true);
+        Assert.That(wood.gameObject.activeInHierarchy);
         root.SetActive(false);
         Assert.That(wood.gameObject.activeInHierarchy, Is.False);
         Object.Destroy(root);

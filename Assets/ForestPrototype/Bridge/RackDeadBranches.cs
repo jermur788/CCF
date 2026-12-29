@@ -109,8 +109,10 @@ internal static class RackDeadBranches
             origin = RackPaintMarks.FitStem(origin, fit);
         }
 
-        var holder = new GameObject("Retained dead branches");
-        holder.transform.SetParent(tree.transform, false);
+        // The dead lower crown shares the green crown's axes and lifetime.
+        // Crown parts are airborne. Only the trunk has a ground-contact edge.
+        var holder = new GameObject("Dead Crown");
+        holder.transform.SetParent(tree.transform.Find("Crown"), false);
         holder.transform.localPosition = origin;
         holder.transform.localRotation = Quaternion.Euler(0, Unit(4) * 360, 0);
         // Cancel the prefab fit so the twig spread and clearance stay in metres.

@@ -259,12 +259,12 @@ public sealed class RackStandTests
         Run(bridge, walk =>
         {
             Assert.That(bridge.Calls.Count(c => c == "GET view"), Is.EqualTo(1));
-            var wood = Object.FindObjectsByType<MeshFilter>().Where(f => f.name == "Retained dead branches")
+            var wood = Object.FindObjectsByType<MeshFilter>().Where(f => f.name == "Dead Crown")
                 .Select(f => f.transform.root.position).Select(p => new Vector2(p.x, p.z)).ToArray();
             Assert.That(wood, Is.EquivalentTo(trees.Where(t => (string)t["treeId"] is not ("A" or "a2" or "b1"))
                 .Select(t => Place((string)t["treeId"]))));
             Assert.That(GameObject.Find("Rack stumps").GetComponentsInChildren<MeshFilter>()
-                .Any(f => f.name == "Retained dead branches"), Is.False);
+                .Any(f => f.name == "Dead Crown"), Is.False);
             return Task.CompletedTask;
         });
     }

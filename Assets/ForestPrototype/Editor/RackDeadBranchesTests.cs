@@ -18,7 +18,7 @@ public sealed class RackDeadBranchesTests
         return tree;
     }
 
-    static Transform Wood(WoodlandSpruce tree) => tree.transform.Find("Retained dead branches");
+    static Transform Wood(WoodlandSpruce tree) => tree.transform.Find("Crown/Dead Crown");
     static Mesh MeshOf(Transform wood) => wood.GetComponent<MeshFilter>().sharedMesh;
 
     [TestCase("CropInterior", 14f, 19f, 1.8f)]
