@@ -64,9 +64,11 @@ public sealed class RackTabletFitTests
         var hud = new RackWalkHud(page);
         var display = new RackDisplay();
         display.FollowStep(RackStep.HalfCrop, true);
+        var guide = new RackGuide(RackStep.HalfCrop, "Tasks", "", new[] { "Mark well-spaced Crop Trees" },
+            new[] { true }, false, default, shortChecks: new[] { new RackCheck("Mark Crop Trees", "1") });
         void Draw()
         {
-            hud.Render(RackGuidePanelTests.State(RackStep.HalfCrop, display));
+            hud.Render(RackGuidePanelTests.State(RackStep.HalfCrop, display, guide: guide));
             LayOut(page);
         }
         Vector2 ScreenPoint(Vector2 point) => new(point.x, Screen.height - point.y);
@@ -76,7 +78,11 @@ public sealed class RackTabletFitTests
         display.ToggleObjectives();
         Draw();
         var list = page.Q<RackObjectiveList>();
-        Assert.That(list.worldBound.width, Is.Positive);
+        var row = list.Q(className: "objective-row");
+        CheckLabels(row, "Mark Crop Trees", " · 1");
+        var labels = row.Query<Label>().ToList();
+        Assert.That(labels[1].worldBound.xMin, Is.GreaterThanOrEqualTo(labels[0].worldBound.xMax - 1));
+        Assert.That(row.Q(className: "objective-strike").worldBound.width, Is.EqualTo(labels[0].worldBound.width).Within(1));
         Assert.That(list.Query().ToList().All(e => e.pickingMode == PickingMode.Ignore), Is.True);
         Assert.That(hud.ContainsPointer(oldCard), Is.False);
         Assert.That(hud.ContainsPointer(ScreenPoint(list.worldBound.center)), Is.False);

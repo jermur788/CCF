@@ -92,7 +92,7 @@ internal sealed class RackObjectiveList : VisualElement
     sealed class Row : VisualElement
     {
         readonly Label words, count;
-        readonly VisualElement strike, box;
+        readonly VisualElement box;
         bool done;
         string lastCount;
 
@@ -106,11 +106,14 @@ internal sealed class RackObjectiveList : VisualElement
             box.AddToClassList("objective-box");
             box.generateVisualContent += Tick;
             Add(box);
+            // Keep the label a leaf so UI Toolkit measures the text, not the strike.
+            var task = new VisualElement { pickingMode = PickingMode.Ignore };
+            Add(task);
             words = new Label { pickingMode = PickingMode.Ignore, enableRichText = false };
-            Add(words);
-            strike = new VisualElement { pickingMode = PickingMode.Ignore };
+            task.Add(words);
+            var strike = new VisualElement { pickingMode = PickingMode.Ignore };
             strike.AddToClassList("objective-strike");
-            words.Add(strike);
+            task.Add(strike);
             count = new Label { pickingMode = PickingMode.Ignore, enableRichText = false };
             Add(count);
         }
