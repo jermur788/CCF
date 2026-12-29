@@ -395,7 +395,7 @@ async function main() {
       paintingChecks(`${tag} page 2`, s, 2);
       check(`${tag} page 2: five numbered steps`, s.stepCount === 5, s.stepCount);
       check(`${tag} page 2: no dotted loop line or return arrow (zero svg/path/polygon)`, s.loopShapes === 0, { shapes: s.loopShapes });
-      check(`${tag} page 2: Back and Continue offered, Continue has focus`, s.buttons.join() === 'Back,Continue' && s.activeIs === 'begin', { buttons: s.buttons, active: s.activeIs });
+      check(`${tag} page 2: Back and Starting Menu offered, Starting Menu has focus`, s.buttons.join() === 'Back,Starting Menu' && s.activeIs === 'begin', { buttons: s.buttons, active: s.activeIs });
       sharedFooterChecks(`${tag} page 2`, s, page0Button);
       stageChecks(`${tag} page 2`, s, width, height);
       fontChecks(`${tag} page 2`, s, 2);
