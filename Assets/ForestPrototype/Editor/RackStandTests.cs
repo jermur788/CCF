@@ -240,6 +240,42 @@ public sealed class RackStandTests
     }
 
     [Test]
+    public void TheWalkOnlyDressesLivingTreesAndUsesTheLastExecutedLift()
+    {
+        var bridge = Woodland("A", "B");
+        var state = (JObject)bridge.Data["fence"].DeepClone();
+        state["areas"] = JArray.Parse(@"[{ 'trees': [
+            { 'treeId':'A', 'pruningLifts':1, 'crownBaseHeightM':2.5 }, { 'treeId':'B', 'pruningLifts':0, 'prunePlanState':'Pending' }] }]");
+        bridge.WoodlandView = new JObject { ["stage4"] = state };
+        var trees = (JArray)bridge.Data["trees"];
+        JToken Tree(string id) => trees.Single(t => (string)t["treeId"] == id);
+        Tree("a2")["isLiving"] = false;
+        Tree("b1")["pruned"] = true;
+        Tree("b1")["crownBaseHeightM"] = 9;
+        Tree("C")["pendingFell"] = true;
+        var cut = Tree("a1");
+        cut.Remove();
+        cut["fellYear"] = 6;
+        bridge.Data["stumps"] = new JArray(cut);
+        Run(bridge, walk =>
+        {
+            Assert.That(bridge.Calls.Count(c => c == "GET view"), Is.EqualTo(1));
+            var wood = Object.FindObjectsByType<MeshFilter>().Where(f => f.name == "Dead Crown")
+                .ToDictionary(f => new Vector2(f.transform.root.position.x, f.transform.root.position.z));
+            var block = new MaterialPropertyBlock();
+            wood[Place("A")].GetComponent<Renderer>().GetPropertyBlock(block);
+            Assert.That(block.GetVector("_PruneCut").x, Is.EqualTo(2.5f));
+            wood[Place("B")].GetComponent<Renderer>().GetPropertyBlock(block);
+            Assert.That(block.GetVector("_PruneCut").x, Is.Zero);
+            Assert.That(wood.Keys, Is.EquivalentTo(trees.Where(t => (string)t["treeId"] is not ("a2" or "b1"))
+                .Select(t => Place((string)t["treeId"]))));
+            Assert.That(GameObject.Find("Rack stumps").GetComponentsInChildren<MeshFilter>()
+                .Any(f => f.name == "Dead Crown"), Is.False);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Test]
     public void RootCushionsLeaveTheRealTrunkAimable() => Run(Woodland(), walk =>
     {
         var floor = Object.FindAnyObjectByType<WoodlandFloor>();

@@ -13,6 +13,7 @@ Shader "CCF/Woodland/Forest Floor"
         _FloorLayer("Oak, beech, moss and pine / wear", 2D) = "black" {}
         _RootMask("Rack root aprons", 2D) = "black" {}
         _MoundLight("Rack mound light", 2D) = "black" {}
+        _MoundFloor("Floor height, bump and rack distance", 2D) = "black" {}
         _Cushion("Instanced moss", Float) = 0
         _Soil("Exposed track soil", 2D) = "white" {}
         _Relief("Hummocks and hollows", 2D) = "gray" {}
@@ -49,6 +50,7 @@ Shader "CCF/Woodland/Forest Floor"
             TEXTURE2D(_RootMask);
             SAMPLER(sampler_RootMask);
             float4 _RootMask_ST;
+            TEXTURE2D(_MoundFloor);
             TEXTURE2D(_MoundLight);
             SAMPLER(sampler_MoundLight);
             float4 _MoundLight_ST;
@@ -200,12 +202,6 @@ Shader "CCF/Woodland/Forest Floor"
                 {
                     float2 uv = TRANSFORM_TEX(output.positionWS.xz, _MoundLight);
                     cover = SAMPLE_TEXTURE2D_LOD(_MoundLight, sampler_MoundLight, uv, 0);
-                    #if !defined(_ALPHATEST_ON)
-                        // A solid hummock, clear of the wheel ruts. Use the same
-                        // litter shading with full moss cover on its surface.
-                        output.uv = float2(10, 3);
-                        cover.r = 4;
-                    #endif
                 }
                 return output;
             }
@@ -247,6 +243,23 @@ Shader "CCF/Woodland/Forest Floor"
                         const bool rack = true;
                     #else
                         bool rack = input.uv.y > .5;
+                        UNITY_BRANCH if (_Cushion > .5)
+                        {
+                            // Match the actual soil at contact, including hill relief
+                            // and wheel wear. The green pile and the steep shoulder
+                            // normal emerge together over the first few centimetres.
+                            float2 uv = TRANSFORM_TEX(input.positionWS.xz, _MoundLight);
+                            float3 soil = SAMPLE_TEXTURE2D(_MoundFloor, sampler_MoundLight, uv).rgb;
+                            half rise = smoothstep(.005, .059, input.positionWS.y - soil.r);
+                            rack = true;
+                            bump = soil.g;
+                            input.uv.x = soil.b;
+                            cover.r = lerp(cover.r, 2.4h, rise);
+                            float3 up = TransformObjectToWorldDir(float3(0, 1, 0));
+                            input.normalWS = normalize(lerp(up, input.normalWS, rise));
+                            // The floor texture runs east even on rotated instances.
+                            input.tangentWS = half4(normalize(float3(up.y, -up.x, 0)), -1);
+                        }
                     #endif
                     Litter(input.positionWS.xz, bump, float2(input.uv.x, cover.x), rack, root, surface);
                     surface.albedo *= FloorLight(cover) * (1 - lerp(.63h, .24h, root) * cover.y * cover.y);

@@ -654,6 +654,56 @@ internal sealed class RackSession : IDisposable
     public RackCandidates CandidatesFor(int rack) => rack == Rack ? Candidates :
         nearby.TryGetValue(rack, out var suggestions) ? suggestions : RackCandidates.None;
 
+    // A plan, a Crop designation or a lift count alone gives no cut height.
+    // The stand owns the schedule. Never infer it from the visible green crown.
+    internal static float PrunedHeight(JObject tree)
+    {
+        bool executed = tree["pruningLifts"]?.Type == JTokenType.Integer && (double)tree["pruningLifts"] > 0 ||
+            tree["pruned"]?.Type == JTokenType.Boolean && (bool)tree["pruned"] ||
+            tree["isPruned"]?.Type == JTokenType.Boolean && (bool)tree["isPruned"];
+        var value = tree["crownBaseHeightM"];
+        if (!executed || value?.Type is not (JTokenType.Integer or JTokenType.Float)) return 0;
+        float metres = (float)value;
+        return float.IsFinite(metres) && metres > 0 ? metres : 0;
+    }
+
+    internal static Dictionary<string, float> PrunedHeights(JObject reply, JObject fence)
+    {
+        if (fence == null || reply?["stage4"] is not JObject state || state["areas"] is not JArray areas)
+            return null;
+        foreach (var field in fence)
+            if (!JToken.DeepEquals(state[field.Key], field.Value)) return null;
+
+        var heights = new Dictionary<string, float>();
+        foreach (var area in areas)
+            if (area is JObject rack && rack["trees"] is JArray trees)
+                foreach (var item in trees)
+                    if (item is JObject tree && tree["treeId"]?.Type == JTokenType.String)
+                    {
+                        float metres = PrunedHeight(tree);
+                        if (metres > 0) heights[(string)tree["treeId"]] = metres;
+                    }
+        return heights;
+    }
+
+    // A rack snapshot has marks but no completed lifts. Read the matching
+    // stand once on entry, including pruned neighbours in the tree buffer.
+    internal async Task<Dictionary<string, float>> ReadPrunedHeights()
+    {
+        var asked = fence;
+        if ((long?)asked?["source"]?["workRevision"] == 0) return null;
+        try
+        {
+            var data = await Request("../multi/view", quiet: true, timeoutMs: 1500);
+            if (Closing || !JToken.DeepEquals(asked, fence)) return null;
+            var heights = PrunedHeights(data, asked);
+            if (heights != null) return heights;
+        }
+        catch (Exception) { /* Optional scenery must not interrupt a walk. */ }
+        if (!Closing) Diagnostic?.Invoke("CCF_PRUNING_VIEW_UNAVAILABLE");
+        return null;
+    }
+
     // Start these reads while Unity is planting the buffered trees. The registered
     // snapshot alone controls the lease, objectives, ranks, preferences and marks.
     public Task<JObject[]> ReadScenery(int rackCount)

@@ -302,4 +302,65 @@ public sealed class RackRootMossTests
         Assert.That(moss.Mask.GetRawTextureData().All(b => b == 0));
         Assert.That(moss.Mesh.vertexCount, Is.Zero);
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void MoundsKeepTheLitterAndContactGridWhenShadeChanges(bool hill)
+    {
+        Ground(hill);
+        var layer = new RackFloorLayer(new Rect(0, 0, 10, 10), new(), new());
+        try
+        {
+            layer.Bind(floor.Rack, null, litter);
+            const int stride = 10 * WoodlandFloor.StepsPerMetre + 1;
+            var shade = new Color32[stride * stride];
+            var uv = new Vector2[shade.Length];
+            for (int i = 0; i < uv.Length; i++) uv[i].x = i % stride - 14;
+            moss.SetFloor(shade, uv);
+            var cushion = moss.Cushion;
+            var contact = (Texture2D)cushion.GetTexture("_MoundFloor");
+            Assert.That(contact.width, Is.EqualTo(stride));
+            Assert.That(contact.height, Is.EqualTo(stride));
+            Assert.That(contact.isReadable, Is.False, "release the CPU copy");
+            foreach (string map in new[] { "_BumpMap", "_MossNormal", "_RootMask", "_FloorLayer" })
+                Assert.That(cushion.GetTexture(map), Is.SameAs(litter.GetTexture(map)), map);
+            Assert.AreEqual(litter.GetTextureScale("_FloorLayer"), cushion.GetTextureScale("_FloorLayer"));
+            Assert.AreEqual(litter.GetTextureOffset("_FloorLayer"), cushion.GetTextureOffset("_FloorLayer"));
+            shade[0] = Color.white;
+            moss.SetFloor(shade, uv);
+            Assert.AreSame(contact, cushion.GetTexture("_MoundFloor"));
+
+            if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+                CheckContactGrid(contact);
+        }
+        finally { layer.Dispose(); }
+    }
+
+    void CheckContactGrid(Texture2D contact)
+    {
+        var previous = RenderTexture.active;
+        var target = RenderTexture.GetTemporary(contact.width, contact.height, 0, RenderTextureFormat.ARGBFloat,
+            RenderTextureReadWrite.Linear);
+        var pixels = new Texture2D(contact.width, contact.height, TextureFormat.RGBAFloat, false, true);
+        try
+        {
+            Graphics.Blit(contact, target);
+            RenderTexture.active = target;
+            pixels.ReadPixels(new Rect(0, 0, contact.width, contact.height), 0, 0);
+            for (int z = 0; z < contact.height; z += 5)
+            for (int x = 0; x < contact.width; x += 5)
+            {
+                Color sample = pixels.GetPixel(x, z);
+                Assert.That(sample.r, Is.EqualTo(floor.Rack.Vertex(x, z)).Within(.005f));
+                Assert.That(sample.g, Is.EqualTo(floor.Rack.Bump(x, z)).Within(.001f));
+                Assert.That(sample.b, Is.EqualTo(x - 14).Within(.001f));
+            }
+        }
+        finally
+        {
+            RenderTexture.active = previous;
+            RenderTexture.ReleaseTemporary(target);
+            Object.DestroyImmediate(pixels);
+        }
+    }
 }

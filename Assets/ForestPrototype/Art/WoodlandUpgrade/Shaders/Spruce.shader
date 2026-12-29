@@ -15,6 +15,7 @@ Shader "CCF/Woodland/Spruce"
         _Cutoff("Alpha threshold", Range(0,1)) = 0.45
         [Enum(UnityEngine.Rendering.CullMode)] _Cull("Cull", Float) = 2
         [PerRendererData] _TreeData("Stem fit, light, bark offset, warmth", Vector) = (1,1,0,0)
+        [PerRendererData] _PruneCut("Pruning height in metres and mesh space", Vector) = (0,0,0,0)
         [PerRendererData] _RootGround("Soil plane and rack moss selection", Vector) = (0,0,0,0)
         [PerRendererData] _RootSlope("Ground slope east and north", Vector) = (0,0,0,0)
     }
@@ -35,6 +36,7 @@ Shader "CCF/Woodland/Spruce"
         UNITY_INSTANCING_BUFFER_START(Spruce)
             UNITY_DEFINE_INSTANCED_PROP(float4, _TreeData)
             UNITY_DEFINE_INSTANCED_PROP(float4, _RootSlope)
+            UNITY_DEFINE_INSTANCED_PROP(float4, _PruneCut)
             #if !defined(_ALPHATEST_ON)
                 UNITY_DEFINE_INSTANCED_PROP(float4, _RootGround)
             #endif
@@ -43,8 +45,16 @@ Shader "CCF/Woodland/Spruce"
         // The GLB splits the stem across Trunk and Crown. Both sides of the
         // joint use the same radial fit, in metres above the same soil pivot.
         // Leave the outer boughs at the simulation's full crown radius.
-        void FitStem(inout float4 positionOS)
+        void FitStem(inout float4 positionOS, float2 collar)
         {
+            // UV4 holds the branch attachment height and a dead-limb flag.
+            // All vertices of a cut limb collapse together in every pass.
+            float2 cut = UNITY_ACCESS_INSTANCED_PROP(Spruce, _PruneCut).xy;
+            if (cut.x > 0 && collar.y > 0 && collar.x <= cut.y)
+            {
+                positionOS.xyz = 0;
+                return;
+            }
             float fit = UNITY_ACCESS_INSTANCED_PROP(Spruce, _TreeData).x;
             float bough = smoothstep(0.35, 1.15, length(positionOS.xz));
             positionOS.xz *= lerp(fit, 1, bough);
@@ -147,11 +157,12 @@ Shader "CCF/Woodland/Spruce"
             }
             #endif
 
-            Varyings SpruceVertex(Attributes input, half4 colour : COLOR, out half3 tint : TEXCOORD9)
+            Varyings SpruceVertex(Attributes input, half4 colour : COLOR,
+                float2 collar : TEXCOORD3, out half3 tint : TEXCOORD9)
             {
                 UNITY_SETUP_INSTANCE_ID(input);
                 float4 style = UNITY_ACCESS_INSTANCED_PROP(Spruce, _TreeData);
-                FitStem(input.positionOS);
+                FitStem(input.positionOS, collar);
                 #if !defined(_ALPHATEST_ON)
                     input.texcoord.y += style.z;
                 #endif
@@ -223,10 +234,10 @@ Shader "CCF/Woodland/Spruce"
             #pragma vertex SpruceShadow
             #pragma fragment ShadowPassFragment
             #include "Packages/com.unity.render-pipelines.universal/Shaders/ShadowCasterPass.hlsl"
-            Varyings SpruceShadow(Attributes input)
+            Varyings SpruceShadow(Attributes input, float2 collar : TEXCOORD3)
             {
                 UNITY_SETUP_INSTANCE_ID(input);
-                FitStem(input.positionOS);
+                FitStem(input.positionOS, collar);
                 return ShadowPassVertex(input);
             }
             ENDHLSL
@@ -241,10 +252,10 @@ Shader "CCF/Woodland/Spruce"
             #pragma vertex SpruceDepth
             #pragma fragment DepthOnlyFragment
             #include "Packages/com.unity.render-pipelines.universal/Shaders/DepthOnlyPass.hlsl"
-            Varyings SpruceDepth(Attributes input)
+            Varyings SpruceDepth(Attributes input, float2 collar : TEXCOORD3)
             {
                 UNITY_SETUP_INSTANCE_ID(input);
-                FitStem(input.position);
+                FitStem(input.position, collar);
                 return DepthOnlyVertex(input);
             }
             ENDHLSL
@@ -258,10 +269,10 @@ Shader "CCF/Woodland/Spruce"
             #pragma vertex SpruceNormal
             #pragma fragment SpruceNormalFragment
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitDepthNormalsPass.hlsl"
-            Varyings SpruceNormal(Attributes input)
+            Varyings SpruceNormal(Attributes input, float2 collar : TEXCOORD3)
             {
                 UNITY_SETUP_INSTANCE_ID(input);
-                FitStem(input.positionOS);
+                FitStem(input.positionOS, collar);
                 #if !defined(_ALPHATEST_ON)
                     input.texcoord.y += UNITY_ACCESS_INSTANCED_PROP(Spruce, _TreeData).z;
                 #endif

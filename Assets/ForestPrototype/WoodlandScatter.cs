@@ -13,26 +13,28 @@ internal sealed class WoodlandScatter
     readonly RackFloorDetails details;
     readonly System.Random decoration = new(48931);
     readonly int oak, beech, shoots, blades;
-    readonly Material scatterMaterial;
+    readonly Material scatterMaterial, cushionMaterial;
     bool report;
     readonly List<Matrix4x4>[] all, nearby;
     RenderParams draw;
     Vector3 lastCentre = Vector3.positiveInfinity;
 
-    public WoodlandScatter(Mesh[] meshes, Material material, RackRelief rack, RackFloorLayer layer = null)
+    public WoodlandScatter(Mesh[] meshes, Material material, RackRelief rack, RackFloorLayer layer = null,
+        Material cushion = null)
     {
         this.layer = layer;
+        cushionMaterial = cushion;
         scatterMaterial = material;
         if (layer != null)
         {
             details = new RackFloorDetails(material);
             oak = meshes.Length;
-            beech = oak + 1;
-            shoots = oak + 2;
-            blades = oak + 3;
-            System.Array.Resize(ref meshes, meshes.Length + 4);
-            meshes[oak] = details.Oak;
-            meshes[beech] = details.Beech;
+            beech = oak + RackFloorDetails.Layouts;
+            shoots = beech + RackFloorDetails.Layouts;
+            blades = shoots + 1;
+            System.Array.Resize(ref meshes, blades + 1);
+            details.OakGroups.CopyTo(meshes, oak);
+            details.BeechGroups.CopyTo(meshes, beech);
             meshes[shoots] = details.Shoots;
             meshes[blades] = details.Blades;
         }
@@ -148,8 +150,16 @@ internal sealed class WoodlandScatter
         int leaves = Mathf.RoundToInt(Mathf.Max(mix.r, mix.g) / 255f * (1 - .72f * cover) * (2 + 5 * drift));
         if (details.Leaves)
             for (int i = 0; i < leaves; i++)
-                Seat(Pick() * (mix.r + mix.g) < mix.r ? oak : beech,
-                    x + Pick() * .55f - .275f, z + Pick() * .55f - .275f, Pick() * 360, .72f + Pick() * .58f);
+            {
+                int first = Pick() * (mix.r + mix.g) < mix.r ? oak : beech;
+                float px = x + Pick() * .55f - .275f, pz = z + Pick() * .55f - .275f;
+                // Split one draw into a layout and a full turn within that layout.
+                // This preserves the sequence for the next drift, shoots and sticks.
+                double turns = decoration.NextDouble() * RackFloorDetails.Layouts;
+                int layout = (int)turns;
+                float angle = (float)(turns - layout) * 360;
+                Seat(first + layout, px, pz, angle, .61f + Pick() * .79f);
+            }
         if (cover > .56f)
         {
             int count = 2 + Mathf.RoundToInt(cover * 6);
@@ -234,9 +244,11 @@ internal sealed class WoodlandScatter
         for (int i = 0; i < meshes.Length; i++)
         {
             bool fine = details != null && i >= oak;
-            bool leaf = fine && i <= beech;
+            bool leaf = fine && i < shoots;
             if (leaf && !details.Leaves) continue;
             draw.material = !fine ? scatterMaterial : leaf ? details.Leaves : details.Upright;
+            // Only the rack supplies a floor-matched surface for the three mounds.
+            if (cushionMaterial && i >= FirstCushion && i < FirstCushion + 3) draw.material = cushionMaterial;
             List<Matrix4x4> batch = nearby[i];
             if (refresh)
             {
