@@ -195,7 +195,7 @@ internal sealed class RackStand
         // The main 25 m buffer already includes trees, stumps, planted saplings
         // and individual natural plants. Only the ground grid stops at the rack.
         while (!neighbours.IsCompleted) yield return .9f;
-        maps.CompleteWalk(trees, neighbours.Result);
+        maps.CompleteWalk(trees, neighbours.Result, prunedHeights);
         foreach (var other in neighbours.Result)
         {
             if (other == null) continue;

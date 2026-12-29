@@ -80,6 +80,34 @@ public sealed class RackTabletLookTests
     }
 
     [Test]
+    public void CompactSummariesKeepBufferedMeasurementsAndUseMapOnlyTreesAndCompletedLifts()
+    {
+        var data = RackSessionTests.Snapshot();
+        var rows = (Newtonsoft.Json.Linq.JArray)data["trees"];
+        rows[2]["sitkaVisualForm"] = "BrokenTop";
+        var neighbour = Newtonsoft.Json.Linq.JObject.FromObject(new {
+            index = 1, complete = true, bounds = new { minXM = 20, minZM = 0, maxXM = 40, maxZM = 40 },
+            trees = new object[] {
+                new { treeId = "buffer", speciesId = "sitka-spruce", isLiving = true, xM = 30, zM = 5, cropTree = true },
+                new { treeId = "pine", speciesId = "scots-pine", isLiving = true, xM = 32, zM = 10 },
+                new { treeId = "gone", speciesId = "beech", isLiving = false, xM = 34, zM = 10 }
+            }
+        });
+        data["rackSummaries"] = new Newtonsoft.Json.Linq.JArray(neighbour);
+        var maps = new RackMaps(data);
+        maps.CompleteWalk(rows, new Newtonsoft.Json.Linq.JObject[0],
+            new System.Collections.Generic.Dictionary<string, float> { ["pine"] = 4 });
+        var crowns = maps.Get(1).Crowns;
+        Assert.That(crowns.Count, Is.EqualTo(2));
+        Assert.That(crowns[0].Height, Is.EqualTo(17));
+        Assert.That(crowns[0].VisualForm, Is.EqualTo("BrokenTop"));
+        Assert.That(crowns[0].Mark, Is.EqualTo("CropTree"));
+        Assert.That(crowns[0].MapOnly, Is.False);
+        Assert.That(crowns[1].MapOnly, Is.True);
+        Assert.That(crowns[1].WithMark("PendingFell").CrownBase, Is.EqualTo(4));
+    }
+
+    [Test]
     public void PlantedBroadleavesUseTheSharedBoundaryAsWoodlandAndTheOutsideAsOpen()
     {
         using var assets = new StandMapAssets();
