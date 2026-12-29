@@ -1486,7 +1486,7 @@ function stepCard(entry, step, view) {
   if (step.id === 'choose-planting' && state.lens !== 'regeneration' && !siteUnavailable()) return { ...step,
     how: 'Choose Regeneration (Shift+2) to plant. ' + PLANTING_LIGHT_GUIDE };
   if (step.id === 'choose-planting' && siteUnavailable()) return { ...step,
-    how: 'There’s no room in that square. Try another patch or come back after a growing period.' };
+    how: 'There’s no room in that square. Try another patch or come back after a growing period.\n\n' + PLANTING_LIGHT_GUIDE };
   if (step.id === 'inspect-young-trees' && entry.baselines['choose-planting']?.revisit) return { ...step,
     prompt: 'Has the patch changed?', how: 'Return to Regeneration. Use Inspect Cell to check light and young growth again.' };
   if (step.id === 'choose-planting' && state.ecology?.planted?.some(tree => tree.isActive)) return { ...step,

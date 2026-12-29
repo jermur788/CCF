@@ -344,7 +344,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       await step('marks-above');
       await click('#tutorial-continue');
       await step('competitor-icons');
-      await click('#tutorial-continue'); 
+      await click('#tutorial-continue');
     }
     await step('rack1-framework');
     assert.deepEqual((await view()).areas[0].habitatTreeIds, [await id('R1-122')]);
