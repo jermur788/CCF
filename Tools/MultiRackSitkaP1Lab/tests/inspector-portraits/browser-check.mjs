@@ -95,7 +95,10 @@ async function snapshot() {
     for (const selector of measured) {
       const el = ['#pane-tree', '#tree-panel'].includes(selector)
         ? document.querySelector(selector) : document.querySelector('#inspector-body ' + selector);
-      sizes[selector] = { rect: bounds(el), view: el.clientWidth, content: el.scrollWidth };
+      // The Close button extends into the grid gap. Its right edge is the only permitted overhang.
+      const close = selector === '.ref-head' ? bounds(document.querySelector('#inspect-close')) : null;
+      const limit = close ? Math.ceil(close.right - bounds(el).left) : 0;
+      sizes[selector] = { rect: bounds(el), view: Math.max(el.clientWidth, limit), content: el.scrollWidth };
     }
     const definitions = svg ? [...svg.querySelectorAll('[id]')].map((el) => el.id) : [];
     const references = svg ? [...svg.querySelectorAll('*'), svg].flatMap((el) => [...el.attributes].flatMap(({ name, value }) => {
@@ -187,10 +190,10 @@ async function screenshot(name) {
 
 async function standTrees() {
   return page.evaluate(async () => {
-    const { state, speciesOf, itemOf, treeTitle } = window.portraitTestStore;
+    const { state, speciesOf, itemOf, treeLabel } = window.portraitTestStore;
     const area = state.view.areas.find((area) => area.areaId === 'MA-B');
     return area.trees.map(({ treeId, isLiving }) => ({
-      treeId, isLiving, title: treeTitle(treeId), species: speciesOf(treeId), status: itemOf(area.areaId, treeId)?.status,
+      treeId, isLiving, title: treeLabel(treeId), species: speciesOf(treeId), status: itemOf(area.areaId, treeId)?.status,
     }));
   });
 }
@@ -229,6 +232,9 @@ try {
 
   for (const tree of targets) {
     await select(tree);
+    const stem = await page.locator('#insp-form [data-stem]').getAttribute('data-stem');
+    const original = ['coarse', 'forked', 'cavity', 'sweep'].includes(stem) ? stem : 'woodland';
+    assert.equal((await snapshot()).key, tree.species + '|' + original, 'unmarked portrait follows the stem icon');
     await page.locator('#crop-button').click();
     await page.locator('#insp-portrait[data-portrait-state="crop"]').waitFor();
     await check(`${tree.species} Crop ${tree.treeId}`, async () => {
@@ -236,7 +242,8 @@ try {
       await screenshot(`${tree.species}-crop`);
     });
     await page.locator('#crop-button').click();
-    await page.locator('#insp-portrait[data-portrait-state="woodland"]').waitFor();
+    await page.locator('#insp-portrait[data-portrait-state="' + original + '"]').waitFor();
+    assert.equal((await snapshot()).key, tree.species + '|' + original, 'unmarking restores the original portrait');
     await page.locator('#habitat-button').click();
     await page.locator('#insp-portrait[data-portrait-state="habitat"]').waitFor();
     await check(`${tree.species} Habitat ${tree.treeId}`, async () => {
