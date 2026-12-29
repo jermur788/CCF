@@ -1045,6 +1045,8 @@ await withFreshServer(async ({ url, baseUrl }) => {
       !await page.locator('#tutorial-show-how, .mark-check-pin').count(), 'ring guide without an ID list, toggle or duplicate check');
     await shot('marks-above');
     await next();
+    await step('competitor-icons');
+    await click('#tutorial-continue');
     await step('rack1-framework');
     await finishAtBottom('rack1-framework');
     if (['rings', 'base'].includes(variant)) {

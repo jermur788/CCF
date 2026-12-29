@@ -288,8 +288,10 @@ async function runViewport(width, height) {
       await p.click('#view25d-overhead');
       ok(await p.js("document.getElementById('view25d-overhead').getAttribute('aria-pressed') === 'true'"), width + ' Overhead switches the view');
       await shot('06-overhead-beat');
+      await p.wait("document.querySelector('[data-tutorial-step-id=competitor-icons]')", 'competitor guide', 15000);
+      await p.click('#tutorial-continue');
       await p.wait("document.querySelector('[data-tutorial-step-id=rack1-framework]')", 'first half', 15000);
-      ok(await stepId() === 'rack1-framework', width + ' Overhead opens the first half without Continue');
+      ok(await stepId() === 'rack1-framework', width + ' the competitor guide leads to the first half');
 
       // ---- 10. Restart Scenario 1 shows the briefing again --------------------------------------------------------------
       await p.js('window.__frames = []');

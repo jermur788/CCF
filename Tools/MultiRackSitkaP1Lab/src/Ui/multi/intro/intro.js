@@ -12,9 +12,9 @@
 // Each painting is matched to its <img data-intro-art="N"> by page number: 0 is the opening title, 1–3 the introduction.
 const ART = [
   { page: 0, route: 'multi/intro/art/ccf-intro-page-0-title-2560x1440.webp' },
-  { page: 1, route: 'multi/intro/art/ccf-intro-page-1-2560x1440.webp' },
-  { page: 2, route: 'multi/intro/art/ccf-intro-page-2-2560x1440.webp' },
-  { page: 3, route: 'multi/intro/art/ccf-intro-page-3-2560x1440.webp' },
+  { page: 1, route: 'multi/intro/art/ccf-intro-page-1-2560x1440.webp?v=20261229' },
+  { page: 2, route: 'multi/intro/art/ccf-intro-page-2-2560x1440.webp?v=20261229' },
+  { page: 3, route: 'multi/intro/art/ccf-intro-page-3-2560x1440.webp?v=20261229' },
 ];
 
 const FONT_FILES = [

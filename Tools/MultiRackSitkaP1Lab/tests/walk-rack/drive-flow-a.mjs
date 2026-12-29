@@ -185,6 +185,8 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       await toastGone(page);
       assert.match(await page.locator('#learn-step').innerText(), /gold rings show Crop Trees.*green rings show Habitat Trees/s);
       await click('#tutorial-continue');
+      await step('competitor-icons');
+      await click('#tutorial-continue');
     } else {
       assert.equal(await page.evaluate(() => window.chrome?.webview), undefined);
       await passFirstCard(page, { async onCard() {
@@ -340,6 +342,8 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
         await idle();
       }
       await step('marks-above');
+      await click('#tutorial-continue');
+      await step('competitor-icons');
       await click('#tutorial-continue');
     }
     await step('rack1-framework');

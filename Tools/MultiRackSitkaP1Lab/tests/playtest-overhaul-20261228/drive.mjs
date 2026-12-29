@@ -116,6 +116,8 @@ await withFreshServer(async ({ url }) => {
     }
     await count(3, 1, 1);
     await click('#view25d-overhead');
+    await step('competitor-icons');
+    await click('#tutorial-continue');
     await step('rack1-framework');
     // Expose the desktop-host card without launching any desktop application.
     await page.evaluate(() => { window.chrome.webview = { postMessage() {} }; });

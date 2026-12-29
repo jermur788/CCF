@@ -27,6 +27,7 @@ const ui = {
   starterLoading: false, // a quiet starter-woodland create is waiting for the page or the server
   starterTransportLost: false, // the last quiet starter-woodland create got no answer from the page server
   firstGapCell: null,
+  competitorVisit: null,
   welcomeRoot: null,
   openingWalk: null, // Scenario 1's opening walk, waiting for its starter woodland to be the open one
   startSent: false, // the New Woodland dialog has sent the create a Scenario 1 start is waiting for
@@ -1485,7 +1486,7 @@ function stepCard(entry, step, view) {
   if (step.id === 'choose-planting' && state.lens !== 'regeneration' && !siteUnavailable()) return { ...step,
     how: 'Choose Regeneration (Shift+2) to plant. ' + PLANTING_LIGHT_GUIDE };
   if (step.id === 'choose-planting' && siteUnavailable()) return { ...step,
-    how: 'There’s no room in that square. Try another patch or come back after a growing period.' };
+    how: 'There’s no room in that square. Try another patch or come back after a growing period.\n\n' + PLANTING_LIGHT_GUIDE };
   if (step.id === 'inspect-young-trees' && entry.baselines['choose-planting']?.revisit) return { ...step,
     prompt: 'Has the patch changed?', how: 'Return to Regeneration. Use Inspect Cell to check light and young growth again.' };
   if (step.id === 'choose-planting' && state.ecology?.planted?.some(tree => tree.isActive)) return { ...step,
@@ -1929,13 +1930,15 @@ export function migrateLessonEntry(lesson, entry) {
       changed = true;
     }
     if (entry.course === 4) {
-      // The four-stage course gained a read step. An older save in Rack 2 must
-      // not wrap back to it when completeStep looks for unfinished cards.
-      if (lesson.stage === 1 && !entry.completedStepIds.includes('rack-overview')) {
-        const later = lesson.steps.slice(lesson.steps.findIndex(step => step.id === 'rack-overview') + 1);
-        if (entry.completed || later.some(step => step.id === entry.activeStepId || entry.completedStepIds.includes(step.id))) {
-          entry.completedStepIds.push('rack-overview');
-          return true;
+      // Optional reads added to this course must not pull a saved lesson back after its last step.
+      if (lesson.stage === 1) {
+        for (const id of ['competitor-icons', 'rack-overview']) {
+          if (entry.completedStepIds.includes(id)) continue;
+          const later = lesson.steps.slice(lesson.steps.findIndex(step => step.id === id) + 1);
+          if (entry.completed || later.some(step => step.id === entry.activeStepId || entry.completedStepIds.includes(step.id))) {
+            entry.completedStepIds.push(id);
+            changed = true;
+          }
         }
       }
       return changed;
@@ -2571,6 +2574,17 @@ export function tutorialAfterRender(st) {
       renderMenu();
     } else {
       ui.menuDirty = true;
+    }
+  }
+  // A walk or a resumed lesson can leave the Tree panel closed. Open it once, then let the player explore.
+  if (step?.id !== 'competitor-icons' || sessionChanged) ui.competitorVisit = null;
+  if (step?.id === 'competitor-icons' && ui.competitorVisit !== entry && !st.busy && !st.batch && !st.lock) {
+    const rack = st.view.areas.find(area => area.areaId === rackIdsOf(st.view)?.[0]);
+    const treeId = rack?.cropTreeIds.includes(selectedId()) ? selectedId() : rack?.cropTreeIds[0];
+    if (treeId) {
+      ui.competitorVisit = entry;
+      if (treeId !== selectedId() || st.inspectorCollapsed || byId('side').dataset.pane !== 'tree')
+        hooks.focusTutorialExample?.({ areaId: rack.areaId, treeId });
     }
   }
   const halo = applySpotlight(lesson, entry, card);

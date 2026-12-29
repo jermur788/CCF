@@ -243,7 +243,7 @@ await withFreshServer(async ({ url }) => {
       await page.locator('#view25d-host canvas').waitFor();
       await page.locator('.view25d-veil').waitFor({ state: 'hidden', timeout: 60000 });
       const opening = await step('look-around');
-      check(/Step 1 of 14/.test(opening) && /Overhead/.test(opening), 'the map opens on navigation, Step 1 of 14', opening);
+      check(/Step 1 of 15/.test(opening) && /Overhead/.test(opening), 'the map opens on navigation, Step 1 of 15', opening);
       await still();
       const start = await camera();
       await drag('left', 160, 60);
@@ -279,6 +279,8 @@ await withFreshServer(async ({ url }) => {
     const guide = await step('marks-above');
     check(/gold rings.*green rings.*amber rings/s.test(guide), 'ring guide follows both independent choices');
     await next();
+    await step('competitor-icons');
+    await click('#tutorial-continue');
     await step('rack1-framework');
     check((await view()).areas[0].cropTreeIds.length === 3, 'all three Crop Trees remain in the draft');
     if (variant === 'old') check(await resumeAsOldSave('rack1-framework') === 'rack1-framework', 'pre-course first half resumes in place');

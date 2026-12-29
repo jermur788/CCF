@@ -180,7 +180,7 @@ const scenarios = {
     const { page } = g;
     let release;
     const held = new Promise(resolve => { release = resolve; });
-    await page.route('**/ccf-intro-page-2-*.webp', async route => { await held; await route.continue(); });
+    await page.route('**/ccf-intro-page-2-*.webp*', async route => { await held; await route.continue(); });
     await g.goto();
     const titleBoxes = () => page.evaluate(() => {
       const box = node => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().toJSON(); };
@@ -306,7 +306,7 @@ const scenarios = {
 
   // The shared helper other drivers use, and a painting that fails to load.
   async helper(g) {
-    await g.page.route('**/ccf-intro-page-3-*.webp', route => route.fulfill({ status: 404, body: '' }));
+    await g.page.route('**/ccf-intro-page-3-*.webp*', route => route.fulfill({ status: 404, body: '' }));
     await g.goto();
     await g.waitText('#intro-progress-label', 'Ready');
     const result = await dismissIntroOpening(await g.page.context().newCDPSession(g.page));

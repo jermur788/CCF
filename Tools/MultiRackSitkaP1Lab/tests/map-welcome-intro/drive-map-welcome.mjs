@@ -188,8 +188,8 @@ async function browserRoute(scratch, width, height, tag) {
       const first = await p.js(`({ text: document.querySelector('#learn-step').innerText,
         step: document.querySelector('.tutorial-progress').dataset.stepIndex,
         total: document.querySelector('.tutorial-progress').dataset.stepTotal })`);
-      check(first.step === '1' && first.total === '14' && /Overhead/.test(first.text) && /Select Tree/.test(first.text),
-        'the first of 14 tasks explains the available map controls', first);
+      check(first.step === '1' && first.total === '15' && /Overhead/.test(first.text) && /Select Tree/.test(first.text),
+        'the first of 15 tasks explains the available map controls', first);
       check(await p.js("!document.getElementById('walk-dialog').open && document.getElementById('tutorial-continue').checkVisibility() && !document.getElementById('tutorial-continue').disabled"),
         'browser route has an enabled map action without a walk');
       if (mutant === 'broken') await p.js("document.getElementById('tutorial-continue').hidden = true");

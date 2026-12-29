@@ -21,9 +21,9 @@ const FIXTURE = 'p1d-30m-sitka-adult-v1.sitkap1fx.json';
 const VIEWPORTS = [[1920, 1080], [1280, 720]];
 const ART = [
   { route: 'multi/intro/art/ccf-intro-page-0-title-2560x1440.webp', bytes: 799962 },
-  { route: 'multi/intro/art/ccf-intro-page-1-2560x1440.webp', bytes: 459434 },
-  { route: 'multi/intro/art/ccf-intro-page-2-2560x1440.webp', bytes: 465648 },
-  { route: 'multi/intro/art/ccf-intro-page-3-2560x1440.webp', bytes: 457026 },
+  { route: 'multi/intro/art/ccf-intro-page-1-2560x1440.webp?v=20261229', bytes: 3922640 },
+  { route: 'multi/intro/art/ccf-intro-page-2-2560x1440.webp?v=20261229', bytes: 3849462 },
+  { route: 'multi/intro/art/ccf-intro-page-3-2560x1440.webp?v=20261229', bytes: 3623896 },
 ];
 const FONTS = [
   { route: 'multi/intro/fonts/newsreader-latin-roman.woff2', bytes: 132000 },

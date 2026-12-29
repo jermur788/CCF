@@ -314,7 +314,7 @@ await check('T1 Stage 1 order: habitat -> own choices -> Overhead -> Finish Rack
   const ids = LESSON.steps.map((s) => s.id);
   assert.equal(ids.includes('inspect'), false);
   // The four-stage course (0fa08e261) puts two choices of the player's own and the marks from above before the first half.
-  assert.deepEqual(ids.slice(ids.indexOf('habitat'), ids.indexOf('rack1-framework') + 1), ['habitat', 'solo-one', 'solo-two', 'marks-above', 'rack1-framework']);
+  assert.deepEqual(ids.slice(ids.indexOf('habitat'), ids.indexOf('rack1-framework') + 1), ['habitat', 'solo-one', 'solo-two', 'marks-above', 'competitor-icons', 'rack1-framework']);
   assert.ok(LESSON.steps.every((s) => !JSON.stringify(s.check || {}).includes('standInspectionOpened')));
   assert.ok(Object.hasOwn(CHECKS, 'standInspectionOpened'));
   assert.equal(TUTORIAL_TOPICS['01-reading-releasing/inspect'], undefined);

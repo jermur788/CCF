@@ -89,7 +89,7 @@ test('item 5: overhead field tags have one compact size and no collision displac
 });
 
 test('item 6: Stand Inspection removed from Stage 1; Rack 1 continues in the walk or 2.5D', () => {
-  assert.equal(LESSON.steps.length, 14);
+  assert.equal(LESSON.steps.length, 15);
   assert.deepEqual(LESSON.steps.map(s => s.id).slice(-6), ['walk-mark', 'rack-overview', 'rack2-habitat', 'rack2-thinning',
     'thinning-execute', 'advance1']);
   assert.ok(LESSON.steps.every((s) => !s.holdInspection && !s.ringLegend && !JSON.stringify(s.check || {}).includes('standInspectionOpened')));

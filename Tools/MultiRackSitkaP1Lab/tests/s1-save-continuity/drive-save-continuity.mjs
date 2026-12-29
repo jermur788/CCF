@@ -409,6 +409,8 @@ export async function run(output, width = 1280, height = 720) {
         check(/Double gold rings.*double green rings/s.test(await page.locator('#learn-step').innerText()) &&
           (await draftOf()).racks[0].crop.includes('MA-A-0099'), 'the return explains rings and retains the actual Crop Tree');
         await click('#tutorial-continue');
+        await step('competitor-icons');
+        await click('#tutorial-continue');
       }
     }
     // Four marked Crop Trees do not finish the step by themselves: the player says so (303bed0c1).
@@ -485,7 +487,7 @@ export async function run(output, width = 1280, height = 720) {
     const savedProgress = stageOne(await tutorialProgress());
     same(savedProgress.activeStepId, 'thinning-execute', 'launcher preferences hold the active Scenario 1 step');
     const savedCompleted = [...savedProgress.completedStepIds];
-    for (const id of ['crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above', 'rack1-framework', 'walk-mark',
+    for (const id of ['crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above', 'competitor-icons', 'rack1-framework', 'walk-mark',
       'look-around', 'rack-overview', 'rack2-habitat', 'rack2-thinning'])
       check(savedCompleted.includes(id), 'completed before saving: ' + id);
     const slotsAfterSaves = await slotHashes(data);
