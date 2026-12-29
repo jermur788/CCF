@@ -77,29 +77,30 @@ internal static class RackMapInk
     static readonly Dictionary<string, Texture2D> pictures = new();
 
     // Three pictures per species, chosen by the tree, so a stand does not look stamped. Null for a species
-    // without pictures: the map then draws a plain crown instead.
+    // without pictures. Tree Info also uses this to avoid mislabelling a species.
     internal static string CrownPath(string species, int seed) =>
         species != null && Pictured.Contains(species) ? $"TabletCrowns/{species}-{seed % 3 + 1}" : null;
 
     internal static Texture2D CrownPicture(string species, int seed)
     {
-        string path = CrownPath(species, seed);
-        if (path == null) return null;
-        if (!pictures.TryGetValue(path, out var picture) || !picture)
-            pictures[path] = picture = Resources.Load<Texture2D>(path);
-        return picture;
+        var picture = Load(CrownPath(species, seed));
+        if (picture) return picture;
+        // A missing variant or an incomplete summary still gets textured foliage.
+        // Leave the actual species untouched for Tree Info.
+        for (int i = 0; i < 3; i++)
+        {
+            picture = Load(CrownPath("sitka-spruce", seed % 3 + i));
+            if (picture) return picture;
+        }
+        return Load("TabletCrowns/scots-pine-1");
     }
 
-    // The 2D map darkens the pictures a little so marks read over them: spruce a little more.
-    internal static Color32 CrownTint(string species) =>
-        species == "sitka-spruce" ? new Color32(184, 184, 184, 255) : new Color32(204, 204, 204, 255);
-
-    // The plain crown for a species without pictures: a muted disc with a darker rim.
-    internal static void PlainCrown(Painter2D p, Vector2 c, float r)
+    static Texture2D Load(string path)
     {
-        RackInk.Disc(p, c, r, new Color32(64, 92, 60, 255));
-        RackInk.Disc(p, c + new Vector2(-.12f, -.15f) * r, r * .55f, new Color32(92, 124, 82, 255));
-        if (r >= 4) RackInk.Disc(p, c, r, new Color32(12, 22, 14, 255), Mathf.Clamp(r * .07f, 1, 2.4f));
+        if (path == null) return null;
+        if (!pictures.TryGetValue(path, out var picture))
+            pictures[path] = picture = Resources.Load<Texture2D>(path);
+        return picture;
     }
 
     // ---- Rings and badges on the map ------------------------------------------------------------------------

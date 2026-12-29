@@ -9,4 +9,4 @@ byte for byte with `git show` (no conversion): six species, three variants each,
 Unity imports them with mipmaps and normal-quality compression, at most 256 pixels, with
 alpha used as transparency, so a crown stays smooth when the map is zoomed right out.
 `RackMapInk.CrownPicture` picks the picture by species and tree; an unknown species falls
-back to a plain drawn crown.
+back to a textured Sitka crown. The map shades each tip and casts its shadow onto lower crowns.

@@ -791,7 +791,7 @@ internal sealed class RackTablet
     }
 
     // Each crown is the 2D game's own picture for its species, at its real radius, turned by the tree so
-    // neighbours differ, with a soft shadow in its own shape. A species without pictures gets a plain crown.
+    // neighbours differ, with a soft shadow in its own shape. Taller trees shade their neighbours.
     void DrawCrowns(MeshGenerationContext ctx)
     {
         Rect area = canvas.contentRect;
@@ -802,27 +802,46 @@ internal sealed class RackTablet
     internal static void DrawCanopy(MeshGenerationContext ctx, Rect area, RackTabletView view, Rect bounds, RackCrown[] drawOrder)
     {
         float scale = view.Scale(area, bounds);
-        var cull = new Rect(area.position - Vector2.one * 80, area.size + Vector2.one * 160);
-        // The pictures leave a little transparent margin round the crown, as on the 2D map.
-        const float Margin = 1.12f;
-        var shadow = new Vector2(.12f, .16f);
+        // Paint in height order. A shadow below the entire stand disappears wherever crowns overlap.
         foreach (var tree in drawOrder)
         {
-            var picture = RackMapInk.CrownPicture(tree.Species, Seed(tree.Id));
-            if (!picture) continue;
-            float r = Mathf.Max(2.5f, tree.Radius * scale * Margin);
+            float radius = Mathf.Max(3, tree.Radius * scale);
             var at = view.Project(tree.Point, area, bounds);
-            if (!cull.Contains(at)) continue;
-            Quad(ctx, picture, at + shadow * r, r, Seed(tree.Id) * 67 % 360 * Mathf.Deg2Rad, new Color32(0, 0, 0, 150));
+            if (!area.Overlaps(new Rect(at - Vector2.one * (radius * 1.7f), Vector2.one * (radius * 3.4f)))) continue;
+            int seed = Seed(tree.Id);
+            var picture = RackMapInk.CrownPicture(tree.Species, seed);
+            if (!picture) continue;
+            float angle = seed % 360 * 67 * Mathf.Deg2Rad;
+            Quad(ctx, picture, at + new Vector2(.22f, -.1f) * radius, radius * 1.08f, angle, new Color32(0, 0, 0, 195));
+            Crown(ctx, picture, at, radius, angle);
         }
-        foreach (var tree in drawOrder)
+    }
+
+    // The Stand Map's light comes from the west-south-west. Keep it fixed as
+    // individual pictures turn. Four triangles share a sunlit tip over darker skirts.
+    static void Crown(MeshGenerationContext ctx, Texture2D picture, Vector2 centre, float radius, float angle)
+    {
+        var mesh = ctx.Allocate(5, 12, picture);
+        var x = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+        var y = new Vector2(-x.y, x.x);
+        void Corner(Vector2 side, float u, float v)
         {
-            var picture = RackMapInk.CrownPicture(tree.Species, Seed(tree.Id));
-            if (!picture) continue;
-            float r = Mathf.Max(2.5f, tree.Radius * scale * Margin);
-            var at = view.Project(tree.Point, area, bounds);
-            if (!cull.Contains(at)) continue;
-            Quad(ctx, picture, at, r, Seed(tree.Id) * 67 % 360 * Mathf.Deg2Rad, RackMapInk.CrownTint(tree.Species));
+            byte light = (byte)(97 - 42 * side.x + 19 * side.y);
+            var point = centre + side * radius;
+            mesh.SetNextVertex(new Vertex { position = new Vector3(point.x, point.y, Vertex.nearZ),
+                tint = new Color32(light, light, light, 255), uv = new Vector2(u, v) });
+        }
+        Corner(-x - y, 0, 1);
+        Corner(x - y, 1, 1);
+        Corner(x + y, 1, 0);
+        Corner(-x + y, 0, 0);
+        mesh.SetNextVertex(new Vertex { position = new Vector3(centre.x, centre.y, Vertex.nearZ),
+            tint = new Color32(255, 255, 244, 255), uv = new Vector2(.5f, .5f) });
+        for (ushort i = 0; i < 4; i++)
+        {
+            mesh.SetNextIndex(i);
+            mesh.SetNextIndex((ushort)((i + 1) % 4));
+            mesh.SetNextIndex(4);
         }
     }
 
@@ -836,10 +855,6 @@ internal sealed class RackTablet
         float scale = view.Scale(area, bounds);
         Vector2 Project(Vector2 point) => view.Project(point, area, bounds);
         Color gold = RackMapInk.CropGold;
-        // Crowns of a species without pictures.
-        foreach (var tree in drawOrder)
-            if (RackMapInk.CrownPath(tree.Species, 0) == null)
-                RackMapInk.PlainCrown(p, Project(tree.Point), Mathf.Max(2.5f, tree.Radius * scale));
         // Rack edges: dashed and pale. The rack in use is clear, the others step back.
         foreach (var map in visible.OrderBy(m => m.Rack == state.Occupied))
         {

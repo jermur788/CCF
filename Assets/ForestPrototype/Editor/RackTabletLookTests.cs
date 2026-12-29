@@ -81,13 +81,12 @@ public sealed class RackTabletLookTests
     [TestCase("norway-maple")]
     [TestCase("")]
     [TestCase(null)]
-    public void AnUnknownSpeciesFallsBackToAPlainCrown(string species)
+    public void AnUnknownSpeciesStillHasTexturedFoliage(string species)
     {
         Assert.That(RackMapInk.CrownPath(species, 7), Is.Null);
-        Assert.That(RackMapInk.CrownPicture(species, 7), Is.Null);
-        var painter = new Painter2D();
-        Assert.DoesNotThrow(() => RackMapInk.PlainCrown(painter, new Vector2(20, 20), 9));
-        painter.Dispose();
+        var picture = RackMapInk.CrownPicture(species, 7);
+        Assert.That(picture, Is.SameAs(Resources.Load<Texture2D>("TabletCrowns/sitka-spruce-2")));
+        Assert.That(picture.mipmapCount, Is.GreaterThan(1));
     }
 
     // Every character the two screens print, in both fonts.
