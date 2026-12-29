@@ -406,3 +406,32 @@
     position: absolute; right: 22px; top: 72px; width: 245px; height: 245px; overflow: hidden;
     background-color: #182f26; border-color: #c9c4a0; border-width: 2px; border-radius: 10px;
 }
+
+/* The small list leaves the view between the tasks and the compass open. */
+.walk-objectives {
+    position: absolute; top: 66px; left: 24px; align-items: flex-start;
+    color: #fffef1; -unity-font-definition: resource("TabletFonts/Figtree-Medium");
+    text-shadow: 0 1px 2px #06120f;
+}
+.walk-objectives.objectives-right { left: auto; right: 24px; }
+.compact .walk-objectives { top: 75px; }
+.walk-objectives Label { margin: 0; padding: 0; }
+.objective-row { height: 23px; }
+.compact .objective-row { height: 29px; }
+.objective-box {
+    width: 12px; height: 12px; margin-right: 8px; border-width: 1.4px;
+    border-radius: 2px; border-color: #ffe4a3;
+}
+.compact .objective-box { width: 15px; height: 15px; margin-right: 9px; }
+.objective-done { color: #ebf1e7; }
+.objective-done .objective-box { border-width: 0; }
+.objective-strike {
+    display: none; position: absolute; top: 50%; left: 0; right: 0;
+    height: 1.4px; background-color: #e4ecde;
+}
+.objective-done .objective-strike { display: flex; }
+.walk-objectives .objective-message {
+    white-space: normal; max-width: 340px; color: #ffe4a3; padding: 3px 0;
+}
+.objective-key { color: #ffda80; font-size: 14px; }
+.compact .objective-key { font-size: 18px; }

@@ -16,8 +16,10 @@ internal sealed class RackWalkHud : IRackHudView
     readonly VisualElement objective, guideCopy, guideHow, guideWords, guideHint;
     readonly Button whyButton;
     readonly VisualElement checks;
-    readonly Label[] items = new Label[3];
-    readonly VisualElement[] ticks = new VisualElement[3];
+    readonly RackObjectiveList objectives;
+    readonly Label hideCard;
+    readonly Label[] items = new Label[RackObjectiveList.Capacity];
+    readonly VisualElement[] ticks = new VisualElement[RackObjectiveList.Capacity];
     readonly Label whyText;
     readonly Button lensButton;
     readonly Label lensState, expandedVisit;
@@ -183,6 +185,8 @@ internal sealed class RackWalkHud : IRackHudView
         guide.name = "walk-guide";
         var heading = Box(guide, "field-row", "field-spread");
         guideHeading = Text(heading, "", "field-gold");
+        hideCard = Text(heading, "O   Hide card", "objective-key");
+        layer.Add(objectives = new RackObjectiveList());
         guideBody = Box(guide, "guide-body");
         guideTitle = Text(guideBody, "", "title", "guide-title");
         guideArt = Box(guideBody, "field-art", "guide-art");
@@ -291,7 +295,7 @@ internal sealed class RackWalkHud : IRackHudView
             new Vector2(screenPosition.x, Screen.height - screenPosition.y));
         bool Over(VisualElement item) => item.resolvedStyle.display != DisplayStyle.None && item.worldBound.Contains(point);
         if (state.Raised && (state.Expanded || Over(tabletBar) || tablet.Contains(screenPosition))) return true;
-        return Over(top) || Over(bottom) || Over(notes) || Over(guide) || Over(card) || Over(notice) ||
+        return Over(top) || Over(bottom) || Over(notes) || (!state.ShortObjectives && Over(guide)) || Over(card) || Over(notice) ||
             Over(sight) || Over(sightTool) || Over(sightKeys);
     }
 
@@ -314,10 +318,11 @@ internal sealed class RackWalkHud : IRackHudView
                 tablet.Picked += point => Command?.Invoke(state.Guide.HasSection && state.Guide.Section.Contains(point)
                     ? RackCommand.TabletPickInSection : RackCommand.TabletPickElsewhere);
             }
-            // Keep the tablet left of the guide card, which sits on the right while the tablet is up.
+            // Layout still describes the last frame on the first frame after raising the tablet.
+            VisualElement panel = s.ShortObjectives ? objectives : guide;
             float width = layer.worldBound.width;
-            tablet.GuideLeft = guide.resolvedStyle.display == DisplayStyle.Flex && width > 0 && guide.worldBound.width > 0
-                ? guide.worldBound.xMin / width : 1;
+            tablet.GuideLeft = width > 0 && panel.resolvedStyle.display == DisplayStyle.Flex && panel.worldBound.xMin > width / 2
+                ? panel.worldBound.xMin / width : 1;
             tablet.Render(s);
             fullMap.image = s.Expanded ? tablet.ScreenImage : null;
             Visible(clearWaypoint, s.Waypoint.Id != null);
@@ -362,6 +367,7 @@ internal sealed class RackWalkHud : IRackHudView
         rack.text = $"Rack {s.Occupied + 1}";
         Prompt(objective, s.Previewing ? "Orange outlines show proposed gaps   ·   [Q] Hide outlines" :
             s.Raised ? "Field Tablet   ·   Read only" :
+            s.ShortObjectives ? "[Esc] → " + RackCoach.ReturnLabel :
             ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready));
         Competitors(s);
         draft.text = s.Marking && s.PartialRack ? "DRAFT WORK PLAN     Marks unavailable · Rack not fully loaded" :
@@ -489,8 +495,8 @@ internal sealed class RackWalkHud : IRackHudView
 
     void Guide(in RackHudState s)
     {
-        // The Inspector has its own column. Only the expanded map replaces the field view.
-        bool shown = s.Teaching && !(s.Raised && s.Expanded);
+        objectives.Render(s);
+        bool shown = s.Teaching && !s.ShortObjectives && !(s.Raised && s.Expanded);
         Visible(guide, shown);
         if (!shown) return;
         guide.EnableInClassList("guide-raised", s.Raised);
@@ -513,6 +519,7 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(ringKey, g.Diagram == RackDiagram.Competitors);
         guideTitle.text = g.Title ?? "";
         Prompt(guideCopy, g.Copy, true);
+        Visible(hideCard, g.Checks is { Length: > 0 });
         Visible(checks, g.Checks != null);
         if (g.Checks != null)
             for (int i = 0; i < items.Length; i++)

@@ -131,6 +131,7 @@ public sealed partial class StandaloneSessionMenu
             if (keys.rKey.wasPressedThisFrame) display.CycleHud();
             if (keys.nKey.wasPressedThisFrame) RackPreferences.Toggle(RackPreferences.MiniKey);
             if (keys.bKey.wasPressedThisFrame) display.ToggleSize();
+            if (keys.oKey.wasPressedThisFrame) display.ToggleObjectives();
             if (keys.mKey.wasPressedThisFrame) RackKeys.TogglePanel(display, rackStand.Teaching);
             if (keys.fKey.wasPressedThisFrame) rackStand.CycleLens(display);
             var mouse = Mouse.current;

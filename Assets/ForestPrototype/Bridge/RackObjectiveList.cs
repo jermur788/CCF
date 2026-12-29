@@ -1,0 +1,140 @@
+using UnityEngine;
+using UnityEngine.UIElements;
+
+// A read-only view of the card checks. Even the tick and strike ignore the pointer.
+internal sealed class RackObjectiveList : VisualElement
+{
+    internal const int Capacity = 5;
+    readonly Row[] rows = new Row[Capacity];
+    readonly Label feedback, leave;
+    bool right;
+    float fontSize;
+
+    public RackObjectiveList()
+    {
+        pickingMode = PickingMode.Ignore;
+        AddToClassList("walk-objectives");
+        for (int i = 0; i < rows.Length; i++) Add(rows[i] = new Row());
+        feedback = Message();
+        leave = Message();
+        leave.text = "Esc   Return to Stand Map";
+        Show(this, false);
+    }
+
+    Label Message()
+    {
+        var label = new Label { pickingMode = PickingMode.Ignore, enableRichText = false };
+        label.AddToClassList("objective-message");
+        var line = new VisualElement { pickingMode = PickingMode.Ignore };
+        line.generateVisualContent += ctx => Shade(ctx.painter2D, line.contentRect);
+        line.Add(label);
+        Add(line);
+        return label;
+    }
+
+    static void Show(VisualElement element, bool visible)
+    {
+        var display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+        if (element.style.display.value != display) element.style.display = display;
+    }
+
+    public void Render(in RackHudState s)
+    {
+        bool active = s.ShortObjectives && !s.Expanded;
+        string message = active ? RackWalkHud.Feedback(s) : null;
+        // E opens Tree Info on the tablet. The separate rival panel is on the
+        // right while walking, so the checklist can stay visible on the left.
+        bool inspecting = s.Raised ? s.Display.Page == TabletPage.Tree : s.Page == RackPage.Inspect;
+        bool tasks = active && !inspecting;
+        Show(this, tasks || message != null);
+        if (!tasks && message == null) return;
+
+        if (right != s.Raised)
+        {
+            right = s.Raised;
+            EnableInClassList("objectives-right", right);
+        }
+        float scale = panel?.scaledPixelsPerPoint ?? 1;
+        float size = Mathf.Clamp(9 + Screen.height / 120f, 14, 18) / scale;
+        if (fontSize != size)
+        {
+            fontSize = size;
+            style.fontSize = size;
+        }
+        for (int i = 0; i < rows.Length; i++)
+        {
+            bool present = tasks && i < s.Guide.Checks.Length;
+            Show(rows[i], present);
+            if (present) rows[i].Set(s.Guide.ShortCheck(i), s.Guide.Done[i]);
+        }
+        Show(feedback.parent, message != null);
+        if (message != null && feedback.text != message) feedback.text = message;
+        Show(leave.parent, tasks && !s.Raised && s.Hud == FootHud.Hidden && !s.Previewing);
+    }
+
+    // Concentric translucent strokes feather into the scene. The width follows
+    // this line's contents, leaving the space after shorter tasks clear.
+    static void Shade(Painter2D pen, Rect area)
+    {
+        if (area.width <= 0 || area.height <= 0) return;
+        pen.lineCap = LineCap.Round;
+        pen.strokeColor = new Color32(5, 17, 14, 46);
+        for (int i = -3; i <= 3; i++)
+        {
+            pen.lineWidth = area.height + i * 2;
+            pen.BeginPath();
+            pen.MoveTo(new Vector2(1, area.center.y));
+            pen.LineTo(new Vector2(area.width - 1, area.center.y));
+            pen.Stroke();
+        }
+    }
+
+    sealed class Row : VisualElement
+    {
+        readonly Label words, count;
+        readonly VisualElement strike, box;
+        bool done;
+        string lastCount;
+
+        public Row()
+        {
+            pickingMode = PickingMode.Ignore;
+            AddToClassList("field-row");
+            AddToClassList("objective-row");
+            generateVisualContent += ctx => Shade(ctx.painter2D, contentRect);
+            box = new VisualElement { pickingMode = PickingMode.Ignore };
+            box.AddToClassList("objective-box");
+            box.generateVisualContent += Tick;
+            Add(box);
+            words = new Label { pickingMode = PickingMode.Ignore, enableRichText = false };
+            Add(words);
+            strike = new VisualElement { pickingMode = PickingMode.Ignore };
+            strike.AddToClassList("objective-strike");
+            words.Add(strike);
+            count = new Label { pickingMode = PickingMode.Ignore, enableRichText = false };
+            Add(count);
+        }
+
+        public void Set(RackCheck check, bool complete)
+        {
+            if (words.text != check.Label) words.text = check.Label;
+            if (lastCount != check.Count)
+            {
+                lastCount = check.Count;
+                count.text = lastCount == null ? "" : " · " + lastCount;
+            }
+            if (done == complete) return;
+            done = complete;
+            EnableInClassList("objective-done", done);
+            box.MarkDirtyRepaint();
+        }
+
+        void Tick(MeshGenerationContext ctx)
+        {
+            if (!done) return;
+            var size = box.contentRect.size;
+            RackInk.Stroke(ctx.painter2D, new Color32(235, 241, 231, 255), 2,
+                new(0, size.y * .48f), new(size.x * .38f, size.y * .86f), new(size.x, size.y * .12f));
+        }
+    }
+}
