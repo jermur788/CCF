@@ -58,7 +58,7 @@ public sealed class RackGuidePanelTests
         Assert.That(Enum.GetNames(typeof(RackEscape)), Is.EquivalentTo(new[] { "Pause", "CloseInspection" }));
     }
 
-    static RackHudState State(RackStep step, RackDisplay display, bool raised = false, bool teaching = true, bool marking = true,
+    internal static RackHudState State(RackStep step, RackDisplay display, bool raised = false, bool teaching = true, bool marking = true,
         string notice = null, RackGuide? guide = null)
     {
         var map = new RackMapSummary(0, Rect.MinMaxRect(0, 0, 20, 40), new[] { new RackCrown("A", "sitka-spruce", "", new Vector2(10, 10), 2) });
@@ -74,6 +74,115 @@ public sealed class RackGuidePanelTests
         for (var e = element; e != null; e = e.parent)
             if (e.style.display.value == DisplayStyle.None) return false;
         return true;
+    }
+
+    [Test]
+    public void ObjectivesStayShortWithinAStepAndStartOpenOnTheNext()
+    {
+        var display = new RackDisplay();
+        display.FollowStep(RackStep.HalfCrop, true);
+        Assert.That(display.ShortObjectives, Is.False);
+        Assert.That(display.ToggleObjectives(), Is.True);
+        display.FollowStep(RackStep.HalfCrop, true);
+        display.Toggle();
+        display.CycleHud();
+        Assert.That(display.ShortObjectives, Is.True);
+        display.ToggleSize();
+        Assert.That(display.ToggleObjectives(), Is.False);
+        display.Toggle();
+        RackKeys.TogglePanel(display, true);
+        Assert.That(display.WhyOpen, Is.True);
+        Assert.That(display.ShortObjectives, Is.False);
+        display.ToggleObjectives();
+        Assert.That(display.WhyOpen, Is.False);
+        display.FollowStep(RackStep.Review, true);
+        Assert.That(display.ShortObjectives, Is.False);
+    }
+
+    [Test]
+    public void AGuideWithoutChecksDoesNotOfferOrAcceptO()
+    {
+        var root = new VisualElement();
+        var hud = new RackWalkHud(root);
+        var display = new RackDisplay();
+        display.FollowStep(RackStep.LookAround);
+        Assert.That(display.ToggleObjectives(), Is.False);
+        hud.Render(State(RackStep.LookAround, display));
+        Assert.That(Shown(root.Q("walk-guide")), Is.True);
+        Assert.That(Shown(root.Q(className: "objective-key")), Is.False);
+        Assert.That(Shown(root.Q<RackObjectiveList>()), Is.False);
+    }
+
+    [TestCase(2)]
+    [TestCase(5)]
+    public void BothViewsKeepEveryTaskAndTheSameTicks(int count)
+    {
+        var guide = new RackGuide(RackStep.HalfCrop, "Tasks", "", Enumerable.Range(1, count).Select(i => "Task " + i).ToArray(),
+            Enumerable.Range(1, count).Select(i => i % 2 == 0).ToArray(), false, default);
+        var root = new VisualElement();
+        var hud = new RackWalkHud(root);
+        var display = new RackDisplay();
+        display.FollowStep(guide.Step, true);
+        void Draw() => hud.Render(State(guide.Step, display, guide: guide));
+        Draw();
+        Assert.That(Shown(root.Q(className: "objective-key")), Is.True);
+        Assert.That(root.Query(className: "check-row").ToList().Count(Shown), Is.EqualTo(count));
+        display.ToggleObjectives();
+        Draw();
+        Assert.That(Shown(root.Q("walk-guide")), Is.False);
+        var rows = root.Query(className: "objective-row").ToList().Where(Shown).ToArray();
+        Assert.That(rows.Select(r => r.Q<Label>().text), Is.EqualTo(guide.Checks));
+        Assert.That(rows.Select(r => r.ClassListContains("objective-done")), Is.EqualTo(guide.Done));
+        display.ToggleObjectives();
+        Draw();
+        Assert.That(Shown(root.Q("walk-guide")), Is.True);
+        Assert.That(Shown(root.Q<RackObjectiveList>()), Is.False);
+    }
+
+    [Test]
+    public void TreeInfoAndFullScreenHideTasksButTabletFeedbackSurvivesInspection()
+    {
+        var display = new RackDisplay();
+        display.FollowStep(RackStep.HalfCrop, true);
+        display.ToggleObjectives();
+        var list = new RackObjectiveList();
+        void Draw(string notice = null) => list.Render(State(RackStep.HalfCrop, display, raised: true, notice: notice));
+        Draw();
+        Assert.That(Shown(list), Is.True);
+        Assert.That(list.ClassListContains("objectives-right"), Is.True);
+        display.Inspect("A");
+        Draw();
+        Assert.That(Shown(list), Is.False);
+        Draw("Outside the outline");
+        var message = list.Q<Label>(className: "objective-message");
+        Assert.That(Shown(message), Is.True);
+        Assert.That(message.text, Is.EqualTo("Outside the outline"));
+        Assert.That(Shown(list.Q(className: "objective-row")), Is.False);
+        display.Open(TabletPage.Map);
+        Draw();
+        Assert.That(Shown(list.Q(className: "objective-row")), Is.True);
+        display.ToggleSize();
+        Draw("Outside the outline");
+        Assert.That(Shown(list), Is.False);
+    }
+
+    [Test]
+    public void UnchangedShortObjectivesAllocateNothingAndRetainTheWarning()
+    {
+        var display = new RackDisplay();
+        display.FollowStep(RackStep.HalfCrop, true);
+        display.ToggleObjectives();
+        var guide = new RackGuide(RackStep.HalfCrop, "Tasks", "", new[] { "One", "Two" },
+            new[] { true, false }, false, default, warning: "Check the mark");
+        var state = State(guide.Step, display, guide: guide);
+        var list = new RackObjectiveList();
+        list.Render(state);
+        list.Render(state);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) list.Render(state);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.That(allocated, Is.Zero);
+        Assert.That(list.Q<Label>(className: "objective-message").text, Is.EqualTo("Check the mark"));
     }
 
     [Test]

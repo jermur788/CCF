@@ -1499,6 +1499,36 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
+    public void SoftObjectivesFollowTheRealGroupsAndUndo()
+    {
+        var bridge = Woodland("s1-replicate", (Starter, "CropTree"), (Rival, "PendingFell"), (Kept, "HabitatTree"));
+        bridge.Data["objective"] = JObject.Parse("{id:'s1-replicate',title:'Second half'}");
+        Run(bridge, async walk =>
+        {
+            var start = walk.Frame().Guide;
+            Assert.That(start.ShortCheck(0).Label, Is.EqualTo("Mark Crop Trees"));
+            Assert.That(start.ShortCheck(0).Count, Is.EqualTo("0"));
+            Assert.That(start.ShortCheck(1).Label, Is.EqualTo("Mark 1–2 rivals"));
+            Assert.That(start.ShortCheck(1).Count, Is.Null);
+            Assert.That(start.ShortCheck(2).Label, Is.EqualTo("Protect a Habitat Tree"));
+            Assert.That(walk.Display.ToggleObjectives(), Is.True);
+            var crop = await walk.Mark("Q", "CropTree");
+            Assert.That(crop.ShortObjectives, Is.True);
+            Assert.That(crop.Guide.ShortCheck(0).Count, Is.EqualTo("1"));
+            Assert.That(crop.Guide.ShortCheck(1).Count, Is.EqualTo("0/1"));
+            var pair = await walk.Mark("q1", "PendingFell");
+            Assert.That(pair.Guide.ShortCheck(1).Count, Is.EqualTo("1/1"));
+            Assert.That(pair.Guide.Done, Is.EqualTo(new[] { true, true, false }));
+            walk.Session.Undo();
+            await RackSessionTests.WaitFor(() => !walk.Session.Sending && !walk.Session.ReadingOwed);
+            var undo = walk.Frame();
+            Assert.That(undo.Guide.ShortCheck(1).Count, Is.EqualTo("0/1"));
+            Assert.That(undo.Guide.Done, Is.EqualTo(new[] { true, false, false }));
+            Assert.That(undo.ShortObjectives, Is.True);
+        }, "replicate");
+    }
+
+    [Test]
     public void TheReturnWalkNeedsNoExtraMarkOrTabletPick()
     {
         var bridge = Woodland("s1-replicate", (Starter, "CropTree"), (Rival, "PendingFell"), (Kept, "HabitatTree"));

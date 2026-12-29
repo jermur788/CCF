@@ -56,6 +56,32 @@ public sealed class RackTabletFitTests
         for (int pass = 0; pass < 3; pass++) update.Invoke(panel, null);
     }
 
+    [Test]
+    public void SoftObjectivesAndTheOldCardAreaPassThePointerThrough()
+    {
+        Open(1600, 900);
+        page.Clear();
+        var hud = new RackWalkHud(page);
+        var display = new RackDisplay();
+        display.FollowStep(RackStep.HalfCrop, true);
+        void Draw()
+        {
+            hud.Render(RackGuidePanelTests.State(RackStep.HalfCrop, display));
+            LayOut(page);
+        }
+        Vector2 ScreenPoint(Vector2 point) => new(point.x, Screen.height - point.y);
+        Draw();
+        var oldCard = ScreenPoint(page.Q("walk-guide").worldBound.center);
+        Assert.That(hud.ContainsPointer(oldCard), Is.True);
+        display.ToggleObjectives();
+        Draw();
+        var list = page.Q<RackObjectiveList>();
+        Assert.That(list.worldBound.width, Is.Positive);
+        Assert.That(list.Query().ToList().All(e => e.pickingMode == PickingMode.Ignore), Is.True);
+        Assert.That(hud.ContainsPointer(oldCard), Is.False);
+        Assert.That(hud.ContainsPointer(ScreenPoint(list.worldBound.center)), Is.False);
+    }
+
     static RackCrown Tree(string id, string mark) => new(id, "beech", mark, new Vector2(18, .2f), 3, 125.6f);
     static RackMapSummary Map(int rack, params RackCrown[] trees) => new(rack, new Rect(0, 0, 20, 40), trees);
     Vector2 Button(string text) => page.Query<Label>().ToList().Single(l => l.text == text && !l.ClassListContains("book-title")).worldBound.center;
