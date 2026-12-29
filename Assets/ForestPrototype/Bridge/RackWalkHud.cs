@@ -300,11 +300,6 @@ internal sealed class RackWalkHud : IRackHudView
                 tablet.Picked += point => Command?.Invoke(state.Guide.HasSection && state.Guide.Section.Contains(point)
                     ? RackCommand.TabletPickInSection : RackCommand.TabletPickElsewhere);
             }
-            // Layout still describes the last frame on the first frame after raising the tablet.
-            VisualElement panel = s.ShortObjectives ? objectives : guide;
-            float width = layer.worldBound.width;
-            tablet.GuideLeft = width > 0 && panel.resolvedStyle.display == DisplayStyle.Flex && panel.worldBound.xMin > width / 2
-                ? panel.worldBound.xMin / width : 1;
             tablet.Render(s);
             fullMap.image = s.Expanded ? tablet.ScreenImage : null;
             Visible(clearWaypoint, s.Waypoint.Id != null);
@@ -427,7 +422,6 @@ internal sealed class RackWalkHud : IRackHudView
         bool shown = s.Teaching && !s.ShortObjectives && !(s.Raised && s.Expanded);
         Visible(guide, shown);
         if (!shown) return;
-        guide.EnableInClassList("guide-raised", s.Raised);
         var g = s.Guide;
         guideHeading.text = "OBJECTIVES   ·   " + (s.Step switch {
             RackStep.AfterThinning => "AFTER THINNING",

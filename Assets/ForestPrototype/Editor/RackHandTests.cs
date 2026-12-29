@@ -160,17 +160,14 @@ public sealed class RackHandTests
         eye.fieldOfView = 75;
         var tablet = new RackTabletBody();
         anchor = eye.transform.Find(RackTabletBody.AnchorName);
-        foreach (float guide in new[] { .6f, .72f, 1f })
+        tablet.Present();
+        Assert.That(anchor.localPosition.z, Is.GreaterThan(.75f));
+        foreach (float z in new[] { -.009f, .009f })
         {
-            tablet.Present(guide);
-            Assert.That(anchor.localPosition.z, Is.GreaterThan(.75f));
-            foreach (float z in new[] { -.009f, .009f })
-            {
-                float Edge(float y) => eye.WorldToViewportPoint(anchor.TransformPoint(new Vector3(0, y, z))).x;
-                Assert.That(Edge(.0925f), Is.InRange(.04f, .1f));
-                Assert.That(Edge(-.0925f), Is.LessThan(.45f));
-                Assert.That((Edge(-.08f) - Edge(.08f)) * width, Is.GreaterThan(275));
-            }
+            float Edge(float y) => eye.WorldToViewportPoint(anchor.TransformPoint(new Vector3(0, y, z))).x;
+            Assert.That(Edge(.0925f), Is.InRange(.04f, .1f));
+            Assert.That(Edge(-.0925f), Is.LessThan(.45f));
+            Assert.That((Edge(-.08f) - Edge(.08f)) * width, Is.GreaterThan(275));
         }
     }
 
@@ -179,26 +176,23 @@ public sealed class RackHandTests
     {
         var tablet = new RackTabletBody();
         anchor = eye.transform.Find(RackTabletBody.AnchorName);
-        foreach (float guide in new[] { .6f, 1f })
+        tablet.Present();
+        var glass = anchor.Find("Field tablet/TabletScreen");
+        var bounds = RackTabletBody.GlassBounds(eye);
+        Assert.That(bounds.z, Is.LessThan(.45f));
+        Assert.That(glass.localScale, Is.EqualTo(RackTabletBody.GlassScale));
+        Assert.That(.0062f - glass.localPosition.z, Is.EqualTo(RackTabletBody.GlassDepth).Within(.00001f));
+        Assert.That(RackTabletBody.GlassDepth, Is.GreaterThan(.009f), "screen clears the solid case");
+        foreach (float x in new[] { .05f, .95f })
+        foreach (float y in new[] { .05f, .95f })
         {
-            tablet.Present(guide);
-            var glass = anchor.Find("Field tablet/TabletScreen");
-            var bounds = RackTabletBody.GlassBounds(eye);
-            Assert.That(bounds.z, Is.LessThan(.45f));
-            Assert.That(glass.localScale, Is.EqualTo(RackTabletBody.GlassScale));
-            Assert.That(.0062f - glass.localPosition.z, Is.EqualTo(RackTabletBody.GlassDepth).Within(.00001f));
-            Assert.That(RackTabletBody.GlassDepth, Is.GreaterThan(.009f), "screen clears the solid case");
-            foreach (float x in new[] { .05f, .95f })
-            foreach (float y in new[] { .05f, .95f })
-            {
-                var point = new Vector3((x - .5f) * RackTabletBody.Glass.x, (y - .5f) * RackTabletBody.Glass.y, -RackTabletBody.GlassDepth);
-                var pointer = eye.WorldToScreenPoint(anchor.TransformPoint(point));
-                var viewport = eye.ScreenToViewportPoint(pointer);
-                Assert.That(viewport.x, Is.InRange(bounds.x, bounds.z));
-                Assert.That(viewport.y, Is.InRange(bounds.y, bounds.w));
-                var expected = new Vector2((1 - y) * 500, (1 - x) * 800);
-                Assert.That(Vector2.Distance(tablet.Hit(pointer), expected), Is.LessThan(.1f));
-            }
+            var point = new Vector3((x - .5f) * RackTabletBody.Glass.x, (y - .5f) * RackTabletBody.Glass.y, -RackTabletBody.GlassDepth);
+            var pointer = eye.WorldToScreenPoint(anchor.TransformPoint(point));
+            var viewport = eye.ScreenToViewportPoint(pointer);
+            Assert.That(viewport.x, Is.InRange(bounds.x, bounds.z));
+            Assert.That(viewport.y, Is.InRange(bounds.y, bounds.w));
+            var expected = new Vector2((1 - y) * 500, (1 - x) * 800);
+            Assert.That(Vector2.Distance(tablet.Hit(pointer), expected), Is.LessThan(.1f));
         }
     }
 

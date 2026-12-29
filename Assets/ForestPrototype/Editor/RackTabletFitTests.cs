@@ -88,6 +88,35 @@ public sealed class RackTabletFitTests
         Assert.That(hud.ContainsPointer(ScreenPoint(list.worldBound.center)), Is.False);
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void WarningCannotShiftTheTopRightChecklist(bool compact)
+    {
+        Open(1600, 900);
+        page.Clear();
+        page.EnableInClassList("compact", compact);
+        var display = new RackDisplay();
+        display.FollowStep(RackStep.HalfCrop, true);
+        display.ToggleObjectives();
+        var list = new RackObjectiveList();
+        page.Add(list);
+        var row = list.Q(className: "objective-row");
+        Rect Draw(bool raised, string notice = null)
+        {
+            list.Render(RackGuidePanelTests.State(RackStep.HalfCrop, display, raised: raised, notice: notice));
+            LayOut(page);
+            return row.worldBound;
+        }
+        var original = Draw(false);
+        Assert.That(original.xMin, Is.GreaterThan(page.worldBound.center.x + 263));
+        Assert.That(Draw(true), Is.EqualTo(original));
+        Assert.That(Draw(true, RackSession.NewCropNote), Is.EqualTo(original));
+        var warning = list.Q<Label>(className: "objective-message");
+        Assert.That(warning.worldBound.yMin, Is.GreaterThanOrEqualTo(original.yMax));
+        Assert.That(warning.worldBound.xMax, Is.LessThanOrEqualTo(list.worldBound.xMax + 1));
+        Assert.That(Draw(false), Is.EqualTo(original));
+    }
+
     static RackCrown Tree(string id, string mark) => new(id, "beech", mark, new Vector2(18, .2f), 3, 125.6f);
     static RackMapSummary Map(int rack, params RackCrown[] trees) => new(rack, new Rect(0, 0, 20, 40), trees);
     Vector2 Button(string text) => page.Query<Label>().ToList().Single(l => l.text == text && !l.ClassListContains("book-title")).worldBound.center;

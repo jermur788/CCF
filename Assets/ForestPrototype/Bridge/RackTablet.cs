@@ -143,9 +143,6 @@ internal sealed class RackTablet
     // second-half walk's tablet job asks for one inside the half still to mark.
     public event Action<Vector2> Picked;
 
-    // The left edge of the guide card as a fraction of the window width; the tablet stays left of it.
-    public float GuideLeft { get; set; } = 1;
-
     public RackTablet(RackOverhead overhead = null)
     {
         this.overhead = overhead ?? new RackOverhead();
@@ -271,7 +268,7 @@ internal sealed class RackTablet
         if (state.Expanded != next.Expanded && !adjusted) frameOnLayout = true;
         state = next;
         if (state.Expanded) body.FullMap();
-        else body.Present(GuideLeft);
+        else body.Present();
         if (state.Display.TakeInspection() is string requested) infoTree = requested;
         if (Book.Page != state.Display.Page)
         {

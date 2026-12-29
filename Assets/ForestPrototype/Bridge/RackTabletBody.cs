@@ -98,7 +98,7 @@ internal sealed class RackTabletBody
     public const float MapHeight = .92f;
 
     // One upright grip, left of the sightline. FullMap uses the entire window instead.
-    public void Present(float guideLeft = 1)
+    public void Present()
     {
         full = false;
         if (grip)
@@ -113,8 +113,7 @@ internal sealed class RackTabletBody
         const float left = .06f;
         float depth = Mathf.Max(.82f, eye.nearClipPlane * 2);
         float viewHeight = 2 * depth * Mathf.Tan(eye.fieldOfView * Mathf.Deg2Rad / 2);
-        float available = Mathf.Clamp(guideLeft - left - .02f, .16f, .35f);
-        float scale = viewHeight * Mathf.Min(.74f / Case.x, available * eye.aspect / Case.y);
+        float scale = viewHeight * Mathf.Min(.74f / Case.x, .35f * eye.aspect / Case.y);
         float x = left + scale * Case.y / (2 * viewHeight * eye.aspect);
         float y = .49f - Mathf.SmoothStep(1, 0, rise);
         anchor.transform.SetPositionAndRotation(eye.ViewportToWorldPoint(new Vector3(x, y, depth)),

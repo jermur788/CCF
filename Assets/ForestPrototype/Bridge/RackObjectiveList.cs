@@ -7,7 +7,6 @@ internal sealed class RackObjectiveList : VisualElement
     internal const int Capacity = 5;
     readonly Row[] rows = new Row[Capacity];
     readonly Label feedback, leave;
-    bool right;
     float fontSize;
 
     public RackObjectiveList()
@@ -40,18 +39,11 @@ internal sealed class RackObjectiveList : VisualElement
 
     public void Render(in RackHudState s)
     {
-        bool active = s.ShortObjectives && !s.Expanded;
-        string message = active ? RackWalkHud.Feedback(s) : null;
-        bool inspecting = s.Raised ? s.Display.Page == TabletPage.Tree : s.Page == RackPage.Inspect;
-        bool tasks = active && !inspecting;
-        Show(this, tasks || message != null);
-        if (!tasks && message == null) return;
+        bool tasks = s.ShortObjectives && !s.Expanded;
+        Show(this, tasks);
+        if (!tasks) return;
 
-        if (right != s.Raised)
-        {
-            right = s.Raised;
-            EnableInClassList("objectives-right", right);
-        }
+        string message = RackWalkHud.Feedback(s);
         float scale = panel?.scaledPixelsPerPoint ?? 1;
         float size = Mathf.Clamp(9 + Screen.height / 120f, 14, 18) / scale;
         if (fontSize != size)
@@ -61,13 +53,13 @@ internal sealed class RackObjectiveList : VisualElement
         }
         for (int i = 0; i < rows.Length; i++)
         {
-            bool present = tasks && i < s.Guide.Checks.Length;
+            bool present = i < s.Guide.Checks.Length;
             Show(rows[i], present);
             if (present) rows[i].Set(s.Guide.ShortCheck(i), s.Guide.Done[i]);
         }
         Show(feedback.parent, message != null);
         if (message != null && feedback.text != message) feedback.text = message;
-        Show(leave.parent, tasks && !s.Raised && s.Hud == FootHud.Hidden && !s.Previewing);
+        Show(leave.parent, !s.Raised && s.Hud == FootHud.Hidden && !s.Previewing);
     }
 
     // Concentric translucent strokes feather into the scene. The width follows

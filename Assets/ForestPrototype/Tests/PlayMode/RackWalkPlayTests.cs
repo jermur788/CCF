@@ -86,7 +86,7 @@ public sealed class RackWalkPlayTests
         var body = Make("RackTabletBody");
         try
         {
-            Call(body, "Present", .7f);
+            Call(body, "Present");
             yield return null;
             var anchor = Camera.main.transform.Find("TabletHandAnchor");
             Assert.That(anchor.gameObject.activeSelf, Is.True);
@@ -103,7 +103,7 @@ public sealed class RackWalkPlayTests
             Assert.That(top.sqrMagnitude, Is.LessThan(.001f));
             Assert.That(bottom.x, Is.EqualTo(1080).Within(.1f));
             Assert.That(bottom.y, Is.GreaterThan(0));
-            Call(body, "Present", .7f);
+            Call(body, "Present");
             yield return null;
             Assert.That(anchor.gameObject.activeSelf, Is.True);
         }
@@ -153,8 +153,8 @@ public sealed class RackWalkPlayTests
             var caption = why.Q<Label>(className: "prompt-text");
             Assert.That(caption.text, Is.EqualTo("Why does this matter?"));
             Assert.That(caption.worldBound.xMin, Is.GreaterThan(key.worldBound.xMax));
-            var left = root.Q("walk-guide").worldBound;
-            var right = root.Q(className: "inspector").worldBound;
+            var right = root.Q("walk-guide").worldBound;
+            var left = root.Q(className: "inspector").worldBound;
             var tools = root.Q(className: "field-bottom").worldBound;
             var compass = root.Q(className: "walk-compass").worldBound;
             Assert.That(compass.width, Is.GreaterThan(300));
@@ -165,9 +165,9 @@ public sealed class RackWalkPlayTests
             var label = radius.Q<Label>();
             Assert.That(label.worldBound.xMax, Is.LessThanOrEqualTo(radius.worldBound.xMax));
             Assert.That(Mathf.Min(left.width, right.width), Is.GreaterThan(250));
-            Assert.That(right.width, Is.LessThanOrEqualTo(410));
-            Assert.That(right.yMin, Is.InRange(55, 66));
-            Assert.That(right.yMax, Is.LessThan(420), "Keep clear of the spray hand");
+            Assert.That(left.width, Is.LessThanOrEqualTo(410));
+            Assert.That(left.yMin, Is.InRange(55, 66));
+            Assert.That(left.yMax, Is.LessThan(420), "Keep clear of the spray hand");
             Assert.That(root.Q(className: "inspection-competitors"), Is.Null);
             Assert.That(root.Q(className: "inspection-portrait"), Is.Null);
             Assert.That(left.xMax, Is.LessThan(right.xMin));

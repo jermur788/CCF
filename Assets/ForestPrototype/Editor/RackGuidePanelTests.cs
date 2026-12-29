@@ -140,7 +140,7 @@ public sealed class RackGuidePanelTests
     }
 
     [Test]
-    public void TreeInfoAndFullScreenHideTasksButTabletFeedbackSurvivesInspection()
+    public void TreeInfoKeepsTasksAndFeedbackUntilFullScreen()
     {
         var display = new RackDisplay();
         display.FollowStep(RackStep.HalfCrop, true);
@@ -149,15 +149,14 @@ public sealed class RackGuidePanelTests
         void Draw(string notice = null) => list.Render(State(RackStep.HalfCrop, display, raised: true, notice: notice));
         Draw();
         Assert.That(Shown(list), Is.True);
-        Assert.That(list.ClassListContains("objectives-right"), Is.True);
         display.Inspect("A");
         Draw();
-        Assert.That(Shown(list), Is.False);
+        Assert.That(Shown(list), Is.True);
         Draw("Outside the outline");
         var message = list.Q<Label>(className: "objective-message");
         Assert.That(Shown(message), Is.True);
         Assert.That(message.text, Is.EqualTo("Outside the outline"));
-        Assert.That(Shown(list.Q(className: "objective-row")), Is.False);
+        Assert.That(Shown(list.Q(className: "objective-row")), Is.True);
         display.Open(TabletPage.Map);
         Draw();
         Assert.That(Shown(list.Q(className: "objective-row")), Is.True);
