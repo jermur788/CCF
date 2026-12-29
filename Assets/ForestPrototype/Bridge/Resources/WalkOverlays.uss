@@ -416,6 +416,7 @@
 .walk-objectives.objectives-right { left: auto; right: 24px; }
 .compact .walk-objectives { top: 75px; }
 .walk-objectives Label { margin: 0; padding: 0; }
+.walk-objectives .objective-count { margin-left: 4px; }
 .objective-row { height: 23px; }
 .compact .objective-row { height: 29px; }
 .objective-box {
@@ -431,7 +432,7 @@
 }
 .objective-done .objective-strike { display: flex; }
 .walk-objectives .objective-message {
-    white-space: normal; max-width: 340px; color: #ffe4a3; padding: 3px 0;
+    white-space: normal; max-width: 398px; color: #ffe4a3; padding: 3px 0;
 }
 .objective-key { color: #ffda80; font-size: 14px; }
 .compact .objective-key { font-size: 18px; }

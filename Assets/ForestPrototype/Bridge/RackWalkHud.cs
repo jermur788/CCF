@@ -367,6 +367,7 @@ internal sealed class RackWalkHud : IRackHudView
         rack.text = $"Rack {s.Occupied + 1}";
         Prompt(objective, s.Previewing ? "Orange outlines show proposed gaps   ·   [Q] Hide outlines" :
             s.Raised ? "Field Tablet   ·   Read only" :
+            s.ShortObjectives && s.Replicate ? "Second half   ·   [Esc] → " + RackCoach.ReturnLabel :
             s.ShortObjectives ? "[Esc] → " + RackCoach.ReturnLabel :
             ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready));
         Competitors(s);

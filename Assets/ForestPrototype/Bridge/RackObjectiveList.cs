@@ -78,9 +78,11 @@ internal sealed class RackObjectiveList : VisualElement
     {
         if (area.width <= 0 || area.height <= 0) return;
         pen.lineCap = LineCap.Round;
-        pen.strokeColor = new Color32(5, 17, 14, 46);
-        for (int i = -3; i <= 3; i++)
+        // The player blends in linear light. Keep the centre dark enough even over sun glare.
+        for (int i = -3; i <= 5; i++)
         {
+            byte alpha = i == 5 ? (byte)12 : i == 4 ? (byte)32 : (byte)76;
+            pen.strokeColor = new Color32(15, 26, 21, alpha);
             pen.lineWidth = area.height + i * 2;
             pen.BeginPath();
             pen.MoveTo(new Vector2(1, area.center.y));
@@ -115,6 +117,7 @@ internal sealed class RackObjectiveList : VisualElement
             strike.AddToClassList("objective-strike");
             task.Add(strike);
             count = new Label { pickingMode = PickingMode.Ignore, enableRichText = false };
+            count.AddToClassList("objective-count");
             Add(count);
         }
 
