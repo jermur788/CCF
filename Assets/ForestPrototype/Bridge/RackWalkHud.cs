@@ -171,7 +171,7 @@ internal sealed class RackWalkHud : IRackHudView
         previewHint = Key(previewKeys, "Q", "Preview");
         escapeHint = Key(leave, "Esc", "Pause");
         wheelKeys = Box(leave, "field-row");
-        Key(wheelKeys, "Wheel", "Cans");
+        Key(wheelKeys, "Scroll", "Cycle cans");
         sprayHint = Text(controls, "", "key-action");
 
         reticle = Box(layer, "field-reticle");
@@ -349,7 +349,7 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(sightKeys, minimal && !s.Raised);
         string status = s.Name == null ? "" : (s.Badge ?? "No mark") + "  ·  " + s.Eligibility;
         sight.text = s.Species + "   ·   " + s.Name + "\n" + s.Details + "\n" + status;
-        Prompt(sightTool, "[C] Crop    [H] Habitat    [X] Fell" + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray)));
+        Prompt(sightTool, "[C] Crop    [H] Habitat    [X] Fell    ·    Scroll to cycle cans" + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray)));
         const string rivals = "Left-click a Crop Tree for rivals";
         Prompt(sightActions, (s.OfferPaint ? "Left Spray    Right Clear    " : "") + (s.Marking ? "[U] Undo    " : "") +
             $"[F] {RackLenses.Name(s.Lens ?? RackLens.Off)}   " +

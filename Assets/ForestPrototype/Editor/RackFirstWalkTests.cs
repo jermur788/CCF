@@ -478,6 +478,7 @@ public sealed class RackFirstWalkTests
             walk.Stand.DismissIntroduction();
             var state = await walk.Mark(Starter, "CropTree");
             Assert.That(state.Lens, Is.EqualTo(automatic ? RackLens.On : RackLens.Off));
+            Assert.That(state.Guide.How, Does.Contain(automatic ? "Crop Lens is on" : "Press F for Crop Lens"));
             Assert.That(state.LensCrop, Is.EqualTo(automatic ? Starter : null));
             if (!automatic) walk.Stand.CycleLens(walk.Display);
             walk.Stand.OpenTree(walk.Display, Starter);
@@ -513,21 +514,42 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
-    public void WheelCountsWholeNotchesAndNeverSharesMapZoom()
+    public void WheelCountsNotchesAndCapsEachTouchpadBurstIncludingItsTail()
     {
-        float remainder = 0;
+        RackCanWheel wheel = default;
         string can = null;
-        string Turn(float delta, bool mark = true, bool map = false) =>
-            can = RackGestures.Scroll(can, delta, ref remainder, mark, map);
-        Assert.That(Turn(1, false), Is.Null);
+        float now = 1;
+        string Turn(float delta) => can = wheel.Scroll(can, delta, now += .03f);
         Assert.That(Turn(.4f), Is.Null);
         Assert.That(Turn(.6f), Is.EqualTo("CropTree"));
+        foreach (float tail in new[] { 1f, 4f, .8f, .4f, .2f, .1f, .1f })
+            Assert.That(Turn(tail), Is.EqualTo("CropTree"));
+        now += .25f;
         Assert.That(Turn(1), Is.EqualTo("HabitatTree"));
         Assert.That(Turn(1), Is.EqualTo("PendingFell"));
         Assert.That(Turn(1), Is.EqualTo("CropTree"));
         Assert.That(Turn(-1), Is.EqualTo("PendingFell"));
-        Assert.That(Turn(-2), Is.EqualTo("CropTree"));
-        Assert.That(Turn(1, map: true), Is.EqualTo("CropTree"));
+        Assert.That(Turn(-2), Is.EqualTo("HabitatTree"));
+        now += .25f;
+        for (int i = 0; i < 50; i++) Turn(-.1f);
+        Assert.That(can, Is.EqualTo("CropTree"));
+    }
+
+    [Test]
+    public void ResumedRivalGuideUsesTheCurrentLensAndNeverAsksToTurnOffCrop()
+    {
+        Run(Woodland("s1-pocket", (Starter, "CropTree")), walk =>
+        {
+            foreach (string hint in new[] { "Press F for Crop Lens", "Crop Lens is on", "Press F twice", "Press F for Crop Lens" })
+            {
+                var state = walk.Frame();
+                Assert.That(state.Step, Is.EqualTo(RackStep.FirstRival));
+                Assert.That(state.Guide.How, Does.Contain(hint));
+                if (state.Lens == RackLens.On) Assert.That(state.Guide.How, Does.Not.Contain("Press F"));
+                walk.Stand.CycleLens(walk.Display);
+            }
+            return Task.CompletedTask;
+        });
     }
 
     [Test]
@@ -544,7 +566,7 @@ public sealed class RackFirstWalkTests
                 Panel(new RackFirstReport { Step = RackStep.OwnCrop }), lens: lens, inspectNote: note));
             return string.Join("\n", root.Query<Label>().ToList().Select(l => l.text));
         }
-        Assert.That(Drawn(RackLens.On, RackPage.Hidden, null), Does.Contain("Crop Lens").And.Not.Contain("Habitat Lens"));
+        Assert.That(Drawn(RackLens.On, RackPage.Hidden, null), Does.Contain("Cycle cans").And.Contain("Crop Lens").And.Not.Contain("Habitat Lens"));
         var badges = root.Query<Button>(className: "lens-button").ToList();
         Assert.That(badges.Select(b => b.Q<Label>(className: "keycap").text), Is.EqualTo(new[] { "F" }));
         Assert.That(badges.Select(b => b.Q<Label>(className: "lens-name").text), Is.EqualTo(new[] { "Crop Lens" }));

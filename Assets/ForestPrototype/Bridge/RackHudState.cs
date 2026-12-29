@@ -472,27 +472,36 @@ internal sealed class RackLesson
     }
 }
 
+// A mouse notch is one Input System unit. A touchpad can send fractions,
+// several units in a frame, then a long tail. Wait for quiet after that first step.
+internal struct RackCanWheel
+{
+    const float QuietSeconds = .18f;
+    float lastEvent, sum;
+    bool stepped;
+
+    public string Scroll(string can, float delta, float now)
+    {
+        if (delta == 0) return can;
+        if (now - lastEvent >= QuietSeconds) this = default;
+        lastEvent = now;
+        if (stepped) return can;
+        bool notch = sum == 0 && Mathf.Abs(delta) == 1;
+        sum += delta;
+        if (Mathf.Abs(sum) < .999f) return can;
+        int direction = sum > 0 ? 1 : -1;
+        stepped = !notch;
+        sum = 0;
+        int index = can switch { "CropTree" => 0, "HabitatTree" => 1, "PendingFell" => 2, _ => direction > 0 ? -1 : 0 };
+        return ((index + direction + 3) % 3) switch { 0 => "CropTree", 1 => "HabitatTree", _ => "PendingFell" };
+    }
+}
+
 internal static class RackGestures
 {
     // An open Tree Inspector is no reason to wait: it lies beside the view and follows what the player does (Inspected).
     public static bool CanSpray(bool focused, bool locked, bool lockedLastFrame, bool menuKey, bool tabletRaised = false) =>
         !tabletRaised && focused && locked && lockedLastFrame && !menuKey;
-
-    // The Input System normalises wheel movement to one unit per notch.
-    public static string Scroll(string can, float delta, ref float remainder, bool marking, bool mapPointer)
-    {
-        if (!marking || mapPointer)
-        {
-            remainder = 0;
-            return can;
-        }
-        remainder += delta;
-        int steps = (int)remainder;
-        if (steps == 0) return can;
-        remainder -= steps;
-        int index = can switch { "CropTree" => 0, "HabitatTree" => 1, "PendingFell" => 2, _ => steps > 0 ? -1 : 0 };
-        return ((index + steps % 3 + 3) % 3) switch { 0 => "CropTree", 1 => "HabitatTree", _ => "PendingFell" };
-    }
 
     public static string Equip(string spray, string key) => key == spray ? null : key;
 

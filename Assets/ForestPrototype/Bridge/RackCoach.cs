@@ -117,9 +117,14 @@ internal static class RackCoach
         " Walk with WASD and look around with the mouse.",
         why: "Look up to see whether neighbouring crowns are crowding the tree.");
 
-    internal static RackGuide FirstGuide(RackFirstReport first, Func<string, string> name, string spray)
+    internal static RackGuide FirstGuide(RackFirstReport first, Func<string, string> name, string spray, RackLens lens = RackLens.Off)
     {
         string Tree(string id) => Short(name(id));
+        string cropLens = lens switch {
+            RackLens.On => "Crop Lens is on.",
+            RackLens.Habitat => "Press F twice for Crop Lens.",
+            _ => "Press F for Crop Lens."
+        };
         string warning = first.WrongMark == null ? null :
             RackWalkHud.RecoveryText(Tree(first.Spotlight), RackStand.Label(first.WrongMark));
         string Can(string kind, string key) => kind == spray ? "Your can is ready. Left-click" : $"Press {key} and left-click";
@@ -137,18 +142,18 @@ internal static class RackCoach
                     "Look at its trunk and upper crown. Keep it as your first Crop Tree.",
                     (first.Step == RackStep.FirstInspect ? "Aim nearby and press E to inspect. " : "") +
                     $"{Can("CropTree", "C")} the trunk to paint it blue.",
-                    "A Crop Tree is one you choose to grow on for timber. Painting records your choice. Nothing is cut here.");
+                    "A Crop Tree is one you choose to grow on for timber. Marking records your choice. Nothing is cut here.");
             case RackStep.FirstRival:
                 string tree = Tree(first.Crop);
                 if (first.NoRival) return Card($"Leave {tree} standing",
                     "There’s no available rival here. Keep this tree and try another group.",
-                    "Use F to check another Crop Tree. C and left-click keep a new one.",
+                    $"{cropLens} Check another Crop Tree. C and left-click keep a new one.",
                     "A free crown needs no cut. Look for an example where a neighbour is pressing in.");
                 if (first.Awaiting) return Card($"Look up at {tree}", "The Stand Map is still ranking its rivals.",
-                    "Press F for the Crop Lens. Aim at the blue mark up close.", "The rankings come from this woodland.");
+                    $"{cropLens} Aim at the blue mark up close.", "The rankings come from this woodland.");
                 return Card($"Give {tree} room",
                     "Which crowns press into it? Choose one rival to remove. A second is optional.",
-                    $"Check the rivals in Crop Lens (F). Click the blue trunk to list them. {Can("PendingFell", "X")} your choice.",
+                    $"{cropLens} Click the blue trunk to list rivals. {Can("PendingFell", "X")} your choice.",
                     "Removing a competing neighbour releases the crown. Deeper red means stronger competition. You decide which side needs space.");
             case RackStep.HabitatInspect:
             case RackStep.HabitatMark:
@@ -162,7 +167,7 @@ internal static class RackCoach
             case RackStep.OwnCrop:
                 return Card(first.Own == 0 ? "Choose your own Crop Tree" : "Choose one more Crop Tree",
                     "Look for a full crown and a straight trunk. " + SpacingGuide,
-                    $"Use F to cycle to Crop Lens. Use E to inspect. {Can("CropTree", "C")} to keep it. Use X only if a rival needs removing.",
+                    $"{cropLens} Use E to inspect. {Can("CropTree", "C")} to keep it. Use X only if a rival needs removing.",
                     "Amber rings are suggestions. You can choose another tree. Leave free crowns alone.");
             case RackStep.Tablet:
                 return Card("Check your marks", "Your draft has the trees you need for this example.",

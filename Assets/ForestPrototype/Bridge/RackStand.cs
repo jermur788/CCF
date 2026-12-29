@@ -804,7 +804,8 @@ internal sealed class RackStand
     }
 
     string pendingInspection;
-    float aimSeconds, wheelRemainder;
+    float aimSeconds;
+    RackCanWheel wheel;
 
     internal void FollowInspection(string aimedId, bool clicked, float elapsed)
     {
@@ -819,7 +820,11 @@ internal sealed class RackStand
         if (clicked || aimSeconds >= .22f) Look(aimedId, deliberate: false);
     }
 
-    public void SuspendInput() => lockedLastFrame = false;
+    public void SuspendInput()
+    {
+        lockedLastFrame = false;
+        wheel = default;
+    }
 
     public bool Teaching => session.Teaching;
 
@@ -1194,9 +1199,9 @@ internal sealed class RackStand
         bool inspect = keys?.eKey.wasPressedThisFrame == true;
         var mouse = Mouse.current;
         bool walking = locked && Application.isFocused && !menu && !display.Raised;
-        if (Application.isFocused && !menu)
-            spray = RackGestures.Scroll(spray, mouse?.scroll.ReadValue().y ?? 0, ref wheelRemainder,
-                session.CanMark, display.Raised && free);
+        if (Application.isFocused && !menu && session.CanMark && !display.Raised)
+            spray = wheel.Scroll(spray, mouse?.scroll.ReadValue().y ?? 0, Time.unscaledTime);
+        else wheel = default;
         bool gesture = RackGestures.CanSpray(Application.isFocused, locked, lockedLastFrame, menu || inspect, display.Raised);
         if (gesture && !ClickedCrop(mouse) && session.CanMark) Gesture(keys, mouse);
         if (inspection != null && !display.Raised)
@@ -1224,8 +1229,13 @@ internal sealed class RackStand
             DismissIntroduction();
         if (firstReport != null) first.Review(firstReport, display.Raised && display.Page == TabletPage.Map && !opening, markChanges);
         var section = TracksHalf(session) ? Rect.MinMaxRect(rackArea.xMin, rackArea.yMin, rackArea.xMax, middle) : default;
+        if (showAfterSpray != null)
+        {
+            if (byId[showAfterSpray].mark == "CropTree") display.ShowCompetitors();
+            showAfterSpray = null;
+        }
         var guide = opening ? RackCoach.Introduction(firstReport?.Starter == null ? null : RackCoach.Short(byId[firstReport.Starter].name)) :
-            firstReport != null ? RackCoach.FirstGuide(firstReport, id => byId[id].name, spray) :
+            firstReport != null ? RackCoach.FirstGuide(firstReport, id => byId[id].name, spray, display.Lens(firstReport.Step)) :
             field != null ? field.Guide(here, forward.y, display.Raised, heading,
                 session.AddedCrop, suggested.Count > 0, section, session.CanMark, currentRack == session.Rack, SecondHalf(), session.FollowUp) : default;
         if (!opening && session.Teaching && currentRack != session.Rack && guide.Step != RackStep.FollowUp)
@@ -1237,11 +1247,6 @@ internal sealed class RackStand
         var step = session.Teaching ? guide.Step : RackStep.Free;
         display.FollowStep(step);
         currentStep = step;
-        if (showAfterSpray != null)
-        {
-            if (byId[showAfterSpray].mark == "CropTree") display.ShowCompetitors();
-            showAfterSpray = null;
-        }
         var lens = display.Lens(step);
         var destination = Destination(display, here, heading);
         UpdateRings(lens, display.HabitatLens, here, heading,
