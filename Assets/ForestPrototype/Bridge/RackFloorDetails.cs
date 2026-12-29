@@ -12,7 +12,12 @@ internal sealed class RackFloorDetails
     readonly System.Random random = new(31947);
     float Unit() => (float)random.NextDouble();
 
-    public readonly Mesh Oak, Beech, Shoots, Blades;
+    // Four layouts per species, made once and reused by every instance.
+    public const int Layouts = 4;
+    public readonly Mesh[] OakGroups = new Mesh[Layouts], BeechGroups = new Mesh[Layouts];
+    public Mesh Oak => OakGroups[0];
+    public Mesh Beech => BeechGroups[0];
+    public readonly Mesh Shoots, Blades;
     public readonly Material Leaves, Upright;
 
     public RackFloorDetails(Material scatter)
@@ -30,22 +35,32 @@ internal sealed class RackFloorDetails
                     Leaves.SetColor("_BaseColor", new Color(.78f, .75f, .71f));
                 }
         }
-        Oak = LeavesFor(0);
-        Beech = LeavesFor(.5f);
+        // Keep the original handful first so the seeds for shoots and blades
+        // stay put. Sparse fans, narrow drifts and deep piles average nine leaves.
+        OakGroups[0] = LeavesFor(0, 9, .32f, .19f);
+        BeechGroups[0] = LeavesFor(.5f, 9, .32f, .19f);
         Shoots = Tuft(false);
         Blades = Tuft(true);
+        void Fill(Mesh[] groups, float u)
+        {
+            groups[1] = LeavesFor(u, 5, .31f, .28f);
+            groups[2] = LeavesFor(u, 10, .38f, .12f);
+            groups[3] = LeavesFor(u, 12, .23f, .22f);
+        }
+        Fill(OakGroups, 0);
+        Fill(BeechGroups, .5f);
     }
 
-    Mesh LeavesFor(float u)
+    Mesh LeavesFor(float u, int count, float width, float depth)
     {
-        for (int i = 0; i < 9; i++)
+        for (int i = 0; i < count; i++)
         {
             float angle = Unit() * 2 * Mathf.PI;
             var axis = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
             var across = new Vector3(-axis.z, 0, axis.x);
             // Leaf direction is independent of its position in the handful.
-            var centre = new Vector3((Unit() - .5f) * .32f, .0006f * i, (Unit() - .5f) * .19f);
-            float length = (.073f + Unit() * .047f) * (u == 0 ? 1 : .83f);
+            var centre = new Vector3((Unit() - .5f) * width, .0006f * i, (Unit() - .5f) * depth);
+            float length = (.063f + Unit() * .064f) * (u == 0 ? 1 : .83f);
             float v = Unit() < .5f ? 0 : .5f;
             for (int row = 0; row < 3; row++)
             {
@@ -125,8 +140,8 @@ internal sealed class RackFloorDetails
     {
         CoreUtils.Destroy(Leaves);
         CoreUtils.Destroy(Upright);
-        CoreUtils.Destroy(Oak);
-        CoreUtils.Destroy(Beech);
+        foreach (var group in OakGroups) CoreUtils.Destroy(group);
+        foreach (var group in BeechGroups) CoreUtils.Destroy(group);
         CoreUtils.Destroy(Shoots);
         CoreUtils.Destroy(Blades);
     }

@@ -84,4 +84,38 @@ public sealed class RackFloorLayerTests
         }
         finally { details.Dispose(); }
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void LeafLayoutsVaryInDensityAndReplayInTheRightAtlasHalf(bool oak)
+    {
+        var floor = Resources.Load<GameObject>("Woodland/ForestFloor").GetComponent<WoodlandFloor>();
+        var first = new RackFloorDetails(floor.scatterMaterial);
+        var replay = new RackFloorDetails(floor.scatterMaterial);
+        try
+        {
+            var groups = oak ? first.OakGroups : first.BeechGroups;
+            var repeat = oak ? replay.OakGroups : replay.BeechGroups;
+            int total = 0;
+            var counts = new System.Collections.Generic.HashSet<int>();
+            for (int i = 0; i < groups.Length; i++)
+            {
+                Mesh mesh = groups[i];
+                int leaves = mesh.vertexCount / 9;
+                Assert.That(mesh.GetIndexCount(0), Is.EqualTo(24 * leaves));
+                counts.Add(leaves);
+                total += leaves;
+                CollectionAssert.AreEqual(mesh.vertices, repeat[i].vertices);
+                CollectionAssert.AreEqual(mesh.uv, repeat[i].uv);
+                foreach (var uv in mesh.uv) Assert.That(uv.x < .5f, Is.EqualTo(oak));
+            }
+            Assert.That(counts.Count, Is.GreaterThanOrEqualTo(4));
+            Assert.That(total, Is.EqualTo(9 * groups.Length), "keep the mean leaf budget");
+        }
+        finally
+        {
+            first.Dispose();
+            replay.Dispose();
+        }
+    }
 }

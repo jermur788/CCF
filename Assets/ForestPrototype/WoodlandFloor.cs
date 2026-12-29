@@ -251,7 +251,7 @@ public sealed class WoodlandFloor : MonoBehaviour
         var groundMask = new List<Vector2>();
         var indices = new List<int>();
         scatter?.Dispose();
-        scatter = new WoodlandScatter(scatterMeshes, scatterMaterial, Rack, Layer);
+        scatter = new WoodlandScatter(scatterMeshes, scatterMaterial, Rack, Layer, RootMoss?.Cushion);
         AddGrid(ground, positions, groundMask, indices);
         if (forecourt) AddGrid(forecourt, positions, groundMask, indices);
 

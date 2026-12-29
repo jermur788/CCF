@@ -71,6 +71,8 @@ internal sealed class RackRootMoss
     readonly List<Color32> colours = new();
     readonly List<Vector2> litterUV = new();
     readonly Texture2D lighting;
+    readonly Material floorMaterial;
+    Texture2D moundFloor;
     Color32[] floorColours;
     Vector2[] floorUV;
     readonly List<Vector3> visible = new();
@@ -80,6 +82,7 @@ internal sealed class RackRootMoss
     internal RackRootMoss(WoodlandFloor floor, Rect area, Material litter)
     {
         ground = floor.Rack;
+        floorMaterial = litter;
         origin = area.min;
         // A 40 m wood takes about 640 KB. Keep the largest possible floor bounded.
         pixels = Mathf.Min(20, 4096 / Mathf.Max(area.width, area.height));
@@ -99,7 +102,6 @@ internal sealed class RackRootMoss
         Scatter.SetFloat("_Cushion", 1);
         Cushion = new Material(litter) { name = "Root cushions", enableInstancing = true, renderQueue = 2000 };
         Cushion.SetFloat("_Cushion", 1);
-        Cushion.SetTexture("_BumpMap", litter.GetTexture("_MossNormal"));
         // The older instanced mounds have shared vertices. Give them a small
         // copy of the floor grid to look up their own light at draw time.
         int cols = Mathf.RoundToInt(area.width * WoodlandFloor.StepsPerMetre) + 1;
@@ -133,7 +135,32 @@ internal sealed class RackRootMoss
         floorUV = uv;
         lighting.SetPixelData(cover, 0);
         lighting.Apply(false);
+        if (!moundFloor) BindMoundFloor(uv);
         Dirty = true;
+    }
+
+    // Give the instanced cushions the same litter as the triangle beneath
+    // them. Geometry stays fixed for a walk, even when preview shade changes.
+    void BindMoundFloor(Vector2[] uv)
+    {
+        int cols = lighting.width, rows = lighting.height;
+        moundFloor = new Texture2D(cols, rows, TextureFormat.RGBAHalf, false, true)
+            { name = "Mound contact", wrapMode = TextureWrapMode.Clamp };
+        var pixels = moundFloor.GetRawTextureData<ushort>();
+        for (int row = 0; row < rows; row++)
+        for (int col = 0; col < cols; col++)
+        {
+            int i = row * cols + col;
+            pixels[4 * i] = Mathf.FloatToHalf(ground.Vertex(col, row));
+            pixels[4 * i + 1] = Mathf.FloatToHalf(ground.Bump(col, row));
+            pixels[4 * i + 2] = Mathf.FloatToHalf(uv[i].x);
+        }
+        moundFloor.Apply(false, true);
+        Cushion.SetTexture("_MoundFloor", moundFloor);
+        // The species map is bound after the cushion material is created.
+        Cushion.SetTexture("_FloorLayer", floorMaterial.GetTexture("_FloorLayer"));
+        Cushion.SetTextureScale("_FloorLayer", floorMaterial.GetTextureScale("_FloorLayer"));
+        Cushion.SetTextureOffset("_FloorLayer", floorMaterial.GetTextureOffset("_FloorLayer"));
     }
 
     // Match the southwest-to-northeast split of WoodlandFloor.AddGrid. Sample
@@ -335,6 +362,7 @@ internal sealed class RackRootMoss
         CoreUtils.Destroy(Mesh);
         CoreUtils.Destroy(Mask);
         CoreUtils.Destroy(lighting);
+        CoreUtils.Destroy(moundFloor);
         CoreUtils.Destroy(Cushion);
         CoreUtils.Destroy(Scatter);
     }
