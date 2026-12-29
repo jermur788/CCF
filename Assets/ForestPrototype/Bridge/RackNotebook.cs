@@ -6,7 +6,7 @@ using UnityEngine.UIElements;
 
 // The tablet is a texture on the glass. Its controls use panel coordinates
 // from RackTabletBody.Hit, both on the upright glass and in full screen.
-internal sealed class RackNotebook
+internal sealed partial class RackNotebook
 {
     internal readonly VisualElement Plot;
     internal readonly Label Scope, ZoomIn, ZoomOut;
@@ -15,7 +15,9 @@ internal sealed class RackNotebook
     internal bool Mapping => Page == TabletPage.Map;
     readonly VisualElement info;
     readonly Label treeTab;
-    (string Id, object Maps, object Ranks, RackInspection Inspection) infoFor;
+    readonly VisualElement root, ledger, lower, tools, footer;
+    readonly Label lens, bearing, rackCounts;
+    Vector2 heading;
     internal event Action ReadPlan;
     readonly VisualElement map, plan, drawer, halfKey, suggestedKey, rivalKey, rows, pages;
     readonly Label mapTab, planTab, title, coverage, zoom, facing, target, clear, set, identity, detail;
@@ -53,17 +55,48 @@ internal sealed class RackNotebook
     internal RackNotebook(VisualElement root)
     {
         root.AddToClassList("tablet");
+        this.root = root;
         var index = Box(root, "tablet-index");
         Text(index, "FIELD TABLET", "book-kicker");
         title = Text(index, "", "book-title");
         var tabs = Box(index, "book-line", "book-tabs");
-        mapTab = Text(tabs, "Map", "tablet-tab");
-        treeTab = Text(tabs, "Tree Info", "tablet-tab");
-        planTab = Text(tabs, "Work Plan", "tablet-tab");
-        countsTitle = Text(index, "", "book-kicker");
+        Label PageTab(string caption, TabletPage tab)
+        {
+            var label = Text(tabs, caption, "tablet-tab");
+            var icon = Box(label, "tab-icon");
+            icon.generateVisualContent += ctx =>
+            {
+                var p = ctx.painter2D;
+                var colour = tab == Page ? RackMapInk.Tag : RackMapInk.TagText;
+                void Line(params Vector2[] path) => RackInk.Stroke(p, colour, 2, path);
+                if (tab == TabletPage.Map)
+                {
+                    Line(new(1,5), new(8,2), new(15,5), new(22,2), new(22,19), new(15,22), new(8,19), new(1,22), new(1,5));
+                    Line(new(8,2), new(8,19)); Line(new(15,5), new(15,22));
+                }
+                else if (tab == TabletPage.Tree)
+                {
+                    Line(new(12,2), new(19,11), new(16,11), new(21,18), new(3,18), new(8,11), new(5,11), new(12,2));
+                    Line(new(12,18), new(12,23));
+                }
+                else
+                {
+                    Line(new(7,5), new(3,5), new(3,22), new(21,22), new(21,5), new(17,5));
+                    Line(new(7,2), new(17,2), new(17,7), new(7,7), new(7,2));
+                    Line(new(7,12), new(17,12)); Line(new(7,17), new(14,17));
+                }
+            };
+            return label;
+        }
+        mapTab = PageTab("Map", TabletPage.Map);
+        mapTab.AddToClassList("map-tab");
+        treeTab = PageTab("Tree Info", TabletPage.Tree);
+        planTab = PageTab("Work Plan", TabletPage.Plan);
+        ledger = Box(index, "book-grow", "ledger");
+        countsTitle = Text(ledger, "", "book-kicker");
         VisualElement Key(string kind, string text)
         {
-            var line = Box(index, "book-line", "book-key");
+            var line = Box(ledger, "book-line", "book-key");
             Icon(line, kind);
             Text(line, text, "book-grow");
             return line;
@@ -73,8 +106,8 @@ internal sealed class RackNotebook
         halfKey = Key("Half", "Active half");
         suggestedKey = Key("Candidate", "Suggested");
         rivalKey = Key("Competitor", "Rivals");
-        Box(index, "book-grow");
-        var north = Box(index, "book-line", "book-rule");
+        Box(ledger, "book-grow");
+        var north = Box(ledger, "book-line", "book-rule");
         var arrow = Box(north, "book-arrow");
         arrow.generateVisualContent += ctx =>
         {
@@ -84,16 +117,22 @@ internal sealed class RackNotebook
                 c - d * 5, c - d * 10 + Vector2.left * 9);
         };
         facing = Text(north, "", "book-muted", "book-grow");
-        target = Text(index, "", "book-gold");
-        coverage = Text(index, "", "book-muted");
-        var tools = Box(index, "book-line", "book-tools");
+        target = Text(ledger, "", "book-gold");
+        coverage = Text(ledger, "", "book-muted");
+        tools = Box(ledger, "book-line", "book-tools");
         Scope = Text(tools, "", "book-button", "book-grow");
         ZoomOut = Text(tools, "−", "book-button");
         zoom = Text(tools, "", "book-gold");
         ZoomIn = Text(tools, "+", "book-button");
-        Text(index, "Esc   Lower", "book-lower");
+        lower = Text(ledger, "Esc   Lower", "book-lower");
 
         map = Box(root, "book-grow", "tablet-map");
+        var strip = Box(map, "book-line", "map-strip");
+        Text(strip, "Stand Map", "book-bold");
+        lens = Text(strip, "", "book-gold", "book-grow");
+        var northIcon = Box(strip, "book-arrow");
+        northIcon.generateVisualContent += ctx => Arrow(ctx.painter2D, northIcon.contentRect.center, RackTabletView.North);
+        Text(strip, "N", "book-bold");
         Plot = Box(map, "book-grow", "tablet-plot");
         drawer = Box(map, "book-line", "tree-drawer");
         var facts = Box(drawer, "book-grow");
@@ -102,7 +141,10 @@ internal sealed class RackNotebook
         set = Text(drawer, "Set Waypoint", "book-button", "book-active");
         clear = Text(drawer, "×", "book-button", "book-close");
         HideDrawer();
-
+        footer = Box(map, "book-line", "map-footer");
+        var direction = Box(footer, "book-arrow");
+        direction.generateVisualContent += ctx => Arrow(ctx.painter2D, direction.contentRect.center, RackTabletView.Arrow(heading));
+        bearing = Text(footer, "", "book-grow", "book-bold");
         plan = Box(root, "book-grow", "tablet-plan");
         var head = Box(plan, "book-line", "plan-head");
         Text(head, "Work Plan", "book-title", "book-grow");
@@ -116,6 +158,7 @@ internal sealed class RackNotebook
             Icon(tile, kinds[i]);
             totals[i] = Text(tile, "", "book-bold");
         }
+        rackCounts = Text(proposed, "", "rack-counts", "book-muted");
         var stats = Box(plan, "plan-card");
         Text(stats, "Basal Area Impact", "book-bold");
         impact = Text(stats, "", "book-gold", "plan-impact");
@@ -130,6 +173,7 @@ internal sealed class RackNotebook
 
     internal void Tab(TabletPage page)
     {
+        root.EnableInClassList("reading", page == TabletPage.Tree);
         Page = page;
         Show(map, Mapping);
         Show(plan, Planning);
@@ -137,70 +181,17 @@ internal sealed class RackNotebook
         mapTab.EnableInClassList("book-active", Mapping);
         treeTab.EnableInClassList("book-active", page == TabletPage.Tree);
         planTab.EnableInClassList("book-active", Planning);
+        mapTab[0].MarkDirtyRepaint();
+        treeTab[0].MarkDirtyRepaint();
+        planTab[0].MarkDirtyRepaint();
         if (Planning) ReadPlan?.Invoke();
     }
 
-    internal void TreeInfo(string id, IReadOnlyList<RackMapSummary> maps,
-        IReadOnlyDictionary<string, IReadOnlyList<RackRank>> ranks, RackInspection inspection = null)
+    static void Arrow(Painter2D p, Vector2 centre, Vector2 direction)
     {
-        var key = (id, (object)maps, (object)ranks, inspection);
-        if (infoFor.Equals(key)) return;
-        infoFor = key;
-        info.Clear();
-        RackCrown? Find(string target)
-        {
-            foreach (var map in maps)
-                foreach (var tree in map.Crowns)
-                    if (tree.Id == target) return tree;
-            return null;
-        }
-        if (id == null || Find(id) is not RackCrown tree)
-        {
-            if (inspection == null)
-            {
-                Text(info, "Tree Info", "book-title");
-                Text(info, "Choose a tree on Map, or lower the tablet and aim at a trunk with E.", "tree-copy");
-            }
-            else Facts(inspection);
-            return;
-        }
-        var rack = maps.First(m => m.Crowns.Any(t => t.Id == id)).Rack;
-        var facts = new RackInspection(Short(rack, tree), tree.Species, tree.Mark, true, tree.Dbh, tree.Height,
-            tree.Defect, tree.Quality, tree.Vigour, tree.Radius);
-        Facts(inspection ?? facts);
-        if (tree.Mark != "CropTree") return;
-        Text(info, "Ranked competitors", "tree-heading", "book-bold");
-        if (ranks == null || !ranks.TryGetValue(id, out var group) || group.Count == 0)
-        {
-            Text(info, ranks != null && ranks.ContainsKey(id) ? "No ranked competitors." : "Rankings unavailable.", "tree-copy");
-            return;
-        }
-        var header = Box(info, "book-line", "tree-header");
-        Text(header, "Rank", "tree-icon");
-        Text(header, "Tree", "book-grow");
-        Text(header, "Distance", "tree-distance");
-        Text(header, "DBH", "tree-dbh");
-        foreach (var rank in group.Take(5))
-        {
-            var rival = Find(rank.Id);
-            var row = Box(info, "book-line", "tree-row");
-            var tag = new RackFieldTag();
-            Box(row, "tree-icon").Add(tag);
-            tag.Set(RackMapInk.TagOf(rank.Rank, rival?.Quality, rival?.Defect, rival?.Height ?? 0, tree.Height), 25);
-            Text(row, RackCoach.Short(RackStand.Name(rack + 1, rank.Id)), "book-grow");
-            Text(row, rival.HasValue ? FormattableString.Invariant($"{Vector2.Distance(tree.Point, rival.Value.Point):0.0} m") : "—", "tree-distance");
-            Text(row, rival?.Dbh > 0 ? FormattableString.Invariant($"{rival.Value.Dbh:0.0} cm") : "—", "tree-dbh");
-        }
-    }
-
-    void Facts(RackInspection facts)
-    {
-        Text(info, facts.Name + "  ·  " + facts.Species, "book-title", "tree-copy");
-        Text(info, facts.Living ? RackInspection.Status(facts.Mark) : "Standing dead", "book-gold");
-        var summary = Box(info, "plan-card");
-        Text(summary, "DBH   " + facts.Dbh + "     Height   " + facts.Height, "tree-copy", "book-bold");
-        Text(summary, "Crown radius   " + facts.Radius + "   ·   " + facts.Crown, "tree-copy");
-        Text(summary, facts.Stem + "   ·   " + facts.Defect, "tree-copy");
+        var side = new Vector2(-direction.y, direction.x);
+        RackInk.Stroke(p, RackMapInk.TagText, 0, centre + direction * 15, centre - direction * 12 + side * 11,
+            centre - direction * 7, centre - direction * 12 - side * 11);
     }
 
     void HideDrawer()
@@ -251,11 +242,25 @@ internal sealed class RackNotebook
 
     internal void Index(in RackHudState s, TabletScope scope, float scale, string extent, bool partial, bool rivals)
     {
+        bool upright = root.ClassListContains("portrait");
+        if (upright && tools.parent != footer) footer.Add(tools);
+        if (!upright && tools.parent != ledger) ledger.Insert(ledger.IndexOf(lower), tools);
         title.text = $"Rack {s.Occupied + 1}";
         countsTitle.text = s.PartialRack ? "Marks unavailable" : "RACK MARKS";
         counts[0].text = s.PartialRack ? "—" : s.Draft.Crop.ToString();
         counts[1].text = s.PartialRack ? "—" : s.Draft.Habitat.ToString();
         counts[2].text = s.PartialRack ? "—" : s.Draft.Fell.ToString();
+        rackCounts.text = title.text + (s.PartialRack ? "  ·  Marks unavailable" :
+            $"  ·  {s.Draft.Crop} Crop   {s.Draft.Habitat} Habitat   {s.Draft.Fell} Fell");
+        if (s.Heading != heading)
+        {
+            heading = s.Heading;
+            footer[0].MarkDirtyRepaint();
+        }
+        bearing.text = RackTabletView.Bearing(heading).Replace("North up · ", "");
+        lens.text = partial ? "Trees not fully loaded" : s.Lens switch {
+            RackLens.On => "Crop Lens · On", RackLens.Habitat => "Habitat Lens · On", _ => "Lens · Off"
+        };
         Show(halfKey, s.Guide.HasSection);
         Show(suggestedKey, s.Suggested?.Count > 0);
         Show(rivalKey, rivals);
@@ -264,11 +269,11 @@ internal sealed class RackNotebook
         target.text = pin.Id == null ? "" : $"{pin.Label}   ·   {Vector2.Distance(pin.Point, s.Position):0} m";
         Show(target, pin.Id != null);
         coverage.text = partial ? "Trees not fully loaded" : extent;
-        Scope.text = scope == TabletScope.Rack ? "Wider view" : "This rack";
+        Scope.text = scope == TabletScope.Rack ? "Wider view" : upright ? title.text : "This rack";
         zoom.text = FormattableString.Invariant($"×{scale:0.0}");
         ZoomIn.style.opacity = scale < RackTabletView.MaxZoom ? 1 : .4f;
         ZoomOut.style.opacity = scale > RackTabletView.MinZoom || scope == TabletScope.Rack ? 1 : .4f;
-        Show(Scope.parent, Mapping);
+        Show(tools, Mapping);
         Show(coverage, Mapping);
     }
 

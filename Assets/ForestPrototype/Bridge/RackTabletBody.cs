@@ -110,11 +110,11 @@ internal sealed class RackTabletBody
         Root.style.display = DisplayStyle.Flex;
         Root.EnableInClassList("portrait", true);
         rise = Mathf.MoveTowards(rise, 1, Time.unscaledDeltaTime * 4);
-        const float left = .075f;
+        const float left = .05f;
         float depth = Mathf.Max(.82f, eye.nearClipPlane * 2);
         float viewHeight = 2 * depth * Mathf.Tan(eye.fieldOfView * Mathf.Deg2Rad / 2);
         float available = Mathf.Clamp(guideLeft - left - .02f, .16f, .35f);
-        float scale = viewHeight * Mathf.Min(.72f / Case.x, available * eye.aspect / Case.y);
+        float scale = viewHeight * Mathf.Min(.74f / Case.x, available * eye.aspect / Case.y);
         float x = left + scale * Case.y / (2 * viewHeight * eye.aspect);
         float y = .49f - Mathf.SmoothStep(1, 0, rise);
         anchor.transform.SetPositionAndRotation(eye.ViewportToWorldPoint(new Vector3(x, y, depth)),

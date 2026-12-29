@@ -176,6 +176,21 @@ internal static class RackMapInk
         RackInk.Disc(p, top, 3.5f, Tag);
     }
 
+    internal static void RoleBadge(Painter2D p, Vector2 c, float r, bool crop)
+    {
+        RackInk.Disc(p, c, r, Tag);
+        RackInk.Disc(p, c, r, crop ? CropGold : HabitatGreen, 2);
+        if (crop) Arc(p, c, r * .52f, .12f, .88f, 2.4f, TagText);
+        else
+        {
+            var half = Vector2.right * r * .37f;
+            var upright = Vector2.up * r * .55f;
+            RackInk.Stroke(p, TagText, 2.4f, c - half - upright, c - half + upright);
+            RackInk.Stroke(p, TagText, 2.4f, c + half - upright, c + half + upright);
+            RackInk.Stroke(p, TagText, 2.4f, c - half, c + half);
+        }
+    }
+
     internal static void HabitatBadge(Painter2D p, Vector2 c, float r)
     {
         var left = c + new Vector2(-.8f, .55f) * r;

@@ -69,6 +69,29 @@ public sealed class RackTabletTests
         }
     }
 
+    [Test]
+    public void UprightMapFillsTheActiveHalfAndLeavesEachRankedTrunkClear()
+    {
+        var frame = new Rect(0, 0, 500, 617);
+        var stand = new Rect(0, 0, 40, 40);
+        var half = new Rect(0, 0, 20, 20);
+        var view = RackTablet.UprightOpening(frame, stand, half);
+        Vector2 At(Vector2 p) => view.Project(p, frame, stand);
+        var diagonal = At(half.max) - At(half.min);
+        Assert.That(-diagonal.y, Is.EqualTo(frame.height - 22).Within(.1));
+        Assert.That(diagonal.x, Is.EqualTo(-diagonal.y).Within(.1));
+        var trunks = new Vector2?[] { new(4,4), new(6,5), new(8,7), new(10,4), new(23,24) };
+        var boxes = new Rect?[5];
+        RackTablet.PlaceTags(frame, trunks, System.Array.ConvertAll(trunks, _ => new Vector2(76,34)),
+            new List<(Vector2, float)>(), System.Array.Empty<Rect>(), boxes);
+        foreach (var box in boxes)
+        {
+            Assert.That(box.HasValue, Is.True);
+            foreach (var trunk in trunks) Assert.That(box.Value.Contains(trunk.Value), Is.False);
+            Assert.That(System.Array.FindAll(boxes, b => b.Value.Overlaps(box.Value)).Length, Is.EqualTo(1));
+        }
+    }
+
     // Panel coordinates. The first disc is the player's arrow, followed by the paint badges at marked trunks.
     // Every badge is 22 high and 58 wide, the largest the map draws.
     static Rect?[] CheckTags(float scale, Vector2?[] trunks, params Vector2[] marks)

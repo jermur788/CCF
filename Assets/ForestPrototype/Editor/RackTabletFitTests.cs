@@ -80,6 +80,94 @@ public sealed class RackTabletFitTests
         }
     }
 
+    [TestCase(1280, 720, false)]
+    [TestCase(1920, 1080, false)]
+    [TestCase(1280, 720, true)]
+    [TestCase(1920, 1080, true)]
+    public void FieldRecordsFitAtPlayerScale(int width, int height, bool full)
+    {
+        int along = Mathf.Clamp(Mathf.RoundToInt((full ? width : height * .74f * .256f / .27f) / 40) * 80, 640, 2560);
+        var book = Open(full ? 1080 : 500, full ? Mathf.RoundToInt(1080 * .92f * height / width) : 800);
+        settings.scale = (float)along / (full ? 1080 : 800);
+        book.Tab(TabletPage.Tree);
+        var forms = new[] { "Straight bole", "Minor sweep", "Coarse branching", "Forked stem", "Trunk cavity", "Unknown", null };
+        var rivals = forms.Take(5).Select((f, i) => new RackCrown("A-" + (i + 1), "beech", "",
+            Vector2.one * i, 2, 23, 16, f, i == 0 ? "ClassA" : i == 1 ? "ClassB" : "ClassC")).ToArray();
+        var ranks = new Dictionary<string, IReadOnlyList<RackRank>> {
+            ["A-99"] = rivals.Select((r, i) => new RackRank(r.Id, i + 1)).ToArray()
+        };
+        var candidates = new RackCandidates(new(), new() { "A-99" });
+        var panel = page.Q(className: "tablet-info");
+        foreach (var form in forms)
+        foreach (var mark in new[] { "", "HabitatTree", "CropTree", "PendingFell" })
+        {
+            string quality = form == null ? null : form == forms[0] ? "ClassA" : form == forms[1] ? "ClassB" : "ClassC";
+            var tree = new RackCrown("A-99", "beech", mark, Vector2.zero, 2, 32, 15, form, quality, "Subdominant");
+            book.TreeInfo(tree.Id, new[] { Map(0, rivals.Append(tree).ToArray()) }, ranks, null, _ => candidates);
+            LayOut(page);
+            Assert.That(page.Q(className: "ledger").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+            Assert.That(panel.Query(className: "tree-row").ToList().Count, Is.EqualTo(mark == "CropTree" ? 5 : 0));
+            var portrait = panel.Q(className: "tree-portrait").resolvedStyle.backgroundImage.texture;
+            Assert.That(portrait, Is.Not.Null);
+            Assert.That(portrait.name, Is.EqualTo("beech-" + RackNotebook.Portrait(mark == "HabitatTree",
+                mark == "CropTree", RackMapInk.StemOf(quality, form))));
+            foreach (var label in panel.Query<Label>().ToList())
+            {
+                if (label.worldBound.height <= 0) continue;
+                var text = label.MeasureTextSize(label.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined);
+                string note = $"{mark} {form} · {label.text} at {label.worldBound}";
+                Assert.That(label.worldBound.yMax, Is.LessThanOrEqualTo(panel.worldBound.yMax + 1), note);
+                Assert.That(label.worldBound.xMax, Is.LessThanOrEqualTo(panel.worldBound.xMax + 1), note);
+                Assert.That(label.contentRect.width, Is.GreaterThanOrEqualTo(text.x - 1), note);
+                Assert.That(label.contentRect.height, Is.GreaterThanOrEqualTo(text.y - 1), note);
+            }
+        }
+    }
+
+    [TestCase("ClassA", "Straight bole", "woodland")]
+    [TestCase("ClassB", "Minor sweep", "sweep")]
+    [TestCase("ClassC", "Forked stem", "forked")]
+    [TestCase("ClassC", "Coarse branching", "coarse")]
+    [TestCase("ClassC", "Trunk cavity", "cavity")]
+    [TestCase("ClassC", "Other", "woodland")]
+    [TestCase(null, "Forked stem", "woodland")]
+    public void PortraitUsesRecordedIconAfterHabitatThenCrop(string quality, string note, string expected)
+    {
+        var stem = RackMapInk.StemOf(quality, note);
+        Assert.That(RackNotebook.Portrait(true, true, stem), Is.EqualTo("habitat"));
+        Assert.That(RackNotebook.Portrait(false, true, stem), Is.EqualTo("crop"));
+        Assert.That(RackNotebook.Portrait(false, false, stem), Is.EqualTo(expected));
+        foreach (string species in new[] { "beech", "common-alder", "downy-birch", "scots-pine", "sessile-oak", "sitka-spruce" })
+        {
+            var picture = Resources.Load<Texture2D>($"TreePortraits/{species}-{expected}");
+            Assert.That(picture, Is.Not.Null);
+            Assert.That((picture.width, picture.height), Is.EqualTo((320, 400)));
+        }
+    }
+
+    [Test]
+    public void IncompleteOrRetiredRecordsNeverKeepTheLastPortraitOrRanks()
+    {
+        var book = Open(500, 800);
+        book.Tab(TabletPage.Tree);
+        var panel = page.Q(className: "tablet-info");
+        string Words() => string.Join(" ", panel.Query<Label>().ToList().Select(l => l.text));
+        var maps = new[] { Map(0, Tree("A-1", "CropTree")) };
+        book.TreeInfo("A-1", maps, new Dictionary<string, IReadOnlyList<RackRank>> {
+            ["A-1"] = new[] { new RackRank("A-2", 1) }
+        });
+        Assert.That(Words(), Does.Contain("Unavailable").And.Contain("Unrecorded"));
+        Assert.That(panel.Query(className: "tree-row").ToList(), Has.Count.EqualTo(1));
+        book.TreeInfo("A-1", maps, null);
+        Assert.That(Words(), Does.Contain("Rankings unavailable."));
+        book.TreeInfo("A-1", new[] { Map(0) }, null, new RackInspection("Old", "beech", "", true, 10, 5, null, null, null));
+        Assert.That(Words(), Does.Contain("no longer available").And.Not.Contain("Old"));
+        Assert.That(panel.Q(className: "tree-portrait"), Is.Null);
+        Assert.That(panel.Q<RackFieldTag>(), Is.Null);
+        book.TreeInfo(null, null, null);
+        Assert.That(Words(), Does.Contain("Choose a tree"));
+    }
+
     [TestCase(500, 800)]
     [TestCase(1080, 559)]
     public void TreeTabFitsFiveRankedIconsDistancesAndDiameters(int width, int height)
@@ -151,7 +239,9 @@ public sealed class RackTabletFitTests
         LayOut(page);
         Assert.That(book.Planning, Is.False);
         Assert.That(drawer.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
-        Assert.That(book.Plot.layout.height, Is.EqualTo(height).Within(1));
+        float strips = width < height ? 69 + 48 + 66 : 0;
+        Assert.That(book.Plot.layout.height, Is.EqualTo(height - strips).Within(1));
+        if (width < height) Assert.That(book.Plot.layout.width, Is.EqualTo(width).Within(1));
         Assert.That(page.Q(className: "tablet-card"), Is.Null);
 
         pointer.Click(tree.Id, Vector2.zero);

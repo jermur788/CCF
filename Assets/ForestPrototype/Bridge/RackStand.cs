@@ -55,6 +55,7 @@ internal sealed class RackStand
     int strokes;
     Vector3 aimed;
     readonly RackSession session;
+    readonly Func<int, RackCandidates> candidatesFor;
     readonly ForestTreeSpawner art;
     readonly Camera view;
     readonly ResourceRequest[] preload;
@@ -100,6 +101,7 @@ internal sealed class RackStand
     {
         this.preload = preload;
         this.session = session;
+        candidatesFor = session.CandidatesFor;
         this.art = art;
         view = Camera.main;
     }
@@ -961,16 +963,17 @@ internal sealed class RackStand
             Notify("The dashed outline shows the second half.", () => display.Raised);
     }
 
-    (RackCandidates Source, int Rack, int Marks, int Intent)? lensFor;
+    (RackCandidates Source, int Rack, int Marks, int Intent, bool Habitat)? lensFor;
     string[] lensSuggestions;
-    IReadOnlyList<string> LensSuggestions()
+    IReadOnlyList<string> LensSuggestions(bool habitat)
     {
         var candidates = session.CandidatesFor(currentRack);
-        var key = (candidates, currentRack, markChanges, session.IntentVersion);
+        var key = (candidates, currentRack, markChanges, session.IntentVersion, habitat);
         if (!lensFor.Equals(key))
         {
             lensFor = key;
-            lensSuggestions = byId.Values.Where(t => CanShowSuggestion(t, currentRack, candidates) && candidates.Crop(t.id))
+            lensSuggestions = byId.Values.Where(t => CanShowSuggestion(t, currentRack, candidates) &&
+                (habitat ? candidates.Habitat(t.id) : candidates.Crop(t.id)))
                 .Select(t => t.id).ToArray();
         }
         return lensSuggestions;
@@ -1259,12 +1262,12 @@ internal sealed class RackStand
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),
             session.Progress, maps.Get(currentRack).Counts,
             new Vector2(pos.x, pos.z), new Vector2(forward.x, forward.z).normalized, display, maps.Summaries, step, session.Replicate, session.ReadOnlyReason, eligibility, Inspection(), strokes, aimed, guide, session.Ranks,
-            card, badges, lens == RackLens.On ? LensSuggestions() :
+            card, badges, lens is RackLens.On or RackLens.Habitat ? LensSuggestions(lens == RackLens.Habitat) :
                 currentRack == session.Rack && (TracksHalf(session) || session.FollowUp) ? suggested : null,
             lens,
             destination,
             inspectNote,
-            Previewing, tree?.id, session.Projection, inspection?.id, focus.Crop));
+            Previewing, tree?.id, session.Projection, inspection?.id, focus.Crop, candidatesFor));
         ShowDestination(destination);
     }
 }

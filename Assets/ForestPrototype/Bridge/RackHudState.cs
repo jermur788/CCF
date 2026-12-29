@@ -297,6 +297,7 @@ internal readonly struct RackHudState
     public readonly bool Previewing;
     // The id of the trunk in sight, or null, so the tablet can show it from the map's own facts.
     public readonly string Sighted;
+    public readonly Func<int, RackCandidates> CandidatesFor;
     // The Inspector can stay on one tree as the player aims at another.
     public bool OfferPaint => Marking && (Name == null || InReach) && (Page != RackPage.Inspect || Inspection?.Paintable != false);
     public string PreviewKey => Marking && !PartialRack && Draft.Fell > 0 && !Raised && Competitors == null
@@ -314,11 +315,12 @@ internal readonly struct RackHudState
         CompetitorCard competitors = null, IReadOnlyList<RankBadge> badges = null,
         IReadOnlyList<string> suggested = null, RackLens? lens = null, RackCue cue = default,
         string inspectNote = null, bool previewing = false, string sighted = null, RackProjection projection = default,
-        string inspectedId = null, string lensCrop = null)
+        string inspectedId = null, string lensCrop = null, Func<int, RackCandidates> candidatesFor = null)
     {
         Waypoint = display.Waypoint;
         Projection = projection;
         TabletHelp = display.TabletHelp;
+        CandidatesFor = candidatesFor;
         Sighted = sighted;
         Lens = lens;
         HabitatLens = lens == RackLens.Habitat;
