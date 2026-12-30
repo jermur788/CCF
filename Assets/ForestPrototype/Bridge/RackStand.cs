@@ -86,7 +86,7 @@ internal sealed class RackStand
     internal RackOverhead Overhead;
     internal void DismissIntroduction() => opening = false;
     RackHalfReport half;
-    (object Rivals, object Candidates, int Marks, int Intent)? halfFor;
+    (object Rivals, object Candidates, int Marks, int Intent, bool Updating)? halfFor;
     IReadOnlyList<string> suggested = Array.Empty<string>();
     (object Candidates, int Marks, bool Added)? suggestedFor;
     // The first walk of Rack 1, or null on any other walk.
@@ -1051,7 +1051,8 @@ internal sealed class RackStand
     RackHalfReport SecondHalf()
     {
         if (!TracksHalf(session)) return null;
-        var now = ((object)session.Rivals, (object)session.Candidates, markChanges, session.IntentVersion);
+        bool updating = session.Sending || session.ReadingOwed || session.Candidates == RackCandidates.None;
+        var now = ((object)session.Rivals, (object)session.Candidates, markChanges, session.IntentVersion, updating);
         if (halfFor.Equals(now)) return half;
         halfFor = now;
         var trees = byId.Values.Where(t => !t.buffer).Select(t => new RackHalfTree(t.id, t.foot.z, t.living, t.mark,
@@ -1059,6 +1060,7 @@ internal sealed class RackStand
         // Count the current draft, including marks still there on a return walk.
         // The old quota-based completion flag is not part of this lesson.
         half = RackHalf.Evaluate(trees, new RackHalfBaseline(null, null, null), session.Rivals, middle, 0, session.Approved);
+        half.Updating = updating;
         half.HabitatSuggested = byId.Values.Any(t => CanShowSuggestion(t, session.Rack, session.Candidates) &&
             HabitatSuggestion(t, session.Candidates));
         return half;
@@ -1295,8 +1297,9 @@ internal sealed class RackStand
         var guide = opening ? RackCoach.Introduction(firstReport?.Starter == null ? null : RackCoach.Short(byId[firstReport.Starter].name)) :
             firstReport != null ? RackCoach.FirstGuide(firstReport, id => byId[id].name, spray, display.Lens(firstReport.Step)) :
             field != null ? field.Guide(here, forward.y,
-                display.Raised && (!session.Replicate || display.Page == TabletPage.Map), heading,
-                session.AddedCrop, suggested.Count > 0, section, session.CanMark, currentRack == session.Rack, SecondHalf(), session.FollowUp) : default;
+                display.Raised, heading,
+                session.AddedCrop, suggested.Count > 0, section, session.CanMark, currentRack == session.Rack, SecondHalf(), session.FollowUp,
+                display.Waypoint, display.Lens(currentStep), display.Page) : default;
         if (!opening && session.Teaching && currentRack != session.Rack && guide.Step != RackStep.FollowUp)
             guide = new RackGuide(guide.Step, $"Rack {currentRack + 1} · Look around",
                 $"You’ve crossed into Rack {currentRack + 1}. Your walk started in Rack {session.Rack + 1}.",
@@ -1345,7 +1348,7 @@ internal sealed class RackStand
             firstReport == null ? session.ComparisonNote(inspection.id) :
             RackCoach.InspectNote(firstReport, inspection.id, inspection.defect, inspection.quality, inspection.vigour);
         hud.Render(new RackHudState(currentRack, maps.Count, maps.RackCount, session.CanMark, session.Teaching,
-            firstReport?.Complete ?? false,
+            firstReport?.Complete ?? (session.Replicate && guide.Ready),
             !locked, reachable, session.Sending, tree?.name, tree == null ? "No tree in reach" : Species(tree.species),
             detail, PlainForm(tree?.assessment), Label(tree?.mark), notice, session.CanMark ? spray : null,
             example?.name, Label(example?.mark), lesson.Page(session.Teaching, inspection != null, example?.mark),

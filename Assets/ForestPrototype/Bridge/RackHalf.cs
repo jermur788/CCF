@@ -1,18 +1,8 @@
 using System.Collections.Generic;
 using System.Linq;
 
-// The Woodland Map's "second half of Rack 1" check, read from the walk's own data.
-// It mirrors halfFigures in the 2D tutorial (checks.js, replicate mode) so the 3D guide
-// never says "done" while the Woodland Map would still say "walk in 3D".
-//
-// What passes, as the Woodland Map counts it:
-//  * at least Target NEW Crop Trees in the active half (z below the rack's middle), each
-//    with at least one NEW Pending Fell that the engine ranks among its top-five rivals;
-//  * every other Crop Tree in the rack still has some Pending Fell rival;
-//  * at least Target Crop Trees in the first half (z at or above the middle);
-//  * the lesson's first-half Habitat Tree (MA-A-0122) is still marked, and the plan is not approved.
-// "New" means not marked that way when this step's walk began. Rivals come only from the
-// engine's rivalsOf; this class makes no competition judgement of its own.
+// The live second half uses the current draft and the engine's remaining suggestions.
+// Target and start-relative counts support the earlier Editor lesson fixtures only.
 internal readonly struct RackHalfTree
 {
     public readonly string Id, Mark;
@@ -71,7 +61,14 @@ internal sealed class RackHalfReport
     public bool HalfHabitat, HabitatAvailable;
     // Suggestions are optional. Any unmarked, paintable tree in the half can be chosen.
     public bool HabitatSuggested;
-    // The Woodland Map's own check passes. Returning is worthwhile from here on.
+    // A reply may confirm paint before the matching suggestions arrive.
+    public bool Updating;
+    public bool Covered => !Updating && New > 0 && Remaining.Count == 0;
+    public bool Released => !Updating && New > 0 && AwaitingRivals.Count == 0 && Unpaired.All(NoRival.Contains);
+    public bool Protected => HalfHabitat || !HabitatAvailable;
+    public bool ReadyToReview => Covered && Released && Protected;
+
+    // Legacy start-relative report.
     public bool Complete;
 
     // The FULL half, for guidance only: the trees the walk suggests as Crop Trees (RackHalf.Suggested)
@@ -141,7 +138,7 @@ internal static class RackHalf
         foreach (var crop in group)
         {
             var rivals = RivalsOf(crop.Id).ToList();
-            bool linked = rivals.Any(r => fells.Contains(r) && Fresh(r, "PendingFell", baseline.Fell));
+            bool linked = rivals.Any(r => fells.Contains(r) && byId[r].Living && Fresh(r, "PendingFell", baseline.Fell));
             if (rivals.Count(id => fells.Contains(id) && byId[id].Living && byId[id].Z < middle) is 1 or 2)
                 report.WithOneOrTwo++;
             if (linked) report.Marked++;

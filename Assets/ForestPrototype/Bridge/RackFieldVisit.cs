@@ -13,7 +13,8 @@ internal sealed class RackFieldVisit
     readonly Vector2? stump;
     RackCrown? retained;
     internal Vector2? CropPoint => retained?.Point;
-    bool compared, reachedStump, checkedCrown, mapSeen;
+    bool compared, reachedStump, checkedCrown, oriented;
+    (bool Tablet, TabletPage Page, bool Pinned, bool Near, RackLens Lens) shownRoute;
     RackHalfReport shownHalf;
     RackGuide halfGuide;
     public Vector2? Destination { get; private set; }
@@ -85,7 +86,8 @@ internal sealed class RackFieldVisit
     void Aim(Vector2? point, string label) => (Destination, Label) = (point, label);
 
     public RackGuide Guide(Vector2 here, float lookY, bool tablet, Vector2 heading, bool addedCrop, bool candidate, Rect section,
-        bool marking = true, bool inRack = true, RackHalfReport half = null, bool registered = true)
+        bool marking = true, bool inRack = true, RackHalfReport half = null, bool registered = true,
+        RackWaypoint pin = null, RackLens lens = RackLens.Off, TabletPage page = TabletPage.Map)
     {
         if (visit == RackVisit.FollowUp && rack != 0)
         {
@@ -115,39 +117,7 @@ internal sealed class RackFieldVisit
         switch (visit)
         {
             case RackVisit.SecondHalf:
-                // RackStand replaces the report when marks, rivals or suggestions change.
-                if (tablet && !mapSeen)
-                {
-                    mapSeen = true;
-                    shownHalf = null;
-                }
-                if (half != null && half == shownHalf && section == halfGuide.Section) return halfGuide;
-                half ??= new RackHalfReport();
-                shownHalf = half;
-                string groups = half.New == 0 ? null : $"{half.WithOneOrTwo}/{half.New}";
-                string habitat = half.HalfHabitat ? "Habitat Tree protected in the dashed half." :
-                    !half.HabitatAvailable ? "No unmarked trees left in the dashed half." :
-                    "Protect a Habitat Tree. Aim at any unmarked living trunk in the dashed half. Press H and left-click." +
-                    (half.HabitatSuggested ? " Press F for green rings in Habitat Lens." : " No green ring needed.");
-                halfGuide = new RackGuide(RackStep.HalfCrop, "Your second half",
-                    mapSeen ? "Spread your choices across the dashed half of Rack 1. Leave a crown alone if it has room." :
-                        "Your Field Tablet shows Rack 1 from above. The dashed outline marks the half ahead of you.",
-                    new[] {
-                        $"Mark well-spaced Crop Trees · {half.New} marked",
-                        half.New == 0 ? "Mark 1–2 rivals where needed." :
-                            $"Mark 1–2 rivals where needed · {groups} groups",
-                        habitat
-                    },
-                    new[] { half.New > 0, half.New > 0 && half.WithOneOrTwo == half.New, half.HalfHabitat },
-                    false, section, mapSeen ? "Return when ready. " + RackCoach.ReturnHow :
-                        "Press Tab to raise the Field Tablet. Find the dashed half, then press Tab to lower it.",
-                    why: "Green dots are habitat suggestions. " + RackCoach.SpacingGuide,
-                    shortChecks: new[] {
-                        new RackCheck("Mark Crop Trees", half.New.ToString()),
-                        new RackCheck("Mark 1–2 rivals", groups),
-                        new RackCheck("Protect a Habitat Tree")
-                    });
-                return halfGuide;
+                return SecondHalf(half ?? new RackHalfReport(), here, section, tablet, page, pin, lens);
             case RackVisit.AfterThinning:
             case RackVisit.FollowUp:
                 bool follow = visit == RackVisit.FollowUp;
@@ -195,4 +165,58 @@ internal sealed class RackFieldVisit
             default: return default;
         }
     }
+
+    RackGuide SecondHalf(RackHalfReport half, Vector2 here, Rect section, bool tablet, TabletPage page,
+        RackWaypoint pin, RackLens lens)
+    {
+        bool pinned = pin?.Id != null && section.Contains(pin.Point);
+        bool near = pinned && Vector2.Distance(here, pin.Point) <= 4;
+        var route = (tablet, page, pinned, near, lens);
+        if (shownHalf == half && shownRoute == route && section == halfGuide.Section) return halfGuide;
+        shownHalf = half;
+        shownRoute = route;
+        // Real work or a return visit can bypass orientation. Once learned, keep it
+        // through a cleared pin, walking to the next group and switching to Habitat.
+        oriented |= half.New > 0 || near && lens == RackLens.On;
+        bool ready = half.ReadyToReview;
+        string cropLens = lens == RackLens.Habitat ? "Press F twice for Crop Lens." : "Press F for Crop Lens.";
+        string left = half.Updating ? "Updating suggestions…" : $"{half.Remaining.Count} suggested left";
+        string habitat = half.HalfHabitat ? "Habitat Tree protected in the dashed half." :
+            !half.HabitatAvailable ? "No unmarked trees left in the dashed half." :
+            "Protect a Habitat Tree. Aim at any unmarked living trunk in the dashed half. Press H and left-click." +
+            (half.HabitatSuggested ? " Press F for green rings in Habitat Lens." : " No green ring needed.");
+        string how;
+        if (ready) how = "Esc → Return to Stand Map to check for gaps missed at eye level.";
+        else if (tablet && page != TabletPage.Map) how = "Open Map on the Field Tablet to see the dashed second half.";
+        else if (tablet && !pinned) how = "Click a tree in the dashed second half to set a waypoint.";
+        else if (tablet) how = near ? "Waypoint reached. Press Esc to lower the tablet." :
+            "Waypoint set. Press Esc to lower the tablet and walk to the pin.";
+        else if (!oriented && !pinned) how = "Press Tab to raise the Field Tablet.";
+        else if (!oriented && !near) how = "Walk to your waypoint in the dashed second half.";
+        else if (!oriented) how = cropLens + " Look for amber rings.";
+        else if (half.Updating || half.AwaitingRivals.Count > 0) how = "Updating suggestions and rival rings…";
+        else if (half.New > 0 && !half.Released)
+        {
+            string id = half.Unpaired.First(c => !half.NoRival.Contains(c));
+            how = $"Click {RackCoach.Short(RackStand.Name(1, id))} for rival rings. X + left-click to mark 1–2 rivals.";
+        }
+        else if (!half.Covered) how = (lens == RackLens.On ? "" : cropLens + " ") +
+            "C + left-click to mark well-spaced Crop Trees across the half.";
+        else how = "H + left-click to protect a Habitat Tree in the dashed half.";
+
+        string groups = $"{half.New - half.Unpaired.Count + half.NoRival.Count}/{half.New}";
+        halfGuide = new RackGuide(RackStep.HalfCrop, ready ? "Check for gaps from above" : "Your second half",
+            "The dashed outline on your Field Tablet marks the second half of Rack 1. Spread your choices across it. Leave a crown alone if it has room.",
+            new[] { $"Mark well-spaced Crop Trees · {half.New} marked · {left}",
+                $"Mark 1–2 rivals where needed · {groups} groups checked", habitat },
+            new[] { half.Covered, half.Released, half.Protected }, ready, section, how,
+            why: "Green dots are habitat suggestions. " + RackCoach.SpacingGuide,
+            shortChecks: new[] {
+                new RackCheck("Mark Crop Trees", half.New.ToString()),
+                new RackCheck("Mark 1–2 rivals", half.New > 0 ? groups : null),
+                new RackCheck("Protect a Habitat Tree")
+            });
+        return halfGuide;
+    }
+
 }

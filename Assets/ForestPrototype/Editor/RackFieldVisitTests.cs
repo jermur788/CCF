@@ -118,13 +118,61 @@ public sealed class RackFieldVisitTests
         var walk = new RackFieldVisit(RackVisit.SecondHalf, 0, map, new JObject(), null);
         Assert.That(Read(walk).How, Does.Contain("Press Tab to raise the Field Tablet"));
         Assert.That(Read(walk).Copy, Does.Contain("dashed outline"));
-        Assert.That(Read(walk, tablet: true).Step, Is.EqualTo(RackStep.HalfCrop));
+        Assert.That(Read(walk, tablet: true).How, Does.Contain("Click a tree").And.Contain("waypoint"));
         Assert.That(Read(walk).Copy, Does.Contain("Leave a crown alone"));
-        Assert.That(Read(walk).How, Does.Contain("Return when ready"));
+        Assert.That(Read(walk).How, Does.Contain("Tab").And.Not.Contain("Return"));
         Assert.That(Read(walk).HasSection, Is.True);
         var guide = walk.Guide(default, 0, false, Vector2.up, false, false, default, half: new RackHalfReport { HabitatAvailable = true, HabitatSuggested = true });
         Assert.That(guide.Checks[2], Does.Contain("Habitat Lens"));
         Assert.That(guide.Why, Does.Contain("5–7 m").And.Contain("10–12 m"));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void TheSecondHalfFollowsTheActualPinDistanceAndLens(bool alreadyOn)
+    {
+        var walk = new RackFieldVisit(RackVisit.SecondHalf, 0, map, new JObject(), null);
+        var pin = new RackWaypoint();
+        var report = new RackHalfReport { HabitatAvailable = true };
+        var lens = alreadyOn ? RackLens.On : RackLens.Off;
+        string ReadAt(bool raised, float z = 30) => walk.Guide(new Vector2(6, z), 0, raised, Vector2.up, false, false,
+            new Rect(0, 0, 20, 20), half: report, pin: pin, lens: lens).How;
+        Assert.That(ReadAt(false), Does.Contain("Tab"));
+        pin.Set(0, new RackCrown("B", "beech", "", new Vector2(6, 25), 2));
+        Assert.That(ReadAt(true), Does.Contain("Click a tree in the dashed second half"));
+        pin.Set(0, map.Crowns[0]);
+        Assert.That(ReadAt(true), Does.Contain("Waypoint set"));
+        Assert.That(ReadAt(false), Does.Contain("Walk to"));
+        pin.Clear();
+        Assert.That(ReadAt(false), Does.Contain("Press Tab"));
+        pin.Set(0, map.Crowns[0]);
+        if (!alreadyOn)
+        {
+            Assert.That(ReadAt(false, 11), Does.Contain("Press F for Crop Lens"));
+            lens = RackLens.Habitat;
+            Assert.That(ReadAt(false, 11), Does.Contain("F twice"));
+            lens = RackLens.On;
+        }
+        Assert.That(ReadAt(false, 11), Does.Contain("well-spaced"));
+        pin.Clear();
+        Assert.That(ReadAt(false), Does.Contain("well-spaced"));
+    }
+
+    [Test]
+    public void PendingReadingsAndUnknownRivalsCannotFinishASecondHalf()
+    {
+        var report = new RackHalfReport { New = 1, Updating = true };
+        Assert.That(report.ReadyToReview, Is.False);
+        report.Updating = false;
+        report.Unpaired.Add("A");
+        report.AwaitingRivals.Add("A");
+        Assert.That(report.ReadyToReview, Is.False);
+        report.AwaitingRivals.Clear();
+        Assert.That(report.ReadyToReview, Is.False);
+        report.NoRival.Add("A");
+        Assert.That(report.ReadyToReview, Is.True, "no available rival or habitat trunk");
+        report.HabitatAvailable = true;
+        Assert.That(report.ReadyToReview, Is.False);
     }
 
     [Test]

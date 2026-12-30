@@ -384,6 +384,9 @@ internal sealed class RackTablet
                     // A change of aspect ratio at high zoom can crop the south
                     // edge. Centre the pick before the plot starts shrinking.
                     if (view.Zoom > 1) Move(new RackTabletView(view.Zoom, hit.Tree.Point).Clamped(bounds));
+                    // In the guided second half the map click itself is the waypoint gesture.
+                    if (state.Replicate && state.Guide.HasSection && state.Guide.Section.Contains(hit.Tree.Point) && !hit.Tree.MapOnly)
+                        state.Waypoint.Set(hit.Map.Rack, hit.Tree);
                     Picked?.Invoke(hit.Tree.Point);
                 }
             }
