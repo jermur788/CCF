@@ -1,26 +1,6 @@
 #!/usr/bin/env python3
-"""Offline packer for the eight approved Sitka spruce display forms -> the SITKAFORMS block of geometry.js + packs/sitkaforms.bin.
-
-Standard library only. Nothing here runs in the browser.
-
-Source of truth: the project-owned Unity art at commit 81f36cf9 (feat/unity-oak-beech-variations-20261218), which the owner
-approved as the eight rack-walk forms (B11 + B13): CropInterior, CropInteriorB, CropReleased, Forked, ForkedB, Wolf, BrokenTop
-and Habitat. The workshop's basal-sweep form was dropped by the owner (B11 Repair 1) and is never packed.
-
-What it does
-  1. Reads every input from Git (`git show 81f36cf9:<path>`; or from --unity, an extracted copy of the same paths) and checks
-     its SHA-256 against the pins below: the eight FBXs, the four shared 1k maps, ImportSitkaVariations.cs (per-form material
-     slots and stem profiles), RackSitkaForms.cs (the selection rule) and WoodlandSpruce.cs (Variation hash and Fit).
-  2. Parses each FBX (fbx_binary.py): two unparented models, Trunk and Crown, at identity transforms, metre data with the root
-     0.20 m below the ground pivot; each slot's triangle count must equal the importer's numbers.
-  3. Measures the Unity Fit inputs exactly as ImportSitkaVariations.Form does: sourceHeight = the top of the combined bounds,
-     sourceRadius = (size x + size z) / 4 * 3.42 / 3.152; the stem diameter profile comes from the importer text.
-  4. With --workshop (the read-only Sitka-Variations-20261218 folder), also checks the four forms B13 left unchanged against
-     their MANIFEST-pinned GLBs (same positions, corner order, V-flipped UVs and linear vertex colours), the GLB material values
-     and that every GLB embeds the same four map bytes.
-  5. Quantises positions / UVs / linear RGB vertex colours to uint16, normals to int8, indices to uint16 (pack-assets helpers),
-     embeds the four maps ONCE, byte for byte, and writes the block (after the TREES block) plus sitka-forms-provenance.json.
-     --check writes nothing and exits 0 only if geometry.js, the pack and the provenance are reproducible.
+"""Pack eleven Sitka display shapes from pinned B11/B13 and subtle workshop inputs.
+Read the workshop without modifying it. Use --check to reproduce the binary, JS and provenance.
 """
 import argparse
 import base64
@@ -45,6 +25,7 @@ def _load(name, file):
     return module
 
 
+subtle = _load('ccf_sitka_subtle', 'sitka_subtle.py')
 pa = _load('ccf_pack_assets', 'pack-assets.py')
 fbx = _load('ccf_fbx_binary', 'fbx_binary.py')
 
@@ -116,6 +97,16 @@ MATERIALS = {
     'sitkaforms-foliage': {'fbx': 'M_SitkaFoliage_1k', 'map': 'sitkaforms-foliage', 'normal': 'sitkaforms-foliage-normal', 'normalScale': 0.8,
                            'colorFactor': [1.0, 1.0, 1.0], 'unityCalibration': 2.0, 'alpha': 'MASK', 'alphaCutoff': 0.45, 'doubleSided': True},
 }
+MATERIALS['sitkaforms-rind'] = dict(MATERIALS['sitkaforms-bark'], fbx='Bark', map='sitkaforms-rind',
+                                    normal='sitkaforms-rind-normal', normalScale=.65, unityCalibration=1)
+MATERIALS['sitkaforms-spruce'] = dict(MATERIALS['sitkaforms-foliage'], fbx='Needle', map='sitkaforms-spruce',
+                                      normal=None, normalScale=0, alphaCutoff=.4, unityCalibration=1)
+TEXTURES.update({
+    'sitkaforms-rind': ('textures/Rind.png', 'color', 'srgb'),
+    'sitkaforms-rind-normal': ('textures/Rind_N.png', 'normal', 'linear'),
+    'sitkaforms-spruce': ('textures/Spruce.png', 'cutout', 'srgb'),
+})
+
 # The importer lines these material values come from (exact text, so a changed importer cannot silently disagree).
 IMPORTER_LINES = (
     'const float Wood = 2.4f, Needles = 2f, Dead = 2f;',
@@ -276,20 +267,38 @@ def evaluate_profile(points, h):
     return points[-1][1]
 
 
-def build(data):
+def build(data, profiles):
     forms = importer_forms(data[IMPORTER].decode('utf-8'))
     selection = selector_rule(data[SELECTOR].decode('utf-8'), data[SPRUCE].decode('utf-8'))
     blob = pa.Blob()
     models, fit, stats = {}, {}, []
-    for name in FORMS:
-        stem, crown_slots, trunk_slots, profile = forms[name]
-        rel = ART + 'Models/' + stem + '.fbx'
+    sets = fbx.read_meshes(data[subtle.SET], 100.0)
+    names = FORMS + ('GentleSweep', 'HeavySide', 'HighFork')
+    for name in names:
+        if name in subtle.EXPORTS:
+            stem = subtle.EXPORTS[name]
+            rel = 'exports/' + stem + '.fbx'
+            rings = profiles[stem]['stem_centre_x_z_and_diameter_by_height']
+            profile = [(float(h), ring[2]) for h, ring in rings.items()]
+        else:
+            stem, crown_slots, trunk_slots, profile = forms[name]
+            rel = ART + 'Models/' + stem + '.fbx'
         meshes = fbx.read_meshes(data[rel], 100.0)
         if sorted(meshes) != ['Crown', 'Trunk']:
             raise PackError('%s models %r' % (rel, sorted(meshes)))
+        trunk, crown = meshes['Trunk'], meshes['Crown']
+        if name not in subtle.EXPORTS:
+            for node, counts in ((trunk, trunk_slots), (crown, crown_slots)):
+                if [node['slots'].count(i) for i in range(len(counts))] != counts:
+                    raise PackError('Unexpected source slots in ' + rel)
+        attachment = subtle.bake(name, trunk, sets)
+        wood = TRUNK_MATERIALS[:len(trunk['materials'])]
+        green = CROWN_MATERIALS
+        if name == 'Wolf':
+            wood = ('sitkaforms-rind',)
+            green = ('sitkaforms-rind', 'sitkaforms-spruce')
         encoded, triangles, bounds = [], {}, [[1e9] * 3, [-1e9] * 3]
-        for node, wanted_slots, materials in (('Trunk', trunk_slots, TRUNK_MATERIALS[:len(trunk_slots)]),
-                                              ('Crown', crown_slots, CROWN_MATERIALS)):
+        for node, materials in (('Trunk', wood), ('Crown', green)):
             mesh = meshes[node]
             # Unity binds slots by position; the FBX names only confirm the order (BrokenTop calls its fracture slot
             # M_SitkaFracture, Habitat M_Fracture; both get SitkaB11Fracture).
@@ -298,19 +307,19 @@ def build(data):
                     got not in (want if isinstance(want, tuple) else (want,)) for got, want in zip(mesh['materials'], fbx_names)):
                 raise PackError('%s %s materials %r != %r' % (rel, node, mesh['materials'], fbx_names))
             got = [mesh['slots'].count(s) for s in range(len(materials))]
-            if got != wanted_slots or len(mesh['slots']) != sum(wanted_slots):
-                raise PackError('%s %s slot triangles %r != importer %r' % (rel, node, got, wanted_slots))
+            if not all(got) or sum(got) + mesh['slots'].count(-1) != len(mesh['slots']):
+                raise PackError('Unexpected empty or unbound material in ' + rel)
             for k in range(3):
                 values = mesh['positions'][k::3]
                 bounds[0][k] = min(bounds[0][k], min(values))
                 bounds[1][k] = max(bounds[1][k], max(values))
-            if node == 'Trunk' and abs(min(mesh['positions'][1::3]) + 0.2) > 0.002:
-                raise PackError('%s trunk does not reach 0.20 m below the pivot' % rel)
+            if node == 'Trunk' and abs(min(mesh['positions'][1::3]) + (.018 if name == 'Wolf' else .2)) > .002:
+                raise PackError('%s unexpected root overlap' % rel)
             for slot, material in enumerate(materials):
                 prim, _ = build_primitive(mesh, slot, material, blob)
                 prim['node'] = node
                 encoded.append(prim)
-                triangles[node + '/' + material] = wanted_slots[slot]
+                triangles[node + '/' + material] = got[slot]
             if node == 'Crown':
                 foliage = [y for t, s in enumerate(mesh['slots']) if s == 1 for y in
                            (mesh['positions'][mesh['corners'][t * 3 + k] * 3 + 1] for k in range(3))]
@@ -319,12 +328,17 @@ def build(data):
             raise PackError('%s top %.3f outside the importer check' % (rel, bounds[1][1]))
         source_height = bounds[1][1]
         source_radius = ((bounds[1][0] - bounds[0][0]) + (bounds[1][2] - bounds[0][2])) / 4 * (3.42 / 3.152)
+        if name == 'Wolf':
+            # sheets.py uses the coarse model's own radius calibration.
+            source_radius = profiles[stem]['sourceRadius']
+        if attachment and attachment['highest'] >= lowest_needle:
+            raise PackError('Dead branches reach foliage on ' + name)
         dbh = evaluate_profile(profile, 1.3)
         key = SPECIES + ':form:' + name
-        total = sum(trunk_slots) + sum(crown_slots)
+        total = sum(triangles.values())
         models[key] = {
             'kind': 'living-tree', 'speciesId': SPECIES, 'variant': 'form:' + name, 'lod': 0, 'growthForm': name,
-            'source': rel, 'sourceSha256': PINS[rel], 'triangles': total,
+            'source': rel, 'sourceSha256': sha256(data[rel]), 'triangles': total,
             # Display reference of the unscaled model (diagnostics): height to the top, Unity's crown radius, stem diameter at
             # 1.3 m from the importer profile and the lowest needle-card corner (an approximate visible crown base).
             'reference': {'heightM': round(source_height, 4), 'dbhM': round(dbh, 4), 'crownBaseM': round(lowest_needle, 4),
@@ -332,7 +346,7 @@ def build(data):
             'primitives': encoded,
         }
         fit[name] = {'sourceHeightM': source_height, 'sourceRadiusM': source_radius, 'stemProfile': [list(p) for p in profile]}
-        stats.append({'form': name, 'source': rel, 'sha256': PINS[rel], 'fbxBytes': len(data[rel]), 'triangles': total,
+        stats.append({'form': name, 'source': rel, 'attachment': attachment, 'sha256': sha256(data[rel]), 'fbxBytes': len(data[rel]), 'triangles': total,
                       'trianglesBySlot': triangles, 'vertices': sum(p['vertexCount'] for p in encoded),
                       'bounds': {'min': [round(v, 4) for v in bounds[0]], 'max': [round(v, 4) for v in bounds[1]]},
                       'sourceHeightM': round(source_height, 4), 'sourceRadiusM': round(source_radius, 4),
@@ -340,21 +354,27 @@ def build(data):
     textures, tex_stats = {}, []
     for key, (rel, role, space) in sorted(TEXTURES.items()):
         raw = data[rel]
+        coarse = rel.startswith('textures/')
+        if coarse:
+            w, h, ch, pixels = pa.downsample(*pa.png_decode(raw), 2 if role == 'cutout' else 4, role)
+            if role == 'cutout':
+                pa.dilate_transparent(w, h, pixels)
+            raw = pa.png_encode(w, h, ch, pixels)
         if rel.endswith('.jpg'):
             w, h, ch = pa_jpeg_info(raw)
             mime = 'image/jpeg'
         else:
             w, h, ch = pa_png_info(raw)
             mime = 'image/png'
-        meta = {'width': w, 'height': h, 'channels': ch, 'colorSpace': space, 'meanHex': None, 'role': role, 'sha256': PINS[rel], 'mime': mime}
+        meta = {'width': w, 'height': h, 'channels': ch, 'colorSpace': space, 'meanHex': None, 'role': role, 'sha256': sha256(raw), 'mime': mime}
         textures[key] = {'meta': meta, 'uri': 'data:%s;base64,%s' % (mime, base64.b64encode(raw).decode('ascii'))}
-        tex_stats.append({'key': key, 'file': rel, 'sha256': PINS[rel], 'bytes': len(raw), 'size': '%dx%d' % (w, h), 'mime': mime,
-                          'role': role, 'referencedByForms': len(FORMS), 'embeddedCopies': 1})
+        tex_stats.append({'key': key, 'file': rel, 'sha256': sha256(raw), 'bytes': len(raw), 'size': '%dx%d' % (w, h), 'mime': mime,
+                          'role': role, 'referencedByForms': 1 if coarse else len(names)-1, 'embeddedCopies': 1})
     meta = {
         'format': 'ccf-view25d-sitka-forms/1',
-        'source': {'commit': COMMIT, 'files': {rel: PINS[rel] for rel in sorted(PINS)}},
+        'source': {'workshopManifest': subtle.MANIFEST, 'commit': COMMIT, 'files': {rel: PINS[rel] for rel in sorted(PINS)}},
         'species': SPECIES,
-        'forms': FORMS,
+        'forms': names,
         'materials': {k: {kk: vv for kk, vv in v.items() if kk != 'fbx'} for k, v in sorted(MATERIALS.items())},
         'fit': fit,
         'selection': selection,
@@ -440,9 +460,9 @@ def check_workshop(workshop, data):
 
 def render_block(meta, blob_bytes, textures):
     lines = ['%s (view25d/assets/pack-sitka-forms.py; regenerate, never edit by hand) ==== //' % BEGIN_MARK,
-             '// The eight approved Sitka spruce display forms (Unity B11 + B13 FBXs at %s), one full-detail tier each.' % COMMIT[:8],
+             '// Eleven Sitka shapes from the subtle workshop and B11/B13 at %s.' % COMMIT[:8],
              '// Vertex data: positions/uvs/linear COLOR_0 uint16 quantised against per-primitive min/max, normals int8, indices uint16.',
-             '// The four shared 1k maps are embedded ONCE, byte-for-byte, for all eight forms.',
+             '// Four shared 1k maps and three coarse-only maps, each stored once.',
              'const %s_PAYLOAD_META = ' % BLOCK + json.dumps(meta, separators=(',', ':'), sort_keys=True) + ';']
     b64 = base64.b64encode(blob_bytes).decode('ascii')
     lines.append('const %s_PAYLOAD_BLOB_BASE64 = [' % BLOCK)
@@ -481,6 +501,8 @@ def splice(text, block):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--subtle', default=os.path.expanduser('~/CCF-Asset-Workshop/Sitka-Subtle-Variations-20261230'),
+                    help='read-only subtle workshop directory')
     ap.add_argument('--unity', default=None, help='extracted copy of the pinned paths (default: read them from Git at the pinned commit)')
     ap.add_argument('--workshop', default=None, help='read-only Sitka-Variations-20261218 folder: cross-check the unchanged forms')
     ap.add_argument('--geometry', default=os.path.join(HERE, '..', 'geometry.js'))
@@ -488,9 +510,11 @@ def main():
     args = ap.parse_args()
     try:
         data = read_inputs(args.unity)
-        meta, blob_bytes, textures, stats, tex_stats = build(data)
+        additions, profiles = subtle.read(args.subtle)
+        data.update(additions)
+        meta, blob_bytes, textures, stats, tex_stats = build(data, profiles)
         workshop = check_workshop(args.workshop, data) if args.workshop else None
-    except (PackError, fbx.FbxError) as err:
+    except (PackError, fbx.FbxError, OSError, ValueError) as err:
         sys.stderr.write('PACK-SITKA-FORMS FAIL: %s\n' % err)
         sys.exit(1)
     block = render_block(meta, blob_bytes, textures)
@@ -504,7 +528,7 @@ def main():
         'generator': 'view25d/assets/pack-sitka-forms.py (+ fbx_binary.py, pack-assets.py helpers)',
         'python': sys.version.split()[0],
         'zlib': zlib.ZLIB_VERSION,
-        'command': 'python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-sitka-forms.py [--workshop <Sitka-Variations-20261218>]',
+        'command': 'python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-sitka-forms.py --subtle <Sitka-Subtle-Variations-20261230>',
         'source': {
             'commit': COMMIT,
             'branch': 'feat/unity-oak-beech-variations-20261218',
@@ -514,8 +538,11 @@ def main():
             'habitatDerivation': 'sitka-habitat.fbx at the pinned commit is the approved Habitat mesh: B13 derive.py (workshop '
                                  'Sitka-EyeLevel-20261218, derive.py SHA-256 08e5a72d...) took crop-interior.fbx, recentred the lower bole and '
                                  'added nine bracket shelves (1,260 triangles) in a third Trunk slot that Unity draws with SitkaB11Fracture. '
-                                 'Its crown is the CropInterior crown. It is packed from that FBX unchanged.',
+                                 'Crown and brackets retained. Replaced the deadwood slot.',
             'workshopCrossCheck': workshop,
+            'subtleManifest': subtle.MANIFEST,
+            'subtleInputs': {k: sha256(v) for k, v in additions.items()},
+            'coarseMaps': 'Original project procedural Rind and Rind_N at 512, Spruce alpha cutout at 1024.',
             'licenceNote': 'Original CCF procedural geometry; bark is the colour-adjusted CC0 Poly Haven pine_bark stand-in and the needle '
                            'atlas is original procedural work (workshop MANIFEST). Public distribution remains an owner gate.',
         },
@@ -524,14 +551,14 @@ def main():
             'binaryBlobBytes': len(blob_bytes),
             'embeddedTextureBytes': tex_bytes,
             'packBytes': len(blob_bytes) + tex_bytes,
-            'textureDedup': {'textureFilesEmbedded': len(tex_stats), 'bytesIfEmbeddedPerForm': tex_bytes * len(FORMS), 'bytesEmbedded': tex_bytes},
+            'textureDedup': {'textureFilesEmbedded': len(tex_stats), 'bytesIfEmbeddedPerForm': sum(t['bytes']*t['referencedByForms'] for t in tex_stats), 'bytesEmbedded': tex_bytes},
             'geometryDedupHits': dedup['dedupHits'],
             'geometryDedupBytesSaved': dedup['dedupBytesSaved'],
         },
         'materials': {k: v for k, v in sorted(MATERIALS.items())},
         'fitRule': 'WoodlandSpruce.Fit at the pinned commit: scale (R / sourceRadius, H / sourceHeight, R / sourceRadius) about the ground '
                    'pivot; FitStem narrows object-space xz by lerp(fit, 1, smoothstep(0.35, 1.15, |xz|)) with fit = stem / crown and '
-                   'stem = DBH / profile(1.3 / heightScale). The engine crown base is not used (as in Unity).',
+                   'stem = DBH / profile(1.3 / heightScale). Engine crown base unused. Attached limbs scale together to preserve joints. GentleSweep and ForkedB fade DBH correction above 2.8 model metres.',
         'embeddedModels': stats,
         'embeddedTextures': tex_stats,
         'notEmbedded': [
