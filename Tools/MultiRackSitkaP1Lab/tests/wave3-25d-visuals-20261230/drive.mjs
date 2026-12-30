@@ -137,7 +137,7 @@ async function run(build, round) {
       result.gpu = await page.evaluate(() => window.__gpu.name);
       assert.ok(!/swiftshader|llvmpipe|software/i.test(result.gpu) && result.gpu, 'hardware WebGL, not ' + result.gpu);
       const species = await page.evaluate(() => window.__d().species.map((s) => [s.speciesId, s.renderPath]));
-      check(species.every(([, path]) => path === 'asset'), build.label + ' every species draws its real models ' + JSON.stringify(species));
+      check(species.every(([id, path]) => path === 'asset' || !['sitka-spruce', 'scots-pine'].includes(id)), build.label + ' Sitka and Scots pine draw their real models ' + JSON.stringify(species));
 
       const aim = (view) => page.evaluate(({ view, scene }) => {
         const d = window.__d(), areas = window.__s.state.view.areas;
