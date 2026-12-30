@@ -74,6 +74,9 @@ public sealed class RackDaylightTests
         walk.SetActive(false);
         var day = walk.AddComponent<RackDaylight>();
         var source = new Material(Resources.Load<Shader>("RackOvercast")) { mainTexture = Texture2D.grayTexture };
+        var camera = walk.AddComponent<Camera>();
+        var settings = camera.GetUniversalAdditionalCameraData();
+        settings.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
         RenderSettings.skybox = source;
         try
         {
@@ -81,6 +84,9 @@ public sealed class RackDaylightTests
             try
             {
                 Assert.That(RenderSettings.skybox, Is.Not.SameAs(source));
+                Assert.That(RenderSettings.skybox.HasProperty("_CloudRange"), Is.True);
+                Assert.That(RenderSettings.skybox.GetVector("_CloudRange").y, Is.LessThan(.5f));
+                Assert.That(settings.antialiasing, Is.EqualTo(AntialiasingMode.SubpixelMorphologicalAntiAliasing));
                 Assert.That(RenderSettings.skybox.mainTexture, Is.SameAs(source.mainTexture));
                 Assert.That(Shader.GetGlobalVector("_RackFloorMapping"), Is.EqualTo(Vector4.zero));
             }
@@ -94,6 +100,7 @@ public sealed class RackDaylightTests
             }
             finally { Call(day, "OnDisable"); }
             Assert.That(RenderSettings.skybox, Is.SameAs(source));
+            Assert.That(settings.antialiasing, Is.EqualTo(AntialiasingMode.SubpixelMorphologicalAntiAliasing));
             Assert.That(Shader.GetGlobalTexture("_RackFloorLight"), Is.EqualTo(floor));
             Assert.That(Shader.GetGlobalVector("_RackFloorMapping"), Is.EqualTo(mapping));
         }

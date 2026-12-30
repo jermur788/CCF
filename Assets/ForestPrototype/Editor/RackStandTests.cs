@@ -251,6 +251,25 @@ public sealed class RackStandTests
     }
 
     [Test]
+    public void SurroundStaysBeyondTheBankAndOutOfTheStand() => Run(Woodland(), walk =>
+    {
+        var surround = GameObject.Find("Sitka surround");
+        Assert.That(surround, Is.Not.Null);
+        Assert.That(surround.GetComponentsInChildren<Collider>(), Is.Empty, "no collision or aim target");
+        Assert.That(surround.GetComponentsInChildren<WoodlandSpruce>(), Is.Empty);
+        Assert.That(Object.FindObjectsByType<Transform>().Count(t => t.name == "Rack stem"), Is.EqualTo(18));
+        var parts = surround.GetComponentsInChildren<MeshRenderer>();
+        Assert.That(parts, Is.Not.Empty);
+        foreach (var part in parts)
+        {
+            var b = part.bounds;
+            Assert.That(b.max.x < 0 || b.min.x > 40 || b.max.z < 0 || b.min.z > 40, Is.True, b.ToString());
+            Assert.That(part.shadowCastingMode, Is.EqualTo(UnityEngine.Rendering.ShadowCastingMode.Off));
+        }
+        return Task.CompletedTask;
+    });
+
+    [Test]
     public void TheWalkOnlyDressesLivingTreesAndUsesTheLastExecutedLift()
     {
         var bridge = Woodland("A", "B");

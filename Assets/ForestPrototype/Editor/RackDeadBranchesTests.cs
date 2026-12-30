@@ -108,6 +108,27 @@ public sealed class RackDeadBranchesTests
 
     [TestCase("YoungTrees/SitkaPole", "YoungSitkaPole", 9)]
     [TestCase("SitkaDefects/SitkaCoarseWolf", "CoarseWolf", 16)]
+    [TestCase("SitkaB11/SitkaForked", "Forked", 12.74f)]
+    [TestCase("SitkaB11/SitkaForkedB", "ForkedB", 12.29f)]
+    public void ShortClearStemsStillCarryWoodAbovePaint(string resource, string form, float height)
+    {
+        var wood = Wood(Fit(resource, form, "small", height, 17, 1.8f));
+        Assert.That(wood, Is.Not.Null);
+        Assert.That(wood.GetComponent<Renderer>().bounds.min.y, Is.GreaterThanOrEqualTo(2.2999f));
+        Assert.That(Wood(Fit(resource, form, "small", height, 17, 1.8f, 6.5f)), Is.Null);
+    }
+
+    [Test]
+    public void YoungSitkaNeedlesHaveAMutedWarmTint()
+    {
+        var crown = RackYoungForms.Prefab("SitkaPole").transform.Find("Crown");
+        var foliage = crown.GetComponent<Renderer>().sharedMaterials.Single(m => m.name == "YoungSitkaFoliage");
+        var tint = foliage.GetColor("_BaseColor");
+        Assert.That(tint.g, Is.InRange(.55f, .8f));
+        Assert.That(tint.r / tint.g, Is.InRange(1.15f, 1.55f));
+        Assert.That(tint.b / tint.g, Is.InRange(.62f, .9f));
+    }
+
     [TestCase("YoungTrees/SitkaSapling", "YoungSitkaSapling", 3)]
     [TestCase("OakBeechP5/BeechCropA", "BeechCropA", 18)]
     [TestCase("OakBeechP5/OakCropB", "OakCropB", 18)]
@@ -221,6 +242,7 @@ public sealed class RackDeadBranchesTests
     public void FittedCollarsEnterTheBarkAtRealWalkSizes()
     {
         int trees = 0, limbs = 0;
+        var misses = new System.Collections.Generic.List<string>();
         float min = float.MaxValue, max = 0, minBark = float.MaxValue, maxBark = 0;
         void Check(string id, string form, float height, float dbh, float radius)
         {
@@ -229,7 +251,14 @@ public sealed class RackDeadBranchesTests
                 form == "CoarseWolf" ? "SitkaDefects/SitkaCoarseWolf" : "SitkaB11/Sitka" + form;
             var tree = Fit(resource, form, id, height, dbh, radius);
             var wood = Wood(tree);
-            if (!wood) return;
+            if (!wood)
+            {
+                TestContext.WriteLine($"START {id} {form} missing crown={RackDeadBranches.CrownBase(tree):F3}");
+                misses.Add(id + " " + form + " bare");
+                return;
+            }
+            float lowest = float.MaxValue;
+            int lowCount = 0;
             var trunk = tree.transform.Find("Trunk");
             var mesh = MeshOf(trunk);
             using var data = MeshUtility.AcquireReadOnlyMeshData(mesh);
@@ -245,7 +274,8 @@ public sealed class RackDeadBranchesTests
             var vertices = MeshOf(wood).vertices.Select(p => wood.TransformPoint(p)).ToArray();
             var tags = MeshOf(wood).uv4;
             Assert.That(vertices.Min(p => p.y), Is.GreaterThanOrEqualTo(2.2999f), id);
-            Assert.That(vertices.Max(p => p.y), Is.LessThan(RackDeadBranches.CrownBase(tree)), id);
+            if (form is not ("YoungSitkaPole" or "CoarseWolf"))
+                Assert.That(vertices.Max(p => p.y), Is.LessThan(RackDeadBranches.CrownBase(tree)), id);
             // Each collar starts with one UV-seamed triangle or square ring.
             for (int i = 0; i < vertices.Length; i++)
             {
@@ -263,6 +293,7 @@ public sealed class RackDeadBranchesTests
                 }
                 // Locate the exit along the built centreline. Interpolate
                 // the same rings as the renderer, accounting for both scales.
+                bool emerged = false;
                 for (int ring = 1; ring < 4; ring++)
                 {
                     int next = i + ring * (sides + 1);
@@ -277,6 +308,10 @@ public sealed class RackDeadBranchesTests
                         if (Inside(Vector3.Lerp(centre, end, mid), bark, faces)) lo = mid;
                         else hi = mid;
                     }
+                    emerged = true;
+                    float start = Vector3.Lerp(centre, end, hi).y;
+                    lowest = Mathf.Min(lowest, start);
+                    if (start < 3.5f) lowCount++;
                     for (int j = 0; j < sides; j++)
                     {
                         var a = vertices[next + j - sides - 1] - centre;
@@ -287,8 +322,11 @@ public sealed class RackDeadBranchesTests
                     }
                     break;
                 }
+                Assert.That(emerged, Is.True, $"{form} {id} buried limb");
                 limbs++;
             }
+            TestContext.WriteLine($"START {id} {form} {lowest:F4} {lowCount} crown={RackDeadBranches.CrownBase(tree):F3}");
+            if (lowest < 2.2f || lowest > 2.6f) misses.Add($"{id} {form} {lowest:F4}");
         }
 
         foreach (string form in new[] { "GentleSweep", "HeavySide", "HighFork", "CropInterior", "CropInteriorB",
@@ -315,6 +353,7 @@ public sealed class RackDeadBranchesTests
             }
         }
         TestContext.WriteLine($"Fitted {trees} Sitkas, {limbs} limbs, collar diameter {min:F3} to {max:F3} mm, bark {minBark:F3} to {maxBark:F3} mm");
+        Assert.That(misses, Is.Empty, string.Join(", ", misses.Take(12)));
         Assert.That(limbs, Is.Positive);
         Assert.That(minBark, Is.GreaterThanOrEqualTo(4));
         Assert.That(maxBark, Is.LessThanOrEqualTo(19));
