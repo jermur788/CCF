@@ -54,7 +54,7 @@ public sealed class RackDeadBranchesTests
         var others = Enumerable.Range(2, 32).Select(n => Make($"MA-A-{n:D4}")).ToArray();
         foreach (var band in others.GroupBy(t => MeshOf(t).name.Split('·')[0]))
             Assert.That(band.Select(MeshOf).Distinct().Count(), Is.LessThanOrEqualTo(8));
-        Assert.That(others.Select(MeshOf).Distinct().Count(), Is.GreaterThanOrEqualTo(4));
+        Assert.That(others.Select(MeshOf).Distinct().Count(), Is.GreaterThanOrEqualTo(5));
         Assert.That(others.Select(t => t.localRotation).Distinct().Count(), Is.GreaterThan(25));
         var material = one.GetComponent<Renderer>().sharedMaterial;
         Assert.That(others.All(t => t.GetComponent<Renderer>().sharedMaterial == material));
