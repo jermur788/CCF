@@ -9,6 +9,7 @@ Then read `Docs/Project/instructions/AGENT-QUICK-CARD.md`, the only general star
 
 - Use only tools available this session; never claim unperformed Unity/Blender/local verification.
 - Inspect before editing; make the smallest reasonable change.
+- **Reference-First Art Rule (2026-12-30).** Before creating or editing any 3D, 2.5D or UI visual asset, inspect real photographs or reference images supplied or approved by the owner. If none are accessible, STOP and ask the owner for references. Never improvise from text.
 - Report unrelated changes; preserve user work.
 - Never edit `Library`/`Temp`/`Logs`/`obj`/`bin`; no hand-editing generated `.sln`/`.csproj` without reason.
 - Preserve `.meta`/GUID relationships; never delete assets unasked.
