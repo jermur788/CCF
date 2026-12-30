@@ -50,7 +50,7 @@ ok(generator.includes('("CropInterior", 35), ("CropInteriorB", 29), ("Forked", 1
 ok(JSON.stringify(meta.selection.interiorShares) === JSON.stringify([['CropInterior', 35], ['CropInteriorB', 29], ['Forked', 12], ['ForkedB', 9], ['BrokenTop', 6], ['CropInterior', 9]]) &&
   meta.selection.habitat === 'Habitat' && meta.selection.crop === 'CropInterior' && meta.selection.formSalt === '/form' &&
   meta.selection.interiorFallback === 'CropInterior' && meta.selection.variantForms['1'] === 'CropReleased' && meta.selection.variantForms['2'] === 'Wolf' &&
-  Object.keys(meta.selection.variantForms).length === 2 && JSON.stringify(meta.forms) === JSON.stringify(FORMS),
+  Object.keys(meta.selection.variantForms).length === 2 && JSON.stringify(meta.forms.slice(0, 8)) === JSON.stringify(FORMS),
   'packed selection table = Unity: Habitat > Crop (CropInterior) > FNV % 3 (1 CropReleased, 2 Wolf) > Variation(id + "/form") % 100 over 35/29/12/9/6/9');
 
 const mismatch = { hash: [], variation: [], formVariation: [], form: [], yaw: [], yawRad: [] };
@@ -85,5 +85,19 @@ ok(flagged.length === 22 && flagged.every((r) => r[6] === (r[1] ? 'Habitat' : 'C
   'designation rows: Habitat Tree -> Habitat (also when a Crop Tree), Crop Tree -> CropInterior (22 rows)');
 
 ok(SITKA_FORM_VARIANT_PREFIX === 'form:', 'form art variant keys are form:<Form>');
+
+for (const engine of FORMS) {
+  const unique = new Set();
+  for (const id of s1Ids) {
+    const expected = pickSitkaForm(id, false, false, engine);
+    for (const [habitat, crop] of [[true, false], [false, true], [true, true]]) {
+      assert.equal(pickSitkaForm(id, habitat, crop, engine), expected);
+    }
+    unique.add(expected);
+  }
+  const options = { CropInterior: ['HeavySide', 'HighFork'], CropInteriorB: ['GentleSweep', 'HeavySide'], CropReleased: ['HeavySide'] };
+  assert.deepEqual(unique, new Set([engine, ...(options[engine] || [])]));
+  ok(true, engine + ' stable under all marks, only permitted shapes');
+}
 
 console.log(`SITKA-FORMS-SELECTION PASS: ${passed} assertions`);

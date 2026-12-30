@@ -217,9 +217,9 @@ async function order(mode, groups) {
   const treesProv = JSON.parse(readFileSync(join(dir, 'assets/trees-provenance.json'), 'utf8'));
   const treesUriLens = new Set(treesProv.embeddedTextures.filter(t => t.embedded).map(t => ('data:' + t.mime + ';base64,').length + 4 * Math.ceil(t.bytes / 3)));
   const trees = c.parked.coreLens.filter(n => treesUriLens.has(n)).length;
-  // The common bucket holds the 17 CORE images, 8 of oak and beech, the 4 of the Sitka display forms, two hawthorn and three bank
+  // The common bucket holds the 17 CORE images, 8 of oak and beech, the 7 of the Sitka display forms, two hawthorn and three bank
   // images. The Sitka stand-in (Pass 7) is not asked for while its display forms are on their way.
-  ok(c.parked.core.length === 29 + 5 && trees === 8 && c.requests.includes('sitkaforms') && !c.requests.includes('sitka-spruce') &&
+  ok(c.parked.core.length === 32 + 5 && trees === 8 && c.requests.includes('sitkaforms') && !c.requests.includes('sitka-spruce') &&
     c.parked.pine.length === 6 && c.parked.paths.length === 6 &&
     c.parked.packs.length === 0 && c.covered(), mode + ': all required images parked, no unused pack or partial draw');
   for (const group of groups.slice(0, -1)) {
