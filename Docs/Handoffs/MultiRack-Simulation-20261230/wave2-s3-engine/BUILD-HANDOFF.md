@@ -59,7 +59,7 @@ var year    = EstablishmentYear.Advance(state, new EstablishmentActions { Weedin
 ```
 
 - A state cannot be changed. Each call returns a new one.
-- A bad request raises `P1Refusal` with a code from `EstablishmentRefusals`. Passing null instead of a state, plan or request object raises `ArgumentNullException`. Either way nothing changes.
+- A bad request raises `P1Refusal` with a code from `EstablishmentRefusals`. Passing null instead of a state, plan or request object is a programming error and raises an ordinary .NET exception. Either way nothing changes.
 - Pass the same seed every year. The state does not store it.
 - `EstablishmentFingerprint.Compute` gives a SHA-256 of the whole state.
 
@@ -153,7 +153,7 @@ What bramble alone costs in a second trial: the same hectare, seed and grid, pla
 | Without bramble | 71% | 68% | 41% | 38% | 19% | 12% |
 
 - **Racks take more places than their area.** A 2 m grid that lines up with the edges of a rack loses three rows for each rack, not two. Setting the first row offset can change this.
-- **A 2.5 m thinning spacing on a 2 m grid can cut more than half the planted trees.** In the first trial, with no species protected, thinning in Year 9 cut 915 of 1,508 living planted trees in the weeded run and 665 of 1,180 in the unweeded run. Direct neighbours on that grid are too close. Protecting species reduces the cut. A screen should show the preview before the player confirms.
+- **A 2.5 m thinning spacing on a 2 m grid can cut more than half the planted trees.** In the first trial, with no species protected, thinning in Year 9 cut 915 of 1,508 living planted trees in the weeded run and 665 of 1,180 in the unweeded run. Direct neighbours on that grid are too close. Protecting species changes the result. A screen should show the preview before the player confirms.
 
 ## Not modelled
 
