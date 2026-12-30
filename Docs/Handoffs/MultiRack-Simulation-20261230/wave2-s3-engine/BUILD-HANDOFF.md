@@ -12,12 +12,28 @@ Nothing uses it yet. No screen, save or existing woodland calls it. Almost every
 |---|---|
 | Base | `3d7717ef99caf153d17a70c7e1c7824c25d16bf3` |
 | Branch | `feat/engine-scenario3-bare-ground-woodland-v1-20261230` |
-| Last code and test commit | `b1efd1015f0f5dd72b5cefba9491069159129bb3` (later commits are docs only) |
+| Last code and test commit | `2c0c6b22474f4ea1cb5a032a60d6742ba6d19909` (Repair 1; later commits are docs only) |
 | Engine | `src/Core/Establishment/`, 12 files |
 | Changed outside that folder | `src/Core/RngSalts.cs`: three new entries |
 | Tests | Three new `Scenario3*.cs` files in `tests/Core.Tests/`, plus registration and a `--scenario3` filter in `Program.cs` |
 
 Paths are relative to `Tools/MultiRackSitkaP1Lab/`.
+
+## Repair 1
+
+The independent review of `a9c46595e` found three faults. Each now has a test that failed on the old code and passes on the new code.
+
+| Finding | Before | Now |
+|---|---|---|
+| B1: bramble never mattered | Removing all bramble changed nothing | Oak neglected to Year 6 on moist mineral soil: 63% alive with bramble, 68% without |
+| B2: two different rack layouts had the same fingerprint | Spacings of 17,999 mm and 18,000 mm matched, but planted 140 and 120 trees | The fingerprints differ, at Year 0 and after a year |
+| B3: thinning called taller trees "shorter" | S3-P-000001, at 3,870 mm, was "shorter" than a 2,456 mm oak | It "makes way for a protected tree" |
+
+- **B1 rule.** Grass now stops mattering at 1.0 m and bramble at 1.5 m. Grass is quick but low, so a tree soon outgrows it. Bramble is slower but climbs higher.
+- **B1 grass-only soil.** Bramble no longer grows on deep peat. Its full cover there was 10% and is now 0%.
+- **B2.** The fingerprint now holds the exact rack spacing and first offset. Its format is version 2. A test changes every site input and every stored tree field in turn, and each one changes the fingerprint.
+- **B3.** Cleaning and rack clearance reasons were already true. The tests now check them exactly.
+- **Pinned run.** The Year 14 fingerprint moved because the weed rule and the fingerprint format both changed.
 
 ## What it does
 
@@ -54,9 +70,10 @@ var year    = EstablishmentYear.Advance(state, new EstablishmentActions { Weedin
 | Species pattern | Repeats row by row, or group by group in both directions. Each species fills its own places in order until its request is met |
 | Weakest factor | The yearly rules use only the worst of soil, moisture and exposure. The three are never multiplied together. Starting off and later growth stay separate |
 | Unsuitable ground | "Not recommended" when any factor is very poor, and always on deep peat or stagnant bog, which may be peatland habitat. The advice says leaving it unplanted is a sound choice. Planting is still allowed, and losses then follow the site rules |
-| Weeds | Grass and bramble are tracked for each planted tree. The stronger one counts. The effect fades from 0.3 m tall and ends at 1.5 m |
+| Weeds | Grass and bramble are tracked for each planted tree. Each has its full effect up to 0.3 m tall. Grass fades out at 1.0 m and bramble at 1.5 m. The stronger effect counts. Grass leads at first, and bramble takes over on neglected trees. Common alder on good soil can outgrow the grass within a year |
 | Cleaning | Cuts natural regrowth close to planted trees. It can also thin the remaining regrowth. Never cuts planted trees |
-| Pre-commercial thinning | Where two trees are closer than the stated spacing, the taller stays. Species can be protected, and trees can be named |
+| Pre-commercial thinning | Where two trees are closer than the stated spacing, one is cut. A protected tree is kept first, then the taller, then the planted one, then the lower id. Trees can also be named |
+| Reasons | Each cut tree has one reason: in a rack, near a planted tree, too close to kept regrowth, named, shorter than a kept tree, making way for a protected tree, or same height as a kept tree |
 | Records | Dead and removed trees stay in the record with their year and cause, so a tree can end only once |
 | End | Stops after Year 14. The established-stand model would take over, but that link is not built |
 
@@ -74,7 +91,8 @@ All are labelled **Calibration** in the code unless noted. `EstablishmentRules.V
 | Grass | Starts at half the soil's full cover, closes 60% of the gap each year | My choice |
 | Bramble | Starts at 0, closes 30% of the gap each year | Rate from `Model2Trial.md`, itself a trial value |
 | Weeding | Leaves 10% of the weeds | My choice |
-| Weed losses | Up to 35% a year; full effect to 0.3 m, none from 1.5 m | From `Model2Trial.md`, a trial for bramble and bracken. Using it for grass is my extension |
+| Weed losses | Up to 35% a year | From `Model2Trial.md`, a trial for bramble and bracken. Using it for grass is my extension |
+| Height where weeds stop mattering | Full effect to 0.3 m. None from 1.0 m for grass or 1.5 m for bramble | 0.3 m and 1.5 m are from the same trial. **1.0 m for grass is my choice (Repair 1)** |
 | Weed effect on growth | Up to 40% less | My choice. The trial affected survival only |
 | Site losses, Years 1–3 | 2% a year on good ground, up to 38% on very poor | My choice |
 | Yearly growth variation | Plus or minus 10% | My choice |
@@ -88,7 +106,7 @@ All are labelled **Calibration** in the code unless noted. `EstablishmentRules.V
 | By soil | Freely draining | Moist mineral | Wet gley | Podzol | Peaty gley | Deep peat |
 |---|---|---|---|---|---|---|
 | Full grass cover | 80% | 90% | 80% | 50% | 60% | 40% |
-| Full bramble cover | 80% | 80% | 50% | 30% | 20% | 10% |
+| Full bramble cover | 80% | 80% | 50% | 30% | 20% | **0%** (was 10%) |
 
 **Site tiers.** Each pair is starting off, then later growth. G good, M moderate, L limited, X very poor.
 
@@ -116,15 +134,22 @@ All are labelled **Calibration** in the code unless noted. `EstablishmentRules.V
 
 ## What the numbers produce
 
-One trial: 1 ha of good, sheltered ground, 2 m x 2 m groups of all six species, seed 7. Of 2,500 grid places, 850 fell in racks and 1,650 were planted. These figures show how the rules behave. They are not a forecast.
+One trial: 1 ha of good, sheltered ground, 2 m x 2 m groups of all six species, seed 7. Of 2,500 grid places, 850 fell in racks and 1,650 were planted. These figures show how the rules behave. They are not a forecast. Neglect costs fewer trees than before Repair 1, because grass now lets go at 1.0 m.
 
 | Alive at Year 5 | Sitka spruce | Sessile oak | European beech | Scots pine | Downy birch | Common alder |
 |---|---|---|---|---|---|---|
-| Never weeded | 68% | 47% | 49% | 58% | 69% | 66% |
-| Weeded in Years 1–3 | 93% | 86% | 87% | 89% | 90% | 91% |
+| Never weeded | 79% | 63% | 62% | 72% | 76% | 77% |
+| Weeded in Years 1–3 | 94% | 91% | 90% | 91% | 91% | 92% |
+
+What bramble alone costs, for oak never weeded to Year 6 on the same hectare:
+
+| Alive at Year 6 | Freely draining | Moist mineral | Wet gley | Podzol | Peaty gley | Deep peat |
+|---|---|---|---|---|---|---|
+| With bramble | 66% | 63% | 37% | 38% | 19% | 12% |
+| Without bramble | 71% | 68% | 41% | 38% | 19% | 12% |
 
 - **Racks take more places than their area.** A 2 m grid that lines up with the edges of a rack loses three rows, not two. Setting the first row offset changes this.
-- **A 2.5 m thinning spacing on a 2 m grid cuts more than half the planted trees,** because every direct neighbour is too close. A screen should show the preview before the player confirms.
+- **A 2.5 m thinning spacing on a 2 m grid cuts more than half the planted trees** (915 of 1,508 in the weeded trial), because every direct neighbour is too close. A screen should show the preview before the player confirms.
 
 ## Not modelled
 
@@ -142,17 +167,17 @@ One trial: 1 ha of good, sheltered ground, 2 m x 2 m groups of all six species, 
 
 1. Approve or change the numbers above, first the thinning window, weed losses and site tiers.
 2. Should the game stop planting on ground marked "not recommended", or only warn? It only warns now.
-3. Is 4 m between tree centres enough at the rack edge, or should there be an extra margin for branches?
+3. Trees may stand right beside the 4 m rack strip. Should there be an extra margin for branches?
 4. How should a Year 14 woodland pass to the established-stand model, which needs stem diameters?
 
 ## Checks
 
-All run on `b1efd1015f0f5dd72b5cefba9491069159129bb3` with SDK 8.0.133.
+All run on `2c0c6b22474f4ea1cb5a032a60d6742ba6d19909` with SDK 8.0.133.
 
 | Check | Result |
 |---|---|
 | Full solution build | 0 warnings, 0 errors |
-| Core.Tests | 652 of 652 passed (621 before, 31 new) |
+| Core.Tests | 656 of 656 passed (621 before, 35 new) |
 | Frozen anchors | 9/9 frozen SHA-256 anchors verified |
 | Determinism check (gate G6 script, run alone) | **Fails, and not because of this work.** One hit: `Guid.NewGuid` in `src/Core/Saves/SaveV3Slots.cs` line 242, already in the base and unchanged here. No hit in any file I added or changed. The full 2D gate will stop there until that line is fixed or allowed |
 | `.p0ref` DLL | Unchanged, `9a99f781…1934b3` |
@@ -160,23 +185,29 @@ All run on `b1efd1015f0f5dd72b5cefba9491069159129bb3` with SDK 8.0.133.
 
 **No drift in existing woodlands.** The anchors are unchanged. A test also scans the Core and UI source and fails if anything outside this module uses it or its three salts.
 
-**Deliberate faults.** I broke the engine in 14 ways in scratch copies. The tests caught all 14, and the unbroken copies passed. The branch itself was never broken.
+**Deliberate faults.** I broke the repaired engine in 18 ways in scratch copies: the 14 from the first build, the review's two and two new ones. The tests caught all 18, and the unbroken copies passed. The branch itself was never broken.
 
 | Fault | Tests failing |
 |---|---|
-| Trees allowed on the rack edge (layout) | 4 |
-| Rack edge no longer counts as rack | 4 |
+| Trees allowed on the rack edge (layout) | 5 |
+| Rack edge no longer counts as rack | 5 |
 | Rack mouth uses the shared capped check | 1 |
 | Regrowth allowed outside the boundary | 1 |
 | Cleaning allowed in Year 6 | 1 |
 | Thinning allowed in Year 7 | 1 |
-| Weeding does nothing | 3 |
+| Weeding does nothing | 4 |
 | A removed tree can be named again | 1 |
-| Thinning keeps the shorter tree | 2 |
+| Thinning keeps the shorter tree | 3 |
 | Site factors multiplied together | 1 |
 | Cleaning also cuts rack regrowth | 2 |
-| Order of the request list changes the layout | 5 |
+| Order of the request list changes the layout | 7 |
 | Only the first tied limiting factor is named | 2 |
-| New salt reuses an existing one | 2 |
+| New salt reuses an existing one | 3 |
+| **Review:** bramble forced to 0 in the yearly step | 3 |
+| **Review:** thinning reason swapped | 2 |
+| **New:** fingerprint leaves out the first rack offset | 2 |
+| **New:** protection reported as same height | 2 |
 
-The second and third faults ran after the rack-mouth fix. The other 12 ran just before it. To run only these tests, add `--scenario3` to the Core.Tests command.
+At first only the pinned run caught the missing rack offset, so I added a direct test in the last code commit, which changes tests only. I reran that one fault afterwards. The other 17 ran one commit earlier, on the same engine code.
+
+To run only these tests, add `--scenario3` to the Core.Tests command.
