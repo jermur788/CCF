@@ -80,7 +80,8 @@ internal sealed class RackDisplay
 
     public bool Raised { get; private set; }
     bool hasChecks;
-    public bool ShortObjectives { get; private set; }
+    // A tick can advance the tutorial. Keep the player's O choice across it.
+    public bool ShortObjectives { get; private set; } = true;
 
     public bool ToggleObjectives()
     {
@@ -124,8 +125,6 @@ internal sealed class RackDisplay
     {
         hasChecks = checklist;
         if (shownStep != step) WhyOpen = false;
-        // A tick can advance the tutorial. Keep the player's O choice across it.
-        if (shownStep == null) ShortObjectives = true;
         shownStep = step;
     }
 }

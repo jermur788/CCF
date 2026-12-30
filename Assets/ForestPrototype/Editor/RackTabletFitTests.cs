@@ -118,8 +118,8 @@ public sealed class RackTabletFitTests
         }
         Vector2 ScreenPoint(Vector2 point) => new(point.x, Screen.height - point.y);
         Draw();
-        var oldCard = ScreenPoint(page.Q("walk-guide").worldBound.center);
-        Assert.That(hud.ContainsPointer(oldCard), Is.True);
+        var card = ScreenPoint(page.Q("walk-guide").worldBound.center);
+        Assert.That(hud.ContainsPointer(card), Is.True);
 
         var list = page.Q<RackObjectiveList>();
         var row = list.Q(className: "objective-row");
@@ -128,8 +128,11 @@ public sealed class RackTabletFitTests
         Assert.That(labels[1].worldBound.xMin, Is.GreaterThanOrEqualTo(labels[0].worldBound.xMax - 1));
         Assert.That(row.Q(className: "objective-strike").worldBound.width, Is.EqualTo(labels[0].worldBound.width).Within(1));
         Assert.That(list.Query().ToList().All(e => e.pickingMode == PickingMode.Ignore), Is.True);
-        Assert.That(hud.ContainsPointer(oldCard), Is.True);
         Assert.That(hud.ContainsPointer(ScreenPoint(list.worldBound.center)), Is.False);
+        display.ToggleObjectives();
+        Draw();
+        Assert.That(hud.ContainsPointer(card), Is.True);
+        Assert.That(list.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
     }
 
     [TestCase(true)]
