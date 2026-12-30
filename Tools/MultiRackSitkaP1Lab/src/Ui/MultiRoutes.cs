@@ -366,7 +366,8 @@ internal sealed partial class PlayerApi
             StringComparer.Ordinal);
     }
 
-    private static async Task<T?> ReadMultiRequestAsync<T>(HttpContext context, IReadOnlyList<string> required) where T : class
+    private static async Task<T?> ReadMultiRequestAsync<T>(HttpContext context, IReadOnlyList<string> required,
+        (string Member, string Instead)? optionalWith = null) where T : class
     {
         if (!IsJsonContentType(context.Request.ContentType))
         {
@@ -387,7 +388,9 @@ internal sealed partial class PlayerApi
         {
             using var document = JsonDocument.Parse(body);
             RequireUniqueMembers(document.RootElement);
-            foreach (string path in required) RequireMember(document.RootElement, path);
+            foreach (string path in required)
+                if (path != optionalWith?.Member || !SendsList(document.RootElement, optionalWith.Value.Instead))
+                    RequireMember(document.RootElement, path);
             RequireBoundedText(document.RootElement);
             request = JsonSerializer.Deserialize<T>(body, RequestJson);
         }
@@ -399,6 +402,11 @@ internal sealed partial class PlayerApi
             await WriteErrorAsync(context, StatusCodes.Status400BadRequest, "BadRequest", problem + "; nothing changed");
         return request;
     }
+
+    // A required member may be left out only beside a non-empty list sent in its place.
+    private static bool SendsList(JsonElement root, string name) =>
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var list) &&
+        list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0;
 
     private static void RequireMember(JsonElement root, string path)
     {

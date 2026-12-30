@@ -1,11 +1,16 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-if (args is not ["--regeneration"])
+// No argument runs everything. One part name runs that part alone, so the slow parts can run side by side.
+string? part = args is [var named] ? named : null;
+if (part is not (null or "--stand" or "--regeneration" or "--planting" or "--bridge")) throw new ArgumentException("unknown part " + part);
+if (part is null or "--stand")
     using (var standHarness = new Harness()) await ScenarioOneApiTests.Run(standHarness);
-if (args is ["--stand"]) return;
-using (var regenerationHarness = new Harness()) await RegenerationTests.Run(regenerationHarness);
-if (args is ["--regeneration"]) return;
+if (part is null or "--regeneration")
+    using (var regenerationHarness = new Harness()) await RegenerationTests.Run(regenerationHarness);
+if (part is null or "--planting")
+    using (var plantingHarness = new Harness()) await DraftPlantingTests.Run(plantingHarness);
+if (part is not (null or "--bridge")) return;
 using (var mapHarness = new Harness()) await RackMapSummaryTests.Run(mapHarness);
 using (var stumpHarness = new Harness()) await StumpSpeciesTests.Run(stumpHarness);
 using (var saveHarness = new Harness()) await SaveSlotGuardTests.Run(saveHarness);
