@@ -35,11 +35,15 @@ The independent review of `a9c46595e` found three faults. Each now has a test th
 - **B3.** Cleaning and rack clearance reasons were already true. The tests now check them exactly.
 - **Pinned run.** The Year 14 fingerprint moved because the weed rule and the fingerprint format both changed.
 
+## Repair 2
+
+The re-review of `7f48b0f87` found the engine repairs correct and one false statement in this document. It said thinning always cuts one of two trees that stand too close. That is wrong when both are protected: both stay. This version corrects that and other wording that was too absolute. No code, comment or test changed.
+
 ## What it does
 
 1. **Bare ground.** A site has a boundary, a soil class, a moisture class and an exposure class. Its 4 m racks are laid out at Year 0. There are no trees.
-2. **Site fit.** For each species it reports soil, moisture and exposure separately, each with a plain reason, and names the weakest factor. There is no overall or biodiversity score.
-3. **Planting.** Species go in as whole rows or as square groups. The result reports trees requested, trees placed, places lost to racks and places left empty.
+2. **Site fit.** For each species it reports soil, moisture and exposure separately, each with a plain reason, and names the weakest factor or factors, if any falls short of good. There is no overall or biodiversity score.
+3. **Planting.** Species go in as whole rows or as rectangular groups. The result reports trees requested, trees placed, places lost to racks and places left empty.
 4. **Each year.** Weeds hold small trees back, some trees die, the rest grow, and natural seedlings may arrive.
 5. **Work.** Weeding (any year), rack clearance (any year), cleaning (Years 4–5) and pre-commercial thinning (Years 8–12).
 
@@ -55,7 +59,7 @@ var year    = EstablishmentYear.Advance(state, new EstablishmentActions { Weedin
 ```
 
 - A state cannot be changed. Each call returns a new one.
-- Bad input raises `P1Refusal` with a code from `EstablishmentRefusals`. A refused call changes nothing.
+- A bad request raises `P1Refusal` with a code from `EstablishmentRefusals`. Passing null instead of a state, plan or request object is a programming error and raises an ordinary .NET exception. Either way nothing changes.
 - Pass the same seed every year. The state does not store it.
 - `EstablishmentFingerprint.Compute` gives a SHA-256 of the whole state.
 
@@ -64,16 +68,16 @@ var year    = EstablishmentYear.Advance(state, new EstablishmentActions { Weedin
 | Topic | Rule |
 |---|---|
 | Rack edge | A tree is judged by its centre. A centre exactly on the edge of the 4 m strip counts as in the rack. This matches the existing Year-0 rack clearance |
-| Rack mouths | The strip is kept clear right across the site. The shared generator stops a rack short where the field edge crosses it at under about 18 degrees, so I follow the whole strip instead |
-| Regrowth in racks | Allowed and labelled. Only rack clearance cuts it. Cleaning and thinning leave racks alone |
+| Rack mouths | No tree is planted anywhere along the strip, right across the site. The shared generator stops a rack short where the field edge crosses it at under about 18 degrees, so I follow the whole strip instead |
+| Regrowth in racks | Allowed and labelled. Only rack clearance cuts it, and it cuts all regrowth standing in the racks at the start of the year. New seedlings can arrive in the racks later the same year. Cleaning and thinning leave racks alone, and naming a tree in a rack for thinning is refused |
 | Rows | Always parallel to the racks. Spacing must be stated, because no planting density is approved |
-| Species pattern | Repeats row by row, or group by group in both directions. Each species fills its own places in order until its request is met |
+| Species pattern | Repeats row by row, or group by group in both directions. Rows and places inside racks still count in the pattern, so a rack can cut through a group. Each species fills its own places in order until its request is met or its places run out |
 | Weakest factor | The yearly rules use only the worst of soil, moisture and exposure. The three are never multiplied together. Starting off and later growth stay separate |
-| Unsuitable ground | "Not recommended" when any factor is very poor, and always on deep peat or stagnant bog, which may be peatland habitat. The advice says leaving it unplanted is a sound choice. Planting is still allowed, and losses then follow the site rules |
-| Weeds | Grass and bramble are tracked for each planted tree. Each has its full effect up to 0.3 m tall. Grass fades out at 1.0 m and bramble at 1.5 m. The stronger effect counts. Grass leads at first, and bramble takes over on neglected trees. Common alder on good soil can outgrow the grass within a year |
-| Cleaning | Cuts natural regrowth close to planted trees. It can also thin the remaining regrowth. Never cuts planted trees |
-| Pre-commercial thinning | Where two trees are closer than the stated spacing, one is cut. A protected tree is kept first, then the taller, then the planted one, then the lower id. Trees can also be named |
-| Reasons | Each cut tree has one reason: in a rack, near a planted tree, too close to kept regrowth, named, shorter than a kept tree, making way for a protected tree, or same height as a kept tree |
+| Unsuitable ground | "Not recommended" when any factor is very poor, and always on deep peat or stagnant bog, which may be peatland habitat. On peat or bog the advice says leaving it unplanted is a sound choice. Elsewhere it suggests another species or leaving the ground unplanted. Planting is still allowed, and losses then follow the site rules |
+| Weeds | Grass and bramble are tracked for each planted tree. Each has its full effect up to 0.3 m tall. Grass fades out at 1.0 m and bramble at 1.5 m. The stronger effect counts. Grass leads at planting. Bramble can take over later on neglected trees, except on deep peat, where it does not grow. Common alder on good soil can outgrow the grass within a year |
+| Cleaning | Cuts natural regrowth between the racks that is within the stated clearance of a living planted tree. If a second spacing is given, it also thins the remaining regrowth, keeping the taller. Never cuts planted trees. New seedlings can still arrive later the same year |
+| Pre-commercial thinning | Named trees are cut first, even if their species is protected. The spacing rule then keeps every remaining protected tree, even where two stand too close together. It cuts an unprotected tree only when it is closer than the stated spacing to a tree already kept. Between two unprotected trees it keeps the taller, then the planted one, then the lower id. So the stated spacing is not guaranteed between protected trees |
+| Reasons | Each cut tree has one reason: in a rack, near a planted tree, too close to kept regrowth, named, shorter than a kept tree, making way for a protected tree, or same height as a kept tree. For the spacing rule, the reason compares it with the nearest kept tree. A tree shorter than a protected neighbour is reported as shorter |
 | Records | Dead and removed trees stay in the record with their year and cause, so a tree can end only once |
 | End | Stops after Year 14. The established-stand model would take over, but that link is not built |
 
@@ -90,14 +94,14 @@ All are labelled **Calibration** in the code unless noted. `EstablishmentRules.V
 | Height at planting | 0.4 m | My choice |
 | Grass | Starts at half the soil's full cover, closes 60% of the gap each year | My choice |
 | Bramble | Starts at 0, closes 30% of the gap each year | Rate from `Model2Trial.md`, itself a trial value |
-| Weeding | Leaves 10% of the weeds | My choice |
+| Weeding | Leaves 10% of the weeds, which start growing back the same year | My choice |
 | Weed losses | Up to 35% a year | From `Model2Trial.md`, a trial for bramble and bracken. Using it for grass is my extension |
 | Height where weeds stop mattering | Full effect to 0.3 m. None from 1.0 m for grass or 1.5 m for bramble | 0.3 m and 1.5 m are from the same trial. **1.0 m for grass is my choice (Repair 1)** |
 | Weed effect on growth | Up to 40% less | My choice. The trial affected survival only |
 | Site losses, Years 1–3 | 2% a year on good ground, up to 38% on very poor | My choice |
 | Yearly growth variation | Plus or minus 10% | My choice |
 | Crowding | 10% less growth per taller neighbour, never below 40%. A neighbour reaches half its height, from 1 m to 3 m | My choice |
-| Natural seedlings | One chance per 5 m cell a year, 0.3 m tall, 1 m clear space needed | My choice. The scenario sets the chance and the species |
+| Natural seedlings | One chance per 5 m cell a year, 0.3 m tall, 1 m clear space needed | My choice. The scenario sets the chance and the species. The chance is lower where the ground suits the species less |
 
 | By species | Sitka spruce | Sessile oak | European beech | Scots pine | Downy birch | Common alder |
 |---|---|---|---|---|---|---|
@@ -129,27 +133,27 @@ All are labelled **Calibration** in the code unless noted. `EstablishmentRules.V
 | Common alder | G G | G G | M M | L L |
 
 - The Sitka soil row is an **inference** from the site matrix in the growth composite, section 6. That matrix describes growth and stability in words. The starting-off tiers are mine.
-- The other soil rows and all exposure rows have no source in the repository.
+- The other soil rows and all exposure rows are my values. I have no source for them.
 - Moisture tiers and the four tier strengths come unchanged from `SpeciesMoistureTable`.
 
 ## What the numbers produce
 
-One trial: 1 ha of good, sheltered ground, 2 m x 2 m groups of all six species, seed 7. Of 2,500 grid places, 850 fell in racks and 1,650 were planted. These figures show how the rules behave. They are not a forecast. Neglect costs fewer trees than before Repair 1, because grass now lets go at 1.0 m.
+One trial: 1 ha of sheltered moist mineral soil, all six species in groups of 4 rows by 4 trees on a 2 m x 2 m grid, seed 7. Downy birch seeds in naturally, with a chance of 100 per thousand for each 5 m cell a year. Of 2,500 grid places, 850 fell in racks and 1,650 were planted. These figures show how the rules behave. They are not a forecast. In this trial, neglect costs fewer trees than before Repair 1, because grass now lets go at 1.0 m.
 
 | Alive at Year 5 | Sitka spruce | Sessile oak | European beech | Scots pine | Downy birch | Common alder |
 |---|---|---|---|---|---|---|
 | Never weeded | 79% | 63% | 62% | 72% | 76% | 77% |
 | Weeded in Years 1–3 | 94% | 91% | 90% | 91% | 91% | 92% |
 
-What bramble alone costs, for oak never weeded to Year 6 on the same hectare:
+What bramble alone costs in a second trial: the same hectare, seed and grid, planted only with oak, never weeded, with no natural seedlings. Only the soil class changes:
 
 | Alive at Year 6 | Freely draining | Moist mineral | Wet gley | Podzol | Peaty gley | Deep peat |
 |---|---|---|---|---|---|---|
 | With bramble | 66% | 63% | 37% | 38% | 19% | 12% |
 | Without bramble | 71% | 68% | 41% | 38% | 19% | 12% |
 
-- **Racks take more places than their area.** A 2 m grid that lines up with the edges of a rack loses three rows, not two. Setting the first row offset changes this.
-- **A 2.5 m thinning spacing on a 2 m grid cuts more than half the planted trees** (915 of 1,508 in the weeded trial), because every direct neighbour is too close. A screen should show the preview before the player confirms.
+- **Racks take more places than their area.** A 2 m grid that lines up with the edges of a rack loses three rows for each rack, not two. Setting the first row offset can change this.
+- **A 2.5 m thinning spacing on a 2 m grid can cut more than half the planted trees.** In the first trial, with no species protected, thinning in Year 9 cut 915 of 1,508 living planted trees in the weeded run and 665 of 1,180 in the unweeded run. Direct neighbours on that grid are too close. Protecting species changes the result. A screen should show the preview before the player confirms.
 
 ## Not modelled
 
@@ -172,7 +176,7 @@ What bramble alone costs, for oak never weeded to Year 6 on the same hectare:
 
 ## Checks
 
-All run on `2c0c6b22474f4ea1cb5a032a60d6742ba6d19909` with SDK 8.0.133.
+Run on `2c0c6b22474f4ea1cb5a032a60d6742ba6d19909` with SDK 8.0.133, except where the table says not run. Later commits change only documents, so the checks were not repeated.
 
 | Check | Result |
 |---|---|
@@ -183,7 +187,7 @@ All run on `2c0c6b22474f4ea1cb5a032a60d6742ba6d19909` with SDK 8.0.133.
 | `.p0ref` DLL | Unchanged, `9a99f781…1934b3` |
 | Browser checks, Unity, full 2D gate | Not run, as instructed |
 
-**No drift in existing woodlands.** The anchors are unchanged. A test also scans the Core and UI source and fails if anything outside this module uses it or its three salts.
+**No drift found in existing woodlands.** The nine anchors are unchanged. A test also searches the C# source text under `src/` and fails if any file outside this module names it or its three salts, apart from the salt list itself.
 
 **Deliberate faults.** I broke the repaired engine in 18 ways in scratch copies: the 14 from the first build, the review's two and two new ones. The tests caught all 18, and the unbroken copies passed. The branch itself was never broken.
 
