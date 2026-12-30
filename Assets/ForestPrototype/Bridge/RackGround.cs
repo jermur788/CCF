@@ -58,6 +58,7 @@ internal sealed class RackGround
         // Where the entry gate stands, in a wood that has one. The walls behind it do not open.
         Gate = gate?.Invoke(area);
         RackHedge.Enclose(area, floor.Rack, Gate);
+        if (RackSurround.SitkaLed(canopyTrees)) RackSurround.Plant(area, hills, Gate);
         Moss(area);
         ground.gameObject.AddComponent<RackDepthFirst>();
         Daylight = ground.gameObject.AddComponent<RackDaylight>();
@@ -176,6 +177,16 @@ internal sealed class RackGround
         }
     }
 
+    internal static float Pasture(Rect area, RackTerrain hills, float x, float z)
+    {
+        float beyond = Mathf.Max(Mathf.Max(area.xMin - x, x - area.xMax), Mathf.Max(area.yMin - z, z - area.yMax));
+        float swell = 1.5f * (Mathf.PerlinNoise(x * .021f + 311, z * .021f + 173) - .35f);
+        float hill = 22 * Mathf.PerlinNoise(x * .0047f + 41, z * .0047f + 67);
+        float land = hills == null ? 0 : hills.Height(x, z);
+        return land + RackHedge.PastureHeight + swell * Mathf.SmoothStep(0, 1, (beyond - 3) / 45)
+            + hill * Mathf.SmoothStep(0, 1, (beyond - 90) / 330);
+    }
+
     // A frame of rough pasture. It starts below the bank, so its inner edge is
     // never in view, and runs far behind the fog. Low hills out in the haze
     // keep the horizon from being a ruled line.
@@ -219,12 +230,7 @@ internal sealed class RackGround
         for (int col = 0; col < xs.Count; col++)
         {
             float x = xs[col], z = zs[row];
-            float beyond = Mathf.Max(Mathf.Max(area.xMin - x, x - area.xMax), Mathf.Max(area.yMin - z, z - area.yMax));
-            float swell = 1.5f * (Mathf.PerlinNoise(x * .021f + 311, z * .021f + 173) - .35f);
-            float hill = 22 * Mathf.PerlinNoise(x * .0047f + 41, z * .0047f + 67);
-            float land = hills == null ? 0 : hills.Height(x, z);
-            vertices.Add(new Vector3(x, land - .03f + swell * Mathf.SmoothStep(0, 1, (beyond - 3) / 45)
-                + hill * Mathf.SmoothStep(0, 1, (beyond - 90) / 330), z));
+            vertices.Add(new Vector3(x, Pasture(area, hills, x, z), z));
             float shade = .55f * Mathf.PerlinNoise(x * .047f + 19, z * .047f + 7);
             colours.Add(new Color(0, shade, 0, 0));
             uv.Add(new Vector2(100, 0));
