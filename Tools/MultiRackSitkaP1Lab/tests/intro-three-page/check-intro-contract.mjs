@@ -107,7 +107,7 @@ check('pages 1-3 keep the shared footer at the stage bottom (.pv .foot bottom:0,
   count(cssBare, /\.foot\b[^{]*\{[^}]*bottom:/g) === 1,
   cssRule('.pv .foot'));
 check('intro.js loads all four paintings by page number (0-3)',
-  [0, 1, 2, 3].every((n) => js.includes(`{ page: ${n}, route: 'multi/intro/art/ccf-intro-page-${n === 0 ? '0-title' : n}-2560x1440.webp${n ? '?v=20261229' : ''}' }`)) &&
+  [0, 1, 2, 3].every((n) => js.includes(`{ page: ${n}, route: 'multi/intro/art/ccf-intro-page-${n === 0 ? '0-title' : n}-2560x1440.webp${n === 2 ? '?v=20261230' : n ? '?v=20261229' : ''}' }`)) &&
   js.includes(`'[data-intro-art="' + page + '"]'`));
 check('the Starting Menu backdrop still copies page 1\'s painting', html.includes('<img class="start-menu-art" data-intro-art-copy="1"'));
 const wording = [
@@ -192,7 +192,7 @@ const assets = [
   // Original title and approved 2026-12-29 introduction paintings.
   ['art/ccf-intro-page-0-title-2560x1440.webp', 799962, 'fb6d605f2a3394b0733d525a878efce0760df082e48837d168b8c0be7a016118', 'image/webp'],
   ['art/ccf-intro-page-1-2560x1440.webp', 3922640, '4c5c8d275d0aac487fa8285021eec110d1498c261391da426b7d8f35d1e3de71', 'image/webp'],
-  ['art/ccf-intro-page-2-2560x1440.webp', 3826688, '85385acc1261b4ef58e2bf3982dadee86b49ef39bda7af74f00ed677141bf0be', 'image/webp'],
+  ['art/ccf-intro-page-2-2560x1440.webp', 3826990, '2490e82518348787b88e27814ed02bdcad8f4f2869786fb863087ddd0b3d2f08', 'image/webp'],
   ['art/ccf-intro-page-3-2560x1440.webp', 3623896, '614953d672e30f767af242ede92d2d23d966a4a9e8da5d8ee0bb08ef8f2b176f', 'image/webp'],
   ['fonts/newsreader-latin-roman.woff2', 132000, '6e4f2958c3a7c4a80acde4e5a679abe7e01bc1e30b92be3c7a8b696ef401d101', 'font/woff2'],
   ['fonts/newsreader-latin-italic.woff2', 146872, '5dfcd10d24af8c82927ba57f7983dd997f7b200594c09c35a1b1ed9fc4597506', 'font/woff2'],

@@ -100,11 +100,11 @@ async function run({ url, baseUrl }, planting) {
       return { scheme, painted, naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight,
         lines, buttons: buttons.length, clipped, csp, loadMs: Math.round(performance.now()) };
     });
-    const route = 'multi/intro/art/ccf-intro-page-' + n + '-2560x1440.webp?v=20261229';
+    const route = 'multi/intro/art/ccf-intro-page-' + n + '-2560x1440.webp?v=' + (n === 2 ? '20261230' : '20261229');
     const response = art.get(route);
     assert.ok(response);
     const served = await page.evaluate(url => paintingHashes[url], response.url());
-    const approved = n === 2 ? '85385acc1261b4ef58e2bf3982dadee86b49ef39bda7af74f00ed677141bf0be' : sha(await readFile(join(scratch, '2d-design-mockups-20261228',
+    const approved = n === 2 ? '2490e82518348787b88e27814ed02bdcad8f4f2869786fb863087ddd0b3d2f08' : sha(await readFile(join(scratch, '2d-design-mockups-20261228',
       'ccf-intro-page-' + n + '-monsted-2560x1440.webp')));
     const fetchMs = await page.evaluate(url => Math.round(performance.getEntriesByName(url)[0].duration), response.url());
     console.log({ route, status: response.status(), fetchMs, served, approved, ...result, errors });

@@ -13,7 +13,7 @@
 const ART = [
   { page: 0, route: 'multi/intro/art/ccf-intro-page-0-title-2560x1440.webp' },
   { page: 1, route: 'multi/intro/art/ccf-intro-page-1-2560x1440.webp?v=20261229' },
-  { page: 2, route: 'multi/intro/art/ccf-intro-page-2-2560x1440.webp?v=20261229' },
+  { page: 2, route: 'multi/intro/art/ccf-intro-page-2-2560x1440.webp?v=20261230' },
   { page: 3, route: 'multi/intro/art/ccf-intro-page-3-2560x1440.webp?v=20261229' },
 ];
 
