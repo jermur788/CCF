@@ -7,7 +7,8 @@ namespace SitkaP1.Core.WoodlandImport.Uploads;
 /// Required columns: <c>tree_id</c>, <c>x_m</c>, and exactly one of <c>z_m</c> or <c>y_m</c> (both mean the second
 /// horizontal axis in local metres, stored as <see cref="LocalPoint2D.YM"/>). Optional columns: <c>species</c>,
 /// <c>dbh_cm</c> or <c>dbh_mm</c>, <c>height_m</c>, <c>crown_radius_m</c>, <c>status</c>, <c>microhabitat_notes</c>,
-/// <c>provenance</c> (observed / inferred; simulated is refused at Year 0). Header names ignore case and surrounding
+/// <c>provenance</c> (observed / inferred; simulated is refused at Year 0). An absent column defaults to Observed.
+/// A blank cell marks supplied values Inferred with a note explaining their unknown provenance. Header names ignore case and surrounding
 /// spaces. Every row is kept as a tree; nothing is estimated, substituted or deleted. Other columns are kept verbatim
 /// as <c>upload:&lt;column&gt;</c> attributes.
 /// </remarks>
@@ -159,7 +160,9 @@ public sealed class GenericTreeListCsvReader : IWoodlandImportReader
         string label = treeId.Length > 0 ? treeId : $"line {lineNumber}";
 
         string? rawProvenance = UploadFieldParsing.Cell(row, map, ProvenanceColumn);
-        FieldProvenance? parsedProvenance = UploadFieldParsing.ParseProvenanceToken(rawProvenance, FieldProvenance.Observed);
+        bool blankProvenance = rawProvenance is not null && string.IsNullOrWhiteSpace(rawProvenance);
+        FieldProvenance? parsedProvenance = UploadFieldParsing.ParseProvenanceToken(
+            rawProvenance, blankProvenance ? FieldProvenance.Inferred : FieldProvenance.Observed);
         if (parsedProvenance is null)
         {
             issues.Add(new ImportValidationIssue(
@@ -232,16 +235,28 @@ public sealed class GenericTreeListCsvReader : IWoodlandImportReader
             }
         }
 
+        ImportField<T> WithRowNote<T>(ImportField<T> field)
+        {
+            if (!blankProvenance || field.IsMissing || field.Evidence is not { } evidence)
+            {
+                return field;
+            }
+
+            const string note = "Provenance is Unknown because the provenance cell was blank.";
+            string combined = evidence.Note is null ? note : evidence.Note + ". " + note;
+            return field with { Evidence = evidence with { Note = combined } };
+        }
+
         return new ImportedTreeRecord
         {
             SourceTreeId = treeId,
-            RawSpeciesName = speciesField,
+            RawSpeciesName = WithRowNote(speciesField),
             SpeciesMapping = WoodlandSpeciesMapper.Map(rawSpecies),
-            VitalStatus = status,
-            PositionLocalM = position,
-            DbhCm = dbh,
-            HeightM = height,
-            CrownRadiusM = crown,
+            VitalStatus = WithRowNote(status),
+            PositionLocalM = WithRowNote(position),
+            DbhCm = WithRowNote(dbh),
+            HeightM = WithRowNote(height),
+            CrownRadiusM = WithRowNote(crown),
             AgeYears = ImportField<int>.Missing(new FieldEvidence("age", null, "not supplied by tree-list uploads")),
             ExtraAttributes = UploadStandAssembler.Freeze(extras),
         };

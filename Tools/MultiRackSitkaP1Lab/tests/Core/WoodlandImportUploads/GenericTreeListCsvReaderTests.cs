@@ -97,6 +97,41 @@ internal static class GenericTreeListCsvReaderTests
             TestRunner.True(HasIssue(r, "MissingRequiredDbh") && HasIssue(r, "MissingRequiredHeight"), "blockers");
         });
 
+        TestRunner.Add(Suite, "empty provenance keeps all supplied values and notes without affecting explicit rows", () =>
+        {
+            WoodlandImportResult r = Read(
+                "tree_id,species,x_m,y_m,dbh_mm,height_m,crown_radius_m,status,provenance\n" +
+                "A,Beech,1,2,345,20,3,snag,\n" +
+                "B,Beech,3,4,300,18,2,alive,Observed\n" +
+                "C,Beech,5,6,290,17,2,alive,inferred\n", Square(10));
+            ImportedTreeRecord a = Tree(r, "A");
+            CheckUnknown(a.RawSpeciesName, "Beech");
+            CheckUnknown(a.PositionLocalM, new LocalPoint2D(1, 2), "y_m read as the second horizontal axis (local Z metres)");
+            CheckUnknown(a.DbhCm, 34.5, "converted from millimetres (value / 10)");
+            CheckUnknown(a.HeightM, 20.0);
+            CheckUnknown(a.CrownRadiusM, 3.0);
+            CheckUnknown(a.VitalStatus, TreeVitalStatus.Dead, "deadwood form: snag");
+            TestRunner.Eq("345", a.DbhCm.Evidence!.RawValue, "original millimetres");
+            ImportedTreeRecord b = Tree(r, "B");
+            TestRunner.Eq(FieldProvenance.Observed, b.DbhCm.Provenance, "explicit observed");
+            TestRunner.Eq("converted from millimetres (value / 10)", b.DbhCm.Evidence!.Note, "only the conversion note");
+            TestRunner.Eq(FieldProvenance.Inferred, Tree(r, "C").HeightM.Provenance, "explicit inferred");
+            TestRunner.Eq(null, Tree(r, "C").HeightM.Evidence!.Note, "no blank-cell note for explicit inferred");
+        });
+
+        TestRunner.Add(Suite, "whitespace provenance in TSV keeps readiness and leaves absent measurements missing", () =>
+        {
+            WoodlandImportResult r = Read(
+                "tree_id\tspecies\tx_m\tz_m\tdbh_cm\theight_m\tcrown_radius_m\tstatus\tprovenance\n" +
+                "A\tBeech\t1\t2\t30\t20\t\talive\t   \n", Square(10));
+            ImportedTreeRecord a = Tree(r, "A");
+            CheckUnknown(a.DbhCm, 30.0);
+            CheckUnknown(a.PositionLocalM, new LocalPoint2D(1, 2));
+            TestRunner.Eq(FieldProvenance.Missing, a.CrownRadiusM.Provenance, "blank radius");
+            TestRunner.True(!a.CrownRadiusM.HasValue, "no radius invented");
+            TestRunner.Eq(WoodlandReadiness.CandidateForSimulationIntegration, r.Readiness, "readiness");
+        });
+
         TestRunner.Add(Suite, "simulated provenance at Year 0 is refused", () =>
         {
             WoodlandImportResult r = Read("tree_id,species,x_m,z_m,dbh_cm,height_m,status,provenance\nA,Beech,1,1,30,20,alive,simulated\n", Square(10));
@@ -180,5 +215,15 @@ internal static class GenericTreeListCsvReaderTests
             TestRunner.Eq(a, b, "deterministic");
             TestRunner.Record("hash", a);
         });
+    }
+
+    private static void CheckUnknown<T>(ImportField<T> field, T value, string? priorNote = null)
+    {
+        string column = field.Evidence!.SourceColumn;
+        TestRunner.Eq(FieldProvenance.Inferred, field.Provenance, column);
+        TestRunner.True(field.HasValue, column);
+        TestRunner.Eq(value, field.Value, column);
+        const string note = "Provenance is Unknown because the provenance cell was blank.";
+        TestRunner.Eq(priorNote is null ? note : priorNote + ". " + note, field.Evidence.Note, column);
     }
 }
