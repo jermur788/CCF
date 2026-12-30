@@ -573,6 +573,8 @@ internal sealed class RackWalkHud : IRackHudView
         if (tree != null)
         {
             var profile = Box(page, "field-row", "field-spread");
+            var picture = RackNotebook.PortraitFor(tree, s.InspectedId != null && s.Lifted?.Contains(s.InspectedId) == true);
+            if (picture) Box(profile, "inspection-portrait").style.backgroundImage = picture;
             var identity = Box(profile, "inspection-identity");
             Text(identity, (tree.Species + " · " + (tree.Living ? "Living" : "Standing dead")).ToUpperInvariant(), "inspection-kicker");
             Text(identity, tree.Name, "inspection-name");

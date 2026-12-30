@@ -276,9 +276,13 @@
 .tablet-bar .tablet-dismiss { color: #172621; background-color: #f7d983; }
 /* The guide and paint controls keep their own space. */
 .rack-hud .field-notes.inspector {
-    top: 62px; left: 16px; width: 402px; padding: 13px 15px;
+    top: 62px; left: 16px; width: 468px; padding: 13px 15px;
     border-width: 1px; border-color: #2f5750; border-radius: 15px; background-color: #12302b; color: #eef3e6;
     font-size: 17.5px; -unity-font-style: normal; -unity-font-definition: resource("TabletFonts/Figtree-Medium");
+}
+.inspection-portrait {
+    width: 80px; height: 100px; flex-shrink: 0; margin-right: 12px; background-size: contain;
+    background-color: #18372e; border-width: 1px; border-color: #587261; border-radius: 9px;
 }
 .inspection-identity { flex-grow: 1; flex-shrink: 1; }
 .inspection-kicker { font-size: 14px; letter-spacing: 0.4px; color: #c9d6c9; -unity-font-definition: resource("TabletFonts/Figtree-Bold"); }

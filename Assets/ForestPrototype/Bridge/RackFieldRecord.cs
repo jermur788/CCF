@@ -20,6 +20,15 @@ internal sealed partial class RackNotebook
         };
     }
 
+    internal static Texture2D PortraitFor(RackInspection facts, bool pruned)
+    {
+        if (!facts.Living || facts.Mark is "Felled" or "Removed" or "Retired" || !RackMapInk.HasPortrait(facts.SpeciesId))
+            return null;
+        var stem = RackMapInk.StemOf(facts.Quality, facts.Defect);
+        var variant = Portrait(facts.Mark == "HabitatTree", facts.Mark == "CropTree", stem, pruned);
+        return Resources.Load<Texture2D>($"TreePortraits/{facts.SpeciesId}-{variant}");
+    }
+
     internal void TreeInfo(string id, IReadOnlyList<RackMapSummary> maps,
         IReadOnlyDictionary<string, IReadOnlyList<RackRank>> ranks, RackInspection inspection = null,
         Func<int, RackCandidates> candidatesFor = null, bool pruned = false)
@@ -122,11 +131,8 @@ internal sealed partial class RackNotebook
     {
         var head = Box(record, "book-line", "record-head");
         bool crop = facts.Mark == "CropTree", habitat = facts.Mark == "HabitatTree";
-        if (RackMapInk.HasPortrait(facts.SpeciesId))
-        {
-            var picture = Resources.Load<Texture2D>($"TreePortraits/{facts.SpeciesId}-{Portrait(habitat, crop, stem, pruned)}");
-            if (picture) Box(head, "tree-portrait").style.backgroundImage = picture;
-        }
+        var picture = PortraitFor(facts, pruned);
+        if (picture) Box(head, "tree-portrait").style.backgroundImage = picture;
         var name = Box(head, "book-grow");
         Text(name, facts.Name.ToUpperInvariant(), "book-kicker");
         var species = Text(name, facts.Species, "book-title");

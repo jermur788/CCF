@@ -712,6 +712,8 @@ public sealed class RackFirstWalkTests
         Assert.That(Drawn(null, RackPage.Hidden, null), Does.Contain("FIRST THINNING"));
         Drawn(RackLens.Off, RackPage.Inspect, "CropTree", "Why");
         var inspector = root.Q(className: "inspector");
+        Assert.That(inspector.Q(className: "inspection-portrait").style.backgroundImage.value.texture,
+            Is.SameAs(Resources.Load<Texture2D>("TreePortraits/sitka-spruce-woodland")));
         Assert.That(inspector.Q(className: "inspection-paint"), Is.Null);
         var close = root.Query<Button>(className: "inspection-close").ToList().Single();
         Assert.That(close.Q<Label>(className: "keycap").text, Is.EqualTo("E"));
