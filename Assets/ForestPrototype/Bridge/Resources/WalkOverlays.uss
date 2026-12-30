@@ -411,5 +411,5 @@
     white-space: normal; max-width: 100%; color: #ffe4a3; padding: 3px 0;
 }
 .objective-key { color: #ffda80; font-size: 14px; }
-.compact .objective-key { font-size: 18px; }
+.compact .objective-key { font-size: 16px; }
 .tablet-full > Label.tablet-hint { max-width: 750px; white-space: normal; color: #f7d983; font-size: 18px; }
