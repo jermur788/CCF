@@ -18,7 +18,7 @@ export async function quotes(page, root, shot) {
       // The bank has only one entry today. Also exercise a short line without adding any product copy.
       for (const sample of new Set([original, longest.text, longest.text.slice(0, 62)])) {
         const problems = await block.evaluate((q, { option, top, sample }) => {
-          q.style.top = option ? top + 'cqw' : '';
+          q.style.top = option === 2 ? '' : top + 'cqw';
           q.querySelector('blockquote').textContent = sample;
           const style = getComputedStyle(q);
           const box = q.getBoundingClientRect();

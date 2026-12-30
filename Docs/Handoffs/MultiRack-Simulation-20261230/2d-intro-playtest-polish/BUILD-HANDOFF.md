@@ -1,19 +1,12 @@
 # Stand Map and opening screen polish
 
-Implemented locally on `feat/multi-2d-intro-and-playtest-polish-20261230`. Base `3b33fa252f135c2c485c5dc3d182d0365821b9de`, context `3049c4cbc3661005c29057d7b54c136ed4a8d854`, tested product and tests `24a2dbaff37565c71de76e0753bf06cff44ba171`. Review the ten PNGs in [screenshots](screenshots/) in pairs. Each panel uses a real 1920 × 1080 or 1280 × 720 capture.
+Implemented locally on `feat/multi-2d-intro-and-playtest-polish-20261230`. Base `3b33fa252f135c2c485c5dc3d182d0365821b9de`, context `3049c4cbc3661005c29057d7b54c136ed4a8d854`, original polish checks at `24a2dbaff37565c71de76e0753bf06cff44ba171`. Review the twelve PNGs in [screenshots](screenshots/) in pairs. Each panel uses a real 1920 × 1080 or 1280 × 720 capture.
 
 ## Changes and review points
 
-1. **Quote.** Removed the figure’s background pseudo-element on page 0 and the loading screen. Option 1 stays at `top:3.4cqw`. The existing letter shadows remain. The first few words can cross light sky. The bank contains one quote, so it is also the longest. Checked the full text and a shorter 62-character layout sample, including the loading bar and walk dialog. No clipping, overlap or replacement backdrop. To switch, change only `top` in the existing rule in `src/Ui/multi/intro/intro.css`, or append one of these overrides.
+1. **Quote.** The owner chose Option 3. It is now live on page 0 and the loading screen at `top:35cqw`, with the existing letter shadows and no backdrop. See the [1080p](screenshots/06-quote-option-3-live-1080p.png) and [720p](screenshots/06-quote-option-3-live-720p.png) captures. To restore Option 1, set `top` to `3.4cqw` in the existing `.pv .forestry-quote` rule in `src/Ui/multi/intro/intro.css`. The placement test overrides Option 1 at `3.4cqw` and Option 2 at `23cqw`, then checks Option 3 directly from the stylesheet.
 
-```css
-/* Option 2 */
-.pv .forestry-quote { top: 23cqw; }
-```
-```css
-/* Option 3 */
-.pv .forestry-quote { top: 35cqw; }
-```
+   **720p walk overlap.** The intro driver opens the walk dialog with an empty status. Starting Scenario 1 with a simulated desktop host populates it with the Rack 1 objectives. The dialog overlaps the bottom of the quote by 11 px at 720p and clears it by 63 px at 1080p. The title, loading bar and Continue stay clear at both sizes.
 
 2. **Felling marks.** Step 3 now reads “Competitor” and has no mark above it. The live base and original WebP showed the same four protruding rectangles, three above step 2 and one above step 5. The coordinator requested all four for consistency. I restarted from the base painting and blended AI-painted spray bands with the surrounding bark and background. The version query for page 2 is now `?v=20261230`. Both comparisons show the full base on the left and the candidate on the right, with 10× crops of all four marks below. I checked both at normal size and zoomed. Lossless WebP, 2560 × 1440, 3,849,462 → 3,826,990 bytes. Exactly 3,606 decoded pixels changed. The water reflections and all pixels outside these four bounds are unchanged.
 
