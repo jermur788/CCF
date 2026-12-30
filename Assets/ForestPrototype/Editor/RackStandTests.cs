@@ -251,6 +251,19 @@ public sealed class RackStandTests
     }
 
     [Test]
+    public void OnlyALivingSitkaMajorityGetsTheSurround()
+    {
+        var trees = new List<RackUndergrowthSites.Trunk> {
+            new(Vector3.zero, 20, 2, true, true),
+            new(Vector3.right, 20, 2, true, false),
+            new(Vector3.forward, 20, 2, false, true)
+        };
+        Assert.That(RackSurround.SitkaLed(trees), Is.False);
+        trees.Add(new RackUndergrowthSites.Trunk(Vector3.left, 20, 2, true, true));
+        Assert.That(RackSurround.SitkaLed(trees), Is.True);
+    }
+
+    [Test]
     public void SurroundStaysBeyondTheBankAndOutOfTheStand() => Run(Woodland(), walk =>
     {
         var surround = GameObject.Find("Sitka surround");

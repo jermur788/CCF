@@ -58,7 +58,10 @@ public sealed class RackDeadBranchesTests
         Assert.That(others.Select(t => t.localRotation).Distinct().Count(), Is.GreaterThan(25));
         var material = one.GetComponent<Renderer>().sharedMaterial;
         Assert.That(others.All(t => t.GetComponent<Renderer>().sharedMaterial == material));
-        Assert.That(material.name, Is.EqualTo("SitkaB11Deadwood"));
+        Assert.That(material.shader, Is.SameAs(Resources.Load<Shader>("RackDeadwood")));
+        Assert.That(ShaderUtil.ShaderHasError(material.shader), Is.False);
+        Assert.That(material.renderQueue, Is.GreaterThan(2500));
+        Assert.That(MeshOf(one).uv3, Has.Length.EqualTo(MeshOf(one).vertexCount));
         Assert.That(material.enableInstancing);
         Assert.That(material.GetFloat("_Smoothness"), Is.InRange(.04f, .15f));
         Assert.That(!material.HasProperty("_Metallic") || material.GetFloat("_Metallic") == 0);
@@ -106,6 +109,7 @@ public sealed class RackDeadBranchesTests
         Assert.That(bounds.max.y, Is.LessThan(crown));
         Assert.That(bounds.min.y, Is.GreaterThan(crown - 1.3f));
         Assert.That(MeshOf(wood).vertexCount, Is.LessThan(80));
+        Assert.That(wood.GetComponent<Renderer>().sharedMaterial.name, Is.EqualTo("SitkaB11Deadwood"));
     }
 
     [TestCase("YoungTrees/SitkaPole", "YoungSitkaPole", 9)]

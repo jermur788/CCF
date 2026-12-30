@@ -8,6 +8,7 @@ internal sealed class RackBranchMesh
     readonly List<Vector3> points = new();
     readonly List<Vector3> normals = new();
     readonly List<Vector2> uv = new();
+    readonly List<Vector4> tubes = new();
     readonly List<Vector2> collars = new();
     readonly List<Color32> colours = new();
     readonly List<int> triangles = new();
@@ -28,6 +29,7 @@ internal sealed class RackBranchMesh
         mesh.SetNormals(wood.normals);
         mesh.SetColors(wood.colours);
         mesh.SetUVs(0, wood.uv);
+        if (whorls > 0) mesh.SetUVs(2, wood.tubes);
         mesh.SetUVs(3, wood.collars);
         mesh.SetTriangles(wood.triangles, 0);
         mesh.RecalculateTangents();
@@ -170,6 +172,7 @@ internal sealed class RackBranchMesh
             Vector3 forward = path[Mathf.Min(ring + 1, rings - 1)] - path[Mathf.Max(ring - 1, 0)];
             Vector3 up = Vector3.Cross(forward, across).normalized;
             across = Vector3.Cross(up, forward).normalized;
+            forward.Normalize();
             float t = (float)ring / (rings - 1);
             float r = radius * Mathf.Lerp(1, taper, t);
             float light = tone * Mathf.Lerp(.54f, 1, Mathf.Sqrt(t));
@@ -177,6 +180,7 @@ internal sealed class RackBranchMesh
             {
                 float a = i * (2 * Mathf.PI / sides);
                 Vector3 n = across * Mathf.Cos(a) + up * Mathf.Sin(a);
+                tubes.Add(new Vector4(forward.x, forward.y, forward.z, r));
                 Add(centre + n * r, n, new Vector2(.16f * i / sides, offset + (centre - start).magnitude),
                     new Color(light, light * .93f, light * .84f));
                 if (ring == 0 || i == 0) continue;
@@ -187,6 +191,7 @@ internal sealed class RackBranchMesh
         }
         // Blunt, lighter exposed wood on the snapped end, even on a fine twig.
         int last = points.Count - 1;
+        tubes.Add(new Vector4(axis.x, axis.y, axis.z, radius * taper));
         Add(end, axis, new Vector2(.08f, offset), new Color(1, .9f, .71f));
         for (int i = 0; i < sides; i++) Face(last + 1, last - i - 1, last - i);
     }

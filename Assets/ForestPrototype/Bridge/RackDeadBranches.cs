@@ -12,7 +12,7 @@ internal static class RackDeadBranches
     const int Variants = 8;
     static readonly Dictionary<(int whorls, int variant, int steps), Mesh> shapes = new();
     static readonly int PruneCut = Shader.PropertyToID("_PruneCut");
-    static Material deadwood;
+    static Material deadwood, filtered;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ClearCache()
@@ -20,7 +20,8 @@ internal static class RackDeadBranches
         foreach (var mesh in shapes.Values)
             if (mesh) Object.Destroy(mesh);
         shapes.Clear();
-        deadwood = null;
+        if (filtered) Object.Destroy(filtered);
+        filtered = deadwood = null;
     }
 
     // The last Crown submesh on these conifers is the green foliage. Its
@@ -153,7 +154,16 @@ internal static class RackDeadBranches
         }
         holder.AddComponent<MeshFilter>().sharedMesh = mesh;
         var wood = holder.AddComponent<MeshRenderer>();
-        wood.sharedMaterial = deadwood;
+        // Guard the tiny projected silhouettes here, leaving the walk
+        // camera, opaque pine pegs, scene materials and overlays alone.
+        if (!pine && !filtered)
+            filtered = new Material(deadwood)
+            {
+                shader = Resources.Load<Shader>("RackDeadwood"),
+                name = "Filtered Sitka deadwood",
+                renderQueue = 2950
+            };
+        wood.sharedMaterial = pine ? deadwood : filtered;
         WoodlandSpruce.StyleExisting(wood, id);
         if (prunedHeightM > 0)
             Prune(wood, prunedHeightM, (prunedHeightM - origin.y * scale.y) / vertical);
