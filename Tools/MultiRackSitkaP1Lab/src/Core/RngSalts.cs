@@ -57,6 +57,13 @@ internal static class RngSalts
     // registered here unchanged. No draw is made when the woodland was started without standing deadwood and decay (Disabled).
     internal const string SnagFall = NaturalProcesses.Deadwood.SnagFallStreams.StandingPrefix;
 
+    // Scenario 3 bare-ground establishment (src/Core/Establishment): yearly survival of a planted stem, yearly growth variation of a
+    // young stem, and natural woody regrowth arriving in a cell. Drawn only by EstablishmentYear.Advance, which no existing
+    // woodland calls. The regrowth family also makes no draw when the scenario states no natural seed arrival.
+    internal const string EstablishmentSurvival = "ESTAB-SURVIVAL-";
+    internal const string EstablishmentGrowth = "ESTAB-GROWTH-";
+    internal const string EstablishmentRegrowth = "ESTAB-REGROWTH-";
+
     internal const string StormOccurs = NaturalProcesses.NaturalProcessStreams.StormOccurs;
     internal const string StormSeverity = NaturalProcesses.NaturalProcessStreams.StormSeverity;
     internal const string StormDirection = NaturalProcesses.NaturalProcessStreams.StormDirection;
@@ -86,6 +93,9 @@ internal static class RngSalts
         BirchAlderEstablishment,
         SenescenceOldAge,
         SnagFall,
+        EstablishmentSurvival,
+        EstablishmentGrowth,
+        EstablishmentRegrowth,
         StormOccurs,
         StormSeverity,
         StormDirection,
