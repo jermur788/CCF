@@ -37,7 +37,7 @@ public sealed partial class StandaloneSessionMenu
         Application.wantsToQuit += RequestReturn;
         _ = bridge.Walk(snapshot =>
         {
-            rackStand = new RackStand(bridge, deferredStand.GetComponent<ForestTreeSpawner>(), preload);
+            rackStand = new RackStand(bridge, deferredStand.GetComponent<ForestTreeSpawner>(), preload) { Overhead = new RackOverhead() };
             return rackStand.PlantRack(player, snapshot);
         }, Progress);
     }

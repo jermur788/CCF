@@ -82,8 +82,8 @@ internal sealed class RackStand
     float middle;
     RackFieldVisit field;
     bool opening;
-    // The picture both maps share. The HUD takes it over when the walk starts.
-    internal readonly RackOverhead Overhead = new();
+    // The picture both maps share, prepared while the walk loads. The menu that gives it also owns it.
+    internal RackOverhead Overhead;
     internal void DismissIntroduction() => opening = false;
     RackHalfReport half;
     (object Rivals, object Candidates, int Marks, int Intent)? halfFor;
@@ -133,7 +133,7 @@ internal sealed class RackStand
             Notify(text, () => marks == markChanges && sending == session.Sending);
         };
         // Prepare the maps' trees in the waits below, before the walk is on screen.
-        var overhead = Overhead.Load(maps.Summaries);
+        var overhead = Overhead?.Load(maps.Summaries);
         var bounds = snapshot["stand"]["bounds"];
         var rack = snapshot["rack"]["bounds"];
         var centre = Centre(rack);
@@ -145,7 +145,7 @@ internal sealed class RackStand
         if (width <= 0 || depth <= 0 || !(snapshot["trees"] is JArray trees)) throw new FormatException();
         while (!pruning.IsCompleted || Array.Exists(preload, request => !request.isDone))
         {
-            overhead.MoveNext();
+            overhead?.MoveNext();
             yield return 0f;
         }
         var prunedHeights = pruning.Result;
@@ -159,7 +159,7 @@ internal sealed class RackStand
             byId.Add(stem.id, stem);
             if (stem.buffer) buffer++;
             if (ids.Count % 32 != 0) continue;
-            overhead.MoveNext();
+            overhead?.MoveNext();
             yield return .9f * ids.Count / trees.Count;
         }
         yield return .9f;
@@ -204,10 +204,10 @@ internal sealed class RackStand
         // and individual natural plants. Only the ground grid stops at the rack.
         while (!neighbours.IsCompleted)
         {
-            overhead.MoveNext();
+            overhead?.MoveNext();
             yield return .9f;
         }
-        while (overhead.MoveNext()) yield return .9f;
+        while (overhead?.MoveNext() == true) yield return .9f;
         maps.CompleteWalk(trees, neighbours.Result, prunedHeights);
         foreach (var other in neighbours.Result)
         {
@@ -238,8 +238,8 @@ internal sealed class RackStand
         yield return .95f;
         ground.Show();
         // Neighbouring racks can add a species. This also draws the first picture.
-        overhead = Overhead.Prepare(maps.Summaries, currentRack, maps.Count == maps.RackCount);
-        while (overhead.MoveNext()) yield return .95f;
+        overhead = Overhead?.Prepare(maps.Summaries, currentRack, maps.Count == maps.RackCount);
+        while (overhead?.MoveNext() == true) yield return .95f;
         yield return 1f;
         Physics.SyncTransforms();
         // Stumps and fallen logs are scenery without walk colliders.
