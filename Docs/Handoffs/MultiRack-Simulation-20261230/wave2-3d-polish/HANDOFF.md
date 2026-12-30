@@ -80,7 +80,7 @@ Old and new players ran in turn on the same stand, five times each. The middle v
 An ordinary frame in these runs takes 60–80 ms, because the test display draws slowly and is not the owner's screen. So what is left on the first oak/beech open is about 0.1–0.2 s. **Scenario 1 is about the same as before.** Its first open still has one longer frame of roughly a quarter of a second, once per walk.
 
 - **The work moved into loading, not into the walk.** From the opening picture to the first walk frame, the quietest runs took 2.5 s against 2.3 s in Scenario 1 and 4.7 s against 4.0–4.9 s in the oak/beech stand. Over the five pairs, the whole start (including starting the program) took a middle value of 6.5 s against 8.3 s in Scenario 1 and 10.2 s against 9.0 s in the oak/beech stand. Start times vary by several seconds on this computer, so only the first pair of figures says much: up to about 0.2 s longer in Scenario 1, and up to about a second longer with oak and beech.
-- **Memory is not higher.** Peak main memory fell from 646–672 to 553–594 MB in the oak/beech stand and from 444–457 to 436–439 MB in Scenario 1, both measured after a map had been opened. A player who never opens a map now holds that memory too. Graphics memory is the same (about 2,060 and 1,800 MB).
+- **Memory is not higher.** Peak main memory fell from 646–672 to 553–594 MB in the oak/beech stand and from 444–459 to 431–444 MB in Scenario 1, both measured after a map had been opened. A player who never opens a map now holds that memory too. Graphics memory is the same (about 2,060 and 1,800 MB).
 - Another agent used this computer during many runs, so single timings vary.
 
 **Floor colour.** The tablet drew needle litter in every rack. The Stand Map does that only where at least three quarters of a rack's trees are Sitka. Other racks have its moss, leaf and needle floor on an 8 m tile, and a plainer, greyer rack strip. The tablet now follows the same rule with the same texture (`MixedFloor.bytes`, 0.4 MB, copied unchanged from the 2D pack). The strip's colour is matched to a capture.
@@ -103,7 +103,7 @@ On the held tablet every colour, in every stand, shows about 12 levels lighter t
 2. In the browser press Overhead (O) on the same stand. Compare the floor and the rack with the tablet.
 3. In a Scenario 1 Replica, keep R1-71, 99 and 108 as Crop Trees and 122 as Habitat, fell 83, 88, 91, 93, 96, 101 and 104, approve and execute. Walk to (9.8, 22.6). North is bright, south is dark. On the Stand Map choose Regeneration, Overlays, Light Guide and compare.
 4. `CCF_LOG_WALK_FRAMES=1` makes the player log every frame time as `CCF_WALK_FRAME`.
-5. Edit tests `^Rack.*Tests\.`, play tests `^RackWalkPlayTests\.`. Five edit tests are new, all in `RackTabletLookTests`, so the expected count is 1,029.
+5. Edit tests `^Rack.*Tests\.`, play tests `^RackWalkPlayTests\.`. Five edit tests are new, all in `RackTabletLookTests`, so the expected count is 1,029. The edit run makes Unity rewrite one line of `Art/Stumps/Materials/OakBarkMossy.mat`, as it already did in Pass C. Restore that file before the play run or a build.
 
 ## Limits
 
