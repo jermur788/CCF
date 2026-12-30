@@ -273,8 +273,23 @@ public sealed class RackStandTests
         Assert.That(Object.FindObjectsByType<Transform>().Count(t => t.name == "Rack stem"), Is.EqualTo(18));
         var parts = surround.GetComponentsInChildren<MeshRenderer>();
         Assert.That(parts, Is.Not.Empty);
+        var shader = Resources.Load<Shader>("RackSurround");
+        Assert.That(shader, Is.Not.Null);
+        Assert.That(UnityEditor.ShaderUtil.ShaderHasError(shader), Is.False);
+        var materials = parts.SelectMany(part => part.sharedMaterials).Distinct().ToArray();
+        Assert.That(materials, Has.Length.EqualTo(2), "shared bark and foliage");
+        Assert.That(materials.Count(m => m.GetFloat("_Cutoff") > 0), Is.EqualTo(1));
+        foreach (var material in materials)
+        {
+            Assert.That(material.shader, Is.SameAs(shader));
+            Assert.That(material.GetTexture("_BaseMap"), Is.Not.Null);
+            Assert.That(material.enableInstancing, Is.True);
+            Assert.That(material.renderQueue, Is.EqualTo(2501), "after opaque depth and before the walk overlays");
+            Assert.That(material.passCount, Is.EqualTo(1));
+        }
         foreach (var part in parts)
         {
+            Assert.That(part.receiveShadows, Is.False);
             var b = part.bounds;
             Assert.That(b.max.x < 0 || b.min.x > 40 || b.max.z < 0 || b.min.z > 40, Is.True, b.ToString());
             Assert.That(part.shadowCastingMode, Is.EqualTo(UnityEngine.Rendering.ShadowCastingMode.Off));
