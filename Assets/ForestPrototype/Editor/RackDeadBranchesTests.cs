@@ -335,11 +335,23 @@ public sealed class RackDeadBranchesTests
             if (lowest < 2.39f || lowest > 2.6f) misses.Add($"{id} {form} {lowest:F4}");
         }
 
-        foreach (string form in new[] { "GentleSweep", "HeavySide", "HighFork", "CropInterior", "CropInteriorB",
+        foreach (string form in new[] { "CropInterior", "CropInteriorB",
             "CropReleased", "Forked", "ForkedB", "Wolf", "CoarseWolf", "BrokenTop", "Habitat" })
         {
             Check("MA-A-0177", form, 17, 24, 2);
             Check("MA-A-0032", form, 23, 37, 3.8f);
+        }
+        // Repeat both sizes on IDs previously sent to the three unused models.
+        foreach (var (id, unused, supplied, quality, expected) in new[] {
+            ("MA-A-0074", "GentleSweep", "CropInteriorB", "ClassB", "CropInteriorB"),
+            ("MA-A-0112", "HeavySide", "CropInteriorB", "ClassA", "CropInterior"),
+            ("MA-A-0104", "HighFork", "CropInterior", "ClassA", "CropInterior") })
+        {
+            Assert.Throws<System.FormatException>(() => RackSitkaForms.Pick(id, false, false, unused));
+            RackSitkaForms.Create(id, root.transform, false, false, supplied, out var form, quality);
+            Assert.That(form, Is.EqualTo(expected));
+            Check(id, form, 17, 24, 2);
+            Check(id, form, 23, 37, 3.8f);
         }
         // Optional full survey from the private server. Use the same quality
         // and age selection as the walk, independent of any Stand Map variation.
@@ -348,6 +360,7 @@ public sealed class RackDeadBranchesTests
         {
             var snapshot = JArray.Parse(System.IO.File.ReadAllText(path));
             Assert.That(snapshot.Count, Is.EqualTo(246));
+            int startLimbs = limbs;
             foreach (var t in snapshot)
             {
                 string id = (string)t["treeId"], supplied = (string)t["sitkaVisualForm"];
@@ -361,6 +374,7 @@ public sealed class RackDeadBranchesTests
                     "Forked", "ForkedB", "BrokenTop", "Habitat", "YoungSitkaPole" }, Does.Contain(form), id);
                 Check(id, form, height, (float)t["dbhCm"], (float)t["crownRadiusM"]);
             }
+            TestContext.WriteLine($"Walk survey {snapshot.Count} Sitkas, {limbs - startLimbs} limbs");
         }
         TestContext.WriteLine($"Fitted {trees} Sitkas, {limbs} limbs, collar diameter {min:F3} to {max:F3} mm, bark {minBark:F3} to {maxBark:F3} mm");
         Assert.That(misses, Is.Empty, string.Join(", ", misses.Take(12)));
