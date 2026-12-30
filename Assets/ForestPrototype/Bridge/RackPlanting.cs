@@ -52,7 +52,7 @@ internal sealed class RackPlanting : IDisposable
     {
         string word = LightWord(grid?.At(point.x, point.z)?.Light);
         if (word == "Light not known") return word;
-        return word == "Very shaded" ? "Very shaded · Little light in this square." : word + " light in this square";
+        return word == "Very shaded" ? "Very shaded here." : word + " light in this square";
     }
 
     public void Stow()
@@ -145,7 +145,7 @@ internal sealed class RackPlanting : IDisposable
     internal static Material GhostMaterial()
     {
         var ink = new Material(Resources.Load<Material>("HeroTools/SprayMist"));
-        ink.SetColor("_BaseColor", new Color(.65f, .9f, 1, .48f));
+        ink.SetColor("_BaseColor", new Color(1.1f, 1.95f, 3.8f, .22f));
         return ink;
     }
 
@@ -219,7 +219,8 @@ internal sealed class RackPlanting : IDisposable
             Show(result);
             placed = spot;
             Hide();
-            notices.Post("Planting added to the Work Plan.");
+            string order = (string)result["orderId"];
+            notices.Post("Planned planting added to the Work Plan.", applies: () => planned.ContainsKey(order));
         }
     }
 

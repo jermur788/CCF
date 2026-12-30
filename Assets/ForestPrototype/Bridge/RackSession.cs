@@ -485,7 +485,7 @@ internal sealed class RackSession : IDisposable
     internal static string Refusal(string code) => code switch {
         "RequestIdReused" or "PlayerSourceStale" => "Check the Work Plan and reopen this rack.",
         "OutsideWalkRack" => "Choose ground in the rack where you started.",
-        "PlantTooCloseToAdult" => "Too close to a tree.",
+        "PlantTooCloseToAdult" => "Too close to a living tree.",
         "PlantSpacingTooClose" => "Too close to another sapling.",
         "Phase2SpeciesUnknown" => "You can’t plant this species here.",
         "Phase2PointOutsideArea" or "Phase2PointWithoutGroundCell" or "Phase2CoordinatesInvalid" =>
@@ -923,10 +923,17 @@ internal sealed class RackSession : IDisposable
         return true;
     }
 
+    readonly System.Diagnostics.Stopwatch sincePlanting = new();
+    float lastPlantX, lastPlantZ;
+
     public bool Plant(string species, float x, float z)
     {
         if (!CanPlant || Sending || species is not ("sessile-oak" or "beech") ||
             !float.IsFinite(x) || !float.IsFinite(z)) return false;
+        // A fast reply can arrive between clicks. Allow a little hand movement
+        // without blocking an immediate click on a different spot.
+        if (sincePlanting.IsRunning && sincePlanting.ElapsedMilliseconds < 550 &&
+            Math.Abs(x - lastPlantX) < .05f && Math.Abs(z - lastPlantZ) < .05f) return false;
         delivery = Deliver(new JObject { ["kind"] = "Plant", ["areaId"] = areaId,
             ["speciesId"] = species, ["xM"] = x, ["zM"] = z });
         return true;
@@ -1020,6 +1027,7 @@ internal sealed class RackSession : IDisposable
             if (remove)
             {
                 Check(order == (string)item["orderId"]);
+                sincePlanting.Reset();
                 history.Pop();
             }
             else
@@ -1027,6 +1035,9 @@ internal sealed class RackSession : IDisposable
                 Check((string)result["speciesId"] == (string)item["speciesId"] &&
                     RackStand.Number(result, "xM") == (float)item["xM"] &&
                     RackStand.Number(result, "zM") == (float)item["zM"]);
+                lastPlantX = (float)item["xM"];
+                lastPlantZ = (float)item["zM"];
+                sincePlanting.Restart();
                 history.Push((order, null, areaId));
             }
             PlantingConfirmed?.Invoke(result);

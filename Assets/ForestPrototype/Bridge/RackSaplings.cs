@@ -120,7 +120,12 @@ internal static class RackSaplings
         foreach (var part in plant.GetComponentsInChildren<Renderer>(true))
         {
             part.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            if (ghost) part.sharedMaterial = ghost;
+            if (!ghost) continue;
+            // Each nursery model packs its bark and leaf silhouettes into one atlas.
+            // Keep the leaf alpha when tinting the preview, including on species changes.
+            if (part.sharedMaterial.GetFloat("_AlphaClip") > 0)
+                ghost.SetTexture("_BaseMap", part.sharedMaterial.GetTexture("_BaseMap"));
+            part.sharedMaterial = ghost;
         }
         return root;
     }
