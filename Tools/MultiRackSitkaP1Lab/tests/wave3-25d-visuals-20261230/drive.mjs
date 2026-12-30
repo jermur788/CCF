@@ -71,11 +71,12 @@ const unityRunning = (editorToo) => {
   try { return execFileSync('pgrep', ['-f', editorToo ? 'CCF[.]x86_64|Editor/Unity ' : 'CCF[.]x86_64'], { encoding: 'utf8' }).trim() !== ''; } catch { return false; }
 };
 async function waitForQuiet(editorToo) {
-  for (let i = 0; i < 180 && unityRunning(editorToo); i++) {
+  for (let i = 0; i < 180; i++) {
+    if (!unityRunning(editorToo)) return;
     if (i === 0) console.log('waiting: a Unity player is using the graphics card');
     await sleep(10000);
   }
-  assert.ok(!unityRunning(editorToo), 'a Unity player was still running after 30 minutes');
+  assert.fail('a Unity player was still running after 30 minutes');
 }
 let checks = 0;
 const check = (ok, what) => { assert.ok(ok, what); checks++; console.log('ok', what); };
