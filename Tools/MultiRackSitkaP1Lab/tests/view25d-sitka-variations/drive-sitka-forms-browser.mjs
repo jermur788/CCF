@@ -121,6 +121,36 @@ const command = (page, name, ...args) => page.evaluate(async ([n, a]) => {
   await C[n](...a);
 }, [name, args]);
 
+// Measure the composited Stand Map, including shading, cut-outs and texture filtering.
+// In the fixed year-zero overview each row locates two visible crown interiors at the
+// same screen height (coarse x, neighbouring ordinary x, y), in 1280x720 pixels.
+async function crownBrightness(page, png) {
+  return page.evaluate(async data => {
+    const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const scale = image.width / 1280;
+    const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(image, 0, 0);
+    image.close();
+    const pairs = [[481, 449, 224], [535, 567, 232], [557, 525, 312], [713, 681, 209],
+      [921, 953, 336], [744, 712, 462], [793, 825, 439]];
+    function meanLuma(column) {
+      let sum = 0, count = 0;
+      for (const pair of pairs) {
+        const { data } = ctx.getImageData(Math.round((pair[column] - 8) * scale),
+          Math.round((pair[2] - 18) * scale), 16 * scale, 36 * scale);
+        for (let i = 0; i < data.length; i += 4) {
+          sum += .2126 * data[i] + .7152 * data[i+1] + .0722 * data[i+2];
+          count++;
+        }
+      }
+      return sum / count;
+    }
+    const coarse = meanLuma(0), ordinary = meanLuma(1);
+    return { coarse, ordinary, ratio: coarse / ordinary };
+  }, png.toString('base64'));
+}
+
 async function runViewport(width, height) {
   const result = { viewport: `${width}x${height}`, label };
   await withFreshServer(async ({ baseUrl, url }) => {
@@ -164,11 +194,11 @@ async function runViewport(width, height) {
       console.log('OPEN', result.gpu, s0);
       check(!/swiftshader|llvmpipe/i.test(result.gpu) && s0.sitkaDraws === 'sitka-forms', 'hardware Sitka draw');
       const photo = async (name, x, y, z, zoom, polarDeg, azimuthDeg) => {
-        if (!shotDir) return;
+        if (!shotDir && name !== 'overview') return;
         await page.evaluate(a => window.__sf.api.getDiagnostics().frameWorldPoint(...a),
           [x, y, z, { zoom, polarDeg, azimuthDeg }]);
         await settle(page);
-        await page.screenshot({ path: join(shotDir, name + '-' + height + 'p.png') });
+        return page.screenshot(shotDir ? { path: join(shotDir, name + '-' + height + 'p.png') } : {});
       };
       const initial = await page.evaluate(() => window.__sf.frame().visibleAreas.flatMap(a => a.items)
         .filter(t => t.status === 'Living' && t.speciesId === 'sitka-spruce'));
@@ -177,7 +207,11 @@ async function runViewport(width, height) {
         ({ treeId, sitkaVisualForm, heightM, dbhCm, radiusM }))));
       await page.locator('#inspector-toggle').click();
       await settle(page);
-      await photo('overview', 18, 8, 26, 1.65, 50, 25);
+      const overview = await photo('overview', 18, 8, 26, 1.65, 50, 25);
+      result.brightness = await crownBrightness(page, overview);
+      const { ratio } = result.brightness;
+      // Workshop stand render 03 is near parity. Allow for mip levels and host variation.
+      check(ratio >= .88 && ratio <= 1.12, 'Scenario 1 coarse / ordinary crown brightness ' + ratio.toFixed(3));
       const point = await findVisibleStandTree(cdp, 'MA-A', "t.isLiving && !['MA-A-0001','MA-A-0003'].includes(t.treeId)");
       check(point, 'visible tree for interaction');
       await page.mouse.move(point.x, point.y);

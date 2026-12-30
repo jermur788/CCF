@@ -2693,8 +2693,9 @@ export function createAssetPrimitives() {
         ...(cutout ? { alphaTest: p.alphaCutoff, transparent: false, depthWrite: true, depthTest: true } : {}),
         side: p.doubleSided ? DoubleSide : FrontSide });
       m.normalScale = new Vector2(p.normalScale, p.normalScale);
+      const foliageKey = p.map === 'sitkaforms-spruce' ? 'coarseFoliage' : 'foliage';
       const balance = meta.species === SITKA_SPECIES_ID
-        ? SITKA_FORMS_DAYLIGHT_BALANCE[cutout ? 'foliage' : 'wood']
+        ? SITKA_FORMS_DAYLIGHT_BALANCE[cutout ? foliageKey : 'wood']
         : TREES_DAYLIGHT_BALANCE[p.map] || [1, 1, 1];
       m.color.setRGB(balance[0], balance[1], balance[2]);
       m.userData.baseAlphaTest = cutout ? p.alphaCutoff : 0;
@@ -4946,6 +4947,8 @@ function addSitkaFormStemFit(geometry, parts, form) {
 // Linear daylight multipliers of the form materials under the stand's sunny rig (on top of the packed glTF colour factors).
 export const SITKA_FORMS_DAYLIGHT_BALANCE = Object.freeze({
   foliage: Object.freeze([1.65, 1.82, 1.95]),
+  // The workshop lights Spruce at 1x and the ordinary needle map at 2x.
+  coarseFoliage: Object.freeze([0.825, 0.91, 0.975]),
   wood: Object.freeze([1.65, 1.65, 1.62]),
 });
 
