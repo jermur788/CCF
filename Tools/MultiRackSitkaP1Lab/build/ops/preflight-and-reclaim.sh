@@ -61,6 +61,7 @@ if wait "$auth"; then echo 'gh signed in'; else echo 'gh sign-in failed'; failed
 # Keep Git records as bytes until split on NUL. The helper also handles
 # process paths, atomic mode restoration on an open directory and timeouts.
 exec python3 -I -B - "${mode:---dry-run}" "$floor" "$failed" <<'PY'
+import fcntl
 import os
 import re
 import stat
@@ -336,6 +337,10 @@ def main():
     restricted = False
     current = path_of('--show-toplevel')
     common = path_of('--path-format=absolute', '--git-common-dir')
+    if apply:
+        # Serialize reclaimers without creating a lock file in the common store.
+        lock = os.open(common, os.O_DIRECTORY)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     entries = registry()
     valid = holders(entries)
     print(f'Valid .p0ref copies: {len(valid)}')
@@ -346,8 +351,7 @@ def main():
         if present(path):
             mount, free = disk(path)
             if mount not in disks:
-                # A retired lane cannot be used for the next measurement.
-                disks[mount] = path if path in (common, Path.home()) or os.path.ismount(path) else path.parent
+                disks[mount] = path
                 print(f'Free {mount!r}: {free / GB:.3f} GB')
     tips = origins()
     print(f'Live origin tips: {len(tips)}')
@@ -373,11 +377,16 @@ def main():
             if entries[path] != fresh.get(path):
                 raise Skip('registration changed')
             eligible(path, fresh, holders(fresh), live)
+            # Keep a way to measure this same filesystem after the lane is gone.
+            if mount not in disks:
+                raise Skip('new filesystem')
+            if disks[mount] == path:
+                if disk(path.parent)[0] != mount:
+                    raise Skip('parent on different filesystem')
+                disks[mount] = path.parent
             device, before = disk(path)
             if device != mount or before >= floor:
                 raise Skip('disk changed or floor met')
-            if disk(disks[mount])[0] != mount:
-                raise Skip('unknown filesystem representative')
             remove(path)
         except (Skip, OSError, ValueError) as error:
             print(f'SKIP {str(path)!r}: {error}')
