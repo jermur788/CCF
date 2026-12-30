@@ -181,6 +181,7 @@ internal sealed class RackSession : IDisposable
     public int IntentVersion { get; private set; }
     public bool Sending => currentId != null || SendingPlanting;
     public bool SendingPlanting { get; private set; }
+    public string RemovingOrder { get; private set; }
     readonly Dictionary<string, string> queue = new();
     readonly Dictionary<string, string> confirmed = new();
     readonly System.Threading.CancellationTokenSource edits = new();
@@ -948,6 +949,7 @@ internal sealed class RackSession : IDisposable
             if (planting != null)
             {
                 SendingPlanting = true;
+                RemovingOrder = (string)planting["orderId"];
                 await SendPlanting(planting);
             }
             while (queue.Count > 0 && !ObserveOnly && !invalidLease && Problem == null)
@@ -970,7 +972,12 @@ internal sealed class RackSession : IDisposable
             Problem ??= "A change could not be confirmed. Check the draft on the Stand Map.";
             BeginClose();
         }
-        finally { currentId = null; SendingPlanting = false; }
+        finally
+        {
+            currentId = null;
+            SendingPlanting = false;
+            RemovingOrder = null;
+        }
         StartReading();
         if (planRequested) ReadPlan();
     }

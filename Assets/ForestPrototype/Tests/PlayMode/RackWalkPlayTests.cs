@@ -295,6 +295,14 @@ public sealed class RackWalkPlayTests
         Reply("{kind:'Remove',orderId:'P1'}");
         Assert.That(Get(notices, "Current"), Is.EqualTo("Planting removed from the Work Plan."));
         Assert.That(added, Is.EqualTo("Planned planting added to the Work Plan."));
+
+        var pending = Make("RackNotices");
+        using var second = (IDisposable)Make("RackPlanting", session, null, ground, null, pending, null);
+        confirm.Invoke(second, new[] { json.Invoke(null, new object[] { "{kind:'Plant',orderId:'P2',speciesId:'beech',xM:2,zM:1}" }) });
+        Assert.That(Get(pending, "Current"), Is.EqualTo(added));
+        Set(session, "<RemovingOrder>k__BackingField", "P2");
+        Call(pending, "Advance", .016f, true);
+        Assert.That(Get(pending, "Current"), Is.Null, "Withdraw added while waiting for the Undo reply");
     }
 
     [UnityTest]

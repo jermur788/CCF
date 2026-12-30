@@ -114,8 +114,12 @@ public sealed class RackPlantingTests
             Assert.That(body.Properties().Select(p => p.Name), Is.EquivalentTo(new[] { "leaseId", "walkId", "requestId", "fence", "planting" }));
             Assert.That(JToken.DeepEquals(body["planting"], JArray.Parse(
                 @"[{kind:'Plant',areaId:'MA-A',speciesId:'sessile-oak',xM:1.25,zM:3.75}]")), Is.True);
+            var removal = b.Hold("proposals", 3);
             s.Undo();
+            Assert.That(s.RemovingOrder, Is.EqualTo("P2W0001"));
+            removal.SetResult(true);
             await Idle();
+            Assert.That(s.RemovingOrder, Is.Null);
             Assert.That(JToken.DeepEquals(b.Proposals[2]["planting"], JArray.Parse(
                 @"[{kind:'Remove',areaId:'MA-A',orderId:'P2W0001'}]")), Is.True);
             Assert.That(b.MarkOf("A"), Is.EqualTo("HabitatTree"));

@@ -220,7 +220,10 @@ internal sealed class RackPlanting : IDisposable
             placed = spot;
             Hide();
             string order = (string)result["orderId"];
-            notices.Post("Planned planting added to the Work Plan.", applies: () => planned.ContainsKey(order));
+            // The reply can remove the model after this frame's HUD update.
+            // Withdraw the earlier note on the Undo gesture, before that reply.
+            notices.Post("Planned planting added to the Work Plan.",
+                applies: () => session.RemovingOrder != order && planned.ContainsKey(order));
         }
     }
 
