@@ -128,6 +128,24 @@ internal static class Scenario3PlantingTests
             }
         });
 
+        Add("a field edge at a very sharp angle never leaves planted trees across a rack mouth", () =>
+        {
+            // The long sides run about 8 degrees off north, so north-south racks meet them at a very sharp angle.
+            var slanted = new GroundPointMm[] { new(0, 0), new(40_000, 0), new(56_000, 114_000), new(16_000, 114_000) };
+            BareGroundSite site = BareGroundSite.Create(FieldRequest() with { Boundary = slanted });
+            EstablishmentState state = PlantingLayout.Plant(EstablishmentState.Begin(site),
+                Rows(Sitka) with { RowSpacingMm = 1000, StemSpacingMm = 1000 }).State;
+            int missedBySharedCheck = 0;
+            foreach (CorridorRecord rack in site.RackLayout.Records)
+            {
+                int centre = (int)Math.Round(rack.Geometry.Centreline[0].X * 1000);
+                T.True(state.Stems.All(s => Math.Abs(s.XMm - centre) > 2000), "the whole strip is clear");
+                for (int z = 0; z <= 114_000; z += 500)
+                    if (site.Contains(centre + 1900, z) && !site.RackLayout.IsInsideUnplantedRack((centre + 1900) / 1000.0, z / 1000.0, 0.0)) missedBySharedCheck++;
+            }
+            T.True(missedBySharedCheck > 0, "this field really has the sharp-angle gap");
+        });
+
         Add("the same site and plan give the same result however the lists are ordered", () =>
         {
             string expected = Print(Planted(300));

@@ -109,9 +109,25 @@ public sealed class BareGroundSite
 
     /// <summary>
     /// The rack-edge rule: a stem is judged by its centre, and a centre exactly on the edge of the 4 m strip counts as IN
-    /// the rack. This is the same rule the existing Year-0 rack clearance uses.
+    /// the rack, as in the existing Year-0 rack clearance.
+    /// <para>
+    /// The strip is followed right across the site, past the rack's recorded ends. The shared generator caps how far a rack
+    /// mouth reaches, so where the field edge crosses a rack at under about 18 degrees its own check would leave a wedge of
+    /// planted trees across the mouth, and they would have to be felled later to open the rack.
+    /// </para>
     /// </summary>
-    public bool IsInRack(int xMm, int zMm) => RackLayout.IsInsideUnplantedRack(xMm / 1000.0, zMm / 1000.0, 0.0);
+    public bool IsInRack(int xMm, int zMm)
+    {
+        if (!Contains(xMm, zMm)) return false;
+        double x = xMm / 1000.0, z = zMm / 1000.0;
+        foreach (CorridorRecord rack in RackLayout.Records)
+        {
+            CorridorPoint2D a = rack.Geometry.Centreline[0], b = rack.Geometry.Centreline[^1];
+            double across = Math.Abs((b.X - a.X) * (z - a.Z) - (b.Z - a.Z) * (x - a.X)) / rack.Geometry.LengthM;
+            if (across <= rack.Geometry.HalfWidthM + CorridorTolerances.GeometryEpsilonM) return true;
+        }
+        return false;
+    }
 
     public SpeciesSiteReport Evaluate(string speciesId) => SiteCompatibility.Evaluate(speciesId, Soil, Moisture, Exposure);
 
