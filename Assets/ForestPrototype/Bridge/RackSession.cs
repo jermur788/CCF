@@ -123,6 +123,12 @@ internal sealed class RackSession : IDisposable
     public string ReadOnlyReason { get; private set; }
     public bool Approved { get; private set; }
     public bool CanMark => Ready && !Closing && !ObserveOnly && !Approved && Problem == null;
+    public bool FreeWalk => !Teaching && ObjectiveId == null && !pocket && !replicate;
+    public bool CanPlant => CanMark && FreeWalk && plantingSupported && areaId != null;
+    bool plantingSupported;
+    string areaId;
+    public event Action<JToken> PlantingSnapshot;
+    public event Action<JObject> PlantingConfirmed;
     public RackCounts Progress { get; private set; }
     public bool Complete { get; private set; }
     public bool Teaching { get; private set; }
@@ -173,12 +179,15 @@ internal sealed class RackSession : IDisposable
     public event Action<string> Diagnostic;
     // A queued mark changes the suggestion overlay before the server replies.
     public int IntentVersion { get; private set; }
-    public bool Sending => currentId != null;
+    public bool Sending => currentId != null || SendingPlanting;
+    public bool SendingPlanting { get; private set; }
     readonly Dictionary<string, string> queue = new();
     readonly Dictionary<string, string> confirmed = new();
     readonly System.Threading.CancellationTokenSource edits = new();
     readonly System.Threading.CancellationTokenSource reads = new();
-    readonly Stack<(string Id, string Before)> history = new();
+    // Only acceptances in this session enter history. A planting has an area and
+    // order ID, a mark has a tree ID and its earlier paint (possibly empty).
+    readonly Stack<(string Id, string Before, string Area)> history = new();
     bool undoing;
     Guid registration;
     string currentId, currentMark;
@@ -470,7 +479,18 @@ internal sealed class RackSession : IDisposable
         if (!Closing && request == projectionRequest) projection = answer;
     }
 
-    static string Refusal(string code) => code switch {
+    internal static string Refusal(string code) => code switch {
+        "OutsideWalkRack" => "Choose ground in the rack where you started.",
+        "PlantTooCloseToAdult" => "Too close to a tree.",
+        "PlantSpacingTooClose" => "Too close to another sapling.",
+        "Phase2SpeciesUnknown" => "You can’t plant this species here.",
+        "Phase2PointOutsideArea" or "Phase2PointWithoutGroundCell" or "Phase2CoordinatesInvalid" =>
+            "Choose another spot on the ground.",
+        "Phase2DuplicateOrder" => "That spot is already in the Work Plan.",
+        "PlantingNotFromWalk" => "Remove earlier plantings on the Stand Map.",
+        "UnknownWorkOrder" => "That planting is no longer in the draft.",
+        "ShelterNoTarget" => "There’s no sapling here to shelter.",
+        "ShelterAlreadyPresent" => "This sapling already has a shelter.",
         "HabitatTreeRetained" => "Habitat Trees are protected. Clear the white triangle first.",
         "CropTreeRetained" => "This is a Crop Tree. Clear the blue ring before marking it to fell.",
         "CropAlreadyPlannedForFell" or "HabitatAlreadyPlannedForFell" => "Clear the orange slashes first.",
@@ -576,6 +596,25 @@ internal sealed class RackSession : IDisposable
             {
                 history.Clear();
                 Refreshed?.Invoke(pair.Key, pair.Value);
+            }
+        }
+        if (refresh)
+        {
+            Check((string)data["rack"]["areaId"] == areaId);
+            PlantingSnapshot?.Invoke(data["plannedPlanting"]);
+        }
+        else
+        {
+            areaId = data["rack"]["areaId"]?.Value<string>();
+            if (string.IsNullOrWhiteSpace(areaId)) areaId = null;
+            if (FreeWalk && !ObserveOnly && areaId != null)
+            {
+                try
+                {
+                    var status = await Request("status", quiet: true, timeoutMs: 1200);
+                    plantingSupported = IsTrue(status["draftPlanting"]) && IsTrue(status["draftPlantingRemoval"]);
+                }
+                catch (Exception) { /* An older or unreachable status route must leave marking available. */ }
             }
         }
         return data;
@@ -828,6 +867,12 @@ internal sealed class RackSession : IDisposable
         if (Sending) { Hint?.Invoke("Wait for the Stand Map to answer before undoing."); return; }
         if (history.Count == 0) { Hint?.Invoke("No change to undo in this walk."); return; }
         var last = history.Peek();
+        if (last.Area != null)
+        {
+            if (CanPlant) delivery = Deliver(new JObject {
+                ["kind"] = "Remove", ["areaId"] = last.Area, ["orderId"] = last.Id });
+            return;
+        }
         undoing = true;
         Propose(last.Id, last.Before);
     }
@@ -866,7 +911,7 @@ internal sealed class RackSession : IDisposable
 
     public bool Propose(string id, string mark)
     {
-        if (!CanMark || !confirmed.ContainsKey(id)) return false;
+        if (!CanMark || SendingPlanting || !confirmed.ContainsKey(id)) return false;
         if (MarkHint(id, mark) is string reason) { Hint?.Invoke(reason); return false; }
         queue[id] = mark;
         IntentVersion++;
@@ -874,12 +919,26 @@ internal sealed class RackSession : IDisposable
         return true;
     }
 
+    public bool Plant(string species, float x, float z)
+    {
+        if (!CanPlant || Sending || species is not ("sessile-oak" or "beech") ||
+            !float.IsFinite(x) || !float.IsFinite(z)) return false;
+        delivery = Deliver(new JObject { ["kind"] = "Plant", ["areaId"] = areaId,
+            ["speciesId"] = species, ["xM"] = x, ["zM"] = z });
+        return true;
+    }
+
     // Only one proposal uses the current fence. While it travels the latest
     // intention for each tree wins, without ever changing visible paint.
-    async Task Deliver()
+    async Task Deliver(JObject planting = null)
     {
         try
         {
+            if (planting != null)
+            {
+                SendingPlanting = true;
+                await SendPlanting(planting);
+            }
             while (queue.Count > 0 && !ObserveOnly && !invalidLease && Problem == null)
             {
                 edits.Token.ThrowIfCancellationRequested();
@@ -900,9 +959,75 @@ internal sealed class RackSession : IDisposable
             Problem ??= "A change could not be confirmed. Check the draft on the Stand Map.";
             BeginClose();
         }
-        finally { currentId = null; }
+        finally { currentId = null; SendingPlanting = false; }
         StartReading();
         if (planRequested) ReadPlan();
+    }
+
+    // Refused removals have a null orderId. The position in planting.results
+    // identifies the request, even if the top-level mark results are empty.
+    internal static JObject PlantingResult(JObject reply, int index, int count)
+    {
+        var section = (JObject)reply["planting"];
+        var results = (JArray)section["results"];
+        Check(results.Count == count);
+        int accepted = results.Count(item => RackStand.Flag(item, "accepted"));
+        Check((int)section["accepted"] == accepted && (int)section["rejected"] == count - accepted);
+        return (JObject)results[index];
+    }
+
+    async Task SendPlanting(JObject item)
+    {
+        bool remove = (string)item["kind"] == "Remove";
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            var body = LeaseBody();
+            body["walkId"] = registration.ToString("D");
+            body["requestId"] = Guid.NewGuid().ToString("D");
+            body["fence"] = fence;
+            body["planting"] = new JArray(item);
+            JObject reply;
+            try { reply = await Request("proposals", body); }
+            catch (Exception ex) when (Problem == null && !Closing &&
+                (ex is TaskCanceledException || ex is HttpRequestException))
+            {
+                // Transport loss is ambiguous. Replay exactly the original body.
+                reply = await Request("proposals", body);
+            }
+            if (reply == null)
+            {
+                if (attempt != 0 || Closing) throw new FormatException();
+                await Snapshot(true);
+                if (!CanPlant || remove && history.Count == 0) return;
+                continue;
+            }
+            Check(JToken.DeepEquals(reply["requestId"], body["requestId"]));
+            var result = PlantingResult(reply, 0, 1);
+            Check((string)result["kind"] == (string)item["kind"] && (string)result["areaId"] == areaId);
+            var next = ReadFence(reply);
+            Check(JToken.DeepEquals(next["sessionId"], fence["sessionId"]));
+            Follow(next);
+            if (!RackStand.Flag(result, "accepted"))
+            {
+                Notice?.Invoke(Refusal((string)result["code"]));
+                return;
+            }
+            string order = RackStand.Text(result, "orderId");
+            if (remove)
+            {
+                Check(order == (string)item["orderId"]);
+                history.Pop();
+            }
+            else
+            {
+                Check((string)result["speciesId"] == (string)item["speciesId"] &&
+                    RackStand.Number(result, "xM") == (float)item["xM"] &&
+                    RackStand.Number(result, "zM") == (float)item["zM"]);
+                history.Push((order, null, areaId));
+            }
+            PlantingConfirmed?.Invoke(result);
+            return;
+        }
     }
 
     async Task SendGesture(string id, string intent)
@@ -944,7 +1069,7 @@ internal sealed class RackSession : IDisposable
                 ReadProgress(reply);
                 if (undoing && actual == intent) history.Pop();
                 else if (actual != confirmed[id] && confirmed[id] != "ApprovedFell")
-                    history.Push((id, confirmed[id]));
+                    history.Push((id, confirmed[id], null));
                 confirmed[id] = actual;
                 rivalsWanted = true;
                 UndoConfirmed = undoing;

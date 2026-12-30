@@ -55,6 +55,8 @@ public sealed class RackSessionTests
         public readonly List<string> Calls = new();
         public readonly List<(Uri Address, JObject Body)> Plans = new();
         public bool WrongPlan, FailPlan;
+        public JObject Capabilities;
+        public Func<JObject, HttpResponseMessage> Planting;
         public readonly List<JObject> Proposals = new();
         public readonly JObject Data = Snapshot();
         // Rack snapshots after the first one, when set (a later read of the same walk).
@@ -145,6 +147,9 @@ public sealed class RackSessionTests
             Calls.Add(request.Method.Method + " " + route);
             int nth = counts[route] = Count(route) + 1;
             var body = request.Content == null ? null : JObject.Parse(await request.Content.ReadAsStringAsync());
+            if (route == "status")
+                return Capabilities == null ? new HttpResponseMessage(HttpStatusCode.NotFound) :
+                    new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Capabilities.ToString()) };
             if (route == "projection" && request.Method == HttpMethod.Post)
             {
                 Plans.Add((request.RequestUri, body));
@@ -164,7 +169,7 @@ public sealed class RackSessionTests
                 if (route == "proposals")
                 {
                     Proposals.Add(body);
-                    answer = Propose(body);
+                    answer = body["planting"] != null ? Planting(body) : Propose(body);
                 }
                 else answer = new HttpResponseMessage(nth == FailReading ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK) {
                     Content = new StringContent(Data.ToString())
