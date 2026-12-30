@@ -141,6 +141,13 @@ function check(title, run) {
     return run;
 }
 
+test('committed script is executable even when Git ignores local mode changes', () => {
+    const entry = execFileSync(realGit, ['ls-tree', 'HEAD', '--', 'preflight-and-reclaim.sh'], {
+        cwd: dirname(script), encoding: 'utf8', timeout: 8000,
+    });
+    assert.match(entry, /^100755 blob /);
+});
+
 test('no destructive shortcuts in source', () => {
     assert.doesNotMatch(source, /--force|\brm\s+-|['"]-f['"]|worktree\s+remove\s+-f/);
     assert.match(source, /git\('worktree', 'remove', str\(path\)/);
