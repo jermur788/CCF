@@ -10,7 +10,7 @@ internal static class RackDeadBranches
     // even the drooping tips, independently of whether a mark is present yet.
     internal const float ClearBole = 2.3f;
     const int Variants = 8;
-    static readonly Dictionary<(int whorls, int variant), Mesh> shapes = new();
+    static readonly Dictionary<(int whorls, int variant, int steps), Mesh> shapes = new();
     static readonly int PruneCut = Shader.PropertyToID("_PruneCut");
     static Material deadwood;
 
@@ -62,15 +62,19 @@ internal static class RackDeadBranches
         float Unit(int shift) => ((seed >> shift) & 255) / 255f;
         float height = tree.sourceHeight * scale.y;
         float crown = CrownBase(tree);
-        // Keep the entire attachment on the single bole below each B11 fork.
-        float top = form switch {
-            "Forked" => Mathf.Min(crown, 3.65f * scale.y),
-            "ForkedB" => Mathf.Min(crown, 3.35f * scale.y),
-            _ => crown
-        };
-        top -= .07f + .13f * Unit(8);
-        float bottom = ClearBole + .24f * Unit(16);
-        if (top - bottom < .5f || prunedHeightM >= top) return;
+        float bottom = pine ? ClearBole + .24f * Unit(16) : 2.42f + .065f * Unit(16);
+        float top = crown - (.07f + .13f * Unit(8));
+        bool fork = form is "Forked" or "ForkedB";
+        if (fork)
+        {
+            // The two workshop butts end at different model heights. Stay
+            // below the split wherever the paint clearance permits it.
+            bottom = 2.39f;
+            top = Mathf.Min(top, (form == "Forked" ? 3.65f : 4.12f) * scale.y);
+        }
+        bool lowCrown = form is "CoarseWolf" or "Wolf" or "YoungSitkaPole";
+        if (lowCrown) top = Mathf.Max(top, Mathf.Min(height - .4f, bottom + .8f));
+        if (pine ? top - bottom < .5f : height < bottom + .4f) return;
 
         float crownRatio = 1 - crown / height;
         float width = Mathf.Clamp(.52f + dbhCm * .021f, .68f, 1.28f) * Mathf.Lerp(.86f, 1.16f, Unit(0));
@@ -79,23 +83,37 @@ internal static class RackDeadBranches
         // Keep the workshop diameters in metres. A broad tree can carry
         // more wood, but must never stretch these limbs past their design size.
         if (!pine) width = Mathf.Clamp(width, .88f, 1);
-        float span = Mathf.Min(7.5f, top - bottom);
-        int whorls = pine ? 0 : span switch
+        // Share sets in quarter-metre bands and leave space above the
+        // last collar for its upward arch. Pines keep their old high pegs.
+        float span = top - bottom;
+        int steps = pine ? 0 : Mathf.Max(0, Mathf.FloorToInt((span - .22f) * 4));
+        int whorls = pine ? 0 : steps switch
         {
-            < 1.5f => 2,
-            < 3.8f => 4,
-            < 5.3f => 7,
+            < 2 => 1,
+            < 6 => 2,
+            < 15 => 4,
+            < 22 => 7,
             _ => 10
         };
         int variant = (int)(seed >> 24) % Variants;
-        if (!shapes.TryGetValue((whorls, variant), out Mesh mesh) || !mesh)
-            shapes[(whorls, variant)] = mesh = RackBranchMesh.Build(whorls, variant);
+        var key = (whorls, variant, steps);
+        if (!shapes.TryGetValue(key, out Mesh mesh) || !mesh)
+            shapes[key] = mesh = RackBranchMesh.Build(whorls, variant, steps * .25f);
 
-        float vertical = span / mesh.bounds.size.y;
-        vertical = Mathf.Min(pine ? width : 1, vertical);
+        float vertical = pine ? Mathf.Min(width, Mathf.Min(7.5f, span) / mesh.bounds.size.y) : 1;
+        float baseM = pine ? top - mesh.bounds.max.y * vertical : bottom;
+        if (prunedHeightM >= baseM + mesh.bounds.max.y * vertical) return;
         // A swept trunk needs its actual bark axis above the soil pivot.
-        Vector3 origin = Vector3.up * ((top - mesh.bounds.max.y * vertical) / scale.y);
-        if (pine || form == "CoarseWolf")
+        Vector3 origin = Vector3.up * (baseM / scale.y);
+        // Where the short Forked butt ends below paint, follow the centre
+        // of its positive-X leader from the split to the first free ring.
+        if (form == "Forked" && origin.y > 3.87f)
+        {
+            float fit = dbhCm * .01f / tree.stemDiameter.Evaluate(1.3f / scale.y) / scale.x;
+            float offset = .07f + .35f * (origin.y - 3.87f);
+            origin += RackPaintMarks.FitStem(new Vector3(offset, 0, offset * .25f), fit);
+        }
+        if (pine)
         {
             var profile = tree.GetComponent<RackBroadleafStem>();
             // The picking profiles stop at 7 m or below. The narrow interior

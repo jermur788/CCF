@@ -19,11 +19,11 @@ internal sealed class RackBranchMesh
     RackBranchMesh(int seed) => random = new System.Random(seed);
     float Range(float low, float high) => Mathf.Lerp(low, high, (float)random.NextDouble());
 
-    internal static Mesh Build(int whorls, int variant)
+    internal static Mesh Build(int whorls, int variant, float span = 0)
     {
         var wood = new RackBranchMesh(8093 * whorls + variant);
-        wood.Grow(whorls);
-        var mesh = new Mesh { name = $"Deadwood {whorls} · {variant}" };
+        wood.Grow(whorls, span);
+        var mesh = new Mesh { name = $"Deadwood {whorls} {span} · {variant}" };
         mesh.SetVertices(wood.points);
         mesh.SetNormals(wood.normals);
         mesh.SetColors(wood.colours);
@@ -34,7 +34,7 @@ internal sealed class RackBranchMesh
         return mesh;
     }
 
-    void Grow(int whorls)
+    void Grow(int whorls, float span)
     {
         // Pine has a short broken peg or two at the crown, never a spruce whorl.
         if (whorls == 0)
@@ -44,22 +44,23 @@ internal sealed class RackBranchMesh
             return;
         }
 
-        // Workshop new_deadwood.py, in metres. Shorter sets use closer
-        // whorls so even a short clear stem needs little vertical compression.
-        float spacing = whorls switch { 2 => .19f, 4 => .37f, _ => .55f };
+        // Spread the collars, never the cross sections. On a low fork there
+        // may only be room for a few short limbs on a single ring.
+        float spacing = whorls == 1 ? 0 : (span > 0 ? span / (whorls - 1) : .55f);
         float phase = Range(0, 6);
         for (int level = 0; level < whorls; level++)
         {
-            float upper = (float)level / (whorls - 1);
-            float y = spacing * level + Range(-.06f, .06f);
+            float upper = (float)level / Mathf.Max(1, whorls - 1);
+            float y = spacing * level + (level == 0 ? 0 : Range(-.045f, .045f));
             phase += Range(.5f, 1.2f);
-            int count = random.Next(4, 7) + Mathf.RoundToInt(.8f * upper);
+            int count = level == 0 ? random.Next(3, 5) : random.Next(4, 7) + Mathf.RoundToInt(.8f * upper);
             for (int i = 0; i < count; i++)
             {
                 float angle = phase + (i + Range(-.22f, .22f)) * (2 * Mathf.PI / count);
                 bool broken = Range(0, 1) < Mathf.Lerp(.66f, .24f, upper);
                 float reach = broken ? Range(.23f, .46f) : Range(.62f, 1.12f) * (.66f + .56f * upper);
-                SitkaLimb(angle, y + Range(-.05f, .05f), reach, broken);
+                float collar = level == 0 ? Range(0, whorls == 1 ? .025f : .07f) : y + Range(-.04f, .04f);
+                SitkaLimb(angle, collar, reach, broken);
             }
             if (level + 1 < whorls && random.Next(4) != 0)
                 SitkaLimb(Range(0, 2 * Mathf.PI), y + spacing * .5f, Range(.24f, .36f), true, true);
@@ -72,6 +73,9 @@ internal sealed class RackBranchMesh
         Vector3 along = new(Mathf.Cos(angle), 0, Mathf.Sin(angle));
         Vector3 side = Vector3.Cross(Vector3.up, along);
         float rise = Range(.02f, .22f), drop = rise + Range(.04f, .26f);
+        // Leave the entire paint band clear, including the lowest twig tips.
+        bool low = y < .35f;
+        if (low) drop = rise + .04f;
         float bow = Range(-.1f, .1f);
         Vector3 At(float t) => Vector3.up * y + length * (along * t + side * (bow * t * t)
             + Vector3.up * (rise * t - drop * t * t));
@@ -100,6 +104,11 @@ internal sealed class RackBranchMesh
             float size = broken ? Range(.07f, .2f) : Range(.12f, .34f) * (1.25f - .6f * t);
             Vector3 bend = joint + direction * (.55f * size) + Vector3.up * Range(-.012f, .01f);
             Vector3 tip = joint + direction * size - Vector3.up * Range(0, .15f) * size;
+            if (low)
+            {
+                bend.y = Mathf.Max(bend.y, y - .06f);
+                tip.y = Mathf.Max(tip.y, y - .08f);
+            }
             Twig(joint, bend, tip, Mathf.Min(Range(.0016f, .0026f), radius * (1 - t)), tone);
         }
     }

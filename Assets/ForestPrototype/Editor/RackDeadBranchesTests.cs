@@ -52,7 +52,9 @@ public sealed class RackDeadBranchesTests
         Assert.That(MeshOf(again), Is.SameAs(MeshOf(one)));
         Assert.That(again.localToWorldMatrix, Is.EqualTo(one.localToWorldMatrix));
         var others = Enumerable.Range(2, 32).Select(n => Make($"MA-A-{n:D4}")).ToArray();
-        Assert.That(others.Select(MeshOf).Distinct().Count(), Is.InRange(5, 8));
+        foreach (var band in others.GroupBy(t => MeshOf(t).name.Split('·')[0]))
+            Assert.That(band.Select(MeshOf).Distinct().Count(), Is.LessThanOrEqualTo(8));
+        Assert.That(others.Select(MeshOf).Distinct().Count(), Is.GreaterThanOrEqualTo(5));
         Assert.That(others.Select(t => t.localRotation).Distinct().Count(), Is.GreaterThan(25));
         var material = one.GetComponent<Renderer>().sharedMaterial;
         Assert.That(others.All(t => t.GetComponent<Renderer>().sharedMaterial == material));
@@ -274,7 +276,7 @@ public sealed class RackDeadBranchesTests
             var vertices = MeshOf(wood).vertices.Select(p => wood.TransformPoint(p)).ToArray();
             var tags = MeshOf(wood).uv4;
             Assert.That(vertices.Min(p => p.y), Is.GreaterThanOrEqualTo(2.2999f), id);
-            if (form is not ("YoungSitkaPole" or "CoarseWolf"))
+            if (form is not ("YoungSitkaPole" or "CoarseWolf" or "Wolf"))
                 Assert.That(vertices.Max(p => p.y), Is.LessThan(RackDeadBranches.CrownBase(tree)), id);
             // Each collar starts with one UV-seamed triangle or square ring.
             for (int i = 0; i < vertices.Length; i++)
