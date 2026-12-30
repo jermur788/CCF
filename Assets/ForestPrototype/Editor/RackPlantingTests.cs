@@ -2,6 +2,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using UnityEngine;
+using UnityEngine.UIElements;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
@@ -126,7 +127,87 @@ public sealed class RackPlantingTests
         });
     }
 
-    [TestCase("PlantTooCloseToAdult", "Too close to a tree.")]
+    [Test]
+    public void DoubleClickAfterAReplyKeepsTheConfirmationAndLetsTheNextSpotThrough()
+    {
+        var b = Enabled();
+        b.Planting = body => Reply(b, body, b.Proposals.Count > 1 && (float)body["planting"][0]["xM"] < 2
+            ? "Phase2DuplicateOrder" : null);
+        RackSessionTests.Run(b, async session =>
+        {
+            int accepted = 0;
+            string refusal = null;
+            session.PlantingConfirmed += _ => accepted++;
+            session.Notice += text => refusal = text;
+            Task Idle() => RackSessionTests.WaitFor(() => !session.Sending);
+            Assert.That(session.Plant("beech", 1, 2), Is.True);
+            await Idle();
+            session.Plant("beech", 1, 2);
+            await Idle();
+            Assert.That(b.Proposals.Count, Is.EqualTo(1));
+            Assert.That(refusal, Is.Null);
+            Assert.That(session.Plant("beech", 3, 2), Is.True);
+            await Idle();
+            Assert.That(accepted, Is.EqualTo(2));
+            Assert.That(b.Proposals.Count, Is.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public void FreeWalkPauseCardNamesBothDraftActions()
+    {
+        var host = new GameObject("Pause card");
+        try
+        {
+            var menu = host.AddComponent<StandaloneSessionMenu>();
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            void Set(string name, object value) => typeof(StandaloneSessionMenu).GetField(name, flags).SetValue(menu, value);
+            var card = new UnityEngine.UIElements.VisualElement();
+            Set("card", card);
+            Set("identity", new StandaloneSessionMenu.Identity());
+            RackSessionTests.Run(Enabled(), session =>
+            {
+                Set("bridge", session);
+                Set("rackStand", new RackStand(session, null, System.Array.Empty<ResourceRequest>()));
+                typeof(StandaloneSessionMenu).GetMethod("PauseCard", flags).Invoke(menu, null);
+                Assert.That(card.Query<Label>().ToList().Any(label =>
+                    label.text.Contains("Marks and plantings stay in the draft.")), Is.True);
+                return Task.CompletedTask;
+            }, here: true);
+        }
+        finally { UnityEngine.Object.DestroyImmediate(host); }
+    }
+
+    [TestCase("sessile-oak")]
+    [TestCase("beech")]
+    public void GhostKeepsTheLeafAlphaOnAPrivateTransparentMaterial(string species)
+    {
+        var source = RackYoungForms.Prefab(RackYoungForms.Sapling(species).Value.model).transform
+            .Find("Crown").GetComponent<Renderer>().sharedMaterial;
+        var atlas = source.GetTexture("_BaseMap");
+        var before = UnityEditor.EditorJsonUtility.ToJson(source);
+        var ink = RackPlanting.GhostMaterial();
+        var preview = RackSaplings.Draft(species, null, ink);
+        try
+        {
+            var leaves = preview.GetComponentsInChildren<Renderer>().Single(r => r.name == "Crown").sharedMaterial;
+            Assert.That(leaves, Is.Not.SameAs(source));
+            Assert.That(UnityEditor.EditorUtility.IsPersistent(leaves), Is.False);
+            Assert.That(leaves.renderQueue, Is.EqualTo((int)UnityEngine.Rendering.RenderQueue.Transparent));
+            Assert.That(leaves.GetFloat("_ZWrite"), Is.Zero);
+            Assert.That(leaves.GetColor("_BaseColor").a, Is.InRange(.1f, .35f));
+            Assert.That(atlas, Is.Not.Null);
+            Assert.That(leaves.GetTexture("_BaseMap"), Is.SameAs(atlas));
+            Assert.That(UnityEditor.EditorJsonUtility.ToJson(source), Is.EqualTo(before));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(preview);
+            UnityEngine.Object.DestroyImmediate(ink);
+        }
+    }
+
+    [TestCase("PlantTooCloseToAdult", "Too close to a living tree.")]
     [TestCase("PlantSpacingTooClose", "Too close to another sapling.")]
     [TestCase("OutsideWalkRack", "Choose ground in the rack where you started.")]
     [TestCase("Phase2SpeciesUnknown", "You can’t plant this species here.")]
@@ -259,7 +340,7 @@ public sealed class RackPlantingTests
         grid.At(1, 1).Light = .09f;
         grid.At(3, 1).Light = .65f;
         grid.At(1, 3).Light = null;
-        Assert.That(RackPlanting.Reading(grid, new Vector3(2.499f, 0, 1)), Does.StartWith("Very shaded"));
+        Assert.That(RackPlanting.Reading(grid, new Vector3(2.499f, 0, 1)), Is.EqualTo("Very shaded here."));
         Assert.That(RackPlanting.Reading(grid, new Vector3(2.5f, 0, 1)), Is.EqualTo("Bright light in this square"));
         Assert.That(RackPlanting.Reading(grid, new Vector3(1, 0, 2.5f)), Is.EqualTo("Light not known"));
         Assert.That(RackPlanting.Reading(null, Vector3.zero), Is.EqualTo("Light not known"));

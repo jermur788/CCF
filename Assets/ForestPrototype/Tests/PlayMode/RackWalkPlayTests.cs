@@ -267,6 +267,37 @@ public sealed class RackWalkPlayTests
     }
 
     [UnityTest]
+    public IEnumerator QuickUndoReplacesTheAddedNoticeOnTheNextHudFrame()
+    {
+        // Use the real floor height and ring geometry without loading a whole woodland.
+        owner = new GameObject("Planting floor");
+        owner.transform.localScale = new Vector3(10, 1, 10);
+        const BindingFlags hidden = BindingFlags.NonPublic | BindingFlags.Instance;
+        var floor = (MonoBehaviour)Runtime("WoodlandFloor").GetMethod("Enclose", BindingFlags.NonPublic | BindingFlags.Static)
+            .Invoke(null, new object[] { owner.transform, Array.Empty<(Vector3, float)>(), null, null, null });
+        floor.enabled = false;
+        floor.transform.SetParent(owner.transform);
+        var ground = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(Runtime("RackGround"));
+        Set(ground, "floor", floor);
+        using var session = (IDisposable)WritableWalk();
+        var notices = Make("RackNotices");
+        using var tool = (IDisposable)Make("RackPlanting", session, null, ground, null, notices, null);
+        var confirm = Runtime("RackPlanting").GetMethod("Confirm", hidden);
+        var json = confirm.GetParameters()[0].ParameterType.GetMethod("Parse", new[] { typeof(string) });
+        void Reply(string data)
+        {
+            confirm.Invoke(tool, new[] { json.Invoke(null, new object[] { data }) });
+            Call(notices, "Advance", .016f, false);
+        }
+        Reply("{kind:'Plant',orderId:'P1',speciesId:'beech',xM:1,zM:1}");
+        var added = Get(notices, "Current");
+        yield return null;
+        Reply("{kind:'Remove',orderId:'P1'}");
+        Assert.That(Get(notices, "Current"), Is.EqualTo("Planting removed from the Work Plan."));
+        Assert.That(added, Is.EqualTo("Planned planting added to the Work Plan."));
+    }
+
+    [UnityTest]
     public IEnumerator LeavingDestroysTheGhostAndItsPrivateMaterials()
     {
         using var session = (IDisposable)WritableWalk();
@@ -303,7 +334,7 @@ public sealed class RackWalkPlayTests
         var values = ctor.GetParameters().Select(p => p.Name switch {
             "display" => display,
             "marking" or "canPlant" => (object)true,
-            "plantingChip" => "European beech   ·   Very shaded · Little light in this square.",
+            "plantingChip" => "European beech   ·   Very shaded here.",
             "cue" => Make("RackCue", "R1-99", "MA-A-0099", Vector2.up * 15, Vector2.zero, Vector2.up),
             _ => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null
         }).ToArray();

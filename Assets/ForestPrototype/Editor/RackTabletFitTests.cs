@@ -75,14 +75,22 @@ public sealed class RackTabletFitTests
         var compass = page.Q(className: "walk-compass").worldBound;
         Assert.That(page.Q(className: "planting-chip").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
         display.FollowStep(RackStep.Free, false);
+        var grid = RackRegeneration.Read(JObject.Parse(System.IO.File.ReadAllText(
+            "Assets/ForestPrototype/Editor/Fixtures/RackFloorFixture.json"))["regeneration"]);
+        grid.At(1, 1).Light = .09f;
         var frame = RackGuidePanelTests.State(RackStep.Free, display, teaching: false);
         hud.Render(new RackHudState(0, 1, 2, true, false, false, false, false, false,
             null, null, null, null, null, null, null, null, null, RackPage.Hidden, default, default,
             Vector2.zero, Vector2.up, display, frame.Summaries, RackStep.Free, false, null, null, null, 0,
             Vector3.zero, lens: RackLens.Off, cue: cue, canPlant: true,
-            plantingChip: "European beech   ·   Very shaded · Little light in this square."));
+            plantingChip: "European beech   ·   " + RackPlanting.Reading(grid, Vector3.one)));
         LayOut(page);
-        var chip = page.Q(className: "planting-chip").worldBound;
+        var label = page.Q<Label>(className: "planting-chip");
+        var natural = label.MeasureTextSize(label.text, 0, VisualElement.MeasureMode.Undefined,
+            0, VisualElement.MeasureMode.Undefined);
+        Assert.That(natural.x, Is.LessThanOrEqualTo(label.contentRect.width + 1), "Chip must fit on one line");
+        Assert.That(label.text, Is.EqualTo("European beech   ·   Very shaded here."));
+        var chip = label.worldBound;
         Assert.That(chip.width, Is.GreaterThan(200));
         foreach (var other in new[] { guide, list, compass, page.Q(className: "field-controls").worldBound,
                      page.Q(className: "lens-button").worldBound })
