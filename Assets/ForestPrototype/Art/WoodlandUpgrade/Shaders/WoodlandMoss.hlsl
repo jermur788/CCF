@@ -1,6 +1,21 @@
 #ifndef CCF_WOODLAND_MOSS
 #define CCF_WOODLAND_MOSS
 
+// Only the rack walk binds this surface. Red is the actual ground height,
+// alpha the engine-driven brightness. Keep the paint and upper canopy clear.
+TEXTURE2D(_RackFloorLight);
+SAMPLER(sampler_RackFloorLight);
+float4 _RackFloorMapping;
+
+half RackFloorLight(float3 positionWS)
+{
+    UNITY_BRANCH if (_RackFloorMapping.x == 0) return 1;
+    float2 uv = positionWS.xz * _RackFloorMapping.xy + _RackFloorMapping.zw;
+    if (any(uv < 0) || any(uv > 1)) return 1;
+    float4 ground = SAMPLE_TEXTURE2D_LOD(_RackFloorLight, sampler_RackFloorLight, uv, 0);
+    return lerp(ground.a, 1, smoothstep(.55, 1.65, positionWS.y - ground.r));
+}
+
 // Moss002 in metres. Use the same grain, olive tint and matte finish on
 // the soil, on the little hummocks and all the way up the root flare.
 float2 MossUV(float2 metres)

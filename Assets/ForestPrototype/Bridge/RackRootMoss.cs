@@ -73,6 +73,7 @@ internal sealed class RackRootMoss
     readonly Texture2D lighting;
     readonly Material floorMaterial;
     Texture2D moundFloor;
+    internal RackDaylight Daylight;
     Color32[] floorColours;
     Vector2[] floorUV;
     readonly List<Vector3> visible = new();
@@ -154,9 +155,12 @@ internal sealed class RackRootMoss
             pixels[4 * i] = Mathf.FloatToHalf(ground.Vertex(col, row));
             pixels[4 * i + 1] = Mathf.FloatToHalf(ground.Bump(col, row));
             pixels[4 * i + 2] = Mathf.FloatToHalf(uv[i].x);
+            // The fourth channel is free. The same snapshot lasts for the whole walk.
+            pixels[4 * i + 3] = Mathf.FloatToHalf(RackRegeneration.FloorGain(floorColours[i]));
         }
         moundFloor.Apply(false, true);
         Cushion.SetTexture("_MoundFloor", moundFloor);
+        if (Daylight) Daylight.BindFloor(moundFloor, Cushion.GetTextureScale("_MoundLight"), Cushion.GetTextureOffset("_MoundLight"));
         // The species map is bound after the cushion material is created.
         Cushion.SetTexture("_FloorLayer", floorMaterial.GetTexture("_FloorLayer"));
         Cushion.SetTextureScale("_FloorLayer", floorMaterial.GetTextureScale("_FloorLayer"));

@@ -106,6 +106,13 @@ internal static class RackStumps
             var position = new Vector3(x, seat, z);
             var stump = Object.Instantiate(prefab, position, lean * Quaternion.Euler(0, yaw, 0), parent);
             stump.name = "Rack stump " + id;
+            foreach (var renderer in stump.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                var materials = renderer.sharedMaterials;
+                for (int i = 0; i < materials.Length; i++)
+                    materials[i] = ground.RootMoss.Daylight.FloorWood(materials[i]);
+                renderer.sharedMaterials = materials;
+            }
             stump.transform.localScale = new Vector3(width, height, width);
         }
         Debug.Log($"CCF_BRIDGE_STUMPS count={stumps.Count} buffer={buffer} fallback={fallback} mossy={weathered} aged={aged}");

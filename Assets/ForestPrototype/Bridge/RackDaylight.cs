@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -22,8 +23,40 @@ public sealed class RackDaylight : MonoBehaviour
     Light sun;
     Volume picture;
 
+    static readonly int Floor = Shader.PropertyToID("_RackFloorLight");
+    static readonly int Mapping = Shader.PropertyToID("_RackFloorMapping");
+    Texture previousFloor;
+    Vector4 previousMapping;
+
+    internal void BindFloor(Texture floor, Vector2 scale, Vector2 offset)
+    {
+        Shader.SetGlobalTexture(Floor, floor);
+        Shader.SetGlobalVector(Mapping, new Vector4(scale.x, scale.y, offset.x, offset.y));
+    }
+
+    // Stock URP Lit pieces and fresh stumps use the same maps as the woodland
+    // shader. Share one walk-only copy per source, keeping instancing intact.
+    readonly Dictionary<Material, Material> wood = new();
+
+    internal Material FloorWood(Material source)
+    {
+        if (source.shader.name != "Universal Render Pipeline/Lit") return source;
+        if (wood.TryGetValue(source, out var copy)) return copy;
+        copy = new Material(source) { shader = Shader.Find("CCF/Woodland/Spruce") };
+        copy.SetFloat("_Smoothness", Mathf.Min(.15f, source.GetFloat("_Smoothness")));
+        wood.Add(source, copy);
+        return copy;
+    }
+
+    void OnDestroy()
+    {
+        foreach (var copy in wood.Values) CoreUtils.Destroy(copy);
+    }
+
     void OnEnable()
     {
+        previousFloor = Shader.GetGlobalTexture(Floor);
+        previousMapping = Shader.GetGlobalVector(Mapping);
         (haze, hazeColour) = (RenderSettings.fogDensity, RenderSettings.fogColor);
         sun = RenderSettings.sun;
         sunBefore = sun ? sun.intensity : 0;
@@ -43,6 +76,8 @@ public sealed class RackDaylight : MonoBehaviour
 
     void OnDisable()
     {
+        Shader.SetGlobalTexture(Floor, previousFloor);
+        Shader.SetGlobalVector(Mapping, previousMapping);
         (RenderSettings.fogDensity, RenderSettings.fogColor) = (haze, hazeColour);
         if (sun) sun.intensity = sunBefore;
         if (!picture) return;

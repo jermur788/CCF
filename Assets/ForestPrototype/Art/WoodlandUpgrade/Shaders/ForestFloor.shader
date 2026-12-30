@@ -83,13 +83,6 @@ Shader "CCF/Woodland/Forest Floor"
                 surface.normalTS = normalize(lerp(surface.normalTS, mossNormal, coverage));
             }
 
-            // Blue already holds tone times reported weight. Expanding the
-            // two lerps avoids dividing and multiplying by that weight again.
-            half3 FloorLight(half4 cover)
-            {
-                return 1 + half3(-.30h, -.24h, -.20h) * cover.a + half3(.72h, .56h, .28h) * cover.b;
-            }
-
             // The grid carries signed track distance in metres. Blend two
             // differently oriented samplings of the four-metre needle bake.
             void Litter(float2 p, float elevation, float2 mask, bool rack, half root, out SurfaceData surface)
@@ -221,7 +214,7 @@ Shader "CCF/Woodland/Forest Floor"
                         Moss(MossUV(input.positionWS.xz), 1, 0, surface);
                         if (_Cushion > .5)
                         {
-                            surface.albedo *= FloorLight(cover) * (1 - .63h * cover.y * cover.y);
+                            surface.albedo *= (1 - .63h * cover.y * cover.y);
                             surface.occlusion *= 1 - .2h * cover.y;
                         }
                     }
@@ -262,7 +255,7 @@ Shader "CCF/Woodland/Forest Floor"
                         }
                     #endif
                     Litter(input.positionWS.xz, bump, float2(input.uv.x, cover.x), rack, root, surface);
-                    surface.albedo *= FloorLight(cover) * (1 - lerp(.63h, .24h, root) * cover.y * cover.y);
+                    surface.albedo *= (1 - lerp(.63h, .24h, root) * cover.y * cover.y);
                     surface.occlusion *= 1 - .2h * cover.y;
                 #endif
                 surface.smoothness = clamp(surface.smoothness, .04h, .15h);
@@ -273,6 +266,7 @@ Shader "CCF/Woodland/Forest Floor"
                     MossContact(root, lighting, surface);
                 #endif
                 half4 result = UniversalFragmentPBR(lighting, surface);
+                result.rgb *= RackFloorLight(input.positionWS);
                 result.rgb = MixFog(result.rgb, lighting.fogCoord);
                 return result;
             }

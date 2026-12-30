@@ -21,10 +21,10 @@ internal static class RackFloorCues
     {
         public readonly string species;
         public readonly Vector2 position;
-        public readonly float height, yaw, light;
+        public readonly float height, yaw;
         public readonly bool own;  // The engine gave this plant its own place.
-        public Seedling(string species, Vector2 position, float height, float yaw, float light, bool own) =>
-            (this.species, this.position, this.height, this.yaw, this.light, this.own) = (species, position, height, yaw, light, own);
+        public Seedling(string species, Vector2 position, float height, float yaw, bool own) =>
+            (this.species, this.position, this.height, this.yaw, this.own) = (species, position, height, yaw, own);
     }
 
     // Most plants that stand for one band, for all bands of one cell, and for a whole walk.
@@ -51,8 +51,7 @@ internal static class RackFloorCues
         {
             if (!area.Contains(new Vector2(plant.X, plant.Z))) continue;
             var dice = new Dice($"{stand}/natural/{plant.Id}");
-            shown.Add(new Seedling(plant.Species, new Vector2(plant.X, plant.Z), plant.HeightM, 360 * dice.Next(),
-                Light(report, plant.X, plant.Z), true));
+            shown.Add(new Seedling(plant.Species, new Vector2(plant.X, plant.Z), plant.HeightM, 360 * dice.Next(), true));
         }
 
         bool audit = Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
@@ -130,12 +129,6 @@ internal static class RackFloorCues
         return kept;
     }
 
-    static float Light(RackRegeneration report, float x, float z)
-    {
-        var (tone, known) = report.Brightness(x, z);
-        return Mathf.Lerp(1, Mathf.Lerp(.8f, 1.1f, tone), known);
-    }
-
     // The plants of one band stand together in a loose group, as seedlings do.
     static Seedling? Place(RackRegeneration.Band band, string key, int member, RackRegeneration.Cell cell, Rect area, RackRelief relief,
         List<RackUndergrowthSites.Trunk> trunks, List<RackUndergrowthSites.Cut> cuts, List<Seedling> shown, int first, RackRegeneration report)
@@ -162,7 +155,7 @@ internal static class RackFloorCues
             for (int i = first; i < shown.Count && !crowded; i++)
                 crowded = (shown[i].position - p).magnitude < .16f + .16f * Mathf.Min(height, shown[i].height);
             if (crowded) continue;
-            return new Seedling(band.Species, p, height, yaw, Light(report, p.x, p.y), false);
+            return new Seedling(band.Species, p, height, yaw, false);
         }
         return null;
     }
@@ -173,7 +166,7 @@ internal static class RackFloorCues
         var look = RackYoungForms.Sapling(seedling.species).Value;
         float scale = seedling.height / RackYoungForms.Prefab(look.model).sourceHeight;
         return RackUndergrowthSites.Seat(relief, look.kind, seedling.position.x, seedling.position.y, seedling.yaw, scale, 0,
-            new Vector4(1, look.light * seedling.light, 0, look.warmth));
+            new Vector4(1, look.light, 0, look.warmth));
     }
 
     // Decoration must not contradict the engine. Where it reports bramble, only reported bramble
@@ -249,7 +242,7 @@ internal static class RackFloorCues
             (best, room) = (p, nearest);
         }
         if (best is not Vector2 place) return null;
-        var style = new Vector4(1, Mathf.Lerp(.86f, 1.04f, tone) * Light(report, place.x, place.y), 0, Mathf.Lerp(-.02f, .08f, warmth));
+        var style = new Vector4(1, Mathf.Lerp(.86f, 1.04f, tone), 0, Mathf.Lerp(-.02f, .08f, warmth));
         return RackUndergrowthSites.Seat(relief, kind, place.x, place.y, yaw, scale, .5f, style);
     }
 }

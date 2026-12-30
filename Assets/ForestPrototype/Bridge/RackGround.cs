@@ -60,7 +60,7 @@ internal sealed class RackGround
         RackHedge.Enclose(area, floor.Rack, Gate);
         Moss(area);
         ground.gameObject.AddComponent<RackDepthFirst>();
-        ground.gameObject.AddComponent<RackDaylight>();
+        floor.RootMoss.Daylight = ground.gameObject.AddComponent<RackDaylight>();
         view.farClipPlane = Mathf.Max(view.farClipPlane, FogReach * 1.5f);
         Debug.Log(FormattableString.Invariant($"CCF_RACK_GROUND x={area.xMin:F2}..{area.xMax:F2} z={area.yMin:F2}..{area.yMax:F2}"));
         if (hills != null) Debug.Log(FormattableString.Invariant($"CCF_RACK_HILLS height={hills.Lowest:F2}..{hills.Highest:F2} steepest={hills.Steepest:F1}"));

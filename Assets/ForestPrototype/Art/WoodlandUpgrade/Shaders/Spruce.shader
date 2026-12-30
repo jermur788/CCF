@@ -219,6 +219,7 @@ Shader "CCF/Woodland/Spruce"
                     surface.emission = surface.albedo * (0.055h + 0.26h * through * sun.color * sun.shadowAttenuation);
                 #endif
                 half4 result = UniversalFragmentPBR(lighting, surface);
+                result.rgb *= RackFloorLight(input.positionWS);
                 result.rgb = MixFog(result.rgb, lighting.fogCoord);
                 return result;
             }

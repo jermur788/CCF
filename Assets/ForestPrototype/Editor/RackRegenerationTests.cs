@@ -691,7 +691,8 @@ public sealed class RackRegenerationTests
         Assert.That(gap.tone, Is.GreaterThan(.9f));
         Assert.That(closed.tone, Is.LessThan(.2f));
         // It fades over the last half cell and is gone beyond the walked rack.
-        Assert.That(report.Brightness(20, 30).known, Is.EqualTo(.5f).Within(.001f));
+        Assert.That(report.Brightness(19.375f, 30).known, Is.EqualTo(.5f).Within(.001f));
+        Assert.That(report.Brightness(20, 30).known, Is.Zero);
         Assert.That(report.Brightness(21.3f, 30).known, Is.Zero);
         float last = 0;
         for (float light = 0; light <= 1; light += .05f)
@@ -699,6 +700,44 @@ public sealed class RackRegenerationTests
             Assert.That(RackRegeneration.Tone(light), Is.GreaterThanOrEqualTo(last).And.InRange(0, 1));
             last = RackRegeneration.Tone(light);
         }
+    }
+
+    // Match the exact colour packing used by WoodlandFloor and the mound grid.
+    static float Gain(RackRegeneration report, float x, float z)
+    {
+        var (tone, known) = report.Brightness(x, z);
+        Color32 packed = new Color(0, 0, tone * known, known);
+        return RackRegeneration.FloorGain(packed);
+    }
+
+    [TestCase(0, .1f)]
+    [TestCase(.01, .32f)]
+    [TestCase(.25, 1.2f)]
+    [TestCase(1, 2.3f)]
+    public void SameScaleInUniformAndMixedStands(double light, float gain)
+    {
+        var data = Floor();
+        foreach (var cell in data["regeneration"]["cells"]) cell["light"] = light;
+        var uniform = Read(data);
+        Assert.That(Gain(uniform, 8.75f, 8.75f), Is.EqualTo(gain).Within(.005f));
+        CellOf(data, 4, 3)["light"] = 1;
+        CellOf(data, 1, 3)["light"] = 0;
+        var mixed = Read(data);
+        Assert.That(Gain(mixed, 8.75f, 8.75f), Is.EqualTo(gain).Within(.005f));
+        Assert.That(Gain(mixed, 10, 8.75f), Is.EqualTo((gain + 2.3f) / 2).Within(.005f));
+    }
+
+    [Test]
+    public void MissingCellsAndGroundOutsideTheReportAreNeutral()
+    {
+        var data = Floor();
+        CellOf(data, 3, 3)["light"] = null;
+        var report = Read(data);
+        Assert.That(Gain(report, 8.75f, 8.75f), Is.EqualTo(1f));
+        Assert.That(Gain(report, 9.95f, 8.75f), Is.EqualTo(1f));
+        Assert.That(Gain(report, -.1f, 8.75f), Is.EqualTo(1f));
+        Assert.That(RackRegeneration.Read(null), Is.Null);
+        Assert.That(RackRegeneration.FloorGain(default), Is.EqualTo(1f));
     }
 
     [Test]

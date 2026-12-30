@@ -208,24 +208,37 @@ internal sealed class RackRegeneration
     public Cell At(float x, float z) => CellM > 0 && lattice.TryGetValue(
         (Mathf.FloorToInt(x / CellM), Mathf.FloorToInt(z / CellM)), out var cell) ? cell : null;
 
-    // How bright to draw the floor at a point, from 0 to 1, and how far that is known. Blends the
-    // four nearest cells, and fades out over the last half cell where the reported ground ends.
+    // Smoothly mix the four cell centres. Towards a missing neighbour, fade to
+    // neutral by the edge of the last reported cell, never across the empty cell.
     public (float tone, float known) Brightness(float x, float z)
     {
-        if (CellM <= 0) return (0, 0);
+        if (At(x, z)?.Light == null) return (0, 0);
         float u = x / CellM - .5f, v = z / CellM - .5f;
         int column = Mathf.FloorToInt(u), row = Mathf.FloorToInt(v);
-        float tone = 0, known = 0;
+        float right = Mathf.SmoothStep(0, 1, u - column);
+        float north = Mathf.SmoothStep(0, 1, v - row);
+        float tone = 0, weightSum = 0, coverage = 1;
         for (int j = 0; j <= 1; j++)
         for (int i = 0; i <= 1; i++)
         {
-            if (!lattice.TryGetValue((column + i, row + j), out var cell) || cell.Light is not float light) continue;
-            float weight = Mathf.Abs(1 - i - (u - column)) * Mathf.Abs(1 - j - (v - row));
+            if (!lattice.TryGetValue((column + i, row + j), out var cell) || cell.Light is not float light)
+            {
+                // Distance from the missing cell's footprint, in half cells.
+                float dx = Mathf.Max(0, 2 * Mathf.Abs(u - column - i) - 1);
+                float dz = Mathf.Max(0, 2 * Mathf.Abs(v - row - j) - 1);
+                coverage = Mathf.Min(coverage, Mathf.SmoothStep(0, 1, Mathf.Sqrt(dx * dx + dz * dz)));
+                continue;
+            }
+            float weight = (i == 0 ? 1 - right : right) * (j == 0 ? 1 - north : north);
             tone += weight * Tone(light);
-            known += weight;
+            weightSum += weight;
         }
-        return known > 0 ? (tone / known, known) : (0, 0);
+        return (tone / weightSum, coverage);
     }
+
+    // One fixed multiplier of linear colour after lighting, before fog.
+    // The floor grid stores tone times coverage in blue and coverage in alpha.
+    internal static float FloorGain(Color cover) => 1 - .90f * cover.a + 2.2f * cover.b;
 
     // A display curve only: the eye tells dim places apart better than bright ones.
     internal static float Tone(float light) => Mathf.Sqrt(light);

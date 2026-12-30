@@ -32,6 +32,8 @@ internal sealed class RackFloorDetails
                 if (!Leaves && material && material.name == "Broadleaf_Litter")
                 {
                     Leaves = new Material(material) { name = "Weathered leaf litter" };
+                    Leaves.shader = Shader.Find("CCF/Woodland/Spruce");
+                    Leaves.EnableKeyword("_ALPHATEST_ON");
                     Leaves.SetColor("_BaseColor", new Color(.78f, .75f, .71f));
                 }
         }
