@@ -753,7 +753,8 @@ await withFreshServer(async ({ url, baseUrl }) => {
       check(/Prune All Eligible Crop Trees/.test(await card()), 'optional pruning matches a live quote');
       await press('#batch-prune-queue');
     }
-    await click('#pending-orders-summary');
+    // The list opens by itself now. A click would close it.
+    if (!await page.locator('#pending-areas').isVisible()) await click('#pending-orders-summary');
     await shot('orders');
     const orderLayout = await page.evaluate(() => {
       const rows = [...document.querySelectorAll('#pending-areas .tree-order')];

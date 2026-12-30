@@ -150,6 +150,7 @@ node tests/quick-mark/quick-mark-api.mjs
 
 The numbers below are from the first bridge delivery. The suite has grown since; each run prints its own counts.
 `dotnet run ... -- --regeneration` runs only the regeneration and planted species group (`RegenerationTests.cs`).
+`--stand`, `--planting` (floor light at every Scenario 1 stage, and draft planting from the 3D walk: `DraftPlantingTests.cs`) and `--bridge` run the other groups. With no argument everything runs.
 The seven Calibration Workbench POSTs are writes, but to the workbench's own stand and casebook. They are registered
 outside the walk lock on purpose, and the suite checks that session, mark, tag, tag/remove and chat/clear leave the
 walked woodland and its lock alone.
