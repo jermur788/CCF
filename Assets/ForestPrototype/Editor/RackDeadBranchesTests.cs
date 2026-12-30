@@ -130,9 +130,9 @@ public sealed class RackDeadBranchesTests
         var crown = RackYoungForms.Prefab("SitkaPole").transform.Find("Crown");
         var foliage = crown.GetComponent<Renderer>().sharedMaterials.Single(m => m.name == "YoungSitkaFoliage");
         var tint = foliage.GetColor("_BaseColor");
-        Assert.That(tint.g, Is.InRange(.55f, .8f));
-        Assert.That(tint.r / tint.g, Is.InRange(1.15f, 1.55f));
-        Assert.That(tint.b / tint.g, Is.InRange(.62f, .9f));
+        Assert.That(tint.g, Is.InRange(.7f, .8f));
+        Assert.That(tint.r / tint.g, Is.InRange(1.04f, 1.13f));
+        Assert.That(tint.b / tint.g, Is.InRange(.8f, .9f));
     }
 
     [TestCase("YoungTrees/SitkaSapling", "YoungSitkaSapling", 3)]
