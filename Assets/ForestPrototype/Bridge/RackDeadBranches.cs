@@ -34,13 +34,12 @@ internal static class RackDeadBranches
 
     // A shared mesh keeps its original pose. Compare collars in mesh space
     // so drooping tips survive even when they hang below the cut.
-    static void Prune(Renderer wood, float heightM, float localCut, int slot = -1)
+    static void Prune(Renderer wood, float heightM, float localCut)
     {
         var block = new MaterialPropertyBlock();
         wood.GetPropertyBlock(block);
         block.SetVector(PruneCut, new Vector4(heightM, localCut, 0, 0));
-        if (slot < 0) wood.SetPropertyBlock(block);
-        else wood.SetPropertyBlock(block, slot);
+        wood.SetPropertyBlock(block);
     }
 
     internal static void Attach(WoodlandSpruce tree, string id, string form, float dbhCm, float prunedHeightM)
@@ -48,7 +47,8 @@ internal static class RackDeadBranches
         if (!tree || form == null) return;
         bool pine = form is "PineInterior" or "PineEdge" or "PineOpen";
         if (!pine && form is not ("CropInterior" or "CropInteriorB" or "CropReleased" or
-            "Habitat" or "BrokenTop" or "Forked" or "ForkedB" or "Wolf" or "CoarseWolf" or "YoungSitkaPole")) return;
+            "Habitat" or "BrokenTop" or "Forked" or "ForkedB" or "Wolf" or "CoarseWolf" or
+            "GentleSweep" or "HeavySide" or "HighFork" or "YoungSitkaPole")) return;
 
         if (!deadwood)
         {
@@ -58,14 +58,6 @@ internal static class RackDeadBranches
             deadwood = spruce.transform.Find("Trunk").GetComponent<MeshRenderer>().sharedMaterials[1];
         }
         Vector3 scale = tree.transform.localScale;
-        if (prunedHeightM > 0)
-        {
-            // The authored B11 stubs use the same material as the new whorls.
-            var trunk = tree.transform.Find("Trunk").GetComponent<MeshRenderer>();
-            int slot = System.Array.IndexOf(trunk.sharedMaterials, deadwood);
-            if (slot >= 0) Prune(trunk, prunedHeightM, prunedHeightM / scale.y, slot);
-        }
-
         uint seed = WoodlandSpruce.Variation(id + "/deadwood");
         float Unit(int shift) => ((seed >> shift) & 255) / 255f;
         float height = tree.sourceHeight * scale.y;
@@ -84,11 +76,14 @@ internal static class RackDeadBranches
         float width = Mathf.Clamp(.52f + dbhCm * .021f, .68f, 1.28f) * Mathf.Lerp(.86f, 1.16f, Unit(0));
         width *= Mathf.Lerp(.89f, 1.08f, Mathf.InverseLerp(.4f, .75f, crownRatio));
         width = Mathf.Min(width, tree.sourceRadius * scale.x * .66f);
+        // Keep the workshop diameters in metres. A broad tree can carry
+        // more wood, but must never stretch these limbs past their design size.
+        if (!pine) width = Mathf.Clamp(width, .88f, 1);
         float span = Mathf.Min(7.5f, top - bottom);
         int whorls = pine ? 0 : span switch
         {
             < 1.5f => 2,
-            < 3 => 4,
+            < 3.8f => 4,
             < 5.3f => 7,
             _ => 10
         };
@@ -97,7 +92,7 @@ internal static class RackDeadBranches
             shapes[(whorls, variant)] = mesh = RackBranchMesh.Build(whorls, variant);
 
         float vertical = span / mesh.bounds.size.y;
-        if (pine) vertical = Mathf.Min(width, vertical);
+        vertical = Mathf.Min(pine ? width : 1, vertical);
         // A swept trunk needs its actual bark axis above the soil pivot.
         Vector3 origin = Vector3.up * ((top - mesh.bounds.max.y * vertical) / scale.y);
         if (pine || form == "CoarseWolf")
@@ -119,6 +114,25 @@ internal static class RackDeadBranches
         holder.transform.localRotation = Quaternion.Euler(0, Unit(4) * 360, 0);
         // Cancel the prefab fit so the twig spread and clearance stay in metres.
         holder.transform.localScale = new Vector3(width / scale.x, vertical / scale.y, width / scale.z);
+        if (form == "GentleSweep")
+        {
+            // Translate each entire limb by its own collar, including all
+            // twigs and caps. Tilting the whole set cuts across the bow.
+            var profile = tree.GetComponent<RackBroadleafStem>();
+            mesh = profile.CopyForFit(mesh);
+            var vertices = mesh.vertices;
+            var collars = mesh.uv4;
+            float fit = dbhCm * .01f / tree.stemDiameter.Evaluate(1.3f / scale.y) / scale.x;
+            var toWood = holder.transform.worldToLocalMatrix * tree.transform.localToWorldMatrix;
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                float y = origin.y + collars[i].x * vertical / scale.y;
+                Vector3 centre = new(profile.centreX.Evaluate(y), 0, profile.centreZ.Evaluate(y));
+                vertices[i] += toWood.MultiplyVector(RackPaintMarks.FitStem(centre, fit));
+            }
+            mesh.vertices = vertices;
+            mesh.RecalculateBounds();
+        }
         holder.AddComponent<MeshFilter>().sharedMesh = mesh;
         var wood = holder.AddComponent<MeshRenderer>();
         wood.sharedMaterial = deadwood;

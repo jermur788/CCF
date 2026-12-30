@@ -144,40 +144,41 @@ public sealed class RackDeadBranchesTests
         Assert.That(block.GetVector("_PruneCut"), Is.EqualTo(Vector4.zero));
     }
 
-    [TestCase("CropInterior", 13)]
-    [TestCase("CropInteriorB", 24)]
-    [TestCase("CropReleased", 13)]
-    [TestCase("Forked", 29)]
-    [TestCase("ForkedB", 34)]
-    [TestCase("BrokenTop", 27)]
-    [TestCase("Habitat", 13)]
-    [TestCase("Wolf", 19)]
-    public void AuthoredLimbsIncludeTheirCapsAndLateralsButNeverTheBrokenLeader(string form, int limbs)
+    [TestCase("CropInterior")]
+    [TestCase("CropInteriorB")]
+    [TestCase("CropReleased")]
+    [TestCase("Forked")]
+    [TestCase("ForkedB")]
+    [TestCase("BrokenTop")]
+    [TestCase("Habitat")]
+    [TestCase("Wolf")]
+    [TestCase("GentleSweep")]
+    [TestCase("HeavySide")]
+    [TestCase("HighFork")]
+    public void NoCrownScaledStubsRemainAndTheBrokenLeaderSurvives(string form)
     {
         var prefab = Resources.Load<GameObject>("SitkaB11/Sitka" + form);
         var mesh = prefab.transform.Find("Trunk").GetComponent<MeshFilter>().sharedMesh;
+        if (form != "BrokenTop")
+        {
+            Assert.That(mesh.GetIndexCount(1), Is.Zero);
+            return;
+        }
         using var data = MeshUtility.AcquireReadOnlyMeshData(mesh);
-        using var tags = new NativeArray<Vector2>(mesh.vertexCount, Allocator.Temp);
         using var points = new NativeArray<Vector3>(mesh.vertexCount, Allocator.Temp);
         using var faces = new NativeArray<int>((int)mesh.GetIndexCount(1), Allocator.Temp);
-        data[0].GetUVs(3, tags);
         data[0].GetVertices(points);
         data[0].GetIndices(faces, 1);
-        var heights = new System.Collections.Generic.HashSet<float>();
-        for (int i = 0; i < faces.Length; i += 3)
-        {
-            int v = faces[i];
-            var tag = tags[v];
-            Assert.That(tags[faces[i + 1]] == tag && tags[faces[i + 2]] == tag, "Split deadwood face");
-            if (points[v].y > 12) Assert.That(tag, Is.EqualTo(Vector2.zero));
-            else
-            {
-                Assert.That(tag.y, Is.EqualTo(1));
-                Assert.That(tag.x, Is.InRange(1f, 11f));
-                heights.Add(tag.x);
-            }
-        }
-        Assert.That(heights.Count, Is.EqualTo(limbs));
+        Assert.That(faces.Length, Is.Positive);
+        foreach (int i in faces) Assert.That(points[i].y, Is.GreaterThan(12));
+    }
+
+    [Test]
+    public void CoarseTrunkKeepsItsBoleAndEightButtressesOnly()
+    {
+        var prefab = Resources.Load<GameObject>("SitkaDefects/SitkaCoarseWolf");
+        var mesh = prefab.transform.Find("Trunk").GetComponent<MeshFilter>().sharedMesh;
+        Assert.That(mesh.GetIndexCount(0) / 3, Is.EqualTo(1448 + 8 * 60));
     }
 
     [TestCase("CropInteriorB")]
@@ -189,16 +190,136 @@ public sealed class RackDeadBranchesTests
         tree.Root(new Vector2(.3f, -.2f));
         var bark = tree.transform.Find("Trunk").GetComponent<Renderer>();
         var block = new MaterialPropertyBlock();
-        bark.GetPropertyBlock(block, 1);
-        var wood = block.GetVector("_TreeData");
-        Assert.That(wood.x, Is.Positive);
-        var cut = block.GetVector("_PruneCut");
-        Assert.That(cut.x, Is.EqualTo(9));
-        Assert.That(cut.y * tree.transform.localScale.y, Is.EqualTo(9f).Within(.0001f));
         bark.GetPropertyBlock(block);
+        Assert.That(block.GetVector("_TreeData").x, Is.Positive);
         Assert.That(block.GetVector("_PruneCut"), Is.EqualTo(Vector4.zero));
-        Assert.That(block.GetVector("_TreeData"), Is.EqualTo(wood));
         Assert.That(bark.enabled && tree.transform.Find("Crown").GetComponent<Renderer>().enabled);
+    }
+
+    // Ray along +X. An odd number of crossings puts the collar inside
+    // the fitted bark. Test the triangles rather than an idealised cylinder.
+    static bool Inside(Vector3 centre, Vector3[] bark, int[] faces)
+    {
+        int crossings = 0;
+        for (int i = 0; i < faces.Length; i += 3)
+        {
+            Vector3 a = bark[faces[i]] - centre;
+            Vector3 b = bark[faces[i + 1]] - centre;
+            Vector3 c = bark[faces[i + 2]] - centre;
+            if (a.y > 0 && b.y > 0 && c.y > 0 || a.y < 0 && b.y < 0 && c.y < 0) continue;
+            Vector3 ab = b - a, ac = c - a;
+            float det = ab.y * ac.z - ab.z * ac.y;
+            if (Mathf.Abs(det) < 1e-10f) continue;
+            float u = (a.z * ac.y - a.y * ac.z) / det;
+            float v = (a.y * ab.z - a.z * ab.y) / det;
+            if (u >= 0 && v >= 0 && u + v <= 1 && a.x + u * ab.x + v * ac.x > 0) crossings++;
+        }
+        return crossings % 2 == 1;
+    }
+
+    [Test]
+    public void FittedCollarsEnterTheBarkAtRealWalkSizes()
+    {
+        int trees = 0, limbs = 0;
+        float min = float.MaxValue, max = 0, minBark = float.MaxValue, maxBark = 0;
+        void Check(string id, string form, float height, float dbh, float radius)
+        {
+            trees++;
+            string resource = form == "YoungSitkaPole" ? "YoungTrees/SitkaPole" :
+                form == "CoarseWolf" ? "SitkaDefects/SitkaCoarseWolf" : "SitkaB11/Sitka" + form;
+            var tree = Fit(resource, form, id, height, dbh, radius);
+            var wood = Wood(tree);
+            if (!wood) return;
+            var trunk = tree.transform.Find("Trunk");
+            var mesh = MeshOf(trunk);
+            using var data = MeshUtility.AcquireReadOnlyMeshData(mesh);
+            using var points = new NativeArray<Vector3>(mesh.vertexCount, Allocator.Temp);
+            using var indices = new NativeArray<int>((int)mesh.GetIndexCount(0), Allocator.Temp);
+            data[0].GetVertices(points);
+            data[0].GetIndices(indices, 0);
+            var block = new MaterialPropertyBlock();
+            trunk.GetComponent<Renderer>().GetPropertyBlock(block);
+            float fit = block.GetVector("_TreeData").x;
+            var bark = points.ToArray().Select(p => trunk.TransformPoint(RackPaintMarks.FitStem(p, fit))).ToArray();
+            int[] faces = indices.ToArray();
+            var vertices = MeshOf(wood).vertices.Select(p => wood.TransformPoint(p)).ToArray();
+            var tags = MeshOf(wood).uv4;
+            Assert.That(vertices.Min(p => p.y), Is.GreaterThanOrEqualTo(2.2999f), id);
+            Assert.That(vertices.Max(p => p.y), Is.LessThan(RackDeadBranches.CrownBase(tree)), id);
+            // Each collar starts with one UV-seamed triangle or square ring.
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                if (i > 0 && tags[i].x == tags[i - 1].x) continue;
+                int sides = Vector3.Distance(vertices[i], vertices[i + 3]) < .00001f ? 3 : 4;
+                Vector3 centre = Vector3.zero;
+                for (int j = 0; j < sides; j++) centre += vertices[i + j];
+                centre /= sides;
+                Assert.That(Inside(centre, bark, faces), Is.True, $"{form} {id} at {centre:F4}");
+                for (int j = 0; j < sides; j++)
+                {
+                    float mm = Vector3.Distance(vertices[i + j], centre) * 2000;
+                    min = Mathf.Min(min, mm);
+                    max = Mathf.Max(max, mm);
+                }
+                // Locate the exit along the built centreline. Interpolate
+                // the same rings as the renderer, accounting for both scales.
+                for (int ring = 1; ring < 4; ring++)
+                {
+                    int next = i + ring * (sides + 1);
+                    Vector3 end = Vector3.zero;
+                    for (int j = 0; j < sides; j++) end += vertices[next + j];
+                    end /= sides;
+                    if (Inside(end, bark, faces)) { centre = end; continue; }
+                    float lo = 0, hi = 1;
+                    for (int step = 0; step < 7; step++)
+                    {
+                        float mid = (lo + hi) / 2;
+                        if (Inside(Vector3.Lerp(centre, end, mid), bark, faces)) lo = mid;
+                        else hi = mid;
+                    }
+                    for (int j = 0; j < sides; j++)
+                    {
+                        var a = vertices[next + j - sides - 1] - centre;
+                        var b = vertices[next + j] - end;
+                        float mm = Vector3.Lerp(a, b, hi).magnitude * 2000;
+                        minBark = Mathf.Min(minBark, mm);
+                        maxBark = Mathf.Max(maxBark, mm);
+                    }
+                    break;
+                }
+                limbs++;
+            }
+        }
+
+        foreach (string form in new[] { "GentleSweep", "HeavySide", "HighFork", "CropInterior", "CropInteriorB",
+            "CropReleased", "Forked", "ForkedB", "Wolf", "CoarseWolf", "BrokenTop", "Habitat" })
+        {
+            Check("MA-A-0177", form, 17, 24, 2);
+            Check("MA-A-0032", form, 23, 37, 3.8f);
+        }
+        // Optional full survey from the private server, including hash and
+        // form columns computed independently with the Stand Map functions.
+        string path = System.Environment.GetEnvironmentVariable("CCF_SITKA_SURVEY");
+        if (!string.IsNullOrEmpty(path))
+        {
+            foreach (var t in JArray.Parse(System.IO.File.ReadAllText(path)))
+            {
+                string id = (string)t["treeId"], supplied = (string)t["sitkaVisualForm"];
+                float height = (float)t["heightM"];
+                Assert.That(WoodlandSpruce.Variation(id + "/subtle"), Is.EqualTo((uint)t["hash"]));
+                string pick = RackSitkaForms.WalkForm(id, supplied, (string)t["form"]["defectNote"]);
+                Assert.That(pick, Is.EqualTo((string)t["model"]), id);
+                string form = RackYoungForms.Pick("sitka-spruce", height, supplied) == "SitkaPole"
+                    ? "YoungSitkaPole" : pick == "Wolf" ? "CoarseWolf" : pick;
+                Check(id, form, height, (float)t["dbhCm"], (float)t["crownRadiusM"]);
+            }
+        }
+        TestContext.WriteLine($"Fitted {trees} Sitkas, {limbs} limbs, collar diameter {min:F3} to {max:F3} mm, bark {minBark:F3} to {maxBark:F3} mm");
+        Assert.That(limbs, Is.Positive);
+        Assert.That(minBark, Is.GreaterThanOrEqualTo(4));
+        Assert.That(maxBark, Is.LessThanOrEqualTo(19));
+        Assert.That(min, Is.GreaterThanOrEqualTo(4));
+        Assert.That(max, Is.LessThanOrEqualTo(19));
     }
 
     [Test]
@@ -230,4 +351,67 @@ public sealed class RackDeadBranchesTests
     [TestCase("{'pruned': true, 'crownBaseHeightM': Infinity}", 0)]
     public void OnlyAnExecutedFiniteCutCanClearWood(string json, float expected) =>
         Assert.That(RackSession.PrunedHeight(JObject.Parse(json)), Is.EqualTo(expected));
+
+    [TestCase("MA-A-0074", "CropInteriorB", "Minor sweep", 3813275119u, "GentleSweep")]
+    [TestCase("MA-A-0004", "CropInteriorB", "Straight bole", 199310930u, "CropInteriorB")]
+    [TestCase("MA-A-0112", "CropInteriorB", "Straight bole", 3162828510u, "HeavySide")]
+    [TestCase("MA-A-0104", "CropInterior", "Straight bole", 3902767526u, "HighFork")]
+    [TestCase("MA-A-0075", "Wolf", "Coarse branching", 1717821313u, "CoarseWolf")]
+    public void SnapshotChoosesTheSameSilhouetteAcrossMarks(string id, string supplied, string defect, uint hash, string expected)
+    {
+        Assert.That(WoodlandSpruce.Variation(id + "/subtle"), Is.EqualTo(hash));
+        foreach (string mark in new[] { "", "crop", "habitat" })
+        {
+            var tree = RackSitkaForms.Create(id, root.transform, mark == "habitat", mark == "crop", supplied, out var form, defect);
+            Assert.That(form, Is.EqualTo(expected));
+            Assert.That(tree.name, Does.StartWith("Sitka" + expected));
+            Assert.That(tree.parts.All(p => p.GetComponent<MeshFilter>().sharedMesh), Is.True);
+            if (form == "GentleSweep") Assert.That(tree.GetComponent<RackBroadleafStem>(), Is.Not.Null);
+        }
+    }
+
+    [Test]
+    public void ThinSitkaCollarsStayWithinNineteenMillimetres()
+    {
+        foreach (int levels in new[] { 2, 4, 7, 10 })
+        for (int variant = 0; variant < 8; variant++)
+        {
+            var mesh = RackBranchMesh.Build(levels, variant);
+            try
+            {
+                var points = mesh.vertices;
+                var tags = mesh.uv4;
+                foreach (var group in Enumerable.Range(0, points.Length).GroupBy(i => tags[i].x))
+                {
+                    var centre = Vector3.up * group.Key;
+                    float diameter = group.Min(i => Vector3.Distance(centre, points[i])) * 2000;
+                    Assert.That(diameter, Is.InRange(4f, 19f), mesh.name);
+                }
+            }
+            finally { Object.DestroyImmediate(mesh); }
+        }
+    }
+    // A repeatable fingerprint of the original peg variants for comparisons across builds.
+    [Test]
+    public void PinePegGeometryIsStable()
+    {
+        uint hash = 2166136261;
+        void Add(int v) => hash = unchecked((hash ^ (uint)v) * 16777619);
+        for (int i = 0; i < 8; i++)
+        {
+            var mesh = RackBranchMesh.Build(0, i);
+            try
+            {
+                foreach (var p in mesh.vertices)
+                {
+                    Add(Mathf.RoundToInt(p.x * 100000));
+                    Add(Mathf.RoundToInt(p.y * 100000));
+                    Add(Mathf.RoundToInt(p.z * 100000));
+                }
+                foreach (int index in mesh.triangles) Add(index);
+            }
+            finally { Object.DestroyImmediate(mesh); }
+        }
+        Assert.That(hash, Is.EqualTo(474142498u));
+    }
 }

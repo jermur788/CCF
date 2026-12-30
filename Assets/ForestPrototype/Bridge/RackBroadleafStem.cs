@@ -87,8 +87,20 @@ public sealed class RackBroadleafStem : MonoBehaviour
     // soil (in the parent's space), or null if the crown has no bark there.
     public MeshCollider BranchCollider(float reach) => Collider("Crown", true, reach / transform.localScale.y);
 
+    // A swept Sitka's dead branches are fitted to this tree alone.
+    internal Mesh CopyForFit(Mesh source)
+    {
+        var copy = Instantiate(source);
+        fitted.Add(copy);
+        return copy;
+    }
+
     void OnDestroy()
     {
-        foreach (var mesh in fitted) Destroy(mesh);
+        foreach (var mesh in fitted)
+        {
+            if (Application.isPlaying) Destroy(mesh);
+            else DestroyImmediate(mesh);
+        }
     }
 }

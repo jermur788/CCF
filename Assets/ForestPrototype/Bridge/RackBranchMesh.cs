@@ -39,31 +39,72 @@ internal sealed class RackBranchMesh
         // Pine has a short broken peg or two at the crown, never a spruce whorl.
         if (whorls == 0)
         {
-            Limb(0, 0, Range(.26f, .43f), true);
-            if (random.Next(3) != 0) Limb(Range(1.7f, 4.3f), Range(.28f, .54f), Range(.22f, .34f), true);
+            PinePeg(0, 0, Range(.26f, .43f));
+            if (random.Next(3) != 0) PinePeg(Range(1.7f, 4.3f), Range(.28f, .54f), Range(.22f, .34f));
             return;
         }
 
+        // Workshop new_deadwood.py, in metres. Shorter sets use closer
+        // whorls so even a short clear stem needs little vertical compression.
+        float spacing = whorls switch { 2 => .19f, 4 => .37f, _ => .55f };
         float phase = Range(0, 6);
         for (int level = 0; level < whorls; level++)
         {
             float upper = (float)level / (whorls - 1);
-            float y = .63f * level + Range(-.11f, .11f);
-            phase += Range(1.4f, 4.5f);
-            int count = random.Next(2, 4) + Mathf.RoundToInt(upper * 2);
+            float y = spacing * level + Range(-.06f, .06f);
+            phase += Range(.5f, 1.2f);
+            int count = random.Next(4, 7) + Mathf.RoundToInt(.8f * upper);
             for (int i = 0; i < count; i++)
             {
-                float angle = phase + (i + Range(-.32f, .32f)) * (2 * Mathf.PI / count);
-                bool broken = Range(0, 1) < Mathf.Lerp(.65f, .14f, upper);
-                float reach = broken ? Range(.23f, .52f) : Range(.57f, 1.15f) * (.58f + .78f * upper);
-                Limb(angle, y + Range(-.085f, .085f), reach, broken);
+                float angle = phase + (i + Range(-.22f, .22f)) * (2 * Mathf.PI / count);
+                bool broken = Range(0, 1) < Mathf.Lerp(.66f, .24f, upper);
+                float reach = broken ? Range(.23f, .46f) : Range(.62f, 1.12f) * (.66f + .56f * upper);
+                SitkaLimb(angle, y + Range(-.05f, .05f), reach, broken);
             }
+            if (level + 1 < whorls && random.Next(4) != 0)
+                SitkaLimb(Range(0, 2 * Mathf.PI), y + spacing * .5f, Range(.24f, .36f), true, true);
         }
     }
 
-    // A small rise at the collar, then a crooked sweep down. Laterals begin
-    // on the centreline of the main branch so there are no detached twigs.
-    void Limb(float angle, float y, float length, bool broken)
+    void SitkaLimb(float angle, float y, float length, bool broken, bool fine = false)
+    {
+        collarHeight = y;
+        Vector3 along = new(Mathf.Cos(angle), 0, Mathf.Sin(angle));
+        Vector3 side = Vector3.Cross(Vector3.up, along);
+        float rise = Range(.02f, .22f), drop = rise + Range(.04f, .26f);
+        float bow = Range(-.1f, .1f);
+        Vector3 At(float t) => Vector3.up * y + length * (along * t + side * (bow * t * t)
+            + Vector3.up * (rise * t - drop * t * t));
+
+        float grown = broken ? length / Range(.35f, .7f) : length;
+        float mm = fine ? Range(6, 8) : (8.6f + 7.4f * Mathf.Min(grown, 1.35f)) * Range(.86f, 1.14f);
+        float radius = Mathf.Min(mm, 18.9f) * .0005f;
+        float tone = Range(.62f, .97f);
+        path[0] = At(0);
+        path[1] = At(.26f);
+        path[2] = At(.63f) + side * Range(-.008f, .008f);
+        path[3] = At(1);
+        Tube(4, broken ? 3 : 4, radius, broken ? Mathf.Max(.00265f / radius, Mathf.Pow(1 - length / grown, .72f)) : .035f, tone);
+
+        // Start on a straight segment of the actual parent, never on an
+        // approximation of its curve. Twig overwrites the scratch path.
+        Vector3 a = path[1], b = path[2], c = path[3];
+        int count = fine ? 0 : broken ? random.Next(2) : random.Next(3, 6);
+        float sign = random.Next(2) == 1 ? 1 : -1;
+        for (int i = 0; i < count; i++, sign = -sign)
+        {
+            float t = broken ? Range(.45f, .9f) : .26f + (i + Range(.1f, .9f)) * .66f / count;
+            Vector3 joint = t < .63f ? Vector3.Lerp(a, b, (t - .26f) / .37f) : Vector3.Lerp(b, c, (t - .63f) / .37f);
+            Vector3 direction = (along * Range(.35f, .85f) + side * sign * Range(.55f, .95f)
+                + Vector3.up * Range(-.62f, .06f)).normalized;
+            float size = broken ? Range(.07f, .2f) : Range(.12f, .34f) * (1.25f - .6f * t);
+            Vector3 bend = joint + direction * (.55f * size) + Vector3.up * Range(-.012f, .01f);
+            Vector3 tip = joint + direction * size - Vector3.up * Range(0, .15f) * size;
+            Twig(joint, bend, tip, Mathf.Min(Range(.0016f, .0026f), radius * (1 - t)), tone);
+        }
+    }
+
+    void PinePeg(float angle, float y, float length)
     {
         // Every lateral, spur and end cap belongs to the same cut at the stem.
         collarHeight = y;
@@ -82,29 +123,16 @@ internal sealed class RackBranchMesh
         path[1] = collar;
         path[2] = elbow;
         path[3] = end;
-        Tube(4, 6, radius, broken ? .49f : .16f, tone);
-        if (broken && random.Next(4) != 0) return;
+        Tube(4, 6, radius, .49f, tone);
+        if (random.Next(4) != 0) return;
 
-        int twigs = broken ? 1 : random.Next(2, 5);
         float sign = random.Next(2) == 1 ? 1 : -1;
-        for (int i = 0; i < twigs; i++, sign = -sign)
-        {
-            var joint = i switch {
-                0 => elbow, 1 => Vector3.Lerp(collar, elbow, Range(.15f, .7f)),
-                2 => Vector3.Lerp(elbow, end, Range(.3f, .62f)), _ => collar
-            };
-            Vector3 direction = along * Range(.18f, .84f) + side * sign * Range(.25f, .76f)
-                + Vector3.up * Range(-.82f, .27f);
-            Vector3 twig = direction * (length * Range(.2f, .45f));
-            var crook = joint + twig * .53f + Vector3.up * Range(-.04f, .055f);
-            var tip = joint + twig + side * Range(-.04f, .04f);
-            Twig(joint, crook, tip, radius * Range(.28f, .44f), tone);
-            if (twig.sqrMagnitude > .066f && random.Next(2) == 0)
-            {
-                Vector3 spur = twig * .22f - Vector3.up * Range(.04f, .14f) - side * .06f * sign;
-                Twig(crook, crook + spur * .6f + along * .025f, crook + spur, .0045f, tone);
-            }
-        }
+        Vector3 direction = along * Range(.18f, .84f) + side * sign * Range(.25f, .76f)
+            + Vector3.up * Range(-.82f, .27f);
+        Vector3 twig = direction * (length * Range(.2f, .45f));
+        var crook = elbow + twig * .53f + Vector3.up * Range(-.04f, .055f);
+        var tip = elbow + twig + side * Range(-.04f, .04f);
+        Twig(elbow, crook, tip, radius * Range(.28f, .44f), tone);
     }
 
     void Twig(Vector3 joint, Vector3 crook, Vector3 tip, float radius, float tone)
