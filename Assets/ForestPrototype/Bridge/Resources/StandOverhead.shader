@@ -7,6 +7,7 @@ Shader "Hidden/CCF/StandOverhead"
         _Ruts ("Racks", 2D) = "white" {}
         _Tile ("Floor tile (m)", Float) = 4
         _Tone ("Floor tint", Vector) = (1,1,1,1)
+        _Track ("Plain rack colour (w = 1 to use it)", Vector) = (0,0,0,0)
     }
     SubShader
     {
@@ -18,7 +19,7 @@ Shader "Hidden/CCF/StandOverhead"
         sampler2D _Albedo, _Bump, _StandShadow, _Ruts;
         float4 _StandBounds, _StandFrame, _Stem, _Tint, _Strip;
         float _Threshold, _Strength, _Foliage, _Trunk, _Surface, _Tile;
-        float4 _Tone;
+        float4 _Tone, _Track;
 
         struct Input
         {
@@ -156,6 +157,9 @@ Shader "Hidden/CCF/StandOverhead"
                 clip(min(p, _StandBounds.zw - p));
                 float2 uv = _Surface == 2 ? float2(i.world.x - _Strip.x, p.y) : float2(i.world.z - _Strip.y, p.x);
                 soil = tex2D(_Ruts, uv / 4).rgb;
+                // Plain earth with two narrow ruts, 1.75 m apart.
+                if (_Track.w > 0)
+                    soil = _Track.rgb * (.56 + .44 * smoothstep(.05, .14, abs(abs(uv.x - 2) - .875)));
             }
             return float4(soil * Light(i.world, float3(0,1,0), true), 1);
         }

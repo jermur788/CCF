@@ -126,7 +126,9 @@ internal sealed class RackOverhead : IDisposable
             bool vertical = start.x == end.x;
             var halfWidth = vertical ? Vector2.right * 2 : Vector2.up * 2;
             var track = new Rect(start - halfWidth, end - start + halfWidth * 2);
-            if (bounds.Overlaps(track)) Strip(track, vertical ? 2 : 3, assets.Floor);
+            // An incomplete rack says nothing about its floor, so its neighbour decides.
+            bool sitka = stand.Where(map => map.Contains((start + end) / 2, .02f)).All(map => map.Partial || SitkaFloor(map));
+            if (bounds.Overlaps(track)) Strip(track, vertical ? 2 : 3, sitka ? assets.Floor : assets.MixedFloor);
         }
     }
 

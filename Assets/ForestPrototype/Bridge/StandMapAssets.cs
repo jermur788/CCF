@@ -68,6 +68,8 @@ internal sealed class StandMapAssets : IDisposable
             mixedFloor.SetFloat("_Tile", 8);
             // The mean of groundAttributes' slow moss and litter tint.
             mixedFloor.SetVector("_Tone", new Vector4(.960f, .990f, .921f, 1));
+            // The rack between them is plainer and greyer there. Matched to a Stand Map capture.
+            mixedFloor.SetVector("_Track", new Vector4(.144f, .106f, .055f, 1));
             return mixedFloor;
         }
     }
@@ -122,6 +124,9 @@ internal sealed class StandMapAssets : IDisposable
         return species[id][form];
     }
 
+    // Main-thread work to do before letting the next frame start.
+    const int SliceMs = 8;
+
     // Load these species in small steps while the opening picture still covers the walk.
     // The files are unpacked on worker threads. Only textures and meshes need the main thread.
     public IEnumerator Prepare(IEnumerable<string> ids)
@@ -135,11 +140,17 @@ internal sealed class StandMapAssets : IDisposable
             var bytes = Take(file.asset as TextAsset, id);
             reads.Add((id, Task.Run(() => Read(id, bytes))));
         }
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         foreach (var (id, pack) in reads)
         {
             while (!pack.IsCompleted) yield return null;
             var steps = Build(id, pack.GetAwaiter().GetResult());
-            while (steps.MoveNext()) yield return null;
+            while (steps.MoveNext())
+            {
+                if (clock.ElapsedMilliseconds < SliceMs) continue;
+                yield return null;
+                clock.Restart();
+            }
         }
     }
 

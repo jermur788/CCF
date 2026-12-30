@@ -272,7 +272,7 @@ public sealed class RackTabletLookTests
         var steps = prepared.Prepare(ids.Concat(ids));
         int count = 0;
         for (; steps.MoveNext(); count++) yield return null;
-        Assert.That(count, Is.GreaterThan(20), "one small step at a time");
+        Assert.That(count, Is.GreaterThan(3), "in small steps");
         foreach (string id in ids)
         {
             var a = Field<Dictionary<string, Dictionary<string, StandMapAssets.Model>>>(prepared, "species")[id];
@@ -337,6 +337,8 @@ public sealed class RackTabletLookTests
         Assert.That(assets.Floor.GetFloat("_Tile"), Is.EqualTo(4));
         Assert.That(assets.Floor.GetVector("_Tone"), Is.EqualTo(Vector4.one));
         Assert.That(assets.MixedFloor.GetFloat("_Tile"), Is.EqualTo(8));
+        Assert.That(assets.Floor.GetVector("_Track").w, Is.Zero, "the Sitka rack keeps its own ruts");
+        Assert.That(assets.MixedFloor.GetVector("_Track").w, Is.EqualTo(1));
         Assert.That(assets.MixedFloor.GetTexture("_Albedo"), Is.Not.SameAs(assets.Floor.GetTexture("_Albedo")));
     }
 
