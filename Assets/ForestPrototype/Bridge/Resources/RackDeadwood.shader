@@ -64,7 +64,7 @@ Shader "CCF/Rack/Sitka deadwood"
                 float3 axis = TransformObjectToWorldDir(v.tube.xyz);
                 float3 across = SafeNormalize(cross(axis, GetWorldSpaceViewDir(p)));
                 float depth = max(.01, -TransformWorldToView(p).z);
-                float pixels = .5 * _ScreenParams.y * UNITY_MATRIX_P._m11 / depth;
+                float pixels = .5 * _ScreenParams.y * abs(UNITY_MATRIX_P._m11) / depth;
                 float radius = length(TransformObjectToWorldDir(v.normal * v.tube.w, false)) * pixels;
                 // Even a triangular section reaches only half its radius on
                 // one side. Make room for a filter one pixel either side.
