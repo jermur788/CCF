@@ -1424,7 +1424,9 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   function focusMapViewport() {
     const host = byId('view25d-host');
     if (standViewAvailable && host && !host.hidden && typeof host.focus === 'function') {
-      if (!host.contains(document.activeElement)) host.focus({ preventScroll: true });
+      if (!host.contains(document.activeElement) || document.activeElement.closest?.('.field-tags button')) {
+        host.focus({ preventScroll: true });
+      }
       if (host.contains(document.activeElement)) {
         mapPressFocus = host;
         return true;
@@ -3777,6 +3779,10 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (await returnApprovedPlanToDraft()) { showPane('plan'); byId('plan-heading').focus(); }
   }
 
+  // Pointer and number-key ticks continue the map shortcut sequence. Activating a control
+  // with the keyboard instead keeps focus there for the next native Space or Tab.
+  let focusMapAfterTick = false;
+
   // Every competitor tick (checkbox, 1-5, a numbered badge on the map) goes through here. Repair 1 (F-01): with an approved
   // plan the first tick returns the plan to draft with every order kept (commands.js returnApprovedPlanToDraft, existing
   // calls only), then the tick is made; nothing is executed and nothing in the plan is lost. If the plan could not be put back
@@ -3787,7 +3793,10 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       if (!(await returnApprovedPlanToDraft())) { renderAll(); return; }
       if (state.areaId !== areaId) return;
     }
+    const returnToMap = focusMapAfterTick;
+    focusMapAfterTick = false;
     toggleDraft(treeId, on);
+    if (returnToMap && draftOf(state.areaId).includes(treeId) === on) focusMapViewport();
   }
 
   async function handleMapIntent(intent) {
@@ -4036,6 +4045,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   // contexts and whenever a modal dialog (every confirmation is one) is open; zero unguarded shortcuts exist for Approve,
   // Execute, Advance Year, Skip or session reset.
   function onKeyDown(event) {
+    focusMapAfterTick = false;
     // Time-advance safety: a held Enter or Space never presses a time control. Opening the time menu from the keyboard moves
     // focus onto its Advance Year item, so an auto-repeated Enter would otherwise land there and advance a year.
     if (event.repeat && (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') && isTimeControl(event.target)) {
@@ -4190,6 +4200,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   const SHORTCUT_HANDLERS = {
     // 1-5: tick or untick a competitor of the selected Crop Tree. Never a lens switch, even with no Crop Tree selected.
     tick(shortcut, event) {
+      focusMapAfterTick = true;
       event.preventDefault();
       if (!tickCompetitorByKey(shortcut.rank, event) && !event.repeat) announce(TICK_KEY_HINT);
     },
@@ -4928,7 +4939,10 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (typeof document.addEventListener === 'function') {
       document.addEventListener('focusin', onPaneFocusIn);
       // A click ends F6 navigation even inside the same pane, where focusin may never fire.
-      document.addEventListener('pointerdown', () => { paneFocusFromF6 = null; }, true);
+      document.addEventListener('pointerdown', (event) => {
+        paneFocusFromF6 = null;
+        focusMapAfterTick = Boolean(event.target.closest?.('.comp-rows label, .field-tags button'));
+      }, true);
     }
     document.documentElement.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', () => { spaceQueuedCompetitors = false; });

@@ -904,7 +904,7 @@ function findTreeButton(id, text, areaId, treeId) {
   return button;
 }
 
-// The buttons that find the trees a half's counts mention. They go right under those counts.
+// Find the trees mentioned in this half’s warnings.
 function halfFinders(figures, view) {
   const rackId = rackIdsOf(view)?.[0];
   const shown = [
