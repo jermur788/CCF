@@ -106,9 +106,11 @@ internal sealed class RackWalkHud : IRackHudView
     static void Visible(VisualElement element, bool show) =>
         element.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
 
-    public RackWalkHud(VisualElement root, RackOverhead prepared = null)
+    public RackWalkHud(VisualElement root) : this(root, new RackOverhead()) { }
+
+    public RackWalkHud(VisualElement root, RackOverhead overhead)
     {
-        overhead = prepared ?? new RackOverhead();
+        this.overhead = overhead;
         root.styleSheets.Add(Resources.Load<StyleSheet>("WalkOverlays"));
         layer = Box(root, "rack-hud");
         minimap = new RackMinimap(overhead);
