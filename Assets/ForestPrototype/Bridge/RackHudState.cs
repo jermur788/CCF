@@ -78,7 +78,6 @@ internal sealed class RackDisplay
         return id;
     }
 
-    public void ShowCompetitors() => lens = RackLens.On;
     public bool Raised { get; private set; }
     bool hasChecks;
     public bool ShortObjectives { get; private set; }

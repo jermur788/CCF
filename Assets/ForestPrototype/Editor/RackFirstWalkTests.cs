@@ -537,6 +537,33 @@ public sealed class RackFirstWalkTests
         });
     }
 
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    public void LateRanksJoinJustTheSprayedGroupWithoutChangingLens(int cycles)
+    {
+        PlayerPrefs.DeleteKey(RackPreferences.AutoKey);
+        var bridge = Woodland();
+        var reading = bridge.Hold("rack-snapshot", 2);
+        Run(bridge, async walk =>
+        {
+            walk.Stand.DismissIntroduction();
+            for (int i = 0; i < cycles; i++) walk.Stand.CycleLens(walk.Display);
+            try
+            {
+                walk.Session.Propose(Starter, "CropTree");
+                await RackSessionTests.WaitFor(() => !walk.Session.Sending);
+                Assert.That(walk.Frame().Lens, Is.EqualTo((RackLens)cycles));
+                Assert.That(walk.Ringed(RingKind.Competitor, rank: 1), Is.Empty);
+            }
+            finally { reading.TrySetResult(true); }
+            await RackSessionTests.WaitFor(() => !walk.Session.ReadingOwed);
+            Assert.That(walk.Frame().Lens, Is.EqualTo((RackLens)cycles));
+            Assert.That(walk.Ringed(RingKind.Competitor, rank: 1), Is.EqualTo(new[] { Rival }));
+            Assert.That(walk.Ringed(RingKind.CropCandidate).Any(), Is.EqualTo(cycles == 1));
+        });
+    }
+
     [Test]
     public void CornerMapOptInShowsOneOrTwoRacksAndHidesAgain()
     {

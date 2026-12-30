@@ -344,7 +344,6 @@ internal sealed class RackStand
     readonly RackLensFocus focus = new();
     (string Crop, string Habitat, bool CropOn, bool HabitatOn, object Ranks, RackCandidates Candidates, int Marks, int Intent)? ringsFor;
     string selected, aimedGroup;
-    string showAfterSpray;
     float aimedSeconds;
     float fade;
     MeshRenderer ringRenderer;
@@ -811,7 +810,8 @@ internal sealed class RackStand
         if (actual == "CropTree" && !session.UndoConfirmed)
         {
             selected = id;
-            if (RackPreferences.AutoShow) showAfterSpray = id;
+            // Compare just this group. A later ranks snapshot rebuilds its rings.
+            if (RackPreferences.AutoShow) release.Compare(id, session.CanMark);
         }
         string before = spray;
         spray = RackGestures.AfterConfirm(spray, actual, session.UndoConfirmed, session.AutoFell);
@@ -1292,11 +1292,6 @@ internal sealed class RackStand
             (keys?.enterKey.wasPressedThisFrame == true || keys?.numpadEnterKey.wasPressedThisFrame == true))
             DismissIntroduction();
         var section = TracksHalf(session) ? Rect.MinMaxRect(rackArea.xMin, rackArea.yMin, rackArea.xMax, middle) : default;
-        if (showAfterSpray != null)
-        {
-            if (byId[showAfterSpray].mark == "CropTree") display.ShowCompetitors();
-            showAfterSpray = null;
-        }
         var guide = opening ? RackCoach.Introduction(firstReport?.Starter == null ? null : RackCoach.Short(byId[firstReport.Starter].name)) :
             firstReport != null ? RackCoach.FirstGuide(firstReport, id => byId[id].name, spray, display.Lens(firstReport.Step)) :
             field != null ? field.Guide(here, forward.y,
