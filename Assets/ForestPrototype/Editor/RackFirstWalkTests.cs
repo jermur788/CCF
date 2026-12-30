@@ -1458,7 +1458,8 @@ public sealed class RackFirstWalkTests
             Assert.That(sheet.Q(className: "inspection-form").Query<Label>().ToList().Select(l => l.text),
                 Is.EqualTo(new[] { "Trunk form", "Class A", "· Crown", "Co-dominant", "· Straight trunk" }));
             Assert.That(state.Ranks[Starter].Select(r => r.Rank), Is.EqualTo(new[] { 2, 5 }));
-            Assert.That(sheet.Q(className: "inspection-portrait"), Is.Null);
+            Assert.That(sheet.Q(className: "inspection-portrait").style.backgroundImage.value.texture,
+                Is.SameAs(Resources.Load<Texture2D>("TreePortraits/sitka-spruce-crop")));
             Assert.That(sheet.Q(className: "inspection-competitors"), Is.Null);
             Assert.That(sheet.Q<RackFieldTag>(), Is.Null);
             Assert.That(string.Join(" ", words), Does.Not.Contain("Competitors").And.Not.Contain("Tree 93"));

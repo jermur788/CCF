@@ -123,6 +123,8 @@ public sealed class RackWalkPlayTests
         root.style.height = 900;
         var hud = Make("RackWalkHud", root);
         var display = Make("RackDisplay");
+        Call(display, "FollowStep", Enum.Parse(Runtime("RackStep"), "LookAround"), true);
+        Assert.That(Call(display, "ToggleObjectives"), Is.True);
         var opening = Runtime("RackCoach").GetMethod("Opening", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
         var ctor = Runtime("RackHudState").GetConstructors().Single();
         var values = ctor.GetParameters().Select(p => p.Name switch {
@@ -153,25 +155,30 @@ public sealed class RackWalkPlayTests
             var caption = why.Q<Label>(className: "prompt-text");
             Assert.That(caption.text, Is.EqualTo("Why does this matter?"));
             Assert.That(caption.worldBound.xMin, Is.GreaterThan(key.worldBound.xMax));
-            var right = root.Q("walk-guide").worldBound;
+            var detail = root.Q("objective-detail").worldBound;
             var left = root.Q(className: "inspector").worldBound;
             var tools = root.Q(className: "field-bottom").worldBound;
             var compass = root.Q(className: "walk-compass").worldBound;
             Assert.That(compass.width, Is.GreaterThan(300));
             Assert.That(compass.xMin, Is.GreaterThan(left.xMax));
-            Assert.That(compass.xMax, Is.LessThan(right.xMin));
+            Assert.That(compass.yMax, Is.LessThan(detail.yMin));
+            Assert.That(detail.width, Is.GreaterThan(950));
+            Assert.That(detail.yMax, Is.LessThan(435), "clear of the reticle");
             Assert.That(compass.yMin, Is.GreaterThan(root.Q(className: "field-top").worldBound.yMax));
             var radius = root.Q(className: "inspection-radius");
             var label = radius.Q<Label>();
             Assert.That(label.worldBound.xMax, Is.LessThanOrEqualTo(radius.worldBound.xMax));
-            Assert.That(Mathf.Min(left.width, right.width), Is.GreaterThan(250));
-            Assert.That(left.width, Is.LessThanOrEqualTo(410));
+            Assert.That(left.width, Is.GreaterThan(250));
+            Assert.That(left.width, Is.LessThanOrEqualTo(480));
             Assert.That(left.yMin, Is.InRange(55, 66));
             Assert.That(left.yMax, Is.LessThan(420), "Keep clear of the spray hand");
             Assert.That(root.Q(className: "inspection-competitors"), Is.Null);
-            Assert.That(root.Q(className: "inspection-portrait"), Is.Null);
-            Assert.That(left.xMax, Is.LessThan(right.xMin));
-            Assert.That(Mathf.Max(left.yMax, right.yMax), Is.LessThan(tools.yMin));
+            var picture = root.Q(className: "inspection-portrait");
+            Assert.That(picture.style.backgroundImage.value.texture, Is.Not.Null);
+            Assert.That(picture.worldBound.width / picture.worldBound.height, Is.EqualTo(.8f).Within(.03f));
+            Assert.That(picture.worldBound.xMax, Is.LessThan(root.Q(className: "inspection-identity").worldBound.xMin));
+            Assert.That(left.xMax, Is.LessThan(detail.xMin));
+            Assert.That(Mathf.Max(left.yMax, detail.yMax), Is.LessThan(tools.yMin));
         }
     }
 }
