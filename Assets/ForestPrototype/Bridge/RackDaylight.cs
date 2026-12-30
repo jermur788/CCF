@@ -3,8 +3,8 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
-// Clear, bright Irish daylight for the rack walk: much less haze, a stronger sun and a little more
-// contrast. The light that fills the shade stays as the scene has it, so dark crowns do not turn black.
+// Bright cloud cover for the walk. The weak, high light gives bark and foliage
+// some shape while the engine grid controls the light reaching the ground.
 // Appearance only: the trees' real light, growth and marks are the engine's.
 //
 // The scene file is shared with the older scenarios, so the walk sets this look when it starts and puts
@@ -13,13 +13,15 @@ public sealed class RackDaylight : MonoBehaviour
 {
     // Haze: how thick, and its colour. The far trees fade towards this colour.
     internal const float Haze = .0075f;
-    internal static readonly Color HazeColour = new(.60f, .71f, .80f);
-    internal const float Sun = 2.75f;
+    internal static readonly Color HazeColour = new(.71f, .76f, .78f);
+    internal const float Sun = .42f;
     // The finished picture: exposure in stops, then contrast and colour strength in percent.
-    internal const float Exposure = .4f, Contrast = 9, Saturation = 3;
+    internal const float Exposure = .45f, Contrast = 7, Saturation = 2;
 
-    float haze, sunBefore;
-    Color hazeColour;
+    float haze, sunBefore, shadowBefore;
+    Color hazeColour, sky, horizon, earth, sunColour;
+    Quaternion direction;
+    Material sceneSky, clouds;
     Light sun;
     Volume picture;
 
@@ -59,9 +61,27 @@ public sealed class RackDaylight : MonoBehaviour
         previousMapping = Shader.GetGlobalVector(Mapping);
         (haze, hazeColour) = (RenderSettings.fogDensity, RenderSettings.fogColor);
         sun = RenderSettings.sun;
-        sunBefore = sun ? sun.intensity : 0;
+        sceneSky = RenderSettings.skybox;
+        sky = RenderSettings.ambientSkyColor;
+        horizon = RenderSettings.ambientEquatorColor;
+        earth = RenderSettings.ambientGroundColor;
+        RenderSettings.ambientSkyColor = new Color(.89f, .93f, .98f);
+        RenderSettings.ambientEquatorColor = new Color(.68f, .70f, .69f);
+        RenderSettings.ambientGroundColor = new Color(.44f, .43f, .38f);
+        if (sceneSky && sceneSky.HasProperty("_MainTex") && sceneSky.GetTexture("_MainTex") is Texture2D panorama)
+        {
+            clouds = new Material(Resources.Load<Shader>("RackOvercast")) { mainTexture = panorama };
+            RenderSettings.skybox = clouds;
+        }
         (RenderSettings.fogDensity, RenderSettings.fogColor) = (Haze, HazeColour);
-        if (sun) sun.intensity = Sun;
+        if (sun)
+        {
+            (sunBefore, shadowBefore, sunColour, direction) = (sun.intensity, sun.shadowStrength, sun.color, sun.transform.localRotation);
+            sun.transform.rotation = Quaternion.Euler(76, -32, 0);
+            sun.intensity = Sun;
+            sun.color = new Color(1, .99f, .96f);
+            sun.shadowStrength = .32f;
+        }
 
         // A volume of the walk's own, above the project's: it changes only the three values it names.
         picture = gameObject.AddComponent<Volume>();
@@ -79,7 +99,13 @@ public sealed class RackDaylight : MonoBehaviour
         Shader.SetGlobalTexture(Floor, previousFloor);
         Shader.SetGlobalVector(Mapping, previousMapping);
         (RenderSettings.fogDensity, RenderSettings.fogColor) = (haze, hazeColour);
-        if (sun) sun.intensity = sunBefore;
+        if (sun)
+            (sun.intensity, sun.shadowStrength, sun.color, sun.transform.localRotation) = (sunBefore, shadowBefore, sunColour, direction);
+        RenderSettings.ambientSkyColor = sky;
+        RenderSettings.ambientEquatorColor = horizon;
+        RenderSettings.ambientGroundColor = earth;
+        RenderSettings.skybox = sceneSky;
+        CoreUtils.Destroy(clouds);
         if (!picture) return;
         CoreUtils.Destroy(picture.profile);
         CoreUtils.Destroy(picture);

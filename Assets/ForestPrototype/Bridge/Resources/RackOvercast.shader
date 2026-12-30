@@ -1,0 +1,40 @@
+Shader "CCF/Rack/Overcast"
+{
+    Properties { _MainTex("Scene panorama", 2D) = "white" {} }
+    SubShader
+    {
+        Tags { "Queue"="Background" "RenderType"="Background" "PreviewType"="Skybox" "RenderPipeline"="UniversalPipeline" }
+        Cull Off
+        ZWrite Off
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma vertex SkyVertex
+            #pragma fragment SkyFragment
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            TEXTURE2D(_MainTex);
+            SAMPLER(sampler_MainTex);
+
+            float4 SkyVertex(float3 position : POSITION, out float3 direction : TEXCOORD0) : SV_POSITION
+            {
+                direction = position;
+                return TransformObjectToHClip(position);
+            }
+
+            half4 SkyFragment(float3 direction : TEXCOORD0) : SV_Target
+            {
+                float3 d = normalize(direction);
+                float2 uv = float2(.5 - atan2(d.z, d.x) / TWO_PI, 1 - acos(clamp(d.y, -1, 1)) / PI);
+                // Keep the existing cloud shapes, soften fine edges and compress
+                // the HDR sun into a bright patch in the cloud deck.
+                half3 sky = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 2).rgb;
+                half value = Luminance(sky);
+                half cloud = .42h + .92h * value / (.8h + value);
+                half3 tint = lerp(half3(1,.99,.96), half3(.83,.91,1), saturate(d.y));
+                return half4(cloud * tint, 1);
+            }
+            ENDHLSL
+        }
+    }
+}

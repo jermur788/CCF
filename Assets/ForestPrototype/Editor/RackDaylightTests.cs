@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
-// The clear look belongs to the rack walk alone. The older scenarios share the scene file, so the walk must
+// The overcast look belongs to the rack walk alone. The older scenarios share the scene file, so the walk must
 // put back exactly what it found.
 public sealed class RackDaylightTests
 {
@@ -11,7 +11,7 @@ public sealed class RackDaylightTests
         RenderSettings.ambientSkyColor, RenderSettings.ambientEquatorColor, RenderSettings.ambientGroundColor, sun.intensity);
 
     [Test]
-    public void TheWalkSetsAClearLookAndPutsTheScenesOwnBack()
+    public void TheWalkSetsDiffuseLightAndPutsTheScenesOwnBack()
     {
         var kept = (RenderSettings.fog, RenderSettings.fogDensity, RenderSettings.fogColor, RenderSettings.ambientSkyColor,
             RenderSettings.ambientEquatorColor, RenderSettings.ambientGroundColor, RenderSettings.sun);
@@ -23,6 +23,11 @@ public sealed class RackDaylightTests
             // The shared scene's values (ForestTest.unity).
             light.type = LightType.Directional;
             light.intensity = 2.1f;
+            light.transform.rotation = Quaternion.Euler(34, 15, 0);
+            light.color = new Color(1, .92f, .86f);
+            light.shadowStrength = .87f;
+            var direction = light.transform.rotation;
+            var sunColour = light.color;
             RenderSettings.sun = light;
             (RenderSettings.fog, RenderSettings.fogDensity, RenderSettings.fogColor) = (true, .0115f, new Color(.67f, .75f, .81f));
             (RenderSettings.ambientSkyColor, RenderSettings.ambientEquatorColor, RenderSettings.ambientGroundColor) =
@@ -33,8 +38,10 @@ public sealed class RackDaylightTests
             Call(day, "OnEnable");
             Assert.That(RenderSettings.fogDensity, Is.LessThan(.0115f * .7f), "less haze");
             Assert.That(RenderSettings.fog, Is.True, "but not none");
-            Assert.That(light.intensity, Is.GreaterThanOrEqualTo(2.1f), "bright daylight");
-            Assert.That(RenderSettings.ambientEquatorColor, Is.EqualTo(new Color(.58f, .61f, .59f)), "the light in the shade stays, so darks do not clip");
+            Assert.That(light.intensity, Is.InRange(.1f, .6f));
+            Assert.That(light.shadowStrength, Is.LessThan(.5f));
+            Assert.That(Vector3.Dot(light.transform.forward, Vector3.down), Is.GreaterThan(.94f));
+            Assert.That(RenderSettings.ambientEquatorColor, Is.Not.EqualTo(new Color(.58f, .61f, .59f)), "more diffuse fill");
             var picture = walk.GetComponent<Volume>();
             Assert.That(picture.isGlobal, Is.True);
             Assert.That(picture.profile.components, Has.Count.EqualTo(1), "the project's bloom, tonemapping and vignette stay as they are");
@@ -42,6 +49,9 @@ public sealed class RackDaylightTests
             Assert.That(colour.contrast.value, Is.InRange(1, 25));
 
             Call(day, "OnDisable");
+            Assert.That(Quaternion.Angle(light.transform.rotation, direction), Is.LessThan(.01f));
+            Assert.That(light.color, Is.EqualTo(sunColour));
+            Assert.That(light.shadowStrength, Is.EqualTo(.87f));
             Assert.That(Scene(light), Is.EqualTo(before), "the scene's own look, exactly");
             Assert.That(walk.GetComponent<Volume>() == null, Is.True);
         }
@@ -51,6 +61,41 @@ public sealed class RackDaylightTests
             Object.DestroyImmediate(light.gameObject);
             (RenderSettings.fog, RenderSettings.fogDensity, RenderSettings.fogColor, RenderSettings.ambientSkyColor,
                 RenderSettings.ambientEquatorColor, RenderSettings.ambientGroundColor, RenderSettings.sun) = kept;
+        }
+    }
+
+    [Test]
+    public void TheWalkBorrowsThePanoramaAndRestoresTheSkyAndFloorBindings()
+    {
+        var sky = RenderSettings.skybox;
+        var floor = Shader.GetGlobalTexture("_RackFloorLight");
+        var mapping = Shader.GetGlobalVector("_RackFloorMapping");
+        var walk = new GameObject("Overcast test");
+        walk.SetActive(false);
+        var day = walk.AddComponent<RackDaylight>();
+        var source = new Material(Resources.Load<Shader>("RackOvercast")) { mainTexture = Texture2D.grayTexture };
+        RenderSettings.skybox = source;
+        try
+        {
+            Call(day, "OnEnable");
+            try
+            {
+                Assert.That(RenderSettings.skybox, Is.Not.SameAs(source));
+                Assert.That(RenderSettings.skybox.mainTexture, Is.SameAs(source.mainTexture));
+                day.BindFloor(Texture2D.whiteTexture, new Vector2(.1f, .2f), Vector2.one);
+                Assert.That(Shader.GetGlobalTexture("_RackFloorLight"), Is.SameAs(Texture2D.whiteTexture));
+                Assert.That(Shader.GetGlobalVector("_RackFloorMapping"), Is.EqualTo(new Vector4(.1f, .2f, 1, 1)));
+            }
+            finally { Call(day, "OnDisable"); }
+            Assert.That(RenderSettings.skybox, Is.SameAs(source));
+            Assert.That(Shader.GetGlobalTexture("_RackFloorLight"), Is.EqualTo(floor));
+            Assert.That(Shader.GetGlobalVector("_RackFloorMapping"), Is.EqualTo(mapping));
+        }
+        finally
+        {
+            RenderSettings.skybox = sky;
+            Object.DestroyImmediate(walk);
+            Object.DestroyImmediate(source);
         }
     }
 
