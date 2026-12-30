@@ -334,8 +334,7 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   pine.dispose();
   // The runtime builds one close-up model per variant. Check all three lookup
   // levels, and measure the actual Crown geometry independently of reference H.
-  // PINE Pass 3's irregular tips extend beyond its nominal 20 m height.
-  const pineTipsM = { mature: 20.609478, dominant: 20.297300, suppressed: 20.647964 };
+  // Every crown, the Pass 4 pine needles included, ends exactly at its reference height.
   ok(prim.assets?.ready && g.ASSET_SPECIES.length === 4 && g.ASSET_TREE_VARIANTS.length === 3,
     'four runtime species and three variants are ready for crown measurements');
   for (const sp of g.ASSET_SPECIES) {
@@ -348,7 +347,7 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
       }));
       const tr = g.assetTreeTransforms(model.reference, 23, 0.35, 2.6, 9);
       const height = model.reference.heightM;
-      const expectedTip = sp === 'scots-pine' ? pineTipsM[variant] : height;
+      const expectedTip = height;
       ok(model.lod === 0 && model.key === sp + ':' + variant + ':0' &&
         [1, 2].every((level) => prim.assets.modelFor(sp, variant, level) === model) &&
         crown.length > 0 && crown.every((p) => p.geometry.getAttribute('position').count > 0) &&

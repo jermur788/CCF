@@ -5,6 +5,9 @@
 //   stand   every tree, pick proxy, snag, stump, shadow, ground, border and path object with every instance matrix, colour byte and
 //           material, and the build's counts and diagnostics. These digests were made by this test on cfbb8279, the commit before
 //           the display forms, and must never change with the forms.
+//           Re-pinned 2026-12-30 for the Pass 4 Scots pine needles (assets/pack-pine-needles.py). With the Pass 3 pine block and
+//           pack put back and the needle balance left out, all three cfbb8279 digests below came out unchanged:
+//           8d7069de17458282…, baf06567a6385104… and 3fd35bad5c5e479b… (asset diagnostics).
 //   marks   the management rings, ruler, brackets and Extend preview and their diagnostics. They were redesigned on purpose after
 //           cfbb8279, so they are pinned as drawn on 946e48d0f. A comparison of the two commits object by object showed only:
 //           the thin rings on the engine crown radius, without the old Crop halo (218fdadfc); the brighter Habitat ring (9a3b8cf9f);
@@ -24,9 +27,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const lab = resolve(process.argv[2] || join(here, '../..'));
 const BASE = {
-  previewStand: '8d7069de1745828223fca8e6f8d2e4f8d3980ca7bdaf5d61d2fe18f28c3421de',
-  plainStand: 'baf06567a63851045a8bd3f1551fe5fe1922654290f72961ebf36e4ddb2a4718',
-  assets: '3fd35bad5c5e479b82ee1599909ab086e038c20d63c02d374fa085727c72a264',
+  previewStand: '5f0b0d2e653d201ac142e0d0e7a8eeca3c93d84d955c141d36af5704536a40cd',
+  plainStand: 'f66ba8fac478eecb97a684494d173236188d84bc9c2f04206a61815a8dc82013',
+  assets: '4adf0191dde26294d67d12c944b85f945f101d4c925f87ced1d2c7161c6d3089',
 };
 const MARKS = {
   preview: '8e37d77b2a637a6dc3704613c614f051147ba016c338cc2beaa1cdcabd70cbd0',

@@ -26,54 +26,6 @@
       "vertices": 16192
     },
     {
-      "key": "scots-pine:mature:1",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 4.0926,
-        "crownYMax": 20.7455,
-        "crownYMin": 10.6302,
-        "trunkYMin": -0.2
-      },
-      "primitives": [
-        "Trunk/M_PineBarkLower_1k->scots-pine-bark",
-        "Trunk/M_PineBarkUpper_1k->scots-pine-bark-upper",
-        "Crown/M_PineBranch_1k->scots-pine-bark-upper",
-        "Crown/M_PineFoliage_1k->scots-pine-foliage"
-      ],
-      "seed": "pine_seed_01",
-      "sha256": "100ec967e23f68cb254f6339966648c75c01bd28ee533bfcad28a644464d7686",
-      "source": "exports/scots-pine-mature-lod1.glb",
-      "triangles": {
-        "Crown": 2626,
-        "Total": 2794,
-        "Trunk": 168
-      },
-      "vertices": 4298
-    },
-    {
-      "key": "scots-pine:mature:2",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 4.6881,
-        "crownYMax": 21.009,
-        "crownYMin": 10.2447,
-        "trunkYMin": -0.2
-      },
-      "primitives": [
-        "Trunk/M_PineBarkLower_1k->scots-pine-bark",
-        "Trunk/M_PineBarkUpper_1k->scots-pine-bark-upper",
-        "Crown/M_PineBranch_1k->scots-pine-bark-upper",
-        "Crown/M_PineFoliage_1k->scots-pine-foliage"
-      ],
-      "seed": "pine_seed_01",
-      "sha256": "988e2f3586c7cb45ad44e9f3cb2baf65e3f33c149926bb08a7a896e8892a5156",
-      "source": "exports/scots-pine-mature-lod2.glb",
-      "triangles": {
-        "Crown": 320,
-        "Total": 410,
-        "Trunk": 90
-      },
-      "vertices": 645
-    },
-    {
       "key": "scots-pine:dominant:0",
       "measuredEnvelopeM": {
         "crownGeometryMaxRadius": 3.8303,
@@ -98,54 +50,6 @@
       "vertices": 13915
     },
     {
-      "key": "scots-pine:dominant:1",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 3.9587,
-        "crownYMax": 20.5228,
-        "crownYMin": 11.379,
-        "trunkYMin": -0.2
-      },
-      "primitives": [
-        "Trunk/M_PineBarkLower_1k->scots-pine-bark",
-        "Trunk/M_PineBarkUpper_1k->scots-pine-bark-upper",
-        "Crown/M_PineBranch_1k->scots-pine-bark-upper",
-        "Crown/M_PineFoliage_1k->scots-pine-foliage"
-      ],
-      "seed": "pine_seed_02",
-      "sha256": "273b4cf111825d31e18aea429ff905e6a28c385617f38a03c2edb9813e0a3f4d",
-      "source": "exports/scots-pine-mature-seed02-lod1.glb",
-      "triangles": {
-        "Crown": 2328,
-        "Total": 2460,
-        "Trunk": 132
-      },
-      "vertices": 3831
-    },
-    {
-      "key": "scots-pine:dominant:2",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 4.6029,
-        "crownYMax": 20.7983,
-        "crownYMin": 11.0052,
-        "trunkYMin": -0.2
-      },
-      "primitives": [
-        "Trunk/M_PineBarkLower_1k->scots-pine-bark",
-        "Trunk/M_PineBarkUpper_1k->scots-pine-bark-upper",
-        "Crown/M_PineBranch_1k->scots-pine-bark-upper",
-        "Crown/M_PineFoliage_1k->scots-pine-foliage"
-      ],
-      "seed": "pine_seed_02",
-      "sha256": "ac8d6872cca9c52b5135d9e28e2535f8a95c57a48dc3e7a1b7b7ae33de3ba98b",
-      "source": "exports/scots-pine-mature-seed02-lod2.glb",
-      "triangles": {
-        "Crown": 268,
-        "Total": 358,
-        "Trunk": 90
-      },
-      "vertices": 558
-    },
-    {
       "key": "scots-pine:suppressed:0",
       "measuredEnvelopeM": {
         "crownGeometryMaxRadius": 3.5936,
@@ -168,54 +72,6 @@
         "Trunk": 348
       },
       "vertices": 16457
-    },
-    {
-      "key": "scots-pine:suppressed:1",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 3.7335,
-        "crownYMax": 20.8304,
-        "crownYMin": 10.8389,
-        "trunkYMin": -0.2
-      },
-      "primitives": [
-        "Trunk/M_PineBarkLower_1k->scots-pine-bark",
-        "Trunk/M_PineBarkUpper_1k->scots-pine-bark-upper",
-        "Crown/M_PineBranch_1k->scots-pine-bark-upper",
-        "Crown/M_PineFoliage_1k->scots-pine-foliage"
-      ],
-      "seed": "pine_seed_03",
-      "sha256": "e41449b2467e49e2c813b317c3b3812ce4db0aa7c9ba662f15e7a82c5762a1bd",
-      "source": "exports/scots-pine-mature-seed03-lod1.glb",
-      "triangles": {
-        "Crown": 2596,
-        "Total": 2752,
-        "Trunk": 156
-      },
-      "vertices": 4397
-    },
-    {
-      "key": "scots-pine:suppressed:2",
-      "measuredEnvelopeM": {
-        "crownGeometryMaxRadius": 4.3482,
-        "crownYMax": 20.9221,
-        "crownYMin": 10.6365,
-        "trunkYMin": -0.2
-      },
-      "primitives": [
-        "Trunk/M_PineBarkLower_1k->scots-pine-bark",
-        "Trunk/M_PineBarkUpper_1k->scots-pine-bark-upper",
-        "Crown/M_PineBranch_1k->scots-pine-bark-upper",
-        "Crown/M_PineFoliage_1k->scots-pine-foliage"
-      ],
-      "seed": "pine_seed_03",
-      "sha256": "d15d969c15ed9bc42858e9bfed696b246441e1221f54bb7761553db2e5dfa457",
-      "source": "exports/scots-pine-mature-seed03-lod2.glb",
-      "triangles": {
-        "Crown": 312,
-        "Total": 402,
-        "Trunk": 90
-      },
-      "vertices": 637
     }
   ],
   "embeddedTextures": [
@@ -268,54 +124,88 @@
       "size": "1024x1024"
     },
     {
-      "byteIdenticalToGlbImageIn": 9,
-      "bytes": 687264,
+      "bytes": 607192,
       "channels": 4,
-      "file": "textures/pine/pine_foliage_albedo_1k.png",
-      "glbImage": "pine_foliage_albedo_1k",
+      "file": "drawn by pack-pine-needles.py",
       "key": "scots-pine-foliage",
       "mime": "image/png",
       "role": "cutout",
-      "sha256": "6db8c90ce2f7f609fde5aa59bbbe02957ce41808310d0da7efb035f2e48546a3",
+      "sha256": "ab672b3e250d43a8d0af6e49382805c7131df04401d39143e4eb93103637add8",
       "size": "1024x1024"
     },
     {
-      "byteIdenticalToGlbImageIn": 9,
-      "bytes": 579865,
+      "bytes": 601865,
       "channels": 3,
-      "file": "textures/pine/pine_foliage_normal_1k.png",
-      "glbImage": "pine_foliage_normal_1k",
+      "file": "drawn by pack-pine-needles.py",
       "key": "scots-pine-foliage-normal",
       "mime": "image/png",
       "role": "normal",
-      "sha256": "70292c2aba593e30dc8bd1b3274b098b9203f16e7f36ca427563ccb3de98a3db",
+      "sha256": "c560602f1bd0e64a636f078c6bb77b939900661768f284ce6bb02af7ed41d47f",
       "size": "1024x1024"
     }
   ],
-  "generator": "view25d/assets/pack-pine.py",
+  "generator": "view25d/assets/pack-pine.py (bark, stem, branches), then view25d/assets/pack-pine-needles.py (foliage)",
   "manifestAtGeneration": {
     "sha256": "dad7b2cdc89eb4961361b5aed30c970291111f1c57004f77391235b296717dec",
     "status": "PILOT CANDIDATE (pine polish pass 3, 4 Dec 2026: pass-2 form - crown base 11.8 m, max spread 3.1 m, tabular crest, tiered crown, 3 seeds - plus upper-crown infill, staggered limb take-offs and a weathered upper bark) - stopped for owner final visual sign-off; standalone, not integrated. Earlier builds archived in archive/pine-pass1-20261203/ and archive/pine-pass2-20261204/"
   },
   "materialMapping": {
-    "Crown/M_PineFoliage_1k": "scots-pine-foliage: MeshLambertMaterial map=scots-pine-foliage (sRGB PNG, alpha cut-out alphaTest 0.45 = GLB MASK cutoff), normalMap=scots-pine-foliage-normal (scale 0.8), DoubleSide, vertexColors",
+    "Crown/M_PineFoliage_1k": "scots-pine-foliage: the Pass 4 needle maps; same material settings (alphaTest 0.45, normal scale 0.8, DoubleSide, vertexColors) with the daylight balance in geometry.js",
     "Trunk/M_PineBarkLower_1k": "scots-pine-bark: MeshLambertMaterial map=scots-pine-bark (sRGB JPEG) normalMap=scots-pine-bark-normal (OpenGL, scale 1.4 from GLB), vertexColors (COLOR_0 tint)",
     "Trunk/M_PineBarkUpper_1k + Crown/M_PineBranch_1k": "ONE shared scots-pine-bark-upper material: map=scots-pine-bark-upper (sRGB JPEG) normalMap=scots-pine-bark-upper-normal (OpenGL, scale 1.0), vertexColors",
     "ignored": "roughness/metallic factors and KHR_materials_specular (the stand view uses Lambert materials like the V2 species)"
   },
+  "needles": {
+    "carriedSha256": "3650e04ba9b10dfece1635bb873fc14f8fc0b458de8941acefd54c83b6a48298",
+    "command": "python3 -I -B pack-pine-needles.py   (--check to verify)",
+    "licence": "Original work made in this repository: maps drawn and cards placed by pack-pine-needles.py. No outside image, model or download.",
+    "models": [
+      {
+        "cards": 1244,
+        "foliageRadiusMax": 3.45,
+        "foliageRadiusP99": 3.361,
+        "foliageYMax": 20.0,
+        "foliageYMin": 11.22,
+        "key": "scots-pine:mature:0",
+        "pads": 40,
+        "triangles": 4796
+      },
+      {
+        "cards": 1183,
+        "foliageRadiusMax": 3.45,
+        "foliageRadiusP99": 3.199,
+        "foliageYMax": 20.0,
+        "foliageYMin": 11.687,
+        "key": "scots-pine:dominant:0",
+        "pads": 39,
+        "triangles": 4348
+      },
+      {
+        "cards": 1256,
+        "foliageRadiusMax": 3.45,
+        "foliageRadiusP99": 3.084,
+        "foliageYMax": 20.0,
+        "foliageYMin": 11.278,
+        "key": "scots-pine:suppressed:0",
+        "pads": 40,
+        "triangles": 4674
+      }
+    ],
+    "pads": "pine-needle-pads.json: where the Pass 3 foliage (owner workshop, original work) sat, as rounded pads",
+    "pass": "Scots pine Pass 4 needles, 2026-12-30"
+  },
   "notEmbedded": {
     "2k-textures": "the 1k set is what every LOD references; 2k/disp/roughness maps are master-only.",
     "deadwood": "the pine pass has no stump/snag/log assets; Scots pine deadwood keeps the procedural render path.",
+    "lod1And2": "Never drawn (close-up LOD0 only) and tied to the Pass 3 foliage map, so Pass 4 drops them.",
     "master": "scots-pine-mature-master.glb (96k triangles, 2k textures) is for offline renders, not mass instancing."
   },
   "output": {
-    "binaryBlobBytes": 1378200,
-    "dedupBytesSaved": 0,
-    "dedupHits": 0,
-    "embeddedTextureBytes": 2892889,
+    "binaryBlobBytes": 444984,
+    "embeddedTextureBytes": 2834817,
     "file": "Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js (generated PINE block only)",
-    "generatedBlockBytes": 5734231,
-    "generatedBlockSha256": "da4c31385bdff2693da78bea8b645a61f4b82dd266747a525bfe72af409a5892"
+    "generatedBlockBytes": 4393673,
+    "generatedBlockSha256": "6f0e7c5b7a6790f346bc359856aa0f5ff7b48b75060d6b5859672001b114e9f1"
   },
   "python": "3.12.3",
   "seedVariants": {
