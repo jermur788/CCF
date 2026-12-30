@@ -74,7 +74,7 @@ public sealed class RackUndergrowthTests
     [TestCase("R2-13", "ForkedB", false, true, "ForkedB")]
     [TestCase("R1-93", null, false, false, "CropReleased")]
     [TestCase("R1-122", null, false, false, "Wolf")]
-    [TestCase("R1-99", "CropInterior", false, false, "HeavySide")]
+    [TestCase("R1-99", "CropInterior", false, false, "CropInterior")]
     public void PlantedSitkaFollowsTheEngineFlag(string id, string supplied, bool habitat, bool crop, string expected)
     {
         var tree = RackSitkaForms.Create(id, ground.transform, habitat, crop, supplied, out string form);
@@ -288,7 +288,7 @@ public sealed class RackUndergrowthTests
         {
             Assert.That(material.enableInstancing, Is.True, material.name);
             Assert.That(1 - material.GetFloat("_Smoothness"), Is.InRange(.85f, .96f), material.name);
-            if (material.name is not ("UndergrowthLeaves" or "SitkaDefectFoliage" or "SitkaCoarseFoliage")) continue;
+            if (material.name is not ("UndergrowthLeaves" or "SitkaDefectFoliage")) continue;
             Assert.That(material.IsKeywordEnabled("_ALPHATEST_ON"), Is.True);
             Assert.That(material.GetFloat("_Cull"), Is.Zero, "two-sided");
         }

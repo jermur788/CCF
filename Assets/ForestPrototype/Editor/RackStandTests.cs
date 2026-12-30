@@ -287,8 +287,19 @@ public sealed class RackStandTests
             Assert.That(material.renderQueue, Is.EqualTo(2501), "after opaque depth and before the walk overlays");
             Assert.That(material.passCount, Is.EqualTo(1));
         }
+        var allowed = new HashSet<Mesh>();
+        var bark = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/ForestPrototype/Art/WoodlandUpgrade/Sitka/Bark.mat");
+        foreach (string model in new[] { "SitkaEdge", "SitkaOpen", "SitkaInterior" })
+        {
+            var far = Resources.Load<GameObject>("Woodland/" + model).transform.Find("far");
+            foreach (Transform source in far) allowed.Add(source.GetComponent<MeshFilter>().sharedMesh);
+        }
+        var edgeBark = materials.Single(m => m.GetFloat("_Cutoff") <= 0);
+        Assert.That(edgeBark.GetTexture("_BaseMap"), Is.SameAs(bark.GetTexture("_BaseMap")));
+        Assert.That(edgeBark.GetColor("_BaseColor"), Is.EqualTo(bark.GetColor("_BaseColor")));
         foreach (var part in parts)
         {
+            Assert.That(allowed.Contains(part.GetComponent<MeshFilter>().sharedMesh), Is.True, part.name);
             Assert.That(part.receiveShadows, Is.False);
             var b = part.bounds;
             Assert.That(b.max.x < 0 || b.min.x > 40 || b.max.z < 0 || b.min.z > 40, Is.True, b.ToString());

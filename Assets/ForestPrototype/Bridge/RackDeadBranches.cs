@@ -49,7 +49,7 @@ internal static class RackDeadBranches
         bool pine = form is "PineInterior" or "PineEdge" or "PineOpen";
         if (!pine && form is not ("CropInterior" or "CropInteriorB" or "CropReleased" or
             "Habitat" or "BrokenTop" or "Forked" or "ForkedB" or "Wolf" or "CoarseWolf" or
-            "GentleSweep" or "HeavySide" or "HighFork" or "YoungSitkaPole")) return;
+            "YoungSitkaPole")) return;
 
         if (!deadwood)
         {
@@ -133,25 +133,6 @@ internal static class RackDeadBranches
         holder.transform.localRotation = Quaternion.Euler(0, Unit(4) * 360, 0);
         // Cancel the prefab fit so the twig spread and clearance stay in metres.
         holder.transform.localScale = new Vector3(width / scale.x, vertical / scale.y, width / scale.z);
-        if (form == "GentleSweep")
-        {
-            // Translate each entire limb by its own collar, including all
-            // twigs and caps. Tilting the whole set cuts across the bow.
-            var profile = tree.GetComponent<RackBroadleafStem>();
-            mesh = profile.CopyForFit(mesh);
-            var vertices = mesh.vertices;
-            var collars = mesh.uv4;
-            float fit = dbhCm * .01f / tree.stemDiameter.Evaluate(1.3f / scale.y) / scale.x;
-            var toWood = holder.transform.worldToLocalMatrix * tree.transform.localToWorldMatrix;
-            for (int i = 0; i < vertices.Length; i++)
-            {
-                float y = origin.y + collars[i].x * vertical / scale.y;
-                Vector3 centre = new(profile.centreX.Evaluate(y), 0, profile.centreZ.Evaluate(y));
-                vertices[i] += toWood.MultiplyVector(RackPaintMarks.FitStem(centre, fit));
-            }
-            mesh.vertices = vertices;
-            mesh.RecalculateBounds();
-        }
         holder.AddComponent<MeshFilter>().sharedMesh = mesh;
         var wood = holder.AddComponent<MeshRenderer>();
         // Guard the tiny projected silhouettes here, leaving the walk

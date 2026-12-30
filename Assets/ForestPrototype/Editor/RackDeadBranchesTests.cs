@@ -54,7 +54,7 @@ public sealed class RackDeadBranchesTests
         var others = Enumerable.Range(2, 32).Select(n => Make($"MA-A-{n:D4}")).ToArray();
         foreach (var band in others.GroupBy(t => MeshOf(t).name.Split('·')[0]))
             Assert.That(band.Select(MeshOf).Distinct().Count(), Is.LessThanOrEqualTo(8));
-        Assert.That(others.Select(MeshOf).Distinct().Count(), Is.GreaterThanOrEqualTo(5));
+        Assert.That(others.Select(MeshOf).Distinct().Count(), Is.GreaterThanOrEqualTo(4));
         Assert.That(others.Select(t => t.localRotation).Distinct().Count(), Is.GreaterThan(25));
         var material = one.GetComponent<Renderer>().sharedMaterial;
         Assert.That(others.All(t => t.GetComponent<Renderer>().sharedMaterial == material));
@@ -332,7 +332,7 @@ public sealed class RackDeadBranchesTests
                 limbs++;
             }
             TestContext.WriteLine($"START {id} {form} {lowest:F4} {lowCount} crown={RackDeadBranches.CrownBase(tree):F3}");
-            if (lowest < 2.2f || lowest > 2.6f) misses.Add($"{id} {form} {lowest:F4}");
+            if (lowest < 2.39f || lowest > 2.6f) misses.Add($"{id} {form} {lowest:F4}");
         }
 
         foreach (string form in new[] { "GentleSweep", "HeavySide", "HighFork", "CropInterior", "CropInteriorB",
@@ -341,29 +341,33 @@ public sealed class RackDeadBranchesTests
             Check("MA-A-0177", form, 17, 24, 2);
             Check("MA-A-0032", form, 23, 37, 3.8f);
         }
-        // Optional full survey from the private server, including hash and
-        // form columns computed independently with the Stand Map functions.
+        // Optional full survey from the private server. Use the same quality
+        // and age selection as the walk, independent of any Stand Map variation.
         string path = System.Environment.GetEnvironmentVariable("CCF_SITKA_SURVEY");
         if (!string.IsNullOrEmpty(path))
         {
-            foreach (var t in JArray.Parse(System.IO.File.ReadAllText(path)))
+            var snapshot = JArray.Parse(System.IO.File.ReadAllText(path));
+            Assert.That(snapshot.Count, Is.EqualTo(246));
+            foreach (var t in snapshot)
             {
                 string id = (string)t["treeId"], supplied = (string)t["sitkaVisualForm"];
                 float height = (float)t["heightM"];
-                Assert.That(WoodlandSpruce.Variation(id + "/subtle"), Is.EqualTo((uint)t["hash"]));
-                string pick = RackSitkaForms.WalkForm(id, supplied, (string)t["form"]["defectNote"]);
-                Assert.That(pick, Is.EqualTo((string)t["model"]), id);
+                var quality = (string)t["form"]["timberQualityClass"];
+                var pick = RackSitkaForms.Pick(id, false, false, supplied);
+                string model = RackSitkaForms.Model(pick, true, quality);
                 string form = RackYoungForms.Pick("sitka-spruce", height, supplied) == "SitkaPole"
-                    ? "YoungSitkaPole" : pick == "Wolf" ? "CoarseWolf" : pick;
+                    ? "YoungSitkaPole" : model.Substring(model.LastIndexOf('/') + "/Sitka".Length);
+                Assert.That(new[] { "CropInterior", "CropInteriorB", "CropReleased", "CoarseWolf",
+                    "Forked", "ForkedB", "BrokenTop", "Habitat", "YoungSitkaPole" }, Does.Contain(form), id);
                 Check(id, form, height, (float)t["dbhCm"], (float)t["crownRadiusM"]);
             }
         }
         TestContext.WriteLine($"Fitted {trees} Sitkas, {limbs} limbs, collar diameter {min:F3} to {max:F3} mm, bark {minBark:F3} to {maxBark:F3} mm");
         Assert.That(misses, Is.Empty, string.Join(", ", misses.Take(12)));
         Assert.That(limbs, Is.Positive);
-        Assert.That(minBark, Is.GreaterThanOrEqualTo(4));
+        Assert.That(minBark, Is.GreaterThanOrEqualTo(5));
         Assert.That(maxBark, Is.LessThanOrEqualTo(19));
-        Assert.That(min, Is.GreaterThanOrEqualTo(4));
+        Assert.That(min, Is.GreaterThanOrEqualTo(5));
         Assert.That(max, Is.LessThanOrEqualTo(19));
     }
 
@@ -397,21 +401,40 @@ public sealed class RackDeadBranchesTests
     public void OnlyAnExecutedFiniteCutCanClearWood(string json, float expected) =>
         Assert.That(RackSession.PrunedHeight(JObject.Parse(json)), Is.EqualTo(expected));
 
-    [TestCase("MA-A-0074", "CropInteriorB", "Minor sweep", 3813275119u, "GentleSweep")]
-    [TestCase("MA-A-0004", "CropInteriorB", "Straight bole", 199310930u, "CropInteriorB")]
-    [TestCase("MA-A-0112", "CropInteriorB", "Straight bole", 3162828510u, "HeavySide")]
-    [TestCase("MA-A-0104", "CropInterior", "Straight bole", 3902767526u, "HighFork")]
-    [TestCase("MA-A-0075", "Wolf", "Coarse branching", 1717821313u, "CoarseWolf")]
-    public void SnapshotChoosesTheSameSilhouetteAcrossMarks(string id, string supplied, string defect, uint hash, string expected)
+    [TestCase("MA-A-0074", "CropInteriorB", "ClassB", "CropInteriorB")]
+    [TestCase("MA-A-0004", "CropInteriorB", "ClassA", "CropInterior")]
+    [TestCase("MA-A-0112", "CropInteriorB", "ClassA", "CropInterior")]
+    [TestCase("MA-A-0104", "CropInterior", "ClassA", "CropInterior")]
+    [TestCase("MA-A-0075", "Wolf", "ClassC", "CoarseWolf")]
+    public void SnapshotChoosesTheSameSilhouetteAcrossMarks(string id, string supplied, string quality, string expected)
     {
-        Assert.That(WoodlandSpruce.Variation(id + "/subtle"), Is.EqualTo(hash));
         foreach (string mark in new[] { "", "crop", "habitat" })
         {
-            var tree = RackSitkaForms.Create(id, root.transform, mark == "habitat", mark == "crop", supplied, out var form, defect);
+            var tree = RackSitkaForms.Create(id, root.transform, mark == "habitat", mark == "crop", supplied, out var form, quality);
             Assert.That(form, Is.EqualTo(expected));
             Assert.That(tree.name, Does.StartWith("Sitka" + expected));
             Assert.That(tree.parts.All(p => p.GetComponent<MeshFilter>().sharedMesh), Is.True);
-            if (form == "GentleSweep") Assert.That(tree.GetComponent<RackBroadleafStem>(), Is.Not.Null);
+        }
+    }
+
+    [Test]
+    public void MatureSitkasKeepTheirOriginalTrunkMaterials()
+    {
+        const string art = "Assets/ForestPrototype/Art/";
+        var bark = AssetDatabase.LoadAssetAtPath<Material>(art + "SitkaVariationsB11/Materials/SitkaB11Bark.mat");
+        var coarse = AssetDatabase.LoadAssetAtPath<Material>(art + "SitkaDefects/Materials/SitkaDefectBark.mat");
+        Assert.That(bark && coarse, Is.True);
+        foreach (string supplied in new[] { "CropInterior", "CropInteriorB", "CropReleased", "Forked",
+            "ForkedB", "Wolf", "BrokenTop", "Habitat", null })
+        foreach (string quality in new[] { "ClassA", "ClassB", "ClassC" })
+        {
+            var tree = RackSitkaForms.Create("MA-A-0074", root.transform, false, false, supplied, out var form, quality);
+            string expected = supplied == "Wolf" ? "CoarseWolf" :
+                supplied == "CropInteriorB" && quality == "ClassA" ? "CropInterior" :
+                supplied ?? RackSitkaForms.Pick("MA-A-0074", false, false, null);
+            Assert.That(form, Is.EqualTo(expected));
+            var trunk = tree.transform.Find("Trunk").GetComponent<Renderer>();
+            Assert.That(trunk.sharedMaterial, Is.SameAs(form == "CoarseWolf" ? coarse : bark), form);
         }
     }
 

@@ -30,12 +30,9 @@ internal sealed class RackRootMoss
     static readonly Dictionary<string, int[]> Hollows = new()
     {
         ["CropInterior"] = new[] { 50, 125, 200, 265, 340 },
-        ["HighFork"] = new[] { 50, 125, 200, 265, 340 },
         ["Habitat"] = new[] { 50, 125, 200, 265, 340 },
         ["CropInteriorB"] = new[] { 40, 120, 185, 260, 335 },
-        ["GentleSweep"] = new[] { 40, 120, 185, 260, 335 },
         ["CropReleased"] = new[] { 35, 105, 185, 250, 325 },
-        ["HeavySide"] = new[] { 35, 105, 185, 250, 325 },
         ["Forked"] = new[] { 25, 90, 165, 240, 310 },
         ["ForkedB"] = new[] { 10, 85, 155, 225, 300 },
         ["BrokenTop"] = new[] { 65, 130, 210, 280, 350 },
