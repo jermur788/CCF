@@ -251,10 +251,17 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     assert.equal(initial.source.workRevision, 0);
     assert.deepEqual(initial.areas.map(a => a.trees.filter(t => t.isLiving).length), [123, 123]);
     const shapes = {};
-    for (const [label, expected] of Object.entries({ 'R1-99': /^CropInteriorB?$/, 'R1-93': /^Wolf$/, 'R1-122': /^Wolf$/, 'R2-13': /^ForkedB?$/ })) {
+    // pickSitkaForm gives MA-A-0099 a /subtle roll of 26. Only its Stand Map form changes.
+    for (const [label, engineForm, displayForm] of [
+      ['R1-99', 'CropInterior', 'HighFork'],
+      ['R1-93', 'Wolf', 'Wolf'],
+      ['R1-122', 'Wolf', 'Wolf'],
+      ['R2-13', 'Forked', 'Forked'],
+    ]) {
       const shape = shapes[label] = await physical(label);
-      assert.match(shape.form, expected);
-      assert.equal(initial.areas.flatMap(a => a.trees).find(t => t.treeId === shape.treeId).sitkaVisualForm, shape.form);
+      const tree = initial.areas.flatMap(a => a.trees).find(t => t.treeId === shape.treeId);
+      assert.equal(tree.sitkaVisualForm, engineForm, label + ' engine form');
+      assert.equal(shape.form, displayForm, label + ' Stand Map form');
       console.log(name, label, shape.form);
     }
     if (!live) {
