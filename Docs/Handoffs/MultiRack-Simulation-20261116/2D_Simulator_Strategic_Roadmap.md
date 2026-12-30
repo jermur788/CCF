@@ -1,19 +1,25 @@
-# CCF 2D / Shared Forestry Simulator — Strategic Roadmap (v1.85)
-**Status:** Working Strategic Roadmap (Updated 2026-12-25) | **Maintainer Role:** Overall & Day-to-Day Manager | **Audience & Tone:** Plain, everyday forestry language with descriptive task names; exact file paths, SHAs, and branch details sit in Section 5 (Technical Reference) and developer handoffs.
+# CCF 2D / Shared Forestry Simulator — Strategic Roadmap (v1.88)
+**Status:** Working Strategic Roadmap (Updated 2026-12-30) | **Maintainer Role:** Overall & Day-to-Day Manager | **Audience & Tone:** Plain, everyday forestry language with descriptive task names; exact file paths, SHAs, and branch details sit in Section 5 (Technical Reference) and developer handoffs.
 
 ---
 
 ## 1. Product Vision, Scope & Guardrails
 * **One Shared Forestry Engine, Complementary Views:** Keep the 2D/2.5D web simulator and the eye-level 3D Unity woodland grounded in the same pure-.NET shared forestry engine while keeping protected 3D reference stands (`Compact30`, `Legacy40`, `Enlarged80`, `Reference Future v1`), archived B06–B15 builds/ZIPs, frozen simulation baselines, and `main` untouched until explicit approval.
 * **First Player Build Scope — Scenario 1 + Matching Woodland Builder:** Pair **Scenario 1** (*Transforming a Sitka Plantation* — 50-year continuous-cover journey) with a **Woodland Builder** providing the same features, tree species, and management abilities across different plot sizes and rack counts.
-* **First-Time Tutorial & Woodland Builder Access:** Historically, new players completed Scenario 1 once to unlock the Woodland Builder (with `?unlock=builder` as a session-only browser testing shortcut). Stage 4 (built, awaiting review) opens immediate playtest access to both **Scenario 2 (*Working Mixed Forest*)** and the **Woodland Builder** on a fresh profile while preserving earned unlock records for players who completed Scenario 1.
+* **First-Time Tutorial & Woodland Builder Access:** Historically, new players completed Scenario 1 once to unlock the Woodland Builder (with `?unlock=builder` as a session-only browser testing shortcut). Stage 4 (approved and combined) opens immediate playtest access to both **Scenario 2 (*Working Mixed Forest*)** and the **Woodland Builder** on a fresh profile while preserving earned unlock records for players who completed Scenario 1.
+* **Locked Reference-First Art Rule (2026-12-30).** Before creating or changing any 3D, 2.5D or UI visual asset, inspect real photographs or reference images supplied or approved by the owner. This covers trees, bark, sky, props and HUD overlays. If none are accessible, STOP and ask the owner for references. Never improvise from text.
 * **Locked Default 3D Asset Rule — Highest-Quality Single Tier, Visual-First Readability:**
-  * Use the **highest-quality interactive model** as the single default at every zoom level in the 2.5D stand view—no lower-quality mid/far LOD downgrades unless live large-stand testing shows real frame-rate trouble.
+  * Use the **highest-quality interactive model** as the single default at every zoom level on the 2.5D Stand Map—no lower-quality mid/far LOD downgrades unless live large-stand testing shows real frame-rate trouble.
   * Build and refine **one species/model family at a time** in isolated offline workshops calibrated to bright sunny Irish daylight (~165 m mist horizon).
   * **Visual-First Tree Readability (Locked 2026-12-18):** Players should be able to read a tree's form, vigour, Crop Tree potential, and Habitat Tree traits by looking at the tree itself—using hover/inspector readouts for confirmation rather than as the only way to tell trees apart.
 * **Locked First-Thinning Framework Calibration:** Preserve **5–7 m Crop Tree framework spacing** with local gap coverage so no 8–10 tree stretch is left empty, targeting **~15–20% basal area removal** for a standard 2-competitor-per-Crop-Tree first thinning.
 * **Plain Language & Clean Live Screens:** Use everyday forestry terms on screen (always calling extraction corridors **racks** and **extraction racks**), keep internal calibration notes in docs/specs, never grade players on one "right" thinning cut, and never offer clearfelling.
 * **Agent-First Execution — No Manual Multi-Step Runbooks (Locked 2026-12-21):** Never hand the owner lists of manual shell commands or multi-step copy-paste instructions for tasks an agent can execute. Default to **one single self-contained agent handoff** that runs the full workflow end-to-end (file transfers, verification, diagnostics, docs updates, and encrypted `request_secret` password cards whenever `sudo` is legitimately required). Only involve the owner for genuine product/scope/safety decisions, physical hardware actions, browser-only UI clicks with no API, or entering a secret inside an encrypted prompt card.
+* **Locked Autonomy & Workflow Upgrades (T3 Code Audit, 2026-12-30).** From late October to 25–30 December, median productive run time rose from 21 minutes to 38 minutes. Runs lasting 90 minutes or more rose from 6% to 30%, and hung waits fell to 0%.
+  * Queue 2–3 independent tasks per packet on each machine when available. Give each a separate branch and fresh cross-family review. Park blocked work and continue.
+  * Fix all related cases in scope together. Allow at most two repair rounds per task across all reviews. If still unapproved, park and report.
+  * The owner pre-approved automatic merges of **APPROVED non-visual work** into its shared integration branch when all gates pass and there are no conflicts. Always hold visual work and `main` for owner review.
+  * Run the free-space pre-flight at task start. Keep 20 GB free on the laptop and 18 GB on the Fedora Unity host. Below the floor, use automatic reclaim only for finished worktrees that pass all five safety checks in the quick card. Stop once the floor is reached.
 * **Active Model & Effort Routing (Updated 2026-12-25):**
   * **Standing Rule:** Keep coordinating (read-only), building, and fresh-thread cross-family independent reviewing strictly separate at **standard speed (no fast mode)**; never use Claude Sonnet 5.5; start tasks at medium or high effort (never extra-high by default), escalating to a stronger model rather than pushing a lighter model to extra-high.
   * **Current Cross-Family Lineup:** **Claude Opus 5.6** (medium read-only coordinator, high builder) paired with **GPT-6.3 Astra** (medium fresh separate read-only reviewer; or high builder with Claude Opus 5.6 medium reviewer on quota failover or offline TreeGen workshop tasks). Every commit carries an `Executed-By: <provider/model/effort>` provenance trailer.
@@ -26,26 +32,34 @@
 
 ---
 
-## 2. Current State (as of 2026-12-25)
+## 2. Current State (as of 2026-12-30)
 
 ### Completed & Submitted — Unity Fellowship Milestone
 * **Unity Fellowship Application Submitted (2026-12-18):** Submitted ahead of deadline with Windows Prototype **B14** (frozen until early-2027 judging), unlisted 3-minute YouTube gameplay video (frozen), and 4-page GDD & Roadmap PDF aligned with winter playtests, spring 2027 Steam Early Access, and February 2028 1.0 Windows release.
 
-### Combined & Live on the Shared 2D & Launcher Branch (`origin/integration/2d-sim` @ `7da86c9d`)
+### Combined & Live on the Shared 2D Stand Map & Launcher Branch (`origin/integration/2d-sim` @ `7446a435`)
 * **Core Foundation Through v1.83:** 50-year Scenario 1 arc, multi-rack engine (14.0 m clearance, 4.0 m extraction racks), five-lens workspace, Woodland Builder parity, sunny-day daylight, 3D woodland trio (Beech/Oak Pass 5, Sitka Pass 7) + 2.5D Sitka/Oak/Beech variations, Earth-and-Stone hedgerow banks, Spring Blossom Hawthorn, Built-In Stands Save v3, Live 3D Tree-Marking Bridge, all-racks map summary, hybrid Scenario 1 tutorial, Pass 1 + Pass 2 (246-tree Scenario 1 v2 starting stand, trait-driven Sitka visual forms, Wolf/Habitat separation, structural Extend Treatment), Local Survey / Drone-LiDAR import UI, deer stem-form damage engine hook, all six botanical Tree Inspector portraits, Windows settings-persistence fix (`8a9a71c5`), Windows quick-reopen folder-lock fix (`c5ee6032`), and Scenario 1 Continue / Stage 4 lesson card / Inspect Cell contrast fixes (`571b5639`, owner-accepted with rare startup-hang known issue; needs live Windows check during next package test).
 * **One-Page Agent Rules Card (Combined 2026-12-25, Docs-Only):** Live in merge `24c4b8dd` (`docs/agent-rules-card-20261225` @ `5b9fac4d`, independently **APPROVED** by GPT-6.3 Astra @ `1a134ba6`, zero blockers) — cuts startup reading by ~86% (56,760 → 7,837 chars; card 4,327 chars) while keeping every safety rule intact. The 3D branch now has the same card and short task list (merge `a90f1860`), and the Drive mirror generator on both branches includes the card (`9ffd573f`).
 * **2D UI & Tutorial Polish Combines (2026-12-25, Approved & Combined):** Extend Treatment inspection fix and Work Plan *Compare with proposed* button (`ce5f07f12`), Review Snapshot readability check and Rack 1 draft card wording (`b5b0f96f8`), and the *"Go to Rack 2"* draft review button label (`e987d1bc6`).
 * **Scenario 2 Stage 3 — Sloped Hillside Engine (`working-mixed-forest-v2`, Approved & Combined 2026-12-25):** Combined at `7da86c9d760d6acf17bc748ecb466525d6cfd154` (independently approved in review `fb971fdc1442e5815a46f105616ff90b21dd4ae2`). Places Scenario 2 on a made-up hillside falling east and south (~11.3 m relief) with drier upper ridge Scots pine pockets, moister lower-slope sessile oak and European beech pockets, Sitka spruce across the rest, two 4.0 m cleared starting extraction racks (20 m and 40 m from the west edge) with slope access readouts, `GET api/multi/scenario-two`, and mixed-save block consistency checks. Version 1 (`working-mixed-forest-v1`) and Scenario 1 remain untouched.
-* **Scenario 2 Stage 4 — Playable Screen, Guided Lessons & Immediate Playtest Access (Built, Awaiting Review):** Built on `feat/multi-2d-scenario2-ui-and-open-access-20261225` (not yet reviewed or combined). Unlocks both Scenario 2 and the Woodland Builder on a fresh profile while preserving earned unlocks; launches `working-mixed-forest-v2` from Scenario 2 entry points while still treating v1 saves/woodlands as Scenario 2; renders server-supplied elevation, contours toggle, slope, moisture, exposure, starting racks' access, systems, and made-up woodland disclosure in existing panels without JS forestry/terrain/cost math; and adds three live Scenario 2 guided lessons (uneven ground & extraction racks, balancing faster conifers against slower broadleaves, and mixed-species timber sorting, quotes & extending only across comparable racks).
+* **Scenario 2 Stage 4 — Playable Screen, Guided Lessons & Immediate Playtest Access (Approved & Combined 2026-12-25):** Combined at `837a6786`. Unlocks both Scenario 2 and the Woodland Builder on a fresh profile while preserving earned unlocks; launches `working-mixed-forest-v2` from Scenario 2 entry points while still treating v1 saves/woodlands as Scenario 2; renders server-supplied elevation, contours toggle, slope, moisture, exposure, starting racks' access, systems, and made-up woodland disclosure in existing panels without JS forestry/terrain/cost math; and adds three live Scenario 2 guided lessons (uneven ground & extraction racks, balancing faster conifers against slower broadleaves, and mixed-species timber sorting, quotes & extending only across comparable racks).
+* **Stand Map and playtest updates through 30 December.** The 2D view is now called the **Stand Map**. The shared branch includes the revised Scenario 1 Work Plan and tutorial, updated opening pictures, field grass, Scots pine and Sitka changes, and changes to rival selection. Pressing Space once now adds the ticked rivals. A local satellite image and its location file can sit beneath the trees.
+* **Scenario 3 — New Farm Woodland.** The bare-ground establishment engine is combined (`a8090b1e`). Nothing calls it yet and the calibration values are placeholders.
 
-### Combined & Live on the Dedicated 3D Unity Branch (`origin/integration/unity-3d` @ `b2d8610b`)
+### Combined & Live on the Dedicated 3D Unity Branch (`origin/integration/unity-3d` @ `acaa375c`)
 * **Dedicated 3D Integration Branch Active (`origin/main` Untouched at `bdeb6a32`):**
   * **3D Round 3 Core Gameplay & Field Tablet Pass** + **3D Regeneration Step A (Seedlings & Woodland Floor Cues)** + **3D Scenario 1 Performance Optimization Sweep & 2-Cell Floor Fallback Fix** (`10ae0c8b`).
   * **3D Playtest Repairs (`8956a3b0` — APPROVED by GPT-6.3 Astra):** 3.5 cm uniform non-fading crown-radius ground rings (far flicker cut ~50% while walking), competitor rings persist while marking a Crop Tree, cleaner walk daylight with less haze and better contrast (508/508 tests, 6/6 walks clean).
   * **3D Scenario 2 Mixed-Woodland Asset Packs (`b2d8610b` — Approved & Combined 2026-12-25):** Merged `feat/unity-3d-scenario2-asset-packs-20261225` adding Scots pine, downy birch, common alder, dedicated Habitat oak and beech models (with seated bark fungi/hollows and height/origin fixes), deadwood, shaped brash heaps, rounded hedge ends, open entry gate, rack dressing, light-placed understorey shrubs, and a steep-angle low-mark raycast fix.
+  * **Uneven Ground & Sloped Walk (`acaa375c`).** The Unity walk follows hills from the engine’s elevation grid. The guide wording has been updated.
   * **3D Codebase Audit (Unmerged Reference Branch `4f9debda` — Never Merge):** Logged top reliability leads: 3-in-482 start-up crash (needs time-boxed crash-dump capture), cancel-and-reopen rack lock race (needs small 2D + 3D fix), sunlit-gap FPS / single 1.16 s stall, brief stale tablet competitor advice after clearing a Crop Tree, and walk-camera-only scope for the depth-first speedup.
 * **First-Person Hand Attachment:** Spray canister and Field Tablet hand sockets are ready on `integration/unity-3d`; wiring held pending owner visual sign-off on phone preview renders.
 * **3D Spatial Woodland Audio:** Remains **parked** for human-curated or field-recorded Irish woodland audio.
+
+### 3D Cleanup Pass — Running on Fedora (2026-12-30)
+* Restore the **Tutorial Steps** box at the top right and keep **Stage Objectives** as a separate checklist.
+* Revert the gnarled Sitka crowns and mismatched bark. Keep the lowered dead branches, outer perimeter rows and muted poles.
+* Lift the overcast sky halfway. This pass is still in progress.
 
 ### Completed Audits (2026-12-25 — Zero Repo Edits)
 * **30-Day History & Slow-Tooling Audit:** Identified top time/token savers (ending repeat repair rounds, browser timeout + GPU fail-fast guard, replacing polling loops with background jobs, one-step worktree setup + known-paths card, and trimming startup context).
@@ -53,24 +67,25 @@
 * **Read-Only Parked Housekeeping & Stale-Docs Audit:** Confirmed 6 parked sub-items and 4 roadmap entries already fixed (dropped below), surfaced the `R-01` two-step 2D click race, and confirmed the Common alder spot-clear fix (`04b4a75a`) is not yet on either branch (earlier review returned `NEEDS CHANGES`).
 
 ### Offline Asset Workshop & Experimental R&D (`~/CCF-Asset-Workshop/` — Zero CCF Repo Edits)
+* **Step 3 3D Planting Art Pack — Owner-approved offline.** The owner accepted the pinch at the left elbow because it stays off camera.
 * **TreeGen v2.24.0 Ten-Template Offline Pilot (APPROVED 2026-12-24):** Bounded offline pilot comparing 10 native `.treegen` templates (seeds 334 & 335 for Sessile oak, European beech, Downy birch, Common/Black alder, and Sitka spruce; ~100 MB native budget) against existing CCF controls across Gates 1–4.
 * **Sitka Growth & Distant Projected Shadows Experiment:** Strictly experimental in the offline lab (purely visual; never feeds back into canopy light, growth, or saves).
 
 ---
 
-## 3. Active Priority Queue (As of 2026-12-25)
-1. **Fresh Unified Windows Scenario 1 Package & Native Playtest:** Package `origin/integration/2d-sim` + `origin/integration/unity-3d` (`6e265fd2`) cleanly (keeping archived B06–B15 builds and separate save folders untouched) and playtest natively on Windows:
+## 3. Active Priority Queue (As of 2026-12-30)
+1. **Fresh Unified Windows Scenario 1 Package & Native Playtest:** Package the shared 2D and Unity branches listed in Section 5 cleanly (keeping archived B06–B15 builds and separate save folders untouched) and playtest natively on Windows:
    * Verify **Continue Scenario 1** on Windows.
    * Verify **Auto-switch to Fell** persists across desktop reopen.
    * Verify quick close/reopen without *"The map couldn't open"*.
    * Walk the updated 3D Scenario 1 stand (3.5 cm crown rings, competitor persistence, cleaner daylight, seedlings/floor cues) and check for any leaf/bark flicker.
 2. **Reliability & Tooling Quick Wins:**
-   * **2D + 3D Reliability Pass:** Fix the `R-01` two-step 2D map click race (plus `F-04` Spot Clear lock, `R-04` salvage Remove, `R-02` check), the 3D cancel-and-reopen lock race, brief stale tablet advice, and the competitor-strength browser rule leak (`turntable.js` -> engine label). Optionally run a time-boxed crash-dump capture for the 3-in-482 Unity start-up crash.
+   * **2D + 3D Reliability Pass:** Fix the `R-01` two-step Stand Map click race (plus `F-04` Spot Clear lock, `R-04` salvage Remove, `R-02` check), the 3D cancel-and-reopen lock race, brief stale tablet advice, and the competitor-strength browser rule leak (`turntable.js` -> engine label). Optionally run a time-boxed crash-dump capture for the 3-in-482 Unity start-up crash.
    * **Worktree Setup Script & Browser Guard:** One setup script for `.p0ref`/defaults plus hard browser timeouts and software-graphics fail-fast.
    * **Post-Packaging Dead-Code & Wording Cleanup:** Run the verified C# Engine/API dead-code cleanup (156 lines) and, after Scenario 1 packaging, the Browser UI dead-code cleanup + 3 MB old intro image deletion + remaining quick-win wording/comment fixes.
 3. **Forester Review Pack & First-Person Hand Attachment:** Draft the plain-English **Forester Review Pack & First-Time Tester Guide**; wire the Blender first-person hand to the spray canister and Field Tablet on `origin/integration/unity-3d` once phone previews are signed off.
 4. **Complete Offline TreeGen v2.24.0 Ten-Template Pilot (Zero CCF Edits):** Run the 10-template comparison across Gates 1–4 before any integration decision.
-5. **Next-Wave Features (After Scenario 1 Package):** Review and combine **Scenario 2 (*Working Mixed Forest*) Stage 4** (screen, guided lessons, and open playtest access; Stage 3 engine is combined at `7da86c9d`); resolve the review blockers on the **Common alder spot-clearing fix** (`04b4a75a`); connect banked **deer stem-form damage & perimeter fencing** into live gameplay; wire **Open-Source Satellite Map** screen controls (if wanted); and advance **Pure-Engine Realism** (thinning damage, pruning value, mixed-broadleaf crowding).
+5. **Next-Wave Features (After Scenario 1 Package):** **Scenario 2 (*Working Mixed Forest*) Stage 4** is now combined. Resolve the review blockers on the **Common alder spot-clearing fix** (`04b4a75a`); connect banked **deer stem-form damage & perimeter fencing** into live gameplay; consider any further **Open-Source Satellite Map** controls beyond the local image backdrop (if wanted); and advance **Pure-Engine Realism** (thinning damage, pruning value, mixed-broadleaf crowding).
 
 ---
 
@@ -78,22 +93,36 @@
 * **Parked 2D/3D/Launcher Housekeeping (Cleaned 2026-12-25):**
   * **What the `R-` and `F-` labels mean:** `R-01` to `R-05` and `F-03` to `F-06` are explained in roadmap v1.82, section 3, item 2 (this file at commit `7dfd1cb8`).
   * **Quick Wins (Bundle Together Later):** Lane D notes 5 & 6 (cancel-approval card sentence + cancelled-walk "nothing felled" wording); *"Execute approved two-rack plan"* wording on 3+ rack stands; stale comment at `MultiApi.Woodland.cs:201`; `R-05` private paths in two Dec 15–16 review docs; closing notes on three already-merged Dec 24 handoffs.
-  * **Parked / Optional:** `geometry.js` code split (757 KB — mesh/image data split already done in `628b6f899`, code split optional); rare infinite-hang local-server startup case + 3 minor notes from `571b5639`; minor late-fault-on-close launcher note from `c5ee6032`; 2 named older failing Node tests (`test-scots-pine-adapter-readiness.mjs`, `test-camera-controls.mjs` — plus broader pre-existing unit-test sweep); optional beech idle preload; server-side ~300 ms 5-rack Money payload (~1.1 MB) & unread Money fields; `R-03`, `F-05`, `F-03`, `F-06`, tab helper; timing the updated 3D walk on the normal desktop.
+  * **Parked / Optional:** `geometry.js` code split (757 KB — mesh/image data split already done in `628b6f899`, code split optional); rare infinite-hang local-server startup case + 3 minor notes from `571b5639`; minor late-fault-on-close launcher note from `c5ee6032`; broader unit-test sweep (the two previously failing Node tests, `test-scots-pine-adapter-readiness.mjs` and `test-camera-controls.mjs`, were updated in `5a7baffa`); optional beech idle preload; server-side ~300 ms 5-rack Money payload (~1.1 MB) & unread Money fields; `R-03`, `F-05`, `F-03`, `F-06`, tab helper; timing the updated 3D walk on the normal desktop.
 * **Commercial Texture Licence Clearance:** Formal sign-off on commercial foliage/bark texture licences remains pending before Steam Early Access.
 * **3D Spatial Woodland Audio:** Held for human-curated commercial/field recordings or first-party Irish woodland recordings.
-* **Longer-Term Vision:** Scenario 3 (*New Farm Woodland*), Kerr mixed-species planting layouts, terrain/elevation/contours, progressive hydrology/streams/bridges/paths/roads, expanded tree library (including fruit & nut trees), community tutorial/language packs, Drone-to-Field Living Marteloscope pipeline, side-by-side woodland comparisons, large-estate scaling (10,000+ trees), and Unified Single-Engine 3D World.
+* **Longer-Term Vision:** playable Scenario 3 (*New Farm Woodland*), Kerr mixed-species planting layouts, terrain/elevation/contours, progressive hydrology/streams/bridges/paths/roads, expanded tree library (including fruit & nut trees), community tutorial/language packs, Drone-to-Field Living Marteloscope pipeline, side-by-side woodland comparisons, large-estate scaling (10,000+ trees), and Unified Single-Engine 3D World.
+
+### Universal Real-World Woodland Capture Blueprint — *Bring Your Own Woodland*
+* **Start with the property.** Map its boundary in the right geographical location and lay it over the real terrain. The plan should work for any mix of species and ages, on sites of 0.5–500+ ha, including steep, wet or rocky ground. *Row Barcode* and *Rack Census* are optional shortcuts for plantations.
+* **Divide the woodland into comparable areas.** Group ground with similar slopes, wetness, species and age structure. Choose ground plots in each group so a survey of one part of the wood is only applied to similar ground.
+* **Combine evidence at different scales.** Use satellite and airborne images and historical records for the wider picture, then check against ground plots. For more detail, add a camera drone or a DIY ground scanner built around a Livox Mid-360 (about €1,500). Extract measurements directly from the survey data. Gaussian splats are optional.
+* **Show what is known.** Record whether each tree is known to exist, the evidence for the terrain, confidence in species identification and uncertainty in each map tile. Label each record `Observed` (seen or measured), `Inferred` (estimated from other evidence), `Reconstructed` (rebuilt from earlier evidence) or `Missing` (no evidence available).
+* **Open bottlenecks.** Blank CSV provenance currently defaults to `Observed`. Keep missing evidence explicit. Feed surveyed elevation into the terrain grid separately from `z_m`, which measures horizontal position. To move beyond the 3,000-tree cap, index trees by map tile.
+
+### Landscape, Access & Recreation
+* **Distant Irish landscape.** Add an Irish landscape backdrop on the far horizon in a later 3D pass.
+* **Mountain Bike Trails, Economics, Management & 3D Riding (Long-Term, Optional)**
+  * **Step 1 — Build and manage trails on the 2D Stand Map.** Lay out singletrack loops and place berms, ramps, jumps, rollers and boardwalks. Count the landowner’s hours for hand-cut trails. Price contractor work for machine-built sections and wooden features, including the value of timber kept for construction. Let the slope, ground conditions and Irish rain shape erosion and upkeep costs.
+    * During thinning, divert riders, repair rack crossings and allow for roadside deadwood safety clearances. Track optional recreation income or grants that continuous cover forestry (CCF) could help preserve.
+  * **Step 2 — Ride the same trail in 3D (Unity only).** Cycle the exact route and features built on the Stand Map and return over the decades as the woodland changes.
 
 ---
 
 ## 5. Technical Reference (For Developer Handoffs Only)
 * **Repository:** `https://github.com/jermur788/CCF` (`Tools/MultiRackSitkaP1Lab`, `/multi` UI, `Tools/CcfUnifiedLauncher`)
 * **Protected `origin/main` (UNTOUCHED):** `bdeb6a324acaf4129c10fb0846faac8b64974360`
-* **Live Shared 2D & Launcher Trunk (`origin/integration/2d-sim`):** `7da86c9d760d6acf17bc748ecb466525d6cfd154` when last updated; check the live branch (prior recorded tips `b5b0f96f83a103c26eec3dd2d07580ec7104b8f1`, `05602fbfe7f5141a7580b6dc13e151ab70f6eab8`)
+* **Live Shared 2D & Launcher Trunk (`origin/integration/2d-sim`):** `7446a43507aff0820c761228146411d20165320a` on 2026-12-30 (prior recorded tips `7da86c9d760d6acf17bc748ecb466525d6cfd154`, `b5b0f96f83a103c26eec3dd2d07580ec7104b8f1`, `05602fbfe7f5141a7580b6dc13e151ab70f6eab8`)
   * Scenario 2 Stage 3 (sloped hillside engine `working-mixed-forest-v2`), combined in merge `7da86c9d760d6acf17bc748ecb466525d6cfd154` (review `fb971fdc1442e5815a46f105616ff90b21dd4ae2` — approved)
-  * Scenario 2 Stage 4 (screen, guided lessons, open playtest access): built on feature branch `feat/multi-2d-scenario2-ui-and-open-access-20261225`, awaiting independent review (not yet combined)
+  * Scenario 2 Stage 4 (screen, guided lessons, open playtest access): `feat/multi-2d-scenario2-ui-and-open-access-20261225`, combined in merge `837a67863c6f4f61640952eb6cd8648adc689874` (review `986eb585f76d4daba1bfcc689f85c3e478a4b440` — approved)
   * "Go to Rack 2" button label fix, combined in merge `e987d1bc6` (`a007686c6`); Review Snapshot readability & Rack 1 draft card wording, combined in merge `b5b0f96f8`; Extend inspection & Work Plan Compare (Sub-Job 2C), combined in merge `ce5f07f12`
   * Agent rules card, combined in merge `24c4b8dd0e321763f9c25cd202f4d2950c923c28`: `docs/agent-rules-card-20261225` @ `5b9fac4d8c58748bd22a43eb9b0f2e1b31b1264f` (review `review/agent-rules-card-20261225` @ `1a134ba64d302daf71f7eb54c8f38c8a4b2c85bc` — GPT-6.3 Astra `INTEGRATION DECISION: APPROVED`)
-* **Live Dedicated 3D Trunk (`origin/integration/unity-3d`):** `b2d8610b4105d72b3f55c89a3fba2ac5db0c87f0` when last updated; check the live branch (prior recorded tips `6e265fd22071f04aefbdf4fe0df4e9a2a7f2b18e`, `8956a3b043400cfa5ecb18e2806bbe7cea204004`)
+* **Live Dedicated 3D Trunk (`origin/integration/unity-3d`):** `acaa375c80e84600b4a33a3aea8836ac1c1bd5a1` on 2026-12-30 (prior recorded tips `b2d8610b4105d72b3f55c89a3fba2ac5db0c87f0`, `6e265fd22071f04aefbdf4fe0df4e9a2a7f2b18e`, `8956a3b043400cfa5ecb18e2806bbe7cea204004`)
   * 3D Scenario 2 Mixed-Woodland Asset Packs merge: `b2d8610b4105d72b3f55c89a3fba2ac5db0c87f0` (`feat/unity-3d-scenario2-asset-packs-20261225`, approved)
   * 3D Playtest Repairs merge: `8956a3b043400cfa5ecb18e2806bbe7cea204004` (approved feature `6b219256f3af12b56c0374f0821c1221e1fbb8d3`, review `bd172254c3c300596945cab7d427156479c3986e`)
   * Unmerged 3D Codebase Audit reference branch (NEVER MERGE): `4f9debda567f330b028d1d7b5fc999fc42b88923`
