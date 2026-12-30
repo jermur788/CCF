@@ -49,13 +49,16 @@ internal sealed class RackObjectiveList : VisualElement
         if (!s.Teaching || s.Expanded) return;
         var guide = s.Guide;
         title.text = guide.Title;
-        key.text = s.ShortObjectives ? "O   Objectives" : "O   Close objectives";
+        bool revisit = s.Step is RackStep.AfterThinning or RackStep.FollowUp or RackStep.Gap or RackStep.Shade or RackStep.Closing;
+        key.text = !revisit ? (s.ShortObjectives ? "O   Objectives" : "O   Close objectives") :
+            s.Raised ? (s.ShortObjectives ? "O   Objectives   ·   Esc   Lower tablet" : "O   Close   ·   Esc   Lower tablet") :
+            s.ShortObjectives ? "O   Objectives   ·   Esc   Return to Stand Map" : "O   Close   ·   Esc   Return to Stand Map";
         string message = RackWalkHud.Feedback(s);
         Show(feedback, message != null);
         feedback.text = message ?? "";
-        action.text = s.Previewing ? "Orange outlines show proposed gaps   ·   Q   Hide outlines" :
+        action.text = revisit ? guide.Copy :
+            s.Previewing ? "Orange outlines show proposed gaps   ·   Q   Hide outlines" :
             s.Raised && !s.Replicate && s.Marking ? "Press Esc to lower the tablet before marking." :
-            s.Step is RackStep.AfterThinning or RackStep.FollowUp ? RackWalkHud.GuideHint(s) :
             guide.How ?? guide.Copy;
         Show(tasks, guide.Checks != null);
         if (guide.Checks == null) return;

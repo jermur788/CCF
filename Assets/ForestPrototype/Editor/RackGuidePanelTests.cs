@@ -302,4 +302,37 @@ public sealed class RackGuidePanelTests
         // A marked tree's ring steps back a little behind the trees still being asked about.
         Assert.That(RackStand.RingTint(RingKind.Crop, 0, true).a, Is.LessThan(RackStand.RingTint(RingKind.Crop, 0, false).a));
     }
+
+    [TestCase("AfterThinning")]
+    [TestCase("FollowUp")]
+    [TestCase("Gap")]
+    [TestCase("Closing")]
+    public void RevisitStripShowsTheActiveSentenceBeforeOpeningObjectives(string kind)
+    {
+        var visit = Enum.Parse<RackVisit>(kind);
+        var strip = new RackObjectiveList();
+        var crop = new RackCrown("A", "sitka-spruce", "CropTree", new Vector2(5, 6), 2);
+        foreach (bool hasStump in new[] { true, false })
+        foreach (bool marking in new[] { false, true })
+        {
+            var map = new RackMapSummary(0, new Rect(0, 0, 20, 40), new[] { crop });
+            var data = Newtonsoft.Json.Linq.JObject.Parse(hasStump ?
+                "{'stumps':[{'rackIndex':0,'inBuffer':false,'xM':5,'zM':5}]}" : "{}");
+            var walk = new RackFieldVisit(visit, 4, map, data, null);
+            foreach (var (position, look, inRack) in new[] {
+                (Vector2.zero, 0f, true), (new Vector2(5, 5), 0f, true),
+                (new Vector2(5, 5), .7f, true), (Vector2.zero, 0f, false) })
+            foreach (bool raised in new[] { false, true })
+            {
+                var guide = walk.Guide(position, look, raised, Vector2.up, false, false, default, marking, inRack);
+                var display = new RackDisplay();
+                display.FollowStep(guide.Step, true);
+                strip.Render(State(guide.Step, display, raised, marking: marking, guide: guide));
+                Assert.That(Shown(strip), Is.True);
+                Assert.That(strip.Q<Label>(className: "objective-instruction-line").text, Is.EqualTo(guide.Copy));
+                Assert.That(strip.Q<Label>(className: "objective-key").text,
+                    Does.Contain("Esc").And.Contain(raised ? "Lower tablet" : "Return to Stand Map"));
+            }
+        }
+    }
 }
