@@ -89,10 +89,10 @@ Shader "CCF/Woodland/Spruce"
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Fog.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitForwardPass.hlsl"
             TEXTURE2D(_Roughness);
+            #include "WoodlandMoss.hlsl"
 
             // Spray marks can inherit bark properties but use the cutout pass.
             #if defined(_ROOT_MOSS) && !defined(_ALPHATEST_ON)
-            #include "WoodlandMoss.hlsl"
             TEXTURE2D(_Moss);
             TEXTURE2D(_Relief);
             void RootMoss(float3 p, half3 normal, half3 tint, inout SurfaceData surface, inout half contact)
