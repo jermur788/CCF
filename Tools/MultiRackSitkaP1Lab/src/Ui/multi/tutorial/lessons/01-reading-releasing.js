@@ -116,12 +116,15 @@ export const STAGE_2 = Object.freeze({
   completion: { title: 'Stage 2 complete', note: 'Look beneath the canopy for the next generation.',
     nextLessonId: '02-bringing-on-next-generation', nextLabel: 'Start Stage 3', pauseLabel: 'Pause this lesson' },
   steps: [
+    // Compare first, then look at the same trees in 3D, then come back to the map for Rack 1 and Rack 2.
+    read('review', 'Compare a Crop Tree in Then vs. Now.', 'Select an earlier Crop Tree on the Stand Map. Results compares its diameter and crown radius for the two years. With candidate rings off, Tab visits the next marked tree. To find Results again, open More.',
+      'A stand average can hide what happened to a particular crown.'),
     visit('follow-up', 'follow-up', 1, 'Walk Rack 1 again. Which crowns have grown into the space?',
       'Choose Walk Rack 1 in 3D. Leave a tree alone if its crown has room. Where it is crowded, choose one or two rivals. Keep at most one new tree in a genuine gap.',
       'A crown that needed help four years ago may have enough light now.',
       'Revisit the marked Crop Trees in Rack 1.', 'Use Overhead (O) and Select Tree. Turn off candidate rings to Tab through your Crop Trees. Check rivals in the Tree panel. Leave a tree alone if its crown has room. Otherwise choose one or two rivals. Keep at most one new tree in a suggested gap.'),
-    read('review', 'Compare a Crop Tree in Then vs. Now.', 'Select an earlier Crop Tree. Compare diameter and crown radius for the two years. With candidate rings off, Tab visits the next marked tree.',
-      'A stand average can hide what happened to a particular crown.'),
+    read('rack1-check', 'Check Rack 1 on the Stand Map.', 'Look over your Rack 1 marks before you copy them. Dashed amber rings show trees marked for Fell. Select a tree to change its mark. If the crowns have room, leave Rack 1 as it is.',
+      null),
     read('wave2', 'How much of this treatment belongs in Rack 2?', extend, null,
       { whenNoSample: { how: 'There’s no new Rack 1 sample to extend. Check Rack 2 yourself. Leave uncrowded groups alone.' }, whenExtend }),
     read('stand-scan', 'Scan both racks from above. Does anything stand out?', 'Check protected trees, crowded patches and larger openings. Review any draft in Work Plan.',

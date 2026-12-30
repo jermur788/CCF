@@ -1,7 +1,7 @@
 // Tutorial runner (SPEC-multi-2d-tutorial-part1-v1 §5.1, §5.2, TUT-P1-R03, R06, R08–R14, R22).
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
-import { CHECKS, workPlanEmpty, wasThinned, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, extendBasis, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackHasFellingThisYear, rackIdsOf, rackMarks, rackThinningUnderWay, reductionPercent, reviewTargetOf, sameExtendBasis, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
+import { CHECKS, workPlanEmpty, wasThinned, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, extendBasis, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackHasFellingThisYear, rackIdsOf, rackThinningUnderWay, reductionPercent, reviewTargetOf, sameExtendBasis, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
 import { CHROME, RETIRED_LESSON, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneReplayReady, scenarioOneRestartPlan, staleScenarioOneProgress } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
@@ -334,6 +334,8 @@ function activateStep(lesson, entry, step, snapshot) {
     entry.completed = true;
     return;
   }
+  // Stage 2 counts new marks and work from its first card, before the follow-up walk opens. Keep that starting point.
+  if (step.id === 'follow-up' && snapshot?.view && entry.baselines['follow-up']?.sessionId === snapshot.view.sessionId) return;
   // The opening walk can already have marked the first Crop Tree before the cards ahead of the crop step close. Progress saved
   // before the navigation cards existed has only the metrics card's baseline.
   const opening = entry.baselines['look-around'] || entry.baselines['stand-metrics'];
@@ -464,7 +466,7 @@ function readReady(step) {
   }
   if (step.id === 'review') {
     const crops = state.view?.areas.flatMap(area => area.cropTreeIds);
-    return !crops?.length || (crops.includes(selectedId()) && byId('side').dataset.pane === 'tree' && !state.inspectorCollapsed);
+    return !crops?.length || (crops.includes(selectedId()) && ['tree', 'history'].includes(byId('side').dataset.pane) && !state.inspectorCollapsed);
   }
   return true;
 }
@@ -741,6 +743,44 @@ function showsThenNow(lesson) {
 // earlier home). Both copies are built from the same stored picture and the same current readings.
 const THEN_NOW_BOX_IDS = Object.freeze(['learn-then-now', 'history-then-now']);
 
+// The Crop Tree the player has selected, when a later stage compares it with its own earlier reading. Null keeps the tree
+// the first stage recorded.
+function pickedThenNow(lesson) {
+  if (typeof lesson?.thenNowFrom !== 'string' || !state.view) return null;
+  const areaId = state.areaId;
+  const treeId = selectedId();
+  if (!treeId || !state.view.areas.find(area => area.areaId === areaId)?.cropTreeIds.includes(treeId)) return null;
+  const reading = earlierReading(progress?.lessons[lesson.thenNowFrom], state.view, areaId, treeId);
+  return reading || comparingCrops() ? { areaId, treeId, reading } : null;
+}
+
+// Stage 2's Then vs. Now card, on its own starter woodland.
+function comparingCrops() {
+  const lesson = activeLesson();
+  return Boolean(lesson?.stage === 2 && lesson.scenarioId === 'scenario-1' && state.view && state.scenarioOneWoodland &&
+    currentStep(lesson, lessonEntry(progress, lesson.lessonId))?.id === 'review');
+}
+
+// True when picking this tree should change the open comparison instead of opening the Tree tab.
+function keepsThenNow(areaId, treeId) {
+  return comparingCrops() && !state.inspectorCollapsed && byId('side').dataset.pane === 'history' &&
+    Boolean(state.view.areas.find(area => area.areaId === areaId)?.cropTreeIds.includes(treeId));
+}
+
+// Draw the comparison for the tree just picked, and bring it into view.
+function showThenNow() {
+  const lesson = activeLesson();
+  if (!lesson) return;
+  ui.thenNowPick = thenNowPickKey(lesson);
+  renderThenNow(lesson, lessonEntry(progress, lesson.lessonId));
+  byId('learn-then-now').scrollIntoView({ block: 'nearest' });
+}
+
+function thenNowPickKey(lesson) {
+  const picked = pickedThenNow(lesson);
+  return picked ? picked.areaId + '|' + picked.treeId : null;
+}
+
 function renderThenNow(lesson, entry) {
   for (const id of THEN_NOW_BOX_IDS) {
     const box = document.getElementById(id);
@@ -752,7 +792,19 @@ function renderThenNowInto(box, lesson, entry) {
   if (!showsThenNow(lesson)) { box.replaceChildren(); box.hidden = true; return; }
   box.hidden = false;
   const heading = el('h3', { class: 'tutorial-subheading' }, CHROME.thenNowHeading);
-  const snap = thenSnapshotOf(lesson, entry);
+  const recorded = thenSnapshotOf(lesson, entry);
+  const picked = pickedThenNow(lesson);
+  const pickedOther = picked && !(recorded?.areaId === picked.areaId && recorded?.treeId === picked.treeId);
+  if (pickedOther && !picked.reading) {
+    box.replaceChildren(heading, el('p', { class: 'small-note', 'data-then-now': 'none' }, el('strong', null, CHROME.rowTree + ' ' + treeLabel(picked.treeId)),
+      ' · No earlier reading for this tree. Select a Crop Tree you marked in Stage 1.'));
+    return;
+  }
+  // Another Crop Tree has its own earlier diameter and crown. The stand's earlier totals belong to the same woodland, so they
+  // are shown only when the two were read in the same year.
+  const snap = pickedOther && recorded?.then ? { ...recorded, areaId: picked.areaId, treeId: picked.treeId, then: { year: picked.reading.year,
+    tree: { status: 'Living', dbhCm: picked.reading.dbhCm, crownRadiusM: picked.reading.crownRadiusM },
+    summary: picked.reading.year === recorded.then.year ? recorded.then.summary : null } } : recorded;
   if (!snap) {
     const empty = typeof lesson.thenNowFrom === 'string' ? CHROME.thenNowFromEmpty : CHROME.thenNowEmpty;
     box.replaceChildren(heading, el('p', { class: 'small-note' }, empty));
@@ -802,6 +854,7 @@ function renderThenNowInto(box, lesson, entry) {
     el('p', { class: 'tn-head' }, el('strong', null, CHROME.rowTree + ' ' + treeLabel(snap.treeId)),
       ' · ' + statusWord(then) + ' → ' + statusWord(now)),
     tnCard('dbh', CHROME.rowDbh, 'cm', 1, then.tree && then.tree.dbhCm, now.tree && now.tree.dbhCm, thenLabel, nowLabel),
+    tnCard('crown', CHROME.rowCrown, 'm', 2, then.tree && then.tree.crownRadiusM, now.tree && now.tree.crownRadiusM, thenLabel, nowLabel),
     competitionCard,
     tnCard('basal', CHROME.rowBasal, 'm²/ha', 1, then.summary && then.summary.basalAreaM2PerHa, now.summary && now.summary.basalAreaM2PerHa,
       thenLabel, nowLabel, 'Two recorded readings, not a trend line.'));
@@ -851,7 +904,7 @@ function findTreeButton(id, text, areaId, treeId) {
   return button;
 }
 
-// The buttons that find the trees a half's counts mention. They go right under those counts.
+// Find the trees mentioned in this half’s warnings.
 function halfFinders(figures, view) {
   const rackId = rackIdsOf(view)?.[0];
   const shown = [
@@ -870,9 +923,10 @@ function renderProgress(step, snapshot, baseline) {
   let items;
   let note = null;
   if (step.progress.kind === 'rackHalf') {
-    const status = [CHROME.halfCounts(figures.crops, figures.withRival)];
+    const status = [];
     if (figures.noRival.length) status.push(CHROME.halfNoRival(figures.noRival.length));
     if (!figures.habitat) status.push(CHROME.halfHabitatGone);
+    if (!status.length) return null;
     return el('p', { role: 'status', 'data-progress-key': 'rack-half' }, status.join(' '));
   } else if (step.progress.kind === 'rackMarks') {
     const target = step.progress.params;
@@ -1169,11 +1223,6 @@ function renderStepCard(lesson, entry, step, snapshot) {
         ['crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above'].includes(step.id)) {
       card.prepend(el('p', { class: 'tutorial-step-note' }, 'Welcome to the Stand Map. Here you can see both racks and check your marks.'));
     }
-    if (lesson.openingTargets && index < lesson.steps.findIndex(item => item.id === 'rack1-framework')) {
-      const marks = rackMarks(snapshot.view, 1);
-      if (marks) card.append(el('p', { class: 'tutorial-rank-key', role: 'status', 'data-progress-key': 'objectives' },
-        CHROME.openingObjectives(marks, lesson.openingTargets)));
-    }
     if (step.time && (snapshot.view.approved || hasDraftWork(snapshot.view))) {
       const approved = Boolean(snapshot.view.approved);
       card.append(el('p', { class: approved ? 'tutorial-approved-warning' : 'tutorial-draft-warning', role: 'alert' },
@@ -1183,15 +1232,15 @@ function renderStepCard(lesson, entry, step, snapshot) {
       const recap = firstHalfRecap(snapshot.view);
       if (recap) card.append(el('p', { class: 'tutorial-rank-key', 'data-tutorial-recap': 'first-half' }, CHROME.firstHalfRecap(recap)));
     }
-    // The half the player is marking now: its counts here, its finish button last on the card (below). The walk step shows
+    // The half the player is marking now: its warnings here, its finish button last on the card (below). The walk step shows
     // neither until its half is open.
     const marking = step.confirmWhenReady && stepStatus(lesson, step, snapshot) === 'waiting' &&
       (!step.secondHalfAfterWalk || rack1SecondHalfOpen(entry, step, snapshot.view));
     let figures = null;
     if (marking) {
       const base = checkBaselineOf(entry, step, snapshot.view.sessionId);
-      const counter = renderProgress(step, snapshot, base);
-      if (counter) card.append(counter);
+      const warning = renderProgress(step, snapshot, base);
+      if (warning) card.append(warning);
       figures = progressFigures(step.progress.kind, snapshot, base, step.progress.params);
       const finders = halfFinders(figures, snapshot.view);
       if (finders) card.append(finders);
@@ -1927,6 +1976,21 @@ export function migrateLessonEntry(lesson, entry) {
       entry.activeStepId = 'review';
       changed = true;
     }
+    // The walk used to come before Then vs. Now. A save still waiting for that walk compares first. A save already past
+    // Then vs. Now or the Rack 1 check is never sent back to them.
+    const done = entry.completedStepIds;
+    if (entry.activeStepId === 'follow-up' && !done.includes('review')) {
+      entry.activeStepId = 'review';
+      changed = true;
+    }
+    const past = id => entry.activeStepId === id || done.includes(id);
+    if ((entry.completed || ['wave2', 'stand-scan', 'execute', 'advance2'].some(past)) && entry.course === 4) {
+      for (const id of ['review', 'follow-up', 'rack1-check']) {
+        if (done.includes(id)) continue;
+        done.push(id);
+        changed = true;
+      }
+    }
   }
   if (lesson.scenarioId === 'scenario-1') {
     // The retired observation followed execution. Keep its saved history and resume at the year choice.
@@ -2082,6 +2146,8 @@ export function initTutorial() {
   hooks.tutorialControl = tutorialControl;
   hooks.lessonSaved = (view, saved) => { if (linkSavedReadings(progress, view, saved)) persist(); };
   hooks.lessonLoaded = (view, slot, restored) => { if (linkLoadedReadings(progress, view, slot, restored)) persist(); };
+  hooks.keepsThenNow = keepsThenNow;
+  hooks.showThenNow = showThenNow;
   hooks.treeReading = (areaId, id) => earlierReading(progress.lessons['01-reading-releasing'], state.view, areaId, id);
   hooks.followUpExtensionHint = preview => {
     const lesson = activeLesson();
@@ -2580,6 +2646,14 @@ export function tutorialAfterRender(st) {
     } else {
       ui.menuDirty = true;
     }
+  }
+  // Selecting another Crop Tree changes the comparison only, not the step card.
+  const pick = thenNowPickKey(lesson);
+  if (pick !== ui.thenNowPick) {
+    ui.thenNowPick = pick;
+    ui.thenNowDirty = true;
+    ui.thenNowArgs = [lesson, entry];
+    flushTutorialPanels();
   }
   // A walk or a resumed lesson can leave the Tree panel closed. Open it once, then let the player explore.
   if (step?.id !== 'competitor-icons' || sessionChanged) ui.competitorVisit = null;

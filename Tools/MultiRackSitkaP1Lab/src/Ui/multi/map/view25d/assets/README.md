@@ -36,9 +36,9 @@ has no mid / far tree models and no level-of-detail switching (`geometry.js` `AS
   is now 22,075,240 bytes. Since the Sitka Pass 6 + sessile oak Pass 4 swap (task `view25d-sitka-p6-oak-p4-20261214`,
   2026-12-14) all three species ship single-tier full-detail GLBs directly at tier 0 (no LOD1 / LOD2 or impostors at all),
   with 12 deduplicated Lambert textures (4 per species). That revision was 44,381,999 bytes.
-* **V2 ASSET block** (`pack-assets.py`) and **PINE block** (`pack-pine.py`): their bytes still hold LOD1 / LOD2 living-tree
-  models, because their pinned sources (`CCF_Woodland_Asset_Pack_V2.zip`, the `Realistic-Tree-Pilot-20261202` workshop) were
-  not available to repack them, and those blocks stay byte-identical to their provenance pins. The runtime never builds a
+* **V2 ASSET block** (`pack-assets.py`): its bytes still hold LOD1 / LOD2 living-tree models, because its pinned source
+  (`CCF_Woodland_Asset_Pack_V2.zip`) was not available to repack it, and the block stays byte-identical to its provenance pin.
+  The PINE block dropped its LOD1 / LOD2 on 2026-12-30 (see "Pass 4 needles"). The runtime never builds a
   living-tree model whose LOD is not 0 (`createAssetPrimitives`), so those tiers can never be drawn or swapped in.
 * `asset-manifest.json` is the verbatim manifest of the V2 archive (byte-checked by `pack-assets.py --check`), so it still
   lists the archive's LOD1 / LOD2 GLBs; it describes the source pack, not what the stand view draws.
@@ -150,6 +150,26 @@ python3 -I pack-pine.py --workshop <root> --check   # proves geometry.js and pin
 
 Sources, hashes, the material mapping, per-model measured envelopes and what is not embedded (master, 2k maps, deadwood)
 are in `pine-provenance.json`. Scots pine has no deadwood assets, so its stumps / snags / logs keep the procedural path.
+
+### Pass 4 needles (`pack-pine-needles.py`, 2026-12-30)
+
+The Pass 3 needles looked smudgy on the Stand Map. Each 0.6 m card used only about a quarter of its 512-texel atlas cell, so
+the needles were far smaller than a pixel and averaged into flat shards. The cards also had one random normal each and almost
+no range from light to dark. `pack-pine-needles.py` replaces the foliage only:
+
+* two new 1k maps (`scots-pine-foliage` and its normal map), drawn by the script itself with every cell filled by bold needle tufts;
+* new cards on rounded pads. The pads sit where the Pass 3 foliage sat (`pine-needle-pads.json`), with smooth pad normals, light
+  tops and dark undersides. The crown ends at the 20 m reference height and keeps the 3.1 m reference radius;
+* the Pass 3 trunk, upper stem, branches and four bark maps are carried byte for byte (`CARRY_SHA256`). LOD1 / LOD2, which were
+  never drawn, are dropped. Triangles per tree fall from 8,280-9,664 to 4,348-4,796.
+
+The maps and cards are original work made here, with no outside image or model. `PINE_NEEDLE_DAYLIGHT_BALANCE` in `geometry.js` sets
+their brightness. `pack-pine.py` is now only the first step: if it is ever run again, run this script straight after it.
+
+```
+python3 -I -B pack-pine-needles.py            # needs Pillow
+python3 -I -B pack-pine-needles.py --check    # writes nothing; add --pass3 <old view25d folder> to check the pad positions too
+```
 
 ## Realistic Sitka spruce / sessile oak / European beech (`pack-trees.py`, TREES block)
 
@@ -269,6 +289,13 @@ python3 -I -B pack-hedgebank.py --workshop <root> --check   # proves geometry.js
 ```
 
 Sources, hashes, triangle counts, envelopes and the licence note are in `hedgebank-provenance.json`.
+
+## Grass round the stand (`paintSward` in `surround.js`, no pack)
+
+The pasture, field and lane-verge grass is one 512 x 512 picture drawn in code when the view opens. Nothing is downloaded and
+there is no third-party source. Red = light and dark, green = soft patches, blue = dry stalks. `withMist` lays it over the
+painted field map twice, at 6.1 m and (turned 34 degrees) at 23.7 m, so no tile shows. Check:
+`node --test tests/wave3-25d-visuals-20261230/sward.test.mjs`.
 
 ## Workshop deadwood + regen packs (`pack-deadwood.py`, `pack-regen.py`; fourth and fifth generated blocks)
 

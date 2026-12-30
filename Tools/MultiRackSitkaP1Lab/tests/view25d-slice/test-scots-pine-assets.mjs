@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Deterministic Node assertions for the Scots pine 2.5D asset plug-in (task mrk-multi-2d-scots-pine-25d-v1):
-// - the generated PINE payload holds nine models (seeds 01/02/03 -> art variants mature/dominant/suppressed x LOD 0/1/2)
+// - the generated PINE payload holds three LOD0 models (seeds 01/02/03 -> art variants mature/dominant/suppressed), stem and
+//   branches from Pass 3 and needles from Pass 4 (pack-pine-needles.py, 2026-12-30),
 //   with the Pass 3 manifest reference dimensions (20 m, 0.36 m DBH, 11.8 m crown base, 3.1 m crown radius);
-// - ASSET_SPECIES includes scots-pine and every pine variant resolves to its single LOD0 model (close-up only, 2026-12-11: the
-//   PINE bytes still hold LOD1 / LOD2, but the runtime never builds them and the asset layer has no LOD switching);
+// - ASSET_SPECIES includes scots-pine and every pine variant resolves to its single LOD0 model (close-up only; the
+//   asset layer has no LOD switching);
 // - two-tone bark: lower bark material, ONE material shared by the upper trunk and crown branches, foliage material; one
 //   material per texture key shared by every pine model and LOD; the V2 per-species bark materials (still used by the V2
 //   deadwood fallbacks) unchanged, and the realistic Sitka living-tree materials as packed by pack-trees.py;
@@ -36,14 +37,14 @@ function ok(cond, msg) {
 const PINE = 'scots-pine';
 const REF = { heightM: 20.0, dbhM: 0.36, crownBaseM: 11.8, crownRadiusM: 3.1 };
 const SEED_OF = { mature: 'pine_seed_01', dominant: 'pine_seed_02', suppressed: 'pine_seed_03' };
-const LOD0_TRIS = { mature: 9628, dominant: 8280, suppressed: 9664 };
+const LOD0_TRIS = { mature: 4796, dominant: 4348, suppressed: 4674 }; // Pass 3 drew 9628 / 8280 / 9664
 
-// 1. Payload: nine models, manifest reference dimensions, seed -> variant mapping.
+// 1. Payload: three models, manifest reference dimensions, seed -> variant mapping.
 const pineData = decodePinePayload();
 const pineKeys = Object.keys(pineData.models).sort();
-const expectedKeys = ASSET_TREE_VARIANTS.flatMap((v) => [0, 1, 2].map((lod) => `${PINE}:${v}:${lod}`)).sort();
+const expectedKeys = ASSET_TREE_VARIANTS.map((v) => `${PINE}:${v}:0`).sort();
 ok(pineData.format === 'ccf-view25d-pine/1' && JSON.stringify(pineKeys) === JSON.stringify(expectedKeys),
-  `pine payload has exactly the nine models ${pineKeys.join(', ')}`);
+  `pine payload has exactly the three models ${pineKeys.join(', ')}`);
 for (const key of pineKeys) {
   const m = pineData.models[key];
   assert.deepEqual({ ...m.reference }, REF, key + ' reference dims');
@@ -53,10 +54,22 @@ for (const key of pineKeys) {
 ok(true, 'every pine model carries the Pass 3 manifest reference dims (H 20.0 m, DBH 0.36 m, crown base 11.8 m, crown radius 3.1 m)');
 ok(ASSET_TREE_VARIANTS.every((v) => pineData.models[`${PINE}:${v}:0`].source.includes(v === 'mature' ? 'scots-pine-mature-lod0' : (v === 'dominant' ? 'seed02-lod0' : 'seed03-lod0'))),
   `seeds map to art variants: ${ASSET_TREE_VARIANTS.map((v) => `${SEED_OF[v]}->${v}`).join(', ')}`);
-ok(ASSET_TREE_VARIANTS.every((v) => pineData.models[`${PINE}:${v}:0`].triangles === LOD0_TRIS[v]) &&
-  ASSET_TREE_VARIANTS.every((v) => pineData.models[`${PINE}:${v}:0`].triangles > pineData.models[`${PINE}:${v}:1`].triangles &&
-    pineData.models[`${PINE}:${v}:1`].triangles > pineData.models[`${PINE}:${v}:2`].triangles),
-  `LOD0 triangles ${JSON.stringify(LOD0_TRIS)} (not inflated) and LOD0 > LOD1 > LOD2 for every seed`);
+ok(ASSET_TREE_VARIANTS.every((v) => pineData.models[`${PINE}:${v}:0`].triangles === LOD0_TRIS[v]),
+  `LOD0 triangles ${JSON.stringify(LOD0_TRIS)}`);
+// Needle cards keep to the reference crown: never above 20 m, 99% of corners close to the 3.1 m crown radius, and a real range
+// from dark undersides to light tops (the Pass 3 cards ran only from 0.67 to 1).
+for (const v of ASSET_TREE_VARIANTS) {
+  const cards = pineData.models[`${PINE}:${v}:0`].primitives.find((p) => p.texture === 'scots-pine-foliage');
+  const reach = [], tops = [], greens = [];
+  for (let i = 0; i < cards.position.length; i += 3) {
+    reach.push(Math.hypot(cards.position[i], cards.position[i + 2]));
+    tops.push(cards.position[i + 1]);
+    greens.push(cards.color[i + 1]);
+  }
+  const at = (list, q) => list.slice().sort((a, b) => a - b)[Math.floor(q * (list.length - 1))];
+  ok(at(tops, 1) <= 20.0001 && at(tops, 0) > 10.9 && Math.abs(at(reach, 0.99) - REF.crownRadiusM) < 0.3 && at(greens, 0.05) < 0.2 && at(greens, 0.95) > 0.7,
+    `${v} needles: top ${at(tops, 1).toFixed(2)} m, lowest ${at(tops, 0).toFixed(2)} m, 99% within ${at(reach, 0.99).toFixed(2)} m, shade ${at(greens, 0.05).toFixed(2)} to ${at(greens, 0.95).toFixed(2)}`);
+}
 ok(JSON.stringify(pineData.textureKeys) === JSON.stringify(['scots-pine-bark', 'scots-pine-bark-normal', 'scots-pine-bark-upper',
   'scots-pine-bark-upper-normal', 'scots-pine-foliage', 'scots-pine-foliage-normal']) &&
   pineData.textureMeta['scots-pine-bark'].meanHex === null && typeof pineData.textureMeta['scots-pine-foliage'].meanHex === 'string' &&
@@ -74,7 +87,7 @@ ok(assets.ready && assets.hasSpecies(PINE) && ASSET_SPECIES.every((s) => assets.
   `assets ready in Node with complete species ${assets.species.join(', ')}`);
 const pineMats = new Map();
 ok(!Object.keys(assets.models).some((k) => k.startsWith(PINE + ':') && !k.endsWith(':0')),
-  'no pine LOD1 / LOD2 model is built at runtime (the payload bytes keep them; the asset table holds LOD0 only)');
+  'no pine LOD1 / LOD2 model exists at runtime');
 for (const v of ASSET_TREE_VARIANTS) {
   {
     const model = assets.modelFor(PINE, v);
@@ -141,8 +154,8 @@ ok(sitkaRealBark.name === 'asset-sitka-spruce-realistic-bark' && sitkaRealBark.v
 }
 const diag = assets.diagnostics();
 ok(diag.pine && diag.pine.textures.length === 6 && diag.materials.includes('asset-scots-pine-bark-upper') && diag.models === 23 &&
-  diag.trianglesPerTree[PINE].mature === 9628 && diag.treeLod === 0 && diag.lodRules === undefined,
-  `asset diagnostics report pine (23 models: LOD0 only, incl. the oak and beech open-grown keys; 9,628-triangle LOD0 pine; no LOD rules; materials ${diag.pine.materials.join(', ')})`);
+  diag.trianglesPerTree[PINE].mature === LOD0_TRIS.mature && diag.treeLod === 0 && diag.lodRules === undefined,
+  `asset diagnostics report pine (23 models: LOD0 only, incl. the oak and beech open-grown keys; ${LOD0_TRIS.mature}-triangle LOD0 pine; no LOD rules; materials ${diag.pine.materials.join(', ')})`);
 
 // 3. Mixed stand: V2 species + many pines (varied IDs so all three seeds appear) + pine deadwood.
 const area = {

@@ -28,6 +28,8 @@ internal sealed partial class PlayerApi
         // The player's 3D preferences for this walk. A walk the page did not register (or registered without them) has the defaults.
         public WalkPreferences Preferences { get; } = preferences ?? WalkPreferences.Default;
         public LiveRequestCache Requests { get; } = new();
+        // Draft planting and shelter orders this walk added, as they appear in the walk reply.
+        public List<object> Planting { get; } = [];
         private readonly Dictionary<string, MarkChange> changes = new(StringComparer.Ordinal);
 
         public void Record(string treeId, string? before, string mark)
@@ -60,6 +62,8 @@ internal sealed partial class PlayerApi
             reply["progress"] = Progress();
             // Added after every older member, so a reader that knows only the older fields sees them unchanged.
             reply["preferences"] = Preferences.Wire();
+            // Left out when the walk added none, so the reply of a marking walk is unchanged.
+            if (Planting.Count > 0) reply["planting"] = Planting.ToArray();
             return reply;
         }
     }

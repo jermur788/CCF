@@ -189,7 +189,9 @@ internal sealed partial class PlayerApi
             return WalkChanged;
         if (left == 0 || request.LeaseId != leaseId) return InvalidLease;
         if (walk!.Live?.Mode == "observe")
-            return new Notice("WalkObserveOnly", walk.Live.WalkKind == "intro"
+            return new Notice("WalkObserveOnly", request.Planting is { Length: > 0 }
+                ? "This walk is for looking only. Nothing was marked or planted."
+                : walk.Live.WalkKind == "intro"
                 ? "The opening walk is for looking around only. Nothing was marked."
                 : "This walk is for looking only. Nothing was marked.");
         return request.RequestId is { } requestId ? walk.Requests.Replay(requestId, bodyHash!) : null;

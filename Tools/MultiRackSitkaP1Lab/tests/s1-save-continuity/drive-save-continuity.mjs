@@ -649,7 +649,7 @@ export async function run(output, width = 1280, height = 720) {
     // The slot and tutorial progress take different routes through a real server restart.
     await click('#advance-more'); await click('#skip-review'); await click('#skip-confirm');
     await page.getByRole('button', { name: 'Start Stage 2', exact: true }).click();
-    await step('follow-up');
+    await step('review');
     const compare = async () => {
       if (!await page.locator('#quick-id').isVisible()) await click('[data-pane-button="tree"]');
       await page.locator('#quick-id').fill('R1-99');
@@ -673,7 +673,7 @@ export async function run(output, width = 1280, height = 720) {
     await click('#load-do');
     await page.locator('#saves-dialog').waitFor({ state: 'hidden' });
     if (await page.locator('#start-menu').isVisible()) await click('#start-guided');
-    await step('follow-up');
+    await step('review');
     await loadHelpers();
     check((await view()).sessionId !== previousSession, 'fresh server and private view use a renewed session');
     same(await compare(), previous, 'same diameter and crown on opening the Year 4 slot in a fresh process');

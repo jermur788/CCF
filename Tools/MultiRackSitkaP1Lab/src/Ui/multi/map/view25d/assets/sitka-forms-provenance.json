@@ -1,7 +1,14 @@
 {
-  "command": "python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-sitka-forms.py [--workshop <Sitka-Variations-20261218>]",
+  "command": "python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-sitka-forms.py --subtle <Sitka-Subtle-Variations-20261230>",
   "embeddedModels": [
     {
+      "attachment": {
+        "firstTriangle": 355,
+        "highest": 9.198244014925715,
+        "limbs": 25,
+        "lowest": 5.312858231724069,
+        "mesh": "ThinDead_W04_V1"
+      },
       "bounds": {
         "max": [
           3.2224,
@@ -14,24 +21,31 @@
           -2.8174
         ]
       },
-      "dbhAt1p3M": 0.3607,
-      "fbxBytes": 589484,
+      "dbhAt1p3M": 0.3588,
+      "fbxBytes": 672012,
       "form": "CropInterior",
       "lowestNeedleM": 9.425,
-      "sha256": "68942b59719a7ffec9dc857356c358816674eea047fea710c545d559fb5d645d",
-      "source": "Assets/ForestPrototype/Art/SitkaVariationsB11/Models/sitka-crop-interior.fbx",
+      "sha256": "dd57afc55f8576ff2de383bfbed5e198c0d3924b12855b34c670e6c11c988d42",
+      "source": "exports/Sitka_Crop_ThinDead.fbx",
       "sourceHeightM": 22.55,
       "sourceRadiusM": 3.2347,
-      "triangles": 10560,
+      "triangles": 11747,
       "trianglesBySlot": {
         "Crown/sitkaforms-branch": 1608,
         "Crown/sitkaforms-foliage": 7582,
         "Trunk/sitkaforms-bark": 1184,
-        "Trunk/sitkaforms-deadwood": 186
+        "Trunk/sitkaforms-deadwood": 1373
       },
-      "vertices": 17834
+      "vertices": 19096
     },
     {
+      "attachment": {
+        "firstTriangle": 0,
+        "highest": 7.482860247013915,
+        "limbs": 24,
+        "lowest": 5.242082409281283,
+        "mesh": "ThinDead_W04_V6"
+      },
       "bounds": {
         "max": [
           3.9112,
@@ -52,16 +66,17 @@
       "source": "Assets/ForestPrototype/Art/SitkaVariationsB11/Models/sitka-crop-released.fbx",
       "sourceHeightM": 22.2,
       "sourceRadiusM": 3.9366,
-      "triangles": 10559,
+      "triangles": 11459,
       "trianglesBySlot": {
         "Crown/sitkaforms-branch": 2363,
         "Crown/sitkaforms-foliage": 6802,
         "Trunk/sitkaforms-bark": 1184,
-        "Trunk/sitkaforms-deadwood": 210
+        "Trunk/sitkaforms-deadwood": 1110
       },
-      "vertices": 16988
+      "vertices": 17942
     },
     {
+      "attachment": null,
       "bounds": {
         "max": [
           3.5116,
@@ -74,54 +89,61 @@
           -3.4082
         ]
       },
-      "dbhAt1p3M": 0.3816,
-      "fbxBytes": 621468,
+      "dbhAt1p3M": 0.3814,
+      "fbxBytes": 640460,
       "form": "Forked",
       "lowestNeedleM": 5.8439,
-      "sha256": "d16d7dedccbedd51d4a17c8d6f3289d41f0d6053215f1f4e846b189929371556",
-      "source": "Assets/ForestPrototype/Art/SitkaVariationsB11/Models/sitka-forked.fbx",
+      "sha256": "2ccd5e7fc1b9362e591e4e7e9045caac8bc8b32411804d21407cfe897114587f",
+      "source": "exports/Sitka_Habitat_LowFork_ThinDead.fbx",
       "sourceHeightM": 21.92,
       "sourceRadiusM": 3.8243,
-      "triangles": 10559,
+      "triangles": 10498,
       "trianglesBySlot": {
         "Crown/sitkaforms-branch": 1897,
         "Crown/sitkaforms-foliage": 6674,
         "Trunk/sitkaforms-bark": 1482,
-        "Trunk/sitkaforms-deadwood": 506
+        "Trunk/sitkaforms-deadwood": 445
       },
-      "vertices": 16951
+      "vertices": 16895
     },
     {
+      "attachment": null,
       "bounds": {
         "max": [
-          5.1993,
-          20.58,
-          4.1999
+          5.8855,
+          21.2353,
+          5.4716
         ],
         "min": [
-          -4.2596,
-          -0.2,
-          -4.3322
+          -5.2231,
+          -0.018,
+          -6.0738
         ]
       },
-      "dbhAt1p3M": 0.4661,
-      "fbxBytes": 562252,
+      "dbhAt1p3M": 0.6987,
+      "fbxBytes": 885788,
       "form": "Wolf",
-      "lowestNeedleM": 2.5953,
-      "sha256": "9f96fbd6d97cbdd7b0269d658e72d086f264e47ef3c0a85c1a0ac43464ab7f73",
-      "source": "Assets/ForestPrototype/Art/SitkaVariationsB11/Models/sitka-wolf.fbx",
-      "sourceHeightM": 20.58,
-      "sourceRadiusM": 4.8802,
-      "triangles": 10560,
+      "lowestNeedleM": 2.5626,
+      "sha256": "6e247181b7a71da6b00dfe6ac3c1cb136e907de13f08779471ddc235014dd348",
+      "source": "exports/Sitka_Habitat_Coarse_ThinDead.fbx",
+      "sourceHeightM": 21.2353,
+      "sourceRadiusM": 5.887,
+      "triangles": 18854,
       "trianglesBySlot": {
-        "Crown/sitkaforms-branch": 2756,
-        "Crown/sitkaforms-foliage": 5720,
-        "Trunk/sitkaforms-bark": 1308,
-        "Trunk/sitkaforms-deadwood": 776
+        "Crown/sitkaforms-rind": 6216,
+        "Crown/sitkaforms-spruce": 9404,
+        "Trunk/sitkaforms-rind": 3234
       },
-      "vertices": 16035
+      "vertices": 22289
     },
     {
+      "attachment": {
+        "firstTriangle": 0,
+        "highest": 6.394671910828904,
+        "limbs": 12,
+        "lowest": 4.606951156811063,
+        "mesh": "ThinDead_W02_V3"
+      },
       "bounds": {
         "max": [
           3.1019,
@@ -142,17 +164,24 @@
       "source": "Assets/ForestPrototype/Art/SitkaVariationsB11/Models/sitka-broken-top.fbx",
       "sourceHeightM": 19.3623,
       "sourceRadiusM": 3.4864,
-      "triangles": 10559,
+      "triangles": 9982,
       "trianglesBySlot": {
         "Crown/sitkaforms-branch": 1561,
         "Crown/sitkaforms-foliage": 6454,
         "Trunk/sitkaforms-bark": 1020,
-        "Trunk/sitkaforms-deadwood": 1252,
+        "Trunk/sitkaforms-deadwood": 675,
         "Trunk/sitkaforms-fracture": 272
       },
-      "vertices": 16903
+      "vertices": 16356
     },
     {
+      "attachment": {
+        "firstTriangle": 948,
+        "highest": 8.865796801943112,
+        "limbs": 23,
+        "lowest": 5.25306411503553,
+        "mesh": "ThinDead_W04_V2"
+      },
       "bounds": {
         "max": [
           3.2253,
@@ -165,24 +194,31 @@
           -2.8631
         ]
       },
-      "dbhAt1p3M": 0.376,
-      "fbxBytes": 685900,
+      "dbhAt1p3M": 0.3735,
+      "fbxBytes": 690748,
       "form": "CropInteriorB",
       "lowestNeedleM": 9.1355,
-      "sha256": "863230ccf73a9e539fbb13018e308eebec8490cc2115272cd2f3d6d56b3bf879",
-      "source": "Assets/ForestPrototype/Art/SitkaVariationsB11/Models/sitka-crop-interior-b.fbx",
+      "sha256": "d52990b676848aed8def16341820ba849e86355040fe1d0d87276d4722621213",
+      "source": "exports/Sitka_CropB_ThinDead.fbx",
       "sourceHeightM": 22.02,
       "sourceRadiusM": 3.4464,
-      "triangles": 11655,
+      "triangles": 12288,
       "trianglesBySlot": {
         "Crown/sitkaforms-branch": 1641,
         "Crown/sitkaforms-foliage": 7538,
         "Trunk/sitkaforms-bark": 1184,
-        "Trunk/sitkaforms-deadwood": 1292
+        "Trunk/sitkaforms-deadwood": 1925
       },
-      "vertices": 18837
+      "vertices": 19631
     },
     {
+      "attachment": {
+        "firstTriangle": 0,
+        "highest": 5.484110922043848,
+        "limbs": 11,
+        "lowest": 4.314196908381835,
+        "mesh": "ThinDead_W02_V0"
+      },
       "bounds": {
         "max": [
           4.0483,
@@ -203,16 +239,23 @@
       "source": "Assets/ForestPrototype/Art/SitkaVariationsB11/Models/sitka-forked-b.fbx",
       "sourceHeightM": 21.71,
       "sourceRadiusM": 3.8036,
-      "triangles": 10559,
+      "triangles": 10294,
       "trianglesBySlot": {
         "Crown/sitkaforms-branch": 1699,
         "Crown/sitkaforms-foliage": 6766,
         "Trunk/sitkaforms-bark": 1458,
-        "Trunk/sitkaforms-deadwood": 636
+        "Trunk/sitkaforms-deadwood": 371
       },
-      "vertices": 17031
+      "vertices": 16769
     },
     {
+      "attachment": {
+        "firstTriangle": 0,
+        "highest": 9.175501078367232,
+        "limbs": 27,
+        "lowest": 5.277305215754867,
+        "mesh": "ThinDead_W04_V0"
+      },
       "bounds": {
         "max": [
           3.2224,
@@ -233,15 +276,126 @@
       "source": "Assets/ForestPrototype/Art/SitkaVariationsB11/Models/sitka-habitat.fbx",
       "sourceHeightM": 22.55,
       "sourceRadiusM": 3.2347,
-      "triangles": 11820,
+      "triangles": 12912,
       "trianglesBySlot": {
         "Crown/sitkaforms-branch": 1608,
         "Crown/sitkaforms-foliage": 7582,
         "Trunk/sitkaforms-bark": 1184,
-        "Trunk/sitkaforms-deadwood": 186,
+        "Trunk/sitkaforms-deadwood": 1278,
         "Trunk/sitkaforms-fracture": 1260
       },
-      "vertices": 19122
+      "vertices": 20287
+    },
+    {
+      "attachment": {
+        "firstTriangle": 423,
+        "highest": 8.782149578367687,
+        "limbs": 24,
+        "lowest": 5.240141251922557,
+        "mesh": "ThinDead_W04_V4"
+      },
+      "bounds": {
+        "max": [
+          4.2066,
+          22.02,
+          3.0389
+        ],
+        "min": [
+          -1.7352,
+          -0.2,
+          -3.0853
+        ]
+      },
+      "dbhAt1p3M": 0.3735,
+      "fbxBytes": 697676,
+      "form": "GentleSweep",
+      "lowestNeedleM": 9.0688,
+      "sha256": "9740f9444f5e5b1ad3f92942856637e974e36fd33b7411b6297e896411e20276",
+      "source": "exports/Sitka_Subtle_A_GentleSweep.fbx",
+      "sourceHeightM": 22.02,
+      "sourceRadiusM": 3.273,
+      "triangles": 11630,
+      "trianglesBySlot": {
+        "Crown/sitkaforms-branch": 1641,
+        "Crown/sitkaforms-foliage": 7434,
+        "Trunk/sitkaforms-bark": 1184,
+        "Trunk/sitkaforms-deadwood": 1371
+      },
+      "vertices": 18825
+    },
+    {
+      "attachment": {
+        "firstTriangle": 409,
+        "highest": 7.46812131830916,
+        "limbs": 25,
+        "lowest": 5.160366619027172,
+        "mesh": "ThinDead_W04_V3"
+      },
+      "bounds": {
+        "max": [
+          4.9301,
+          22.2,
+          3.8695
+        ],
+        "min": [
+          -3.3647,
+          -0.2,
+          -4.5304
+        ]
+      },
+      "dbhAt1p3M": 0.3915,
+      "fbxBytes": 726604,
+      "form": "HeavySide",
+      "lowestNeedleM": 7.7187,
+      "sha256": "c579f2722d337e68be624fe030495b8788513b4d8e0ede9f760245f27e7f7766",
+      "source": "exports/Sitka_Subtle_B_HeavySide.fbx",
+      "sourceHeightM": 22.2,
+      "sourceRadiusM": 4.5286,
+      "triangles": 13122,
+      "trianglesBySlot": {
+        "Crown/sitkaforms-branch": 2792,
+        "Crown/sitkaforms-foliage": 7644,
+        "Trunk/sitkaforms-bark": 1184,
+        "Trunk/sitkaforms-deadwood": 1502
+      },
+      "vertices": 20503
+    },
+    {
+      "attachment": {
+        "firstTriangle": 376,
+        "highest": 9.162847208857967,
+        "limbs": 21,
+        "lowest": 5.387974261958151,
+        "mesh": "ThinDead_W04_V7"
+      },
+      "bounds": {
+        "max": [
+          3.2396,
+          22.55,
+          2.9652
+        ],
+        "min": [
+          -2.6542,
+          -0.2,
+          -2.879
+        ]
+      },
+      "dbhAt1p3M": 0.3588,
+      "fbxBytes": 815020,
+      "form": "HighFork",
+      "lowestNeedleM": 9.425,
+      "sha256": "e4d9e62a17558c35e0f6a9f85786100a08d40cf7cc7d376f86ff57a5043be01e",
+      "source": "exports/Sitka_Subtle_C_HighFork.fbx",
+      "sourceHeightM": 22.55,
+      "sourceRadiusM": 3.184,
+      "triangles": 13801,
+      "trianglesBySlot": {
+        "Crown/sitkaforms-branch": 1993,
+        "Crown/sitkaforms-foliage": 9054,
+        "Trunk/sitkaforms-bark": 1328,
+        "Trunk/sitkaforms-deadwood": 1426
+      },
+      "vertices": 22686
     }
   ],
   "embeddedTextures": [
@@ -251,7 +405,7 @@
       "file": "Assets/ForestPrototype/Art/SitkaVariationsB11/Textures/sitka_bark_albedo_1k.jpg",
       "key": "sitkaforms-bark",
       "mime": "image/jpeg",
-      "referencedByForms": 8,
+      "referencedByForms": 10,
       "role": "color",
       "sha256": "3ac554927edc12d06951d56f97f13f3e62a68871ee250c2fef92b732b09cd7fc",
       "size": "1024x1024"
@@ -262,7 +416,7 @@
       "file": "Assets/ForestPrototype/Art/SitkaVariationsB11/Textures/sitka_bark_nor_gl_1k.jpg",
       "key": "sitkaforms-bark-normal",
       "mime": "image/jpeg",
-      "referencedByForms": 8,
+      "referencedByForms": 10,
       "role": "normal",
       "sha256": "7172a451bf6a84166cdf2a8b2adbfe701ae98a255f2cf87b2046191312d8384b",
       "size": "1024x1024"
@@ -273,7 +427,7 @@
       "file": "Assets/ForestPrototype/Art/SitkaVariationsB11/Textures/sitka_foliage_albedo_1k.png",
       "key": "sitkaforms-foliage",
       "mime": "image/png",
-      "referencedByForms": 8,
+      "referencedByForms": 10,
       "role": "cutout",
       "sha256": "ed8c3c3f1c0cb0ece2d4c7a485ce44363d0ece485c8c6856e0701edf96f17278",
       "size": "1024x1024"
@@ -284,13 +438,46 @@
       "file": "Assets/ForestPrototype/Art/SitkaVariationsB11/Textures/sitka_foliage_normal_1k.png",
       "key": "sitkaforms-foliage-normal",
       "mime": "image/png",
-      "referencedByForms": 8,
+      "referencedByForms": 10,
       "role": "normal",
       "sha256": "d82715a73f80fd7621cfd311bbbddc1945a349d2d5ebaa298c5ff847d1d4659d",
       "size": "1024x1024"
+    },
+    {
+      "bytes": 299502,
+      "embeddedCopies": 1,
+      "file": "textures/Rind.png",
+      "key": "sitkaforms-rind",
+      "mime": "image/png",
+      "referencedByForms": 1,
+      "role": "color",
+      "sha256": "f8871350ef7f6f7109529bc83972d2873d8c1a992fb63fd2b05d8ef813641e08",
+      "size": "512x512"
+    },
+    {
+      "bytes": 559148,
+      "embeddedCopies": 1,
+      "file": "textures/Rind_N.png",
+      "key": "sitkaforms-rind-normal",
+      "mime": "image/png",
+      "referencedByForms": 1,
+      "role": "normal",
+      "sha256": "bca5f270f1271b23eb66671ed92a544aab2a91ec2d1c9fb95bf737e2428f3e53",
+      "size": "512x512"
+    },
+    {
+      "bytes": 1165745,
+      "embeddedCopies": 1,
+      "file": "textures/Spruce.png",
+      "key": "sitkaforms-spruce",
+      "mime": "image/png",
+      "referencedByForms": 1,
+      "role": "cutout",
+      "sha256": "8228f5603992a28a9e86283528f0390b67520a36382a68ec86a19fba974a9197",
+      "size": "1024x1024"
     }
   ],
-  "fitRule": "WoodlandSpruce.Fit at the pinned commit: scale (R / sourceRadius, H / sourceHeight, R / sourceRadius) about the ground pivot; FitStem narrows object-space xz by lerp(fit, 1, smoothstep(0.35, 1.15, |xz|)) with fit = stem / crown and stem = DBH / profile(1.3 / heightScale). The engine crown base is not used (as in Unity).",
+  "fitRule": "WoodlandSpruce.Fit at the pinned commit: scale (R / sourceRadius, H / sourceHeight, R / sourceRadius) about the ground pivot; FitStem narrows object-space xz by lerp(fit, 1, smoothstep(0.35, 1.15, |xz|)) with fit = stem / crown and stem = DBH / profile(1.3 / heightScale). Engine crown base unused. Attached limbs scale together to preserve joints. GentleSweep and ForkedB fade DBH correction above 2.8 model metres.",
   "generator": "view25d/assets/pack-sitka-forms.py (+ fbx_binary.py, pack-assets.py helpers)",
   "materials": {
     "sitkaforms-bark": {
@@ -370,6 +557,36 @@
       "normal": "sitkaforms-bark-normal",
       "normalScale": 0.53,
       "unityCalibration": 1.0
+    },
+    "sitkaforms-rind": {
+      "alpha": "OPAQUE",
+      "alphaCutoff": null,
+      "colorFactor": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "doubleSided": false,
+      "fbx": "Bark",
+      "map": "sitkaforms-rind",
+      "normal": "sitkaforms-rind-normal",
+      "normalScale": 0.65,
+      "unityCalibration": 1
+    },
+    "sitkaforms-spruce": {
+      "alpha": "MASK",
+      "alphaCutoff": 0.4,
+      "colorFactor": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "doubleSided": true,
+      "fbx": "Needle",
+      "map": "sitkaforms-spruce",
+      "normal": null,
+      "normalScale": 0,
+      "unityCalibration": 1
     }
   },
   "notEmbedded": [
@@ -383,24 +600,25 @@
     }
   ],
   "output": {
-    "binaryBlobBytes": 3146916,
-    "embeddedTextureBytes": 2568358,
+    "binaryBlobBytes": 4673612,
+    "embeddedTextureBytes": 4592753,
     "file": "Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js (generated SITKAFORMS block) + packs/sitkaforms.bin",
-    "geometryDedupBytesSaved": 28516,
-    "geometryDedupHits": 6,
-    "packBytes": 5715274,
+    "geometryDedupBytesSaved": 160388,
+    "geometryDedupHits": 12,
+    "packBytes": 9266365,
     "textureDedup": {
-      "bytesEmbedded": 2568358,
-      "bytesIfEmbeddedPerForm": 20546864,
-      "textureFilesEmbedded": 4
+      "bytesEmbedded": 4592753,
+      "bytesIfEmbeddedPerForm": 27707975,
+      "textureFilesEmbedded": 7
     }
   },
   "python": "3.12.3",
   "source": {
     "approval": "the eight Unity rack-walk Sitka forms (B11 import 2026-12-18, B11 Repair 1 drops the basal sweep, B13 derive.py lowers both forks, adds Crop B dead whorls and the Habitat bracket fungi)",
     "branch": "feat/unity-oak-beech-variations-20261218",
+    "coarseMaps": "Original project procedural Rind and Rind_N at 512, Spruce alpha cutout at 1024.",
     "commit": "81f36cf9e09f58e2dfda72b3da1ecdae361f50f7",
-    "habitatDerivation": "sitka-habitat.fbx at the pinned commit is the approved Habitat mesh: B13 derive.py (workshop Sitka-EyeLevel-20261218, derive.py SHA-256 08e5a72d...) took crop-interior.fbx, recentred the lower bole and added nine bracket shelves (1,260 triangles) in a third Trunk slot that Unity draws with SitkaB11Fracture. Its crown is the CropInterior crown. It is packed from that FBX unchanged.",
+    "habitatDerivation": "sitka-habitat.fbx at the pinned commit is the approved Habitat mesh: B13 derive.py (workshop Sitka-EyeLevel-20261218, derive.py SHA-256 08e5a72d...) took crop-interior.fbx, recentred the lower bole and added nine bracket shelves (1,260 triangles) in a third Trunk slot that Unity draws with SitkaB11Fracture. Crown and brackets retained. Replaced the deadwood slot.",
     "licenceNote": "Original CCF procedural geometry; bark is the colour-adjusted CC0 Poly Haven pine_bark stand-in and the needle atlas is original procedural work (workshop MANIFEST). Public distribution remains an owner gate.",
     "sha256": {
       "Assets/ForestPrototype/Art/SitkaVariationsB11/Models/sitka-broken-top.fbx": "0185cb95eb84a14e22374e58d01569c51db928b90e3390cf9fbd61962f9fc407",
@@ -419,57 +637,22 @@
       "Assets/ForestPrototype/WoodlandSpruce.cs": "386773bbaf052427aa33e73289830202e381934ae1519a0e43566e26bfb604e1",
       "Tools/Build/Woodland/ImportSitkaVariations.cs": "e0c1c085f14456c197218fe85777fa59d61d1762119cd27b39c4be7c9ccd2162"
     },
-    "workshopCrossCheck": {
-      "checked": [
-        {
-          "form": "BrokenTop",
-          "glb": "Models/sitka-broken-top.glb",
-          "maxAbsDifference": {
-            "color": 7.63e-06,
-            "position": 0.0,
-            "uv": 0.0
-          },
-          "sha256": "f09a5e3b7f26721bd4f95154cfdda5af8d74bdc7ae15ac129d1d3db2e33d543e"
-        },
-        {
-          "form": "CropInterior",
-          "glb": "Models/sitka-crop-interior.glb",
-          "maxAbsDifference": {
-            "color": 7.63e-06,
-            "position": 0.0,
-            "uv": 0.0
-          },
-          "sha256": "6929bc1e942ace6353c3061798bb750aaa7e119285ec8214f2e51513863cfc19"
-        },
-        {
-          "form": "CropReleased",
-          "glb": "Models/sitka-crop-released.glb",
-          "maxAbsDifference": {
-            "color": 7.63e-06,
-            "position": 0.0,
-            "uv": 0.0
-          },
-          "sha256": "466209cebaf19bac2a2bbe47830d37d153ab132dbf09d6a0b90a2b3fdc0a9e30"
-        },
-        {
-          "form": "Wolf",
-          "glb": "Models/sitka-wolf.glb",
-          "maxAbsDifference": {
-            "color": 7.63e-06,
-            "position": 0.0,
-            "uv": 0.0
-          },
-          "sha256": "d7be68999685c7d7719ee7e11cc229a62d79255de6eb17a0819c48647cb71f3e"
-        }
-      ],
-      "notPacked": [
-        {
-          "glb": "Models/sitka-basal-sweep.glb",
-          "reason": "basal sweep dropped by the owner on 2026-12-18 (B11 Repair 1); not one of the eight Unity forms",
-          "sha256": "2386b02890a8722697f3502a71a0c52d999d4fcf7c840a13a428542681749098"
-        }
-      ]
-    }
+    "subtleInputs": {
+      "exports/Sitka_CropB_ThinDead.fbx": "d52990b676848aed8def16341820ba849e86355040fe1d0d87276d4722621213",
+      "exports/Sitka_Crop_ThinDead.fbx": "dd57afc55f8576ff2de383bfbed5e198c0d3924b12855b34c670e6c11c988d42",
+      "exports/Sitka_Habitat_Coarse_ThinDead.fbx": "6e247181b7a71da6b00dfe6ac3c1cb136e907de13f08779471ddc235014dd348",
+      "exports/Sitka_Habitat_LowFork_ThinDead.fbx": "2ccd5e7fc1b9362e591e4e7e9045caac8bc8b32411804d21407cfe897114587f",
+      "exports/Sitka_Subtle_A_GentleSweep.fbx": "9740f9444f5e5b1ad3f92942856637e974e36fd33b7411b6297e896411e20276",
+      "exports/Sitka_Subtle_B_HeavySide.fbx": "c579f2722d337e68be624fe030495b8788513b4d8e0ede9f760245f27e7f7766",
+      "exports/Sitka_Subtle_C_HighFork.fbx": "e4d9e62a17558c35e0f6a9f85786100a08d40cf7cc7d376f86ff57a5043be01e",
+      "exports/Sitka_ThinDeadBranches.fbx": "78ac8d711d2f1ec0743b3797f3dc59114dbbac9dde94448b09915440c723e872",
+      "reports/wiring_profiles.json": "27128c7ac18ea4f259b74980334388a1f89ae41bb9a780d21e256dcea7499d1c",
+      "textures/Rind.png": "1c0e76c60b7793f00abb8a7fbb237b082e4b0a61d6fc98a8a2dc1d472fca60f8",
+      "textures/Rind_N.png": "8241a9d348613a24d3ab077b8857dc2f0551c449dab5aace7e1565abad5d5297",
+      "textures/Spruce.png": "1be04e4c98b4c68855cfc68653a416b679c8d7b15576400e3bcc9b5b61446b51"
+    },
+    "subtleManifest": "f186405b3f468bedf76a08a36ee1bcc042468a4cadc54bae43dd05c49f70e204",
+    "workshopCrossCheck": null
   },
   "zlib": "1.3"
 }

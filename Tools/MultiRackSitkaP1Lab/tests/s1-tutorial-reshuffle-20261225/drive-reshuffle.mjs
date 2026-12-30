@@ -753,7 +753,8 @@ await withFreshServer(async ({ url, baseUrl }) => {
       check(/Prune All Eligible Crop Trees/.test(await card()), 'optional pruning matches a live quote');
       await press('#batch-prune-queue');
     }
-    await click('#pending-orders-summary');
+    // The list opens by itself now. A click would close it.
+    if (!await page.locator('#pending-areas').isVisible()) await click('#pending-orders-summary');
     await shot('orders');
     const orderLayout = await page.evaluate(() => {
       const rows = [...document.querySelectorAll('#pending-areas .tree-order')];
@@ -794,6 +795,9 @@ await withFreshServer(async ({ url, baseUrl }) => {
       await press('#insp-remove');
     }
     await time(4, 2);
+    // Then vs. Now comes first, then the follow-up walk, then the Rack 1 check.
+    await compareThenNow();
+    await next();
     await step('follow-up');
     if (live) {
       for (const reload of variant === 'acts' ? [false, true] : [false]) {
@@ -842,8 +846,12 @@ await withFreshServer(async ({ url, baseUrl }) => {
       assert.equal(await stepNow(), 'follow-up');
       await next();
     }
-    await step('review');
+    await step('rack1-check');
     assert.equal(await page.locator('#walk-rack').innerText(), 'Walk This Rack in 3D');
+    await select('R1-99');
+    async function compareThenNow() {
+    await step('review');
+    await changeRack(0);
     await select('R1-99');
     await panelFit('then-now');
     const now = (await view()).areas[0].trees.find(tree => tree.treeId === start.treeId);
@@ -857,6 +865,8 @@ await withFreshServer(async ({ url, baseUrl }) => {
     check(comparison.includes('Year 0 → Year 4') && comparison.includes(start.dbhCm.toFixed(2) + ' → ' + now.dbhCm.toFixed(2)) &&
       comparison.includes(start.crownRadiusM.toFixed(3) + ' → ' + now.crownRadiusM.toFixed(3)), 'same-tree diameter and crown match both live years', comparison);
     if (variant === 'browser') await savedReview();
+    assert.equal(await stepNow(), 'review');
+    }
     if (variant === 'fewer') {
       const rival = page.locator('.comp-rows input[data-draft]:enabled:not(:checked)');
       await rival.first().click();
@@ -877,7 +887,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
       check((await view()).areas[0].cropTreeIds.length === before + 1, 'a second new follow-up Crop Tree is refused');
       await select('R1-99');
     }
-    assert.equal(await stepNow(), 'review');
+    assert.equal(await stepNow(), 'rack1-check');
     await next();
     await step('wave2');
     if (variant === 'fewer') {

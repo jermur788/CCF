@@ -38,7 +38,7 @@ static class LiveMarkingTests
 
         // --- status and a snapshot with no walk
         var status = await h.Call(Status);
-        Check(Keys(status).SequenceEqual(["locked", "remainingSeconds", "liveMarking", "contract", "walkPreferences"]) &&
+        Check(Keys(status).SequenceEqual(["locked", "remainingSeconds", "liveMarking", "contract", "walkPreferences", "draftPlanting"]) &&
             (bool)status["liveMarking"]! && (int)status["contract"]! == 2 && !(bool)status["locked"]! &&
             (bool)status["walkPreferences"]!, "status reports contract 2 and walk preferences");
         var frame = await h.Call("multi/view");

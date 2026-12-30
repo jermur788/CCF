@@ -372,15 +372,17 @@ await withFreshServer(async ({ url }) => {
     }
     await skipTo(4);
     await page.getByRole('button', { name: 'Start Stage 2', exact: true }).click();
-    await step('follow-up');
+    if (fault) await page.addStyleTag({ content: '#tutorial-step-prompt { ' + (fault === 'offscreen' ? 'transform:translateX(-300vw)' : 'opacity:0') + ' !important }' });
+    check(/Then vs. Now/.test(await step('review')), 'Stage 2 opens on the tree comparison');
     await page.locator('#view25d-host').focus();
     if (await page.evaluate(() => store.state.areaId !== 'MA-A')) await page.keyboard.press('q');
     await page.waitForFunction(() => store.state.areaId === 'MA-A' && !store.state.busy);
     if ((await view()).areas[0].cropTreeIds.length) await select('R1-99');
-    assert.equal(await stepNow(), 'follow-up');
+    assert.equal(await stepNow(), 'review');
     await next();
-    if (fault) await page.addStyleTag({ content: '#tutorial-step-prompt { ' + (fault === 'offscreen' ? 'transform:translateX(-300vw)' : 'opacity:0') + ' !important }' });
-    check(/Then vs. Now/.test(await step('review')), 'follow-up leads to the tree comparison');
+    await step('follow-up');
+    await next();
+    check(/Check Rack 1/.test(await step('rack1-check')), 'the follow-up leads to the Rack 1 check');
     await next();
     check(/no new Rack 1 sample/.test(await step('wave2')), 'no new work means no sample to extend');
     await next();

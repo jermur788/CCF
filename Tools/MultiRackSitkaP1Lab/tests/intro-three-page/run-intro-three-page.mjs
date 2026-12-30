@@ -22,7 +22,7 @@ const VIEWPORTS = [[1920, 1080], [1280, 720]];
 const ART = [
   { route: 'multi/intro/art/ccf-intro-page-0-title-2560x1440.webp', bytes: 799962 },
   { route: 'multi/intro/art/ccf-intro-page-1-2560x1440.webp?v=20261229', bytes: 3922640 },
-  { route: 'multi/intro/art/ccf-intro-page-2-2560x1440.webp?v=20261229', bytes: 3849462 },
+  { route: 'multi/intro/art/ccf-intro-page-2-2560x1440.webp?v=20261230', bytes: 3826990 },
   { route: 'multi/intro/art/ccf-intro-page-3-2560x1440.webp?v=20261229', bytes: 3623896 },
 ];
 const FONTS = [

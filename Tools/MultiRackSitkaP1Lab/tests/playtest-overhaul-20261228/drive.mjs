@@ -43,8 +43,13 @@ await withFreshServer(async ({ url }) => {
     await page.waitForFunction(want => !store.state.busy && store.selectedId() && store.treeLabel(store.selectedId()) === want, label);
   };
   const count = async (c, h, f) => {
-    const text = await page.locator('[data-progress-key="objectives"]').innerText();
-    check(text === 'Rack 1 objectives · Crop Trees ' + c + '/3 · Habitat Trees ' + h + '/1 · Rivals to fell ' + f + '/1', text);
+    check(await page.locator('[data-progress-key="objectives"]').count() === 0, 'no starter tally');
+    assert.doesNotMatch(await page.locator('#learn-step').innerText(), /Crop Trees \d+\/3|Habitat Trees \d+\/1/);
+    const marks = await page.evaluate(() => {
+      const area = store.state.view.areas[0];
+      return [area.cropTreeIds.length, area.habitatTreeIds.length, store.state.view.pending.length];
+    });
+    assert.deepEqual(marks, [c, h, f]);
   };
   const cue = async selector => {
     const target = page.locator(selector + '[data-next-action]');
@@ -153,7 +158,7 @@ await withFreshServer(async ({ url }) => {
     await click('#execute:enabled');
     await step('advance1');
     await advance(2);
-    await step('follow-up');
+    await step('review');
     if (await page.evaluate(() => store.state.areaId !== 'MA-A')) await key('q');
     await page.waitForFunction(() => store.state.areaId === 'MA-A' && !store.state.busy);
     const visitNext = async id => {
@@ -162,19 +167,23 @@ await withFreshServer(async ({ url }) => {
       await page.waitForFunction(last => store.selectedId() && store.selectedId() !== last && !store.state.busy, before);
       await step(id);
     };
-    await visitNext('follow-up');
+    // Then vs. Now comes first, then the walk (here on the map), then the Rack 1 check.
+    await visitNext('review');
+    await visitNext('review');
+    await select('R1-99');
+    await step('review');
+    await click('#tutorial-continue');
+    await step('follow-up');
     await visitNext('follow-up');
     await select('R1-99');
     await step('follow-up');
     await click('#tutorial-continue');
-    await step('review');
-    await visitNext('review');
-    await select('R1-99');
-    await step('review');
+    await step('rack1-check');
+    if (await page.locator('#side').getAttribute('data-pane') !== 'tree') await click('[data-pane-button="tree"]');
     await page.locator('.comp-rows input[data-draft]:enabled').first().click();
     await click('#add-button');
     await page.waitForFunction(() => !store.state.busy && store.state.view.pending.length);
-    await step('review');
+    await step('rack1-check');
     await click('#tutorial-continue');
     await step('wave2');
     await click('#extend-tab');

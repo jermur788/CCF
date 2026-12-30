@@ -145,6 +145,26 @@
   export function isRackOrderReason(reason) {
     return typeof reason === 'string' && ENGINE_RACK_REASON.test(reason);
   }
+  // Where a Fell order came from, read only from the reason stored with it. The engine saves reasons, so this survives a
+  // reload. The first four are written by the server alone. An order with no reason is never guessed at.
+  const ORDER_ORIGINS = [
+    ['extend', /^Extend Treatment from .+: /],
+    ['quick', /^Quick-Mark release /],
+    ['walk', /^Proposed in the 3D view\.$|\(marked in 3D\)$/],
+    ['rack', ENGINE_RACK_REASON],
+  ];
+  export const ORDER_ORIGIN_TEXT = Object.freeze({ manual: 'Added by you', walk: 'Marked in 3D', quick: 'From Quick-Mark',
+    rack: 'Extraction rack', extend: 'From Extend', unknown: 'Source not recorded' });
+  export function orderOrigin(reason) {
+    if (typeof reason !== 'string' || !reason.trim()) return 'unknown';
+    return ORDER_ORIGINS.find(([, pattern]) => pattern.test(reason))?.[0] ?? 'manual';
+  }
+  // One rack's orders in groups, the player's own first, when the whole plan holds Extend marks. Otherwise null.
+  export function groupByOrigin(orders, plan = orders) {
+    if (!plan.some(order => orderOrigin(order.reason) === 'extend')) return null;
+    return Object.keys(ORDER_ORIGIN_TEXT).map(origin => ({ origin, text: ORDER_ORIGIN_TEXT[origin],
+      orders: orders.filter(order => orderOrigin(order.reason) === origin) })).filter(group => group.orders.length);
+  }
   // Repair round 3 (R3-1): the staged extraction rack's trees whose earlier felling destination the server does not know (the
   // save keeps no destinations, so after a Load every tree taken out before saving is unknown). items: [{ areaId, treeId }];
   // returns those listed by the server as returnable or held with no knownDisposition. Such a tree is never put back until
@@ -743,6 +763,7 @@
     // map and either accepted (one engine command) or dismissed. Nothing here is saved.
     // { open, sourceRackId, pending: key | null, key, preview | null, refusal | null, done: string | null }
     extendTreatment: null,
+    extendKept: null, // { sessionId, year, sourceRackId, included }: Extend's choices while another tab is open
     extendTreatmentRequest: 0,
     // Work Plan "Compare with proposed": null while hidden (the default), else { key, proposal | null, message | null, sourceRackId }.
     planCompare: null,
@@ -956,6 +977,7 @@
     state.batchPruneQuote = null;
     state.quickMark = null;
     state.extendTreatment = null;
+    state.extendKept = null;
     state.extendTreatmentRequest += 1;
     state.planCompare = null;
     state.habitatFellPending = null;
@@ -1304,7 +1326,9 @@
     mapReceipt: null,
     walkView: null, restoreWalkView: null,
     lessonSaved: null, lessonLoaded: null,
-    treeReading: null, allowLessonTime: null, allowFollowUpCrop: null, followUpExtensionHint: null,
+    treeReading: null,
+    keepsThenNow: null, showThenNow: null,
+    allowLessonTime: null, allowFollowUpCrop: null, followUpExtensionHint: null,
 
     askRackChoice: null, // commands.js askRackChoice, for panels/work-plan.js (Extend Treatment accept)
     afterInspectionExit: null, // UI Redesign Slice 3: main.js returns to the Starting Menu after a survey opened from it

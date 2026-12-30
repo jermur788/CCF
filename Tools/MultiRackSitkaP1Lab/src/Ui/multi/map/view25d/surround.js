@@ -20,7 +20,7 @@
 // metres (xM, zM); only the Three.js build converts zM to scene z.
 //
 // This module imports only the vendored Three.js (never Core, the store, the API or geometry.js).
-import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DataTexture, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshLambertMaterial, MeshStandardMaterial, Object3D, RGBAFormat, SRGBColorSpace, UnsignedByteType, Vector2, Vector3, Vector4 } from './vendor/three.module.min.js';
+import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DataTexture, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshLambertMaterial, MeshStandardMaterial, Object3D, RepeatWrapping, RGBAFormat, SRGBColorSpace, UnsignedByteType, Vector2, Vector3, Vector4 } from './vendor/three.module.min.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Frozen constants (asserted by tests/view25d-slice/test-surround-*.mjs).
@@ -128,10 +128,13 @@ export const SURROUND_MIST = Object.freeze({ nearShare: 0.35, hazeStartM: 28, ha
 // mist shifted from overcast grey (#d6d8cb) to a luminous pale sunny-day sky-horizon haze (#e9eef0).
 export const SURROUND_SOURCE_PALETTE = Object.freeze({
   mist: 0xe9eef0,
-  pasture0: 0x7b9a52, pasture1: 0x87a058, pasture2: 0x6f8f4c, pasture3: 0x93a65e,
-  hay: 0xb4ad63, rushy: 0x6c8049, barley: 0xc4b26c, rough: 0x8a8a5c, edge: 0x56723f,
+  // Grazed Irish grassland: muted olive to blue-green, never lime (2026-12-30).
+  pasture0: 0x62763f, pasture1: 0x6e7d45, pasture2: 0x586e3b, pasture3: 0x787f49,
+  hay: 0xa39c5c, rushy: 0x606b40, barley: 0xb3a263, rough: 0x7a7750, edge: 0x4c6036,
+  // Patches inside a pasture: lush growth, dry thin sward and damp hollows.
+  lush: 0x486232, dry: 0x858449, damp: 0x4d5d3c,
   hedgeLow: 0x2f4628, hedgeTop: 0x52703a, hazelTop: 0x6f8a40, blackthornTop: 0x445c37, hollyTop: 0x2c4a2c,
-  laneRut: 0x93826a, laneMid: 0x78894f, verge: 0x67814a, water: 0x5e7672, reed: 0x74804f, yard: 0x8c8474,
+  laneRut: 0x8a7a63, laneMid: 0x66753f, verge: 0x596c3b, water: 0x5e7672, reed: 0x656f45, yard: 0x8c8474,
   bark: 0x5e5348, leafLow: 0x35502c, leafTop: 0x5c7f40, willowLow: 0x4c6238, willowTop: 0x869a5c,
   white: 0xe4dfd0, slate: 0x5c6168, tin: 0x8a4a3a, shed: 0x8a8f8a,
   cowDark: 0x35312e, cowBrown: 0x7a4a32, cowPale: 0xcfc6b0,
@@ -2213,14 +2216,61 @@ function cowGeometry(seed, coat, name) {
   return mergeGeometries([body, head], name);
 }
 
+// The sward: one small seamless picture of grass, made here in code (nothing to download). Red = light and dark (blades,
+// tufts and clumps), green = soft patches, blue = dry stalks. Red and green average exactly half, so seen from far away the
+// picture fades to nothing and the painted map alone is left; its mipmaps keep the grass from shimmering.
+export const SURROUND_SWARD = Object.freeze({ size: 512, tileM: 6.1, broadTileM: 23.7, blades: 30000 });
+export function paintSward() {
+  const n = SURROUND_SWARD.size, rnd = mulberry32(7302);
+  // Adds smooth noise with `cells` random values along a side; it wraps, so the picture has no seam.
+  const addNoise = (out, cells, amount) => {
+    const lattice = Float32Array.from({ length: cells * cells }, () => rnd() - 0.5), k = cells / n;
+    for (let y = 0; y < n; y++) {
+      const fy = y * k, j = Math.floor(fy), v = fy - j, sv = v * v * (3 - 2 * v), j0 = j * cells, j1 = ((j + 1) % cells) * cells;
+      for (let x = 0; x < n; x++) {
+        const fx = x * k, i = Math.floor(fx), u = fx - i, su = u * u * (3 - 2 * u), i1 = (i + 1) % cells;
+        const a = lattice[j0 + i], b = lattice[j0 + i1], c = lattice[j1 + i], d = lattice[j1 + i1];
+        out[y * n + x] += amount * (a + (b - a) * su + (c - a) * sv + (a - b - c + d) * su * sv);
+      }
+    }
+  };
+  const light = new Float32Array(n * n), patch = new Float32Array(n * n), dry = new Float32Array(n * n), clump = new Float32Array(n * n);
+  addNoise(clump, 14, 0.7); addNoise(clump, 31, 0.6); addNoise(clump, 67, 0.45);
+  addNoise(patch, 5, 1); addNoise(patch, 11, 0.6); addNoise(patch, 23, 0.4);
+  // Blades: short strokes that lean one way in a clump; later strokes lie on top. Raised clumps carry lighter tips.
+  for (let b = 0; b < SURROUND_SWARD.blades; b++) {
+    const x = rnd() * n, y = rnd() * n, at = (y | 0) * n + (x | 0);
+    const angle = clump[at] * 5 + (rnd() - 0.5) * 2.4, length = 5 + rnd() * 11, tone = clump[at] * 0.9 + (rnd() - 0.5) * 0.9, stalk = rnd() < 0.09 ? 1 : 0;
+    const dx = Math.cos(angle), dy = Math.sin(angle);
+    for (let t = 0; t < length; t++) {
+      const o = ((Math.floor(y + dy * t) + n) % n) * n + ((Math.floor(x + dx * t) + n) % n);
+      light[o] = tone + (t / length) * 0.35 - 0.17;
+      dry[o] = stalk;
+    }
+  }
+  const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
+  const lightMean = mean(light), patchMean = mean(patch), data = new Uint8Array(n * n * 4);
+  const byte = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
+  for (let i = 0; i < n * n; i++) {
+    data[i * 4] = byte(0.5 + (light[i] - lightMean) * 0.42);
+    data[i * 4 + 1] = byte(0.5 + (patch[i] - patchMean) * 0.6);
+    data[i * 4 + 2] = byte(dry[i]);
+    data[i * 4 + 3] = 255;
+  }
+  return data;
+}
+
 // Mist fade by map distance outside the stand's bounding rectangle, applied after Three's own colour output so it meets the scene
-// background (the same mist colour) exactly. The ground variant also adds a fine world-space grain so the painted map still
-// has texture when zoomed in. Uniform objects are shared by every surround material of one asset set.
-function withMist(material, uniforms, ground) {
+// background (the same mist colour) exactly. The ground variant also lays the sward over the painted map: once at blade size,
+// once turned and much larger, so the two never line up again and no tile shows. The map's alpha says how rough the field is.
+// On the lane only the green strips get the sward; earth stays as it is.
+// Uniform objects are shared by every surround material of one asset set.
+function withMist(material, uniforms, ground) { // ground: 'field', 'lane' or false
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSurroundMistColor = uniforms.color;
     shader.uniforms.uSurroundMistRange = uniforms.range;
     shader.uniforms.uSurroundMistBox = uniforms.box;
+    if (ground) shader.uniforms.uSurroundSward = uniforms.sward;
     shader.vertexShader = 'varying vec3 vSurroundWorld;\n' + shader.vertexShader.replace('#include <project_vertex>', [
       '#include <project_vertex>',
       'vec4 surroundWorld = vec4(transformed, 1.0);',
@@ -2234,17 +2284,21 @@ function withMist(material, uniforms, ground) {
       'uniform vec3 uSurroundMistColor;',
       'uniform vec4 uSurroundMistRange;',
       'uniform vec4 uSurroundMistBox;',
-      'float surroundHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
-      'float surroundNoise(vec2 p) {',
-      '  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);',
-      '  return mix(mix(surroundHash(i), surroundHash(i + vec2(1.0, 0.0)), u.x), mix(surroundHash(i + vec2(0.0, 1.0)), surroundHash(i + vec2(1.0, 1.0)), u.x), u.y);',
-      '}',
+      ground ? 'uniform sampler2D uSurroundSward;' : '',
     ].join('\n') + '\n' + shader.fragmentShader;
     if (ground) {
-      fragment = fragment.replace('#include <map_fragment>', [
-        '#include <map_fragment>',
-        'float surroundGrain = surroundNoise(vSurroundWorld.xz * 1.9) * 0.6 + surroundNoise(vSurroundWorld.xz * 0.41 + 17.0) * 0.4;',
-        'diffuseColor.rgb *= 0.88 + 0.24 * surroundGrain;',
+      const at = ground === 'field' ? '#include <map_fragment>' : '#include <color_fragment>';
+      fragment = fragment.replace(at, [
+        at,
+        `vec3 swardFine = texture2D(uSurroundSward, vSurroundWorld.xz * ${(1 / SURROUND_SWARD.tileM).toFixed(5)}).rgb;`,
+        `vec3 swardBroad = texture2D(uSurroundSward, mat2(0.829, 0.559, -0.559, 0.829) * vSurroundWorld.xz * ${(1 / SURROUND_SWARD.broadTileM).toFixed(5)}).rgb;`,
+        ground === 'field' ? 'float swardRough = sampledDiffuseColor.a; float swardShare = 1.0;'
+          : 'float swardRough = 0.7; float swardShare = smoothstep(0.0, 0.03, vColor.g - vColor.r);',
+        'float swardLight = swardShare * ((swardFine.r - 0.5) * (0.35 + 1.45 * swardRough) + (swardBroad.r - 0.5) * (0.1 + 0.85 * swardRough) + (swardBroad.g - 0.5) * 0.45);',
+        'diffuseColor.rgb *= max(0.25, 1.0 + swardLight);',
+        // Dry stalks and thin patches lean to straw, thick ones to deep green.
+        'float swardDry = swardShare * ((swardBroad.g + swardFine.g - 1.0) * 0.5 + swardFine.b * 0.5);',
+        'diffuseColor.rgb *= vec3(1.0 + 0.30 * swardDry, 1.0 + 0.06 * swardDry, 1.0 - 0.22 * swardDry);',
       ].join('\n'));
     }
     shader.fragmentShader = fragment.replace('#include <fog_fragment>', [
@@ -2256,7 +2310,7 @@ function withMist(material, uniforms, ground) {
       'gl_FragColor.rgb = mix(gl_FragColor.rgb, uSurroundMistColor, surroundMist);',
     ].join('\n'));
   };
-  material.customProgramCacheKey = () => (ground ? 'ccf-surround-mist-ground' : 'ccf-surround-mist');
+  material.customProgramCacheKey = () => (ground ? 'ccf-surround-mist-' + ground : 'ccf-surround-mist');
   return material;
 }
 
@@ -2268,7 +2322,17 @@ export function createSurroundAssets() {
     color: { value: new Vector3(mistRgb[0] / 255, mistRgb[1] / 255, mistRgb[2] / 255) },
     range: { value: new Vector4(SURROUND_MIST.nearShare, SURROUND_MIST.hazeStartM, SURROUND_MIST.hazeEndM, SURROUND_MIST.fullM) },
     box: { value: new Vector4(0, 0, 0, 0) }, // footprint in scene x / z: (minX, minZ, maxX, maxZ)
+    sward: { value: null },
   };
+  const sward = new DataTexture(paintSward(), SURROUND_SWARD.size, SURROUND_SWARD.size, RGBAFormat, UnsignedByteType);
+  sward.wrapS = sward.wrapT = RepeatWrapping;
+  sward.magFilter = LinearFilter;
+  sward.minFilter = LinearMipmapLinearFilter;
+  sward.generateMipmaps = true;
+  sward.anisotropy = 4;
+  sward.name = 'surround-sward';
+  sward.needsUpdate = true;
+  uniforms.sward.value = sward;
   // No hedge lump shapes: hedgerows are drawn only as individual trees and shrubs (see the file header).
   const geometries = {};
   geometries['tree-near-a'] = broadleafGeometry(91, 1, P('bark'), P('leafLow'), P('leafTop'), 'surround-tree-near-a');
@@ -2286,7 +2350,7 @@ export function createSurroundAssets() {
   const matte = withMist(new MeshLambertMaterial({ color: 0xffffff, vertexColors: true }), uniforms, false);
   matte.name = 'surround-matte';
   // The lane ribbon lies on the countryside ground; a small polygon offset keeps it in front without lifting it far.
-  const lane = withMist(new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), uniforms, false);
+  const lane = withMist(new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), uniforms, 'lane');
   lane.name = 'surround-lane';
   const materials = { matte, lane };
 
@@ -2298,13 +2362,14 @@ export function createSurroundAssets() {
     get disposed() { return disposed; },
     // Every GPU resource this asset set owns (tests use it to prove exactly-once disposal).
     resources() {
-      return { geometries: Object.values(geometries), materials: Object.values(materials), textures: [] };
+      return { geometries: Object.values(geometries), materials: Object.values(materials), textures: [sward] };
     },
     dispose() {
       if (disposed) return;
       disposed = true;
       for (const g of Object.values(geometries)) g.dispose();
       for (const m of Object.values(materials)) m.dispose();
+      sward.dispose();
     },
   };
 }
@@ -2378,24 +2443,35 @@ function paintGround(layout, size) {
     if (!look) { look = layout.fieldLook(id); look.c = scale3(P(look.use), look.tone); looks.set(id, look); }
     return look;
   };
-  const C = Object.fromEntries(['rough', 'reed', 'water', 'verge', 'yard', 'edge'].map((k) => [k, P(k)]));
+  const C = Object.fromEntries(['rough', 'reed', 'water', 'verge', 'yard', 'edge', 'lush', 'dry', 'damp'].map((k) => [k, P(k)]));
   const blend = (c, k, t) => { const q = C[k]; c[0] += (q[0] - c[0]) * t; c[1] += (q[1] - c[1]) * t; c[2] += (q[2] - c[2]) * t; };
-  const c = [0, 0, 0];
+  const c = [0, 0, 0, 0]; // colour, then how rough the sward is (0 mown or bare .. 1 rushes; see withMist)
   const colourAt = (x, z) => {
     const look = fieldColour(layout.fieldAt(x, z));
-    let k = 0.93 + 0.14 * fbm(x / 22, z / 22, 306, 2);
-    if (look.stripes) k *= 1 + look.stripes * Math.sin((x * Math.cos(look.angle) + z * Math.sin(look.angle)) * TWO_PI / 3.4);
+    const wide = fbm(x / 22, z / 22, 306, 2), near = vnoise(x / 7.3, z / 7.3, 311);
+    let k = 0.93 + 0.14 * wide;
+    // Crop rows wander a little and fade in and out, so they never read as a printed pattern.
+    if (look.stripes) k *= 1 + look.stripes * (0.4 + 0.9 * near) * Math.sin((x * Math.cos(look.angle) + z * Math.sin(look.angle) + 2.6 * wide) * TWO_PI / 3.4);
     c[0] = look.c[0] * k; c[1] = look.c[1] * k; c[2] = look.c[2] * k;
+    c[3] = look.use === 'rushy' ? 0.95 : look.stripes ? 0.22 : 0.55;
+    if (!look.stripes) {
+      // Grazing leaves lush and thin patches of every size, and the lower ground stays damp. All of it follows the noise, not a grid.
+      const small = vnoise(x / 2.9, z / 2.9, 313), mottle = 0.5 * wide + 0.3 * near + 0.2 * small;
+      blend(c, 'lush', sstep(0.52, 0.72, mottle) * 0.65);
+      blend(c, 'dry', sstep(0.48, 0.28, mottle) * 0.4);
+      blend(c, 'damp', sstep(0.6, 0.85, near) * sstep(0.55, 0.35, wide) * 0.5);
+      c[3] += 0.3 * (small - 0.5);
+    }
     const rel = reliefAt(x, z);
     if (rel > 20) blend(c, 'rough', sstep(20, 36, rel) * 0.5);
     const ds = Math.abs(z - layout.streamZ(x));
-    if (ds < 20) { blend(c, 'reed', Math.exp(-(ds / 6) * (ds / 6)) * 0.6); blend(c, 'water', sstep(1.6, 0.9, ds) * 0.95); }
+    if (ds < 20) { blend(c, 'reed', Math.exp(-(ds / 6) * (ds / 6)) * 0.6); blend(c, 'water', sstep(1.6, 0.9, ds) * 0.95); if (ds < 1.6) c[3] = 0; }
     const dl = Math.abs(z - layout.laneZ(x));
     if (dl < 14) blend(c, 'verge', Math.exp(-(dl / 4.2) * (dl / 4.2)) * 0.8);
-    if (Math.abs(x - layout.farm.xM) < 11 && Math.abs(z - layout.farm.zM) < 8) blend(c, 'yard', 0.8);
+    if (Math.abs(x - layout.farm.xM) < 11 && Math.abs(z - layout.farm.zM) < 8) { blend(c, 'yard', 0.8); c[3] = 0.1; }
     // Rough grass verge right round the hedge and under the footprint (hidden there by the stand floor).
     const dFp = distanceOutsideFootprint(fp, x, z);
-    if (dFp < 7) blend(c, 'edge', 1 - sstep(1.5, 7, dFp));
+    if (dFp < 7) { const t = 1 - sstep(1.5, 7, dFp + 2.4 * (near - 0.5)); blend(c, 'edge', t * 0.85); c[3] += (0.85 - c[3]) * t; }
     // Mask crop stripes under both legs and the bend. Extend the verge beyond the
     // gravel by a texel so filtering at the edges cannot bring the field back through.
     if (approach && x < fp.minXM + approach.widthM) {
@@ -2409,7 +2485,7 @@ function paintGround(layout, size) {
     data[o] = Math.max(0, Math.min(255, Math.round(col[0])));
     data[o + 1] = Math.max(0, Math.min(255, Math.round(col[1])));
     data[o + 2] = Math.max(0, Math.min(255, Math.round(col[2])));
-    data[o + 3] = 255;
+    data[o + 3] = Math.max(0, Math.min(255, Math.round(col[3] * 255)));
   };
   // Full resolution within 120 m of the stand; further out (where the mist is already gathering) one sample per 2 x 2 block.
   for (let j = 0; j < size; j += 2) for (let i = 0; i < size; i += 2) {
@@ -2770,7 +2846,7 @@ export function buildSurroundLayer(layout, assets, options = {}) {
   groundMap.name = 'surround-ground-map';
   groundMap.needsUpdate = true;
   ownTextures.push(groundMap);
-  const groundMat = withMist(new MeshLambertMaterial({ color: 0xffffff, map: groundMap }), assets.uniforms, true);
+  const groundMat = withMist(new MeshLambertMaterial({ color: 0xffffff, map: groundMap }), assets.uniforms, 'field');
   groundMat.name = 'surround-ground';
   ownMaterials.push(groundMat);
   const ground = tagObject(new Mesh(groundGeo, groundMat), 'ground');

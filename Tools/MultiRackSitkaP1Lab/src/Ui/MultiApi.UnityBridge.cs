@@ -103,6 +103,8 @@ internal sealed partial class PlayerApi
             // The walk registration accepts "preferences" (MultiApi.UnityBridge.Live.cs WalkPreferences). Last, so older readers
             // see the same leading fields.
             walkPreferences = true,
+            // The proposals request accepts "planting" (MultiApi.UnityBridge.Planting.cs). An older server refuses that member.
+            draftPlanting = true,
         });
     }
 
@@ -386,17 +388,20 @@ internal sealed partial class PlayerApi
         return false;
     }
 
-    // RivalOf, RequestId and WalkId are optional contract-2 members (MultiApi.UnityBridge.Live.cs).
+    // RivalOf, RequestId and WalkId are optional contract-2 members (MultiApi.UnityBridge.Live.cs). Planting is optional too
+    // (MultiApi.UnityBridge.Planting.cs); only a request that sends it may leave Proposals out.
     private sealed record Proposal(string TreeId, string Mark, string? RivalOf = null);
     private sealed record ProposalRequest(string LeaseId, MultiAreaFence Fence, Proposal[] Proposals,
-        string? RequestId = null, Guid? WalkId = null);
+        string? RequestId = null, Guid? WalkId = null, PlantingProposal[]? Planting = null);
     private sealed record ProposalResult(string TreeId, string Mark, bool Accepted, string Code, string Reason, object? Tree);
 
     private async Task ProposalsAsync(HttpContext context)
     {
-        var request = await ReadMultiRequestAsync<ProposalRequest>(context, [.. MultiFenceMembers, "leaseId", "proposals"]);
+        var request = await ReadMultiRequestAsync<ProposalRequest>(context, [.. MultiFenceMembers, "leaseId", "proposals"],
+            optionalWith: ("proposals", "planting"));
         if (request is null) return;
-        if (string.IsNullOrWhiteSpace(request.LeaseId) || request.Proposals.Length == 0 ||
+        request = request with { Proposals = request.Proposals ?? [] };
+        if (string.IsNullOrWhiteSpace(request.LeaseId) || (request.Proposals.Length == 0 && request.Planting is not { Length: > 0 }) ||
             request.Proposals.Any(p => p is null || string.IsNullOrEmpty(p.TreeId) || p.TreeId.Length > MaxIdLength ||
                 p.TreeId.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) ||
                 p.Mark is not ("CropTree" or "HabitatTree" or "PendingFell" or "ClearMark")))
@@ -405,7 +410,7 @@ internal sealed partial class PlayerApi
                 "Send a leaseId and a non-empty proposals list with a treeId and a supported mark for each tree.");
             return;
         }
-        if (LiveProposalProblem(request) is { } problem)
+        if ((LiveProposalProblem(request) ?? PlantingProblem(request.Planting)) is { } problem)
         {
             await WriteErrorAsync(context, 400, "BadRequest", problem + "; nothing changed");
             return;
@@ -484,12 +489,30 @@ internal sealed partial class PlayerApi
                     ? "This tree already has a pending Fell or Prune order." : refusal.Message, TreeMarksOf(view, id)));
             }
         }
+        var planted = new List<PlantingResult>();
+        if (request.Planting is { Length: > 0 } planting)
+        {
+            // The same rule as for marks: a lease that ended before anything was accepted refuses the whole request.
+            if (results.All(r => !r.Accepted) && RemainingSecondsLocked() == 0) return InvalidLease;
+            view = ApplyPlantingLocked(session, view, planting, planted);
+        }
         int accepted = results.Count(r => r.Accepted);
         int rejected = results.Count - accepted;
         var progress = walk!.Progress();
         // requestId is echoed only when the request named one, so a contract-1 reply keeps its old leading fields.
-        return request.RequestId is { } requestId
-            ? new { requestId, fence = FenceOf(view), accepted, rejected, results, progress }
-            : new { fence = FenceOf(view), accepted, rejected, results, progress };
+        if (planted.Count == 0)
+            return request.RequestId is { } requestId
+                ? new { requestId, fence = FenceOf(view), accepted, rejected, results, progress }
+                : new { fence = FenceOf(view), accepted, rejected, results, progress };
+        // Only a request with planting gets the planting member, last. accepted, rejected and results still count marks alone.
+        var reply = new Dictionary<string, object>();
+        if (request.RequestId is { } sentId) reply["requestId"] = sentId;
+        reply["fence"] = FenceOf(view);
+        reply["accepted"] = accepted;
+        reply["rejected"] = rejected;
+        reply["results"] = results;
+        reply["progress"] = progress;
+        reply["planting"] = new { accepted = planted.Count(p => p.Accepted), rejected = planted.Count(p => !p.Accepted), results = planted };
+        return reply;
     }
 }

@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Offline converter: approved Pass 3 Scots pine (Realistic-Tree-Pilot workshop) -> generated PINE payload block in view25d/geometry.js.
+"""Offline converter, first step of two: pack-pine-needles.py then replaces the foliage with the Pass 4 needles, so run it
+straight after this script (alone, this script brings back the Pass 3 foliage and LOD1 / LOD2, and its --check compares with
+that older state).
+
+Approved Pass 3 Scots pine (Realistic-Tree-Pilot workshop) -> generated PINE payload block in view25d/geometry.js.
 
 Standard library only. Nothing here runs in the browser. Reuses the GLB / quantisation / de-duplication helpers of
 pack-assets.py (imported by path, like pack-ground.py) and writes its OWN generated block, appended after the existing V2
