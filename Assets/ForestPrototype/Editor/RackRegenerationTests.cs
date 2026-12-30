@@ -690,7 +690,7 @@ public sealed class RackRegenerationTests
     }
 
     [Test]
-    public void ClosedCanopyIsDarkerThanTheGapAndUnreportedGroundIsLeftAlone()
+    public void ClosedCanopyIsDarkerThanTheGap()
     {
         var report = Read(Floor());
         var gap = report.Brightness(10, 8.75f);
@@ -698,10 +698,6 @@ public sealed class RackRegenerationTests
         Assert.That((gap.known, closed.known), Is.EqualTo((1f, 1f)));
         Assert.That(gap.tone, Is.GreaterThan(.9f));
         Assert.That(closed.tone, Is.LessThan(.2f));
-        // It fades over the last half cell and is gone beyond the walked rack.
-        Assert.That(report.Brightness(19.375f, 30).known, Is.EqualTo(.5f).Within(.001f));
-        Assert.That(report.Brightness(20, 30).known, Is.Zero);
-        Assert.That(report.Brightness(21.3f, 30).known, Is.Zero);
         float last = 0;
         for (float light = 0; light <= 1; light += .05f)
         {
@@ -735,17 +731,65 @@ public sealed class RackRegenerationTests
         Assert.That(Gain(mixed, 10, 8.75f), Is.EqualTo((gain + 2.3f) / 2).Within(.005f));
     }
 
-    [Test]
-    public void MissingCellsAndGroundOutsideTheReportAreNeutral()
+    [TestCase(.01, .32f)]
+    [TestCase(1, 2.3f)]
+    public void EdgeCellsKeepTheirLightOnAllFourSidesAndAtCorners(double light, float gain)
     {
         var data = Floor();
-        CellOf(data, 3, 3)["light"] = null;
+        foreach (var cell in data["regeneration"]["cells"]) cell["light"] = light;
+        var report = Read(data);
+        report.SetFloorBounds(new Rect(0, 0, 20, 40), new Rect(-.94f, -.85f, 22, 42));
+        foreach (float x in new[] { .001f, 19.999f, 8.75f, 0, 20, -.94f, 21.06f })
+        foreach (float z in new[] { .001f, 39.999f, 6.25f, 0, 40, -.85f, 41.15f })
+            Assert.That(Gain(report, x, z), Is.EqualTo(gain).Within(.005f), $"at {x}, {z}");
+    }
+
+    [Test]
+    public void TheBankFollowsItsOwnEdgeCellsAndNeverFillsAnUnavailableRack()
+    {
+        var data = Floor();
+        CellOf(data, 0, 2)["light"] = 0;
+        CellOf(data, 0, 3)["light"] = 1;
+        var report = Read(data);
+        report.SetFloorBounds(new Rect(0, 0, 40, 40), new Rect(-1, -1, 42, 42));
+        Assert.That(Gain(report, -1.5f, 6.25f), Is.EqualTo(1f));
+        Assert.That(Gain(report, -.9f, 6.25f), Is.EqualTo(.1f).Within(.005f));
+        Assert.That(Gain(report, -.9f, 7.5f), Is.EqualTo(1.2f).Within(.005f));
+        Assert.That(Gain(report, -.9f, 8.75f), Is.EqualTo(2.3f).Within(.005f));
+        Assert.That(Gain(report, 19.999f, 6.25f), Is.EqualTo(Gain(report, 18.75f, 6.25f)));
+        Assert.That(Gain(report, 20, 6.25f), Is.EqualTo(1f));
+        Assert.That(Gain(report, 40, 6.25f), Is.EqualTo(1f));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void MissingLightIsNeutralWithoutBrighteningItsDarkNeighbour(bool removeCell)
+    {
+        var data = Floor();
+        foreach (var cell in data["regeneration"]["cells"]) cell["light"] = .01;
+        if (removeCell) CellOf(data, 3, 3).Remove();
+        else CellOf(data, 3, 3)["light"] = null;
         var report = Read(data);
         Assert.That(Gain(report, 8.75f, 8.75f), Is.EqualTo(1f));
         Assert.That(Gain(report, 9.95f, 8.75f), Is.EqualTo(1f));
-        Assert.That(Gain(report, -.1f, 8.75f), Is.EqualTo(1f));
+        Assert.That(Gain(report, 10.01f, 8.75f), Is.EqualTo(.32f).Within(.005f));
+        Assert.That(Gain(report, 7.49f, 8.75f), Is.EqualTo(.32f).Within(.005f));
         Assert.That(RackRegeneration.Read(null), Is.Null);
         Assert.That(RackRegeneration.FloorGain(default), Is.EqualTo(1f));
+    }
+
+    [Test]
+    public void LightBlendsContinuouslyAcrossTheRackSeam()
+    {
+        var data = Floor();
+        CellOf(data, 7, 0)["light"] = 0;
+        var report = Read(data);
+        var other = new RackMapSummary(1, new Rect(20, 0, 20, 40), Array.Empty<RackCrown>());
+        var extra = RackRegeneration.Read(JObject.Parse("{gridCellM:2.5,cells:[{column:8,row:0,centreXM:21.25,centreZM:1.25,light:1}]}"));
+        Assert.That(report.Include(extra, other, "MA-B"), Is.True);
+        report.SetFloorBounds(new Rect(0, 0, 40, 40), new Rect(-1, -1, 42, 42));
+        foreach (float x in new[] { 19.999f, 20, 20.001f })
+            Assert.That(Gain(report, x, 1.25f), Is.EqualTo(1.2f).Within(.005f));
     }
 
     [Test]

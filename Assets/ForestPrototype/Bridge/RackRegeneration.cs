@@ -208,32 +208,46 @@ internal sealed class RackRegeneration
     public Cell At(float x, float z) => CellM > 0 && lattice.TryGetValue(
         (Mathf.FloorToInt(x / CellM), Mathf.FloorToInt(z / CellM)), out var cell) ? cell : null;
 
-    // Smoothly mix the four cell centres. Towards a missing neighbour, fade to
-    // neutral by the edge of the last reported cell, never across the empty cell.
+    // The full stand from the snapshot, even if a neighbouring rack failed to load.
+    // Only the drawn floor reaches beyond this rectangle, under the hedge bank.
+    Rect? standBounds;
+    Rect floorBounds;
+
+    internal void SetFloorBounds(Rect stand, Rect floor)
+    {
+        standBounds = stand;
+        floorBounds = floor;
+    }
+
     public (float tone, float known) Brightness(float x, float z)
     {
+        if (standBounds is Rect stand)
+        {
+            if (x < floorBounds.xMin - CentreSlackM || x > floorBounds.xMax + CentreSlackM ||
+                z < floorBounds.yMin - CentreSlackM || z > floorBounds.yMax + CentreSlackM) return (0, 0);
+            // Carry the edge reading through the floor margin. Stay just inside
+            // the maximum because At assigns a grid line to the next cell.
+            x = Mathf.Clamp(x, stand.xMin, stand.xMax - CentreSlackM);
+            z = Mathf.Clamp(z, stand.yMin, stand.yMax - CentreSlackM);
+        }
         if (At(x, z)?.Light == null) return (0, 0);
         float u = x / CellM - .5f, v = z / CellM - .5f;
         int column = Mathf.FloorToInt(u), row = Mathf.FloorToInt(v);
         float right = Mathf.SmoothStep(0, 1, u - column);
         float north = Mathf.SmoothStep(0, 1, v - row);
-        float tone = 0, weightSum = 0, coverage = 1;
+        // Blend only reported centres. The containing cell always contributes,
+        // so missing neighbours cannot dilute its light with a neutral value.
+        float tone = 0, weightSum = 0;
         for (int j = 0; j <= 1; j++)
         for (int i = 0; i <= 1; i++)
         {
             if (!lattice.TryGetValue((column + i, row + j), out var cell) || cell.Light is not float light)
-            {
-                // Distance from the missing cell's footprint, in half cells.
-                float dx = Mathf.Max(0, 2 * Mathf.Abs(u - column - i) - 1);
-                float dz = Mathf.Max(0, 2 * Mathf.Abs(v - row - j) - 1);
-                coverage = Mathf.Min(coverage, Mathf.SmoothStep(0, 1, Mathf.Sqrt(dx * dx + dz * dz)));
                 continue;
-            }
             float weight = (i == 0 ? 1 - right : right) * (j == 0 ? 1 - north : north);
             tone += weight * Tone(light);
             weightSum += weight;
         }
-        return (tone / weightSum, coverage);
+        return (tone / weightSum, 1);
     }
 
     // One fixed multiplier of linear colour after lighting, before fog.

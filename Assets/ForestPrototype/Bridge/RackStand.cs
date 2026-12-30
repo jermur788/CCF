@@ -202,6 +202,7 @@ internal sealed class RackStand
             if (extra == null || !(report ??= new RackRegeneration()).Include(extra, map, (string)other["rack"]["areaId"]))
                 Debug.Log($"CCF_NEIGHBOUR_FLOOR_UNAVAILABLE rack={map.Rack + 1}");
         }
+        report?.SetFloorBounds(area, ground.Area);
         ground.Lighten(report);
         if (session.Visit is not (RackVisit.Free or RackVisit.First))
             field = new RackFieldVisit(session.Visit, session.Year, active, snapshot, report);
