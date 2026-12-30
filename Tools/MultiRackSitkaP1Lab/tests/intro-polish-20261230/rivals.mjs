@@ -4,7 +4,7 @@ export async function rivals(page, route, both, step) {
   const at = sel => page.locator(sel);
   const click = sel => at(sel).click();
   const key = name => page.keyboard.press(name);
-  const tick = at('.comp-rows input[data-draft]:enabled').first();
+  const ticks = at('.comp-rows input[data-draft]:enabled');
   const status = () => page.evaluate(() => {
     const el = document.activeElement;
     return { focus: [el.tagName, el.id, el.type, el.dataset.draft ?? el.dataset.treeId],
@@ -60,30 +60,36 @@ export async function rivals(page, route, both, step) {
     await key('1');
     await key('2');
   } else if (route === 'tag') {
-    await click('.field-tags button[data-rank="1"]');
+    for (const rank of [1, 2]) await click('.field-tags button[data-rank="' + rank + '"]');
   } else if (route === 'canvas') {
     await key('r');
     await page.waitForFunction(() => !diag().camera.overhead && !diag().camera.snap.animating);
     await page.waitForTimeout(500);
-    const point = await page.evaluate(() => {
-      const d = diag();
-      for (const badge of d.management.competitorBadges) {
-        const tree = store.treeIn(store.state.areaId, badge.treeId);
-        const { clientX: x, clientY: y } = d.projectWorldToClient(tree.xm, badge.topY, tree.zm);
-        for (let dy = -15; dy <= 60; dy += 2) {
-          const hit = d.hitTestClientPoint(x, y + dy);
-          if (hit?.treeId === badge.treeId && document.elementFromPoint(x, y + dy)?.tagName === 'CANVAS') return [x, y + dy];
+    for (let i = 0; i < 2; i++) {
+      const point = await page.evaluate(() => {
+        const d = diag();
+        const chosen = store.draftOf(store.state.areaId);
+        for (const badge of d.management.competitorBadges) {
+          if (chosen.includes(badge.treeId)) continue;
+          const tree = store.treeIn(store.state.areaId, badge.treeId);
+          const { clientX: x, clientY: y } = d.projectWorldToClient(tree.xm, badge.topY, tree.zm);
+          for (let dy = -15; dy <= 60; dy += 2) {
+            const hit = d.hitTestClientPoint(x, y + dy);
+            if (hit?.treeId === badge.treeId && document.elementFromPoint(x, y + dy)?.tagName === 'CANVAS') return [x, y + dy];
+          }
         }
-      }
-    });
-    assert.ok(point, 'a visible rival on the angled map');
-    await page.mouse.click(...point);
+      });
+      assert.ok(point, 'a visible rival on the angled map');
+      await page.mouse.click(...point);
+    }
   } else {
-    await tick.click();
+    await ticks.nth(0).click();
+    await ticks.nth(1).click();
   }
   const before = await status();
   console.log(route, 'ticked', before);
-  assert.equal(before.checked.length, route === 'number' ? 2 : 1);
+  assert.equal(before.checked.length, 2);
+  assert.equal(new Set(before.checked).size, 2);
   assert.deepEqual(before.pending, []);
   const camera = () => page.evaluate(() => diag().camera.position);
   const pose = await camera();
@@ -103,7 +109,8 @@ export async function rivals(page, route, both, step) {
   await cleanCard();
   await both('queued');
   await click('#workplan-open');
-  await at('.tree-order').first().waitFor();
+  await at('.tree-order').nth(1).waitFor();
+  assert.equal(await at('.tree-order').count(), 2);
   await both('added');
   await click('#side [data-pane-button="tree"]');
   const [second, third] = await page.evaluate(() => {
