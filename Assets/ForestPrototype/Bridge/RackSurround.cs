@@ -40,6 +40,7 @@ internal static class RackSurround
                 var source = small ? open : row == 2 ? interior : Range(0, 1) < .48f ? open : edge;
                 float height = small ? Range(4, 8) : Range(11, 17) + row * .7f;
                 float radius = small ? Range(1.25f, 1.9f) : Range(2.15f, 2.85f);
+                if (row > 0) radius *= 1.16f;
                 point.y = RackGround.Pasture(bank, hills, point.x, point.z) - .08f;
                 var turn = Quaternion.Euler(0, Range(0, 360), 0);
                 float width = radius / source.sourceRadius;
