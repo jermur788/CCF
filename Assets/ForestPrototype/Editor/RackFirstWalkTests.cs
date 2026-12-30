@@ -518,10 +518,13 @@ public sealed class RackFirstWalkTests
         {
             walk.Stand.DismissIntroduction();
             var state = await walk.Mark(Starter, "CropTree");
-            Assert.That(state.Lens, Is.EqualTo(automatic ? RackLens.On : RackLens.Off));
-            Assert.That(state.Guide.How, Does.Contain(automatic ? "Crop Lens is on" : "Press F for Crop Lens"));
+            Assert.That(state.Lens, Is.EqualTo(RackLens.Off));
+            Assert.That(walk.Ringed(RingKind.CropCandidate), Is.Empty);
+            Assert.That(walk.Ringed(RingKind.HabitatCandidate), Is.Empty);
+            Assert.That(walk.Ringed(RingKind.Competitor, rank: 1), Is.EqualTo(automatic ? new[] { Rival } : Array.Empty<string>()));
+            Assert.That(state.Guide.How, Does.Contain("Press F for Crop Lens"));
             Assert.That(state.LensCrop, Is.EqualTo(automatic ? Starter : null));
-            if (!automatic) walk.Stand.CycleLens(walk.Display);
+            walk.Stand.CycleLens(walk.Display);
             walk.Stand.OpenTree(walk.Display, Starter);
             walk.Display.Open(TabletPage.Map);
             state = walk.Frame();
@@ -762,6 +765,7 @@ public sealed class RackFirstWalkTests
             var points = mesh.vertices;
             var colours = mesh.colors;
             var tint = RackStand.RingTint(kind, rank, kind is RingKind.Crop or RingKind.Habitat or RingKind.Pending);
+            if (kind == RingKind.Competitor) tint.a *= .79f;
             if (faint) tint.a *= RackRingPlan.SpacedDim;
             var ink = RackStand.VertexColour(tint, QualitySettings.activeColorSpace);
             float radius = 1.5f + apart + (kind is RingKind.Focus or RingKind.HabitatFocus ? RackRingPlan.FocusApart : 0);
@@ -1596,6 +1600,35 @@ public sealed class RackFirstWalkTests
             Assert.That(undo.Guide.ShortCheck(1).Count, Is.EqualTo("0/1"));
             Assert.That(undo.Guide.Done, Is.EqualTo(new[] { true, false, false }));
             Assert.That(undo.ShortObjectives, Is.True);
+        }, "replicate");
+    }
+
+    [Test]
+    public void SecondHalfRequiresCurrentCoverageEvenAfterTheFirstGroup()
+    {
+        var bridge = Woodland("s1-replicate");
+        var suggest = bridge.Suggest;
+        bridge.Suggest = () =>
+        {
+            suggest();
+            var next = bridge.Data["trees"].Single(t => (string)t["treeId"] == "n2");
+            next["candidate"]["crop"] = bridge.MarkOf("n2") == "";
+        };
+        bridge.Ranking["n2"] = new JArray();
+        Run(bridge, async walk =>
+        {
+            await walk.Mark("Q", "CropTree");
+            await walk.Mark("q1", "PendingFell");
+            var early = await walk.Mark("q2", "HabitatTree");
+            Assert.That(early.Guide.Done[0], Is.False);
+            Assert.That(early.Guide.Ready, Is.False);
+            Assert.That(early.Guide.How, Does.Not.Contain("Return"));
+            var full = await walk.Mark("n2", "CropTree");
+            Assert.That(full.Guide.Ready, Is.True);
+            Assert.That(full.Guide.Done, Is.All.True);
+            Assert.That(full.Guide.How, Does.Contain(RackCoach.ReturnLabel));
+            var cleared = await walk.Mark("n2", "");
+            Assert.That(cleared.Guide.Ready, Is.False);
         }, "replicate");
     }
 
