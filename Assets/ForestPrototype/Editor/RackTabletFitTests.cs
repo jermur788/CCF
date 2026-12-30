@@ -56,6 +56,40 @@ public sealed class RackTabletFitTests
         for (int pass = 0; pass < 3; pass++) update.Invoke(panel, null);
     }
 
+    [TestCase(1280, 720)]
+    [TestCase(1920, 1080)]
+    public void PlantingReplacesTheCansAndClearsTheGuideCompassAndChecklist(int width, int height)
+    {
+        Open(1600, 900);
+        settings.scale = width / 1600f;
+        page.Clear();
+        page.EnableInClassList("compact", height == 720);
+        var display = new RackDisplay();
+        var hud = new RackWalkHud(page);
+        var cue = new RackCue("R1-99", "99", Vector2.up * 15, Vector2.zero, Vector2.up);
+        display.FollowStep(RackStep.FirstInspect, true);
+        hud.Render(RackGuidePanelTests.State(RackStep.FirstInspect, display, cue: cue));
+        LayOut(page);
+        var guide = page.Q("walk-guide").worldBound;
+        var list = page.Q<RackObjectiveList>().worldBound;
+        var compass = page.Q(className: "walk-compass").worldBound;
+        Assert.That(page.Q(className: "planting-chip").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+        display.FollowStep(RackStep.Free, false);
+        var frame = RackGuidePanelTests.State(RackStep.Free, display, teaching: false);
+        hud.Render(new RackHudState(0, 1, 2, true, false, false, false, false, false,
+            null, null, null, null, null, null, null, null, null, RackPage.Hidden, default, default,
+            Vector2.zero, Vector2.up, display, frame.Summaries, RackStep.Free, false, null, null, null, 0,
+            Vector3.zero, lens: RackLens.Off, cue: cue, canPlant: true,
+            plantingChip: "European beech   ·   Very shaded · Little light in this square."));
+        LayOut(page);
+        var chip = page.Q(className: "planting-chip").worldBound;
+        Assert.That(chip.width, Is.GreaterThan(200));
+        foreach (var other in new[] { guide, list, compass, page.Q(className: "field-controls").worldBound,
+                     page.Q(className: "lens-button").worldBound })
+            Assert.That(chip.Overlaps(other), Is.False);
+        Assert.That(page.Q(className: "field-colour").parent.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void TutorialChecklistAndCompassHaveSeparateSpace(bool compact)

@@ -312,7 +312,8 @@ internal sealed class RackSession : IDisposable
                 string code = (string)error["refusal"]?["code"];
                 if (code == "PlayerPlanStateStale") return null;
                 if (code == "UnityBridgeLeaseInvalid") invalidLease = true;
-                Problem = Refusal(code);
+                Problem = SendingPlanting && (code is "WalkChanged" or "UnityBridgeLeaseInvalid" or "PlayerSessionMismatch")
+                    ? "The walk ended. Check your planting on the Stand Map." : Refusal(code);
                 throw new HttpRequestException();
             }
             // A rejected renewal is final. A transport exception has no response
@@ -323,6 +324,8 @@ internal sealed class RackSession : IDisposable
                 invalidLease = true;
                 Problem ??= "The Stand Map cancelled the walk or the edit lock expired.";
             }
+            else if (route == "proposals" && SendingPlanting)
+                Problem ??= "Planting could not be confirmed. Check the Stand Map.";
             else if (route != "unlock")
                 Problem ??= route == "walk" ? Registration : "The Stand Map could not open this walk. Please try again.";
             throw new HttpRequestException();
@@ -480,6 +483,7 @@ internal sealed class RackSession : IDisposable
     }
 
     internal static string Refusal(string code) => code switch {
+        "RequestIdReused" or "PlayerSourceStale" => "Check the Work Plan and reopen this rack.",
         "OutsideWalkRack" => "Choose ground in the rack where you started.",
         "PlantTooCloseToAdult" => "Too close to a tree.",
         "PlantSpacingTooClose" => "Too close to another sapling.",
@@ -600,13 +604,13 @@ internal sealed class RackSession : IDisposable
         }
         if (refresh)
         {
-            Check((string)data["rack"]["areaId"] == areaId);
+            if (areaId != null) Check((string)data["rack"]["areaId"] == areaId);
             PlantingSnapshot?.Invoke(data["plannedPlanting"]);
         }
         else
         {
-            areaId = data["rack"]["areaId"]?.Value<string>();
-            if (string.IsNullOrWhiteSpace(areaId)) areaId = null;
+            if (data["rack"]["areaId"] is { Type: JTokenType.String } area && !string.IsNullOrWhiteSpace((string)area))
+                areaId = (string)area;
             if (FreeWalk && !ObserveOnly && areaId != null)
             {
                 try

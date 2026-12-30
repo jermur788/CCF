@@ -188,6 +188,29 @@ public sealed class RackPlantingTests
         Assert.That((string)RackSession.PlantingResult(reply, 1, 2)["orderId"], Is.EqualTo("P2W0001"));
     }
 
+    [TestCase("WalkObserveOnly", "This walk is for looking only.")]
+    [TestCase("WalkChanged", "The walk ended. Check your planting on the Stand Map.")]
+    [TestCase("PlayerSessionMismatch", "The walk ended. Check your planting on the Stand Map.")]
+    [TestCase("PlayerSourceStale", "Check the Work Plan and reopen this rack.")]
+    [TestCase("RequestIdReused", "Check the Work Plan and reopen this rack.")]
+    [TestCase("BadRequest", "Planting could not be confirmed. Check the Stand Map.")]
+    public void RejectedRequestNeverShowsAConfirmation(string code, string expected)
+    {
+        var b = Enabled();
+        b.Planting = body => new HttpResponseMessage(code == "BadRequest" ? HttpStatusCode.BadRequest : HttpStatusCode.Conflict) {
+            Content = new StringContent(JObject.FromObject(new { refusal = new { code } }).ToString()) };
+        int confirmations = 0;
+        var session = RackSessionTests.Run(b, async s =>
+        {
+            s.PlantingConfirmed += _ => confirmations++;
+            s.Plant("beech", 3, 5);
+            await RackSessionTests.WaitFor(() => !s.Sending);
+        }, problem: true);
+        Assert.That(session.Problem, Is.EqualTo(expected));
+        Assert.That(confirmations, Is.Zero);
+        Assert.That(b.Proposals.Count, Is.EqualTo(1));
+    }
+
     [TestCase("lost")]
     [TestCase("stale")]
     [TestCase("twice")]

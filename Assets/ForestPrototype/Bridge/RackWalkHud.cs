@@ -359,7 +359,7 @@ internal sealed class RackWalkHud : IRackHudView
         rack.text = $"Rack {s.Occupied + 1}";
         if (!s.Teaching || s.Previewing)
             Prompt(objective, s.Previewing ? "Orange outlines show proposed gaps   ·   [Q] Hide outlines" :
-                s.Raised ? "Field Tablet   ·   Read only" : ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready));
+                s.Raised ? "Field Tablet   ·   Read only" : planting ? "Planting   ·   Draft only" : ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready));
         draft.text = s.Marking && s.PartialRack ? "DRAFT WORK PLAN     Marks unavailable · Rack not fully loaded" :
             s.Teaching && s.Marking ? $"DRAFT   ·   Crop {s.Draft.Crop}    Habitat {s.Draft.Habitat}    Fell {s.Draft.Fell}" :
             s.Marking ? $"DRAFT WORK PLAN     Crop {s.Draft.Crop}    Habitat {s.Draft.Habitat}    Fell {s.Draft.Fell}" :
