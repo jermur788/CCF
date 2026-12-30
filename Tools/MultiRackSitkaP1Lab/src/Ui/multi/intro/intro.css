@@ -130,7 +130,7 @@ body:has(#opening-veil:not([hidden])) #walk-title { display: none; }
 
 /* ---------- forestry quote (loading screen and page 0; text from multi/forestry-quotes.js) ----------
    Shared bare lettering on the title painting, clear of the controls below. */
-.pv .forestry-quote{position:absolute;z-index:2;top:35cqw;right:4.4cqw;width:31cqw;text-align:right;color:#F7EFD9;
+.pv .forestry-quote{position:absolute;z-index:2;top:33.5cqw;right:4.4cqw;width:31cqw;text-align:right;color:#F7EFD9;
   text-shadow:0 .06cqw .18cqw rgba(0,0,0,.8),0 0 .8cqw rgba(0,0,0,.55);pointer-events:none}
 .pv .forestry-quote[hidden]{display:none}
 .pv .forestry-quote blockquote{margin:0;font-family:var(--news);font-style:italic;font-weight:400;font-size:1.32cqw;line-height:1.42;text-wrap:pretty}
