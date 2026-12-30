@@ -27,6 +27,7 @@ public static class EstablishmentRules
     public const int PlantedHeightMm = 400;
 
     // ---- Weed pressure on a planted tree. Grass and bramble are separate; the stronger one counts.
+    // Grass is quick but low, so a tree soon outgrows it. Bramble is slower but climbs higher, so it takes over on neglected trees.
     public const int GrassStartShareOfTargetPermille = 500;
     public const int GrassGainPermille = 600;
     public const int BrambleGainPermille = 300;
@@ -34,7 +35,8 @@ public static class EstablishmentRules
     public const int WeedLossStrengthPermille = 350;
     public const int WeedGrowthPenaltyPermille = 400;
     public const int WeedFullEffectHeightMm = 300;
-    public const int WeedEscapeHeightMm = 1500;
+    public const int GrassEscapeHeightMm = 1000;
+    public const int BrambleEscapeHeightMm = 1500;
 
     // ---- Yearly loss of planted trees from the site itself.
     public const int SiteLossYears = 3;
@@ -79,7 +81,8 @@ public static class EstablishmentRules
         new(nameof(WeedLossStrengthPermille), WeedLossStrengthPermille, "permille per year", Cal, Trial),
         new(nameof(WeedGrowthPenaltyPermille), WeedGrowthPenaltyPermille, "permille", Cal, NeedsApproval),
         new(nameof(WeedFullEffectHeightMm), WeedFullEffectHeightMm, "mm", Cal, Trial),
-        new(nameof(WeedEscapeHeightMm), WeedEscapeHeightMm, "mm", Cal, Trial),
+        new(nameof(GrassEscapeHeightMm), GrassEscapeHeightMm, "mm", Cal, NeedsApproval),
+        new(nameof(BrambleEscapeHeightMm), BrambleEscapeHeightMm, "mm", Cal, Trial),
         new(nameof(SiteLossYears), SiteLossYears, "years", Cal, NeedsApproval),
         new(nameof(SiteBackgroundLossPermille), SiteBackgroundLossPermille, "permille per year", Cal, NeedsApproval),
         new(nameof(SiteLossStrengthPermille), SiteLossStrengthPermille, "permille per year", Cal, NeedsApproval),
@@ -118,7 +121,7 @@ public static class EstablishmentRules
         _ => throw new P1Refusal(EstablishmentRefusals.SiteClassInvalid, "unknown soil class"),
     };
 
-    /// <summary>The bramble cover a soil moves towards when nobody weeds. Calibration.</summary>
+    /// <summary>The bramble cover a soil moves towards when nobody weeds. Calibration: none on deep peat, which stays grass only.</summary>
     public static int BrambleTargetPermille(SiteSoilClass soil) => soil switch
     {
         SiteSoilClass.FreelyDrainingMineral => 800,
@@ -126,7 +129,7 @@ public static class EstablishmentRules
         SiteSoilClass.WetMineralGley => 500,
         SiteSoilClass.Podzol => 300,
         SiteSoilClass.PeatyGley => 200,
-        SiteSoilClass.DeepPeat => 100,
+        SiteSoilClass.DeepPeat => 0,
         _ => throw new P1Refusal(EstablishmentRefusals.SiteClassInvalid, "unknown soil class"),
     };
 }

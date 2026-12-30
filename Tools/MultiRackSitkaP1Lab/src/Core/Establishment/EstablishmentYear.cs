@@ -87,16 +87,18 @@ public static class EstablishmentYear
     }
 
     /// <summary>
-    /// How strongly weeds hold a planted tree back, 0-1000. The stronger of grass and bramble counts, in full up to 0.3 m tall
-    /// and fading to nothing at 1.5 m. The shape follows the project's bramble/bracken trial (Model2Trial.md).
+    /// How strongly weeds hold a planted tree back, 0-1000. Each weed has its full effect on a tree up to 0.3 m tall and fades to
+    /// nothing at its own escape height: 1.0 m for grass, 1.5 m for bramble. The stronger effect counts; they are not added.
+    /// The shape follows the project's bramble/bracken trial (Model2Trial.md).
     /// </summary>
-    internal static int WeedEffectPermille(EstablishmentStem stem)
+    internal static int WeedEffectPermille(EstablishmentStem stem) => stem.Origin != StemOrigin.Planted ? 0 : Math.Max(
+        FadedPressure(stem.GrassPermille, stem.HeightMm, EstablishmentRules.GrassEscapeHeightMm),
+        FadedPressure(stem.BramblePermille, stem.HeightMm, EstablishmentRules.BrambleEscapeHeightMm));
+
+    private static int FadedPressure(int pressure, int heightMm, int escapeHeightMm)
     {
-        if (stem.Origin != StemOrigin.Planted) return 0;
-        int pressure = Math.Max(stem.GrassPermille, stem.BramblePermille);
-        const int fadeMm = EstablishmentRules.WeedEscapeHeightMm - EstablishmentRules.WeedFullEffectHeightMm;
-        int belowEscape = Math.Clamp(EstablishmentRules.WeedEscapeHeightMm - stem.HeightMm, 0, fadeMm);
-        return pressure * belowEscape / fadeMm;
+        int fadeMm = escapeHeightMm - EstablishmentRules.WeedFullEffectHeightMm;
+        return pressure * Math.Clamp(escapeHeightMm - heightMm, 0, fadeMm) / fadeMm;
     }
 
     /// <summary>

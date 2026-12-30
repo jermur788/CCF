@@ -56,6 +56,8 @@ public sealed class BareGroundSite
         Moisture = request.Moisture;
         Exposure = request.Exposure;
         RackBearingDegrees = request.RackBearingDegrees;
+        RackSpacingMm = request.RackSpacingMm;
+        FirstRackOffsetHalfMm = request.FirstRackOffsetMm is int offset ? offset * 2L : request.RackSpacingMm;
         RackLayout = racks;
         RegrowthSpeciesIds = Array.AsReadOnly(regrowthSpecies);
         RegrowthChancePermille = request.RegrowthChancePermille;
@@ -66,6 +68,10 @@ public sealed class BareGroundSite
     public SiteMoistureClass Moisture { get; }
     public SiteExposureClass Exposure { get; }
     public int RackBearingDegrees { get; }
+    public int RackSpacingMm { get; }
+
+    /// <summary>The first rack offset in half-millimetres, so the default (half of an odd spacing) is still a whole number.</summary>
+    internal long FirstRackOffsetHalfMm { get; }
 
     /// <summary>The racks, the ground they take up and the spacing advice, exactly as the shared generator reports them.</summary>
     public Year0RackLayoutResult RackLayout { get; }

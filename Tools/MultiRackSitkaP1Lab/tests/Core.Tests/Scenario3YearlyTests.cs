@@ -12,7 +12,7 @@ internal static class Scenario3YearlyTests
     private const int Seed = 20261230;
 
     /// <summary>The pinned managed run below. It may change only when an establishment rule is changed on purpose.</summary>
-    private const string PinnedYear14 = "1aa0dd6a4ed74916c584da08d2f5084ce1d020290a051bb9f6f1fd3ba9b7edd4";
+    private const string PinnedYear14 = "b29ee2ef562153e10cc5f61ea1be1f236272363de8ff776f239e2ae54f382dac";
 
     private static void Add(string name, Action body) => T.Add("Scenario 3 establishment: " + name, body);
 
@@ -69,20 +69,67 @@ internal static class Scenario3YearlyTests
             T.True(better > 50, "enough trees compared");
         });
 
-        Add("weeds: exact effect by height, and grass and bramble build up", () =>
+        Add("weeds: grass leads at first, then bramble takes over on neglected ground that suits it", () =>
         {
-            EstablishmentStem At(int height, int grass, int bramble, StemOrigin origin = StemOrigin.Planted) =>
-                new() { HeightMm = height, GrassPermille = grass, BramblePermille = bramble, Origin = origin };
-            T.Eq(800, EstablishmentYear.WeedEffectPermille(At(300, 800, 100)), "full effect at 0.3 m, stronger weed only");
-            T.Eq(400, EstablishmentYear.WeedEffectPermille(At(900, 100, 800)), "half way");
-            T.Eq(0, EstablishmentYear.WeedEffectPermille(At(1500, 1000, 1000)), "escaped at 1.5 m");
-            T.Eq(0, EstablishmentYear.WeedEffectPermille(At(300, 1000, 1000, StemOrigin.NaturalRegrowth)), "not applied to natural regrowth");
-
             EstablishmentState state = Planted();
             T.Eq((450, 0), (state.Stems[0].GrassPermille, state.Stems[0].BramblePermille), "at planting");
-            state = Run(state, 1, Seed);
-            EstablishmentStem one = state.LivingStems.First();
+            EstablishmentStem one = Run(state, 1, Seed).LivingStems.First();
             T.Eq((720, 240), (one.GrassPermille, one.BramblePermille), "after one year: 450 + 60% of 450, and 30% of 800");
+
+            // Every stem here comes from planting and yearly steps. The expected effect is worked out separately.
+            int grassLeads = 0, brambleLeads = 0, escaped = 0;
+            for (; state.Year < 8; state = Run(state, state.Year + 1, Seed))
+                foreach (EstablishmentStem s in state.LivingStems)
+                {
+                    int grass = s.GrassPermille * Math.Clamp(1000 - s.HeightMm, 0, 700) / 700;
+                    int bramble = s.BramblePermille * Math.Clamp(1500 - s.HeightMm, 0, 1200) / 1200;
+                    T.Eq(Math.Max(grass, bramble), EstablishmentYear.WeedEffectPermille(s), $"Year {state.Year} {s.StemId}");
+                    if (state.Year < 2) T.True(grass > bramble, "grass is the early pressure");
+                    if (grass > bramble) grassLeads++;
+                    else if (bramble > grass) brambleLeads++;
+                    else escaped++;
+                }
+            T.True(grassLeads > 100 && brambleLeads > 100 && escaped > 100, $"all three stages happen: {grassLeads}, {brambleLeads}, {escaped}");
+        });
+
+        Add("weeds: taking the bramble away saves trees and helps them grow, but not on deep peat", () =>
+        {
+            EstablishmentState PlantedOn(SiteSoilClass soil, string species) => PlantingLayout.Plant(
+                EstablishmentState.Begin(BareGroundSite.Create(FieldRequest() with { Soil = soil })), Rows(species)).State;
+            EstablishmentState WithoutBramble(EstablishmentState state, int toYear, int seed)
+            {
+                while (state.Year < toYear)
+                {
+                    state = new EstablishmentState(state.Site, state.Year, state.Stems.Select(s => s with { BramblePermille = 0 }));
+                    state = EstablishmentYear.Advance(state, EstablishmentActions.None, seed).State;
+                }
+                return state;
+            }
+            foreach (int seed in new[] { 1, 2, 3 })
+                foreach (SiteSoilClass soil in new[] { SiteSoilClass.FreelyDrainingMineral, SiteSoilClass.MoistMineral })
+                {
+                    EstablishmentState start = PlantedOn(soil, OakId), with = Run(start, 6, seed), without = WithoutBramble(start, 6, seed);
+                    T.True(with.LivingStems.Count() < without.LivingStems.Count(), $"{soil} seed {seed}: bramble kills some oak");
+                    var free = without.LivingStems.ToDictionary(s => s.StemId, s => s.HeightMm);
+                    int[] gain = with.LivingStems.Where(s => free.ContainsKey(s.StemId)).Select(s => free[s.StemId] - s.HeightMm).ToArray();
+                    T.True(gain.Average() > 20, $"{soil} seed {seed}: survivors are held back");
+                }
+            string Outcome(EstablishmentState state) => string.Join(";", state.Stems.Select(s => $"{s.StemId}|{s.HeightMm}|{s.Fate}|{s.EndYear}"));
+            foreach (string species in SpeciesMoistureTable.SpeciesIds)
+            {
+                foreach (SiteSoilClass soil in Enum.GetValues<SiteSoilClass>())
+                {
+                    EstablishmentState start = PlantedOn(soil, species), after = Run(start, 1, Seed);
+                    T.True(Outcome(WithoutBramble(start, 1, Seed)) == Outcome(after), $"no bramble effect in Year 1: {species} on {soil}");
+                    if (species == Alder) continue; // the fastest species can outgrow grass within a year on good soil
+                    long grass = after.LivingStems.Sum(s => (long)EstablishmentYear.WeedEffectPermille(s with { BramblePermille = 0 }));
+                    long bramble = after.LivingStems.Sum(s => (long)EstablishmentYear.WeedEffectPermille(s with { GrassPermille = 0 }));
+                    T.True(grass > bramble, $"grass is still the main pressure in Year 2: {species} on {soil}");
+                }
+                EstablishmentState peat = PlantedOn(SiteSoilClass.DeepPeat, species);
+                T.True(Outcome(WithoutBramble(peat, 14, Seed)) == Outcome(Run(peat, 14, Seed)), "deep peat stays grass only: " + species);
+                T.True(peat.Stems[0].GrassPermille > 0, "deep peat still has grass");
+            }
         });
 
         Add("site: poor ground kills more and slows growth, and is named as the cause", () =>
@@ -144,6 +191,8 @@ internal static class Scenario3YearlyTests
                 T.True(cut.Origin == StemOrigin.NaturalRegrowth && !InFieldRack(cut), "only regrowth between racks");
                 T.Eq(StemFate.RemovedCleaning, r.Job, "job");
                 T.Eq((int)Distance(cut, kept), r.DistanceMm!.Value, "distance");
+                bool nearPlanted = before.LivingStems.Any(p => p.Origin == StemOrigin.Planted && Distance(p, cut) <= 1500);
+                T.Eq(nearPlanted ? RemovalReason.RegrowthNearPlantedTree : RemovalReason.RegrowthTooClose, r.Reason, "true reason");
                 if (r.Reason == RemovalReason.RegrowthNearPlantedTree) T.True(kept.Origin == StemOrigin.Planted && Distance(cut, kept) <= 1500, "near a planted tree");
                 else T.True(kept.Origin == StemOrigin.NaturalRegrowth && Distance(cut, kept) < 2500 && kept.HeightMm >= cut.HeightMm, "the taller is kept");
             }
@@ -183,6 +232,7 @@ internal static class Scenario3YearlyTests
                 {
                     T.True(state.RackRegrowth.Any(), "something to clear");
                     T.Eq(string.Join(",", state.RackRegrowth.Select(s => s.StemId)), string.Join(",", year.Removals.Select(r => r.StemId)), "exactly the rack regrowth");
+                    T.True(year.Removals.All(r => r.Reason == RemovalReason.RegrowthInRack && r.Job == StemFate.RemovedRackClearance && r.KeptStemId is null), "true reason");
                     T.True(year.State.RackRegrowth.All(s => s.StartYear == 7), "only this year's seedlings remain");
                 }
                 sawRegrowth |= year.State.RackRegrowth.Any();
@@ -214,7 +264,7 @@ internal static class Scenario3YearlyTests
                 EstablishmentStem cut = byId[r.StemId], kept = byId[r.KeptStemId!];
                 T.True(cut.SpeciesId != OakId && !cut.InRack, "oak is protected and racks are separate");
                 T.True(!cutIds.Contains(kept.StemId) && Distance(cut, kept) < 2500, "the kept neighbour really is kept and close");
-                T.True(kept.SpeciesId == OakId || kept.HeightMm >= cut.HeightMm, "the taller stays");
+                T.Eq(TrueThinningReason(cut, kept, keptIsProtected: kept.SpeciesId == OakId), r.Reason, r.StemId);
                 EstablishmentStem after = year.State.Stems.Single(s => s.StemId == r.StemId);
                 T.Eq((StemFate.RemovedThinning, (int?)9, cut.HeightMm), (after.Fate, after.EndYear, after.HeightMm), "recorded once, with its height kept");
             }
@@ -228,6 +278,30 @@ internal static class Scenario3YearlyTests
             EstablishmentState thinned = Run(year.State, 12, Seed), left12 = Run(before, 12, Seed);
             var a = thinned.LivingStems.ToDictionary(s => s.StemId, s => s.HeightMm);
             T.True(left12.LivingStems.Where(s => a.ContainsKey(s.StemId)).Sum(s => a[s.StemId] - s.HeightMm) > 0, "the kept trees grow better");
+        });
+
+        Add("thinning: each reason is true: shorter, making way for a protected tree, or same height", () =>
+        {
+            void Check(EstablishmentState state, PreCommercialThinningRequest request, params RemovalReason[] expected)
+            {
+                var byId = state.Stems.ToDictionary(s => s.StemId);
+                IReadOnlyList<StemRemoval> removals = EstablishmentOperations.SelectThinning(state, request);
+                foreach (StemRemoval r in removals)
+                {
+                    EstablishmentStem cut = byId[r.StemId], kept = byId[r.KeptStemId!];
+                    T.Eq(TrueThinningReason(cut, kept, request.ProtectedSpeciesIds.Contains(kept.SpeciesId)), r.Reason, $"{cut.StemId} {cut.HeightMm} mm for {kept.StemId} {kept.HeightMm} mm");
+                    T.Eq((int)Distance(cut, kept), r.DistanceMm!.Value, "distance");
+                }
+                T.Eq(string.Join(",", expected), string.Join(",", removals.Select(r => r.Reason).Distinct().OrderBy(r => r)), "reasons seen");
+            }
+            // The review's case: a protected oak is often shorter than the spruce cut to give it room.
+            EstablishmentState mixed = Run(Planted(0, Sitka, OakId), 7, 7, _ => WeedAll);
+            Check(mixed, Thin with { ProtectedSpeciesIds = new[] { OakId } }, RemovalReason.ShorterThanNearbyKeptTree, RemovalReason.MakesWayForProtectedTree);
+            StemRemoval first = EstablishmentOperations.SelectThinning(mixed, Thin with { ProtectedSpeciesIds = new[] { OakId } })[0];
+            T.Eq(("S3-P-000001", "S3-P-000021", RemovalReason.MakesWayForProtectedTree), (first.StemId, first.KeptStemId!, first.Reason), "the review's tree");
+            // On deep peat beech grows only about 3 cm a year, so neighbours are often exactly the same height.
+            EstablishmentState slow = Run(PlantingLayout.Plant(EstablishmentState.Begin(BareGroundSite.Create(FieldRequest() with { Soil = SiteSoilClass.DeepPeat })), Rows(BeechId)).State, 7, Seed, _ => WeedAll);
+            Check(slow, Thin, RemovalReason.ShorterThanNearbyKeptTree, RemovalReason.SameHeightAsKeptTree);
         });
 
         Add("a stem can be removed only once; bad stem lists are refused and change nothing", () =>
@@ -335,5 +409,16 @@ internal static class Scenario3YearlyTests
                 T.True(v.Evidence.Includes(EvidenceClass.Calibration) && v.Source.Length > 10, f.Name + " is labelled");
             }
         });
+    }
+
+    /// <summary>The test's own statement of why the spacing rule cut one tree and kept the other.</summary>
+    private static RemovalReason TrueThinningReason(EstablishmentStem cut, EstablishmentStem kept, bool keptIsProtected)
+    {
+        if (cut.HeightMm < kept.HeightMm) return RemovalReason.ShorterThanNearbyKeptTree;
+        if (keptIsProtected) return RemovalReason.MakesWayForProtectedTree;
+        T.Eq(cut.HeightMm, kept.HeightMm, "an unprotected kept tree is never the shorter one");
+        T.True(cut.Origin == StemOrigin.NaturalRegrowth && kept.Origin == StemOrigin.Planted
+            || (cut.Origin == kept.Origin && string.CompareOrdinal(kept.StemId, cut.StemId) < 0), "tie: planted first, then the lower id");
+        return RemovalReason.SameHeightAsKeptTree;
     }
 }

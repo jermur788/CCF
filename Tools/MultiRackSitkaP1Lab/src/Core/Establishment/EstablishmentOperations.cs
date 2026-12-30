@@ -15,7 +15,10 @@ public sealed record CleaningRequest(int ClearanceAroundPlantedMm, int? Regrowth
 /// </summary>
 public sealed record PreCommercialThinningRequest
 {
-    /// <summary>Where two trees stand closer than this, keep the taller. Null = cut only the named trees.</summary>
+    /// <summary>
+    /// Where two trees stand closer than this, keep the protected one, then the taller, then the planted one, then the lower id.
+    /// Null = cut only the named trees.
+    /// </summary>
     public int? MinimumSpacingMm { get; init; }
 
     /// <summary>Species the spacing rule must never cut, for example a slow minority species.</summary>
@@ -40,11 +43,20 @@ public sealed record EstablishmentActions
 
 public enum RemovalReason
 {
+    /// <summary>Natural regrowth standing in a rack.</summary>
     RegrowthInRack,
+    /// <summary>Natural regrowth within the stated clearance of a living planted tree.</summary>
     RegrowthNearPlantedTree,
+    /// <summary>Natural regrowth closer than the stated spacing to regrowth that is kept.</summary>
     RegrowthTooClose,
+    /// <summary>The forester named this tree.</summary>
     NamedByForester,
+    /// <summary>Too close to a kept tree, and shorter than it.</summary>
     ShorterThanNearbyKeptTree,
+    /// <summary>Too close to a kept tree of a protected species. The cut tree is as tall or taller, so height did not decide it.</summary>
+    MakesWayForProtectedTree,
+    /// <summary>Too close to a kept tree of exactly the same height. The tie goes to a planted tree, then to the lower id.</summary>
+    SameHeightAsKeptTree,
 }
 
 /// <summary>One stem cut, by which job and why. <see cref="KeptStemId"/> is the nearby tree that benefits, if there is one.</summary>
@@ -88,7 +100,7 @@ public static class EstablishmentOperations
             else removals.Add(Removal(stem, StemFate.RemovedCleaning, RemovalReason.RegrowthNearPlantedTree, near));
         }
         if (request.RegrowthSpacingMm is int spacing)
-            Respace(remaining, spacing, _ => false, StemFate.RemovedCleaning, RemovalReason.RegrowthTooClose, removals);
+            Respace(remaining, spacing, _ => false, (cut, kept) => Removal(cut, StemFate.RemovedCleaning, RemovalReason.RegrowthTooClose, kept), removals);
         return InIdOrder(removals);
     }
 
@@ -119,8 +131,9 @@ public static class EstablishmentOperations
         if (request.MinimumSpacingMm is int spacing)
         {
             var candidates = state.LivingStems.Where(s => !s.InRack && !namedIds.Contains(s.StemId)).ToList();
-            Respace(candidates, spacing, s => protectedSpecies.Contains(s.SpeciesId, StringComparer.Ordinal),
-                StemFate.RemovedThinning, RemovalReason.ShorterThanNearbyKeptTree, removals);
+            bool IsProtected(EstablishmentStem s) => protectedSpecies.Contains(s.SpeciesId, StringComparer.Ordinal);
+            Respace(candidates, spacing, IsProtected,
+                (cut, kept) => Removal(cut, StemFate.RemovedThinning, ThinningReason(cut, kept, IsProtected(kept)), kept), removals);
         }
         return InIdOrder(removals);
     }
@@ -151,7 +164,7 @@ public static class EstablishmentOperations
     /// Best means protected first, then taller, then planted, then lower id.
     /// </summary>
     private static void Respace(List<EstablishmentStem> stems, int spacingMm, Func<EstablishmentStem, bool> isProtected,
-        StemFate job, RemovalReason reason, List<StemRemoval> removals)
+        Func<EstablishmentStem, EstablishmentStem, StemRemoval> removal, List<StemRemoval> removals)
     {
         var kept = new StemNeighbours(spacingMm);
         IEnumerable<EstablishmentStem> bestFirst = stems
@@ -163,9 +176,15 @@ public static class EstablishmentOperations
         {
             EstablishmentStem? near = isProtected(stem) ? null : kept.Nearest(stem.XMm, stem.ZMm, spacingMm, includeLimit: false);
             if (near is null) kept.Add(stem);
-            else removals.Add(Removal(stem, job, reason, near));
+            else removals.Add(removal(stem, near));
         }
     }
+
+    /// <summary>What decided between two trees that stand too close. An unprotected kept tree is never the shorter one.</summary>
+    private static RemovalReason ThinningReason(EstablishmentStem cut, EstablishmentStem kept, bool keptIsProtected) =>
+        cut.HeightMm < kept.HeightMm ? RemovalReason.ShorterThanNearbyKeptTree
+        : keptIsProtected ? RemovalReason.MakesWayForProtectedTree
+        : RemovalReason.SameHeightAsKeptTree;
 
     private static StemRemoval Removal(EstablishmentStem stem, StemFate job, RemovalReason reason, EstablishmentStem kept) =>
         new(stem.StemId, stem.SpeciesId, job, reason, kept.StemId,
