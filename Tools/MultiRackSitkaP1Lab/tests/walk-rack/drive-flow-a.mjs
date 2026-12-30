@@ -370,8 +370,11 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       const shown = diag().management.candidates.crop;
       return shown.length && shown.every(t => store.treeIn(store.state.areaId, t.treeId).zm >= 20);
     });
-    // Sub-Job 2B 20261225: a plain count, no target. The finish button is the player's from the start.
-    assert.match(await text(), /In this half: 3 Crop Trees, 1 with a rival to fell\./);
+    assert.doesNotMatch(await text(), /In this half:|no Crop Trees in this half|Crop Trees \d+\/3/);
+    assert.deepEqual(await page.evaluate(async () => {
+      const { firstHalfRecap } = await import('./multi/tutorial/checks.js');
+      return firstHalfRecap(store.state.view);
+    }), { crop: 3, rivals: 1, habitat: true });
     assert.ok(await page.locator('#tutorial-half-done').isEnabled());
     await shot('04-half');
     async function markHalf(second, count, propose) {

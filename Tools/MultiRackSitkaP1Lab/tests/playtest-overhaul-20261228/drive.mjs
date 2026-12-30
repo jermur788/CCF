@@ -43,8 +43,13 @@ await withFreshServer(async ({ url }) => {
     await page.waitForFunction(want => !store.state.busy && store.selectedId() && store.treeLabel(store.selectedId()) === want, label);
   };
   const count = async (c, h, f) => {
-    const text = await page.locator('[data-progress-key="objectives"]').innerText();
-    check(text === 'Rack 1 objectives · Crop Trees ' + c + '/3 · Habitat Trees ' + h + '/1 · Rivals to fell ' + f + '/1', text);
+    check(await page.locator('[data-progress-key="objectives"]').count() === 0, 'no starter tally');
+    assert.doesNotMatch(await page.locator('#learn-step').innerText(), /Crop Trees \d+\/3|Habitat Trees \d+\/1/);
+    const marks = await page.evaluate(() => {
+      const area = store.state.view.areas[0];
+      return [area.cropTreeIds.length, area.habitatTreeIds.length, store.state.view.pending.length];
+    });
+    assert.deepEqual(marks, [c, h, f]);
   };
   const cue = async selector => {
     const target = page.locator(selector + '[data-next-action]');

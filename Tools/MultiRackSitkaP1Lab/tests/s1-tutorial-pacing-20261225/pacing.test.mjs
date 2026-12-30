@@ -113,6 +113,7 @@ test('1: the opening offers a walk and an honest map equivalent', async () => {
   const page = await start([], null);
   assert.equal(page.step(), 'look-around');
   assert.match(page.text(), /Overhead.*Select Tree/);
+  assert.doesNotMatch(page.text(), /Crop Trees \d+\/3|Habitat Trees \d+\/1/);
   page.button('tutorial-continue').click();
   page.render();
   assert.equal(page.step(), 'crop');
@@ -178,7 +179,11 @@ for (const count of [0, 1, 6]) {
     assert.equal(page.step(), 'rack1-framework', 'the marks never end the half');
     assert.equal(page.button('tutorial-half-done').disabled, false);
     assert.equal(/Leave this group alone/.test(page.text()), count === 0);
-    if (count) assert.match(page.text(), new RegExp('In this half: ' + count + ' Crop Tree'));
+    assert.doesNotMatch(page.text(), /In this half:|no Crop Trees in this half/);
+    if (count) {
+      assert.ok(page.text().includes(CHROME.halfNoRival(count)));
+      assert.ok(page.button('tutorial-find-rival'));
+    }
     page.button('tutorial-half-done').click();
     page.render();
     assert.equal(page.step(), 'walk-mark');
@@ -426,6 +431,7 @@ test('Stage 2 with no Crop Tree can review existing crowns without a forced mark
 test('2: with both first marks gone, the finish button still comes last on the card, after the buttons that find trees', async () => {
   const page = await start(passed('rack1-framework'), 'rack1-framework', { habitat: [] });
   const buttons = findAll(page.card(), (node) => node.tagName === 'BUTTON').map((node) => node.getAttribute('id'));
+  assert.ok(page.text().includes(CHROME.halfHabitatGone));
   assert.ok(buttons.includes('tutorial-find-habitat'));
   assert.ok(buttons.indexOf('tutorial-half-done') > buttons.indexOf('tutorial-find-habitat'), buttons.join());
 });

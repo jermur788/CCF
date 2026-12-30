@@ -220,18 +220,11 @@ const lessonStrings = (lesson) => [lesson.title, lesson.blurb, lesson.intro, les
   ...(lesson.completion ? [lesson.completion.title, lesson.completion.note, lesson.completion.nextLabel, lesson.completion.pauseLabel] : []),
   ...lesson.steps.flatMap((s) => [s.title || '', s.prompt, s.note, s.how, s.why, s.continueLabel || ''])];
 // Every CHROME string, with each function called on sample values, so templated text is read too.
+assert.equal('openingObjectives' in CHROME, false);
+assert.equal('halfCounts' in CHROME, false);
 const chromeStrings = [];
 (function walk(value) {
   if (typeof value === 'string') chromeStrings.push(value);
-  else if (value === CHROME.openingObjectives) {
-    for (const n of [0, 1, 4]) {
-      const ids = Array.from({ length: n }, (_, i) => String(i));
-      const title = value({ crop: ids, habitat: ids, rivals: ids }, STAGE_1.openingTargets);
-      assert.equal(title, 'Rack 1 objectives · Crop Trees ' + Math.min(n, 3) + '/3 · Habitat Trees ' +
-        Math.min(n, 1) + '/1 · Rivals to fell ' + Math.min(n, 1) + '/1');
-      chromeStrings.push(title);
-    }
-  }
   else if (typeof value === 'function') chromeStrings.push(String(value(3, 5)), String(value('21.4%', true)), String(value('21.4%', false)));
   else if (value && typeof value === 'object') Object.values(value).forEach(walk);
 })(CHROME);

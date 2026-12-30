@@ -1,7 +1,7 @@
 // Tutorial runner (SPEC-multi-2d-tutorial-part1-v1 §5.1, §5.2, TUT-P1-R03, R06, R08–R14, R22).
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
-import { CHECKS, workPlanEmpty, wasThinned, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, extendBasis, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackHasFellingThisYear, rackIdsOf, rackMarks, rackThinningUnderWay, reductionPercent, reviewTargetOf, sameExtendBasis, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
+import { CHECKS, workPlanEmpty, wasThinned, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, extendBasis, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackHasFellingThisYear, rackIdsOf, rackThinningUnderWay, reductionPercent, reviewTargetOf, sameExtendBasis, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
 import { CHROME, RETIRED_LESSON, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneReplayReady, scenarioOneRestartPlan, staleScenarioOneProgress } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
@@ -923,9 +923,10 @@ function renderProgress(step, snapshot, baseline) {
   let items;
   let note = null;
   if (step.progress.kind === 'rackHalf') {
-    const status = [CHROME.halfCounts(figures.crops, figures.withRival)];
+    const status = [];
     if (figures.noRival.length) status.push(CHROME.halfNoRival(figures.noRival.length));
     if (!figures.habitat) status.push(CHROME.halfHabitatGone);
+    if (!status.length) return null;
     return el('p', { role: 'status', 'data-progress-key': 'rack-half' }, status.join(' '));
   } else if (step.progress.kind === 'rackMarks') {
     const target = step.progress.params;
@@ -1222,11 +1223,6 @@ function renderStepCard(lesson, entry, step, snapshot) {
         ['crop', 'mark', 'habitat', 'solo-one', 'solo-two', 'marks-above'].includes(step.id)) {
       card.prepend(el('p', { class: 'tutorial-step-note' }, 'Welcome to the Stand Map. Here you can see both racks and check your marks.'));
     }
-    if (lesson.openingTargets && index < lesson.steps.findIndex(item => item.id === 'rack1-framework')) {
-      const marks = rackMarks(snapshot.view, 1);
-      if (marks) card.append(el('p', { class: 'tutorial-rank-key', role: 'status', 'data-progress-key': 'objectives' },
-        CHROME.openingObjectives(marks, lesson.openingTargets)));
-    }
     if (step.time && (snapshot.view.approved || hasDraftWork(snapshot.view))) {
       const approved = Boolean(snapshot.view.approved);
       card.append(el('p', { class: approved ? 'tutorial-approved-warning' : 'tutorial-draft-warning', role: 'alert' },
@@ -1236,15 +1232,15 @@ function renderStepCard(lesson, entry, step, snapshot) {
       const recap = firstHalfRecap(snapshot.view);
       if (recap) card.append(el('p', { class: 'tutorial-rank-key', 'data-tutorial-recap': 'first-half' }, CHROME.firstHalfRecap(recap)));
     }
-    // The half the player is marking now: its counts here, its finish button last on the card (below). The walk step shows
+    // The half the player is marking now: its warnings here, its finish button last on the card (below). The walk step shows
     // neither until its half is open.
     const marking = step.confirmWhenReady && stepStatus(lesson, step, snapshot) === 'waiting' &&
       (!step.secondHalfAfterWalk || rack1SecondHalfOpen(entry, step, snapshot.view));
     let figures = null;
     if (marking) {
       const base = checkBaselineOf(entry, step, snapshot.view.sessionId);
-      const counter = renderProgress(step, snapshot, base);
-      if (counter) card.append(counter);
+      const warning = renderProgress(step, snapshot, base);
+      if (warning) card.append(warning);
       figures = progressFigures(step.progress.kind, snapshot, base, step.progress.params);
       const finders = halfFinders(figures, snapshot.view);
       if (finders) card.append(finders);

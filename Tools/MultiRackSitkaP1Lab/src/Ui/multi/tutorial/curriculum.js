@@ -151,18 +151,10 @@ export const CHROME = Object.freeze({
   aboutLesson: 'About this lesson',
   stepOf: (n, total) => 'Step ' + n + ' of ' + total,
   lessonComplete: 'Lesson complete. Well done.',
-  openingObjectives: (marks, targets) => {
-    const count = (ids, target) => Math.min(ids.length, target) + '/' + target;
-    return 'Rack 1 objectives · Crop Trees ' + count(marks.crop, targets.CropTree) +
-      ' · Habitat Trees ' + count(marks.habitat, targets.HabitatTree) + ' · Rivals to fell ' + count(marks.rivals, targets.PendingFell);
-  },
   whyMatters: 'Why does this matter?',
   // Scenario 1 walk step (runner.js, before the 3D walk): a short recap of the first half of Rack 1 from engine counts.
   firstHalfRecap: ({ crop, rivals, habitat }) => 'Your first half of Rack 1 · ' + crop + (crop === 1 ? ' Crop Tree' : ' Crop Trees') + ' · ' +
     rivals + (rivals === 1 ? ' rival' : ' rivals') + ' to fell · Habitat Tree ' + (habitat ? 'protected' : 'not protected'),
-  // Scenario 1, the two halves of Rack 1: what is marked so far (engine counts). There is no target and nothing is graded.
-  halfCounts: (crops, withRival) => (crops ? 'In this half: ' + crops + (crops === 1 ? ' Crop Tree' : ' Crop Trees') + ', ' +
-    withRival + ' with a rival to fell.' : 'You have no Crop Trees in this half yet.'),
   halfNoRival: count => count === 1 ? 'One crown has no rival chosen.' : count + ' crowns have no rival chosen.',
   halfHabitatGone: 'Your Habitat Tree is no longer protected. You can protect it again.',
   halfShowHabitat: 'Show my Habitat Tree',
