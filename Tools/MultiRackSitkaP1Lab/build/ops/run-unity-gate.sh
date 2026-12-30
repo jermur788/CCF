@@ -58,7 +58,7 @@ for word in extra:
 
 started = time.monotonic()
 summary = dict(mode=args.mode, unity_exit=None, errors=None, warnings=None,
-               passed=None, failed=None, player_exceptions=None, editor_log=None,
+               passed=None, failed=None, skipped=None, player_exceptions=None, editor_log=None,
                test_xml=None, player_log=None)
 platform = {'editmode': 'EditMode', 'playmode': 'PlayMode'}.get(args.mode)
 
@@ -194,8 +194,11 @@ def read_tests(path, stamp):
     skipped, inconclusive = (int(root.get(k, '0')) for k in ('skipped', 'inconclusive'))
     if min(passed, failed, skipped, inconclusive) < 0 or total != passed+failed+skipped+inconclusive:
         raise ValueError('invalid NUnit totals')
-    summary.update(passed=passed, failed=failed)
-    if (not passed or failed or inconclusive or root.get('result', 'Passed') != 'Passed'
+    summary.update(passed=passed, failed=failed, skipped=skipped)
+    result = root.get('result', 'Passed')
+    # NUnit can mark a mixed run Skipped when a test was ignored.
+    acceptable = result == 'Passed' or (result == 'Skipped' and skipped > 0)
+    if (not passed or failed or inconclusive or not acceptable
             or int(root.get('testcasecount', str(total))) < total
             or any(t.get('result') in ('Failed', 'Inconclusive') for t in root.iter())):
         raise ValueError('tests failed or no passing tests')
@@ -203,14 +206,29 @@ def read_tests(path, stamp):
 
 def read_editor(path, stamp):
     fresh(path, stamp)
-    error = re.compile(r'\berror\s+[a-z]+\d+\b|\berror\s*:|compilation (?:failed|had errors)|'
-                       r'\b(?:compile|compiler|compilation) errors?\b(?!\s*[:=]?\s*0\b)', re.I)
-    warning = re.compile(r'\bwarning\s+(?:[a-z]+\d+\b)|\bwarning\s*:', re.I)
+    # Generic Error: and Warning: prefixes also occur during healthy startup.
+    # Count compiler codes, source locations and explicit failure summaries.
+    def diagnostic(level):
+        return re.compile(
+            rf'\b{level}\s+(?:CS|BC|MSB|NU|IL|NETSDK|CA|SYSLIB|LNK|C)\d+\b|'
+            rf'\b{level}\s+[a-z]+\d+\s*:|'
+            rf'(?:\(\d+(?:,\d+)?\)|:\d+(?::\d+)?|csc|clang\+\+|clang):\s*'
+            rf'(?:fatal\s+)?{level}\b|\bshader {level} in\b', re.I)
+
+    error = diagnostic('error')
+    warning = diagnostic('warning')
+    failure = re.compile(
+        r'\b(?:compilation|build) (?:failed|had errors)\b|\berror building player\b|'
+        r"\bbuild completed with a result of 'Failed'|"
+        r'(?<!\b0 )(?<!\bno )\b(?:compile|compiler|compilation) errors?\b(?!\s*[:=]?\s*0\b)', re.I)
     errors = warnings = 0
     with path.open(errors='replace') as log:
         for line in log:
-            errors += bool(error.search(line))
-            warnings += bool(warning.search(line))
+            lower = line.lower()
+            if 'error' in lower or 'failed' in lower:
+                errors += bool(error.search(line) or failure.search(line))
+            if 'warning' in lower:
+                warnings += bool(warning.search(line))
     summary.update(errors=errors, warnings=warnings)
     if errors:
         raise ValueError('Editor log contains errors')

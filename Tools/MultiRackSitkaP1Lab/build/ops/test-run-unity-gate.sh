@@ -30,9 +30,21 @@ Path('launch').write_text(json.dumps([sys.argv[0], args, os.getenv('HOME'), os.g
 if kind != 'editor':
     log = arg('-logFile')
     if kind != 'nolog':
+        diagnostics = {
+            'error': 'x.cs(1,2): error CS0001: sample\n',
+            'compiler': 'Scripts have compiler errors.\n',
+            'compile_failed': 'Compilation failed: 1 error(s)\n',
+            'build_failed': "Build completed with a result of 'Failed'\n",
+            'shader': "Shader error in 'Sample': Unrecognized sampler\n"
+                      "Exiting batchmode successfully now!\n",
+            'startup': ('[Licensing::Module] Error: Access token is unavailable; failed to update\n'
+                        "VBCSCompilerPreWarmer: ERROR: Couldn't pre-warm as failed to write "
+                        "stub code temporary file (...)\n"
+                        '[Package Manager] Warning: retrying\n'
+                        '0 compiler errors\nCompiler errors: 0\n'),
+        }
         log.write_text('begin\nx.cs(1,2): warning CS1234: sample\n' +
-                       ('x.cs(1,2): error CS0001: sample\n' if kind == 'error' else '') +
-                       'shutdown complete\n')
+                       diagnostics.get(kind, '') + 'shutdown complete\n')
     if '-buildLinux64Player' in args and kind != 'nobuild':
         arg('-buildLinux64Player').write_text('mock player')
     if '-testResults' in args and kind != 'missing':
@@ -42,7 +54,11 @@ if kind != 'editor':
             'wrong': '<other total="1" passed="1" failed="0"/>',
             'empty': '<test-run total="0" passed="0" failed="0"/>',
             'no_cases': '<test-run testcasecount="0" total="2" passed="2" failed="0"/>',
-            'skipped': '<test-run total="1" skipped="1" passed="0" failed="0"/>',
+            'skipped': '<test-run total="1" skipped="1" passed="0" failed="0" result="Skipped"/>',
+            'mixed': '<test-run total="3" passed="2" failed="0" skipped="1" result="Skipped"/>',
+            'inconclusive': '<test-run total="3" passed="1" failed="0" skipped="1" '
+                            'inconclusive="1" result="Skipped"/>',
+            'no_skips': '<test-run total="2" passed="2" failed="0" result="Skipped"/>',
             'invalid': '<test-run total="3" passed="2" failed="0"/>',
             'failed': '<test-run total="3" passed="2" failed="1" result="Failed"/>',
             'broken': '<test-run total="2" passed="2" failed="0" result="Failed"/>',
@@ -152,6 +168,20 @@ class Gates(unittest.TestCase):
             if mode == 'build':
                 self.assertEqual(argv[argv.index('-buildLinux64Player')+1], info['build'])
                 self.assertTrue(Path(info['build']).is_file())
+
+    def test_startup_messages(self):
+        for mode in ('compile', 'editmode', 'playmode', 'build'):
+            info = self.check(0, mode, kind='startup')
+            self.assertEqual((info['errors'], info['warnings']), (0, 1))
+        for kind in ('compiler', 'compile_failed', 'build_failed', 'shader'):
+            self.assertEqual(self.check(125, 'build', kind=kind)['errors'], 1)
+
+    def test_mixed_skips(self):
+        info = self.check(0, 'editmode', kind='mixed')
+        self.assertEqual((info['passed'], info['failed'], info['skipped']), (2, 0, 1))
+        self.assertEqual(self.check(0, 'playmode')['skipped'], 0)
+        for kind in ('inconclusive', 'no_skips'):
+            self.check(125, 'playmode', kind=kind)
 
     def test_exit_codes(self):
         info = self.check(2, 'playmode', kind='failed', status=2)
