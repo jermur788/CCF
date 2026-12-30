@@ -85,7 +85,11 @@ public sealed class RackDaylightTests
             {
                 Assert.That(RenderSettings.skybox, Is.Not.SameAs(source));
                 Assert.That(RenderSettings.skybox.HasProperty("_CloudRange"), Is.True);
-                Assert.That(RenderSettings.skybox.GetVector("_CloudRange").y, Is.LessThan(.5f));
+                // Linear shader input, before the walk's fixed exposure and tone curve.
+                var range = RenderSettings.skybox.GetVector("_CloudRange");
+                Assert.That(Mathf.InverseLerp(.235f, .42f, range.x), Is.InRange(.4f, .6f));
+                Assert.That(Mathf.InverseLerp(.405f, 1.34f, range.y), Is.InRange(.4f, .6f));
+                Assert.That(RackDaylight.HazeColour.r, Is.InRange(.638f, .662f));
                 Assert.That(settings.antialiasing, Is.EqualTo(AntialiasingMode.SubpixelMorphologicalAntiAliasing));
                 Assert.That(RenderSettings.skybox.mainTexture, Is.SameAs(source.mainTexture));
                 Assert.That(Shader.GetGlobalVector("_RackFloorMapping"), Is.EqualTo(Vector4.zero));

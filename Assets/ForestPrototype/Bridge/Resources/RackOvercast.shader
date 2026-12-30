@@ -3,7 +3,8 @@ Shader "CCF/Rack/Overcast"
     Properties
     {
         _MainTex("Scene panorama", 2D) = "white" {}
-        _CloudRange("Cloud luminance range", Vector) = (.235,.405,0,0)
+        // A 42% linear blend gives a halfway lift after the walk colour pass.
+        _CloudRange("Cloud luminance range", Vector) = (.3127,.7977,0,0)
     }
     SubShader
     {
@@ -39,7 +40,7 @@ Shader "CCF/Rack/Overcast"
                 half3 sky = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 2).rgb;
                 half value = Luminance(sky);
                 half cloud = lerp(_CloudRange.x, _CloudRange.y, value / (.8h + value));
-                half3 tint = lerp(half3(.94,.98,1), half3(.84,.92,1), saturate(d.y));
+                half3 tint = lerp(half3(.9652,.9842,.9832), half3(.8358,.9158,1), saturate(d.y));
                 return half4(cloud * tint, 1);
             }
             ENDHLSL
