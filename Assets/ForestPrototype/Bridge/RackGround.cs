@@ -44,7 +44,7 @@ internal sealed class RackGround
         var ground = new GameObject("Management rack floor").transform;
         ground.position = new Vector3(area.center.x, -.5f, area.center.y);
         ground.localScale = new Vector3(size.x, 1, size.y);
-        Colliders(area, hills);
+        FloorCollider = Colliders(area, hills);
         Surround(area, hills);
         var layer = new RackFloorLayer(area, canopyTrees, cuts);
         floor = WoodlandFloor.Enclose(ground, trunks, feet, hills, layer);
@@ -68,6 +68,7 @@ internal sealed class RackGround
         if (hills != null) Debug.Log(FormattableString.Invariant($"CCF_RACK_HILLS height={hills.Lowest:F2}..{hills.Highest:F2} steepest={hills.Steepest:F1}"));
     }
 
+    public Collider FloorCollider { get; }
     public RackDaylight Daylight { get; }
     public Rect Area { get; }
     public float? Gate { get; }
@@ -91,22 +92,26 @@ internal sealed class RackGround
 
     // The bank has no colliders. Plain walls on its centre lines stop the player
     // at the foot of the stone, and keep the eye out of the hedge.
-    static void Colliders(Rect area, RackTerrain hills)
+    static Collider Colliders(Rect area, RackTerrain hills)
     {
         var walls = new GameObject("Management rack boundary");
         walls.transform.position = new Vector3(area.center.x, 0, area.center.y);
-        void Box(Vector3 centre, Vector3 size)
+        BoxCollider Box(Vector3 centre, Vector3 size)
         {
             var box = walls.AddComponent<BoxCollider>();
             box.center = centre;
             box.size = size;
+            return box;
         }
         float x = area.width, z = area.height;
         float middle = WallHeight / 2, tall = WallHeight;
-        if (hills == null) Box(Vector3.down, new Vector3(x + 12, 2, z + 12));
+        Collider floor;
+        if (hills == null) floor = Box(Vector3.down, new Vector3(x + 12, 2, z + 12));
         else
         {
-            walls.AddComponent<MeshCollider>().sharedMesh = Slopes(area, hills);
+            var slopes = walls.AddComponent<MeshCollider>();
+            slopes.sharedMesh = Slopes(area, hills);
+            floor = slopes;
             // From below the lowest ground to a jump above the highest.
             float bottom = hills.Lowest - 2, top = hills.Highest + WallHeight;
             (middle, tall) = ((top + bottom) / 2, top - bottom);
@@ -116,6 +121,7 @@ internal sealed class RackGround
             Box(new Vector3(side * x / 2, middle, 0), new Vector3(WallWidth, tall, z + WallWidth));
             Box(new Vector3(0, middle, side * z / 2), new Vector3(x + WallWidth, tall, WallWidth));
         }
+        return floor;
     }
 
     // The ground to walk on, on the same third-metre grid as the drawn floor but without its bumps, just as the flat

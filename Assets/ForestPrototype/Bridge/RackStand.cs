@@ -74,6 +74,14 @@ internal sealed class RackStand
     };
     // Transient messages, on a clock that runs only while the walk is on screen.
     readonly RackNotices notices = new();
+    RackPlanting planting;
+
+    public void ClosePlanting()
+    {
+        planting?.Dispose();
+        planting = null;
+    }
+
     readonly RackRelease release = new();
     string RingCrop => release.Compared ?? focus.Crop;
     // Where the walker stands is independent of the host's fixed permission to mark.
@@ -293,6 +301,8 @@ internal sealed class RackStand
         else if (session.Replicate) player.LookToward(OnGround(start + Vector3.back * 5) + Vector3.up * 1.1f);
         else if (nearest != null) player.LookToward(nearest.root.position + Vector3.up * 1.4f);
         GuideRings(ground);
+        if (session.FreeWalk)
+            planting = new RackPlanting(session, active, ground, report, notices, snapshot["plannedPlanting"]);
         opening = first != null && !session.StartMarks.Values.Any(mark => mark != "");
         Debug.Log($"CCF_BRIDGE_STAND rack={session.Rack} stems={stems.Count} buffer={buffer} approved={session.Approved}");
     }
@@ -833,6 +843,7 @@ internal sealed class RackStand
         if (command == RackCommand.CloseInspect) CloseInspection();
         else if (session.CanMark)
         {
+            if (command is RackCommand.Crop or RackCommand.Habitat or RackCommand.Fell) planting?.Stow();
             switch (command)
             {
                 case RackCommand.Crop: spray = RackGestures.Equip(spray, "CropTree"); break;
@@ -920,6 +931,7 @@ internal sealed class RackStand
 
     public void SuspendInput()
     {
+        planting?.Hide();
         lockedLastFrame = false;
         wheel = default;
     }
@@ -940,6 +952,11 @@ internal sealed class RackStand
 
     public bool Escape(RackDisplay display)
     {
+        if (!display.Raised && planting?.Active == true)
+        {
+            planting.Stow();
+            return true;
+        }
         if (RackKeys.Escape(inspection != null && !display.Raised) != RackEscape.CloseInspection) return false;
         CloseInspection();
         return true;
@@ -1266,11 +1283,25 @@ internal sealed class RackStand
         bool inspect = keys?.eKey.wasPressedThisFrame == true;
         var mouse = Mouse.current;
         bool walking = locked && Application.isFocused && !menu && !display.Raised;
-        if (Application.isFocused && !menu && session.CanMark && !display.Raised)
-            spray = wheel.Scroll(spray, mouse?.scroll.ReadValue().y ?? 0, Time.unscaledTime);
-        else wheel = default;
         bool gesture = RackGestures.CanSpray(Application.isFocused, locked, lockedLastFrame, menu || inspect, display.Raised);
-        if (gesture && !ClickedCrop(mouse) && session.CanMark) Gesture(keys, mouse);
+        float scroll = mouse?.scroll.ReadValue().y ?? 0;
+        bool toggle = keys?.pKey.wasPressedThisFrame == true;
+        if (planting?.Handle(gesture, toggle, keys != null &&
+            (keys.cKey.wasPressedThisFrame || keys.hKey.wasPressedThisFrame || keys.xKey.wasPressedThisFrame),
+            keys?.uKey.wasPressedThisFrame == true || keys?.backspaceKey.wasPressedThisFrame == true,
+            mouse?.leftButton.wasPressedThisFrame == true, scroll, walking, view.transform, MarkingReach) == true)
+        {
+            wheel = default;
+            spray = null;
+            if (gesture && toggle) CloseInspection();
+        }
+        else
+        {
+            if (Application.isFocused && !menu && session.CanMark && !display.Raised)
+                spray = wheel.Scroll(spray, scroll, Time.unscaledTime);
+            else wheel = default;
+            if (gesture && !ClickedCrop(mouse) && session.CanMark) Gesture(keys, mouse);
+        }
         if (inspection != null && !display.Raised)
         {
             bool clicked = gesture && (mouse?.leftButton.wasPressedThisFrame == true || mouse?.rightButton.wasPressedThisFrame == true);
@@ -1359,7 +1390,7 @@ internal sealed class RackStand
             lens,
             destination,
             inspectNote,
-            Previewing, tree?.id, session.Projection, inspection?.id, RingCrop, candidatesFor, lifted));
+            Previewing, tree?.id, session.Projection, inspection?.id, RingCrop, candidatesFor, lifted, session.CanPlant, planting?.Chip));
         ShowDestination(destination);
     }
 }

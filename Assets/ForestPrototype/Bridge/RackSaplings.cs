@@ -108,6 +108,23 @@ internal static class RackSaplings
             $"sitka={Count("SitkaSpruce")} pine={Count("ScotsPine")} birch={Count("DownyBirch")} alder={Count("CommonAlder")}");
     }
 
+    // A draft uses the existing nursery model without changing the litter,
+    // the collision surface or the engine's list of living juveniles.
+    internal static GameObject Draft(string species, Transform parent, Material ghost = null)
+    {
+        if (RackYoungForms.Sapling(species) is not { } look) return null;
+        var root = new GameObject(ghost ? "Planting ghost" : "Planned sapling");
+        root.transform.SetParent(parent, false);
+        var plant = Object.Instantiate(RackYoungForms.Prefab(look.model).gameObject, root.transform);
+        Fit(plant, Vector3.down * SinkM, 0, .6f, false);
+        foreach (var part in plant.GetComponentsInChildren<Renderer>(true))
+        {
+            part.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            if (ghost) part.sharedMaterial = ghost;
+        }
+        return root;
+    }
+
     // Scale the model to its height and stand its lowest point on the floor.
     // Inside an active tube the branches are drawn in until the crown clears the top.
     static void Fit(GameObject sapling, Vector3 stemBase, float yaw, float height, bool inTube)

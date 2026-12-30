@@ -8,6 +8,7 @@ internal sealed class RackWalkHud : IRackHudView
 {
     public event Action<RackCommand> Command;
     readonly VisualElement layer, top, bottom, notes, selectors, reticle;
+    readonly Label plantingChip, wheelAction;
     readonly Label rack, draft, species, identity, detail, notice, cursorHint, previewHint, sprayHint, escapeHint;
     readonly VisualElement previewKeys, wheelKeys;
     readonly VisualElement guide, guideBody, guideArt, artCaptions, ringKey;
@@ -152,6 +153,7 @@ internal sealed class RackWalkHud : IRackHudView
         var undo = Box(selectors, "field-clear");
         Text(undo, "U", "keycap");
         Text(undo, "Undo", "can-name");
+        plantingChip = Text(bottom, "", "planting-chip");
         var controls = Box(bottom, "field-controls");
         Label Key(VisualElement row, string key, string action)
         {
@@ -168,7 +170,7 @@ internal sealed class RackWalkHud : IRackHudView
         previewHint = Key(previewKeys, "Q", "Preview");
         escapeHint = Key(leave, "Esc", "Pause");
         wheelKeys = Box(leave, "field-row");
-        Key(wheelKeys, "Scroll", "Cycle cans");
+        wheelAction = Key(wheelKeys, "Scroll", "Cycle cans");
         sprayHint = Text(controls, "", "key-action");
 
         reticle = Box(layer, "field-reticle");
@@ -339,18 +341,20 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(bottom, frame && !s.Raised);
         bool showNotes = !s.Raised && s.Page == RackPage.Inspect;
         layer.EnableInClassList("inspecting", showNotes);
-        Visible(sight, !frame && !s.Raised && !showNotes && s.Name != null);
+        bool planting = s.PlantingChip != null;
+        Visible(sight, !planting && !frame && !s.Raised && !showNotes && s.Name != null);
         Visible(sightTool, minimal && !s.Raised && s.Marking);
         Visible(sightKeys, minimal && !s.Raised);
         string status = s.Name == null ? "" : (s.Badge ?? "No mark") + "  ·  " + s.Eligibility;
         sight.text = s.Species + "   ·   " + s.Name + "\n" + s.Details + "\n" + status;
-        Prompt(sightTool, "[C] Crop    [H] Habitat    [X] Fell    ·    Scroll to cycle cans" + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray)));
+        Prompt(sightTool, planting ? s.PlantingChip : "[C] Crop    [H] Habitat    [X] Fell    ·    Scroll to cycle cans" +
+            (s.CanPlant ? "    [P] Plant" : "") + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray)));
         string rivals = s.Step == RackStep.FollowUp && s.Spray is "HabitatTree" or "PendingFell"
             ? "Stow the can to click for rivals" : "Click a Crop Tree for ground rings";
-        Prompt(sightActions, (s.OfferPaint ? "Left Spray    Right Clear    " : "") + (s.Marking ? "[U] Undo    " : "") +
+        Prompt(sightActions, planting ? "Left-click  Plant    Scroll  Species    [U] Undo    [P] Stow" : (s.OfferPaint ? "Left Spray    Right Clear    " : "") + (s.Marking ? "[U] Undo    " : "") +
             $"[F] {RackLenses.Name(s.Lens ?? RackLens.Off)}   " +
             s.PreviewKey);
-        Prompt(sightShortcuts, rivals + "    [E] Inspect    [Tab] Map    [N] Minimap    [V] Cursor    [R] HUD    [Esc] Close / pause" +
+        Prompt(sightShortcuts, (planting ? "" : rivals) + "    [E] Inspect    [Tab] Map    [N] Minimap    [V] Cursor    [R] HUD    [Esc] Close / pause" +
             (s.Replicate && !s.Guide.Ready ? "" : " → Return to Stand Map"));
         rack.text = $"Rack {s.Occupied + 1}";
         if (!s.Teaching || s.Previewing)
@@ -360,16 +364,19 @@ internal sealed class RackWalkHud : IRackHudView
             s.Teaching && s.Marking ? $"DRAFT   ·   Crop {s.Draft.Crop}    Habitat {s.Draft.Habitat}    Fell {s.Draft.Fell}" :
             s.Marking ? $"DRAFT WORK PLAN     Crop {s.Draft.Crop}    Habitat {s.Draft.Habitat}    Fell {s.Draft.Fell}" :
             s.ReadOnlyReason ?? "[E]   Inspect   ·   [Tab]   Tablet";
-        species.text = s.Species;
-        identity.text = s.Name == null ? "" : s.Name + "  ·  " + status;
-        detail.text = s.Details;
+        species.text = planting ? "Draft planting" : s.Species;
+        identity.text = planting ? "Dashed ring · Planned" : s.Name == null ? "" : s.Name + "  ·  " + status;
+        detail.text = planting ? "Approve and execute on the Stand Map." : s.Details;
         bool offer = s.Marking;
         Visible(lensButton, s.Lens.HasValue);
         lensButton.EnableInClassList("lit", s.Lens.HasValue && s.Lens != RackLens.Off);
         lensButton.EnableInClassList("wildlife", s.HabitatLens);
         lensState.text = RackLenses.Name(s.Lens ?? RackLens.Off);
         Visible(wheelKeys, offer);
-        Visible(selectors, offer && !s.Raised);
+        Visible(selectors, offer && !s.Raised && !planting);
+        Visible(plantingChip, planting);
+        plantingChip.text = s.PlantingChip ?? "";
+        wheelAction.text = planting ? "Species" : "Cycle cans";
         Visible(reticle, s.Reticle);
         Guide(s);
         for (int i = 0; i < 3; i++)
@@ -379,10 +386,12 @@ internal sealed class RackWalkHud : IRackHudView
             colours[i].EnableInClassList("guide-next", s.Teaching && !s.Replicate && RackCoach.Kind(s.Step, null) == Kinds[i]);
         }
         cursorHint.text = s.Free ? "Resume" : "Cursor";
-        escapeHint.text = showNotes ? "Close" : "Pause";
+        escapeHint.text = planting ? "Stow" : showNotes ? "Close" : "Pause";
         Visible(previewKeys, s.PreviewKey != null);
         previewHint.text = s.Previewing ? "Hide gaps" : "Preview";
-        sprayHint.text = showNotes && InspectKeys(s) is string keys ? keys :
+        sprayHint.text = planting ? "Left-click  Plant   ·   U  Undo   ·   P  Stow" :
+            showNotes && InspectKeys(s) is string keys ? keys :
+            s.CanPlant && s.Spray == null ? "P  Plant   ·   " + rivals :
             s.OfferPaint && s.Spray != null ? "Left-click to spray   ·   Right-click to clear" : rivals;
         Visible(notice, !s.Raised && s.Notice != null);
         notice.text = s.Notice ?? "";

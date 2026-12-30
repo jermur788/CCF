@@ -218,4 +218,70 @@ public sealed class RackPlantingTests
             Assert.That(confirmations, Is.EqualTo(fault == "twice" ? 0 : 1));
         }, problem: fault == "twice");
     }
+
+    [TestCase(.0999f, "Very shaded")]
+    [TestCase(.10f, "Low")]
+    [TestCase(.3499f, "Low")]
+    [TestCase(.35f, "Moderate")]
+    [TestCase(.6499f, "Moderate")]
+    [TestCase(.65f, "Bright")]
+    public void LightBandsAreTheStandMapWords(float value, string word) =>
+        Assert.That(RackPlanting.LightWord(value), Is.EqualTo(word));
+
+    [Test]
+    public void LightUsesTheSquareAtTheAimWithNoAveragingOrInventedDarkness()
+    {
+        var grid = RackRegeneration.Read(JObject.Parse(System.IO.File.ReadAllText(
+            "Assets/ForestPrototype/Editor/Fixtures/RackFloorFixture.json"))["regeneration"]);
+        grid.At(1, 1).Light = .09f;
+        grid.At(3, 1).Light = .65f;
+        grid.At(1, 3).Light = null;
+        Assert.That(RackPlanting.Reading(grid, new Vector3(2.499f, 0, 1)), Does.StartWith("Very shaded"));
+        Assert.That(RackPlanting.Reading(grid, new Vector3(2.5f, 0, 1)), Is.EqualTo("Bright light in this square"));
+        Assert.That(RackPlanting.Reading(grid, new Vector3(1, 0, 2.5f)), Is.EqualTo("Light not known"));
+        Assert.That(RackPlanting.Reading(null, Vector3.zero), Is.EqualTo("Light not known"));
+    }
+
+    [Test]
+    public void PreviewAndPlanStandOnTheSameSlopeAndNeverChangeTheSourceMaterial()
+    {
+        var hills = RackTerrain.Read(JObject.Parse(@"{contract:'ccf-elevation-grid',version:1,isFlat:false,
+            originXM:0,originZM:0,cellSizeM:2.5,cols:3,rows:2,heightsM:[0,1,2,1,2,3]}"));
+        var floor = new GameObject("Test slope");
+        var ink = RackPlanting.GhostMaterial();
+        try
+        {
+            floor.transform.position = new Vector3(2.5f, -.5f, 1.25f);
+            floor.transform.localScale = new Vector3(5, 1, 2.5f);
+            var relief = new RackRelief(floor.transform, new(), Resources.Load<GameObject>("Woodland/ForestFloor")
+                .GetComponent<WoodlandFloor>().relief, null, hills);
+            var point = RackPlanting.OnFloor(relief, 2.2f, 1.1f);
+            Assert.That(point, Is.EqualTo(new Vector3(2.2f, relief.Height(2.2f, 1.1f), 1.1f)));
+            Assert.That(point.y, Is.GreaterThan(.9f));
+            var parent = new GameObject("Saplings");
+            parent.transform.SetParent(floor.transform, false);
+            parent.transform.localScale = new Vector3(.2f, 1, .4f);
+            parent.transform.position = Vector3.zero;
+            foreach (var species in new[] { "beech", "sessile-oak" })
+            {
+                var ghost = RackSaplings.Draft(species, parent.transform, ink);
+                var planned = RackSaplings.Draft(species, parent.transform);
+                ghost.transform.position = planned.transform.position = point;
+                foreach (var root in new[] { ghost, planned })
+                {
+                    var parts = root.GetComponentsInChildren<Renderer>();
+                    Assert.That(parts.Min(r => r.bounds.min.y), Is.EqualTo(point.y - RackSaplings.SinkM).Within(.002f));
+                    Assert.That(parts.All(r => r.sharedMaterial == ink), Is.EqualTo(root == ghost));
+                    Assert.That(root.GetComponentsInChildren<Collider>(), Is.Empty);
+                }
+            }
+            Assert.That(ink.GetColor("_BaseColor").a, Is.InRange(.1f, .9f));
+            Assert.That(Resources.Load<Material>("HeroTools/SprayMist").GetColor("_BaseColor").a, Is.EqualTo(1));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(floor);
+            UnityEngine.Object.DestroyImmediate(ink);
+        }
+    }
 }
