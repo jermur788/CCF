@@ -124,8 +124,9 @@ internal sealed class StandMapAssets : IDisposable
         return species[id][form];
     }
 
-    // Main-thread work to do before letting the next frame start.
-    const int SliceMs = 8;
+    // Main-thread work to do before letting the next frame start. Every loading frame also draws the
+    // growing stand behind the opening picture, so many short slices would make the walk load slower.
+    const int SliceMs = 100;
 
     // Load these species in small steps while the opening picture still covers the walk.
     // The files are unpacked on worker threads. Only textures and meshes need the main thread.

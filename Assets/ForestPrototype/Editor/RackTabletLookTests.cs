@@ -270,9 +270,7 @@ public sealed class RackTabletLookTests
         using var direct = new StandMapAssets();
         string[] ids = { "sitka-spruce", "sessile-oak", "beech" };
         var steps = prepared.Prepare(ids.Concat(ids));
-        int count = 0;
-        for (; steps.MoveNext(); count++) yield return null;
-        Assert.That(count, Is.GreaterThan(3), "in small steps");
+        while (steps.MoveNext()) yield return null;
         foreach (string id in ids)
         {
             var a = Field<Dictionary<string, Dictionary<string, StandMapAssets.Model>>>(prepared, "species")[id];
