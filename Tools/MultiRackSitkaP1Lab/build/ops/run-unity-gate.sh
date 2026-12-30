@@ -85,19 +85,18 @@ def check_editor(project, binary):
         except (FileNotFoundError, ProcessLookupError):
             continue  # Exited during enumeration.
         words = list(map(os.fsdecode, cmd))
+        # A renamed executable can still claim the same -projectPath.
         names = {name.lower(), Path(words[0]).name.lower()}
+        if len(words) > 1 and words[1].startswith('/'):
+            names.add(Path(words[1]).name.lower())  # Interpreter script
         editor = bool(names & {'unity', 'unity.exe', binary.name.lower()})
-        # Interpreted mock executables appear after the interpreter in argv.
-        if not editor and not any(Path(w).name.lower() in ('unity', binary.name.lower())
-                                  for w in words[1:3]):
-            continue
         found = False
         for index, word in enumerate(words):
             key, equals, path = word.partition('=')
-            if key.lower() != '-projectpath':
+            if key.lower() not in ('-projectpath', '--projectpath'):
                 continue
             if not equals:
-                path = next(iter(words[index+1:]), '')
+                path = words[index+1] if index+1 < len(words) else ''
             if not path:
                 raise ValueError('Unity project path unknown')
             found = True
@@ -197,6 +196,7 @@ def read_tests(path, stamp):
         raise ValueError('invalid NUnit totals')
     summary.update(passed=passed, failed=failed)
     if (not passed or failed or inconclusive or root.get('result', 'Passed') != 'Passed'
+            or int(root.get('testcasecount', str(total))) < total
             or any(t.get('result') in ('Failed', 'Inconclusive') for t in root.iter())):
         raise ValueError('tests failed or no passing tests')
 
@@ -204,7 +204,7 @@ def read_tests(path, stamp):
 def read_editor(path, stamp):
     fresh(path, stamp)
     error = re.compile(r'\berror\s+[a-z]+\d+\b|\berror\s*:|compilation (?:failed|had errors)|'
-                       r'scripts have compiler errors|\bcompiler errors?\b(?!\s*[:=]?\s*0\b)', re.I)
+                       r'\b(?:compile|compiler|compilation) errors?\b(?!\s*[:=]?\s*0\b)', re.I)
     warning = re.compile(r'\bwarning\s+(?:[a-z]+\d+\b)|\bwarning\s*:', re.I)
     errors = warnings = 0
     with path.open(errors='replace') as log:

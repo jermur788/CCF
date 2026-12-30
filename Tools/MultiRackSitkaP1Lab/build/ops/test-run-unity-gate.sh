@@ -41,6 +41,7 @@ if kind != 'editor':
             'bad': '<test-run',
             'wrong': '<other total="1" passed="1" failed="0"/>',
             'empty': '<test-run total="0" passed="0" failed="0"/>',
+            'no_cases': '<test-run testcasecount="0" total="2" passed="2" failed="0"/>',
             'skipped': '<test-run total="1" skipped="1" passed="0" failed="0"/>',
             'invalid': '<test-run total="3" passed="2" failed="0"/>',
             'failed': '<test-run total="3" passed="2" failed="1" result="Failed"/>',
@@ -159,7 +160,7 @@ class Gates(unittest.TestCase):
         self.assertEqual(self.check(3, 'editmode', kind='missing', status=3)['unity_exit'], 3)
 
     def test_false_success(self):
-        for kind in ('missing', 'bad', 'wrong', 'empty', 'skipped', 'invalid', 'failed',
+        for kind in ('missing', 'bad', 'wrong', 'empty', 'no_cases', 'skipped', 'invalid', 'failed',
                      'broken', 'stale', 'nolog', 'error'):
             self.check(125, 'editmode', kind=kind)
         self.check(125, 'build', kind='nobuild')
@@ -215,9 +216,10 @@ class Gates(unittest.TestCase):
         return process
 
     def test_live_editor(self):
-        for path in ('alias/', str(self.alias) + '/', 'game space'):
+        for argv in (['-projectPath', 'alias/'], ['-projectPath', str(self.alias) + '/'],
+                     ['-projectPath=game space'], []):
             command = self.command(kind='editor')
-            command['args'] = [str(self.mock), '-projectPath', path]
+            command['args'] = [str(self.mock), *argv]
             editor = self.ready(command)
             self.launch.unlink()
             self.assertIn('live Editor', self.check(125)['reason'])
