@@ -164,6 +164,62 @@ internal static class Scenario3PlantingTests
             T.Eq(-30_000, site.Boundary.Min(p => p.XMm), "changing the caller's list later has no effect");
         });
 
+        Add("fingerprint: half a millimetre of rack position is not lost", () =>
+        {
+            BareGroundSiteRequest Request(int spacing, int regrowth) => FieldRequest(regrowth) with
+            {
+                Boundary = new GroundPointMm[] { new(0, 0), new(18_000, 0), new(18_000, 40_000), new(0, 40_000) },
+                RackSpacingMm = spacing,
+            };
+            foreach (int regrowth in new[] { 0, 1000 })
+            {
+                EstablishmentState a = EstablishmentState.Begin(BareGroundSite.Create(Request(17_999, regrowth)));
+                EstablishmentState b = EstablishmentState.Begin(BareGroundSite.Create(Request(18_000, regrowth)));
+                T.Eq((false, true), (a.Site.IsInRack(11_000, 1000), b.Site.IsInRack(11_000, 1000)), "the two sites really differ");
+                T.True(Print(a) != Print(b), $"bare prints differ, regrowth {regrowth}");
+                T.True(Print(Run(a, 1, 113)) != Print(Run(b, 1, 113)), $"prints differ after a year, regrowth {regrowth}");
+                if (regrowth == 0) T.Eq((140, 120), (PlantingLayout.Plant(a, Rows(Sitka)).TotalPlaced, PlantingLayout.Plant(b, Rows(Sitka)).TotalPlaced), "planting differs");
+            }
+            // The same spacing with the first rack at 8999.5 mm (the default) and at 9000 mm: only the exact offset tells them apart.
+            T.True(Print(EstablishmentState.Begin(BareGroundSite.Create(Request(17_999, 0))))
+                != Print(EstablishmentState.Begin(BareGroundSite.Create(Request(17_999, 0) with { FirstRackOffsetMm = 9000 }))), "half a millimetre of offset");
+            // Leaving the first offset out means half the spacing, so stating that half is the same site.
+            T.Eq(Print(EstablishmentState.Begin(BareGroundSite.Create(Request(18_000, 0)))),
+                Print(EstablishmentState.Begin(BareGroundSite.Create(Request(18_000, 0) with { FirstRackOffsetMm = 9000 }))), "same layout, same print");
+        });
+
+        Add("fingerprint: every input and every stem field counts", () =>
+        {
+            string Of(BareGroundSiteRequest r) => Print(EstablishmentState.Begin(BareGroundSite.Create(r)));
+            BareGroundSiteRequest ok = FieldRequest(300);
+            GroundPointMm[] moved = Field.ToArray();
+            moved[2] = new GroundPointMm(30_001, 20_000);
+            var sites = new[]
+            {
+                ok, ok with { Boundary = moved }, ok with { Soil = SiteSoilClass.Podzol }, ok with { Moisture = SiteMoistureClass.DryFreeDraining },
+                ok with { Exposure = SiteExposureClass.Exposed }, ok with { RackBearingDegrees = 1 }, ok with { RackSpacingMm = 18_001, FirstRackOffsetMm = 9000 },
+                ok with { FirstRackOffsetMm = 9001 }, ok with { RegrowthChancePermille = 301 }, ok with { RegrowthSpeciesIds = new[] { Birch } },
+            };
+            T.Eq(sites.Length, sites.Select(Of).Distinct().Count(), "each site input changes the print");
+
+            EstablishmentState state = Planted();
+            EstablishmentStem s = state.Stems[0];
+            var changed = new Dictionary<string, EstablishmentStem>
+            {
+                [nameof(s.StemId)] = s with { StemId = "S3-P-000000" }, [nameof(s.SpeciesId)] = s with { SpeciesId = Alder },
+                [nameof(s.Origin)] = s with { Origin = StemOrigin.NaturalRegrowth }, [nameof(s.XMm)] = s with { XMm = s.XMm + 1 },
+                [nameof(s.ZMm)] = s with { ZMm = s.ZMm + 1 }, [nameof(s.InRack)] = s with { InRack = true },
+                [nameof(s.StartYear)] = s with { StartYear = 1 }, [nameof(s.HeightMm)] = s with { HeightMm = s.HeightMm + 1 },
+                [nameof(s.GrassPermille)] = s with { GrassPermille = s.GrassPermille + 1 }, [nameof(s.BramblePermille)] = s with { BramblePermille = 1 },
+                [nameof(s.Fate)] = s with { Fate = StemFate.DiedFromSite }, [nameof(s.EndYear)] = s with { EndYear = 1 },
+            };
+            string[] fields = typeof(EstablishmentStem).GetProperties().Where(p => p.CanWrite).Select(p => p.Name).ToArray();
+            T.Eq(fields.Length, changed.Count, "every stored field is tried");
+            string[] prints = changed.Values.Select(c => Print(new EstablishmentState(state.Site, 0, state.Stems.Skip(1).Append(c)))).Append(Print(state)).ToArray();
+            T.Eq(fields.Length + 1, prints.Distinct().Count(), "each stem field changes the print");
+            T.True(Print(new EstablishmentState(state.Site, 1, state.Stems)) != Print(state), "the year changes the print");
+        });
+
         Add("bad site requests are refused", () =>
         {
             void Refused(string code, BareGroundSiteRequest r) => T.Refuses(code, () => BareGroundSite.Create(r));
