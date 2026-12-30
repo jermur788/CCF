@@ -47,11 +47,15 @@ internal sealed class RackBranchMesh
         // Spread the collars, never the cross sections. On a low fork there
         // may only be room for a few short limbs on a single ring.
         float spacing = whorls == 1 ? 0 : (span > 0 ? span / (whorls - 1) : .55f);
+        // A wider first gap keeps the base sparse. Retain the same number
+        // of whorls and gather the remainder towards the live crown.
+        float firstGap = whorls > 2 ? Mathf.Max(spacing, Mathf.Min(1.16f, span * .48f)) : spacing;
+        if (whorls > 2 && span > 0) spacing = (span - firstGap) / (whorls - 2);
         float phase = Range(0, 6);
         for (int level = 0; level < whorls; level++)
         {
             float upper = (float)level / Mathf.Max(1, whorls - 1);
-            float y = spacing * level + (level == 0 ? 0 : Range(-.045f, .045f));
+            float y = level == 0 ? 0 : firstGap + spacing * (level - 1) + Range(-.045f, .045f);
             phase += Range(.5f, 1.2f);
             int count = level == 0 ? random.Next(3, 5) : random.Next(4, 7) + Mathf.RoundToInt(.8f * upper);
             for (int i = 0; i < count; i++)
@@ -63,7 +67,7 @@ internal sealed class RackBranchMesh
                 SitkaLimb(angle, collar, reach, broken);
             }
             if (level + 1 < whorls && random.Next(4) != 0)
-                SitkaLimb(Range(0, 2 * Mathf.PI), y + spacing * .5f, Range(.24f, .36f), true, true);
+                SitkaLimb(Range(0, 2 * Mathf.PI), y + (level == 0 ? firstGap : spacing) * .5f, Range(.24f, .36f), true, true);
         }
     }
 

@@ -89,8 +89,8 @@ internal static class RackDeadBranches
         int steps = pine ? 0 : Mathf.Max(0, Mathf.FloorToInt((span - .22f) * 4));
         int whorls = pine ? 0 : steps switch
         {
-            < 2 => 1,
-            < 6 => 2,
+            < 4 => 1,
+            < 9 => 2,
             < 15 => 4,
             < 22 => 7,
             _ => 10
