@@ -217,7 +217,7 @@ internal sealed class RackStand
         undergrowth = RackUndergrowth.Plant(snapshot, area, ground.Relief, stems.Values.Select(stem => new RackUndergrowthSites.Trunk(
             stem.root.position, stem.dbh, stem.radius, stem.living, stem.species == "sitka-spruce", stem.species)).ToList(),
             OldStand(stems.Values.Where(stem => stem.living).Select(stem => stem.height)), report, mixedWood, ground.Gate, maps.Summaries, ground.RootMoss.Cushion);
-        undergrowth.pieces = ground.RootMoss.Daylight.FloorWood(undergrowth.pieces);
+        undergrowth.pieces = ground.Daylight.FloorWood(undergrowth.pieces);
         if (ground.Gate is float gate) RackHarvestDressing.Enter(ground.Area, gate, ground.Relief, cuts);
         yield return .95f;
         ground.Show();

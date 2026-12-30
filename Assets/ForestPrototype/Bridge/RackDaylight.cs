@@ -27,13 +27,20 @@ public sealed class RackDaylight : MonoBehaviour
 
     static readonly int Floor = Shader.PropertyToID("_RackFloorLight");
     static readonly int Mapping = Shader.PropertyToID("_RackFloorMapping");
-    Texture previousFloor;
-    Vector4 previousMapping;
+    Texture previousFloor, walkFloor;
+    Vector4 previousMapping, walkMapping;
 
     internal void BindFloor(Texture floor, Vector2 scale, Vector2 offset)
     {
-        Shader.SetGlobalTexture(Floor, floor);
-        Shader.SetGlobalVector(Mapping, new Vector4(scale.x, scale.y, offset.x, offset.y));
+        walkFloor = floor;
+        walkMapping = new Vector4(scale.x, scale.y, offset.x, offset.y);
+        if (isActiveAndEnabled) ApplyFloor();
+    }
+
+    void ApplyFloor()
+    {
+        Shader.SetGlobalTexture(Floor, walkFloor);
+        Shader.SetGlobalVector(Mapping, walkMapping);
     }
 
     // Stock URP Lit pieces and fresh stumps use the same maps as the woodland
@@ -42,7 +49,7 @@ public sealed class RackDaylight : MonoBehaviour
 
     internal Material FloorWood(Material source)
     {
-        if (source.shader.name != "Universal Render Pipeline/Lit") return source;
+        if (!source || source.shader.name != "Universal Render Pipeline/Lit") return source;
         if (wood.TryGetValue(source, out var copy)) return copy;
         copy = new Material(source) { shader = Shader.Find("CCF/Woodland/Spruce") };
         copy.SetFloat("_Smoothness", Mathf.Min(.15f, source.GetFloat("_Smoothness")));
@@ -59,6 +66,7 @@ public sealed class RackDaylight : MonoBehaviour
     {
         previousFloor = Shader.GetGlobalTexture(Floor);
         previousMapping = Shader.GetGlobalVector(Mapping);
+        ApplyFloor();
         (haze, hazeColour) = (RenderSettings.fogDensity, RenderSettings.fogColor);
         sun = RenderSettings.sun;
         sceneSky = RenderSettings.skybox;

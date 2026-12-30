@@ -82,7 +82,13 @@ public sealed class RackDaylightTests
             {
                 Assert.That(RenderSettings.skybox, Is.Not.SameAs(source));
                 Assert.That(RenderSettings.skybox.mainTexture, Is.SameAs(source.mainTexture));
-                day.BindFloor(Texture2D.whiteTexture, new Vector2(.1f, .2f), Vector2.one);
+                Assert.That(Shader.GetGlobalVector("_RackFloorMapping"), Is.EqualTo(Vector4.zero));
+            }
+            finally { Call(day, "OnDisable"); }
+            day.BindFloor(Texture2D.whiteTexture, new Vector2(.1f, .2f), Vector2.one);
+            Call(day, "OnEnable");
+            try
+            {
                 Assert.That(Shader.GetGlobalTexture("_RackFloorLight"), Is.SameAs(Texture2D.whiteTexture));
                 Assert.That(Shader.GetGlobalVector("_RackFloorMapping"), Is.EqualTo(new Vector4(.1f, .2f, 1, 1)));
             }

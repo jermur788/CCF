@@ -110,7 +110,7 @@ internal static class RackStumps
             {
                 var materials = renderer.sharedMaterials;
                 for (int i = 0; i < materials.Length; i++)
-                    materials[i] = ground.RootMoss.Daylight.FloorWood(materials[i]);
+                    materials[i] = ground.Daylight.FloorWood(materials[i]);
                 renderer.sharedMaterials = materials;
             }
             stump.transform.localScale = new Vector3(width, height, width);

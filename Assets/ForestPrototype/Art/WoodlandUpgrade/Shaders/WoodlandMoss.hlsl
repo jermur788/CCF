@@ -9,11 +9,14 @@ float4 _RackFloorMapping;
 
 half RackFloorLight(float3 positionWS)
 {
-    UNITY_BRANCH if (_RackFloorMapping.x == 0) return 1;
+    half gain = 1;
     float2 uv = positionWS.xz * _RackFloorMapping.xy + _RackFloorMapping.zw;
-    if (any(uv < 0) || any(uv > 1)) return 1;
-    float4 ground = SAMPLE_TEXTURE2D_LOD(_RackFloorLight, sampler_RackFloorLight, uv, 0);
-    return lerp(ground.a, 1, smoothstep(.55, 1.65, positionWS.y - ground.r));
+    UNITY_BRANCH if (_RackFloorMapping.x > 0 && all(uv >= 0) && all(uv <= 1))
+    {
+        float4 ground = SAMPLE_TEXTURE2D_LOD(_RackFloorLight, sampler_RackFloorLight, uv, 0);
+        gain = lerp(ground.a, 1, smoothstep(.55, 1.65, positionWS.y - ground.r));
+    }
+    return gain;
 }
 
 // Moss002 in metres. Use the same grain, olive tint and matte finish on
