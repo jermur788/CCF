@@ -410,9 +410,17 @@ public sealed class RackRegenerationTests
         Assert.That(report.Plants.Select(p => (p.X, p.Z)), Is.EqualTo(Read(Floor()).Plants.Select(p => (p.X, p.Z))));
     }
 
-    // The floor drawn from good data, as it was before cells were checked against their grid.
+    // This includes every plant transform and all four style components. The old
+    // 85DE9A81 included a second light multiplier in each plant's style.y.
     [Test]
-    public void TheFixturesFloorIsUnchanged() => Assert.That(Layout(Grow(Floor())).ToString("X8"), Is.EqualTo("85DE9A81"));
+    public void TheFixtureKeepsTheSamePlantsAndStylesWithOrWithoutFloorLight()
+    {
+        var data = Floor();
+        var expected = Layout(Grow(data));
+        Assert.That(expected.ToString("X8"), Is.EqualTo("2F3A8790"));
+        foreach (var cell in data["regeneration"]["cells"]) cell["light"] = null;
+        Assert.That(Layout(Grow(data)), Is.EqualTo(expected), "the shader alone lights these plants");
+    }
 
     [Test]
     public void LaterFieldsAndSpeciesAreTolerated()
