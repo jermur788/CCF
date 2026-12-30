@@ -80,11 +80,14 @@ static class WalkPlantingTests
             "both planting flags on contract 2");
         fence = added["fence"]!;
         await Refused(new { walkId = Guid.Empty, leaseId, fence, planting = new[] { undo } }, "WalkChanged");
-        await Rejected("other-rack", Remove(B, id), "OutsideWalkRack");
+        await Rejected("other-rack", Remove(B, otherId), "OutsideWalkRack");
+        await Rejected("wrong-rack", Remove(B, id), "OutsideWalkRack");
         await Rejected("wrong-rack-id", Remove(A, otherId), "OutsideWalkRack");
         await Rejected("unknown", Remove(A, "missing"), "UnknownWorkOrder");
         await Rejected("stand-map", Remove(A, mapId), "PlantingNotFromWalk");
         await h.Call(Submit, Body("missing-id", new { kind = "Remove", areaId = A }), 400);
+        await h.Call(Submit, Body("blank-id", Remove(A, " ")), 400);
+        await h.Call(Submit, Body("wrong-kind", new { oak.kind, oak.areaId, oak.speciesId, oak.xM, oak.zM, orderId = id }), 400);
         await h.Call(Submit, Body("bad", undo, new { kind = "Remove", areaId = A, orderId = id, xM = 5 }), 400);
         h.Check(Id(Rows((await h.Call(Walk))["planting"]).Single()) == id, "refusals keep the walk's own order");
 
@@ -93,7 +96,9 @@ static class WalkPlantingTests
         var row = Result(removed);
         h.Check((int)removed["accepted"]! == 0 && Rows(removed["results"]).Length == 0 &&
             (int)removed["planting"]!["accepted"]! == 1 && (int)removed["planting"]!["rejected"]! == 0 &&
-            (string?)row["kind"] == "Remove" && (bool)row["accepted"]! && Id(row) == id, "Undo answers in planting only");
+            (string?)row["kind"] == "Remove" && (bool)row["accepted"]! && Id(row) == id &&
+            (string?)row["speciesId"] == oak.speciesId && (double)row["xM"]! == oak.xM && (double)row["zM"]! == oak.zM,
+            "Undo answers in planting only and identifies the original draft");
         h.Check((await h.Call(Submit, request)).ToJsonString() == removed.ToJsonString(), "same removal replays its first reply");
         await Refused(Body("undo", Remove(A, mapId)), "RequestIdReused");
         var frame = await h.Call("multi/view");
@@ -107,6 +112,9 @@ static class WalkPlantingTests
         fence = again["fence"]!;
         var orders = Rows(again["planting"]!["results"]);
         string kept = Id(orders[0]);
+        var cover = Rows((await h.Call(Snapshot + 0))["plannedPlanting"]).Single(p => Id(p) == Id(orders[1]));
+        h.Check((string?)cover["kind"] == "Shelter" && cover.AsObject().ContainsKey("speciesId") && cover["speciesId"] is null,
+            "a planned shelter has its own ID and no species");
         var shelter = await h.Call(Submit, Body("undo-shelter", Remove(A, Id(orders[1]))));
         fence = shelter["fence"]!;
         await h.Call(Bridge + "unlock", new { leaseId });

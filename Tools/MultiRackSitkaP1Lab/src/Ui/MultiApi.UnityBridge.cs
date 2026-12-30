@@ -100,10 +100,10 @@ internal sealed partial class PlayerApi
         return WriteJsonAsync(context, 200, new
         {
             locked = remainingSeconds > 0, remainingSeconds, liveMarking = true, contract = BridgeContract,
-            // The walk registration accepts "preferences" (MultiApi.UnityBridge.Live.cs WalkPreferences). Last, so older readers
-            // see the same leading fields.
+            // The walk registration accepts "preferences" (MultiApi.UnityBridge.Live.cs WalkPreferences).
             walkPreferences = true,
             // The proposals request accepts "planting" (MultiApi.UnityBridge.Planting.cs). An older server refuses that member.
+            draftPlantingRemoval = true,
             draftPlanting = true,
         });
     }
@@ -204,8 +204,8 @@ internal sealed partial class PlayerApi
             // Contract 2 members follow every older field, so a contract-1 reader sees the same fields in the same order.
             observeOnly = live.ObserveOnly, walk = live.Walk, objective = live.Objective, progress = live.Progress,
             rivalsOf = RivalsOf(view, index),
-            // Additive and last (MultiApi.UnityBridge.Regeneration.cs): readers that do not know it ignore it.
             regeneration = RegenerationOf(snapshot, index, bufferM),
+            plannedPlanting = PlannedPlanting(snapshot, selected.AreaId),
         });
     }
 
