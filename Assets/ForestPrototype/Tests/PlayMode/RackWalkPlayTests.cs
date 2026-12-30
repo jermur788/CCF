@@ -181,4 +181,149 @@ public sealed class RackWalkPlayTests
             Assert.That(Mathf.Max(left.yMax, detail.yMax), Is.LessThan(tools.yMin));
         }
     }
+
+    static void Set(object target, string field, object value) =>
+        target.GetType().GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(target, value);
+
+    static object WritableWalk()
+    {
+        var session = Make("RackSession");
+        Set(session, "<Ready>k__BackingField", true);
+        Set(session, "areaId", "MA-A");
+        Set(session, "plantingSupported", true);
+        return session;
+    }
+
+    static object Tool(object session) => Make("RackPlanting", session, null, null, null, Make("RackNotices"), null);
+
+    // Drive the same gesture dispatcher as the walk. No input event should
+    // reach the ground ray or the paint path while a different UI owns it.
+    static bool Gesture(object tool, bool toggle = false, bool paint = false, bool click = false,
+        bool focused = true, bool locked = true, bool wasLocked = true, bool menu = false, bool tablet = false)
+    {
+        bool gesture = (bool)Runtime("RackGestures").GetMethod("CanSpray")
+            .Invoke(null, new object[] { focused, locked, wasLocked, menu, tablet });
+        return (bool)Call(tool, "Handle", gesture, toggle, paint, false, click, 0f,
+            focused && locked && !menu && !tablet, null, 4f);
+    }
+
+    [UnityTest]
+    public IEnumerator PlantingConsumesTheToggleAndOnlyOneToolOwnsAClick()
+    {
+        using var session = (IDisposable)WritableWalk();
+        using var tool = (IDisposable)Tool(session);
+        Assert.That(Gesture(tool, toggle: true, click: true), Is.True);
+        Assert.That(Get(tool, "Active"), Is.True);
+        yield return null;
+        Assert.That(Gesture(tool, toggle: true, click: true), Is.True);
+        Assert.That(Get(tool, "Active"), Is.False);
+        Gesture(tool, toggle: true);
+        Assert.That(Gesture(tool, paint: true), Is.False);
+        Assert.That(Get(tool, "Active"), Is.False);
+        Assert.That(Get(session, "Sending"), Is.False);
+    }
+
+    [UnityTest]
+    public IEnumerator TabletPauseEscapeAndLostFocusCannotPlant()
+    {
+        using var session = (IDisposable)WritableWalk();
+        using var tool = (IDisposable)Tool(session);
+        var stand = Make("RackStand", session, null, Array.Empty<ResourceRequest>());
+        Set(stand, "planting", tool);
+        var display = Make("RackDisplay");
+        Gesture(tool, toggle: true);
+        Assert.That(Gesture(tool, click: true, tablet: true), Is.True);
+        Assert.That(Gesture(tool, click: true, menu: true), Is.True);
+        Assert.That(Gesture(tool, click: true, focused: false), Is.True);
+        Assert.That(Gesture(tool, click: true, locked: false), Is.True);
+        Call(display, "Open", Enum.Parse(Runtime("TabletPage"), "Map"));
+        Assert.That(Call(stand, "Escape", display), Is.False);
+        Assert.That(Get(tool, "Active"), Is.True);
+        yield return null;
+        Assert.That(Call(stand, "Escape", Make("RackDisplay")), Is.True);
+        Assert.That(Get(tool, "Active"), Is.False);
+        Assert.That(Get(session, "Sending"), Is.False);
+    }
+
+    [UnityTest]
+    public IEnumerator ASecondClickWaitsAndReadOnlyWalksCannotEquip()
+    {
+        using var session = (IDisposable)WritableWalk();
+        using var tool = (IDisposable)Tool(session);
+        Gesture(tool, toggle: true);
+        Set(session, "<SendingPlanting>k__BackingField", true);
+        Assert.That(Gesture(tool, click: true), Is.True);
+        yield return null;
+        Assert.That(Gesture(tool, click: true), Is.True);
+        Set(session, "<SendingPlanting>k__BackingField", false);
+        foreach (var property in new[] { "ObserveOnly", "Approved", "Teaching" })
+        {
+            Set(session, "<" + property + ">k__BackingField", true);
+            Assert.That(Gesture(tool, toggle: true, click: true), Is.False);
+            Assert.That(Get(tool, "Active"), Is.False);
+            Set(session, "<" + property + ">k__BackingField", false);
+        }
+        Assert.That(Get(session, "Sending"), Is.False);
+    }
+
+    [UnityTest]
+    public IEnumerator LeavingDestroysTheGhostAndItsPrivateMaterials()
+    {
+        using var session = (IDisposable)WritableWalk();
+        var tool = Tool(session);
+        var stand = Make("RackStand", session, null, Array.Empty<ResourceRequest>());
+        Set(stand, "planting", tool);
+        Gesture(tool, toggle: true);
+        Runtime("RackPlanting").GetMethod("CreateGhost", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(tool, null);
+        var ghost = GameObject.Find("Planting ghost");
+        var ink = ghost.GetComponentInChildren<Renderer>().sharedMaterial;
+        var ring = ghost.transform.Find("Planting ring");
+        var ringInk = ring.GetComponent<Renderer>().sharedMaterials;
+        var mesh = ring.GetComponent<MeshFilter>().sharedMesh;
+        Call(stand, "ClosePlanting");
+        yield return null;
+        Assert.That(!ghost && !ink && !mesh && ringInk.All(m => !m), Is.True);
+        Assert.That(Resources.Load<Material>("HeroTools/SprayMist"), Is.Not.Null);
+    }
+
+    [UnityTest]
+    public IEnumerator PlantingChipLeavesTheCentreAndGuideSpaceClearAtBothSizes()
+    {
+        owner = new GameObject("Planting HUD");
+        panel = ScriptableObject.CreateInstance<PanelSettings>();
+        panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("ScenarioOneUiTheme");
+        var document = owner.AddComponent<UIDocument>();
+        document.panelSettings = panel;
+        var root = document.rootVisualElement;
+        root.style.width = 1600;
+        root.style.height = 900;
+        var hud = Make("RackWalkHud", root);
+        var display = Make("RackDisplay");
+        var ctor = Runtime("RackHudState").GetConstructors().Single();
+        var values = ctor.GetParameters().Select(p => p.Name switch {
+            "display" => display,
+            "marking" or "canPlant" => (object)true,
+            "plantingChip" => "European beech   ·   Very shaded · Little light in this square.",
+            "cue" => Make("RackCue", "R1-99", "MA-A-0099", Vector2.up * 15, Vector2.zero, Vector2.up),
+            _ => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null
+        }).ToArray();
+        foreach (bool compact in new[] { false, true })
+        {
+            panel.scale = compact ? .8f : 1.2f;
+            root.EnableInClassList("compact", compact);
+            Call(hud, "Render", ctor.Invoke(values));
+            yield return null;
+            yield return null;
+            var chip = root.Q(className: "planting-chip").worldBound;
+            var bar = root.Q(className: "field-bottom").worldBound;
+            Assert.That(chip.width, Is.GreaterThan(200));
+            Assert.That(chip.yMin, Is.GreaterThanOrEqualTo(bar.yMin));
+            Assert.That(chip.yMax, Is.LessThanOrEqualTo(bar.yMax));
+            Assert.That(chip.Overlaps(root.Q(className: "field-controls").worldBound), Is.False);
+            Assert.That(chip.Overlaps(root.Q(className: "walk-compass").worldBound), Is.False);
+            Assert.That(chip.Overlaps(new Rect(690, 130, 220, 390)), Is.False);
+            Assert.That(root.Q("walk-guide").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+            Assert.That(root.Q(className: "walk-objectives").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+        }
+    }
 }
