@@ -4,6 +4,9 @@ Source is the 2D game at `c4d43d831f37143c4d3c084c2ad0ad3262458b22`,
 under `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/`.
 
 - Ground uses the original litter and rack colour images from `packs/ground.bin`.
+- MixedFloor is the original `forest-floor` image from `packs/asset.bin`, byte for byte
+  (sha256 `7fd270f5…d9c4a0`). The 2D game blends it from its own needle, moss, leaf-litter
+  and soil images. It covers racks where Sitka is under three quarters of the trees.
 - Sitka uses all eight fitted forms and textures from `sitkaforms.bin`.
 - Oak and beech each use seven fitted models from `oakforms.bin` or
   `beechforms.bin`, plus the woodland and open models and shared Pass 5

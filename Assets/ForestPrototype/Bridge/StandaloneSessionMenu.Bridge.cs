@@ -53,7 +53,7 @@ public sealed partial class StandaloneSessionMenu
 
     void RackHud()
     {
-        rackHud = new RackWalkHud(document.rootVisualElement);
+        rackHud = new RackWalkHud(document.rootVisualElement, rackStand.Overhead);
         rackHud.Command += command =>
         {
             if (IsOpen || bridge.Closing || !Application.isFocused) return;

@@ -1,6 +1,9 @@
+using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 using UnityEngine.TextCore.LowLevel;
 using UnityEngine.UIElements;
 
@@ -247,6 +250,94 @@ public sealed class RackTabletLookTests
         var final = Field<RenderTexture>(cache, "image");
         cache.Dispose();
         Assert.That(!final, Is.True);
+    }
+
+    static RackMapSummary[] MixedStand() => new[] {
+        new RackMapSummary(0, new Rect(0, 0, 20, 40), new[] {
+            new RackCrown("A", "sitka-spruce", "", new Vector2(5, 10), 1),
+            new RackCrown("B", "sessile-oak", "", new Vector2(12, 20), 1),
+            new RackCrown("C", "beech", "", new Vector2(7, 32), 1)
+        }),
+        new RackMapSummary(1, new Rect(20, 0, 20, 40), new[] {
+            new RackCrown("D", "beech", "", new Vector2(30, 20), 1)
+        })
+    };
+
+    [UnityTest]
+    public IEnumerator PreparedCrownsMatchTheSameCrownsLoadedOnDemand()
+    {
+        using var prepared = new StandMapAssets();
+        using var direct = new StandMapAssets();
+        string[] ids = { "sitka-spruce", "sessile-oak", "beech" };
+        var steps = prepared.Prepare(ids.Concat(ids));
+        int count = 0;
+        for (; steps.MoveNext(); count++) yield return null;
+        Assert.That(count, Is.GreaterThan(20), "one small step at a time");
+        foreach (string id in ids)
+        {
+            var a = Field<Dictionary<string, Dictionary<string, StandMapAssets.Model>>>(prepared, "species")[id];
+            direct.Get(id, a.Keys.First());
+            var b = Field<Dictionary<string, Dictionary<string, StandMapAssets.Model>>>(direct, "species")[id];
+            Assert.That(a.Keys, Is.EqualTo(b.Keys));
+            foreach (string form in a.Keys)
+            {
+                Assert.That(a[form].Height, Is.EqualTo(b[form].Height));
+                Assert.That(a[form].Profile, Is.EqualTo(b[form].Profile));
+                Assert.That(a[form].Parts.Select(part => (part.crown, part.mesh.vertexCount, part.mesh.GetIndexCount(0), part.mesh.bounds)),
+                    Is.EqualTo(b[form].Parts.Select(part => (part.crown, part.mesh.vertexCount, part.mesh.GetIndexCount(0), part.mesh.bounds))), id + " " + form);
+                Assert.That(a[form].Parts.Select(part => part.material.GetTexture("_Albedo").width),
+                    Is.EqualTo(b[form].Parts.Select(part => part.material.GetTexture("_Albedo").width)));
+            }
+        }
+        // Everything asked for is already here.
+        Assert.That(prepared.Prepare(ids).MoveNext(), Is.False);
+    }
+
+    [UnityTest]
+    public IEnumerator APreparedStandNeedsNoNewCrownsWhenAMapFirstOpens()
+    {
+        using var cache = new RackOverhead();
+        var maps = MixedStand();
+        var steps = cache.Prepare(maps, 0, true);
+        while (steps.MoveNext()) yield return null;
+        var image = Field<RenderTexture>(cache, "image");
+        Assert.That(image && image.IsCreated(), Is.True, "first picture drawn");
+        var assets = Field<StandMapAssets>(cache, "assets");
+        int loaded = Field<List<Object>>(assets, "owned").Count;
+        var trees = Field<List<(StandMapTree, MaterialPropertyBlock)>>(cache, "trees").ToArray();
+        var bounds = new Rect(0, 0, 40, 40);
+        // A map makes its own list of the same racks.
+        cache.Update(new Rect(0, 0, 700, 700), RackTabletView.Fit(bounds), bounds, maps.ToArray(), maps, 0, 1);
+        Assert.That(Field<List<Object>>(assets, "owned").Count, Is.EqualTo(loaded));
+        Assert.That(Field<List<(StandMapTree, MaterialPropertyBlock)>>(cache, "trees").Select(tree => tree.Item1),
+            Is.EqualTo(trees.Select(tree => tree.Item1)));
+    }
+
+    [UnityTest]
+    public IEnumerator AnUnknownSpeciesDoesNotStopTheWalkFromOpening()
+    {
+        using var cache = new RackOverhead();
+        var maps = new[] { new RackMapSummary(0, new Rect(0, 0, 20, 40),
+            new[] { new RackCrown("A", "norway-spruce", "", new Vector2(5, 10), 1) }) };
+        var steps = cache.Prepare(maps, 0, true);
+        while (steps.MoveNext()) yield return null;
+        Assert.That(Field<RenderTexture>(cache, "image"), Is.Null);
+    }
+
+    [Test]
+    public void OnlyRacksOfThreeQuartersSitkaKeepTheNeedleFloor()
+    {
+        RackMapSummary Rack(int sitka, int beech) => new(0, new Rect(0, 0, 20, 40),
+            Enumerable.Range(0, sitka + beech).Select(i => new RackCrown("T" + i, i < sitka ? "sitka-spruce" : "beech", "",
+                new Vector2(i, i), 1)));
+        Assert.That(RackOverhead.SitkaFloor(Rack(3, 1)), Is.True);
+        Assert.That(RackOverhead.SitkaFloor(Rack(2, 1)), Is.False);
+        Assert.That(RackOverhead.SitkaFloor(Rack(0, 0)), Is.False);
+        using var assets = new StandMapAssets();
+        Assert.That(assets.Floor.GetFloat("_Tile"), Is.EqualTo(4));
+        Assert.That(assets.Floor.GetVector("_Tone"), Is.EqualTo(Vector4.one));
+        Assert.That(assets.MixedFloor.GetFloat("_Tile"), Is.EqualTo(8));
+        Assert.That(assets.MixedFloor.GetTexture("_Albedo"), Is.Not.SameAs(assets.Floor.GetTexture("_Albedo")));
     }
 
     [Test]

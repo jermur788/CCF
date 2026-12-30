@@ -5,6 +5,8 @@ Shader "Hidden/CCF/StandOverhead"
         _Albedo ("Colour", 2D) = "white" {}
         _Bump ("Normal", 2D) = "bump" {}
         _Ruts ("Racks", 2D) = "white" {}
+        _Tile ("Floor tile (m)", Float) = 4
+        _Tone ("Floor tint", Vector) = (1,1,1,1)
     }
     SubShader
     {
@@ -15,7 +17,8 @@ Shader "Hidden/CCF/StandOverhead"
 
         sampler2D _Albedo, _Bump, _StandShadow, _Ruts;
         float4 _StandBounds, _StandFrame, _Stem, _Tint, _Strip;
-        float _Threshold, _Strength, _Foliage, _Trunk, _Surface;
+        float _Threshold, _Strength, _Foliage, _Trunk, _Surface, _Tile;
+        float4 _Tone;
 
         struct Input
         {
@@ -146,7 +149,7 @@ Shader "Hidden/CCF/StandOverhead"
         float4 Soil(Pixel i) : SV_Target
         {
             float2 p = i.world.xz - _StandBounds.xy;
-            float3 soil = tex2D(_Albedo, p / 4).rgb;
+            float3 soil = tex2D(_Albedo, p / _Tile).rgb * _Tone.rgb;
             if (_Surface == 1) soil *= float3(.39676,.43415,.38133);
             if (_Surface >= 2)
             {

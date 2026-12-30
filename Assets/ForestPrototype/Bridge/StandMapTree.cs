@@ -11,6 +11,9 @@ internal readonly struct StandMapTree
     internal readonly Vector4 Tint, Stem;
     internal readonly StandMapAssets.Model Model;
 
+    internal static bool Knows(string species) => species is "sitka-spruce" or "scots-pine" or "common-alder" or
+        "downy-birch" or "sessile-oak" or "beech";
+
     static double Unit(uint id, uint seed)
     {
         unchecked

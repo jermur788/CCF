@@ -1,5 +1,7 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UIElements;
@@ -43,6 +45,43 @@ internal sealed class RackOverhead : IDisposable
         visible = null;
     }
 
+    // Read the crown models of every species in these racks, in small steps.
+    public IEnumerator Load(IReadOnlyList<RackMapSummary> racks)
+    {
+        assets ??= new StandMapAssets();
+        return assets.Prepare(racks.SelectMany(rack => rack.Crowns).Select(crown => crown.Species).Where(StandMapTree.Knows));
+    }
+
+    // Load what is missing, then draw the racks both maps open on. The first drawing also makes the
+    // graphics driver compile the shaders, so neither map stalls the walk when it first appears.
+    public IEnumerator Prepare(IReadOnlyList<RackMapSummary> racks, int active, bool complete)
+    {
+        var loading = Load(racks);
+        while (loading.MoveNext()) yield return null;
+        var maps = RackTablet.VisibleMaps(racks, active, complete);
+        // A species these maps cannot draw must not stop the walk from opening.
+        if (maps.Length == 0 || maps.Any(map => map.Crowns.Any(crown => !StandMapTree.Knows(crown.Species)))) yield break;
+        var bounds = maps[0].Bounds;
+        foreach (var map in maps)
+            bounds = Rect.MinMaxRect(Mathf.Min(bounds.xMin, map.Bounds.xMin), Mathf.Min(bounds.yMin, map.Bounds.yMin),
+                Mathf.Max(bounds.xMax, map.Bounds.xMax), Mathf.Max(bounds.yMax, map.Bounds.yMax));
+        Update(new Rect(0, 0, 512, 512), RackTabletView.Fit(bounds), bounds, maps, racks, active, 1);
+    }
+
+    // Both maps make their own list of the racks they show. The trees change only when a rack does.
+    static bool Same(RackMapSummary[] a, RackMapSummary[] b)
+    {
+        if (a == b) return true;
+        if (a == null || a.Length != b.Length) return false;
+        for (int i = 0; i < a.Length; i++)
+            if (a[i] != b[i]) return false;
+        return true;
+    }
+
+    // geometry.js SITKA_FLOOR_MIN_SHARE, over the living trees the map draws.
+    internal static bool SitkaFloor(RackMapSummary rack) =>
+        rack.Crowns.Count(crown => crown.Species == "sitka-spruce") >= .75f * Mathf.Max(1, rack.Crowns.Count);
+
     static RenderTexture Target(string name, RenderTextureFormat format, bool mipmaps) =>
         new(Size, Size, 24, format) {
             name = name, useMipMap = mipmaps, autoGenerateMips = mipmaps,
@@ -73,21 +112,21 @@ internal sealed class RackOverhead : IDisposable
     void DrawFloor(Rect bounds)
     {
         var props = new MaterialPropertyBlock();
-        void Strip(Rect rect, int kind)
+        void Strip(Rect rect, int kind, Material floor)
         {
             props.SetVector("_Strip", new Vector4(rect.x, rect.y, rect.width, rect.height));
             props.SetFloat("_Surface", kind);
-            commands.DrawMesh(assets.Plane, Matrix4x4.identity, assets.Floor, 0, 2, props);
+            commands.DrawMesh(assets.Plane, Matrix4x4.identity, floor, 0, 2, props);
         }
         // Leave the tablet's warning stripes visible beneath incomplete racks.
         foreach (var map in visible)
-            if (!map.Partial) Strip(map.Bounds, map.Rack == occupied ? 0 : 1);
+            if (!map.Partial) Strip(map.Bounds, map.Rack == occupied ? 0 : 1, SitkaFloor(map) ? assets.Floor : assets.MixedFloor);
         foreach (var (start, end) in RackTablet.SharedEdges(stand))
         {
             bool vertical = start.x == end.x;
             var halfWidth = vertical ? Vector2.right * 2 : Vector2.up * 2;
             var track = new Rect(start - halfWidth, end - start + halfWidth * 2);
-            if (bounds.Overlaps(track)) Strip(track, vertical ? 2 : 3);
+            if (bounds.Overlaps(track)) Strip(track, vertical ? 2 : 3, assets.Floor);
         }
     }
 
@@ -100,7 +139,7 @@ internal sealed class RackOverhead : IDisposable
         SetStand(summaries);
         if (maps == null || maps.Length == 0 || !(area.width > 22 && area.height > 22 && view.Zoom >= 1 && density > 0))
             return false;
-        bool changed = visible != maps;
+        bool changed = !Same(visible, maps);
         bool lost = !image || !image.IsCreated() || !shadows || !shadows.IsCreated();
         if (!changed && !lost && occupied == active && previousArea == area && previous.Zoom == view.Zoom &&
             previous.Centre == view.Centre && previousDensity == density) return false;

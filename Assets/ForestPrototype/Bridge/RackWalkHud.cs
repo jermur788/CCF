@@ -37,7 +37,7 @@ internal sealed class RackWalkHud : IRackHudView
     readonly Button size;
     readonly Image fullMap;
     RackTablet tablet;
-    readonly RackOverhead overhead = new();
+    readonly RackOverhead overhead;
     readonly RackMinimap minimap;
     readonly VisualElement tabletHelp, tabletHints;
     readonly Label tabletControls;
@@ -106,8 +106,9 @@ internal sealed class RackWalkHud : IRackHudView
     static void Visible(VisualElement element, bool show) =>
         element.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
 
-    public RackWalkHud(VisualElement root)
+    public RackWalkHud(VisualElement root, RackOverhead prepared = null)
     {
+        overhead = prepared ?? new RackOverhead();
         root.styleSheets.Add(Resources.Load<StyleSheet>("WalkOverlays"));
         layer = Box(root, "rack-hud");
         minimap = new RackMinimap(overhead);

@@ -1,7 +1,10 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
+using System.Threading.Tasks;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -32,14 +35,15 @@ internal sealed class StandMapAssets : IDisposable
     readonly List<Object> owned = new();
     readonly Shader shader = Resources.Load<Shader>("StandOverhead");
     internal readonly Material Floor;
+    Material mixedFloor;
     internal readonly Mesh Plane;
 
     public StandMapAssets()
     {
-        using var reader = Open("Ground");
+        using var reader = new BinaryReader(new MemoryStream(Bytes("Ground"), false));
         Floor = Own(new Material(shader));
-        Floor.SetTexture("_Albedo", Image(reader, false, 1));
-        Floor.SetTexture("_Ruts", Image(reader, false, 1));
+        Floor.SetTexture("_Albedo", Image(reader.ReadBytes(reader.ReadInt32()), false, 1));
+        Floor.SetTexture("_Ruts", Image(reader.ReadBytes(reader.ReadInt32()), false, 1));
         Plane = Own(new Mesh {
             vertices = new[] { Vector3.zero, Vector3.right, Vector3.one, Vector3.up },
             triangles = new[] { 0, 1, 2, 0, 2, 3 }
@@ -52,40 +56,98 @@ internal sealed class StandMapAssets : IDisposable
         return item;
     }
 
-    static BinaryReader Open(string name)
+    // The Stand Map draws needle litter only where Sitka fills most of a rack. Every other
+    // rack has its moss, leaf and needle floor, on a larger tile (geometry.js, buildStandScene).
+    internal Material MixedFloor
     {
-        var asset = Resources.Load<TextAsset>("StandMap/" + name);
-        if (!asset) throw new InvalidDataException("Missing Stand Map data for " + name);
-        var stream = new MemoryStream(asset.bytes, false);
-        Resources.UnloadAsset(asset);
-        return new BinaryReader(stream);
+        get
+        {
+            if (mixedFloor) return mixedFloor;
+            mixedFloor = Own(new Material(shader));
+            mixedFloor.SetTexture("_Albedo", Image(Bytes("MixedFloor"), false, 1));
+            mixedFloor.SetFloat("_Tile", 8);
+            // The mean of groundAttributes' slow moss and litter tint.
+            mixedFloor.SetVector("_Tone", new Vector4(.960f, .990f, .921f, 1));
+            return mixedFloor;
+        }
     }
 
-    Texture2D Image(BinaryReader reader, bool linear, int filtering)
+    static byte[] Bytes(string name) => Take(Resources.Load<TextAsset>("StandMap/" + name), name);
+
+    static byte[] Take(TextAsset asset, string name)
+    {
+        if (!asset) throw new InvalidDataException("Missing Stand Map data for " + name);
+        var bytes = asset.bytes;
+        Resources.UnloadAsset(asset);
+        return bytes;
+    }
+
+    Texture2D Image(byte[] encoded, bool linear, int filtering)
     {
         var image = Own(new Texture2D(2, 2, TextureFormat.RGBA32, true, linear));
-        if (!image.LoadImage(reader.ReadBytes(reader.ReadInt32()), true))
+        if (!image.LoadImage(encoded, true))
             throw new InvalidDataException("Invalid Stand Map texture");
         image.filterMode = FilterMode.Trilinear;
         image.anisoLevel = filtering;
         return image;
     }
 
-    public Model Get(string id, string form)
+    // A species as plain data. Reading it touches no Unity object, so it can run on a worker thread.
+    sealed class Pack
     {
-        if (!species.TryGetValue(id, out var models))
-        {
-            models = Load(id);
-            species.Add(id, models);
-        }
-        return models[form];
+        public byte[][] Images;
+        public readonly List<(string form, Model model, List<Part> parts)> Models = new();
     }
 
-    Dictionary<string, Model> Load(string id)
+    sealed class Part
     {
-        using var file = Open(id);
-        var textures = new Texture2D[file.ReadInt32() * 2];
-        for (int i = 0; i < textures.Length; i++) textures[i] = Image(file, i % 2 == 1, 4);
+        public string Name;
+        public Vector3[] Positions, Normals;
+        public Vector2[] Uv;
+        public Color[] Colours;
+        public int[] Triangles;
+        public bool Crown, Foliage;
+        public int Colour, Normal;
+        public float Strength, Cutoff;
+    }
+
+    public Model Get(string id, string form)
+    {
+        // Usually prepared already. A species that first appears during the walk is loaded here.
+        if (!species.ContainsKey(id))
+        {
+            var steps = Build(id, Read(id, Bytes(id)));
+            while (steps.MoveNext()) { }
+        }
+        return species[id][form];
+    }
+
+    // Load these species in small steps while the opening picture still covers the walk.
+    // The files are unpacked on worker threads. Only textures and meshes need the main thread.
+    public IEnumerator Prepare(IEnumerable<string> ids)
+    {
+        var requests = ids.Where(id => !species.ContainsKey(id)).Distinct()
+            .Select(id => (id, file: Resources.LoadAsync<TextAsset>("StandMap/" + id))).ToList();
+        var reads = new List<(string id, Task<Pack> pack)>();
+        foreach (var (id, file) in requests)
+        {
+            while (!file.isDone) yield return null;
+            var bytes = Take(file.asset as TextAsset, id);
+            reads.Add((id, Task.Run(() => Read(id, bytes))));
+        }
+        foreach (var (id, pack) in reads)
+        {
+            while (!pack.IsCompleted) yield return null;
+            var steps = Build(id, pack.GetAwaiter().GetResult());
+            while (steps.MoveNext()) yield return null;
+        }
+    }
+
+    static Pack Read(string id, byte[] bytes)
+    {
+        using var file = new BinaryReader(new MemoryStream(bytes, false));
+        var pack = new Pack { Images = new byte[file.ReadInt32() * 2][] };
+        for (int i = 0; i < pack.Images.Length; i++) pack.Images[i] = file.ReadBytes(file.ReadInt32());
 
         // Bulk decompression keeps the many small vertex reads in memory.
         using var gzip = new GZipStream(file.BaseStream, CompressionMode.Decompress);
@@ -93,7 +155,6 @@ internal sealed class StandMapAssets : IDisposable
         gzip.CopyTo(stream);
         stream.Position = 0;
         using var reader = new BinaryReader(stream);
-        var models = new Dictionary<string, Model>();
         int count = reader.ReadInt32();
         for (int i = 0; i < count; i++)
         {
@@ -104,49 +165,77 @@ internal sealed class StandMapAssets : IDisposable
             };
             for (int j = 0; j < model.Profile.Length; j++)
                 model.Profile[j] = new Vector2(reader.ReadSingle(), reader.ReadSingle());
-            int parts = reader.ReadInt32();
-            for (int j = 0; j < parts; j++) ReadPart(reader, id + "/" + key, textures, model);
-            models.Add(key, model);
+            var parts = new List<Part>();
+            for (int left = reader.ReadInt32(); left > 0; left--) parts.Add(ReadPart(reader, id + "/" + key));
+            pack.Models.Add((key, model, parts));
         }
-        return models;
+        return pack;
     }
 
-    void ReadPart(BinaryReader reader, string name, Texture2D[] textures, Model model)
+    static Part ReadPart(BinaryReader reader, string name)
     {
         int n = reader.ReadInt32(), indices = reader.ReadInt32();
-        bool crown = reader.ReadBoolean(), foliage = reader.ReadBoolean();
-        int colour = reader.ReadInt32(), normal = reader.ReadInt32();
-        float strength = reader.ReadSingle(), cutoff = reader.ReadSingle();
+        var part = new Part {
+            Name = name, Crown = reader.ReadBoolean(), Foliage = reader.ReadBoolean(),
+            Colour = reader.ReadInt32(), Normal = reader.ReadInt32(),
+            Strength = reader.ReadSingle(), Cutoff = reader.ReadSingle()
+        };
         var factor = new Color(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
         bool packed = indices != 0;
-        var positions = Vectors(reader, n, packed);
+        part.Positions = Vectors(reader, n, packed);
         var uv = packed ? Vectors(reader, n, true, 2) : null;
         var rgb = Vectors(reader, n, packed);
-        var normals = packed ? new Vector3[n] : Vectors(reader, n, false);
-        var coords = new Vector2[n];
-        var colors = new Color[n];
+        part.Normals = packed ? new Vector3[n] : Vectors(reader, n, false);
+        part.Uv = new Vector2[n];
+        part.Colours = new Color[n];
         for (int i = 0; i < n; i++)
         {
             if (packed)
             {
-                normals[i] = new Vector3(reader.ReadSByte(), reader.ReadSByte(), reader.ReadSByte()) / 127f;
-                coords[i] = uv[i];
+                part.Normals[i] = new Vector3(reader.ReadSByte(), reader.ReadSByte(), reader.ReadSByte()) / 127f;
+                part.Uv[i] = uv[i];
             }
-            colors[i] = new Color(rgb[i].x, rgb[i].y, rgb[i].z) * factor;
+            part.Colours[i] = new Color(rgb[i].x, rgb[i].y, rgb[i].z) * factor;
         }
-        var triangles = new int[packed ? indices : n];
-        for (int i = 0; i < triangles.Length; i++) triangles[i] = packed ? reader.ReadUInt16() : i;
-        var mesh = Own(new Mesh { name = name, vertices = positions, normals = normals, uv = coords,
-            colors = colors, triangles = triangles });
+        part.Triangles = new int[packed ? indices : n];
+        for (int i = 0; i < part.Triangles.Length; i++) part.Triangles[i] = packed ? reader.ReadUInt16() : i;
+        return part;
+    }
+
+    // One texture, or the meshes of one tree form, per step.
+    IEnumerator Build(string id, Pack pack)
+    {
+        var textures = new Texture2D[pack.Images.Length];
+        for (int i = 0; i < textures.Length; i++)
+        {
+            textures[i] = Image(pack.Images[i], i % 2 == 1, 4);
+            pack.Images[i] = null;
+            yield return null;
+        }
+        var models = new Dictionary<string, Model>();
+        foreach (var (form, model, parts) in pack.Models)
+        {
+            foreach (var part in parts) model.Parts.Add(Build(part, textures));
+            parts.Clear();
+            models.Add(form, model);
+            yield return null;
+        }
+        species.Add(id, models);
+    }
+
+    (Mesh, Material, bool) Build(Part part, Texture2D[] textures)
+    {
+        var mesh = Own(new Mesh { name = part.Name, vertices = part.Positions, normals = part.Normals, uv = part.Uv,
+            colors = part.Colours, triangles = part.Triangles });
         mesh.UploadMeshData(true);
         var mat = Own(new Material(shader));
-        mat.SetTexture("_Albedo", colour < 0 ? Texture2D.whiteTexture : textures[2 * colour]);
-        if (normal >= 0) mat.SetTexture("_Bump", textures[2 * normal + 1]);
-        mat.SetFloat("_Strength", strength);
-        mat.SetFloat("_Threshold", cutoff);
-        mat.SetFloat("_Trunk", crown ? 0 : 1);
-        mat.SetFloat("_Foliage", foliage ? 1 : 0);
-        model.Parts.Add((mesh, mat, crown));
+        mat.SetTexture("_Albedo", part.Colour < 0 ? Texture2D.whiteTexture : textures[2 * part.Colour]);
+        if (part.Normal >= 0) mat.SetTexture("_Bump", textures[2 * part.Normal + 1]);
+        mat.SetFloat("_Strength", part.Strength);
+        mat.SetFloat("_Threshold", part.Cutoff);
+        mat.SetFloat("_Trunk", part.Crown ? 0 : 1);
+        mat.SetFloat("_Foliage", part.Foliage ? 1 : 0);
+        return (mesh, mat, part.Crown);
     }
 
     // packs.js dequantises with double arithmetic before assignment into a Float32Array.
