@@ -1968,6 +1968,11 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   .plan-commit-note { font-size: .8rem; margin-bottom: .35rem; }
   .plan-commit-actions button { min-height: 38px; font-size: .86rem; }
 }
+/* Money on: the approved plan's heading lines share rows, so the first approved order is in view. */
+#pane-plan[data-money-on="true"] .approved-state { margin-bottom: .15rem; line-height: 1.25; }
+#pane-plan[data-money-on="true"] .approved-state p { display: inline; font-size: .84rem; }
+#pane-plan[data-money-on="true"] #approved-areas h4 { float: right; margin: .15rem 0 0; font-size: .8rem; }
+#pane-plan[data-money-on="true"] #approved-areas .work-plan-orders-collapse > summary { font-size: 1.05rem; }
 /* Money on, short windows: every figure stays, each on its own line, so the first order is in view. Money off is unchanged. */
 @media (max-height: 820px) {
   #pane-plan[data-money-on="true"] #plan-metrics .plan-metric { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 .3rem; padding: .2rem .4rem; }
@@ -1982,10 +1987,8 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   #pane-plan[data-money-on="true"] #plan-recovery > :is(p, details) { margin-bottom: .2rem; font-size: .76rem; }
   #pane-plan[data-money-on="true"] .work-plan-orders-collapse > summary { font-size: 1rem; }
   #pane-plan[data-money-on="true"] .plan-area h4 { margin: .1rem 0; }
-  #pane-plan[data-money-on="true"] .approved-state { margin-bottom: .15rem; line-height: 1.25; }
-  #pane-plan[data-money-on="true"] .approved-state p { display: inline; font-size: .74rem; }
+  #pane-plan[data-money-on="true"] .approved-state p { font-size: .74rem; }
   #pane-plan[data-money-on="true"] .plan-table.has-money :is(th, td) { padding-block: .12rem; }
-  #pane-plan[data-money-on="true"] #approved-areas h4 { float: right; margin: .15rem 0 0; font-size: .8rem; }
   #pane-plan[data-money-on="true"] #approved-areas .work-plan-orders-collapse > summary { font-size: .92rem; }
   #pane-plan[data-money-on="true"] #edit-approved:not([hidden]) ~ #execute { grid-column: auto; }
   #pane-plan[data-money-on="true"] .plan-commit-actions:has(#edit-approved:not([hidden])) { grid-template-columns: auto auto minmax(0, 1fr); }

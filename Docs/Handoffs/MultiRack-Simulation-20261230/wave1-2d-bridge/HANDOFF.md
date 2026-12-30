@@ -48,6 +48,7 @@ player had opened.
 - F1: the Disposition heading and both pills now sit on one line, clear of their borders. This applies at every window size.
 - F2: in windows up to 820 px high the quote is four single lines, basal area is one row and the pruning card is shorter. The first draft
   order and the first approved order are both in view without scrolling. Approved lists open by themselves.
+  In taller windows only the lines above the approved list are closed up, and the first approved order is in view at 1920×1080 too.
 - Every figure, choice, warning and button is still there. Money off keeps its layout.
 - In that same Money-on, short-window case the three approved-plan buttons share one row.
 

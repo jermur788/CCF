@@ -360,7 +360,8 @@ async function run({ url, baseUrl }) {
     const draft = await measure('#pending-areas .tree-order');
     console.log('draft', JSON.stringify(draft), JSON.stringify(await figures()));
     await shot('item4-money-draft');
-    if (before) check(!draft.inside, 'BEFORE: the first pending order is out of view');
+    // F2 was a short-window fault: the older build already showed the first draft order at 1920x1080.
+    if (before) check(draft.inside === (width > 1280), 'BEFORE: the first pending order is ' + (draft.inside ? 'in' : 'out of') + ' view');
     else check(draft.inside, 'the first pending order is in view without scrolling');
     assert.deepEqual(await figures(), ['basal', 'contractor', 'fells', 'income', 'net', 'volume']);
     check(await at('#batch-prune-queue').isVisible(), 'the pruning button is still there');
