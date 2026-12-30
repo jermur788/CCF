@@ -40,9 +40,6 @@ internal readonly struct PlannedRing
 
 internal static class RackRingPlan
 {
-    // While a competitor list is open the other marks step back, as they do on the Woodland Map
-    // (adapter.js SELECTION_OTHER_DIM).
-    internal const float OtherDim = .52f;
     // How far back the ring of a tree the engine no longer suggests steps, beside a candidate's.
     internal const float SpacedDim = .34f;
     // The focus ring's distance outside the crown's edge: clear of a Habitat ring's dots.

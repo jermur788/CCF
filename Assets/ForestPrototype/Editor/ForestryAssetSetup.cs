@@ -7,17 +7,15 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 // Builds Unity materials and LODGroup prefabs for the delivered forestry art
-// (crop-tree pruning states, Sitka benchmark, ring-barked, coarse-branch and
-// ground additions) and wires the result into the tree spawner and Scenario
-// One. Every material slot is mapped explicitly from the FBX material name;
-// simulation rules never depend on mesh names or bounds.
+// (crop-tree pruning states, Sitka benchmark and ground additions) and wires
+// the result into the tree spawner and Scenario One. Every material slot is
+// mapped explicitly from the FBX material name; simulation rules never depend
+// on mesh names or bounds.
 public static class ForestryAssetSetup
 {
     private const string Art = "Assets/ForestPrototype/Art";
     private const string PruningRoot = Art + "/CropTreePruning";
     private const string BenchmarkRoot = Art + "/SitkaMatureBenchmark";
-    private const string RingRoot = Art + "/SitkaRingBarked";
-    private const string CoarseRoot = Art + "/CoarseBranchSet";
     private const string GroundRoot = Art + "/ForestryGround";
     private const string Prefabs = "Assets/ForestPrototype/Prefabs/Forestry";
 
@@ -30,7 +28,7 @@ public static class ForestryAssetSetup
         "HighPruned_Recent", "HighPruned_Healed"
     };
 
-    private enum Family { Crop, Benchmark, Ground, Coarse, Ring }
+    private enum Family { Crop, Benchmark, Ground }
     private enum Group { SitkaMature, SitkaPole, BeechMature, OakMature, OakPole }
 
     private struct TreeBase
@@ -47,12 +45,6 @@ public static class ForestryAssetSetup
     private static readonly TreeBase[] TreeBases =
     {
         new TreeBase { name = "Sitka_Mature_Benchmark_01", modelDir = BenchmarkRoot + "/FBX", height = 26f, family = Family.Benchmark, group = Group.SitkaMature },
-        new TreeBase { name = "Sitka_Mature_01", modelDir = PruningRoot + "/Sitka_Mature_01", height = 28.011f, family = Family.Crop, group = Group.SitkaMature },
-        new TreeBase { name = "Sitka_Mature_02", modelDir = PruningRoot + "/Sitka_Mature_02", height = 26f, family = Family.Crop, group = Group.SitkaMature },
-        new TreeBase { name = "Sitka_Mature_03", modelDir = PruningRoot + "/Sitka_Mature_03", height = 24f, family = Family.Crop, group = Group.SitkaMature },
-        new TreeBase { name = "Sitka_OldLarge_01", modelDir = PruningRoot + "/Sitka_OldLarge_01", height = 32f, family = Family.Crop, group = Group.SitkaMature },
-        new TreeBase { name = "Sitka_OldLarge_02", modelDir = PruningRoot + "/Sitka_OldLarge_02", height = 30f, family = Family.Crop, group = Group.SitkaMature },
-        new TreeBase { name = "Sitka_Pole_01", modelDir = PruningRoot + "/Sitka_Pole_01", height = 8f, family = Family.Crop, group = Group.SitkaPole },
         new TreeBase { name = "Sitka_Young_02", modelDir = PruningRoot + "/Sitka_Young_02", height = 10.5f, family = Family.Crop, group = Group.SitkaPole },
         new TreeBase { name = "Beech_Mature_01", modelDir = PruningRoot + "/Beech_Mature_01", height = 25.057f, family = Family.Crop, group = Group.BeechMature },
         new TreeBase { name = "Beech_Mature_02", modelDir = PruningRoot + "/Beech_Mature_02", height = 23.009f, family = Family.Crop, group = Group.BeechMature },
@@ -79,12 +71,7 @@ public static class ForestryAssetSetup
         new PropAsset { asset = "SS_Brash_Green_01", family = Family.Ground, modelDir = GroundRoot + "/FBX", height = 1f },
         new PropAsset { asset = "SS_Brash_Green_02", family = Family.Ground, modelDir = GroundRoot + "/FBX", height = 1f },
         new PropAsset { asset = "SS_Brash_Dry_01", family = Family.Ground, modelDir = GroundRoot + "/FBX", height = 1f },
-        new PropAsset { asset = "SS_Brash_Dry_02", family = Family.Ground, modelDir = GroundRoot + "/FBX", height = 1f },
-        new PropAsset { asset = "SS_Defect_CoarseBranch_Young_01", family = Family.Coarse, modelDir = CoarseRoot + "/FBX", height = 11.5f },
-        new PropAsset { asset = "SS_Defect_CoarseBranch_Mature_01", family = Family.Coarse, modelDir = CoarseRoot + "/FBX", height = 25f },
-        new PropAsset { asset = "SS_Defect_CoarseBranch_PostMature_01", family = Family.Coarse, modelDir = CoarseRoot + "/FBX", height = 31f },
-        new PropAsset { asset = "Sitka_RingBarked_01_Fresh", family = Family.Ring, modelDir = RingRoot + "/FBX", height = 26f },
-        new PropAsset { asset = "Sitka_RingBarked_01_Dead", family = Family.Ring, modelDir = RingRoot + "/FBX", height = 26f }
+        new PropAsset { asset = "SS_Brash_Dry_02", family = Family.Ground, modelDir = GroundRoot + "/FBX", height = 1f }
     };
 
     [MenuItem("Tools/Forest Prototype/Build Crop-Tree Pruning Art")]
@@ -159,8 +146,7 @@ public static class ForestryAssetSetup
         scenario.ApplyModifiedPropertiesWithoutUndo();
     }
 
-    // The imported library includes earlier prototypes for reference. Only the
-    // benchmark mature family and replacement young family belong in the stand.
+    // Only the benchmark mature family and replacement young family belong in the stand.
     public static void WireSitkaVisuals(SerializedObject spawner)
     {
         SetBaseArray(spawner.FindProperty("defaultMaturePruningBases"), Group.SitkaMature);
@@ -192,32 +178,6 @@ public static class ForestryAssetSetup
         }
         ForestSceneBuilder.Validate();
         Debug.Log("ACTIVE_SITKA_WIRING_PASS scenes=2 mature=Benchmark young=Young02 legacyFallbacks=0");
-    }
-
-    // Diagnostics: prints every embedded FBX material slot name so the
-    // explicit mapping table can be completed from ground truth.
-    public static void DumpFbxMaterials()
-    {
-        var names = new SortedSet<string>();
-        foreach (string dir in new[]
-        {
-            PruningRoot, BenchmarkRoot + "/FBX", RingRoot + "/FBX", CoarseRoot + "/FBX", GroundRoot + "/FBX"
-        })
-        {
-            foreach (string file in Directory.GetFiles(dir, "*.fbx", SearchOption.AllDirectories))
-            {
-                var model = AssetDatabase.LoadAssetAtPath<GameObject>(file.Replace('\\', '/'));
-                if (model == null)
-                    continue;
-                foreach (Renderer renderer in model.GetComponentsInChildren<Renderer>(true))
-                    foreach (Material material in renderer.sharedMaterials)
-                        if (material != null)
-                            names.Add(material.name);
-            }
-        }
-        foreach (string name in names)
-            Debug.Log("FBX_MATERIAL_SLOT " + name);
-        Debug.Log("FBX_MATERIAL_SLOTS " + names.Count);
     }
 
     // --- importers -------------------------------------------------------
@@ -309,18 +269,6 @@ public static class ForestryAssetSetup
                 })
                     EnsureMaterial(family, name);
                 break;
-            case Family.Coarse:
-                foreach (string name in new[] { "SS_Benchmark_Bark", "SS_Benchmark_Needles" })
-                    EnsureMaterial(family, name);
-                break;
-            default:
-                foreach (string name in new[]
-                {
-                    "SS_Benchmark_Bark", "SS_Benchmark_Needles",
-                    "SS_Ring_ExposedWood", "SS_Ring_WeatheredWood", "SS_Ring_DeadBranches"
-                })
-                    EnsureMaterial(family, name);
-                break;
         }
     }
 
@@ -399,15 +347,6 @@ public static class ForestryAssetSetup
                 Tint(material, new Color(1.25f, 1.2f, 1.05f)); Opaque(material); break;
             case "Forest_Weathered_RootWood":
                 BaseMap(material, Tex("Woodland_DecayedWood_Albedo.png")); Opaque(material); break;
-            case "SS_Ring_ExposedWood":
-                BaseMap(material, Tex("Sitka_ExposedWood_BaseColor.png"));
-                Texture2D woodNormal = Tex("Sitka_ExposedWood_Normal.png");
-                if (woodNormal != null) NormalMap(material, woodNormal);
-                Opaque(material); break;
-            case "SS_Ring_WeatheredWood":
-                Tint(material, new Color(0.42f, 0.38f, 0.32f)); Opaque(material); break;
-            case "SS_Ring_DeadBranches":
-                Tint(material, new Color(0.35f, 0.32f, 0.27f)); Opaque(material); break;
             default:
                 throw new InvalidOperationException("No material setup for '" + name + "' in " + family + ".");
         }
@@ -484,7 +423,6 @@ public static class ForestryAssetSetup
         {
             case "Sitka_Bark":
             case "Sitka_Bark_Albedo":
-            case "RingTrunk":
                 return family == Family.Crop ? "Sitka_Bark" : "SS_Benchmark_Bark";
             case "Sitka_Pole_Bark":
             case "Sitka_Pole_Bark_Albedo":
@@ -494,7 +432,6 @@ public static class ForestryAssetSetup
             case "Sitka_NeedleSprigs_BaseColorAlpha":
             case "Sitka_Pole_Foliage":
             case "Foliage":
-            case "RingFoliage":
                 return family == Family.Crop ? "Sitka_Needles" : "SS_Benchmark_Needles";
             case "Beech_Bark":
             case "Beech_Bark_Albedo":
@@ -523,7 +460,6 @@ public static class ForestryAssetSetup
             case "PruningScars":
                 return family == Family.Crop ? "Pruning_HealedScar" : "SS_Benchmark_WeatheredScar";
             case "SS_Benchmark_Bark":
-            case "RingBranches":
                 return "SS_Benchmark_Bark";
             case "SS_Benchmark_Needles":
                 return "SS_Benchmark_Needles";
@@ -540,14 +476,6 @@ public static class ForestryAssetSetup
                 return "Forest_RootPlate_SoilLighter";
             case "Forest_Weathered_RootWood":
                 return "Forest_Weathered_RootWood";
-            case "SS_Ring_DamagedBarkEdge":
-            case "SS_Ring_ExposedLongitudinalWood":
-                return "SS_Ring_ExposedWood";
-            case "SS_Ring_WeatheredBarkEdge":
-            case "SS_Ring_WeatheredExposedWood":
-                return "SS_Ring_WeatheredWood";
-            case "SS_Ring_DeadBranches":
-                return "SS_Ring_DeadBranches";
             default:
                 throw new InvalidOperationException("Unmapped FBX material '" + embeddedName + "' (family " + family + ").");
         }
@@ -637,10 +565,7 @@ public static class ForestryAssetSetup
 
     private static string PropPrefabPath(string asset)
     {
-        return (asset.StartsWith("SS_Brash", StringComparison.Ordinal)
-            || asset.StartsWith("SS_Windthrow", StringComparison.Ordinal)
-                ? $"{Prefabs}/Ground/{asset}.prefab"
-                : $"{Prefabs}/Defects/{asset}.prefab");
+        return $"{Prefabs}/Ground/{asset}.prefab";
     }
 
     private static GameObject PropPrefab(string asset)
@@ -683,13 +608,7 @@ public static class ForestryAssetSetup
         var names = new List<string>();
         foreach (TreeBase treeBase in TreeBases)
             if (treeBase.group == group)
-            {
-                if (group == Group.SitkaMature && treeBase.name != "Sitka_Mature_Benchmark_01")
-                    continue;
-                if (group == Group.SitkaPole && treeBase.name != "Sitka_Young_02")
-                    continue;
                 names.Add(treeBase.name);
-            }
         property.arraySize = names.Count;
         for (int i = 0; i < names.Count; i++)
         {
@@ -767,9 +686,7 @@ public static class ForestryAssetSetup
         {
             case Family.Crop: return PruningRoot + "/Materials";
             case Family.Benchmark: return BenchmarkRoot + "/Materials";
-            case Family.Ground: return GroundRoot + "/Materials";
-            case Family.Coarse: return CoarseRoot + "/Materials";
-            default: return RingRoot + "/Materials";
+            default: return GroundRoot + "/Materials";
         }
     }
 
@@ -779,9 +696,7 @@ public static class ForestryAssetSetup
         {
             case Family.Crop: return PruningRoot + "/Textures";
             case Family.Benchmark: return BenchmarkRoot + "/Textures";
-            case Family.Ground: return GroundRoot + "/Textures";
-            case Family.Coarse: return CoarseRoot + "/Textures";
-            default: return RingRoot + "/Textures";
+            default: return GroundRoot + "/Textures";
         }
     }
 }

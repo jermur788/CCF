@@ -121,7 +121,6 @@ public sealed class TeachingDiagram : VisualElement
     // ---- design units -> pixels ----
     private float PX(float x) => (offsetX + x * panelScale) * scale;
     private float PY(float y) => (offsetY + y * panelScale) * scale;
-    private float PR(float r) => r * panelScale * scale;
     private Vector2 Pt(float x, float y) => new Vector2(PX(x), PY(y));
     // A stroke is the design width scaled with its panel, but never thinner than the minimum.
     private float Stroke(float width) => Mathf.Max(Plan.StrokeMinimum, width * panelScale) * scale;

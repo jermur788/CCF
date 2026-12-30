@@ -16,7 +16,6 @@ public static class ForestSceneBuilder
     private const string MeshesFolder = "Assets/ForestPrototype/Meshes";
     private const string ConiferCanopyPath = PrefabsFolder + "/PF_ConiferCanopy.prefab";
     private const string NaturePackFolder = "Assets/InnerverseInteractive/Ultimate Nature – Starter";
-    private const string NatureSprucePrefabPath = NaturePackFolder + "/Environment/Trees/Fir/Prefabs/UNS_Spruce_01.prefab";
     private const string NatureStumpPrefabPath = NaturePackFolder + "/Environment/Props/Logs/Prefabs/UNS_Stump.prefab";
     private const string SitkaMaturePrefabPath = PrefabsFolder + "/Forestry/Pruning/Sitka_Mature_Benchmark_01/Sitka_Mature_Benchmark_01_Unpruned.prefab";
     private const string SitkaSeedlingPrefabPath = PrefabsFolder + "/SitkaSeedling01.prefab";

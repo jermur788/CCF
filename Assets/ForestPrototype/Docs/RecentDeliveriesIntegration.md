@@ -50,7 +50,7 @@ authored pruning states. The approved refined bent/cavity variants retain
 their existing deterministic distribution. The older Mature 01/02/03,
 OldLarge 01/02 and Pole 01 families are removed from the active spawner pools;
 the standalone `SitkaMature01` / `SitkaPole01` fallbacks are also replaced.
-The imported historical art remains available in the library.
+That older art was removed from the project on 2026-12-30. Git history keeps it.
 
 All scene creation and art-rewiring paths use the same restricted pools.
 Existing scenes can be updated using **Tools → Forest Prototype → Remove

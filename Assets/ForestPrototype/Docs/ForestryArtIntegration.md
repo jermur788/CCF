@@ -10,15 +10,18 @@ Source `.blend` files and authoring scripts stay on ZX20 and are not imported.
 
 | Art folder | Contents | Wired into gameplay |
 | --- | --- | --- |
-| `Art/CropTreePruning/` | 12 tree bases × 7 pruning states × 3 LODs (252 FBX) | yes |
+| `Art/CropTreePruning/` | 6 tree bases × 7 pruning states × 3 LODs (126 FBX) | yes |
 | `Art/SitkaMatureBenchmark/` | refined mature Sitka × 7 pruning states × 3 LODs | yes |
 | `Art/ForestryGround/` | 4 brash piles + 2 windthrow root plates × 3 LODs | brash yes; root plates ready, not spawned |
-| `Art/CoarseBranchSet/` | 3 coarse-branch defect stages × 3 LODs | ready, not spawned |
-| `Art/SitkaRingBarked/` | fresh/dead ring-barked Sitka × 3 LODs | ready, not spawned |
+
+On 2026-12-30 the unused art was removed from the project: the Sitka Mature
+01/02/03, OldLarge 01/02 and Pole 01 pruning bases, `Art/CoarseBranchSet/` and
+`Art/SitkaRingBarked/`, with their prefabs. Git history before that date keeps
+the files.
 
 Built by `Tools → Forest Prototype → Build All Forestry Art`
 (`Editor/ForestryAssetSetup.cs`): URP materials per package, then LODGroup
-prefabs under `Prefabs/Forestry/{Pruning,Ground,Defects}`, then scene wiring
+prefabs under `Prefabs/Forestry/{Pruning,Ground}`, then scene wiring
 for `ForestTest` and `MixedSpeciesTest`. Rebuild is idempotent.
 
 ## Pruning states = authoritative pruning data
@@ -37,8 +40,8 @@ its pruning state:
 The five-year scar threshold is visual-only [D] and mirrors the pruning
 recovery interval. Base assignment:
 
-- Sitka mature: benchmark, Mature 01/02/03, OldLarge 01/02 (6 looks).
-- Sitka pole: Pole 01, Young 02.
+- Sitka mature: benchmark.
+- Sitka pole: Young 02.
 - Beech: Mature 01/02. Sessile Oak mature: Mature 01/02; pole: Young 01.
 
 Trees keep legacy `SitkaMature01`/`SitkaPole01`/… prefabs as fallback where no
@@ -72,14 +75,9 @@ variants, alongside the unchanged canonical/reference results.
 
 ## Not spawned (awaiting a simulated state)
 
-- `Sitka_RingBarked_01` fresh/dead — implies a ring-barking treatment and
-  standing-dead/snag state that Scenario One does not record.
-- `SS_CoarseBranch_Set` — defect-tree look; the pruning brief requires
-  pruning states for any crop-tree visual, which this set does not have.
 - `SS_WindthrowBase_*` — implies windthrow/uprooting events.
 
-Importing them as ready prefabs costs nothing; spawn them only when the
-matching causal state exists (deferred per the Flora & Fauna decision log).
+Spawn them only when the matching causal state exists (deferred per the Flora & Fauna decision log).
 
 ## Materials and import settings
 
