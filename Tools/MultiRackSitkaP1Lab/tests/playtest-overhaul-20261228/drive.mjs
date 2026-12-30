@@ -153,7 +153,7 @@ await withFreshServer(async ({ url }) => {
     await click('#execute:enabled');
     await step('advance1');
     await advance(2);
-    await step('follow-up');
+    await step('review');
     if (await page.evaluate(() => store.state.areaId !== 'MA-A')) await key('q');
     await page.waitForFunction(() => store.state.areaId === 'MA-A' && !store.state.busy);
     const visitNext = async id => {
@@ -162,19 +162,23 @@ await withFreshServer(async ({ url }) => {
       await page.waitForFunction(last => store.selectedId() && store.selectedId() !== last && !store.state.busy, before);
       await step(id);
     };
-    await visitNext('follow-up');
+    // Then vs. Now comes first, then the walk (here on the map), then the Rack 1 check.
+    await visitNext('review');
+    await visitNext('review');
+    await select('R1-99');
+    await step('review');
+    await click('#tutorial-continue');
+    await step('follow-up');
     await visitNext('follow-up');
     await select('R1-99');
     await step('follow-up');
     await click('#tutorial-continue');
-    await step('review');
-    await visitNext('review');
-    await select('R1-99');
-    await step('review');
+    await step('rack1-check');
+    if (await page.locator('#side').getAttribute('data-pane') !== 'tree') await click('[data-pane-button="tree"]');
     await page.locator('.comp-rows input[data-draft]:enabled').first().click();
     await click('#add-button');
     await page.waitForFunction(() => !store.state.busy && store.state.view.pending.length);
-    await step('review');
+    await step('rack1-check');
     await click('#tutorial-continue');
     await step('wave2');
     await click('#extend-tab');

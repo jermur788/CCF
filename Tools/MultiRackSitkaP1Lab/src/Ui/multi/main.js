@@ -25,7 +25,7 @@ import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, rende
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, competitorTag, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
-import { closeCompareAfterHalf, renderPlanCompare, renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, extendInspection, planCompareHighlights, togglePlanCompare, renderRack, renderExtendTreatment, extendTreatmentAvailable, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
+import { extendKeepsSelection, showExtendSelection, closeCompareAfterHalf, renderPlanCompare, renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, extendInspection, planCompareHighlights, togglePlanCompare, renderRack, renderExtendTreatment, extendTreatmentAvailable, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { decorateControls, lessonById } from './tutorial/curriculum.js';
 import { extractionRackFrame, onExtractionRackPaneChange, renderExtractionRack, startScenarioTwo, wireExtractionRack } from './panels/extraction-rack.js';
 import { initIntro } from './intro/intro.js';
@@ -3464,10 +3464,12 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     if (!treeIn(areaId, treeId)) return;
     if (state.batch || state.queueRunning) { waitForBatch(); return; }
     cancelChooseTreeCoalesce();
+    // Then vs. Now and Extend keep their panel open, so picking a tree there does not lose the player's place.
+    const shown = hooks.keepsThenNow?.(areaId, treeId) ? 'history' : extendKeepsSelection() ? 'extend' : 'tree';
     const pane = byId('pane-tree');
     const top = tabScroll?.pick === state.mapPick && tabScroll.applied === pane.scrollTop ? tabScroll.top : pane.scrollTop;
     state.mapPick += 1;
-    tabScroll = keepScroll ? { pick: state.mapPick, top, applied: pane.scrollTop } : null;
+    tabScroll = keepScroll && shown === 'tree' ? { pick: state.mapPick, top, applied: pane.scrollTop } : null;
     state.selectedJuvenile = null;
     if (state.mapMode !== 'tree') {
       state.plantDraft = null;
@@ -3496,8 +3498,14 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     } else {
       clearCompetition();
     }
-    dirtyPanes.delete('tree'); // drawn by the renderAll below, not once more when the pane opens
-    showPane('tree', { callerDraws: true });
+    if (shown === 'tree') {
+      dirtyPanes.delete('tree'); // drawn by the renderAll below, not once more when the pane opens
+      showPane('tree', { callerDraws: true });
+    } else {
+      dirtyPanes.add('tree');
+      if (shown === 'history') hooks.showThenNow();
+      else showExtendSelection();
+    }
     if (state.competitionTarget) {
       // The tree's own card is drawn at once: callers focus its heading straight away and must not find the previous tree there.
       renderTreeDetailsOnly();

@@ -334,6 +334,8 @@ function activateStep(lesson, entry, step, snapshot) {
     entry.completed = true;
     return;
   }
+  // Stage 2 counts new marks and work from its first card, before the follow-up walk opens. Keep that starting point.
+  if (step.id === 'follow-up' && snapshot?.view && entry.baselines['follow-up']?.sessionId === snapshot.view.sessionId) return;
   // The opening walk can already have marked the first Crop Tree before the cards ahead of the crop step close. Progress saved
   // before the navigation cards existed has only the metrics card's baseline.
   const opening = entry.baselines['look-around'] || entry.baselines['stand-metrics'];
@@ -464,7 +466,7 @@ function readReady(step) {
   }
   if (step.id === 'review') {
     const crops = state.view?.areas.flatMap(area => area.cropTreeIds);
-    return !crops?.length || (crops.includes(selectedId()) && byId('side').dataset.pane === 'tree' && !state.inspectorCollapsed);
+    return !crops?.length || (crops.includes(selectedId()) && ['tree', 'history'].includes(byId('side').dataset.pane) && !state.inspectorCollapsed);
   }
   return true;
 }
@@ -741,6 +743,44 @@ function showsThenNow(lesson) {
 // earlier home). Both copies are built from the same stored picture and the same current readings.
 const THEN_NOW_BOX_IDS = Object.freeze(['learn-then-now', 'history-then-now']);
 
+// The Crop Tree the player has selected, when a later stage compares it with its own earlier reading. Null keeps the tree
+// the first stage recorded.
+function pickedThenNow(lesson) {
+  if (typeof lesson?.thenNowFrom !== 'string' || !state.view) return null;
+  const areaId = state.areaId;
+  const treeId = selectedId();
+  if (!treeId || !state.view.areas.find(area => area.areaId === areaId)?.cropTreeIds.includes(treeId)) return null;
+  const reading = earlierReading(progress?.lessons[lesson.thenNowFrom], state.view, areaId, treeId);
+  return reading || comparingCrops() ? { areaId, treeId, reading } : null;
+}
+
+// Stage 2's Then vs. Now card, on its own starter woodland.
+function comparingCrops() {
+  const lesson = activeLesson();
+  return Boolean(lesson?.stage === 2 && lesson.scenarioId === 'scenario-1' && state.view && state.scenarioOneWoodland &&
+    currentStep(lesson, lessonEntry(progress, lesson.lessonId))?.id === 'review');
+}
+
+// True when picking this tree should change the open comparison instead of opening the Tree tab.
+function keepsThenNow(areaId, treeId) {
+  return comparingCrops() && !state.inspectorCollapsed && byId('side').dataset.pane === 'history' &&
+    Boolean(state.view.areas.find(area => area.areaId === areaId)?.cropTreeIds.includes(treeId));
+}
+
+// Draw the comparison for the tree just picked, and bring it into view.
+function showThenNow() {
+  const lesson = activeLesson();
+  if (!lesson) return;
+  ui.thenNowPick = thenNowPickKey(lesson);
+  renderThenNow(lesson, lessonEntry(progress, lesson.lessonId));
+  byId('learn-then-now').scrollIntoView({ block: 'nearest' });
+}
+
+function thenNowPickKey(lesson) {
+  const picked = pickedThenNow(lesson);
+  return picked ? picked.areaId + '|' + picked.treeId : null;
+}
+
 function renderThenNow(lesson, entry) {
   for (const id of THEN_NOW_BOX_IDS) {
     const box = document.getElementById(id);
@@ -752,7 +792,19 @@ function renderThenNowInto(box, lesson, entry) {
   if (!showsThenNow(lesson)) { box.replaceChildren(); box.hidden = true; return; }
   box.hidden = false;
   const heading = el('h3', { class: 'tutorial-subheading' }, CHROME.thenNowHeading);
-  const snap = thenSnapshotOf(lesson, entry);
+  const recorded = thenSnapshotOf(lesson, entry);
+  const picked = pickedThenNow(lesson);
+  const pickedOther = picked && !(recorded?.areaId === picked.areaId && recorded?.treeId === picked.treeId);
+  if (pickedOther && !picked.reading) {
+    box.replaceChildren(heading, el('p', { class: 'small-note', 'data-then-now': 'none' }, el('strong', null, CHROME.rowTree + ' ' + treeLabel(picked.treeId)),
+      ' · No earlier reading for this tree. Select a Crop Tree you marked in Stage 1.'));
+    return;
+  }
+  // Another Crop Tree has its own earlier diameter and crown. The stand's earlier totals belong to the same woodland, so they
+  // are shown only when the two were read in the same year.
+  const snap = pickedOther && recorded?.then ? { ...recorded, areaId: picked.areaId, treeId: picked.treeId, then: { year: picked.reading.year,
+    tree: { status: 'Living', dbhCm: picked.reading.dbhCm, crownRadiusM: picked.reading.crownRadiusM },
+    summary: picked.reading.year === recorded.then.year ? recorded.then.summary : null } } : recorded;
   if (!snap) {
     const empty = typeof lesson.thenNowFrom === 'string' ? CHROME.thenNowFromEmpty : CHROME.thenNowEmpty;
     box.replaceChildren(heading, el('p', { class: 'small-note' }, empty));
@@ -802,6 +854,7 @@ function renderThenNowInto(box, lesson, entry) {
     el('p', { class: 'tn-head' }, el('strong', null, CHROME.rowTree + ' ' + treeLabel(snap.treeId)),
       ' · ' + statusWord(then) + ' → ' + statusWord(now)),
     tnCard('dbh', CHROME.rowDbh, 'cm', 1, then.tree && then.tree.dbhCm, now.tree && now.tree.dbhCm, thenLabel, nowLabel),
+    tnCard('crown', CHROME.rowCrown, 'm', 2, then.tree && then.tree.crownRadiusM, now.tree && now.tree.crownRadiusM, thenLabel, nowLabel),
     competitionCard,
     tnCard('basal', CHROME.rowBasal, 'm²/ha', 1, then.summary && then.summary.basalAreaM2PerHa, now.summary && now.summary.basalAreaM2PerHa,
       thenLabel, nowLabel, 'Two recorded readings, not a trend line.'));
@@ -1927,6 +1980,21 @@ export function migrateLessonEntry(lesson, entry) {
       entry.activeStepId = 'review';
       changed = true;
     }
+    // The walk used to come before Then vs. Now. A save still waiting for that walk compares first. A save already past
+    // Then vs. Now or the Rack 1 check is never sent back to them.
+    const done = entry.completedStepIds;
+    if (entry.activeStepId === 'follow-up' && !done.includes('review')) {
+      entry.activeStepId = 'review';
+      changed = true;
+    }
+    const past = id => entry.activeStepId === id || done.includes(id);
+    if ((entry.completed || ['wave2', 'stand-scan', 'execute', 'advance2'].some(past)) && entry.course === 4) {
+      for (const id of ['review', 'follow-up', 'rack1-check']) {
+        if (done.includes(id)) continue;
+        done.push(id);
+        changed = true;
+      }
+    }
   }
   if (lesson.scenarioId === 'scenario-1') {
     // The retired observation followed execution. Keep its saved history and resume at the year choice.
@@ -2082,6 +2150,8 @@ export function initTutorial() {
   hooks.tutorialControl = tutorialControl;
   hooks.lessonSaved = (view, saved) => { if (linkSavedReadings(progress, view, saved)) persist(); };
   hooks.lessonLoaded = (view, slot, restored) => { if (linkLoadedReadings(progress, view, slot, restored)) persist(); };
+  hooks.keepsThenNow = keepsThenNow;
+  hooks.showThenNow = showThenNow;
   hooks.treeReading = (areaId, id) => earlierReading(progress.lessons['01-reading-releasing'], state.view, areaId, id);
   hooks.followUpExtensionHint = preview => {
     const lesson = activeLesson();
@@ -2580,6 +2650,14 @@ export function tutorialAfterRender(st) {
     } else {
       ui.menuDirty = true;
     }
+  }
+  // Selecting another Crop Tree changes the comparison only, not the step card.
+  const pick = thenNowPickKey(lesson);
+  if (pick !== ui.thenNowPick) {
+    ui.thenNowPick = pick;
+    ui.thenNowDirty = true;
+    ui.thenNowArgs = [lesson, entry];
+    flushTutorialPanels();
   }
   // A walk or a resumed lesson can leave the Tree panel closed. Open it once, then let the player explore.
   if (step?.id !== 'competitor-icons' || sessionChanged) ui.competitorVisit = null;

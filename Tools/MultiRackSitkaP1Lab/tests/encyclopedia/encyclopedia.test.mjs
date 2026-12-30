@@ -125,8 +125,8 @@ assert.equal(topicForTutorialStep('01-reading-releasing', 'thinning-execute'), '
 for (const [key, topicId] of Object.entries({
   '01-reading-releasing/look-around': 'trees-lens',
   '01-reading-releasing/solo-one': 'crop-trees',
-  's1-02-second-thinning/follow-up': 'crown-thinning',
   's1-02-second-thinning/review': 'average-dbh',
+  's1-02-second-thinning/follow-up': 'crown-thinning',
   's1-02-second-thinning/execute': 'crown-thinning',
   '02-bringing-on-next-generation/gap': 'regeneration-lens',
   's1-04-expanding-light/structure': 'ccf',
@@ -144,7 +144,7 @@ const reasonSteps = scenarioOneLessonIds().map(lessonById).flatMap((lesson) => l
 // explanation keep one. This is the approved table, so another stage or another reason fails until it is agreed too.
 assert.deepEqual(reasonSteps.map((r) => r.key), [
   ...['look-around', 'crop', 'mark', 'habitat', 'solo-one', 'rack1-framework', 'rack2-thinning', 'thinning-execute'].map((id) => '01-reading-releasing/' + id),
-  ...['follow-up', 'review', 'execute'].map((id) => 's1-02-second-thinning/' + id),
+  ...['review', 'follow-up', 'execute'].map((id) => 's1-02-second-thinning/' + id),
   ...['gap', 'inspect-gap', 'choose-planting', 'inspect-young-trees'].map((id) => '02-bringing-on-next-generation/' + id),
   ...['structure', 'independent'].map((id) => 's1-04-expanding-light/' + id)]);
 // The controls lesson teaches no forestry and has none.

@@ -3,7 +3,7 @@ import { fieldIcon, fieldTag, fieldTagData, iconDescription } from '../map/map-k
 import { announce, currentFence, ensureScenarioTwo, readOnlyPost, run } from '../api.js';
 import { load as loadTutorialProgress } from '../tutorial/persistence.js';
 import { svg, actionIcon, approvePlanLabel, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
-import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonText, ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, unknownRackChoices, visibleLaneIds } from '../store.js';
+import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonText, groupByOrigin, baseStatusText, isHabitatTree, ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, unknownRackChoices, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -136,10 +136,12 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
     if (removable) head.push(el('span', { class: 'sr-only' }, 'Remove'));
     const tip = (state.economy && state.economy.fellContractorTooltip) ||
       'Commercial production felling is contractor-only — not ordinary owner DIY.';
-    return el('table', { class: 'plan-table', 'data-plan-table': approved ? 'approved' : 'pending', 'data-area': areaId },
+    return el('table', { class: 'plan-table' + (econ ? ' has-money' : ''), 'data-plan-table': approved ? 'approved' : 'pending', 'data-area': areaId },
       el('caption', { class: 'sr-only' }, (approved ? 'Approved' : 'Pending') + ' Fell orders in ' + areaName(areaId)),
       el('thead', null, el('tr', null, ...head.map((name) => el('th', { scope: 'col' }, name)))),
-      el('tbody', null, ...orders.map((order) => {
+      el('tbody', null, ...(groupByOrigin(orders, approved ? state.view.approved?.orders : state.view.pending) ?? [{ orders }]).flatMap(group => [
+        group.origin ? el('tr', null, el('th', { scope: 'rowgroup', colspan: head.length }, originHeading('span', group))) : null,
+        ...group.orders.map((order) => {
         const tree = treeIn(order.areaId, order.treeId);
         return el('tr', { 'data-plan-row': order.treeId, 'data-area': order.areaId },
           el('th', { scope: 'row', class: 'mono plan-tree', title: orderReasonText(order.reason) },
@@ -153,7 +155,7 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
             'data-area': order.areaId, 'data-focus-key': 'remove:' + order.treeId,
             'aria-label': label('MultiRemoveFromPlan') + ': ' + treeLabel(order.treeId), title: label('MultiRemoveFromPlan') },
           el('span', { 'aria-hidden': 'true' }, '×'), el('span', { class: 'plan-remove-word' }, 'Remove'))) : null);
-      })));
+      })])));
   }
 
   // ---- CCF-2D-UI-REDESIGN R2/R3: compact summary and the server basal-area projection ------------------------------------
@@ -691,6 +693,49 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
     state.extendTreatment = { open: true, sourceRackId, ids: [] };
   }
 
+  // Leaving Extend for another tab closes its proposal. The source sample and ticked racks are the player's own choices, so
+  // they come back when Extend opens again in the same woodland and year. Applying the marks ends that.
+  function openExtendPane() {
+    const kept = state.extendKept;
+    const same = kept && kept.sessionId === state.view?.sessionId && kept.year === state.view.source.ecologicalYear &&
+      allAreas().some(area => area.areaId === kept.sourceRackId);
+    resetExtend(same ? kept.sourceRackId : defaultSourceRackId());
+    if (same && kept.included) state.extendTreatment.included = kept.included;
+    state.extendKept = null;
+  }
+  function keepExtendChoices() {
+    const et = state.extendTreatment;
+    state.extendKept = et && state.view ? { sessionId: state.view.sessionId, year: state.view.source.ecologicalYear,
+      sourceRackId: et.sourceRackId, included: et.included } : null;
+  }
+
+  // Picking a tree on the map while Extend is open keeps the panel and its proposal, and shows the tree here.
+  export function extendKeepsSelection() {
+    return Boolean(state.extendTreatment?.open && !state.inspectorCollapsed && byId('side').dataset.pane === 'extend' &&
+      extendTreatmentAvailable());
+  }
+  export function showExtendSelection() {
+    const et = state.extendTreatment;
+    et.picked = { areaId: state.areaId, treeId: state.selected[state.areaId] };
+    renderExtendTreatment();
+    byId('extend-picked')?.scrollIntoView({ block: 'nearest' });
+  }
+  function pickedCard(et) {
+    const at = et.picked;
+    const item = at && at.areaId === state.areaId && state.selected[at.areaId] === at.treeId ? itemOf(at.areaId, at.treeId) : null;
+    if (!item) return null;
+    const name = treeLabel(at.treeId);
+    const open = el('button', { type: 'button', class: 'secondary small', 'data-focus-key': 'extend-picked-open' }, 'Open Tree panel');
+    open.addEventListener('click', () => { showPane('tree'); byId('inspector-heading').focus(); });
+    const close = el('button', { type: 'button', class: 'secondary small', 'data-focus-key': 'extend-picked-close' }, 'Close');
+    close.addEventListener('click', () => { et.picked = null; renderExtendTreatment(); });
+    return el('section', { id: 'extend-picked', class: 'extend-inspection', 'aria-label': 'Selected ' + name },
+      el('div', { class: 'extend-inspection-head' }, el('strong', null, 'Selected ' + name), close),
+      el('p', null, speciesLabel(speciesOf(at.treeId)) + ' · ' + (item.isCrop ? 'Crop Tree' : isHabitatTree(at.areaId, at.treeId) ? 'Habitat Tree' :
+        item.status === 'Living' ? 'No mark' : item.status === 'PendingFell' ? 'Marked for Fell' : baseStatusText(item))),
+      el('p', null, 'To change its mark, open the Tree panel. Your Extend choices are kept.'), open);
+  }
+
   // Whether this rack has a tree to fell, or one felled this year: read from the orders and tree records already on the page.
   // True, false, or null when the page cannot tell because the rack's trees are not loaded. Only a certain false saves a
   // question the engine is bound to refuse; what may be copied, and how, stays the engine's decision.
@@ -749,7 +794,7 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
     if (!et?.open || !extendTreatmentAvailable() || state.busy || blocked()) return;
     if (et.catalogue && et.key === rootKey()) return readProposal(et, et.ids);
     resetExtend(et.sourceRackId);
-    Object.assign(state.extendTreatment, { included: et.included, inspecting: et.inspecting });
+    Object.assign(state.extendTreatment, { included: et.included, inspecting: et.inspecting, picked: et.picked });
     await readProposal(state.extendTreatment, null);
     // The panel was empty for a moment and lost its place: show the tree being inspected again.
     if (extendInspection()) showInspectionCard();
@@ -867,6 +912,7 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
       // Open the result before advancing. The automatic pane change must not also
       // complete the next card, which asks the player to review the plan.
       if (state.extendTreatment === et) showPane('plan');
+      state.extendKept = null;
       const [rack1, rack2] = allAreas();
       if (et.sourceRackId === rack1?.areaId && et.ids.includes(rack2?.areaId)) hooks.tutorialControl?.('extend-applied');
       announce('Applied ' + p.proposedCropTreeCount + ' Crop and ' + p.proposedHabitatTreeCount + ' Habitat marks. ' +
@@ -1023,6 +1069,8 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
         !et.ids.length ? 'No target selected.' : !total ? 'No proposed changes.' : '');
     byId('extend-treatment').dataset.extendState = stale ? 'stale' : et.pending ? 'reading' : et.refusal ? 'refused' : p ? 'ready' : 'idle';
     const nodes = [];
+    const picked = pickedCard(et);
+    if (picked) nodes.push(picked);
     const sample = [snapshot(et.sourceRackId)];
     if (!stale && et.noFelling) nodes.push(el('div', { class: 'extend-advice', 'data-extend-advice': 'no-felling' },
       el('p', null, el('strong', null, 'Nothing to copy from ' + rackName(et.sourceRackId) + ' yet')), el('p', null, noFellingAdvice(et.sourceRackId))));
@@ -1257,8 +1305,24 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
           el('div', { class: 'order-action' }, actionIcon(fell ? 'ccf-action-fell' : 'ccf-action-prune'),
             el('span', { class: 'order-kind' }, kind), ' · ' + dbh)), details, remove);
     };
+    // With Extend orders in the plan, the player's own Fell orders come first under their own heading in every rack.
+    const groups = groupByOrigin(fells, state.view.pending);
     return el('ul', { class: 'pending-trees', 'aria-label': 'Pending trees in ' + rackName(areaId) },
-      ...fells.map(order => row(order, 'Fell')), ...prunes.map(order => row(order, 'Prune')));
+      ...(groups ? groups.flatMap(group => [originHeading('li', group), ...group.orders.map(order => row(order, 'Fell'))])
+        : fells.map(order => row(order, 'Fell'))), ...prunes.map(order => row(order, 'Prune')));
+  }
+
+  function originHeading(tag, group) {
+    return el(tag, { class: 'order-origin is-' + group.origin, 'data-order-origin': group.origin }, el('strong', null, group.text),
+      ' · ' + group.orders.length + ' Fell');
+  }
+
+  // One line above the racks: how the plan's Fell orders split. The parts always add up to the Fell count.
+  function originSummary(orders) {
+    const groups = groupByOrigin(orders);
+    if (!groups) return null;
+    return el('p', { class: 'plan-origins', 'data-plan-origins': String(orders.length) }, el('strong', null, orders.length + ' Fell'), ' = ',
+      groups.map(group => group.orders.length + ' ' + group.text[0].toLowerCase() + group.text.slice(1)).join(' + '));
   }
 
   export function pruneList(orders, approved, removable) {
@@ -1461,8 +1525,11 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
         : justExecuted ? 'Work carried out · recorded in History' : 'Nothing marked yet';
   }
 
+  // The lists open at once with Money on (the quote sits above them) and when Extend and hand-made orders are mixed.
   function approvedOrders(kind, orders, contents) {
-    return el('details', { class: 'work-plan-orders-collapse' },
+    const key = orders[0].areaId + ':' + kind;
+    const previous = byId('approved-areas').querySelector('details[data-approved-list="' + CSS.escape(key) + '"]');
+    return el('details', { class: 'work-plan-orders-collapse', 'data-approved-list': key, open: previous ? previous.open : isEconomyEnabled() || Boolean(groupByOrigin(state.view.approved.orders)) },
       el('summary', null, 'Approved ' + kind + ' orders (' + plural(orders.length, 'tree', 'trees') + ')'),
       contents);
   }
@@ -1495,6 +1562,7 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
     renderPlanStages(plan, pendingCount, pendingP.length + pendingC.length + pendingPl.length + pendingS.length);
     byId('plan-scope').textContent = label('MultiLastLivingRefused') + '.';
     byId('readout-unavailable').hidden = readoutState() !== 'unavailable';
+    byId('pane-plan').setAttribute('data-money-on', String(isEconomyEnabled()));
     renderEconomyQuote();
     byId('pending-total').textContent = pendingCount === 0 ? 'No pending orders' : pendingS.length > 0 ?
       plural(pendingCount, 'pending order', 'pending orders') :
@@ -1503,7 +1571,7 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
         : workTotals(view.pending.length, pendingP.length, pendingC.length, pendingPl) + ' pending · nothing executed yet';
     // R4: racks with work get a compact section; racks without work are listed on one line instead of one block each.
     const pendingEmpty = [];
-    const pendingSections = [];
+    const pendingSections = [originSummary(view.pending)].filter(Boolean);
     let singleRack = '';
     for (const area of allAreas()) {
       const orders = ordersIn(view.pending, area.areaId);
@@ -1581,7 +1649,7 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
       plan.source.ecologicalYear + ' · Execute keeps the year at ' + view.source.ecologicalYear + verdict;
     statusBox.setAttribute('data-plan-state', 'approved');
     const approvedEmpty = [];
-    const approvedSections = [];
+    const approvedSections = [originSummary(plan.orders)].filter(Boolean);
     for (const area of allAreas()) {
       const orders = ordersIn(plan.orders, area.areaId);
       const prunes = ordersIn(approvedP, area.areaId);
@@ -2073,8 +2141,9 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
     if (typeof hooks.expandInspector === 'function') hooks.expandInspector();
     const previous = byId('side').getAttribute('data-pane');
     if (name === 'extend' && !extendTreatmentAvailable()) return;
-    if (name !== previous && name === 'extend') resetExtend(defaultSourceRackId());
+    if (name !== previous && name === 'extend') openExtendPane();
     if (name !== previous && previous === 'extend') {
+      keepExtendChoices();
       state.extendTreatmentRequest++;
       state.extendTreatment = null;
     }

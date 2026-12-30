@@ -566,7 +566,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     await fit('complete');
     await shot('complete');
     await page.getByRole('button', { name: 'Start Stage 2', exact: true }).click();
-    await step('follow-up');
+    await step('review'); // Then vs. Now comes before the Year 4 walk
     assert.equal((await view()).source.ecologicalYear, 4);
     assert.equal(registrations.length, live ? 2 : 0);
     assert.equal(await page.evaluate(() => {

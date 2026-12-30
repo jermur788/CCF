@@ -67,9 +67,12 @@ export function returnToast(walk) {
   const marks = n => n + (n === 1 ? ' draft mark' : ' draft marks');
   const less = removed ? ' ' + removed + (removed === 1 ? ' mark was' : ' marks were') + ' removed.' : '';
   if (walk.mapOnly) return marks(staged) + ' added on the Stand Map to ' + rack + '.' + less + ' Nothing was approved or felled.';
-  if (!walk.changes.length) return 'Back from your 3D walk of ' + rack + '. No draft marks came back.';
-  return marks(staged) + ' arrived from your 3D walk of ' + rack + '.' + less +
-    ' Nothing was approved or felled.';
+  // Planting and shelter orders placed on the walk. An older reply has no list.
+  const placed = walk.planting?.length ?? 0;
+  const planted = placed ? placed + (placed === 1 ? ' planting order is' : ' planting orders are') + ' in Work Plan. ' : '';
+  if (!walk.changes.length) return 'Back from your 3D walk of ' + rack + '. ' + (planted ? planted + 'Nothing was approved or planted.' : 'No draft marks came back.');
+  return marks(staged) + ' arrived from your 3D walk of ' + rack + '.' + less + ' ' + planted +
+    'Nothing was approved or felled.';
 }
 
 // How long the return toast stays before it fades by itself, and the fade. It never takes focus or blocks a click.

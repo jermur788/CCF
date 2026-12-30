@@ -1917,6 +1917,23 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .plan-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .82rem; }
 .plan-table th, .plan-table td { padding: .25rem .1rem; border-bottom: 1px solid var(--edge); text-align: left; }
 .plan-table :is(.exec-pill, .disp-pill) { white-space: normal; padding: 0; }
+/* Money on adds two columns. Fixed shares keep "Disposition" and the pills on one line inside the 376 px panel. */
+.plan-table.has-money { font-size: .78rem; }
+.plan-table.has-money :is(th, td) { padding-inline: .15rem; }
+.plan-table.has-money thead th { white-space: nowrap; }
+.plan-table.has-money thead th:nth-child(1) { width: 21%; }
+.plan-table.has-money thead th:nth-child(2) { width: 17%; }
+.plan-table.has-money thead th:nth-child(3) { width: 14.5%; }
+.plan-table.has-money thead th:nth-child(4) { width: 25.5%; }
+.plan-table.has-money .plan-tree { white-space: nowrap; }
+.plan-table.has-money :is(.exec-pill, .disp-pill) { padding: .1rem .35rem; border-radius: 8px; font-size: .7rem; line-height: 1.2; }
+/* Which orders came from Extend and which the player added. */
+.order-origin { padding: .3rem .1rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: .84rem; }
+.order-origin strong { color: var(--approved); }
+.order-origin.is-manual strong { color: var(--s2-butter); }
+.plan-table .order-origin { display: block; border: 0; padding: .1rem 0; font-weight: 400; }
+.plan-origins { margin: 0 0 .3rem; font-size: .84rem; color: var(--muted); }
+.plan-origins strong { color: var(--text); }
 #pane-plan .disp-compact { flex-wrap: wrap; }
 #pane-plan .economy-quote table, #pane-plan .plan-compare-table { table-layout: fixed; width: 100%; }
 #pane-plan .plan-compare-count, #pane-plan .economy-quote :is(td, th) { white-space: normal; }
@@ -1950,6 +1967,35 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   #batch-prune-heading { font-size: 1.05rem; }
   .plan-commit-note { font-size: .8rem; margin-bottom: .35rem; }
   .plan-commit-actions button { min-height: 38px; font-size: .86rem; }
+}
+/* Money on, short windows: every figure stays, each on its own line, so the first order is in view. Money off is unchanged. */
+@media (max-height: 820px) {
+  #pane-plan[data-money-on="true"] #plan-metrics .plan-metric { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 .3rem; padding: .2rem .4rem; }
+  #pane-plan[data-money-on="true"] #plan-metrics .plan-metric-value { font-size: 1.1rem; }
+  #pane-plan[data-money-on="true"] #plan-metrics .plan-metric dt { letter-spacing: 0; text-transform: none; }
+  #pane-plan[data-money-on="true"] .plan-quote-heading { margin: 0; font-size: 1rem; line-height: 1.2; }
+  #pane-plan[data-money-on="true"] #plan-money { display: block; margin: 0 0 .2rem; }
+  #pane-plan[data-money-on="true"] #plan-money .plan-metric { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .3rem; padding: .05rem .1rem; border-width: 0 0 1px; border-radius: 0; background: none; }
+  #pane-plan[data-money-on="true"] #plan-money .plan-metric dt { font-size: .74rem; letter-spacing: 0; text-transform: none; color: var(--text); }
+  #pane-plan[data-money-on="true"] #plan-money .plan-metric-value { order: 1; margin-left: auto; font-size: .92rem; line-height: 1.25; }
+  #pane-plan[data-money-on="true"] #plan-money .plan-metric-note { font-size: .68rem; }
+  #pane-plan[data-money-on="true"] #plan-recovery > :is(p, details) { margin-bottom: .2rem; font-size: .76rem; }
+  #pane-plan[data-money-on="true"] .work-plan-orders-collapse > summary { font-size: 1rem; }
+  #pane-plan[data-money-on="true"] .plan-area h4 { margin: .1rem 0; }
+  #pane-plan[data-money-on="true"] .approved-state { margin-bottom: .15rem; line-height: 1.25; }
+  #pane-plan[data-money-on="true"] .approved-state p { display: inline; font-size: .74rem; }
+  #pane-plan[data-money-on="true"] .plan-table.has-money :is(th, td) { padding-block: .12rem; }
+  #pane-plan[data-money-on="true"] #approved-areas h4 { float: right; margin: .15rem 0 0; font-size: .8rem; }
+  #pane-plan[data-money-on="true"] #approved-areas .work-plan-orders-collapse > summary { font-size: .92rem; }
+  #pane-plan[data-money-on="true"] #edit-approved:not([hidden]) ~ #execute { grid-column: auto; }
+  #pane-plan[data-money-on="true"] .plan-commit-actions:has(#edit-approved:not([hidden])) { grid-template-columns: auto auto minmax(0, 1fr); }
+  #pane-plan[data-money-on="true"] .plan-commit-actions:has(#edit-approved:not([hidden])) button { padding-inline: .6rem; }
+  #pane-plan[data-money-on="true"] .batch-prune { position: relative; display: block; }
+  #pane-plan[data-money-on="true"] .batch-prune > svg { position: absolute; top: .4rem; left: .4rem; width: 20px; height: 20px; }
+  #pane-plan[data-money-on="true"] #batch-prune-heading { display: inline-block; min-height: 26px; font-size: 1rem; }
+  #pane-plan[data-money-on="true"] .batch-prune summary { padding-left: 24px; }
+  #pane-plan[data-money-on="true"] #batch-prune-metrics { margin-left: -24px; font-size: .72rem; line-height: 1.25; }
+  #pane-plan[data-money-on="true"] #batch-prune-queue { position: absolute; top: .25rem; right: .35rem; min-height: 26px; padding-block: .1rem; }
 }
 #quick-mark-open { min-height: 28px; border-radius: 999px; padding: .15rem .65rem; }
 #quick-mark, #quick-mark-done { padding: .6rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); font-size: .85rem; }

@@ -424,6 +424,16 @@ export async function run(output, width = 1280, height = 720) {
     await click('#skip-confirm');
     await page.waitForFunction(() => window.store.state.view.source.ecologicalYear === 4);
     await page.getByRole('button', { name: 'Start Stage 2', exact: true }).click();
+    // Then vs. Now comes before the follow-up walk.
+    await step('review');
+    if (await page.evaluate(() => window.store.state.areaId !== 'MA-A')) {
+      await page.locator('#view25d-host').focus();
+      await page.keyboard.press('q');
+      await page.waitForFunction(() => window.store.state.areaId === 'MA-A' && !window.store.state.busy);
+    }
+    await page.locator('#view25d-host').focus();
+    await page.keyboard.press('Tab');
+    await page.locator('#tutorial-continue:enabled').click();
     await step('follow-up');
     const completed = await stageOne();
     check(completed.completed && completed.completedStepIds.includes('advance1') &&
