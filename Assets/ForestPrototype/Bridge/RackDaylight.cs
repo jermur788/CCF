@@ -13,7 +13,7 @@ public sealed class RackDaylight : MonoBehaviour
 {
     // Haze: how thick, and its colour. The far trees fade towards this colour.
     internal const float Haze = .0075f;
-    internal static readonly Color HazeColour = new(.71f, .76f, .78f);
+    internal static readonly Color HazeColour = new(.59f, .61f, .62f);
     internal const float Sun = .42f;
     // The finished picture: exposure in stops, then contrast and colour strength in percent.
     internal const float Exposure = .45f, Contrast = 7, Saturation = 2;

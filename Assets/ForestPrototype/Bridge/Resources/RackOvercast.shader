@@ -1,6 +1,10 @@
 Shader "CCF/Rack/Overcast"
 {
-    Properties { _MainTex("Scene panorama", 2D) = "white" {} }
+    Properties
+    {
+        _MainTex("Scene panorama", 2D) = "white" {}
+        _CloudRange("Cloud luminance range", Vector) = (.235,.405,0,0)
+    }
     SubShader
     {
         Tags { "Queue"="Background" "RenderType"="Background" "PreviewType"="Skybox" "RenderPipeline"="UniversalPipeline" }
@@ -16,6 +20,9 @@ Shader "CCF/Rack/Overcast"
 
             TEXTURE2D(_MainTex);
             SAMPLER(sampler_MainTex);
+            CBUFFER_START(UnityPerMaterial)
+                float4 _CloudRange;
+            CBUFFER_END
 
             float4 SkyVertex(float3 position : POSITION, out float3 direction : TEXCOORD0) : SV_POSITION
             {
@@ -31,8 +38,8 @@ Shader "CCF/Rack/Overcast"
                 // the HDR sun into a bright patch in the cloud deck.
                 half3 sky = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 2).rgb;
                 half value = Luminance(sky);
-                half cloud = .42h + .92h * value / (.8h + value);
-                half3 tint = lerp(half3(1,.99,.96), half3(.83,.91,1), saturate(d.y));
+                half cloud = lerp(_CloudRange.x, _CloudRange.y, value / (.8h + value));
+                half3 tint = lerp(half3(.94,.98,1), half3(.84,.92,1), saturate(d.y));
                 return half4(cloud * tint, 1);
             }
             ENDHLSL
