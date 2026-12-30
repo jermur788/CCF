@@ -18,11 +18,15 @@ Then read `Docs/Project/instructions/AGENT-QUICK-CARD.md`, the only general star
 - Frozen baselines (Scenario One Reference Future v1): untouched unless authorised.
 - No completion claim without verification; state what is unverified.
 - Ecological claims need sources; planting trees is not automatically beneficial.
-- Push branches; never merge main or a baseline unasked.
+- Push authorised branches. Under the owner's 2026-12-30 rule, APPROVED non-visual work with passing gates and zero conflicts may auto-merge into its shared integration branch. Stop for owner review on visual work and `main`. Keep baselines protected.
 
 ## Working rules
 
 - **Agent-First Execution (No Manual Multi-Step Runbooks):** Never give the owner multi-step shell commands or fragmented copy-paste checklists for work an agent can execute. Default to one single self-contained agent handoff covering the full workflow end-to-end (including file transfers, verification, diagnostics, docs updates, and encrypted `request_secret` password cards whenever `sudo` is legitimately required). Involve the owner directly only for genuine gameplay, save-file, scope, or safety decisions, physical hardware actions, browser-only clicks with no API, or entering a secret in an encrypted prompt card.
+- At task start run `Tools/MultiRackSitkaP1Lab/build/ops/preflight-and-reclaim.sh` (20 GB laptop, 18 GB Fedora Unity host). Below floor use `--apply` only through its five gates. Never use `--force` or `rm -rf`. Use `git worktree lock <path>` to keep idle worktrees.
+- Queue 2-3 independent tasks per machine when available, each on a separate branch with fresh cross-family review. Park blocked work and continue.
+- Fix the whole defect class in at most 2 repair rounds per task. If still unapproved, park and report.
+- Use blocking commands with timeouts. No sleep or polling loops. Harness jobs with completion notifications are fine.
 - State intended files first.
 - Explain material architecture, gameplay, rendering, save-data, package or project-structure trade-offs before changing.
 - Check Git status before substantial work.
