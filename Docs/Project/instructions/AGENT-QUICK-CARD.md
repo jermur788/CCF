@@ -27,6 +27,7 @@ Read this right after your task packet. It is the only general startup read. It 
 - Keep 2D (`integration/2d-sim`), 3D (`integration/unity-3d`) and protected `main` (`bdeb6a32` as of 2026-12-30) strictly separate.
 - Simulation maths lives only in the engine: `Tools/MultiRackSitkaP1Lab/src/Core/**`.
 - Use plain forestry words on screen. Racks are always "racks", never "lanes" or "areas".
+- **Reference-First Art Rule (2026-12-30).** Before creating or editing any 3D, 2.5D or UI visual asset, inspect real photographs or reference images supplied or approved by the owner. If none are accessible, STOP and ask the owner for references. Never improvise from text.
 - No personal names, account handles or host paths in commits, docs or chat.
 - No nested triple backticks in packets.
 - **Agent-First Execution:** default to one self-contained agent handoff, end to end. Use an encrypted `request_secret` card when `sudo` is legitimately needed. Never hand the owner a multi-step shell runbook for work an agent can do. Full rule: `AGENTS.md`.
