@@ -516,6 +516,7 @@ HabitatCandidateBarTests.Register();
 PerfP1Tests.Register();
 PerfCoreEngineTests.Register();
 PerfCoreDamagedTreeTests.Register();
+Scenario3PlantingTests.Register(); Scenario3YearlyTests.Register();
 T.Add("Scenario 1 R1-124 pocket", StarterPocketTests.Check);
 int result = args is ["--s1-pocket"] ? T.RunAll(name => name == "Scenario 1 R1-124 pocket") :
     args is ["--habitat-bar-report", ..] ? HabitatCandidateBarReport.Run(args.Length > 1 ? args[1] : null) :
@@ -526,6 +527,7 @@ int result = args is ["--s1-pocket"] ? T.RunAll(name => name == "Scenario 1 R1-1
         .Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal))) :
     args is ["--stand"] ? T.RunAll(name => name.StartsWith("Stand v2", StringComparison.Ordinal)) :
     args is ["--scenario2"] ? T.RunAll(name => name.StartsWith("Scenario 2 hillside", StringComparison.Ordinal)) :
+    args is ["--scenario3"] ? T.RunAll(name => name.StartsWith("Scenario 3 establishment", StringComparison.Ordinal)) :
     args is ["--terrain"] ? T.RunAll(name => name.StartsWith("terrain ", StringComparison.Ordinal)) :
     args is ["--builder-seat-fuzz", ..] ? BuilderSeatFuzz.Run(args.Length > 1 ? int.Parse(args[1]) : 500, args.Length > 2 ? int.Parse(args[2]) : 0) :
     args is ["--builder-audit"] ? T.RunAll(name => name.StartsWith("Builder ", StringComparison.Ordinal)) :
