@@ -192,7 +192,7 @@ const assets = [
   // Original title and approved 2026-12-29 introduction paintings.
   ['art/ccf-intro-page-0-title-2560x1440.webp', 799962, 'fb6d605f2a3394b0733d525a878efce0760df082e48837d168b8c0be7a016118', 'image/webp'],
   ['art/ccf-intro-page-1-2560x1440.webp', 3922640, '4c5c8d275d0aac487fa8285021eec110d1498c261391da426b7d8f35d1e3de71', 'image/webp'],
-  ['art/ccf-intro-page-2-2560x1440.webp', 3849462, 'd7727d1956974e17b7296fab32736161d2c8a5fa96790367801d60d23acddf2f', 'image/webp'],
+  ['art/ccf-intro-page-2-2560x1440.webp', 3826688, '85385acc1261b4ef58e2bf3982dadee86b49ef39bda7af74f00ed677141bf0be', 'image/webp'],
   ['art/ccf-intro-page-3-2560x1440.webp', 3623896, '614953d672e30f767af242ede92d2d23d966a4a9e8da5d8ee0bb08ef8f2b176f', 'image/webp'],
   ['fonts/newsreader-latin-roman.woff2', 132000, '6e4f2958c3a7c4a80acde4e5a679abe7e01bc1e30b92be3c7a8b696ef401d101', 'font/woff2'],
   ['fonts/newsreader-latin-italic.woff2', 146872, '5dfcd10d24af8c82927ba57f7983dd997f7b200594c09c35a1b1ed9fc4597506', 'font/woff2'],
