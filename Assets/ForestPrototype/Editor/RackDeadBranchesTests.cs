@@ -432,12 +432,18 @@ public sealed class RackDeadBranchesTests
     }
 
     [Test]
-    public void MatureSitkasKeepTheirOriginalTrunkMaterials()
+    public void AllMatureStandSitkasShareB11Bark()
     {
         const string art = "Assets/ForestPrototype/Art/";
         var bark = AssetDatabase.LoadAssetAtPath<Material>(art + "SitkaVariationsB11/Materials/SitkaB11Bark.mat");
-        var coarse = AssetDatabase.LoadAssetAtPath<Material>(art + "SitkaDefects/Materials/SitkaDefectBark.mat");
-        Assert.That(bark && coarse, Is.True);
+        Assert.That(bark, Is.Not.Null);
+        void CheckTrunks(GameObject tree)
+        {
+            var trunks = tree.GetComponentsInChildren<Renderer>(true).Where(r => r.name == "Trunk").ToArray();
+            Assert.That(trunks, Is.Not.Empty, tree.name);
+            foreach (var trunk in trunks) Assert.That(trunk.sharedMaterial, Is.SameAs(bark), tree.name);
+        }
+
         foreach (string supplied in new[] { "CropInterior", "CropInteriorB", "CropReleased", "Forked",
             "ForkedB", "Wolf", "BrokenTop", "Habitat", null })
         foreach (string quality in new[] { "ClassA", "ClassB", "ClassC" })
@@ -447,9 +453,11 @@ public sealed class RackDeadBranchesTests
                 supplied == "CropInteriorB" && quality == "ClassA" ? "CropInterior" :
                 supplied ?? RackSitkaForms.Pick("MA-A-0074", false, false, null);
             Assert.That(form, Is.EqualTo(expected));
-            var trunk = tree.transform.Find("Trunk").GetComponent<Renderer>();
-            Assert.That(trunk.sharedMaterial, Is.SameAs(form == "CoarseWolf" ? coarse : bark), form);
+            CheckTrunks(tree.gameObject);
         }
+        // LowFork is a workshop model and the original Wolf is a legacy hash pick.
+        CheckTrunks(Resources.Load<GameObject>("SitkaDefects/SitkaLowFork"));
+        CheckTrunks(Resources.Load<GameObject>("SitkaB11/SitkaWolf"));
     }
 
     [Test]

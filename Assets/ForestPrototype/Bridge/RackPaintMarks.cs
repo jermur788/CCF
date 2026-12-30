@@ -219,8 +219,12 @@ internal sealed class RackPaintMarks
     }
 
     // The barks whose trunk mesh also holds twigs, roots, fungi or limbs as loose pieces.
-    internal static bool Pieced(string bark) => bark is "BeechBark" or "OakBark" or "SessileOakP5Bark" or "BeechP5Bark" or "SitkaDefectBark"
-        or "OakHabitatBark" or "BeechHabitatBark" or "ScotsPineBark" or "DownyBirchBark" or "CommonAlderBark";
+    // CoarseWolf and LowFork pack everything into one submesh. Other B11
+    // trunks keep their loose wood in separate slots, outside the paint surface.
+    internal static bool Pieced(string bark, Mesh mesh = null) =>
+        bark == "SitkaB11Bark" && mesh && mesh.subMeshCount == 1 ||
+        bark is "BeechBark" or "OakBark" or "SessileOakP5Bark" or "BeechP5Bark"
+            or "OakHabitatBark" or "BeechHabitatBark" or "ScotsPineBark" or "DownyBirchBark" or "CommonAlderBark";
 
     // How high up the Habitat oak and beech, in metres of the model, the lowest limb leaves the trunk. Limb and
     // trunk are one piece there, so Pieces cannot tell them apart. On a small tree that is below the usual mark.
@@ -238,7 +242,7 @@ internal sealed class RackPaintMarks
         // Where a limb of the same piece leaves the trunk, in metres of the model, else infinity.
         public readonly float limb;
 
-        public Bark(Mesh mesh, int part, string material) : this(Read(mesh, part), Pieced(material), LowestLimb(material)) { }
+        public Bark(Mesh mesh, int part, string material) : this(Read(mesh, part), Pieced(material, mesh), LowestLimb(material)) { }
 
         internal Bark((Vector3[] points, int[] indices) surface, bool pieced, float limb = float.PositiveInfinity)
         {

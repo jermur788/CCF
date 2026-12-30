@@ -206,6 +206,15 @@ public sealed class RackUndergrowthTests
         return (points.ToArray(), indices.ToArray());
     }
 
+    static RackPaintMarks.Bark DefectBark(string name, out WoodlandSpruce tree)
+    {
+        var surface = Trunk(name, out tree);
+        var trunk = tree.transform.Find("Trunk");
+        var mesh = trunk.GetComponent<MeshFilter>().sharedMesh;
+        var material = trunk.GetComponent<Renderer>().sharedMaterial;
+        return new RackPaintMarks.Bark(surface, RackPaintMarks.Pieced(material.name, mesh));
+    }
+
     // The same scale and stem fit as WoodlandSpruce.Fit.
     static (Matrix4x4 matrix, float fit) Fitted(WoodlandSpruce tree, float height, float dbh, float crown)
     {
@@ -242,7 +251,7 @@ public sealed class RackUndergrowthTests
     [TestCase(1f, 2f, .4f)]
     public void ForkedStrokesStayWholeOnTheButtBelowTheCrotch(float height, float dbh, float crown)
     {
-        var bark = new RackPaintMarks.Bark(Trunk("SitkaLowFork", out var tree), true);
+        var bark = DefectBark("SitkaLowFork", out var tree);
         Assert.That(bark.leg, Is.Not.Null);
         Assert.That(bark.indices.Min(i => bark.points[i].y), Is.LessThan(0), "the butt stands in the soil");
         Assert.That(bark.indices.Max(i => bark.points[i].y), Is.LessThan(2.3f), "the leaders are not the butt");
@@ -266,7 +275,7 @@ public sealed class RackUndergrowthTests
     [Test]
     public void WolfPaintIgnoresTheStubs()
     {
-        var bark = new RackPaintMarks.Bark(Trunk("SitkaCoarseWolf", out _), true);
+        var bark = DefectBark("SitkaCoarseWolf", out _);
         Assert.That(bark.leg, Is.Null);
         Assert.That(bark.indices.Max(i => bark.points[i].y), Is.GreaterThan(20));
         // Every loose stub reaches well outside the bole at marking height.

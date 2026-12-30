@@ -6,7 +6,7 @@ using UnityEngine.Rendering;
 // component that could register an extra stem with the walk or its maps.
 internal sealed class RackSurround : MonoBehaviour
 {
-    // One bark and one foliage material for the whole perimeter. Keep the
+    // One wood and one foliage material for all distant crowns. Keep the
     // source materials on playable trees untouched and release our copies
     // when the walk ends.
     readonly Dictionary<Material, Material> materials = new();
@@ -42,6 +42,9 @@ internal sealed class RackSurround : MonoBehaviour
         var edge = Resources.Load<GameObject>("Woodland/SitkaEdge").GetComponent<WoodlandSpruce>();
         var open = Resources.Load<GameObject>("Woodland/SitkaOpen").GetComponent<WoodlandSpruce>();
         var interior = Resources.Load<GameObject>("Woodland/SitkaInterior").GetComponent<WoodlandSpruce>();
+        // Use the stand bark directly on trunks. Only crowns use the cheaper scenery shader.
+        var bark = Resources.Load<GameObject>("SitkaB11/SitkaCropInterior")
+            .transform.Find("Trunk").GetComponent<MeshRenderer>().sharedMaterial;
         int treeNumber = 0;
         var random = new System.Random(6149);
         float Range(float a, float b) => Mathf.Lerp(a, b, (float)random.NextDouble());
@@ -78,9 +81,13 @@ internal sealed class RackSurround : MonoBehaviour
                     copy.transform.localScale = scale;
                     copy.AddComponent<MeshFilter>().sharedMesh = part.GetComponent<MeshFilter>().sharedMesh;
                     var renderer = copy.AddComponent<MeshRenderer>();
-                    var slots = part.GetComponent<MeshRenderer>().sharedMaterials;
-                    for (int i = 0; i < slots.Length; i++) slots[i] = surround.Scenery(slots[i]);
-                    renderer.sharedMaterials = slots;
+                    if (part.name == "Trunk") renderer.sharedMaterial = bark;
+                    else
+                    {
+                        var slots = part.GetComponent<MeshRenderer>().sharedMaterials;
+                        for (int i = 0; i < slots.Length; i++) slots[i] = surround.Scenery(slots[i]);
+                        renderer.sharedMaterials = slots;
+                    }
                     renderer.receiveShadows = false;
                     renderer.shadowCastingMode = ShadowCastingMode.Off;
                     WoodlandSpruce.StyleExisting(renderer, id, exposure: light);

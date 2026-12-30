@@ -276,8 +276,12 @@ public sealed class RackStandTests
         var shader = Resources.Load<Shader>("RackSurround");
         Assert.That(shader, Is.Not.Null);
         Assert.That(UnityEditor.ShaderUtil.ShaderHasError(shader), Is.False);
-        var materials = parts.SelectMany(part => part.sharedMaterials).Distinct().ToArray();
-        Assert.That(materials, Has.Length.EqualTo(2), "shared bark and foliage");
+        var bark = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/ForestPrototype/Art/SitkaVariationsB11/Materials/SitkaB11Bark.mat");
+        var trunks = parts.Where(part => part.name == "Edge Trunk").ToArray();
+        Assert.That(trunks, Is.Not.Empty);
+        foreach (var trunk in trunks) Assert.That(trunk.sharedMaterial, Is.SameAs(bark), trunk.name);
+        var materials = parts.Except(trunks).SelectMany(part => part.sharedMaterials).Distinct().ToArray();
+        Assert.That(materials, Has.Length.EqualTo(2), "shared crown wood and foliage");
         Assert.That(materials.Count(m => m.GetFloat("_Cutoff") > 0), Is.EqualTo(1));
         foreach (var material in materials)
         {
@@ -288,15 +292,15 @@ public sealed class RackStandTests
             Assert.That(material.passCount, Is.EqualTo(1));
         }
         var allowed = new HashSet<Mesh>();
-        var bark = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/ForestPrototype/Art/WoodlandUpgrade/Sitka/Bark.mat");
+        var crownWood = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/ForestPrototype/Art/WoodlandUpgrade/Sitka/Bark.mat");
         foreach (string model in new[] { "SitkaEdge", "SitkaOpen", "SitkaInterior" })
         {
             var far = Resources.Load<GameObject>("Woodland/" + model).transform.Find("far");
             foreach (Transform source in far) allowed.Add(source.GetComponent<MeshFilter>().sharedMesh);
         }
         var edgeBark = materials.Single(m => m.GetFloat("_Cutoff") <= 0);
-        Assert.That(edgeBark.GetTexture("_BaseMap"), Is.SameAs(bark.GetTexture("_BaseMap")));
-        Assert.That(edgeBark.GetColor("_BaseColor"), Is.EqualTo(bark.GetColor("_BaseColor")));
+        Assert.That(edgeBark.GetTexture("_BaseMap"), Is.SameAs(crownWood.GetTexture("_BaseMap")));
+        Assert.That(edgeBark.GetColor("_BaseColor"), Is.EqualTo(crownWood.GetColor("_BaseColor")));
         foreach (var part in parts)
         {
             Assert.That(allowed.Contains(part.GetComponent<MeshFilter>().sharedMesh), Is.True, part.name);
