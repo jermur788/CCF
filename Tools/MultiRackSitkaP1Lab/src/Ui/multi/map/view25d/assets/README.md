@@ -290,6 +290,13 @@ python3 -I -B pack-hedgebank.py --workshop <root> --check   # proves geometry.js
 
 Sources, hashes, triangle counts, envelopes and the licence note are in `hedgebank-provenance.json`.
 
+## Grass round the stand (`paintSward` in `surround.js`, no pack)
+
+The pasture, field and lane-verge grass is one 512 x 512 picture drawn in code when the view opens. Nothing is downloaded and
+there is no third-party source. Red = light and dark, green = soft patches, blue = dry stalks. `withMist` lays it over the
+painted field map twice, at 6.1 m and (turned 34 degrees) at 23.7 m, so no tile shows. Check:
+`node --test tests/wave3-25d-visuals-20261230/sward.test.mjs`.
+
 ## Workshop deadwood + regen packs (`pack-deadwood.py`, `pack-regen.py`; fourth and fifth generated blocks)
 
 Two locked owner workshops (OWNER APPROVED 2026-12-04) are converted by small pack descriptions that share
