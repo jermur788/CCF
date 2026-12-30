@@ -180,6 +180,9 @@ internal static class Scenario3PlantingTests
                 T.True(Print(Run(a, 1, 113)) != Print(Run(b, 1, 113)), $"prints differ after a year, regrowth {regrowth}");
                 if (regrowth == 0) T.Eq((140, 120), (PlantingLayout.Plant(a, Rows(Sitka)).TotalPlaced, PlantingLayout.Plant(b, Rows(Sitka)).TotalPlaced), "planting differs");
             }
+            // The same spacing with the first rack at 8999.5 mm (the default) and at 9000 mm: only the exact offset tells them apart.
+            T.True(Print(EstablishmentState.Begin(BareGroundSite.Create(Request(17_999, 0))))
+                != Print(EstablishmentState.Begin(BareGroundSite.Create(Request(17_999, 0) with { FirstRackOffsetMm = 9000 }))), "half a millimetre of offset");
             // Leaving the first offset out means half the spacing, so stating that half is the same site.
             T.Eq(Print(EstablishmentState.Begin(BareGroundSite.Create(Request(18_000, 0)))),
                 Print(EstablishmentState.Begin(BareGroundSite.Create(Request(18_000, 0) with { FirstRackOffsetMm = 9000 }))), "same layout, same print");
