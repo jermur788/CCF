@@ -70,6 +70,9 @@ case " $* " in
         echo pending > "$FIX/lanes/race/pending.ignored"
     fi
     touch "$FIX/queried" ;;
+  *" worktree prune --dry-run --verbose "*)
+    if [[ -e "$FIX/preview-error" ]]; then exit 86; fi
+    if [[ -e "$FIX/preview-record" ]]; then echo "stale admin record"; exit 0; fi ;;
   *" worktree remove "*)
     if [[ -e "$FIX/check-mode" ]]; then
         for path in "$@"; do :; done
@@ -170,8 +173,46 @@ check('clean pushed ancestor, weird paths, disposable ignored files and dry snap
     assert.match(out, /Freed .* GB/);
     assert.match(out, /BELOW FLOOR/);
     assert.ok(!exists(p));
-    assert.match(read(f.log), /worktree prune/);
+    assert.match(read(f.log), /worktree prune --dry-run --verbose$/m);
+    assert.match(read(f.log), /worktree prune$/m);
 });
+
+test('missing worktree keeps detached HEAD, reflog and staged data', () => isolated(async f => {
+    const ready = f.lane('ready');
+    const missing = join(f.root, 'offline-lane');
+    const moved = join(f.root, 'unmounted');
+    f.git(f.repo, 'worktree', 'add', '-q', '--detach', missing, 'base');
+    f.git(missing, 'commit', '--allow-empty', '-qm', 'detached and unpublished');
+    const head = f.git(missing, 'rev-parse', 'HEAD');
+    const admin = f.git(missing, 'rev-parse', '--absolute-git-dir');
+    write(join(missing, 'pending'), 'staged only');
+    f.git(missing, 'add', 'pending');
+    write(join(missing, 'pending'), 'unstaged');
+    const before = snapshot(admin);
+    fs.renameSync(missing, moved);
+    const out = await f.run();
+    fs.renameSync(moved, missing);
+    assert.ok(!exists(ready), out);
+    assert.ok(exists(admin), 'prune lost the missing worktree registration');
+    assert.deepEqual(snapshot(admin), before);
+    assert.equal(f.git(missing, 'rev-parse', 'HEAD'), head);
+    assert.equal(f.git(missing, 'show', ':pending'), 'staged only');
+    assert.equal(read(join(missing, 'pending')), 'unstaged');
+    assert.match(out, /SKIP prune/);
+    assert.doesNotMatch(read(f.log), /worktree prune$/m);
+}));
+
+for (const flag of ['preview-error', 'preview-record']) {
+    check('skip uncertain prune and continue: ' + flag, async f => {
+        f.mark(flag);
+        const first = f.lane('first');
+        const second = f.lane('second');
+        const out = await f.run();
+        assert.ok(!exists(first) && !exists(second), out);
+        assert.equal(out.match(/SKIP prune/g)?.length, 2, out);
+        assert.doesNotMatch(read(f.log), /worktree prune$/m);
+    });
+}
 
 const dirty = check('gate 1: non-disposable ignored data survives', async f => {
     const p = f.lane('dirty');

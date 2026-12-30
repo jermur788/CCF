@@ -332,6 +332,24 @@ def remove(path):
                 os.close(descriptor)
 
 
+def prune_if_safe(expected):
+    # Remove already cleared its own record. Prune is repository-wide and
+    # could discard another lane's detached HEAD or index on an absent drive.
+    try:
+        remaining = registry()
+        if remaining.keys() != expected:
+            raise Skip('worktree registry changed')
+        for path, fields in remaining.items():
+            if b'prunable' in fields or not path.is_dir():
+                raise Skip(f'missing or prunable worktree {str(path)!r}')
+        # Git can also see stale admin records omitted from the normal list.
+        if git('worktree', 'prune', '--dry-run', '--verbose'):
+            raise Skip('preview found another worktree record')
+        git('worktree', 'prune')
+    except (Skip, OSError, ValueError, RuntimeError, KeyError) as error:
+        print(f'SKIP prune: {error}')
+
+
 def main():
     global current, common, failed, restricted
     restricted = False
@@ -393,7 +411,7 @@ def main():
             continue
         removed += 1
         print(f'REMOVED {str(path)!r}', flush=True)
-        git('worktree', 'prune')
+        prune_if_safe(fresh.keys() - {path})
         _, after = disk(disks[mount])
         print(f'Freed {(after - before) / GB:.6f} GB on {mount!r}')
     if restricted:
