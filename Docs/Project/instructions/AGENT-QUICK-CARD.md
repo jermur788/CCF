@@ -24,7 +24,7 @@ Read this right after your task packet. It is the only general startup read. It 
 
 ## 2. Core guardrails
 
-- Keep 2D (`integration/2d-sim`), 3D (`integration/unity-3d`) and protected `main` (`bdeb6a32` as of 2026-12-25) strictly separate.
+- Keep 2D (`integration/2d-sim`), 3D (`integration/unity-3d`) and protected `main` (`bdeb6a32` as of 2026-12-30) strictly separate.
 - Simulation maths lives only in the engine: `Tools/MultiRackSitkaP1Lab/src/Core/**`.
 - Use plain forestry words on screen. Racks are always "racks", never "lanes" or "areas".
 - No personal names, account handles or host paths in commits, docs or chat.
@@ -33,9 +33,17 @@ Read this right after your task packet. It is the only general startup read. It 
 
 ## 3. Do not waste effort
 
-- **Repair the whole class.** When a review flags a bug, find and fix every sibling case in the same pass, inside your file fence. Report any outside it.
+- **Pre-flight at task start.** Run `Tools/MultiRackSitkaP1Lab/build/ops/preflight-and-reclaim.sh` (dry run). Keep 20 GB free on the laptop, 18 GB on the Fedora Unity host. Below floor run it with `--apply` for finished worktrees only, subject to all five gates. Never use `--force` or `rm -rf`. Keep an idle lane with `git worktree lock <path>`.
+  1. Clean, including ignored and untracked files outside disposable folders.
+  2. HEAD reachable from a live origin tip.
+  3. No live process or lock.
+  4. No protected worktree or last valid frozen DLL.
+  5. Only on a low filesystem. Stop as soon as it reaches the floor.
+- **Queue packets.** When available queue 2-3 independent tasks per machine. Give each a separate branch and fresh cross-family review. Park a blocked task and move to the next.
+- **Repair the whole class.** Fix every sibling case in scope together. Report any outside your fence. Maximum 2 repair rounds per task. If still unapproved, park and report.
+- **Standing owner instruction (2026-12-30).** APPROVED non-visual work with zero conflicts and passing gates may merge automatically into its shared integration branch. Visual work and `main` always stop for owner review.
 - **Notes, not blockers.** Once real product behaviour is verified passing, small wording, comment or test-helper nits are notes, not another repair and review loop. Required gates and safety rules still block.
-- **No polling.** Run long Unity or Blender jobs in the background and resume when they finish. No fixed `sleep` loops. One heavy Unity job per machine at a time, under the lock in `AgentWorkflow.md`.
+- **No polling.** Use blocking commands with timeouts. Never use sleep or polling loops. Harness-tracked background jobs that notify on completion are fine. One heavy Unity job per machine at a time, under the lock in `AgentWorkflow.md`.
 - **Keep output small.** Cap command output and read targeted line ranges.
 - **Test the minimum needed.** Build once (Release), use `--no-build` where valid, and run only checks for the paths you changed. Required integration gates still apply.
 - **Open canonical docs on demand**, not up front (section 5).
