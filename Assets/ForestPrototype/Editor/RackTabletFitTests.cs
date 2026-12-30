@@ -57,7 +57,7 @@ public sealed class RackTabletFitTests
     }
 
     [Test]
-    public void SoftObjectivesAndTheOldCardAreaPassThePointerThrough()
+    public void OnlyTheVisibleBandAndDetailBlockThePointer()
     {
         Open(1600, 900);
         page.Clear();
@@ -73,48 +73,43 @@ public sealed class RackTabletFitTests
         }
         Vector2 ScreenPoint(Vector2 point) => new(point.x, Screen.height - point.y);
         Draw();
-        var oldCard = ScreenPoint(page.Q("walk-guide").worldBound.center);
-        Assert.That(hud.ContainsPointer(oldCard), Is.True);
+        var detail = page.Q("objective-detail");
+        var band = page.Q(className: "field-top");
+        var forest = ScreenPoint(new Vector2(1420, 490));
+        Assert.That(hud.ContainsPointer(forest), Is.False);
+        Assert.That(hud.ContainsPointer(ScreenPoint(band.worldBound.center)), Is.True);
         display.ToggleObjectives();
         Draw();
-        var list = page.Q<RackObjectiveList>();
-        var row = list.Q(className: "objective-row");
-        CheckLabels(row, "Mark Crop Trees", " · 1");
-        var labels = row.Query<Label>().ToList();
-        Assert.That(labels[1].worldBound.xMin, Is.GreaterThanOrEqualTo(labels[0].worldBound.xMax - 1));
-        Assert.That(row.Q(className: "objective-strike").worldBound.width, Is.EqualTo(labels[0].worldBound.width).Within(1));
-        Assert.That(list.Query().ToList().All(e => e.pickingMode == PickingMode.Ignore), Is.True);
-        Assert.That(hud.ContainsPointer(oldCard), Is.False);
-        Assert.That(hud.ContainsPointer(ScreenPoint(list.worldBound.center)), Is.False);
+        var opened = ScreenPoint(detail.worldBound.center);
+        Assert.That(hud.ContainsPointer(opened), Is.True);
+        Assert.That(hud.ContainsPointer(forest), Is.False);
+        Assert.That(detail.worldBound.yMax, Is.LessThan(435));
+        Assert.That(detail.worldBound.xMin, Is.GreaterThan(484));
+        display.ToggleObjectives();
+        Draw();
+        Assert.That(hud.ContainsPointer(opened), Is.False);
     }
 
     [TestCase(true)]
     [TestCase(false)]
-    public void WarningCannotShiftTheTopRightChecklist(bool compact)
+    public void WarningsStayInTheBandAtBothScales(bool compact)
     {
         Open(1600, 900);
         page.Clear();
         page.EnableInClassList("compact", compact);
         var display = new RackDisplay();
         display.FollowStep(RackStep.HalfCrop, true);
-        display.ToggleObjectives();
-        var list = new RackObjectiveList();
-        page.Add(list);
-        var row = list.Q(className: "objective-row");
-        Rect Draw(bool raised, string notice = null)
-        {
-            list.Render(RackGuidePanelTests.State(RackStep.HalfCrop, display, raised: raised, notice: notice));
-            LayOut(page);
-            return row.worldBound;
-        }
-        var original = Draw(false);
-        Assert.That(original.xMin, Is.GreaterThan(page.worldBound.center.x + 263));
-        Assert.That(Draw(true), Is.EqualTo(original));
-        Assert.That(Draw(true, RackSession.NewCropNote), Is.EqualTo(original));
-        var warning = list.Q<Label>(className: "objective-message");
-        Assert.That(warning.worldBound.yMin, Is.GreaterThanOrEqualTo(original.yMax));
-        Assert.That(warning.worldBound.xMax, Is.LessThanOrEqualTo(list.worldBound.xMax + 1));
-        Assert.That(Draw(false), Is.EqualTo(original));
+        var hud = new RackWalkHud(page);
+        var guide = new RackGuide(RackStep.HalfCrop, "Your second half", "", new[] { "Mark Crop Trees" },
+            new[] { false }, false, default, "Click a tree in the dashed second half to set a waypoint.", warning: "Check the mark");
+        hud.Render(RackGuidePanelTests.State(RackStep.HalfCrop, display, guide: guide));
+        LayOut(page);
+        var band = page.Q(className: "field-top").worldBound;
+        var warning = page.Q<Label>(className: "objective-message");
+        Assert.That(warning.text, Is.EqualTo("Check the mark"));
+        Assert.That(warning.worldBound.yMax, Is.LessThanOrEqualTo(band.yMax + 1));
+        Assert.That(warning.worldBound.xMax, Is.LessThanOrEqualTo(page.Q(className: "objective-count").worldBound.xMin));
+        Assert.That(band.yMax, Is.LessThan(62));
     }
 
     static RackCrown Tree(string id, string mark) => new(id, "beech", mark, new Vector2(18, .2f), 3, 125.6f);

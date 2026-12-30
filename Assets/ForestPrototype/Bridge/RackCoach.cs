@@ -332,15 +332,10 @@ internal static class RackCoach
         {
             if (step == RackStep.OwnCrop) return "F  Crop Lens   ·   Blue can in hand   ·   Left-click  Spray";
             string can = kind switch { "CropTree" => "Blue", "HabitatTree" => "White", _ => "Orange" };
-            return $"{can} can in hand   ·   Aim at {(kind == "PendingFell" ? "a ringed" : "the")} trunk   ·   Left-click  Spray" + Leave(step, half, ready);
+            return $"{can} can in hand   ·   Aim at {(kind == "PendingFell" ? "a ringed" : "the")} trunk   ·   Left-click  Spray";
         }
-        return Keys(step, half, ready) + Leave(step, half, ready);
+        return Keys(step, half, ready);
     }
-
-    // The Woodland Map goes on as soon as the walk brings back marks for this half, and the player decides when it is finished.
-    // So the way back is on the panel from the first one.
-    static string Leave(RackStep step, RackHalfReport half, bool ready) =>
-        half != null && (ready || half.New > 0) && step is (RackStep.HalfCrop or RackStep.HalfRival or RackStep.HalfFix or RackStep.HalfHabitat) ? "\nEsc   " + ReturnLabel + " now, if you prefer" : "";
 
     static string Keys(RackStep step, RackHalfReport half, bool ready) => step switch {
         RackStep.Explore => "WASD  Move   ·   Mouse  Look",

@@ -79,12 +79,12 @@ internal sealed class RackDisplay
     }
 
     public bool Raised { get; private set; }
-    bool hasChecks;
+    bool guided;
     public bool ShortObjectives { get; private set; }
 
     public bool ToggleObjectives()
     {
-        if (!hasChecks || Expanded) return false;
+        if (!guided || Expanded) return false;
         ShortObjectives = !ShortObjectives;
         WhyOpen = false;
         return true;
@@ -120,13 +120,13 @@ internal sealed class RackDisplay
     }
     public void CycleHud() => Hud = (FootHud)(((int)Hud + 1) % 3);
 
-    public void FollowStep(RackStep step, bool checklist = false)
+    public void FollowStep(RackStep step, bool teaching = true)
     {
-        hasChecks = checklist;
+        guided = teaching;
         if (shownStep != step)
         {
             WhyOpen = false;
-            ShortObjectives = false;
+            ShortObjectives = true;
         }
         shownStep = step;
     }
@@ -224,7 +224,7 @@ internal sealed class RackTutorial
 #endif
 
 // Esc closes an open inspection first; otherwise it pauses at once. The guide panel never takes
-// an Esc: it is open by default, and the way back must never need an extra press because of it.
+// an Esc: the way back never needs an extra press because of it.
 internal enum RackEscape { Pause, CloseInspection }
 
 internal static class RackKeys
@@ -366,7 +366,7 @@ internal readonly struct RackHudState
         Inspection = inspection;
         Reticle = display.ShowReticle(free);
         WhyOpen = display.WhyOpen;
-        ShortObjectives = teaching && guide.Checks is { Length: > 0 } && display.ShortObjectives;
+        ShortObjectives = teaching && display.ShortObjectives;
         Hud = display.Hud;
         Display = display;
         Minimap = RackPreferences.Minimap;

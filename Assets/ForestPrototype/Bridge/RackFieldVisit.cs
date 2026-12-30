@@ -186,7 +186,8 @@ internal sealed class RackFieldVisit
             "Protect a Habitat Tree. Aim at any unmarked living trunk in the dashed half. Press H and left-click." +
             (half.HabitatSuggested ? " Press F for green rings in Habitat Lens." : " No green ring needed.");
         string how;
-        if (ready) how = "Esc → Return to Stand Map to check for gaps missed at eye level.";
+        if (ready) how = tablet ? "Press Esc to lower the tablet, then check for gaps on the Stand Map." :
+            "Esc → Return to Stand Map to check for gaps missed at eye level.";
         else if (tablet && page != TabletPage.Map) how = "Open Map on the Field Tablet to see the dashed second half.";
         else if (tablet && !pinned) how = "Click a tree in the dashed second half to set a waypoint.";
         else if (tablet) how = near ? "Waypoint reached. Press Esc to lower the tablet." :
@@ -212,9 +213,9 @@ internal sealed class RackFieldVisit
             new[] { half.Covered, half.Released, half.Protected }, ready, section, how,
             why: "Green dots are habitat suggestions. " + RackCoach.SpacingGuide,
             shortChecks: new[] {
-                new RackCheck("Mark Crop Trees", half.New.ToString()),
-                new RackCheck("Mark 1–2 rivals", half.New > 0 ? groups : null),
-                new RackCheck("Protect a Habitat Tree")
+                new RackCheck(left),
+                new RackCheck("Rivals", groups),
+                new RackCheck(half.Protected ? "Habitat ✓" : "Habitat")
             });
         return halfGuide;
     }

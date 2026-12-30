@@ -50,7 +50,7 @@ public sealed class RackCompetitorTests
         var root = new VisualElement();
         var hud = new RackWalkHud(root);
         hud.Render(State(marking));
-        Assert.That(Shown(root.Q("walk-guide")), Is.True);
+        Assert.That(Shown(root.Q<RackObjectiveList>()), Is.True);
         Assert.That(root.Q("competitor-card"), Is.Null);
         Assert.That(root.Q(className: "rank-layer"), Is.Null);
         Assert.That(root.Q(className: "rank-badge"), Is.Null);

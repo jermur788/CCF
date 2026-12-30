@@ -1261,7 +1261,7 @@ public sealed class RackFirstWalkTests
                     Assert.That(root.Q<Label>(className: "field-name").text, Is.EqualTo($"Rack {number}"));
                     Assert.That(state.Occupied, Is.EqualTo(number - 1));
                     Assert.That(state.Step, Is.EqualTo(RackStep.FollowUp));
-                    Assert.That(root.Q("walk-guide").style.display.value, Is.EqualTo(DisplayStyle.Flex));
+                    Assert.That(root.Q<RackObjectiveList>().style.display.value, Is.EqualTo(DisplayStyle.Flex));
                     Assert.That(walk.Session.Rack, Is.Zero, "walking cannot move the write lease");
                 }
                 At(12, 1);
@@ -1286,7 +1286,7 @@ public sealed class RackFirstWalkTests
             walk.Stand.InspectAimed(Starter);
             var root = new VisualElement();
             new RackWalkHud(root).Render(walk.Frame());
-            var card = root.Q("walk-guide");
+            var card = root.Q<RackObjectiveList>();
             Assert.That(card.style.display.value, Is.EqualTo(DisplayStyle.Flex));
             Assert.That(string.Join(" ", card.Query<Label>().ToList().Select(l => l.text)), Does.Contain("Esc").And.Contain("Return to Stand Map").And.Not.Contain("F10"));
             return Task.CompletedTask;
@@ -1603,22 +1603,21 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
-    public void SoftObjectivesFollowTheRealGroupsAndUndo()
+    public void TheStripFollowsRemainingSuggestionsGroupsAndUndo()
     {
         var bridge = Woodland("s1-replicate", (Starter, "CropTree"), (Rival, "PendingFell"), (Kept, "HabitatTree"));
         bridge.Data["objective"] = JObject.Parse("{id:'s1-replicate',title:'Second half'}");
         Run(bridge, async walk =>
         {
             var start = walk.Frame().Guide;
-            Assert.That(start.ShortCheck(0).Label, Is.EqualTo("Mark Crop Trees"));
-            Assert.That(start.ShortCheck(0).Count, Is.EqualTo("0"));
-            Assert.That(start.ShortCheck(1).Label, Is.EqualTo("Mark 1–2 rivals"));
-            Assert.That(start.ShortCheck(1).Count, Is.Null);
-            Assert.That(start.ShortCheck(2).Label, Is.EqualTo("Protect a Habitat Tree"));
-            Assert.That(walk.Display.ToggleObjectives(), Is.True);
+            Assert.That(start.ShortCheck(0).Label, Is.EqualTo("2 suggested left"));
+            Assert.That(start.ShortCheck(1).Label, Is.EqualTo("Rivals"));
+            Assert.That(start.ShortCheck(1).Count, Is.EqualTo("0/0"));
+            Assert.That(start.ShortCheck(2).Label, Is.EqualTo("Habitat"));
+            Assert.That(walk.Display.ShortObjectives, Is.True);
             var crop = await walk.Mark("Q", "CropTree");
             Assert.That(crop.ShortObjectives, Is.True);
-            Assert.That(crop.Guide.ShortCheck(0).Count, Is.EqualTo("1"));
+            Assert.That(crop.Guide.ShortCheck(0).Label, Is.EqualTo("0 suggested left"));
             Assert.That(crop.Guide.ShortCheck(1).Count, Is.EqualTo("0/1"));
             var pair = await walk.Mark("q1", "PendingFell");
             Assert.That(pair.Guide.ShortCheck(1).Count, Is.EqualTo("1/1"));
@@ -1868,7 +1867,7 @@ public sealed class RackFirstWalkTests
                 Assert.That(walk.Session.ObjectiveId, Is.Null);
                 if (!replica)
                 {
-                    Assert.That(root.Q("walk-guide").style.display.value, Is.EqualTo(DisplayStyle.Flex));
+                    Assert.That(root.Q<RackObjectiveList>().style.display.value, Is.EqualTo(DisplayStyle.Flex));
                     Assert.That(state.Guide.Title, Does.Contain("Stage 2"));
                     if (rack == 1)
                     {

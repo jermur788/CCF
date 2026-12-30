@@ -538,13 +538,9 @@ public sealed class RackHalfTests
             foreach (var text in new[] { guide.Title, guide.Copy, guide.How, line }) Assert.That(text, Does.Not.Contain("check").And.Not.Contain("pass"));
             if (done >= Target)
             {
-                // Never a trap: from the map's minimum on, every line says the player may go.
-                Assert.That(guide.Copy, Does.Contain("You decide when this half is finished").And.Contain("return whenever you like").And.Contain("only suggestions"));
-                Assert.That(guide.How, Does.Contain("Esc").And.Contain(RackCoach.ReturnLabel));
-                Assert.That(line, Does.Contain("as you like").And.Contain("[Esc] → " + RackCoach.ReturnLabel));
+                Assert.That(guide.Copy, Does.Contain("You decide when this half is finished").And.Contain("only suggestions"));
             }
-            // One new mark in this half is enough for the Woodland Map to go on.
-            Assert.That(guide.How.Contains(RackCoach.ReturnLabel), Is.EqualTo(done > 0));
+            Assert.That(guide.How + line, Does.Not.Contain(RackCoach.ReturnLabel));
             rack.Mark("S" + (done + 1), "CropTree");
             rack.RankRivals("S" + (done + 1));
             Assert.That(Guide(tutorial, rack).Step, Is.EqualTo(RackStep.HalfRival), "each one needs its competitor");

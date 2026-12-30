@@ -77,16 +77,16 @@ public sealed class RackGuidePanelTests
     }
 
     [Test]
-    public void ObjectivesStayShortWithinAStepAndStartOpenOnTheNext()
+    public void DetailsStayOpenWithinAStepAndTuckOnTheNext()
     {
         var display = new RackDisplay();
         display.FollowStep(RackStep.HalfCrop, true);
-        Assert.That(display.ShortObjectives, Is.False);
+        Assert.That(display.ShortObjectives, Is.True);
         Assert.That(display.ToggleObjectives(), Is.True);
         display.FollowStep(RackStep.HalfCrop, true);
         display.Toggle();
         display.CycleHud();
-        Assert.That(display.ShortObjectives, Is.True);
+        Assert.That(display.ShortObjectives, Is.False);
         display.ToggleSize();
         Assert.That(display.ToggleObjectives(), Is.False);
         display.Toggle();
@@ -96,21 +96,23 @@ public sealed class RackGuidePanelTests
         display.ToggleObjectives();
         Assert.That(display.WhyOpen, Is.False);
         display.FollowStep(RackStep.Review, true);
-        Assert.That(display.ShortObjectives, Is.False);
+        Assert.That(display.ShortObjectives, Is.True);
     }
 
     [Test]
-    public void AGuideWithoutChecksDoesNotOfferOrAcceptO()
+    public void AGuideWithoutChecksAlsoOffersO()
     {
         var root = new VisualElement();
         var hud = new RackWalkHud(root);
         var display = new RackDisplay();
         display.FollowStep(RackStep.LookAround);
-        Assert.That(display.ToggleObjectives(), Is.False);
         hud.Render(State(RackStep.LookAround, display));
-        Assert.That(Shown(root.Q("walk-guide")), Is.True);
-        Assert.That(Shown(root.Q(className: "objective-key")), Is.False);
-        Assert.That(Shown(root.Q<RackObjectiveList>()), Is.False);
+        Assert.That(Shown(root.Q("objective-detail")), Is.False);
+        Assert.That(Shown(root.Q(className: "objective-key")), Is.True);
+        Assert.That(display.ToggleObjectives(), Is.True);
+        hud.Render(State(RackStep.LookAround, display));
+        Assert.That(Shown(root.Q("objective-detail")), Is.True);
+        Assert.That(Shown(root.Q<RackObjectiveList>()), Is.True);
     }
 
     [TestCase(2)]
@@ -126,17 +128,20 @@ public sealed class RackGuidePanelTests
         void Draw() => hud.Render(State(guide.Step, display, guide: guide));
         Draw();
         Assert.That(Shown(root.Q(className: "objective-key")), Is.True);
-        Assert.That(root.Query(className: "check-row").ToList().Count(Shown), Is.EqualTo(count));
-        display.ToggleObjectives();
-        Draw();
-        Assert.That(Shown(root.Q("walk-guide")), Is.False);
-        var rows = root.Query(className: "objective-row").ToList().Where(Shown).ToArray();
-        Assert.That(rows.Select(r => r.Q<Label>().text), Is.EqualTo(guide.Checks));
+        Assert.That(Shown(root.Q("objective-detail")), Is.False);
+        var rows = root.Query<Label>(className: "objective-count").ToList().Where(Shown).ToArray();
+        Assert.That(rows.Select(r => r.text), Is.EqualTo(guide.Checks));
         Assert.That(rows.Select(r => r.ClassListContains("objective-done")), Is.EqualTo(guide.Done));
         display.ToggleObjectives();
         Draw();
-        Assert.That(Shown(root.Q("walk-guide")), Is.True);
-        Assert.That(Shown(root.Q<RackObjectiveList>()), Is.False);
+        Assert.That(Shown(root.Q("objective-detail")), Is.True);
+        var checks = root.Query(className: "check-row").ToList().Where(Shown).ToArray();
+        Assert.That(checks.Select(c => c.Q<Label>().text), Is.EqualTo(guide.Checks));
+        Assert.That(checks.Select(c => c.Q<Label>().ClassListContains("guide-done")), Is.EqualTo(guide.Done));
+        display.ToggleObjectives();
+        Draw();
+        Assert.That(Shown(root.Q("objective-detail")), Is.False);
+        Assert.That(Shown(root.Q<RackObjectiveList>()), Is.True);
     }
 
     [Test]
@@ -144,7 +149,6 @@ public sealed class RackGuidePanelTests
     {
         var display = new RackDisplay();
         display.FollowStep(RackStep.HalfCrop, true);
-        display.ToggleObjectives();
         var list = new RackObjectiveList();
         void Draw(string notice = null) => list.Render(State(RackStep.HalfCrop, display, raised: true, notice: notice));
         Draw();
@@ -156,10 +160,10 @@ public sealed class RackGuidePanelTests
         var message = list.Q<Label>(className: "objective-message");
         Assert.That(Shown(message), Is.True);
         Assert.That(message.text, Is.EqualTo("Outside the outline"));
-        Assert.That(Shown(list.Q(className: "objective-row")), Is.True);
+        Assert.That(Shown(list.Q(className: "objective-count")), Is.True);
         display.Open(TabletPage.Map);
         Draw();
-        Assert.That(Shown(list.Q(className: "objective-row")), Is.True);
+        Assert.That(Shown(list.Q(className: "objective-count")), Is.True);
         display.ToggleSize();
         Draw("Outside the outline");
         Assert.That(Shown(list), Is.False);
@@ -170,7 +174,6 @@ public sealed class RackGuidePanelTests
     {
         var display = new RackDisplay();
         display.FollowStep(RackStep.HalfCrop, true);
-        display.ToggleObjectives();
         var guide = new RackGuide(RackStep.HalfCrop, "Tasks", "", new[] { "One", "Two" },
             new[] { true, false }, false, default, warning: "Check the mark");
         var state = State(guide.Step, display, guide: guide);
@@ -194,12 +197,13 @@ public sealed class RackGuidePanelTests
             RackStep.HabitatInspect, RackStep.HabitatMark, RackStep.OwnCrop, RackStep.Review })
         {
             display.FollowStep(step);
+            display.ToggleObjectives();
             var expected = GuideFor(step);
             foreach (bool open in new[] { false, true })
             {
                 if (open) RackKeys.TogglePanel(display, true);
                 hud.Render(State(step, display));
-                var guide = root.Q("walk-guide");
+                var guide = root.Q("objective-detail");
                 Assert.That(Shown(guide), Is.True);
                 Assert.That(guide.Q<Label>(className: "guide-title").text, Is.EqualTo(expected.Title));
                 var body = string.Join(" ", guide.Query<Label>().ToList().Select(l => l.text));
@@ -226,7 +230,7 @@ public sealed class RackGuidePanelTests
         {
             var display = new RackDisplay();
             hud.Render(State(RackStep.Free, display, teaching: false, marking: marking));
-            Assert.That(Shown(root.Q("walk-guide")), Is.False);
+            Assert.That(Shown(root.Q("objective-detail")), Is.False);
             Assert.That(RackKeys.TogglePanel(display, false), Is.False);
         }
     }
