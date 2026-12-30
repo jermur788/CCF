@@ -292,6 +292,28 @@ public sealed class RackTabletLookTests
     }
 
     [UnityTest]
+    public IEnumerator TheEarlySitkaStartSharesItsCrownsWithTheRealRacks()
+    {
+        using var cache = new RackOverhead();
+        var maps = MixedStand();
+        IEnumerator early = cache.Begin(), real = null;
+        // The racks arrive while the first species is still loading, and both go on side by side.
+        for (bool a = true, b = true; a || b;)
+        {
+            a = a && early.MoveNext();
+            real ??= cache.Prepare(maps, 0, true);
+            b = b && real.MoveNext();
+            yield return null;
+        }
+        var assets = Field<StandMapAssets>(cache, "assets");
+        var species = Field<Dictionary<string, Dictionary<string, StandMapAssets.Model>>>(assets, "species");
+        Assert.That(species.Keys, Is.EquivalentTo(new[] { "sitka-spruce", "sessile-oak", "beech" }));
+        int models = species.Values.Sum(forms => forms.Values.Sum(model => model.Parts.Count));
+        Assert.That(Field<List<Object>>(assets, "owned").Count(item => item is Mesh), Is.EqualTo(models + 1), "each crown once, and the ground");
+        Assert.That(Field<RackMapSummary[]>(cache, "visible"), Is.EqualTo(maps), "the real racks are on the picture");
+    }
+
+    [UnityTest]
     public IEnumerator APreparedStandNeedsNoNewCrownsWhenAMapFirstOpens()
     {
         using var cache = new RackOverhead();

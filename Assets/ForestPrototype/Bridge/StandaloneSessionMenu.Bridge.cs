@@ -34,10 +34,12 @@ public sealed partial class StandaloneSessionMenu
         bridge.Diagnostic += message => Debug.Log(message);
         // Load the scenery while Management answers the first requests.
         var preload = RequestWoodland();
+        var overhead = new RackOverhead();
+        StartCoroutine(overhead.Begin());
         Application.wantsToQuit += RequestReturn;
         _ = bridge.Walk(snapshot =>
         {
-            rackStand = new RackStand(bridge, deferredStand.GetComponent<ForestTreeSpawner>(), preload) { Overhead = new RackOverhead() };
+            rackStand = new RackStand(bridge, deferredStand.GetComponent<ForestTreeSpawner>(), preload) { Overhead = overhead };
             return rackStand.PlantRack(player, snapshot);
         }, Progress);
     }

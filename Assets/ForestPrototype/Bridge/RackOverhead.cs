@@ -45,6 +45,21 @@ internal sealed class RackOverhead : IDisposable
         visible = null;
     }
 
+    // Use the wait for Management's first answers. Nearly every stand has Sitka, as RequestWoodland also
+    // assumes. One small tree is enough for the graphics driver to compile the shaders.
+    public IEnumerator Begin()
+    {
+        const string sitka = "sitka-spruce";
+        assets = new StandMapAssets();
+        var loading = assets.Prepare(new[] { sitka });
+        while (loading.MoveNext()) yield return null;
+        if (stand != null) yield break;   // The real racks came first.
+        var area = new Rect(0, 0, 8, 8);
+        var rack = new[] { new RackMapSummary(0, area, new[] { new RackCrown("", sitka, "", area.center, 1) }) };
+        Update(new Rect(0, 0, 512, 512), RackTabletView.Fit(area), area, rack, rack, 0, 1);
+        stand = visible = null;
+    }
+
     // Read the crown models of every species in these racks, in small steps.
     public IEnumerator Load(IReadOnlyList<RackMapSummary> racks)
     {

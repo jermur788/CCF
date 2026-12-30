@@ -32,6 +32,7 @@ internal sealed class StandMapAssets : IDisposable
     }
 
     readonly Dictionary<string, Dictionary<string, Model>> species = new();
+    readonly HashSet<string> preparing = new();
     readonly List<Object> owned = new();
     readonly Shader shader = Resources.Load<Shader>("StandOverhead");
     internal readonly Material Floor;
@@ -132,7 +133,9 @@ internal sealed class StandMapAssets : IDisposable
     // The files are unpacked on worker threads. Only textures and meshes need the main thread.
     public IEnumerator Prepare(IEnumerable<string> ids)
     {
-        var requests = ids.Where(id => !species.ContainsKey(id)).Distinct()
+        var wanted = ids.Distinct().ToArray();
+        // Two of these can run at once, so each species belongs to the first that asks.
+        var requests = wanted.Where(id => !species.ContainsKey(id) && preparing.Add(id))
             .Select(id => (id, file: Resources.LoadAsync<TextAsset>("StandMap/" + id))).ToList();
         var reads = new List<(string id, Task<Pack> pack)>();
         foreach (var (id, file) in requests)
@@ -153,6 +156,7 @@ internal sealed class StandMapAssets : IDisposable
                 clock.Restart();
             }
         }
+        while (!wanted.All(species.ContainsKey)) yield return null;
     }
 
     static Pack Read(string id, byte[] bytes)
@@ -232,7 +236,7 @@ internal sealed class StandMapAssets : IDisposable
             models.Add(form, model);
             yield return null;
         }
-        species.Add(id, models);
+        species[id] = models;
     }
 
     (Mesh, Material, bool) Build(Part part, Texture2D[] textures)
