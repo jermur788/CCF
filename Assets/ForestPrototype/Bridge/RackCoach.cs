@@ -128,6 +128,10 @@ internal static class RackCoach
         " Walk with WASD and look around with the mouse.",
         why: "Look up to see whether neighbouring crowns are crowding the tree.");
 
+    static readonly string[] FirstChecks = {
+        "Keep a Crop Tree", "Choose one rival to remove.", "Keep a Habitat Tree", "Choose your own Crop Tree"
+    };
+
     internal static RackGuide FirstGuide(RackFirstReport first, Func<string, string> name, string spray, RackLens lens = RackLens.Off)
     {
         string Tree(string id) => Short(name(id));
@@ -140,9 +144,14 @@ internal static class RackCoach
             RackWalkHud.RecoveryText(Tree(first.Spotlight), RackStand.Label(first.WrongMark));
         string Can(string kind, string key) => kind == spray ? "Your can is ready. Left-click" : $"Press {key} and left-click";
         RackGuide Card(string title, string copy, string how, string why) =>
-            new(first.Step, title, copy, null, null, first.Complete, default,
+            new(first.Step, title, copy, FirstChecks,
+                new[] { first.Released > 0 || first.Step == RackStep.FirstRival, first.Released > 0,
+                    first.HabitatKept, first.Own >= RackFirstWalk.Asked }, first.Complete, default,
                 warning == null ? how : "Right-click to correct a mistake, or choose another tree.",
-                Diagram(first.Step, null), warning, first.Part, why);
+                Diagram(first.Step, null), warning, first.Part, why, new[] {
+                    new RackCheck(FirstChecks[0]), new RackCheck(FirstChecks[1]), new RackCheck(FirstChecks[2]),
+                    new RackCheck(FirstChecks[3], $"{first.Own}/{RackFirstWalk.Asked}")
+                });
 
         switch (first.Step)
         {

@@ -1,39 +1,33 @@
+using UnityEngine;
 using UnityEngine.UIElements;
 
-// The current instruction shares the rack band. The full wording and checks
-// live in the O detail, including on visits with no checklist.
+// A read-only view of the card checks. Even the tick and strike ignore the pointer.
 internal sealed class RackObjectiveList : VisualElement
 {
     internal const int Capacity = 5;
-    readonly Label title, key, action, feedback;
-    readonly VisualElement tasks;
-    readonly Label[] rows = new Label[Capacity];
-    string[] lastChecks;
+    readonly Row[] rows = new Row[Capacity];
+    readonly Label feedback, leave;
+    float fontSize;
 
     public RackObjectiveList()
     {
-        AddToClassList("objective-strip");
-        var heading = new VisualElement();
-        heading.AddToClassList("objective-heading");
-        Add(heading);
-        title = Line(heading, "objective-name");
-        key = Line(heading, "objective-key");
-        var instruction = new VisualElement();
-        instruction.AddToClassList("objective-action");
-        Add(instruction);
-        action = Line(instruction, "objective-instruction-line");
-        feedback = Line(instruction, "objective-message");
-        tasks = new VisualElement();
-        tasks.AddToClassList("objective-progress-line");
-        Add(tasks);
-        for (int i = 0; i < rows.Length; i++) rows[i] = Line(tasks, "objective-count");
+        pickingMode = PickingMode.Ignore;
+        AddToClassList("walk-objectives");
+        for (int i = 0; i < rows.Length; i++) Add(rows[i] = new Row());
+        feedback = Message();
+        leave = Message();
+        leave.text = "Esc   Return to Stand Map";
+        Show(this, false);
     }
 
-    static Label Line(VisualElement parent, string style)
+    Label Message()
     {
-        var label = new Label { enableRichText = false };
-        label.AddToClassList(style);
-        parent.Add(label);
+        var label = new Label { pickingMode = PickingMode.Ignore, enableRichText = false };
+        label.AddToClassList("objective-message");
+        var line = new VisualElement { pickingMode = PickingMode.Ignore };
+        line.generateVisualContent += ctx => Shade(ctx.painter2D, line.contentRect);
+        line.Add(label);
+        Add(line);
         return label;
     }
 
@@ -45,35 +39,98 @@ internal sealed class RackObjectiveList : VisualElement
 
     public void Render(in RackHudState s)
     {
-        Show(this, s.Teaching && !s.Expanded);
-        if (!s.Teaching || s.Expanded) return;
-        var guide = s.Guide;
-        title.text = guide.Title;
-        bool revisit = s.Step is RackStep.AfterThinning or RackStep.FollowUp or RackStep.Gap or RackStep.Shade or RackStep.Closing;
-        key.text = !revisit ? (s.ShortObjectives ? "O   Objectives" : "O   Close objectives") :
-            s.Raised ? (s.ShortObjectives ? "O   Objectives   ·   Esc   Lower tablet" : "O   Close   ·   Esc   Lower tablet") :
-            s.ShortObjectives ? "O   Objectives   ·   Esc   Return to Stand Map" : "O   Close   ·   Esc   Return to Stand Map";
+        bool tasks = s.ShortObjectives && !s.Expanded;
+        Show(this, tasks);
+        if (!tasks) return;
+
         string message = RackWalkHud.Feedback(s);
-        Show(feedback, message != null);
-        feedback.text = message ?? "";
-        action.text = revisit ? guide.Copy :
-            s.Previewing ? "Orange outlines show proposed gaps   ·   Q   Hide outlines" :
-            s.Raised && !s.Replicate && s.Marking ? "Press Esc to lower the tablet before marking." :
-            guide.How ?? guide.Copy;
-        Show(tasks, guide.Checks != null);
-        if (guide.Checks == null) return;
+        float scale = panel?.scaledPixelsPerPoint ?? 1;
+        float size = Mathf.Clamp(9 + Screen.height / 120f, 14, 18) / scale;
+        if (fontSize != size)
+        {
+            fontSize = size;
+            style.fontSize = size;
+        }
         for (int i = 0; i < rows.Length; i++)
         {
-            bool present = i < guide.Checks.Length;
+            bool present = i < s.Guide.Checks.Length;
             Show(rows[i], present);
-            if (!present) continue;
-            if (lastChecks != guide.Checks)
-            {
-                var check = guide.ShortCheck(i);
-                rows[i].text = check.Count == null ? check.Label : check.Label + " " + check.Count;
-            }
-            rows[i].EnableInClassList("objective-done", guide.Done[i]);
+            if (present) rows[i].Set(s.Guide.ShortCheck(i), s.Guide.Done[i]);
         }
-        lastChecks = guide.Checks;
+        Show(feedback.parent, message != null);
+        if (message != null && feedback.text != message) feedback.text = message;
+        Show(leave.parent, !s.Raised && s.Hud == FootHud.Hidden && !s.Previewing && (!s.Replicate || s.Guide.Ready));
+    }
+
+    // Concentric translucent strokes feather into the scene. The width follows
+    // this line's contents, leaving the space after shorter tasks clear.
+    static void Shade(Painter2D pen, Rect area)
+    {
+        if (area.width <= 0 || area.height <= 0) return;
+        pen.lineCap = LineCap.Round;
+        // The player blends in linear light. Keep the centre dark enough even over sun glare.
+        for (int i = -3; i <= 5; i++)
+        {
+            byte alpha = i == 5 ? (byte)12 : i == 4 ? (byte)32 : (byte)76;
+            pen.strokeColor = new Color32(15, 26, 21, alpha);
+            pen.lineWidth = area.height + i * 2;
+            pen.BeginPath();
+            pen.MoveTo(new Vector2(1, area.center.y));
+            pen.LineTo(new Vector2(area.width - 1, area.center.y));
+            pen.Stroke();
+        }
+    }
+
+    sealed class Row : VisualElement
+    {
+        readonly Label words, count;
+        readonly VisualElement box;
+        bool done;
+        string lastCount;
+
+        public Row()
+        {
+            pickingMode = PickingMode.Ignore;
+            AddToClassList("field-row");
+            AddToClassList("objective-row");
+            generateVisualContent += ctx => Shade(ctx.painter2D, contentRect);
+            box = new VisualElement { pickingMode = PickingMode.Ignore };
+            box.AddToClassList("objective-box");
+            box.generateVisualContent += Tick;
+            Add(box);
+            // Keep the label a leaf so UI Toolkit measures the text, not the strike.
+            var task = new VisualElement { pickingMode = PickingMode.Ignore };
+            Add(task);
+            words = new Label { pickingMode = PickingMode.Ignore, enableRichText = false };
+            task.Add(words);
+            var strike = new VisualElement { pickingMode = PickingMode.Ignore };
+            strike.AddToClassList("objective-strike");
+            task.Add(strike);
+            count = new Label { pickingMode = PickingMode.Ignore, enableRichText = false };
+            count.AddToClassList("objective-count");
+            Add(count);
+        }
+
+        public void Set(RackCheck check, bool complete)
+        {
+            if (words.text != check.Label) words.text = check.Label;
+            if (lastCount != check.Count)
+            {
+                lastCount = check.Count;
+                count.text = lastCount == null ? "" : " · " + lastCount;
+            }
+            if (done == complete) return;
+            done = complete;
+            EnableInClassList("objective-done", done);
+            box.MarkDirtyRepaint();
+        }
+
+        void Tick(MeshGenerationContext ctx)
+        {
+            if (!done) return;
+            var size = box.contentRect.size;
+            RackInk.Stroke(ctx.painter2D, new Color32(235, 241, 231, 255), 2,
+                new(0, size.y * .48f), new(size.x * .38f, size.y * .86f), new(size.x, size.y * .12f));
+        }
     }
 }

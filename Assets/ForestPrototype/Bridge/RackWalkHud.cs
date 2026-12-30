@@ -10,9 +10,9 @@ internal sealed class RackWalkHud : IRackHudView
     readonly VisualElement layer, top, bottom, notes, selectors, reticle;
     readonly Label rack, draft, species, identity, detail, notice, cursorHint, previewHint, sprayHint, escapeHint;
     readonly VisualElement previewKeys, wheelKeys;
-    readonly VisualElement guide, illustration, guideArt, artCaptions, ringKey;
+    readonly VisualElement guide, guideBody, guideArt, artCaptions, ringKey;
     RackDiagram? drawnDiagram;
-    readonly Label guideHeading, guideTitle, captionLeft, captionRight;
+    readonly Label guideHeading, guideTitle, guideFeedback, objectiveKey, captionLeft, captionRight;
     readonly VisualElement objective, guideCopy, guideHow, guideWords, guideHint;
     readonly Button whyButton;
     readonly VisualElement checks;
@@ -127,7 +127,6 @@ internal sealed class RackWalkHud : IRackHudView
         top = Box(layer, "field-row", "field-band", "field-top");
         rack = Text(top, "", "title", "field-name");
         objective = Box(top, "field-objective");
-        top.Add(objectives = new RackObjectiveList());
         draft = Text(top, "", "field-draft");
 
         bottom = Box(layer, "field-row", "field-band", "field-bottom");
@@ -174,20 +173,22 @@ internal sealed class RackWalkHud : IRackHudView
 
         reticle = Box(layer, "field-reticle");
         reticle.generateVisualContent += ctx => RackInk.Reticle(ctx.painter2D, state.InReach, state.Spray);
-        // A wide, optional detail below the compass, beside the inspection.
-        guide = Box(layer, "objective-detail");
-        guide.name = "objective-detail";
-        var overview = Box(guide, "detail-column");
-        guideHeading = Text(overview, "", "field-gold");
-        guideTitle = Text(overview, "", "title", "guide-title");
-        guideCopy = Box(overview, "field-copy", "guide-copy");
-        illustration = Box(guide, "detail-drawing");
-        guideArt = Box(illustration, "field-art", "guide-art");
+        // The guide panel: open by default on every new step, everything readable at once.
+        var corner = Box(layer, "guide-corner");
+        guide = Box(corner, "field-notes", "walk-guide");
+        guide.name = "walk-guide";
+        var heading = Box(guide, "field-row", "field-spread");
+        guideHeading = Text(heading, "", "field-gold");
+        objectiveKey = Text(heading, "", "objective-key");
+        corner.Add(objectives = new RackObjectiveList());
+        guideBody = Box(guide, "guide-body");
+        guideTitle = Text(guideBody, "", "title", "guide-title");
+        guideArt = Box(guideBody, "field-art", "guide-art");
         guideArt.generateVisualContent += ctx => RackInk.Diagram(ctx.painter2D, guideArt.contentRect, state.Guide.Diagram);
-        artCaptions = Box(illustration, "field-row", "field-spread", "guide-captions");
+        artCaptions = Box(guideBody, "field-row", "field-spread", "guide-captions");
         captionLeft = Text(artCaptions, "", "guide-caption");
         captionRight = Text(artCaptions, "", "guide-caption", "guide-caption-right");
-        ringKey = Box(illustration, "field-row", "guide-key");
+        ringKey = Box(guideBody, "field-row", "guide-key");
         Text(ringKey, RackCoach.RingKeyStrong, "guide-caption");
         foreach (var colour in KeyColours)
         {
@@ -196,7 +197,8 @@ internal sealed class RackWalkHud : IRackHudView
                 Mathf.Min(swatch.contentRect.width, swatch.contentRect.height) * .32f, colour);
         }
         Text(ringKey, RackCoach.RingKeyWeak, "guide-caption");
-        checks = Box(guide, "detail-column", "guide-checks");
+        guideCopy = Box(guideBody, "field-copy", "guide-copy");
+        checks = Box(guideBody, "guide-checks");
         for (int i = 0; i < items.Length; i++)
         {
             var row = Box(checks, "field-row", "check-row");
@@ -210,12 +212,12 @@ internal sealed class RackWalkHud : IRackHudView
             };
             items[i] = Text(row, "", "check-label");
         }
-        var detailControls = Box(guide, "detail-column");
-        guideHow = Box(detailControls, "guide-how");
+        guideHow = Box(guideBody, "guide-how");
         guideWords = Box(guideHow, "guide-words");
-        whyButton = Action(detailControls, "", RackCommand.ToggleGuide, "field-fold");
-        whyText = Text(detailControls, "", "guide-why");
-        guideHint = Box(detailControls, "guide-hint");
+        guideFeedback = Text(guideBody, "", "guide-feedback");
+        whyButton = Action(guideBody, "", RackCommand.ToggleGuide, "field-fold");
+        whyText = Text(guideBody, "", "guide-why");
+        guideHint = Box(guideBody, "guide-hint");
         notice = Text(layer, "", "field-notice");
         notes = Box(layer, "field-notes", "inspector");
         sight = Text(layer, "", "sight-chip", "sight-tree");
@@ -329,11 +331,11 @@ internal sealed class RackWalkHud : IRackHudView
         state = s;
         bool frame = s.Hud == FootHud.FieldFrame;
         bool minimal = s.Hud == FootHud.MinimalSight;
-        Visible(top, !s.Expanded && (s.Teaching || frame || !s.Marking || s.Previewing));
-        Visible(objective, !s.Teaching);
+        Visible(top, !s.Expanded && (frame || !s.Marking || s.Previewing));
+        Visible(objective, !s.Teaching || s.Previewing);
         Visible(draft, !s.Teaching || frame);
         Visible(rack, !s.Teaching || frame);
-        top.EnableInClassList("guided-band", s.Teaching);
+
         Visible(bottom, frame && !s.Raised);
         bool showNotes = !s.Raised && s.Page == RackPage.Inspect;
         layer.EnableInClassList("inspecting", showNotes);
@@ -351,7 +353,7 @@ internal sealed class RackWalkHud : IRackHudView
         Prompt(sightShortcuts, rivals + "    [E] Inspect    [Tab] Map    [N] Minimap    [V] Cursor    [R] HUD    [Esc] Close / pause" +
             (s.Replicate && !s.Guide.Ready ? "" : " → Return to Stand Map"));
         rack.text = $"Rack {s.Occupied + 1}";
-        if (!s.Teaching)
+        if (!s.Teaching || s.Previewing)
             Prompt(objective, s.Previewing ? "Orange outlines show proposed gaps   ·   [Q] Hide outlines" :
                 s.Raised ? "Field Tablet   ·   Read only" : ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready));
         draft.text = s.Marking && s.PartialRack ? "DRAFT WORK PLAN     Marks unavailable · Rack not fully loaded" :
@@ -424,10 +426,9 @@ internal sealed class RackWalkHud : IRackHudView
     void Guide(in RackHudState s)
     {
         objectives.Render(s);
-        bool shown = s.Teaching && !s.ShortObjectives && !(s.Raised && s.Expanded);
+        bool shown = s.Teaching && !s.Expanded;
         Visible(guide, shown);
         if (!shown) return;
-        guide.EnableInClassList("beside-tablet", s.Raised);
         var g = s.Guide;
         guideHeading.text = "OBJECTIVES   ·   " + (s.Step switch {
             RackStep.AfterThinning => "AFTER THINNING",
@@ -439,7 +440,7 @@ internal sealed class RackWalkHud : IRackHudView
         if (drawnDiagram != g.Diagram || guideArt.contentRect.width <= 0) guideArt.MarkDirtyRepaint();
         drawnDiagram = g.Diagram;
         bool art = g.Diagram != RackDiagram.None && !s.Raised && !s.WhyOpen;
-        Visible(illustration, art);
+        Visible(guideArt, art);
         var (left, right) = Captions(g.Diagram, g.Ready);
         Visible(artCaptions, art && left != "");
         captionLeft.text = left;
@@ -447,7 +448,10 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(ringKey, g.Diagram == RackDiagram.Competitors);
         guideTitle.text = g.Title ?? "";
         Prompt(guideCopy, g.Copy, true);
-        Visible(checks, g.Checks != null);
+        Visible(objectiveKey, g.Checks is { Length: > 0 });
+        objectiveKey.text = s.ShortObjectives ? "O   Close objectives" : "O   Objectives";
+        // Keep the longer second-half explanations available in the full card.
+        Visible(checks, g.Checks != null && !s.ShortObjectives && g.Part == 0);
         if (g.Checks != null)
             for (int i = 0; i < items.Length; i++)
             {
@@ -465,6 +469,9 @@ internal sealed class RackWalkHud : IRackHudView
             how = "Use E to inspect. You can’t mark this tree.";
         Prompt(guideWords, KeyNames(how), true);
         Visible(guideHow, !string.IsNullOrEmpty(how));
+        string feedback = s.ShortObjectives ? null : Feedback(s);
+        guideFeedback.text = feedback ?? "";
+        Visible(guideFeedback, feedback != null);
         string reason = s.Page == RackPage.Inspect && !s.Raised ? s.InspectNote ?? g.Why : g.Why;
         bool hasWhy = !string.IsNullOrEmpty(reason);
         Visible(whyButton, hasWhy);
@@ -475,14 +482,14 @@ internal sealed class RackWalkHud : IRackHudView
     }
 
     internal static string GuideHint(in RackHudState s) =>
-        s.Step is RackStep.AfterThinning or RackStep.FollowUp ? (s.Raised ? LowerTablet + "  ·  " : "") + "[Esc] → Return to Stand Map" :
+        s.Step is RackStep.AfterThinning or RackStep.FollowUp or RackStep.Gap or RackStep.Shade or RackStep.Closing ? (s.Raised ? LowerTablet + "  ·  " : "") + "[Esc] → Return to Stand Map" :
         s.Raised ? LowerTablet :
             s.Free ? "V to resume looking" :
             s.Step is RackStep.Review ? "Draft only   ·   No trees cut" :
             s.Replicate && s.Guide.Ready ? "Check the spacing from above" :
             s.Marking ? "Draft only   ·   No trees cut" : "Tab   Open map";
 
-    // The top strip’s feedback line. While the tablet is up the floating notice box is hidden behind
+    // The panel’s feedback line. While the tablet is up the floating notice box is hidden behind
     // it, so a notice then (such as a tablet click outside the dashed outline) is written here, where
     // the tablet never reaches. A mark that landed on the lesson tree with the wrong colour says how
     // to put it right.

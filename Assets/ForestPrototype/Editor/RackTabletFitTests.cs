@@ -56,8 +56,53 @@ public sealed class RackTabletFitTests
         for (int pass = 0; pass < 3; pass++) update.Invoke(panel, null);
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void TutorialChecklistAndCompassHaveSeparateSpace(bool compact)
+    {
+        Open(1600, 900);
+        settings.scale = compact ? .8f : 1.2f;
+        page.Clear();
+        page.EnableInClassList("compact", compact);
+        var display = new RackDisplay();
+        var hud = new RackWalkHud(page);
+        var step = RackStep.FirstInspect;
+        display.FollowStep(step, true);
+        void Draw()
+        {
+            hud.Render(RackGuidePanelTests.State(step, display, cue: new RackCue("R1-99", "99", Vector2.up * 15, Vector2.zero, Vector2.up)));
+            LayOut(page);
+        }
+        Draw();
+        var top = page.Q(className: "field-top").worldBound;
+        Assert.That(top.width, Is.LessThan(page.worldBound.width / 2));
+        var card = page.Q("walk-guide").worldBound;
+        var list = page.Q<RackObjectiveList>();
+        var compass = page.Q(className: "walk-compass").worldBound;
+        Assert.That(compass.width, Is.GreaterThan(300));
+        Assert.That(compass.Overlaps(top), Is.False);
+        Assert.That(card.xMin, Is.GreaterThan(compass.xMax));
+        Assert.That(list.worldBound.xMin, Is.GreaterThan(compass.xMax));
+        Assert.That(card.yMax, Is.LessThan(list.worldBound.yMin));
+        Assert.That(list.worldBound.yMax, Is.LessThan(page.Q(className: "field-bottom").worldBound.yMin));
+        var first = list.Q(className: "objective-row");
+        Assert.That(first.ClassListContains("objective-done"), Is.False);
+        step = RackStep.FirstRival;
+        display.FollowStep(step, true);
+        Draw();
+        Assert.That(first.ClassListContains("objective-done"), Is.True);
+        Assert.That(first.Q(className: "objective-strike").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+        foreach (bool visible in new[] { false, true })
+        {
+            Assert.That(display.ToggleObjectives(), Is.True);
+            Draw();
+            Assert.That(list.resolvedStyle.display, Is.EqualTo(visible ? DisplayStyle.Flex : DisplayStyle.None));
+            Assert.That(page.Q("walk-guide").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+        }
+    }
+
     [Test]
-    public void OnlyTheVisibleBandAndDetailBlockThePointer()
+    public void OnlyTheTutorialBlocksThePointer()
     {
         Open(1600, 900);
         page.Clear();
@@ -73,43 +118,48 @@ public sealed class RackTabletFitTests
         }
         Vector2 ScreenPoint(Vector2 point) => new(point.x, Screen.height - point.y);
         Draw();
-        var detail = page.Q("objective-detail");
-        var band = page.Q(className: "field-top");
-        var forest = ScreenPoint(new Vector2(1420, 490));
-        Assert.That(hud.ContainsPointer(forest), Is.False);
-        Assert.That(hud.ContainsPointer(ScreenPoint(band.worldBound.center)), Is.True);
-        display.ToggleObjectives();
-        Draw();
-        var opened = ScreenPoint(detail.worldBound.center);
-        Assert.That(hud.ContainsPointer(opened), Is.True);
-        Assert.That(hud.ContainsPointer(forest), Is.False);
-        Assert.That(detail.worldBound.yMax, Is.LessThan(435));
-        Assert.That(detail.worldBound.xMin, Is.GreaterThan(484));
-        display.ToggleObjectives();
-        Draw();
-        Assert.That(hud.ContainsPointer(opened), Is.False);
+        var oldCard = ScreenPoint(page.Q("walk-guide").worldBound.center);
+        Assert.That(hud.ContainsPointer(oldCard), Is.True);
+
+        var list = page.Q<RackObjectiveList>();
+        var row = list.Q(className: "objective-row");
+        CheckLabels(row, "Mark Crop Trees", " · 1");
+        var labels = row.Query<Label>().ToList();
+        Assert.That(labels[1].worldBound.xMin, Is.GreaterThanOrEqualTo(labels[0].worldBound.xMax - 1));
+        Assert.That(row.Q(className: "objective-strike").worldBound.width, Is.EqualTo(labels[0].worldBound.width).Within(1));
+        Assert.That(list.Query().ToList().All(e => e.pickingMode == PickingMode.Ignore), Is.True);
+        Assert.That(hud.ContainsPointer(oldCard), Is.True);
+        Assert.That(hud.ContainsPointer(ScreenPoint(list.worldBound.center)), Is.False);
     }
 
     [TestCase(true)]
     [TestCase(false)]
-    public void WarningsStayInTheBandAtBothScales(bool compact)
+    public void WarningCannotShiftTheTopRightChecklist(bool compact)
     {
         Open(1600, 900);
         page.Clear();
         page.EnableInClassList("compact", compact);
         var display = new RackDisplay();
         display.FollowStep(RackStep.HalfCrop, true);
-        var hud = new RackWalkHud(page);
-        var guide = new RackGuide(RackStep.HalfCrop, "Your second half", "", new[] { "Mark Crop Trees" },
-            new[] { false }, false, default, "Click a tree in the dashed second half to set a waypoint.", warning: "Check the mark");
-        hud.Render(RackGuidePanelTests.State(RackStep.HalfCrop, display, guide: guide));
-        LayOut(page);
-        var band = page.Q(className: "field-top").worldBound;
-        var warning = page.Q<Label>(className: "objective-message");
-        Assert.That(warning.text, Is.EqualTo("Check the mark"));
-        Assert.That(warning.worldBound.yMax, Is.LessThanOrEqualTo(band.yMax + 1));
-        Assert.That(warning.worldBound.xMax, Is.LessThanOrEqualTo(page.Q(className: "objective-count").worldBound.xMin));
-        Assert.That(band.yMax, Is.LessThan(62));
+        var list = new RackObjectiveList();
+        page.Add(list);
+        list.style.position = Position.Absolute;
+        list.style.right = 18;
+        var row = list.Q(className: "objective-row");
+        Rect Draw(bool raised, string notice = null)
+        {
+            list.Render(RackGuidePanelTests.State(RackStep.HalfCrop, display, raised: raised, notice: notice));
+            LayOut(page);
+            return row.worldBound;
+        }
+        var original = Draw(false);
+        Assert.That(original.xMin, Is.GreaterThan(page.worldBound.center.x + 263));
+        Assert.That(Draw(true), Is.EqualTo(original));
+        Assert.That(Draw(true, RackSession.NewCropNote), Is.EqualTo(original));
+        var warning = list.Q<Label>(className: "objective-message");
+        Assert.That(warning.worldBound.yMin, Is.GreaterThanOrEqualTo(original.yMax));
+        Assert.That(warning.worldBound.xMax, Is.LessThanOrEqualTo(list.worldBound.xMax + 1));
+        Assert.That(Draw(false), Is.EqualTo(original));
     }
 
     static RackCrown Tree(string id, string mark) => new(id, "beech", mark, new Vector2(18, .2f), 3, 125.6f);

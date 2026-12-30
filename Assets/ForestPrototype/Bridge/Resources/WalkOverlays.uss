@@ -9,7 +9,8 @@
     position: absolute; left: 0; right: 0; padding: 0 24px;
     background-color: #17130f; justify-content: space-between;
 }
-.field-top { top: 0; height: 47px; }
+.field-top { top: 7px; left: 16px; right: auto; height: 47px; border-radius: 9px; padding: 0 12px; }
+.field-top > * { margin-right: 12px; }
 .field-bottom { bottom: 0; height: 87px; }
 .field-name { font-size: 21px; color: #fff5dc; white-space: nowrap; }
 .field-info { width: 345px; }
@@ -71,7 +72,7 @@
 
 /* Compact panel units are 0.8 physical pixels at 720p. */
 .compact .rack-hud { font-size: 17px; }
-.compact .field-top { height: 55px; }
+.compact .field-top { height: 50px; }
 .compact .field-bottom { height: 105px; }
 .compact .field-name { font-size: 23px; }
 .compact .field-trait, .compact .field-draft { font-size: 16px; }
@@ -226,16 +227,12 @@
 .sight-keys { bottom: 14px; align-items: center; padding: 5px 12px; font-size: 16px; }
 .sight-chip .keycap { margin-left: 8px; }
 
-/* Keep detail above the sightline and clear of the inspector and tablet. */
-.objective-detail {
-    position: absolute; top: 119px; left: 503px; right: 20px; flex-direction: row;
-    background-color: #102921; border-radius: 12px; padding: 14px 8px;
-    font-size: 16px; color: #e2ede5; border-width: 1px; border-color: #537465;
-}
-.objective-detail.beside-tablet { left: 666px; }
-.detail-column { flex-grow: 1; flex-basis: 0; padding: 0 12px; }
-.detail-drawing { width: 323px; align-self: center; }
-.objective-detail .field-fold { font-size: 15px; color: #f7d983; align-self: flex-start; padding-left: 0; }
+/* The guide owns the top right. The tablet, minimap and inspector share the left. */
+.guide-corner { position: absolute; top: 62px; right: 18px; }
+.compact .guide-corner { top: 70px; }
+.rack-hud .walk-guide { position: relative; top: auto; left: auto; }
+.walk-guide { width: 372px; font-size: 16px; max-height: 738px; overflow: hidden; padding: 10px 16px 12px; }
+.walk-guide .field-fold { font-size: 15px; color: #f7d983; align-self: flex-start; padding-left: 0; }
 .guide-why { white-space: normal; color: #d3e6da; margin-top: 5px; }
 .guide-title { font-size: 23px; color: #fff5dc; margin: 3px 0 6px; white-space: normal; }
 .guide-art { height: 128px; margin-bottom: 4px; border-radius: 8px; }
@@ -250,11 +247,17 @@
     background-color: #214739; border-left-width: 3px; border-left-color: #f7d983; border-radius: 4px;
     padding: 6px 9px; margin-bottom: 8px; white-space: normal; color: #fff5dc; font-size: 14px; -unity-font-style: bold;
 }
-.guide-checks { border-left-width: 1px; border-left-color: #537465; font-size: 15px; }
+.guide-feedback { color: #ffd4a8; white-space: normal; margin-bottom: 8px; }
+.guide-checks { border-top-width: 1px; border-top-color: #537465; padding-top: 8px; font-size: 15px; }
+.guide-stack { flex-direction: column; align-items: flex-start; }
+.guide-stack > * { margin-bottom: 3px; max-width: 100%; }
+.guide-stack .unity-label { flex-shrink: 1; white-space: normal; }
 .guide-tick { width: 17px; height: 15px; margin-right: 3px; flex-shrink: 0; }
 .guide-done { color: #9ee8ae; }
 .guide-hint { color: #f7d983; margin: 6px 0 0; font-size: 14px; white-space: normal; }
-.compact .objective-detail .field-fold { font-size: 16px; }
+.compact .walk-guide { width: 440px; font-size: 18px; max-height: 716px; padding: 10px 17px 12px; }
+.compact .walk-guide .field-fold { font-size: 16px; }
+.compact .walk-guide .guide-pill-notice { max-width: 340px; font-size: 17px; }
 .compact .guide-title { font-size: 26px; }
 .compact .guide-art { height: 132px; }
 .compact .guide-caption { font-size: 15px; }
@@ -263,7 +266,7 @@
 .compact .guide-hint, .compact .guide-checks { font-size: 16px; }
 
 
-/* The compass sits below the top strip and above the optional detail. */
+/* The compass sits below the rack status and between the two side panels. */
 .walk-compass {
     position: absolute; top: 63px; left: 50%; width: 526px; margin-left: -263px; height: 45px;
     background-color: rgba(9, 29, 24, 0.90); border-radius: 9px; align-items: center;
@@ -311,21 +314,21 @@
 
 
 /* Keys read as part of the sentence. Keep the tool bar's physical keycaps. */
-.objective-detail .keycap {
+.walk-guide .keycap {
     background-color: transparent; border-width: 0; padding: 0; min-width: 0;
     margin: 0 4px 0 0; color: #ffda80; font-size: 16px; -unity-font-style: bold;
 }
-.compact .objective-detail .keycap { font-size: 18px; }
-.objective-detail .guide-how { -unity-font-style: normal; }
+.compact .walk-guide .keycap { font-size: 18px; }
+.walk-guide .guide-how { -unity-font-style: normal; }
 .check-row { margin-bottom: 8px; }
 .check-label { white-space: normal; flex-shrink: 1; font-size: 16px; }
 .compact .check-label { font-size: 18px; }
 
-.objective-detail .field-fold .keycap {
+.walk-guide .field-fold .keycap {
     min-width: 26px; padding: 1px 5px; margin-right: 9px; color: #172621;
     background-color: #fff3d4; border-radius: 5px; border-bottom-width: 3px; border-bottom-color: #b6aa89;
 }
-.objective-detail .field-fold .prompt-text { color: #ffda80; }
+.walk-guide .field-fold .prompt-text { color: #ffda80; }
 .tablet-info { flex-direction: row; justify-content: center; padding: 18px 26px; font-size: 21px; }
 .portrait .tablet-info { flex-direction: column; padding: 16px 25px; }
 .record { justify-content: center; max-width: 560px; }
@@ -380,21 +383,33 @@
     background-color: #182f26; border-color: #c9c4a0; border-width: 2px; border-radius: 10px;
 }
 
-/* A single band for the current instruction, progress and draft. */
-.field-top.guided-band { height: 57px; background-color: #102921; padding: 0 18px; }
-.guided-band .field-draft { max-width: 290px; white-space: normal; }
-.objective-strip {
-    flex-direction: row; align-items: center; flex-grow: 1; flex-basis: 0;
-    margin: 0 16px; font-size: 17px; -unity-font-definition: resource("TabletFonts/Figtree-Medium");
+/* Reserve the card’s inner width so a wrapped warning never moves the task labels. */
+.walk-objectives {
+    margin: 14px 20px 0; width: 332px; align-items: flex-start;
+    color: #fffef1; -unity-font-definition: resource("TabletFonts/Figtree-Medium");
+    text-shadow: 0 1px 2px #06120f;
 }
-.objective-strip Label { padding: 0; margin: 0; }
-.objective-heading { width: 272px; }
-.objective-name { color: #ffda80; -unity-font-definition: resource("TabletFonts/Figtree-Bold"); }
-.objective-key { color: #cfe0d5; font-size: 15px; }
-.objective-action { flex-basis: 0; flex-grow: 1; padding: 0 14px; border-left-width: 1px; border-left-color: #537465; }
-.objective-instruction-line, .objective-message { white-space: normal; color: #fff5dc; }
-.objective-message { color: #ffca94; font-size: 15px; }
-.objective-progress-line { flex-direction: row; margin-right: 12px; }
-.objective-progress-line .objective-count { margin-right: 13px; font-size: 16px; color: #f7d983; }
-.objective-progress-line .objective-done { color: #9ee8ae; }
+.compact .walk-objectives { width: 400px; }
+.walk-objectives > * { max-width: 100%; }
+.walk-objectives Label { margin: 0; padding: 0; }
+.walk-objectives .objective-count { margin-left: 4px; }
+.objective-row { height: 23px; }
+.compact .objective-row { height: 29px; }
+.objective-box {
+    width: 12px; height: 12px; margin-right: 8px; border-width: 1.4px;
+    border-radius: 2px; border-color: #ffe4a3;
+}
+.compact .objective-box { width: 15px; height: 15px; margin-right: 9px; }
+.objective-done { color: #ebf1e7; }
+.objective-done .objective-box { border-width: 0; }
+.objective-strike {
+    display: none; position: absolute; top: 50%; left: 0; right: 0;
+    height: 1.4px; background-color: #e4ecde;
+}
+.objective-done .objective-strike { display: flex; }
+.walk-objectives .objective-message {
+    white-space: normal; max-width: 100%; color: #ffe4a3; padding: 3px 0;
+}
+.objective-key { color: #ffda80; font-size: 14px; }
+.compact .objective-key { font-size: 18px; }
 .tablet-full > Label.tablet-hint { max-width: 750px; white-space: normal; color: #f7d983; font-size: 18px; }

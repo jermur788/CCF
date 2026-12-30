@@ -1307,7 +1307,7 @@ internal sealed class RackStand
                 session.CanMark ? $"Use E to inspect or Tab for the map. Return to Rack {session.Rack + 1} to mark trees and continue." :
                     $"This walk is for looking only. Return to Rack {session.Rack + 1} to continue.");
         var step = session.Teaching ? guide.Step : RackStep.Free;
-        display.FollowStep(step, session.Teaching);
+        display.FollowStep(step, session.Teaching && guide.Checks is { Length: > 0 });
         currentStep = step;
         var lens = display.Lens(step);
         var destination = Destination(display, here, heading);

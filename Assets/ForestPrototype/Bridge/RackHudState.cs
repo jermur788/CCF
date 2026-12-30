@@ -79,12 +79,12 @@ internal sealed class RackDisplay
     }
 
     public bool Raised { get; private set; }
-    bool guided;
+    bool hasChecks;
     public bool ShortObjectives { get; private set; }
 
     public bool ToggleObjectives()
     {
-        if (!guided || Expanded) return false;
+        if (!hasChecks || Expanded) return false;
         ShortObjectives = !ShortObjectives;
         WhyOpen = false;
         return true;
@@ -120,14 +120,12 @@ internal sealed class RackDisplay
     }
     public void CycleHud() => Hud = (FootHud)(((int)Hud + 1) % 3);
 
-    public void FollowStep(RackStep step, bool teaching = true)
+    public void FollowStep(RackStep step, bool checklist = false)
     {
-        guided = teaching;
-        if (shownStep != step)
-        {
-            WhyOpen = false;
-            ShortObjectives = true;
-        }
+        hasChecks = checklist;
+        if (shownStep != step) WhyOpen = false;
+        // A tick can advance the tutorial. Keep the player's O choice across it.
+        if (shownStep == null) ShortObjectives = true;
         shownStep = step;
     }
 }
@@ -234,7 +232,6 @@ internal static class RackKeys
     public static bool TogglePanel(RackDisplay display, bool teaching)
     {
         if (!teaching || display.Expanded) return false;
-        if (display.ShortObjectives) display.ToggleObjectives();
         display.WhyOpen = !display.WhyOpen;
         return true;
     }
@@ -366,7 +363,7 @@ internal readonly struct RackHudState
         Inspection = inspection;
         Reticle = display.ShowReticle(free);
         WhyOpen = display.WhyOpen;
-        ShortObjectives = teaching && display.ShortObjectives;
+        ShortObjectives = teaching && guide.Checks is { Length: > 0 } && display.ShortObjectives;
         Hud = display.Hud;
         Display = display;
         Minimap = RackPreferences.Minimap;

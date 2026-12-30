@@ -124,7 +124,6 @@ public sealed class RackWalkPlayTests
         var hud = Make("RackWalkHud", root);
         var display = Make("RackDisplay");
         Call(display, "FollowStep", Enum.Parse(Runtime("RackStep"), "LookAround"), true);
-        Assert.That(Call(display, "ToggleObjectives"), Is.True);
         var opening = Runtime("RackCoach").GetMethod("Opening", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
         var ctor = Runtime("RackHudState").GetConstructors().Single();
         var values = ctor.GetParameters().Select(p => p.Name switch {
@@ -155,16 +154,17 @@ public sealed class RackWalkPlayTests
             var caption = why.Q<Label>(className: "prompt-text");
             Assert.That(caption.text, Is.EqualTo("Why does this matter?"));
             Assert.That(caption.worldBound.xMin, Is.GreaterThan(key.worldBound.xMax));
-            var detail = root.Q("objective-detail").worldBound;
+            var detail = root.Q("walk-guide").worldBound;
             var left = root.Q(className: "inspector").worldBound;
             var tools = root.Q(className: "field-bottom").worldBound;
             var compass = root.Q(className: "walk-compass").worldBound;
             Assert.That(compass.width, Is.GreaterThan(300));
             Assert.That(compass.xMin, Is.GreaterThan(left.xMax));
-            Assert.That(compass.yMax, Is.LessThan(detail.yMin));
-            Assert.That(detail.width, Is.GreaterThan(950));
-            Assert.That(detail.yMax, Is.LessThan(435), "clear of the reticle");
-            Assert.That(compass.yMin, Is.GreaterThan(root.Q(className: "field-top").worldBound.yMax));
+            Assert.That(compass.xMax, Is.LessThan(detail.xMin));
+            Assert.That(detail.width, Is.InRange(350, 450));
+            var status = root.Q(className: "field-top").worldBound;
+            Assert.That(status.width, Is.LessThan(800));
+            Assert.That(status.Overlaps(compass), Is.False);
             var radius = root.Q(className: "inspection-radius");
             var label = radius.Q<Label>();
             Assert.That(label.worldBound.xMax, Is.LessThanOrEqualTo(radius.worldBound.xMax));

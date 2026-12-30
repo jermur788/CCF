@@ -1261,7 +1261,7 @@ public sealed class RackFirstWalkTests
                     Assert.That(root.Q<Label>(className: "field-name").text, Is.EqualTo($"Rack {number}"));
                     Assert.That(state.Occupied, Is.EqualTo(number - 1));
                     Assert.That(state.Step, Is.EqualTo(RackStep.FollowUp));
-                    Assert.That(root.Q<RackObjectiveList>().style.display.value, Is.EqualTo(DisplayStyle.Flex));
+                    Assert.That(root.Q("walk-guide").style.display.value, Is.EqualTo(DisplayStyle.Flex));
                     Assert.That(walk.Session.Rack, Is.Zero, "walking cannot move the write lease");
                 }
                 At(12, 1);
@@ -1286,7 +1286,7 @@ public sealed class RackFirstWalkTests
             walk.Stand.InspectAimed(Starter);
             var root = new VisualElement();
             new RackWalkHud(root).Render(walk.Frame());
-            var card = root.Q<RackObjectiveList>();
+            var card = root.Q("walk-guide");
             Assert.That(card.style.display.value, Is.EqualTo(DisplayStyle.Flex));
             Assert.That(string.Join(" ", card.Query<Label>().ToList().Select(l => l.text)), Does.Contain("Esc").And.Contain("Return to Stand Map").And.Not.Contain("F10"));
             return Task.CompletedTask;
@@ -1604,7 +1604,7 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
-    public void TheStripFollowsRemainingSuggestionsGroupsAndUndo()
+    public void ChecklistFollowsRemainingSuggestionsGroupsAndUndo()
     {
         var bridge = Woodland("s1-replicate", (Starter, "CropTree"), (Rival, "PendingFell"), (Kept, "HabitatTree"));
         bridge.Data["objective"] = JObject.Parse("{id:'s1-replicate',title:'Second half'}");
@@ -1868,7 +1868,7 @@ public sealed class RackFirstWalkTests
                 Assert.That(walk.Session.ObjectiveId, Is.Null);
                 if (!replica)
                 {
-                    Assert.That(root.Q<RackObjectiveList>().style.display.value, Is.EqualTo(DisplayStyle.Flex));
+                    Assert.That(root.Q("walk-guide").style.display.value, Is.EqualTo(DisplayStyle.Flex));
                     Assert.That(state.Guide.Title, Does.Contain("Stage 2"));
                     if (rack == 1)
                     {
