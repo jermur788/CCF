@@ -4,8 +4,30 @@ using UnityEngine.Rendering;
 
 // Only the shared far meshes. Never instantiate a tree, a collider or a
 // component that could register an extra stem with the walk or its maps.
-internal static class RackSurround
+internal sealed class RackSurround : MonoBehaviour
 {
+    // One bark and one foliage material for the whole perimeter. Keep the
+    // source materials on playable trees untouched and release our copies
+    // when the walk ends.
+    readonly Dictionary<Material, Material> materials = new();
+
+    Material Scenery(Material source)
+    {
+        if (materials.TryGetValue(source, out var copy)) return copy;
+        copy = new Material(Resources.Load<Shader>("RackSurround")) { enableInstancing = true };
+        copy.SetTexture("_BaseMap", source.GetTexture("_BaseMap"));
+        copy.SetColor("_BaseColor", source.GetColor("_BaseColor"));
+        copy.SetFloat("_Cutoff", source.GetFloat("_Cutoff"));
+        copy.SetFloat("_Cull", source.GetFloat("_Cull"));
+        materials.Add(source, copy);
+        return copy;
+    }
+
+    void OnDestroy()
+    {
+        foreach (var copy in materials.Values) CoreUtils.Destroy(copy);
+    }
+
     internal static bool SitkaLed(List<RackUndergrowthSites.Trunk> trees)
     {
         int balance = 0;
@@ -16,7 +38,7 @@ internal static class RackSurround
 
     internal static void Plant(Rect bank, RackTerrain hills, float? gate)
     {
-        var parent = new GameObject("Sitka surround").transform;
+        var surround = new GameObject("Sitka surround").AddComponent<RackSurround>();
         var edge = Resources.Load<GameObject>("Woodland/SitkaEdge").GetComponent<WoodlandSpruce>();
         var open = Resources.Load<GameObject>("Woodland/SitkaOpen").GetComponent<WoodlandSpruce>();
         var interior = Resources.Load<GameObject>("Woodland/SitkaInterior").GetComponent<WoodlandSpruce>();
@@ -51,12 +73,15 @@ internal static class RackSurround
                 foreach (Transform part in far)
                 {
                     var copy = new GameObject("Edge " + part.name);
-                    copy.transform.SetParent(parent, false);
+                    copy.transform.SetParent(surround.transform, false);
                     copy.transform.SetPositionAndRotation(point, turn);
                     copy.transform.localScale = scale;
                     copy.AddComponent<MeshFilter>().sharedMesh = part.GetComponent<MeshFilter>().sharedMesh;
                     var renderer = copy.AddComponent<MeshRenderer>();
-                    renderer.sharedMaterials = part.GetComponent<MeshRenderer>().sharedMaterials;
+                    var slots = part.GetComponent<MeshRenderer>().sharedMaterials;
+                    for (int i = 0; i < slots.Length; i++) slots[i] = surround.Scenery(slots[i]);
+                    renderer.sharedMaterials = slots;
+                    renderer.receiveShadows = false;
                     renderer.shadowCastingMode = ShadowCastingMode.Off;
                     WoodlandSpruce.StyleExisting(renderer, id, exposure: light);
                 }
