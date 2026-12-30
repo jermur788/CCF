@@ -121,7 +121,7 @@ internal sealed class RackPaintMarks
             var toSpace = space.worldToLocalMatrix * filter.transform.localToWorldMatrix;
             for (int i = 0; i < materials.Length && i < mesh.subMeshCount; i++)
             {
-                if (!materials[i] || materials[i].name is not ("SessileOakP5Foliage" or "BeechP5Foliage" or "SitkaDefectFoliage"
+                if (!materials[i] || materials[i].name is not ("SessileOakP5Foliage" or "BeechP5Foliage" or "SitkaDefectFoliage" or "SitkaCoarseFoliage"
                     or "YoungSitkaFoliage" or "YoungOakFoliage" or "YoungBeechFoliage" or "OakHabitatFoliage" or "BeechHabitatFoliage"
                     or "ScotsPineFoliage" or "DownyBirchFoliage" or "CommonAlderFoliage")) continue;
                 var bounds = mesh.GetSubMesh(i).bounds;

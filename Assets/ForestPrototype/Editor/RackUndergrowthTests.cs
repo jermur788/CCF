@@ -288,7 +288,7 @@ public sealed class RackUndergrowthTests
         {
             Assert.That(material.enableInstancing, Is.True, material.name);
             Assert.That(1 - material.GetFloat("_Smoothness"), Is.InRange(.85f, .96f), material.name);
-            if (material.name is not ("UndergrowthLeaves" or "SitkaDefectFoliage")) continue;
+            if (material.name is not ("UndergrowthLeaves" or "SitkaDefectFoliage" or "SitkaCoarseFoliage")) continue;
             Assert.That(material.IsKeywordEnabled("_ALPHATEST_ON"), Is.True);
             Assert.That(material.GetFloat("_Cull"), Is.Zero, "two-sided");
         }
