@@ -49,20 +49,29 @@ internal static class RackSitkaForms
         return "CropInterior";
     }
 
-    // The B11 forked models keep their spruce crowns and distinct forks. Only the coarse
-    // form needs the dedicated low branches. Legacy hash picks carry no assessment.
-    internal static string Model(string form, bool fromEngine, string quality = null)
+    // Stand Map geometry.js uses the same independent roll. The walk also
+    // has the assessment, so never contradict a recorded straight bole.
+    internal static string WalkForm(string id, string form, string defect)
     {
-        if (fromEngine && form == "Wolf") return "SitkaDefects/SitkaCoarseWolf";
-        // Interior B has long branch stubs low on the bole. They scale with the crown,
-        // making the same straight class look coarse on a larger tree.
-        if (fromEngine && quality == "ClassA" && form == "CropInteriorB") form = "CropInterior";
-        return "SitkaB11/Sitka" + form;
+        uint roll = WoodlandSpruce.Variation(id + "/subtle") % 100;
+        return form switch {
+            "CropReleased" when roll < 50 => "HeavySide",
+            "CropInterior" or "CropInteriorB" when roll < 16 => "HeavySide",
+            "CropInterior" when roll < 48 => "HighFork",
+            "CropInteriorB" when roll < 48 && defect != "Straight bole" => "GentleSweep",
+            _ => form
+        };
     }
 
-    public static WoodlandSpruce Create(string id, Transform parent, bool habitatTree, bool cropTree, string visualForm, out string form, string quality = null)
+    internal static string Model(string form, bool fromEngine) =>
+        fromEngine && form == "Wolf" ? "SitkaDefects/SitkaCoarseWolf" : "SitkaB11/Sitka" + form;
+
+    public static WoodlandSpruce Create(string id, Transform parent, bool habitatTree, bool cropTree,
+        string visualForm, out string form, string defect = null)
     {
-        string model = Model(Pick(id, habitatTree, cropTree, visualForm), visualForm != null, quality);
+        string pick = Pick(id, habitatTree, cropTree, visualForm);
+        if (visualForm != null) pick = WalkForm(id, pick, defect);
+        string model = Model(pick, visualForm != null);
         form = model.Substring(model.LastIndexOf('/') + "/Sitka".Length);
         if (!prefabs.TryGetValue(model, out WoodlandSpruce prefab))
         {
