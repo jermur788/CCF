@@ -1,6 +1,7 @@
 using Microsoft.Win32.SafeHandles;
 using System.Text;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using SitkaP1.Core;
 using SitkaP1.Core.Phase1;
 
@@ -239,7 +240,7 @@ internal sealed class SaveV3Slots
         Action<Phase1SlotStage>? hook = null, Action? beforeReplace = null)
     {
         // CREATE_NEW and exclusive access. Keep the very same object through flush, verification and rename.
-        string temp = Confined(slot + Phase1SaveSlots.Extension + TempInfix + Guid.NewGuid().ToString("N"));
+        string temp = Confined(slot + Phase1SaveSlots.Extension + TempInfix + Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant());
         using var file = CreateTempWindows(temp);
         bool published = false;
         try

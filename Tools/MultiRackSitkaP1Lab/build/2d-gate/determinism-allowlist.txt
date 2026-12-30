@@ -5,3 +5,4 @@ src/Core/MultiArea/MultiAreaContinuation.cs | NewSessionId | RandomNumberGenerat
 src/Core/AnnualContinuation.cs | sessionId | RandomNumberGenerator | Mint 128-bit in-memory session id for legacy single-area session
 src/Core/MultiArea/MultiAreaContinuation.cs | CaptureSave | DateTime.UtcNow | Save header SavedUtc metadata timestamp only (never feeds simulation state or anchors)
 src/Core/Phase1/Phase1SaveSlots.cs | NewTempPath | RandomNumberGenerator | Atomic save temporary file name nonce only (never feeds simulation state or anchors)
+src/Core/Saves/SaveV3Slots.cs | PublishWindows | RandomNumberGenerator | Atomic save temporary file name nonce only (never feeds simulation state or anchors)
