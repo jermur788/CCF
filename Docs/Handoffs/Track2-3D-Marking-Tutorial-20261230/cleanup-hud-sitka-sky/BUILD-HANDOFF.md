@@ -120,3 +120,66 @@ The initial test edit also changed an unrelated minimum of five distinct meshes 
 
 - Executable SHA-256 `acca1b8568202670d3dba8f06c2fc82be8e7d33b9674655ab3d6fbb4dd0eae59`
 - Sorted recursive checksum digest `654dbbe60a902b081d155b2375cc8a0e3c876b39bcbe1b5b86045d827b458e8a`, from `find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum` inside the player directory.
+
+## Repair 1
+
+This section supersedes the original two-material decision and the original build and proof records above. Repair starts at `052b07cc6395d27eefd081fd47499e8f3cff1b52`. Its player was built at `3f13421e7ec17d81a4cfc66d350cd6acbed09afb` and is preserved under `build-r0/CCF-Linux-x64`. The repaired Linux x64 build uses `cd89615757728fc0e9b00b50db69bb08f61f4be4`. The subsequent handoff change is documentation only.
+
+### Why the reference alone failed B1
+
+The original reference itself pairs dark, plated bark with lighter, lichen-flecked neighbours. The first review correctly identified a packet failure. The coordinator prioritised the explicit bark consistency requirement and kept the existing wolf silhouette as a lesson cue.
+
+- `RackStand` sends living mature Sitkas to `RackSitkaForms`. The engine’s Wolf selects `SitkaCoarseWolf.prefab`. Its trunk and the separate `SitkaLowFork.prefab` trunk were the only two prefab references to SitkaDefectBark. Both now reference SitkaB11Bark in slot zero. Each prefab diff is one material reference. No mesh, crown, foliage, material file, GUID definition or texture changed. SitkaDefectBark remains on disk.
+- CropInterior, CropInteriorB, CropReleased, Forked, ForkedB, BrokenTop, Habitat and the legacy Wolf already use B11. Class A interior B resolves to CropInterior. Neither LowFork nor the three retired variants is selected by the current walk. The stand has no alternate trunk LOD that can restore the old bark. Young trees use `RackYoungForms`, snags use separate dead models and the old woodland fallback is for other species. `SitkaFoliage` does not replace B11. The inspection card and Tree Info load static textures through `RackNotebook.PortraitFor`. The Stand Map draws symbols.
+- `RackSurround.cs` previously copied Woodland Bark into a scenery shader for the far meshes of SitkaEdge, SitkaInterior and SitkaOpen. Each of the three rows now assigns the actual CropInterior B11 trunk material to each copied Trunk. The two instanced crown surfaces still use the single-pass scenery shader. This keeps the original meshes and placement, at the cost of using the stand shader on distant trunks. Other uses of those woodland prefabs remain untouched.
+- `RackPaintMarks.cs` formerly selected the geometry filter by the old material name. CoarseWolf and LowFork carry loose pieces in a single trunk submesh. The filter now recognises this layout under B11, excluding stubs or placing paint below the fork. Ordinary B11 trunks keep separate wood slots. Paint lift, shape, colour and input are unchanged.
+- `WalkOverlays.uss` changes the compact O hint from 18 to 16 px. No text changes.
+
+### Regression checks
+
+The test-only runs on 052b07cc6 failed on LowFork and Edge Trunk (`logs/repair-red.xml`) and, with the stand loop first, CoarseWolf (`logs/repair-red-wolf.xml`). `RackDeadBranchesTests.AllMatureStandSitkasShareB11Bark` replaces the two-material expectation with asset identity across forms, qualities and inactive trunk children. `RackStandTests.SurroundStaysBeyondTheBankAndOutOfTheStand` checks the same material on every perimeter trunk, retaining the crown shader, placement, mesh, collider and shadow checks. `RackUndergrowthTests` now uses the real paint selection rule in its low-fork and wolf geometry tests instead of forcing the branch that strips loose pieces.
+
+Unity 6000.6.0f1 on Linux and Vulkan passed 1,063/1,063 EditMode and 8/8 PlayMode tests with the original filters and settings above, no skips. All three compiler responses exited zero with the same 272 normalised warnings as BASE. The incidental OakBarkMossy rewrite was restored. The Linux build passed, with the same wider pack checksum note as before. See `logs/repair-edit.xml`, `logs/repair-play.xml`, their adjacent commit files and `logs/build3.out`.
+
+Every one of the 246 live survey records matched the first build, including form and lowest exit. Across 5,927 live limbs plus the additional cases, 6,708/6,708 collars were inside the bark and emerged. Lowest per tree ranged from 2.3952 to 2.5338 m, mean 2.4788 m. The eight wolves averaged 2.4699 m. Diameters were 5.313–18.902 mm at the collar and 5.056–17.770 mm at emergence. The earlier group table still applies.
+
+### Measured bark
+
+The left side of sheet 04 is the initial build, labelled r0 in the files. Sheet 02 keeps the BASE player and earlier reference for context. Walk input alone placed the camera at the review angle of −45.05° with pitch −0.04°, within 1.4 cm at 720p and 1.6 cm at 1080p of the reviewer’s position. The before frames for that angle come directly from the reviewer’s r0 captures. The 74/75 comparison uses the exact same position and angles from sheet 02 on both builds. The paint comparison has ≤5.1 cm and 0.36° of walking variation.
+
+| Resolution | Tree 93 before → after | Neighbours before → after | Tree 75 before → after | Tree 74 before → after |
+|---|---:|---|---:|---:|
+| 720p | 63.54 → 73.08 | 95 at 81.43 → 81.17 and 99 at 80.14 → 80.07 | 62.53 → 83.06 | 81.84 → 81.88 |
+| 1080p | 62.94 → 68.35 | 103 at 87.13 → 86.90 and 99 at 77.60 → 77.49 | 62.42 → 82.63 | 81.16 → 81.18 |
+
+Rec. 709 pixel means, 0–255. For 93 and its neighbours the shared native rectangles (left, top, right, bottom) were (388,60,505,610), (270,60,306,410), (846,60,892,410) at 720p and (355,90,625,915), (817,135,843,615), (1276,90,1355,615) at 1080p. Tree 95 is hidden at 1080p. For 75 and 74 the strip follows the projected trunk axis over rows 465–634 at 720p, scaled ×1.5 at 1080p, using the middle half of the projected diameter. The uncut stand view at 34.03° has 68 obscuring most of 75, so the unobstructed pair is measured in the thinned view at 34°. Scripts are `repair1/whole.py` and `repair1/measure.py` under scratch.
+
+The plated texture is gone. Tree 75 is now within 1.5% and 1.8% of 74. Tree 93 in the reviewer’s close-up still reads 9.4% and 16.8% below the mean of the two comparison stems. This misses the approximate 5% target in that pose. The material identity check alone cannot establish equal screen brightness. I retained the existing per-tree variation, shadows, fog and texture filtering. There is no tree-specific brightness override.
+
+Sheet 04 adds two matched-distance checks so the nearest tree is not compared only with distant ones. The middle half of each stem was projected as above. At about 3.5 m from both trunks, 93 and 95 went from 64.91 / 85.10 to 82.35 / 84.99 at 720p and from 64.76 / 83.57 to 81.46 / 83.57 at 1080p (rows 205–404 scaled from 720p). This puts 93 within 3.1% and 2.5% of 95. At about 1.4 m, 93 and 99 went from 57.38 / 72.03 to 64.88 / 71.99 and from 56.77 / 69.81 to 63.35 / 69.89 (rows 70–449 scaled from 720p). That is still 9.9% and 9.4% darker. These views cannot isolate the contribution of the different trunk shapes, UV layouts, surface orientations or crown shade.
+
+LowFork is outside the live selector. The disposable Editor check `repair1/RepairPaintProof.cs` rendered LowFork and CoarseWolf separately with the walk paint template, in an isolated test setup. Both cases passed. I inspected the twelve settled views in `proof/extra/editor-*.png`. The white triangles, blue bands and orange slashes sit on the bole below the fork. Stubs naturally obscure portions of the paint. I saw no detached patches or visible depth conflict at the two angles. The very first Editor render showed a black LowFork Habitat mark. The other angle and the repeat after two warm-up renders showed white. The cause of the first frame was not established. These are diagnostic renders, separate from the live player evidence. Continuous motion on LowFork was not tested. The temporary script and metadata were removed.
+
+### Performance and lighting
+
+Eight-second settled holds on fresh BASE (`basebench-normal`) and repair (`after-normal`) runs in the same views, median milliseconds per frame.
+
+| Resolution | Opening BASE → repair | Sky BASE → repair | Sky lift | Bright / shaded floor | Ratio |
+|---|---:|---:|---:|---:|---:|
+| 720p | 78.796 → 80.293 | 74.244 → 79.265 | 54.56% | 104.177 / 32.500 | 3.205 |
+| 1080p | 109.650 → 109.957 | 112.879 → 121.467 | 54.41% | 103.959 / 32.356 | 3.213 |
+
+The largest increase was 7.61% against the fresh BASE and 8.53% against the earlier BASE timings above. At both resolutions the sky measured P95 190 and P99 193, with no samples at or above 245. The new means were 179.12 and 179.29. The maximum absolute floor change was 0.26% and the maximum ratio change was 0.112%.
+
+The 13-frame tilt measured RMS 1.776 and 1.827 at 720p and 1080p, with 0.106% and 0.102% above the jump threshold. The supplementary lower twig measured 0.698 and 1.013, with 0.002% and 0.012% above threshold. As before, the main crop includes changed geometry.
+
+### Player evidence
+
+- All 28 repaired-player walks at the two resolutions returned to the private host with zero Player.log exceptions and zero skipped-paint warnings. The server confirmed ordinary 74 and wolf 75 each gained and lost Habitat status without changing form. I checked the paint and cleared frames, the tablet, O off/on, the live checklist tick, inspection and Crop Tree mark on 99, the second-half waypoint on 50, F and the mark on 53. Post-thinning, mixed woodland and the separate guided visits also ran again. Parsed light cells matched BASE in all eight paired walk types at both sizes.
+- I inspected all eight main sheets and the raw and supporting images, using contact sheets for the sets of individual frames. The original filenames 01–03 remain. Sheet 02 reads BASE, reference, repair. `04-repair1-coarse-bark-before-vs-after-720p.png` and `04-repair1-coarse-bark-before-vs-after-1080p.png` compare r0 to the repaired player. The 256 player image records in `proof/poses.json` include hashes and build identities. All AFTER records are from cd8961575. The approach to 93 on sheet 02 differs from BASE by at most 3.1 cm and from the reference by at most 10 cm with matching yaw and pitch. The other fixed poses match within 0.1 mm. Extra walking views vary with player input. Some reference approaches missed the position and one additional reference launch was interrupted. These were excluded. The retained reference runs finished normally.
+- Recheck from scratch with `python3 auditrepair.py`, `python3 metrics.py repair-edit`, `python3 repair1/checktiming.py`, `python3 repair1/whole.py` and `python3 repair1/measure.py`. The two suite filters and manual walk steps above still apply. For the close-up, walk to 99 after Enter, face 45° west of north at eye level and compare 93 with the stems beyond. Compare also from (5.13, 26.65) facing north. The first shows the remaining brightness spread, the second shows the shared lichen pattern and similar tone. Independent sign-off is pending.
+
+### Repaired player digests
+
+- `CCF.x86_64` SHA-256 `acca1b8568202670d3dba8f06c2fc82be8e7d33b9674655ab3d6fbb4dd0eae59`.
+- Sorted recursive checksum digest `3ca68c204dc91a89efb9606f458600390eda11122414df8afe2e99b19e1fe034` using the command in the original player section. The executable is the same Unity launcher. The folder digest covers the changed assets and assemblies.
