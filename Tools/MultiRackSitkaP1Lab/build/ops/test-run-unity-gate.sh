@@ -31,6 +31,13 @@ if kind != 'editor':
     log = arg('-logFile')
     if kind != 'nolog':
         diagnostics = {
+            'exception': 'System.InvalidOperationException: test\n',
+            'method_error': 'Error: method failed\n',
+            'unresolved': "executeMethod class 'Example' could not be found.\n",
+            'abort': 'Aborting batchmode due to failure\n',
+            'verdict': 'MFM_UNITY_PASS checks=1\nMFM_UNITY_FAIL checks=2\n',
+            'prefix': 'MFM_UNITY_PASS_MORE\n',
+            'echo': 'command line: -arg MFM_UNITY_PASS\n',
             'error': 'x.cs(1,2): error CS0001: sample\n',
             'compiler': 'Scripts have compiler errors.\n',
             'compile_failed': 'Compilation failed: 1 error(s)\n',
@@ -45,6 +52,13 @@ if kind != 'editor':
         }
         log.write_text('begin\nx.cs(1,2): warning CS1234: sample\n' +
                        diagnostics.get(kind, '') + 'shutdown complete\n')
+        if kind == 'stale_log':
+            os.utime(log, (1, 1))
+        if kind in ('empty_log', 'blank_log'):
+            log.write_text('' if kind == 'empty_log' else ' \t\n')
+        if kind.endswith('_PASS'):
+            with log.open('a') as stream:
+                print(kind, 'checks=2', file=stream)
     if '-buildLinux64Player' in args and kind != 'nobuild':
         arg('-buildLinux64Player').write_text('mock player')
     if '-testResults' in args and kind != 'missing':
@@ -168,6 +182,76 @@ class Gates(unittest.TestCase):
             if mode == 'build':
                 self.assertEqual(argv[argv.index('-buildLinux64Player')+1], info['build'])
                 self.assertTrue(Path(info['build']).is_file())
+
+    def test_method(self):
+        name = 'Example.Tools_2.Build'
+        tail = ['-job-worker-count', '2', '-desiredWorkerCount', '1', '-out', 'A B; $(false)']
+        info = self.check(0, 'method', ['-executeMethod', name, '--nographics', '--', *tail])
+        self.assertEqual(info['execute_method'], name)
+        argv = self.launched()
+        self.assertEqual(argv[argv.index('-nographics'):], ['-nographics', '-executeMethod', name, *tail])
+        self.assertNotIn('-quit', argv)
+        self.assertNotIn('-runTests', argv)
+        self.assertNotIn('-buildLinux64Player', argv)
+        self.check(0, 'method', ['--execute-method', 'Tool.Run', '--quit-after-method'])
+        self.assertEqual(self.launched()[-3:], ['-executeMethod', 'Tool.Run', '-quit'])
+
+    def test_project_methods(self):
+        for name, marker, batch in [
+            ('LinuxPlayerBuilder.Build', 'S1B_LINUX_BUILD_PASS', True),
+            ('WindowsCandidateBuilder.Build', 'S1B_WINDOWS_BUILD_PASS', True),
+            ('MfmUnityCompileCheck.Begin', 'MFM_UNITY_PASS', False),
+            ('Mfm11CalibrationImpactGate.Begin', 'MFM11_UNITY_PASS', False),
+        ]:
+            options = ['-executeMethod', name]
+            info = self.check(125, 'method', options)
+            self.assertIn(marker, info['issues'][0])
+            self.check(0, 'method', options, kind=marker)
+            argv = json.loads(self.launch.read_text())[1]
+            self.assertEqual('-batchmode' in argv, batch)
+            self.assertEqual(argv[-2:], options)
+            self.assertNotIn('-quit', argv)
+            self.launch.unlink()
+            self.check(2, 'method', options + ['--quit-after-method'])
+            if not batch:
+                self.check(2, 'method', options + ['--nographics'])
+                self.check(2, 'method', options + ['--', '-nographics'])
+            self.assertFalse(self.launch.exists())
+
+    def test_method_evidence(self):
+        options = ['-executeMethod', 'Tool.Run']
+        info = self.check(23, 'method', options, status=23)
+        self.assertEqual(info['unity_exit'], 23)
+        for kind in ('nolog', 'empty_log', 'blank_log', 'stale_log', 'error', 'shader',
+                     'exception', 'method_error', 'unresolved', 'abort'):
+            with self.subTest(kind=kind):
+                info = self.check(125, 'method', options, kind=kind)
+                self.assertEqual(info['unity_exit'], 0)
+                self.assertEqual(info['reason'], 'invalid evidence')
+        for kind in ('prefix', 'echo', 'verdict'):
+            self.check(125, 'method', ['-executeMethod', 'MfmUnityCompileCheck.Begin'], kind=kind)
+
+    def test_method_validation(self):
+        for name in ('', ' ', 'A', '.A.B', 'A..B', 'A.B.', 'A.2B', '2A.B', 'A.B\n',
+                     'A. B', 'A.B C', 'A.B\t', '-A.B', 'A-B.C', 'A.B;id', 'A.B|id',
+                     'A.B&', 'A.$(id)', 'A.B()', 'A.B*', 'A.B/../C', 'A.B"'):
+            with self.subTest(name=name):
+                self.check(2, 'method', ['-executeMethod', name])
+        options = ['-executeMethod', 'A.B']
+        for case in ([], ['-executeMethod'], ['-executeMethod', '--dry-run'],
+                     options * 2, options + ['--execute-method=C.D']):
+            self.check(2, 'method', case)
+        self.check(2, 'compile', options)
+        self.check(2, 'build', ['--quit-after-method'])
+        self.assertFalse(self.launch.exists() or self.artifacts.exists())
+
+    def test_method_smuggling(self):
+        for flag in ('-executeMethod', '--EXECUTEMETHOD=C.D', '--execute-method', '-quit',
+                     ' -logFile', '-testResults:other', '-projectPath elsewhere',
+                     '-batchMode', '-runTests', '-buildLinux64Player', '-serial', '--allow-stale-lock'):
+            with self.subTest(flag=flag):
+                self.check(2, 'method', ['-executeMethod', 'A.B', '--', flag, 'C.D'])
+        self.assertFalse(self.launch.exists() or self.artifacts.exists())
 
     def test_startup_messages(self):
         for mode in ('compile', 'editmode', 'playmode', 'build'):

@@ -27,16 +27,34 @@ def seconds(value):
     return int(value)
 
 
+# These project gates call EditorApplication.Exit and log their own verdict.
+# The play-mode harnesses also need their runner's private display.
+markers = {
+    'LinuxPlayerBuilder.Build': 'S1B_LINUX_BUILD_PASS',
+    'WindowsCandidateBuilder.Build': 'S1B_WINDOWS_BUILD_PASS',
+    'MfmUnityCompileCheck.Begin': 'MFM_UNITY_PASS',
+    'Mfm11CalibrationImpactGate.Begin': 'MFM11_UNITY_PASS',
+}
+display_methods = {'MfmUnityCompileCheck.Begin', 'Mfm11CalibrationImpactGate.Begin'}
+
 parser = argparse.ArgumentParser(
     prog='run-unity-gate.sh', allow_abbrev=False,
     description='Run one blocking Linux Unity gate. Requires Bash, Python 3.10+ and Linux 5.3+.',
     epilog="""After --, pass extra Unity arguments (never credentials or gate options).
 Each run creates a new directory below --artifacts. Any UnityLockfile blocks launch.
+Example: method -executeMethod LinuxPlayerBuilder.Build --project . --artifacts out
+--nographics -- -job-worker-count 2. Methods own shutdown by default.
+S1B and MFM gates require their PASS marker. MFM runs without batch mode on
+the caller's display. Keep the project runners' staging and output checks.
 Exit 0 pass or dry run, 2 usage or Unity test failure, 124 deadline exceeded,
 125 preflight, supervision or evidence failure, 129/130/143 HUP/INT/TERM.
 Other nonzero Unity statuses pass through (signals use 128 + signal).
 The JSON summary distinguishes overlapping codes. Allow grace time after timeout.""")
-parser.add_argument('mode', choices=['editmode', 'playmode', 'compile', 'build'])
+parser.add_argument('mode', choices=['editmode', 'playmode', 'compile', 'build', 'method'])
+parser.add_argument('-executeMethod', '--execute-method', action='append', metavar='Class.Method',
+                    help='method mode only, with optional dotted namespace')
+parser.add_argument('--quit-after-method', action='store_true',
+                    help='add -quit for synchronous methods that do not exit Unity')
 parser.add_argument('--project', required=True, type=Path)
 parser.add_argument('--artifacts', required=True, type=Path)
 parser.add_argument('--unity-bin', help='Editor executable (default Unity on PATH)')
@@ -49,17 +67,34 @@ argv = sys.argv[1:]
 split = argv.index('--') if '--' in argv else len(argv)
 args = parser.parse_args(argv[:split])
 extra = argv[split+1:]
+methods = args.execute_method or []
+if len(methods) != int(args.mode == 'method'):
+    parser.error('specify exactly one -executeMethod in method mode only')
+method = methods[0] if methods else None
+if method is not None and not re.fullmatch(r'[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+', method, re.ASCII):
+    parser.error('expected Class.Method with optional dotted namespace')
+if args.quit_after_method and (not method or method in markers):
+    parser.error('--quit-after-method needs a synchronous method without its own exit')
+if method in display_methods and args.nographics:
+    parser.error('MFM requires graphics')
 reserved = {'batchmode', 'projectpath', 'logfile', 'runtests', 'testplatform',
             'testresults', 'quit', 'buildlinux64player', 'executemethod', 'build',
             'manuallicensefile', 'returnlicense', 'serial', 'username', 'password'}
+reserved.update({'execute-method', 'quit-after-method', 'allow-stale-lock'})
+if method in display_methods:
+    reserved.add('nographics')
 for word in extra:
-    if word.startswith('-') and word.lstrip('-').partition('=')[0].lower() in reserved:
+    # Also reject mixed case, attached values and flags hidden in quoted strings.
+    flags = re.findall(r'''(?:^|[\s"'])-+\s*([\w-]+)''', word.casefold())
+    if reserved.intersection(flags):
         parser.error('extra arguments cannot override the gate or supply licence options')
 
 started = time.monotonic()
 summary = dict(mode=args.mode, unity_exit=None, errors=None, warnings=None,
                passed=None, failed=None, skipped=None, player_exceptions=None, editor_log=None,
                test_xml=None, player_log=None)
+if method:
+    summary.update(execute_method=method)
 platform = {'editmode': 'EditMode', 'playmode': 'PlayMode'}.get(args.mode)
 
 
@@ -221,17 +256,33 @@ def read_editor(path, stamp):
         r'\b(?:compilation|build) (?:failed|had errors)\b|\berror building player\b|'
         r"\bbuild completed with a result of 'Failed'|"
         r'(?<!\b0 )(?<!\bno )\b(?:compile|compiler|compilation) errors?\b(?!\s*[:=]?\s*0\b)', re.I)
+    method_failure = re.compile(
+        r'\b\w*Exception\b|\b(?:aborting batchmode|fatal error|error building)\b|'
+        r'^\s*(?:\[[^\]]+\]\s*)?(?:error\b|assertion failed\b|fail(?:ed)?\b)|'
+        r'\b\w+_FAIL\b|\bexecuteMethod\b.*(?:fail|error|not found|could not|cannot|missing)|'
+        r'\b(?:failed|unable|could not) to (?:find|execute|invoke)\b', re.I)
+    marker = markers.get(method)
+    content = witnessed = False
     errors = warnings = 0
     with path.open(errors='replace') as log:
         for line in log:
             lower = line.lower()
-            if 'error' in lower or 'failed' in lower:
-                errors += bool(error.search(line) or failure.search(line))
+            if method:
+                content |= bool(line.strip())
+                if marker and re.match(r'^\s*' + marker + r'(?:\s|$)', line):
+                    witnessed = True
+            if method or 'error' in lower or 'failed' in lower:
+                errors += bool(error.search(line) or failure.search(line)
+                               or (method and method_failure.search(line)))
             if 'warning' in lower:
                 warnings += bool(warning.search(line))
     summary.update(errors=errors, warnings=warnings)
     if errors:
         raise ValueError('Editor log contains errors')
+    if method and not content:
+        raise ValueError('blank Editor log')
+    if marker and not witnessed:
+        raise ValueError('missing Editor log marker ' + marker)
 
 
 def gate():
@@ -251,13 +302,20 @@ def gate():
     log = run / 'Editor.log'
     xml = run / 'results.xml'
     player = run / 'Player.x86_64'
-    command = [str(binary), '-batchmode', '-projectPath', str(project), '-logFile', str(log)]
+    command = [str(binary)]
+    if method not in display_methods:
+        command.append('-batchmode')
+    command += ['-projectPath', str(project), '-logFile', str(log)]
     summary.update(editor_log=str(log))
     if args.nographics:
         command.append('-nographics')
     if platform:
         command += ['-runTests', '-testPlatform', platform, '-testResults', str(xml)]
         summary.update(test_xml=str(xml))
+    elif method:
+        command += ['-executeMethod', method]
+        if args.quit_after_method:
+            command.append('-quit')
     else:
         command.append('-quit')
         if args.mode == 'build':
