@@ -29,6 +29,26 @@ internal static class SurveyTerrainTests
         True(result.SurveyTerrain!.Issues.Single().Message.Contains(reason, StringComparison.Ordinal), reason);
     }
 
+    private static void CheckSurface(TerrainElevationGrid grid, Func<double, double, double> ground,
+        double heightLimit, double stepLimit)
+    {
+        double Error(int col, int row) =>
+            grid.GetNodeElevationM(col, row) - ground(grid.NodeX(col), grid.NodeZ(row));
+
+        // The difference between neighbouring height errors is the error in the signed step.
+        double worstHeight = 0, worstStep = 0;
+        for (int row = 0; row < grid.Rows; row++)
+        for (int col = 0; col < grid.Cols; col++)
+        {
+            double error = Error(col, row);
+            worstHeight = Math.Max(worstHeight, Math.Abs(error));
+            if (col > 0) worstStep = Math.Max(worstStep, Math.Abs(error - Error(col - 1, row)));
+            if (row > 0) worstStep = Math.Max(worstStep, Math.Abs(error - Error(col, row - 1)));
+        }
+        True(worstHeight <= heightLimit && worstStep <= stepLimit,
+            $"worst height error {worstHeight:F3} m, worst step error {worstStep:F3} m");
+    }
+
     public static void Register()
     {
         Add(Suite, "scattered field readings recover a plane without moving or reordering trees", () =>
@@ -120,11 +140,66 @@ internal static class SurveyTerrainTests
                 ApproxEq(0.1 * x - 0.2 * z, original.GetElevationM(x, z), 0.5, "noisy plane");
         });
 
-        Add(Suite, "a close pair cannot overwhelm readings that surround the node", () =>
+        Add(Suite, "a close pair that dominates the fit declines terrain", () =>
         {
             const string rows = "a,0,0,100\nb,0,10,100\nc,10,0,100\nd,10,10,100\ne,5.2,5.2,100.1\nf,5.22,5.22,99.9\n";
-            var grid = Grid(Read(Header + rows));
-            True(grid.ElevationsM.All(h => Math.Abs(h - 100) <= 1.0 / 3), "10 cm errors stay within a third of a metre");
+            Declined(Read(Header + rows), "amplifying survey error");
+        });
+
+        Add(Suite, "a hill beside flat ground cannot create a pit at an unsupported edge", () =>
+        {
+            // The reported survey, then the same positions sampled exactly on a known 20 degree hill.
+            const string corners = "c1,0,0,\nc2,40,0,\nc3,0,40,\nc4,40,40,\n";
+            const string rows = "a,1.4,17.3,100\nb,2.9,5.9,100\nc,11.1,27.7,100\nd,14.4,7.1,101.1\n" +
+                "e,27,8.9,104.4\nf,27.8,0.2,106.4\ng,31.2,35.9,100\n";
+            static double Hill(double x, double z) =>
+                100 + Math.Tan(Math.PI / 9) * Math.Max(0, 0.8 * x - 0.6 * z - 4.5);
+
+            var samples = new List<string>();
+            void Sample(double x, double z) =>
+                samples.Add(FormattableString.Invariant($"t{samples.Count},{x:R},{z:R},{Hill(x, z):R}"));
+            var reported = Read(Header + corners + rows);
+            foreach (var tree in reported.Stand!.Trees)
+            {
+                if (!tree.ExtraAttributes.ContainsKey("upload:elevation_m")) continue;
+                var p = tree.PositionLocalM.Value;
+                Sample(p.XM, p.YM);
+            }
+            var exact = Read(Header + corners + string.Join("\n", samples));
+            if (exact.SurveyTerrain?.Grid is { } grid) CheckSurface(grid, Hill, 2, 1);
+            Declined(exact, "(0, 37.5)");
+            Declined(reported, "(0, 37.5)");
+
+            samples.Clear();
+            for (int x = 2; x < 40; x += 4)
+            for (int z = 2; z < 40; z += 4) Sample(x, z);
+            CheckSurface(Grid(Read(Header + string.Join("\n", samples), Square(40))), Hill, 0.6, 0.6);
+        });
+
+        Add(Suite, "clumped readings on rolling ground cannot create a false step", () =>
+        {
+            static double Rolling(double x, double z) =>
+                100 + 3 * Math.Sin(2 * Math.PI * x / 50) * Math.Cos(2 * Math.PI * z / 50);
+
+            foreach (int seed in new[] { 30003, 30010 })
+            {
+                var random = new Random(seed);
+                var rows = new List<string>();
+                for (int group = 0; group < 25; group++)
+                {
+                    double cx = 1.5 + 37 * random.NextDouble(), cz = 1.5 + 37 * random.NextDouble();
+                    for (int i = 0; i < 5; i++)
+                    {
+                        double x = cx + 3 * random.NextDouble() - 1.5;
+                        double z = cz + 3 * random.NextDouble() - 1.5;
+                        rows.Add(FormattableString.Invariant($"t{rows.Count},{x:R},{z:R},{Rolling(x, z):R}"));
+                    }
+                }
+                var result = Read(Header + string.Join("\n", rows), Square(40));
+                if (result.SurveyTerrain?.Grid is { } grid) CheckSurface(grid, Rolling, 2, 1);
+                if (seed == 30003) Declined(result, "amplifying survey error");
+                else True(result.SurveyTerrain?.Grid is not null, "supported clumps accepted");
+            }
         });
 
         Add(Suite, "the default terrain gap code is missing, other negative heights remain valid", () =>
