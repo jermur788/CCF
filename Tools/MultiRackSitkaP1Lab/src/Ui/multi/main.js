@@ -25,7 +25,7 @@ import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, rende
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, competitorTag, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
-import { extendKeepsSelection, showExtendSelection, closeCompareAfterHalf, renderPlanCompare, renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, extendInspection, planCompareHighlights, togglePlanCompare, renderRack, renderExtendTreatment, extendTreatmentAvailable, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
+import { extendKeepsSelection, showExtendSelection, closeCompareAfterHalf, renderPlanCompare, renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, extendInspection, planCompareHighlights, togglePlanCompare, renderRack, renderExtendTreatment, extendTreatmentAvailable, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderPlanMetrics, renderBatchPrune, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { decorateControls, lessonById } from './tutorial/curriculum.js';
 import { extractionRackFrame, onExtractionRackPaneChange, renderExtractionRack, startScenarioTwo, wireExtractionRack } from './panels/extraction-rack.js';
 import { initIntro } from './intro/intro.js';
@@ -1262,6 +1262,13 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     crop.disabled = habitat.disabled = Boolean(state.extendTreatment?.open);
     crop.setAttribute('aria-pressed', String(state.candidateFilter.crop));
     habitat.setAttribute('aria-pressed', String(state.candidateFilter.habitat));
+    const cue = byId('candidate-cue');
+    cue.hidden = !candidatesShown();
+    const names = [];
+    if (state.candidateFilter.crop) names.push('Crop');
+    if (state.candidateFilter.habitat) names.push('Habitat');
+    const text = names.length ? names.join(' & ') + ' Candidates' : '';
+    if (cue.textContent !== text) cue.textContent = text;
     // A render never waits for the read; the read re-renders when it settles. The catch only stops a stray rejection.
     if (state.candidateFilter.crop || state.candidateFilter.habitat || cropInspection) ensureCandidates().catch(() => {});
     crop.setAttribute('title', currentCandidates() ? currentCandidates().crop.length + ' Crop candidates in the woodland' : 'Crop candidates (engine)');
@@ -3040,7 +3047,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const advSub = byId('advance-sub');
     if (advSub) {
       advSub.textContent = ' · ' + advanceYearLabel() +
-        ' · does not execute work';
+        ' · review waiting orders first';
     }
     const planEyebrow = byId('plan-card-eyebrow');
     if (planEyebrow) planEyebrow.textContent = 'Shared Work Plan · all racks';
@@ -3286,7 +3293,49 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
         return;
       }
     }
-    onApprove();
+    return onApprove();
+  }
+
+  // Consume the modal once. Its deferred close event must not steal focus from the plan or the map.
+  function takeYearChoice() {
+    const dialog = byId('consent-dialog');
+    if (!dialog.open || state.busy || state.batch || state.queueRunning || state.inspection) return false;
+    state.opener = null;
+    dialog.close();
+    focusMapViewport();
+    if (dialog.dataset.root !== rootKey()) {
+      showAlert([el('p', null, 'The Work Plan changed. Check it before advancing the year.')]);
+      return false;
+    }
+    return hooks.allowLessonTime?.() !== false;
+  }
+
+  async function carryOutAndAdvance() {
+    if (!takeYearChoice() || !state.consentWork) return;
+    showPane('plan');
+    try {
+      if (!state.view.approved) {
+        if (byId('approve').disabled) return explainPlanBlock();
+        // Keep the felling-choice confirmation on a plan restored from a save.
+        const approved = await approveFromPlan();
+        if (!approved) return;
+        if (!state.view.approved || state.view.approved.planId !== approved.view.approved?.planId) return explainPlanBlock();
+      }
+      if (byId('execute').disabled) return explainPlanBlock();
+      const result = await executeApprovedPlan();
+      if (!result) return; // run has already shown the refusal or read failure.
+      if (result.execution?.replayed || !result.execution || state.view.approved || planWorkCount() ||
+          result.execution.workRevision !== state.view.source.workRevision) return explainPlanBlock();
+      sendAdvance(false);
+    } catch {
+      explainPlanBlock();
+    }
+  }
+
+  function explainPlanBlock() {
+    showAlert([el('p', { class: 'alert-title' }, 'The year has not advanced.'),
+      el('p', null, state.economy?.activeQuote?.upfrontCashVerdict || 'Choose Re-read and check the Work Plan before continuing.'),
+      rereadButton()]);
   }
 
   // R5: the slim right-hand inspector collapses with one click; choosing a tree, the Work Plan or Learn opens it again.
@@ -3402,13 +3451,14 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     competition: { map: true, panes: ['tree'] },
     candidates: { map: true, panes: [] },
     scenarioTwo: { map: false, panes: ['tree', 'rack'] },
-    planFigures: { map: false, panes: ['plan'] },
+    planFigures: { map: false, panes: ['plan'], update: renderPlanMetrics },
+    pruneQuote: { map: false, panes: ['plan'], update: renderBatchPrune },
     extend: { map: true, panes: ['extend'] },
     compare: { map: true, panes: ['plan'] },
   });
   function renderLateData(kind) {
     if (!state.view || !state.labels || !state.woodlandChosen) return;
-    const { map, panes } = LATE_DATA[kind];
+    const { map, panes, update } = LATE_DATA[kind];
     keepingPlace(() => {
       if (map) {
         const frame = buildMapFrame();
@@ -3419,6 +3469,11 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       }
       const openPane = state.inspectorCollapsed ? null : byId('side').getAttribute('data-pane');
       for (const pane of panes) {
+        // A projection or quote changes only its own figures. Preserve the order rows and receipt.
+        if (pane === openPane && update && !dirtyPanes.has(pane)) {
+          update();
+          continue;
+        }
         dirtyPanes.add(pane);
         if (pane !== openPane) continue;
         dirtyPanes.delete(pane);
@@ -4040,7 +4095,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   // 7) Plant / Spot Clear / Inspect Cell mode exits to Select Tree WITHOUT clearing draft Fell ticks or overlay;
   // 8) PJ sapling inspection closes back to adult tree inspector WITHOUT clearing draft Fell ticks;
   // 9) adult tree selection closes. Work Plan is NEVER mutated by Escape.
-  // Safe hotkeys (the locked left-hand key map in store.js shortcutAction: 1-5, Shift+1-5, Space, C, H, Z, R, Q, E, G, X,
+  // Safe hotkeys (the locked left-hand key map in store.js shortcutAction: 1-5, Shift+1-5, Space, C, H, Z, R, Q, E, F, G, X,
   // W A S D / arrows, N, [ ], M, O, plus ? and Tab) are strictly ignored in text-entry/input/select/textarea/contenteditable
   // contexts and whenever a modal dialog (every confirmation is one) is open; zero unguarded shortcuts exist for Approve,
   // Execute, Advance Year, Skip or session reset.
@@ -4187,7 +4242,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
 
   // Buttons that move time (or confirm a time move). A key repeat on one of them is dropped (onKeyDown).
   // Wave 4: Execute now fells at once (no confirmation dialog), so a held Enter or Space can never repeat it either.
-  const TIME_CONTROL_IDS = Object.freeze(['advance', 'advance-menu-year', 'skip-review', 'skip-cycles-2', 'skip-cycles-3', 'consent-advance',
+  const TIME_CONTROL_IDS = Object.freeze(['advance', 'advance-menu-year', 'skip-review', 'skip-cycles-2', 'skip-cycles-3', 'consent-advance', 'consent-execute',
     'skip-confirm', 'execute']);
   function isTimeControl(target) {
     return Boolean(target && typeof target.id === 'string' && TIME_CONTROL_IDS.includes(target.id));
@@ -4276,6 +4331,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     },
     // G: candidate rings off -> Crop -> Habitat -> off.
     rings(shortcut, event) {
+      // Branch sliders normally allow letter shortcuts, but a field always keeps F.
+      if (isTypingContext(event.target)) return;
       event.preventDefault();
       if (!event.repeat) cycleCandidateRings();
     },
@@ -4417,7 +4474,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     byId('plan-heading').focus();
   }
 
-  // ---- G: candidate rings off -> Crop candidates -> Habitat candidates -> off --------------------------------------------
+  // ---- F / G: candidate rings off -> Crop candidates -> Habitat candidates -> off --------------------------------------------
   function cycleCandidateRings() {
     if (state.extendTreatment?.open) { announce('Leave Extend to show candidate rings.'); return; }
     const now = state.candidateFilter;
@@ -5042,10 +5099,16 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     // Wave 4: Execute carries out the approved plan directly (Approve is the confirmation; no second dialog).
     byId('execute').addEventListener('click', executeApprovedPlan);
     byId('consent-keep').addEventListener('click', () => {
+      if (!state.consentWork) { byId('consent-dialog').close(); return; }
+      state.opener = null;
       byId('consent-dialog').close();
-      announce(label('MultiNothingChanged') + ' — still year ' + state.view.source.ecologicalYear + '.');
+      showPane('plan');
+      document.querySelector('#side [data-pane-button="plan"]').focus();
     });
-    byId('consent-advance').addEventListener('click', () => { byId('consent-dialog').close(); sendAdvance(state.consentWork); });
+    byId('consent-execute').addEventListener('click', carryOutAndAdvance);
+    byId('consent-advance').addEventListener('click', () => {
+      if (takeYearChoice()) sendAdvance(state.consentWork);
+    });
     byId('consent-dialog').addEventListener('close', returnFocus);
     document.querySelector('.view-tabs').addEventListener('click', (event) => {
       const button = event.target.closest('[data-pane-button]');

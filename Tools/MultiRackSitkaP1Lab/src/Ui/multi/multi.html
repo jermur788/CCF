@@ -597,12 +597,12 @@
         </div>
         <div class="ov-pill advance-pill">
           <button type="button" id="advance" class="advance">
-            <span class="advance-text"><span id="advance-label" class="btn-title">Advance Year</span><span id="advance-sub" class="sr-only">All racks · does not execute work</span></span>
+            <span class="advance-text"><span id="advance-label" class="btn-title">Advance Year</span><span id="advance-sub" class="sr-only">All racks · review waiting orders first</span></span>
             <span class="advance-icon"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h13M13 6l6 6-6 6"></path></svg></span>
           </button>
           <button type="button" id="advance-more" class="advance-more" aria-haspopup="menu" aria-expanded="false" aria-controls="advance-menu" aria-label="More time choices"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"></path></svg></button>
           <div id="advance-menu" class="advance-menu" role="menu" aria-label="Time" hidden>
-            <button type="button" id="advance-menu-year" class="advance-menu-item" role="menuitem"><span class="btn-title">Advance Year</span><span class="btn-sub">All racks · does not execute work</span></button>
+            <button type="button" id="advance-menu-year" class="advance-menu-item" role="menuitem"><span class="btn-title">Advance Year</span><span class="btn-sub">All racks · review waiting orders first</span></button>
             <button type="button" id="skip-review" class="advance-menu-item skip-review" role="menuitem">
               <span class="skip-text"><span id="skip-review-label" class="btn-title">Skip to Review</span>
                 <span id="skip-review-sub" class="btn-sub">Stops early if the Work Plan is still open</span></span>
@@ -633,6 +633,7 @@
              the same words through the page's live region, so the toast itself is hidden from them. -->
         <p id="walk-toast" class="ov-pill walk-toast" aria-hidden="true" hidden></p>
         <p id="walk-toast-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+        <p id="candidate-cue" class="map-status ov-pill" aria-hidden="true" hidden></p>
         <p id="map-status" class="map-status ov-pill" hidden></p>
       </div>
 
@@ -1563,14 +1564,15 @@
   </div>
 </dialog>
 
-<dialog id="consent-dialog" aria-labelledby="consent-title" aria-describedby="consent-text">
+<dialog id="consent-dialog" aria-labelledby="consent-title" aria-describedby="consent-text consent-note consent-drafts">
   <h2 id="consent-title"></h2>
   <p id="consent-text"></p>
-  <div id="consent-areas"></div>
-  <p id="consent-drafts" class="warning" hidden></p>
+  <p id="consent-note"></p>
+  <p id="consent-drafts" class="small-note" hidden></p>
   <p class="actions">
+    <button type="button" id="consent-execute" class="primary">Approve &amp; carry out Work Plan, then advance</button>
+    <button type="button" id="consent-advance" class="secondary"></button>
     <button type="button" id="consent-keep" class="secondary"></button>
-    <button type="button" id="consent-advance" class="danger"></button>
   </p>
 </dialog>
 

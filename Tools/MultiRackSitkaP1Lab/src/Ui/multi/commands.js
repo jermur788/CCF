@@ -1,11 +1,11 @@
 // S0c provenance: commands.js [L4] — section(s) 16 from multi.js
 import { addAvailability, announce, applyPayload, call, clearAlert, currentFence, expandCompactLanePayload, fenceOfReply, fenceOfView, lockCommands, mutationBudgetDetail, recoveryFor, refreshMultiStandFrame, refusedByLock, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showReadFailure, showRefusal } from './api.js';
 import { confirmationOf } from './dialogs/execute-confirm.js';
-import { approvePlanLabel, el, fill, fixed, label, plural } from './dom.js';
+import { approvePlanLabel, el, fixed, label, plural } from './dom.js';
 import { addSequence, reasonToSend, refreshCompetition, resetReasonPicker } from './panels/fell-draft.js';
 import { pruneAvailability } from './panels/inspector.js';
-import { renderReceipt, showPane, stemDispositionInfo } from './panels/work-plan.js';
-import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, isRackOrderReason, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, recordMarkUndo, referenceIn, resetSessionUiState, selectedId, state, unknownRackChoices } from './store.js';
+import { planWorkCount, showPane, stemDispositionInfo } from './panels/work-plan.js';
+import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, isRackOrderReason, itemOf, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, recordMarkUndo, referenceIn, resetSessionUiState, selectedId, state, unknownRackChoices } from './store.js';
   // ---- Work Plan commands (Fell, Prune, ClearUndergrowth, Plant, Shelter, SpotClear, Crop, Approve, Cancel, Execute, Year +1) ----
 
   // Reads the replacement frame after the server answered a command, and returns true only if it was published.
@@ -1156,7 +1156,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
   }
 
   export function onApprove() {
-    run('api/multi/plan/approve', { fence: currentFence() }, approvePlanLabel(), (payload) => {
+    return run('api/multi/plan/approve', { fence: currentFence() }, approvePlanLabel(), (payload) => {
       state.planReturnedToDraft = null;
       state.choicesResetByLoad = null;
       const prunes = payload.stage4 ? payload.stage4.approvedPrunes.map((o) => treeLabel(o.treeId)) : [];
@@ -1459,7 +1459,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
       planId: confirmation.planId,
       executionKey: confirmation.executionKey,
     };
-    run('api/multi/plan/execute', request, label('MultiExecute'), (payload) => {
+    const beforePublish = (payload) => {
       state.planReturnedToDraft = null;
       const execution = payload.execution;
       state.lastExecution = {
@@ -1471,15 +1471,17 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
       };
       state.plantResult = null;
       state.spotResult = null;
-      renderReceipt();
-      if (execution.replayed) { announce(label('MultiAlreadyExecuted') + '.'); return; }
+    };
+    const result = run('api/multi/plan/execute', request, label('MultiExecute'), (payload) => {
+      if (payload.execution.replayed) { announce(label('MultiAlreadyExecuted') + '.'); return; }
       announce('Done: ' + label('MultiExecute') + '. Completed · History Log updated.');
-    }, 'receipt-heading');
+    }, 'receipt-heading', { beforePublish });
     showPane('plan');
+    return result;
   }
 
   export function sendAdvance(consent) {
-    if (hooks.allowLessonTime?.() === false) return;
+    if (!state.view || state.inspection || state.busy || state.batch || state.queueRunning || hooks.allowLessonTime?.() === false) return;
     run('api/multi/year/advance', { fence: currentFence(), consentToCancelWork: consent }, advanceYearLabel(), (payload) => {
       const drafts = draftTotal();
       state.drafts = {};
@@ -1504,9 +1506,8 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
   export function onAdvance() {
     if (hooks.allowLessonTime?.() === false) return;
     const view = state.view;
-    if (!view || state.inspection || state.batch || state.queueRunning || refusedByLock(advanceYearLabel())) return;
-    const work = view.pending.length > 0 || view.approved !== null || pendingPrunes().length > 0 || pendingSalvage().length > 0 ||
-      pendingClears().length > 0 || pendingPlantings().length > 0;
+    if (!view || state.inspection || state.busy || state.batch || state.queueRunning || refusedByLock(advanceYearLabel())) return;
+    const work = planWorkCount();
     const drafts = draftTotal();
     if (work || drafts > 0) openConsentDialog(work, drafts);
     else sendAdvance(false);
@@ -1523,35 +1524,25 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     return allAreas().length === 2 ? label('MultiAdvanceYear') : 'Advance one ecological year (' + rackScopeWords() + ')';
   }
 
-  function advanceCancelLabel() {
-    return allAreas().length === 2 ? label('MultiConsentCancel') : 'Cancel ALL unexecuted work in ' + rackScopeWords() + ' and advance one year';
-  }
-
   function openConsentDialog(work, drafts) {
-    const view = state.view;
-    state.consentWork = work;
+    state.consentWork = work > 0;
+    byId('consent-dialog').dataset.root = rootKey();
     byId('consent-title').textContent = advanceYearLabel();
-    byId('consent-text').textContent = work ? 'The Work Plan has unexecuted work. Advancing the year needs your explicit choice; cancelling ' +
-      'removes ALL pending and approved orders in ' + (allAreas().length === 2 ? 'BOTH racks' : rackScopeWords().toUpperCase()) + ' and executes nothing.' : 'The Work Plan has no unexecuted work. Advancing the year executes nothing.';
-    byId('consent-areas').replaceChildren(...(work ? allAreas().map((area) => {
-      const pending = ordersIn(view.pending, area.areaId).map((order) => treeLabel(order.treeId))
-        .concat(ordersIn(pendingPrunes(), area.areaId).map((order) => treeLabel(order.treeId) + ' (Prune)'))
-        .concat(ordersIn(pendingClears(), area.areaId).map((c) => 'Cell(' + c.column + ',' + c.row + ') (Clear)'))
-        .concat(ordersIn(pendingPlantings(), area.areaId).map((p) => p.orderId + ' (' + p.kind + ')'));
-      const approved = (view.approved ? ordersIn(view.approved.orders, area.areaId).map((order) => treeLabel(order.treeId)) : [])
-        .concat(ordersIn(approvedPrunes(), area.areaId).map((order) => treeLabel(order.treeId) + ' (Prune)'))
-        .concat(ordersIn(approvedClears(), area.areaId).map((c) => 'Cell(' + c.column + ',' + c.row + ') (Clear)'))
-        .concat(ordersIn(approvedPlantings(), area.areaId).map((p) => p.orderId + ' (' + p.kind + ')'));
-      return el('p', null, areaName(area.areaId) + ': ' + (pending.length ? 'pending ' + pending.join(', ') : 'no pending orders') + '; ' +
-        (approved.length ? 'approved ' + approved.join(', ') : 'no approved orders') + '.');
-    }) : []));
+    byId('consent-text').textContent = work
+      ? plural(work, 'order is', 'orders are') + ' waiting in the Work Plan.'
+      : 'There are no orders in the Work Plan.';
+    const note = byId('consent-note');
+    note.hidden = !work;
+    note.textContent = 'Carrying out the plan changes the woodland now' +
+      (isEconomyEnabled() ? ' and settles the quoted costs and income' : '') +
+      '. Discarding it removes the orders without doing the work.';
     const draftsBox = byId('consent-drafts');
     draftsBox.hidden = drafts === 0;
-    draftsBox.textContent = drafts === 0 ? '' : 'You also have ' + plural(drafts, 'unsent draft choice', 'unsent draft choices') +
-      '. Draft choices are local selections, not orders; they will be cleared when the year advances.';
-    byId('consent-keep').textContent = work ? fill(label('MultiConsentKeep'), { y: view.source.ecologicalYear }) :
-      'Stay in year ' + view.source.ecologicalYear;
-    byId('consent-advance').textContent = work ? advanceCancelLabel() : 'Discard draft choices and advance';
+    draftsBox.textContent = drafts ? plural(drafts, 'unsent draft choice', 'unsent draft choices') +
+      ' will be cleared when you advance. Only orders in the Work Plan can be carried out.' : '';
+    byId('consent-execute').hidden = !work;
+    byId('consent-advance').textContent = work ? 'Discard pending work and advance' : 'Discard draft choices and advance';
+    byId('consent-keep').textContent = work ? 'Return to Work Plan' : 'Stay in year ' + state.view.source.ecologicalYear;
     openDialog(byId('consent-dialog'), byId('consent-keep'));
   }
 

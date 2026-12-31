@@ -330,7 +330,7 @@
   });
   // Shortcut guide (the ? card). Keep these rows in step with shortcutAction below, main.js onKeyDown and the stand camera.
   // Locked left-hand key map (owner ruling, 2026-12-10): 1-5 only tick rivals, Shift+number switches lens, H is Habitat Tree
-  // (the History drawer has no key), G cycles the candidate rings, and no shortcut key approves, executes, advances or skips
+  // (the History drawer has no key), F or G cycles the candidate rings, and no shortcut key approves, executes, advances or skips
   // time. (Enter / Space still press a button the player has deliberately focused with Tab, as on any web page.)
   // Unified Woodland View: Shift + 1 ... N follows the lens bar as the player sees it (the scope's lenses), so the row is
   // written from the scope rather than a fixed five-lens list.
@@ -388,6 +388,7 @@
     ['R', 'Reset the camera to the angled whole-stand view.'],
     ['Shift + R', 'Open or close the Work Plan.'],
     ['Q / E', 'Focus the previous / next rack ([ and ] do the same).'],
+    ['F', 'Cycle candidate overlays: off → Crop candidates → Habitat candidates → off.'],
     ['G', 'Cycle the candidate rings: off → Crop candidates → Habitat candidates → off.'],
     ['X', 'Toggle crown see-through in the 2.5D Stand Map (display only).'],
     ['I', 'Open the Stand Inspection on the selected living tree to look at its crown and neighbours (+ / - zoom it, arrows walk round it). It keeps your viewing angle. Shift + T switches between hover and ranked tags. Add to Fell plan, the competitor ticks and every other button keep working inside it. I again, Esc or Close returns at once to exactly the view you left.'],
@@ -429,6 +430,7 @@
     r: Object.freeze({ action: 'resetCamera' }),
     q: Object.freeze({ action: 'rack', delta: -1 }),
     e: Object.freeze({ action: 'rack', delta: 1 }),
+    f: Object.freeze({ action: 'rings' }),
     g: Object.freeze({ action: 'rings' }),
     x: Object.freeze({ action: 'seeThrough' }),
     m: Object.freeze({ action: 'singleRack' }),
@@ -458,8 +460,8 @@
     return Object.hasOwn(LETTER_ACTIONS, name) ? LETTER_ACTIONS[name] : null;
   }
 
-  // G: the candidate rings cycle off -> Crop candidates -> Habitat candidates -> off, so only one kind of ring is on at a time.
-  // With both switches on, G moves on from Crop, matching the first list used by Tab.
+  // F or G: the candidate rings cycle off -> Crop candidates -> Habitat candidates -> off, so only one kind of ring is on at a time.
+  // With both switches on, either key moves on from Crop, matching the first list used by Tab.
   export function nextCandidateRings(filter) {
     const f = filter || {};
     if (f.crop) return Object.freeze({ crop: false, habitat: true });
@@ -582,13 +584,13 @@
     return { skip: 'unknown' };
   }
   export const COMMAND_IDS = ['crop-button', 'add-reference', 'insp-remove', 'approve', 'cancel-approved', 'execute',
-    'advance', 'skip-review', 'skip-confirm', 'consent-advance', 'prune-add', 'prune-remove',
+    'advance', 'skip-review', 'skip-confirm', 'consent-advance', 'consent-execute', 'prune-add', 'prune-remove',
     'cell-clear-add', 'cell-clear-remove', 'plant-queue', 'spot-queue', 'pj-shelter-add', 'pj-shelter-remove',
     'habitat-button', 'habitat-fell-confirm', 'edit-approved'];
   // Woodland Inspection Part 2: controls that stay visibly disabled while a Year-0 survey that cannot advance time is
   // inspected (the server refuses the same actions with WoodlandInspectionReadOnly; this is only the visible half).
   export const INSPECTION_LOCKED_IDS = ['advance', 'skip-review', 'approve', 'execute', 'cancel-approved',
-    'consent-advance', 'economy-toggle', 'save-do', 'insp-lock-advance', 'insp-lock-skip', 'insp-lock-approve', 'insp-lock-execute'];
+    'consent-advance', 'consent-execute', 'economy-toggle', 'save-do', 'insp-lock-advance', 'insp-lock-skip', 'insp-lock-approve', 'insp-lock-execute'];
   const LIGHT_STOPS = [[0x7f, 0x3b, 0x4a], [0xda, 0x79, 0x6d], [0xff, 0xd9, 0xbd]];
   const LIGHT_EASE = 0.65;
   const LIGHT_ALPHA_MAX = 0.9;

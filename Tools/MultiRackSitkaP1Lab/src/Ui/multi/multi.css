@@ -497,6 +497,11 @@ tr.current > * { border-top: 2px solid var(--reference); border-bottom: 2px soli
 dialog { width: min(38rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); overflow: auto; padding: 1.2rem; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); color: var(--text); }
 dialog::backdrop { background: rgba(3, 9, 17, .72); }
 dialog .actions { justify-content: flex-end; margin-top: 1rem; }
+#consent-dialog { width: min(31rem, calc(100vw - 2rem)); padding: 1.5rem; }
+#consent-title { font-size: 1.4rem; }
+#consent-text { font-weight: 600; }
+#consent-dialog .actions { display: grid; grid-template-columns: 1fr; margin-bottom: 0; }
+#consent-dialog button { min-height: 44px; white-space: normal; }
 /* Phase 1 Save/Load: the header control and its slot dialog. Table and controls stay inside the 1280x720 fold. */
 .economy-toggle, .history-open, .saves-open { display: inline-flex; align-items: center; gap: .35rem; min-height: 40px; padding: .3rem .75rem; font-weight: 600; white-space: nowrap; }
 .economy-toggle[aria-pressed="true"] { border-color: var(--gold-edge); background: #2c2717; color: var(--gold-edge); }

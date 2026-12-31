@@ -1164,13 +1164,14 @@ import { drawLateData, badgeAfterReply, rackText, approvedSalvage, pendingSalvag
 
   // Checks a whole frame from a direct (non lane-filtered) response against the schema and publishes it only when it
   // passes. A malformed frame publishes nothing, shows the ordinary read-failure alert and returns false.
-  export function applyPayload(payload, keepOverlap) {
+  export function applyPayload(payload, keepOverlap, beforePublish) {
     try {
       expandCompactLanePayload(payload);
     } catch {
       showReadFailure();
       return false;
     }
+    beforePublish?.();
     publishPayload(payload, keepOverlap);
     return true;
   }
@@ -1301,9 +1302,11 @@ import { drawLateData, badgeAfterReply, rackText, approvedSalvage, pendingSalvag
           }
           postAction = refreshFailure ? 'refreshFailed' : 'ok';
         } else {
+          // Let Execute attach its receipt to the checked frame before the open plan draws.
+          const beforePublish = options?.beforePublish && (() => options.beforePublish(outcome.payload));
           const useLaneReads = isMultiLaneStand() || (outcome.payload.view && outcome.payload.view.areas && outcome.payload.view.areas.length >= 3);
           if (useLaneReads) {
-            const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, what);
+            const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, what, { beforePublish });
             if (frame.kind !== 'ok') {
               if (onRefreshFailed) {
                 refreshFailure = frame.kind;
@@ -1314,7 +1317,7 @@ import { drawLateData, badgeAfterReply, rackText, approvedSalvage, pendingSalvag
                 return;
               }
             }
-          } else if (!applyPayload(outcome.payload, false)) {
+          } else if (!applyPayload(outcome.payload, false, beforePublish)) {
             // The command was answered but its view could not be read: the read-failure alert is already shown.
             if (onRefreshFailed) refreshFailure = 'read';
             else return;
@@ -1349,6 +1352,8 @@ import { drawLateData, badgeAfterReply, rackText, approvedSalvage, pendingSalvag
       if (focusAfter) keepFocusOr(focusAfter);
       if (!deltaUpdatedReview) hooks.refreshReviewPreview();
       if (state.historyOpen) hooks.loadHistoryIndex(null, false);
+      // A chained action needs both a confirmed command and a readable replacement frame.
+      return outcome.payload;
     } else if (postAction === 'refused') {
       if (state.lock) showLockAlert('Refused: ' + what + '. Nothing changed.');
       else showRefusal(what, outcome.payload.refusal);
@@ -1742,7 +1747,7 @@ import { drawLateData, badgeAfterReply, rackText, approvedSalvage, pendingSalvag
       case 'WorkPlanAlreadyApproved':
         return 'Cancel the approved plan before editing the Work Plan.';
       case 'WorkPendingConsentRequired':
-        return 'Choose whether to keep the orders or cancel all of them before the year advances.';
+        return 'Open Advance Year to carry out the Work Plan, discard the orders or return to the plan.';
       case 'WorkPlanOpen':
         return 'Open Pending or Approved work exists in the Work Plan. Execute, cancel, or remove open orders first — Skip to Review never silently cancels open work.';
       case 'InvalidTargetYear':
