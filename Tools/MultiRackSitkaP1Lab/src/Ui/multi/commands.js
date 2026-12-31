@@ -1460,6 +1460,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
       executionKey: confirmation.executionKey,
     };
     const beforePublish = (payload) => {
+      state.planCompare = null;
       state.planReturnedToDraft = null;
       const execution = payload.execution;
       state.lastExecution = {
