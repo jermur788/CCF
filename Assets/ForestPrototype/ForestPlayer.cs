@@ -95,6 +95,7 @@ public sealed class ForestPlayer : MonoBehaviour
     // the inspection card covers the crosshair).
     public bool IsInspecting => isInspecting;
     public float LookPitch => pitch;
+    internal Vector2 RackLook(Vector2 delta) => RackPreferences.Look(delta, mouseSensitivity);
 
     // The engine can make ground of up to 64 degrees, and it is all part of the rack, so every slope can be climbed.
     // The limit stays below a trunk, which is close to upright.
@@ -436,7 +437,7 @@ public sealed class ForestPlayer : MonoBehaviour
                     rawDelta = Vector2.zero;
                 }
 
-                Vector2 look = rawDelta * mouseSensitivity;
+                Vector2 look = RackSession.Requested ? RackLook(rawDelta) : rawDelta * mouseSensitivity;
                 transform.Rotate(0f, look.x, 0f);
                 pitch = Mathf.Clamp(pitch - look.y, -85f, 85f);
                 view.localRotation = Quaternion.Euler(pitch, 0f, 0f);

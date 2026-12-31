@@ -2,9 +2,41 @@ using System;
 using System.Linq;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
+using UnityEngine;
 
 public sealed class RackHudTests
 {
+    [Test]
+    public void MouseSpeedUsesTheOldDefaultAndBoundsBothAxes()
+    {
+        const string key = RackPreferences.SensitivityKey;
+        bool present = PlayerPrefs.HasKey(key);
+        int saved = PlayerPrefs.GetInt(key);
+        try
+        {
+            PlayerPrefs.DeleteKey(key);
+            Vector2 Move() => RackPreferences.Look(new Vector2(100, -50), .12f);
+            Assert.That(Move(), Is.EqualTo(new Vector2(12, -6)));
+            foreach (int invalid in new[] { -1, 0, 24, 201, int.MaxValue })
+            {
+                PlayerPrefs.SetInt(key, invalid);
+                Assert.That(RackPreferences.Sensitivity, Is.EqualTo(100));
+            }
+            RackPreferences.Sensitivity = -5;
+            Assert.That(Move(), Is.EqualTo(new Vector2(3, -1.5f)));
+            RackPreferences.Sensitivity = 999;
+            Assert.That(Move(), Is.EqualTo(new Vector2(24, -12)));
+            RackPreferences.Sensitivity = 135;
+            Assert.That(PlayerPrefs.GetInt(key), Is.EqualTo(135));
+        }
+        finally
+        {
+            if (present) PlayerPrefs.SetInt(key, saved);
+            else PlayerPrefs.DeleteKey(key);
+            PlayerPrefs.Save();
+        }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void ReticleFollowsCaptureAcrossAllHuds(bool marking)

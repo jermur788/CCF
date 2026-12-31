@@ -214,7 +214,7 @@ public sealed partial class StandaloneSessionMenu
 
     void TurnWithTablet(Vector2 movement)
     {
-        Vector2 look = movement * .12f;
+        Vector2 look = player.RackLook(movement);
         player.RestoreLook(player.transform.rotation * Quaternion.Euler(0, look.x, 0), player.LookPitch - look.y);
     }
 
@@ -288,6 +288,20 @@ public sealed partial class StandaloneSessionMenu
         card.Clear();
         var column = StartupColumn();
         StartupLabel(column, "Settings", 34, true, 18);
+        var sensitivity = new SliderInt(RackPreferences.Slowest, RackPreferences.Fastest)
+        {
+            name = "mouse-sensitivity", value = RackPreferences.Sensitivity
+        };
+        string Caption(int percent) => $"Mouse Sensitivity   {percent}%";
+        var caption = StartupLabel(column, Caption(sensitivity.value), 21, true, 0);
+        column.Add(sensitivity);
+        sensitivity.RegisterValueChangedCallback(change =>
+        {
+            RackPreferences.Sensitivity = change.newValue;
+            caption.text = Caption(change.newValue);
+        });
+        StartupButton(column, "Reset sensitivity to 100%", () => sensitivity.value = RackPreferences.Standard, false);
+
         StartupLabel(column, "Show the Crop Lens after spraying a Crop Tree.", 18, false, 8);
         void Change(string key)
         {

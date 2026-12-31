@@ -31,6 +31,27 @@ internal static class RackPreferences
     internal static bool AutoShow => PlayerPrefs.GetInt(AutoKey, 1) != 0;
     internal static bool Minimap => PlayerPrefs.GetInt(MiniKey, 0) != 0;
 
+    internal const string SensitivityKey = "CCF.RackWalk.MouseSensitivityPercent";
+    internal const int Slowest = 25, Standard = 100, Fastest = 200;
+
+    internal static int Sensitivity
+    {
+        get
+        {
+            int saved = PlayerPrefs.GetInt(SensitivityKey, Standard);
+            return saved is >= Slowest and <= Fastest ? saved : Standard;
+        }
+        set
+        {
+            PlayerPrefs.SetInt(SensitivityKey, Mathf.Clamp(value, Slowest, Fastest));
+            PlayerPrefs.Save();
+        }
+    }
+
+    // Both axes, including the first frame of a drag outside the tablet.
+    internal static Vector2 Look(Vector2 delta, float degreesPerPixel) =>
+        delta * (degreesPerPixel * (Sensitivity / 100f));
+
     internal static void Toggle(string key)
     {
         bool on = key == AutoKey ? AutoShow : Minimap;
