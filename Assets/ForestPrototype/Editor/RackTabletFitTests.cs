@@ -129,6 +129,7 @@ public sealed class RackTabletFitTests
         Assert.That(Read("year"), Is.EqualTo("Year 0"));
         Assert.That(Read("mix"), Is.EqualTo("34% Beech · 33% Oak · 33% Sitka"));
         Assert.That(Read("habitat"), Is.EqualTo("1"));
+        Assert.That(Read("trees"), Is.EqualTo("Habitat Tree"));
         Assert.That(Read("wood"), Is.EqualTo("1"));
         Assert.That(Read("units"), Is.EqualTo("deadwood log"));
         Assert.That(Read("title"), Is.Null);
@@ -137,8 +138,12 @@ public sealed class RackTabletFitTests
         Assert.That(Read("objective"), Is.EqualTo("Mark trees   ·   Draft only"));
         var fixedLabels = line.Query<Label>().ToList().Where(Visible).ToDictionary(l => l, l => l.worldBound);
         var marks = new RackCounts(2, 1, 3);
-        Draw(marks);
+        Draw(new RackCounts(2, 0, 3));
+        Assert.That(Read("title"), Is.EqualTo("Draft marks"));
+        Assert.That(line.Q<Label>("count-HabitatTree").text, Is.EqualTo("0 Habitat"));
         foreach (var pair in fixedLabels) Assert.That(pair.Key.worldBound, Is.EqualTo(pair.Value), pair.Key.name);
+        Draw(marks);
+        Assert.That(Read("trees"), Is.EqualTo("Habitat Trees"));
         Assert.That(Read("title"), Is.EqualTo("Draft marks"));
         Assert.That(line.Query(className: "journal-symbol").ToList().Count(Visible), Is.EqualTo(3));
         Assert.That(Read("habitat"), Is.EqualTo("0"));

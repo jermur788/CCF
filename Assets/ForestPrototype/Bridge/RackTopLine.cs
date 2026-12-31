@@ -7,7 +7,7 @@ using UnityEngine.UIElements;
 // row. The fade reaches below it, behind the compass and corner panels.
 internal sealed class RackTopLine : VisualElement
 {
-    readonly Label year, rack, mix, habitat, wood, units, cashTitle, hoursTitle, cash, hours, message, objective;
+    readonly Label year, rack, mix, habitat, trees, wood, units, cashTitle, hoursTitle, cash, hours, message, objective;
     readonly Label[] counts = new Label[3];
     readonly VisualElement metrics, money, marks;
     RackHudState last;
@@ -43,7 +43,7 @@ internal sealed class RackTopLine : VisualElement
         metrics = Group(this, "journal-metrics");
         var kept = Group(metrics, "journal-kept");
         habitat = Ink(kept, "journal-habitat");
-        Ink(kept, "journal-trees", "Habitat Trees");
+        trees = Ink(kept, "journal-trees");
         var logs = Group(metrics, "journal-logs");
         wood = Ink(logs, "journal-wood");
         units = Ink(logs, "journal-units");
@@ -106,7 +106,9 @@ internal sealed class RackTopLine : VisualElement
         // walk started in can contain one of those newly protected stems.
         bool known = complete && (!s.HomeRack || s.HasProgress || !s.Marking);
         Show(habitat.parent, known);
-        habitat.text = known ? Math.Max(0, map.Counts.Habitat - (s.HomeRack ? s.Progress.Habitat : 0)).ToString() : "";
+        int retained = known ? Math.Max(0, map.Counts.Habitat - (s.HomeRack ? s.Progress.Habitat : 0)) : 0;
+        habitat.text = known ? retained.ToString() : "";
+        trees.text = retained == 1 ? "Habitat Tree" : "Habitat Trees";
         var (value, label) = frame && s.Journal != null ? s.Journal.Deadwood(s.Occupied) : default;
         Show(metrics, known || value != null);
         Show(wood.parent, value != null);

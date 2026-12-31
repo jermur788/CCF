@@ -281,6 +281,70 @@ public sealed class RackWalkPlayTests
         }
     }
 
+    [UnityTest]
+    public IEnumerator JournalPaintsTheSprigThreeDistinctMarksAndASoftFade()
+    {
+        owner = new GameObject("Journal ink");
+        panel = ScriptableObject.CreateInstance<PanelSettings>();
+        panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("ScenarioOneUiTheme");
+        var target = new RenderTexture(1600, 900, 24);
+        var pixels = new Texture2D(1600, 210, TextureFormat.RGBA32, false);
+        try
+        {
+            panel.targetTexture = target;
+            var document = owner.AddComponent<UIDocument>();
+            document.panelSettings = panel;
+            var root = document.rootVisualElement;
+            root.style.backgroundColor = Color.white;
+            var hud = Make("RackWalkHud", root);
+            var ctor = Runtime("RackHudState").GetConstructors().Single();
+            var args = ctor.GetParameters().Select(p => p.Name switch {
+                "display" => Make("RackDisplay"),
+                "marking" or "hasProgress" => true,
+                "year" => 4,
+                "progress" => Make("RackCounts", 2, 1, 3),
+                _ => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null
+            }).ToArray();
+            Call(hud, "Render", ctor.Invoke(args));
+            for (int i = 0; i < 4; i++) yield return null;
+            var previous = RenderTexture.active;
+            try
+            {
+                RenderTexture.active = target;
+                pixels.ReadPixels(new Rect(0, 690, 1600, 210), 0, 0);
+            }
+            finally { RenderTexture.active = previous; }
+
+            int Ink(string name, Func<Color, bool> matches)
+            {
+                var rect = root.Q(name).worldBound;
+                int count = 0;
+                for (int x = Mathf.CeilToInt(rect.xMin); x < rect.xMax; x++)
+                    for (int y = Mathf.CeilToInt(rect.yMin); y < rect.yMax; y++)
+                        if (matches(pixels.GetPixel(x, 209 - y))) count++;
+                return count;
+            }
+            Assert.That(Ink("sprig", c => c.g > .6f && c.g > c.r && c.r > c.b), Is.GreaterThan(35));
+            Assert.That(Ink("CropTree", c => c.b > .7f && c.b > c.r + .25f), Is.GreaterThan(30));
+            Assert.That(Ink("HabitatTree", c => c.r > .8f && c.g > .8f && c.b > .65f), Is.GreaterThan(30));
+            Assert.That(Ink("PendingFell", c => c.r > .8f && c.r > c.g + .22f), Is.GreaterThan(30));
+            // No other overlay reaches this column, even under the guide.
+            float Light(int y) => pixels.GetPixel(500, 209 - y).grayscale;
+            Assert.That(Light(20), Is.LessThan(.5f));
+            Assert.That(Light(105), Is.GreaterThan(Light(20)));
+            Assert.That(Light(140), Is.GreaterThan(Light(105)));
+            Assert.That(Light(200), Is.GreaterThan(.95f));
+            for (int y = 1; y <= 200; y++)
+                Assert.That(Mathf.Abs(Light(y) - Light(y - 1)), Is.LessThan(.04f), $"hard edge at {y}");
+        }
+        finally
+        {
+            panel.targetTexture = null;
+            Object.Destroy(pixels);
+            Object.Destroy(target);
+        }
+    }
+
     static void Set(object target, string field, object value) =>
         target.GetType().GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(target, value);
 
