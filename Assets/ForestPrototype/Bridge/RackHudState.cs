@@ -292,7 +292,8 @@ internal readonly struct RackHudState
     public readonly RackInspection Inspection;
     public readonly IReadOnlyList<RackMapSummary> Summaries;
     public readonly int Occupied, Available, RackCount;
-    public readonly bool PartialRack;
+    public readonly bool PartialRack, CanPlant;
+    public readonly string PlantingChip;
     public readonly bool Replicate, Marking, Teaching, Complete, Free, InReach, Sending;
     public readonly string Name, Species, Details, Form, Badge, Notice, Spray, LessonTree, LessonMark;
     public readonly RackPage Page;
@@ -337,8 +338,11 @@ internal readonly struct RackHudState
         IReadOnlyDictionary<string, IReadOnlyList<RackRank>> ranks = null,
         IReadOnlyList<string> suggested = null, RackLens? lens = null, RackCue cue = default,
         string inspectNote = null, bool previewing = false, string sighted = null, RackProjection projection = default,
-        string inspectedId = null, string lensCrop = null, Func<int, RackCandidates> candidatesFor = null, ISet<string> lifted = null)
+        string inspectedId = null, string lensCrop = null, Func<int, RackCandidates> candidatesFor = null, ISet<string> lifted = null,
+        bool canPlant = false, string plantingChip = null)
     {
+        CanPlant = canPlant && marking && !teaching;
+        PlantingChip = CanPlant ? plantingChip : null;
         Waypoint = display.Waypoint;
         Projection = projection;
         TabletHelp = display.TabletHelp;

@@ -241,6 +241,7 @@ public sealed partial class StandaloneSessionMenu
         UnityEngine.Cursor.lockState = CursorLockMode.None;
         UnityEngine.Cursor.visible = true;
         rackStand?.EndPreview();
+        rackStand?.ClosePlanting();
         // Leave time for native shutdown within the launcher deadline.
         if (windowClose && Time.realtimeSinceStartup - quitStarted > 1.45f)
         {
@@ -319,13 +320,17 @@ public sealed partial class StandaloneSessionMenu
             : "Cycle Crop Lens, Habitat Lens and Off. Amber rings suggest Crop Trees. Green dots suggest Habitat Trees." });
         if (bridge.CanMark)
         {
+            if (bridge.CanPlant)
+                rows.Add(new[] { "P", "Take out or stow the planting tool. Scroll to choose a species. Left-click to add a draft." });
             rows.Add(new[] { "C / H / X", "Equip Crop (blue), Habitat (white) or Fell (orange). Scroll to change cans. Press the same key to stow." });
             rows.Add(new[] { "Left-click", "Spray the selected colour on a trunk within 4 m, with the tablet lowered." });
             rows.Add(new[] { "Q", "Outline the crowns marked to fell on the ground. Press Q again to hide the outlines." });
             rows.Add(new[] { "Right-click", "Clear the aimed mark. Backspace or U undoes the last confirmed change." });
             rows.Add(new[] { "Draft", "Confirmed marks go to the Stand Map. Habitat marks are session-only and disappear on reload." });
         }
-        rows.Add(new[] { "Esc", "Close the tablet, then pause and choose Return to Stand Map." });
+        rows.Add(new[] { "Esc", bridge.CanPlant
+            ? "Close the tablet, stow the planting tool, then pause and choose Return to Stand Map."
+            : "Close the tablet, then pause and choose Return to Stand Map." });
         ShowControls(rows, PauseCard);
     }
 }

@@ -1,0 +1,395 @@
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using UnityEngine;
+using UnityEngine.UIElements;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+using Bridge = RackSessionTests.Bridge;
+
+public sealed class RackPlantingTests
+{
+    static Bridge Free()
+    {
+        var bridge = new Bridge { Live = true };
+        bridge.Data["objective"] = null;
+        bridge.Data["rack"]["areaId"] = "MA-A";
+        return bridge;
+    }
+
+    [Test]
+    public void AFreeWalkChecksCapabilitiesBeforeOfferingPlanting()
+    {
+        var bridge = Free();
+        RackSessionTests.Run(bridge, session =>
+        {
+            Assert.That(bridge.Calls, Does.Contain("GET status"));
+            Assert.That(session.CanMark, Is.True);
+            return Task.CompletedTask;
+        });
+    }
+
+    static Bridge Enabled(string refusal = null)
+    {
+        var b = Free();
+        b.Capabilities = JObject.FromObject(new { draftPlanting = true, draftPlantingRemoval = true });
+        b.Planting = body => Reply(b, body, refusal);
+        return b;
+    }
+
+    static HttpResponseMessage Reply(Bridge b, JObject body, string refusal = null)
+    {
+        bool ok = refusal == null;
+        var item = (JObject)body["planting"][0].DeepClone();
+        item["accepted"] = ok;
+        item["orderId"] = ok ? "P2W0001" : null;
+        item["code"] = refusal ?? "Accepted";
+        if (ok) b.Data["fence"]["planStateRevision"] = (int)b.Data["fence"]["planStateRevision"] + 1;
+        var reply = JObject.FromObject(new {
+            requestId = body["requestId"], fence = b.Data["fence"],
+            accepted = 0, rejected = 0, results = new JArray(),
+            planting = new { accepted = ok ? 1 : 0, rejected = ok ? 0 : 1, results = new JArray(item) }
+        });
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply.ToString()) };
+    }
+
+    [TestCase("draftPlanting")]
+    [TestCase("draftPlantingRemoval")]
+    [TestCase("status")]
+    public void MissingCapabilityLeavesMarkingAlone(string key)
+    {
+        var b = Enabled();
+        if (key == "status") b.Capabilities = null;
+        else b.Capabilities.Remove(key);
+        RackSessionTests.Run(b, async session =>
+        {
+            Assert.That(session.CanPlant, Is.False);
+            Assert.That(session.Plant("beech", 1, 2), Is.False);
+            Assert.That(session.Propose("A", "HabitatTree"), Is.True);
+            await RackSessionTests.WaitFor(() => !session.Sending);
+            Assert.That(b.MarkOf("A"), Is.EqualTo("HabitatTree"));
+            Assert.That(b.Proposals.Single()["planting"], Is.Null);
+        });
+    }
+
+    [TestCase("s1-pocket")]
+    [TestCase("s1-walk-mark")]
+    [TestCase("s1-gap")]
+    [TestCase("observe")]
+    [TestCase("approved")]
+    public void NoPlantingOutsideFreeMarking(string kind)
+    {
+        var b = Enabled();
+        if (kind == "approved") b.Data["workPlanApproved"] = true;
+        else if (kind == "observe") b.Data["observeOnly"] = true;
+        else b.Data["objective"] = new JObject { ["id"] = kind };
+        RackSessionTests.Run(b, s =>
+        {
+            Assert.That(s.CanPlant || s.Plant("beech", 1, 1), Is.False);
+            Assert.That(b.Proposals, Is.Empty);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Test]
+    public void OneClickOneDraftAndSharedUndoOnlyWithinThisVisit()
+    {
+        var b = Enabled();
+        b.Data["plannedPlanting"] = JArray.Parse(@"[{kind:'Plant',orderId:'old',areaId:'MA-A',speciesId:'beech',xM:6,zM:8,state:'pending'}]");
+        RackSessionTests.Run(b, async s =>
+        {
+            Task Idle() => RackSessionTests.WaitFor(() => !s.Sending);
+            s.Undo();
+            Assert.That(b.Proposals, Is.Empty);
+            Assert.That(s.Propose("A", "HabitatTree"), Is.True);
+            await Idle();
+            var gate = b.Hold("proposals", 2);
+            Assert.That(s.Plant("sessile-oak", 1.25f, 3.75f), Is.True);
+            Assert.That(s.Plant("beech", 2, 4), Is.False);
+            Assert.That(s.Propose("A", ""), Is.False);
+            gate.SetResult(true);
+            await Idle();
+            var body = b.Proposals[1];
+            Assert.That(body.Properties().Select(p => p.Name), Is.EquivalentTo(new[] { "leaseId", "walkId", "requestId", "fence", "planting" }));
+            Assert.That(JToken.DeepEquals(body["planting"], JArray.Parse(
+                @"[{kind:'Plant',areaId:'MA-A',speciesId:'sessile-oak',xM:1.25,zM:3.75}]")), Is.True);
+            var removal = b.Hold("proposals", 3);
+            s.Undo();
+            Assert.That(s.RemovingOrder, Is.EqualTo("P2W0001"));
+            removal.SetResult(true);
+            await Idle();
+            Assert.That(s.RemovingOrder, Is.Null);
+            Assert.That(JToken.DeepEquals(b.Proposals[2]["planting"], JArray.Parse(
+                @"[{kind:'Remove',areaId:'MA-A',orderId:'P2W0001'}]")), Is.True);
+            Assert.That(b.MarkOf("A"), Is.EqualTo("HabitatTree"));
+            s.Undo();
+            await Idle();
+            Assert.That(b.MarkOf("A"), Is.Empty);
+            s.Undo();
+            Assert.That(b.Proposals.Count, Is.EqualTo(4));
+        });
+    }
+
+    [Test]
+    public void DoubleClickAfterAReplyKeepsTheConfirmationAndLetsTheNextSpotThrough()
+    {
+        var b = Enabled();
+        b.Planting = body => Reply(b, body, b.Proposals.Count > 1 && (float)body["planting"][0]["xM"] < 2
+            ? "Phase2DuplicateOrder" : null);
+        RackSessionTests.Run(b, async session =>
+        {
+            int accepted = 0;
+            string refusal = null;
+            session.PlantingConfirmed += _ => accepted++;
+            session.Notice += text => refusal = text;
+            Task Idle() => RackSessionTests.WaitFor(() => !session.Sending);
+            Assert.That(session.Plant("beech", 1, 2), Is.True);
+            await Idle();
+            session.Plant("beech", 1, 2);
+            await Idle();
+            Assert.That(b.Proposals.Count, Is.EqualTo(1));
+            Assert.That(refusal, Is.Null);
+            Assert.That(session.Plant("beech", 3, 2), Is.True);
+            await Idle();
+            Assert.That(accepted, Is.EqualTo(2));
+            Assert.That(b.Proposals.Count, Is.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public void FreeWalkPauseCardNamesBothDraftActions()
+    {
+        var host = new GameObject("Pause card");
+        try
+        {
+            var menu = host.AddComponent<StandaloneSessionMenu>();
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            void Set(string name, object value) => typeof(StandaloneSessionMenu).GetField(name, flags).SetValue(menu, value);
+            var card = new UnityEngine.UIElements.VisualElement();
+            Set("card", card);
+            Set("identity", new StandaloneSessionMenu.Identity());
+            RackSessionTests.Run(Enabled(), session =>
+            {
+                Set("bridge", session);
+                Set("rackStand", new RackStand(session, null, System.Array.Empty<ResourceRequest>()));
+                typeof(StandaloneSessionMenu).GetMethod("PauseCard", flags).Invoke(menu, null);
+                Assert.That(card.Query<Label>().ToList().Any(label =>
+                    label.text.Contains("Marks and plantings stay in the draft.")), Is.True);
+                return Task.CompletedTask;
+            }, here: true);
+        }
+        finally { UnityEngine.Object.DestroyImmediate(host); }
+    }
+
+    [TestCase("sessile-oak")]
+    [TestCase("beech")]
+    public void GhostKeepsTheLeafAlphaOnAPrivateTransparentMaterial(string species)
+    {
+        var source = RackYoungForms.Prefab(RackYoungForms.Sapling(species).Value.model).transform
+            .Find("Crown").GetComponent<Renderer>().sharedMaterial;
+        var atlas = source.GetTexture("_BaseMap");
+        var before = UnityEditor.EditorJsonUtility.ToJson(source);
+        var ink = RackPlanting.GhostMaterial();
+        var preview = RackSaplings.Draft(species, null, ink);
+        try
+        {
+            var leaves = preview.GetComponentsInChildren<Renderer>().Single(r => r.name == "Crown").sharedMaterial;
+            Assert.That(leaves, Is.Not.SameAs(source));
+            Assert.That(UnityEditor.EditorUtility.IsPersistent(leaves), Is.False);
+            Assert.That(leaves.renderQueue, Is.EqualTo((int)UnityEngine.Rendering.RenderQueue.Transparent));
+            Assert.That(leaves.GetFloat("_ZWrite"), Is.Zero);
+            Assert.That(leaves.GetColor("_BaseColor").a, Is.InRange(.1f, .35f));
+            Assert.That(atlas, Is.Not.Null);
+            Assert.That(leaves.GetTexture("_BaseMap"), Is.SameAs(atlas));
+            Assert.That(UnityEditor.EditorJsonUtility.ToJson(source), Is.EqualTo(before));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(preview);
+            UnityEngine.Object.DestroyImmediate(ink);
+        }
+    }
+
+    [TestCase("PlantTooCloseToAdult", "Too close to a living tree.")]
+    [TestCase("PlantSpacingTooClose", "Too close to another sapling.")]
+    [TestCase("OutsideWalkRack", "Choose ground in the rack where you started.")]
+    [TestCase("Phase2SpeciesUnknown", "You can’t plant this species here.")]
+    [TestCase("Phase2PointOutsideArea", "Choose another spot on the ground.")]
+    [TestCase("Phase2PointWithoutGroundCell", "Choose another spot on the ground.")]
+    [TestCase("Phase2CoordinatesInvalid", "Choose another spot on the ground.")]
+    [TestCase("Phase2DuplicateOrder", "That spot is already in the Work Plan.")]
+    [TestCase("PlantingNotFromWalk", "Remove earlier plantings on the Stand Map.")]
+    [TestCase("UnknownWorkOrder", "That planting is no longer in the draft.")]
+    [TestCase("WorkPlanAlreadyApproved", "The Work Plan is approved. Change it on the Stand Map.")]
+    [TestCase("ShelterNoTarget", "There’s no sapling here to shelter.")]
+    [TestCase("ShelterAlreadyPresent", "This sapling already has a shelter.")]
+    public void RefusalDoesNotCreateAnOrder(string code, string message)
+    {
+        var b = Enabled(code);
+        RackSessionTests.Run(b, async s =>
+        {
+            string notice = null;
+            int confirmed = 0;
+            s.Notice += n => notice = n;
+            s.PlantingConfirmed += _ => confirmed++;
+            s.Plant("beech", 3, 5);
+            await RackSessionTests.WaitFor(() => !s.Sending);
+            Assert.That(notice, Is.EqualTo(message));
+            Assert.That(confirmed, Is.Zero);
+            s.Undo();
+            Assert.That(b.Proposals.Count, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void RefusedRemovalKeepsTheOrderAndItsUndo()
+    {
+        var b = Enabled();
+        RackSessionTests.Run(b, async s =>
+        {
+            int changes = 0;
+            s.PlantingConfirmed += _ => changes++;
+            s.Plant("beech", 3, 5);
+            await RackSessionTests.WaitFor(() => !s.Sending);
+            b.Planting = body => Reply(b, body, "WorkPlanAlreadyApproved");
+            for (int i = 0; i < 2; i++)
+            {
+                s.Undo();
+                await RackSessionTests.WaitFor(() => !s.Sending);
+            }
+            Assert.That(b.Proposals.Count, Is.EqualTo(3));
+            Assert.That(changes, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void NullRemovalIdDoesNotShiftBatchPositions()
+    {
+        var reply = JObject.Parse(@"{results:[],planting:{accepted:1,rejected:1,results:[
+            {kind:'Remove',orderId:null,accepted:false,code:'PlantingNotFromWalk'},
+            {kind:'Plant',orderId:'P2W0001',accepted:true}]}}");
+        Assert.That((string)RackSession.PlantingResult(reply, 0, 2)["code"], Is.EqualTo("PlantingNotFromWalk"));
+        Assert.That((string)RackSession.PlantingResult(reply, 1, 2)["orderId"], Is.EqualTo("P2W0001"));
+    }
+
+    [TestCase("WalkObserveOnly", "This walk is for looking only.")]
+    [TestCase("WalkChanged", "The walk ended. Check your planting on the Stand Map.")]
+    [TestCase("PlayerSessionMismatch", "The walk ended. Check your planting on the Stand Map.")]
+    [TestCase("PlayerSourceStale", "Check the Work Plan and reopen this rack.")]
+    [TestCase("RequestIdReused", "Check the Work Plan and reopen this rack.")]
+    [TestCase("BadRequest", "Planting could not be confirmed. Check the Stand Map.")]
+    public void RejectedRequestNeverShowsAConfirmation(string code, string expected)
+    {
+        var b = Enabled();
+        b.Planting = body => new HttpResponseMessage(code == "BadRequest" ? HttpStatusCode.BadRequest : HttpStatusCode.Conflict) {
+            Content = new StringContent(JObject.FromObject(new { refusal = new { code } }).ToString()) };
+        int confirmations = 0;
+        var session = RackSessionTests.Run(b, async s =>
+        {
+            s.PlantingConfirmed += _ => confirmations++;
+            s.Plant("beech", 3, 5);
+            await RackSessionTests.WaitFor(() => !s.Sending);
+        }, problem: true);
+        Assert.That(session.Problem, Is.EqualTo(expected));
+        Assert.That(confirmations, Is.Zero);
+        Assert.That(b.Proposals.Count, Is.EqualTo(1));
+    }
+
+    [TestCase("lost")]
+    [TestCase("stale")]
+    [TestCase("twice")]
+    public void LostReplyReplaysExactlyAndStaleFenceRefreshesOnce(string fault)
+    {
+        var b = Enabled();
+        b.Planting = body =>
+        {
+            if (b.Proposals.Count == 1 || fault == "twice")
+            {
+                if (fault == "lost") throw new HttpRequestException();
+                b.Data["fence"]["planStateRevision"] = 2;
+                return new HttpResponseMessage(HttpStatusCode.Conflict) {
+                    Content = new StringContent("{refusal:{code:'PlayerPlanStateStale'}}") };
+            }
+            return Reply(b, body);
+        };
+        RackSessionTests.Run(b, async s =>
+        {
+            int confirmations = 0;
+            s.PlantingConfirmed += _ => confirmations++;
+            s.Plant("beech", 3, 5);
+            await RackSessionTests.WaitFor(() => !s.Sending);
+            Assert.That(b.Proposals.Count, Is.EqualTo(2));
+            Assert.That(b.Count("rack-snapshot"), Is.EqualTo(fault == "lost" ? 1 : 2));
+            Assert.That(JToken.DeepEquals(b.Proposals[0], b.Proposals[1]), Is.EqualTo(fault == "lost"));
+            Assert.That((int)b.Proposals[1]["fence"]["planStateRevision"], Is.EqualTo(fault == "lost" ? 1 : 2));
+            Assert.That(confirmations, Is.EqualTo(fault == "twice" ? 0 : 1));
+        }, problem: fault == "twice");
+    }
+
+    [TestCase(.0999f, "Very shaded")]
+    [TestCase(.10f, "Low")]
+    [TestCase(.3499f, "Low")]
+    [TestCase(.35f, "Moderate")]
+    [TestCase(.6499f, "Moderate")]
+    [TestCase(.65f, "Bright")]
+    public void LightBandsAreTheStandMapWords(float value, string word) =>
+        Assert.That(RackPlanting.LightWord(value), Is.EqualTo(word));
+
+    [Test]
+    public void LightUsesTheSquareAtTheAimWithNoAveragingOrInventedDarkness()
+    {
+        var grid = RackRegeneration.Read(JObject.Parse(System.IO.File.ReadAllText(
+            "Assets/ForestPrototype/Editor/Fixtures/RackFloorFixture.json"))["regeneration"]);
+        grid.At(1, 1).Light = .09f;
+        grid.At(3, 1).Light = .65f;
+        grid.At(1, 3).Light = null;
+        Assert.That(RackPlanting.Reading(grid, new Vector3(2.499f, 0, 1)), Is.EqualTo("Very shaded here."));
+        Assert.That(RackPlanting.Reading(grid, new Vector3(2.5f, 0, 1)), Is.EqualTo("Bright light in this square"));
+        Assert.That(RackPlanting.Reading(grid, new Vector3(1, 0, 2.5f)), Is.EqualTo("Light not known"));
+        Assert.That(RackPlanting.Reading(null, Vector3.zero), Is.EqualTo("Light not known"));
+    }
+
+    [Test]
+    public void PreviewAndPlanStandOnTheSameSlopeAndNeverChangeTheSourceMaterial()
+    {
+        var hills = RackTerrain.Read(JObject.Parse(@"{contract:'ccf-elevation-grid',version:1,isFlat:false,
+            originXM:0,originZM:0,cellSizeM:2.5,cols:3,rows:2,heightsM:[0,1,2,1,2,3]}"));
+        var floor = new GameObject("Test slope");
+        var ink = RackPlanting.GhostMaterial();
+        try
+        {
+            floor.transform.position = new Vector3(2.5f, -.5f, 1.25f);
+            floor.transform.localScale = new Vector3(5, 1, 2.5f);
+            var relief = new RackRelief(floor.transform, new(), Resources.Load<GameObject>("Woodland/ForestFloor")
+                .GetComponent<WoodlandFloor>().relief, null, hills);
+            var point = RackPlanting.OnFloor(relief, 2.2f, 1.1f);
+            Assert.That(point, Is.EqualTo(new Vector3(2.2f, relief.Height(2.2f, 1.1f), 1.1f)));
+            Assert.That(point.y, Is.GreaterThan(.9f));
+            var parent = new GameObject("Saplings");
+            parent.transform.SetParent(floor.transform, false);
+            parent.transform.localScale = new Vector3(.2f, 1, .4f);
+            parent.transform.position = Vector3.zero;
+            foreach (var species in new[] { "beech", "sessile-oak" })
+            {
+                var ghost = RackSaplings.Draft(species, parent.transform, ink);
+                var planned = RackSaplings.Draft(species, parent.transform);
+                ghost.transform.position = planned.transform.position = point;
+                foreach (var root in new[] { ghost, planned })
+                {
+                    var parts = root.GetComponentsInChildren<Renderer>();
+                    Assert.That(parts.Min(r => r.bounds.min.y), Is.EqualTo(point.y - RackSaplings.SinkM).Within(.002f));
+                    Assert.That(parts.All(r => r.sharedMaterial == ink), Is.EqualTo(root == ghost));
+                    Assert.That(root.GetComponentsInChildren<Collider>(), Is.Empty);
+                }
+            }
+            Assert.That(ink.GetColor("_BaseColor").a, Is.InRange(.1f, .9f));
+            Assert.That(Resources.Load<Material>("HeroTools/SprayMist").GetColor("_BaseColor").a, Is.EqualTo(1));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(floor);
+            UnityEngine.Object.DestroyImmediate(ink);
+        }
+    }
+}

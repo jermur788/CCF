@@ -217,7 +217,10 @@ public sealed partial class StandaloneSessionMenu
         VisualElement column = StartupColumn();
         StartupLabel(column, "Paused", 34, true, 18);
         if (bridge?.CanMark == true)
-            StartupLabel(column, "Spray: " + rackStand.Spray + ". Confirmed marks stay in the draft.", 18, false, 8);
+        {
+            string draft = bridge.CanPlant ? "Marks and plantings stay in the draft." : "Confirmed marks stay in the draft.";
+            StartupLabel(column, "Spray: " + rackStand.Spray + ". " + draft, 18, false, 8);
+        }
         Button resume = StartupButton(column, "Resume", Close, true);
         bool observe = Observing;
         if (bridge != null) StartupButton(column, "Settings", RackSettings, false);
