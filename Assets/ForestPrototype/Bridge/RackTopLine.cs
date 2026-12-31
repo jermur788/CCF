@@ -7,9 +7,9 @@ using UnityEngine.UIElements;
 // row. The fade reaches below it, behind the compass and corner panels.
 internal sealed class RackTopLine : VisualElement
 {
-    readonly Label year, rack, mix, habitat, trees, wood, units, cashTitle, hoursTitle, cash, hours, message, objective;
+    readonly Label year, rack, loading, mix, habitat, trees, wood, units, cashTitle, hoursTitle, cash, hours, message, objective;
     readonly Label[] counts = new Label[3];
-    readonly VisualElement metrics, money, marks;
+    readonly VisualElement heading, sprig, metrics, money, marks;
     RackHudState last;
     bool drawn;
 
@@ -34,11 +34,13 @@ internal sealed class RackTopLine : VisualElement
         pickingMode = PickingMode.Ignore;
         AddToClassList("field-top");
         Group(this, "journal-shade").generateVisualContent += Shade;
-        var heading = Group(this, "journal-heading");
-        Group(heading, "sprig").generateVisualContent += Sprig;
+        heading = Group(this, "journal-heading");
+        sprig = Group(heading, "sprig");
+        sprig.generateVisualContent += Sprig;
         var date = Group(heading, "journal-date", false);
         year = Ink(date, "journal-year");
         rack = Ink(date, "journal-rack");
+        loading = Ink(this, "journal-loading", "Marks unavailable · Rack not fully loaded");
         mix = Ink(this, "journal-mix");
         metrics = Group(this, "journal-metrics");
         var kept = Group(metrics, "journal-kept");
@@ -95,8 +97,13 @@ internal sealed class RackTopLine : VisualElement
 
         var map = s.CurrentMap;
         bool complete = frame && map is { Partial: false };
-        Show(year.parent.parent, frame);
-        Show(year, s.Year.HasValue);
+        // Outside Field Frame the free walk kept the rack name beside its prompts.
+        // In a lesson the preview can be the only visible group.
+        bool showRack = frame || !s.Teaching;
+        EnableInClassList("prompt-only", !showRack);
+        Show(heading, showRack);
+        Show(sprig, frame);
+        Show(year, frame && s.Year.HasValue);
         year.text = s.Year.HasValue ? $"Year {s.Year}" : "";
         rack.text = $"Rack {s.Occupied + 1}";
         string phrase = complete ? map.SpeciesMix : null;
@@ -135,17 +142,25 @@ internal sealed class RackTopLine : VisualElement
         mix.text = phrase ?? "";
         EnableInClassList("dense", budget && (phrase?.Length > 32 || value?.Length > 10 || balance?.Length > 10 || s.Year > 99));
 
-        string status = s.Previewing ? "Orange outlines show proposed gaps\n[Q] Hide outlines" :
-            s.PartialRack ? "Marks unavailable · Rack not fully loaded" :
-            !s.Marking ? s.ReadOnlyReason ?? "[E]   Inspect   ·   [Tab]   Tablet" : null;
-        Show(message, status != null);
-        message.text = status ?? "";
+        // A partial map leaves room for its warning alongside the reason or Q prompt.
+        bool partial = showRack && s.PartialRack;
+        Show(loading, partial && (!s.Marking || s.Previewing));
+        string status = !s.Marking ? s.ReadOnlyReason ?? "[E]   Inspect   ·   [Tab]   Tablet" :
+            partial ? loading.text : null;
         bool active = s.Spray != null || s.Progress.Crop + s.Progress.Habitat + s.Progress.Fell > 0;
-        Show(marks, frame && status == null && active && s.HasProgress);
+        Show(marks, frame && !s.Previewing && status == null && active && s.HasProgress);
         marks.EnableInClassList("long-counts", s.Progress.Crop >= 10 || s.Progress.Habitat >= 10 || s.Progress.Fell >= 10);
         counts[0].text = $"{s.Progress.Crop} Crop";
         counts[1].text = $"{s.Progress.Habitat} Habitat";
         counts[2].text = $"{s.Progress.Fell} Fell";
+        if (s.Previewing)
+        {
+            string tally = showRack && !partial && s.HasProgress
+                ? $"{counts[0].text}  {counts[1].text}  {counts[2].text}   " : "";
+            status = $"Orange outlines show proposed gaps\n{tally}[Q] Hide outlines";
+        }
+        Show(message, status != null);
+        message.text = status ?? "";
         Show(objective, !s.Teaching && !s.Previewing);
         objective.text = s.Raised ? "Field Tablet   ·   Read only" :
             s.PlantingChip != null ? "Planting   ·   Draft only" :
