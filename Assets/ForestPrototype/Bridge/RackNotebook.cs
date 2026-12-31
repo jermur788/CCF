@@ -135,6 +135,9 @@ internal sealed partial class RackNotebook
         northIcon.generateVisualContent += ctx => Arrow(ctx.painter2D, northIcon.contentRect.center, RackTabletView.North);
         Text(strip, "N", "book-bold");
         Plot = Box(map, "book-grow", "tablet-plot");
+        // All four drawing layers are children of this clip. The drawer and
+        // controls stay siblings even while the available height changes.
+        Plot.style.overflow = Overflow.Hidden;
         drawer = Box(map, "book-line", "tree-drawer");
         var facts = Box(drawer, "book-grow");
         identity = Text(facts, "", "book-bold");
@@ -171,6 +174,7 @@ internal sealed partial class RackNotebook
         pageNumber = Text(pages, "", "book-grow", "book-lower");
         next = Text(pages, "Next", "book-button");
         info = Box(root, "book-grow", "tablet-info");
+        Box(root, "glass-rim").pickingMode = PickingMode.Ignore;
         Tab(TabletPage.Map);
     }
 

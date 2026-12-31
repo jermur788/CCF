@@ -660,8 +660,8 @@ internal sealed class RackTablet
                 Mathf.Max(corners[0].x, corners[2].x), Mathf.Max(corners[0].y, corners[2].y));
             Color edge = RackMapInk.RackLine;
             edge.a = here ? .95f : .5f;
-            RackInk.Dashed(p, new Color(0, 0, 0, .35f), here ? 4.5f : 3.5f, box, 7.8f, 4.7f);
-            RackInk.Dashed(p, edge, here ? 2 : 1.4f, box, 7.8f, 4.7f);
+            RackInk.Dashed(p, new Color(0, 0, 0, .35f), here ? 4.5f : 3.5f, box, 7.8f, 4.7f, area);
+            RackInk.Dashed(p, edge, here ? 2 : 1.4f, box, 7.8f, 4.7f, area);
         }
         // The section the guide is asking about.
         if (state.Guide.HasSection)
@@ -670,8 +670,8 @@ internal sealed class RackTablet
             var b = Project(state.Guide.Section.max);
             var box = Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
             RackInk.Stroke(p, new Color(1, .84f, .48f, .06f), 0, box.min, new Vector2(box.xMin, box.yMax), box.max, new Vector2(box.xMax, box.yMin));
-            RackInk.Dashed(p, RackMapInk.Tag, 7, box, 15, 8);
-            RackInk.Dashed(p, gold, 3.5f, box, 15, 8);
+            RackInk.Dashed(p, RackMapInk.Tag, 7, box, 15, 8, area);
+            RackInk.Dashed(p, gold, 3.5f, box, 15, 8, area);
         }
         // Save the Stand Map corners for an explicit pick. Hover stays light over the crowns.
         if (pointing.Picked != null && Find(pointing.Picked) is { } picked)

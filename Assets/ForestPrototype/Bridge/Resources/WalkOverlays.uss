@@ -131,7 +131,12 @@
 .tablet .book-active { background-color: #f6d575; color: #10251c; border-color: #f6d575; }
 .book-lower { -unity-text-align: middle-center; font-size: 15px; }
 .tablet-index .book-lower { margin-top: 10px; }
-.tablet-plot { overflow: hidden; background-color: #0e211d; }
+.glass-rim { display: none; }
+.portrait .glass-rim {
+    display: flex; position: absolute; left: 0; top: 0; right: 0; bottom: 0;
+    border-radius: 12px; border-width: 5px; border-color: #081713; border-top-color: #354940;
+}
+.tablet-plot { background-color: #0e211d; }
 .tablet-layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
 .field-tag { flex-shrink: 0; }
 .field-tag-number { position: absolute; margin: 0; padding: 0; -unity-text-align: middle-center; -unity-font-definition: resource("TabletFonts/Figtree-ExtraBold"); }
@@ -163,7 +168,12 @@
 .map-strip, .map-footer, .rack-counts { display: none; }
 .portrait .map-strip, .portrait .map-footer { display: flex; padding: 0 15px; background-color: #122e27; font-size: 21px; height: 48px; }
 .map-strip .book-gold { -unity-text-align: middle-center; }
-.portrait .map-footer { height: 66px; }
+.portrait .map-strip { border-bottom-width: 3px; border-bottom-color: #091b17; }
+.portrait .map-footer {
+    height: 66px; flex-shrink: 0; background-color: #102921;
+    border-top-width: 5px; border-top-color: #071712; padding-bottom: 4px;
+}
+.portrait .map-footer .book-button { background-color: #214a3d; border-color: #699080; border-radius: 9px; }
 .map-footer .zoom-hint { font-size: 17px; }
 .map-footer .book-tools { margin-top: 0; }
 .map-footer .book-tools .book-button { height: 42px; min-width: 42px; font-size: 21px; margin: 0 0 0 6px; padding: 0 9px; }

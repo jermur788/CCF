@@ -85,7 +85,8 @@ internal static class RackInk
         }
     }
 
-    internal static void Dashed(Painter2D p, Color colour, float width, Rect box, float dash = 7, float gap = 5)
+    internal static void Dashed(Painter2D p, Color colour, float width, Rect box, float dash = 7, float gap = 5,
+        Rect? viewport = null)
     {
         var corners = new[] { box.min, new Vector2(box.xMax, box.yMin), box.max, new Vector2(box.xMin, box.yMax), box.min };
         for (int i = 0; i < 4; i++)
@@ -96,8 +97,28 @@ internal static class RackInk
             if (length <= 0) continue;
             var step = along / length;
             for (float t = 0; t < length; t += dash + gap)
-                Stroke(p, colour, width, from + step * t, from + step * Mathf.Min(length, t + dash));
+            {
+                var a = from + step * t;
+                var b = from + step * Mathf.Min(length, t + dash);
+                if (viewport.HasValue && !ClipDash(viewport.Value, width, ref a, ref b)) continue;
+                Stroke(p, colour, width, a, b);
+            }
         }
+    }
+
+    // A projected rack stays axis-aligned. Clip each dash, never the rectangle:
+    // clamping the box would invent an edge across the bottom of a zoomed map.
+    internal static bool ClipDash(Rect viewport, float width, ref Vector2 a, ref Vector2 b)
+    {
+        var inset = Vector2.one * (width * .5f + 1); // stroke radius and antialias fringe
+        var low = viewport.min + inset;
+        var high = viewport.max - inset;
+        if (high.x <= low.x || high.y <= low.y ||
+            Mathf.Max(a.x, b.x) < low.x || Mathf.Min(a.x, b.x) > high.x ||
+            Mathf.Max(a.y, b.y) < low.y || Mathf.Min(a.y, b.y) > high.y) return false;
+        a = Vector2.Max(low, Vector2.Min(a, high));
+        b = Vector2.Max(low, Vector2.Min(b, high));
+        return a != b;
     }
 
     // The guide panel's drawings, one per key idea, on a pale card. Text sits in labels beside them.

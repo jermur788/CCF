@@ -80,6 +80,32 @@ public sealed class RackWalkPlayTests
     }
 
     [UnityTest]
+    public IEnumerator MapLayersStayClippedAboveTheRackButtons()
+    {
+        if (!Camera.main) cameraObject = new GameObject("Test eye", typeof(Camera)) { tag = "MainCamera" };
+        var tablet = Make("RackTablet", new object[] { null });
+        try
+        {
+            var body = Runtime("RackTablet").GetField("body", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(tablet);
+            var root = (VisualElement)Get(body, "Root");
+            foreach (string pose in new[] { "Present", "FullMap", "Present" })
+            {
+                Call(body, pose);
+                yield return null;
+                yield return null;
+                var plot = root.Q(className: "tablet-plot");
+                var footer = root.Q(className: "map-footer");
+                Assert.That(plot.childCount, Is.EqualTo(4));
+                Assert.That(plot.resolvedStyle.overflow, Is.EqualTo(Overflow.Hidden));
+                Assert.That(plot.worldBound.height, Is.GreaterThan(0));
+                if (pose == "Present")
+                    Assert.That(plot.worldBound.yMax, Is.LessThanOrEqualTo(footer.worldBound.yMin + .01f));
+            }
+        }
+        finally { Call(tablet, "Dispose"); }
+    }
+
+    [UnityTest]
     public IEnumerator ExpandedMapUsesTheWholePageAndRestoresTheHeldModel()
     {
         if (!Camera.main) cameraObject = new GameObject("Test eye", typeof(Camera)) { tag = "MainCamera" };

@@ -9,6 +9,28 @@ public sealed class RackTabletTests
     static readonly Rect Racks = Rect.MinMaxRect(0, 0, 40, 40);
     static readonly Rect Plot = new(0, 0, 500, 400);
 
+    [Test]
+    public void ClippedRackDashesNeverMoveAnOutsideEdgeOntoTheGlass()
+    {
+        foreach (float width in new[] { 1.4f, 2, 3.5f, 4.5f, 7 })
+        foreach (float height in new[] { 617f, 541f, 559f })
+        {
+            var area = new Rect(0, 0, 500, height);
+            float margin = width / 2 + 1;
+            var a = new Vector2(220, height - 12);
+            var b = new Vector2(220, height + 3);
+            Assert.That(RackInk.ClipDash(area, width, ref a, ref b), Is.True);
+            Assert.That(b.y, Is.EqualTo(height - margin));
+            a = new Vector2(220, height + 1);
+            b = a + Vector2.right * 15;
+            Assert.That(RackInk.ClipDash(area, width, ref a, ref b), Is.False);
+            a = new Vector2(6, 40);
+            b = new Vector2(-9, 40);
+            Assert.That(RackInk.ClipDash(area, width, ref a, ref b), Is.True);
+            Assert.That(b.x, Is.EqualTo(margin));
+        }
+    }
+
     [TestCase(6, true)]
     [TestCase(7, false)]
     public void WorldPressOnlyPicksIfItNeverCrossedTheDragThreshold(int travel, bool picks)
