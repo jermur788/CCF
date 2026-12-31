@@ -2005,8 +2005,9 @@ public sealed class RackFirstWalkTests
                     Assert.That(walk.Frame().LensCrop, Is.Null, "pending clear");
                 }
                 // Compare an unrelated group before turning onto the next trunk.
-                Assert.That(stand.ClickedCrop("Q"), Is.True);
-                Assert.That(walk.Frame().LensCrop, Is.EqualTo("Q"));
+                string other = aimed == "p1" ? "Q" : "P";
+                Assert.That(stand.ClickedCrop(other), Is.True);
+                Assert.That(walk.Frame().LensCrop, Is.EqualTo(other));
                 if (can != null) stand.Command(can == "HabitatTree" ? RackCommand.Habitat :
                     can == "CropTree" ? RackCommand.Crop : RackCommand.Fell);
                 Assert.That(stand.SightedTree, Is.EqualTo(aimed));
