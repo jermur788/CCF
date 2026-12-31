@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { chromiumLaunchArgs, withFreshServer } from '../shared/chromium-boot.mjs';
 import { throughIntroduction, beginFromBriefing } from '../shared/opening-flow.mjs';
 
-export const output = join(homedir(), 'ccf-scratch', 'smux-proof-20261231');
+export const output = process.env.CCF_TEST_OUTPUT || join(homedir(), 'ccf-scratch', 'smux-proof-20261231');
 export const settle = page => page.evaluate(async () => {
   await document.fonts.ready;
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));

@@ -20,7 +20,12 @@ static class LiveMarkingTests
 
     private static string Id(JsonNode node) => node["treeId"]!.GetValue<string>();
     private static JsonNode[] Items(JsonNode node, string key) => node[key]!.AsArray().OfType<JsonNode>().ToArray();
-    private static string[] Keys(JsonNode node) => node.AsObject().Select(p => p.Key).ToArray();
+    private static string[] Keys(JsonNode node)
+    {
+        var keys = node.AsObject().Select(p => p.Key).ToArray();
+        // Keep checking the entire earlier status prefix. GroundPinTests checks the appended capability.
+        return node["contract"] is not null && keys.LastOrDefault() == "groundPin" ? keys[..^1] : keys;
+    }
     private static string Code(JsonNode response) => response["refusal"]!["code"]!.ToString();
     private static JsonNode Fence(JsonNode view) => JsonSerializer.SerializeToNode(new
     {

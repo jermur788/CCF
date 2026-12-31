@@ -452,8 +452,9 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   const mainSrc = readFileSync(join(here, '../../src/Ui/multi/main.js'), 'utf8');
   const qm = mainSrc.slice(mainSrc.indexOf('function handleQuickMark'), mainSrc.indexOf('function activeCropCompetitors'));
   const cropReq = mainSrc.slice(mainSrc.indexOf('async function onCropRequest'), mainSrc.indexOf('function showCropFellConflict'));
-  const waitsForCrop = /pendingCropSave = onCrop\(\);\s*try \{\s*await pendingCropSave;\s*\} finally \{\s*pendingCropSave = null;\s*\}/.test(cropReq);
-  ok(qm.length > 200 && /onCropRequest\(/.test(qm) && waitsForCrop && /onHabitat\(\)/.test(qm) && /onAdd\(\)/.test(qm) &&
+  const waitsForMark = /pendingMarkSave = save;\s*try \{\s*await save;\s*\} finally \{\s*pendingMarkSave = null;\s*\}/.test(mainSrc);
+  ok(qm.length > 200 && /onCropRequest\(/.test(qm) && waitsForMark && /await waitForMarkSave\(onCrop\(\)\)/.test(cropReq) &&
+    /waitForMarkSave\(onHabitat\(\)\)/.test(qm) && /onAdd\(\)/.test(qm) &&
     /onAddReference\(\)/.test(qm) && /removePending\(areaId, treeId\)/.test(qm) &&
     !/call\(|api\/multi|onApprove|executeApprovedPlan|onExecute/.test(qm) &&
     !/call\(|api\/multi|onApprove|executeApprovedPlan|onExecute/.test(cropReq) &&

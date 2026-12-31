@@ -11,6 +11,7 @@ if (part is null or "--regeneration")
 if (part is null or "--planting")
     using (var plantingHarness = new Harness()) await DraftPlantingTests.Run(plantingHarness);
 if (part is not (null or "--bridge")) return;
+using (var pinHarness = new Harness()) await GroundPinTests.Run(pinHarness);
 using (var mapHarness = new Harness()) await RackMapSummaryTests.Run(mapHarness);
 using (var stumpHarness = new Harness()) await StumpSpeciesTests.Run(stumpHarness);
 using (var saveHarness = new Harness()) await SaveSlotGuardTests.Run(saveHarness);

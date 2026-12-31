@@ -1328,14 +1328,23 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     return key ? { ...key, zM: screenXKeyM(treeIn(key.areaId, key.treeId)) } : null;
   }
 
-  let pendingCropSave = null;
+  let pendingMarkSave = null;
+  async function waitForMarkSave(save) {
+    pendingMarkSave = save;
+    try {
+      await save;
+    } finally {
+      pendingMarkSave = null;
+    }
+  }
+
   async function stepTabCycle(cycle, direction) {
     // Each press waits on the same save and candidate read, in arrival order. Rebuild the list and read
     // the selection at landing time so consecutive presses step from one another, even after a refusal.
-    if (pendingCropSave || cycle.reading) {
+    if (pendingMarkSave || cycle.reading) {
       const areaId = state.areaId;
       const sessionId = state.view?.sessionId;
-      if (pendingCropSave) await pendingCropSave;
+      if (pendingMarkSave) await pendingMarkSave;
       if (candidatesShown()) await ensureCandidates();
       if (state.lock || state.areaId !== areaId || state.view?.sessionId !== sessionId) return;
       cycle = tabCycleList();
@@ -3649,12 +3658,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     // over the command result. The command starts its own reads once it has the result.
     state.laneRequest += 1;
     const previousRead = ++state.competitionRequest;
-    pendingCropSave = onCrop();
-    try {
-      await pendingCropSave;
-    } finally {
-      pendingCropSave = null;
-    }
+    await waitForMarkSave(onCrop());
     if (!state.lock && state.competitionRequest === previousRead && state.competitionTarget && !currentReport()) {
       refreshCompetition();
     }
@@ -3764,8 +3768,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
         announce(treeLabel(treeId) + ' is already protected as a Habitat Tree. To remove it, choose Remove Habitat Designation in the Tree tab.');
         return;
       }
-      onHabitat();
-      return;
+      return waitForMarkSave(onHabitat());
     }
     if (action !== 'fell') return;
     const item = itemOf(areaId, treeId);

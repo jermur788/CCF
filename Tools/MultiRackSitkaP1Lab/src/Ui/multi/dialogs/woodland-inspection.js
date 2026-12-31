@@ -5,7 +5,7 @@
 import { announce, clearAlert } from '../api.js';
 import { openDialog } from '../commands.js';
 import { el, plural } from '../dom.js';
-import { byId, hooks, state } from '../store.js';
+import { byId, clearGroundPin, hooks, state } from '../store.js';
 import { jsonCall, noticeOf } from './saves.js';
 import { clearSurveyMap, drawSurveyMap, selectOnSurveyMap, wireSurveyMap } from './survey-map.js';
 
@@ -102,6 +102,7 @@ export async function onInspectionLoad() {
 export function showInspection(current, upload) {
   const trees = current.view.observedYear0.trees;
   const firstPlotted = trees.find((t) => t.positionLocalM.value !== null) || trees[0] || null;
+  clearGroundPin();
   state.inspection = { ...current, upload: upload || null, selectedTreeId: firstPlotted ? firstPlotted.sourceTreeId : null };
   renderedKey = null;
   clearAlert();

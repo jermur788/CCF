@@ -105,6 +105,7 @@ internal sealed partial class PlayerApi
             walkPreferences = true,
             // The proposals request accepts "planting" (MultiApi.UnityBridge.Planting.cs). An older server refuses that member.
             draftPlanting = true,
+            groundPin = true,
         });
     }
 
@@ -163,6 +164,7 @@ internal sealed partial class PlayerApi
             payload = inspection is null ? writeLocked() : null;
         }
         if (inspection is not null) return WriteInspectionCommitRefusalAsync(context, inspection);
+        if (payload is Notice { Code: "BadRequest" } bad) return WriteErrorAsync(context, 400, bad.Code, bad.Message);
         if (payload is Notice refusal) return BridgeRefusalAsync(context, refusal);
         return WriteJsonAsync(context, 200, payload);
     }
