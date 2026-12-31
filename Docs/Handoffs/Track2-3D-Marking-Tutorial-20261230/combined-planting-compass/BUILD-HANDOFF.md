@@ -1,6 +1,6 @@
 # Combined planting and compass walk
 
-Local implementation and verification on `feat/unity-3d-walk-planting-compass-combined-20261231`. Builder `codex/gpt-6.3-astra/high`, packet-only task. No publication or shared branch integration. Independent review and owner play remain open.
+Local implementation and verification on `feat/unity-3d-walk-planting-compass-combined-20261231`. Builder `codex/gpt-6.3-astra/high`, packet-only task. No publication or shared branch integration. Independent review requested B1. The repair below awaits re-review and owner play.
 
 ## Source
 
@@ -39,8 +39,9 @@ The input XMLs are the compass `logs/repair1-{edit,play}.xml` and planting `logs
 | Planting input | 1,111 | 14 |
 | Union by full test name including parameters | 1,135 | 14 |
 | Combined unfiltered run at the player commit | 1,140 | 14 |
+| Full run after B1 at the test-only commit | 1,141 | 15 |
 
-Zero failed, skipped or missing. Five additional EditMode cases cover the two merge guards, the two close-key states and the map position lists. PlayMode gained assertions in the existing quick Undo test. Run `python3 compare-tests.py qualified` in S for the name and result check. Raw XML lives under `logs/qualified/{editmode,playmode}-*/results.xml`. Each suite recorded the player commit before launch. The runner invoked Unity with `-batchmode -runTests -testPlatform EditMode` and then `PlayMode`, targeting StandaloneLinux64 with Vulkan. The tests caused the known transient main-texture rewrite in the stump material. The original bytes were restored before building. See `logs/editmode-stump.diff`.
+Zero failed, skipped or missing. At the player commit, five additional EditMode cases cover the two merge guards, the two close-key states and the map position lists. PlayMode gained assertions in the existing quick Undo test. Run `python3 compare-tests.py qualified` in S for the name and result check. Raw XML lives under `logs/qualified/{editmode,playmode}-*/results.xml`. Each suite recorded the player commit before launch. The runner invoked Unity with `-batchmode -runTests -testPlatform EditMode` and then `PlayMode`, targeting StandaloneLinux64 with Vulkan. The tests caused the known transient main-texture rewrite in the stump material. The original bytes were restored before building. See `logs/editmode-stump.diff`.
 
 ## Player
 
@@ -85,3 +86,36 @@ I inspected the captured frames using the grouped contact sheets, selected origi
 - A planting beside the player can be obscured by the player arrow at whole-rack scale. Zooming in separated the symbols at both sizes. No displacement of map positions was introduced.
 - Stand Map verification covered the returned server data. The separate 2D browser rendering, a full tutorial completion, save and reload, other hardware, other sizes and other platforms were outside these player checks.
 - The player, test hosts and private displays were stopped. The shared lock was free and about 29.6 GB decimal remained, above the 18 GB floor. The build, screenshots and logs remain local under S.
+
+## Review repair B1
+
+Independent review `8835883e13b790417ec0b5e980145d41644639cf` found that three intentional breaks passed the original suites. The repair at `811ac2006326298b39620020a500fe666071565e` adds tests only. Notes N1 to N5 remain open. The same Unity version, Vulkan setup, shared lock and saved `CCF.RackWalk.AutoCompetitors=0` preference were used.
+
+- In `Editor/RackFirstWalkTests.cs`, `InspectionOffersEscWhileAimingAtAnotherTrunk` opens the starter card, checks E, supplies a different raycast result with the original card still open, then reads Esc from the rendered button. It verifies that E would inspect the other tree.
+- In `Tests/PlayMode/RackWalkPlayTests.cs`, `OpenTabletDrawsThePlannedSproutAndErasesItOnUndo` holds the rack, aim and tablet fixed. It changes only the plan list, counts the marks layer's actual paint callbacks and reads a 24×24 pixel sample from the tablet texture at the centre of an empty rack. It requires the green sprout to be absent, present, then absent again. This test needs graphics. The existing quick Undo case separately exercises server reply handling.
+
+Each isolated break failed its focused test. The original source was restored byte for byte between runs. Patches and result XML are under S in `logs/b1-{aim,key,loop}.patch` and `logs/b1-red-{aim,key,loop}/`.
+
+| Temporary break | Failing test | Failure from XML |
+| --- | --- | --- |
+| Drop the aimed-trunk condition in RackStand | InspectionOffersEscWhileAimingAtAnotherTrunk | E would inspect the other trunk. Expected Esc, got E. |
+| Omit the planting lists from the RackTablet redraw key | OpenTabletDrawsThePlannedSproutAndErasesItOnUndo | Adding a plan must repaint the open map. Expected greater than 2, got 2. |
+| Remove only the planned-point drawing loop | OpenTabletDrawsThePlannedSproutAndErasesItOnUndo | The planned sprout must be drawn at the order position. Expected true, got false. |
+
+The separate C# compile returned zero errors and the same 272 normalized warning lines as the player commit. Compare `logs/b1-final.norm` with `logs/qualified.norm`. The two sets are byte-identical.
+
+The full runs passed 1,141/1,141 EditMode and 15/15 PlayMode, with zero skipped or failed. The XML under `logs/b1-final/{editmode,playmode}-*/results.xml` retained every full test name from the original combined suites and both input branches. Each suite gained one test. See `logs/b1-superset.txt` and `logs/b1-final-names.txt`. Recheck from S with `python3 b1-names.py` and `python3 compare-tests.py b1-final`. The transient stump material diff matched the prior EditMode run exactly and was restored.
+
+The diff from the player commit confirms the scope. Run this from the repository root.
+
+```sh
+git diff --name-status 946d444c5ca8c1a31137fb9c4fb22e98ae18961a 811ac2006326298b39620020a500fe666071565e
+```
+
+```text
+M  Assets/ForestPrototype/Editor/RackFirstWalkTests.cs
+M  Assets/ForestPrototype/Tests/PlayMode/RackWalkPlayTests.cs
+A  Docs/Handoffs/Track2-3D-Marking-Tutorial-20261230/combined-planting-compass/BUILD-HANDOFF.md
+```
+
+No runtime file or test hook changed. The original Linux player still applies. Its executable and whole-folder checksums were recomputed and matched the values above (`logs/b1-player.digest`). No rebuild or repeat player walk was needed.
