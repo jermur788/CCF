@@ -158,13 +158,13 @@ public sealed class RackTabletFitTests
         var line = new RackTopLine();
         var display = new RackDisplay();
         var map = new RackMaps(RackSessionTests.Snapshot()).Get(0);
-        int year = 4;
+        int year = 4, occupied = 0;
         bool home = true, teach = false, mark = true, ready = false, replicate = false;
         RackStep step = RackStep.FirstCrop;
         string Read(string key)
         {
             var guide = new RackGuide(step, null, null, null, null, ready, default);
-            line.Render(new RackHudState(0, 1, 1, mark, teach, false, false, false, false,
+            line.Render(new RackHudState(occupied, 1, 3, mark, teach, false, false, false, false,
                 null, null, null, null, null, null, null, null, null, RackPage.Hidden, new RackCounts(0, 1, 0),
                 map.Counts, Vector2.zero, Vector2.up, display, new[] { map }, step, replicate, null, null, null,
                 0, Vector3.zero, guide, year: year, homeRack: home));
@@ -190,6 +190,11 @@ public sealed class RackTabletFitTests
         Assert.That(Read("objective"), Is.Null);
         mark = false;
         Assert.That(Read("message"), Does.Contain("[E]"));
+        // Crossing two unsampled racks changes only the occupied index.
+        occupied = 1;
+        Assert.That(Read("rack"), Is.EqualTo("Rack 2"));
+        occupied = 2;
+        Assert.That(Read("rack"), Is.EqualTo("Rack 3"));
     }
 
     [Test]
@@ -220,6 +225,8 @@ public sealed class RackTabletFitTests
             Assert.That(line.Q("journal-year").style.display.value, Is.EqualTo(DisplayStyle.None));
         }
         Check("1");
+        row["areaId"] = reply["racks"][0]["areaId"] = null; Check(null);
+        reply["racks"][0]["areaId"] = "MA-A";
         row["areaId"] = "MA-B"; Check(null);
         row["areaId"] = "MA-A";
         row["index"] = -1; Check(null);
@@ -231,7 +238,9 @@ public sealed class RackTabletFitTests
         row["deadwoodVolumeM3"] = 1.48; Check(null);
         row["areaM2"] = 0; Check(null);
         row["areaM2"] = -1; Check(null);
-        row["areaM2"] = 800; Check("18.5 m³/ha");
+        row["areaM2"] = "800"; Check(null);
+        row["areaM2"] = 800.0; Check("18.5 m³/ha");
+        row["deadwoodVolumeM3"] = double.MaxValue; Check(null);
         row["deadwoodVolumeM3"] = -1; Check(null);
         row["deadwoodVolumeM3"] = "1.48"; Check(null);
         row["deadwoodVolumeM3"] = 0; Check("0 m³/ha");
@@ -240,12 +249,19 @@ public sealed class RackTabletFitTests
         row["deadwoodLogCount"] = -1; Check(null);
         row["deadwoodLogCount"] = "3"; Check(null);
         row["deadwoodLogCount"] = 3;
+        ((JObject)row).Remove("areaM2"); Check(null);
+        row["areaM2"] = null;
+        ((JObject)row).Remove("deadwoodVolumeM3"); Check(null);
+        row["deadwoodVolumeM3"] = null;
         budget["remainingLandownerMinutes"] = -1; Check("3", hours: null);
         budget["remainingLandownerMinutes"] = "60"; Check("3", hours: null);
         budget["remainingLandownerMinutes"] = 0;
         budget["cashBalanceDisplay"] = 0; Check("3", null, "0 h");
         budget["cashBalanceDisplay"] = ""; Check("3", null, "0 h");
         budget["remainingLandownerMinutes"] = 61;
+        var racks = reply["racks"];
+        reply["racks"] = null; Check(null, null, "1.02 h");
+        reply["racks"] = racks;
         reply["hud"]["racks"] = null; Check(null, null, "1.02 h");
         budget["remainingLandownerMinutes"] = null;
         budget["cashBalanceDisplay"] = "€0.00"; Check(null, "€0.00", null);
@@ -397,8 +413,35 @@ public sealed class RackTabletFitTests
         Assert.That(Read("title"), Is.Null);
         Assert.That(Read("habitat"), Is.Null);
 
+        Draw(marking: false, known: false);
+        Assert.That(Read("habitat"), Is.EqualTo("1"));
+        foreach (var single in new[] { new RackCounts(0, 1, 0), new RackCounts(0, 0, 1) })
+        {
+            Draw(single);
+            Assert.That(Read("title"), Is.EqualTo("Draft marks"));
+        }
+
+        // Each wide value needs stacked metrics even when the other values are short.
+        void Stacked()
+        {
+            var wood = line.Q("journal-logs").worldBound;
+            var kept = line.Q("journal-kept").worldBound;
+            Assert.That(wood.yMin, Is.GreaterThanOrEqualTo(kept.yMax - 1));
+            Assert.That(wood.xMin, Is.EqualTo(kept.xMin).Within(1));
+        }
+        Draw(year: 100);
+        Stacked();
         reply["hud"]["economy"]["cashBalanceDisplay"] = "€128,450.00";
+        budget = RackJournalFigures.Read(reply);
+        Draw();
+        Stacked();
+        reply["hud"]["economy"]["cashBalanceDisplay"] = "€1.00";
         var row = reply["hud"]["racks"][0];
+        row["deadwoodVolumeM3"] = 12.34;
+        row["areaM2"] = 800;
+        budget = RackJournalFigures.Read(reply);
+        Draw();
+        Stacked();
         row["deadwoodVolumeM3"] = 1.48;
         row["areaM2"] = 800;
         budget = RackJournalFigures.Read(reply);
@@ -406,6 +449,10 @@ public sealed class RackTabletFitTests
         int[] stems = { 35, 29, 21, 10, 5 };
         map = new RackMapSummary(0, map.Bounds, names.SelectMany((name, i) => Enumerable.Range(0, stems[i])
             .Select(j => new RackCrown(name + j, name, "HabitatTree", Vector2.zero, 1))));
+        Draw();
+        Stacked();
+        reply["hud"]["economy"]["cashBalanceDisplay"] = "€128,450.00";
+        budget = RackJournalFigures.Read(reply);
         foreach (var large in new[] { new RackCounts(10, 0, 0), new RackCounts(0, 10, 0), new RackCounts(0, 0, 10) })
         {
             Draw(large);
@@ -413,8 +460,7 @@ public sealed class RackTabletFitTests
         }
         Draw(new RackCounts(123, 123, 123), year: 135);
         Assert.That(Read("year"), Is.EqualTo("Year 135"));
-        Assert.That(line.Q("journal-logs").worldBound.yMin, Is.GreaterThanOrEqualTo(line.Q("journal-kept").worldBound.yMax - 1));
-        Assert.That(line.Q("journal-logs").worldBound.xMin, Is.EqualTo(line.Q("journal-kept").worldBound.xMin).Within(1));
+        Stacked();
         Assert.That(Read("mix"), Does.Contain("\n"));
         Assert.That(Read("mix")?.Replace("\n", " · "), Is.EqualTo("35% Scots pine · 29% Beech · 21% Birch · 15% other"));
         Assert.That(Read("habitat"), Is.EqualTo("0"));
