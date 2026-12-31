@@ -84,6 +84,56 @@ public sealed class RackUndergrowthTests
         Assert.That(tree.GetComponent<RackBroadleafStem>() != null, Is.EqualTo(expected == "CoarseWolf"));
     }
 
+    static RackUndergrowth Plants => Resources.Load<GameObject>("Woodland/RackUndergrowth").GetComponent<RackUndergrowth>();
+
+    [Test]
+    public void LowPlantsDrawOnePartWithTheMatchingAtlas()
+    {
+        var view = Plants;
+        string[] names = { "bracken_clump_b", "bracken_patch_a", "fern_rosette_a", "fern_rosette_b", "bramble_patch_a", "bramble_edge_b" };
+        for (int i = 0; i < names.Length; i++)
+        {
+            var mesh = view.meshes[i];
+            Assert.That(mesh.subMeshCount, Is.EqualTo(1), names[i]);
+            Assert.That(AssetDatabase.GetAssetPath(mesh), Does.EndWith("understorey_" + names[i] + ".fbx"));
+            var method = typeof(RackUndergrowth).GetMethod("PlantMaterial", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var material = (Material)method.Invoke(view, new object[] { i });
+            Assert.That(material.GetTexture("_BaseMap").name, Is.EqualTo(i < 4 ? "Fronds_Base" : "Hedgerow_Base"));
+        }
+    }
+
+    [Test]
+    public void EveryPlacedClumpStaysBelowPaintAndRings()
+    {
+        float[] heights = { .761f, .950f, .535f, .593f, .763f, .576f };
+        var relief = Relief(new());
+        var plants = RackUndergrowthSites.Understorey("gap", Area, relief, Canopy(new()), new(), new());
+        foreach (var site in plants)
+        {
+            Assert.That(site.scale * heights[(int)site.kind], Is.LessThanOrEqualTo(.8f), site.kind.ToString());
+            Assert.That(site.Matrix.lossyScale.y, Is.EqualTo(site.Matrix.lossyScale.x).Within(.00001f));
+        }
+        Assert.That(plants.Select(p => p.kind).Distinct().Count(), Is.EqualTo(6));
+    }
+
+    [Test]
+    public void WideStemBasesMeetTheSlopeWithoutDeepBurial()
+    {
+        var relief = Relief(new());
+        var plants = RackUndergrowthSites.Understorey("gap", Area, relief, Canopy(new()), new(), new());
+        foreach (var site in plants.Where(s => s.kind == RackUndergrowthSites.Kind.BrackenSpread))
+        {
+            // Outermost rooted stems on the two sides of patch A, in model metres.
+            Assert.That(site.Foot, Is.GreaterThanOrEqualTo(.415f * site.scale));
+            Assert.That(relief.Height(site.position.x, site.position.z) - site.position.y, Is.LessThan(.08f));
+            for (int i = 0; i < 48; i++)
+            {
+                var point = site.Matrix.MultiplyPoint3x4(Quaternion.Euler(0, i * 7.5f, 0) * new Vector3(.415f, -.016f, 0));
+                Assert.That(point.y, Is.LessThan(relief.Height(point.x, point.z)));
+            }
+        }
+    }
+
     [Test]
     public void ClosedCanopyStaysBareAndAThinnedGapFills()
     {

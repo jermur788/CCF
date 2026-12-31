@@ -44,6 +44,51 @@ public sealed class RackRegenerationTests
     // ---- Reading ----
 
     [Test]
+    public void EdgeBrambleFollowsBrambleEvenWhenBrackenIsUnreported()
+    {
+        var data = Floor();
+        foreach (var cell in data["regeneration"]["cells"])
+        {
+            cell["bracken"] = null;
+            cell["bramble"] = .5f;
+        }
+        var s = Grow(data);
+        var edge = s.undergrowth.Where(p => p.kind.ToString() == "BrambleEdge").ToList();
+        Assert.That(edge, Is.Not.Empty);
+        foreach (var site in edge) Assert.That(RackFloorCues.Contradicts(site, s.report), Is.True);
+        foreach (var cell in data["regeneration"]["cells"])
+        {
+            cell["bracken"] = 0;
+            cell["bramble"] = null;
+        }
+        var brackenOnly = Read(data);
+        foreach (var site in edge) Assert.That(RackFloorCues.Contradicts(site, brackenOnly), Is.False);
+        Assert.That(Grow(data).undergrowth, Is.Empty);
+    }
+
+    [Test]
+    public void DrawnClumpAreasFollowReportedCover()
+    {
+        var data = Floor();
+        data["trees"] = data["stumps"] = data["plantedSaplings"] = new JArray();
+        data["regeneration"]["naturalPlants"] = new JArray();
+        foreach (var cell in data["regeneration"]["cells"])
+        {
+            cell["bands"] = new JArray();
+            cell["bramble"] = cell["bracken"] = .35f;
+        }
+        var s = Grow(data);
+        // An unobstructed stand removes the effect of tracks, stumps and seedlings.
+        float target = s.report.Cells.Count * s.report.CellM * s.report.CellM * .35f;
+        foreach (bool bramble in new[] { true, false })
+        {
+            var sites = s.undergrowth.Where(p => p.kind.ToString().StartsWith("Bramble", StringComparison.Ordinal) == bramble);
+            float drawn = sites.Sum(p => Mathf.PI * Mathf.Pow(.8f * p.Reach, 2));
+            Assert.That(drawn / target, Is.InRange(.9f, 1.1f), bramble ? "bramble" : "bracken");
+        }
+    }
+
+    [Test]
     public void TheFixtureHasTheLiveShapeAndEveryCase()
     {
         var data = Floor();
