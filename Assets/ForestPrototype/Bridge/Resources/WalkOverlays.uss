@@ -276,7 +276,11 @@
     background-color: rgba(9, 29, 24, 0.90); border-radius: 9px; align-items: center;
     color: #fff5dc; font-size: 17px; -unity-font-style: bold;
 }
-.compass-name, .compass-metres { width: 122px; color: #f7d983; -unity-text-align: middle-center; }
+.compass-name, .compass-metres {
+    width: 122px; color: #f7d983; -unity-text-align: middle-center;
+    opacity: 0; transition-property: opacity; transition-duration: 140ms;
+}
+.has-destination .compass-name, .has-destination .compass-metres { opacity: 1; }
 .compass-scale { flex-grow: 1; height: 42px; }
 .compass-heading { position: absolute; top: 0; margin-top: 0; padding-top: 0; width: 36px; margin-left: -18px; -unity-text-align: middle-center; font-size: 15px; }
 .tablet-bar .clear-pin { color: #a4f6ff; border-color: #6ff0ff; margin-left: 8px; }

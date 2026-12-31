@@ -624,9 +624,11 @@ public sealed class RackTabletFitTests
             display.WhyOpen = why;
             hud.Render(RackGuidePanelTests.State(guide.Step, display, guide: guide,
                 cue: new RackCue("R1-119", "119", Vector2.up, Vector2.zero, Vector2.up)));
-            LayOut(page);
             var card = page.Q("walk-guide");
             var list = page.Q<RackObjectiveList>();
+            // The test runner's Screen.height need not match this panel's simulated player.
+            list.style.fontSize = (height == 720 ? 15 : 18) / settings.scale;
+            LayOut(page);
             var top = page.Q(className: "field-top").worldBound;
             var compass = page.Q(className: "walk-compass").worldBound;
             var floor = page.Q(className: "field-bottom").worldBound.yMin;
@@ -643,6 +645,17 @@ public sealed class RackTabletFitTests
                 list.worldBound.xMax > page.worldBound.xMax ||
                 list.Query<Label>().ToList().Any(l => l.worldBound.xMax > page.worldBound.xMax || l.worldBound.yMax > floor - 8)))
                 errors.Add(label + " checklist");
+            if (visible && !why && guide.Step == RackStep.HabitatInspect)
+            {
+                // Force the guard to engage even if this platform wraps fewer lines.
+                var art = card.Q(className: "guide-art");
+                art.style.height = 340;
+                LayOut(page);
+                if (list.worldBound.yMax > floor - 8 || art.worldBound.height < 50 ||
+                    card.Q(className: "guide-hint").worldBound.yMax > card.worldBound.yMax ||
+                    card.worldBound.Overlaps(list.worldBound)) errors.Add(label + " with oversized diagram");
+                art.style.height = StyleKeyword.Null;
+            }
         }
         Assert.That(errors, Is.Empty);
         float clearance = page.worldBound.yMax - page.Q(className: "guide-corner").worldBound.yMax;

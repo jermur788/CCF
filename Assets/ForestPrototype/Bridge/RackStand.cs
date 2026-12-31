@@ -961,7 +961,11 @@ internal sealed class RackStand
     bool ClickedCrop(Mouse mouse)
     {
         if (mouse?.leftButton.wasPressedThisFrame != true) return false;
-        if (RepaintingCrop(target)) return false;
+        if (RepaintingCrop(target))
+        {
+            FocusTrunk(target.id);
+            return false;
+        }
         if (target != null) return ClickedCrop(target.id);
         // Beyond paint reach only a direct hit on a Crop Tree can start a comparison.
         var distant = Sighted(RackCompetitors.Reach, out _);
@@ -1103,6 +1107,7 @@ internal sealed class RackStand
             selected = id;
             return;
         }
+        selected = null;
         bool RivalOf(string crop) => session.Rivals.TryGetValue(crop, out var group) && group.Contains(id);
         if (focus.Crop != null && !RivalOf(focus.Crop)) focus.Dismiss();
         if (release.Compared != null && !RivalOf(release.Compared)) release.EndComparison();

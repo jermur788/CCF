@@ -530,6 +530,7 @@ internal sealed class RackWalkHud : IRackHudView
     void Compass(RackCue cue, float heading)
     {
         // Keep the side slots even when empty so the bearing never shifts on pin or clear.
+        compass.EnableInClassList("has-destination", cue.Shown);
         destination.text = cue.Tree ?? "";
         metres.text = cue.Shown ? cue.Metres : "";
         for (int i = 0; i < directions.Length; i++)
