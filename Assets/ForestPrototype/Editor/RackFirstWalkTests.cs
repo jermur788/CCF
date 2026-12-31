@@ -1478,7 +1478,7 @@ public sealed class RackFirstWalkTests
                     Camera.main.transform.position = new Vector3(x, 2, 20);
                     var state = walk.Frame();
                     hud.Render(state);
-                    Assert.That(root.Q<Label>(className: "field-name").text, Is.EqualTo($"Rack {number}"));
+                    Assert.That(root.Q<Label>("journal-rack").text, Is.EqualTo($"Rack {number}"));
                     Assert.That(state.Occupied, Is.EqualTo(number - 1));
                     Assert.That(state.Step, Is.EqualTo(RackStep.FollowUp));
                     Assert.That(root.Q("walk-guide").style.display.value, Is.EqualTo(DisplayStyle.Flex));
@@ -2083,7 +2083,7 @@ public sealed class RackFirstWalkTests
                 var state = walk.Frame();
                 hud.Render(state);
                 Assert.That(state.Step, Is.EqualTo(replica ? RackStep.Free : RackStep.FollowUp));
-                Assert.That(root.Q<Label>(className: "field-name").text, Is.EqualTo($"Rack {side + 1}"));
+                Assert.That(root.Q<Label>("journal-rack").text, Is.EqualTo($"Rack {side + 1}"));
                 Assert.That(walk.Session.Rack, Is.EqualTo(rack));
                 Assert.That(walk.Session.ObjectiveId, Is.Null);
                 if (!replica)
