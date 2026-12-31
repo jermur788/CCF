@@ -15,15 +15,17 @@ test('mark invites a choice without prescribing a rival or tree number', () => {
   assert.equal(mark.note, undefined);
 });
 
-test('Stage 1 and Stage 2 match the Stand Map playtest wording of 2026-12-28', async () => {
-  // Load the deliberate copy revision directly from Git, without a second checkout.
+test('Stage 1 and Stage 2 match the Stand Map lesson with competitor icons and comparison before the walk', async () => {
+  // Keep the earlier wording comparison below and pin the full lesson after the two later teaching changes.
   const base = '1f500472e753500636b1a33e9e13197b457f8228';
   const path = 'Tools/MultiRackSitkaP1Lab/src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
   const source = execFileSync('git', ['show', base + ':' + path], { cwd: import.meta.dirname });
+  const current = execFileSync('git', ['show', '4f2df708e643cc87cdfdb76ae8b19dd4eb5dca63:' + path], { cwd: import.meta.dirname });
   assert.equal(readFileSync(new URL('../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js', import.meta.url), 'utf8'),
-    source.toString());
+    current.toString());
   const approved = await import('data:text/javascript;base64,' + source.toString('base64'));
-  assert.deepEqual(LESSON.steps, approved.LESSON.steps);
+  const latest = await import('data:text/javascript;base64,' + current.toString('base64'));
+  assert.deepEqual(LESSON.steps, latest.LESSON.steps);
 
   // The opening walk keeps its checks, rack and visit. Only the player-facing guidance changed.
   const opening = lesson => {

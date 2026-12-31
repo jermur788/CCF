@@ -231,9 +231,13 @@ for (const rule of [
   '.legend .legend-exterior { fill: var(--map-legend-exterior); }',
   'border-radius: 0; background: var(--map-surround); overflow: hidden; }',
   'background: var(--side-bg); overflow: hidden; }',
-  'background: var(--plan-overlay-bg);',
+  '.workspace.fullscreen .side[data-pane="plan"] #pane-plan { display: flex;',
   '.legend .legend-area { fill: var(--interior); stroke: var(--map-area-outline);',
 ]) assert.ok(css.includes(rule), 'tokenised rule missing: ' + rule);
+// The Work Plan is a transparent sheet inside the themed inspector since e4c4c806c.
+assert.match(css, /\.workspace\.fullscreen \.side \{[^}]*background: var\(--side-bg\);/);
+assert.match(css, /#pane-plan \.plan-sheet \{[^}]*background: transparent;/);
+assert.match(html, /<div id="pane-plan" class="pane plan-tab"[^>]*>\s*<section class="panel plan-sheet"/);
 ok('CSS: the stand viewport, Map Key swatches, inspector and Work Plan surfaces read theme tokens');
 
 // ---- typefaces ----
@@ -246,7 +250,8 @@ for (const h of ['h1 { margin: 0; font-family: var(--font-display); font-size: 1
   'h4 { margin: .5rem 0 .25rem; font-family: var(--font-display); font-size: .92rem;',
   '.year-chip strong { font-family: var(--font-display); font-size: 1.55rem;',
   '.key-facts dd { margin: 0; font-family: var(--font-display); font-size: 1.12rem;',
-  '.plan-metric-value { color: var(--text); font-family: var(--font-display); font-size: 1.05rem;']) {
+  '#plan-metrics h3, .work-plan-orders-collapse > summary { margin: 0; font: 500 1.35rem/1.2 var(--font-display); color: var(--text); }',
+  '#pane-plan .plan-metric-value { white-space: normal; overflow-wrap: anywhere; font: 500 1.85rem/1.15 var(--font-display); font-variant-numeric: tabular-nums; }']) {
   assert.ok(css.includes(h), 'display face missing: ' + h);
 }
 // Small capital labels stay in Figtree even when the element is a heading (h2.eyebrow-heading, h3.eyebrow).
