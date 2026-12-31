@@ -543,4 +543,164 @@ public sealed class RackTabletFitTests
         book.Lower();
         Assert.That(book.Planning, Is.False);
     }
+
+    static IEnumerable<RackGuide> WalkCards()
+    {
+        yield return RackCoach.Introduction("R1-99");
+        foreach (var step in new[] { RackStep.FirstInspect, RackStep.FirstCrop, RackStep.FirstRival, RackStep.Crop,
+            RackStep.HabitatInspect, RackStep.HabitatMark, RackStep.Habitat, RackStep.OwnCrop, RackStep.Review })
+        {
+            var report = new RackFirstReport { Step = step, Starter = RackFirstWalk.StarterCropTree,
+                HabitatTree = RackFirstWalk.StarterHabitatTree, Crop = RackFirstWalk.StarterCropTree, CoarseBranches = true };
+            RackGuide Card() => RackCoach.FirstGuide(report, id => RackStand.Name(1, id), null);
+            yield return Card();
+            if (step == RackStep.FirstRival)
+            {
+                report.Awaiting = true;
+                yield return Card();
+                report.Awaiting = false;
+                report.NoRival = true;
+                yield return Card();
+            }
+            if (step is RackStep.FirstInspect or RackStep.HabitatInspect)
+            {
+                report.Starter = report.HabitatTree = report.Spotlight = "MA-A-0119";
+                yield return Card();
+                report.WrongMark = "PendingFell";
+                yield return Card();
+            }
+        }
+
+        var map = new RackMapSummary(0, new Rect(0, 0, 20, 40), Array.Empty<RackCrown>());
+        foreach (var visit in new[] { RackVisit.SecondHalf, RackVisit.AfterThinning, RackVisit.FollowUp })
+        {
+            var field = new RackFieldVisit(visit, 4, map, new JObject(), null);
+            var half = new RackHalfReport { HabitatAvailable = true, HabitatSuggested = true };
+            RackGuide Card() => field.Guide(Vector2.zero, 0, false, Vector2.up, false, true,
+                new Rect(0, 0, 20, 20), half: half);
+            yield return Card();
+            if (visit != RackVisit.SecondHalf) continue;
+            half = new RackHalfReport { New = 1, HabitatAvailable = true };
+            half.Unpaired.Add("MA-A-0057");
+            yield return Card();
+            half = new RackHalfReport { New = 2, HabitatAvailable = true };
+            half.Remaining.Add("MA-A-0060");
+            yield return Card();
+            half = new RackHalfReport { New = 3, HabitatAvailable = true };
+            yield return Card();
+            half = new RackHalfReport { New = 3, HalfHabitat = true };
+            yield return Card();
+        }
+    }
+
+    [TestCase(720)]
+    [TestCase(1080)]
+    public void EveryWalkCardLeavesRoomForObjectives(int height)
+    {
+        Open(1600, 900);
+        settings.scale = height / 900f;
+        page.Clear();
+        page.EnableInClassList("compact", height == 720);
+        var hud = new RackWalkHud(page);
+        var errors = new List<string>();
+        foreach (var guide in WalkCards())
+        foreach (bool expanded in new[] { true, false })
+        foreach (bool why in new[] { false, true })
+        {
+            var display = new RackDisplay();
+            bool tasks = guide.Checks is { Length: > 0 };
+            display.FollowStep(guide.Step, tasks);
+            if (tasks && !expanded) display.ToggleObjectives();
+            display.WhyOpen = why;
+            hud.Render(RackGuidePanelTests.State(guide.Step, display, guide: guide,
+                cue: new RackCue("R1-119", "119", Vector2.up, Vector2.zero, Vector2.up)));
+            LayOut(page);
+            var card = page.Q("walk-guide");
+            var list = page.Q<RackObjectiveList>();
+            var top = page.Q(className: "field-top").worldBound;
+            var compass = page.Q(className: "walk-compass").worldBound;
+            var floor = page.Q(className: "field-bottom").worldBound.yMin;
+            var label = $"{height} {guide.Step} {guide.Title} O={expanded} M={why}";
+            bool visible = expanded && tasks;
+            float last = visible ? list.worldBound.yMax : card.worldBound.yMax;
+            Debug.Log($"WalkFit {label} card={card.worldBound.height:F1} bottom={last:F1} floor={floor:F1}");
+            if (last > floor - 8 || card.worldBound.Overlaps(top) || compass.Overlaps(top) ||
+                compass.Overlaps(card.worldBound) || card.Q(className: "guide-hint").worldBound.yMax > card.worldBound.yMax)
+                errors.Add(label + " card");
+            if ((list.resolvedStyle.display == DisplayStyle.Flex) != visible) errors.Add(label + " O");
+            if (visible && (list.worldBound.yMin < card.worldBound.yMax + 6 ||
+                list.worldBound.Overlaps(compass) || list.worldBound.Overlaps(top) ||
+                list.worldBound.xMax > page.worldBound.xMax ||
+                list.Query<Label>().ToList().Any(l => l.worldBound.xMax > page.worldBound.xMax || l.worldBound.yMax > floor - 8)))
+                errors.Add(label + " checklist");
+        }
+        Assert.That(errors, Is.Empty);
+        Assert.That(page.Q(className: "guide-corner").resolvedStyle.bottom, Is.GreaterThanOrEqualTo(95),
+            "reserve the bottom controls and clearance even as text wraps");
+    }
+
+    [TestCase(720)]
+    [TestCase(1080)]
+    public void CompassTracksTheWalkBeforeDuringAndAfterAPin(int height)
+    {
+        Open(1600, 900);
+        settings.scale = height / 900f;
+        page.Clear();
+        page.EnableInClassList("compact", height == 720);
+        var display = new RackDisplay();
+        var hud = new RackWalkHud(page);
+        var bar = page.Q(className: "walk-compass");
+        var scale = bar.Q(className: "compass-scale");
+        var points = scale.Query<Label>().ToList();
+        foreach (bool pinned in new[] { false, true, false })
+        {
+            float At(float yaw, string point)
+            {
+                var heading = new Vector2(Mathf.Sin(yaw * Mathf.Deg2Rad), Mathf.Cos(yaw * Mathf.Deg2Rad));
+                var cue = pinned ? new RackCue("R1-57", "57", Vector2.up * 9, Vector2.zero, heading) : default;
+                hud.Render(RackGuidePanelTests.State(RackStep.FirstInspect, display, cue: cue, heading: heading));
+                LayOut(page);
+                Assert.That(bar.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+                Assert.That(bar.Q<Label>(className: "compass-name").text, Is.EqualTo(pinned ? "R1-57" : ""));
+                Assert.That(bar.Q<Label>(className: "compass-metres").text, Is.EqualTo(pinned ? "9 m" : ""));
+                foreach (var other in new[] { page.Q(className: "field-top"), page.Q("walk-guide"), page.Q<RackObjectiveList>() })
+                    Assert.That(other.worldBound.Overlaps(bar.worldBound), Is.False);
+                var tick = points.Single(t => t.text == point);
+                Assert.That(tick.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+                return tick.worldBound.center.x - scale.worldBound.center.x;
+            }
+            foreach (var (angle, name) in new[] { (0, "N"), (90, "E"), (180, "S"), (270, "W") })
+                Assert.That(At(angle, name), Is.EqualTo(0).Within(1));
+            Assert.That(At(359, "N"), Is.InRange(1f, 4f));
+            Assert.That(At(1, "N"), Is.InRange(-4f, -1f));
+        }
+    }
+
+    [TestCase(720)]
+    [TestCase(1080)]
+    public void TabletOpensWithTheWholeRackAndZoomHint(int height)
+    {
+        var book = Open(500, 800);
+        settings.scale = height / 900f;
+        book.Index(RackGuidePanelTests.State(RackStep.HalfCrop, new RackDisplay()), TabletScope.Plantation, 1, "Racks 1 and 2", false, false);
+        LayOut(page);
+        var area = book.Plot.contentRect;
+        var stand = new Rect(0, 0, 40, 40);
+        var rack = new Rect(0, 0, 20, 40);
+        var view = RackTablet.UprightOpening(area, stand, rack);
+        Vector2 At(Vector2 p) => view.Project(p, area, stand);
+        Assert.That(At(rack.min).x, Is.GreaterThan(area.xMin + 5));
+        Assert.That(At(rack.max).y, Is.GreaterThan(area.yMin + 5));
+        Assert.That(At(rack.min).y, Is.LessThan(area.yMax - 5));
+        Assert.That(At(rack.max).x, Is.LessThan(area.xMax - 5));
+        var zoom = view.ZoomAt(RackTabletView.WheelStep, rack.center, stand);
+        Assert.That(zoom.Zoom, Is.GreaterThan(view.Zoom));
+        Assert.That(zoom.ZoomAt(1 / RackTabletView.WheelStep, rack.center, stand).Zoom, Is.EqualTo(view.Zoom).Within(.001));
+        Assert.That(zoom.ZoomAt(100, rack.center, stand).Zoom, Is.EqualTo(8));
+        Assert.That(zoom.ZoomAt(.001f, rack.center, stand).Zoom, Is.EqualTo(1));
+        var hint = page.Query<Label>().ToList().SingleOrDefault(t => t.text == "Scroll to zoom");
+        Assert.That(hint, Is.Not.Null);
+        Assert.That(hint.worldBound.width, Is.GreaterThan(80));
+        Assert.That(page.worldBound.Contains(hint.worldBound.center), Is.True);
+    }
 }

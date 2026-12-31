@@ -59,12 +59,12 @@ public sealed class RackGuidePanelTests
     }
 
     internal static RackHudState State(RackStep step, RackDisplay display, bool raised = false, bool teaching = true, bool marking = true,
-        string notice = null, RackGuide? guide = null, RackCue cue = default)
+        string notice = null, RackGuide? guide = null, RackCue cue = default, Vector2? heading = null)
     {
         var map = new RackMapSummary(0, Rect.MinMaxRect(0, 0, 20, 40), new[] { new RackCrown("A", "sitka-spruce", "", new Vector2(10, 10), 2) });
         if (raised != display.Raised) display.Toggle();
         return new RackHudState(0, 1, 2, marking, teaching, false, false, false, false, null, null, null, null, null, notice, null, null, null,
-            RackPage.Hidden, default, default, new Vector2(10, 30), Vector2.up, display, new[] { map },
+            RackPage.Hidden, default, default, new Vector2(10, 30), heading ?? Vector2.up, display, new[] { map },
             step, step is RackStep.HalfCrop or RackStep.HalfRival or RackStep.Tablet or RackStep.TabletInspect, null, null, null, 0, Vector3.zero,
             guide ?? GuideFor(step), cue: cue);
     }

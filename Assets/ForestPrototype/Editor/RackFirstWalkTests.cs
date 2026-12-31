@@ -1945,4 +1945,64 @@ public sealed class RackFirstWalkTests
         Assert.That(RackLensFocus.Reach, Is.GreaterThanOrEqualTo(15));
         Assert.That(RackLensFocus.Release, Is.GreaterThanOrEqualTo(16.8f));
     }
+
+    [TestCase(4, null, false, false)]
+    [TestCase(4, "HabitatTree", false, false)]
+    [TestCase(4, "HabitatTree", true, false)]
+    [TestCase(4, "HabitatTree", true, true)]
+    [TestCase(4, "CropTree", false, false)]
+    [TestCase(4, "PendingFell", false, false)]
+    [TestCase(0, null, false, false)]
+    [TestCase(0, "HabitatTree", false, false)]
+    public void DirectTrunkAfterClear(int year, string can, bool waiting, bool refuse)
+    {
+        var bridge = Woodland(year == 4 ? "s1-follow-up" : "s1-pocket", (Starter, "CropTree"), ("P", "CropTree"), ("Q", "CropTree"));
+        bridge.Data["stand"]["year"] = bridge.Data["fence"]["source"]["ecologicalYear"] = year;
+        Run(bridge, async walk =>
+        {
+            var stand = walk.Stand;
+            Assert.That(walk.Frame().Step == RackStep.FollowUp, Is.EqualTo(year == 4));
+            stand.CycleLens(walk.Display);
+            Assert.That(stand.ClickedCrop(Starter), Is.True);
+            Assert.That(walk.Frame().LensCrop, Is.EqualTo(Starter));
+            if (refuse) bridge.RefuseTree = Starter;
+            var hold = waiting ? bridge.Hold("proposals", 1) : null;
+            if (waiting) walk.Session.Propose(Starter, "");
+            else await walk.Mark(Starter, "");
+
+            string aimed = can == "PendingFell" ? "p1" : "n1";
+            var point = Places[aimed];
+            var eye = Camera.main.transform;
+            eye.position = new Vector3(point.x + 2, 1.5f, point.y);
+            eye.rotation = Quaternion.LookRotation(Vector3.left);
+            try
+            {
+                if (waiting)
+                {
+                    Assert.That(walk.Session.Sending, Is.True);
+                    Assert.That(walk.Frame().LensCrop, Is.Null, "pending clear");
+                }
+                // Compare an unrelated group before turning onto the next trunk.
+                Assert.That(stand.ClickedCrop("Q"), Is.True);
+                Assert.That(walk.Frame().LensCrop, Is.EqualTo("Q"));
+                if (can != null) stand.Command(can == "HabitatTree" ? RackCommand.Habitat :
+                    can == "CropTree" ? RackCommand.Crop : RackCommand.Fell);
+                Assert.That(stand.SightedTree, Is.EqualTo(aimed));
+                Assert.That(stand.ClickedCrop(stand.SightedTree), Is.False);
+                var state = walk.Frame();
+                if (can == null) Assert.That(state.InspectedId, Is.EqualTo(aimed));
+                Assert.That(state.LensCrop, Is.Null);
+                if (can != null) stand.SprayTree(aimed, can);
+            }
+            finally { hold?.SetResult(true); }
+            await RackSessionTests.WaitFor(() => !walk.Session.Sending && !walk.Session.ReadingOwed);
+            Assert.That(bridge.MarkOf(Starter), Is.EqualTo(refuse ? "CropTree" : ""));
+            Assert.That(bridge.MarkOf("P"), Is.EqualTo("CropTree"));
+            Assert.That(bridge.MarkOf(aimed), Is.EqualTo(can ?? ""));
+            Assert.That(stand.ClickedCrop("P"), Is.True);
+            Assert.That(stand.ClickedCrop("p2"), Is.False);
+            await walk.Mark("p2", "PendingFell");
+            Assert.That(walk.Frame().LensCrop, Is.EqualTo("P"), "spraying a ranked rival keeps the comparison");
+        }, year == 4 ? "" : "pocket");
+    }
 }
