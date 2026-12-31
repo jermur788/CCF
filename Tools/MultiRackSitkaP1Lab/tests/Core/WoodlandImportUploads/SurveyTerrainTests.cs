@@ -120,13 +120,20 @@ internal static class SurveyTerrainTests
                 ApproxEq(0.1 * x - 0.2 * z, original.GetElevationM(x, z), 0.5, "noisy plane");
         });
 
+        Add(Suite, "a close pair cannot overwhelm readings that surround the node", () =>
+        {
+            const string rows = "a,0,0,100\nb,0,10,100\nc,10,0,100\nd,10,10,100\ne,5.2,5.2,100.1\nf,5.22,5.22,99.9\n";
+            var grid = Grid(Read(Header + rows));
+            True(grid.ElevationsM.All(h => Math.Abs(h - 100) <= 1.0 / 3), "10 cm errors stay within a third of a metre");
+        });
+
         Add(Suite, "the default terrain gap code is missing, other negative heights remain valid", () =>
         {
-            const string gaps = "a,0,0,-9999\nb,10,0,-9999.0\nc,0,10,-9999\n";
+            const string gaps = "a,0,0,-9999\nb,10,0,-9999\nc,0,10,-9999\n";
             Declined(Read(Header + gaps), "three distinct");
             Eq(Grid(Read(Partial)).ComputeDeterministicHash(),
-                Grid(Read(Partial.Replace("10,10,", "10,10,-9999", StringComparison.Ordinal))).ComputeDeterministicHash(), "same as blank");
-            Eq(-9999.1, Grid(Read(Header + gaps.Replace("-9999.0", "-9999", StringComparison.Ordinal).Replace("-9999", "-9999.1", StringComparison.Ordinal))).GetElevationM(0, 0), "exact code only");
+                Grid(Read(Partial.Replace("10,10,", "10,10,-9999.0", StringComparison.Ordinal))).ComputeDeterministicHash(), "same as blank");
+            Eq(-9999.1, Grid(Read(Header + gaps.Replace("-9999", "-9999.1", StringComparison.Ordinal))).GetElevationM(0, 0), "exact code only");
         });
 
         Add(Suite, "row order, decimal culture, aliases, NA and TSV give the same grid hash", () =>

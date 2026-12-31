@@ -9,6 +9,8 @@ internal static class TerrainSurveyGrid
     private const double MaxGapM = 20;
     private const double RadiusM = 40;
     private const double MaxGrade = 2;
+    // With at most 30 cm error per reading, allow at most 1 m error at any fitted node.
+    private const double MaxErrorMultiplier = 1.0 / 0.30;
     private const double CellM = TerrainElevationGrid.DefaultCellSizeM;
 
     internal static TerrainImportResult Build(
@@ -61,9 +63,11 @@ internal static class TerrainSurveyGrid
                 return Refuse(TerrainImportIssueCode.NoDataGapTooLarge,
                     TerrainElevationGrid.Invariant($"No ground reading within {MaxGapM} m of node ({x}, {z})."), gaps: 1);
 
-            if (!TryFit(nearby, x, z, out double height))
+            // If a close pair dominates the fit, give the wider neighbourhood an equal say before declining.
+            if (!TryFit(nearby, x, z, weightByDistance: true, out double height) &&
+                !TryFit(nearby, x, z, weightByDistance: false, out height))
                 return Refuse(TerrainImportIssueCode.GridTooSmall,
-                    TerrainElevationGrid.Invariant($"Need three ground positions spread in two directions within {RadiusM} m of ({x}, {z})."));
+                    TerrainElevationGrid.Invariant($"Need three or more ground positions spread in two directions within {RadiusM} m of ({x}, {z}) to avoid amplifying survey error."));
 
             if (nearby.Any(p => Math.Abs(p.ElevationM - height) > MaxGrade * Math.Sqrt(DistanceSquared(p, x, z)) + 1e-8))
                 return Refuse(TerrainImportIssueCode.InvalidValue,
@@ -89,48 +93,65 @@ internal static class TerrainSurveyGrid
         return proximity * proximity;
     }
 
-    private static bool TryFit(List<SurveyPoint> points, double x, double z, out double height)
+    private static bool TryFit(List<SurveyPoint> points, double x, double z, bool weightByDistance, out double height)
     {
         height = 0;
         if (points.Count < 3) return false;
 
         // Work in relative heights so a level survey stays exact even at the engine limit.
         double datum = points[0].ElevationM;
-        double total = 0, meanX = 0, meanZ = 0, meanH = 0;
+        double total = 0, meanX = 0, meanZ = 0;
         double? exact = null;
         foreach (var p in points)
         {
             double d2 = DistanceSquared(p, x, z);
             if (d2 == 0) exact = p.ElevationM;
-            double w = Weight(d2);
+            double w = weightByDistance ? Weight(d2) : 1;
             total += w;
-            meanX += w * p.X;
-            meanZ += w * p.Z;
-            meanH += w * (p.ElevationM - datum);
+            meanX += w * (p.X - x);
+            meanZ += w * (p.Z - z);
         }
         meanX /= total;
         meanZ /= total;
-        meanH /= total;
 
-        // Centre before solving the two slope equations so a large vertical datum does not dominate the fit.
-        double xx = 0, xz = 0, zz = 0, xh = 0, zh = 0;
+        // Horizontal spread around the weighted centre, in coordinates relative to the node.
+        double xx = 0, xz = 0, zz = 0;
         foreach (var p in points)
         {
-            double w = Weight(DistanceSquared(p, x, z));
-            double dx = p.X - meanX, dz = p.Z - meanZ, dh = (p.ElevationM - datum) - meanH;
+            double w = weightByDistance ? Weight(DistanceSquared(p, x, z)) : 1;
+            double dx = (p.X - x) - meanX, dz = (p.Z - z) - meanZ;
             xx += w * dx * dx;
             xz += w * dx * dz;
             zz += w * dz * dz;
-            xh += w * dx * dh;
-            zh += w * dz * dh;
         }
 
         double determinant = xx * zz - xz * xz;
-        // A line or a very narrow strip provides no reliable cross-slope.
         if (determinant <= 1e-6 * (xx + zz) * (xx + zz)) return false;
-        double slopeX = (xh * zz - zh * xz) / determinant;
-        double slopeZ = (zh * xx - xh * xz) / determinant;
-        height = exact ?? (datum + (meanH + slopeX * (x - meanX) + slopeZ * (z - meanZ)));
+        if (exact.HasValue)
+        {
+            height = exact.Value;
+            return true;
+        }
+
+        // Solve the same plane for each reading's contribution to the node. Negative coefficients
+        // extrapolate. The sum of absolute coefficients bounds the error even if every error adds up.
+        double scaleX = (meanZ * xz - meanX * zz) / determinant;
+        double scaleZ = (meanX * xz - meanZ * xx) / determinant;
+        double change = 0, multiplier = 0, datumCoefficient = 1;
+        for (int i = 1; i < points.Count; i++)
+        {
+            var p = points[i];
+            double w = weightByDistance ? Weight(DistanceSquared(p, x, z)) : 1;
+            double dx = (p.X - x) - meanX, dz = (p.Z - z) - meanZ;
+            double coefficient = w * (1 / total + scaleX * dx + scaleZ * dz);
+            datumCoefficient -= coefficient;
+            multiplier += Math.Abs(coefficient);
+            change += coefficient * (p.ElevationM - datum);
+        }
+        // Heights were measured relative to the first point, so it carries the remaining weight.
+        multiplier += Math.Abs(datumCoefficient);
+        if (!double.IsFinite(multiplier) || multiplier > MaxErrorMultiplier) return false;
+        height = datum + change;
         return true;
     }
 }
