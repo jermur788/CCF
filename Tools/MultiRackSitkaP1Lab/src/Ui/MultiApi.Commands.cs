@@ -14,6 +14,9 @@ internal sealed partial class PlayerApi
     {
         var request = await ReadMultiRequestAsync<TRequest>(context, required);
         if (request is null) return;
+        // A page showing three or more racks fetches its own fenced overview and visible racks after Execute.
+        // Only that caller opts out of preparing a second, whole-woodland view. Keep refusals and older callers intact.
+        bool executionOnly = request is MultiExecuteRequest && context.Request.Headers["X-Multi-Reply-Mode"] == "execution";
         bool wantsDelta = false;
         MultiCompetitionTargetRequest? validCompTarget = null;
         string? deltaAreaId = null;
@@ -61,7 +64,12 @@ internal sealed partial class PlayerApi
                 result = command(active, request);
                 if (result.RefusalCode is not null)
                     active.InvalidateAssessmentCache();
-                if (wantsDelta && result.RefusalCode is null)
+                executionOnly = executionOnly && result.RefusalCode is null && result.Execution is not null && result.View.Areas.Count >= 3;
+                if (executionOnly)
+                {
+                    genesisStems = active.Session.GenesisStemCount;
+                }
+                else if (wantsDelta && result.RefusalCode is null)
                 {
                     deltaPayload = BuildCommandDeltaLocked(
                         active, result.View, deltaKind, prevPlanRev, deltaAreaId, deltaTreeId, wasHabitatBefore, validCompTarget);
@@ -90,6 +98,11 @@ internal sealed partial class PlayerApi
             return;
         }
         var budget = ActiveStandBudget(result.View.Areas.Count, genesisStems);
+        if (executionOnly)
+        {
+            await WriteBoundedJsonAsync(context, 200, new { replyMode = "execution", result.Execution }, budget);
+            return;
+        }
         var notice = NoticeOf(result.RefusalCode, result.RefusalMessage);
         var projectedAnnual = ProjectAnnualForBudget(result.Annual);
         if (composite is { } c)

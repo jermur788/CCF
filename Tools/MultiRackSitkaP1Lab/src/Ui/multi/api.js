@@ -79,7 +79,7 @@ import { clearGroundPin, drawLateData, badgeAfterReply, rackText, approvedSalvag
     return { kind: 'transport', detail: 'HTTP ' + response.status };
   }
 
-  export async function call(path, body) {
+  export async function call(path, body, executionOnly = false) {
     if (body !== undefined && state.lock) return { kind: 'locked' };
     // Survey inspection is read-only: no simulation command is even sent while a survey that cannot advance is shown.
     if (body !== undefined && state.inspection && !state.inspection.entry.canAdvanceTime) {
@@ -89,6 +89,7 @@ import { clearGroundPin, drawLateData, badgeAfterReply, rackText, approvedSalvag
     const init = { method: body === undefined ? 'GET' : 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error' };
     if (body !== undefined) {
       init.headers = { 'Content-Type': 'application/json' };
+      if (executionOnly) init.headers['X-Multi-Reply-Mode'] = 'execution';
       init.body = JSON.stringify(body);
     }
     let response;
@@ -102,6 +103,11 @@ import { clearGroundPin, drawLateData, badgeAfterReply, rackText, approvedSalvag
     let payload = null;
     try { payload = await response.json(); } catch { payload = null; }
     if (payload?.refusal?.code === 'UnityBridgeLocked') hooks.checkWalk?.();
+    if (response.status === 200 && path === 'api/multi/plan/execute' && (payload?.view || payload?.replyMode === 'execution')) {
+      if (!payload.execution || payload.execution.executionKey !== body.executionKey ||
+          !Number.isInteger(payload.execution.workRevision)) return { kind: 'transport', detail: 'Invalid execution receipt' };
+      if (executionOnly && payload.replyMode === 'execution') return { kind: 'ok', payload };
+    }
     if (response.status === 200 && payload && (payload.view || (payload.replyMode === 'delta' && payload.fence))) return { kind: 'ok', payload };
     if (response.status === 409 && payload && payload.view && payload.refusal) return { kind: 'refused', payload };
     if (response.status === 503 && payload && payload.code === 'MultiViewPayloadBudgetExceeded') {
@@ -1085,7 +1091,7 @@ import { clearGroundPin, drawLateData, badgeAfterReply, rackText, approvedSalvag
   }
 
   // Composes a >=3-area frame strictly from byte-identical C-FENCE overview + lane-filtered responses.
-  export function applyComposedStandFrame(overview, lanesPayload, keepOverlap, preferredAreaId) {
+  export function applyComposedStandFrame(overview, lanesPayload, keepOverlap, preferredAreaId, beforePublish) {
     if (!overview || !overview.fence || !lanesPayload || !lanesPayload.fence || !lanesPayload.view) return false;
     if (JSON.stringify(overview.fence) !== JSON.stringify(lanesPayload.fence)) return false;
     // Check the whole frame against the schema before touching any state; a malformed frame keeps the last good one intact.
@@ -1095,6 +1101,7 @@ import { clearGroundPin, drawLateData, badgeAfterReply, rackText, approvedSalvag
       return false;
     }
     if (!Array.isArray(overview.areas)) return false;
+    beforePublish?.();
     // The mini-map reads overview labels directly. Keep the response intact and give the in-page overview display names.
     state.standOverview = {
       ...overview,
@@ -1135,8 +1142,7 @@ import { clearGroundPin, drawLateData, badgeAfterReply, rackText, approvedSalvag
     const outcome = await fetchMultiStandCFence(activeAreaId, singleLaneMode);
     if (req !== state.laneRequest) return { kind: 'superseded' };
     if (outcome.kind === 'ok') {
-      if (opts.beforePublish) opts.beforePublish();
-      const applied = applyComposedStandFrame(outcome.overview, outcome.lanesPayload, Boolean(opts.keepOverlap), activeAreaId);
+      const applied = applyComposedStandFrame(outcome.overview, outcome.lanesPayload, Boolean(opts.keepOverlap), activeAreaId, opts.beforePublish);
       return applied ? outcome : { kind: 'transport', detail: 'C-FENCE frame fence mismatch' };
     }
     if (outcome.kind === 'budget' && !opts.silentBudget) {
@@ -1268,7 +1274,9 @@ import { clearGroundPin, drawLateData, badgeAfterReply, rackText, approvedSalvag
           sendBody.competitionTarget = { areaId: state.competitionTarget.areaId, treeId: state.competitionTarget.treeId };
         }
       }
-      outcome = await call(path, sendBody);
+      // We need only the receipt when the checked frame comes from separate rack reads.
+      const executionOnly = path === 'api/multi/plan/execute' && isMultiLaneStand();
+      outcome = await call(path, sendBody, executionOnly);
       if (outcome.kind === 'ok') {
         clearAlert();
         state.lastWasReplay = Boolean(outcome.payload.execution && outcome.payload.execution.replayed);
@@ -1305,7 +1313,7 @@ import { clearGroundPin, drawLateData, badgeAfterReply, rackText, approvedSalvag
         } else {
           // Let Execute attach its receipt to the checked frame before the open plan draws.
           const beforePublish = options?.beforePublish && (() => options.beforePublish(outcome.payload));
-          const useLaneReads = isMultiLaneStand() || (outcome.payload.view && outcome.payload.view.areas && outcome.payload.view.areas.length >= 3);
+          const useLaneReads = executionOnly || isMultiLaneStand() || (outcome.payload.view && outcome.payload.view.areas && outcome.payload.view.areas.length >= 3);
           if (useLaneReads) {
             const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, what, { beforePublish });
             if (frame.kind !== 'ok') {
