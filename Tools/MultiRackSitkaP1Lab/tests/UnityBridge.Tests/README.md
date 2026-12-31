@@ -160,7 +160,7 @@ for the same session, source and plan revision. Pending work does not change the
 | `cashBalanceCents` | Current cash balance in euro cents. |
 | `cashBalanceDisplay` | Stand Map text for that balance, for example `€11,991.00`. |
 | `remainingLandownerMinutes` | Minutes left from this year's Landowner Hours allowance after work already done. |
-| `remainingLandownerHoursDisplay` | Stand Map text for the remaining time, for example `39.8 hrs (2388 min)`. |
+| `remainingLandownerHoursDisplay` | Stand Map API text for the remaining time, for example `39.8 hrs (2388 min)`. The page shows `landownerHoursDisplay` instead, for example `39.8 / 40 hrs`. |
 
 From the lab directory, run `dotnet run -c Release --project tests/UnityBridge.Tests -- --hud` for the
 focused checks. They also run with `--bridge` and in the full suite.
