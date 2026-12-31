@@ -182,7 +182,9 @@ public sealed partial class StandaloneSessionMenu
             cardScroll.style.display = DisplayStyle.None;
             document.rootVisualElement.style.backgroundColor = Color.clear;
             float start = Time.realtimeSinceStartup;
-            while (Time.realtimeSinceStartup - start < OpeningFadeSeconds)
+            // The rack handoff keeps the painted title opaque until the first
+            // forest frame is ready. Blending the bright sky through it washes out the art.
+            while (!RackSession.Requested && Time.realtimeSinceStartup - start < OpeningFadeSeconds)
             {
                 opening.style.opacity = 1f - (Time.realtimeSinceStartup - start) / OpeningFadeSeconds;
                 yield return null;
