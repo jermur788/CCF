@@ -319,6 +319,7 @@ internal static class UploadStandAssembler
         string defaultDatasetTitle,
         List<ImportedTreeRecord> trees,
         WoodlandBoundary? boundary,
+        IEnumerable<string> columns,
         int totalRowsScanned,
         List<ImportValidationIssue> issues)
     {
@@ -390,7 +391,10 @@ internal static class UploadStandAssembler
             UnknownStatusStemCount = unknown,
         };
 
-        return WoodlandImportValidator.Validate(stand, options, issues);
+        var result = WoodlandImportValidator.Validate(stand, options, issues);
+        if (result.Stand is null) return result;
+        var terrain = SurveyTerrainReader.Read(stand, columns, sourceKind == DroneLidarItdReader.SourceKind);
+        return terrain is null ? result : result with { SurveyTerrain = terrain };
     }
 
     /// <summary>Same declared-hash rule as the existing importer: a declared hash is verified, a mismatch is refused.</summary>
