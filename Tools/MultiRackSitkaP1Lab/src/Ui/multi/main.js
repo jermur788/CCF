@@ -1262,6 +1262,13 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     crop.disabled = habitat.disabled = Boolean(state.extendTreatment?.open);
     crop.setAttribute('aria-pressed', String(state.candidateFilter.crop));
     habitat.setAttribute('aria-pressed', String(state.candidateFilter.habitat));
+    const cue = byId('candidate-cue');
+    cue.hidden = !candidatesShown();
+    const names = [];
+    if (state.candidateFilter.crop) names.push('Crop');
+    if (state.candidateFilter.habitat) names.push('Habitat');
+    const text = names.length ? names.join(' & ') + ' Candidates' : '';
+    if (cue.textContent !== text) cue.textContent = text;
     // A render never waits for the read; the read re-renders when it settles. The catch only stops a stray rejection.
     if (state.candidateFilter.crop || state.candidateFilter.habitat || cropInspection) ensureCandidates().catch(() => {});
     crop.setAttribute('title', currentCandidates() ? currentCandidates().crop.length + ' Crop candidates in the woodland' : 'Crop candidates (engine)');
@@ -4088,7 +4095,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
   // 7) Plant / Spot Clear / Inspect Cell mode exits to Select Tree WITHOUT clearing draft Fell ticks or overlay;
   // 8) PJ sapling inspection closes back to adult tree inspector WITHOUT clearing draft Fell ticks;
   // 9) adult tree selection closes. Work Plan is NEVER mutated by Escape.
-  // Safe hotkeys (the locked left-hand key map in store.js shortcutAction: 1-5, Shift+1-5, Space, C, H, Z, R, Q, E, G, X,
+  // Safe hotkeys (the locked left-hand key map in store.js shortcutAction: 1-5, Shift+1-5, Space, C, H, Z, R, Q, E, F, G, X,
   // W A S D / arrows, N, [ ], M, O, plus ? and Tab) are strictly ignored in text-entry/input/select/textarea/contenteditable
   // contexts and whenever a modal dialog (every confirmation is one) is open; zero unguarded shortcuts exist for Approve,
   // Execute, Advance Year, Skip or session reset.
@@ -4324,6 +4331,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     },
     // G: candidate rings off -> Crop -> Habitat -> off.
     rings(shortcut, event) {
+      // Branch sliders normally allow letter shortcuts, but a field always keeps F.
+      if (isTypingContext(event.target)) return;
       event.preventDefault();
       if (!event.repeat) cycleCandidateRings();
     },
@@ -4465,7 +4474,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     byId('plan-heading').focus();
   }
 
-  // ---- G: candidate rings off -> Crop candidates -> Habitat candidates -> off --------------------------------------------
+  // ---- F / G: candidate rings off -> Crop candidates -> Habitat candidates -> off --------------------------------------------
   function cycleCandidateRings() {
     if (state.extendTreatment?.open) { announce('Leave Extend to show candidate rings.'); return; }
     const now = state.candidateFilter;
