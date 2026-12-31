@@ -251,10 +251,10 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
     if (req !== state.batchPruneQuoteRequest) return;
     state.batchPruneQuote = outcome.kind === 'ok' ? { key, quote: outcome.payload.quote, display: outcome.payload.display }
       : { key, refusal: outcome.refusal || { code: 'Transport', message: outcome.detail || 'no reply' } };
-    drawLateData('planFigures');
+    drawLateData('pruneQuote');
   }
 
-  function renderBatchPrune() {
+  export function renderBatchPrune() {
     const box = byId('batch-prune');
     if (!box) return;
     // Pruning exists only in Stage 4 sessions; elsewhere the section stays hidden and no quote is read.

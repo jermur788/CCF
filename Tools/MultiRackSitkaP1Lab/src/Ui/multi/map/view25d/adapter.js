@@ -959,7 +959,7 @@ export function createView25dRenderer() {
       primitives.hedgerow.state,
       primitives.hedgebank.state,
       // Workshop deadwood / regen packs: each has its own texture readiness group (drawn once 'ready').
-      primitives && primitives.assets && primitives.assets.deadwoodPack ? 'dw-' + primitives.assets.deadwoodPack.state : '',
+      wanted.has('deadwood') && primitives?.assets?.deadwoodPack ? 'dw-' + primitives.assets.deadwoodPack.state : '',
       primitives && primitives.assets && primitives.assets.regenPack ? 'rg-' + primitives.assets.regenPack.state : '',
       // Walking path / gravel road layer: drawn once its own textures are ready (independent of CORE and pine).
       primitives && primitives.pathsRoad ? 'paths-' + primitives.pathsRoad.state : '',
@@ -3342,6 +3342,13 @@ export function createView25dRenderer() {
       return;
     }
     for (const name of names) loadInBackground(name);
+    // Prepare stumps during planning so the first Execute need not build the stand once without them
+    // and again on arrival. Until a tree falls this is an unused pack, outside the structural key.
+    if (!installed.has('deadwood') && !background.has('deadwood') && !packFailure('deadwood') &&
+        lastFrame.visibleAreas?.some(area => area.items?.some(item =>
+          item.status === 'PendingFell' || item.status === 'ApprovedFell'))) {
+      loadInBackground('deadwood');
+    }
     // The first request hides living trees until their textures are ready. Cover only those frames,
     // including switches during a pending load. Scenery and retry loads can still run unobtrusively.
     const pending = primitives.assets.pendingPacks;

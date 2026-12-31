@@ -25,7 +25,7 @@ import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, rende
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, competitorTag, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
-import { extendKeepsSelection, showExtendSelection, closeCompareAfterHalf, renderPlanCompare, renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, extendInspection, planCompareHighlights, togglePlanCompare, renderRack, renderExtendTreatment, extendTreatmentAvailable, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
+import { extendKeepsSelection, showExtendSelection, closeCompareAfterHalf, renderPlanCompare, renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, extendInspection, planCompareHighlights, togglePlanCompare, renderRack, renderExtendTreatment, extendTreatmentAvailable, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderPlanMetrics, renderBatchPrune, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { decorateControls, lessonById } from './tutorial/curriculum.js';
 import { extractionRackFrame, onExtractionRackPaneChange, renderExtractionRack, startScenarioTwo, wireExtractionRack } from './panels/extraction-rack.js';
 import { initIntro } from './intro/intro.js';
@@ -3402,13 +3402,14 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     competition: { map: true, panes: ['tree'] },
     candidates: { map: true, panes: [] },
     scenarioTwo: { map: false, panes: ['tree', 'rack'] },
-    planFigures: { map: false, panes: ['plan'] },
+    planFigures: { map: false, panes: ['plan'], update: renderPlanMetrics },
+    pruneQuote: { map: false, panes: ['plan'], update: renderBatchPrune },
     extend: { map: true, panes: ['extend'] },
     compare: { map: true, panes: ['plan'] },
   });
   function renderLateData(kind) {
     if (!state.view || !state.labels || !state.woodlandChosen) return;
-    const { map, panes } = LATE_DATA[kind];
+    const { map, panes, update } = LATE_DATA[kind];
     keepingPlace(() => {
       if (map) {
         const frame = buildMapFrame();
@@ -3419,6 +3420,11 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       }
       const openPane = state.inspectorCollapsed ? null : byId('side').getAttribute('data-pane');
       for (const pane of panes) {
+        // A projection or quote changes only its own figures. Preserve the order rows and receipt.
+        if (pane === openPane && update && !dirtyPanes.has(pane)) {
+          update();
+          continue;
+        }
         dirtyPanes.add(pane);
         if (pane !== openPane) continue;
         dirtyPanes.delete(pane);

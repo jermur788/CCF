@@ -4,7 +4,7 @@ import { confirmationOf } from './dialogs/execute-confirm.js';
 import { approvePlanLabel, el, fill, fixed, label, plural } from './dom.js';
 import { addSequence, reasonToSend, refreshCompetition, resetReasonPicker } from './panels/fell-draft.js';
 import { pruneAvailability } from './panels/inspector.js';
-import { renderReceipt, showPane, stemDispositionInfo } from './panels/work-plan.js';
+import { showPane, stemDispositionInfo } from './panels/work-plan.js';
 import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, isRackOrderReason, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, recordMarkUndo, referenceIn, resetSessionUiState, selectedId, state, unknownRackChoices } from './store.js';
   // ---- Work Plan commands (Fell, Prune, ClearUndergrowth, Plant, Shelter, SpotClear, Crop, Approve, Cancel, Execute, Year +1) ----
 
@@ -1459,7 +1459,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
       planId: confirmation.planId,
       executionKey: confirmation.executionKey,
     };
-    run('api/multi/plan/execute', request, label('MultiExecute'), (payload) => {
+    const beforePublish = (payload) => {
       state.planReturnedToDraft = null;
       const execution = payload.execution;
       state.lastExecution = {
@@ -1471,10 +1471,11 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
       };
       state.plantResult = null;
       state.spotResult = null;
-      renderReceipt();
-      if (execution.replayed) { announce(label('MultiAlreadyExecuted') + '.'); return; }
+    };
+    run('api/multi/plan/execute', request, label('MultiExecute'), (payload) => {
+      if (payload.execution.replayed) { announce(label('MultiAlreadyExecuted') + '.'); return; }
       announce('Done: ' + label('MultiExecute') + '. Completed · History Log updated.');
-    }, 'receipt-heading');
+    }, 'receipt-heading', { beforePublish });
     showPane('plan');
   }
 
