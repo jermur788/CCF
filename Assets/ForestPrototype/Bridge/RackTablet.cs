@@ -333,7 +333,8 @@ internal sealed class RackTablet
             crowns.MarkDirtyRepaint();
         }
         var key = (view.Zoom, view.Centre, canvas.contentRect, state.Position, state.Heading, pointing.Hovered, pointing.Picked, state.Waypoint.Id,
-            state.Summaries, state.Ranks, state.Guide.Section, visible, focus, state.Suggested, state.Lens, state.Cue.Point, state.Cue.Shown);
+            state.Summaries, state.Ranks, state.Guide.Section, visible, focus, state.Suggested, state.Lens, state.Cue.Point, state.Cue.Shown,
+            state.Saplings, state.PlannedPlanting);
         if (!key.Equals(drawn))
         {
             drawn = key;
@@ -732,6 +733,18 @@ internal sealed class RackTablet
             if (!area.Contains(c)) continue;
             DrawBadge(p, c, area, radius, tree.Mark);
         }
+        // Saplings have no selectable trunk. Keep their symbols out of the crown hit test.
+        void Sapling(Vector2 point, bool planned)
+        {
+            var c = Project(point);
+            if (!area.Contains(c) || !visible.Any(map => map.Contains(point))) return;
+            RackInk.Disc(p, c, 7, RackMapInk.Tag);
+            RackInk.Stroke(p, RackMapInk.HabitatGreen, 2, c + new Vector2(-4, -3), c, c + new Vector2(4, -3));
+            RackInk.Stroke(p, RackMapInk.HabitatGreen, 2, c, c + Vector2.up * 4);
+            if (planned) RackMapInk.Dashed(p, c, 8, gold, 2, 4, 3);
+        }
+        foreach (var point in state.Saplings) Sapling(point, false);
+        foreach (var point in state.PlannedPlanting) Sapling(point, true);
         if (state.Waypoint.Id != null && Find(state.Waypoint.Id) is { } pin)
             RackMapInk.Waypoint(p, Project(pin.Tree.Point));
         else if (state.Cue.Shown && bounds.Contains(state.Cue.Point))

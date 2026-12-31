@@ -75,6 +75,7 @@ internal sealed class RackStand
     // Transient messages, on a clock that runs only while the walk is on screen.
     readonly RackNotices notices = new();
     RackPlanting planting;
+    Vector2[] saplingPoints;
 
     public void ClosePlanting()
     {
@@ -181,6 +182,7 @@ internal sealed class RackStand
         foreach (var stem in stems.Values) trunks.Add((stem.foot, stem.dbh));
         var area = new Rect(Number(bounds, "minXM"), Number(bounds, "minZM"), width, depth);
         var feet = RackSaplings.Feet(snapshot["plantedSaplings"]);
+        saplingPoints = feet.Select(f => new Vector2(f.position.x, f.position.z)).ToArray();
         foreach (var stem in stems.Values)
             if (stem.burial > 0) feet.Add((stem.foot, RackRelief.FootRadius(stem.dbh, !stem.living, RackBroadleafForms.IsHabitat(stem.form))));
         // Whether any tree or stump the engine sent is of another species than Sitka. The mixed-woodland scenery
@@ -1410,7 +1412,8 @@ internal sealed class RackStand
             inspectNote,
             Previewing, tree?.id, session.Projection, inspection?.id, RingCrop, candidatesFor, lifted, session.CanPlant, planting?.Chip,
             eClosesInspection: first != null && inspection != null && !AwaitingInspection(inspection.id) &&
-                (tree == null || tree == inspection)));
+                (tree == null || tree == inspection),
+            saplings: saplingPoints, plannedPlanting: planting?.MapPoints));
         ShowDestination(display.Hud == FootHud.Hidden ? default : destination);
     }
 }

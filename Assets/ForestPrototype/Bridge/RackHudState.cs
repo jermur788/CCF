@@ -294,6 +294,7 @@ internal readonly struct RackHudState
     public readonly int Occupied, Available, RackCount;
     public readonly bool PartialRack, CanPlant, EClosesInspection;
     public readonly string PlantingChip;
+    public readonly IReadOnlyList<Vector2> Saplings, PlannedPlanting;
     public readonly bool Replicate, Marking, Teaching, Complete, Free, InReach, Sending;
     public readonly string Name, Species, Details, Form, Badge, Notice, Spray, LessonTree, LessonMark;
     public readonly RackPage Page;
@@ -339,8 +340,11 @@ internal readonly struct RackHudState
         IReadOnlyList<string> suggested = null, RackLens? lens = null, RackCue cue = default,
         string inspectNote = null, bool previewing = false, string sighted = null, RackProjection projection = default,
         string inspectedId = null, string lensCrop = null, Func<int, RackCandidates> candidatesFor = null, ISet<string> lifted = null,
-        bool canPlant = false, string plantingChip = null, bool eClosesInspection = false)
+        bool canPlant = false, string plantingChip = null, bool eClosesInspection = false,
+        IReadOnlyList<Vector2> saplings = null, IReadOnlyList<Vector2> plannedPlanting = null)
     {
+        Saplings = saplings ?? Array.Empty<Vector2>();
+        PlannedPlanting = plannedPlanting ?? Array.Empty<Vector2>();
         EClosesInspection = eClosesInspection;
         CanPlant = canPlant && marking && !teaching;
         PlantingChip = CanPlant ? plantingChip : null;

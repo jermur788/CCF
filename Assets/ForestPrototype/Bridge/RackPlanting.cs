@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -25,6 +26,11 @@ internal sealed class RackPlanting : IDisposable
     string species = "sessile-oak";
     public bool Active { get; private set; }
     public string Chip { get; private set; }
+    public IReadOnlyList<Vector2> MapPoints { get; private set; }
+
+    // Replace the snapshot only on a server update. The tablet repaints on a new list.
+    void UpdateMap() => MapPoints = planned.Values.Select(root =>
+        new Vector2(root.transform.position.x, root.transform.position.z)).ToArray();
 
     public RackPlanting(RackSession session, RackMapSummary rack, RackGround ground, RackRegeneration light,
         RackNotices notices, JToken orders)
@@ -191,6 +197,7 @@ internal sealed class RackPlanting : IDisposable
             foreach (var order in list)
                 if ((string)order["kind"] == "Plant" && (string)order["state"] is "pending" or "approved")
                     Show(order);
+        UpdateMap();
     }
 
     void Show(JToken order)
@@ -225,6 +232,7 @@ internal sealed class RackPlanting : IDisposable
             notices.Post("Planned planting added to the Work Plan.",
                 applies: () => session.RemovingOrder != order && planned.ContainsKey(order));
         }
+        UpdateMap();
     }
 
     static void Remove(GameObject root)

@@ -251,6 +251,28 @@ public sealed class RackStandTests
     }
 
     [Test]
+    public void TabletReceivesPlantedAndPlannedPositionsWithoutAddingTrunkTargets()
+    {
+        var bridge = Woodland();
+        bridge.Data["objective"] = null;
+        bridge.Data["plantedSaplings"] = JArray.Parse(@"[{id:'S1', species:'SessileOak', xM:7, zM:11,
+            heightM:1, hasShelter:false, shelterActive:false}]");
+        bridge.Data["plannedPlanting"] = JArray.Parse(@"[{kind:'Plant', orderId:'P1', speciesId:'beech',
+            state:'pending', xM:9, zM:12}, {kind:'Shelter', state:'pending', xM:9, zM:12}]");
+        Run(bridge, walk =>
+        {
+            var screen = new Screen();
+            var display = new RackDisplay();
+            display.Open(TabletPage.Map);
+            walk.Stand.UpdateHud(screen, true, display);
+            Assert.That(screen.State.Saplings, Is.EqualTo(new[] { new Vector2(7, 11) }));
+            Assert.That(screen.State.PlannedPlanting, Is.EqualTo(new[] { new Vector2(9, 12) }));
+            Assert.That(screen.State.Summaries.Single(m => m.Rack == 0).Crowns.Count, Is.EqualTo(18));
+            return Task.CompletedTask;
+        });
+    }
+
+    [Test]
     public void FreeWalkOffersPlantingAlongsideTheCompass()
     {
         var bridge = Woodland();

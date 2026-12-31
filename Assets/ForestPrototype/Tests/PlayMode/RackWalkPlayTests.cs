@@ -290,9 +290,13 @@ public sealed class RackWalkPlayTests
             Call(notices, "Advance", .016f, false);
         }
         Reply("{kind:'Plant',orderId:'P1',speciesId:'beech',xM:1,zM:1}");
+        var points = Get(tool, "MapPoints");
+        Assert.That(points, Is.EqualTo(new[] { new Vector2(1, 1) }));
         var added = Get(notices, "Current");
         yield return null;
         Reply("{kind:'Remove',orderId:'P1'}");
+        Assert.That(Get(tool, "MapPoints"), Is.Empty);
+        Assert.That(Get(tool, "MapPoints"), Is.Not.SameAs(points), "Undo must invalidate the tablet drawing");
         Assert.That(Get(notices, "Current"), Is.EqualTo("Planting removed from the Work Plan."));
         Assert.That(added, Is.EqualTo("Planned planting added to the Work Plan."));
 
