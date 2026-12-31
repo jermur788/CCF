@@ -433,7 +433,6 @@ internal sealed class RackStand
         bool home = currentRack == session.Rack;
         focus.Begin(on && home, here, heading);
         Vector2 At(Stem t) => new(t.foot.x, t.foot.z);
-        bool preview = true;
         if (on && home)
         {
             // Lens focus reaches a little beyond paint. Never extend the spray ray.
@@ -441,9 +440,6 @@ internal sealed class RackStand
             if (sight == null && Cursor.lockState == CursorLockMode.Locked)
                 sight = Sighted(RackLensFocus.Reach, out _);
             string aimedCrop = Comparable(sight) ? sight.id : null;
-            // A trunk under the reticle takes precedence over the facing cone.
-            // A deliberate comparison still holds while aiming at its rivals.
-            preview = sight == null || aimedCrop != null;
             if (aimedCrop != aimedGroup)
             {
                 aimedGroup = aimedCrop;
@@ -462,10 +458,13 @@ internal sealed class RackStand
                 if (looking || t.id == chosen || t.id == focus.Crop)
                     focus.Consider(t.id, At(t), true, t.id == chosen);
             }
+            // A direct trunk hit outranks the facing cone. A deliberately held group
+            // still follows the walker while they look at its rivals.
+            if (sight != null && aimedGroup == null) focus.SuppressPreview();
         }
         else aimedGroup = null;
         selected = null;
-        focus.End(preview);
+        focus.End();
         string habitat = firstReport?.SpotlightMark == "HabitatTree" ? firstReport.Spotlight : null;
         if (!home || !guideVisible) habitat = null;
         bool habitatOn = wildlife;
