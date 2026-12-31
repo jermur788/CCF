@@ -1002,6 +1002,60 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
+    public void JournalShowsLateFiguresWithoutWaitingForAnotherWalkChange()
+    {
+        var bridge = Woodland();
+        bridge.MapReply = RackSessionTests.MapReply(bridge);
+        var held = bridge.Hold("rack-map-summary", 1);
+        Run(bridge, async walk =>
+        {
+            var root = new VisualElement();
+            var hud = new RackWalkHud(root);
+            var first = walk.Frame();
+            hud.Render(first);
+            var budget = root.Q("journal-money");
+            var wood = root.Q("journal-logs");
+            Assert.That(budget.style.display.value, Is.EqualTo(DisplayStyle.None));
+            Assert.That(wood.style.display.value, Is.EqualTo(DisplayStyle.None));
+            held.SetResult(true);
+            await RackSessionTests.WaitFor(() => walk.Session.Journal != null);
+            var next = walk.Frame();
+            Assert.That(next.CurrentMap, Is.SameAs(first.CurrentMap));
+            hud.Render(next);
+            Assert.That(budget.style.display.value, Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(wood.style.display.value, Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(root.Q<Label>("journal-wood").text, Is.EqualTo("1"));
+            Assert.That(root.Q<Label>("journal-cash").text, Is.EqualTo("€11,991.00"));
+            Assert.That(root.Q<Label>("journal-hours").text, Is.EqualTo("39.8 h"));
+        });
+    }
+
+    [Test]
+    public void JournalDoesNotInventProgressWhenTheSnapshotOmitsIt()
+    {
+        var bridge = Woodland("s1-pocket", (Kept, "HabitatTree"));
+        bridge.Data.Remove("progress");
+        Run(bridge, async walk =>
+        {
+            var root = new VisualElement();
+            var hud = new RackWalkHud(root);
+            var state = walk.Frame();
+            Assert.That(state.Marking, Is.True);
+            Assert.That(state.HasProgress, Is.False);
+            hud.Render(state);
+            Assert.That(root.Q("journal-kept").style.display.value, Is.EqualTo(DisplayStyle.None));
+            Assert.That(root.Q("journal-marks").style.display.value, Is.EqualTo(DisplayStyle.None));
+            bridge.Suggest = () => bridge.Data["progress"] =
+                JObject.Parse("{CropTree:1,HabitatTree:0,PendingFell:0,complete:false}");
+            hud.Render(await walk.Mark(Starter, "CropTree"));
+            Assert.That(root.Q("journal-kept").style.display.value, Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(root.Q<Label>("journal-habitat").text, Is.EqualTo("1"));
+            Assert.That(root.Q("journal-marks").style.display.value, Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(root.Q<Label>("count-CropTree").text, Is.EqualTo("1 Crop"));
+        });
+    }
+
+    [Test]
     public void JournalFollowsTheWalkIntoAnotherRackWithoutSubtractingItsMarks()
     {
         var bridge = TwoRacks();

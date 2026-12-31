@@ -151,9 +151,15 @@ public sealed class RackSessionTests
             if (route == "rack-map-summary")
             {
                 SummaryRequest = string.Concat(request.RequestUri.Segments.Skip(3)) + request.RequestUri.Query;
-                if (Held.TryGetValue(route + nth, out var gate)) await gate.Task;
-                return MapReply == null ? new HttpResponseMessage(HttpStatusCode.NotFound) :
-                    new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(MapReply.ToString()) };
+                // Capture the reply on receipt, even if delivery to the walk is delayed.
+                string summary = MapReply?.ToString();
+                if (Held.TryGetValue(route + nth, out var gate))
+                {
+                    using (token.Register(() => gate.TrySetCanceled())) await gate.Task;
+                    Calls.Add("answered " + route + nth);
+                }
+                return summary == null ? new HttpResponseMessage(HttpStatusCode.NotFound) :
+                    new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(summary) };
             }
             if (route == "status")
                 return Capabilities == null ? new HttpResponseMessage(HttpStatusCode.NotFound) :
@@ -289,6 +295,83 @@ public sealed class RackSessionTests
             }
             else Assert.That(session.Journal, Is.Null);
             Assert.That(bridge.Count(route), Is.EqualTo(1));
+            Assert.That(bridge.Count("lock"), Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void JournalAbandonsAStalledReadAfterThreeSeconds()
+    {
+        var bridge = new Bridge { Live = true };
+        var held = bridge.Hold("rack-map-summary", 1);
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        Run(bridge, async session =>
+        {
+            Assert.That(session.CanMark, Is.True);
+            Assert.That(held.Task.IsCompleted, Is.False);
+            await Task.WhenAny(held.Task, Task.Delay(5000));
+            Assert.That(held.Task.IsCanceled, Is.True, "the optional GET must have its own timeout");
+            Assert.That(elapsed.ElapsedMilliseconds, Is.InRange(2500L, 4750L));
+            Assert.That(session.Journal, Is.Null);
+            Assert.That(session.CanMark, Is.True);
+            Assert.That(bridge.Count("lock"), Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void JournalDiscardsAnEarlierSourceArrivingAfterItsReplacement()
+    {
+        var bridge = new Bridge { Live = true };
+        bridge.MapReply = MapReply(bridge);
+        var held = bridge.Hold("rack-map-summary", 1);
+        Run(bridge, async session =>
+        {
+            bridge.Data["fence"]["source"]["workRevision"] = 2;
+            bridge.MapReply = MapReply(bridge);
+            bridge.MapReply["hud"]["economy"]["cashBalanceDisplay"] = "€123.00";
+            Assert.That(session.Propose("A", "CropTree"), Is.True);
+            await WaitFor(() => session.Journal != null && !session.Sending);
+            Assert.That(session.Journal.Cash, Is.EqualTo("€123.00"));
+            held.SetResult(true);
+            await WaitFor(() => bridge.Calls.Contains("answered rack-map-summary1"));
+            await Task.Yield();
+            Assert.That(session.Journal.Cash, Is.EqualTo("€123.00"));
+        });
+    }
+
+    [Test]
+    public void JournalReplacesFiguresOnlyForAChangedCommittedSource()
+    {
+        const string route = "rack-map-summary";
+        var bridge = new Bridge { Live = true };
+        bridge.MapReply = MapReply(bridge);
+        Run(bridge, async session =>
+        {
+            await WaitFor(() => session.Journal != null);
+            Assert.That(session.Journal.Cash, Is.EqualTo("€11,991.00"));
+            async Task StaleMark(string id)
+            {
+                Assert.That(session.Propose(id, "CropTree"), Is.True);
+                await WaitFor(() => !session.Sending && !session.ReadingOwed);
+                Assert.That(bridge.MarkOf(id), Is.EqualTo("CropTree"));
+            }
+            // A plan-only conflict re-reads the snapshot without spending anything.
+            bridge.Data["fence"]["planStateRevision"] = 2;
+            await StaleMark("A");
+            Assert.That(bridge.Count(route), Is.EqualTo(1));
+            Assert.That(session.Journal.Cash, Is.EqualTo("€11,991.00"));
+            bridge.Data["fence"]["source"]["workRevision"] = 2;
+            bridge.MapReply = MapReply(bridge);
+            bridge.MapReply["hud"]["economy"]["cashBalanceDisplay"] = "€9,100.00";
+            bridge.MapReply["hud"]["racks"][0]["deadwoodLogCount"] = 4;
+            var held = bridge.Hold(route, 2);
+            await StaleMark("B");
+            Assert.That(bridge.Count(route), Is.EqualTo(2));
+            Assert.That(session.Journal, Is.Null, "the old readings must disappear during the refresh");
+            held.SetResult(true);
+            await WaitFor(() => session.Journal != null);
+            Assert.That(session.Journal.Cash, Is.EqualTo("€9,100.00"));
+            Assert.That(session.Journal.Deadwood(0).value, Is.EqualTo("4"));
             Assert.That(bridge.Count("lock"), Is.EqualTo(1));
         });
     }
