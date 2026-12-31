@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -13,7 +14,7 @@ internal sealed class RackFieldVisit
     readonly Vector2? stump;
     RackCrown? retained;
     internal Vector2? CropPoint => retained?.Point;
-    bool compared, reachedStump, checkedCrown, oriented;
+    bool checkedBright, checkedShade, reachedStump, checkedCrown, oriented;
     (bool Tablet, TabletPage Page, bool Pinned, bool Near, RackLens Lens) shownRoute;
     RackHalfReport shownHalf;
     RackGuide halfGuide;
@@ -87,7 +88,8 @@ internal sealed class RackFieldVisit
 
     public RackGuide Guide(Vector2 here, float lookY, bool tablet, Vector2 heading, bool addedCrop, bool candidate, Rect section,
         bool marking = true, bool inRack = true, RackHalfReport half = null, bool registered = true,
-        RackWaypoint pin = null, RackLens lens = RackLens.Off, TabletPage page = TabletPage.Map)
+        RackWaypoint pin = null, RackLens lens = RackLens.Off, TabletPage page = TabletPage.Map,
+        bool rivalMarked = false)
     {
         if (visit == RackVisit.FollowUp && rack != 0)
         {
@@ -112,8 +114,16 @@ internal sealed class RackFieldVisit
             }
         }
         bool close = Destination.HasValue && (Destination.Value - here).sqrMagnitude < 9;
+        List<string> checks = null;
+        List<bool> done = null;
+        void Status(string label, bool complete)
+        {
+            (checks ??= new()).Add(label);
+            (done ??= new()).Add(complete);
+        }
         RackGuide Card(RackStep step, string title, string copy, string how, string why) =>
-            new(step, title, copy, null, null, checkedCrown, section, how, why: why);
+            new(step, title, copy, checks?.ToArray(), done?.ToArray(),
+                visit == RackVisit.Gap ? checkedShade : checkedCrown, section, how, why: why);
         switch (visit)
         {
             case RackVisit.SecondHalf:
@@ -138,14 +148,34 @@ internal sealed class RackFieldVisit
                         "You can keep one new suggestion with C and a click." : "";
                     how = "Use C or H and click to change a mark. Right-click to clear. For earlier Crop Trees only, mark one or two rivals here with X if crowded. " + gap;
                 }
+                if (follow || year == 4)
+                {
+                    if (stump.HasValue) Status("Stump visited", reachedStump);
+                    if (retained.HasValue) Status("Crown checked", checkedCrown);
+                    if (follow && marking && registered)
+                    {
+                        Status("Rival marked if crowded", rivalMarked);
+                        if (candidate || addedCrop) Status("New Crop Tree (optional)", addedCrop);
+                    }
+                }
                 return Card(step, follow ? $"Stage 2 · Year {year} crowns" : "Check the canopy", where + check, how,
                     "Look for branches growing into the gap. If the crown has room, leave its neighbours alone.");
             case RackVisit.Gap:
-                if (inRack && !tablet && !compared && close && lookY < -.35f && shade != null)
+                if (inRack && !tablet && close && lookY < -.35f)
                 {
-                    compared = true;
-                    Aim(shade.Centre, "Less light");
+                    if (!checkedBright)
+                    {
+                        checkedBright = true;
+                        if (shade != null) Aim(shade.Centre, "Less light");
+                    }
+                    // Neighbouring cells can share a three-metre arrival circle.
+                    // Staying over the bright patch must not also tick the shade.
+                    else if (shade != null && Vector2.Distance(here, shade.Centre) < Vector2.Distance(here, bright.Centre))
+                        checkedShade = true;
                 }
+                if (bright != null) Status(shade == null ? "Ground checked" : "Bright patch checked", checkedBright);
+                if (shade != null) Status("Shade checked", checkedShade);
+                bool compared = checkedBright && shade != null;
                 string ground = compared
                     ? "Look down at the second gold marker. Are there fewer seedlings or different plants in the shade?"
                     : bright == null ? "No light reading here. Find an opening and look for seedlings and low plants."

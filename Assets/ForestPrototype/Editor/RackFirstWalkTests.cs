@@ -2004,6 +2004,40 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
+    public void FollowUpTicksReadConfirmedMarksAfterUndoClearAndReentry()
+    {
+        var bridge = Woodland("s1-follow-up", (Starter, "CropTree"));
+        bridge.Data["fence"]["source"]["ecologicalYear"] = 4;
+        bridge.Data["stand"]["year"] = 4;
+        bool Tick(RackHudState state, string label)
+        {
+            int index = Array.IndexOf(state.Guide.Checks, label);
+            Assert.That(index, Is.GreaterThanOrEqualTo(0), label);
+            return state.Guide.Done[index];
+        }
+        const string rival = "Rival marked if crowded", crop = "New Crop Tree (optional)";
+        Run(bridge, async walk =>
+        {
+            Assert.That(Tick(walk.Frame(), rival), Is.False);
+            Assert.That(Tick(await walk.Mark("p1", "PendingFell"), rival), Is.False);
+            Assert.That(Tick(await walk.Mark(Rival, "PendingFell"), rival), Is.True);
+            walk.Session.Undo();
+            await RackSessionTests.WaitFor(() => !walk.Session.Sending && !walk.Session.ReadingOwed);
+            Assert.That(Tick(walk.Frame(), rival), Is.False);
+            Assert.That(Tick(await walk.Mark(Rival, "PendingFell"), rival), Is.True);
+            Assert.That(Tick(await walk.Mark("P", "CropTree"), crop), Is.True);
+        }, "");
+        Run(bridge, async walk =>
+        {
+            var state = walk.Frame();
+            Assert.That(Tick(state, rival), Is.True);
+            Assert.That(Tick(state, crop), Is.True);
+            Assert.That(Tick(await walk.Mark(Rival, ""), rival), Is.False);
+            Assert.That(Tick(await walk.Mark("P", ""), crop), Is.False);
+        }, "");
+    }
+
+    [Test]
     public void FollowUpAllowsEarlierEditsAndOnlyOneAdditionalCropAcrossVisits()
     {
         var bridge = Woodland("s1-follow-up", (Starter, "CropTree"), (Kept, "HabitatTree"));

@@ -37,6 +37,42 @@ public sealed class RackFieldVisitTests
     }
 
     [Test]
+    public void AdjacentSpotsNeedSeparateLooksAndStartFreshOnReentry()
+    {
+        var soil = new RackRegeneration();
+        var sun = new Vector2(6, 8);
+        var shade = new Vector2(6, 10.5f);
+        soil.Cells.Add(new RackRegeneration.Cell { Centre = sun, Light = .7f });
+        soil.Cells.Add(new RackRegeneration.Cell { Centre = shade, Light = .2f });
+        for (int visit = 0; visit < 2; visit++)
+        {
+            var gap = new RackFieldVisit(RackVisit.Gap, 8, map, new JObject(), soil);
+            Assert.That(Read(gap, sun, -.7f, true).Done, Is.EqualTo(new[] { false, false }));
+            Assert.That(Read(gap, sun, -.7f).Done, Is.EqualTo(new[] { true, false }));
+            Assert.That(Read(gap, sun, -.7f).Done, Is.EqualTo(new[] { true, false }));
+            Assert.That(Read(gap, shade, -.7f, true).Done[1], Is.False);
+            Assert.That(Read(gap, shade, 0).Done[1], Is.False);
+            Assert.That(Read(gap, shade, -.7f).Done, Is.EqualTo(new[] { true, true }));
+            Assert.That(Read(gap).Ready, Is.True);
+        }
+    }
+
+    [Test]
+    public void StumpAndCrownHaveSeparateTicksAndChangingTheCropClearsTheCrown()
+    {
+        var cut = JObject.Parse("{stumps:[{rackIndex:0,inBuffer:false,xM:6,zM:6}]}");
+        var home = new RackMapSummary(0, map.Bounds, map.Crowns);
+        var walk = new RackFieldVisit(RackVisit.FollowUp, 4, home, cut, null);
+        var here = new Vector2(6, 6);
+        Assert.That(Read(walk).Done, Is.EqualTo(new[] { false, false, false }));
+        Assert.That(Read(walk, here).Done, Is.EqualTo(new[] { true, false, false }));
+        Assert.That(Read(walk, here, .8f).Done, Is.EqualTo(new[] { true, true, false }));
+        walk.RefreshCrop(new RackMapSummary(0, map.Bounds, System.Array.Empty<RackCrown>()));
+        walk.RefreshCrop(home);
+        Assert.That(Read(walk, here).Done, Is.EqualTo(new[] { true, false, false }));
+    }
+
+    [Test]
     public void GroundCheckPrefersTheThinningToAnEvenBrighterRackEdge()
     {
         var floor = RackRegeneration.Read(JObject.Parse(@"{gridCellM:2,cells:[

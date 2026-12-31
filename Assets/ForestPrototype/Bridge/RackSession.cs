@@ -95,6 +95,12 @@ internal sealed class RackSession : IDisposable
     RackHalfBaseline earlier;
     public bool AddedCrop => FollowUp && earlier != null &&
         confirmed.Any(p => p.Value == "CropTree" && !earlier.Crop.Contains(p.Key));
+    // A fell is a follow-up rival only while its earlier Crop Tree is still kept.
+    // Use confirmed marks so a refusal, clear, undo or repeat walk tells the same story.
+    internal bool RivalMarked => FollowUp && earlier != null && Rivals.Any(group =>
+        earlier.Crop.Contains(group.Key) && confirmed.TryGetValue(group.Key, out var crop) && crop == "CropTree" &&
+        group.Value.Any(id => confirmed.TryGetValue(id, out var mark) && mark == "PendingFell"));
+
     internal const string NewCropNote = "New Crop Tree. Compare its rivals here. On this walk, mark rivals only for earlier Crop Trees.";
     internal const string NewRivalNote = "Listed for the new Crop Tree only. On this walk, mark rivals only for earlier Crop Trees.";
     internal bool NewCrop(string id) => FollowUp && earlier != null && !earlier.Crop.Contains(id) &&
