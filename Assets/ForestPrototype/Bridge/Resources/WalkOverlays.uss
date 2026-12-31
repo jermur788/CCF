@@ -428,6 +428,7 @@
     flex-direction: row; align-items: center; justify-content: space-between;
 }
 .field-top > * { flex-shrink: 0; }
+.field-top.prompt-only { justify-content: flex-end; }
 #journal-shade { position: absolute; top: 0; left: -27px; right: -27px; height: 195px; }
 .journal-text {
     margin: 0; padding: 0; flex-shrink: 0; white-space: nowrap; color: #fffbeb;

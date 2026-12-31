@@ -205,14 +205,22 @@ public sealed class RackWalkPlayTests
         maps.SetValue(Make("RackMapSummary", 0, new Rect(0, 0, 20, 40),
             Array.CreateInstance(Runtime("RackCrown"), 0), null, false), 0);
         var ctor = Runtime("RackHudState").GetConstructors().Single();
-        void Frame(bool spraying = false)
+        void Frame(bool spraying = false, bool look = false, bool inspect = false, bool preview = false, bool plant = false)
         {
             var args = ctor.GetParameters().Select(p => p.Name switch {
                 "display" => display,
                 "summaries" => maps,
                 "available" or "rackCount" => 1,
                 "year" => 4,
-                "hasProgress" or "marking" or "homeRack" => true,
+                "hasProgress" or "homeRack" => true,
+                "marking" => !look,
+                "readOnlyReason" => look ? "Work Plan already approved" : null,
+                "previewing" => preview,
+                "canPlant" => plant,
+                "plantingChip" => plant ? "Oak" : null,
+                "page" => Enum.Parse(Runtime("RackPage"), inspect ? "Inspect" : "Hidden"),
+                "inspection" => inspect ? Make("RackInspection", "Rack 1 · Tree 3", "beech", "", true,
+                    32f, 19f, "Straight bole", "ClassA", "Dominant", 2f, false) : null,
                 "spray" => spraying ? "CropTree" : null,
                 "heading" => Vector2.up,
                 "position" => new Vector2(5, 5),
@@ -257,7 +265,7 @@ public sealed class RackWalkPlayTests
                 }
                 Assert.That(paints, Is.EqualTo(initial));
                 Call(display, "Toggle");
-                Frame();
+                Frame(true);
                 yield return null;
                 yield return null;
                 Assert.That(line.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
@@ -272,6 +280,70 @@ public sealed class RackWalkPlayTests
                 Frame();
                 yield return null;
                 Assert.That(line.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+
+                var slot = line.Q("journal-slot");
+                var hint = line.Q<Label>("journal-objective");
+                var reason = line.Q<Label>("journal-message");
+                var inspector = root.Q(className: "inspector");
+                var bar = root.Q(className: "tablet-bar");
+                var compass = root.Q(className: "walk-compass");
+                void CheckPrompt(VisualElement panelItem, string expected)
+                {
+                    Assert.That(line.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+                    Assert.That(reason.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+                    Assert.That(reason.text, Is.EqualTo("Work Plan already approved"));
+                    Assert.That(hint.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+                    Assert.That(hint.text, Is.EqualTo(expected));
+                    Assert.That(slot.worldBound.xMax, Is.EqualTo(line.worldBound.xMax).Within(1));
+                    Assert.That(line.Q("journal-heading").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+                    Assert.That(line.Q<Label>("journal-rack").text, Is.EqualTo("Rack 1"));
+                    if (panelItem != null)
+                    {
+                        Assert.That(panelItem.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+                        Assert.That(panelItem.worldBound.width, Is.Positive);
+                        Assert.That(panelItem.worldBound.Overlaps(hint.worldBound), Is.False);
+                        Assert.That(panelItem.worldBound.Overlaps(line.worldBound), Is.False);
+                    }
+                    Assert.That(compass.worldBound.Overlaps(hint.worldBound), Is.False);
+                }
+                const string help = "Look only   ·   [E] Inspect   ·   [Tab] Field Tablet";
+                for (int mode = 0; mode < 3; mode++)
+                {
+                    Frame(look: true);
+                    yield return null;
+                    yield return null;
+                    CheckPrompt(mode == 2 ? null : map, help);
+                    if (mode == 2) Assert.That(map.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+                    Frame(look: true, inspect: true);
+                    yield return null;
+                    yield return null;
+                    CheckPrompt(inspector, help);
+                    Call(display, "Toggle");
+                    Frame(look: true);
+                    yield return null;
+                    yield return null;
+                    CheckPrompt(bar, "Field Tablet   ·   Read only");
+                    Call(display, "ToggleSize");
+                    Frame(look: true);
+                    yield return null;
+                    Assert.That(line.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+                    Call(display, "Toggle");
+                    Frame(preview: true, inspect: true);
+                    yield return null;
+                    yield return null;
+                    Assert.That(line.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+                    Assert.That(reason.text, Does.Contain("[Q] Hide outlines"));
+                    Assert.That(reason.worldBound.xMin, Is.GreaterThan(compass.worldBound.xMax));
+                    Assert.That(reason.worldBound.Overlaps(inspector.worldBound), Is.False);
+                    Frame(plant: true);
+                    yield return null;
+                    yield return null;
+                    Assert.That(line.resolvedStyle.display, Is.EqualTo(mode == 0 ? DisplayStyle.Flex : DisplayStyle.None));
+                    Assert.That(hint.text, Is.EqualTo("Planting   ·   Draft only"));
+                    Assert.That(root.Q(className: "sight-tool").resolvedStyle.display,
+                        Is.EqualTo(mode == 1 ? DisplayStyle.Flex : DisplayStyle.None));
+                    Call(display, "CycleHud");
+                }
             }
         }
         finally
@@ -324,6 +396,10 @@ public sealed class RackWalkPlayTests
                         if (matches(pixels.GetPixel(x, 209 - y))) count++;
                 return count;
             }
+            var journal = root.Q(className: "field-top");
+            Assert.That(journal.parent.IndexOf(journal), Is.Zero, "the shade must be behind all other overlays");
+            Assert.That(Ink("journal-year", c => c.grayscale > .8f), Is.GreaterThan(35));
+            Assert.That(Ink("journal-rack", c => c.r > .8f && c.g > .65f), Is.GreaterThan(20));
             Assert.That(Ink("sprig", c => c.g > .6f && c.g > c.r && c.r > c.b), Is.GreaterThan(35));
             Assert.That(Ink("CropTree", c => c.b > .7f && c.b > c.r + .25f), Is.GreaterThan(30));
             Assert.That(Ink("HabitatTree", c => c.r > .8f && c.g > .8f && c.b > .65f), Is.GreaterThan(30));
@@ -331,6 +407,7 @@ public sealed class RackWalkPlayTests
             // No other overlay reaches this column, even under the guide.
             float Light(int y) => pixels.GetPixel(500, 209 - y).grayscale;
             Assert.That(Light(20), Is.LessThan(.5f));
+            Assert.That(Light(102) - Light(78), Is.GreaterThan(.08f), "the fade must already be lifting under the compass");
             Assert.That(Light(105), Is.GreaterThan(Light(20)));
             Assert.That(Light(140), Is.GreaterThan(Light(105)));
             Assert.That(Light(200), Is.GreaterThan(.95f));
