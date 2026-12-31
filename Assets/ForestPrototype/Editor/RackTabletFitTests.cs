@@ -571,15 +571,24 @@ public sealed class RackTabletFitTests
             }
         }
 
-        var map = new RackMapSummary(0, new Rect(0, 0, 20, 40), Array.Empty<RackCrown>());
+        var map = new RackMapSummary(0, new Rect(0, 0, 20, 40),
+            new[] { new RackCrown("MA-A-0057", "sitka-spruce", "CropTree", new Vector2(9, 18), 2) });
         foreach (var visit in new[] { RackVisit.SecondHalf, RackVisit.AfterThinning, RackVisit.FollowUp })
         {
-            var field = new RackFieldVisit(visit, 4, map, new JObject(), null);
+            var snapshot = JObject.Parse("{stumps:[{rackIndex:0,inBuffer:false,xM:9,zM:16}]}");
+            var field = new RackFieldVisit(visit, 4, map, snapshot, null);
             var half = new RackHalfReport { HabitatAvailable = true, HabitatSuggested = true };
             RackGuide Card() => field.Guide(Vector2.zero, 0, false, Vector2.up, false, true,
                 new Rect(0, 0, 20, 20), half: half);
             yield return Card();
-            if (visit != RackVisit.SecondHalf) continue;
+            if (visit != RackVisit.SecondHalf)
+            {
+                yield return field.Guide(new Vector2(9, 16), .8f, false, Vector2.up, true, false, default);
+                continue;
+            }
+            half = new RackHalfReport { HabitatAvailable = true };
+            for (int i = 0; i < 16; i++) half.Remaining.Add(i.ToString());
+            yield return Card();
             half = new RackHalfReport { New = 1, HabitatAvailable = true };
             half.Unpaired.Add("MA-A-0057");
             yield return Card();
@@ -600,6 +609,7 @@ public sealed class RackTabletFitTests
         Open(1600, 900);
         settings.scale = height / 900f;
         page.Clear();
+        page.RemoveFromClassList("tablet");
         page.EnableInClassList("compact", height == 720);
         var hud = new RackWalkHud(page);
         var errors = new List<string>();
@@ -623,7 +633,7 @@ public sealed class RackTabletFitTests
             var label = $"{height} {guide.Step} {guide.Title} O={expanded} M={why}";
             bool visible = expanded && tasks;
             float last = visible ? list.worldBound.yMax : card.worldBound.yMax;
-            Debug.Log($"WalkFit {label} card={card.worldBound.height:F1} bottom={last:F1} floor={floor:F1}");
+            Debug.Log($"WalkFit {label} card={card.worldBound.height:F1} bottom={last:F1} floor={floor:F1} {guide.How}");
             if (last > floor - 8 || card.worldBound.Overlaps(top) || compass.Overlaps(top) ||
                 compass.Overlaps(card.worldBound) || card.Q(className: "guide-hint").worldBound.yMax > card.worldBound.yMax)
                 errors.Add(label + " card");
@@ -635,7 +645,8 @@ public sealed class RackTabletFitTests
                 errors.Add(label + " checklist");
         }
         Assert.That(errors, Is.Empty);
-        Assert.That(page.Q(className: "guide-corner").resolvedStyle.bottom, Is.GreaterThanOrEqualTo(95),
+        float clearance = page.worldBound.yMax - page.Q(className: "guide-corner").worldBound.yMax;
+        Assert.That(clearance, Is.GreaterThanOrEqualTo(height == 720 ? 113 : 95),
             "reserve the bottom controls and clearance even as text wraps");
     }
 
@@ -646,6 +657,7 @@ public sealed class RackTabletFitTests
         Open(1600, 900);
         settings.scale = height / 900f;
         page.Clear();
+        page.RemoveFromClassList("tablet");
         page.EnableInClassList("compact", height == 720);
         var display = new RackDisplay();
         var hud = new RackWalkHud(page);
