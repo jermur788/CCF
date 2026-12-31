@@ -63,9 +63,7 @@ internal static class TerrainSurveyGrid
                 return Refuse(TerrainImportIssueCode.NoDataGapTooLarge,
                     TerrainElevationGrid.Invariant($"No ground reading within {MaxGapM} m of node ({x}, {z})."), gaps: 1);
 
-            // If a close pair dominates the fit, give the wider neighbourhood an equal say before declining.
-            if (!TryFit(nearby, x, z, weightByDistance: true, out double height) &&
-                !TryFit(nearby, x, z, weightByDistance: false, out height))
+            if (!TryFit(nearby, x, z, out double height))
                 return Refuse(TerrainImportIssueCode.GridTooSmall,
                     TerrainElevationGrid.Invariant($"Need three or more ground positions spread in two directions within {RadiusM} m of ({x}, {z}) to avoid amplifying survey error."));
 
@@ -93,7 +91,7 @@ internal static class TerrainSurveyGrid
         return proximity * proximity;
     }
 
-    private static bool TryFit(List<SurveyPoint> points, double x, double z, bool weightByDistance, out double height)
+    private static bool TryFit(List<SurveyPoint> points, double x, double z, out double height)
     {
         height = 0;
         if (points.Count < 3) return false;
@@ -106,7 +104,7 @@ internal static class TerrainSurveyGrid
         {
             double d2 = DistanceSquared(p, x, z);
             if (d2 == 0) exact = p.ElevationM;
-            double w = weightByDistance ? Weight(d2) : 1;
+            double w = Weight(d2);
             total += w;
             meanX += w * (p.X - x);
             meanZ += w * (p.Z - z);
@@ -118,7 +116,7 @@ internal static class TerrainSurveyGrid
         double xx = 0, xz = 0, zz = 0;
         foreach (var p in points)
         {
-            double w = weightByDistance ? Weight(DistanceSquared(p, x, z)) : 1;
+            double w = Weight(DistanceSquared(p, x, z));
             double dx = (p.X - x) - meanX, dz = (p.Z - z) - meanZ;
             xx += w * dx * dx;
             xz += w * dx * dz;
@@ -141,7 +139,7 @@ internal static class TerrainSurveyGrid
         for (int i = 1; i < points.Count; i++)
         {
             var p = points[i];
-            double w = weightByDistance ? Weight(DistanceSquared(p, x, z)) : 1;
+            double w = Weight(DistanceSquared(p, x, z));
             double dx = (p.X - x) - meanX, dz = (p.Z - z) - meanZ;
             double coefficient = w * (1 / total + scaleX * dx + scaleZ * dz);
             datumCoefficient -= coefficient;
