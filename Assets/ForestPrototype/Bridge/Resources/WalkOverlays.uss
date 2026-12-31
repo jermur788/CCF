@@ -428,11 +428,11 @@
     flex-direction: row; align-items: center; justify-content: space-between;
 }
 .field-top > * { flex-shrink: 0; }
-#journal-shade { position: absolute; top: 0; left: -27px; right: -27px; height: 165px; }
+#journal-shade { position: absolute; top: 0; left: -27px; right: -27px; height: 195px; }
 .journal-text {
     margin: 0; padding: 0; flex-shrink: 0; white-space: nowrap; color: #fffbeb;
     -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); font-size: 16px;
-    -unity-text-align: middle-left; text-shadow: 0 1px 3px rgba(0, 9, 6, 0.96);
+    -unity-text-align: middle-left; text-shadow: 0 1px 2px #030e0b;
 }
 .compact .journal-text { font-size: 18px; }
 #sprig { width: 40px; height: 40px; margin-right: 9px; }

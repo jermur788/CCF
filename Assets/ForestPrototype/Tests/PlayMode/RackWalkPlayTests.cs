@@ -163,6 +163,7 @@ public sealed class RackWalkPlayTests
             Assert.That(compass.xMax, Is.LessThan(detail.xMin));
             Assert.That(detail.width, Is.InRange(350, 450));
             var status = root.Q(className: "field-top").worldBound;
+            Assert.That(root.Q(className: "field-top").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
             Assert.That(status.width, Is.InRange(1540, 1560), "Full journal between the two page margins");
             Assert.That(status.yMax, Is.LessThanOrEqualTo(61));
             Assert.That(status.Overlaps(compass), Is.False);

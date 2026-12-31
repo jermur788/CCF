@@ -146,7 +146,7 @@ public sealed class RackTabletFitTests
         Assert.That(line.Q<Label>("count-HabitatTree").text, Is.EqualTo("1 Habitat"));
         Assert.That(line.Q<Label>("count-PendingFell").text, Is.EqualTo("3 Fell"));
         Draw(marks, preview: true);
-        Assert.That(Read("message"), Is.EqualTo("Orange outlines show proposed gaps   ·   [Q] Hide outlines"));
+        Assert.That(Read("message"), Is.EqualTo("Orange outlines show proposed gaps\n[Q] Hide outlines"));
         Assert.That(Read("title"), Is.Null);
         Assert.That(Read("objective"), Is.Null);
         Draw(marks, plant: true);
@@ -170,9 +170,10 @@ public sealed class RackTabletFitTests
         Draw(marks);
         Assert.That(Read("title"), Is.EqualTo("Draft marks"));
         // A new frame with the same input must not even format the numeric labels.
-        var text = line.Q<Label>("count-CropTree").text;
+        var count = line.Q<Label>("count-CropTree");
+        count.text = "sentinel";
         Draw(marks);
-        Assert.That(line.Q<Label>("count-CropTree").text, Is.SameAs(text));
+        Assert.That(count.text, Is.EqualTo("sentinel"), "an identical frame rewrote the label");
         Draw(marks, known: false);
         Assert.That(Read("title"), Is.Null);
         Assert.That(Read("habitat"), Is.Null);

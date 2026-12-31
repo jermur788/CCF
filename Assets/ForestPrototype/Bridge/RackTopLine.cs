@@ -90,7 +90,7 @@ internal sealed class RackTopLine : VisualElement
         drawn = true;
         last = s;
         bool frame = s.Hud == FootHud.FieldFrame;
-        Show(this, !s.Expanded && (frame || !s.Marking || s.Previewing));
+        Show(this, !s.Expanded && (frame || !s.Marking && !s.Teaching || s.Previewing));
         if (s.Expanded) return;
 
         var map = s.CurrentMap;
@@ -133,7 +133,7 @@ internal sealed class RackTopLine : VisualElement
         mix.text = phrase ?? "";
         EnableInClassList("dense", budget && (phrase?.Length > 32 || value?.Length > 10 || balance?.Length > 10 || s.Year > 99));
 
-        string status = s.Previewing ? "Orange outlines show proposed gaps   ·   [Q] Hide outlines" :
+        string status = s.Previewing ? "Orange outlines show proposed gaps\n[Q] Hide outlines" :
             s.PartialRack ? "Marks unavailable · Rack not fully loaded" :
             !s.Marking ? s.ReadOnlyReason ?? "[E]   Inspect   ·   [Tab]   Tablet" : null;
         Show(message, status != null);
@@ -153,19 +153,23 @@ internal sealed class RackTopLine : VisualElement
     static void Shade(MeshGenerationContext ctx)
     {
         var rect = ctx.visualElement.contentRect;
-        var mesh = ctx.Allocate(10, 24);
+        var mesh = ctx.Allocate(14, 36);
         void Row(float y, byte alpha)
         {
             var colour = new Color32(3, 18, 14, alpha);
             mesh.SetNextVertex(new Vertex { position = new Vector3(0, y, Vertex.nearZ), tint = colour });
             mesh.SetNextVertex(new Vertex { position = new Vector3(rect.width, y, Vertex.nearZ), tint = colour });
         }
-        Row(0, 170);
-        Row(47, 150);
-        Row(85, 87);
-        Row(127, 22);
+        // The player blends in linear light. Keep the sky behind the gold
+        // text dark enough even at the bottom of the free-walk prompt.
+        Row(0, 225);
+        Row(45, 217);
+        Row(78, 209);
+        Row(102, 166);
+        Row(137, 79);
+        Row(167, 19);
         Row(rect.height, 0);
-        for (ushort i = 0; i < 8; i += 2)
+        for (ushort i = 0; i < 12; i += 2)
         {
             mesh.SetNextIndex(i);
             mesh.SetNextIndex((ushort)(i + 1));
@@ -180,9 +184,9 @@ internal sealed class RackTopLine : VisualElement
     {
         var pen = ctx.painter2D;
         pen.lineCap = LineCap.Round;
-        void Twig(float x, float y, float endX, float endY, float weight = 1.45f) =>
+        void Twig(float x, float y, float endX, float endY, float weight = 1.25f) =>
             RackInk.Stroke(pen, new Color32(219, 244, 190, 255), weight, new Vector2(x, y), new Vector2(endX, endY));
-        Twig(3, 35, 36, 3, 1.9f);
+        Twig(3, 35, 36, 3, 1.65f);
         Twig(13, 25, 16, 11);
         Twig(20, 19, 34, 15);
         for (int i = 0; i < 4; i++)
