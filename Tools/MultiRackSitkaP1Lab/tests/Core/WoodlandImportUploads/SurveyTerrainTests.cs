@@ -80,6 +80,55 @@ internal static class SurveyTerrainTests
             True(!JsonSerializer.Serialize(absent).Contains("SurveyTerrain", StringComparison.Ordinal), "optional property omitted");
         });
 
+        Add(Suite, "an uneven row cannot supply the cross-slope to unmeasured trees", () =>
+        {
+            const string corners = "w1,0,0,\nw2,0,28,\ne1,30,0,\ne2,30,28,\n";
+            const string row = "r1,15,0,100\nr2,15.1,4,100.1\nr3,15,8,100\nr4,15.1,12,100.1\n" +
+                "r5,14.9,16,100\nr6,15.1,20,100.1\nr7,15,24,100\nr8,15,28,100.1\n";
+            Declined(Read(Header + corners + row), "two directions");
+        });
+
+        Add(Suite, "fully measured shelterbelt inside a wider surveyed boundary lacks support", () =>
+        {
+            const string belt = "a,10,1,100\nb,10.1,4,100.05\nc,9.9,8,99.95\nd,10,12,100\ne,10.1,16,100.05\nf,10,19,100\n";
+            Declined(Read(Header + belt, Square(20)), "two directions");
+        });
+
+        Add(Suite, "two close parallel rows cannot define a whole plot", () =>
+        {
+            const string rows = "a,9,1,100\nb,9,10,100\nc,9,19,100\nd,10,1,100.2\ne,10,10,100.2\nf,10,19,100.2\n";
+            Declined(Read(Header + rows, Square(20)), "two directions");
+        });
+
+        Add(Suite, "a small clump cannot carry a slope to distant corners", () =>
+        {
+            const string clump = "a,9,9,100\nb,9,11,100.2\nc,11,9,100.1\nd,11,11,100.3\n";
+            Declined(Read(Header + clump, Square(20)), "two directions");
+        });
+
+        Add(Suite, "well-spread noisy readings retain the slope and survive shuffled IDs", () =>
+        {
+            string[] samples = [
+                "1,1,0.12", "5.2,0.8,0.59", "9,1,0.45",
+                "0.9,5,-1.03", "5.1,5.3,-0.36", "9.2,4.9,-0.18",
+                "1,9,-1.55", "4.9,9.3,-1.47", "9,9,-0.79"];
+            var original = Grid(Read(Header + string.Join("\n", samples.Select((s, i) => $"t{i},{s}")), Square(10)));
+            var shuffled = Grid(Read(Header + string.Join("\n", samples.Reverse().Select((s, i) => $"t{i},{s}")), Square(10)));
+            Eq(original.ComputeDeterministicHash(), shuffled.ComputeDeterministicHash(), "independent of ID order");
+            for (double z = 0; z <= 10; z += 2.5)
+            for (double x = 0; x <= 10; x += 2.5)
+                ApproxEq(0.1 * x - 0.2 * z, original.GetElevationM(x, z), 0.5, "noisy plane");
+        });
+
+        Add(Suite, "the default terrain gap code is missing, other negative heights remain valid", () =>
+        {
+            const string gaps = "a,0,0,-9999\nb,10,0,-9999.0\nc,0,10,-9999\n";
+            Declined(Read(Header + gaps), "three distinct");
+            Eq(Grid(Read(Partial)).ComputeDeterministicHash(),
+                Grid(Read(Partial.Replace("10,10,", "10,10,-9999", StringComparison.Ordinal))).ComputeDeterministicHash(), "same as blank");
+            Eq(-9999.1, Grid(Read(Header + gaps.Replace("-9999.0", "-9999", StringComparison.Ordinal).Replace("-9999", "-9999.1", StringComparison.Ordinal))).GetElevationM(0, 0), "exact code only");
+        });
+
         Add(Suite, "row order, decimal culture, aliases, NA and TSV give the same grid hash", () =>
         {
             var expected = Grid(Read(Partial)).ComputeDeterministicHash();
@@ -151,10 +200,15 @@ internal static class SurveyTerrainTests
 
         Add(Suite, "surveyed boundary controls coverage and the 20 m limit is inclusive", () =>
         {
-            const string rows = "a,0,0,12\nb,5,0,12\nc,0,5,12\nd,5,5,12\nf,5,2.5,12\n";
-            var atLimit = Read(Header + rows + "e,25,5,\n");
-            Eq(25d, Grid(atLimit).MaxX, "cover trees missing elevation");
-            var gap = Read(Header + rows, Square(25));
+            // Both sides support the slope. The middle nodes are exactly 20 m from the nearest columns.
+            var rows = new List<string>();
+            foreach (int x in new[] { 0, 10, 50, 60 })
+            foreach (double z in new[] { 0, 2.5, 5 })
+                rows.Add(FormattableString.Invariant($"p{x}-{z},{x},{z},12"));
+            string atLimit = Header + string.Join("\n", rows);
+            Eq(12d, Grid(Read(atLimit)).GetElevationM(30, 2.5), "20 m allowed");
+            var gap = Read(atLimit.Replace(",50,", ",50.1,", StringComparison.Ordinal)
+                                  .Replace(",10,", ",9.9,", StringComparison.Ordinal));
             Declined(gap, "within 20 m");
             Eq(TerrainImportIssueCode.NoDataGapTooLarge, gap.SurveyTerrain!.Issues.Single().Code, "nodata");
             Eq(1, gap.SurveyTerrain.NoDataCellCount, "stop at first gap");
