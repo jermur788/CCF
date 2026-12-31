@@ -58,14 +58,14 @@ My separate measure on the lettering itself gave at least 6.48:1 on 92 frames.
 
 I reran both suites on the reviewed commit: **1,158 EditMode and 17 PlayMode passed**, none failed or skipped. Compared by name with the first review, nothing was lost and nine EditMode cases were added. My list matches the builder's. I read every changed expectation. The only altered one is the Q text, which now includes the counts. The rest are additions.
 
-**Faults.** I ran 31 single faults: the 13 from the first review and 18 new ones on the changed code. 27 were caught. All controls passed. The faults existed only in private copies; the worktree source hashes were unchanged afterwards. Afterwards I recompiled the clean source and checked that no fault was left in the compiled game. Patch: `logs/rev2-faults.patch`.
+**Faults.** I ran 29 single faults: the 13 from the first review and 16 new ones on the changed code. 25 were caught, including all 13. All controls passed. The faults existed only in private copies; the worktree source hashes were unchanged afterwards. Afterwards I recompiled the clean source and checked that no fault was left in the compiled game. Patch: `logs/rev2-faults.patch`.
 
 My first fault run was invalid: a leftover compile server had compiled the original files. I discarded it, stopped the server, and confirmed that every fault was compiled in before counting results.
 
 ## Notes (not blocking)
 
-- **N4.** `RackTopLine.cs:159`: nothing tests that Q leaves out the counts when progress is unknown. Removing the `s.HasProgress` guard would show three invented zeroes and still pass. The code is right today, and the current server always sends progress on a marking walk.
-- **N5.** `RackTopLine.cs:104`: no test says that the rack name stays at the left in Minimal Sight and Hidden, or that the message text is right-aligned (`WalkOverlays.uss:467`). Either could move sideways unnoticed. In the player both are in the right place. The tests do check that the name shows, that the slot is at the right edge and that nothing overlaps.
+- **N4.** `RackTopLine.cs:158`: nothing tests that Q leaves out the counts when progress is unknown. Removing the `s.HasProgress` guard would show three invented zeroes and still pass. The code is right today, and the current server always sends progress on a marking walk.
+- **N5.** `RackTopLine.cs:103`: no test says that the rack name stays at the left in Minimal Sight and Hidden, or that the message text is right-aligned (`WalkOverlays.uss:467`). Either could move sideways unnoticed. In the player both are in the right place. The tests do check that the name shows, that the slot is at the right edge and that nothing overlaps.
 - **N6.** With Q on, the counts are plain words without "Draft marks" or symbols. If the only Fell mark was made before this walk, the player sees an outlined gap beside "0 Fell". This follows from the owner's choice to count only this walk's marks.
 
 The fourth surviving fault, `memoPartial`, needs no test: whether a rack is partly loaded changes only together with other compared values.
