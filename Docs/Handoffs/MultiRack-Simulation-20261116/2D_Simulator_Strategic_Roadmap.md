@@ -53,7 +53,7 @@
   * **3D Scenario 2 Mixed-Woodland Asset Packs (`b2d8610b` — Approved & Combined 2026-12-25):** Merged `feat/unity-3d-scenario2-asset-packs-20261225` adding Scots pine, downy birch, common alder, dedicated Habitat oak and beech models (with seated bark fungi/hollows and height/origin fixes), deadwood, shaped brash heaps, rounded hedge ends, open entry gate, rack dressing, light-placed understorey shrubs, and a steep-angle low-mark raycast fix.
   * **Uneven Ground & Sloped Walk (`acaa375c`).** The Unity walk follows hills from the engine’s elevation grid. The guide wording has been updated.
   * **3D Codebase Audit (Unmerged Reference Branch `4f9debda` — Never Merge):** Logged top reliability leads: 3-in-482 start-up crash (needs time-boxed crash-dump capture), cancel-and-reopen rack lock race (needs small 2D + 3D fix), sunlit-gap FPS / single 1.16 s stall, brief stale tablet competitor advice after clearing a Crop Tree, and walk-camera-only scope for the depth-first speedup.
-* **First-Person Hand Attachment:** Spray canister and Field Tablet hand sockets are ready on `integration/unity-3d`; wiring held pending owner visual sign-off on phone preview renders.
+* **First-Person Hand Attachment:** The spray canister and Field Tablet hand wiring was merged into `origin/integration/unity-3d` in `334cfe6a6`.
 * **3D Spatial Woodland Audio:** Remains **parked** for human-curated or field-recorded Irish woodland audio.
 
 ### 3D Cleanup Pass — Running on Fedora (2026-12-30)
@@ -83,7 +83,7 @@
    * **2D + 3D Reliability Pass:** Fix the `R-01` two-step Stand Map click race (plus `F-04` Spot Clear lock, `R-04` salvage Remove, `R-02` check), the 3D cancel-and-reopen lock race, brief stale tablet advice, and the competitor-strength browser rule leak (`turntable.js` -> engine label). Optionally run a time-boxed crash-dump capture for the 3-in-482 Unity start-up crash.
    * **Worktree Setup Script & Browser Guard:** One setup script for `.p0ref`/defaults plus hard browser timeouts and software-graphics fail-fast.
    * **Post-Packaging Dead-Code & Wording Cleanup:** Run the verified C# Engine/API dead-code cleanup (156 lines) and, after Scenario 1 packaging, the Browser UI dead-code cleanup + 3 MB old intro image deletion + remaining quick-win wording/comment fixes.
-3. **Forester Review Pack & First-Person Hand Attachment:** Draft the plain-English **Forester Review Pack & First-Time Tester Guide**; wire the Blender first-person hand to the spray canister and Field Tablet on `origin/integration/unity-3d` once phone previews are signed off.
+3. **Forester Review Pack & First-Person Hand Attachment:** Draft the plain-English **Forester Review Pack & First-Time Tester Guide**. The first-person hand wiring is complete (`334cfe6a6`).
 4. **Complete Offline TreeGen v2.24.0 Ten-Template Pilot (Zero CCF Edits):** Run the 10-template comparison across Gates 1–4 before any integration decision.
 5. **Next-Wave Features (After Scenario 1 Package):** **Scenario 2 (*Working Mixed Forest*) Stage 4** is now combined. Resolve the review blockers on the **Common alder spot-clearing fix** (`04b4a75a`); connect banked **deer stem-form damage & perimeter fencing** into live gameplay; consider any further **Open-Source Satellite Map** controls beyond the local image backdrop (if wanted); and advance **Pure-Engine Realism** (thinning damage, pruning value, mixed-broadleaf crowding).
 

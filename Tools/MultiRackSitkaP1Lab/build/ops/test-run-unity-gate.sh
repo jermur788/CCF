@@ -31,6 +31,29 @@ if kind != 'editor':
     log = arg('-logFile')
     if kind != 'nolog':
         diagnostics = {
+            'raised_pass': 'ArgumentOutOfRangeException: bad index\nMFM11_UNITY_PASS checks=2\n',
+            'raised': 'ArgumentOutOfRangeException: Index was out of range.\n',
+            'unity_exception': '[Editor] UnityEngine.UnityException: bad scene\n',
+            'logged_exception': 'UnityEngine.Debug:LogException(Exception)\n',
+            'parity_fail': 'StandMapParity: FAIL\n',
+            'gate_fail': 'GATE RESULT: FAIL\n',
+            'result_fail': 'Result FAIL\n',
+            'check_fail': 'SENN_MARKER FAIL compact-crop\n',
+            'failed_checks': 'checks=3 failures=2\n',
+            'error_count': 'error count = 2\n',
+            'failed_count': 'Failed: 2\n',
+            'failed_gate': 'UX_QUAL_FAILED shots=2\n',
+            'missing_method': 'Could not find method Tool.Run\n',
+            'threw': 'executeMethod method Tool.Run threw exception.\n',
+            'execute_fail': 'Failed to execute method Tool.Run\n',
+            'exception': 'System.InvalidOperationException: test\n',
+            'debug_error': 'UnityEngine.Debug:LogError (object)\n',
+            'method_error': 'Error: method failed\n',
+            'unresolved': "executeMethod class 'Example' could not be found.\n",
+            'abort': 'Aborting batchmode due to failure\n',
+            'verdict': 'MFM_UNITY_PASS checks=1\nMFM_UNITY_FAIL checks=2\n',
+            'prefix': 'MFM_UNITY_PASS_MORE\n',
+            'echo': 'command line: -arg MFM_UNITY_PASS\n',
             'error': 'x.cs(1,2): error CS0001: sample\n',
             'compiler': 'Scripts have compiler errors.\n',
             'compile_failed': 'Compilation failed: 1 error(s)\n',
@@ -45,6 +68,31 @@ if kind != 'editor':
         }
         log.write_text('begin\nx.cs(1,2): warning CS1234: sample\n' +
                        diagnostics.get(kind, '') + 'shutdown complete\n')
+        if kind == 'stale_log':
+            os.utime(log, (1, 1))
+        if kind in ('empty_log', 'blank_log'):
+            log.write_text('' if kind == 'empty_log' else ' \t\n')
+        if kind.startswith('healthy'):
+            with log.open('a') as stream:
+                stream.write(
+                    '0.1 kb 0.0% Packages/sample/GraphPointerException.cs\n'
+                    '[vulkan] Failed to load device function vkCmdDebugMarkerBeginEXT\n'
+                    '[vulkan] Failed to load device function vkGetFramebufferTilePropertiesQCOM\n'
+                    'UI.Render:EvaluateChain (single,System.Exception&) (at Sample.cs:24)\n'
+                    'UI.Render:Draw (System.Exception, Object)\n'
+                    '[Licensing::Module] Error: Access token [redacted] unavailable; failed to update\n'
+                    'CHECK_PASS CAPTURE_SIZE_failed-expanded capture=640x480\n'
+                    'CHECK_PASS NAMED_TOGGLE_AND_BODY_failed\n'
+                    'FMOD failed to initialize any audio devices, running on emulated output.\n'
+                    'CHECK_PASS failed work event count preserved\n'
+                    'CHECK_PASS no exception was thrown from the menu\n'
+                    'CHECK_PASS parse error: invalid input was rejected\n'
+                    'CALIBRATION validation-error=2.1E-4px\n'
+                    'Failed: 0\n0 FAILED\nerror count = 0\nchecks=3 failures=0\n')
+            kind = kind.removeprefix('healthy')
+        if kind.endswith('_PASS'):
+            with log.open('a') as stream:
+                print(kind, 'checks=2', file=stream)
     if '-buildLinux64Player' in args and kind != 'nobuild':
         arg('-buildLinux64Player').write_text('mock player')
     if '-testResults' in args and kind != 'missing':
@@ -169,6 +217,104 @@ class Gates(unittest.TestCase):
                 self.assertEqual(argv[argv.index('-buildLinux64Player')+1], info['build'])
                 self.assertTrue(Path(info['build']).is_file())
 
+    def test_method(self):
+        name = 'Example.Tools_2.Build'
+        tail = ['-job-worker-count', '2', '-desiredWorkerCount', '1', '-out', 'A B; $(false)']
+        info = self.check(0, 'method', ['-executeMethod', name, '--nographics', '--', *tail])
+        self.assertEqual(info['execute_method'], name)
+        argv = self.launched()
+        self.assertEqual(argv[argv.index('-nographics'):], ['-nographics', '-executeMethod', name, *tail])
+        self.assertNotIn('-quit', argv)
+        self.assertNotIn('-runTests', argv)
+        self.assertNotIn('-buildLinux64Player', argv)
+        self.check(0, 'method', ['--execute-method', 'Tool.Run', '--quit-after-method'])
+        self.assertEqual(self.launched()[-3:], ['-executeMethod', 'Tool.Run', '-quit'])
+
+    def test_project_methods(self):
+        for name, marker, batch in [
+            ('LinuxPlayerBuilder.Build', 'S1B_LINUX_BUILD_PASS', True),
+            ('WindowsCandidateBuilder.Build', 'S1B_WINDOWS_BUILD_PASS', True),
+            ('MfmUnityCompileCheck.Begin', 'MFM_UNITY_PASS', False),
+            ('Mfm11CalibrationImpactGate.Begin', 'MFM11_UNITY_PASS', False),
+        ]:
+            options = ['-executeMethod', name]
+            info = self.check(125, 'method', options)
+            self.assertIn(marker, info['issues'][0])
+            self.check(0, 'method', options, kind=marker)
+            argv = json.loads(self.launch.read_text())[1]
+            self.assertEqual('-batchmode' in argv, batch)
+            self.assertEqual(argv[-2:], options)
+            self.assertNotIn('-quit', argv)
+            self.launch.unlink()
+            self.check(2, 'method', options + ['--quit-after-method'])
+            if not batch:
+                self.check(2, 'method', options + ['--nographics'])
+                self.check(2, 'method', options + ['--', '-nographics'])
+            self.assertFalse(self.launch.exists())
+
+    def test_method_evidence(self):
+        options = ['-executeMethod', 'Tool.Run']
+        self.check(0, 'method', options, kind='startup')
+        info = self.check(23, 'method', options, status=23)
+        self.assertEqual(info['unity_exit'], 23)
+        for kind in ('nolog', 'empty_log', 'blank_log', 'stale_log', 'error', 'shader',
+                     'exception', 'method_error', 'debug_error', 'unresolved', 'abort'):
+            with self.subTest(kind=kind):
+                info = self.check(125, 'method', options, kind=kind)
+                self.assertEqual(info['unity_exit'], 0)
+                self.assertEqual(info['reason'], 'invalid evidence')
+        for kind in ('prefix', 'echo', 'verdict'):
+            self.check(125, 'method', ['-executeMethod', 'MfmUnityCompileCheck.Begin'], kind=kind)
+
+    def test_method_healthy_diagnostics(self):
+        for name, marker in [
+            ('LinuxPlayerBuilder.Build', 'S1B_LINUX_BUILD_PASS'),
+            ('WindowsCandidateBuilder.Build', 'S1B_WINDOWS_BUILD_PASS'),
+            ('MfmUnityCompileCheck.Begin', 'MFM_UNITY_PASS'),
+            ('Mfm11CalibrationImpactGate.Begin', 'MFM11_UNITY_PASS'),
+            ('Tool.Run', ''),
+        ]:
+            with self.subTest(method=name):
+                info = self.check(0, 'method', ['-executeMethod', name], kind='healthy' + marker)
+                self.assertEqual(info['errors'], 0)
+
+    def test_method_failure_diagnostics(self):
+        for kind in ('raised', 'unity_exception', 'logged_exception', 'parity_fail', 'gate_fail',
+                     'result_fail', 'check_fail', 'failed_checks', 'error_count', 'failed_count',
+                     'failed_gate', 'execute_fail', 'missing_method', 'threw'):
+            with self.subTest(kind=kind):
+                info = self.check(125, 'method', ['-executeMethod', 'Tool.Run'], kind=kind)
+                self.assertEqual((info['unity_exit'], info['errors']), (0, 1))
+                self.assertIn('Editor log contains errors', info['issues'])
+
+        info = self.check(125, 'method', ['-executeMethod', 'Mfm11CalibrationImpactGate.Begin'],
+                          kind='raised_pass')
+        self.assertEqual(info['errors'], 1)
+
+    def test_method_validation(self):
+        for name in ('', ' ', 'A', '.A.B', 'A..B', 'A.B.', 'A.2B', '2A.B', 'A.B\n',
+                     'A. B', 'A.B C', 'A.B\t', '-A.B', 'A-B.C', 'A.B;id', 'A.B|id',
+                     'A.B&', 'A.$(id)', 'A.B()', 'A.B*', 'A.B/../C', 'A.B"'):
+            with self.subTest(name=name):
+                self.check(2, 'method', ['-executeMethod', name])
+        options = ['-executeMethod', 'A.B']
+        for case in ([], ['-executeMethod'], ['-executeMethod', '--dry-run'],
+                     options * 2, options + ['--execute-method=C.D']):
+            self.check(2, 'method', case)
+        self.check(2, 'compile', options)
+        self.check(2, 'build', ['--quit-after-method'])
+        self.assertFalse(self.launch.exists() or self.artifacts.exists())
+
+    def test_method_smuggling(self):
+        for flag in ('-executeMethod', '--EXECUTEMETHOD=C.D', '--execute-method', '-quit',
+                     ' -logFile', '-testResults:other', '-projectPath elsewhere',
+                     '-batchMode', '-runTests', '-buildLinux64Player', '-serial', '--allow-stale-lock'):
+            with self.subTest(flag=flag):
+                self.check(2, 'method', ['-executeMethod', 'A.B', '--', flag, 'C.D'])
+        self.check(2, 'method', ['-executeMethod', 'MfmUnityCompileCheck.Begin', '--',
+                                 '-arg', 'MFM_UNITY_PASS checks=1'])
+        self.assertFalse(self.launch.exists() or self.artifacts.exists())
+
     def test_startup_messages(self):
         for mode in ('compile', 'editmode', 'playmode', 'build'):
             info = self.check(0, mode, kind='startup')
@@ -233,6 +379,129 @@ class Gates(unittest.TestCase):
             self.check(125, project='alias/')
         self.assertEqual(lock.read_text(), 'owned')
         self.assertFalse(self.launch.exists())
+
+    def make_lock(self):
+        lock = self.project / 'Temp/UnityLockfile'
+        lock.parent.mkdir()
+        lock.write_text('leave this intact')
+        return lock
+
+    def test_idle_lock(self):
+        lock = self.make_lock()
+        before = lock.stat()
+        for flags in ([], ['--dry-run']):
+            info = self.check(125, extra=flags)
+            self.assertIn('looks stale', info['reason'])
+            self.assertIn('--allow-stale-lock', info['reason'])
+        info = self.check(0, extra=['--allow-stale-lock', '--dry-run'])
+        self.assertEqual(info['reason'], 'dry run')
+        self.assertFalse(self.launch.exists() or self.artifacts.exists())
+        self.assertEqual(lock.stat().st_ctime_ns, before.st_ctime_ns)
+        self.check(0, extra=['--allow-stale-lock'], project='alias/')
+        self.launched()
+        self.assertEqual(lock.stat().st_ino, before.st_ino)
+        self.assertEqual(lock.stat().st_ctime_ns, before.st_ctime_ns)
+        self.assertEqual(lock.read_text(), 'leave this intact')
+
+    def test_held_lock(self):
+        lock = self.make_lock()
+        for locker in (None, fcntl.flock, fcntl.lockf):
+            with lock.open('r+') as handle, self.subTest(locker=locker):
+                if locker:
+                    locker(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                for flags in ([], ['--allow-stale-lock'], ['--allow-stale-lock', '--dry-run']):
+                    info = self.check(125, extra=flags)
+                    self.assertIn('held open', info['reason'])
+                    self.assertNotIn('looks stale', info['reason'])
+                self.assertTrue(os.path.samestat(lock.stat(), os.fstat(handle.fileno())))
+        self.assertEqual(lock.read_text(), 'leave this intact')
+        self.assertFalse(self.launch.exists() or self.artifacts.exists())
+
+    def test_indirect_lock(self):
+        lock = self.make_lock()
+        target = self.root / 'target'
+        lock.rename(target)
+        for link in (target, self.root / 'missing'):
+            lock.symlink_to(link)
+            for flags in ([], ['--allow-stale-lock']):
+                self.assertIn('unsafe UnityLockfile', self.check(125, extra=flags)['reason'])
+            self.assertEqual(lock.readlink(), link)
+            lock.unlink()
+        lock.hardlink_to(target)
+        self.check(125, extra=['--allow-stale-lock'])
+        lock.unlink()
+        lock.mkdir()
+        self.check(125, extra=['--allow-stale-lock'])
+        self.assertTrue(lock.is_dir())
+        self.assertEqual(target.read_text(), 'leave this intact')
+        self.assertFalse(self.launch.exists() or self.artifacts.exists())
+
+    def test_editor_with_lock(self):
+        lock = self.make_lock()
+        for argv in (['-projectPath', 'alias/'], []):
+            command = self.command(kind='editor')
+            command['args'] = [str(self.mock), *argv]
+            editor = self.ready(command)
+            self.launch.unlink()
+            for flags in ([], ['--allow-stale-lock']):
+                info = self.check(125, extra=flags)
+                self.assertIn('live Editor', info['reason'])
+                self.assertIn(str(editor.pid), info['reason'])
+                self.assertFalse(self.launch.exists() or self.artifacts.exists())
+                self.assertIsNone(editor.poll())
+            editor.terminate()
+            editor.communicate(timeout=3)
+        self.assertEqual(lock.read_text(), 'leave this intact')
+
+    def test_lock_uncertainty(self):
+        # Simulate host restrictions and a precise rename during setup only
+        # in a private copy. No real process, mount or permission changes.
+        lock = self.make_lock()
+        fixture = self.root / 'fixture'
+        prefix = """
+import os
+from pathlib import Path
+scenario = os.environ['SCENARIO']
+if scenario == 'hidepid':
+    Path.read_text = lambda *a, **kw: 'proc /proc proc rw,hidepid=2 0 0'
+elif scenario == 'denied':
+    def unreadable(self):
+        raise PermissionError
+    Path.read_bytes = unreadable
+elif scenario in ('rename', 'contested', 'lost_visibility'):
+    mkdir = Path.mkdir
+    def race(self, *a, **kw):
+        mkdir(self, *a, **kw)
+        if self.name == 'results space':
+            path = Path('game space/Temp/UnityLockfile')
+            if scenario == 'lost_visibility':
+                def unreadable(self):
+                    raise PermissionError
+                Path.read_bytes = unreadable
+            elif scenario == 'rename':
+                path.rename('old')
+                path.write_text('replacement')
+            else:
+                try:
+                    os.close(os.open(path, os.O_RDONLY | os.O_NONBLOCK))
+                except BlockingIOError:
+                    pass  # The attempted open signals a lease break.
+    Path.mkdir = race
+"""
+        source = wrapper.read_text()
+        fixture.write_text(source.replace("<<'PY'\n", "<<'PY'\n" + prefix, 1))
+        fixture.chmod(0o700)
+        for kind, expected in [('hidepid', 'visibility restricted'), ('denied', 'visibility restricted'),
+                               ('lost_visibility', 'visibility restricted'),
+                               ('contested', 'lease contested'), ('rename', 'changed')]:
+            command = self.command(extra=['--allow-stale-lock'], kind=kind)
+            command['args'][0] = str(fixture)
+            result = subprocess.run(**command, timeout=6)
+            self.assertEqual(result.returncode, 125, result.stderr + result.stdout)
+            self.assertIn(expected, json.loads(result.stdout)['reason'])
+            self.assertFalse(self.launch.exists())
+        self.assertEqual(lock.read_text(), 'replacement')
+        self.assertEqual((self.root / 'old').read_text(), 'leave this intact')
 
     def ready(self, command):
         process = subprocess.Popen(**command, start_new_session=True)
