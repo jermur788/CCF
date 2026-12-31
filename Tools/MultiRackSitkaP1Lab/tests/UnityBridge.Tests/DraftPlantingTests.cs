@@ -96,7 +96,7 @@ static class DraftPlantingTests
         static JsonNode Only(JsonNode reply) => Items(reply["planting"]!["results"]).Single();
 
         var status = await h.Call(Bridge + "status");
-        h.Check(Keys(status)[^1] == "draftPlanting" && (bool)status["draftPlanting"]! && (int)status["contract"]! == 2,
+        h.Check(Keys(status).Contains("draftPlanting") && (bool)status["draftPlanting"]! && (int)status["contract"]! == 2,
             "status says the planting list is supported, and the contract version stays 2");
 
         // Six free places in Rack 1, each well clear of every living tree and of each other, and one living tree of Rack 1.

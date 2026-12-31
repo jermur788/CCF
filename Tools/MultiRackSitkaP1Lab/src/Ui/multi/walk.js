@@ -1,7 +1,7 @@
 import { announce, currentFence } from './api.js';
 import { POCKET_OBJECTIVE, WALK_OBJECTIVE } from './tutorial/lessons/01-reading-releasing.js';
 import { reread } from './commands.js';
-import { allAreas, byId, hooks, rackIndex, rackName, readAutoSwitchToFell, rootKey, state, treeLabel, whenIdle } from './store.js';
+import { allAreas, byId, hooks, rackIndex, rackName, readAutoSwitchToFell, readGroundPin, rootKey, state, treeLabel, whenIdle } from './store.js';
 import { loadingScreenShown, setLoadingScreenStatus } from './intro/intro.js';
 
 const markNames = { CropTree: 'Crop Tree', HabitatTree: 'Habitat Tree', PendingFell: 'Pending Fell' };
@@ -39,6 +39,11 @@ export function matchesVisit(record, result, view, stage) {
 export function walkPreferences(capabilities, autoSwitchToFell) {
   if (capabilities?.walkPreferences !== true) return {};
   return { preferences: { autoSwitchToFellAfterCropMark: autoSwitchToFell !== false } };
+}
+
+export function walkGroundPin(capabilities) {
+  const groundPin = readGroundPin();
+  return capabilities?.groundPin === true && groundPin ? { groundPin } : {};
 }
 
 export function walkMessage(bridgeUrl, rackIndex, walkKind, settings, walk, stage) {
@@ -477,7 +482,8 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
         notice('This walk is unavailable. Try again or use the Stand Map.');
         return;
       }
-      const walk = await request('walk', { rackIndex: index, fence, ...settings, ...walkPreferences(capabilities, readAutoSwitchToFell()) });
+      const walk = await request('walk', { rackIndex: index, fence, ...settings,
+        ...walkPreferences(capabilities, readAutoSwitchToFell()), ...walkGroundPin(capabilities) });
       const message = walkMessage(bridgeUrl, index, walkKind, settings, walk, stage);
       show(walk);
       if (!message || sessionId !== state.view?.sessionId) {

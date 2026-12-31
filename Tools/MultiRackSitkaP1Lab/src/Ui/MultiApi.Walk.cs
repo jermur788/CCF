@@ -12,13 +12,14 @@ internal sealed partial class PlayerApi
     // walkKind, mode and objective are the optional contract-2 members. A request without all three is a legacy walk.
     // preferences is optional on any walk (MultiApi.UnityBridge.Live.cs WalkPreferences); omitted or null means the defaults.
     private sealed record WalkRequest(int RackIndex, MultiAreaFence Fence, string? WalkKind = null, string? Mode = null,
-        JsonElement Objective = default, JsonElement Preferences = default);
+        JsonElement Objective = default, JsonElement Preferences = default, JsonElement GroundPin = default);
     private sealed record CancelWalkRequest(Guid WalkId);
     private sealed record MarkChange(string TreeId, string? Before, string? After);
 
     private sealed class Walk(int? rackIndex, MultiAreaFence? fence = null, LiveWalkSettings? live = null,
         WalkPreferences? preferences = null)
     {
+        public JsonElement GroundPin { get; init; }
         public MultiAreaFence? Fence { get; } = fence;
         public Guid Id { get; } = Guid.NewGuid();
         public string State { get; set; } = "opening";
@@ -45,18 +46,19 @@ internal sealed partial class PlayerApi
 
         public object Reply()
         {
-            if (Live is null)
-                return new
-                {
-                    walkId = Id, state = State, rackIndex = RackIndex, bufferM = 25,
-                    changes = State is "walking" or "opening" ? [] : changes.Values.ToArray(),
-                };
-            // Contract 2 reports the net changes while the walk is still open, so the page can show live progress.
             var reply = new Dictionary<string, object?>
             {
                 ["walkId"] = Id, ["state"] = State, ["rackIndex"] = RackIndex, ["bufferM"] = 25,
-                ["walkKind"] = Live.WalkKind, ["mode"] = Live.Mode, ["objective"] = Live.Objective,
             };
+            if (Live is null)
+            {
+                reply["changes"] = State is "walking" or "opening" ? Array.Empty<MarkChange>() : changes.Values.ToArray();
+                return WithPin(reply);
+            }
+            // Contract 2 reports the net changes while the walk is still open, so the page can show live progress.
+            reply["walkKind"] = Live.WalkKind;
+            reply["mode"] = Live.Mode;
+            reply["objective"] = Live.Objective;
             if (Live.Notice is not null) reply["notice"] = Live.Notice;
             reply["changes"] = changes.Values.ToArray();
             reply["progress"] = Progress();
@@ -64,6 +66,12 @@ internal sealed partial class PlayerApi
             reply["preferences"] = Preferences.Wire();
             // Left out when the walk added none, so the reply of a marking walk is unchanged.
             if (Planting.Count > 0) reply["planting"] = Planting.ToArray();
+            return WithPin(reply);
+        }
+
+        public object WithPin(Dictionary<string, object?> reply)
+        {
+            if (GroundPin.ValueKind != JsonValueKind.Undefined) reply["groundPin"] = GroundPin;
             return reply;
         }
     }
@@ -108,9 +116,12 @@ internal sealed partial class PlayerApi
             if (ValidateFenceNotice(request.Fence, view) is { } refusal) return refusal;
             if (request.RackIndex < 0 || request.RackIndex >= view.Areas.Count)
                 return new Notice("UnknownRack", "Choose a rack in the current woodland.");
+            if (GroundPinProblem(request.GroundPin, view) is { } pinProblem)
+                return new Notice("BadRequest", pinProblem + "; nothing changed");
             var live = LiveWalkSettingsFor(request, view.Approved is not null);
             if (live is Notice intro) return intro;
-            walk = new Walk(request.RackIndex, request.Fence, (LiveWalkSettings?)live, WalkPreferences.From(request.Preferences));
+            walk = new Walk(request.RackIndex, request.Fence, (LiveWalkSettings?)live, WalkPreferences.From(request.Preferences))
+                { GroundPin = request.GroundPin };
             return walk.Reply();
         });
     }

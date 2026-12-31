@@ -610,8 +610,16 @@
   let releaseIdle;
   export function whenIdle() { return idle; }
 
+  // One page-only walk target in woodland metres. Never part of a save or a desktop message.
+  export function setGroundPin({ x, z, rackId, label }) {
+    state.groundPin = Object.freeze({ x, z, rackId, ...(label === undefined ? {} : { label }) });
+  }
+  export function clearGroundPin() { state.groundPin = null; }
+  export function readGroundPin() { return state.groundPin; }
+
   export const state = {
     view: null,
+    groundPin: null,
     inspection: null, // server payload of the inspected real-woodland survey (+ selectedTreeId), or null in normal play
     scenes: {},
     labels: null,
@@ -949,6 +957,7 @@
   // Drops every local selection, draft, preview, in-flight request token and cached panel state when the server
   // replaces the active session (Save/Load restore or launch-time Money On/Off fresh Year-0 session).
   export function resetSessionUiState() {
+    clearGroundPin();
     state.planReturnedToDraft = null;
     state.choicesResetByLoad = null;
     // A successful New woodland or Load replaces the woodland, and the server ends any survey inspection in that same
