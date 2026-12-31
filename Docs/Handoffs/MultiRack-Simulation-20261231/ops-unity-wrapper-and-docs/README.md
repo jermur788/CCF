@@ -12,4 +12,12 @@ A leftover `Temp/UnityLockfile` blocks launch by default. After confirming the E
 
 The roadmap records the hand wiring merged in `334cfe6a6`. The workflow banner points to the current rules.
 
-Both scripts passed Bash syntax checks. All 24 mock tests passed and caught 15 deliberate faults in scratch copies. Diff, privacy, file scope and executable mode checks passed. No real Unity ran. Actual builds, play-mode runs and Unity’s handling of a leftover lock remain unverified.
+## Verification
+
+The wrapper now distinguishes raised exceptions and explicit failures such as `StandMapParity: FAIL` from package filenames, stack parameters, optional graphics warnings and zero failure counts.
+
+A mock Editor replayed 150 stored logs for the four methods, including archived copies. The old wrapper rejected all 132 logs carrying PASS. The repair accepted all 101 Linux builds, 16 Windows builds, 2 MFM compile checks and 8 of 13 MFM11 runs. The five rejections are identical copies of `Mfm11.log` containing a raised `ArgumentOutOfRangeException`. All 18 logs without the required marker were rejected. A separate survey found failure diagnostics in all 332 distinct logs with explicit FAIL or FAILED results from other methods.
+
+Both scripts passed Bash syntax checks and all 26 mock tests passed. Eleven new cases failed against the old classifier. A scratch copy missing the second process scan also failed its test. Run one suite per process namespace because another suite’s mock can appear to be a live Editor. Diff, privacy, file scope and executable mode checks passed.
+
+No real Unity ran. Actual builds, play-mode runs and Unity’s handling of a leftover lock remain unverified.
