@@ -325,12 +325,27 @@ def read_editor(path, stamp):
         r'\b(?:compilation|build) (?:failed|had errors)\b|\berror building player\b|'
         r"\bbuild completed with a result of 'Failed'|"
         r'(?<!\b0 )(?<!\bno )\b(?:compile|compiler|compilation) errors?\b(?!\s*[:=]?\s*0\b)', re.I)
-    method_failure = re.compile(
-        r'\b\w*Exception\b|\b(?:aborting batchmode|fatal error|error building)\b|'
-        r'^\s*(?:\[[^\]]+\]\s*)?(?:error\b|assertion failed\b|fail(?:ed)?\b)|'
-        r'\b(?:LogError|LogException|error\s*:|\w+_FAIL(?:ED)?\b|method failed\b)|'
-        r'\bexecuteMethod\b.*(?:fail|error|not found|could not|cannot|missing)|'
-        r'\b(?:failed|unable|could not) to (?:find|execute|invoke)\b', re.I)
+    # Unity lists exception source files and includes exception parameters
+    # in stack frames. Look for raised exceptions and explicit diagnostics.
+    method_failure = re.compile(r"""
+        ^\s*(?:\[[^\]]+\]\s*)*(?:
+            (?:unhandled\s+|uncaught\s+)?[\w.]*Exception\s*:
+          | (?:error|fail(?:ed)?)\s*:(?!\s*0\b)
+          | assertion\s+failed\b | aborting\s+batchmode\b | fatal\s+error\b
+          | (?:(?:failed|unable)\s+to|could\s+not)\s+(?:execute|invoke|find)\b
+          | executeMethod\b.*(?:fail|error|not\s+found|could\s+not|cannot|missing|threw)
+          | method\s+failed\b
+          | \w+_FAIL(?:ED)?(?=[:\s]|$)
+          | (?:gate\s+)?result(?:\s*[:=]\s*|\s+)FAIL(?:ED)?\b
+          # Case matters here. "FMOD failed to initialize" is a fallback,
+          # while "StandMapParity: FAIL" is a verdict.
+          | (?:[a-z_][\w.-]*(?:\s*[:=]\s*|\s+))?(?-i:FAIL(?:ED)?)(?=\s|$)
+        )
+      | \b(?:LogError|LogException)\s*\(
+      | (?<![\w-])(?:errors?|failed|failures?)(?:\s+count)?\s*[:=]\s*0*[1-9]\d*(?=\s|[,;]|$)
+        """, re.I | re.X)
+    startup = re.compile(
+        r'^\[Licensing::Module\] Error: Access token (?:is|\[redacted\]) unavailable')
     marker = markers.get(method)
     content = witnessed = False
     errors = warnings = 0
@@ -341,12 +356,11 @@ def read_editor(path, stamp):
                 content |= bool(line.strip())
                 if marker and re.match(r'^\s*' + marker + r'(?:\s|$)', line):
                     witnessed = True
-            # These two known startup warnings also occur on clean builds.
-            startup = line.startswith(('[Licensing::Module] Error: Access token is unavailable',
-                                       "VBCSCompilerPreWarmer: ERROR: Couldn't pre-warm"))
-            if method or 'error' in lower or 'failed' in lower:
+            if 'error' in lower or 'failed' in lower or (method and any(
+                    word in lower for word in ('exception', 'fail', 'aborting', 'executemethod',
+                                               'could not', 'unable'))):
                 errors += bool(error.search(line) or failure.search(line)
-                               or (method and not startup and method_failure.search(line)))
+                               or (method and method_failure.search(line) and not startup.match(line)))
             if 'warning' in lower:
                 warnings += bool(warning.search(line))
     summary.update(errors=errors, warnings=warnings)

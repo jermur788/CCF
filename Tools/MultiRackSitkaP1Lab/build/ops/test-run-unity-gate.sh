@@ -31,6 +31,21 @@ if kind != 'editor':
     log = arg('-logFile')
     if kind != 'nolog':
         diagnostics = {
+            'raised_pass': 'ArgumentOutOfRangeException: bad index\nMFM11_UNITY_PASS checks=2\n',
+            'raised': 'ArgumentOutOfRangeException: Index was out of range.\n',
+            'unity_exception': '[Editor] UnityEngine.UnityException: bad scene\n',
+            'logged_exception': 'UnityEngine.Debug:LogException(Exception)\n',
+            'parity_fail': 'StandMapParity: FAIL\n',
+            'gate_fail': 'GATE RESULT: FAIL\n',
+            'result_fail': 'Result FAIL\n',
+            'check_fail': 'SENN_MARKER FAIL compact-crop\n',
+            'failed_checks': 'checks=3 failures=2\n',
+            'error_count': 'error count = 2\n',
+            'failed_count': 'Failed: 2\n',
+            'failed_gate': 'UX_QUAL_FAILED shots=2\n',
+            'missing_method': 'Could not find method Tool.Run\n',
+            'threw': 'executeMethod method Tool.Run threw exception.\n',
+            'execute_fail': 'Failed to execute method Tool.Run\n',
             'exception': 'System.InvalidOperationException: test\n',
             'debug_error': 'UnityEngine.Debug:LogError (object)\n',
             'method_error': 'Error: method failed\n',
@@ -57,6 +72,24 @@ if kind != 'editor':
             os.utime(log, (1, 1))
         if kind in ('empty_log', 'blank_log'):
             log.write_text('' if kind == 'empty_log' else ' \t\n')
+        if kind.startswith('healthy'):
+            with log.open('a') as stream:
+                stream.write(
+                    '0.1 kb 0.0% Packages/sample/GraphPointerException.cs\n'
+                    '[vulkan] Failed to load device function vkCmdDebugMarkerBeginEXT\n'
+                    '[vulkan] Failed to load device function vkGetFramebufferTilePropertiesQCOM\n'
+                    'UI.Render:EvaluateChain (single,System.Exception&) (at Sample.cs:24)\n'
+                    'UI.Render:Draw (System.Exception, Object)\n'
+                    '[Licensing::Module] Error: Access token [redacted] unavailable; failed to update\n'
+                    'CHECK_PASS CAPTURE_SIZE_failed-expanded capture=640x480\n'
+                    'CHECK_PASS NAMED_TOGGLE_AND_BODY_failed\n'
+                    'FMOD failed to initialize any audio devices, running on emulated output.\n'
+                    'CHECK_PASS failed work event count preserved\n'
+                    'CHECK_PASS no exception was thrown from the menu\n'
+                    'CHECK_PASS parse error: invalid input was rejected\n'
+                    'CALIBRATION validation-error=2.1E-4px\n'
+                    'Failed: 0\n0 FAILED\nerror count = 0\nchecks=3 failures=0\n')
+            kind = kind.removeprefix('healthy')
         if kind.endswith('_PASS'):
             with log.open('a') as stream:
                 print(kind, 'checks=2', file=stream)
@@ -232,6 +265,31 @@ class Gates(unittest.TestCase):
                 self.assertEqual(info['reason'], 'invalid evidence')
         for kind in ('prefix', 'echo', 'verdict'):
             self.check(125, 'method', ['-executeMethod', 'MfmUnityCompileCheck.Begin'], kind=kind)
+
+    def test_method_healthy_diagnostics(self):
+        for name, marker in [
+            ('LinuxPlayerBuilder.Build', 'S1B_LINUX_BUILD_PASS'),
+            ('WindowsCandidateBuilder.Build', 'S1B_WINDOWS_BUILD_PASS'),
+            ('MfmUnityCompileCheck.Begin', 'MFM_UNITY_PASS'),
+            ('Mfm11CalibrationImpactGate.Begin', 'MFM11_UNITY_PASS'),
+            ('Tool.Run', ''),
+        ]:
+            with self.subTest(method=name):
+                info = self.check(0, 'method', ['-executeMethod', name], kind='healthy' + marker)
+                self.assertEqual(info['errors'], 0)
+
+    def test_method_failure_diagnostics(self):
+        for kind in ('raised', 'unity_exception', 'logged_exception', 'parity_fail', 'gate_fail',
+                     'result_fail', 'check_fail', 'failed_checks', 'error_count', 'failed_count',
+                     'failed_gate', 'execute_fail', 'missing_method', 'threw'):
+            with self.subTest(kind=kind):
+                info = self.check(125, 'method', ['-executeMethod', 'Tool.Run'], kind=kind)
+                self.assertEqual((info['unity_exit'], info['errors']), (0, 1))
+                self.assertIn('Editor log contains errors', info['issues'])
+
+        info = self.check(125, 'method', ['-executeMethod', 'Mfm11CalibrationImpactGate.Begin'],
+                          kind='raised_pass')
+        self.assertEqual(info['errors'], 1)
 
     def test_method_validation(self):
         for name in ('', ' ', 'A', '.A.B', 'A..B', 'A.B.', 'A.2B', '2A.B', 'A.B\n',
@@ -410,13 +468,17 @@ elif scenario == 'denied':
     def unreadable(self):
         raise PermissionError
     Path.read_bytes = unreadable
-elif scenario in ('rename', 'contested'):
+elif scenario in ('rename', 'contested', 'lost_visibility'):
     mkdir = Path.mkdir
     def race(self, *a, **kw):
         mkdir(self, *a, **kw)
         if self.name == 'results space':
             path = Path('game space/Temp/UnityLockfile')
-            if scenario == 'rename':
+            if scenario == 'lost_visibility':
+                def unreadable(self):
+                    raise PermissionError
+                Path.read_bytes = unreadable
+            elif scenario == 'rename':
                 path.rename('old')
                 path.write_text('replacement')
             else:
@@ -430,6 +492,7 @@ elif scenario in ('rename', 'contested'):
         fixture.write_text(source.replace("<<'PY'\n", "<<'PY'\n" + prefix, 1))
         fixture.chmod(0o700)
         for kind, expected in [('hidepid', 'visibility restricted'), ('denied', 'visibility restricted'),
+                               ('lost_visibility', 'visibility restricted'),
                                ('contested', 'lease contested'), ('rename', 'changed')]:
             command = self.command(extra=['--allow-stale-lock'], kind=kind)
             command['args'][0] = str(fixture)
