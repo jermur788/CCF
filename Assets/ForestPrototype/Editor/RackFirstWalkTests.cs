@@ -387,13 +387,13 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
-    public void OneCompassForThePinAndTheLessonAndNoneWithHudHidden()
+    public void OneCompassForThePinAndTheLessonInEveryHudMode()
     {
         var lesson = new RackCue("R1-99", Starter, Vector2.up, Vector2.zero, Vector2.up);
         var pin = new RackCue("R1-93", Rival, Vector2.left, Vector2.zero, Vector2.up);
         Assert.That(RackCue.Choose(lesson, pin, FootHud.FieldFrame).Tree, Is.EqualTo("R1-93"));
         Assert.That(RackCue.Choose(lesson, default, FootHud.MinimalSight).Tree, Is.EqualTo("R1-99"));
-        Assert.That(RackCue.Choose(lesson, pin, FootHud.Hidden).Shown, Is.False);
+        Assert.That(RackCue.Choose(lesson, pin, FootHud.Hidden).Tree, Is.EqualTo("R1-93"));
         var root = new VisualElement();
         new RackWalkHud(root);
         Assert.That(root.Q(className: "walk-compass"), Is.Not.Null);
@@ -1944,6 +1944,28 @@ public sealed class RackFirstWalkTests
         Assert.That(lens.Strength(15), Is.EqualTo(1));
         Assert.That(RackLensFocus.Reach, Is.GreaterThanOrEqualTo(15));
         Assert.That(RackLensFocus.Release, Is.GreaterThanOrEqualTo(16.8f));
+    }
+
+    [Test]
+    public void DirectTrunkDismissalDoesNotJumpToTheNextFacingGroup()
+    {
+        var lens = new RackLensFocus();
+        string Facing(Vector2 heading, bool explicitClick = false)
+        {
+            lens.Begin(true, Vector2.zero, heading);
+            lens.Consider("71", new Vector2(-1, 7), true, false);
+            lens.Consider("99", new Vector2(1, 15), true, explicitClick);
+            lens.End();
+            return lens.Crop;
+        }
+        Assert.That(Facing(Vector2.up), Is.EqualTo("71"));
+        lens.Dismiss();
+        Assert.That(Facing(Vector2.up), Is.Null);
+        Assert.That(Facing(Vector2.up), Is.Null);
+        Assert.That(Facing(Vector2.down), Is.Null);
+        Assert.That(Facing(Vector2.up), Is.EqualTo("71"));
+        lens.Dismiss();
+        Assert.That(Facing(Vector2.up, true), Is.EqualTo("99"));
     }
 
     [TestCase(4, null, false, false)]
