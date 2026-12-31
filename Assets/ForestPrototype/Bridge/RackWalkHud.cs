@@ -7,14 +7,15 @@ using UnityEngine.UIElements;
 internal sealed class RackWalkHud : IRackHudView
 {
     public event Action<RackCommand> Command;
-    readonly VisualElement layer, top, bottom, notes, selectors, reticle;
+    readonly VisualElement layer, bottom, notes, selectors, reticle;
+    readonly RackTopLine journal;
     readonly Label plantingChip, wheelAction;
-    readonly Label rack, draft, species, identity, detail, notice, cursorHint, previewHint, sprayHint, escapeHint;
+    readonly Label species, identity, detail, notice, cursorHint, previewHint, sprayHint, escapeHint;
     readonly VisualElement previewKeys, wheelKeys;
     readonly VisualElement guide, guideBody, guideArt, artCaptions, ringKey;
     RackDiagram? drawnDiagram;
     readonly Label guideHeading, guideTitle, guideFeedback, objectiveKey, captionLeft, captionRight;
-    readonly VisualElement objective, guideCopy, guideHow, guideWords, guideHint;
+    readonly VisualElement guideCopy, guideHow, guideWords, guideHint;
     readonly Button whyButton;
     readonly VisualElement checks;
     readonly RackObjectiveList objectives;
@@ -114,6 +115,8 @@ internal sealed class RackWalkHud : IRackHudView
         this.overhead = overhead;
         root.styleSheets.Add(Resources.Load<StyleSheet>("WalkOverlays"));
         layer = Box(root, "rack-hud");
+        journal = new RackTopLine();
+        layer.Add(journal);
         minimap = new RackMinimap(overhead);
         layer.Add(minimap);
         compass = Box(layer, "field-row", "walk-compass");
@@ -125,11 +128,6 @@ internal sealed class RackWalkHud : IRackHudView
         for (int i = 0; i < directions.Length; i++)
             directions[i] = Text(scale, points[i], "compass-heading");
         metres = Text(compass, "", "compass-metres");
-        top = Box(layer, "field-row", "field-band", "field-top");
-        rack = Text(top, "", "title", "field-name");
-        objective = Box(top, "field-objective");
-        draft = Text(top, "", "field-draft");
-
         bottom = Box(layer, "field-row", "field-band", "field-bottom");
         var info = Box(bottom, "field-info");
         species = Text(info, "", "title", "field-name");
@@ -282,7 +280,7 @@ internal sealed class RackWalkHud : IRackHudView
             new Vector2(screenPosition.x, Screen.height - screenPosition.y));
         bool Over(VisualElement item) => item.resolvedStyle.display != DisplayStyle.None && item.worldBound.Contains(point);
         if (state.Raised && (state.Expanded || Over(tabletBar) || tablet.Contains(screenPosition))) return true;
-        return Over(top) || Over(bottom) || Over(notes) || Over(guide) || Over(notice) ||
+        return Over(bottom) || Over(notes) || Over(guide) || Over(notice) ||
             Over(sight) || Over(sightTool) || Over(sightKeys);
     }
 
@@ -333,11 +331,7 @@ internal sealed class RackWalkHud : IRackHudView
         state = s;
         bool frame = s.Hud == FootHud.FieldFrame;
         bool minimal = s.Hud == FootHud.MinimalSight;
-        Visible(top, !s.Expanded && (frame || !s.Marking || s.Previewing));
-        Visible(objective, !s.Teaching || s.Previewing);
-        Visible(draft, !s.Teaching || frame);
-        Visible(rack, !s.Teaching || frame);
-
+        journal.Render(s);
         Visible(bottom, frame && !s.Raised);
         bool showNotes = !s.Raised && s.Page == RackPage.Inspect;
         layer.EnableInClassList("inspecting", showNotes);
@@ -356,14 +350,6 @@ internal sealed class RackWalkHud : IRackHudView
             s.PreviewKey);
         Prompt(sightShortcuts, (planting ? "" : rivals) + "    [E] Inspect    [Tab] Map    [N] Minimap    [V] Cursor    [R] HUD    [Esc] Close / pause" +
             (s.Replicate && !s.Guide.Ready ? "" : " → Return to Stand Map"));
-        rack.text = $"Rack {s.Occupied + 1}";
-        if (!s.Teaching || s.Previewing)
-            Prompt(objective, s.Previewing ? "Orange outlines show proposed gaps   ·   [Q] Hide outlines" :
-                s.Raised ? "Field Tablet   ·   Read only" : planting ? "Planting   ·   Draft only" : ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready));
-        draft.text = s.Marking && s.PartialRack ? "DRAFT WORK PLAN     Marks unavailable · Rack not fully loaded" :
-            s.Teaching && s.Marking ? $"DRAFT   ·   Crop {s.Draft.Crop}    Habitat {s.Draft.Habitat}    Fell {s.Draft.Fell}" :
-            s.Marking ? $"DRAFT WORK PLAN     Crop {s.Draft.Crop}    Habitat {s.Draft.Habitat}    Fell {s.Draft.Fell}" :
-            s.ReadOnlyReason ?? "[E]   Inspect   ·   [Tab]   Tablet";
         species.text = planting ? "Draft planting" : s.Species;
         identity.text = planting ? "Dashed ring · Planned" : s.Name == null ? "" : s.Name + "  ·  " + status;
         detail.text = planting ? "Approve and execute on the Stand Map." : s.Details;

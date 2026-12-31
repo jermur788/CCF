@@ -1413,7 +1413,8 @@ internal sealed class RackStand
             Previewing, tree?.id, session.Projection, inspection?.id, RingCrop, candidatesFor, lifted, session.CanPlant, planting?.Chip,
             eClosesInspection: first != null && inspection != null && !AwaitingInspection(inspection.id) &&
                 (tree == null || tree == inspection),
-            saplings: saplingPoints, plannedPlanting: planting?.MapPoints));
+            saplings: saplingPoints, plannedPlanting: planting?.MapPoints,
+            year: session.Year, journal: session.Journal, homeRack: currentRack == session.Rack, hasProgress: session.HasProgress));
         ShowDestination(display.Hud == FootHud.Hidden ? default : destination);
     }
 }

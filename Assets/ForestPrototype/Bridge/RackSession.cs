@@ -129,6 +129,8 @@ internal sealed class RackSession : IDisposable
     string areaId;
     public event Action<JToken> PlantingSnapshot;
     public event Action<JObject> PlantingConfirmed;
+    public RackJournalFigures Journal { get; private set; }
+    public bool HasProgress { get; private set; }
     public RackCounts Progress { get; private set; }
     public bool Complete { get; private set; }
     public bool Teaching { get; private set; }
@@ -518,9 +520,25 @@ internal sealed class RackSession : IDisposable
 
     void ReadProgress(JObject data)
     {
-        if (data["progress"] is not JObject progress) return;
+        HasProgress = data["progress"] is JObject;
+        if (!HasProgress) return;
+        var progress = (JObject)data["progress"];
         Progress = new RackCounts((int)progress["CropTree"], (int)progress["HabitatTree"], (int)progress["PendingFell"]);
         Complete = RackStand.Flag(progress, "complete");
+    }
+
+    // Pending marks and planting never spend cash or time, or alter deadwood. A plan
+    // revision alone does not invalidate this optional, woodland-wide reading.
+    async Task ReadJournal(JObject asked)
+    {
+        try
+        {
+            var reply = await Request("rack-map-summary", quiet: true, timeoutMs: 3000);
+            if (!Closing && JToken.DeepEquals(asked, reply["fence"]) &&
+                JToken.DeepEquals(asked["source"], fence["source"]))
+                Journal = RackJournalFigures.Read(reply);
+        }
+        catch (Exception) { /* Older servers and failed reads leave just these figures out. */ }
     }
 
     async Task<JObject> Snapshot(bool refresh = false)
@@ -571,7 +589,13 @@ internal sealed class RackSession : IDisposable
         AfterThinning = Visit == RackVisit.AfterThinning;
         Teaching = Visit != RackVisit.Free;
         if (Teaching && ObserveOnly) ReadOnlyReason = "Look only   ·   No marking";
+        bool newSource = !refresh || !JToken.DeepEquals(fence["source"], next["source"]);
         Follow(next);
+        if (newSource)
+        {
+            Journal = null;
+            _ = ReadJournal(next);
+        }
         ReadProgress(data);
         ReadRivalsOf(data);
         ReadCandidates(data);

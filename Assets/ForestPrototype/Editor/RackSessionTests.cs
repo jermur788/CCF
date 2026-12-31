@@ -55,7 +55,8 @@ public sealed class RackSessionTests
         public readonly List<string> Calls = new();
         public readonly List<(Uri Address, JObject Body)> Plans = new();
         public bool WrongPlan, FailPlan;
-        public JObject Capabilities;
+        public JObject Capabilities, MapReply;
+        public string SummaryRequest;
         public Func<JObject, HttpResponseMessage> Planting;
         public readonly List<JObject> Proposals = new();
         public readonly JObject Data = Snapshot();
@@ -147,6 +148,13 @@ public sealed class RackSessionTests
             Calls.Add(request.Method.Method + " " + route);
             int nth = counts[route] = Count(route) + 1;
             var body = request.Content == null ? null : JObject.Parse(await request.Content.ReadAsStringAsync());
+            if (route == "rack-map-summary")
+            {
+                SummaryRequest = string.Concat(request.RequestUri.Segments.Skip(3)) + request.RequestUri.Query;
+                if (Held.TryGetValue(route + nth, out var gate)) await gate.Task;
+                return MapReply == null ? new HttpResponseMessage(HttpStatusCode.NotFound) :
+                    new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(MapReply.ToString()) };
+            }
             if (route == "status")
                 return Capabilities == null ? new HttpResponseMessage(HttpStatusCode.NotFound) :
                     new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Capabilities.ToString()) };
@@ -238,6 +246,51 @@ public sealed class RackSessionTests
             }
             return new HttpResponseMessage(status) { Content = new StringContent(JObject.FromObject(reply).ToString()) };
         }
+    }
+
+    internal static JObject MapReply(Bridge bridge)
+    {
+        var reply = JObject.Parse(@"{
+            stand:{rackCount:2}, racks:[{index:0,areaId:'MA-A',trees:[]},{index:1,areaId:'MA-B',trees:[]}],
+            hud:{racks:[
+                {index:0,areaId:'MA-A',deadwoodLogCount:1,deadwoodVolumeM3:null,areaM2:null},
+                {index:1,areaId:'MA-B',deadwoodLogCount:7,deadwoodVolumeM3:1.48,areaM2:800}],
+                economy:{cashBalanceCents:1199100,cashBalanceDisplay:'€11,991.00',
+                    remainingLandownerMinutes:2388,remainingLandownerHoursDisplay:'39.8 hrs (2388 min)'}}}");
+        reply["fence"] = bridge.Data["fence"].DeepClone();
+        return reply;
+    }
+
+    [TestCase("missing route")]
+    [TestCase("old reply")]
+    [TestCase("stale")]
+    [TestCase("delayed")]
+    public void JournalReadIsOptionalAndCannotBlockOrRenewTheWalk(string mode)
+    {
+        var bridge = new Bridge { Live = true };
+        const string route = "rack-map-summary";
+        if (mode != "missing route") bridge.MapReply = MapReply(bridge);
+        if (mode == "old reply") bridge.MapReply.Remove("hud");
+        if (mode == "stale") bridge.MapReply["fence"]["sessionId"] = "another woodland";
+        var delay = mode == "delayed" ? bridge.Hold(route, 1) : null;
+        Run(bridge, async session =>
+        {
+            Assert.That(bridge.Calls.Count(c => c == "GET " + route), Is.EqualTo(1));
+            Assert.That(bridge.SummaryRequest, Is.EqualTo("api/unity-bridge/rack-map-summary"));
+            Assert.That(session.Journal, Is.Null);
+            Assert.That(session.CanMark, Is.True);
+            Assert.That(session.Propose("A", "CropTree"), Is.True);
+            await WaitFor(() => !session.Sending);
+            if (delay != null)
+            {
+                delay.SetResult(true);
+                await WaitFor(() => session.Journal != null);
+                Assert.That(session.Journal.Cash, Is.EqualTo("€11,991.00"));
+            }
+            else Assert.That(session.Journal, Is.Null);
+            Assert.That(bridge.Count(route), Is.EqualTo(1));
+            Assert.That(bridge.Count("lock"), Is.EqualTo(1));
+        });
     }
 
     static IEnumerator<float> Plant(JObject data) { yield break; }

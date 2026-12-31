@@ -46,6 +46,32 @@ internal sealed class RackMapSummary
     public readonly RackCounts Counts;
     public readonly IReadOnlyList<RackCrown> Draft;
 
+    // RackMaps has already filtered out snags. Seedlings and planting orders
+    // are separate lists. Painting a crown never changes its species.
+    string speciesMix;
+    public string SpeciesMix => Crowns.Count == 0 || Partial ? null : speciesMix ??= Mix();
+
+    string Mix()
+    {
+        static string Short(string id) => id switch {
+            "sitka-spruce" => "Sitka", "sessile-oak" => "Oak", "beech" => "Beech",
+            "scots-pine" => "Scots pine", "downy-birch" => "Birch", "common-alder" => "Alder",
+            _ => "other"
+        };
+        var groups = Crowns.GroupBy(t => Short(t.Species)).Where(g => g.Key != "other")
+            .Select(g => (name: g.Key, stems: g.Count())).OrderByDescending(g => g.stems)
+            .ThenBy(g => g.name, StringComparer.Ordinal).Take(3).ToList();
+        int other = Crowns.Count - groups.Sum(g => g.stems);
+        if (other > 0) groups.Add(("other", other));
+
+        // Largest remainders give exactly 100%, with ties in display order.
+        var shares = groups.Select(g => g.stems * 100 / Crowns.Count).ToArray();
+        foreach (int i in Enumerable.Range(0, groups.Count)
+            .OrderByDescending(i => groups[i].stems * 100 % Crowns.Count).Take(100 - shares.Sum()))
+            shares[i]++;
+        return string.Join(" · ", groups.Select((g, i) => $"{shares[i]}% {g.name}"));
+    }
+
     // Face away from the half containing most existing marks. This is only
     // an arrival bearing. It never limits where a player may walk or paint.
     public int ForwardSign => Draft.Count(t => t.Point.y > Bounds.center.y) > Draft.Count / 2 ? -1 : 1;
@@ -65,7 +91,7 @@ internal sealed class RackMapSummary
             Crowns.Count(t => t.Mark == "HabitatTree"), Crowns.Count(t => t.Mark == "PendingFell"));
     }
     public RackMapSummary WithMark(string id, string mark) => new(Rack, Bounds,
-        Crowns.Select(t => t.Id == id ? t.WithMark(mark) : t), polygon, Partial) { Outline = Outline };
+        Crowns.Select(t => t.Id == id ? t.WithMark(mark) : t), polygon, Partial) { Outline = Outline, speciesMix = speciesMix };
 
     public RackMapSummary WithPruning(IReadOnlyDictionary<string, float> heights) => new(Rack, Bounds,
         Crowns.Select(t => heights.TryGetValue(t.Id, out float metres) ? t.WithCrownBase(metres) : t), polygon, Partial);
@@ -241,4 +267,53 @@ internal sealed class RackMaps : IRackMapSummaryProvider
         }
         Publish();
     }
+}
+
+// Only the small, optional HUD readout survives the summary request. The trees
+// themselves come from the already validated walk snapshot, even on old servers.
+internal sealed class RackJournalFigures
+{
+    readonly Dictionary<int, (string value, string label)> deadwood = new();
+    public string Cash { get; private set; }
+    public string Hours { get; private set; }
+    public (string value, string label) Deadwood(int rack) => deadwood.TryGetValue(rack, out var reading) ? reading : default;
+
+    internal static RackJournalFigures Read(JObject reply)
+    {
+        if (reply["hud"] is not JObject hud) return null;
+        var figures = new RackJournalFigures();
+        if (hud["economy"] is JObject money)
+        {
+            if (money["cashBalanceDisplay"]?.Type == JTokenType.String)
+                figures.Cash = (string)money["cashBalanceDisplay"];
+            if (money["remainingLandownerMinutes"]?.Type == JTokenType.Integer &&
+                (int?)money["remainingLandownerMinutes"] is int minutes && minutes >= 0)
+                figures.Hours = FormattableString.Invariant($"{minutes / 60m:0.##} h");
+        }
+        if (hud["racks"] is not JArray rows || reply["racks"] is not JArray racks) return figures;
+        foreach (var row in rows.OfType<JObject>())
+        {
+            if (row["index"]?.Type != JTokenType.Integer) continue;
+            int index = (int)row["index"];
+            if (index < 0 || index >= racks.Count || (int?)racks[index]["index"] != index ||
+                row["areaId"]?.Type != JTokenType.String || !JToken.DeepEquals(row["areaId"], racks[index]["areaId"])) continue;
+            var volume = row["deadwoodVolumeM3"];
+            var area = row["areaM2"];
+            if (Number(volume) && Number(area) && (double)area > 0 && (double)volume >= 0)
+            {
+                double perHa = (double)volume / ((double)area / 10000);
+                if (double.IsFinite(perHa))
+                    figures.deadwood[index] = (FormattableString.Invariant($"{perHa:0.##} m³/ha"), "deadwood");
+            }
+            else if (volume?.Type == JTokenType.Null && area?.Type == JTokenType.Null &&
+                row["deadwoodLogCount"]?.Type == JTokenType.Integer && (int)row["deadwoodLogCount"] >= 0)
+            {
+                int count = (int)row["deadwoodLogCount"];
+                figures.deadwood[index] = (count.ToString(UiKit.Inv), count == 1 ? "deadwood log" : "deadwood logs");
+            }
+        }
+        return figures;
+    }
+
+    static bool Number(JToken value) => value?.Type is JTokenType.Integer or JTokenType.Float;
 }

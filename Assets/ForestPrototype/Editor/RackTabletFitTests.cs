@@ -56,6 +56,174 @@ public sealed class RackTabletFitTests
         for (int pass = 0; pass < 3; pass++) update.Invoke(panel, null);
     }
 
+    static bool Visible(VisualElement element)
+    {
+        for (var item = element; item != null; item = item.parent)
+            if (item.resolvedStyle.display == DisplayStyle.None) return false;
+        return true;
+    }
+
+    [TestCase(720)]
+    [TestCase(1080)]
+    public void JournalLayoutKeepsEveryMessageAndReservesSpaceForMarking(int height)
+    {
+        Open(1600, 900);
+        settings.scale = height / 900f;
+        page.Clear();
+        page.RemoveFromClassList("tablet");
+        page.EnableInClassList("compact", height == 720);
+        var display = new RackDisplay();
+        var hud = new RackWalkHud(page);
+        var line = page.Q(className: "field-top");
+        var compass = page.Q(className: "walk-compass");
+        var reply = RackSessionTests.MapReply(new RackSessionTests.Bridge());
+        var budget = RackJournalFigures.Read(reply);
+        var data = RackSessionTests.Snapshot();
+        data["trees"][0]["speciesId"] = "sessile-oak";
+        data["trees"][1]["speciesId"] = "beech";
+        data["trees"][4]["speciesId"] = "common-alder"; // standing dead
+        data["plannedPlanting"] = JArray.Parse("[{speciesId:'beech'}]");
+        data["plantedSaplings"] = JArray.Parse("[{speciesId:'beech'}]");
+        var map = new RackMaps(data).Get(0);
+        string Read(string name)
+        {
+            var label = line.Q<Label>("journal-" + name);
+            return Visible(label) ? label.text : null;
+        }
+        void Draw(RackCounts progress = default, bool marking = true, bool preview = false, bool plant = false,
+            RackStep step = RackStep.Free, bool known = true, int year = 0)
+        {
+            hud.Render(new RackHudState(0, 2, 2, marking, false, false, false, false, false,
+                null, null, null, null, null, null, null, null, null, RackPage.Hidden, progress, map.Counts,
+                Vector2.zero, Vector2.up, display, new[] { map }, step, false, "Look only   ·   No marking", null, null,
+                0, Vector3.zero, previewing: preview, canPlant: plant, plantingChip: plant ? "Oak" : null,
+                year: year, journal: budget, hasProgress: known));
+            LayOut(page);
+            if (!Visible(line)) return;
+            var groups = line.Children().Where(e => e.name != "journal-shade" && Visible(e)).ToList();
+            var labels = line.Query<Label>().ToList().Where(Visible).ToArray();
+            Debug.Log($"JournalFit {height} {year} {Read("mix")} / " + string.Join(" ", groups.Select(e =>
+                $"{e.name}={e.worldBound.xMin:F1}-{e.worldBound.xMax:F1}")) + $" compass={compass.worldBound}");
+            Assert.That(line.resolvedStyle.backgroundColor.a, Is.Zero);
+            Assert.That(line.Query().ToList().All(e => e.pickingMode == PickingMode.Ignore), Is.True);
+            Assert.That(line.Q("journal-shade").worldBound.height, Is.GreaterThan(120));
+            Assert.That(groups.Last().worldBound.xMax, Is.LessThanOrEqualTo(line.worldBound.xMax + 1));
+            for (int i = 1; i < groups.Count; i++)
+                Assert.That((groups[i].worldBound.xMin - groups[i-1].worldBound.xMax) * settings.scale,
+                    Is.GreaterThanOrEqualTo(22), groups[i].name);
+            foreach (var label in labels)
+            {
+                var rect = label.worldBound;
+                Assert.That(rect.width * rect.height, Is.GreaterThan(0), label.name);
+                Assert.That(rect.yMin, Is.GreaterThanOrEqualTo(0), label.name);
+                Assert.That(rect.xMax, Is.LessThanOrEqualTo(line.worldBound.xMax + 1), label.name);
+                Assert.That(label.resolvedStyle.fontSize * settings.scale, Is.GreaterThanOrEqualTo(14), label.name);
+                Assert.That(rect.Overlaps(compass.worldBound), Is.False, label.name);
+                Assert.That(label.isElided, Is.False, label.name);
+                if (label.name != "journal-objective") Assert.That(rect.yMax, Is.LessThan(62), label.name);
+                foreach (var other in labels.Where(l => l != label))
+                    Assert.That(rect.Overlaps(other.worldBound), Is.False, label.name + " / " + other.name);
+            }
+        }
+        Draw();
+        Assert.That(Read("year"), Is.EqualTo("Year 0"));
+        Assert.That(Read("mix"), Is.EqualTo("34% Beech · 33% Oak · 33% Sitka"));
+        Assert.That(Read("habitat"), Is.EqualTo("1"));
+        Assert.That(Read("wood"), Is.EqualTo("1"));
+        Assert.That(Read("units"), Is.EqualTo("deadwood log"));
+        Assert.That(Read("title"), Is.Null);
+        Assert.That(Read("cash"), Is.EqualTo("€11,991.00"));
+        Assert.That(Read("hours"), Is.EqualTo("39.8 h"));
+        Assert.That(Read("objective"), Is.EqualTo("Mark trees   ·   Draft only"));
+        var fixedLabels = line.Query<Label>().ToList().Where(Visible).ToDictionary(l => l, l => l.worldBound);
+        var marks = new RackCounts(2, 1, 3);
+        Draw(marks);
+        foreach (var pair in fixedLabels) Assert.That(pair.Key.worldBound, Is.EqualTo(pair.Value), pair.Key.name);
+        Assert.That(Read("title"), Is.EqualTo("Draft marks"));
+        Assert.That(line.Query(className: "journal-symbol").ToList().Count(Visible), Is.EqualTo(3));
+        Assert.That(Read("habitat"), Is.EqualTo("0"));
+        Assert.That(line.Q<Label>("count-CropTree").text, Is.EqualTo("2 Crop"));
+        Assert.That(line.Q<Label>("count-HabitatTree").text, Is.EqualTo("1 Habitat"));
+        Assert.That(line.Q<Label>("count-PendingFell").text, Is.EqualTo("3 Fell"));
+        Draw(marks, preview: true);
+        Assert.That(Read("message"), Is.EqualTo("Orange outlines show proposed gaps   ·   [Q] Hide outlines"));
+        Assert.That(Read("title"), Is.Null);
+        Assert.That(Read("objective"), Is.Null);
+        Draw(marks, plant: true);
+        Assert.That(Read("objective"), Is.EqualTo("Planting   ·   Draft only"));
+        Draw(marks, step: RackStep.Review);
+        Assert.That(Read("objective"), Does.StartWith("Draft ready   ·   [Esc]"));
+        Assert.That(line.Q("journal-objective").worldBound.yMin, Is.GreaterThan(line.Q("journal-marks").worldBound.yMax));
+        Draw(marking: false);
+        Assert.That(Read("message"), Is.EqualTo("Look only   ·   No marking"));
+        Assert.That(Read("title"), Is.Null);
+        Assert.That(Read("objective"), Does.StartWith("Look only"));
+        display.CycleHud();
+        Draw(marks);
+        Assert.That(Visible(line), Is.False);
+        Draw(marks, preview: true);
+        Assert.That(Read("message"), Does.Contain("[Q] Hide outlines"));
+        display.CycleHud();
+        Draw(marks);
+        Assert.That(Visible(line), Is.False);
+        display.CycleHud();
+        Draw(marks);
+        Assert.That(Read("title"), Is.EqualTo("Draft marks"));
+        // A new frame with the same input must not even format the numeric labels.
+        var text = line.Q<Label>("count-CropTree").text;
+        Draw(marks);
+        Assert.That(line.Q<Label>("count-CropTree").text, Is.SameAs(text));
+        Draw(marks, known: false);
+        Assert.That(Read("title"), Is.Null);
+        Assert.That(Read("habitat"), Is.Null);
+
+        reply["hud"]["economy"]["cashBalanceDisplay"] = "€128,450.00";
+        var row = reply["hud"]["racks"][0];
+        row["deadwoodVolumeM3"] = 1.48;
+        row["areaM2"] = 800;
+        budget = RackJournalFigures.Read(reply);
+        string[] names = { "scots-pine", "beech", "downy-birch", "common-alder", "sessile-oak" };
+        int[] stems = { 35, 29, 21, 10, 5 };
+        map = new RackMapSummary(0, map.Bounds, names.SelectMany((name, i) => Enumerable.Range(0, stems[i])
+            .Select(j => new RackCrown(name + j, name, "HabitatTree", Vector2.zero, 1))));
+        Draw(new RackCounts(123, 123, 123), year: 135);
+        Assert.That(Read("mix")?.Replace("\n", " · "), Is.EqualTo("35% Scots pine · 29% Beech · 21% Birch · 15% other"));
+        Assert.That(Read("habitat"), Is.EqualTo("0"));
+        Assert.That(Read("wood"), Is.EqualTo("18.5 m³/ha"));
+        Assert.That(Read("units"), Is.EqualTo("deadwood"));
+        Assert.That(Read("cash"), Is.EqualTo("€128,450.00"));
+        Assert.That(Read("title"), Is.EqualTo("Draft marks"));
+        reply["hud"]["economy"] = null;
+        row["deadwoodVolumeM3"] = row["areaM2"] = null;
+        row["deadwoodLogCount"] = 0;
+        budget = RackJournalFigures.Read(reply);
+        Draw();
+        Assert.That(Read("wood"), Is.EqualTo("0"));
+        Assert.That(Read("units"), Is.EqualTo("deadwood logs"));
+        Assert.That(Visible(line.Q("journal-money")), Is.False);
+        map = new RackMapSummary(0, map.Bounds, map.Crowns, partial: true);
+        Draw(marks);
+        Assert.That(Read("message"), Is.EqualTo("Marks unavailable · Rack not fully loaded"));
+        Assert.That(Read("mix"), Is.Null);
+        Assert.That(Read("habitat"), Is.Null);
+        Assert.That(Read("title"), Is.Null);
+        Assert.That(Read("wood"), Is.EqualTo("0"));
+        map = new RackMaps(data).Get(0);
+        row["deadwoodLogCount"] = null;
+        budget = RackJournalFigures.Read(reply);
+        Draw();
+        Assert.That(Read("units"), Is.Null);
+        reply.Remove("hud");
+        budget = RackJournalFigures.Read(reply);
+        Draw(marks);
+        Assert.That(Read("title"), Is.EqualTo("Draft marks"));
+        Assert.That(Read("mix"), Does.Contain("Oak"));
+        Assert.That(Read("wood"), Is.Null);
+        Assert.That(Read("units"), Is.Null);
+        Assert.That(Read("cash"), Is.Null);
+        Assert.That(Read("hours"), Is.Null);
+    }
+
     [TestCase(1280, 720)]
     [TestCase(1920, 1080)]
     public void PlantingReplacesTheCansAndClearsTheGuideCompassAndChecklist(int width, int height)
@@ -117,7 +285,8 @@ public sealed class RackTabletFitTests
         }
         Draw();
         var top = page.Q(className: "field-top").worldBound;
-        Assert.That(top.width, Is.LessThan(page.worldBound.width / 2));
+        Assert.That(top.width, Is.InRange(1540, 1560), "Full journal between the two page margins");
+        Assert.That(top.yMax, Is.LessThanOrEqualTo(61));
         var card = page.Q("walk-guide").worldBound;
         var list = page.Q<RackObjectiveList>();
         var compass = page.Q(className: "walk-compass").worldBound;

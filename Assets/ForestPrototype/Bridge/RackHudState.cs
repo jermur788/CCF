@@ -292,6 +292,10 @@ internal readonly struct RackHudState
     public readonly RackInspection Inspection;
     public readonly IReadOnlyList<RackMapSummary> Summaries;
     public readonly int Occupied, Available, RackCount;
+    public readonly int? Year;
+    public readonly bool HomeRack, HasProgress;
+    public readonly RackMapSummary CurrentMap;
+    public readonly RackJournalFigures Journal;
     public readonly bool PartialRack, CanPlant, EClosesInspection;
     public readonly string PlantingChip;
     public readonly IReadOnlyList<Vector2> Saplings, PlannedPlanting;
@@ -341,8 +345,13 @@ internal readonly struct RackHudState
         string inspectNote = null, bool previewing = false, string sighted = null, RackProjection projection = default,
         string inspectedId = null, string lensCrop = null, Func<int, RackCandidates> candidatesFor = null, ISet<string> lifted = null,
         bool canPlant = false, string plantingChip = null, bool eClosesInspection = false,
-        IReadOnlyList<Vector2> saplings = null, IReadOnlyList<Vector2> plannedPlanting = null)
+        IReadOnlyList<Vector2> saplings = null, IReadOnlyList<Vector2> plannedPlanting = null,
+        int? year = null, RackJournalFigures journal = null, bool homeRack = true, bool hasProgress = true)
     {
+        Year = year;
+        Journal = journal;
+        HomeRack = homeRack;
+        HasProgress = hasProgress;
         Saplings = saplings ?? Array.Empty<Vector2>();
         PlannedPlanting = plannedPlanting ?? Array.Empty<Vector2>();
         EClosesInspection = eClosesInspection;
@@ -381,10 +390,11 @@ internal readonly struct RackHudState
         TabletWalk = display.TabletWalk;
         Expanded = display.Expanded;
         Summaries = summaries;
+        CurrentMap = null;
         PartialRack = false;
         if (summaries != null)
             for (int i = 0; i < summaries.Count; i++)
-                if (summaries[i].Rack == occupied) { PartialRack = summaries[i].Partial; break; }
+                if (summaries[i].Rack == occupied) { CurrentMap = summaries[i]; PartialRack = CurrentMap.Partial; break; }
         Occupied = occupied;
         Available = available;
         RackCount = rackCount;

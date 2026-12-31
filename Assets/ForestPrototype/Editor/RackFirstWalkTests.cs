@@ -1001,6 +1001,96 @@ public sealed class RackFirstWalkTests
         }, here: true, rack: (int)bridge.Data["rack"]["index"]);
     }
 
+    [Test]
+    public void JournalFollowsTheWalkIntoAnotherRackWithoutSubtractingItsMarks()
+    {
+        var bridge = TwoRacks();
+        // The extra beech has no trunk in the walk, only a map crown.
+        bridge.Data["rackSummaries"] = JArray.Parse(@"[{index:1,complete:true,
+            bounds:{minXM:20,minZM:0,maxXM:40,maxZM:40},trees:[
+            {treeId:'Far',xM:30,zM:32,speciesId:'sitka-spruce',isLiving:true,habitatTree:true},
+            {treeId:'Other',xM:33,zM:34,speciesId:'beech',isLiving:true}]}]");
+        bridge.Data["trees"].Last["habitatTree"] = true;
+        bridge.MapReply = RackSessionTests.MapReply(bridge);
+        Run(bridge, async walk =>
+        {
+            var root = new VisualElement();
+            var hud = new RackWalkHud(root);
+            string Text(string name) => root.Q<Label>("journal-" + name).text;
+            void Check(string rack, string mix, string habitat, string wood)
+            {
+                hud.Render(walk.Frame());
+                Assert.That(new[] { Text("year"), Text("rack"), Text("mix"), Text("habitat"), Text("wood"),
+                    Text("cash"), Text("hours"), root.Q<Label>("count-HabitatTree").text },
+                    Is.EqualTo(new[] { "Year 4", rack, mix, habitat, wood, "€11,991.00", "39.8 h", "1 Habitat" }));
+            }
+            await walk.Mark(Kept, "HabitatTree");
+            Check("Rack 1", "100% Sitka", "0", "1");
+            Camera.main.transform.position = new Vector3(30, 2, 20);
+            Check("Rack 2", "50% Beech · 50% Sitka", "1", "18.5 m³/ha");
+            Camera.main.transform.position = new Vector3(8, 2, 28);
+            Check("Rack 1", "100% Sitka", "0", "1");
+            Assert.That(bridge.Count("rack-map-summary"), Is.EqualTo(1));
+        }, "");
+    }
+
+    [Test]
+    public void JournalSeparatesRetainedTreesFromNetMarksAcrossClearConversionUndoAndRefusal()
+    {
+        var bridge = Woodland("s1-pocket", (Kept, "HabitatTree"), ("P", "CropTree"));
+        // LiveProgress counts only resulting marks that differ from entry, even past the target.
+        var start = Places.Keys.ToDictionary(id => id, bridge.MarkOf);
+        bridge.Suggest = () =>
+        {
+            int Added(string mark) => start.Count(p => p.Value != mark && bridge.MarkOf(p.Key) == mark);
+            bridge.Data["progress"] = JObject.FromObject(new { CropTree = Added("CropTree"), HabitatTree = Added("HabitatTree"),
+                PendingFell = Added("PendingFell"), complete = false });
+        };
+        bridge.Suggest();
+        Run(bridge, async walk =>
+        {
+            var root = new VisualElement();
+            var hud = new RackWalkHud(root);
+            void Check(int kept, int crop, int habitat, int fell)
+            {
+                var state = walk.Frame();
+                hud.Render(state);
+                Assert.That(state.Draft.Crop, Is.EqualTo(1 + crop), "tablet retains earlier marks");
+                Assert.That(root.Q<Label>("journal-habitat").text, Is.EqualTo(kept.ToString()));
+                Assert.That(root.Q("journal-marks").style.display.value, Is.EqualTo(
+                    crop + habitat + fell > 0 ? DisplayStyle.Flex : DisplayStyle.None));
+                Assert.That(new[] { "CropTree", "HabitatTree", "PendingFell" }.Select(k => root.Q<Label>("count-" + k).text),
+                    Is.EqualTo(new[] { $"{crop} Crop", $"{habitat} Habitat", $"{fell} Fell" }));
+            }
+            async Task Undo()
+            {
+                walk.Session.Undo();
+                await RackSessionTests.WaitFor(() => !walk.Session.Sending && !walk.Session.ReadingOwed);
+            }
+            Check(1, 0, 0, 0);
+            await walk.Mark(Kept, "");
+            Check(0, 0, 0, 0);
+            await Undo();
+            Check(1, 0, 0, 0);
+            await walk.Mark(Kept, "CropTree");
+            Check(0, 1, 0, 0);
+            await Undo();
+            Check(1, 0, 0, 0);
+            await walk.Mark(Second, "HabitatTree");
+            Check(1, 0, 1, 0);
+            bridge.RefuseTree = Rival;
+            await walk.Mark(Rival, "PendingFell");
+            Check(1, 0, 1, 0);
+            bridge.RefuseTree = null;
+            await walk.Mark(Rival, "PendingFell");
+            Check(1, 0, 1, 1);
+            await walk.Mark(Second, "CropTree");
+            Check(1, 1, 0, 1);
+            await Undo();
+            Check(1, 0, 1, 1);
+        });
+    }
+
     static Bridge TwoRacks()
     {
         var bridge = Woodland("s1-follow-up");

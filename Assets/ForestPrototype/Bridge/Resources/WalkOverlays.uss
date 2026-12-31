@@ -9,8 +9,6 @@
     position: absolute; left: 0; right: 0; padding: 0 24px;
     background-color: #17130f; justify-content: space-between;
 }
-.field-top { top: 7px; left: 16px; right: auto; height: 47px; border-radius: 9px; padding: 0 12px; }
-.field-top > * { margin-right: 12px; }
 .field-bottom { bottom: 0; height: 87px; }
 .field-name { font-size: 21px; color: #fff5dc; white-space: nowrap; }
 .field-info { width: 345px; }
@@ -21,8 +19,6 @@
 }
 .field-info Label { margin-top: 0; margin-bottom: 0; padding-top: 0; padding-bottom: 0; }
 .field-trait { white-space: normal; font-size: 13px; color: #e3d7c0; }
-.field-objective { -unity-font-style: bold; }
-.field-draft { font-size: 13px; color: #e3d7c0; }
 .field-controls { width: 372px; align-items: flex-end; }
 .field-controls .field-row { height: 26px; }
 .field-controls .keycap, .field-colour .keycap { min-width: 22px; padding: 1px 5px; font-size: 14px; margin: 0 2px 0 6px; }
@@ -77,10 +73,9 @@
 
 /* Compact panel units are 0.8 physical pixels at 720p. */
 .compact .rack-hud { font-size: 17px; }
-.compact .field-top { height: 50px; }
 .compact .field-bottom { height: 105px; }
 .compact .field-name { font-size: 23px; }
-.compact .field-trait, .compact .field-draft { font-size: 16px; }
+.compact .field-trait { font-size: 16px; }
 .compact .field-button { font-size: 16px; }
 .compact .field-colour { height: 68px; width: 134px; font-size: 15px; }
 .compact .field-colour .field-icon { top: 22px; }
@@ -426,3 +421,47 @@
 .objective-key { color: #ffda80; font-size: 14px; }
 .compact .objective-key { font-size: 16px; }
 .tablet-full > Label.tablet-hint { max-width: 750px; white-space: normal; color: #f7d983; font-size: 18px; }
+
+/* Field journal. The fixed right column remains in flow even on a clean walk. */
+.field-top {
+    position: absolute; top: 0; left: 27px; right: 27px; height: 58px;
+    flex-direction: row; align-items: center; justify-content: space-between;
+}
+.field-top > * { flex-shrink: 0; }
+#journal-shade { position: absolute; top: 0; left: -27px; right: -27px; height: 165px; }
+.journal-text {
+    margin: 0; padding: 0; flex-shrink: 0; white-space: nowrap; color: #fffbeb;
+    -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); font-size: 16px;
+    -unity-text-align: middle-left; text-shadow: 0 1px 3px rgba(0, 9, 6, 0.96);
+}
+.compact .journal-text { font-size: 18px; }
+#sprig { width: 40px; height: 40px; margin-right: 9px; }
+#journal-year { font-size: 25px; height: 25px; -unity-font-definition: resource("TabletFonts/Newsreader-SemiBold"); }
+.compact #journal-year { font-size: 27px; height: 27px; }
+#journal-rack, #journal-cash, #journal-hours {
+    color: #ffe5a7; -unity-font-definition: resource("TabletFonts/Figtree-Bold");
+}
+#journal-rack { height: 20px; letter-spacing: 0.6px; }
+#journal-mix, #journal-title { -unity-font-definition: resource("TabletFonts/Newsreader-Medium"); font-size: 21px; }
+.compact #journal-mix { font-size: 22px; }
+.compact .budget #journal-mix { font-size: 21px; }
+#journal-metrics .journal-text { font-size: 18px; }
+#journal-habitat, #journal-wood {
+    margin-right: 6px; color: #dbf4be; -unity-font-definition: resource("TabletFonts/Figtree-Bold");
+}
+#journal-habitat { min-width: 13px; -unity-text-align: middle-right; }
+#journal-logs { margin-left: 28px; }
+.dense #journal-metrics { flex-direction: column; align-items: flex-start; }
+.dense #journal-logs, #journal-logs.alone { margin-left: 0; }
+#journal-values, #journal-captions { align-items: flex-end; }
+#journal-values { margin-left: 11px; }
+#journal-money .journal-text { height: 22px; }
+#journal-slot { width: 390px; height: 58px; justify-content: center; }
+.compact #journal-slot { width: 414px; }
+#journal-title { color: #ffe5a7; -unity-font-style: italic; margin-right: 13px; }
+#journal-tally { justify-content: space-between; flex-grow: 1; }
+#journal-marks.long-counts { flex-direction: column; align-items: stretch; }
+.long-counts #journal-title { -unity-text-align: middle-center; }
+.journal-symbol { width: 22px; height: 22px; margin-right: 4px; }
+#journal-message, #journal-objective { white-space: normal; -unity-text-align: middle-right; }
+#journal-objective { position: absolute; top: 57px; right: 0; width: 450px; color: #ffe5a7; }

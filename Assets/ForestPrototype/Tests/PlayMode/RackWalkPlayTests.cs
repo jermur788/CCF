@@ -163,8 +163,12 @@ public sealed class RackWalkPlayTests
             Assert.That(compass.xMax, Is.LessThan(detail.xMin));
             Assert.That(detail.width, Is.InRange(350, 450));
             var status = root.Q(className: "field-top").worldBound;
-            Assert.That(status.width, Is.LessThan(800));
+            Assert.That(status.width, Is.InRange(1540, 1560), "Full journal between the two page margins");
+            Assert.That(status.yMax, Is.LessThanOrEqualTo(61));
             Assert.That(status.Overlaps(compass), Is.False);
+            Assert.That(status.Overlaps(left), Is.False);
+            Assert.That(status.Overlaps(detail), Is.False);
+            Assert.That(root.Q("journal-objective").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
             var radius = root.Q(className: "inspection-radius");
             var label = radius.Q<Label>();
             Assert.That(label.worldBound.xMax, Is.LessThanOrEqualTo(radius.worldBound.xMax));
@@ -179,6 +183,100 @@ public sealed class RackWalkPlayTests
             Assert.That(picture.worldBound.xMax, Is.LessThan(root.Q(className: "inspection-identity").worldBound.xMin));
             Assert.That(left.xMax, Is.LessThan(detail.xMin));
             Assert.That(Mathf.Max(left.yMax, detail.yMax), Is.LessThan(tools.yMin));
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator JournalClearsTheMinimapTabletAndCompassAndStaysStillBetweenChanges()
+    {
+        if (!Camera.main) cameraObject = new GameObject("Test eye", typeof(Camera)) { tag = "MainCamera" };
+        owner = new GameObject("Journal panel");
+        panel = ScriptableObject.CreateInstance<PanelSettings>();
+        panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("ScenarioOneUiTheme");
+        var document = owner.AddComponent<UIDocument>();
+        document.panelSettings = panel;
+        var root = document.rootVisualElement;
+        root.style.width = 1600;
+        root.style.height = 900;
+        var hud = Make("RackWalkHud", root);
+        var display = Make("RackDisplay");
+        var maps = Array.CreateInstance(Runtime("RackMapSummary"), 1);
+        maps.SetValue(Make("RackMapSummary", 0, new Rect(0, 0, 20, 40),
+            Array.CreateInstance(Runtime("RackCrown"), 0), null, false), 0);
+        var ctor = Runtime("RackHudState").GetConstructors().Single();
+        void Frame(bool spraying = false)
+        {
+            var args = ctor.GetParameters().Select(p => p.Name switch {
+                "display" => display,
+                "summaries" => maps,
+                "available" or "rackCount" => 1,
+                "year" => 4,
+                "hasProgress" or "marking" or "homeRack" => true,
+                "spray" => spraying ? "CropTree" : null,
+                "heading" => Vector2.up,
+                "position" => new Vector2(5, 5),
+                "step" => Enum.Parse(Runtime("RackStep"), "Free"),
+                _ => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null
+            }).ToArray();
+            Call(hud, "Render", ctor.Invoke(args));
+        }
+        var line = root.Q(className: "field-top");
+        int paints = 0;
+        line.Q("sprig").generateVisualContent += _ => paints++;
+        string key = "CCF.RackWalk.Minimap";
+        int saved = PlayerPrefs.GetInt(key, -1);
+        try
+        {
+            PlayerPrefs.SetInt(key, 1);
+            foreach (bool compact in new[] { false, true })
+            {
+                panel.scale = compact ? .8f : 1.2f;
+                root.EnableInClassList("compact", compact);
+                Frame();
+                yield return null;
+                yield return null;
+                var map = root.Q(className: "corner-map");
+                Assert.That(map.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+                Assert.That(map.worldBound.width, Is.Positive);
+                Assert.That(line.worldBound.yMax, Is.LessThan(map.worldBound.yMin));
+                Assert.That(line.Q<Label>("journal-year").text, Is.EqualTo("Year 4"));
+                Assert.That(line.Q("journal-marks").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+                var before = line.Q("journal-heading").worldBound;
+                Frame(true);
+                yield return null;
+                yield return null;
+                Assert.That(line.Q("journal-marks").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+                Assert.That(line.Q("journal-heading").worldBound, Is.EqualTo(before));
+                Assert.That(paints, Is.Positive);
+                int initial = paints;
+                for (int i = 0; i < 3; i++)
+                {
+                    Frame(true);
+                    yield return null;
+                }
+                Assert.That(paints, Is.EqualTo(initial));
+                Call(display, "Toggle");
+                Frame();
+                yield return null;
+                yield return null;
+                Assert.That(line.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+                Assert.That(line.Q<Label>("journal-objective").text, Is.EqualTo("Field Tablet   ·   Read only"));
+                Assert.That(line.worldBound.Overlaps(root.Q(className: "tablet-bar").worldBound), Is.False);
+                Assert.That(line.Q("journal-objective").worldBound.Overlaps(root.Q(className: "walk-compass").worldBound), Is.False);
+                Call(display, "ToggleSize");
+                Frame();
+                yield return null;
+                Assert.That(line.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+                Call(display, "Toggle");
+                Frame();
+                yield return null;
+                Assert.That(line.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+            }
+        }
+        finally
+        {
+            if (saved == -1) PlayerPrefs.DeleteKey(key);
+            else PlayerPrefs.SetInt(key, saved);
         }
     }
 
