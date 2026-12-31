@@ -40,6 +40,7 @@ internal static class SurveyTerrainReader
                 continue;
             if (!UploadFieldParsing.TryParseFiniteDouble(raw, out double elevation))
                 return Refuse($"Tree '{tree.SourceTreeId}' needs a finite ground elevation in metres with a decimal point, or a blank.");
+            if (elevation == -9999) continue; // Same default NODATA code as the ASCII terrain reader.
             if (Math.Abs(elevation) > TerrainElevationGrid.MaxAbsElevationM)
                 return Refuse($"Tree '{tree.SourceTreeId}' ground elevation exceeds +/-20000 m.", TerrainImportIssueCode.ElevationOutOfRange);
             if (!readings.TryAdd(position, elevation) && readings[position] != elevation)
