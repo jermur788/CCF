@@ -416,7 +416,7 @@ check('C01 every modal opens on a safe control (Cancel / Back / Keep / Close), n
 });
 
 check('C02 no code ever moves focus onto a destructive or advancing button (discard, load, restore, confirm, advance)', () => {
-  const danger = ['woodland-confirm-discard', 'load-do', 'recover-do', 'execute', 'consent-advance', 'economy-toggle-confirm',
+  const danger = ['woodland-confirm-discard', 'load-do', 'recover-do', 'execute', 'consent-advance', 'consent-execute', 'economy-toggle-confirm',
     'habitat-fell-confirm', 'skip-confirm', 'advance', 'skip-review', 'skip-cycles-2', 'skip-cycles-3', 'demo1-create', 'demo1-replace',
     'demo1-save-then-create'];
   for (const [path, text] of allSources) {
@@ -445,10 +445,11 @@ check('C03 Esc cancels cleanly: native dialogs, cancel listeners clear pending s
   assert.match(main, /'skip-confirm', 'execute'\]\);/);
   assert.match(main, /byId\('economy-toggle-dialog'\)\.addEventListener\('cancel', \(\) => \{ state\.economyToggleTarget = null; \}\);/);
   assert.match(main, /byId\('habitat-fell-dialog'\)\.addEventListener\('cancel', \(\) => \{ state\.habitatFellPending = null; \}\);/);
-  // Advance Year is sent only from the consent dialog's advance button or a clean onAdvance; never from a key handler.
-  const sendAdvanceCalls = [...main.matchAll(/sendAdvance\(/g)].length;
-  assert.equal(sendAdvanceCalls, 1, 'main.js calls sendAdvance exactly once (the consent-advance click)');
-  assert.match(main, /byId\('consent-advance'\)\.addEventListener\('click', \(\) => \{ byId\('consent-dialog'\)\.close\(\); sendAdvance\(state\.consentWork\); \}\);/);
+  // The dialog has two explicit ways forward. Only a confirmed execution can take the non-discard path.
+  assert.equal([...main.matchAll(/sendAdvance\(/g)].length, 2);
+  assert.match(main, /if \(takeYearChoice\(\)\) sendAdvance\(state\.consentWork\);/);
+  assert.match(main, /byId\('consent-execute'\)\.addEventListener\('click', carryOutAndAdvance\);/);
+  assert.match(main, /const result = await executeApprovedPlan\(\);\s+if \(!result\) return;[\s\S]*?sendAdvance\(false\);/);
   const keySection = main.slice(main.indexOf('function onKeyDown(event)'), main.indexOf('// ---- Shift+R: open or close the Work Plan'));
   assert.ok(keySection.length > 2000);
   assert.ok(!/onAdvance|sendAdvance|onSkipReview|onSkipCycles|confirmPendingSkip|onApprove|executeApprovedPlan|onWoodlandConfirmDiscard|onLoadConfirmed/.test(keySection),
@@ -1028,7 +1029,7 @@ check('H12b + / - press the zoom pad buttons once; inert while typing, with Ctrl
 });
 
 check('H13 a held (auto-repeated) Enter or Space on any time control is dropped, so it can never advance or skip by repeat', () => {
-  for (const id of ['advance', 'advance-menu-year', 'skip-review', 'skip-cycles-2', 'skip-cycles-3', 'consent-advance', 'skip-confirm']) {
+  for (const id of ['advance', 'advance-menu-year', 'skip-review', 'skip-cycles-2', 'skip-cycles-3', 'consent-advance', 'consent-execute', 'skip-confirm']) {
     for (const key of ['Enter', ' ']) {
       freshWoodland();
       const target = byIdFake(id);

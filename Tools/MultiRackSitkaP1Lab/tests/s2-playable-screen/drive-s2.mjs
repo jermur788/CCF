@@ -1204,14 +1204,13 @@ export async function run(output, width = 1280, height = 720) {
       check(await page.locator('#rack-cut-stage').isDisabled(), 'a non-empty Work Plan: Add to Work Plan is disabled');
       // N8: Advance Year names this woodland's real rack count, heading and button included. Keep orders changes nothing.
       const racks = p.view.areas.length;
-      const year = p.view.source.ecologicalYear;
       check(racks >= 3 && await page.evaluate(() => document.getElementById('advance-sub').textContent) ===
-        ' · Advance one ecological year (all ' + racks + ' racks) · does not execute work', 'N8: the Advance Year label names all ' + racks + ' racks');
+        ' · Advance one ecological year (all ' + racks + ' racks) · review waiting orders first', 'N8: the Advance Year label names all ' + racks + ' racks');
       let before = serverMarks(await payload());
       await click('#advance');
       await dialogAsks('Advance Year with work in the plan', { id: 'consent-dialog', title: 'Advance one ecological year (all ' + racks + ' racks)',
-        text: 'The Work Plan has unexecuted work. Advancing the year needs your explicit choice; cancelling removes ALL pending and approved orders in ALL ' +
-          racks + ' RACKS and executes nothing.', buttons: ['Keep orders — stay in Year ' + year, 'Cancel ALL unexecuted work in all ' + racks + ' racks and advance one year'] }, before);
+        text: '1 order is waiting in the Work Plan.', buttons: ['Approve & carry out Work Plan, then advance',
+          'Discard pending work and advance', 'Return to Work Plan'] }, before);
       await click('#consent-keep');
       await noDialog('Keep orders');
       check(serverMarks(await payload()) === before, 'Keep orders: nothing changed on the server');
@@ -1487,7 +1486,7 @@ export async function run(output, width = 1280, height = 720) {
         window.__ccfShown(document.getElementById(id)) || document.getElementById(id)?.getClientRects().length > 0));
       check(p.economyEnabled === false && !p.economy?.extractionRacks && !money, 'Scenario 1: Money off, no money strip and no extraction rack chooser');
       const s1Sub = await page.evaluate(() => document.getElementById('advance-sub').textContent);
-      check(p.view.areas.length === 2 && s1Sub === ' · Advance one ecological year (both racks) · does not execute work',
+      check(p.view.areas.length === 2 && s1Sub === ' · Advance one ecological year (both racks) · review waiting orders first',
         'N8: Scenario 1 keeps its two-rack Advance Year wording exactly (' + s1Sub + ')');
       await shot('14-scenario-one');
       // A recorded year (an outside Advance Year, after the screen checks) carries the History disclosures.

@@ -3040,7 +3040,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const advSub = byId('advance-sub');
     if (advSub) {
       advSub.textContent = ' · ' + advanceYearLabel() +
-        ' · does not execute work';
+        ' · review waiting orders first';
     }
     const planEyebrow = byId('plan-card-eyebrow');
     if (planEyebrow) planEyebrow.textContent = 'Shared Work Plan · all racks';
@@ -3286,7 +3286,49 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
         return;
       }
     }
-    onApprove();
+    return onApprove();
+  }
+
+  // Consume the modal once. Its deferred close event must not steal focus from the plan or the map.
+  function takeYearChoice() {
+    const dialog = byId('consent-dialog');
+    if (!dialog.open || state.busy || state.batch || state.queueRunning || state.inspection) return false;
+    state.opener = null;
+    dialog.close();
+    focusMapViewport();
+    if (dialog.dataset.root !== rootKey()) {
+      showAlert([el('p', null, 'The Work Plan changed. Check it before advancing the year.')]);
+      return false;
+    }
+    return hooks.allowLessonTime?.() !== false;
+  }
+
+  async function carryOutAndAdvance() {
+    if (!takeYearChoice() || !state.consentWork) return;
+    showPane('plan');
+    try {
+      if (!state.view.approved) {
+        if (byId('approve').disabled) return explainPlanBlock();
+        // Keep the felling-choice confirmation on a plan restored from a save.
+        const approved = await approveFromPlan();
+        if (!approved) return;
+        if (!state.view.approved || state.view.approved.planId !== approved.view.approved?.planId) return explainPlanBlock();
+      }
+      if (byId('execute').disabled) return explainPlanBlock();
+      const result = await executeApprovedPlan();
+      if (!result) return; // run has already shown the refusal or read failure.
+      if (result.execution?.replayed || !result.execution || state.view.approved || planWorkCount() ||
+          result.execution.workRevision !== state.view.source.workRevision) return explainPlanBlock();
+      sendAdvance(false);
+    } catch {
+      explainPlanBlock();
+    }
+  }
+
+  function explainPlanBlock() {
+    showAlert([el('p', { class: 'alert-title' }, 'The year has not advanced.'),
+      el('p', null, state.economy?.activeQuote?.upfrontCashVerdict || 'Choose Re-read and check the Work Plan before continuing.'),
+      rereadButton()]);
   }
 
   // R5: the slim right-hand inspector collapses with one click; choosing a tree, the Work Plan or Learn opens it again.
@@ -4193,7 +4235,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
 
   // Buttons that move time (or confirm a time move). A key repeat on one of them is dropped (onKeyDown).
   // Wave 4: Execute now fells at once (no confirmation dialog), so a held Enter or Space can never repeat it either.
-  const TIME_CONTROL_IDS = Object.freeze(['advance', 'advance-menu-year', 'skip-review', 'skip-cycles-2', 'skip-cycles-3', 'consent-advance',
+  const TIME_CONTROL_IDS = Object.freeze(['advance', 'advance-menu-year', 'skip-review', 'skip-cycles-2', 'skip-cycles-3', 'consent-advance', 'consent-execute',
     'skip-confirm', 'execute']);
   function isTimeControl(target) {
     return Boolean(target && typeof target.id === 'string' && TIME_CONTROL_IDS.includes(target.id));
@@ -5048,10 +5090,16 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     // Wave 4: Execute carries out the approved plan directly (Approve is the confirmation; no second dialog).
     byId('execute').addEventListener('click', executeApprovedPlan);
     byId('consent-keep').addEventListener('click', () => {
+      if (!state.consentWork) { byId('consent-dialog').close(); return; }
+      state.opener = null;
       byId('consent-dialog').close();
-      announce(label('MultiNothingChanged') + ' — still year ' + state.view.source.ecologicalYear + '.');
+      showPane('plan');
+      document.querySelector('#side [data-pane-button="plan"]').focus();
     });
-    byId('consent-advance').addEventListener('click', () => { byId('consent-dialog').close(); sendAdvance(state.consentWork); });
+    byId('consent-execute').addEventListener('click', carryOutAndAdvance);
+    byId('consent-advance').addEventListener('click', () => {
+      if (takeYearChoice()) sendAdvance(state.consentWork);
+    });
     byId('consent-dialog').addEventListener('close', returnFocus);
     document.querySelector('.view-tabs').addEventListener('click', (event) => {
       const button = event.target.closest('[data-pane-button]');
