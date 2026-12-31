@@ -1,3 +1,6 @@
+> **Current rules** in `AGENTS.md` and the short rules card
+> (`Docs/Project/instructions/AGENT-QUICK-CARD.md`) supersede
+> older model, review and speed notes in this file.
 # CCF Multi-Agent Development Workflow
 
 ## Purpose
