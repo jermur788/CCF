@@ -173,6 +173,11 @@ public sealed class RackTabletFitTests
     {
         var labels = container.Query<Label>().ToList();
         Assert.That(labels.Select(l => l.text), Is.EquivalentTo(expected));
+        CheckTextBounds(container, labels);
+    }
+
+    static void CheckTextBounds(VisualElement container, List<Label> labels)
+    {
         foreach (var label in labels)
         {
             // A label can fit inside the drawer while its text runs underneath the next button.
@@ -698,6 +703,83 @@ public sealed class RackTabletFitTests
                 Assert.That(At(angle, name), Is.EqualTo(0).Within(1));
             Assert.That(At(359, "N"), Is.InRange(1f, 4f));
             Assert.That(At(1, "N"), Is.InRange(-4f, -1f));
+        }
+    }
+
+    [TestCase(1280, 720, false)]
+    [TestCase(1920, 1080, false)]
+    [TestCase(1280, 720, true)]
+    [TestCase(1920, 1080, true)]
+    public void MapFooterFitsEveryBearingAndControl(int width, int height, bool full)
+    {
+        var book = Open(full ? 1080 : 500, full ? Mathf.RoundToInt(1080 * RackTabletBody.MapHeight * height / width) : 800);
+        float pixels = full ? width : height * .74f * RackTabletBody.Glass.x / RackTabletBody.Case.x;
+        settings.scale = Mathf.Clamp(Mathf.RoundToInt(pixels / 40) * 80, 640, 2560) / (full ? 1080f : 800f);
+        var display = new RackDisplay();
+        display.Toggle();
+        if (full) display.ToggleSize();
+        var area = page.Q(className: full ? "ledger" : "map-footer");
+        var bearing = area.Q<Label>(className: full ? "book-muted" : "book-bold");
+        var hint = page.Q<Label>(className: "zoom-hint");
+        LayOut(page);
+
+        // Choose the widest three-digit reading in each direction using the actual font.
+        Vector2 Heading(int degrees) => new(Mathf.Sin(degrees * Mathf.Deg2Rad), Mathf.Cos(degrees * Mathf.Deg2Rad));
+        string Reading(Vector2 heading) => full ? RackTabletView.Bearing(heading).Replace(" · ", "\n") :
+            RackTabletView.Bearing(heading).Replace("North up · ", "");
+        float Width(Vector2 heading) => bearing.MeasureTextSize(Reading(heading), 0, VisualElement.MeasureMode.Undefined,
+            0, VisualElement.MeasureMode.Undefined).x;
+        var headings = Enumerable.Range(0, 360).GroupBy(angle => (angle + 22) / 45 % 8)
+            .Select(group => group.Select(Heading).OrderByDescending(Width).First()).ToArray();
+
+        int saved = PlayerPrefs.GetInt(RackDisplay.HelpKey, -1);
+        try
+        {
+            foreach (bool help in new[] { true, false })
+            {
+                PlayerPrefs.DeleteKey(RackDisplay.HelpKey);
+                display.ShowTabletHelpOnce();
+                if (!help) display.DismissTabletHelp();
+                foreach (int rack in new[] { 0, 1 })
+                foreach (bool half in new[] { false, true })
+                foreach (var scope in new[] { TabletScope.Plantation, TabletScope.Rack })
+                foreach (bool pinned in new[] { false, true })
+                foreach (var heading in headings)
+                {
+                    var tree = Tree("A-122", "");
+                    var map = Map(rack, tree);
+                    var pointer = new MapPointer();
+                    display.Waypoint.Clear();
+                    if (pinned)
+                    {
+                        pointer.Click(tree.Id, tree.Point);
+                        display.Waypoint.Set(rack, tree);
+                    }
+                    else pointer.Point(tree.Id, tree.Point);
+                    var guide = new RackGuide(RackStep.Tablet, "", "", null, null, false,
+                        half ? new Rect(0, 0, 20, 20) : default);
+                    var state = new RackHudState(rack, 2, 2, true, true, false, false, false, false,
+                        null, null, null, null, null, null, null, null, null, RackPage.Hidden, default, default,
+                        Vector2.zero, heading, display, new[] { map }, RackStep.Tablet, true, null, null, null, 0, default, guide);
+                    string extent = scope == TabletScope.Rack ? $"Rack {rack + 1}" : "All racks";
+                    book.Index(state, scope, 1.1f, extent, false, false);
+                    book.Drawer(pointer.Picked == null ? null : (map, tree), display.Waypoint, 1);
+                    LayOut(page);
+                    Assert.That(bearing.text, Is.EqualTo(Reading(heading)));
+                    Assert.That(book.Scope.text, Is.EqualTo(scope == TabletScope.Rack ? "Wider view" :
+                        full ? "This rack" : $"Rack {rack + 1}"));
+                    Assert.That(hint.text, Is.EqualTo("Scroll to zoom"));
+                    Assert.That(hint.worldBound.width, Is.GreaterThan(80));
+                    var labels = area.Query<Label>().ToList().Where(l => l.worldBound.height > 0).ToList();
+                    CollectionAssert.IsSubsetOf(new[] { bearing, hint, book.Scope, book.ZoomIn, book.ZoomOut }, labels);
+                    CheckTextBounds(area, labels);
+                }
+            }
+        }
+        finally
+        {
+            if (saved == -1) PlayerPrefs.DeleteKey(RackDisplay.HelpKey);
+            else PlayerPrefs.SetInt(RackDisplay.HelpKey, saved);
         }
     }
 
