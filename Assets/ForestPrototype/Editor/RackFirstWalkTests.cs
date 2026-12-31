@@ -483,13 +483,27 @@ public sealed class RackFirstWalkTests
         // The free cursor in this fixture skips the raycast. Supply its result before the card follows the aim.
         const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
         var trees = (System.Collections.IDictionary)typeof(RackStand).GetField("byId", flags).GetValue(walk.Stand);
-        typeof(RackStand).GetField("target", flags).SetValue(walk.Stand, trees[Rival]);
+        void Aim(string id) => typeof(RackStand).GetField("target", flags).SetValue(walk.Stand, trees[id]);
+        Aim(Starter);
+        var own = walk.Frame();
+        Assert.That((own.InspectedId, own.Sighted), Is.EqualTo((Starter, Starter)));
+        hud.Render(own);
+        Assert.That(CloseKey(), Is.EqualTo("E"), "E closes the inspected trunk after the first inspection");
+
+        Aim(Rival);
         var frame = walk.Frame();
         Assert.That((frame.InspectedId, frame.Sighted), Is.EqualTo((Starter, Rival)));
         hud.Render(frame);
         Assert.That(CloseKey(), Is.EqualTo("Esc"), "E would inspect the other trunk");
         walk.Stand.InspectAimed(Rival);
         Assert.That(walk.Frame().InspectedId, Is.EqualTo(Rival));
+
+        // Dispatch the button callback directly because this fixture has no pointer or panel.
+        hud.Render(walk.Frame());
+        hud.Command += walk.Stand.Command;
+        var close = root.Q<Button>(className: "inspection-close");
+        typeof(Clickable).GetMethod("Invoke", flags).Invoke(close.clickable, new object[] { null });
+        Assert.That(walk.Stand.Inspecting, Is.False, "Clicking Close must dismiss the record");
         return Task.CompletedTask;
     });
 

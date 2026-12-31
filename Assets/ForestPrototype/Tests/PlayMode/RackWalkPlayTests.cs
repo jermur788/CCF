@@ -266,6 +266,55 @@ public sealed class RackWalkPlayTests
         Assert.That(Get(session, "Sending"), Is.False);
     }
 
+    // Sample the real tablet texture. Use colour ranges and the shape of the symbol in panel units
+    // so a different pixel density or antialiased edge need not produce identical pixels.
+    static void CheckSprout(RenderTexture screen, Texture2D sample, Vector2 centre, string site,
+        bool present, bool planned = false)
+    {
+        float density = screen.width / 500f; // Upright glass is 500 panel units wide.
+        var origin = Vector2Int.RoundToInt(centre - Vector2.one * (sample.width / 2));
+        var previous = RenderTexture.active;
+        try
+        {
+            RenderTexture.active = screen;
+            sample.ReadPixels(new Rect(origin, new Vector2(sample.width, sample.height)), 0, 0);
+        }
+        finally { RenderTexture.active = previous; }
+
+        bool left = false, right = false, stem = false, backing = false;
+        var gold = new bool[36];
+        var pixels = sample.GetPixels32();
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            var c = pixels[i];
+            var offset = new Vector2(i % sample.width + .5f, i / sample.width + .5f);
+            var d = (origin + offset - centre) / density;
+            if (d.magnitude < 6 && c.g > 150 && c.g > c.r + 70 && c.g > c.b + 40)
+            {
+                left |= d.x < -2 && d.y > 0;
+                right |= d.x > 2 && d.y > 0;
+                stem |= d.y < -2 && Mathf.Abs(d.x) < 2;
+            }
+            if (d.magnitude < 6 && Mathf.Abs(d.x) > 2 && d.y < -1)
+                backing |= c.g > c.r && c.g < 60;
+            if (d.magnitude is > 6 and < 10 && c.r > 160 && c.r > c.g && c.g > c.b + 40)
+            {
+                float angle = Mathf.Repeat(Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg, 360);
+                gold[(int)(angle / 10) % gold.Length] = true;
+            }
+        }
+        Assert.That(left || right || stem, Is.EqualTo(present), site + " green sprout");
+        if (present)
+        {
+            Assert.That(left && right && stem, Is.True, site + " needs both leaves and a stem");
+            Assert.That(backing, Is.True, site + " needs a dark backing");
+        }
+        // Several separate arcs distinguish dashes from a solid ring or a stray gold pixel.
+        int arcs = gold.Where((lit, i) => lit && !gold[(i + 1) % gold.Length]).Count();
+        if (planned) Assert.That(arcs, Is.AtLeast(3), site + " needs a dashed gold ring");
+        else Assert.That(gold.Any(lit => lit), Is.False, site + " must have no gold ring");
+    }
+
     [UnityTest]
     public IEnumerator OpenTabletDrawsThePlannedSproutAndErasesItOnUndo()
     {
@@ -277,7 +326,7 @@ public sealed class RackWalkPlayTests
         var maps = Array.CreateInstance(Runtime("RackMapSummary"), 1);
         maps.SetValue(Make("RackMapSummary", 0, rack, Array.CreateInstance(Runtime("RackCrown"), 0), null, false), 0);
         var ctor = Runtime("RackHudState").GetConstructors().Single();
-        void Render(Vector2[] plans)
+        void Render(Vector2[] saplings, Vector2[] plans)
         {
             // Keep the framing, player and map references fixed so only the order reply can trigger a repaint.
             var values = ctor.GetParameters().Select(p => p.Name switch {
@@ -286,6 +335,7 @@ public sealed class RackWalkPlayTests
                 "available" or "rackCount" => 1,
                 "heading" => Vector2.up,
                 "position" => new Vector2(5, 5),
+                "saplings" => saplings,
                 "plannedPlanting" => plans,
                 _ => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null
             }).ToArray();
@@ -296,41 +346,82 @@ public sealed class RackWalkPlayTests
             BindingFlags.NonPublic | BindingFlags.Instance).GetValue(tablet);
         int paints = 0;
         canvas.generateVisualContent += _ => paints++;
-        // The one rack is centred on the glass. Sample the sprout itself, away from the player and rack edges.
-        var pixels = new Texture2D(24, 24, TextureFormat.RGBA32, false);
-        bool SproutVisible()
+        var pixels = new Texture2D(72, 72, TextureFormat.RGBA32, false);
+        var planted = new Vector2(6, 13);
+        var planned = new Vector2(13, 30);
+        var outside = new Vector2(-2, 18);
+        var saplings = new[] { planted, outside, new Vector2(15, 17) };
+        var orders = new[] { planned, new Vector2(4, 25) };
+
+        // North is up in the texture. Use the live scale but calculate positions independently
+        // of the tablet's Project function. Both views keep the rack centred.
+        float MapScale()
+        {
+            var view = Runtime("RackTablet").GetField("view", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(tablet);
+            return (float)Call(view, "Scale", canvas.contentRect, rack);
+        }
+        void Check(Vector2 point, string site, bool present, bool plan = false)
         {
             var screen = (RenderTexture)Get(tablet, "ScreenImage");
-            var centre = canvas.worldBound.center * (screen.width / 500f);
-            var previous = RenderTexture.active;
-            try
-            {
-                RenderTexture.active = screen;
-                pixels.ReadPixels(new Rect(centre.x - 12, screen.height - centre.y - 12, 24, 24), 0, 0);
-                return pixels.GetPixels32().Any(c => c.g > 150 && c.g > c.r + 70 && c.g > c.b + 40);
-            }
-            finally { RenderTexture.active = previous; }
+            var centre = canvas.worldBound.center;
+            var at = new Vector2(centre.x, 800 - centre.y) + (point - rack.center) * MapScale();
+            CheckSprout(screen, pixels, at * (screen.width / 500f), site, present, plan);
+        }
+        void CheckSite(Vector2 point, string site, bool plan)
+        {
+            Check(point, site, true, plan);
+            Check(new Vector2(rack.width - point.x, point.y), site + " east-west mirror", false);
+            Check(new Vector2(point.x, rack.height - point.y), site + " north-south mirror", false);
         }
 
         try
         {
+            var empty = Array.Empty<Vector2>();
             for (int i = 0; i < 4; i++)
             {
-                Render(Array.Empty<Vector2>());
+                Render(null, null);
                 yield return null;
             }
             Assert.That(paints, Is.Positive, "The tablet must have drawn its initial map");
-            Assert.That(SproutVisible(), Is.False);
+            Check(planted, "Before planting", false);
+            Check(planned, "Before order", false);
             int before = paints;
-            Render(new[] { rack.center });
+            Render(saplings, empty);
+            yield return null;
+            Assert.That(paints, Is.GreaterThan(before), "Adding a planted sapling must repaint the open map");
+            CheckSite(planted, "Planted", false);
+            Check(saplings[2], "Second planted", true);
+            Check(outside, "Outside the visible rack", false);
+
+            before = paints;
+            Render(saplings, orders);
             yield return null;
             Assert.That(paints, Is.GreaterThan(before), "Adding a plan must repaint the open map");
-            Assert.That(SproutVisible(), Is.True, "The planned sprout must be drawn at the order position");
+            CheckSite(planned, "Planned", true);
+            Check(orders[1], "Second planned", true, true);
+            CheckSite(planted, "Planted with order", false);
+
+            Runtime("RackTablet").GetMethod("ZoomBy", BindingFlags.NonPublic | BindingFlags.Instance)
+                .Invoke(tablet, new object[] { 1.25f, null });
+            Render(saplings, orders);
+            yield return null;
+            CheckSite(planted, "Zoomed planted", false);
+            CheckSite(planned, "Zoomed planned", true);
+
             before = paints;
-            Render(Array.Empty<Vector2>());
+            Render(saplings, empty);
             yield return null;
             Assert.That(paints, Is.GreaterThan(before), "Undo must repaint the open map");
-            Assert.That(SproutVisible(), Is.False, "Undo must erase the planned sprout");
+            Check(planned, "Undone order", false);
+            Check(planted, "Planted after Undo", true);
+
+            // A point just beyond the zoomed viewport is still inside the rack. No half-symbol at the edge.
+            var edge = new Vector2(8, rack.center.y + canvas.contentRect.height / (2 * MapScale()));
+            var clipped = edge + Vector2.up / MapScale();
+            Assert.That(rack.Contains(clipped), Is.True);
+            Render(saplings, new[] { clipped });
+            yield return null;
+            Check(edge - Vector2.up * (4 / MapScale()), "Beyond the zoomed map", false);
         }
         finally
         {

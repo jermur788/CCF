@@ -284,6 +284,16 @@ public sealed class RackStandTests
             walk.Stand.UpdateHud(screen, true, new RackDisplay());
             Assert.That(walk.Session.CanPlant, Is.True);
             Assert.That(screen.State.CanPlant, Is.True);
+
+            // Equip, then aim too short to hit the floor so the tool supplies a reading without a ghost.
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var tool = (RackPlanting)typeof(RackStand).GetField("planting", flags).GetValue(walk.Stand);
+            void Handle(bool toggle) => tool.Handle(true, toggle, false, false, false, 0, true, Camera.main.transform, 0);
+            Handle(true);
+            Handle(false);
+            Assert.That(tool.Chip, Is.Not.Null.And.Not.Empty);
+            walk.Stand.UpdateHud(screen, true, new RackDisplay());
+            Assert.That(screen.State.PlantingChip, Is.EqualTo(tool.Chip), "The HUD must receive the tool reading");
             return Task.CompletedTask;
         });
     }
