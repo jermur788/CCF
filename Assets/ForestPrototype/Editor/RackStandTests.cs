@@ -251,6 +251,43 @@ public sealed class RackStandTests
     }
 
     [Test]
+    public void FreeWalkOffersPlantingAlongsideTheCompass()
+    {
+        var bridge = Woodland();
+        bridge.Data["objective"] = null;
+        bridge.Capabilities = JObject.FromObject(new { draftPlanting = true, draftPlantingRemoval = true });
+        Run(bridge, walk =>
+        {
+            var screen = new Screen();
+            walk.Stand.UpdateHud(screen, true, new RackDisplay());
+            Assert.That(walk.Session.CanPlant, Is.True);
+            Assert.That(screen.State.CanPlant, Is.True);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Test]
+    public void HiddenHudHidesTheWorldRingWithoutLosingThePin() => Run(Woodland(), walk =>
+    {
+        var display = new RackDisplay();
+        var screen = new Screen();
+        display.Waypoint.Set(0, new RackCrown("A", "sitka-spruce", null, Place("A"), Crown));
+        walk.Stand.UpdateHud(screen, true, display);
+        var ring = GameObject.Find("Waypoint").GetComponent<MeshRenderer>();
+        Assert.That(ring.enabled, Is.True);
+        display.CycleHud();
+        display.CycleHud();
+        walk.Stand.UpdateHud(screen, true, display);
+        Assert.That(display.Hud, Is.EqualTo(FootHud.Hidden));
+        Assert.That(ring.enabled, Is.False);
+        display.CycleHud();
+        walk.Stand.UpdateHud(screen, true, display);
+        Assert.That(display.Waypoint.Id, Is.EqualTo("A"));
+        Assert.That(ring.enabled, Is.True);
+        return Task.CompletedTask;
+    });
+
+    [Test]
     public void OnlyALivingSitkaMajorityGetsTheSurround()
     {
         var trees = new List<RackUndergrowthSites.Trunk> {
