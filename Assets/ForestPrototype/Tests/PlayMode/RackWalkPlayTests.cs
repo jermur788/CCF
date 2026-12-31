@@ -267,6 +267,79 @@ public sealed class RackWalkPlayTests
     }
 
     [UnityTest]
+    public IEnumerator OpenTabletDrawsThePlannedSproutAndErasesItOnUndo()
+    {
+        if (!Camera.main) cameraObject = new GameObject("Test eye", typeof(Camera)) { tag = "MainCamera" };
+        var tablet = Make("RackTablet", (object)null);
+        var display = Make("RackDisplay");
+        Call(display, "Open", Enum.Parse(Runtime("TabletPage"), "Map"));
+        var rack = new Rect(0, 0, 20, 40);
+        var maps = Array.CreateInstance(Runtime("RackMapSummary"), 1);
+        maps.SetValue(Make("RackMapSummary", 0, rack, Array.CreateInstance(Runtime("RackCrown"), 0), null, false), 0);
+        var ctor = Runtime("RackHudState").GetConstructors().Single();
+        void Render(Vector2[] plans)
+        {
+            // Keep the framing, player and map references fixed so only the order reply can trigger a repaint.
+            var values = ctor.GetParameters().Select(p => p.Name switch {
+                "display" => display,
+                "summaries" => maps,
+                "available" or "rackCount" => 1,
+                "heading" => Vector2.up,
+                "position" => new Vector2(5, 5),
+                "plannedPlanting" => plans,
+                _ => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null
+            }).ToArray();
+            Call(tablet, "Render", ctor.Invoke(values));
+        }
+
+        var canvas = (VisualElement)Runtime("RackTablet").GetField("canvas",
+            BindingFlags.NonPublic | BindingFlags.Instance).GetValue(tablet);
+        int paints = 0;
+        canvas.generateVisualContent += _ => paints++;
+        // The one rack is centred on the glass. Sample the sprout itself, away from the player and rack edges.
+        var pixels = new Texture2D(24, 24, TextureFormat.RGBA32, false);
+        bool SproutVisible()
+        {
+            var screen = (RenderTexture)Get(tablet, "ScreenImage");
+            var centre = canvas.worldBound.center * (screen.width / 500f);
+            var previous = RenderTexture.active;
+            try
+            {
+                RenderTexture.active = screen;
+                pixels.ReadPixels(new Rect(centre.x - 12, screen.height - centre.y - 12, 24, 24), 0, 0);
+                return pixels.GetPixels32().Any(c => c.g > 150 && c.g > c.r + 70 && c.g > c.b + 40);
+            }
+            finally { RenderTexture.active = previous; }
+        }
+
+        try
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                Render(Array.Empty<Vector2>());
+                yield return null;
+            }
+            Assert.That(paints, Is.Positive, "The tablet must have drawn its initial map");
+            Assert.That(SproutVisible(), Is.False);
+            int before = paints;
+            Render(new[] { rack.center });
+            yield return null;
+            Assert.That(paints, Is.GreaterThan(before), "Adding a plan must repaint the open map");
+            Assert.That(SproutVisible(), Is.True, "The planned sprout must be drawn at the order position");
+            before = paints;
+            Render(Array.Empty<Vector2>());
+            yield return null;
+            Assert.That(paints, Is.GreaterThan(before), "Undo must repaint the open map");
+            Assert.That(SproutVisible(), Is.False, "Undo must erase the planned sprout");
+        }
+        finally
+        {
+            Object.Destroy(pixels);
+            Call(tablet, "Dispose");
+        }
+    }
+
+    [UnityTest]
     public IEnumerator QuickUndoReplacesTheAddedNoticeOnTheNextHudFrame()
     {
         // Use the real floor height and ring geometry without loading a whole woodland.

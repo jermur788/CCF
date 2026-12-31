@@ -469,6 +469,31 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
+    public void InspectionOffersEscWhileAimingAtAnotherTrunk() => Run(Woodland(), walk =>
+    {
+        walk.Stand.DismissIntroduction();
+        walk.Frame();
+        walk.Stand.InspectAimed(Starter);
+        var root = new VisualElement();
+        var hud = new RackWalkHud(root);
+        hud.Render(walk.Frame());
+        string CloseKey() => root.Q<Button>(className: "inspection-close").Q<Label>(className: "keycap").text;
+        Assert.That(CloseKey(), Is.EqualTo("E"));
+
+        // The free cursor in this fixture skips the raycast. Supply its result before the card follows the aim.
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var trees = (System.Collections.IDictionary)typeof(RackStand).GetField("byId", flags).GetValue(walk.Stand);
+        typeof(RackStand).GetField("target", flags).SetValue(walk.Stand, trees[Rival]);
+        var frame = walk.Frame();
+        Assert.That((frame.InspectedId, frame.Sighted), Is.EqualTo((Starter, Rival)));
+        hud.Render(frame);
+        Assert.That(CloseKey(), Is.EqualTo("Esc"), "E would inspect the other trunk");
+        walk.Stand.InspectAimed(Rival);
+        Assert.That(walk.Frame().InspectedId, Is.EqualTo(Rival));
+        return Task.CompletedTask;
+    });
+
+    [Test]
     public void ClickThenInspectCountsOnlyTheFirstEAndKeepsTheRecordOpen() => Run(Woodland(), walk =>
     {
         walk.Stand.DismissIntroduction();
