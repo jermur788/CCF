@@ -3,7 +3,7 @@ Shader "CCF/Rack/Overcast"
     Properties
     {
         _MainTex("Scene panorama", 2D) = "white" {}
-        // A 42% linear blend gives a halfway lift after the walk colour pass.
+        // Linear limits before the walk exposure and tone curve.
         _CloudRange("Cloud luminance range", Vector) = (.3127,.7977,0,0)
     }
     SubShader
@@ -35,13 +35,16 @@ Shader "CCF/Rack/Overcast"
             {
                 float3 d = normalize(direction);
                 float2 uv = float2(.5 - atan2(d.z, d.x) / TWO_PI, 1 - acos(clamp(d.y, -1, 1)) / PI);
-                // Keep the existing cloud shapes, soften fine edges and compress
-                // the HDR sun into a bright patch in the cloud deck.
+                // The panorama already contains openings. Its blue fraction separates
+                // clear sky from shaded cloud without turning the HDR sun into glare.
                 half3 sky = SAMPLE_TEXTURE2D_LOD(_MainTex, sampler_MainTex, uv, 2).rgb;
-                half value = Luminance(sky);
-                half cloud = lerp(_CloudRange.x, _CloudRange.y, value / (.8h + value));
-                half3 tint = lerp(half3(.9652,.9842,.9832), half3(.8358,.9158,1), saturate(d.y));
-                return half4(cloud * tint, 1);
+                half blue = (sky.b - sky.r) / max(sky.b, .001h);
+                half opening = smoothstep(.34h, .65h, blue);
+                half light = Luminance(sky);
+                half cloud = lerp(_CloudRange.x, _CloudRange.y, light / (.48h + light));
+                half3 silver = half3(.99h, 1, 1.02h) * max(.49h, cloud);
+                half3 clearSky = lerp(half3(.43h, .57h, .68h), half3(.205h, .425h, .71h), saturate(d.y));
+                return half4(lerp(silver, clearSky, opening), 1);
             }
             ENDHLSL
         }

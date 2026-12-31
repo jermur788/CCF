@@ -3,12 +3,22 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
-// The overcast look belongs to the rack walk alone. The older scenarios share the scene file, so the walk must
+// The sky belongs to the rack walk alone. The older scenarios share the scene file, so the walk must
 // put back exactly what it found.
 public sealed class RackDaylightTests
 {
     static (bool, float, Color, Color, Color, Color, float) Scene(Light sun) => (RenderSettings.fog, RenderSettings.fogDensity, RenderSettings.fogColor,
         RenderSettings.ambientSkyColor, RenderSettings.ambientEquatorColor, RenderSettings.ambientGroundColor, sun.intensity);
+
+    [Test]
+    public void SkyColourLeavesTheDaylightCalibrationAlone()
+    {
+        Assert.That(RackDaylight.Sun, Is.EqualTo(.42f));
+        Assert.That(RackDaylight.Haze, Is.EqualTo(.0075f));
+        Assert.That(RackDaylight.HazeColour, Is.EqualTo(new Color(.6404f, .673f, .6872f)));
+        Assert.That((RackDaylight.Exposure, RackDaylight.Contrast, RackDaylight.Saturation),
+            Is.EqualTo((.45f, 7f, 2f)));
+    }
 
     [Test]
     public void TheWalkSetsDiffuseLightAndPutsTheScenesOwnBack()
