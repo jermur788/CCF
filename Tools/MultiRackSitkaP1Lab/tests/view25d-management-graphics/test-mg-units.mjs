@@ -452,7 +452,8 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   const mainSrc = readFileSync(join(here, '../../src/Ui/multi/main.js'), 'utf8');
   const qm = mainSrc.slice(mainSrc.indexOf('function handleQuickMark'), mainSrc.indexOf('function activeCropCompetitors'));
   const cropReq = mainSrc.slice(mainSrc.indexOf('async function onCropRequest'), mainSrc.indexOf('function showCropFellConflict'));
-  ok(qm.length > 200 && /onCropRequest\(/.test(qm) && /await onCrop\(\)/.test(cropReq) && /onHabitat\(\)/.test(qm) &&
+  const waitsForCrop = /pendingCropSave = onCrop\(\);\s*try \{\s*await pendingCropSave;\s*\} finally \{\s*pendingCropSave = null;\s*\}/.test(cropReq);
+  ok(qm.length > 200 && /onCropRequest\(/.test(qm) && waitsForCrop && /onHabitat\(\)/.test(qm) && /onAdd\(\)/.test(qm) &&
     /onAddReference\(\)/.test(qm) && /removePending\(areaId, treeId\)/.test(qm) &&
     !/call\(|api\/multi|onApprove|executeApprovedPlan|onExecute/.test(qm) &&
     !/call\(|api\/multi|onApprove|executeApprovedPlan|onExecute/.test(cropReq) &&

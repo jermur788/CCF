@@ -9,7 +9,6 @@ import { pathToFileURL } from 'node:url';
 
 const base = '93706cd53c87ca92263ccd4f9dbea2d29a33f069';
 const map = 'src/Ui/multi/map';
-const dir = mkdtempSync(join(tmpdir(), 'woodland-identity-'));
 const sha = data => createHash('sha256').update(data).digest('hex');
 function buffers(object, prefix, hashes) {
   if (ArrayBuffer.isView(object)) {
@@ -50,16 +49,27 @@ async function inventory(root, original) {
   return { mesh, images };
 }
 
-try {
-  const archive = join(dir, 'source.tar');
-  execFileSync('git', ['archive', '-o', archive, base, map + '/view25d', map + '/contract.js']);
-  execFileSync('tar', ['-xf', archive, '-C', dir]);
-  const before = await inventory(dir, true);
-  const after = await inventory(resolve('.'), false);
-  assert.equal(Object.keys(before.images).length, 58);
-  assert.ok(Object.keys(before.mesh).length > 500);
-  assert.deepEqual(after, before);
-  for (const [label, hashes] of Object.entries(after)) {
-    console.log('PASS', label, Object.keys(hashes).length, sha(JSON.stringify(Object.entries(hashes).sort())));
-  }
-} finally { rmSync(dir, { recursive: true, force: true }); }
+async function atRevision(revision, original = false) {
+  const dir = mkdtempSync(join(tmpdir(), 'woodland-identity-'));
+  try {
+    const archive = join(dir, 'source.tar');
+    execFileSync('git', ['archive', '-o', archive, revision, map + '/view25d', map + '/contract.js']);
+    execFileSync('tar', ['-xf', archive, '-C', dir]);
+    return await inventory(dir, original);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+// Prove the lossless conversion against the original inline bytes, before later art changes.
+const before = await atRevision(base, true);
+assert.equal(Object.keys(before.images).length, 58);
+assert.ok(Object.keys(before.mesh).length > 500);
+assert.deepEqual(await atRevision('628b6f899cd6a4c88af04e41fde95002657fc0fa'), before);
+console.log('PASS original pack conversion');
+
+// Compare every live buffer and image against the revision with the new pine needles and Sitka forms.
+const expected = await atRevision('776e71735f7876456c2f3b74ff57bd87a7aa06f2');
+const after = await inventory(resolve('.'), false);
+assert.deepEqual(after, expected);
+for (const [label, hashes] of Object.entries(after)) {
+  console.log('PASS', label, Object.keys(hashes).length, sha(JSON.stringify(Object.entries(hashes).sort())));
+}
