@@ -5,6 +5,7 @@ using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
+using Kind = RackUndergrowthSites.Kind;
 using Site = RackUndergrowthSites.Site;
 using Trunk = RackUndergrowthSites.Trunk;
 using Cut = RackUndergrowthSites.Cut;
@@ -96,8 +97,7 @@ public sealed class RackUndergrowthTests
             var mesh = view.meshes[i];
             Assert.That(mesh.subMeshCount, Is.EqualTo(1), names[i]);
             Assert.That(AssetDatabase.GetAssetPath(mesh), Does.EndWith("understorey_" + names[i] + ".fbx"));
-            var method = typeof(RackUndergrowth).GetMethod("PlantMaterial", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-            var material = (Material)method.Invoke(view, new object[] { i });
+            var material = view.PlantMaterial(i);
             Assert.That(material.GetTexture("_BaseMap").name, Is.EqualTo(i < 4 ? "Fronds_Base" : "Hedgerow_Base"));
         }
     }
@@ -339,15 +339,45 @@ public sealed class RackUndergrowthTests
         var view = Resources.Load<GameObject>("Woodland/RackUndergrowth").GetComponent<RackUndergrowth>();
         Assert.That(view.GetComponentsInChildren<Collider>(true), Is.Empty);
         Assert.That(view.meshes, Has.Length.EqualTo(RackUndergrowthSites.Kinds));
-        // Low enough to see bases rings over and well under the 1.5 m paint.
-        foreach (var mesh in view.meshes.Take(RackUndergrowthSites.Plants)) Assert.That(mesh.bounds.max.y * 1.26f, Is.LessThan(.8f));
+        // Fit each kind uniformly, including the largest request from an open gap.
+        for (int i = 0; i < RackUndergrowthSites.Plants; i++)
+            Assert.That(view.meshes[i].bounds.max.y * RackUndergrowthSites.Limit((Kind)i, 1.26f), Is.LessThan(.8f));
         var trees = new[] { "SitkaLowFork", "SitkaCoarseWolf" }.SelectMany(n => Resources.Load<GameObject>("SitkaDefects/" + n)
             .GetComponentsInChildren<Renderer>()).SelectMany(r => r.sharedMaterials);
-        foreach (var material in trees.Concat(new[] { view.stems, view.leaves }).Distinct())
+        foreach (var material in trees.Concat(new[] { view.fronds, view.hedgerow }).Distinct())
         {
             Assert.That(material.enableInstancing, Is.True, material.name);
-            Assert.That(1 - material.GetFloat("_Smoothness"), Is.InRange(.85f, .96f), material.name);
-            if (material.name is not ("UndergrowthLeaves" or "SitkaDefectFoliage")) continue;
+            float roughness = 0;
+            if (material == view.fronds || material == view.hedgerow)
+            {
+                var map = new Texture2D(2, 2, TextureFormat.RGBA32, false, true);
+                map.LoadImage(System.IO.File.ReadAllBytes(AssetDatabase.GetAssetPath(material.GetTexture("_Roughness"))));
+                var pixels = map.GetPixels32();
+                int samples = 0;
+                for (int i = 0; i < pixels.Length; i += 97, samples++) roughness += pixels[i].g / 255f;
+                Object.DestroyImmediate(map);
+                roughness /= samples;
+                Assert.That(material.GetColor("_BaseColor"), Is.EqualTo(Color.white));
+                Assert.That(material.GetFloat("_Cutoff"), Is.EqualTo(.5f));
+                foreach (string channel in new[] { "_BaseMap", "_Roughness", "_BumpMap" })
+                {
+                    var path = AssetDatabase.GetAssetPath(material.GetTexture(channel));
+                    var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+                    Assert.That(importer.sRGBTexture, Is.EqualTo(channel == "_BaseMap"));
+                    if (channel == "_BaseMap")
+                    {
+                        Assert.That(importer.mipmapEnabled && importer.mipMapsPreserveCoverage, Is.True);
+                        Assert.That(importer.alphaTestReferenceValue, Is.EqualTo(.5f));
+                    }
+                    if (channel == "_BumpMap")
+                    {
+                        Assert.That(importer.textureType, Is.EqualTo(TextureImporterType.NormalMap));
+                        Assert.That(importer.flipGreenChannel, Is.False);
+                    }
+                }
+            }
+            Assert.That(1 - material.GetFloat("_Smoothness") * (1 - roughness), Is.InRange(.85f, .96f), material.name);
+            if (material != view.fronds && material != view.hedgerow && material.name != "SitkaDefectFoliage") continue;
             Assert.That(material.IsKeywordEnabled("_ALPHATEST_ON"), Is.True);
             Assert.That(material.GetFloat("_Cull"), Is.Zero, "two-sided");
         }

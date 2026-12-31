@@ -11,10 +11,12 @@ using Site = RackUndergrowthSites.Site;
 // step or enter the mark lists.
 public sealed class RackUndergrowth : MonoBehaviour
 {
-    // In the order of RackUndergrowthSites.Kind. Plants have a stem and a leaf
-    // submesh. In the walk, loose moss uses the same surface as the roots.
+    // In the order of RackUndergrowthSites.Kind. Each clump uses one cutout surface.
     public Mesh[] meshes;
-    public Material stems, leaves, pieces, moss;
+    public Material fronds, hedgerow, pieces, moss;
+
+    internal Material PlantMaterial(int kind) =>
+        RackUndergrowthSites.IsBramble((RackUndergrowthSites.Kind)kind) ? hedgerow : fronds;
     Material ringCover;
     internal bool ShowRingCover { get; set; }
 
@@ -126,8 +128,8 @@ public sealed class RackUndergrowth : MonoBehaviour
                 if (seedling.height > ContactFrom) relief.SaplingBases.Add((new Vector3(seedling.position.x, 0, seedling.position.y), false));
             Debug.Log(FormattableString.Invariant($"CCF_RACK_REGENERATION cells={report.Cells.Count} cellM={report.CellM} ") +
                 $"bands={report.Cells.Sum(c => c.Bands.Count(b => b.Represented))} remainders={report.Cells.Sum(c => c.Bands.Count(b => !b.Represented))} " +
-                $"seedlings={seedlings.Count(s => !s.own)} natural={seedlings.Count(s => s.own)} bramble={reported.Count(s => s.kind == RackUndergrowthSites.Kind.BrambleArch)} " +
-                $"bracken={reported.Count(s => s.kind != RackUndergrowthSites.Kind.BrambleArch)} unknown={report.Unknown} odd={report.Odd} layout={Layout(reported, young):X8}");
+                $"seedlings={seedlings.Count(s => !s.own)} natural={seedlings.Count(s => s.own)} bramble={reported.Count(s => RackUndergrowthSites.IsBramble(s.kind))} " +
+                $"bracken={reported.Count(s => !RackUndergrowthSites.IsBramble(s.kind))} unknown={report.Unknown} odd={report.Odd} layout={Layout(reported, young):X8}");
         }
         foreach (var plant in plants)
             relief.Fronds.Add((plant.position, Mathf.Min(plant.Reach, .68f)));
@@ -155,7 +157,7 @@ public sealed class RackUndergrowth : MonoBehaviour
         foreach (var group in new[] { plants, young, loose })
         foreach (var site in group)
             Debug.Log(FormattableString.Invariant(
-                $"CCF_RACK_UNDERGROWTH_SITE {site.kind} {site.position.x:F3} {site.position.y:F3} {site.position.z:F3} {site.scale:F3} track={relief.Distance(site.position.x, site.position.z) - site.Reach:F3} clear={canopy.Clearance(site.position.x, site.position.z):F2}"));
+                $"CCF_RACK_UNDERGROWTH_SITE {site.kind} {site.position.x:F3} {site.position.y:F3} {site.position.z:F3} {site.scale:F3} track={relief.Distance(site.position.x, site.position.z) - site.TrackReach:F3} clear={canopy.Clearance(site.position.x, site.position.z):F2}"));
         return view;
     }
 
@@ -241,7 +243,7 @@ public sealed class RackUndergrowth : MonoBehaviour
             Fill(kind, loose[kind], centre, _ => small ? (SmallView, 0, 0) : (PieceView, PieceShadow, 0));
         }
         foreach (var patch in rooted)
-            Fill(patch.Key.kind, patch.Value, centre, site => patch.Key.kind < RackUndergrowthSites.Plants ? (PlantView, PlantShadow, 0) : Range(site));
+            Fill(patch.Key.kind, patch.Value, centre, site => patch.Key.kind < RackUndergrowthSites.Plants ? (PlantView, PlantShadow, FadeShare) : Range(site));
     }
 
     // The ball that holds the whole model, wherever the plant leans or turns.
@@ -380,15 +382,13 @@ public sealed class RackUndergrowth : MonoBehaviour
             var batch = pool.batches[i];
             if (batch.kind < RackUndergrowthSites.Plants)
             {
-                Draw(eye, batch, meshes[batch.kind], stems, 0, shadows);
-                Draw(eye, batch, meshes[batch.kind], leaves, 1, shadows);
+                Draw(eye, batch, meshes[batch.kind], PlantMaterial(batch.kind), 0, shadows);
                 // Only low bracken, ferns and bramble. Never tag saplings, trunks,
                 // or shadow casters. Reuse the visible instances and their transforms.
                 if (ShowRingCover && shadows == ShadowCastingMode.Off)
                 {
                     if (!ringCover) ringCover = Resources.Load<Material>("RackRingCoverInk");
                     Draw(eye, batch, meshes[batch.kind], ringCover, 0, shadows);
-                    Draw(eye, batch, meshes[batch.kind], ringCover, 1, shadows);
                 }
             }
             else if (batch.kind >= RackUndergrowthSites.Kinds)

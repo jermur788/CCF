@@ -54,7 +54,8 @@ public sealed class RackRegenerationTests
         }
         var s = Grow(data);
         Assert.That(s.report.Odd, Is.Zero);
-        var edge = s.undergrowth.Where(p => p.kind.ToString() == "BrambleEdge").ToList();
+        Assert.That(s.undergrowth.Select(p => p.kind).Distinct(), Is.EquivalentTo(new[] { Kind.BrambleArch, Kind.BrambleEdge }));
+        var edge = s.undergrowth.Where(p => p.kind == Kind.BrambleEdge).ToList();
         Assert.That(edge, Is.Not.Empty);
         foreach (var site in edge) Assert.That(RackFloorCues.Contradicts(site, s.report), Is.True);
         foreach (var cell in data["regeneration"]["cells"])
@@ -81,10 +82,10 @@ public sealed class RackRegenerationTests
         var s = Grow(data);
         Assert.That(s.report.Odd, Is.Zero);
         // An unobstructed stand removes the effect of tracks, stumps and seedlings.
-        float target = 98 * s.report.CellM * s.report.CellM * .35f;
+        float target = s.report.Cells.Sum(c => c.Bramble.Value) * s.report.CellM * s.report.CellM;
         foreach (bool bramble in new[] { true, false })
         {
-            var sites = s.undergrowth.Where(p => p.kind.ToString().StartsWith("Bramble", StringComparison.Ordinal) == bramble);
+            var sites = s.undergrowth.Where(p => (p.kind is Kind.BrambleArch or Kind.BrambleEdge) == bramble);
             float drawn = sites.Sum(p => Mathf.PI * Mathf.Pow(.8f * p.Reach, 2));
             Assert.That(drawn / target, Is.InRange(.9f, 1.1f), bramble ? "bramble" : "bracken");
         }
@@ -351,7 +352,7 @@ public sealed class RackRegenerationTests
         var decoration = RackUndergrowthSites.Understorey("MA-A", s.area, s.relief,
             new RackCanopy(s.area, s.trunks.Select(t => (t.position, t.crown))), s.trunks, s.cuts);
         var inside = decoration.Where(p => kept == s.report.At(p.position.x, p.position.z)).ToList();
-        Assert.That(inside.Count(p => p.kind == Kind.BrambleArch), Is.GreaterThan(0));
+        Assert.That(inside.Count(p => (p.kind is Kind.BrambleArch or Kind.BrambleEdge)), Is.GreaterThan(0));
         var removed = decoration.Where(p => RackFloorCues.Contradicts(p, s.report)).ToList();
         Assert.That(removed, Is.SupersetOf(inside));
         Assert.That(removed, Is.EqualTo(decoration.Where(p => RackFloorCues.Contradicts(p, alone.report))));
@@ -622,7 +623,7 @@ public sealed class RackRegenerationTests
         var s = Grow(Floor());
         foreach (bool bramble in new[] { true, false })
         {
-            var here = s.undergrowth.Where(p => p.kind == Kind.BrambleArch == bramble).ToList();
+            var here = s.undergrowth.Where(p => (p.kind is Kind.BrambleArch or Kind.BrambleEdge) == bramble).ToList();
             Assert.That(here, Is.Not.Empty);
             foreach (var clump in here)
             {
@@ -633,7 +634,7 @@ public sealed class RackRegenerationTests
             int west = here.Count(p => p.position.x < 7.5f), east = here.Count(p => p.position.x > 12.5f);
             Assert.That(bramble ? west : east, Is.GreaterThan(2 * (bramble ? east : west)));
         }
-        Assert.That(s.undergrowth.All(p => p.kind is Kind.BrambleArch or Kind.BrackenRise or Kind.BrackenSpread), Is.True);
+        Assert.That(s.undergrowth.All(p => p.kind is Kind.BrambleArch or Kind.BrambleEdge or Kind.BrackenRise or Kind.BrackenSpread), Is.True);
     }
 
     [Test]
@@ -652,11 +653,11 @@ public sealed class RackRegenerationTests
         var crowns = s.trunks.Select(t => (t.position, t.crown));
         var decoration = RackUndergrowthSites.Understorey("MA-A", s.area, s.relief, new RackCanopy(s.area, crowns), s.trunks, s.cuts);
         bool Reported(Site p) => s.report.At(p.position.x, p.position.z) != null;
-        Assert.That(decoration.Count(p => Reported(p) && p.kind == Kind.BrambleArch), Is.GreaterThan(3));
+        Assert.That(decoration.Count(p => Reported(p) && (p.kind is Kind.BrambleArch or Kind.BrambleEdge)), Is.GreaterThan(3));
 
         var kept = decoration.Where(p => !RackFloorCues.Contradicts(p, s.report)).ToList();
         Assert.That(s.undergrowth, Is.Empty);
-        Assert.That(kept.Count(p => Reported(p) && p.kind == Kind.BrambleArch), Is.Zero);
+        Assert.That(kept.Count(p => Reported(p) && (p.kind is Kind.BrambleArch or Kind.BrambleEdge)), Is.Zero);
         var ferns = kept.Where(Reported).ToList();
         Assert.That(ferns, Is.Not.Empty);
         foreach (var fern in ferns) Assert.That(s.report.At(fern.position.x, fern.position.z).Bracken, Is.Null);

@@ -45,11 +45,12 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: Assembly-CSharp::RackUndergrowth
   meshes:
-  - {fileID: 7996485402924036367, guid: 3458792c2221ab678a25149eb07547e5, type: 3}
-  - {fileID: 7996485402924036367, guid: b1c77b02d215a3680978d0565f84d399, type: 3}
-  - {fileID: 7996485402924036367, guid: 9d11d7da69438607bbce19c2621bc934, type: 3}
-  - {fileID: 7996485402924036367, guid: f852eef3818380c939bedf3b57291f3e, type: 3}
-  - {fileID: 5102323236673257713, guid: d68a1f20722261652b8182f5249812c2, type: 3}
+  - {fileID: 7846090057243835877, guid: eb23fd8f4d8d4e9aa048d452141f190a, type: 3}
+  - {fileID: -1300907190779700983, guid: 94863983ccb94c0a9690a89035c9a83f, type: 3}
+  - {fileID: -7413022883377794703, guid: a40efe2b0f664db4b02c1e1442f00615, type: 3}
+  - {fileID: -5557945191877760939, guid: c6ee7c2081b946f695590a95bb1f43ae, type: 3}
+  - {fileID: -4228530729988827480, guid: a26f3d3e475d43e5b93c84b47c5ccd0a, type: 3}
+  - {fileID: -2769120642904711314, guid: 2d9703e4d97844dbbf9b0a54a051262f, type: 3}
   - {fileID: 3931786654729203174, guid: cf5b6679c102cd94fbc25a749d6a0924, type: 3}
   - {fileID: -4333117123437028105, guid: 2223bf0e1e23f884b9f212628e3e041e, type: 3}
   - {fileID: -8462828754703592366, guid: 34bea32352e3865f7b297f3211212172, type: 3}
@@ -60,7 +61,7 @@ MonoBehaviour:
   - {fileID: -9171464030374811975, guid: 5539a26028bd7d737bf1284908991323, type: 3}
   - {fileID: 3248701407349475056, guid: 8a413d06bf8d159e18d1aad6d6479e3d, type: 3}
   - {fileID: 116015134151441024, guid: cec476b2b7fd69c4db78fe1717fdd39e, type: 3}
-  stems: {fileID: 2100000, guid: 94350d206e818d2eb9ec5f40b87a5a45, type: 2}
-  leaves: {fileID: 2100000, guid: 299583f79b9fb010ea4342d2570ca086, type: 2}
+  fronds: {fileID: 2100000, guid: 232557e99438476a916f2d46682217b4, type: 2}
+  hedgerow: {fileID: 2100000, guid: 16728ae76acb487487c4bceb2d304eb4, type: 2}
   pieces: {fileID: 2100000, guid: a5bc2df1371a767dabf0d37a1eaf6e67, type: 2}
   moss: {fileID: 2100000, guid: ccb3e5519a0860f9db34bf9164665b7f, type: 2}

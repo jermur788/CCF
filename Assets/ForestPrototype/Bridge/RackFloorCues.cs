@@ -173,7 +173,7 @@ internal static class RackFloorCues
     // stands, and the same for bracken. A fern reads as bracken from a few steps away, so it goes too.
     internal static bool Contradicts(Site site, RackRegeneration report)
     {
-        bool bramble = site.kind == Kind.BrambleArch;
+        bool bramble = RackUndergrowthSites.IsBramble(site.kind);
         for (int i = 0; i < 9; i++)
         {
             float reach = i == 0 ? 0 : site.Reach, angle = i * Mathf.PI / 4;
@@ -200,14 +200,21 @@ internal static class RackFloorCues
                 var dice = new Dice($"{stand}/{(bramble ? "bramble" : "bracken")}/{cell.Column}/{cell.Row}");
                 float claim = dice.Next(), rounding = dice.Next();
                 float full = Mathf.Lerp(SmallestClump, LargestClump, cover / FullCover);
-                float reach = RackUndergrowthSites.Reach(bramble ? Kind.BrambleArch : Kind.BrackenSpread) * full * Filled;
-                int clumps = Mathf.Min(MostClumps, Mathf.FloorToInt(cover * report.CellM * report.CellM / (Mathf.PI * reach * reach) + rounding));
-                for (int clump = 0; clump < clumps; clump++)
-                    if (Clump(bramble, full, cell, area, relief, trunks, cuts, seedlings, report, sites, first, new Dice($"{cell.AreaId ?? stand}/{bramble}/{cell.Column}/{cell.Row}/{clump}")) is Site site)
-                    {
-                        sites.Add(site);
-                        claims.Add(-clump - claim);  // The first clumps of every cell are the last to go.
-                    }
+                // Spend the reported square metres on the actual fitted clumps. Round
+                // only the last partial clump, with the same repeatable cell roll.
+                float remaining = cover * report.CellM * report.CellM;
+                for (int clump = 0; clump < MostClumps && remaining > 0; clump++)
+                {
+                    var random = new Dice($"{cell.AreaId ?? stand}/{bramble}/{cell.Column}/{cell.Row}/{clump}");
+                    if (Clump(bramble, full, cell, area, relief, trunks, cuts, seedlings, report, sites, first, random) is not Site site)
+                        continue;
+                    float radius = site.Reach * Filled;
+                    float cost = Mathf.PI * radius * radius;
+                    if (remaining < cost * (1 - rounding)) break;
+                    remaining -= cost;
+                    sites.Add(site);
+                    claims.Add(-clump - claim);  // The first clumps of every cell are the last to go.
+                }
             }
         }
         return RackUndergrowthSites.Thin(sites, claims, RackUndergrowthSites.MostPlants);
@@ -217,8 +224,10 @@ internal static class RackFloorCues
         List<RackUndergrowthSites.Trunk> trunks, List<RackUndergrowthSites.Cut> cuts, List<Seedling> seedlings,
         RackRegeneration report, List<Site> sites, int first, Dice dice)
     {
-        var kind = bramble ? Kind.BrambleArch : dice.Next() < .5f ? Kind.BrackenRise : Kind.BrackenSpread;
+        var kind = bramble ? (dice.Next() < .5f ? Kind.BrambleArch : Kind.BrambleEdge)
+            : (dice.Next() < .5f ? Kind.BrackenRise : Kind.BrackenSpread);
         float scale = full * Mathf.Lerp(.88f, 1.08f, dice.Next()), yaw = 360 * dice.Next(), tone = dice.Next(), warmth = dice.Next();
+        scale = RackUndergrowthSites.Limit(kind, scale);
         float reach = RackUndergrowthSites.Reach(kind) * scale;
         Vector2? best = null;
         float room = float.NegativeInfinity;
@@ -242,7 +251,8 @@ internal static class RackFloorCues
             (best, room) = (p, nearest);
         }
         if (best is not Vector2 place) return null;
-        var style = new Vector4(1, Mathf.Lerp(.86f, 1.04f, tone), 0, Mathf.Lerp(-.02f, .08f, warmth));
-        return RackUndergrowthSites.Seat(relief, kind, place.x, place.y, yaw, scale, .5f, style);
+        var site = RackUndergrowthSites.Seat(relief, kind, place.x, place.y, yaw, scale, 1,
+            RackUndergrowthSites.LeafStyle(tone, warmth));
+        return relief.Distance(place.x, place.y) >= site.TrackReach ? site : null;
     }
 }
