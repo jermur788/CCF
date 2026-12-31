@@ -1,6 +1,6 @@
 # Combined planting and compass walk
 
-Local implementation and verification on `feat/unity-3d-walk-planting-compass-combined-20261231`. Builder `codex/gpt-6.3-astra/high`, packet-only task. No publication or shared branch integration. Independent review requested B1. The repair below awaits re-review and owner play.
+Local implementation and verification on `feat/unity-3d-walk-planting-compass-combined-20261231`. Builder `codex/gpt-6.3-astra/high`, packet-only task. No publication or shared branch integration. Re-review confirmed B1. The B2 test repair below awaits independent verification and owner play.
 
 ## Source
 
@@ -40,6 +40,7 @@ The input XMLs are the compass `logs/repair1-{edit,play}.xml` and planting `logs
 | Union by full test name including parameters | 1,135 | 14 |
 | Combined unfiltered run at the player commit | 1,140 | 14 |
 | Full run after B1 at the test-only commit | 1,141 | 15 |
+| Full run after B2 at the test-only commit | 1,141 | 15 |
 
 Zero failed, skipped or missing. At the player commit, five additional EditMode cases cover the two merge guards, the two close-key states and the map position lists. PlayMode gained assertions in the existing quick Undo test. Run `python3 compare-tests.py qualified` in S for the name and result check. Raw XML lives under `logs/qualified/{editmode,playmode}-*/results.xml`. Each suite recorded the player commit before launch. The runner invoked Unity with `-batchmode -runTests -testPlatform EditMode` and then `PlayMode`, targeting StandaloneLinux64 with Vulkan. The tests caused the known transient main-texture rewrite in the stump material. The original bytes were restored before building. See `logs/editmode-stump.diff`.
 
@@ -119,3 +120,78 @@ A  Docs/Handoffs/Track2-3D-Marking-Tutorial-20261230/combined-planting-compass/B
 ```
 
 No runtime file or test hook changed. The original Linux player still applies. Its executable and whole-folder checksums were recomputed and matched the values above (`logs/b1-player.digest`). No rebuild or repeat player walk was needed.
+
+## Review repair B2
+
+Re-review `9177df63a1e3101b081eb5adbeedcba321ecf42f` confirmed B1 and found missing checks for planted sprouts and position. At `2a25033e310d8d63680644d49ab013ef05edef92` the same test cases now cover B2, N6 and N7. N1–N5 remain as recorded. N8 still applies. The inspection fixture supplies the sighted trunk by reflection because its free cursor skips the raycast.
+
+### Reading the tablet
+
+`RackWalkPlayTests.OpenTabletDrawsThePlannedSproutAndErasesItOnUndo` reads the real Vulkan tablet texture. For a 20 × 40 m rack it samples planted (6, 13) and planned (13, 30) before and after a 1.25× zoom. It also checks a second point of each kind, each main point's east–west and north–south reflections, an out-of-rack point and the edge of the zoomed viewport. The expected positions use the current scale and independent north-up coordinates. The test holds the map steady for each order change and counts repaints on the marks layer. Undo must leave the planted point alone.
+
+The sample is now 72 × 72 pixels to cover the ring at the highest tablet density. Colour ranges identify green leaves and stem over a dark disc. Occupied angular sectors distinguish separate gold arcs from a solid ring. The test does not require an exact colour, dash count or antialiasing pattern.
+
+### Coverage of the runtime diff
+
+`git diff -U0 59975152c488e2636be5f72673e72e0f80f2be6b 946d444c5ca8c1a31137fb9c4fb22e98ae18961a -- Assets/ForestPrototype/Bridge` gives 43 added lines, including replacement lines, braces, comments and spacing. Below, **Map** is the PlayMode case above. **Aim** is `RackFirstWalkTests.InspectionOffersEscWhileAimingAtAnotherTrunk`. **Keys** is `RackFirstWalkTests.InspectionButtonNamesTheKeyThatClosesTheCard`. **Snapshot** is `RackStandTests.TabletReceivesPlantedAndPlannedPositionsWithoutAddingTrunkTargets`. The table identifies the observable change each test checks. The independent mutations actually run in this round are listed separately below.
+
+| Bridge file and added lines | Change a test would detect |
+| --- | --- |
+| RackHudState.cs 295, 343, 348 | Keys and Aim detect a discarded or inverted close flag. `FreeWalkOffersPlantingAlongsideTheCompass` checks the existing tool arguments. |
+| RackHudState.cs 297, 344, 346–347 | Snapshot checks both inputs independently. Map starts with null inputs, so a missing empty-list fallback would throw during drawing. |
+| RackPlanting.cs 3, 29, 32–33 | Removing LINQ, the property or method breaks compilation. Snapshot checks order coordinates with unequal X and Z. `QuickUndoReplacesTheAddedNoticeOnTheNextHudFrame` checks the replacement list. |
+| RackPlanting.cs 200, 235 | Snapshot catches a missed initial refresh. `QuickUndoReplacesTheAddedNoticeOnTheNextHudFrame` checks confirmation and removal. |
+| RackStand.cs 78, 185, 1416 | Snapshot detects lost or swapped coordinates, missing lists and a changed selectable crown count. |
+| RackStand.cs 1135, 1140 | `ClickThenInspectCountsOnlyTheFirstEAndKeepsTheRecordOpen` checks the required inspection, toggling and a different tree. |
+| RackStand.cs 1413 | The new comma continues the argument list. `FreeWalkOffersPlantingAlongsideTheCompass` now equips the tool and checks its reading reaches the HUD. Aim checks the sighted and inspected IDs. |
+| RackStand.cs 1414–1415 | The Keys test covers the lesson wait, ground aim and Year 4. Aim covers the same trunk after inspection and a different trunk before the card follows. |
+| RackTablet.cs 336–337 | The comma extends the redraw key. Map changes each list alone and checks the paint count, including Undo. |
+| RackTablet.cs 737–739, 745 | The helper and braces are needed to compile. Map checks the projected position and its two reflections at both scales. |
+| RackTablet.cs 740 | Map checks exclusion outside the rack and outside the zoomed viewport. |
+| RackTablet.cs 741–743 | Map checks the dark disc, both leaves and stem separately from the ring. |
+| RackTablet.cs 744 | Map requires several gold arcs for a plan and none for a planted tree. |
+| RackTablet.cs 746–747 | Map checks multiple planted and planned points together, their positions and which symbol survives Undo. |
+| RackWalkHud.cs 48, 402–403 | The Keys test catches a stale Esc label when E becomes available. Aim catches a stale E label when aiming moves to a rival. |
+| RackWalkHud.cs 598 | Keys and Aim read the button. Aim also invokes its callback. `TheKeybarNamesTheLensAndTheInspectorHasACloseButton` checks the Close caption. |
+| RackPlanting.cs 30–31, RackStand.cs 1134, 1136, RackTablet.cs 736 | Comments or blank lines only. No behavioural test applies. |
+
+### Isolated breaks
+
+Each row names the patch under `logs/b2-<name>.patch` and the focused run under `logs/b2-red-<name>/`. Each run changed one thing. The harness compared the restored file with its saved bytes and checked the Bridge diff before continuing. Use `python3 b2-results.py` in S for the raw messages. Grouped changes share a failure message, with one XML per change.
+
+| Patch and change | First failing assertion and observation |
+| --- | --- |
+| `own` drop the same-trunk alternative | Aim — E closes the inspected trunk after the first inspection. Expected E, received Esc. |
+| `planted-key` omit planted list | Adding a planted sapling must repaint the open map. Paints stayed at 2. |
+| `planned-key` omit orders | Adding a plan must repaint the open map. Paints stayed at 3. |
+| `planted`, `planted-ns`, `planted-ew` remove loop or mirror one axis | Planted green sprout. Expected true, received false. |
+| `planned`, `planned-ns`, `planned-ew` remove loop or mirror one axis | Planned green sprout. Expected true, received false. |
+| `no-gold`, `solid` remove ring or make it continuous | Planned needs a dashed gold ring. Expected at least 3 separate arcs, detected 0. |
+| `extra-gold` ring every sprout | Planted must have no gold ring. Expected false, received true. |
+| `backing` remove disc | Planted needs a dark backing. Expected true, received false. |
+| `leaves`, `stem` omit one green stroke | Planted needs both leaves and a stem. Expected true, received false. |
+| `rack` skip rack containment | Outside the visible rack green sprout. Expected false, received true. |
+| `clip` skip viewport containment | Beyond the zoomed map must have no gold ring. Expected false, received true. |
+| `command` send CycleLens instead of CloseInspect | Clicking Close must dismiss the record. Inspecting stayed true. |
+| `chip` omit the reading | The HUD must receive the tool reading. Received null. |
+
+The two extra checks exercise existing arguments on lines carried forward by the repair. The button callback is invoked directly in the panel-free EditMode fixture. The tool is equipped with a zero-length aim to get a real reading without creating a preview. Both tests retain their earlier assertions.
+
+Only the representative changes above were injected in this round. The table also identifies compile-time dependencies, assertions on existing behaviours and the prior rounds' checks. The tests do not count redundant cache recomputations or distinguish equivalent null guards. Exact shades, individual antialiased pixels and performance of the draw call are outside the assertions. The test samples a held tablet in a synthetic single rack on Linux with Vulkan. Full-screen and neighbouring rack behaviour remain covered by earlier player inspection only for these symbols.
+
+### Final gates
+
+Unity 6000.6.0f1 ran on Linux with Vulkan under the shared lock. The existing `CCF.RackWalk.AutoCompetitors=0` setting was preserved. Three independent focused PlayMode launches passed the map case at the test commit. It also passed in the full suite. The 19 failure messages are indexed in `logs/b2-proof.tsv`, with the repeated green XML under `logs/b2-stable-{1,2,3}/`.
+
+The unfiltered result XML under `logs/b2-final/{editmode,playmode}-*/results.xml` records 1,141/1,141 EditMode and 15/15 PlayMode passed, zero failed or skipped. The full test names with multiplicities match B1 exactly and include the union of both input branches. Run `python3 b2-names.py` and `python3 compare-tests.py b2-final` from S to repeat the checks. The usual EditMode stump material diff matched the prior one and was restored. Compilation had zero errors and the same 272 warnings. `logs/b2-final.norm` and `logs/qualified.norm` match byte for byte.
+
+Run `git diff --name-status 946d444c5ca8c1a31137fb9c4fb22e98ae18961a 2a25033e310d8d63680644d49ab013ef05edef92` from the repository root. The full output is below.
+
+```text
+M  Assets/ForestPrototype/Editor/RackFirstWalkTests.cs
+M  Assets/ForestPrototype/Editor/RackStandTests.cs
+M  Assets/ForestPrototype/Tests/PlayMode/RackWalkPlayTests.cs
+A  Docs/Handoffs/Track2-3D-Marking-Tutorial-20261230/combined-planting-compass/BUILD-HANDOFF.md
+```
+
+All runtime files remain identical to the player commit. The executable and folder hashes in `logs/b2-player.digest` match the original build. B2 required no new build or player run.
