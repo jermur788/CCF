@@ -445,7 +445,9 @@ internal sealed class RackWalkHud : IRackHudView
         guideTitle.text = g.Title ?? "";
         Prompt(guideCopy, g.Copy, true);
         Visible(objectiveKey, g.Checks is { Length: > 0 });
-        objectiveKey.text = s.ShortObjectives ? "O   Close objectives" : "O   Objectives";
+        objectiveKey.text = s.Step == RackStep.FollowUp
+            ? (s.ShortObjectives ? "O   Card" : "O   List")
+            : (s.ShortObjectives ? "O   Close objectives" : "O   Objectives");
         // Keep the longer second-half explanations available in the full card.
         Visible(checks, g.Checks != null && !s.ShortObjectives && g.Part == 0);
         if (g.Checks != null)

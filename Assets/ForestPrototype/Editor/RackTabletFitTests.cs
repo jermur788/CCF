@@ -1065,6 +1065,12 @@ public sealed class RackTabletFitTests
 
         var map = new RackMapSummary(0, new Rect(0, 0, 20, 40),
             new[] { new RackCrown("MA-A-0057", "sitka-spruce", "CropTree", new Vector2(9, 18), 2) });
+        var floor = new RackRegeneration();
+        floor.Cells.Add(new RackRegeneration.Cell { Centre = new Vector2(6, 8), Light = .7f });
+        floor.Cells.Add(new RackRegeneration.Cell { Centre = new Vector2(6, 12), Light = .2f });
+        var gap = new RackFieldVisit(RackVisit.Gap, 8, map, new JObject(), floor);
+        yield return gap.Guide(Vector2.zero, 0, false, Vector2.up, false, false, default);
+        yield return gap.Guide(new Vector2(6, 8), -.7f, false, Vector2.up, false, false, default);
         foreach (var visit in new[] { RackVisit.SecondHalf, RackVisit.AfterThinning, RackVisit.FollowUp })
         {
             var snapshot = JObject.Parse("{stumps:[{rackIndex:0,inBuffer:false,xM:9,zM:16}]}");
@@ -1131,6 +1137,9 @@ public sealed class RackTabletFitTests
             if (last > floor - 8 || card.worldBound.Overlaps(top) || compass.Overlaps(top) ||
                 compass.Overlaps(card.worldBound) || card.Q(className: "guide-hint").worldBound.yMax > card.worldBound.yMax)
                 errors.Add(label + " card");
+            if (tasks && (guide.Step is RackStep.FollowUp or RackStep.Gap or RackStep.Shade) &&
+                card.Q(className: "objective-key").worldBound.xMax > card.worldBound.xMax - 4)
+                errors.Add(label + " objective key");
             if ((list.resolvedStyle.display == DisplayStyle.Flex) != visible) errors.Add(label + " O");
             if (visible && (list.worldBound.yMin < card.worldBound.yMax + 6 ||
                 list.worldBound.Overlaps(compass) || list.worldBound.Overlaps(top) ||

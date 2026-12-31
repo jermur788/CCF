@@ -31,6 +31,41 @@ public sealed class RackTabletTests
         }
     }
 
+    [Test]
+    public void BothRackHalvesKeepTheirStrokeInsideThePlotAtEveryWheelStep()
+    {
+        const float width = 7, inset = width / 2 + 1;
+        foreach (var plot in new[] { new Rect(0, 0, 500, 617), new Rect(0, 0, 1100, 541) })
+        foreach (float z in new[] { 0f, 20f })
+        {
+            var half = new Rect(0, z, 20, 20);
+            var view = RackTabletView.Fit(Racks);
+            while (true)
+            {
+                foreach (var offset in new[] { Vector2.zero, Vector2.down, Vector2.up, Vector2.left, Vector2.right })
+                {
+                    var pan = view.Pan(offset * 100, Racks);
+                    Vector2 At(Vector2 point) => pan.Project(point, plot, Racks);
+                    var corners = new[] { At(half.min), At(half.min + Vector2.right * 20),
+                        At(half.max), At(half.max - Vector2.right * 20) };
+                    for (int i = 0; i < 4; i++)
+                    {
+                        var a = corners[i];
+                        var b = corners[(i + 1) % 4];
+                        if (!RackInk.ClipDash(plot, width, ref a, ref b)) continue;
+                        foreach (var p in new[] { a, b })
+                        {
+                            Assert.That(p.x, Is.InRange(inset, plot.width - inset));
+                            Assert.That(p.y, Is.InRange(inset, plot.height - inset));
+                        }
+                    }
+                }
+                if (view.Zoom >= RackTabletView.MaxZoom) break;
+                view = view.ZoomAt(RackTabletView.WheelStep, half.center, Racks);
+            }
+        }
+    }
+
     [TestCase(6, true)]
     [TestCase(7, false)]
     public void WorldPressOnlyPicksIfItNeverCrossedTheDragThreshold(int travel, bool picks)
