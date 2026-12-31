@@ -253,6 +253,6 @@ internal static class RackFloorCues
         if (best is not Vector2 place) return null;
         var site = RackUndergrowthSites.Seat(relief, kind, place.x, place.y, yaw, scale, 1,
             RackUndergrowthSites.LeafStyle(tone, warmth));
-        return relief.Distance(place.x, place.y) >= site.TrackReach ? site : null;
+        return site.Fits(relief) && relief.Distance(place.x, place.y) >= site.TrackReach ? site : null;
     }
 }

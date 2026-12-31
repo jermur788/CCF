@@ -348,11 +348,14 @@ public sealed class RackRegenerationTests
         Assert.That((kept.Centre, kept.Bramble, kept.Bracken), Is.EqualTo((new Vector2(11.25f, 3.75f), (float?)0f, (float?)0f)));
         Assert.That(s.report.At(11.25f, 1.25f), Is.Null);
 
-        // Decoration stays out of the sound cell, bramble arches included, just as if it had been sent alone.
+        // A wide arch may miss the small test cell. Exercise both bramble silhouettes
+        // right at its centre as well as every naturally placed clump round it.
         var decoration = RackUndergrowthSites.Understorey("MA-A", s.area, s.relief,
             new RackCanopy(s.area, s.trunks.Select(t => (t.position, t.crown))), s.trunks, s.cuts);
+        foreach (var kind in new[] { Kind.BrambleArch, Kind.BrambleEdge })
+            decoration.Add(RackUndergrowthSites.Seat(s.relief, kind, kept.Centre.x, kept.Centre.y, 0, 1, 1, Vector4.one));
         var inside = decoration.Where(p => kept == s.report.At(p.position.x, p.position.z)).ToList();
-        Assert.That(inside.Count(p => (p.kind is Kind.BrambleArch or Kind.BrambleEdge)), Is.GreaterThan(0));
+        Assert.That(inside.Select(p => p.kind), Is.SupersetOf(new[] { Kind.BrambleArch, Kind.BrambleEdge }));
         var removed = decoration.Where(p => RackFloorCues.Contradicts(p, s.report)).ToList();
         Assert.That(removed, Is.SupersetOf(inside));
         Assert.That(removed, Is.EqualTo(decoration.Where(p => RackFloorCues.Contradicts(p, alone.report))));
@@ -458,14 +461,13 @@ public sealed class RackRegenerationTests
         Assert.That(report.Plants.Select(p => (p.X, p.Z)), Is.EqualTo(Read(Floor()).Plants.Select(p => (p.X, p.Z))));
     }
 
-    // This includes every plant transform and all four style components. The old
-    // 85DE9A81 included a second light multiplier in each plant's style.y.
+    // Includes both bramble forms, the fitted transforms, kind indices and all four style components.
     [Test]
     public void TheFixtureKeepsTheSamePlantsAndStylesWithOrWithoutFloorLight()
     {
         var data = Floor();
         var expected = Layout(Grow(data));
-        Assert.That(expected.ToString("X8"), Is.EqualTo("2F3A8790"));
+        Assert.That(expected.ToString("X8"), Is.EqualTo("77C568F5"));
         foreach (var cell in data["regeneration"]["cells"]) cell["light"] = null;
         Assert.That(Layout(Grow(data)), Is.EqualTo(expected), "the shader alone lights these plants");
     }

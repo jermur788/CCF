@@ -60,7 +60,13 @@ internal static class RackUndergrowthSites
 
     internal static bool IsBramble(Kind kind) => kind is Kind.BrambleArch or Kind.BrambleEdge;
 
-    internal static float Limit(Kind kind, float scale) => Mathf.Min(scale, .7999f / Shapes[(int)kind].height);
+    const float MaxHeight = .7999f;  // A fraction below 80 cm to allow for rounding in the imported mesh.
+
+    internal static float Limit(Kind kind, float scale)
+    {
+        float height = Shapes[(int)kind].height;
+        return height > 0 ? Mathf.Min(scale, MaxHeight / height) : scale;
+    }
 
     internal static Vector4 LeafStyle(float tone, float warmth) =>
         new(1, Mathf.Lerp(.96f, 1.04f, tone), 0, Mathf.Lerp(-.02f, .02f, warmth));
@@ -75,6 +81,8 @@ internal static class RackUndergrowthSites
         public float Reach => Shapes[(int)kind].reach * scale;
         // Lean moves the highest leaves sideways. Keep even that extra reach off the wheels.
         public float TrackReach => Reach + Shapes[(int)kind].height * scale * Vector3.Cross(rotation * Vector3.up, Vector3.up).magnitude;
+        // A rigid clump cannot follow a sharp crease without disappearing into the bank.
+        public bool Fits(RackRelief relief) => Shapes[(int)kind].height == 0 || relief.Height(position.x, position.z) - position.y < .08f;
         public float Foot => Shapes[(int)kind].foot * scale;
         public float Skirt => Shapes[(int)kind].skirt * scale;
         public Matrix4x4 Matrix => Matrix4x4.TRS(position, rotation, Vector3.one * scale);
@@ -186,14 +194,14 @@ internal static class RackUndergrowthSites
             else kind = pick < .34f ? Kind.FernVase : pick < .70f ? Kind.FernFan : pick < .88f ? Kind.BrackenSpread : Kind.BrambleArch;
 
             float scale = Mathf.Lerp(.74f, 1.12f, vigour) * Mathf.Lerp(.85f, 1.12f, size) * Mathf.Lerp(.7f, 1, settled);
-            if (IsBramble(kind) && yaw < 180) kind = Kind.BrambleEdge;
+            if (IsBramble(kind) && dice.Next() < .5f) kind = Kind.BrambleEdge;
             scale = Limit(kind, scale);
             float reach = Shapes[(int)kind].reach * scale;
             // No frond may hang over the worn strip, crowd a base ring or hide a sapling.
             if (track < reach || !Inside(area, x, z, BankClear + reach) ||
                 !Clear(x, z, .75f * reach, .4f, trunks, cuts, relief)) continue;
             var site = Seat(relief, kind, x, z, yaw, scale, 1, LeafStyle(tone, dice.Next()));
-            if (track < site.TrackReach) continue;
+            if (!site.Fits(relief) || track < site.TrackReach) continue;
             sites.Add(site);
             claims.Add(thick + .3f * dice.Next());
         }
@@ -333,13 +341,14 @@ internal static class RackUndergrowthSites
     internal static Site Seat(RackRelief relief, Kind kind, float x, float z, float yaw, float scale, float lean, Vector4 style)
     {
         var shape = Shapes[(int)kind];
+        scale = Limit(kind, scale);
         var (up, drop) = relief.Rest(x, z, shape.foot * scale, lean);
         if (shape.height > 0)
         {
             // A tilted plant may lift a tip above its upright height. Bound the whole
             // cylinder and shrink uniformly. The original, wider foot still bounds it.
             float rise = shape.height * up.y + shape.reach * Vector3.Cross(up, Vector3.up).magnitude;
-            scale = Mathf.Min(scale, .7999f / Mathf.Max(shape.height, rise));
+            scale = Mathf.Min(scale, MaxHeight / Mathf.Max(shape.height, rise));
         }
         float centre = relief.Height(x, z);
         // A clump of flowers is a wide, stiff ring of stems, so it needs a little more than one stem does.

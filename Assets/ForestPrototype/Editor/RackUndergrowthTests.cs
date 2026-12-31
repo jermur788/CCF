@@ -100,6 +100,14 @@ public sealed class RackUndergrowthTests
             var material = view.PlantMaterial(i);
             Assert.That(material.GetTexture("_BaseMap").name, Is.EqualTo(i < 4 ? "Fronds_Base" : "Hedgerow_Base"));
         }
+        foreach (var (kind, model) in new[] { (Kind.Bluebell, "bluebells_drift_a"), (Kind.Sorrel, "woodland_flowers_b") })
+        {
+            var prefab = Resources.Load<GameObject>("MixedWoodland/" + kind);
+            var mesh = prefab.GetComponentsInChildren<MeshFilter>().Single().sharedMesh;
+            Assert.That(mesh.subMeshCount, Is.EqualTo(1));
+            Assert.That(AssetDatabase.GetAssetPath(mesh), Does.EndWith("understorey_" + model + ".fbx"));
+            Assert.That(prefab.GetComponentsInChildren<Renderer>().Single().sharedMaterials.Single(), Is.EqualTo(view.hedgerow));
+        }
     }
 
     [Test]
@@ -117,11 +125,57 @@ public sealed class RackUndergrowthTests
     }
 
     [Test]
+    public void EveryPackMeshIsRootedAndBelowTheSightLineOnHills()
+    {
+        var terrain = RackTerrain.Read(Newtonsoft.Json.Linq.JObject.Parse(
+            System.IO.File.ReadAllText("Assets/ForestPrototype/Editor/TestData/elevation-steepest-valley.json")));
+        var floor = Resources.Load<GameObject>("Woodland/ForestFloor").GetComponent<WoodlandFloor>();
+        ground.transform.position = new Vector3(15, -.5f, 20);
+        ground.transform.localScale = new Vector3(30, 1, 40);
+        var relief = new RackRelief(ground.transform, new(), floor.relief, hills: terrain);
+        var view = Plants;
+        foreach (var kind in Enumerable.Range(0, RackUndergrowthSites.Plants).Select(i => (Kind)i).Concat(new[] { Kind.Bluebell, Kind.Sorrel }))
+        {
+            var mesh = (int)kind < RackUndergrowthSites.Plants ? view.meshes[(int)kind] :
+                Resources.Load<GameObject>("MixedWoodland/" + kind).GetComponentInChildren<MeshFilter>().sharedMesh;
+            var vertices = mesh.vertices;
+            Assert.That(vertices.Max(p => new Vector2(p.x, p.z).magnitude), Is.EqualTo(RackUndergrowthSites.Reach(kind)).Within(.001f));
+            var model = (ModelImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(mesh));
+            Assert.That(model.importNormals, Is.EqualTo(ModelImporterNormals.Import));
+            Assert.That(model.importTangents, Is.EqualTo(ModelImporterTangents.Import));
+            Assert.That(mesh.tangents.Length, Is.EqualTo(vertices.Length));
+            Assert.That(mesh.normals.Length, Is.EqualTo(vertices.Length));
+            var roots = vertices.Where(p => p.y < -.01f && new Vector2(p.x, p.z).magnitude <
+                (kind is Kind.FernVase or Kind.FernFan ? .1f : kind is Kind.BrambleArch or Kind.BrambleEdge ? .22f : 1)).ToList();
+            Assert.That(roots, Is.Not.Empty);
+            int planted = 0;
+            for (float x = 2; x < 28; x += .5f)
+            {
+                float z = 5 + x;
+                var site = RackUndergrowthSites.Seat(relief, kind, x, z, 83 * x, 1.26f, 1, Vector4.one);
+                if (!site.Fits(relief)) continue;
+                var matrix = site.Matrix;
+                float soil = relief.Height(x, z);
+                Assert.That(soil - site.position.y, Is.LessThan(.08f), kind + " at " + site.position);
+                Assert.That(vertices.Max(p => matrix.MultiplyPoint3x4(p).y) - soil, Is.LessThanOrEqualTo(.8f), kind.ToString());
+                foreach (var root in roots)
+                {
+                    var p = matrix.MultiplyPoint3x4(root);
+                    Assert.That(p.y, Is.LessThan(relief.Height(p.x, p.z)), kind + " at " + p);
+                }
+                planted++;
+            }
+            Assert.That(planted, Is.GreaterThan(40));
+        }
+    }
+
+    [Test]
     public void WideStemBasesMeetTheSlopeWithoutDeepBurial()
     {
         var relief = Relief(new());
         var plants = RackUndergrowthSites.Understorey("gap", Area, relief, Canopy(new()), new(), new());
-        foreach (var site in plants.Where(s => s.kind == RackUndergrowthSites.Kind.BrackenSpread))
+        Assert.That(plants.Any(s => s.kind == Kind.BrackenSpread), Is.True);
+        foreach (var site in plants.Where(s => s.kind == Kind.BrackenSpread))
         {
             // Outermost rooted stems on the two sides of patch A, in model metres.
             Assert.That(site.Foot, Is.GreaterThanOrEqualTo(.415f * site.scale));

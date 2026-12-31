@@ -372,7 +372,12 @@ public sealed class RackModelTests
             var used = new HashSet<string>(AssetDatabase.GetDependencies(Files("t:Object").Where(f => f.Contains("/Resources/")).ToArray(), true));
             var imported = Files("t:Texture").Concat(Files("t:Model")).Distinct().ToList();
             Assert.That(imported.Count, Is.GreaterThan(10), folder);
-            Assert.That(imported.Where(f => !used.Contains(f)), Is.Empty, folder);
+            // The previous two flower meshes stay available for reverting the art swap.
+            var retired = folder == "MixedWoodland" ? new[] {
+                root + "/Models/woodland_bluebell_clump_bloom.fbx",
+                root + "/Models/woodland_sorrel_bluebell_clump_green.fbx"
+            } : Array.Empty<string>();
+            Assert.That(imported.Where(f => !used.Contains(f)), Is.EquivalentTo(retired), folder);
         }
     }
 

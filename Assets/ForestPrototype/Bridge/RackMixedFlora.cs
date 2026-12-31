@@ -109,7 +109,7 @@ internal static class RackMixedFlora
             var style = kind is Kind.Bluebell or Kind.Sorrel ? RackUndergrowthSites.LeafStyle(tone, .5f) :
                 new Vector4(1, Mathf.Lerp(.9f, 1.06f, tone), 0, 0);
             var site = RackUndergrowthSites.Seat(relief, kind, x, z, yaw, scale, .8f, style);
-            if (line.Distance(x, z) < site.TrackReach) continue;
+            if (!site.Fits(relief) || line.Distance(x, z) < site.TrackReach) continue;
             sites.Add(site);
             claims.Add(drift + .2f * dice.Next());
         }
