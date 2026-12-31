@@ -194,29 +194,15 @@ internal sealed class RackTablet
     internal static TabletScope Wider(TabletScope scope, bool complete) =>
         scope != TabletScope.Rack ? TabletScope.Rack : complete ? TabletScope.Plantation : TabletScope.Neighbours;
 
-    // The first view of a set of racks. A single rack fills the map across its narrow side, up to
-    // four times the whole-rack zoom, centred on the player; − or the wider view show all of it. Wider
-    // views start whole.
-    internal static RackTabletView Opening(TabletScope scope, Rect area, Rect bounds, Vector2 player)
-    {
-        if (scope != TabletScope.Rack || area.width <= 22 || area.height <= 22 || bounds.width <= 0 || bounds.height <= 0)
-            return RackTabletView.Fit(bounds);
-        float across = (area.width - 22) / bounds.width, along = (area.height - 22) / bounds.height;
-        float zoom = Mathf.Clamp(Mathf.Max(across, along) / Mathf.Min(across, along), RackTabletView.MinZoom, OpeningZoomLimit);
-        return new RackTabletView(zoom, player).Clamped(bounds);
-    }
-
-    // Keep north and east at the same scale. The full plantation remains
-    // available to pan, even when the guide frames just the working half.
-    internal static RackTabletView UprightOpening(Rect area, Rect bounds, Rect section)
+    // Fit the whole active rack and allow some room for its neighbours. The dashed
+    // working half is a guide overlay, never the rectangle that controls the zoom.
+    internal static RackTabletView UprightOpening(Rect area, Rect bounds, Rect rack)
     {
         float fit = RackInk.Scale(area, bounds);
-        if (fit <= 0 || section.height <= 0) return RackTabletView.Fit(bounds);
-        float zoom = (area.height - 22) / (section.height * fit);
-        return new RackTabletView(zoom, section.center).Clamped(bounds);
+        if (fit <= 0 || rack.width <= 0 || rack.height <= 0) return RackTabletView.Fit(bounds);
+        float zoom = .9f * RackInk.Scale(area, rack) / fit;
+        return new RackTabletView(zoom, rack.center).Clamped(bounds);
     }
-
-    internal const float OpeningZoomLimit = 4;
 
     // A drag of `moved` panel units carries the map with it: what was under the pointer stays under it.
     internal static RackTabletView Dragged(RackTabletView view, Vector2 moved, Rect area, Rect bounds)
@@ -263,7 +249,7 @@ internal sealed class RackTablet
             gesture.Cancel();
             frameOnLayout = true;
         }
-        // An untouched map opens to the working section in the hand and
+        // An untouched map opens to the working rack in the hand and
         // all racks in full screen. Keep a deliberate pan or zoom in both.
         if (state.Expanded != next.Expanded && !adjusted) frameOnLayout = true;
         state = next;
@@ -282,10 +268,8 @@ internal sealed class RackTablet
         if (Book.Mapping && frameOnLayout && laidOutForMode && canvas.contentRect.height > 0)
         {
             var rack = visible.FirstOrDefault(m => m.Rack == state.Occupied);
-            Rect section = state.Guide.HasSection ? state.Guide.Section : rack?.Bounds ?? bounds;
-            view = state.Expanded || framing == TabletScope.Rack
-                ? Opening(framing, canvas.contentRect, bounds, state.Position)
-                : UprightOpening(canvas.contentRect, bounds, section);
+            view = state.Expanded ? RackTabletView.Fit(bounds)
+                : UprightOpening(canvas.contentRect, bounds, rack?.Bounds ?? bounds);
             frameOnLayout = false;
         }
         var mouse = Mouse.current;
@@ -688,11 +672,13 @@ internal sealed class RackTablet
             RackInk.Dashed(p, RackMapInk.Tag, 7, box, 15, 8);
             RackInk.Dashed(p, gold, 3.5f, box, 15, 8);
         }
-        // Selection brackets sit behind the symbols so a pick cannot cover a mark or the arrow.
-        foreach (var (id, width) in new[] { (pointing.Picked, 3.5f), (pointing.Hovered, 2.2f) })
-            if (id != null && Find(id) is { } found)
-                RackMapInk.Brackets(p, Project(found.Tree.Point),
-                    RackMapInk.OnGlass(found.Tree.Radius, RackMapInk.BracketScale, scale), width);
+        // Save the Stand Map corners for an explicit pick. Hover stays light over the crowns.
+        if (pointing.Picked != null && Find(pointing.Picked) is { } picked)
+            RackMapInk.Brackets(p, Project(picked.Tree.Point),
+                RackMapInk.OnGlass(picked.Tree.Radius, RackMapInk.BracketScale, scale), 3.5f);
+        if (pointing.Hovered != null && pointing.Hovered != pointing.Picked && Find(pointing.Hovered) is { } hover)
+            RackInk.Disc(p, Project(hover.Tree.Point),
+                RackMapInk.OnGlass(hover.Tree.Radius, RackMapInk.BracketScale, scale), RackMapInk.Bracket, 1.8f);
         // The way the player faces, as a soft cone under every mark so it washes none of them out.
         var at = Project(state.Position);
         var d = RackTabletView.Arrow(state.Heading);

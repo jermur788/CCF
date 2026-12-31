@@ -164,6 +164,7 @@
 .portrait .map-strip, .portrait .map-footer { display: flex; padding: 0 15px; background-color: #122e27; font-size: 21px; height: 48px; }
 .map-strip .book-gold { -unity-text-align: middle-center; }
 .portrait .map-footer { height: 66px; }
+.map-footer .zoom-hint { font-size: 17px; margin-right: 6px; }
 .map-footer .book-tools { margin-top: 0; }
 .map-footer .book-tools .book-button { height: 42px; min-width: 42px; font-size: 21px; margin: 0 0 0 6px; padding: 0 9px; }
 .map-footer .book-tools .book-grow { flex-basis: auto; }

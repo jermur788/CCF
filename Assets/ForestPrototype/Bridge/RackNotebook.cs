@@ -145,6 +145,7 @@ internal sealed partial class RackNotebook
         var direction = Box(footer, "book-arrow");
         direction.generateVisualContent += ctx => Arrow(ctx.painter2D, direction.contentRect.center, RackTabletView.Arrow(heading));
         bearing = Text(footer, "", "book-grow", "book-bold");
+        Text(footer, "Scroll to zoom", "book-muted", "zoom-hint");
         plan = Box(root, "book-grow", "tablet-plan");
         var head = Box(plan, "book-line", "plan-head");
         Text(head, "Work Plan", "book-title", "book-grow");

@@ -177,7 +177,8 @@ public sealed class RackHudTests
         foreach (var scope in new[] { TabletScope.Rack, TabletScope.Plantation, TabletScope.Neighbours })
         foreach (float z in new[] { .5f, 21, 39.5f })
         {
-            var view = RackTablet.Opening(scope, area, rack, new UnityEngine.Vector2(10, z));
+            var view = scope == TabletScope.Rack ? RackTablet.UprightOpening(area, rack, rack) : RackTabletView.Fit(rack);
+            Assert.That(area.Contains(view.Project(new UnityEngine.Vector2(10, z), area, rack)), Is.True);
             Assert.That(view.Zoom, Is.EqualTo(RackTabletView.MinZoom));
             Assert.That(view.Centre, Is.EqualTo(rack.center));
             Assert.That(area.Contains(view.Project(rack.min, area, rack)), Is.True);

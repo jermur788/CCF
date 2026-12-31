@@ -123,7 +123,7 @@ internal static class RackMapInk
         for (int i = 0; i < dashes; i++) Arc(p, c, r, (float)i / dashes, (i + share) / dashes, width, colour);
     }
 
-    // White corner brackets round the tree pointed at or picked.
+    // White corner brackets round the picked tree.
     internal static void Brackets(Painter2D p, Vector2 c, float r, float width)
     {
         float arm = r * .42f;
