@@ -48,6 +48,20 @@ try {
     await api('woodland/new', { fence: fenceOf(await view()), economyEnabled: false, confirmDiscardUnsaved: true, ...options });
     return view();
   }
+  // Staging changes the Habitat shortlist as well as Crop advice. Pin both lists for these
+  // deterministic presets, including the replacement in Rack 3 of the five-rack stand.
+  const habitatAdvice = {
+    3: {
+      before: ['MA-A-0004', 'MA-A-0188', 'MA-A-0298', 'MA-B-0002', 'MA-B-0253', 'MA-C-0004', 'MA-C-0294', 'MA-C-0298'],
+      after: ['MA-A-0004', 'MA-B-0002', 'MA-B-0253', 'MA-C-0004', 'MA-C-0294'],
+    },
+    5: {
+      before: ['MA-A-0001', 'MA-A-0087', 'MA-A-0225', 'MA-B-0001', 'MA-B-0192', 'MA-C-0191',
+        'MA-D-0002', 'MA-D-0192', 'MA-E-0002', 'MA-E-0030', 'MA-E-0228'],
+      after: ['MA-A-0087', 'MA-A-0225', 'MA-B-0192', 'MA-C-0190', 'MA-D-0002', 'MA-D-0192', 'MA-E-0002', 'MA-E-0030'],
+    },
+  };
+  const habitatIds = view => view.areas.flatMap(a => a.trees.filter(t => t.isHabitatCandidate === true).map(t => t.treeId));
   const presets = (await api('woodland/options')).demo1.presets;
   for (const [count, id] of [[3, 'mixed-showcase-3'], [5, 'sitka-plantation-5']]) {
     const before = await create({ choice: 'demo1', demo1: presets.find(p => p.presetId === id).values });
@@ -82,11 +96,14 @@ try {
     assert.equal(after.approved, null);
     assert.deepEqual(after.events, before.events);
     assert.deepEqual(after.source, before.source);
+    assert.deepEqual(habitatIds(before), habitatAdvice[count].before);
+    assert.deepEqual(habitatIds(after), habitatAdvice[count].after);
     for (const r of p.racks) {
       const area = after.areas[r.rackIndex];
       assert.deepEqual(area.cropTreeIds, r.cropTreeIds);
-      // Candidate flags are recomputed after marking. All tree measurements and life states must match.
-      const biology = ({ isCropCandidate, ...tree }) => tree;
+      assert.deepEqual(area.habitatTreeIds, before.areas[r.rackIndex].habitatTreeIds);
+      // Only advice can change on a tree. All measurements, life states and other fields must match.
+      const biology = ({ isCropCandidate, isHabitatCandidate, ...tree }) => tree;
       assert.deepEqual(area.trees.map(biology), before.areas[r.rackIndex].trees.map(biology));
     }
     pass(count + ' racks, exact marks and Pending orders with zero execution');
