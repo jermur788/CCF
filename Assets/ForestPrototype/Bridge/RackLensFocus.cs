@@ -66,11 +66,12 @@ internal sealed class RackLensFocus
         return Mathf.SmoothStep(1, 0, Mathf.InverseLerp(15f, limit, metres));
     }
 
-    public void End()
+    public void End(bool preview = true)
     {
         if (!stillFacingDismissed) dismissed = null;
         // A nearer facing preview must not steal a deliberate aim as we circle it.
         if (!stillNear) held = null;
-        Crop = held ?? best;
+        // Dismissing a facing preview must not immediately promote its neighbour.
+        Crop = held ?? (preview && dismissed == null ? best : null);
     }
 }

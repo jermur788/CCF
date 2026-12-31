@@ -75,7 +75,11 @@ internal sealed class RackStand
     // Transient messages, on a clock that runs only while the walk is on screen.
     readonly RackNotices notices = new();
     readonly RackRelease release = new();
-    string RingCrop => release.Compared ?? focus.Crop;
+    // Paint waits for confirmation. A comparison must also respect a pending clear or replacement.
+    bool Comparable(Stem tree) => tree != null && tree.living &&
+        RackCompetitors.Inspects(tree.mark, session.Intended(tree.id, tree.mark), tree.buffer);
+
+    string RingCrop => release.Compared is string id && Comparable(byId[id]) ? id : focus.Crop;
     // Where the walker stands is independent of the host's fixed permission to mark.
     int currentRack;
     Rect rackArea;
@@ -429,13 +433,17 @@ internal sealed class RackStand
         bool home = currentRack == session.Rack;
         focus.Begin(on && home, here, heading);
         Vector2 At(Stem t) => new(t.foot.x, t.foot.z);
+        bool preview = true;
         if (on && home)
         {
             // Lens focus reaches a little beyond paint. Never extend the spray ray.
             var sight = target;
             if (sight == null && Cursor.lockState == CursorLockMode.Locked)
                 sight = Sighted(RackLensFocus.Reach, out _);
-            string aimedCrop = sight?.mark == "CropTree" && !sight.buffer ? sight.id : null;
+            string aimedCrop = Comparable(sight) ? sight.id : null;
+            // A trunk under the reticle takes precedence over the facing cone.
+            // A deliberate comparison still holds while aiming at its rivals.
+            preview = sight == null || aimedCrop != null;
             if (aimedCrop != aimedGroup)
             {
                 aimedGroup = aimedCrop;
@@ -445,19 +453,19 @@ internal sealed class RackStand
             // Passing the aim across a second blue trunk must not flash its group.
             if (focus.Crop != null && aimedSeconds < .18f) aimedCrop = null;
             string chosen = selected ?? aimedCrop;
-            if (chosen == null && focus.Crop == null && inspection?.mark == "CropTree") chosen = inspection.id;
+            if (chosen == null && focus.Crop == null && sight == null && Comparable(inspection)) chosen = inspection.id;
             if (aimedCrop != null && aimedCrop != release.Compared) release.EndComparison();
             bool looking = Cursor.lockState == CursorLockMode.Locked;
             foreach (var t in byId.Values)
             {
-                if (t.buffer || !t.living || t.mark != "CropTree") continue;
+                if (t.mark != "CropTree" || !Comparable(t)) continue;
                 if (looking || t.id == chosen || t.id == focus.Crop)
                     focus.Consider(t.id, At(t), true, t.id == chosen);
             }
         }
         else aimedGroup = null;
         selected = null;
-        focus.End();
+        focus.End(preview);
         string habitat = firstReport?.SpotlightMark == "HabitatTree" ? firstReport.Spotlight : null;
         if (!home || !guideVisible) habitat = null;
         bool habitatOn = wildlife;
@@ -948,22 +956,26 @@ internal sealed class RackStand
     // A later visit can repaint a blue trunk within normal spray reach.
     // Outside that reach the same click still compares its group.
     bool RepaintingCrop(Stem tree) => session.CanMark && session.Year > 0 &&
-        tree?.mark == "CropTree" && spray is "HabitatTree" or "PendingFell";
+        Comparable(tree) && spray is "HabitatTree" or "PendingFell";
 
     bool ClickedCrop(Mouse mouse)
     {
         if (mouse?.leftButton.wasPressedThisFrame != true) return false;
         if (RepaintingCrop(target)) return false;
-        var tree = target ?? Sighted(RackCompetitors.Reach, out _);
-        return tree != null && ClickedCrop(tree.id);
+        if (target != null) return ClickedCrop(target.id);
+        // Beyond paint reach only a direct hit on a Crop Tree can start a comparison.
+        var distant = Sighted(RackCompetitors.Reach, out _);
+        return Comparable(distant) && ClickedCrop(distant.id);
     }
 
     internal bool ClickedCrop(string id)
     {
         var tree = byId[id];
-        if (!RackCompetitors.Inspects(tree.mark, session.Intended(id, tree.mark), tree.buffer))
+        if (!Comparable(tree))
         {
-            if (spray == null) FocusTrunk(id);
+            FocusTrunk(id);
+            // Show the aimed tree without advancing the lesson's E inspection.
+            if (spray == null) Look(id, deliberate: false);
             return false;
         }
         inspection = null;
@@ -1085,7 +1097,7 @@ internal sealed class RackStand
     // follow the can automatically as the walker looks from rival to rival.
     void FocusTrunk(string id)
     {
-        if (byId[id].mark == "CropTree" && !byId[id].buffer)
+        if (Comparable(byId[id]))
         {
             if (release.Compared != id) release.EndComparison();
             selected = id;
@@ -1108,7 +1120,7 @@ internal sealed class RackStand
         aimSeconds = 0;
         inspection = id == null ? null : byId[id];
         if (!deliberate || inspection == null) return;
-        if (inspection.mark == "CropTree" && !inspection.buffer) selected = id;
+        if (Comparable(inspection)) selected = id;
         if (first == null) return;
         first.Inspect(id);
         looked++;
