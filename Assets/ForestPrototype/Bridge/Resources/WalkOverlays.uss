@@ -229,8 +229,11 @@
 .sight-chip .keycap { margin-left: 8px; }
 
 /* The guide owns the top right. The tablet, minimap and inspector share the left. */
-.guide-corner { position: absolute; top: 62px; right: 18px; }
-.compact .guide-corner { top: 70px; }
+.guide-corner { position: absolute; top: 62px; right: 18px; bottom: 102px; }
+.compact .guide-corner { top: 70px; bottom: 120px; }
+/* Leave 15 units above the controls. Only the diagram gives up space to wrapped text. */
+.guide-corner > .walk-objectives, .walk-guide > .field-row, .guide-body > * { flex-shrink: 0; }
+.guide-corner > .walk-guide, .walk-guide > .guide-body, .guide-body > .guide-art { flex-shrink: 1; }
 .rack-hud .walk-guide { position: relative; top: auto; left: auto; }
 .walk-guide { width: 372px; font-size: 16px; max-height: 738px; overflow: hidden; padding: 10px 16px 12px; }
 .walk-guide .field-fold { font-size: 15px; color: #f7d983; align-self: flex-start; padding-left: 0; }
