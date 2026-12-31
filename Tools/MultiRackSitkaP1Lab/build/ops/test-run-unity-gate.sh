@@ -32,6 +32,7 @@ if kind != 'editor':
     if kind != 'nolog':
         diagnostics = {
             'exception': 'System.InvalidOperationException: test\n',
+            'debug_error': 'UnityEngine.Debug:LogError (object)\n',
             'method_error': 'Error: method failed\n',
             'unresolved': "executeMethod class 'Example' could not be found.\n",
             'abort': 'Aborting batchmode due to failure\n',
@@ -220,10 +221,11 @@ class Gates(unittest.TestCase):
 
     def test_method_evidence(self):
         options = ['-executeMethod', 'Tool.Run']
+        self.check(0, 'method', options, kind='startup')
         info = self.check(23, 'method', options, status=23)
         self.assertEqual(info['unity_exit'], 23)
         for kind in ('nolog', 'empty_log', 'blank_log', 'stale_log', 'error', 'shader',
-                     'exception', 'method_error', 'unresolved', 'abort'):
+                     'exception', 'method_error', 'debug_error', 'unresolved', 'abort'):
             with self.subTest(kind=kind):
                 info = self.check(125, 'method', options, kind=kind)
                 self.assertEqual(info['unity_exit'], 0)
@@ -251,6 +253,8 @@ class Gates(unittest.TestCase):
                      '-batchMode', '-runTests', '-buildLinux64Player', '-serial', '--allow-stale-lock'):
             with self.subTest(flag=flag):
                 self.check(2, 'method', ['-executeMethod', 'A.B', '--', flag, 'C.D'])
+        self.check(2, 'method', ['-executeMethod', 'MfmUnityCompileCheck.Begin', '--',
+                                 '-arg', 'MFM_UNITY_PASS checks=1'])
         self.assertFalse(self.launch.exists() or self.artifacts.exists())
 
     def test_startup_messages(self):
@@ -406,25 +410,31 @@ elif scenario == 'denied':
     def unreadable(self):
         raise PermissionError
     Path.read_bytes = unreadable
-elif scenario == 'rename':
+elif scenario in ('rename', 'contested'):
     mkdir = Path.mkdir
     def race(self, *a, **kw):
         mkdir(self, *a, **kw)
         if self.name == 'results space':
             path = Path('game space/Temp/UnityLockfile')
-            path.rename('old')
-            path.write_text('replacement')
+            if scenario == 'rename':
+                path.rename('old')
+                path.write_text('replacement')
+            else:
+                try:
+                    os.close(os.open(path, os.O_RDONLY | os.O_NONBLOCK))
+                except BlockingIOError:
+                    pass  # The attempted open signals a lease break.
     Path.mkdir = race
 """
         source = wrapper.read_text()
         fixture.write_text(source.replace("<<'PY'\n", "<<'PY'\n" + prefix, 1))
         fixture.chmod(0o700)
-        for kind in ('hidepid', 'denied', 'rename'):
+        for kind, expected in [('hidepid', 'visibility restricted'), ('denied', 'visibility restricted'),
+                               ('contested', 'lease contested'), ('rename', 'changed')]:
             command = self.command(extra=['--allow-stale-lock'], kind=kind)
             command['args'][0] = str(fixture)
             result = subprocess.run(**command, timeout=6)
             self.assertEqual(result.returncode, 125, result.stderr + result.stdout)
-            expected = 'changed' if kind == 'rename' else 'visibility restricted'
             self.assertIn(expected, json.loads(result.stdout)['reason'])
             self.assertFalse(self.launch.exists())
         self.assertEqual(lock.read_text(), 'replacement')

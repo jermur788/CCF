@@ -93,6 +93,8 @@ for word in extra:
     flags = re.findall(r'''(?:^|[\s"'])-+\s*([\w-]+)''', word.casefold())
     if reserved.intersection(flags):
         parser.error('extra arguments cannot override the gate or supply licence options')
+    if method in markers and markers[method] in word:
+        parser.error('Unity echoes arguments into its log, do not supply a verdict')
 
 started = time.monotonic()
 summary = dict(mode=args.mode, unity_exit=None, errors=None, warnings=None,
@@ -326,7 +328,8 @@ def read_editor(path, stamp):
     method_failure = re.compile(
         r'\b\w*Exception\b|\b(?:aborting batchmode|fatal error|error building)\b|'
         r'^\s*(?:\[[^\]]+\]\s*)?(?:error\b|assertion failed\b|fail(?:ed)?\b)|'
-        r'\b\w+_FAIL\b|\bexecuteMethod\b.*(?:fail|error|not found|could not|cannot|missing)|'
+        r'\b(?:LogError|LogException|error\s*:|\w+_FAIL(?:ED)?\b|method failed\b)|'
+        r'\bexecuteMethod\b.*(?:fail|error|not found|could not|cannot|missing)|'
         r'\b(?:failed|unable|could not) to (?:find|execute|invoke)\b', re.I)
     marker = markers.get(method)
     content = witnessed = False
@@ -338,9 +341,12 @@ def read_editor(path, stamp):
                 content |= bool(line.strip())
                 if marker and re.match(r'^\s*' + marker + r'(?:\s|$)', line):
                     witnessed = True
+            # These two known startup warnings also occur on clean builds.
+            startup = line.startswith(('[Licensing::Module] Error: Access token is unavailable',
+                                       "VBCSCompilerPreWarmer: ERROR: Couldn't pre-warm"))
             if method or 'error' in lower or 'failed' in lower:
                 errors += bool(error.search(line) or failure.search(line)
-                               or (method and method_failure.search(line)))
+                               or (method and not startup and method_failure.search(line)))
             if 'warning' in lower:
                 warnings += bool(warning.search(line))
     summary.update(errors=errors, warnings=warnings)
