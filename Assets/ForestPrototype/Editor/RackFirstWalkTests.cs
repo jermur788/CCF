@@ -405,6 +405,44 @@ public sealed class RackFirstWalkTests
         Assert.That(root.Q(className: "tree-cue"), Is.Null);
     }
 
+    [Test]
+    public void HiddenHudTurnsOffTheWorldMarkerButKeepsTheCompassTarget() => Run(Woodland(), walk =>
+    {
+        walk.Stand.DismissIntroduction();
+        foreach (var mode in new[] { FootHud.FieldFrame, FootHud.MinimalSight, FootHud.Hidden, FootHud.FieldFrame })
+        {
+            Assert.That(walk.Display.Hud, Is.EqualTo(mode));
+            Assert.That(walk.Frame().Cue.Id, Is.EqualTo(Starter));
+            var marker = GameObject.Find("Tutorial base rings").transform.Find("Waypoint");
+            Assert.That(marker.GetComponent<MeshRenderer>().enabled, Is.EqualTo(mode != FootHud.Hidden));
+            walk.Display.CycleHud();
+        }
+        return Task.CompletedTask;
+    });
+
+    [Test]
+    public void ClickThenInspectCountsOnlyTheFirstEAndKeepsTheRecordOpen() => Run(Woodland(), walk =>
+    {
+        walk.Stand.DismissIntroduction();
+        Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.FirstInspect));
+        walk.Stand.ClickedCrop(Rival);
+        walk.Stand.InspectAimed(Rival);
+        Assert.That(walk.Frame().Inspection, Is.Null, "a different tree still toggles");
+
+        walk.Stand.ClickedCrop(Starter);
+        var clicked = walk.Frame();
+        Assert.That((clicked.Step, clicked.InspectedId), Is.EqualTo((RackStep.FirstInspect, Starter)));
+        walk.Stand.InspectAimed(Starter);
+        var inspected = walk.Frame();
+        Assert.That((inspected.Step, inspected.InspectedId), Is.EqualTo((RackStep.FirstCrop, Starter)));
+        walk.Stand.InspectAimed(Starter);
+        Assert.That(walk.Frame().Inspection, Is.Null);
+        walk.Stand.ClickedCrop(Starter);
+        walk.Stand.InspectAimed(Starter);
+        Assert.That(walk.Frame().Inspection, Is.Null, "after the inspection a click opens and E closes");
+        return Task.CompletedTask;
+    });
+
     // The Tree Inspector.
 
     [Test]

@@ -1115,7 +1115,9 @@ internal sealed class RackStand
     internal void InspectAimed(string id)
     {
         if (id != null && inspection?.id != id) FocusTrunk(id);
-        Look(inspection?.id == id ? null : id);
+        // A click can already have opened the record while the lesson is waiting for E.
+        bool awaitingInspection = currentStep == RackStep.FirstInspect && firstReport?.Spotlight == id;
+        Look(inspection?.id == id && !awaitingInspection ? null : id);
     }
 
     internal void Look(string id, bool deliberate = true)

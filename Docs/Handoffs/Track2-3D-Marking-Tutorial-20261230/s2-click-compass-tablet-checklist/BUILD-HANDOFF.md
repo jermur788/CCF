@@ -110,3 +110,50 @@ Recheck with `bash sum` from scratch. This hashes each regular file under the pl
 ## Limits
 
 The evidence covers private replicas of Scenario 1, scripted mouse and keyboard input, one Linux player and two 16:9 sizes. The Stand Map axis and highlight comparison used its source. I did not drive an end-to-end session in the external Stand Map UI. The test matrix exercises simulated clear refusal. The live delay check exercised acceptance. The layout reserve relies on the current text and illustrations at the verified scales. Longer future prose, different aspect ratios and localisation need fresh checks. No independent review, planting combination, push or merge was performed.
+
+## Repair round 1
+
+This section supersedes the earlier candidate results above. Rejected handoff `29741b99bf8add26dd104def9b45e4b779dfef71`, review `c848a9f3c910cce4708430ede832490f73b23c97`, built code `cae07a76ee4ae80a21da070e4973f508ff771f54`. The next commit updates this file only. All evidence paths below start at `~/ccf-scratch/s2-click-compass-tablet-20261230/`. The rejected sheets remain in `proof-rejected/`. The original player supplied the before views. Every after view in `proof/` comes from the repair build.
+
+### What changed
+
+- **B1.** In both `shots/reject720-nw.png` and `shots/reject1080-nw.png` the NW 315° bearing runs into the zoom hint. The bearing could shrink below its text width. The hand-held map now puts the hint below the bearing within the same 66-unit footer. The zoom controls, plot and drawer retain their space. In full screen the same hint moves beside the lower command in the left column when the toolbar does not already show it. No words were added. Sheet 03 shows NW, full screen and native footer pixels for all eight directions at each size.
+- **N1.** In each rejected run, `clickfirst` opened R1-99, `eonce` closed it at FirstInspect, and `etwice` advanced to FirstCrop. The E toggle now checks whether the lesson is still asking to inspect this exact tree. A click alone leaves FirstInspect active. E keeps the record open and advances to FirstCrop. Another E closes it. A different tree and later steps keep their previous toggle. Compare `proof/raw/rtall720-{clickfirst,eonce,etwice}.png` with `proof/raw/rfirst720-inspect.png` for E alone. Repeat with 1080.
+- **N2.** `HiddenHudTurnsOffTheWorldMarkerButKeepsTheCompassTarget` observes the actual Waypoint mesh renderer through FieldFrame, MinimalSight, Hidden and back to FieldFrame. It stays off only in Hidden, while the compass retains R1-99. This is restored coverage. The marker logic did not change.
+
+### Test evidence
+
+With the runtime at the rejected handoff and only `logs/repair-red2.patch` applied, the new click and four map cases failed and the marker case passed. See `logs/repair-red2.xml`. The first measured hand-held failure was already at N 000° with only 135 units for text needing 140. Full screen had no visible hint in the teaching view. The focused repeat passed all 11 cases. The full suites below ran separately on the built commit.
+
+`MapFooterFitsEveryBearingAndControl` uses UI Toolkit layout at the player texture scales. It measures all 360 readings to select the widest for each compass direction. It then checks label dimensions, containment and pairwise separation for both racks, rack and wider views, dashed half on and off, hover and pinned drawer, first-use help and dismissed help, hand-held and full-screen maps at both resolutions. There are 256 layouts per case, 1,024 total. Hover draws on the plot and first-use help draws on the HUD outside the map texture. The live captures check those separate layers.
+
+Unity 6000.6.0f1 with Vulkan and the same isolated AutoCompetitors=0 profile passed 1,084/1,084 EditMode and 8/8 PlayMode, zero skipped. Run `bash verify repeat1` from scratch with the same warm project on the code commit and the local Hub licence. Filters are `^Rack.*Tests\.` and `^Rack(Walk|Branches)PlayTests\.`. The XML and commit records are in `logs/repair1-{edit,play}.*`. The three compiler invocations returned 0 with no errors and 272 existing warnings, identical after location normalisation to `logs/base.norm`. The second compiler pass before the build agreed. The harness restored the incidental OakBarkMossy rewrite. The build used isolated scratch copies of ProjectSettings, Assets/Settings and Packages at their usual paths for the duration of the command. The known wider art pack checksum mismatch persisted. All six required files matched.
+
+The Linux x64 build is `build/CCF-Linux-x64/CCF.x86_64`. Its adjacent `build-identity.json` names the built code above. Run `bash sum` to recheck both values.
+
+- Launcher SHA-256 `acca1b8568202670d3dba8f06c2fc82be8e7d33b9674655ab3d6fbb4dd0eae59`
+- Sorted recursive checksum digest `e7afa40782309c0b43bcc437aca1b5dd92712e48684f332eefef25a36d24e599`
+
+### Matched views on the repaired player
+
+The same ten-second pauses and settling exclusions as above, paired with the original recorded before values. All four median changes are within 10%. Recalculate with `python3 repair-compare.py`.
+
+| View | Before ms | Repair ms | Change | Frames before / repair |
+|---|---:|---:|---:|---:|
+| 720p opening | 79.85 | 80.53 | +0.86% | 118 / 117 |
+| 720p sky | 79.37 | 79.88 | +0.65% | 119 / 118 |
+| 1080p opening | 111.29 | 110.24 | −0.94% | 83 / 84 |
+| 1080p sky | 123.03 | 121.73 | −1.06% | 74 / 75 |
+
+### Walk evidence and limits
+
+All 18 completed repair walks returned to the private host and exited 0 with zero exceptions in Player.log. Two incomplete attempts are retained separately in `play/runs/startup-rtall720/` (X11 window disappeared during discovery) and `play/runs/interrupted-ryear1080/` (process terminated before the clear, cause unknown). Neither logged an exception or contributed a proof frame. The scratch driver now tolerates disappearing windows during discovery. Both walks were repeated in full.
+
+At each resolution use the four proof names above with the matching size suffix. I reviewed all eight sheets, the full capture set in contact sheets and the native heading crops. `proof/frames.json` indexes 234 raw and 28 turn images, 88 before and 174 repair captures. The 64 complete panels and 16 native footer crops match their source pixels. The repair evidence uses the `r` prefix. Run `python3 repair-audit.py`, `python3 repair-checkproof.py`, `python3 repair-checkextra.py` and `python3 repair-checklayout.py` from scratch. See `logs/repair-verified.txt` for the results.
+
+- Sheet 01 shows R1-57 cleared and R1-62 aimed at, inspected and marked for habitat with no unrelated group. The replay also covered explicit comparison, refused blue and orange attempts, and successful blue on R1-50. The 720p delayed clear still had R1-62 inspected before confirmation. The rival replay kept R1-61 while marking and clearing R1-55.
+- Sheet 02 shows the compass without a waypoint, with the lesson, with the R1-50 pin and after Delete. Each of the four turns measured 360.000° in 60 steps. The turn runs finish on foot. Only the raised tablet emits pin traces, so the automated clear check uses the separate `rtarget` runs that reopen it after Delete.
+- Sheet 03 shows the opening, hover and NW views. To repeat, raise the map with Tab at each 45° interval, then hover and click R1-50, press B to expand, B to return, Escape to lower and Delete to clear. Scroll over the reopened map and cycle Tab twice. At 720p and 1080p the opening zoom was ×1.120 and ×1.121. One step reached ×1.400 and ×1.401 and reopening kept these values. The reverse step and both stops worked. See `rmap` for first-use help and `rwhy` for manual pinning without the dashed half.
+- Sheet 04 shows the separate checklist, the correction and the long O-closed explanation. The alternate habitat case is also in the `ralt` expanded, collapsed and restored frames. All 104 guide layouts per size repeated with the same minimum open gaps above controls, 62 and 131 panel units respectively.
+
+The matrix covers both racks. Live walks started in Rack 1 and used the two specified 16:9 sizes on this Linux machine. These runs do not establish results on other hardware or aspect ratios. No tutorial wording or top-left box changed. No separate Stand Map session, independent repair review, push, merge or integration was performed.

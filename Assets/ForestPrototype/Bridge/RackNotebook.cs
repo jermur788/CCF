@@ -15,8 +15,8 @@ internal sealed partial class RackNotebook
     internal bool Mapping => Page == TabletPage.Map;
     readonly VisualElement info;
     readonly Label treeTab;
-    readonly VisualElement root, ledger, lower, tools, footer;
-    readonly Label lens, bearing, rackCounts;
+    readonly VisualElement root, ledger, lower, tools, footer, directionText;
+    readonly Label lens, bearing, rackCounts, zoomHint;
     Vector2 heading;
     internal event Action ReadPlan;
     readonly VisualElement map, plan, drawer, halfKey, suggestedKey, rivalKey, rows, pages;
@@ -124,7 +124,8 @@ internal sealed partial class RackNotebook
         ZoomOut = Text(tools, "−", "book-button");
         zoom = Text(tools, "", "book-gold");
         ZoomIn = Text(tools, "+", "book-button");
-        lower = Text(ledger, "Esc   Lower", "book-lower");
+        lower = Box(ledger, "book-line", "book-lower");
+        Text(lower, "Esc   Lower", "book-grow");
 
         map = Box(root, "book-grow", "tablet-map");
         var strip = Box(map, "book-line", "map-strip");
@@ -144,8 +145,9 @@ internal sealed partial class RackNotebook
         footer = Box(map, "book-line", "map-footer");
         var direction = Box(footer, "book-arrow");
         direction.generateVisualContent += ctx => Arrow(ctx.painter2D, direction.contentRect.center, RackTabletView.Arrow(heading));
-        bearing = Text(footer, "", "book-grow", "book-bold");
-        Text(footer, "Scroll to zoom", "book-muted", "zoom-hint");
+        directionText = Box(footer, "book-grow");
+        bearing = Text(directionText, "", "book-bold");
+        zoomHint = Text(directionText, "Scroll to zoom", "book-muted", "zoom-hint");
         plan = Box(root, "book-grow", "tablet-plan");
         var head = Box(plan, "book-line", "plan-head");
         Text(head, "Work Plan", "book-title", "book-grow");
@@ -254,6 +256,11 @@ internal sealed partial class RackNotebook
             ledger.Insert(ledger.IndexOf(lower), tools);
             tools.Insert(0, Scope);
         }
+        // The hand-held footer has room for two lines. In full screen the controls
+        // move to the ledger and the free-look toolbar already includes the hint.
+        var hintRow = upright ? directionText : lower;
+        if (zoomHint.parent != hintRow) hintRow.Add(zoomHint);
+        Show(zoomHint, Mapping && (upright || s.Teaching || !s.Free));
         title.text = $"Rack {s.Occupied + 1}";
         countsTitle.text = s.PartialRack ? "Marks unavailable" : "RACK MARKS";
         counts[0].text = s.PartialRack ? "—" : s.Draft.Crop.ToString();
