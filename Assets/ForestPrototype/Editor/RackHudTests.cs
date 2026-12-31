@@ -170,6 +170,22 @@ public sealed class RackHudTests
     }
 
     [Test]
+    public void TheOpeningFrameFillsTheMapWithTheRackAroundThePlayer()
+    {
+        var rack = new UnityEngine.Rect(0, 0, 20, 40);
+        var portrait = new UnityEngine.Rect(0, 0, 488, 560);
+        var player = new UnityEngine.Vector2(10, 21);
+        var view = RackTablet.UprightOpening(portrait, rack, rack);
+        // Fit the long axis now. Filling the short axis used to cut off both ends.
+        Assert.That(view.Scale(portrait, rack) * rack.height, Is.EqualTo(portrait.height - 22).Within(.5f));
+        Assert.That(view.Centre, Is.EqualTo(rack.center));
+        var at = view.Project(player, portrait, rack);
+        Assert.That(at.x, Is.EqualTo(portrait.center.x));
+        Assert.That(at.y, Is.LessThan(portrait.center.y));
+        Assert.That(view.Unproject(at, portrait, rack), Is.EqualTo(player));
+    }
+
+    [Test]
     public void TheOpeningFrameKeepsTheEntireRackAtBothEndsAndInLandscape()
     {
         var rack = new UnityEngine.Rect(0, 0, 20, 40);

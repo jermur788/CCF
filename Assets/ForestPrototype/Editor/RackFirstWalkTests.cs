@@ -386,6 +386,27 @@ public sealed class RackFirstWalkTests
         Assert.That(facing.Metres, Is.EqualTo("3 m"));
     }
 
+    // Keep the historical test name. Hidden now suppresses only the world marker.
+    [Test]
+    public void OneCompassForThePinAndTheLessonAndNoneWithHudHidden() => Run(Woodland(), walk =>
+    {
+        walk.Stand.DismissIntroduction();
+        var root = new VisualElement();
+        var hud = new RackWalkHud(root);
+        walk.Display.Waypoint.Set(0, new RackCrown(Rival, "sitka-spruce", null, Places[Rival], 1));
+        hud.Render(walk.Frame());
+        Assert.That(root.Query(className: "walk-compass").ToList().Count, Is.EqualTo(1));
+        Assert.That(root.Q<Label>(className: "compass-name").text, Is.EqualTo("R1-93"));
+        walk.Display.CycleHud();
+        walk.Display.CycleHud();
+        walk.Display.Waypoint.Clear();
+        hud.Render(walk.Frame());
+        Assert.That(root.Q<Label>(className: "compass-name").text, Is.EqualTo("R1-99"));
+        var marker = GameObject.Find("Tutorial base rings").transform.Find("Waypoint");
+        Assert.That(marker.GetComponent<MeshRenderer>().enabled, Is.False);
+        return Task.CompletedTask;
+    });
+
     [Test]
     public void OneCompassForThePinAndTheLessonInEveryHudMode()
     {

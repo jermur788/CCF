@@ -87,6 +87,26 @@ public sealed class RackTabletTests
     }
 
     [Test]
+    public void UprightMapFillsTheActiveHalf()
+    {
+        var frame = new Rect(0, 0, 500, 617);
+        var stand = new Rect(0, 0, 40, 40);
+        var rack = new Rect(0, 0, 20, 40);
+        var half = new Rect(0, 0, 20, 20);
+        // Filling a half is a deliberate zoom now. The lesson outline never crops the opening.
+        var opening = RackTablet.UprightOpening(frame, stand, rack);
+        Assert.That(frame.Contains(opening.Project(rack.max, frame, stand)), Is.True);
+        float fill = (frame.height - 22) / (half.height * opening.Scale(frame, stand));
+        var zoomed = opening.ZoomAt(fill, half.center, stand);
+        var view = zoomed.Pan(half.center - zoomed.Centre, stand);
+        Vector2 At(Vector2 p) => view.Project(p, frame, stand);
+        var diagonal = At(half.max) - At(half.min);
+        Assert.That(-diagonal.y, Is.EqualTo(frame.height - 22).Within(.1));
+        Assert.That(diagonal.x, Is.EqualTo(-diagonal.y).Within(.1));
+        Assert.That(At(half.center), Is.EqualTo(frame.center));
+    }
+
+    [Test]
     public void UprightMapShowsTheWholeWorkingRackWithContext()
     {
         var frame = new Rect(0, 0, 500, 617);
