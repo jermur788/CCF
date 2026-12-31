@@ -96,7 +96,7 @@ public sealed class RackWalkPlayTests
                 var plot = root.Q(className: "tablet-plot");
                 var footer = root.Q(className: "map-footer");
                 Assert.That(plot.childCount, Is.EqualTo(4));
-                Assert.That(plot.resolvedStyle.overflow, Is.EqualTo(Overflow.Hidden));
+                Assert.That(plot.style.overflow.value, Is.EqualTo(Overflow.Hidden));
                 Assert.That(plot.worldBound.height, Is.GreaterThan(0));
                 if (pose == "Present")
                     Assert.That(plot.worldBound.yMax, Is.LessThanOrEqualTo(footer.worldBound.yMin + .01f));

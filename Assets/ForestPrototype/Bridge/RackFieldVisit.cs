@@ -163,14 +163,14 @@ internal sealed class RackFieldVisit
             case RackVisit.Gap:
                 if (inRack && !tablet && close && lookY < -.35f)
                 {
-                    if (!checkedBright)
+                    if (!checkedBright && (shade == null || Vector2.Distance(here, bright.Centre) <= Vector2.Distance(here, shade.Centre)))
                     {
                         checkedBright = true;
                         if (shade != null) Aim(shade.Centre, "Less light");
                     }
                     // Neighbouring cells can share a three-metre arrival circle.
                     // Staying over the bright patch must not also tick the shade.
-                    else if (shade != null && Vector2.Distance(here, shade.Centre) < Vector2.Distance(here, bright.Centre))
+                    else if (checkedBright && shade != null && Vector2.Distance(here, shade.Centre) < Vector2.Distance(here, bright.Centre))
                         checkedShade = true;
                 }
                 if (bright != null) Status(shade == null ? "Ground checked" : "Bright patch checked", checkedBright);

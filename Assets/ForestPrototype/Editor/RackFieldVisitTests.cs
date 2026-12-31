@@ -47,6 +47,7 @@ public sealed class RackFieldVisitTests
         for (int visit = 0; visit < 2; visit++)
         {
             var gap = new RackFieldVisit(RackVisit.Gap, 8, map, new JObject(), soil);
+            Assert.That(Read(gap, shade, -.7f).Done, Is.EqualTo(new[] { false, false }));
             Assert.That(Read(gap, sun, -.7f, true).Done, Is.EqualTo(new[] { false, false }));
             Assert.That(Read(gap, sun, -.7f).Done, Is.EqualTo(new[] { true, false }));
             Assert.That(Read(gap, sun, -.7f).Done, Is.EqualTo(new[] { true, false }));
