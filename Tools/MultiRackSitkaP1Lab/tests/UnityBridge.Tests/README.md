@@ -133,6 +133,38 @@ Checks: `LiveMarkingTests.cs`. Spec: `specs/interactive-3d-marking-tutorial-v1/0
   resulting mark) and each mark result adds `tree` (the engine's resulting marks; null for an unknown ID).
   `requestId` is echoed first when sent.
 
+## Contract 2 rack map figures
+
+**GET rack-map-summary** takes no parameters. It appends `hud` after `stand`, `fence`, `workPlanApproved` and
+`racks`. Reading it leaves the walk and lease alone. Older servers can omit `hud`. Treat missing or null
+values as unavailable. A numeric zero is a known reading.
+
+`hud.racks` follows the same order as the top-level `racks`. Each entry has these fields.
+
+| Field | Meaning |
+|---|---|
+| `index`, `areaId` | Zero-based rack index and the matching Stand Map area ID. |
+| `deadwoodLogCount` | Without decay, the Stand Map's count of all canopy deadwood records (`fallenDeadwoodCount`). With decay, the area's active fallen stems (`summary.fallenCount`), excluding standing snags and fully decayed stems. |
+| `deadwoodVolumeM3` | Remaining volume in cubic metres of **both standing and fallen** active deadwood (`summary.totalVolumeM3`). |
+| `areaM2` | Engine polygon area of this rack in square metres (`canopy.polygonAreaM2`). |
+
+With decay off, volume and area are null. Show the log count. With decay on, the client can divide
+volume by the area expressed in hectares to show m³/ha. If the tracked summary for an area is missing,
+all three readings for that rack are null.
+
+`hud.economy` covers the whole woodland. It is null when Money is off or the server cannot read balances
+for the same session, source and plan revision. Pending work does not change the committed balances.
+
+| Field | Meaning |
+|---|---|
+| `cashBalanceCents` | Current cash balance in euro cents. |
+| `cashBalanceDisplay` | Stand Map text for that balance, for example `€11,991.00`. |
+| `remainingLandownerMinutes` | Minutes left from this year's Landowner Hours allowance after work already done. |
+| `remainingLandownerHoursDisplay` | Stand Map text for the remaining time, for example `39.8 hrs (2388 min)`. |
+
+From the lab directory, run `dotnet run -c Release --project tests/UnityBridge.Tests -- --hud` for the
+focused checks. They also run with `--bridge` and in the full suite.
+
 ## Contract 2 planting and Undo
 
 Check both `draftPlanting` and `draftPlantingRemoval` on **GET status** before showing the planting tool.
