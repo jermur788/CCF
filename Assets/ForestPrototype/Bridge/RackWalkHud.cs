@@ -123,7 +123,6 @@ internal sealed class RackWalkHud : IRackHudView
         for (int i = 0; i < directions.Length; i++)
             directions[i] = Text(scale, points[i], "compass-heading");
         metres = Text(compass, "", "compass-metres");
-        Visible(compass, false);
         top = Box(layer, "field-row", "field-band", "field-top");
         rack = Text(top, "", "title", "field-name");
         objective = Box(top, "field-objective");
@@ -387,7 +386,7 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(notice, !s.Raised && s.Notice != null);
         notice.text = s.Notice ?? "";
         Visible(notes, showNotes);
-        Compass(s.Cue);
+        Compass(s.Cue, RackCue.Bearing(s.Heading));
         minimap.Render(s);
         if (!showNotes) return;
         if (noteKey == s.Inspection && notes.childCount > 0) return;
@@ -528,15 +527,14 @@ internal sealed class RackWalkHud : IRackHudView
             ? can + " for this tree" : "Left-click  Spray");
     }
 
-    void Compass(RackCue cue)
+    void Compass(RackCue cue, float heading)
     {
-        Visible(compass, cue.Shown);
-        if (!cue.Shown) return;
-        destination.text = cue.Tree;
-        metres.text = cue.Metres;
+        // Keep the side slots even when empty so the bearing never shifts on pin or clear.
+        destination.text = cue.Tree ?? "";
+        metres.text = cue.Shown ? cue.Metres : "";
         for (int i = 0; i < directions.Length; i++)
         {
-            float delta = Mathf.DeltaAngle(cue.Heading, i * 45);
+            float delta = Mathf.DeltaAngle(heading, i * 45);
             Visible(directions[i], Mathf.Abs(delta) < RackCue.HalfSpan - 10);
             directions[i].style.left = Length.Percent(50 + delta * 50 / RackCue.HalfSpan);
         }
@@ -547,17 +545,19 @@ internal sealed class RackWalkHud : IRackHudView
     {
         var cue = state.Cue;
         var r = scale.contentRect;
-        if (!cue.Shown || r.width <= 0) return;
+        if (r.width <= 0) return;
+        float heading = RackCue.Bearing(state.Heading);
         var p = ctx.painter2D;
         Color gold = RackMapInk.CropGold;
         for (int degrees = 0; degrees < 360; degrees += 15)
         {
-            float delta = Mathf.DeltaAngle(cue.Heading, degrees);
+            float delta = Mathf.DeltaAngle(heading, degrees);
             if (Mathf.Abs(delta) > RackCue.HalfSpan) continue;
             var tick = new Vector2(r.center.x + delta * r.width / (2 * RackCue.HalfSpan), 19);
             RackInk.Stroke(p, Color.white, 1.5f, tick, tick + Vector2.up * (degrees % 45 == 0 ? 7 : 4));
         }
         RackInk.Stroke(p, Color.white, 2, new Vector2(r.center.x, 19), new Vector2(r.center.x, 27));
+        if (!cue.Shown) return;
         var at = new Vector2(Mathf.Lerp(0, r.width, cue.Fraction), 34);
         if (cue.AtEdge)
         {

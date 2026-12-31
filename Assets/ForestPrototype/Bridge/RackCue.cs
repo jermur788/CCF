@@ -59,8 +59,8 @@ internal readonly struct RackCue
         Turn = DistanceM < .01f ? 0 : Mathf.DeltaAngle(Heading, Bearing(point - eye));
     }
 
-    static float Bearing(Vector2 d) => Mathf.Atan2(d.x, d.y) * Mathf.Rad2Deg;
+    internal static float Bearing(Vector2 d) => Mathf.Atan2(d.x, d.y) * Mathf.Rad2Deg;
 
-    public static RackCue Choose(RackCue lesson, RackCue pin, FootHud hud) =>
-        hud == FootHud.Hidden ? default : pin.Shown ? pin : lesson;
+    public static RackCue Choose(RackCue lesson, RackCue pin) =>
+        pin.Shown ? pin : lesson;
 }

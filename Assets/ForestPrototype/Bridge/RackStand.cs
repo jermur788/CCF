@@ -1190,7 +1190,6 @@ internal sealed class RackStand
     {
         var pin = display.Waypoint;
         if (pin.Id != null && byId.TryGetValue(pin.Id, out var pinned)) pin.CheckMark(pinned.mark);
-        if (display.Hud == FootHud.Hidden) return default;
         RackCue lesson = default;
         if (!opening)
         {
@@ -1205,7 +1204,7 @@ internal sealed class RackStand
             }
         }
         var chosen = pin.Id == null ? default : new RackCue(pin.Label, pin.Id, pin.Point, here, heading);
-        return RackCue.Choose(lesson, chosen, display.Hud);
+        return RackCue.Choose(lesson, chosen);
     }
 
     MeshRenderer waypointRenderer;
@@ -1372,6 +1371,6 @@ internal sealed class RackStand
             destination,
             inspectNote,
             Previewing, tree?.id, session.Projection, inspection?.id, RingCrop, candidatesFor, lifted));
-        ShowDestination(destination);
+        ShowDestination(display.Hud == FootHud.Hidden ? default : destination);
     }
 }

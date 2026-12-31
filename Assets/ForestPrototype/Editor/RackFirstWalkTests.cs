@@ -391,12 +391,17 @@ public sealed class RackFirstWalkTests
     {
         var lesson = new RackCue("R1-99", Starter, Vector2.up, Vector2.zero, Vector2.up);
         var pin = new RackCue("R1-93", Rival, Vector2.left, Vector2.zero, Vector2.up);
-        Assert.That(RackCue.Choose(lesson, pin, FootHud.FieldFrame).Tree, Is.EqualTo("R1-93"));
-        Assert.That(RackCue.Choose(lesson, default, FootHud.MinimalSight).Tree, Is.EqualTo("R1-99"));
-        Assert.That(RackCue.Choose(lesson, pin, FootHud.Hidden).Tree, Is.EqualTo("R1-93"));
+        Assert.That(RackCue.Choose(lesson, default).Tree, Is.EqualTo("R1-99"));
         var root = new VisualElement();
-        new RackWalkHud(root);
-        Assert.That(root.Q(className: "walk-compass"), Is.Not.Null);
+        var hud = new RackWalkHud(root);
+        var display = new RackDisplay();
+        foreach (FootHud mode in Enum.GetValues(typeof(FootHud)))
+        {
+            Assert.That(display.Hud, Is.EqualTo(mode));
+            hud.Render(RackGuidePanelTests.State(RackStep.FirstInspect, display, cue: RackCue.Choose(lesson, pin)));
+            Assert.That(root.Q<Label>(className: "compass-name").text, Is.EqualTo("R1-93"));
+            display.CycleHud();
+        }
         Assert.That(root.Q(className: "tree-cue"), Is.Null);
     }
 
