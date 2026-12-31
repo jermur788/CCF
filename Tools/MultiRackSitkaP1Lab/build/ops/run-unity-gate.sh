@@ -41,7 +41,10 @@ parser = argparse.ArgumentParser(
     prog='run-unity-gate.sh', allow_abbrev=False,
     description='Run one blocking Linux Unity gate. Requires Bash, Python 3.10+ and Linux 5.3+.',
     epilog="""After --, pass extra Unity arguments (never credentials or gate options).
-Each run creates a new directory below --artifacts. Any UnityLockfile blocks launch.
+Each run creates a new directory below --artifacts. UnityLockfile blocks by default.
+Even with opt-in, a live or unknown Editor, restricted process visibility or
+unavailable exclusive Linux file lease blocks launch. Dry runs check without
+launching, writing the lock or creating artifacts.
 Example: method -executeMethod LinuxPlayerBuilder.Build --project . --artifacts out
 --nographics -- -job-worker-count 2. Methods own shutdown by default.
 S1B and MFM gates require their PASS marker. MFM runs without batch mode on
@@ -62,6 +65,8 @@ parser.add_argument('--timeout', type=seconds, default=900, help='seconds (defau
 parser.add_argument('--grace', type=seconds, default=5, help='TERM grace in seconds (default 5)')
 parser.add_argument('--player-log', type=Path, help='read for exception count only')
 parser.add_argument('--nographics', action='store_true')
+parser.add_argument('--allow-stale-lock', action='store_true',
+                    help='allow a proven idle UnityLockfile in place, never delete it')
 parser.add_argument('--dry-run', action='store_true')
 argv = sys.argv[1:]
 split = argv.index('--') if '--' in argv else len(argv)
@@ -99,17 +104,9 @@ platform = {'editmode': 'EditMode', 'playmode': 'PlayMode'}.get(args.mode)
 
 
 def check_editor(project, binary):
-    # No reliable proof of staleness when other processes' descriptors are hidden.
-    # Never open, change or remove Unity's own lock, even a dangling link.
-    try:
-        (project / 'Temp/UnityLockfile').lstat()
-    except FileNotFoundError:
-        pass
-    else:
-        raise ValueError('UnityLockfile present, ownership or staleness not ruled out')
-
     mounts = Path('/proc/mounts').read_text().splitlines()
-    if any('hidepid=' in line for line in mounts if ' /proc ' in line):
+    proc_mounts = [line for line in mounts if ' /proc proc ' in line]
+    if not proc_mounts or any('hidepid=' in line for line in proc_mounts):
         raise ValueError('process visibility restricted')
     for proc in Path('/proc').iterdir():
         if not proc.name.isdecimal() or int(proc.name) == os.getpid():
@@ -118,7 +115,11 @@ def check_editor(project, binary):
             name = (proc / 'comm').read_text(errors='replace').rstrip()
             cmd = (proc / 'cmdline').read_bytes().rstrip(b'\0').split(b'\0')
         except (FileNotFoundError, ProcessLookupError):
+            if proc.exists():
+                raise ValueError(f'cannot inspect live process {proc.name}') from None
             continue  # Exited during enumeration.
+        except PermissionError:
+            raise ValueError(f'process visibility restricted for PID {proc.name}') from None
         words = list(map(os.fsdecode, cmd))
         # A renamed executable can still claim the same -projectPath.
         names = {name.lower(), Path(words[0]).name.lower()}
@@ -139,9 +140,72 @@ def check_editor(project, binary):
             if not target.is_absolute():
                 target = (proc / 'cwd').resolve(strict=True) / target
             if target.samefile(project):
-                raise ValueError('live Editor on project')
+                raise ValueError(f'live Editor on project (PID {proc.name})')
         if not found and editor:
-            raise ValueError('live Editor with unknown project')
+            raise ValueError(f'live Editor with unknown project (PID {proc.name})')
+
+
+def lock_identity(path):
+    try:
+        if not stat.S_ISDIR(path.parent.lstat().st_mode):
+            raise ValueError('unsafe UnityLockfile parent')
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError('unsafe UnityLockfile (expected a single regular file)')
+    return info.st_dev, info.st_ino, info.st_ctime_ns
+
+
+def check_lock(project, binary):
+    path = project / 'Temp/UnityLockfile'
+    identity = lock_identity(path)
+    check_editor(project, binary)
+    if identity is None:
+        return None
+
+    # A /proc/*/fd scan cannot prove staleness when descriptors are hidden.
+    # Linux grants a write lease only without other open readers or writers,
+    # including other users' flock/record-lock holders. Never truncate or
+    # unlink the lock. Unity must arbitrate any final race on this same inode.
+    signal.signal(signal.SIGIO, lambda *_: None)  # Lease break request
+    try:
+        # Pin the checked regular file before requesting write access. Never
+        # open a substituted device or follow a dangling link.
+        pin = os.open(path, os.O_PATH | os.O_NOFOLLOW)
+        try:
+            info = os.fstat(pin)
+            if (info.st_dev, info.st_ino, info.st_ctime_ns) != identity:
+                raise ValueError('UnityLockfile changed during inspection')
+            fd = os.open(f'/proc/self/fd/{pin}', os.O_WRONLY | os.O_NONBLOCK)
+        finally:
+            os.close(pin)
+        fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_WRLCK)
+        # Inspect F_GETLEASE directly. A SIGIO during exec must not look
+        # like an interrupt on the supervisor's signal pipe.
+        fcntl.fcntl(fd, fcntl.F_SETOWN, 0)
+    except BlockingIOError:
+        raise ValueError('UnityLockfile held open or exclusive lease unavailable') from None
+    except (OSError, AttributeError) as exc:
+        raise ValueError(f'cannot prove UnityLockfile idle: {exc}') from None
+    if not args.allow_stale_lock:
+        raise ValueError('UnityLockfile looks stale. Confirm the Editor is closed and retry '
+                         'with --allow-stale-lock to leave the file in place.')
+    return fd, identity
+
+
+def verify_lock(project, binary, lease):
+    # Recheck just before exec, under the project flock. A competing opener
+    # breaks the lease. A rename or unlink changes the path identity.
+    if lease is not None:
+        check_editor(project, binary)
+        fd, identity = lease
+        if fcntl.fcntl(fd, fcntl.F_GETLEASE) != fcntl.F_WRLCK:
+            raise ValueError('UnityLockfile lease contested')
+    else:
+        identity = None
+    if lock_identity(project / 'Temp/UnityLockfile') != identity:
+        raise ValueError('UnityLockfile changed before launch')
 
 
 def output_root(project):
@@ -187,7 +251,7 @@ def stop_group(process):
         signal.alarm(0)
 
 
-def supervise(command):
+def supervise(command, project, binary, lease):
     # PR_SET_CHILD_SUBREAPER. No process group or signal handler is inherited
     # by the executable. The pipe also captures interrupts during spawn.
     if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) != 0:
@@ -196,8 +260,11 @@ def supervise(command):
     signal.set_wakeup_fd(writer)
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, lambda *_: None)
+    verify_lock(project, binary, lease)
     process = subprocess.Popen(command, start_new_session=True, stdin=subprocess.DEVNULL)
     try:
+        if lease is not None:
+            os.close(lease[0])  # Release on spawn. Never inherit it into Unity.
         leader = os.pidfd_open(process.pid)
         ready, _, _ = select.select([reader, leader], [], [], args.timeout)
         if reader in ready:
@@ -297,7 +364,7 @@ def gate():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         raise ValueError('another gate holds this project') from None
-    check_editor(project, binary)
+    lease = check_lock(project, binary)
     run = root / (args.mode + '-' + secrets.token_hex(8))
     log = run / 'Editor.log'
     xml = run / 'results.xml'
@@ -325,13 +392,14 @@ def gate():
     if args.player_log:
         summary.update(player_log=str(args.player_log.resolve()))
     if args.dry_run:
+        verify_lock(project, binary, lease)
         print(shlex.join(command))
         return 0, 'dry run'
 
     root.mkdir(parents=True, exist_ok=True)
     run.mkdir(mode=0o700)
     stamp = run.stat().st_mtime_ns
-    code, reason = supervise(command)
+    code, reason = supervise(command, project, binary, lease)
     issues = []
     try:
         read_editor(log, stamp)

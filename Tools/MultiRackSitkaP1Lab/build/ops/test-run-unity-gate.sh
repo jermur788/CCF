@@ -318,6 +318,118 @@ class Gates(unittest.TestCase):
         self.assertEqual(lock.read_text(), 'owned')
         self.assertFalse(self.launch.exists())
 
+    def make_lock(self):
+        lock = self.project / 'Temp/UnityLockfile'
+        lock.parent.mkdir()
+        lock.write_text('leave this intact')
+        return lock
+
+    def test_idle_lock(self):
+        lock = self.make_lock()
+        before = lock.stat()
+        for flags in ([], ['--dry-run']):
+            info = self.check(125, extra=flags)
+            self.assertIn('looks stale', info['reason'])
+            self.assertIn('--allow-stale-lock', info['reason'])
+        info = self.check(0, extra=['--allow-stale-lock', '--dry-run'])
+        self.assertEqual(info['reason'], 'dry run')
+        self.assertFalse(self.launch.exists() or self.artifacts.exists())
+        self.assertEqual(lock.stat().st_ctime_ns, before.st_ctime_ns)
+        self.check(0, extra=['--allow-stale-lock'], project='alias/')
+        self.launched()
+        self.assertEqual(lock.stat().st_ino, before.st_ino)
+        self.assertEqual(lock.stat().st_ctime_ns, before.st_ctime_ns)
+        self.assertEqual(lock.read_text(), 'leave this intact')
+
+    def test_held_lock(self):
+        lock = self.make_lock()
+        for locker in (None, fcntl.flock, fcntl.lockf):
+            with lock.open('r+') as handle, self.subTest(locker=locker):
+                if locker:
+                    locker(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                for flags in ([], ['--allow-stale-lock'], ['--allow-stale-lock', '--dry-run']):
+                    info = self.check(125, extra=flags)
+                    self.assertIn('held open', info['reason'])
+                    self.assertNotIn('looks stale', info['reason'])
+                self.assertTrue(os.path.samestat(lock.stat(), os.fstat(handle.fileno())))
+        self.assertEqual(lock.read_text(), 'leave this intact')
+        self.assertFalse(self.launch.exists() or self.artifacts.exists())
+
+    def test_indirect_lock(self):
+        lock = self.make_lock()
+        target = self.root / 'target'
+        lock.rename(target)
+        for link in (target, self.root / 'missing'):
+            lock.symlink_to(link)
+            for flags in ([], ['--allow-stale-lock']):
+                self.assertIn('unsafe UnityLockfile', self.check(125, extra=flags)['reason'])
+            self.assertEqual(lock.readlink(), link)
+            lock.unlink()
+        lock.hardlink_to(target)
+        self.check(125, extra=['--allow-stale-lock'])
+        lock.unlink()
+        lock.mkdir()
+        self.check(125, extra=['--allow-stale-lock'])
+        self.assertTrue(lock.is_dir())
+        self.assertEqual(target.read_text(), 'leave this intact')
+        self.assertFalse(self.launch.exists() or self.artifacts.exists())
+
+    def test_editor_with_lock(self):
+        lock = self.make_lock()
+        for argv in (['-projectPath', 'alias/'], []):
+            command = self.command(kind='editor')
+            command['args'] = [str(self.mock), *argv]
+            editor = self.ready(command)
+            self.launch.unlink()
+            for flags in ([], ['--allow-stale-lock']):
+                info = self.check(125, extra=flags)
+                self.assertIn('live Editor', info['reason'])
+                self.assertIn(str(editor.pid), info['reason'])
+                self.assertFalse(self.launch.exists() or self.artifacts.exists())
+                self.assertIsNone(editor.poll())
+            editor.terminate()
+            editor.communicate(timeout=3)
+        self.assertEqual(lock.read_text(), 'leave this intact')
+
+    def test_lock_uncertainty(self):
+        # Simulate host restrictions and a precise rename during setup only
+        # in a private copy. No real process, mount or permission changes.
+        lock = self.make_lock()
+        fixture = self.root / 'fixture'
+        prefix = """
+import os
+from pathlib import Path
+scenario = os.environ['SCENARIO']
+if scenario == 'hidepid':
+    Path.read_text = lambda *a, **kw: 'proc /proc proc rw,hidepid=2 0 0'
+elif scenario == 'denied':
+    def unreadable(self):
+        raise PermissionError
+    Path.read_bytes = unreadable
+elif scenario == 'rename':
+    mkdir = Path.mkdir
+    def race(self, *a, **kw):
+        mkdir(self, *a, **kw)
+        if self.name == 'results space':
+            path = Path('game space/Temp/UnityLockfile')
+            path.rename('old')
+            path.write_text('replacement')
+    Path.mkdir = race
+"""
+        source = wrapper.read_text()
+        fixture.write_text(source.replace("<<'PY'\n", "<<'PY'\n" + prefix, 1))
+        fixture.chmod(0o700)
+        for kind in ('hidepid', 'denied', 'rename'):
+            command = self.command(extra=['--allow-stale-lock'], kind=kind)
+            command['args'][0] = str(fixture)
+            result = subprocess.run(**command, timeout=6)
+            self.assertEqual(result.returncode, 125, result.stderr + result.stdout)
+            expected = 'changed' if kind == 'rename' else 'visibility restricted'
+            self.assertIn(expected, json.loads(result.stdout)['reason'])
+            self.assertFalse(self.launch.exists())
+        self.assertEqual(lock.read_text(), 'replacement')
+        self.assertEqual((self.root / 'old').read_text(), 'leave this intact')
+
     def ready(self, command):
         process = subprocess.Popen(**command, start_new_session=True)
         def cleanup():
