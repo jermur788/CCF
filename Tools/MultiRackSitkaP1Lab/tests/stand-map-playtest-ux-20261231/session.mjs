@@ -12,7 +12,7 @@ export const settle = page => page.evaluate(async () => {
 });
 export const idle = page => page.waitForFunction(() => !store.state.busy && !store.state.batch && !store.state.queueRunning);
 export const plan = '#side [data-pane-button="plan"]';
-export async function fresh(work, prepare = async () => {}) {
+export async function fresh(work, prepare = async () => {}, pauseLesson = true) {
   const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
   await mkdir(output, {recursive:true});
   const browser = await chromium.launch({ headless:true, executablePath:process.env.CHROMIUM,
@@ -37,8 +37,10 @@ export async function fresh(work, prepare = async () => {}) {
           window.api = await import('./multi/api.js');
         });
         await page.click('#view25d-overhead');
-        await page.click('#tutorial-dock-lessons');
-        await page.click('#tutorial-menu-pause');
+        if (pauseLesson) {
+          await page.click('#tutorial-dock-lessons');
+          await page.click('#tutorial-menu-pause');
+        }
         await idle(page);
         await work(page);
         assert.deepEqual(errors, []);
