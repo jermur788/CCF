@@ -138,6 +138,17 @@ internal static class SurveyTerrainTests
             Eq(Grid(Read(Partial)).ComputeDeterministicHash(), Grid(duplicate).ComputeDeterministicHash(), "one vote");
         });
 
+        Add(Suite, "a level survey at the engine limit stays exact across search buckets", () =>
+        {
+            var rows = new List<string>();
+            for (int x = 0; x <= 100; x += 10)
+            for (int z = 0; z <= 20; z += 10)
+                rows.Add(FormattableString.Invariant($"p{x}-{z},{x},{z},20000"));
+            var grid = Grid(Read(Header + string.Join("\n", rows)));
+            Eq(100d, grid.MaxX, "full width");
+            True(grid.ElevationsM.All(h => h == 20000), "preserve absolute datum");
+        });
+
         Add(Suite, "surveyed boundary controls coverage and the 20 m limit is inclusive", () =>
         {
             const string rows = "a,0,0,12\nb,5,0,12\nc,0,5,12\nd,5,5,12\nf,5,2.5,12\n";

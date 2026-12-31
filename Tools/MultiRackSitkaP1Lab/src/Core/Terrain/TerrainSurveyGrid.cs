@@ -91,6 +91,11 @@ internal static class TerrainSurveyGrid
 
     private static bool TryFit(List<SurveyPoint> points, double x, double z, out double height)
     {
+        height = 0;
+        if (points.Count < 3) return false;
+
+        // Work in relative heights so a level survey stays exact even at the engine limit.
+        double datum = points[0].ElevationM;
         double total = 0, meanX = 0, meanZ = 0, meanH = 0;
         double? exact = null;
         foreach (var p in points)
@@ -101,7 +106,7 @@ internal static class TerrainSurveyGrid
             total += w;
             meanX += w * p.X;
             meanZ += w * p.Z;
-            meanH += w * p.ElevationM;
+            meanH += w * (p.ElevationM - datum);
         }
         meanX /= total;
         meanZ /= total;
@@ -112,7 +117,7 @@ internal static class TerrainSurveyGrid
         foreach (var p in points)
         {
             double w = Weight(DistanceSquared(p, x, z));
-            double dx = p.X - meanX, dz = p.Z - meanZ, dh = p.ElevationM - meanH;
+            double dx = p.X - meanX, dz = p.Z - meanZ, dh = (p.ElevationM - datum) - meanH;
             xx += w * dx * dx;
             xz += w * dx * dz;
             zz += w * dz * dz;
@@ -121,12 +126,11 @@ internal static class TerrainSurveyGrid
         }
 
         double determinant = xx * zz - xz * xz;
-        height = 0;
         // A line or a very narrow strip provides no reliable cross-slope.
-        if (points.Count < 3 || determinant <= 1e-6 * (xx + zz) * (xx + zz)) return false;
+        if (determinant <= 1e-6 * (xx + zz) * (xx + zz)) return false;
         double slopeX = (xh * zz - zh * xz) / determinant;
         double slopeZ = (zh * xx - xh * xz) / determinant;
-        height = exact ?? (meanH + slopeX * (x - meanX) + slopeZ * (z - meanZ));
+        height = exact ?? (datum + (meanH + slopeX * (x - meanX) + slopeZ * (z - meanZ)));
         return true;
     }
 }
