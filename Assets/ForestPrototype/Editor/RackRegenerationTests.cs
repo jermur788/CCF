@@ -50,9 +50,10 @@ public sealed class RackRegenerationTests
         foreach (var cell in data["regeneration"]["cells"])
         {
             cell["bracken"] = null;
-            cell["bramble"] = .5f;
+            cell["bramble"] = .5;
         }
         var s = Grow(data);
+        Assert.That(s.report.Odd, Is.Zero);
         var edge = s.undergrowth.Where(p => p.kind.ToString() == "BrambleEdge").ToList();
         Assert.That(edge, Is.Not.Empty);
         foreach (var site in edge) Assert.That(RackFloorCues.Contradicts(site, s.report), Is.True);
@@ -75,11 +76,12 @@ public sealed class RackRegenerationTests
         foreach (var cell in data["regeneration"]["cells"])
         {
             cell["bands"] = new JArray();
-            cell["bramble"] = cell["bracken"] = .35f;
+            cell["bramble"] = cell["bracken"] = (int)cell["column"] > 0 && (int)cell["row"] is > 0 and < 15 ? .35 : 0;
         }
         var s = Grow(data);
+        Assert.That(s.report.Odd, Is.Zero);
         // An unobstructed stand removes the effect of tracks, stumps and seedlings.
-        float target = s.report.Cells.Count * s.report.CellM * s.report.CellM * .35f;
+        float target = 98 * s.report.CellM * s.report.CellM * .35f;
         foreach (bool bramble in new[] { true, false })
         {
             var sites = s.undergrowth.Where(p => p.kind.ToString().StartsWith("Bramble", StringComparison.Ordinal) == bramble);
