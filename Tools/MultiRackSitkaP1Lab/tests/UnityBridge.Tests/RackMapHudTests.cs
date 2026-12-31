@@ -23,6 +23,12 @@ internal static class RackMapHudTests
         await CheckOldReply(h);
         var view = (await h.Call("multi/view"))["view"]!;
         async Task Command(string path, object body) => view = (await h.Call("multi/" + path, body))["view"]!;
+        async Task ApproveAndExecute()
+        {
+            await Command("plan/approve", new { fence = Fence(view) });
+            await Command("plan/execute", new { fence = Fence(view), planId = view["approved"]!["planId"],
+                executionKey = view["approved"]!["executionKey"] });
+        }
         Task Start(bool decay, bool money) => Command("woodland/new", new
         {
             fence = Fence(view), choice = "custom", economyEnabled = money, standingDeadwood = decay,
@@ -36,6 +42,18 @@ internal static class RackMapHudTests
         var untracked = await CheckAgainstStandMap(h, decay: false, money: false);
         h.Check(untracked["racks"]!.AsArray().Select(r => (int)r!["deadwoodLogCount"]!).Distinct().Count() > 1,
             "untracked racks have different log counts after a death");
+
+        // A log left by the contractor counts even before the first natural death.
+        await Start(decay: false, money: true);
+        var treeId = view["areas"]![0]!["trees"]![0]!["treeId"];
+        await Command("pending/add", new { fence = Fence(view), areaId = "MA-A", treeId, reason = "Thinning" });
+        await Command("economy/disposition", new { fence = Fence(view), areaId = "MA-A", treeId, disposition = "LeaveAsDeadwood" });
+        await ApproveAndExecute();
+        var retained = await CheckAgainstStandMap(h, decay: false, money: true);
+        int logs = (int)retained["racks"]![0]!["deadwoodLogCount"]!;
+        var canopy = (await h.Call("multi/view"))["stage4"]!["areas"]![0]!["canopy"]!;
+        h.Check(logs == 1 && logs != (int)canopy["cumulativeNaturalDeaths"]! && logs != (int)canopy["annualNaturalDeaths"]!,
+            "MA-A has one retained log distinct from both natural death counts");
 
         await Start(decay: true, money: false);
         await Command("year/skip", new { fence = Fence(view), targetYear = 12, cycles = 3 });
@@ -51,9 +69,7 @@ internal static class RackMapHudTests
             await Command("clear/add", new { fence = Fence(view), areaId = "MA-A", column, row = 0 });
         await Command("economy/executor", new { fence = Fence(view), kind = "ClearUndergrowth", areaId = "MA-A",
             targetKey = "0,0", executor = "Landowner" });
-        await Command("plan/approve", new { fence = Fence(view) });
-        await Command("plan/execute", new { fence = Fence(view), planId = view["approved"]!["planId"],
-            executionKey = view["approved"]!["executionKey"] });
+        await ApproveAndExecute();
         var spent = await CheckAgainstStandMap(h, decay: true, money: true);
         foreach (string field in new[] { "cashBalanceCents", "remainingLandownerMinutes" })
             h.Check((long)spent["economy"]![field]! < (long)opening["economy"]![field]!, field + " actually decreased");
