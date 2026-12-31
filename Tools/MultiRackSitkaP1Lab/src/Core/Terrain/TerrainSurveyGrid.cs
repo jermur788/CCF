@@ -81,11 +81,12 @@ internal static class TerrainSurveyGrid
     private static double DistanceSquared(SurveyPoint p, double x, double z) =>
         (p.X - x) * (p.X - x) + (p.Z - z) * (p.Z - z);
 
-    // Inverse squared distance with a short floor for stability and a smooth taper to zero at the search radius.
+    // Localise the fit to preserve bumps. Cap proximity at 1 cm and taper to zero at the search radius.
     private static double Weight(double distanceSquared)
     {
         double taper = 1 - distanceSquared / (RadiusM * RadiusM);
-        return taper * taper / Math.Max(1e-12, distanceSquared);
+        double proximity = taper / Math.Max(0.0001, distanceSquared);
+        return proximity * proximity;
     }
 
     private static bool TryFit(List<SurveyPoint> points, double x, double z, out double height)

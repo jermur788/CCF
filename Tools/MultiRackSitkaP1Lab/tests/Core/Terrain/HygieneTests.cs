@@ -42,13 +42,14 @@ internal static class HygieneTests
 
         Add(Suite, "H-03 outside src/Core/Terrain only the allow-listed adapters use the terrain module (custom woodland terrain)", () =>
         {
-            // The three seams that wire the terrain module into the product: the woodland's ground shape and surface (Core),
-            // what that ground does to trees and racks (Core) and the view / options payload (UI). Every other file, the
-            // annual steps, the storm model and the save codec included, reaches terrain only through them.
+            // The survey reader and result expose a grid only at import. Gameplay still goes through
+            // the woodland surface and ecology adapters. Keep the annual steps and save codec isolated.
             string[] allowed =
             {
                 "src/Core/MultiArea/WoodlandTerrain.cs",
                 "src/Core/MultiArea/WoodlandTerrainEcology.cs",
+                "src/Core/WoodlandImport/Uploads/SurveyTerrainReader.cs",
+                "src/Core/WoodlandImport/WoodlandImportContracts.cs",
                 "src/Ui/MultiApi.Terrain.cs",
             };
             var names = TerrainModuleTypeNames();
