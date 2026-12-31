@@ -10,6 +10,7 @@ namespace SitkaP1.Core.WoodlandImport.Uploads;
 /// <remarks>
 /// <para>Accepted inputs: a GeoJSON FeatureCollection of Point features (one per detected tree, optional single Polygon
 /// feature with <c>feature_role: "boundary"</c>), or a CSV/TSV with <c>tree_id</c>, <c>x_m</c> and <c>z_m</c>/<c>y_m</c>.</para>
+/// <para>Only <c>ground_elevation_m</c> identifies surveyed ground. A third Point ordinate may be a treetop.</para>
 /// <para>Coordinates are flat local metres. A GeoJSON file must say so: either a legacy <c>crs</c> member naming a
 /// projected (metre) CRS, or <c>"coordinate_units": "metres"</c>. Geographic degrees are refused.</para>
 /// <para>Remote-sensed tree position, height and crown are stored as Observed with a remote-sensing note. A crown radius
@@ -182,7 +183,7 @@ public sealed class DroneLidarItdReader : IWoodlandImportReader
 
         AddAdvisories(stats, issues);
         WoodlandImportResult result = UploadStandAssembler.AssembleAndValidate(
-            request, options, sha256, SourceKind, DefaultDatasetTitle, trees, boundary, table.Rows.Count, issues);
+            request, options, sha256, SourceKind, DefaultDatasetTitle, trees, boundary, map.Keys, table.Rows.Count, issues);
         return (result, format, null);
     }
 
@@ -395,7 +396,7 @@ public sealed class DroneLidarItdReader : IWoodlandImportReader
             }
 
             WoodlandImportResult result = UploadStandAssembler.AssembleAndValidate(
-                request, options, sha256, SourceKind, DefaultDatasetTitle, trees, boundary, featureCount, issues);
+                request, options, sha256, SourceKind, DefaultDatasetTitle, trees, boundary, allPropertyNames, featureCount, issues);
             return (result, format, geoOrigin);
         }
     }

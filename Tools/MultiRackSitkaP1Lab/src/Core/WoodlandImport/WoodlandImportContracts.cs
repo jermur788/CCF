@@ -247,6 +247,13 @@ public sealed record WoodlandImportResult
     public WoodlandImportStand? Stand { get; init; }
     public required IReadOnlyList<ImportValidationIssue> Issues { get; init; }
 
+    /// <summary>
+    /// Derived ground grid or a reason for declining terrain. Null when the reader found no terrain fields.
+    /// This does not affect inventory readiness and is never part of the serialized inventory.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Terrain.TerrainImportResult? SurveyTerrain { get; init; }
+
     public bool IsAdmissibleForSimulation =>
         Readiness == WoodlandReadiness.CandidateForSimulationIntegration;
 }

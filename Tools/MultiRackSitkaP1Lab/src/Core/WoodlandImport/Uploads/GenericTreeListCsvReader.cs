@@ -7,6 +7,7 @@ namespace SitkaP1.Core.WoodlandImport.Uploads;
 /// Required columns: <c>tree_id</c>, <c>x_m</c>, and exactly one of <c>z_m</c> or <c>y_m</c> (both mean the second
 /// horizontal axis in local metres, stored as <see cref="LocalPoint2D.YM"/>). Optional columns: <c>species</c>,
 /// <c>dbh_cm</c> or <c>dbh_mm</c>, <c>height_m</c>, <c>crown_radius_m</c>, <c>status</c>, <c>microhabitat_notes</c>,
+/// one ground reading in metres (<c>elevation_m</c>, <c>elev_m</c> or <c>ground_elevation_m</c>), and
 /// <c>provenance</c> (observed / inferred; simulated is refused at Year 0). An absent column defaults to Observed.
 /// A blank cell marks supplied values Inferred with a note explaining their unknown provenance. Header names ignore case and surrounding
 /// spaces. Every row is kept as a tree; nothing is estimated, substituted or deleted. Other columns are kept verbatim
@@ -98,7 +99,7 @@ public sealed class GenericTreeListCsvReader : IWoodlandImportReader
         }
 
         return UploadStandAssembler.AssembleAndValidate(
-            request, options, sha256, SourceKind, DefaultDatasetTitle, trees, boundary, table.Rows.Count, issues);
+            request, options, sha256, SourceKind, DefaultDatasetTitle, trees, boundary, map.Keys, table.Rows.Count, issues);
     }
 
     /// <summary>Checks required and mutually exclusive columns; returns the second-axis column name or null.</summary>

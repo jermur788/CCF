@@ -8,5 +8,7 @@
 
   <ItemGroup>
     <Compile Include="../../../src/Core/WoodlandImport/**/*.cs" />
+    <Compile Include="../../../src/Core/Terrain/TerrainElevationGrid.cs;../../../src/Core/Terrain/TerrainReadOnlyList.cs" />
+    <Compile Include="../../../src/Core/Terrain/TerrainImportResult.cs;../../../src/Core/Terrain/TerrainSurveyGrid.cs" />
   </ItemGroup>
 </Project>
