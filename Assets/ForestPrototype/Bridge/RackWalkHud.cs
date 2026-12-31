@@ -45,6 +45,7 @@ internal sealed class RackWalkHud : IRackHudView
     RackCanister canister;
     RackHudState state;
     RackInspection noteKey;
+    bool noteClosesWithE;
     readonly bool logFrames = Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
     internal const string Why = "Why does this matter?";
     // The competitor ring key, strongest first: the very constants the floor rings use.
@@ -398,7 +399,8 @@ internal sealed class RackWalkHud : IRackHudView
         Compass(s.Cue, RackCue.Bearing(s.Heading));
         minimap.Render(s);
         if (!showNotes) return;
-        if (noteKey == s.Inspection && notes.childCount > 0) return;
+        if (noteKey == s.Inspection && noteClosesWithE == s.EClosesInspection && notes.childCount > 0) return;
+        noteClosesWithE = s.EClosesInspection;
         noteKey = s.Inspection;
         Notes(s);
     }
@@ -593,7 +595,7 @@ internal sealed class RackWalkHud : IRackHudView
             var identity = Box(profile, "inspection-identity");
             Text(identity, (tree.Species + " · " + (tree.Living ? "Living" : "Standing dead")).ToUpperInvariant(), "inspection-kicker");
             Text(identity, tree.Name, "inspection-name");
-            Action(profile, "[E] Close", RackCommand.CloseInspect, "inspection-close");
+            Action(profile, s.EClosesInspection ? "[E] Close" : "[Esc] Close", RackCommand.CloseInspect, "inspection-close");
             var chip = Box(identity, "field-row", "inspection-chip");
             bool marked = !string.IsNullOrEmpty(tree.Mark);
             chip.AddToClassList(tree.Mark switch {

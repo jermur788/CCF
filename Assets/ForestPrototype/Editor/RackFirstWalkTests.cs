@@ -420,6 +420,33 @@ public sealed class RackFirstWalkTests
         return Task.CompletedTask;
     });
 
+    [TestCase("s1-pocket", 0, "E")]
+    [TestCase("s1-follow-up", 4, "Esc")]
+    public void InspectionButtonNamesTheKeyThatClosesTheCard(string objective, int year, string key)
+    {
+        var bridge = Woodland(objective);
+        bridge.Data["stand"]["year"] = bridge.Data["fence"]["source"]["ecologicalYear"] = year;
+        Run(bridge, walk =>
+        {
+            walk.Stand.DismissIntroduction();
+            var root = new VisualElement();
+            var hud = new RackWalkHud(root);
+            string CloseKey()
+            {
+                hud.Render(walk.Frame());
+                return root.Q<Button>(className: "inspection-close").Q<Label>(className: "keycap").text;
+            }
+            walk.Stand.ClickedCrop(Starter);
+            Assert.That(CloseKey(), Is.EqualTo("Esc"));
+            if (year == 0) walk.Stand.InspectAimed(Starter);
+            Assert.That(CloseKey(), Is.EqualTo(key));
+            if (year == 0) walk.Stand.InspectAimed(Starter);
+            else Assert.That(walk.Stand.Escape(walk.Display), Is.True);
+            Assert.That(walk.Stand.Inspecting, Is.False);
+            return Task.CompletedTask;
+        });
+    }
+
     [Test]
     public void ClickThenInspectCountsOnlyTheFirstEAndKeepsTheRecordOpen() => Run(Woodland(), walk =>
     {
@@ -741,7 +768,7 @@ public sealed class RackFirstWalkTests
             hud.Render(new RackHudState(0, 1, 2, true, true, false, false, true, false, null, null, null, null, badge, null, spray, null, null,
                 page, default, default, default, Vector2.up, new RackDisplay(), new[] { map }, step, false, null, null,
                 new RackInspection("A", "sitka-spruce", "", true, 20, 12, null, null, null, 2, false), 0, Vector3.zero,
-                Panel(new RackFirstReport { Step = RackStep.OwnCrop }), lens: lens, inspectNote: note));
+                Panel(new RackFirstReport { Step = RackStep.OwnCrop }), lens: lens, inspectNote: note, eClosesInspection: true));
             return string.Join("\n", root.Query<Label>().ToList().Select(l => l.text));
         }
         Assert.That(Drawn(RackLens.On, RackPage.Hidden, null), Does.Contain("Cycle cans").And.Contain("Crop Lens").And.Not.Contain("Habitat Lens"));

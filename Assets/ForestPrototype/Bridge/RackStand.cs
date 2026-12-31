@@ -1129,12 +1129,13 @@ internal sealed class RackStand
         if (release.Compared != null && !RivalOf(release.Compared)) release.EndComparison();
     }
 
+    // A click can open the record while the lesson is still waiting for E.
+    bool AwaitingInspection(string id) => currentStep == RackStep.FirstInspect && firstReport?.Spotlight == id;
+
     internal void InspectAimed(string id)
     {
         if (id != null && inspection?.id != id) FocusTrunk(id);
-        // A click can already have opened the record while the lesson is waiting for E.
-        bool awaitingInspection = currentStep == RackStep.FirstInspect && firstReport?.Spotlight == id;
-        Look(inspection?.id == id && !awaitingInspection ? null : id);
+        Look(inspection?.id == id && !AwaitingInspection(id) ? null : id);
     }
 
     internal void Look(string id, bool deliberate = true)
@@ -1407,7 +1408,9 @@ internal sealed class RackStand
             lens,
             destination,
             inspectNote,
-            Previewing, tree?.id, session.Projection, inspection?.id, RingCrop, candidatesFor, lifted, session.CanPlant, planting?.Chip));
+            Previewing, tree?.id, session.Projection, inspection?.id, RingCrop, candidatesFor, lifted, session.CanPlant, planting?.Chip,
+            eClosesInspection: first != null && inspection != null && !AwaitingInspection(inspection.id) &&
+                (tree == null || tree == inspection)));
         ShowDestination(display.Hud == FootHud.Hidden ? default : destination);
     }
 }
