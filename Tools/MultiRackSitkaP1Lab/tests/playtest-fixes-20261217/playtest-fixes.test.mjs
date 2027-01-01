@@ -210,7 +210,8 @@ await check('B2 Extend stays available on advance2, after the Rack 1 plan is exe
 await check('B3 the tools sit below the tutorial and slide left to clear the minimap', () => {
   const css = src('multi.css');
   assert.match(css, /\.ov-foot-pops \{ [^}]*container-type: inline-size; \}/);
-  assert.match(css, /--foot-space: calc\(var\(--s2-foot-h\) \+ 48px \+ 2 \* var\(--s2-gap\)\)/);
+  assert.match(css, /--foot-space: calc\(var\(--s2-foot-h\) \+ max\(48px, var\(--map-tools-h, 0px\) \+ 8px\)/);
+  assert.match(src('main.js'), /setProperty\('--map-tools-h', row\.contentRect\.height \+ 'px'\)/);
   assert.match(css, /\.map-tool-row \{ translate: min\(0px, calc\(50cqw - 50% - var\(--s2-minimap-w\)\)\) 0; \}/);
 });
 

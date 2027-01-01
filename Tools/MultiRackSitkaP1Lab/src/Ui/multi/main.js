@@ -5254,6 +5254,11 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     requestReframe = reframe;
     const status = byId('candidate-cue').parentElement;
     if (typeof ResizeObserver === 'function') {
+      // Keep lessons clear of wrapped tools without resizing the observed card in the same frame.
+      const lessons = document.querySelector('.ov-left');
+      new ResizeObserver(([row]) => {
+        requestAnimationFrame(() => lessons.style.setProperty('--map-tools-h', row.contentRect.height + 'px'));
+      }).observe(document.querySelector('.map-tool-row'));
       const observer = new ResizeObserver(() => {
         if (!status.style.translate) positionMapStatus(status);
         scheduleCandidateClearance();
