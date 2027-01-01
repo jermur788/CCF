@@ -5,9 +5,12 @@ using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.TestTools;
 using UnityEngine.UIElements;
 using Bridge = RackSessionTests.Bridge;
+using MouseButton = UnityEngine.InputSystem.LowLevel.MouseButton;
 using Object = UnityEngine.Object;
 
 // The first walk of Scenario 1: one guided Crop Tree with a rival, one guided Habitat Tree, two Crop Trees of the
@@ -1898,6 +1901,68 @@ public sealed class RackFirstWalkTests
             Camera.main.transform.position = new Vector3(19, 2, 32);
             Inspect("Far", "You can only mark trees in Rack 1, where you started.");
             return Task.CompletedTask;
+        });
+    }
+
+    [Test]
+    public void WelcomeIgnoresPaintUntilTheFrameAfterEnter()
+    {
+        var bridge = Woodland();
+        Run(bridge, async walk =>
+        {
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            var mouse = InputSystem.AddDevice<Mouse>();
+            // Batch EditMode has no focused game window. Process the events as player updates
+            // so wasPressedThisFrame sees the same transitions as it does on a walk.
+            const string playerUpdates = "RUN_PLAYER_UPDATES_IN_EDIT_MODE";
+            InputSystem.settings.SetInternalFeatureFlag(playerUpdates, true);
+            var screen = new RackStandTests.Screen();
+            RackHudState Frame(Key key = Key.None, MouseButton? button = null, float scroll = 0)
+            {
+                var state = new MouseState { scroll = Vector2.up * scroll };
+                InputSystem.QueueStateEvent(keyboard, key == Key.None ? default : new KeyboardState(key));
+                InputSystem.QueueStateEvent(mouse, button.HasValue ? state.WithButton(button.Value) : state);
+                InputSystem.Update();
+                walk.Stand.UpdateHud(screen, false, walk.Display, true, CursorLockMode.Locked);
+                return screen.State;
+            }
+
+            try
+            {
+                var eye = Camera.main.transform;
+                eye.position = new Vector3(7, 1.5f, Places[Starter].y);
+                eye.rotation = Quaternion.LookRotation(Vector3.left);
+                Assert.That(Frame().Step, Is.EqualTo(RackStep.LookAround));
+                Assert.That(walk.Stand.SightedTree, Is.EqualTo(Starter));
+                foreach (var key in new[] { Key.C, Key.H, Key.X, Key.None })
+                {
+                    Frame(key, scroll: key == Key.None ? 1 : 0);
+                    Frame(button: MouseButton.Left);
+                    await RackSessionTests.WaitFor(() => !walk.Session.Sending && !walk.Session.ReadingOwed);
+                    Assert.That(Places.Keys.Select(bridge.MarkOf), Is.All.Empty, key.ToString());
+                    Assert.That(walk.Stand.Spray, Is.EqualTo("none"));
+                    Frame(button: MouseButton.Right);
+                    Assert.That(Frame().Step, Is.EqualTo(RackStep.LookAround));
+                }
+                var first = Frame(Key.Enter, MouseButton.Left, 1);
+                Assert.That((first.Step, first.Cue.Id), Is.EqualTo((RackStep.FirstInspect, Starter)));
+                Assert.That(walk.Stand.Spray, Is.EqualTo("none"));
+                Assert.That(bridge.Proposals, Is.Empty);
+
+                Frame(Key.C);
+                Frame(button: MouseButton.Left);
+                await RackSessionTests.WaitFor(() => !walk.Session.Sending && !walk.Session.ReadingOwed);
+                Assert.That(bridge.MarkOf(Starter), Is.EqualTo("CropTree"));
+                string beforeScroll = walk.Stand.Spray;
+                Frame(scroll: 1);
+                Assert.That(walk.Stand.Spray, Is.Not.EqualTo(beforeScroll));
+            }
+            finally
+            {
+                InputSystem.settings.SetInternalFeatureFlag(playerUpdates, false);
+                InputSystem.RemoveDevice(mouse);
+                InputSystem.RemoveDevice(keyboard);
+            }
         });
     }
 

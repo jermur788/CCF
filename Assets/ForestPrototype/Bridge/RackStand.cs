@@ -1295,26 +1295,29 @@ internal sealed class RackStand
             if (map.Contains(here)) { currentRack = map.Rack; return; }
     }
 
-    public void UpdateHud(IRackHudView hud, bool free, RackDisplay display)
+    public void UpdateHud(IRackHudView hud, bool free, RackDisplay display) =>
+        UpdateHud(hud, free, display, Application.isFocused, Cursor.lockState);
+
+    public void UpdateHud(IRackHudView hud, bool free, RackDisplay display, bool focused, CursorLockMode cursor)
     {
         var keys = Keyboard.current;
-        bool locked = !free && Cursor.lockState == CursorLockMode.Locked;
+        bool locked = !free && cursor == CursorLockMode.Locked;
         bool menu = keys?.escapeKey.wasPressedThisFrame == true || keys?.tabKey.wasPressedThisFrame == true;
         // Walking can change the sighted stem even while the tablet owns
         // the cursor. Only the locked gesture path below can send edits.
-        if ((locked || display.Raised) && !menu && Application.isFocused)
+        if ((locked || display.Raised) && !menu && focused)
         {
             target = Sighted(MarkingReach, out aimed);
         }
         // A refresh may remove the last old mark before it supplies the new ones.
         // End only after the whole batch has been applied.
         if (Previewing && (!HasProposedGap() || !session.CanMark || display.Raised)) EndPreview();
-        if (Application.isFocused && !menu && !display.Raised && keys?.qKey.wasPressedThisFrame == true)
+        if (focused && !menu && !display.Raised && keys?.qKey.wasPressedThisFrame == true)
             TogglePreview(display);
         bool inspect = keys?.eKey.wasPressedThisFrame == true;
         var mouse = Mouse.current;
-        bool walking = locked && Application.isFocused && !menu && !display.Raised;
-        bool gesture = RackGestures.CanSpray(Application.isFocused, locked, lockedLastFrame, menu || inspect, display.Raised);
+        bool walking = locked && focused && !menu && !display.Raised;
+        bool gesture = RackGestures.CanSpray(focused, locked, lockedLastFrame, menu || inspect, display.Raised);
         float scroll = mouse?.scroll.ReadValue().y ?? 0;
         bool toggle = keys?.pKey.wasPressedThisFrame == true;
         if (planting?.Handle(gesture, toggle, keys != null &&
@@ -1329,7 +1332,7 @@ internal sealed class RackStand
         }
         else
         {
-            if (Application.isFocused && !menu && session.CanMark && !display.Raised)
+            if (focused && !menu && session.CanMark && !display.Raised)
                 spray = wheel.Scroll(spray, scroll, Time.unscaledTime);
             else wheel = default;
             if (gesture && !ClickedCrop(mouse) && session.CanMark) Gesture(keys, mouse);
@@ -1343,8 +1346,8 @@ internal sealed class RackStand
         }
         notices.Advance(Time.unscaledDeltaTime, session.Sending);
         KeepReading(Mathf.Min(Time.unscaledDeltaTime, RackNotices.LongestFrame));
-        lockedLastFrame = locked && Application.isFocused && !menu;
-        if (opening && !display.Raised && Application.isFocused &&
+        lockedLastFrame = locked && focused && !menu;
+        if (opening && !display.Raised && focused &&
             (keys?.enterKey.wasPressedThisFrame == true || keys?.numpadEnterKey.wasPressedThisFrame == true))
             DismissIntroduction();
         RenderHud(hud, display, free, locked);
