@@ -39,7 +39,7 @@ check('P02 the opening has a desktop and a map orientation', () => {
   const opening = STAGE_1.steps[0];
   assert.match(opening.how, /Walk This Rack in 3D.*Stand Map/);
   assert.doesNotMatch(opening.how, /WASD|Field Lens|tablet/i);
-  assert.match(opening.overhead.how, /Overhead.*Click a tree to see its details in the Tree panel\./);
+  assert.match(opening.overhead.how, /Overhead.*Select Tree/);
 });
 check('P03 marking teaches a decision about a rival', () => {
   assert.match(stepOf(STAGE_1, 'mark').how, /Tick one rival.*or two.*Add to Fell/);
