@@ -3182,16 +3182,12 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .ov-foot:has(> #backdrop-credit:not([hidden])) { max-height: calc(100% - var(--s2-panel-top) - 2 * var(--s2-gap)); }
 .ov-foot:has(> #backdrop-credit:not([hidden])) .ov-foot-pops { min-height: 0; }
 
-/* The walk map's Waypoint ring and stem. The projected point is the foot. */
+/* Anchor the Survey pin at its needle tip (16, 27), above the lower brackets. */
 .ground-pin {
-  position: absolute; z-index: 4; pointer-events: none; transform: translate(-50%, -100%);
-  width: 7px; height: 19px; background: #6ff0ff; border: 2px solid #081712; border-top: 0;
+  position: absolute; z-index: 4; pointer-events: none; transform: translate(-16px, -27px);
+  width: 32px; height: 32px;
 }
-.ground-pin::before {
-  content: ""; position: absolute; left: 50%; top: 0; transform: translate(-50%, -50%);
-  width: 16px; height: 16px; box-sizing: border-box; border: 4.5px solid #6ff0ff;
-  background: #081712; border-radius: 50%; box-shadow: 0 0 0 3px #081712;
-}
+.ground-pin svg { display: block; }
 #cell-panel .cell-title { display: flex; align-items: center; justify-content: space-between; gap: .4rem; margin-bottom: .45rem; }
 #cell-panel .cell-title h2 { margin: 0; }
 #cell-pin { flex: none; min-height: 32px; border-radius: 999px; padding: .3rem .7rem; font-size: .8rem; }

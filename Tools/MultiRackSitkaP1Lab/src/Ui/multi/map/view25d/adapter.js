@@ -871,7 +871,7 @@ export function createView25dRenderer() {
     }
   }
 
-  // Screen-sized like the field tags. Only the foot follows the sampled ground.
+  // Screen-sized like the field tags. Only the needle tip follows the sampled ground.
   function placeGroundPin() {
     const pin = lastFrame?.groundPin;
     const rack = pin && currentBuild.areaBounds.get(pin.rackId);
@@ -884,6 +884,14 @@ export function createView25dRenderer() {
       pinMarker = document.createElement('span');
       pinMarker.className = 'ground-pin';
       pinMarker.setAttribute('aria-hidden', 'true');
+      pinMarker.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+       <path d="M4 23V17H10M22 17H28V23M4 26V30H10M22 30H28V26" stroke="#0a211d" stroke-width="4" fill="none" stroke-linejoin="round"/>
+       <path d="M4 23V17H10M22 17H28V23M4 26V30H10M22 30H28V26" stroke="#fffef3" stroke-width="2" fill="none"/>
+       <path id="tip" d="M16 27 9 11A7.6 7.6 0 1 1 23 11Z" fill="#fffef3" stroke="#0a211d" stroke-width="1.8" stroke-linejoin="round"/>
+       <circle cx="16" cy="8.5" r="4.6" fill="#f2d472" stroke="#10231f" stroke-width="2"/>
+       <path d="M16 15V21" stroke="#10231f" stroke-width="1.8"/>
+       <path d="M16 24.5V27" stroke="#fffef3" stroke-width="1.2"/>
+      </svg>`;
       containerEl.append(pinMarker);
     }
     const y = rack.sampler.sampleY(pin.x, pin.z);
