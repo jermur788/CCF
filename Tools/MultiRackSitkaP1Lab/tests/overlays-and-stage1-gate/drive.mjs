@@ -1,3 +1,5 @@
+// From the lab after a Release build: pass an evidence directory, viewport (e.g. 1280x720) and one mode below.
+// The two ring arrays log switch, eligible trees, placements, valid IDs, mesh instances and uncovered centres.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -10,6 +12,7 @@ const [width, height] = size.split('x').map(Number);
 const failures = [];
 assert.ok(['builder', 'step10', 'gate', 'stages', 'skip', 'save', 'cut'].includes(mode));
 await withFreshServer(async ({ url }) => {
+  assert.ok(!['33767', '43649', '46593', '34567'].includes(new URL(url).port));
   const browser = await chromium.launch({ executablePath: defaultChromiumExecutable(), args: chromiumLaunchArgs(width, height) });
   const page = await browser.newPage({ viewport: { width, height } });
   page.setDefaultTimeout(12000);
@@ -202,8 +205,28 @@ await withFreshServer(async ({ url }) => {
       window.diag = (await import('./multi/map/view25d/adapter.js')).getActiveView25dDiagnostics;
     });
     await page.waitForFunction(() => diag()?.management);
-    if (mode === 'builder') await rings('builder');
-    else if (mode === 'cut') {
+    if (mode === 'builder') {
+      await rings('builder');
+      // Deliberately use the real suggestions up. Keep the switch on through each revision.
+      await key('f');
+      await key('f');
+      const labels = await page.evaluate(() => store.state.candidates.habitat
+        .filter(t => t.areaId === store.state.areaId).map(t => store.treeLabel(t.treeId)));
+      assert.ok(labels.length);
+      for (const label of labels) {
+        await page.fill('#quick-id', label);
+        await page.press('#quick-id', 'Enter');
+        await page.waitForFunction(label => store.treeLabel(store.selectedId()) === label && !store.state.busy, label);
+        await click('#habitat-button:enabled');
+        await page.waitForFunction(() => !store.state.busy && store.currentArea().habitatTreeIds.includes(store.selectedId()) &&
+          store.state.candidates?.key === store.rootKey());
+      }
+      const left = await page.evaluate(() => store.state.candidates.habitat.filter(t => t.areaId === store.state.areaId &&
+        !store.currentArea().habitatTreeIds.includes(t.treeId)).length);
+      console.log('Builder Rack 1 Habitat remaining', left, 'after marking', labels);
+      assert.equal(left, 0);
+      assert.equal(await page.evaluate(() => diag().management.candidates.habitat.length), 0);
+    } else if (mode === 'cut') {
       await fell('R1-93');
       await fell('R2-12');
       await click('#workplan-open');
@@ -263,9 +286,11 @@ await withFreshServer(async ({ url }) => {
       if (await card() === 'rack1-framework') {
         await click('#tutorial-half-done');
         await step('walk-mark');
-        await shot('gate-opened');
+        await shot(mode === 'gate' ? 'gate-opened' : 'step10');
       }
-      if (mode !== 'gate') await rings('step10');
+      if (mode === 'gate') {
+        if (!failures.length) assert.equal(await card(), 'walk-mark');
+      } else await rings('step10');
     }
   } catch (error) {
     console.log(await page.locator('#learn-step').innerText());
