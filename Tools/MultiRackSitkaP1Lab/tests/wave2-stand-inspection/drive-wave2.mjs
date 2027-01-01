@@ -506,7 +506,7 @@ async function runViewport(scratch, width, height) {
       const hoverClear = await js(`(() => {
         const box = document.querySelector('[data-readout] rect')?.getBoundingClientRect();
         return Boolean(box && document.querySelector('[data-readout]').textContent.includes('Rival') &&
-          box.bottom <= innerHeight && [...document.querySelectorAll('#tutorial-dock,#branch-controls,#side,#crop-inspect-bar,#stand-inspection-ring-key,#woodland-minimap,#tools-rail,.ov-top-centre > *')]
+          box.bottom <= innerHeight && [...document.querySelectorAll('#tutorial-dock,#branch-controls,#side,#crop-inspect-bar,#stand-inspection-ring-key,#woodland-minimap,[data-map-mode],#lens-dock,#view25d-tools,.ov-top-centre > *')]
             .every(el => {
               const b = el.getBoundingClientRect();
               return !b.width || !b.height || box.left >= b.right || box.right <= b.left || box.top >= b.bottom || box.bottom <= b.top;

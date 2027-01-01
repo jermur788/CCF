@@ -1337,8 +1337,8 @@ check('tag layout never drops a tag: 70 anchors near the bottom-left and below t
       const spec = T.tagSpecOf(i < 5 ? { role: 'rival', rank: i + 1, sharePercent: 20 - i * 3, dbhCm: 30 + i } : { role: 'ordinary', dbhCm: 20 + (i % 30), speciesLabel: 'Sitka spruce' });
       tags.push({ id: 't' + i, x, y, w: spec.w, h: spec.h, priority: i < 5 ? 1 + i / 10 : 4 });
     };
-    // The review's case, doubled (more than the nearest-spot search round the corner can hold): seven columns left of the
-    // tools rail, ten rows from just above the bottom bar to far below the view (zoomed / panned).
+    // The review's case, doubled (more than the nearest-spot search round the corner can hold): seven columns near the
+    // left edge, ten rows from just above the bottom bar to far below the view (zoomed / panned).
     for (let i = 0; i < 70; i += 1) add(i, 20 + (i % 7) * 25, vp.height - 90 + Math.floor(i / 7) * 60);
     // Plus stems under the side panel on the right and under the hover readout at the top left.
     for (let i = 70; i < 85; i += 1) add(i, vp.width - 120 + (i % 5) * 20, vp.height * 0.5 + (i % 3) * 30);
@@ -1348,7 +1348,7 @@ check('tag layout never drops a tag: 70 anchors near the bottom-left and below t
     assert.equal(placed.filter((t) => t.shown && !t.crowded).length, 95, label + ': all 95 tags placed, none stacked');
     for (let i = 0; i < placed.length; i += 1) {
       const t = placed[i];
-      assert.ok(t.left >= vp.left + 10 && t.left + t.w <= vp.width - vp.right - 10, label + ': clear of the tools rail and the side panel');
+      assert.ok(t.left >= vp.left + 10 && t.left + t.w <= vp.width - vp.right - 10, label + ': clear of the left inset and the side panel');
       assert.ok(t.top >= vp.top + 10 && t.top + t.h <= vp.height - vp.bottom, label + ': below the inspection bar, above the bottom bar');
       assert.ok(!boxesHit(t, readout), label + ': never under the hover readout');
       for (let j = i + 1; j < placed.length; j += 1) assert.ok(!boxesHit(t, placed[j]), label + ': ' + t.id + ' / ' + placed[j].id + ' overlap');

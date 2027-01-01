@@ -467,7 +467,8 @@ async function checkNb2AtResolution(cdp, width, height) {
   v = await currentView(cdp);
   await fetchJson(cdp, 'api/multi/clear/remove', { fence: fenceOf(v), areaId: 'MA-A', column: holdCell.column, row: holdCell.row });
   check(rm.status === 200, `NB-2 order 3 ${width}x${height}: Remove buttons cleared partial orders and pre-SpotClear cleaned`);
-  await click(cdp, '#mode-tree');
+  await click(cdp, '#mode-plant[aria-pressed=true]');
+  await waitFor(cdp, "document.querySelector('#mode-plant[aria-pressed=false]') && !document.getElementById('tree-panel').hidden", 'Plant toggled off');
   await click(cdp, '[data-lens-btn="woodland"]');
   await rereadAndClose(cdp);
   await waitFor(cdp, "document.getElementById('pending-total').textContent === 'No pending orders'", 'clean plan after NB-2 order 3');
@@ -515,7 +516,8 @@ async function checkNb2Order2AtResolution(cdp, width, height) {
   check(Boolean(plOrder && shOrder) && rmPl.status === 200 && rmPl.payload.ecology.pendingPlanting.length === 1,
     `NB-2 order 2 ${width}x${height}: setup left pending Shelter (${preShelterId}) at exact clicked point`);
 
-  await click(cdp, '#mode-tree');
+  await click(cdp, '#mode-plant[aria-pressed=true]');
+  await waitFor(cdp, "document.querySelector('#mode-plant[aria-pressed=false]') && !document.getElementById('tree-panel').hidden", 'Plant toggled off');
   await rereadAndClose(cdp);
   await waitFor(cdp, "document.getElementById('pending-total').textContent.includes('1 Shelter')", 'reread after removing setup Plant');
 
@@ -578,7 +580,8 @@ async function checkNb2Order2AtResolution(cdp, width, height) {
   vAfter = await currentView(cdp);
   await fetchJson(cdp, 'api/multi/clear/remove', { fence: fenceOf(vAfter), areaId: 'MA-A', column: holdCell.column, row: holdCell.row });
   check(rmSh.status === 200, `NB-2 order 2 ${width}x${height}: Remove button cleared queued Plant and pre-Shelter cleaned`);
-  await click(cdp, '#mode-tree');
+  await click(cdp, '#mode-plant[aria-pressed=true]');
+  await waitFor(cdp, "document.querySelector('#mode-plant[aria-pressed=false]') && !document.getElementById('tree-panel').hidden", 'Plant toggled off');
   await click(cdp, '[data-lens-btn="woodland"]');
   await rereadAndClose(cdp);
   await waitFor(cdp, "document.getElementById('pending-total').textContent === 'No pending orders'", 'clean plan after NB-2 order 2');

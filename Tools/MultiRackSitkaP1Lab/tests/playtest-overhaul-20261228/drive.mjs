@@ -61,7 +61,7 @@ await withFreshServer(async ({ url }) => {
   };
   async function checkLayout() {
     const boxes = await page.evaluate(() => {
-      const nodes = ['tutorial-dock', 'tools-rail', 'side', 'overlays-panel'];
+      const nodes = ['tutorial-dock', 'mode-cell', 'side', 'overlays-panel', 'view25d-tools', 'mode-plant', 'mode-spot'];
       return nodes.map(id => {
         const node = document.getElementById(id);
         const { left, right, top, bottom } = node.getBoundingClientRect();
@@ -69,8 +69,9 @@ await withFreshServer(async ({ url }) => {
       });
     });
     console.log('rectangles', JSON.stringify(boxes));
-    const [dock, tools, side, menu] = boxes;
-    check(tools.top >= dock.bottom + 4 && tools.right <= dock.right, 'tools below the lesson');
+    const [dock, inspect, side, menu, display, plant, spot] = boxes;
+    check(inspect.left > 0 && inspect.top >= dock.bottom + 4 && display.bottom < inspect.top, 'tools below the lesson');
+    check([plant, spot].every(b => b.right === 0 || (b.top >= dock.bottom + 4 && b.bottom < inspect.top && b.right < display.left)), 'regeneration row clear of lesson and display');
     check(menu.left >= dock.right && menu.right <= side.left && menu.top >= height * 0.55, 'low overlay between panels');
     check(boxes.every(b => b.overflow <= 1 && b.left >= 0 && b.top >= 0 && b.right <= width && b.bottom <= height &&
       (b.right <= width * 0.4 || b.left >= width * 0.6 || b.top >= height * 0.55)), 'centre clear, controls fit');

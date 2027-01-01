@@ -223,7 +223,7 @@ async function run(cdp, audit) {
   check(cMid && !cMid.onTree && cMid.inline === '' && cMid.computed !== 'pointer' && camAfterDrag.az === camBeforeDrag.az && JSON.stringify(camAfterDrag.target) !== JSON.stringify(camBeforeDrag.target) && cBack.onTree && cBack.computed === 'pointer' &&
     (await evaluate(cdp, `(async () => (${STORE}).selectedId())()`)) === null, 'SP-02',
     `during a left-drag pan that starts on a crown the inline cursor is cleared (computed "${cMid && cMid.computed}", azimuth ${camBeforeDrag.az} -> ${camAfterDrag.az}), nothing is selected, and hovering a crown afterwards shows pointer again (after release: "${cAfterDrag.computed}")`, { cMid, cAfterDrag, cBack });
-  // Inspect Cell mode: no pointer over trees; back in Select Tree the pointer returns.
+  // Inspect Cell mode: sharp pointer even over trees; back in Select Tree the pointer returns.
   const pT3 = await pointFor(cdp, T.areaId, T.treeId); // found in Select Tree mode (Inspect Cell never picks trees)
   await hoverSettled(cdp, pT3.x, pT3.y);
   await clickEl(cdp, '#mode-cell');
@@ -232,11 +232,11 @@ async function run(cdp, audit) {
   await hoverSettled(cdp, pT3.x, pT3.y);
   const cCell = await cursorNow(cdp);
   const modeCell = await evaluate(cdp, `(async () => (${STORE}).state.mapMode)()`);
-  await clickEl(cdp, '#mode-tree');
+  await clickEl(cdp, '#mode-cell');
   await sleep(300);
   await hoverSettled(cdp, pT3.x, pT3.y);
   const cTreeAgain = await cursorNow(cdp);
-  check(modeCell === 'cell' && !cOnSwitch.onTree && cOnSwitch.inline === '' && !cCell.onTree && cCell.inline === '' && cCell.computed === 'grab' && cTreeAgain.onTree && cTreeAgain.computed === 'pointer', 'SP-03',
+  check(modeCell === 'cell' && !cOnSwitch.onTree && cOnSwitch.inline === '' && !cCell.onTree && cCell.inline === '' && cCell.computed.startsWith('url("data:image/svg+xml,') && cCell.computed.endsWith(' 2 2, crosshair') && cTreeAgain.onTree && cTreeAgain.computed === 'pointer', 'SP-03',
     `Inspect Cell mode: the cursor is reset on switching and stays "${cCell.computed}" over a crown (a click there never picks a tree); back in Select Tree it is pointer again`, { cOnSwitch, cCell, cTreeAgain });
   // Leaving the canvas clears the inline cursor.
   const side = await evaluate(cdp, "(() => { const s = document.getElementById('side'); const r = s ? s.getBoundingClientRect() : null; return r && r.width > 20 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()");
@@ -432,7 +432,7 @@ async function run(cdp, audit) {
   await idle(cdp);
   const z1 = await treeFacts(cdp, T.areaId, T.treeId);
   const qz = await quickNow(cdp);
-  await clickEl(cdp, '#mode-tree');
+  await clickEl(cdp, '#mode-cell');
   await sleep(300);
   check(z0.mode === 'cell' && qz.lastOutcome === 'mode' && z1.crop === z0.crop && z1.status === z0.status && z1.planRev === z0.planRev, 'SP-14b',
     `Inspect Cell mode: right / middle clicks on the tree are ignored by the quick-mark gate ("${qz.lastOutcome}"), nothing changes`, { z0, z1, qz });
