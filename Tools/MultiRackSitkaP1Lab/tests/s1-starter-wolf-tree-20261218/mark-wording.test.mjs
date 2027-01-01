@@ -25,9 +25,11 @@ test('Stage 1 and Stage 2 match the Stand Map lesson with competitor icons and c
   const firstCard = current.toString().replace('Select Tree shows each tree’s details in the Tree panel.',
     'Click a tree to see its details in the Tree panel.');
   assert.notEqual(firstCard, current.toString());
-  const expected = firstCard.replace('Use Overhead (O) and Select Tree.',
+  const secondCard = firstCard.replace('Use Overhead (O) and Select Tree.',
     'Use Overhead (O) and click a tree. If a tool is on, press Esc to switch it off.');
-  assert.notEqual(expected, firstCard);
+  assert.notEqual(secondCard, firstCard);
+  const expected = secondCard.replace("'A Crop Tree is one you choose to grow on for timber. Nothing is cut yet.'", 'null');
+  assert.notEqual(expected, secondCard);
   assert.equal(readFileSync(new URL('../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js', import.meta.url), 'utf8'),
     expected);
   const approved = await import('data:text/javascript;base64,' + source.toString('base64'));

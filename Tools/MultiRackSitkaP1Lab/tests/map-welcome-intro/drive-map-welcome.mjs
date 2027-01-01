@@ -1,4 +1,4 @@
-// Scenario 1 map entry after the welcome card was retired. Native headless Chromium and disposable servers.
+// Scenario 1 map entry after a walk or directly on the Stand Map. Native headless Chromium and disposable servers.
 // Browser starts on look-around. A returned walk skips that visit, and the next card depends on the real marks.
 // Reload, keyboard activation, stale progress, Restart and refused Restart are covered separately.
 // node tests/map-welcome-intro/drive-map-welcome.mjs <evidence-dir> [WxH ...] [--only=bridge|browser|refuse]
@@ -45,6 +45,7 @@ const WEBVIEW = `(() => { window.messages = []; (window.chrome ??= {}).webview =
 
 function pageTools(p, baseUrl, url) {
   const { cdp, js, wait, click } = p;
+  let welcomes = 0;
   const key = async (name, code, vk, text) => {
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, text });
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
@@ -78,6 +79,7 @@ function pageTools(p, baseUrl, url) {
   }
   const veilDown = () => wait(`document.getElementById('opening-veil').hidden`, 'loading screen down', 90000);
   async function reloadAndResume() {
+    welcomes = 0;
     await cdp.send('Page.reload', { ignoreCache: false });
     await pause(500);
     await passIntro();
@@ -109,16 +111,42 @@ function pageTools(p, baseUrl, url) {
       collapsed: dock.getAttribute('data-collapsed'), active: dock.getAttribute('data-tutorial-active'),
     };
   })()`);
+  async function welcome() {
+    await veilDown();
+    const card = await js(`(() => {
+      const dialog = document.querySelector('#tutorial-map-welcome[open]');
+      if (!dialog) return null;
+      const r = dialog.getBoundingClientRect();
+      return { title: dialog.querySelector('h2').innerText, body: dialog.querySelector('p').innerText,
+        focused: dialog.querySelector('button:focus')?.innerText,
+        centred: Math.abs(r.left + r.right - innerWidth) <= 2 && Math.abs(r.top + r.bottom - innerHeight) <= 2,
+        fits: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight };
+    })()`);
+    assert.deepEqual(card, { title: 'Welcome to the Stand Map.',
+      body: 'Here you can get an overview of the whole property as well as manage the individual racks.',
+      focused: 'Continue', centred: true, fits: true });
+    check(!await stepId(), 'the welcome comes before the next task');
+    welcomes++;
+  }
+  async function continueWelcome() {
+    await welcome();
+    await key('Enter', 'Enter', 13, '\r');
+    check(await js("document.querySelector('#tutorial-dock').contains(document.activeElement)"), 'Enter returns focus to the lesson');
+  }
   async function expectCard(id) {
     await veilDown();
     await wait(`document.querySelector('#learn-step [data-tutorial-step-id="${id}"]')?.checkVisibility()`, id, 30000);
     const progress = stage1(await stored());
     check(progress.activeStepId === id && await stepId() === id, 'visible and saved step agree on ' + id, progress.activeStepId);
-    check(!await welcomeVisible() && !(await timeline()).includes('welcome'), 'no welcome before ' + id, await timeline());
+    const history = await timeline();
+    check(!await welcomeVisible() && history.filter(item => item === 'welcome').length === welcomes, 'no repeat welcome before ' + id, history);
+    check(await js("document.querySelector('#learn-step').innerText.includes('Welcome to the Stand Map.')") === (id === 'look-around'),
+      'only the direct map route has a greeting on its first task');
+    if (id === 'crop') check(await js("!document.querySelector('#learn-step .tutorial-why')"), 'no empty Why control on Find R1-99');
     check(await js("document.querySelectorAll('#learn-step [data-tutorial-step-id]').length === 1 && !document.querySelector('[data-tutorial-check-marks]')"),
       'one task and no duplicate mark check');
   }
-  return { key, stored, welcomeVisible, stepId, bridge, passIntro, beginFromBriefing, expectCard, veilDown, reloadAndResume, layout };
+  return { key, stored, welcomeVisible, welcome, continueWelcome, stepId, bridge, passIntro, beginFromBriefing, expectCard, veilDown, reloadAndResume, layout };
 }
 
 const stage1 = progress => progress?.lessons?.['01-reading-releasing'];
@@ -154,7 +182,7 @@ async function bridgeRoute(scratch, width, height, tag) {
       }
       await t.bridge('unlock', { leaseId });
       await p.wait(`!document.getElementById('walk-dialog').open`, 'walk dialog closed', 60000);
-      await t.veilDown();
+      await t.continueWelcome();
       await t.expectCard('solo-one');
       const done = stage1(await t.stored()).completedStepIds;
       check(['look-around', 'crop', 'mark', 'habitat'].every(id => done.includes(id)) && !done.includes('solo-one'),
@@ -268,6 +296,7 @@ async function refuseRoute(scratch, width, height, tag) {
       await t.beginFromBriefing();
       await p.wait('window.messages.length === 1', 'desktop walk message', 60000);
       await walkBackEmpty();
+      await t.continueWelcome();
       await t.expectCard('crop');
       check(stage1(await t.stored()).completedStepIds.join() === 'look-around', 'an empty walk completes only the visit');
       if (await p.js(`!document.getElementById('walk-banner').hidden`)) await p.click('#walk-dismiss');
@@ -308,9 +337,12 @@ async function refuseRoute(scratch, width, height, tag) {
       await p.wait('window.messages.length === 2', 'Restart walk message', 60000);
       check(!await t.welcomeVisible(), 'no welcome during the restarted walk');
       await walkBackEmpty();
+      await t.welcome();
+      check(stage1(await t.stored()).activeStepId === 'crop', 'the walk is saved before dismissing the greeting');
+      await t.reloadAndResume();
       await t.expectCard('crop');
       check(stage1(await t.stored()).completedStepIds.join() === 'look-around' &&
-        await p.js("window.__store.state.view.areas[0].cropTreeIds.length === 0"), 'successful Restart clears the old mark and starts a fresh course');
+        await p.js("import('./multi/store.js').then(({ state }) => state.view.areas[0].cropTreeIds.length === 0)"), 'successful Restart clears the old mark and starts a fresh course');
       await p.shot(join(output, tag + '-3-restart.png'));
       const problems = p.problems();
       const provoked = problems.filter((x) => REFUSED_409.test(x));

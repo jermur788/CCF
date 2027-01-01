@@ -174,7 +174,7 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
     announce(text);
   }
 
-  // A calm, non-blocking toast for a normal return: shown at once, faded out by itself (no fade under reduced motion), never
+  // A calm, non-blocking toast for a normal return: shown when the map is visible, faded out by itself (no fade under reduced motion), never
   // focused and never in the way of a click (CSS pointer-events: none). Screen readers hear it through its own polite live
   // region (#walk-toast-live, always in the page), so a later page announcement cannot cut it off; the toast is aria-hidden.
   const toastNode = byId('walk-toast');
@@ -183,6 +183,7 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
   let toastTimer = 0;
   let toastWait = 0;
   function hideToast() {
+    clearTimeout(liveTimer);
     clearTimeout(toastTimer);
     clearInterval(toastWait);
     toastTimer = 0;
@@ -314,20 +315,26 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
       await reread(true);
     } finally {
       if (dialog.open) close();
-      if (state.view !== before && state.view?.sessionId === before?.sessionId) {
+      const refreshed = state.view !== before && state.view?.sessionId === before?.sessionId;
+      const matched = refreshed && !state.lock && matchesVisit(record, result, state.view, expected);
+      const needsFallback = !matched && record?.stage && record.sessionId === state.view?.sessionId;
+      if (needsFallback) setFallback(record.stage);
+      if (refreshed) {
         showChanges(result.changes);
         if (record?.walkId === result.walkId && record.sessionId === state.view.sessionId) hooks.restoreWalkView?.(record.camera);
-        // A normal return is a calm toast; a cancelled or expired walk keeps the notice the player dismisses.
-        if (result.state === 'returned') toast(returnToast(result));
+        const welcome = matched && hooks.walkFinished?.(result, expected);
+        // Only a successful visit can open a welcome. Start the entire receipt (including its live text)
+        // after dismissal. A newer notice or a changed woodland takes priority over an old receipt.
+        if (welcome) {
+          welcome.addEventListener('close', () => {
+            if (banner.hidden && receiptKey === rootKey()) toast(returnToast(result));
+          }, { once: true });
+        } else if (needsFallback) {
+          notice(returnToast(result).replace(/\.$/, '') + '. Try Walk This Rack in 3D again or use the Stand Map.');
+        } else if (result.state === 'returned') toast(returnToast(result));
         else notice(returnToast(result));
       } else {
         notice('Walk ended. Re-read the woodland to check the current Work Plan.');
-      }
-      if (state.view !== before && !state.lock && matchesVisit(record, result, state.view, expected)) {
-        hooks.walkFinished?.(result, expected);
-      } else if (record?.stage && record.sessionId === state.view?.sessionId) {
-        setFallback(record.stage);
-        notice(returnToast(result).replace(/\.$/, '') + '. Try Walk This Rack in 3D again or use the Stand Map.');
       }
     }
   }

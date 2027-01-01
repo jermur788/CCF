@@ -178,6 +178,7 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
       assert.deepEqual(await propose(third, 'CropTree'), { ...targets, complete: true });
       await api('unlock', { leaseId });
       await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
+      await page.locator('#tutorial-map-welcome button').click();
       await returnToast(page, '5 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.');
       // The whole first group came back, so the lesson goes on to finding the marks from above.
       await step('marks-above');

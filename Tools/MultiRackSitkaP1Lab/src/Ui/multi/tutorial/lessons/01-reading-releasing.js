@@ -60,7 +60,7 @@ export const LESSON = Object.freeze({
       'These two racks are your stand. Start in Rack 1. Overhead (O) shows where crowns meet. Click a tree to see its details in the Tree panel.'),
     action('crop', { id: 'rackOneCrops', params: { min: 1 } }, 'Find R1-99. Look up the straight trunk to its crown.',
       'Select R1-99 and press C to keep it as a Crop Tree. You can also choose another promising tree in Rack 1.',
-      'A Crop Tree is one you choose to grow on for timber. Nothing is cut yet.',
+      null,
       { cropRackOnly: 1, capturesThen: true, captureThenRack: 1, exampleTree: { rack: 1, label: 'R1-99', button: 'Find R1-99' } }),
     action('mark', { id: 'rack1CropsQueued', params: { min: 1 } }, 'Which crowns crowd your Crop Tree?',
       'Select the marked tree. Tick one rival in the Tree panel, or two if needed. Choose Add to Fell Plan.',
