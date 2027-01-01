@@ -118,7 +118,7 @@ const passed = (id) => ids.slice(0, at(id));
 test('1: the opening offers a walk and an honest map equivalent', async () => {
   const page = await start([], null);
   assert.equal(page.step(), 'look-around');
-  assert.match(page.text(), /Overhead.*Select Tree/);
+  assert.ok(page.text().includes('These two racks are your stand. Start in Rack 1. Overhead (O) shows where crowns meet. Click a tree to see its details in the Tree panel.'));
   assert.doesNotMatch(page.text(), /Crop Trees \d+\/3|Habitat Trees \d+\/1/);
   page.button('tutorial-continue').click();
   page.render();

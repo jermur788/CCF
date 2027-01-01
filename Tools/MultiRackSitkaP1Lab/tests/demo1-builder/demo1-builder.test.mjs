@@ -449,7 +449,7 @@ await check('W04 Scenario 1, "Just show me the controls" and the encyclopedia: z
   assert.equal(stage1.steps.find((s) => s.id === 'trees'), undefined);
   const inspect = stage1.steps.find((s) => s.id === 'crop');
   assert.match(inspect.how, /Select R1-99 and press C/);
-  assert.match(stage1.steps[0].overhead.how, /Select Tree.*Tree panel/);
+  assert.equal(stage1.steps[0].overhead.how, 'These two racks are your stand. Start in Rack 1. Overhead (O) shows where crowns meet. Click a tree to see its details in the Tree panel.');
   assert.deepEqual([...stage1.lenses], ['woodland']);
   const controls = curriculum.LESSONS.find((l) => l.lessonId === 'controls');
   assert.match(controls.steps.find((s) => s.id === 'lenses-tools').how, /Shift \+ 1 Woodland, Shift \+ 2 Regeneration/);

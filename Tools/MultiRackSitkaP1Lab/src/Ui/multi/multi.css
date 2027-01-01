@@ -3192,7 +3192,8 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #cell-panel .cell-title { display: flex; align-items: center; justify-content: space-between; gap: .4rem; margin-bottom: .45rem; }
 #cell-panel .cell-title h2 { margin: 0; }
 #cell-pin { flex: none; min-height: 32px; border-radius: 999px; padding: .3rem .7rem; font-size: .8rem; }
-#map-clear-pin { color: #6ff0ff; font-size: .8rem; padding-inline: .5rem; }
+#map-clear-pin { color: #f2d472; font-size: .8rem; padding-inline: .5rem; }
+#map-clear-pin:hover, #map-clear-pin:focus { color: #fffef3; }
 #cell-close > span[aria-hidden] { line-height: 1.2; }
 
 @media (max-height: 800px) {
