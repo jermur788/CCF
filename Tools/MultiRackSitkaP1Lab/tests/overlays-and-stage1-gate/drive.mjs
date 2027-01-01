@@ -1,0 +1,274 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { chromiumLaunchArgs, defaultChromiumExecutable, withFreshServer } from '../shared/chromium-boot.mjs';
+import { throughIntroduction, beginFromBriefing, passFirstCard } from '../shared/opening-flow.mjs';
+
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE);
+const [out, size, mode] = process.argv.slice(2);
+const [width, height] = size.split('x').map(Number);
+const failures = [];
+assert.ok(['builder', 'step10', 'gate', 'stages', 'skip', 'save', 'cut'].includes(mode));
+await withFreshServer(async ({ url }) => {
+  const browser = await chromium.launch({ executablePath: defaultChromiumExecutable(), args: chromiumLaunchArgs(width, height) });
+  const page = await browser.newPage({ viewport: { width, height } });
+  page.setDefaultTimeout(12000);
+  page.on('pageerror', error => failures.push(error.message));
+  // Inspect the mounted mesh as well as the renderer’s per-tree placement records.
+  await page.route('**/map/view25d/adapter.js', async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace('function getDiagnostics() {',
+      '$& window.standRoot = currentBuild?.rootGroup;');
+    await route.fulfill({ response, body });
+  });
+  const click = selector => page.locator(selector).click();
+  const key = value => page.keyboard.press(value);
+  const shot = label => page.screenshot({ path: join(out, size + '-' + label + '.png') });
+  const card = () => page.locator('[data-tutorial-step-id]').getAttribute('data-tutorial-step-id');
+  const step = id => page.locator('[data-tutorial-step-id="' + id + '"]').waitFor();
+  const idle = () => page.waitForFunction(() => !store.state.busy && !store.state.batch && !store.state.queueRunning);
+  const marks = () => page.evaluate(() => {
+    const rack = store.state.view.areas[0];
+    return [rack.cropTreeIds.length, rack.habitatTreeIds.length, store.state.view.pending.length];
+  });
+  async function rings(label) {
+    for (const route of ['overlays', 'f']) {
+
+      for (const kind of ['crop', 'habitat', 'off']) {
+        if (route === 'overlays' && !await page.isVisible('#overlays-panel')) await click('#overlays-toggle');
+        if (route === 'f') await key('f');
+        else await click('#cand-' + (kind === 'off' ? 'habitat' : kind) + '-toggle');
+        await page.waitForFunction(() => store.state.candidates?.key === store.rootKey());
+        await idle();
+        await page.waitForFunction(() => !diag().camera.snap.animating);
+        const info = await page.evaluate(() => {
+          const s = store.state, rack = store.currentArea();
+          return ['crop', 'habitat'].map(k => {
+            const active = s.candidates[k].filter(t => t.areaId === s.areaId && store.treeIn(t.areaId, t.treeId)?.isLiving &&
+              !rack.cropTreeIds.includes(t.treeId) && !rack.habitatTreeIds.includes(t.treeId));
+            const drawn = diag().management.candidates[k];
+            const mesh = standRoot.getObjectByName('mg-candidate-' + k + '-halo');
+            const visible = drawn.filter(t => {
+              const { clientX, clientY } = diag().projectWorldToClient(t.xM, t.overheadY, t.zM);
+              return document.elementFromPoint(clientX, clientY)?.matches('.view25d-canvas');
+            });
+            return [document.querySelector('#cand-' + k + '-toggle').ariaPressed, active.length, drawn.length,
+              drawn.every(t => active.some(a => a.treeId === t.treeId && a.areaId === t.areaId)),
+              mesh?.visible && mesh.material.visible && mesh.material.opacity > 0 ? mesh.count : 0, visible.length];
+          });
+        });
+        console.log(label, route, kind, JSON.stringify(info));
+        for (const [i, k] of ['crop', 'habitat'].entries()) {
+          const [on, available, count, valid, instances, visible] = info[i];
+          if (on !== String(kind === k) || (count > 0) !== (kind === k && available > 0) || !valid || count !== instances || (count && !visible))
+            failures.push([label, route, kind, k, info[i]]);
+        }
+        if (kind !== 'off') await shot(label + '-' + kind + '-' + route);
+      }
+      if (await page.locator('#overlays-panel').isVisible()) await click('#overlays-toggle');
+    }
+  }
+
+  async function openingMarks() {
+    await step('crop');
+    await click('#tutorial-find-example');
+    await click('#crop-button:enabled');
+    await step('mark');
+    await page.locator('.comp-rows input[data-draft]:enabled').first().check();
+    await click('#add-button');
+    await step('habitat');
+    await click('#tutorial-find-example');
+    await click('#habitat-button:enabled');
+    for (const id of ['solo-one', 'solo-two']) {
+      await step(id);
+      const label = await page.evaluate(() => store.treeLabel(store.currentArea().trees.find(t =>
+        t.isCropCandidate && t.zm >= 20 && !store.currentArea().cropTreeIds.includes(t.treeId) &&
+        !store.currentArea().habitatTreeIds.includes(t.treeId) && !store.state.view.pending.some(p => p.treeId === t.treeId)).treeId));
+      await page.fill('#quick-id', label);
+      await page.press('#quick-id', 'Enter');
+      await page.waitForFunction(label => store.treeLabel(store.selectedId()) === label && !store.state.busy, label);
+      await click('#crop-button:enabled');
+    }
+    if (await card() === 'rack1-framework') return;
+    await step('marks-above');
+    await key('o');
+    await step('competitor-icons');
+    await click('#tutorial-continue');
+    await step('rack1-framework');
+    assert.deepEqual(await marks(), [3, 1, 1]);
+  }
+
+  async function fell(label) {
+    await click('[data-pane-button="tree"]');
+    await page.fill('#quick-id', label);
+    await page.press('#quick-id', 'Enter');
+    await page.waitForFunction(label => store.treeLabel(store.selectedId()) === label && !store.state.busy, label);
+    await click('#add-reference');
+    await idle();
+  }
+  async function pause() {
+    await click('#tutorial-dock-lessons');
+    await click('#tutorial-menu-pause');
+    await page.locator('[data-tutorial-step-id]').waitFor({ state: 'hidden' });
+  }
+  async function skip(year) {
+    if (year > 4) await pause();
+    await click('#advance-more');
+    await click('#skip-review');
+    await click('#skip-confirm');
+    await page.waitForFunction(year => store.state.view.source.ecologicalYear === year && !store.state.busy, year);
+  }
+  async function chooseStage(id) {
+    await click('#learn-open');
+    const start = page.locator('[data-tutorial-start="' + id + '"]');
+    await start.waitFor();
+    if (await start.isEnabled()) await start.click();
+    await idle();
+    console.log('stage choice', id, await page.locator('[data-tutorial-step-id]').count(), await marks());
+  }
+  async function stages() {
+    await click('#tutorial-half-done');
+    await step('walk-mark');
+    await click('#tutorial-half-done');
+    await step('rack-overview');
+    await click('#tutorial-continue');
+    await step('rack2-habitat');
+    await key('e');
+    await page.waitForFunction(() => store.state.areaId === 'MA-B' && !store.state.busy);
+    await key('f');
+    await key('f');
+    await page.waitForFunction(() => store.state.candidates?.habitat?.some(t => t.treeId === store.selectedId()));
+    await click('#habitat-button');
+    await step('rack2-thinning');
+    await click('#extend-tab');
+    await page.locator('#extend-accept:enabled').waitFor();
+    console.log('Extend', await page.evaluate(() => [store.state.candidateFilter, diag().management.candidates.habitat.length]));
+    await click('[data-pane-button="tree"]');
+    await key('f');
+    await fell('R2-12');
+    await step('thinning-execute');
+    await click('#workplan-open');
+    await click('#approve');
+    await click('#execute:enabled');
+    await step('advance1');
+    await skip(4);
+    await page.getByRole('button', { name: 'Start Stage 2', exact: true }).click();
+    await step('review');
+    await rings('stage2');
+    await skip(8);
+    await chooseStage('02-bringing-on-next-generation');
+    await step('gap');
+    await rings('stage3');
+    await skip(12);
+    await chooseStage('s1-04-expanding-light');
+    await step('cycle-rhythm');
+    await rings('stage4');
+  }
+  async function save(slot) {
+    await click('#menu-open');
+    await click('#saves-open');
+    await page.fill('#save-slot', slot);
+    await click('#save-do');
+    await page.locator('[data-load="' + slot + '"]').waitFor();
+    await click('#saves-close');
+    await click('#start-resume');
+  }
+  async function load(slot) {
+    await click('#menu-open');
+    await click('#saves-open');
+    await click('[data-load="' + slot + '"]');
+    await click('#load-do');
+    await page.locator('#start-menu').waitFor({ state: 'hidden' });
+    await idle();
+    console.log('load', slot, await card(), await marks());
+  }
+  try {
+    await page.goto(url);
+    await throughIntroduction(page);
+    if (mode === 'builder') {
+      await click('#woodland-open');
+      await click('[data-d1-preset="scenario-1-replica"]');
+      await click('#demo1-create');
+    } else {
+      await click('#start-guided');
+      await beginFromBriefing(page);
+      await passFirstCard(page);
+    }
+    await page.locator('#view25d-host canvas').waitFor();
+    await page.evaluate(async () => {
+      window.store = await import('./multi/store.js');
+      window.diag = (await import('./multi/map/view25d/adapter.js')).getActiveView25dDiagnostics;
+    });
+    await page.waitForFunction(() => diag()?.management);
+    if (mode === 'builder') await rings('builder');
+    else if (mode === 'cut') {
+      await fell('R1-93');
+      await fell('R2-12');
+      await click('#workplan-open');
+      await click('#approve');
+      await click('#execute:enabled');
+      await page.waitForFunction(() => store.state.view.source.workRevision === 1 && !store.state.busy);
+      console.log('early execution', await card(), await marks());
+      await shot('early-cut');
+      assert.equal(await card(), 'crop');
+    } else if (mode === 'skip') {
+      await click('#advance-more');
+      await click('#skip-review');
+      await page.locator('#lesson-refusal').waitFor();
+      await pause();
+      await skip(4);
+      await chooseStage('s1-02-second-thinning');
+      await shot('skip');
+      if (await page.isVisible('[data-tutorial-step-id="review"]')) failures.push('stage jump');
+      else {
+        await click('[data-tutorial-start="01-reading-releasing"]');
+        await step('crop');
+      }
+    } else if (mode === 'stages') {
+      await openingMarks();
+      await stages();
+    } else if (mode === 'save') {
+      await save('empty');
+      await openingMarks();
+      await click('#tutorial-half-done');
+      await step('walk-mark');
+      await save('marked');
+      await load('empty');
+      await shot('empty');
+      if (await card() !== 'crop') failures.push('empty save');
+      await load('marked');
+      await step('walk-mark');
+      assert.deepEqual(await marks(), [3, 1, 1]);
+    } else {
+      await openingMarks();
+      if (mode === 'gate') {
+        for (let i = 0; i < 5; i++) {
+          await key('z');
+          await idle();
+          console.log('undo', await marks(), await card());
+        }
+        assert.deepEqual(await marks(), [0, 0, 0]);
+        if (await page.locator('#tutorial-half-done').isVisible()) await click('#tutorial-half-done');
+        await idle();
+        await shot('gate-blocked');
+        console.log('after attempted finish', await card(), await marks());
+        if (await card() !== 'crop') failures.push('zero marks');
+        else await openingMarks();
+      } else {
+        // The desktop host advertises a walk receiver. No walk is launched.
+        await page.evaluate(() => { window.chrome.webview = { postMessage() {} }; });
+      }
+      if (await card() === 'rack1-framework') {
+        await click('#tutorial-half-done');
+        await step('walk-mark');
+        await shot('gate-opened');
+      }
+      if (mode !== 'gate') await rings('step10');
+    }
+  } catch (error) {
+    console.log(await page.locator('#learn-step').innerText());
+    await shot('error-' + mode);
+    throw error;
+  } finally { await browser.close(); }
+});
+assert.deepEqual(failures, []);
