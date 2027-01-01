@@ -88,6 +88,8 @@ await withFreshServer(async ({ url }) => {
       await page.waitForFunction(label => store.treeLabel(store.selectedId()) === label && !store.state.busy, label);
       await click('#crop-button:enabled');
     }
+    await page.locator('[data-tutorial-step-id="rack1-framework"], [data-tutorial-step-id="marks-above"]').waitFor();
+    assert.deepEqual(await marks(), [3, 1, 1]);
     if (await card() === 'rack1-framework') return;
     await step('marks-above');
     await key('o');

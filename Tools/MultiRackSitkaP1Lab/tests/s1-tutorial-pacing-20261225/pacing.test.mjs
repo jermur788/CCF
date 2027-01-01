@@ -58,6 +58,10 @@ const textOf = (node) => (node instanceof FakeNode ? node.children.map(textOf).j
 
 let runs = 0;
 async function start(completedStepIds, activeStepId, { desktop = false, baselines = {}, completed = false, habitat = ['MA-A-0122'], lesson = STAGE_1 } = {}) {
+  // Model the completed opening release separately from the fresh orders tested below.
+  const released = lesson === STAGE_1 && completedStepIds.includes('mark');
+  if (released) baselines.crop = { ...baselines.crop, sessionId: 's', workRevision: 0,
+    rack1ReleaseLinks: [['MA-A-0205', 'MA-A-0100']] };
   const nodes = new Map();
   const memory = new Map([[STORAGE_KEY, JSON.stringify({ schemaVersion: 1, opening: 'guided', activeLessonId: lesson.lessonId,
     simplifyOverride: false, lessons: { [lesson.lessonId]: { completedStepIds, completed, activeStepId, baselines, thenSnapshot: null } } })]]);
@@ -77,7 +81,8 @@ async function start(completedStepIds, activeStepId, { desktop = false, baseline
   const runner = await import('../../src/Ui/multi/tutorial/runner.js?pacing=' + runs++);
   Object.assign(state, { woodlandChosen: true, scenarioOneWoodland: true, areaId: 'MA-A', economyEnabled: false, economy: null, recipe: { presetId: null, ...STAGE_1.starter }, reviewPreview: null,
     extendTreatment: null, competition: null, scenes: {}, ecology: null, historyOpen: false, standInspection: null, batchResult: null, plantResult: null, cellDetail: null });
-  const woodland = { year: lesson === STAGE_2 ? 4 : lesson === STAGE_3 ? 8 : lesson === STAGE_4 ? 12 : 0, crop: [], habitat, habitat2: [], fells: [], approved: false, felledIn: null };
+  const woodland = { year: lesson === STAGE_2 ? 4 : lesson === STAGE_3 ? 8 : lesson === STAGE_4 ? 12 : 0, crop: released ? ['MA-A-0100', 'MA-A-0101', 'MA-A-0102'] :
+    completedStepIds.includes('crop') ? ['MA-A-0100'] : [], habitat, habitat2: [], fells: [], approved: false, felledIn: null };
   const all = (side) => Array.from({ length: 6 }, (_, i) => ({ treeId: 'MA-A-0' + side + '0' + i, isLiving: true, zm: side === 1 ? 30 : 10 }));
   const trees = [...all(1), ...all(2), { treeId: 'MA-A-0122', isLiving: true, zm: 30 }];
   const page = { runner, woodland, card: () => byId('learn-step'), text: () => textOf(byId('learn-step')),
@@ -96,7 +101,8 @@ async function start(completedStepIds, activeStepId, { desktop = false, baseline
       areas: [{ areaId: 'MA-A', cropTreeIds: [...woodland.crop], habitatTreeIds: [...woodland.habitat], trees: rack1 },
         { areaId: 'MA-B', cropTreeIds: [], habitatTreeIds: [...woodland.habitat2], trees: [{ treeId: 'MA-B-0013', isLiving: true, zm: 12 }] }],
       woodlandSummary: { cropTreeCount: woodland.crop.length, habitatTreeCount: woodland.habitat.length, basalAreaM2PerHa: 44, averageDbhCm: 21, livingCount: 288 },
-      pending: woodland.approved ? [] : orders, approved: woodland.approved ? { orders } : null, events: [] };
+      pending: woodland.approved ? [] : orders, approved: woodland.approved ? { orders } : null, events: released ?
+        [{ workRevision: 1, areas: [{ areaId: 'MA-A', fells: [{ treeId: 'MA-A-0205' }] }] }] : [] };
     runner.tutorialAfterRender(state);
     for (let i = 0; i < 5 && frames.length; i++) frames.splice(0).forEach((run) => run());
   };
@@ -170,7 +176,7 @@ test('2: both halves are ended by the player without rival quotas', () => {
   assert.deepEqual({ ...WALK_OBJECTIVE.targets }, { CropTree: 1, PendingFell: 1 });
 });
 
-for (const count of [0, 1, 6]) {
+for (const count of [3, 6]) {
   test('2: each half can be finished with ' + count + ' Crop Trees, only by the player’s button, and nothing moves on by itself', async () => {
     const page = await start(passed('rack1-framework'), 'rack1-framework');
     page.woodland.crop = page.first.slice(0, count);
@@ -178,16 +184,14 @@ for (const count of [0, 1, 6]) {
     page.render();
     assert.equal(page.step(), 'rack1-framework', 'the marks never end the half');
     assert.equal(page.button('tutorial-half-done').disabled, false);
-    assert.equal(/Leave this group alone/.test(page.text()), count === 0);
+    assert.doesNotMatch(page.text(), /Leave this group alone/);
     assert.doesNotMatch(page.text(), /In this half:|no Crop Trees in this half/);
-    if (count) {
-      assert.ok(page.text().includes(CHROME.halfNoRival(count)));
-      assert.ok(page.button('tutorial-find-rival'));
-    }
+    assert.ok(page.text().includes(CHROME.halfNoRival(count - 1)));
+    assert.ok(page.button('tutorial-find-rival'));
     page.button('tutorial-half-done').click();
     page.render();
     assert.equal(page.step(), 'walk-mark');
-    page.woodland.crop.push(...page.second.slice(0, count));
+    page.woodland.crop.push(...page.second.slice(0, count - 1));
     page.render();
     assert.equal(page.step(), 'walk-mark');
     page.button('tutorial-half-done').click();
@@ -270,7 +274,7 @@ test('3: while Rack 1 has nothing to copy, the Extend card is the manual route, 
     assert.doesNotMatch(page.text(), /can’t help yet/);
   };
   byHand();
-  page.woodland.crop = [page.first[0]];
+  page.woodland.crop.push(page.first[3]);
   page.render();
   byHand(); // a Crop Tree alone is nothing to copy
   page.woodland.fells = ['MA-A-0200'];
@@ -394,7 +398,7 @@ test('3: with no Rack 2 tree left to fell, the Work Plan card says how to put on
   const set = (fells, approved = false) => { Object.assign(page.woodland, { fells, approved }); page.render(); };
   assert.match(page.text(), /Rack 2 has no removals/);
   set(['MA-B-0013']);
-  assert.match(page.text(), /Rack 1 has no removals/);
+  assert.match(page.text(), /Choose Approve.*then Execute/); // Rack 1 already has an executed release
   set(['MA-A-0200', 'MA-B-0013']);
   assert.match(page.text(), /Choose Approve.*then Execute/);
   set(['MA-A-0200']);
@@ -428,12 +432,21 @@ test('Stage 2 with no Crop Tree can review existing crowns without a forced mark
   assert.doesNotMatch(page.text(), /choose one now/);
 });
 
-test('2: with both first marks gone, the finish button still comes last on the card, after the buttons that find trees', async () => {
+test('2: a missing Habitat mark or too few Crop Trees closes the finish button until restored', async () => {
   const page = await start(passed('rack1-framework'), 'rack1-framework', { habitat: [] });
-  const buttons = findAll(page.card(), (node) => node.tagName === 'BUTTON').map((node) => node.getAttribute('id'));
-  assert.ok(page.text().includes(CHROME.halfHabitatGone));
-  assert.ok(buttons.includes('tutorial-find-habitat'));
-  assert.ok(buttons.indexOf('tutorial-half-done') > buttons.indexOf('tutorial-find-habitat'), buttons.join());
+  assert.equal(page.step(), 'habitat');
+  assert.equal(page.button('tutorial-half-done'), undefined);
+  page.woodland.habitat = ['MA-A-0122'];
+  for (const [count, id] of [[0, 'crop'], [1, 'solo-one'], [2, 'solo-two']]) {
+    page.woodland.crop = page.first.slice(0, count);
+    page.render();
+    assert.equal(page.step(), id);
+    assert.equal(page.button('tutorial-half-done'), undefined);
+  }
+  page.woodland.crop = page.first.slice(0, 3);
+  page.render();
+  assert.equal(page.step(), 'rack1-framework');
+  assert.ok(page.button('tutorial-half-done'));
 });
 
 test('Stage 4 keeps the structure and closing comparisons open until the player finishes reading', async () => {
