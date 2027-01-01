@@ -468,6 +468,7 @@ PlayerSessionTests.Register(manifestPath);
 PlayerCompetitionTests.Register(manifestPath);
 PlayerCropStateTests.Register(manifestPath);
 MultiAreaTests.Register(manifestPath);
+DiscardPlanTests.Register();
 Model0FingerprintTests.Register(manifestPath);
 CrownC2Tests.Register();
 CanopyLightTests.Register();
@@ -518,7 +519,8 @@ PerfCoreEngineTests.Register();
 PerfCoreDamagedTreeTests.Register();
 Scenario3PlantingTests.Register(); Scenario3YearlyTests.Register();
 T.Add("Scenario 1 R1-124 pocket", StarterPocketTests.Check);
-int result = args is ["--s1-pocket"] ? T.RunAll(name => name == "Scenario 1 R1-124 pocket") :
+int result = args is ["--discard"] ? T.RunAll(name => name.StartsWith("Discard:", StringComparison.Ordinal)) :
+    args is ["--s1-pocket"] ? T.RunAll(name => name == "Scenario 1 R1-124 pocket") :
     args is ["--habitat-bar-report", ..] ? HabitatCandidateBarReport.Run(args.Length > 1 ? args[1] : null) :
     args is ["--perf-p1"] ? T.RunAll(name => name.StartsWith("perf-p1", StringComparison.Ordinal)) :
     args is ["--perf-core"] ? T.RunAll(name => name.StartsWith("perf-core", StringComparison.Ordinal)) :

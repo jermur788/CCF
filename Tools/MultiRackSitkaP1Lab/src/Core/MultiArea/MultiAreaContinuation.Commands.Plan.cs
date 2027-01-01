@@ -73,6 +73,43 @@ internal sealed partial class MultiAreaContinuation
         }
     }
 
+    /// <summary>Discard the whole Work Plan without executing it or advancing the clock.</summary>
+    internal MultiAreaCommandResult DiscardPlan(MultiAreaFence fence)
+    {
+        lock (sync)
+        {
+            if (root.Approved is not null) return CancelApproved(fence);
+            RequireFence(fence);
+
+            // Match the revision left by individual removals, including each Plant, Shelter and Spot Clear.
+            int count = checked(root.Pending.Count + (root.Stage4?.PendingPrunes.Count ?? 0) +
+                (root.Stage5?.PendingClears.Count ?? 0) + (root.Phase2?.PendingOrders.Count ?? 0) +
+                (root.JayWindstorms?.PendingSalvage.Count ?? 0));
+            if (count == 0) return WithView(null, null);
+
+            var next = root with
+            {
+                PlanStateRevision = checked(root.PlanStateRevision + count),
+                Pending = [],
+                Stage4 = root.Stage4 is null ? null : root.Stage4 with { PendingPrunes = [] },
+                Stage5 = root.Stage5 is null ? null : root.Stage5 with { PendingClears = [] },
+                Phase2 = root.Phase2 is null ? null : root.Phase2 with { PendingOrders = [] },
+                JayWindstorms = root.JayWindstorms is null ? null : root.JayWindstorms with { PendingSalvage = [] },
+                Economy = root.Economy is null ? null : root.Economy with
+                {
+                    PendingOrderExecutors = new Dictionary<EconomyOrderKey, WorkExecutor>(),
+                    PendingFellDispositions = FellingDispositionRules.EmptyChoices,
+                },
+            };
+            // As in RemoveFellOrder, remember destinations while the orders still belong to this root.
+            foreach (var order in root.Pending)
+                if (RackChoiceBeforeRemoval(order) is { } choice)
+                    rackOrderChoicesOut[(order.AreaId, order.TreeId)] = (order.Reason, choice);
+            root = next;
+            return WithView(null, null);
+        }
+    }
+
     /// <summary>Withdraw the approved plan. Zero Fell; its orders are not returned to pending.</summary>
     internal MultiAreaCommandResult CancelApproved(MultiAreaFence fence)
     {
