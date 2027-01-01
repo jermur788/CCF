@@ -37,12 +37,27 @@ internal sealed class RackFieldVisit
 
         if (floor != null)
         {
-            var cells = floor.Cells.Where(c => c.Light.HasValue && map.Bounds.Contains(c.Centre)).ToList();
-            // The brightest cell in the rack may simply be at its edge. Prefer a
-            // recorded cut with a darker comparison, then a standing crown away from cuts.
+            var cells = floor.Cells.Where(c => c.Light.HasValue && map.Contains(c.Centre)).ToList();
             var cutCells = cuts.Select(p => floor.At(p.x, p.y)).Where(c => c != null).ToHashSet();
-            float? darkest = cells.Count > 0 ? cells.Min(c => c.Light) : null;
-            bright = cells.OrderByDescending(c => cutCells.Contains(c) && c.Light > darkest)
+            // The bank surrounds the whole stand. A cut at a shared rack boundary is still interior.
+            // Keep a darker, uncut comparison whenever one exists, even in a very narrow wood.
+            var choices = cells;
+            if (visit == RackVisit.Gap)
+            {
+                float? shadeLight = cells.Where(c => !cutCells.Contains(c)).Min(c => c.Light);
+                var comparable = cells.Where(c => c.Light > shadeLight).ToList();
+                if (comparable.Count > 0) choices = comparable;
+                if (snapshot["stand"]?["bounds"] is JObject bounds)
+                {
+                    var stand = RackMaps.Bounds(bounds);
+                    const float margin = 5;
+                    var interior = choices.Where(c => c.Centre.x >= stand.xMin + margin && c.Centre.x <= stand.xMax - margin &&
+                        c.Centre.y >= stand.yMin + margin && c.Centre.y <= stand.yMax - margin).ToList();
+                    if (interior.Count > 0) choices = interior;
+                }
+            }
+            float? darkest = cells.Min(c => c.Light);
+            bright = choices.OrderByDescending(c => cutCells.Contains(c) && c.Light > darkest)
                 .ThenByDescending(c => c.Light).ThenByDescending(c => c.Bands.Any(b => b.Represented))
                 .ThenBy(c => (c.Centre - centre).sqrMagnitude).FirstOrDefault();
             if (bright != null)

@@ -142,6 +142,51 @@ public sealed class RackFieldVisitTests
         Assert.That(gap.Destination, Is.EqualTo(new Vector2(7, 9)));
     }
 
+    [TestCase(1, 9)]
+    [TestCase(3, 9)]
+    [TestCase(9, 1)]
+    [TestCase(9, 39)]
+    [TestCase(39, 9)]
+    public void GapRejectsBrighterCutsOnEachOuterBankButKeepsAnInternalSeam(int x, int z)
+    {
+        var home = new RackMapSummary(0, new Rect(x == 39 ? 20 : 0, 0, 20, 40), new RackCrown[0]);
+        int seam = x == 39 ? 21 : 19;
+        int middle = x == 39 ? 31 : 11;
+        var snapshot = JObject.Parse(@"{stand:{bounds:{minXM:0,minZM:0,maxXM:40,maxZM:40}},stumps:[]}");
+        var grid = new JArray();
+        void Add(int u, int v, double light, bool cut)
+        {
+            grid.Add(new JObject { ["column"] = u / 2, ["row"] = v / 2, ["centreXM"] = u, ["centreZM"] = v, ["light"] = light });
+            if (cut) ((JArray)snapshot["stumps"]).Add(new JObject { ["rackIndex"] = 0, ["inBuffer"] = false, ["xM"] = u, ["zM"] = v });
+        }
+        Add(x, z, .95, true);
+        Add(seam, 9, .65, true);
+        Add(middle, 9, .8, false);
+        Add(middle, 13, .1, false);
+        var floor = RackRegeneration.Read(new JObject { ["gridCellM"] = 2, ["cells"] = grid });
+        var gap = new RackFieldVisit(RackVisit.Gap, 8, home, snapshot, floor);
+        Assert.That(gap.Destination, Is.EqualTo(new Vector2(seam, 9)));
+        Read(gap, gap.Destination.Value, -.8f);
+        Assert.That(gap.Destination, Is.EqualTo(new Vector2(middle, 13)));
+    }
+
+    [TestCase(8, 1)]
+    [TestCase(20, 7)]
+    public void WithNoCutsChooseInteriorLightOrKeepAComparisonInASmallStand(int width, int expected)
+    {
+        var snapshot = JObject.Parse(@"{stand:{bounds:{minXM:0,minZM:0,maxXM:20,maxZM:40}}}");
+        snapshot["stand"]["bounds"]["maxXM"] = width;
+        var floor = RackRegeneration.Read(JObject.Parse(@"{gridCellM:2,cells:[
+            {column:0,row:4,centreXM:1,centreZM:9,light:0.9},
+            {column:3,row:4,centreXM:7,centreZM:9,light:0.5},
+            {column:3,row:7,centreXM:7,centreZM:15,light:0.1}]}"));
+        var gap = new RackFieldVisit(RackVisit.Gap, 8, map, snapshot, floor);
+        Assert.That(gap.Destination, Is.EqualTo(new Vector2(expected, 9)));
+        Assert.That(Read(gap).Done.Length, Is.EqualTo(2));
+        floor.Cells[1].Light = .1f;
+        Assert.That(new RackFieldVisit(RackVisit.Gap, 8, map, snapshot, floor).Destination, Is.EqualTo(new Vector2(1, 9)));
+    }
+
     [Test]
     public void NoReadingMeansNoClaimOfLightOrSeedlings()
     {

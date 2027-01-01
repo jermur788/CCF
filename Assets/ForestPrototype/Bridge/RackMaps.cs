@@ -143,7 +143,7 @@ internal sealed class RackMaps : IRackMapSummaryProvider
         Publish();
     }
 
-    static Rect Bounds(JToken data) => Rect.MinMaxRect(RackStand.Number(data, "minXM"),
+    internal static Rect Bounds(JToken data) => Rect.MinMaxRect(RackStand.Number(data, "minXM"),
         RackStand.Number(data, "minZM"), RackStand.Number(data, "maxXM"), RackStand.Number(data, "maxZM"));
 
     static RackCrown Crown(JToken tree) => Crown(tree, false, RackSession.Mark(tree));
