@@ -28,6 +28,28 @@ public sealed class RackSpadeTests
     }
 
     [Test]
+    public void GenericRigBendsForThePlantAndCarriesTheBladeWhenWalking()
+    {
+        Assert.That(kit.Rig.GetComponent<Animator>().avatar.isValid, Is.True);
+        Transform Bone(string name) => kit.Rig.GetComponentsInChildren<Transform>().Single(b => b.name == name);
+        var socket = Bone("Socket_Eye");
+        var grip = Bone("Hand_R");
+        Assert.That(socket.position.y, Is.EqualTo(1.64f).Within(.01f));
+        Vector3 idle = grip.position;
+        kit.Sample(RackSpade.Motion.Walk, 0, "beech");
+        Assert.That(Vector3.Distance(idle, grip.position), Is.GreaterThan(.3f));
+        kit.Sample(RackSpade.Motion.Full, 69 / 24f, "beech");
+        Assert.That(socket.position.y, Is.LessThan(1.05f));
+        kit.Sample(RackSpade.Motion.Short, 53 / 24f, "beech");
+        Assert.That(socket.position.y, Is.LessThan(1.05f));
+        kit.Sample(RackSpade.Motion.Lift, 0, "beech");
+        var whip = Bone("Whip");
+        Assert.That(whip.position.y, Is.EqualTo(.141f).Within(.002f));
+        kit.Sample(RackSpade.Motion.Lift, 42 / 24f, "beech");
+        Assert.That(whip.position.y, Is.GreaterThan(.85f));
+    }
+
+    [Test]
     public void KitUsesOneWornFieldMaterialAndNoAlternateStock()
     {
         var parts = kit.Rig.GetComponentsInChildren<SkinnedMeshRenderer>();

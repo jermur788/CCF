@@ -14,6 +14,7 @@ internal sealed class RackSpade : IDisposable
     readonly AnimationClip[] clips;
     readonly Camera camera;
     readonly Material material;
+    readonly Avatar avatar;
     readonly Transform socket;
     readonly Quaternion correction;
     readonly Renderer beech, oak, boots;
@@ -35,7 +36,13 @@ internal sealed class RackSpade : IDisposable
     {
         this.camera = camera;
         Rig = Object.Instantiate(Resources.Load<GameObject>(Model));
-        if (Rig.TryGetComponent<Animator>(out var animator)) animator.enabled = false;
+        // Player clips need the Generic binding table even when sampled by
+        // hand. Build it from this instance to keep skeleton path strings
+        // out of the shipped Resources archive.
+        if (!Rig.TryGetComponent<Animator>(out var animator)) animator = Rig.AddComponent<Animator>();
+        avatar = AvatarBuilder.BuildGenericAvatar(Rig, "");
+        animator.avatar = avatar;
+        animator.enabled = false;
         material = new Material(Resources.Load<Material>("Planting/Field"));
         material.EnableKeyword("_PLANTING_SOIL");
         var parts = Rig.GetComponentsInChildren<SkinnedMeshRenderer>(true);
@@ -142,8 +149,8 @@ internal sealed class RackSpade : IDisposable
         eye.fieldOfView = VerticalFov;
         PoseView(eye.transform);
         if (logFrames)
-            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_SPADE {0} {1} {2:F2} {3}",
-                Time.frameCount, Playing, sampledTime * 24, held);
+            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_SPADE {0} {1} {2:F2} {3} {4:F4}",
+                Time.frameCount, Playing, sampledTime * 24, held, Rig.transform.InverseTransformPoint(socket.position).y);
     }
 
     internal void PoseView(Transform eye)
@@ -196,11 +203,13 @@ internal sealed class RackSpade : IDisposable
         {
             Object.Destroy(Rig);
             Object.Destroy(material);
+            Object.Destroy(avatar);
         }
         else
         {
             Object.DestroyImmediate(Rig);
             Object.DestroyImmediate(material);
+            Object.DestroyImmediate(avatar);
         }
     }
 }
