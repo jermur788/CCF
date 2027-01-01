@@ -44,7 +44,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
 
   export function setSalvage(deadwoodId, choice) {
     if (!state.view || state.batch || state.queueRunning) return;
-    run('api/multi/salvage/set', { fence: currentFence(), deadwoodId, choice },
+    return run('api/multi/salvage/set', { fence: currentFence(), deadwoodId, choice },
       'Set windthrow salvage', () => announce('Updated the windthrow Work Plan.'), 'plan-heading');
   }
 
@@ -59,7 +59,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
 
   export function removeClear(areaId, column, row) {
     if (!areaId || state.batch || state.queueRunning) return;
-    run('api/multi/clear/remove', { fence: currentFence(), areaId, column: Number(column), row: Number(row) },
+    return run('api/multi/clear/remove', { fence: currentFence(), areaId, column: Number(column), row: Number(row) },
       'Remove pending ClearUndergrowth for cell (' + column + ', ' + row + ')',
       () => announce('Done: pending ClearUndergrowth for cell (' + column + ', ' + row + ') removed.'),
       state.mapMode === 'cell' ? 'cell-clear-add' : 'plan-heading');
@@ -67,7 +67,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
 
   export function removePlanting(orderId) {
     if (!orderId || state.batch || state.queueRunning) return;
-    run('api/multi/planting/remove', { fence: currentFence(), orderId },
+    return run('api/multi/planting/remove', { fence: currentFence(), orderId },
       'Remove pending order ' + orderId,
       () => announce('Done: pending order ' + orderId + ' removed from Work Plan.'),
       state.mapMode === 'plant' ? 'plant-heading' : state.mapMode === 'spot' ? 'spot-heading' :
@@ -1047,7 +1047,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
 
   export function removePrune(areaId, treeId) {
     if (!areaId || !treeId || state.batch) return;
-    run('api/multi/prune/remove', { fence: currentFence(), areaId, treeId }, 'Remove the pending Prune of ' + treeLabel(treeId),
+    return run('api/multi/prune/remove', { fence: currentFence(), areaId, treeId }, 'Remove the pending Prune of ' + treeLabel(treeId),
       () => announce('Done: pending Prune of ' + treeLabel(treeId) + ' removed. Nothing was cut.'), 'plan-heading');
   }
 
@@ -1428,7 +1428,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
   }
 
   export function onCancelApproved() {
-    run('api/multi/plan/cancel', { fence: currentFence() }, label('MultiCancelApproved'),
+    return run('api/multi/plan/cancel', { fence: currentFence() }, label('MultiCancelApproved'),
       () => announce('Done: ' + label('MultiCancelApproved') + '. Its orders were discarded, not returned to pending.'), 'plan-heading');
   }
 
@@ -1525,10 +1525,43 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     return allAreas().length === 2 ? label('MultiAdvanceYear') : 'Advance one ecological year (' + rackScopeWords() + ')';
   }
 
-  function openConsentDialog(work, drafts) {
+  export function offerSkipWork(skip) {
+    const work = planWorkCount();
+    if (!work) return false;
+    openConsentDialog(work, draftTotal(), skip);
+    return true;
+  }
+
+  // Pending orders have individual Remove commands. Only an already approved plan can
+  // be cancelled as a whole. Never approve work just to throw it away.
+  export async function discardForSkip() {
+    const view = state.view;
+    const steps = view.approved ? [onCancelApproved] : [
+      ...pendingPlantings().slice().reverse().map(o => () => removePlanting(o.orderId)),
+      ...pendingClears().map(o => () => removeClear(o.areaId, o.column, o.row)),
+      ...pendingPrunes().map(o => () => removePrune(o.areaId, o.treeId)),
+      ...pendingSalvage().map(o => () => setSalvage(o.deadwoodId, 0)),
+      ...view.pending.map(o => () => removePending(o.areaId, o.treeId)),
+    ];
+    const total = planWorkCount();
+    let remaining = total;
+    for (const remove of steps) {
+      const result = await remove();
+      const expected = view.approved ? 0 : remaining - 1;
+      if (!result || !sameFence(fenceOfReply(result), currentFence()) ||
+          state.view.sessionId !== view.sessionId || planWorkCount() !== expected || state.view.approved) {
+        return { done: false, removed: total - remaining };
+      }
+      remaining = expected;
+    }
+    return { done: remaining === 0, removed: total - remaining };
+  }
+
+  function openConsentDialog(work, drafts, skip = null) {
+    state.consentSkip = skip;
     state.consentWork = work > 0;
     byId('consent-dialog').dataset.root = rootKey();
-    byId('consent-title').textContent = advanceYearLabel();
+    byId('consent-title').textContent = skip ? skip.what : advanceYearLabel();
     byId('consent-text').textContent = work
       ? plural(work, 'order is', 'orders are') + ' waiting in the Work Plan.'
       : 'There are no orders in the Work Plan.';
@@ -1537,6 +1570,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     note.textContent = 'Carrying out the plan changes the woodland now' +
       (isEconomyEnabled() ? ' and settles the quoted costs and income' : '') +
       '. Discarding it removes the orders without doing the work.';
+    if (skip) note.textContent += ' You’ll confirm the skip separately. Cancelling it won’t undo this choice.';
     const draftsBox = byId('consent-drafts');
     draftsBox.hidden = drafts === 0;
     draftsBox.textContent = drafts ? plural(drafts, 'unsent draft choice', 'unsent draft choices') +

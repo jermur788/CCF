@@ -663,6 +663,7 @@
     lock: null,
     lockCount: 0,
     consentWork: false,
+    consentSkip: null,
     opener: null,
     lastExecution: null,
     lastWasReplay: false,
@@ -1001,6 +1002,7 @@
     state.spotDraft = null;
     state.spotResult = null;
     state.consentWork = false;
+    state.consentSkip = null;
     state.lastExecution = null;
     state.lastWasReplay = false;
     state.lock = null;
