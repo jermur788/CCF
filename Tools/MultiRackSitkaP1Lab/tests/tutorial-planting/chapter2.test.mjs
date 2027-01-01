@@ -447,7 +447,7 @@ function staticSuite() {
   const look = ch1('look-around');
   assert.equal(look.prompt, 'Take a moment to look up into the crowns in Rack 1.');
   assert.equal(look.overhead.prompt, 'Welcome to the Stand Map.');
-  assert.equal(look.overhead.how, 'These two racks are your stand. Start in Rack 1. Overhead (O) shows where crowns meet. Click a tree to see its details in the Tree panel.');
+  assert.equal(look.overhead.how, 'These two racks are your stand. Start in Rack 1. Overhead (O) shows where crowns meet. Select Tree shows each tree’s details in the Tree panel.');
   assert.ok(!/Make sure the Woodland lens is active/.test(ch1Text), 'no step asks for the Woodland lens');
   assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id), [], 'every card is headed by its own prompt');
   ok('Chapter 1 opens on the crowns with a map route; no "walk the plot"');
