@@ -53,7 +53,33 @@ function stepKey(lesson, step) {
 
 function currentStep(lesson, entry) {
   if (!lesson || !entry || entry.completed) return null;
-  return lesson.steps.find((step) => step.id === entry.activeStepId) || null;
+  const card = lesson.steps.find((step) => step.id === entry.activeStepId) || null;
+  if (!card || !lesson.tracksRackReleases || !state.scenarioOneWoodland) return card;
+  return missingRackMark(lesson, entry, snapshotOf(state), card) || card;
+}
+
+// Completion is append-only, but Undo and Load change what is actually marked.
+// Show the earliest missing prerequisite without moving the saved bookmark.
+// Once it is restored the original card (and its baseline) resumes.
+export function missingRackMark(lesson, entry, snapshot, before = null) {
+  const { view } = snapshot;
+  if (!view || !lesson.tracksRackReleases || !CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter })) return null;
+  const cut = wasThinned(view, 1);
+  // A later review may have lost the original retained trees. An arbitrary
+  // pair of Fell orders during the opening exercise is not that history.
+  const previousCut = entry.baselines.crop?.sessionId !== view.sessionId && view.events?.some(event =>
+    event.ecologicalYear < view.source.ecologicalYear && event.areas?.some(area => area.fells?.length));
+  if (cut && wasThinned(view, 2) && (before?.time || previousCut)) return null;
+  for (const card of lesson.steps) {
+    if (card === before || card.confirmWhenReady) break;
+    if (!card.cropRackOnly) continue;
+    // A loaded woodland may already have executed the release. The receipt
+    // has no pair IDs, so it cannot rebuild the pre-cut competition ranking.
+    if (cut && checkIdsOf(card.check).some(id => CHECKS[id] === CHECKS.rack1CropsQueued) &&
+        (entry.baselines.crop?.sessionId !== view.sessionId || entry.baselines.crop?.workRevision > 0)) continue;
+    if (!evaluateCheck(bindCheck(card.check, lesson), snapshot, checkInputOf(entry, card, view.sessionId))) return card;
+  }
+  return null;
 }
 
 function firstOpenStep(lesson, entry) {
@@ -378,6 +404,11 @@ function stageFourWait(lesson) {
   if (lesson?.scenarioId !== 'scenario-1') return '';
   const required = { 2: 4, 3: 8 }[lesson.stage];
   if (required && state.view?.source?.ecologicalYear < required) return 'Advance to Year ' + required + ' to start Stage ' + lesson.stage + '.';
+  if (lesson.stage > 1 && state.woodlandChosen && state.scenarioOneWoodland) {
+    const first = lessonById(scenarioOneLessonIds()[0]);
+    const entry = progress.lessons[first.lessonId];
+    if (entry && !entry.completed && missingRackMark(first, entry, snapshotOf(state))) return first.title;
+  }
   if (lesson.stage !== 4) return '';
   const baseline = progress.lessons['02-bringing-on-next-generation']?.baselines?.['advance-regen'];
   const year = stageFourYear(baseline?.sessionId === state.view?.sessionId ? baseline : null);
@@ -1454,7 +1485,7 @@ function onConfirmStep(lessonId, stepId) {
   queueRender();
 }
 
-// The walk step (secondHalfAfterWalk) keeps the second half's candidate rings hidden until the player has come back from a 3D
+// The walk step (secondHalfAfterWalk) keeps guided cycling closed until the player has come back from a 3D
 // walk of Rack 1 (afterRackWalk below). Nobody is held there: the browser-only card (no desktop app) opens the half at once, and
 // the card offers "Mark it on the Woodland Map instead", also after a walk that was cancelled or never opened. The opened state is one flag on the step's own stored baseline,
 // for this woodland session only, so a reload keeps it and a new woodland or a Load starts closed again.
@@ -2519,10 +2550,13 @@ export function tutorialAfterRender(st) {
       dirty = true;
     }
     // A continuation can already contain the cut. Don't ask for the same orders again.
-    if (lesson.stage === 1 && !step.time && CHECKS.firstThinningDone(snapshot)) {
+    if (lesson.stage === 1 && !step.time && CHECKS.firstThinningDone(snapshot) &&
+        !missingRackMark(lesson, entry, snapshot)) {
+      // The cut has already been checked. Follow the stored sequence while
+      // advancing past it, even as activateStep captures this session's baselines.
       while (step && !step.time) {
         completeStep(lesson, entry, step, snapshot);
-        step = currentStep(lesson, entry);
+        step = lesson.steps.find(card => card.id === entry.activeStepId) || null;
       }
       dirty = true;
     }
@@ -2601,7 +2635,10 @@ export function tutorialAfterRender(st) {
         CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter });
     }
     if (step.time && !workPlanEmpty(snapshot)) ready = false;
-    if (ready) {
+    if (ready && step.id !== entry.activeStepId) {
+      // The fenced rival read just restored a previously completed mark.
+      queueRender();
+    } else if (ready) {
       completeStep(lesson, entry, step, snapshot);
       step = currentStep(lesson, entry);
       dirty = true;

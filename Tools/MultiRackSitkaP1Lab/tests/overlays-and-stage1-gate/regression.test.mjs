@@ -47,3 +47,16 @@ test('each missing opening mark takes priority over a later card and recorded co
   assert.equal(missing(), undefined);
   assert.equal(entry.completedStepIds.length, 9);
 });
+
+test('a later saved thinning can outlive its marked trees, but an early unrelated cut cannot pass the opening', () => {
+  const view = { sessionId: 'loaded', source: { areaIds: 'A,B', ecologicalYear: 0, workRevision: 1 },
+    areas: ['A', 'B'].map(areaId => ({ areaId, cropTreeIds: [], habitatTreeIds: [] })), pending: [],
+    events: [{ ecologicalYear: 0, workRevision: 1, areas: ['A', 'B'].map(areaId => ({ areaId, fells: [{ treeId: 'old' }] })) }] };
+  const entry = { baselines: {} };
+  const snapshot = { view, recipe: { ...LESSON.starter, presetId: null }, economyEnabled: false };
+  assert.equal(runner.missingRackMark(LESSON, entry, snapshot)?.id, 'crop');
+  view.source.ecologicalYear = 8;
+  assert.equal(runner.missingRackMark(LESSON, entry, snapshot), null);
+  view.events = [];
+  assert.equal(runner.missingRackMark(LESSON, entry, snapshot)?.id, 'crop');
+});
