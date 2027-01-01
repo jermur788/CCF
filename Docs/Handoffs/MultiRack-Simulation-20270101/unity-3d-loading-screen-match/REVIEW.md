@@ -57,7 +57,7 @@ The second paired run has one 227 ms gap about 0.7 s before its first raw black 
 - **Enter and left click while loading:** three rounds were sent during a guided load. The first objective card was still waiting for Enter when the walk opened (`R/keys.png`). `PrepareHud` reads no input.
 - **Observe walk:** opens with a populated HUD and no spray controls.
 - **Pause, resume and tablet:** the HUD hides behind the pause card, returns on resume, and the tablet opens above the walk (`R/pause2/`). Settings uses the same card and hide path and was read in code only.
-- **Bridge unreachable, and lost while loading:** both show "Return to Stand Map" with a working Exit button and no HUD on top (`R/dead/notice.png`, `R/cut2/notice.png`).
+- **Bridge unreachable, and lost while loading:** both show "Return to Stand Map" with an Exit button and no HUD on top. The button itself was not clicked (`R/dead/notice.png`, `R/cut2/notice.png`).
 - **Partly loaded rack:** with Rack 2's map data withheld, walking from Rack 1 into Rack 2 shows "Marks unavailable · Rack not fully loaded" (`R/part3/rack2.png`). The rack a walk opens in is always built from its full snapshot, so the code has no route to open in a partial one.
 - **Non-bridge opening:** the builder's recording and the code were checked. The fade is unchanged, and the moved style resets happen in the same frame as before.
 - **New tests:** the saved failing runs fail on the intended assertions: old picture digest, HUD visible before it has data, and HUD above the title. The final results are 277/277 and 20/20.
