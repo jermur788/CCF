@@ -474,14 +474,17 @@ async function startRunner(label, stored) {
 }
 {
   // The 20% guardrail caution on the first-thinning card: shown only ABOVE 20%, never a minimum, never blocking.
-  const waveBase = { sessionId: 's-now', workRevision: 5, annualRevision: 1, year: 0, cropTreeCount: 2, basalAreaM2PerHa: 50,
+  const waveBase = { sessionId: 's-now', rack1ReleaseLinks: [['MA-A-0101', 'MA-A-0001']], workRevision: 5, annualRevision: 1, year: 0, cropTreeCount: 2, basalAreaM2PerHa: 50,
     cropTreeIds: [], plantedIds: [], reviewTargetYear: null, seen: {} };
   const stored = { schemaVersion: 1, opening: 'guided', activeLessonId: '01-reading-releasing', simplifyOverride: false, lessons: {
     '01-reading-releasing': { completedStepIds: ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'mark', 'habitat', 'rack1-framework',
       'rack2-thinning', 'prune'], completed: false, activeStepId: 'thinning-execute', baselines: { crop: waveBase, 'thinning-execute': waveBase }, thenSnapshot: null } } };
   const ctx = await startRunner('guardrail', stored);
   // One tree in each rack: with none in Rack 2 the card asks for one there instead (tests/s1-tutorial-pacing-20261225).
-  ctx.viewOver = { pending: [fell('MA-A-0101'), { ...fell('MA-B-0102'), areaId: 'MA-B' }] };
+  ctx.viewOver = { areas: [
+    { areaId: 'MA-A', cropTreeIds: ['MA-A-0001', 'MA-A-0002', 'MA-A-0003'], habitatTreeIds: ['MA-A-0122'], trees: [] },
+    { areaId: 'MA-B', cropTreeIds: [], habitatTreeIds: [], trees: [] },
+  ], pending: [fell('MA-A-0101'), { ...fell('MA-B-0102'), areaId: 'MA-B' }] };
   const cardFor = (afterBasalArea) => {
     state.planProjectionKey = ['s-now', 0, 0, 1, 5].join('|');
     state.planProjection = { fellSet: 'Computed', before: { basalAreaM2PerHa: 50 }, after: { basalAreaM2PerHa: afterBasalArea } };

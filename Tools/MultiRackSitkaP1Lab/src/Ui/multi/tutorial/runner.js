@@ -53,7 +53,39 @@ function stepKey(lesson, step) {
 
 function currentStep(lesson, entry) {
   if (!lesson || !entry || entry.completed) return null;
-  return lesson.steps.find((step) => step.id === entry.activeStepId) || null;
+  const card = lesson.steps.find((step) => step.id === entry.activeStepId) || null;
+  if (!card || !lesson.tracksRackReleases || !state.scenarioOneWoodland) return card;
+  return missingRackMark(lesson, entry, snapshotOf(state), card) || card;
+}
+
+function asksForRackRival(step) {
+  return checkIdsOf(step.check).some(id => CHECKS[id] === CHECKS.rack1CropsQueued);
+}
+
+// Completion is append-only, but Undo and Load change what is actually marked.
+// Show the earliest missing prerequisite without moving the saved bookmark.
+// Once it is restored the original card (and its baseline) resumes.
+export function missingRackMark(lesson, entry, snapshot, before = null) {
+  const { view } = snapshot;
+  if (entry.completed || !view || !lesson.tracksRackReleases ||
+      !CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter })) return null;
+  const cut = wasThinned(view, 1);
+  // A later thinning may have replaced the opening trees in an older save.
+  // Advancing time after a single cut gives no evidence of another thinning.
+  if (cut && wasThinned(view, 2)) {
+    const years = (view.events || []).filter(event => event.areas?.some(area => area.fells?.length))
+      .map(event => event.ecologicalYear);
+    if (years.some(year => year < 4) && years.some(year => year >= 4)) return null;
+  }
+  for (const card of lesson.steps) {
+    if (card === before || card.confirmWhenReady) break;
+    if (!card.cropRackOnly) continue;
+    // Executed orders lack pre-cut rival rankings. Accept a Rack 1 cut in
+    // place of the link only. The retained trees still have to be present.
+    if (cut && asksForRackRival(card)) continue;
+    if (!evaluateCheck(bindCheck(card.check, lesson), snapshot, checkInputOf(entry, card, view.sessionId))) return card;
+  }
+  return null;
 }
 
 function firstOpenStep(lesson, entry) {
@@ -378,6 +410,11 @@ function stageFourWait(lesson) {
   if (lesson?.scenarioId !== 'scenario-1') return '';
   const required = { 2: 4, 3: 8 }[lesson.stage];
   if (required && state.view?.source?.ecologicalYear < required) return 'Advance to Year ' + required + ' to start Stage ' + lesson.stage + '.';
+  if (lesson.stage > 1 && state.woodlandChosen && state.scenarioOneWoodland) {
+    const first = lessonById(scenarioOneLessonIds()[0]);
+    const entry = progress.lessons[first.lessonId];
+    if (entry && !entry.completed && missingRackMark(first, entry, snapshotOf(state))) return first.title;
+  }
   if (lesson.stage !== 4) return '';
   const baseline = progress.lessons['02-bringing-on-next-generation']?.baselines?.['advance-regen'];
   const year = stageFourYear(baseline?.sessionId === state.view?.sessionId ? baseline : null);
@@ -398,6 +435,19 @@ function startLesson(lessonId) {
   if (!progress || !isStartable(lesson)) return;
   const wait = stageFourWait(lesson);
   if (wait) { announce(wait); return; }
+  // Starting a later stage directly after doing the first thinning while
+  // paused earns the same completion as resuming at Year 4. Later management
+  // can then change the retained trees without reopening the first exercise.
+  if (lesson.stage > 1 && state.woodlandChosen && state.scenarioOneWoodland && scenarioOneLessonIds().includes(lessonId)) {
+    const first = lessonById(scenarioOneLessonIds()[0]);
+    const opening = progress.lessons[first.lessonId];
+    const snapshot = snapshotOf(state);
+    if (opening && !opening.completed && CHECKS.firstThinningDone(snapshot) &&
+        CHECKS.woodlandIsStarter(snapshot, { starter: first.starter })) {
+      for (const card of first.steps) markStepComplete(progress, first.lessonId, card.id);
+      activateStep(first, opening, null, snapshot);
+    }
+  }
   const entry = lessonEntry(progress, lesson.lessonId);
   const starting = !entry.completed && !currentStep(lesson, entry);
   state.candidateFilter = { crop: false, habitat: false };
@@ -1454,7 +1504,7 @@ function onConfirmStep(lessonId, stepId) {
   queueRender();
 }
 
-// The walk step (secondHalfAfterWalk) keeps the second half's candidate rings hidden until the player has come back from a 3D
+// The walk step (secondHalfAfterWalk) keeps guided cycling closed until the player has come back from a 3D
 // walk of Rack 1 (afterRackWalk below). Nobody is held there: the browser-only card (no desktop app) opens the half at once, and
 // the card offers "Mark it on the Woodland Map instead", also after a walk that was cancelled or never opened. The opened state is one flag on the step's own stored baseline,
 // for this woodland session only, so a reload keeps it and a new woodland or a Load starts closed again.
@@ -2519,10 +2569,13 @@ export function tutorialAfterRender(st) {
       dirty = true;
     }
     // A continuation can already contain the cut. Don't ask for the same orders again.
-    if (lesson.stage === 1 && !step.time && CHECKS.firstThinningDone(snapshot)) {
+    if (lesson.stage === 1 && !step.time && CHECKS.firstThinningDone(snapshot) &&
+        !missingRackMark(lesson, entry, snapshot)) {
+      // The cut has already been checked. Follow the stored sequence while
+      // advancing past it, even as activateStep captures this session's baselines.
       while (step && !step.time) {
         completeStep(lesson, entry, step, snapshot);
-        step = currentStep(lesson, entry);
+        step = lesson.steps.find(card => card.id === entry.activeStepId) || null;
       }
       dirty = true;
     }
@@ -2576,6 +2629,16 @@ export function tutorialAfterRender(st) {
       const readRivals = ['mark', 'rack1-framework', 'walk-mark', 'overhead-scan', 'draft-review', 'rack2-thinning', 'thinning-execute'].includes(step.id);
       const rivals = readRivals ? rackRivals(st.view, step) : null;
       if (updateRack1ReleaseLinks(st.view, entry.baselines.crop, st.batch || finishedBatch, rivals)) dirty = true;
+      // A loaded plan can have orders before the fenced ranking arrives.
+      // Keep the card stable while checking them. The live gate still blocks
+      // confirmation until the link is verified, including during retries.
+      if (step.id !== entry.activeStepId && asksForRackRival(step)) {
+        const orders = [...st.view.pending, ...(st.view.approved?.orders || [])];
+        if (!rivals && orders.some(order => order.areaId === rackIdsOf(st.view)?.[0])) {
+          if (dirty) persist();
+          return;
+        }
+      }
     }
     // A baseline taken before the whole-woodland read arrived is completed from evidence for that same woodland state only.
     for (const pending of new Set([baseline, checkBase])) {
@@ -2592,7 +2655,9 @@ export function tutorialAfterRender(st) {
     if (fillThenCompetition(st, entry)) dirty = true;
     // confirmWhenReady: only the player's finish button completes the step (onConfirmStep), never the woodland by itself.
     let ready = step.kind === 'action' && !step.confirmWhenReady &&
-      evaluateCheck(spec, snapshot, checkInputOf(entry, step, st.view.sessionId));
+      (evaluateCheck(spec, snapshot, checkInputOf(entry, step, st.view.sessionId)) ||
+        (lesson.tracksRackReleases && asksForRackRival(step) && wasThinned(st.view, 1) &&
+          CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter })));
     // Opening a living tree only arms Next. Both Next and Close go through the normal
     // inspection close path. A visit never carries into another session or a reload.
     if (step.holdInspection) {
@@ -2601,7 +2666,11 @@ export function tutorialAfterRender(st) {
         CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter });
     }
     if (step.time && !workPlanEmpty(snapshot)) ready = false;
-    if (ready) {
+    if (ready && step.id !== entry.activeStepId) {
+      // A restored prerequisite must not replace the original bookmark.
+      step = currentStep(lesson, entry);
+      queueRender();
+    } else if (ready) {
       completeStep(lesson, entry, step, snapshot);
       step = currentStep(lesson, entry);
       dirty = true;

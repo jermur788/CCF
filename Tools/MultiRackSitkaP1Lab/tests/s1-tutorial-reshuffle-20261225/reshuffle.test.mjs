@@ -53,9 +53,17 @@ const textOf = (node) => (node instanceof FakeNode ? node.children.map(textOf).j
 
 let runs = 0;
 async function start(completedStepIds, activeStepId, { desktop = true, completed = false, crop = [], habitat = ['MA-A-0122'], fells = [] } = {}) {
+  // Returning players have the opening designations and the linked rival in their plan.
+  const marked = completedStepIds.includes('mark');
+  const baselines = marked ? { crop: { sessionId: 's', workRevision: 0,
+    rack1ReleaseLinks: [['MA-A-0205', 'MA-A-0101']] } } : {};
+  if (marked) {
+    if (!crop.length) crop = ['MA-A-0101', 'MA-A-0102', 'MA-A-0103'];
+    if (!fells.length) fells = ['MA-A-0205'];
+  }
   const nodes = new Map();
   const memory = new Map([[STORAGE_KEY, JSON.stringify({ schemaVersion: 1, opening: 'guided', activeLessonId: LESSON.lessonId, simplifyOverride: false,
-    lessons: { [LESSON.lessonId]: { completedStepIds, completed, activeStepId, baselines: {}, thenSnapshot: null } } })]]);
+    lessons: { [LESSON.lessonId]: { completedStepIds, completed, activeStepId, baselines, thenSnapshot: null } } })]]);
   const frames = [];
   const byId = (id) => {
     if (!nodes.has(id)) { const node = new FakeNode(); node.setAttribute('id', id); nodes.set(id, node); }
@@ -75,6 +83,8 @@ async function start(completedStepIds, activeStepId, { desktop = true, completed
   // Trees 1xx stand in the first half of Rack 1 and 2xx in the second.
   const trees = [30, 10].flatMap((zm, side) => Array.from({ length: 6 }, (_, i) => ({ treeId: 'MA-A-0' + (side + 1) + '0' + i, isLiving: true, zm })))
     .concat({ treeId: 'MA-A-0122', isLiving: true, zm: 30 });
+  const executed = completedStepIds.includes('thinning-execute');
+  if (executed) fells = [];
   const woodland = { crop: [...crop], habitat: [...habitat], fells: [...fells], approved: false };
   const page = { runner, woodland, text: () => textOf(byId('learn-step')),
     button: (id) => findAll(byId('learn-step'), (node) => node.getAttribute('id') === id)[0],
@@ -88,7 +98,8 @@ async function start(completedStepIds, activeStepId, { desktop = true, completed
       areas: [{ areaId: 'MA-A', cropTreeIds: [...woodland.crop], habitatTreeIds: [...woodland.habitat], trees },
         { areaId: 'MA-B', cropTreeIds: [], habitatTreeIds: [], trees: [{ treeId: 'MA-B-0013', isLiving: true, zm: 12 }] }],
       woodlandSummary: { cropTreeCount: woodland.crop.length, habitatTreeCount: woodland.habitat.length, basalAreaM2PerHa: 44, averageDbhCm: 21, livingCount: 288 },
-      pending: woodland.approved ? [] : orders, approved: woodland.approved ? { orders } : null, events: [] };
+      pending: woodland.approved ? [] : orders, approved: woodland.approved ? { orders } : null, events: executed ? [{ workRevision: 1,
+        areas: ['MA-A', 'MA-B'].map(areaId => ({ areaId, fells: [{ treeId: areaId + '-0205' }] })) }] : [] };
     runner.tutorialAfterRender(state);
     for (let i = 0; i < 5 && frames.length; i++) frames.splice(0).forEach((run) => run());
   };
@@ -189,7 +200,7 @@ for (const [outcome, rackIndex, stage, ready] of [
 
 for (const id of ['rack1-framework', 'walk-mark']) {
   test(id + ' in a browser accepts a deliberate finish without new rival orders', async () => {
-    const page = await start(passed(id), id, { desktop: false, crop: ['MA-A-0101', 'MA-A-0202'] });
+    const page = await start(passed(id), id, { desktop: false, crop: ['MA-A-0101', 'MA-A-0102', 'MA-A-0202'] });
     assert.match(page.text(), /Show Crop Candidates/);
     assert.doesNotMatch(page.text(), /Walk This Rack in 3D/);
     assert.equal(page.step(), id);

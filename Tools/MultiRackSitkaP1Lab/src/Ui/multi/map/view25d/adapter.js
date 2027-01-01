@@ -891,6 +891,7 @@ export function createView25dRenderer() {
     lastRenderMs = performance.now() - t0;
     renderCount += 1;
     updateHudReadouts();
+    if (!snapInfo.animating && !keyPanInfo.active && !presses.active && !inspection) deps?.onCandidateFrame?.();
   }
 
   function frameBounds(b, resetAngles) {
@@ -1726,6 +1727,7 @@ export function createView25dRenderer() {
     if (keyPanRaf) cancelAnimationFrame(keyPanRaf);
     keyPanRaf = 0;
     heldPanKeys.clear();
+    if (keyPanInfo.active) deps?.onCandidateFrame?.();
     keyPanInfo = { ...keyPanInfo, active: false };
   }
   function startKeyPan() {
@@ -1862,6 +1864,7 @@ export function createView25dRenderer() {
       setPolar(to);
       if (!overhead) controls.minPolarAngle = MIN_POLAR_RAD;
       snapInfo = { ...snapInfo, animating: false };
+      deps?.onCandidateFrame?.();
       // The pointer did not move: the pill stays on the tree hovered before the snap (re-placed beside its crown), and no
       // new tree is named from the still pointer until it moves.
       if (hoverHold) showHoverFor(hoverHold.pick);
@@ -3249,6 +3252,7 @@ export function createView25dRenderer() {
       }
       const press = presses.up(event);
       if (press.kind === 'none') return;
+      deps?.onCandidateFrame?.(); // a pan or orbit may have settled on either button
       lastPointer = { x: event.clientX, y: event.clientY };
       refreshCursorSoon(); // also after a 'released' chord, so the cursor does not stay on grab
       if (press.kind === 'released') return;
@@ -3306,7 +3310,7 @@ export function createView25dRenderer() {
         }));
       }
     };
-    onPointerCancel = () => { presses.cancel(); middleDown = null; setTreeCursor(false); };
+    onPointerCancel = () => { presses.cancel(); middleDown = null; setTreeCursor(false); deps?.onCandidateFrame?.(); };
     onContextLost = (event) => {
       event.preventDefault();
       webglErrors += 1;
@@ -3891,7 +3895,52 @@ export function createView25dRenderer() {
     };
   }
 
+  // Only settled Stand Map frames can give a reliable screen position.
+  function candidateView(kind) {
+    if (!currentBuild || !camera || inspection || snapInfo.animating || keyPanInfo.active || presses.active) return null;
+    const rings = currentBuild.management.candidates[kind];
+    return [camera.matrixWorld.elements, camera.projectionMatrix.elements,
+      rings.map(r => [r.treeId, r.xM, r.zM, r.overheadY, r.radiusM])];
+  }
+
+  // Test the outline against the controls
+  // and the painted labels, which are transparent to pointer hit testing.
+  function candidateObstruction(kind, status) {
+    const rings = currentBuild?.management.candidates[kind];
+    if (!rings?.length || !canvasEl || !camera) return null;
+    const bounds = canvasEl.getBoundingClientRect();
+    const labels = [...status.children]
+      .filter(el => !el.hidden && !el.classList.contains('sr-only'))
+      .map(el => el.getBoundingClientRect());
+    const stack = status.getBoundingClientRect();
+    const point = new Vector3();
+    let shift = 0;
+    for (const { xM, zM, overheadY, radiusM } of rings) {
+      let exposed = 0, underLabel = 0, bottom = 0;
+      for (let i = 0; i < 24; i++) {
+        const angle = i * Math.PI / 12;
+        point.set(xM + radiusM * Math.cos(angle), overheadY, sceneZFromWorldZ(zM + radiusM * Math.sin(angle))).project(camera);
+        const x = bounds.left + (point.x + 1) * bounds.width / 2;
+        const y = bounds.top + (1 - point.y) * bounds.height / 2;
+        bottom = Math.max(bottom, y);
+        const hit = document.elementFromPoint(x, y);
+        if (hit !== canvasEl && !status.contains(hit)) continue;
+        if (labels.some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) underLabel++;
+        else exposed++;
+      }
+      // Allow a little margin above three quarters of a clear outline.
+      if (exposed >= 20) return null;
+      if (!shift && exposed + underLabel >= 20) {
+        const offset = Math.ceil(bottom - stack.top) + 6;
+        if (stack.bottom + offset < bounds.bottom) shift = offset;
+      }
+    }
+    return { shift };
+  }
+
   const api = Object.freeze({
+    candidateView,
+    candidateObstruction,
     mount,
     render,
     setSelection,
