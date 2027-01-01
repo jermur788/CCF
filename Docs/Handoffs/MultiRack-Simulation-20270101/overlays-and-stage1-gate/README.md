@@ -1,6 +1,8 @@
 # Stand Map overlays and Stage 1 marking
 
-Held for owner review on `feat/multi-2d-overlays-and-stage1-gate-20270101`. The start was `722b4b6d8bcf630f8aa4c5ca51ba3594d81ba505`. Both reports reproduced there and on a disposable export of `1a52ffbe87f453e874cfee1b78fc167bbabaac1f`.
+Ported to `feat/multi-2d-overlays-stage1-gate-port-20270101` on `1a52ffbe87f453e874cfee1b78fc167bbabaac1f`. Only the 13 approved commits in `722b4b6d8..25982b668` were picked. The Stand Map retains Select Tree and the left-hand Tools box. The Inspect Cell bottom bar, Survey pin, extra Skip choices, walk planting and tutorial wording changes are excluded. Port evidence goes in `~/ccf-scratch/overlays-port-20270101-evidence/`.
+
+Both reports originally reproduced on `722b4b6d8` and a disposable export of `1a52ffbe8`.
 
 ## What the player saw
 
@@ -34,4 +36,4 @@ The `b3-repro` and `b3-final` folders contain the before and after runs. The dri
 
 The external folder `overlays-and-gate-20270101-evidence` holds the original evidence, `repair-before`, `repair-final` and `verification.log`. Comparison PNGs identify each revision. At 1280×720 and 1920×1080 the driver checks mounted mesh counts, eligible IDs and 72 independent outline samples against canvas hits and rectangles of pointer-transparent chrome. At least one ring must be 75% clear. It tests Stage 1 Steps 2, 4 and 10, Stages 2–4 and the Builder replica. Marking R1-75, R1-96 and R1-122 in Builder Rack 1 exhausted Habitat suggestions and correctly left no rings.
 
-The three legacy startup failures (floating tutorial, playtest controls and map-first lenses) predate the repair. The current lens, half, Inspect Cell and walk drivers cover the live routes. The walk test uses a simulated desktop receiver with the real local bridge. No Unity, native desktop session, physical display, historic binary saves or exhaustive playthrough of every card was tested. Manual panning outside the rack remains under player control.
+The original review reported three pre-existing startup failures (floating tutorial, playtest controls and map-first lenses) on its own branch. The walk test uses a simulated desktop receiver with the real local bridge. No Unity, native desktop session, physical display, historic binary saves or exhaustive playthrough of every card was tested. Manual panning outside the rack remains under player control.
