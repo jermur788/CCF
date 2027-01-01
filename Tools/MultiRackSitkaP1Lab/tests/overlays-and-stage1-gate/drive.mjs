@@ -187,7 +187,8 @@ await withFreshServer(async ({ url }) => {
     assert.equal((await marks())[0], 2);
     await save('year8');
     await load('year8');
-    await step('gap');
+    assert.ok(['gap', 'inspect-gap'].includes(await card()), 'still in Stage 3 after changing the original trees');
+    assert.equal((await marks())[0], 2);
     await skip(12);
     await chooseStage('s1-04-expanding-light');
     await step('cycle-rhythm');
@@ -351,10 +352,15 @@ await withFreshServer(async ({ url }) => {
           if (id && seen.at(-1) !== id) seen.push(id);
         }).observe(document.querySelector('#learn-step'), { childList: true, subtree: true });
       });
+      // A transient failure must leave the bookmark alone until the fenced retry.
+      let reads = 0;
+      await page.route('**/rack-snapshot?rack=0', route => ++reads === 1
+        ? route.fulfill({ status: 503, json: {} }) : route.continue());
       await load('marked');
       await step('walk-mark');
       const cards = await page.evaluate(() => seen);
-      console.log('pending save cards', cards);
+      console.log('pending save cards', cards, 'ranking requests', reads);
+      assert.ok(reads >= 2);
       assert.ok(!cards.includes('mark'));
       assert.deepEqual(await marks(), [3, 1, 1]);
     } else {
