@@ -239,10 +239,14 @@ internal sealed partial class PlayerApi
         routes.Add("api/multi/manifest", new("GET", WriteMultiManifestAsync));
         // Phase 1 Save/Load: server-managed named slots only (no path, upload or download). Save captures under the engine
         // lock and writes outside it; Load validates and publishes inside it; a refusal changes nothing.
+        routes.Add("api/multi/checkpoints", new("GET", ReadCheckpointAsync));
+        routes.Add("api/multi/checkpoints/save", new("POST", context => MultiSaveAsync(context, checkpoint: true)));
+        routes.Add("api/multi/checkpoints/load", new("POST", context => MultiLoadAsync(context, checkpoint: true)));
+        routes.Add("api/multi/checkpoints/recover", new("POST", context => MultiRecoverAsync(context, checkpoint: true)));
         routes.Add("api/multi/saves", new("GET", ReadMultiSavesAsync));
-        routes.Add("api/multi/save", new("POST", MultiSaveAsync));
-        routes.Add("api/multi/load", new("POST", MultiLoadAsync));
-        routes.Add("api/multi/saves/recover", new("POST", MultiRecoverAsync));
+        routes.Add("api/multi/save", new("POST", context => MultiSaveAsync(context, checkpoint: false)));
+        routes.Add("api/multi/load", new("POST", context => MultiLoadAsync(context, checkpoint: false)));
+        routes.Add("api/multi/saves/recover", new("POST", context => MultiRecoverAsync(context, checkpoint: false)));
         routes.Add("api/multi/hit", new("POST", MultiHitTestAsync));
         routes.Add("api/multi/cell", new("POST", ReadMultiCellAsync));
         routes.Add("api/multi/scots-pine/tree", new("POST", ReadMultiScotsPineTreeAsync));

@@ -11,6 +11,72 @@ internal sealed partial class PlayerApi
 {
     // ---- Phase 1 Save v2 & Phase 2A-2 Save v3 (C-V3) -------------------------------------------------------------------
 
+    private const string MyCheckpoint = "my-stage3";
+    private const string AgentCheckpoint = "agent-stage3";
+
+    // A separate store keeps even an ordinary slot called "my-stage3" independent of the checkpoint.
+    private SaveV3Slots CheckpointStore(string? slot)
+    {
+        if (slot != MyCheckpoint)
+            throw new P1Refusal("CheckpointUnknown", "Only My Stage 3 Checkpoint can be changed.");
+        try
+        {
+            return new SaveV3Slots(Phase1SaveSlots.OpenOrCreate(Path.Combine(saveV3Slots.Directory, "checkpoints")));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new P1Refusal("CheckpointUnavailable", "Cannot open the local checkpoint folder.");
+        }
+    }
+
+    private static void RequireStageThree(MultiSessionState stand, int year, bool agent = false)
+    {
+        if (year < 8 || (agent && year != 8) || stand.Recipe is null || !Year0RackClearance.AppliesTo(stand.Recipe)
+            || stand.Session.SelectedModels.IsEconomyEnabled || IsScenarioOneReplicaState(stand))
+            throw new P1Refusal("CheckpointWrongStand", "Stage 3 needs a Scenario 1 woodland at Year 8 or later.");
+    }
+
+    private MultiDecodedSave ReadCheckpoint(string? slot)
+    {
+        MultiDecodedSave save;
+        try
+        {
+            save = slot == AgentCheckpoint
+                ? SaveV3Codec.DecodeAny(MultiEmbeddedAsset("SitkaP1.Ui.agent-stage3.ccf2d.json"))
+                : CheckpointStore(slot).Load(MyCheckpoint, v2Expectation: null);
+        }
+        catch (InvalidOperationException)
+        {
+            throw new P1Refusal("CheckpointUnavailable", "The Agent Stage 3 Checkpoint is missing from this build.");
+        }
+        if (save.V3 is null || save.BuiltInStand is not null)
+            throw new P1Refusal("CheckpointIncompatible", "This checkpoint is not a self-contained Scenario 1 woodland.");
+        return save;
+    }
+
+    private Task ReadCheckpointAsync(HttpContext context)
+    {
+        try
+        {
+            lock (multiHost.SyncLock)
+            {
+                var store = CheckpointStore(MyCheckpoint);
+                var info = store.Inspect(MyCheckpoint);
+                var header = info.PrimaryExists && info.PrimaryRefusal is null
+                    ? store.Load(MyCheckpoint, v2Expectation: null).Header : null;
+                return WriteJsonAsync(context, 200, new
+                {
+                    exists = info.PrimaryExists, year = header?.EcologicalYear, savedUtc = header?.SavedUtc,
+                    recoverable = info.PrimaryRefusal is not null && info.BackupExists && info.BackupRefusal is null,
+                });
+            }
+        }
+        catch (P1Refusal refusal)
+        {
+            return WriteJsonAsync(context, 409, new { refusal = new Notice(refusal.Code, refusal.Message) });
+        }
+    }
+
     // Lists every server-managed slot (v2 and v3). Valid self-contained v3 Forest Maker saves (Money On or Off) show
     // status="valid" and canLoad=true even when another stand is currently open (loading swaps the host atomically);
     // built-in stand saves (old v2 files, and v3 files with a builtInStand block) require an exact identity match with the
@@ -121,7 +187,7 @@ internal sealed partial class PlayerApi
     // only) and a genesisRecipe block for Forest Maker stands.
     // Lock order (the only one used anywhere): multiHost.SyncLock first, then the save-slot lock. Recover uses the same order,
     // and no path takes a slot lock and then multiHost.SyncLock, so Save and Recover on one slot can never deadlock.
-    private async Task MultiSaveAsync(HttpContext context)
+    private async Task MultiSaveAsync(HttpContext context, bool checkpoint)
     {
         var request = await ReadMultiRequestAsync<MultiSaveRequest>(context, MultiSaveMembers);
         if (request is null) return;
@@ -141,9 +207,12 @@ internal sealed partial class PlayerApi
                 inspectionBlock = InspectionBlockerLocked();
                 if (inspectionBlock is null)
                 {
-                    using (saveV3Slots.LockSlot(slot))
+                    if (checkpoint)
+                        RequireStageThree(multiHost.Current, multiHost.Current.Session.ReadView().Source.EcologicalYear);
+                    var store = checkpoint ? CheckpointStore(slot) : saveV3Slots;
+                    using (store.LockSlot(slot))
                     {
-                        var (exists, generation) = saveV3Slots.NextGeneration(slot);
+                        var (exists, generation) = store.NextGeneration(slot);
                         if (exists && !request.ReplaceExisting)
                             throw new P1Refusal("SlotExists",
                                 "slot '" + slot + "' already holds a save; replacing it needs explicit confirmation");
@@ -157,7 +226,7 @@ internal sealed partial class PlayerApi
                             : WithoutScenarioOneReplicaSaveMarker(label, slot);
                         (schemaVersion, bytes) = capturedState.Session.CaptureSaveBytes(request.Fence!, savedLabel, generation);
                         var marker = capturedState.Session.ProgressMarker();
-                        result = saveV3Slots.Save(slot, bytes, request.ReplaceExisting);
+                        result = store.Save(slot, bytes, request.ReplaceExisting);
                         // Publish before unlocking so survey load and later saves see the completed save.
                         multiHost.MarkPersisted(capturedState, marker);
                     }
@@ -186,7 +255,7 @@ internal sealed partial class PlayerApi
     // Loads either a built-in stand save (an old frozen Save v2 slot, or a C-V3 slot with a builtInStand block) into the
     // matching open built-in session, or a self-contained Forest Maker C-V3 slot (regenerating the stand from its embedded
     // recipe, restoring all state + blocks, and atomically swapping the host).
-    private async Task MultiLoadAsync(HttpContext context)
+    private async Task MultiLoadAsync(HttpContext context, bool checkpoint)
     {
         var request = await ReadMultiRequestAsync<MultiLoadRequest>(context, MultiLoadMembers);
         if (request is null) return;
@@ -195,7 +264,7 @@ internal sealed partial class PlayerApi
         P1Refusal? loadFailure = null;
         try
         {
-            loaded = saveV3Slots.Load(request.Slot!, v2Expectation: null);
+            loaded = checkpoint ? ReadCheckpoint(request.Slot) : saveV3Slots.Load(request.Slot!, v2Expectation: null);
         }
         catch (P1Refusal refusal)
         {
@@ -205,6 +274,7 @@ internal sealed partial class PlayerApi
         MultiAreaLoadResult result;
         MultiAreaCompositeUiSnapshot snapshot;
         MultiSessionState current;
+        MultiSessionState? staged = null;
         int totalRecordedYears;
         bool economyEnabled;
         MultiEconomySnapshotDto? economy;
@@ -268,7 +338,12 @@ internal sealed partial class PlayerApi
                     var (restoredSession, restoredExperiment, loadResult) = MultiAreaContinuation.RestoreFromV3(loaded.V3!);
                     var candidate = WithScenarioOneReplicaBadgeIfSaved(
                         MultiSessionHost.WrapRestoredV3(restoredSession, restoredExperiment), loaded.Header.Label);
-                    multiHost.SwapLocked(candidate);
+                    if (checkpoint)
+                    {
+                        RequireStageThree(candidate, loaded.Header.EcologicalYear, request.Slot == AgentCheckpoint);
+                        staged = candidate;
+                    }
+                    else multiHost.SwapLocked(candidate);
                     result = loadResult;
                 }
                 catch (P1Refusal refusal)
@@ -279,9 +354,9 @@ internal sealed partial class PlayerApi
             }
 
             // A committed load replaces the playable woodland, so it also ends any survey inspection (same lock, same commit).
-            if (result.RefusalCode is null) ClearInspectionLocked();
+            if (result.RefusalCode is null && staged is null) ClearInspectionLocked();
 
-            current = multiHost.Current;
+            current = staged ?? multiHost.Current;
             snapshot = current.Adapter.ReadCompositeUiSnapshot();
             totalRecordedYears = current.Session.ReadHistoryIndex(pageSize: 1).TotalRecordedYears;
             economyEnabled = current.Session.SelectedModels.IsEconomyEnabled;
@@ -303,10 +378,31 @@ internal sealed partial class PlayerApi
                 frame.PayloadBudgetExceeded, economyEnabled, economy, hasUnsavedProgress, experimentBadge, recipeDto,
                 frame.PruneLogTruncated), ResponseJson),
             sessionState: current);
+        // A checkpoint is ready only when its whole two-rack reply fits. Recheck authority after serialization.
+        if (staged is not null && !bounded.PayloadBudgetExceeded && rawBytes.Length <= budget.HardMaxViewBytes)
+        {
+            try
+            {
+                lock (multiHost.SyncLock)
+                {
+                    if (!ReferenceEquals(multiHost.Current, capturedState))
+                        throw new P1Refusal("PlayerSessionMismatch", "The active woodland changed. Try again.");
+                    capturedState.Session.RequireCurrentFence(request.Fence!);
+                    multiHost.SwapLocked(staged);
+                    ClearInspectionLocked();
+                    walk = null;
+                }
+            }
+            catch (P1Refusal refusal)
+            {
+                await WriteJsonAsync(context, 409, new { refusal = new Notice(refusal.Code, refusal.Message) });
+                return;
+            }
+        }
         await WriteBoundedBytesAsync(context, StatusOf(result.RefusalCode), rawBytes, budget, bounded.PayloadBudgetExceeded);
     }
 
-    private async Task MultiRecoverAsync(HttpContext context)
+    private async Task MultiRecoverAsync(HttpContext context, bool checkpoint)
     {
         var request = await ReadMultiRequestAsync<MultiSlotRequest>(context, MultiRecoverMembers);
         if (request is null) return;
@@ -322,11 +418,12 @@ internal sealed partial class PlayerApi
                 if (inspectionBlock is null)
                 {
                     // Save also holds multiHost.SyncLock, so the primary cannot change between this check and the restore.
-                    if (IsUnknownBuiltInStand(saveV3Slots.Inspect(request.Slot!)))
+                    var store = checkpoint ? CheckpointStore(request.Slot) : saveV3Slots;
+                    if (IsUnknownBuiltInStand(store.Inspect(request.Slot!)))
                         throw new P1Refusal("SlotPrimaryIncompatible", "slot '" + request.Slot +
                             "' holds a save of a built-in stand this build does not have, most likely from a newer build; " +
                             "restoring its backup would overwrite that save, so nothing was changed");
-                    result = saveV3Slots.RecoverFromBackup(request.Slot!);
+                    result = store.RecoverFromBackup(request.Slot!);
                 }
             }
             if (inspectionBlock is not null)
