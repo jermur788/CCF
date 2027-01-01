@@ -1861,13 +1861,17 @@ public sealed class RackFirstWalkTests
             var now = walk.Frame();
             Assert.That((now.Step, now.Lens), Is.EqualTo((RackStep.LookAround, (RackLens?)RackLens.Off)));
             Assert.That(now.Cue.Shown, Is.False);
-            Assert.That(now.Guide.Copy, Does.Contain("crown").And.Contain("Crop Tree"));
+            Assert.That(now.Guide.Copy, Is.EqualTo(RackCoach.Introduction("R1-99").Copy));
             Assert.That(now.Guide.How, Does.Contain("Enter").And.Contain("R1-99"));
             walk.Stand.DismissIntroduction();
             walk.Stand.Look(Starter);
             now = walk.Frame();
             Assert.That((now.Step, now.Page), Is.EqualTo((RackStep.FirstCrop, RackPage.Inspect)));
             Assert.That(now.InspectNote, Does.Contain("strong Crop Tree"));
+            var root = new VisualElement();
+            new RackWalkHud(root).Render(now);
+            Assert.That(root.Q("walk-guide").Q<Button>().style.display.value, Is.EqualTo(DisplayStyle.None));
+            Assert.That(RackKeys.TogglePanel(walk.Display, true), Is.False);
             now = await walk.Mark(Starter, "CropTree");
             Assert.That(now.Inspection.Mark, Is.EqualTo("CropTree"));
             Assert.That(now.Step, Is.EqualTo(RackStep.FirstRival));
