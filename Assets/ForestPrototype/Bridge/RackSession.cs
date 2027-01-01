@@ -1050,8 +1050,9 @@ internal sealed class RackSession : IDisposable
             catch (Exception ex) when (Problem == null && !Closing &&
                 (ex is TaskCanceledException || ex is HttpRequestException))
             {
-                // Transport loss is ambiguous. Replay exactly the original body.
-                reply = await Request("proposals", body);
+                // A slow Stand Map may already have planted the tree. Give its
+                // exact replay more time, still linked to the walk's exit token.
+                reply = await Request("proposals", body, timeoutMs: 4000);
             }
             if (reply == null)
             {

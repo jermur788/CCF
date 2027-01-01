@@ -351,6 +351,34 @@ public sealed class RackPlantingTests
         Assert.That(b.Proposals.Count, Is.EqualTo(1));
     }
 
+    [Test]
+    public void SlowReplayWaitsForConfirmationAndCreatesJustOneUndo()
+    {
+        var b = Enabled();
+        b.Planting = body => b.Proposals.Count == 1 ? throw new TaskCanceledException() : Reply(b, body);
+        var replay = b.Hold("proposals", 2);
+        RackSessionTests.Run(b, async s =>
+        {
+            int confirmations = 0;
+            s.PlantingConfirmed += _ => confirmations++;
+            Assert.That(s.Plant("beech", 3, 5), Is.True);
+            await RackSessionTests.WaitFor(() => b.Proposals.Count == 2);
+            await Task.Delay(1800);
+            Assert.That(s.SendingPlanting, Is.True);
+            Assert.That(confirmations, Is.Zero);
+            Assert.That(s.Plant("sessile-oak", 4, 6), Is.False);
+            Assert.That(JToken.DeepEquals(b.Proposals[0], b.Proposals[1]), Is.True);
+            replay.SetResult(true);
+            await RackSessionTests.WaitFor(() => !s.Sending);
+            Assert.That(confirmations, Is.EqualTo(1));
+            s.Undo();
+            await RackSessionTests.WaitFor(() => !s.Sending);
+            s.Undo();
+            Assert.That(b.Proposals.Count, Is.EqualTo(3));
+            Assert.That((string)b.Proposals.Last()["planting"][0]["kind"], Is.EqualTo("Remove"));
+        });
+    }
+
     [TestCase("lost")]
     [TestCase("stale")]
     [TestCase("twice")]
