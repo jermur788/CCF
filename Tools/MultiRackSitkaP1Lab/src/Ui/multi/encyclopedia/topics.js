@@ -164,7 +164,7 @@ export const TOPICS = Object.freeze([
         { list: [
           'Shift + 2 switches to it.',
           'Choose Light Guide, Undergrowth or Natural Seedlings in Overlays.',
-          'Plant and Spot Clear appear above the lens bar. Click the active tool again or press Esc to return to Select Tree. Planting waits until you execute the Work Plan.',
+          'Plant and Spot Clear appear above the lens bar. Click the active tool again or press Esc to turn it off. Planting waits until you execute the Work Plan.',
           'Inspect Cell reports the light, bramble and bracken cover, browse pressure and any seedlings in that patch.',
         ] },
         { h: 'What to look for' },

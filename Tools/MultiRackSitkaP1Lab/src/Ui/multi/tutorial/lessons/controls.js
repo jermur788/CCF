@@ -20,7 +20,7 @@ export const LESSON = Object.freeze({
       id: 'lenses-tools',
       kind: 'read',
       prompt: 'Lenses change what you see; tools change what you do.',
-      how: 'Use the lens bar at the foot of the map (or hold Shift and press the lens number: Shift + 1 Woodland, Shift + 2 Regeneration) to switch lens. Woodland is the main view: click any tree there to read it, mark it and tick its rivals.\n\nG cycles the candidate rings: Crop candidates, then Habitat candidates, then off. Inspect Cell sits beside the lens bar. Regeneration adds Plant and Spot Clear above it. Click the active tool again or press Esc to return to Select Tree.',
+      how: 'Use the lens bar at the foot of the map (or hold Shift and press the lens number: Shift + 1 Woodland, Shift + 2 Regeneration) to switch lens. Woodland is the main view: click any tree there to read it, mark it and tick its rivals.\n\nG cycles the candidate rings: Crop candidates, then Habitat candidates, then off. Inspect Cell sits beside the lens bar. Regeneration adds Plant and Spot Clear above it. Click the active tool again or press Esc to turn it off.',
     }),
     Object.freeze({
       id: 'crop-and-competitors',

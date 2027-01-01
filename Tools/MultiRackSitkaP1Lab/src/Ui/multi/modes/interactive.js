@@ -67,9 +67,9 @@ import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_G
       target.focus();
     }
     const msgs = {
-      tree: 'Select Tree mode active: clicking a crown or planted sapling inspects it. Draft Fell ticks preserved.',
+      tree: 'No tool on: clicking a crown or planted sapling inspects it. Draft Fell ticks preserved.',
       cell: 'Inspect Cell mode active: click any 2.5 m cell inside the rack to inspect or queue ClearUndergrowth. Draft Fell ticks preserved; press Escape to return.',
-      plant: 'Click a ground square to plant, then choose Queue to Work Plan. Press Escape to return to Select Tree.',
+      plant: 'Click a ground square to plant, then choose Queue to Work Plan. Press Escape to turn Plant off.',
       spot: 'Spot Clear mode active (snap OFF): click any point on the map for a provisional seedling-free 0.564 m preview, then Queue Spot Clear. Draft Fell ticks preserved; press Escape to return.',
     };
     announce(msgs[mode]);
@@ -249,7 +249,7 @@ import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_G
       actionsBox.hidden = true;
       summaryBox.replaceChildren(
         el('p', null, 'Click any spot inside ' + areaName(state.areaId) + ' to check the light, undergrowth and seedlings.'),
-        el('p', { class: 'small-note' }, 'Inspecting is read-only: draft Fell ticks and Work Plan are unchanged. Press Escape or Exit cell mode to return to Select Tree.'));
+        el('p', { class: 'small-note' }, 'Inspecting is read-only: draft Fell ticks and Work Plan are unchanged. Press Escape or Exit cell mode to turn it off.'));
       cohortsBox.replaceChildren();
       treesBox.hidden = true;
       techBox.hidden = true;

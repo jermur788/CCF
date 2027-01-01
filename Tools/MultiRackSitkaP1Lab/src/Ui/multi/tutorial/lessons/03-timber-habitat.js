@@ -202,7 +202,7 @@ export const S2_HILLSIDE_GROUND = Object.freeze({
       title: 'Contours & Ground Cells',
       prompt: 'Show the contour lines and inspect a ground cell.',
       note: 'Contour lines join places at the same height. They start off in the angled view and on in Overhead (O). Each view remembers your choice.\n\nUse Inspect Cell beside the lens bar to read any 2.5 m spot\'s elevation, slope, exposure, moisture and simulated light, or toggle Soil Moisture inside Overlays.',
-      how: 'If the lines are hidden, click Contours at the bottom of the map. Follow a line across the hillside. Choose Inspect Cell and click near the high west edge, then lower down on the east side. Compare the heights and slopes. Press Esc to return to Select Tree.',
+      how: 'If the lines are hidden, click Contours at the bottom of the map. Follow a line across the hillside. Choose Inspect Cell and click near the high west edge, then lower down on the east side. Compare the heights and slopes. Press Esc to turn Inspect Cell off.',
       why: 'Ground shape controls where water sheds or gathers and which trees catch the wind, so checking both contours and individual cells grounds every marking choice.',
       guide: Object.freeze({ focusId: 'view25d-contours' }),
     }),

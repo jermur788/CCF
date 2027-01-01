@@ -585,9 +585,9 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
   function buildMapStatusText(reference, draftCount) {
     const view = state.view;
     if (!view) return '';
-    if (state.mapMode === 'cell') return 'Inspect Cell mode: click any 2.5 m cell inside the rack · Esc returns to Select Tree (draft Fell ticks kept)';
-    if (state.mapMode === 'plant') return 'Plant · Click the map to preview a point · Esc returns to Select Tree';
-    if (state.mapMode === 'spot') return 'Spot Clear mode (snap OFF): click map for seedling-free 0.564 m Draft preview · Esc returns to Select Tree (draft Fell ticks kept)';
+    if (state.mapMode === 'cell') return 'Inspect Cell mode: click any 2.5 m cell inside the rack · Esc turns it off (draft Fell ticks kept)';
+    if (state.mapMode === 'plant') return 'Plant · Click the map to preview a point · Esc turns it off';
+    if (state.mapMode === 'spot') return 'Spot Clear mode (snap OFF): click map for seedling-free 0.564 m Draft preview · Esc turns it off (draft Fell ticks kept)';
     if (state.batch) return 'Adding ' + (state.batch.confirmed.length + 1) + ' of ' + state.batch.ids.length + ' to the Fell plan…';
     if (state.queueRunning) return state.queueLabel || 'Queueing planting Work Plan orders in sequence…';
     if (view.approved) {
