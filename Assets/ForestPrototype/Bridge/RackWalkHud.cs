@@ -116,12 +116,12 @@ internal sealed class RackWalkHud : IRackHudView
         this.overhead = overhead;
         root.styleSheets.Add(Resources.Load<StyleSheet>("WalkOverlays"));
         layer = Box(root, "rack-hud");
+        journal = new RackTopLine();
+        layer.Add(journal);
         pinMarker = Box(layer, "ground-pin");
         pinMarker.StretchToParentSize();
         pinMarker.pickingMode = PickingMode.Ignore;
         pinMarker.generateVisualContent += DrawGroundPin;
-        journal = new RackTopLine();
-        layer.Add(journal);
         minimap = new RackMinimap(overhead);
         layer.Add(minimap);
         compass = Box(layer, "field-row", "walk-compass");
@@ -264,6 +264,8 @@ internal sealed class RackWalkHud : IRackHudView
         });
         // Never flash marking controls before the first state arrives.
         Visible(selectors, false);
+        Visible(pinRow, false);
+        Visible(pinMarker, false);
         Visible(notes, false);
         Visible(reticle, false);
         Visible(guide, false);
