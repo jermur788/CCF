@@ -122,7 +122,7 @@ export const STAGE_2 = Object.freeze({
     visit('follow-up', 'follow-up', 1, 'Walk Rack 1 again. Which crowns have grown into the space?',
       'Choose Walk Rack 1 in 3D. Leave a tree alone if its crown has room. Where it is crowded, choose one or two rivals. Keep at most one new tree in a genuine gap.',
       'A crown that needed help four years ago may have enough light now.',
-      'Revisit the marked Crop Trees in Rack 1.', 'Use Overhead (O) and Select Tree. Turn off candidate rings to Tab through your Crop Trees. Check rivals in the Tree panel. Leave a tree alone if its crown has room. Otherwise choose one or two rivals. Keep at most one new tree in a suggested gap.'),
+      'Revisit the marked Crop Trees in Rack 1.', 'Use Overhead (O). If a tool is on, press Esc to return to Select Tree. Turn off candidate rings to Tab through your Crop Trees. Check rivals in the Tree panel. Leave a tree alone if its crown has room. Otherwise choose one or two rivals. Keep at most one new tree in a suggested gap.'),
     read('rack1-check', 'Check Rack 1 on the Stand Map.', 'Look over your Rack 1 marks before you copy them. Dashed amber rings show trees marked for Fell. Select a tree to change its mark. If the crowns have room, leave Rack 1 as it is.',
       null),
     read('wave2', 'How much of this treatment belongs in Rack 2?', extend, null,

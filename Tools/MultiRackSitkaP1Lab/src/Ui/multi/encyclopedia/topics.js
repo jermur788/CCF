@@ -105,7 +105,7 @@ export const TOPICS = Object.freeze([
         'Use it to get your bearings: where the racks run, how closely the crowns touch, where the gaps are, and which trees are Crop Trees or already in the Work Plan.',
         { list: [
           'Shift + 1 switches to it.',
-          'Its tools are Select Tree and Inspect Cell.',
+          'Select Tree is the default. Choose Inspect Cell beside the lens bar to read the ground. Click it again or press Esc to return to trees.',
           'Click a tree to read it in the Tree tab, mark Crop or Habitat Trees, and tick its rivals 1 to 5.',
           'G cycles the Crop and Habitat candidate rings (Overlays has the same switches).',
           'The status bar readings, Avg diameter and Basal area, describe the whole woodland whichever lens you use.',
@@ -164,7 +164,7 @@ export const TOPICS = Object.freeze([
         { list: [
           'Shift + 2 switches to it.',
           'Choose Light Guide, Undergrowth or Natural Seedlings in Overlays.',
-          'Its tools are Select Tree, Inspect Cell, Plant and Spot Clear. Nothing is planted until you choose Plant yourself and the Work Plan is executed.',
+          'Plant and Spot Clear appear above the lens bar. Click the active tool again or press Esc to return to Select Tree. Planting waits until you execute the Work Plan.',
           'Inspect Cell reports the light, bramble and bracken cover, browse pressure and any seedlings in that patch.',
         ] },
         { h: 'What to look for' },

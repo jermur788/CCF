@@ -50,6 +50,7 @@ import { PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeA
       return;
     }
     if (state.mapMode === mode) return;
+    const toggle = byId('mode-' + (mode === 'tree' ? state.mapMode : mode));
     state.mapMode = mode;
     state.cellPick += 1;
     state.cellLoading = false;
@@ -59,7 +60,9 @@ import { PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeA
     byId('pane-tree').scrollTop = 0;
     hooks.renderAll();
     if (moveFocus) {
-      byId('mode-' + mode).focus();
+      // A simplified lesson can hide Plant or Spot Clear as soon as it is switched off.
+      const target = toggle.checkVisibility && !toggle.checkVisibility() ? byId('mode-cell') : toggle;
+      target.focus();
     }
     const msgs = {
       tree: 'Select Tree mode active: clicking a crown or planted sapling inspects it. Draft Fell ticks preserved.',
