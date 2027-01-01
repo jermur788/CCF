@@ -24,8 +24,9 @@ internal sealed class RackGroundPin
             if (text.Type != JTokenType.String || (string)text is not { Length: > 0 and <= 120 } value ||
                 value.Any(char.IsControl)) return null;
             // Keep the compass on one line even with Unicode separators or direction overrides.
-            string plain = string.Concat(value.Where(c => !char.IsSeparator(c) && char.GetUnicodeCategory(c) !=
-                System.Globalization.UnicodeCategory.Format || c == ' ')).Trim();
+            string plain = string.Concat(value.Where(c => char.GetUnicodeCategory(c) is not
+                (System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.LineSeparator
+                    or System.Globalization.UnicodeCategory.ParagraphSeparator))).Trim();
             if (plain.Length > 0) label = plain;
         }
 

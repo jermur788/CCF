@@ -55,6 +55,19 @@ public sealed class RackFieldVisitTests
         Assert.That(RackGroundPin.Read(Walk(pin), new JObject[0]), Is.Null);
 
     [Test]
+    public void DuplicatePinMembersCannotInvalidateTheWalkOrRelaxTheLeaseChecks()
+    {
+        const string duplicate = @"{""groundPin"":{""x"":1,""x"":2}}";
+        Assert.That(RackSession.ParseReply(duplicate)["groundPin"], Is.Null);
+        Assert.That(RackSession.ParseReply("{walk:" + duplicate + ",rackIndex:1}")["walk"]["groundPin"], Is.Null);
+        Assert.Throws<Newtonsoft.Json.JsonReaderException>(() =>
+            RackSession.ParseReply("{walk:" + duplicate + ",rackIndex:1,rackIndex:2}"));
+        var reply = RackSession.ParseReply(@"{walk:{""groundPin"":{label:'2026-12-31T12:30:01Z'}},expiresAtUtc:'2026-12-31T12:30:01Z'}");
+        Assert.That(reply["walk"]["groundPin"]["label"].Type, Is.EqualTo(JTokenType.String));
+        Assert.That(reply["expiresAtUtc"].Type, Is.EqualTo(JTokenType.Date));
+    }
+
+    [Test]
     public void PinLabelLimitCountsUtf16AndKeepsLiteralMarkup()
     {
         var snapshot = Walk("{x:10,z:30,rackId:'MA-A'}");

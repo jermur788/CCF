@@ -339,8 +339,50 @@ internal sealed class RackSession : IDisposable
                 Problem ??= route == "walk" ? Registration : "The Stand Map could not open this walk. Please try again.";
             throw new HttpRequestException();
         }
-        return JObject.Parse(await response.Content.ReadAsStringAsync(),
-            new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
+        string json = await response.Content.ReadAsStringAsync();
+        return ParseReply(json);
+    }
+
+    internal static JObject ParseReply(string json)
+    {
+        var strict = new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error };
+        if (!json.Contains("\"groundPin\"")) return JObject.Parse(json, strict);
+
+        // A label can look like an ISO timestamp. Keep it as literal text. If only the
+        // optional pin is malformed, retry without it, still rejecting duplicates elsewhere.
+        JObject Load(bool omitPin)
+        {
+            using var reader = new WalkReader(json, omitPin);
+            var result = JObject.Load(reader, strict);
+            while (reader.Read()) { } // Reject trailing content, just like JObject.Parse.
+            return result;
+        }
+        try { return Load(false); }
+        catch (JsonReaderException) { return Load(true); }
+    }
+
+    sealed class WalkReader : JsonTextReader
+    {
+        readonly bool omitPin;
+
+        public WalkReader(string json, bool omitPin) : base(new System.IO.StringReader(json)) => this.omitPin = omitPin;
+
+        public override bool Read()
+        {
+            while (base.Read())
+            {
+                if (TokenType != JsonToken.PropertyName) return true;
+                if (omitPin && (string)Value == "groundPin" && Path is "walk.groundPin" or "groundPin")
+                {
+                    Skip();
+                    continue;
+                }
+                DateParseHandling = (string)Value == "label" && Path is "walk.groundPin.label" or "groundPin.label"
+                    ? DateParseHandling.None : DateParseHandling.DateTime;
+                return true;
+            }
+            return false;
+        }
     }
 
     JObject LeaseBody() => new JObject { ["leaseId"] = lease };
