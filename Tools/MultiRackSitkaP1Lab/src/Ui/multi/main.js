@@ -7,7 +7,7 @@ import { initWalk } from './walk.js';
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, ensureScenarioTwo, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, guidedCropCandidates, isPaneSwitchKey, keepsTabForTyping, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
 import { discardForSkip, advanceYearLabel, askRackChoice, returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, returnRackOrders, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
-import { CHOICES_RESET_BY_LOAD_TEXT, askLoad, askRecover, choicesResetByLoad, endChoicesResetByLoad, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
+import { CHOICES_RESET_BY_LOAD_TEXT, askLoad, askRecover, initCheckpoints, choicesResetByLoad, endChoicesResetByLoad, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { forgetSurveyFile, openSurveyUpload, wireSurveyUpload } from './dialogs/survey-upload.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
 import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openDemo1Builder, openWoodlandDialog } from './dialogs/woodland.js';
@@ -5046,6 +5046,12 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
       showPane('details');
       refreshStructure();
       byId('structure-heading').focus();
+    });
+    initCheckpoints(askToConfirm, () => {
+      setDockCollapsed(false);
+      closeHistoryDrawer(false);
+      closeFloatingMenus();
+      showPane('tree', { callerDraws: true });
     });
     byId('saves-open').addEventListener('click', openSaveList);
     byId('saves-close').addEventListener('click', () => byId('saves-dialog').close());

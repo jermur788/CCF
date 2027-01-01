@@ -1620,6 +1620,17 @@
 <dialog id="saves-dialog" aria-labelledby="saves-title" aria-describedby="saves-intro">
   <h2 id="saves-title">Saved games</h2>
   <p id="saves-intro" class="note"></p>
+  <details id="playtest-checkpoints">
+    <summary>Playtest Checkpoints</summary>
+    <p id="checkpoint-status" class="small-note" role="status"></p>
+    <div class="save-actions">
+      <button type="button" class="small" id="checkpoint-agent">Start at Stage 3 (Agent Stand)</button>
+      <button type="button" class="small" id="checkpoint-mine" disabled>Start at Stage 3 (My Saved Stand)</button>
+      <button type="button" class="small" id="checkpoint-save" aria-describedby="checkpoint-reason" disabled>Save Current Stand as My Stage 3 Checkpoint</button>
+      <button type="button" class="small" id="checkpoint-recover" hidden>Restore My checkpoint backup</button>
+    </div>
+    <p id="checkpoint-reason" class="small-note"></p>
+  </details>
   <div class="save-form">
     <label for="save-slot">Slot name</label>
     <input id="save-slot" name="slot" type="text" autocomplete="off" spellcheck="false" maxlength="48"

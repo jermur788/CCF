@@ -242,6 +242,16 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
   // main.js keeps Scenario 1's opening veil up while a walk is starting, opening or open.
   hooks.walkActive = () => starting || Boolean(current) || dialog.open;
 
+  hooks.resetWalk = () => {
+    clearTimeout(timer);
+    current = fallback = receiptKey = null;
+    opening = false;
+    remember(null);
+    hideToast();
+    banner.hidden = byId('walk-changes').hidden = true;
+    if (dialog.open) dialog.close();
+  };
+
   hooks.renderWalk = () => {
     const reason = unavailable();
     button.disabled = Boolean(reason);
@@ -397,9 +407,10 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
   hooks.checkWalk = async () => {
     if (current || checking || starting) return;
     checking = true;
+    const resets = state.sessionResets;
     try {
       const walk = await request('walk');
-      if (current || starting) return;
+      if (current || starting || state.sessionResets !== resets) return;
       if (registration?.walkId && registration.walkId === walk.walkId && ['returned', 'cancelled', 'expired'].includes(walk.state)) {
         resumeWoodland();
         await finish(walk);

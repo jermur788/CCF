@@ -41,6 +41,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="../../fixtures/checkpoints/agent-stage3.ccf2d.json" LogicalName="SitkaP1.Ui.agent-stage3.ccf2d.json" />
     <None Remove="multi/**" />
     <EmbeddedResource Include="multi/multi.html" LogicalName="SitkaP1.Ui.multi.multi.html" />
     <EmbeddedResource Include="multi/multi.css" LogicalName="SitkaP1.Ui.multi.multi.css" />

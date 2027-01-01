@@ -55,6 +55,7 @@ function salvageLesson(entry) {
     activeStepId: typeof entry.activeStepId === 'string' ? entry.activeStepId : null,
     baselines: isPlainObject(entry.baselines) ? entry.baselines : {},
     thenSnapshot: isPlainObject(entry.thenSnapshot) ? entry.thenSnapshot : null,
+    ...(typeof entry.checkpointSessionId === 'string' ? { checkpointSessionId: entry.checkpointSessionId } : {}),
     ...(entry.course === 4 ? { course: 4 } : {}),
     ...(isPlainObject(entry.readings) ? { readings: entry.readings } : {}),
     ...(isPlainObject(entry.readingSource) ? { readingSource: entry.readingSource } : {}),
