@@ -1344,7 +1344,21 @@ internal sealed class RackStand
         notices.Advance(Time.unscaledDeltaTime, session.Sending);
         KeepReading(Mathf.Min(Time.unscaledDeltaTime, RackNotices.LongestFrame));
         lockedLastFrame = locked && Application.isFocused && !menu;
+        if (opening && !display.Raised && Application.isFocused &&
+            (keys?.enterKey.wasPressedThisFrame == true || keys?.numpadEnterKey.wasPressedThisFrame == true))
+            DismissIntroduction();
+        RenderHud(hud, display, free, locked);
+    }
 
+    // Prepare the first view under the title without processing a key or click from the launch.
+    internal void PrepareHud(IRackHudView hud, RackDisplay display)
+    {
+        target = Sighted(MarkingReach, out aimed);
+        RenderHud(hud, display, free: false, locked: true);
+    }
+
+    void RenderHud(IRackHudView hud, RackDisplay display, bool free, bool locked)
+    {
         var tree = target;
         var pos = view.transform.position;
         var forward = view.transform.forward;
@@ -1353,9 +1367,6 @@ internal sealed class RackStand
         TrackRack(here);
         Suggestions();
         firstReport = FirstReport();
-        if (opening && !display.Raised && Application.isFocused &&
-            (keys?.enterKey.wasPressedThisFrame == true || keys?.numpadEnterKey.wasPressedThisFrame == true))
-            DismissIntroduction();
         var section = TracksHalf(session) ? Rect.MinMaxRect(rackArea.xMin, rackArea.yMin, rackArea.xMax, middle) : default;
         var guide = opening ? RackCoach.Introduction(firstReport?.Starter == null ? null : RackCoach.Short(byId[firstReport.Starter].name)) :
             firstReport != null ? RackCoach.FirstGuide(firstReport, id => byId[id].name, spray, display.Lens(firstReport.Step)) :

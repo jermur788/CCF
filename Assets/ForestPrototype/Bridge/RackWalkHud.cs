@@ -46,6 +46,8 @@ internal sealed class RackWalkHud : IRackHudView
     internal const string LowerTablet = "Esc   Lower";
     RackCanister canister;
     RackHudState state;
+    bool hasState;
+    bool visible = true;
     RackInspection noteKey;
     bool noteClosesWithE;
     readonly bool logFrames = Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
@@ -116,6 +118,9 @@ internal sealed class RackWalkHud : IRackHudView
         this.overhead = overhead;
         root.styleSheets.Add(Resources.Load<StyleSheet>("WalkOverlays"));
         layer = Box(root, "rack-hud");
+        // The title and pause card share this panel. They always cover the walk.
+        layer.SendToBack();
+        Visible(layer, false);
         journal = new RackTopLine();
         layer.Add(journal);
         pinMarker = Box(layer, "ground-pin");
@@ -280,7 +285,8 @@ internal sealed class RackWalkHud : IRackHudView
 
     public void Show(bool visible)
     {
-        Visible(layer, visible);
+        this.visible = visible;
+        Visible(layer, visible && hasState);
         if (visible) return;
         tablet?.Hide();
         canister?.Hide();
@@ -396,6 +402,11 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(notes, showNotes);
         Compass(s.Cue, RackCue.Bearing(s.Heading));
         minimap.Render(s);
+        if (!hasState)
+        {
+            hasState = true;
+            Visible(layer, visible);
+        }
         if (!showNotes) return;
         if (noteKey == s.Inspection && noteClosesWithE == s.EClosesInspection && notes.childCount > 0) return;
         noteClosesWithE = s.EClosesInspection;

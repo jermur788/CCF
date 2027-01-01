@@ -173,6 +173,11 @@ public sealed partial class StandaloneSessionMenu
             // when Close hands control to the player after the fade.
             playerWasEnabled = walker != null;
             savesWereEnabled = allowSave;
+            if (bridge != null)
+            {
+                RackHud();
+                rackStand.PrepareHud(rackHud, display);
+            }
             Progress(96);
             if (view) view.cullingMask = layers;
             yield return new WaitForEndOfFrame();
@@ -201,12 +206,11 @@ public sealed partial class StandaloneSessionMenu
             opening.style.display = DisplayStyle.None;
             yield return StartCoroutine(WelcomeCard());
         }
+        document.rootVisualElement.style.backgroundColor = StyleKeyword.Null;
+        cardScroll.style.display = StyleKeyword.Null;
         Close();
         opening.RemoveFromHierarchy();
         opening = null;
-        document.rootVisualElement.style.backgroundColor = StyleKeyword.Null;
-        cardScroll.style.display = StyleKeyword.Null;
-        if (bridge != null) RackHud();
         var forms = FindObjectsByType<WoodlandSpruce>();
         int edge = System.Array.FindAll(forms, form => form.name.Contains("Edge")).Length;
         Debug.Log($"CCF_WALK_THE_STAND_STARTED spruce={forms.Length} edge={edge} standaloneRackTarget={ScenarioOneManager.RackPlanTargetCount}");
