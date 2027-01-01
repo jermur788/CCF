@@ -48,15 +48,36 @@ test('each missing opening mark takes priority over a later card and recorded co
   assert.equal(entry.completedStepIds.length, 9);
 });
 
-test('a later saved thinning can outlive its marked trees, but an early unrelated cut cannot pass the opening', () => {
-  const view = { sessionId: 'loaded', source: { areaIds: 'A,B', ecologicalYear: 0, workRevision: 1 },
+test('the opening gate is identical before and after loading, including work done while paused', () => {
+  const view = { sessionId: 'original', source: { areaIds: 'A,B', ecologicalYear: 0, workRevision: 1 },
     areas: ['A', 'B'].map(areaId => ({ areaId, cropTreeIds: [], habitatTreeIds: [] })), pending: [],
     events: [{ ecologicalYear: 0, workRevision: 1, areas: ['A', 'B'].map(areaId => ({ areaId, fells: [{ treeId: 'old' }] })) }] };
-  const entry = { baselines: {} };
+  const entry = { activeStepId: 'mark', baselines: { crop: { sessionId: 'original', workRevision: 0 } } };
   const snapshot = { view, recipe: { ...LESSON.starter, presetId: null }, economyEnabled: false };
-  assert.equal(runner.missingRackMark(LESSON, entry, snapshot)?.id, 'crop');
-  view.source.ecologicalYear = 8;
-  assert.equal(runner.missingRackMark(LESSON, entry, snapshot), null);
+  const missing = () => runner.missingRackMark(LESSON, entry, snapshot)?.id;
+  const rack = view.areas[0];
+  for (const year of [0, 4, 8]) {
+    view.source.ecologicalYear = year;
+    for (const session of ['original', 'loaded']) {
+      view.sessionId = session;
+      rack.cropTreeIds = [];
+      rack.habitatTreeIds = [];
+      assert.equal(missing(), 'crop');
+      rack.cropTreeIds = ['oak', 'ash', 'birch'];
+      assert.equal(missing(), 'habitat');
+      rack.habitatTreeIds = ['retained'];
+      assert.equal(missing(), undefined);
+      rack.cropTreeIds.pop();
+      assert.equal(missing(), 'solo-two');
+    }
+  }
+  // An older continuation with a subsequent thinning may have replaced the original trees.
+  view.events.push({ ecologicalYear: 4, areas: [{ areaId: 'A', fells: [{ treeId: 'oak' }] }] });
+  rack.cropTreeIds = [];
+  rack.habitatTreeIds = [];
+  assert.equal(missing(), undefined);
   view.events = [];
-  assert.equal(runner.missingRackMark(LESSON, entry, snapshot)?.id, 'crop');
+  assert.equal(missing(), 'crop');
+  entry.completed = true;
+  assert.equal(missing(), undefined);
 });
