@@ -1,6 +1,6 @@
 // S0c provenance: panels/time-history.js [L4] — section(s) 17a from multi.js
 import { announce, applyPayload, call, clearAlert, currentFence, lockCommands, readOnlyPost, refreshMultiStandFrame, refusedByLock, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
-import { openDialog, reread } from '../commands.js';
+import { offerSkipWork, openDialog, reread } from '../commands.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { el, fixed, label, lightIndexText, plural, table } from '../dom.js';
 import { treeLabel, areaShort, byId, draftTotal, isEconomyEnabled, scopeShowsMoney, isMultiLaneStand, hooks, pct1, reviewStopText, rootKey, scotsPineEcology, speciesLabel, state } from '../store.js';
@@ -105,7 +105,25 @@ import { showPane } from './work-plan.js';
     ].filter(Boolean));
   }
 
-  export async function onSkipReview() {
+  // Keep the earlier result alongside the exact refusal, recovery controls or read lock.
+  export function skipStopped(message, previous) {
+    const alert = state.manualAlert;
+    // “Nothing changed” describes only the last request. It could contradict a
+    // confirmed approval, removal or execution earlier in this same interaction.
+    const detail = alert && alert !== previous
+      ? alert.parts.filter(part => !part.textContent?.startsWith(label('MultiNothingChanged'))) : [];
+    showAlert([el('p', { class: 'alert-title' }, message), ...detail], null,
+      state.lock ? { id: 'lock', dismissible: false } : undefined);
+  }
+
+  export async function resumeSkip(skip, workResult) {
+    const previous = state.manualAlert;
+    if (skip.cycles) await onSkipCycles(skip.cycles, workResult);
+    else await onSkipReview(workResult);
+    if (!state.skipPending) skipStopped(workResult + ' No years were skipped.', previous);
+  }
+
+  export async function onSkipReview(workResult = '') {
     if (!state.view || state.inspection || state.busy || state.batch || state.queueRunning || refusedByLock('Skip to review')) return;
     if (hooks.allowLessonTime?.() === false) return;
     state.busy = true;
@@ -135,6 +153,7 @@ import { showPane } from './work-plan.js';
       state.busy = false;
       document.documentElement.classList.remove('busy');
       const code = preview.stopReason || 'WorkPlanOpen';
+      if (!workResult && code === 'WorkPlanOpen' && offerSkipWork({ what: 'Skip to Review' })) return;
       const viewPlanBtn = code === 'WorkPlanOpen' ? el('button', { type: 'button', class: 'secondary small' }, 'Open Work Plan') : null;
       if (viewPlanBtn) viewPlanBtn.addEventListener('click', () => { showPane('plan'); byId('plan-heading').focus(); });
       showAlert([
@@ -157,7 +176,7 @@ import { showPane } from './work-plan.js';
     const startYear = state.view.source.ecologicalYear;
     const targetYear = preview.suggestedTargetYear;
     const years = targetYear - startYear;
-    openSkipDialog({ kind: 'review', what: 'Skip to review', startYear, targetYear, years, sessionId: state.view.sessionId },
+    openSkipDialog({ kind: 'review', workResult, what: 'Skip to review', startYear, targetYear, years, sessionId: state.view.sessionId },
       'Skip to Review: Year ' + startYear + ' → Year ' + targetYear + ' (' + plural(years, 'year', 'years') + ')', {
         // Playtest 2026-12-17: one short line and no small print; Cancel or Skip.
         text: 'The woodland moves on ' + plural(years, 'year', 'years') + ', one normal year at a time. If something stops it early, you will be told why.',
@@ -174,7 +193,7 @@ import { showPane } from './work-plan.js';
     if (hooks.allowLessonTime?.() === false) return;
     state.skipPending = { ...pending, planRevision: state.view.planStateRevision, workRevision: state.view.source.workRevision };
     byId('skip-title').textContent = title;
-    byId('skip-text').textContent = copy.text;
+    byId('skip-text').textContent = (pending.workResult ? pending.workResult + ' ' : '') + copy.text;
     byId('skip-note').textContent = copy.note;
     byId('skip-note').hidden = !copy.note; // Skip to Review has no small print
     byId('skip-confirm').textContent = copy.confirm;
@@ -187,27 +206,40 @@ import { showPane } from './work-plan.js';
     state.skipPending = null;
     const dialog = byId('skip-dialog');
     if (dialog && dialog.open) dialog.close();
-    if (pending) announce(pending.what + ' cancelled. Nothing changed.');
+    if (pending?.workResult) {
+      showAlert([el('p', null, pending.workResult + ' Skip cancelled. No years were skipped.')], null, { tier: 'attention' });
+      announce(pending.workResult + ' Skip cancelled. No years were skipped.');
+    } else if (pending) announce(pending.what + ' cancelled. Nothing changed.');
   }
 
-  export function confirmPendingSkip() {
+  export async function confirmPendingSkip() {
     const pending = state.skipPending;
     state.skipPending = null;
     const dialog = byId('skip-dialog');
     if (dialog && dialog.open) dialog.close();
-    if (!pending || hooks.allowLessonTime?.() === false) return;
+    if (!pending) return;
+    const previous = state.manualAlert;
+    const stopped = () => {
+      if (pending.workResult) skipStopped(pending.workResult + ' No years were skipped.', previous);
+    };
+    if (hooks.allowLessonTime?.() === false) return stopped();
     // The woodland must still be the one, and at the year, the player was shown; otherwise ask again with the new target.
     if (!state.view || state.view.sessionId !== pending.sessionId || state.view.source.ecologicalYear !== pending.startYear ||
         state.view.planStateRevision !== pending.planRevision || state.view.source.workRevision !== pending.workRevision) {
-      if (pending.kind === 'cycles') { showCycleRefusal(pending.cycles, 'InvalidTargetYear'); return; }
+      if (pending.kind === 'cycles') { showCycleRefusal(pending.cycles, 'InvalidTargetYear'); return stopped(); }
       showAlert([el('p', { class: 'alert-title' }, 'Could not skip to review'),
         el('p', null, 'The woodland changed after the skip was offered. Open the time menu again to see the new review year.'),
         el('p', null, label('MultiNothingChanged') + '.')]);
-      return;
+      return stopped();
     }
     if (hooks.focusMapAfterTimeStep) hooks.focusMapAfterTimeStep();
-    if (pending.kind === 'cycles') runCycleSkip(pending.cycles, pending.targetYear);
-    else runReviewSkip(pending.targetYear);
+    const completed = pending.kind === 'cycles'
+      ? await runCycleSkip(pending.cycles, pending.targetYear)
+      : await runReviewSkip(pending.targetYear);
+    if (!completed && pending.workResult) {
+      const outcome = state.lock ? ' Check the year before continuing.' : ' The skip was not confirmed. Check the year before continuing.';
+      skipStopped(pending.workResult + outcome, previous);
+    }
   }
 
   // Step 2 of Skip to Review (after confirmation): one request; the server steps year by year and reports the year reached.
@@ -228,6 +260,7 @@ import { showPane } from './work-plan.js';
         (drafts ? ' ' + plural(drafts, 'unsent draft choice was', 'unsent draft choices were') + ' cleared.' : ''));
       refreshReviewPreview();
       if (state.historyOpen) loadHistoryIndex(null, false);
+      return true;
     } else if (skipOutcome.kind === 'refused') {
       if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Skip to review');
       else applyPayload(skipOutcome.payload, false);
@@ -395,7 +428,7 @@ import { showPane } from './work-plan.js';
 
   // Step 1: re-read the review preview (read-only) so an open Work Plan is reported before anything is offered, then show
   // the target year and ask the player to confirm. Nothing is sent to the engine until they press the confirm button.
-  export async function onSkipCycles(cycles) {
+  export async function onSkipCycles(cycles, workResult = '') {
     const what = 'Skip ' + cycles + ' cycles';
     if (!CYCLE_CHOICES.includes(cycles) || !multiCycleSkipAvailable()) return;
     if (!state.view || state.inspection || state.busy || state.batch || state.queueRunning || refusedByLock(what)) return;
@@ -421,6 +454,7 @@ import { showPane } from './work-plan.js';
     state.reviewPreview = preview;
     renderSkipControl();
     if (multiCyclePreviewBlocks(preview)) {
+      if (!workResult && offerSkipWork({ what, cycles })) return;
       showCycleRefusal(cycles, 'WorkPlanOpen');
       return;
     }
@@ -429,7 +463,7 @@ import { showPane } from './work-plan.js';
     const years = cycles * reviewGapYears();
     const targetYear = startYear + years;
     // Time-advance safety: the confirmation is the shared skip dialog, which opens on Cancel and closes on Esc with nothing sent.
-    openSkipDialog({ kind: 'cycles', what, cycles, startYear, targetYear, years, sessionId: state.view.sessionId },
+    openSkipDialog({ kind: 'cycles', workResult, what, cycles, startYear, targetYear, years, sessionId: state.view.sessionId },
       'Skip ' + cycles + ' cycles to Year ' + targetYear + ' — ' + years + ' years', {
         text: 'The woodland moves on one normal year at a time, exactly as if you pressed Advance Year ' + years +
           ' times: trees grow, shade and undergrowth change, young trees appear or are browsed, and some trees may die.',
@@ -472,6 +506,7 @@ import { showPane } from './work-plan.js';
       }
       refreshReviewPreview();
       if (state.historyOpen) loadHistoryIndex(null, false);
+      return true;
     } else if (skipOutcome.kind === 'refused') {
       if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, what);
       else applyPayload(skipOutcome.payload, false);

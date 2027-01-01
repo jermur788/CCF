@@ -437,6 +437,7 @@ export function createView25dRenderer() {
   let hoverEl = null;
   let exampleMarker = null, halfOutline = null, reservedTint = null, reservedLabel = null;
   let proposalLabel = null;
+  let pinMarker = null;
   let tagLayer = null;
   let tagFrame = null;
   let hoverPending = null;
@@ -870,6 +871,29 @@ export function createView25dRenderer() {
     }
   }
 
+  // Screen-sized like the field tags. Only the foot follows the sampled ground.
+  function placeGroundPin() {
+    const pin = lastFrame?.groundPin;
+    const rack = pin && currentBuild.areaBounds.get(pin.rackId);
+    if (!rack) {
+      pinMarker?.remove();
+      pinMarker = null;
+      return;
+    }
+    if (!pinMarker) {
+      pinMarker = document.createElement('span');
+      pinMarker.className = 'ground-pin';
+      pinMarker.setAttribute('aria-hidden', 'true');
+      containerEl.append(pinMarker);
+    }
+    const y = rack.sampler.sampleY(pin.x, pin.z);
+    const point = new Vector3(pin.x, y, sceneZFromWorldZ(pin.z)).project(camera);
+    pinMarker.hidden = Math.abs(point.x) > 1 || Math.abs(point.y) > 1 || Math.abs(point.z) > 1;
+    const { w, h } = containerSize();
+    pinMarker.style.left = Math.round((1 + point.x) * w / 2) + 'px';
+    pinMarker.style.top = Math.round((1 - point.y) * h / 2) + 'px';
+  }
+
   function drawNow() {
     if (loading || !currentBuild) return;
     if (!mounted || !renderer || !scene || !camera) return;
@@ -883,6 +907,7 @@ export function createView25dRenderer() {
     placeExample();
     placeProposalLabel();
     placeFieldTags();
+    placeGroundPin();
     if (inspection && inspection.layer && typeof inspection.layer.renderOffscreen === 'function') {
       inspection.layer.renderOffscreen(renderer, camera);
     }
@@ -3502,6 +3527,7 @@ export function createView25dRenderer() {
     hideHover('destroyed');
     exampleMarker = halfOutline = reservedTint = reservedLabel = null;
     proposalLabel = null;
+    pinMarker = null;
     tagLayer = tagFrame = null;
     hoverEl = null; // removed with the host's children below
     const crownBtn = byId('view25d-crown-opacity');

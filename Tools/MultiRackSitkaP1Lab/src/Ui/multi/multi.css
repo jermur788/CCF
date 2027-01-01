@@ -3181,3 +3181,31 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 /* The credit has its own row below the lens bar. Let an open panel scroll within the remaining height. */
 .ov-foot:has(> #backdrop-credit:not([hidden])) { max-height: calc(100% - var(--s2-panel-top) - 2 * var(--s2-gap)); }
 .ov-foot:has(> #backdrop-credit:not([hidden])) .ov-foot-pops { min-height: 0; }
+
+/* The walk map's Waypoint ring and stem. The projected point is the foot. */
+.ground-pin {
+  position: absolute; z-index: 4; pointer-events: none; transform: translate(-50%, -100%);
+  width: 7px; height: 19px; background: #6ff0ff; border: 2px solid #081712; border-top: 0;
+}
+.ground-pin::before {
+  content: ""; position: absolute; left: 50%; top: 0; transform: translate(-50%, -50%);
+  width: 16px; height: 16px; box-sizing: border-box; border: 4.5px solid #6ff0ff;
+  background: #081712; border-radius: 50%; box-shadow: 0 0 0 3px #081712;
+}
+#cell-panel .cell-title { display: flex; align-items: center; justify-content: space-between; gap: .4rem; margin-bottom: .45rem; }
+#cell-panel .cell-title h2 { margin: 0; }
+#cell-pin { flex: none; min-height: 32px; border-radius: 999px; padding: .3rem .7rem; font-size: .8rem; }
+#map-clear-pin { color: #6ff0ff; font-size: .8rem; padding-inline: .5rem; }
+#cell-close > span[aria-hidden] { line-height: 1.2; }
+
+@media (max-height: 800px) {
+  .workspace.fullscreen #cell-panel { padding-top: 0; }
+  #cell-panel .cell-title { margin-bottom: .25rem; }
+  .workspace.fullscreen #cell-panel .ground-level { padding-block: .2rem; }
+  .workspace.fullscreen #cell-panel .cell-summary :is(dt,dd) { padding-block: .1rem; }
+  .workspace.fullscreen #cell-panel h3 { margin: .35rem 0 .1rem; }
+  #cell-cohorts .small-note, #cell-panel .ground-more { margin: .12rem 0; }
+  #cell-panel .ground-more summary { min-height: 26px; padding-block: .2rem; }
+  .workspace.fullscreen #cell-actions { padding-block: .35rem; }
+  .workspace.fullscreen #cell-actions .small-note { margin: .2rem 0; }
+}
