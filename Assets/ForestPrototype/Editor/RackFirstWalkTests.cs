@@ -1904,8 +1904,9 @@ public sealed class RackFirstWalkTests
         });
     }
 
-    [Test]
-    public void WelcomeIgnoresPaintUntilTheFrameAfterEnter()
+    [TestCase(Key.Enter, Key.None)]
+    [TestCase(Key.NumpadEnter, Key.H)]
+    public void WelcomeIgnoresPaintUntilTheFrameAfterEnter(Key enter, Key extra)
     {
         var bridge = Woodland();
         Run(bridge, async walk =>
@@ -1920,7 +1921,9 @@ public sealed class RackFirstWalkTests
             RackHudState Frame(Key key = Key.None, MouseButton? button = null, float scroll = 0)
             {
                 var state = new MouseState { scroll = Vector2.up * scroll };
-                InputSystem.QueueStateEvent(keyboard, key == Key.None ? default : new KeyboardState(key));
+                var keys = key == Key.None ? default : new KeyboardState(key);
+                if (key == enter && extra != Key.None) keys.Set(extra, true);
+                InputSystem.QueueStateEvent(keyboard, keys);
                 InputSystem.QueueStateEvent(mouse, button.HasValue ? state.WithButton(button.Value) : state);
                 InputSystem.Update();
                 walk.Stand.UpdateHud(screen, false, walk.Display, true, CursorLockMode.Locked);
@@ -1941,15 +1944,20 @@ public sealed class RackFirstWalkTests
                     await RackSessionTests.WaitFor(() => !walk.Session.Sending && !walk.Session.ReadingOwed);
                     Assert.That(Places.Keys.Select(bridge.MarkOf), Is.All.Empty, key.ToString());
                     Assert.That(walk.Stand.Spray, Is.EqualTo("none"));
-                    Frame(button: MouseButton.Right);
+                    Assert.That(Frame(button: MouseButton.Right).Notice, Is.Null);
                     Assert.That(Frame().Step, Is.EqualTo(RackStep.LookAround));
                 }
-                var first = Frame(Key.Enter, MouseButton.Left, 1);
+                foreach (var command in new[] { RackCommand.Crop, RackCommand.Habitat, RackCommand.Fell })
+                {
+                    walk.Stand.Command(command);
+                    Assert.That(walk.Stand.Spray, Is.EqualTo("none"));
+                }
+                var first = Frame(enter, MouseButton.Left, 1);
                 Assert.That((first.Step, first.Cue.Id), Is.EqualTo((RackStep.FirstInspect, Starter)));
                 Assert.That(walk.Stand.Spray, Is.EqualTo("none"));
                 Assert.That(bridge.Proposals, Is.Empty);
 
-                Frame(Key.C);
+                Assert.That(Frame(Key.C).Spray, Is.EqualTo("CropTree"));
                 Frame(button: MouseButton.Left);
                 await RackSessionTests.WaitFor(() => !walk.Session.Sending && !walk.Session.ReadingOwed);
                 Assert.That(bridge.MarkOf(Starter), Is.EqualTo("CropTree"));

@@ -339,6 +339,8 @@ internal sealed class RackWalkHud : IRackHudView
         else if (state.Raised) tablet?.Hide();
         if (state.Spray != s.Spray || state.InReach != s.InReach) reticle.MarkDirtyRepaint();
         bool introduction = s.Step == RackStep.LookAround;
+        // A press that starts under the card must not become a button click on release.
+        selectors.SetEnabled(!introduction && state.Step != RackStep.LookAround);
         if (!introduction && s.Marking && !s.Raised && s.Spray != null)
         {
             canister ??= new RackCanister();

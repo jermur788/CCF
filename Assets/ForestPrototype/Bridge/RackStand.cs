@@ -863,7 +863,11 @@ internal sealed class RackStand
         if (command == RackCommand.CloseInspect) CloseInspection();
         else if (session.CanMark)
         {
-            if (command is RackCommand.Crop or RackCommand.Habitat or RackCommand.Fell) planting?.Stow();
+            if (command is RackCommand.Crop or RackCommand.Habitat or RackCommand.Fell)
+            {
+                if (opening) return;
+                planting?.Stow();
+            }
             switch (command)
             {
                 case RackCommand.Crop: spray = RackGestures.Equip(spray, "CropTree"); break;
@@ -1317,7 +1321,8 @@ internal sealed class RackStand
         bool inspect = keys?.eKey.wasPressedThisFrame == true;
         var mouse = Mouse.current;
         bool walking = locked && focused && !menu && !display.Raised;
-        bool gesture = RackGestures.CanSpray(focused, locked, lockedLastFrame, menu || inspect, display.Raised);
+        // Dismiss below so the welcome card also owns any paint input on the Enter frame.
+        bool gesture = !opening && RackGestures.CanSpray(focused, locked, lockedLastFrame, menu || inspect, display.Raised);
         float scroll = mouse?.scroll.ReadValue().y ?? 0;
         bool toggle = keys?.pKey.wasPressedThisFrame == true;
         if (planting?.Handle(gesture, toggle, keys != null &&
@@ -1332,7 +1337,7 @@ internal sealed class RackStand
         }
         else
         {
-            if (focused && !menu && session.CanMark && !display.Raised)
+            if (!opening && focused && !menu && session.CanMark && !display.Raised)
                 spray = wheel.Scroll(spray, scroll, Time.unscaledTime);
             else wheel = default;
             if (gesture && !ClickedCrop(mouse) && session.CanMark) Gesture(keys, mouse);
