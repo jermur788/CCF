@@ -22,3 +22,13 @@ test('map tools never direct players to the retired Select Tree button', () => {
   }
   assert.deepEqual(hits, []);
 });
+
+test('Escape switches off the named Stand Map tool', () => {
+  const root = new URL('../../src/Ui/multi/', import.meta.url);
+  const modes = readFileSync(new URL('modes/interactive.js', root), 'utf8');
+  for (const tool of ['Inspect Cell', 'Plant', 'Spot Clear']) {
+    assert.ok(modes.includes('Press Escape to turn ' + tool + ' off.'), tool);
+  }
+  const topics = readFileSync(new URL('encyclopedia/topics.js', root), 'utf8');
+  assert.ok(topics.includes('Click it again or press Esc to turn Inspect Cell off.'));
+});

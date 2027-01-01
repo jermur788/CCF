@@ -2236,18 +2236,25 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   .map-key-panel .legend-desc { display: none; }
 }
 /* Pop-ups sit between the tutorial and minimap. The tools below the tutorial can use the whole left margin. */
+.ov-foot-pops { align-self: stretch; box-sizing: border-box; width: 100%; max-width: none; padding: 0 var(--s2-gap); container-type: inline-size; }
 @media (min-width: 1024px) {
-  .ov-foot-pops { align-self: stretch; box-sizing: border-box; width: 100%; max-width: none; padding: 0 var(--s2-gap); container-type: inline-size; }
   .ov-foot-pops > .ov-pop {
     --pop-clear: calc(var(--s2-card-gap) + var(--s2-card-w));
     align-self: flex-start; margin-left: max(var(--pop-clear), calc((100% - var(--pop-w)) / 2));
     max-width: calc(100% + var(--s2-gap) - var(--pop-clear) - var(--s2-minimap-w) - var(--s2-card-gap));
   }
-  .map-tool-row { translate: min(0px, calc(50cqw - 50% - var(--s2-minimap-w))) 0; }
-  /* Extra display actions inside the dock share the same width as the four lenses. */
-  @container (max-width: 880px) {
-    .lens-dock:has(.stand-display-btn:not([hidden])) .lens-btn { padding-inline: .24rem; }
-  }
+}
+.map-tool-row { translate: min(0px, calc(50cqw - 50% - var(--s2-minimap-w))) 0; }
+/* When the four lenses and navigation no longer fit side by side, keep the pad above
+   the bar and reserve its height below open panels. Wrap tools clear of the minimap. */
+@container (width < 780px) {
+  .ov-foot:has([data-lens-btn="habitat"]:not([hidden])) .zoom-stack { bottom: calc(100% + 8px); }
+  .ov-foot:has([data-lens-btn="habitat"]:not([hidden])) .map-tool-row { min-height: 86px; }
+  .map-tool-row { max-width: calc(100% - var(--s2-minimap-w)); flex-wrap: wrap; justify-content: center; }
+}
+/* Extra display actions inside the dock share the same width as the four lenses. */
+@container (max-width: 880px) {
+  .lens-dock:has(.stand-display-btn:not([hidden])) .lens-btn { padding-inline: .24rem; }
 }
 /* Review R10: below 1152 px the band between the tutorial card and the right-hand panel is too narrow for a card and the
    mini-map side by side (the cards fell to 128 px at 1024 and clipped their labels). While a card is open the mini-map steps

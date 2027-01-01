@@ -68,9 +68,9 @@ import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_G
     }
     const msgs = {
       tree: 'No tool on: clicking a crown or planted sapling inspects it. Draft Fell ticks preserved.',
-      cell: 'Inspect Cell mode active: click any 2.5 m cell inside the rack to inspect or queue ClearUndergrowth. Draft Fell ticks preserved; press Escape to return.',
+      cell: 'Inspect Cell mode active: click any 2.5 m cell inside the rack to inspect or queue ClearUndergrowth. Draft Fell ticks preserved. Press Escape to turn Inspect Cell off.',
       plant: 'Click a ground square to plant, then choose Queue to Work Plan. Press Escape to turn Plant off.',
-      spot: 'Spot Clear mode active (snap OFF): click any point on the map for a provisional seedling-free 0.564 m preview, then Queue Spot Clear. Draft Fell ticks preserved; press Escape to return.',
+      spot: 'Spot Clear mode active (snap OFF): click any point on the map for a provisional seedling-free 0.564 m preview, then Queue Spot Clear. Draft Fell ticks preserved. Press Escape to turn Spot Clear off.',
     };
     announce(msgs[mode]);
   }
