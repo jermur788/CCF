@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; connect-src 'none'; object-src 'none'; style-src 'self' file: 'unsafe-inline'">
+<title>Tree Inspector · 3D woodland walk</title>
+<link rel="stylesheet" href="style.css">
+<script src="inspector.js" defer></script>
+</head>
+<body>
+<main>
+<header>
+  <div class="wrap banner">
+    <div><div class="brow">3D woodland walk</div><h1>Tree Inspector</h1></div>
+    <div class="tools"><div class="switch" id="resolution" aria-label="Game resolution"></div>
+      <button id="open">View in woodland <span aria-hidden="true">↗</span></button>
+    </div>
+  </div>
+</header>
+<div class="wrap">
+  <nav><b>Tree</b><div id="cases"></div></nav>
+  <section id="comparison" aria-label="Current inspector and three options"></section>
+  <footer>
+    <div class="line"><strong id="scale"></strong><span>Clearance is the vertical gap from the card to the top of the spray can.</span></div>
+    <details>
+      <summary>Sources &amp; examples</summary>
+      <p>The current card follows <b>RackWalkHud.Notes</b> and <b>WalkOverlays.uss</b> at 65cb85bd0. The <a href="refs/unity-3d-tablet-waypoint-inspector--inspection.jpg">earlier game capture</a> shows a narrower card on the right without a portrait. The current card sits on the left. Living trees here have the game’s own portraits.</p>
+      <p>Tree 122 is a recorded Sitka spruce with Class C form, a co-dominant crown and coarse branching, shown after a Habitat mark. Its measurements are examples. The clean Crop Tree, single long trait, missing assessment and standing dead records are examples too. The two-trait beech comes from the Unity walk test. “Clean” stands for a recorded straight trunk in this example only.</p>
+      <p>The game scales a 1600 × 900 panel by 0.8 at 720p and 1.2 at 1080p. Measurements here use the browser rendering, with text spacing estimated from the capture. The woodland views retain the captured hand and background HUD for scale. Tree 68 in that HUD belongs to the backdrop. <a href="DESIGN-NOTES.md">Read the measurements for all trees</a>.</p>
+    </details>
+  </footer>
+</div>
+</main>
+<section id="wood" hidden aria-label="In woodland">
+  <div id="stage"><div id="screen"></div></div>
+  <div id="bar">
+    <button id="back">← Compare</button>
+    <select id="which" aria-label="Card"></select>
+    <select id="tree" aria-label="Tree"></select>
+    <select id="size" aria-label="Resolution"><option value="720">720p</option><option value="1080">1080p</option></select>
+    <button id="zoom">1:1</button>
+    <output id="readout"></output>
+    <button id="hide" title="Hide controls (H)">Hide</button>
+  </div>
+</section>
+</body>
+</html>
