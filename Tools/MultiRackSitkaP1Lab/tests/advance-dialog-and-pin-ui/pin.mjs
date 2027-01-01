@@ -21,11 +21,14 @@ await fresh(async page => {
       const {x,z} = store.readGroundPin();
       const adapter = await import('./multi/map/view25d/adapter.js');
       const p = adapter.getActiveView25dDiagnostics().projectWorldToClient(x,0,z);
-      const r = el.getBoundingClientRect();
-      return {delta:Math.hypot(r.left+r.width/2-p.clientX,r.bottom-p.clientY),
+      const needle = el.querySelector('#tip');
+      const tip = needle.getPointAtLength(0).matrixTransform(needle.getScreenCTM());
+      return {delta:Math.hypot(tip.x-p.clientX,tip.y-p.clientY),
+        hidden:el.getAttribute('aria-hidden'),
         hit:document.elementFromPoint(p.clientX,p.clientY-19).tagName};
     });
     assert.ok(actual.delta < 1.1, JSON.stringify(actual));
+    assert.equal(actual.hidden,'true');
     assert.equal(actual.hit,'CANVAS');
   };
   const cleared = async () => {
