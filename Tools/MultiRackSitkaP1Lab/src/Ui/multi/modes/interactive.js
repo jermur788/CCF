@@ -2,7 +2,7 @@
 import { announce, applyPayload, call, clearAlert, currentFence, refreshMultiStandFrame, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
 import { el, fixed, lightIndexText, pair, plural, svg, table } from '../dom.js';
 import { showPane } from '../panels/work-plan.js';
-import { PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, rootKey, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, rackText, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, speciesLabel, state, treeLabel, whenIdle } from '../store.js';
+import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, rootKey, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, rackText, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, speciesLabel, state, treeLabel, whenIdle } from '../store.js';
   // ---- Task-focused Lenses (strictly separate from active tools; Option B) & Interactive modes ------------------------
 
   // Switching lenses changes presentation/overlay defaults and available tools ONLY:
@@ -39,7 +39,7 @@ import { PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeA
     }
     const overlayNames = { off: 'Off', light: 'Light Guide', undergrowth: 'Undergrowth', seedlings: 'Natural Seedlings' };
     announce(lens.label + ' lens active (overlay: ' + (overlayNames[state.overlay] || 'Off') +
-      ', tool: Select Tree safe inspection). Selection, drafts, marks, and map view preserved.');
+      '). Click a tree to inspect it. Selection, drafts, marks, and map view preserved.');
   }
 
   export function setMapMode(mode, moveFocus) {
@@ -49,7 +49,10 @@ import { PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeA
       announce(mode + ' tool is available in the Regeneration lens.');
       return;
     }
+    // Choosing an armed tool again has the same effect as its Exit button.
+    if (state.mapMode === mode && mode !== 'tree') mode = 'tree';
     if (state.mapMode === mode) return;
+    const toggle = byId('mode-' + (mode === 'tree' ? state.mapMode : mode));
     state.mapMode = mode;
     state.cellPick += 1;
     state.cellLoading = false;
@@ -59,7 +62,9 @@ import { PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeA
     byId('pane-tree').scrollTop = 0;
     hooks.renderAll();
     if (moveFocus) {
-      byId('mode-' + mode).focus();
+      // A simplified lesson can hide Plant or Spot Clear as soon as it is switched off.
+      const target = toggle.checkVisibility && !toggle.checkVisibility() ? byId('mode-cell') : toggle;
+      target.focus();
     }
     const msgs = {
       tree: 'Select Tree mode active: clicking a crown or planted sapling inspects it. Draft Fell ticks preserved.',
@@ -87,6 +92,59 @@ import { PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeA
       if ((a.v > v) !== (b.v > v) && u < (b.u - a.u) * (v - a.v) / (b.v - a.v) + a.u) inside = !inside;
     }
     return inside;
+  }
+
+  // The reading supplies woodland metres and the portion of the square inside
+  // the rack. A clipped or concave piece need not contain the grid centre.
+  export function pinPoint(cell, rack) {
+    if (!cell?.polygon?.length || !rack?.polygon?.length || cell.areaId !== rack.areaId) return null;
+    const metres = points => points.map(p => ({ u: p.xm, v: p.zm }));
+    const square = metres(cell.polygon);
+    const boundary = metres(rack.polygon);
+    const point = (x, z) => insidePolygon(square, x, z) && insidePolygon(boundary, x, z)
+      ? { x, z, rackId: cell.areaId } : null;
+    const centre = point(cell.centreXM, cell.centreZM);
+    if (centre) return centre;
+
+    // Slice between vertex heights, away from corners. Test the intervals
+    // between crossings against both outlines, including narrow edge pieces.
+    const heights = [...new Set(square.map(p => p.v))].sort((a, b) => a - b);
+    for (let i = 1; i < heights.length; i++) {
+      const z = (heights[i - 1] + heights[i]) / 2;
+      const xs = [];
+      for (const outline of [square, boundary]) {
+        let a = outline.at(-1);
+        for (const b of outline) {
+          if ((a.v > z) !== (b.v > z)) xs.push(a.u + (b.u - a.u) * (z - a.v) / (b.v - a.v));
+          a = b;
+        }
+      }
+      xs.sort((a, b) => a - b);
+      for (let j = 1; j < xs.length; j++) {
+        if (xs[j] === xs[j - 1]) continue;
+        const candidate = point((xs[j - 1] + xs[j]) / 2, z);
+        if (candidate) return candidate;
+      }
+    }
+    return null;
+  }
+
+  function pinnedHere(point) {
+    const pin = readGroundPin();
+    return pin && pin.rackId === point.rackId && pin.x === point.x && pin.z === point.z;
+  }
+
+  export function toggleCellPin() {
+    const cell = state.cellDetail;
+    if (state.inspection || state.cellLoading || state.mapMode !== 'cell' || cell?.areaId !== state.areaId) return;
+    const point = pinPoint(cell, areaView(cell.areaId));
+    if (!point) return;
+    const clear = pinnedHere(point);
+    const moving = Boolean(readGroundPin());
+    if (clear) clearGroundPin();
+    else setGroundPin(point);
+    hooks.renderAll();
+    announce(clear ? 'Pin cleared.' : (moving ? 'Pin moved to ' : 'Pinned ') + byId('cell-heading').textContent + '.');
   }
 
   export async function inspectCellAtPoint(areaId, u, v) {
@@ -167,6 +225,11 @@ import { PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeA
 
   export function renderCellInspector() {
     if (state.mapMode !== 'cell') return;
+    const pinButton = byId('cell-pin');
+    const c = state.cellDetail && state.cellDetail.areaId === state.areaId ? state.cellDetail : null;
+    const point = !state.inspection && !state.cellLoading && c && !c.missing && pinPoint(c, areaView(c.areaId));
+    pinButton.hidden = !point;
+    if (point) pinButton.textContent = pinnedHere(point) ? 'Clear pin' : 'Pin spot for 3D walk';
     const actionsBox = byId('cell-actions');
     const summaryBox = byId('cell-summary');
     const cohortsBox = byId('cell-cohorts');
@@ -181,7 +244,6 @@ import { PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeA
       techBox.hidden = true;
       return;
     }
-    const c = state.cellDetail && state.cellDetail.areaId === state.areaId ? state.cellDetail : null;
     if (!c) {
       byId('cell-heading').textContent = areaName(state.areaId) + ' · choose a 2.5 m cell';
       actionsBox.hidden = true;

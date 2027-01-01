@@ -17,6 +17,7 @@ await withFreshServer(async ({ url }) => {
   const page = await browser.newPage({ viewport: { width, height } });
   page.setDefaultTimeout(12000);
   page.on('pageerror', error => failures.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') failures.push(message.text()); });
   // Inspect the mounted mesh as well as the renderer’s per-tree placement records.
   await page.route('**/map/view25d/adapter.js', async route => {
     const response = await route.fetch();
@@ -52,9 +53,9 @@ await withFreshServer(async ({ url }) => {
         const mesh = standRoot.getObjectByName('mg-candidate-' + k + '-halo');
         // Sample the projected circumference against real hit targets AND visual
         // labels that accept no pointer events. Require at least 75% of one ring.
-        const covers = [...document.querySelectorAll('.map-overlay > *, .ov-pill, .map-status')]
+        const covers = [...document.querySelectorAll('.map-overlay > *, .ov-pill, .map-status, .ground-pin')]
           .filter(el => el.checkVisibility() && getComputedStyle(el).pointerEvents === 'none' &&
-            getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)')
+            (el.matches('.ground-pin') || getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)'))
           .map(el => el.getBoundingClientRect());
         const clear = drawn.map(t => {
           let hits = 0;
@@ -248,7 +249,7 @@ await withFreshServer(async ({ url }) => {
         const layout = await page.evaluate(() => {
           const stack = document.querySelector('.ov-top-centre');
           const canvas = document.querySelector('.view25d-canvas').getBoundingClientRect();
-          const blocks = [...document.querySelectorAll('#side, #tutorial-dock')]
+          const blocks = [...document.querySelectorAll('#side, #tutorial-dock, #woodland-minimap, .map-tool-row, .ov-foot-row, .ov-pop, .ground-pin')]
             .filter(el => el.checkVisibility()).map(el => el.getBoundingClientRect());
           const fits = [...stack.children].filter(el => el.checkVisibility() && !el.classList.contains('sr-only')).every(el => {
             const r = el.getBoundingClientRect();
@@ -282,6 +283,27 @@ await withFreshServer(async ({ url }) => {
         }
       }
       await shot(mode + '-left-on');
+      // Exercise the same clearance with a real ground-cell centre near the shifted labels.
+      if (mode === 'builder-habitat' && width === 1280) {
+        const pin = await page.evaluate(() => {
+          const label = document.querySelector('#map-status').getBoundingClientRect();
+          const cells = store.state.view.areas.flatMap(rack => store.s4Area(rack.areaId).ground.map(cell => {
+            const x = rack.extent.minXM + cell.centreU;
+            const z = rack.extent.minZM + rack.extent.sideM - cell.centreV;
+            const p = diag().projectWorldToClient(x, 0, z);
+            return { x, z, rackId: rack.areaId, distance: Math.hypot(p.clientX - label.x - label.width / 2, p.clientY - label.bottom) };
+          }));
+          const nearest = cells.sort((a, b) => a.distance - b.distance)[0];
+          store.setGroundPin(nearest);
+          store.hooks.renderAll();
+          return nearest;
+        });
+        console.log('pin beside labels', pin);
+        await check('pinned');
+        await shot('builder-habitat-pinned');
+        await click('#map-clear-pin');
+        await check('cleared');
+      }
       const calls = () => page.evaluate(() => window.clearanceCalls);
       const before = await calls();
       await settle();
@@ -458,9 +480,10 @@ await withFreshServer(async ({ url }) => {
         }).observe(document.querySelector('#learn-step'), { childList: true, subtree: true });
       });
       // A transient failure must leave the bookmark alone until the fenced retry.
+      // An empty reply takes jsonCall's transport failure path without generating an HTTP console error.
       let reads = 0;
       await page.route('**/rack-snapshot?rack=0', route => ++reads === 1
-        ? route.fulfill({ status: 503, json: {} }) : route.continue());
+        ? route.fulfill({ status: 204 }) : route.continue());
       await load('marked');
       await step('walk-mark');
       const cards = await page.evaluate(() => seen);

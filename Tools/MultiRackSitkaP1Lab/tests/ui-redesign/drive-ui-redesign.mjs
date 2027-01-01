@@ -829,7 +829,7 @@ async function phaseTutorial() {
     const collapsed = await page.evaluate(() => document.getElementById('tutorial-dock').getAttribute('data-collapsed'));
     await page.click('#tutorial-dock-toggle');
     const restored = await page.evaluate(() => document.getElementById('tutorial-dock').getAttribute('data-collapsed'));
-    gate('P2', 'Floating tutorial card beside the tools rail over the map; minimise and restore', dock.x < 140 && dock.y < 200 && collapsed === 'true' && restored === 'false', JSON.stringify({ dock, collapsed, restored }));
+    gate('P2', 'Floating tutorial card at the left margin of the map; minimise and restore', dock.x >= 0 && dock.x <= 16 && dock.y < 200 && collapsed === 'true' && restored === 'false', JSON.stringify({ dock, collapsed, restored }));
     // Wave 4 Stage 1 starts at camera -> observe -> trees -> crop (3 Continue clicks). Verify gold highlight on observe (#stand-chip).
     await page.click('#tutorial-continue');
     await page.waitForFunction(() => document.querySelector('#learn-step [data-tutorial-step-id]')?.dataset.tutorialStepId === 'observe', null, { timeout: 15000 });

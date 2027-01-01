@@ -610,7 +610,7 @@ function tagOffsetsOf(w, h) {
 }
 
 // De-overlapped tag boxes. tags: [{ id, x, y (the stem foot on screen, px), w, h, priority }]; viewport: { width, height,
-// top, bottom, left, right (px kept free at each edge: the inspection bar, the bottom bar, the tools rail, the side panel) };
+// top, bottom, left, right (px kept free at each edge: the inspection bar, the bottom bar, the left margin, the side panel) };
 // reserved: boxes no tag may cover (the hover readout). Each tag starts from its stem foot brought inside the free area (so a
 // stem below or beside the view starts at the nearest edge), tries the nearest spots round it, then the nearest free spot on
 // a grid of rows across the whole free area. Every tag is shown: only when the free area is genuinely full is a tag stacked

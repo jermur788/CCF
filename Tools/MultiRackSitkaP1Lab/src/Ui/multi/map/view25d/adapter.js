@@ -437,6 +437,7 @@ export function createView25dRenderer() {
   let hoverEl = null;
   let exampleMarker = null, halfOutline = null, reservedTint = null, reservedLabel = null;
   let proposalLabel = null;
+  let pinMarker = null;
   let tagLayer = null;
   let tagFrame = null;
   let hoverPending = null;
@@ -870,6 +871,36 @@ export function createView25dRenderer() {
     }
   }
 
+  // Screen-sized like the field tags. Only the needle tip follows the sampled ground.
+  function placeGroundPin() {
+    const pin = lastFrame?.groundPin;
+    const rack = pin && currentBuild.areaBounds.get(pin.rackId);
+    if (!rack) {
+      pinMarker?.remove();
+      pinMarker = null;
+      return;
+    }
+    if (!pinMarker) {
+      pinMarker = document.createElement('span');
+      pinMarker.className = 'ground-pin';
+      pinMarker.setAttribute('aria-hidden', 'true');
+      pinMarker.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+       <path d="M4 23V17H10M22 17H28V23M4 26V30H10M22 30H28V26" stroke="#0a211d" stroke-width="4" fill="none" stroke-linejoin="round"/>
+       <path d="M4 23V17H10M22 17H28V23M4 26V30H10M22 30H28V26" stroke="#fffef3" stroke-width="2" fill="none"/>
+       <path id="tip" d="M16 27 9 11A7.6 7.6 0 1 1 23 11Z" fill="#fffef3" stroke="#0a211d" stroke-width="1.8" stroke-linejoin="round"/>
+       <circle cx="16" cy="8.5" r="4.6" fill="#f2d472" stroke="#10231f" stroke-width="2"/>
+       <path d="M16 15V21" stroke="#10231f" stroke-width="1.8"/>
+      </svg>`;
+      containerEl.append(pinMarker);
+    }
+    const y = rack.sampler.sampleY(pin.x, pin.z);
+    const point = new Vector3(pin.x, y, sceneZFromWorldZ(pin.z)).project(camera);
+    pinMarker.hidden = Math.abs(point.x) > 1 || Math.abs(point.y) > 1 || Math.abs(point.z) > 1;
+    const { w, h } = containerSize();
+    pinMarker.style.left = Math.round((1 + point.x) * w / 2) + 'px';
+    pinMarker.style.top = Math.round((1 - point.y) * h / 2) + 'px';
+  }
+
   function drawNow() {
     if (loading || !currentBuild) return;
     if (!mounted || !renderer || !scene || !camera) return;
@@ -883,6 +914,7 @@ export function createView25dRenderer() {
     placeExample();
     placeProposalLabel();
     placeFieldTags();
+    placeGroundPin();
     if (inspection && inspection.layer && typeof inspection.layer.renderOffscreen === 'function') {
       inspection.layer.renderOffscreen(renderer, camera);
     }
@@ -3506,6 +3538,7 @@ export function createView25dRenderer() {
     hideHover('destroyed');
     exampleMarker = halfOutline = reservedTint = reservedLabel = null;
     proposalLabel = null;
+    pinMarker = null;
     tagLayer = tagFrame = null;
     hoverEl = null; // removed with the host's children below
     const crownBtn = byId('view25d-crown-opacity');
@@ -3905,7 +3938,7 @@ export function createView25dRenderer() {
 
   // Test the outline against the controls
   // and the painted labels, which are transparent to pointer hit testing.
-  function candidateObstruction(kind, status) {
+  function candidateObstruction(kind, status, footTop) {
     const rings = currentBuild?.management.candidates[kind];
     if (!rings?.length || !canvasEl || !camera) return null;
     const bounds = canvasEl.getBoundingClientRect();
@@ -3913,6 +3946,8 @@ export function createView25dRenderer() {
       .filter(el => !el.hidden && !el.classList.contains('sr-only'))
       .map(el => el.getBoundingClientRect());
     const stack = status.getBoundingClientRect();
+    const pin = pinMarker && !pinMarker.hidden ? pinMarker.getBoundingClientRect() : null;
+    const behindPin = (x, y) => pin && x >= pin.left && x <= pin.right && y >= pin.top && y <= pin.bottom;
     const point = new Vector3();
     let shift = 0;
     for (const { xM, zM, overheadY, radiusM } of rings) {
@@ -3924,15 +3959,19 @@ export function createView25dRenderer() {
         const y = bounds.top + (1 - point.y) * bounds.height / 2;
         bottom = Math.max(bottom, y);
         const hit = document.elementFromPoint(x, y);
-        if (hit !== canvasEl && !status.contains(hit)) continue;
+        if (behindPin(x, y) || (hit !== canvasEl && !status.contains(hit))) continue;
         if (labels.some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) underLabel++;
         else exposed++;
       }
       // Allow a little margin above three quarters of a clear outline.
       if (exposed >= 20) return null;
       if (!shift && exposed + underLabel >= 20) {
-        const offset = Math.ceil(bottom - stack.top) + 6;
-        if (stack.bottom + offset < bounds.bottom) shift = offset;
+        let offset = Math.ceil(bottom - stack.top) + 6;
+        if (pin && stack.left < pin.right && stack.right > pin.left &&
+            stack.top + offset < pin.bottom && stack.bottom + offset > pin.top) {
+          offset = Math.ceil(pin.bottom - stack.top) + 6;
+        }
+        if (stack.bottom + offset < Math.min(bounds.bottom, footTop)) shift = offset;
       }
     }
     return { shift };

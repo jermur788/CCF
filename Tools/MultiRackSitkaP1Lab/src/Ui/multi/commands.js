@@ -1548,10 +1548,18 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     return allAreas().length === 2 ? label('MultiAdvanceYear') : 'Advance one ecological year (' + rackScopeWords() + ')';
   }
 
-  function openConsentDialog(work, drafts) {
+  export function offerSkipWork(skip) {
+    const work = planWorkCount();
+    if (!work) return false;
+    openConsentDialog(work, draftTotal(), skip);
+    return true;
+  }
+
+  function openConsentDialog(work, drafts, skip = null) {
+    state.consentSkip = skip;
     state.consentWork = work > 0;
     byId('consent-dialog').dataset.root = rootKey();
-    byId('consent-title').textContent = advanceYearLabel();
+    byId('consent-title').textContent = skip ? skip.what : advanceYearLabel();
     byId('consent-text').textContent = work
       ? plural(work, 'order is', 'orders are') + ' waiting in the Work Plan.'
       : 'There are no orders in the Work Plan.';
@@ -1560,6 +1568,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     note.textContent = 'Carrying out the plan changes the woodland now' +
       (isEconomyEnabled() ? ' and settles the quoted costs and income' : '') +
       '. Discarding it removes the orders without doing the work.';
+    if (skip) note.textContent += ' You’ll confirm the skip separately. Cancelling it won’t undo this choice.';
     const draftsBox = byId('consent-drafts');
     draftsBox.hidden = drafts === 0;
     draftsBox.textContent = drafts ? plural(drafts, 'unsent draft choice', 'unsent draft choices') +

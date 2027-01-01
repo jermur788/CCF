@@ -450,7 +450,7 @@ async function run(cdp, audit) {
   const hCellOnSwitch = await diag(cdp, 'd.hover');
   const hCell = await hoverAt();
   if (saveShots) await shot(cdp, '16-hover-inspect-cell');
-  await clickEl(cdp, '#mode-tree');
+  await clickEl(cdp, '#mode-cell');
   await sleep(300);
   const hTreeAfter = await hoverAt();
   check(hTreeBefore.d.visible && hTreeBefore.dom === 1 && hTreeBefore.mode === 'tree' && !hCellOnSwitch.visible && hCell.mode === 'cell' && !hCell.d.visible && hCell.dom === 0 &&
@@ -569,7 +569,7 @@ async function run(cdp, audit) {
   await sleep(600);
   const mode = await evaluate(cdp, `(async () => (${STORE}).state.mapMode)()`);
   const ms2 = await mgOf(cdp);
-  await clickEl(cdp, '#mode-tree');
+  await clickEl(cdp, '#mode-cell');
   await sleep(300);
   await clearSelection(cdp);
   const ms3 = await mgOf(cdp);

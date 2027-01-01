@@ -1593,6 +1593,8 @@ function stepCard(entry, step, view) {
     how: 'There’s no room in that square. Try another patch or come back after a growing period.\n\n' + PLANTING_LIGHT_GUIDE };
   if (step.id === 'inspect-young-trees' && entry.baselines['choose-planting']?.revisit) return { ...step,
     prompt: 'Has the patch changed?', how: 'Return to Regeneration. Use Inspect Cell to check light and young growth again.' };
+  if (step.id === 'inspect-young-trees' && state.mapMode !== 'tree') return { ...step,
+    spotlight: 'return-to-trees' };
   if (step.id === 'choose-planting' && state.ecology?.planted?.some(tree => tree.isActive)) return { ...step,
     how: 'An earlier planting is here. Select a sapling in Regeneration and queue a shelter if needed. Review any planting orders in Work Plan.' };
   if (step.id === 'review-plant-plan' && !CHECKS.shelteredPlantQueued(snapshotOf(state))) return { ...step,
@@ -1686,7 +1688,7 @@ function visible(node) {
 
 // Pruning and young-tree inspection have no competing page cue, so keep their original card ids.
 const PAGE_CUE_OVERRIDES = ['overlays', 'advance-more', 'release', 'follow-up', 'history', 'by-hand', 'edit-plan'];
-const OWN_CUES = ['prune', 'mode-tree', 'overhead', 'walk'];
+const OWN_CUES = ['prune', 'return-to-trees', 'overhead', 'walk'];
 function hasGuidedControl(step) {
   return Boolean(step?.guide && !step.spotlight) || PAGE_CUE_OVERRIDES.includes(step?.spotlight) || OWN_CUES.includes(step?.spotlight);
 }
@@ -1701,7 +1703,11 @@ function guidedControl(step) {
     if (pane && (byId('side').dataset.pane !== pane || !focusId)) return document.querySelector('[data-pane-button="' + pane + '"]');
     return focusId ? byId(focusId) : null;
   }
-  if (spot === 'advance-more' || spot === 'mode-tree') return byId(spot);
+  if (spot === 'advance-more') return byId(spot);
+  if (spot === 'return-to-trees') {
+    const toggle = state.mapMode === 'tree' ? null : byId('mode-' + state.mapMode);
+    return visible(toggle) ? toggle : null;
+  }
   if (spot === 'history') return byId(byId('history-drawer').hidden ? 'history-open' : 'history-then-now');
   if (spot === 'overhead') {
     const overhead = byId('view25d-overhead');

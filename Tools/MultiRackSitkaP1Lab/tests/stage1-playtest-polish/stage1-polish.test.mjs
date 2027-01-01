@@ -39,7 +39,7 @@ check('P02 the opening has a desktop and a map orientation', () => {
   const opening = STAGE_1.steps[0];
   assert.match(opening.how, /Walk This Rack in 3D.*Stand Map/);
   assert.doesNotMatch(opening.how, /WASD|Field Lens|tablet/i);
-  assert.match(opening.overhead.how, /Overhead.*Select Tree/);
+  assert.equal(opening.overhead.how, 'These two racks are your stand. Start in Rack 1. Overhead (O) shows where crowns meet. Click a tree to see its details in the Tree panel.');
 });
 check('P03 marking teaches a decision about a rival', () => {
   assert.match(stepOf(STAGE_1, 'mark').how, /Tick one rival.*or two.*Add to Fell/);
@@ -142,7 +142,7 @@ check('P11 tutorial card fonts are one step up (+.1rem body, +.12rem heading); n
   assert.ok(src('multi.html').includes('<span id="next-action-cue" class="sr-only">Next tutorial action</span>'), 'screen-reader cue kept');
   assert.match(css, /\.workspace\.fullscreen \.side \.view-tabs > \[data-next-action\] \{ outline-offset: -3px; \}/);
   // A definite height cap, so a long step scrolls inside the card instead of running over the lens bar.
-  assert.match(css, /\.ov-left > \.tutorial-dock \{ width: var\(--s2-card-w\); max-width: none; max-height: calc\(100vh - var\(--s2-rail-top\) - var\(--s2-foot-h\) - 2 \* var\(--s2-gap\)\);/);
+  assert.match(css, /\.ov-left > \.tutorial-dock \{ width: var\(--s2-card-w\); max-width: none; max-height: calc\(100vh - var\(--s2-card-top\) - var\(--foot-space\)\);/);
   assert.ok(!/style=/.test(src('multi.html').slice(src('multi.html').indexOf('<section id="overlays-panel"'), src('multi.html').indexOf('<section id="map-key-panel"'))));
 });
 

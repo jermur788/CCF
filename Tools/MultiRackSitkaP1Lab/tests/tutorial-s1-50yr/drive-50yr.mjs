@@ -140,7 +140,8 @@ async function throughYear50({ page, click, step, shot, idle, view, add, fit, in
     assert.deepEqual(await page.evaluate(() => store.pendingPlantings().map(p => p.kind)), ['Plant', 'Shelter']);
     await step(review);
     await execute(species);
-    await click('#mode-tree');
+    if (await at('#mode-plant').getAttribute('aria-pressed') === 'true') await click('#mode-plant');
+    assert.equal(await page.evaluate(() => store.state.mapMode), 'tree');
     await inspect(species);
   }
 

@@ -119,9 +119,9 @@ await check('I8 Step 8 points at Show Crop Candidates, even with Show Habitat Ca
 
 await check('I9 tutorial card: narrower, taller cap, smaller compact text; page zoom keys and Ctrl+wheel are blocked', () => {
   const css = src('multi.css');
-  assert.match(css, /--s2-rail-w: 80px; --s2-card-w: 352px;/);
-  assert.match(css, /--s2-rail-w: 66px; --s2-card-w: 276px;/);
-  assert.doesNotMatch(css, /max-height: calc\(100vh - var\(--s2-rail-top\) - 112px\)/);
+  assert.match(css, /--s2-card-top: 76px; --s2-card-w: 352px;/);
+  assert.match(css, /--s2-card-top: 62px; --s2-card-w: 276px;/);
+  assert.doesNotMatch(css, /--s2-rail-/);
   assert.match(css, / {2}\.tutorial-dock \.tutorial-step-prompt \{ font-size: 1\.18rem; \}\n {2}\.tutorial-dock \.tutorial-step-note \{ font-size: \.85rem; line-height: 1\.45; \}/);
   const k = (key, mods = {}) => store.isPageZoomKey({ key, ctrlKey: false, metaKey: false, altKey: false, ...mods });
   for (const key of ['+', '=', '-', '_', '0']) assert.equal(k(key, { ctrlKey: true }), true, 'Ctrl+' + key);
@@ -207,10 +207,11 @@ await check('B2 Extend stays available on advance2, after the Rack 1 plan is exe
   assert.match(src('panels/work-plan.js'), /\(!guidedTutorialActive\(\) \|\| tutorialStepAllowsExtend\(\)\)\);/);
 });
 
-await check('B3 the 2.5D toolbar slides right of the tools rail and tutorial card when centring would cover the card', () => {
+await check('B3 the tools sit below the tutorial and slide left to clear the minimap', () => {
   const css = src('multi.css');
-  assert.match(css, /\.ov-foot-pops \{ container-type: inline-size; \}/);
-  assert.match(css, /\.ov-foot-pops > \.view25d-tools \{ translate: max\(0px, calc\(var\(--s2-rail-w\) \+ 2 \* var\(--s2-card-gap\) \+ var\(--s2-card-w\) - 50cqw \+ 50%\)\) 0; \}/);
+  assert.match(css, /\.ov-foot-pops \{ [^}]*container-type: inline-size; \}/);
+  assert.match(css, /--foot-space: calc\(var\(--s2-foot-h\) \+ 48px \+ 2 \* var\(--s2-gap\)\)/);
+  assert.match(css, /\.map-tool-row \{ translate: min\(0px, calc\(50cqw - 50% - var\(--s2-minimap-w\)\)\) 0; \}/);
 });
 
 await check('B4 a Scenario 1 starter that has moved on is not fresh: Restart is offered and Start builds a new one', () => {

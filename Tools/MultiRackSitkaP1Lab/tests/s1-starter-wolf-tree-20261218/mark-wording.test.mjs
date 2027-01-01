@@ -21,10 +21,17 @@ test('Stage 1 and Stage 2 match the Stand Map lesson with competitor icons and c
   const path = 'Tools/MultiRackSitkaP1Lab/src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
   const source = execFileSync('git', ['show', base + ':' + path], { cwd: import.meta.dirname });
   const current = execFileSync('git', ['show', '4f2df708e643cc87cdfdb76ae8b19dd4eb5dca63:' + path], { cwd: import.meta.dirname });
+  // Pin both wording changes after the owner lifted the freeze on the Select Tree wording.
+  const firstCard = current.toString().replace('Select Tree shows each tree’s details in the Tree panel.',
+    'Click a tree to see its details in the Tree panel.');
+  assert.notEqual(firstCard, current.toString());
+  const expected = firstCard.replace('Use Overhead (O) and Select Tree.',
+    'Use Overhead (O) and click a tree. If a tool is on, press Esc to switch it off.');
+  assert.notEqual(expected, firstCard);
   assert.equal(readFileSync(new URL('../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js', import.meta.url), 'utf8'),
-    current.toString());
+    expected);
   const approved = await import('data:text/javascript;base64,' + source.toString('base64'));
-  const latest = await import('data:text/javascript;base64,' + current.toString('base64'));
+  const latest = await import('data:text/javascript;base64,' + Buffer.from(expected).toString('base64'));
   assert.deepEqual(LESSON.steps, latest.LESSON.steps);
 
   // The opening walk keeps its checks, rack and visit. Only the player-facing guidance changed.
