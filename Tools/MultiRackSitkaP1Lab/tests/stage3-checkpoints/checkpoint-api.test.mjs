@@ -29,6 +29,8 @@ test('embedded Year 8 save, isolation, refusals and explicit recovery', async ()
     assert.deepEqual(await fence(), original);
     const first = await load(agent);
     assert.equal(first.view.source.ecologicalYear, 8);
+    assert.deepEqual(first.view.events.map(e => [e.ecologicalYear, ...e.areas.map(a => a.fells.length)]), [[0, 3, 3], [4, 2, 2]]);
+    assert.deepEqual(first.view.annualHistory.map(row => row.yearAfter), [1, 2, 3, 4, 5, 6, 7, 8]);
     assert.equal(first.economyEnabled, false);
     for (const key of ['seed', 'widthM', 'lengthM', 'laneCount', 'startAgeYears', 'speciesMix', 'stemsPerHa'])
       assert.equal(first.recipe[key], STARTER[key], key);
