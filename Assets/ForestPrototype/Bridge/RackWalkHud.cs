@@ -345,7 +345,7 @@ internal sealed class RackWalkHud : IRackHudView
             (s.CanPlant ? "    [P] Plant" : "") + (s.Spray == null ? "" : "    ·    " + RackStand.Label(s.Spray)));
         string rivals = s.Step == RackStep.FollowUp && s.Spray is "HabitatTree" or "PendingFell"
             ? "Stow the can to click for rivals" : "Click a Crop Tree for ground rings";
-        Prompt(sightActions, planting ? "Left-click  Plant    Scroll  Species    [U] Undo    [P] Stow" : (s.OfferPaint ? "Left Spray    Right Clear    " : "") + (s.Marking ? "[U] Undo    " : "") +
+        Prompt(sightActions, planting ? "Left  Plant    Right  Lift out    Scroll  Species    [U] Undo    [P] Stow" : (s.OfferPaint ? "Left Spray    Right Clear    " : "") + (s.Marking ? "[U] Undo    " : "") +
             $"[F] {RackLenses.Name(s.Lens ?? RackLens.Off)}   " +
             s.PreviewKey);
         Prompt(sightShortcuts, (planting ? "" : rivals) + "    [E] Inspect    [Tab] Map    [N] Minimap    [V] Cursor    [R] HUD    [Esc] Close / pause" +
@@ -375,7 +375,7 @@ internal sealed class RackWalkHud : IRackHudView
         escapeHint.text = planting ? "Stow" : showNotes ? "Close" : "Pause";
         Visible(previewKeys, s.PreviewKey != null);
         previewHint.text = s.Previewing ? "Hide gaps" : "Preview";
-        sprayHint.text = planting ? "Left-click  Plant   ·   U  Undo   ·   P  Stow" :
+        sprayHint.text = planting ? "Left  Plant   ·   Right  Lift out   ·   U  Undo   ·   P  Stow" :
             showNotes && InspectKeys(s) is string keys ? keys :
             s.CanPlant && s.Spray == null ? "P  Plant   ·   " + rivals :
             s.OfferPaint && s.Spray != null ? "Left-click to spray   ·   Right-click to clear" : rivals;

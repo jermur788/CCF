@@ -16,6 +16,13 @@ internal sealed class RackPlanting : IDisposable
     readonly RackRegeneration light;
     readonly RackNotices notices;
     readonly Dictionary<string, GameObject> planned = new();
+    readonly Dictionary<string, string> speciesByOrder = new();
+    readonly Dictionary<Material, Material> throughCover = new();
+    RackSpade spade;
+    RackSpade.Motion? pending;
+    Vector3 requestEye;
+    Quaternion requestLook;
+    public bool NeedsCover => Active || planned.Count > 0;
     readonly RingMesh strip = new();
     Material[] rings;
     Material translucent;
@@ -71,13 +78,20 @@ internal sealed class RackPlanting : IDisposable
 
     public void Hide()
     {
+        pending = null;
+        spade?.Hide();
+        HideGhost();
+    }
+
+    void HideGhost()
+    {
         if (ghost) ghost.SetActive(false);
     }
 
     // Consume the whole gesture on a tool change. In particular P and a click
     // in the same frame can neither spray the old can nor plant by accident.
     public bool Handle(bool gesture, bool toggle, bool paintKey, bool undo, bool click, float scroll,
-        bool walking, Transform eye, float reach)
+        bool walking, Transform eye, float reach, bool lift = false)
     {
         if (!session.CanPlant)
         {
@@ -96,16 +110,33 @@ internal sealed class RackPlanting : IDisposable
             Stow();
             return false;
         }
-        if (gesture && undo) session.Undo();
-        if (!walking) Hide();
-        else if (!session.SendingPlanting)
-            Aim(eye, reach, gesture ? scroll : 0, gesture && !undo && click);
+        if (!walking)
+        {
+            Hide();
+            return true;
+        }
+
+        spade ??= new RackSpade(eye.GetComponent<Camera>());
+        if (gesture && undo)
+        {
+            Hide();
+            session.Undo();
+        }
+        // While awaiting an answer or performing a stroke, ignore repeat
+        // clicks and species changes. Walking away skips only the animation.
+        if (pending.HasValue && (!session.SendingPlanting || !StillHere(eye))) pending = null;
+        if (!session.SendingPlanting && !spade.Working && !undo)
+            Aim(eye, reach, gesture ? scroll : 0, gesture && click, gesture && lift);
+        spade.Tick(species, Time.unscaledDeltaTime);
         return true;
     }
 
     internal static Vector3 OnFloor(RackRelief relief, float x, float z) => new(x, relief.Height(x, z), z);
 
-    void Aim(Transform eye, float reach, float scroll, bool click)
+    bool StillHere(Transform eye) => Vector3.Distance(requestEye, eye.position) < .15f &&
+        Quaternion.Angle(requestLook, eye.rotation) < 10;
+
+    void Aim(Transform eye, float reach, float scroll, bool click, bool lift)
     {
         if (wheel.Scroll(null, scroll, Time.unscaledTime) != null)
         {
@@ -116,7 +147,7 @@ internal sealed class RackPlanting : IDisposable
         bool floor = Physics.Raycast(eye.position, eye.forward, out var hit, reach) && hit.collider == ground.FloorCollider;
         if (!floor || !rack.Contains(new Vector2(hit.point.x, hit.point.z)))
         {
-            Hide();
+            HideGhost();
             spot = placed = null;
             string reason = floor ? RackSession.Refusal("OutsideWalkRack") : "Aim at ground within 4 m.";
             Chip = name + "   ·   " + reason;
@@ -126,7 +157,16 @@ internal sealed class RackPlanting : IDisposable
 
         var point = OnFloor(ground.Relief, hit.point.x, hit.point.z);
         Chip = name + "   ·   " + Reading(light, point);
-        if (!placed.HasValue || placed.Value != point)
+        // The translucent preview must never bury a confirmed tree.
+        string aimed = null;
+        foreach (var pair in planned)
+            if ((pair.Value.transform.position - point).sqrMagnitude <= .36f * .36f)
+            {
+                aimed = pair.Key;
+                break;
+            }
+        if (aimed != null) HideGhost();
+        else if (!placed.HasValue || placed.Value != point)
         {
             placed = null;
             if (!ghost) CreateGhost();
@@ -138,7 +178,21 @@ internal sealed class RackPlanting : IDisposable
             }
         }
         spot = point;
-        if (click) session.Plant(species, point.x, point.z);
+        if (!click && !lift) return;
+        requestEye = eye.position;
+        requestLook = eye.rotation;
+        if (lift)
+        {
+            if (aimed == null) return;
+            pending = RackSpade.Motion.Lift;
+            if (!session.Lift(aimed)) pending = null;
+        }
+        else
+        {
+            pending = RackPreferences.ShortPlanting ? RackSpade.Motion.Short : RackSpade.Motion.Full;
+            if (!session.Plant(species, point.x, point.z)) pending = null;
+        }
+        if (session.SendingPlanting) HideGhost();
     }
 
     void CreateGhost()
@@ -193,6 +247,7 @@ internal sealed class RackPlanting : IDisposable
     {
         foreach (var root in planned.Values) Remove(root);
         planned.Clear();
+        speciesByOrder.Clear();
         if (orders is JArray list)
             foreach (var order in list)
                 if ((string)order["kind"] == "Plant" && (string)order["state"] is "pending" or "approved")
@@ -208,6 +263,19 @@ internal sealed class RackPlanting : IDisposable
         if (!root) return;
         root.name += " " + id;
         planned.Add(id, root);
+        speciesByOrder.Add(id, (string)order["speciesId"]);
+        foreach (var part in root.GetComponentsInChildren<Renderer>())
+        {
+            var source = part.sharedMaterial;
+            if (!throughCover.TryGetValue(source, out var fill))
+            {
+                fill = new Material(Resources.Load<Shader>("RackDraftCover"));
+                fill.SetTexture("_BaseMap", source.GetTexture("_BaseMap"));
+                fill.SetFloat("_Cutoff", source.GetFloat("_AlphaClip") > 0 ? source.GetFloat("_Cutoff") : 0);
+                throughCover.Add(source, fill);
+            }
+            part.sharedMaterials = new[] { source, fill };
+        }
         root.transform.position = point;
         Draw(Ring(root), point, true);
         Debug.Log(FormattableString.Invariant($"CCF_RACK_PLANNED id={id} x={point.x:F3} z={point.z:F3} ground={point.y:F4}"));
@@ -215,9 +283,18 @@ internal sealed class RackPlanting : IDisposable
 
     void Confirm(JObject result)
     {
+        string order = (string)result["orderId"];
+        var action = pending;
+        pending = null;
         if ((string)result["kind"] == "Remove")
         {
-            if (planned.Remove((string)result["orderId"], out var root)) Remove(root);
+            if (planned.Remove(order, out var root))
+            {
+                if (action == RackSpade.Motion.Lift && StillHere(Camera.main.transform))
+                    spade.Start(action.Value, speciesByOrder[order], root.transform.position, null);
+                speciesByOrder.Remove(order);
+                Remove(root);
+            }
             placed = null;
             notices.Post("Planting removed from the Work Plan.");
         }
@@ -225,8 +302,9 @@ internal sealed class RackPlanting : IDisposable
         {
             Show(result);
             placed = spot;
-            Hide();
-            string order = (string)result["orderId"];
+            HideGhost();
+            if (action.HasValue && StillHere(Camera.main.transform))
+                spade.Start(action.Value, speciesByOrder[order], placed.Value, planned[order]);
             // The reply can remove the model after this frame's HUD update.
             // Withdraw the earlier note on the Undo gesture, before that reply.
             notices.Post("Planned planting added to the Work Plan.",
@@ -254,8 +332,10 @@ internal sealed class RackPlanting : IDisposable
     {
         session.PlantingSnapshot -= Refresh;
         session.PlantingConfirmed -= Confirm;
+        spade?.Dispose();
         RemoveGhost();
         Refresh(null);
+        foreach (var fill in throughCover.Values) Object.Destroy(fill);
         if (translucent) Object.Destroy(translucent);
         if (rings != null) foreach (var ink in rings) Object.Destroy(ink);
     }

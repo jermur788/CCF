@@ -116,11 +116,17 @@ internal static class RackSaplings
         var root = new GameObject(ghost ? "Planting ghost" : "Planned sapling");
         root.transform.SetParent(parent, false);
         var plant = Object.Instantiate(RackYoungForms.Prefab(look.model).gameObject, root.transform);
-        Fit(plant, Vector3.down * SinkM, 0, .6f, false);
+        // Taller display scale and warm new growth distinguish a draft in
+        // bracken. The preview stays small enough to see the ground target.
+        Fit(plant, Vector3.down * SinkM, 0, ghost ? .6f : 1.18f, false);
         foreach (var part in plant.GetComponentsInChildren<Renderer>(true))
         {
             part.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            if (!ghost) continue;
+            if (!ghost)
+            {
+                RackYoungForms.Tone(part, 1.65f, .22f);
+                continue;
+            }
             // Each nursery model packs its bark and leaf silhouettes into one atlas.
             // Keep the leaf alpha when tinting the preview, including on species changes.
             if (part.sharedMaterial.GetFloat("_AlphaClip") > 0)

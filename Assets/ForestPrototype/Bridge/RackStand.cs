@@ -493,7 +493,7 @@ internal sealed class RackStand
         }
         ringRenderer.enabled = rings.Triangles.Count > 0;
         string group = RingCrop;
-        undergrowth.ShowRingCover = group != null && ringRenderer.enabled;
+        undergrowth.ShowRingCover = (group != null && ringRenderer.enabled) || planting?.NeedsCover == true;
         if (!ringRenderer.enabled || group == null) return;
         float metres = Vector2.Distance(here, At(byId[group]));
         fade = Mathf.MoveTowards(fade, 1, Time.unscaledDeltaTime * 4);
@@ -1309,7 +1309,8 @@ internal sealed class RackStand
         if (planting?.Handle(gesture, toggle, keys != null &&
             (keys.cKey.wasPressedThisFrame || keys.hKey.wasPressedThisFrame || keys.xKey.wasPressedThisFrame),
             keys?.uKey.wasPressedThisFrame == true || keys?.backspaceKey.wasPressedThisFrame == true,
-            mouse?.leftButton.wasPressedThisFrame == true, scroll, walking, view.transform, MarkingReach) == true)
+            mouse?.leftButton.wasPressedThisFrame == true, scroll, walking, view.transform, MarkingReach,
+            mouse?.rightButton.wasPressedThisFrame == true) == true)
         {
             wheel = default;
             spray = null;
