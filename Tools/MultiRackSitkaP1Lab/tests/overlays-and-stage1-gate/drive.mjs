@@ -33,7 +33,6 @@ await withFreshServer(async ({ url }) => {
   });
   async function rings(label) {
     for (const route of ['overlays', 'f']) {
-
       for (const kind of ['crop', 'habitat', 'off']) {
         if (route === 'overlays' && !await page.isVisible('#overlays-panel')) await click('#overlays-toggle');
         if (route === 'f') await key('f');
@@ -142,7 +141,8 @@ await withFreshServer(async ({ url }) => {
     await step('rack2-thinning');
     await click('#extend-tab');
     await page.locator('#extend-accept:enabled').waitFor();
-    console.log('Extend', await page.evaluate(() => [store.state.candidateFilter, diag().management.candidates.habitat.length]));
+    assert.ok(await page.evaluate(() => store.state.candidateFilter.habitat &&
+      diag().management.candidates.habitat.length > 0), 'Extend retains the enabled overlay');
     await click('[data-pane-button="tree"]');
     await key('f');
     await fell('R2-12');
