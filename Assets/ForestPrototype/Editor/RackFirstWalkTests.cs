@@ -39,13 +39,13 @@ public sealed class RackFirstWalkTests
         var hud = new RackWalkHud(root);
         hud.Show(true);
         var layer = root.Q(className: "rack-hud");
-        Assert.That(layer.style.display.value, Is.EqualTo(DisplayStyle.None));
+        Assert.That(layer.style.visibility.value, Is.EqualTo(Visibility.Hidden));
         var display = new RackDisplay();
         var map = new RackMapSummary(0, new Rect(0, 0, 20, 40), Array.Empty<RackCrown>(), partial: true);
         hud.Render(new RackHudState(0, 1, 2, false, false, false, false, false, false,
             null, null, null, null, null, null, null, null, null, RackPage.Hidden, default, default,
             Vector2.zero, Vector2.up, display, new[] { map }, RackStep.Free, false, null, null, null, 0, default));
-        Assert.That(layer.style.display.value, Is.EqualTo(DisplayStyle.Flex));
+        Assert.That(layer.style.visibility.value, Is.EqualTo(Visibility.Visible));
         var warning = root.Q<Label>("journal-loading");
         Assert.That(warning.text, Is.EqualTo("Marks unavailable · Rack not fully loaded"));
         Assert.That(warning.style.display.value, Is.EqualTo(DisplayStyle.Flex));
