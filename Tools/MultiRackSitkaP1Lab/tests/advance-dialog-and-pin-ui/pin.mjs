@@ -27,6 +27,7 @@ await fresh(async page => {
         hidden:el.getAttribute('aria-hidden'),
         hit:document.elementFromPoint(p.clientX,p.clientY-19).tagName};
     });
+    console.log('needle error px',actual.delta);
     assert.ok(actual.delta < 1.1, JSON.stringify(actual));
     assert.equal(actual.hidden,'true');
     assert.equal(actual.hit,'CANVAS');
@@ -37,6 +38,7 @@ await fresh(async page => {
     assert.equal(await marker.count(),0);
     assert.equal(await page.isVisible('#map-clear-pin'),false);
   };
+  await cleared();
   await page.click('#mode-cell');
   await select(11.25,21.25);
   // The page reserves Tab for tree cycling until F6 enters the inspector.
@@ -65,6 +67,22 @@ await fresh(async page => {
   await page.click('#zoom-fit');
   await checkMarker();
   await page.click('#view25d-overhead');
+  await checkMarker();
+  await page.click('#zoom-in');
+  await checkMarker();
+  await page.click('#pan-west');
+  await checkMarker();
+  await page.setViewportSize({width:1280,height:720});
+  await checkMarker();
+  await page.locator('#view25d-host').focus();
+  const rack = await page.evaluate(() => store.state.areaId);
+  await page.keyboard.press(rack === 'MA-A' ? 'e' : 'q');
+  await page.waitForFunction(old => store.state.areaId !== old,rack);
+  await page.waitForFunction(async () => !(await import('./multi/map/view25d/adapter.js')).getActiveView25dDiagnostics().camera.snap.animating);
+  await checkMarker();
+  await page.setViewportSize({width:1920,height:1080});
+  await page.click('#zoom-fit');
+  await checkMarker();
   await page.click('#map-clear-pin');
   await cleared();
   await page.click('#mode-cell');

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { fresh, add, settle, output } from '../stand-map-playtest-ux-20261231/session.mjs';
+import { fresh, add, settle, idle, output } from '../stand-map-playtest-ux-20261231/session.mjs';
 
 await fresh(async page => {
   const issues = [];
@@ -42,7 +42,8 @@ await fresh(async page => {
   }
   async function shot(name) {
     await settle(page);
-    await page.screenshot({path:output+'/after-'+name+'-'+page.viewportSize().height+'.png'});
+    const {width,height} = page.viewportSize();
+    await page.screenshot({path:output+'/'+name+'-'+width+'x'+height+'.png'});
   }
   await page.click('#mode-cell');
   await page.mouse.click(960,1080*.52);
@@ -50,18 +51,26 @@ await fresh(async page => {
   assert.equal(await page.innerText('#cell-pin'),'Pin spot for 3D walk');
   for (const height of [1080,720]) {
     await size(height);
-    await shot('button');
+    await shot('cell-pin-button');
     await fit('#cell-panel');
   }
   await page.click('#cell-pin');
   for (const height of [1080,720]) {
     await size(height);
-    await shot('cell');
+    await shot('cell-pinned-clear');
     await fit('#cell-panel');
     await page.click('#zoom-fit');
-    await shot('angle');
+    const marker = await page.locator('.ground-pin').boundingBox();
+    console.log('tilted marker',height,JSON.stringify(marker));
+    assert.ok(marker && marker.width === 32 && marker.height === 32);
+    await shot('survey-pin-tilted');
     assert.equal(await page.locator('#view25d-overhead').getAttribute('aria-pressed'),'false');
     await page.click('#view25d-overhead');
+  }
+  for (const height of [1080,720]) {
+    await size(height);
+    assert.equal(await page.getAttribute('#view25d-overhead','aria-pressed'),'true');
+    await shot('survey-pin-overhead');
   }
   await page.click('#cell-pin');
   await page.click('#cell-close');
@@ -70,23 +79,74 @@ await fresh(async page => {
     await size(height);
     await page.click('#advance');
     await fit('#consent-dialog');
-    await shot('year');
+    await shot('advance-year-choices');
     await page.keyboard.press('Escape');
     await page.click('#advance-more');
     await page.click('#skip-review');
     await page.waitForSelector('#consent-dialog[open]');
     await fit('#consent-dialog');
-    await shot('skip');
+    await shot('skip-to-review-choices');
     await page.keyboard.press('Escape');
   }
   await page.click('#advance-more');
   await page.click('#skip-cycles-3');
+  for (const height of [1080,720]) {
+    await size(height);
+    await fit('#consent-dialog');
+    await shot('skip-cycles-choices');
+  }
   await page.click('#consent-execute');
   await page.waitForSelector('#skip-dialog[open]');
   for (const height of [1080,720]) {
     await size(height);
     await fit('#skip-dialog');
-    await shot('confirm');
+    await shot('skip-cycles-confirm');
+  }
+  await page.click('#skip-cancel');
+  await idle(page);
+  await add(page,1);
+  await page.click('#advance-more');
+  await page.click('#skip-review');
+  await page.click('#consent-advance');
+  await page.waitForSelector('#skip-dialog[open]');
+  for (const height of [1080,720]) {
+    await size(height);
+    await fit('#skip-dialog');
+    await shot('skip-to-review-confirm');
+  }
+  await page.click('#skip-cancel');
+  await idle(page);
+  // Real orders of two kinds, plus unsent choices and the longer economy notice.
+  await page.evaluate(async () => {
+    const created = await api.call('api/multi/woodland/new', {
+      fence:api.currentFence(), choice:'preset', presetId:'fm-064-sitka-edge-broadleaves-v1',
+      economyEnabled:true, confirmDiscardUnsaved:true,
+    });
+    if (created.kind !== 'ok' || !api.applyPayload(created.payload,false)) throw Error(created.kind);
+  });
+  await add(page,60);
+  await page.evaluate(async () => {
+    const rack = store.state.view.areas[0];
+    const {column,row} = store.s4Area(rack.areaId).ground[0];
+    const clear = await api.call('api/multi/clear/add', {fence:api.currentFence(),areaId:rack.areaId,column,row});
+    if (clear.kind !== 'ok' || !api.applyPayload(clear.payload,false)) throw Error(clear.kind);
+    const [ref,...ids] = rack.trees.filter(t => t.isLiving).slice(-4).map(t => t.treeId);
+    store.state.selected[rack.areaId] = ref;
+    store.state.drafts[rack.areaId] = {ref,ids};
+  });
+  for (const action of ['advance','skip-review','skip-cycles-3']) {
+    if (action !== 'advance') await page.click('#advance-more');
+    await page.click('#'+action);
+    await page.waitForSelector('#consent-dialog[open]');
+    assert.match(await page.innerText('#consent-text'),/^61 orders/);
+    assert.match(await page.innerText('#consent-note'),/costs and income/);
+    assert.match(await page.innerText('#consent-drafts'),/^3 unsent/);
+    for (const height of [1080,720]) {
+      await size(height);
+      await fit('#consent-dialog');
+      await shot('mixed-'+action);
+    }
+    await page.keyboard.press('Escape');
   }
   assert.deepEqual(issues, []);
   console.log('PASS dialog and cell layout');
