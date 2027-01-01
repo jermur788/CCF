@@ -288,7 +288,7 @@
   export const EXPLANATIONS = Object.freeze({
     'lenses-tools': Object.freeze({
       title: 'Lenses vs active tools',
-      body: 'Lenses change map emphasis, default overlay, and available tools only. Switching a lens never changes the forest, never approves or executes work, and always returns to safe Select Tree inspection.',
+      body: 'Lenses change map emphasis, default overlay, and available tools only. Switching lenses turns off the active tool. It never changes the forest or approves or executes work.',
       tag: 'SAFE PRESENTATION',
     }),
     'hegyi-ci': Object.freeze({

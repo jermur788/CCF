@@ -39,7 +39,7 @@ import { PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeA
     }
     const overlayNames = { off: 'Off', light: 'Light Guide', undergrowth: 'Undergrowth', seedlings: 'Natural Seedlings' };
     announce(lens.label + ' lens active (overlay: ' + (overlayNames[state.overlay] || 'Off') +
-      ', tool: Select Tree safe inspection). Selection, drafts, marks, and map view preserved.');
+      '). Click a tree to inspect it. Selection, drafts, marks, and map view preserved.');
   }
 
   export function setMapMode(mode, moveFocus) {

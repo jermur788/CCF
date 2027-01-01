@@ -19,6 +19,10 @@ await withFreshServer(async ({ url }) => {
         pressed: [...document.querySelectorAll('[data-map-mode][aria-pressed=true]')].map(b => b.dataset.mapMode),
         focus: document.activeElement.id,
       })), { mode, pressed: expected, focus });
+      if (mode === 'cell') {
+        assert.equal(await cell.evaluate(node => getComputedStyle(node).backgroundColor),
+          'rgb(242, 212, 114)', 'armed Inspect Cell uses butter #F2D472');
+      }
     }
     await page.goto(url);
     await throughIntroduction(page);
@@ -54,6 +58,11 @@ await withFreshServer(async ({ url }) => {
     await click('#learn-open');
     await click('#tutorial-menu-show-all');
     await click('[data-pane-button="tree"]');
+    // The simplified lesson can hide both buttons even when the lens rules are broken.
+    assert.equal(await page.locator('body[data-tutorial-simplify]').count(), 0);
+    assert.equal(await page.locator('[data-lens-btn="woodland"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('#mode-plant').isVisible(), false, 'Plant hidden on Woodland');
+    assert.equal(await page.locator('#mode-spot').isVisible(), false, 'Spot Clear hidden on Woodland');
     await click('[data-lens-btn="regeneration"]');
     const bounds = await page.evaluate(() => {
       const box = selector => document.querySelector(selector).getBoundingClientRect().toJSON();

@@ -57,7 +57,7 @@ export const LESSON = Object.freeze({
       'Choose Walk This Rack in 3D. Look for a strong tree and a neighbour that crowds its crown. Return to the Stand Map when ready.',
       'The shape of the trunk gives clues to timber quality. The crown shows how much room the tree has.',
       'Welcome to the Stand Map.',
-      'These two racks are your stand. Start in Rack 1. Overhead (O) shows where crowns meet. Select Tree shows each tree’s details in the Tree panel.'),
+      'These two racks are your stand. Start in Rack 1. Overhead (O) shows where crowns meet. Click a tree to see its details in the Tree panel.'),
     action('crop', { id: 'rackOneCrops', params: { min: 1 } }, 'Find R1-99. Look up the straight trunk to its crown.',
       'Select R1-99 and press C to keep it as a Crop Tree. You can also choose another promising tree in Rack 1.',
       'A Crop Tree is one you choose to grow on for timber. Nothing is cut yet.',
