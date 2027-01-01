@@ -39,7 +39,7 @@ import { PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeA
     }
     const overlayNames = { off: 'Off', light: 'Light Guide', undergrowth: 'Undergrowth', seedlings: 'Natural Seedlings' };
     announce(lens.label + ' lens active (overlay: ' + (overlayNames[state.overlay] || 'Off') +
-      ', tool: Select Tree safe inspection). Selection, drafts, marks, and map view preserved.');
+      '). Click a tree to inspect it. Selection, drafts, marks, and map view preserved.');
   }
 
   export function setMapMode(mode, moveFocus) {
@@ -49,7 +49,10 @@ import { PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeA
       announce(mode + ' tool is available in the Regeneration lens.');
       return;
     }
+    // Choosing an armed tool again has the same effect as its Exit button.
+    if (state.mapMode === mode && mode !== 'tree') mode = 'tree';
     if (state.mapMode === mode) return;
+    const toggle = byId('mode-' + (mode === 'tree' ? state.mapMode : mode));
     state.mapMode = mode;
     state.cellPick += 1;
     state.cellLoading = false;
@@ -59,7 +62,9 @@ import { PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeA
     byId('pane-tree').scrollTop = 0;
     hooks.renderAll();
     if (moveFocus) {
-      byId('mode-' + mode).focus();
+      // A simplified lesson can hide Plant or Spot Clear as soon as it is switched off.
+      const target = toggle.checkVisibility && !toggle.checkVisibility() ? byId('mode-cell') : toggle;
+      target.focus();
     }
     const msgs = {
       tree: 'Select Tree mode active: clicking a crown or planted sapling inspects it. Draft Fell ticks preserved.',

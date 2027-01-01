@@ -236,14 +236,13 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const rectOf = (el) => (el && !el.hidden && el.getClientRects().length > 0 ? el.getBoundingClientRect() : null);
     const bar = rectOf(byId('crop-inspect-bar'));
     const side = rectOf(byId('side'));
-    const rail = rectOf(byId('tools-rail'));
     const foot = rectOf(pane.querySelector(':scope > .ov-foot'));
     const gap = 8;
     return {
       top: bar ? bar.bottom - p.top + gap : 0,
       right: side && side.left < p.right && side.right > p.left ? p.right - side.left + gap : 0,
       bottom: foot ? p.bottom - foot.top + gap : 0,
-      left: rail ? rail.right - p.left + gap : 0,
+      left: 0,
     };
   }
 
@@ -3221,10 +3220,10 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const lensDesc = byId('lens-active-desc');
     if (lensDesc) lensDesc.textContent = lens.shortDesc;
     const mode = state.mapMode;
-    for (const toolId of ['tree', 'cell', 'plant', 'spot']) {
+    for (const toolId of ['cell', 'plant', 'spot']) {
       const btn = byId('mode-' + toolId);
       if (!btn) continue;
-      const allowed = toolId === 'tree' || lens.tools.includes(toolId);
+      const allowed = lens.tools.includes(toolId);
       btn.hidden = !allowed;
       btn.setAttribute('aria-pressed', String(mode === toolId));
     }
@@ -3617,7 +3616,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const id = state.selectedJuvenile.juvenileId;
     state.selectedJuvenile = null;
     renderAll();
-    if (moveFocus) byId('mode-tree').focus();
+    if (moveFocus) focusMapViewport();
     announce('Closed inspection of planted sapling ' + id + '. Draft Fell ticks preserved.');
     return true;
   }
@@ -4155,7 +4154,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
         return;
       }
       // Layer 3 (TUT-P1-R14): a tutorial spotlight hides; the step, progress and pane are unchanged.
-      if (tutorialEscape()) {
+      // A tool's Esc hint also applies while the lesson points at its toggle.
+      if (state.mapMode === 'tree' && tutorialEscape()) {
         event.preventDefault();
         return;
       }
@@ -4870,7 +4870,6 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     byId('inspect-dialog').addEventListener('close', returnFocus);
     wireSurveyUpload();
     byId('survey-upload-dialog').addEventListener('close', returnFocus);
-    byId('mode-tree').addEventListener('click', () => setMapMode('tree', true));
     byId('mode-cell').addEventListener('click', () => setMapMode('cell', true));
     byId('mode-plant').addEventListener('click', () => setMapMode('plant', true));
     byId('mode-spot').addEventListener('click', () => setMapMode('spot', true));

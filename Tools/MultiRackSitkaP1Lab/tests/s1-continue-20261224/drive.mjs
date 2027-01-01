@@ -120,7 +120,7 @@ async function card(page, stage) {
   assert.match(await page.innerText('.tutorial-dock'), new RegExp('Stage ' + stage, 'i'));
 }
 
-// Inspect Cell gets its cue from the lesson. Exercise the same selector on every other rail tool too.
+// Inspect Cell gets its cue from the lesson. Exercise the same selector on every other map tool too.
 async function contrast(page) {
   await page.click('[data-lens-btn="regeneration"]');
   await page.click('#overlays-toggle');
@@ -164,7 +164,7 @@ async function contrast(page) {
       const original = document.documentElement.dataset.theme;
       for (const option of document.querySelectorAll('#theme-select option')) {
         document.documentElement.dataset.theme = option.value;
-        for (const button of document.querySelectorAll('.tools-rail .mode-btn')) {
+        for (const button of document.querySelectorAll('.ov-foot .mode-btn')) {
           const hidden = button.hidden, selected = button.getAttribute('aria-pressed');
           const highlighted = button.hasAttribute('data-next-action');
           button.hidden = false;
@@ -189,10 +189,10 @@ async function contrast(page) {
       document.documentElement.dataset.theme = original;
       return result;
     }, pressed);
-    assert.equal(ratios.ink.length, 24);
+    assert.equal(ratios.ink.length, 16);
     assert.equal(ratios.badges.length, 8);
     for (const [part, values] of Object.entries(ratios)) {
-      console.log('rail minimum', pressed ? 'pressed' : 'unpressed', part, Math.min(...values).toFixed(2));
+      console.log('map tool minimum', pressed ? 'pressed' : 'unpressed', part, Math.min(...values).toFixed(2));
       assert.ok(Math.min(...values) >= 4.5);
     }
   }

@@ -77,7 +77,7 @@ async function checkControls(page, mixed, shot) {
     await hover(1, 2.5);
     const collisions = await page.evaluate(() => {
       const r = document.querySelector('[data-readout] rect').getBoundingClientRect();
-      return [...document.querySelectorAll('#branch-controls,#tools-rail,#crop-inspect-bar,#stand-inspection-ring-key,#woodland-minimap,#side,.ov-top-centre > *')]
+      return [...document.querySelectorAll('#branch-controls,[data-map-mode],#lens-dock,#view25d-tools,#crop-inspect-bar,#stand-inspection-ring-key,#woodland-minimap,#side,.ov-top-centre > *')]
         .filter(el => {
           const b = el.getBoundingClientRect();
           return b.width && b.height && r.right > b.left && r.left < b.right && r.bottom > b.top && r.top < b.bottom;
@@ -231,7 +231,7 @@ async function run(browser, url, mixed, width) {
       const d = diag();
       const rect = el => el.getBoundingClientRect();
       const box = rect(document.querySelector('#branch-controls'));
-      const clear = [...document.querySelectorAll('#tools-rail,#side,.ov-top-centre > *,#crop-inspect-bar')].every(el => {
+      const clear = [...document.querySelectorAll('[data-map-mode],#lens-dock,#view25d-tools,#side,.ov-top-centre > *,#crop-inspect-bar')].every(el => {
         const b = rect(el);
         return !b.width || box.right <= b.left || box.left >= b.right || box.bottom <= b.top || box.top >= b.bottom;
       });

@@ -346,15 +346,16 @@ async function runMainPhase(cdp) {
 
   // Switch to Regeneration (2) -> leave light overlay off, show Plant & Spot Clear, and NEVER auto-activate Plant!
   await click(cdp, '[data-lens-btn="regeneration"]');
-  const regenState = await evaluate(cdp, `({
+  const regenState = await evaluate(cdp, `(async () => ({
     lens: document.querySelector('[data-lens-btn][aria-pressed=true]')?.getAttribute('data-lens-btn'),
-    tool: document.querySelector('.mode-btn[data-map-mode][aria-pressed="true"]')?.getAttribute('data-map-mode'),
+    tool: (${STORE}).state.mapMode,
+    pressed: Boolean(document.querySelector('[data-map-mode][aria-pressed=true]')),
     overlay: document.getElementById('overlay-select').value,
     plantHidden: document.getElementById('mode-plant').hidden,
     spotHidden: document.getElementById('mode-spot').hidden,
     legendCtx: document.getElementById('legend-context-label').textContent.trim(),
-  })`);
-  check(regenState.lens === 'regeneration' && regenState.tool === 'tree' && regenState.overlay === 'off' &&
+  }))()`);
+  check(regenState.lens === 'regeneration' && regenState.tool === 'tree' && !regenState.pressed && regenState.overlay === 'off' &&
     !regenState.plantHidden && !regenState.spotHidden && regenState.legendCtx === 'Every symbol on the map',
     `MLUI-01/10 Regeneration lens: defaults to safe Select Tree (never auto-Plant), Light Guide initially off, Plant/Spot available ${JSON.stringify(regenState)}`);
   await click(cdp, '#overlays-toggle');
@@ -370,14 +371,15 @@ async function runMainPhase(cdp) {
   await click(cdp, '[data-lens-btn="woodland"]');
   const afterLensState = await evaluate(cdp, `(async () => ({
     lens: document.querySelector('[data-lens-btn][aria-pressed=true]')?.getAttribute('data-lens-btn'),
-    tool: document.querySelector('.mode-btn[data-map-mode][aria-pressed="true"]')?.getAttribute('data-map-mode'),
+    tool: (${STORE}).state.mapMode,
+    pressed: Boolean(document.querySelector('[data-map-mode][aria-pressed=true]')),
     plantHidden: document.getElementById('mode-plant').hidden,
     selected: (${STORE}).selectedId(),
     chosen: document.querySelectorAll('.comp-row.chosen').length,
     camera: ${STAND_CAMERA},
   }))()`);
   const fenceAfterLenses = fenceOf((await fetchJson(cdp, 'api/multi/view')).payload.view);
-  check(afterLensState.lens === 'woodland' && afterLensState.tool === 'tree' && afterLensState.plantHidden &&
+  check(afterLensState.lens === 'woodland' && afterLensState.tool === 'tree' && !afterLensState.pressed && afterLensState.plantHidden &&
     afterLensState.selected === beforeLensState.selected && afterLensState.chosen === beforeLensState.chosen &&
     JSON.stringify(afterLensState.camera) === JSON.stringify(beforeLensState.camera) &&
     JSON.stringify(fenceBeforeLenses) === JSON.stringify(fenceAfterLenses),

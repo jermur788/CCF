@@ -2035,7 +2035,7 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
       if (snap.crops.length === 0) {
         cropsBody.replaceChildren(el('p', { class: 'small-note' },
           snap.cropScope.kind === 'visible'
-            ? 'No marked Crop Trees in the racks shown. Focus another rack to check it, or mark a living tree in Select Tree mode.'
+            ? 'No marked Crop Trees in the racks shown. Check another rack. To mark a tree, turn off any active tool, click a living tree and press C.'
             : 'No marked Crop Trees yet. Select any living tree to designate a retained Crop Tree (C).'));
       } else {
         cropsBody.replaceChildren(el('ul', { class: 'list nav-list' }, ...snap.crops.map((c) => {

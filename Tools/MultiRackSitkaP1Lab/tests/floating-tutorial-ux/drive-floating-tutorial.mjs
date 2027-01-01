@@ -364,9 +364,9 @@ async function runViewport(scratch, width, height) {
       const tp = box(document.getElementById('tree-panel')), ib = box(document.getElementById('inspector-body'));
       const cs = getComputedStyle(side); const padTop = parseFloat(cs.paddingTop), padBottom = parseFloat(cs.paddingBottom), gap = parseFloat(cs.rowGap) || 0;
       const available = side.clientHeight - padTop - padBottom - t.h - gap;
-      // UI Redesign Slice 2: the card sits beside the tools rail, under the status bar.
+      // UI Redesign Slice 2: the card sits at the left margin under the status bar.
       const actionBar = box(document.querySelector('.ov-status'));
-      const rail = box(document.getElementById('tools-rail'));
+      const inspect = box(document.getElementById('mode-cell'));
       const wrapper = dock.parentElement;
       // Points outside the card but over the map: right of it, below it, and inside the overlay wrapper's own box if any.
       const w = box(wrapper);
@@ -385,7 +385,7 @@ async function runViewport(scratch, width, height) {
       return { dock: d, side: s, map: m, tabs: t, paneTree: pt, treePanel: tp, inspectorBody: ib, available, padTop, padBottom, gap,
         overlapTree: meet(d, tp), overlapBody: meet(d, ib), overlapSide: meet(d, s), inSide: side.contains(dock),
         sideTutorialChildren: side.querySelectorAll('.tutorial-dock, #learn-step, [data-tutorial-step-id]').length,
-        inMap: map.contains(dock), belowActionBar: d.y >= actionBar.b - 0.5, leftAligned: d.x > rail.r && d.x - rail.r <= 16 && Math.abs(d.y - rail.y) <= 2,
+        inMap: map.contains(dock), belowActionBar: d.y >= actionBar.b - 0.5, leftAligned: Math.abs(d.x - actionBar.x) <= 1 && d.y - actionBar.b <= 16 && inspect.w > 0 && d.b < inspect.y,
         fitsViewport: d.x >= 0 && d.y >= 0 && d.r <= innerWidth && d.b <= innerHeight,
         oldSplitDockHeight: Math.min(innerHeight * 0.42, 24 * parseFloat(getComputedStyle(document.documentElement).fontSize)),
         paneScroll: { client: paneTree.clientHeight, scroll: paneTree.scrollHeight },
@@ -402,7 +402,7 @@ async function runViewport(scratch, width, height) {
     check('G1', layout.dock.r <= layout.side.x + 0.5 && layout.overlapSide === 0 && layout.overlapTree === 0 && layout.overlapBody === 0,
       `card entirely left of #side (card right ${layout.dock.r.toFixed(1)} ≤ side left ${layout.side.x.toFixed(1)}), overlap with #tree-panel ${layout.overlapTree} px², #inspector-body ${layout.overlapBody} px²`, layout);
     check('G1', layout.dock.w >= wantW[0] && layout.dock.w <= wantW[1] && layout.belowActionBar && layout.leftAligned && layout.fitsViewport,
-      `card ${layout.dock.w.toFixed(0)}x${layout.dock.h.toFixed(0)} at ${layout.dock.x.toFixed(0)},${layout.dock.y.toFixed(0)}: beside the tools rail below the status bar, width in ${wantW.join('–')} px, inside the viewport`, layout);
+      `card ${layout.dock.w.toFixed(0)}x${layout.dock.h.toFixed(0)} at ${layout.dock.x.toFixed(0)},${layout.dock.y.toFixed(0)}: at the left margin below the status bar, width in ${wantW.join('–')} px, inside the viewport`, layout);
     check('G1', Math.abs(layout.paneTree.h - layout.available) <= 2 && layout.paneTree.h > layout.available - layout.oldSplitDockHeight + 40,
       `Tree pane height ${layout.paneTree.h.toFixed(0)} px = full panel height ${layout.available.toFixed(0)} px (the old split dock would have taken up to ${layout.oldSplitDockHeight.toFixed(0)} px of it)`, layout);
     // Probes that land on other legitimate UI (e.g. a wrapped legend bar at narrow widths) are skipped; the rest must hit the map, and none may hit the card.
