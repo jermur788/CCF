@@ -316,6 +316,7 @@ export async function run(output, width = 1280, height = 720) {
       await host.event('restore', mark);
     }
     await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
+    await page.locator('#tutorial-map-welcome button').click();
     await returnToast(page, '3 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.');
     await step('solo-one');
     check(!await page.locator('#tutorial-map-welcome, [data-tutorial-check-marks]').count(),

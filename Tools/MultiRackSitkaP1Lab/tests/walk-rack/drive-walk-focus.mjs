@@ -1,6 +1,6 @@
 // Run from the lab after a Release UI build:  node tests/walk-rack/drive-walk-focus.mjs [1280|1920]
-// Where the keyboard focus is once the loading screen comes down. A 3D walk gives it back to Walk This Rack in 3D. A walk that
-// ends in Scenario 1's opening, a disabled or hidden button, and loading without a walk use the map heading, never nothing.
+// Where the keyboard focus is once the loading screen comes down. A 3D walk gives it back to Walk This Rack in 3D. Scenario 1's
+// opening walk focuses Continue and then the lesson. Cancelled openings and unavailable buttons use the map heading.
 // The desktop shell and the 3D player are simulated.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -64,7 +64,10 @@ async function play({ url, baseUrl }, width, height) {
     await page.locator('#start-guided').click();
     await beginFromBriefing(page);
     await walkAndReturn();
-    await focusIs('map-heading', 'Scenario 1 opening walk');
+    await page.locator('#tutorial-map-welcome button:focus').waitFor();
+    await page.keyboard.press('Enter');
+    await page.locator('#tutorial-map-welcome').waitFor({ state: 'detached' });
+    await focusIs('tutorial-find-example', 'Scenario 1 opening walk');
     await step('crop'); // the walk was the first card's visit, so the lesson is under way
     await clickWalk();
     await focusIs('walk-rack', 'walk on the second card');

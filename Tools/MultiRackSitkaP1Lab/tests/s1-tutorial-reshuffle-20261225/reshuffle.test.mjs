@@ -159,7 +159,7 @@ for (const id of ['look-around', 'crop', 'marks-above', 'competitor-icons', 'rac
     assert.equal(page.button('tutorial-show-how'), undefined);
     const card = document.getElementById('learn-step');
     const details = findAll(card, node => node.tagName === 'DETAILS');
-    const hasWhy = ['look-around', 'crop', 'rack1-framework'].includes(id);
+    const hasWhy = ['look-around', 'rack1-framework'].includes(id);
     assert.equal(details.length, hasWhy ? 1 : 0);
     if (hasWhy) {
       assert.equal(details[0].open, false);

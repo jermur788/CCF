@@ -102,6 +102,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
       async home() {
         await api('unlock', { leaseId });
         await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
+        if (stage === 'pocket') await click('#tutorial-map-welcome button');
         if (window_ready) await idle();
       } };
   }

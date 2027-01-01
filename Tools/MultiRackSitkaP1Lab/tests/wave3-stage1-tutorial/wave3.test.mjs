@@ -21,7 +21,7 @@ test('Stage 1 cards in order, merged Rack 1 guidance and separate Habitat explan
   assert.equal(new Set(ids).size, ids.length, 'card ids are unique');
   assert.equal(step('crop').prompt, 'Find R1-99. Look up the straight trunk to its crown.');
   assert.equal(step('crop').how, 'Select R1-99 and press C to keep it as a Crop Tree. You can also choose another promising tree in Rack 1.');
-  assert.equal(step('crop').why, 'A Crop Tree is one you choose to grow on for timber. Nothing is cut yet.');
+  assert.equal(step('crop').why, null);
   assert.doesNotMatch(step('crop').prompt + step('crop').how, /Habitat/);
   assert.doesNotMatch(step('crop').prompt + step('crop').how, /Overlays|Candidates/, 'the opening Crop card leaves the candidate overlays off');
   assert.ok(step('rack1-framework').how.startsWith('Open Overlays and choose Show Crop Candidates. '), 'the merged Rack 1 card opens Crop Candidates');

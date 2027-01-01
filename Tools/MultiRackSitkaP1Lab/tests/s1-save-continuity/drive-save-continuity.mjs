@@ -376,6 +376,7 @@ export async function run(output, width = 1280, height = 720) {
       await walkFinished(mark, 'Returned');
     }
     await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
+    await page.locator('#tutorial-map-welcome button').click();
     same(await returnToast(page, '3 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.'),
       '3 draft marks arrived from your 3D walk of Rack 1. Nothing was approved or felled.', 'opening walk return toast');
     await step('solo-one');

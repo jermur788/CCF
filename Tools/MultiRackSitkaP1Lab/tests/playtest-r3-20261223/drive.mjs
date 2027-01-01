@@ -186,6 +186,7 @@ async function runViewport(width, height) {
       await api('unlock', { leaseId });
       await p.wait("!document.getElementById('walk-toast').hidden", 'return toast', 20000);
       const toastAt = Date.now();
+      await p.click('#tutorial-map-welcome button');
       const toast = await p.js(`(() => { const t = document.getElementById('walk-toast'); const r = t.getBoundingClientRect();
         const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
         return { text: t.textContent, pe: getComputedStyle(t).pointerEvents, hitIsToast: t.contains(hit), focusInToast: t.contains(document.activeElement),
