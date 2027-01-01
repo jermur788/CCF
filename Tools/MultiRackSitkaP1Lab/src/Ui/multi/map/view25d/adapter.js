@@ -3891,24 +3891,37 @@ export function createView25dRenderer() {
     };
   }
 
-  function candidatesCoveredBy(kind, panel) {
+  // Called on an explicit toggle only. Test the outline against the controls
+  // and the painted labels, which are transparent to pointer hit testing.
+  function candidateObstruction(kind) {
     const rings = currentBuild?.management.candidates[kind];
-    if (!rings?.length || !canvasEl || !camera) return false;
+    if (!rings?.length || !canvasEl || !camera) return null;
     const bounds = canvasEl.getBoundingClientRect();
-    const box = panel.getBoundingClientRect();
-    const pixelsPerMetre = bounds.width * camera.zoom / (camera.right - camera.left);
-    return rings.every(({ xM, zM, overheadY, radiusM }) => {
-      const centre = new Vector3(xM, overheadY, sceneZFromWorldZ(zM)).project(camera);
-      const x = bounds.left + (centre.x + 1) * bounds.width / 2;
-      const y = bounds.top + (1 - centre.y) * bounds.height / 2;
-      const radius = radiusM * pixelsPerMetre;
-      return (x + radius >= box.left && x - radius <= box.right && y + radius >= box.top && y - radius <= box.bottom) ||
-        document.elementFromPoint(x, y) !== canvasEl;
-    });
+    const labels = [...document.querySelectorAll('.map-status:not([hidden]), .walk-toast:not([hidden])')]
+      .map(el => el.getBoundingClientRect());
+    const point = new Vector3();
+    let shift = 0;
+    for (const { xM, zM, overheadY, radiusM } of rings) {
+      let exposed = 0, underLabel = 0, bottom = 0;
+      for (let i = 0; i < 24; i++) {
+        const angle = i * Math.PI / 12;
+        point.set(xM + radiusM * Math.cos(angle), overheadY, sceneZFromWorldZ(zM + radiusM * Math.sin(angle))).project(camera);
+        const x = bounds.left + (point.x + 1) * bounds.width / 2;
+        const y = bounds.top + (1 - point.y) * bounds.height / 2;
+        bottom = Math.max(bottom, y);
+        if (document.elementFromPoint(x, y) !== canvasEl) continue;
+        if (labels.some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) underLabel++;
+        else exposed++;
+      }
+      // Allow a little margin above three quarters of a clear outline.
+      if (exposed >= 20) return null;
+      if (!shift && exposed + underLabel >= 20) shift = Math.ceil(bottom - Math.min(...labels.map(r => r.top))) + 6;
+    }
+    return { shift };
   }
 
   const api = Object.freeze({
-    candidatesCoveredBy,
+    candidateObstruction,
     mount,
     render,
     setSelection,

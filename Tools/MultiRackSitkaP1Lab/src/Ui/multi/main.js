@@ -1209,7 +1209,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     renderAll();
     const toggleText = (on ? 'Showing ' : 'Hiding ') + (kind === 'crop' ? 'Crop' : 'Habitat') + ' candidates on the map.';
     announce(toggleText);
-    if (!on || cropInspection) return;
+    if (!on) return;
     const keepPane = ['rack', 'extend'].includes(byId('side')?.getAttribute('data-pane'));
     // Remember the page as it was when the player turned the filter on: if they pick a tree, toggle again, reload or change
     // woodland while the list is still being read, the first-candidate pick below no longer applies.
@@ -1217,13 +1217,17 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     await read;
     if (token !== candidateToggleToken || asked.root !== rootKey() || asked.areaId !== state.areaId) return;
     if (!keepPane) autoSelectFirstCandidate(kind, asked, toggleText);
-    // On small maps the popup can cover every suggestion. Leave it open
-    // whenever the player can already see a candidate beside it.
+    // Make room for one clear ring without moving the player's camera.
     const panel = byId('overlays-panel');
-    if (!panel.hidden && mapRenderer.candidatesCoveredBy(kind, panel)) {
+    const status = byId('candidate-cue').parentElement;
+    status.style.translate = '';
+    let obstruction = mapRenderer.candidateObstruction(kind);
+    if (!panel.hidden && obstruction && !obstruction.shift) {
       setPopup('overlays-toggle', 'overlays-panel', false);
       if (panel.contains(document.activeElement)) byId('overlays-toggle').focus();
+      obstruction = mapRenderer.candidateObstruction(kind);
     }
+    if (obstruction?.shift) status.style.translate = '0 ' + obstruction.shift + 'px';
   }
 
   // Click listeners cannot await: a failure in the read or the pick is reported in words instead of escaping as an
@@ -1273,6 +1277,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     habitat.setAttribute('aria-pressed', String(state.candidateFilter.habitat));
     const cue = byId('candidate-cue');
     cue.hidden = !state.candidateFilter.crop && !state.candidateFilter.habitat;
+    if (cue.hidden) cue.parentElement.style.translate = '';
     const names = [];
     if (state.candidateFilter.crop) names.push('Crop');
     if (state.candidateFilter.habitat) names.push('Habitat');
