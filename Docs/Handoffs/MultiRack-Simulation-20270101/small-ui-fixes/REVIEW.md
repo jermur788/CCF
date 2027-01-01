@@ -26,7 +26,7 @@ To reproduce: open Scenario 2 at 1024 x 768, start a Scenario 2 lesson from Lear
 - Timber lesson, step `s2-review-quote-approve`, as it opens: Plant and Spot Clear hide parts of two lines of the
   instruction ("is already approved without a Fell order, open" and "and click Edit plan (or Cancel approved plan)").
   In Woodland the display row clips the last visible line too.
-- Opening "Why does this matter?" puts Plant over the text in 7 of the 9 steps reached.
+- Opening "Why does this matter?" puts Plant over the text in 8 of the 9 steps reached (the quote step already had it).
 - `s2-species-pace` as it opens: Plant overlaps the card by 72 x 33 px and Spot Clear by 35 x 33 px. Continue stays clear.
 - Scrolling inside the card can bring the hidden text into view.
 
@@ -39,7 +39,7 @@ Play that row starts at y = 620, above the same 650 card limit.
 
 ### F2. Low: the new driver cannot see F1
 
-`tests/stand-map-compass-20270101/drive.mjs:73-79`. It compares tools with `#tutorial-dock`, but Scenario 2 runs without a
+`tests/stand-map-compass-20270101/drive.mjs:20` and `:52-60`. It compares tools with `#tutorial-dock`, but Scenario 2 runs without a
 lesson and Scenario 1 uses only its first short card. Add a Scenario 2 lesson at 1024 x 768 with a full-height card, in
 Woodland and Regeneration. It must fail on this candidate.
 
@@ -53,7 +53,7 @@ the reserved height when the compass is hidden.
 ### Notes, no action needed
 
 - At 800 px wide with the panel open, the Active Rack label is further off the left edge, while Contours is easier to reach.
-  The bar was already under the panel at 700 to 900 px. All widths from 900 px up improved or stayed the same, apart from F1.
+  The bar was already under the panel at 700 to 900 px. All widths from 900 px up improved or stayed the same, apart from F1 and F3.
 - At 1700 x 900 with the Encyclopedia open, the compass still covers part of the bar by 46 px. The base is identical.
 
 ## Checks run
