@@ -1,5 +1,5 @@
-# CCF 2D / Shared Forestry Simulator — Strategic Roadmap (v1.89)
-**Status:** Working Strategic Roadmap (Updated 2026-12-31) | **Maintainer Role:** Overall & Day-to-Day Manager | **Audience & Tone:** Plain, everyday forestry language with descriptive task names; exact file paths, SHAs, and branch details sit in Section 5 (Technical Reference) and developer handoffs.
+# CCF 2D / Shared Forestry Simulator — Strategic Roadmap (v1.90)
+**Status:** Working Strategic Roadmap (Updated 2027-01-01) | **Maintainer Role:** Overall & Day-to-Day Manager | **Audience & Tone:** Plain, everyday forestry language with descriptive task names; exact file paths, SHAs, and branch details sit in Section 5 (Technical Reference) and developer handoffs.
 
 ---
 
@@ -20,6 +20,12 @@
   * Fix all related cases in scope together. Allow at most two repair rounds per task across all reviews. If still unapproved, park and report.
   * The owner pre-approved automatic merges of **APPROVED non-visual work** into its shared integration branch when all gates pass and there are no conflicts. Always hold visual work and `main` for owner review.
   * Run the free-space pre-flight at task start. Keep 20 GB free on the laptop and 18 GB on the Fedora Unity host. Below the floor, use automatic reclaim only for finished worktrees that pass all five safety checks in the quick card. Stop once the floor is reached.
+* **Locked Anti-Drift Working Rules (2027-01-01).** These add to the rules above. No safety rule, review gate or owner hold is removed.
+  * **Scenario 1 Focus Lock.** Work goes to Scenario 1 until the owner accepts it from start to finish: its Stand Map, its 3D walk, and the shared engine, saves or Woodland Builder parts it needs. Park other ideas in Section 4. Only the owner lifts the lock or dispatches other work.
+  * **Deep Queues of Tiny Tasks & Shift Staging.** Split work into small tasks that can each be built, checked and reviewed alone, and queue enough of them to fill an unattended shift. Gather a shift's approved work on a staging branch or playtest build so the owner can play it together. Staging is not approval to merge into a shared branch.
+  * **Real-Path Verification.** Check a change along the route the player takes: real screens, real local server, real engine and a real save. Reproduce a reported fault there before fixing it. Never inject progress or hand-edit state to get a pass. Name every stand-in and list what was not tested.
+  * **Automated Scenario 1 Golden-Path Gate.** Any change that can affect Scenario 1 on the Stand Map must pass `Tools/MultiRackSitkaP1Lab/tests/stage3-checkpoints/golden.mjs` before it joins `integration/2d-sim`. It plays Year 0 to Stage 3 in about 25 seconds. A failure blocks the merge. Update it only for an intended change to the lesson route, never to hide a fault. It does not cover Stages 3–4 or the Unity walk.
+  * **Voice-Dictated Playthrough Copy Workflow.** The owner plays Scenario 1 and dictates wording changes. An agent writes them up as proposed edits in the offline Copy Editor, and the owner approves the exact words before they go into the game. Scenario 1 card wording stays frozen otherwise.
 * **Active Model & Effort Routing (Updated 2026-12-25):**
   * **Standing Rule:** Keep coordinating (read-only), building, and fresh-thread cross-family independent reviewing strictly separate at **standard speed (no fast mode)**; never use Claude Sonnet 5.5; start tasks at medium or high effort (never extra-high by default), escalating to a stronger model rather than pushing a lighter model to extra-high.
   * **Current Cross-Family Lineup:** **Claude Opus 5.6** (medium read-only coordinator, high builder) paired with **GPT-6.3 Astra** (medium fresh separate read-only reviewer; or high builder with Claude Opus 5.6 medium reviewer on quota failover or offline TreeGen workshop tasks). Every commit carries an `Executed-By: <provider/model/effort>` provenance trailer.
@@ -32,12 +38,12 @@
 
 ---
 
-## 2. Current State (as of 2026-12-31)
+## 2. Current State (as of 2027-01-01)
 
 ### Completed & Submitted — Unity Fellowship Milestone
 * **Unity Fellowship Application Submitted (2026-12-18):** Submitted ahead of deadline with Windows Prototype **B14** (frozen until early-2027 judging), unlisted 3-minute YouTube gameplay video (frozen), and 4-page GDD & Roadmap PDF aligned with winter playtests, spring 2027 Steam Early Access, and February 2028 1.0 Windows release.
 
-### Combined & Live on the Shared 2D Stand Map & Launcher Branch (`origin/integration/2d-sim` @ `3d90e59f1`)
+### Combined & Live on the Shared 2D Stand Map & Launcher Branch (`origin/integration/2d-sim` @ `256c451f4` plus this docs update)
 * **Core Foundation Through v1.83:** 50-year Scenario 1 arc, multi-rack engine (14.0 m clearance, 4.0 m extraction racks), five-lens workspace, Woodland Builder parity, sunny-day daylight, 3D woodland trio (Beech/Oak Pass 5, Sitka Pass 7) + 2.5D Sitka/Oak/Beech variations, Earth-and-Stone hedgerow banks, Spring Blossom Hawthorn, Built-In Stands Save v3, Live 3D Tree-Marking Bridge, all-racks map summary, hybrid Scenario 1 tutorial, Pass 1 + Pass 2 (246-tree Scenario 1 v2 starting stand, trait-driven Sitka visual forms, Wolf/Habitat separation, structural Extend Treatment), Local Survey / Drone-LiDAR import UI, deer stem-form damage engine hook, all six botanical Tree Inspector portraits, Windows settings-persistence fix (`8a9a71c5`), Windows quick-reopen folder-lock fix (`c5ee6032`), and Scenario 1 Continue / Stage 4 lesson card / Inspect Cell contrast fixes (`571b5639`, owner-accepted with rare startup-hang known issue; needs live Windows check during next package test).
 * **One-Page Agent Rules Card (Combined 2026-12-25, Docs-Only):** Live in merge `24c4b8dd` (`docs/agent-rules-card-20261225` @ `5b9fac4d`, independently **APPROVED** by GPT-6.3 Astra @ `1a134ba6`, zero blockers) — cuts startup reading by ~86% (56,760 → 7,837 chars; card 4,327 chars) while keeping every safety rule intact. The 3D branch now has the same card and short task list (merge `a90f1860`), and the Drive mirror generator on both branches includes the card (`9ffd573f`).
 * **2D UI & Tutorial Polish Combines (2026-12-25, Approved & Combined):** Extend Treatment inspection fix and Work Plan *Compare with proposed* button (`ce5f07f12`), Review Snapshot readability check and Rack 1 draft card wording (`b5b0f96f8`), and the *"Go to Rack 2"* draft review button label (`e987d1bc6`).
@@ -48,6 +54,12 @@
 * **Opening and lesson copy.** The opening quote gained a darker backing. The unified offline Scenario 1 editor covers both map and walk cards and exports proposed wording for review (`418ce94c8`).
 * **Reliability and housekeeping.** Tab waits for a Crop save, comparison closes after a guided half, the upload reader limits row width and the browser tests follow the current lessons (`f8ecdf3a3`). The reference rule and roadmap v1.88 landed in `1cf947268`. The blocking Unity gate and its method and stale-lock checks landed in `76406e9ec` and `3f40e1b1e`. Quick Mark and Node test repairs landed in `adcad8637`.
 * **Stand Map on 31 December.** F cycles from Off to Crop to Habitat and back to Off. Advance Year offers to carry out the plan, discard it or return to it. The first Execute speed change reduced duplicate drawing (`3d90e59f1`).
+* **Stand Map on 1 January 2027.** All approved by fresh independent review and combined.
+  * **Candidate Overlays & Stage 1 Gate (`05782288b`).** Crop Tree and Habitat Tree candidate rings stay visible when guidance runs out or a panel covers them. Stage 1 cannot be finished or skipped past without the required marks.
+  * **Fast Work Plan discard (`6c739f8ac`).** The whole plan is discarded in one request. Discarding 60 Fell orders before a skip took about 0.3 seconds, down from 4.7, in a local headless test. Five older Extend and Compare browser journeys were updated to the current lessons.
+  * **Survey pin and bottom bar (`3b5fb19d4`).** `Inspect Cell` sits beside the lenses, the walk marker uses the Survey pin and `Clear pin` is gold. The owner allowed a wording exception for two Scenario 1 map cards (`look-around` and `follow-up`).
+  * **Small wording and layout fixes (`8635fbc8c`, `75029daf2`).** On-screen text no longer names the removed Select Tree button, and the compass clears the bottom bar at 1024 × 768.
+  * **Dual Stage 3 Playtest Checkpoints (`256c451f4`).** Saved games has a Playtest Checkpoints section. Start at Stage 3 from the built-in Year 8 woodland or from a separate personal checkpoint. The built-in one was made by playing Stages 1–2 through the real engine. Not yet tested in Unity, on Windows or in a packaged build.
 * **Scenario 3 — New Farm Woodland.** The bare-ground establishment engine is combined (`a8090b1e`). Nothing calls it yet and the calibration values are placeholders.
 
 ### Combined & Live on the Dedicated 3D Unity Branch (`origin/integration/unity-3d` @ `acaa375c`)
@@ -59,6 +71,10 @@
   * **3D Codebase Audit (Unmerged Reference Branch `4f9debda` — Never Merge):** Logged top reliability leads: 3-in-482 start-up crash (needs time-boxed crash-dump capture), cancel-and-reopen rack lock race (needs small 2D + 3D fix), sunlit-gap FPS / single 1.16 s stall, brief stale tablet competitor advice after clearing a Crop Tree, and walk-camera-only scope for the depth-first speedup.
 * **First-Person Hand Attachment:** The spray canister and Field Tablet hand wiring was merged into `origin/integration/unity-3d` in `334cfe6a6`.
 * **3D Spatial Woodland Audio:** Remains **parked** for human-curated or field-recorded Irish woodland audio.
+
+### Unified 3D player, ready for final playtest (1 January 2027)
+
+The approved unified 3D player is on the Fedora desktop in `~/ccf-builds/Unified3D-20270101/`. It was built from `4cb88cd4d` and published as `origin/feat/unity-3d-tree-inspector-option1-20270101` at `5e1b44383` (review `7aaf20c15`, approved). It includes every branch in the table below, the 31 December sky, tablet, planting spade and map pin work (`93c1ca211`), the loading screen fix (`d7f817e81`) and matching Tree Inspector tiles. It is not merged into `origin/integration/unity-3d`; that waits for the owner's playtest.
 
 ### Unmerged 3D work on Fedora, checked 31 December
 
@@ -87,9 +103,11 @@ The matching 2D walk planting changes (`8b75fac7b`) are in `origin/feat/multi-2d
 
 ---
 
-## 3. Active Priority Queue (As of 2026-12-31)
+## 3. Active Priority Queue (As of 2027-01-01)
 
-**Current work before packaging.** Check the Habitat shortcut and Work Plan comparison, measure 60-order execution and prepare the optional ground pin on the 2D side. The pin button and Unity reader remain separate follow-ups. Review the matching bridge and stacked walk changes together before choosing the Windows build. The packaging and longer-term priorities below carry forward from v1.88.
+**Scenario 1 Focus Lock applies.** Next is the owner's final playtest of the unified 3D player with the current Stand Map. Scenario 2, Scenario 3 and other next-wave items below stay parked until the owner lifts the lock.
+
+**Before packaging.** The optional ground pin and its Stand Map buttons are combined. Review the matching bridge and stacked walk changes together before choosing the Windows build. The packaging and longer-term priorities below carry forward from v1.88.
 
 1. **Fresh Unified Windows Scenario 1 Package & Native Playtest:** Package the shared 2D and Unity branches listed in Section 5 cleanly (keeping archived B06–B15 builds and separate save folders untouched) and playtest natively on Windows:
    * Verify **Continue Scenario 1** on Windows.
@@ -134,7 +152,8 @@ The matching 2D walk planting changes (`8b75fac7b`) are in `origin/feat/multi-2d
 ## 5. Technical Reference (For Developer Handoffs Only)
 * **Repository:** `CCF` (`Tools/MultiRackSitkaP1Lab`, `/multi` UI, `Tools/CcfUnifiedLauncher`)
 * **Protected `origin/main` (UNTOUCHED):** `bdeb6a324acaf4129c10fb0846faac8b64974360`
-* **Live Shared 2D & Launcher Trunk (`origin/integration/2d-sim`):** `3d90e59f1efeeb2f7574eee42573b404113fbe68` on 2026-12-31 (prior recorded tips `7446a43507aff0820c761228146411d20165320a`, `7da86c9d760d6acf17bc748ecb466525d6cfd154`, `b5b0f96f83a103c26eec3dd2d07580ec7104b8f1`, `05602fbfe7f5141a7580b6dc13e151ab70f6eab8`)
+* **Live Shared 2D & Launcher Trunk (`origin/integration/2d-sim`):** `256c451f4f1168372cf9e5cc87aedca43da094f6` on 2027-01-01, plus the docs-only v1.90 commit that follows it (prior recorded tips `3d90e59f1efeeb2f7574eee42573b404113fbe68`, `7446a43507aff0820c761228146411d20165320a`, `7da86c9d760d6acf17bc748ecb466525d6cfd154`, `b5b0f96f83a103c26eec3dd2d07580ec7104b8f1`, `05602fbfe7f5141a7580b6dc13e151ab70f6eab8`)
+  * Dual Stage 3 Playtest Checkpoints and the Stages 1–2 golden path: `feat/multi-2d-stage3-checkpoints-20270101` @ `c3cbcb3394debfc092e3cf64c321198df71b1d79` (review `c3820ed06dc9d843daf766965d9f2a9be9d9f547` — approved, no repairs)
   * Scenario 2 Stage 3 (sloped hillside engine `working-mixed-forest-v2`), combined in merge `7da86c9d760d6acf17bc748ecb466525d6cfd154` (review `fb971fdc1442e5815a46f105616ff90b21dd4ae2` — approved)
   * Scenario 2 Stage 4 (screen, guided lessons, open playtest access): `feat/multi-2d-scenario2-ui-and-open-access-20261225`, combined in merge `837a67863c6f4f61640952eb6cd8648adc689874` (review `986eb585f76d4daba1bfcc689f85c3e478a4b440` — approved)
   * "Go to Rack 2" button label fix, combined in merge `e987d1bc6` (`a007686c6`); Review Snapshot readability & Rack 1 draft card wording, combined in merge `b5b0f96f8`; Extend inspection & Work Plan Compare (Sub-Job 2C), combined in merge `ce5f07f12`

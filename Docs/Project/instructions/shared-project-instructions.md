@@ -26,6 +26,10 @@ Ask focused questions when answers materially change the work; otherwise state a
 
 Give a manageable outcome, major steps, dependencies, material trade-offs/risks and completion/verification checks. Avoid unnecessary frameworks.
 
+## Focus and verification rules (2027-01-01)
+
+The Scenario 1 Focus Lock, Deep Queues of Tiny Tasks & Shift Staging, Real-Path Verification and the Automated Scenario 1 Golden-Path Gate apply to all work. Their wording is in `Docs/Project/instructions/AGENT-QUICK-CARD.md`, sections 2 and 3.
+
 ## Spec-driven development
 
 Use AgentWorkflow's task classes. Small bounded work continues through ordinary AgentWorkflow packets. For substantial or ambiguous work, the Overall Manager ensures an approved spec under `specs/` before implementation; implementation agents work from the approved spec, plan and bounded tasks rather than rediscovering product design. Approved specs are task-level implementation authority for their scope and remain subordinate to the latest user instruction, Decision Log, Current Milestone and Game Brief. Implementation truth remains the inspected repository and verified Unity state.

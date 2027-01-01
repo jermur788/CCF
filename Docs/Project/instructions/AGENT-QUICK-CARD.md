@@ -26,6 +26,7 @@ Read this right after your task packet. It is the only general startup read. It 
 
 - Keep 2D (`integration/2d-sim`), 3D (`integration/unity-3d`) and protected `main` (`bdeb6a32` as of 2026-12-30) strictly separate.
 - Simulation maths lives only in the engine: `Tools/MultiRackSitkaP1Lab/src/Core/**`.
+- **Scenario 1 Focus Lock (2027-01-01).** Work only on Scenario 1 and what it needs until the owner accepts it from start to finish. Park other ideas in the roadmap. Only the owner lifts the lock or dispatches other work.
 - Use plain forestry words on screen. Racks are always "racks", never "lanes" or "areas".
 - **Reference-First Art Rule (2026-12-30).** Before creating or editing any 3D, 2.5D or UI visual asset, inspect real photographs or reference images supplied or approved by the owner. If none are accessible, STOP and ask the owner for references. Never improvise from text.
 - No personal names, account handles or host paths in commits, docs or chat.
@@ -41,12 +42,15 @@ Read this right after your task packet. It is the only general startup read. It 
   4. No protected worktree or last valid frozen DLL.
   5. Only on a low filesystem. Stop as soon as it reaches the floor.
 - **Queue packets.** When available queue 2-3 independent tasks per machine. Give each a separate branch and fresh cross-family review. Park a blocked task and move to the next.
+- **Deep Queues of Tiny Tasks & Shift Staging (2027-01-01).** Split work into small tasks that can each be built, checked and reviewed alone. Queue enough to fill an unattended shift. Gather approved work on a staging branch or playtest build for the owner. Staging is not approval to merge into a shared branch.
 - **Repair the whole class.** Fix every sibling case in scope together. Report any outside your fence. Maximum 2 repair rounds per task. If still unapproved, park and report.
 - **Standing owner instruction (2026-12-30).** APPROVED non-visual work with zero conflicts and passing gates may merge automatically into its shared integration branch. Visual work and `main` always stop for owner review.
 - **Notes, not blockers.** Once real product behaviour is verified passing, small wording, comment or test-helper nits are notes, not another repair and review loop. Required gates and safety rules still block.
 - **No polling.** Use blocking commands with timeouts. Never use sleep or polling loops. Harness-tracked background jobs that notify on completion are fine. One heavy Unity job per machine at a time, under the lock in `AgentWorkflow.md`.
 - **Keep output small.** Cap command output and read targeted line ranges.
 - **Test the minimum needed.** Build once (Release), use `--no-build` where valid, and run only checks for the paths you changed. Required integration gates still apply.
+- **Real-Path Verification (2027-01-01).** Check along the player's route: real screens, local server, engine and save. Reproduce a reported fault there first. Never inject progress or hand-edit state to get a pass. Name stand-ins and list what was not tested.
+- **Automated Scenario 1 Golden-Path Gate (2027-01-01).** After a Release build, run `CCF_ANGLE=gl timeout 180s node tests/stage3-checkpoints/golden.mjs` from `Tools/MultiRackSitkaP1Lab` before merging any change that can affect Scenario 1 on the Stand Map. A failure blocks the merge. Never weaken it to pass. It covers Stages 1–2 only.
 - **Open canonical docs on demand**, not up front (section 5).
 
 ## 4. Active models, speed and effort

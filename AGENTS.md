@@ -25,6 +25,10 @@ Then read `Docs/Project/instructions/AGENT-QUICK-CARD.md`, the only general star
 
 - **Agent-First Execution (No Manual Multi-Step Runbooks):** Never give the owner multi-step shell commands or fragmented copy-paste checklists for work an agent can execute. Default to one single self-contained agent handoff covering the full workflow end-to-end (including file transfers, verification, diagnostics, docs updates, and encrypted `request_secret` password cards whenever `sudo` is legitimately required). Involve the owner directly only for genuine gameplay, save-file, scope, or safety decisions, physical hardware actions, browser-only clicks with no API, or entering a secret in an encrypted prompt card.
 - At task start run `Tools/MultiRackSitkaP1Lab/build/ops/preflight-and-reclaim.sh` (20 GB laptop, 18 GB Fedora Unity host). Below floor use `--apply` only through its five gates. Never use `--force` or `rm -rf`. Use `git worktree lock <path>` to keep idle worktrees.
+- **Scenario 1 Focus Lock:** work only on Scenario 1 and what it needs until the owner accepts it. Only the owner lifts the lock or dispatches other work.
+- **Deep Queues of Tiny Tasks & Shift Staging:** split work into small, separately reviewed tasks and gather approved work on a staging branch or playtest build. Staging is not approval to merge.
+- **Real-Path Verification:** check along the player's real route. Never inject progress or hand-edit state to get a pass. Name stand-ins and untested parts.
+- **Automated Scenario 1 Golden-Path Gate:** changes that can affect Scenario 1 on the Stand Map must pass `Tools/MultiRackSitkaP1Lab/tests/stage3-checkpoints/golden.mjs` before merging.
 - Queue 2-3 independent tasks per machine when available, each on a separate branch with fresh cross-family review. Park blocked work and continue.
 - Fix the whole defect class in at most 2 repair rounds per task. If still unapproved, park and report.
 - Use blocking commands with timeouts. No sleep or polling loops. Harness jobs with completion notifications are fine.
