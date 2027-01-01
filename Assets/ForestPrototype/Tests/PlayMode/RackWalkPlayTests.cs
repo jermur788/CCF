@@ -31,6 +31,74 @@ public sealed class RackWalkPlayTests
     }
 
     [UnityTest]
+    public IEnumerator GroundPinAndInteriorLessonShareTheCompassWithoutSharingProgress()
+    {
+        var read = Runtime("RackGroundPin").GetMethod("Read");
+        var json = read.GetParameters()[0].ParameterType;
+        object Parse(string data) => json.GetMethod("Parse", new[] { typeof(string) }).Invoke(null, new object[] { data });
+        var snapshot = Parse(@"{stand:{bounds:{minXM:0,minZM:0,maxXM:40,maxZM:40}},
+            rack:{areaId:'MA-A',polygon:[{xM:0,zM:0},{xM:20,zM:0},{xM:20,zM:40},{xM:0,zM:40}]},
+            walk:{groundPin:{x:12.25,z:31.25,rackId:'MA-A',label:'<b>Beech</b>'}}}");
+        var pin = read.Invoke(null, new[] { snapshot, Array.CreateInstance(json, 0) });
+        var spot = (Vector2)Get(pin, "Point");
+        Assert.That(spot, Is.EqualTo(new Vector2(12.25f, 31.25f)));
+        var map = Make("RackMapSummary", 0, new Rect(0, 0, 20, 40), Array.CreateInstance(Runtime("RackCrown"), 0), null, false);
+        var floor = Runtime("RackRegeneration").GetMethod("Read").Invoke(null, new[] { Parse(@"{gridCellM:2,cells:[
+            {column:0,row:4,centreXM:1,centreZM:9,light:0.9},
+            {column:5,row:4,centreXM:11,centreZM:9,light:0.6},
+            {column:3,row:4,centreXM:7,centreZM:9,light:0.1}]}") });
+        var visit = Make("RackFieldVisit", Enum.Parse(Runtime("RackVisit"), "Gap"), 8, map, snapshot, floor);
+        var bright = (Vector2)Get(visit, "Destination");
+        Assert.That(bright, Is.EqualTo(new Vector2(11, 9)));
+        var method = visit.GetType().GetMethod("Guide");
+        object Observe(Vector2 point) => method.Invoke(visit, new object[] {
+            point, -.8f, false, Vector2.up, false, false, default(Rect), true, true, null, true, null,
+            Enum.Parse(Runtime("RackLens"), "Off"), Enum.Parse(Runtime("TabletPage"), "Map"), false });
+        var guide = Observe(spot);
+        Assert.That(Get(visit, "Destination"), Is.EqualTo(bright));
+
+        owner = new GameObject("Ground pin compass");
+        panel = ScriptableObject.CreateInstance<PanelSettings>();
+        panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("ScenarioOneUiTheme");
+        var document = owner.AddComponent<UIDocument>();
+        document.panelSettings = panel;
+        var root = document.rootVisualElement;
+        var hud = Make("RackWalkHud", root);
+        var display = Make("RackDisplay");
+        var ctor = Runtime("RackHudState").GetConstructors().Single();
+        void Frame(float depth, bool show)
+        {
+            var args = ctor.GetParameters().Select(p => p.Name switch {
+                "display" => display,
+                "guide" => guide,
+                "step" => Enum.Parse(Runtime("RackStep"), "Gap"),
+                "cue" => Make("RackCue", "R1-99", "MA-A-0099", Vector2.up, Vector2.zero, Vector2.up),
+                "mapPin" when show => Make("RackCue", Get(pin, "Label"), null, spot, spot, Vector2.up),
+                "pinViewport" => new Vector3(.5f, .5f, depth),
+                _ => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null
+            }).ToArray();
+            Call(hud, "Render", ctor.Invoke(args));
+        }
+        Frame(1, true);
+        yield return null;
+        yield return null;
+        var label = root.Q<Label>(className: "pin-label");
+        Assert.That(label.enableRichText, Is.False);
+        Assert.That(label.text, Is.EqualTo("<b>Beech</b>"));
+        Assert.That(root.Q<Label>(className: "compass-name").text, Is.EqualTo("R1-99"));
+        var marker = root.Q(className: "ground-pin");
+        Assert.That(marker.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+        Frame(-1, true);
+        yield return null;
+        Assert.That(marker.style.display.value, Is.EqualTo(DisplayStyle.None));
+        Frame(1, false);
+        yield return null;
+        Assert.That(root.Q(className: "pin-row").style.display.value, Is.EqualTo(DisplayStyle.None));
+        Observe(bright);
+        Assert.That(Get(visit, "Destination"), Is.EqualTo(new Vector2(7, 9)));
+    }
+
+    [UnityTest]
     public IEnumerator TabletPagesKeepThePlayersLensAndReleaseThePointer()
     {
         var display = Make("RackDisplay");

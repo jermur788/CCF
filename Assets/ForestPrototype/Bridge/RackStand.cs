@@ -94,6 +94,8 @@ internal sealed class RackStand
     Rect rackArea;
     float middle;
     RackFieldVisit field;
+    RackGroundPin groundPin;
+    Vector3 pinFoot;
     bool opening;
     // The picture both maps share, prepared while the walk loads. The menu that gives it also owns it.
     internal RackOverhead Overhead;
@@ -233,8 +235,17 @@ internal sealed class RackStand
         }
         report?.SetFloorBounds(area, ground.Area);
         ground.Lighten(report);
+        groundPin = RackGroundPin.Read(snapshot, neighbours.Result);
+        if (groundPin != null)
+        {
+            var point = groundPin.Point;
+            pinFoot = new Vector3(point.x, ground.SurfaceHeight(point.x, point.y), point.y);
+            if (logField) Debug.Log(FormattableString.Invariant($"CCF_GROUND_PIN x={pinFoot.x:R} y={pinFoot.y:R} z={pinFoot.z:R}"));
+        }
         if (session.Visit is not (RackVisit.Free or RackVisit.First))
             field = new RackFieldVisit(session.Visit, session.Year, active, snapshot, report);
+        if (logField && field?.Destination is Vector2 lessonPoint)
+            Debug.Log(FormattableString.Invariant($"CCF_FIELD_TARGET x={lessonPoint.x:R} z={lessonPoint.y:R}"));
         // Approach from inside the rack. Reuse the normal collision-safe search below.
         if (field?.Destination is Vector2 destination)
         {
@@ -1399,6 +1410,8 @@ internal sealed class RackStand
             inspection.buffer ? (session.CanMark ? $"You can only mark trees in Rack {session.Rack + 1}, where you started." : null) :
             firstReport == null ? session.ComparisonNote(inspection.id) :
             RackCoach.InspectNote(firstReport, inspection.id, inspection.defect, inspection.quality, inspection.vigour);
+        var mapPin = groundPin == null || display.Hud == FootHud.Hidden ? default :
+            new RackCue(groundPin.Label, null, groundPin.Point, here, heading);
         hud.Render(new RackHudState(currentRack, maps.Count, maps.RackCount, session.CanMark, session.Teaching,
             firstReport?.Complete ?? (session.Replicate && guide.Ready),
             !locked, reachable, session.Sending, tree?.name, tree == null ? "No tree in reach" : Species(tree.species),
@@ -1415,7 +1428,8 @@ internal sealed class RackStand
             eClosesInspection: first != null && inspection != null && !AwaitingInspection(inspection.id) &&
                 (tree == null || tree == inspection),
             saplings: saplingPoints, plannedPlanting: planting?.MapPoints,
-            year: session.Year, journal: session.Journal, homeRack: currentRack == session.Rack, hasProgress: session.HasProgress));
+            year: session.Year, journal: session.Journal, homeRack: currentRack == session.Rack, hasProgress: session.HasProgress,
+            mapPin: mapPin, pinViewport: mapPin.Shown ? view.WorldToViewportPoint(pinFoot) : default));
         ShowDestination(display.Hud == FootHud.Hidden ? default : destination);
     }
 }

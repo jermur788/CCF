@@ -293,6 +293,15 @@
 .has-destination .compass-name, .has-destination .compass-metres { opacity: 1; }
 .compass-scale { flex-grow: 1; height: 42px; }
 .compass-heading { position: absolute; top: 0; margin-top: 0; padding-top: 0; width: 36px; margin-left: -18px; -unity-text-align: middle-center; font-size: 15px; }
+.pin-row {
+    position: absolute; top: 46px; left: 0; width: 100%; height: 29px;
+    background-color: rgba(8, 28, 29, 0.94); border-radius: 8px;
+}
+.pin-label {
+    width: 122px; color: #6ff0ff; -unity-text-align: middle-center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pin-track { flex-grow: 1; height: 27px; }
 .tablet-bar .clear-pin { color: #a4f6ff; border-color: #6ff0ff; margin-left: 8px; }
 .tablet-bar .tablet-dismiss { color: #172621; background-color: #f7d983; }
 /* The guide and paint controls keep their own space. */

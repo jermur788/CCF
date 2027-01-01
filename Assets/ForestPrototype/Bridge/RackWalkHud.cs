@@ -32,7 +32,8 @@ internal sealed class RackWalkHud : IRackHudView
     readonly Label sight;
     readonly VisualElement sightTool, sightKeys, sightActions, sightShortcuts;
     readonly VisualElement compass, scale;
-    readonly Label destination, metres;
+    readonly Label destination, metres, pinName, pinDistance;
+    readonly VisualElement pinRow, pinTrack, pinMarker;
     readonly Label[] directions = new Label[8];
     readonly Button clearWaypoint, dismissHelp;
     readonly Button size;
@@ -115,6 +116,10 @@ internal sealed class RackWalkHud : IRackHudView
         this.overhead = overhead;
         root.styleSheets.Add(Resources.Load<StyleSheet>("WalkOverlays"));
         layer = Box(root, "rack-hud");
+        pinMarker = Box(layer, "ground-pin");
+        pinMarker.StretchToParentSize();
+        pinMarker.pickingMode = PickingMode.Ignore;
+        pinMarker.generateVisualContent += DrawGroundPin;
         journal = new RackTopLine();
         layer.Add(journal);
         minimap = new RackMinimap(overhead);
@@ -128,6 +133,11 @@ internal sealed class RackWalkHud : IRackHudView
         for (int i = 0; i < directions.Length; i++)
             directions[i] = Text(scale, points[i], "compass-heading");
         metres = Text(compass, "", "compass-metres");
+        pinRow = Box(compass, "field-row", "pin-row");
+        pinName = Text(pinRow, "", "pin-label");
+        pinTrack = Box(pinRow, "pin-track");
+        pinTrack.generateVisualContent += DrawPinBearing;
+        pinDistance = Text(pinRow, "", "pin-label");
         bottom = Box(layer, "field-row", "field-band", "field-bottom");
         var info = Box(bottom, "field-info");
         species = Text(info, "", "title", "field-name");
@@ -528,6 +538,19 @@ internal sealed class RackWalkHud : IRackHudView
 
     void Compass(RackCue cue, float heading)
     {
+        var pin = state.MapPin;
+        Visible(pinRow, pin.Shown);
+        var foot = state.PinViewport;
+        bool onScreen = pin.Shown && !state.Raised && foot.z > 0 &&
+            foot.x >= 0 && foot.x <= 1 && foot.y >= 0 && foot.y <= 1;
+        Visible(pinMarker, onScreen);
+        if (pin.Shown)
+        {
+            pinName.text = pin.Tree;
+            pinDistance.text = pin.DistanceM < 1 ? FormattableString.Invariant($"{pin.DistanceM:F1} m") : pin.Metres;
+            pinTrack.MarkDirtyRepaint();
+            if (onScreen) pinMarker.MarkDirtyRepaint();
+        }
         // Keep the side slots even when empty so the bearing never shifts on pin or clear.
         compass.EnableInClassList("has-destination", cue.Shown);
         destination.text = cue.Tree ?? "";
@@ -539,6 +562,48 @@ internal sealed class RackWalkHud : IRackHudView
             directions[i].style.left = Length.Percent(50 + delta * 50 / RackCue.HalfSpan);
         }
         scale.MarkDirtyRepaint();
+    }
+
+    void DrawPinBearing(MeshGenerationContext ctx)
+    {
+        var pin = state.MapPin;
+        var r = pinTrack.contentRect;
+        if (!pin.Shown || r.width <= 0) return;
+        var p = ctx.painter2D;
+        Color cyan = RackMapInk.Pin;
+        RackInk.Stroke(p, new Color(1, 1, 1, .24f), 1, new Vector2(0, r.center.y), new Vector2(r.width, r.center.y));
+        RackInk.Stroke(p, Color.white, 2, r.center - Vector2.up * 7, r.center + Vector2.up * 7);
+        // Within a footstep, keep the pointer steady as the player crosses the spot.
+        bool arrived = pin.DistanceM < .35f;
+        var at = arrived ? r.center : new Vector2(r.width * pin.Fraction, r.center.y);
+        if (!arrived && pin.AtEdge)
+        {
+            float side = Mathf.Sign(pin.Turn);
+            RackInk.Stroke(p, cyan, 3, at + new Vector2(-side * 8, -8), at, at + new Vector2(-side * 8, 8));
+        }
+        else
+        {
+            RackInk.Disc(p, at, 7, cyan);
+            RackInk.Disc(p, at, 3, RackMapInk.Tag);
+        }
+    }
+
+    // Project the exact litter contact into the HUD. A constant-size pin stays legible
+    // through low plants, without adding a collider, light or paintable object.
+    void DrawGroundPin(MeshGenerationContext ctx)
+    {
+        var r = pinMarker.contentRect;
+        var foot = state.PinViewport;
+        var tip = new Vector2(foot.x * r.width, (1 - foot.y) * r.height);
+        var head = tip + Vector2.down * 43;
+        var p = ctx.painter2D;
+        RackInk.Stroke(p, RackMapInk.Tag, 8, tip, head);
+        RackInk.Stroke(p, RackMapInk.Pin, 4, tip, head);
+        RackInk.Disc(p, head, 15, RackMapInk.Tag);
+        RackInk.Disc(p, head, 12, RackMapInk.Pin);
+        RackInk.Disc(p, head, 6, RackMapInk.Tag);
+        RackInk.Disc(p, tip, 5, RackMapInk.Tag);
+        RackInk.Disc(p, tip, 3, RackMapInk.Pin);
     }
 
     void DrawScale(MeshGenerationContext ctx)

@@ -339,7 +339,8 @@ internal readonly struct RackHudState
     public readonly RackLens? Lens;
     public readonly bool HabitatLens;
     // The marker to the guided tree, if the step has one.
-    public readonly RackCue Cue;
+    public readonly RackCue Cue, MapPin;
+    public readonly Vector3 PinViewport;
     public readonly RackProjection Projection;
     public readonly RackWaypoint Waypoint;
     public readonly bool TabletHelp;
@@ -369,7 +370,8 @@ internal readonly struct RackHudState
         string inspectedId = null, string lensCrop = null, Func<int, RackCandidates> candidatesFor = null, ISet<string> lifted = null,
         bool canPlant = false, string plantingChip = null, bool eClosesInspection = false,
         IReadOnlyList<Vector2> saplings = null, IReadOnlyList<Vector2> plannedPlanting = null,
-        int? year = null, RackJournalFigures journal = null, bool homeRack = true, bool hasProgress = true)
+        int? year = null, RackJournalFigures journal = null, bool homeRack = true, bool hasProgress = true,
+        RackCue mapPin = default, Vector3 pinViewport = default)
     {
         Year = year;
         Journal = journal;
@@ -389,6 +391,8 @@ internal readonly struct RackHudState
         Lens = lens;
         HabitatLens = lens == RackLens.Habitat;
         Cue = cue;
+        MapPin = mapPin;
+        PinViewport = pinViewport;
         InspectNote = inspectNote;
         Previewing = previewing;
         Suggested = suggested;
