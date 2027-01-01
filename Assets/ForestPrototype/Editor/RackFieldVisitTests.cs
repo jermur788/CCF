@@ -11,6 +11,60 @@ public sealed class RackFieldVisitTests
     static RackGuide Read(RackFieldVisit visit, Vector2 foot = default, float look = 0, bool tablet = false) =>
         visit.Guide(foot, look, tablet, Vector2.up, false, false, new Rect(0, 0, 20, 20));
 
+    static JObject Walk(string pin) => JObject.Parse(@"{rack:{areaId:'MA-A',polygon:[
+        {xM:0,zM:0},{xM:20,zM:0},{xM:20,zM:40},{xM:0,zM:40}]},walk:{groundPin:" + pin + "}}");
+
+    [Test]
+    public void StandMapPinUsesItsOwnRackAndAnInclusivePolygonBeforeRounding()
+    {
+        var other = JObject.Parse(@"{rack:{areaId:'MA-B',polygon:[{xM:20,zM:0},{xM:40,zM:0},{xM:20,zM:40}]}}");
+        var snapshot = Walk("{x:21.125,z:12.25,rackId:'MA-B',label:'Beech spot'}");
+        RackGroundPin ReadPin() => RackGroundPin.Read(snapshot, new[] { null, other });
+        Assert.That(RackGroundPin.Read(snapshot, new JObject[0]), Is.Null);
+        Assert.That(ReadPin().Point, Is.EqualTo(new Vector2(21.125f, 12.25f)));
+        Assert.That(ReadPin().Label, Is.EqualTo("Beech spot"));
+        snapshot = Walk("{x:30,z:20,rackId:'MA-B'}");
+        Assert.That(ReadPin().Label, Is.EqualTo("Map pin"));
+        snapshot["walk"]["groundPin"]["x"] = 30.0000001;
+        Assert.That(ReadPin(), Is.Null);
+        snapshot["walk"]["groundPin"]["x"] = 20;
+        Assert.That(ReadPin().Point.x, Is.EqualTo(20));
+        snapshot["walk"]["groundPin"]["rackId"] = "MA-A";
+        Assert.That(ReadPin().Point.x, Is.EqualTo(20));
+        snapshot["walk"] = new JObject();
+        Assert.That(ReadPin(), Is.Null);
+        snapshot.Remove("walk");
+        Assert.That(ReadPin(), Is.Null);
+    }
+
+    [TestCase("null")]
+    [TestCase("[]")]
+    [TestCase("false")]
+    [TestCase("{x:3,z:2}")]
+    [TestCase("{x:3,rackId:'MA-A'}")]
+    [TestCase("{x:'2',z:1,rackId:'MA-A'}")]
+    [TestCase("{x:3,z:NaN,rackId:'MA-A'}")]
+    [TestCase("{x:Infinity,z:1,rackId:'MA-A'}")]
+    [TestCase("{x:-1,z:2,rackId:'MA-A'}")]
+    [TestCase("{x:3,z:2,rackId:'ma-a'}")]
+    [TestCase("{x:3,z:2,rackId:'MA-A',label:null}")]
+    [TestCase("{x:3,z:2,rackId:'MA-A',label:''}")]
+    [TestCase("{x:3,z:2,rackId:'MA-A',label:'two\\nlines'}")]
+    [TestCase("{x:3,z:2,rackId:'MA-A',extra:1}")]
+    public void BadPinIsOptional(string pin) =>
+        Assert.That(RackGroundPin.Read(Walk(pin), new JObject[0]), Is.Null);
+
+    [Test]
+    public void PinLabelLimitCountsUtf16AndKeepsLiteralMarkup()
+    {
+        var snapshot = Walk("{x:10,z:30,rackId:'MA-A'}");
+        var text = "<b>É</b>".PadRight(118, 'x') + "🌱";
+        snapshot["walk"]["groundPin"]["label"] = text;
+        Assert.That(RackGroundPin.Read(snapshot, new JObject[0]).Label, Is.EqualTo(text));
+        snapshot["walk"]["groundPin"]["label"] = text + "x";
+        Assert.That(RackGroundPin.Read(snapshot, new JObject[0]), Is.Null);
+    }
+
     [Test]
     public void GroundCheckExplainsTheGapAndTabletThenPointsToShade()
     {
