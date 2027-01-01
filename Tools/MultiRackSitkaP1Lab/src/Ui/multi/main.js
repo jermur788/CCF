@@ -1221,11 +1221,11 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const panel = byId('overlays-panel');
     const status = byId('candidate-cue').parentElement;
     status.style.translate = '';
-    let obstruction = mapRenderer.candidateObstruction(kind);
-    if (!panel.hidden && obstruction && !obstruction.shift) {
+    let obstruction = mapRenderer.candidateObstruction(kind, status);
+    if (!panel.hidden && obstruction) {
       setPopup('overlays-toggle', 'overlays-panel', false);
       if (panel.contains(document.activeElement)) byId('overlays-toggle').focus();
-      obstruction = mapRenderer.candidateObstruction(kind);
+      obstruction = mapRenderer.candidateObstruction(kind, status);
     }
     if (obstruction?.shift) status.style.translate = '0 ' + obstruction.shift + 'px';
   }
