@@ -58,25 +58,31 @@ function currentStep(lesson, entry) {
   return missingRackMark(lesson, entry, snapshotOf(state), card) || card;
 }
 
+function asksForRackRival(step) {
+  return checkIdsOf(step.check).some(id => CHECKS[id] === CHECKS.rack1CropsQueued);
+}
+
 // Completion is append-only, but Undo and Load change what is actually marked.
 // Show the earliest missing prerequisite without moving the saved bookmark.
 // Once it is restored the original card (and its baseline) resumes.
 export function missingRackMark(lesson, entry, snapshot, before = null) {
   const { view } = snapshot;
-  if (!view || !lesson.tracksRackReleases || !CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter })) return null;
+  if (entry.completed || !view || !lesson.tracksRackReleases ||
+      !CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter })) return null;
   const cut = wasThinned(view, 1);
-  // A later review may have lost the original retained trees. An arbitrary
-  // pair of Fell orders during the opening exercise is not that history.
-  const previousCut = entry.baselines.crop?.sessionId !== view.sessionId && view.events?.some(event =>
-    event.ecologicalYear < view.source.ecologicalYear && event.areas?.some(area => area.fells?.length));
-  if (cut && wasThinned(view, 2) && (before?.time || previousCut)) return null;
+  // A later thinning may have replaced the opening trees in an older save.
+  // Advancing time after a single cut gives no evidence of another thinning.
+  if (cut && wasThinned(view, 2)) {
+    const years = (view.events || []).filter(event => event.areas?.some(area => area.fells?.length))
+      .map(event => event.ecologicalYear);
+    if (years.some(year => year < 4) && years.some(year => year >= 4)) return null;
+  }
   for (const card of lesson.steps) {
     if (card === before || card.confirmWhenReady) break;
     if (!card.cropRackOnly) continue;
-    // A loaded woodland may already have executed the release. The receipt
-    // has no pair IDs, so it cannot rebuild the pre-cut competition ranking.
-    if (cut && checkIdsOf(card.check).some(id => CHECKS[id] === CHECKS.rack1CropsQueued) &&
-        (entry.baselines.crop?.sessionId !== view.sessionId || entry.baselines.crop?.workRevision > 0)) continue;
+    // Executed orders lack pre-cut rival rankings. Accept a Rack 1 cut in
+    // place of the link only. The retained trees still have to be present.
+    if (cut && asksForRackRival(card)) continue;
     if (!evaluateCheck(bindCheck(card.check, lesson), snapshot, checkInputOf(entry, card, view.sessionId))) return card;
   }
   return null;
@@ -429,6 +435,19 @@ function startLesson(lessonId) {
   if (!progress || !isStartable(lesson)) return;
   const wait = stageFourWait(lesson);
   if (wait) { announce(wait); return; }
+  // Starting a later stage directly after doing the first thinning while
+  // paused earns the same completion as resuming at Year 4. Later management
+  // can then change the retained trees without reopening the first exercise.
+  if (lesson.stage > 1 && state.woodlandChosen && state.scenarioOneWoodland && scenarioOneLessonIds().includes(lessonId)) {
+    const first = lessonById(scenarioOneLessonIds()[0]);
+    const opening = progress.lessons[first.lessonId];
+    const snapshot = snapshotOf(state);
+    if (opening && !opening.completed && CHECKS.firstThinningDone(snapshot) &&
+        CHECKS.woodlandIsStarter(snapshot, { starter: first.starter })) {
+      for (const card of first.steps) markStepComplete(progress, first.lessonId, card.id);
+      activateStep(first, opening, null, snapshot);
+    }
+  }
   const entry = lessonEntry(progress, lesson.lessonId);
   const starting = !entry.completed && !currentStep(lesson, entry);
   state.candidateFilter = { crop: false, habitat: false };
@@ -2610,6 +2629,16 @@ export function tutorialAfterRender(st) {
       const readRivals = ['mark', 'rack1-framework', 'walk-mark', 'overhead-scan', 'draft-review', 'rack2-thinning', 'thinning-execute'].includes(step.id);
       const rivals = readRivals ? rackRivals(st.view, step) : null;
       if (updateRack1ReleaseLinks(st.view, entry.baselines.crop, st.batch || finishedBatch, rivals)) dirty = true;
+      // A loaded plan can have orders before the fenced ranking arrives.
+      // Keep the card stable while checking them. The live gate still blocks
+      // confirmation until the link is verified, including during retries.
+      if (step.id !== entry.activeStepId && asksForRackRival(step)) {
+        const orders = [...st.view.pending, ...(st.view.approved?.orders || [])];
+        if (!rivals && orders.some(order => order.areaId === rackIdsOf(st.view)?.[0])) {
+          if (dirty) persist();
+          return;
+        }
+      }
     }
     // A baseline taken before the whole-woodland read arrived is completed from evidence for that same woodland state only.
     for (const pending of new Set([baseline, checkBase])) {
@@ -2626,7 +2655,9 @@ export function tutorialAfterRender(st) {
     if (fillThenCompetition(st, entry)) dirty = true;
     // confirmWhenReady: only the player's finish button completes the step (onConfirmStep), never the woodland by itself.
     let ready = step.kind === 'action' && !step.confirmWhenReady &&
-      evaluateCheck(spec, snapshot, checkInputOf(entry, step, st.view.sessionId));
+      (evaluateCheck(spec, snapshot, checkInputOf(entry, step, st.view.sessionId)) ||
+        (lesson.tracksRackReleases && asksForRackRival(step) && wasThinned(st.view, 1) &&
+          CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter })));
     // Opening a living tree only arms Next. Both Next and Close go through the normal
     // inspection close path. A visit never carries into another session or a reload.
     if (step.holdInspection) {
@@ -2636,7 +2667,8 @@ export function tutorialAfterRender(st) {
     }
     if (step.time && !workPlanEmpty(snapshot)) ready = false;
     if (ready && step.id !== entry.activeStepId) {
-      // The fenced rival read just restored a previously completed mark.
+      // A restored prerequisite must not replace the original bookmark.
+      step = currentStep(lesson, entry);
       queueRender();
     } else if (ready) {
       completeStep(lesson, entry, step, snapshot);
