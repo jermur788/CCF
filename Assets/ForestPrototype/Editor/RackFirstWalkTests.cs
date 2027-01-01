@@ -1740,6 +1740,31 @@ public sealed class RackFirstWalkTests
         });
     }
 
+    [TestCase(true, null, "Form not assessed")]
+    [TestCase(false, "Straight bole", "Standing dead")]
+    [TestCase(true, "Minor sweep", "Minor sweep")]
+    [TestCase(true, "Forked stem", "Forked trunk")]
+    [TestCase(true, "Trunk cavity", "Trunk cavity")]
+    [TestCase(true, "Coarse branching", "Coarse branching")]
+    [TestCase(true, "Coarse branching and forked stem", "Coarse branching\nForked trunk")]
+    [TestCase(true, "Coarse branching and forked trunk", "Coarse branching\nForked trunk")]
+    public void InspectorShowsTraitsOrOneAssessment(bool living, string defect, string expected)
+    {
+        var root = new VisualElement();
+        var tree = new RackInspection("Rack 1 · Tree 37", "sitka-spruce", "", living, 20, 12, defect,
+            defect == null ? null : "ClassC", defect == null ? null : "CoDominant");
+        new RackWalkHud(root).Render(new RackHudState(0, 1, 1, true, false, false, true, true, false,
+            null, null, null, null, null, null, null, null, null, RackPage.Inspect, default, default,
+            default, Vector2.up, new RackDisplay(), Array.Empty<RackMapSummary>(), default, false, null, null,
+            tree, 0, Vector3.zero));
+        var row = root.Q(className: "inspection-form");
+        Assert.That(row.childCount, Is.EqualTo(tree.Assessed ? 3 : 1));
+        var tile = row.ElementAt(row.childCount - 1);
+        Assert.That(tile.Query<Label>().ToList().Select(l => l.text),
+            Is.EqualTo(new[] { tree.Assessed ? "TRAITS" : "ASSESSMENT", expected }));
+        Assert.That(root.Q(className: "inspection-competitors"), Is.Null);
+    }
+
     [Test]
     public void InspectorShowsOnlyTheTreeEvenWhenTheEngineHasRankedItsRivals()
     {
@@ -1763,16 +1788,17 @@ public sealed class RackFirstWalkTests
             new RackWalkHud(root).Render(state);
             var sheet = root.Q(className: "inspector");
             var words = sheet.Query<Label>().ToList().Select(l => l.text).ToArray();
-            foreach (string fact in new[] { "Rack 1 · Tree 99", "SITKA SPRUCE · LIVING", "· Straight trunk",
+            foreach (string fact in new[] { "Rack 1 · Tree 99", "SITKA SPRUCE · LIVING", "Clean",
                 "Class A", "Co-dominant", "Crop Tree", "C" })
                 Assert.That(words, Does.Contain(fact));
             // The three size boxes, in the 2D panel's order: each name, then its figure and unit.
-            var stats = sheet.Query(className: "inspection-stat").ToList()
+            var stats = sheet.Q(className: "inspection-stats").Query(className: "inspection-stat").ToList()
                 .Select(b => string.Join(" ", b.Query<Label>().ToList().Select(l => l.text))).ToArray();
             Assert.That(stats, Is.EqualTo(new[] { "DBH 24.7 cm", "HEIGHT 18.4 m", "CROWN RADIUS 1.5 m" }));
-            // Then the stem form and crown class, then the defect note, each separator starting the words after it.
-            Assert.That(sheet.Q(className: "inspection-form").Query<Label>().ToList().Select(l => l.text),
-                Is.EqualTo(new[] { "Trunk form", "Class A", "· Crown", "Co-dominant", "· Straight trunk" }));
+            var form = sheet.Q(className: "inspection-form");
+            Assert.That(form.childCount, Is.EqualTo(3));
+            Assert.That(form.Query<Label>().ToList().Select(l => l.text),
+                Is.EqualTo(new[] { "TRUNK FORM", "Class A", "CROWN", "Co-dominant", "TRAITS", "Clean" }));
             Assert.That(state.Ranks[Starter].Select(r => r.Rank), Is.EqualTo(new[] { 2, 5 }));
             Assert.That(sheet.Q(className: "inspection-portrait").style.backgroundImage.value.texture,
                 Is.SameAs(Resources.Load<Texture2D>("TreePortraits/sitka-spruce-crop")));

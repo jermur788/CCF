@@ -265,10 +265,13 @@ public sealed class RackWalkPlayTests
                 "Coarse branching and forked stem", "ClassC", "CoDominant", 12.5f, false),
             _ => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null
         }).ToArray();
+        int inspection = Array.FindIndex(ctor.GetParameters(), p => p.Name == "inspection");
+        var pair = values[inspection];
         foreach (bool compact in new[] { false, true })
         {
             // The HUD scales from a 1600 × 900 reference. Exercise both
             // physical sizes, including the compact guide at 720p.
+            values[inspection] = pair;
             panel.scale = compact ? .8f : 1.2f;
             root.EnableInClassList("compact", compact);
             Call(hud, "Render", ctor.Invoke(values));
@@ -312,6 +315,45 @@ public sealed class RackWalkPlayTests
             Assert.That(picture.worldBound.xMax, Is.LessThan(root.Q(className: "inspection-identity").worldBound.xMin));
             Assert.That(left.xMax, Is.LessThan(detail.xMin));
             Assert.That(Mathf.Max(left.yMax, detail.yMax), Is.LessThan(tools.yMin));
+            CheckTiles("Co-dominant", "Coarse branching\nForked trunk");
+            values[inspection] = Make("RackInspection", "Rack 12 · Tree 145", "beech", "ApprovedFell", true,
+                126.7f, 38.3f, "Coarse branching", "ClassC", "Subdominant", 12.5f, false);
+            Call(hud, "Render", ctor.Invoke(values));
+            yield return null;
+            yield return null;
+            CheckTiles("Subdominant", "Coarse branching");
+        }
+
+        void CheckTiles(string crown, string traits)
+        {
+            var stats = root.Q(className: "inspection-stats");
+            var form = root.Q(className: "inspection-form");
+            var card = root.Q(className: "inspector").worldBound;
+            Debug.Log($"Inspector scale {panel.scale} bottom {card.yMax} stats {stats.worldBound} form {form.worldBound}");
+            Assert.That(form.childCount, Is.EqualTo(3));
+            Assert.That(form.worldBound.yMin, Is.GreaterThan(stats.worldBound.yMax));
+            for (int i = 0; i < 3; i++)
+            {
+                var tile = form.ElementAt(i);
+                var above = stats.ElementAt(i).worldBound;
+                Assert.That(tile.worldBound.xMin, Is.EqualTo(above.xMin).Within(1));
+                Assert.That(tile.worldBound.width, Is.EqualTo(above.width).Within(1));
+                Assert.That(tile.worldBound.yMax, Is.EqualTo(form.worldBound.yMax).Within(1));
+                var value = tile.Q<Label>(className: "inspection-form-strong");
+                Assert.That(value.text, Is.EqualTo(new[] { "Class C", crown, traits }[i]));
+                foreach (var label in tile.Query<Label>().ToList())
+                {
+                    var size = label.MeasureTextSize(label.text, 0, VisualElement.MeasureMode.Undefined,
+                        0, VisualElement.MeasureMode.Undefined);
+                    Debug.Log($"Inspector {label.text} needs {size} available {label.contentRect.size}");
+                    Assert.That(size.x, Is.LessThanOrEqualTo(label.contentRect.width), label.text);
+                    Assert.That(size.y, Is.LessThanOrEqualTo(label.contentRect.height + 1), label.text);
+                    Assert.That(label.worldBound.xMax, Is.LessThanOrEqualTo(tile.worldBound.xMax));
+                    Assert.That(label.worldBound.yMax, Is.LessThanOrEqualTo(tile.worldBound.yMax));
+                }
+            }
+            // The raised can begins at y=372 at 720p. Leave 60 pixels at that scale.
+            Assert.That(card.yMax, Is.LessThanOrEqualTo((372 - 60) / .8f));
         }
     }
 
