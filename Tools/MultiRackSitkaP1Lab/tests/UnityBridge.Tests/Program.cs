@@ -151,7 +151,7 @@ var reads = new[] { "hit", "competition", "multi/hit", "multi/cell", "multi/scot
 var shared = new[] { "crop/mark", "crop/unmark", "pending/add", "pending/remove", "plan/approve", "plan/cancel",
     "plan/execute", "year/advance" };
 var writes = shared.Concat(shared.Concat(new[] { "save", "load", "saves/recover", "habitat/mark", "habitat/unmark",
-    "year/skip", "salvage/set", "prune/add", "prune/remove", "prune/batch/queue", "clear/add", "clear/remove",
+    "year/skip", "plan/discard", "salvage/set", "prune/add", "prune/remove", "prune/batch/queue", "clear/add", "clear/remove",
     "plant/add", "shelter/add", "spot-clear/add", "planting/remove", "economy/session", "economy/executor",
     "economy/disposition", "woodland/new", "woodland/inspection/load", "woodland/inspection/exit",
     "extend-treatment/accept", "quick-mark/stage", "extraction-rack/stage", "extraction-rack/return-to-draft",
@@ -353,6 +353,7 @@ await h.Call(cancel, cancelBody, 409);
 delayedLock.Resume.SetResult();
 Check((await lockResult)["checkpoint"]!.ToString() == "commit", "survey opens while acquiring");
 Check(Code(await h.Call(acquire, new { }, 409)) == "WoodlandInspectionReadOnly", "survey guard");
+Check(Code(await h.Call("multi/plan/discard", new { fence }, 409)) == "WoodlandInspectionReadOnly", "survey blocks discard");
 await h.Call("multi/woodland/inspection/exit", new { });
 Console.WriteLine("PASS approved plan, stump, dead tree and survey guard");
 

@@ -39,14 +39,20 @@ internal sealed partial class MultiAreaContinuation
                 ? root.Pending.FirstOrDefault(o => string.Equals(o.TreeId, treeId, StringComparison.Ordinal) &&
                     string.Equals(o.AreaId, areaId, StringComparison.Ordinal))
                 : null;
-            FellingDisposition? choice = match is not null && IsRackOrder(match) && IsWorkingMixedForest && root.Economy is { } econ
-                ? (econ.PendingFellDispositions.TryGetValue(EconomyOrderKey.ForFell(areaId, treeId), out var chosen) &&
-                    ReferenceEquals(chosen.Order, match) ? chosen.Disposition : FellingDisposition.SellAndExtract)
-                : null;
+            var choice = RackChoiceBeforeRemoval(match);
             var result = RemovePending(fence, areaId, treeId);
             if (choice is { } known) rackOrderChoicesOut[(areaId, treeId)] = (match!.Reason, known);
             return result;
         }
+    }
+
+    private FellingDisposition? RackChoiceBeforeRemoval(MultiAreaWorkOrder? order)
+    {
+        if (order is null || !IsRackOrder(order) || !IsWorkingMixedForest || root.Economy is not { } economy)
+            return null;
+        var key = EconomyOrderKey.ForFell(order.AreaId, order.TreeId);
+        return economy.PendingFellDispositions.TryGetValue(key, out var chosen) && ReferenceEquals(chosen.Order, order)
+            ? chosen.Disposition : FellingDisposition.SellAndExtract;
     }
 
     /// <summary>The destination a tree had when it was taken out of the rack with this reason, or null when unknown.</summary>

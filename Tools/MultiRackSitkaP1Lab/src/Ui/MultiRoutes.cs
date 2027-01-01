@@ -284,6 +284,8 @@ internal sealed partial class PlayerApi
             MultiDeltaKind.PendingRemove, r => new(r.ReplyMode, r.CompetitionTarget, r.AreaId, r.TreeId))));
         routes.Add("api/multi/plan/approve", new("POST", context => MultiCommandAsync<MultiFenceRequest>(context, MultiFenceMembers,
             (pair, request) => pair.Adapter.Approve(request.Fence!))));
+        routes.Add("api/multi/plan/discard", new("POST", context => MultiCommandAsync<MultiFenceRequest>(context, MultiFenceMembers,
+            (pair, request) => RefusableMulti(pair, () => pair.Session.DiscardPlan(request.Fence!)))));
         routes.Add("api/multi/plan/cancel", new("POST", context => MultiCommandAsync<MultiFenceRequest>(context, MultiFenceMembers,
             (pair, request) => pair.Adapter.CancelApproved(request.Fence!))));
         routes.Add("api/multi/plan/execute", new("POST", context => MultiCommandAsync<MultiExecuteRequest>(context, MultiExecuteMembers,

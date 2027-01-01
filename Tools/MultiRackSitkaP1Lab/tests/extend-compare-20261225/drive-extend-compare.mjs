@@ -16,13 +16,14 @@
 //   nomap    the same choice in a browser that cannot draw the stand view: the details still open and say so
 // The Rack 1 sample is set through the page's own API, and saved lesson progress puts the tutorial on the wanted card, as an older
 // save would. Screenshots go to <output dir>.
+import { LESSON } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { chromiumLaunchArgs, defaultChromiumExecutable, withFreshServer } from '../shared/chromium-boot.mjs';
 import { onScreen } from '../shared/on-screen.mjs';
-import { beginFromBriefing, noSidewaysOverflow, passMapWelcome, throughIntroduction } from '../shared/opening-flow.mjs';
+import { beginFromBriefing, noSidewaysOverflow, passFirstCard, throughIntroduction } from '../shared/opening-flow.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const [output, widthArg, variant] = process.argv.slice(2);
@@ -31,8 +32,7 @@ const height = { 1920: 1080, 1280: 720 }[width];
 assert.ok(output && height && ['fault', 'guided', 'free', 'changes', 'many', 'unticked', 'nomap'].includes(variant),
   'usage: drive-extend-compare.mjs <output dir> <1920|1280> <fault|guided|free|changes|many|unticked|nomap>');
 await mkdir(output, { recursive: true });
-const STAGE_1_IDS = ['look-around', 'overhead-view', 'stand-metrics', 'check-marks', 'crop', 'mark', 'habitat', 'rack1-framework', 'walk-mark',
-  'overhead-scan', 'draft-review', 'rack2-habitat', 'rack2-thinning', 'thinning-execute', 'rack2-walk', 'advance1', 'growthResponse'];
+const STAGE_1_IDS = LESSON.steps.map(step => step.id);
 
 let passed = 0;
 const failed = [];
@@ -83,17 +83,31 @@ await withFreshServer(async ({ url }) => {
   }
   // Loads the page again: on the given Stage 1 card, or with no lesson running when there is none.
   async function restart(step) {
+    // Rack 2 now requires the two solo choices. Keep the original one-Crop sample for Compare.
+    if (step === 'rack2-thinning') {
+      const current = await view();
+      const rack = current.areas[0];
+      const choices = rack.trees.filter(t => t.isLiving && t.isCropCandidate && t.zm >= 20 &&
+        !rack.cropTreeIds.includes(t.treeId) && !rack.habitatTreeIds.includes(t.treeId) && !current.pending.some(o => o.treeId === t.treeId));
+      for (const tree of choices.slice(0, 3 - rack.cropTreeIds.length))
+        await command('crop/mark', { areaId: rack.areaId, treeId: tree.treeId });
+    }
     await page.evaluate(([active, ids]) => {
       const key = 'ccf.multi.tutorial.v1';
       const progress = JSON.parse(localStorage.getItem(key));
       const entry = progress.lessons['01-reading-releasing'];
-      if (active) { entry.completedStepIds = ids.slice(0, ids.indexOf(active)); entry.activeStepId = active; } else progress.activeLessonId = null;
+      progress.activeLessonId = active ? '01-reading-releasing' : null;
+      if (active) {
+        entry.completedStepIds = ids.slice(0, ids.indexOf(active));
+        entry.activeStepId = active;
+      }
       localStorage.setItem(key, JSON.stringify(progress));
     }, [step ?? null, STAGE_1_IDS]);
     await page.reload();
     await throughIntroduction(page);
     await page.click(step ? '#start-guided' : '#start-resume');
     await open();
+    if (step) await page.locator('#learn-step [data-tutorial-step-id="' + step + '"]').waitFor();
   }
   async function scenarioOne() {
     await page.goto(url);
@@ -101,7 +115,7 @@ await withFreshServer(async ({ url }) => {
     await page.click('#start-guided');
     await beginFromBriefing(page);
     await helpers();
-    await passMapWelcome(page);
+    await passFirstCard(page);
     await idle();
     await command('crop/mark', { areaId: 'MA-A', treeId: await label(0, 'R1-99') });
     await command('habitat/mark', { areaId: 'MA-A', treeId: await label(0, 'R1-122') });
@@ -111,6 +125,9 @@ await withFreshServer(async ({ url }) => {
   const extendState = () => page.locator('#extend-treatment').getAttribute('data-extend-state');
   const extendReady = () => page.waitForFunction(() => document.querySelector('#extend-treatment').dataset.extendState === 'ready');
   const inspectButton = page.locator('[data-inspect-proposal]');
+  // Inspection is optional on the current Rack 2 card. It must still be offered for the same tree.
+  const readyBeforeInspect = async () => await page.locator('#extend-accept').isEnabled() &&
+    await inspectButton.innerText() === 'Inspect R2-13' && /Removals stay pending in Work Plan/.test(await page.innerText('#extend-totals'));
   const inspect = async () => { await inspectButton.click(); await settle(); };
 
   // A keyboard shortcut, pressed with the keyboard on the map.
@@ -199,11 +216,11 @@ await withFreshServer(async ({ url }) => {
     await pane('extend');
     await extendReady();
     await shot('before');
-    check(await page.locator('#extend-accept').isDisabled(), 'the card first asks for a look at R2-13: Apply is locked');
+    check(await readyBeforeInspect(), 'Apply is ready and Inspect R2-13 is offered');
     const still = await page.locator('#extend-result').innerText();
     await inspect();
     await shot('inspected');
-    check(await page.locator('#extend-accept').isEnabled(), 'Inspect unlocks Apply');
+    check(await page.locator('#extend-accept').isEnabled(), 'Inspect keeps Apply ready');
     check(await page.locator('#extend-result').innerText() !== still, 'Inspect shows something about R2-13 on the panel');
     await seesTree('Inspect');
     await page.selectOption('#extend-source', { index: 1 });
@@ -228,7 +245,7 @@ await withFreshServer(async ({ url }) => {
     if (await page.locator('#side').getAttribute('data-pane') !== 'plan') await pane('plan');
     await comparisonHidden('when the lesson starts');
     previews.length = 0;
-    await restart('draft-review');
+    await restart('solo-one');
     await pane('plan');
     await shot('work-plan');
     check(previews.length === 0, 'opening the Work Plan asks for no proposal', previews);
@@ -239,7 +256,7 @@ await withFreshServer(async ({ url }) => {
     await restart('rack2-thinning');
     await pane('extend');
     await extendReady();
-    check(await page.locator('#extend-accept').isDisabled() && /Inspect R2-13 before applying/.test(await page.locator('#extend-totals').innerText()), 'Apply waits for a look at R2-13, and says so');
+    check(await readyBeforeInspect(), 'Inspect R2-13 is optional and Apply explains the pending removals');
     const before = await choices();
     await inspectButton.focus();
     await page.keyboard.press('Enter');
@@ -247,14 +264,14 @@ await withFreshServer(async ({ url }) => {
     await shot('inspected');
     check(await cardShown(), 'by keyboard: the details of R2-13 are on the screen');
     await seesTree('tutorial');
-    check(await page.evaluate(() => document.activeElement.id) === 'extend-accept' && await page.locator('#extend-accept').isEnabled(), 'Apply is unlocked and has the keyboard');
+    check(await inspectButton.evaluate(button => button === document.activeElement) && await page.locator('#extend-accept').isEnabled(), 'Inspect retains keyboard focus and Apply stays enabled');
     check(await choices() === before, 'the Rack 2 choices are as they were');
     await inspect();
     check(await cardShown() && await page.locator('#extend-accept').isEnabled(), 'by mouse, a second time: still shown, and Apply stays unlocked');
     await page.click('#extend-accept');
     await page.waitForFunction(() => window.store.state.view.pending.some((o) => o.areaId === 'MA-B') && !window.store.state.busy);
     const v = await view();
-    check(v.areas[1].habitatTreeIds.length === 1 && v.pending.filter((o) => o.areaId === 'MA-B').length === 1, 'Apply marks R2-13 and stages the Rack 2 felling');
+    check(v.areas[1].habitatTreeIds.length === 1 && v.areas[1].habitatTreeIds[0] === await label(1, 'R2-13') && v.pending.filter((o) => o.areaId === 'MA-B').length === 1, 'Apply marks R2-13 and stages the Rack 2 felling');
     await settle(1000);
     await shot('applied');
   }
@@ -485,15 +502,15 @@ await withFreshServer(async ({ url }) => {
     const fresh = async () => { await restart('rack2-thinning'); await pane('extend'); await extendReady(); };
     for (const [how, press] of [['by mouse', (target) => target.click()], ['by keyboard', async (target, name) => { await target.focus(); await page.keyboard.press(name); }]]) {
       await fresh();
-      check(await applyLocked() && await nothingInspected(), how + ': nothing inspected yet, and Apply waits');
+      check(await readyBeforeInspect() && await nothingInspected(), how + ': nothing inspected yet, and Apply is ready');
       // Leaving the rack out and back in is not a look at the tree.
       await press(tick, 'Space');
       await settle();
-      check(await applyLocked() && /Tick the box beside Rack 2/.test(await card()) && await nothingInspected(), how + ', Rack 2 left out: nothing to apply, and the card says to tick it');
+      check(await applyLocked() && /Include Rack 2 in the preview and check the proposed changes/.test(await card()) && await nothingInspected(), how + ', Rack 2 left out: nothing to apply, and the card says to tick it');
       await press(tick, 'Space');
       await extendReady();
       await settle();
-      check(await applyLocked() && /Inspect R2-13/.test(await card()) && await nothingInspected(), how + ', ticked again without a look: Apply still waits, and the card asks for the look', await card());
+      check(await readyBeforeInspect() && /tick Rack 2 as the target/.test(await card()) && await nothingInspected(), how + ', ticked again without a look: Apply is ready and the card names the target', await card());
       await press(tick, 'Space');
       await settle();
       await press(inspectButton, 'Enter');
@@ -501,7 +518,7 @@ await withFreshServer(async ({ url }) => {
       check(await cardShown(), how + ', Rack 2 left out: Inspect shows the details of R2-13');
       await seesTree(how + ', Rack 2 left out');
       check(/Rack 2 is not ticked, so Apply leaves this tree out/.test(await page.locator('#extend-inspection').innerText().catch(() => '')) && await applyLocked() &&
-        /Tick the box beside Rack 2/.test(await card()) && !await tick.isChecked(), how + ': Rack 2 is still left out, and both the panel and the card say so');
+        /Include Rack 2 in the preview and check the proposed changes/.test(await card()) && !await tick.isChecked(), how + ': Rack 2 is still left out, and both the panel and the card say so');
       await shot('inspected-unticked');
       if (how === 'by keyboard') await page.locator('#extend-inspection button').press('Enter');
       await press(tick, 'Space');
@@ -528,14 +545,14 @@ await withFreshServer(async ({ url }) => {
     await page.click('#extend-preview');
     await page.locator('#extend-accept:enabled').waitFor();
     check(await cardOpen(), 'Try again keeps them open, and Apply is ready');
-    // A new source ends the look, and coming back to Rack 1 asks for it again.
+    // A new source ends the look, and coming back to Rack 1 offers it again.
     await page.selectOption('#extend-source', { index: 1 });
     await settle();
-    check(await inspectButton.count() === 0 && await nothingInspected() && /set\s+Source sample to Rack 1/.test(await card()), 'with another source there is no Inspect button and no old ring');
+    check(await inspectButton.count() === 0 && await nothingInspected() && /Select Rack 1 as the source and Rack 2 as the target/.test(await card()), 'with another source there is no Inspect button and no old ring');
     await page.selectOption('#extend-source', { index: 0 });
     await extendReady();
     await settle();
-    check(await nothingInspected() && await applyLocked() && /Inspect R2-13/.test(await card()), 'back on Rack 1 the look is asked for again');
+    check(await nothingInspected() && await readyBeforeInspect() && /tick Rack 2 as the target/.test(await card()), 'back on Rack 1 the look is asked for again');
     // An approved plan with nothing inspected.
     await command('plan/approve', {});
     await fresh();

@@ -35,7 +35,7 @@ internal static class ScenarioTwoHillsideTests
     }
 
     // The save's text without what differs between two identical runs: the save time, the session ID and the checksum.
-    private static string SaveText(MultiAreaContinuation c)
+    internal static string SaveText(MultiAreaContinuation c)
     {
         string json = Encoding.UTF8.GetString(c.CaptureSaveBytes(Fence(c), "probe", 1).Bytes);
         json = json[..json.LastIndexOf(",\"checksum\":{", StringComparison.Ordinal)].Replace(c.ReadView().SessionId, "SID", StringComparison.Ordinal);
