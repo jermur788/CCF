@@ -100,10 +100,10 @@ internal sealed partial class PlayerApi
         return WriteJsonAsync(context, 200, new
         {
             locked = remainingSeconds > 0, remainingSeconds, liveMarking = true, contract = BridgeContract,
-            // The walk registration accepts "preferences" (MultiApi.UnityBridge.Live.cs WalkPreferences). Last, so older readers
-            // see the same leading fields.
+            // The walk registration accepts "preferences" (MultiApi.UnityBridge.Live.cs WalkPreferences).
             walkPreferences = true,
             // The proposals request accepts "planting" (MultiApi.UnityBridge.Planting.cs). An older server refuses that member.
+            draftPlantingRemoval = true,
             draftPlanting = true,
             groundPin = true,
         });
@@ -206,8 +206,8 @@ internal sealed partial class PlayerApi
             // Contract 2 members follow every older field, so a contract-1 reader sees the same fields in the same order.
             observeOnly = live.ObserveOnly, walk = live.Walk, objective = live.Objective, progress = live.Progress,
             rivalsOf = RivalsOf(view, index),
-            // Additive and last (MultiApi.UnityBridge.Regeneration.cs): readers that do not know it ignore it.
             regeneration = RegenerationOf(snapshot, index, bufferM),
+            plannedPlanting = PlannedPlanting(snapshot, selected.AreaId),
         });
     }
 
@@ -233,18 +233,21 @@ internal sealed partial class PlayerApi
         // Read one committed stand without polling the walk or advancing lease expiry.
         MultiAreaCompositeUiSnapshot snapshot;
         MultiSessionState activeState;
+        HudEconomy? economy;
         lock (multiHost.SyncLock)
         {
             activeState = multiHost.Current;
             snapshot = activeState.Adapter.ReadCompositeUiSnapshot();
+            economy = TryReadHudEconomy(activeState.Session, snapshot.View);
         }
-        return WriteJsonAsync(context, 200, RackMapSummaryForSession(snapshot, activeState));
+        return WriteJsonAsync(context, 200, RackMapSummaryForSession(snapshot, activeState, economy));
     }
 
     private static object RackMapSummary(MultiAreaCompositeUiSnapshot snapshot) =>
-        RackMapSummaryForSession(snapshot, null);
+        RackMapSummaryForSession(snapshot, null, null);
 
-    private static object RackMapSummaryForSession(MultiAreaCompositeUiSnapshot snapshot, MultiSessionState? activeState)
+    private static object RackMapSummaryForSession(MultiAreaCompositeUiSnapshot snapshot, MultiSessionState? activeState,
+        HudEconomy? economy)
     {
         var view = snapshot.View;
         var trees = StandingTrees(snapshot, null, 0, TreeTabAssessment(view, activeState)).ToLookup(t => t.RackIndex);
@@ -261,7 +264,48 @@ internal sealed partial class PlayerApi
                 trees = trees[index].Select(t => new MapTree(t.TreeId, t.xM, t.zM, t.SpeciesId, t.IsLiving,
                     t.SitkaVisualForm, t.CropTree, t.HabitatTree, t.PendingFell, t.ApprovedFell)),
             }),
+            hud = new { racks = HudRacks(snapshot), economy },
         };
+    }
+
+    private static IEnumerable<object> HudRacks(MultiAreaCompositeUiSnapshot snapshot)
+    {
+        var lifecycle = snapshot.Readout.DeadwoodLifecycle;
+        for (int index = 0; index < snapshot.View.Areas.Count; index++)
+        {
+            string areaId = snapshot.View.Areas[index].AreaId;
+            var canopy = snapshot.Readout.Areas[index].Canopy;
+            var summary = lifecycle?.Areas.FirstOrDefault(a => a.AreaId == areaId)?.Summary;
+            // With decay, the record list also contains standing and fully decayed stems.
+            yield return new
+            {
+                index, areaId,
+                deadwoodLogCount = lifecycle is null ? canopy.FallenDeadwoodCount : summary?.FallenCount,
+                deadwoodVolumeM3 = summary?.TotalVolumeM3,
+                areaM2 = summary is null ? (double?)null : canopy.PolygonAreaM2,
+            };
+        }
+    }
+
+    private sealed record HudEconomy(long CashBalanceCents, string CashBalanceDisplay,
+        int RemainingLandownerMinutes, string RemainingLandownerHoursDisplay);
+
+    private static HudEconomy? TryReadHudEconomy(MultiAreaContinuation session, MultiAreaSessionView view)
+    {
+        if (!session.SelectedModels.IsEconomyEnabled) return null;
+        try
+        {
+            // Only committed balances belong here. The Stand Map's full snapshot also quotes pending work.
+            var economy = session.ReadEconomyView();
+            if (economy.SessionId != view.SessionId || economy.Source != view.Source ||
+                economy.PlanStateRevision != view.PlanStateRevision) return null;
+            return new HudEconomy(economy.CashBalanceCents, EconomyDefaults.FormatEuros(economy.CashBalanceCents),
+                economy.RemainingLandownerMinutes, FormatMinutesAndHours(economy.RemainingLandownerMinutes));
+        }
+        catch (P1Refusal)
+        {
+            return null;
+        }
     }
 
     // Most trees are unmarked. Omitted mark flags mean false, as for a fresh Unity DTO.

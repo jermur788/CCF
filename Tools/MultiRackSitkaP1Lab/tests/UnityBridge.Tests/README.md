@@ -83,7 +83,7 @@ async function bridge(page) {
   HabitatTree marks took 15,509 bytes on MA-1 mixed. Measure the encoded body including the fence.
   Split larger sets under one lease and use each reply's fence for the next batch.
 
-- **regeneration** (additive, last member of `rack-snapshot`) is a copy of what the engine holds about young
+- **regeneration** (additive in `rack-snapshot`) is a copy of what the engine holds about young
   trees and the forest floor. It changes no rule and estimates nothing.
   - `gridCellM`: ground cell size (2.5).
   - `cells`: every ground cell of the walked rack only, no buffer. A cell belongs to the rack that contains its
@@ -126,12 +126,87 @@ Checks: `LiveMarkingTests.cs`. Spec: `specs/interactive-3d-marking-tutorial-v1/0
   every proposal with 409 `WalkObserveOnly` and changes nothing. The last 64 successful replies of a
   walk are kept by `requestId`: the same request returns the identical reply (200, applied once, even
   after the fence moved); the same `requestId` with a different body gives 409 `RequestIdReused`.
-  In a live walk every item (Clear and contract-1 batches included) must name a tree of the walk's
+  In a live walk every mark (Clear and contract-1 batches included) must name a tree of the walk's
   own rack; any other tree, buffer stems shown in the snapshot included, is refused per item
   (`UnknownTreeId`) and changes nothing. A legacy walk still accepts any tree in the woodland. A `PendingFell` whose `rivalOf` Crop Tree ranks it in its top five is recorded as
   "Competitor of Rack N · Tree M (marked in 3D)". Every reply adds `progress` (net changes by
-  resulting mark) and each result adds `tree` (the engine's resulting marks; null for an unknown ID).
+  resulting mark) and each mark result adds `tree` (the engine's resulting marks; null for an unknown ID).
   `requestId` is echoed first when sent.
+
+## Contract 2 rack map figures
+
+**GET rack-map-summary** takes no parameters. It appends `hud` after `stand`, `fence`, `workPlanApproved` and
+`racks`. Reading it leaves the walk and lease alone. Older servers can omit `hud`. Treat missing or null
+values as unavailable. A numeric zero is a known reading.
+
+`hud.racks` follows the same order as the top-level `racks`. Each entry has these fields.
+
+| Field | Meaning |
+|---|---|
+| `index`, `areaId` | Zero-based rack index and the matching Stand Map area ID. |
+| `deadwoodLogCount` | Without decay, the Stand Map's count of all canopy deadwood records (`fallenDeadwoodCount`). With decay, the area's active fallen stems (`summary.fallenCount`), excluding standing snags and fully decayed stems. |
+| `deadwoodVolumeM3` | Remaining volume in cubic metres of **both standing and fallen** active deadwood (`summary.totalVolumeM3`). |
+| `areaM2` | Engine polygon area of this rack in square metres (`canopy.polygonAreaM2`). |
+
+With decay off, volume and area are null. Show the log count. With decay on, the client can divide
+volume by the area expressed in hectares to show m³/ha. If the tracked summary for an area is missing,
+all three readings for that rack are null.
+
+`hud.economy` covers the whole woodland. It is null when Money is off or the server cannot read balances
+for the same session, source and plan revision. Pending work does not change the committed balances.
+
+| Field | Meaning |
+|---|---|
+| `cashBalanceCents` | Current cash balance in euro cents. |
+| `cashBalanceDisplay` | Stand Map text for that balance, for example `€11,991.00`. |
+| `remainingLandownerMinutes` | Minutes left from this year's Landowner Hours allowance after work already done. |
+| `remainingLandownerHoursDisplay` | Stand Map API text for the remaining time, for example `39.8 hrs (2388 min)`. The page shows `landownerHoursDisplay` instead, for example `39.8 / 40 hrs`. |
+
+From the lab directory, run `dotnet run -c Release --project tests/UnityBridge.Tests -- --hud` for the
+focused checks. They also run with `--bridge` and in the full suite.
+
+## Contract 2 planting and Undo
+
+Check both `draftPlanting` and `draftPlantingRemoval` on **GET status** before showing the planting tool.
+An absent flag means unsupported. Marking can continue independently. Approval and execution stay on the Stand Map.
+
+**POST proposals** accepts an optional `planting` list. Marks run first, followed by planting entries in order.
+Omit `proposals` for a planting-only request. Coordinates use metres in the snapshot frame.
+Each row shows one entry in the list.
+
+| Action | Entry |
+|---|---|
+| Add a plant | `{ "kind": "Plant", "areaId": "MA-A", "speciesId": "sessile-oak", "xM": 3.75, "zM": 3.75 }` |
+| Add a shelter | `{ "kind": "Shelter", "areaId": "MA-A", "xM": 3.75, "zM": 3.75 }` |
+| Undo an addition | `{ "kind": "Remove", "areaId": "MA-A", "orderId": "P2W0001" }` |
+
+For Undo send a separate request using the returned ID. Use a dedicated Remove entry type so the JSON writer
+omits coordinates and species. Supply the current lease, walk ID, latest fence and a new request ID.
+For a lost reply repeat the same body including the original fence and request ID.
+
+Top-level counts and results are for marks. Read `planting.accepted`, `planting.rejected` and
+`planting.results` separately. Here is the full `planting` member for a successful Remove.
+
+```json
+{
+  "accepted": 1, "rejected": 0,
+  "results": [
+    { "kind": "Remove", "areaId": "MA-A", "speciesId": "sessile-oak", "xM": 3.75, "zM": 3.75,
+      "accepted": true, "code": "Accepted", "reason": "Removed the draft order.", "orderId": "P2W0001" }
+  ]
+}
+```
+
+- A malformed entry rejects the whole request with 400. The normal lease, walk, observe, replay and fence checks apply.
+- Check every result on 200. Remove can refuse with `UnknownWorkOrder`, `OutsideWalkRack`, `PlantingNotFromWalk`
+  or `WorkPlanAlreadyApproved`. A refused Remove has null `speciesId`, `xM`, `zM` and `orderId`. Keep the draft and read `reason`.
+- **GET walk** on a live walk includes `planting` only while it has surviving additions. An accepted Remove takes
+  just that order out of the list. Undo a shelter separately before its plant.
+- **GET rack-snapshot** appends `plannedPlanting` for the requested rack only, without buffer orders. It includes
+  Stand Map and earlier walk orders. Each has `orderId`, `kind` (Plant, Shelter or SpotClear), `areaId`, `speciesId`
+  (null for non-plants), `xM`, `zM` and `state` (pending or approved). Draw draft saplings only for Plant.
+  Use an empty list if absent. After execution, living planted juveniles appear in `plantedSaplings` alone.
+  A snapshot conveys no permission to undo an earlier walk's orders.
 
 ## Verification
 
@@ -150,7 +225,7 @@ node tests/quick-mark/quick-mark-api.mjs
 
 The numbers below are from the first bridge delivery. The suite has grown since; each run prints its own counts.
 `dotnet run ... -- --regeneration` runs only the regeneration and planted species group (`RegenerationTests.cs`).
-`--stand`, `--planting` (floor light at every Scenario 1 stage, and draft planting from the 3D walk: `DraftPlantingTests.cs`) and `--bridge` run the other groups. With no argument everything runs.
+`--stand`, `--planting` (floor light at every Scenario 1 stage, draft planting and Undo from the 3D walk, and reopening saves in `DraftPlantingTests.cs` and `WalkPlantingTests.cs`) and `--bridge` run the other groups. With no argument everything runs.
 The seven Calibration Workbench POSTs are writes, but to the workbench's own stand and casebook. They are registered
 outside the walk lock on purpose, and the suite checks that session, mark, tag, tag/remove and chat/clear leave the
 walked woodland and its lock alone.
