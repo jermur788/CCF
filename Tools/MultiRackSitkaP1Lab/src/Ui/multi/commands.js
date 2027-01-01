@@ -931,6 +931,12 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     return returnRackOrders(items.map((i) => chosen[rackChoiceKey(i)] ? Object.assign({}, i, { disposition: chosen[rackChoiceKey(i)] }) : i), false);
   }
 
+  function rackRemovalUndo({ areaId, treeId, reason }) {
+    const shown = stemDispositionInfo(areaId, treeId);
+    const disposition = shown.disposition !== 'SellAndExtract' ? shown.disposition : null;
+    return { kind: 'rack-order-out', areaId, treeId, treeIds: [treeId], reason, disposition, dispositionLabel: disposition ? shown.label : null };
+  }
+
   // asUndo (Z): the announcement says the add was undone. Only a PENDING order is ever removed this way (main.js checks).
   // Scenario 2: removing one order of the staged extraction rack is recorded for Z with its felling choice, so the order can
   // go back into the rack (commands above); the removal itself turns the rest into ordinary thinning, and the player hears so.
@@ -940,12 +946,11 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     if (!areaId || !treeId || state.batch) return Promise.resolve();
     const order = !asUndo && state.view ? (state.view.pending || []).find((o) => o.areaId === areaId && o.treeId === treeId) : null;
     const rack = order && isRackOrderReason(order.reason) ? order : null;
-    const shown = rack ? stemDispositionInfo(areaId, treeId) : null;
-    const disposition = shown && shown.disposition !== 'SellAndExtract' ? shown.disposition : null;
+    const undo = rack && rackRemovalUndo(rack);
     const last = Boolean(rack) && (state.view.pending || []).filter((o) => o.reason === rack.reason).length === 1;
     return run('api/multi/pending/remove', { fence: currentFence(), areaId, treeId }, 'Remove ' + treeLabel(treeId) + ' from the Work Plan',
       () => {
-        if (rack && !last) recordMarkUndo({ kind: 'rack-order-out', areaId, treeId, treeIds: [treeId], reason: rack.reason, disposition, dispositionLabel: disposition ? shown.label : null });
+        if (undo && !last) recordMarkUndo(undo);
         announce(asUndo ? 'Undone: ' + treeLabel(treeId) + ' taken back out of the Fell Plan (it was still pending).'
           : 'Done: ' + label('MultiRemoveFromPlan') + ' (' + treeLabel(treeId) + ').' + (last
             ? ' It was the last tree of the extraction rack, so no extraction rack is in your Work Plan now and this cannot be undone. ' +
@@ -1425,6 +1430,24 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
       if (hooks.renderAll) hooks.renderAll();
       if (published) refreshCompetitionAfterQueue();
     }
+  }
+
+  // A separate discard before a time move. Advance Year already cancels work inside its own annual command.
+  export async function discardForSkip() {
+    const stopped = { done: false, removed: 0 };
+    if (!state.view || state.busy || state.batch || state.queueRunning || state.inspection) return stopped;
+    const fence = currentFence();
+    const total = planWorkCount();
+    // Individual removals record Z for every staged rack order except the last of its rack.
+    const racks = state.view.pending.filter(o => isRackOrderReason(o.reason));
+    const lastByReason = new Map(racks.map(o => [o.reason, o]));
+    const undo = racks.filter(o => lastByReason.get(o.reason) !== o).map(rackRemovalUndo);
+    const result = await run('api/multi/plan/discard', { fence }, 'Discard Work Plan');
+    if (!result || !sameFence(fenceOfReply(result), currentFence()) ||
+        state.view.sessionId !== fence.sessionId || state.view.approved || planWorkCount() ||
+        JSON.stringify(state.view.source) !== JSON.stringify(fence.source)) return stopped;
+    for (const entry of undo) recordMarkUndo(entry);
+    return { done: true, removed: total };
   }
 
   export function onCancelApproved() {
