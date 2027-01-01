@@ -66,14 +66,18 @@ await fresh(async page => {
     await key('f');
     await check('');
   }
-  await click('#overlays-toggle');
-  await click('#cand-crop-toggle');
+  // Candidate clearance can close Overlays to reveal the ring.
+  async function toggle(kind) {
+    if (!await page.isVisible('#overlays-panel')) await click('#overlays-toggle');
+    await click('#cand-' + kind + '-toggle');
+  }
+  await toggle('crop');
   await check('crop');
-  await click('#cand-habitat-toggle');
+  await toggle('habitat');
   await check('habitat');
   await key('f');
   await check('');
-  await click('#cand-crop-toggle');
+  await toggle('crop');
   await key('f');
   await check('habitat');
   await key('g');
