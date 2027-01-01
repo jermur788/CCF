@@ -1544,9 +1544,9 @@ function stepCard(entry, step, view) {
   if (step.id === 'inspect-young-trees' && entry.baselines['choose-planting']?.revisit) return { ...step,
     prompt: 'Has the patch changed?', how: 'Return to Regeneration. Use Inspect Cell to check light and young growth again.' };
   if (step.id === 'inspect-young-trees' && state.mapMode !== 'tree') return { ...step,
-    spotlight: 'return-to-trees' };
+    spotlight: 'return-to-trees', how: 'Press Esc or click the active tool again to turn it off. ' + step.how };
   if (step.id === 'choose-planting' && state.ecology?.planted?.some(tree => tree.isActive)) return { ...step,
-    how: 'An earlier planting is here. Select a sapling in Regeneration and queue a shelter if needed. Review any planting orders in Work Plan.' };
+    how: 'An earlier planting is here. If a tool is on, press Esc to turn it off. Select a sapling in Regeneration and queue a shelter if needed. Review any planting orders in Work Plan.' };
   if (step.id === 'review-plant-plan' && !CHECKS.shelteredPlantQueued(snapshotOf(state))) return { ...step,
     how: 'Check the planting and shelter orders. Add a missing shelter or queue a sheltered oak or beech planting, then Approve and Execute.' };
   if (step.visit && hooks.walkUnavailable?.(step?.visit) && desktopHost() && !step.secondHalfAfterWalk)
