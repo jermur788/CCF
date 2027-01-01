@@ -22,6 +22,14 @@ The previous gate treated a change of session as proof of earlier work. With a p
 
 Executed orders lack the original rival rankings. A Rack 1 removal can therefore count even when the exact rival cannot be proven. A single cut followed by elapsed time or Load never excuses missing retained trees. Once the opening checks, first thinning and Year 4 are satisfied, starting a later stage directly records the same Stage 1 completion as resuming it. Completed lessons stay complete. For older continuations with both racks thinned and removals before and from Year 4 onward, the gate accepts that later management may have replaced the original trees. This can admit unrelated cuts in both periods.
 
+## Second review repair
+
+With Habitat already enabled on `21d062ae8`, only 36% of the Step 4 example and 18% of the last Builder suggestion remained clear at 1280×720. The check ran only on a switch press. The final change checks the drawn candidates after the frame and layout settle. It combines changes to ring positions, camera, rack, session, labels, alerts and panels into one layout check. The cache uses the labels’ original positions so moving them cannot trigger another check. Camera movement remains under player control.
+
+Load keeps the current switch and fetches fresh suggestions for the restored woodland. The switch is a page display choice. It is not written to the save. Starting a new session or refreshing the page still uses the normal defaults. The Stage 1 gate is unchanged in this round. The two-period thinning allowance described above remains an owner decision.
+
+The `b3-repro` and `b3-final` folders contain the before and after runs. The driver leaves each switch on through changes to marks, Undo, rack changes, resizing, inspector collapse, camera focus, loading, execution and year advance. It checks label bounds, restoration, idle frames and a redraw with Overlays open.
+
 ## Evidence and limits
 
 The external folder `overlays-and-gate-20270101-evidence` holds the original evidence, `repair-before`, `repair-final` and `verification.log`. Comparison PNGs identify each revision. At 1280×720 and 1920×1080 the driver checks mounted mesh counts, eligible IDs and 72 independent outline samples against canvas hits and rectangles of pointer-transparent chrome. At least one ring must be 75% clear. It tests Stage 1 Steps 2, 4 and 10, Stages 2–4 and the Builder replica. Marking R1-75, R1-96 and R1-122 in Builder Rack 1 exhausted Habitat suggestions and correctly left no rings.
