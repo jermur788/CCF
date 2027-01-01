@@ -6,7 +6,7 @@ import { RACK_MIDPOINT, rack1HalfOf } from './tutorial/checks.js';
 import { initWalk } from './walk.js';
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, ensureScenarioTwo, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, guidedCropCandidates, isPaneSwitchKey, keepsTabForTyping, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
-import { advanceYearLabel, askRackChoice, returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, returnRackOrders, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
+import { discardForSkip, advanceYearLabel, askRackChoice, returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, returnRackOrders, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
 import { CHOICES_RESET_BY_LOAD_TEXT, askLoad, askRecover, choicesResetByLoad, endChoicesResetByLoad, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { forgetSurveyFile, openSurveyUpload, wireSurveyUpload } from './dialogs/survey-upload.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
@@ -21,10 +21,10 @@ import { initSymbolArt, renderMapKey, setMapKeyExpanded } from './map/map-key.js
 import { wireBackdrop } from './map/backdrop.js';
 import { createView25dRenderer, prefetchBasePacks } from './map/view25d/adapter.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_LIGHT_MODE, LIGHT_MODES, STAND_INSPECTION_RING_LEGEND, buildTurntableModel, cameraKeyStep, contextCaveat, ghostOpacityOffsetOf } from './map/view25d/turntable.js';
-import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
+import { toggleCellPin, inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, competitorTag, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
-import { cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
+import { resumeSkip, skipStopped, cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
 import { extendKeepsSelection, showExtendSelection, closeCompareAfterHalf, renderPlanCompare, renderQuickMark, toggleQuickMark, previewQuickMark, stageQuickMark, dismissExtendTreatment, executorForOrder, extendTreatmentHighlights, onExtendSourceChange, onExtendAccept, onExtendTargetChange, extendInspection, planCompareHighlights, togglePlanCompare, renderRack, renderExtendTreatment, extendTreatmentAvailable, requestExtendPreview, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderPlanMetrics, renderBatchPrune, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { decorateControls, lessonById } from './tutorial/curriculum.js';
 import { extractionRackFrame, onExtractionRackPaneChange, renderExtractionRack, startScenarioTwo, wireExtractionRack } from './panels/extraction-rack.js';
@@ -36,7 +36,7 @@ import { useQuoteBank } from './intro/intro.js';
 import { FORESTRY_QUOTES } from './forestry-quotes.js';
 import { beginScenarioOne, chooseOpening, chooseScenarioOne, flushTutorialPanels, initTutorial, scenarioWalkStage, openingWalkPending, restartScenarioOne, resumePausedStageFour, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape, tutorialRack1Half } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, readAutoSwitchToFell, saveAutoSwitchToFell, saveSetting } from './store.js';
-import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, isScenarioTwoWoodland, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
+import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, isScenarioTwoWoodland, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
 
   // The loading screen's forestry quote, before anything else (intro/intro.js).
   useQuoteBank(FORESTRY_QUOTES);
@@ -1060,6 +1060,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       plantDraft,
       spotDraft,
       cellDetail,
+      groundPin: readGroundPin(),
       tutorialRingWhileSelecting: Boolean(state.tutorialRingWhileSelecting),
       tutorialHalo: state.tutorialHalo ? { areaId: state.tutorialHalo.areaId, treeId: state.tutorialHalo.treeId } : null,
       candidateHalos: candidateHaloLists({ forDisplay: true }),
@@ -2951,6 +2952,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     renderCommandGate();
     renderMapControls(mapRenderer.getCameraState());
     renderCandidateTools();
+    byId('map-clear-pin').hidden = !readGroundPin();
     byId('active-rack').textContent = 'Active ' + rackName(state.activeRackId);
     renderOverheadButton();
     renderInspection();
@@ -3369,6 +3371,12 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
 
   async function carryOutAndAdvance() {
     if (!takeYearChoice() || !state.consentWork) return;
+    const skip = state.consentSkip;
+    const previous = state.manualAlert;
+    const session = state.view.sessionId;
+    const start = state.view.source;
+    let stage = 'Approval was not confirmed. No work was carried out.';
+    let completed = false;
     showPane('plan');
     try {
       if (!state.view.approved) {
@@ -3378,15 +3386,36 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
         if (!approved) return;
         if (!state.view.approved || state.view.approved.planId !== approved.view.approved?.planId) return explainPlanBlock();
       }
-      if (byId('execute').disabled) return explainPlanBlock();
+      stage = 'The plan was approved. Work was not confirmed.';
+      if (byId('execute').disabled || state.view.sessionId !== session ||
+          state.view.source.annualRevision !== start.annualRevision ||
+          state.view.source.workRevision !== start.workRevision) return explainPlanBlock();
       const result = await executeApprovedPlan();
       if (!result) return; // run has already shown the refusal or read failure.
       if (result.execution?.replayed || !result.execution || state.view.approved || planWorkCount() ||
-          result.execution.workRevision !== state.view.source.workRevision) return explainPlanBlock();
+          result.execution.workRevision !== state.view.source.workRevision ||
+          state.view.sessionId !== session || state.view.source.annualRevision !== start.annualRevision ||
+          result.execution.workRevision <= start.workRevision) return explainPlanBlock();
+      completed = true;
+      if (skip) return resumeSkip(skip, 'The Work Plan was carried out.');
       sendAdvance(false);
     } catch {
       explainPlanBlock();
+    } finally {
+      if (skip && !completed) skipStopped(stage + ' No years were skipped.', previous);
     }
+  }
+
+  async function discardAndSkip(skip) {
+    if (!takeYearChoice() || !state.consentWork) return;
+    showPane('plan');
+    const previous = state.manualAlert;
+    const { done, removed } = await discardForSkip();
+    if (!done) {
+      skipStopped('Confirmed removals: ' + removed + '. Check the Work Plan. No work was carried out and no years were skipped.', previous);
+      return;
+    }
+    await resumeSkip(skip, 'Orders discarded. No work was carried out.');
   }
 
   function explainPlanBlock() {
@@ -4921,6 +4950,13 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     byId('mode-cell').addEventListener('click', () => setMapMode('cell', true));
     byId('mode-plant').addEventListener('click', () => setMapMode('plant', true));
     byId('mode-spot').addEventListener('click', () => setMapMode('spot', true));
+    byId('cell-pin').addEventListener('click', toggleCellPin);
+    byId('map-clear-pin').addEventListener('click', () => {
+      clearGroundPin();
+      renderAll();
+      focusMapViewport();
+      announce('Pin cleared.');
+    });
     byId('cell-close').addEventListener('click', () => setMapMode('tree', true));
     byId('plant-close').addEventListener('click', () => setMapMode('tree', true));
     byId('spot-close').addEventListener('click', () => setMapMode('tree', true));
@@ -4970,7 +5006,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     byId('economy-toggle-dialog').addEventListener('cancel', () => { state.economyToggleTarget = null; });
     byId('economy-toggle-dialog').addEventListener('close', returnFocus);
     byId('advance').addEventListener('click', () => { focusMapViewport(); onAdvance(); });
-    byId('skip-review').addEventListener('click', onSkipReview);
+    byId('skip-review').addEventListener('click', () => onSkipReview());
     // Skip to Review / Skip N cycles confirmation: opens on Cancel; Cancel and Esc (the native cancel event) send nothing.
     byId('skip-confirm').addEventListener('click', confirmPendingSkip);
     byId('skip-cancel').addEventListener('click', cancelPendingSkip);
@@ -5155,8 +5191,14 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       showPane('plan');
       document.querySelector('#side [data-pane-button="plan"]').focus();
     });
+    byId('consent-dialog').addEventListener('cancel', event => {
+      if (!state.consentSkip) return;
+      event.preventDefault();
+      byId('consent-keep').click();
+    });
     byId('consent-execute').addEventListener('click', carryOutAndAdvance);
     byId('consent-advance').addEventListener('click', () => {
+      if (state.consentSkip) return discardAndSkip(state.consentSkip);
       if (takeYearChoice()) sendAdvance(state.consentWork);
     });
     byId('consent-dialog').addEventListener('close', returnFocus);
