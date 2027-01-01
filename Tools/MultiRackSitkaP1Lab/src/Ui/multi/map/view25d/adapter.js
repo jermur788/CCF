@@ -3927,12 +3927,14 @@ export function createView25dRenderer() {
 
   // Called on an explicit toggle only. Test the outline against the controls
   // and the painted labels, which are transparent to pointer hit testing.
-  function candidateObstruction(kind) {
+  function candidateObstruction(kind, status) {
     const rings = currentBuild?.management.candidates[kind];
     if (!rings?.length || !canvasEl || !camera) return null;
     const bounds = canvasEl.getBoundingClientRect();
-    const labels = [...document.querySelectorAll('.map-status:not([hidden]), .walk-toast:not([hidden])')]
+    const labels = [...status.children]
+      .filter(el => !el.hidden && !el.classList.contains('sr-only'))
       .map(el => el.getBoundingClientRect());
+    const stack = status.getBoundingClientRect();
     const point = new Vector3();
     let shift = 0;
     for (const { xM, zM, overheadY, radiusM } of rings) {
@@ -3943,13 +3945,17 @@ export function createView25dRenderer() {
         const x = bounds.left + (point.x + 1) * bounds.width / 2;
         const y = bounds.top + (1 - point.y) * bounds.height / 2;
         bottom = Math.max(bottom, y);
-        if (document.elementFromPoint(x, y) !== canvasEl) continue;
+        const hit = document.elementFromPoint(x, y);
+        if (hit !== canvasEl && !status.contains(hit)) continue;
         if (labels.some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) underLabel++;
         else exposed++;
       }
       // Allow a little margin above three quarters of a clear outline.
       if (exposed >= 20) return null;
-      if (!shift && exposed + underLabel >= 20) shift = Math.ceil(bottom - Math.min(...labels.map(r => r.top))) + 6;
+      if (!shift && exposed + underLabel >= 20) {
+        const offset = Math.ceil(bottom - stack.top) + 6;
+        if (stack.bottom + offset < bounds.bottom) shift = offset;
+      }
     }
     return { shift };
   }
