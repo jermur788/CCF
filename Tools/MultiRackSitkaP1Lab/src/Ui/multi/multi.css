@@ -1620,10 +1620,11 @@ body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: 152px; }
 
 /* Leave the bottom two rows clear even when a long lesson scrolls. */
 .ov-left {
-  --foot-space: calc(var(--s2-foot-h) + 48px + 2 * var(--s2-gap));
+  --foot-space: calc(var(--s2-foot-h) + max(48px, var(--map-tools-h, 0px) + 8px)
+    + 2 * var(--s2-gap) + var(--credit-space, 0px));
   top: var(--s2-card-top); left: var(--s2-gap);
 }
-.workspace:has(#backdrop-credit:not([hidden])) .ov-left { --foot-space: calc(var(--s2-foot-h) + 86px + 2 * var(--s2-gap)); }
+.workspace:has(#backdrop-credit:not([hidden])) .ov-left { --credit-space: 38px; }
 /* Stage 1 playtest polish: a definite height cap (measured from the viewport), because a
    percentage max-height on a child of an auto-height wrapper is ignored and a long step used to run down over the lens bar.
    A step taller than this scrolls inside the card body (.learn-step) instead. */
@@ -2236,18 +2237,25 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   .map-key-panel .legend-desc { display: none; }
 }
 /* Pop-ups sit between the tutorial and minimap. The tools below the tutorial can use the whole left margin. */
+.ov-foot-pops { align-self: stretch; box-sizing: border-box; width: 100%; max-width: none; padding: 0 var(--s2-gap); container-type: inline-size; }
 @media (min-width: 1024px) {
-  .ov-foot-pops { align-self: stretch; box-sizing: border-box; width: 100%; max-width: none; padding: 0 var(--s2-gap); container-type: inline-size; }
   .ov-foot-pops > .ov-pop {
     --pop-clear: calc(var(--s2-card-gap) + var(--s2-card-w));
     align-self: flex-start; margin-left: max(var(--pop-clear), calc((100% - var(--pop-w)) / 2));
     max-width: calc(100% + var(--s2-gap) - var(--pop-clear) - var(--s2-minimap-w) - var(--s2-card-gap));
   }
-  .map-tool-row { translate: min(0px, calc(50cqw - 50% - var(--s2-minimap-w))) 0; }
-  /* Extra display actions inside the dock share the same width as the four lenses. */
-  @container (max-width: 880px) {
-    .lens-dock:has(.stand-display-btn:not([hidden])) .lens-btn { padding-inline: .24rem; }
-  }
+}
+.map-tool-row { translate: min(0px, calc(50cqw - 50% - var(--s2-minimap-w))) 0; }
+/* When the four lenses and navigation no longer fit side by side, keep the pad above
+   the bar and reserve its height below open panels. Wrap tools clear of the minimap. */
+@container (width < 780px) {
+  .ov-foot:has([data-lens-btn="habitat"]:not([hidden])) .zoom-stack { bottom: calc(100% + 8px); }
+  .ov-foot:has([data-lens-btn="habitat"]:not([hidden])) .map-tool-row { min-height: var(--nav-height, 86px); }
+  .map-tool-row { max-width: calc(100% - var(--s2-minimap-w)); flex-wrap: wrap; justify-content: center; }
+}
+/* Extra display actions inside the dock share the same width as the four lenses. */
+@container (max-width: 880px) {
+  .lens-dock:has(.stand-display-btn:not([hidden])) .lens-btn { padding-inline: .24rem; }
 }
 /* Review R10: below 1152 px the band between the tutorial card and the right-hand panel is too narrow for a card and the
    mini-map side by side (the cards fell to 128 px at 1024 and clipped their labels). While a card is open the mini-map steps
@@ -2509,6 +2517,10 @@ body[data-encyclopedia="open"] #tutorial-dock-toggle { visibility: hidden; }
 body[data-encyclopedia="open"] .start-menu-panel, body[data-encyclopedia="open"] .start-caption { visibility: hidden; }
 @media (max-width: 1599px) {
   body[data-encyclopedia="open"] .zoom-stack { display: none; }
+  /* Pack from the display end so only tools that would run off the left edge wrap above it. */
+  body[data-encyclopedia="open"] .map-tool-row { --nav-height: 0px; flex-flow: row-reverse wrap-reverse; justify-content: flex-start; }
+  body[data-encyclopedia="open"] #view25d-tools { order: -1; }
+  body[data-encyclopedia="open"] #mode-plant { order: 1; }
 }
 /* The pinned explanation's "More about this" link into the encyclopedia. */
 .explain-more-row { margin: .35rem 0 0; }

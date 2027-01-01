@@ -105,7 +105,7 @@ export const TOPICS = Object.freeze([
         'Use it to get your bearings: where the racks run, how closely the crowns touch, where the gaps are, and which trees are Crop Trees or already in the Work Plan.',
         { list: [
           'Shift + 1 switches to it.',
-          'Choose Inspect Cell beside the lens bar to read the ground. Click it again or press Esc to return to trees.',
+          'Choose Inspect Cell beside the lens bar to read the ground. Click it again or press Esc to turn Inspect Cell off.',
           'Click a tree to read it in the Tree tab, mark Crop or Habitat Trees, and tick its rivals 1 to 5.',
           'G cycles the Crop and Habitat candidate rings (Overlays has the same switches).',
           'The status bar readings, Avg diameter and Basal area, describe the whole woodland whichever lens you use.',
