@@ -1429,7 +1429,7 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
 :root[data-view-brightness="145"] .view25d-canvas { filter: brightness(1.45); }
 /* The top-left vertex is the hit point. Four corner marks leave the ground visible at 32 px. */
 .cell-mode .view25d-canvas:not(:active) {
-  cursor: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'>\
+  cursor: url("data:image/svg+xml,<svg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' width='32' height='32' viewBox='0 0 32 32'>\
 <path d='M2 2 17 14 10 15 7 22Z' fill='%23fffff4' stroke='%230a211d' stroke-width='1.7' stroke-linejoin='round'/>\
 <path d='M2 2 7 7 4 9Z' fill='%23fffff4' stroke='%23fffff4' stroke-width='.7' stroke-linejoin='round'/>\
 <path d='M5 6 13 13 9 13Z' fill='%230a211d'/>\
