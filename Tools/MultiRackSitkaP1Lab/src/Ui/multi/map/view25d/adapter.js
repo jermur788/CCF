@@ -891,6 +891,7 @@ export function createView25dRenderer() {
     lastRenderMs = performance.now() - t0;
     renderCount += 1;
     updateHudReadouts();
+    if (!snapInfo.animating && !keyPanInfo.active && !presses.active && !inspection) deps?.onCandidateFrame?.();
   }
 
   function frameBounds(b, resetAngles) {
@@ -1726,6 +1727,7 @@ export function createView25dRenderer() {
     if (keyPanRaf) cancelAnimationFrame(keyPanRaf);
     keyPanRaf = 0;
     heldPanKeys.clear();
+    if (keyPanInfo.active) deps?.onCandidateFrame?.();
     keyPanInfo = { ...keyPanInfo, active: false };
   }
   function startKeyPan() {
@@ -1862,6 +1864,7 @@ export function createView25dRenderer() {
       setPolar(to);
       if (!overhead) controls.minPolarAngle = MIN_POLAR_RAD;
       snapInfo = { ...snapInfo, animating: false };
+      deps?.onCandidateFrame?.();
       // The pointer did not move: the pill stays on the tree hovered before the snap (re-placed beside its crown), and no
       // new tree is named from the still pointer until it moves.
       if (hoverHold) showHoverFor(hoverHold.pick);
@@ -3249,6 +3252,7 @@ export function createView25dRenderer() {
       }
       const press = presses.up(event);
       if (press.kind === 'none') return;
+      deps?.onCandidateFrame?.(); // a pan or orbit may have settled on either button
       lastPointer = { x: event.clientX, y: event.clientY };
       refreshCursorSoon(); // also after a 'released' chord, so the cursor does not stay on grab
       if (press.kind === 'released') return;
@@ -3306,7 +3310,7 @@ export function createView25dRenderer() {
         }));
       }
     };
-    onPointerCancel = () => { presses.cancel(); middleDown = null; setTreeCursor(false); };
+    onPointerCancel = () => { presses.cancel(); middleDown = null; setTreeCursor(false); deps?.onCandidateFrame?.(); };
     onContextLost = (event) => {
       event.preventDefault();
       webglErrors += 1;
@@ -3891,7 +3895,15 @@ export function createView25dRenderer() {
     };
   }
 
-  // Called on an explicit toggle only. Test the outline against the controls
+  // Only settled Stand Map frames can give a reliable screen position.
+  function candidateView(kind) {
+    if (!currentBuild || !camera || inspection || snapInfo.animating || keyPanInfo.active || presses.active) return null;
+    const rings = currentBuild.management.candidates[kind];
+    return [camera.matrixWorld.elements, camera.projectionMatrix.elements,
+      rings.map(r => [r.treeId, r.xM, r.zM, r.overheadY, r.radiusM])];
+  }
+
+  // Test the outline against the controls
   // and the painted labels, which are transparent to pointer hit testing.
   function candidateObstruction(kind, status) {
     const rings = currentBuild?.management.candidates[kind];
@@ -3927,6 +3939,7 @@ export function createView25dRenderer() {
   }
 
   const api = Object.freeze({
+    candidateView,
     candidateObstruction,
     mount,
     render,
