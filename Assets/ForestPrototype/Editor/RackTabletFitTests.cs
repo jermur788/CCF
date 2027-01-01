@@ -1131,6 +1131,15 @@ public sealed class RackTabletFitTests
             var compass = page.Q(className: "walk-compass").worldBound;
             var floor = page.Q(className: "field-bottom").worldBound.yMin;
             var label = $"{height} {guide.Step} {guide.Title} O={expanded} M={why}";
+            if (guide.Step == RackStep.LookAround)
+            {
+                if (Vector2.Distance(card.worldBound.center, page.worldBound.center) > 1.5f ||
+                    page.Q(className: "field-reticle").resolvedStyle.display != DisplayStyle.None)
+                    errors.Add(label + " introduction");
+            }
+            else if (Mathf.Abs(card.worldBound.xMax - (page.worldBound.xMax - 18)) > 1.5f ||
+                page.Q(className: "field-reticle").resolvedStyle.display != DisplayStyle.Flex)
+                errors.Add(label + " right corner");
             bool visible = expanded && tasks;
             float last = visible ? list.worldBound.yMax : card.worldBound.yMax;
             Debug.Log($"WalkFit {label} card={card.worldBound.height:F1} bottom={last:F1} floor={floor:F1} {guide.How}");

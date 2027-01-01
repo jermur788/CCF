@@ -116,6 +116,7 @@ internal sealed class RackDisplay
 
     public bool WhyOpen { get; set; }
     RackStep? shownStep;
+    public bool CanExplain => shownStep is not (RackStep.LookAround or RackStep.FirstInspect or RackStep.FirstCrop or RackStep.Review);
     public bool TabletWalk => Raised;
     public bool ShowReticle(bool free) => !Raised && !free;
     public bool HabitatLens => lens == RackLens.Habitat;
@@ -253,7 +254,7 @@ internal static class RackKeys
 
     public static bool TogglePanel(RackDisplay display, bool teaching)
     {
-        if (!teaching || display.Expanded) return false;
+        if (!teaching || display.Expanded || !display.CanExplain) return false;
         display.WhyOpen = !display.WhyOpen;
         return true;
     }
@@ -406,7 +407,7 @@ internal readonly struct RackHudState
         Eligibility = eligibility;
         Inspection = inspection;
         Reticle = display.ShowReticle(free);
-        WhyOpen = display.WhyOpen;
+        WhyOpen = display.CanExplain && display.WhyOpen;
         ShortObjectives = teaching && guide.Checks is { Length: > 0 } && display.ShortObjectives;
         Hud = display.Hud;
         Display = display;

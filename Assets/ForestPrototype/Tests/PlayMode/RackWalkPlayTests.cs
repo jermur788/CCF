@@ -251,15 +251,19 @@ public sealed class RackWalkPlayTests
         root.style.height = 900;
         var hud = Make("RackWalkHud", root);
         var display = Make("RackDisplay");
-        Call(display, "FollowStep", Enum.Parse(Runtime("RackStep"), "LookAround"), true);
-        var opening = Runtime("RackCoach").GetMethod("Opening", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
+        var step = Enum.Parse(Runtime("RackStep"), "OwnCrop");
+        Call(display, "FollowStep", step, true);
+        var report = Make("RackFirstReport");
+        report.GetType().GetField("Step").SetValue(report, step);
+        var guide = Runtime("RackCoach").GetMethod("FirstGuide", BindingFlags.Static | BindingFlags.NonPublic)
+            .Invoke(null, new object[] { report, null, null, Enum.Parse(Runtime("RackLens"), "Off") });
         var ctor = Runtime("RackHudState").GetConstructors().Single();
         var values = ctor.GetParameters().Select(p => p.Name switch {
             "display" => display,
             "marking" or "teaching" => (object)true,
             "page" => Enum.Parse(Runtime("RackPage"), "Inspect"),
-            "step" => Enum.Parse(Runtime("RackStep"), "LookAround"),
-            "guide" => opening,
+            "step" => step,
+            "guide" => guide,
             "cue" => Make("RackCue", "R1-99", "MA-A-0099", Vector2.up * 15, Vector2.zero, Vector2.up),
             "inspection" => Make("RackInspection", "Rack 12 · Tree P12345", "beech", "ApprovedFell", true, 126.7f, 38.3f,
                 "Coarse branching and forked stem", "ClassC", "CoDominant", 12.5f, false),

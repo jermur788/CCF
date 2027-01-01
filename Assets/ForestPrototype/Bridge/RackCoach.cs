@@ -121,12 +121,12 @@ internal static class RackCoach
     internal const string SpacingGuide = "Aim for about 5–7 m at first thinning and 10–12 m at maturity.";
     internal static RackGuide Opening() => Introduction("R1-99");
 
-    internal static RackGuide Introduction(string example) => new(RackStep.LookAround, "Choose a tree to keep",
-        "A crown is the branches and needles above the trunk. A Crop Tree is one you keep to grow good timber.",
+    internal static RackGuide Introduction(string example) => new(RackStep.LookAround, "Welcome to the 3D view",
+        "Here you're going to learn how to identify Crop Trees and their competitors (a Crop Tree is one you keep to grow high quality timber) " +
+        "as well as Habitat Trees which support biodiversity. Once identified you will mark the trees using the system developed by ProSilva.",
         null, null, false, default,
         "Press Enter to start. " + (example == null ? "Look for a strong crown." : $"Find {example} at the gold marker.") +
-        " Walk with WASD and look around with the mouse.",
-        why: "Look up to see whether neighbouring crowns are crowding the tree.");
+        " Walk with WASD and look around with the mouse.");
 
     static readonly string[] FirstChecks = {
         "Keep a Crop Tree", "Choose one rival to remove.", "Keep a Habitat Tree", "Choose your own Crop Tree"
@@ -143,7 +143,7 @@ internal static class RackCoach
         string warning = first.WrongMark == null ? null :
             RackWalkHud.RecoveryText(Tree(first.Spotlight), RackStand.Label(first.WrongMark));
         string Can(string kind, string key) => kind == spray ? "Your can is ready. Left-click" : $"Press {key} and left-click";
-        RackGuide Card(string title, string copy, string how, string why) =>
+        RackGuide Card(string title, string copy, string how, string why = null) =>
             new(first.Step, title, copy, FirstChecks,
                 new[] { first.Released > 0 || first.Step == RackStep.FirstRival, first.Released > 0,
                     first.HabitatKept, first.Own >= RackFirstWalk.Asked }, first.Complete, default,
@@ -161,8 +161,7 @@ internal static class RackCoach
                     (first.Starter == RackFirstWalk.StarterCropTree ? "" : "The usual example is unavailable. ") +
                     "Look at its trunk and upper crown. Keep it as your first Crop Tree.",
                     (first.Step == RackStep.FirstInspect ? "Aim nearby and press E to inspect. " : "") +
-                    $"{Can("CropTree", "C")} the trunk to paint it blue.",
-                    "A Crop Tree is one you choose to grow on for timber. Marking records your choice. Nothing is cut here.");
+                    $"{Can("CropTree", "C")} the trunk to paint it blue.");
             case RackStep.FirstRival:
                 string tree = Tree(first.Crop);
                 if (first.NoRival) return Card($"Leave {tree} standing",
@@ -187,13 +186,13 @@ internal static class RackCoach
             case RackStep.OwnCrop:
                 return Card(first.Own == 0 ? "Choose your own Crop Tree" : "Choose one more Crop Tree",
                     "Look for a full crown and a straight trunk. " + SpacingGuide,
-                    $"{cropLens} Use E to inspect. {Can("CropTree", "C")} to keep it. Use X only if a rival needs removing.",
-                    "Amber rings are suggestions. You can choose another tree. Leave free crowns alone.");
+                    $"{cropLens} Use E to inspect. {Can("CropTree", "C")} to keep it. Use X only if a rival needs removing. " +
+                    "Scrolling the middle mouse button cycles through paint canisters.",
+                    "Amber rings are suggestions. You can choose another tree.");
             case RackStep.Review:
                 return Card("See your work from above",
                     "Next is the Stand Map. It shows the whole woodland and your draft marks from above.",
-                    ReturnHow,
-                    "Looking down on the same trees makes their spacing easier to judge.");
+                    ReturnHow);
             case RackStep.Habitat:
                 return Card("Keep a Habitat Tree", "The usual example is unavailable. Look for heavy branches or holes.",
                     "Inspect with E. Use H and left-click to keep it.", "A tree can provide shelter for wildlife.");

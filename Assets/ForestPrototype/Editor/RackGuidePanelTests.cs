@@ -199,7 +199,9 @@ public sealed class RackGuidePanelTests
             var expected = GuideFor(step);
             foreach (bool open in new[] { false, true })
             {
-                if (open) RackKeys.TogglePanel(display, true);
+                bool hasWhy = step is RackStep.FirstRival or RackStep.HabitatInspect or RackStep.HabitatMark or RackStep.OwnCrop;
+                Assert.That(expected.Why != null, Is.EqualTo(hasWhy), step.ToString());
+                if (open) Assert.That(RackKeys.TogglePanel(display, true), Is.EqualTo(hasWhy));
                 hud.Render(State(step, display));
                 var guide = root.Q("walk-guide");
                 Assert.That(Shown(guide), Is.True);
@@ -211,9 +213,11 @@ public sealed class RackGuidePanelTests
                 var words = string.Concat(how.Query<Label>().ToList().Select(l => l.ClassListContains("keycap") ? $"[{l.text}]" : l.text));
                 Assert.That(words.Replace(" ", ""), Is.EqualTo(RackWalkHud.KeyNames(expected.How).Replace(" ", "")));
                 var why = guide.Query<Button>().ToList().Single();
+                Assert.That(Shown(why), Is.EqualTo(hasWhy));
+                Assert.That(Shown(guide.Q(className: "guide-why")), Is.EqualTo(open && hasWhy));
+                if (!hasWhy) continue;
                 Assert.That(why.Q<Label>(className: "keycap").text, Is.EqualTo("M"));
                 Assert.That(why.Q<Label>(className: "prompt-text").text, Does.Contain(RackWalkHud.Why));
-                Assert.That(Shown(guide.Q(className: "guide-why")), Is.EqualTo(open));
                 Assert.That(guide.Q<Label>(className: "guide-why").text, Is.EqualTo(expected.Why));
             }
         }

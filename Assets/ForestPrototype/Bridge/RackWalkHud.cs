@@ -189,6 +189,7 @@ internal sealed class RackWalkHud : IRackHudView
         reticle.generateVisualContent += ctx => RackInk.Reticle(ctx.painter2D, state.InReach, state.Spray);
         // The guide panel: open by default on every new step, everything readable at once.
         var corner = Box(layer, "guide-corner");
+        corner.pickingMode = PickingMode.Ignore;
         guide = Box(corner, "field-notes", "walk-guide");
         guide.name = "walk-guide";
         var heading = Box(guide, "field-row", "field-spread");
@@ -379,7 +380,9 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(plantingChip, planting);
         plantingChip.text = s.PlantingChip ?? "";
         wheelAction.text = planting ? "Species" : "Cycle cans";
-        Visible(reticle, s.Reticle);
+        bool introduction = s.Step == RackStep.LookAround;
+        guide.parent.EnableInClassList("guide-introduction", introduction);
+        Visible(reticle, s.Reticle && !introduction);
         Guide(s);
         for (int i = 0; i < 3; i++)
         {
@@ -488,7 +491,7 @@ internal sealed class RackWalkHud : IRackHudView
         guideFeedback.text = feedback ?? "";
         Visible(guideFeedback, feedback != null);
         string reason = s.Page == RackPage.Inspect && !s.Raised ? s.InspectNote ?? g.Why : g.Why;
-        bool hasWhy = !string.IsNullOrEmpty(reason);
+        bool hasWhy = s.Display.CanExplain && !string.IsNullOrEmpty(reason);
         Visible(whyButton, hasWhy);
         Prompt(whyButton, "[M] " + Why);
         whyText.text = reason ?? "";

@@ -305,11 +305,24 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
+    public void IntroductionExplainsTheThreeKindsOfTreeAndKeepsTheStartingDirections()
+    {
+        var opening = RackCoach.Introduction("R1-99");
+        Assert.That(opening.Title, Is.EqualTo("Welcome to the 3D view"));
+        Assert.That(opening.Copy, Is.EqualTo(
+            "Here you're going to learn how to identify Crop Trees and their competitors (a Crop Tree is one you keep to grow high quality timber) " +
+            "as well as Habitat Trees which support biodiversity. Once identified you will mark the trees using the system developed by ProSilva."));
+        Assert.That(opening.How, Is.EqualTo("Press Enter to start. Find R1-99 at the gold marker. Walk with WASD and look around with the mouse."));
+    }
+
+    [Test]
     public void BothWalksDistinguishFirstThinningFromMaturity()
     {
         var own = Panel(new RackFirstReport { Step = RackStep.OwnCrop });
         Assert.That(own.Copy, Does.Contain("5–7 m at first thinning").And.Contain("10–12 m at maturity"));
-        Assert.That(own.Why, Does.Contain("free crowns"));
+        Assert.That(own.How, Is.EqualTo("Press F for Crop Lens. Use E to inspect. Press C and left-click to keep it. " +
+            "Use X only if a rival needs removing. Scrolling the middle mouse button cycles through paint canisters."));
+        Assert.That(own.Why, Is.EqualTo("Amber rings are suggestions. You can choose another tree."));
     }
 
     [Test]
