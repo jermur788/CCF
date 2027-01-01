@@ -464,13 +464,19 @@ public sealed class RackWalkPlayTests
 
     // Drive the same gesture dispatcher as the walk. No input event should
     // reach the ground ray or the paint path while a different UI owns it.
-    static bool Gesture(object tool, bool toggle = false, bool paint = false, bool click = false,
-        bool focused = true, bool locked = true, bool wasLocked = true, bool menu = false, bool tablet = false)
+    bool Gesture(object tool, bool toggle = false, bool paint = false, bool click = false,
+        bool focused = true, bool locked = true, bool wasLocked = true, bool menu = false, bool tablet = false,
+        bool lift = false)
     {
+        if (!cameraObject)
+        {
+            cameraObject = new GameObject("Planting eye", typeof(Camera));
+            cameraObject.GetComponent<Camera>().enabled = false;
+        }
         bool gesture = (bool)Runtime("RackGestures").GetMethod("CanSpray")
             .Invoke(null, new object[] { focused, locked, wasLocked, menu, tablet });
         return (bool)Call(tool, "Handle", gesture, toggle, paint, false, click, 0f,
-            focused && locked && !menu && !tablet, null, 4f);
+            focused && locked && !menu && !tablet, cameraObject.transform, 4f, lift);
     }
 
     [UnityTest]
@@ -521,6 +527,7 @@ public sealed class RackWalkPlayTests
         Assert.That(Gesture(tool, click: true), Is.True);
         yield return null;
         Assert.That(Gesture(tool, click: true), Is.True);
+        Assert.That(Gesture(tool, lift: true), Is.True);
         Set(session, "<SendingPlanting>k__BackingField", false);
         foreach (var property in new[] { "ObserveOnly", "Approved", "Teaching" })
         {
