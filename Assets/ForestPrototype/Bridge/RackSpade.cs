@@ -13,6 +13,7 @@ internal sealed class RackSpade : IDisposable
     const string Model = "Planting/fp_planting_arms_rig";
     readonly AnimationClip[] clips;
     readonly Camera camera;
+    readonly Material material;
     readonly Transform socket;
     readonly Quaternion correction;
     readonly Renderer beech, oak, boots;
@@ -22,7 +23,8 @@ internal sealed class RackSpade : IDisposable
 
     Vector3 target, lastPosition;
     Quaternion startLook;
-    float seconds, lowered;
+    readonly bool logFrames = Environment.GetEnvironmentVariable("CCF_LOG_WALK_FRAMES") == "1";
+    float seconds, lowered, sampledTime;
     string held;
     GameObject deferred;
     bool rendering;
@@ -33,8 +35,9 @@ internal sealed class RackSpade : IDisposable
     {
         this.camera = camera;
         Rig = Object.Instantiate(Resources.Load<GameObject>(Model));
-        Rig.GetComponent<Animator>().enabled = false;
-        var material = Resources.Load<Material>("Planting/Field");
+        if (Rig.TryGetComponent<Animator>(out var animator)) animator.enabled = false;
+        material = new Material(Resources.Load<Material>("Planting/Field"));
+        material.EnableKeyword("_PLANTING_SOIL");
         var parts = Rig.GetComponentsInChildren<SkinnedMeshRenderer>(true);
         foreach (var part in parts)
         {
@@ -72,6 +75,7 @@ internal sealed class RackSpade : IDisposable
         // Reveal the accepted draft even if the player cuts the gesture short.
         deferred = draft;
         if (deferred) deferred.SetActive(false);
+        Sample(action, 0, held);
     }
 
     void Finish()
@@ -116,6 +120,7 @@ internal sealed class RackSpade : IDisposable
 
     internal void Sample(Motion motion, float time, string species)
     {
+        sampledTime = time;
         Rig.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
         ClipFor(motion).SampleAnimation(Rig, time);
         beech.enabled = species == "beech";
@@ -128,7 +133,7 @@ internal sealed class RackSpade : IDisposable
     // the aiming ray, or the position sent to the tablet and Stand Map.
     void Begin(ScriptableRenderContext context, Camera eye)
     {
-        if (eye != camera || !Rig.activeSelf) return;
+        if (eye != camera || !Rig || !Rig.activeSelf) return;
         rendering = true;
         before = new Pose(eye.transform.position, eye.transform.rotation);
         near = eye.nearClipPlane;
@@ -136,6 +141,9 @@ internal sealed class RackSpade : IDisposable
         eye.nearClipPlane = Near;
         eye.fieldOfView = VerticalFov;
         PoseView(eye.transform);
+        if (logFrames)
+            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_SPADE {0} {1} {2:F2} {3}",
+                Time.frameCount, Playing, sampledTime * 24, held);
     }
 
     internal void PoseView(Transform eye)
@@ -151,13 +159,22 @@ internal sealed class RackSpade : IDisposable
             Quaternion facing = yaw * Quaternion.Euler(0, 180, 0);
             float reach = Playing == Motion.Full ? .756f : .521f;
             Vector3 feet = target - yaw * new Vector3(.004f, 0, reach);
-            float remaining = ClipFor(Playing).length - seconds;
-            float weight = Mathf.SmoothStep(0, 1, Mathf.Min(seconds, remaining) / .48f);
+            float remaining = ClipFor(Playing).length - sampledTime;
+            float weight = Mathf.SmoothStep(0, 1, Mathf.Min(sampledTime, remaining) / .48f);
             eye.SetPositionAndRotation(Vector3.Lerp(eye.position, feet + facing * localEye, weight),
                 Quaternion.Slerp(eye.rotation, facing * localLook, weight));
         }
         Quaternion rotation = eye.rotation * Quaternion.Inverse(localLook);
-        root.SetPositionAndRotation(eye.position - rotation * localEye - eye.up * (1.3f * lowered), rotation);
+        // Let the tool fall below the horizon as the player looks up.
+        // Keep the eye calibration unchanged while looking down to work.
+        float lift = Working ? 0 : Mathf.InverseLerp(-.7f, .18f, eye.forward.y);
+        float drop = Mathf.Max(lowered * 1.3f, lift * .39f);
+        root.SetPositionAndRotation(eye.position - rotation * localEye - eye.up * drop, rotation);
+
+        // Held equipment draws over the woodland. Bury only the portion
+        // below the kit's soil plane, including the blade and root plug.
+        Vector3 up = root.up;
+        material.SetVector("_SoilPlane", new Vector4(up.x, up.y, up.z, .003f - Vector3.Dot(up, root.position)));
     }
 
     void End(ScriptableRenderContext context, Camera eye)
@@ -174,9 +191,16 @@ internal sealed class RackSpade : IDisposable
         RenderPipelineManager.beginCameraRendering -= Begin;
         RenderPipelineManager.endCameraRendering -= End;
         if (camera) End(default, camera);
-        if (!Rig) return;
-        Hide();
-        if (Application.isPlaying) Object.Destroy(Rig);
-        else Object.DestroyImmediate(Rig);
+        if (Rig) Hide();
+        if (Application.isPlaying)
+        {
+            Object.Destroy(Rig);
+            Object.Destroy(material);
+        }
+        else
+        {
+            Object.DestroyImmediate(Rig);
+            Object.DestroyImmediate(material);
+        }
     }
 }

@@ -20,6 +20,7 @@ internal sealed class RackPlanting : IDisposable
     readonly Dictionary<Material, Material> throughCover = new();
     RackSpade spade;
     RackSpade.Motion? pending;
+    Transform requestView;
     Vector3 requestEye;
     Quaternion requestLook;
     public bool NeedsCover => Active || planned.Count > 0;
@@ -29,7 +30,7 @@ internal sealed class RackPlanting : IDisposable
     GameObject ghost;
     Mesh circle;
     RackCanWheel wheel;
-    Vector3? spot, placed;
+    Vector3? spot;
     string species = "sessile-oak";
     public bool Active { get; private set; }
     public string Chip { get; private set; }
@@ -148,7 +149,7 @@ internal sealed class RackPlanting : IDisposable
         if (!floor || !rack.Contains(new Vector2(hit.point.x, hit.point.z)))
         {
             HideGhost();
-            spot = placed = null;
+            spot = null;
             string reason = floor ? RackSession.Refusal("OutsideWalkRack") : "Aim at ground within 4 m.";
             Chip = name + "   ·   " + reason;
             if (click) notices.Post(reason, NoticeLevel.Error);
@@ -166,19 +167,19 @@ internal sealed class RackPlanting : IDisposable
                 break;
             }
         if (aimed != null) HideGhost();
-        else if (!placed.HasValue || placed.Value != point)
+        else
         {
-            placed = null;
             if (!ghost) CreateGhost();
             ghost.SetActive(true);
             if (!spot.HasValue || spot.Value != point)
             {
                 ghost.transform.position = point;
                 Draw(circle, point, false);
+                spot = point;
             }
         }
-        spot = point;
         if (!click && !lift) return;
+        requestView = eye;
         requestEye = eye.position;
         requestLook = eye.rotation;
         if (lift)
@@ -290,21 +291,19 @@ internal sealed class RackPlanting : IDisposable
         {
             if (planned.Remove(order, out var root))
             {
-                if (action == RackSpade.Motion.Lift && StillHere(Camera.main.transform))
+                if (action == RackSpade.Motion.Lift && requestView && StillHere(requestView))
                     spade.Start(action.Value, speciesByOrder[order], root.transform.position, null);
                 speciesByOrder.Remove(order);
                 Remove(root);
             }
-            placed = null;
             notices.Post("Planting removed from the Work Plan.");
         }
         else
         {
             Show(result);
-            placed = spot;
             HideGhost();
-            if (action.HasValue && StillHere(Camera.main.transform))
-                spade.Start(action.Value, speciesByOrder[order], placed.Value, planned[order]);
+            if (action.HasValue && requestView && StillHere(requestView))
+                spade.Start(action.Value, speciesByOrder[order], planned[order].transform.position, planned[order]);
             // The reply can remove the model after this frame's HUD update.
             // Withdraw the earlier note on the Undo gesture, before that reply.
             notices.Post("Planned planting added to the Work Plan.",
@@ -325,7 +324,7 @@ internal sealed class RackPlanting : IDisposable
     {
         Remove(ghost);
         ghost = null;
-        spot = placed = null;
+        spot = null;
     }
 
     public void Dispose()

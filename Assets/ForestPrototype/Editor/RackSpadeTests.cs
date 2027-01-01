@@ -27,6 +27,80 @@ public sealed class RackSpadeTests
         Object.DestroyImmediate(eye.gameObject);
     }
 
+    [Test]
+    public void KitUsesOneWornFieldMaterialAndNoAlternateStock()
+    {
+        var parts = kit.Rig.GetComponentsInChildren<SkinnedMeshRenderer>();
+        Assert.That(parts.Select(p => p.name), Is.EquivalentTo(new[] {
+            "fp_planting_arms_rig", "lower_legs_and_boots", "field_trousers", "planting_pouch_hero",
+            "stock_whips", "planting_spade_hero", "seedling_beech_hand", "seedling_oak_hand", "shoulder_braces", "soil_slit"
+        }));
+        Assert.That(parts.Where(p => !p.enabled).Select(p => p.name),
+            Is.EquivalentTo(new[] { "shoulder_braces", "soil_slit", "seedling_oak_hand" }));
+        var field = parts.Select(p => p.sharedMaterial).Distinct().Single();
+        Assert.That(field.shader.name, Is.EqualTo("CCF/Held Tool"));
+        Assert.That(field.GetTexture("_BaseMap").name, Is.EqualTo("Field_BaseColor"));
+        Assert.That(field.GetTexture("_BumpMap").name, Is.EqualTo("Field_Normal"));
+        Assert.That(field.GetTexture("_MetallicGlossMap").name, Is.EqualTo("Field_UnityMask"));
+        Assert.That(field.GetTexture("_MetallicGlossMap"), Is.SameAs(field.GetTexture("_OcclusionMap")));
+    }
+
+    [TestCase("stow")]
+    [TestCase("move")]
+    [TestCase("look")]
+    [TestCase("finish")]
+    public void InterruptionRevealsTheAcceptedDraftAndReleasesTheHands(string path)
+    {
+        var draft = new GameObject("Accepted");
+        try
+        {
+            kit.Start(RackSpade.Motion.Full, "beech", new Vector3(0, .35f, 1), draft);
+            kit.Tick("sessile-oak", .1f);
+            Assert.That(draft.activeSelf, Is.False);
+            Assert.That(kit.Working, Is.True);
+            Assert.That(kit.Rig.GetComponentsInChildren<Renderer>().Single(r => r.enabled &&
+                r.name.StartsWith("seedling_")).name, Is.EqualTo("seedling_beech_hand"));
+            switch (path)
+            {
+                case "move": eye.transform.position += Vector3.forward; break;
+                case "look": eye.transform.rotation = Quaternion.Euler(25, 0, 0); break;
+                case "finish": kit.Tick("beech", 5); break;
+                default: kit.Hide(); break;
+            }
+            if (path != "stow") kit.Tick("beech", .2f);
+            Assert.That(kit.Working, Is.False);
+            Assert.That(draft.activeSelf, Is.True);
+            Assert.That(kit.Rig.activeSelf, Is.EqualTo(path != "stow"));
+            kit.Hide();
+            kit.Tick("sessile-oak", .1f);
+            Assert.That(kit.Playing, Is.EqualTo(RackSpade.Motion.Idle));
+        }
+        finally { Object.DestroyImmediate(draft); }
+    }
+
+    [TestCase("beech")]
+    [TestCase("sessile-oak")]
+    public void DraftHasAReadableCrownAndStemAtTenMetres(string species)
+    {
+        var tree = RackSaplings.Draft(species, null);
+        try
+        {
+            var parts = tree.GetComponentsInChildren<Renderer>();
+            var crown = parts.Single(r => r.name == "Crown");
+            var stem = parts.Single(r => r.name == "Trunk");
+            Assert.That(crown.bounds.size.x, Is.GreaterThan(.42f));
+            Assert.That(stem.bounds.size.y, Is.GreaterThan(.6f));
+            Assert.That(crown.bounds.max.y, Is.InRange(1.05f, 1.3f));
+            eye.fieldOfView = 75;
+            eye.transform.position = new Vector3(0, 1.68f, -10);
+            eye.transform.LookAt(Vector3.up * .5f);
+            float top = eye.WorldToViewportPoint(Vector3.up * crown.bounds.max.y).y;
+            float foot = eye.WorldToViewportPoint(Vector3.zero).y;
+            Assert.That((top - foot) * 720, Is.GreaterThan(48));
+        }
+        finally { Object.DestroyImmediate(tree); }
+    }
+
     [TestCase(0, "Spade_Idle", 72)]
     [TestCase(1, "Spade_Walk", 16)]
     [TestCase(2, "Plant_Full", 100)]
@@ -54,7 +128,10 @@ public sealed class RackSpadeTests
                 eye.aspect = (height * 16 / 9) / (float)height;
                 eye.transform.SetPositionAndRotation(new Vector3(15, 2, 20), Quaternion.Euler((frame % 3 - 1) * 85, 72, 0));
                 bool oak = height == 720;
-                kit.Sample(motion, frame / 48f, oak ? "sessile-oak" : "beech");
+                string species = oak ? "sessile-oak" : "beech";
+                if (index >= 2)
+                    kit.Start(motion, species, new Vector3(15, .32f, 21), null);
+                kit.Sample(motion, frame / 48f, species);
                 kit.PoseView(eye.transform);
                 Assert.That(meshes.Single(m => m.enabled && m.name.StartsWith("seedling_")).name,
                     Is.EqualTo(oak ? "seedling_oak_hand" : "seedling_beech_hand"));
@@ -67,8 +144,7 @@ public sealed class RackSpadeTests
                     // The rear of the belt passes behind the head. Reject even
                     // a triangle bounding box touching the visible near rectangle,
                     // not just vertices whose projections lie inside the image.
-                    float y = Near * Mathf.Tan(VerticalFov * .5f * Mathf.Deg2Rad);
-                    float x = y * eye.aspect;
+                    float tangent = Mathf.Tan(VerticalFov * .5f * Mathf.Deg2Rad);
                     for (int i = 0; i < vertices.Count; i++)
                         vertices[i] = toEye.MultiplyPoint3x4(vertices[i]);
                     skin.GetTriangles(triangles, 0);
@@ -76,9 +152,11 @@ public sealed class RackSpadeTests
                     {
                         Vector3 a = vertices[triangles[i]], b = vertices[triangles[i + 1]], c = vertices[triangles[i + 2]];
                         Vector3 lo = Vector3.Min(a, Vector3.Min(b, c));
-                        if (lo.z >= minimum || lo.x > x || lo.y > y) continue;
+                        if (lo.z >= minimum) continue;
                         Vector3 hi = Vector3.Max(a, Vector3.Max(b, c));
-                        if (hi.x < -x || hi.y < -y || hi.z < 0) continue;
+                        float y = Mathf.Max(Near, hi.z) * tangent;
+                        float x = y * eye.aspect;
+                        if (lo.x > x || lo.y > y || hi.x < -x || hi.y < -y || hi.z < 0) continue;
                         minimum = lo.z;
                         closest = part.name + " " + frame / 2f;
                     }
@@ -87,6 +165,7 @@ public sealed class RackSpadeTests
         }
         finally { Object.DestroyImmediate(skin); }
         Debug.Log($"KIT_CLEARANCE {name} {minimum} {closest}");
+        Assert.That(minimum, Is.LessThan(3), "Expected visible geometry");
         Assert.That(minimum, Is.GreaterThan(Near), closest);
     }
 }
