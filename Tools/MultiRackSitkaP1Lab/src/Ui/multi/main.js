@@ -3420,9 +3420,9 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     if (!takeYearChoice() || !state.consentWork) return;
     showPane('plan');
     const previous = state.manualAlert;
-    const { done, removed } = await discardForSkip();
+    const { done } = await discardForSkip();
     if (!done) {
-      skipStopped('Confirmed removals: ' + removed + '. Check the Work Plan. No work was carried out and no years were skipped.', previous);
+      skipStopped('Discard was not confirmed. Check the Work Plan. No work was carried out and no years were skipped.', previous);
       return;
     }
     await resumeSkip(skip, 'Orders discarded. No work was carried out.');

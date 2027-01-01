@@ -44,7 +44,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
 
   export function setSalvage(deadwoodId, choice) {
     if (!state.view || state.batch || state.queueRunning) return;
-    return run('api/multi/salvage/set', { fence: currentFence(), deadwoodId, choice },
+    run('api/multi/salvage/set', { fence: currentFence(), deadwoodId, choice },
       'Set windthrow salvage', () => announce('Updated the windthrow Work Plan.'), 'plan-heading');
   }
 
@@ -59,7 +59,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
 
   export function removeClear(areaId, column, row) {
     if (!areaId || state.batch || state.queueRunning) return;
-    return run('api/multi/clear/remove', { fence: currentFence(), areaId, column: Number(column), row: Number(row) },
+    run('api/multi/clear/remove', { fence: currentFence(), areaId, column: Number(column), row: Number(row) },
       'Remove pending ClearUndergrowth for cell (' + column + ', ' + row + ')',
       () => announce('Done: pending ClearUndergrowth for cell (' + column + ', ' + row + ') removed.'),
       state.mapMode === 'cell' ? 'cell-clear-add' : 'plan-heading');
@@ -67,7 +67,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
 
   export function removePlanting(orderId) {
     if (!orderId || state.batch || state.queueRunning) return;
-    return run('api/multi/planting/remove', { fence: currentFence(), orderId },
+    run('api/multi/planting/remove', { fence: currentFence(), orderId },
       'Remove pending order ' + orderId,
       () => announce('Done: pending order ' + orderId + ' removed from Work Plan.'),
       state.mapMode === 'plant' ? 'plant-heading' : state.mapMode === 'spot' ? 'spot-heading' :
@@ -931,6 +931,12 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     return returnRackOrders(items.map((i) => chosen[rackChoiceKey(i)] ? Object.assign({}, i, { disposition: chosen[rackChoiceKey(i)] }) : i), false);
   }
 
+  function rackRemovalUndo({ areaId, treeId, reason }) {
+    const shown = stemDispositionInfo(areaId, treeId);
+    const disposition = shown.disposition !== 'SellAndExtract' ? shown.disposition : null;
+    return { kind: 'rack-order-out', areaId, treeId, treeIds: [treeId], reason, disposition, dispositionLabel: disposition ? shown.label : null };
+  }
+
   // asUndo (Z): the announcement says the add was undone. Only a PENDING order is ever removed this way (main.js checks).
   // Scenario 2: removing one order of the staged extraction rack is recorded for Z with its felling choice, so the order can
   // go back into the rack (commands above); the removal itself turns the rest into ordinary thinning, and the player hears so.
@@ -940,12 +946,11 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     if (!areaId || !treeId || state.batch) return Promise.resolve();
     const order = !asUndo && state.view ? (state.view.pending || []).find((o) => o.areaId === areaId && o.treeId === treeId) : null;
     const rack = order && isRackOrderReason(order.reason) ? order : null;
-    const shown = rack ? stemDispositionInfo(areaId, treeId) : null;
-    const disposition = shown && shown.disposition !== 'SellAndExtract' ? shown.disposition : null;
+    const undo = rack && rackRemovalUndo(rack);
     const last = Boolean(rack) && (state.view.pending || []).filter((o) => o.reason === rack.reason).length === 1;
     return run('api/multi/pending/remove', { fence: currentFence(), areaId, treeId }, 'Remove ' + treeLabel(treeId) + ' from the Work Plan',
       () => {
-        if (rack && !last) recordMarkUndo({ kind: 'rack-order-out', areaId, treeId, treeIds: [treeId], reason: rack.reason, disposition, dispositionLabel: disposition ? shown.label : null });
+        if (undo && !last) recordMarkUndo(undo);
         announce(asUndo ? 'Undone: ' + treeLabel(treeId) + ' taken back out of the Fell Plan (it was still pending).'
           : 'Done: ' + label('MultiRemoveFromPlan') + ' (' + treeLabel(treeId) + ').' + (last
             ? ' It was the last tree of the extraction rack, so no extraction rack is in your Work Plan now and this cannot be undone. ' +
@@ -1047,7 +1052,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
 
   export function removePrune(areaId, treeId) {
     if (!areaId || !treeId || state.batch) return;
-    return run('api/multi/prune/remove', { fence: currentFence(), areaId, treeId }, 'Remove the pending Prune of ' + treeLabel(treeId),
+    run('api/multi/prune/remove', { fence: currentFence(), areaId, treeId }, 'Remove the pending Prune of ' + treeLabel(treeId),
       () => announce('Done: pending Prune of ' + treeLabel(treeId) + ' removed. Nothing was cut.'), 'plan-heading');
   }
 
@@ -1427,8 +1432,26 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     }
   }
 
+  // A separate discard before a time move. Advance Year already cancels work inside its own annual command.
+  export async function discardForSkip() {
+    const stopped = { done: false, removed: 0 };
+    if (!state.view || state.busy || state.batch || state.queueRunning || state.inspection) return stopped;
+    const fence = currentFence();
+    const total = planWorkCount();
+    // Individual removals record Z for every staged rack order except the last of its rack.
+    const racks = state.view.pending.filter(o => isRackOrderReason(o.reason));
+    const lastByReason = new Map(racks.map(o => [o.reason, o]));
+    const undo = racks.filter(o => lastByReason.get(o.reason) !== o).map(rackRemovalUndo);
+    const result = await run('api/multi/plan/discard', { fence }, 'Discard Work Plan');
+    if (!result || !sameFence(fenceOfReply(result), currentFence()) ||
+        state.view.sessionId !== fence.sessionId || state.view.approved || planWorkCount() ||
+        JSON.stringify(state.view.source) !== JSON.stringify(fence.source)) return stopped;
+    for (const entry of undo) recordMarkUndo(entry);
+    return { done: true, removed: total };
+  }
+
   export function onCancelApproved() {
-    return run('api/multi/plan/cancel', { fence: currentFence() }, label('MultiCancelApproved'),
+    run('api/multi/plan/cancel', { fence: currentFence() }, label('MultiCancelApproved'),
       () => announce('Done: ' + label('MultiCancelApproved') + '. Its orders were discarded, not returned to pending.'), 'plan-heading');
   }
 
@@ -1530,31 +1553,6 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
     if (!work) return false;
     openConsentDialog(work, draftTotal(), skip);
     return true;
-  }
-
-  // Pending orders have individual Remove commands. Only an already approved plan can
-  // be cancelled as a whole. Never approve work just to throw it away.
-  export async function discardForSkip() {
-    const view = state.view;
-    const steps = view.approved ? [onCancelApproved] : [
-      ...pendingPlantings().slice().reverse().map(o => () => removePlanting(o.orderId)),
-      ...pendingClears().map(o => () => removeClear(o.areaId, o.column, o.row)),
-      ...pendingPrunes().map(o => () => removePrune(o.areaId, o.treeId)),
-      ...pendingSalvage().map(o => () => setSalvage(o.deadwoodId, 0)),
-      ...view.pending.map(o => () => removePending(o.areaId, o.treeId)),
-    ];
-    const total = planWorkCount();
-    let remaining = total;
-    for (const remove of steps) {
-      const result = await remove();
-      const expected = view.approved ? 0 : remaining - 1;
-      if (!result || !sameFence(fenceOfReply(result), currentFence()) ||
-          state.view.sessionId !== view.sessionId || planWorkCount() !== expected || state.view.approved) {
-        return { done: false, removed: total - remaining };
-      }
-      remaining = expected;
-    }
-    return { done: remaining === 0, removed: total - remaining };
   }
 
   function openConsentDialog(work, drafts, skip = null) {
