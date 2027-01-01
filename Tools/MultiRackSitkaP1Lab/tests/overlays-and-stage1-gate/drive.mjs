@@ -480,9 +480,10 @@ await withFreshServer(async ({ url }) => {
         }).observe(document.querySelector('#learn-step'), { childList: true, subtree: true });
       });
       // A transient failure must leave the bookmark alone until the fenced retry.
+      // An empty reply takes jsonCall's transport failure path without generating an HTTP console error.
       let reads = 0;
       await page.route('**/rack-snapshot?rack=0', route => ++reads === 1
-        ? route.fulfill({ status: 503, json: {} }) : route.continue());
+        ? route.fulfill({ status: 204 }) : route.continue());
       await load('marked');
       await step('walk-mark');
       const cards = await page.evaluate(() => seen);
