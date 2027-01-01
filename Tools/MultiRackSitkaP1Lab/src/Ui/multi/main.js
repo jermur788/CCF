@@ -21,7 +21,7 @@ import { initSymbolArt, renderMapKey, setMapKeyExpanded } from './map/map-key.js
 import { wireBackdrop } from './map/backdrop.js';
 import { createView25dRenderer, prefetchBasePacks } from './map/view25d/adapter.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_LIGHT_MODE, LIGHT_MODES, STAND_INSPECTION_RING_LEGEND, buildTurntableModel, cameraKeyStep, contextCaveat, ghostOpacityOffsetOf } from './map/view25d/turntable.js';
-import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
+import { toggleCellPin, inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, competitorTag, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { resumeSkip, skipStopped, cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
@@ -36,7 +36,7 @@ import { useQuoteBank } from './intro/intro.js';
 import { FORESTRY_QUOTES } from './forestry-quotes.js';
 import { beginScenarioOne, chooseOpening, chooseScenarioOne, flushTutorialPanels, initTutorial, scenarioWalkStage, openingWalkPending, restartScenarioOne, resumePausedStageFour, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape, tutorialRack1Half } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, readAutoSwitchToFell, saveAutoSwitchToFell, saveSetting } from './store.js';
-import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, isScenarioTwoWoodland, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
+import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, isScenarioTwoWoodland, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
 
   // The loading screen's forestry quote, before anything else (intro/intro.js).
   useQuoteBank(FORESTRY_QUOTES);
@@ -1060,6 +1060,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       plantDraft,
       spotDraft,
       cellDetail,
+      groundPin: readGroundPin(),
       tutorialRingWhileSelecting: Boolean(state.tutorialRingWhileSelecting),
       tutorialHalo: state.tutorialHalo ? { areaId: state.tutorialHalo.areaId, treeId: state.tutorialHalo.treeId } : null,
       candidateHalos: candidateHaloLists(),
@@ -2904,6 +2905,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     renderCommandGate();
     renderMapControls(mapRenderer.getCameraState());
     renderCandidateTools();
+    byId('map-clear-pin').hidden = !readGroundPin();
     byId('active-rack').textContent = 'Active ' + rackName(state.activeRackId);
     renderOverheadButton();
     renderInspection();
@@ -4901,6 +4903,13 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     byId('mode-cell').addEventListener('click', () => setMapMode('cell', true));
     byId('mode-plant').addEventListener('click', () => setMapMode('plant', true));
     byId('mode-spot').addEventListener('click', () => setMapMode('spot', true));
+    byId('cell-pin').addEventListener('click', toggleCellPin);
+    byId('map-clear-pin').addEventListener('click', () => {
+      clearGroundPin();
+      renderAll();
+      focusMapViewport();
+      announce('Pin cleared.');
+    });
     byId('cell-close').addEventListener('click', () => setMapMode('tree', true));
     byId('plant-close').addEventListener('click', () => setMapMode('tree', true));
     byId('spot-close').addEventListener('click', () => setMapMode('tree', true));
