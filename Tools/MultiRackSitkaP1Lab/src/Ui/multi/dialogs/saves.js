@@ -232,7 +232,10 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
   // A load replaces the whole live forest, so every local selection, draft, preview, in-flight request token and pending
   // confirmation of the old session is dropped here BEFORE the new payload is applied.
   function resetForLoad() {
+    // Keep only the display choice. The loaded woodland supplies fresh lists.
+    const filter = state.candidateFilter;
     resetSessionUiState();
+    state.candidateFilter = filter;
   }
 
   export async function onLoadConfirmed() {

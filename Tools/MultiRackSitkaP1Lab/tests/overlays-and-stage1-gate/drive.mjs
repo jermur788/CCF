@@ -241,6 +241,8 @@ await withFreshServer(async ({ url }) => {
     await page.waitForFunction(() => diag()?.management);
     if (mode.includes('-')) {
       const [context, kind] = mode.split('-');
+      const trees = kind === 'habitat' ? ['R1-75', 'R1-96'] : ['R1-99', 'R1-15'];
+      const markButton = '#' + kind + '-button:enabled';
       const check = async (label, normal = false) => {
         await measure(label, 'left-on', kind);
         const layout = await page.evaluate(() => {
@@ -272,10 +274,10 @@ await withFreshServer(async ({ url }) => {
         await step('habitat');
         await check('step4');
       } else {
-        for (const tree of ['R1-75', 'R1-96']) {
+        for (const tree of trees) {
           await select(tree);
-          await click('#habitat-button:enabled');
-          await page.waitForFunction(() => store.currentArea().habitatTreeIds.includes(store.selectedId()));
+          await click(markButton);
+          await page.waitForFunction(k => store.currentArea()[k + 'TreeIds'].includes(store.selectedId()), kind);
           await check(tree);
         }
       }
@@ -287,6 +289,13 @@ await withFreshServer(async ({ url }) => {
       console.log('idle checks', before, await calls());
       assert.ok(before > 0);
       assert.equal(await calls(), before, 'idle frames never repeat clearance');
+      // Re-render the same view with the menu open. It must remain usable.
+      await click('#overlays-toggle');
+      await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+      await settle();
+      assert.ok(await page.isVisible('#overlays-panel'));
+      assert.equal(await calls(), before, 'identical frame reuses the clearance result');
+      await click('#overlays-toggle');
       for (const w of width === 1280 ? [1920, 1280] : [1280, 1920]) {
         await page.setViewportSize({ width: w, height: w * 9 / 16 });
         await check('resize-' + w, w === 1920);
@@ -302,11 +311,11 @@ await withFreshServer(async ({ url }) => {
           await check(rack, command === 'e');
         }
         await key('z');
-        await page.waitForFunction(() => store.currentArea().habitatTreeIds.length === 1);
+        await page.waitForFunction(k => store.currentArea()[k + 'TreeIds'].length === 1, kind);
         await check('undo', true);
-        await select('R1-75');
-        await click('#habitat-button:enabled');
-        await page.waitForFunction(() => store.currentArea().habitatTreeIds.length === 0);
+        await select(trees[0]);
+        await click(markButton);
+        await page.waitForFunction(k => store.currentArea()[k + 'TreeIds'].length === 0, kind);
         await check('unmark', true);
         await save('switch');
         await load('switch');
@@ -321,7 +330,7 @@ await withFreshServer(async ({ url }) => {
         await check('year4');
       } else {
         await click('#tutorial-find-example');
-        await check('camera');
+        await check('camera', true);
         await key('z');
         await step('mark');
         await check('undo', true);
