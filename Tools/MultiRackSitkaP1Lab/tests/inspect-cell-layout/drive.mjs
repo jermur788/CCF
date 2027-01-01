@@ -9,6 +9,9 @@ await withFreshServer(async ({ url }) => {
   const browser = await chromium.launch({ executablePath: defaultChromiumExecutable(), args: chromiumLaunchArgs(1280, 720) });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     const click = selector => page.locator(selector).click();
     const cell = page.locator('#mode-cell');
     const cursor = () => page.locator('.view25d-canvas').evaluate(node => getComputedStyle(node).cursor);
@@ -131,6 +134,7 @@ await withFreshServer(async ({ url }) => {
     await page.keyboard.press('Escape');
     await checkMode('tree', 'mode-cell');
     assert.deepEqual(await draft(), ticked);
+    assert.deepEqual(errors, []);
     console.log('PASS Regeneration toggles, lens reset, 12 ground corners, drag cursor and draft preservation');
   } finally {
     await browser.close();

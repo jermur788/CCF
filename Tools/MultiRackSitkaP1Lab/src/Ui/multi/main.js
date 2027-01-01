@@ -1229,6 +1229,13 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     clearanceFrame = requestAnimationFrame(clearCandidateOutline);
   }
 
+  // The foot pop-ups share vertical space with the Esc hint and candidate labels.
+  function positionMapStatus(status, shift = 0) {
+    status.style.translate = shift ? '0 ' + shift + 'px' : '';
+    const bottom = status.offsetTop + status.offsetHeight + shift;
+    document.querySelector('.ov-foot').style.maxHeight = 'calc(100% - ' + bottom + 'px - 2 * var(--s2-gap))';
+  }
+
   function clearCandidateOutline() {
     clearanceFrame = 0;
     const kind = state.candidateFilter.crop ? 'crop' : state.candidateFilter.habitat ? 'habitat' : null;
@@ -1241,18 +1248,21 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     // must not itself invalidate the last check and dismiss the menu.
     const box = el => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight];
     const key = JSON.stringify([kind, state.view.sessionId, state.areaId, view, box(byId('map-pane')),
+      readGroundPin(), box(byId('lens-dock')), box(byId('view25d-tools')),
       box(byId('side')), box(byId('tutorial-dock')), box(status), [...status.children].map(box),
       status.textContent, byId('alert-badge-count').textContent]);
     if (key === clearanceKey) return;
     clearanceKey = key;
     status.style.translate = '';
-    let obstruction = mapRenderer.candidateObstruction(kind, status);
+    const footTop = Math.min(...[document.querySelector('.map-tool-row'), byId('woodland-minimap'), byId('lens-dock')]
+      .filter(el => el.offsetHeight).map(el => el.getBoundingClientRect().top));
+    let obstruction = mapRenderer.candidateObstruction(kind, status, footTop);
     if (!panel.hidden && obstruction) {
       setPopup('overlays-toggle', 'overlays-panel', false);
       if (panel.contains(document.activeElement)) byId('overlays-toggle').focus();
-      obstruction = mapRenderer.candidateObstruction(kind, status);
+      obstruction = mapRenderer.candidateObstruction(kind, status, footTop);
     }
-    if (obstruction?.shift) status.style.translate = '0 ' + obstruction.shift + 'px';
+    positionMapStatus(status, obstruction?.shift);
   }
 
   // Click listeners cannot await: a failure in the read or the pick is reported in words instead of escaping as an
@@ -1304,7 +1314,7 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     cue.hidden = !state.candidateFilter.crop && !state.candidateFilter.habitat;
     if (cue.hidden) {
       clearanceKey = null;
-      cue.parentElement.style.translate = '';
+      if (cue.parentElement.style.translate) positionMapStatus(cue.parentElement);
     }
     const names = [];
     if (state.candidateFilter.crop) names.push('Crop');
@@ -5244,7 +5254,10 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     requestReframe = reframe;
     const status = byId('candidate-cue').parentElement;
     if (typeof ResizeObserver === 'function') {
-      const observer = new ResizeObserver(scheduleCandidateClearance);
+      const observer = new ResizeObserver(() => {
+        if (!status.style.translate) positionMapStatus(status);
+        scheduleCandidateClearance();
+      });
       for (const node of [status, ...status.children, byId('side'), byId('tutorial-dock'), byId('start-menu')]) observer.observe(node);
     }
   }

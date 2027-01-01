@@ -890,7 +890,6 @@ export function createView25dRenderer() {
        <path id="tip" d="M16 27 9 11A7.6 7.6 0 1 1 23 11Z" fill="#fffef3" stroke="#0a211d" stroke-width="1.8" stroke-linejoin="round"/>
        <circle cx="16" cy="8.5" r="4.6" fill="#f2d472" stroke="#10231f" stroke-width="2"/>
        <path d="M16 15V21" stroke="#10231f" stroke-width="1.8"/>
-       <path d="M16 24.5V27" stroke="#fffef3" stroke-width="1.2"/>
       </svg>`;
       containerEl.append(pinMarker);
     }
@@ -3939,7 +3938,7 @@ export function createView25dRenderer() {
 
   // Test the outline against the controls
   // and the painted labels, which are transparent to pointer hit testing.
-  function candidateObstruction(kind, status) {
+  function candidateObstruction(kind, status, footTop) {
     const rings = currentBuild?.management.candidates[kind];
     if (!rings?.length || !canvasEl || !camera) return null;
     const bounds = canvasEl.getBoundingClientRect();
@@ -3947,6 +3946,8 @@ export function createView25dRenderer() {
       .filter(el => !el.hidden && !el.classList.contains('sr-only'))
       .map(el => el.getBoundingClientRect());
     const stack = status.getBoundingClientRect();
+    const pin = pinMarker && !pinMarker.hidden ? pinMarker.getBoundingClientRect() : null;
+    const behindPin = (x, y) => pin && x >= pin.left && x <= pin.right && y >= pin.top && y <= pin.bottom;
     const point = new Vector3();
     let shift = 0;
     for (const { xM, zM, overheadY, radiusM } of rings) {
@@ -3958,15 +3959,19 @@ export function createView25dRenderer() {
         const y = bounds.top + (1 - point.y) * bounds.height / 2;
         bottom = Math.max(bottom, y);
         const hit = document.elementFromPoint(x, y);
-        if (hit !== canvasEl && !status.contains(hit)) continue;
+        if (behindPin(x, y) || (hit !== canvasEl && !status.contains(hit))) continue;
         if (labels.some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) underLabel++;
         else exposed++;
       }
       // Allow a little margin above three quarters of a clear outline.
       if (exposed >= 20) return null;
       if (!shift && exposed + underLabel >= 20) {
-        const offset = Math.ceil(bottom - stack.top) + 6;
-        if (stack.bottom + offset < bounds.bottom) shift = offset;
+        let offset = Math.ceil(bottom - stack.top) + 6;
+        if (pin && stack.left < pin.right && stack.right > pin.left &&
+            stack.top + offset < pin.bottom && stack.bottom + offset > pin.top) {
+          offset = Math.ceil(pin.bottom - stack.top) + 6;
+        }
+        if (stack.bottom + offset < Math.min(bounds.bottom, footTop)) shift = offset;
       }
     }
     return { shift };

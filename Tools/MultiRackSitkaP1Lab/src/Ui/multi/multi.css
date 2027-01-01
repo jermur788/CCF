@@ -3178,9 +3178,10 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   font-size: .72rem; max-width: calc(100% - 2 * var(--s2-gap)); overflow-wrap: anywhere;
 }
 
-/* The credit has its own row below the lens bar. Let an open panel scroll within the remaining height. */
-.ov-foot:has(> #backdrop-credit:not([hidden])) { max-height: calc(100% - var(--s2-panel-top) - 2 * var(--s2-gap)); }
-.ov-foot:has(> #backdrop-credit:not([hidden])) .ov-foot-pops { min-height: 0; }
+/* Let the open panel scroll between the status stack and the fixed tool rows. */
+.ov-foot { max-height: calc(100% - var(--s2-panel-top) - 2 * var(--s2-gap)); }
+.ov-foot-pops { min-height: 0; }
+.ov-foot-row { flex: none; }
 
 /* Anchor the Survey pin at its needle tip (16, 27), above the lower brackets. */
 .ground-pin {
