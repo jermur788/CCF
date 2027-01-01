@@ -490,10 +490,11 @@ async function group1(cdp, audit) {
   await click(cdp, '#zoom-fit');
   await click(cdp, '[data-minimap-lane=' + S(before.areas[0].areaId) + ']');
   await continueStep(cdp, 'select-rack');
-  // Demo 1 Unified Woodland View merged the old Trees lens into Woodland; Select Tree tool remains separate from lenses.
+  // Demo 1 Unified Woodland View merged the old Trees lens into Woodland; tree selection is the default when no tool is armed.
   check(await visible(cdp, '[data-lens-btn="woodland"][aria-pressed=true]') && await visible(cdp, '[data-lens-btn="regeneration"]') &&
-    !(await visible(cdp, '[data-lens-btn="trees"]')) && await visible(cdp, '#mode-tree[aria-pressed=true]'),
-    'R21 Unified Woodland lens (Trees merged) and Select Tree tool are separate controls');
+    !(await visible(cdp, '[data-lens-btn="trees"]')) && await visible(cdp, '#mode-cell[aria-pressed=false]') &&
+    await evaluate(cdp, `(async () => (${STORE}).state.mapMode === 'tree' && !document.querySelector('[data-map-mode][aria-pressed=true]'))()`),
+    'R21 Unified Woodland lens (Trees merged) defaults to tree selection with Inspect Cell off');
   await continueStep(cdp, 'lenses-tools');
   await waitStep(cdp, 'crop-and-competitors');
   const trees = await pickTrees(cdp, before.areas[0].areaId);

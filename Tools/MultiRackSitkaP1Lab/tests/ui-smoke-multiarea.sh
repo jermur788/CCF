@@ -1887,7 +1887,7 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
   click(byId('mode-cell'));
   await waitR2(() => !byId('cell-panel').hidden && byId('tree-panel').hidden, 'Inspect Cell swaps #cell-panel in and hides #tree-panel');
   checkR2(!byId('cell-panel').hidden && byId('tree-panel').hidden &&
-    byId('mode-cell').getAttribute('aria-pressed') === 'true' && byId('mode-tree').getAttribute('aria-pressed') === 'false' &&
+    byId('mode-cell').getAttribute('aria-pressed') === 'true' && !byId('mode-tree') && store.state.mapMode === 'cell' &&
     document.activeElement === byId('mode-cell') && pane.scrollTop === 0 &&
     byId('overlay-select').value === 'light' && !byId('overlay-legend').hidden,
     'Inspect Cell explicitly swaps the right-hand inspector body, keeps focus on the pressed toggle without scrolling (N-4), and keeps Light Guide active',
@@ -1902,8 +1902,8 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
   escape();
   await waitR2(() => byId('cell-panel').hidden && !byId('tree-panel').hidden, 'Escape exits Inspect Cell mode');
   checkR2(byId('add-button').textContent === 'Add 1 to Fell plan' && byId('overlay-select').value === 'light' &&
-    document.activeElement === byId('mode-tree'),
-    'Escape exits Inspect Cell back to Select Tree (focus on mode-tree) WITHOUT clearing draft Fell ticks or active overlay',
+    document.activeElement === byId('mode-cell') && byId('mode-cell').getAttribute('aria-pressed') === 'false',
+    'Escape exits Inspect Cell back to Select Tree (focus on mode-cell) WITHOUT clearing draft Fell ticks or active overlay',
     [byId('add-button').textContent, byId('overlay-select').value, document.activeElement && document.activeElement.id]);
   byId('overlay-select').value = 'off';
   byId('overlay-select').dispatchEvent(new FakeEvent('change'));
@@ -2224,9 +2224,9 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
     'Plant pick places the exact provisional draft and Spot Clear preview without an HTTP request');
   escape();
   checkP2(byId('plant-panel').hidden && !byId('tree-panel').hidden && !standFrame.plantDraft &&
-    document.activeElement === byId('mode-tree') &&
+    document.activeElement === byId('mode-plant') && byId('mode-plant').getAttribute('aria-pressed') === 'false' &&
     byId('add-button').textContent === 'Add 1 to Fell plan' && byId('overlay-select').value === 'light',
-    'Escape exits Plant mode to Select Tree (focus on mode-tree), clears draft preview, keeps draft Fell ticks & overlay');
+    'Escape exits Plant mode to Select Tree (focus on mode-plant), clears draft preview, keeps draft Fell ticks & overlay');
 
   // Spot Clear mode: provisional seedling-free 0.564 m ring -> Queue Spot Clear (~1 m2).
   const reqBeforeSpot = requests.length;
@@ -2327,7 +2327,8 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   await waitP2(() => !byId('approved-box').hidden, 'Approve unsheltered Beech');
   click(byId('execute'));
   await waitP2(() => store.state.ecology.planted.length === 2, 'second PJ sapling published');
-  click(byId('mode-tree'));
+  if (store.state.mapMode === 'plant') click(byId('mode-plant'));
+  checkP2(store.state.mapMode === 'tree', 'Select Tree is active before inspecting saplings');
   const beechPj = store.state.ecology.planted.find((record) => record.speciesId === 'beech');
   await sendStandIntent(MAP_INTENT_KINDS.JUVENILE_PICK, { areaId: 'MA-A', juvenileId: beechPj.juvenileId });
   await waitP2(() => !byId('juvenile-panel').hidden && byId('tree-panel').hidden && !byId('pj-shelter-add').hidden,
