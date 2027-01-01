@@ -10,7 +10,7 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODUL
 const [out, size, mode] = process.argv.slice(2);
 const [width, height] = size.split('x').map(Number);
 const failures = [];
-assert.ok(['builder', 'step10', 'gate', 'stages', 'skip', 'save', 'cut', 'early', 'paused', 'loadbypass'].includes(mode));
+assert.ok(['builder', 'step10', 'gate', 'stages', 'skip', 'save', 'cut', 'early', 'paused', 'loadbypass', 'lesson-habitat', 'lesson-crop', 'builder-habitat', 'builder-crop'].includes(mode));
 await withFreshServer(async ({ url }) => {
   assert.ok(!['33767', '43649', '46593', '34567'].includes(new URL(url).port));
   const browser = await chromium.launch({ executablePath: defaultChromiumExecutable(), args: chromiumLaunchArgs(width, height) });
@@ -21,7 +21,8 @@ await withFreshServer(async ({ url }) => {
   await page.route('**/map/view25d/adapter.js', async route => {
     const response = await route.fetch();
     const body = (await response.text()).replace('function getDiagnostics() {',
-      '$& window.standRoot = currentBuild?.rootGroup;');
+      '$& window.standRoot = currentBuild?.rootGroup;')
+      .replace(/function candidateObstruction\([^)]*\) \{/, '$& window.clearanceCalls = (window.clearanceCalls || 0) + 1;');
     await route.fulfill({ response, body });
   });
   const click = selector => page.locator(selector).click();
@@ -34,50 +35,58 @@ await withFreshServer(async ({ url }) => {
     const rack = store.state.view.areas[0];
     return [rack.cropTreeIds.length, rack.habitatTreeIds.length, store.state.view.pending.length];
   });
+  const settle = () => page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
+  async function measure(label, route, kind) {
+    await page.waitForFunction(() => store.state.candidates?.key === store.rootKey());
+    await idle();
+    await page.locator('#opening-veil, .view25d-veil:not(.is-ready)').first().waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => !diag().camera.snap.animating);
+    await settle();
+    const info = await page.evaluate(() => {
+      const s = store.state, rack = store.currentArea(), scene = diag();
+      return ['crop', 'habitat'].map(k => {
+        const active = s.candidates[k].filter(t => t.areaId === s.areaId && store.treeIn(t.areaId, t.treeId)?.isLiving &&
+          !rack.cropTreeIds.includes(t.treeId) && !rack.habitatTreeIds.includes(t.treeId));
+        const drawn = scene.management.candidates[k];
+        const mesh = standRoot.getObjectByName('mg-candidate-' + k + '-halo');
+        // Sample the projected circumference against real hit targets AND visual
+        // labels that accept no pointer events. Require at least 75% of one ring.
+        const covers = [...document.querySelectorAll('.map-overlay > *, .ov-pill, .map-status')]
+          .filter(el => el.checkVisibility() && getComputedStyle(el).pointerEvents === 'none' &&
+            getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)')
+          .map(el => el.getBoundingClientRect());
+        const clear = drawn.map(t => {
+          let hits = 0;
+          for (let i = 0; i < 72; i++) {
+            const a = i * Math.PI / 36;
+            const { clientX: x, clientY: y } = scene.projectWorldToClient(
+              t.xM + t.radiusM * Math.cos(a), t.overheadY, t.zM + t.radiusM * Math.sin(a));
+            if (!covers.some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) &&
+                document.elementFromPoint(x, y)?.matches('.view25d-canvas')) hits++;
+          }
+          return Math.floor(100 * hits / 72);
+        });
+        return [document.querySelector('#cand-' + k + '-toggle').ariaPressed, active.length, drawn.length,
+          drawn.every(t => active.some(a => a.treeId === t.treeId && a.areaId === t.areaId)),
+          mesh?.visible && mesh.material.visible && mesh.material.opacity > 0 ? mesh.count : 0, Math.max(0, ...clear)];
+      });
+    });
+    console.log(label, route, kind, JSON.stringify(info));
+    for (const [i, k] of ['crop', 'habitat'].entries()) {
+      const [on, available, count, valid, instances, visible] = info[i];
+      if (on !== String(kind === k) || (count > 0) !== (kind === k && available > 0) || !valid || count !== instances || (count && visible < 75))
+        failures.push([label, route, kind, k, info[i]]);
+    }
+  }
+
   async function rings(label) {
     for (const route of ['overlays', 'f']) {
       for (const kind of ['crop', 'habitat', 'off']) {
         if (route === 'overlays' && !await page.isVisible('#overlays-panel')) await click('#overlays-toggle');
         if (route === 'f') await key('f');
         else await click('#cand-' + (kind === 'off' ? 'habitat' : kind) + '-toggle');
-        await page.waitForFunction(() => store.state.candidates?.key === store.rootKey());
-        await idle();
-        await page.waitForFunction(() => !diag().camera.snap.animating);
-        const info = await page.evaluate(() => {
-          const s = store.state, rack = store.currentArea(), scene = diag();
-          return ['crop', 'habitat'].map(k => {
-            const active = s.candidates[k].filter(t => t.areaId === s.areaId && store.treeIn(t.areaId, t.treeId)?.isLiving &&
-              !rack.cropTreeIds.includes(t.treeId) && !rack.habitatTreeIds.includes(t.treeId));
-            const drawn = scene.management.candidates[k];
-            const mesh = standRoot.getObjectByName('mg-candidate-' + k + '-halo');
-            // Sample the projected circumference against real hit targets AND visual
-            // labels that accept no pointer events. Require at least 75% of one ring.
-            const covers = [...document.querySelectorAll('.map-overlay > *, .ov-pill, .map-status')]
-              .filter(el => el.checkVisibility() && getComputedStyle(el).pointerEvents === 'none' &&
-                getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)')
-              .map(el => el.getBoundingClientRect());
-            const clear = drawn.map(t => {
-              let hits = 0;
-              for (let i = 0; i < 72; i++) {
-                const a = i * Math.PI / 36;
-                const { clientX: x, clientY: y } = scene.projectWorldToClient(
-                  t.xM + t.radiusM * Math.cos(a), t.overheadY, t.zM + t.radiusM * Math.sin(a));
-                if (!covers.some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) &&
-                    document.elementFromPoint(x, y)?.matches('.view25d-canvas')) hits++;
-              }
-              return Math.floor(100 * hits / 72);
-            });
-            return [document.querySelector('#cand-' + k + '-toggle').ariaPressed, active.length, drawn.length,
-              drawn.every(t => active.some(a => a.treeId === t.treeId && a.areaId === t.areaId)),
-              mesh?.visible && mesh.material.visible && mesh.material.opacity > 0 ? mesh.count : 0, Math.max(0, ...clear)];
-          });
-        });
-        console.log(label, route, kind, JSON.stringify(info));
-        for (const [i, k] of ['crop', 'habitat'].entries()) {
-          const [on, available, count, valid, instances, visible] = info[i];
-          if (on !== String(kind === k) || (count > 0) !== (kind === k && available > 0) || !valid || count !== instances || (count && visible < 75))
-            failures.push([label, route, kind, k, info[i]]);
-        }
+        await measure(label, route, kind);
         if (kind !== 'off') await shot(label + '-' + kind + '-' + route);
       }
       if (await page.locator('#overlays-panel').isVisible()) await click('#overlays-toggle');
@@ -215,7 +224,7 @@ await withFreshServer(async ({ url }) => {
   try {
     await page.goto(url);
     await throughIntroduction(page);
-    if (mode === 'builder') {
+    if (mode.startsWith('builder')) {
       await click('#woodland-open');
       await click('[data-d1-preset="scenario-1-replica"]');
       await click('#demo1-create');
@@ -230,7 +239,103 @@ await withFreshServer(async ({ url }) => {
       window.diag = (await import('./multi/map/view25d/adapter.js')).getActiveView25dDiagnostics;
     });
     await page.waitForFunction(() => diag()?.management);
-    if (mode === 'builder') {
+    if (mode.includes('-')) {
+      const [context, kind] = mode.split('-');
+      const trees = kind === 'habitat' ? ['R1-75', 'R1-96'] : ['R1-99', 'R1-15'];
+      const markButton = '#' + kind + '-button:enabled';
+      const check = async (label, normal = false) => {
+        await measure(label, 'left-on', kind);
+        const layout = await page.evaluate(() => {
+          const stack = document.querySelector('.ov-top-centre');
+          const canvas = document.querySelector('.view25d-canvas').getBoundingClientRect();
+          const blocks = [...document.querySelectorAll('#side, #tutorial-dock')]
+            .filter(el => el.checkVisibility()).map(el => el.getBoundingClientRect());
+          const fits = [...stack.children].filter(el => el.checkVisibility() && !el.classList.contains('sr-only')).every(el => {
+            const r = el.getBoundingClientRect();
+            return r.left >= canvas.left && r.right <= canvas.right && r.top >= canvas.top && r.bottom <= canvas.bottom &&
+              !blocks.some(b => r.right > b.left && r.left < b.right && r.top < b.bottom && r.bottom > b.top);
+          });
+          return { fits, shifted: getComputedStyle(stack).translate !== 'none' };
+        });
+        console.log('labels', label, layout);
+        if (!layout.fits || (normal && layout.shifted)) failures.push([label, layout]);
+      };
+      if (context === 'lesson') await step('crop');
+      await key('f');
+      if (kind === 'habitat') await key('f');
+      await check('start', true);
+      if (context === 'lesson') {
+        await select('R1-99');
+        await click('#crop-button:enabled');
+        await step('mark');
+        await check('first-crop');
+        await page.locator('.comp-rows input[data-draft]:enabled').first().check();
+        await click('#add-button');
+        await step('habitat');
+        await check('step4');
+      } else {
+        for (const tree of trees) {
+          await select(tree);
+          await click(markButton);
+          await page.waitForFunction(k => store.currentArea()[k + 'TreeIds'].includes(store.selectedId()), kind);
+          await check(tree);
+        }
+      }
+      await shot(mode + '-left-on');
+      const calls = () => page.evaluate(() => window.clearanceCalls);
+      const before = await calls();
+      await settle();
+      await settle();
+      console.log('idle checks', before, await calls());
+      assert.ok(before > 0);
+      assert.equal(await calls(), before, 'idle frames never repeat clearance');
+      // Re-render the same view with the menu open. It must remain usable.
+      await click('#overlays-toggle');
+      await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+      await settle();
+      assert.ok(await page.isVisible('#overlays-panel'));
+      assert.equal(await calls(), before, 'identical frame reuses the clearance result');
+      await click('#overlays-toggle');
+      for (const w of width === 1280 ? [1920, 1280] : [1280, 1920]) {
+        await page.setViewportSize({ width: w, height: w * 9 / 16 });
+        await check('resize-' + w, w === 1920);
+      }
+      await click('#inspector-toggle');
+      await check('collapsed', true);
+      await click('#inspector-toggle');
+      await check('expanded');
+      if (context === 'builder') {
+        for (const [command, rack] of [['e', 'MA-B'], ['q', 'MA-A']]) {
+          await key(command);
+          await page.waitForFunction(id => store.state.areaId === id, rack);
+          await check(rack, command === 'e');
+        }
+        await key('z');
+        await page.waitForFunction(k => store.currentArea()[k + 'TreeIds'].length === 1, kind);
+        await check('undo', true);
+        await select(trees[0]);
+        await click(markButton);
+        await page.waitForFunction(k => store.currentArea()[k + 'TreeIds'].length === 0, kind);
+        await check('unmark', true);
+        await save('switch');
+        await load('switch');
+        await check('load');
+        await fell('R1-93');
+        await click('#workplan-open');
+        await click('#approve');
+        await click('#execute:enabled');
+        await page.waitForFunction(() => store.state.view.source.workRevision === 1 && !store.state.busy);
+        await check('execute');
+        await skip(4);
+        await check('year4');
+      } else {
+        await click('#tutorial-find-example');
+        await check('camera', true);
+        await key('z');
+        await step('mark');
+        await check('undo', true);
+      }
+    } else if (mode === 'builder') {
       await rings('builder');
       // Deliberately use the real suggestions up. Keep the switch on through each revision.
       await key('f');

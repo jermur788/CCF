@@ -76,6 +76,7 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
         initialFrame,
         onContextLost: () => showStandViewUnavailable(true),
         onPreparing: onStandPreparing,
+        onCandidateFrame: scheduleCandidateClearance,
       });
       standViewAvailable = true;
     } catch {
@@ -1138,7 +1139,7 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     const habitat = c && state.candidateFilter.habitat ? c.habitat.filter(active) : [];
     // The first Habitat lesson spotlights one eligible example. All other
     // steps, racks and free play keep the complete engine list.
-    const example = habitat.length > 1 && byId('learn-step')?.querySelector?.('[data-habitat-example]')?.dataset.habitatExample;
+    const example = habitat.length > 1 && habitatExample();
     const guided = example && habitat.find(entry => treeLabel(entry.treeId) === example);
     return {
       crop: c && state.candidateFilter.crop ? guidedCandidates(c.crop.filter(active), forDisplay) : [],
@@ -1217,9 +1218,33 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     await read;
     if (token !== candidateToggleToken || asked.root !== rootKey() || asked.areaId !== state.areaId) return;
     if (!keepPane) autoSelectFirstCandidate(kind, asked, toggleText);
-    // Make room for one clear ring without moving the player's camera.
+  }
+
+  // Draws, async reads and layout changes often arrive in the same turn.
+  // Measure after layout, once per distinct set of rings, camera and chrome.
+  let clearanceFrame = 0;
+  let clearanceKey = null;
+  function scheduleCandidateClearance() {
+    if (clearanceFrame || !(state.candidateFilter.crop || state.candidateFilter.habitat)) return;
+    clearanceFrame = requestAnimationFrame(clearCandidateOutline);
+  }
+
+  function clearCandidateOutline() {
+    clearanceFrame = 0;
+    const kind = state.candidateFilter.crop ? 'crop' : state.candidateFilter.habitat ? 'habitat' : null;
+    if (!kind || !state.view || !standViewAvailable || loadingScreenShown() || isStartMenuOpen()) return;
+    const view = mapRenderer.candidateView(kind);
+    if (!view) return;
     const panel = byId('overlays-panel');
     const status = byId('candidate-cue').parentElement;
+    // Offsets ignore our own translation. Opening Overlays to change a switch
+    // must not itself invalidate the last check and dismiss the menu.
+    const box = el => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight];
+    const key = JSON.stringify([kind, state.view.sessionId, state.areaId, view, box(byId('map-pane')),
+      box(byId('side')), box(byId('tutorial-dock')), box(status), [...status.children].map(box),
+      status.textContent, byId('alert-badge-count').textContent]);
+    if (key === clearanceKey) return;
+    clearanceKey = key;
     status.style.translate = '';
     let obstruction = mapRenderer.candidateObstruction(kind, status);
     if (!panel.hidden && obstruction) {
@@ -1277,7 +1302,10 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     habitat.setAttribute('aria-pressed', String(state.candidateFilter.habitat));
     const cue = byId('candidate-cue');
     cue.hidden = !state.candidateFilter.crop && !state.candidateFilter.habitat;
-    if (cue.hidden) cue.parentElement.style.translate = '';
+    if (cue.hidden) {
+      clearanceKey = null;
+      cue.parentElement.style.translate = '';
+    }
     const names = [];
     if (state.candidateFilter.crop) names.push('Crop');
     if (state.candidateFilter.habitat) names.push('Habitat');
@@ -2215,6 +2243,7 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     if (!loadingScreenShown()) return;
     const veil = byId('opening-veil');
     hideLoadingScreen();
+    scheduleCandidateClearance();
     setVeilCovered(false);
     // Move focus only when it was lost under the screen: a walk's own return focus or the Starting Menu keep theirs.
     const active = document.activeElement;
@@ -2474,6 +2503,8 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
   // card, because the card then goes idle. Everything here is read from the rendered card; nothing in tutorial/ is changed.
   let lastTutorialStepKey = null;
   let lastRackHalf = null;
+  let lastHabitatExample;
+  const habitatExample = () => byId('learn-step')?.querySelector?.('[data-habitat-example]')?.dataset.habitatExample;
   // The rack (1-based) a guided step keeps new Crop Trees to (lesson data cropRackOnly, drawn by the runner on the step card),
   // or null. Free play, the Woodland Builder and every other step return null: no restriction.
   function tutorialCropRackOnly() {
@@ -2497,8 +2528,11 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     const box = byId('learn-step');
     if (!dock || !box) return;
     const half = tutorialRack1Half();
-    if (closeCompareAfterHalf(lastRackHalf, half) && standViewAvailable) {
-      // The map may already have drawn this turn with the previous proposal rings.
+    const example = state.candidateFilter.habitat ? habitatExample() : undefined;
+    const exampleChanged = state.candidateFilter.habitat && example !== lastHabitatExample;
+    lastHabitatExample = example;
+    if ((closeCompareAfterHalf(lastRackHalf, half) || exampleChanged) && standViewAvailable) {
+      // The map may already have drawn this turn using the previous card's rings.
       mapRenderer.render(buildMapFrame({ mapOnly: true }));
     }
     lastRackHalf = half;
@@ -3280,6 +3314,7 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     if (items.length > 0) badge.setAttribute('data-tier', items[0].tier);
     else badge.removeAttribute('data-tier');
     box.setAttribute('data-open', String(alertToastOpen));
+    scheduleCandidateClearance();
     badge.setAttribute('aria-expanded', String(alertToastOpen));
     badge.setAttribute('aria-label', plural(items.length, 'woodland alert', 'woodland alerts') + (alertToastOpen ? ' (shown; click to hide)' : ' (click to show)'));
   }
@@ -5207,6 +5242,11 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     else window.addEventListener('resize', reframe);
     window.addEventListener('resize', reframe);
     requestReframe = reframe;
+    const status = byId('candidate-cue').parentElement;
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(scheduleCandidateClearance);
+      for (const node of [status, ...status.children, byId('side'), byId('tutorial-dock'), byId('start-menu')]) observer.observe(node);
+    }
   }
 
   // S0c P4 hook assignments
