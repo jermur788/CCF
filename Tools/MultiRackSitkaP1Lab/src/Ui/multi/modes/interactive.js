@@ -49,6 +49,8 @@ import { PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeA
       announce(mode + ' tool is available in the Regeneration lens.');
       return;
     }
+    // Choosing an armed tool again has the same effect as its Exit button.
+    if (state.mapMode === mode && mode !== 'tree') mode = 'tree';
     if (state.mapMode === mode) return;
     const toggle = byId('mode-' + (mode === 'tree' ? state.mapMode : mode));
     state.mapMode = mode;

@@ -4870,9 +4870,9 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     byId('inspect-dialog').addEventListener('close', returnFocus);
     wireSurveyUpload();
     byId('survey-upload-dialog').addEventListener('close', returnFocus);
-    for (const mode of ['cell', 'plant', 'spot']) {
-      byId('mode-' + mode).addEventListener('click', () => setMapMode(state.mapMode === mode ? 'tree' : mode, true));
-    }
+    byId('mode-cell').addEventListener('click', () => setMapMode('cell', true));
+    byId('mode-plant').addEventListener('click', () => setMapMode('plant', true));
+    byId('mode-spot').addEventListener('click', () => setMapMode('spot', true));
     byId('cell-close').addEventListener('click', () => setMapMode('tree', true));
     byId('plant-close').addEventListener('click', () => setMapMode('tree', true));
     byId('spot-close').addEventListener('click', () => setMapMode('tree', true));

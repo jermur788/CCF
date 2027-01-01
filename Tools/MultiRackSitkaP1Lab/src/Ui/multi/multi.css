@@ -1531,7 +1531,7 @@ body:has(#crop-inspect-bar:not([hidden])) .ov-top-centre { top: 152px; }
 :root {
   --s2-gap: 16px; --s2-bar-top: 14px; --s2-bar-h: 46px; --s2-card-top: 76px; --s2-card-w: 352px;
   --s2-card-gap: 12px; --s2-panel-w: 380px; --s2-panel-r: 22px; --s2-panel-top: 72px; --s2-foot-h: 52px; --s2-strip-w: 384px;
-  --s2-minimap-w: 200px; --s2-pill-row: 2.25rem;
+  --s2-minimap-w: 200px; --s2-pill-row: 48px;
   --s2-butter: #F2D472; --s2-butter-ink: #12302B; --s2-butter-hover: #f6dd8a; --s2-cream: #EEF3E6; --s2-cream-ink: #12302B;
   --s2-blur: blur(5px); --s2-shadow: 0 6px 20px rgba(2, 10, 8, .38);
 }
@@ -3179,5 +3179,5 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 }
 
 /* The credit has its own row below the lens bar. Let an open panel scroll within the remaining height. */
-.ov-foot { max-height: calc(100% - var(--s2-panel-top) - 2 * var(--s2-gap)); }
-.ov-foot-pops { min-height: 0; }
+.ov-foot:has(> #backdrop-credit:not([hidden])) { max-height: calc(100% - var(--s2-panel-top) - 2 * var(--s2-gap)); }
+.ov-foot:has(> #backdrop-credit:not([hidden])) .ov-foot-pops { min-height: 0; }
