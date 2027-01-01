@@ -497,12 +497,19 @@ function siteUnavailable() {
   return refusal?.kind === 'Plant' && ['PlantSpacingTooClose', 'PlantTooCloseToAdult'].includes(refusal.code);
 }
 
+// A personal checkpoint can be made at Year 8 even if the player left a rack unthinned.
+// Only this loaded session can explore that rack without a recorded cut.
+function gapRackReady(rack) {
+  return wasThinned(state.view, rack) ||
+    progress.lessons[progress.activeLessonId]?.checkpointSessionId === state.view.sessionId;
+}
+
 function readReady(step) {
   if (!step) return false;
   if (step.visit) {
     if (desktopHost() && !hooks.walkUnavailable?.(step?.visit)) return false;
     if (step.walkRack && rackIdsOf(state.view)?.[step.walkRack - 1] !== state.areaId) return false;
-    if (step.visit === 'gap' && !wasThinned(state.view, rackIdsOf(state.view)?.indexOf(state.areaId) + 1)) return false;
+    if (step.visit === 'gap' && !gapRackReady(rackIdsOf(state.view)?.indexOf(state.areaId) + 1)) return false;
     if (step.visit === 'follow-up') {
       const area = state.view.areas.find(area => area.areaId === state.areaId);
       return !area?.cropTreeIds.length || area.cropTreeIds.includes(selectedId());
@@ -2186,6 +2193,36 @@ function refuseLessonAction(message) {
   return false;
 }
 
+// A checkpoint owns no tutorial readings. Rebuild only Scenario 1 from the live course, then let
+// tutorialAfterRender capture the opening baseline from the newly published woodland.
+export function stageThreeProgress(course, sessionId) {
+  const ids = scenarioOneLessonIds();
+  for (const id of [...ids, RETIRED_LESSON]) delete course.lessons[id];
+  delete course.mapWelcomePending;
+  course.opening = 'guided';
+  for (const id of ids) {
+    const lesson = lessonById(id);
+    const entry = lessonEntry(course, id);
+    entry.course = 4;
+    if (lesson.stage === 3) {
+      course.activeLessonId = id;
+      entry.checkpointSessionId = sessionId;
+      entry.activeStepId = lesson.steps[0].id;
+      break;
+    }
+    entry.completed = true;
+    entry.completedStepIds = lesson.steps.map(step => step.id);
+  }
+}
+
+function checkpointLoaded(sessionId) {
+  stageThreeProgress(progress, sessionId);
+  ui.openingWalk = ui.pendingReplay = ui.firstGapCell = ui.welcomeRoot = null;
+  ui.spotlightHiddenFor = ui.renderKey = ui.promptKey = ui.extendNothing = null;
+  ui.starterLoading = ui.starterTransportLost = ui.starterWaitExpired = ui.resetAsked = false;
+  persist();
+}
+
 export function initTutorial() {
   const clearReason = () => { byId('lesson-refusal').hidden = true; };
   document.addEventListener?.('click', clearReason, true);
@@ -2201,6 +2238,7 @@ export function initTutorial() {
   hooks.walkFinished = afterRackWalk;
   hooks.tutorialControl = tutorialControl;
   hooks.lessonSaved = (view, saved) => { if (linkSavedReadings(progress, view, saved)) persist(); };
+  hooks.checkpointLoaded = checkpointLoaded;
   hooks.lessonLoaded = (view, slot, restored) => { if (linkLoadedReadings(progress, view, slot, restored)) persist(); };
   hooks.keepsThenNow = keepsThenNow;
   hooks.showThenNow = showThenNow;
@@ -2436,7 +2474,7 @@ export function scenarioWalkStage(index) {
   const rack = rackIdsOf(state.view)?.[index];
   if (!step?.visit || !rack || !state.view.areas.some(area => area.areaId === rack) ||
       (step.walkRack && step.walkRack !== index + 1)) return null;
-  if (step.visit === 'gap' && !wasThinned(state.view, index + 1)) return null;
+  if (step.visit === 'gap' && !gapRackReady(index + 1)) return null;
   return step.visit;
 }
 

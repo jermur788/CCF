@@ -53,6 +53,57 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
     return { code: 'Transport', message: outcome.detail || 'no confirmed answer from the local server' };
   }
 
+  const mySlot = 'my-stage3';
+  const checkpointApi = 'api/multi/checkpoints';
+  let mine = null;
+  let checkpointRead = 0;
+
+  async function refreshCheckpoint() {
+    const request = ++checkpointRead;
+    mine = null;
+    byId('checkpoint-mine').disabled = byId('checkpoint-save').disabled = true;
+    byId('checkpoint-recover').hidden = true;
+    byId('checkpoint-status').textContent = 'Checking My Stage 3 Checkpoint…';
+    const allowed = state.scenarioOneWoodland && !state.economyEnabled && !state.inspection &&
+      state.view?.source.ecologicalYear >= 8;
+    byId('checkpoint-reason').textContent = !allowed ? 'To save a checkpoint, play Scenario 1 to Year 8 or later.' :
+      state.lock ? 'Re-read the woodland before saving.' : '';
+    const result = await jsonCall(checkpointApi, 'GET');
+    if (request !== checkpointRead) return;
+    mine = result.kind === 'ok' ? result.payload : null;
+    byId('checkpoint-status').textContent = 'My Stage 3 Checkpoint · ' + (!mine ? 'Local folder unavailable' :
+      !mine.exists ? 'Not yet saved' : !mine.savedUtc ? 'Unreadable' : 'Saved · Year ' + mine.year + ' · ' + mine.savedUtc);
+    byId('checkpoint-mine').disabled = !mine?.savedUtc;
+    byId('checkpoint-save').disabled = !allowed || !mine || Boolean(state.lock);
+    byId('checkpoint-recover').hidden = !mine?.recoverable || Boolean(state.inspection);
+  }
+
+  export function initCheckpoints(confirm, closePanels) {
+    async function load(slot) {
+      if (!state.view || state.busy) return;
+      const discard = state.hasUnsavedProgress;
+      if (discard && !await confirm({ title: 'Start at Stage 3?',
+        text: 'Your unsaved progress (Year ' + state.view.source.ecologicalYear + ') will be lost.', confirm: 'Start at Stage 3' })) return;
+      await loadStand(slot, discard, { checkpoint: true, closePanels });
+    }
+    byId('checkpoint-agent').addEventListener('click', () => load('agent-stage3'));
+    byId('checkpoint-mine').addEventListener('click', () => load(mySlot));
+    byId('checkpoint-save').addEventListener('click', async () => {
+      if (!mine || state.busy || state.lock) return;
+      const replaceExisting = mine.exists;
+      if (replaceExisting && !await confirm({ title: 'Replace My Stage 3 Checkpoint?',
+        text: 'Save the current stand over your previous checkpoint?', confirm: 'Replace checkpoint' })) return;
+      await saveStand(mySlot, replaceExisting, true);
+    });
+    byId('checkpoint-recover').addEventListener('click', async () => {
+      if (!mine?.recoverable || state.busy || !await confirm({ title: 'Restore My Stage 3 Checkpoint?',
+        text: 'Replace the unreadable file with its verified backup?', confirm: 'Restore backup' })) return;
+      const result = await jsonCall(checkpointApi + '/recover', 'POST', { slot: mySlot });
+      if (result.kind !== 'ok') saveStatus('Backup not restored: ' + noticeOf(result).message, 'bad');
+      await refreshCheckpoint();
+    });
+  }
+
   export async function openSaves() {
     byId('saves-title').textContent = label('MultiSavesOpen') || 'Saved games';
     byId('saves-intro').textContent = label('MultiSavesIntro');
@@ -64,7 +115,7 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
     saveStatus('', null);
     renderSaveChoicesWarning();
     openDialog(byId('saves-dialog'), byId('save-slot'));
-    await refreshSaves();
+    await Promise.all([refreshSaves(), refreshCheckpoint()]);
   }
 
   // ---- felling choices and saves (Policy A, EconomyFeatureBlockCodec) -----------------------------------------------------
@@ -194,19 +245,30 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
       saveStatus('Slot "' + slot + '" already holds a save. Tick "' + label('MultiSavesOverwrite') + '" to replace it. Nothing was written.', 'warn');
       return;
     }
+    await saveStand(slot, Boolean(existing), false);
+  }
+
+  async function saveStand(slot, replaceExisting, checkpoint) {
+    if (state.busy || !state.view || state.inspection) return;
     state.busy = true;
     document.documentElement.classList.add('busy');
     const view = state.view;
-    const outcome = await jsonCall('api/multi/save', 'POST', { fence: currentFence(), slot, replaceExisting: Boolean(existing) });
+    const outcome = await jsonCall(checkpoint ? checkpointApi + '/save' : 'api/multi/save', 'POST',
+      { fence: currentFence(), slot, replaceExisting });
     state.busy = false;
     document.documentElement.classList.remove('busy');
     if (outcome.kind === 'ok' && outcome.payload && outcome.payload.saved) {
       const saved = outcome.payload.saved;
-      hooks.lessonSaved?.(view, saved);
       const durable = saved.status === 'durablyCommitted';
+      state.hasUnsavedProgress = false;
+      if (checkpoint) {
+        saveStatus(durable ? 'My Stage 3 Checkpoint saved.' : label('MultiSavesDurabilityUnconfirmed'), durable ? 'ok' : 'warn');
+        await refreshCheckpoint();
+        return;
+      }
+      hooks.lessonSaved?.(view, saved);
       saveStatus('Saved "' + saved.slot + '" · year ' + saved.ecologicalYear + ' · ' + saved.savedUtc + ' · ' +
         (durable ? label('MultiSavesDurable') : label('MultiSavesDurabilityUnconfirmed')), durable ? 'ok' : 'warn');
-      state.hasUnsavedProgress = false;
       byId('save-overwrite').checked = false;
       announce('Saved slot ' + saved.slot + ' in year ' + saved.ecologicalYear + '.');
       await refreshSaves();
@@ -239,14 +301,38 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
   }
 
   export async function onLoadConfirmed() {
-    const slot = state.loadSlot;
+    await loadStand(state.loadSlot, true);
+  }
+
+  async function loadStand(slot, confirmDiscardUnsaved, { checkpoint = false, closePanels } = {}) {
     if (!slot || !state.view || state.busy) return;
     state.busy = true;
     document.documentElement.classList.add('busy');
-    const outcome = await jsonCall('api/multi/load', 'POST', { fence: currentFence(), slot, confirmDiscardUnsaved: true });
+    const outcome = await jsonCall(checkpoint ? checkpointApi + '/load' : 'api/multi/load', 'POST',
+      { fence: currentFence(), slot, confirmDiscardUnsaved });
     state.busy = false;
     document.documentElement.classList.remove('busy');
     byId('load-confirm').hidden = true;
+    if (checkpoint) {
+      if (outcome.kind !== 'ok' || !outcome.payload?.view || !outcome.payload.restored) {
+        const notice = noticeOf(outcome);
+        const reason = notice.code.startsWith('Save') ? 'The file is damaged or incompatible with this engine.' :
+          notice.code === 'SlotMissing' ? 'The local checkpoint file is missing.' : notice.message;
+        saveStatus('Checkpoint not loaded. ' + reason, 'bad');
+        return;
+      }
+      if (!applyPayload(outcome.payload, false, () => {
+        resetSessionUiState();
+        hooks.resetWalk();
+        for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+        closePanels();
+        hooks.checkpointLoaded(outcome.payload.view.sessionId);
+      })) return;
+      clearAlert();
+      announce('Stage 3 started at Year ' + state.view.source.ecologicalYear + '.');
+      hooks.refreshReviewPreview();
+      return;
+    }
     if (outcome.kind === 'ok' && outcome.payload && outcome.payload.view) {
       const useLaneReads = outcome.payload.view.areas && outcome.payload.view.areas.length >= 3;
       resetForLoad();

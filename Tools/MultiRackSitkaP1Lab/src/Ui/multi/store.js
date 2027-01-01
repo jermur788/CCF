@@ -1338,7 +1338,7 @@
     renderWalk: null,
     mapReceipt: null,
     walkView: null, restoreWalkView: null,
-    lessonSaved: null, lessonLoaded: null,
+    lessonSaved: null, lessonLoaded: null, checkpointLoaded: null, resetWalk: null,
     treeReading: null,
     keepsThenNow: null, showThenNow: null,
     allowLessonTime: null, allowFollowUpCrop: null, followUpExtensionHint: null,
