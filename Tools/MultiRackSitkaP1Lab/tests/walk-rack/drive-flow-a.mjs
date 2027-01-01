@@ -420,9 +420,9 @@ export async function play({ url, baseUrl }, width, height, live, output, contin
     await step('walk-mark');
     assert.equal(await page.locator('#walk-rack.tutorial-spotlight').count(), live ? 1 : 0);
     if (live) {
-      // The second half's rings wait for the 3D walk of Rack 1.
+      // Before the walk, the switch still shows the rack even though guided cycling is closed.
       assert.equal(await page.locator('.tutorial-reserved-label').innerText(), 'Opens after your 3D walk');
-      await page.waitForFunction(() => diag().management.candidates.crop.length === 0);
+      await page.waitForFunction(() => diag().management.candidates.crop.length > 0);
     } else {
       assert.equal(await page.locator('.tutorial-reserved-label').count(), 0);
       await page.waitForFunction(() => {

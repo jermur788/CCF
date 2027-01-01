@@ -558,8 +558,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       if (selectedId()) contextual.push('selected');
       if (currentReport()) contextual.push('reference');
       if ((pendingPrunes() || []).length > 0 || (approvedPrunes() || []).length > 0) contextual.push('prune');
-      if (!state.extendTreatment?.open && state.candidateFilter && state.candidateFilter.crop) contextual.push('crop-candidate');
-      if (!state.extendTreatment?.open && state.candidateFilter && state.candidateFilter.habitat) contextual.push('habitat-candidate');
+      if (state.candidateFilter?.crop) contextual.push('crop-candidate');
+      if (state.candidateFilter?.habitat) contextual.push('habitat-candidate');
       for (const key of contextual) if (!keys.includes(key)) keys.push(key);
     }
     if (state.overlay === 'seedlings' && !keys.includes('seedlings')) keys.unshift('seedlings');
@@ -1062,7 +1062,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
       cellDetail,
       tutorialRingWhileSelecting: Boolean(state.tutorialRingWhileSelecting),
       tutorialHalo: state.tutorialHalo ? { areaId: state.tutorialHalo.areaId, treeId: state.tutorialHalo.treeId } : null,
-      candidateHalos: candidateHaloLists(),
+      candidateHalos: candidateHaloLists({ forDisplay: true }),
     }, options);
     // Custom woodland terrain: the engine's ground grid, contour lines and labels ride on the frame for the 2.5D view, which
     // only draws them. Absent on flat ground, so a flat woodland's frame is exactly the contract's frame.
@@ -1116,10 +1116,9 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     return lastCandidateLists && lastCandidateLists.sessionId === state.view?.sessionId ? lastCandidateLists : null;
   }
 
-  // The map and keyboard share the same unmarked suggestions, including after a half runs out.
-  function guidedCandidates(unmarked) {
+  function guidedCandidates(unmarked, forDisplay) {
     const half = rackIndex(state.areaId) === 0 ? tutorialRack1Half() : null;
-    return guidedCropCandidates(unmarked, half, ({ areaId, treeId }) => rack1HalfOf(treeIn(areaId, treeId)?.zm));
+    return guidedCropCandidates(unmarked, half, ({ areaId, treeId }) => rack1HalfOf(treeIn(areaId, treeId)?.zm), forDisplay);
   }
 
   // The unmarked candidates left in the guided half of Rack 1, or null when that is not known: not on Rack 1, the Crop rings
@@ -1130,8 +1129,8 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     return candidateHaloLists().crop.length;
   }
 
-  function candidateHaloLists() {
-    const c = state.extendTreatment?.open ? null : candidatesToDraw();
+  function candidateHaloLists({ forDisplay = false } = {}) {
+    const c = !forDisplay && state.extendTreatment?.open ? null : candidatesToDraw();
     const areaId = state.areaId;
     const cropIds = areaView(areaId)?.cropTreeIds || [];
     const active = (entry) => entry.areaId === areaId && livingIn(areaId, entry.treeId) &&
@@ -1142,7 +1141,7 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const example = habitat.length > 1 && byId('learn-step')?.querySelector?.('[data-habitat-example]')?.dataset.habitatExample;
     const guided = example && habitat.find(entry => treeLabel(entry.treeId) === example);
     return {
-      crop: c && state.candidateFilter.crop ? guidedCandidates(c.crop.filter(active)) : [],
+      crop: c && state.candidateFilter.crop ? guidedCandidates(c.crop.filter(active), forDisplay) : [],
       habitat: guided ? [guided] : habitat,
     };
   }
@@ -1204,16 +1203,27 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     state.candidateFilter = toggledCandidateFilter(state.candidateFilter, kind);
     const on = state.candidateFilter[kind];
     const token = ++candidateToggleToken;
+    // A previous refused read must not disable explicit switches until the next mark.
+    if (on && state.candidates?.refusal) state.candidates = null;
     const read = ensureCandidates();
     renderAll();
     const toggleText = (on ? 'Showing ' : 'Hiding ') + (kind === 'crop' ? 'Crop' : 'Habitat') + ' candidates on the map.';
     announce(toggleText);
-    if (!on || cropInspection || ['rack', 'extend'].includes(byId('side')?.getAttribute('data-pane'))) return;
+    if (!on || cropInspection) return;
+    const keepPane = ['rack', 'extend'].includes(byId('side')?.getAttribute('data-pane'));
     // Remember the page as it was when the player turned the filter on: if they pick a tree, toggle again, reload or change
     // woodland while the list is still being read, the first-candidate pick below no longer applies.
     const asked = { token, areaId: state.areaId, pick: state.mapPick, resets: state.sessionResets, root: rootKey() };
     await read;
-    autoSelectFirstCandidate(kind, asked, toggleText);
+    if (token !== candidateToggleToken || asked.root !== rootKey() || asked.areaId !== state.areaId) return;
+    if (!keepPane) autoSelectFirstCandidate(kind, asked, toggleText);
+    // On small maps the popup can cover every suggestion. Leave it open
+    // whenever the player can already see a candidate beside it.
+    const panel = byId('overlays-panel');
+    if (!panel.hidden && mapRenderer.candidatesCoveredBy(kind, panel)) {
+      setPopup('overlays-toggle', 'overlays-panel', false);
+      if (panel.contains(document.activeElement)) byId('overlays-toggle').focus();
+    }
   }
 
   // Click listeners cannot await: a failure in the read or the pick is reported in words instead of escaping as an
@@ -1259,11 +1269,10 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
     const crop = byId('cand-crop-toggle');
     const habitat = byId('cand-habitat-toggle');
     if (!crop || !habitat) return;
-    crop.disabled = habitat.disabled = Boolean(state.extendTreatment?.open);
     crop.setAttribute('aria-pressed', String(state.candidateFilter.crop));
     habitat.setAttribute('aria-pressed', String(state.candidateFilter.habitat));
     const cue = byId('candidate-cue');
-    cue.hidden = !candidatesShown();
+    cue.hidden = !state.candidateFilter.crop && !state.candidateFilter.habitat;
     const names = [];
     if (state.candidateFilter.crop) names.push('Crop');
     if (state.candidateFilter.habitat) names.push('Habitat');
@@ -4479,7 +4488,6 @@ import { whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneRepl
 
   // ---- F / G: candidate rings off -> Crop candidates -> Habitat candidates -> off --------------------------------------------
   function cycleCandidateRings() {
-    if (state.extendTreatment?.open) { announce('Leave Extend to show candidate rings.'); return; }
     const now = state.candidateFilter;
     const next = nextCandidateRings(now);
     const turnOn = next.crop && !now.crop ? 'crop' : next.habitat && !now.habitat ? 'habitat' : null;

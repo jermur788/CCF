@@ -3891,7 +3891,24 @@ export function createView25dRenderer() {
     };
   }
 
+  function candidatesCoveredBy(kind, panel) {
+    const rings = currentBuild?.management.candidates[kind];
+    if (!rings?.length || !canvasEl || !camera) return false;
+    const bounds = canvasEl.getBoundingClientRect();
+    const box = panel.getBoundingClientRect();
+    const pixelsPerMetre = bounds.width * camera.zoom / (camera.right - camera.left);
+    return rings.every(({ xM, zM, overheadY, radiusM }) => {
+      const centre = new Vector3(xM, overheadY, sceneZFromWorldZ(zM)).project(camera);
+      const x = bounds.left + (centre.x + 1) * bounds.width / 2;
+      const y = bounds.top + (1 - centre.y) * bounds.height / 2;
+      const radius = radiusM * pixelsPerMetre;
+      return (x + radius >= box.left && x - radius <= box.right && y + radius >= box.top && y - radius <= box.bottom) ||
+        document.elementFromPoint(x, y) !== canvasEl;
+    });
+  }
+
   const api = Object.freeze({
+    candidatesCoveredBy,
     mount,
     render,
     setSelection,
