@@ -41,6 +41,7 @@ public sealed class RackGuidePanelTests
     {
         var display = new RackDisplay();
         display.FollowStep(RackStep.Crop);
+        display.FollowExplanation("Check the crown.");
         Assert.That(display.WhyOpen, Is.False, "closed by default");
         RackKeys.TogglePanel(display, teaching: true);
         Assert.That(display.WhyOpen, Is.True);
@@ -48,6 +49,7 @@ public sealed class RackGuidePanelTests
         Assert.That(display.WhyOpen, Is.True, "a count or wording change inside the step leaves it open");
         display.FollowStep(RackStep.Competitors);
         Assert.That(display.WhyOpen, Is.False, "a new step closes the explanation");
+        display.FollowExplanation("Compare the crowns.");
         RackKeys.TogglePanel(display, teaching: true);
         display.FollowStep(RackStep.Competitors);
         Assert.That(display.WhyOpen, Is.True);
@@ -59,11 +61,12 @@ public sealed class RackGuidePanelTests
     }
 
     internal static RackHudState State(RackStep step, RackDisplay display, bool raised = false, bool teaching = true, bool marking = true,
-        string notice = null, RackGuide? guide = null, RackCue cue = default, Vector2? heading = null)
+        string notice = null, RackGuide? guide = null, RackCue cue = default, Vector2? heading = null,
+        string aimedTree = null, string spray = null)
     {
         var map = new RackMapSummary(0, Rect.MinMaxRect(0, 0, 20, 40), new[] { new RackCrown("A", "sitka-spruce", "", new Vector2(10, 10), 2) });
         if (raised != display.Raised) display.Toggle();
-        return new RackHudState(0, 1, 2, marking, teaching, false, false, false, false, null, null, null, null, null, notice, null, null, null,
+        return new RackHudState(0, 1, 2, marking, teaching, false, false, aimedTree != null, false, aimedTree, null, null, null, null, notice, spray, null, null,
             RackPage.Hidden, default, default, new Vector2(10, 30), heading ?? Vector2.up, display, new[] { map },
             step, step is RackStep.HalfCrop or RackStep.HalfRival or RackStep.Tablet or RackStep.TabletInspect, null, null, null, 0, Vector3.zero,
             guide ?? GuideFor(step), cue: cue);
@@ -90,6 +93,7 @@ public sealed class RackGuidePanelTests
         display.ToggleSize();
         Assert.That(display.ToggleObjectives(), Is.False);
         display.Toggle();
+        display.FollowExplanation("Compare the crowns.");
         RackKeys.TogglePanel(display, true);
         Assert.That(display.WhyOpen, Is.True);
         Assert.That(display.ShortObjectives, Is.False);
@@ -199,8 +203,7 @@ public sealed class RackGuidePanelTests
             var expected = GuideFor(step);
             foreach (bool open in new[] { false, true })
             {
-                bool hasWhy = step is RackStep.FirstRival or RackStep.HabitatInspect or RackStep.HabitatMark or RackStep.OwnCrop;
-                Assert.That(expected.Why != null, Is.EqualTo(hasWhy), step.ToString());
+                bool hasWhy = !string.IsNullOrEmpty(expected.Why);
                 if (open) Assert.That(RackKeys.TogglePanel(display, true), Is.EqualTo(hasWhy));
                 hud.Render(State(step, display));
                 var guide = root.Q("walk-guide");
@@ -221,6 +224,25 @@ public sealed class RackGuidePanelTests
                 Assert.That(guide.Q<Label>(className: "guide-why").text, Is.EqualTo(expected.Why));
             }
         }
+    }
+
+    [TestCase("LookAround")]
+    [TestCase("FirstInspect")]
+    [TestCase("FirstCrop")]
+    [TestCase("Review")]
+    public void PlainCardsHaveNoExplanationOrActiveShortcut(string stepName)
+    {
+        var step = Enum.Parse<RackStep>(stepName);
+        var display = new RackDisplay();
+        var root = new VisualElement();
+        var hud = new RackWalkHud(root);
+        display.FollowStep(step);
+        var state = State(step, display);
+        Assert.That(state.Guide.Why, Is.Null);
+        hud.Render(state);
+        Assert.That(Shown(root.Q("walk-guide").Q<Button>()), Is.False);
+        Assert.That(RackKeys.TogglePanel(display, true), Is.False);
+        Assert.That(display.WhyOpen, Is.False);
     }
 
     [Test]

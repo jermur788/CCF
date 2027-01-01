@@ -116,7 +116,15 @@ internal sealed class RackDisplay
 
     public bool WhyOpen { get; set; }
     RackStep? shownStep;
-    public bool CanExplain => shownStep is not (RackStep.LookAround or RackStep.FirstInspect or RackStep.FirstCrop or RackStep.Review);
+    public bool CanExplain { get; private set; }
+
+    // An inspection can supply or remove the explanation without changing the guide step.
+    public void FollowExplanation(string reason)
+    {
+        CanExplain = !string.IsNullOrWhiteSpace(reason);
+        if (!CanExplain) WhyOpen = false;
+    }
+
     public bool TabletWalk => Raised;
     public bool ShowReticle(bool free) => !Raised && !free;
     public bool HabitatLens => lens == RackLens.Habitat;
@@ -148,7 +156,7 @@ internal sealed class RackDisplay
     public void FollowStep(RackStep step, bool checklist = false)
     {
         hasChecks = checklist;
-        if (shownStep != step) WhyOpen = false;
+        if (shownStep != step) FollowExplanation(null);
         shownStep = step;
     }
 }
@@ -310,7 +318,7 @@ internal readonly struct RackHudState
     public readonly RackDisplay Display;
     public readonly string InspectedId, LensCrop;
     public readonly bool Minimap;
-    public readonly bool Raised, Expanded, Reticle, WhyOpen, TabletWalk, ShortObjectives;
+    public readonly bool Raised, Expanded, Reticle, TabletWalk, ShortObjectives;
     public readonly RackStep Step;
     public readonly string ReadOnlyReason, Eligibility;
     public readonly RackInspection Inspection;
@@ -407,7 +415,6 @@ internal readonly struct RackHudState
         Eligibility = eligibility;
         Inspection = inspection;
         Reticle = display.ShowReticle(free);
-        WhyOpen = display.CanExplain && display.WhyOpen;
         ShortObjectives = teaching && guide.Checks is { Length: > 0 } && display.ShortObjectives;
         Hud = display.Hud;
         Display = display;

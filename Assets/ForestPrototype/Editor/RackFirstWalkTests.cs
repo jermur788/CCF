@@ -1852,6 +1852,55 @@ public sealed class RackFirstWalkTests
         return Task.CompletedTask;
     });
 
+    [TestCase("FirstInspect")]
+    [TestCase("FirstCrop")]
+    [TestCase("Review")]
+    public void InspectionNotesDisappearWithTheInspection(string stepName)
+    {
+        var step = Enum.Parse<RackStep>(stepName);
+        var bridge = step == RackStep.Review
+            ? Woodland("s1-pocket", (Starter, "CropTree"), (Rival, "PendingFell"), (Kept, "HabitatTree"), ("P", "CropTree"), ("Q", "CropTree"))
+            : Woodland();
+        var far = TwoRacks().Data["trees"].Last.DeepClone();
+        far["xM"] = 21;
+        ((JArray)bridge.Data["trees"]).Add(far);
+        Run(bridge, walk =>
+        {
+            walk.Stand.DismissIntroduction();
+            var root = new VisualElement();
+            var hud = new RackWalkHud(root);
+            var card = root.Q("walk-guide");
+            var why = card.Q<Label>(className: "guide-why");
+
+            void Inspect(string id, string note)
+            {
+                walk.Stand.Look(id, deliberate: step == RackStep.FirstCrop);
+                var state = walk.Frame();
+                Assert.That(state.Step, Is.EqualTo(step));
+                Assert.That(state.InspectNote, Does.Contain(note));
+                hud.Render(state);
+                Assert.That(card.Q<Button>().style.display.value, Is.EqualTo(DisplayStyle.Flex));
+                Assert.That(RackKeys.TogglePanel(walk.Display, true), Is.True);
+                hud.Render(walk.Frame());
+                Assert.That(why.style.display.value, Is.EqualTo(DisplayStyle.Flex));
+                Assert.That(why.text, Is.EqualTo(state.InspectNote));
+
+                walk.Stand.Look(null);
+                hud.Render(walk.Frame());
+                Assert.That(why.text, Is.Empty);
+                Assert.That(why.style.display.value, Is.EqualTo(DisplayStyle.None));
+                Assert.That(card.Q<Button>().style.display.value, Is.EqualTo(DisplayStyle.None));
+                Assert.That(walk.Display.WhyOpen, Is.False);
+                Assert.That(RackKeys.TogglePanel(walk.Display, true), Is.False);
+            }
+
+            if (step != RackStep.Review) Inspect(Starter, "Why it is a strong Crop Tree");
+            Camera.main.transform.position = new Vector3(19, 2, 32);
+            Inspect("Far", "You can only mark trees in Rack 1, where you started.");
+            return Task.CompletedTask;
+        });
+    }
+
     [Test]
     public void TheWholeFirstWalkAgainstTheBridge()
     {
@@ -1869,10 +1918,21 @@ public sealed class RackFirstWalkTests
             Assert.That((now.Step, now.Page), Is.EqualTo((RackStep.FirstCrop, RackPage.Inspect)));
             Assert.That(now.InspectNote, Does.Contain("strong Crop Tree"));
             var root = new VisualElement();
-            new RackWalkHud(root).Render(now);
-            Assert.That(root.Q("walk-guide").Q<Button>().style.display.value, Is.EqualTo(DisplayStyle.None));
-            Assert.That(RackKeys.TogglePanel(walk.Display, true), Is.False);
+            var hud = new RackWalkHud(root);
+            hud.Render(now);
+            var card = root.Q("walk-guide");
+            var why = card.Q<Label>(className: "guide-why");
+            Assert.That(card.Q<Button>().style.display.value, Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(RackKeys.TogglePanel(walk.Display, true), Is.True);
+            hud.Render(walk.Frame());
+            Assert.That(why.style.display.value, Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(why.text, Is.EqualTo(now.InspectNote));
             now = await walk.Mark(Starter, "CropTree");
+            hud.Render(now);
+            Assert.That(why.style.display.value, Is.EqualTo(DisplayStyle.None));
+            walk.Stand.Look(null);
+            hud.Render(walk.Frame());
+            Assert.That(why.text, Is.EqualTo(now.Guide.Why));
             Assert.That(now.Inspection.Mark, Is.EqualTo("CropTree"));
             Assert.That(now.Step, Is.EqualTo(RackStep.FirstRival));
             Assert.That(now.Cue.Shown, Is.False);

@@ -408,6 +408,8 @@ public sealed class RackHalfTests
     public void MTogglesOnlyTheOptionalExplanation()
     {
         var display = new RackDisplay();
+        Assert.That(RackKeys.TogglePanel(display, teaching: true), Is.False, "no explanation yet");
+        display.FollowExplanation("Check the crown.");
         Assert.That(RackKeys.TogglePanel(display, teaching: false), Is.False);
         Assert.That(display.WhyOpen, Is.False);
         Assert.That(RackKeys.TogglePanel(display, teaching: true), Is.True);

@@ -1102,6 +1102,47 @@ public sealed class RackTabletFitTests
 
     [TestCase(720)]
     [TestCase(1080)]
+    public void IntroductionKeepsTheCentreClearInEveryHudMode(int height)
+    {
+        Open(1600, 900);
+        settings.scale = height / 900f;
+        page.Clear();
+        page.RemoveFromClassList("tablet");
+        page.EnableInClassList("compact", height == 720);
+        var hud = new RackWalkHud(page);
+        var display = new RackDisplay();
+        var sight = page.Q(className: "sight-tree");
+        var card = page.Q("walk-guide");
+        for (int i = 0; i < 3; i++, display.CycleHud())
+        {
+            var mode = display.Hud;
+            display.FollowStep(RackStep.LookAround);
+            var intro = RackGuidePanelTests.State(RackStep.LookAround, display, aimedTree: "Rack 1 · Tree 68",
+                spray: "CropTree", notice: "Suggestions are unavailable for Rack 1.");
+            hud.Render(intro);
+            LayOut(page);
+            Assert.That(Visible(sight), Is.False, mode.ToString());
+            Assert.That(Visible(page.Q(className: "field-reticle")), Is.False);
+            Assert.That(typeof(RackWalkHud).GetField("canister", BindingFlags.Instance | BindingFlags.NonPublic)
+                .GetValue(hud), Is.Null, "the selected can and hand must not be drawn over the introduction");
+            Assert.That(display.Hud, Is.EqualTo(mode));
+            Assert.That(intro.Spray, Is.EqualTo("CropTree"));
+            foreach (string style in new[] { "field-notice", "field-bottom", "sight-tool", "sight-keys", "walk-compass", "field-top" })
+            {
+                var item = page.Q(className: style);
+                if (Visible(item)) Assert.That(card.worldBound.Overlaps(item.worldBound), Is.False, style);
+            }
+
+            display.FollowStep(RackStep.FirstInspect, true);
+            hud.Render(RackGuidePanelTests.State(RackStep.FirstInspect, display, aimedTree: "Rack 1 · Tree 68"));
+            LayOut(page);
+            Assert.That(Visible(sight), Is.EqualTo(mode != FootHud.FieldFrame));
+            Assert.That(Visible(page.Q(className: "field-reticle")), Is.True);
+        }
+    }
+
+    [TestCase(720)]
+    [TestCase(1080)]
     public void EveryWalkCardLeavesRoomForObjectives(int height)
     {
         Open(1600, 900);

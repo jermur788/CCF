@@ -338,7 +338,8 @@ internal sealed class RackWalkHud : IRackHudView
         }
         else if (state.Raised) tablet?.Hide();
         if (state.Spray != s.Spray || state.InReach != s.InReach) reticle.MarkDirtyRepaint();
-        if (s.Marking && !s.Raised && s.Spray != null)
+        bool introduction = s.Step == RackStep.LookAround;
+        if (!introduction && s.Marking && !s.Raised && s.Spray != null)
         {
             canister ??= new RackCanister();
             canister.Hold(s.Spray, s.Hud == FootHud.FieldFrame, s.Teaching);
@@ -353,7 +354,7 @@ internal sealed class RackWalkHud : IRackHudView
         bool showNotes = !s.Raised && s.Page == RackPage.Inspect;
         layer.EnableInClassList("inspecting", showNotes);
         bool planting = s.PlantingChip != null;
-        Visible(sight, !planting && !frame && !s.Raised && !showNotes && s.Name != null);
+        Visible(sight, !introduction && !planting && !frame && !s.Raised && !showNotes && s.Name != null);
         Visible(sightTool, minimal && !s.Raised && s.Marking);
         Visible(sightKeys, minimal && !s.Raised);
         string status = s.Name == null ? "" : (s.Badge ?? "No mark") + "  ·  " + s.Eligibility;
@@ -380,7 +381,6 @@ internal sealed class RackWalkHud : IRackHudView
         Visible(plantingChip, planting);
         plantingChip.text = s.PlantingChip ?? "";
         wheelAction.text = planting ? "Species" : "Cycle cans";
-        bool introduction = s.Step == RackStep.LookAround;
         guide.parent.EnableInClassList("guide-introduction", introduction);
         Visible(reticle, s.Reticle && !introduction);
         Guide(s);
@@ -444,8 +444,11 @@ internal sealed class RackWalkHud : IRackHudView
         objectives.Render(s);
         bool shown = s.Teaching && !s.Expanded;
         Visible(guide, shown);
-        if (!shown) return;
         var g = s.Guide;
+        string reason = s.Page == RackPage.Inspect && !s.Raised && !string.IsNullOrWhiteSpace(s.InspectNote)
+            ? s.InspectNote : g.Why;
+        s.Display.FollowExplanation(shown ? reason : null);
+        if (!shown) return;
         guideHeading.text = "OBJECTIVES   ·   " + (s.Step switch {
             RackStep.AfterThinning => "AFTER THINNING",
             RackStep.FollowUp => "FOLLOW-UP THINNING",
@@ -455,7 +458,7 @@ internal sealed class RackWalkHud : IRackHudView
         });
         if (drawnDiagram != g.Diagram || guideArt.contentRect.width <= 0) guideArt.MarkDirtyRepaint();
         drawnDiagram = g.Diagram;
-        bool art = g.Diagram != RackDiagram.None && !s.Raised && !s.WhyOpen;
+        bool art = g.Diagram != RackDiagram.None && !s.Raised && !s.Display.WhyOpen;
         Visible(guideArt, art);
         var (left, right) = Captions(g.Diagram, g.Ready);
         Visible(artCaptions, art && left != "");
@@ -490,12 +493,10 @@ internal sealed class RackWalkHud : IRackHudView
         string feedback = s.ShortObjectives ? null : Feedback(s);
         guideFeedback.text = feedback ?? "";
         Visible(guideFeedback, feedback != null);
-        string reason = s.Page == RackPage.Inspect && !s.Raised ? s.InspectNote ?? g.Why : g.Why;
-        bool hasWhy = s.Display.CanExplain && !string.IsNullOrEmpty(reason);
-        Visible(whyButton, hasWhy);
+        Visible(whyButton, s.Display.CanExplain);
         Prompt(whyButton, "[M] " + Why);
         whyText.text = reason ?? "";
-        Visible(whyText, hasWhy && s.WhyOpen);
+        Visible(whyText, s.Display.WhyOpen);
         Prompt(guideHint, KeyNames(GuideHint(s)), true);
     }
 
