@@ -93,6 +93,61 @@ public sealed class RackPlantingTests
     }
 
     [Test]
+    public void LiftTargetsOnlyThisWalkAndPreservesInterveningPaintForUndo()
+    {
+        var b = Enabled();
+        b.Data["plannedPlanting"] = JArray.Parse(@"[{kind:'Plant',orderId:'old',areaId:'MA-A',speciesId:'beech',xM:6,zM:8,state:'pending'}]");
+        RackSessionTests.Run(b, async session =>
+        {
+            Task Idle() => RackSessionTests.WaitFor(() => !session.Sending);
+            Assert.That(session.Lift("old"), Is.False);
+            Assert.That(session.Plant("downy-birch", 1, 2), Is.False);
+            Assert.That(session.Plant("beech", 1, 2), Is.True);
+            await Idle();
+            Assert.That(session.Propose("A", "HabitatTree"), Is.True);
+            await Idle();
+            Assert.That(session.Lift("A"), Is.False);
+            var held = b.Hold("proposals", 3);
+            Assert.That(session.Lift("P2W0001"), Is.True);
+            Assert.That(session.Lift("P2W0001"), Is.False);
+            held.SetResult(true);
+            await Idle();
+            Assert.That(session.Lift("P2W0001"), Is.False);
+            Assert.That(b.MarkOf("A"), Is.EqualTo("HabitatTree"));
+            session.Undo();
+            await Idle();
+            Assert.That(b.MarkOf("A"), Is.Empty);
+            Assert.That(b.Proposals.Count, Is.EqualTo(4));
+        });
+    }
+
+    [Test]
+    public void ShortPlantingIsAnIndependentDevicePreference()
+    {
+        const string key = RackPreferences.ShortKey;
+        bool had = PlayerPrefs.HasKey(key);
+        int before = PlayerPrefs.GetInt(key);
+        bool auto = RackPreferences.AutoShow, mini = RackPreferences.Minimap;
+        try
+        {
+            PlayerPrefs.DeleteKey(key);
+            Assert.That(RackPreferences.ShortPlanting, Is.False);
+            RackPreferences.Toggle(key);
+            Assert.That(PlayerPrefs.GetInt(key), Is.EqualTo(1));
+            Assert.That(RackPreferences.ShortPlanting, Is.True);
+            RackPreferences.Toggle(key);
+            Assert.That(RackPreferences.ShortPlanting, Is.False);
+            Assert.That((RackPreferences.AutoShow, RackPreferences.Minimap), Is.EqualTo((auto, mini)));
+        }
+        finally
+        {
+            if (had) PlayerPrefs.SetInt(key, before);
+            else PlayerPrefs.DeleteKey(key);
+            PlayerPrefs.Save();
+        }
+    }
+
+    [Test]
     public void OneClickOneDraftAndSharedUndoOnlyWithinThisVisit()
     {
         var b = Enabled();

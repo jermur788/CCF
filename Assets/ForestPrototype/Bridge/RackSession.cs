@@ -196,7 +196,7 @@ internal sealed class RackSession : IDisposable
     readonly System.Threading.CancellationTokenSource reads = new();
     // Only acceptances in this session enter history. A planting has an area and
     // order ID, a mark has a tree ID and its earlier paint (possibly empty).
-    readonly Stack<(string Id, string Before, string Area)> history = new();
+    readonly List<(string Id, string Before, string Area)> history = new();
     bool undoing;
     Guid registration;
     string currentId, currentMark;
@@ -896,16 +896,27 @@ internal sealed class RackSession : IDisposable
     public string Intended(string id, string fallback) =>
         queue.TryGetValue(id, out var intent) ? intent : currentId == id ? currentMark : fallback;
 
+    // Aimed lift can select an earlier planting without undoing later paint.
+    // The visit history contains only orders accepted during this walk.
+    int PlantingIndex(string order) => history.FindLastIndex(change => change.Area != null && change.Id == order);
+
+    public bool Lift(string order)
+    {
+        if (!CanPlant || Sending || PlantingIndex(order) < 0) return false;
+        delivery = Deliver(new JObject {
+            ["kind"] = "Remove", ["areaId"] = areaId, ["orderId"] = order });
+        return true;
+    }
+
     public void Undo()
     {
         if (!CanMark) return;
         if (Sending) { Hint?.Invoke("Wait for the Stand Map to answer before undoing."); return; }
         if (history.Count == 0) { Hint?.Invoke("No change to undo in this walk."); return; }
-        var last = history.Peek();
+        var last = history[^1];
         if (last.Area != null)
         {
-            if (CanPlant) delivery = Deliver(new JObject {
-                ["kind"] = "Remove", ["areaId"] = last.Area, ["orderId"] = last.Id });
+            Lift(last.Id);
             return;
         }
         undoing = true;
@@ -1046,7 +1057,7 @@ internal sealed class RackSession : IDisposable
             {
                 if (attempt != 0 || Closing) throw new FormatException();
                 await Snapshot(true);
-                if (!CanPlant || remove && history.Count == 0) return;
+                if (!CanPlant || remove && PlantingIndex((string)item["orderId"]) < 0) return;
                 continue;
             }
             Check(JToken.DeepEquals(reply["requestId"], body["requestId"]));
@@ -1065,7 +1076,7 @@ internal sealed class RackSession : IDisposable
             {
                 Check(order == (string)item["orderId"]);
                 sincePlanting.Reset();
-                history.Pop();
+                history.RemoveAt(PlantingIndex(order));
             }
             else
             {
@@ -1075,7 +1086,7 @@ internal sealed class RackSession : IDisposable
                 lastPlantX = (float)item["xM"];
                 lastPlantZ = (float)item["zM"];
                 sincePlanting.Restart();
-                history.Push((order, null, areaId));
+                history.Add((order, null, areaId));
             }
             PlantingConfirmed?.Invoke(result);
             return;
@@ -1119,9 +1130,9 @@ internal sealed class RackSession : IDisposable
             {
                 string actual = Mark(result["tree"]);
                 ReadProgress(reply);
-                if (undoing && actual == intent) history.Pop();
+                if (undoing && actual == intent) history.RemoveAt(history.Count - 1);
                 else if (actual != confirmed[id] && confirmed[id] != "ApprovedFell")
-                    history.Push((id, confirmed[id], null));
+                    history.Add((id, confirmed[id], null));
                 confirmed[id] = actual;
                 rivalsWanted = true;
                 UndoConfirmed = undoing;

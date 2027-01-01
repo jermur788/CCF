@@ -27,6 +27,8 @@ internal static class RackLenses
 internal static class RackPreferences
 {
     internal const string AutoKey = "CCF.RackWalk.AutoCompetitors";
+    internal const string ShortKey = "CCF.RackWalk.ShortPlanting";
+    internal static bool ShortPlanting => PlayerPrefs.GetInt(ShortKey, 0) != 0;
     internal const string MiniKey = "CCF.RackWalk.Minimap";
     internal static bool AutoShow => PlayerPrefs.GetInt(AutoKey, 1) != 0;
     internal static bool Minimap => PlayerPrefs.GetInt(MiniKey, 0) != 0;
@@ -54,7 +56,7 @@ internal static class RackPreferences
 
     internal static void Toggle(string key)
     {
-        bool on = key == AutoKey ? AutoShow : Minimap;
+        bool on = key == AutoKey ? AutoShow : key == ShortKey ? ShortPlanting : Minimap;
         PlayerPrefs.SetInt(key, on ? 0 : 1);
         PlayerPrefs.Save();
     }

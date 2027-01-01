@@ -310,6 +310,8 @@ public sealed partial class StandaloneSessionMenu
         }
         var auto = StartupButton(column, "Auto-show competitors   " + (RackPreferences.AutoShow ? "On" : "Off"),
             () => Change(RackPreferences.AutoKey), false);
+        StartupButton(column, "Short planting   " + (RackPreferences.ShortPlanting ? "On" : "Off"),
+            () => Change(RackPreferences.ShortKey), false);
         StartupButton(column, "Corner minimap   " + (RackPreferences.Minimap ? "On" : "Off"),
             () => Change(RackPreferences.MiniKey), false);
         StartupButton(column, "Back", PauseCard, true);
@@ -335,7 +337,7 @@ public sealed partial class StandaloneSessionMenu
         if (bridge.CanMark)
         {
             if (bridge.CanPlant)
-                rows.Add(new[] { "P", "Take out or stow the planting tool. Scroll to choose a species. Left-click to add a draft." });
+                rows.Add(new[] { "P", "Equip or stow spade. Scroll for species. Left-click to plant. Right-click a ring to lift out." });
             rows.Add(new[] { "C / H / X", "Equip Crop (blue), Habitat (white) or Fell (orange). Scroll to change cans. Press the same key to stow." });
             rows.Add(new[] { "Left-click", "Spray the selected colour on a trunk within 4 m, with the tablet lowered." });
             rows.Add(new[] { "Q", "Outline the crowns marked to fell on the ground. Press Q again to hide the outlines." });
