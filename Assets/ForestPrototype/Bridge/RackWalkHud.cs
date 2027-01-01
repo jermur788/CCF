@@ -649,7 +649,7 @@ internal sealed class RackWalkHud : IRackHudView
         var page = Box(notes, "inspection-page");
         if (tree != null)
         {
-            var profile = Box(page, "field-row", "field-spread");
+            var profile = Box(page, "field-row", "field-spread", "inspection-profile");
             var picture = RackNotebook.PortraitFor(tree, s.InspectedId != null && s.Lifted?.Contains(s.InspectedId) == true);
             if (picture) Box(profile, "inspection-portrait").style.backgroundImage = picture;
             var identity = Box(profile, "inspection-identity");
@@ -674,15 +674,29 @@ internal sealed class RackWalkHud : IRackHudView
             var form = Box(page, "field-row", "inspection-form");
             if (tree.Assessed)
             {
-                Text(form, "Trunk form", "inspection-form-text");
-                Text(form, tree.Stem, "inspection-form-strong");
-                // Each separator starts the words after it, so a wrap never leaves a lone dot at a line end.
-                Text(form, "· Crown", "inspection-form-text");
-                Text(form, tree.Crown, "inspection-form-strong");
-                if (tree.Defect != "Form not assessed") Text(form, "· " + RackStand.PlainForm(tree.Defect), "inspection-form-text");
+                Observation(form, "TRUNK FORM", tree.Stem);
+                Observation(form, "CROWN", tree.Crown);
+                Observation(form, "TRAITS", Traits(tree.Defect)).AddToClassList("inspection-traits");
             }
-            else Text(form, tree.Defect, "inspection-form-text");
+            else Observation(form, "ASSESSMENT", tree.Defect).AddToClassList("inspection-assessment");
         }
+    }
+
+    // Only the inspector uses the short label and the two-line version of the paired note.
+    static string Traits(string defect) => RackStand.PlainForm(defect) switch
+    {
+        "Straight trunk" => "Clean",
+        "Coarse branching and forked trunk" => "Coarse branching\nForked trunk",
+        "Form not assessed" => "—",
+        var note => note
+    };
+
+    static VisualElement Observation(VisualElement row, string name, string text)
+    {
+        var box = Box(row, "inspection-stat");
+        Text(box, name, "inspection-kicker");
+        Text(box, text, "inspection-form-strong");
+        return box;
     }
 
     // One size box: the measure's name, then its figure large and its unit small.

@@ -314,19 +314,26 @@
     width: 80px; height: 100px; flex-shrink: 0; margin-right: 12px; background-size: contain;
     background-color: #18372e; border-width: 1px; border-color: #587261; border-radius: 9px;
 }
+.inspection-profile { min-height: 100px; }
 .inspection-identity { flex-grow: 1; flex-shrink: 1; }
 .inspection-kicker { font-size: 14px; letter-spacing: 0.4px; color: #c9d6c9; -unity-font-definition: resource("TabletFonts/Figtree-Bold"); }
-.inspection-name { font-size: 27px; white-space: normal; -unity-font-definition: resource("TabletFonts/Newsreader-Medium"); }
-.inspection-chip { padding: 0 7.5px; }
+.inspection-identity > .inspection-kicker, .inspection-chip-text { margin-top: 0; margin-bottom: 0; padding-top: 0; padding-bottom: 0; }
+.inspection-name { margin: 0 4px; padding: 5px 0 3px; font-size: 27px; white-space: normal; -unity-font-definition: resource("TabletFonts/Newsreader-Medium"); }
+.inspection-chip { height: 32px; padding: 0 7.5px; }
 .inspection-chip-text { font-size: 14px; }
-.inspection-stats { margin: 10px -7.5px 0 0; }
-.inspection-stat.inspection-radius { flex-grow: 1.35; }
+.inspection-stats, .inspection-form { margin: 10px -7.5px 0 0; align-items: stretch; }
+.inspection-stat.inspection-radius, .inspection-stat.inspection-traits { flex-grow: 1.35; }
 .inspection-stat { flex-grow: 1; flex-basis: 0; margin-right: 7.5px; padding: 5px 9px; background-color: #193a34; border-width: 1px; border-color: #2f5750; border-radius: 8px; }
 .inspection-figure { font-size: 24px; -unity-font-definition: resource("TabletFonts/Newsreader-SemiBold"); }
 .inspection-unit { font-size: 16px; color: #c9d6c9; margin: 0 0 4px 4px; }
-.inspection-form { flex-wrap: wrap; margin-top: 8px; }
-.inspection-form-text { font-size: 17.5px; color: #c9d6c9; margin-right: 5px; }
-.inspection-form-strong { font-size: 17.5px; margin-right: 5px; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
+.inspection-form { margin-top: 8px; }
+.inspection-form .inspection-stat { min-height: 82px; padding: 11px 6px 4px 13px; }
+.inspection-form .inspection-kicker, .inspection-form-strong { margin: 0; padding: 0; white-space: nowrap; }
+.inspection-form-strong { margin-top: 7px; font-size: 16.5px; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
+.inspection-form .inspection-assessment {
+    flex-direction: row; align-items: center; justify-content: space-between; min-height: 49px; padding: 0 13px;
+}
+.inspection-assessment .inspection-form-strong { margin-top: 0; }
 .rack-hud .inspector .inspection-close {
     margin: 0 0 6px 0; padding: 6px 12px; min-height: 0; border-radius: 16px; border-width: 1px; border-color: #80ae91;
     background-color: #254f43; color: #eef3e6; font-size: 14px; -unity-font-definition: resource("TabletFonts/Figtree-Bold");
