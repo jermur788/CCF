@@ -124,7 +124,14 @@ internal static class RackSaplings
             part.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             if (!ghost)
             {
-                RackYoungForms.Tone(part, 1.65f, .22f);
+                // A copper tint echoes the plan ring and separates the
+                // leaves from yellow-green bracken, even at standing eye level.
+                if (part.sharedMaterial.GetFloat("_AlphaClip") > 0)
+                {
+                    var tint = new MaterialPropertyBlock();
+                    tint.SetVector("_BaseColor", new Vector4(4.2f, .94f, .65f, 1));
+                    part.SetPropertyBlock(tint);
+                }
                 continue;
             }
             // Each nursery model packs its bark and leaf silhouettes into one atlas.

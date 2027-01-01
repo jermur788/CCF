@@ -43,7 +43,7 @@ Shader "CCF/Rack Draft Cover"
             {
                 half4 texel = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv);
                 clip(texel.a - _Cutoff);
-                half3 tint = _Cutoff > 0 ? half3(2.1, 1.65, .85) : half3(1.7, 1.3, .8);
+                half3 tint = _Cutoff > 0 ? half3(4.2, .94, .65) : half3(1.1, .85, .68);
                 return half4(texel.rgb * tint * i.shade, 1);
             }
             ENDHLSL
