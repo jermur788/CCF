@@ -14,6 +14,48 @@ using Object = UnityEngine.Object;
 // player's own with the Lens, and back to the Woodland Map.
 public sealed class RackFirstWalkTests
 {
+    [Test]
+    public void NativeAndWalkTitlesUseTheBrowserOpeningTheWoodlandIn3DPicture()
+    {
+        var title = Resources.Load<Texture2D>("CcfOpeningTitle");
+        Assert.That(title, Is.Not.Null);
+        Assert.That((title.width, title.height), Is.EqualTo((2560, 1440)));
+        var path = UnityEditor.AssetDatabase.GetAssetPath(title);
+        var splash = UnityEditor.PlayerSettings.SplashScreen.background;
+        Assert.That(UnityEditor.PlayerSettings.SplashScreen.overlayOpacity, Is.Zero);
+        Assert.That(UnityEditor.PlayerSettings.SplashScreen.blurBackgroundImage, Is.False);
+        Assert.That(UnityEditor.AssetDatabase.GetAssetPath(splash), Is.EqualTo(path));
+        // Chromium capture of “Opening the woodland in 3D…” without the quote or progress bar.
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        var digest = sha.ComputeHash(System.IO.File.ReadAllBytes(path));
+        Assert.That(BitConverter.ToString(digest).Replace("-", "").ToLowerInvariant(),
+            Is.EqualTo("bfef31f47d57f46e7f593b8ed70f447409dc60f077c3df150ae55a568d4c0ddc"));
+    }
+
+    [Test]
+    public void FirstHudWaitsForItsStateAndStillReportsAPartialRack()
+    {
+        var root = new VisualElement();
+        var hud = new RackWalkHud(root);
+        hud.Show(true);
+        var layer = root.Q(className: "rack-hud");
+        Assert.That(layer.style.display.value, Is.EqualTo(DisplayStyle.None));
+        var display = new RackDisplay();
+        var map = new RackMapSummary(0, new Rect(0, 0, 20, 40), Array.Empty<RackCrown>(), partial: true);
+        hud.Render(new RackHudState(0, 1, 2, false, false, false, false, false, false,
+            null, null, null, null, null, null, null, null, null, RackPage.Hidden, default, default,
+            Vector2.zero, Vector2.up, display, new[] { map }, RackStep.Free, false, null, null, null, 0, default));
+        Assert.That(layer.style.display.value, Is.EqualTo(DisplayStyle.Flex));
+        var warning = root.Q<Label>("journal-loading");
+        Assert.That(warning.text, Is.EqualTo("Marks unavailable · Rack not fully loaded"));
+        Assert.That(warning.style.display.value, Is.EqualTo(DisplayStyle.Flex));
+        hud.Render(RackGuidePanelTests.State(RackStep.Free, display, teaching: false, marking: false));
+        Assert.That(warning.style.display.value, Is.EqualTo(DisplayStyle.None));
+        Assert.That(root.Q("journal-money").style.display.value, Is.EqualTo(DisplayStyle.None));
+        hud.Show(false);
+        Assert.That(layer.style.display.value, Is.EqualTo(DisplayStyle.None));
+    }
+
     // Left edge of the loading label and the track below it, including a 16:10 crop.
     [TestCase(1920, 1080, 378.24f, 830.4f, 556.8f, 7.68f)]
     [TestCase(1280, 720, 252.16f, 553.6f, 371.2f, 5.12f)]

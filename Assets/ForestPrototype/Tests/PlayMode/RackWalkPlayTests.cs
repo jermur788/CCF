@@ -31,6 +31,40 @@ public sealed class RackWalkPlayTests
     }
 
     [UnityTest]
+    public IEnumerator OpeningPictureStaysAboveTheFirstWalkHud()
+    {
+        owner = new GameObject("Opening handoff");
+        panel = ScriptableObject.CreateInstance<PanelSettings>();
+        panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("ScenarioOneUiTheme");
+        var document = owner.AddComponent<UIDocument>();
+        document.panelSettings = panel;
+        var root = document.rootVisualElement;
+        root.styleSheets.Add(Resources.Load<StyleSheet>("ScenarioOneUi"));
+        var menu = (MonoBehaviour)owner.AddComponent(Runtime("StandaloneSessionMenu"));
+        menu.enabled = false;
+        menu.GetType().GetMethod("BuildOpeningScreen", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(menu, new object[] { root });
+        var title = root.Q("opening-screen");
+        var hud = Make("RackWalkHud", root);
+        Call(hud, "Show", true);
+        var display = Make("RackDisplay");
+        var ctor = Runtime("RackHudState").GetConstructors().Single();
+        var args = ctor.GetParameters().Select(p => p.Name == "display" ? display :
+            p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null).ToArray();
+        Call(hud, "Render", ctor.Invoke(args));
+        yield return null;
+        yield return null;
+        Assert.That(root[root.childCount - 1], Is.SameAs(title));
+        Assert.That(title.resolvedStyle.opacity, Is.EqualTo(1));
+        Assert.That(title.worldBound, Is.EqualTo(root.worldBound));
+        Assert.That(title.style.backgroundImage.value.texture, Is.SameAs(Resources.Load<Texture2D>("CcfOpeningTitle")));
+        title.RemoveFromHierarchy();
+        yield return null;
+        Assert.That(root.Q(className: "rack-hud").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+        Assert.That(root.Q("journal-loading").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+    }
+
+    [UnityTest]
     public IEnumerator GroundPinAndInteriorLessonShareTheCompassWithoutSharingProgress()
     {
         var read = Runtime("RackGroundPin").GetMethod("Read");
