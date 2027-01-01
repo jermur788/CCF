@@ -184,9 +184,16 @@ async function runViewport(width, height) {
         fence = result.fence;
       }
       await api('unlock', { leaseId });
-      await p.wait("!document.getElementById('walk-toast').hidden", 'return toast', 20000);
-      const toastAt = Date.now();
+      await p.wait("document.querySelector('#tutorial-map-welcome[open]')", 'Stand Map welcome', 20000);
+      // Read for longer than the entire toast lifetime, including the fade.
+      await pause(4200);
+      ok(await visible('#tutorial-map-welcome') && await p.js(`!window.__toast.some(e => e.s.startsWith('shown')) &&
+        !document.getElementById('walk-toast-live').textContent`), width + ' no toast or live text under the welcome');
       await p.click('#tutorial-map-welcome button');
+      await p.wait(`!document.querySelector('dialog[open]') && !document.getElementById('walk-toast').hidden &&
+        getComputedStyle(document.getElementById('walk-toast')).opacity === '1'`, 'fully visible return toast after Continue', 5000);
+      const toastAt = Date.now();
+      await shot('05-return-after-welcome');
       const toast = await p.js(`(() => { const t = document.getElementById('walk-toast'); const r = t.getBoundingClientRect();
         const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
         return { text: t.textContent, pe: getComputedStyle(t).pointerEvents, hitIsToast: t.contains(hit), focusInToast: t.contains(document.activeElement),

@@ -64,10 +64,30 @@ async function play({ url, baseUrl }, width, height) {
     await page.locator('#start-guided').click();
     await beginFromBriefing(page);
     await walkAndReturn();
-    await page.locator('#tutorial-map-welcome button:focus').waitFor();
-    await page.keyboard.press('Enter');
-    await page.locator('#tutorial-map-welcome').waitFor({ state: 'detached' });
-    await focusIs('tutorial-find-example', 'Scenario 1 opening walk');
+    await page.evaluate(() => {
+      document.querySelector('#tutorial-dock').addEventListener('click', () => window.lessonClicks++);
+    });
+    for (const key of ['Enter', 'Space']) {
+      if (key === 'Space') {
+        await page.click('#menu-open');
+        await page.click('#start-restart');
+        await page.click('#app-confirm-do');
+        await beginFromBriefing(page);
+        await walkAndReturn();
+      }
+      await page.locator('#tutorial-map-welcome button:focus').waitFor();
+      await page.evaluate(() => { window.lessonClicks = 0; });
+      await page.keyboard.down(key);
+      // Allow the native dialog close event and focus change to run before auto-repeat.
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      for (let i = 0; i < 4; i++) await page.keyboard.down(key);
+      await page.keyboard.up(key);
+      await page.locator('#tutorial-map-welcome').waitFor({ state: 'detached' });
+      await focusIs('tutorial-find-example', 'opening walk, held ' + key);
+      const clicks = await page.evaluate(() => window.lessonClicks);
+      if (clicks) missed.push(key + ' also activated the lesson ' + clicks + ' times');
+      console.log(width, clicks ? 'FAIL' : 'PASS', key, 'lesson clicks', clicks);
+    }
     await step('crop'); // the walk was the first card's visit, so the lesson is under way
     await clickWalk();
     await focusIs('walk-rack', 'walk on the second card');
@@ -83,8 +103,14 @@ async function play({ url, baseUrl }, width, height) {
     await page.locator('#walk-cancel').click();
     await focusIs('map-heading', 'opening walk found after a reload');
     await step('look-around');
+    assert.equal(await page.innerText('#tutorial-step-prompt'), 'Welcome to the Stand Map.');
+    await page.reload();
+    await throughIntroduction(page);
+    await page.click('#start-resume');
+    await step('look-around');
     await clickWalk();
     await focusIs('walk-rack', 'walk started from the button on the first card');
+    assert.equal(await page.locator('#tutorial-map-welcome').count(), 0, 'no second welcome after cancel, reload and retry');
     await step('crop');
     await clickWalk();
     await focusIs('walk-rack', 'ordinary walk');
@@ -111,6 +137,7 @@ async function play({ url, baseUrl }, width, height) {
     await walkAndReturn();
     await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
     assert.ok(await page.locator('#walk-rack').isDisabled(), 'the walk button is disabled after the failed read');
+    assert.match(await page.innerText('#walk-result'), /Re-read the woodland/);
     await focusIs('map-heading', 'button disabled when the walk ends');
     await page.unrouteAll({ behavior: 'wait' });
     refusing = false;

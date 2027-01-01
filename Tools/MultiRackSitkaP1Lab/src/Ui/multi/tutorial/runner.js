@@ -28,7 +28,7 @@ const ui = {
   starterTransportLost: false, // the last quiet starter-woodland create got no answer from the page server
   firstGapCell: null,
   competitorVisit: null,
-  mapWelcomeEntry: null, // A cancelled walk can show the map greeting before the player retries.
+  mapWelcomeSession: null,
   openingWalk: null, // Scenario 1's opening walk, waiting for its starter woodland to be the open one
   startSent: false, // the New Woodland dialog has sent the create a Scenario 1 start is waiting for
   starterWaitExpired: false, // the last quiet starter-woodland create gave up waiting for the page's start-up read
@@ -1269,7 +1269,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
       'aria-labelledby': 'tutorial-step-prompt' },
       el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step)),
       ...paragraphs(step.note, { class: 'tutorial-step-note' }));
-    if (step.visit === 'pocket' && step.prompt === step.overhead.prompt) ui.mapWelcomeEntry = entry;
+    if (step.visit === 'pocket' && step.prompt === step.overhead.prompt) rememberMapGreeting(snapshot.view.sessionId);
     if (step.time && (snapshot.view.approved || hasDraftWork(snapshot.view))) {
       const approved = Boolean(snapshot.view.approved);
       card.append(el('p', { class: approved ? 'tutorial-approved-warning' : 'tutorial-draft-warning', role: 'alert' },
@@ -1526,6 +1526,20 @@ function openRack1SecondHalf(lessonId, stepId) {
   queueRender();
 }
 
+// A cancelled or unavailable walk shows the greeting on look-around without completing that step.
+// Remember that presentation across a reload of this tab. Restart creates a new woodland session.
+const MAP_GREETING_KEY = 'ccf.multi.stand-map-greeting.v1';
+function rememberMapGreeting(sessionId) {
+  if (ui.mapWelcomeSession === sessionId) return;
+  ui.mapWelcomeSession = sessionId;
+  try { window.sessionStorage.setItem(MAP_GREETING_KEY, sessionId); } catch { /* Keep it in memory. */ }
+}
+
+function greetedOnMap(sessionId) {
+  if (ui.mapWelcomeSession === sessionId) return true;
+  try { return window.sessionStorage.getItem(MAP_GREETING_KEY) === sessionId; } catch { return false; }
+}
+
 // The visit is already complete and saved. Show the greeting only on this return, never when restoring progress.
 function welcomeToStandMap(heading) {
   const next = el('button', { type: 'button', class: 'primary', autofocus: true }, CHROME.continue);
@@ -1536,6 +1550,16 @@ function welcomeToStandMap(heading) {
     el('div', { class: 'actions' }, next));
   if (!dialog.showModal) return;
   const dock = byId('tutorial-dock');
+  // Keep focus here until release so auto-repeat cannot activate a control on the next card.
+  const activation = event => event.key === 'Enter' || event.key === ' ';
+  next.addEventListener('keydown', event => {
+    if (activation(event)) event.preventDefault();
+  });
+  next.addEventListener('keyup', event => {
+    if (!activation(event)) return;
+    event.preventDefault();
+    next.click();
+  });
   next.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
     dialog.remove();
@@ -1551,13 +1575,16 @@ function welcomeToStandMap(heading) {
   }
   // The loading screen still covers the stand and keeps its controls inert until the map is ready.
   const veil = byId('opening-veil');
-  if (veil.hidden) return show();
-  const ready = new MutationObserver(() => {
-    if (!veil.hidden) return;
-    ready.disconnect();
-    show();
-  });
-  ready.observe(veil, { attributeFilter: ['hidden'] });
+  if (veil.hidden) show();
+  else {
+    const ready = new MutationObserver(() => {
+      if (!veil.hidden) return;
+      ready.disconnect();
+      show();
+    });
+    ready.observe(veil, { attributeFilter: ['hidden'] });
+  }
+  return dialog;
 }
 
 // walk.js has checked the original registration, including the walk ID, mode, session and year.
@@ -1572,7 +1599,7 @@ function afterRackWalk(result, stage) {
   ui.renderKey = null;
   persist();
   queueRender();
-  if (stage === 'pocket' && ui.mapWelcomeEntry !== entry) welcomeToStandMap(step.overhead.prompt);
+  if (stage === 'pocket' && !greetedOnMap(state.view.sessionId)) return welcomeToStandMap(step.overhead.prompt);
 }
 
 // Which half of Rack 1 the guided candidate rings, the Tab cycle and the tint follow right now (main.js): 'first' on Step 5,
