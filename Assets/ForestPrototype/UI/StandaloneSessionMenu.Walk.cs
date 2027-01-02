@@ -221,6 +221,8 @@ public sealed partial class StandaloneSessionMenu
         Debug.Log($"CCF_WALK_THE_STAND_STARTED spruce={forms.Length} edge={edge} standaloneRackTarget={ScenarioOneManager.RackPlanTargetCount}");
     }
 
+    private Button pauseReturn;
+
     private void PauseCard()
     {
         card.Clear();
@@ -237,8 +239,12 @@ public sealed partial class StandaloneSessionMenu
         if (bridge != null) StartupButton(column, "Settings", RackSettings, false);
         StartupButton(column, "Controls", bridge != null ? RackControls : observe ? ObserveControls : WalkControlsCard, false);
         string exit = observe && WalkTheStand.IntroWalk ? "Continue to Stand Map" : !observe && bridge == null ? "Quit" : RackCoach.ReturnLabel;
-        PauseExit(column, exit, observe ? ContinueToManagement : bridge == null ? Quit : ReturnToManagement,
-            bridge != null && display.ReturnRequested);
+        bool locked = ReturnLocked;
+        bool requested = bridge != null && !locked && (display.ReturnRequested ||
+            bridge.WelcomeFirstWalk && rackStand.OpeningComplete);
+        pauseReturn = PauseExit(column, exit, observe ? ContinueToManagement : bridge == null ? Quit : ReturnToManagement, requested);
+        pauseReturn.SetEnabled(!locked);
+        if (locked) StartupLabel(column, OpeningNote, 18, false, 8);
         StartupLabel(column, VersionLabel, 15, false, 0);
         FocusWhenReady(resume);
     }

@@ -10,7 +10,7 @@ public sealed partial class StandaloneSessionMenu
     private const string FirstTitle = "Welcome to Rack 1";
     private const string FirstBody = "Take a moment to look around with the mouse. Walk with W, A, S and D. "
         + "Look up at the crowns, then aim at a trunk and press E to inspect it. "
-        + "The guide will take you through your first marks. Press Esc for help or to go back.";
+        + "The guide will take you through your first marks. Press Esc for help.";
     private const string IntroTitle = "Explore the Stand (Look Only)";
     private const string IntroBody = "Walk the plantation at eye level and notice how dark and crowded it is. "
         + "Look at the trunks. Most are straight. A few fork or have heavy side branches. This walk is for looking. "

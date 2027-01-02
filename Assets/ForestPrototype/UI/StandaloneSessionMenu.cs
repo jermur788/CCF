@@ -80,7 +80,7 @@ public sealed partial class StandaloneSessionMenu : MonoBehaviour
         // The startup screen is left only through its own buttons, never by F10. In walk-the-stand mode Esc does the same as F10;
         // the older screens use Esc to step back, so there it stays theirs.
         Keyboard keyboard = Keyboard.current;
-        if (!startupScreen && keyboard != null && (keyboard.f10Key.wasPressedThisFrame
+        if (!startupScreen && keyboard != null && (bridge == null && keyboard.f10Key.wasPressedThisFrame
             || (WalkTheStand.Active && keyboard.escapeKey.wasPressedThisFrame && !EscapeHandled)))
         {
             if (IsOpen) Close(); else Open();

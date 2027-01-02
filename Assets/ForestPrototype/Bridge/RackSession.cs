@@ -124,7 +124,8 @@ internal sealed class RackSession : IDisposable
         return newRival ? NewRivalNote : null;
     }
 
-    public bool WelcomeFirstWalk => CanMark && FirstWalk && !StartMarks.Values.Any(mark => mark != "");
+    internal bool StartedUnmarked { get; private set; }
+    public bool WelcomeFirstWalk => CanMark && FirstWalk && StartedUnmarked;
     public int Rack { get; private set; }
     public bool AfterThinning { get; private set; }
     public bool ObserveOnly { get; private set; }
@@ -693,6 +694,7 @@ internal sealed class RackSession : IDisposable
         else
         {
             StartMarks = new Dictionary<string, string>(marks);
+            StartedUnmarked = marks.Values.All(mark => mark == "");
             stand = $"{(string)fence["sessionId"]}|{(string)data["rack"]["areaId"]}";
             StepIdentity = $"{stand}|{ObjectiveId}";
             // Remember the original framework across retries of this review only.
@@ -993,6 +995,7 @@ internal sealed class RackSession : IDisposable
     bool rivalsWanted;
     // The rivals and candidates on screen are older than the last confirmed mark.
     public bool ReadingOwed => rivalsWanted;
+    internal bool ReadingRivals => !reading.IsCompleted;
 
     // Ask again while the walk is idle. Never ends or troubles the walk.
     public void RequestRivals()

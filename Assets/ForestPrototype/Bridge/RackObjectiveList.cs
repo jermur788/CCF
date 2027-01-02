@@ -72,7 +72,7 @@ internal sealed class RackObjectiveList : VisualElement
         if (message != null && feedback.text != message) feedback.text = message;
         leave.text = planting ? done ? "[Esc] → " + RackCoach.ReturnLabel :
             s.PlantingChip == null ? "[P] Take out the spade" : "Click to add to the draft Work Plan" : "Esc   Return to Stand Map";
-        Show(leave.parent, planting ? s.Beech != BeechGoal.OtherRack : !s.Raised && s.Hud == FootHud.Hidden && !s.Previewing && !s.Replicate);
+        Show(leave.parent, planting ? s.Beech != BeechGoal.OtherRack : !s.Raised && s.Hud == FootHud.Hidden && !s.Previewing && !s.Replicate && !s.ReturnLocked);
     }
 
     // Concentric translucent strokes feather into the scene. The width follows
