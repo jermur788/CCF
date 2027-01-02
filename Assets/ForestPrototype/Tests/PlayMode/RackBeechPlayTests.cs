@@ -191,6 +191,8 @@ public sealed class RackBeechPlayTests : InputTestFixture
         eye.transform.SetParent(body.transform);
         eye.transform.localPosition = Vector3.up * 1.65f;
         player = (MonoBehaviour)body.AddComponent(Runtime("ForestPlayer"));
+        var capsule = body.GetComponent<CharacterController>();
+        (capsule.height, capsule.radius, capsule.center, capsule.skinWidth) = (1.8f, .3f, Vector3.up * .9f, .03f);
         player.enabled = false;
         player.GetType().GetField("view", Private).SetValue(player, eye.transform);
         body.SetActive(true);
@@ -310,7 +312,9 @@ public sealed class RackBeechPlayTests : InputTestFixture
         Assert.That(approach.magnitude, Is.InRange(6f, 10f));
         Assert.That(Vector3.Dot(player.transform.forward, approach.normalized), Is.GreaterThan(.999f));
         var body = player.GetComponent<CharacterController>();
+        Physics.SyncTransforms();
         body.Move(approach.normalized * (approach.magnitude - 2));
+        Assert.That(Vector3.ProjectOnPlane(pin - player.transform.position, Vector3.up).magnitude, Is.EqualTo(2).Within(.05f));
         Call(player, "LookToward", pin);
         Physics.SyncTransforms();
         Press(mouse.leftButton);
