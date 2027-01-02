@@ -594,7 +594,11 @@
   const LIGHT_STOPS = [[0x7f, 0x3b, 0x4a], [0xda, 0x79, 0x6d], [0xff, 0xd9, 0xbd]];
   const LIGHT_EASE = 0.65;
   const LIGHT_ALPHA_MAX = 0.9;
-  export const PLANTING_LIGHT_GUIDE = 'Choose Moderate or Bright for sessile oak. European beech can grow in Low light and grows faster in Moderate light. ' +
+  export const PLANTING_LIGHT = {
+    'sessile-oak': 'Choose Moderate or Bright for sessile oak.',
+    beech: 'European beech can grow in Low light and grows faster in Moderate light.',
+  };
+  export const PLANTING_LIGHT_GUIDE = PLANTING_LIGHT['sessile-oak'] + ' ' + PLANTING_LIGHT.beech + ' ' +
     'Very shaded is poor for both. If every square is Very shaded, you can still try a sheltered beech where there’s room. It may die.';
   const LIGHT_WORDS = [[0.1, 'Very shaded'], [0.35, 'Low'], [0.65, 'Moderate'], [Infinity, 'Bright']];
   export const SLATE = [0x1b, 0x24, 0x30];
@@ -1193,6 +1197,10 @@
     const list = (state.ecology.shelters || []).filter((s) => s.juvenileId === j.juvenileId);
     return list.find((s) => s.isEffective) || list[list.length - 1] || null;
   }
+  export function shelterStatus(shelter) {
+    if (!shelter) return 'None';
+    return (shelter.isEffective ? 'Protected until Year ' : 'Expired in Year ') + shelter.expiryYear;
+  }
   export function matchingShelterOrder(orders, j) {
     if (!j) return null;
     return orders.find((o) => o.kind === 'Shelter' && o.areaId === j.areaId &&
@@ -1228,6 +1236,16 @@
   export function lightWord(index) {
     const word = LIGHT_WORDS.find(([below]) => index < below)[1];
     return index > 0 ? word : word + ' · no modelled light';
+  }
+  export function cellName({ areaId, column, row }) {
+    return areaName(areaId) + ' · cell (' + column + ', ' + row + ')';
+  }
+  // Same grid lookup as Phase2Annual.Locator. Spacing checks stay with the engine.
+  export function plantingSquareFree(ecology, { areaId, column, row }) {
+    const size = ecology.gridCellM;
+    const here = tree => tree.areaId === areaId && Math.floor(tree.xm / size) === column && Math.floor(tree.zm / size) === row;
+    return ![...(ecology.pendingPlanting || []), ...(ecology.approvedPlanting || [])].some(o => o.kind === 'Plant' && here(o)) &&
+      !(ecology.planted || []).some(tree => tree.isActive && here(tree));
   }
   export function groundCell(areaId, column, row) {
     const area = s4Area(areaId);

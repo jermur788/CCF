@@ -6,7 +6,7 @@ import { RACK_MIDPOINT, rack1HalfOf } from './tutorial/checks.js';
 import { initWalk } from './walk.js';
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, ensureScenarioTwo, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, guidedCropCandidates, isPaneSwitchKey, keepsTabForTyping, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
-import { discardForSkip, advanceYearLabel, askRackChoice, returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, returnRackOrders, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
+import { togglePlannedShelter, discardForSkip, advanceYearLabel, askRackChoice, returnApprovedPlanToDraft, onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, executeApprovedPlan, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, removeClear, removePending, restorePendingFell, returnRackOrders, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
 import { CHOICES_RESET_BY_LOAD_TEXT, askLoad, askRecover, initCheckpoints, choicesResetByLoad, endChoicesResetByLoad, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { forgetSurveyFile, openSurveyUpload, wireSurveyUpload } from './dialogs/survey-upload.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
@@ -21,7 +21,8 @@ import { initSymbolArt, renderMapKey, setMapKeyExpanded } from './map/map-key.js
 import { wireBackdrop } from './map/backdrop.js';
 import { createView25dRenderer, prefetchBasePacks } from './map/view25d/adapter.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_LIGHT_MODE, LIGHT_MODES, STAND_INSPECTION_RING_LEGEND, buildTurntableModel, cameraKeyStep, contextCaveat, ghostOpacityOffsetOf } from './map/view25d/turntable.js';
-import { toggleCellPin, inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
+import { dismissSquare, leavePlant, openActions, plantHover, squareClick, squareToolsAvailable, wireSquares } from './modes/square-tools.js';
+import { pinPoint, toggleCellPin, inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, competitorTag, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { resumeSkip, skipStopped, cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
@@ -36,7 +37,7 @@ import { useQuoteBank } from './intro/intro.js';
 import { FORESTRY_QUOTES } from './forestry-quotes.js';
 import { beginScenarioOne, chooseOpening, chooseScenarioOne, flushTutorialPanels, initTutorial, scenarioWalkStage, openingWalkPending, restartScenarioOne, resumePausedStageFour, scenarioOneBeginDiscard, scenarioOneMenuState, scenarioOneUnderWay, settleStaleScenarioOne, sendFromWoodlandDialog, starterNeedsPlayer, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape, tutorialRack1Half } from './tutorial/runner.js';
 import { BRIGHTNESS, BRIGHTNESS_STORAGE_KEY, INSPECT_CONTRAST, INSPECT_CONTRAST_STORAGE_KEY, applyBrightness, brightnessText, rightClickMarkKind, displaySettings, inspectContrastText, readAutoSwitchToFell, saveAutoSwitchToFell, saveSetting } from './store.js';
-import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, isScenarioTwoWoodland, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
+import { cellName, clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderReason, rootKey, isScenarioOneReplica, treeLabel, treeIdFromLabel, rackIndex, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, isScenarioTwoWoodland, DEMO1_BUILDER_TESTING_UNLOCK, builderUnlockState, hasSessionBuilderUnlockParam, STAND_INSPECTION_ENABLED, isPageZoomKey, isPageZoomWheel, quitDecision } from './store.js';
 
   // The loading screen's forestry quote, before anything else (intro/intro.js).
   useQuoteBank(FORESTRY_QUOTES);
@@ -70,6 +71,10 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     try {
       mapRenderer.mount(host, {
         onIntent: handleMapIntent,
+        onCameraMove: dismissSquare,
+        onSquareClick: squareClick,
+        onPlantHover: plantHover,
+        onPlantLeave: leavePlant,
         onQuickMark: handleQuickMark,
         // Wave 2: a stationary middle click on a tree opens the Stand Inspection on it (handleInspectTreeRequest).
         onInspectTree: (request) => { handleInspectTreeRequest(request).catch(() => {}); },
@@ -585,6 +590,8 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
   function buildMapStatusText(reference, draftCount) {
     const view = state.view;
     if (!view) return '';
+    if (squareToolsAvailable() && state.mapMode === 'cell') return 'Inspect Cell · Right-click or Shift+F10 for planting and pin actions · Esc to exit';
+    if (squareToolsAvailable() && state.mapMode === 'plant') return 'Plant · Click to preview · Hover or right-click for light · Esc to exit';
     if (state.mapMode === 'cell') return 'Inspect Cell mode: click any 2.5 m cell inside the rack · Esc turns it off (draft Fell ticks kept)';
     if (state.mapMode === 'plant') return 'Plant · Click the map to preview a point · Esc turns it off';
     if (state.mapMode === 'spot') return 'Spot Clear mode (snap OFF): click map for seedling-free 0.564 m Draft preview · Esc turns it off (draft Fell ticks kept)';
@@ -1028,7 +1035,9 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
       ? { areaId: state.spotDraft.areaId, u: state.spotDraft.u, v: state.spotDraft.v }
       : null;
     const cellDetail = state.cellDetail && !state.cellDetail.missing
-      ? { areaId: state.cellDetail.areaId, polygon: state.cellDetail.polygon }
+      ? { areaId: state.cellDetail.areaId, polygon: state.cellDetail.polygon,
+          point: state.scenarioOneWoodland && state.mapMode === 'cell' && state.cellDetail.areaId === state.areaId
+            ? pinPoint(state.cellDetail, areaView(state.areaId)) : null }
       : null;
 
     const contractFrame = createMapFrame({
@@ -2781,7 +2790,8 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     'solo-one': draftingWaveControl,
     'solo-two': draftingWaveControl,
     'marks-above': () => action(byId('view25d-overhead')),
-    'review-plant-plan': planControl,
+    'review-plant-plan': () => onScreen(byId('pane-plan')) && !state.inspectorCollapsed
+      ? planControl() : action(byId('workplan-open')),
     'rack-overview': () => state.inspectorCollapsed ? action(byId('inspector-toggle')) :
       { node: document.querySelector('[data-pane-button="rack"]'), role: 'tab' },
     'rack2-thinning': extendTabControl,
@@ -2929,6 +2939,7 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     if (!state.woodlandChosen) { hooks.renderWalk(); renderBlankStart(); return; }
     setBlankStart(false);
     enforceLensLimit();
+    if (state.mapMode !== 'cell' && state.mapMode !== 'plant') dismissSquare();
     const active = document.activeElement;
     const focusKey = active && active.getAttribute ? active.getAttribute('data-focus-key') : null;
     const treePane = byId('pane-tree');
@@ -2974,7 +2985,11 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     renderCommandGate();
     renderMapControls(mapRenderer.getCameraState());
     renderCandidateTools();
-    byId('map-clear-pin').hidden = !readGroundPin();
+    const pin = readGroundPin();
+    byId('map-clear-pin').hidden = !pin;
+    const size = state.ecology?.gridCellM;
+    byId('pin-target').textContent = pin && size && state.scenarioOneWoodland
+      ? cellName({ areaId: pin.rackId, column: Math.floor(pin.x / size), row: Math.floor(pin.z / size) }) : '';
     byId('active-rack').textContent = 'Active ' + rackName(state.activeRackId);
     renderOverheadButton();
     renderInspection();
@@ -3956,6 +3971,15 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     if (returnToMap && draftOf(state.areaId).includes(treeId) === on) focusMapViewport();
   }
 
+  function plantAt(areaId, localU, localV, xM, zM) {
+    state.plantDraft = { areaId, u: localU, v: localV, xM, zM };
+    state.plantResult = null;
+    showPane('tree', { callerDraws: true });
+    renderAll();
+    byId('plant-heading').focus();
+    announce('Planting preview in ' + areaName(areaId) + '. Choose Queue to Work Plan to add it.');
+  }
+
   async function handleMapIntent(intent) {
     if (!intent || !state.woodlandChosen) return;
     if (intent.kind === MAP_INTENT_KINDS.RANK_TOGGLE) {
@@ -4010,12 +4034,7 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     // Plant mode: click places a provisional local Draft preview only (dashed slate, snap OFF, zero engine order).
     if (state.mapMode === 'plant') {
       if (areaId !== state.areaId) { state.areaId = areaId; }
-      state.plantDraft = { areaId, u: localU, v: localV, xM, zM };
-      state.plantResult = null;
-      showPane('tree', { callerDraws: true });
-      renderAll();
-      byId('plant-heading').focus();
-      announce('Planting preview in ' + areaName(areaId) + '. Choose Queue to Work Plan to add it.');
+      plantAt(areaId, localU, localV, xM, zM);
       return;
     }
 
@@ -4249,6 +4268,11 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     // Wave 2: the open Stand Inspection takes only Esc and the arrow keys (cropInspectionKeyHandled); every other key reaches
     // the page's key map as usual, so the panels, Tab cycling and shortcuts all keep working inside it.
     if (cropInspectionKeyHandled(event)) return;
+    if (event.key === 'Escape' && dismissSquare()) {
+      event.preventDefault();
+      focusMapViewport();
+      return;
+    }
     if (event.key === 'Escape') {
       // Slice 2: an open Advance Year or More menu closes first.
       if (closeFloatingMenus()) {
@@ -4307,6 +4331,18 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
 
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (document.querySelector('dialog[open]')) return;
+    if (event.shiftKey && event.key === 'F10' && !isTypingContext(event.target) && openActions()) {
+      event.preventDefault();
+      return;
+    }
+    if (event.key === 'Tab' && byId('square-actions').contains(event.target)) {
+      event.preventDefault();
+      const buttons = [...byId('square-actions').querySelectorAll('button:enabled')];
+      const next = buttons[buttons.indexOf(event.target) + (event.shiftKey ? -1 : 1)];
+      if (next) next.focus();
+      else { dismissSquare(); byId('cell-heading').focus(); }
+      return;
+    }
     // Wave 4 review cleanup: F6 / Shift+F6 switch panes (from a text box too), and inside a pane reached with F6, Tab stays
     // the browser's and wraps within that pane. Both come before the typing guard and the Tab lock below.
     if (isPaneSwitchKey(paneSwitchEnv(event))) {
@@ -4985,6 +5021,7 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     byId('mode-cell').addEventListener('click', () => setMapMode('cell', true));
     byId('mode-plant').addEventListener('click', () => setMapMode('plant', true));
     byId('mode-spot').addEventListener('click', () => setMapMode('spot', true));
+    wireSquares(plantAt);
     byId('cell-pin').addEventListener('click', toggleCellPin);
     byId('map-clear-pin').addEventListener('click', () => {
       clearGroundPin();
@@ -5200,6 +5237,8 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
       if (pr) { removePrune(pr.getAttribute('data-area'), pr.getAttribute('data-prune-remove')); return; }
       const cl = event.target.closest('[data-clear-remove]');
       if (cl) { removeClear(cl.getAttribute('data-area'), cl.getAttribute('data-clear-col'), cl.getAttribute('data-clear-row')); return; }
+      const shelter = event.target.closest('[data-plan-shelter]');
+      if (shelter) { togglePlannedShelter(shelter.dataset.planShelter); return; }
       const pl = event.target.closest('[data-planting-remove]');
       if (pl) removePlanting(pl.getAttribute('data-planting-remove'));
     });

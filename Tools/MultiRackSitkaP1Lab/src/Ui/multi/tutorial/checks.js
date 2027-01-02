@@ -2,7 +2,7 @@
 // Read-only checks over a snapshot supplied by the runner. Counts, years and basal area come from the engine; a check only
 // compares an engine value with a lesson constant (a count, a year, a species id). The first-thinning basal-area figures
 // are guidance. Tutorial checks do not require a removal percentage.
-import { basalAreaReduction } from '../store.js';
+import { basalAreaReduction, plantingSquareFree } from '../store.js';
 
 function isNumber(value) {
   return typeof value === 'number' && Number.isFinite(value);
@@ -712,8 +712,7 @@ function beechSpotReady(snapshot) {
 
   // Phase2Annual.Locator uses the grid column and row. A click and a pin can differ within one square.
   const column = Math.floor(pin.x / size), row = Math.floor(pin.z / size);
-  const here = tree => tree.areaId === pin.rackId && Math.floor(tree.xm / size) === column && Math.floor(tree.zm / size) === row;
-  return !plannedTrees(ecology).some(here) && !listOf(ecology, 'planted').some(tree => tree.isActive && here(tree));
+  return plantingSquareFree(ecology, { areaId: pin.rackId, column, row });
 }
 
 function beechExecuted(snapshot) {

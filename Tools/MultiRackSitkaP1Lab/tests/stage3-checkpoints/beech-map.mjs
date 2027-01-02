@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 // Two visible squares in the Year 8 checkpoint. Check the displayed band, then let the
 // engine decide whether to accept the order. The test never writes to the page store.
-export async function square(page, row) {
+export async function squarePoint(page, row) {
   await page.waitForFunction(() => !diag().camera.snap.animating && !store.state.busy);
   const point = await page.evaluate(row => {
     const area = store.currentArea();
@@ -15,6 +15,11 @@ export async function square(page, row) {
     return { x: p.clientX, y: p.clientY, band: store.lightWord(cell.lightIndex) };
   }, row);
   assert.ok(point && ['Low', 'Moderate'].includes(point.band), 'visible Low or Moderate square ' + row);
+  return point;
+}
+
+export async function square(page, row) {
+  const point = await squarePoint(page, row);
   await page.mouse.click(point.x, point.y);
 }
 

@@ -3,7 +3,7 @@ import { fieldIcon, fieldTag, fieldTagData, iconDescription } from '../map/map-k
 import { announce, currentFence, ensureScenarioTwo, readOnlyPost, run } from '../api.js';
 import { load as loadTutorialProgress } from '../tutorial/persistence.js';
 import { svg, actionIcon, approvePlanLabel, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
-import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonText, groupByOrigin, baseStatusText, isHabitatTree, ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, unknownRackChoices, visibleLaneIds } from '../store.js';
+import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland, orderReasonText, groupByOrigin, baseStatusText, isHabitatTree, ecoArea, overviewArea, s4Area, whenIdle, rootKey, isScenarioOneReplica, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackIndex, rackName, rackText, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, matchingShelterOrder, shelterForJuvenile, shelterStatus, speciesLabel, speciesOf, state, statusText, unknownRackChoices, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -1337,6 +1337,18 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
       actionIcon('ccf-action-prune'), label('MultiRemoveFromPlan')) : null)));
   }
 
+  function plannedShelter(plant, orders, approved, removable) {
+    if (plant.kind !== 'Plant' || !state.scenarioOneWoodland) return null;
+    const shelter = matchingShelterOrder(orders, plant);
+    const status = !shelter ? 'None' : approved ? 'Approved' : 'Pending';
+    return el('div', { class: 'planned-shelter' },
+      el('strong', null, 'Browse shelter · ' + status),
+      removable ? el('button', { type: 'button', class: 'small secondary',
+        'data-plan-shelter': plant.orderId, 'data-focus-key': 'shelter:' + plant.orderId,
+        'aria-label': (shelter ? 'Remove shelter from ' : 'Add 8-year shelter to ') + plant.orderId },
+        actionIcon('ccf-action-shelter'), shelter ? 'Remove shelter' : 'Add 8-year shelter') : null);
+  }
+
   // ClearUndergrowth / Plant / Shelter / SpotClear Work Plan rows, with targeted remove buttons before Approve.
   export function ecoOrderList(clears, plantings, approved, removable) {
     if (clears.length === 0 && plantings.length === 0) return null;
@@ -1360,6 +1372,7 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
           el('span', { class: 'mono' }, p.orderId)),
         el('span', { class: 'order-reason' }, (p.speciesId ? speciesLabel(p.speciesId) + ' · ' : '') +
           plantingLocation(p) + (approved ? ' · commits on Execute' : ' · pending')),
+        plannedShelter(p, plantings, approved, removable),
         nonHarvestExecutorRow(p.kind, p.areaId, p.orderId, approved),
         removable ? el('button', { type: 'button', class: 'small', 'data-planting-remove': p.orderId,
           'data-focus-key': 'planting-remove:' + p.orderId,
@@ -1861,7 +1874,8 @@ import { currentReport, drawLateData, currentScenarioTwo, isScenarioTwoWoodland,
       byId('planted-list').replaceChildren(...pjs.map((j) => {
         const sh = shelterForJuvenile(j);
         const active = selPj && selPj.juvenileId === j.juvenileId;
-        const shNote = sh && sh.isEffective ? 'active shelter ' + sh.shelterId : sh ? 'expired shelter' : 'unsheltered';
+        const shNote = state.scenarioOneWoodland ? 'Browse shelter · ' + shelterStatus(sh)
+          : sh && sh.isEffective ? 'active shelter ' + sh.shelterId : sh ? 'expired shelter' : 'unsheltered';
         return el('li', null,
           el('span', { class: 'order-head' }, el('span', { class: 'mono' }, j.juvenileId), ' · ' + speciesLabel(j.speciesId)),
           el('span', { class: 'order-reason' }, (j.isActive ? 'H ' + fixed(j.heightM, 2) + ' m · ' + shNote : j.promotedTreeId ? 'Promoted ' + treeLabel(j.promotedTreeId) : 'Dead')),

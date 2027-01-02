@@ -2,7 +2,7 @@
 import { announce, applyPayload, call, clearAlert, currentFence, refreshMultiStandFrame, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
 import { el, fixed, lightIndexText, pair, plural, svg, table } from '../dom.js';
 import { showPane } from '../panels/work-plan.js';
-import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, rootKey, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, rackText, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, speciesLabel, state, treeLabel, whenIdle } from '../store.js';
+import { cellName, areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, rootKey, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, rackText, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, shelterStatus, speciesLabel, state, treeLabel, whenIdle } from '../store.js';
   // ---- Task-focused Lenses (strictly separate from active tools; Option B) & Interactive modes ------------------------
 
   // Switching lenses changes presentation/overlay defaults and available tools ONLY:
@@ -147,9 +147,17 @@ import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_G
     announce(clear ? 'Pin cleared.' : (moving ? 'Pin moved to ' : 'Pinned ') + byId('cell-heading').textContent + '.');
   }
 
+  export function cellAtPoint(areaId, u, v) {
+    return s4Area(areaId)?.ground.find(c => insidePolygon(c.polygon, u, v));
+  }
+
+  export function readCell(areaId, cell) {
+    return call('api/multi/cell', { fence: currentFence(), areaId, column: cell.column, row: cell.row });
+  }
+
   export async function inspectCellAtPoint(areaId, u, v) {
-    const s4 = s4Area(areaId);
-    const cell = s4 ? s4.ground.find((c) => insidePolygon(c.polygon, u, v)) || null : null;
+    const cell = cellAtPoint(areaId, u, v);
+    const pick = ++state.cellPick;
     if (!cell) {
       state.cellDetail = { areaId, missing: true };
       state.cellLoading = false;
@@ -159,11 +167,10 @@ import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_G
       announce('No modelled 2.5 m cell at that point; nothing is estimated.');
       return;
     }
-    const pick = ++state.cellPick;
     const key = rootKey();
     state.cellLoading = true;
     renderCellInspector();
-    const outcome = await call('api/multi/cell', { fence: currentFence(), areaId, column: cell.column, row: cell.row });
+    const outcome = await readCell(areaId, cell);
     while (state.busy) await whenIdle(); // never change the page under a command that is still running
     if (pick !== state.cellPick || state.mapMode !== 'cell') return; // replaced, or retired by a new year or woodland (api.js publishPayload)
     state.cellLoading = false;
@@ -179,7 +186,7 @@ import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_G
       const d = outcome.payload.cell;
       announce('Inspected cell (' + d.column + ', ' + d.row + ') in ' + areaName(d.areaId) + ': light ' + lightIndexText(d.lightIndex) +
         ', cohorts ' + d.cohorts.length + '. Read-only; draft Fell ticks unchanged.');
-      return;
+      return d;
     }
     // A failure of an older request says nothing about the woodland on screen, and a lock already has its own alert.
     if (moved || (state.lock && outcome.kind !== 'locked')) {
@@ -283,7 +290,8 @@ import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_G
           ? 'The plan is approved, so editing is locked. Cancel the approved plan to change it.'
           : 'Whole 2.5 m cell selective clear (bramble & bracken to 0 on Execute; spares seedlings).';
 
-    byId('cell-heading').textContent = areaName(c.areaId) + ' · cell (' + c.column + ', ' + c.row + ')';
+    byId('cell-heading').textContent = cellName(c);
+    byId('cell-clear-target').textContent = state.scenarioOneWoodland ? cellName(c) : '';
     const paint = lightPaint(c.lightIndex);
     const swatch = svg('svg', { class: 'ground-swatch', viewBox: '0 0 10 10', 'aria-hidden': 'true', focusable: 'false' });
     swatch.append(svg('rect', { width: 10, height: 10, fill: 'rgb(' + SLATE.join(',') + ')' }));
@@ -536,12 +544,14 @@ import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_G
     if (!expired.hidden) expired.querySelector('.shelter-state-note').textContent = 'Year ' + shelter.expiryYear;
     byId('pj-shelter-detail').textContent = shelter ? 'First protected season · Year ' + shelter.installedYear : '';
     const status = byId('pj-shelter-state');
+    byId('pj-shelter-box').classList.toggle('compact-shelter', state.scenarioOneWoodland);
     const note = byId('pj-shelter-note');
+    if (state.scenarioOneWoodland && !pending && !approved && j.isActive) expired.hidden = true;
     if (!j.isActive) {
       status.textContent = 'No longer a sapling';
       note.textContent = 'Only living saplings can receive a shelter.';
     } else if (shelter?.isEffective) {
-      status.textContent = 'Active · Expires Year ' + shelter.expiryYear;
+      status.textContent = state.scenarioOneWoodland ? shelterStatus(shelter) : 'Active · Expires Year ' + shelter.expiryYear;
       note.textContent = 'This shelter protects the sapling from deer browsing.';
     } else if (pending) {
       status.textContent = 'Pending';
@@ -552,7 +562,7 @@ import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_G
       status.textContent = 'Approved';
       note.textContent = 'Execute the Work Plan to install the shelter, or cancel the plan to make changes.';
     } else {
-      status.textContent = 'Unsheltered';
+      status.textContent = state.scenarioOneWoodland ? shelterStatus(shelter) : 'Unsheltered';
       addBtn.hidden = false;
       note.textContent = state.view?.approved
         ? 'Plan locked. Cancel the approved Work Plan to queue a shelter.'
