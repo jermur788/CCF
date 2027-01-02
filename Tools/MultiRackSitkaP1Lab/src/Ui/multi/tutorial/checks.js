@@ -680,13 +680,22 @@ function cycleExecuted(snapshot, params, baseline) {
 }
 
 // Both racks of the Scenario 1 starter are in the same engine readout.
-function plantedBeech({ ecology }) {
-  return listOf(ecology, 'planted').filter(tree => isLivingBroadleaf(tree) && tree.speciesId === 'beech').length;
+// A planted tree still belongs in the lesson if it died or grew out of the sapling list.
+export function plantedBeech({ ecology }) {
+  return listOf(ecology, 'planted').filter(tree => tree?.speciesId === 'beech' &&
+    typeof tree.juvenileId === 'string' && tree.juvenileId.length > 0);
+}
+
+// Phase2Planting records the first growing year (the year after Execute).
+// Later plantings must not restart the wait for the first pair.
+export function secondBeechExecutionYear(trees) {
+  const years = trees.map(tree => tree.plantingYear).filter(year => isCount(year) && year > 0);
+  return years.length >= 2 ? years.sort((a, b) => a - b)[1] - 1 : null;
 }
 
 function beechQueued(snapshot, { min }) {
   const orders = [...listOf(snapshot.ecology, 'pendingPlanting'), ...listOf(snapshot.ecology, 'approvedPlanting')];
-  return plantedBeech(snapshot) + orders.filter(order => order.kind === 'Plant' && order.speciesId === 'beech').length >= min;
+  return plantedBeech(snapshot).length + orders.filter(order => order.kind === 'Plant' && order.speciesId === 'beech').length >= min;
 }
 
 function beechSpotReady(snapshot) {
@@ -695,7 +704,7 @@ function beechSpotReady(snapshot) {
 }
 
 function beechExecuted(snapshot) {
-  return plantedBeech(snapshot) >= 2 && workPlanEmpty(snapshot);
+  return plantedBeech(snapshot).length >= 2 && workPlanEmpty(snapshot);
 }
 
 function independentReview(snapshot, params, baseline) {

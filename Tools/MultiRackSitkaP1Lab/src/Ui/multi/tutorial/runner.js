@@ -1,7 +1,7 @@
 // Tutorial runner (SPEC-multi-2d-tutorial-part1-v1 §5.1, §5.2, TUT-P1-R03, R06, R08–R14, R22).
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
-import { CHECKS, workPlanEmpty, wasThinned, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, extendBasis, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackHasFellingThisYear, rackIdsOf, rackThinningUnderWay, reductionPercent, reviewTargetOf, sameExtendBasis, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
+import { CHECKS, plantedBeech, secondBeechExecutionYear, workPlanEmpty, wasThinned, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, extendBasis, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackHasFellingThisYear, rackIdsOf, rackThinningUnderWay, reductionPercent, reviewTargetOf, sameExtendBasis, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
 import { CHROME, RETIRED_LESSON, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneReplayReady, scenarioOneRestartPlan, staleScenarioOneProgress } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
@@ -512,7 +512,7 @@ function readReady(step) {
     state.cellDetail?.areaId === state.areaId && !state.cellLoading && Boolean(state.cellDetail?.cohorts);
   if (step.id === 'inspect-young-trees') {
     const entry = progress?.lessons['02-bringing-on-next-generation'];
-    if (entry?.baselines['choose-planting']?.revisit) return state.lens === 'regeneration' && Boolean(state.cellDetail?.cohorts);
+    if (plantingChoice(entry, state.view?.sessionId) === 'revisit') return state.lens === 'regeneration' && Boolean(state.cellDetail?.cohorts);
   }
   if (step.id === 'review') {
     const crops = state.view?.areas.flatMap(area => area.cropTreeIds);
@@ -1655,7 +1655,7 @@ function stepCard(entry, step, view) {
     if (step.id === 'plant-beech' && hooks.plantingWalkEnded?.()) return { ...step,
       how: 'You still need a second European beech. Move the pin if needed. Press Walk This Rack in 3D to try again. If it won’t open, plant on the Stand Map.' };
   }
-  if (step.id === 'inspect-young-trees' && entry.baselines['choose-planting']?.revisit) return { ...step,
+  if (step.id === 'inspect-young-trees' && plantingChoice(entry, view.sessionId) === 'revisit') return { ...step,
     prompt: 'Has the patch changed?', how: 'Return to Regeneration. Use Inspect Cell to check light and young growth again.' };
   if (step.id === 'inspect-young-trees' && state.mapMode !== 'tree') return { ...step,
     spotlight: 'return-to-trees' };
@@ -2118,6 +2118,16 @@ export function migrateLessonEntry(lesson, entry) {
     // Earlier planting steps are checked against the loaded plan on render.
     if (lesson.stage === 3 && lesson.steps.some(step => step.id === 'pin-beech') &&
         (entry.completed || ['review-plant-plan', 'advance-regen', 'inspect-young-trees'].includes(entry.activeStepId))) {
+      // A previous migration may already have filled in the two new IDs.
+      // Only a player who actually played those cards has their baselines.
+      const advance = entry.baselines['advance-regen'];
+      if (advance && entry.completedStepIds.includes('review-plant-plan') &&
+          (!entry.completedStepIds.includes('pin-beech') || entry.baselines['review-plant-plan']) &&
+          !entry.baselines['pin-beech'] && !entry.baselines['plant-beech'] &&
+          !entry.baselines['choose-planting']?.revisit && advance.legacyPlanting === undefined) {
+        advance.legacyPlanting = true;
+        changed = true;
+      }
       for (const id of ['pin-beech', 'plant-beech']) {
         if (entry.completedStepIds.includes(id)) continue;
         entry.completedStepIds.push(id);
@@ -2300,9 +2310,15 @@ export function initTutorial() {
   hooks.exitGuidedTutorial = exitScenarioOneStage;
   hooks.walkFinished = afterRackWalk;
   hooks.tutorialControl = tutorialControl;
-  hooks.lessonSaved = (view, saved) => { if (linkSavedReadings(progress, view, saved)) persist(); };
+  hooks.lessonSaved = (view, saved) => {
+    const linked = linkSavedReadings(progress, view, saved);
+    if (savePlantingChoice(view, saved) || linked) persist();
+  };
   hooks.checkpointLoaded = checkpointLoaded;
-  hooks.lessonLoaded = (view, slot, restored) => { if (linkLoadedReadings(progress, view, slot, restored)) persist(); };
+  hooks.lessonLoaded = (view, slot, restored) => {
+    const linked = linkLoadedReadings(progress, view, slot, restored);
+    if (restorePlantingChoice(view, slot, restored) || linked) persist();
+  };
   hooks.keepsThenNow = keepsThenNow;
   hooks.showThenNow = showThenNow;
   hooks.treeReading = (areaId, id) => earlierReading(progress.lessons['01-reading-releasing'], state.view, areaId, id);
@@ -2634,6 +2650,88 @@ function isScenarioTwoStand(st) {
   return isScenarioTwoWoodland(st.recipe);
 }
 
+// A deferred patch and a growing period earned in the one-tree course are
+// tutorial decisions. Unlike plantings, neither can be reconstructed from a stand.
+function plantingChoice(entry, sessionId) {
+  const advance = entry?.baselines['advance-regen'];
+  if (advance?.sessionId !== sessionId || !Number.isInteger(advance?.year)) return null;
+  const choose = entry.baselines['choose-planting'];
+  if (choose?.sessionId === sessionId && choose.revisit) return 'revisit';
+  return advance.legacyPlanting ? 'legacyPlanting' : null;
+}
+
+function savePlantingChoice(view, saved) {
+  const entry = progress.lessons['02-bringing-on-next-generation'];
+  const choice = plantingChoice(entry, view.sessionId);
+  if (!choice || !saved.checksum || !entry.completedStepIds.includes('review-plant-plan')) return false;
+  entry.savedReadings ??= {};
+  entry.savedReadings[saved.slot] = { checksum: saved.checksum, choice, year: entry.baselines['advance-regen'].year };
+  return true;
+}
+
+// Pausing on the completion card must not let Continue skip to Stage 4
+// after loading an earlier woodland. Leave a started Stage 4 alone.
+function pausedPlantingLesson() {
+  const third = lessonById('02-bringing-on-next-generation');
+  const entry = progress.lessons[third.lessonId];
+  const fourth = progress.lessons[third.completion.nextLessonId];
+  return entry && !fourth?.activeStepId && !fourth?.completed ? third : null;
+}
+
+function restorePlantingChoice(view, slot, restored) {
+  const lesson = activeLesson() || pausedPlantingLesson();
+  if (lesson?.scenarioId !== 'scenario-1' || lesson.stage !== 3) return false;
+  const entry = progress.lessons[lesson.lessonId];
+  const saved = entry.savedReadings?.[slot];
+  const choose = entry.baselines['choose-planting'];
+  const advance = entry.baselines['advance-regen'];
+  // Never carry the previous woodland’s choice into an unrelated slot.
+  const hadChoice = Boolean(choose?.revisit || advance?.legacyPlanting);
+  if (choose) delete choose.revisit;
+  if (advance) delete advance.legacyPlanting;
+  if (!restored?.checksum || saved?.checksum !== restored.checksum || !Number.isInteger(saved.year) ||
+      !['legacyPlanting', 'revisit'].includes(saved.choice) || saved.year > view.source.ecologicalYear) return hadChoice;
+  const sessionId = view.sessionId;
+  entry.baselines['choose-planting'] = { sessionId, revisit: saved.choice === 'revisit' };
+  entry.baselines['advance-regen'] = { sessionId, year: saved.year, legacyPlanting: saved.choice === 'legacyPlanting' };
+  if (!entry.completedStepIds.includes('review-plant-plan')) {
+    entry.activeStepId = 'advance-regen';
+    entry.completedStepIds = lesson.steps.slice(0, lesson.steps.findIndex(s => s.id === entry.activeStepId)).map(s => s.id);
+  }
+  return true;
+}
+
+// Reconcile even the completion card. A named slot can change both the plan
+// and the date of the second planting without changing the course bookmark.
+function reconcilePlanting(lesson, entry, step, snapshot) {
+  const { sessionId } = snapshot.view;
+  const advance = lesson.steps.find(card => card.id === 'advance-regen');
+  const growing = entry.completed || step === advance || step?.id === 'inspect-young-trees';
+  const trees = plantedBeech(snapshot);
+  const choice = growing && plantingChoice(entry, sessionId);
+  const exempt = choice === 'revisit' || (choice === 'legacyPlanting' && snapshot.ecology?.planted?.length > 0);
+  if (!exempt && trees.length < 2) {
+    const needed = !CHECKS.beechQueued(snapshot, { min: 1 }) ? 'choose-planting' :
+      !CHECKS.beechSpotReady(snapshot) ? 'pin-beech' :
+      !CHECKS.beechQueued(snapshot, { min: 2 }) ? 'plant-beech' : 'review-plant-plan';
+    const target = lesson.steps.find(card => card.id === needed);
+    if (!entry.completed && lesson.steps.indexOf(target) >= lesson.steps.indexOf(step)) return false;
+    entry.completed = false;
+    restartFromStep(lesson, entry, target, snapshot);
+    return true;
+  }
+  if (!growing) return false;
+  const prior = entry.baselines[advance.id];
+  const year = (exempt ? null : secondBeechExecutionYear(trees)) ??
+    (prior?.sessionId === sessionId ? prior.year : null) ?? snapshot.view.source.ecologicalYear;
+  if (step !== advance && !CHECKS.stageThreeReviewComplete(snapshot, {}, { year })) {
+    entry.completed = false;
+    restartFromStep(lesson, entry, advance, snapshot);
+  } else if (prior?.sessionId === sessionId && prior.year === year) return false;
+  entry.baselines[advance.id] = { ...captureBaseline(snapshot, advance.id), year, legacyPlanting: choice === 'legacyPlanting' };
+  return true;
+}
+
 export function tutorialAfterRender(st) {
   if (!progress || !st.view) return;
   completePendingReplay(st);
@@ -2661,24 +2759,23 @@ export function tutorialAfterRender(st) {
   const lesson = activeLesson();
   const entry = lesson ? lessonEntry(progress, lesson.lessonId) : null;
   let step = currentStep(lesson, entry);
-  if (step && lesson.scenarioId === 'scenario-1' && st.woodlandChosen && CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter })) {
+  const paused = !lesson && st.woodlandChosen && pausedPlantingLesson();
+  if (paused && CHECKS.woodlandIsStarter(snapshot, { starter: paused.starter })) {
+    const saved = progress.lessons[paused.lessonId];
+    if (saved.completed && reconcilePlanting(paused, saved, null, snapshot)) dirty = true;
+  }
+  const starter = lesson?.scenarioId === 'scenario-1' && st.woodlandChosen && CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter });
+  if (starter && lesson.stage === 3 && lesson.steps.some(card => card.id === 'pin-beech') &&
+      reconcilePlanting(lesson, entry, step, snapshot)) {
+    step = currentStep(lesson, entry);
+    dirty = true;
+  }
+  if (step && starter) {
     const year = st.view.source.ecologicalYear;
     if (lesson.stage === 2 && entry.baselines['follow-up']?.sessionId !== st.view.sessionId) {
       entry.baselines['follow-up'] = entry.baselines.review?.sessionId === st.view.sessionId
         ? entry.baselines.review : captureBaseline(snapshot, 'follow-up');
       dirty = true;
-    }
-    // Reconcile edits, clears and old single-tree drafts before evaluating the active check.
-    if (lesson.stage === 3 && (['pin-beech', 'plant-beech'].includes(step.id) || checkIdsOf(step.check).includes('beechExecuted'))) {
-      const needed = !CHECKS.beechQueued(snapshot, { min: 1 }) ? 'choose-planting' :
-        !CHECKS.beechSpotReady(snapshot) ? 'pin-beech' :
-        !CHECKS.beechQueued(snapshot, { min: 2 }) ? 'plant-beech' : 'review-plant-plan';
-      const target = lesson.steps.find(card => card.id === needed);
-      if (lesson.steps.indexOf(target) < lesson.steps.indexOf(step)) {
-        restartFromStep(lesson, entry, target, snapshot);
-        step = target;
-        dirty = true;
-      }
     }
     const noWork = entry.baselines[step.decisionId]?.noWork;
     if (step.decisionId && (!workPlanEmpty(snapshot) || (noWork && year <= noWork.year &&
@@ -2724,9 +2821,8 @@ export function tutorialAfterRender(st) {
       // A different session (new woodland, Load): re-capture the baseline; nothing is completed by the switch itself.
       const prior = baseline;
       baseline = captureBaseline(snapshot, step.id);
-      if (prior && lesson.scenarioId === 'scenario-1' && Number.isInteger(prior.year) && prior.year <= baseline.year) {
-        if (step.id === 'advance-regen' || step.id === 'cycle-review') baseline.year = prior.year;
-      }
+      if (lesson.scenarioId === 'scenario-1' && step.id === 'cycle-review' &&
+          Number.isInteger(prior?.year) && prior.year <= baseline.year) baseline.year = prior.year;
       entry.baselines[step.id] = baseline;
       dirty = true;
     } else if (baseline.reviewTargetYear === null) {

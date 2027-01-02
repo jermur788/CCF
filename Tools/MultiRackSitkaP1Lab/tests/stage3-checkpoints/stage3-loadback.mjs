@@ -15,6 +15,7 @@ if (output) await mkdir(output, { recursive: true });
 const errors = [];
 for (const route of ['a', 'b']) {
   await withFreshServer(async ({ url }) => {
+    assert.ok(!['33767', '43649', '46593', '34567'].includes(new URL(url).port));
     const browser = await chromium.launch({ executablePath: defaultChromiumExecutable(), headless: true,
       args: chromiumLaunchArgs(width, height) });
     const page = await browser.newPage({ viewport: { width, height } });
@@ -24,6 +25,12 @@ for (const route of ['a', 'b']) {
     await page.addInitScript(() => { window.chrome.webview = { postMessage() {} }; });
     const click = selector => page.locator(selector).click();
     const idle = () => page.waitForFunction(() => !store.state.busy && !store.state.batch && !store.state.queueRunning);
+    async function diagnostics() {
+      await page.evaluate(async () => {
+        window.store = await import('./multi/store.js');
+        window.diag = (await import('./multi/map/view25d/adapter.js')).getActiveView25dDiagnostics;
+      });
+    }
     async function step(id) {
       await page.locator('#learn-step [data-tutorial-step-id="' + id + '"]').waitFor();
       await idle();
@@ -69,10 +76,7 @@ for (const route of ['a', 'b']) {
       if (!await page.isVisible('#checkpoint-agent')) await click('#playtest-checkpoints summary');
       await click('#checkpoint-agent');
       await settled();
-      await page.evaluate(async () => {
-        window.store = await import('./multi/store.js');
-        window.diag = (await import('./multi/map/view25d/adapter.js')).getActiveView25dDiagnostics;
-      });
+      await diagnostics();
       await firstBeech(page, step);
       await save('earlier');
       await click('[data-lens-btn="regeneration"]');
@@ -105,6 +109,12 @@ for (const route of ['a', 'b']) {
         assert.match(await page.innerText('#lesson-refusal'), /Finish the current step/);
         await step('pin-beech');
       } else {
+        await page.reload();
+        await throughIntroduction(page);
+        await diagnostics();
+        await click('#start-guided');
+        await settled();
+        await step('pin-beech');
         await load('reviewed');
         await step('inspect-young-trees');
         await click('#tutorial-continue');

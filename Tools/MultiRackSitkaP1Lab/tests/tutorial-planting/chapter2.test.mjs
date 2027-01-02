@@ -1528,6 +1528,99 @@ async function liveLessonCases() {
     assert.equal(ctx.step(), 'choose-planting', 'the older oak and a Spot Clear do not count');
   });
 
+  const beech = (id, plantingYear) => ({ juvenileId: id, areaId: 'MA-B', speciesId: 'beech', plantingYear, isActive: true });
+  const growing = (year, step = 'advance-regen') => storedProgress(EXPECTED_STEPS.slice(0, EXPECTED_STEPS.indexOf(step)), step,
+    { 'pin-beech': { sessionId: 'session-reg' }, 'advance-regen': { sessionId: 'session-reg', year } });
+
+  await regressionCase('Stage 3: a later planting date delays inspection, an earlier one restores it, even after death', async () => {
+    const ctx = await startCase('review-date', growing(32, 'inspect-young-trees'));
+    const { world } = ctx;
+    world.sessionId = 'loaded-later';
+    world.planted = [beech('third', 41), beech('first', 31), beech('second', 39)];
+    await settleWith(ctx);
+    assert.equal(ctx.step(), 'advance-regen');
+    assert.equal(baselineOf(ctx, 'advance-regen').year, 38);
+    world.sessionId = 'loaded-earlier';
+    world.planted = [beech('first', 35), beech('second', 37)];
+    for (const tree of world.planted) Object.assign(tree, { alive: false, isActive: false });
+    await settleWith(ctx);
+    assert.equal(ctx.step(), 'inspect-young-trees');
+    assert.equal(baselineOf(ctx, 'advance-regen').year, 36);
+    await ctx.continue();
+    assert.equal(ctx.progress().lessons[LESSON.lessonId].completed, true);
+    world.sessionId = 'loaded-empty';
+    world.planted = [];
+    await settleWith(ctx);
+    assert.equal(ctx.step(), 'choose-planting');
+    assert.equal(ctx.progress().lessons[LESSON.lessonId].completed, false);
+  });
+
+  await regressionCase('Stage 3: loading while paused on the completion card reopens the unfinished planting', async () => {
+    const ctx = await startCase('paused-load', growing(36, 'inspect-young-trees'));
+    ctx.world.planted = [beech('first', 37), beech('second', 37)];
+    await settleWith(ctx);
+    await ctx.continue();
+    assert.equal(ctx.progress().lessons[LESSON.lessonId].completed, true);
+    hooks.exitGuidedTutorial();
+    ctx.world.sessionId = 'restored';
+    ctx.world.planted.pop();
+    await settleWith(ctx);
+    const course = ctx.progress();
+    assert.equal(course.activeLessonId, null);
+    assert.equal(course.lessons[LESSON.lessonId].completed, false);
+    assert.equal(course.lessons[LESSON.lessonId].activeStepId, 'pin-beech');
+  });
+
+  await regressionCase('Stage 3: a save ahead of the card uses the recorded execution date through reload', async () => {
+    const ctx = await startCase('ahead', begun());
+    ctx.world.planted = [beech('first', 34), beech('second', 38)];
+    await settleWith(ctx);
+    assert.equal(ctx.step(), 'advance-regen');
+    assert.equal(baselineOf(ctx, 'advance-regen').year, 37);
+    const reload = await startCase('ahead-reload', ctx.progress().lessons);
+    reload.world.planted = ctx.world.planted;
+    await settleWith(reload);
+    assert.equal(reload.step(), 'advance-regen');
+    reload.world.year = 41;
+    await settleWith(reload);
+    assert.equal(reload.step(), 'inspect-young-trees');
+    reload.world.sessionId = 'loaded-two-drafts';
+    reload.world.planted = [];
+    for (const xm of [4, 10]) reload.world.queue('Plant', 'MA-B', 'beech', { ...at, xm });
+    reload.world.approve();
+    await settleWith(reload);
+    assert.equal(reload.step(), 'review-plant-plan');
+  });
+
+  for (const route of ['revisit', 'legacy-beech', 'legacy-oak']) {
+    await regressionCase('Stage 3: keep ' + route + ' on reload and exact slot restore only', async () => {
+      const entry = storedProgress(['gap', 'inspect-gap', 'choose-planting', 'review-plant-plan'], 'advance-regen',
+        { 'choose-planting': { sessionId: 'session-reg', revisit: route === 'revisit' },
+          'advance-regen': { sessionId: 'session-reg', year: 38 } });
+      const ctx = await startCase(route, entry);
+      if (route === 'revisit') ctx.world.planted = [];
+      if (route === 'legacy-beech') ctx.world.planted = [beech('first', 39)];
+      await settleWith(ctx);
+      assert.equal(ctx.step(), 'advance-regen');
+      hooks.lessonSaved(state.view, { slot: 'patch', checksum: 'saved' });
+      const reload = await startCase(route + '-reload', ctx.progress().lessons);
+      reload.world.planted = ctx.world.planted;
+      await settleWith(reload);
+      assert.equal(reload.step(), 'advance-regen');
+      reload.world.sessionId = 'different';
+      hooks.lessonLoaded(reload.world.frame(['MA-A', 'MA-B']).view, 'patch', { checksum: 'other' });
+      await settleWith(reload);
+      assert.equal(reload.step(), route === 'legacy-beech' ? 'pin-beech' : 'choose-planting');
+      reload.world.sessionId = 'restored';
+      hooks.lessonLoaded(reload.world.frame(['MA-A', 'MA-B']).view, 'patch', { checksum: 'saved' });
+      await settleWith(reload);
+      assert.equal(reload.step(), 'advance-regen');
+      reload.world.year = 42;
+      await settleWith(reload);
+      assert.equal(reload.step(), 'inspect-young-trees');
+    });
+  }
+
   await regressionCase('Stage 3: executing both beech moves on once, then waits for the four-year review', async () => {
     const ctx = await startCase('live-genuine', begun());
     const { world } = ctx;

@@ -182,8 +182,10 @@ test('Stage 3 counts beech once, regardless of shelter, and waits for execution'
   assert.equal(CHECKS.beechExecuted(snapshot), false);
   ecology.pendingPlanting = [];
   assert.equal(CHECKS.beechExecuted(snapshot), true);
-  ecology.planted[0].isActive = false;
-  assert.equal(CHECKS.beechExecuted(snapshot), false);
+  for (const tree of ecology.planted) Object.assign(tree, { isActive: false, alive: false });
+  assert.equal(CHECKS.beechExecuted(snapshot), true, 'death does not undo execution');
+  ecology.planted[0].juvenileId = '';
+  assert.equal(CHECKS.beechExecuted(snapshot), false, 'a planting still needs its engine ID');
 });
 
 test('Stage 3 never forwards a lesson or opens a look-only walk', () => {
