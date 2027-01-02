@@ -167,25 +167,58 @@ test('an empty plan is distinct from an executed cycle and includes work on both
   assert.equal(workPlanEmpty({ view: v, stage4: { jayWindstorms: { pendingSalvage: [{}] } } }), false);
 });
 
-for (const speciesId of ['sessile-oak', 'beech']) test(speciesId + ' needs the corresponding shelter and resolved work', () => {
-  const v = view();
-  const plant = { areaId: 'A', xm: 4, zm: 17, speciesId, kind: 'Plant' };
-  const shelter = { ...plant, kind: 'Shelter', areaId: 'B' };
-  const ecology = { pendingPlanting: [plant, shelter] };
-  assert.equal(CHECKS.shelteredPlantQueued({ ecology }), false);
-  shelter.areaId = 'A';
-  assert.equal(CHECKS.shelteredPlantQueued({ ecology }), true);
-  ecology.planted = [{ ...plant, juvenileId: 'p', isActive: false }];
-  ecology.shelters = [{ juvenileId: 'p' }];
-  assert.equal(CHECKS.shelteredPlantExecuted({ view: v, ecology }), false);
+test('Stage 3 counts beech once, regardless of shelter, and waits for execution', () => {
+  const plant = { kind: 'Plant', speciesId: 'beech' };
+  const ecology = { pendingPlanting: [{ ...plant, speciesId: 'sessile-oak' }, { ...plant, kind: 'Shelter' }] };
+  const snapshot = { view: view(), ecology };
+  assert.equal(CHECKS.beechQueued(snapshot, { min: 1 }), false);
+  ecology.pendingPlanting.push(plant);
+  assert.equal(CHECKS.beechQueued(snapshot, { min: 1 }), true);
+  assert.equal(CHECKS.beechQueued(snapshot, { min: 2 }), false);
+  ecology.planted = [{ speciesId: 'beech', juvenileId: 'one', isActive: true }];
+  assert.equal(CHECKS.beechQueued(snapshot, { min: 2 }), true);
+  assert.equal(CHECKS.beechExecuted(snapshot), false);
+  ecology.planted.push({ speciesId: 'beech', juvenileId: 'two', isActive: true });
+  assert.equal(CHECKS.beechExecuted(snapshot), false);
   ecology.pendingPlanting = [];
-  assert.equal(CHECKS.shelteredPlantExecuted({ view: v, ecology }), true);
-  ecology.shelters[0].juvenileId = 'other';
-  assert.equal(CHECKS.shelteredPlantExecuted({ view: v, ecology }), false);
+  assert.equal(CHECKS.beechExecuted(snapshot), true);
+  for (const tree of ecology.planted) Object.assign(tree, { isActive: false, alive: false });
+  assert.equal(CHECKS.beechExecuted(snapshot), true, 'death does not undo execution');
+  ecology.planted[0].juvenileId = '';
+  assert.equal(CHECKS.beechExecuted(snapshot), false, 'a planting still needs its engine ID');
 });
 
+test('Stage 3 never forwards a lesson or opens a look-only walk', () => {
+  for (const stage of ['stage-three', 'plant-beech']) {
+    const settings = walkSettings({ contract: 2, liveMarking: true }, 'rack', false, 1, 'gap', stage);
+    assert.deepEqual(settings, { mode: 'mark', objective: null, walkKind: 'rack' });
+    const registration = { ...settings, state: 'opening', rackIndex: 1 };
+    const send = changes => walkMessage('bridge', 1, 'rack', settings, { ...registration, ...changes }, stage);
+    assert.deepEqual(send({}), { type: 'ccf-walk-rack-3d', bridgeUrl: 'bridge', rackIndex: 1, observeOnly: false, walkKind: 'rack' });
+    for (const changes of [{ mode: 'observe' }, { objective: { id: 's1-gap' } }, { rackIndex: 0 }]) assert.equal(send(changes), null);
+  }
+});
+
+for (const id of ['gap', 'inspect-gap', 'choose-planting', 'review-plant-plan', 'advance-regen', 'inspect-young-trees']) {
+  test('resume the previous four-stage course at ' + id, () => {
+    const saved = freshState();
+    saved.activeLessonId = third;
+    const entry = lessonEntry(saved, third);
+    entry.course = 4;
+    entry.activeStepId = id;
+    const old = lessonById(third).steps.map(s => s.id).filter(s => !['pin-beech', 'plant-beech'].includes(s));
+    entry.completedStepIds = old.slice(0, old.indexOf(id));
+    const updated = migrate(saved);
+    assert.deepEqual(migrate(updated), updated);
+    assert.equal(updated.lessons[third].activeStepId, id);
+    for (const added of ['pin-beech', 'plant-beech']) {
+      assert.equal(updated.lessons[third].completedStepIds.includes(added), old.indexOf(id) >= 3);
+    }
+  });
+}
+
 for (const [stage, rackIndex, mode] of [['pocket', 0, 'mark'], ['replicate', 0, 'mark'],
-  ['follow-up', 0, 'mark'], ['gap', 1, 'observe'], ['closing', 0, 'observe']]) {
+  ['follow-up', 0, 'mark'], ['closing', 0, 'observe']]) {
   test(stage + ' accepts only the registered return and never forwards an objective to the launcher', () => {
     const settings = walkSettings({ contract: 2, liveMarking: true }, 'rack', false, rackIndex, 'walk-mark', stage);
     assert.equal(settings.mode, mode);
@@ -213,6 +246,5 @@ test('only the guided follow-up redirects a Rack 2 launch to Rack 1', () => {
     const target = walkTarget(1, index => index === 0 ? stage : null);
     assert.deepEqual(target, stage === 'follow-up' ? { index: 0, stage } : { index: 1, stage: null });
   }
-  assert.deepEqual(walkTarget(1, () => 'gap'), { index: 1, stage: 'gap' });
   assert.equal(walkSettings({ contract: 2, liveMarking: true }, 'rack', true, 0, 'follow-up', 'follow-up').objective, null);
 });

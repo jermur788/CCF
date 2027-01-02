@@ -25,6 +25,8 @@ export const TUTORIAL_TOPICS = Object.freeze({
   '02-bringing-on-next-generation/gap': 'regeneration-lens',
   '02-bringing-on-next-generation/inspect-gap': 'regeneration-lens',
   '02-bringing-on-next-generation/choose-planting': 'planting-shelters',
+  '02-bringing-on-next-generation/pin-beech': 'regeneration-lens',
+  '02-bringing-on-next-generation/plant-beech': 'planting-shelters',
   '02-bringing-on-next-generation/review-plant-plan': 'work-plans',
   '02-bringing-on-next-generation/advance-regen': 'planting-shelters',
   '02-bringing-on-next-generation/inspect-young-trees': 'planting-shelters',

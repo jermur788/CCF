@@ -15,6 +15,7 @@ internal sealed partial class PlayerApi
         JsonElement Objective = default, JsonElement Preferences = default, JsonElement GroundPin = default);
     private sealed record CancelWalkRequest(Guid WalkId);
     private sealed record MarkChange(string TreeId, string? Before, string? After);
+    private sealed record WalkPlanting(string OrderId, string Kind, string AreaId, string? SpeciesId, double xM, double zM);
 
     private sealed class Walk(int? rackIndex, MultiAreaFence? fence = null, LiveWalkSettings? live = null,
         WalkPreferences? preferences = null)
@@ -30,7 +31,7 @@ internal sealed partial class PlayerApi
         public WalkPreferences Preferences { get; } = preferences ?? WalkPreferences.Default;
         public LiveRequestCache Requests { get; } = new();
         // Draft planting and shelter orders this walk added, as they appear in the walk reply.
-        public List<object> Planting { get; } = [];
+        public List<WalkPlanting> Planting { get; } = [];
         private readonly Dictionary<string, MarkChange> changes = new(StringComparer.Ordinal);
 
         public void Record(string treeId, string? before, string mark)

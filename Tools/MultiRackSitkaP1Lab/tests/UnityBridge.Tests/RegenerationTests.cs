@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 static class RegenerationTests
 {
     private static readonly string[] RackKeys = ["stand", "rack", "bufferM", "fence", "workPlanApproved", "trees",
-        "plantedSaplings", "stumps", "observeOnly", "walk", "objective", "progress", "rivalsOf", "regeneration"];
+        "plantedSaplings", "stumps", "observeOnly", "walk", "objective", "progress", "rivalsOf", "regeneration", "plannedPlanting"];
     private static readonly string[] CellKeys = ["column", "row", "centreXM", "centreZM", "light", "bramble", "bracken", "bands"];
     private static readonly string[] BandKeys = ["speciesId", "heightM", "establishYear", "originYear", "abundance",
         "represented", "expectedBrowsedFraction", "browseAssessmentYear"];
@@ -174,7 +174,7 @@ static class RegenerationTests
         string where = $"rack {index}, year {rack["stand"]!["year"]}";
         void Check(bool ok, string label) => h.Check(ok, label + ", " + where);
         bool Same(JsonNode? actual, JsonNode? expected) => JsonNode.DeepEquals(actual, expected);
-        Check(Keys(rack).SequenceEqual(RackKeys), "older rack fields keep their order and regeneration is last");
+        Check(Keys(rack).SequenceEqual(RackKeys), "older rack fields keep their order and plannedPlanting is last");
         var regeneration = rack["regeneration"]!;
         Check(Keys(regeneration).SequenceEqual(["gridCellM", "cells", "naturalPlants"]) && (double)regeneration["gridCellM"]! == 2.5, "regeneration keys");
 

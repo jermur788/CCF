@@ -679,24 +679,32 @@ function cycleExecuted(snapshot, params, baseline) {
       event.ecologicalYear === baseline.year && event.workRevision <= view.source.workRevision));
 }
 
-export function shelteredPlant(snapshot) {
-  const { ecology } = snapshot;
-  const shelters = listOf(ecology, 'shelters');
-  return listOf(ecology, 'planted').find(tree => speciesWanted(null, tree.speciesId) && tree.juvenileId &&
-    shelters.some(item => item.juvenileId === tree.juvenileId));
+// Both racks of the Scenario 1 starter are in the same engine readout.
+// A planted tree still belongs in the lesson if it died or grew out of the sapling list.
+export function plantedBeech({ ecology }) {
+  return listOf(ecology, 'planted').filter(tree => tree?.speciesId === 'beech' &&
+    typeof tree.juvenileId === 'string' && tree.juvenileId.length > 0);
 }
 
-function shelteredPlantQueued(snapshot) {
-  if (shelteredPlant(snapshot)) return true;
-  const { ecology } = snapshot;
-  const orders = [...listOf(ecology, 'pendingPlanting'), ...listOf(ecology, 'approvedPlanting')];
-  const plants = [...orders.filter(order => order.kind === 'Plant'), ...listOf(ecology, 'planted')];
-  return plants.some(tree => speciesWanted(null, tree.speciesId) && Number.isFinite(tree.xm) && Number.isFinite(tree.zm) &&
-    orders.some(order => order.kind === 'Shelter' && order.areaId === tree.areaId && order.xm === tree.xm && order.zm === tree.zm));
+// Phase2Planting records the first growing year (the year after Execute).
+// Later plantings must not restart the wait for the first pair.
+export function secondBeechExecutionYear(trees) {
+  const years = trees.map(tree => tree.plantingYear).filter(year => isCount(year) && year > 0);
+  return years.length >= 2 ? years.sort((a, b) => a - b)[1] - 1 : null;
 }
 
-function shelteredPlantExecuted(snapshot) {
-  return Boolean(shelteredPlant(snapshot)) && workPlanEmpty(snapshot);
+function beechQueued(snapshot, { min }) {
+  const orders = [...listOf(snapshot.ecology, 'pendingPlanting'), ...listOf(snapshot.ecology, 'approvedPlanting')];
+  return plantedBeech(snapshot).length + orders.filter(order => order.kind === 'Plant' && order.speciesId === 'beech').length >= min;
+}
+
+function beechSpotReady(snapshot) {
+  return Boolean(snapshot.groundPin && rackIdsOf(snapshot.view)?.includes(snapshot.groundPin.rackId)) ||
+    beechQueued(snapshot, { min: 2 });
+}
+
+function beechExecuted(snapshot) {
+  return plantedBeech(snapshot).length >= 2 && workPlanEmpty(snapshot);
 }
 
 function independentReview(snapshot, params, baseline) {
@@ -742,7 +750,7 @@ function habitatTreeCountAtLeast(snapshot, params) {
 }
 
 export const CHECKS = Object.freeze({
-  woodlandIsStarter, rackOneCrops, firstThinningDone, cycleExecuted, shelteredPlantQueued, shelteredPlantExecuted, independentReview,
+  woodlandIsStarter, rackOneCrops, firstThinningDone, cycleExecuted, beechQueued, beechSpotReady, beechExecuted, independentReview,
   cropTreeCountIncreased,
   cropTreeCountAtLeast,
   competitionShownForCropTree,

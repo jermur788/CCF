@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { chromiumLaunchArgs, defaultChromiumExecutable, withFreshServer } from '../shared/chromium-boot.mjs';
 import { throughIntroduction } from '../shared/opening-flow.mjs';
+import { firstBeech, pinBeech } from './beech-map.mjs';
 import { scenarioOneLessonIds } from '../../src/Ui/multi/tutorial/curriculum.js';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -118,59 +119,32 @@ await withFreshServer(async ({ baseUrl, url, xdg }) => {
     await click('#walk-rack');
     await page.waitForFunction(n => messages.slice(n).some(m => m.type === 'ccf-walk-rack-3d'), previous);
     const registration = await api('unity-bridge/walk');
-    assert.equal(registration.mode, pin ? 'mark' : 'observe');
-    if (!pin) assert.equal(registration.objective.id, 's1-gap');
+    assert.equal(registration.mode, 'mark');
+    assert.equal(registration.objective ?? null, null);
     const { leaseId } = await api('unity-bridge/lock', {});
     try {
       const snap = await api('unity-bridge/rack-snapshot?rack=' + registration.rackIndex);
       assert.equal(snap.stand.year, 8);
-      if (pin) {
-        assert.deepEqual(registration.groundPin, pin);
-        const point = { areaId: pin.rackId, xM: pin.x, zM: pin.z };
-        const reply = await api('unity-bridge/proposals', { leaseId, walkId: registration.walkId,
-          fence: snap.fence, requestId: crypto.randomUUID(), planting: [
-            { ...point, kind: 'Plant', speciesId: 'beech' }, { ...point, kind: 'Shelter' }] });
-        assert.deepEqual(reply.planting.results.map(r => r.code), ['Accepted', 'Accepted']);
-      }
+      assert.deepEqual(registration.groundPin, pin);
+      const point = { areaId: pin.rackId, xM: pin.x, zM: pin.z };
+      const reply = await api('unity-bridge/proposals', { leaseId, walkId: registration.walkId,
+        fence: snap.fence, requestId: crypto.randomUUID(), planting: [
+          { ...point, kind: 'Plant', speciesId: 'beech' }, { ...point, kind: 'Shelter' }] });
+      assert.deepEqual(reply.planting.results.map(r => r.code), ['Accepted', 'Accepted']);
     } finally { await api('unity-bridge/unlock', { leaseId }); }
     await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
   }
   async function plant() {
-    await walk();
-    await step('inspect-gap');
-    await click('#overlays-toggle');
-    await click('[data-overlay-choice="light"]');
-    await click('#overlays-close');
-    await click('[data-lens-btn="regeneration"]');
-    await click('#mode-cell');
-    await click('#zoom-fit');
-    await page.waitForFunction(() => !diag().camera.snap.animating);
-    const point = await page.evaluate(() => {
-      const area = store.currentArea(), d = diag();
-      for (const cell of [...store.s4Area(area.areaId).ground].sort((a, b) => b.lightIndex - a.lightIndex)) {
-        const p = d.projectWorldToClient(area.extent.minXM + cell.centreU, cell.elevationM || 0,
-          area.extent.minZM + area.extent.sideM - cell.centreV);
-        if (!p || document.elementFromPoint(p.clientX, p.clientY)?.tagName !== 'CANVAS') continue;
-        const hit = d.hitTestClientPoint(p.clientX, p.clientY);
-        if (hit?.hitKind === 'ground' && hit.areaId === area.areaId &&
-            area.trees.every(t => !t.isLiving || Math.hypot(t.xm - hit.xM, t.zm - hit.zM) >= 1.4)) return [p.clientX, p.clientY];
-      }
-    });
-    assert.ok(point);
-    await page.mouse.click(...point);
-    await click('#cell-pin');
-    const pin = await page.evaluate(() => store.readGroundPin());
-    assert.ok(pin);
-    await click('#tutorial-continue');
-    await step('choose-planting');
+    await firstBeech(page, step);
+    const pin = await pinBeech(page, step);
     await walk(pin);
     await step('review-plant-plan');
     if (await page.isHidden('#approve')) await click('#workplan-open');
     await click('#approve');
     await click('#execute:enabled');
     await step('advance-regen');
-    assert.ok(await page.evaluate(() => store.state.ecology.planted.some(t => t.speciesId === 'beech')));
-    console.log('Executed sheltered beech', pin);
+    assert.ok(await page.evaluate(() => store.state.ecology.planted.filter(t => t.isActive && t.speciesId === 'beech').length >= 2));
+    console.log('Executed both beech', pin);
   }
   try {
     await page.goto(url);

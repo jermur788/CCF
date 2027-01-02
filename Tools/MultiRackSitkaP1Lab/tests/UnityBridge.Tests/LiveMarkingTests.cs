@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 static class LiveMarkingTests
 {
     // Appended after every contract-1 field, in this order. Program.cs checks the full key order with these.
-    public static readonly string[] AddedRackKeys = ["observeOnly", "walk", "objective", "progress", "rivalsOf", "regeneration"];
+    public static readonly string[] AddedRackKeys = ["observeOnly", "walk", "objective", "progress", "rivalsOf", "regeneration", "plannedPlanting"];
     public static readonly string[] AddedTreeKeys = ["form", "candidate"];
 
     private const string Bridge = "unity-bridge/";
@@ -43,7 +43,7 @@ static class LiveMarkingTests
 
         // --- status and a snapshot with no walk
         var status = await h.Call(Status);
-        Check(Keys(status).SequenceEqual(["locked", "remainingSeconds", "liveMarking", "contract", "walkPreferences", "draftPlanting"]) &&
+        Check(Keys(status).SequenceEqual(["locked", "remainingSeconds", "liveMarking", "contract", "walkPreferences", "draftPlantingRemoval", "draftPlanting"]) &&
             (bool)status["liveMarking"]! && (int)status["contract"]! == 2 && !(bool)status["locked"]! &&
             (bool)status["walkPreferences"]!, "status reports contract 2 and walk preferences");
         var frame = await h.Call("multi/view");
