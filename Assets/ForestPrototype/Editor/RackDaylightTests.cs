@@ -15,7 +15,7 @@ public sealed class RackDaylightTests
     {
         Assert.That(RackDaylight.Sun, Is.EqualTo(.42f));
         Assert.That(RackDaylight.Haze, Is.EqualTo(.0075f));
-        Assert.That(RackDaylight.HazeColour, Is.EqualTo(new Color(.6404f, .673f, .6872f)));
+        Assert.That(RackDaylight.HazeColour, Is.EqualTo(new Color(.84f, .89f, .93f)));
         Assert.That((RackDaylight.Exposure, RackDaylight.Contrast, RackDaylight.Saturation),
             Is.EqualTo((.45f, 7f, 2f)));
     }
@@ -97,9 +97,9 @@ public sealed class RackDaylightTests
                 Assert.That(RenderSettings.skybox.HasProperty("_CloudRange"), Is.True);
                 // Linear shader input, before the walk's fixed exposure and tone curve.
                 var range = RenderSettings.skybox.GetVector("_CloudRange");
-                Assert.That(Mathf.InverseLerp(.235f, .42f, range.x), Is.InRange(.4f, .6f));
-                Assert.That(Mathf.InverseLerp(.405f, 1.34f, range.y), Is.InRange(.4f, .6f));
-                Assert.That(RackDaylight.HazeColour.r, Is.InRange(.638f, .662f));
+                Assert.That(range.x, Is.EqualTo(.76f).Within(.001f));
+                Assert.That(range.y, Is.EqualTo(1.42f).Within(.001f));
+                Assert.That(RenderSettings.fogColor, Is.EqualTo(RackDaylight.HazeColour));
                 Assert.That(settings.antialiasing, Is.EqualTo(AntialiasingMode.SubpixelMorphologicalAntiAliasing));
                 Assert.That(RenderSettings.skybox.mainTexture, Is.SameAs(source.mainTexture));
                 Assert.That(Shader.GetGlobalVector("_RackFloorMapping"), Is.EqualTo(Vector4.zero));
