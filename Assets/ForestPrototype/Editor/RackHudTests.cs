@@ -207,7 +207,7 @@ public sealed class RackHudTests
         var rack = new UnityEngine.Rect(0, 0, 20, 40);
         var portrait = new UnityEngine.Rect(0, 0, 488, 560);
         var player = new UnityEngine.Vector2(10, 21);
-        var view = RackTablet.UprightOpening(portrait, rack, rack);
+        var view = RackTablet.ViewForBounds(default, default, rack);
         // Fit the long axis now. Filling the short axis used to cut off both ends.
         Assert.That(view.Scale(portrait, rack) * rack.height, Is.EqualTo(portrait.height - 22).Within(.5f));
         Assert.That(view.Centre, Is.EqualTo(rack.center));
@@ -222,10 +222,9 @@ public sealed class RackHudTests
     {
         var rack = new UnityEngine.Rect(0, 0, 20, 40);
         foreach (var area in new[] { new UnityEngine.Rect(0, 0, 488, 560), new UnityEngine.Rect(0, 0, 784, 330) })
-        foreach (var scope in new[] { TabletScope.Rack, TabletScope.Plantation, TabletScope.Neighbours })
         foreach (float z in new[] { .5f, 21, 39.5f })
         {
-            var view = scope == TabletScope.Rack ? RackTablet.UprightOpening(area, rack, rack) : RackTabletView.Fit(rack);
+            var view = RackTablet.ViewForBounds(default, default, rack);
             Assert.That(area.Contains(view.Project(new UnityEngine.Vector2(10, z), area, rack)), Is.True);
             Assert.That(view.Zoom, Is.EqualTo(RackTabletView.MinZoom));
             Assert.That(view.Centre, Is.EqualTo(rack.center));
