@@ -1511,7 +1511,8 @@ internal sealed class RackStand
                 (tree == null || tree == inspection),
             saplings: saplingPoints, plannedPlanting: planting?.MapPoints,
             year: session.Year, journal: session.Journal, homeRack: currentRack == session.Rack, hasProgress: session.HasProgress,
-            beechGoal: session.Goal, returnLocked: ReturnLocked, mapPin: mapPin));
+            plantingGoal: session.Goal, targetSpeciesId: session.TargetSpeciesId,
+            returnLocked: ReturnLocked, mapPin: mapPin));
         ShowDestination(display.Hud == FootHud.Hidden ? default : destination);
     }
 }

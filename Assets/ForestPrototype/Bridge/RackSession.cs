@@ -31,7 +31,7 @@ internal sealed class RackCandidates
     public bool Habitat(string id) => habitat.Contains(id);
 }
 
-internal enum BeechGoal { None, OtherRack, Waiting, Elsewhere, Complete, Planned, Planted }
+internal enum PlantingGoal { None, OtherRack, Waiting, Elsewhere, Complete, Planned, Planted }
 
 internal enum RackVisit { Free, First, SecondHalf, AfterThinning, FollowUp, Gap, Closing }
 
@@ -137,18 +137,19 @@ internal sealed class RackSession : IDisposable
     public bool CanPlant => CanMark && PlantingWalk && plantingSupported && areaId != null;
     public RackGroundPin PlantingPin { get; private set; }
     int? pinNeighbour;
-    readonly HashSet<string> nearBeech = new(), otherBeech = new();
-    BeechGoal existingBeech;
-    public BeechGoal Goal
+    public string TargetSpeciesId { get; private set; } = "beech";
+    readonly HashSet<string> atPinOrders = new(), elsewhereOrders = new();
+    PlantingGoal existingGoal;
+    public PlantingGoal Goal
     {
         get
         {
-            if (PlantingPin == null || !Ready || Closing || Problem != null) return BeechGoal.None;
-            if (existingBeech != BeechGoal.None) return existingBeech;
-            if (!CanPlant) return BeechGoal.None;
-            if (pinNeighbour.HasValue) return BeechGoal.OtherRack;
-            if (nearBeech.Count > 0) return BeechGoal.Complete;
-            return otherBeech.Count > 0 ? BeechGoal.Elsewhere : BeechGoal.Waiting;
+            if (PlantingPin == null || !Ready || Closing || Problem != null) return PlantingGoal.None;
+            if (existingGoal != PlantingGoal.None) return existingGoal;
+            if (!CanPlant) return PlantingGoal.None;
+            if (pinNeighbour.HasValue) return PlantingGoal.OtherRack;
+            if (atPinOrders.Count > 0) return PlantingGoal.Complete;
+            return elsewhereOrders.Count > 0 ? PlantingGoal.Elsewhere : PlantingGoal.Waiting;
         }
     }
     bool plantingSupported;
@@ -662,15 +663,15 @@ internal sealed class RackSession : IDisposable
             if (pinNeighbour is int neighbour)
                 target = refresh ? await ReadNeighbour(neighbour) :
                     prefetched.FirstOrDefault(r => (int?)r?["rack"]?["index"] == neighbour);
-            ReadBeech(target);
-            if (Approved && existingBeech == BeechGoal.None) PlantingPin = null;
+            ReadPlantingGoal(target);
+            if (Approved && existingGoal == PlantingGoal.None) PlantingPin = null;
         }
         // A completed, approved plan stays read-only even when it shows the return prompt.
         if (ObjectiveId is "s1-after-thinning" or "s1-closing" || ObjectiveId == "s1-gap" && PlantingPin == null)
             Restrict("Look only");
         if (!refresh)
         {
-            Visit = Approved && existingBeech != BeechGoal.None ? RackVisit.Free :
+            Visit = Approved && existingGoal != PlantingGoal.None ? RackVisit.Free :
                 ResolveVisit(ObjectiveId, Rack, Year, ObserveOnly, pocket, replicate);
             if (ObjectiveId == null && Year == 4 && Rack is 0 or 1 &&
                 (int?)data["stand"]?["rackCount"] == 2 && await StarterWoodland(next))
@@ -732,31 +733,31 @@ internal sealed class RackSession : IDisposable
     }
 
     // Rebuild on every authoritative snapshot. Only this visit's orders belong in Undo.
-    void ReadBeech(JObject data)
+    void ReadPlantingGoal(JObject data)
     {
-        existingBeech = BeechGoal.None;
-        nearBeech.Clear();
-        otherBeech.Clear();
+        existingGoal = PlantingGoal.None;
+        atPinOrders.Clear();
+        elsewhereOrders.Clear();
         if (data == null) return;
         string targetArea = (string)data["rack"]["areaId"];
         bool Near(JObject plant) => AtWaymark(RackStand.Number(plant, "xM"), RackStand.Number(plant, "zM"));
         if (data["plannedPlanting"] is JArray orders)
             foreach (var order in orders.OfType<JObject>())
             {
-                if ((string)order["kind"] != "Plant" || (string)order["speciesId"] != "beech" ||
+                if ((string)order["kind"] != "Plant" || (string)order["speciesId"] != TargetSpeciesId ||
                     (string)order["areaId"] != targetArea || (string)order["state"] is not ("pending" or "approved")) continue;
                 string id = RackStand.Text(order, "orderId");
                 if (!Approved && !pinNeighbour.HasValue && PlantingIndex(id) >= 0)
-                    (Near(order) ? nearBeech : otherBeech).Add(id);
-                else if (Near(order)) existingBeech = BeechGoal.Planned;
+                    (Near(order) ? atPinOrders : elsewhereOrders).Add(id);
+                else if (Near(order)) existingGoal = PlantingGoal.Planned;
             }
         // The bridge includes only living, active planted juveniles, never natural regeneration.
         if (data["plantedSaplings"] is JArray saplings && saplings.OfType<JObject>().Any(plant =>
-            (string)plant["species"] == "EuropeanBeech" && Near(plant)))
-            existingBeech = BeechGoal.Planted;
+            RackSaplings.EngineId((string)plant["species"]) == TargetSpeciesId && Near(plant)))
+            existingGoal = PlantingGoal.Planted;
     }
 
-    internal static bool OffersBeech(int year, string id, bool eligibleRack, bool validPin) =>
+    internal static bool OffersPlantingGoal(int year, string id, bool eligibleRack, bool validPin) =>
         eligibleRack && year >= 8 && validPin &&
         id is not ("s1-pocket" or "s1-replicate" or "s1-walk-mark" or "s1-after-thinning" or "s1-follow-up" or "s1-closing");
 
@@ -780,7 +781,12 @@ internal sealed class RackSession : IDisposable
         }
         // Approval can show an existing result but never enables the spade or marking.
         bool eligible = !ObserveOnly || Approved && (string)data["walk"]?["walkKind"] == "rack";
-        bool guided = OffersBeech(Year, ObjectiveId, eligible, pin != null);
+        bool guided = OffersPlantingGoal(Year, ObjectiveId, eligible, pin != null);
+        // Only the complete Stage 4 lesson changes the legacy waymark. Compare tokens
+        // without coercion so malformed or future lesson data cannot interrupt a walk.
+        if (guided && JToken.DeepEquals(data["walk"]?["lesson"], new JObject {
+            ["id"] = "s1-04-expanding-light", ["stage"] = 4, ["plantSpeciesId"] = "sessile-oak"
+        })) TargetSpeciesId = "sessile-oak";
         if (Approved)
         {
             if (guided) PlantingPin = pin;
@@ -1283,8 +1289,8 @@ internal sealed class RackSession : IDisposable
         lastPlantZ = (float)plant["zM"];
         sincePlanting.Restart();
         history.Add((order, null, extras));
-        if (PlantingPin != null && (string)plant["speciesId"] == "beech")
-            (AtWaymark(lastPlantX, lastPlantZ) ? nearBeech : otherBeech).Add(order);
+        if (PlantingPin != null && (string)plant["speciesId"] == TargetSpeciesId)
+            (AtWaymark(lastPlantX, lastPlantZ) ? atPinOrders : elsewhereOrders).Add(order);
         PlantingConfirmed?.Invoke(plant);
         if (refused.Count > 0) Notice?.Invoke("Planting added. " + string.Join(" ", refused));
     }
@@ -1314,8 +1320,8 @@ internal sealed class RackSession : IDisposable
             {
                 sincePlanting.Reset();
                 history.RemoveAt(PlantingIndex(order));
-                nearBeech.Remove(order);
-                otherBeech.Remove(order);
+                atPinOrders.Remove(order);
+                elsewhereOrders.Remove(order);
                 PlantingConfirmed?.Invoke(result);
             }
         }
