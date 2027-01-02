@@ -212,15 +212,25 @@ await withFreshServer(async ({ baseUrl, url }) => {
       await shot('06-walk');
       const index = (await api('multi/view')).view.areas.findIndex(a => a.areaId === pin.rackId);
       assert.ok(index >= 0);
+      const lesson = { id: '02-bringing-on-next-generation', stage: 3, plantSpeciesId: 'beech' };
+      let group;
       for (const attempt of ['failed', 'cancel', 'empty', 'refused', 'oak', 'beech']) {
         const previous = requests.length;
+        const registration = page.waitForResponse(r => r.url().endsWith('/unity-bridge/walk') && r.request().method() === 'POST');
         const status = page.waitForResponse(r => r.url().endsWith('/unity-bridge/status'));
         await click('#walk-rack');
         const flags = await (await status).json();
+        assert.equal(flags.walkLesson, true);
+        assert.ok(!('lesson' in flags));
         assert.equal(flags.draftPlanting, true);
         assert.equal(flags.draftPlantingRemoval, true);
+        assert.equal(flags.draftSpotClear, true);
         await page.waitForFunction(n => launches.length > n, previous);
         const request = requests[previous], message = await page.evaluate(() => launches.at(-1));
+        const opened = await (await registration).json();
+        assert.deepEqual(request.lesson, lesson);
+        assert.deepEqual(opened.lesson, lesson);
+        assert.equal(opened.objective, null);
         assert.deepEqual(request.groundPin, pin);
         assert.equal(request.rackIndex, index);
         assert.equal(request.walkKind, 'rack');
@@ -232,25 +242,39 @@ await withFreshServer(async ({ baseUrl, url }) => {
         assert.equal(walk.mode, 'mark');
         assert.equal(walk.objective ?? null, null);
         assert.deepEqual(walk.groundPin, pin);
-        if (attempt === 'beech') console.log('Launch', JSON.stringify({ request, message: { ...message, bridgeUrl: '<session>/api/unity-bridge/' } }));
+        if (attempt === 'beech') console.log('Launch', JSON.stringify({ request, reply: opened, message: { ...message, bridgeUrl: '<session>/api/unity-bridge/' } }));
         if (attempt === 'failed') {
           await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
           await step('plant-beech');
           assert.match(await page.innerText('#learn-step'), /3D is unavailable.*Stand Map/s);
           continue;
         }
+        assert.deepEqual(walk.lesson, lesson);
+        assert.deepEqual((await api('unity-bridge/status')).lesson, lesson);
         if (attempt === 'cancel') await click('#walk-cancel');
         else {
           const { leaseId } = await api('unity-bridge/lock', {});
           try {
             const snap = await api('unity-bridge/rack-snapshot?rack=' + index);
             assert.equal(snap.rack.areaId, pin.rackId);
+            assert.deepEqual(snap.walk.lesson, lesson);
+            assert.deepEqual((await api('unity-bridge/status')).lesson, lesson);
+            assert.equal(snap.objective, null);
             if (attempt !== 'empty') {
               const first = (await orders())[0];
               const item = { kind: 'Plant', areaId: pin.rackId, speciesId: attempt === 'oak' ? 'sessile-oak' : 'beech',
                 xM: attempt === 'refused' ? first.xm : pin.x, zM: attempt === 'refused' ? first.zm : pin.z };
-              const reply = await api('unity-bridge/proposals', { leaseId, walkId: walk.walkId,
-                fence: snap.fence, requestId: crypto.randomUUID(), planting: [item] });
+              const planting = [item];
+              if (attempt === 'beech') {
+                for (const kind of ['Shelter', 'SpotClear']) planting.push({ kind, areaId: pin.rackId, xM: pin.x, zM: pin.z });
+              }
+              const body = { walkId: walk.walkId, fence: snap.fence, requestId: crypto.randomUUID(), planting };
+              const reply = await api('unity-bridge/proposals', { ...body, leaseId });
+              if (attempt === 'beech') {
+                group = reply.planting.results;
+                assert.deepEqual(group.map(r => [r.kind, r.accepted]), planting.map(p => [p.kind, true]));
+                console.log('Group', JSON.stringify({ request: { ...body, leaseId: '<redacted>' }, reply }));
+              }
               const result = reply.planting.results[0];
               console.log(attempt, result.code);
               assert.equal(result.accepted, attempt !== 'refused');
@@ -258,6 +282,7 @@ await withFreshServer(async ({ baseUrl, url }) => {
           } finally { await api('unity-bridge/unlock', { leaseId }); }
         }
         await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
+        assert.ok(!('lesson' in await api('unity-bridge/status')));
         if (attempt === 'beech') break;
         if (attempt === 'oak') await occupiedPin();
         else {
@@ -277,14 +302,23 @@ await withFreshServer(async ({ baseUrl, url }) => {
       }
       await step('review-plant-plan');
       await page.locator('#opening-veil').waitFor({ state: 'hidden' });
+      await page.locator('#walk-toast').filter({ hasText: '3 draft orders in Work Plan, including Clear undergrowth' }).waitFor();
       await shot('07-returned');
       await plan();
+      const spot = group[2];
+      assert.deepEqual(await page.locator('#walk-marks li').allTextContents(),
+        group.map((r, i) => r.orderId + ' · ' + ['Plant', 'Tree shelter', 'Clear undergrowth'][i]));
+      for (const { orderId } of group) assert.ok(await page.isVisible('#pane-plan [data-planting-remove="' + orderId + '"]'));
+      await page.waitForFunction(id => diag().management.spot.orders.some(o => o.orderId === id && o.state === 'Pending'), spot.orderId);
       assert.deepEqual((await orders()).map(o => o.speciesId), ['beech', 'beech']);
       await shot('08-work-plan');
       await click('#approve');
       await click('#execute:enabled');
       await step('advance-regen');
       const { view, ecology } = await api('multi/view');
+      assert.ok(ecology.patches.some(p => p.areaId === pin.rackId && p.xm === pin.x && p.zm === pin.z &&
+        p.bramble === 0 && p.bracken === 0));
+      await page.waitForFunction(pin => diag().management.spot.patches.some(p => p.xM === pin.x && p.zM === pin.z), pin);
       const living = ecology.planted.filter(t => t.isActive && t.speciesId === 'beech');
       assert.ok(living.length >= 2);
       assert.ok(!view.approved && !view.pending.length && !ecology.pendingPlanting.length && !ecology.approvedPlanting.length);
@@ -303,6 +337,19 @@ await withFreshServer(async ({ baseUrl, url }) => {
       const planted = page.locator('#pj-facts div').filter({ hasText: 'Planted' });
       assert.equal(await planted.locator('dt').innerText(), 'Planted');
       assert.equal(await planted.locator('dd').innerText(), 'Year ' + living[0].plantingYear);
+
+      await click('#tutorial-dock-lessons');
+      await click('#tutorial-menu-pause');
+      await idle();
+      const paused = page.waitForResponse(r => r.url().endsWith('/unity-bridge/walk') && r.request().method() === 'POST');
+      await click('#walk-rack');
+      const response = await paused;
+      assert.equal(response.status(), 200);
+      assert.ok(!('lesson' in response.request().postDataJSON()));
+      assert.ok(!('lesson' in await response.json()));
+      assert.ok(!('lesson' in await api('unity-bridge/status')));
+      await click('#walk-cancel');
+      await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
     } catch (error) {
       console.error(await page.locator('#learn-step').textContent(), errors);
       if (output) await page.screenshot({ path: join(output, 'failure-' + width + '.png') });

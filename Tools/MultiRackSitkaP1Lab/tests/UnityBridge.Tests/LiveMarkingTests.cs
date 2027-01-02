@@ -20,18 +20,50 @@ static class LiveMarkingTests
 
     private static string Id(JsonNode node) => node["treeId"]!.GetValue<string>();
     private static JsonNode[] Items(JsonNode node, string key) => node[key]!.AsArray().OfType<JsonNode>().ToArray();
-    private static string[] Keys(JsonNode node)
-    {
-        var keys = node.AsObject().Select(p => p.Key).ToArray();
-        // Keep checking the entire earlier status prefix. GroundPinTests checks the appended capability.
-        return node["contract"] is not null && keys.LastOrDefault() == "groundPin" ? keys[..^1] : keys;
-    }
+    private static string[] Keys(JsonNode node) => node.AsObject().Select(p => p.Key).ToArray();
     private static string Code(JsonNode response) => response["refusal"]!["code"]!.ToString();
     private static JsonNode Fence(JsonNode view) => JsonSerializer.SerializeToNode(new
     {
         sessionId = view["sessionId"], source = view["source"], planStateRevision = view["planStateRevision"],
     })!;
     private static object Mark(string treeId, string mark) => new { treeId, mark };
+
+    private static async Task CheckLesson(Harness h, JsonNode fence)
+    {
+        object Body(object? lesson) => new { rackIndex = 0, fence, walkKind = "rack", mode = "mark", lesson };
+        foreach (var invalid in new object?[]
+        {
+            null, false, new { }, new { id = "lesson" }, new { stage = 3 }, new { id = 1, stage = 3 },
+            new { id = "lesson", stage = "3" }, new { id = "lesson", stage = 3.5 }, new { id = "lesson", stage = 3, extra = true },
+            new { id = new string('a', 65), stage = 1 }, new { id = "", stage = 1 }, new { id = "lesson", stage = 3, plantSpeciesId = false },
+            new { id = "lesson", stage = 3, plantSpeciesId = (string?)null }, new { id = "lesson", stage = 3, plantSpeciesId = new string('a', 65) },
+        }) await h.Call(WalkPath, Body(invalid), 400);
+        h.Check((string?)(await h.Call(WalkPath))["state"] == "idle", "bad lessons do not open a walk");
+
+        async Task Ended()
+        {
+            h.Check(!(await h.Call(Status)).AsObject().ContainsKey("lesson") &&
+                !(await h.Call(WalkPath)).AsObject().ContainsKey("lesson") && (await h.Call(Snapshot + 0))["walk"] is null,
+                "no stale lesson on any read");
+        }
+
+        // A future curriculum is accepted without hard-coding the page's IDs or species on the server.
+        var lesson = new { id = "future-lesson", stage = 7, plantSpeciesId = "future-species" };
+        var expected = JsonSerializer.SerializeToNode(lesson);
+        var opened = await h.Call(WalkPath, Body(lesson));
+        h.Check((bool)(await h.Call(Status))["walkLesson"]! && JsonNode.DeepEquals(opened["lesson"], expected) &&
+            JsonNode.DeepEquals((await h.Call(Status))["lesson"], expected) && JsonNode.DeepEquals((await h.Call(Snapshot + 0))["walk"]!["lesson"], expected),
+            "opening walk echoes the page's lesson");
+        await h.Call(Acquire, new { });
+        h.Check(JsonNode.DeepEquals((await h.Call(WalkPath))["lesson"], expected) &&
+            JsonNode.DeepEquals((await h.Call(Status))["lesson"], expected), "walking lesson");
+        h.Clock.Advance(61);
+        await Ended();
+        var early = await h.Call(WalkPath, Body(new { id = "first", stage = 1 }));
+        h.Check(!early["lesson"]!.AsObject().ContainsKey("plantSpeciesId"), "early lesson omits species");
+        await h.Call(Cancel, new { walkId = early["walkId"] });
+        await Ended();
+    }
 
     public static async Task Run(Harness h)
     {
@@ -43,7 +75,8 @@ static class LiveMarkingTests
 
         // --- status and a snapshot with no walk
         var status = await h.Call(Status);
-        Check(Keys(status).SequenceEqual(["locked", "remainingSeconds", "liveMarking", "contract", "walkPreferences", "draftPlantingRemoval", "draftPlanting"]) &&
+        Check(Keys(status).SequenceEqual(["locked", "remainingSeconds", "liveMarking", "contract", "walkPreferences", "draftPlantingRemoval", "draftPlanting",
+                "groundPin", "draftSpotClear", "walkLesson"]) &&
             (bool)status["liveMarking"]! && (int)status["contract"]! == 2 && !(bool)status["locked"]! &&
             (bool)status["walkPreferences"]!, "status reports contract 2 and walk preferences");
         var frame = await h.Call("multi/view");
@@ -96,6 +129,7 @@ static class LiveMarkingTests
         var introMark = await h.Call(WalkPath, Reg(new { walkKind = "intro", mode = "mark" }), 409);
         Check(Code(introMark) == "WalkIntroObserveOnly" && (string?)(await WalkNow())["state"] == "idle",
             "intro + mark refused, no walk registered");
+        await CheckLesson(h, fence);
         foreach (var introBody in new[] { Reg(new { walkKind = "intro" }), Reg(new { walkKind = "intro", mode = "observe" }),
                      Reg(new { walkKind = "rack", mode = "observe" }), Reg(new { walkKind = "rack" }) })
         {

@@ -34,7 +34,7 @@ internal sealed partial class PlayerApi
         foreach (var item in planting ?? [])
         {
             // Preserve the original bad-kind reply for older requests.
-            if (item is null || item.Kind is not ("Plant" or "Shelter" or "Remove"))
+            if (item is null || item.Kind is not ("Plant" or "Shelter" or "SpotClear" or "Remove"))
                 return "each planting entry needs kind \"Plant\" or \"Shelter\"";
             if (string.IsNullOrWhiteSpace(item.AreaId) || item.AreaId.Length > MaxIdLength) return "each planting entry needs the areaId of its rack";
             if (item.Kind == "Remove")
@@ -49,9 +49,10 @@ internal sealed partial class PlayerApi
             if (item.OrderId is not null) return "only a Remove entry takes an orderId";
             if (item.XM is not { } x || item.ZM is not { } z || !float.IsFinite((float)x) || !float.IsFinite((float)z))
                 return "each planting entry needs xM and zM in metres";
-            // Unity's own JSON writer sends an unset string as "", so an empty speciesId on a Shelter counts as left out.
+            // Unity's own JSON writer sends an unset string as "", so an empty speciesId on a Shelter or SpotClear counts as left out.
             if (item.Kind == "Plant" ? string.IsNullOrWhiteSpace(item.SpeciesId) || item.SpeciesId.Length > MaxIdLength : !string.IsNullOrEmpty(item.SpeciesId))
-                return "a Plant entry needs a speciesId, and a Shelter entry has none";
+                return item.Kind == "SpotClear" ? "a SpotClear entry has no speciesId" :
+                    "a Plant entry needs a speciesId, and a Shelter entry has none";
         }
         return null;
     }
@@ -81,12 +82,17 @@ internal sealed partial class PlayerApi
                     throw new P1Refusal("OutsideWalkRack", "This place is outside this rack. You can only plant in the rack you are walking.");
                 if (RemainingSecondsLocked() == 0) throw new P1Refusal(InvalidLease.Code, InvalidLease.Message);
                 var fence = FenceOf(view);
-                view = (species is null ? session.AddShelter(fence, item.AreaId, (float)x, (float)z)
-                    : session.AddPlant(fence, item.AreaId, species, (float)x, (float)z)).View;
+                var (command, reason) = item.Kind switch
+                {
+                    "Plant" => (session.AddPlant(fence, item.AreaId, species!, (float)x, (float)z), "Added a draft planting."),
+                    "Shelter" => (session.AddShelter(fence, item.AreaId, (float)x, (float)z), "Added a draft tree shelter."),
+                    "SpotClear" => (session.AddSpotClear(fence, item.AreaId, (float)x, (float)z), "Added a draft order to clear undergrowth."),
+                    _ => throw new InvalidOperationException("Unexpected planting kind after validation."),
+                };
+                view = command.View;
                 string orderId = session.ReadPhase2View().PendingOrders[^1].OrderId; // the engine appends the new order
                 walk!.Planting.Add(new(orderId, item.Kind, item.AreaId, species, x, z));
-                results.Add(new(item.Kind, item.AreaId, species, x, z, true, "Accepted",
-                    species is null ? "Added a draft tree shelter." : "Added a draft planting.", orderId));
+                results.Add(new(item.Kind, item.AreaId, species, x, z, true, "Accepted", reason, orderId));
             }
             catch (P1Refusal refusal)
             {

@@ -52,6 +52,14 @@ export function walkGroundPin(capabilities) {
   return capabilities?.groundPin === true && groundPin ? { groundPin } : {};
 }
 
+// Only registration carries the lesson. Free planting walks must keep their objective null.
+export function walkLesson(capabilities, lesson) {
+  if (capabilities?.walkLesson !== true || lesson?.scenarioId !== 'scenario-1') return {};
+  const { lessonId: id, stage } = lesson;
+  const plantSpeciesId = stage === 3 ? 'beech' : stage === 4 ? 'sessile-oak' : null;
+  return { lesson: plantSpeciesId ? { id, stage, plantSpeciesId } : { id, stage } };
+}
+
 export function walkMessage(bridgeUrl, rackIndex, walkKind, settings, walk, stage) {
   const marking = walkKind === 'rack' && settings.mode === 'mark' && walk.mode === 'mark' && walk.walkKind === 'rack';
   if (freeLessonWalk(stage)) {
@@ -82,12 +90,22 @@ export function returnToast(walk) {
   const marks = n => n + (n === 1 ? ' draft mark' : ' draft marks');
   const less = removed ? ' ' + removed + (removed === 1 ? ' mark was' : ' marks were') + ' removed.' : '';
   if (walk.mapOnly) return marks(staged) + ' added on the Stand Map to ' + rack + '.' + less + ' Nothing was approved or felled.';
-  // Planting and shelter orders placed on the walk. An older reply has no list.
+  // Older replies have no list. Keep their wording and count each surviving draft once.
   const placed = walk.planting?.length ?? 0;
-  const planted = placed ? placed + (placed === 1 ? ' planting order is' : ' planting orders are') + ' in Work Plan. ' : '';
-  if (!walk.changes.length) return 'Back from your 3D walk of ' + rack + '. ' + (planted ? planted + 'Nothing was approved or planted.' : 'No draft marks came back.');
-  return marks(staged) + ' arrived from your 3D walk of ' + rack + '.' + less + ' ' + planted +
-    'Nothing was approved or felled.';
+  const clearing = walk.planting?.some(order => order.kind === 'SpotClear');
+  let orders = '';
+  if (clearing) {
+    orders = placed + (placed === 1 ? ' draft order' : ' draft orders') + ' in Work Plan, including Clear undergrowth. ';
+  } else if (placed) {
+    orders = placed + (placed === 1 ? ' planting order is' : ' planting orders are') + ' in Work Plan. ';
+  }
+  if (!walk.changes.length) {
+    const back = 'Back from your 3D walk of ' + rack + '. ';
+    if (!placed) return back + 'No draft marks came back.';
+    return back + orders + (clearing ? 'No work was carried out.' : 'Nothing was approved or planted.');
+  }
+  return marks(staged) + ' arrived from your 3D walk of ' + rack + '.' + less + ' ' + orders +
+    (clearing ? 'No work was carried out.' : 'Nothing was approved or felled.');
 }
 
 // How long the return toast stays before it fades by itself, and the fade. It never takes focus or blocks a click.
@@ -132,7 +150,7 @@ export function walkTarget(active, tutorialStage) {
 
 // resumeWoodland shows the woodland under a walk that is already live, and returns true when Scenario 1 is still at its very
 // start, so that walk is its opening one. initWalk returns the function that starts Scenario 1's opening walk.
-export function initWalk(resumeWoodland, tutorialStage, showArea) {
+export function initWalk(resumeWoodland, tutorialStage, showArea, tutorialLesson) {
   const button = byId('walk-rack');
   const dialog = byId('walk-dialog');
   const cancel = byId('walk-cancel');
@@ -286,11 +304,11 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
   // dialog closes. Never overwrite the list for the same draft.
   hooks.mapReceipt = changes => {
     if (dialog.open || receiptKey === rootKey() || !changes?.length) return;
-    showChanges(changes, 'Draft changes from marking on the Stand Map');
+    showChanges({ changes }, 'Draft changes from marking on the Stand Map');
     toast(returnToast({ rackIndex: 0, mode: 'mark', walkKind: 'rack', state: 'returned', changes, mapOnly: true }));
   };
 
-  function showChanges(changes, heading = 'Draft changes from your 3D walk') {
+  function showChanges({ changes, planting = [] }, heading = 'Draft changes from your 3D walk') {
     byId('walk-changes').querySelector('h3').textContent = heading;
     const rows = changes.map(({ treeId, before, after }) => {
       const row = document.createElement('li');
@@ -299,6 +317,12 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
       row.textContent = treeLabel(treeId) + ' · ' + action;
       return row;
     });
+    for (const order of planting) {
+      const row = document.createElement('li');
+      const action = order.kind === 'SpotClear' ? 'Clear undergrowth' : order.kind === 'Shelter' ? 'Tree shelter' : 'Plant';
+      row.textContent = order.orderId + ' · ' + action;
+      rows.push(row);
+    }
     byId('walk-marks').replaceChildren(...rows);
     byId('walk-changes').hidden = !rows.length;
     receiptKey = rootKey();
@@ -337,7 +361,7 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
         (!freeLessonWalk(record.stage) || result.state === 'expired');
       if (needsFallback) setFallback(record.stage);
       if (refreshed) {
-        showChanges(result.changes);
+        showChanges(result);
         if (record?.walkId === result.walkId && record.sessionId === state.view.sessionId) hooks.restoreWalkView?.(record.camera);
         const welcome = matched && hooks.walkFinished?.(result, expected, record.automatic);
         // Only a successful visit can open a welcome. Start the entire receipt (including its live text)
@@ -532,7 +556,7 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
         return;
       }
       const walk = await request('walk', { rackIndex: index, fence, ...settings,
-        ...walkPreferences(capabilities, readAutoSwitchToFell()), ...pin });
+        ...walkPreferences(capabilities, readAutoSwitchToFell()), ...pin, ...walkLesson(capabilities, tutorialLesson()) });
       const message = walkMessage(bridgeUrl, index, walkKind, settings, walk, stage);
       show(walk);
       if (!message || sessionId !== state.view?.sessionId) {

@@ -18,6 +18,7 @@ static class WalkPlantingTests
 
     public static async Task Run()
     {
+        using (var group = new Harness()) await CheckSpotClear(group);
         var saves = Directory.CreateTempSubdirectory("walk-planting-");
         try
         {
@@ -41,6 +42,88 @@ static class WalkPlantingTests
             Console.WriteLine($"PASS walk planting removal, rack orders and save restart ({beforeClose + reopened.Checks} checks)");
         }
         finally { saves.Delete(true); }
+    }
+
+    private static async Task CheckSpotClear(Harness h)
+    {
+        const double xM = 3.75, zM = 3.75;
+        var plant = new { kind = "Plant", areaId = A, xM, zM, speciesId = "sessile-oak" };
+        var shelter = new { kind = "Shelter", areaId = A, xM, zM };
+        var spot = new { kind = "SpotClear", areaId = A, xM, zM };
+        var fence = (await h.Call(Snapshot + 0))["fence"]!;
+        async Task<JsonNode> Open(string mode) => await h.Call(Walk, new { rackIndex = 0, fence, walkKind = "rack", mode });
+        var walkId = (await Open("mark"))["walkId"]!;
+        var leaseId = (await h.Call(Bridge + "lock", new { }))["leaseId"]!;
+        object Body(string requestId, params object[] planting) => new { requestId, walkId, leaseId, fence, planting };
+        static JsonNode[] Results(JsonNode reply) => Rows(reply["planting"]!["results"]);
+        async Task<JsonNode> Drafts() => (await h.Call("multi/view"))["ecology"]!["pendingPlanting"]!;
+        h.Check((bool)(await h.Call(Bridge + "status"))["draftSpotClear"]!, "clear undergrowth advertised");
+        var first = Body("group", plant, shelter, spot);
+        var added = await h.Call(Submit, first);
+        var rows = Results(added);
+        var ids = rows.Select(Id).ToArray();
+        h.Check(ids.Distinct().Count() == 3 && rows.Select(r => (string?)r["kind"]).SequenceEqual(["Plant", "Shelter", "SpotClear"]) &&
+            rows.All(r => (bool)r["accepted"]! && (string?)r["code"] == "Accepted" && (string?)r["areaId"] == A &&
+                (double)r["xM"]! == xM && (double)r["zM"]! == zM) && (string?)rows[0]["speciesId"] == plant.speciesId &&
+            rows.Skip(1).All(r => r["speciesId"] is null) && (string?)rows[2]["reason"] == "Added a draft order to clear undergrowth.",
+            "three ordered results with their own IDs and only the plant has a species");
+        h.Check(JsonNode.DeepEquals(added, await h.Call(Submit, first)) && Rows(await Drafts()).Select(Id).SequenceEqual(ids),
+            "replay keeps exactly three Work Plan orders");
+        fence = added["fence"]!;
+        foreach (var id in new[] { ids[1], ids[2], ids[0] })
+        {
+            var removed = await h.Call(Submit, Body("undo-" + id, Remove(A, id)));
+            var result = Results(removed).Single();
+            h.Check((bool)result["accepted"]! && Id(result) == id, "Undo removes " + id);
+            fence = removed["fence"]!;
+        }
+        h.Check(Rows(await Drafts()).Length == 0 && !(await h.Call(Walk)).AsObject().ContainsKey("planting"), "Undo emptied both lists");
+
+        var again = await h.Call(Submit, Body("again", plant, shelter, new { kind = "SpotClear", areaId = B, xM = 44, zM = 4 }, spot));
+        fence = again["fence"]!;
+        h.Check(Results(again).Select(r => (string?)r["code"]).SequenceEqual(["Accepted", "Accepted", "OutsideWalkRack", "Accepted"]),
+            "a spot in another rack is refused without stopping the next one");
+        await h.Call(Bridge + "unlock", new { leaseId });
+        var drafts = await Drafts();
+        h.Check(Rows(drafts).Length == 3 && Rows((await h.Call(Walk))["planting"]).Select(Id).SequenceEqual(Rows(drafts).Select(Id)),
+            "return lists all surviving orders");
+        walkId = (await Open("observe"))["walkId"]!;
+        leaseId = (await h.Call(Bridge + "lock", new { }))["leaseId"]!;
+        h.Check((string?)(await h.Call(Submit, Body("observe", spot), 409))["refusal"]!["code"] == "WalkObserveOnly", "observe refuses clearing");
+        await h.Call(Bridge + "unlock", new { leaseId });
+
+        async Task<JsonNode> Approve()
+        {
+            var view = (await h.Call("multi/plan/approve", new { fence }))["view"]!;
+            fence = Fence(view);
+            return view["approved"]!;
+        }
+        foreach (var slot in new[] { "draft", "approved" })
+        {
+            if (slot == "approved")
+            {
+                await Approve();
+                leaseId = (await h.Call(Bridge + "lock", new { }))["leaseId"]!;
+                var refused = await h.Call(Submit, new { leaseId, fence, planting = new[] { spot } });
+                h.Check((string?)Results(refused).Single()["code"] == "WorkPlanAlreadyApproved", "approved plan refuses clearing");
+                await h.Call(Bridge + "unlock", new { leaseId });
+            }
+            var saved = await h.Call("multi/save", new { fence, slot, replaceExisting = false });
+            h.Check((int)saved["saved"]!["schemaVersion"]! == 3, slot + " Save v3");
+            var loaded = await h.Call("multi/load", new { fence, slot, confirmDiscardUnsaved = true });
+            fence = Fence(loaded["view"]!);
+            h.Check(loaded["view"]!["approved"] is null && JsonNode.DeepEquals(await Drafts(), drafts) &&
+                Rows(loaded["ecology"]!["patches"]).Length == 0, slot + " reload restores all three drafts before execution");
+        }
+        var approved = await Approve();
+        var executed = await h.Call("multi/plan/execute", new { fence, planId = approved["planId"], executionKey = approved["executionKey"] });
+        var ecology = executed["ecology"]!;
+        var patch = Rows(ecology["patches"]).Single();
+        h.Check((string?)patch["areaId"] == A && (double)patch["xm"]! == xM && (double)patch["zm"]! == zM &&
+            (double)patch["bramble"]! == 0 && (double)patch["bracken"]! == 0 && Rows(ecology["shelters"]).Length == 1 &&
+            Rows(ecology["planted"]).Length == 1 && Rows((await h.Call(Snapshot + 0))["plannedPlanting"]).Length == 0,
+            "execution clears undergrowth at the sheltered planting and consumes all orders");
+        Console.WriteLine($"PASS grouped planting, clear undergrowth, Undo, Save v3 and execution ({h.Checks} checks)");
     }
 
     private static async Task<JsonNode> CheckWalk(Harness h)

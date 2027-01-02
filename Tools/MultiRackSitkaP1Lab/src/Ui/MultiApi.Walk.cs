@@ -12,7 +12,7 @@ internal sealed partial class PlayerApi
     // walkKind, mode and objective are the optional contract-2 members. A request without all three is a legacy walk.
     // preferences is optional on any walk (MultiApi.UnityBridge.Live.cs WalkPreferences); omitted or null means the defaults.
     private sealed record WalkRequest(int RackIndex, MultiAreaFence Fence, string? WalkKind = null, string? Mode = null,
-        JsonElement Objective = default, JsonElement Preferences = default, JsonElement GroundPin = default);
+        JsonElement Objective = default, JsonElement Preferences = default, JsonElement GroundPin = default, JsonElement Lesson = default);
     private sealed record CancelWalkRequest(Guid WalkId);
     private sealed record MarkChange(string TreeId, string? Before, string? After);
     private sealed record WalkPlanting(string OrderId, string Kind, string AreaId, string? SpeciesId, double xM, double zM);
@@ -21,6 +21,8 @@ internal sealed partial class PlayerApi
         WalkPreferences? preferences = null)
     {
         public JsonElement GroundPin { get; init; }
+        public JsonElement Lesson { get; init; }
+        public JsonElement? ActiveLesson => State is "opening" or "walking" && Lesson.ValueKind == JsonValueKind.Object ? Lesson : null;
         public MultiAreaFence? Fence { get; } = fence;
         public Guid Id { get; } = Guid.NewGuid();
         public string State { get; set; } = "opening";
@@ -54,7 +56,7 @@ internal sealed partial class PlayerApi
             if (Live is null)
             {
                 reply["changes"] = State is "walking" or "opening" ? Array.Empty<MarkChange>() : changes.Values.ToArray();
-                return WithPin(reply);
+                return WithContext(reply);
             }
             // Contract 2 reports the net changes while the walk is still open, so the page can show live progress.
             reply["walkKind"] = Live.WalkKind;
@@ -67,14 +69,40 @@ internal sealed partial class PlayerApi
             reply["preferences"] = Preferences.Wire();
             // Left out when the walk added none, so the reply of a marking walk is unchanged.
             if (Planting.Count > 0) reply["planting"] = Planting.ToArray();
-            return WithPin(reply);
+            return WithContext(reply);
         }
 
-        public object WithPin(Dictionary<string, object?> reply)
+        public object WithContext(Dictionary<string, object?> reply)
         {
             if (GroundPin.ValueKind != JsonValueKind.Undefined) reply["groundPin"] = GroundPin;
+            if (ActiveLesson is { } lesson) reply["lesson"] = lesson;
             return reply;
         }
+    }
+
+    // The curriculum belongs to the page. A lesson supplies context without setting a walk objective.
+    private static string? WalkLessonProblem(JsonElement lesson)
+    {
+        if (lesson.ValueKind == JsonValueKind.Undefined) return null;
+        if (lesson.ValueKind != JsonValueKind.Object) return "lesson must be a JSON object";
+        foreach (var member in lesson.EnumerateObject())
+            if (member.Name is not ("id" or "stage" or "plantSpeciesId"))
+                return "lesson has an unknown member: " + member.Name;
+        if (!lesson.TryGetProperty("stage", out var stage) || stage.ValueKind != JsonValueKind.Number || !stage.TryGetInt32(out _))
+            return "lesson.stage must be an integer";
+        static bool ValidId(JsonElement field) => field.ValueKind == JsonValueKind.String &&
+            field.GetString() is { Length: > 0 and <= MaxIdLength } text && !text.Any(c => char.IsWhiteSpace(c) || char.IsControl(c));
+        try
+        {
+            if (!lesson.TryGetProperty("id", out var id) || !ValidId(id) ||
+                lesson.TryGetProperty("plantSpeciesId", out var species) && !ValidId(species))
+                return $"lesson IDs must be 1-{MaxIdLength} characters without whitespace or control characters";
+        }
+        catch (InvalidOperationException)
+        {
+            return "lesson IDs must be valid Unicode";
+        }
+        return null;
     }
 
     // Registration does not hold a lease. Another page could have replaced the woodland before launch.
@@ -101,7 +129,8 @@ internal sealed partial class PlayerApi
     {
         var request = await ReadMultiRequestAsync<WalkRequest>(context, [.. MultiFenceMembers, "rackIndex"]);
         if (request is null) return;
-        if ((LiveWalkRequestProblem(request) ?? WalkPreferencesProblem(request.Preferences)) is { } problem)
+        if ((LiveWalkRequestProblem(request) ?? WalkPreferencesProblem(request.Preferences) ??
+            WalkLessonProblem(request.Lesson)) is { } problem)
         {
             await WriteErrorAsync(context, 400, "BadRequest", problem + "; nothing changed");
             return;
@@ -122,7 +151,7 @@ internal sealed partial class PlayerApi
             var live = LiveWalkSettingsFor(request, view.Approved is not null);
             if (live is Notice intro) return intro;
             walk = new Walk(request.RackIndex, request.Fence, (LiveWalkSettings?)live, WalkPreferences.From(request.Preferences))
-                { GroundPin = request.GroundPin };
+                { GroundPin = request.GroundPin, Lesson = request.Lesson };
             return walk.Reply();
         });
     }

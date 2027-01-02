@@ -133,9 +133,26 @@ Checks: `LiveMarkingTests.cs`. Spec: `specs/interactive-3d-marking-tutorial-v1/0
   resulting mark) and each mark result adds `tree` (the engine's resulting marks; null for an unknown ID).
   `requestId` is echoed first when sent.
 
+## Contract 2 walk lesson
+
+Only when **GET status** reports `walkLesson: true`, the page can include `lesson` in **POST walk**.
+For an active Scenario 1 lesson, Stages 1 and 2 send only `id` and `stage`. Stage 3 sends
+`{"id":"02-bringing-on-next-generation","stage":3,"plantSpeciesId":"beech"}` and Stage 4 sends
+`{"id":"s1-04-expanding-light","stage":4,"plantSpeciesId":"sessile-oak"}`, including on repeat and free walks.
+Omit the member in free play, other scenarios, or when paused or finished. Free walks keep `objective: null`.
+The desktop message never carries the lesson or adds a tutorial flag for it.
+
+The server checks shape only. Require a signed 32-bit integer `stage` and a string `id`. Optional
+`plantSpeciesId` is also a string. IDs take 1–64 characters without whitespace or control characters.
+Unknown fields, missing required fields, explicit nulls and invalid values return 400.
+During opening and walking the server echoes the supplied object as `lesson` in the walk reply and
+**GET status**, and as `walk.lesson` in **GET rack-snapshot**. Omitted members stay absent, never null.
+After return, cancellation or expiry, the lesson is absent and the snapshot's `walk` is null.
+
 ## Contract 2 planting and Undo
 
 Check both `draftPlanting` and `draftPlantingRemoval` on **GET status** before showing the planting tool.
+Show **Clear undergrowth** only when status also reports `draftSpotClear: true`.
 An absent flag means unsupported. Marking can continue independently. Approval and execution stay on the Stand Map.
 
 **POST proposals** accepts an optional `planting` list. Marks run first, followed by planting entries in order.
@@ -146,7 +163,13 @@ Each row shows one entry in the list.
 |---|---|
 | Add a plant | `{ "kind": "Plant", "areaId": "MA-A", "speciesId": "sessile-oak", "xM": 3.75, "zM": 3.75 }` |
 | Add a shelter | `{ "kind": "Shelter", "areaId": "MA-A", "xM": 3.75, "zM": 3.75 }` |
+| Clear undergrowth | `{ "kind": "SpotClear", "areaId": "MA-A", "xM": 3.75, "zM": 3.75 }` |
 | Undo an addition | `{ "kind": "Remove", "areaId": "MA-A", "orderId": "P2W0001" }` |
+
+Send Plant first, then either or both optional extras, Shelter and SpotClear. The reply has one result per entry
+in request order with the same kind, rack and coordinates. Only Plant has a species. The extras return
+`speciesId: null`. Each accepted entry has its own `orderId`. A refusal has a code, reason and null order ID,
+and processing continues. SpotClear adds a draft only. Execution clears the patch.
 
 For Undo send a separate request using the returned ID. Use a dedicated Remove entry type so the JSON writer
 omits coordinates and species. Supply the current lease, walk ID, latest fence and a new request ID.
@@ -169,7 +192,7 @@ Top-level counts and results are for marks. Read `planting.accepted`, `planting.
 - Check every result on 200. Remove can refuse with `UnknownWorkOrder`, `OutsideWalkRack`, `PlantingNotFromWalk`
   or `WorkPlanAlreadyApproved`. A refused Remove has null `speciesId`, `xM`, `zM` and `orderId`. Keep the draft and read `reason`.
 - **GET walk** on a live walk includes `planting` only while it has surviving additions. An accepted Remove takes
-  just that order out of the list. Undo a shelter separately before its plant.
+  just that order out of the list. Undo the shelter and clearing separately before the plant.
 - **GET rack-snapshot** appends `plannedPlanting` for the requested rack only, without buffer orders. It includes
   Stand Map and earlier walk orders. Each has `orderId`, `kind` (Plant, Shelter or SpotClear), `areaId`, `speciesId`
   (null for non-plants), `xM`, `zM` and `state` (pending or approved). Draw draft saplings only for Plant.

@@ -10,7 +10,7 @@ static class GroundPinTests
         var fence = snapshot["fence"]!;
         var before = await h.Call("multi/view");
         var status = await h.Call(bridge + "status");
-        h.Check(status.AsObject().Last().Key == "groundPin" && (bool)status["groundPin"]!, "pin capability appended");
+        h.Check((bool)status["groundPin"]!, "pin capability advertised");
         var rackId = "MA-B";
         var pin = new { x = 70.125, z = 10.25, rackId, label = new string('p', 120) };
         object Body(object? groundPin) => new { rackIndex = 0, fence, groundPin };
