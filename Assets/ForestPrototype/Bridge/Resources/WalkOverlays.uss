@@ -15,7 +15,7 @@
 .planting-chip {
     background-color: #39332e; color: #f7d983; border-radius: 9px;
     padding: 8px 14px; font-size: 18px; -unity-font-style: bold;
-    max-width: 500px; white-space: normal; -unity-text-align: middle-center;
+    max-width: 600px; white-space: normal; -unity-text-align: middle-center;
 }
 .field-info Label { margin-top: 0; margin-bottom: 0; padding-top: 0; padding-bottom: 0; }
 .field-trait { white-space: normal; font-size: 13px; color: #e3d7c0; }

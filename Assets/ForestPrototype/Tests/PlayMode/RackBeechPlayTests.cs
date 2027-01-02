@@ -26,11 +26,14 @@ public sealed class RackBeechPlayTests : InputTestFixture
         readonly string lease = new string('b', 64);
         public string Url { get; }
         public JObject Request;
+        public readonly List<JToken> Orders = new();
+        readonly bool spotClear;
         public bool Answer, Unlocked;
         public Exception Failure;
 
-        public Map(string objective)
+        public Map(string objective, bool spotClear)
         {
+            this.spotClear = spotClear;
             var bounds = new { minXM = 0, minZM = 0, maxXM = 20, maxZM = 20 };
             var pin = new { x = 10, z = 12, rackId = "MA-A" };
             var goal = objective == null ? null : new { id = objective, title = "Check the gap" };
@@ -100,7 +103,11 @@ public sealed class RackBeechPlayTests : InputTestFixture
                                 heartbeatSeconds = 15, expiresInSeconds = 60 };
                             break;
                         case "rack-snapshot": reply = snapshot; break;
-                        case "status": reply = new { draftPlanting = true, draftPlantingRemoval = true }; break;
+                        case "status":
+                            var status = JObject.FromObject(new { draftPlanting = true, draftPlantingRemoval = true });
+                            if (spotClear) status["draftSpotClear"] = true;
+                            reply = status;
+                            break;
                         case "proposals":
                             using (var reader = new StreamReader(context.Request.InputStream))
                                 Request = JObject.Parse(await reader.ReadToEndAsync());
@@ -115,12 +122,16 @@ public sealed class RackBeechPlayTests : InputTestFixture
                                 break;
                             }
                             while (!Answer && listener.IsListening) await Task.Yield();
-                            var item = (JObject)Request["planting"][0].DeepClone();
-                            item["accepted"] = true;
-                            item["orderId"] = "P2W0001";
-                            snapshot["fence"]["planStateRevision"] = 2;
+                            var results = (JArray)Request["planting"].DeepClone();
+                            Orders.AddRange(Request["planting"].Children());
+                            foreach (var item in results)
+                            {
+                                item["accepted"] = true;
+                                if ((string)item["kind"] != "Remove") item["orderId"] = "draft-" + item["kind"];
+                            }
+                            snapshot["fence"]["planStateRevision"] = (int)snapshot["fence"]["planStateRevision"] + results.Count;
                             reply = new { requestId = Request["requestId"], fence = snapshot["fence"],
-                                planting = new { accepted = 1, rejected = 0, results = new[] { item } } };
+                                planting = new { accepted = results.Count, rejected = 0, results } };
                             break;
                         case "unlock": Unlocked = true; reply = new { locked = false }; break;
                         default: response.StatusCode = 404; continue;
@@ -169,7 +180,7 @@ public sealed class RackBeechPlayTests : InputTestFixture
         if (panel) Object.Destroy(panel);
     }
 
-    static readonly string[] Objectives = { null, "s1-gap" };
+    static readonly string[] Options = { "free", "plain", "shelter", "clear", "both" };
 
     MonoBehaviour player;
     VisualElement root;
@@ -178,7 +189,7 @@ public sealed class RackBeechPlayTests : InputTestFixture
     Mouse mouse;
     Action Draw;
 
-    IEnumerator OpenWalk(string objective)
+    IEnumerator OpenWalk(string objective, bool spotClear = false)
     {
         previous = SceneManager.GetActiveScene();
         scene = SceneManager.CreateScene("Beech walk");
@@ -206,7 +217,7 @@ public sealed class RackBeechPlayTests : InputTestFixture
         hud = Activator.CreateInstance(Runtime("RackWalkHud"), root);
         display = Activator.CreateInstance(Runtime("RackDisplay"));
         Call(hud, "Show", true);
-        map = new Map(objective);
+        map = new Map(objective, spotClear);
         string[] args = { "--ccf-bridge-url=" + map.Url, "--ccf-bridge-rack=0", "--ccf-walk-kind=rack" };
         session = (IDisposable)Activator.CreateInstance(Runtime("RackSession"), Private, null, new object[] { args, null }, null);
         var art = new GameObject("Trees").AddComponent(Runtime("ForestTreeSpawner"));
@@ -287,9 +298,12 @@ public sealed class RackBeechPlayTests : InputTestFixture
     }
 
     [UnityTest]
-    public IEnumerator WaymarkToDraft([ValueSource(nameof(Objectives))] string objective)
+    public IEnumerator WaymarkToDraft([ValueSource(nameof(Options))] string options)
     {
-        yield return OpenWalk(objective);
+        bool shelter = options is "shelter" or "both";
+        bool clearing = options is "clear" or "both";
+        bool supported = options is "plain" or "clear" or "both";
+        yield return OpenWalk(options == "free" ? null : "s1-gap", supported);
         Assert.That(Get(session, "CanPlant"), Is.True, "registered Year 8 marking rack with waymark");
         float until;
         Draw();
@@ -307,6 +321,22 @@ public sealed class RackBeechPlayTests : InputTestFixture
         var chip = root.Q<Label>(className: "planting-chip");
         Assert.That(chip.text, Does.StartWith("European beech"));
         Assert.That(chip.text, Does.Contain("Aim at ground within 4 m."));
+        Assert.That(chip.text, Does.Contain("[T] Add browse shelter Off"));
+        Assert.That(chip.text.Contains("[Y] Clear undergrowth Off"), Is.EqualTo(supported));
+        IEnumerator Tap(Key key)
+        {
+            Press(keyboard[key]);
+            yield return null;
+            Draw();
+            Release(keyboard[key]);
+            yield return null;
+            Draw();
+        }
+        if (shelter) yield return Tap(Key.T);
+        if (clearing || !supported) yield return Tap(Key.Y);
+        Assert.That(chip.text, Does.Contain("[T] Add browse shelter " + (shelter ? "On" : "Off")));
+        if (supported) Assert.That(chip.text, Does.Contain("[Y] Clear undergrowth " + (clearing ? "On" : "Off")));
+        else Assert.That(chip.text, Does.Not.Contain("undergrowth").And.Not.Contain("[Y]"));
         var pin = new Vector3(10, 0, 12);
         var approach = Vector3.ProjectOnPlane(pin - player.transform.position, Vector3.up);
         Assert.That(approach.magnitude, Is.InRange(6f, 10f));
@@ -325,12 +355,18 @@ public sealed class RackBeechPlayTests : InputTestFixture
         until = Time.realtimeSinceStartup + 3;
         while (map.Request == null && Time.realtimeSinceStartup < until) yield return null;
         Assert.That(map.Request, Is.Not.Null, map.Failure?.Message ?? chip.text);
-        var order = map.Request["planting"].Single();
-        Assert.That((string)order["kind"], Is.EqualTo("Plant"));
-        Assert.That((string)order["areaId"], Is.EqualTo("MA-A"));
-        Assert.That((string)order["speciesId"], Is.EqualTo("beech"));
+        var order = map.Request["planting"][0];
         Assert.That((float)order["xM"], Is.EqualTo(10).Within(.2));
         Assert.That((float)order["zM"], Is.EqualTo(12).Within(.2));
+        JObject AtPin(string kind) => new() {
+            ["kind"] = kind, ["areaId"] = "MA-A", ["xM"] = order["xM"], ["zM"] = order["zM"]
+        };
+        var plant = AtPin("Plant");
+        plant["speciesId"] = "beech";
+        var expected = new JArray(plant);
+        if (shelter) expected.Add(AtPin("Shelter"));
+        if (clearing) expected.Add(AtPin("SpotClear"));
+        Assert.That(JToken.DeepEquals(map.Request["planting"], expected), Is.True, map.Request["planting"].ToString());
         Assert.That(tasks.Q(className: "objective-done"), Is.Null);
         map.Answer = true;
         while ((bool)Get(session, "Sending") && Time.realtimeSinceStartup < until) yield return null;
@@ -338,6 +374,21 @@ public sealed class RackBeechPlayTests : InputTestFixture
         Assert.That(tasks.Q(className: "objective-done"), Is.Not.Null);
         Assert.That(Get(display, "ReturnRequested"), Is.True);
         Assert.That(Call(stand, "Escape", display), Is.False, "one Esc must reach pause");
+        Assert.That(GameObject.Find("Tree shelter draft-Plant") != null, Is.EqualTo(shelter));
+        yield return Tap(Key.U);
+        until = Time.realtimeSinceStartup + 4;
+        while ((bool)Get(session, "Sending") && Time.realtimeSinceStartup < until) yield return null;
+        Draw();
+        Assert.That(Get(session, "Problem"), Is.Null);
+        Assert.That(tasks.Q(className: "objective-done"), Is.Null);
+        void Remove(string kind) => expected.Add(JObject.FromObject(new {
+            kind = "Remove", areaId = "MA-A", orderId = "draft-" + kind
+        }));
+        if (shelter) Remove("Shelter");
+        if (clearing) Remove("SpotClear");
+        Remove("Plant");
+        Assert.That(JToken.DeepEquals(new JArray(map.Orders), expected), Is.True);
+        Assert.That(GameObject.Find("Tree shelter draft-Plant"), Is.Null);
         Call(session, "BeginClose", false);
         while (!walk.IsCompleted) yield return null;
         Assert.That(map.Unlocked, Is.True);

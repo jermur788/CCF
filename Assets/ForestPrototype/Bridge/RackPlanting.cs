@@ -32,8 +32,11 @@ internal sealed class RackPlanting : IDisposable
     RackCanWheel wheel;
     Vector3? spot;
     string species = "sessile-oak";
+    bool shelter, spotClear;
     public bool Active { get; private set; }
-    public string Chip { get; private set; }
+    string reading;
+    public string Chip => reading == null ? null : reading + "\n[T] Add browse shelter " + (shelter ? "On" : "Off") +
+        (session.SpotClearSupported ? "    [Y] Clear undergrowth " + (spotClear ? "On" : "Off") : "");
     public IReadOnlyList<Vector2> MapPoints { get; private set; }
 
     // Replace the snapshot only on a server update. The tablet repaints on a new list.
@@ -73,7 +76,7 @@ internal sealed class RackPlanting : IDisposable
     public void Stow()
     {
         Active = false;
-        Chip = null;
+        reading = null;
         wheel = default;
         Hide();
     }
@@ -93,7 +96,8 @@ internal sealed class RackPlanting : IDisposable
     // Consume the whole gesture on a tool change. In particular P and a click
     // in the same frame can neither spray the old can nor plant by accident.
     public bool Handle(bool gesture, bool toggle, bool paintKey, bool undo, bool click, float scroll,
-        bool walking, Transform eye, float reach, bool lift = false)
+        bool walking, Transform eye, float reach, bool lift = false, bool toggleShelter = false,
+        bool toggleClear = false)
     {
         if (!session.CanPlant)
         {
@@ -118,6 +122,12 @@ internal sealed class RackPlanting : IDisposable
             return true;
         }
 
+        if (gesture && toggleShelter) shelter = !shelter;
+        if (gesture && toggleClear && session.SpotClearSupported)
+        {
+            spotClear = !spotClear;
+            spot = null;
+        }
         spade ??= new RackSpade(eye.GetComponent<Camera>(), ground == null ? null : ground.SurfaceHeight);
         if (gesture && undo)
         {
@@ -152,13 +162,13 @@ internal sealed class RackPlanting : IDisposable
             HideGhost();
             spot = null;
             string reason = floor ? RackSession.Refusal("OutsideWalkRack") : "Aim at ground within 4 m.";
-            Chip = name + "   ·   " + reason;
+            reading = name + "   ·   " + reason;
             if (click) notices.Post(reason, NoticeLevel.Error);
             return;
         }
 
         var point = OnFloor(ground.Relief, hit.point.x, hit.point.z);
-        Chip = name + "   ·   " + Reading(light, point);
+        reading = name + "   ·   " + Reading(light, point);
         // The translucent preview must never bury a confirmed tree.
         string aimed = null;
         foreach (var pair in planned)
@@ -175,7 +185,7 @@ internal sealed class RackPlanting : IDisposable
             if (!spot.HasValue || spot.Value != point)
             {
                 ghost.transform.position = point;
-                Draw(circle, point, false);
+                Draw(circle, point, false, spotClear);
                 spot = point;
             }
         }
@@ -192,7 +202,7 @@ internal sealed class RackPlanting : IDisposable
         else
         {
             pending = RackPreferences.ShortPlanting ? RackSpade.Motion.Short : RackSpade.Motion.Full;
-            if (!session.Plant(species, point.x, point.z)) pending = null;
+            if (!session.Plant(species, point.x, point.z, shelter, spotClear)) pending = null;
         }
         if (session.SendingPlanting) HideGhost();
     }
@@ -232,12 +242,16 @@ internal sealed class RackPlanting : IDisposable
         return holder.AddComponent<MeshFilter>().sharedMesh = new Mesh { name = "Planting ring" };
     }
 
-    void Draw(Mesh mesh, Vector3 point, bool draft)
+    void Draw(Mesh mesh, Vector3 point, bool draft, bool clearing)
     {
         strip.Clear();
         Color colour = draft ? RackRings.Colour(RingKind.Focus) : new Color(.65f, .9f, 1);
         RackRings.Append(strip, point, .31f, draft ? RingKind.CropCandidate : RingKind.Crop,
             RackStand.VertexColour(colour, QualitySettings.activeColorSpace), ground.SurfaceHeight, ground.Up, true);
+        // The Stand Map shows the one-square-metre clearing around the planting spot.
+        if (clearing)
+            RackRings.Append(strip, point, .564f, RingKind.CropCandidate,
+                RackStand.VertexColour(colour, QualitySettings.activeColorSpace), ground.SurfaceHeight, ground.Up, true);
         strip.Fill(mesh);
         // RackRing reads world coordinates, while Unity culls in local space.
         var bounds = mesh.bounds;
@@ -251,17 +265,26 @@ internal sealed class RackPlanting : IDisposable
         planned.Clear();
         speciesByOrder.Clear();
         if (orders is JArray list)
-            foreach (var order in list)
-                if ((string)order["kind"] == "Plant" && (string)order["state"] is "pending" or "approved")
-                    Show(order);
+        {
+            var drafts = list.Where(o => (string)o["state"] is "pending" or "approved").ToArray();
+            // The snapshot can list a shelter before its plant. Match the exact
+            // rack and spot, never a nearby tree or an order from another state.
+            (string, string, float, float) Site(JToken o) => ((string)o["areaId"], (string)o["state"],
+                RackStand.Number(o, "xM"), RackStand.Number(o, "zM"));
+            var shelters = drafts.Where(o => (string)o["kind"] == "Shelter").Select(Site).ToHashSet();
+            var clearings = drafts.Where(o => (string)o["kind"] == "SpotClear").Select(Site).ToHashSet();
+            foreach (var order in drafts)
+                if ((string)order["kind"] == "Plant")
+                    Show(order, shelters.Contains(Site(order)), clearings.Contains(Site(order)));
+        }
         UpdateMap();
     }
 
-    void Show(JToken order)
+    void Show(JToken order, bool sheltered, bool clearing)
     {
         string id = RackStand.Text(order, "orderId");
         var point = OnFloor(ground.Relief, RackStand.Number(order, "xM"), RackStand.Number(order, "zM"));
-        var root = RackSaplings.Draft((string)order["speciesId"], null);
+        var root = RackSaplings.Draft((string)order["speciesId"], null, sheltered: sheltered);
         if (!root) return;
         root.name += " " + id;
         planned.Add(id, root);
@@ -279,8 +302,9 @@ internal sealed class RackPlanting : IDisposable
             part.sharedMaterials = new[] { source, fill };
         }
         root.transform.position = point;
-        Draw(Ring(root), point, true);
-        Debug.Log(FormattableString.Invariant($"CCF_RACK_PLANNED id={id} x={point.x:F3} z={point.z:F3} ground={point.y:F4}"));
+        if (sheltered) RackSaplings.DraftShelter(root.transform, id, ground.Relief);
+        Draw(Ring(root), point, true, clearing);
+        Debug.Log(FormattableString.Invariant($"CCF_RACK_PLANNED id={id} x={point.x:F3} z={point.z:F3} ground={point.y:F4} shelter={sheltered} clearing={clearing}"));
     }
 
     void Confirm(JObject result)
@@ -301,7 +325,7 @@ internal sealed class RackPlanting : IDisposable
         }
         else
         {
-            Show(result);
+            Show(result, session.Sheltered(order), session.SpotCleared(order));
             HideGhost();
             if (action.HasValue && requestView && StillHere(requestView))
                 spade.Start(action.Value, speciesByOrder[order], planned[order].transform.position, planned[order]);

@@ -38,7 +38,7 @@ internal sealed class RackGroundPin
 
     // Prefer a straight eight-metre approach along the starting rack. Keep the
     // distance floor and the footprint even for a pin across a shared edge.
-    internal Vector2 Approach(RackMapSummary rack, Func<Vector2, bool> clear, Func<Vector2, float> obstruction)
+    internal Vector2? Approach(RackMapSummary rack, Func<Vector2, bool> clear, Func<Vector2, float> obstruction)
     {
         Rect bounds = rack.Bounds;
         Vector2? best = null;
@@ -73,7 +73,7 @@ internal sealed class RackGroundPin
             for (float x = bounds.xMin + .5f; x < bounds.xMax; x += .5f)
             for (float z = bounds.yMin + .5f; z < bounds.yMax; z += .5f)
                 Consider(new Vector2(x, z));
-        return best ?? throw new FormatException("No clear rack start at least three metres from the waymark.");
+        return best;
     }
 
     static bool Coordinate(JToken token, out double value)

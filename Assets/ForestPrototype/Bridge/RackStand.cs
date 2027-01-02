@@ -273,20 +273,9 @@ internal sealed class RackStand
         var young = approachPin ? undergrowth.YoungTreePositions().Concat(saplingPoints)
             .Concat(planting?.MapPoints ?? Array.Empty<Vector2>()).ToArray() : null;
         // Stumps and fallen logs are scenery without walk colliders.
-        bool Clear(Vector3 point)
+        bool Clear(Vector3 point, bool forPin)
         {
-            if (approachPin)
-            {
-                var foot = new Vector2(point.x, point.z);
-                float edge = RackHedge.HalfWidth + .3f;
-                if (foot.x < ground.Area.xMin + edge || foot.x > ground.Area.xMax - edge ||
-                    foot.y < ground.Area.yMin + edge || foot.y > ground.Area.yMax - edge) return false;
-                foreach (var sapling in young)
-                    if (Vector2.Distance(foot, sapling) < .6f) return false;
-                foreach (var (trunk, dbh) in trunks)
-                    if (Vector2.Distance(foot, new Vector2(trunk.x, trunk.z)) < .6f + dbh * .0075f) return false;
-            }
-            if (approachPin || session.Replicate || session.Visit == RackVisit.FollowUp)
+            if (forPin || session.Replicate || session.Visit == RackVisit.FollowUp)
             {
                 if (point.x < rackArea.xMin + 1 || point.x > rackArea.xMax - 1 ||
                     point.z < rackArea.yMin + 1 || point.z > rackArea.yMax - 1 ||
@@ -300,29 +289,23 @@ internal sealed class RackStand
             return !Physics.CheckSphere(point + Vector3.up * height, .6f);
         }
 
-        Vector3 start = OnGround(centre);
-        if (approachPin)
+        Vector3 UsualStart()
         {
-            Vector3 Foot(Vector2 p) => OnGround(new Vector3(p.x, 0, p.y));
-            float Obstruction(Vector2 p)
-            {
-                var eye = Foot(p) + Vector3.up * 1.68f;
-                var ray = pinFoot + Vector3.up * .15f - eye;
-                return Physics.SphereCast(eye, .12f, ray.normalized, out var hit, ray.magnitude)
-                    ? 1 - hit.distance / ray.magnitude : 0;
-            }
-            start = Foot(groundPin.Approach(active, p => Clear(Foot(p)), Obstruction));
-        }
-        else if (session.Visit == RackVisit.FollowUp && field.Destination is Vector2 goal &&
-            FollowUpStart(goal, field.CropPoint, Clear) is Vector3 viewpoint)
-            start = viewpoint;
-        else
+            if (session.Visit == RackVisit.FollowUp && field.Destination is Vector2 goal &&
+                FollowUpStart(goal, field.CropPoint, point => Clear(point, false)) is Vector3 viewpoint)
+                return viewpoint;
+            Vector3 start = OnGround(centre);
             for (int i = 0; i < 256; i++)
             {
                 float angle = i * 2.4f;
                 start = OnGround(centre + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * (.25f * Mathf.Sqrt(i)));
-                if (Clear(start)) break;
+                if (Clear(start, false)) break;
             }
+            return start;
+        }
+        Vector3 start = approachPin
+            ? PinStart(groundPin, active, ground.Area, pinFoot, young, trunks, OnGround, p => Clear(p, true), UsualStart)
+            : UsualStart();
         // The eye is inside the walker's body, and a steep look down at a low mark would land on it.
         player.gameObject.layer = LayerMask.NameToLayer("Ignore Raycast");
         var capsule = player.GetComponent<CharacterController>();
@@ -349,6 +332,33 @@ internal sealed class RackStand
         GuideRings(ground);
         opening = first != null && session.StartedUnmarked;
         Debug.Log($"CCF_BRIDGE_STAND rack={session.Rack} stems={stems.Count} buffer={buffer} approved={session.Approved}");
+    }
+
+    internal static Vector3 PinStart(RackGroundPin pin, RackMapSummary rack, Rect area, Vector3 target,
+        Vector2[] young, List<(Vector3, float)> trunks, Func<Vector3, Vector3> onGround,
+        Func<Vector3, bool> clear, Func<Vector3> usualStart)
+    {
+        Vector3 Foot(Vector2 p) => onGround(new Vector3(p.x, 0, p.y));
+        bool Room(Vector2 foot)
+        {
+            float edge = RackHedge.HalfWidth + .3f;
+            if (foot.x < area.xMin + edge || foot.x > area.xMax - edge ||
+                foot.y < area.yMin + edge || foot.y > area.yMax - edge) return false;
+            foreach (var sapling in young)
+                if (Vector2.Distance(foot, sapling) < .6f) return false;
+            foreach (var (trunk, dbh) in trunks)
+                if (Vector2.Distance(foot, new Vector2(trunk.x, trunk.z)) < .6f + dbh * .0075f) return false;
+            return clear(Foot(foot));
+        }
+        float Obstruction(Vector2 p)
+        {
+            var eye = Foot(p) + Vector3.up * 1.68f;
+            var ray = target + Vector3.up * .15f - eye;
+            return Physics.SphereCast(eye, .12f, ray.normalized, out var hit, ray.magnitude)
+                ? 1 - hit.distance / ray.magnitude : 0;
+        }
+        // A waymark is optional. Dense cover must not prevent the walk opening.
+        return pin.Approach(rack, Room, Obstruction) is Vector2 point ? Foot(point) : usualStart();
     }
 
     // Look past the stump to the retained trunk, a little to the left of the
@@ -1373,7 +1383,8 @@ internal sealed class RackStand
             (keys.cKey.wasPressedThisFrame || keys.hKey.wasPressedThisFrame || keys.xKey.wasPressedThisFrame),
             keys?.uKey.wasPressedThisFrame == true || keys?.backspaceKey.wasPressedThisFrame == true,
             mouse?.leftButton.wasPressedThisFrame == true, scroll, walking, view.transform, MarkingReach,
-            mouse?.rightButton.wasPressedThisFrame == true) == true)
+            mouse?.rightButton.wasPressedThisFrame == true, keys?.tKey.wasPressedThisFrame == true,
+            keys?.yKey.wasPressedThisFrame == true) == true)
         {
             wheel = default;
             spray = null;

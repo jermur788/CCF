@@ -89,15 +89,8 @@ internal static class RackSaplings
             string shelter = "none";
             if (hasShelter)
             {
-                var tube = Object.Instantiate(shelterActive ? activeShelter : expiredShelter, parent);
-                tube.name = "Tree shelter " + id;
-                // The active tube is buried by 25 mm and its offset stake by 30 mm.
-                // The split, weathered one is buried by 16 mm. Keep 2 mm covered
-                // even at the downhill edge.
-                float fall = ShelterFootM * relief.SteepestSlope(x, z, ShelterFootM);
-                float seat = ground - Mathf.Max(0, fall - (shelterActive ? .023f : .014f));
-                tube.transform.SetPositionAndRotation(new Vector3(x, seat, z), Quaternion.Euler(0, yaw + 90f, 0));
-                RemoveColliders(tube);
+                Shelter(shelterActive ? activeShelter : expiredShelter, parent, id, relief,
+                    new Vector3(x, ground, z), yaw, shelterActive);
                 shelter = shelterActive ? "active" : "expired";
                 if (shelterActive) active++; else expired++;
             }
@@ -108,9 +101,29 @@ internal static class RackSaplings
             $"sitka={Count("SitkaSpruce")} pine={Count("ScotsPine")} birch={Count("DownyBirch")} alder={Count("CommonAlder")}");
     }
 
+    internal static void DraftShelter(Transform root, string id, RackRelief relief)
+    {
+        var point = root.position;
+        float yaw = Mathf.Repeat(point.x * 139f + point.z * 71f, 360f);
+        Shelter(Resources.Load<GameObject>("Woodland/ShelterActive"), root, id, relief, point, yaw, true);
+    }
+
+    static void Shelter(GameObject prefab, Transform parent, string id, RackRelief relief,
+        Vector3 point, float yaw, bool active)
+    {
+        var tube = Object.Instantiate(prefab, parent);
+        tube.name = "Tree shelter " + id;
+        // The active tube is buried by 25 mm and its offset stake by 30 mm.
+        // The weathered one is buried by 16 mm. Keep 2 mm covered even downhill.
+        float fall = ShelterFootM * relief.SteepestSlope(point.x, point.z, ShelterFootM);
+        point.y -= Mathf.Max(0, fall - (active ? .023f : .014f));
+        tube.transform.SetPositionAndRotation(point, Quaternion.Euler(0, yaw + 90f, 0));
+        RemoveColliders(tube);
+    }
+
     // A draft uses the existing nursery model without changing the litter,
     // the collision surface or the engine's list of living juveniles.
-    internal static GameObject Draft(string species, Transform parent, Material ghost = null)
+    internal static GameObject Draft(string species, Transform parent, Material ghost = null, bool sheltered = false)
     {
         if (RackYoungForms.Sapling(species) is not { } look) return null;
         var root = new GameObject(ghost ? "Planting ghost" : "Planned sapling");
@@ -118,7 +131,7 @@ internal static class RackSaplings
         var plant = Object.Instantiate(RackYoungForms.Prefab(look.model).gameObject, root.transform);
         // Taller display scale and warm new growth distinguish a draft in
         // bracken. The preview stays small enough to see the ground target.
-        Fit(plant, Vector3.down * SinkM, 0, ghost ? .6f : 1.18f, false);
+        Fit(plant, Vector3.down * SinkM, 0, ghost ? .6f : 1.18f, sheltered);
         foreach (var part in plant.GetComponentsInChildren<Renderer>(true))
         {
             part.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
