@@ -65,6 +65,48 @@ public sealed class RackTabletFitTests
 
     [TestCase(720)]
     [TestCase(1080)]
+    public void InspectorEmphasisesValuesAndKeepsTheSprayCanClear(int height)
+    {
+        Open(1600, 900);
+        settings.scale = height / 900f;
+        page.Clear();
+        page.RemoveFromClassList("tablet");
+        page.EnableInClassList("compact", height == 720);
+        var hud = new RackWalkHud(page);
+        foreach (var defect in new[] { "Straight bole", "Coarse branching and forked stem", null })
+        {
+            var tree = new RackInspection("Rack 12 · Tree P12345", "beech", "ApprovedFell", true, 126.7f, 38.3f,
+                defect, defect == null ? null : "ClassC", defect == null ? null : "Subdominant", 12.5f);
+            hud.Render(new RackHudState(0, 1, 1, true, false, false, true, true, false,
+                null, null, null, null, null, null, null, null, null, RackPage.Inspect, default, default,
+                default, Vector2.up, new RackDisplay(), Array.Empty<RackMapSummary>(), default, false, null, null,
+                tree, 0, Vector3.zero));
+            LayOut(page);
+            var card = page.Q(className: "inspector");
+            var row = card.Q(className: "inspection-form");
+            Assert.That(Visible(row), Is.True);
+            Assert.That(row.childCount, Is.EqualTo(tree.Assessed ? 3 : 1));
+            // First orange pixel in the 720p free walk, measured against the stowed frame.
+            const int canTop = 370;
+            Assert.That(canTop - Mathf.RoundToInt(card.worldBound.yMax * .8f), Is.GreaterThanOrEqualTo(61));
+            foreach (var tile in row.Children())
+            {
+                var heading = tile.Q<Label>(className: "inspection-kicker");
+                var value = tile.Q<Label>(className: "inspection-form-strong");
+                Assert.That(heading.text, Is.EqualTo(heading.text.ToUpperInvariant()));
+                var header = heading.resolvedStyle;
+                var body = value.resolvedStyle;
+                Assert.That(header.unityFontDefinition.font, Is.SameAs(Resources.Load<Font>("TabletFonts/Figtree-Medium")));
+                Assert.That(body.unityFontDefinition.font, Is.SameAs(Resources.Load<Font>("TabletFonts/Figtree-Bold")));
+                Assert.That(body.fontSize, Is.GreaterThanOrEqualTo(header.fontSize + 3));
+                Assert.That(body.color.grayscale, Is.GreaterThan(header.color.grayscale + .15f));
+                CheckTextBounds(tile, new List<Label> { heading, value });
+            }
+        }
+    }
+
+    [TestCase(720)]
+    [TestCase(1080)]
     public void JournalPreservesTheRackAndPromptsAcrossHudModes(int height)
     {
         Open(1600, 900);

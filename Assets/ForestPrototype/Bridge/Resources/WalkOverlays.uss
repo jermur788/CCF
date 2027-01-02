@@ -331,9 +331,14 @@
 .inspection-figure { font-size: 24px; -unity-font-definition: resource("TabletFonts/Newsreader-SemiBold"); }
 .inspection-unit { font-size: 16px; color: #c9d6c9; margin: 0 0 4px 4px; }
 .inspection-form { margin-top: 8px; }
-.inspection-form .inspection-stat { min-height: 82px; padding: 11px 6px 4px 13px; }
+.inspection-form .inspection-stat { min-height: 82px; padding: 9px 5px 3px 10px; }
 .inspection-form .inspection-kicker, .inspection-form-strong { margin: 0; padding: 0; white-space: nowrap; }
-.inspection-form-strong { margin-top: 7px; font-size: 16.5px; -unity-font-definition: resource("TabletFonts/Figtree-SemiBold"); }
+.inspection-form .inspection-kicker {
+    color: #adc8bc; letter-spacing: 0.7px; -unity-font-definition: resource("TabletFonts/Figtree-Medium");
+}
+.inspection-form-strong {
+    margin-top: 6px; font-size: 17px; color: #fffaf0; -unity-font-definition: resource("TabletFonts/Figtree-Bold");
+}
 .inspection-form .inspection-assessment {
     flex-direction: row; align-items: center; justify-content: space-between; min-height: 49px; padding: 0 13px;
 }
