@@ -11,7 +11,7 @@ export const LESSON = Object.freeze({
     nextLessonId: 's1-04-expanding-light', nextLabel: 'Start Stage 4', pauseLabel: 'Pause this lesson' },
   steps: [
     read('gap', 'Let’s plant at least two European beech.',
-      'You can plant European beech and Sessile oak. Oak needs more light, so we’ll leave it until later. Start on the Stand Map. Open Overlays.',
+      'You can plant European beech and Sessile oak. Oak needs more light, so we’ll leave it until later. If you like, fell a few trees first to let in more light. Open Overlays on the Stand Map.',
       'Light can change over a few steps.'),
     read('inspect-gap', 'Look for dappled shade across the racks.',
       'Open Overlays and choose Light Guide. Look for Low or Moderate light. Use Inspect Cell to compare ground squares.',

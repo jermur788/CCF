@@ -2781,7 +2781,8 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     'solo-one': draftingWaveControl,
     'solo-two': draftingWaveControl,
     'marks-above': () => action(byId('view25d-overhead')),
-    'review-plant-plan': planControl,
+    'review-plant-plan': () => onScreen(byId('pane-plan')) && !state.inspectorCollapsed
+      ? planControl() : action(byId('workplan-open')),
     'rack-overview': () => state.inspectorCollapsed ? action(byId('inspector-toggle')) :
       { node: document.querySelector('[data-pane-button="rack"]'), role: 'tab' },
     'rack2-thinning': extendTabControl,
