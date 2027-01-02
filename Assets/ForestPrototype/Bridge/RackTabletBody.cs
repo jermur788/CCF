@@ -50,6 +50,11 @@ internal sealed class RackTabletBody
         body.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
         body.transform.localScale = Vector3.one;
         if (hand) grip = Object.Instantiate(hand, anchor.transform, false).transform;
+        // Slim the shell on this instance only. Keep its front against the glass
+        // and the original grip and hit margin around the bezel.
+        var shell = body.transform.Find("Body");
+        shell.localScale = new Vector3(1, .965f, .65f);
+        shell.localPosition = Vector3.back * .003f;
         var glass = body.transform.Find("TabletScreen").GetComponent<MeshRenderer>();
         // Widen just this instance's glass. Hit uses the same dimensions, including
         // in portrait. The prefabs, grip, and the paint tools keep their original scale.
@@ -62,7 +67,7 @@ internal sealed class RackTabletBody
         panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("ScenarioOneUiTheme");
         panel.scaleMode = PanelScaleMode.ConstantPixelSize;
         panel.SetScreenToPanelSpaceFunction(_ => new Vector2(-1, -1));
-        Resize(true, 640);
+        Resize(true, HeldPixels(Screen.width, Screen.height));
         surface.transform.SetParent(eye.transform, false);
         document = surface.AddComponent<UIDocument>();
         document.panelSettings = panel;
@@ -97,6 +102,14 @@ internal sealed class RackTabletBody
 
     public const float MapHeight = .92f;
 
+    // A multiple of eight gives a whole number of pixels on both axes of
+    // the 5:8 display. Reserve the same space beside the sight on narrow screens.
+    internal static int HeldPixels(int width, int height)
+    {
+        float pixels = Mathf.Min(.73f * height, .35f * width * Glass.x / Case.y);
+        return Mathf.Max(8, Mathf.RoundToInt(pixels / 8) * 8);
+    }
+
     // One upright grip, left of the sightline. FullMap uses the entire window instead.
     public void Present()
     {
@@ -113,14 +126,18 @@ internal sealed class RackTabletBody
         const float left = .06f;
         float depth = Mathf.Max(.82f, eye.nearClipPlane * 2);
         float viewHeight = 2 * depth * Mathf.Tan(eye.fieldOfView * Mathf.Deg2Rad / 2);
-        float scale = viewHeight * Mathf.Min(.74f / Case.x, .35f * eye.aspect / Case.y);
-        float x = left + scale * Case.y / (2 * viewHeight * eye.aspect);
-        float y = .49f - Mathf.SmoothStep(1, 0, rise);
-        anchor.transform.SetPositionAndRotation(eye.ViewportToWorldPoint(new Vector3(x, y, depth)),
+        int width = Mathf.RoundToInt(Screen.height * eye.aspect);
+        int pixels = HeldPixels(width, Screen.height);
+        GlassPixels = new Vector2(pixels * Glass.y / Glass.x, pixels);
+        // Place the front face on pixel boundaries so the 2x page samples
+        // evenly across small lettering. The case origin sits behind that plane.
+        float scale = pixels * viewHeight / (Screen.height * Glass.x);
+        float x = Mathf.Round(left * width + pixels * (Case.y - Glass.y) / (2 * Glass.x)) + GlassPixels.x / 2;
+        float y = Mathf.Round(Screen.height * (.49f - Mathf.SmoothStep(1, 0, rise)));
+        var centre = eye.ViewportToWorldPoint(new Vector3(x / width, y / Screen.height, depth));
+        anchor.transform.SetPositionAndRotation(centre + eye.transform.forward * (GlassDepth * scale),
             eye.transform.rotation * Quaternion.Euler(0, 0, 90));
         anchor.transform.localScale = Vector3.one * scale;
-        float pixels = Glass.x * scale / viewHeight * Screen.height;
-        GlassPixels = new Vector2(pixels * Glass.y / Glass.x, pixels);
         Resize(true, pixels);
     }
 
@@ -169,7 +186,8 @@ internal sealed class RackTabletBody
     Vector2 pageSize;
     void Resize(bool portrait, float pixels)
     {
-        int along = Mathf.Clamp(Mathf.RoundToInt(pixels / 40) * 80, 640, 2560), across = along * ShortSide / LongSide;
+        int along = Mathf.Clamp(Mathf.RoundToInt(pixels * 2), 640, 2560);
+        int across = along * ShortSide / LongSide;
         if (full) across = Mathf.RoundToInt(along * GlassPixels.y / GlassPixels.x);
         pageSize = full ? new Vector2(1080, 1080f * across / along) : new Vector2(LongSide, ShortSide);
         panel.scale = along / pageSize.x;

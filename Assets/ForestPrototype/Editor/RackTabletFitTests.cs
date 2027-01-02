@@ -730,7 +730,7 @@ public sealed class RackTabletFitTests
     [TestCase(1920, 1080, true)]
     public void FieldRecordsFitAtPlayerScale(int width, int height, bool full)
     {
-        int along = Mathf.Clamp(Mathf.RoundToInt((full ? width : height * .74f * .256f / .27f) / 40) * 80, 640, 2560);
+        int along = Mathf.Clamp((full ? width : RackTabletBody.HeldPixels(width, height)) * 2, 640, 2560);
         var book = Open(full ? 1080 : 500, full ? Mathf.RoundToInt(1080 * .92f * height / width) : 800);
         settings.scale = (float)along / (full ? 1080 : 800);
         book.Tab(TabletPage.Tree);
@@ -1302,8 +1302,8 @@ public sealed class RackTabletFitTests
     public void MapFooterFitsEveryBearingAndControl(int width, int height, bool full)
     {
         var book = Open(full ? 1080 : 500, full ? Mathf.RoundToInt(1080 * RackTabletBody.MapHeight * height / width) : 800);
-        float pixels = full ? width : height * .74f * RackTabletBody.Glass.x / RackTabletBody.Case.x;
-        settings.scale = Mathf.Clamp(Mathf.RoundToInt(pixels / 40) * 80, 640, 2560) / (full ? 1080f : 800f);
+        int pixels = full ? width : RackTabletBody.HeldPixels(width, height);
+        settings.scale = Mathf.Clamp(pixels * 2, 640, 2560) / (full ? 1080f : 800f);
         var display = new RackDisplay();
         display.Toggle();
         if (full) display.ToggleSize();
