@@ -3186,12 +3186,6 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
   position: fixed; left: -1600px; top: 0; width: 1536px; height: 1536px;
   pointer-events: none; visibility: hidden;
 }
-/* Keep the central ground visible when choosing a light overlay in Stage 3. */
-@media (min-width: 1024px) {
-  .workspace:has([data-tutorial-stage="3"]) .ov-foot-pops > .overlays-panel {
-    max-height: calc(40vh - var(--s2-foot-h) - 2 * var(--s2-gap) - 8px);
-  }
-}
 .overlays-panel .backdrop-controls { display: grid; gap: .38rem; font-size: .82rem; }
 .backdrop-controls label { display: flex; align-items: center; gap: .5rem; }
 .backdrop-controls select, .backdrop-controls button { width: 100%; min-height: 32px; font-size: inherit; }

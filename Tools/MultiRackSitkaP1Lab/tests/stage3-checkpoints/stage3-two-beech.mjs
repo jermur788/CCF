@@ -70,6 +70,32 @@ await withFreshServer(async ({ baseUrl, url }) => {
       await page.screenshot({ path: join(output, name + '-' + width + '.png') });
       assert.deepEqual(issues, [], name + ': ' + issues.join(', '));
     }
+    async function checkOverlays() {
+      await click('#overlays-toggle');
+      await page.locator('#overlays-panel').waitFor();
+      await shot('overlays');
+      // Check clipping before Playwright has a chance to scroll a button into view.
+      for (const kind of ['crop', 'habitat']) {
+        const button = page.locator('#cand-' + kind + '-toggle');
+        assert.ok(await button.isVisible());
+        assert.ok(await button.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          const panel = el.closest('#overlays-panel').getBoundingClientRect();
+          return r.top >= Math.max(0, panel.top) && r.bottom <= Math.min(innerHeight, panel.bottom) &&
+            r.left >= Math.max(0, panel.left) && r.right <= Math.min(innerWidth, panel.right) &&
+            el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        }), kind + ' switch fully visible and reachable');
+      }
+      for (const kind of ['crop', 'habitat']) {
+        // Selecting a candidate can close the panel to reveal its crown.
+        if (!await page.isVisible('#overlays-panel')) await click('#overlays-toggle');
+        const button = page.locator('#cand-' + kind + '-toggle');
+        await button.click();
+        assert.equal(await button.getAttribute('aria-pressed'), 'true');
+        await page.waitForFunction(k => store.state.candidates?.[k]?.some(t => t.treeId === store.selectedId()), kind);
+        await idle();
+      }
+    }
     async function occupiedPin() {
       await idle();
       assert.equal(await page.locator('#learn-step [data-tutorial-step-id]').getAttribute('data-tutorial-step-id'), 'pin-beech');
@@ -240,6 +266,7 @@ await withFreshServer(async ({ baseUrl, url }) => {
       assert.ok(!view.approved && !view.pending.length && !ecology.pendingPlanting.length && !ecology.approvedPlanting.length);
       console.log('Living beech', living.map(t => t.juvenileId));
       await shot('09-executed');
+      await checkOverlays();
     } catch (error) {
       console.error(await page.locator('#learn-step').textContent(), errors);
       if (output) await page.screenshot({ path: join(output, 'failure-' + width + '.png') });
