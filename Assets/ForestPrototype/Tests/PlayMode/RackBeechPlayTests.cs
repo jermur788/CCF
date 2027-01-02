@@ -304,6 +304,14 @@ public sealed class RackBeechPlayTests : InputTestFixture
         Draw();
         var chip = root.Q<Label>(className: "planting-chip");
         Assert.That(chip.text, Does.StartWith("European beech"));
+        Assert.That(chip.text, Does.Contain("Aim at ground within 4 m."));
+        var pin = new Vector3(10, 0, 12);
+        var approach = Vector3.ProjectOnPlane(pin - player.transform.position, Vector3.up);
+        Assert.That(approach.magnitude, Is.InRange(6f, 10f));
+        Assert.That(Vector3.Dot(player.transform.forward, approach.normalized), Is.GreaterThan(.999f));
+        var body = player.GetComponent<CharacterController>();
+        body.Move(approach.normalized * (approach.magnitude - 2));
+        Call(player, "LookToward", pin);
         Physics.SyncTransforms();
         Press(mouse.leftButton);
         yield return null;

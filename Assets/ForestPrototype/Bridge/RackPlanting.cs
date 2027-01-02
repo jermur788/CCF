@@ -118,7 +118,7 @@ internal sealed class RackPlanting : IDisposable
             return true;
         }
 
-        spade ??= new RackSpade(eye.GetComponent<Camera>(), ground.SurfaceHeight);
+        spade ??= new RackSpade(eye.GetComponent<Camera>(), ground == null ? null : ground.SurfaceHeight);
         if (gesture && undo)
         {
             Hide();
