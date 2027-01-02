@@ -393,7 +393,7 @@ internal sealed class RackWalkHud : IRackHudView
             colours[i].EnableInClassList("guide-next", s.Teaching && !s.Replicate && RackCoach.Kind(s.Step, null) == Kinds[i]);
         }
         cursorHint.text = s.Free ? "Resume" : "Cursor";
-        escapeHint.text = planting ? "Stow" : showNotes ? "Close" : "Pause";
+        escapeHint.text = planting && !s.Display.ReturnRequested ? "Stow" : showNotes ? "Close" : "Pause";
         Visible(previewKeys, s.PreviewKey != null);
         previewHint.text = s.Previewing ? "Hide gaps" : "Preview";
         sprayHint.text = planting ? "Left  Plant   ·   Right  Lift out   ·   U  Undo   ·   P  Stow" :

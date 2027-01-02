@@ -97,6 +97,29 @@ public sealed class RackPlantingTests
     }
 
     [Test]
+    public void AValidatedNeighbourPinCanGuideButCannotMoveThePlantingRack()
+    {
+        var b = AtPin("s1-gap");
+        b.Data["walk"]["groundPin"] = JObject.FromObject(new { x = 25, z = 12, rackId = "MA-B" });
+        b.Neighbour = _ => JObject.FromObject(new {
+            fence = b.Data["fence"], trees = new JArray(),
+            rack = new { index = 1, areaId = "MA-B", bounds = new { minXM = 20, minZM = 0, maxXM = 40, maxZM = 40 },
+                polygon = new[] { new { xM = 20, zM = 0 }, new { xM = 40, zM = 0 },
+                    new { xM = 40, zM = 40 }, new { xM = 20, zM = 40 } } }
+        });
+        RackSessionTests.Run(b, async session =>
+        {
+            Assert.That(session.Goal, Is.EqualTo(BeechGoal.OtherRack));
+            Assert.That((await session.ReadScenery(2)).Single(), Is.Not.Null);
+            Assert.That(b.ExtraReads, Is.EqualTo(1));
+            Assert.That(session.Plant("beech", 10, 12), Is.True);
+            await RackSessionTests.WaitFor(() => !session.Sending);
+            Assert.That((string)b.Proposals.Single()["planting"][0]["areaId"], Is.EqualTo("MA-A"));
+            Assert.That(session.Goal, Is.EqualTo(BeechGoal.OtherRack));
+        });
+    }
+
+    [Test]
     public void RefusedBeechNeverTicksTheWaymark()
     {
         var b = AtPin(refusal: "PlantTooCloseToAdult");
