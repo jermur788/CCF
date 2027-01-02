@@ -55,7 +55,7 @@ assert.match(main, /'inspect-gap': inspectGapControl/);
 const lightCue = main.slice(main.indexOf('function inspectGapControl()'), main.indexOf('const NEXT_ACTION_BY_STEP'));
 assert.match(lightCue, /state\.overlay !== 'light'[\s\S]*data-overlay-choice="light"[\s\S]*byId\('overlays-panel'\)\.hidden \? byId\('overlays-toggle'\) : choice[\s\S]*byId\('mode-cell'\)/);
 assert.doesNotMatch(lightCue, /regeneration|undergrowth/);
-assert.match(main, /'choose-planting': .*state\.lens !== 'regeneration'.*data-lens-btn="regeneration"/);
+assert.match(main, /'choose-planting': .*edit-approved.*\s+state\.lens !== 'regeneration'.*data-lens-btn="regeneration"/);
 
 // Stage 3 of the four-stage course (0fa08e261) compares patches with the Light Guide and says in plain words which species needs
 // more light. The engine's own light figures (Phase2Models.cs growth tables, Phase2Rules.cs promotion) are in the two
@@ -70,16 +70,15 @@ const lessonText = JSON.stringify(chapter2);
 assert.ok(!/0\.20–0\.40|0\.40–0\.60/.test(lessonText + topicText('european-beech') + topicText('sessile-oak')), 'no invented planting ranges');
 assert.doesNotMatch(lessonText, /\b0\.\d/, 'the cards leave the index figures to the Light Guide and the encyclopedia');
 const gap = chapter2.steps.find((step) => step.id === 'inspect-gap');
-assert.equal(gap.how, 'Open Overlays and choose Light Guide. The colours show how much light reaches each ground square.');
+assert.match(gap.how, /Overlays and choose Light Guide.*Low or Moderate light.*Inspect Cell/);
+assert.match(gap.why, /European beech.*Low light.*Moderate light.*Very shaded/);
 const planting = chapter2.steps.find((step) => step.id === 'choose-planting');
-assert.match(planting.how, /Select Sessile oak or European beech, tick Add 8-year shelter/, 'oak is never locked out');
-assert.match(planting.how, /Moderate or Bright for sessile oak.*European beech.*Low light.*Moderate light.*Very shaded.*try a sheltered beech/);
+assert.match(planting.how, /Plant, then European beech.*Queue to Work Plan.*8-year shelter if you like/);
 assert.equal(planting.why, 'A shelter helps protect a young tree from browsing. It cannot give the tree more light.');
-assert.deepEqual(planting.check, { all: [{ id: 'woodlandIsStarter' }, { id: 'shelteredPlantQueued' }] }, 'the check names no species');
+assert.deepEqual(planting.check, { all: [{ id: 'woodlandIsStarter' }, { id: 'beechQueued', params: { min: 1 } }] });
 for (const speciesId of ['sessile-oak', 'beech']) {
-  const at = { areaId: 'MA-A', xm: 1, zm: 2 };
-  assert.equal(CHECKS.shelteredPlantQueued({ ecology: { pendingPlanting: [{ kind: 'Plant', speciesId, ...at }, { kind: 'Shelter', ...at }] } }), true,
-    speciesId + ' completes the planting step');
+  const ecology = { pendingPlanting: [{ kind: 'Plant', speciesId }] };
+  assert.equal(CHECKS.beechQueued({ ecology }, { min: 1 }), speciesId === 'beech');
 }
 assert.deepEqual([.099, .10, .349, .35, .649, .65, 1].map(lightWord),
   ['Very shaded', 'Low', 'Low', 'Moderate', 'Moderate', 'Bright', 'Bright']);

@@ -104,12 +104,13 @@ function passingState(spec, branch = 0) {
       case 'firstThinningDone': f.events = [{ areas: RACKS.map(areaId => ({ areaId, fells: [{}] })) }]; break;
       case 'cycleExecuted': f.workRevision++; break;
       case 'independentReview': base.year = 12; f.year = 16; break;
-      case 'shelteredPlantQueued':
-        f.orders = ['Plant', 'Shelter'].map(kind => ({ kind, speciesId: 'beech', areaId: 'MA-B', xm: 23, zm: 12 }));
+      case 'beechQueued':
+        f.orders = Array.from({ length: p.min }, (_, i) => ({ kind: 'Plant', speciesId: 'beech', areaId: 'MA-B', xm: 23, zm: 12 + i }));
         break;
-      case 'shelteredPlantExecuted':
+      case 'beechSpotReady': f.groundPin = { rackId: 'MA-B', x: 23, z: 12 }; break;
+      case 'beechExecuted':
         f.orders = [];
-        f.planted = [{ juvenileId: 'p', areaId: 'MA-B', speciesId: 'sessile-oak' }];
+        f.planted = ['one', 'two'].map(juvenileId => ({ juvenileId, areaId: 'MA-B', speciesId: 'beech', isActive: true }));
         break;
       case 'yearAtLeast': f.year = p.year; break;
       case 'stageThreeReviewComplete': f.year = 12; base.year = 8; break;
@@ -176,12 +177,12 @@ function snapshotOf(f, over = {}) {
   const ecology = f.orders === null ? null : { pendingPlanting: f.orders, approvedPlanting: [], planted: f.planted || [], shelters: f.planted ? [{ juvenileId: 'p' }] : [] };
   const wholeWoodland = f.planted === null ? null : buildWholeWoodlandEvidence(rackIdsOf(view), RACKS.map((laneId) => ({ laneId,
     payload: { fence: { sessionId: 's1', source: view.source, planStateRevision: 0 }, ecology: { planted: f.planted.filter((r) => r.areaId === laneId) } } })));
-  return { view, competition: f.competition, historyOpen: f.historyOpen, standInspection: { open: f.standInspectionOpen, living: true }, planProjection: null, reviewPreview: null,
+  return { view, groundPin: f.groundPin, competition: f.competition, historyOpen: f.historyOpen, standInspection: { open: f.standInspectionOpen, living: true }, planProjection: null, reviewPreview: null,
     economyEnabled: false, economy: null, recipe: RECIPE, ecology, wholeWoodland, plantingWork: null, ...over };
 }
 
 // Checks that never read the step baseline (the rest fail closed without one).
-const BASELINE_FREE = ['firstThinningDone', 'rackOneCrops', 'shelteredPlantQueued', 'shelteredPlantExecuted', 'rack1Habitat', 'rackHasHabitat', 'woodlandIsStarter', 'yearAtLeast', 'competitionShownForCropTree', 'pendingFellPresent', 'habitatTreeCountAtLeast',
+const BASELINE_FREE = ['firstThinningDone', 'rackOneCrops', 'beechQueued', 'beechSpotReady', 'beechExecuted', 'rack1Habitat', 'rackHasHabitat', 'woodlandIsStarter', 'yearAtLeast', 'competitionShownForCropTree', 'pendingFellPresent', 'habitatTreeCountAtLeast',
   'workPlanEmpty', 'historyOpened', 'standInspectionOpened', 'broadleafPlantQueued', 'cropTreeCountAtLeast', 'approvedFellPlanPresent'];
 const EMPTY = snapshotOf(passingState({ all: [] }).facts);
 let actionSteps = 0;
@@ -212,7 +213,7 @@ for (const stage of STAGES) {
   }
 }
 
-assert.equal(actionSteps, 20);
+assert.equal(actionSteps, 22);
 ok('every action passes on a matching engine state and rejects another woodland or recipe');
 const stepOf = (lesson, id) => lesson.steps.find((s) => s.id === id);
 // ---- (b) copy rules ------------------------------------------------------------------------------------------------------
@@ -263,14 +264,16 @@ const permanent = playerCopy.filter((text) => /permanent/i.test(text));
 assert.deepEqual(permanent, [], 'no "permanent" wording anywhere in the tutorial copy');
 
 const s1Copy = STAGES.flatMap(lessonStrings).join(' ');
-assert.doesNotMatch(s1Copy, /Year 50|Stage 5|clearfell|Check my marks|inspect the trunk|\bpins?\b|Go to Rack 2/i);
+assert.doesNotMatch(s1Copy, /Year 50|Stage 5|clearfell|Check my marks|inspect the trunk|Go to Rack 2/i);
+assert.doesNotMatch([STAGE_1, STAGE_2, STAGE_4].flatMap(lessonStrings).join(' '), /\bpins?\b/i);
+assert.match(stepOf(STAGE_3, 'pin-beech').how, /Pin spot for 3D walk/);
 assert.match(s1Copy, /Tab.*Shift\+Tab.*1–5.*Spacebar/);
 assert.match(s1Copy, /5–7 m.*10–12 m/);
-assert.match(s1Copy, /Sessile oak or European beech/);
+assert.match(s1Copy, /European beech and Sessile oak/);
 assert.match(s1Copy, /No work needed this time/);
 assert.match(stepOf(STAGE_2, 'follow-up').how, /one or two rivals/);
 assert.deepEqual(STAGES.flatMap(stage => stage.steps.map(s => s.visit).filter(Boolean)),
-  ['pocket', 'replicate', 'follow-up', 'gap', 'closing']);
+  ['pocket', 'replicate', 'follow-up', 'closing']);
 ok('live copy and objectives follow the four-stage journey');
 // ---- curriculum ladder ---------------------------------------------------------------------------------------------------
 assert.deepEqual(SCENARIOS.map((s) => [s.scenarioId, s.status]), [['scenario-1', 'live'], ['scenario-2', 'live'], ['scenario-3', 'planned']]);

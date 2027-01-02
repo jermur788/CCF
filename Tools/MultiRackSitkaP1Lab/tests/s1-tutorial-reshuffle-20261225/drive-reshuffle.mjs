@@ -4,7 +4,7 @@
 //   PLAYWRIGHT_MODULE=<playwright-core package> node tests/s1-tutorial-reshuffle-20261225/drive-reshuffle.mjs \
 //     <output dir> <1920|1280> <acts|cancelled|browser|fewer|rings|base|focused>
 //   focused    map keyboard, camera anchors, Rack overview and optional inspection
-//   acts       all four stages, five distinct objectives, two reviewed halves and no work at Years 4 and 12
+//   acts       all four stages, four distinct objectives, two reviewed halves and no work at Years 4 and 12
 //   cancelled  cancel both starter walks, retry, then change a no-work decision
 //   browser    no desktop, all four stages including the zero-removal proposal and manual Rack 2 route
 //   fewer      partial starter, live reload, follow-up from Rack 2, Year 4 work and an optional gap choice
@@ -926,10 +926,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
     }
     await time(8, 3);
     await step('gap');
-    if (live) {
-      await visit('gap', variant === 'acts' && width === 1920 ? 1 : 0, undefined, 's1-gap', true);
-      await changeRack(0);
-    }
+    await changeRack(0);
     await click('#overlays-toggle');
     await step('inspect-gap');
     await click('[data-overlay-choice="light"]');
@@ -944,6 +941,14 @@ await withFreshServer(async ({ url, baseUrl }) => {
     await page.selectOption('#plant-species', 'beech');
     await page.check('#plant-opt-shelter');
     await click('#plant-queue');
+    await step('pin-beech');
+    // Both orders on the Stand Map are valid, including when a desktop is attached.
+    await changeRack(1);
+    const second = await ground();
+    await click('#mode-plant');
+    await page.mouse.click(...second);
+    await page.selectOption('#plant-species', 'beech');
+    await click('#plant-queue');
     await step('review-plant-plan');
     await idle();
     if (await page.locator('#pane-plan').isHidden()) await click('#workplan-open');
@@ -952,6 +957,7 @@ await withFreshServer(async ({ url, baseUrl }) => {
     check(await page.evaluate(() => store.state.ecology.shelters.some(s => store.state.ecology.planted.some(t => s.juvenileId === t.juvenileId))), 'actual sheltered planting');
     await time(12);
     await step('inspect-young-trees');
+    await changeRack(0);
     if (await page.locator('#pane-plan').isHidden()) await click('#workplan-open');
     check(await page.locator('#approve').isHidden() && await page.locator('#execute').isHidden() &&
       !await page.locator('#pending-areas .tree-order').count() && !/pending orders|ready to review/i.test(await page.locator('#plan-heading').innerText()),

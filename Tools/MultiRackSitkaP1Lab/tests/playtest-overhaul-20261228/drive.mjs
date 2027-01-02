@@ -271,9 +271,9 @@ await withFreshServer(async ({ url }) => {
       const node = page.locator(selector);
       check(await node.isVisible() && guide.test(await node.innerText()), 'light guidance visible in ' + selector);
     };
-    await checkGuide('#learn-step');
+    assert.match(await page.innerText('#learn-step'), /European beech.*Queue to Work Plan.*8-year shelter if you like/s);
     await key('Shift+1');
-    await checkGuide('#learn-step');
+    assert.match(await page.innerText('#learn-step'), /European beech.*Queue to Work Plan.*8-year shelter if you like/s);
     await key('Shift+2');
     await click('#mode-plant');
     await page.mouse.click(...points[0]);
