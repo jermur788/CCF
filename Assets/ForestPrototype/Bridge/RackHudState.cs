@@ -65,6 +65,7 @@ internal static class RackPreferences
 internal sealed class RackDisplay
 {
     public readonly RackWaypoint Waypoint = new();
+    public bool ReturnRequested { get; set; }
     public bool TabletHelp { get; private set; }
     internal const string HelpKey = "CCF.RackTablet.Controls.v2";
 

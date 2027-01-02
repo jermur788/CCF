@@ -327,6 +327,43 @@ public sealed class RackGuidePanelTests
         Assert.That(RackStand.RingTint(RingKind.Crop, 0, true).a, Is.LessThan(RackStand.RingTint(RingKind.Crop, 0, false).a));
     }
 
+    [Test]
+    public void PauseHighlightsOnlyAnActiveReturnRequestUntilUsed()
+    {
+        const string key = StandaloneSessionMenu.ReturnUsedKey;
+        bool saved = PlayerPrefs.HasKey(key);
+        int value = PlayerPrefs.GetInt(key);
+        try
+        {
+            PlayerPrefs.DeleteKey(key);
+            var display = new RackDisplay();
+            var hud = new RackWalkHud(new VisualElement());
+            Button Pause() => StandaloneSessionMenu.PauseExit(new VisualElement(), RackCoach.ReturnLabel, () => { }, display.ReturnRequested);
+            hud.Render(State(RackStep.OwnCrop, display));
+            Assert.That(Pause().ClassListContains("prompted-return"), Is.False);
+            // The very same step can start or stop requesting a return.
+            var guide = new RackGuide(RackStep.OwnCrop, "Review", "", null, null, false, default, RackCoach.ReturnHow);
+            hud.Render(State(guide.Step, display, guide: guide));
+            var button = Pause();
+            Assert.That(button.ClassListContains("prompted-return"), Is.True);
+            Assert.That(button.text, Does.StartWith("→").And.Contain(RackCoach.ReturnLabel));
+            Assert.That(button.focusable, Is.True);
+            Assert.That(PlayerPrefs.HasKey(key), Is.False);
+            Assert.That(Pause().ClassListContains("prompted-return"), Is.True);
+            hud.Render(State(RackStep.OwnCrop, display));
+            Assert.That(display.ReturnRequested, Is.False);
+            hud.Render(State(RackStep.Review, display));
+            Assert.That(display.ReturnRequested, Is.True);
+            PlayerPrefs.SetInt(key, 1);
+            Assert.That(Pause().ClassListContains("prompted-return"), Is.False);
+        }
+        finally
+        {
+            if (saved) PlayerPrefs.SetInt(key, value);
+            else PlayerPrefs.DeleteKey(key);
+        }
+    }
+
     [TestCase("AfterThinning")]
     [TestCase("FollowUp")]
     [TestCase("Gap")]
@@ -362,6 +399,7 @@ public sealed class RackGuidePanelTests
                 }
                 hud.Render(state);
                 Assert.That(Shown(card), Is.True);
+                Assert.That(display.ReturnRequested, Is.True);
                 Assert.That(card.Q(className: "guide-copy").userData, Is.EqualTo(guide.Copy));
                 Assert.That((string)card.Q(className: "guide-hint").userData,
                     Does.Contain("Esc").And.Contain("Return to Stand Map"));

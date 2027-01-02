@@ -232,9 +232,28 @@ public sealed partial class StandaloneSessionMenu
         if (bridge != null) StartupButton(column, "Settings", RackSettings, false);
         StartupButton(column, "Controls", bridge != null ? RackControls : observe ? ObserveControls : WalkControlsCard, false);
         string exit = observe && WalkTheStand.IntroWalk ? "Continue to Stand Map" : !observe && bridge == null ? "Quit" : RackCoach.ReturnLabel;
-        StartupButton(column, exit, observe ? ContinueToManagement : bridge == null ? Quit : ReturnToManagement, false);
+        PauseExit(column, exit, observe ? ContinueToManagement : bridge == null ? Quit : ReturnToManagement,
+            bridge != null && display.ReturnRequested);
         StartupLabel(column, identity.buildId, 15, false, 0);
         FocusWhenReady(resume);
+    }
+
+    internal const string ReturnUsedKey = "CCF.RackWalk.PromptedReturnUsed";
+
+    internal static Button PauseExit(VisualElement column, string exit, System.Action leave, bool requested)
+    {
+        if (!requested || exit != RackCoach.ReturnLabel || PlayerPrefs.HasKey(ReturnUsedKey))
+            return StartupButton(column, exit, leave, false);
+
+        // Only this button counts. Resume, window close and F10 leave the aid available.
+        var button = StartupButton(column, "→  " + exit, () =>
+        {
+            PlayerPrefs.SetInt(ReturnUsedKey, 1);
+            PlayerPrefs.Save();
+            leave();
+        }, false);
+        button.AddToClassList("prompted-return");
+        return button;
     }
 
     private void ContinueToManagement()

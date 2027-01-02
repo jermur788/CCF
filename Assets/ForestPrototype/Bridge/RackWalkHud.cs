@@ -450,6 +450,7 @@ internal sealed class RackWalkHud : IRackHudView
         string reason = s.Page == RackPage.Inspect && !s.Raised && !string.IsNullOrWhiteSpace(s.InspectNote)
             ? s.InspectNote : g.Why;
         s.Display.FollowExplanation(shown ? reason : null);
+        s.Display.ReturnRequested = false;
         if (!shown) return;
         guideHeading.text = "OBJECTIVES   ·   " + (s.Step switch {
             RackStep.AfterThinning => "AFTER THINNING",
@@ -499,7 +500,11 @@ internal sealed class RackWalkHud : IRackHudView
         Prompt(whyButton, "[M] " + Why);
         whyText.text = reason ?? "";
         Visible(whyText, s.Display.WhyOpen);
-        Prompt(guideHint, KeyNames(GuideHint(s)), true);
+        string hint = GuideHint(s);
+        Prompt(guideHint, KeyNames(hint), true);
+        // Follow the displayed objective, excluding general controls and shortcuts.
+        static bool RequestsReturn(string text) => text?.Contains(RackCoach.ReturnLabel, StringComparison.Ordinal) == true;
+        s.Display.ReturnRequested = RequestsReturn(how) || RequestsReturn(hint) || RequestsReturn(g.Copy);
     }
 
     internal static string GuideHint(in RackHudState s) =>
