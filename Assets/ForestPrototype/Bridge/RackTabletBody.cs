@@ -19,7 +19,7 @@ using UnityEngine.UIElements;
 internal sealed class RackTabletBody
 {
     internal const string AnchorName = "TabletHandAnchor";
-    // The delivered case and its 16:10 glass, in metres.
+    // Keep the original layout and input margin around the 16:10 glass, in metres.
     internal static readonly Vector2 Case = new(.27f, .185f), Glass = new(.256f, .160f);
     internal static readonly Vector3 GlassScale = new(Glass.x / .216f, Glass.y / .135f, 1);
     internal const float GlassDepth = .0092f;  // In front of the raised rim as well as the old recess.
@@ -59,16 +59,35 @@ internal sealed class RackTabletBody
         glass.transform.localPosition = Vector3.back * (GlassDepth - .0062f);
         display = new Material(glass.sharedMaterial);
         glass.sharedMaterial = display;
+        FitCase(body.transform.Find("Body"), glass);
         panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("ScenarioOneUiTheme");
         panel.scaleMode = PanelScaleMode.ConstantPixelSize;
         panel.SetScreenToPanelSpaceFunction(_ => new Vector2(-1, -1));
-        Resize(true, 640);
+        Resize(true, HeldPixels(Screen.width, Screen.height));
         surface.transform.SetParent(eye.transform, false);
         document = surface.AddComponent<UIDocument>();
         document.panelSettings = panel;
         Root.styleSheets.Add(Resources.Load<StyleSheet>("ScenarioOneUi"));
         Root.styleSheets.Add(Resources.Load<StyleSheet>("WalkOverlays"));
         UiKit.EnsureReadableFont(Root);
+    }
+
+    // The tablet always faces the camera. Reuse its flat glass mesh behind the
+    // display and let HeldScreen trace the rounded front and rear edges. Leave
+    // enough room on the quad for the side visible from an oblique angle.
+    static void FitCase(Transform shell, MeshRenderer glass)
+    {
+        const float bezel = .0052f, thickness = .0045f, margin = .014f;
+        var size = Glass + Vector2.one * (2 * margin);
+        shell.localScale = new Vector3(size.x / .216f, size.y / .135f, 1);
+        shell.localPosition = glass.transform.localPosition + Vector3.forward * .0002f;
+        shell.GetComponent<MeshFilter>().sharedMesh = glass.GetComponent<MeshFilter>().sharedMesh;
+        var frame = shell.GetComponent<MeshRenderer>();
+        frame.sharedMaterial = glass.sharedMaterial;
+        var properties = new MaterialPropertyBlock();
+        properties.SetVector("_Case", new Vector4(Glass.x / 2, Glass.y / 2, bezel, thickness));
+        properties.SetVector("_CaseScale", shell.localScale);
+        frame.SetPropertyBlock(properties);
     }
 
     public void Hide()
@@ -97,6 +116,14 @@ internal sealed class RackTabletBody
 
     public const float MapHeight = .92f;
 
+    // A multiple of eight gives a whole number of pixels on both axes of
+    // the 5:8 display. Reserve the same space beside the sight on narrow screens.
+    internal static int HeldPixels(int width, int height)
+    {
+        float pixels = Mathf.Min(.73f * height, .35f * width * Glass.x / Case.y);
+        return Mathf.Max(8, Mathf.RoundToInt(pixels / 8) * 8);
+    }
+
     // One upright grip, left of the sightline. FullMap uses the entire window instead.
     public void Present()
     {
@@ -104,7 +131,8 @@ internal sealed class RackTabletBody
         if (grip)
         {
             float inset = (Case.x - Case.y) / 2;
-            grip.SetLocalPositionAndRotation(new Vector3(-inset, -inset, .00015f), Quaternion.Euler(0, 0, -90));
+            // Rest the thumb on the left bezel, clear of the map.
+            grip.SetLocalPositionAndRotation(new Vector3(-inset, -inset + .004f, .00015f), Quaternion.Euler(0, 0, -90));
         }
         anchor.SetActive(true);
         Root.style.display = DisplayStyle.Flex;
@@ -113,14 +141,18 @@ internal sealed class RackTabletBody
         const float left = .06f;
         float depth = Mathf.Max(.82f, eye.nearClipPlane * 2);
         float viewHeight = 2 * depth * Mathf.Tan(eye.fieldOfView * Mathf.Deg2Rad / 2);
-        float scale = viewHeight * Mathf.Min(.74f / Case.x, .35f * eye.aspect / Case.y);
-        float x = left + scale * Case.y / (2 * viewHeight * eye.aspect);
-        float y = .49f - Mathf.SmoothStep(1, 0, rise);
-        anchor.transform.SetPositionAndRotation(eye.ViewportToWorldPoint(new Vector3(x, y, depth)),
+        int width = Mathf.RoundToInt(Screen.height * eye.aspect);
+        int pixels = HeldPixels(width, Screen.height);
+        GlassPixels = new Vector2(pixels * Glass.y / Glass.x, pixels);
+        // Place the front face on pixel boundaries so the 2x page samples
+        // evenly across small lettering. The case origin sits behind that plane.
+        float scale = pixels * viewHeight / (Screen.height * Glass.x);
+        float x = Mathf.Round(left * width + pixels * (Case.y - Glass.y) / (2 * Glass.x)) + GlassPixels.x / 2;
+        float y = Mathf.Round(Screen.height * (.49f - Mathf.SmoothStep(1, 0, rise)));
+        var centre = eye.ViewportToWorldPoint(new Vector3(x / width, y / Screen.height, depth));
+        anchor.transform.SetPositionAndRotation(centre + eye.transform.forward * (GlassDepth * scale),
             eye.transform.rotation * Quaternion.Euler(0, 0, 90));
         anchor.transform.localScale = Vector3.one * scale;
-        float pixels = Glass.x * scale / viewHeight * Screen.height;
-        GlassPixels = new Vector2(pixels * Glass.y / Glass.x, pixels);
         Resize(true, pixels);
     }
 
@@ -169,7 +201,8 @@ internal sealed class RackTabletBody
     Vector2 pageSize;
     void Resize(bool portrait, float pixels)
     {
-        int along = Mathf.Clamp(Mathf.RoundToInt(pixels / 40) * 80, 640, 2560), across = along * ShortSide / LongSide;
+        int along = Mathf.Clamp(Mathf.RoundToInt(pixels * 2), 640, 2560);
+        int across = along * ShortSide / LongSide;
         if (full) across = Mathf.RoundToInt(along * GlassPixels.y / GlassPixels.x);
         pageSize = full ? new Vector2(1080, 1080f * across / along) : new Vector2(LongSide, ShortSide);
         panel.scale = along / pageSize.x;

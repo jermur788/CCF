@@ -24,7 +24,7 @@ internal sealed class RackWalkHud : IRackHudView
     readonly Label whyText;
     readonly Button lensButton;
     readonly Label lensState, expandedVisit;
-    readonly VisualElement tabletAction;
+    readonly VisualElement tabletAction, lowerHint;
     readonly Button[] colours = new Button[3];
     static readonly string[] Kinds = { "CropTree", "HabitatTree", "PendingFell" };
     static readonly string[] Names = { "Crop", "Habitat", "Fell" };
@@ -257,7 +257,8 @@ internal sealed class RackWalkHud : IRackHudView
         expandedVisit = Text(tabletBar, "", "tablet-hint");
         tabletAction = Box(tabletBar, "tablet-hint");
         Prompt(Box(tabletBar, "tablet-hint"), "[WASD] Walk");
-        Prompt(Box(tabletBar, "tablet-hint"), "[Esc] Lower");
+        lowerHint = Box(tabletBar, "tablet-hint");
+        Prompt(lowerHint, "[Esc] Lower");
         dismissHelp = Action(tabletBar, "[Enter]  Got it", RackCommand.DismissTabletHelp, "tablet-dismiss");
         clearWaypoint = Action(tabletBar, "[Del]  Clear pin", RackCommand.ClearWaypoint, "clear-pin");
         Visible(tabletBar, false);
@@ -323,13 +324,14 @@ internal sealed class RackWalkHud : IRackHudView
             tablet.Render(s);
             fullMap.image = s.Expanded ? tablet.ScreenImage : null;
             Visible(clearWaypoint, s.Waypoint.Id != null);
-            Visible(dismissHelp, s.TabletHelp && !s.Expanded && tablet.Book.Mapping);
             bool compactVisit = s.Teaching && s.Expanded;
             Visible(expandedVisit, compactVisit);
             expandedVisit.text = s.Step == RackStep.FollowUp ? $"Rack {s.Occupied + 1} · Stage 2 · Check the crowns" :
                 (s.Replicate ? s.Guide.How : s.Guide.Title) + (s.Notice == null ? "" : "\n" + s.Notice);
             bool help = s.TabletHelp && !s.Expanded && tablet.Book.Mapping;
             Visible(tabletHelp, help);
+            Visible(dismissHelp, help);
+            lowerHint.EnableInClassList("last-hint", !help && s.Waypoint.Id == null);
             Visible(tabletHints, !help && s.Free && !compactVisit && (!s.Expanded || tablet.Book.Mapping));
             tabletControls.text = s.Expanded ? "Click a tree · Drag to pan · Scroll to zoom" :
                 "Left-drag to look · Click a trunk to inspect";

@@ -65,6 +65,49 @@ public sealed class RackTabletFitTests
 
     [TestCase(720)]
     [TestCase(1080)]
+    public void InspectorEmphasisesValuesAndKeepsTheSprayCanClear(int height)
+    {
+        Open(1600, 900);
+        settings.scale = height / 900f;
+        page.Clear();
+        page.RemoveFromClassList("tablet");
+        page.EnableInClassList("compact", height == 720);
+        var hud = new RackWalkHud(page);
+        foreach (var defect in new[] { "Straight bole", "Coarse branching and forked stem", null })
+        {
+            var tree = new RackInspection("Rack 12 · Tree P12345", "beech", "ApprovedFell", true, 126.7f, 38.3f,
+                defect, defect == null ? null : "ClassC", defect == null ? null : "Subdominant", 12.5f);
+            hud.Render(new RackHudState(0, 1, 1, true, false, false, true, true, false,
+                null, null, null, null, null, null, null, null, null, RackPage.Inspect, default, default,
+                default, Vector2.up, new RackDisplay(), Array.Empty<RackMapSummary>(), default, false, null, null,
+                tree, 0, Vector3.zero));
+            LayOut(page);
+            var card = page.Q(className: "inspector");
+            var row = card.Q(className: "inspection-form");
+            Assert.That(Visible(row), Is.True);
+            Assert.That(row.childCount, Is.EqualTo(tree.Assessed ? 3 : 1));
+            // First orange pixel in the 720p free walk, measured against the stowed frame.
+            int canTop = height == 720 ? 370 : 556;
+            int gap = canTop - Mathf.RoundToInt(card.worldBound.yMax * settings.scale);
+            Assert.That(gap, Is.GreaterThanOrEqualTo(61 * height / 720));
+            foreach (var tile in row.Children())
+            {
+                var heading = tile.Q<Label>(className: "inspection-kicker");
+                var value = tile.Q<Label>(className: "inspection-form-strong");
+                Assert.That(heading.text, Is.EqualTo(heading.text.ToUpperInvariant()));
+                var header = heading.resolvedStyle;
+                var body = value.resolvedStyle;
+                Assert.That(header.unityFontDefinition.font, Is.SameAs(Resources.Load<Font>("TabletFonts/Figtree-Medium")));
+                Assert.That(body.unityFontDefinition.font, Is.SameAs(Resources.Load<Font>("TabletFonts/Figtree-Bold")));
+                Assert.That(body.fontSize, Is.GreaterThanOrEqualTo(header.fontSize + 3));
+                Assert.That(body.color.grayscale, Is.GreaterThan(header.color.grayscale + .15f));
+                CheckTextBounds(tile, new List<Label> { heading, value });
+            }
+        }
+    }
+
+    [TestCase(720)]
+    [TestCase(1080)]
     public void JournalPreservesTheRackAndPromptsAcrossHudModes(int height)
     {
         Open(1600, 900);
@@ -687,7 +730,7 @@ public sealed class RackTabletFitTests
     [TestCase(1920, 1080, true)]
     public void FieldRecordsFitAtPlayerScale(int width, int height, bool full)
     {
-        int along = Mathf.Clamp(Mathf.RoundToInt((full ? width : height * .74f * .256f / .27f) / 40) * 80, 640, 2560);
+        int along = Mathf.Clamp((full ? width : RackTabletBody.HeldPixels(width, height)) * 2, 640, 2560);
         var book = Open(full ? 1080 : 500, full ? Mathf.RoundToInt(1080 * .92f * height / width) : 800);
         settings.scale = (float)along / (full ? 1080 : 800);
         book.Tab(TabletPage.Tree);
@@ -1259,8 +1302,8 @@ public sealed class RackTabletFitTests
     public void MapFooterFitsEveryBearingAndControl(int width, int height, bool full)
     {
         var book = Open(full ? 1080 : 500, full ? Mathf.RoundToInt(1080 * RackTabletBody.MapHeight * height / width) : 800);
-        float pixels = full ? width : height * .74f * RackTabletBody.Glass.x / RackTabletBody.Case.x;
-        settings.scale = Mathf.Clamp(Mathf.RoundToInt(pixels / 40) * 80, 640, 2560) / (full ? 1080f : 800f);
+        int pixels = full ? width : RackTabletBody.HeldPixels(width, height);
+        settings.scale = Mathf.Clamp(pixels * 2, 640, 2560) / (full ? 1080f : 800f);
         var display = new RackDisplay();
         display.Toggle();
         if (full) display.ToggleSize();
@@ -1327,6 +1370,24 @@ public sealed class RackTabletFitTests
             if (saved == -1) PlayerPrefs.DeleteKey(RackDisplay.HelpKey);
             else PlayerPrefs.SetInt(RackDisplay.HelpKey, saved);
         }
+    }
+
+    [TestCase(500, 800)]
+    [TestCase(1080, 559)]
+    public void DefaultScopeFitsEveryRackBeforeTheFirstZoom(int width, int height)
+    {
+        var book = Open(width, height);
+        var racks = Enumerable.Range(0, 4).Select(i =>
+            new RackMapSummary(i, new Rect(i * 20, 0, 20, 40), Array.Empty<RackCrown>())).ToArray();
+        var visible = RackTablet.Framed(racks, 2, RackTablet.OpeningScope, true);
+        CollectionAssert.AreEqual(racks, visible);
+        var stand = new Rect(0, 0, 80, 40);
+        var view = RackTablet.ViewForBounds(default, default, stand);
+        Assert.That(view.Zoom, Is.EqualTo(1));
+        var plot = book.Plot.contentRect;
+        foreach (var rack in visible)
+            foreach (var corner in new[] { rack.Bounds.min, rack.Bounds.max })
+                Assert.That(plot.Contains(view.Project(corner, plot, stand)), Is.True);
     }
 
     [TestCase(720)]

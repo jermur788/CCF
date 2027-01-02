@@ -91,8 +91,10 @@ internal static class RackInk
         var corners = new[] { box.min, new Vector2(box.xMax, box.yMin), box.max, new Vector2(box.xMin, box.yMax), box.min };
         for (int i = 0; i < 4; i++)
         {
-            var from = corners[i];
-            var along = corners[i + 1] - from;
+            // Start both sides of a shared rack edge at its top or left. Opposite
+            // directions let a neighbour's dashes fill the gaps at some zooms.
+            var from = Vector2.Min(corners[i], corners[i + 1]);
+            var along = Vector2.Max(corners[i], corners[i + 1]) - from;
             float length = along.magnitude;
             if (length <= 0) continue;
             var step = along / length;

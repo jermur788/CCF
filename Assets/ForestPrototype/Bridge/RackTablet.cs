@@ -263,6 +263,8 @@ internal sealed class RackTablet
         bool pointer = state.Free && !state.Display.Looking && Application.isFocused && mouse != null;
         if (pointer && mouse.leftButton.wasPressedThisFrame)
         {
+            if (logFrames)
+                Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_TABLET_PRESS {0:F2} {1:F2}", point.x, point.y);
             bool hadPick = pointing.Picked != null;
             Book.Press(point, pointing, Find(pointing.Picked), state.Waypoint);
             if (hadPick && pointing.Picked == null) infoTree = null;
@@ -639,9 +641,9 @@ internal sealed class RackTablet
             var box = Rect.MinMaxRect(Mathf.Min(corners[0].x, corners[2].x), Mathf.Min(corners[0].y, corners[2].y),
                 Mathf.Max(corners[0].x, corners[2].x), Mathf.Max(corners[0].y, corners[2].y));
             Color edge = RackMapInk.RackLine;
-            edge.a = here ? .95f : .5f;
-            RackInk.Dashed(p, new Color(0, 0, 0, .35f), here ? 4.5f : 3.5f, box, 7.8f, 4.7f, area);
-            RackInk.Dashed(p, edge, here ? 2 : 1.4f, box, 7.8f, 4.7f, area);
+            edge.a = here ? .93f : .59f;
+            RackInk.Dashed(p, new Color(0, 0, 0, .35f), here ? 3.8f : 3, box, 9, 6, area);
+            RackInk.Dashed(p, edge, here ? 1.8f : 1.4f, box, 9, 6, area);
         }
         // The section the guide is asking about.
         if (state.Guide.HasSection)
@@ -665,8 +667,13 @@ internal sealed class RackTablet
         var d = RackTabletView.Arrow(state.Heading);
         var side = new Vector2(-d.y, d.x);
         float arrow = ArrowRadius(scale);
-        RackInk.Stroke(p, new Color(.95f, .83f, .45f, .19f), 0, at,
-            at + (d * 6.3f + side * 3.2f) * arrow, at + (d * 6.3f - side * 3.2f) * arrow);
+        p.BeginPath();
+        p.MoveTo(at);
+        p.LineTo(at + (d * 5 + side * 2.5f) * arrow);
+        p.QuadraticCurveTo(at + d * 6.25f * arrow, at + (d * 5 - side * 2.5f) * arrow);
+        p.ClosePath();
+        p.fillColor = new Color(.95f, .83f, .45f, .15f);
+        p.Fill();
         // The engine's Crop Candidates still to look at in that section, quieter than any mark.
         if (state.Suggested != null)
             foreach (var id in state.Suggested)

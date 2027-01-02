@@ -57,7 +57,7 @@ public sealed class RackHandTests
         Assert.That(anchor.childCount, Is.EqualTo(2));
         var mesh = anchor.GetChild(0).Find(tool);
         var hand = anchor.GetChild(1);
-        var offset = portrait ? new Vector3(-.0425f, -.0425f, .00015f) : Vector3.zero;
+        var offset = portrait ? new Vector3(-.0425f, -.0385f, .00015f) : Vector3.zero;
         var turn = portrait ? Quaternion.Euler(0, 0, -90) : Quaternion.identity;
         Assert.That(Vector3.Distance(offset, hand.localPosition), Is.LessThan(.000001f));
         Assert.That(hand.localScale, Is.EqualTo(Vector3.one));
@@ -144,7 +144,7 @@ public sealed class RackHandTests
         var hand = anchor.GetChild(1);
         var point = hand.TransformPoint(new Vector3(-.135f, 0, 0));
         var relative = eye.transform.InverseTransformDirection(point - anchor.position) / anchor.localScale.x;
-        Assert.That(Vector3.Distance(relative, new Vector3(-.0925f, -.0425f, .00015f)), Is.LessThan(.00001f));
+        Assert.That(Vector3.Distance(relative, new Vector3(-.0965f, -.0425f, .00015f)), Is.LessThan(.00001f));
         Assert.That(Vector3.Dot(hand.up, eye.transform.up), Is.GreaterThan(.9999f));
         tablet.Hide();
         Assert.That(hand.gameObject.activeInHierarchy, Is.False);
@@ -169,6 +169,25 @@ public sealed class RackHandTests
             Assert.That(Edge(-.0925f), Is.LessThan(.45f));
             Assert.That((Edge(-.08f) - Edge(.08f)) * width, Is.GreaterThan(275));
         }
+    }
+
+    [Test]
+    public void SlimCaseFollowsTheGlassWithoutChangingItsMaterialOrHitPlane()
+    {
+        var tablet = new RackTabletBody();
+        anchor = eye.transform.Find(RackTabletBody.AnchorName);
+        tablet.Present();
+        var frame = anchor.Find("Field tablet/Body");
+        var glass = anchor.Find("Field tablet/TabletScreen");
+        Assert.That(frame.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(glass.GetComponent<MeshFilter>().sharedMesh));
+        Assert.That(frame.localPosition.z, Is.GreaterThan(glass.localPosition.z));
+        var properties = new MaterialPropertyBlock();
+        frame.GetComponent<MeshRenderer>().GetPropertyBlock(properties);
+        var dimensions = properties.GetVector("_Case");
+        Assert.That(new Vector2(dimensions.x, dimensions.y) * 2, Is.EqualTo(RackTabletBody.Glass));
+        Assert.That(dimensions.z, Is.InRange(.004f, .006f), "uniform bezel");
+        Assert.That(dimensions.w, Is.InRange(.003f, .006f), "side depth");
+        Assert.That(glass.GetComponent<MeshRenderer>().HasPropertyBlock(), Is.False);
     }
 
     [Test]
