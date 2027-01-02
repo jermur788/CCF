@@ -57,14 +57,18 @@ await fresh(async page => {
         return .2126*r + .7152*g + .0722*b;
       }
       return nodes.map(el => {
-        const {color,backgroundColor} = getComputedStyle(el);
+        const {color,backgroundColor,borderColor,borderStyle,borderWidth} = getComputedStyle(el);
         const a = luminance(color), b = luminance(backgroundColor);
         const {width,height} = el.getBoundingClientRect();
-        return {id:el.id, width, height, contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+        return {id:el.id, width, height, backgroundColor, borderColor, borderStyle, borderWidth, contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
       });
     });
     console.log(name, controls);
     for (const control of controls) {
+      assert.equal(control.backgroundColor, pinned ? 'rgb(16, 35, 31)' : 'rgb(255, 254, 243)', control.id + ' fill');
+      assert.equal(control.borderColor, 'rgb(242, 212, 114)', control.id + ' gold edge');
+      assert.equal(control.borderStyle, 'solid');
+      assert.ok(parseFloat(control.borderWidth) >= 1);
       assert.ok(control.height >= 44 && control.contrast >= 4.5, JSON.stringify(control));
     }
   }

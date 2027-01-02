@@ -10,8 +10,11 @@ await fresh(async page => {
       const adapter = await import('./multi/map/view25d/adapter.js');
       return adapter.getActiveView25dDiagnostics().projectWorldToClient(x,0,z);
     }, {x,z});
+    // A repeat click has the same coordinates as the old reading while the request is in flight.
+    const previous = await page.evaluate(() => store.state.cellPick);
     await page.mouse.click(point.clientX,point.clientY);
-    await page.waitForFunction(({x,z}) => store.state.cellDetail?.centreXM === x && store.state.cellDetail.centreZM === z,{x,z});
+    await page.waitForFunction(({x,z,previous}) => store.state.cellPick > previous && !store.state.cellLoading &&
+      store.state.cellDetail?.centreXM === x && store.state.cellDetail.centreZM === z, {x,z,previous});
     assert.equal(await button.innerText(), 'Pin spot for 3D walk');
   };
   const checkMarker = async () => {
