@@ -1238,7 +1238,7 @@ button.tutorial-dock-toggle { flex: none; min-width: 0; min-height: 26px; paddin
 #extend-accept[data-next-action] { background-color: var(--s2-butter) !important; color: var(--s2-butter-ink); }
 body:has([data-next-action]) .tutorial-spotlight:not([data-next-action]) { outline: none !important; box-shadow: none !important; }
 @media (prefers-reduced-motion: no-preference) {
-  [data-next-action], #walk-rack.tutorial-spotlight { animation: next-action-pulse 1.8s ease-in-out infinite; }
+  [data-next-action], #walk-rack.tutorial-spotlight.first-walk { animation: next-action-pulse 1.8s ease-in-out infinite; }
 }
 @keyframes next-action-pulse {
   0%, 100% { box-shadow: 0 0 0 4px rgba(241, 213, 142, .22), 0 0 10px rgba(241, 213, 142, .3); }

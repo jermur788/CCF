@@ -35,7 +35,9 @@ export function matchesVisit(record, result, view, stage) {
   return Boolean(record?.walkId && result?.state === 'returned' && result.walkId === record.walkId &&
     result.walkKind === 'rack' && record.rackIndex === result.rackIndex && record.mode === result.mode &&
     record.sessionId === view?.sessionId && record.year === view?.source?.ecologicalYear && stage &&
-    record.stage === stage && result.objective?.id === 's1-' + stage);
+    record.stage === stage && (stage === 'plant-beech'
+      ? result.mode === 'mark' && !result.objective
+      : result.objective?.id === 's1-' + stage));
 }
 
 // The player's 3D preferences, sent with the walk registration only to a server that says it reads them (status
@@ -337,7 +339,7 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
       if (refreshed) {
         showChanges(result.changes);
         if (record?.walkId === result.walkId && record.sessionId === state.view.sessionId) hooks.restoreWalkView?.(record.camera);
-        const welcome = matched && hooks.walkFinished?.(result, expected);
+        const welcome = matched && hooks.walkFinished?.(result, expected, record.automatic);
         // Only a successful visit can open a welcome. Start the entire receipt (including its live text)
         // after dismissal. A newer notice or a changed woodland takes priority over an old receipt.
         if (welcome) {
@@ -539,7 +541,7 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
         await stop();
         return;
       }
-      remember({ walkId: walk.walkId, mode: walk.mode, stage, rackIndex: index, sessionId,
+      remember({ walkId: walk.walkId, mode: walk.mode, stage, automatic: intro, rackIndex: index, sessionId,
         year: state.view.source.ecologicalYear, camera: hooks.walkView?.() });
       plantingReturn = null;
       setFallback(null);

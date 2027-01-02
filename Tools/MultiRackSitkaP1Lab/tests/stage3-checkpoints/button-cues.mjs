@@ -1,4 +1,4 @@
-// From the lab after the Release UI build: node tests/stage3-checkpoints/button-cues.mjs OUTPUT WIDTH
+// From the lab after the Release UI build: node tests/stage3-checkpoints/button-cues.mjs OUTPUT WIDTH [course|retry]
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -12,7 +12,7 @@ const output = process.argv[2], width = Number(process.argv[3] || 1280), height 
 assert.ok([1280, 1920].includes(width));
 if (output) await mkdir(output, { recursive: true });
 
-async function play({ url }, checkpoint) {
+async function play({ url, baseUrl }, route) {
   assert.ok(!['33767', '43649', '46593', '34567'].includes(new URL(url).port));
   const browser = await chromium.launch({ executablePath: defaultChromiumExecutable(), headless: true,
     args: chromiumLaunchArgs(width, height) });
@@ -21,7 +21,7 @@ async function play({ url }, checkpoint) {
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  // Desktop transport only. Register with the real local bridge and cancel in the dialog.
+  // Desktop transport only. Walk registration, cancellation and return use the local bridge.
   await page.addInitScript(() => { window.chrome.webview = { postMessage() {} }; });
   const at = sel => page.locator(sel);
   const click = sel => at(sel).click();
@@ -76,6 +76,27 @@ async function play({ url }, checkpoint) {
     await ready();
     if (await at('#walk-dismiss').isVisible()) await click('#walk-dismiss');
   }
+  async function steadyWalk() {
+    await cue('#walk-rack');
+    assert.equal(await at('#walk-rack').evaluate(n => getComputedStyle(n).animationName), 'none');
+  }
+  async function returnWalk(automatic = false) {
+    // Stand in for the desktop client opening and returning from the registered walk.
+    async function bridge(path, data) {
+      const response = await page.request.post(baseUrl + 'api/unity-bridge/' + path,
+        { headers: { Origin: new URL(url).origin }, data });
+      assert.equal(response.status(), 200, path);
+      return response.json();
+    }
+    if (!automatic) await click('#walk-rack');
+    await at('#walk-cancel').waitFor();
+    await noWalk();
+    const { leaseId } = await bridge('lock', {});
+    await bridge('unlock', { leaseId });
+    await at('#walk-dialog').waitFor({ state: 'hidden' });
+    await ready();
+    await idle();
+  }
   async function firstWalk(name) {
     await cue('#walk-rack');
     await shot(name + '-on');
@@ -95,16 +116,6 @@ async function play({ url }, checkpoint) {
     await cue('#walk-rack');
     assert.equal(await at('#walk-rack').evaluate(n => getComputedStyle(n).animationName), 'none');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    if (checkpoint) {
-      await page.keyboard.press('Escape');
-      await noWalk();
-    }
-    await click('#walk-rack');
-    await at('#walk-cancel').waitFor();
-    await noWalk();
-    await cancel();
-    await noWalk();
-    await shot(name + '-gone');
   }
   async function skip() {
     await click('#advance-more');
@@ -127,13 +138,17 @@ async function play({ url }, checkpoint) {
     await page.waitForFunction(n => !store.state.busy && store.state.view.pending.length === n, count);
     await click('#tutorial-half-done');
   }
-  async function early() {
-    await click('#start-guided');
+  async function toWalk(returnOpening = false) {
     await beginFromBriefing(page);
-    await cancel();
-    await step('look-around');
-    await noWalk(); // The cancelled automatic opening offers the Stand Map.
-    await click('#view25d-overhead');
+    if (returnOpening) {
+      await returnWalk(true);
+      await click('#tutorial-map-welcome button');
+    } else {
+      await cancel();
+      await step('look-around');
+      await noWalk(); // The cancelled automatic opening offers the Stand Map.
+      await click('#view25d-overhead');
+    }
     await step('crop');
     await select('R1-99');
     await click('#crop-button');
@@ -155,8 +170,47 @@ async function play({ url }, checkpoint) {
     await step('rack1-framework');
     await markHalf('R1-69', 2);
     await step('walk-mark');
-    await firstWalk('walk');
+  }
+  async function refuseWalk() {
+    // Refuse the next launch at the transport boundary, leaving tutorial progress untouched.
+    await page.route('**/unity-bridge/walk', route => route.fulfill({ json: { state: 'refused' } }), { times: 1 });
+    await click('#walk-rack');
+    await at('#walk-dismiss').waitFor();
+    await click('#walk-dismiss');
+    await ready();
+  }
+  async function retry() {
+    await click('#start-guided');
+    await toWalk();
+    await refuseWalk();
+    await at('#tutorial-map-instead').waitFor();
+    await firstWalk('failed');
+    await page.reload();
+    await throughIntroduction(page);
+    await click('#start-guided');
+    await ready();
+    await step('walk-mark');
+    await firstWalk('reloaded');
+    await returnWalk();
+    await cue('#overlays-toggle');
+    await noWalk();
+    await click('#menu-open');
+    await click('#start-restart');
+    await click('#app-confirm-do');
+    await toWalk();
+    await firstWalk('restart');
+    await click('#walk-rack');
+    await cancel();
+    await firstWalk('cancelled');
     await click('#tutorial-map-instead');
+    await toPrune();
+    await page.keyboard.press('Escape');
+    await cue('#approve');
+    await shot('prune-declined');
+    assert.equal(await page.evaluate(() => store.pendingPrunes().length), 0);
+    await execute();
+  }
+  async function toPrune() {
     await markHalf('R1-1', 3);
     await step('rack-overview');
     await noWalk();
@@ -177,6 +231,16 @@ async function play({ url }, checkpoint) {
     await cue('[data-pane-button="plan"]');
     await click('[data-pane-button="plan"]');
     await cue('#batch-prune summary');
+  }
+  async function early() {
+    await click('#start-guided');
+    await toWalk(true);
+    await firstWalk('walk');
+    await returnWalk();
+    await cue('#overlays-toggle');
+    await noWalk();
+    await shot('walk-gone');
+    await toPrune();
     await shot('prune-summary');
     await click('#batch-prune summary');
     await cue('#batch-prune-queue');
@@ -185,11 +249,7 @@ async function play({ url }, checkpoint) {
     await page.waitForFunction(() => store.pendingPrunes().length && !store.state.busy);
     await cue('#approve');
     await shot('prune-done');
-    await click('#approve');
-    await cue('#execute');
-    await click('#execute');
-    await step('advance1');
-    await noWalk();
+    await execute();
     await skip();
     await page.getByRole('button', { name: 'Start Stage 2', exact: true }).click();
     await step('review');
@@ -199,9 +259,20 @@ async function play({ url }, checkpoint) {
     await select('R1-99');
     await next();
     await step('follow-up');
-    await noWalk();
+    await steadyWalk();
+    await shot('follow-up-steady');
     await click('#walk-rack');
     await cancel();
+    await steadyWalk();
+    await returnWalk();
+    await step('rack1-check');
+    await noWalk();
+  }
+  async function execute() {
+    await click('#approve');
+    await cue('#execute');
+    await click('#execute');
+    await step('advance1');
     await noWalk();
   }
   async function late() {
@@ -221,6 +292,14 @@ async function play({ url }, checkpoint) {
     await shot('occupied-pin');
     await pinBeech(page, step);
     await firstWalk('plant-walk');
+    await refuseWalk();
+    await firstWalk('plant-refused');
+    await click('#walk-rack');
+    await cancel();
+    await firstWalk('plant-cancelled');
+    await returnWalk();
+    await steadyWalk();
+    await shot('plant-retry-steady');
     await page.reload();
     await throughIntroduction(page);
     await click('#start-guided');
@@ -232,10 +311,13 @@ async function play({ url }, checkpoint) {
       await pinBeech(page, step);
     }
     await step('plant-beech');
+    await steadyWalk();
+    await page.keyboard.press('Escape');
     await noWalk();
     await queueBeech(page, 8);
     await step('review-plant-plan');
     await noWalk();
+    await shot('plant-walk-gone');
     await click('#workplan-open');
     await click('#approve');
     await click('#execute:enabled');
@@ -257,9 +339,11 @@ async function play({ url }, checkpoint) {
     await click('#history-open');
     await click('#history-close');
     await step('closing');
-    await noWalk();
+    await steadyWalk();
+    await shot('closing-steady');
     await click('#walk-rack');
     await cancel();
+    await steadyWalk();
     await next();
     await step('finish');
     await noWalk();
@@ -267,8 +351,7 @@ async function play({ url }, checkpoint) {
   try {
     await page.goto(url);
     await throughIntroduction(page);
-    if (checkpoint) await late();
-    else await early();
+    await ({ early, late, retry })[route]();
     assert.deepEqual(errors, []);
   } catch (error) {
     await shot('failure');
@@ -277,5 +360,6 @@ async function play({ url }, checkpoint) {
   } finally { await browser.close(); }
 }
 
-for (const checkpoint of [false, true]) await withFreshServer(server => play(server, checkpoint));
+const runs = { course: ['early', 'late'], retry: ['retry'], all: ['early', 'late', 'retry'] };
+for (const route of runs[process.argv[4] || 'all']) await withFreshServer(server => play(server, route));
 console.log('PASS tutorial button cues', width);

@@ -2744,11 +2744,11 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
   const action = (node) => (node ? { node, role: 'action' } : null);
   function beechControl(step) {
     // An occupied pin asks for another square even when the walk is unavailable.
+    if (step === 'plant-beech' && desktopHost() && !state.view.approved) return null; // The runner owns Walk and retry.
     const movePin = step === 'pin-beech' && state.groundPin;
     if (state.view.approved || (!movePin && (!desktopHost() || hooks.walkUnavailable?.('plant-beech')))) {
       return NEXT_ACTION_BY_STEP['choose-planting']();
     }
-    if (step === 'plant-beech') return null; // The runner owns the first walk cue.
     const pin = byId('cell-pin');
     return action(state.mapMode === 'cell' && onScreen(pin) && !pin.classList.contains('is-pinned') ? pin : byId('mode-cell'));
   }

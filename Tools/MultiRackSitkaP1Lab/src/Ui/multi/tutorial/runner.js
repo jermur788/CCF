@@ -1259,7 +1259,8 @@ function renderStepCard(lesson, entry, step, snapshot) {
     // extendTreatment: this step lets the Extend tab open while the lesson keeps running (panels/work-plan.js reads the flag).
     // main.js maps the presentation id to its own gold cue. Use an unmapped id when this runner supplies a
     // different cue, so there is only one outline. Progress, discovery and data-tutorial-step-id keep the real id.
-    const presentation = PAGE_CUE_OVERRIDES.includes(step.spotlight) ? 'guided-' + step.id : step.id;
+    const pruningHidden = step.spotlight === 'prune' && ui.spotlightHiddenFor === stepKey(lesson, step);
+    const presentation = !pruningHidden && PAGE_CUE_OVERRIDES.includes(step.spotlight) ? 'guided-' + step.id : step.id;
     const card = el('section', { class: 'tutorial-step', 'data-tutorial-step': presentation,
       'data-tutorial-extend': lesson.extendTreatment || step.extendTreatment ? 'true' : null,
       'data-tutorial-stage': lesson.scenarioId === 'scenario-1' && lesson.stage ? String(lesson.stage) : null,
@@ -1588,9 +1589,15 @@ function welcomeToStandMap(heading) {
 }
 
 // walk.js has checked the original registration, including the walk ID, mode, session and year.
-function afterRackWalk(result, stage) {
+function afterRackWalk(result, stage, automatic) {
   const lesson = activeLesson();
-  if (!lesson || !state.view || result?.state !== 'returned' || scenarioWalkStage(result.rackIndex) !== stage) return;
+  if (lesson?.scenarioId !== 'scenario-1' || !state.view || result?.state !== 'returned') return;
+  // A planting return can already have moved the card on during the woodland refresh.
+  if (!automatic && !progress.walkCueUsed) {
+    progress.walkCueUsed = true;
+    persist();
+  }
+  if (stage === 'plant-beech' || scenarioWalkStage(result.rackIndex) !== stage) return;
   const entry = lessonEntry(progress, lesson.lessonId);
   const step = currentStep(lesson, entry);
   if (!step?.visit || step.visit !== stage) return;
@@ -1652,9 +1659,13 @@ function stepCard(entry, step, view) {
   if (step.id === 'choose-planting' && siteUnavailable()) return { ...step,
     how: 'There’s no room in that square. Try another patch or come back after a growing period.\n\n' + PLANTING_LIGHT_GUIDE };
   if (step.id === 'pin-beech' || step.id === 'plant-beech') {
-    if (!desktopHost() || hooks.walkUnavailable?.('plant-beech')) return { ...step,
-      prompt: 'If 3D is unavailable, use the Stand Map.',
-      how: 'In Regeneration, choose Plant and European beech. Click a second square in dappled shade and choose Queue to Work Plan.' };
+    if (!desktopHost() || hooks.walkUnavailable?.('plant-beech')) {
+      const retry = desktopHost() && step.id === 'plant-beech';
+      return { ...step, spotlight: retry ? 'walk' : null,
+        prompt: 'If 3D is unavailable, use the Stand Map.',
+        how: (retry ? 'Try Walk This Rack in 3D again, or plant on the Stand Map. ' : '') +
+          'In Regeneration, choose Plant and European beech. Click a second square in dappled shade and choose Queue to Work Plan.' };
+    }
     if (step.id === 'plant-beech' && hooks.plantingWalkEnded?.()) return { ...step, spotlight: 'walk',
       how: 'You still need a second European beech. Move the pin if needed. Press Walk This Rack in 3D to try again. If it won’t open, plant on the Stand Map.' };
     if (step.id === 'plant-beech') return { ...step, spotlight: 'walk' };
@@ -1664,7 +1675,8 @@ function stepCard(entry, step, view) {
   if (step.id === 'inspect-young-trees' && state.mapMode !== 'tree') return { ...step,
     spotlight: 'return-to-trees' };
   if (step.visit && hooks.walkUnavailable?.(step?.visit) && desktopHost() && !step.secondHalfAfterWalk)
-    return { ...step, ...step.overhead, note: 'Try the walk again, or use the Stand Map.' };
+    return { ...step, ...step.overhead, spotlight: step.visit === 'pocket' ? null : 'walk',
+      note: 'Try the walk again, or use the Stand Map.' };
   if (step.id === 'wave2' && state.extendTreatment?.open && state.extendTreatment.key === rootKey()) {
     const hint = hooks.followUpExtensionHint?.(state.extendTreatment.preview);
     if (hint) return { ...step, how: hint };
@@ -1732,7 +1744,7 @@ function renderLearnTab() {
 
 function clearSpotlights() {
   for (const node of document.querySelectorAll('.tutorial-spotlight')) {
-    node.classList.remove('tutorial-spotlight');
+    node.classList.remove('tutorial-spotlight', 'first-walk');
     if (!node.hasAttribute('data-next-action')) describeCue(node, false);
   }
 }
@@ -1780,7 +1792,7 @@ function guidedControl(step) {
   if (spot === 'walk') {
     if (step.visit !== 'follow-up' && step.walkRack && state.areaId !== rackIdsOf(state.view)?.[step.walkRack - 1])
       return byId('woodland-minimap');
-    return progress.walkCueUsed ? null : byId('walk-rack');
+    return byId('walk-dialog').open ? null : byId('walk-rack');
   }
   const rack2Habitat = step.id === 'rack2-habitat';
   if (rack2Habitat && state.areaId !== rackIdsOf(state.view)?.[1]) return byId('woodland-minimap');
@@ -1844,6 +1856,7 @@ function paintGuidedControl(step) {
   clearSpotlights();
   if (!visible(target)) return;
   target.classList.add('tutorial-spotlight');
+  if (target.id === 'walk-rack' && !progress.walkCueUsed) target.classList.add('first-walk');
   describeCue(target, true);
   if (target.closest('#side') || target.id === 'tutorial-continue') target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -1866,6 +1879,7 @@ function watchGuidedControls() {
   for (const id of ['side', 'workspace', 'overlays-panel', 'batch-result', 'batch-prune-queue', 'history-drawer']) {
     observer.observe(byId(id), { attributeFilter: ['data-pane', 'data-inspector', 'hidden', 'disabled'] });
   }
+  observer.observe(byId('walk-dialog'), { attributeFilter: ['open'] });
   observer.observe(byId('batch-prune').querySelector('details'), { attributeFilter: ['open'] });
   observer.observe(byId('view25d-overhead'), { attributeFilter: ['aria-pressed'] });
 }
@@ -2281,6 +2295,7 @@ export function stageThreeProgress(course, sessionId) {
   const ids = scenarioOneLessonIds();
   for (const id of [...ids, RETIRED_LESSON]) delete course.lessons[id];
   delete course.mapWelcomePending;
+  delete course.walkCueUsed;
   course.opening = 'guided';
   for (const id of ids) {
     const lesson = lessonById(id);
@@ -2311,16 +2326,6 @@ export function initTutorial() {
   document.addEventListener?.('keydown', clearReason, true);
   progress = load();
   watchGuidedControls();
-  // Only a player click on a walk card counts. The automatic opening walk does not.
-  byId('walk-rack').addEventListener('click', () => {
-    const lesson = activeLesson();
-    if (progress.walkCueUsed || lesson?.scenarioId !== 'scenario-1') return;
-    const entry = progress.lessons[lesson.lessonId];
-    if (stepCard(entry, currentStep(lesson, entry), state.view)?.spotlight !== 'walk') return;
-    progress.walkCueUsed = true;
-    clearSpotlights();
-    persist();
-  });
   hooks.cancelPendingReplay = () => {
     if (ui.startSent) return; // too late to cancel: sendFromWoodlandDialog settles it
     ui.pendingReplay = null; ui.openingWalk = null;
@@ -2592,6 +2597,7 @@ function settleOpeningWalk(st) {
 }
 // Clears the records the plan names (Replay only) and starts its lesson.
 function applyScenarioOnePlan(plan) {
+  if (plan.freshStarter || scenarioOneButton(progress).mode === 'start') delete progress.walkCueUsed;
   for (const id of plan.clearLessonIds) delete progress.lessons[id];
   progress.opening = 'guided';
   persist();
@@ -3006,6 +3012,11 @@ export function tutorialEscape() {
   if (!step || !shown) return false;
   ui.spotlightHiddenFor = stepKey(lesson, step);
   clearSpotlights();
+  if (step.id === 'thinning-execute') {
+    // Restore the usual plan cue when the player dismisses optional pruning.
+    ui.renderKey = null;
+    queueRender();
+  }
   if (state.tutorialHalo !== null) { state.tutorialHalo = null; queueRender(); }
   return true;
 }
