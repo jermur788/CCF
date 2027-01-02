@@ -1632,7 +1632,7 @@ function stepCard(entry, step, view) {
     if (missing) return { ...step,
       how: 'Rack ' + missing + ' has no removals. ' + (view.approved ? 'Choose Edit plan in Work Plan. ' : '') +
         'Check the crowns there and choose a rival by hand before your first thinning.' };
-    if (available) return { ...step, note: 'Pruning removes the lower branches of a growing tree. The trunk can then grow clear wood with fewer knots, which can increase its timber value. Choose Prune All Eligible Crop Trees to add optional orders for review.' };
+    if (available) return { ...step, spotlight: 'prune', note: 'Pruning removes the lower branches of a growing tree. The trunk can then grow clear wood with fewer knots, which can increase its timber value. Choose Prune All Eligible Crop Trees to add optional orders for review.' };
     if (view.approved) return { ...step, how: 'Choose Execute to carry out the approved plan or Edit plan to change it.' };
   }
   if (step.id === 'review' && !view.areas.some(area => area.cropTreeIds.length)) return { ...step,
@@ -1655,8 +1655,9 @@ function stepCard(entry, step, view) {
     if (!desktopHost() || hooks.walkUnavailable?.('plant-beech')) return { ...step,
       prompt: 'If 3D is unavailable, use the Stand Map.',
       how: 'In Regeneration, choose Plant and European beech. Click a second square in dappled shade and choose Queue to Work Plan.' };
-    if (step.id === 'plant-beech' && hooks.plantingWalkEnded?.()) return { ...step,
+    if (step.id === 'plant-beech' && hooks.plantingWalkEnded?.()) return { ...step, spotlight: 'walk',
       how: 'You still need a second European beech. Move the pin if needed. Press Walk This Rack in 3D to try again. If it won’t open, plant on the Stand Map.' };
+    if (step.id === 'plant-beech') return { ...step, spotlight: 'walk' };
   }
   if (step.id === 'inspect-young-trees' && plantingChoice(entry, view.sessionId) === 'revisit') return { ...step,
     prompt: 'Has the patch changed?', how: 'Return to Regeneration. Use Inspect Cell to check light and young growth again.' };
@@ -1749,9 +1750,9 @@ function visible(node) {
   return node && !node.hidden && !node.closest('[hidden]') && (!node.checkVisibility || node.checkVisibility());
 }
 
-// Pruning and young-tree inspection have no competing page cue, so keep their original card ids.
-const PAGE_CUE_OVERRIDES = ['overlays', 'advance-more', 'release', 'follow-up', 'history', 'by-hand', 'edit-plan'];
-const OWN_CUES = ['prune', 'return-to-trees', 'overhead', 'walk'];
+// The optional pruning offer takes precedence over the page's usual Approve cue.
+const PAGE_CUE_OVERRIDES = ['prune', 'overlays', 'advance-more', 'release', 'follow-up', 'history', 'by-hand', 'edit-plan'];
+const OWN_CUES = ['return-to-trees', 'overhead', 'walk'];
 function hasGuidedControl(step) {
   return Boolean(step?.guide && !step.spotlight) || PAGE_CUE_OVERRIDES.includes(step?.spotlight) || OWN_CUES.includes(step?.spotlight);
 }
@@ -1776,7 +1777,11 @@ function guidedControl(step) {
     const overhead = byId('view25d-overhead');
     return visible(overhead) && overhead.getAttribute('aria-pressed') !== 'true' ? overhead : byId('tutorial-continue');
   }
-  if (spot === 'walk') return byId(step.visit === 'follow-up' || !step.walkRack || state.areaId === rackIdsOf(state.view)?.[step.walkRack - 1] ? 'walk-rack' : 'woodland-minimap');
+  if (spot === 'walk') {
+    if (step.visit !== 'follow-up' && step.walkRack && state.areaId !== rackIdsOf(state.view)?.[step.walkRack - 1])
+      return byId('woodland-minimap');
+    return progress.walkCueUsed ? null : byId('walk-rack');
+  }
   const rack2Habitat = step.id === 'rack2-habitat';
   if (rack2Habitat && state.areaId !== rackIdsOf(state.view)?.[1]) return byId('woodland-minimap');
   const filter = rack2Habitat ? 'habitat' : step.id;
@@ -1791,9 +1796,9 @@ function guidedControl(step) {
   if (spot === 'prune') {
     if (pane !== 'plan') return tab('plan');
     const prune = byId('batch-prune-queue');
-    // Keep the existing cue while an order change refreshes eligibility, so the list stays where the player left it.
-    const refreshing = state.batchPruneQuote?.pending && prune?.classList.contains('tutorial-spotlight');
-    return visible(prune) && (!prune.disabled || refreshing) ? prune : byId('tutorial-continue');
+    if (prune.disabled) return null;
+    const details = byId('batch-prune').querySelector('details');
+    return details.open ? prune : details.querySelector('summary');
   }
 
   // Even after the minimum release count, a tick in the Tree tab still needs adding before opening the plan.
@@ -1861,6 +1866,7 @@ function watchGuidedControls() {
   for (const id of ['side', 'workspace', 'overlays-panel', 'batch-result', 'batch-prune-queue', 'history-drawer']) {
     observer.observe(byId(id), { attributeFilter: ['data-pane', 'data-inspector', 'hidden', 'disabled'] });
   }
+  observer.observe(byId('batch-prune').querySelector('details'), { attributeFilter: ['open'] });
   observer.observe(byId('view25d-overhead'), { attributeFilter: ['aria-pressed'] });
 }
 
@@ -2305,6 +2311,16 @@ export function initTutorial() {
   document.addEventListener?.('keydown', clearReason, true);
   progress = load();
   watchGuidedControls();
+  // Only a player click on a walk card counts. The automatic opening walk does not.
+  byId('walk-rack').addEventListener('click', () => {
+    const lesson = activeLesson();
+    if (progress.walkCueUsed || lesson?.scenarioId !== 'scenario-1') return;
+    const entry = progress.lessons[lesson.lessonId];
+    if (stepCard(entry, currentStep(lesson, entry), state.view)?.spotlight !== 'walk') return;
+    progress.walkCueUsed = true;
+    clearSpotlights();
+    persist();
+  });
   hooks.cancelPendingReplay = () => {
     if (ui.startSent) return; // too late to cancel: sendFromWoodlandDialog settles it
     ui.pendingReplay = null; ui.openingWalk = null;

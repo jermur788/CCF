@@ -1238,7 +1238,7 @@ button.tutorial-dock-toggle { flex: none; min-width: 0; min-height: 26px; paddin
 #extend-accept[data-next-action] { background-color: var(--s2-butter) !important; color: var(--s2-butter-ink); }
 body:has([data-next-action]) .tutorial-spotlight:not([data-next-action]) { outline: none !important; box-shadow: none !important; }
 @media (prefers-reduced-motion: no-preference) {
-  [data-next-action] { animation: next-action-pulse 1.8s ease-in-out infinite; }
+  [data-next-action], #walk-rack.tutorial-spotlight { animation: next-action-pulse 1.8s ease-in-out infinite; }
 }
 @keyframes next-action-pulse {
   0%, 100% { box-shadow: 0 0 0 4px rgba(241, 213, 142, .22), 0 0 10px rgba(241, 213, 142, .3); }
@@ -1974,6 +1974,14 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   max-height: 20vh; overflow-y: auto;
 }
 .batch-prune summary { cursor: pointer; }
+body:has([data-tutorial-stage]) .batch-prune summary {
+  padding: .2rem .4rem; border: 1px solid var(--approved); border-radius: 6px; background: var(--panel);
+}
+body:has([data-tutorial-stage]) .batch-prune summary:hover { background: #254f43; }
+body:has([data-tutorial-stage]) .batch-prune summary:focus-visible { outline: 3px solid var(--s2-butter); outline-offset: -3px; }
+.batch-prune .tutorial-spotlight { scroll-margin: 6px; }
+.batch-prune .tutorial-spotlight, .view-tabs > [data-pane-button="plan"].tutorial-spotlight { outline-offset: -3px; }
+body:has([data-tutorial-stage]) .batch-prune:has(details[open]) #batch-prune-queue { position: sticky; top: 0; align-self: start; }
 #batch-prune-heading { font: 500 1.18rem/1.2 var(--font-display); }
 #batch-prune-metrics { display: block; color: var(--muted); }
 .batch-prune p { margin: .35rem 0; }
