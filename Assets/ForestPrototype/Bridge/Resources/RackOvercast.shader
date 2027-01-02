@@ -4,7 +4,7 @@ Shader "CCF/Rack/Overcast"
     {
         _MainTex("Scene panorama", 2D) = "white" {}
         // Linear limits before the walk exposure and tone curve.
-        _CloudRange("Cloud luminance range", Vector) = (.3127,.7977,0,0)
+        _CloudRange("Cloud luminance range", Vector) = (.76,1.42,0,0)
     }
     SubShader
     {
@@ -42,9 +42,11 @@ Shader "CCF/Rack/Overcast"
                 half opening = smoothstep(.34h, .65h, blue);
                 half light = Luminance(sky);
                 half cloud = lerp(_CloudRange.x, _CloudRange.y, light / (.48h + light));
-                half3 silver = half3(.99h, 1, 1.02h) * max(.49h, cloud);
-                half3 clearSky = lerp(half3(.43h, .57h, .68h), half3(.205h, .425h, .71h), saturate(d.y));
-                return half4(lerp(silver, clearSky, opening), 1);
+                half3 silver = half3(.99h, 1, 1.02h) * cloud;
+                half3 clearSky = lerp(half3(.69h, .87h, 1.05h), half3(.37h, .68h, 1.14h), saturate(d.y));
+                // Meet the same haze as the distant trees at the horizon.
+                half3 daylight = lerp(silver, clearSky, opening);
+                return half4(lerp(unity_FogColor.rgb, daylight, smoothstep(0, .18h, d.y)), 1);
             }
             ENDHLSL
         }
