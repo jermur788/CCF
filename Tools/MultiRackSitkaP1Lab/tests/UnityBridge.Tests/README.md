@@ -136,6 +136,7 @@ Checks: `LiveMarkingTests.cs`. Spec: `specs/interactive-3d-marking-tutorial-v1/0
 ## Contract 2 planting and Undo
 
 Check both `draftPlanting` and `draftPlantingRemoval` on **GET status** before showing the planting tool.
+Show **Clear undergrowth** only when status also reports `draftSpotClear: true`.
 An absent flag means unsupported. Marking can continue independently. Approval and execution stay on the Stand Map.
 
 **POST proposals** accepts an optional `planting` list. Marks run first, followed by planting entries in order.
@@ -146,7 +147,13 @@ Each row shows one entry in the list.
 |---|---|
 | Add a plant | `{ "kind": "Plant", "areaId": "MA-A", "speciesId": "sessile-oak", "xM": 3.75, "zM": 3.75 }` |
 | Add a shelter | `{ "kind": "Shelter", "areaId": "MA-A", "xM": 3.75, "zM": 3.75 }` |
+| Clear undergrowth | `{ "kind": "SpotClear", "areaId": "MA-A", "xM": 3.75, "zM": 3.75 }` |
 | Undo an addition | `{ "kind": "Remove", "areaId": "MA-A", "orderId": "P2W0001" }` |
+
+Send Plant first, then either or both optional extras, Shelter and SpotClear. The reply has one result per entry
+in request order with the same kind, rack and coordinates. Only Plant has a species. The extras return
+`speciesId: null`. Each accepted entry has its own `orderId`. A refusal has a code, reason and null order ID,
+and processing continues. SpotClear adds a draft only. Execution clears the patch.
 
 For Undo send a separate request using the returned ID. Use a dedicated Remove entry type so the JSON writer
 omits coordinates and species. Supply the current lease, walk ID, latest fence and a new request ID.
@@ -169,7 +176,7 @@ Top-level counts and results are for marks. Read `planting.accepted`, `planting.
 - Check every result on 200. Remove can refuse with `UnknownWorkOrder`, `OutsideWalkRack`, `PlantingNotFromWalk`
   or `WorkPlanAlreadyApproved`. A refused Remove has null `speciesId`, `xM`, `zM` and `orderId`. Keep the draft and read `reason`.
 - **GET walk** on a live walk includes `planting` only while it has surviving additions. An accepted Remove takes
-  just that order out of the list. Undo a shelter separately before its plant.
+  just that order out of the list. Undo the shelter and clearing separately before the plant.
 - **GET rack-snapshot** appends `plannedPlanting` for the requested rack only, without buffer orders. It includes
   Stand Map and earlier walk orders. Each has `orderId`, `kind` (Plant, Shelter or SpotClear), `areaId`, `speciesId`
   (null for non-plants), `xM`, `zM` and `state` (pending or approved). Draw draft saplings only for Plant.

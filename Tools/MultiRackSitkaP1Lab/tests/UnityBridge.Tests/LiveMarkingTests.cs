@@ -20,12 +20,7 @@ static class LiveMarkingTests
 
     private static string Id(JsonNode node) => node["treeId"]!.GetValue<string>();
     private static JsonNode[] Items(JsonNode node, string key) => node[key]!.AsArray().OfType<JsonNode>().ToArray();
-    private static string[] Keys(JsonNode node)
-    {
-        var keys = node.AsObject().Select(p => p.Key).ToArray();
-        // Keep checking the entire earlier status prefix. GroundPinTests checks the appended capability.
-        return node["contract"] is not null && keys.LastOrDefault() == "groundPin" ? keys[..^1] : keys;
-    }
+    private static string[] Keys(JsonNode node) => node.AsObject().Select(p => p.Key).ToArray();
     private static string Code(JsonNode response) => response["refusal"]!["code"]!.ToString();
     private static JsonNode Fence(JsonNode view) => JsonSerializer.SerializeToNode(new
     {
@@ -43,7 +38,8 @@ static class LiveMarkingTests
 
         // --- status and a snapshot with no walk
         var status = await h.Call(Status);
-        Check(Keys(status).SequenceEqual(["locked", "remainingSeconds", "liveMarking", "contract", "walkPreferences", "draftPlantingRemoval", "draftPlanting"]) &&
+        Check(Keys(status).SequenceEqual(["locked", "remainingSeconds", "liveMarking", "contract", "walkPreferences", "draftPlantingRemoval", "draftPlanting",
+                "groundPin", "draftSpotClear"]) &&
             (bool)status["liveMarking"]! && (int)status["contract"]! == 2 && !(bool)status["locked"]! &&
             (bool)status["walkPreferences"]!, "status reports contract 2 and walk preferences");
         var frame = await h.Call("multi/view");

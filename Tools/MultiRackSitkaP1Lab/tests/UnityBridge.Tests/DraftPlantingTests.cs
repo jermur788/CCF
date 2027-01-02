@@ -209,12 +209,16 @@ static class DraftPlantingTests
         h.Check(Code(await h.Call(Submit, Body(good, lease: "other"), 409)) == "UnityBridgeLeaseInvalid", "another view's lease refused");
         var bad = new object[]
         {
-            new { kind = "SpotClear", areaId = rack1, xM = 1, zM = 1 }, new { areaId = rack1, speciesId = Oak, xM = 1, zM = 1 },
+            new { kind = "SpotClear", areaId = rack1, xM = 1 }, new { kind = "SpotClear", areaId = rack1, xM = 1, zM = 1, speciesId = Oak },
+            new { kind = "SpotClear", areaId = rack1, xM = 1, zM = 1, orderId = "wrong" }, new { areaId = rack1, speciesId = Oak, xM = 1, zM = 1 },
             new { kind = "Plant", areaId = rack1, xM = 1, zM = 1 }, new { kind = "Plant", areaId = rack1, speciesId = "", xM = 1, zM = 1 },
             new { kind = "Plant", speciesId = Oak, xM = 1, zM = 1 }, new { kind = "Plant", areaId = rack1, speciesId = Oak, zM = 1 },
             new { kind = "Plant", areaId = rack1, speciesId = Oak, xM = "1", zM = 1 }, new { kind = "Plant", areaId = rack1, speciesId = Oak, xM = 1e300, zM = 1 },
             new { kind = "Shelter", areaId = rack1, speciesId = Oak, xM = 1, zM = 1 }, new { kind = "Plant", areaId = rack1, speciesId = Oak, xM = 1, zM = 1, extra = 1 },
         };
+        var unknown = await h.Call(Submit, Body(new[] { new { kind = "Clear", areaId = rack1, xM = 1, zM = 1 } }), 400);
+        h.Check((string?)unknown["error"]!["message"] == "each planting entry needs kind \"Plant\" or \"Shelter\"; nothing changed",
+            "unknown planting kinds keep the original message");
         foreach (var entry in bad) await h.Call(Submit, Body(new[] { entry }), 400);
         await h.Call(Submit, Body("all"), 400);
         await h.Call(Submit, Body(new object?[] { null }), 400);

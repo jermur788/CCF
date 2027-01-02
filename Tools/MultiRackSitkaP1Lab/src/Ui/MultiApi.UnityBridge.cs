@@ -106,6 +106,7 @@ internal sealed partial class PlayerApi
             draftPlantingRemoval = true,
             draftPlanting = true,
             groundPin = true,
+            draftSpotClear = true,
         });
     }
 
