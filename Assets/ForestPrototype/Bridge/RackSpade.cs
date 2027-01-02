@@ -100,7 +100,10 @@ internal sealed class RackSpade : IDisposable
             var tree = RackPlantingStock.Create(species, pouch).transform;
             tree.position = pouch.position + new Vector3(side * (.304f + .024f * across),
                 -.185f + .012f * row, -.156f + .044f * row);
-            tree.rotation = Quaternion.Euler(-9 + row * 12, 0, -side * (5 + across * 4)) *
+            // Lean the innermost oak away from the right sleeve.
+            float lean = 5 + across * 4;
+            if (species == "sessile-oak" && i == 0) lean += 12;
+            tree.rotation = Quaternion.Euler(-9 + row * 12, 0, -side * lean) *
                 Quaternion.Euler(0, i * 137, 0);
         }
     }
