@@ -271,9 +271,15 @@ await withFreshServer(async ({ url }) => {
       const node = page.locator(selector);
       check(await node.isVisible() && guide.test(await node.innerText()), 'light guidance visible in ' + selector);
     };
-    assert.match(await page.innerText('#learn-step'), /European beech.*Queue to Work Plan.*8-year shelter if you like/s);
+    // The Work Plan cue gets its own line in the rendered card.
+    const checkFirstBeech = async () => {
+      const card = page.locator('#learn-step');
+      check(await card.isVisible() && /European beech.*Queue to\s+Work Plan.*8-year shelter if you like/s.test(await card.innerText()),
+        'first European beech and optional shelter visible');
+    };
+    await checkFirstBeech();
     await key('Shift+1');
-    assert.match(await page.innerText('#learn-step'), /European beech.*Queue to Work Plan.*8-year shelter if you like/s);
+    await checkFirstBeech();
     await key('Shift+2');
     await click('#mode-plant');
     await page.mouse.click(...points[0]);
