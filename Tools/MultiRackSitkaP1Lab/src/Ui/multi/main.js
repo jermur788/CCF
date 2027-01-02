@@ -4184,7 +4184,8 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
   // 6) non-empty search box clears itself;
   // 7) Plant / Spot Clear / Inspect Cell mode exits to Select Tree WITHOUT clearing draft Fell ticks or overlay;
   // 8) PJ sapling inspection closes back to adult tree inspector WITHOUT clearing draft Fell ticks;
-  // 9) adult tree selection closes. Work Plan is NEVER mutated by Escape.
+  // 9) adult tree selection closes;
+  // 10) on the unobstructed Stand Map, open Menu. Work Plan is NEVER mutated by Escape.
   // Safe hotkeys (the locked left-hand key map in store.js shortcutAction: 1-5, Shift+1-5, Space, C, H, Z, R, Q, E, F, G, X,
   // W A S D / arrows, N, [ ], M, O, plus ? and Tab) are strictly ignored in text-entry/input/select/textarea/contenteditable
   // contexts and whenever a modal dialog (every confirmation is one) is open; zero unguarded shortcuts exist for Approve,
@@ -4197,10 +4198,17 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
       event.preventDefault();
       return;
     }
+    if (event.key === 'Escape') {
+      // A held key must not reach the next layer, including the browser's native dialog cancel action.
+      if (event.repeat) { event.preventDefault(); return; }
+      // A dialog owns the entire press, even if its own handler already closed it before the event bubbled here.
+      if (event.defaultPrevented || event.isComposing || event.target?.closest?.('dialog') ||
+          document.querySelector('dialog[open]') || loadingScreenShown()) return;
+    }
     // Slice 4: while the encyclopedia is open it is the top layer: Esc closes it (focus returns to whatever opened it) and every
     // other page shortcut (the whole key map, ?, Tab) is ignored, so typing in its search box never switches a lens or opens a card.
     if (isEncyclopediaOpen()) {
-      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+      if (event.key === 'Escape') {
         event.preventDefault();
         closeEncyclopedia(true);
       }
@@ -4219,7 +4227,7 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     if (isStartMenuOpen()) {
       // Holding Enter on the last painting must not start a walk when focus moves to the menu.
       if (event.repeat && event.key === 'Enter') event.preventDefault();
-      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+      if (event.key === 'Escape') {
         event.preventDefault();
         if (!byId('start-menu-settings').hidden) showStartPage('main');
         else if (state.woodlandChosen) closeStartMenu(true);
@@ -4230,7 +4238,6 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     // the page's key map as usual, so the panels, Tab cycling and shortcuts all keep working inside it.
     if (cropInspectionKeyHandled(event)) return;
     if (event.key === 'Escape') {
-      if (document.querySelector('dialog[open]')) return;
       // Slice 2: an open Advance Year or More menu closes first.
       if (closeFloatingMenus()) {
         event.preventDefault();
@@ -4261,7 +4268,6 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
       }
       state.mapPick += 1;
       state.cellPick += 1;
-      if (event.defaultPrevented) return;
       const target = event.target;
       if (target && target.localName === 'input' && target.getAttribute('type') === 'search' && target.value !== '') return;
       if (state.mapMode !== 'tree') {
@@ -4276,7 +4282,14 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
         closeJuvenileInspection(true);
         return;
       }
-      if (closeInspection()) event.preventDefault();
+      if (closeInspection()) {
+        event.preventDefault();
+        return;
+      }
+      if (state.view && state.woodlandChosen && !isTypingContext(target)) {
+        event.preventDefault();
+        openStartMenu();
+      }
       return;
     }
 
