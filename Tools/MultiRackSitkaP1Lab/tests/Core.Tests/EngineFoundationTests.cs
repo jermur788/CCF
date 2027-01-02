@@ -366,7 +366,7 @@ internal static class EngineFoundationTests
             foreach (var p in picks) v = c.MarkCrop(Fence(v), p.AreaId, p.TreeId).View;
             var quote = c.QuoteBatchPrune();
             int n = quote.EligibleCount;
-            T.True(n > 0, "something eligible");
+            T.True(n > 1, "multiple eligible trees");
             T.Eq(4, quote.MinutesPerTree, "4 min per tree (60 / 15)");
             T.Eq(4_500L, quote.ContractorHourlyRateCents, "€45.00/h");
             T.Eq(300L, quote.ContractorCostCentsPerTree, "€3.00 per tree");
@@ -376,6 +376,7 @@ internal static class EngineFoundationTests
             Near(n * 4 / 60.0, quote.LandownerHours, "landowner hours");
             v = c.QueueBatchPrune(Fence(v)).View;
             var economy = c.QuoteWorkPlan(Fence(v));
+            T.Eq(quote.PlanStateRevision + n, economy.PlanStateRevision, "Work Plan quote includes every queued prune");
             var lines = economy.NonHarvestLines.Where(l => l.OrderKey.Kind == EconomyOrderKind.Prune).ToArray();
             T.Eq(n, lines.Length, "one Work Plan line per queued tree");
             T.Eq(quote.ContractorCostCents, lines.Sum(l => l.ContractorLabourCents), "same contractor cents as the Work Plan quote");
@@ -385,7 +386,7 @@ internal static class EngineFoundationTests
             T.Eq(1L, BatchPruneRules.ContractorCentsPerTree(8L), "half away from zero: 4 × 8 / 60 = 0.53 → 1");
         });
 
-        T.Add("EF-R4 queue: atomic — one revision bump with every order, or a typed refusal that changes nothing", () =>
+        T.Add("EF-R4 queue: atomic — one revision per order, or a typed refusal that changes nothing", () =>
         {
             var c = new MultiAreaContinuation(BoundaryExperiment(), MultiAreaModelSelection.Stage4);
             var before = Root(c);
@@ -393,9 +394,10 @@ internal static class EngineFoundationTests
             T.True(ReferenceEquals(before, Root(c)), "nothing-eligible refusal changes nothing");
             MultiAreaSessionView v = c.ReadView();
             for (int i = 1; i <= BoundaryStems.Length; i++) v = Mark(c, "MA-A", "MA-A-" + i.ToString("D3"));
-            int rev = v.PlanStateRevision;
-            v = c.QueueBatchPrune(Fence(v)).View;
-            T.Eq(rev + 1, v.PlanStateRevision, "exactly one bump");
+            var prior = Fence(v);
+            v = c.QueueBatchPrune(prior).View;
+            T.Eq(prior.PlanStateRevision + 3, v.PlanStateRevision, "three orders published together");
+            T.Refuses("PlayerPlanStateStale", () => c.Approve(prior));
             var pending = Root(c).Stage4!.PendingPrunes;
             T.Eq("MA-A-002,MA-A-003,MA-A-006", string.Join(",", pending.Select(p => p.TreeId)), "all eligible orders, no partial set");
             T.Refuses("BatchPruneNothingEligible", () => c.QueueBatchPrune(Fence(v)));
@@ -405,6 +407,22 @@ internal static class EngineFoundationTests
             T.Refuses("WorkPlanAlreadyApproved", () => c.QueueBatchPrune(Fence(v)));
             T.True(ReferenceEquals(approved, Root(c)), "approved refusal changes nothing");
             T.Refuses("Stage4ModelRequired", () => new MultiAreaContinuation(MultiAreaGenerator.Generate()).QuoteBatchPrune());
+        });
+
+        T.Add("EF-R4 save: a batch round-trips but removing one proven revision is refused", () =>
+        {
+            var c = Ma1Stage4();
+            foreach (var tree in c.ReadMarteloscope().Trees.Where(t => t.DbhCm >= 12f && t.DbhCm <= 22f &&
+                t.HeightM >= 6f && t.Quality != TimberQualityClass.ClassC).Take(10))
+                Mark(c, tree.AreaId, tree.TreeId);
+
+            var view = c.QueueBatchPrune(Fence(c.ReadView())).View;
+            var save = c.CaptureSave(Fence(view), "batch pruning", 1);
+            var decoded = Phase1SaveCodec.Decode(Phase1SaveCodec.Encode(save), c.SaveExpectation()).Envelope;
+            T.True(decoded.State.Stage4!.PendingPrunes.Count > 1, "multiple pending prunes saved");
+            T.Eq(view.PlanStateRevision, decoded.State.PlanStateRevision, "revision survives round trip");
+            var tooLow = decoded.State with { PlanStateRevision = view.PlanStateRevision - 1 };
+            T.Refuses("SaveInconsistent", () => Phase1SaveCodec.Encode(decoded with { State = tooLow }));
         });
 
         T.Add("EF-R4 execution: Approve then Execute applies one scheduled lift to every queued Crop Tree", () =>
