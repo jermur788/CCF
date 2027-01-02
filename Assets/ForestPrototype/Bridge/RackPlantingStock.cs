@@ -30,6 +30,9 @@ internal static class RackPlantingStock
 
     internal static float Seat(GameObject plant, bool sheltered, float height = NurseryM)
     {
+        var depth = new MaterialPropertyBlock();
+        depth.SetFloat("_Planted", 1);
+        plant.GetComponentInChildren<MeshRenderer>().SetPropertyBlock(depth);
         var stem = plant.GetComponentInChildren<MeshFilter>().sharedMesh.bounds;
         float nominal = stem.size.y * Scale;
         // Match the supplied stock at planting, then meet the leafy model at

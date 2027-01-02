@@ -19,7 +19,9 @@ internal sealed class RackSpade : IDisposable
     readonly Func<float, float, float> surfaceHeight;
     readonly Quaternion correction;
     readonly Renderer boots;
-    readonly GameObject beech, oak, beechRoots, oakRoots;
+    readonly GameObject beech, oak;
+    readonly MeshRenderer beechRoots, oakRoots;
+    readonly MaterialPropertyBlock rootClip = new();
     internal readonly GameObject Rig;
     internal Motion Playing { get; private set; }
     internal bool Working => Playing is Motion.Full or Motion.Short or Motion.Lift;
@@ -69,8 +71,8 @@ internal sealed class RackSpade : IDisposable
         whip = bones.Single(t => t.name == "Whip");
         beech = RackPlantingStock.Create("beech", whip, true);
         oak = RackPlantingStock.Create("sessile-oak", whip, true);
-        beechRoots = beech.GetComponentsInChildren<MeshFilter>().Single(p => p.name == "Beech_Roots").gameObject;
-        oakRoots = oak.GetComponentsInChildren<MeshFilter>().Single(p => p.name == "Oak_Roots").gameObject;
+        beechRoots = beech.GetComponentsInChildren<MeshRenderer>().Single(p => p.name == "Beech_Roots");
+        oakRoots = oak.GetComponentsInChildren<MeshRenderer>().Single(p => p.name == "Oak_Roots");
         // The Whip bone points along local Z. Its grip finishes 141 mm
         // above the accepted point in the full, short and lift clips.
         foreach (var stock in new[] { beech, oak })
@@ -179,8 +181,8 @@ internal sealed class RackSpade : IDisposable
             deferred.SetActive(true);
             carrying = false;
         }
-        beechRoots.SetActive(!seated);
-        oakRoots.SetActive(!seated);
+        beechRoots.gameObject.SetActive(!seated);
+        oakRoots.gameObject.SetActive(!seated);
         beech.SetActive(carrying && species == "beech");
         oak.SetActive(carrying && species == "sessile-oak");
         // Never show the in-place foot cycle sliding over a moving floor.
@@ -243,7 +245,13 @@ internal sealed class RackSpade : IDisposable
             soil = Mathf.Lerp(soil, target.y, weight);
         }
         root.SetPositionAndRotation(feet - Vector3.up * (lowered * 1.3f), facing);
-        material.SetVector("_SoilPlane", new Vector4(0, 1, 0, .003f - soil));
+        var plane = new Vector4(0, 1, 0, .003f - soil);
+        material.SetVector("_SoilPlane", plane);
+        if (Working)
+        {
+            rootClip.SetVector("_SoilPlane", plane);
+            (held == "beech" ? beechRoots : oakRoots).SetPropertyBlock(rootClip);
+        }
     }
 
     void End(ScriptableRenderContext context, Camera eye)

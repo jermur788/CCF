@@ -215,6 +215,8 @@ public sealed class RackSpadeTests
             var roots = hand.Single(p => p.sharedMesh.name.EndsWith("_Roots"));
             var bark = stem.GetComponent<Renderer>().sharedMaterial;
             Assert.That(roots.GetComponent<Renderer>().sharedMaterial, Is.SameAs(bark));
+            Assert.That(bark.shader.name, Is.EqualTo("CCF/Held Tool"));
+            Assert.That(bark.GetTexture("_MetallicGlossMap"), Is.SameAs(bark.GetTexture("_OcclusionMap")));
             var bundle = kit.Rig.GetComponentsInChildren<MeshFilter>().Where(p =>
                 !p.transform.IsChildOf(whip) && p.sharedMesh == stem.sharedMesh).ToArray();
             Assert.That(bundle.Length, Is.GreaterThan(1));
@@ -227,7 +229,10 @@ public sealed class RackSpadeTests
                 var renderer = part.GetComponent<Renderer>();
                 Assert.That(part.sharedMesh, Is.SameAs(stem.sharedMesh));
                 Assert.That(renderer.sharedMaterial, Is.SameAs(part.transform.IsChildOf(preview.transform) ? ink : bark));
-                Assert.That(renderer.HasPropertyBlock(), Is.False);
+                var properties = new MaterialPropertyBlock();
+                renderer.GetPropertyBlock(properties);
+                Assert.That(properties.HasProperty("_BaseColor"), Is.False);
+                Assert.That(properties.GetFloat("_Planted"), Is.EqualTo(part.transform.IsChildOf(kit.Rig.transform) ? 0f : 1f));
                 float height = part.transform.TransformVector(Vector3.up * part.sharedMesh.bounds.size.y).magnitude;
                 Assert.That(height, Is.EqualTo(metres).Within(.001f));
             }
