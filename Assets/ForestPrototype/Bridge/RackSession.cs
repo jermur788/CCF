@@ -152,6 +152,7 @@ internal sealed class RackSession : IDisposable
         }
     }
     bool plantingSupported;
+    public bool SpotClearSupported { get; private set; }
     string areaId;
     public event Action<JToken> PlantingSnapshot;
     public event Action<JObject> PlantingConfirmed;
@@ -214,9 +215,13 @@ internal sealed class RackSession : IDisposable
     readonly Dictionary<string, string> confirmed = new();
     readonly System.Threading.CancellationTokenSource edits = new();
     readonly System.Threading.CancellationTokenSource reads = new();
-    // Only acceptances in this session enter history. A planting has an area and
-    // order ID, a mark has a tree ID and its earlier paint (possibly empty).
-    readonly List<(string Id, string Before, string Area)> history = new();
+    // One entry per accepted click, shared with paint. Never infer ownership
+    // of an order from its position or from the visible Stand Map snapshot.
+    sealed class PlantingExtras
+    {
+        public string Shelter, SpotClear;
+    }
+    readonly List<(string Id, string Before, PlantingExtras Extras)> history = new();
     bool undoing;
     Guid registration;
     string currentId, currentMark;
@@ -786,6 +791,7 @@ internal sealed class RackSession : IDisposable
         {
             var status = await Request("status", quiet: true, timeoutMs: 1200);
             plantingSupported = IsTrue(status["draftPlanting"]) && IsTrue(status["draftPlantingRemoval"]);
+            SpotClearSupported = plantingSupported && IsTrue(status["draftSpotClear"]);
             if (plantingSupported && guided) PlantingPin = pin;
         }
         catch (Exception) { /* An older or unreachable status route must leave marking available. */ }
@@ -1042,13 +1048,17 @@ internal sealed class RackSession : IDisposable
 
     // Aimed lift can select an earlier planting without undoing later paint.
     // The visit history contains only orders accepted during this walk.
-    int PlantingIndex(string order) => history.FindLastIndex(change => change.Area != null && change.Id == order);
+    int PlantingIndex(string order) => history.FindLastIndex(change => change.Extras != null && change.Id == order);
+
+    internal bool Sheltered(string order) =>
+        history.Any(change => change.Id == order && change.Extras?.Shelter != null);
+
+    JObject Removal(string order) => new() { ["kind"] = "Remove", ["areaId"] = areaId, ["orderId"] = order };
 
     public bool Lift(string order)
     {
         if (!CanPlant || Sending || PlantingIndex(order) < 0) return false;
-        delivery = Deliver(new JObject {
-            ["kind"] = "Remove", ["areaId"] = areaId, ["orderId"] = order });
+        delivery = Deliver(new JArray(Removal(order)));
         return true;
     }
 
@@ -1058,7 +1068,7 @@ internal sealed class RackSession : IDisposable
         if (Sending) { Hint?.Invoke("Wait for the Stand Map to answer before undoing."); return; }
         if (history.Count == 0) { Hint?.Invoke("No change to undo in this walk."); return; }
         var last = history[^1];
-        if (last.Area != null)
+        if (last.Extras != null)
         {
             Lift(last.Id);
             return;
@@ -1112,7 +1122,7 @@ internal sealed class RackSession : IDisposable
     readonly System.Diagnostics.Stopwatch sincePlanting = new();
     float lastPlantX, lastPlantZ;
 
-    public bool Plant(string species, float x, float z)
+    public bool Plant(string species, float x, float z, bool shelter = false, bool spotClear = false)
     {
         if (!CanPlant || Sending || species is not ("sessile-oak" or "beech") ||
             !float.IsFinite(x) || !float.IsFinite(z)) return false;
@@ -1120,22 +1130,28 @@ internal sealed class RackSession : IDisposable
         // without blocking an immediate click on a different spot.
         if (sincePlanting.IsRunning && sincePlanting.ElapsedMilliseconds < 550 &&
             Math.Abs(x - lastPlantX) < .05f && Math.Abs(z - lastPlantZ) < .05f) return false;
-        delivery = Deliver(new JObject { ["kind"] = "Plant", ["areaId"] = areaId,
-            ["speciesId"] = species, ["xM"] = x, ["zM"] = z });
+        JObject AtSpot(string kind) => new() { ["kind"] = kind, ["areaId"] = areaId, ["xM"] = x, ["zM"] = z };
+        var plant = AtSpot("Plant");
+        plant["speciesId"] = species;
+        var items = new JArray(plant);
+        if (shelter) items.Add(AtSpot("Shelter"));
+        if (spotClear && SpotClearSupported) items.Add(AtSpot("SpotClear"));
+        delivery = Deliver(items);
         return true;
     }
 
     // Only one proposal uses the current fence. While it travels the latest
     // intention for each tree wins, without ever changing visible paint.
-    async Task Deliver(JObject planting = null)
+    async Task Deliver(JArray planting = null)
     {
         try
         {
             if (planting != null)
             {
                 SendingPlanting = true;
-                RemovingOrder = (string)planting["orderId"];
-                await SendPlanting(planting);
+                RemovingOrder = (string)planting[0]["orderId"];
+                if (RemovingOrder != null) await LiftGroup(RemovingOrder);
+                else await AddGroup(planting);
             }
             while (queue.Count > 0 && !ObserveOnly && !invalidLease && Problem == null)
             {
@@ -1179,16 +1195,15 @@ internal sealed class RackSession : IDisposable
         return (JObject)results[index];
     }
 
-    async Task SendPlanting(JObject item)
+    async Task<JObject[]> SendPlanting(JArray items)
     {
-        bool remove = (string)item["kind"] == "Remove";
         for (int attempt = 0; attempt < 2; attempt++)
         {
             var body = LeaseBody();
             body["walkId"] = registration.ToString("D");
             body["requestId"] = Guid.NewGuid().ToString("D");
             body["fence"] = fence;
-            body["planting"] = new JArray(item);
+            body["planting"] = items;
             JObject reply;
             try { reply = await Request("proposals", body); }
             catch (Exception ex) when (Problem == null && !Closing &&
@@ -1202,43 +1217,104 @@ internal sealed class RackSession : IDisposable
             {
                 if (attempt != 0 || Closing) throw new FormatException();
                 await Snapshot(true);
-                if (!CanPlant || remove && PlantingIndex((string)item["orderId"]) < 0) return;
+                if (!CanPlant || RemovingOrder != null && PlantingIndex(RemovingOrder) < 0) return null;
                 continue;
             }
             Check(JToken.DeepEquals(reply["requestId"], body["requestId"]));
-            var result = PlantingResult(reply, 0, 1);
-            Check((string)result["kind"] == (string)item["kind"] && (string)result["areaId"] == areaId);
+            var results = new JObject[items.Count];
+            var ids = new HashSet<string>();
+            for (int i = 0; i < items.Count; i++)
+            {
+                var item = items[i];
+                var result = results[i] = PlantingResult(reply, i, items.Count);
+                Check((string)result["kind"] == (string)item["kind"] && (string)result["areaId"] == areaId);
+                if (!RackStand.Flag(result, "accepted")) continue;
+                string id = RackStand.Text(result, "orderId");
+                Check(ids.Add(id));
+                if ((string)item["kind"] == "Remove") Check(id == (string)item["orderId"]);
+                else Check((string)result["speciesId"] == (string)item["speciesId"] &&
+                    RackStand.Number(result, "xM") == (float)item["xM"] &&
+                    RackStand.Number(result, "zM") == (float)item["zM"]);
+            }
             var next = ReadFence(reply);
             Check(JToken.DeepEquals(next["sessionId"], fence["sessionId"]));
             Follow(next);
+            return results;
+        }
+        throw new FormatException();
+    }
+
+    async Task AddGroup(JArray items)
+    {
+        var results = await SendPlanting(items);
+        if (results == null) return;
+        var plant = results[0];
+        if (!RackStand.Flag(plant, "accepted"))
+        {
+            // The server continues after a refusal. A shelter might even
+            // have landed on an earlier sapling. Revert only our new IDs.
+            var cleanup = new JArray();
+            foreach (var extra in results.Skip(1))
+                if (RackStand.Flag(extra, "accepted")) cleanup.Add(Removal((string)extra["orderId"]));
+            if (cleanup.Count > 0)
+            {
+                var removed = await SendPlanting(cleanup);
+                Check(removed != null && removed.All(r => RackStand.Flag(r, "accepted")));
+            }
+            Notice?.Invoke(Refusal((string)plant["code"]));
+            return;
+        }
+
+        string order = (string)plant["orderId"];
+        var extras = new PlantingExtras();
+        var refused = new List<string>();
+        foreach (var extra in results.Skip(1))
+        {
+            bool shelter = (string)extra["kind"] == "Shelter";
+            if (!RackStand.Flag(extra, "accepted"))
+                refused.Add(shelter ? "No browse shelter was added." : "Undergrowth clearing was not added.");
+            else if (shelter) extras.Shelter = (string)extra["orderId"];
+            else extras.SpotClear = (string)extra["orderId"];
+        }
+        lastPlantX = (float)plant["xM"];
+        lastPlantZ = (float)plant["zM"];
+        sincePlanting.Restart();
+        history.Add((order, null, extras));
+        if (PlantingPin != null && (string)plant["speciesId"] == "beech")
+            (AtWaymark(lastPlantX, lastPlantZ) ? nearBeech : otherBeech).Add(order);
+        PlantingConfirmed?.Invoke(plant);
+        if (refused.Count > 0) Notice?.Invoke("Planting added. " + string.Join(" ", refused));
+    }
+
+    async Task LiftGroup(string order)
+    {
+        var extras = history[PlantingIndex(order)].Extras;
+        // A refused removal does not stop a batch. Wait for the extras
+        // before removing the plant so a refusal leaves a retryable draft.
+        bool changed = false;
+        foreach (var id in new[] { extras.Shelter, extras.SpotClear, order })
+        {
+            if (id == null) continue;
+            var results = await SendPlanting(new JArray(Removal(id)));
+            if (results == null) return;
+            var result = results[0];
             if (!RackStand.Flag(result, "accepted"))
             {
+                if (changed) await Snapshot(true);
                 Notice?.Invoke(Refusal((string)result["code"]));
                 return;
             }
-            string order = RackStand.Text(result, "orderId");
-            if (remove)
+            changed = true;
+            if (id == extras.Shelter) extras.Shelter = null;
+            else if (id == extras.SpotClear) extras.SpotClear = null;
+            else
             {
-                Check(order == (string)item["orderId"]);
                 sincePlanting.Reset();
                 history.RemoveAt(PlantingIndex(order));
                 nearBeech.Remove(order);
                 otherBeech.Remove(order);
+                PlantingConfirmed?.Invoke(result);
             }
-            else
-            {
-                Check((string)result["speciesId"] == (string)item["speciesId"] &&
-                    RackStand.Number(result, "xM") == (float)item["xM"] &&
-                    RackStand.Number(result, "zM") == (float)item["zM"]);
-                lastPlantX = (float)item["xM"];
-                lastPlantZ = (float)item["zM"];
-                sincePlanting.Restart();
-                history.Add((order, null, areaId));
-                if (PlantingPin != null && (string)item["speciesId"] == "beech")
-                    (AtWaymark(lastPlantX, lastPlantZ) ? nearBeech : otherBeech).Add(order);
-            }
-            PlantingConfirmed?.Invoke(result);
-            return;
         }
     }
 

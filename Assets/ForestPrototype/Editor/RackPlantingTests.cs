@@ -540,6 +540,81 @@ public sealed class RackPlantingTests
         });
     }
 
+    static HttpResponseMessage GroupReply(Bridge b, JObject body, string refuse)
+    {
+        var results = (JArray)body["planting"].DeepClone();
+        int accepted = 0;
+        foreach (var item in results)
+        {
+            string kind = (string)item["kind"];
+            string id = (string)item["orderId"] ?? kind + "-new";
+            bool ok = refuse != kind && refuse != id;
+            item["accepted"] = ok;
+            item["orderId"] = ok ? id : null;
+            item["code"] = ok ? "Accepted" : "Phase2DuplicateOrder";
+            if (ok) accepted++;
+        }
+        b.Data["fence"]["planStateRevision"] = (int)b.Data["fence"]["planStateRevision"] + accepted;
+        var reply = JObject.FromObject(new {
+            requestId = body["requestId"], fence = b.Data["fence"],
+            planting = new { accepted, rejected = results.Count - accepted, results }
+        });
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply.ToString()) };
+    }
+
+    [TestCase("Plant")]
+    [TestCase("Shelter")]
+    [TestCase("SpotClear")]
+    [TestCase(null)]
+    public void OnlyAcceptedExtrasBelongToThisClick(string refusal)
+    {
+        var b = AtPin();
+        b.Capabilities["draftSpotClear"] = true;
+        b.Data["plannedPlanting"] = new JArray(Draft("prior", species: "sessile-oak"));
+        b.Planting = body => GroupReply(b, body, refusal);
+        RackSessionTests.Run(b, async session =>
+        {
+            string message = null;
+            session.Notice += text => message = text;
+            Assert.That(session.Plant("beech", 10, 12, true, true), Is.True);
+            await RackSessionTests.WaitFor(() => !session.Sending);
+            Assert.That(session.Problem, Is.Null);
+            Assert.That(session.Goal, Is.EqualTo(refusal == "Plant" ? BeechGoal.Waiting : BeechGoal.Complete));
+            Assert.That(session.Sheltered("Plant-new"), Is.EqualTo(refusal != "Plant" && refusal != "Shelter"));
+            if (refusal == "Plant") Assert.That(b.Proposals.Count, Is.EqualTo(2), "immediate cleanup");
+            if (refusal == "Shelter") Assert.That(message, Does.Contain("Planting added. No browse shelter"));
+            if (refusal == "SpotClear") Assert.That(message, Does.Contain("Planting added. Undergrowth"));
+            session.Undo();
+            await RackSessionTests.WaitFor(() => !session.Sending);
+            var expected = new[] { "Shelter", "SpotClear", "Plant" }.Where(kind => kind != refusal)
+                .Select(kind => JObject.FromObject(new { kind = "Remove", areaId = "MA-A", orderId = kind + "-new" }));
+            var removals = b.Proposals.Skip(1).SelectMany(body => body["planting"].Children());
+            Assert.That(JToken.DeepEquals(new JArray(removals), new JArray(expected)), Is.True);
+            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Waiting));
+            Assert.That(session.Lift("prior") || session.Lift("Plant-new"), Is.False);
+        });
+    }
+
+    [Test]
+    public void FailedShelterRemovalStopsBeforeThePlantAndCanBeRetried()
+    {
+        var b = Enabled();
+        b.Planting = body => GroupReply(b, body, b.Proposals.Count == 2 ? "Shelter-new" : null);
+        RackSessionTests.Run(b, async session =>
+        {
+            Assert.That(session.Plant("beech", 10, 12, true, true), Is.True);
+            await RackSessionTests.WaitFor(() => !session.Sending);
+            Assert.That(b.Proposals[0]["planting"].Count(), Is.EqualTo(2), "no unadvertised SpotClear");
+            Assert.That(session.Lift("Plant-new"), Is.True);
+            await RackSessionTests.WaitFor(() => !session.Sending);
+            Assert.That(b.Proposals.Count, Is.EqualTo(2));
+            session.Undo();
+            await RackSessionTests.WaitFor(() => !session.Sending);
+            Assert.That(b.Proposals.Skip(1).Select(body => (string)body["planting"].Single()["orderId"]),
+                Is.EqualTo(new[] { "Shelter-new", "Shelter-new", "Plant-new" }));
+        });
+    }
+
     [Test]
     public void RefusedRemovalKeepsTheOrderAndItsUndo()
     {
