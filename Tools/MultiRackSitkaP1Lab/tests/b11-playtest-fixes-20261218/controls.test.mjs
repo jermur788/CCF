@@ -44,9 +44,11 @@ test('a short review preview cannot finish Stage 3 before four committed years',
       assert.equal(evaluateCheck(check, snapshot, { year, reviewTargetYear: year + 1 }), elapsed === 4);
     }
   }
-  // Stage 3 opens with a look at a gap (four-stage course, 2026-12-27). It never asks for a third thinning.
+  // Stage 3 opens on the Stand Map. It never asks for a third thinning.
   assert.equal(stage(3).steps[0].id, 'gap');
-  assert.match(stage(3).steps[0].prompt, /find an opening in the canopy.*brighter ground.*under a nearby crown/i);
+  assert.match(stage(3).steps[0].prompt, /at least two European beech/);
+  assert.match(stage(3).steps[0].how, /Sessile oak.*more light.*later.*Stand Map/);
+  assert.ok(stage(3).steps.every(s => !s.visit));
   for (const s of stage(3).steps) assert.doesNotMatch(s.prompt + ' ' + s.how, /thinning|\bfell\b/i, s.id);
 });
 test('only one title source, woodland wording before and during the 3D request', () => {
