@@ -2369,6 +2369,13 @@ export function initTutorial() {
     const allowed = followUpCropAllowed(state.view, entry.baselines['follow-up'], areaId, id);
     return allowed || refuseLessonAction('You can keep at most one new Crop Tree at follow-up. Use Show Crop Candidates to find a gap. To change your choice, unmark the new tree first.');
   };
+  // Read live progress, including when browser storage is unavailable.
+  hooks.lessonTimeOptions = () => {
+    const lesson = activeLesson();
+    if (lesson?.scenarioId !== 'scenario-1') return null;
+    const entry = progress.lessons[lesson.lessonId];
+    return { stage: lesson.stage, ready: entry.completed || Boolean(currentStep(lesson, entry)?.time) };
+  };
   hooks.allowLessonTime = () => {
     const lesson = activeLesson();
     if (lesson?.scenarioId !== 'scenario-1') return true;

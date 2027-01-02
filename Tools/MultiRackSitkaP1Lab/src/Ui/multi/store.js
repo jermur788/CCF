@@ -1361,7 +1361,7 @@
     lessonSaved: null, lessonLoaded: null, checkpointLoaded: null, resetWalk: null,
     treeReading: null,
     keepsThenNow: null, showThenNow: null,
-    allowLessonTime: null, allowFollowUpCrop: null, followUpExtensionHint: null,
+    allowLessonTime: null, lessonTimeOptions: null, allowFollowUpCrop: null, followUpExtensionHint: null,
 
     askRackChoice: null, // commands.js askRackChoice, for panels/work-plan.js (Extend Treatment accept)
     afterInspectionExit: null, // UI Redesign Slice 3: main.js returns to the Starting Menu after a survey opened from it

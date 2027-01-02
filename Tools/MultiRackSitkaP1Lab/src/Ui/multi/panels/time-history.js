@@ -175,7 +175,7 @@ import { showPane } from './work-plan.js';
     document.documentElement.classList.remove('busy');
     const startYear = state.view.source.ecologicalYear;
     const targetYear = preview.suggestedTargetYear;
-    const years = targetYear - startYear;
+    const years = preview.reviewYears;
     openSkipDialog({ kind: 'review', workResult, what: 'Skip to review', startYear, targetYear, years, sessionId: state.view.sessionId },
       'Skip to Review: Year ' + startYear + ' → Year ' + targetYear + ' (' + plural(years, 'year', 'years') + ')', {
         // Playtest 2026-12-17: one short line and no small print; Cancel or Skip.
@@ -320,8 +320,7 @@ import { showPane } from './work-plan.js';
   // A "cycle" is the game's 4-year review interval, not a silvicultural thinning cycle. The server steps the woodland one
   // normal year at a time (the same year as Advance Year) and pauses after the last finished year if anything stops it.
   const CYCLE_CHOICES = [2, 3];
-  const DEFAULT_REVIEW_GAP_YEARS = 4;
-  // Guided Scenario 1 introduces the longer skips only once the starter woodland has grown to Year 20.
+  // The 12-year choice keeps its original Year 20 unlock in guided play.
   export const MULTI_CYCLE_GUIDED_UNLOCK_YEAR = 20;
   const CYCLE_HONESTY_NOTE = 'A cycle here is the game\'s 4-year review interval, not a completed thinning cycle.';
   const CYCLE_READY_SUB = 'One year at a time · asks before it starts';
@@ -340,17 +339,17 @@ import { showPane } from './work-plan.js';
     return Object.hasOwn(CYCLE_STOP_TEXT, code) ? CYCLE_STOP_TEXT[code](year) : 'The skip stopped after Year ' + year + '.';
   }
 
-  function reviewGapYears() {
-    const gap = state.reviewPreview && state.reviewPreview.suggestedGapYears;
-    return Number.isInteger(gap) && gap > 0 ? gap : DEFAULT_REVIEW_GAP_YEARS;
-  }
-
   export function multiCycleSkipAvailableFor({ scenarioOneWoodland, year, lessonActive }) {
     return !scenarioOneWoodland || !lessonActive || year >= MULTI_CYCLE_GUIDED_UNLOCK_YEAR;
   }
 
-  export function multiCycleSkipAvailable() {
+  export function multiCycleSkipAvailable(cycles = 2) {
     if (!state.view || !state.woodlandChosen) return false;
+    const lesson = state.scenarioOneWoodland && hooks.lessonTimeOptions?.();
+    if (lesson) {
+      return lesson.stage === 4 && lesson.ready &&
+        (cycles === 2 || state.view.source.ecologicalYear >= MULTI_CYCLE_GUIDED_UNLOCK_YEAR);
+    }
     return multiCycleSkipAvailableFor({
       scenarioOneWoodland: state.scenarioOneWoodland,
       year: state.view.source.ecologicalYear,
@@ -390,9 +389,7 @@ import { showPane } from './work-plan.js';
 
   export function renderCycleSkipControls() {
     wireCycleSkipControls();
-    const available = multiCycleSkipAvailable();
     const year = state.view ? state.view.source.ecologicalYear : null;
-    const gap = reviewGapYears();
     const p = state.reviewPreview;
     const workPlanOpen = p?.currentYear === year && multiCyclePreviewBlocks(p);
     for (const cycles of CYCLE_CHOICES) {
@@ -400,17 +397,21 @@ import { showPane } from './work-plan.js';
       const lbl = byId('skip-cycles-' + cycles + '-label');
       const sub = byId('skip-cycles-' + cycles + '-sub');
       if (!btn || !lbl || !sub) continue;
-      btn.hidden = !available;
-      if (!available) continue;
-      const years = cycles * gap;
-      lbl.textContent = year === null
-        ? 'Skip ' + cycles + ' cycles · ' + years + ' years'
-        : 'Skip ' + cycles + ' cycles to Year ' + (year + years) + ' — ' + years + ' years';
+      btn.hidden = !multiCycleSkipAvailable(cycles);
+      if (btn.hidden) continue;
+      const option = p?.currentYear === year && p.cycleSkips?.find(o => o.cycles === cycles);
+      const years = option ? option.years : cycles === 2 ? 8 : 12;
+      lbl.textContent = cycleLabel(cycles, years, option?.targetYear);
       sub.textContent = workPlanOpen ? 'Work plan open' : CYCLE_READY_SUB;
       btn.classList.toggle('blocked', workPlanOpen);
       btn.setAttribute('title', (workPlanOpen ? cycleStopText('WorkPlanOpen', year) : 'Moves the woodland on ' + years +
         ' years, one normal year at a time.') + ' ' + CYCLE_HONESTY_NOTE);
     }
+  }
+
+  function cycleLabel(cycles, years, targetYear) {
+    if (state.scenarioOneWoodland) return 'Skip ' + years + ' years' + (targetYear == null ? '' : ' · to Year ' + targetYear);
+    return 'Skip ' + cycles + ' cycles' + (targetYear == null ? ' · ' : ' to Year ' + targetYear + ' — ') + years + ' years';
   }
 
   function showCycleRefusal(cycles, code) {
@@ -430,7 +431,7 @@ import { showPane } from './work-plan.js';
   // the target year and ask the player to confirm. Nothing is sent to the engine until they press the confirm button.
   export async function onSkipCycles(cycles, workResult = '') {
     const what = 'Skip ' + cycles + ' cycles';
-    if (!CYCLE_CHOICES.includes(cycles) || !multiCycleSkipAvailable()) return;
+    if (!CYCLE_CHOICES.includes(cycles) || !multiCycleSkipAvailable(cycles)) return;
     if (!state.view || state.inspection || state.busy || state.batch || state.queueRunning || refusedByLock(what)) return;
     if (hooks.allowLessonTime?.() === false) return;
     state.busy = true;
@@ -460,11 +461,12 @@ import { showPane } from './work-plan.js';
     }
 
     const startYear = preview.currentYear;
-    const years = cycles * reviewGapYears();
-    const targetYear = startYear + years;
+    const option = preview.cycleSkips?.find(o => o.cycles === cycles);
+    if (!option) { showCycleRefusal(cycles, 'InvalidTargetYear'); return; }
+    const { years, targetYear } = option;
     // Time-advance safety: the confirmation is the shared skip dialog, which opens on Cancel and closes on Esc with nothing sent.
     openSkipDialog({ kind: 'cycles', workResult, what, cycles, startYear, targetYear, years, sessionId: state.view.sessionId },
-      'Skip ' + cycles + ' cycles to Year ' + targetYear + ' — ' + years + ' years', {
+      cycleLabel(cycles, years, targetYear), {
         text: 'The woodland moves on one normal year at a time, exactly as if you pressed Advance Year ' + years +
           ' times: trees grow, shade and undergrowth change, young trees appear or are browsed, and some trees may die.',
         note: 'Nothing is marked, approved, carried out or cancelled for you. If a year cannot run, the skip pauses after the last finished year and tells you why. ' +
