@@ -329,7 +329,7 @@ public sealed partial class StandaloneSessionMenu
             new[] { "M", "Open or close Why does this matter? on a guided walk." }
         };
         rows.Add(new[] { "Crop Tree", bridge.Year > 0 && bridge.CanMark
-            ? "Stow the can and click a blue trunk for rival rings. To change it to Habitat, press H and click within 4 m."
+            ? "Stow the can and click a blue trunk for rival rings. For Habitat, choose white (H). Left-click within 4 m."
             : "Left-click a blue trunk to see rival rings even with Crop Lens off. This click never sprays." });
         rows.Add(new[] { "F", bridge.FirstWalk
             ? "Cycle lenses, including on the tablet. In Crop Lens, aim at a blue mark to compare rivals. Amber rings show suggestions."

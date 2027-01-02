@@ -15,7 +15,7 @@ internal sealed class RackFieldVisit
     RackCrown? retained;
     internal Vector2? CropPoint => retained?.Point;
     bool checkedBright, checkedShade, reachedStump, checkedCrown, oriented;
-    (bool Tablet, TabletPage Page, bool Pinned, bool Near, RackLens Lens) shownRoute;
+    (bool Tablet, TabletPage Page, bool Pinned, bool Near, RackLens Lens, string Spray) shownRoute;
     RackHalfReport shownHalf;
     RackGuide halfGuide;
     public Vector2? Destination { get; private set; }
@@ -104,7 +104,7 @@ internal sealed class RackFieldVisit
     public RackGuide Guide(Vector2 here, float lookY, bool tablet, Vector2 heading, bool addedCrop, bool candidate, Rect section,
         bool marking = true, bool inRack = true, RackHalfReport half = null, bool registered = true,
         RackWaypoint pin = null, RackLens lens = RackLens.Off, TabletPage page = TabletPage.Map,
-        bool rivalMarked = false)
+        bool rivalMarked = false, string spray = null)
     {
         if (visit == RackVisit.FollowUp && rack != 0)
         {
@@ -142,7 +142,7 @@ internal sealed class RackFieldVisit
         switch (visit)
         {
             case RackVisit.SecondHalf:
-                return SecondHalf(half ?? new RackHalfReport(), here, section, tablet, page, pin, lens);
+                return SecondHalf(half ?? new RackHalfReport(), here, section, tablet, page, pin, lens, spray);
             case RackVisit.AfterThinning:
             case RackVisit.FollowUp:
                 bool follow = visit == RackVisit.FollowUp;
@@ -160,8 +160,8 @@ internal sealed class RackFieldVisit
                 if (follow && marking && registered)
                 {
                     string gap = addedCrop ? "Compare the new tree’s rivals without marking them." : candidate ?
-                        "You can keep one new suggestion with C and a click." : "";
-                    how = "Use C or H and click to change a mark. Right-click to clear. For earlier Crop Trees only, mark one or two rivals here with X if crowded. " + gap;
+                        "Left-click with the blue can to keep one new suggestion." : "";
+                    how = "Choose blue (C) or white (H). Left-click to change a mark. Right-click to clear. For earlier Crop Trees only, mark one or two rivals here with X if crowded. " + gap;
                 }
                 if (follow || year == 4)
                 {
@@ -212,11 +212,11 @@ internal sealed class RackFieldVisit
     }
 
     RackGuide SecondHalf(RackHalfReport half, Vector2 here, Rect section, bool tablet, TabletPage page,
-        RackWaypoint pin, RackLens lens)
+        RackWaypoint pin, RackLens lens, string spray)
     {
         bool pinned = pin?.Id != null && section.Contains(pin.Point);
         bool near = pinned && Vector2.Distance(here, pin.Point) <= 4;
-        var route = (tablet, page, pinned, near, lens);
+        var route = (tablet, page, pinned, near, lens, spray);
         if (shownHalf == half && shownRoute == route && section == halfGuide.Section) return halfGuide;
         shownHalf = half;
         shownRoute = route;
@@ -228,8 +228,8 @@ internal sealed class RackFieldVisit
         string left = half.Updating ? "Updating suggestions…" : $"{half.Remaining.Count} suggested left";
         string habitat = half.HalfHabitat ? "Habitat Tree protected in the dashed half." :
             !half.HabitatAvailable ? "No unmarked trees left in the dashed half." :
-            "Protect a Habitat Tree. Aim at any unmarked living trunk in the dashed half. Press H and left-click." +
-            (half.HabitatSuggested ? " Press F for green rings in Habitat Lens." : " No green ring needed.");
+            $"Protect a Habitat Tree. Aim at any unmarked living trunk in the dashed half. {RackCoach.CanHint("HabitatTree", spray)} to spray." +
+            (half.HabitatSuggested ? " Cycle lenses with F. Habitat Lens shows green rings." : " No green ring needed.");
         string how;
         if (ready) how = tablet ? "Press Esc to lower the tablet, then check for gaps on the Stand Map." :
             "Esc → Return to Stand Map to check for gaps missed at eye level.";
@@ -244,11 +244,11 @@ internal sealed class RackFieldVisit
         else if (half.New > 0 && !half.Released)
         {
             string id = half.Unpaired.First(c => !half.NoRival.Contains(c));
-            how = $"Click {RackCoach.Short(RackStand.Name(1, id))} for rival rings. X + left-click to mark 1–2 rivals.";
+            how = $"Click {RackCoach.Short(RackStand.Name(1, id))} for rival rings. {RackCoach.CanHint("PendingFell", spray)} to mark 1–2 rivals.";
         }
         else if (!half.Covered) how = (lens == RackLens.On ? "" : cropLens + " ") +
-            "C + left-click to mark well-spaced Crop Trees across the half.";
-        else how = "H + left-click to protect a Habitat Tree in the dashed half.";
+            $"{RackCoach.CanHint("CropTree", spray)} to mark well-spaced Crop Trees across the half.";
+        else how = $"{RackCoach.CanHint("HabitatTree", spray)} an unmarked trunk in the dashed half to protect a Habitat Tree.";
 
         string groups = $"{half.New - half.Unpaired.Count + half.NoRival.Count}/{half.New}";
         halfGuide = new RackGuide(RackStep.HalfCrop, ready ? "Check for gaps from above" : "Your second half",

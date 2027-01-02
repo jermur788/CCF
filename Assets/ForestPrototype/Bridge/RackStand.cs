@@ -1381,7 +1381,7 @@ internal sealed class RackStand
             field != null ? field.Guide(here, forward.y,
                 display.Raised, heading,
                 session.AddedCrop, suggested.Count > 0, section, session.CanMark, currentRack == session.Rack, SecondHalf(), session.FollowUp,
-                display.Waypoint, display.Lens(currentStep), display.Page, session.RivalMarked) : default;
+                display.Waypoint, display.Lens(currentStep), display.Page, session.RivalMarked, spray) : default;
         if (!opening && session.Teaching && currentRack != session.Rack && guide.Step != RackStep.FollowUp)
             guide = new RackGuide(guide.Step, $"Rack {currentRack + 1} · Look around",
                 $"You’ve crossed into Rack {currentRack + 1}. Your walk started in Rack {session.Rack + 1}.",
