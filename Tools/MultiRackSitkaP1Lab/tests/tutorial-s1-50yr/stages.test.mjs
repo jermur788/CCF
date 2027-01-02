@@ -107,7 +107,10 @@ function passingState(spec, branch = 0) {
       case 'beechQueued':
         f.orders = Array.from({ length: p.min }, (_, i) => ({ kind: 'Plant', speciesId: 'beech', areaId: 'MA-B', xm: 23, zm: 12 + i }));
         break;
-      case 'beechSpotReady': f.groundPin = { rackId: 'MA-B', x: 23, z: 12 }; break;
+      case 'beechSpotReady':
+        f.orders = [{ kind: 'Plant', speciesId: 'beech', areaId: 'MA-B', xm: 23, zm: 12 }];
+        f.groundPin = { rackId: 'MA-B', x: 23, z: 12.5 };
+        break;
       case 'beechExecuted':
         f.orders = [];
         f.planted = ['one', 'two'].map(juvenileId => ({ juvenileId, areaId: 'MA-B', speciesId: 'beech', isActive: true }));
@@ -174,7 +177,7 @@ function snapshotOf(f, over = {}) {
     woodlandSummary: { cropTreeCount: f.crop, habitatTreeCount: f.habitat, basalAreaM2PerHa: 48, averageDbhCm: 21, livingCount: 280 },
     pending: f.pending, approved: f.approved || null, events: f.events,
   };
-  const ecology = f.orders === null ? null : { pendingPlanting: f.orders, approvedPlanting: [], planted: f.planted || [], shelters: f.planted ? [{ juvenileId: 'p' }] : [] };
+  const ecology = f.orders === null ? null : { gridCellM: 2.5, pendingPlanting: f.orders, approvedPlanting: [], planted: f.planted || [], shelters: f.planted ? [{ juvenileId: 'p' }] : [] };
   const wholeWoodland = f.planted === null ? null : buildWholeWoodlandEvidence(rackIdsOf(view), RACKS.map((laneId) => ({ laneId,
     payload: { fence: { sessionId: 's1', source: view.source, planStateRevision: 0 }, ecology: { planted: f.planted.filter((r) => r.areaId === laneId) } } })));
   return { view, groundPin: f.groundPin, competition: f.competition, historyOpen: f.historyOpen, standInspection: { open: f.standInspectionOpen, living: true }, planProjection: null, reviewPreview: null,

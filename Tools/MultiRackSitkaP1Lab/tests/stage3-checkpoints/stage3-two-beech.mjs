@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { chromiumLaunchArgs, defaultChromiumExecutable, withFreshServer } from '../shared/chromium-boot.mjs';
 import { throughIntroduction } from '../shared/opening-flow.mjs';
-import { firstBeech, pinBeech, queueBeech } from './beech-map.mjs';
+import { firstBeech, pinBeech, queueBeech, square } from './beech-map.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const output = process.argv[2], width = Number(process.argv[3] || 1280), height = width * 9 / 16;
@@ -70,6 +70,19 @@ await withFreshServer(async ({ baseUrl, url }) => {
       await page.screenshot({ path: join(output, name + '-' + width + '.png') });
       assert.deepEqual(issues, [], name + ': ' + issues.join(', '));
     }
+    async function occupiedPin() {
+      await idle();
+      assert.equal(await page.locator('#learn-step [data-tutorial-step-id]').getAttribute('data-tutorial-step-id'), 'pin-beech');
+      assert.ok(await page.isVisible('#tutorial-how'));
+      assert.match(await page.innerText('#tutorial-how'), /second, empty square in dappled shade/i);
+    }
+    async function pinFirstSquare() {
+      if (!await page.evaluate(() => store.state.mapMode === 'cell')) await click('#mode-cell');
+      await square(page, 4);
+      await page.waitForFunction(() => store.state.cellDetail?.row === 4 && !store.state.cellLoading);
+      await click('#cell-pin');
+      await occupiedPin();
+    }
     async function plan() {
       if (!await page.isVisible('#pane-plan')) await click('#workplan-open');
       await idle();
@@ -101,10 +114,28 @@ await withFreshServer(async ({ baseUrl, url }) => {
         await step('pin-beech');
         await page.locator('#pane-plan [data-planting-remove]').first().click();
         await step('choose-planting');
+        await click('[data-pane-button="tree"]');
+        await queueBeech(page, 4);
+        await step('pin-beech');
+        await plan();
+        await click('#approve');
+        await page.locator('#execute:enabled').waitFor();
+        await pinFirstSquare();
+        assert.match(await page.innerText('#tutorial-how'), /Edit plan/);
+        await plan();
+        await click('#execute:enabled');
+        await page.waitForFunction(() => store.state.ecology.planted.some(t => t.isActive) && !store.state.busy);
+        await occupiedPin();
+        await click('[data-pane-button="tree"]');
+        await pinBeech(page, step);
         return;
       }
 
+      await pinFirstSquare();
+      await shot('same-square');
       const original = await pinBeech(page, step, 6);
+      await pinFirstSquare();
+      await pinBeech(page, step, 6);
       await click('#cell-pin');
       await step('pin-beech');
       await pinBeech(page, step, 6);
@@ -178,8 +209,11 @@ await withFreshServer(async ({ baseUrl, url }) => {
         }
         await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
         if (attempt === 'beech') break;
-        await step('plant-beech');
-        assert.match(await page.innerText('#tutorial-how'), /second European beech.*try again/s);
+        if (attempt === 'oak') await occupiedPin();
+        else {
+          await step('plant-beech');
+          assert.match(await page.innerText('#tutorial-how'), /second European beech.*try again/s);
+        }
         assert.ok(await page.isEnabled('#walk-rack'));
         assert.equal((await orders()).filter(o => o.speciesId === 'beech').length, 1);
         if (attempt === 'oak') {
@@ -187,6 +221,7 @@ await withFreshServer(async ({ baseUrl, url }) => {
           await plan();
           await click('#pane-plan [data-planting-remove="' + oak.orderId + '"]');
           await step('plant-beech');
+          assert.match(await page.innerText('#tutorial-how'), /second European beech.*try again/s);
           await click('[data-pane-button="tree"]');
         }
       }
