@@ -233,6 +233,18 @@ public sealed class RackTabletTests
     }
 
     [Test]
+    public void ReopeningKeepsZoomOnlyWhenTheArrowIsStillOnTheSameRackAndOnTheGlass()
+    {
+        var zoomed = new RackTabletView(3, new Vector2(18, 12));
+        bool Refit(int rack, float x, float z) =>
+            RackTablet.NeedsRefit(0, rack, zoomed, Plot, Racks, new Vector2(x, z));
+        Assert.That(Refit(0, 15, 14), Is.False);
+        Assert.That(Refit(0, 15, 33), Is.True);
+        Assert.That(Refit(1, 21, 12), Is.True, "a visible arrow on a different rack still needs the full map");
+        Assert.That(Refit(1, 35, 29), Is.True);
+    }
+
+    [Test]
     public void ZoomStaysBetweenTheWholeMapAndEightTimes()
     {
         var view = RackTabletView.Fit(Racks);

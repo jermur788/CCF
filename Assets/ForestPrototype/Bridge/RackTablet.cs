@@ -128,6 +128,7 @@ internal sealed class RackTablet
     RackCrown[] drawOrder = Array.Empty<RackCrown>();
     Rect bounds;
     RackTabletView view;
+    int? loweredInRack;
     readonly MapPointer pointing = new();
     // The Crop Tree the map ranks this frame, worked out once so the rings and lines agree.
     string focused, infoTree;
@@ -164,6 +165,7 @@ internal sealed class RackTablet
 
     public void Hide()
     {
+        loweredInRack = state.Occupied;
         Book.Lower();
         pointing.Reset();
         infoTree = null;
@@ -195,6 +197,9 @@ internal sealed class RackTablet
     // receiving fresh marks for the same map preserve the player's view.
     internal static RackTabletView ViewForBounds(Rect previous, RackTabletView current, Rect next) =>
         previous == next ? current.Clamped(next) : RackTabletView.Fit(next);
+
+    internal static bool NeedsRefit(int previousRack, int rack, RackTabletView view, Rect area, Rect bounds, Vector2 player) =>
+        previousRack != rack || view.Zoom > RackTabletView.MinZoom && !area.Contains(view.Project(player, area, bounds));
 
     // A drag of `moved` panel units carries the map with it: what was under the pointer stays under it.
     internal static RackTabletView Dragged(RackTabletView view, Vector2 moved, Rect area, Rect bounds)
@@ -241,6 +246,18 @@ internal sealed class RackTablet
         }
         if (changed) state.Waypoint.Check(state.Summaries);
         if (changed || visible == null) Fit();
+        // Hidden UI can have a zero-sized plot. Check once the glass has a layout,
+        // never while the player is deliberately panning away from their arrow.
+        if (loweredInRack is int previous && Book.Mapping &&
+            (previous != state.Occupied || canvas.contentRect.width > 0 && canvas.contentRect.height > 0))
+        {
+            if (NeedsRefit(previous, state.Occupied, view, canvas.contentRect, bounds, state.Position))
+            {
+                Frame(OpeningScope);
+                view = RackTabletView.Fit(bounds);
+            }
+            loweredInRack = null;
+        }
         var mouse = Mouse.current;
         var point = mouse == null ? new Vector2(-1, -1) : body.Hit(mouse.position.ReadValue());
         bool pointer = state.Free && !state.Display.Looking && Application.isFocused && mouse != null;

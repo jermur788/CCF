@@ -313,12 +313,13 @@ internal sealed class RackStand
             best = score;
             nearest = stem;
         }
-        if (field?.Destination is Vector2 place)
+        if (session.PlantingPin != null) player.LookToward(pinFoot);
+        else if (field?.Destination is Vector2 place)
             player.LookToward(OnGround(new Vector3(place.x, 0, place.y)) + Vector3.up * .55f);
         else if (session.Replicate) player.LookToward(OnGround(start + Vector3.back * 5) + Vector3.up * 1.1f);
         else if (nearest != null) player.LookToward(nearest.root.position + Vector3.up * 1.4f);
         GuideRings(ground);
-        if (session.FreeWalk)
+        if (session.PlantingWalk)
             planting = new RackPlanting(session, active, ground, report, notices, snapshot["plannedPlanting"]);
         opening = first != null && !session.StartMarks.Values.Any(mark => mark != "");
         Debug.Log($"CCF_BRIDGE_STAND rack={session.Rack} stems={stems.Count} buffer={buffer} approved={session.Approved}");
@@ -979,7 +980,7 @@ internal sealed class RackStand
         if (!display.Raised && planting?.Active == true)
         {
             planting.Stow();
-            return true;
+            return !display.ReturnRequested;
         }
         if (RackKeys.Escape(inspection != null && !display.Raised) != RackEscape.CloseInspection) return false;
         CloseInspection();
@@ -1448,7 +1449,7 @@ internal sealed class RackStand
                 (tree == null || tree == inspection),
             saplings: saplingPoints, plannedPlanting: planting?.MapPoints,
             year: session.Year, journal: session.Journal, homeRack: currentRack == session.Rack, hasProgress: session.HasProgress,
-            mapPin: mapPin, pinViewport: mapPin.Shown ? view.WorldToViewportPoint(pinFoot) : default));
+            beechGoal: session.Goal, mapPin: mapPin, pinViewport: mapPin.Shown ? view.WorldToViewportPoint(pinFoot) : default));
         ShowDestination(display.Hud == FootHud.Hidden ? default : destination);
     }
 }

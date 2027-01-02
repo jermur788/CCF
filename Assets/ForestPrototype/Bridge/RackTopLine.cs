@@ -85,7 +85,7 @@ internal sealed class RackTopLine : VisualElement
             last.Journal == s.Journal && last.HomeRack == s.HomeRack && last.Marking == s.Marking &&
             last.Teaching == s.Teaching && last.ReadOnlyReason == s.ReadOnlyReason &&
             last.Previewing == s.Previewing && last.Replicate == s.Replicate && last.Step == s.Step &&
-            last.Guide.Ready == s.Guide.Ready && (last.PlantingChip == null) == (s.PlantingChip == null) &&
+            last.Guide.Ready == s.Guide.Ready && last.Beech == s.Beech && (last.PlantingChip == null) == (s.PlantingChip == null) &&
             (last.Spray == null) == (s.Spray == null) && last.HasProgress == s.HasProgress &&
             last.Progress.Crop == s.Progress.Crop && last.Progress.Habitat == s.Progress.Habitat &&
             last.Progress.Fell == s.Progress.Fell) return;
@@ -163,7 +163,7 @@ internal sealed class RackTopLine : VisualElement
         message.text = status ?? "";
         Show(objective, !s.Teaching && !s.Previewing);
         objective.text = s.Raised ? "Field Tablet   ·   Read only" :
-            s.PlantingChip != null ? "Planting   ·   Draft only" :
+            s.CanPlant && (s.PlantingChip != null || s.Beech != BeechGoal.None) ? "Planting   ·   Draft only" :
             RackWalkHud.ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready);
     }
 
