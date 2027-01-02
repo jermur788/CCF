@@ -841,15 +841,27 @@
         </div>
         <div class="cell-title">
           <h2 id="cell-heading" tabindex="-1">Select a 2.5 m cell</h2>
-          <button type="button" id="cell-pin" class="secondary small" hidden>Pin spot for 3D walk</button>
+          <button type="button" id="cell-pin" hidden>
+            <!-- Survey pin from map/view25d/adapter.js, without the map's needle target ID. -->
+            <svg aria-hidden="true" focusable="false" width="32" height="32" viewBox="0 0 32 32">
+              <path d="M4 23V17H10M22 17H28V23M4 26V30H10M22 30H28V26" stroke="#0a211d" stroke-width="4" fill="none" stroke-linejoin="round"/>
+              <path d="M4 23V17H10M22 17H28V23M4 26V30H10M22 30H28V26" stroke="#fffef3" stroke-width="2" fill="none"/>
+              <path d="M16 27 9 11A7.6 7.6 0 1 1 23 11Z" fill="#fffef3" stroke="#0a211d" stroke-width="1.8" stroke-linejoin="round"/>
+              <circle cx="16" cy="8.5" r="4.6" fill="#f2d472" stroke="#10231f" stroke-width="2"/>
+              <path d="M16 15V21" stroke="#10231f" stroke-width="1.8"/>
+            </svg>
+            <span class="btn-label">Pin spot for 3D walk</span>
+          </button>
         </div>
-        <div id="cell-summary" class="cell-summary"></div>
-        <div id="cell-cohorts" class="cell-cohorts"></div>
-        <details id="cell-trees" class="more ground-more" hidden><summary id="cell-trees-summary">Contributing trees</summary>
-          <p id="cell-tree-ids" class="mono ids"></p></details>
-        <details id="cell-tech" class="more ground-more" hidden><summary>Technical details</summary>
-          <dl id="cell-facts" class="pairs ground-facts"></dl>
-          <p id="cell-caveat" class="small-note"></p></details>
+        <div class="cell-readings" role="region" aria-label="Ground readings and seedlings" tabindex="0">
+          <div id="cell-summary" class="cell-summary"></div>
+          <div id="cell-cohorts" class="cell-cohorts"></div>
+          <details id="cell-trees" class="more ground-more" hidden><summary id="cell-trees-summary">Contributing trees</summary>
+            <p id="cell-tree-ids" class="mono ids"></p></details>
+          <details id="cell-tech" class="more ground-more" hidden><summary>Technical details</summary>
+            <dl id="cell-facts" class="pairs ground-facts"></dl>
+            <p id="cell-caveat" class="small-note"></p></details>
+        </div>
         <div id="cell-actions" class="drawer-actions drawer-foot" hidden>
           <p id="cell-clear-status" class="small-note"></p>
           <p class="actions">

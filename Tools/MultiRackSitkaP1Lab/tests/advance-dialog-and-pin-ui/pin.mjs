@@ -10,8 +10,11 @@ await fresh(async page => {
       const adapter = await import('./multi/map/view25d/adapter.js');
       return adapter.getActiveView25dDiagnostics().projectWorldToClient(x,0,z);
     }, {x,z});
+    // A repeat click has the same coordinates as the old reading while the request is in flight.
+    const previous = await page.evaluate(() => store.state.cellPick);
     await page.mouse.click(point.clientX,point.clientY);
-    await page.waitForFunction(({x,z}) => store.state.cellDetail?.centreXM === x && store.state.cellDetail.centreZM === z,{x,z});
+    await page.waitForFunction(({x,z,previous}) => store.state.cellPick > previous && !store.state.cellLoading &&
+      store.state.cellDetail?.centreXM === x && store.state.cellDetail.centreZM === z, {x,z,previous});
     assert.equal(await button.innerText(), 'Pin spot for 3D walk');
   };
   const checkMarker = async () => {
@@ -40,22 +43,41 @@ await fresh(async page => {
   };
   await cleared();
   await page.click('#mode-cell');
-  await select(11.25,21.25);
-  // The page reserves Tab for tree cycling until F6 enters the inspector.
-  await page.keyboard.press('F6');
-  await page.keyboard.press('Shift+F6');
-  for (let i=0; i<10; i++) {
-    if (await button.evaluate(el => el === document.activeElement)) break;
-    await page.keyboard.press('Tab');
+  const focused = () => button.evaluate(el => el === document.activeElement);
+  for (const [width,height] of [[1280,720],[1920,1080]]) {
+    await page.setViewportSize({width,height});
+    await settle(page);
+    await select(11.25,21.25);
+    // Inspect the untouched view before Playwright can scroll the button into sight.
+    assert.ok(await button.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      const heading = document.querySelector('#cell-heading').getBoundingClientRect();
+      return !document.querySelector('#pane-tree').scrollTop && r.top >= heading.bottom &&
+        r.bottom <= innerHeight && r.height >= 44 && r.width >= heading.width - 1 &&
+        el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }), 'full-width pin below the heading, visible without scrolling');
+    // The page reserves Tab for tree cycling until F6 enters the inspector.
+    await page.keyboard.press('F6');
+    await page.keyboard.press('Shift+F6');
+    for (let i=0; i<10 && !await focused(); i++) await page.keyboard.press('Tab');
+    assert.ok(await focused());
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.getElementById('announce').textContent.includes('Pinned'));
+    assert.deepEqual(await pin(),{x:11.25,z:21.25,rackId:'MA-A'});
+    assert.equal(await button.innerText(),'Clear pin');
+    assert.ok(await focused());
+    await checkMarker();
+    await page.keyboard.press('Space');
+    await cleared();
+    assert.ok(await focused());
+    await button.click();
+    assert.ok(await focused());
+    await checkMarker();
+    await page.click('#map-clear-pin');
+    await cleared();
+    assert.equal(await button.innerText(),'Pin spot for 3D walk');
+    console.log('PASS mouse and keyboard pin, retained focus and both clears',width,height);
   }
-  assert.ok(await button.evaluate(el => el === document.activeElement));
-  await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.getElementById('announce').textContent.includes('Pinned'));
-  assert.deepEqual(await pin(),{x:11.25,z:21.25,rackId:'MA-A'});
-  assert.equal(await button.innerText(),'Clear pin');
-  await checkMarker();
-  await page.keyboard.press('Space');
-  await cleared();
   await button.click();
   await select(21.25,18.75);
   await button.click();

@@ -295,6 +295,7 @@ async function exercise(page, url, size) {
   await visible('#inspection-view');
   await noMenu();
   await click('#inspection-exit');
+  await page.waitForFunction(() => store.state.inspection === null);
   await visible('#inspection-view', false);
   console.log(size, 'survey inspection passed');
   return match[1];

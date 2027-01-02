@@ -45,6 +45,33 @@ await fresh(async page => {
     const {width,height} = page.viewportSize();
     await page.screenshot({path:output+'/'+name+'-'+width+'x'+height+'.png'});
   }
+  async function checkPin(pinned) {
+    await fit('#cell-panel');
+    const name = pinned ? 'Clear pin' : 'Pin spot for 3D walk';
+    assert.equal(await page.getByRole('button',{name,exact:true}).count(), pinned ? 2 : 1);
+    assert.ok(await page.isVisible('#cell-pin svg[aria-hidden="true"]'));
+    const controls = await page.locator('#cell-pin, #map-clear-pin:visible').evaluateAll(nodes => {
+      function luminance(rgb) {
+        const [r,g,b] = rgb.match(/\d+/g).map(n => n / 255)
+          .map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+        return .2126*r + .7152*g + .0722*b;
+      }
+      return nodes.map(el => {
+        const {color,backgroundColor,borderColor,borderStyle,borderWidth} = getComputedStyle(el);
+        const a = luminance(color), b = luminance(backgroundColor);
+        const {width,height} = el.getBoundingClientRect();
+        return {id:el.id, width, height, backgroundColor, borderColor, borderStyle, borderWidth, contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+      });
+    });
+    console.log(name, controls);
+    for (const control of controls) {
+      assert.equal(control.backgroundColor, pinned ? 'rgb(16, 35, 31)' : 'rgb(255, 254, 243)', control.id + ' fill');
+      assert.equal(control.borderColor, 'rgb(242, 212, 114)', control.id + ' gold edge');
+      assert.equal(control.borderStyle, 'solid');
+      assert.ok(parseFloat(control.borderWidth) >= 1);
+      assert.ok(control.height >= 44 && control.contrast >= 4.5, JSON.stringify(control));
+    }
+  }
   await page.click('#mode-cell');
   await page.mouse.click(960,1080*.52);
   await page.waitForSelector('#cell-pin');
@@ -52,13 +79,13 @@ await fresh(async page => {
   for (const height of [1080,720]) {
     await size(height);
     await shot('cell-pin-button');
-    await fit('#cell-panel');
+    await checkPin(false);
   }
   await page.click('#cell-pin');
   for (const height of [1080,720]) {
     await size(height);
     await shot('cell-pinned-clear');
-    await fit('#cell-panel');
+    await checkPin(true);
     await page.click('#zoom-fit');
     const marker = await page.locator('.ground-pin').boundingBox();
     console.log('tilted marker',height,JSON.stringify(marker));

@@ -229,7 +229,11 @@ import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_G
     const c = state.cellDetail && state.cellDetail.areaId === state.areaId ? state.cellDetail : null;
     const point = !state.inspection && !state.cellLoading && c && !c.missing && pinPoint(c, areaView(c.areaId));
     pinButton.hidden = !point;
-    if (point) pinButton.textContent = pinnedHere(point) ? 'Clear pin' : 'Pin spot for 3D walk';
+    if (point) {
+      const pinned = Boolean(pinnedHere(point));
+      pinButton.classList.toggle('is-pinned', pinned);
+      pinButton.querySelector('.btn-label').textContent = pinned ? 'Clear pin' : 'Pin spot for 3D walk';
+    }
     const actionsBox = byId('cell-actions');
     const summaryBox = byId('cell-summary');
     const cohortsBox = byId('cell-cohorts');
