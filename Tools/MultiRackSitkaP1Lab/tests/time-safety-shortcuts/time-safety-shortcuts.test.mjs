@@ -622,8 +622,8 @@ function freshWoodland() {
     competition: { areaId: 'r1', report: { targetTreeId: 'C1', topFive: ['K1', 'K2', 'K3', 'K4', 'K5'].map((treeId) => ({ treeId })) } },
   });
   for (const node of elements.values()) { node.open = false; node.hidden = false; node.disabled = false; node.clicks = 0; node.removeAttribute('open'); }
-  // Closed by default, as on the real page: the Starting Menu, the floating menus and cards, and the pinned explanation.
-  for (const id of ['start-menu', 'advance-menu', 'side-more-menu', 'overlays-panel', 'map-key-panel', 'explain-popover', 'map-key-legend']) byIdFake(id).hidden = true;
+  // The woodland is ready, with the loading screen and all floating surfaces dismissed.
+  for (const id of ['opening-veil', 'start-menu', 'advance-menu', 'side-more-menu', 'overlays-panel', 'map-key-panel', 'explain-popover', 'map-key-legend']) byIdFake(id).hidden = true;
   byIdFake('side').setAttribute('data-pane', 'tree');
   byIdFake('side').dataset.pane = 'tree';
   state.inspectorCollapsed = false;
@@ -962,6 +962,10 @@ check('H11 Esc keeps its ladder: an open dialog takes it (no page change); other
   press({ key: 'Escape' });
   assert.deepEqual(state.selected, { r1: 'C1' }, 'Esc with a dialog open does not touch the page (the dialog cancels itself)');
   byIdFake('consent-dialog').close();
+  byIdFake('opening-veil').hidden = false;
+  press({ key: 'Escape' });
+  assert.deepEqual(state.selected, { r1: 'C1' }, 'Esc during loading does not touch the page');
+  byIdFake('opening-veil').hidden = true;
   press({ key: 'Escape' });
   assert.deepEqual(state.selected, {}, 'Esc closes the selection when nothing is above it');
   assert.equal(callsOf('onAdvance').length + callsOf('sendAdvance').length, 0);

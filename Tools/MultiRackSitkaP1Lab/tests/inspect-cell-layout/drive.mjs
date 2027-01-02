@@ -82,7 +82,8 @@ await withFreshServer(async ({ url }) => {
     for (const tool of ['plant', 'spot']) {
       await click('#mode-' + tool);
       await checkMode(tool, 'mode-' + tool);
-      assert.equal(await cursor(), 'grab');
+      if (tool === 'plant') assert.match(await cursor(), /^url\("data:image\/svg\+xml,.*\) 16 27, crosshair$/);
+      else assert.equal(await cursor(), 'grab');
       await click('#mode-' + tool);
       await checkMode('tree', 'mode-' + tool);
     }
