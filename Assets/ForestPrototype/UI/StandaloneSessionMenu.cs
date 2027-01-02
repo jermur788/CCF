@@ -25,7 +25,7 @@ public sealed partial class StandaloneSessionMenu : MonoBehaviour
     private string sessionNote;
     public Identity BuildIdentity => identity;
     // Must match DISPLAY_VERSION on the Stand Map. The log retains the full build identity.
-    internal const string DisplayVersion = "v0.9";
+    internal const string DisplayVersion = "v0.1.5";
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Bootstrap()

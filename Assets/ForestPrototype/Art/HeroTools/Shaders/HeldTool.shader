@@ -41,14 +41,11 @@ Shader "CCF/Held Tool"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitForwardPass.hlsl"
             #include "HeldDepth.hlsl"
 
-            // The same transplant material goes from the pouch into the
-            // ground. Only a seated stem needs normal world depth.
-            float _Planted;
-
             Varyings HeldVertex(Attributes input)
             {
                 Varyings output = LitPassVertex(input);
-                if (_Planted < .5) output.positionCS = NearestDepth(output.positionCS);
+                // RackPlantingStock marks seated stems for ordinary world depth.
+                if (unity_RendererUserValue != 1u) output.positionCS = NearestDepth(output.positionCS);
                 return output;
             }
 

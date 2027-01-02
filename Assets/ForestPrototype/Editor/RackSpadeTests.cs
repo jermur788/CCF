@@ -222,17 +222,17 @@ public sealed class RackSpadeTests
             Assert.That(bundle.Length, Is.GreaterThan(1));
             Assert.That(kit.Rig.GetComponentsInChildren<MeshFilter>().Count(p =>
                 p.sharedMesh.name.EndsWith("_Roots")), Is.EqualTo(1));
+            CheckRenderedStock(bundle[0], stem, plan.GetComponentInChildren<MeshFilter>(),
+                living.GetComponentInChildren<MeshFilter>());
             foreach (var part in bundle.Append(stem).Append(plan.GetComponentsInChildren<MeshFilter>().Single())
                 .Append(living.GetComponentsInChildren<MeshFilter>().Single())
                 .Append(preview.GetComponentsInChildren<MeshFilter>().Single()))
             {
-                var renderer = part.GetComponent<Renderer>();
+                var renderer = part.GetComponent<MeshRenderer>();
                 Assert.That(part.sharedMesh, Is.SameAs(stem.sharedMesh));
                 Assert.That(renderer.sharedMaterial, Is.SameAs(part.transform.IsChildOf(preview.transform) ? ink : bark));
-                var properties = new MaterialPropertyBlock();
-                renderer.GetPropertyBlock(properties);
-                Assert.That(properties.HasProperty("_BaseColor"), Is.False);
-                Assert.That(properties.GetFloat("_Planted"), Is.EqualTo(part.transform.IsChildOf(kit.Rig.transform) ? 0f : 1f));
+                Assert.That(renderer.HasPropertyBlock(), Is.False);
+                Assert.That(renderer.GetShaderUserValue(), Is.EqualTo(part.transform.IsChildOf(kit.Rig.transform) ? 0u : 1u));
                 float height = part.transform.TransformVector(Vector3.up * part.sharedMesh.bounds.size.y).magnitude;
                 Assert.That(height, Is.EqualTo(metres).Within(.001f));
             }
@@ -243,6 +243,81 @@ public sealed class RackSpadeTests
         {
             Object.DestroyImmediate(ink);
             Object.DestroyImmediate(floor);
+        }
+    }
+
+    // Render the actual stems in the same pose. Comparing materials alone
+    // misses lighting changes when one renderer leaves the SRP Batcher.
+    static void CheckRenderedStock(MeshFilter pouch, MeshFilter hand, MeshFilter plan, MeshFilter living)
+    {
+        const int size = 900;
+        var previous = RenderTexture.active;
+        var target = RenderTexture.GetTemporary(size, size, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+        var image = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        var sun = new GameObject("Stock light").AddComponent<Light>();
+        var lens = new GameObject("Stock camera").AddComponent<Camera>();
+        try
+        {
+            sun.type = LightType.Directional;
+            sun.intensity = .3f;
+            sun.transform.rotation = Quaternion.Euler(50, 30, 0);
+            lens.clearFlags = CameraClearFlags.SolidColor;
+            lens.backgroundColor = Color.black;
+            lens.fieldOfView = 24;
+            lens.nearClipPlane = .1f;
+            lens.farClipPlane = 50;
+            lens.targetTexture = target;
+            var collar = new Vector3(500, 0, 500);
+            lens.transform.position = collar + new Vector3(0, 1.5f, -1);
+            lens.transform.LookAt(collar + Vector3.up * .25f);
+
+            Vector3 MeanColour(MeshFilter stem, string use)
+            {
+                var parent = stem.transform.parent;
+                var pose = new Pose(stem.transform.localPosition, stem.transform.localRotation);
+                stem.transform.SetParent(null, false);
+                try
+                {
+                    stem.transform.SetPositionAndRotation(collar, Quaternion.identity);
+                    lens.Render();
+                    RenderTexture.active = target;
+                    image.ReadPixels(new Rect(0, 0, size, size), 0, 0, false);
+                    var sum = Vector3.zero;
+                    int count = 0;
+                    foreach (var pixel in image.GetRawTextureData<Color32>())
+                    {
+                        if (pixel.r + pixel.g + pixel.b <= 12) continue;
+                        sum += new Vector3(pixel.r, pixel.g, pixel.b);
+                        count++;
+                    }
+                    Assert.That(count, Is.GreaterThan(1000), use);
+                    var mean = sum / (255f * count);
+                    Debug.Log($"{stem.name} {use} mean RGB {mean:F4} over {count} pixels");
+                    return mean;
+                }
+                finally
+                {
+                    stem.transform.SetParent(parent, false);
+                    stem.transform.SetLocalPositionAndRotation(pose.position, pose.rotation);
+                }
+            }
+
+            var reference = MeanColour(pouch, "pouch");
+            var held = MeanColour(hand, "hand");
+            var planned = MeanColour(plan, "plan");
+            var planted = MeanColour(living, "living");
+            // Allow one sRGB step for rasterisation at different depths.
+            Assert.That(Vector3.Distance(reference, held), Is.LessThan(1f / 255), "hand");
+            Assert.That(Vector3.Distance(reference, planned), Is.LessThan(1f / 255), "plan");
+            Assert.That(Vector3.Distance(reference, planted), Is.LessThan(1f / 255), "living");
+        }
+        finally
+        {
+            RenderTexture.active = previous;
+            Object.DestroyImmediate(lens.gameObject);
+            Object.DestroyImmediate(sun.gameObject);
+            Object.DestroyImmediate(image);
+            RenderTexture.ReleaseTemporary(target);
         }
     }
 
