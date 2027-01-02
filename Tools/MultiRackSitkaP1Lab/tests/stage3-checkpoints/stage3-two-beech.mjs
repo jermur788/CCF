@@ -115,7 +115,21 @@ await withFreshServer(async ({ baseUrl, url }) => {
     }
     try {
       await page.goto(url);
-      await throughIntroduction(page);
+      await throughIntroduction(page, { onPage: async n => {
+        if (n !== 0 || !desktop) return;
+        const title = page.locator('[data-intro-page="0"]');
+        await title.locator('img[src]').evaluate(img => img.decode());
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+          await Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished));
+        });
+        const version = title.locator('.title-version');
+        assert.ok(await version.isVisible());
+        assert.match(await version.innerText(), /^v\d+\.\d+$/);
+        assert.equal(await page.textContent('#opening-veil .title-version'), await version.innerText());
+        assert.doesNotMatch(await page.title() + await title.innerText(), /CCF-S1-/);
+        if (output) await page.screenshot({ path: join(output, 'opening-' + width + '.png') });
+      } });
       await click('#saves-open');
       if (!await page.isVisible('#checkpoint-agent')) await click('#playtest-checkpoints summary');
       await click('#checkpoint-agent');

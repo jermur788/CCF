@@ -112,6 +112,7 @@ function loadAssets(dialog) {
 // Its status line is a polite live region, so each new status is read out; the bar is indeterminate except at start-up,
 // where it counts the same steps as page 0.
 const LOADING_SCREEN_ID = 'opening-veil';
+const DISPLAY_VERSION = 'v0.9';
 
 export function showLoadingScreen(status, reason) {
   const veil = document.getElementById(LOADING_SCREEN_ID);
@@ -263,7 +264,8 @@ function prepareMarkup(dialog) {
   bar.id = 'intro-progress';
   bar.max = LOAD_STEPS;
   bar.value = settledSteps;
-  loading.append(label, bar);
+  const version = make('span', 'title-version', DISPLAY_VERSION);
+  loading.append(label, bar, version);
   page(0).querySelector('.title0').after(loading);
 
   // The loading screen (#opening-veil) is in multi.html with its painting slot and loading line, so it is in the very first
@@ -272,6 +274,7 @@ function prepareMarkup(dialog) {
   const veilLoad = document.querySelector('#opening-veil .title-load');
   if (veilLoad && !veilLoad.parentElement.querySelector('.title0')) {
     veilLoad.before(page(0).querySelector('.title0').cloneNode(true));
+    veilLoad.append(version.cloneNode(true));
   }
 
   for (const number of [1, 2]) {
