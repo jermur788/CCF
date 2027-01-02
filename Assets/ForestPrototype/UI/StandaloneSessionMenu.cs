@@ -24,6 +24,9 @@ public sealed partial class StandaloneSessionMenu : MonoBehaviour
     private Identity identity;
     private string sessionNote;
     public Identity BuildIdentity => identity;
+    static string VersionLabel => ShortVersion(Application.version);
+    internal static string ShortVersion(string version) =>
+        Version.TryParse(version, out var number) ? $"v{number.Major}.{number.Minor}" : "";
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Bootstrap()
@@ -130,7 +133,7 @@ public sealed partial class StandaloneSessionMenu : MonoBehaviour
     }
     private void MainCard()
     {
-        card.Clear(); card.RemoveFromClassList("startup-card"); Text("CCF · Scenario One", 30); Text(identity.buildId);
+        card.Clear(); card.RemoveFromClassList("startup-card"); Text("CCF · Scenario One", 30); Text(VersionLabel);
         if (!string.IsNullOrEmpty(sessionNote)) Text(sessionNote);
         Text("Manage a small plantation toward continuous-cover forest over many years: mark and plan work, approve it, advance a year, read the Annual Review, then walk back and reassess. Choose your own forestry decisions.");
         ActionButton("Start a fresh Scenario One test…", () => Confirm("Discard current unsaved progress and start a fresh forest? Your saved file is retained until you choose Save.", Restart));
@@ -154,7 +157,7 @@ public sealed partial class StandaloneSessionMenu : MonoBehaviour
     }
     private void Confirm(string prompt, System.Action action)
     {
-        card.Clear(); Text(identity.buildId); Text(prompt);
+        card.Clear(); Text(VersionLabel); Text(prompt);
         ActionButton("Confirm", action, "btn-primary"); ActionButton("Cancel", MainCard);
     }
     public void SaveAndClose() { Close(); saves?.Save(); }

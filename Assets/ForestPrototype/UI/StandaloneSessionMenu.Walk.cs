@@ -57,6 +57,11 @@ public sealed partial class StandaloneSessionMenu
         progressFill.AddToClassList("opening-fill");
         track.Add(progressFill);
         opening.Add(track);
+        var version = StartupLabel(opening, VersionLabel, 16, false, 0);
+        version.style.position = Position.Absolute;
+        version.style.right = 28;
+        version.style.bottom = 20;
+        version.style.color = Color.white;
         opening.RegisterCallback<GeometryChangedEvent>(change =>
         {
             Rect bar = OpeningBar(change.newRect.size);
@@ -234,7 +239,7 @@ public sealed partial class StandaloneSessionMenu
         string exit = observe && WalkTheStand.IntroWalk ? "Continue to Stand Map" : !observe && bridge == null ? "Quit" : RackCoach.ReturnLabel;
         PauseExit(column, exit, observe ? ContinueToManagement : bridge == null ? Quit : ReturnToManagement,
             bridge != null && display.ReturnRequested);
-        StartupLabel(column, identity.buildId, 15, false, 0);
+        StartupLabel(column, VersionLabel, 15, false, 0);
         FocusWhenReady(resume);
     }
 
