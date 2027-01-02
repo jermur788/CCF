@@ -25,7 +25,7 @@ public sealed class RackFieldVisitTests
     {
         var pin = RackGroundPin.Read(Walk($"{{x:{x},z:{z},rackId:'MA-A'}}"), new JObject[0]);
         bool Clear(Vector2 p) => p.x >= 1 && p.x <= 19 && p.y >= 1 && p.y <= 39;
-        Vector2 start = pin.Approach(map, Clear, _ => 0);
+        Vector2 start = pin.Approach(map, Clear, _ => 0).Value;
         Assert.That(Clear(start), Is.True);
         Assert.That(Vector2.Distance(pin.Point, start), Is.InRange(6f, 10f));
         Assert.That(Mathf.Abs(start.x - x), Is.LessThan(2));
@@ -38,14 +38,51 @@ public sealed class RackFieldVisitTests
         var pin = RackGroundPin.Read(Walk("{x:10,z:20,rackId:'MA-A'}"), new JObject[0]);
         bool Clear(Vector2 p) => p.y > 20 && Vector2.Distance(p, new Vector2(10, 28)) > 1;
         float Blocked(Vector2 p) => Mathf.Abs(p.x - 10) < 1.5f ? .5f : 0;
-        var start = pin.Approach(map, Clear, Blocked);
+        var start = pin.Approach(map, Clear, Blocked).Value;
         Assert.That(Clear(start), Is.True);
         Assert.That(Blocked(start), Is.Zero);
         Assert.That(Vector2.Distance(pin.Point, start), Is.InRange(6f, 10f));
-        var closer = pin.Approach(map, Clear, p => Vector2.Distance(pin.Point, p) <= 5 ? 0 : .5f);
+        var closer = pin.Approach(map, Clear, p => Vector2.Distance(pin.Point, p) <= 5 ? 0 : .5f).Value;
         Assert.That(Vector2.Distance(pin.Point, closer), Is.InRange(3f, 5f));
-        Assert.Throws<System.FormatException>(() => pin.Approach(map,
-            p => Vector2.Distance(pin.Point, p) < 3, _ => 0));
+    }
+
+    [Test]
+    public void NoClearPinApproachUsesTheNormalStartSearch()
+    {
+        var pin = RackGroundPin.Read(Walk("{x:10,z:20,rackId:'MA-A'}"), new JObject[0]);
+        var fallback = new Vector3(9, 0, 20);
+        Assert.That(RackStand.PinStart(pin, map, map.Bounds, new Vector3(10, 0, 20),
+            new Vector2[0], new(), p => p, _ => false, () => fallback), Is.EqualTo(fallback));
+    }
+
+    [TestCase("trunk")]
+    [TestCase("sapling")]
+    [TestCase("obstructed view")]
+    public void StandAvoidsTreesAndBlockedSightlines(string obstacle)
+    {
+        var pin = RackGroundPin.Read(Walk("{x:10,z:20,rackId:'MA-A'}"), new JObject[0]);
+        // Isolate the cast from any open scene. Only the north approach is available.
+        var target = new Vector3(10, 500, 20);
+        var ideal = target + Vector3.forward * 8;
+        var blocker = new GameObject("Sightline test");
+        try
+        {
+            var trunks = new System.Collections.Generic.List<(Vector3, float)>();
+            if (obstacle == "trunk") trunks.Add((ideal + Vector3.right * .7f, 40));
+            var young = obstacle == "sapling" ? new[] { new Vector2(10, 28) } : new Vector2[0];
+            if (obstacle == "obstructed view")
+            {
+                blocker.transform.position = target + new Vector3(0, 1, 4);
+                blocker.AddComponent<BoxCollider>().size = new Vector3(1, 2, 1);
+                Physics.SyncTransforms();
+            }
+            var start = RackStand.PinStart(pin, map, map.Bounds, target, young, trunks,
+                p => p + Vector3.up * 500, p => p.z > 25, () => Vector3.zero);
+            Assert.That(Vector3.Distance(start, target), Is.InRange(6f, 10f));
+            Assert.That(Vector3.Distance(start, ideal), Is.GreaterThan(.59f));
+            if (obstacle == "obstructed view") Assert.That(Mathf.Abs(start.x - 10), Is.GreaterThan(1));
+        }
+        finally { Object.DestroyImmediate(blocker); }
     }
 
     [Test]
@@ -53,7 +90,7 @@ public sealed class RackFieldVisitTests
     {
         var pin = RackGroundPin.Read(Walk("{x:18,z:20,rackId:'MA-A'}"), new JObject[0]);
         var narrow = new RackMapSummary(0, new Rect(0, 0, 6, 40), new RackCrown[0]);
-        Vector2 start = pin.Approach(narrow, _ => true, _ => 0);
+        Vector2 start = pin.Approach(narrow, _ => true, _ => 0).Value;
         Assert.That(narrow.Contains(start), Is.True);
         Assert.That(Vector2.Distance(pin.Point, start), Is.GreaterThanOrEqualTo(12));
     }
