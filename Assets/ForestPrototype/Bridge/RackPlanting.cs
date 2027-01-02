@@ -31,7 +31,7 @@ internal sealed class RackPlanting : IDisposable
     Mesh circle;
     RackCanWheel wheel;
     Vector3? spot;
-    string species = "sessile-oak";
+    string species;
     bool shelter, spotClear;
     public bool Active { get; private set; }
     string reading;
@@ -47,7 +47,7 @@ internal sealed class RackPlanting : IDisposable
         RackNotices notices, JToken orders)
     {
         this.session = session;
-        if (session.PlantingPin != null) species = "beech";
+        species = session.PlantingPin == null ? "sessile-oak" : session.TargetSpeciesId;
         this.rack = rack;
         this.ground = ground;
         this.light = light;
@@ -155,7 +155,7 @@ internal sealed class RackPlanting : IDisposable
             species = species == "beech" ? "sessile-oak" : "beech";
             RemoveGhost();
         }
-        string name = species == "beech" ? "European beech" : "Sessile oak";
+        string name = RackStand.Species(species);
         bool floor = Physics.Raycast(eye.position, eye.forward, out var hit, reach) && hit.collider == ground.FloorCollider;
         if (!floor || !rack.Contains(new Vector2(hit.point.x, hit.point.z)))
         {

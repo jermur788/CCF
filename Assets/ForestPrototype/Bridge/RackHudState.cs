@@ -330,9 +330,9 @@ internal readonly struct RackHudState
     public readonly RackMapSummary CurrentMap;
     public readonly RackJournalFigures Journal;
     public readonly bool PartialRack, CanPlant, EClosesInspection;
-    public readonly string PlantingChip;
-    public readonly BeechGoal Beech;
-    public bool BeechDone => Beech is BeechGoal.Complete or BeechGoal.Planned or BeechGoal.Planted;
+    public readonly string PlantingChip, TargetSpeciesId;
+    public readonly PlantingGoal Goal;
+    public bool PlantingDone => Goal is PlantingGoal.Complete or PlantingGoal.Planned or PlantingGoal.Planted;
     public readonly IReadOnlyList<Vector2> Saplings, PlannedPlanting;
     public readonly bool Replicate, Marking, Teaching, Complete, Free, InReach, Sending, ReturnLocked;
     public readonly string Name, Species, Details, Form, Badge, Notice, Spray, LessonTree, LessonMark;
@@ -382,7 +382,8 @@ internal readonly struct RackHudState
         bool canPlant = false, string plantingChip = null, bool eClosesInspection = false,
         IReadOnlyList<Vector2> saplings = null, IReadOnlyList<Vector2> plannedPlanting = null,
         int? year = null, RackJournalFigures journal = null, bool homeRack = true, bool hasProgress = true,
-        RackCue mapPin = default, BeechGoal beechGoal = default, bool returnLocked = false)
+        RackCue mapPin = default, PlantingGoal plantingGoal = default, bool returnLocked = false,
+        string targetSpeciesId = "beech")
     {
         ReturnLocked = returnLocked;
         Year = year;
@@ -393,7 +394,8 @@ internal readonly struct RackHudState
         PlannedPlanting = plannedPlanting ?? Array.Empty<Vector2>();
         EClosesInspection = eClosesInspection;
         CanPlant = canPlant && marking && !teaching;
-        Beech = CanPlant || beechGoal is BeechGoal.Planned or BeechGoal.Planted ? beechGoal : BeechGoal.None;
+        TargetSpeciesId = targetSpeciesId;
+        Goal = CanPlant || plantingGoal is PlantingGoal.Planned or PlantingGoal.Planted ? plantingGoal : PlantingGoal.None;
         PlantingChip = CanPlant ? plantingChip : null;
         Waypoint = display.Waypoint;
         Projection = projection;

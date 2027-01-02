@@ -73,26 +73,26 @@ public sealed class RackPlantingTests
         {
             Task Idle() => RackSessionTests.WaitFor(() => !session.Sending);
             Assert.That(session.CanMark && session.CanPlant, Is.True);
-            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Waiting));
+            Assert.That(session.Goal, Is.EqualTo(PlantingGoal.Waiting));
             Assert.That(session.Plant("sessile-oak", 10, 12), Is.True);
             await Idle();
-            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Waiting));
+            Assert.That(session.Goal, Is.EqualTo(PlantingGoal.Waiting));
             session.Undo();
             await Idle();
             Assert.That(session.Plant("beech", 10.8f, 12.8f), Is.True);
             await Idle();
-            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Elsewhere));
+            Assert.That(session.Goal, Is.EqualTo(PlantingGoal.Elsewhere));
             session.Undo();
             await Idle();
             var held = b.Hold("proposals", 5);
             Assert.That(session.Plant("beech", 10, 13), Is.True);
-            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Waiting));
+            Assert.That(session.Goal, Is.EqualTo(PlantingGoal.Waiting));
             held.SetResult(true);
             await Idle();
-            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Complete));
+            Assert.That(session.Goal, Is.EqualTo(PlantingGoal.Complete));
             session.Undo();
             await Idle();
-            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Waiting));
+            Assert.That(session.Goal, Is.EqualTo(PlantingGoal.Waiting));
         });
     }
 
@@ -121,7 +121,7 @@ public sealed class RackPlantingTests
             x: 11, state: approved ? "approved" : "pending"));
         RackSessionTests.Run(b, session =>
         {
-            Assert.That(session.Goal, Is.EqualTo(source == "executed" ? BeechGoal.Planted : BeechGoal.Planned));
+            Assert.That(session.Goal, Is.EqualTo(source == "executed" ? PlantingGoal.Planted : PlantingGoal.Planned));
             Assert.That(session.CanPlant, Is.EqualTo(!approved));
             Assert.That(session.CanMark, Is.EqualTo(!approved));
             Assert.That(session.Teaching, Is.False);
@@ -142,7 +142,7 @@ public sealed class RackPlantingTests
         b.Data["plantedSaplings"] = new JArray(Sapling(8), Sapling(10, "SessileOak"));
         RackSessionTests.Run(b, session =>
         {
-            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Waiting));
+            Assert.That(session.Goal, Is.EqualTo(PlantingGoal.Waiting));
             return Task.CompletedTask;
         });
     }
@@ -165,14 +165,14 @@ public sealed class RackPlantingTests
         };
         RackSessionTests.Run(b, async session =>
         {
-            Assert.That(session.Goal, Is.EqualTo(executed ? BeechGoal.Planted : BeechGoal.Planned));
+            Assert.That(session.Goal, Is.EqualTo(executed ? PlantingGoal.Planted : PlantingGoal.Planned));
             Assert.That(session.Plant("sessile-oak", 6, 8), Is.True);
             await RackSessionTests.WaitFor(() => !session.Sending);
-            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Waiting));
+            Assert.That(session.Goal, Is.EqualTo(PlantingGoal.Waiting));
         });
         RackSessionTests.Run(AtPin(), session =>
         {
-            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Waiting));
+            Assert.That(session.Goal, Is.EqualTo(PlantingGoal.Waiting));
             return Task.CompletedTask;
         });
     }
@@ -190,7 +190,7 @@ public sealed class RackPlantingTests
             var before = session.Goal;
             Assert.That(session.Plant("beech", 10.75f, 12), Is.True);
             await RackSessionTests.WaitFor(() => !session.Sending);
-            Assert.That(session.Goal, Is.EqualTo(earlier == "none" ? BeechGoal.Complete : before));
+            Assert.That(session.Goal, Is.EqualTo(earlier == "none" ? PlantingGoal.Complete : before));
             if (lift) Assert.That(session.Lift("P2W0001"), Is.True);
             else session.Undo();
             await RackSessionTests.WaitFor(() => !session.Sending);
@@ -211,7 +211,7 @@ public sealed class RackPlantingTests
         hud.Render(new RackHudState(0, 1, 1, !approved, false, false, false, false, false,
             null, null, null, null, null, null, null, null, null, RackPage.Hidden, default, default,
             Vector2.zero, Vector2.up, display, new[] { map }, RackStep.Free, false, null, null, null,
-            0, Vector3.zero, canPlant: !approved, beechGoal: executed ? BeechGoal.Planted : BeechGoal.Planned));
+            0, Vector3.zero, canPlant: !approved, plantingGoal: executed ? PlantingGoal.Planted : PlantingGoal.Planned));
         var tasks = root.Q(className: "walk-objectives");
         Assert.That(tasks.Q(className: "objective-done"), Is.Not.Null);
         var labels = tasks.Query<Label>().ToList().Select(l => l.text).ToArray();
@@ -233,7 +233,7 @@ public sealed class RackPlantingTests
             order["areaId"] = "MA-B";
             orders.Add(order);
         }
-        var goal = planned ? BeechGoal.Planned : BeechGoal.OtherRack;
+        var goal = planned ? PlantingGoal.Planned : PlantingGoal.OtherRack;
         b.Data["walk"]["groundPin"] = JObject.FromObject(new { x = 25, z = 12, rackId = "MA-B" });
         b.Neighbour = _ => JObject.FromObject(new {
             fence = b.Data["fence"], trees = new JArray(), plannedPlanting = orders,
@@ -261,7 +261,7 @@ public sealed class RackPlantingTests
         {
             Assert.That(session.Plant("beech", 10, 12), Is.True);
             await RackSessionTests.WaitFor(() => !session.Sending);
-            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Waiting));
+            Assert.That(session.Goal, Is.EqualTo(PlantingGoal.Waiting));
         });
     }
 
@@ -282,7 +282,7 @@ public sealed class RackPlantingTests
         RackSessionTests.Run(b, session =>
         {
             Assert.That(session.CanMark || session.CanPlant, Is.False);
-            Assert.That(session.Goal, Is.EqualTo(BeechGoal.None));
+            Assert.That(session.Goal, Is.EqualTo(PlantingGoal.None));
             return Task.CompletedTask;
         });
     }
@@ -291,10 +291,10 @@ public sealed class RackPlantingTests
     public void ExistingLessonsAndObservationNeverOfferBeech()
     {
         foreach (var id in new[] { "s1-pocket", "s1-replicate", "s1-walk-mark", "s1-follow-up", "s1-after-thinning", "s1-closing" })
-            Assert.That(RackSession.OffersBeech(9, id, true, true), Is.False, id);
-        Assert.That(RackSession.OffersBeech(9, null, false, true), Is.False);
-        Assert.That(RackSession.OffersBeech(9, null, true, false), Is.False);
-        Assert.That(RackSession.OffersBeech(9, null, true, true), Is.True);
+            Assert.That(RackSession.OffersPlantingGoal(9, id, true, true), Is.False, id);
+        Assert.That(RackSession.OffersPlantingGoal(9, null, false, true), Is.False);
+        Assert.That(RackSession.OffersPlantingGoal(9, null, true, false), Is.False);
+        Assert.That(RackSession.OffersPlantingGoal(9, null, true, true), Is.True);
     }
 
     [TestCase("draftPlanting")]
@@ -579,7 +579,7 @@ public sealed class RackPlantingTests
             Assert.That(session.Plant("beech", 10, 12, true, true), Is.True);
             await RackSessionTests.WaitFor(() => !session.Sending);
             Assert.That(session.Problem, Is.Null);
-            Assert.That(session.Goal, Is.EqualTo(refusal == "Plant" ? BeechGoal.Waiting : BeechGoal.Complete));
+            Assert.That(session.Goal, Is.EqualTo(refusal == "Plant" ? PlantingGoal.Waiting : PlantingGoal.Complete));
             Assert.That(session.Sheltered("Plant-new"), Is.EqualTo(refusal != "Plant" && refusal != "Shelter"));
             if (refusal == "Plant") Assert.That(b.Proposals.Count, Is.EqualTo(2), "immediate cleanup");
             if (refusal == "Shelter") Assert.That(message, Does.Contain("Planting added. No browse shelter"));
@@ -590,7 +590,7 @@ public sealed class RackPlantingTests
                 .Select(kind => JObject.FromObject(new { kind = "Remove", areaId = "MA-A", orderId = kind + "-new" }));
             var removals = b.Proposals.Skip(1).SelectMany(body => body["planting"].Children());
             Assert.That(JToken.DeepEquals(new JArray(removals), new JArray(expected)), Is.True);
-            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Waiting));
+            Assert.That(session.Goal, Is.EqualTo(PlantingGoal.Waiting));
             Assert.That(session.Lift("prior") || session.Lift("Plant-new"), Is.False);
         });
     }

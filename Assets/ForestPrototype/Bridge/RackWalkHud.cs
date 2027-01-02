@@ -447,7 +447,7 @@ internal sealed class RackWalkHud : IRackHudView
         string reason = s.Page == RackPage.Inspect && !s.Raised && !string.IsNullOrWhiteSpace(s.InspectNote)
             ? s.InspectNote : g.Why;
         s.Display.FollowExplanation(shown ? reason : null);
-        s.Display.ReturnRequested = s.BeechDone && !s.Raised;
+        s.Display.ReturnRequested = s.PlantingDone && !s.Raised;
         if (!shown) return;
         guideHeading.text = "OBJECTIVES   ·   " + (s.Step switch {
             RackStep.AfterThinning => "AFTER THINNING",

@@ -31,7 +31,7 @@ public sealed class RackBeechPlayTests : InputTestFixture
         public bool Answer, Unlocked;
         public Exception Failure;
 
-        public Map(string objective, bool spotClear)
+        public Map(string objective, bool spotClear, JToken lesson)
         {
             this.spotClear = spotClear;
             var bounds = new { minXM = 0, minZM = 0, maxXM = 20, maxZM = 20 };
@@ -41,6 +41,7 @@ public sealed class RackBeechPlayTests : InputTestFixture
                 walkId = Guid.NewGuid(), state = "opening", rackIndex = 0, walkKind = "rack",
                 mode = "mark", groundPin = pin, objective = goal
             });
+            if (lesson != null) walk["lesson"] = lesson;
             snapshot = JObject.FromObject(new {
                 stand = new { rackCount = 1, year = 8, bounds }, bufferM = 25, workPlanApproved = false, observeOnly = false,
                 rack = new { index = 0, areaId = "MA-A", bounds, polygon = new[] {
@@ -106,6 +107,11 @@ public sealed class RackBeechPlayTests : InputTestFixture
                         case "status":
                             var status = JObject.FromObject(new { draftPlanting = true, draftPlantingRemoval = true });
                             if (spotClear) status["draftSpotClear"] = true;
+                            if (walk["lesson"] != null)
+                            {
+                                status["walkLesson"] = true;
+                                status["lesson"] = walk["lesson"];
+                            }
                             reply = status;
                             break;
                         case "proposals":
@@ -127,6 +133,7 @@ public sealed class RackBeechPlayTests : InputTestFixture
                             foreach (var item in results)
                             {
                                 item["accepted"] = true;
+                                if ((string)item["kind"] is "Shelter" or "SpotClear") item["speciesId"] = null;
                                 if ((string)item["kind"] != "Remove") item["orderId"] = "draft-" + item["kind"];
                             }
                             snapshot["fence"]["planStateRevision"] = (int)snapshot["fence"]["planStateRevision"] + results.Count;
@@ -180,7 +187,7 @@ public sealed class RackBeechPlayTests : InputTestFixture
         if (panel) Object.Destroy(panel);
     }
 
-    static readonly string[] Options = { "free", "plain", "shelter", "clear", "both" };
+    static readonly string[] Options = { "free", "plain", "shelter", "clear", "both", "stage3", "stage4", "malformed" };
 
     MonoBehaviour player;
     VisualElement root;
@@ -189,7 +196,7 @@ public sealed class RackBeechPlayTests : InputTestFixture
     Mouse mouse;
     Action Draw;
 
-    IEnumerator OpenWalk(string objective, bool spotClear = false)
+    IEnumerator OpenWalk(string objective, bool spotClear = false, JToken lesson = null)
     {
         previous = SceneManager.GetActiveScene();
         scene = SceneManager.CreateScene("Beech walk");
@@ -217,7 +224,7 @@ public sealed class RackBeechPlayTests : InputTestFixture
         hud = Activator.CreateInstance(Runtime("RackWalkHud"), root);
         display = Activator.CreateInstance(Runtime("RackDisplay"));
         Call(hud, "Show", true);
-        map = new Map(objective, spotClear);
+        map = new Map(objective, spotClear, lesson);
         string[] args = { "--ccf-bridge-url=" + map.Url, "--ccf-bridge-rack=0", "--ccf-walk-kind=rack" };
         session = (IDisposable)Activator.CreateInstance(Runtime("RackSession"), Private, null, new object[] { args, null }, null);
         var art = new GameObject("Trees").AddComponent(Runtime("ForestTreeSpawner"));
@@ -300,17 +307,28 @@ public sealed class RackBeechPlayTests : InputTestFixture
     [UnityTest]
     public IEnumerator WaymarkToDraft([ValueSource(nameof(Options))] string options)
     {
-        bool shelter = options is "shelter" or "both";
-        bool clearing = options is "clear" or "both";
-        bool supported = options is "plain" or "clear" or "both";
-        yield return OpenWalk(options == "free" ? null : "s1-gap", supported);
+        var lesson = options switch {
+            "stage3" => JObject.Parse("{id:'02-bringing-on-next-generation',stage:3,plantSpeciesId:'beech'}"),
+            "stage4" => JObject.Parse("{id:'s1-04-expanding-light',stage:4,plantSpeciesId:'sessile-oak'}"),
+            "malformed" => JObject.Parse("{id:'s1-04-expanding-light',stage:[4],plantSpeciesId:'sessile-oak'}"),
+            _ => null
+        };
+        bool oak = options == "stage4";
+        string species = oak ? "Sessile oak" : "European beech";
+        bool shelter = lesson != null || options is "shelter" or "both";
+        bool clearing = lesson != null || options is "clear" or "both";
+        bool supported = clearing || options == "plain";
+        yield return OpenWalk(lesson != null || options == "free" ? null : "s1-gap", supported, lesson);
         Assert.That(Get(session, "CanPlant"), Is.True, "registered Year 8 marking rack with waymark");
         float until;
         Draw();
         yield return null;
         var tasks = root.Q(className: "walk-objectives");
         Assert.That(tasks.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
-        Assert.That(tasks.Query<Label>().ToList().Any(l => l.text.Contains("European beech")), Is.True);
+        var labels = tasks.Query<Label>().ToList().Select(l => l.text);
+        Assert.That(labels, Does.Contain($"Plant a {species} at the waymark"));
+        Assert.That(labels, Does.Contain(oak ? "Walk to the waymark. Sessile oak needs a bright gap." :
+            "Walk to the waymark. Oak needs more light and comes later."));
         Assert.That(root.Q<Label>(className: "pin-label").text, Is.EqualTo("Waymark"));
         Press(keyboard.pKey);
         yield return null;
@@ -319,7 +337,7 @@ public sealed class RackBeechPlayTests : InputTestFixture
         yield return null;
         Draw();
         var chip = root.Q<Label>(className: "planting-chip");
-        Assert.That(chip.text, Does.StartWith("European beech"));
+        Assert.That(chip.text, Does.StartWith(species));
         Assert.That(chip.text, Does.Contain("Aim at ground within 4 m."));
         Assert.That(chip.text, Does.Contain("[T] Add browse shelter Off"));
         Assert.That(chip.text.Contains("[Y] Clear undergrowth Off"), Is.EqualTo(supported));
@@ -362,7 +380,7 @@ public sealed class RackBeechPlayTests : InputTestFixture
             ["kind"] = kind, ["areaId"] = "MA-A", ["xM"] = order["xM"], ["zM"] = order["zM"]
         };
         var plant = AtPin("Plant");
-        plant["speciesId"] = "beech";
+        plant["speciesId"] = oak ? "sessile-oak" : "beech";
         var expected = new JArray(plant);
         if (shelter) expected.Add(AtPin("Shelter"));
         if (clearing) expected.Add(AtPin("SpotClear"));
@@ -372,6 +390,7 @@ public sealed class RackBeechPlayTests : InputTestFixture
         while ((bool)Get(session, "Sending") && Time.realtimeSinceStartup < until) yield return null;
         Draw();
         Assert.That(tasks.Q(className: "objective-done"), Is.Not.Null);
+        Assert.That(labels, Does.Contain($"{species} added to the draft Work Plan."));
         Assert.That(Get(display, "ReturnRequested"), Is.True);
         Assert.That(Call(stand, "Escape", display), Is.False, "one Esc must reach pause");
         Assert.That(GameObject.Find("Tree shelter draft-Plant") != null, Is.EqualTo(shelter));
