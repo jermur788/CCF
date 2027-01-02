@@ -51,13 +51,13 @@ sealed class Harness : IDisposable
     public int Checks { get; private set; }
     public string SlotDirectory => slots.Directory;
 
-    public Harness()
+    public Harness(DirectoryInfo? saveRoot = null)
     {
         // Use the real UI bootstrap. Only the UI assembly can name Core's internal session types.
         var open = typeof(UiProcess).GetMethod("OpenMultiExperiment", BindingFlags.Static | BindingFlags.NonPublic)!;
         var pair = (ITuple)open.Invoke(null, ["ma-1-mixed"])!;
         var player = PlayerWorkPlanAdapter.Open(Path.GetFullPath("fixtures/derived"));
-        slots = Phase1SaveSlots.OpenOrCreate(Path.Combine(scratch.FullName, "slots"));
+        slots = Phase1SaveSlots.OpenOrCreate(Path.Combine((saveRoot ?? scratch).FullName, "slots"));
         api = (PlayerApi)Activator.CreateInstance(typeof(PlayerApi), BindingFlags.Instance | BindingFlags.NonPublic,
             null, [player, pair[0], pair[1], slots, token, null], null)!;
         typeof(PlayerApi).GetProperty("BridgeClock", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(api, Clock);
