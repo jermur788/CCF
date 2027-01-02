@@ -163,7 +163,7 @@ internal sealed class RackTopLine : VisualElement
         message.text = status ?? "";
         Show(objective, !s.Teaching && !s.Previewing);
         objective.text = s.Raised ? "Field Tablet   ·   Read only" :
-            s.PlantingChip != null || s.Beech != BeechGoal.None ? "Planting   ·   Draft only" :
+            s.CanPlant && (s.PlantingChip != null || s.Beech != BeechGoal.None) ? "Planting   ·   Draft only" :
             RackWalkHud.ObjectiveLine(s.Marking, s.Step, s.Replicate, s.Guide.Ready);
     }
 

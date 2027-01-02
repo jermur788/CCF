@@ -44,11 +44,13 @@ internal sealed class RackObjectiveList : VisualElement
         Show(this, tasks);
         if (!tasks) return;
 
-        bool done = s.Beech == BeechGoal.Complete;
+        bool done = s.BeechDone;
         string message = s.Beech switch {
             BeechGoal.OtherRack => "Open the waymark’s rack from the Stand Map to plant there.",
+            BeechGoal.Planned => "A European beech is already in the Work Plan.",
+            BeechGoal.Planted => "A European beech is growing at the waymark.",
             BeechGoal.Complete => "European beech added to the draft Work Plan.",
-            BeechGoal.Elsewhere => "Draft added elsewhere. The waymark is still waiting.",
+            BeechGoal.Elsewhere => "Draft added elsewhere. Plant within 1 m of the waymark.",
             BeechGoal.Waiting => "Walk to the waymark. Oak needs more light and comes later.",
             _ => RackWalkHud.Feedback(s)
         };
@@ -63,13 +65,13 @@ internal sealed class RackObjectiveList : VisualElement
         {
             bool present = planting ? i == 0 && s.Beech != BeechGoal.OtherRack : i < s.Guide.Checks.Length;
             Show(rows[i], present);
-            if (present && planting) rows[i].Set(new RackCheck("Plant European beech within 1 m"), done);
+            if (present && planting) rows[i].Set(new RackCheck("Plant a European beech at the waymark"), done);
             else if (present) rows[i].Set(s.Guide.ShortCheck(i), s.Guide.Done[i]);
         }
         Show(feedback.parent, message != null);
         if (message != null && feedback.text != message) feedback.text = message;
         leave.text = planting ? done ? "[Esc] → " + RackCoach.ReturnLabel :
-            s.PlantingChip == null ? "[P] Spade · Draft only" : "Click to add to the draft Work Plan" : "Esc   Return to Stand Map";
+            s.PlantingChip == null ? "[P] Take out the spade" : "Click to add to the draft Work Plan" : "Esc   Return to Stand Map";
         Show(leave.parent, planting ? s.Beech != BeechGoal.OtherRack : !s.Raised && s.Hud == FootHud.Hidden && !s.Previewing && (!s.Replicate || s.Guide.Ready));
     }
 

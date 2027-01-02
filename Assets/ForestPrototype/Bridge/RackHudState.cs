@@ -332,6 +332,7 @@ internal readonly struct RackHudState
     public readonly bool PartialRack, CanPlant, EClosesInspection;
     public readonly string PlantingChip;
     public readonly BeechGoal Beech;
+    public bool BeechDone => Beech is BeechGoal.Complete or BeechGoal.Planned or BeechGoal.Planted;
     public readonly IReadOnlyList<Vector2> Saplings, PlannedPlanting;
     public readonly bool Replicate, Marking, Teaching, Complete, Free, InReach, Sending;
     public readonly string Name, Species, Details, Form, Badge, Notice, Spray, LessonTree, LessonMark;
@@ -392,7 +393,7 @@ internal readonly struct RackHudState
         PlannedPlanting = plannedPlanting ?? Array.Empty<Vector2>();
         EClosesInspection = eClosesInspection;
         CanPlant = canPlant && marking && !teaching;
-        Beech = CanPlant ? beechGoal : BeechGoal.None;
+        Beech = CanPlant || beechGoal is BeechGoal.Planned or BeechGoal.Planted ? beechGoal : BeechGoal.None;
         PlantingChip = CanPlant ? plantingChip : null;
         Waypoint = display.Waypoint;
         Projection = projection;
