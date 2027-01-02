@@ -1,0 +1,434 @@
+{
+  "name": "SurveyStake",
+  "design": "Option 1",
+  "units": "metres",
+  "axes": "Y up, X right. FBX front-axis field Z with positive sign.",
+  "ground_pivot_m": [
+    0,
+    0,
+    0
+  ],
+  "above_ground_m": 1.1401458,
+  "below_ground_m": 0.1,
+  "size_xyz_m": [
+    0.6363849,
+    1.2401458,
+    0.2802774
+  ],
+  "timber_section_m": [
+    0.103,
+    0.087
+  ],
+  "tie_centre_height_m": 1.049,
+  "root": "SurveyStake",
+  "meshes": {
+    "Stake": "Timber",
+    "Ribbon": "Flagging"
+  },
+  "triangles": 7648,
+  "materials": {
+    "Timber": {
+      "size_px": [
+        1024,
+        2048
+      ],
+      "roughness_range": [
+        0.7803921568627451,
+        0.8980392156862745
+      ],
+      "metallic": 0,
+      "emission": 0,
+      "opaque": true
+    },
+    "Flagging": {
+      "size_px": [
+        2048,
+        2048
+      ],
+      "roughness_range": [
+        0.7294117647058823,
+        0.8705882352941177
+      ],
+      "metallic": 0,
+      "emission": 0,
+      "opaque": true
+    }
+  },
+  "stand_map_srgb": {
+    "cream": "#FFFEF3",
+    "gold": "#F2D472",
+    "band": "#10231F"
+  },
+  "stand_map_revision": "c3c06d5111b66274cc2ec9c22ac59f879c3c8fb3",
+  "maps": {
+    "BaseColor": "sRGB",
+    "Normal": "linear tangent space +Y",
+    "Roughness": "linear scalar",
+    "Mask": "linear RGBA metallic, occlusion, unused zero, smoothness"
+  },
+  "raw_glb": {
+    "Ribbon": {
+      "triangles": 6368,
+      "vertices": 5396,
+      "unique_positions": 3190,
+      "bounds_m": [
+        [
+          -0.0593792125582695,
+          0.549942672252655,
+          -0.05621928349137306
+        ],
+        [
+          0.5763932466506958,
+          1.090394139289856,
+          0.2240581065416336
+        ]
+      ],
+      "shell_signed_volumes_m3": [
+        8.051513191622364e-05,
+        9.112682425094915e-05,
+        5.548175071089581e-05,
+        1.652339250115405e-05,
+        4.0707198821340104e-05
+      ],
+      "open_or_nonmanifold": 0,
+      "winding_errors": 0,
+      "inverted_shells": 0,
+      "zero_area": 0,
+      "min_area_m2": 1.6519477343842622e-06,
+      "opposed_normals": 0,
+      "invalid_normals": 0,
+      "invalid_tangents": 0,
+      "degenerate_uvs": 0
+    },
+    "Stake": {
+      "triangles": 1280,
+      "vertices": 817,
+      "unique_positions": 642,
+      "bounds_m": [
+        [
+          -0.059991635382175446,
+          -0.10000000149011612,
+          -0.053762923926115036
+        ],
+        [
+          0.06185002997517586,
+          1.1401457786560059,
+          0.05320125073194504
+        ]
+      ],
+      "shell_signed_volumes_m3": [
+        0.011073542027778998
+      ],
+      "open_or_nonmanifold": 0,
+      "winding_errors": 0,
+      "inverted_shells": 0,
+      "zero_area": 0,
+      "min_area_m2": 6.103540298149377e-07,
+      "opposed_normals": 0,
+      "invalid_normals": 0,
+      "invalid_tangents": 0,
+      "degenerate_uvs": 0
+    }
+  },
+  "independent_imports": {
+    "fbx_header": {
+      "UnitScaleFactor": 100.0,
+      "OriginalUnitScaleFactor": 100.0,
+      "UpAxis": 1,
+      "UpAxisSign": 1,
+      "FrontAxis": 2,
+      "FrontAxisSign": 1,
+      "CoordAxis": 0,
+      "CoordAxisSign": 1
+    },
+    "fbx_template_defaults": {
+      "FbxNull": {},
+      "FbxMesh": {},
+      "FbxNode": {
+        "Lcl Translation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "Lcl Rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "Lcl Scaling": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "Visibility": [
+          1.0
+        ]
+      },
+      "FbxSurfacePhong": {
+        "EmissiveFactor": [
+          1.0
+        ],
+        "Opacity": [
+          1.0
+        ],
+        "SpecularFactor": [
+          1.0
+        ],
+        "Shininess": [
+          20.0
+        ],
+        "ReflectionFactor": [
+          1.0
+        ]
+      },
+      "FbxFileTexture": {
+        "Scaling": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "FbxVideo": {}
+    },
+    "fbx_nodes": {
+      "Ribbon": {
+        "Lcl Scaling": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "Lcl Rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "Lcl Translation": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "Stake": {
+        "Lcl Scaling": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "Lcl Rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "Lcl Translation": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "SurveyStake": {
+        "Lcl Scaling": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "Lcl Rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "Lcl Translation": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "fbx_version": 7400,
+    "fbx": {
+      "Ribbon": {
+        "bounds_blender_xyz_m": [
+          [
+            -0.0593792125582695,
+            -0.22405800223350525,
+            0.549942672252655
+          ],
+          [
+            0.5763932466506958,
+            0.05621940270066261,
+            1.090394139289856
+          ]
+        ],
+        "triangles": 6368,
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "materials": [
+          "Flagging"
+        ]
+      },
+      "Stake": {
+        "bounds_blender_xyz_m": [
+          [
+            -0.059991635382175446,
+            -0.05320123955607414,
+            -0.10000000894069672
+          ],
+          [
+            0.06185002997517586,
+            0.053763024508953094,
+            1.1401457786560059
+          ]
+        ],
+        "triangles": 1280,
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "materials": [
+          "Timber"
+        ]
+      }
+    },
+    "glb": {
+      "Ribbon": {
+        "bounds_blender_xyz_m": [
+          [
+            -0.0593792125582695,
+            -0.2240581065416336,
+            0.549942672252655
+          ],
+          [
+            0.5763932466506958,
+            0.05621928349137306,
+            1.090394139289856
+          ]
+        ],
+        "triangles": 6368,
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "materials": [
+          "Flagging"
+        ]
+      },
+      "Stake": {
+        "bounds_blender_xyz_m": [
+          [
+            -0.059991635382175446,
+            -0.05320125073194504,
+            -0.10000000149011612
+          ],
+          [
+            0.06185002997517586,
+            0.053762923926115036,
+            1.1401457786560059
+          ]
+        ],
+        "triangles": 1280,
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "materials": [
+          "Timber"
+        ]
+      }
+    },
+    "blend": {
+      "Stake": {
+        "bounds_blender_xyz_m": [
+          [
+            -0.059991635382175446,
+            -0.05320125073194504,
+            -0.10000000149011612
+          ],
+          [
+            0.06185002997517586,
+            0.053762923926115036,
+            1.1401457786560059
+          ]
+        ],
+        "triangles": 1280,
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "materials": [
+          "Timber"
+        ]
+      },
+      "Ribbon": {
+        "bounds_blender_xyz_m": [
+          [
+            -0.0593792125582695,
+            -0.2240581065416336,
+            0.549942672252655
+          ],
+          [
+            0.5763932466506958,
+            0.05621928349137306,
+            1.090394139289856
+          ]
+        ],
+        "triangles": 6368,
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "materials": [
+          "Flagging"
+        ]
+      }
+    }
+  },
+  "sha256": {
+    "fbx/SurveyStake.fbx": "71b64e8b5092d3949c781453e238464260c204e41b671fa2cb4f796f5407ebe1",
+    "glb/SurveyStake.glb": "de00b076731c244f21dc357f9a9dc4c54875278e910f4f812438dc02de319f65",
+    "textures/Flagging_BaseColor.png": "f0cb4baeac8a33c32075c40fbbbc93fa4c12f6607bcc7bf93c7d2ff95cf8130a",
+    "textures/Flagging_Mask.png": "1c8caad598ae2a4dfef868dcc1dcd95c97820a7c32c07bd90922f5ddc2b7143a",
+    "textures/Flagging_Normal.png": "42a1b4d35d7b043dd378b2da0a9c1b2467ccd3df83a62bfb8acd156f4a834b3c",
+    "textures/Flagging_Roughness.png": "aa68ab127500e65a9931fad46e3c25127efd3cbad1e13f7854f1384c8363519e",
+    "textures/Timber_BaseColor.png": "49a1bc6f57b9d4e98155cd30aed32900c73cf2074989c62769134ebd7b53d762",
+    "textures/Timber_Mask.png": "341b14df83283201ca40cb41cd5c19a0b7b5bed5ae60bc9bd34c1684801bf671",
+    "textures/Timber_Normal.png": "78f853be617b2a579fe948bee69af1f20f89a60fc10a113f283384ba2c044c61",
+    "textures/Timber_Roughness.png": "4b7e16114475c1f03625c7a23f13f711e166e0b271ee0c674a75ea57dbd06bd9"
+  }
+}
