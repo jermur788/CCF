@@ -20,9 +20,15 @@ await playSquares(true, async ({ page, api, click, step, idle, shot }) => {
   await step('plant-beech');
   await square(page, 4);
   await page.waitForFunction(() => store.state.cellDetail?.row === 4 && !store.state.cellLoading);
-  await click('#walk-rack');
-  await page.waitForSelector('#walk-dialog[open]');
-  const walk = await api('unity-bridge/walk');
+  async function launchWalk() {
+    // The loading dialog opens before the page registers the walk.
+    const registration = page.waitForResponse(r => r.url().endsWith('/unity-bridge/walk') && r.request().method() === 'POST');
+    await click('#walk-rack');
+    assert.equal((await registration).status(), 200);
+    await page.waitForSelector('#walk-cancel:visible');
+    return api('unity-bridge/walk');
+  }
+  const walk = await launchWalk();
   const pin = walk.groundPin;
   assert.deepEqual(pin, { rackId: 'MA-A', x: 18.75, z: 21.25 });
   const { leaseId } = await api('unity-bridge/lock', {});
@@ -53,9 +59,7 @@ await playSquares(true, async ({ page, api, click, step, idle, shot }) => {
   assert.equal(await page.isVisible('.ground-pin'), false);
   assert.equal(await page.isVisible('.inspected-square'), true);
   assert.deepEqual(await ecology(), afterClear);
-  await click('#walk-rack');
-  await page.waitForSelector('#walk-dialog[open]');
-  assert.equal((await api('unity-bridge/walk')).groundPin ?? null, null);
+  assert.equal((await launchWalk()).groundPin ?? null, null);
   await click('#walk-cancel');
   await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
   await click('#cell-clear-remove');
