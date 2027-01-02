@@ -5,7 +5,7 @@ import { approvePlanLabel, el, fixed, label, plural } from './dom.js';
 import { addSequence, reasonToSend, refreshCompetition, resetReasonPicker } from './panels/fell-draft.js';
 import { pruneAvailability } from './panels/inspector.js';
 import { planWorkCount, showPane, stemDispositionInfo } from './panels/work-plan.js';
-import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, isRackOrderReason, itemOf, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, recordMarkUndo, referenceIn, resetSessionUiState, selectedId, state, unknownRackChoices } from './store.js';
+import { matchingShelterOrder, isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, isRackOrderReason, itemOf, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, recordMarkUndo, referenceIn, resetSessionUiState, selectedId, state, unknownRackChoices } from './store.js';
   // ---- Work Plan commands (Fell, Prune, ClearUndergrowth, Plant, Shelter, SpotClear, Crop, Approve, Cancel, Execute, Year +1) ----
 
   // Reads the replacement frame after the server answered a command, and returns true only if it was published.
@@ -223,6 +223,16 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, approvedSalvage, sal
       lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
         'Queue Spot Clear: no confirmed result was received. Do not assume that it happened, or that it did not.');
     }
+  }
+
+  export function togglePlannedShelter(orderId) {
+    const orders = pendingPlantings();
+    const plant = orders.find(o => o.kind === 'Plant' && o.orderId === orderId);
+    if (!plant || state.view.approved || state.batch || state.queueRunning) return;
+    const shelter = matchingShelterOrder(orders, plant);
+    if (shelter) return removePlanting(shelter.orderId);
+    run('api/multi/shelter/add', { fence: currentFence(), areaId: plant.areaId, xM: plant.xm, zM: plant.zm },
+      'Queue 8-year shelter for ' + orderId, () => announce('Shelter queued for ' + orderId + '.'), 'plan-heading');
   }
 
   export function onPjShelterAdd() {

@@ -3274,3 +3274,10 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 #map-clear-pin:has(#pin-target:not(:empty)) { display: block; line-height: 1.15; padding: 2px 10px; }
 #cell-clear-target:not(:empty) { display: block; color: #8cc9ea; font-size: .88rem; }
 #cell-clear-target:not(:empty) ~ #cell-clear-note { display: none; }
+.planned-shelter {
+  grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: .3rem; padding-block: .2rem; font-size: .79rem;
+}
+.compact-shelter h3 { display: inline-block; margin-right: .4rem; }
+.compact-shelter .pj-badge { color: var(--s2-butter); }
+.compact-shelter .prune-actions { margin-bottom: 0; }

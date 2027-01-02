@@ -1916,7 +1916,7 @@ import { clearGroundPin, drawLateData, badgeAfterReply, rackText, approvedSalvag
     for (const button of document.querySelectorAll('[data-remove]')) button.disabled = blocked;
     for (const button of document.querySelectorAll('[data-prune-remove]')) button.disabled = blocked;
     for (const button of document.querySelectorAll('[data-clear-remove]')) button.disabled = blocked;
-    for (const button of document.querySelectorAll('[data-planting-remove]')) button.disabled = blocked;
+    for (const button of document.querySelectorAll('[data-planting-remove], [data-plan-shelter]')) button.disabled = blocked;
     for (const button of document.querySelectorAll('[data-executor-value]')) button.disabled = blocked || planLocked;
     for (const button of document.querySelectorAll('[data-disposition-value]')) button.disabled = blocked || planLocked;
     if (!blocked) {

@@ -2,7 +2,7 @@
 import { announce, applyPayload, call, clearAlert, currentFence, refreshMultiStandFrame, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
 import { el, fixed, lightIndexText, pair, plural, svg, table } from '../dom.js';
 import { showPane } from '../panels/work-plan.js';
-import { cellName, areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, rootKey, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, rackText, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, speciesLabel, state, treeLabel, whenIdle } from '../store.js';
+import { cellName, areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, rootKey, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, rackText, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, shelterStatus, speciesLabel, state, treeLabel, whenIdle } from '../store.js';
   // ---- Task-focused Lenses (strictly separate from active tools; Option B) & Interactive modes ------------------------
 
   // Switching lenses changes presentation/overlay defaults and available tools ONLY:
@@ -544,12 +544,14 @@ import { cellName, areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTI
     if (!expired.hidden) expired.querySelector('.shelter-state-note').textContent = 'Year ' + shelter.expiryYear;
     byId('pj-shelter-detail').textContent = shelter ? 'First protected season · Year ' + shelter.installedYear : '';
     const status = byId('pj-shelter-state');
+    byId('pj-shelter-box').classList.toggle('compact-shelter', state.scenarioOneWoodland);
     const note = byId('pj-shelter-note');
+    if (state.scenarioOneWoodland && !pending && !approved && j.isActive) expired.hidden = true;
     if (!j.isActive) {
       status.textContent = 'No longer a sapling';
       note.textContent = 'Only living saplings can receive a shelter.';
     } else if (shelter?.isEffective) {
-      status.textContent = 'Active · Expires Year ' + shelter.expiryYear;
+      status.textContent = state.scenarioOneWoodland ? shelterStatus(shelter) : 'Active · Expires Year ' + shelter.expiryYear;
       note.textContent = 'This shelter protects the sapling from deer browsing.';
     } else if (pending) {
       status.textContent = 'Pending';
@@ -560,7 +562,7 @@ import { cellName, areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTI
       status.textContent = 'Approved';
       note.textContent = 'Execute the Work Plan to install the shelter, or cancel the plan to make changes.';
     } else {
-      status.textContent = 'Unsheltered';
+      status.textContent = state.scenarioOneWoodland ? shelterStatus(shelter) : 'Unsheltered';
       addBtn.hidden = false;
       note.textContent = state.view?.approved
         ? 'Plan locked. Cancel the approved Work Plan to queue a shelter.'

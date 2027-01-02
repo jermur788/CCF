@@ -1197,6 +1197,10 @@
     const list = (state.ecology.shelters || []).filter((s) => s.juvenileId === j.juvenileId);
     return list.find((s) => s.isEffective) || list[list.length - 1] || null;
   }
+  export function shelterStatus(shelter) {
+    if (!shelter) return 'None';
+    return (shelter.isEffective ? 'Protected until Year ' : 'Expired in Year ') + shelter.expiryYear;
+  }
   export function matchingShelterOrder(orders, j) {
     if (!j) return null;
     return orders.find((o) => o.kind === 'Shelter' && o.areaId === j.areaId &&
