@@ -24,7 +24,7 @@ public sealed class RackFieldVisitTests
         Assert.That(ReadPin().Point, Is.EqualTo(new Vector2(21.125f, 12.25f)));
         Assert.That(ReadPin().Label, Is.EqualTo("Beech spot"));
         snapshot = Walk("{x:30,z:20,rackId:'MA-B'}");
-        Assert.That(ReadPin().Label, Is.EqualTo("Map pin"));
+        Assert.That(ReadPin().Label, Is.EqualTo("Waymark"));
         snapshot["walk"]["groundPin"]["x"] = 30.0000001;
         Assert.That(ReadPin(), Is.Null);
         snapshot["walk"]["groundPin"]["x"] = 20;

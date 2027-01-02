@@ -39,11 +39,19 @@ internal sealed class RackObjectiveList : VisualElement
 
     public void Render(in RackHudState s)
     {
-        bool tasks = s.ShortObjectives && !s.Expanded;
+        bool planting = s.Beech != BeechGoal.None && !s.Raised && s.Hud != FootHud.Hidden && !s.Previewing;
+        bool tasks = planting || s.ShortObjectives && !s.Expanded;
         Show(this, tasks);
         if (!tasks) return;
 
-        string message = RackWalkHud.Feedback(s);
+        bool done = s.Beech == BeechGoal.Complete;
+        string message = s.Beech switch {
+            BeechGoal.OtherRack => "Open the waymark’s rack from the Stand Map to plant there.",
+            BeechGoal.Complete => "European beech added to the draft Work Plan.",
+            BeechGoal.Elsewhere => "Draft added elsewhere. The waymark is still waiting.",
+            BeechGoal.Waiting => "Walk to the waymark. Oak needs more light and comes later.",
+            _ => RackWalkHud.Feedback(s)
+        };
         float scale = panel?.scaledPixelsPerPoint ?? 1;
         float size = Mathf.Clamp(9 + Screen.height / 120f, 14, 18) / scale;
         if (fontSize != size)
@@ -53,13 +61,16 @@ internal sealed class RackObjectiveList : VisualElement
         }
         for (int i = 0; i < rows.Length; i++)
         {
-            bool present = i < s.Guide.Checks.Length;
+            bool present = planting ? i == 0 && s.Beech != BeechGoal.OtherRack : i < s.Guide.Checks.Length;
             Show(rows[i], present);
-            if (present) rows[i].Set(s.Guide.ShortCheck(i), s.Guide.Done[i]);
+            if (present && planting) rows[i].Set(new RackCheck("Plant European beech within 1 m"), done);
+            else if (present) rows[i].Set(s.Guide.ShortCheck(i), s.Guide.Done[i]);
         }
         Show(feedback.parent, message != null);
         if (message != null && feedback.text != message) feedback.text = message;
-        Show(leave.parent, !s.Raised && s.Hud == FootHud.Hidden && !s.Previewing && (!s.Replicate || s.Guide.Ready));
+        leave.text = planting ? done ? "[Esc] → " + RackCoach.ReturnLabel :
+            s.PlantingChip == null ? "[P] Spade · Draft only" : "Click to add to the draft Work Plan" : "Esc   Return to Stand Map";
+        Show(leave.parent, planting ? s.Beech != BeechGoal.OtherRack : !s.Raised && s.Hud == FootHud.Hidden && !s.Previewing && (!s.Replicate || s.Guide.Ready));
     }
 
     // Concentric translucent strokes feather into the scene. The width follows

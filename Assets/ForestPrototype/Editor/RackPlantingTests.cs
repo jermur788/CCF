@@ -54,6 +54,92 @@ public sealed class RackPlantingTests
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply.ToString()) };
     }
 
+    static Bridge AtPin(string objective = null, string refusal = null)
+    {
+        var b = Enabled(refusal);
+        b.Data["fence"]["source"]["ecologicalYear"] = 8;
+        b.Data["walk"]["groundPin"] = JObject.FromObject(new { x = 10, z = 12, rackId = "MA-A" });
+        if (objective != null) b.Data["objective"] = new JObject { ["id"] = objective };
+        return b;
+    }
+
+    [TestCase(null)]
+    [TestCase("s1-gap")]
+    [TestCase("future-planting")]
+    public void MarkingWalkCountsOnlyConfirmedBeechNearThePin(string objective)
+    {
+        var b = AtPin(objective);
+        RackSessionTests.Run(b, async session =>
+        {
+            Task Idle() => RackSessionTests.WaitFor(() => !session.Sending);
+            Assert.That(session.CanMark && session.CanPlant, Is.True);
+            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Waiting));
+            Assert.That(session.Plant("sessile-oak", 10, 12), Is.True);
+            await Idle();
+            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Waiting));
+            session.Undo();
+            await Idle();
+            Assert.That(session.Plant("beech", 10.8f, 12.8f), Is.True);
+            await Idle();
+            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Elsewhere));
+            session.Undo();
+            await Idle();
+            var held = b.Hold("proposals", 5);
+            Assert.That(session.Plant("beech", 10, 13), Is.True);
+            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Waiting));
+            held.SetResult(true);
+            await Idle();
+            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Complete));
+            session.Undo();
+            await Idle();
+            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Waiting));
+        });
+    }
+
+    [Test]
+    public void RefusedBeechNeverTicksTheWaymark()
+    {
+        var b = AtPin(refusal: "PlantTooCloseToAdult");
+        RackSessionTests.Run(b, async session =>
+        {
+            Assert.That(session.Plant("beech", 10, 12), Is.True);
+            await RackSessionTests.WaitFor(() => !session.Sending);
+            Assert.That(session.Goal, Is.EqualTo(BeechGoal.Waiting));
+        });
+    }
+
+    [TestCase("observe")]
+    [TestCase("approved")]
+    [TestCase("invalid")]
+    [TestCase("draftPlanting")]
+    [TestCase("draftPlantingRemoval")]
+    [TestCase("early")]
+    public void GapStaysRestrictedWithoutAPlantableWalk(string reason)
+    {
+        var b = AtPin("s1-gap");
+        if (reason == "observe") b.Data["walk"]["mode"] = "observe";
+        else if (reason == "approved") b.Data["workPlanApproved"] = true;
+        else if (reason == "invalid") b.Data["walk"]["groundPin"]["x"] = -1;
+        else if (reason == "early") b.Data["fence"]["source"]["ecologicalYear"] = 7;
+        else b.Capabilities.Remove(reason);
+        RackSessionTests.Run(b, session =>
+        {
+            Assert.That(session.CanMark || session.CanPlant, Is.False);
+            Assert.That(session.Goal, Is.EqualTo(BeechGoal.None));
+            return Task.CompletedTask;
+        });
+    }
+
+    [Test]
+    public void ExistingLessonsAndObservationNeverOfferBeech()
+    {
+        foreach (var id in new[] { "s1-pocket", "s1-replicate", "s1-walk-mark", "s1-follow-up", "s1-after-thinning", "s1-closing" })
+            Assert.That(RackSession.OffersBeech(9, id, true, true), Is.False, id);
+        Assert.That(RackSession.OffersBeech(9, null, false, true), Is.False);
+        Assert.That(RackSession.OffersBeech(9, null, true, false), Is.False);
+        Assert.That(RackSession.OffersBeech(9, null, true, true), Is.True);
+    }
+
     [TestCase("draftPlanting")]
     [TestCase("draftPlantingRemoval")]
     [TestCase("status")]

@@ -18,7 +18,7 @@ internal sealed class RackGroundPin
             !Coordinate(pin["x"], out double x) || !Coordinate(pin["z"], out double z) ||
             pin["rackId"]?.Type != JTokenType.String || string.IsNullOrEmpty((string)pin["rackId"])) return null;
 
-        string label = "Map pin";
+        string label = "Waymark";
         if (pin["label"] is JToken text)
         {
             if (text.Type != JTokenType.String || (string)text is not { Length: > 0 and <= 120 } value ||

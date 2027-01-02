@@ -44,6 +44,7 @@ internal sealed class RackPlanting : IDisposable
         RackNotices notices, JToken orders)
     {
         this.session = session;
+        if (session.PlantingPin != null) species = "beech";
         this.rack = rack;
         this.ground = ground;
         this.light = light;

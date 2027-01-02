@@ -31,6 +31,8 @@ internal sealed class RackCandidates
     public bool Habitat(string id) => habitat.Contains(id);
 }
 
+internal enum BeechGoal { None, OtherRack, Waiting, Elsewhere, Complete }
+
 internal enum RackVisit { Free, First, SecondHalf, AfterThinning, FollowUp, Gap, Closing }
 
 // A read-only answer for the entire woodland. A missing or mismatched
@@ -130,7 +132,14 @@ internal sealed class RackSession : IDisposable
     public bool Approved { get; private set; }
     public bool CanMark => Ready && !Closing && !ObserveOnly && !Approved && Problem == null;
     public bool FreeWalk => !Teaching && ObjectiveId == null && !pocket && !replicate;
-    public bool CanPlant => CanMark && FreeWalk && plantingSupported && areaId != null;
+    public bool PlantingWalk => FreeWalk || PlantingPin != null;
+    public bool CanPlant => CanMark && PlantingWalk && plantingSupported && areaId != null;
+    public RackGroundPin PlantingPin { get; private set; }
+    bool pinInOtherRack;
+    readonly HashSet<string> nearBeech = new(), otherBeech = new();
+    public BeechGoal Goal => !CanPlant || PlantingPin == null ? BeechGoal.None :
+        pinInOtherRack ? BeechGoal.OtherRack : nearBeech.Count > 0 ? BeechGoal.Complete :
+        otherBeech.Count > 0 ? BeechGoal.Elsewhere : BeechGoal.Waiting;
     bool plantingSupported;
     string areaId;
     public event Action<JToken> PlantingSnapshot;
@@ -621,12 +630,18 @@ internal sealed class RackSession : IDisposable
         int year = (int)next["source"]["ecologicalYear"];
         if (refresh) Check(previous == ObjectiveId && Year == year);
         Year = year;
-        // A registered observation can only narrow access. Neither an objective nor a
-        // launcher hint can turn a refused or read-only walk into a marking walk.
-        if (ObjectiveId is "s1-after-thinning" or "s1-gap" or "s1-closing")
+        bool newSource = !refresh || !JToken.DeepEquals(fence["source"], next["source"]);
+        Follow(next);
+        if (!refresh)
+        {
+            if (data["rack"]["areaId"] is { Type: JTokenType.String } area && !string.IsNullOrWhiteSpace((string)area))
+                areaId = (string)area;
+            if (!ObserveOnly && areaId != null && !pocket && !replicate)
+                await ReadPlantingAccess(data);
+        }
+        // Only a supported marking walk with a validated pin can replace the gap observation.
+        if (ObjectiveId is "s1-after-thinning" or "s1-closing" || ObjectiveId == "s1-gap" && PlantingPin == null)
             Restrict("Look only");
-        // Preserve the entry decision through a stale-fence refresh. Never change the
-        // objective, registration, progress or marking permissions to show a card.
         if (!refresh)
         {
             Visit = ResolveVisit(ObjectiveId, Rack, Year, ObserveOnly, pocket, replicate);
@@ -637,8 +652,6 @@ internal sealed class RackSession : IDisposable
         AfterThinning = Visit == RackVisit.AfterThinning;
         Teaching = Visit != RackVisit.Free;
         if (Teaching && ObserveOnly) ReadOnlyReason = "Look only   ·   No marking";
-        bool newSource = !refresh || !JToken.DeepEquals(fence["source"], next["source"]);
-        Follow(next);
         if (newSource)
         {
             Journal = null;
@@ -678,23 +691,47 @@ internal sealed class RackSession : IDisposable
         if (refresh)
         {
             if (areaId != null) Check((string)data["rack"]["areaId"] == areaId);
+            if (data["plannedPlanting"] is JArray plans)
+            {
+                var current = plans.OfType<JObject>().Select(p => (string)p["orderId"]).ToHashSet();
+                nearBeech.IntersectWith(current);
+                otherBeech.IntersectWith(current);
+            }
             PlantingSnapshot?.Invoke(data["plannedPlanting"]);
         }
-        else
-        {
-            if (data["rack"]["areaId"] is { Type: JTokenType.String } area && !string.IsNullOrWhiteSpace((string)area))
-                areaId = (string)area;
-            if (FreeWalk && !ObserveOnly && areaId != null)
-            {
-                try
-                {
-                    var status = await Request("status", quiet: true, timeoutMs: 1200);
-                    plantingSupported = IsTrue(status["draftPlanting"]) && IsTrue(status["draftPlantingRemoval"]);
-                }
-                catch (Exception) { /* An older or unreachable status route must leave marking available. */ }
-            }
-        }
         return data;
+    }
+
+    internal static bool OffersBeech(int year, string id, bool markingRack, bool validPin) =>
+        markingRack && year >= 8 && validPin &&
+        id is not ("s1-pocket" or "s1-replicate" or "s1-walk-mark" or "s1-after-thinning" or "s1-follow-up" or "s1-closing");
+
+    async Task ReadPlantingAccess(JObject data)
+    {
+        RackGroundPin pin = null;
+        if (data["walk"]?["groundPin"] is JObject target)
+        {
+            var others = Array.Empty<JObject>();
+            // A pin can point across the boundary. Reuse the same fenced scenery
+            // that will draw it, without granting edits outside the starting rack.
+            if (target["rackId"]?.Type == JTokenType.String && (string)target["rackId"] != areaId &&
+                data["stand"]?["rackCount"]?.Type == JTokenType.Integer)
+            {
+                pinInOtherRack = true;
+                others = await ReadScenery((int)data["stand"]["rackCount"]);
+                prefetched = others;
+            }
+            pin = RackGroundPin.Read(data, others);
+        }
+        bool guided = OffersBeech(Year, ObjectiveId, !ObserveOnly, pin != null);
+        if (!FreeWalk && !guided) return;
+        try
+        {
+            var status = await Request("status", quiet: true, timeoutMs: 1200);
+            plantingSupported = IsTrue(status["draftPlanting"]) && IsTrue(status["draftPlantingRemoval"]);
+            if (plantingSupported && guided) PlantingPin = pin;
+        }
+        catch (Exception) { /* An older or unreachable status route must leave marking available. */ }
     }
 
     // The free-play Replica has exactly the same tree IDs, recipe and manifest.
@@ -827,8 +864,15 @@ internal sealed class RackSession : IDisposable
 
     // Start these reads while Unity is planting the buffered trees. The registered
     // snapshot alone controls the lease, objectives, ranks, preferences and marks.
+    JObject[] prefetched;
     public Task<JObject[]> ReadScenery(int rackCount)
     {
+        if (prefetched != null)
+        {
+            var result = prefetched;
+            prefetched = null;
+            return Task.FromResult(result);
+        }
         // RackGround spans the stand, even where the 25 m tree buffer ends.
         neighbours = Enumerable.Range(0, rackCount).Where(i => i != Rack).ToArray();
         return Task.WhenAll(neighbours.Select(ReadNeighbour));
@@ -1120,6 +1164,8 @@ internal sealed class RackSession : IDisposable
                 Check(order == (string)item["orderId"]);
                 sincePlanting.Reset();
                 history.RemoveAt(PlantingIndex(order));
+                nearBeech.Remove(order);
+                otherBeech.Remove(order);
             }
             else
             {
@@ -1130,6 +1176,12 @@ internal sealed class RackSession : IDisposable
                 lastPlantZ = (float)item["zM"];
                 sincePlanting.Restart();
                 history.Add((order, null, areaId));
+                if (PlantingPin != null && (string)item["speciesId"] == "beech")
+                {
+                    // One metre (two minimum planting spacings) is guidance only.
+                    float dx = lastPlantX - PlantingPin.Point.x, dz = lastPlantZ - PlantingPin.Point.y;
+                    (dx * dx + dz * dz <= 1f ? nearBeech : otherBeech).Add(order);
+                }
             }
             PlantingConfirmed?.Invoke(result);
             return;
