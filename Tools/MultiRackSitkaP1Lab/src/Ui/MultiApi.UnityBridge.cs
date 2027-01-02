@@ -96,18 +96,22 @@ internal sealed partial class PlayerApi
     private Task BridgeStatusAsync(HttpContext context)
     {
         int remainingSeconds;
-        lock (multiHost.SyncLock) remainingSeconds = RemainingSecondsLocked();
-        return WriteJsonAsync(context, 200, new
+        JsonElement? lesson;
+        lock (multiHost.SyncLock)
         {
-            locked = remainingSeconds > 0, remainingSeconds, liveMarking = true, contract = BridgeContract,
-            // The walk registration accepts "preferences" (MultiApi.UnityBridge.Live.cs WalkPreferences).
-            walkPreferences = true,
-            // The proposals request accepts "planting" (MultiApi.UnityBridge.Planting.cs). An older server refuses that member.
-            draftPlantingRemoval = true,
-            draftPlanting = true,
-            groundPin = true,
-            draftSpotClear = true,
-        });
+            remainingSeconds = RemainingSecondsLocked();
+            CheckOpeningLocked();
+            lesson = walk?.ActiveLesson;
+        }
+        var status = new Dictionary<string, object>
+        {
+            ["locked"] = remainingSeconds > 0, ["remainingSeconds"] = remainingSeconds,
+            ["liveMarking"] = true, ["contract"] = BridgeContract, ["walkPreferences"] = true,
+            ["draftPlantingRemoval"] = true, ["draftPlanting"] = true, ["groundPin"] = true,
+            ["draftSpotClear"] = true, ["walkLesson"] = true,
+        };
+        if (lesson is { } active) status["lesson"] = active;
+        return WriteJsonAsync(context, 200, status);
     }
 
     private sealed record LeaseRequest(JsonElement LeaseId = default);

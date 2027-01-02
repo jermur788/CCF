@@ -2592,12 +2592,24 @@ function scenarioOneWoodlandOpen(st) {
   const lesson = activeLesson();
   return Boolean(lesson && lesson.starter && CHECKS.woodlandIsStarter(snapshotOf(st), { starter: lesson.starter }));
 }
-export function scenarioWalkStage(index) {
+// A free walk can have a lesson even when its current step has no scripted visit.
+function scenarioWalkContext() {
   const lesson = activeLesson();
-  if (!state.scenarioOneWoodland || lesson?.scenarioId !== 'scenario-1' || index < 0 ||
+  if (!state.scenarioOneWoodland || lesson?.scenarioId !== 'scenario-1' ||
       !CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter })) return null;
   const step = currentStep(lesson, lessonEntry(progress, lesson.lessonId));
-  if (lesson.stage === 3 && step) return step.id === 'plant-beech' ? 'plant-beech' : 'stage-three';
+  return step ? { lesson, step } : null;
+}
+
+export function scenarioWalkLesson() {
+  return scenarioWalkContext()?.lesson ?? null;
+}
+
+export function scenarioWalkStage(index) {
+  const context = scenarioWalkContext();
+  if (!context || index < 0) return null;
+  const { lesson, step } = context;
+  if (lesson.stage === 3) return step.id === 'plant-beech' ? 'plant-beech' : 'stage-three';
   const rack = rackIdsOf(state.view)?.[index];
   if (!step?.visit || !rack || !state.view.areas.some(area => area.areaId === rack) ||
       (step.walkRack && step.walkRack !== index + 1)) return null;

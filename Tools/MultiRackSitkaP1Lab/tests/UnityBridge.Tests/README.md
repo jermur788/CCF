@@ -133,6 +133,22 @@ Checks: `LiveMarkingTests.cs`. Spec: `specs/interactive-3d-marking-tutorial-v1/0
   resulting mark) and each mark result adds `tree` (the engine's resulting marks; null for an unknown ID).
   `requestId` is echoed first when sent.
 
+## Contract 2 walk lesson
+
+Only when **GET status** reports `walkLesson: true`, the page can include `lesson` in **POST walk**.
+For an active Scenario 1 lesson, Stages 1 and 2 send only `id` and `stage`. Stage 3 sends
+`{"id":"02-bringing-on-next-generation","stage":3,"plantSpeciesId":"beech"}` and Stage 4 sends
+`{"id":"s1-04-expanding-light","stage":4,"plantSpeciesId":"sessile-oak"}`, including on repeat and free walks.
+Omit the member in free play, other scenarios, or when paused or finished. Free walks keep `objective: null`.
+The desktop message never carries the lesson or adds a tutorial flag for it.
+
+The server checks shape only. Require a signed 32-bit integer `stage` and a string `id`. Optional
+`plantSpeciesId` is also a string. IDs take 1–64 characters without whitespace or control characters.
+Unknown fields, missing required fields, explicit nulls and invalid values return 400.
+During opening and walking the server echoes the supplied object as `lesson` in the walk reply and
+**GET status**, and as `walk.lesson` in **GET rack-snapshot**. Omitted members stay absent, never null.
+After return, cancellation or expiry, the lesson is absent and the snapshot's `walk` is null.
+
 ## Contract 2 planting and Undo
 
 Check both `draftPlanting` and `draftPlantingRemoval` on **GET status** before showing the planting tool.

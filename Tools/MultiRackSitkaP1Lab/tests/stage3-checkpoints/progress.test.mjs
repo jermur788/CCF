@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { walkLesson } from '../../src/Ui/multi/walk.js';
 import { stageThreeProgress } from '../../src/Ui/multi/tutorial/runner.js';
 import { lessonById, RETIRED_LESSON, scenarioOneLessonIds } from '../../src/Ui/multi/tutorial/curriculum.js';
 import { freshState, lessonEntry, salvageState } from '../../src/Ui/multi/tutorial/persistence.js';
@@ -37,3 +38,18 @@ for (const stage of [0, 1, 2, 3, 4]) {
     });
   }
 }
+
+test('walk registration sends only supported Scenario 1 lesson fields', () => {
+  const enabled = { walkLesson: true };
+  for (const [i, id] of stages.entries()) {
+    const lesson = lessonById(id);
+    const expected = { id, stage: i + 1 };
+    if (i === 2) expected.plantSpeciesId = 'beech';
+    if (i === 3) expected.plantSpeciesId = 'sessile-oak';
+    assert.deepEqual(walkLesson(enabled, lesson), { lesson: expected });
+    for (const old of [null, {}, { groundPin: true }, { walkLesson: false }, { walkLesson: 1 }])
+      assert.deepEqual(walkLesson(old, lesson), {});
+  }
+  for (const other of [null, lessonById('controls'), { scenarioId: 'scenario-2', stage: 3 }])
+    assert.deepEqual(walkLesson(enabled, other), {});
+});

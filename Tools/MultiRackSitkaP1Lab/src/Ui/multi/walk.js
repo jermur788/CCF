@@ -52,6 +52,14 @@ export function walkGroundPin(capabilities) {
   return capabilities?.groundPin === true && groundPin ? { groundPin } : {};
 }
 
+// Only registration carries the lesson. Free planting walks must keep their objective null.
+export function walkLesson(capabilities, lesson) {
+  if (capabilities?.walkLesson !== true || lesson?.scenarioId !== 'scenario-1') return {};
+  const { lessonId: id, stage } = lesson;
+  const plantSpeciesId = stage === 3 ? 'beech' : stage === 4 ? 'sessile-oak' : null;
+  return { lesson: plantSpeciesId ? { id, stage, plantSpeciesId } : { id, stage } };
+}
+
 export function walkMessage(bridgeUrl, rackIndex, walkKind, settings, walk, stage) {
   const marking = walkKind === 'rack' && settings.mode === 'mark' && walk.mode === 'mark' && walk.walkKind === 'rack';
   if (freeLessonWalk(stage)) {
@@ -142,7 +150,7 @@ export function walkTarget(active, tutorialStage) {
 
 // resumeWoodland shows the woodland under a walk that is already live, and returns true when Scenario 1 is still at its very
 // start, so that walk is its opening one. initWalk returns the function that starts Scenario 1's opening walk.
-export function initWalk(resumeWoodland, tutorialStage, showArea) {
+export function initWalk(resumeWoodland, tutorialStage, showArea, tutorialLesson) {
   const button = byId('walk-rack');
   const dialog = byId('walk-dialog');
   const cancel = byId('walk-cancel');
@@ -548,7 +556,7 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
         return;
       }
       const walk = await request('walk', { rackIndex: index, fence, ...settings,
-        ...walkPreferences(capabilities, readAutoSwitchToFell()), ...pin });
+        ...walkPreferences(capabilities, readAutoSwitchToFell()), ...pin, ...walkLesson(capabilities, tutorialLesson()) });
       const message = walkMessage(bridgeUrl, index, walkKind, settings, walk, stage);
       show(walk);
       if (!message || sessionId !== state.view?.sessionId) {

@@ -5,11 +5,49 @@ import { playSquares } from './square-session.mjs';
 import { firstBeech, queueBeech } from './beech-map.mjs';
 import { queueOak } from './oak-map.mjs';
 
-await playSquares(false, async ({ page, api, click, idle, step, shot }) => {
+await playSquares(true, async ({ page, api, click, idle, step, shot }) => {
   const view = () => api('multi/view');
   const command = async (route, body) => api('multi/' + route, { fence: (await api('multi/stand')).fence, ...body });
   const next = () => click('#tutorial-continue');
   const count = async () => (await view()).ecology.planted.filter(t => t.speciesId === 'sessile-oak').length;
+  const oakLesson = { id: 's1-04-expanding-light', stage: 4, plantSpeciesId: 'sessile-oak' };
+  async function walk(lesson, closing = false) {
+    await page.evaluate(() => {
+      window.launch = null;
+      window.chrome.webview.postMessage = message => {
+        if (message.type === 'ccf-walk-rack-3d') window.launch = message;
+      };
+    });
+    const registration = page.waitForResponse(r => r.url().endsWith('/unity-bridge/walk') && r.request().method() === 'POST');
+    await click('#walk-rack');
+    const response = await registration;
+    assert.equal(response.status(), 200);
+    const request = response.request().postDataJSON(), opened = await response.json();
+    const bridgeUrl = new URL('./', response.url()).href;
+    await page.waitForFunction(() => window.launch !== null);
+    assert.deepEqual(await page.evaluate(() => window.launch), { type: 'ccf-walk-rack-3d', bridgeUrl,
+      rackIndex: request.rackIndex, observeOnly: closing, walkKind: 'rack' });
+    const { leaseId } = await api('unity-bridge/lock', {});
+    try {
+      const status = await api('unity-bridge/status');
+      const snapshot = await api('unity-bridge/rack-snapshot?rack=' + request.rackIndex);
+      assert.equal(status.walkLesson, true);
+      for (const data of [request, opened, status, snapshot.walk, await api('unity-bridge/walk')]) {
+        if (lesson) assert.deepEqual(data.lesson, lesson);
+        else assert.ok(!('lesson' in data));
+      }
+      for (const data of [request, opened, snapshot]) {
+        if (closing) assert.equal(data.objective.id, 's1-closing');
+        else assert.equal(data.objective, null);
+      }
+      console.log('Walk', JSON.stringify({ request, reply: opened }));
+    } finally { await api('unity-bridge/unlock', { leaseId }); }
+    await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
+    await idle();
+    assert.ok(!('lesson' in await api('unity-bridge/status')));
+    assert.ok(!('lesson' in await api('unity-bridge/walk')));
+    assert.equal((await api('unity-bridge/rack-snapshot?rack=' + request.rackIndex)).walk, null);
+  }
   async function plan() {
     if (!await page.isVisible('#pane-plan')) await click('#workplan-open');
     await idle();
@@ -78,6 +116,7 @@ await playSquares(false, async ({ page, api, click, idle, step, shot }) => {
     return [view, ecology, stage4].map(withoutSession);
   }
 
+  await walk({ id: '02-bringing-on-next-generation', stage: 3, plantSpeciesId: 'beech' });
   await firstBeech(page, step);
   await queueBeech(page, 8);
   await step('review-plant-plan');
@@ -96,6 +135,8 @@ await playSquares(false, async ({ page, api, click, idle, step, shot }) => {
   await next();
   await step('independent');
   await shot('02-oak-goal');
+  await walk(oakLesson);
+  await walk(oakLesson);
   assert.equal(await count(), 0);
   await click('#advance-more');
   assert.ok(await page.isHidden('#skip-cycles-2'));
@@ -138,6 +179,7 @@ await playSquares(false, async ({ page, api, click, idle, step, shot }) => {
     window.diag = (await import('./multi/map/view25d/adapter.js')).getActiveView25dDiagnostics;
   });
   await step('cycle-review');
+  await walk(oakLesson);
   await skip(12, 20, true);
   await step('final-history');
   await page.locator('#skip-summary').scrollIntoViewIfNeeded();
@@ -161,10 +203,12 @@ await playSquares(false, async ({ page, api, click, idle, step, shot }) => {
   await click('#history-open');
   await click('#history-close');
   await step('closing');
-  await next();
+  await walk(oakLesson, true);
   await step('finish');
   await next();
+  await walk(null);
   await page.getByRole('button', { name: 'Continue in free play' }).click();
+  await walk(null);
   await skip(28, 36);
   await skip(36, 40);
   assert.ok(await page.isHidden('#learn-step [data-tutorial-step-id]'));

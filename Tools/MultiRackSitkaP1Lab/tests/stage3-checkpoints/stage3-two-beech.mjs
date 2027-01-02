@@ -212,17 +212,25 @@ await withFreshServer(async ({ baseUrl, url }) => {
       await shot('06-walk');
       const index = (await api('multi/view')).view.areas.findIndex(a => a.areaId === pin.rackId);
       assert.ok(index >= 0);
+      const lesson = { id: '02-bringing-on-next-generation', stage: 3, plantSpeciesId: 'beech' };
       let group;
       for (const attempt of ['failed', 'cancel', 'empty', 'refused', 'oak', 'beech']) {
         const previous = requests.length;
+        const registration = page.waitForResponse(r => r.url().endsWith('/unity-bridge/walk') && r.request().method() === 'POST');
         const status = page.waitForResponse(r => r.url().endsWith('/unity-bridge/status'));
         await click('#walk-rack');
         const flags = await (await status).json();
+        assert.equal(flags.walkLesson, true);
+        assert.ok(!('lesson' in flags));
         assert.equal(flags.draftPlanting, true);
         assert.equal(flags.draftPlantingRemoval, true);
         assert.equal(flags.draftSpotClear, true);
         await page.waitForFunction(n => launches.length > n, previous);
         const request = requests[previous], message = await page.evaluate(() => launches.at(-1));
+        const opened = await (await registration).json();
+        assert.deepEqual(request.lesson, lesson);
+        assert.deepEqual(opened.lesson, lesson);
+        assert.equal(opened.objective, null);
         assert.deepEqual(request.groundPin, pin);
         assert.equal(request.rackIndex, index);
         assert.equal(request.walkKind, 'rack');
@@ -234,19 +242,24 @@ await withFreshServer(async ({ baseUrl, url }) => {
         assert.equal(walk.mode, 'mark');
         assert.equal(walk.objective ?? null, null);
         assert.deepEqual(walk.groundPin, pin);
-        if (attempt === 'beech') console.log('Launch', JSON.stringify({ request, message: { ...message, bridgeUrl: '<session>/api/unity-bridge/' } }));
+        if (attempt === 'beech') console.log('Launch', JSON.stringify({ request, reply: opened, message: { ...message, bridgeUrl: '<session>/api/unity-bridge/' } }));
         if (attempt === 'failed') {
           await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
           await step('plant-beech');
           assert.match(await page.innerText('#learn-step'), /3D is unavailable.*Stand Map/s);
           continue;
         }
+        assert.deepEqual(walk.lesson, lesson);
+        assert.deepEqual((await api('unity-bridge/status')).lesson, lesson);
         if (attempt === 'cancel') await click('#walk-cancel');
         else {
           const { leaseId } = await api('unity-bridge/lock', {});
           try {
             const snap = await api('unity-bridge/rack-snapshot?rack=' + index);
             assert.equal(snap.rack.areaId, pin.rackId);
+            assert.deepEqual(snap.walk.lesson, lesson);
+            assert.deepEqual((await api('unity-bridge/status')).lesson, lesson);
+            assert.equal(snap.objective, null);
             if (attempt !== 'empty') {
               const first = (await orders())[0];
               const item = { kind: 'Plant', areaId: pin.rackId, speciesId: attempt === 'oak' ? 'sessile-oak' : 'beech',
@@ -269,6 +282,7 @@ await withFreshServer(async ({ baseUrl, url }) => {
           } finally { await api('unity-bridge/unlock', { leaseId }); }
         }
         await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
+        assert.ok(!('lesson' in await api('unity-bridge/status')));
         if (attempt === 'beech') break;
         if (attempt === 'oak') await occupiedPin();
         else {
@@ -323,6 +337,19 @@ await withFreshServer(async ({ baseUrl, url }) => {
       const planted = page.locator('#pj-facts div').filter({ hasText: 'Planted' });
       assert.equal(await planted.locator('dt').innerText(), 'Planted');
       assert.equal(await planted.locator('dd').innerText(), 'Year ' + living[0].plantingYear);
+
+      await click('#tutorial-dock-lessons');
+      await click('#tutorial-menu-pause');
+      await idle();
+      const paused = page.waitForResponse(r => r.url().endsWith('/unity-bridge/walk') && r.request().method() === 'POST');
+      await click('#walk-rack');
+      const response = await paused;
+      assert.equal(response.status(), 200);
+      assert.ok(!('lesson' in response.request().postDataJSON()));
+      assert.ok(!('lesson' in await response.json()));
+      assert.ok(!('lesson' in await api('unity-bridge/status')));
+      await click('#walk-cancel');
+      await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
     } catch (error) {
       console.error(await page.locator('#learn-step').textContent(), errors);
       if (output) await page.screenshot({ path: join(output, 'failure-' + width + '.png') });

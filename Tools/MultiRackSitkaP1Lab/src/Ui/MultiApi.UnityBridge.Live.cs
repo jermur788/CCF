@@ -284,7 +284,7 @@ internal sealed partial class PlayerApi
         CheckOpeningLocked();
         if (walk is not { State: "opening" or "walking" } current) return (false, null, null, null);
         return (current.Live?.Mode == "observe",
-            current.WithPin(new()
+            current.WithContext(new()
             {
                 ["walkId"] = current.Id, ["mode"] = current.Live?.Mode, ["walkKind"] = current.Live?.WalkKind,
                 ["preferences"] = current.Preferences.Wire(),
