@@ -50,6 +50,21 @@ public sealed class RackBeechPlayTests : InputTestFixture
                     areaModelVersion = "", ecologicalYear = 8, annualRevision = 8, workRevision = 0,
                     rngModelVersion = 1, growthModelVersion = 1, actionEligibleDbhThresholdMm = 170 } }
             });
+            if (objective == "s1-pocket")
+            {
+                walk.Remove("groundPin");
+                walk["preferences"] = JObject.FromObject(new { autoSwitchToFellAfterCropMark = false });
+                snapshot["walk"] = walk;
+                snapshot["stand"]["year"] = snapshot["fence"]["source"]["ecologicalYear"] = 0;
+                snapshot["trees"] = new JArray(Enumerable.Range(1, 5).Select(i => JObject.FromObject(new {
+                    treeId = $"MA-A-{i:0000}", areaId = "MA-A", rackIndex = 0, inBuffer = false,
+                    speciesId = "sitka-spruce", sitkaVisualForm = "CropInterior",
+                    xM = 3 * i, yM = 0, zM = 10, heightM = 17, dbhCm = 20, crownRadiusM = 1.5f, isLiving = true,
+                    cropTree = false, habitatTree = false, pendingFell = false, approvedFell = false,
+                    candidate = new { crop = i == 1, habitat = i == 3 }
+                })));
+                snapshot["rivalsOf"] = JObject.Parse("{'MA-A-0001':[{treeId:'MA-A-0002',rank:1}]}");
+            }
             var random = new System.Random();
             for (int attempt = 0; ; attempt++)
             {
@@ -74,6 +89,7 @@ public sealed class RackBeechPlayTests : InputTestFixture
                 {
                     var context = await listener.GetContextAsync();
                     using var response = context.Response;
+                    response.KeepAlive = false;
                     object reply;
                     switch (context.Request.Url.Segments.Last())
                     {
@@ -88,6 +104,16 @@ public sealed class RackBeechPlayTests : InputTestFixture
                         case "proposals":
                             using (var reader = new StreamReader(context.Request.InputStream))
                                 Request = JObject.Parse(await reader.ReadToEndAsync());
+                            if (Request["proposals"]?.First is JObject proposal)
+                            {
+                                string id = (string)proposal["treeId"], mark = (string)proposal["mark"];
+                                var tree = snapshot["trees"].Single(t => (string)t["treeId"] == id);
+                                tree[char.ToLowerInvariant(mark[0]) + mark.Substring(1)] = true;
+                                snapshot["fence"]["planStateRevision"] = (int)snapshot["fence"]["planStateRevision"] + 1;
+                                reply = new { requestId = Request["requestId"], fence = snapshot["fence"],
+                                    accepted = 1, rejected = 0, results = new[] { new { treeId = id, mark, accepted = true, tree } } };
+                                break;
+                            }
                             while (!Answer && listener.IsListening) await Task.Yield();
                             var item = (JObject)Request["planting"][0].DeepClone();
                             item["accepted"] = true;
@@ -145,8 +171,14 @@ public sealed class RackBeechPlayTests : InputTestFixture
 
     static readonly string[] Objectives = { null, "s1-gap" };
 
-    [UnityTest]
-    public IEnumerator WaymarkToDraft([ValueSource(nameof(Objectives))] string objective)
+    MonoBehaviour player;
+    VisualElement root;
+    object hud, display;
+    Keyboard keyboard;
+    Mouse mouse;
+    Action Draw;
+
+    IEnumerator OpenWalk(string objective)
     {
         previous = SceneManager.GetActiveScene();
         scene = SceneManager.CreateScene("Beech walk");
@@ -158,7 +190,7 @@ public sealed class RackBeechPlayTests : InputTestFixture
         var eye = new GameObject("Eye", typeof(Camera)) { tag = "MainCamera" };
         eye.transform.SetParent(body.transform);
         eye.transform.localPosition = Vector3.up * 1.65f;
-        var player = (MonoBehaviour)body.AddComponent(Runtime("ForestPlayer"));
+        player = (MonoBehaviour)body.AddComponent(Runtime("ForestPlayer"));
         player.enabled = false;
         player.GetType().GetField("view", Private).SetValue(player, eye.transform);
         body.SetActive(true);
@@ -166,16 +198,17 @@ public sealed class RackBeechPlayTests : InputTestFixture
         panel = ScriptableObject.CreateInstance<PanelSettings>();
         panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("ScenarioOneUiTheme");
         page.panelSettings = panel;
-        var root = page.rootVisualElement;
+        root = page.rootVisualElement;
         root.styleSheets.Add(Resources.Load<StyleSheet>("ScenarioOneUi"));
         root.styleSheets.Add(Resources.Load<StyleSheet>("WalkOverlays"));
-        var hud = Activator.CreateInstance(Runtime("RackWalkHud"), root);
-        var display = Activator.CreateInstance(Runtime("RackDisplay"));
+        hud = Activator.CreateInstance(Runtime("RackWalkHud"), root);
+        display = Activator.CreateInstance(Runtime("RackDisplay"));
         Call(hud, "Show", true);
         map = new Map(objective);
         string[] args = { "--ccf-bridge-url=" + map.Url, "--ccf-bridge-rack=0", "--ccf-walk-kind=rack" };
         session = (IDisposable)Activator.CreateInstance(Runtime("RackSession"), Private, null, new object[] { args, null }, null);
-        stand = Activator.CreateInstance(Runtime("RackStand"), session, null, Array.Empty<ResourceRequest>());
+        var art = new GameObject("Trees").AddComponent(Runtime("ForestTreeSpawner"));
+        stand = Activator.CreateInstance(Runtime("RackStand"), session, art, Array.Empty<ResourceRequest>());
         IEnumerator<float> Build(JObject data) => (IEnumerator<float>)Call(stand, "PlantRack", player, data);
         walk = (Task)Call(session, "Walk", (Func<JObject, IEnumerator<float>>)Build, (Action<float>)(_ => { }));
         float until = Time.realtimeSinceStartup + 20;
@@ -183,11 +216,78 @@ public sealed class RackBeechPlayTests : InputTestFixture
             yield return null;
         Assert.That(map.Failure, Is.Null);
         Assert.That(Get(session, "Problem"), Is.Null);
-        Assert.That(Get(session, "CanPlant"), Is.True, "registered Year 8 marking rack with waymark");
+        Assert.That(Get(session, "Ready"), Is.True);
         var update = stand.GetType().GetMethods().Single(m => m.Name == "UpdateHud" && m.GetParameters().Length == 5);
-        void Draw() => update.Invoke(stand, new object[] { hud, false, display, true, CursorLockMode.Locked });
-        var keyboard = InputSystem.AddDevice<Keyboard>();
-        var mouse = InputSystem.AddDevice<Mouse>();
+        Draw = () => update.Invoke(stand, new object[] { hud, false, display, true, CursorLockMode.Locked });
+        keyboard = InputSystem.AddDevice<Keyboard>();
+        mouse = InputSystem.AddDevice<Mouse>();
+    }
+
+    [UnityTest]
+    public IEnumerator OpeningShortcutWaitsForFiveConfirmedMarks()
+    {
+        yield return OpenWalk("s1-pocket");
+        var menu = (MonoBehaviour)new GameObject("Menu").AddComponent(Runtime("StandaloneSessionMenu"));
+        menu.enabled = false;
+        void Bind(string name, object value) => menu.GetType().GetField(name, Private).SetValue(menu, value);
+        Bind("bridge", session);
+        Bind("player", player);
+        Bind("rackStand", stand);
+        var card = new VisualElement();
+        Bind("card", card);
+        Button PauseReturn()
+        {
+            menu.GetType().GetMethod("PauseCard", Private).Invoke(menu, null);
+            return card.Query<Button>().ToList().Single(b => b.text.Contains("Return to Stand Map"));
+        }
+        IEnumerator Shortcut()
+        {
+            Press(keyboard.f10Key);
+            yield return null;
+            menu.GetType().GetMethod("BridgeUpdate", Private).Invoke(menu, new object[] { true });
+            Release(keyboard.f10Key);
+            yield return null;
+        }
+        Assert.That(PauseReturn().enabledSelf, Is.False);
+        Assert.That(card.Query<Label>().ToList().Any(l => l.text == "Finish the opening marks first."), Is.True);
+        yield return Shortcut();
+        Assert.That(Get(session, "Closing"), Is.False);
+        IEnumerator Tap(UnityEngine.InputSystem.Controls.ButtonControl button)
+        {
+            Press(button);
+            yield return null;
+            Draw();
+            Release(button);
+            yield return null;
+            Draw();
+        }
+        yield return Tap(keyboard.enterKey);
+        for (int i = 1; i <= 5; i++)
+        {
+            Camera.main.transform.SetPositionAndRotation(new Vector3(3 * i, 1.6f, 8), Quaternion.identity);
+            Physics.SyncTransforms();
+            Draw();
+            if (i != 5) yield return Tap(i == 2 ? keyboard.xKey : i == 3 ? keyboard.hKey : keyboard.cKey);
+            yield return Tap(mouse.leftButton);
+            float until = Time.realtimeSinceStartup + 4;
+            while (((bool)Get(session, "Sending") || (bool)Get(session, "ReadingOwed")) && Time.realtimeSinceStartup < until)
+                yield return null;
+            Assert.That(map.Failure, Is.Null);
+            Assert.That((string)map.Request?["proposals"]?[0]?["treeId"], Is.EqualTo($"MA-A-{i:0000}"));
+            Assert.That(PauseReturn().enabledSelf, Is.EqualTo(i == 5));
+        }
+        yield return Shortcut();
+        Assert.That(Get(session, "Closing"), Is.True);
+        while (!walk.IsCompleted) yield return null;
+        Assert.That(map.Unlocked, Is.True);
+    }
+
+    [UnityTest]
+    public IEnumerator WaymarkToDraft([ValueSource(nameof(Objectives))] string objective)
+    {
+        yield return OpenWalk(objective);
+        Assert.That(Get(session, "CanPlant"), Is.True, "registered Year 8 marking rack with waymark");
+        float until;
         Draw();
         yield return null;
         var tasks = root.Q(className: "walk-objectives");

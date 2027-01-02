@@ -76,7 +76,7 @@ public sealed partial class StandaloneSessionMenu : MonoBehaviour
     }
     private void Update()
     {
-        if (bridge != null && BridgeUpdate()) return;
+        if (bridge != null && BridgeUpdate(Application.isFocused)) return;
         // The startup screen is left only through its own buttons, never by F10. In walk-the-stand mode Esc does the same as F10;
         // the older screens use Esc to step back, so there it stays theirs.
         Keyboard keyboard = Keyboard.current;

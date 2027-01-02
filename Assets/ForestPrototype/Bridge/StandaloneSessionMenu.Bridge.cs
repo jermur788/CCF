@@ -233,10 +233,10 @@ public sealed partial class StandaloneSessionMenu
         player.Travel(pace, false, Time.deltaTime);
     }
 
-    bool BridgeUpdate()
+    bool BridgeUpdate(bool focused)
     {
         // Wait for the registered visit before accepting the shortcut. Window close is independent.
-        if (bridge.Ready && !bridge.Finished && !bridge.Closing && Application.isFocused &&
+        if (bridge.Ready && !bridge.Finished && !bridge.Closing && focused &&
             Keyboard.current?.f10Key.wasPressedThisFrame == true) ReturnToManagement();
         if (IsOpen && pauseReturn?.panel != null && pauseReturn.enabledSelf == ReturnLocked)
             PauseCard();
