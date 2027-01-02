@@ -1,7 +1,7 @@
 // Tutorial runner (SPEC-multi-2d-tutorial-part1-v1 §5.1, §5.2, TUT-P1-R03, R06, R08–R14, R22).
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
-import { CHECKS, plantedBeech, secondBeechExecutionYear, workPlanEmpty, wasThinned, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, extendBasis, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackHasFellingThisYear, rackIdsOf, rackThinningUnderWay, reductionPercent, reviewTargetOf, sameExtendBasis, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
+import { CHECKS, oakProgress, plantedBeech, secondBeechExecutionYear, workPlanEmpty, wasThinned, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, extendBasis, firstHalfRecap, hasWholeWoodlandProvenance, isCheckable, newRackMarks, newlyMarkedCrop, plantingLogMatchesView, plantingLogWanted, progressFigures, rackHasFellingThisYear, rackIdsOf, rackThinningUnderWay, reductionPercent, reviewTargetOf, sameExtendBasis, stageFourYear, thinningTotalReduction, updateRack1ReleaseLinks } from './checks.js';
 import { CHROME, RETIRED_LESSON, controlIcon, decorateControls, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOneLessonIds, scenarioOnePlan, scenarioOneReplayReady, scenarioOneRestartPlan, staleScenarioOneProgress } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
@@ -1644,6 +1644,13 @@ function stepCard(entry, step, view) {
   }
   if (step.id === 'review' && !view.areas.some(area => area.cropTreeIds.length)) return { ...step,
     how: 'There are no marked Crop Trees. Read a living tree in the Tree panel and compare the crowns you can see.' };
+  if (step.id === 'independent') {
+    const { planted, ready } = oakProgress(state);
+    if (ready) return { ...step, prompt: 'Check the Sessile oak in Work Plan.',
+      how: view.approved ? 'Choose Execute to plant the oak.' : 'Choose Approve, then Execute. Earlier plantings count too.' };
+    if (view.approved) return { ...step, how: 'Open Work Plan and choose Edit plan to add more oak, or Execute to carry out the approved work first.' };
+    if (planted === 1) return { ...step, prompt: 'One Sessile oak planted. Find a second spot.' };
+  }
   if (step.id === 'inspect-gap') {
     if (state.overlay === 'light') return { ...step,
       prompt: 'Look for dappled shade in Low or Moderate light.',
@@ -2803,6 +2810,14 @@ export function tutorialAfterRender(st) {
         ? entry.baselines.review : captureBaseline(snapshot, 'follow-up');
       dirty = true;
     }
+    // Older independent decisions and earlier slots may have no oak. Only
+    // revisit this goal in unfinished lessons, and leave later work alone.
+    if (lesson.stage === 4 && ['cycle-review', 'final-history', 'closing', 'finish'].includes(step.id) &&
+        oakProgress(snapshot).planted < 2) {
+      restartFromStep(lesson, entry, lesson.steps.find(card => card.id === 'independent'), snapshot);
+      step = currentStep(lesson, entry);
+      dirty = true;
+    }
     const noWork = entry.baselines[step.decisionId]?.noWork;
     if (step.decisionId && (!workPlanEmpty(snapshot) || (noWork && year <= noWork.year &&
         (noWork.sessionId !== st.view.sessionId || noWork.revision !== st.view.planStateRevision)))) {
@@ -2848,7 +2863,10 @@ export function tutorialAfterRender(st) {
       const prior = baseline;
       baseline = captureBaseline(snapshot, step.id);
       if (lesson.scenarioId === 'scenario-1' && step.id === 'cycle-review' &&
-          Number.isInteger(prior?.year) && prior.year <= baseline.year) baseline.year = prior.year;
+          Number.isInteger(prior?.reviewTargetYear) && prior.year <= baseline.year) {
+        baseline.year = prior.year;
+        baseline.reviewTargetYear = prior.reviewTargetYear;
+      }
       entry.baselines[step.id] = baseline;
       dirty = true;
     } else if (baseline.reviewTargetYear === null) {

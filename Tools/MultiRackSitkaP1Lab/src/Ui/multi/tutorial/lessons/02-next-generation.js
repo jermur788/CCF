@@ -1,4 +1,4 @@
-import { STARTER, action, decision, read, visit } from './01-reading-releasing.js';
+import { STARTER, action, read, visit } from './01-reading-releasing.js';
 
 const base = { schemaVersion: 1, availability: 'available', scenarioId: 'scenario-1', starter: STARTER,
   extendTreatment: true, thenNowFrom: '01-reading-releasing', lenses: ['woodland', 'regeneration'] };
@@ -35,28 +35,29 @@ export const LESSON = Object.freeze({
 
 export const STAGE_4 = Object.freeze({
   ...base, lessonId: 's1-04-expanding-light', stage: 4, chapterLabel: 'Stage 4',
-  title: 'Stage 4 · Multi-Cycle Transformation Review',
-  blurb: 'Read the woodland’s history, manage an independent cycle and take a closing walk.',
-  completion: { title: 'Scenario 1 complete', note: 'The woodland is yours to manage. Save it if you’d like to come back.', pauseLabel: 'Continue in free play' },
+  title: 'Stage 4 · Making room for oak',
+  blurb: 'Find brighter gaps for Sessile oak, review the woodland and take a closing walk.',
+  completion: { title: 'Scenario 1 complete', note: 'Keep going towards Years 40–60 in 4- or 8-year steps. You can thin, plant or change your plan between steps.', pauseLabel: 'Continue in free play' },
   steps: [
-    action('cycle-rhythm', { id: 'historyOpened' }, 'Look back across the years. How has the woodland changed?',
-      'Open History. Compare early and recent readings in Overview. Look at the years when you carried out work.',
+    action('cycle-rhythm', { id: 'historyOpened' }, 'Where could you plant two Sessile oak?',
+      'Open History and compare the two racks over time. You can thin again or plant more if you like. For now, look for brighter gaps for the oak.',
       null, { spotlight: 'history' }),
     read('structure', 'Are the trees becoming more varied in size or species?',
-      'Close History. Open More, then Details and Woodland structure. Compare young growth in Regeneration with the crowns across both racks.',
+      'Close History. Open More, then Details and Woodland structure. Oak needs more light than beech. You can fell a few trees first to open a gap.',
       'Large trees and young growth tell different parts of the story. The 10–12 m guide is for maturity.',
       { historyTip: 'Compare early and recent readings. Close History, then use More and Details to check Woodland structure.' }),
-    decision('independent', 'cycle-rhythm'),
-    action('cycle-review', { id: 'independentReview' }, 'Let one more cycle pass.',
-      'Advance to the next four-year review.', null, { time: true, decisionId: 'independent' }),
-    action('final-history', { id: 'historyOpened' }, 'What changed after your decision?',
-      'Open History and compare the last two reviews.', null, { spotlight: 'history' }),
+    action('independent', { id: 'oakExecuted' }, 'Plant at least two Sessile oak in brighter gaps.',
+      'In Regeneration, choose Plant and Sessile oak. Right-click for light or use Light Guide. Look for Moderate or Bright. Click each square and choose Queue to Work Plan. If it’s too dark, fell a few trees or try the brightest free squares. The oak may struggle or die.'),
+    action('cycle-review', { id: 'yearReachedReviewTarget' }, 'Give the young trees time to grow.',
+      'Open the arrow beside Advance Year. Choose Skip to Review or Skip 8 years, then confirm.', null, { time: true }),
+    action('final-history', { id: 'historyOpened' }, 'How did the young trees fare?',
+      'Open History and compare the last two reviews. You can keep going towards Years 40–60 in 4- or 8-year steps. Stop to thin, plant or change your plan between steps.', null, { spotlight: 'history', time: true }),
     visit('closing', 'closing', null, 'Take a last walk through a rack you remember. What layers can you see?',
       'Choose Walk This Rack in 3D. Look up, between the trunks and down at younger growth. Return to the Stand Map when you’re ready.',
       null, 'Take one last look across a familiar rack.',
       'Compare History with the canopy in Overhead (O) and the young growth in Regeneration. What layers can you see?',
-      { historyTip: 'Compare the last two reviews. Then close History and revisit a familiar rack.' }),
+      { time: true, historyTip: 'Compare the last two reviews. Then close History and revisit a familiar rack.' }),
     read('finish', 'The woodland is yours to manage.', 'Choose Finish Scenario 1 to continue in free play. Save your woodland if you’d like to come back.',
-      null, { continueLabel: 'Finish Scenario 1' }),
+      null, { time: true, continueLabel: 'Finish Scenario 1' }),
   ],
 });

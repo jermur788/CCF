@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { chromiumLaunchArgs, defaultChromiumExecutable, withFreshServer } from '../shared/chromium-boot.mjs';
 import { throughIntroduction, beginFromBriefing } from '../shared/opening-flow.mjs';
+import { queueOak } from './oak-map.mjs';
 import { firstBeech, pinBeech, queueBeech, square } from './beech-map.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -332,7 +333,12 @@ async function play({ url, baseUrl }, route) {
     await step('structure');
     await next();
     await step('independent');
-    await click('#tutorial-no-work');
+    await queueOak(page, true);
+    await queueOak(page);
+    for (const id of ['workplan-open', 'approve', 'execute']) {
+      await cue('#' + id);
+      await click('#' + id);
+    }
     await step('cycle-review');
     await skip();
     await step('final-history');

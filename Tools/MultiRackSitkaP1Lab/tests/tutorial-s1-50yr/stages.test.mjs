@@ -103,13 +103,17 @@ function passingState(spec, branch = 0) {
       case 'rackOneCrops': f.cropIds = Array.from({ length: p.min }, (_, i) => 'c' + i); break;
       case 'firstThinningDone': f.events = [{ areas: RACKS.map(areaId => ({ areaId, fells: [{}] })) }]; break;
       case 'cycleExecuted': f.workRevision++; break;
-      case 'independentReview': base.year = 12; f.year = 16; break;
+      case 'yearReachedReviewTarget': base.year = 12; base.reviewTargetYear = 16; f.year = 20; break;
       case 'beechQueued':
         f.orders = Array.from({ length: p.min }, (_, i) => ({ kind: 'Plant', speciesId: 'beech', areaId: 'MA-B', xm: 23, zm: 12 + i }));
         break;
       case 'beechSpotReady':
         f.orders = [{ kind: 'Plant', speciesId: 'beech', areaId: 'MA-B', xm: 23, zm: 12 }];
         f.groundPin = { rackId: 'MA-B', x: 23, z: 12.5 };
+        break;
+      case 'oakExecuted':
+        f.orders = [];
+        f.planted = ['one', 'two'].map(juvenileId => ({ juvenileId, areaId: 'MA-B', speciesId: 'sessile-oak' }));
         break;
       case 'beechExecuted':
         f.orders = [];
@@ -185,7 +189,7 @@ function snapshotOf(f, over = {}) {
 }
 
 // Checks that never read the step baseline (the rest fail closed without one).
-const BASELINE_FREE = ['firstThinningDone', 'rackOneCrops', 'beechQueued', 'beechSpotReady', 'beechExecuted', 'rack1Habitat', 'rackHasHabitat', 'woodlandIsStarter', 'yearAtLeast', 'competitionShownForCropTree', 'pendingFellPresent', 'habitatTreeCountAtLeast',
+const BASELINE_FREE = ['firstThinningDone', 'rackOneCrops', 'beechQueued', 'beechSpotReady', 'beechExecuted', 'oakExecuted', 'rack1Habitat', 'rackHasHabitat', 'woodlandIsStarter', 'yearAtLeast', 'competitionShownForCropTree', 'pendingFellPresent', 'habitatTreeCountAtLeast',
   'workPlanEmpty', 'historyOpened', 'standInspectionOpened', 'broadleafPlantQueued', 'cropTreeCountAtLeast', 'approvedFellPlanPresent'];
 const EMPTY = snapshotOf(passingState({ all: [] }).facts);
 let actionSteps = 0;
