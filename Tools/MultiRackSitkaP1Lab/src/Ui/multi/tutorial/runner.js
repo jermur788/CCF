@@ -1644,6 +1644,9 @@ function stepCard(entry, step, view) {
         'Click a square and read the light level first. Check for seedlings, bramble and bracken. Compare another square or choose Continue.' };
     if (!byId('overlays-panel').hidden) return { ...step, how: 'Choose Light Guide. Look for Low or Moderate light.' };
   }
+  if (step.id === 'pin-beech' && state.groundPin && !CHECKS.beechSpotReady(state)) return { ...step,
+    how: 'That square already has a tree planned or planted. Pick a second, empty square in dappled shade. ' +
+      (view.approved ? 'Open Work Plan and choose Edit plan before planting.' : 'Use Inspect Cell to move the pin.') };
   if (['choose-planting', 'pin-beech', 'plant-beech'].includes(step.id) && view.approved) return { ...step,
     how: 'Your Work Plan is approved. Open Work Plan and choose Edit plan before planting.' };
   if (step.id === 'choose-planting' && siteUnavailable()) return { ...step,

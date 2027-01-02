@@ -87,6 +87,7 @@
 .pv .title-load{position:absolute;z-index:2;left:calc(var(--x) + var(--step)*2 + .3cqw);bottom:12.6cqw;width:29cqw;color:var(--lt);
   text-shadow:0 .06cqw .16cqw rgba(0,0,0,.75),0 0 .7cqw rgba(0,0,0,.6)}
 .pv .title-load label{display:block;font-size:1.15cqw;font-weight:500;line-height:1.4;white-space:nowrap}
+.pv .title-version{position:absolute;right:0;top:calc(100% + .55cqw);font-size:1cqw;font-weight:500}
 .pv .title-load progress{display:block;appearance:none;width:100%;height:.4cqw;margin-top:.6cqw;border:0;border-radius:99cqw;overflow:hidden;background:rgba(238,243,230,.28)}
 .pv .title-load progress::-webkit-progress-bar{background:transparent}
 .pv .title-load progress::-webkit-progress-value{border-radius:99cqw;background:var(--acc);transition:width .35s ease-out}

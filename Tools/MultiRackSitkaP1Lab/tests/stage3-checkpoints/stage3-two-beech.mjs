@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { chromiumLaunchArgs, defaultChromiumExecutable, withFreshServer } from '../shared/chromium-boot.mjs';
 import { throughIntroduction } from '../shared/opening-flow.mjs';
-import { firstBeech, pinBeech, queueBeech } from './beech-map.mjs';
+import { firstBeech, pinBeech, queueBeech, square } from './beech-map.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const output = process.argv[2], width = Number(process.argv[3] || 1280), height = width * 9 / 16;
@@ -70,13 +70,66 @@ await withFreshServer(async ({ baseUrl, url }) => {
       await page.screenshot({ path: join(output, name + '-' + width + '.png') });
       assert.deepEqual(issues, [], name + ': ' + issues.join(', '));
     }
+    async function checkOverlays() {
+      await click('#overlays-toggle');
+      await page.locator('#overlays-panel').waitFor();
+      await shot('overlays');
+      // Check clipping before Playwright has a chance to scroll a button into view.
+      for (const kind of ['crop', 'habitat']) {
+        const button = page.locator('#cand-' + kind + '-toggle');
+        assert.ok(await button.isVisible());
+        assert.ok(await button.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          const panel = el.closest('#overlays-panel').getBoundingClientRect();
+          return r.top >= Math.max(0, panel.top) && r.bottom <= Math.min(innerHeight, panel.bottom) &&
+            r.left >= Math.max(0, panel.left) && r.right <= Math.min(innerWidth, panel.right) &&
+            el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        }), kind + ' switch fully visible and reachable');
+      }
+      for (const kind of ['crop', 'habitat']) {
+        // Selecting a candidate can close the panel to reveal its crown.
+        if (!await page.isVisible('#overlays-panel')) await click('#overlays-toggle');
+        const button = page.locator('#cand-' + kind + '-toggle');
+        await button.click();
+        assert.equal(await button.getAttribute('aria-pressed'), 'true');
+        await page.waitForFunction(k => store.state.candidates?.[k]?.some(t => t.treeId === store.selectedId()), kind);
+        await idle();
+      }
+    }
+    async function occupiedPin() {
+      await idle();
+      assert.equal(await page.locator('#learn-step [data-tutorial-step-id]').getAttribute('data-tutorial-step-id'), 'pin-beech');
+      assert.ok(await page.isVisible('#tutorial-how'));
+      assert.match(await page.innerText('#tutorial-how'), /second, empty square in dappled shade/i);
+    }
+    async function pinFirstSquare() {
+      if (!await page.evaluate(() => store.state.mapMode === 'cell')) await click('#mode-cell');
+      await square(page, 4);
+      await page.waitForFunction(() => store.state.cellDetail?.row === 4 && !store.state.cellLoading);
+      await click('#cell-pin');
+      await occupiedPin();
+    }
     async function plan() {
       if (!await page.isVisible('#pane-plan')) await click('#workplan-open');
       await idle();
     }
     try {
       await page.goto(url);
-      await throughIntroduction(page);
+      await throughIntroduction(page, { onPage: async n => {
+        if (n !== 0 || !desktop) return;
+        const title = page.locator('[data-intro-page="0"]');
+        await title.locator('img[src]').evaluate(img => img.decode());
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+          await Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished));
+        });
+        const version = title.locator('.title-version');
+        assert.ok(await version.isVisible());
+        assert.match(await version.innerText(), /^v\d+\.\d+$/);
+        assert.equal(await page.textContent('#opening-veil .title-version'), await version.innerText());
+        assert.doesNotMatch(await page.title() + await title.innerText(), /CCF-S1-/);
+        if (output) await page.screenshot({ path: join(output, 'opening-' + width + '.png') });
+      } });
       await click('#saves-open');
       if (!await page.isVisible('#checkpoint-agent')) await click('#playtest-checkpoints summary');
       await click('#checkpoint-agent');
@@ -101,10 +154,28 @@ await withFreshServer(async ({ baseUrl, url }) => {
         await step('pin-beech');
         await page.locator('#pane-plan [data-planting-remove]').first().click();
         await step('choose-planting');
+        await click('[data-pane-button="tree"]');
+        await queueBeech(page, 4);
+        await step('pin-beech');
+        await plan();
+        await click('#approve');
+        await page.locator('#execute:enabled').waitFor();
+        await pinFirstSquare();
+        assert.match(await page.innerText('#tutorial-how'), /Edit plan/);
+        await plan();
+        await click('#execute:enabled');
+        await page.waitForFunction(() => store.state.ecology.planted.some(t => t.isActive) && !store.state.busy);
+        await occupiedPin();
+        await click('[data-pane-button="tree"]');
+        await pinBeech(page, step);
         return;
       }
 
+      await pinFirstSquare();
+      await shot('same-square');
       const original = await pinBeech(page, step, 6);
+      await pinFirstSquare();
+      await pinBeech(page, step, 6);
       await click('#cell-pin');
       await step('pin-beech');
       await pinBeech(page, step, 6);
@@ -178,8 +249,11 @@ await withFreshServer(async ({ baseUrl, url }) => {
         }
         await page.locator('#walk-dialog').waitFor({ state: 'hidden' });
         if (attempt === 'beech') break;
-        await step('plant-beech');
-        assert.match(await page.innerText('#tutorial-how'), /second European beech.*try again/s);
+        if (attempt === 'oak') await occupiedPin();
+        else {
+          await step('plant-beech');
+          assert.match(await page.innerText('#tutorial-how'), /second European beech.*try again/s);
+        }
         assert.ok(await page.isEnabled('#walk-rack'));
         assert.equal((await orders()).filter(o => o.speciesId === 'beech').length, 1);
         if (attempt === 'oak') {
@@ -187,6 +261,7 @@ await withFreshServer(async ({ baseUrl, url }) => {
           await plan();
           await click('#pane-plan [data-planting-remove="' + oak.orderId + '"]');
           await step('plant-beech');
+          assert.match(await page.innerText('#tutorial-how'), /second European beech.*try again/s);
           await click('[data-pane-button="tree"]');
         }
       }
@@ -205,6 +280,19 @@ await withFreshServer(async ({ baseUrl, url }) => {
       assert.ok(!view.approved && !view.pending.length && !ecology.pendingPlanting.length && !ecology.approvedPlanting.length);
       console.log('Living beech', living.map(t => t.juvenileId));
       await shot('09-executed');
+      await checkOverlays();
+      if (await page.isVisible('#overlays-panel')) await click('#overlays-close');
+      await page.focus('#view25d-host');
+      await page.keyboard.press('q');
+      await page.waitForFunction(id => store.state.areaId === id && !store.state.busy, living[0].areaId);
+      await click('#side-more');
+      await click('#side-more-menu [data-pane-button="trees"]');
+      await click('[data-pj-select="' + living[0].juvenileId + '"]');
+      await page.locator('#pj-facts').waitFor();
+      await shot('planted');
+      const planted = page.locator('#pj-facts div').filter({ hasText: 'Planted' });
+      assert.equal(await planted.locator('dt').innerText(), 'Planted');
+      assert.equal(await planted.locator('dd').innerText(), 'Year ' + living[0].plantingYear);
     } catch (error) {
       console.error(await page.locator('#learn-step').textContent(), errors);
       if (output) await page.screenshot({ path: join(output, 'failure-' + width + '.png') });

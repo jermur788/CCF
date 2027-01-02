@@ -693,14 +693,27 @@ export function secondBeechExecutionYear(trees) {
   return years.length >= 2 ? years.sort((a, b) => a - b)[1] - 1 : null;
 }
 
+function plannedTrees(ecology) {
+  return [...listOf(ecology, 'pendingPlanting'), ...listOf(ecology, 'approvedPlanting')]
+    .filter(order => order.kind === 'Plant');
+}
+
 function beechQueued(snapshot, { min }) {
-  const orders = [...listOf(snapshot.ecology, 'pendingPlanting'), ...listOf(snapshot.ecology, 'approvedPlanting')];
-  return plantedBeech(snapshot).length + orders.filter(order => order.kind === 'Plant' && order.speciesId === 'beech').length >= min;
+  return plantedBeech(snapshot).length + plannedTrees(snapshot.ecology).filter(order => order.speciesId === 'beech').length >= min;
 }
 
 function beechSpotReady(snapshot) {
-  return Boolean(snapshot.groundPin && rackIdsOf(snapshot.view)?.includes(snapshot.groundPin.rackId)) ||
-    beechQueued(snapshot, { min: 2 });
+  // A second order (including one made on the Stand Map) is ready for review even if it now occupies the pin.
+  if (beechQueued(snapshot, { min: 2 })) return true;
+  const { groundPin: pin, ecology, view } = snapshot;
+  const size = ecology?.gridCellM;
+  if (!pin || !rackIdsOf(view)?.includes(pin.rackId) || !isNumber(pin.x) || !isNumber(pin.z) ||
+      !isNumber(size) || size <= 0) return false;
+
+  // Phase2Annual.Locator uses the grid column and row. A click and a pin can differ within one square.
+  const column = Math.floor(pin.x / size), row = Math.floor(pin.z / size);
+  const here = tree => tree.areaId === pin.rackId && Math.floor(tree.xm / size) === column && Math.floor(tree.zm / size) === row;
+  return !plannedTrees(ecology).some(here) && !listOf(ecology, 'planted').some(tree => tree.isActive && here(tree));
 }
 
 function beechExecuted(snapshot) {
