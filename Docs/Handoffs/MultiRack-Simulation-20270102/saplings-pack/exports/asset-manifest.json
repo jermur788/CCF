@@ -1,0 +1,841 @@
+{
+  "version": 1,
+  "units": "m",
+  "up": "+Y",
+  "ground": "Y = 0",
+  "pivot": [
+    0,
+    0,
+    0
+  ],
+  "tier": "Single hero mesh set, no LODs",
+  "licence": "Original CCF project work. No separate public licence assigned. Procedural materials. Reference image terms in references/SOURCES.md.",
+  "paths": "Relative to workshop root",
+  "assets": {
+    "Beech": {
+      "species": "Fagus sylvatica",
+      "dimensions_xyz_m": [
+        0.19905873,
+        0.71711649,
+        0.1177195
+      ],
+      "height_above_collar_m": 0.5369032,
+      "root_depth_m": 0.18021329,
+      "mesh_triangles": {
+        "Beech_Roots": 3888,
+        "Beech_Stem": 3906
+      },
+      "total_triangles": 7794,
+      "material": "Beech_Winter",
+      "texture_px": [
+        1024,
+        1024
+      ],
+      "files": [
+        {
+          "path": "source/Beech.blend",
+          "bytes": 1005540,
+          "sha256": "670e6db999a86a7a540a1947aab343e21af1d394b2b89c607ea3c472a209d1fd"
+        },
+        {
+          "path": "exports/fbx/Beech.fbx",
+          "bytes": 505036,
+          "sha256": "9e1e89fb8d5877c960862764ab4e4d3914c992460419ed1cf6803106fd6099b6"
+        },
+        {
+          "path": "exports/glb/Beech.glb",
+          "bytes": 4977564,
+          "sha256": "b0f61dccbf0ee1b35d93a6a1220638647af8cd885bdeda49ac1f8081b001a3e7"
+        },
+        {
+          "path": "exports/textures/Beech_BaseColor.png",
+          "bytes": 2170593,
+          "sha256": "ae9f3f0746de2e986773a2787384d5f9fbb105a468cd6d46010c8918de211ea2"
+        },
+        {
+          "path": "exports/textures/Beech_Normal.png",
+          "bytes": 1434316,
+          "sha256": "30e7b85d2d759e85bb40b5a1eed889667f2d1daa81a997d294f8c2e7e33e58bf"
+        },
+        {
+          "path": "exports/textures/Beech_Roughness.png",
+          "bytes": 602590,
+          "sha256": "97be13a76c4c579b7ae14833ec128556290150a02435b3fedee8bacae59b40a0"
+        },
+        {
+          "path": "exports/textures/Beech_UnityMask.png",
+          "bytes": 921442,
+          "sha256": "117a97120ead61da6c214138d569edb211a889bbd3691ded2ae4b558c0183d71"
+        }
+      ],
+      "verification": {
+        "raw": {
+          "nodes": [
+            {
+              "mesh": 0,
+              "name": "Beech_Roots"
+            },
+            {
+              "mesh": 1,
+              "name": "Beech_Stem"
+            },
+            {
+              "children": [
+                0,
+                1
+              ],
+              "name": "Beech"
+            }
+          ],
+          "materials": [
+            {
+              "name": "Beech_Winter",
+              "normalTexture": {
+                "index": 0
+              },
+              "pbrMetallicRoughness": {
+                "baseColorTexture": {
+                  "index": 1
+                },
+                "metallicFactor": 0,
+                "metallicRoughnessTexture": {
+                  "index": 2
+                }
+              }
+            }
+          ],
+          "images": [
+            {
+              "bufferView": 5,
+              "mimeType": "image/png",
+              "name": "Beech_Normal"
+            },
+            {
+              "bufferView": 6,
+              "mimeType": "image/png",
+              "name": "Beech_BaseColor"
+            },
+            {
+              "bufferView": 7,
+              "mimeType": "image/png",
+              "name": "Beech_Roughness"
+            }
+          ],
+          "meshes": {
+            "Beech_Roots": {
+              "triangles": 3888,
+              "min_m": [
+                -0.0793719,
+                -0.18021329,
+                -0.04501093
+              ],
+              "max_m": [
+                0.041859,
+                0.0,
+                0.0618104
+              ],
+              "shells": 102,
+              "inward_shells": 0,
+              "bad_edges": 0,
+              "inconsistent_winding": 0,
+              "zero_area": 0,
+              "opposed_face_normals": 0,
+              "opposed_corners": 0,
+              "bad_normal_lengths": 0,
+              "degenerate_uv": 0,
+              "uv_range": [
+                0.01949673891067505,
+                0.9797620177268982
+              ],
+              "bad_tangents": 0
+            },
+            "Beech_Stem": {
+              "triangles": 3906,
+              "min_m": [
+                -0.08997721,
+                0.0,
+                -0.0559091
+              ],
+              "max_m": [
+                0.10908152,
+                0.5369032,
+                0.05607336
+              ],
+              "shells": 60,
+              "inward_shells": 0,
+              "bad_edges": 0,
+              "inconsistent_winding": 0,
+              "zero_area": 0,
+              "opposed_face_normals": 0,
+              "opposed_corners": 0,
+              "bad_normal_lengths": 0,
+              "degenerate_uv": 0,
+              "uv_range": [
+                0.006000000052154064,
+                0.9900000095367432
+              ],
+              "bad_tangents": 0
+            }
+          }
+        },
+        "glb": {
+          "meshes": {
+            "Beech_Roots": {
+              "triangles": 3888,
+              "min_m": [
+                -0.0793719,
+                -0.0618104,
+                -0.18021329
+              ],
+              "max_m": [
+                0.041859,
+                0.04501093,
+                0.0
+              ],
+              "shells": 102,
+              "inward_shells": 0,
+              "bad_edges": 0,
+              "inconsistent_winding": 0,
+              "zero_area": 0,
+              "opposed_face_normals": 0,
+              "opposed_corners": 0,
+              "bad_normal_lengths": 0,
+              "degenerate_uv": 0,
+              "uv_range": [
+                0.020237982273101807,
+                0.980503261089325
+              ]
+            },
+            "Beech_Stem": {
+              "triangles": 3906,
+              "min_m": [
+                -0.08997721,
+                -0.05607336,
+                0.0
+              ],
+              "max_m": [
+                0.10908152,
+                0.0559091,
+                0.5369032
+              ],
+              "shells": 60,
+              "inward_shells": 0,
+              "bad_edges": 0,
+              "inconsistent_winding": 0,
+              "zero_area": 0,
+              "opposed_face_normals": 0,
+              "opposed_corners": 0,
+              "bad_normal_lengths": 0,
+              "degenerate_uv": 0,
+              "uv_range": [
+                0.006000000052154064,
+                0.9900000095367432
+              ]
+            }
+          },
+          "pivot_m": {
+            "Beech": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "Beech_Roots": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "Beech_Stem": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "parents": {
+            "Beech": null,
+            "Beech_Roots": "Beech",
+            "Beech_Stem": "Beech"
+          },
+          "materials": [
+            "Beech_Winter"
+          ],
+          "images": {
+            "Beech_BaseColor": [
+              1024,
+              1024
+            ],
+            "Beech_Roughness": [
+              1024,
+              1024
+            ],
+            "Beech_Normal": [
+              1024,
+              1024
+            ]
+          }
+        },
+        "fbx": {
+          "meshes": {
+            "Beech_Roots": {
+              "triangles": 3888,
+              "min_m": [
+                -0.0793719,
+                -0.06181041,
+                -0.18021329
+              ],
+              "max_m": [
+                0.041859,
+                0.04501092,
+                0.0
+              ],
+              "shells": 102,
+              "inward_shells": 0,
+              "bad_edges": 0,
+              "inconsistent_winding": 0,
+              "zero_area": 0,
+              "opposed_face_normals": 0,
+              "opposed_corners": 0,
+              "bad_normal_lengths": 0,
+              "degenerate_uv": 0,
+              "uv_range": [
+                0.020237967371940613,
+                0.980503261089325
+              ]
+            },
+            "Beech_Stem": {
+              "triangles": 3906,
+              "min_m": [
+                -0.08997721,
+                -0.05607332,
+                -0.0
+              ],
+              "max_m": [
+                0.10908152,
+                0.05590913,
+                0.5369032
+              ],
+              "shells": 60,
+              "inward_shells": 0,
+              "bad_edges": 0,
+              "inconsistent_winding": 0,
+              "zero_area": 0,
+              "opposed_face_normals": 0,
+              "opposed_corners": 0,
+              "bad_normal_lengths": 0,
+              "degenerate_uv": 0,
+              "uv_range": [
+                0.006000000052154064,
+                0.9900000095367432
+              ]
+            }
+          },
+          "pivot_m": {
+            "Beech_Roots": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "Beech_Stem": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "Beech": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "parents": {
+            "Beech_Roots": "Beech",
+            "Beech_Stem": "Beech",
+            "Beech": null
+          },
+          "materials": [
+            "Beech_Winter"
+          ],
+          "images": {
+            "Beech_BaseColor.png": [
+              1024,
+              1024
+            ],
+            "Beech_Normal.png": [
+              1024,
+              1024
+            ],
+            "Beech_Roughness.png": [
+              1024,
+              1024
+            ]
+          }
+        }
+      }
+    },
+    "Oak": {
+      "species": "Quercus petraea",
+      "dimensions_xyz_m": [
+        0.13052191,
+        0.69049536,
+        0.11816314
+      ],
+      "height_above_collar_m": 0.49677354,
+      "root_depth_m": 0.19372182,
+      "mesh_triangles": {
+        "Oak_Roots": 3366,
+        "Oak_Stem": 4494
+      },
+      "total_triangles": 7860,
+      "material": "Oak_Winter",
+      "texture_px": [
+        1024,
+        1024
+      ],
+      "files": [
+        {
+          "path": "source/Oak.blend",
+          "bytes": 1010346,
+          "sha256": "f3b8753cbb58bc85fd598c00e839398ee647a3d39e940fca26f57c40a57942ae"
+        },
+        {
+          "path": "exports/fbx/Oak.fbx",
+          "bytes": 509308,
+          "sha256": "15d59b8688df2d9ae0887b7989a35db0c86df410e0ec8db6734934e8b4fa28ba"
+        },
+        {
+          "path": "exports/glb/Oak.glb",
+          "bytes": 5004176,
+          "sha256": "068abc52021a9875516c5841beac243695428e2aafdbe5d9219290f737826c0d"
+        },
+        {
+          "path": "exports/textures/Oak_BaseColor.png",
+          "bytes": 2176214,
+          "sha256": "4f5a1b951eafe6d02a28185936a8f1d6ec0c96df99938ecd2c4f771d428d245e"
+        },
+        {
+          "path": "exports/textures/Oak_Normal.png",
+          "bytes": 1445400,
+          "sha256": "f1635ba308e3812b1080367f1979d1e99750044a723f5c7a70e45772fd2825a3"
+        },
+        {
+          "path": "exports/textures/Oak_Roughness.png",
+          "bytes": 606988,
+          "sha256": "0ae06a47da09131c47a16e214b24bc97fa1d118ff8bb62d8a53dbbbf8aefe91e"
+        },
+        {
+          "path": "exports/textures/Oak_UnityMask.png",
+          "bytes": 928007,
+          "sha256": "819fbe06ba5ec8913c4c5bdeba6db0d10785f274d4653efe7ea4b1ea00f6a0dc"
+        }
+      ],
+      "verification": {
+        "raw": {
+          "nodes": [
+            {
+              "mesh": 0,
+              "name": "Oak_Roots"
+            },
+            {
+              "mesh": 1,
+              "name": "Oak_Stem"
+            },
+            {
+              "children": [
+                0,
+                1
+              ],
+              "name": "Oak"
+            }
+          ],
+          "materials": [
+            {
+              "name": "Oak_Winter",
+              "normalTexture": {
+                "index": 0
+              },
+              "pbrMetallicRoughness": {
+                "baseColorTexture": {
+                  "index": 1
+                },
+                "metallicFactor": 0,
+                "metallicRoughnessTexture": {
+                  "index": 2
+                }
+              }
+            }
+          ],
+          "images": [
+            {
+              "bufferView": 5,
+              "mimeType": "image/png",
+              "name": "Oak_Normal"
+            },
+            {
+              "bufferView": 6,
+              "mimeType": "image/png",
+              "name": "Oak_BaseColor"
+            },
+            {
+              "bufferView": 7,
+              "mimeType": "image/png",
+              "name": "Oak_Roughness"
+            }
+          ],
+          "meshes": {
+            "Oak_Roots": {
+              "triangles": 3366,
+              "min_m": [
+                -0.0678947,
+                -0.19372182,
+                -0.05134675
+              ],
+              "max_m": [
+                0.05278035,
+                0.0,
+                0.06681639
+              ],
+              "shells": 87,
+              "inward_shells": 0,
+              "bad_edges": 0,
+              "inconsistent_winding": 0,
+              "zero_area": 0,
+              "opposed_face_normals": 0,
+              "opposed_corners": 0,
+              "bad_normal_lengths": 0,
+              "degenerate_uv": 0,
+              "uv_range": [
+                0.025411784648895264,
+                0.9840236306190491
+              ],
+              "bad_tangents": 0
+            },
+            "Oak_Stem": {
+              "triangles": 4494,
+              "min_m": [
+                -0.04325753,
+                0.0,
+                -0.03395216
+              ],
+              "max_m": [
+                0.06262721,
+                0.49677354,
+                0.05254123
+              ],
+              "shells": 72,
+              "inward_shells": 0,
+              "bad_edges": 0,
+              "inconsistent_winding": 0,
+              "zero_area": 0,
+              "opposed_face_normals": 0,
+              "opposed_corners": 0,
+              "bad_normal_lengths": 0,
+              "degenerate_uv": 0,
+              "uv_range": [
+                0.006000000052154064,
+                0.9900000095367432
+              ],
+              "bad_tangents": 0
+            }
+          }
+        },
+        "glb": {
+          "meshes": {
+            "Oak_Roots": {
+              "triangles": 3366,
+              "min_m": [
+                -0.0678947,
+                -0.06681639,
+                -0.19372182
+              ],
+              "max_m": [
+                0.05278035,
+                0.05134675,
+                0.0
+              ],
+              "shells": 87,
+              "inward_shells": 0,
+              "bad_edges": 0,
+              "inconsistent_winding": 0,
+              "zero_area": 0,
+              "opposed_face_normals": 0,
+              "opposed_corners": 0,
+              "bad_normal_lengths": 0,
+              "degenerate_uv": 0,
+              "uv_range": [
+                0.015976369380950928,
+                0.9745882153511047
+              ]
+            },
+            "Oak_Stem": {
+              "triangles": 4494,
+              "min_m": [
+                -0.04325753,
+                -0.05254123,
+                0.0
+              ],
+              "max_m": [
+                0.06262721,
+                0.03395216,
+                0.49677354
+              ],
+              "shells": 72,
+              "inward_shells": 0,
+              "bad_edges": 0,
+              "inconsistent_winding": 0,
+              "zero_area": 0,
+              "opposed_face_normals": 0,
+              "opposed_corners": 0,
+              "bad_normal_lengths": 0,
+              "degenerate_uv": 0,
+              "uv_range": [
+                0.006000000052154064,
+                0.9900000095367432
+              ]
+            }
+          },
+          "pivot_m": {
+            "Oak": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "Oak_Roots": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "Oak_Stem": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "parents": {
+            "Oak": null,
+            "Oak_Roots": "Oak",
+            "Oak_Stem": "Oak"
+          },
+          "materials": [
+            "Oak_Winter"
+          ],
+          "images": {
+            "Oak_BaseColor": [
+              1024,
+              1024
+            ],
+            "Oak_Roughness": [
+              1024,
+              1024
+            ],
+            "Oak_Normal": [
+              1024,
+              1024
+            ]
+          }
+        },
+        "fbx": {
+          "meshes": {
+            "Oak_Roots": {
+              "triangles": 3366,
+              "min_m": [
+                -0.0678947,
+                -0.0668164,
+                -0.19372182
+              ],
+              "max_m": [
+                0.05278035,
+                0.05134675,
+                0.0
+              ],
+              "shells": 87,
+              "inward_shells": 0,
+              "bad_edges": 0,
+              "inconsistent_winding": 0,
+              "zero_area": 0,
+              "opposed_face_normals": 0,
+              "opposed_corners": 0,
+              "bad_normal_lengths": 0,
+              "degenerate_uv": 0,
+              "uv_range": [
+                0.015976352617144585,
+                0.9745882153511047
+              ]
+            },
+            "Oak_Stem": {
+              "triangles": 4494,
+              "min_m": [
+                -0.04325753,
+                -0.0525412,
+                -0.0
+              ],
+              "max_m": [
+                0.06262721,
+                0.03395218,
+                0.49677354
+              ],
+              "shells": 72,
+              "inward_shells": 0,
+              "bad_edges": 0,
+              "inconsistent_winding": 0,
+              "zero_area": 0,
+              "opposed_face_normals": 0,
+              "opposed_corners": 0,
+              "bad_normal_lengths": 0,
+              "degenerate_uv": 0,
+              "uv_range": [
+                0.006000000052154064,
+                0.9900000095367432
+              ]
+            }
+          },
+          "pivot_m": {
+            "Oak_Roots": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "Oak_Stem": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "Oak": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "parents": {
+            "Oak_Roots": "Oak",
+            "Oak_Stem": "Oak",
+            "Oak": null
+          },
+          "materials": [
+            "Oak_Winter"
+          ],
+          "images": {
+            "Oak_BaseColor.png": [
+              1024,
+              1024
+            ],
+            "Oak_Normal.png": [
+              1024,
+              1024
+            ],
+            "Oak_Roughness.png": [
+              1024,
+              1024
+            ]
+          }
+        }
+      }
+    }
+  },
+  "comparisons": [
+    {
+      "path": "comparisons/Beech-model-1080p.png",
+      "bytes": 378471,
+      "sha256": "fe58237a0ffb8ef9ef5046b7c24fa09b3403f88f52f7e85bae4e5120b81c8f76",
+      "size": [
+        1920,
+        1080
+      ],
+      "distribution": "photo-free project review"
+    },
+    {
+      "path": "comparisons/Beech-model-720p.png",
+      "bytes": 255486,
+      "sha256": "eb3a4a4ca3f86a36ca711ba41a4e92073adb42bac71b2076bb414b38e296ab5c",
+      "size": [
+        1280,
+        720
+      ],
+      "distribution": "photo-free project review"
+    },
+    {
+      "path": "comparisons/Beech-private-1080p.png",
+      "bytes": 924355,
+      "sha256": "7dca35b3cca16d28cfb09ee9fdb93105b57137f61e7667c3b8479727b1c1775f",
+      "size": [
+        1920,
+        1080
+      ],
+      "distribution": "private reference"
+    },
+    {
+      "path": "comparisons/Beech-private-720p.png",
+      "bytes": 553379,
+      "sha256": "40fca8d6543f8bc890266c112e1d0cb809c9720dc84cd724680b616b66808736",
+      "size": [
+        1280,
+        720
+      ],
+      "distribution": "private reference"
+    },
+    {
+      "path": "comparisons/Oak-model-1080p.png",
+      "bytes": 379059,
+      "sha256": "ae6b069328fcf372d7d0f869a1631ad3c64cdf45607ff57f3e4d642f9d6ed705",
+      "size": [
+        1920,
+        1080
+      ],
+      "distribution": "photo-free project review"
+    },
+    {
+      "path": "comparisons/Oak-model-720p.png",
+      "bytes": 251050,
+      "sha256": "225b70189b77728f59ee42e0fecab73080884a6258e344df45187c26e0bf43cd",
+      "size": [
+        1280,
+        720
+      ],
+      "distribution": "photo-free project review"
+    },
+    {
+      "path": "comparisons/Oak-private-1080p.png",
+      "bytes": 573512,
+      "sha256": "f5c4d4fa2d9ccc89e6988a2df72a8a97fc6c0d59f900d5724d6bed72d422dece",
+      "size": [
+        1920,
+        1080
+      ],
+      "distribution": "private reference"
+    },
+    {
+      "path": "comparisons/Oak-private-720p.png",
+      "bytes": 354598,
+      "sha256": "3dbb66b2d2e2860faef34ab43ac8bfff537b24d76bfa3a34679dc046e91e53c8",
+      "size": [
+        1280,
+        720
+      ],
+      "distribution": "private reference"
+    },
+    {
+      "path": "comparisons/Three-uses-1080p.png",
+      "bytes": 1028304,
+      "sha256": "9e033cc7318224d9d0b3dc8cb63406f2f1dd36b4af252aeefe73d98f329e26e1",
+      "size": [
+        1920,
+        1080
+      ],
+      "distribution": "photo-free project review"
+    },
+    {
+      "path": "comparisons/Three-uses-720p.png",
+      "bytes": 563854,
+      "sha256": "c7aee6b114872b1a9a75b0a88df01b4ed813780f30a318d6c157f1d8db523563",
+      "size": [
+        1280,
+        720
+      ],
+      "distribution": "photo-free project review"
+    }
+  ],
+  "verification_basis": "Blender 4.5.9 empty scene per file, measured in Blender world XYZ (+Z up). Raw GLB accessors in exported XYZ (+Y up). Topology welded at exact duplicate positions per mesh. FBX header UpAxis 1 sign +1, unit scale 100 cm.",
+  "maps": {
+    "BaseColor": "sRGB",
+    "Normal": "Tangent +Y, linear",
+    "Roughness": "Grayscale linear",
+    "UnityMask": "Optional linear RGBA. Metallic 0, AO 1, detail mask 0, smoothness 1 minus roughness."
+  }
+}
