@@ -2742,11 +2742,15 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     return action(menuClosed ? more : skip);
   }
   const action = (node) => (node ? { node, role: 'action' } : null);
-  function beechControl(walkControl) {
-    if (state.view.approved || !desktopHost() || hooks.walkUnavailable?.('plant-beech')) {
+  function beechControl(step) {
+    // An occupied pin asks for another square even when the walk is unavailable.
+    if (step === 'plant-beech' && desktopHost() && !state.view.approved) return null; // The runner owns Walk and retry.
+    const movePin = step === 'pin-beech' && state.groundPin;
+    if (state.view.approved || (!movePin && (!desktopHost() || hooks.walkUnavailable?.('plant-beech')))) {
       return NEXT_ACTION_BY_STEP['choose-planting']();
     }
-    return walkControl;
+    const pin = byId('cell-pin');
+    return action(state.mapMode === 'cell' && onScreen(pin) && !pin.classList.contains('is-pinned') ? pin : byId('mode-cell'));
   }
   function inspectGapControl() {
     if (state.overlay !== 'light') {
@@ -2769,8 +2773,8 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     'choose-planting': () => state.view.approved ? viaPane('plan', byId('edit-approved')) :
       state.lens !== 'regeneration' ? action(document.querySelector('[data-lens-btn="regeneration"]'))
       : state.mapMode !== 'plant' ? action(byId('mode-plant')) : null,
-    'pin-beech': () => beechControl(action(byId(state.mapMode === 'cell' ? 'cell-pin' : 'mode-cell'))),
-    'plant-beech': () => beechControl(action(byId('walk-rack'))),
+    'pin-beech': () => beechControl('pin-beech'),
+    'plant-beech': () => beechControl('plant-beech'),
     'rack1-framework': draftingWaveControl,
     // The runner lights Walk This Rack in 3D until the second half is open on the map.
     'walk-mark': () => tutorialRack1Half() === 'second' ? draftingWaveControl() : null,
@@ -4258,7 +4262,7 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
       }
       // Layer 3 (TUT-P1-R14): a tutorial spotlight hides; the step, progress and pane are unchanged.
       // A tool's Esc hint also applies while the lesson points at its toggle.
-      if (state.mapMode === 'tree' && tutorialEscape()) {
+      if ((state.mapMode === 'tree' || byId('walk-rack').classList.contains('tutorial-spotlight')) && tutorialEscape()) {
         event.preventDefault();
         return;
       }

@@ -82,6 +82,7 @@ export function salvageState(value) {
     activeLessonId: typeof value.activeLessonId === 'string' ? value.activeLessonId : null,
     lessons,
     simplifyOverride: value.simplifyOverride === true,
+    ...(value.walkCueUsed === true ? { walkCueUsed: true } : {}),
     ...(value.mapWelcomePending === true ? { mapWelcomePending: true } : {}),
   };
 }
