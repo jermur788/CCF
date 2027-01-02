@@ -118,6 +118,7 @@ internal sealed class RackSpade : IDisposable
         deferred = draft;
         if (deferred) deferred.SetActive(false);
         Sample(action, 0, held);
+        PoseView(camera.transform, moveCamera: false);
     }
 
     void Finish()
@@ -156,6 +157,10 @@ internal sealed class RackSpade : IDisposable
             }
         }
         Sample(Playing, seconds, held);
+        // URP collects ordinary MeshRenderers before beginCameraRendering.
+        // Leave the stock at the rig's world pose, never at the sampling
+        // origin. The camera itself must wait until the aiming ray is done.
+        PoseView(eye, moveCamera: false);
         seconds += elapsed;
         if (!Working) seconds %= ClipFor(Playing).length;
     }
@@ -199,7 +204,7 @@ internal sealed class RackSpade : IDisposable
                 Time.frameCount, Playing, sampledTime * 24, held, Rig.transform.InverseTransformPoint(socket.position).y);
     }
 
-    internal void PoseView(Transform eye)
+    internal void PoseView(Transform eye, bool moveCamera = true)
     {
         var root = Rig.transform;
         Quaternion localLook = Quaternion.Inverse(root.rotation) * socket.rotation * correction;
@@ -230,8 +235,9 @@ internal sealed class RackSpade : IDisposable
             Vector3 stance = target - plantingYaw * new Vector3(.004f, 0, reach);
             float remaining = ClipFor(Playing).length - sampledTime;
             float weight = Mathf.SmoothStep(0, 1, Mathf.Min(sampledTime, remaining) / .48f);
-            eye.SetPositionAndRotation(Vector3.Lerp(eye.position, stance + plantingFacing * localEye, weight),
-                Quaternion.Slerp(eye.rotation, plantingFacing * localLook, weight));
+            if (moveCamera)
+                eye.SetPositionAndRotation(Vector3.Lerp(eye.position, stance + plantingFacing * localEye, weight),
+                    Quaternion.Slerp(eye.rotation, plantingFacing * localLook, weight));
             feet = Vector3.Lerp(feet, stance, weight);
             facing = Quaternion.Slerp(facing, plantingFacing, weight);
             soil = Mathf.Lerp(soil, target.y, weight);

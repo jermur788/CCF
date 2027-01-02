@@ -14,6 +14,7 @@ public sealed class RackSpadeTests
     {
         eye = new GameObject("Test eye", typeof(Camera)).GetComponent<Camera>();
         eye.enabled = false;
+        eye.transform.position = Vector3.up * 1.68f;
         eye.nearClipPlane = Near;
         eye.fieldOfView = VerticalFov;
         kit = new RackSpade(eye);
@@ -47,6 +48,27 @@ public sealed class RackSpadeTests
         Assert.That(whip.position.y, Is.EqualTo(.141f).Within(.002f));
         kit.Sample(RackSpade.Motion.Lift, 42 / 24f, "beech");
         Assert.That(whip.position.y, Is.GreaterThan(.85f));
+    }
+
+    [Test]
+    public void StockIsAtThePlayerBeforeCameraRendering()
+    {
+        Vector3 position = new(18, 1.68f, 20);
+        eye.transform.position = position;
+        kit.Tick("beech", .2f);
+        kit.Tick("beech", .2f);
+        var pouch = kit.Rig.GetComponentsInChildren<MeshRenderer>();
+        Assert.That(pouch.Length, Is.EqualTo(16));
+        foreach (var stem in pouch)
+            Assert.That(Vector3.Distance(stem.bounds.center, position), Is.LessThan(1.5f));
+
+        var spot = new Vector3(18, 0, 22);
+        kit.Start(RackSpade.Motion.Full, "beech", spot, null);
+        kit.Tick("beech", 61 / 24f);
+        kit.Tick("beech", 0);
+        var roots = kit.Rig.GetComponentsInChildren<MeshRenderer>().Single(r => r.name == "Beech_Roots");
+        Assert.That(Vector3.Distance(roots.bounds.center, spot), Is.LessThan(.7f));
+        Assert.That(eye.transform.position, Is.EqualTo(position));
     }
 
     [TestCase(false)]
