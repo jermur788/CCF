@@ -15,7 +15,8 @@ internal sealed class RackSpade : IDisposable
     readonly Camera camera;
     readonly Material material;
     readonly Avatar avatar;
-    readonly Transform socket;
+    readonly Transform socket, bar;
+    readonly Func<float, float, float> surfaceHeight;
     readonly Quaternion correction;
     readonly Renderer beech, oak, boots;
     internal readonly GameObject Rig;
@@ -32,9 +33,10 @@ internal sealed class RackSpade : IDisposable
     Pose before;
     float near, fov;
 
-    internal RackSpade(Camera camera)
+    internal RackSpade(Camera camera, Func<float, float, float> surfaceHeight = null)
     {
         this.camera = camera;
+        this.surfaceHeight = surfaceHeight;
         Rig = Object.Instantiate(Resources.Load<GameObject>(Model));
         // Player clips need the Generic binding table even when sampled by
         // hand. Build it from this instance to keep skeleton path strings
@@ -56,7 +58,9 @@ internal sealed class RackSpade : IDisposable
         boots = parts.Single(r => r.name == "lower_legs_and_boots");
         beech = parts.Single(r => r.name == "seedling_beech_hand");
         oak = parts.Single(r => r.name == "seedling_oak_hand");
-        socket = Rig.GetComponentsInChildren<Transform>().Single(t => t.name == "Socket_Eye");
+        var bones = Rig.GetComponentsInChildren<Transform>();
+        socket = bones.Single(t => t.name == "Socket_Eye");
+        bar = bones.Single(t => t.name == "Spade");
         var actions = Resources.LoadAll<AnimationClip>(Model);
         AnimationClip Clip(string name) => actions.Single(c => c.name == "Planting_Generic|Anim_" + name);
         clips = new[] { Clip("Spade_Idle"), Clip("Spade_Walk"), Clip("Plant_Full"), Clip("Plant_Short"), Clip("Lift_Out") };
@@ -158,30 +162,40 @@ internal sealed class RackSpade : IDisposable
         var root = Rig.transform;
         Quaternion localLook = Quaternion.Inverse(root.rotation) * socket.rotation * correction;
         Vector3 localEye = root.InverseTransformPoint(socket.position);
+        // The socket looks 59 degrees down at rest. Only the player's yaw
+        // belongs to the body. Pitch is free, even while easing into a stroke.
+        Quaternion yaw = Quaternion.Euler(0, eye.eulerAngles.y, 0);
+        Quaternion facing = yaw * Quaternion.Euler(0, 180, 0);
+        Vector3 feet = eye.position - facing * localEye;
+        float soil = eye.position.y - 1.68f;
+        if (surfaceHeight != null)
+        {
+            // The imported blade ends 923 mm down the spade bone. Rest it
+            // on the drawn litter, including on the downhill side of a slope.
+            Vector3 tip = feet + facing * root.InverseTransformPoint(bar.TransformPoint(Vector3.back * .923f));
+            var contact = Playing == Motion.Walk ? eye.position : tip;
+            soil = surfaceHeight(contact.x, contact.z);
+        }
+        // On steep uphill banks bury more blade instead of lifting sleeves
+        // through the eye. Keep the soil cut at the actual surface.
+        feet.y = Mathf.Min(soil, eye.position.y - 1.54f);
         if (Working)
         {
             // Centre the authored planting datum on the accepted ground point.
-            // Ease in and back out during the standing ends of each action.
-            Quaternion yaw = Quaternion.Euler(0, startLook.eulerAngles.y, 0);
-            Quaternion facing = yaw * Quaternion.Euler(0, 180, 0);
+            Quaternion plantingYaw = Quaternion.Euler(0, startLook.eulerAngles.y, 0);
+            Quaternion plantingFacing = plantingYaw * Quaternion.Euler(0, 180, 0);
             float reach = Playing == Motion.Full ? .756f : .521f;
-            Vector3 feet = target - yaw * new Vector3(.004f, 0, reach);
+            Vector3 stance = target - plantingYaw * new Vector3(.004f, 0, reach);
             float remaining = ClipFor(Playing).length - sampledTime;
             float weight = Mathf.SmoothStep(0, 1, Mathf.Min(sampledTime, remaining) / .48f);
-            eye.SetPositionAndRotation(Vector3.Lerp(eye.position, feet + facing * localEye, weight),
-                Quaternion.Slerp(eye.rotation, facing * localLook, weight));
+            eye.SetPositionAndRotation(Vector3.Lerp(eye.position, stance + plantingFacing * localEye, weight),
+                Quaternion.Slerp(eye.rotation, plantingFacing * localLook, weight));
+            feet = Vector3.Lerp(feet, stance, weight);
+            facing = Quaternion.Slerp(facing, plantingFacing, weight);
+            soil = Mathf.Lerp(soil, target.y, weight);
         }
-        Quaternion rotation = eye.rotation * Quaternion.Inverse(localLook);
-        // Let the tool fall below the horizon as the player looks up.
-        // Keep the eye calibration unchanged while looking down to work.
-        float lift = Working ? 0 : Mathf.InverseLerp(-.7f, .18f, eye.forward.y);
-        float drop = Mathf.Max(lowered * 1.3f, lift * .39f);
-        root.SetPositionAndRotation(eye.position - rotation * localEye - eye.up * drop, rotation);
-
-        // Held equipment draws over the woodland. Bury only the portion
-        // below the kit's soil plane, including the blade and root plug.
-        Vector3 up = root.up;
-        material.SetVector("_SoilPlane", new Vector4(up.x, up.y, up.z, .003f - Vector3.Dot(up, root.position)));
+        root.SetPositionAndRotation(feet - Vector3.up * (lowered * 1.3f), facing);
+        material.SetVector("_SoilPlane", new Vector4(0, 1, 0, .003f - soil));
     }
 
     void End(ScriptableRenderContext context, Camera eye)

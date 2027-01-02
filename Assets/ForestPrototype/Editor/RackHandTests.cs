@@ -190,6 +190,29 @@ public sealed class RackHandTests
         Assert.That(glass.GetComponent<MeshRenderer>().HasPropertyBlock(), Is.False);
     }
 
+    [TestCase(1280, 720)]
+    [TestCase(1920, 1080)]
+    public void LookDragStartsImmediatelyOutsideTheDrawnBezel(int width, int height)
+    {
+        eye.aspect = (float)width / height;
+        var tablet = new RackTabletBody();
+        anchor = eye.transform.Find(RackTabletBody.AnchorName);
+        tablet.Present();
+        anchor.localPosition = new Vector3(0, 0, .82f);
+        bool Held(float x, float y) => tablet.Contains(eye.WorldToScreenPoint(anchor.TransformPoint(
+            new Vector3(x, y, -RackTabletBody.GlassDepth))));
+        foreach (int side in new[] { -1, 1 })
+        {
+            Assert.That(Held(0, side * .085f), Is.True);
+            Assert.That(Held(0, side * .090f), Is.False);
+            Assert.That(Held(side * .133f, 0), Is.True);
+            Assert.That(Held(side * .134f, 0), Is.False);
+            Assert.That(Held(side * .132f, .084f), Is.False, "Rounded corner");
+        }
+        tablet.FullMap();
+        Assert.That(tablet.Contains(Vector2.zero), Is.True);
+    }
+
     [Test]
     public void MovedGlassMapsAllFourCornersToThePage()
     {

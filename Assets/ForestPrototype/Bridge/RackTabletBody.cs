@@ -19,8 +19,9 @@ using UnityEngine.UIElements;
 internal sealed class RackTabletBody
 {
     internal const string AnchorName = "TabletHandAnchor";
-    // Keep the original layout and input margin around the 16:10 glass, in metres.
+    // Keep the original layout and grip spacing around the 16:10 glass, in metres.
     internal static readonly Vector2 Case = new(.27f, .185f), Glass = new(.256f, .160f);
+    const float Bezel = .0052f, Thickness = .0045f, CaseOffset = .0002f;
     internal static readonly Vector3 GlassScale = new(Glass.x / .216f, Glass.y / .135f, 1);
     internal const float GlassDepth = .0092f;  // In front of the raised rim as well as the old recess.
     // Panel units along the glass. Text sizes in WalkOverlays.uss are in these.
@@ -77,15 +78,15 @@ internal sealed class RackTabletBody
     // enough room on the quad for the side visible from an oblique angle.
     static void FitCase(Transform shell, MeshRenderer glass)
     {
-        const float bezel = .0052f, thickness = .0045f, margin = .014f;
+        const float margin = .014f;
         var size = Glass + Vector2.one * (2 * margin);
         shell.localScale = new Vector3(size.x / .216f, size.y / .135f, 1);
-        shell.localPosition = glass.transform.localPosition + Vector3.forward * .0002f;
+        shell.localPosition = glass.transform.localPosition + Vector3.forward * CaseOffset;
         shell.GetComponent<MeshFilter>().sharedMesh = glass.GetComponent<MeshFilter>().sharedMesh;
         var frame = shell.GetComponent<MeshRenderer>();
         frame.sharedMaterial = glass.sharedMaterial;
         var properties = new MaterialPropertyBlock();
-        properties.SetVector("_Case", new Vector4(Glass.x / 2, Glass.y / 2, bezel, thickness));
+        properties.SetVector("_Case", new Vector4(Glass.x / 2, Glass.y / 2, Bezel, Thickness));
         properties.SetVector("_CaseScale", shell.localScale);
         frame.SetPropertyBlock(properties);
     }
@@ -179,9 +180,19 @@ internal sealed class RackTabletBody
     public bool Contains(Vector2 pointer)
     {
         if (full) return true;
-        var page = Hit(pointer);
-        return Mathf.Abs(page.x / ShortSide - .5f) <= .5f * Case.y / Glass.y &&
-            Mathf.Abs(page.y / LongSide - .5f) <= .5f * Case.x / Glass.x;
+        // Match both rounded faces in HeldScreen.CaseColour, including the visible side.
+        var ray = eye.ScreenPointToRay(pointer);
+        var origin = body.transform.InverseTransformPoint(ray.origin);
+        var direction = body.transform.InverseTransformDirection(ray.direction);
+        bool OnFace(float z)
+        {
+            const float radius = .0048f;
+            var point = origin + direction * ((z - origin.z) / direction.z);
+            var corner = new Vector2(Mathf.Abs(point.x), Mathf.Abs(point.y)) - Glass / 2 + Vector2.one * radius;
+            return Vector2.Max(corner, Vector2.zero).magnitude <= radius + Bezel;
+        }
+        float front = CaseOffset - GlassDepth;
+        return OnFace(front) || OnFace(front + Thickness);
     }
 
     public Vector2 Hit(Vector2 pointer)

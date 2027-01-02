@@ -145,7 +145,7 @@ public sealed partial class StandaloneSessionMenu
         StartupButton(column, "Controls / Help", ControlsHelpCard, false);
         StartupButton(column, "Quit", Quit, false);
 
-        Label build = StartupLabel(column, VersionLabel, 15, false, 0);
+        Label build = StartupLabel(column, DisplayVersion, 15, false, 0);
         build.style.marginTop = 28;
         FocusWhenReady(continueAvailable ? continueButton : start);
     }

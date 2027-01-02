@@ -57,7 +57,7 @@ public sealed partial class StandaloneSessionMenu
         progressFill.AddToClassList("opening-fill");
         track.Add(progressFill);
         opening.Add(track);
-        var version = StartupLabel(opening, VersionLabel, 16, false, 0);
+        var version = StartupLabel(opening, DisplayVersion, 16, false, 0);
         version.style.position = Position.Absolute;
         version.style.right = 28;
         version.style.bottom = 20;
@@ -250,7 +250,7 @@ public sealed partial class StandaloneSessionMenu
             pauseReturn.pickingMode = PickingMode.Ignore;
             StartupLabel(column, OpeningNote, 18, false, 8);
         }
-        StartupLabel(column, VersionLabel, 15, false, 0);
+        StartupLabel(column, DisplayVersion, 15, false, 0);
         FocusWhenReady(resume);
     }
 

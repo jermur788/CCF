@@ -36,6 +36,46 @@ internal sealed class RackGroundPin
         return Matches(snapshot) || neighbours.Any(Matches) ? new RackGroundPin(new Vector2((float)x, (float)z), label) : null;
     }
 
+    // Prefer a straight eight-metre approach along the starting rack. Keep the
+    // distance floor and the footprint even for a pin across a shared edge.
+    internal Vector2 Approach(RackMapSummary rack, Func<Vector2, bool> clear, Func<Vector2, float> obstruction)
+    {
+        Rect bounds = rack.Bounds;
+        Vector2? best = null;
+        float score = float.PositiveInfinity;
+        void Consider(Vector2 foot)
+        {
+            Vector2 offset = foot - Point;
+            float distance = offset.magnitude;
+            if (distance < 3 || !rack.Contains(foot)) return;
+            float across = bounds.height >= bounds.width ? offset.x : offset.y;
+            float cost = Mathf.Abs(distance - 8) + .5f * Mathf.Abs(across);
+            if (distance < 6 || distance > 10) cost += 20;
+            if (cost >= score || !clear(foot)) return;
+            // A clear view beats the ideal distance. If the pin itself is in
+            // a trunk, favour the longest unobstructed fraction of the view.
+            float blocked = obstruction(foot);
+            if (blocked > 0) cost += 1000 + blocked * 1000;
+            if (cost >= score) return;
+            best = foot;
+            score = cost;
+        }
+
+        // Try the preferred band first, then widen to the rack if necessary.
+        for (int i = 0; i < 72; i++)
+        {
+            float angle = i * Mathf.PI / 36;
+            var direction = new Vector2(Mathf.Sin(angle), Mathf.Cos(angle));
+            for (float distance = 6; distance <= 10; distance += .5f)
+                Consider(Point + direction * distance);
+        }
+        if (score >= 20)
+            for (float x = bounds.xMin + .5f; x < bounds.xMax; x += .5f)
+            for (float z = bounds.yMin + .5f; z < bounds.yMax; z += .5f)
+                Consider(new Vector2(x, z));
+        return best ?? throw new FormatException("No clear rack start at least three metres from the waymark.");
+    }
+
     static bool Coordinate(JToken token, out double value)
     {
         value = 0;

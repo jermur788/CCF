@@ -14,6 +14,50 @@ public sealed class RackFieldVisitTests
     static JObject Walk(string pin) => JObject.Parse(@"{rack:{areaId:'MA-A',polygon:[
         {xM:0,zM:0},{xM:20,zM:0},{xM:20,zM:40},{xM:0,zM:40}]},walk:{groundPin:" + pin + "}}");
 
+    [TestCase(10, 20)]
+    [TestCase(10, 0)]
+    [TestCase(10, 40)]
+    [TestCase(0, 20)]
+    [TestCase(20, 20)]
+    [TestCase(0, 0)]
+    [TestCase(20, 40)]
+    public void ApproachStaysInsideTheRackWithRoomToWalk(int x, int z)
+    {
+        var pin = RackGroundPin.Read(Walk($"{{x:{x},z:{z},rackId:'MA-A'}}"), new JObject[0]);
+        bool Clear(Vector2 p) => p.x >= 1 && p.x <= 19 && p.y >= 1 && p.y <= 39;
+        Vector2 start = pin.Approach(map, Clear, _ => 0);
+        Assert.That(Clear(start), Is.True);
+        Assert.That(Vector2.Distance(pin.Point, start), Is.InRange(6f, 10f));
+        Assert.That(Mathf.Abs(start.x - x), Is.LessThan(2));
+        if (x == 10) Assert.That(Mathf.Abs(start.y - z), Is.EqualTo(8).Within(.001f));
+    }
+
+    [Test]
+    public void ApproachMovesSidewaysForATrunkAndShortensOnlyForAClearView()
+    {
+        var pin = RackGroundPin.Read(Walk("{x:10,z:20,rackId:'MA-A'}"), new JObject[0]);
+        bool Clear(Vector2 p) => p.y > 20 && Vector2.Distance(p, new Vector2(10, 28)) > 1;
+        float Blocked(Vector2 p) => Mathf.Abs(p.x - 10) < 1.5f ? .5f : 0;
+        var start = pin.Approach(map, Clear, Blocked);
+        Assert.That(Clear(start), Is.True);
+        Assert.That(Blocked(start), Is.Zero);
+        Assert.That(Vector2.Distance(pin.Point, start), Is.InRange(6f, 10f));
+        var closer = pin.Approach(map, Clear, p => Vector2.Distance(pin.Point, p) <= 5 ? 0 : .5f);
+        Assert.That(Vector2.Distance(pin.Point, closer), Is.InRange(3f, 5f));
+        Assert.Throws<System.FormatException>(() => pin.Approach(map,
+            p => Vector2.Distance(pin.Point, p) < 3, _ => 0));
+    }
+
+    [Test]
+    public void DistantNeighbourPinStillStartsInTheWalkingRack()
+    {
+        var pin = RackGroundPin.Read(Walk("{x:18,z:20,rackId:'MA-A'}"), new JObject[0]);
+        var narrow = new RackMapSummary(0, new Rect(0, 0, 6, 40), new RackCrown[0]);
+        Vector2 start = pin.Approach(narrow, _ => true, _ => 0);
+        Assert.That(narrow.Contains(start), Is.True);
+        Assert.That(Vector2.Distance(pin.Point, start), Is.GreaterThanOrEqualTo(12));
+    }
+
     [Test]
     public void StandMapPinUsesItsOwnRackAndAnInclusivePolygonBeforeRounding()
     {

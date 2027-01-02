@@ -17,12 +17,9 @@ using Object = UnityEngine.Object;
 // player's own with the Lens, and back to the Woodland Map.
 public sealed class RackFirstWalkTests
 {
-    [TestCase("0.1.0", "v0.1")]
-    [TestCase("12.34.56", "v12.34")]
-    [TestCase("1.2", "v1.2")]
-    [TestCase("UNSTAMPED DEVELOPMENT BUILD", "")]
-    public void PlayerVersionShowsOnlyMajorAndMinor(string version, string label) =>
-        Assert.That(StandaloneSessionMenu.ShortVersion(version), Is.EqualTo(label));
+    [Test]
+    public void PlayerShowsTheStandMapVersion() =>
+        Assert.That(StandaloneSessionMenu.DisplayVersion, Is.EqualTo("v0.9"));
 
     [Test]
     public void NativeAndWalkTitlesUseTheBrowserOpeningTheWoodlandIn3DPicture()
