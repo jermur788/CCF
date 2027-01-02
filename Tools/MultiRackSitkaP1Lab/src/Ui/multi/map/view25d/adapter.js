@@ -438,6 +438,7 @@ export function createView25dRenderer() {
   let exampleMarker = null, halfOutline = null, reservedTint = null, reservedLabel = null;
   let proposalLabel = null;
   let pinMarker = null;
+  let cellMarker = null;
   let tagLayer = null;
   let tagFrame = null;
   let hoverPending = null;
@@ -872,6 +873,23 @@ export function createView25dRenderer() {
   }
 
   // Screen-sized like the field tags. Only the needle tip follows the sampled ground.
+  function placeCellMarker() {
+    const point = lastFrame?.cellDetail?.point;
+    const rack = point && currentBuild.areaBounds.get(point.rackId);
+    if (!rack) {
+      cellMarker?.remove();
+      cellMarker = null;
+      return;
+    }
+    if (!cellMarker) {
+      cellMarker = document.createElement('span');
+      cellMarker.className = 'inspected-square';
+      cellMarker.setAttribute('aria-hidden', 'true');
+      containerEl.append(cellMarker);
+    }
+    placeMarker(cellMarker, point, rack);
+  }
+
   function placeGroundPin() {
     const pin = lastFrame?.groundPin;
     const rack = pin && currentBuild.areaBounds.get(pin.rackId);
@@ -893,12 +911,16 @@ export function createView25dRenderer() {
       </svg>`;
       containerEl.append(pinMarker);
     }
+    placeMarker(pinMarker, pin, rack);
+  }
+
+  function placeMarker(marker, pin, rack) {
     const y = rack.sampler.sampleY(pin.x, pin.z);
     const point = new Vector3(pin.x, y, sceneZFromWorldZ(pin.z)).project(camera);
-    pinMarker.hidden = Math.abs(point.x) > 1 || Math.abs(point.y) > 1 || Math.abs(point.z) > 1;
+    marker.hidden = Math.abs(point.x) > 1 || Math.abs(point.y) > 1 || Math.abs(point.z) > 1;
     const { w, h } = containerSize();
-    pinMarker.style.left = Math.round((1 + point.x) * w / 2) + 'px';
-    pinMarker.style.top = Math.round((1 - point.y) * h / 2) + 'px';
+    marker.style.left = Math.round((1 + point.x) * w / 2) + 'px';
+    marker.style.top = Math.round((1 - point.y) * h / 2) + 'px';
   }
 
   function drawNow() {
@@ -914,6 +936,7 @@ export function createView25dRenderer() {
     placeExample();
     placeProposalLabel();
     placeFieldTags();
+    placeCellMarker();
     placeGroundPin();
     if (inspection && inspection.layer && typeof inspection.layer.renderOffscreen === 'function') {
       inspection.layer.renderOffscreen(renderer, camera);
@@ -3151,6 +3174,7 @@ export function createView25dRenderer() {
     surroundKey = null;
 
     onControlsChange = () => {
+      deps?.onCameraMove?.();
       clampControlsTarget();
       if (inspection) refreshInspectionBlockers(inspection, false); // walking round: other trees come into / leave the way
       followCameraMoveWithHover();
@@ -3179,10 +3203,12 @@ export function createView25dRenderer() {
       presses.move(event);
       // Any held button means a drag (orbit / pan) or a click in progress: no hover pill while it lasts.
       if (event.buttons !== 0) { hideHover('drag'); setTreeCursor(false); return; }
+      if (lastFrame?.mapMode === 'plant') deps?.onPlantHover?.(event.clientX, event.clientY, hitTestClientPoint);
       hoverPending = { x: event.clientX, y: event.clientY };
       if (!hoverRaf) hoverRaf = requestAnimationFrame(runHover);
     };
     onPointerLeave = () => {
+      deps?.onPlantLeave?.();
       pointerOverCanvas = false;
       hoverPending = null;
       hoverHold = null;
@@ -3289,6 +3315,11 @@ export function createView25dRenderer() {
       refreshCursorSoon(); // also after a 'released' chord, so the cursor does not stay on grab
       if (press.kind === 'released') return;
       if (press.button !== 0) {
+        if (press.button === 2 && press.kind === 'click' && !inspection &&
+            (lastFrame?.mapMode === 'plant' || lastFrame?.mapMode === 'cell')) {
+          const hit = hitTestClientPoint(event.clientX, event.clientY);
+          if (hit?.hitKind === 'ground') deps?.onSquareClick?.(hit, event.clientX, event.clientY);
+        }
         tryQuickMark(press.button, press.travelPx);
         return;
       }
@@ -3538,6 +3569,7 @@ export function createView25dRenderer() {
     hideHover('destroyed');
     exampleMarker = halfOutline = reservedTint = reservedLabel = null;
     proposalLabel = null;
+    cellMarker = null;
     pinMarker = null;
     tagLayer = tagFrame = null;
     hoverEl = null; // removed with the host's children below

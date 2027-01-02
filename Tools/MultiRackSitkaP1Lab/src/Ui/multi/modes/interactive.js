@@ -2,7 +2,7 @@
 import { announce, applyPayload, call, clearAlert, currentFence, refreshMultiStandFrame, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
 import { el, fixed, lightIndexText, pair, plural, svg, table } from '../dom.js';
 import { showPane } from '../panels/work-plan.js';
-import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, rootKey, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, rackText, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, speciesLabel, state, treeLabel, whenIdle } from '../store.js';
+import { cellName, areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_GUIDE, naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, currentScenarioTwo, rootKey, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, rackText, s4Area, scenarioTwoGroundCellAt, scotsPineEcology, shelterForJuvenile, speciesLabel, state, treeLabel, whenIdle } from '../store.js';
   // ---- Task-focused Lenses (strictly separate from active tools; Option B) & Interactive modes ------------------------
 
   // Switching lenses changes presentation/overlay defaults and available tools ONLY:
@@ -147,9 +147,16 @@ import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_G
     announce(clear ? 'Pin cleared.' : (moving ? 'Pin moved to ' : 'Pinned ') + byId('cell-heading').textContent + '.');
   }
 
+  export function cellAtPoint(areaId, u, v) {
+    return s4Area(areaId)?.ground.find(c => insidePolygon(c.polygon, u, v));
+  }
+
+  export function readCell(areaId, cell) {
+    return call('api/multi/cell', { fence: currentFence(), areaId, column: cell.column, row: cell.row });
+  }
+
   export async function inspectCellAtPoint(areaId, u, v) {
-    const s4 = s4Area(areaId);
-    const cell = s4 ? s4.ground.find((c) => insidePolygon(c.polygon, u, v)) || null : null;
+    const cell = cellAtPoint(areaId, u, v);
     if (!cell) {
       state.cellDetail = { areaId, missing: true };
       state.cellLoading = false;
@@ -163,7 +170,7 @@ import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_G
     const key = rootKey();
     state.cellLoading = true;
     renderCellInspector();
-    const outcome = await call('api/multi/cell', { fence: currentFence(), areaId, column: cell.column, row: cell.row });
+    const outcome = await readCell(areaId, cell);
     while (state.busy) await whenIdle(); // never change the page under a command that is still running
     if (pick !== state.cellPick || state.mapMode !== 'cell') return; // replaced, or retired by a new year or woodland (api.js publishPayload)
     state.cellLoading = false;
@@ -179,7 +186,7 @@ import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_G
       const d = outcome.payload.cell;
       announce('Inspected cell (' + d.column + ', ' + d.row + ') in ' + areaName(d.areaId) + ': light ' + lightIndexText(d.lightIndex) +
         ', cohorts ' + d.cohorts.length + '. Read-only; draft Fell ticks unchanged.');
-      return;
+      return d;
     }
     // A failure of an older request says nothing about the woodland on screen, and a lock already has its own alert.
     if (moved || (state.lock && outcome.kind !== 'locked')) {
@@ -283,7 +290,8 @@ import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_G
           ? 'The plan is approved, so editing is locked. Cancel the approved plan to change it.'
           : 'Whole 2.5 m cell selective clear (bramble & bracken to 0 on Execute; spares seedlings).';
 
-    byId('cell-heading').textContent = areaName(c.areaId) + ' · cell (' + c.column + ', ' + c.row + ')';
+    byId('cell-heading').textContent = cellName(c);
+    byId('cell-clear-target').textContent = state.scenarioOneWoodland ? cellName(c) : '';
     const paint = lightPaint(c.lightIndex);
     const swatch = svg('svg', { class: 'ground-swatch', viewBox: '0 0 10 10', 'aria-hidden': 'true', focusable: 'false' });
     swatch.append(svg('rect', { width: 10, height: 10, fill: 'rgb(' + SLATE.join(',') + ')' }));

@@ -114,7 +114,7 @@
  *   plantDraft: {areaId: string, u: number, v: number, wantSpot: boolean, wantShelter: boolean}|null,
  *   spotDraft: {areaId: string, u: number, v: number}|null,
  *   groundPin: {x: number, z: number, rackId: string}|null,
- *   cellDetail: {areaId: string, polygon: ReadonlyArray<{u: number, v: number}>}|null,
+ *   cellDetail: {areaId: string, point: {x: number, z: number, rackId: string}|null, polygon: ReadonlyArray<{u: number, v: number}>}|null,
  *   tutorialRingWhileSelecting: boolean,
  *   tutorialHalo: {areaId: string, treeId: string}|null,
  *   candidateHalos: {crop: ReadonlyArray<{areaId: string, treeId: string}>, habitat: ReadonlyArray<{areaId: string, treeId: string}>},
