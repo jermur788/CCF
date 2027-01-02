@@ -55,8 +55,11 @@ public sealed class RackSpadeTests
     {
         Vector3 position = new(18, 1.68f, 20);
         eye.transform.position = position;
+        // Walk, change grip below the frame, then raise the idle kit.
         kit.Tick("beech", .2f);
         kit.Tick("beech", .2f);
+        kit.Tick("beech", .2f);
+        Assert.That(kit.Playing, Is.EqualTo(RackSpade.Motion.Idle));
         var pouch = kit.Rig.GetComponentsInChildren<MeshRenderer>();
         Assert.That(pouch.Length, Is.EqualTo(16));
         foreach (var stem in pouch)
