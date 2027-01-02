@@ -263,6 +263,8 @@ internal sealed class RackTablet
         bool pointer = state.Free && !state.Display.Looking && Application.isFocused && mouse != null;
         if (pointer && mouse.leftButton.wasPressedThisFrame)
         {
+            if (logFrames)
+                Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "CCF_TABLET_PRESS {0:F2} {1:F2}", point.x, point.y);
             bool hadPick = pointing.Picked != null;
             Book.Press(point, pointing, Find(pointing.Picked), state.Waypoint);
             if (hadPick && pointing.Picked == null) infoTree = null;

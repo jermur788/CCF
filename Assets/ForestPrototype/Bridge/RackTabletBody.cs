@@ -19,7 +19,7 @@ using UnityEngine.UIElements;
 internal sealed class RackTabletBody
 {
     internal const string AnchorName = "TabletHandAnchor";
-    // The delivered case and its 16:10 glass, in metres.
+    // Keep the original layout and input margin around the 16:10 glass, in metres.
     internal static readonly Vector2 Case = new(.27f, .185f), Glass = new(.256f, .160f);
     internal static readonly Vector3 GlassScale = new(Glass.x / .216f, Glass.y / .135f, 1);
     internal const float GlassDepth = .0092f;  // In front of the raised rim as well as the old recess.
@@ -50,11 +50,6 @@ internal sealed class RackTabletBody
         body.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
         body.transform.localScale = Vector3.one;
         if (hand) grip = Object.Instantiate(hand, anchor.transform, false).transform;
-        // Slim the shell on this instance only. Keep its front against the glass
-        // and the original grip and hit margin around the bezel.
-        var shell = body.transform.Find("Body");
-        shell.localScale = new Vector3(1, .965f, .65f);
-        shell.localPosition = Vector3.back * .003f;
         var glass = body.transform.Find("TabletScreen").GetComponent<MeshRenderer>();
         // Widen just this instance's glass. Hit uses the same dimensions, including
         // in portrait. The prefabs, grip, and the paint tools keep their original scale.
@@ -64,6 +59,7 @@ internal sealed class RackTabletBody
         glass.transform.localPosition = Vector3.back * (GlassDepth - .0062f);
         display = new Material(glass.sharedMaterial);
         glass.sharedMaterial = display;
+        FitCase(body.transform.Find("Body"), glass);
         panel.themeStyleSheet = Resources.Load<ThemeStyleSheet>("ScenarioOneUiTheme");
         panel.scaleMode = PanelScaleMode.ConstantPixelSize;
         panel.SetScreenToPanelSpaceFunction(_ => new Vector2(-1, -1));
@@ -74,6 +70,24 @@ internal sealed class RackTabletBody
         Root.styleSheets.Add(Resources.Load<StyleSheet>("ScenarioOneUi"));
         Root.styleSheets.Add(Resources.Load<StyleSheet>("WalkOverlays"));
         UiKit.EnsureReadableFont(Root);
+    }
+
+    // The tablet always faces the camera. Reuse its flat glass mesh behind the
+    // display and let HeldScreen trace the rounded front and rear edges. Leave
+    // enough room on the quad for the side visible from an oblique angle.
+    static void FitCase(Transform shell, MeshRenderer glass)
+    {
+        const float bezel = .0052f, thickness = .0045f, margin = .014f;
+        var size = Glass + Vector2.one * (2 * margin);
+        shell.localScale = new Vector3(size.x / .216f, size.y / .135f, 1);
+        shell.localPosition = glass.transform.localPosition + Vector3.forward * .0002f;
+        shell.GetComponent<MeshFilter>().sharedMesh = glass.GetComponent<MeshFilter>().sharedMesh;
+        var frame = shell.GetComponent<MeshRenderer>();
+        frame.sharedMaterial = glass.sharedMaterial;
+        var properties = new MaterialPropertyBlock();
+        properties.SetVector("_Case", new Vector4(Glass.x / 2, Glass.y / 2, bezel, thickness));
+        properties.SetVector("_CaseScale", shell.localScale);
+        frame.SetPropertyBlock(properties);
     }
 
     public void Hide()
@@ -117,7 +131,8 @@ internal sealed class RackTabletBody
         if (grip)
         {
             float inset = (Case.x - Case.y) / 2;
-            grip.SetLocalPositionAndRotation(new Vector3(-inset, -inset, .00015f), Quaternion.Euler(0, 0, -90));
+            // Rest the thumb on the left bezel, clear of the map.
+            grip.SetLocalPositionAndRotation(new Vector3(-inset, -inset + .004f, .00015f), Quaternion.Euler(0, 0, -90));
         }
         anchor.SetActive(true);
         Root.style.display = DisplayStyle.Flex;

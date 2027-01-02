@@ -223,6 +223,7 @@
     margin: 0; padding: 0 13px; font-size: 16px; color: #fff5dc;
     border-right-width: 1px; border-right-color: #45645a;
 }
+.tablet-hint.last-hint { border-right-width: 0; }
 .tablet-help .tablet-hint { color: #f7d983; }
 .tablet-bar .tablet-dismiss { margin-left: 9px; }
 .prompt { flex-direction: row; align-items: center; }
