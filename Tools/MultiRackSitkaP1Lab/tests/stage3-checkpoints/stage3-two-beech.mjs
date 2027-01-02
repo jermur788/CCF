@@ -135,8 +135,8 @@ await withFreshServer(async ({ baseUrl, url }) => {
         });
         const version = title.locator('.title-version');
         assert.ok(await version.isVisible());
-        assert.match(await version.innerText(), /^v\d+\.\d+$/);
-        assert.equal(await page.textContent('#opening-veil .title-version'), await version.innerText());
+        assert.equal(await version.innerText(), 'v0.1.5');
+        assert.equal(await page.textContent('#opening-veil .title-version'), 'v0.1.5');
         assert.doesNotMatch(await page.title() + await title.innerText(), /CCF-S1-/);
         if (output) await page.screenshot({ path: join(output, 'opening-' + width + '.png') });
       } });
