@@ -520,6 +520,7 @@ PerfCoreDamagedTreeTests.Register();
 Scenario3PlantingTests.Register(); Scenario3YearlyTests.Register();
 T.Add("Scenario 1 R1-124 pocket", StarterPocketTests.Check);
 int result = args is ["--discard"] ? T.RunAll(name => name.StartsWith("Discard:", StringComparison.Ordinal)) :
+    args is ["--multi-cycle-skip"] ? T.RunAll(name => name.StartsWith("MCS-", StringComparison.Ordinal)) :
     args is ["--s1-pocket"] ? T.RunAll(name => name == "Scenario 1 R1-124 pocket") :
     args is ["--habitat-bar-report", ..] ? HabitatCandidateBarReport.Run(args.Length > 1 ? args[1] : null) :
     args is ["--perf-p1"] ? T.RunAll(name => name.StartsWith("perf-p1", StringComparison.Ordinal)) :

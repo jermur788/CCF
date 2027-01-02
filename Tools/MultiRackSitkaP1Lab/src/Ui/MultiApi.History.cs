@@ -733,6 +733,13 @@ internal sealed partial class PlayerApi
         return int.TryParse(raw, styles, CultureInfo.InvariantCulture, out value);
     }
 
+    // A long skip always starts at the current year, even when the next review
+    // is anchored to a previous Fell. Use the same gap as the skip validator.
+    private sealed record CycleOption(int Cycles, int Years, long TargetYear);
+
+    private static CycleOption[] CycleOptions(int year, int gap) =>
+        [new(2, 2 * gap, year + 2L * gap), new(3, 3 * gap, year + 3L * gap)];
+
     private sealed record MultiReviewPreviewDto(
         int CurrentYear,
         bool Eligible,
@@ -744,7 +751,11 @@ internal sealed partial class PlayerApi
         int MaxTicksPerPress,
         TimePacingStopReason? StopReason,
         string CalibrationNote,
-        string Label);
+        string Label)
+    {
+        public CycleOption[] CycleSkips => CycleOptions(CurrentYear, SuggestedGapYears);
+        public int ReviewYears => SuggestedTargetYear - CurrentYear;
+    }
 
     private sealed record MultiPreviewReviewPayload(
         int? CurrentYear,
@@ -760,7 +771,12 @@ internal sealed partial class PlayerApi
         string? Label,
         MultiAreaFence Fence,
         object View,
-        Notice? Refusal);
+        Notice? Refusal)
+    {
+        public CycleOption[] CycleSkips => CurrentYear is int year && SuggestedGapYears is int gap
+            ? CycleOptions(year, gap) : [];
+        public int? ReviewYears => SuggestedTargetYear - CurrentYear;
+    }
 
     private sealed record MultiSkipStepDto(int YearBefore, int YearAfter, MultiAreaYearRecord YearRecord);
 

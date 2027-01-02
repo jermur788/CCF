@@ -2,7 +2,7 @@
 // Presentation authority (D-020): this script computes zero forestry, spacing, canopy, light, RD, DBH->radius or pruning rules.
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
-import { RACK_MIDPOINT, rack1HalfOf } from './tutorial/checks.js';
+import { RACK_MIDPOINT, oakProgress, rack1HalfOf } from './tutorial/checks.js';
 import { initWalk } from './walk.js';
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, ensureScenarioTwo, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, guidedCropCandidates, isPaneSwitchKey, keepsTabForTyping, mapWorkspaceOwnsTab, nextFocusPane, orderSpatially, paneTabWrapIndex, rackTabCycle, screenXKeyM, settleWithin, shouldHandleTab, stepThrough } from './candidate-cycling.js';
@@ -2800,7 +2800,14 @@ import { cellName, clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRa
     // Then vs. Now lives in History (the drawer): its button until the drawer is open, then the comparison itself.
     compare1: () => action(state.historyOpen && inDom(byId('history-then-now')) ? byId('history-then-now') : byId('history-open')),
     'cycle-review': advanceControl,
-    independent: planControl,
+    independent: () => {
+      if (oakProgress(state).ready) return NEXT_ACTION_BY_STEP['review-plant-plan']();
+      const choose = NEXT_ACTION_BY_STEP['choose-planting']();
+      if (choose) return choose;
+      const species = byId('plant-species');
+      if (!onScreen(species) || species.value !== 'sessile-oak') return viaPane('tree', species);
+      return state.plantDraft ? action(byId('plant-queue')) : null;
+    },
     advance2: advanceControl,
     wave3: approvingWaveControl,
     finalReview: advanceControl,

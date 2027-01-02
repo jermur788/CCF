@@ -373,6 +373,7 @@
   export const SHORTCUTS = Object.freeze(withoutStandInspection([
     ['Left-drag', 'Pan across the woodland floor.'],
     ['Right-click', 'Right-clicking anywhere on the map toggles a mark on the currently selected tree, following what you are choosing: Habitat Tree while Show Habitat Candidates is on (or, with no candidate switch on, in the Habitat lens); otherwise Crop Tree. It never marks the tree under the pointer, so it pairs cleanly with Tab / Shift + Tab: click the map, Tab to a tree, right-click to keep it. C and H always toggle Crop Tree and Habitat Tree directly.'],
+    ['Shift+F10', 'In Inspect Cell, open the selected square’s planting and pin actions in Scenario 1.'],
     ['Right-drag', 'Rotate (orbit) the 2.5D Stand Map. A right press that moves more than 6 px is a rotation and never changes a mark.'],
     ['Middle-click', 'Middle-click a tree on the map to open the Stand Inspection on it (a close look at a living tree and its neighbours), or open ground to inspect the selected tree. Middle-click again to close it, like I. Every panel and button keeps working inside it.'],
     ['Mouse wheel', 'Zoom the 2.5D Stand Map in or out.'],
@@ -1360,7 +1361,7 @@
     lessonSaved: null, lessonLoaded: null, checkpointLoaded: null, resetWalk: null,
     treeReading: null,
     keepsThenNow: null, showThenNow: null,
-    allowLessonTime: null, allowFollowUpCrop: null, followUpExtensionHint: null,
+    allowLessonTime: null, lessonTimeOptions: null, allowFollowUpCrop: null, followUpExtensionHint: null,
 
     askRackChoice: null, // commands.js askRackChoice, for panels/work-plan.js (Extend Treatment accept)
     afterInspectionExit: null, // UI Redesign Slice 3: main.js returns to the Starting Menu after a survey opened from it

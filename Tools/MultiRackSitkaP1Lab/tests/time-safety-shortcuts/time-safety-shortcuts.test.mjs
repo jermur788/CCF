@@ -1294,7 +1294,7 @@ checkAsync('S01 Skip to Review opens a confirmation on Cancel and sends nothing;
   ]);
   const saved = { ...bindings };
   const sent = [];
-  let preview = { suggestedTargetYear: 8, currentYear: 4, eligible: true, stopReason: null, suggestedGapYears: 4 };
+  let preview = { suggestedTargetYear: 8, reviewYears: 4, currentYear: 4, eligible: true, stopReason: null, suggestedGapYears: 4 };
   Object.assign(bindings, {
     call: async (path, body) => { sent.push([path, body]); return { kind: 'guard', status: 400, error: { code: 'X', message: 'test' } }; },
     jsonCall: async () => ({ kind: 'ok', payload: preview }),
@@ -1352,7 +1352,7 @@ checkAsync('S01 Skip to Review opens a confirmation on Cancel and sends nothing;
     // Skip N cycles uses the same dialog, also opening on Cancel.
     freshWoodland();
     state.view.source.ecologicalYear = 24;
-    preview = { ...preview, currentYear: 24, suggestedTargetYear: 28 };
+    preview = { ...preview, currentYear: 24, suggestedTargetYear: 28, cycleSkips: [{ cycles: 3, years: 12, targetYear: 36 }] };
     await history.onSkipCycles(3);
     assert.equal(dialog.open, true);
     assert.equal(fakeDocument.activeElement, byIdFake('skip-cancel'));

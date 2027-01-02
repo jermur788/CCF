@@ -681,9 +681,13 @@ function cycleExecuted(snapshot, params, baseline) {
 
 // Both racks of the Scenario 1 starter are in the same engine readout.
 // A planted tree still belongs in the lesson if it died or grew out of the sapling list.
-export function plantedBeech({ ecology }) {
-  return listOf(ecology, 'planted').filter(tree => tree?.speciesId === 'beech' &&
+function plantedTrees({ ecology }, speciesId) {
+  return listOf(ecology, 'planted').filter(tree => tree?.speciesId === speciesId &&
     typeof tree.juvenileId === 'string' && tree.juvenileId.length > 0);
+}
+
+export function plantedBeech(snapshot) {
+  return plantedTrees(snapshot, 'beech');
 }
 
 // Phase2Planting records the first growing year (the year after Execute).
@@ -719,8 +723,14 @@ function beechExecuted(snapshot) {
   return plantedBeech(snapshot).length >= 2 && workPlanEmpty(snapshot);
 }
 
-function independentReview(snapshot, params, baseline) {
-  return isCount(baseline?.year) && yearAtLeast(snapshot, { year: baseline.year + 4 });
+export function oakProgress(snapshot) {
+  const planted = plantedTrees(snapshot, 'sessile-oak').length;
+  const planned = plannedTrees(snapshot.ecology).filter(order => order.speciesId === 'sessile-oak').length;
+  return { planted, ready: planted + planned >= 2 };
+}
+
+function oakExecuted(snapshot) {
+  return oakProgress(snapshot).planted >= 2 && workPlanEmpty(snapshot);
 }
 
 // The engine's own review year, captured when the step began (DR-07: no year arithmetic in the browser).
@@ -762,7 +772,7 @@ function habitatTreeCountAtLeast(snapshot, params) {
 }
 
 export const CHECKS = Object.freeze({
-  woodlandIsStarter, rackOneCrops, firstThinningDone, cycleExecuted, beechQueued, beechSpotReady, beechExecuted, independentReview,
+  woodlandIsStarter, rackOneCrops, firstThinningDone, cycleExecuted, beechQueued, beechSpotReady, beechExecuted, oakExecuted,
   cropTreeCountIncreased,
   cropTreeCountAtLeast,
   competitionShownForCropTree,
