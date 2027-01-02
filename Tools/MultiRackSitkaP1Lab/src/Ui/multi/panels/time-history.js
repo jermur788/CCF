@@ -61,6 +61,9 @@ import { showPane } from './work-plan.js';
     } else {
       sub.textContent = 'Management review';
     }
+    if (p.eligible && state.scenarioOneWoodland && hooks.lessonTimeOptions?.()?.stage === 4 && p.reviewYears) {
+      sub.textContent = plural(p.reviewYears, 'year', 'years') + ' · next review';
+    }
     btn.classList.toggle('blocked', !p.eligible);
     btn.setAttribute('title', (p.eligible ? 'Advance to the suggested review year.' : reviewStopText(p.stopReason)) + ' ' + REVIEW_INTERVAL_NOTE);
   }
@@ -85,6 +88,11 @@ import { showPane } from './work-plan.js';
     box.hidden = !s;
     if (!s) { box.replaceChildren(); return; }
     const stepText = 'Year ' + s.startYear + ' → Year ' + s.destinationYear + ' (' + plural(s.completedYearsCount, 'year stepped', 'years stepped') + ')';
+    if (s.cycles && state.scenarioOneWoodland) {
+      box.replaceChildren(el('p', { class: 'alert-title' }, 'Skip summary: ' + stepText),
+        el('p', null, s.reasonText), el('p', { class: 'small-note' }, 'Open History to see what happened each year.'));
+      return;
+    }
     if (s.cycles) {
       box.replaceChildren(
         el('p', { class: 'alert-title' }, 'Skip summary: ' + s.cycles + ' cycles · ' + stepText),
@@ -466,7 +474,11 @@ import { showPane } from './work-plan.js';
     const { years, targetYear } = option;
     // Time-advance safety: the confirmation is the shared skip dialog, which opens on Cancel and closes on Esc with nothing sent.
     openSkipDialog({ kind: 'cycles', workResult, what, cycles, startYear, targetYear, years, sessionId: state.view.sessionId },
-      cycleLabel(cycles, years, targetYear), {
+      cycleLabel(cycles, years, targetYear), state.scenarioOneWoodland ? {
+        text: 'The woodland grows one year at a time. Young trees may grow, struggle or die.',
+        note: 'If a year cannot run, the skip stops after the last finished year and tells you why.',
+        confirm: 'Skip ' + years + ' years',
+      } : {
         text: 'The woodland moves on one normal year at a time, exactly as if you pressed Advance Year ' + years +
           ' times: trees grow, shade and undergrowth change, young trees appear or are browsed, and some trees may die.',
         note: 'Nothing is marked, approved, carried out or cancelled for you. If a year cannot run, the skip pauses after the last finished year and tells you why. ' +
@@ -489,12 +501,13 @@ import { showPane } from './work-plan.js';
       const p = skipOutcome.payload;
       const stepped = (p.completedYears || []).length;
       const reasonText = cycleStopText(p.stopReason, p.destinationYear) + (p.reachedTarget ? '' : ' No work was cancelled.');
-      const summaryText = cycles + ' cycles · ' + plural(stepped, 'year', 'years') + ' stepped. ' + reasonText;
+      const prefix = state.scenarioOneWoodland ? '' : cycles + ' cycles · ';
+      const summaryText = prefix + plural(stepped, 'year', 'years') + ' stepped. ' + reasonText;
       const drafts = await applySkipSuccess(p, what, { cycles, reasonText, summaryText });
       if (drafts === null) return;
       const draftText = drafts ? ' ' + plural(drafts, 'unsent draft choice was', 'unsent draft choices were') + ' cleared.' : '';
       if (p.reachedTarget) {
-        announce('Skipped ' + cycles + ' cycles: Year ' + p.startYear + ' → Year ' + p.destinationYear + ' (' +
+        announce('Skipped ' + prefix + 'Year ' + p.startYear + ' → Year ' + p.destinationYear + ' (' +
           plural(stepped, 'year', 'years') + '). ' + reasonText + draftText);
       } else {
         // A clean pause: every year up to destinationYear finished normally and nothing after it was run.

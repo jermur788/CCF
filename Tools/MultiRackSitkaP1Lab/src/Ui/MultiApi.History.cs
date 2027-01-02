@@ -754,6 +754,7 @@ internal sealed partial class PlayerApi
         string Label)
     {
         public CycleOption[] CycleSkips => CycleOptions(CurrentYear, SuggestedGapYears);
+        public int ReviewYears => SuggestedTargetYear - CurrentYear;
     }
 
     private sealed record MultiPreviewReviewPayload(

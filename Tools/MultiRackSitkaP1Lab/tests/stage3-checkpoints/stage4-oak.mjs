@@ -50,6 +50,8 @@ await playSquares(false, async ({ page, api, click, idle, step, shot }) => {
       assert.match(await page.innerText('#skip-cycles-2-label'), /Skip 8 years/);
       if (first) {
         assert.match(await page.innerText('#skip-review-label'), /Year 16/);
+        assert.match(await page.innerText('#skip-review-sub'), /4 years/);
+        assert.ok(await page.isHidden('#skip-cycles-3'));
         assert.match(await page.innerText('#skip-cycles-2-label'), /Year 20/);
         await shot('04-time-menu');
       }
@@ -95,6 +97,9 @@ await playSquares(false, async ({ page, api, click, idle, step, shot }) => {
   await step('independent');
   await shot('02-oak-goal');
   assert.equal(await count(), 0);
+  await click('#advance-more');
+  assert.ok(await page.isHidden('#skip-cycles-2'));
+  await click('#advance-more');
   await save('before');
   await queueOak(page, true);
   await execute();
@@ -106,6 +111,10 @@ await playSquares(false, async ({ page, api, click, idle, step, shot }) => {
   await queueOak(page, true);
   await queueOak(page);
   await plan();
+  const orders = page.locator('#pane-plan .eco-orders .order-reason');
+  assert.equal(await orders.count(), 2);
+  for (const order of await orders.all()) assert.match(await order.innerText(), /Sessile oak/);
+  await page.locator('#pane-plan .eco-orders').filter({ hasText: 'Sessile oak' }).evaluate(list => list.scrollIntoView({ block: 'center' }));
   await shot('03-plan');
   await click('#approve');
   await page.waitForSelector('#execute:enabled');
@@ -136,6 +145,11 @@ await playSquares(false, async ({ page, api, click, idle, step, shot }) => {
   await shot('06-summary');
   const skipped = woodland(await view());
   await save('reviewed');
+  await load('before');
+  await step('independent');
+  assert.equal(await count(), 0);
+  await load('pair');
+  await step('cycle-review');
   await load('reviewed');
   await step('final-history');
   assert.deepEqual(woodland(await view()), skipped);
@@ -153,6 +167,7 @@ await playSquares(false, async ({ page, api, click, idle, step, shot }) => {
   await page.getByRole('button', { name: 'Continue in free play' }).click();
   await skip(28, 36);
   await skip(36, 40);
+  assert.ok(await page.isHidden('#learn-step [data-tutorial-step-id]'));
   await shot('07-year40');
 
   // Independently replay from the pre-skip slot after the interactive route has finished.

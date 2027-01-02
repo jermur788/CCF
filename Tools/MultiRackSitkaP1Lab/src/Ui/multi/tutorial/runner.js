@@ -1646,6 +1646,8 @@ function stepCard(entry, step, view) {
     how: 'There are no marked Crop Trees. Read a living tree in the Tree panel and compare the crowns you can see.' };
   if (step.id === 'independent') {
     const { planted, ready } = oakProgress(state);
+    if (planted >= 2) return { ...step, prompt: 'You’ve planted the oak.',
+      how: 'Finish or clear the remaining work in Work Plan before advancing time.' };
     if (ready) return { ...step, prompt: 'Check the Sessile oak in Work Plan.',
       how: view.approved ? 'Choose Execute to plant the oak.' : 'Choose Approve, then Execute. Earlier plantings count too.' };
     if (view.approved) return { ...step, how: 'Open Work Plan and choose Edit plan to add more oak, or Execute to carry out the approved work first.' };
@@ -2344,12 +2346,18 @@ export function initTutorial() {
   hooks.tutorialControl = tutorialControl;
   hooks.lessonSaved = (view, saved) => {
     const linked = linkSavedReadings(progress, view, saved);
-    if (savePlantingChoice(view, saved) || linked) persist();
+    const fourth = activeLesson()?.stage === 4 && progress.lessons[progress.activeLessonId];
+    if (fourth?.activeStepId && saved.checksum) {
+      fourth.savedReadings ??= {};
+      fourth.savedReadings[saved.slot] = { checksum: saved.checksum, step: fourth.activeStepId,
+        reviewTargetYear: fourth.baselines['cycle-review']?.reviewTargetYear };
+    }
+    if (savePlantingChoice(view, saved) || linked || fourth) persist();
   };
   hooks.checkpointLoaded = checkpointLoaded;
   hooks.lessonLoaded = (view, slot, restored) => {
     const linked = linkLoadedReadings(progress, view, slot, restored);
-    if (restorePlantingChoice(view, slot, restored) || linked) persist();
+    if (restoreStageFour(view, slot, restored) || restorePlantingChoice(view, slot, restored) || linked) persist();
   };
   hooks.keepsThenNow = keepsThenNow;
   hooks.showThenNow = showThenNow;
@@ -2716,6 +2724,25 @@ function pausedPlantingLesson() {
   const entry = progress.lessons[third.lessonId];
   const fourth = progress.lessons[third.completion.nextLessonId];
   return entry && !fourth?.activeStepId && !fourth?.completed ? third : null;
+}
+
+// The bookmark is local to this browser. Never borrow a step from a replaced
+// slot or reopen a finished course. The next render checks the actual oak.
+function restoreStageFour(view, slot, restored) {
+  const lesson = activeLesson();
+  if (lesson?.stage !== 4 || !restored?.checksum) return false;
+  const entry = progress.lessons[lesson.lessonId];
+  const saved = entry.savedReadings?.[slot];
+  if (entry.completed || saved?.checksum !== restored.checksum) return false;
+  const index = lesson.steps.findIndex(card => card.id === saved.step);
+  if (index < 0) return false;
+  entry.completedStepIds = lesson.steps.slice(0, index).map(card => card.id);
+  entry.activeStepId = saved.step;
+  if (saved.step === 'cycle-review' && Number.isInteger(saved.reviewTargetYear)) {
+    entry.baselines[saved.step] = { sessionId: view.sessionId, year: view.source.ecologicalYear,
+      reviewTargetYear: saved.reviewTargetYear };
+  }
+  return true;
 }
 
 function restorePlantingChoice(view, slot, restored) {
