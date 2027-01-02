@@ -624,7 +624,7 @@ public sealed class RackWalkPlayTests
         bool gesture = (bool)Runtime("RackGestures").GetMethod("CanSpray")
             .Invoke(null, new object[] { focused, locked, wasLocked, menu, tablet });
         return (bool)Call(tool, "Handle", gesture, toggle, paint, false, click, 0f,
-            focused && locked && !menu && !tablet, cameraObject.transform, 4f, lift);
+            focused && locked && !menu && !tablet, cameraObject.transform, 4f, lift, false, false);
     }
 
     [UnityTest]
