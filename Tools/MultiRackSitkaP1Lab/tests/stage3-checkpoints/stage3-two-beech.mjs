@@ -90,10 +90,16 @@ await withFreshServer(async ({ baseUrl, url }) => {
         // Selecting a candidate can close the panel to reveal its crown.
         if (!await page.isVisible('#overlays-panel')) await click('#overlays-toggle');
         const button = page.locator('#cand-' + kind + '-toggle');
+        assert.equal(await button.getAttribute('aria-pressed'), 'false');
         await button.click();
         assert.equal(await button.getAttribute('aria-pressed'), 'true');
-        await page.waitForFunction(k => store.state.candidates?.[k]?.some(t => t.treeId === store.selectedId()), kind);
+        // The first selection leaves Inspect Cell. Its id is set before the competitor
+        // reply redraws the tools and moves Overlays. Let that layout settle before aiming again.
+        await page.waitForFunction(k => store.state.candidates?.[k]?.some(t => t.treeId === store.selectedId()) &&
+          store.currentReport()?.targetTreeId === store.selectedId(), kind);
         await idle();
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        assert.equal(await button.getAttribute('aria-pressed'), 'true');
       }
     }
     async function occupiedPin() {
@@ -101,6 +107,10 @@ await withFreshServer(async ({ baseUrl, url }) => {
       assert.equal(await page.locator('#learn-step [data-tutorial-step-id]').getAttribute('data-tutorial-step-id'), 'pin-beech');
       assert.ok(await page.isVisible('#tutorial-how'));
       assert.match(await page.innerText('#tutorial-how'), /second, empty square in dappled shade/i);
+      assert.equal(await page.locator('#cell-pin[data-next-action], #map-clear-pin[data-next-action]').count(), 0);
+      if (await page.locator('#cell-pin.is-pinned').count() && !await page.evaluate(() => store.state.view.approved)) {
+        await page.locator('#mode-cell[data-next-action]').waitFor();
+      }
     }
     async function pinFirstSquare() {
       if (!await page.evaluate(() => store.state.mapMode === 'cell')) await click('#mode-cell');
