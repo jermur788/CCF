@@ -77,7 +77,7 @@ internal sealed partial class MultiAreaContinuation
 
     /// <summary>
     /// R4 atomic queue: add a Prune order (the scheduled target) for EVERY eligible Crop Tree to the pending Work Plan in one
-    /// publish with one PlanStateRevision bump, or refuse and change nothing. Refused with
+    /// publish with one PlanStateRevision increment per order, or refuse and change nothing. Refused with
     /// <c>WorkPlanAlreadyApproved</c> while an approved plan awaits execution and <c>BatchPruneNothingEligible</c> when no
     /// Crop Tree is eligible. Nothing is pruned here: the player still approves and executes the Work Plan.
     /// </summary>
@@ -105,7 +105,7 @@ internal sealed partial class MultiAreaContinuation
             root = root with
             {
                 Stage4 = stage4 with { PendingPrunes = Array.AsReadOnly(stage4.PendingPrunes.Concat(orders).ToArray()) },
-                PlanStateRevision = checked(root.PlanStateRevision + 1),
+                PlanStateRevision = checked(root.PlanStateRevision + orders.Count),
             };
             return WithView(null, null);
         }

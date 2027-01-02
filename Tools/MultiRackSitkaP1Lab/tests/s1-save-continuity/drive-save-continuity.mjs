@@ -632,10 +632,8 @@ export async function run(output, width = 1280, height = 720) {
 
     // ---- Progression continues after the fresh-session load -------------------------------------------------------------
     await click('#workplan-open');
-    await page.locator('#approve').waitFor();
-    // The approve label's "0 trees felled" prefix is Core's fixed MultiApprove contract text (MultiAreaContracts.cs), so the
-    // live figure checked here is the order count the page appends.
-    await page.locator('#approve').filter({ hasText: '· ' + saved.pending.length + ' orders' }).waitFor();
+    // The Work Plan puts the live order count in the Approve button's accessible name.
+    await page.locator('#approve[aria-label$="· ' + saved.pending.length + ' orders"]').waitFor();
     await click('#approve');
     await page.locator('#execute:enabled').waitFor();
     await click('#execute');

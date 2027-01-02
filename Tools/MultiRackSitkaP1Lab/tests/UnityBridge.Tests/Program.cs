@@ -150,7 +150,8 @@ var reads = new[] { "hit", "competition", "multi/hit", "multi/cell", "multi/scot
     "multi/extend-treatment/preview", "multi/extraction-rack/options" };
 var shared = new[] { "crop/mark", "crop/unmark", "pending/add", "pending/remove", "plan/approve", "plan/cancel",
     "plan/execute", "year/advance" };
-var writes = shared.Concat(shared.Concat(new[] { "save", "load", "saves/recover", "habitat/mark", "habitat/unmark",
+var writes = shared.Concat(shared.Concat(new[] { "save", "load", "saves/recover",
+    "checkpoints/save", "checkpoints/load", "checkpoints/recover", "habitat/mark", "habitat/unmark",
     "year/skip", "plan/discard", "salvage/set", "prune/add", "prune/remove", "prune/batch/queue", "clear/add", "clear/remove",
     "plant/add", "shelter/add", "spot-clear/add", "planting/remove", "economy/session", "economy/executor",
     "economy/disposition", "woodland/new", "woodland/inspection/load", "woodland/inspection/exit",
