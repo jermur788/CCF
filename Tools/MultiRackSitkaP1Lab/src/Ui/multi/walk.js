@@ -8,11 +8,15 @@ const markNames = { CropTree: 'Crop Tree', HabitatTree: 'Habitat Tree', PendingF
 
 const visits = {
   'follow-up': { rack: 0, title: 'Revisit your marked Crop Trees', mark: true },
-  gap: { title: 'Compare the ground in a gap and under a crown' },
   closing: { title: 'Look for different layers of growth' },
 };
 
-// Only the two original starter walks take launcher flags. The others are rack objectives.
+// Stage 3 is local guidance. The player can plant only on a free marking walk.
+function freeLessonWalk(stage) {
+  return stage === 'stage-three' || stage === 'plant-beech';
+}
+
+// Only the two original starter walks take launcher flags.
 export function walkSettings(capabilities, walkKind, approved, rackIndex, stepId, stage) {
   if (capabilities?.contract !== 2) return {};
   const visit = visits[stage];
@@ -48,6 +52,10 @@ export function walkGroundPin(capabilities) {
 
 export function walkMessage(bridgeUrl, rackIndex, walkKind, settings, walk, stage) {
   const marking = walkKind === 'rack' && settings.mode === 'mark' && walk.mode === 'mark' && walk.walkKind === 'rack';
+  if (freeLessonWalk(stage)) {
+    if (!marking || settings.objective || walk.objective || walk.rackIndex !== rackIndex || walk.state !== 'opening') return null;
+    stage = null;
+  }
   if (stage) {
     if (settings.objective?.id !== 's1-' + stage || walk.objective?.id !== settings.objective.id ||
         walk.mode !== settings.mode || walk.state !== 'opening' || walk.rackIndex !== rackIndex ||
@@ -113,9 +121,10 @@ function unavailable() {
   return '';
 }
 
-// Only the guided follow-up overrides the player's rack. Keep the return check rack-specific.
+// A planting pin stays with its rack even if the player switches racks before walking.
 export function walkTarget(active, tutorialStage) {
-  const index = tutorialStage(0) === 'follow-up' ? 0 : active;
+  const first = tutorialStage(0);
+  const index = first === 'follow-up' ? 0 : first === 'plant-beech' ? rackIndex(readGroundPin()?.rackId) : active;
   return { index, stage: tutorialStage(index) };
 }
 
@@ -135,6 +144,8 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
   const options = { signal: life.signal };
   let timer, openedAt, current, receiptKey;
   let fallback = null;
+  let plantingReturn = null;
+  hooks.plantingWalkEnded = () => plantingReturn === state.view?.sessionId;
   hooks.walkUnavailable = stage => Boolean(stage && fallback?.stage === stage && fallback.sessionId === state.view?.sessionId);
   function setFallback(stage) {
     fallback = stage ? { sessionId: state.view?.sessionId, stage } : null;
@@ -245,7 +256,7 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
 
   hooks.resetWalk = () => {
     clearTimeout(timer);
-    current = fallback = receiptKey = null;
+    current = fallback = receiptKey = plantingReturn = null;
     opening = false;
     remember(null);
     hideToast();
@@ -256,9 +267,11 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
   hooks.renderWalk = () => {
     const reason = unavailable();
     button.disabled = Boolean(reason);
-    const followUp = tutorialStage(0) === 'follow-up';
+    const stage = tutorialStage(0);
+    const followUp = stage === 'follow-up';
+    const targetRack = stage === 'plant-beech' ? readGroundPin()?.rackId : state.areaId;
     button.textContent = followUp ? 'Walk Rack 1 in 3D' : 'Walk This Rack in 3D';
-    byId('walk-reason').textContent = button.title = reason || (followUp ? button.textContent : 'Walk ' + rackName(state.areaId) + ' in 3D');
+    byId('walk-reason').textContent = button.title = reason || (followUp ? button.textContent : 'Walk ' + rackName(targetRack) + ' in 3D');
     if (receiptKey && receiptKey !== rootKey()) {
       receiptKey = null;
       byId('walk-changes').hidden = true;
@@ -312,12 +325,14 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
       // An old undo entry must not reverse a later decision made on the same tree in 3D.
       if (result.changes.length) state.markUndo = state.markUndo.filter(entry =>
         !result.changes.some(c => c.treeId === entry.treeId || entry.treeIds?.includes(c.treeId)));
+      if (record?.stage === 'plant-beech' && record.walkId === result.walkId) plantingReturn = record.sessionId;
       await reread(true);
     } finally {
       if (dialog.open) close();
       const refreshed = state.view !== before && state.view?.sessionId === before?.sessionId;
       const matched = refreshed && !state.lock && matchesVisit(record, result, state.view, expected);
-      const needsFallback = !matched && record?.stage && record.sessionId === state.view?.sessionId;
+      const needsFallback = !matched && record?.stage && record.sessionId === state.view?.sessionId &&
+        (!freeLessonWalk(record.stage) || result.state === 'expired');
       if (needsFallback) setFallback(record.stage);
       if (refreshed) {
         showChanges(result.changes);
@@ -452,7 +467,17 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
       const target = intro ? { index: 0, stage: 'pocket' } : walkTarget(rackIndex(state.areaId), tutorialStage);
       const index = target.index;
       stage = target.stage;
+      if (freeLessonWalk(stage) && state.view.approved) {
+        close();
+        notice('Choose Edit plan in Work Plan before planting in 3D.');
+        return;
+      }
       if (!attached) {
+        if (freeLessonWalk(stage)) {
+          setFallback(stage);
+          notice('A 3D walk needs the desktop app. You can plant on the Stand Map.');
+          return;
+        }
         if (stage) {
           setFallback(stage);
           if (!intro) notice('Continue marking on the Stand Map. A 3D walk needs the desktop app (CCFSimulator.exe).');
@@ -494,14 +519,18 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
       const capabilities = await bridgeRequest('status').catch(() => null);
       const stepId = byId('learn-step').querySelector('[data-tutorial-step-id]')?.dataset.tutorialStepId;
       const settings = walkSettings(capabilities, walkKind, state.view.approved, index, stepId, stage);
-      if (stage && !settings.objective) {
+      const pin = walkGroundPin(capabilities);
+      const canPlant = settings.mode === 'mark' && capabilities.draftPlanting === true &&
+        capabilities.draftPlantingRemoval === true && (stage !== 'plant-beech' ||
+          (pin.groundPin && index >= 0 && rackIndex(pin.groundPin.rackId) === index));
+      if (freeLessonWalk(stage) ? !canPlant : stage && !settings.objective) {
         close();
         setFallback(stage);
         notice('This walk is unavailable. Try again or use the Stand Map.');
         return;
       }
       const walk = await request('walk', { rackIndex: index, fence, ...settings,
-        ...walkPreferences(capabilities, readAutoSwitchToFell()), ...walkGroundPin(capabilities) });
+        ...walkPreferences(capabilities, readAutoSwitchToFell()), ...pin });
       const message = walkMessage(bridgeUrl, index, walkKind, settings, walk, stage);
       show(walk);
       if (!message || sessionId !== state.view?.sessionId) {
@@ -512,6 +541,7 @@ export function initWalk(resumeWoodland, tutorialStage, showArea) {
       }
       remember({ walkId: walk.walkId, mode: walk.mode, stage, rackIndex: index, sessionId,
         year: state.view.source.ecologicalYear, camera: hooks.walkView?.() });
+      plantingReturn = null;
       setFallback(null);
       try {
         host.postMessage(message);

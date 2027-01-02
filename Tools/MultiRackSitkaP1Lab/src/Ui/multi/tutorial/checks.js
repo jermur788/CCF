@@ -679,24 +679,23 @@ function cycleExecuted(snapshot, params, baseline) {
       event.ecologicalYear === baseline.year && event.workRevision <= view.source.workRevision));
 }
 
-export function shelteredPlant(snapshot) {
-  const { ecology } = snapshot;
-  const shelters = listOf(ecology, 'shelters');
-  return listOf(ecology, 'planted').find(tree => speciesWanted(null, tree.speciesId) && tree.juvenileId &&
-    shelters.some(item => item.juvenileId === tree.juvenileId));
+// Both racks of the Scenario 1 starter are in the same engine readout.
+function plantedBeech({ ecology }) {
+  return listOf(ecology, 'planted').filter(tree => isLivingBroadleaf(tree) && tree.speciesId === 'beech').length;
 }
 
-function shelteredPlantQueued(snapshot) {
-  if (shelteredPlant(snapshot)) return true;
-  const { ecology } = snapshot;
-  const orders = [...listOf(ecology, 'pendingPlanting'), ...listOf(ecology, 'approvedPlanting')];
-  const plants = [...orders.filter(order => order.kind === 'Plant'), ...listOf(ecology, 'planted')];
-  return plants.some(tree => speciesWanted(null, tree.speciesId) && Number.isFinite(tree.xm) && Number.isFinite(tree.zm) &&
-    orders.some(order => order.kind === 'Shelter' && order.areaId === tree.areaId && order.xm === tree.xm && order.zm === tree.zm));
+function beechQueued(snapshot, { min }) {
+  const orders = [...listOf(snapshot.ecology, 'pendingPlanting'), ...listOf(snapshot.ecology, 'approvedPlanting')];
+  return plantedBeech(snapshot) + orders.filter(order => order.kind === 'Plant' && order.speciesId === 'beech').length >= min;
 }
 
-function shelteredPlantExecuted(snapshot) {
-  return Boolean(shelteredPlant(snapshot)) && workPlanEmpty(snapshot);
+function beechSpotReady(snapshot) {
+  return Boolean(snapshot.groundPin && rackIdsOf(snapshot.view)?.includes(snapshot.groundPin.rackId)) ||
+    beechQueued(snapshot, { min: 2 });
+}
+
+function beechExecuted(snapshot) {
+  return plantedBeech(snapshot) >= 2 && workPlanEmpty(snapshot);
 }
 
 function independentReview(snapshot, params, baseline) {
@@ -742,7 +741,7 @@ function habitatTreeCountAtLeast(snapshot, params) {
 }
 
 export const CHECKS = Object.freeze({
-  woodlandIsStarter, rackOneCrops, firstThinningDone, cycleExecuted, shelteredPlantQueued, shelteredPlantExecuted, independentReview,
+  woodlandIsStarter, rackOneCrops, firstThinningDone, cycleExecuted, beechQueued, beechSpotReady, beechExecuted, independentReview,
   cropTreeCountIncreased,
   cropTreeCountAtLeast,
   competitionShownForCropTree,

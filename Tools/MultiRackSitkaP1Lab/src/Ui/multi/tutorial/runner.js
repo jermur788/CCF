@@ -112,6 +112,7 @@ function snapshotOf(st) {
     // engine data. On a stand of three or more racks this is only the racks on display, so the planted-sapling checks do
     // NOT read its planted list; they read wholeWoodland below.
     ecology: st.ecology,
+    groundPin: st.groundPin,
     // Whole-woodland planted saplings (every rack), read through the fenced lane service for exactly this frame's woodland
     // state, or null while that read is missing, in flight or failed. Never inferred from the displayed racks.
     wholeWoodland: wholeEvidenceOf(st.view),
@@ -497,19 +498,11 @@ function siteUnavailable() {
   return refusal?.kind === 'Plant' && ['PlantSpacingTooClose', 'PlantTooCloseToAdult'].includes(refusal.code);
 }
 
-// A personal checkpoint can be made at Year 8 even if the player left a rack unthinned.
-// Only this loaded session can explore that rack without a recorded cut.
-function gapRackReady(rack) {
-  return wasThinned(state.view, rack) ||
-    progress.lessons[progress.activeLessonId]?.checkpointSessionId === state.view.sessionId;
-}
-
 function readReady(step) {
   if (!step) return false;
   if (step.visit) {
     if (desktopHost() && !hooks.walkUnavailable?.(step?.visit)) return false;
     if (step.walkRack && rackIdsOf(state.view)?.[step.walkRack - 1] !== state.areaId) return false;
-    if (step.visit === 'gap' && !gapRackReady(rackIdsOf(state.view)?.indexOf(state.areaId) + 1)) return false;
     if (step.visit === 'follow-up') {
       const area = state.view.areas.find(area => area.areaId === state.areaId);
       return !area?.cropTreeIds.length || area.cropTreeIds.includes(selectedId());
@@ -1387,7 +1380,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
               entry.activeStepId !== step.id || fence !== JSON.stringify(currentFence()) ||
               !siteUnavailable() || !workPlanEmpty(snapshotOf(state))) return;
           entry.baselines[step.id].revisit = true;
-          markStepComplete(progress, lesson.lessonId, 'review-plant-plan');
+          for (const id of ['pin-beech', 'plant-beech', 'review-plant-plan']) markStepComplete(progress, lesson.lessonId, id);
           completeStep(lesson, entry, lesson.steps[index], snapshotOf(state));
           persist();
           queueRender();
@@ -1646,23 +1639,26 @@ function stepCard(entry, step, view) {
     how: 'There are no marked Crop Trees. Read a living tree in the Tree panel and compare the crowns you can see.' };
   if (step.id === 'inspect-gap') {
     if (state.overlay === 'light') return { ...step,
-      prompt: 'Inspect Cell shows what is growing in one ground square.',
+      prompt: 'Look for dappled shade in Low or Moderate light.',
       how: (state.mapMode === 'cell' ? '' : 'Choose Inspect Cell. ') +
-        'Click a ground square and read the light level first. Then check for seedlings, bramble and bracken. Choose a different square to compare, or choose Continue.' };
-    if (!byId('overlays-panel').hidden) return { ...step, how: 'Choose Light Guide to see how much light reaches each ground square.' };
+        'Click a square and read the light level first. Check for seedlings, bramble and bracken. Compare another square or choose Continue.' };
+    if (!byId('overlays-panel').hidden) return { ...step, how: 'Choose Light Guide. Look for Low or Moderate light.' };
   }
-  if (step.id === 'choose-planting' && state.lens !== 'regeneration' && !siteUnavailable()) return { ...step,
-    how: 'Choose Regeneration (Shift+2) to plant. ' + PLANTING_LIGHT_GUIDE };
+  if (['choose-planting', 'pin-beech', 'plant-beech'].includes(step.id) && view.approved) return { ...step,
+    how: 'Your Work Plan is approved. Open Work Plan and choose Edit plan before planting.' };
   if (step.id === 'choose-planting' && siteUnavailable()) return { ...step,
     how: 'There’s no room in that square. Try another patch or come back after a growing period.\n\n' + PLANTING_LIGHT_GUIDE };
+  if (step.id === 'pin-beech' || step.id === 'plant-beech') {
+    if (!desktopHost() || hooks.walkUnavailable?.('plant-beech')) return { ...step,
+      prompt: 'If 3D is unavailable, use the Stand Map.',
+      how: 'In Regeneration, choose Plant and European beech. Click a second square in dappled shade and choose Queue to Work Plan.' };
+    if (step.id === 'plant-beech' && hooks.plantingWalkEnded?.()) return { ...step,
+      how: 'You still need a second European beech. Move the pin if you need more room. Press Walk This Rack in 3D to try again.' };
+  }
   if (step.id === 'inspect-young-trees' && entry.baselines['choose-planting']?.revisit) return { ...step,
     prompt: 'Has the patch changed?', how: 'Return to Regeneration. Use Inspect Cell to check light and young growth again.' };
   if (step.id === 'inspect-young-trees' && state.mapMode !== 'tree') return { ...step,
     spotlight: 'return-to-trees' };
-  if (step.id === 'choose-planting' && state.ecology?.planted?.some(tree => tree.isActive)) return { ...step,
-    how: 'An earlier planting is here. Select a sapling in Regeneration and queue a shelter if needed. Review any planting orders in Work Plan.' };
-  if (step.id === 'review-plant-plan' && !CHECKS.shelteredPlantQueued(snapshotOf(state))) return { ...step,
-    how: 'Check the planting and shelter orders. Add a missing shelter or queue a sheltered oak or beech planting, then Approve and Execute.' };
   if (step.visit && hooks.walkUnavailable?.(step?.visit) && desktopHost() && !step.secondHalfAfterWalk)
     return { ...step, ...step.overhead, note: 'Try the walk again, or use the Stand Map.' };
   if (step.id === 'wave2' && state.extendTreatment?.open && state.extendTreatment.key === rootKey()) {
@@ -2118,6 +2114,16 @@ export function migrateLessonEntry(lesson, entry) {
       entry.activeStepId = entry.completed ? null : 'advance1';
       changed = true;
     }
+    // Keep an old growing period or later review intact, including a deferred patch.
+    // Earlier planting steps are checked against the loaded plan on render.
+    if (lesson.stage === 3 && lesson.steps.some(step => step.id === 'pin-beech') &&
+        (entry.completed || ['review-plant-plan', 'advance-regen', 'inspect-young-trees'].includes(entry.activeStepId))) {
+      for (const id of ['pin-beech', 'plant-beech']) {
+        if (entry.completedStepIds.includes(id)) continue;
+        entry.completedStepIds.push(id);
+        changed = true;
+      }
+    }
     if (entry.course === 4) {
       // Optional reads added to this course must not pull a saved lesson back after its last step.
       if (lesson.stage === 1) {
@@ -2528,10 +2534,10 @@ export function scenarioWalkStage(index) {
   if (!state.scenarioOneWoodland || lesson?.scenarioId !== 'scenario-1' || index < 0 ||
       !CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter })) return null;
   const step = currentStep(lesson, lessonEntry(progress, lesson.lessonId));
+  if (lesson.stage === 3 && step) return step.id === 'plant-beech' ? 'plant-beech' : 'stage-three';
   const rack = rackIdsOf(state.view)?.[index];
   if (!step?.visit || !rack || !state.view.areas.some(area => area.areaId === rack) ||
       (step.walkRack && step.walkRack !== index + 1)) return null;
-  if (step.visit === 'gap' && !gapRackReady(index + 1)) return null;
   return step.visit;
 }
 
@@ -2661,6 +2667,18 @@ export function tutorialAfterRender(st) {
       entry.baselines['follow-up'] = entry.baselines.review?.sessionId === st.view.sessionId
         ? entry.baselines.review : captureBaseline(snapshot, 'follow-up');
       dirty = true;
+    }
+    // Reconcile edits, clears and old single-tree drafts before evaluating the active check.
+    if (lesson.stage === 3 && (['pin-beech', 'plant-beech'].includes(step.id) || checkIdsOf(step.check).includes('beechExecuted'))) {
+      const needed = !CHECKS.beechQueued(snapshot, { min: 1 }) ? 'choose-planting' :
+        !CHECKS.beechSpotReady(snapshot) ? 'pin-beech' :
+        !CHECKS.beechQueued(snapshot, { min: 2 }) ? 'plant-beech' : 'review-plant-plan';
+      const target = lesson.steps.find(card => card.id === needed);
+      if (lesson.steps.indexOf(target) < lesson.steps.indexOf(step)) {
+        restartFromStep(lesson, entry, target, snapshot);
+        step = target;
+        dirty = true;
+      }
     }
     const noWork = entry.baselines[step.decisionId]?.noWork;
     if (step.decisionId && (!workPlanEmpty(snapshot) || (noWork && year <= noWork.year &&
