@@ -19,7 +19,7 @@ public sealed class RackFirstWalkTests
 {
     [Test]
     public void PlayerShowsTheStandMapVersion() =>
-        Assert.That(StandaloneSessionMenu.DisplayVersion, Is.EqualTo("v0.9"));
+        Assert.That(StandaloneSessionMenu.DisplayVersion, Is.EqualTo("v0.1.5"));
 
     [Test]
     public void NativeAndWalkTitlesUseTheBrowserOpeningTheWoodlandIn3DPicture()
