@@ -133,6 +133,8 @@ export function wireSquares(plantAt) {
     if (!box.contains(e.target)) dismissSquare();
   }, true);
   window.addEventListener('resize', dismissSquare);
+  // Keyboard zoom clicks the pad without a pointerdown or focus change.
+  for (const id of ['zoom-in', 'zoom-out']) byId(id).addEventListener('click', dismissSquare);
   document.addEventListener('focusin', e => {
     if ((preview || selected) && !box.contains(e.target)) dismissSquare();
   });

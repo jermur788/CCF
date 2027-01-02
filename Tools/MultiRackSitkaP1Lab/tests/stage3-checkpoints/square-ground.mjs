@@ -85,6 +85,17 @@ await playSquares(false, async ({ page, api, click, step, shot }) => {
   await press('Escape');
   assert.ok(await popup.isHidden());
   assert.equal(await page.getAttribute('#mode-plant', 'aria-pressed'), 'true');
+  await page.focus('#view25d-host');
+  for (const key of ['+', '-']) {
+    await right(await squarePoint(page, 8));
+    await popup.waitFor();
+    await press(key);
+    assert.ok(await popup.isHidden(), 'zoom dismisses the light reading');
+  }
+  await press('?');
+  assert.match(await page.innerText('#shortcuts-list'), /Shift\+F10.*Inspect Cell/s);
+  await press('Escape');
+  await click('#zoom-fit');
   const middle = await squarePoint(page, 8);
   const request = read();
   await right(middle);
