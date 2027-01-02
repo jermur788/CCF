@@ -161,6 +161,12 @@ public sealed class RackUndergrowth : MonoBehaviour
         return view;
     }
 
+    // Include small saplings with no contact shadow or collider when placing the walker.
+    internal IEnumerable<Vector2> YoungTreePositions() => rooted
+        .Where(pair => pair.Key.kind >= (int)RackUndergrowthSites.Kind.SitkaSapling &&
+            pair.Key.kind <= (int)RackUndergrowthSites.Kind.Rowan)
+        .SelectMany(pair => pair.Value).Select(site => new Vector2(site.position.x, site.position.z));
+
     void Show(List<Site> added)
     {
         foreach (var site in added)

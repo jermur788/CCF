@@ -267,10 +267,26 @@ internal sealed class RackStand
         while (overhead?.MoveNext() == true) yield return .95f;
         yield return 1f;
         Physics.SyncTransforms();
+        bool approachPin = session.Year >= 8 && groundPin != null;
+        if (session.PlantingWalk)
+            planting = new RackPlanting(session, active, ground, report, notices, snapshot["plannedPlanting"]);
+        var young = approachPin ? undergrowth.YoungTreePositions().Concat(saplingPoints)
+            .Concat(planting?.MapPoints ?? Array.Empty<Vector2>()).ToArray() : null;
         // Stumps and fallen logs are scenery without walk colliders.
         bool Clear(Vector3 point)
         {
-            if (session.Replicate || session.Visit == RackVisit.FollowUp)
+            if (approachPin)
+            {
+                var foot = new Vector2(point.x, point.z);
+                float edge = RackHedge.HalfWidth + .3f;
+                if (foot.x < ground.Area.xMin + edge || foot.x > ground.Area.xMax - edge ||
+                    foot.y < ground.Area.yMin + edge || foot.y > ground.Area.yMax - edge) return false;
+                foreach (var sapling in young)
+                    if (Vector2.Distance(foot, sapling) < .6f) return false;
+                foreach (var (trunk, dbh) in trunks)
+                    if (Vector2.Distance(foot, new Vector2(trunk.x, trunk.z)) < .6f + dbh * .0075f) return false;
+            }
+            if (approachPin || session.Replicate || session.Visit == RackVisit.FollowUp)
             {
                 if (point.x < rackArea.xMin + 1 || point.x > rackArea.xMax - 1 ||
                     point.z < rackArea.yMin + 1 || point.z > rackArea.yMax - 1 ||
@@ -285,7 +301,19 @@ internal sealed class RackStand
         }
 
         Vector3 start = OnGround(centre);
-        if (session.Visit == RackVisit.FollowUp && field.Destination is Vector2 goal &&
+        if (approachPin)
+        {
+            Vector3 Foot(Vector2 p) => OnGround(new Vector3(p.x, 0, p.y));
+            float Obstruction(Vector2 p)
+            {
+                var eye = Foot(p) + Vector3.up * 1.68f;
+                var ray = pinFoot + Vector3.up * .15f - eye;
+                return Physics.SphereCast(eye, .12f, ray.normalized, out var hit, ray.magnitude)
+                    ? 1 - hit.distance / ray.magnitude : 0;
+            }
+            start = Foot(groundPin.Approach(active, p => Clear(Foot(p)), Obstruction));
+        }
+        else if (session.Visit == RackVisit.FollowUp && field.Destination is Vector2 goal &&
             FollowUpStart(goal, field.CropPoint, Clear) is Vector3 viewpoint)
             start = viewpoint;
         else
@@ -313,14 +341,12 @@ internal sealed class RackStand
             best = score;
             nearest = stem;
         }
-        if (session.PlantingPin != null) player.LookToward(pinFoot);
+        if (approachPin) player.LookToward(pinFoot);
         else if (field?.Destination is Vector2 place)
             player.LookToward(OnGround(new Vector3(place.x, 0, place.y)) + Vector3.up * .55f);
         else if (session.Replicate) player.LookToward(OnGround(start + Vector3.back * 5) + Vector3.up * 1.1f);
         else if (nearest != null) player.LookToward(nearest.root.position + Vector3.up * 1.4f);
         GuideRings(ground);
-        if (session.PlantingWalk)
-            planting = new RackPlanting(session, active, ground, report, notices, snapshot["plannedPlanting"]);
         opening = first != null && session.StartedUnmarked;
         Debug.Log($"CCF_BRIDGE_STAND rack={session.Rack} stems={stems.Count} buffer={buffer} approved={session.Approved}");
     }
