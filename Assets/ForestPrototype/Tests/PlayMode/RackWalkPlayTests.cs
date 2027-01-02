@@ -972,7 +972,8 @@ public sealed class RackWalkPlayTests
         var values = ctor.GetParameters().Select(p => p.Name switch {
             "display" => display,
             "marking" or "canPlant" => (object)true,
-            "plantingChip" => "European beech   ·   Very shaded here.",
+            "plantingChip" => "European beech   ·   Choose ground in the rack where you started.\n" +
+                "[T] Add browse shelter Off    [Y] Clear undergrowth Off",
             "cue" => Make("RackCue", "R1-99", "MA-A-0099", Vector2.up * 15, Vector2.zero, Vector2.up),
             _ => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null
         }).ToArray();
@@ -989,6 +990,10 @@ public sealed class RackWalkPlayTests
             Assert.That(chip.yMin, Is.GreaterThanOrEqualTo(bar.yMin));
             Assert.That(chip.yMax, Is.LessThanOrEqualTo(bar.yMax));
             Assert.That(chip.Overlaps(root.Q(className: "field-controls").worldBound), Is.False);
+            var label = root.Q<Label>(className: "planting-chip");
+            var width = label.MeasureTextSize(label.text.Split('\n').Last(), 0, VisualElement.MeasureMode.Undefined,
+                0, VisualElement.MeasureMode.Undefined).x;
+            Assert.That(width, Is.LessThanOrEqualTo(label.contentRect.width + 1), "Keep both switches on one line");
             Assert.That(chip.Overlaps(root.Q(className: "walk-compass").worldBound), Is.False);
             Assert.That(chip.Overlaps(new Rect(690, 130, 220, 390)), Is.False);
             Assert.That(root.Q("walk-guide").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));

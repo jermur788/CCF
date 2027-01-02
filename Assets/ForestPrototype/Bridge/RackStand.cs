@@ -1383,7 +1383,8 @@ internal sealed class RackStand
             (keys.cKey.wasPressedThisFrame || keys.hKey.wasPressedThisFrame || keys.xKey.wasPressedThisFrame),
             keys?.uKey.wasPressedThisFrame == true || keys?.backspaceKey.wasPressedThisFrame == true,
             mouse?.leftButton.wasPressedThisFrame == true, scroll, walking, view.transform, MarkingReach,
-            mouse?.rightButton.wasPressedThisFrame == true) == true)
+            mouse?.rightButton.wasPressedThisFrame == true, keys?.tKey.wasPressedThisFrame == true,
+            keys?.yKey.wasPressedThisFrame == true) == true)
         {
             wheel = default;
             spray = null;

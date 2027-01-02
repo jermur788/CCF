@@ -1053,6 +1053,9 @@ internal sealed class RackSession : IDisposable
     internal bool Sheltered(string order) =>
         history.Any(change => change.Id == order && change.Extras?.Shelter != null);
 
+    internal bool SpotCleared(string order) =>
+        history.Any(change => change.Id == order && change.Extras?.SpotClear != null);
+
     JObject Removal(string order) => new() { ["kind"] = "Remove", ["areaId"] = areaId, ["orderId"] = order };
 
     public bool Lift(string order)
