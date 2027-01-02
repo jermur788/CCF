@@ -1443,6 +1443,16 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
 <path d='M21 13 25 8M25 15 30 12M18 10 20 5' stroke='%23f2d472' stroke-width='2'/></g></svg>") 2 2, crosshair;
 }
 .view25d-canvas:active { cursor: grabbing; }
+/* Plant keeps the Survey pin over the exact ground pick, including while the button is down. */
+.plant-mode .view25d-canvas {
+  cursor: url("data:image/svg+xml,<svg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' width='32' height='32' viewBox='0 0 32 32'>\
+<g fill='none' stroke-linejoin='round'>\
+<path d='M4 23V18H9M23 18H28V23M4 26V30H9M23 30H28V26' stroke='%230a211d' stroke-width='4'/>\
+<path d='M4 23V18H9M23 18H28V23M4 26V30H9M23 30H28V26' stroke='%23fffef3' stroke-width='2'/>\
+<path d='M16 27 9 11A7.6 7.6 0 1 1 23 11Z' fill='%23fffef3' stroke='%230a211d' stroke-width='1.8'/>\
+<circle cx='16' cy='8.5' r='4.6' fill='%23f2d472' stroke='%2310231f' stroke-width='2'/>\
+<path d='M16 15V21' stroke='%2310231f' stroke-width='1.8'/></g></svg>") 16 27, crosshair;
+}
 .view25d-notice.ov-pill { position: absolute; z-index: 4; top: 45%; left: 50%; width: min(25rem, calc(100% - 2rem)); transform: translate(-50%, -50%); padding: 1rem 1.25rem; border-color: var(--pending); color: var(--notice-text); text-align: center; }
 @media (max-width: 1599px) {
   .stand-display-btn { min-height: 30px; padding: .1rem .55rem; font-size: .82rem; }
