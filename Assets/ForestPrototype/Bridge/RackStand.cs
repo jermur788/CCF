@@ -95,7 +95,7 @@ internal sealed class RackStand
     float middle;
     RackFieldVisit field;
     RackGroundPin groundPin;
-    Vector3 pinFoot;
+    RackSurveyStake stake;
     bool opening;
     // The picture both maps share, prepared while the walk loads. The menu that gives it also owns it.
     internal RackOverhead Overhead;
@@ -235,6 +235,7 @@ internal sealed class RackStand
         }
         report?.SetFloorBounds(area, ground.Area);
         ground.Lighten(report);
+        Vector3 pinFoot = default;
         groundPin = RackGroundPin.Read(snapshot, neighbours.Result);
         if (groundPin != null)
         {
@@ -257,7 +258,7 @@ internal sealed class RackStand
         // Gap plants and loose floor pieces are scenery too, and follow the crowns, stumps and saplings above.
         undergrowth = RackUndergrowth.Plant(snapshot, area, ground.Relief, stems.Values.Select(stem => new RackUndergrowthSites.Trunk(
             stem.root.position, stem.dbh, stem.radius, stem.living, stem.species == "sitka-spruce", stem.species)).ToList(),
-            OldStand(stems.Values.Where(stem => stem.living).Select(stem => stem.height)), report, mixedWood, ground.Gate, maps.Summaries, ground.RootMoss.Cushion);
+            OldStand(stems.Values.Where(stem => stem.living).Select(stem => stem.height)), report, mixedWood, ground.Gate, maps.Summaries, ground.RootMoss.Cushion, groundPin?.Point);
         undergrowth.pieces = ground.Daylight.FloorWood(undergrowth.pieces);
         if (ground.Gate is float gate) RackHarvestDressing.Enter(ground.Area, gate, ground.Relief, cuts);
         yield return .95f;
@@ -306,6 +307,12 @@ internal sealed class RackStand
         Vector3 start = approachPin
             ? PinStart(groundPin, active, ground.Area, pinFoot, young, trunks, OnGround, p => Clear(p, true), UsualStart)
             : UsualStart();
+        if (groundPin != null)
+        {
+            stake = new RackSurveyStake(groundPin.Point, start, ground.Relief, trunks,
+                undergrowth.YoungTreePositions(), saplingPoints);
+            stake.Place(planting?.MapPoints);
+        }
         // The eye is inside the walker's body, and a steep look down at a low mark would land on it.
         player.gameObject.layer = LayerMask.NameToLayer("Ignore Raycast");
         var capsule = player.GetComponent<CharacterController>();
@@ -1484,6 +1491,7 @@ internal sealed class RackStand
             inspection.buffer ? (session.CanMark ? $"You can only mark trees in Rack {session.Rack + 1}, where you started." : null) :
             firstReport == null ? session.ComparisonNote(inspection.id) :
             RackCoach.InspectNote(firstReport, inspection.id, inspection.defect, inspection.quality, inspection.vigour);
+        stake?.Place(planting?.MapPoints);
         var mapPin = groundPin == null || display.Hud == FootHud.Hidden ? default :
             new RackCue(groundPin.Label, null, groundPin.Point, here, heading);
         hud.Render(new RackHudState(currentRack, maps.Count, maps.RackCount, session.CanMark, session.Teaching,
@@ -1503,7 +1511,7 @@ internal sealed class RackStand
                 (tree == null || tree == inspection),
             saplings: saplingPoints, plannedPlanting: planting?.MapPoints,
             year: session.Year, journal: session.Journal, homeRack: currentRack == session.Rack, hasProgress: session.HasProgress,
-            beechGoal: session.Goal, returnLocked: ReturnLocked, mapPin: mapPin, pinViewport: mapPin.Shown ? view.WorldToViewportPoint(pinFoot) : default));
+            beechGoal: session.Goal, returnLocked: ReturnLocked, mapPin: mapPin));
         ShowDestination(display.Hud == FootHud.Hidden ? default : destination);
     }
 }

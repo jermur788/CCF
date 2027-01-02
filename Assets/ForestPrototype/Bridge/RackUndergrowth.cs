@@ -85,7 +85,7 @@ public sealed class RackUndergrowth : MonoBehaviour
 
     internal static RackUndergrowth Plant(JObject snapshot, Rect area, RackRelief relief, List<RackUndergrowthSites.Trunk> trunks,
         bool matureStand, RackRegeneration report, bool mixedWood = false, float? gate = null,
-        IReadOnlyList<RackMapSummary> maps = null, Material cushion = null)
+        IReadOnlyList<RackMapSummary> maps = null, Material cushion = null, Vector2? waymark = null)
     {
         var view = Instantiate(Resources.Load<GameObject>("Woodland/RackUndergrowth")).GetComponent<RackUndergrowth>();
         if (cushion) view.moss = cushion;
@@ -133,7 +133,9 @@ public sealed class RackUndergrowth : MonoBehaviour
         }
         foreach (var plant in plants)
             relief.Fronds.Add((plant.position, Mathf.Min(plant.Reach, .68f)));
-        view.Show(plants);
+        // Leave the recorded cover, saplings and the rest of the layout intact.
+        // Only omit frond clumps rooted in the small working space at the stake.
+        view.Show(plants, waymark);
         if (mixedWood)
         {
             var trees = RackMixedFlora.Trees(stand, known, relief, line, canopy, trunks, cuts);
@@ -167,10 +169,12 @@ public sealed class RackUndergrowth : MonoBehaviour
             pair.Key.kind <= (int)RackUndergrowthSites.Kind.Rowan)
         .SelectMany(pair => pair.Value).Select(site => new Vector2(site.position.x, site.position.z));
 
-    void Show(List<Site> added)
+    void Show(List<Site> added, Vector2? waymark = null)
     {
         foreach (var site in added)
         {
+            if (waymark is Vector2 pin && Vector2.Distance(pin, new Vector2(site.position.x, site.position.z)) < .8f)
+                continue;
             int kind = (int)site.kind, model = kind - RackUndergrowthSites.Kinds;
             if (kind >= RackUndergrowthSites.Plants && model < 0)
             {
