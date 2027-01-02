@@ -112,7 +112,7 @@ function loadAssets(dialog) {
 // Its status line is a polite live region, so each new status is read out; the bar is indeterminate except at start-up,
 // where it counts the same steps as page 0.
 const LOADING_SCREEN_ID = 'opening-veil';
-const DISPLAY_VERSION = 'v0.9';
+const DISPLAY_VERSION = 'v0.1.5';
 
 export function showLoadingScreen(status, reason) {
   const veil = document.getElementById(LOADING_SCREEN_ID);
