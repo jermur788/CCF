@@ -1,5 +1,6 @@
 // Temporary Stand Map controls. Light reads never select a square or publish a frame.
 import { el, fixed, lightIndexText } from '../dom.js';
+import { showPane } from '../panels/work-plan.js';
 import { areaView, byId, cellName, lightWord, pct1, plantingSquareFree, PLANTING_LIGHT, rootKey, state, visibleLensIds } from '../store.js';
 import { cellAtPoint, inspectCellAtPoint, pinPoint, readCell, setLens, setMapMode, toggleCellPin } from './interactive.js';
 
@@ -17,7 +18,7 @@ export function dismissSquare() {
   clearTimeout(hoverTimer);
   revision++;
   preview = selected = null;
-  byId('square-actions').hidden = byId('square-light').hidden = true;
+  if (open) byId('square-actions').hidden = byId('square-light').hidden = true;
   return open;
 }
 
@@ -65,14 +66,19 @@ async function lightAt(hit, x, y, hover) {
   if (reply.kind !== 'ok' || !c) {
     box.textContent = 'Could not read this square. Try again.';
   } else {
+    const band = lightWord(c.lightIndex);
+    const species = byId('plant-species');
+    const guide = band.startsWith('Very shaded')
+      ? 'Very shaded is poor for ' + species.selectedOptions[0].textContent + '.'
+      : PLANTING_LIGHT[species.value];
     const cover = value => value == null ? 'not modelled' : pct1(value);
     box.replaceChildren(
       el('strong', null, cellName(c)),
-      el('div', null, lightWord(c.lightIndex) + ' · Light index ' + lightIndexText(c.lightIndex)),
+      el('div', null, band + ' · Light index ' + lightIndexText(c.lightIndex)),
       el('div', null, 'Bramble ' + cover(c.bramble) + ' · Bracken ' + cover(c.bracken)),
       el('div', null, 'Browse pressure ' + (c.browsePressure == null ? 'not modelled' : fixed(c.browsePressure, 2))),
       el('strong', null, plantingSquareFree(state.ecology, c) ? 'Free of planted or planned saplings' : 'Planted or planned sapling here'),
-      el('div', null, PLANTING_LIGHT[byId('plant-species').value]));
+      el('div', null, guide));
   }
   place(box, x, y);
 }
@@ -95,7 +101,7 @@ export function leavePlant() {
 
 export function openActions() {
   const c = state.cellDetail;
-  if (!squareToolsAvailable() || state.mapMode !== 'cell' || state.cellLoading || c?.areaId !== state.areaId ||
+  if (!squareToolsAvailable() || state.mapMode !== 'cell' || state.busy || state.lock || state.cellLoading || c?.areaId !== state.areaId ||
       !pinPoint(c, areaView(c.areaId))) return false;
   const marker = document.querySelector('.inspected-square');
   if (!marker) return false;
@@ -116,6 +122,7 @@ export async function squareClick(hit, x, y) {
   if (state.mapMode !== 'cell') return;
   const request = revision;
   state.areaId = hit.areaId;
+  showPane('tree', { callerDraws: true });
   const cell = await inspectCellAtPoint(hit.areaId, hit.u, hit.v);
   if (cell && revision === request) openActions();
 }

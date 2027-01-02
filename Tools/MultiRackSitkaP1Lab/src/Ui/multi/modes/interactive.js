@@ -157,6 +157,7 @@ import { cellName, areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTI
 
   export async function inspectCellAtPoint(areaId, u, v) {
     const cell = cellAtPoint(areaId, u, v);
+    const pick = ++state.cellPick;
     if (!cell) {
       state.cellDetail = { areaId, missing: true };
       state.cellLoading = false;
@@ -166,7 +167,6 @@ import { cellName, areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTI
       announce('No modelled 2.5 m cell at that point; nothing is estimated.');
       return;
     }
-    const pick = ++state.cellPick;
     const key = rootKey();
     state.cellLoading = true;
     renderCellInspector();
