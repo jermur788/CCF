@@ -100,7 +100,7 @@ public sealed class RackWalkPlayTests
         var hud = Make("RackWalkHud", root);
         var display = Make("RackDisplay");
         var ctor = Runtime("RackHudState").GetConstructors().Single();
-        void Frame(float depth, bool show)
+        void Frame(bool show)
         {
             var args = ctor.GetParameters().Select(p => p.Name switch {
                 "display" => display,
@@ -108,24 +108,19 @@ public sealed class RackWalkPlayTests
                 "step" => Enum.Parse(Runtime("RackStep"), "Gap"),
                 "cue" => Make("RackCue", "R1-99", "MA-A-0099", Vector2.up, Vector2.zero, Vector2.up),
                 "mapPin" when show => Make("RackCue", Get(pin, "Label"), null, spot, spot, Vector2.up),
-                "pinViewport" => new Vector3(.5f, .5f, depth),
                 _ => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null
             }).ToArray();
             Call(hud, "Render", ctor.Invoke(args));
         }
-        Frame(1, true);
+        Frame(true);
         yield return null;
         yield return null;
         var label = root.Q<Label>(className: "pin-label");
         Assert.That(label.enableRichText, Is.False);
         Assert.That(label.text, Is.EqualTo("<b>Beech</b>"));
         Assert.That(root.Q<Label>(className: "compass-name").text, Is.EqualTo("R1-99"));
-        var marker = root.Q(className: "ground-pin");
-        Assert.That(marker.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
-        Frame(-1, true);
-        yield return null;
-        Assert.That(marker.style.display.value, Is.EqualTo(DisplayStyle.None));
-        Frame(1, false);
+        Assert.That(root.Q(className: "pin-row").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+        Frame(false);
         yield return null;
         Assert.That(root.Q(className: "pin-row").style.display.value, Is.EqualTo(DisplayStyle.None));
         Observe(bright);

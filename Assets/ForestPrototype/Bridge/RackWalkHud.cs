@@ -33,7 +33,7 @@ internal sealed class RackWalkHud : IRackHudView
     readonly VisualElement sightTool, sightKeys, sightActions, sightShortcuts;
     readonly VisualElement compass, scale;
     readonly Label destination, metres, pinName, pinDistance;
-    readonly VisualElement pinRow, pinTrack, pinMarker;
+    readonly VisualElement pinRow, pinTrack;
     readonly Label[] directions = new Label[8];
     readonly Button clearWaypoint, dismissHelp;
     readonly Button size;
@@ -122,10 +122,6 @@ internal sealed class RackWalkHud : IRackHudView
         layer.style.visibility = Visibility.Hidden;
         journal = new RackTopLine();
         layer.Add(journal);
-        pinMarker = Box(layer, "ground-pin");
-        pinMarker.StretchToParentSize();
-        pinMarker.pickingMode = PickingMode.Ignore;
-        pinMarker.generateVisualContent += DrawGroundPin;
         minimap = new RackMinimap(overhead);
         layer.Add(minimap);
         compass = Box(layer, "field-row", "walk-compass");
@@ -271,7 +267,6 @@ internal sealed class RackWalkHud : IRackHudView
         // Never flash marking controls before the first state arrives.
         Visible(selectors, false);
         Visible(pinRow, false);
-        Visible(pinMarker, false);
         Visible(notes, false);
         Visible(reticle, false);
         Visible(guide, false);
@@ -560,16 +555,11 @@ internal sealed class RackWalkHud : IRackHudView
     {
         var pin = state.MapPin;
         Visible(pinRow, pin.Shown);
-        var foot = state.PinViewport;
-        bool onScreen = pin.Shown && !state.Raised && foot.z > 0 &&
-            foot.x >= 0 && foot.x <= 1 && foot.y >= 0 && foot.y <= 1;
-        Visible(pinMarker, onScreen);
         if (pin.Shown)
         {
             pinName.text = pin.Tree;
             pinDistance.text = pin.DistanceM < 1 ? FormattableString.Invariant($"{pin.DistanceM:F1} m") : pin.Metres;
             pinTrack.MarkDirtyRepaint();
-            if (onScreen) pinMarker.MarkDirtyRepaint();
         }
         // Keep the side slots even when empty so the bearing never shifts on pin or clear.
         compass.EnableInClassList("has-destination", cue.Shown);
@@ -606,24 +596,6 @@ internal sealed class RackWalkHud : IRackHudView
             RackInk.Disc(p, at, 7, cyan);
             RackInk.Disc(p, at, 3, RackMapInk.Tag);
         }
-    }
-
-    // Project the exact litter contact into the HUD. A constant-size pin stays legible
-    // through low plants, without adding a collider, light or paintable object.
-    void DrawGroundPin(MeshGenerationContext ctx)
-    {
-        var r = pinMarker.contentRect;
-        var foot = state.PinViewport;
-        var tip = new Vector2(foot.x * r.width, (1 - foot.y) * r.height);
-        var head = tip + Vector2.down * 43;
-        var p = ctx.painter2D;
-        RackInk.Stroke(p, RackMapInk.Tag, 8, tip, head);
-        RackInk.Stroke(p, RackMapInk.Pin, 4, tip, head);
-        RackInk.Disc(p, head, 15, RackMapInk.Tag);
-        RackInk.Disc(p, head, 12, RackMapInk.Pin);
-        RackInk.Disc(p, head, 6, RackMapInk.Tag);
-        RackInk.Disc(p, tip, 5, RackMapInk.Tag);
-        RackInk.Disc(p, tip, 3, RackMapInk.Pin);
     }
 
     void DrawScale(MeshGenerationContext ctx)
