@@ -284,22 +284,27 @@ internal sealed class RackPlanting : IDisposable
     {
         string id = RackStand.Text(order, "orderId");
         var point = OnFloor(ground.Relief, RackStand.Number(order, "xM"), RackStand.Number(order, "zM"));
-        var root = RackSaplings.Draft((string)order["speciesId"], null, sheltered: sheltered);
+        string plannedSpecies = (string)order["speciesId"];
+        var root = RackSaplings.Draft(plannedSpecies, null, sheltered: sheltered);
         if (!root) return;
         root.name += " " + id;
         planned.Add(id, root);
-        speciesByOrder.Add(id, (string)order["speciesId"]);
-        foreach (var part in root.GetComponentsInChildren<Renderer>())
+        speciesByOrder.Add(id, plannedSpecies);
+        // The ring already marks winter stock through cover. Keep the bark untinted.
+        if (!RackPlantingStock.Matches(plannedSpecies))
         {
-            var source = part.sharedMaterial;
-            if (!throughCover.TryGetValue(source, out var fill))
+            foreach (var part in root.GetComponentsInChildren<Renderer>())
             {
-                fill = new Material(Resources.Load<Shader>("RackDraftCover"));
-                fill.SetTexture("_BaseMap", source.GetTexture("_BaseMap"));
-                fill.SetFloat("_Cutoff", source.GetFloat("_AlphaClip") > 0 ? source.GetFloat("_Cutoff") : 0);
-                throughCover.Add(source, fill);
+                var source = part.sharedMaterial;
+                if (!throughCover.TryGetValue(source, out var fill))
+                {
+                    fill = new Material(Resources.Load<Shader>("RackDraftCover"));
+                    fill.SetTexture("_BaseMap", source.GetTexture("_BaseMap"));
+                    fill.SetFloat("_Cutoff", source.GetFloat("_AlphaClip") > 0 ? source.GetFloat("_Cutoff") : 0);
+                    throughCover.Add(source, fill);
+                }
+                part.sharedMaterials = new[] { source, fill };
             }
-            part.sharedMaterials = new[] { source, fill };
         }
         root.transform.position = point;
         if (sheltered) RackSaplings.DraftShelter(root.transform, id, ground.Relief);

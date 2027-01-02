@@ -15,10 +15,13 @@ internal sealed class RackSpade : IDisposable
     readonly Camera camera;
     readonly Material material;
     readonly Avatar avatar;
-    readonly Transform socket, bar;
+    readonly Transform socket, bar, whip;
     readonly Func<float, float, float> surfaceHeight;
     readonly Quaternion correction;
-    readonly Renderer beech, oak, boots;
+    readonly Renderer boots;
+    readonly GameObject beech, oak;
+    readonly MeshRenderer beechRoots, oakRoots;
+    readonly MaterialPropertyBlock rootClip = new();
     internal readonly GameObject Rig;
     internal Motion Playing { get; private set; }
     internal bool Working => Playing is Motion.Full or Motion.Short or Motion.Lift;
@@ -53,11 +56,10 @@ internal sealed class RackSpade : IDisposable
             part.sharedMaterial = material;
             part.shadowCastingMode = ShadowCastingMode.Off;
             part.updateWhenOffscreen = true;
-            part.enabled = part.name is not ("shoulder_braces" or "soil_slit");
+            part.enabled = part.name is not ("shoulder_braces" or "soil_slit" or
+                "stock_whips" or "seedling_beech_hand" or "seedling_oak_hand");
         }
         boots = parts.Single(r => r.name == "lower_legs_and_boots");
-        beech = parts.Single(r => r.name == "seedling_beech_hand");
-        oak = parts.Single(r => r.name == "seedling_oak_hand");
         var bones = Rig.GetComponentsInChildren<Transform>();
         socket = bones.Single(t => t.name == "Socket_Eye");
         bar = bones.Single(t => t.name == "Spade");
@@ -66,10 +68,44 @@ internal sealed class RackSpade : IDisposable
         clips = new[] { Clip("Spade_Idle"), Clip("Spade_Walk"), Clip("Plant_Full"), Clip("Plant_Short"), Clip("Lift_Out") };
         // FBX forward is -Z. Solve the socket's local camera rotation just once.
         clips[0].SampleAnimation(Rig, 0);
+        whip = bones.Single(t => t.name == "Whip");
+        beech = RackPlantingStock.Create("beech", whip, true);
+        oak = RackPlantingStock.Create("sessile-oak", whip, true);
+        beechRoots = beech.GetComponentsInChildren<MeshRenderer>().Single(p => p.name == "Beech_Roots");
+        oakRoots = oak.GetComponentsInChildren<MeshRenderer>().Single(p => p.name == "Oak_Roots");
+        // The Whip bone points along local Z. Its grip finishes 141 mm
+        // above the accepted point in the full, short and lift clips.
+        foreach (var stock in new[] { beech, oak })
+        {
+            stock.transform.localRotation = Quaternion.Euler(90, 0, 0);
+            stock.transform.localPosition = Vector3.back * (.141f + RackSaplings.SinkM);
+        }
+        var pouch = bones.Single(t => t.name == "Socket_PouchAttach");
+        FillPouch(pouch, "beech", 1);
+        FillPouch(pouch, "sessile-oak", -1);
         correction = Quaternion.Inverse(socket.rotation) * Quaternion.Euler(59, 180, 0);
         Rig.SetActive(false);
         RenderPipelineManager.beginCameraRendering += Begin;
         RenderPipelineManager.endCameraRendering += End;
+    }
+
+    static void FillPouch(Transform pouch, string species, int side)
+    {
+        // Two small fans just inside the front rims, in the idle rig's
+        // metre coordinates. The pouch socket carries them through the bend.
+        for (int i = 0; i < 8; i++)
+        {
+            float across = i % 4 - 1.5f;
+            float row = i / 4 - .5f;
+            var tree = RackPlantingStock.Create(species, pouch).transform;
+            tree.position = pouch.position + new Vector3(side * (.304f + .024f * across),
+                -.185f + .012f * row, -.156f + .044f * row);
+            // Lean the innermost oak away from the right sleeve.
+            float lean = 5 + across * 4;
+            if (species == "sessile-oak" && i == 0) lean += 12;
+            tree.rotation = Quaternion.Euler(-9 + row * 12, 0, -side * lean) *
+                Quaternion.Euler(0, i * 137, 0);
+        }
     }
 
     internal AnimationClip ClipFor(Motion motion) => clips[(int)motion];
@@ -87,6 +123,7 @@ internal sealed class RackSpade : IDisposable
         deferred = draft;
         if (deferred) deferred.SetActive(false);
         Sample(action, 0, held);
+        PoseView(camera.transform, moveCamera: false);
     }
 
     void Finish()
@@ -125,6 +162,10 @@ internal sealed class RackSpade : IDisposable
             }
         }
         Sample(Playing, seconds, held);
+        // URP collects ordinary MeshRenderers before beginCameraRendering.
+        // Leave the stock at the rig's world pose, never at the sampling
+        // origin. The camera itself must wait until the aiming ray is done.
+        PoseView(eye, moveCamera: false);
         seconds += elapsed;
         if (!Working) seconds %= ClipFor(Playing).length;
     }
@@ -134,8 +175,19 @@ internal sealed class RackSpade : IDisposable
         sampledTime = time;
         Rig.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
         ClipFor(motion).SampleAnimation(Rig, time);
-        beech.enabled = species == "beech";
-        oak.enabled = species == "sessile-oak";
+        bool carrying = motion is Motion.Full or Motion.Short or Motion.Lift;
+        // The clip's local floor is at zero. Once seated, leave the tree
+        // at the accepted point while the body eases back from the stroke.
+        bool seated = whip.position.y <= .145f;
+        if (deferred && seated && motion is Motion.Full or Motion.Short)
+        {
+            deferred.SetActive(true);
+            carrying = false;
+        }
+        beechRoots.gameObject.SetActive(!seated);
+        oakRoots.gameObject.SetActive(!seated);
+        beech.SetActive(carrying && species == "beech");
+        oak.SetActive(carrying && species == "sessile-oak");
         // Never show the in-place foot cycle sliding over a moving floor.
         boots.enabled = motion != Motion.Walk;
     }
@@ -157,7 +209,7 @@ internal sealed class RackSpade : IDisposable
                 Time.frameCount, Playing, sampledTime * 24, held, Rig.transform.InverseTransformPoint(socket.position).y);
     }
 
-    internal void PoseView(Transform eye)
+    internal void PoseView(Transform eye, bool moveCamera = true)
     {
         var root = Rig.transform;
         Quaternion localLook = Quaternion.Inverse(root.rotation) * socket.rotation * correction;
@@ -188,14 +240,21 @@ internal sealed class RackSpade : IDisposable
             Vector3 stance = target - plantingYaw * new Vector3(.004f, 0, reach);
             float remaining = ClipFor(Playing).length - sampledTime;
             float weight = Mathf.SmoothStep(0, 1, Mathf.Min(sampledTime, remaining) / .48f);
-            eye.SetPositionAndRotation(Vector3.Lerp(eye.position, stance + plantingFacing * localEye, weight),
-                Quaternion.Slerp(eye.rotation, plantingFacing * localLook, weight));
+            if (moveCamera)
+                eye.SetPositionAndRotation(Vector3.Lerp(eye.position, stance + plantingFacing * localEye, weight),
+                    Quaternion.Slerp(eye.rotation, plantingFacing * localLook, weight));
             feet = Vector3.Lerp(feet, stance, weight);
             facing = Quaternion.Slerp(facing, plantingFacing, weight);
             soil = Mathf.Lerp(soil, target.y, weight);
         }
         root.SetPositionAndRotation(feet - Vector3.up * (lowered * 1.3f), facing);
-        material.SetVector("_SoilPlane", new Vector4(0, 1, 0, .003f - soil));
+        var plane = new Vector4(0, 1, 0, .003f - soil);
+        material.SetVector("_SoilPlane", plane);
+        if (Working)
+        {
+            rootClip.SetVector("_SoilPlane", plane);
+            (held == "beech" ? beechRoots : oakRoots).SetPropertyBlock(rootClip);
+        }
     }
 
     void End(ScriptableRenderContext context, Camera eye)

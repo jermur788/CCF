@@ -482,28 +482,28 @@ public sealed class RackPlantingTests
 
     [TestCase("sessile-oak")]
     [TestCase("beech")]
-    public void GhostKeepsTheLeafAlphaOnAPrivateTransparentMaterial(string species)
+    public void GhostKeepsTheStockSilhouetteOnAPrivateTransparentMaterial(string species)
     {
-        var source = RackYoungForms.Prefab(RackYoungForms.Sapling(species).Value.model).transform
-            .Find("Crown").GetComponent<Renderer>().sharedMaterial;
-        var atlas = source.GetTexture("_BaseMap");
+        var plan = RackSaplings.Draft(species, null);
+        var source = plan.GetComponentInChildren<Renderer>().sharedMaterial;
         var before = UnityEditor.EditorJsonUtility.ToJson(source);
         var ink = RackPlanting.GhostMaterial();
         var preview = RackSaplings.Draft(species, null, ink);
         try
         {
-            var leaves = preview.GetComponentsInChildren<Renderer>().Single(r => r.name == "Crown").sharedMaterial;
-            Assert.That(leaves, Is.Not.SameAs(source));
-            Assert.That(UnityEditor.EditorUtility.IsPersistent(leaves), Is.False);
-            Assert.That(leaves.renderQueue, Is.EqualTo((int)UnityEngine.Rendering.RenderQueue.Transparent));
-            Assert.That(leaves.GetFloat("_ZWrite"), Is.Zero);
-            Assert.That(leaves.GetColor("_BaseColor").a, Is.InRange(.1f, .35f));
-            Assert.That(atlas, Is.Not.Null);
-            Assert.That(leaves.GetTexture("_BaseMap"), Is.SameAs(atlas));
+            Assert.That(preview.GetComponentInChildren<MeshFilter>().sharedMesh,
+                Is.SameAs(plan.GetComponentInChildren<MeshFilter>().sharedMesh));
+            Assert.That(preview.GetComponentInChildren<Renderer>().sharedMaterial, Is.SameAs(ink));
+            Assert.That(ink, Is.Not.SameAs(source));
+            Assert.That(UnityEditor.EditorUtility.IsPersistent(ink), Is.False);
+            Assert.That(ink.renderQueue, Is.EqualTo((int)UnityEngine.Rendering.RenderQueue.Transparent));
+            Assert.That(ink.GetFloat("_ZWrite"), Is.Zero);
+            Assert.That(ink.GetColor("_BaseColor").a, Is.InRange(.1f, .35f));
             Assert.That(UnityEditor.EditorJsonUtility.ToJson(source), Is.EqualTo(before));
         }
         finally
         {
+            UnityEngine.Object.DestroyImmediate(plan);
             UnityEngine.Object.DestroyImmediate(preview);
             UnityEngine.Object.DestroyImmediate(ink);
         }

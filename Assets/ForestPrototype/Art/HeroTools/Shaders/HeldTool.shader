@@ -44,7 +44,8 @@ Shader "CCF/Held Tool"
             Varyings HeldVertex(Attributes input)
             {
                 Varyings output = LitPassVertex(input);
-                output.positionCS = NearestDepth(output.positionCS);
+                // RackPlantingStock marks seated stems for ordinary world depth.
+                if (unity_RendererUserValue != 1u) output.positionCS = NearestDepth(output.positionCS);
                 return output;
             }
 

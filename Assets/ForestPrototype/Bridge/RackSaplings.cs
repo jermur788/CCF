@@ -47,7 +47,6 @@ internal static class RackSaplings
         if (!(list is JArray saplings)) throw new FormatException();
         if (saplings.Count == 0) return;
 
-        // The same young models as natural regeneration (RackYoungForms).
         var activeShelter = Resources.Load<GameObject>("Woodland/ShelterActive");
         var expiredShelter = Resources.Load<GameObject>("YoungTrees/ShelterWeathered");
         if (!activeShelter || !expiredShelter) throw new InvalidOperationException("Sapling art is missing");
@@ -63,7 +62,8 @@ internal static class RackSaplings
             float x = RackStand.Number(item, "xM"), z = RackStand.Number(item, "zM"), height = RackStand.Number(item, "heightM");
             bool hasShelter = RackStand.Flag(item, "hasShelter"), shelterActive = RackStand.Flag(item, "shelterActive");
             if (id.Length > 256 || height <= 0 || (shelterActive && !hasShelter)) throw new FormatException();
-            if (RackYoungForms.Sapling(EngineId(species)) is not { } look)
+            string engineId = EngineId(species);
+            if (RackYoungForms.Sapling(engineId) is not { } look)
             {
                 // A later Management may plant other species. Draw only what this build knows.
                 skipped++;
@@ -73,13 +73,21 @@ internal static class RackSaplings
             float ground = relief.Height(x, z);
             float yaw = Mathf.Repeat(x * 139f + z * 71f, 360f);
             float shown = Mathf.Clamp(height, LowestShownM, TallestShownM);
-            var sapling = Object.Instantiate(RackYoungForms.Prefab(look.model).gameObject, parent);
+            bool stock = RackPlantingStock.Matches(engineId, height);
+            var sapling = stock ? RackPlantingStock.Create(engineId, parent) :
+                Object.Instantiate(RackYoungForms.Prefab(look.model).gameObject, parent);
             sapling.name = "Planted sapling " + id;
             // The widest base (beech) flares to a 21 mm radius at 1.85 m. The young pine has a stouter one.
             float radius = shown * (look.kind == RackUndergrowthSites.Kind.PineSapling ? .0195f : .012f);
             float drop = radius * relief.SteepestSlope(x, z, radius);
             float sink = Mathf.Max(SinkM, drop + .002f);
-            Fit(sapling, new Vector3(x, ground - sink, z), yaw, shown, shelterActive);
+            var collar = new Vector3(x, ground - sink, z);
+            if (stock)
+            {
+                sapling.transform.position = collar;
+                shown = RackPlantingStock.Seat(sapling, shelterActive, shown);
+            }
+            else Fit(sapling, collar, yaw, shown, shelterActive);
             relief.SaplingBases.Add((sapling.transform.position, hasShelter));
             shownOf[species] = Count(species) + 1;
             if (look.standIn)
@@ -128,9 +136,17 @@ internal static class RackSaplings
         if (RackYoungForms.Sapling(species) is not { } look) return null;
         var root = new GameObject(ghost ? "Planting ghost" : "Planned sapling");
         root.transform.SetParent(parent, false);
+        if (RackPlantingStock.Matches(species))
+        {
+            var stock = RackPlantingStock.Create(species, root.transform);
+            stock.transform.localPosition = Vector3.down * SinkM;
+            RackPlantingStock.Seat(stock, sheltered);
+            if (ghost) stock.GetComponentInChildren<Renderer>().sharedMaterial = ghost;
+            return root;
+        }
+
         var plant = Object.Instantiate(RackYoungForms.Prefab(look.model).gameObject, root.transform);
-        // Taller display scale and warm new growth distinguish a draft in
-        // bracken. The preview stays small enough to see the ground target.
+        // Keep the existing presentation for other Stand Map species.
         Fit(plant, Vector3.down * SinkM, 0, ghost ? .6f : 1.18f, sheltered);
         foreach (var part in plant.GetComponentsInChildren<Renderer>(true))
         {
