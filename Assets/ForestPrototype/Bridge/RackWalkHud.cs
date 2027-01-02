@@ -369,7 +369,7 @@ internal sealed class RackWalkHud : IRackHudView
             $"[F] {RackLenses.Name(s.Lens ?? RackLens.Off)}   " +
             s.PreviewKey);
         Prompt(sightShortcuts, (planting ? "" : rivals) + "    [E] Inspect    [Tab] Map    [N] Minimap    [V] Cursor    [R] HUD    [Esc] Close / pause" +
-            (s.Replicate && !s.Guide.Ready ? "" : " → Return to Stand Map"));
+            (s.ReturnLocked || s.Replicate ? "" : " → Return to Stand Map"));
         species.text = planting ? "Draft planting" : s.Species;
         identity.text = planting ? "Dashed ring · Planned" : s.Name == null ? "" : s.Name + "  ·  " + status;
         detail.text = planting ? "Approve and execute on the Stand Map." : s.Details;
@@ -491,6 +491,7 @@ internal sealed class RackWalkHud : IRackHudView
         string how = s.Raised && s.Marking && !s.Replicate ? "Press Esc to lower the tablet before marking." : g.How;
         if (!s.Replicate && !s.OfferPaint && how?.Contains("click", StringComparison.OrdinalIgnoreCase) == true)
             how = "Use E to inspect. You can’t mark this tree.";
+        if (s.ReturnLocked && s.Step == RackStep.Review) how = null;
         Prompt(guideWords, KeyNames(how), true);
         Visible(guideHow, !string.IsNullOrEmpty(how));
         string feedback = s.ShortObjectives ? null : Feedback(s);
@@ -504,7 +505,7 @@ internal sealed class RackWalkHud : IRackHudView
         Prompt(guideHint, KeyNames(hint), true);
         // Follow the displayed objective, excluding general controls and shortcuts.
         static bool RequestsReturn(string text) => text?.Contains(RackCoach.ReturnLabel, StringComparison.Ordinal) == true;
-        s.Display.ReturnRequested = RequestsReturn(how) || RequestsReturn(hint) || RequestsReturn(g.Copy);
+        s.Display.ReturnRequested = how == RackFieldVisit.MarkingChoice || RequestsReturn(how) || RequestsReturn(hint) || RequestsReturn(g.Copy);
     }
 
     internal static string GuideHint(in RackHudState s) =>
@@ -512,7 +513,6 @@ internal sealed class RackWalkHud : IRackHudView
         s.Raised ? LowerTablet :
             s.Free ? "V to resume looking" :
             s.Step is RackStep.Review ? "Draft only   ·   No trees cut" :
-            s.Replicate && s.Guide.Ready ? "Check the spacing from above" :
             s.Marking ? "Draft only   ·   No trees cut" : "Tab   Open map";
 
     // The panel’s feedback line. While the tablet is up the floating notice box is hidden behind

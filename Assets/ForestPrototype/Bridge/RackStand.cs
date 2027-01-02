@@ -321,7 +321,7 @@ internal sealed class RackStand
         GuideRings(ground);
         if (session.PlantingWalk)
             planting = new RackPlanting(session, active, ground, report, notices, snapshot["plannedPlanting"]);
-        opening = first != null && !session.StartMarks.Values.Any(mark => mark != "");
+        opening = first != null && session.StartedUnmarked;
         Debug.Log($"CCF_BRIDGE_STAND rack={session.Rack} stems={stems.Count} buffer={buffer} approved={session.Approved}");
     }
 
@@ -1116,6 +1116,22 @@ internal sealed class RackStand
         return half;
     }
 
+    // A reply (including Undo) can arrive while the pause card is up, when RenderHud is idle.
+    internal bool OpeningComplete => FirstReport()?.Complete == true;
+    internal bool ReturnLocked
+    {
+        get
+        {
+            // StartMarks contains only paintable trees. Allow for the starter, rival and habitat.
+            if (!session.WelcomeFirstWalk || session.Finished || session.StartMarks.Count < RackFirstWalk.Asked + 3)
+                return false;
+            var report = FirstReport();
+            if (report == null) return false;
+            // Do not mistake a ranking in flight for a missing list. Never require an unavailable rival.
+            return session.Sending || !report.Complete && !report.NoRival && (!report.Awaiting || session.ReadingRivals);
+        }
+    }
+
     // Where the first walk stands, or null on any other. Made again only when something it reads has changed.
     RackFirstReport FirstReport()
     {
@@ -1128,6 +1144,7 @@ internal sealed class RackStand
         var report = first.Follow(trees, session.Rivals, release.Active);
         report.Rack = $"Rack {session.Rack + 1}";
         report.CoarseBranches = report.HabitatTree != null && byId[report.HabitatTree].defect == "Coarse branching";
+        firstReport = report;
         return report;
     }
 
@@ -1449,7 +1466,7 @@ internal sealed class RackStand
                 (tree == null || tree == inspection),
             saplings: saplingPoints, plannedPlanting: planting?.MapPoints,
             year: session.Year, journal: session.Journal, homeRack: currentRack == session.Rack, hasProgress: session.HasProgress,
-            beechGoal: session.Goal, mapPin: mapPin, pinViewport: mapPin.Shown ? view.WorldToViewportPoint(pinFoot) : default));
+            beechGoal: session.Goal, returnLocked: ReturnLocked, mapPin: mapPin, pinViewport: mapPin.Shown ? view.WorldToViewportPoint(pinFoot) : default));
         ShowDestination(display.Hud == FootHud.Hidden ? default : destination);
     }
 }

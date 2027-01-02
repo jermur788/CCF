@@ -57,6 +57,11 @@ public sealed partial class StandaloneSessionMenu
         progressFill.AddToClassList("opening-fill");
         track.Add(progressFill);
         opening.Add(track);
+        var version = StartupLabel(opening, VersionLabel, 16, false, 0);
+        version.style.position = Position.Absolute;
+        version.style.right = 28;
+        version.style.bottom = 20;
+        version.style.color = Color.white;
         opening.RegisterCallback<GeometryChangedEvent>(change =>
         {
             Rect bar = OpeningBar(change.newRect.size);
@@ -216,6 +221,8 @@ public sealed partial class StandaloneSessionMenu
         Debug.Log($"CCF_WALK_THE_STAND_STARTED spruce={forms.Length} edge={edge} standaloneRackTarget={ScenarioOneManager.RackPlanTargetCount}");
     }
 
+    private Button pauseReturn;
+
     private void PauseCard()
     {
         card.Clear();
@@ -232,9 +239,18 @@ public sealed partial class StandaloneSessionMenu
         if (bridge != null) StartupButton(column, "Settings", RackSettings, false);
         StartupButton(column, "Controls", bridge != null ? RackControls : observe ? ObserveControls : WalkControlsCard, false);
         string exit = observe && WalkTheStand.IntroWalk ? "Continue to Stand Map" : !observe && bridge == null ? "Quit" : RackCoach.ReturnLabel;
-        PauseExit(column, exit, observe ? ContinueToManagement : bridge == null ? Quit : ReturnToManagement,
-            bridge != null && display.ReturnRequested);
-        StartupLabel(column, identity.buildId, 15, false, 0);
+        bool locked = ReturnLocked;
+        bool requested = bridge != null && !locked && (display.ReturnRequested ||
+            bridge.WelcomeFirstWalk && rackStand.OpeningComplete);
+        pauseReturn = PauseExit(column, exit, observe ? ContinueToManagement : bridge == null ? Quit : ReturnToManagement, requested);
+        pauseReturn.SetEnabled(!locked);
+        if (locked)
+        {
+            // The session card's hover style would otherwise light up even a disabled button.
+            pauseReturn.pickingMode = PickingMode.Ignore;
+            StartupLabel(column, OpeningNote, 18, false, 8);
+        }
+        StartupLabel(column, VersionLabel, 15, false, 0);
         FocusWhenReady(resume);
     }
 

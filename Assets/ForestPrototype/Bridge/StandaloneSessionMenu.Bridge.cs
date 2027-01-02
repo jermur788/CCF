@@ -18,8 +18,12 @@ public sealed partial class StandaloneSessionMenu
     int escapeHandledFrame = -1;
     bool EscapeHandled => escapeHandledFrame == Time.frameCount;
 
+    const string OpeningNote = "Finish the opening marks first.";
+    bool ReturnLocked => rackStand?.ReturnLocked == true;
+
     void ReturnToManagement()
     {
+        if (ReturnLocked) return;
         playerWasEnabled = false;
         player.enabled = false;
         UnityEngine.Cursor.lockState = CursorLockMode.None;
@@ -229,10 +233,13 @@ public sealed partial class StandaloneSessionMenu
         player.Travel(pace, false, Time.deltaTime);
     }
 
-    bool BridgeUpdate()
+    bool BridgeUpdate(bool focused)
     {
-        if (!bridge.Finished && !bridge.Closing && Application.isFocused &&
+        // Wait for the registered visit before accepting the shortcut. Window close is independent.
+        if (bridge.Ready && !bridge.Finished && !bridge.Closing && focused &&
             Keyboard.current?.f10Key.wasPressedThisFrame == true) ReturnToManagement();
+        if (IsOpen && pauseReturn?.panel != null && pauseReturn.enabledSelf == ReturnLocked)
+            PauseCard();
         if (bridge.Ready && !bridge.Closing && !startupScreen && !IsOpen && rackHud != null)
             UpdateRackPointer();
         if (!bridge.Closing && !bridge.Finished && bridge.Problem == null) return false;
@@ -344,7 +351,7 @@ public sealed partial class StandaloneSessionMenu
             rows.Add(new[] { "Right-click", "Clear the aimed mark. Backspace or U undoes the last confirmed change." });
             rows.Add(new[] { "Draft", "Confirmed marks go to the Stand Map. Habitat marks are session-only and disappear on reload." });
         }
-        rows.Add(new[] { "Esc", bridge.CanPlant
+        rows.Add(new[] { "Esc", ReturnLocked ? OpeningNote : bridge.CanPlant
             ? "Close the tablet, stow the planting tool, then pause and choose Return to Stand Map."
             : "Close the tablet, then pause and choose Return to Stand Map." });
         ShowControls(rows, PauseCard);

@@ -17,6 +17,13 @@ using Object = UnityEngine.Object;
 // player's own with the Lens, and back to the Woodland Map.
 public sealed class RackFirstWalkTests
 {
+    [TestCase("0.1.0", "v0.1")]
+    [TestCase("12.34.56", "v12.34")]
+    [TestCase("1.2", "v1.2")]
+    [TestCase("UNSTAMPED DEVELOPMENT BUILD", "")]
+    public void PlayerVersionShowsOnlyMajorAndMinor(string version, string label) =>
+        Assert.That(StandaloneSessionMenu.ShortVersion(version), Is.EqualTo(label));
+
     [Test]
     public void NativeAndWalkTitlesUseTheBrowserOpeningTheWoodlandIn3DPicture()
     {
@@ -1044,7 +1051,7 @@ public sealed class RackFirstWalkTests
             if (made && !before.Contains(made) && (!made.transform.parent || before.Contains(made.transform.parent.gameObject))) Object.DestroyImmediate(made);
     }
 
-    void Run(Bridge bridge, Func<Walk, Task> play, string stage = "pocket")
+    void Run(Bridge bridge, Func<Walk, Task> play, string stage = "pocket", bool problem = false)
     {
         LogAssert.ignoreFailingMessages = true;     // Note decides which errors matter.
         Clear();
@@ -1059,7 +1066,7 @@ public sealed class RackFirstWalkTests
             walk.Session = session;
             walk.Stand = new RackStand(session, art, Array.Empty<ResourceRequest>());
             return snapshot => walk.Stand.PlantRack(player, snapshot);
-        }, here: true, rack: (int)bridge.Data["rack"]["index"]);
+        }, problem: problem, here: true, rack: (int)bridge.Data["rack"]["index"]);
     }
 
     [Test]
@@ -1978,6 +1985,94 @@ public sealed class RackFirstWalkTests
     }
 
     [Test]
+    public void OpeningReturnFollowsConfirmedMarksAndUndo()
+    {
+        var bridge = Woodland();
+        Run(bridge, async walk =>
+        {
+            Assert.That(walk.Stand.ReturnLocked, Is.True, "before the introduction");
+            walk.Stand.DismissIntroduction();
+            await walk.Mark(Starter, "CropTree");
+            await walk.Mark(Second, "PendingFell");
+            await walk.Mark(Kept, "HabitatTree");
+            Assert.That(walk.Session.Complete, Is.True);
+            Assert.That(walk.Stand.ReturnLocked, Is.True, "the guide still needs two choices");
+            await walk.Mark("Q", "CropTree");
+            Assert.That(walk.Stand.ReturnLocked, Is.True);
+            await walk.Mark("P", "CropTree");
+            Assert.That(walk.Stand.ReturnLocked, Is.False);
+            walk.Session.Undo();
+            await RackSessionTests.WaitFor(() => !walk.Session.Sending && !walk.Session.ReadingOwed);
+            Assert.That(walk.Stand.ReturnLocked, Is.True, "also refresh while paused");
+            walk.Session.BeginClose(fromWindow: true);
+            Assert.That(walk.Stand.ReturnLocked, Is.False);
+        });
+    }
+
+    [TestCase("repeat")]
+    [TestCase("free")]
+    [TestCase("approved")]
+    [TestCase("observe")]
+    [TestCase("short")]
+    [TestCase("s1-replicate")]
+    [TestCase("s1-follow-up")]
+    [TestCase("s1-gap")]
+    [TestCase("s1-closing")]
+    public void OtherWalksAndImpossibleOpeningsCanReturn(string kind)
+    {
+        var bridge = Woodland(kind.StartsWith("s1-") ? kind : "s1-pocket");
+        if (kind == "repeat") bridge.Apply(Starter, "CropTree");
+        if (kind == "free") bridge.Data.Remove("objective");
+        if (kind == "approved") bridge.Data["workPlanApproved"] = true;
+        if (kind == "short")
+        {
+            bridge.Ranking = null;
+            bridge.Data["trees"] = new JArray(bridge.Data["trees"].Take(4));
+        }
+        int year = kind == "s1-follow-up" ? 4 : kind is "s1-gap" or "s1-closing" ? 8 : 0;
+        bridge.Data["stand"]["year"] = bridge.Data["fence"]["source"]["ecologicalYear"] = year;
+        bridge.Data["observeOnly"] = kind == "observe" || year == 8;
+        Run(bridge, walk =>
+        {
+            Assert.That(walk.Stand.ReturnLocked, Is.False);
+            return Task.CompletedTask;
+        }, "");
+    }
+
+    [Test]
+    public void LostWalkReleasesOpeningReturn()
+    {
+        var bridge = Woodland();
+        bridge.FailProposals = "WalkChanged";
+        Run(bridge, async walk =>
+        {
+            Assert.That(walk.Stand.ReturnLocked, Is.True);
+            walk.Session.Propose(Starter, "CropTree");
+            await RackSessionTests.WaitFor(() => walk.Session.Problem != null);
+            Assert.That(walk.Stand.ReturnLocked, Is.False);
+        }, problem: true);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void MissingOrEmptyRivalListDoesNotTrapThePlayer(bool missing)
+    {
+        var bridge = Woodland();
+        if (missing) bridge.Ranking.Remove(Starter);
+        else bridge.Ranking[Starter] = new JArray();
+        Run(bridge, async walk =>
+        {
+            var hold = bridge.Hold("rack-snapshot", 2);
+            walk.Session.Propose(Starter, "CropTree");
+            await RackSessionTests.WaitFor(() => bridge.Count("rack-snapshot") == 2);
+            Assert.That(walk.Stand.ReturnLocked, Is.True, "ranking in flight");
+            hold.SetResult(true);
+            await RackSessionTests.WaitFor(() => !walk.Session.ReadingRivals);
+            Assert.That(walk.Stand.ReturnLocked, Is.False);
+        });
+    }
+
+    [Test]
     public void TheWholeFirstWalkAgainstTheBridge()
     {
         var bridge = Woodland();
@@ -2150,7 +2245,12 @@ public sealed class RackFirstWalkTests
             var full = await walk.Mark("n2", "CropTree");
             Assert.That(full.Guide.Ready, Is.True);
             Assert.That(full.Guide.Done, Is.All.True);
-            Assert.That(full.Guide.How, Does.Contain(RackCoach.ReturnLabel));
+            Assert.That(full.Guide.How, Is.EqualTo("Keep marking competitors to fell here in 3D, or press Esc to return to the Stand Map to finish marking from above—it's faster."));
+            var hud = new RackWalkHud(new VisualElement());
+            hud.Render(full);
+            Assert.That(walk.Display.ReturnRequested, Is.True);
+            await walk.Mark("p1", "PendingFell");
+            Assert.That(bridge.MarkOf("p1"), Is.EqualTo("PendingFell"));
             var cleared = await walk.Mark("n2", "");
             Assert.That(cleared.Guide.Ready, Is.False);
         }, "replicate");
@@ -2440,6 +2540,7 @@ public sealed class RackFirstWalkTests
             Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.Review));
             Assert.That(walk.Frame().Guide.Diagram, Is.EqualTo(RackDiagram.None));
             Assert.That(walk.Frame().Complete, Is.True);
+            Assert.That(walk.Stand.ReturnLocked, Is.False);
             walk.Display.Toggle();
             Assert.That(walk.Frame().Step, Is.EqualTo(RackStep.Review));
             walk.Display.Toggle();

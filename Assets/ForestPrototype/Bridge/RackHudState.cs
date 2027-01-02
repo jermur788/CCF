@@ -334,7 +334,7 @@ internal readonly struct RackHudState
     public readonly BeechGoal Beech;
     public bool BeechDone => Beech is BeechGoal.Complete or BeechGoal.Planned or BeechGoal.Planted;
     public readonly IReadOnlyList<Vector2> Saplings, PlannedPlanting;
-    public readonly bool Replicate, Marking, Teaching, Complete, Free, InReach, Sending;
+    public readonly bool Replicate, Marking, Teaching, Complete, Free, InReach, Sending, ReturnLocked;
     public readonly string Name, Species, Details, Form, Badge, Notice, Spray, LessonTree, LessonMark;
     public readonly RackPage Page;
     public readonly RackCounts Progress, Draft;
@@ -383,8 +383,9 @@ internal readonly struct RackHudState
         bool canPlant = false, string plantingChip = null, bool eClosesInspection = false,
         IReadOnlyList<Vector2> saplings = null, IReadOnlyList<Vector2> plannedPlanting = null,
         int? year = null, RackJournalFigures journal = null, bool homeRack = true, bool hasProgress = true,
-        RackCue mapPin = default, Vector3 pinViewport = default, BeechGoal beechGoal = default)
+        RackCue mapPin = default, Vector3 pinViewport = default, BeechGoal beechGoal = default, bool returnLocked = false)
     {
+        ReturnLocked = returnLocked;
         Year = year;
         Journal = journal;
         HomeRack = homeRack;

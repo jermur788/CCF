@@ -8,6 +8,7 @@ using UnityEngine;
 // creates a mark, or changes the engine's assessment of a tree or patch.
 internal sealed class RackFieldVisit
 {
+    internal const string MarkingChoice = "Keep marking competitors to fell here in 3D, or press Esc to return to the Stand Map to finish marking from above—it's faster.";
     readonly RackVisit visit;
     readonly int year, rack;
     readonly RackRegeneration.Cell bright, shade;
@@ -231,8 +232,7 @@ internal sealed class RackFieldVisit
             $"Protect a Habitat Tree. Aim at any unmarked living trunk in the dashed half. {RackCoach.CanHint("HabitatTree", spray)} to spray." +
             (half.HabitatSuggested ? " Cycle lenses with F. Habitat Lens shows green rings." : " No green ring needed.");
         string how;
-        if (ready) how = tablet ? "Press Esc to lower the tablet, then check for gaps on the Stand Map." :
-            "Esc → Return to Stand Map to check for gaps missed at eye level.";
+        if (ready) how = tablet ? "Press Esc to lower the tablet." : MarkingChoice;
         else if (tablet && page != TabletPage.Map) how = "Open Map on the Field Tablet to see the dashed second half.";
         else if (tablet && !pinned) how = "Click a tree in the dashed second half to set a waypoint.";
         else if (tablet) how = near ? "Waypoint reached. Press Esc to lower the tablet." :
@@ -251,8 +251,8 @@ internal sealed class RackFieldVisit
         else how = $"{RackCoach.CanHint("HabitatTree", spray)} an unmarked trunk in the dashed half to protect a Habitat Tree.";
 
         string groups = $"{half.New - half.Unpaired.Count + half.NoRival.Count}/{half.New}";
-        halfGuide = new RackGuide(RackStep.HalfCrop, ready ? "Check for gaps from above" : "Your second half",
-            "The dashed outline on your Field Tablet marks the second half of Rack 1. Spread your choices across it. Leave a crown alone if it has room.",
+        halfGuide = new RackGuide(RackStep.HalfCrop, "Your second half",
+            ready ? "" : "The dashed outline on your Field Tablet marks the second half of Rack 1. Spread your choices across it. Leave a crown alone if it has room.",
             new[] { $"Mark well-spaced Crop Trees · {half.New} marked · {left}",
                 $"Mark 1–2 rivals where needed · {groups} groups checked", habitat },
             new[] { half.Covered, half.Released, half.Protected }, ready, section, how,
