@@ -97,7 +97,7 @@ public sealed class RackSpadeTests
 
     [TestCase(0, 69)]
     [TestCase(1, 53)]
-    [TestCase(2, 18)]
+    [TestCase(2, 13)]  // Lift reach, before the stem starts rising.
     public void StemMeetsTheAcceptedSpot(int action, int frame)
     {
         var motion = new[] { RackSpade.Motion.Full, RackSpade.Motion.Short, RackSpade.Motion.Lift }[action];
