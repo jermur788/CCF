@@ -1,5 +1,8 @@
 {
     "name": "CCF.RackWalk.PlayTests",
+    "references": ["Unity.InputSystem", "Unity.InputSystem.TestFramework"],
+    "overrideReferences": true,
+    "precompiledReferences": ["Newtonsoft.Json.dll", "nunit.framework.dll"],
     "optionalUnityReferences": ["TestAssemblies"],
     "autoReferenced": false
 }
