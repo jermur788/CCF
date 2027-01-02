@@ -49,6 +49,67 @@ public sealed class RackSpadeTests
         Assert.That(whip.position.y, Is.GreaterThan(.85f));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void LookingAroundKeepsTheShaftAndGripInTheirAuthoredPose(bool walking)
+    {
+        Transform Bone(string name) => kit.Rig.GetComponentsInChildren<Transform>().Single(b => b.name == name);
+        var bar = Bone("Spade");
+        var grip = Bone("Socket_SpadeGrip");
+        if (walking)
+        {
+            eye.transform.position = Vector3.forward;
+            kit.Tick("beech", .2f);
+            eye.transform.position += Vector3.forward;
+            kit.Tick("beech", .2f);
+        }
+        Assert.That(kit.Playing, Is.EqualTo(walking ? RackSpade.Motion.Walk : RackSpade.Motion.Idle));
+        foreach (int pitch in new[] { 0, 20, 59, 85, -85 })
+        for (int frame = 0; frame <= 16; frame++)
+        {
+            kit.Sample(kit.Playing, frame / 24f, "beech");
+            Quaternion look = Quaternion.Euler(pitch, frame * 137, 0);
+            Vector3 position = new(15, 2, 20);
+            eye.transform.SetPositionAndRotation(position, look);
+            kit.PoseView(eye.transform);
+            Assert.That(eye.transform.position, Is.EqualTo(position));
+            Assert.That(Quaternion.Angle(eye.transform.rotation, look), Is.LessThan(.05f));
+            float lean = Vector3.Angle(bar.forward, Vector3.up);
+            Assert.That(lean, Is.InRange(walking ? 76f : 9f, walking ? 84f : 11f));
+            Assert.That(grip.position.y - .32f, Is.InRange(walking ? .83f : .89f, walking ? .89f : .91f));
+            Assert.That(Vector3.Distance(bar.position, grip.position), Is.EqualTo(walking ? .5f : 0).Within(.003f));
+        }
+    }
+
+    [TestCase(-.5f)]
+    [TestCase(.20f)]
+    public void RestingBladeMeetsTheLitterOnASlope(float grade)
+    {
+        float Height(float x, float z) => grade * z;
+        using var onHill = new RackSpade(eye, Height);
+        onHill.Tick("beech", 0);
+        eye.transform.SetPositionAndRotation(Vector3.up * 1.68f, Quaternion.Euler(20, 0, 0));
+        onHill.PoseView(eye.transform);
+        var bar = onHill.Rig.GetComponentsInChildren<Transform>().Single(b => b.name == "Spade");
+        Vector3 tip = bar.TransformPoint(new Vector3(.0015f, .0084f, -.923f));
+        Assert.That(tip.y - Height(tip.x, tip.z), Is.InRange(-.015f, 0));
+    }
+
+    [TestCase(0, 69)]
+    [TestCase(1, 53)]
+    [TestCase(2, 18)]
+    public void StemMeetsTheAcceptedSpot(int action, int frame)
+    {
+        var motion = new[] { RackSpade.Motion.Full, RackSpade.Motion.Short, RackSpade.Motion.Lift }[action];
+        Vector3 spot = new(12, .48f, 21);
+        eye.transform.SetPositionAndRotation(new Vector3(11, 2, 20), Quaternion.Euler(39, 45, 0));
+        kit.Start(motion, "beech", spot, null);
+        kit.Sample(motion, frame / 24f, "beech");
+        kit.PoseView(eye.transform);
+        var stem = kit.Rig.GetComponentsInChildren<Transform>().Single(b => b.name == "Whip");
+        Assert.That(Vector3.Distance(stem.position, spot + Vector3.up * .141f), Is.LessThan(.004f));
+    }
+
     [Test]
     public void KitUsesOneWornFieldMaterialAndNoAlternateStock()
     {
