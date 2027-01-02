@@ -3234,20 +3234,31 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 
 /* Let unusually long readings flow above the footer without covering cohorts or open details. */
 .workspace.fullscreen #cell-actions { position: static; }
-#cell-cohorts :is(th, td) { padding-inline: .2rem; overflow-wrap: anywhere; }
+#cell-cohorts :is(caption, th, td) { padding: .12rem .35rem; overflow-wrap: anywhere; }
+#cell-cohorts { margin-top: 0; }
 #cell-close > span[aria-hidden] { line-height: 1.2; }
 
 @media (max-height: 800px) {
   .workspace.fullscreen #cell-panel { padding-top: 0; }
   #cell-panel .cell-title { gap: .25rem; margin-bottom: .25rem; }
   #cell-panel .cell-summary, #cell-cohorts { line-height: 1.25; }
-  #cell-cohorts { margin-top: 0; }
-  #cell-cohorts :is(caption, th, td) { padding-block: .12rem; }
+  /* Leave room for seedling rows on short screens. Expanded details still get the full width. */
+  #cell-panel:has(#cell-cohorts table) .cell-details:not(:has([open])) {
+    display: grid; grid-template-columns: 1fr 1fr; gap: .5rem;
+  }
+  .workspace.fullscreen #cell-panel:has(#cell-cohorts table) .cell-summary dl {
+    grid-template-columns: auto minmax(0, 2.25fr) auto minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
+  .workspace.fullscreen #cell-panel:has(#cell-cohorts table) .cell-summary dd { font-size: .82rem; }
+  #cell-cohorts .small-note { font-size: .75rem; }
+  #cell-cohorts :is(caption, th, td) { padding: .05rem .25rem; }
   .workspace.fullscreen #cell-panel .ground-level { padding-block: .2rem; }
-  .workspace.fullscreen #cell-panel .cell-summary :is(dt,dd) { padding-block: .05rem; }
+  .workspace.fullscreen #cell-panel .cell-summary :is(dt,dd) { padding: .05rem .35rem; }
   .workspace.fullscreen #cell-panel h3 { margin: .35rem 0 .1rem; }
   #cell-cohorts .small-note, #cell-panel .ground-more { margin: .12rem 0; }
+  .workspace.fullscreen #cell-panel .cell-summary > .small-note { padding-bottom: .15rem; }
   #cell-panel .ground-more summary { min-height: 26px; padding-block: .2rem; }
-  .workspace.fullscreen #cell-actions { padding-block: .35rem; }
-  .workspace.fullscreen #cell-actions .small-note { margin: .2rem 0; line-height: 1.25; }
+  .workspace.fullscreen #cell-actions { padding-block: .2rem; }
+  .workspace.fullscreen #cell-actions .small-note { margin: .1rem 0; line-height: 1.25; }
 }
