@@ -1653,7 +1653,7 @@ function stepCard(entry, step, view) {
       prompt: 'If 3D is unavailable, use the Stand Map.',
       how: 'In Regeneration, choose Plant and European beech. Click a second square in dappled shade and choose Queue to Work Plan.' };
     if (step.id === 'plant-beech' && hooks.plantingWalkEnded?.()) return { ...step,
-      how: 'You still need a second European beech. Move the pin if you need more room. Press Walk This Rack in 3D to try again.' };
+      how: 'You still need a second European beech. Move the pin if needed. Press Walk This Rack in 3D to try again. If it won’t open, plant on the Stand Map.' };
   }
   if (step.id === 'inspect-young-trees' && entry.baselines['choose-planting']?.revisit) return { ...step,
     prompt: 'Has the patch changed?', how: 'Return to Regeneration. Use Inspect Cell to check light and young growth again.' };

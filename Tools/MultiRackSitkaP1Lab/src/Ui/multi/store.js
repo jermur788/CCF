@@ -1335,6 +1335,7 @@
   export const hooks = Object.seal({
     checkWalk: null,
     walkUnavailable: null,
+    plantingWalkEnded: null,
     renderWalk: null,
     mapReceipt: null,
     walkView: null, restoreWalkView: null,

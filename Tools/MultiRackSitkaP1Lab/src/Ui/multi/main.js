@@ -2742,6 +2742,12 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     return action(menuClosed ? more : skip);
   }
   const action = (node) => (node ? { node, role: 'action' } : null);
+  function beechControl(walkControl) {
+    if (state.view.approved || !desktopHost() || hooks.walkUnavailable?.('plant-beech')) {
+      return NEXT_ACTION_BY_STEP['choose-planting']();
+    }
+    return walkControl;
+  }
   function inspectGapControl() {
     if (state.overlay !== 'light') {
       const choice = document.querySelector('[data-overlay-choice="light"]');
@@ -2760,14 +2766,11 @@ import { clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRackOrderRea
     habitat: () => inspectedLivingTree() ? viaPane('tree', byId('habitat-button')) : action(byId('tutorial-find-example')),
     gap: () => action(byId('overlays-toggle')),
     'inspect-gap': inspectGapControl,
-    'choose-planting': () => state.lens !== 'regeneration' ? action(document.querySelector('[data-lens-btn="regeneration"]'))
+    'choose-planting': () => state.view.approved ? viaPane('plan', byId('edit-approved')) :
+      state.lens !== 'regeneration' ? action(document.querySelector('[data-lens-btn="regeneration"]'))
       : state.mapMode !== 'plant' ? action(byId('mode-plant')) : null,
-    'pin-beech': () => state.view.approved ? planControl() :
-      !window.chrome?.webview?.postMessage ? NEXT_ACTION_BY_STEP['choose-planting']() :
-      action(byId(state.mapMode === 'cell' ? 'cell-pin' : 'mode-cell')),
-    'plant-beech': () => state.view.approved ? planControl() :
-      !window.chrome?.webview?.postMessage || hooks.walkUnavailable?.('plant-beech')
-        ? NEXT_ACTION_BY_STEP['choose-planting']() : action(byId('walk-rack')),
+    'pin-beech': () => beechControl(action(byId(state.mapMode === 'cell' ? 'cell-pin' : 'mode-cell'))),
+    'plant-beech': () => beechControl(action(byId('walk-rack'))),
     'rack1-framework': draftingWaveControl,
     // The runner lights Walk This Rack in 3D until the second half is open on the map.
     'walk-mark': () => tutorialRack1Half() === 'second' ? draftingWaveControl() : null,
